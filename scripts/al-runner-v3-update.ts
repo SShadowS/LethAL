@@ -599,8 +599,10 @@ export const GATE_STEPS: readonly (readonly string[])[] = [
  * The gate worktree is reused and moved by `git checkout`, which keeps its gitignored `.alpackages` and marker. When the
  * marker names another tar than the one this commit pins, those folders are a copy of THAT sha-pinned tar (the marker is
  * written only after extraction or verification), so they are cleared first, and the commit's own tar fills them
- * (one `R1250-cleared <old sha>` line). Only the gate worktree is cleared, only the commit's own `GATE_ALPACKAGES`
- * folders and marker, and never through a link: a linked folder is left for `prepareFixtureSymbols`' own refusal (R787).
+ * (one `R1250-cleared <old marker>` line). Only the gate worktree is cleared, only the commit's own `GATE_ALPACKAGES`
+ * folders and marker, and only when every one is a relative `fixtures/` path that resolves inside the worktree and is not
+ * a link (a linked `fixtures/` or `fixtures/<x>` included); otherwise nothing is cleared and `prepareFixtureSymbols`'
+ * own refusal (R787) speaks. A refusal comes back whole as one `R1250-refused <message>` line.
  */
 export const PREPARE_OWN_SYMBOLS: readonly string[] = [
   "bun",
@@ -608,17 +610,28 @@ export const PREPARE_OWN_SYMBOLS: readonly string[] = [
   [
     "const w = process.cwd();",
     "const s = await import(`${w}/packages/runner/itest/fixture-symbols.ts`);",
-    'const { existsSync, lstatSync, readFileSync, rmSync } = await import("node:fs");',
-    'const { join } = await import("node:path");',
+    'const { existsSync, lstatSync, readFileSync, realpathSync, rmSync } = await import("node:fs");',
+    'const { dirname, join, sep } = await import("node:path");',
+    "const root = realpathSync(w) + sep;",
+    // inside: a relative fixtures/ path with no `..`, not itself a link, whose real path (or its parent's, while it
+    // does not exist) stays inside the worktree's real path: a linked fixtures/ or fixtures/<x> never passes.
+    "const inside = (f) => {",
+    '  if (!f.startsWith("fixtures/") || f.split("/").includes("..")) return false;',
+    "  const p = join(w, f);",
+    "  if (existsSync(p) && lstatSync(p).isSymbolicLink()) return false;",
+    "  const real = existsSync(p) ? realpathSync(p) : existsSync(dirname(p)) ? realpathSync(dirname(p)) : undefined;",
+    "  return real !== undefined && (real + sep).startsWith(root);",
+    "};",
     "const mk = join(w, s.SYMBOLS_MARKER);",
     'const old = existsSync(mk) ? readFileSync(mk, "utf8").trim() : undefined;',
-    "const linked = s.GATE_ALPACKAGES.some((f) => { try { return lstatSync(join(w, f)).isSymbolicLink(); } catch { return false; } });",
-    "if (old !== undefined && old !== s.FIXTURE_SYMBOLS_TAR_SHA256 && !linked) {",
+    "if (old !== undefined && old !== s.FIXTURE_SYMBOLS_TAR_SHA256 && s.GATE_ALPACKAGES.every(inside)) {",
     "  for (const f of s.GATE_ALPACKAGES) rmSync(join(w, f), { recursive: true, force: true });",
     "  rmSync(mk, { force: true });",
     "  console.log(`R1250-cleared ${old}`);",
     "}",
-    "console.log(`R1250-prepared ${await s.prepareFixtureSymbols({ worktree: w })}`);",
+    // the refusal on stdout, whole: runToLog keeps only the last 400 characters of stderr
+    "try { console.log(`R1250-prepared ${await s.prepareFixtureSymbols({ worktree: w })}`); }",
+    'catch (e) { console.log(`R1250-refused ${String(e instanceof Error ? e.message : e).replace(/\\n/g, " ")}`); }',
   ].join("\n"),
 ];
 
@@ -639,12 +652,17 @@ export async function prepareWorktreeSymbols(
       `R1250: the gate worktree's own prepareFixtureSymbols failed in ${worktree} (it needs fixture-symbols.ts, R614 or later): ${msg.slice(msg.indexOf(": exit ") >= 0 ? msg.indexOf(": exit ") + 2 : 0)}`,
     );
   }
+  const refused = /^R1250-refused (.*)$/m.exec(out)?.[1];
+  if (refused !== undefined)
+    throw new Error(
+      `R1250: the gate worktree's own prepareFixtureSymbols refused in ${worktree}: ${refused}`,
+    );
   const how = /^R1250-prepared (extracted|verified|marked)$/m.exec(out)?.[1];
   if (how === undefined)
     throw new Error(
       `R1250: the gate worktree's own fixture-symbol preparation gave no outcome line: ${out.slice(-300)}`,
     );
-  const cleared = /^R1250-cleared ([0-9a-f]{64})$/m.exec(out)?.[1];
+  const cleared = /^R1250-cleared (.*)$/m.exec(out)?.[1];
   return cleared === undefined ? how : `${how} after clearing ${cleared}`;
 }
 

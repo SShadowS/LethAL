@@ -84,26 +84,54 @@ describe("R1250: the gate worktree prepares its own fixture symbols", () => {
     expect(readFileSync(join(w, FOLDER, "own.app"), "utf8")).toBe("own");
   });
 
-  // Red: drop the link check: the linked folder is removed (and through a link a recursive remove can reach outside).
-  test("a linked folder is never cleared: it is left for the prepare's own refusal (R787)", async () => {
+  // Red: check only whether the leaf `.alpackages` is a link (r2's guard): the recursive remove goes through the linked
+  // parent and deletes the other checkout's real folder.
+  test("a linked parent folder is never cleared through: the folder outside the worktree is kept", async () => {
     const w = worktree(`throw new Error("al-runner-v3-gate-alpackages-symlink: refused");`);
     const outside = mkdtempSync(join(tmpdir(), "r1250-outside-"));
     dirs.push(outside);
-    writeFileSync(join(outside, "keep.app"), "keep");
-    mkdirSync(join(w, "fixtures", "stub-tests"), { recursive: true });
-    symlinkSync(outside, join(w, FOLDER));
+    mkdirSync(join(outside, ".alpackages"), { recursive: true });
+    writeFileSync(join(outside, ".alpackages", "keep.app"), "keep");
+    mkdirSync(join(w, "fixtures"), { recursive: true });
+    symlinkSync(outside, join(w, "fixtures", "stub-tests")); // the PARENT is the link; .alpackages is real, outside
     writeFileSync(join(w, ".fixture-symbols.sha256"), `${OTHER}\n`);
     await expect(prepareWorktreeSymbols(runToLog, w)).rejects.toThrow(
-      /R1250: [\s\S]*symlink: refused/,
+      /R1250: the gate worktree's own prepareFixtureSymbols refused .*symlink: refused/,
     );
-    expect(readFileSync(join(outside, "keep.app"), "utf8")).toBe("keep");
+    expect(readFileSync(join(outside, ".alpackages", "keep.app"), "utf8")).toBe("keep");
     expect(existsSync(join(w, ".fixture-symbols.sha256"))).toBe(true);
   });
 
-  test("the worktree's own refusal stops the gate, named (a throw, so infra-fail before any leg)", async () => {
-    const w = worktree(`throw new Error("al-runner-v3-gate-symbols-unverified: its own refusal");`);
+  // Red: drop the `fixtures/` and `..` test: a commit's list entry outside fixtures/ is removed.
+  test("a folder list entry outside fixtures/ (or with ..) clears nothing", async () => {
+    const w = worktree(`throw new Error("refused: unexpected list");`);
+    const src = join(w, "packages", "runner", "itest", "fixture-symbols.ts");
+    writeFileSync(
+      src,
+      readFileSync(src, "utf8").replace(`["${FOLDER}"]`, `["${FOLDER}", "packages/keep"]`),
+    );
+    mkdirSync(join(w, "packages", "keep"), { recursive: true });
+    writeFileSync(join(w, "packages", "keep", "x"), "x");
+    leftByOtherTar(w);
+    await expect(prepareWorktreeSymbols(runToLog, w)).rejects.toThrow(/unexpected list/);
+    expect(existsSync(join(w, "packages", "keep", "x"))).toBe(true);
+    expect(existsSync(join(w, FOLDER, "other.app"))).toBe(true);
+  });
+
+  // Red: let the refusal go to stderr only: runToLog keeps its last 400 characters, so a long message loses its name.
+  test("the worktree's own refusal comes back whole and named, however long (so infra-fail before any leg)", async () => {
+    const long = `al-runner-v3-gate-symbols-unverified: ${"x".repeat(900)} its own refusal`;
+    const w = worktree(`throw new Error(${JSON.stringify(long)});`);
     await expect(prepareWorktreeSymbols(runToLog, w)).rejects.toThrow(
-      /R1250: the gate worktree's own prepareFixtureSymbols failed [\s\S]*its own refusal/,
+      /R1250: the gate worktree's own prepareFixtureSymbols refused in .*: al-runner-v3-gate-symbols-unverified: x+ its own refusal/,
+    );
+  });
+
+  test("a commit with no fixture-symbols.ts (before R614) fails by name", async () => {
+    const w = worktree(`return "extracted";`);
+    rmSync(join(w, "packages"), { recursive: true, force: true });
+    await expect(prepareWorktreeSymbols(runToLog, w)).rejects.toThrow(
+      /R1250: the gate worktree's own prepareFixtureSymbols failed .*R614 or later/,
     );
   });
 
