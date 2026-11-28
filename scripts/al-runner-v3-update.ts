@@ -595,26 +595,57 @@ export const GATE_STEPS: readonly (readonly string[])[] = [
  * so the tar, its sha256 and the folder list are the ones that commit pins. This script runs at master, whose tar can
  * be newer: since PR-483's re-pin, filling a worktree at an older `.gated` commit from master's tar made its itest refuse
  * ("the marker names another tar") before any leg. Run in the worktree; it prints one `R1250-prepared <how>` line.
+ *
+ * The gate worktree is reused and moved by `git checkout`, which keeps its gitignored `.alpackages` and marker. When the
+ * marker names another tar than the one this commit pins, those folders are a copy of THAT sha-pinned tar (the marker is
+ * written only after extraction or verification), so they are cleared first, and the commit's own tar fills them
+ * (one `R1250-cleared <old sha>` line). Only the gate worktree is cleared, only the commit's own `GATE_ALPACKAGES`
+ * folders and marker, and never through a link: a linked folder is left for `prepareFixtureSymbols`' own refusal (R787).
  */
 export const PREPARE_OWN_SYMBOLS: readonly string[] = [
   "bun",
   "--eval",
-  "const { prepareFixtureSymbols } = await import(`${process.cwd()}/packages/runner/itest/fixture-symbols.ts`); " +
-    "console.log(`R1250-prepared ${await prepareFixtureSymbols({ worktree: process.cwd() })}`);",
+  [
+    "const w = process.cwd();",
+    "const s = await import(`${w}/packages/runner/itest/fixture-symbols.ts`);",
+    'const { existsSync, lstatSync, readFileSync, rmSync } = await import("node:fs");',
+    'const { join } = await import("node:path");',
+    "const mk = join(w, s.SYMBOLS_MARKER);",
+    'const old = existsSync(mk) ? readFileSync(mk, "utf8").trim() : undefined;',
+    "const linked = s.GATE_ALPACKAGES.some((f) => { try { return lstatSync(join(w, f)).isSymbolicLink(); } catch { return false; } });",
+    "if (old !== undefined && old !== s.FIXTURE_SYMBOLS_TAR_SHA256 && !linked) {",
+    "  for (const f of s.GATE_ALPACKAGES) rmSync(join(w, f), { recursive: true, force: true });",
+    "  rmSync(mk, { force: true });",
+    "  console.log(`R1250-cleared ${old}`);",
+    "}",
+    "console.log(`R1250-prepared ${await s.prepareFixtureSymbols({ worktree: w })}`);",
+  ].join("\n"),
 ];
 
-/** R1250: `PREPARE_OWN_SYMBOLS` in `worktree`; its answer (`extracted`, `verified` or `marked`), or a throw by name. */
+/**
+ * R1250: `PREPARE_OWN_SYMBOLS` in `worktree`; its answer (`extracted`, `verified` or `marked`, with `after clearing
+ * <old sha>` when another tar's folders were cleared first), or a throw by name.
+ */
 export async function prepareWorktreeSymbols(
   run: (argv: string[], env?: Record<string, string>, cwd?: string) => Promise<string>,
   worktree: string,
 ): Promise<string> {
-  const out = await run([...PREPARE_OWN_SYMBOLS], {}, worktree);
+  let out: string;
+  try {
+    out = await run([...PREPARE_OWN_SYMBOLS], {}, worktree);
+  } catch (err) {
+    const msg = String(err instanceof Error ? err.message : err);
+    throw new Error(
+      `R1250: the gate worktree's own prepareFixtureSymbols failed in ${worktree} (it needs fixture-symbols.ts, R614 or later): ${msg.slice(msg.indexOf(": exit ") >= 0 ? msg.indexOf(": exit ") + 2 : 0)}`,
+    );
+  }
   const how = /^R1250-prepared (extracted|verified|marked)$/m.exec(out)?.[1];
   if (how === undefined)
     throw new Error(
       `R1250: the gate worktree's own fixture-symbol preparation gave no outcome line: ${out.slice(-300)}`,
     );
-  return how;
+  const cleared = /^R1250-cleared ([0-9a-f]{64})$/m.exec(out)?.[1];
+  return cleared === undefined ? how : `${how} after clearing ${cleared}`;
 }
 
 async function readCurrentGated(root: string): Promise<GatedBuild & { readonly dir: string }> {
