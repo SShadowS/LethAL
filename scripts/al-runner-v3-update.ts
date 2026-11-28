@@ -613,10 +613,10 @@ export const PREPARE_OWN_SYMBOLS: readonly string[] = [
     'const { existsSync, lstatSync, readFileSync, realpathSync, rmSync } = await import("node:fs");',
     'const { dirname, join, sep } = await import("node:path");',
     "const root = realpathSync(w) + sep;",
-    // inside: a relative fixtures/ path with no `..`, not itself a link, whose real path (or its parent's, while it
+    // inside: exactly fixtures/<name>/.alpackages (no `.` or `..` part), not itself a link, whose real path (or its parent's, while it
     // does not exist) stays inside the worktree's real path: a linked fixtures/ or fixtures/<x> never passes.
     "const inside = (f) => {",
-    '  if (!f.startsWith("fixtures/") || f.split("/").includes("..")) return false;',
+    "  if (!/^fixtures\\/[^/.][^/]*\\/\\.alpackages$/.test(f)) return false;",
     "  const p = join(w, f);",
     "  if (existsSync(p) && lstatSync(p).isSymbolicLink()) return false;",
     "  const real = existsSync(p) ? realpathSync(p) : existsSync(dirname(p)) ? realpathSync(dirname(p)) : undefined;",
@@ -631,7 +631,7 @@ export const PREPARE_OWN_SYMBOLS: readonly string[] = [
     "}",
     // the refusal on stdout, whole: runToLog keeps only the last 400 characters of stderr
     "try { console.log(`R1250-prepared ${await s.prepareFixtureSymbols({ worktree: w })}`); }",
-    'catch (e) { console.log(`R1250-refused ${String(e instanceof Error ? e.message : e).replace(/\\n/g, " ")}`); }',
+    'catch (e) { console.log(`R1250-refused ${String(e instanceof Error ? e.message : e).replace(/[\\r\\n\\u2028\\u2029]+/g, " ")}`); }',
   ].join("\n"),
 ];
 

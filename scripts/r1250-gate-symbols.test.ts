@@ -127,6 +127,28 @@ describe("R1250: the gate worktree prepares its own fixture symbols", () => {
     );
   });
 
+  // Red: replace only \n in the eval: the outcome regex stops at the \r and the tail is cut.
+  test("a refusal with \\r\\n line breaks comes back whole", async () => {
+    const w = worktree(`throw new Error("line1\\nline2\\r\\nline3 end");`);
+    await expect(prepareWorktreeSymbols(runToLog, w)).rejects.toThrow(
+      /refused in .*: line1 line2 line3 end$/,
+    );
+  });
+
+  // Red: accept any fixtures/ path: `fixtures/./<x>` normalises to a folder that is not a .alpackages copy.
+  test("a list entry not of the form fixtures/<name>/.alpackages clears nothing", async () => {
+    const w = worktree(`throw new Error("refused: odd list");`);
+    const src = join(w, "packages", "runner", "itest", "fixture-symbols.ts");
+    writeFileSync(
+      src,
+      readFileSync(src, "utf8").replace(`["${FOLDER}"]`, `["${FOLDER}", "fixtures/./stub-tests"]`),
+    );
+    leftByOtherTar(w);
+    writeFileSync(join(w, "fixtures", "stub-tests", "tracked.al"), "tracked");
+    await expect(prepareWorktreeSymbols(runToLog, w)).rejects.toThrow(/odd list/);
+    expect(existsSync(join(w, "fixtures", "stub-tests", "tracked.al"))).toBe(true);
+  });
+
   test("a commit with no fixture-symbols.ts (before R614) fails by name", async () => {
     const w = worktree(`return "extracted";`);
     rmSync(join(w, "packages"), { recursive: true, force: true });
