@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { appendFile, cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { MutantManifest } from "@lethal/schemata";
@@ -36,7 +36,29 @@ import type {
   TestMethodRef,
   TestVerdict,
 } from "./backend";
+import { BCDEV_CLIENT } from "./backend";
 import { BcAnswerUnreadError, BcRedirectRefusedError, bcFetch, withDeadline } from "./bc-fetch";
+import {
+  type ClientDriverLauncher,
+  resolveClientDriverArgv,
+  startClientDriver,
+} from "./client-driver";
+import {
+  BcdevClientMethodRunError,
+  ClientModeRefusedError,
+  ClientSetupRefusedError,
+  type ClientSessionProbe,
+  assertClientControlVersion,
+  probeClientSession,
+} from "./client-mode";
+import {
+  type ClientCodeunitResult,
+  ClientRunFailure,
+  checkClientRun,
+  classifyClientFailure,
+  parsePageResults,
+  readAllAttestationPages,
+} from "./client-run";
 import { monoNow } from "./clock";
 import { decidePublishOutcome } from "./deployment-verifier";
 import type { DeploymentVerifier } from "./deployment-verifier";
@@ -183,7 +205,32 @@ export interface BcDevConfig {
    * `c.port ?? (u.port ? Number(u.port) : DEFAULT_DEV_PORT)`).
    */
   readonly port?: number;
+  /**
+   * PR-479: build the EXPERIMENTAL bcdev-client backend (a `/cs` client session per test codeunit, coverage off). Set
+   * only by the CLI's wiring, after `--experimental-client-mode`. Round 1 has no driver: run and runMany throw.
+   */
+  readonly clientMode?: boolean;
+  /** PR-479: the web client's base URL (config `bcdev.webClientBaseUrl`); `<it>/cs` is probed before any publish. */
+  readonly webClientBaseUrl?: string;
+  /** PR-479: test seam for the `/cs` probe: the HTTP status of a GET. Default: `fetch`. */
+  readonly clientSessionProbe?: ClientSessionProbe;
+  /** PR-479: the sidecar's path (config `bcdev.clientDriverPath`). Round 3's run path reads it. */
+  readonly clientDriverPath?: string;
+  /** PR-479: test seam: starts a client driver. Default: `startClientDriver`. */
+  readonly clientDriverLauncher?: ClientDriverLauncher;
+  /** PR-479: the lethal config FILE the driver reads its login from (a path, never the login). */
+  readonly clientConfigPath?: string;
 }
+
+/**
+ * PR-479 review S4: how long the control app lets a client op stay bound: its cap (`MaxRunBoundMs` in ControlState,
+ * 600 s). The driver gets ONE total deadline for the op, from the bind to `ran`, of this bound minus 60 s, so the
+ * driver's deadline always fires before the control's.
+ */
+const CLIENT_RUN_BOUND_MS = 600_000;
+const CLIENT_DRIVER_TEST_SECONDS = (CLIENT_RUN_BOUND_MS - 60_000) / 1000;
+const CLIENT_ACTIVATE_TIMEOUT_MS = 60_000;
+const CLIENT_CALL_TIMEOUT_MS = 30_000;
 
 /**
  * The mode a session takes when config does not say. `"fenced"` since the R58 rollout (spec
@@ -590,12 +637,57 @@ export class BcDevMcpBackend implements ExecutionBackend {
   capabilities(): BackendCapabilities {
     return {
       // R586 (C1) and R553: identity, not inferred from `authoritative`.
-      kind: "bcdev",
-      coverage: this.cfg.coverageMode ?? DEFAULT_COVERAGE_MODE,
+      kind: this.cfg.clientMode === true ? BCDEV_CLIENT : "bcdev",
+      // PR-479: a client run stores coverage mode "none" (no coverage on /cs in 479a), whatever the config says.
+      coverage:
+        this.cfg.clientMode === true ? "none" : (this.cfg.coverageMode ?? DEFAULT_COVERAGE_MODE),
       deploy: "publish",
       isolation: "session",
       authoritative: true,
     };
+  }
+
+  /**
+   * PR-479: before ANY publish, a bcdev-client run probes `<webClientBaseUrl>/cs` and needs LethAL Control
+   * `CLIENT_MIN_CONTROL_VERSION`. Headless: nothing to check.
+   */
+  async clientPreflight(): Promise<void> {
+    if (this.cfg.clientMode !== true) return;
+    await probeClientSession(this.cfg.webClientBaseUrl, this.cfg.clientSessionProbe);
+    assertClientControlVersion(await this.verifierFor().fetchControlVersion());
+    // N6: what a client run needs and would otherwise find out after a publish.
+    const { clientConfigPath, company } = this.cfg;
+    if (clientConfigPath === undefined || clientConfigPath === "") {
+      throw new ClientSetupRefusedError(
+        "client-config-path-missing",
+        "the driver reads its login from the config file, and no config file path (clientConfigPath) was given",
+      );
+    }
+    if (company === undefined || company === "") {
+      throw new ClientSetupRefusedError(
+        "client-company-missing",
+        "the config's bcdev section has no company",
+      );
+    }
+    // A test launcher replaces the sidecar; otherwise it must be built (ClientDriverNotBuiltError names the fix).
+    if (this.cfg.clientDriverLauncher === undefined) {
+      resolveClientDriverArgv(this.cfg.clientDriverPath);
+    }
+    let bcdev: unknown;
+    try {
+      bcdev = (JSON.parse(readFileSync(clientConfigPath, "utf8")) as { bcdev?: unknown }).bcdev;
+    } catch (err) {
+      throw new ClientSetupRefusedError(
+        "client-config-path-missing",
+        `the config file ${clientConfigPath} cannot be read (${describeThrown(err)})`,
+      );
+    }
+    if (typeof bcdev === "object" && bcdev !== null && "credentialsEnv" in bcdev) {
+      throw new ClientSetupRefusedError(
+        "client-credentials-env",
+        'the driver reads the login from the config file, which names "bcdev.credentialsEnv" instead; put username and password in the file',
+      );
+    }
   }
 
   /**
@@ -1338,7 +1430,10 @@ export class BcDevMcpBackend implements ExecutionBackend {
   /** R734 A1: refuse a mutant the deployed manifest does not hold (one removed after it broke the
    *  compile). `activate` stays bookkeeping that never throws; the refusal fires before any send. */
   private assertPendingDeployed(): void {
-    const id = this.pendingMutantId;
+    this.assertDeployed(this.pendingMutantId);
+  }
+
+  private assertDeployed(id: string | null): void {
     if (id === null || id === "" || this.deployedIds === undefined) return;
     const unknown = this.deployedIds.size > 0 && !this.deployedIds.has(id);
     if (unknown || this.isolatedIds?.has(id) === true) {
@@ -1390,6 +1485,7 @@ export class BcDevMcpBackend implements ExecutionBackend {
    * session it exists to stop using, and every gate would still have passed.
    */
   async run(ref: TestMethodRef, opts: RunOpts): Promise<TestVerdict> {
+    if (this.cfg.clientMode === true) throw new BcdevClientMethodRunError("run");
     if (opts.alone === true) throw new BcDevAloneUnsupportedError(ref);
     const v =
       opts.coverage === "procedure" || opts.coverage === "line"
@@ -1413,6 +1509,7 @@ export class BcDevMcpBackend implements ExecutionBackend {
    * transport does the rest.
    */
   async runMany(opts: RunManyOpts): Promise<RunManyResult> {
+    if (this.cfg.clientMode === true) throw new BcdevClientMethodRunError("runMany");
     const transport = this.runMutantTransport;
     if (!transport) {
       throw new Error(
@@ -1479,6 +1576,254 @@ export class BcDevMcpBackend implements ExecutionBackend {
       };
     }
     return { ...result, verdicts: checked, fencedOp };
+  }
+
+  private clientOpInFlight = false;
+
+  /**
+   * PR-479 (479a) round 3a: ONE client codeunit op, with every row check. Returns a typed result; it decides no kill
+   * and no survivor (round 3b does, from a RETURNED result only). Any failed check throws a named `ClientRunFailure`.
+   *
+   * The order (amendment 1 item 1, amendment 3): WorkDate read; driver started, `opened`, `readback`, `ready`;
+   * Activate (a lost answer is `client-activation-unknown`); bind; ran; Deactivate before End (must answer
+   * `client-session-alive`, whose `sessionId` is the BOUND id); End; Deactivate (must answer `deactivated`); close;
+   * ReadClientAttestation; WorkDate read again. No second op starts until close has returned (amendment 2 item 2).
+   * On a failure the driver is closed WITHOUT End: the op, if it was bound, stays in flight for recovery (an NST
+   * restart plus ForceResetLease); nothing here tries to end it.
+   */
+  async runClientCodeunit(req: {
+    readonly codeunitId: number;
+    /** The manifest's declared method names, in declared order. */
+    readonly declaredMethods: readonly string[];
+    /** "" for a baseline or a no-mutant confirmation. */
+    readonly mutantId: string;
+    /** The batch baseline's WorkDate. Absent on the batch's FIRST op only: that op's start read sets it. */
+    readonly baselineWorkDate?: string;
+    /** Default: the config's bcdev `company`. */
+    readonly company?: string;
+  }): Promise<ClientCodeunitResult> {
+    if (this.cfg.clientMode !== true) {
+      throw new Error("BcDevMcpBackend: runClientCodeunit is for the bcdev-client backend only");
+    }
+    if (this.cfg.stopHungSessions === true) {
+      throw new ClientModeRefusedError(
+        "stop-hung-sessions",
+        "the control app's stop refuses a client op; a stale config's stopHungSessions: true is not honoured",
+      );
+    }
+    const transport = this.runMutantTransport;
+    if (!transport) {
+      throw new Error(
+        "BcDevMcpBackend: RunMutant transport not configured — deploy() must run (and succeed) first",
+      );
+    }
+    const lease = this.sessionLease;
+    if (!lease) {
+      throw new Error(
+        "BcDevMcpBackend: no lease bound — the orchestrator must call setLease() before runClientCodeunit()",
+      );
+    }
+    const { webClientBaseUrl, clientConfigPath } = this.cfg;
+    if (webClientBaseUrl === undefined || clientConfigPath === undefined) {
+      throw new Error(
+        "BcDevMcpBackend: a client run needs bcdev.webClientBaseUrl and the config file's path (clientConfigPath)",
+      );
+    }
+    const company = req.company ?? this.cfg.company;
+    if (company === undefined || company === "") {
+      throw new Error("BcDevMcpBackend: a client run needs the bcdev section's company");
+    }
+    this.assertDeployed(req.mutantId);
+    if (this.clientOpInFlight) {
+      throw new Error(
+        "BcDevMcpBackend: a client op is still in flight; no next op starts until its close has returned (amendment 2)",
+      );
+    }
+    this.clientOpInFlight = true;
+    let session: ReturnType<ClientDriverLauncher> | undefined;
+    let closed = false;
+    // Round 3b: true from the Activate call until the final Deactivate answered `deactivated`. A failure in that
+    // window may leave the op running: it is marked in flight, for the orchestrator's quarantine.
+    let inFlight = false;
+    try {
+      const start = await this.clientHarnessInfo(req.baselineWorkDate);
+      const before = start.workDate;
+      const baselineWorkDate = req.baselineWorkDate ?? before;
+      // PR-479 review S1: the number is only PEEKED here (the driver needs it in its command). It is taken, with
+      // the attempt number, just before Activate, so a failure before Activate burns no op number and the
+      // control's `Last Completed Op Seq + 1` rule still holds for the next op.
+      const opSeq = this.nextOpSeq;
+      const attemptId = `a${this.attemptSeq + 1}`;
+      const fenceLease = {
+        epoch: lease.epoch,
+        token: lease.token,
+        serverGeneration: lease.serverGeneration,
+        opSeq,
+      };
+      const launch = this.cfg.clientDriverLauncher ?? startClientDriver;
+      session = launch(
+        {
+          configPath: clientConfigPath,
+          webClientBaseUrl,
+          company,
+          codeunitId: req.codeunitId,
+          methods: req.declaredMethods,
+          attemptId,
+          opSeq,
+          deadlines: { testSeconds: CLIENT_DRIVER_TEST_SECONDS },
+          ...(this.cfg.tenant !== undefined ? { tenant: this.cfg.tenant } : {}),
+        },
+        this.cfg.clientDriverPath !== undefined
+          ? { clientDriverPath: this.cfg.clientDriverPath }
+          : undefined,
+      );
+      await session.opened();
+      const readback = await session.readback();
+      const complete = readback.detail?.complete;
+      await session.ready();
+      this.attemptSeq += 1;
+      this.nextOpSeq += 1;
+
+      let generation: number;
+      inFlight = true;
+      try {
+        const a = await transport.activateForClient({
+          attemptId,
+          lease: fenceLease,
+          mutantId: req.mutantId,
+          runBoundMs: CLIENT_RUN_BOUND_MS,
+          timeoutMs: CLIENT_ACTIVATE_TIMEOUT_MS,
+        });
+        if (!a.claimed) {
+          inFlight = false; // a refusal claimed nothing
+          throw new ClientRunFailure(
+            "client-activation-refused",
+            `ActivateForClient refused: ${a.reason}`,
+          );
+        }
+        generation = a.generation;
+      } catch (err) {
+        if (err instanceof ClientRunFailure) throw err;
+        throw new ClientRunFailure(
+          "client-activation-unknown",
+          `no usable answer from ActivateForClient (${describeThrown(err)}); the op may be active and is left for recovery`,
+          true,
+        );
+      }
+
+      await session.bind();
+      const ran = await session.ran();
+      const pageResults = parsePageResults(ran.detail, req.codeunitId);
+
+      const alive = await transport.deactivateForClient({
+        attemptId,
+        lease: fenceLease,
+        timeoutMs: CLIENT_CALL_TIMEOUT_MS,
+      });
+      if (
+        alive.deactivated ||
+        alive.reason !== "client-session-alive" ||
+        alive.sessionId === undefined
+      ) {
+        throw new ClientRunFailure(
+          "client-deactivate-before-end",
+          `expected client-session-alive with the bound session id, got ${JSON.stringify(alive)}`,
+        );
+      }
+      const boundSessionId = alive.sessionId;
+
+      await session.end();
+      const done = await transport.deactivateForClient({
+        attemptId,
+        lease: fenceLease,
+        timeoutMs: CLIENT_CALL_TIMEOUT_MS,
+      });
+      if (!done.deactivated) {
+        throw new ClientRunFailure(
+          "client-final-deactivate",
+          `expected deactivated after End, got ${JSON.stringify(done)}`,
+        );
+      }
+      inFlight = false; // ended and tombstoned
+
+      try {
+        await session.close();
+      } catch (err) {
+        // PR-479 review S3: End and the final Deactivate are done, but the session may linger and later refresh
+        // another mutant's guards. Stops the run and quarantines the lane (inFlight), and never says "before Activate".
+        throw new ClientRunFailure(
+          "client-close-failed",
+          `the driver did not close its /cs session after the final Deactivate (${describeThrown(err)}); the session may still be open and refresh a later mutant`,
+          true,
+        );
+      }
+      closed = true;
+
+      // PR-479 leg 4: End and the final Deactivate are done, so a lost read is named but never in flight.
+      // Amendment 8 (R1244): read in pages of 10 rows; an inconsistent page sequence is client-attestation-pages.
+      const att = await readAllAttestationPages((fromIndex, maxRows) =>
+        transport.readClientAttestation({
+          attemptId,
+          lease: fenceLease,
+          fromIndex,
+          maxRows,
+          timeoutMs: CLIENT_CALL_TIMEOUT_MS,
+        }),
+      ).catch((err: unknown) => {
+        if (err instanceof ClientRunFailure) throw err;
+        throw new ClientRunFailure(
+          "client-attestation-unreadable",
+          `ReadClientAttestation: ${describeThrown(err)}`,
+        );
+      });
+      if (!att.read) {
+        throw new ClientRunFailure(
+          "client-attestation-unreadable",
+          `ReadClientAttestation: ${att.reason}`,
+        );
+      }
+      const after = (await this.clientHarnessInfo(baselineWorkDate)).workDate;
+      const methods = checkClientRun({
+        codeunitId: req.codeunitId,
+        declared: req.declaredMethods,
+        pageResults,
+        rows: att.rows,
+        attemptId,
+        opSeq,
+        boundSessionId,
+        generation,
+        mutantId: req.mutantId,
+        serverGeneration: lease.serverGeneration,
+        databaseId: start.databaseId,
+      });
+      return {
+        codeunitId: req.codeunitId,
+        methods,
+        boundSessionId,
+        generation,
+        workDates: { before, after },
+        ...(typeof complete === "boolean" ? { viewportComplete: complete } : {}),
+      };
+    } catch (err) {
+      if (session !== undefined && !closed) await session.abort();
+      throw classifyClientFailure(err, inFlight);
+    } finally {
+      this.clientOpInFlight = false;
+    }
+  }
+
+  /** The server's start WorkDate now (HarnessInfo); a difference from the batch baseline's is `workdate-changed`. */
+  private async clientHarnessInfo(
+    baseline: string | undefined,
+  ): Promise<{ workDate: string; databaseId: string }> {
+    const { workDate, databaseId } = await this.verifierFor().verify();
+    if (baseline !== undefined && workDate !== baseline) {
+      throw new ClientRunFailure(
+        "workdate-changed",
+        `HarnessInfo reports ${workDate}, the batch baseline ran on ${baseline}`,
+      );
+    }
+    return { workDate, databaseId };
   }
 
   private async runViaTransport(ref: TestMethodRef, opts: RunOpts): Promise<TestVerdict> {

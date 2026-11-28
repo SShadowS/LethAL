@@ -61,7 +61,7 @@ import {
   resolveAssemblyProbingPaths,
 } from "./assembly-probing-paths";
 import type { BackendKind, BackendStatus, ExecutionBackend } from "./backend";
-import { isBcdev, isLocalRunner } from "./backend";
+import { isBcServer, isBcdev, isBcdevClient, isLocalRunner } from "./backend";
 import { readTargetSource } from "./baseline-snapshot";
 import { bcFetch } from "./bc-fetch";
 import { refuseRetiredBcHost } from "./bc-host";
@@ -82,6 +82,7 @@ import {
   cliOk,
   wantsEnvelope,
 } from "./cli-envelope";
+import { BcdevClientExperimentalError, ClientModeRefusedError } from "./client-mode";
 import { monoNow } from "./clock";
 import {
   ConfirmBackendNotBcdevError,
@@ -439,11 +440,17 @@ async function readDependencyCodeunits(
  *  al-runner is refused by name, never as "unknown". */
 function parseBackendKind(raw: string | undefined): BackendKind {
   if (raw === undefined || raw === "") {
-    throw new Error('missing required --backend <"bcdev" | "al-runner-v3">');
+    throw new Error(
+      'missing required --backend <"bcdev" | "al-runner-v3" | "bcdev-client" (experimental)>',
+    );
   }
   if (raw === RETIRED_V2_BACKEND) throw new AlRunnerV2RetiredError(V2_RETIRED_BACKEND_FLAG);
-  if (raw !== "bcdev" && raw !== "al-runner-v3") {
-    throw new Error(`unknown --backend "${raw}" (expected "bcdev" or "al-runner-v3")`);
+  // PR-479: "bcdev-client" is parsed here and refused without `--experimental-client-mode` where the backend is built
+  // (`buildBackend`), so no parse path can quietly turn it on.
+  if (raw !== "bcdev" && raw !== "al-runner-v3" && raw !== "bcdev-client") {
+    throw new Error(
+      `unknown --backend "${raw}" (expected "bcdev", "al-runner-v3" or "bcdev-client" (experimental))`,
+    );
   }
   return raw;
 }
@@ -466,6 +473,8 @@ export const DRY_RUN_REFUSED = [
   "retry-stranded",
   "stop-hung-sessions",
   "no-kill-ledger",
+  // PR-479: a dry run builds no backend, so the experimental gate has nothing to open.
+  "experimental-client-mode",
   "tier-slowdown-stop",
   "fresh-probe",
   "isolate-tests",
@@ -663,6 +672,11 @@ export interface RunCliConfig {
   readonly stopHungSessions?: boolean;
   /** PR-472: `--no-kill-ledger`, bcdev only; see `SessionConfig.killLedger`. */
   readonly killLedger?: false;
+  /**
+   * PR-479: `--experimental-client-mode`. `--backend bcdev-client` is refused without it
+   * (`BcdevClientExperimentalError`, in `buildBackend`).
+   */
+  readonly experimentalClientMode?: true;
   /** PR-466: `--tier-slowdown-stop`, bcdev only; see `SessionConfig.tierSlowdownStop`. */
   readonly tierSlowdownStop?: true;
   /** R762: `--fresh-probe`, al-runner-v3 only: run the contract probe instead of replaying a cached pass. */
@@ -1293,6 +1307,13 @@ RUN — cost and recovery
                              and free of earlier kills; the default reorders by earlier kills.
                              killingTest and cost also move. Adds the kill-ledger-off
                              caveat. A resume must use the same setting
+  --experimental-client-mode  opens --backend bcdev-client, an experimental backend that runs each
+                             test codeunit in a /cs client session with coverage OFF (a survivor
+                             may be a mutant no test reached; the client-no-coverage caveat is on
+                             every report). Needs LethAL Control 1.0.0.32 and "webClientBaseUrl"
+                             in the config's bcdev section. Refuses --stop-hung-sessions, --workers
+                             above 1 and a run whose tests write the Company table (unless
+                             --keep-company-tests). Round 1 has no driver yet
   --tier-slowdown-stop       bcdev only. STOP the session when the BC tier slows down: the median
                              passing test of the last 60 minutes (50 rows or more, the window full)
                              runs at 2.5x its baseline own duration or more while the host's CPU
@@ -1605,6 +1626,8 @@ export const RUN_FLAGS = {
   "stop-hung-sessions": { type: "boolean", default: false },
   // PR-472: see `RunCliConfig.killLedger`.
   "no-kill-ledger": { type: "boolean", default: false },
+  // PR-479: see `RunCliConfig.experimentalClientMode`.
+  "experimental-client-mode": { type: "boolean", default: false },
   // PR-466: see `RunCliConfig.tierSlowdownStop`.
   "tier-slowdown-stop": { type: "boolean", default: false },
   // R48: see `RunCliConfig.allowLargeRun`.
@@ -1685,6 +1708,7 @@ const RUN_ONLY_FLAGS = [
   "retry-stranded",
   "stop-hung-sessions",
   "no-kill-ledger",
+  "experimental-client-mode",
   "tier-slowdown-stop",
   "keep-company-tests",
   "ci-session-kind",
@@ -2532,6 +2556,13 @@ export function parseCliConfig(argv: readonly string[]): CliConfig {
         "--tests needs a folder: an empty --tests is refused (as 'lethal run' refuses it)",
       );
     }
+    // PR-479: a dry run previews a headless build; the experimental backend is not previewed.
+    if (values.backend !== undefined && isBcdevClient(parseBackendKind(values.backend))) {
+      throw new ClientModeRefusedError(
+        "dry-run",
+        "a dry run previews no client session; drop --dry-run, or preview with --backend bcdev",
+      );
+    }
     return {
       mode: "dry-run",
       projectDir,
@@ -2591,12 +2622,9 @@ export function parseCliConfig(argv: readonly string[]): CliConfig {
   // id to the same server instance. Real parallelism against the authoritative backend needs
   // per-container isolation (deferred to the container-pool layer) — reject rather than silently
   // corrupt results.
-  if (backendArg === "bcdev" && workers > 1) {
+  if (isBcServer(backendArg) && workers > 1) {
     throw new Error(
-      "--workers > 1 is not supported with --backend bcdev: mutant activation is a single " +
-        "server-side record shared by all workers, so concurrent workers would overwrite each " +
-        "other's active mutant. Parallel execution on a real BC server needs per-container " +
-        "isolation (deferred to the container-pool layer).",
+      `--workers > 1 is not supported with --backend ${backendArg}: mutant activation is a single server-side record shared by all workers, so concurrent workers would overwrite each other's active mutant. Parallel execution on a real BC server needs per-container isolation (deferred to the container-pool layer).`,
     );
   }
 
@@ -2699,6 +2727,9 @@ export function parseCliConfig(argv: readonly string[]): CliConfig {
     ...(values["retry-stranded"] === true ? { retryStranded: true } : {}),
     ...(values["stop-hung-sessions"] === true ? { stopHungSessions: true } : {}),
     ...(values["no-kill-ledger"] === true ? { killLedger: false as const } : {}),
+    ...(values["experimental-client-mode"] === true
+      ? { experimentalClientMode: true as const }
+      : {}),
     ...(values["tier-slowdown-stop"] === true ? { tierSlowdownStop: true as const } : {}),
     ...(values["keep-company-tests"] === true ? { keepCompanyTests: true } : {}),
     ...(ciSessionKindFlag !== undefined ? { ciSessionKind: ciSessionKindFlag } : {}),
@@ -2812,6 +2843,13 @@ export interface BcDevConfigSection {
    * `runFromCli`; `bc-linux-setup.ts` writes it for our own servers bc1-bc4.
    */
   readonly stopHungSessions?: boolean;
+  /**
+   * PR-479: the web client's base URL (for example `https://host:port/BC`). Only `--backend bcdev-client` reads it:
+   * `<it>/cs` is probed before anything is published. Absent, a bcdev-client run refuses (`client-session-unavailable`).
+   */
+  readonly webClientBaseUrl?: string;
+  /** PR-479: the built bcdev-client sidecar (a `.dll` run with dotnet, or an executable). Absent: the build output of `scripts/build-client-driver.ts`. */
+  readonly clientDriverPath?: string;
 }
 
 export interface LethalConfigFile {
@@ -3077,6 +3115,22 @@ export function validateBcDevConfig(
   if (raw.stopHungSessions !== undefined && typeof raw.stopHungSessions !== "boolean") {
     throw new Error(
       `lethal.config.json "bcdev" section: "stopHungSessions" ${JSON.stringify(raw.stopHungSessions)} is not true or false`,
+    );
+  }
+  if (
+    raw.webClientBaseUrl !== undefined &&
+    (typeof raw.webClientBaseUrl !== "string" || raw.webClientBaseUrl === "")
+  ) {
+    throw new Error(
+      `lethal.config.json "bcdev" section: "webClientBaseUrl" ${JSON.stringify(raw.webClientBaseUrl)} is not a non-empty string`,
+    );
+  }
+  if (
+    raw.clientDriverPath !== undefined &&
+    (typeof raw.clientDriverPath !== "string" || raw.clientDriverPath === "")
+  ) {
+    throw new Error(
+      `lethal.config.json, bcdev section: "clientDriverPath" ${JSON.stringify(raw.clientDriverPath)} is not a non-empty string`,
     );
   }
   return raw as BcDevConfigSection;
@@ -3423,6 +3477,10 @@ export function bcDevBackendConfig(
   /** R53: the opt-in `--stop-hung-sessions`. Threaded here rather than read off the config file —
    *  it is a run-time choice about acting on the user's server, not a property of the target. */
   stopHungSessions?: boolean,
+  /** PR-479: build the experimental bcdev-client backend (the caller has checked `--experimental-client-mode`). */
+  clientMode?: boolean,
+  /** PR-479 round 3b: the config FILE's path, which the client driver reads its login from (a client run only). */
+  configPath?: string,
 ): BcDevConfig {
   return {
     mcpCommand: c.mcpCommand,
@@ -3437,6 +3495,12 @@ export function bcDevBackendConfig(
     ...(c.port !== undefined ? { port: c.port } : {}),
     ...(c.coverageMode !== undefined ? { coverageMode: c.coverageMode } : {}),
     ...(stopHungSessions === true ? { stopHungSessions: true } : {}),
+    ...(clientMode === true ? { clientMode: true as const } : {}),
+    ...(c.webClientBaseUrl !== undefined ? { webClientBaseUrl: c.webClientBaseUrl } : {}),
+    ...(c.clientDriverPath !== undefined ? { clientDriverPath: c.clientDriverPath } : {}),
+    ...(clientMode === true && configPath !== undefined
+      ? { clientConfigPath: resolve(configPath) }
+      : {}),
   };
 }
 
@@ -3680,6 +3744,12 @@ export async function resolveEnvToolSession(
     readonly envId: string;
   };
 }> {
+  if (isBcdevClient(parsed.backendKind) && configFile.envTool !== undefined) {
+    throw new ClientModeRefusedError(
+      "env-tool",
+      "an environment tool provisions a server this backend's /cs probe and client sessions do not know",
+    );
+  }
   if (parsed.backendKind !== "bcdev" || configFile.envTool === undefined) {
     return { effectiveConfig: configFile };
   }
@@ -3732,9 +3802,15 @@ export type BackendInputs = Pick<
   RunCliConfig,
   "backendKind" | "projectDir" | "testDir" | "stopHungSessions"
 > &
-  Partial<Pick<RunCliConfig, "freshProbe" | "isolateTests" | "baselineProcesses">> &
+  Partial<
+    Pick<
+      RunCliConfig,
+      "freshProbe" | "isolateTests" | "baselineProcesses" | "experimentalClientMode"
+    >
+  > &
   // R505: the run's own output files, which the source-drift watch must not count.
-  Partial<Pick<RunCliConfig, "dbPath" | "outPath" | "progressOutPath">>;
+  // PR-479 round 3b: `configPath`, the file a bcdev-client driver reads its login from.
+  Partial<Pick<RunCliConfig, "dbPath" | "outPath" | "progressOutPath" | "configPath">>;
 
 /**
  * The coverage mode a v3 run gets: the configured one, or "none" (with a warning naming the files)
@@ -4042,6 +4118,10 @@ export async function buildBackend(
   /** R900: the list `runFromCli` resolved before provisioning; absent, resolved here. */
   resolvedProbing?: ResolvedAssemblyProbingPaths,
 ): Promise<ExecutionBackend> {
+  // PR-479: the experimental gate, where the backend is built (never in `parseBackendKind`, so no parse path opens it).
+  if (isBcdevClient(parsed.backendKind) && parsed.experimentalClientMode !== true) {
+    throw new BcdevClientExperimentalError();
+  }
   // PR-194: every config refusal, in the one function `--dry-run` calls too.
   const pre = await preflightRunConfig({
     parsed,
@@ -4111,7 +4191,13 @@ export async function buildBackend(
   const verifier = new DeploymentVerifier(odataCfg);
   const harnessVerifier = new HarnessVerifier(odataCfg);
   return new BcDevMcpBackend(
-    bcDevBackendConfig(c, parsed.projectDir, parsed.stopHungSessions),
+    bcDevBackendConfig(
+      c,
+      parsed.projectDir,
+      parsed.stopHungSessions,
+      isBcdevClient(parsed.backendKind),
+      parsed.configPath,
+    ),
     undefined,
     { compiler, deployer, verifier, harnessVerifier },
     (targetAppId, artifactId, controlState) =>
@@ -4179,7 +4265,7 @@ export function leaseSessionFor(
   parsed: BackendInputs,
   configFile: LethalConfigFile,
 ): Pick<SessionConfig, "lease"> {
-  if (parsed.backendKind !== "bcdev") return {};
+  if (!isBcServer(parsed.backendKind)) return {};
   const c = validateBcDevConfig(configFile.bcdev);
   const odataCfg = odataCfgFor(c);
   const harnessVerifier = new HarnessVerifier(odataCfg);
@@ -4217,7 +4303,7 @@ export function permissionCanaryFor(
   parsed: RunCliConfig,
   configFile: LethalConfigFile,
 ): Pick<SessionConfig, "permissionCanary"> {
-  if (parsed.backendKind !== "bcdev") return {};
+  if (!isBcServer(parsed.backendKind)) return {};
   const client = new PermissionCanaryClient(odataCfgFor(validateBcDevConfig(configFile.bcdev)));
   return { permissionCanary: () => runPermissionCanary(client) };
 }
@@ -4260,7 +4346,7 @@ export function resourceIdentityFor(
   parsed: BackendInputs,
   configFile: LethalConfigFile,
 ): Pick<SessionConfig, "resourceServer" | "resourceServerInstance"> {
-  if (parsed.backendKind !== "bcdev") return {};
+  if (!isBcServer(parsed.backendKind)) return {};
   const c = validateBcDevConfig(configFile.bcdev);
   return { resourceServer: c.server, resourceServerInstance: c.serverInstance };
 }
@@ -5134,6 +5220,8 @@ export async function runFromCliWithAccept(
               ...(parsed.testsOnly !== undefined ? { testsOnly: parsed.testsOnly } : {}),
               ...(parsed.excludeTests !== undefined ? { excludeTests: parsed.excludeTests } : {}),
               ...(parsed.keepCompanyTests === true ? { keepCompanyTests: true } : {}),
+              // PR-479: the second gate, in `runSession` (the first is where the backend is built).
+              ...(parsed.experimentalClientMode === true ? { experimentalClientMode: true } : {}),
               ...(parsed.maxGuardsPerBatch !== undefined
                 ? { maxGuardsPerBatch: parsed.maxGuardsPerBatch }
                 : {}),
@@ -5168,7 +5256,7 @@ export async function runFromCliWithAccept(
               ...(equivalenceMarks !== undefined ? { equivalenceMarks } : {}),
               // R565: bcdev and envtool read dependency reports from the package cache alc compiles
               // against; al-runner's folders come from the backend and its provisioning.
-              ...(parsed.backendKind === "bcdev"
+              ...(isBcServer(parsed.backendKind)
                 ? {
                     dependencyPackageDirs: [
                       resolve(packageCachePathDefault(effectiveConfig.bcdev, parsed.projectDir)),
@@ -5248,7 +5336,7 @@ export async function runFromCliWithAccept(
             }
             // Issue #22: in the `finally`, because a run that fails AFTER publishing leaves the
             // instrumented build on the server just the same, and that is when the user needs this most.
-            if (highestPublished !== undefined && parsed.backendKind === "bcdev") {
+            if (highestPublished !== undefined && isBcServer(parsed.backendKind)) {
               process.stderr.write(`${restoreNotice(highestPublished)}\n`);
             }
           }
@@ -6400,6 +6488,13 @@ export function renderDoctorReport(report: DoctorReport, createModeCaveat?: stri
  * REFUSES to overwrite without `--force`, because a config holds credentials someone typed once.
  */
 export async function initFromCli(parsed: InitCliConfig): Promise<number> {
+  // PR-479: a client run has no config template of its own; the experimental backend is opened by hand.
+  if (parsed.backendKind !== undefined && isBcdevClient(parsed.backendKind)) {
+    throw new ClientModeRefusedError(
+      "init",
+      'init writes no config for the experimental backend; init with --backend bcdev, then add "webClientBaseUrl" to the bcdev section',
+    );
+  }
   const outPath = parsed.outPath ?? join(parsed.projectDir, "lethal.config.json");
   if (existsSync(outPath) && parsed.force !== true) {
     throw new Error(

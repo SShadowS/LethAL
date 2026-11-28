@@ -305,8 +305,29 @@ pair is one ordinary run of the gate there; add the pair to this table when it p
 
 ### server1 (192.168.2.157), the default host since 2026-11-05
 
-**The current proof for `bc1`-`bc3` is coord PR-478's, on 2026-11-27/28, under LethAL Control 1.0.0.31 (R1170's
-client-session control half; headless unchanged)** (the table right below).
+**The current proof for `bc1`-`bc3` is coord PR-479's, on 2026-11-28, under LethAL Control 1.0.0.32 (R1244: the paged
+`ReadClientAttestation`; headless unchanged)** (the table right below).
+- **Driver:** `/coord/handoff/PR-479/prove-nt.sh` (PR-478's, with no outer timeout on a gate), lane preproc, head
+  799ba73bf (branch lethal/pr-479), each server under its own coord lease and in its OWN worktree (`pr479-bc1`,
+  `pr479-bc2`, `pr479-bc3`).
+- **Setup:** `bc-linux-setup.ts --held-lease` upgraded each server from 1.0.0.31 and read the pinned build back by sha256
+  (82750155… = local), before the first gate and again after the last, along with doctor's `control-version`.
+- **Gates:** each passed its own comparison with its baseline on the first attempt; doctor was clean (its three
+  `--project` checks skipped, as in PR-478's proof) and each lease was released healthy.
+- **After the proofs** the branch merged master and added only docs and tests (no source change on our side), so the
+  proof stands for the merged head.
+- **No `client-run` op was opened on bc1-bc3.** The client legs ran on `bcwin` (`/coord/handoff/PR-479/table/`,
+  `/coord/handoff/PR-479/forced/`).
+- **`bc4` and `bc5` stay on 1.0.0.29** (the setup script's per-server pin): their proof rows are unchanged.
+
+| server | gate | LethAL Control | proof (log) |
+|---|---|---|---|
+| `bc1` | setup; `itest:bcdev`, `bcdev-names`, `bcdev-wrapped`, `tables`, `chunked`, `harden`, `lend`, `lease`, `verify`, `testapp`, `agreement`, `verify-scale`, `stale-publish` | 1.0.0.32 | `/coord/handoff/PR-479/prove/bc1/<gate>.log`, `run.log`, `setup.log`, `readback-*.log` beside them |
+| `bc2` | setup; the same 13, and `itest:hang` | 1.0.0.32 | `/coord/handoff/PR-479/prove/bc2/<gate>.log`, `run.log`, `setup.log`, `readback-*.log` beside them |
+| `bc3` | setup; the same 13, and `itest:hang` | 1.0.0.32 | `/coord/handoff/PR-479/prove/bc3/<gate>.log`, `run.log`, `setup.log`, `readback-*.log` beside them |
+
+**The proof before it, coord PR-478's, on 2026-11-27/28, under LethAL Control 1.0.0.31 (R1170's client-session control
+half; headless unchanged)**, is history (the table right below).
 - **Driver:** `/coord/handoff/PR-478/prove.sh`, then `prove-nt.sh` (the same without an outer timeout), lane preproc, head
   d7cb14959 (branch lethal/pr-478), each server under its own coord lease and, after R1241, in its OWN worktree
   (`pr-478` for bc3, `pr478-bc2`, `pr478-bc1`).

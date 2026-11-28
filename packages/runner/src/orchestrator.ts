@@ -98,6 +98,7 @@ import {
 import type { CompiledArtifact } from "./artifact";
 import type {
   BackendCapabilities,
+  BackendKind,
   CarryWalkResult,
   CoverageMode,
   ExecutionBackend,
@@ -112,7 +113,9 @@ import type {
 } from "./backend";
 import {
   STOP_HUNG_SESSIONS_OFF_TEXT,
+  isBcServer,
   isBcdev,
+  isBcdevClient,
   isLocalRunner,
   isUnread,
   stopIsRetrySafe,
@@ -138,6 +141,24 @@ import {
   isolateBreakingMutants,
   parseAlcErrors,
 } from "./bisect";
+import {
+  BcdevClientExperimentalError,
+  ClientConfirmationFailedError,
+  ClientModeRefusedError,
+  ClientNeverMixedError,
+  ClientSessionUnavailableError,
+} from "./client-mode";
+import { type ClientCodeunitResult, ClientRunFailure } from "./client-run";
+import {
+  type ClientCodeunit,
+  type ClientCodeunitBaseline,
+  clientCodeunitsOf,
+  clientReach,
+  confirmationFailures,
+  firstScoredFailure,
+  killReach,
+  redBefore,
+} from "./client-verdict";
 import { createSuspendWatch, monoNow, suspendMessage } from "./clock";
 import {
   type ClosedWorldResult,
@@ -224,6 +245,7 @@ import {
   LeaseUnavailableError,
   MAX_ATTEMPT_ID_LENGTH,
   MAX_TTL_SECONDS,
+  isRunOpKind,
 } from "./lease";
 import type { AcquireOutcome, Lease, LeaseApi } from "./lease";
 import { discoveredRelPaths, isEnumeratedAl, normalizeRelPath, spanTouches } from "./line-filter";
@@ -1896,6 +1918,11 @@ export interface SessionConfig {
    * object they name is `error` / `left-out-test-reach`. al-runner-v3 never leaves them out.
    */
   readonly keepCompanyTests?: boolean;
+  /**
+   * PR-479: the experimental opt-in. `runSession` refuses a bcdev-client backend unless this is `true`, so a caller
+   * that builds the backend by hand cannot skip the `--experimental-client-mode` gate (`BcdevClientExperimentalError`).
+   */
+  readonly experimentalClientMode?: boolean;
   /**
    * PR-144, the withheld-kill recheck's nested session only: `Codeunit.Method` names; the suite is cut to
    * exactly these, after `--tests-only`. Sound only where each test runs alone, so it is refused unless the
@@ -4467,7 +4494,7 @@ export class LeaseSession {
     // refused outright rather than allowed to match an equally-empty marker.
     const ours =
       op.attemptId !== "" &&
-      status.opKind === "run" &&
+      isRunOpKind(status.opKind) &&
       status.opAttemptId === op.attemptId &&
       status.opSeq === op.opSeq;
     if (ours)
@@ -4495,7 +4522,11 @@ export class LeaseSession {
       return "unresolved";
     }
     if (again.completed || op.opSeq <= again.lastCompletedOpSeq) return "completed";
-    if (again.opKind === "run" && again.opAttemptId === op.attemptId && again.opSeq === op.opSeq) {
+    if (
+      isRunOpKind(again.opKind) &&
+      again.opAttemptId === op.attemptId &&
+      again.opSeq === op.opSeq
+    ) {
       return (await this.pollUntilOpClears(op.opSeq, attempts)) ? "completed" : "unresolved";
     }
     return neverClaimed(again) ? "not-started" : "unresolved";
@@ -4535,7 +4566,7 @@ export class LeaseSession {
     }
     const originalRunning =
       original.attemptId !== "" &&
-      status.opKind === "run" &&
+      isRunOpKind(status.opKind) &&
       status.opAttemptId === original.attemptId &&
       status.opSeq === original.opSeq;
     if (!originalRunning) return "genuine";
@@ -5393,6 +5424,15 @@ function resolveResume(
     if (row.backend === RETIRED_V2_BACKEND) {
       throw new AlRunnerV2RetiredError(v2RetiredRun(row.id));
     }
+    if (
+      row.backend !== backendName &&
+      (isBcdevClient(row.backend as BackendKind) || isBcdevClient(backendName as BackendKind))
+    ) {
+      throw new ClientNeverMixedError(
+        `--resume-run ${cfg.resume}`,
+        `run ${cfg.resume} ran on backend ${row.backend}, but this session uses ${backendName}`,
+      );
+    }
     if (row.backend !== backendName) {
       throw new Error(
         `--resume-run ${cfg.resume} ran on backend ${row.backend}, but this session uses ${backendName} — verdicts are not interchangeable across backends (al-runner-v3 is not authoritative)`,
@@ -5760,6 +5800,11 @@ interface BatchScope {
   readonly v3MutantStop?: { ms: number | undefined };
   /** PR-456: a resume across a restart that lost the database (survivors only, per batch); the run it resumes. */
   readonly restart?: { readonly priorRunId: number };
+  /**
+   * PR-479 round 3b, a bcdev-client run only: `testKeyOf` of each test the TestPage scan names. They run (no method is
+   * switched off) but are never a killer and never counted until 479b (`client-ran-testpage-unscored`).
+   */
+  readonly clientUnscored?: ReadonlySet<string>;
 }
 type BaselineRow = { readonly ref: TestMethodRef; readonly verdict: TestVerdict };
 
@@ -5887,7 +5932,7 @@ function assertLeaseConfigured(
   backend: ExecutionBackend,
   who: string,
 ): void {
-  if (isBcdev(caps.kind) && lease === undefined && isLeaseBindable(backend)) {
+  if (isBcServer(caps.kind) && lease === undefined && isLeaseBindable(backend)) {
     throw new Error(
       `${who}: this authoritative backend is lease-bindable (it exposes setLease) but no lease is configured — every RunMutant would run unfenced, and a lost lease could not be scoped to the batch whose verdicts it invalidates (design §6). Set SessionConfig.lease.`,
     );
@@ -5908,7 +5953,7 @@ async function consultQuarantine(a: {
   let resourceKey: string | undefined;
   let quarantineStore: QuarantineStore | undefined;
   if (
-    isBcdev(a.caps.kind) &&
+    isBcServer(a.caps.kind) &&
     a.resourceServer !== undefined &&
     a.resourceServerInstance !== undefined
   ) {
@@ -5924,7 +5969,7 @@ async function consultQuarantine(a: {
         `tier ${resourceKey} is quarantined (${existing.opKind}: ${existing.detail}, recorded ${existing.recordedAtIso}, generation ${existing.generation}). Recycle the tier and run 'lethal clear-quarantine' to clear it.`,
       );
     }
-  } else if (isBcdev(a.caps.kind)) {
+  } else if (isBcServer(a.caps.kind)) {
     // Safety net (Task 13 folded fix): an authoritative backend with NO tier identity means the
     // quarantine consult above is silently skipped — no prior strand is detected, and no NEW
     // strand can be durably recorded (see `quarantineInFlight`'s "no store" note). That is
@@ -6898,6 +6943,8 @@ async function chooseIsolationAuto(
 }
 
 async function scoreBatch(scope: BatchScope, input: ScoreBatchInput): Promise<ScoreBatchResult> {
+  // PR-479 round 3b: a bcdev-client run scores through whole-codeunit client ops; nothing below runs for it.
+  if (isBcdevClient(scope.caps.kind)) return scoreClientBatch(scope, input);
   const {
     backend,
     caps,
@@ -6987,6 +7034,7 @@ async function scoreBatch(scope: BatchScope, input: ScoreBatchInput): Promise<Sc
               provenTestApp.deps,
               caps.coverage,
               serverGeneration,
+              caps.kind, // PR-479: a bcdev-client baseline is never lent to another backend, nor the other way
             )
           : null;
       reused = snapshotApplies(reusable, batchHash, testAppHash) ? reusable : undefined;
@@ -7301,7 +7349,7 @@ async function scoreBatch(scope: BatchScope, input: ScoreBatchInput): Promise<Sc
         classification,
         // PR-387: the body never ran (an infrastructure operation row, a hub row, a line-count answer).
         // bcdev only: on v3 an `operation` row (e.g. completed-accepted) DID run.
-        ...(isBcdev(caps.kind) &&
+        ...(isBcServer(caps.kind) &&
         (b.verdict.operation !== undefined || b.verdict.bodyNeverRan === true || bodyNeverRan)
           ? { notRun: true as const }
           : {}),
@@ -7602,6 +7650,23 @@ async function scoreBatch(scope: BatchScope, input: ScoreBatchInput): Promise<Sc
   // not a verdict this artifact produced, so it is correctly outside this gate's scope.
   // R912: when the time budget stopped the session, a covered mutant that was never scheduled
   // contributed nothing either; a planned stop is not an unattested artifact.
+  gateUnattestedBatch(scope, input, toExecute, perMutantTests, attestation);
+  return "scored";
+}
+
+/**
+ * Design §G's per-artifact attestation gate, shared by `scoreBatch` and (PR-479) `scoreClientBatch`, whose ledger is
+ * fed from the client rows. See the comment above its call in `scoreBatch`.
+ */
+function gateUnattestedBatch(
+  scope: BatchScope,
+  input: ScoreBatchInput,
+  toExecute: readonly MutantManifestEntry[],
+  perMutantTests: ReadonlyMap<string, readonly TestMethodRef[]>,
+  attestation: AttestationLedger,
+): void {
+  const { caps, emit, store, runId, safety, outcomes } = scope;
+  const batchIdx = input.batchIndex;
   const budgetStopped = scope.timeBudget?.reached !== undefined;
   const contributed = toExecute.some(
     (m) =>
@@ -7609,7 +7674,7 @@ async function scoreBatch(scope: BatchScope, input: ScoreBatchInput): Promise<Sc
       (!budgetStopped ||
         outcomes.some((o) => o.batchIndex === batchIdx && o.mutant.mutantId === m.mutantId)),
   );
-  if (isBcdev(caps.kind) && contributed && !attestation.clean) {
+  if (isBcServer(caps.kind) && contributed && !attestation.clean) {
     const note = `unattested artifact: no covered run observed the deployed binary's selector (artifactId ${input.artifactId ?? "unknown"}) — verdicts discarded, container quarantined (design §G)`;
     emit({ type: "batch-invalidated", batchIndex: batchIdx, reason: note });
     // R47: and durably, in the store. `--resume` reads a run's stored verdicts by
@@ -7619,6 +7684,394 @@ async function scoreBatch(scope: BatchScope, input: ScoreBatchInput): Promise<Sc
     store.invalidateBatch(runId, batchIdx, note);
     safety.latchUnsafe(note);
   }
+}
+
+/** PR-479 round 3b: a TestPage method's baseline row on a client run: it ran, and is never scored (479b). */
+function clientUnscoredNote(outcome: string): string {
+  return `client-ran-testpage-unscored: ran in the client session (${outcome}); a TestPage test is never a killer and never counted until 479b`;
+}
+
+/** PR-479 round 3b: how one mutant of a client run ended. */
+type ClientMutantDecision =
+  | {
+      readonly verdict: "survived";
+      readonly reach: ReturnType<typeof clientReach>;
+    }
+  | {
+      readonly verdict: "killed";
+      readonly ref: TestMethodRef;
+      readonly failure: string | undefined;
+      readonly reproducedFailure: string | undefined;
+      readonly byAny: boolean;
+      readonly redBefore: readonly string[];
+      readonly reach: ReturnType<typeof clientReach>;
+    }
+  | {
+      readonly verdict: "error";
+      readonly cause: MutantErrorCause;
+      readonly note: string;
+    };
+
+/**
+ * PR-479 (479a) round 3b: one batch of a bcdev-client run (base spec section 1 items 4-7, amendments 1-3). Coverage
+ * is off, so every mutant runs every test codeunit, each as its full declared run in a fresh `/cs` session.
+ * - Baseline: each codeunit once with no mutant, in the fixed codeunit order; a red method is left out of scoring
+ *   but still runs. The first op's WorkDate is the batch baseline's. A `ClientRunFailure` stops the run.
+ * - Per mutant: codeunits in order; the first failing scored method (by `testMethodRuns`) is a candidate kill. It is
+ *   killed only with reach at or before it, then (a) the codeunit with no mutant passes every scored method
+ *   (else `ClientConfirmationFailedError` stops the run), then (b) the codeunit under the mutant fails the same
+ *   method again with reach in its own rows. A survivor ran every codeunit with no scored failure.
+ * - An op that may still be running (an overrun, a dead driver, a lost answer, a lost Activate) quarantines the lane
+ *   and stops the run. There is no `timeout-killed`.
+ * - The attestation ledger is fed from the mutant-phase rows, then design §G's gate runs as for headless.
+ */
+async function scoreClientBatch(
+  scope: BatchScope,
+  input: ScoreBatchInput,
+): Promise<ScoreBatchResult> {
+  const { backend, safety, store, runId, emit, outcomes } = scope;
+  const runOp = backend.runClientCodeunit?.bind(backend);
+  if (runOp === undefined)
+    throw new Error("runSession: a bcdev-client backend must implement runClientCodeunit");
+  const batchIdx = input.batchIndex;
+  const unscored = scope.clientUnscored ?? new Set<string>();
+  const codeunits = clientCodeunitsOf(input.tests);
+  let workDate: string | undefined;
+  // Amendment 7 item 4: counted on every client batch, reported by one warning.
+  let longCodeunits = 0;
+  let incompleteOps = 0;
+  const emitCounts = (): void =>
+    emit({
+      type: "warning",
+      code: "client-run-counts",
+      message: `[lethal] client-run-counts: ${longCodeunits} of ${codeunits.length} test codeunit(s) were longer than page 130455's first viewport; ${incompleteOps} op(s) ended client-incomplete (PR-479).`,
+    });
+  const countIncomplete = (err: unknown): void => {
+    if (err instanceof ClientRunFailure && err.reason === "client-incomplete") incompleteOps += 1;
+  };
+  const op = async (cu: ClientCodeunit, mutantId: string): Promise<ClientCodeunitResult> => {
+    const r = await runOp({
+      codeunitId: cu.codeunitId,
+      declaredMethods: cu.refs.map((r) => r.method),
+      mutantId,
+      ...(workDate !== undefined ? { baselineWorkDate: workDate } : {}),
+    });
+    workDate ??= r.workDates.before;
+    return r;
+  };
+  // An op that may still be running is recovered only by an NST restart plus ForceResetLease: quarantine the lane.
+  const quarantineIfInFlight = async (err: unknown, what: string): Promise<void> => {
+    if (!(err instanceof ClientRunFailure)) return;
+    if (!err.inFlight && err.reason !== "client-activation-unknown") return;
+    await quarantineInFlight({
+      safety,
+      quarantineStore: scope.quarantineStore,
+      resourceKey: scope.resourceKey,
+      nowIso: scope.nowIso,
+      detail: `client op in-flight-unknown ${what}: ${err.message}. Recover with an NST restart plus ForceResetLease`,
+    });
+  };
+
+  // 4. baseline
+  emit({
+    type: "phase-entered",
+    phase: "baseline",
+    testCount: input.tests.length,
+    batchIndex: batchIdx,
+  });
+  const baselineStartedMs = monoNow();
+  const baseline: BaselineRow[] = [];
+  const cuBaselines: ClientCodeunitBaseline[] = [];
+  const redNotRun = new Set<string>();
+  for (const cu of codeunits) {
+    let r: ClientCodeunitResult;
+    try {
+      r = await op(cu, "");
+    } catch (err) {
+      countIncomplete(err);
+      emitCounts();
+      await quarantineIfInFlight(err, `in the baseline of codeunit ${cu.codeunitName}`);
+      throw err;
+    }
+    if (r.viewportComplete === false) longCodeunits += 1;
+    const scored = new Set<string>();
+    const red = new Set<string>();
+    for (const ref of cu.refs) {
+      const m = r.methods.find((x) => x.method === ref.method);
+      if (m === undefined)
+        throw new Error(`runClientCodeunit returned no result for ${qualifiedTestName(ref)}`);
+      const isUnscored = unscored.has(testKeyOf(ref));
+      if (!isUnscored && m.outcome === "pass") scored.add(ref.method);
+      // N3: an unscored (TestPage) method that failed in the baseline is red too: it runs before a later killer.
+      if (m.outcome === "fail") red.add(ref.method);
+      // Amendment 7: a scored method red at the baseline is left out of scoring, so it is a test not run, as on a
+      // headless run; `notRun` is what the report's `notRunAtBaseline` and the not-run survivors note read.
+      if (!isUnscored && m.outcome === "fail") redNotRun.add(testKeyOf(ref));
+      const verdict: TestVerdict = {
+        ref,
+        outcome: isUnscored ? "skip" : m.outcome,
+        durationMs: 0,
+        sessionId: r.boundSessionId,
+        ...(isUnscored
+          ? { failureMessage: clientUnscoredNote(m.outcome) }
+          : m.failureMessage !== undefined
+            ? { failureMessage: m.failureMessage }
+            : {}),
+      };
+      baseline.push({ ref, verdict });
+      store.recordTestResult(
+        runId,
+        null,
+        null,
+        ref,
+        verdict.outcome,
+        0,
+        verdict.failureMessage,
+        undefined,
+        r.boundSessionId,
+      );
+    }
+    cuBaselines.push({ declared: cu.refs.map((x) => x.method), scored, red });
+  }
+  emit({ type: "phase-left", phase: "baseline", elapsedMs: monoNow() - baselineStartedMs });
+  emit({
+    type: "baseline-batch-finished",
+    batchIndex: batchIdx,
+    ...(workDate !== undefined ? { workDate } : {}),
+    verdicts: baseline.map((b) => ({
+      name: qualifiedTestName(b.ref),
+      outcome: b.verdict.outcome,
+      classification: [],
+      ...(redNotRun.has(testKeyOf(b.ref)) ? { notRun: true as const } : {}),
+      ...(b.verdict.failureMessage !== undefined
+        ? { failureMessage: b.verdict.failureMessage }
+        : {}),
+    })),
+  });
+  const plan = input.select(baseline, new Set(baseline.map((b) => b.ref)));
+  if (plan === undefined) {
+    emitCounts();
+    return "nothing-to-run";
+  }
+  const { mutants: toExecute, perMutantTests, coverageAttribution } = plan;
+
+  // 6. per mutant
+  const attestation = unmarkedLedger();
+  const attest = (r: ClientCodeunitResult): void => {
+    for (const { row } of r.methods)
+      feedAttestation(attestation, {
+        observedAny: row.loaded && row.observedAny,
+        identityMismatch: row.observedIdentityMismatch,
+      });
+  };
+  emit({
+    type: "phase-entered",
+    phase: "mutants",
+    detail: `client mode: ${toExecute.length} mutant(s), each against ${codeunits.length} test codeunit(s) in full (coverage off)`,
+  });
+  const mutantsStartedMs = monoNow();
+  const decide = async (m: MutantManifestEntry): Promise<ClientMutantDecision> => {
+    const failed = async (err: unknown, what: string): Promise<ClientMutantDecision> => {
+      if (!(err instanceof ClientRunFailure)) throw err;
+      countIncomplete(err);
+      await quarantineIfInFlight(err, `${what} (mutant ${m.mutantId})`);
+      // Amendment 8, ruling 2 (R1244): after a lost or inconsistent attestation read the run STOPS, so no further op
+      // calls a server that just lost an answer (on bcwin a second call after a lost answer wedged the server).
+      if (
+        err.reason === "client-attestation-unreadable" ||
+        err.reason === "client-attestation-pages"
+      )
+        throw err;
+      if (err.reason === "client-activation-unknown")
+        return {
+          verdict: "error",
+          cause: "client-activation-unknown",
+          note: `${err.message} (${what})`,
+        };
+      if (err.inFlight)
+        return {
+          verdict: "error",
+          cause: "stranded",
+          note: `${STRANDED_NOTE_PREFIX}${what}: ${err.message}`,
+        };
+      return {
+        verdict: "error",
+        cause: err.reason === "workdate-changed" ? "workdate-changed" : "client-run-failed",
+        note: `${err.message} (${what})`,
+      };
+    };
+    const ran: { cu: ClientCodeunit; result: ClientCodeunitResult }[] = [];
+    for (const [ci, cu] of codeunits.entries()) {
+      const base = cuBaselines[ci];
+      if (base === undefined) throw new Error("unreachable: one baseline per codeunit");
+      let r: ClientCodeunitResult;
+      try {
+        r = await op(cu, m.mutantId);
+      } catch (err) {
+        return failed(err, `running ${cu.codeunitName} under the mutant`);
+      }
+      attest(r);
+      ran.push({ cu, result: r });
+      const killer = firstScoredFailure(r, base.scored);
+      if (killer === undefined) continue;
+      const ref = cu.refs.find((x) => x.method === killer.method);
+      if (ref === undefined) throw new Error("unreachable: the killer is a declared method");
+      const name = qualifiedTestName(ref);
+      const reach = killReach(r, killer, m.mutantId, m.reachGrain);
+      if (reach === undefined)
+        return {
+          verdict: "error",
+          cause: "client-kill-unreached",
+          note: `${name} failed under the mutant, but no row at or before it shows the mutant reached (the mutated run)`,
+        };
+      // (a) the no-mutant confirmation, in a fresh session
+      let a: ClientCodeunitResult;
+      try {
+        a = await op(cu, "");
+      } catch (err) {
+        return failed(err, `confirming ${name} with no mutant`);
+      }
+      attest(a);
+      const bad = confirmationFailures(a, base.scored);
+      if (bad.length > 0) throw new ClientConfirmationFailedError(m.mutantId, cu.codeunitName, bad);
+      // (b) the reproduction under the mutant
+      let b: ClientCodeunitResult;
+      try {
+        b = await op(cu, m.mutantId);
+      } catch (err) {
+        return failed(err, `reproducing ${name} under the mutant`);
+      }
+      attest(b);
+      const again = b.methods.find((x) => x.method === killer.method);
+      if (again === undefined || again.outcome !== "fail")
+        return {
+          verdict: "error",
+          cause: "kill-not-reproduced",
+          note: `${name} failed under the mutant and passed with no mutant, but passed again under the mutant in a fresh session`,
+        };
+      if (killReach(b, again, m.mutantId, m.reachGrain) === undefined)
+        return {
+          verdict: "error",
+          cause: "client-kill-unreached",
+          note: `${name} failed again under the mutant, but no row at or before it shows the mutant reached (the reproduction)`,
+        };
+      return {
+        verdict: "killed",
+        ref,
+        failure: killer.failureMessage,
+        reproducedFailure: again.failureMessage,
+        byAny: reach === "by-any",
+        redBefore: redBefore(base, killer.method),
+        reach: clientReach(ran, m.mutantId, m.reachGrain),
+      };
+    }
+    return { verdict: "survived", reach: clientReach(ran, m.mutantId, m.reachGrain) };
+  };
+  const killedAfterRed: string[] = [];
+  for (const [at, m] of toExecute.entries()) {
+    if (scope.timeBudget?.exhausted === true) {
+      const left = toExecute.slice(at).filter((x) => perMutantTests.has(x.mutantId)).length;
+      if (left > 0) reachBudget(scope.timeBudget, left, batchIdx + 1);
+      break;
+    }
+    const covering = perMutantTests.get(m.mutantId);
+    if (covering === undefined) continue; // recorded by `select`
+    const started = monoNow();
+    const d = await decide(m);
+    const spent = monoNow() - started;
+    const coveringNames = covering.map(qualifiedTestName);
+    if (d.verdict === "killed") {
+      if (d.redBefore.length > 0)
+        killedAfterRed.push(
+          `${m.mutantId} (${qualifiedTestName(d.ref)} after ${d.redBefore.join(", ")})`,
+        );
+      record(
+        store,
+        runId,
+        m,
+        "killed",
+        outcomes,
+        batchIdx,
+        emit,
+        d.ref.method,
+        d.byAny
+          ? "reach-by-any: the kill's reach is an observed guard of this mutant (observedAny), not its statement marker (enclosing or unplaced grain)"
+          : undefined,
+        undefined, // cause
+        spent,
+        coveringNames,
+        coverageAttribution.get(m.mutantId),
+        undefined, // guardObserved
+        undefined, // carried
+        undefined, // strandedSkip
+        undefined, // runner
+        undefined, // runnerDisagreement
+        undefined, // runnerDisagreementTest
+        undefined, // fromRunId
+        undefined, // permissionRefusedTest
+        d.failure,
+        undefined, // unplaceable
+        undefined, // killPosition: N7, left off client kills (it reads with headless meaning elsewhere)
+        d.reach,
+        d.ref,
+        d.reproducedFailure !== undefined ? { reproducedFailure: d.reproducedFailure } : {},
+      );
+    } else if (d.verdict === "survived") {
+      record(
+        store,
+        runId,
+        m,
+        "survived",
+        outcomes,
+        batchIdx,
+        emit,
+        undefined, // killingTest
+        undefined, // failureNote
+        undefined, // cause
+        spent,
+        coveringNames,
+        coverageAttribution.get(m.mutantId),
+        undefined, // guardObserved
+        undefined, // carried
+        undefined, // strandedSkip
+        undefined, // runner
+        undefined, // runnerDisagreement
+        undefined, // runnerDisagreementTest
+        undefined, // fromRunId
+        undefined, // permissionRefusedTest
+        undefined, // killingTestFailure
+        undefined, // unplaceable
+        undefined, // killPosition
+        d.reach,
+      );
+    } else {
+      record(
+        store,
+        runId,
+        m,
+        "error",
+        outcomes,
+        batchIdx,
+        emit,
+        undefined,
+        d.note,
+        d.cause,
+        spent,
+        coveringNames,
+      );
+    }
+    if (safety.isUnsafe) break;
+  }
+  emit({ type: "phase-left", phase: "mutants", elapsedMs: monoNow() - mutantsStartedMs });
+  if (killedAfterRed.length > 0) {
+    emit({
+      type: "warning",
+      code: "kill-after-red-method",
+      message: `[lethal] kill-after-red-method: ${killedAfterRed.length} kill(s) in a codeunit whose baseline-red method ran before the killer, so the killer ran after a failed method, as a headless run never runs it: ${killedAfterRed.join("; ")}. Do not compare these kills with headless ones (PR-479).`,
+    });
+  }
+  emitCounts();
+  gateUnattestedBatch(scope, input, toExecute, perMutantTests, attestation);
   return "scored";
 }
 
@@ -7711,7 +8164,42 @@ async function runSessionBody(
   // PR-472: refused by name before any run on a backend that never re-walks.
   if (cfg.killLedger === false && !isBcdev(caps.kind))
     throw new KillLedgerFlagBackendError(caps.kind);
-  // PR-466: likewise for `--tier-slowdown-stop`.
+  // PR-479: a bcdev-client run is never mixed with another backend's runs, and switches no method off. Each is
+  // refused by name before any backend call.
+  if (isBcdevClient(caps.kind)) {
+    if (cfg.experimentalClientMode !== true) throw new BcdevClientExperimentalError();
+    if (cfg.stopHungSessions === true) {
+      throw new ClientModeRefusedError(
+        "stop-hung-sessions",
+        "a client run sends no stop: a mutant that never ends blocks the server until it is restarted",
+      );
+    }
+    if (cfg.confirm !== undefined) {
+      throw new ClientNeverMixedError(
+        "--confirm-from",
+        "a confirm run re-measures an al-runner-v3 report's survivors on headless BC",
+      );
+    }
+    if (cfg.resume !== undefined) {
+      throw new ClientNeverMixedError(
+        cfg.resume === "last" ? "--resume" : `--resume-run ${String(cfg.resume)}`,
+        "a bcdev-client run cannot be resumed, and cannot resume a run",
+      );
+    }
+    if (cfg.excludeTests !== undefined && cfg.excludeTests.length > 0) {
+      throw new ClientModeRefusedError(
+        "exclude-test",
+        "every mutant runs every test codeunit as its full declared run, and no method is switched off. A method-level exclusion such as --exclude-test would always end in a methods-mismatch refusal from the driver, because page 130455 lists every declared method",
+      );
+    }
+    if (Math.floor(cfg.workers ?? 1) > 1) {
+      throw new ClientModeRefusedError(
+        "workers",
+        "one client session at a time against one server tier",
+      );
+    }
+  }
+  // PR-466: likewise for `--tier-slowdown-stop` (headless bcdev only, so a bcdev-client run refuses it too).
   if (cfg.tierSlowdownStop === true && !isBcdev(caps.kind))
     throw new TierSlowdownFlagBackendError(caps.kind);
   const nowIso = cfg.nowIso ?? (() => new Date().toISOString());
@@ -7917,6 +8405,12 @@ async function runSessionBody(
       `backend not ready: ${status.details} — run \`lethal doctor --config <path>\` for a full read-only diagnosis before retrying.`,
     );
   }
+  // PR-479: the `/cs` probe and the control version of a bcdev-client run, before anything is published.
+  if (isBcdevClient(caps.kind)) {
+    if (cfg.backend.clientPreflight === undefined)
+      throw new ClientSessionUnavailableError("this backend cannot probe /cs");
+    await cfg.backend.clientPreflight();
+  }
 
   // R377: the backend the build's symbols are decided for, once, and the same value reaches
   // generation below. R586 (plan r2 §9): v3 runs only what LethAL's alc proof compiled, and alc
@@ -7924,7 +8418,10 @@ async function runSessionBody(
   // `predefined-symbols` fact, measured in the backend's `status()` (a `diverged` fact refuses the
   // session). R654 removed the .NET al-runner's provisioning, pin, selector and symbol probes here.
   const buildBackend: BuildBackend =
-    caps.kind === "al-runner-v3" ? { kind: "al-runner-v3" } : { kind: "bcdev" };
+    caps.kind === "al-runner-v3"
+      ? { kind: "al-runner-v3" }
+      : // PR-479: the collapse is gone; a client run is stored and fingerprinted under its own name.
+        { kind: caps.kind };
 
   // NOTE: a prior preflight here scanned [Test] codeunit sources for
   // `TestIsolation = Function;` and aborted session-isolation backends when
@@ -8016,7 +8513,19 @@ async function runSessionBody(
   }
   // PR-212 (R1113): on a BC backend, the test methods that write the Company table are left out by name, through
   // the same records as `--exclude-test`, unless `--keep-company-tests`. al-runner-v3 opens no BC tier: untouched.
-  const companyWrites = isBcdev(caps.kind) ? companyWriteMethods(testModel, tests) : [];
+  const companyWrites = isBcServer(caps.kind) ? companyWriteMethods(testModel, tests) : [];
+  // PR-479: a client run switches no method off, so company-write methods are refused by name, never left out.
+  if (isBcdevClient(caps.kind) && companyWrites.length > 0 && cfg.keepCompanyTests !== true) {
+    throw new ClientModeRefusedError(
+      "client-company-writes",
+      `${companyWrites.length} test method(s) write the Company table (${companyWrites
+        .slice(0, 5)
+        .map((m) => qualifiedTestName(m.test))
+        .join(
+          ", ",
+        )}${companyWrites.length > 5 ? ", ..." : ""}) and a client run leaves no method out. Pass --keep-company-tests to run them, or narrow the suite with --tests-only`,
+    );
+  }
   const companyLeftOut = cfg.keepCompanyTests === true ? [] : companyWrites;
   const companyRecords: { test: string; file: string; reason: "company-write" }[] = [];
   if (companyLeftOut.length > 0) {
@@ -8145,6 +8654,7 @@ async function runSessionBody(
   // company-write leave-out) that can change with the session kind. Unset `ciSessionKind` with one of them is refused here,
   // before the TestPage scan, the lease work and every baseline or mutant run. The bcdev scan is H only: its TestPage tests
   // are refused and labelled already.
+  // PR-479: a client run takes the TestPage and unreadable-source reasons too (it can open a TestPage); only headless bcdev is H only.
   const sessionKindSensitive = sessionKindSensitiveTests(testModel, tests, !isBcdev(caps.kind));
   if (sessionKindSensitive.length > 0) {
     if (cfg.ciSessionKind === undefined)
@@ -8154,6 +8664,7 @@ async function runSessionBody(
       tests: sessionKindSensitive,
       backendSessionKind: backendSessionKind({
         bcdev: isBcdev(caps.kind),
+        client: isBcdevClient(caps.kind),
         noClient: cfg.backend.noClient === true,
       }),
       ciSessionKind: cfg.ciSessionKind,
@@ -8167,9 +8678,24 @@ async function runSessionBody(
   // the per-test digests `lethal verify` compares against, recorded on the run row below.
   // (The parser was initialised before discovery, R403.)
   // R-371: ONE parse of the test sources, shared by the scan and the digests.
-  const testPageRefused: ReadonlyMap<string, string> = isBcdev(caps.kind)
+  const testPageScan: ReadonlyMap<string, string> = isBcServer(caps.kind)
     ? scanTestPageModel(testModel, tests)
     : new Map();
+  // PR-479: a client session can open a TestPage, so a bcdev-client run refuses none of them: they run, and are named
+  // below (`client-ran-testpage-unscored`).
+  const testPageRefused: ReadonlyMap<string, string> = isBcdevClient(caps.kind)
+    ? new Map()
+    : testPageScan;
+  if (isBcdevClient(caps.kind)) {
+    const ran = tests.filter((t) => testPageScan.has(testKeyOf(t))).map(qualifiedTestName);
+    if (ran.length > 0) {
+      emit({
+        type: "warning",
+        code: "client-ran-testpage-unscored",
+        message: `[lethal] ${ran.length} test(s) open a TestPage and ran in the client session: ${ran.join(", ")}. A headless run refuses them. How a TestPage test behaves in this backend's session is not measured, so what they do to a verdict is not scored.`,
+      });
+    }
+  }
   const testPageRefusedNames = tests
     .filter((t) => testPageRefused.has(testKeyOf(t)))
     .map((t) => ({ qualifiedName: qualifiedTestName(t), method: t.method }));
@@ -8186,7 +8712,7 @@ async function runSessionBody(
   // PR-36 (R1048, upstream #8160): on al-runner-v3 only (on BC the refusal is BC's own, which R35's
   // `tests-permission-refused` names), the tests al-runner passes that BC would refuse under the Restrictive
   // default. A label for the report; nothing here changes what runs or how it is scored.
-  if (!isBcdev(caps.kind) && (await testAppInstallsPermissionsMock(cfg.testDir))) {
+  if (!isBcServer(caps.kind) && (await testAppInstallsPermissionsMock(cfg.testDir))) {
     const restrictive = restrictiveDefaultAtRisk(testModel, tests);
     if (restrictive.length > 0)
       emit({ type: "tests-restrictive-default-at-risk", tests: restrictive });
@@ -8556,7 +9082,7 @@ async function runSessionBody(
     // own app.json version instead of the placeholder when the caller didn't already supply one.
     appVersion:
       cfg.appVersion ??
-      (isBcdev(caps.kind) ? undefined : readAppVersionBestEffort(sourceSnapshot)) ??
+      (isBcServer(caps.kind) ? undefined : readAppVersionBestEffort(sourceSnapshot)) ??
       "0.0.0.0",
   });
   // stream-started: the header event, carrying the run's own id. Emitted HERE, immediately after
@@ -8688,7 +9214,7 @@ async function runSessionBody(
   });
   // R826: a warning only, once per session, and only for a BC tier: it changes no deploy decision.
   // R875: from the real emitted text; the list also names a batch's suspect in a quarantine.
-  const largeMethods = isBcdev(caps.kind)
+  const largeMethods = isBcServer(caps.kind)
     ? largeMethodsOf(generatedFiles, (name) => operatorTiers.get(name))
     : [];
   const foldWarning = largeMethodWarning(largeMethods);
@@ -8812,7 +9338,7 @@ async function runSessionBody(
   // R497: on bcdev the BC shape rule under this build's arms admits the measured wrapped shapes,
   // and a key two compiled files declare is refused there too.
   const bcArms = new Map(
-    isBcdev(backendName)
+    isBcServer(backendName)
       ? allFiles.map((f) => [f.root, evaluateArms(f.root, f.source, buildSymbols)] as const)
       : [],
   );
@@ -8822,7 +9348,7 @@ async function runSessionBody(
     ...coverageRefusedObjects(
       allFiles,
       wrappedRule,
-      isBcdev(backendName)
+      isBcServer(backendName)
         ? (f) => bcArms.get(f.root) ?? evaluateArms(f.root, f.source, buildSymbols)
         : undefined,
     ),
@@ -8934,7 +9460,7 @@ async function runSessionBody(
   emit({ type: "phase-left", phase: "generate", elapsedMs: generateMutationSetMs });
   // PR-461 (R826): a BC call bears only so many guard checks; refused by name before any publish. On
   // the deployed set (after --confirm narrows it), and before R48's refusal: it is the more specific.
-  if (isBcdev(caps.kind)) assertMethodGuards(allFiles, (name) => operatorTiers.get(name));
+  if (isBcServer(caps.kind)) assertMethodGuards(allFiles, (name) => operatorTiers.get(name));
   // R48: refuse an unscoped run on a large project BEFORE anything is published. See
   // `LARGE_RUN_MUTANT_THRESHOLD` for why this refuses rather than warns.
   assertRunSizeAcceptable({
@@ -8999,9 +9525,9 @@ async function runSessionBody(
   // RunMutant calls, so two workers racing activate()/run() against the same container could
   // silently cross-attribute a verdict to the wrong mutant. Cross-process safety (a real lease)
   // is 5C-B; for now this must fail loudly rather than let it happen.
-  if (isBcdev(caps.kind) && workers > 1) {
+  if (isBcServer(caps.kind) && workers > 1) {
     throw new Error(
-      `runSession: workers=${workers} > 1 is rejected for an authoritative (bcdev) backend in Layer 5C-A — the single LC Mutation Active row is not lease-protected against parallel RunMutant calls (cross-process safety is 5C-B).`,
+      `runSession: workers=${workers} > 1 is rejected for an authoritative (${caps.kind}) backend in Layer 5C-A — the single LC Mutation Active row is not lease-protected against parallel RunMutant calls (cross-process safety is 5C-B).`,
     );
   }
   // R766 (b): the v3 backend runs `--workers N` as N serve lanes of ONE backend: the compile proof, the
@@ -9366,7 +9892,8 @@ async function runSessionBody(
     const lane0 = v3Lanes?.[0];
     const scope: BatchScope = {
       stopHungSessions: cfg.stopHungSessions === true,
-      killLedgerOff: cfg.killLedger === false,
+      // PR-479: the ledger (R197) and R1174's re-walk are off on bcdev-client: every mutant runs every codeunit.
+      killLedgerOff: cfg.killLedger === false || isBcdevClient(caps.kind),
       // R766 (b): under lanes the baseline runs on lane 0 (its N = 1 baseline), the rest on the owner.
       backend: lane0 !== undefined ? splitBackend(cfg.backend, lane0) : cfg.backend,
       ...(v3Lanes !== undefined
@@ -9396,6 +9923,7 @@ async function runSessionBody(
       minMutantBudgetMs,
       baselineTimeoutMs,
       testPageRefused,
+      ...(isBcdevClient(caps.kind) ? { clientUnscored: new Set(testPageScan.keys()) } : {}),
       ...(reachTrace !== undefined ? { reachTrace } : {}),
       ...(reachPrune ? { reachPrune: true as const } : {}),
       ...(carryWalk && carryApplies ? { carryWalk: true as const } : {}),
@@ -9816,7 +10344,7 @@ async function runSessionBody(
         // dependent declares (BC refuses the upgrade and, unable to restore, removes the dependent).
         // bcdev only; this block precedes `deployStep`, the only route to `.deploy(`, so every path
         // that publishes a target passes it. Reads only. Sharing the dependents read above.
-        if (dependents !== null && isBcdev(caps.kind)) {
+        if (dependents !== null && isBcServer(caps.kind)) {
           const clashWarnings = await checkObjectClashes({
             dependents: dependents.read,
             testsAppId: dependents.testsAppId,
@@ -11497,6 +12025,13 @@ async function runNamedMutantsBody(
   cleanups: Array<() => void>,
 ): Promise<NamedMutantsResult> {
   const who = "runNamedMutants";
+  // PR-479: named mutants have no client preflight, refusals or session handling; refused before anything else.
+  if (isBcdevClient(cfg.backend.capabilities().kind)) {
+    throw new ClientModeRefusedError(
+      "named-mutants",
+      "named mutants run on headless bcdev only: they have no /cs probe, no control-version check and no client refusals",
+    );
+  }
   // The type requires it; this catches an untyped caller (run 002, review r1 #2).
   if (!(cfg.testPageRefused instanceof Map)) {
     throw new NamedMutantError(
@@ -11984,7 +12519,7 @@ async function runProbes(
         // R514: a probe's baseline is this run's own (`runNamedMutants` never reuses a snapshot).
         baselineReused: undefined,
       });
-      if (isBcdev(scope.caps.kind) && !attestation.clean) {
+      if (isBcServer(scope.caps.kind) && !attestation.clean) {
         for (const [i, o] of outcomes.entries()) {
           outcomes[i] = {
             mutant: o.mutant,

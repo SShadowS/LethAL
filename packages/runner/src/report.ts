@@ -12,7 +12,7 @@ import {
   looksLikeAssertionFailure,
   looksLikeRunnerRefusal,
 } from "./assertion-screen";
-import { isBcdev } from "./backend";
+import { isBcServer, isBcdev, isBcdevClient } from "./backend";
 import type { BackendCapabilities, CoverageMode, StopEvidence, TestMethodRef } from "./backend";
 import type { ConfirmRecord } from "./confirm";
 import type { DependencyReportSourceRecord } from "./dependency-report-source";
@@ -300,7 +300,9 @@ export type Caveat =
   // PR-456 (R1229): a survivor was carried across a server restart that lost the database.
   | "resumed-across-restart"
   // PR-472 (R197, R1174): `--no-kill-ledger` was on (bcdev only).
-  | "kill-ledger-off";
+  | "kill-ledger-off"
+  // PR-479: every report of a bcdev-client run, and no other: coverage is off, a survivor may be a mutant no test reached.
+  | "client-no-coverage";
 
 /**
  * R403 phase C: one test the arm filter dealt with, as `SessionReport.excludedTests` lists it.
@@ -891,6 +893,27 @@ export const CAVEAT_INTERPRETATIONS: Record<Caveat, Interpretation> = {
       "survivor can only hide a kill that way, never invent one; re-running without `--resume` removes it.",
     basis: "R1229",
   },
+  "client-no-coverage": {
+    meaning:
+      "This run used the experimental bcdev-client backend. Coverage is off on this backend: every mutant " +
+      "ran every test codeunit, so a survivor may be a mutant no test reached. Do not read these survivors " +
+      "as headless survivors. A mutant no test reached is `survived` here, where a headless run reports it " +
+      "`no-coverage`. A verdict can also differ from a headless run's for two more reasons. First, the " +
+      "killing test is the first failing method in the codeunit's declared order. Second, a codeunit's " +
+      "methods share one isolation, so data an earlier method wrote is still there for the later ones. " +
+      "Risks not measured in this build: a test that starts a second session of its own; a " +
+      "number sequence, which a test's rollback does not undo; stored secrets, a write made before a test " +
+      "starts, and an event handler that raises an error; a background session or job started at login, " +
+      "which can reach a mutant during a run; a handler for the test runner's own per-method events, which " +
+      "runs outside the test's rollback; a forced reset that does not restart the server, which can leave a " +
+      "dead session behind; and a mutant that never ends, which blocks the server until it is restarted and " +
+      "ends the run's remaining work.",
+    entailedNegative:
+      "Not a claim that any survivor is wrong, and not a claim that a kill is: a kill is reproduced and " +
+      "confirmed before it is reported. It says only that this run's survivors do not compare with a " +
+      "headless run's, and that the open risks above were not measured.",
+    basis: "R1170",
+  },
 };
 
 /**
@@ -997,7 +1020,13 @@ export type MutantErrorCause =
   // batch had), so the row is not scored.
   | "workdate-changed"
   // PR-212 (R1113): no remaining test covers this mutant, and it sits in an object a left-out company-writing test names.
-  | "left-out-test-reach";
+  | "left-out-test-reach"
+  // PR-479 (479a): a bcdev-client test failed under the mutant, but no row at or before it shows the mutant reached.
+  | "client-kill-unreached"
+  // PR-479 (479a): ActivateForClient gave no usable answer; the op may be active, and the lane is quarantined.
+  | "client-activation-unknown"
+  // PR-479 (479a): a bcdev-client op failed one of its named row checks (the note names the check).
+  | "client-run-failed";
 
 /**
  * What each `MutantErrorCause` MEANS for a reader, and — because both are facts about LethAL's OWN
@@ -1325,6 +1354,38 @@ export const ERROR_CAUSE_INTERPRETATIONS: Record<MutantErrorCause, Interpretatio
       "Not `survived` and not `no-coverage`: no verdict was taken. Not a claim that a left-out test covers it, and not a " +
       "claim that none does. A mutant in an object no left-out method names keeps its own `no-coverage`.",
     basis: "R1113",
+  },
+  "client-kill-unreached": {
+    meaning:
+      "On the experimental bcdev-client backend, a test that passed at baseline failed under this mutant, but no " +
+      "attestation row at or before it (in declared order) shows the mutant loaded at this op's generation and " +
+      "reached: its statement marker (`observedActive`), or for enclosing and unplaced grain any of its guards " +
+      "(`observedAny`). The note says whether this was the mutated run or its reproduction. A failure with no reach " +
+      "is not attributed to the mutant. No verdict. Re-run to measure it again (PR-479).",
+    entailedNegative:
+      "Not `killed`: nothing shows the mutant ran before the failure. Not `survived`: a test failed under it.",
+    basis: "R1170",
+  },
+  "client-activation-unknown": {
+    meaning:
+      "On the experimental bcdev-client backend, `ActivateForClient` gave no usable answer, so whether the op was " +
+      "claimed is unknown. It is left for recovery (an NST restart plus `ForceResetLease`), the lane is " +
+      "quarantined, and the run stops. No verdict (PR-479).",
+    entailedNegative:
+      "Not a verdict about the mutant: no test is known to have run under it. Not `stranded`: the run was never " +
+      "known to start.",
+    basis: "R1170",
+  },
+  "client-run-failed": {
+    meaning:
+      "On the experimental bcdev-client backend, one client op for this mutant (its run, the no-mutant " +
+      "confirmation, or the reproduction) failed a named check: a row from another session or generation, a " +
+      "missing or extra row or page result, a page and row that disagree, an unreadable answer, a driver refusal " +
+      "before Activate, a refused Activate. The note names the check. No op was left running (one that may be is " +
+      "`stranded` or `client-activation-unknown` instead). No verdict (PR-479).",
+    entailedNegative:
+      "Not `killed` and not `survived`: a run whose rows fail a check proves nothing about the mutant.",
+    basis: "R1170",
   },
 };
 
@@ -3049,6 +3110,17 @@ function measuredExecutionContext(
         "BC's fenced path (GuiAllowed=No); to run without a client set alRunnerV3.noClient (R-907)",
     };
   }
+  // PR-479: bcdev-client runs a codeunit in a `/cs` web client session. Its GuiAllowed and ClientType are not measured
+  // in 479a: the text says so rather than claim a measurement.
+  if (isBcdevClient(caps.kind)) {
+    return {
+      guiAllowed: true,
+      clientType: "Web (/cs client session)",
+      basis:
+        "NOT measured on this backend yet (PR-479 479a does not measure them): a /cs session is a web client " +
+        "session, so GuiAllowed=Yes and ClientType=Web are assumed from the client-services path (R69 Phase 2)",
+    };
+  }
   // R654: bcdev is the only other backend (the .NET al-runner's "al-runner CLI" arm is gone).
   return {
     guiAllowed: false,
@@ -3617,6 +3689,8 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
   // PR-472 - see CAVEAT_INTERPRETATIONS["kill-ledger-off"]. From the warning itself: no field.
   if (events.some((e) => e.type === "warning" && e.code === "kill-ledger-off"))
     caveats.push("kill-ledger-off");
+  // PR-479 - see CAVEAT_INTERPRETATIONS["client-no-coverage"]. From the backend's identity: on EVERY bcdev-client report.
+  if (isBcdevClient(input.caps.kind)) caveats.push("client-no-coverage");
   // R922 (4) - see CAVEAT_INTERPRETATIONS["al-runner-v3-serve-default-fallback"]. From the warning itself: no field.
   if (events.some((e) => e.type === "warning" && e.code === "al-runner-v3-serve-default-fallback"))
     caveats.push("al-runner-v3-serve-default-fallback");
@@ -3633,7 +3707,7 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
   // push above: the count's hint part reads it.
   // The field is filled for al-runner-v3 and bcdev (PR-387); the fold picks each backend's own list.
   const notRunField =
-    input.caps.kind === "al-runner-v3" || isBcdev(input.caps.kind)
+    input.caps.kind === "al-runner-v3" || isBcServer(input.caps.kind)
       ? { notRunAtBaseline: input.notRunAtBaseline }
       : {};
   const notRun = notRunSurvivors({
@@ -4165,6 +4239,9 @@ function errorBreakdown(r: SessionReport): string {
     "test-discovery-failed",
     "workdate-changed",
     "left-out-test-reach",
+    "client-kill-unreached",
+    "client-activation-unknown",
+    "client-run-failed",
   ];
   const parts: string[] = [];
   for (const cause of named) {
@@ -4639,10 +4716,17 @@ export function renderConsole(r: SessionReport): string {
   }
   // R895: al-runner v3 runs the CLIENT branch (measured), the opposite of BC's fenced path, unless
   // `alRunnerV3.noClient` is on (R-907). Say so, so a v3 verdict is not read as BC's.
-  const v3Gui = summarizeRunnerContexts(r.validity.executionContexts, "fenced", true);
+  const v3Gui = summarizeRunnerContexts(r.validity.executionContexts, "fenced", true, true);
   if (v3Gui !== undefined && v3Gui.verdictCount > 0) {
     lines.push(
       `GUI EXECUTION (al-runner v3): ${v3Gui.verdictCount} verdict(s) here describe the app's interactive branch (GuiAllowed=Yes, ClientType=${v3Gui.clientType}) — ${v3Gui.basisText}. BC's fenced path runs the non-interactive branch (GuiAllowed=No), so a mutant behind GuiAllowed, or behind a confirm wrapper such as ConfirmManagement.GetResponseOrDefault, can reach a different verdict here than on BC (R895).`,
+    );
+  }
+  // PR-479: the bcdev-client backend is the only other fenced entry with GuiAllowed=Yes (not v3), so it has its own label.
+  const clientGui = summarizeRunnerContexts(r.validity.executionContexts, "fenced", true, false);
+  if (clientGui !== undefined && clientGui.verdictCount > 0) {
+    lines.push(
+      `GUI EXECUTION (bcdev-client): ${clientGui.verdictCount} verdict(s) here ran in a /cs web client session on the BC server (GuiAllowed=Yes, ClientType=${clientGui.clientType}) — ${clientGui.basisText}. The test codeunit is driven through the test tool page as a client user would, so a mutant behind GuiAllowed or a Confirm can reach a different verdict here than on BC's fenced path (GuiAllowed=No).`,
     );
   }
   // The companion fact, for the opposite path. Without this a reader who knows the fenced caveat

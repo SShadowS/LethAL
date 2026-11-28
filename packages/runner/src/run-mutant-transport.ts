@@ -3,10 +3,18 @@ import { appendFileSync } from "node:fs";
 import type { ActivationConfig, FetchFn } from "./activation";
 import type { StopEvidence, StopState, TestMethodRef, TestOutcome, TestVerdict } from "./backend";
 import { bcFetch, bounded } from "./bc-fetch";
+import {
+  type ActivateForClientAnswer,
+  type DeactivateForClientAnswer,
+  type ReadClientAttestationAnswer,
+  parseActivateForClient,
+  parseDeactivateForClient,
+  parseReadClientAttestation,
+} from "./client-transport";
 import { monoNow as clockMono } from "./clock";
 import { describeThrown } from "./describe-error";
 import { UnfilteredExtensionsQueryError } from "./harness";
-import { assertAttemptId, parseOperationStatus } from "./lease";
+import { assertAttemptId, isRunOpKind, parseOperationStatus } from "./lease";
 import type { LeaseTuple, OperationStatus } from "./lease";
 import { GROUP_SUITE_UNRESOLVED_HEAD, runMutantLineCountMessage } from "./stale-test-app";
 
@@ -1000,6 +1008,79 @@ export class RunMutantTransport {
     };
   }
 
+  private clientFence(attemptId: string, lease: LeaseTuple & { readonly opSeq: number }) {
+    assertAttemptId(attemptId);
+    return {
+      epoch: lease.epoch,
+      token: lease.token,
+      generation: lease.serverGeneration,
+      attemptId,
+      opSeq: lease.opSeq,
+    };
+  }
+
+  /**
+   * PR-479: `ActivateForClient` for this artifact's target. Fenced; `mutantId` "" is a baseline or a no-mutant
+   * confirmation. A refusal is an ANSWER (`claimed: false`); a throw means the answer is unknown.
+   */
+  async activateForClient(req: {
+    readonly attemptId: string;
+    readonly lease: LeaseTuple & { readonly opSeq: number };
+    readonly mutantId: string;
+    readonly runBoundMs: number;
+    readonly timeoutMs: number;
+  }): Promise<ActivateForClientAnswer> {
+    return parseActivateForClient(
+      await this.postAction(
+        "ActivateForClient",
+        {
+          ...this.clientFence(req.attemptId, req.lease),
+          targetAppId: this.targetAppId,
+          artifactId: this.artifactId,
+          mutantId: req.mutantId,
+          runBoundMs: req.runBoundMs,
+        },
+        req.timeoutMs,
+      ),
+    );
+  }
+
+  /** PR-479: `DeactivateForClient` (fenced). Before End it must answer `client-session-alive` with the bound id. */
+  async deactivateForClient(req: {
+    readonly attemptId: string;
+    readonly lease: LeaseTuple & { readonly opSeq: number };
+    readonly timeoutMs: number;
+  }): Promise<DeactivateForClientAnswer> {
+    return parseDeactivateForClient(
+      await this.postAction(
+        "DeactivateForClient",
+        this.clientFence(req.attemptId, req.lease),
+        req.timeoutMs,
+      ),
+    );
+  }
+
+  /** PR-479: `ReadClientAttestation` (fenced, read-only): ONE page of this op's rows (1.0.0.32, amendment 8). */
+  async readClientAttestation(req: {
+    readonly attemptId: string;
+    readonly lease: LeaseTuple & { readonly opSeq: number };
+    readonly fromIndex: number;
+    readonly maxRows: number;
+    readonly timeoutMs: number;
+  }): Promise<ReadClientAttestationAnswer> {
+    return parseReadClientAttestation(
+      await this.postAction(
+        "ReadClientAttestation",
+        {
+          ...this.clientFence(req.attemptId, req.lease),
+          fromIndex: req.fromIndex,
+          maxRows: req.maxRows,
+        },
+        req.timeoutMs,
+      ),
+    );
+  }
+
   /** One POST to a control-app action whose `value` is a JSON object; throws on any non-2xx. */
   private async postAction(
     action: string,
@@ -1014,6 +1095,9 @@ export class RunMutantTransport {
     const controller = new AbortController();
     const timer =
       timeoutMs === undefined ? undefined : setTimeout(() => controller.abort(), timeoutMs);
+    // R1244: what had arrived when a bound fired, so a body cut short says so (a proxy that stalls a chunked answer).
+    let gotHeaders: Response | undefined;
+    let received = 0;
     try {
       const res = await this.fetchFn(url, {
         method: "POST",
@@ -1024,10 +1108,19 @@ export class RunMutantTransport {
         body: JSON.stringify(body),
         ...(timeoutMs !== undefined ? { signal: controller.signal } : {}),
       });
+      gotHeaders = res;
       if (!res.ok) {
         throw new Error(`${action} failed: HTTP ${res.status} ${await res.text().catch(() => "")}`);
       }
-      const outer: unknown = await res.json();
+      const bytes: Uint8Array[] = [];
+      const reader = res.body?.getReader();
+      for (;;) {
+        const chunk = reader === undefined ? { done: true as const } : await reader.read();
+        if (chunk.done) break;
+        bytes.push(chunk.value);
+        received += chunk.value.byteLength;
+      }
+      const outer: unknown = JSON.parse(Buffer.concat(bytes).toString("utf8"));
       const value = (outer as { value?: unknown }).value;
       if (typeof value !== "string") {
         throw new Error(`${action} returned no string \`value\`: ${JSON.stringify(outer)}`);
@@ -1037,6 +1130,22 @@ export class RunMutantTransport {
         throw new Error(`${action} \`value\` is not a JSON object: ${value}`);
       }
       return parsed as Record<string, unknown>;
+    } catch (err) {
+      // PR-479 leg 4: our own timer's abort surfaced as a bare "AbortError", which names neither the action nor the bound.
+      if (controller.signal.aborted) {
+        const where =
+          gotHeaders === undefined
+            ? "no response headers arrived"
+            : `the answer stopped after ${received} body byte(s) (${
+                gotHeaders.headers.get("transfer-encoding") === "chunked"
+                  ? "chunked"
+                  : `content-length ${gotHeaders.headers.get("content-length") ?? "not given"}`
+              }): response truncated`;
+        throw new Error(
+          `${action} gave no answer within ${timeoutMs} ms; ${where} (${String(err)})`,
+        );
+      }
+      throw err;
     } finally {
       if (timer !== undefined) clearTimeout(timer);
     }
@@ -1333,7 +1442,7 @@ export class RunMutantTransport {
         if (settled) return;
         const row = status.opProgress;
         const ours =
-          status.opKind === "run" &&
+          isRunOpKind(status.opKind) &&
           status.opAttemptId === attemptId &&
           status.opSeq === lease.opSeq &&
           row !== undefined &&
