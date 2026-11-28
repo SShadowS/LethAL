@@ -86,7 +86,6 @@ import {
   V3_GATE_LEGS,
   gateOutcome,
 } from "../packages/runner/itest/al-runner-v3-gate";
-import { prepareFixtureSymbols } from "../packages/runner/itest/fixture-symbols";
 import { V3_CAPABILITY_FACTS } from "../packages/runner/src/al-runner-v3-contract";
 import {
   type GatedBuild,
@@ -590,6 +589,82 @@ export const GATE_STEPS: readonly (readonly string[])[] = [
   ["bun", "install", "--frozen-lockfile"],
   ["bun", "scripts/build-native-parser.ts"],
 ];
+
+/**
+ * R1250 (PR-509): the gate worktree prepares its fixture `.alpackages` with ITS OWN commit's `prepareFixtureSymbols`,
+ * so the tar, its sha256 and the folder list are the ones that commit pins. This script runs at master, whose tar can
+ * be newer: since PR-483's re-pin, filling a worktree at an older `.gated` commit from master's tar made its itest refuse
+ * ("the marker names another tar") before any leg. Run in the worktree; it prints one `R1250-prepared <how>` line.
+ *
+ * The gate worktree is reused and moved by `git checkout`, which keeps its gitignored `.alpackages` and marker. When the
+ * marker names another tar than the one this commit pins, those folders are a copy of THAT sha-pinned tar (the marker is
+ * written only after extraction or verification), so they are cleared first, and the commit's own tar fills them
+ * (one `R1250-cleared <old marker>` line). Only the gate worktree is cleared, only the commit's own `GATE_ALPACKAGES`
+ * folders and marker, and only when every one is a relative `fixtures/` path that resolves inside the worktree and is not
+ * a link (a linked `fixtures/` or `fixtures/<x>` included); otherwise nothing is cleared and `prepareFixtureSymbols`'
+ * own refusal (R787) speaks. A refusal comes back whole as one `R1250-refused <message>` line.
+ */
+export const PREPARE_OWN_SYMBOLS: readonly string[] = [
+  "bun",
+  "--eval",
+  [
+    "const w = process.cwd();",
+    "const s = await import(`${w}/packages/runner/itest/fixture-symbols.ts`);",
+    'const { existsSync, lstatSync, readFileSync, realpathSync, rmSync } = await import("node:fs");',
+    'const { dirname, join, sep } = await import("node:path");',
+    "const root = realpathSync(w) + sep;",
+    // inside: exactly fixtures/<name>/.alpackages (no `.` or `..` part), not itself a link, whose real path (or its parent's, while it
+    // does not exist) stays inside the worktree's real path: a linked fixtures/ or fixtures/<x> never passes.
+    "const inside = (f) => {",
+    "  if (!/^fixtures\\/[^/.][^/]*\\/\\.alpackages$/.test(f)) return false;",
+    "  const p = join(w, f);",
+    "  if (existsSync(p) && lstatSync(p).isSymbolicLink()) return false;",
+    "  const real = existsSync(p) ? realpathSync(p) : existsSync(dirname(p)) ? realpathSync(dirname(p)) : undefined;",
+    "  return real !== undefined && (real + sep).startsWith(root);",
+    "};",
+    "const mk = join(w, s.SYMBOLS_MARKER);",
+    'const old = existsSync(mk) ? readFileSync(mk, "utf8").trim() : undefined;',
+    "if (old !== undefined && old !== s.FIXTURE_SYMBOLS_TAR_SHA256 && s.GATE_ALPACKAGES.every(inside)) {",
+    "  for (const f of s.GATE_ALPACKAGES) rmSync(join(w, f), { recursive: true, force: true });",
+    "  rmSync(mk, { force: true });",
+    "  console.log(`R1250-cleared ${old}`);",
+    "}",
+    // the refusal on stdout, whole: runToLog keeps only the last 400 characters of stderr
+    "try { console.log(`R1250-prepared ${await s.prepareFixtureSymbols({ worktree: w })}`); }",
+    'catch (e) { console.log(`R1250-refused ${String(e instanceof Error ? e.message : e).replace(/[\\r\\n\\u2028\\u2029]+/g, " ")}`); }',
+  ].join("\n"),
+];
+
+/**
+ * R1250: `PREPARE_OWN_SYMBOLS` in `worktree`; its answer (`extracted`, `verified` or `marked`, with `after clearing
+ * <old sha>` when another tar's folders were cleared first), or a throw by name.
+ */
+export async function prepareWorktreeSymbols(
+  run: (argv: string[], env?: Record<string, string>, cwd?: string) => Promise<string>,
+  worktree: string,
+): Promise<string> {
+  let out: string;
+  try {
+    out = await run([...PREPARE_OWN_SYMBOLS], {}, worktree);
+  } catch (err) {
+    const msg = String(err instanceof Error ? err.message : err);
+    throw new Error(
+      `R1250: the gate worktree's own prepareFixtureSymbols failed in ${worktree} (it needs fixture-symbols.ts, R614 or later): ${msg.slice(msg.indexOf(": exit ") >= 0 ? msg.indexOf(": exit ") + 2 : 0)}`,
+    );
+  }
+  const refused = /^R1250-refused (.*)$/m.exec(out)?.[1];
+  if (refused !== undefined)
+    throw new Error(
+      `R1250: the gate worktree's own prepareFixtureSymbols refused in ${worktree}: ${refused}`,
+    );
+  const how = /^R1250-prepared (extracted|verified|marked)$/m.exec(out)?.[1];
+  if (how === undefined)
+    throw new Error(
+      `R1250: the gate worktree's own fixture-symbol preparation gave no outcome line: ${out.slice(-300)}`,
+    );
+  const cleared = /^R1250-cleared (.*)$/m.exec(out)?.[1];
+  return cleared === undefined ? how : `${how} after clearing ${cleared}`;
+}
 
 async function readCurrentGated(root: string): Promise<GatedBuild & { readonly dir: string }> {
   const dir = await readlink(join(root, "current"));
@@ -2105,9 +2180,10 @@ export function realDeps(
       // M4: prepare the worktree, or refuse by name before any leg (a throw here is infra-fail:
       // no receipt is written).
       for (const step of GATE_STEPS) await run([...step], {}, gateWorktree);
-      // R614: extracted from the pinned tar, verified against it, or refused by name.
+      // R614: extracted from the pinned tar, verified against it, or refused by name; R1250: by the worktree's own code,
+      // so by the tar ITS commit pins, not this script's.
       // I2: logged at once, so the first run's `marked` (or an `extracted`) shows in the update log.
-      const prepared = await prepareFixtureSymbols({ worktree: gateWorktree });
+      const prepared = await prepareWorktreeSymbols(run, gateWorktree);
       await log(`fixture .alpackages: ${prepared}`);
       // R633 I1: the itest's own output goes to `gate.log` beside the receipt; `gateOne` keeps it.
       const receipt = env.LETHAL_V3_GATE_RECEIPT;

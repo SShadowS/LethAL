@@ -311,8 +311,8 @@ describe("R614: both callers use prepareFixtureSymbols", () => {
     const gate = s.slice(s.indexOf("runGate: async"));
     const call = gate.search(
       // PR-226: runGate prepares the deps' gate worktree (`gateWorktree`, GATE_WORKTREE by default; pinned by the update
-      // script's D1 and W1 tests), so a private gate prepares its own.
-      /^\s*const prepared = await prepareFixtureSymbols\(\{ worktree: gateWorktree \}\);$/m,
+      // script's D1 and W1 tests), so a private gate prepares its own. R1250: by the worktree's own code.
+      /^\s*const prepared = await prepareWorktreeSymbols\(run, gateWorktree\);$/m,
     );
     const logged = gate.search(/^\s*await log\(`fixture \.alpackages: \$\{prepared\}`\);$/m);
     expect(call).toBeGreaterThan(0);
