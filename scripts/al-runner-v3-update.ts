@@ -86,7 +86,6 @@ import {
   V3_GATE_LEGS,
   gateOutcome,
 } from "../packages/runner/itest/al-runner-v3-gate";
-import { prepareFixtureSymbols } from "../packages/runner/itest/fixture-symbols";
 import { V3_CAPABILITY_FACTS } from "../packages/runner/src/al-runner-v3-contract";
 import {
   type GatedBuild,
@@ -590,6 +589,33 @@ export const GATE_STEPS: readonly (readonly string[])[] = [
   ["bun", "install", "--frozen-lockfile"],
   ["bun", "scripts/build-native-parser.ts"],
 ];
+
+/**
+ * R1250 (PR-509): the gate worktree prepares its fixture `.alpackages` with ITS OWN commit's `prepareFixtureSymbols`,
+ * so the tar, its sha256 and the folder list are the ones that commit pins. This script runs at master, whose tar can
+ * be newer: since PR-483's re-pin, filling a worktree at an older `.gated` commit from master's tar made its itest refuse
+ * ("the marker names another tar") before any leg. Run in the worktree; it prints one `R1250-prepared <how>` line.
+ */
+export const PREPARE_OWN_SYMBOLS: readonly string[] = [
+  "bun",
+  "--eval",
+  "const { prepareFixtureSymbols } = await import(`${process.cwd()}/packages/runner/itest/fixture-symbols.ts`); " +
+    "console.log(`R1250-prepared ${await prepareFixtureSymbols({ worktree: process.cwd() })}`);",
+];
+
+/** R1250: `PREPARE_OWN_SYMBOLS` in `worktree`; its answer (`extracted`, `verified` or `marked`), or a throw by name. */
+export async function prepareWorktreeSymbols(
+  run: (argv: string[], env?: Record<string, string>, cwd?: string) => Promise<string>,
+  worktree: string,
+): Promise<string> {
+  const out = await run([...PREPARE_OWN_SYMBOLS], {}, worktree);
+  const how = /^R1250-prepared (extracted|verified|marked)$/m.exec(out)?.[1];
+  if (how === undefined)
+    throw new Error(
+      `R1250: the gate worktree's own fixture-symbol preparation gave no outcome line: ${out.slice(-300)}`,
+    );
+  return how;
+}
 
 async function readCurrentGated(root: string): Promise<GatedBuild & { readonly dir: string }> {
   const dir = await readlink(join(root, "current"));
@@ -2105,9 +2131,10 @@ export function realDeps(
       // M4: prepare the worktree, or refuse by name before any leg (a throw here is infra-fail:
       // no receipt is written).
       for (const step of GATE_STEPS) await run([...step], {}, gateWorktree);
-      // R614: extracted from the pinned tar, verified against it, or refused by name.
+      // R614: extracted from the pinned tar, verified against it, or refused by name; R1250: by the worktree's own code,
+      // so by the tar ITS commit pins, not this script's.
       // I2: logged at once, so the first run's `marked` (or an `extracted`) shows in the update log.
-      const prepared = await prepareFixtureSymbols({ worktree: gateWorktree });
+      const prepared = await prepareWorktreeSymbols(run, gateWorktree);
       await log(`fixture .alpackages: ${prepared}`);
       // R633 I1: the itest's own output goes to `gate.log` beside the receipt; `gateOne` keeps it.
       const receipt = env.LETHAL_V3_GATE_RECEIPT;
