@@ -127,3 +127,34 @@ including a reworded text still closing.
 - **No verdict moves against c6 except by a named cause.** Every gained or lost kill is listed with its site key.
 - The v3 update gate re-gates current, because the keep list is a gate input (R1258). Leg C's MOVED set must be
   unchanged except for the new family's cells.
+
+## Amendment 2 (2026-11-29, after the build review): leg C's missing-object cell made deterministic
+
+The Opus build review (SERIOUS 1) found that leg C's keep daemons start with no package folder. Without one, whether the
+missing-object cell refuses depends on al-runner's artifact cache.
+
+**Measured** (`/coord/handoff/PR-533/legc-emulate.ts`: leg C's keep daemon emulated, one request on the generated
+`c6-refusals` app):
+- **The home cache** (holds build 28.4.53241.56646), no package folder: the cell is a plain fail with BC's text.
+- **The same cache, and the gate's cache, with the package folder:** all three cells refuse with the rows' texts.
+
+**The change:**
+- A family can declare `keepLocalDeps`. Its keep app's manifest entry then carries `localDeps`, and leg C
+  (`runV3ContractProbe`) starts that app's daemon with `V3ProbeEnv.packagesDir` as its package folder. Every dependency
+  comes from it, as in LethAL's runs, the census (`keep-census.ts --package-cache`) and the DO check.
+- Only `c6-refusals` declares it. Every other family's daemon starts as before.
+- The rule's "If leg C's serve requests resolve the build, this row is not kept" now cannot happen for this family.
+
+**Recorded from the build** (the review's LOW points):
+- **The IncludeCaption cell's column is a field of a global record** (`Other.Id`), not `Number * 2`. BC's alc refuses
+  IncludeCaption on an expression (AL0385), and leg C compiles every keep app with alc (PR-516). It gives the row's text
+  exactly. DO's computed column is covered by the DO check (4 family lines).
+- **The by-id row's codeunit slot is `%OBJNAME%`** = `[^"\r\n]{1,30}` (AL's object-name limit, no quote), not v1's
+  `%QUOTED%`, which would have allowed a double quote. It is narrower.
+- **"Never at baseline" holds for c6.** In another project the missing-object text can be met at baseline. There it is
+  read as kept like any other kept row (the batch decoder, the odd-row check). This is accepted on the same grounds as
+  the row: the text carries no state.
+- `keep-census.ts --package-cache` refuses a missing value (the next flag is not read as a folder) and `--repros`.
+
+**Guards added:** a contract test (a `localDeps` app's daemon alone gains `--package-cache <packagesDir>`; red when the
+folder is never passed or always passed), and the manifest test (only `c6-refusals` has `localDeps`).
