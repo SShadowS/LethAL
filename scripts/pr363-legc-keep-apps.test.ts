@@ -62,6 +62,9 @@ const FULL_APP_SHA256: Readonly<Record<string, string>> = {
   // PR-500: the apps edge-e5176a9fd ran (the emitted AL equals /coord/handoff/PR-500/<family>/bc-check/src); both families also ran on bc1, BC 28.4, on 2026-11-28 (PR-500)
   "errors-temp-2": "d2277abba2a812d1c4c58956f72da6405b40dfe28538c8bded90f388dd00df41",
   "io-streams-2": "1f26a827dafe00c627dba003a90046a6115fe28771c8e4b7a345f73622f7def4",
+  // PR-523: the apps alc compiled to 0 errors and 0 warnings on 2026-11-29; BC and al-runner runs follow
+  queries: "09e5e22ddd3b28dc39a0736ff8466738cd4859ea5348c378c296136077d7ca43",
+  "report-items": "58a2d83e5b94b0bbff1996d6356bec38e00f6a1fff0730054caffbb61ef73a61",
 };
 
 describe("PR-363: emitApp's subset option", () => {

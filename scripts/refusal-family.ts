@@ -10062,6 +10062,1320 @@ codeunit ${I2_HELPER} "I2 Helper"
   cells: I2_CELLS,
 };
 
+/**
+ * PR-523: queries, the first generated BC differential over Query objects (pre-commitment
+ * docs/superpowers/specs/2026-11-29-pr523-query-report-differentials.md). Invented AL: a header table, a line table (with
+ * FlowFields on the header) and 22 Query objects. Every cell seeds ONE key range of 100 (`qKey`: header keys K+1..K+3, line
+ * keys K+11..K+31, an orphan line K+31 whose header key K+9 has no header), reads only that range and never DeleteAlls a
+ * real table; the rows roll back with the test. Numbers go through Format(x, 0, 9). A query reads in no fixed order unless
+ * OrderBy (or a group) fixes it, so an unordered answer is collected into a temporary table and read back sorted by its
+ * integer columns. Cell i is codeunit BASE_ID + 1 + i; tables 51000-51002, queries 51000-51021; the helper codeunit follows
+ * the last cell (`extraIds`).
+ */
+let qNext = 0;
+/** A fresh key range of 100 for one cell. */
+const qKey = (): number => {
+  qNext += 1;
+  return 1000 + qNext * 100;
+};
+const qDefs: string[] = [];
+/** One Query object (ids run from 51000 in declaration order); `head` holds its query-level properties. */
+const defQuery = (name: string, head: string[], items: string): string => {
+  qDefs.push(`query ${51000 + qDefs.length} "${name}"
+{
+    QueryType = Normal;
+${head.map((h) => `    ${h}\n`).join("")}
+    elements
+    {
+${items}
+    }
+}
+`);
+  return name;
+};
+const Q_LCOLS = `            column(HK; "Header Key") { }
+            column(LK; "Line Key") { }
+            column(Qty; Qty) { }
+            column(Cat; Cat) { }`;
+const qLines = (name: string, head: string[] = [], dataitemProps = "", cols = Q_LCOLS): string =>
+  defQuery(
+    name,
+    head,
+    `        dataitem(L; "Q Line")
+        {
+${dataitemProps}${cols}
+        }`,
+  );
+const Q_LINES = qLines("Q Lines");
+const Q_ORD_ASC = qLines("Q Ord Asc", ["OrderBy = ascending(LK);"]);
+const Q_ORD_DESC = qLines("Q Ord Desc", ["OrderBy = descending(LK);"]);
+const Q_ORD_MULTI = qLines("Q Ord Multi", ["OrderBy = ascending(Cat), descending(LK);"]);
+const Q_TOP_ASC = qLines("Q Top Asc", ["TopNumberOfRows = 3;", "OrderBy = ascending(LK);"]);
+const Q_TOP_DESC = qLines("Q Top Desc", ["TopNumberOfRows = 2;", "OrderBy = descending(LK);"]);
+const Q_FILT_COL = qLines(
+  "Q Filt Col",
+  [],
+  "",
+  Q_LCOLS.replace("column(Qty; Qty) { }", "column(Qty; Qty) { ColumnFilter = Qty = filter(>=6); }"),
+);
+const Q_FILT_DIT = qLines(
+  "Q Filt Dit",
+  [],
+  "            DataItemTableFilter = Cat = filter('A');\n",
+);
+/** A one-aggregate query over the lines, filtered through a `filter` element (no column, so no grouping). */
+const qAgg = (name: string, method: string, field: string): string =>
+  defQuery(
+    name,
+    [],
+    `        dataitem(L; "Q Line")
+        {
+            filter(FK; "Line Key") { }
+            column(V${field === "" ? "" : `; ${field}`}) { Method = ${method}; }
+        }`,
+  );
+const Q_AGG = (
+  [
+    ["Sum", "Qty"],
+    ["Count", ""],
+    ["Min", "Qty"],
+    ["Max", "Qty"],
+    ["Average", "Qty"],
+  ] as const
+).map(([m, field]) => qAgg(`Q Agg ${m === "Average" ? "Avg" : m}`, m, field));
+const Q_GRP_ITEMS = `        dataitem(L; "Q Line")
+        {
+            filter(FK; "Line Key") { }
+            column(Cat; Cat) { }
+            column(S; Qty) { Method = Sum; }
+            column(C) { Method = Count; }
+        }`;
+const Q_AGG_GRP = defQuery("Q Agg Grp", ["OrderBy = ascending(Cat);"], Q_GRP_ITEMS);
+const Q_AGG_ORD = defQuery("Q Agg Ord", ["OrderBy = descending(S), ascending(Cat);"], Q_GRP_ITEMS);
+const Q_HDR_FLOW = defQuery(
+  "Q Hdr Flow",
+  [],
+  `        dataitem(H; "Q Header")
+        {
+            column(HK; "Key") { }
+            column(LS; "Line Sum") { }
+            column(LC; "Line Count") { }
+        }`,
+);
+/** Header with its lines; `jt` is the line data item's SqlJoinType. */
+const qJoin = (name: string, jt: string): string =>
+  defQuery(
+    name,
+    [],
+    `        dataitem(H; "Q Header")
+        {
+            column(HK; "Key") { }
+            dataitem(L; "Q Line")
+            {
+${jt === "CrossJoin" ? "" : '                DataItemLink = "Header Key" = H."Key";\n'}                SqlJoinType = ${jt};
+                column(LK; "Line Key") { }
+                column(Qty; Qty) { }
+            }
+        }`,
+  );
+const Q_JOINS = (["Inner", "LeftOuter", "RightOuter", "FullOuter", "Cross"] as const).map((t) =>
+  qJoin(`Q Join ${t}`, `${t}Join`),
+);
+const Q_JOIN_SUM = defQuery(
+  "Q Join Sum",
+  [],
+  `        dataitem(H; "Q Header")
+        {
+            column(HK; "Key") { }
+            dataitem(L; "Q Line")
+            {
+                DataItemLink = "Header Key" = H."Key";
+                SqlJoinType = LeftOuterJoin;
+                column(SQ; Qty) { Method = Sum; }
+                column(LC) { Method = Count; }
+            }
+        }`,
+);
+const Q_VARS = [
+  'H: Codeunit "Q Helper";',
+  'Out: Record "Q Out" temporary;',
+  "T: Text;",
+  "N: Integer;",
+  "R: Boolean;",
+  "R2: Boolean;",
+];
+const q = (type: string, method: string, query: string, setup: string[], expr: string): Cell => ({
+  type: `Q ${type}`,
+  method,
+  state: "q",
+  vars: [...Q_VARS, `Q: Query "${query}";`],
+  setup,
+  call: `Error('V:[%1]', ${expr});`,
+});
+const qSeed = (k: number): string => `H.Seed(${k});`;
+const qRange = (k: number): string => `Q.SetRange(LK, ${k}, ${k + 99});`;
+/** Read every row of Q Lines into N and Out. */
+const Q_ALL = "while Q.Read() do begin N += 1; H.Add(Out, Q.HK, Q.LK, Q.Qty); end;";
+const Q_ANSWER = `${f9("N")} + '|' + H.Dump(Out)`;
+/** Read every row in the order the query gives, as key:category. */
+const Q_ORDERED = "while Q.Read() do T += Format(Q.LK, 0, 9) + ':' + Q.Cat + ';';";
+const Q_GROUPED =
+  "while Q.Read() do T += Q.Cat + ':' + Format(Q.S, 0, 9) + ':' + Format(Q.C, 0, 9) + ';';";
+const Q_JOINED = "while Q.Read() do begin N += 1; H.Add(Out, Q.HK, Q.LK, Q.Qty); end;";
+const Q_CELLS: readonly Cell[] = (() => {
+  const cells: Cell[] = [];
+  const add = (c: Cell): void => {
+    cells.push(c);
+  };
+  // --- the lifecycle ---
+  {
+    const k = qKey();
+    add(
+      q(
+        "Life",
+        "ReadAll",
+        Q_LINES,
+        [qSeed(k), qRange(k), "Q.Open();", Q_ALL, "Q.Close();"],
+        Q_ANSWER,
+      ),
+    );
+  }
+  {
+    const k = qKey();
+    add(
+      q(
+        "Life",
+        "ReadAfterEnd",
+        Q_LINES,
+        [qSeed(k), qRange(k), "Q.Open();", Q_ALL, "R := Q.Read();", "Q.Close();"],
+        `${f9("N")} + '|' + ${f9("R")}`,
+      ),
+    );
+  }
+  {
+    const k = qKey();
+    add(
+      q(
+        "Life",
+        "ReadAfterClose",
+        Q_LINES,
+        [qSeed(k), qRange(k), "Q.Open();", "Q.Close();", "R := H.TryRead(Q);"],
+        `${f9("R")} + '|' + GetLastErrorText()`,
+      ),
+    );
+  }
+  {
+    const k = qKey();
+    add(
+      q(
+        "Life",
+        "Reopen",
+        Q_LINES,
+        [
+          qSeed(k),
+          qRange(k),
+          "Q.Open();",
+          "R := Q.Read();",
+          "R2 := Q.Read();",
+          "Q.Close();",
+          "Q.Open();",
+          Q_ALL,
+          "Q.Close();",
+        ],
+        `${f9("R")} + '|' + ${f9("R2")} + '|' + ${Q_ANSWER}`,
+      ),
+    );
+  }
+  {
+    const k = qKey();
+    add(
+      q(
+        "Life",
+        "OpenTwice",
+        Q_LINES,
+        [
+          qSeed(k),
+          qRange(k),
+          "Q.Open();",
+          "R := Q.Read();",
+          "R2 := H.TryOpen(Q);",
+          "while Q.Read() do N += 1;",
+          "Q.Close();",
+        ],
+        `${f9("R")} + '|' + ${f9("R2")} + '|' + GetLastErrorText() + '|' + ${f9("N")}`,
+      ),
+    );
+  }
+  {
+    const k = qKey();
+    add(
+      q(
+        "Life",
+        "SetRangeAfterOpen",
+        Q_LINES,
+        [
+          qSeed(k),
+          qRange(k),
+          "Q.Open();",
+          `R := H.TrySetRange(Q, ${k + 11}, ${k + 12});`,
+          Q_ALL,
+          "Q.Close();",
+        ],
+        `${f9("R")} + '|' + GetLastErrorText() + '|' + ${Q_ANSWER}`,
+      ),
+    );
+  }
+  add(
+    q(
+      "Life",
+      "ReadWithoutOpen",
+      Q_LINES,
+      ["R := H.TryRead(Q);"],
+      `${f9("R")} + '|' + GetLastErrorText()`,
+    ),
+  );
+  // --- each column Method, over rows and over no rows ---
+  for (const [i, m] of ["Sum", "Count", "Min", "Max", "Avg"].entries()) {
+    for (const rows of [true, false]) {
+      const k = qKey();
+      add(
+        q(
+          "Agg",
+          `${m} ${rows ? "rows" : "no rows"}`,
+          Q_AGG[i] ?? "",
+          [
+            ...(rows ? [qSeed(k)] : []),
+            `Q.SetRange(FK, ${k}, ${k + 99});`,
+            "Q.Open();",
+            "R := Q.Read();",
+            "if R then T := Format(Q.V, 0, 9) else T := 'none';",
+            "R2 := Q.Read();",
+            "Q.Close();",
+          ],
+          `${f9("R")} + '|' + T + '|' + ${f9("R2")}`,
+        ),
+      );
+    }
+  }
+  // --- grouping, and a HAVING-like filter on an aggregate ---
+  for (const [method, filter] of [
+    ["ByCat", ""],
+    ["HavingSumRange", "Q.SetRange(S, 10, 100);"],
+    ["HavingCountFilter", "Q.SetFilter(C, '>=2');"],
+    ["HavingCountOne", "Q.SetRange(C, 1);"],
+    ["CatRange", "Q.SetRange(Cat, 'A', 'B');"],
+  ] as const) {
+    const k = qKey();
+    add(
+      q(
+        "Group",
+        method,
+        Q_AGG_GRP,
+        [
+          qSeed(k),
+          `Q.SetRange(FK, ${k}, ${k + 99});`,
+          ...(filter === "" ? [] : [filter]),
+          "Q.Open();",
+          Q_GROUPED,
+          "Q.Close();",
+        ],
+        "T",
+      ),
+    );
+  }
+  // --- the OrderBy property, and TopNumberOfRows ---
+  for (const [method, query] of [
+    ["Asc", Q_ORD_ASC],
+    ["Desc", Q_ORD_DESC],
+    ["CatThenKeyDesc", Q_ORD_MULTI],
+  ] as const) {
+    const k = qKey();
+    add(
+      q("Order", method, query, [qSeed(k), qRange(k), "Q.Open();", Q_ORDERED, "Q.Close();"], "T"),
+    );
+  }
+  {
+    const k = qKey();
+    add(
+      q(
+        "Order",
+        "OnAggregate",
+        Q_AGG_ORD,
+        [qSeed(k), `Q.SetRange(FK, ${k}, ${k + 99});`, "Q.Open();", Q_GROUPED, "Q.Close();"],
+        "T",
+      ),
+    );
+  }
+  for (const [method, query, lo, hi, seed] of [
+    ["Asc3", Q_TOP_ASC, 0, 99, true],
+    ["Desc2", Q_TOP_DESC, 0, 99, true],
+    ["FewerRows", Q_TOP_ASC, 11, 12, true],
+    ["NoRows", Q_TOP_ASC, 0, 99, false],
+  ] as const) {
+    const k = qKey();
+    add(
+      q(
+        "Top",
+        method,
+        query,
+        [
+          ...(seed ? [qSeed(k)] : []),
+          `Q.SetRange(LK, ${k + lo}, ${k + hi});`,
+          "Q.Open();",
+          Q_ORDERED,
+          "Q.Close();",
+        ],
+        "T",
+      ),
+    );
+  }
+  // --- filters: SetRange and SetFilter on columns, the ColumnFilter and DataItemTableFilter properties ---
+  for (const [method, query, filters] of [
+    ["SetRangeSingle", Q_LINES, (k: number) => [`Q.SetRange(LK, ${k + 21});`]],
+    ["SetRangeBounds", Q_LINES, (k: number) => [`Q.SetRange(LK, ${k + 12}, ${k + 22});`]],
+    ["SetFilterOr", Q_LINES, (k: number) => [qRange(k), "Q.SetFilter(Cat, 'A|C');"]],
+    ["SetFilterNot", Q_LINES, (k: number) => [qRange(k), "Q.SetFilter(Cat, '<>A');"]],
+    [
+      "Combined",
+      Q_LINES,
+      (k: number) => [qRange(k), "Q.SetFilter(Qty, '>=6');", "Q.SetRange(Cat, 'A');"],
+    ],
+    [
+      "ClearFilter",
+      Q_LINES,
+      (k: number) => [qRange(k), "Q.SetRange(Cat, 'A');", "Q.SetRange(Cat);"],
+    ],
+    ["ColumnFilterProp", Q_FILT_COL, (k: number) => [qRange(k)]],
+    ["DataItemTableFilterProp", Q_FILT_DIT, (k: number) => [qRange(k)]],
+    ["ColumnFilterThenSetRange", Q_FILT_COL, (k: number) => [qRange(k), "Q.SetRange(Qty, 2, 4);"]],
+    [
+      "DataItemTableFilterThenSetRange",
+      Q_FILT_DIT,
+      (k: number) => [qRange(k), "Q.SetRange(Cat, 'B');"],
+    ],
+  ] as const) {
+    const k = qKey();
+    add(
+      q(
+        "Filter",
+        method,
+        query,
+        [qSeed(k), ...filters(k), "Q.Open();", Q_ALL, "Q.Close();"],
+        Q_ANSWER,
+      ),
+    );
+  }
+  {
+    const k = qKey();
+    add(
+      q(
+        "Filter",
+        "ChangedAfterClose",
+        Q_LINES,
+        [
+          qSeed(k),
+          qRange(k),
+          "Q.Open();",
+          Q_ALL,
+          "Q.Close();",
+          `Q.SetRange(LK, ${k + 11}, ${k + 12});`,
+          "N := 0;",
+          "Out.DeleteAll();",
+          "Q.Open();",
+          Q_ALL,
+          "Q.Close();",
+        ],
+        Q_ANSWER,
+      ),
+    );
+  }
+  // --- a query column over a FlowField, and a filter over it ---
+  for (const [method, filter] of [
+    ["Columns", ""],
+    ["FilterOnSum", "Q.SetRange(LS, 10, 100);"],
+    ["FilterOnCount", "Q.SetRange(LC, 0);"],
+  ] as const) {
+    const k = qKey();
+    add(
+      q(
+        "Flow",
+        method,
+        Q_HDR_FLOW,
+        [
+          qSeed(k),
+          `Q.SetRange(HK, ${k}, ${k + 99});`,
+          ...(filter === "" ? [] : [filter]),
+          "Q.Open();",
+          "while Q.Read() do begin N += 1; H.Add(Out, Q.HK, Q.LC, Q.LS); end;",
+          "Q.Close();",
+        ],
+        Q_ANSWER,
+      ),
+    );
+  }
+  // --- joins: each SqlJoinType, with unmatched rows on each side (header k+3 has no lines; line k+31 has no header) ---
+  for (const [i, t] of ["Inner", "LeftOuter", "RightOuter", "FullOuter", "Cross"].entries()) {
+    const k = qKey();
+    add(
+      q(
+        "Join",
+        t,
+        Q_JOINS[i] ?? "",
+        [
+          qSeed(k),
+          `Q.SetRange(HK, ${k}, ${k + 99});`,
+          `Q.SetRange(LK, ${k}, ${k + 99});`,
+          "Q.Open();",
+          Q_JOINED,
+          "Q.Close();",
+        ],
+        Q_ANSWER,
+      ),
+    );
+  }
+  for (const [method, query, filter] of [
+    ["LeftHeaderOnly", Q_JOINS[1], (k: number) => `Q.SetRange(HK, ${k}, ${k + 99});`],
+    ["RightLineOnly", Q_JOINS[2], (k: number) => `Q.SetRange(LK, ${k}, ${k + 99});`],
+  ] as const) {
+    const k = qKey();
+    add(
+      q(
+        "Join",
+        method,
+        query ?? "",
+        [qSeed(k), filter(k), "Q.Open();", Q_JOINED, "Q.Close();"],
+        Q_ANSWER,
+      ),
+    );
+  }
+  {
+    const k = qKey();
+    add(
+      q(
+        "Join",
+        "LeftSumGrouped",
+        Q_JOIN_SUM,
+        [
+          qSeed(k),
+          `Q.SetRange(HK, ${k}, ${k + 99});`,
+          "Q.Open();",
+          "while Q.Read() do begin N += 1; H.Add(Out, Q.HK, Q.LC, Q.SQ); end;",
+          "Q.Close();",
+        ],
+        Q_ANSWER,
+      ),
+    );
+  }
+  return cells;
+})();
+const Q_HELPER = 51000 + 1 + Q_CELLS.length;
+export const QUERIES: Family = {
+  name: "queries",
+  issue: "",
+  known: [],
+  testPermissions: "Disabled",
+  extraIds: 1,
+  support: `table 51000 "Q Header"
+{
+    fields
+    {
+        field(1; "Key"; Integer) { }
+        field(2; Name; Text[30]) { }
+        field(10; "Line Sum"; Decimal)
+        {
+            FieldClass = FlowField;
+            CalcFormula = sum("Q Line".Qty where("Header Key" = field("Key")));
+            Editable = false;
+        }
+        field(11; "Line Count"; Integer)
+        {
+            FieldClass = FlowField;
+            CalcFormula = count("Q Line" where("Header Key" = field("Key")));
+            Editable = false;
+        }
+    }
+    keys { key(PK; "Key") { Clustered = true; } }
+}
+
+table 51001 "Q Line"
+{
+    fields
+    {
+        field(1; "Line Key"; Integer) { }
+        field(2; "Header Key"; Integer) { }
+        field(3; Qty; Decimal) { }
+        field(4; Cat; Code[10]) { }
+    }
+    keys
+    {
+        key(PK; "Line Key") { Clustered = true; }
+        key(HK; "Header Key") { }
+    }
+}
+
+table 51002 "Q Out"
+{
+    fields
+    {
+        field(1; Seq; Integer) { }
+        field(2; A; Integer) { }
+        field(3; B; Integer) { }
+        field(4; C; Decimal) { }
+    }
+    keys
+    {
+        key(PK; Seq) { Clustered = true; }
+        key(Sort; A, B, C) { }
+    }
+}
+
+${qDefs.join("\n")}
+codeunit ${Q_HELPER} "Q Helper"
+{
+    procedure Seed(K: Integer)
+    begin
+        Hdr(K + 1, 'H1');
+        Hdr(K + 2, 'H2');
+        Hdr(K + 3, 'H3');
+        Ln(K + 11, K + 1, 2, 'A');
+        Ln(K + 12, K + 1, 4, 'B');
+        Ln(K + 21, K + 2, 6, 'A');
+        Ln(K + 22, K + 2, 8, 'C');
+        Ln(K + 23, K + 2, 10, 'A');
+        Ln(K + 31, K + 9, 12, 'B');
+    end;
+
+    local procedure Hdr(K: Integer; Name: Text[30])
+    var
+        Header: Record "Q Header";
+    begin
+        Header.Init();
+        Header."Key" := K;
+        Header.Name := Name;
+        Header.Insert();
+    end;
+
+    local procedure Ln(K: Integer; HeaderKey: Integer; Qty: Decimal; Cat: Code[10])
+    var
+        Line: Record "Q Line";
+    begin
+        Line.Init();
+        Line."Line Key" := K;
+        Line."Header Key" := HeaderKey;
+        Line.Qty := Qty;
+        Line.Cat := Cat;
+        Line.Insert();
+    end;
+
+    procedure Add(var Out: Record "Q Out" temporary; A: Integer; B: Integer; C: Decimal)
+    begin
+        Out.Init();
+        Out.Seq := Out.Count() + 1;
+        Out.A := A;
+        Out.B := B;
+        Out.C := C;
+        Out.Insert();
+    end;
+
+    procedure Dump(var Out: Record "Q Out" temporary): Text
+    var
+        T: Text;
+    begin
+        Out.SetCurrentKey(A, B, C);
+        if Out.FindSet() then
+            repeat
+                T += Format(Out.A, 0, 9) + ':' + Format(Out.B, 0, 9) + ':' + Format(Out.C, 0, 9) + ';';
+            until Out.Next() = 0;
+        exit(T);
+    end;
+
+    [TryFunction]
+    procedure TryRead(var Q: Query "${Q_LINES}")
+    begin
+        Q.Read();
+    end;
+
+    [TryFunction]
+    procedure TryOpen(var Q: Query "${Q_LINES}")
+    begin
+        Q.Open();
+    end;
+
+    [TryFunction]
+    procedure TrySetRange(var Q: Query "${Q_LINES}"; Lo: Integer; Hi: Integer)
+    begin
+        Q.SetRange(LK, Lo, Hi);
+    end;
+}
+`,
+  handles: {},
+  cells: Q_CELLS,
+};
+
+/**
+ * PR-523: report-items, the first generated BC differential over report data items (pre-commitment
+ * docs/superpowers/specs/2026-11-29-pr523-query-report-differentials.md). Invented ProcessingOnly reports (no layout, so no
+ * rendering can differ) write what each trigger sees into a SingleInstance capture codeunit (`RI Capture`), and the cell runs
+ * ONE report with the request page off (`Report.Run(id, false, false)`) and reads the capture. Three non-processing reports
+ * are answered through `Report.SaveAsXml`, read back for VALUES only (an XPath over the column names, never the raw XML).
+ * Every cell that reads tables seeds ONE key range of 100 (`riKey`: parent keys K+1..K+4, child keys K+11..K+31), tells the
+ * capture codeunit the range (each report's data item filters its key to it in OnPreDataItem) and never DeleteAlls a real
+ * table; the rows roll back with the test. The Integer and temporary data items use no table range. Numbers go through
+ * Format(x, 0, 9). Cell i is codeunit BASE_ID + 1 + i; tables 51000-51002, reports 51000-51032; the capture codeunit and the
+ * helper follow the last cell (`extraIds`).
+ */
+let riNext = 0;
+/** A fresh key range of 100 for one cell. */
+const riKey = (): number => {
+  riNext += 1;
+  return 1000 + riNext * 100;
+};
+const riReportDefs: string[] = [];
+const riLines = (ls: readonly string[], indent: string): string =>
+  ls.map((l) => `${indent}${l}\n`).join("");
+const riDefReport = (
+  name: string,
+  dataset: string,
+  vars: readonly string[] = [],
+  processing = true,
+): string => {
+  riReportDefs.push(`report ${51000 + riReportDefs.length} "${name}"
+{
+${processing ? "    ProcessingOnly = true;" : "    UsageCategory = None;"}
+
+    dataset
+    {
+${dataset}
+    }
+${
+  processing
+    ? `
+    var
+        Cap: Codeunit "RI Capture";
+${riLines(vars, "        ")}
+    trigger OnPreReport()
+    begin
+        Cap.Add('<');
+    end;
+
+    trigger OnPostReport()
+    begin
+        Cap.Add('>');
+    end;
+`
+    : ""
+}}
+`);
+  return name;
+};
+/** One data item whose triggers write to the capture; by default the parent table, filtered to the cell's key range. */
+const riItem = (o: {
+  name?: string;
+  table?: string;
+  props?: readonly string[];
+  pre?: readonly string[];
+  after?: readonly string[];
+  child?: string;
+  range?: boolean;
+}): string => {
+  const name = o.name ?? "P";
+  const pre = [
+    ...(o.range === false ? [] : [`${name}.SetRange("Key", Cap.Lo(), Cap.Hi());`]),
+    ...(o.pre ?? []),
+  ];
+  const after = o.after ?? [`Cap.Add('${name}' + Format(${name}."Key", 0, 9));`];
+  return `        dataitem(${name}; "${o.table ?? "RI Parent"}")
+        {
+${riLines(o.props ?? [], "            ")}${o.child ?? ""}
+            trigger OnPreDataItem()
+            begin
+${riLines(pre, "                ")}            end;
+
+            trigger OnAfterGetRecord()
+            begin
+${riLines(after, "                ")}            end;
+
+            trigger OnPostDataItem()
+            begin
+                Cap.Add('/');
+            end;
+        }`;
+};
+const riChild = (
+  after: readonly string[] = ["Cap.Add('c' + Format(C.\"Key\", 0, 9));"],
+): string => `
+            dataitem(C; "RI Child")
+            {
+                DataItemLinkReference = P;
+                DataItemLink = "Parent Key" = field("Key");
+
+                trigger OnAfterGetRecord()
+                begin
+${riLines(after, "                    ")}                end;
+            }
+`;
+const RI_SORT = 'DataItemTableView = sorting("Key");';
+/** The reports, by role. */
+const RI = {
+  asc: riDefReport(
+    "RI Asc",
+    riItem({ props: ['DataItemTableView = sorting("Key") order(ascending);'] }),
+  ),
+  desc: riDefReport(
+    "RI Desc",
+    riItem({ props: ['DataItemTableView = sorting("Key") order(descending);'] }),
+  ),
+  sortKey: riDefReport(
+    "RI SortKey",
+    riItem({ props: ['DataItemTableView = sorting("Sort Val");'] }),
+  ),
+  sortKeyDesc: riDefReport(
+    "RI SortKey Desc",
+    riItem({ props: ['DataItemTableView = sorting("Sort Val") order(descending);'] }),
+  ),
+  where1: riDefReport(
+    "RI Where1",
+    riItem({ props: ['DataItemTableView = sorting("Key") where(Grp = const(1));'] }),
+  ),
+  where2: riDefReport(
+    "RI Where2",
+    riItem({
+      props: ['DataItemTableView = sorting("Key") order(descending) where(Grp = const(2));'],
+    }),
+  ),
+  link: riDefReport("RI Link", riItem({ props: [RI_SORT], child: riChild() })),
+  piod: riDefReport(
+    "RI PrintOnlyIfDetail",
+    riItem({ props: [RI_SORT, "PrintOnlyIfDetail = true;"], child: riChild() }),
+  ),
+  calcProp: riDefReport(
+    "RI CalcProp",
+    riItem({
+      props: [RI_SORT, 'CalcFields = "Child Sum", "Child Count";'],
+      after: [
+        'Cap.Add(Format(P."Key", 0, 9) + \'=\' + Format(P."Child Sum", 0, 9) + \'/\' + Format(P."Child Count", 0, 9));',
+      ],
+    }),
+  ),
+  calcTrig: riDefReport(
+    "RI CalcTrig",
+    riItem({
+      props: [RI_SORT],
+      after: [
+        'P.CalcFields("Child Sum", "Child Count");',
+        'Cap.Add(Format(P."Key", 0, 9) + \'=\' + Format(P."Child Sum", 0, 9) + \'/\' + Format(P."Child Count", 0, 9));',
+      ],
+    }),
+  ),
+  calcNone: riDefReport(
+    "RI CalcNone",
+    riItem({
+      props: [RI_SORT],
+      after: [
+        'Cap.Add(Format(P."Key", 0, 9) + \'=\' + Format(P."Child Sum", 0, 9) + \'/\' + Format(P."Child Count", 0, 9));',
+      ],
+    }),
+  ),
+  preRange: riDefReport("RI Pre Range", riItem({ props: [RI_SORT], pre: ["P.SetRange(Grp, 2);"] })),
+  preFilter: riDefReport(
+    "RI Pre Filter",
+    riItem({
+      props: [RI_SORT],
+      pre: ["P.SetFilter(Grp, '1|2');", "P.SetFilter(\"Sort Val\", '>%1', 20);"],
+    }),
+  ),
+  preKey: riDefReport(
+    "RI Pre Key",
+    riItem({ props: [RI_SORT], pre: ['P.SetCurrentKey("Sort Val");'] }),
+  ),
+  preKeyDesc: riDefReport(
+    "RI Pre Key Desc",
+    riItem({ props: [RI_SORT], pre: ['P.SetCurrentKey("Sort Val");', "P.Ascending(false);"] }),
+  ),
+  skip: riDefReport(
+    "RI Skip",
+    riItem({
+      props: [RI_SORT],
+      after: ["if P.Grp = 2 then CurrReport.Skip();", "Cap.Add('P' + Format(P.\"Key\", 0, 9));"],
+    }),
+  ),
+  skipParent: riDefReport(
+    "RI SkipParent",
+    riItem({
+      props: [RI_SORT],
+      after: ["if P.Grp = 1 then CurrReport.Skip();", "Cap.Add('P' + Format(P.\"Key\", 0, 9));"],
+      child: riChild(),
+    }),
+  ),
+  skipChild: riDefReport(
+    "RI SkipChild",
+    riItem({
+      props: [RI_SORT],
+      child: riChild([
+        "if C.Qty >= 5 then CurrReport.Skip();",
+        "Cap.Add('c' + Format(C.\"Key\", 0, 9));",
+      ]),
+    }),
+  ),
+  break: riDefReport(
+    "RI Break",
+    riItem({
+      props: [RI_SORT],
+      after: [
+        'if P."Key" = Cap.Lo() + 3 then CurrReport.Break();',
+        "Cap.Add('P' + Format(P.\"Key\", 0, 9));",
+      ],
+    }),
+  ),
+  breakPre: riDefReport("RI Break Pre", riItem({ props: [RI_SORT], pre: ["CurrReport.Break();"] })),
+  quit: riDefReport(
+    "RI Quit",
+    riItem({
+      props: [RI_SORT],
+      after: [
+        "Cap.Add('P' + Format(P.\"Key\", 0, 9));",
+        'if P."Key" = Cap.Lo() + 2 then CurrReport.Quit();',
+      ],
+    }),
+  ),
+  quitChild: riDefReport(
+    "RI Quit Child",
+    riItem({
+      props: [RI_SORT],
+      child: riChild([
+        "Cap.Add('c' + Format(C.\"Key\", 0, 9));",
+        'if C."Key" = Cap.Lo() + 12 then CurrReport.Quit();',
+      ]),
+    }),
+  ),
+  temp: riDefReport(
+    "RI Temp",
+    riItem({
+      name: "T",
+      props: ["UseTemporary = true;", RI_SORT],
+      range: false,
+      pre: [
+        'T.Init(); T."Key" := Cap.Lo() + 3; T.Grp := 1; T.Insert();',
+        'T.Init(); T."Key" := Cap.Lo() + 1; T.Grp := 2; T.Insert();',
+        'T.Init(); T."Key" := Cap.Lo() + 2; T.Grp := 1; T.Insert();',
+      ],
+    }),
+  ),
+  tempWhere: riDefReport(
+    "RI Temp Where",
+    riItem({
+      name: "T",
+      props: ["UseTemporary = true;", 'DataItemTableView = sorting("Key") where(Grp = const(1));'],
+      range: false,
+      pre: [
+        'T.Init(); T."Key" := Cap.Lo() + 3; T.Grp := 1; T.Insert();',
+        'T.Init(); T."Key" := Cap.Lo() + 2; T.Grp := 2; T.Insert();',
+        'T.Init(); T."Key" := Cap.Lo() + 1; T.Grp := 1; T.Insert();',
+      ],
+    }),
+  ),
+  int: riDefReport(
+    "RI Int",
+    riItem({
+      name: "N",
+      table: "Integer",
+      props: ["DataItemTableView = sorting(Number);"],
+      range: false,
+      pre: ["N.SetRange(Number, 1, Cap.Count());"],
+      after: ["Cap.Add('N' + Format(N.Number, 0, 9));"],
+    }),
+  ),
+  intDesc: riDefReport(
+    "RI Int Desc",
+    riItem({
+      name: "N",
+      table: "Integer",
+      props: ["DataItemTableView = sorting(Number) order(descending);"],
+      range: false,
+      pre: ["N.SetRange(Number, 2, Cap.Count());"],
+      after: ["Cap.Add('N' + Format(N.Number, 0, 9));"],
+    }),
+  ),
+  intEmpty: riDefReport(
+    "RI Int Empty",
+    riItem({
+      name: "N",
+      table: "Integer",
+      props: ["DataItemTableView = sorting(Number);"],
+      range: false,
+      pre: ["N.SetRange(Number, Cap.Count() + 1, Cap.Count());"],
+      after: ["Cap.Add('N' + Format(N.Number, 0, 9));"],
+    }),
+  ),
+  maxInt: riDefReport(
+    "RI MaxIter Int",
+    riItem({
+      name: "N",
+      table: "Integer",
+      props: ["DataItemTableView = sorting(Number);", "MaxIteration = 3;"],
+      range: false,
+      pre: ["N.SetRange(Number, 1, Cap.Count());"],
+      after: ["Cap.Add('N' + Format(N.Number, 0, 9));"],
+    }),
+  ),
+  maxTbl: riDefReport("RI MaxIter Table", riItem({ props: [RI_SORT, "MaxIteration = 2;"] })),
+  counter: riDefReport(
+    "RI Counter",
+    riItem({
+      props: [RI_SORT],
+      after: ["Counter += 1;", "Cap.Add(Format(Counter, 0, 9) + ':' + Format(P.\"Key\", 0, 9));"],
+    }),
+    ["Counter: Integer;"],
+  ),
+  xmlPlain: riDefReport(
+    "RI Xml Plain",
+    `        dataitem(P; "RI Parent")
+        {
+            DataItemTableView = sorting("Key");
+            column(KeyCol; "Key") { }
+            column(NameCol; Name) { }
+            column(GrpCol; Grp) { }
+        }`,
+    [],
+    false,
+  ),
+  xmlLink: riDefReport(
+    "RI Xml Link",
+    `        dataitem(P; "RI Parent")
+        {
+            DataItemTableView = sorting("Key");
+            column(KeyCol; "Key") { }
+            dataitem(C; "RI Child")
+            {
+                DataItemLinkReference = P;
+                DataItemLink = "Parent Key" = field("Key");
+                column(CKey; "Key") { }
+                column(CQty; Qty) { }
+            }
+        }`,
+    [],
+    false,
+  ),
+  xmlCalc: riDefReport(
+    "RI Xml Calc",
+    `        dataitem(P; "RI Parent")
+        {
+            DataItemTableView = sorting("Key");
+            column(KeyCol; "Key") { }
+            column(SumCol; "Child Sum") { }
+            column(CountCol; "Child Count") { }
+        }`,
+    [],
+    false,
+  ),
+};
+const RI_VARS = ['H: Codeunit "RI Helper";', 'Cap: Codeunit "RI Capture";'];
+const ri = (type: string, method: string, setup: string[], vars: string[] = []): Cell => ({
+  type: `RI ${type}`,
+  method,
+  state: "ri",
+  vars: [...RI_VARS, ...vars],
+  setup,
+  call: "Error('V:[%1]', Cap.Get());",
+});
+const riRun = (name: string): string => `Report.Run(Report::"${name}", false, false);`;
+/** A cell over the standard seed: the capture knows the range, the rows are seeded, the reports run in order. */
+const riStd = (
+  type: string,
+  method: string,
+  reports: readonly string[],
+  range?: [number, number],
+): Cell => {
+  const k = riKey();
+  const [lo, hi] = range === undefined ? [k, k + 99] : [k + range[0], k + range[1]];
+  return ri(type, method, [`Cap.Reset(${lo}, ${hi}, 0);`, `H.Seed(${k});`, ...reports.map(riRun)]);
+};
+/** A cell on the Integer or temporary data item: no table range, `count` for the Integer range. */
+const riNoTable = (type: string, method: string, report: string, count: number): Cell =>
+  ri(type, method, [`Cap.Reset(0, 0, ${count});`, riRun(report)]);
+/** A cell that reads the data set through Report.SaveAsXml: values only, by XPath over the column names. */
+const riXml = (method: string, report: string, columns: readonly string[]): Cell => {
+  const k = riKey();
+  return {
+    type: "RI Xml",
+    method,
+    state: "ri",
+    vars: [
+      ...RI_VARS,
+      'Buf: Record "RI Buf" temporary;',
+      'Prec: Record "RI Parent";',
+      "OS: OutStream;",
+      `Rep: Report "${report}";`,
+    ],
+    // Report.SaveAsXml is OnPrem-only (AL0296): the report variable's SaveAs with ReportFormat::Xml gives the same data set
+    setup: [
+      `H.Seed(${k});`,
+      `Prec.SetRange("Key", ${k}, ${k + 99});`,
+      "Buf.Data.CreateOutStream(OS);",
+      "Rep.SetTableView(Prec);",
+      "Rep.SaveAs('', ReportFormat::Xml, OS);",
+    ],
+    call: `Error('V:[%1]', ${columns.map((c) => `'${c}=' + H.Values(Buf, '${c}')`).join(" + '|' + ")});`,
+  };
+};
+const RI_CELLS: readonly Cell[] = [
+  // --- DataItemTableView: sorting key, direction, WHERE ---
+  riStd("View", "Asc", [RI.asc]),
+  riStd("View", "Desc", [RI.desc]),
+  riStd("View", "SortKey", [RI.sortKey]),
+  riStd("View", "SortKeyDesc", [RI.sortKeyDesc]),
+  riStd("View", "Where1", [RI.where1]),
+  riStd("View", "Where2Desc", [RI.where2]),
+  // --- DataItemLink parent/child (parent 4 has no child), PrintOnlyIfDetail ---
+  riStd("Link", "Full", [RI.link]),
+  riStd("Link", "NoChild", [RI.link], [4, 4]),
+  riStd("Link", "PrintOnlyIfDetail", [RI.piod]),
+  riStd("Link", "PrintOnlyIfDetailNoChild", [RI.piod], [4, 4]),
+  // --- CalcFields: the property, the trigger, none ---
+  riStd("Calc", "Property", [RI.calcProp]),
+  riStd("Calc", "InTrigger", [RI.calcTrig]),
+  riStd("Calc", "NotCalculated", [RI.calcNone]),
+  // --- OnPreDataItem filtering ---
+  riStd("Pre", "SetRange", [RI.preRange]),
+  riStd("Pre", "SetFilter", [RI.preFilter]),
+  riStd("Pre", "SetCurrentKey", [RI.preKey]),
+  riStd("Pre", "SetCurrentKeyDesc", [RI.preKeyDesc]),
+  // --- Skip, Break, Quit ---
+  riStd("Flow", "SkipRecord", [RI.skip]),
+  riStd("Flow", "SkipParent", [RI.skipParent]),
+  riStd("Flow", "SkipChild", [RI.skipChild]),
+  riStd("Flow", "BreakRecord", [RI.break]),
+  riStd("Flow", "BreakPre", [RI.breakPre]),
+  riStd("Flow", "QuitRecord", [RI.quit]),
+  riStd("Flow", "QuitChild", [RI.quitChild]),
+  // --- a temporary data item fed from code, an Integer data item, MaxIteration ---
+  riNoTable("Temp", "Filled", RI.temp, 0),
+  riNoTable("Temp", "FilledWhere", RI.tempWhere, 0),
+  riNoTable("Integer", "Asc", RI.int, 4),
+  riNoTable("Integer", "Desc", RI.intDesc, 4),
+  riNoTable("Integer", "Empty", RI.intEmpty, 4),
+  riNoTable("Integer", "MaxIteration", RI.maxInt, 5),
+  riStd("Table", "MaxIteration", [RI.maxTbl]),
+  // --- a report run twice in one test ---
+  (() => {
+    const k = riKey();
+    return ri("Twice", "StaticRun", [
+      `Cap.Reset(${k}, ${k + 99}, 0);`,
+      `H.Seed(${k});`,
+      riRun(RI.counter),
+      "Cap.Add('|');",
+      riRun(RI.counter),
+    ]);
+  })(),
+  (() => {
+    const k = riKey();
+    return ri(
+      "Twice",
+      "SameVariable",
+      [
+        `Cap.Reset(${k}, ${k + 99}, 0);`,
+        `H.Seed(${k});`,
+        "Rep.UseRequestPage(false);",
+        "Rep.Run();",
+        "Cap.Add('|');",
+        "Rep.Run();",
+      ],
+      [`Rep: Report "${RI.counter}";`],
+    );
+  })(),
+  (() => {
+    const k = riKey();
+    return ri("Twice", "OtherRange", [
+      `Cap.Reset(${k}, ${k + 99}, 0);`,
+      `H.Seed(${k});`,
+      riRun(RI.counter),
+      "Cap.Add('|');",
+      `Cap.SetRange(${k + 2}, ${k + 3});`,
+      riRun(RI.counter),
+    ]);
+  })(),
+  (() => {
+    const k = riKey();
+    return ri("Twice", "QuitThenQuit", [
+      `Cap.Reset(${k}, ${k + 99}, 0);`,
+      `H.Seed(${k});`,
+      riRun(RI.quit),
+      "Cap.Add('|');",
+      riRun(RI.quit),
+    ]);
+  })(),
+  // --- the data set through Report.SaveAsXml, values only ---
+  riXml("Plain", RI.xmlPlain, ["KeyCol", "NameCol", "GrpCol"]),
+  riXml("Link", RI.xmlLink, ["KeyCol", "CKey", "CQty"]),
+  riXml("CalcColumns", RI.xmlCalc, ["KeyCol", "SumCol", "CountCol"]),
+];
+const RI_CAPTURE = 51000 + 1 + RI_CELLS.length;
+const RI_HELPER = RI_CAPTURE + 1;
+export const REPORT_ITEMS: Family = {
+  name: "report-items",
+  issue: "",
+  known: [],
+  testPermissions: "Disabled",
+  extraIds: 2,
+  support: `table 51000 "RI Parent"
+{
+    fields
+    {
+        field(1; "Key"; Integer) { }
+        field(2; Name; Text[30]) { }
+        field(3; Grp; Integer) { }
+        field(4; "Sort Val"; Integer) { }
+        field(10; "Child Sum"; Decimal)
+        {
+            FieldClass = FlowField;
+            CalcFormula = sum("RI Child".Qty where("Parent Key" = field("Key")));
+            Editable = false;
+        }
+        field(11; "Child Count"; Integer)
+        {
+            FieldClass = FlowField;
+            CalcFormula = count("RI Child" where("Parent Key" = field("Key")));
+            Editable = false;
+        }
+    }
+    keys
+    {
+        key(PK; "Key") { Clustered = true; }
+        key(SV; "Sort Val") { }
+    }
+}
+
+table 51001 "RI Child"
+{
+    fields
+    {
+        field(1; "Key"; Integer) { }
+        field(2; "Parent Key"; Integer) { }
+        field(3; Qty; Decimal) { }
+    }
+    keys { key(PK; "Key") { Clustered = true; } }
+}
+
+table 51002 "RI Buf"
+{
+    fields
+    {
+        field(1; Id; Integer) { }
+        field(2; Data; Blob) { }
+    }
+    keys { key(PK; Id) { Clustered = true; } }
+}
+
+${riReportDefs.join("\n")}
+codeunit ${RI_CAPTURE} "RI Capture"
+{
+    SingleInstance = true;
+
+    var
+        Log: Text;
+        LoV: Integer;
+        HiV: Integer;
+        Cnt: Integer;
+
+    procedure Reset(NewLo: Integer; NewHi: Integer; NewCnt: Integer)
+    begin
+        Log := '';
+        LoV := NewLo;
+        HiV := NewHi;
+        Cnt := NewCnt;
+    end;
+
+    procedure SetRange(NewLo: Integer; NewHi: Integer)
+    begin
+        LoV := NewLo;
+        HiV := NewHi;
+    end;
+
+    procedure Add(S: Text)
+    begin
+        Log += S + ';';
+    end;
+
+    procedure Get(): Text
+    begin
+        exit(Log);
+    end;
+
+    procedure Lo(): Integer
+    begin
+        exit(LoV);
+    end;
+
+    procedure Hi(): Integer
+    begin
+        exit(HiV);
+    end;
+
+    procedure Count(): Integer
+    begin
+        exit(Cnt);
+    end;
+}
+
+codeunit ${RI_HELPER} "RI Helper"
+{
+    procedure Seed(K: Integer)
+    begin
+        Par(K + 1, 'P1', 1, 40);
+        Par(K + 2, 'P2', 2, 30);
+        Par(K + 3, 'P3', 1, 20);
+        Par(K + 4, 'P4', 2, 10);
+        Chi(K + 11, K + 1, 2);
+        Chi(K + 12, K + 1, 3);
+        Chi(K + 21, K + 2, 5);
+        Chi(K + 22, K + 2, 7);
+        Chi(K + 31, K + 3, 11);
+    end;
+
+    local procedure Par(K: Integer; Name: Text[30]; Grp: Integer; SortVal: Integer)
+    var
+        Parent: Record "RI Parent";
+    begin
+        Parent.Init();
+        Parent."Key" := K;
+        Parent.Name := Name;
+        Parent.Grp := Grp;
+        Parent."Sort Val" := SortVal;
+        Parent.Insert();
+    end;
+
+    local procedure Chi(K: Integer; ParentKey: Integer; Qty: Decimal)
+    var
+        Child: Record "RI Child";
+    begin
+        Child.Init();
+        Child."Key" := K;
+        Child."Parent Key" := ParentKey;
+        Child.Qty := Qty;
+        Child.Insert();
+    end;
+
+    procedure Values(var Buf: Record "RI Buf" temporary; ColumnName: Text): Text
+    var
+        InS: InStream;
+        Doc: XmlDocument;
+        Nodes: XmlNodeList;
+        Node: XmlNode;
+        T: Text;
+    begin
+        Buf.Data.CreateInStream(InS);
+        XmlDocument.ReadFrom(InS, Doc);
+        Doc.SelectNodes(StrSubstNo('//*[local-name()=''%1'']', ColumnName), Nodes);
+        foreach Node in Nodes do
+            T += Node.AsXmlElement().InnerText() + ';';
+        exit(T);
+    end;
+}
+`,
+  handles: {},
+  cells: RI_CELLS,
+};
+
 export const FAMILIES: Readonly<Record<string, Family>> = {
   [UNTOUCHED_HANDLE.name]: UNTOUCHED_HANDLE,
   [DOTNET_NO_OBJECT.name]: DOTNET_NO_OBJECT,
@@ -10122,6 +11436,10 @@ export const FAMILIES: Readonly<Record<string, Family>> = {
   [ERRORS_TEMP_2.name]: ERRORS_TEMP_2,
   // PR-500: appended (BC-check number 33): R1238's follow-up cells and cheap gaps, for a per-cell BC differential
   [IO_STREAMS_2.name]: IO_STREAMS_2,
+  // PR-523: appended (BC-check number 34): Query objects, for a per-cell BC differential
+  [QUERIES.name]: QUERIES,
+  // PR-523: appended (BC-check number 35): report data items, for a per-cell BC differential
+  [REPORT_ITEMS.name]: REPORT_ITEMS,
 };
 
 /** The first codeunit id; cell i is `BASE + 1 + i`. */

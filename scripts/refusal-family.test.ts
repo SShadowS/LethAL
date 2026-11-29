@@ -27,9 +27,11 @@ import {
   PERMISSION_DENIAL,
   PLATFORM_TABLE_READ,
   PUBAPP_FLOWFIELD,
+  QUERIES,
   READ_TEST,
   RECORD_FILTERS,
   REFUSAL_FAMILY_BC_VERSION,
+  REPORT_ITEMS,
   SET_TEST,
   T9_REFUSALS,
   T10_REFUSALS,
@@ -2595,8 +2597,7 @@ describe("PR-500: the io-streams-2 family", () => {
   const stmts = (c: (typeof f.cells)[number]): string => [...(c.setup ?? []), c.call].join("\n");
 
   // Red: insert the family before errors-temp-2, or drop it from FAMILIES.
-  test("last of FAMILIES (place 32, BC-check number 33): its BC-check id", () => {
-    expect(Object.keys(FAMILIES).at(-1)).toBe("io-streams-2");
+  test("place 32 of FAMILIES (BC-check number 33): its BC-check id", () => {
     expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(31);
     expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051033");
   });
@@ -2659,5 +2660,357 @@ describe("PR-500: the io-streams-2 family", () => {
     // 3 Temp Blob cells and 13 XMLport cells take a key each
     expect(byKey.size).toBe(16);
     for (const [key, cells] of byKey) expect({ key, cells: cells.size }).toEqual({ key, cells: 1 });
+  });
+});
+
+/** PR-523: a test-local, mutable view of a family copy (the families are read-only values). */
+type Mutable523 = { cells: { setup?: string[]; call: string }[]; support: string };
+const mutable523 = (f: Family): Mutable523 => structuredClone(f) as unknown as Mutable523;
+const stmts523 = (c: { setup?: readonly string[]; call: string }): string =>
+  [...(c.setup ?? []), c.call].join("\n");
+/** Every 4-digit number in a cell (its keys). */
+const keys523 = (c: { setup?: readonly string[]; call: string }): number[] =>
+  [...stmts523(c).matchAll(/(?<![\d.])(\d{4})(?!\d)/g)].map((m) => Number(m[1]));
+
+/**
+ * PR-523: the object ids of a family's app. Every table, query, report and codeunit id is distinct within its kind and lies in
+ * app.json's idRange; the cell codeunits are 51001.. and the support codeunits follow the last cell.
+ */
+const check523Ids = (f: Family, cells: number, supportCodeunits: number): void => {
+  const files = emitApp(f);
+  const al = files["src/Cells.al"] ?? "";
+  const to = (JSON.parse(files["app.json"] ?? "{}") as { idRanges: { from: number; to: number }[] })
+    .idRanges[0]?.to;
+  expect(to).toBe(BASE_ID + 1 + cells + supportCodeunits);
+  expect(f.cells).toHaveLength(cells);
+  expect(f.extraIds).toBe(supportCodeunits);
+  const byKind = new Map<string, number[]>();
+  for (const m of al.matchAll(/^(table|query|report|codeunit) (\d+) "/gm))
+    byKind.set(m[1] ?? "", [...(byKind.get(m[1] ?? "") ?? []), Number(m[2])]);
+  for (const [kind, ids] of byKind) {
+    expect({ kind, distinct: new Set(ids).size }).toEqual({ kind, distinct: ids.length });
+    for (const id of ids)
+      expect({ kind, id, inRange: id >= BASE_ID && id <= (to ?? 0) }).toEqual({
+        kind,
+        id,
+        inRange: true,
+      });
+  }
+  // the cell codeunits are BASE_ID + 1 .. BASE_ID + cells, the support codeunits are the ids right after them
+  const codeunits = [...(byKind.get("codeunit") ?? [])].sort((a, b) => a - b);
+  expect(codeunits).toHaveLength(cells + supportCodeunits);
+  expect(codeunits.slice(0, cells)).toEqual(
+    Array.from({ length: cells }, (_, i) => BASE_ID + 1 + i),
+  );
+  expect(codeunits.slice(cells)).toEqual(
+    Array.from({ length: supportCodeunits }, (_, i) => BASE_ID + 1 + cells + i),
+  );
+};
+
+/**
+ * PR-523: key ranges. No real-table Delete/DeleteAll/ModifyAll anywhere (cells and support); a cell with keys holds them all in
+ * one range of 100 (`k`..`k`+99), no two cells share a range, a cell that seeds (`H.Seed(k)`) seeds exactly its own range and
+ * reads through a filter on it (`rangeRe`), and exactly `keyless` cells hold no key at all.
+ */
+const check523Keys = (
+  f: Family,
+  seeded: number,
+  keyless: number,
+  rangeRe: RegExp,
+  realTables: RegExp,
+): void => {
+  expect({ del: realTables.test(f.support) }).toEqual({ del: false });
+  const buckets: number[] = [];
+  let nSeeded = 0;
+  let nKeyless = 0;
+  for (const c of f.cells) {
+    const body = stmts523(c);
+    expect({ cell: c.method, del: realTables.test(body) }).toEqual({ cell: c.method, del: false });
+    const keys = keys523(c);
+    const seed = /H\.Seed\((\d{4})\);/.exec(body);
+    if (keys.length === 0) {
+      nKeyless++;
+      expect({ cell: c.method, seeds: seed !== null }).toEqual({ cell: c.method, seeds: false });
+      continue;
+    }
+    const lo = Math.floor((keys[0] ?? 0) / 100) * 100;
+    buckets.push(lo);
+    for (const n of keys)
+      expect({ cell: c.method, n, inRange: n >= lo && n <= lo + 99 }).toEqual({
+        cell: c.method,
+        n,
+        inRange: true,
+      });
+    if (seed !== null) {
+      nSeeded++;
+      expect({ cell: c.method, seed: Number(seed[1]) }).toEqual({ cell: c.method, seed: lo });
+      // the cell reads only its own range: a filter on it is set (a seeded cell with no filter would read every row)
+      expect({ cell: c.method, filtered: rangeRe.test(body) }).toEqual({
+        cell: c.method,
+        filtered: true,
+      });
+    }
+  }
+  expect(nSeeded).toBe(seeded);
+  expect(nKeyless).toBe(keyless);
+  expect(new Set(buckets).size).toBe(buckets.length);
+};
+
+/** PR-523: every `Format(...)` in the cells and the support code is `, 0, 9`; the exact counts say the scan saw them all. */
+const check523Formats = (f: Family, inCells: number, inAll: number): void => {
+  for (const c of f.cells) expect(c.depends).toBeUndefined();
+  const cellsText = f.cells.map(stmts523).join("\n");
+  const all = `${cellsText}\n${f.support}`;
+  expect(formatArgList(all).filter((a) => !a.endsWith(", 0, 9"))).toEqual([]);
+  expect(formatArgList(cellsText)).toHaveLength(inCells);
+  expect(formatArgList(all)).toHaveLength(inAll);
+};
+
+describe("PR-523: the queries family", () => {
+  const f = QUERIES;
+  const REAL = /\b(Header|Line|Hdr)\.(DeleteAll|Delete|ModifyAll)\(/;
+  const RANGE = /SetRange\((LK|FK|HK), \d{4}/;
+
+  // Red: insert the family before io-streams-2, or drop it from FAMILIES.
+  test("place 33 of FAMILIES (BC-check number 34): its BC-check id", () => {
+    expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(32);
+    expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051034");
+  });
+
+  // Red: drop a cell, reuse a type/method pair, move the helper off the id right after the last cell, reuse an object id, or
+  // put an object id outside app.json's range.
+  test("52 cells with distinct names, 1 support codeunit right after them, 22 queries and 3 tables with ids in range", () => {
+    expect(new Set(f.cells.map((c) => `${c.type}/${c.method}`)).size).toBe(52);
+    check523Ids(f, 52, 1);
+    const al = emitApp(f)["src/Cells.al"] ?? "";
+    expect(al).toContain(`codeunit ${BASE_ID + 53} "Q Helper"`);
+    expect([...al.matchAll(/^query (\d+) /gm)]).toHaveLength(22);
+    expect([...al.matchAll(/^table (\d+) /gm)]).toHaveLength(3);
+  });
+
+  test("planted copy: a reused or out-of-range object id is caught", () => {
+    const dup = mutable523(f);
+    dup.support = dup.support.replace('query 51001 "Q Ord Asc"', 'query 51000 "Q Ord Asc"');
+    const high = mutable523(f);
+    high.support = high.support.replace('query 51001 "Q Ord Asc"', 'query 59999 "Q Ord Asc"');
+    expect(() => check523Ids(structuredClone(f), 52, 1)).not.toThrow();
+    expect(() => check523Ids(dup as unknown as Family, 52, 1)).toThrow();
+    expect(() => check523Ids(high as unknown as Family, 52, 1)).toThrow();
+  });
+
+  // Red: a real-table DeleteAll in a cell or the helper, two cells on one key range, a key outside its cell's range, or a
+  // seeded cell with no filter on its range.
+  // 45 cells seed their own range; ReadWithoutOpen, the 5 "no rows" Agg cells and Top.NoRows hold no seed.
+  test("no real-table DeleteAll, every key range is its own, and every seeded cell filters on it", () => {
+    check523Keys(f, 45, 1, RANGE, REAL);
+  });
+
+  test("planted copy: a DeleteAll on a real table, a shared range, a stray key and a missing filter are each caught", () => {
+    const good = (): void => check523Keys(structuredClone(f), 45, 1, RANGE, REAL);
+    const run = (bad: Mutable523): void =>
+      check523Keys(bad as unknown as Family, 45, 1, RANGE, REAL);
+    expect(good).not.toThrow();
+    // a DeleteAll of the line table in the helper's support code
+    const del = mutable523(f);
+    del.support = del.support.replace("Line.Insert();", "Line.DeleteAll(); Line.Insert();");
+    expect(() => run(del)).toThrow();
+    // a DeleteAll on a real table in a cell
+    const cellDel = mutable523(f);
+    cellDel.cells[0]?.setup?.push("Line.DeleteAll();");
+    expect(() => run(cellDel)).toThrow();
+    // cell 1 moved onto cell 0's range: every key of cell 1 shifted into cell 0's bucket
+    const shared = mutable523(f);
+    const c0 = keys523(f.cells[0] ?? { call: "" })[0] ?? 0;
+    const c1 = keys523(f.cells[1] ?? { call: "" })[0] ?? 0;
+    const shift = (s: string): string =>
+      s.replace(/(?<![\d.])(\d{4})(?!\d)/g, (m) => String(Number(m) - c1 + c0));
+    const cell1 = shared.cells[1];
+    if (!cell1) throw new Error("no cell 1");
+    cell1.setup = (cell1.setup ?? []).map(shift);
+    cell1.call = shift(cell1.call);
+    expect(() => run(shared)).toThrow();
+    // a key outside the cell's own range
+    const stray = mutable523(f);
+    stray.cells[0]?.setup?.push("Q.SetRange(LK, 9999, 9999);");
+    expect(() => run(stray)).toThrow();
+    // a seeded cell with its range filter removed
+    const open = mutable523(f);
+    const first = open.cells[0];
+    if (!first) throw new Error("no cell 0");
+    first.setup = (first.setup ?? []).filter((s) => !s.startsWith("Q.SetRange("));
+    expect(() => run(open)).toThrow();
+  });
+
+  // Red (each separately): a `Format(x)` without `, 0, 9`; a Boolean printed bare in an answer; an added or dropped Format.
+  const check = (f: Family): void => {
+    // 84 in the cells, 3 more in the helper's Dump
+    check523Formats(f, 84, 87);
+    for (const c of f.cells) {
+      // every Boolean in an answer goes through Format(R, 0, 9): once the Formats are removed, no R or R2 is left in the call
+      let call = c.call;
+      for (const a of formatArgList(call)) call = call.replace(`Format(${a})`, "");
+      expect({ cell: c.method, bare: /\bR2?\b/.test(call) }).toEqual({
+        cell: c.method,
+        bare: false,
+      });
+    }
+  };
+  test("every Format is Format(x, 0, 9), no Boolean is printed bare, and the Format counts are exact", () => {
+    check(f);
+  });
+
+  test("planted copy: a Format without `, 0, 9`, a bare Boolean and an extra Format are each caught", () => {
+    expect(() => check(structuredClone(f))).not.toThrow();
+    const plain = mutable523(f);
+    plain.support = plain.support.replace("Format(Out.A, 0, 9)", "Format(Out.A)");
+    expect(() => check(plain as unknown as Family)).toThrow();
+    const bare = mutable523(f);
+    const life = bare.cells[1];
+    if (!life) throw new Error("no cell 1");
+    life.call = life.call.replace("Format(R, 0, 9)", "R");
+    expect(() => check(bare as unknown as Family)).toThrow();
+    const extra = mutable523(f);
+    const c0 = extra.cells[0];
+    if (!c0) throw new Error("no cell 0");
+    c0.call += " Error('V:[%1]', Format(1, 0, 9));";
+    expect(() => check(extra as unknown as Family)).toThrow();
+  });
+
+  // Red: drop a join type, a column Method, or a property a cell is there to measure.
+  test("the contract's shapes are all present: 5 join types, 5 column Methods, OrderBy, TopNumberOfRows, ColumnFilter, DataItemTableFilter", () => {
+    const al = emitApp(f)["src/Cells.al"] ?? "";
+    for (const j of ["Inner", "LeftOuter", "RightOuter", "FullOuter", "Cross"])
+      expect(al).toContain(`SqlJoinType = ${j}Join;`);
+    for (const m of ["Sum", "Count", "Min", "Max", "Average"])
+      expect(al).toContain(`Method = ${m};`);
+    for (const p of [
+      "OrderBy = ascending(LK);",
+      "OrderBy = descending(LK);",
+      "OrderBy = descending(S), ascending(Cat);",
+      "TopNumberOfRows = 3;",
+      "ColumnFilter = Qty = filter(>=6);",
+      "DataItemTableFilter = Cat = filter('A');",
+    ])
+      expect(al).toContain(p);
+    // every column Method has a rows cell and a no-rows cell
+    expect(f.cells.filter((c) => c.type === "Q Agg")).toHaveLength(10);
+  });
+});
+
+describe("PR-523: the report-items family", () => {
+  const f = REPORT_ITEMS;
+  const REAL = /\b(Parent|Child|Prec)\.(DeleteAll|Delete|ModifyAll)\(/;
+  const RANGE = /(Cap\.Reset\(\d{4}, \d{4}, 0\)|Prec\.SetRange\("Key", \d{4})/;
+
+  // Red: insert the family before queries, or drop it from FAMILIES.
+  test("last of FAMILIES (place 34, BC-check number 35): its BC-check id", () => {
+    expect(Object.keys(FAMILIES).at(-1)).toBe("report-items");
+    expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(33);
+    expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051035");
+  });
+
+  // Red: drop a cell, reuse a type/method pair, move the capture or helper codeunit off the ids right after the last cell,
+  // reuse an object id, or put an object id outside app.json's range.
+  test("38 cells with distinct names, the capture and helper right after them, 33 reports and 3 tables with ids in range", () => {
+    expect(new Set(f.cells.map((c) => `${c.type}/${c.method}`)).size).toBe(38);
+    check523Ids(f, 38, 2);
+    const al = emitApp(f)["src/Cells.al"] ?? "";
+    expect(al).toContain(`codeunit ${BASE_ID + 39} "RI Capture"`);
+    expect(al).toContain(`codeunit ${BASE_ID + 40} "RI Helper"`);
+    expect([...al.matchAll(/^report (\d+) /gm)]).toHaveLength(33);
+    expect([...al.matchAll(/^table (\d+) /gm)]).toHaveLength(3);
+  });
+
+  test("planted copy: a reused or out-of-range object id is caught", () => {
+    const dup = mutable523(f);
+    dup.support = dup.support.replace('report 51001 "RI Desc"', 'report 51000 "RI Desc"');
+    const high = mutable523(f);
+    high.support = high.support.replace('report 51001 "RI Desc"', 'report 59999 "RI Desc"');
+    expect(() => check523Ids(structuredClone(f), 38, 2)).not.toThrow();
+    expect(() => check523Ids(dup as unknown as Family, 38, 2)).toThrow();
+    expect(() => check523Ids(high as unknown as Family, 38, 2)).toThrow();
+  });
+
+  // Red: a real-table DeleteAll, two cells on one key range, a key outside its cell's range, or a seeded cell that never tells
+  // the capture codeunit (or the report's record) its range. The 6 Temp and Integer cells read no table and hold no key.
+  test("no real-table DeleteAll, every key range is its own, and every seeded cell filters on it", () => {
+    check523Keys(f, 32, 6, RANGE, REAL);
+  });
+
+  test("planted copy: a DeleteAll on a real table, a shared range, a stray key and a missing range are each caught", () => {
+    const good = (): void => check523Keys(structuredClone(f), 32, 6, RANGE, REAL);
+    const run = (bad: Mutable523): void =>
+      check523Keys(bad as unknown as Family, 32, 6, RANGE, REAL);
+    expect(good).not.toThrow();
+    const del = mutable523(f);
+    del.support = del.support.replace("Parent.Insert();", "Parent.DeleteAll(); Parent.Insert();");
+    expect(() => run(del)).toThrow();
+    const cellDel = mutable523(f);
+    cellDel.cells[0]?.setup?.push("Prec.DeleteAll();");
+    expect(() => run(cellDel)).toThrow();
+    const shared = mutable523(f);
+    const c0 = keys523(f.cells[0] ?? { call: "" })[0] ?? 0;
+    const c1 = keys523(f.cells[1] ?? { call: "" })[0] ?? 0;
+    const shift = (s: string): string =>
+      s.replace(/(?<![\d.])(\d{4})(?!\d)/g, (m) => String(Number(m) - c1 + c0));
+    const cell1 = shared.cells[1];
+    if (!cell1) throw new Error("no cell 1");
+    cell1.setup = (cell1.setup ?? []).map(shift);
+    cell1.call = shift(cell1.call);
+    expect(() => run(shared)).toThrow();
+    const stray = mutable523(f);
+    stray.cells[0]?.setup?.push("Cap.SetRange(9999, 9999);");
+    expect(() => run(stray)).toThrow();
+    const open = mutable523(f);
+    const first = open.cells[0];
+    if (!first) throw new Error("no cell 0");
+    first.setup = (first.setup ?? []).filter((s) => !s.startsWith("Cap.Reset("));
+    expect(() => run(open)).toThrow();
+  });
+
+  // Red (each separately): a `Format(x)` without `, 0, 9`; an added or dropped Format.
+  // no cell formats anything: the 42 Formats are all in the reports' triggers
+  const check = (f: Family): void => check523Formats(f, 0, 42);
+  test("every Format is Format(x, 0, 9) and the Format counts are exact", () => {
+    check(f);
+  });
+
+  test("planted copy: a Format without `, 0, 9` and an extra Format are each caught", () => {
+    expect(() => check(structuredClone(f))).not.toThrow();
+    const plain = mutable523(f);
+    plain.support = plain.support.replace('Format(P."Key", 0, 9)', 'Format(P."Key")');
+    expect(() => check(plain as unknown as Family)).toThrow();
+    const extra = mutable523(f);
+    const c0 = extra.cells[0];
+    if (!c0) throw new Error("no cell 0");
+    c0.call += " Error('V:[%1]', Format(1, 0, 9));";
+    expect(() => check(extra as unknown as Family)).toThrow();
+  });
+
+  // Red: drop a data item property or trigger call a cell is there to measure.
+  test("the contract's shapes are all present", () => {
+    const al = emitApp(f)["src/Cells.al"] ?? "";
+    for (const p of [
+      'DataItemTableView = sorting("Key") order(descending);',
+      'DataItemTableView = sorting("Sort Val");',
+      "PrintOnlyIfDetail = true;",
+      'CalcFields = "Child Sum", "Child Count";',
+      "UseTemporary = true;",
+      "MaxIteration = 3;",
+      "MaxIteration = 2;",
+      "CurrReport.Skip();",
+      "CurrReport.Break();",
+      "CurrReport.Quit();",
+      'P.SetCurrentKey("Sort Val");',
+      "P.SetFilter(Grp,",
+      "ProcessingOnly = true;",
+    ])
+      expect(al).toContain(p);
+    // 34 cells run a report with the request page off; SameVariable runs its report variable and the 3 XML cells use its SaveAs
+    expect(
+      f.cells.filter((c) => /Report\.Run\(Report::"[^"]+", false, false\);/.test(stmts523(c))),
+    ).toHaveLength(34);
+    expect(f.cells.filter((c) => c.type === "RI Xml")).toHaveLength(3);
+    expect(al).not.toContain("SaveAsXml");
   });
 });
