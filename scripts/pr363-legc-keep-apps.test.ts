@@ -70,6 +70,8 @@ const FULL_APP_SHA256: Readonly<Record<string, string>> = {
   "interfaces-collections": "cf3e2528831c833585a8c0c70b49a506eefa17d89c9d089febd71f5aa84ca316",
   // PR-526: the app alc compiled to 0 errors and 0 warnings on 2026-11-29; BC and al-runner runs follow
   transactions: "ce9b4ee1d1358ff39433c4d7366d5cede3d493dd7a5882c60f1a7ce56a660c09",
+  // PR-527: the app alc compiled to 0 errors and 0 warnings on 2026-11-29; BC and al-runner runs follow
+  "record-ops": "2d07f98e00e38c40487e3a2a2f0670f3652a16f1d2c38c706999adf4de13875c",
 };
 
 describe("PR-363: emitApp's subset option", () => {

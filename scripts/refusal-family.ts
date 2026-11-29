@@ -13924,6 +13924,1012 @@ ${txCu("TX Table Sub")}
   cells: TX_CELLS,
 };
 
+/**
+ * PR-527: record and RecordRef operations, the generated BC differential (pre-commitment
+ * docs/superpowers/specs/2026-11-29-pr527-record-ops-differential.md). Invented AL: a real table `RO Row` with OnInsert/OnModify/
+ * OnDelete/OnRename triggers, an OnValidate on Qty and a table subscriber (both only COUNT what ran and note xRec, through a
+ * SingleInstance state codeunit: nothing writes to the database inside a trigger or subscriber), a parent and a child table with
+ * a TableRelation, a FlowFilter and a FlowField over a line table, and three copy tables whose same-numbered fields differ.
+ * Not repeated, as record-filters, fieldref-convert, pubapp-flowfield, errors-temp and errors-temp-2 already measure them: the
+ * SetRange/SetFilter forms, the 36 Order cells (Region/Kind keys, Ascending(false) with FindSet, Find('=','<','>'), Next(n) with
+ * n past the end and negative n, FirstText/LastText), FilterGroup 2 and 10, the group cells of GetFilters/CopyFilters/
+ * CopyFilter/SetRecFilter/Reset, Count and IsEmpty, CalcFields, FlowFilter on a FlowField, CalcSums on a key, ModifyAll and
+ * DeleteAll WITHOUT triggers, Mark, Rename ok/bad and trigger cells on bad rows, temporary records. Each cell seeds six rows in
+ * ONE key range of 50 (`roKey`; the rows sit at offsets 1..6, a rename or an insert goes to 10, 30 or 40), reads only that range
+ * (a loop guard or `H.Own`) and never DeleteAlls a table except the filtered `Row.DeleteAll` of the Bulk group. Rows are
+ * inserted in the order 3,1,5,2,6,4, so a runtime that sorts ties by insertion order is told from BC. An order with ties on a key
+ * is answered in the full-key order (the key's fields, then the primary key). No cell commits, no Codeunit.Run, no TryFunction:
+ * every write rolls back with its test. The family is run ONCE per install and its app is uninstalled WITH its data before any
+ * rerun. Numbers and booleans go through Format(x, 0, 9). Cell i is codeunit BASE_ID + 1 + i; the tables are 51000..51006; the
+ * support codeunits follow the last cell (`extraIds`).
+ */
+let roNext = 0;
+/** A fresh key range of 50 for one cell. */
+const roKey = (): number => {
+  roNext += 1;
+  return 1000 + roNext * 50;
+};
+const RO_VARS = [
+  'H: Codeunit "RO Helper";',
+  'State: Codeunit "RO State";',
+  'Row: Record "RO Row";',
+  'Src: Record "RO Row";',
+  'Other: Record "RO Row";',
+  'Par: Record "RO Parent";',
+  'Par2: Record "RO Parent";',
+  'Chi: Record "RO Child";',
+  'CopyA: Record "RO Copy A";',
+  'CopyB: Record "RO Copy B";',
+  'CopyC: Record "RO Copy C";',
+  "RecRef: RecordRef;",
+  "RecRef2: RecordRef;",
+  "FldRef: FieldRef;",
+  "R: Boolean;",
+  "N: Integer;",
+  "T0: Text;",
+  "T1: Text;",
+];
+/** The setup every cell starts with: no last error, and the state codeunit emptied. */
+const RO_START = ["ClearLastError();", "State.Reset();"];
+/** What ran, as the counts the trigger (T), and the subscriber with RunTrigger true (S1) and false (S0) saw. */
+const roHits = (kind: string): string =>
+  `'T=' + ${n9(`State.Count('T:${kind}')`)} + '|S1=' + ${n9(`State.Count('S:${kind}:1')`)} + '|S0=' + ${n9(`State.Count('S:${kind}:0')`)}`;
+const RO_CELLS: readonly Cell[] = (() => {
+  const cells: Cell[] = [];
+  const add = (type: string, method: string, f: (k: number) => [string[], string]): void => {
+    const k = roKey();
+    const [setup, expr] = f(k);
+    // the tokens a cell may use for its own range: @own, @get2 (the row at offset 2) and @k40 (the key at offset 40)
+    const sub = (s: string): string =>
+      s
+        .replaceAll("@own", `H.Own(Row, ${k});`)
+        .replaceAll("@get2", `Row.Get(${k + 2});`)
+        .replaceAll("@k40", String(k + 40));
+    cells.push({
+      type,
+      method,
+      state: "ro",
+      vars: RO_VARS,
+      setup: [...RO_START, ...setup.map(sub)],
+      call: `Error('V:[%1]', ${expr});`,
+    });
+  };
+  const seed = (k: number): string => `H.Seed(${k});`;
+  const own = (k: number): string => `H.Own(Row, ${k});`;
+  const keys = (k: number): string => `H.Keys(Row, ${k})`;
+  // --- bulk: ModifyAll, DeleteAll, Modify, Insert with RunTrigger true, false and left out ---
+  for (const [method, arg] of [
+    ["ModAllTrue", ", true"],
+    ["ModAllFalse", ", false"],
+    ["ModAllDefault", ""],
+  ] as const)
+    add("Bulk", method, (k) => [
+      [seed(k), own(k), "Row.SetRange(Grp, 'A');", `Row.ModifyAll(Qty, 99${arg});`],
+      `${roHits("mod")} + '|' + H.Rows(${k})`,
+    ]);
+  add("Bulk", "ModAllNone", (k) => [
+    [seed(k), own(k), "Row.SetRange(Grp, 'Z');", "Row.ModifyAll(Qty, 99, true);"],
+    `${roHits("mod")} + '|' + H.Rows(${k})`,
+  ]);
+  for (const [method, arg] of [
+    ["DelAllTrue", "true"],
+    ["DelAllFalse", "false"],
+    ["DelAllDefault", ""],
+  ] as const)
+    add("Bulk", method, (k) => [
+      [seed(k), own(k), "Row.SetRange(Grp, 'A');", `Row.DeleteAll(${arg});`],
+      `${roHits("del")} + '|' + H.Rows(${k})`,
+    ]);
+  for (const [method, arg] of [
+    ["ModOneTrue", "true"],
+    ["ModOneFalse", "false"],
+  ] as const)
+    add("Bulk", method, (k) => [
+      [seed(k), `Row.Get(${k + 2});`, "Row.Qty := 5;", `Row.Modify(${arg});`],
+      `${roHits("mod")} + '|' + H.Rows(${k})`,
+    ]);
+  for (const [method, arg] of [
+    ["InsOneTrue", "true"],
+    ["InsOneFalse", "false"],
+  ] as const)
+    add("Bulk", method, (k) => [
+      [
+        seed(k),
+        "Row.Init();",
+        `Row."Key" := ${k + 10};`,
+        "Row.Name := 'New';",
+        `Row.Insert(${arg});`,
+      ],
+      `${roHits("ins")} + '|' + H.Rows(${k})`,
+    ]);
+  // --- rename: the rows a TableRelation refers to, the OnRename trigger, a rename onto an existing key ---
+  add("Rename", "ChildRelated", (k) => [
+    [
+      `H.SeedFamily('P${k + 1}', ${k + 1});`,
+      `Par.Get('P${k + 1}');`,
+      `Par.Rename('P${k + 2}');`,
+      `Chi.Get(${k + 1});`,
+    ],
+    `Chi."Parent Code" + '|' + Chi."Other Ref"`,
+  ]);
+  add("Rename", "NoChild", (k) => [
+    [`H.SeedParent('P${k + 1}');`, `Par.Get('P${k + 1}');`, `Par.Rename('P${k + 2}');`],
+    `${n9(`Par2.Get('P${k + 1}')`)} + '|' + ${n9(`Par2.Get('P${k + 2}')`)}`,
+  ]);
+  add("Rename", "ParentRenameNote", (k) => [
+    [`H.SeedFamily('P${k + 1}', ${k + 1});`, `Par.Get('P${k + 1}');`, `Par.Rename('P${k + 2}');`],
+    "State.NoteOf('P:xr')",
+  ]);
+  add("Rename", "ToExisting", (k) => [
+    [
+      `H.SeedParent('P${k + 1}');`,
+      `H.SeedParent('P${k + 2}');`,
+      `Par.Get('P${k + 1}');`,
+      // the read inside the block: a write BC buffers shows its error at the next read of the table
+      `asserterror begin Par.Rename('P${k + 2}'); R := Par2.Get('P${k + 1}'); end;`,
+    ],
+    `${n9("GetLastErrorText() <> ''")} + '|' + ${n9(`Par2.Get('P${k + 1}')`)}`,
+  ]);
+  add("Rename", "ToFree", (k) => [
+    [`H.SeedParent('P${k + 1}');`, `Par.Get('P${k + 1}');`, `Par.Rename('P${k + 3}');`],
+    `${n9("GetLastErrorText() <> ''")} + '|' + ${n9(`Par2.Get('P${k + 1}')`)}`,
+  ]);
+  add("Rename", "RowRenameHits", (k) => [
+    [seed(k), `Row.Get(${k + 2});`, `Row.Rename(${k + 30});`],
+    `${roHits("ren")} + '|' + H.Rows(${k})`,
+  ]);
+  add("Rename", "RowRenameSameKey", (k) => [
+    [
+      seed(k),
+      `Row.Get(${k + 2});`,
+      `asserterror begin Row.Rename(${k + 2}); R := Src.Get(${k + 2}); end;`,
+    ],
+    `${n9("GetLastErrorText() <> ''")} + '|' + ${roHits("ren")}`,
+  ]);
+  // --- transfer: TransferFields with and without InitPrimaryKeyFields, across tables whose same-numbered fields differ ---
+  const xfer = (method: string, extra: string[], expr: (k: number) => string): void =>
+    add("Xfer", method, (k) => [[seed(k), "@get2", ...extra], expr(k)]);
+  const rowOut = (k: number): string =>
+    `${n9(`Other."Key" - ${k}`)} + '|' + Other.Name + '|' + ${n9("Other.Qty")}`;
+  xfer("Same", ["Other.TransferFields(Row);"], rowOut);
+  xfer("NoInitPk", ['Other."Key" := @k40;', "Other.TransferFields(Row, false);"], rowOut);
+  xfer("InitPkTrue", ['Other."Key" := @k40;', "Other.TransferFields(Row, true);"], rowOut);
+  const copyOut =
+    (v: string) =>
+    (k: number): string =>
+      `${n9(`${v}."Key" - ${k}`)} + '|' + ${v}.Name + '|' + ${n9(`${v}.Qty`)}`;
+  xfer("ToCopyA", ["CopyA.TransferFields(Row);"], copyOut("CopyA"));
+  xfer("ToCopyBText", ["CopyB.TransferFields(Row);"], () => "CopyB.Qty");
+  xfer("NameFits", ["CopyC.TransferFields(Row);"], () => "CopyC.Name");
+  xfer(
+    "NameTooLong",
+    ["Row.Name := 'Robert Bobby Bobson Bobbings';", "CopyC.TransferFields(Row);"],
+    () => "CopyC.Name",
+  );
+  xfer("KeepsExtra", ["CopyA.Extra := 'keep';", "CopyA.TransferFields(Row);"], () => "CopyA.Extra");
+  // --- filter groups: -1 (cross-column), 3 and 9, two groups at once, CopyFilters carrying a group ---
+  const fg = (method: string, setup: (k: number) => string[], expr = keys): void =>
+    add("Fgrp", method, (k) => [[seed(k), ...setup(k)], expr(k)]);
+  const cross = ["Row.FilterGroup(-1);", "Row.SetRange(Grp, 'C');", "Row.SetRange(Qty, 10);"];
+  fg("CrossOr", () => [...cross, "Row.FilterGroup(0);"]);
+  fg("CrossAnd", () => ["Row.SetRange(Grp, 'C');", "Row.SetRange(Qty, 10);"]);
+  const crossG3 = [
+    ...cross,
+    "Row.FilterGroup(3);",
+    "Row.SetRange(Qty, 0, 20);",
+    "Row.FilterGroup(0);",
+  ];
+  fg("CrossWithGroup3", () => crossG3);
+  fg("ResetAllGroups", () => [...crossG3, "Row.Reset();"]);
+  fg("Group3Hit", () => [
+    "Row.FilterGroup(3);",
+    "Row.SetRange(Grp, 'A');",
+    "Row.FilterGroup(0);",
+    "Row.SetRange(Qty, 15, 45);",
+  ]);
+  fg("Group3Other", () => [
+    "Row.FilterGroup(3);",
+    "Row.SetRange(Grp, 'A');",
+    "Row.FilterGroup(0);",
+    "Row.SetRange(Qty, 50, 70);",
+  ]);
+  fg("Group9", () => ["Row.FilterGroup(9);", "Row.SetRange(Grp, 'C');", "Row.FilterGroup(0);"]);
+  fg("TwoGroupsSameField", () => [
+    "Row.FilterGroup(2);",
+    "Row.SetFilter(Qty, '<=40');",
+    "Row.FilterGroup(0);",
+    "Row.SetFilter(Qty, '>=30');",
+  ]);
+  fg(
+    "GroupVisible",
+    () => [
+      "Row.FilterGroup(3);",
+      "Row.SetRange(Grp, 'B');",
+      "Row.FilterGroup(0);",
+      "T0 := Row.GetFilter(Grp);",
+      "Row.FilterGroup(3);",
+      "T1 := Row.GetFilter(Grp);",
+    ],
+    () => "'g0=[' + T0 + ']|g3=[' + T1 + ']'",
+  );
+  fg(
+    "GroupNumberMinusOne",
+    () => ["Row.FilterGroup(-1);"],
+    () => n9("Row.FilterGroup()"),
+  );
+  fg(
+    "GroupNumberFive",
+    () => ["Row.FilterGroup(5);"],
+    () => n9("Row.FilterGroup()"),
+  );
+  fg("CopyFiltersCarries", () => [
+    "Src.FilterGroup(3);",
+    "Src.SetRange(Grp, 'A');",
+    "Src.FilterGroup(0);",
+    "Row.CopyFilters(Src);",
+  ]);
+  fg("CopyFiltersEmptySrc", () => ["Row.CopyFilters(Src);"]);
+  // --- order: ties on a key, descending, a range on the key's first field ---
+  const ord = (method: string, setup: string[], expr = keys): void =>
+    add("Order", method, (k) => [[seed(k), ...setup], expr(k)]);
+  ord("TiesGrp", ["Row.SetCurrentKey(Grp);"]);
+  ord("TiesGrpDesc", ["Row.SetCurrentKey(Grp);", "Row.Ascending(false);"]);
+  ord("GrpQty", ["Row.SetCurrentKey(Grp, Qty);"]);
+  ord("GrpQtyDesc", ["Row.SetCurrentKey(Grp, Qty);", "Row.Ascending(false);"]);
+  ord("RangeA", ["Row.SetCurrentKey(Grp, Qty);", "Row.SetRange(Grp, 'A');"]);
+  ord("RangeB", ["Row.SetCurrentKey(Grp, Qty);", "Row.SetRange(Grp, 'B');"]);
+  ord("FilterOnQty", ["Row.SetCurrentKey(Grp, Qty);", "Row.SetFilter(Qty, '>25');"]);
+  ord(
+    "DescFindFirst",
+    ["Row.SetCurrentKey(Grp);", "Row.Ascending(false);", "@own"],
+    (k) => `H.FirstOff(Row, ${k})`,
+  );
+  ord(
+    "DescFindLast",
+    ["Row.SetCurrentKey(Grp);", "Row.Ascending(false);", "@own"],
+    (k) => `H.LastOff(Row, ${k})`,
+  );
+  // --- navigation inside a filter: Next(n), Find with a filter, a filter that matches nothing ---
+  const nav = (method: string, setup: (k: number) => string[], expr: (k: number) => string): void =>
+    add("Nav", method, (k) => [[seed(k), own(k), ...setup(k)], expr(k)]);
+  const step = (n: number) => (k: number) => `H.StepText(Row, ${k + 2}, ${n}, ${k})`;
+  const gA = (): string[] => ["Row.SetRange(Grp, 'A');"];
+  nav("NextFilt1", gA, step(1));
+  nav("NextFilt2", gA, step(2));
+  nav("NextFilt3", gA, step(3));
+  nav("NextFiltBack", gA, (k) => `H.StepText(Row, ${k + 6}, -1, ${k})`);
+  nav("Next0", gA, step(0));
+  nav(
+    "NextEmpty",
+    () => ["Row.SetRange(Grp, 'Z');", "N := Row.Next(1);"],
+    () => n9("N"),
+  );
+  const found = (k: number): string => `${n9("R")} + '/' + ${n9(`Row."Key" - ${k}`)}`;
+  nav(
+    "FindEqInside",
+    (k) => [`Row.Get(${k + 2});`, ...gA(), "R := Row.Find('=');"],
+    () => n9("R"),
+  );
+  nav(
+    "FindEqOutside",
+    (k) => [`Row.Get(${k + 1});`, ...gA(), "R := Row.Find('=');"],
+    () => n9("R"),
+  );
+  nav("FindMinus", () => ["Row.SetRange(Grp, 'B');", "R := Row.Find('-');"], found);
+  nav("FindPlus", () => ["Row.SetRange(Grp, 'B');", "R := Row.Find('+');"], found);
+  nav("FindGtFilt", (k) => [`Row.Get(${k + 2});`, ...gA(), "R := Row.Find('>');"], found);
+  nav("FindLtFilt", (k) => [`Row.Get(${k + 2});`, ...gA(), "R := Row.Find('<');"], found);
+  nav(
+    "FindFirstNone",
+    () => ["Row.SetRange(Grp, 'Z');", "R := Row.FindFirst();"],
+    () => n9("R"),
+  );
+  nav(
+    "FindLastNone",
+    () => ["Row.SetRange(Grp, 'Z');", "R := Row.FindLast();"],
+    () => n9("R"),
+  );
+  nav(
+    "FindSetEmpty",
+    () => ["Row.SetRange(Grp, 'Z');", "R := Row.FindSet();", "N := Row.Next();"],
+    () => `${n9("R")} + '|' + ${n9("N")}`,
+  );
+  // --- counting: Count and CountApprox side by side ---
+  const cnt = (method: string, setup: string[]): void =>
+    add("Count", method, (k) => [
+      [seed(k), own(k), ...setup],
+      `${n9("Row.Count()")} + '|' + ${n9("Row.CountApprox()")}`,
+    ]);
+  cnt("CountAll", []);
+  cnt("CountFiltered", ["Row.SetRange(Grp, 'A');"]);
+  cnt("CountNone", ["Row.SetRange(Grp, 'Z');"]);
+  // --- flowfilters: SetAutoCalcFields with the FlowFilter set before and after, CalcSums under a FlowFilter ---
+  const feb = "20240201D";
+  const flow = (
+    method: string,
+    setup: (k: number) => string[],
+    expr: (k: number) => string,
+  ): void => add("Flow", method, (k) => [[seed(k), `H.SeedLines(${k});`, ...setup(k)], expr(k)]);
+  const child = () => n9('Row."Child Qty"');
+  flow(
+    "AutoCalcFilterBefore",
+    (k) => [
+      `Row.SetRange("Day Filter", ${feb});`,
+      'Row.SetAutoCalcFields("Child Qty");',
+      `Row.Get(${k + 1});`,
+    ],
+    child,
+  );
+  flow(
+    "AutoCalcNoFilter",
+    (k) => ['Row.SetAutoCalcFields("Child Qty");', `Row.Get(${k + 1});`],
+    child,
+  );
+  flow(
+    "AutoCalcFilterAfter",
+    (k) => [
+      'Row.SetAutoCalcFields("Child Qty");',
+      `Row.Get(${k + 1});`,
+      `Row.SetRange("Day Filter", ${feb});`,
+    ],
+    child,
+  );
+  flow(
+    "AutoCalcFindSetSum",
+    (k) => ['Row.SetAutoCalcFields("Child Qty");', own(k)],
+    (k) => n9(`H.ChildSum(Row, ${k})`),
+  );
+  flow(
+    "NoAutoCalcFindSetSum",
+    (k) => [own(k)],
+    (k) => n9(`H.ChildSum(Row, ${k})`),
+  );
+  flow(
+    "CalcFieldsStaleFilter",
+    (k) => [
+      `Row.Get(${k + 1});`,
+      `Row.SetRange("Day Filter", ${feb});`,
+      'Row.CalcFields("Child Qty");',
+      'N := Row."Child Qty";',
+      'Row.SetRange("Day Filter", 20240301D);',
+      'T0 := Format(Row."Child Qty", 0, 9);',
+      'Row.CalcFields("Child Qty");',
+    ],
+    () => `${n9("N")} + '|' + T0 + '|' + ${child()}`,
+  );
+  const sumAmt = () => n9("Row.Amt");
+  flow(
+    "CalcSumsUnderFlowFilter",
+    (k) => [own(k), `Row.SetRange("Day Filter", ${feb});`, "Row.CalcSums(Amt);"],
+    sumAmt,
+  );
+  flow(
+    "CalcSumsGrpA",
+    (k) => [
+      own(k),
+      "Row.SetCurrentKey(Grp, Qty);",
+      "Row.SetRange(Grp, 'A');",
+      "Row.CalcSums(Amt);",
+    ],
+    sumAmt,
+  );
+  flow("CalcSumsAll", (k) => [own(k), "Row.CalcSums(Amt);"], sumAmt);
+  // --- RecordRef and KeyRef ---
+  const refOwn = (k: number): string[] => [
+    'RecRef.Open(Database::"RO Row");',
+    "FldRef := RecRef.Field(1);",
+    `FldRef.SetRange(${k + 1}, ${k + 49});`,
+  ];
+  const ref = (method: string, setup: (k: number) => string[], expr: (k: number) => string): void =>
+    add("Ref", method, (k) => [[seed(k), ...setup(k)], expr(k)]);
+  ref("CountAll", refOwn, () => n9("RecRef.Count()"));
+  ref(
+    "CountFiltered",
+    (k) => [...refOwn(k), "FldRef := RecRef.Field(4);", "FldRef.SetRange('A');"],
+    () => n9("RecRef.Count()"),
+  );
+  ref("KeyCount", refOwn, () => n9("RecRef.KeyCount()"));
+  ref(
+    "KeyFields",
+    refOwn,
+    () => "H.KeyFields(RecRef, 1) + '|' + H.KeyFields(RecRef, 2) + '|' + H.KeyFields(RecRef, 3)",
+  );
+  ref("CurrentKeyDefault", refOwn, () => n9("RecRef.CurrentKeyIndex()"));
+  ref(
+    "CurrentKeySet",
+    (k) => [...refOwn(k), "N := RecRef.CurrentKeyIndex(2);"],
+    () => n9("RecRef.CurrentKeyIndex()"),
+  );
+  ref("OrderPk", refOwn, (k) => `H.RefKeys(RecRef, ${k})`);
+  ref(
+    "OrderKey2",
+    (k) => [...refOwn(k), "N := RecRef.CurrentKeyIndex(2);"],
+    (k) => `H.RefKeys(RecRef, ${k})`,
+  );
+  ref("FindEnds", refOwn, (k) => `H.RefEnds(RecRef, ${k})`);
+  ref(
+    "GetSetTable",
+    (k) => [
+      `Row.Get(${k + 2});`,
+      "RecRef.GetTable(Row);",
+      "FldRef := RecRef.Field(2);",
+      "RecRef.SetTable(Other);",
+    ],
+    () => "Format(FldRef.Value, 0, 9) + '|' + Other.Name",
+  );
+  ref(
+    "GetTableFilters",
+    (k) => [own(k), "Row.SetRange(Grp, 'A');", "RecRef.GetTable(Row);"],
+    () => n9("RecRef.Count()"),
+  );
+  ref(
+    "GetTableNoFilter",
+    (k) => [own(k), "RecRef.GetTable(Row);"],
+    () => n9("RecRef.Count()"),
+  );
+  ref(
+    "Duplicate",
+    (k) => [
+      `Row.Get(${k + 2});`,
+      "RecRef.GetTable(Row);",
+      "RecRef2 := RecRef.Duplicate();",
+      "FldRef := RecRef2.Field(3);",
+      "FldRef.Value := 5;",
+    ],
+    () => "Format(RecRef.Field(3).Value, 0, 9) + '|' + Format(RecRef2.Field(3).Value, 0, 9)",
+  );
+  ref(
+    "CopyFiltered",
+    (k) => [
+      ...refOwn(k),
+      "FldRef := RecRef.Field(4);",
+      "FldRef.SetRange('A');",
+      "RecRef2.Copy(RecRef);",
+    ],
+    () => n9("RecRef2.Count()"),
+  );
+  ref(
+    "CopyNoFilter",
+    (k) => [...refOwn(k), "RecRef2.Copy(RecRef);"],
+    () => n9("RecRef2.Count()"),
+  );
+  const rid = "Row.RecordId().TableNo()";
+  ref(
+    "RecordIdSame",
+    (k) => [`Row.Get(${k + 2});`, "RecRef.GetTable(Row);"],
+    () => `${n9(rid)} + '|' + ${n9("RecRef.RecordId() = Row.RecordId()")}`,
+  );
+  ref(
+    "RecordIdOther",
+    (k) => [`Row.Get(${k + 2});`, `Other.Get(${k + 3});`, "RecRef.GetTable(Other);"],
+    () => `${n9(rid)} + '|' + ${n9("RecRef.RecordId() = Row.RecordId()")}`,
+  );
+  ref(
+    "FieldIndexes",
+    refOwn,
+    () =>
+      `${n9("RecRef.FieldCount()")} + '|' + ${n9("RecRef.FieldIndex(1).Number()")} + '|' + RecRef.FieldIndex(RecRef.FieldCount()).Name()`,
+  );
+  // --- reset family: Init, Clear and Reset ---
+  const rst = (method: string, setup: string[], expr: (k: number) => string): void =>
+    add("Reset", method, (k) => [[seed(k), ...setup], expr(k)]);
+  const fields = (k: number): string =>
+    `${n9(`Row."Key" - ${k}`)} + '|' + Row.Name + '|' + ${n9("Row.Qty")} + '|' + ${n9("Row.Flag")}`;
+  rst("InitFields", ["@get2", "Row.Init();"], fields);
+  rst("ClearFields", ["@get2", "Clear(Row);"], fields);
+  const grp = () => "Row.GetFilter(Grp)";
+  rst("InitKeepsFilter", ["Row.SetRange(Grp, 'A');", "Row.Init();"], grp);
+  rst("ClearDropsFilter", ["Row.SetRange(Grp, 'A');", "Clear(Row);"], grp);
+  rst("ResetFilter", ["Row.SetRange(Grp, 'A');", "Row.Reset();"], grp);
+  rst(
+    "ResetKeepsFields",
+    ["@get2", "Row.SetRange(Grp, 'A');", "Row.Reset();"],
+    () => `Row.Name + '|' + ${n9("Row.Qty")}`,
+  );
+  rst(
+    "ResetKeyOrder",
+    ["Row.SetCurrentKey(Grp);", "Row.Reset();", "@own"],
+    (k) => `H.FirstOff(Row, ${k})`,
+  );
+  rst("NoResetKeyOrder", ["Row.SetCurrentKey(Grp);", "@own"], (k) => `H.FirstOff(Row, ${k})`);
+  rst(
+    "ClearKeyOrder",
+    ["Row.SetCurrentKey(Grp);", "Clear(Row);", "@own"],
+    (k) => `H.FirstOff(Row, ${k})`,
+  );
+  // --- xRec: in the table's triggers, in the subscriber, after Modify and after Validate ---
+  const xr = (method: string, setup: (k: number) => string[], expr: string): void =>
+    add("XRec", method, (k) => [[seed(k), ...setup(k)], expr]);
+  const get2 = (k: number): string => `Row.Get(${k + 2});`;
+  const xm = "State.NoteOf('xm') + '|' + State.NoteOf('S:mod')";
+  xr("Modify", (k) => [get2(k), "Row.Qty := 5;", "Row.Modify(true);"], xm);
+  xr("NoModify", (k) => [get2(k), "Row.Qty := 5;"], xm);
+  xr(
+    "ModifyTwice",
+    (k) => [get2(k), "Row.Qty := 5;", "Row.Modify(true);", "Row.Qty := 7;", "Row.Modify(true);"],
+    xm,
+  );
+  xr("ModifyFalse", (k) => [get2(k), "Row.Qty := 5;", "Row.Modify(false);"], xm);
+  xr("Validate", (k) => [get2(k), "Row.Validate(Qty, 9);"], "State.NoteOf('xv')");
+  xr(
+    "Rename",
+    (k) => [get2(k), `Row.Rename(${k + 30});`],
+    "State.NoteOf('xr') + '|' + State.NoteOf('S:ren')",
+  );
+  xr(
+    "Insert",
+    (k) => ["Row.Init();", `Row."Key" := ${k + 10};`, "Row.Insert(true);"],
+    "State.NoteOf('xi')",
+  );
+  return cells;
+})();
+/** The support codeunits, in id order after the last cell. */
+const RO_CU = ["RO State", "RO Helper", "RO Table Sub"] as const;
+const roCu = (name: (typeof RO_CU)[number]): string =>
+  `codeunit ${51000 + 1 + RO_CELLS.length + RO_CU.indexOf(name)} "${name}"`;
+export const RECORD_OPS: Family = {
+  name: "record-ops",
+  issue: "",
+  known: [],
+  testPermissions: "Disabled",
+  extraIds: RO_CU.length,
+  contrast: [
+    ["Bulk.ModAllTrue", "Bulk.ModAllFalse"],
+    ["Bulk.ModAllTrue", "Bulk.ModAllNone"],
+    ["Bulk.DelAllTrue", "Bulk.DelAllFalse"],
+    ["Bulk.ModOneTrue", "Bulk.ModOneFalse"],
+    ["Bulk.InsOneTrue", "Bulk.InsOneFalse"],
+    ["Rename.ChildRelated", "Rename.NoChild"],
+    ["Rename.ToExisting", "Rename.ToFree"],
+    ["Xfer.NoInitPk", "Xfer.InitPkTrue"],
+    ["Xfer.NameFits", "Xfer.NameTooLong"],
+    ["Xfer.ToCopyA", "Xfer.ToCopyBText"],
+    ["Fgrp.CrossOr", "Fgrp.CrossAnd"],
+    ["Fgrp.CrossWithGroup3", "Fgrp.ResetAllGroups"],
+    ["Fgrp.Group3Hit", "Fgrp.Group3Other"],
+    ["Fgrp.CopyFiltersCarries", "Fgrp.CopyFiltersEmptySrc"],
+    ["Order.TiesGrp", "Order.TiesGrpDesc"],
+    ["Order.TiesGrp", "Order.GrpQty"],
+    ["Order.RangeA", "Order.RangeB"],
+    ["Order.DescFindFirst", "Order.DescFindLast"],
+    ["Nav.NextFilt1", "Nav.NextFilt2"],
+    ["Nav.FindEqInside", "Nav.FindEqOutside"],
+    ["Nav.FindMinus", "Nav.FindPlus"],
+    ["Nav.FindGtFilt", "Nav.FindLtFilt"],
+    ["Count.CountFiltered", "Count.CountNone"],
+    ["Flow.AutoCalcFilterBefore", "Flow.AutoCalcNoFilter"],
+    ["Flow.AutoCalcFindSetSum", "Flow.NoAutoCalcFindSetSum"],
+    ["Flow.CalcSumsGrpA", "Flow.CalcSumsAll"],
+    ["Ref.CountAll", "Ref.CountFiltered"],
+    ["Ref.OrderPk", "Ref.OrderKey2"],
+    ["Ref.GetTableFilters", "Ref.GetTableNoFilter"],
+    ["Ref.CopyFiltered", "Ref.CopyNoFilter"],
+    ["Ref.RecordIdSame", "Ref.RecordIdOther"],
+    ["Reset.InitFields", "Reset.ClearFields"],
+    ["Reset.InitKeepsFilter", "Reset.ClearDropsFilter"],
+    ["Reset.ResetKeyOrder", "Reset.NoResetKeyOrder"],
+    ["XRec.Modify", "XRec.NoModify"],
+    ["XRec.Modify", "XRec.ModifyFalse"],
+  ],
+  support: `table 51000 "RO Row"
+{
+    fields
+    {
+        field(1; "Key"; Integer) { }
+        field(2; Name; Text[30]) { }
+        field(3; Qty; Integer)
+        {
+            trigger OnValidate()
+            begin
+                State.Note('xv', Format(xRec.Qty, 0, 9) + '>' + Format(Qty, 0, 9));
+            end;
+        }
+        field(4; Grp; Code[10]) { }
+        field(5; Amt; Decimal) { }
+        field(6; "Day Filter"; Date) { FieldClass = FlowFilter; }
+        field(7; "Child Qty"; Integer)
+        {
+            FieldClass = FlowField;
+            Editable = false;
+            CalcFormula = sum("RO Row Line".Qty where("Row Key" = field("Key"), Day = field("Day Filter")));
+        }
+        field(8; Flag; Integer) { InitValue = 7; }
+    }
+    keys
+    {
+        key(PK; "Key") { Clustered = true; SumIndexFields = Qty, Amt; }
+        key(ByGrp; Grp, Qty) { SumIndexFields = Amt; }
+        key(ByName; Name) { }
+    }
+
+    var
+        State: Codeunit "RO State";
+
+    trigger OnInsert()
+    begin
+        State.Hit('T:ins');
+        State.Note('xi', Format(xRec."Key", 0, 9));
+    end;
+
+    trigger OnModify()
+    begin
+        State.Hit('T:mod');
+        State.Note('xm', Format(xRec.Qty, 0, 9) + '>' + Format(Qty, 0, 9));
+    end;
+
+    trigger OnDelete()
+    begin
+        State.Hit('T:del');
+    end;
+
+    trigger OnRename()
+    begin
+        State.Hit('T:ren');
+        State.Note('xr', Format(xRec."Key", 0, 9) + '>' + Format("Key", 0, 9));
+    end;
+}
+
+table 51001 "RO Parent"
+{
+    fields
+    {
+        field(1; Code; Code[20]) { }
+        field(2; Name; Text[30]) { }
+    }
+    keys { key(PK; Code) { Clustered = true; } }
+
+    var
+        State: Codeunit "RO State";
+
+    trigger OnRename()
+    begin
+        State.Note('P:xr', xRec.Code + '>' + Code);
+    end;
+}
+
+table 51002 "RO Child"
+{
+    fields
+    {
+        field(1; "Key"; Integer) { }
+        field(2; "Parent Code"; Code[20]) { TableRelation = "RO Parent".Code; }
+        field(3; "Other Ref"; Code[20]) { }
+    }
+    keys { key(PK; "Key") { Clustered = true; } }
+}
+
+table 51003 "RO Row Line"
+{
+    fields
+    {
+        field(1; "Row Key"; Integer) { }
+        field(2; "Line No."; Integer) { }
+        field(3; Day; Date) { }
+        field(4; Qty; Integer) { }
+    }
+    keys { key(PK; "Row Key", "Line No.") { Clustered = true; } }
+}
+
+table 51004 "RO Copy A"
+{
+    fields
+    {
+        field(1; "Key"; Integer) { }
+        field(2; Name; Text[30]) { }
+        field(3; Qty; Decimal) { }
+        field(4; Grp; Code[10]) { }
+        field(5; Amt; Decimal) { }
+        field(9; Extra; Text[20]) { }
+    }
+    keys { key(PK; "Key") { Clustered = true; } }
+}
+
+table 51005 "RO Copy B"
+{
+    fields
+    {
+        field(1; "Key"; Integer) { }
+        field(2; Name; Text[30]) { }
+        field(3; Qty; Text[10]) { }
+        field(4; Grp; Code[10]) { }
+        field(5; Amt; Decimal) { }
+    }
+    keys { key(PK; "Key") { Clustered = true; } }
+}
+
+table 51006 "RO Copy C"
+{
+    fields
+    {
+        field(1; "Key"; Integer) { }
+        field(2; Name; Text[10]) { }
+        field(3; Qty; Integer) { }
+        field(4; Grp; Code[10]) { }
+        field(5; Amt; Decimal) { }
+    }
+    keys { key(PK; "Key") { Clustered = true; } }
+}
+
+${roCu("RO State")}
+{
+    SingleInstance = true;
+
+    var
+        Counts: Dictionary of [Text, Integer];
+        Notes: Dictionary of [Text, Text];
+
+    procedure Reset()
+    begin
+        Clear(Counts);
+        Clear(Notes);
+    end;
+
+    procedure Hit(Tag: Text)
+    begin
+        if Counts.ContainsKey(Tag) then
+            Counts.Set(Tag, Counts.Get(Tag) + 1)
+        else
+            Counts.Add(Tag, 1);
+    end;
+
+    procedure Count(Tag: Text): Integer
+    begin
+        if Counts.ContainsKey(Tag) then
+            exit(Counts.Get(Tag));
+        exit(0);
+    end;
+
+    procedure Note(Tag: Text; Value: Text)
+    begin
+        if Notes.ContainsKey(Tag) then
+            Notes.Set(Tag, Value)
+        else
+            Notes.Add(Tag, Value);
+    end;
+
+    procedure NoteOf(Tag: Text): Text
+    begin
+        if Notes.ContainsKey(Tag) then
+            exit(Notes.Get(Tag));
+        exit('<none>');
+    end;
+}
+
+${roCu("RO Helper")}
+{
+    var
+        State: Codeunit "RO State";
+
+    // six rows at offsets 1..6 of the cell's range, inserted in the order 3,1,5,2,6,4:
+    // 1 Ann 40 B, 2 Bob 60 A, 3 Cy 10 B, 4 Di 20 A, 5 Ed 50 C, 6 Flo 30 A (Amt: offset + 0.5)
+    procedure Seed(Lo: Integer)
+    begin
+        Put(Lo, 3, 'Cy', 10, 'B');
+        Put(Lo, 1, 'Ann', 40, 'B');
+        Put(Lo, 5, 'Ed', 50, 'C');
+        Put(Lo, 2, 'Bob', 60, 'A');
+        Put(Lo, 6, 'Flo', 30, 'A');
+        Put(Lo, 4, 'Di', 20, 'A');
+        State.Reset();
+    end;
+
+    local procedure Put(Lo: Integer; Off: Integer; Nm: Text; Q: Integer; G: Code[10])
+    var
+        Row: Record "RO Row";
+    begin
+        Row.Init();
+        Row."Key" := Lo + Off;
+        Row.Name := CopyStr(Nm, 1, 30);
+        Row.Qty := Q;
+        Row.Grp := G;
+        Row.Amt := Off + 0.5;
+        Row.Insert(false);
+    end;
+
+    // lines: row 1 has 5 on 2024-02-01 and 7 on 2024-03-01, row 2 has 11 on 2024-02-01
+    procedure SeedLines(Lo: Integer)
+    begin
+        PutLine(Lo + 1, 1, 20240201D, 5);
+        PutLine(Lo + 1, 2, 20240301D, 7);
+        PutLine(Lo + 2, 1, 20240201D, 11);
+    end;
+
+    local procedure PutLine(RowKey: Integer; LineNo: Integer; D: Date; Q: Integer)
+    var
+        Line: Record "RO Row Line";
+    begin
+        Line.Init();
+        Line."Row Key" := RowKey;
+        Line."Line No." := LineNo;
+        Line.Day := D;
+        Line.Qty := Q;
+        Line.Insert(false);
+    end;
+
+    procedure SeedParent(P: Code[20])
+    var
+        Par: Record "RO Parent";
+    begin
+        Par.Init();
+        Par.Code := P;
+        Par.Insert(false);
+    end;
+
+    procedure SeedFamily(P: Code[20]; ChildKey: Integer)
+    var
+        Chi: Record "RO Child";
+    begin
+        SeedParent(P);
+        Chi.Init();
+        Chi."Key" := ChildKey;
+        Chi."Parent Code" := P;
+        Chi."Other Ref" := P;
+        Chi.Insert(false);
+    end;
+
+    procedure Own(var R: Record "RO Row"; Lo: Integer)
+    begin
+        R.SetRange("Key", Lo + 1, Lo + 49);
+    end;
+
+    // the keys of the rows in the cell's range, as offsets, in the record's current order
+    procedure Keys(var R: Record "RO Row"; Lo: Integer): Text
+    var
+        Result: Text;
+    begin
+        if R.FindSet() then
+            repeat
+                if (R."Key" > Lo) and (R."Key" <= Lo + 49) then begin
+                    if Result <> '' then
+                        Result += ',';
+                    Result += Format(R."Key" - Lo, 0, 9);
+                end;
+            until R.Next() = 0;
+        exit(Result);
+    end;
+
+    procedure Rows(Lo: Integer): Text
+    var
+        Row: Record "RO Row";
+        Result: Text;
+    begin
+        Row.SetRange("Key", Lo + 1, Lo + 49);
+        if Row.FindSet() then
+            repeat
+                Result += Format(Row."Key" - Lo, 0, 9) + ':' + Format(Row.Qty, 0, 9) + ':' + Row.Name + ';';
+            until Row.Next() = 0;
+        exit(Result);
+    end;
+
+    procedure FirstOff(var R: Record "RO Row"; Lo: Integer): Text
+    begin
+        if R.FindFirst() then
+            exit(Format(R."Key" - Lo, 0, 9));
+        exit('none');
+    end;
+
+    procedure LastOff(var R: Record "RO Row"; Lo: Integer): Text
+    begin
+        if R.FindLast() then
+            exit(Format(R."Key" - Lo, 0, 9));
+        exit('none');
+    end;
+
+    procedure StepText(var R: Record "RO Row"; From: Integer; Step: Integer; Lo: Integer): Text
+    var
+        Moved: Integer;
+    begin
+        if not R.Get(From) then
+            exit('no start');
+        Moved := R.Next(Step);
+        exit(Format(Moved, 0, 9) + '/' + Format(R."Key" - Lo, 0, 9));
+    end;
+
+    procedure ChildSum(var R: Record "RO Row"; Lo: Integer): Integer
+    var
+        Total: Integer;
+    begin
+        if R.FindSet() then
+            repeat
+                if (R."Key" > Lo) and (R."Key" <= Lo + 49) then
+                    Total += R."Child Qty";
+            until R.Next() = 0;
+        exit(Total);
+    end;
+
+    procedure KeyFields(var RecRef: RecordRef; I: Integer): Text
+    var
+        KRef: KeyRef;
+        J: Integer;
+        Names: Text;
+    begin
+        KRef := RecRef.KeyIndex(I);
+        for J := 1 to KRef.FieldCount() do begin
+            if J > 1 then
+                Names += ',';
+            Names += KRef.FieldIndex(J).Name();
+        end;
+        exit(Format(KRef.FieldCount(), 0, 9) + ':' + Names);
+    end;
+
+    procedure RefKeys(var RecRef: RecordRef; Lo: Integer): Text
+    var
+        FldRef: FieldRef;
+        V: Integer;
+        Result: Text;
+    begin
+        if RecRef.FindSet() then
+            repeat
+                FldRef := RecRef.Field(1);
+                V := FldRef.Value;
+                if (V > Lo) and (V <= Lo + 49) then begin
+                    if Result <> '' then
+                        Result += ',';
+                    Result += Format(V - Lo, 0, 9);
+                end;
+            until RecRef.Next() = 0;
+        exit(Result);
+    end;
+
+    procedure RefEnds(var RecRef: RecordRef; Lo: Integer): Text
+    var
+        FldRef: FieldRef;
+        V: Integer;
+        First: Text;
+        Last: Text;
+    begin
+        First := 'none';
+        Last := 'none';
+        if RecRef.Find('-') then begin
+            FldRef := RecRef.Field(1);
+            V := FldRef.Value;
+            First := Format(V - Lo, 0, 9);
+        end;
+        if RecRef.Find('+') then begin
+            FldRef := RecRef.Field(1);
+            V := FldRef.Value;
+            Last := Format(V - Lo, 0, 9);
+        end;
+        exit(First + '|' + Last);
+    end;
+}
+
+${roCu("RO Table Sub")}
+{
+    var
+        State: Codeunit "RO State";
+
+    [EventSubscriber(ObjectType::Table, Database::"RO Row", 'OnAfterInsertEvent', '', false, false)]
+    local procedure OnAfterInsert(var Rec: Record "RO Row"; RunTrigger: Boolean)
+    begin
+        State.Hit('S:ins:' + Format(RunTrigger, 0, 9));
+    end;
+
+    [EventSubscriber(ObjectType::Table, Database::"RO Row", 'OnAfterModifyEvent', '', false, false)]
+    local procedure OnAfterModify(var Rec: Record "RO Row"; var xRec: Record "RO Row"; RunTrigger: Boolean)
+    begin
+        State.Hit('S:mod:' + Format(RunTrigger, 0, 9));
+        State.Note('S:mod', Format(xRec.Qty, 0, 9) + '>' + Format(Rec.Qty, 0, 9));
+    end;
+
+    [EventSubscriber(ObjectType::Table, Database::"RO Row", 'OnAfterDeleteEvent', '', false, false)]
+    local procedure OnAfterDelete(var Rec: Record "RO Row"; RunTrigger: Boolean)
+    begin
+        State.Hit('S:del:' + Format(RunTrigger, 0, 9));
+    end;
+
+    [EventSubscriber(ObjectType::Table, Database::"RO Row", 'OnAfterRenameEvent', '', false, false)]
+    local procedure OnAfterRename(var Rec: Record "RO Row"; var xRec: Record "RO Row"; RunTrigger: Boolean)
+    begin
+        State.Hit('S:ren:' + Format(RunTrigger, 0, 9));
+        State.Note('S:ren', Format(xRec."Key", 0, 9) + '>' + Format(Rec."Key", 0, 9));
+    end;
+}
+`,
+  handles: {},
+  cells: RO_CELLS,
+};
+
 export const FAMILIES: Readonly<Record<string, Family>> = {
   [UNTOUCHED_HANDLE.name]: UNTOUCHED_HANDLE,
   [DOTNET_NO_OBJECT.name]: DOTNET_NO_OBJECT,
@@ -13994,6 +15000,8 @@ export const FAMILIES: Readonly<Record<string, Family>> = {
   [INTERFACES_COLLECTIONS.name]: INTERFACES_COLLECTIONS,
   // PR-526: appended (BC-check number 38): transactions and rollback, for a per-cell BC differential
   [TRANSACTIONS.name]: TRANSACTIONS,
+  // PR-527: appended (BC-check number 39): record and RecordRef operations, for a per-cell BC differential
+  [RECORD_OPS.name]: RECORD_OPS,
 };
 
 /** The first codeunit id; cell i is `BASE + 1 + i`. */
@@ -14302,6 +15310,45 @@ export function parseBcTsv(text: string): Map<number, BcRow> {
   return rows;
 }
 
+/**
+ * PR-527: a bcdev test-run result (`{results: [{codeunitId, method, status, failure?: {message}}]}`) as the BC tsv that
+ * `parseBcTsv` reads. Rows are keyed by codeunit AND method: `<id>` for the one-test method `Cell`, `<id>.A_SetLanguage` /
+ * `<id>.B_ReadLanguage` for a reader cell. The codeunit-level copy rows (empty method) are skipped. A duplicate key and an
+ * unknown method throw (never last-wins, never dropped). Tabs and line breaks in a message become single spaces.
+ */
+export function bcResultToTsv(json: string): string {
+  const parsed = JSON.parse(json) as {
+    results?: {
+      codeunitId: number;
+      method: string;
+      status: string;
+      failure?: { message?: string };
+    }[];
+  };
+  if (!Array.isArray(parsed.results))
+    throw new Error("refusal-family: the BC result has no results array");
+  const rows: { n: number; m: string; line: string }[] = [];
+  const seen = new Set<string>();
+  for (const r of parsed.results) {
+    if (r.method === "") continue;
+    if (r.method !== "Cell" && r.method !== SET_TEST && r.method !== READ_TEST)
+      throw new Error(`refusal-family: unknown test method ${r.codeunitId}.${r.method}`);
+    const id = r.method === "Cell" ? String(r.codeunitId) : `${r.codeunitId}.${r.method}`;
+    if (seen.has(id)) throw new Error(`refusal-family: BC result has ${id} twice`);
+    seen.add(id);
+    const msg = (r.failure?.message ?? "").replace(/[\t\r\n]+/g, " ").trim();
+    rows.push({
+      n: r.codeunitId,
+      m: r.method,
+      line: `${id}\t${r.status === "passed" ? "pass" : "fail"}\t${msg}`,
+    });
+  }
+  // an empty result would join as "no answers": say so instead
+  if (rows.length === 0) throw new Error("refusal-family: the BC result has no test rows");
+  rows.sort((a, b) => a.n - b.n || (a.m < b.m ? -1 : a.m > b.m ? 1 : 0));
+  return `${rows.map((x) => x.line).join("\n")}\n`;
+}
+
 export type JoinClass =
   | "equal"
   | "v3 refused"
@@ -14460,6 +15507,17 @@ if (import.meta.main) {
     const i = args.indexOf(k);
     return i >= 0 ? args[i + 1] : undefined;
   };
+  const tsvAt = args.indexOf("--bc-tsv");
+  if (tsvAt >= 0) {
+    // PR-527: bun scripts/refusal-family.ts --bc-tsv <bcdev_test_run result.json> <out.tsv>
+    const [input, out] = [args[tsvAt + 1], args[tsvAt + 2]];
+    if (input === undefined || out === undefined)
+      throw new Error("usage: refusal-family.ts --bc-tsv <bcdev_test_run result.json> <out.tsv>");
+    const tsv = bcResultToTsv(await Bun.file(input).text());
+    writeFileSync(out, tsv);
+    console.log(`${tsv.split("\n").length - 1} rows -> ${out}`);
+    process.exit(0);
+  }
   const joinAt = args.indexOf("--join");
   if (joinAt >= 0) {
     // PR-52: bun scripts/refusal-family.ts --join <v3 report.json> <bc.tsv> [--family <name>] [--out <joined.tsv>]
