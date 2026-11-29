@@ -276,3 +276,37 @@ export function memoryVerdict(
   }
   return { refuse: true, message: `${head} REFUSED (${why} > ${f(max)})` };
 }
+
+/**
+ * R1259 (PR-522): may a job that passed both admission checks pass a STARVED queue head (R991)? Only when it cannot
+ * delay it: the passers still held, plus this job, plus the head, plus the reserve, fit under `memory.max`. Then the head
+ * fits by construction once the slots held before it starved end. Unknown is not no: no `memory.max`, or a head whose
+ * peak could not be read (an old script's empty ticket), refuses every pass.
+ */
+export function passVerdict(
+  maxBytes: number | undefined,
+  heldPasserPeaksGiB: readonly number[],
+  peakGiB: number,
+  headPeakGiB: number | undefined,
+  headTicket: string,
+  reserveGiB: number = MEMORY_RESERVE_GIB,
+): { readonly refuse: boolean; readonly message: string } {
+  if (maxBytes === undefined)
+    return {
+      refuse: true,
+      message: `pass: no memory.max to read, so whether this job delays the starved head (ticket ${headTicket}) is unknown -> not passing`,
+    };
+  if (headPeakGiB === undefined || !(headPeakGiB > 0))
+    return {
+      refuse: true,
+      message: `pass: the starved head's peak (ticket ${headTicket}) cannot be read -> not passing`,
+    };
+  const f = (n: number) => n.toFixed(1);
+  const passers = heldPasserPeaksGiB.reduce((s, p) => s + p, 0);
+  const sum = passers + peakGiB + headPeakGiB + reserveGiB;
+  const max = maxBytes / GIB;
+  const head = `pass: held passers' peaks ${f(passers)} (${heldPasserPeaksGiB.length}) + this job's peak ${f(peakGiB)} + the starved head's peak ${f(headPeakGiB)} (ticket ${headTicket}) + reserve ${f(reserveGiB)} = ${f(sum)}, max ${f(max)} GiB ->`;
+  return sum <= max
+    ? { refuse: false, message: `${head} passes (it cannot delay the head)` }
+    : { refuse: true, message: `${head} NOT passing (it would delay the head)` };
+}

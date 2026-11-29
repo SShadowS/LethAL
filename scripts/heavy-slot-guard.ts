@@ -15,7 +15,7 @@
  * LETHAL_HEAVY_CGROUP_DIR names a folder holding `memory.current`, `memory.max` (and `memory.stat`)
  * in place of /sys/fs/cgroup.
  */
-import { appendFileSync, readFileSync } from "node:fs";
+import { appendFileSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import {
   HEAVY_GUARD_EXIT,
@@ -34,6 +34,7 @@ import {
   eventLine,
   markSlotSmall,
   memoryVerdict,
+  passVerdict,
   readContainerMemory,
   readSlot,
   readSlotRssGiB,
@@ -126,6 +127,7 @@ function logEvent(
   peak: number,
   sample: ReturnType<typeof readContainerMemory>,
   heldPeaks: readonly number[] | undefined,
+  who = `heavy.${mine}`,
 ): void {
   try {
     appendFileSync(
@@ -133,7 +135,7 @@ function logEvent(
       eventLine(
         new Date(),
         event,
-        `heavy.${mine}`,
+        who,
         cls,
         peak,
         holderPid(dir, mine),
@@ -182,6 +184,43 @@ if (import.meta.main) {
   // R991: a job that can never fit fails by name (exit 2: retrying never helps), so a --wait ticket
   // never waits for it, and never holds the queue's head for it.
   if (m.never === true) process.exit(2);
+  // R1259 (PR-522): heavy-slot.sh asks to pass a STARVED head ("<seq> <head peak or -> <starved since, epoch s>").
+  const pass = process.env.LETHAL_HEAVY_PASS;
+  if (pass !== undefined && !m.refuse) {
+    const [seq = "?", headPeakRaw = "-", sinceRaw = ""] = pass.split(" ");
+    const headPeak = headPeakRaw === "-" ? undefined : Number(headPeakRaw);
+    const since = Number(sinceRaw);
+    // A passer: a held slot whose class file was written after the head starved. An unreadable time counts it.
+    const passerPeaks = held.flatMap((s, i) => {
+      let at: number;
+      try {
+        at = statSync(join(dir, `heavy.${s}.class`)).mtimeMs / 1000;
+      } catch {
+        at = Number.POSITIVE_INFINITY;
+      }
+      return !Number.isFinite(since) || at >= since ? [heldPeaks[i] ?? 0] : [];
+    });
+    const p = passVerdict(
+      m.off === true ? undefined : sample?.maxBytes,
+      passerPeaks,
+      peak,
+      headPeak,
+      seq,
+    );
+    console.error(p.message);
+    logEvent(
+      dir,
+      p.refuse ? "pass-refuse" : "pass",
+      mine,
+      cls,
+      peak,
+      sample,
+      heldPeaks,
+      `heavy.${mine} past ticket ${seq}`,
+    );
+    if (p.refuse) process.exit(HEAVY_GUARD_EXIT);
+    process.exit(0);
+  }
   if (m.off !== true) process.exit(m.refuse ? HEAVY_GUARD_EXIT : 0);
   // No cgroup limit: the count verdict, as before R953.
   const v = heavyVerdict(
