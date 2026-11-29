@@ -21,6 +21,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { V3_TIMEOUT_MESSAGE, isV3RefusalText } from "../packages/runner/src/al-runner-rows";
+import { BASELINE_CLASSIFICATIONS } from "../packages/runner/src/events";
 
 export interface Cell {
   readonly type: string;
@@ -163,6 +164,10 @@ export function vacuousPairs(f: Family, answers: readonly string[]): string[] {
     const [i, j] = [at.get(a), at.get(b)];
     if (i === undefined || j === undefined)
       throw new Error(`refusal-family: contrast pair ${a} / ${b} names a cell ${f.name} lacks`);
+    // PR-531: a test LethAL's path did not run (`notrun:`) measured nothing, whatever the other answer or the text
+    // PR-531: a test LethAL's path did not run (`notrun:`) measured nothing, whatever the other answer or the text
+    if ((answers[i] ?? "").startsWith("notrun:") || (answers[j] ?? "").startsWith("notrun:"))
+      return [`REFUSED (not measured): ${a} = ${b}`];
     if (answers[i] !== answers[j]) return [];
     // two cells refused with the same text were not run: that is no measurement, but not a vacuous pair either
     return [
@@ -15977,7 +15982,7 @@ ${vsCu("VS Single")}
  * cells are NOT scoped: OnRun runs under LethAL's per-method path too. Every other cell is one test's outcome and applies to
  * both paths. Every cell starts with ClearLastError() (the reader of `Last.SurviveError` and `Last.SurviveNone` does
  * not: it measures what the earlier test left). No write sits in a TryFunction, no Codeunit.Run result is used beside a write,
- * and no answer depends on an order BC does not define (two bound handlers of one kind do the same thing). Each cell that writes
+ * and no answer depends on an order BC does not define (`UI.TwoMsgHandlers`, from PR-531, binds handlers adding 1 and 10: its answer names the one BC picks). Each cell that writes
  * a real table uses a key range of 10 of its own (`tfKey`) and never DeleteAlls; rows a cell commits stay, so run the app once
  * per install and uninstall it WITH its data before any rerun. Numbers and booleans go through Format(x, 0, 9). Cell i is
  * codeunit BASE_ID + 1 + i; the table is 51000; the support codeunits follow the last cell (`extraIds`).
@@ -16061,11 +16066,11 @@ const TF_CELLS: readonly Cell[] = (() => {
   // a handler bound and never used, the test ending cleanly: does the framework fail a test for an unused handler? (al-runner does)
   add(tf("UI", "MsgUnusedPass", [], "N := 1;", seen()));
   add(tf("UI", "MsgNoHandler", [], "Message('m1');", DEV_SESSION));
-  // two handlers of one kind bound: whichever the framework picks does the same, so the answer does not depend on the choice
+  // two handlers of one kind bound: PR-531 makes them differ (1 and 10), so the answer names the handler the framework picks (11: both)
   add(
     tf("UI", "TwoMsgHandlers", ["Message('m1');"], tfV(n9("Hits")), {
       globals: ["Hits: Integer;"],
-      handlers: [tfMsg("MsgH1", "Hits := Hits + 1;"), tfMsg("MsgH2", "Hits := Hits + 1;")],
+      handlers: [tfMsg("MsgH1", "Hits := Hits + 1;"), tfMsg("MsgH2", "Hits := Hits + 10;")],
     }),
   );
   // the same handler named twice: the handler is a plain procedure here, bound by the attribute written out
@@ -16602,15 +16607,26 @@ export const BASE_ID = 51000;
 export const REFUSAL_FAMILY_BC_VERSION = "28.4.53241.56646";
 
 /** PR-377: al-runner's arguments for one family's run of the app in `dir`. */
-export function runArgs(f: Family, dir: string): string[] {
+export function runArgs(f: Family, dir: string, extra: readonly string[] = []): string[] {
+  // PR-531: `extra` (the CLI's `--no-client`) is added once, never doubled with the family's own `args`
+  const own = f.args ?? [];
   return [
     "test",
     "--bc-version",
     REFUSAL_FAMILY_BC_VERSION,
-    ...(f.args ?? []),
+    ...own,
+    // only the exact `--no-client` token is deduped; every other token is passed on as given
+    ...extra.filter((a, i) => a !== "--no-client" || (!own.includes(a) && extra.indexOf(a) === i)),
     "--output-json",
     dir,
   ];
+}
+
+/** PR-531: the note for a run WITHOUT `--no-client` of a family whose own `args` already pass it (that run is not "with a client"). */
+export function noClientNote(f: Family, flagGiven: boolean): string | undefined {
+  return !flagGiven && (f.args ?? []).includes("--no-client")
+    ? `refusal-family: note: family ${f.name} runs without the --no-client flag, but its own args pass --no-client`
+    : undefined;
 }
 
 /** A cell's test codeunit name (AL caps object names at 30). */
@@ -16658,6 +16674,142 @@ export const BC_UNAVAILABLE_TABLES: ReadonlySet<string> = new Set([
 export function bcCheckFamily(f: Family): Family {
   const gone = new Set([...BC_UNAVAILABLE_TABLES].map(tableType));
   return { ...f, cells: f.cells.filter((c) => !gone.has(c.type)) };
+}
+
+/** PR-531: a session or client call: GuiAllowed, a client type, GetUrl, or a user, session or company id. */
+export const PATH_SESSION =
+  /\b(?:GuiAllowed|CurrentClientType|DefaultClientType|ClientType|GetUrl|UserId|UserSecurityId|SessionId|ServiceInstanceId|CompanyName|CompanyProperty|WorkDate)\b/;
+/** PR-531: a UI call (not a property read such as `Err.Message`): Message, Confirm, StrMenu or Hyperlink called as a procedure. */
+export const PATH_UI_CALL = /(?<![.\w])(?:Message|Confirm|StrMenu|Hyperlink)\s*\(/;
+/** PR-531: a UI object or request page: Notification, TestPage, RunRequestPage, or Page, Report or XmlPort `.Run` / `.RunModal`. */
+export const PATH_UI_OBJECT =
+  /\b(?:Notification|TestPage|RunRequestPage)\b|\b(?:Page|Report|XmlPort)\.Run(?:Modal)?\b/;
+/** PR-531: a Commit or SelectLatestVersion call (transaction edges a per-method run may move). */
+export const PATH_COMMIT = /\b(?:Commit|SelectLatestVersion)\s*\(/;
+/** PR-531: a Dialog: `Dialog.Open`, a `Dialog` variable or the `Dialog` type. */
+export const PATH_DIALOG = /\bDialog\b/;
+/** PR-531: `Codeunit.Run` whose result is used (`R := Codeunit.Run(`, `if Codeunit.Run(`, `if not Codeunit.Run(`): a failure there is a result. */
+export const PATH_RUN_RESULT = /(?::=\s*|\bif\s+(?:not\s+)?)Codeunit\.Run\s*\(/;
+/**
+ * PR-531: a write (also through a RecordRef). Only in a family WITHOUT `testPermissions: "Disabled"`: the TestPermissions default
+ * differs by path (#8160), so a write may be refused on one path and not the other.
+ */
+export const PATH_WRITE = /\b(?:Insert|Modify|Delete|Rename|ModifyAll|DeleteAll)\s*\(/;
+/** PR-531: Microsoft's Permissions Mock, or a ReadPermission / WritePermission check (same reason as PATH_WRITE; also only in a family without `testPermissions: "Disabled"`). */
+export const PATH_PERMISSIONS = /\b(?:PermissionsMock|ReadPermission|WritePermission)\b/;
+
+/** PR-531: quoted object names and string literals are names and values, not calls: `Record "Webhook Notification"` is no Notification. */
+const stripQuoted = (s: string): string => s.replace(/"[^"]*"|'(?:[^']|'')*'/g, '""');
+
+/** PR-531: the codeunits of a family's support code, by name, each with its whole text (header to the next object). */
+function supportCodeunits(support: string): Map<string, string> {
+  const heads = [...support.matchAll(/^(\w+) \d+ (?:"([^"]+)"|(\w+))/gm)];
+  const out = new Map<string, string>();
+  heads.forEach((h, k) => {
+    if (h[1] !== "codeunit") return;
+    const name = h[2] ?? h[3] ?? "";
+    out.set(name, support.slice(h.index, heads[k + 1]?.index ?? support.length));
+  });
+  return out;
+}
+
+/** PR-531: one procedure's text in a codeunit's text: from its `procedure Name(` line to the next procedure or trigger. */
+function procedureText(unit: string, proc: string): string {
+  const start = unit.search(new RegExp(`^\\s*(?:local\\s+)?procedure\\s+${proc}\\s*\\(`, "m"));
+  if (start < 0) return "";
+  // the next procedure or trigger is searched from the line after this one's header
+  const from = unit.indexOf("\n", start) + 1;
+  const next = unit.slice(from).search(/^\s*(?:local\s+)?(?:procedure|trigger)\s/m);
+  return unit.slice(start, next < 0 || from === 0 ? undefined : from + next);
+}
+
+/**
+ * PR-531: the support code a cell CALLS, ONE level deep (what those procedures call in turn is not followed): for each
+ * `<var>.<Proc>(` on a codeunit variable the cell declares, that procedure's text; for each `Codeunit::"<name>"` target, that
+ * whole codeunit's text (its OnRun included).
+ */
+function calledSupport(
+  units: ReadonlyMap<string, string>,
+  body: readonly string[],
+  decl: readonly string[],
+): string[] {
+  const types = new Map<string, string>();
+  for (const d of decl)
+    for (const m of d.matchAll(/(\w+)\s*:\s*Codeunit\s+(?:"([^"]+)"|(\w+))/g))
+      types.set(m[1] ?? "", m[2] ?? m[3] ?? "");
+  const text = body.join("\n");
+  const out: string[] = [];
+  for (const m of text.matchAll(/\b(\w+)\.(\w+)\s*\(/g)) {
+    const unit = units.get(types.get(m[1] ?? "") ?? "");
+    if (unit !== undefined) out.push(procedureText(unit, m[2] ?? ""));
+  }
+  for (const m of text.matchAll(/Codeunit::(?:"([^"]+)"|(\w+))/g)) {
+    const unit = units.get(m[1] ?? m[2] ?? "");
+    if (unit !== undefined) out.push(unit);
+  }
+  return out;
+}
+
+/** PR-531: a Page, Report or XmlPort VARIABLE the cell declares (vars or handle) and calls `.Run(` or `.RunModal(` on. */
+function runsUiVariable(decl: readonly string[], body: readonly string[]): boolean {
+  const names = decl.flatMap((d) =>
+    [...d.matchAll(/([\w, ]+?)\s*:\s*(?:Page|Report|XmlPort)\b/g)].flatMap((m) =>
+      (m[1] ?? "").split(",").map((n) => n.trim()),
+    ),
+  );
+  const text = body.join("\n");
+  return names.some((n) => n !== "" && new RegExp(`\\b${n}\\.(?:Run|RunModal)\\s*\\(`).test(text));
+}
+
+/**
+ * PR-531: the cells whose answer can depend on how the test is run (LethAL's per-method, non-GUI path against a whole-codeunit
+ * run), as indices into `bcCheckFamily(f).cells`. A cell qualifies by its shape (two tests, bound handlers, an OnRun, or test
+ * attributes) or by its text: its call, setup and `vars`, the reader's, the family's handle declaration for the cell's type, and
+ * the support code it calls (`calledSupport`, one level deep); never support code it does not call. In a family without
+ * `testPermissions: "Disabled"`, a write or a Permissions Mock also qualifies.
+ */
+export function pathCells(f: Family): number[] {
+  const units = supportCodeunits(f.support);
+  const patterns = [
+    PATH_SESSION,
+    PATH_UI_CALL,
+    PATH_UI_OBJECT,
+    PATH_COMMIT,
+    PATH_DIALOG,
+    PATH_RUN_RESULT,
+    ...(f.testPermissions === "Disabled" ? [] : [PATH_WRITE, PATH_PERMISSIONS]),
+  ];
+  return bcCheckFamily(f).cells.flatMap((c, i) => {
+    const shape =
+      c.reader !== undefined ||
+      (c.handlers?.length ?? 0) > 0 ||
+      (c.onRun?.length ?? 0) > 0 ||
+      (c.attributes?.length ?? 0) > 0;
+    if (shape) return [i];
+    const decl = [...(c.vars ?? []), f.handles[c.type] ?? ""];
+    const body = [...(c.setup ?? []), c.call];
+    if (runsUiVariable(decl, body)) return [i];
+    const text = [...body, ...decl, ...calledSupport(units, body, decl)];
+    return text.map(stripQuoted).some((s) => patterns.some((p) => p.test(s))) ? [i] : [];
+  });
+}
+
+/**
+ * PR-531: the family `--path-cells` joins over: the BC-check cells that are path cells, with the contrast pairs whose two cells
+ * are both kept (a pair with one side left out is not measured here).
+ */
+export function pathFamily(f: Family): Family {
+  const b = bcCheckFamily(f);
+  const keep = new Set(pathCells(f));
+  const cells = b.cells.filter((_, i) => keep.has(i));
+  const keys = new Set(cells.map(contrastKey));
+  return {
+    ...b,
+    cells,
+    ...(b.contrast !== undefined
+      ? { contrast: b.contrast.filter(([x, y]) => keys.has(x) && keys.has(y)) }
+      : {}),
+  };
 }
 
 /**
@@ -16879,6 +17031,9 @@ export interface BcRow {
   readonly setter?: { readonly outcome: string; readonly message: string };
 }
 
+/** PR-531: a BC tsv row's outcome for a test LethAL's path did not run (refused, skipped, timed out, errored): never dropped, never a fail. */
+export const NOT_RUN = "notrun";
+
 export function parseBcTsv(text: string): Map<number, BcRow> {
   const answers = new Map<number, BcRow>();
   const setters = new Map<number, { outcome: string; message: string }>();
@@ -16895,10 +17050,10 @@ export function parseBcTsv(text: string): Map<number, BcRow> {
       !Number.isInteger(n) ||
       extra !== undefined ||
       (test !== undefined && test !== SET_TEST && test !== READ_TEST) ||
-      (outcome !== "pass" && outcome !== "fail")
+      (outcome !== "pass" && outcome !== "fail" && outcome !== NOT_RUN)
     )
       throw new Error(
-        `refusal-family: bad BC row (want id[.${SET_TEST}|.${READ_TEST}], pass|fail, message): ${line.slice(0, 80)}`,
+        `refusal-family: bad BC row (want id[.${SET_TEST}|.${READ_TEST}], pass|fail|${NOT_RUN}, message): ${line.slice(0, 80)}`,
       );
     const key = `${n}.${test === SET_TEST ? SET_TEST : "answer"}`;
     if (seen.has(key)) throw new Error(`refusal-family: BC row ${idText} appears twice`);
@@ -17025,6 +17180,135 @@ export function bcResultToTsv(json: string, family?: Family): string {
   return `${rows.map((x) => x.line).join("\n")}\n`;
 }
 
+const STACK_FRAME =
+  /[^;\n]*?\((?:CodeUnit|Table|Page|Report|XmlPort|Query) \d+\)(?:\.[^;\n]*?)? line \d+ - [^;\n]*? version [^;\s]+;?/y;
+/** PR-531: is `line` a call stack: one or more frames `<name>(<ObjectType> <n>)[.<member>] line <n> - <app> version <v>;`? */
+export function isStackLine(line: string): boolean {
+  let at = 0;
+  let frames = 0;
+  while (at < line.length) {
+    STACK_FRAME.lastIndex = at;
+    const m = STACK_FRAME.exec(line);
+    if (m === null) return false;
+    at = STACK_FRAME.lastIndex;
+    frames += 1;
+  }
+  return frames > 0;
+}
+/** PR-531: LethAL's failure text is the error, then ONE line of stack frames; drop that last line only when it is one. */
+export function dropStackLine(message: string): string {
+  const lines = message.split(/\r?\n/);
+  const last = lines[lines.length - 1];
+  return last !== undefined && isStackLine(last.trim()) ? lines.slice(0, -1).join("\n") : message;
+}
+/** PR-531: classifications that mean the test body did not run on LethAL's path (the rest of BASELINE_CLASSIFICATIONS: an answer). */
+const NOT_RUN_CLASSES: ReadonlySet<string> = new Set([
+  "tests-permission-refused",
+  "stale-test-app",
+  "tests-testpage-refused",
+  "baseline-test-stopped",
+]);
+
+/**
+ * PR-531: LethAL's events file (`--progress-out`, NDJSON) as the BC tsv `parseBcTsv` reads. It reads the `baseline-batch-finished`
+ * event of every batch and its `verdicts[]`: `{name: "<codeunit name>.<method>", outcome, classification, failureMessage?,
+ * notRun?}`. A name is mapped to a cell by `cellName` over `bcCheckFamily(f)` (id BASE_ID + 1 + i); the method is
+ * `Cell` (one test: `<id>`) or `A_SetLanguage` / `B_ReadLanguage` (a two-test cell: `<id>.<method>`).
+ *
+ * `pass` and `fail` map to themselves. A failure's text loses its call stack (`dropStackLine`) and has tabs and line breaks as one
+ * space. Every other outcome (`skip`, `timeout`, `deadline-exceeded`, `error`), a pass or fail whose body never ran (`notRun`), and
+ * a verdict classified `tests-permission-refused`, `stale-test-app`, `tests-testpage-refused` or `baseline-test-stopped`, is a
+ * `notrun` row with the message `<outcome>: [<tags>] <failure text>`: never dropped, never a fail. A `tests-testpage-unsupported`
+ * failure stays an answer (BC really refused), its message prefixed `[tests-testpage-unsupported]`. It throws by name on: a name
+ * that is no cell, a duplicate, an unknown method (or one of the wrong shape for its cell), an unknown outcome or classification,
+ * no verdicts at all, a verdict for a cell outside `emitted`, and a cell of `emitted` (indices into `bcCheckFamily(f).cells`;
+ * default all) with no verdict (a two-test cell needs both).
+ */
+export function eventsToTsv(ndjson: string, f: Family, emitted?: readonly number[]): string {
+  const cells = bcCheckFamily(f).cells;
+  const byName = new Map(cells.map((c, i) => [cellName(c, i), i] as const));
+  const keep = emitted === undefined ? undefined : new Set(emitted);
+  const oneLine = (m: string | undefined): string =>
+    dropStackLine(m ?? "")
+      .replace(/[\t\r\n]+/g, " ")
+      .trim();
+  const rows = new Map<string, { n: number; m: string; line: string }>();
+  let verdicts = 0;
+  for (const raw of ndjson.split(/\r?\n/)) {
+    if (raw.trim() === "") continue;
+    const ev = JSON.parse(raw) as {
+      type?: string;
+      verdicts?: {
+        name: string;
+        outcome: string;
+        classification?: string[];
+        failureMessage?: string;
+        notRun?: boolean;
+      }[];
+    };
+    if (ev.type !== "baseline-batch-finished") continue;
+    if (!Array.isArray(ev.verdicts))
+      throw new Error("refusal-family: a baseline-batch-finished event has no verdicts array");
+    for (const v of ev.verdicts) {
+      verdicts += 1;
+      const dot = v.name.lastIndexOf(".");
+      const [unit, method] = [v.name.slice(0, dot), v.name.slice(dot + 1)];
+      const i = dot < 0 ? undefined : byName.get(unit);
+      const cell = i === undefined ? undefined : cells[i];
+      if (i === undefined || cell === undefined)
+        throw new Error(`refusal-family: verdict "${v.name}" is no cell of ${f.name}`);
+      const wanted = cell.reader !== undefined ? [SET_TEST, READ_TEST] : ["Cell"];
+      if (!wanted.includes(method))
+        throw new Error(
+          `refusal-family: verdict "${v.name}" has method ${method}; cell ${BASE_ID + 1 + i} wants ${wanted.join(" or ")}`,
+        );
+      if (keep !== undefined && !keep.has(i))
+        throw new Error(
+          `refusal-family: verdict "${v.name}" is for cell ${BASE_ID + 1 + i}, outside the emitted set`,
+        );
+      const id = BASE_ID + 1 + i;
+      const key = method === "Cell" ? String(id) : `${id}.${method}`;
+      if (rows.has(key))
+        throw new Error(`refusal-family: verdict ${key} ("${v.name}") appears twice`);
+      const tags = v.classification ?? [];
+      for (const t of tags)
+        if (!(BASELINE_CLASSIFICATIONS as readonly string[]).includes(t))
+          throw new Error(`refusal-family: verdict "${v.name}" has unknown classification "${t}"`);
+      const tagText = tags.length > 0 ? `[${tags.join(",")}] ` : "";
+      const text = `${tagText}${oneLine(v.failureMessage)}`.trim();
+      const notRun =
+        (v.outcome !== "pass" && v.outcome !== "fail") ||
+        v.notRun === true ||
+        tags.some((t) => NOT_RUN_CLASSES.has(t));
+      if (
+        v.outcome !== "pass" &&
+        v.outcome !== "fail" &&
+        !["skip", "timeout", "deadline-exceeded", "error"].includes(v.outcome)
+      )
+        throw new Error(`refusal-family: verdict "${v.name}" has unknown outcome "${v.outcome}"`);
+      const [outcome, msg] = notRun
+        ? [NOT_RUN, `${v.outcome}${v.notRun === true ? " (notRun)" : ""}: ${text}`]
+        : [v.outcome, text];
+      rows.set(key, { n: id, m: method, line: `${key}\t${outcome}\t${msg}` });
+    }
+  }
+  if (verdicts === 0) throw new Error("refusal-family: the events file has no batch verdicts");
+  for (const i of emitted ?? cells.keys()) {
+    const c = cells[i];
+    if (c === undefined) throw new Error(`refusal-family: emitted cell index ${i} is no cell`);
+    const id = BASE_ID + 1 + i;
+    for (const key of c.reader !== undefined
+      ? [`${id}.${SET_TEST}`, `${id}.${READ_TEST}`]
+      : [String(id)])
+      if (!rows.has(key))
+        throw new Error(`refusal-family: no verdict for cell ${key} (${cellName(c, i)})`);
+  }
+  return `${[...rows.values()]
+    .sort((a, b) => a.n - b.n || (a.m < b.m ? -1 : a.m > b.m ? 1 : 0))
+    .map((x) => x.line)
+    .join("\n")}\n`;
+}
+
 export type JoinClass =
   | "equal"
   | "v3 refused"
@@ -17034,7 +17318,8 @@ export type JoinClass =
   | "different error text"
   | "one errors, one returns"
   | "transport-trimmed"
-  | "v3 not run";
+  | "v3 not run"
+  | "bc not run";
 
 /** Both sides' messages go through this before they are compared: line breaks and tabs become one space. */
 export const normalizeMessage = (m: string | undefined): string =>
@@ -17080,64 +17365,80 @@ export function checkReportCells(
 export function joinCells(
   results: readonly CellResult[],
   bc: ReadonlyMap<number, BcRow>,
+  /** PR-531: join only these cell indices (`--path-cells`); a BC row for any other cell is refused, a listed cell with no row too. */
+  only?: readonly number[],
 ): JoinRow[] {
-  for (const id of bc.keys())
+  const keep = only === undefined ? undefined : new Set(only);
+  for (const id of bc.keys()) {
     if (id <= BASE_ID || id > BASE_ID + results.length)
       throw new Error(
         `refusal-family: BC id ${id} is outside the family's ${BASE_ID + 1}..${BASE_ID + results.length}`,
       );
-  return results.map((r, i) => {
-    const id = BASE_ID + 1 + i;
-    const got = bc.get(id);
-    if (got === undefined) throw new Error(`refusal-family: no BC row for cell ${id}`);
-    // PR-63: the row's form must fit the cell. A two-test cell needs the reader's row AND the setter's; a one-test cell takes a bare id.
-    const form = got.form ?? "plain";
-    if (r.cell.reader !== undefined) {
-      if (form === "plain")
-        throw new Error(
-          `refusal-family: cell ${id} has two tests: give ${id}.${READ_TEST}, not ${id}`,
-        );
-      if (form === "setter") throw new Error(`refusal-family: no ${READ_TEST} row for cell ${id}`);
-      if (got.setter === undefined)
-        throw new Error(`refusal-family: no ${SET_TEST} row for cell ${id}`);
-    } else if (form !== "plain" || got.setter !== undefined)
-      throw new Error(`refusal-family: cell ${id} has one test: give ${id}, not a test suffix`);
-    // a setter that failed makes the reader's answer meaningless: the answer is the setter's failure
-    const b =
-      got.setter !== undefined && got.setter.outcome !== "pass"
+    if (keep !== undefined && !keep.has(id - BASE_ID - 1))
+      throw new Error(`refusal-family: BC row ${id} is for a cell outside the path cells`);
+  }
+  return results.flatMap((r, i) => {
+    if (keep !== undefined && !keep.has(i)) return [];
+    return [joinOne(r, i, bc)];
+  });
+}
+
+function joinOne(r: CellResult, i: number, bc: ReadonlyMap<number, BcRow>): JoinRow {
+  const id = BASE_ID + 1 + i;
+  const got = bc.get(id);
+  if (got === undefined) throw new Error(`refusal-family: no BC row for cell ${id}`);
+  // PR-63: the row's form must fit the cell. A two-test cell needs the reader's row AND the setter's; a one-test cell takes a bare id.
+  const form = got.form ?? "plain";
+  if (r.cell.reader !== undefined) {
+    if (form === "plain")
+      throw new Error(
+        `refusal-family: cell ${id} has two tests: give ${id}.${READ_TEST}, not ${id}`,
+      );
+    if (form === "setter") throw new Error(`refusal-family: no ${READ_TEST} row for cell ${id}`);
+    if (got.setter === undefined)
+      throw new Error(`refusal-family: no ${SET_TEST} row for cell ${id}`);
+  } else if (form !== "plain" || got.setter !== undefined)
+    throw new Error(`refusal-family: cell ${id} has one test: give ${id}, not a test suffix`);
+  // a setter that failed makes the reader's answer meaningless: the answer is the setter's failure
+  // PR-531: a setter that was not run makes the reader's answer "bc not run" too
+  const b =
+    got.setter !== undefined && got.setter.outcome === NOT_RUN
+      ? { outcome: NOT_RUN, message: `${SET_TEST} not run: ${got.setter.message}` }
+      : got.setter !== undefined && got.setter.outcome !== "pass"
         ? { outcome: "fail", message: `${SET_TEST} did not pass: ${got.setter.message}` }
         : got;
-    const v3 = say(r.outcome, r.message);
-    const row = (cls: JoinClass): JoinRow => ({
-      id,
-      cell: r.cell,
-      cls,
-      depends: cls !== "equal" ? r.cell.depends : undefined,
-      v3,
-      bc: say(b.outcome, b.message),
-    });
-    if (r.outcome === "refused") return row("v3 refused");
-    if (r.outcome !== "pass" && r.outcome !== "fail") return row("v3 not run");
-    // PR-530: an OnRun cell whose BC codeunit failed is its own class: the answer is the codeunit's, not a test's
-    if (
-      r.cell.onRun !== undefined &&
-      (got.message.startsWith(CODEUNIT_FAILED) ||
-        (got.setter?.message.startsWith(CODEUNIT_FAILED) ?? false))
-    )
-      return row("bc codeunit failed");
-    const [rm, bm] = [normalizeMessage(r.message), normalizeMessage(b.message)];
-    if (r.outcome === b.outcome && rm === bm) return row("equal");
-    // PR-530: pass on one side and fail on the other flips a verdict, whatever the failure's text is
-    if (r.outcome !== b.outcome) return row("pass vs fail");
-    const starts = (o: string, m: string) => o === "fail" && m.startsWith("V:");
-    if ((starts(r.outcome, rm) && !intactValue(rm)) || (starts(b.outcome, bm) && !intactValue(bm)))
-      return row("transport-trimmed");
-    const rv = starts(r.outcome, rm);
-    const bv = starts(b.outcome, bm);
-    if (rv && bv) return row("different value");
-    if (rv !== bv) return row("one errors, one returns");
-    return row("different error text");
+  const v3 = say(r.outcome, r.message);
+  const row = (cls: JoinClass): JoinRow => ({
+    id,
+    cell: r.cell,
+    cls,
+    depends: cls !== "equal" ? r.cell.depends : undefined,
+    v3,
+    bc: say(b.outcome, b.message),
   });
+  if (r.outcome === "refused") return row("v3 refused");
+  if (r.outcome !== "pass" && r.outcome !== "fail") return row("v3 not run");
+  // PR-531: a test LethAL's path did not run is no answer to compare
+  if (b.outcome === NOT_RUN) return row("bc not run");
+  // PR-530: an OnRun cell whose BC codeunit failed is its own class: the answer is the codeunit's, not a test's
+  if (
+    r.cell.onRun !== undefined &&
+    (got.message.startsWith(CODEUNIT_FAILED) ||
+      (got.setter?.message.startsWith(CODEUNIT_FAILED) ?? false))
+  )
+    return row("bc codeunit failed");
+  const [rm, bm] = [normalizeMessage(r.message), normalizeMessage(b.message)];
+  if (r.outcome === b.outcome && rm === bm) return row("equal");
+  // PR-530: pass on one side and fail on the other flips a verdict, whatever the failure's text is
+  if (r.outcome !== b.outcome) return row("pass vs fail");
+  const starts = (o: string, m: string) => o === "fail" && m.startsWith("V:");
+  if ((starts(r.outcome, rm) && !intactValue(rm)) || (starts(b.outcome, bm) && !intactValue(bm)))
+    return row("transport-trimmed");
+  const rv = starts(r.outcome, rm);
+  const bv = starts(b.outcome, bm);
+  if (rv && bv) return row("different value");
+  if (rv !== bv) return row("one errors, one returns");
+  return row("different error text");
 }
 
 export function joinTsv(rows: readonly JoinRow[]): string {
@@ -17230,6 +17531,34 @@ if (import.meta.main) {
     console.log(`${tsv.split("\n").length - 1} rows -> ${out}`);
     process.exit(0);
   }
+  const pathOnly = args.includes("--path-cells");
+  // PR-531: --path-cells indexes cells through bcCheckFamily; a family that drops cells there would shift --join's indices
+  const pathIndices = (name: string): number[] => {
+    const full = FAMILIES[name];
+    if (full === undefined)
+      throw new Error(`refusal-family: --family ${name} is not a listed family`);
+    if (bcCheckFamily(full).cells.length !== full.cells.length)
+      throw new Error(`refusal-family: --path-cells: ${name} has cells a BC app cannot hold`);
+    return pathCells(full);
+  };
+  const eventsAt = args.indexOf("--events-tsv");
+  if (eventsAt >= 0) {
+    // PR-531: bun scripts/refusal-family.ts --events-tsv <events.ndjson> <out.tsv> --family <name> [--path-cells]
+    const [input, out] = [args[eventsAt + 1], args[eventsAt + 2]];
+    const named = opt("--family");
+    if (input === undefined || out === undefined || named === undefined)
+      throw new Error(
+        "usage: refusal-family.ts --events-tsv <events.ndjson> <out.tsv> --family <name> [--path-cells]",
+      );
+    const tsv = eventsToTsv(
+      await Bun.file(input).text(),
+      bcTsvFamily(named),
+      pathOnly ? pathIndices(named) : undefined,
+    );
+    writeFileSync(out, tsv);
+    console.log(`${tsv.split("\n").length - 1} rows -> ${out}`);
+    process.exit(0);
+  }
   const joinAt = args.indexOf("--join");
   if (joinAt >= 0) {
     // PR-52: bun scripts/refusal-family.ts --join <v3 report.json> <bc.tsv> [--family <name>] [--out <joined.tsv>]
@@ -17244,12 +17573,16 @@ if (import.meta.main) {
       throw new Error(`refusal-family: --family ${named} is not a listed family`);
     const results = JSON.parse(await Bun.file(reportPath).text()) as CellResult[];
     checkReportCells(results, family);
-    const rows = joinCells(results, parseBcTsv(await Bun.file(bcPath).text()));
+    const rows = joinCells(
+      results,
+      parseBcTsv(await Bun.file(bcPath).text()),
+      pathOnly ? pathIndices(family.name) : undefined,
+    );
     const out = opt("--out");
     if (out !== undefined) writeFileSync(out, joinTsv(rows));
     else process.stdout.write(joinTsv(rows));
     // PR-524: each side's vacuous and refused contrast pairs, listed and counted
-    const { lines, counts } = joinPairReport(family, rows);
+    const { lines, counts } = joinPairReport(pathOnly ? pathFamily(family) : family, rows);
     for (const l of lines) console.error(l);
     console.error(JSON.stringify(counts, null, 2));
     const culture = linuxBcCultureCells(family);
@@ -17264,7 +17597,11 @@ if (import.meta.main) {
   const check = opt("--emit-bc-check");
   if (check !== undefined) {
     // PR-17: only the app, under its own BC-check id and name, for a BC run; al-runner is not run
-    for (const [file, text] of Object.entries(emitApp(bcCheckFamily(f), bcCheckApp(f)))) {
+    // PR-531: --path-cells emits only the path cells, each under its own id
+    const only = pathOnly ? pathIndices(f.name) : undefined;
+    if (only !== undefined && only.length === 0)
+      throw new Error(`refusal-family: ${f.name} has no path cell`);
+    for (const [file, text] of Object.entries(emitApp(bcCheckFamily(f), bcCheckApp(f), only))) {
       mkdirSync(join(check, file, ".."), { recursive: true });
       writeFileSync(join(check, file), text);
     }
@@ -17276,12 +17613,18 @@ if (import.meta.main) {
     mkdirSync(join(dir, file, ".."), { recursive: true });
     writeFileSync(join(dir, file), text);
   }
-  const p = Bun.spawnSync([bin, ...runArgs(f, dir)], {
-    stdout: "pipe",
-    stderr: "pipe",
-    env: { ...process.env, ALRUNNER_SEED: "1" },
-    timeout: 600_000,
-  });
+  // PR-531: --no-client runs al-runner without a client session, as LethAL's non-GUI path can
+  const note = noClientNote(f, args.includes("--no-client"));
+  if (note !== undefined) console.error(note);
+  const p = Bun.spawnSync(
+    [bin, ...runArgs(f, dir, args.includes("--no-client") ? ["--no-client"] : [])],
+    {
+      stdout: "pipe",
+      stderr: "pipe",
+      env: { ...process.env, ALRUNNER_SEED: "1" },
+      timeout: 600_000,
+    },
+  );
   let j: {
     tests?: { name: string; status: string; message?: string; notRun?: boolean }[];
     compilationErrors?: unknown[];

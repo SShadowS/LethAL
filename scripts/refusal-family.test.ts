@@ -64,15 +64,21 @@ import {
   classOf,
   classify,
   contrastKey,
+  dropStackLine,
   emitApp,
+  eventsToTsv,
+  isStackLine,
   joinCells,
   joinCounts,
   joinPairReport,
   joinTsv,
   linuxBcCultureCells,
   linuxBcCultureNote,
+  noClientNote,
   normalizeMessage,
   parseBcTsv,
+  pathCells,
+  pathFamily,
   refusalClasses,
   refusalText,
   runArgs,
@@ -6331,3 +6337,812 @@ const count530 = (s: string, re: RegExp): number => [...s.matchAll(re)].length;
 const TRY_OK = "[TryFunction]\n    procedure TryOk()\n    begin\n    end;";
 /** PR-530: the test-framework cells that end in a value report (the other 52 end in a pass or the framework's own failure). */
 const VALUE_CELLS = 48;
+
+// PR-531: the events converter, the path cells, and --no-client.
+const plain = (method: string, call: string, extra: Partial<Cell> = {}): Cell => ({
+  type: "T",
+  method,
+  state: "s",
+  call,
+  ...extra,
+});
+const famOf = (cells: Cell[], extra: Partial<Family> = {}): Family => ({
+  name: "t",
+  issue: "https://example.invalid/1",
+  known: [],
+  support: "",
+  handles: {},
+  cells,
+  ...extra,
+});
+const eventsOf = (...verdicts: object[][]): string =>
+  [
+    JSON.stringify({ type: "coverage-split", batchIndex: 0 }),
+    ...verdicts.map((v, batchIndex) =>
+      JSON.stringify({ type: "baseline-batch-finished", batchIndex, verdicts: v }),
+    ),
+  ].join("\n");
+const verdict = (name: string, outcome: string, failureMessage?: string, extra: object = {}) => ({
+  name,
+  outcome,
+  classification: [],
+  ...(failureMessage !== undefined ? { failureMessage } : {}),
+  ...extra,
+});
+
+describe("PR-531: pathCells", () => {
+  // Red: drop the shape test (or one of its four members) from pathCells: the matching planted cell is not taken.
+  test("each shape rule takes its planted cell; a cell with no shape and plain text is taken by none", () => {
+    const taken = (c: Cell): number[] => pathCells(famOf([c]));
+    expect(taken(plain("a", "X := 1;"))).toEqual([]);
+    expect(taken(plain("a", "X := 1;", { reader: { call: "Y := 2;" } }))).toEqual([0]);
+    expect(
+      taken(plain("a", "X := 1;", { handlers: ["procedure H()\n    begin\n    end;"] })),
+    ).toEqual([0]);
+    expect(taken(plain("a", "X := 1;", { onRun: ["X := 1;"] }))).toEqual([0]);
+    expect(taken(plain("a", "X := 1;", { attributes: ["[TransactionModel(None)]"] }))).toEqual([0]);
+  });
+
+  // Red: remove one pattern (or make it test the support code): its planted cell is not taken, or the support-only cell is.
+  test("each text rule takes its planted call, setup and reader text; support code and property reads do not count", () => {
+    const calls = {
+      session: "B := GuiAllowed();",
+      "client type": "C := CurrentClientType();",
+      "default client type": "C := DefaultClientType();",
+      "client enum": "C := ClientType::Web;",
+      geturl: "S := GetUrl(1);",
+      user: "S := UserId();",
+      "user security id": "G := UserSecurityId();",
+      session2: "N := SessionId();",
+      "service instance": "N := ServiceInstanceId();",
+      company: "S := CompanyName();",
+      "company property": "S := CompanyProperty.UrlName();",
+      xmlport: "XmlPort.Run(XmlPort::X);",
+      "report modal": "Report.RunModal(Report::X);",
+      message: "Message('m');",
+      confirm: "B := Confirm('q');",
+      strmenu: "N := StrMenu('a,b');",
+      hyperlink: "Hyperlink('x');",
+      notification: "Nt.Send();\n// Notification",
+      testpage: "P: TestPage",
+      pagerun: "Page.Run(Page::X);",
+      pagemodal: "Page.RunModal(Page::X);",
+      reportrun: "Report.Run(Report::X);",
+      requestpage: "R.RunRequestPage();",
+      commit: "Commit();",
+      latest: "SelectLatestVersion();",
+    };
+    for (const [rule, call] of Object.entries(calls)) {
+      expect({ rule, call: pathCells(famOf([plain("a", call)])) }).toEqual({ rule, call: [0] });
+      expect({ rule, setup: pathCells(famOf([plain("a", "X := 1;", { setup: [call] })])) }).toEqual(
+        {
+          rule,
+          setup: [0],
+        },
+      );
+      expect({
+        rule,
+        reader: pathCells(
+          famOf([plain("a", "X := 1;", { reader: { call: "Y := 2;", setup: [call] } })]),
+        ),
+      }).toEqual({ rule, reader: [0] });
+      expect({
+        rule,
+        readerCall: pathCells(famOf([plain("a", "X := 1;", { reader: { call } })])),
+      }).toEqual({ rule, readerCall: [0] });
+    }
+    // support code is not cell text; a property read is no UI call; words inside longer names do not count
+    const none = famOf(
+      [plain("a", "S := EI.Message; N := MyCommit(1); X := Hits;", { vars: ["Nt: Text;"] })],
+      { support: "procedure Z() begin Message('s'); Commit(); end;" },
+    );
+    expect(pathCells(none)).toEqual([]);
+    // PR-531: a quoted object name or a string literal is no call: a table "Webhook Notification" is no Notification
+    const quoted = famOf(
+      [
+        plain("a", "if R.IsEmpty() then; Assert.ExpectedErrorCode('Dialog');", {
+          vars: ['R: Record "Webhook Notification";'],
+        }),
+      ],
+      { handles: { T: 'H: Record "Webhook Notification";' } },
+    );
+    expect(pathCells(quoted)).toEqual([]);
+  });
+
+  // Red: drop `c.vars` (or `c.reader.vars`) from the text; or drop `f.handles[c.type]`; or drop PATH_DIALOG.
+  test("the cell's vars and the family's handle declaration are cell text; a Dialog is a UI object", () => {
+    const hit = (c: Cell, handles: Record<string, string> = {}) =>
+      pathCells(famOf([c], { handles }));
+    // a vars hit: the call itself is plain
+    expect(hit(plain("a", "X := 1;", { vars: ['P: TestPage "Card";'] }))).toEqual([0]);
+    expect(hit(plain("a", "X := 1;", { vars: ["N: Notification;"] }))).toEqual([0]);
+    // a hit in the second test's vars (not a reader-shape test: the reader makes the cell a path cell either way, so check the text directly)
+    expect(hit(plain("a", "X := 1;", { vars: ["Q: Text;"] }))).toEqual([]);
+    // a handles hit: the handle for the cell's type (type "T") declares a TestPage
+    expect(hit(plain("a", "X := 1;"), { T: 'P: TestPage "Card";' })).toEqual([0]);
+    // the handle of another type is not this cell's
+    expect(hit(plain("a", "X := 1;"), { Other: 'P: TestPage "Card";' })).toEqual([]);
+    // Dialog: a variable, a handle and a call
+    expect(hit(plain("a", "X := 1;", { vars: ["D: Dialog;"] }))).toEqual([0]);
+    expect(hit(plain("a", "X := 1;"), { T: "D: Dialog;" })).toEqual([0]);
+    expect(hit(plain("a", "D.Open('w');"))).toEqual([]);
+    expect(hit(plain("a", "Dialog.Open('w');"))).toEqual([0]);
+    expect(hit(plain("a", "X := 1;", { vars: ["MyDialogs: Integer;"] }))).toEqual([]);
+  });
+
+  // Red: index into f.cells instead of bcCheckFamily(f).cells: the index moves when a BC-unavailable cell comes first.
+  test("the indices are into bcCheckFamily's cells (a cell BC cannot hold is skipped first)", () => {
+    const gone = [...BC_UNAVAILABLE_TABLES][0] ?? "";
+    const fam = famOf([
+      {
+        type: `T${gone.replace(/[^A-Za-z0-9]/g, "")}`,
+        method: "IsEmpty",
+        state: "fresh",
+        call: "Commit();",
+      },
+      plain("b", "Commit();"),
+    ]);
+    expect(bcCheckFamily(fam).cells).toHaveLength(1);
+    expect(pathCells(fam)).toEqual([0]);
+  });
+
+  // Red: change any rule: its family's count moves off the pin.
+  test("the path cells of every family, pinned", () => {
+    // [count, first 12 hex of sha256 of the index list]: the list itself is pinned, not only its length
+    const got = Object.fromEntries(
+      Object.entries(FAMILIES).map(([n, f]) => {
+        const l = pathCells(f);
+        const h = new Bun.CryptoHasher("sha256").update(JSON.stringify(l)).digest("hex");
+        return [n, [l.length, h.slice(0, 12)]];
+      }),
+    );
+    expect(got).toEqual({
+      "untouched-handle": [2, "e115dbf5f2e4"],
+      "dotnet-no-object": [0, "4f53cda18c2b"],
+      "platform-table-read": [0, "4f53cda18c2b"],
+      "permission-denial": [332, "1ed0687b4a90"],
+      "no-client": [28, "7521122602cd"],
+      "get-url": [99, "2255c442b429"],
+      "table-connection": [5, "b728764b70a5"],
+      "dotnet-exception": [0, "4f53cda18c2b"],
+      "dotnet-exception-rsa": [0, "4f53cda18c2b"],
+      "pubapp-flowfield": [30, "a6442ecc61a4"],
+      "format-evaluate": [1, "9dedb34a8e21"],
+      "t9-refusals": [1, "fe94b827f045"],
+      "record-filters": [18, "b740d914705a"],
+      "dates-formulas": [55, "ca4202f6c824"],
+      "json-text": [0, "4f53cda18c2b"],
+      "t10-refusals": [4, "205d429cc475"],
+      "t12-refusals": [1, "fe94b827f045"],
+      "x2-refusals": [1, "038966de9f6b"],
+      "x3-refusals": [2, "11e07e7bb591"],
+      "y1-refusals": [0, "4f53cda18c2b"],
+      "y2-xml": [3, "3231da6f9c5c"],
+      "y2-collation": [0, "4f53cda18c2b"],
+      "format-region": [0, "4f53cda18c2b"],
+      "fieldref-convert": [0, "4f53cda18c2b"],
+      "language-region": [0, "4f53cda18c2b"],
+      "zip-blob": [0, "4f53cda18c2b"],
+      "edge-refusals": [0, "4f53cda18c2b"],
+      "errors-temp": [8, "d654f6f8c0d0"],
+      "numbers-text": [1, "37b2bc0db85b"],
+      "io-streams": [0, "4f53cda18c2b"],
+      "errors-temp-2": [10, "b76989c775ce"],
+      "io-streams-2": [0, "4f53cda18c2b"],
+      queries: [0, "4f53cda18c2b"],
+      "report-items": [33, "54623cdee24d"],
+      "events-binding": [3, "d4d245542906"],
+      "interfaces-collections": [0, "4f53cda18c2b"],
+      transactions: [36, "50313d0f8da3"],
+      "record-ops": [0, "4f53cda18c2b"],
+      "value-semantics": [0, "4f53cda18c2b"],
+      "test-framework": [53, "1baa59828580"],
+      // PR-533: no path cell (the empty list's hash)
+      "c6-refusals": [0, "4f53cda18c2b"],
+    });
+  });
+
+  // Red: renumber the subset (position instead of the cell's own index): the ids move.
+  test("emitting only the path cells keeps each cell's own id", () => {
+    const f = bcCheckFamily(T10_REFUSALS);
+    const only = pathCells(T10_REFUSALS);
+    const al = emitApp(f, bcCheckApp(T10_REFUSALS), only)["src/Cells.al"] ?? "";
+    expect([...(al.match(/^codeunit \d+ /gm) ?? [])]).toEqual(
+      only.map((i) => `codeunit ${BASE_ID + 1 + i} `),
+    );
+    expect(only.length).toBeLessThan(f.cells.length);
+  });
+
+  // Red: ignore --path-cells in the CLI: every cell is emitted.
+  test("the CLI: --emit-bc-check --path-cells emits only the path cells", () => {
+    const dir = mkdtempSync(join(tmpdir(), "pr531-emit-"));
+    const p = Bun.spawnSync(
+      [
+        "bun",
+        join(import.meta.dir, "refusal-family.ts"),
+        "--family",
+        "t10-refusals",
+        "--emit-bc-check",
+        dir,
+        "--path-cells",
+      ],
+      { stdout: "pipe", stderr: "pipe" },
+    );
+    expect(p.exitCode).toBe(0);
+    const al = readFileSync(join(dir, "src", "Cells.al"), "utf8");
+    expect((al.match(/^codeunit \d+ /gm) ?? []).length).toBe(pathCells(T10_REFUSALS).length);
+  });
+});
+
+describe("PR-531: eventsToTsv", () => {
+  const two = famOf([
+    plain("One", "X := 1;"),
+    plain("Two", "Y := 1;", { reader: { call: "Z := 1;" } }),
+  ]);
+  const n0 = cellName(two.cells[0] as Cell, 0);
+  const n1 = cellName(two.cells[1] as Cell, 1);
+  const good = [
+    verdict(`${n0}.Cell`, "pass"),
+    verdict(`${n1}.A_SetLanguage`, "pass"),
+    verdict(`${n1}.B_ReadLanguage`, "fail", "V:[1]\n\tx"),
+  ];
+
+  // Red: key every row `<id>` (drop the method for a reader cell): the reader's rows collide or lose their suffix.
+  test("maps pass and fail by cell name; a reader cell's rows carry their method; line breaks and tabs become one space", () => {
+    const tsv = eventsToTsv(eventsOf(good), two);
+    expect(tsv).toBe(
+      `${BASE_ID + 1}\tpass\t\n${BASE_ID + 2}.A_SetLanguage\tpass\t\n${BASE_ID + 2}.B_ReadLanguage\tfail\tV:[1] x\n`,
+    );
+    // and the parser reads it back as the cell join wants it
+    const rows = parseBcTsv(tsv);
+    expect(rows.get(BASE_ID + 2)?.form).toBe("reader");
+    expect(rows.get(BASE_ID + 2)?.setter?.outcome).toBe("pass");
+  });
+
+  // Red: read only the first batch, or only the last.
+  test("reads every batch", () => {
+    const tsv = eventsToTsv(eventsOf(good.slice(0, 1), good.slice(1)), two);
+    expect(tsv.trim().split("\n")).toHaveLength(3);
+  });
+
+  // Red: skip the name check (drop an unknown name): the throw goes away.
+  test("a name that is no cell throws, by name", () => {
+    expect(() => eventsToTsv(eventsOf([...good, verdict("C9 Nope x.Cell", "pass")]), two)).toThrow(
+      'verdict "C9 Nope x.Cell" is no cell',
+    );
+    expect(() => eventsToTsv(eventsOf([verdict("noDot", "pass")]), two)).toThrow("is no cell");
+  });
+
+  // Red: let a second verdict replace the first.
+  test("a duplicate throws, also across batches", () => {
+    expect(() => eventsToTsv(eventsOf([...good, verdict(`${n0}.Cell`, "fail", "x")]), two)).toThrow(
+      "appears twice",
+    );
+    expect(() => eventsToTsv(eventsOf(good, [verdict(`${n0}.Cell`, "pass")]), two)).toThrow(
+      "appears twice",
+    );
+  });
+
+  // Red: drop the method check: a bare `Cell` on a reader cell, or a setter name on a one-test cell, passes.
+  test("an unknown method, or one of the wrong shape for its cell, throws", () => {
+    expect(() => eventsToTsv(eventsOf([verdict(`${n0}.Other`, "pass")]), two)).toThrow(
+      "has method Other",
+    );
+    expect(() => eventsToTsv(eventsOf([verdict(`${n1}.Cell`, "pass")]), two)).toThrow(
+      "wants A_SetLanguage",
+    );
+    expect(() => eventsToTsv(eventsOf([verdict(`${n0}.A_SetLanguage`, "pass")]), two)).toThrow(
+      "wants Cell",
+    );
+  });
+
+  // Red: map every non-pass to fail, or drop it.
+  test("every other outcome is a notrun row with its reason; a pass or fail that never ran is notrun too", () => {
+    for (const outcome of ["skip", "timeout", "deadline-exceeded", "error"]) {
+      const tsv = eventsToTsv(
+        eventsOf([verdict(`${n0}.Cell`, outcome, "why\nnot"), ...good.slice(1)]),
+        two,
+      );
+      expect(tsv.split("\n")[0]).toBe(`${BASE_ID + 1}\tnotrun\t${outcome}: why not`);
+    }
+    const never = eventsToTsv(
+      eventsOf([verdict(`${n0}.Cell`, "fail", "line 3", { notRun: true }), ...good.slice(1)]),
+      two,
+    );
+    expect(never.split("\n")[0]).toBe(`${BASE_ID + 1}\tnotrun\tfail (notRun): line 3`);
+    expect(() => eventsToTsv(eventsOf([verdict(`${n0}.Cell`, "weird")]), two)).toThrow(
+      'unknown outcome "weird"',
+    );
+  });
+
+  // Red: return an empty tsv for an events file with no verdicts.
+  test("no baseline verdicts at all throws", () => {
+    expect(() => eventsToTsv(JSON.stringify({ type: "coverage-split" }), two)).toThrow(
+      "no batch verdicts",
+    );
+    expect(() => eventsToTsv(eventsOf([]), two)).toThrow("no batch verdicts");
+  });
+
+  // Red: drop the emitted-set check; or check only the first of a reader cell's two tests.
+  test("a cell of the emitted set with no verdict throws; a cell outside it may be missing", () => {
+    expect(() => eventsToTsv(eventsOf(good.slice(0, 1)), two)).toThrow(
+      "no verdict for cell 51002.A_SetLanguage",
+    );
+    expect(() => eventsToTsv(eventsOf(good.slice(1, 2)), two)).toThrow(
+      "no verdict for cell 51001 ",
+    );
+    expect(() => eventsToTsv(eventsOf(good.slice(0, 2)), two)).toThrow("51002.B_ReadLanguage");
+    expect(eventsToTsv(eventsOf(good.slice(0, 1)), two, [0])).toBe(`${BASE_ID + 1}\tpass\t\n`);
+  });
+
+  // Red: ignore --path-cells for the converter: the missing cell throws.
+  test("the CLI: --events-tsv writes the tsv; with --path-cells only the path cells must have a verdict", () => {
+    const dir = mkdtempSync(join(tmpdir(), "pr531-events-"));
+    const only = pathCells(T10_REFUSALS);
+    const cells = bcCheckFamily(T10_REFUSALS).cells;
+    const lines = only.map((i) => verdict(`${cellName(cells[i] as Cell, i)}.Cell`, "pass"));
+    writeFileSync(join(dir, "e.ndjson"), eventsOf(lines));
+    const run = (extra: string[]) =>
+      Bun.spawnSync(
+        [
+          "bun",
+          join(import.meta.dir, "refusal-family.ts"),
+          "--events-tsv",
+          join(dir, "e.ndjson"),
+          join(dir, "o.tsv"),
+          "--family",
+          "t10-refusals",
+          ...extra,
+        ],
+        { stdout: "pipe", stderr: "pipe" },
+      );
+    expect(run([]).exitCode).not.toBe(0);
+    expect(run(["--path-cells"]).exitCode).toBe(0);
+    expect(readFileSync(join(dir, "o.tsv"), "utf8").trim().split("\n")).toHaveLength(only.length);
+  });
+});
+
+describe("PR-531: the notrun row and the path join", () => {
+  const res = (m: string): CellResult => ({ cell: plain(m, "x"), outcome: "pass" });
+  const three = [res("a"), res("b"), res("c")];
+
+  // Red: parseBcTsv refuses notrun, or the join reads it as a fail.
+  test("a notrun row parses and joins as 'bc not run', after v3's own refusals", () => {
+    const rows = parseBcTsv("51001\tnotrun\tskip: refused");
+    expect(rows.get(51001)?.outcome).toBe("notrun");
+    const j = joinCells([res("a")], rows);
+    expect(j[0]?.cls).toBe("bc not run");
+    expect(j[0]?.bc).toBe('notrun: "skip: refused"');
+    const refused: CellResult = { cell: plain("a", "x"), outcome: "refused", message: "m" };
+    expect(joinCells([refused], rows)[0]?.cls).toBe("v3 refused");
+    const timeout: CellResult = { cell: plain("a", "x"), outcome: "timeout" };
+    expect(joinCells([timeout], rows)[0]?.cls).toBe("v3 not run");
+    expect(() => parseBcTsv("51001\tskipped\tx")).toThrow("bad BC row");
+  });
+
+  // Red: let a not-run setter fall into "did not pass" (a fail).
+  test("a setter that was not run makes the reader's answer 'bc not run'", () => {
+    const c = plain("a", "x", { reader: { call: "y" } });
+    const rows = parseBcTsv(
+      "51001.A_SetLanguage\tnotrun\tskip: no\n51001.B_ReadLanguage\tfail\tV:[1]",
+    );
+    const j = joinCells([{ cell: c, outcome: "fail", message: "V:[1]" }], rows);
+    expect(j[0]?.cls).toBe("bc not run");
+    // a reader that was not run, with a passing setter, is the same class
+    const r2 = parseBcTsv("51001.A_SetLanguage\tpass\t\n51001.B_ReadLanguage\tnotrun\ttimeout: x");
+    expect(joinCells([{ cell: c, outcome: "fail", message: "V:[1]" }], r2)[0]?.cls).toBe(
+      "bc not run",
+    );
+  });
+
+  // Red: ignore `only`: all three cells are joined and the missing rows throw.
+  test("joinCells with only joins just those cells, each under its own id; a row for another cell throws; a path cell with no row throws", () => {
+    const bc = parseBcTsv("51001\tpass\t\n51003\tpass\t");
+    const j = joinCells(three, bc, [0, 2]);
+    expect(j.map((x) => x.id)).toEqual([51001, 51003]);
+    expect(() => joinCells(three, bc)).toThrow("no BC row for cell 51002");
+    expect(() =>
+      joinCells(three, parseBcTsv("51001\tpass\t\n51002\tpass\t\n51003\tpass\t"), [0, 2]),
+    ).toThrow("outside the path cells");
+    expect(() => joinCells(three, parseBcTsv("51001\tpass\t"), [0, 2])).toThrow(
+      "no BC row for cell 51003",
+    );
+  });
+
+  test("pathFamily keeps the path cells and only the contrast pairs whose two cells both stay", () => {
+    const f = famOf([plain("a", "Commit();"), plain("b", "X := 1;"), plain("c", "Commit();")], {
+      contrast: [
+        ["T.a", "T.c"],
+        ["T.a", "T.b"],
+      ],
+    });
+    const p = pathFamily(f);
+    expect(p.cells.map((c) => c.method)).toEqual(["a", "c"]);
+    expect(p.contrast).toEqual([["T.a", "T.c"]]);
+  });
+});
+
+describe("PR-531: --no-client", () => {
+  // Red: ignore the extra argument in runArgs.
+  test("runArgs adds --no-client once, after the family's own args and before --output-json", () => {
+    const a = runArgs(famOf([]), "/x", ["--no-client"]);
+    expect(a).toEqual([
+      "test",
+      "--bc-version",
+      REFUSAL_FAMILY_BC_VERSION,
+      "--no-client",
+      "--output-json",
+      "/x",
+    ]);
+    const own = runArgs(famOf([], { args: ["--no-client"] }), "/x", ["--no-client"]);
+    expect(own.filter((v) => v === "--no-client")).toHaveLength(1);
+    const mixed = runArgs(famOf([], { args: ["--dotnet"] }), "/x", ["--no-client", "--no-client"]);
+    expect(mixed).toEqual([
+      "test",
+      "--bc-version",
+      REFUSAL_FAMILY_BC_VERSION,
+      "--dotnet",
+      "--no-client",
+      "--output-json",
+      "/x",
+    ]);
+    expect(runArgs(famOf([]), "/x")).toEqual([
+      "test",
+      "--bc-version",
+      REFUSAL_FAMILY_BC_VERSION,
+      "--output-json",
+      "/x",
+    ]);
+  });
+
+  // Red: do not pass the flag from the CLI: the fake al-runner sees no --no-client.
+  // The fake al-runner is a shell script, which Windows cannot spawn; runArgs' own test covers the list there.
+  test.skipIf(process.platform === "win32")(
+    "the CLI passes --no-client to al-runner's arguments",
+    () => {
+      const dir = mkdtempSync(join(tmpdir(), "pr531-nc-"));
+      const bin = join(dir, "fake-al-runner.sh");
+      writeFileSync(join(dir, "args.txt"), "");
+      writeFileSync(bin, `#!/bin/sh\necho "$@" > ${join(dir, "args.txt")}\necho '{}'\n`);
+      Bun.spawnSync(["chmod", "+x", bin]);
+      const run = (extra: string[]) => {
+        Bun.spawnSync(
+          [
+            "bun",
+            join(import.meta.dir, "refusal-family.ts"),
+            "--family",
+            "t12-refusals",
+            "--bin",
+            bin,
+            "--out",
+            join(dir, "app"),
+            ...extra,
+          ],
+          { stdout: "pipe", stderr: "pipe" },
+        );
+        return readFileSync(join(dir, "args.txt"), "utf8");
+      };
+      expect(run(["--no-client"])).toContain("--no-client");
+      expect(run([])).not.toContain("--no-client");
+    },
+  );
+});
+
+describe("PR-531: UI.TwoMsgHandlers", () => {
+  // Red: make both handlers add 1 again: the answer cannot say which ran.
+  test("its handlers add 1 and 10", () => {
+    const c = TEST_FRAMEWORK.cells.find((x) => x.type === "UI" && x.method === "TwoMsgHandlers");
+    const hs = (c?.handlers ?? []).join("\n");
+    expect(hs).toContain("Hits := Hits + 1;");
+    expect(hs).toContain("Hits := Hits + 10;");
+  });
+});
+
+// PR-531 fix round: real stacks, copied from the events file of PR-17's ws-run (no-client on LethAL's path).
+const STACK_C4 =
+  "C4 Dialog Confirm nohandler(CodeUnit 51005).Cell line 4 - LethAL BC Check no-client by LethAL Repro version 1.0.0.0;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56646;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56646;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56646;Test Suite Mgt.(CodeUnit 130456).RunAllTests line 9 - Test Runner by Microsoft version 28.4.53241.56646;LC Run Method(CodeUnit 91007).RunOneMethod line 63 - LethAL Control by LethAL version 1.0.0.26;LC Run Method(CodeUnit 91007).OnRun(Trigger) line 9 - LethAL Control by LethAL version 1.0.0.26;LC Control API(CodeUnit 91003).RunMutantCore line 44 - LethAL Control by LethAL version 1.0.0.26;LC Control API(CodeUnit 91003).RunMutantWithCoverage line 16 - LethAL Control by LethAL version 1.0.0.26;";
+const STACK_C17 =
+  "Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56646;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56646;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56646;Test Suite Mgt.(CodeUnit 130456).RunAllTests line 9 - Test Runner by Microsoft version 28.4.53241.56646;LC Run Method(CodeUnit 91007).RunOneMethod line 63 - LethAL Control by LethAL version 1.0.0.26;LC Run Method(CodeUnit 91007).OnRun(Trigger) line 9 - LethAL Control by LethAL version 1.0.0.26;LC Control API(CodeUnit 91003).RunMutantCore line 44 - LethAL Control by LethAL version 1.0.0.26;LC Control API(CodeUnit 91003).RunMutantWithCoverage line 16 - LethAL Control by LethAL version 1.0.0.26;";
+
+describe("PR-531 fix round: B1, the call stack", () => {
+  const one = famOf([plain("One", "X := 1;")]);
+  const name = `${cellName(one.cells[0] as Cell, 0)}.Cell`;
+  const answer = (msg: string, outcome = "fail"): string =>
+    eventsToTsv(eventsOf([verdict(name, outcome, msg)]), one).trim();
+  const row = (m: string) => `${BASE_ID + 1}\tfail\t${m}`;
+
+  // Red: stop dropping the stack line (the answer carries the frames), or drop any last line.
+  test("a real stack (one that starts at the cell, one that starts at Test Runner - Mgt) is dropped", () => {
+    expect(answer(`Unhandled UI: Confirm Go on?\n${STACK_C4}`)).toBe(
+      row("Unhandled UI: Confirm Go on?"),
+    );
+    expect(answer(`The following UI handlers were not executed: OnRequest\n${STACK_C17}`)).toBe(
+      row("The following UI handlers were not executed: OnRequest"),
+    );
+    // a value message keeps its value
+    expect(answer(`V:[1|2]\n${STACK_C17}`)).toBe(row("V:[1|2]"));
+  });
+
+  // Red: drop the last line whatever it is.
+  test("a multi-line message keeps its lines; only a last line that is a stack goes", () => {
+    expect(answer("first line\nsecond line")).toBe(row("first line second line"));
+    expect(answer(`first line\nsecond line\n${STACK_C17}`)).toBe(row("first line second line"));
+    // near misses stay: no version, an object type outside the list, a frame list with a trailing word
+    expect(answer("a\nX(CodeUnit 5).Cell line 4 - App")).toBe(
+      row("a X(CodeUnit 5).Cell line 4 - App"),
+    );
+    expect(answer("a\nX(Enum 5).Cell line 4 - App version 1.0;")).toBe(
+      row("a X(Enum 5).Cell line 4 - App version 1.0;"),
+    );
+    expect(answer(`a\n${STACK_C17} and more`)).toContain("and more");
+    expect(isStackLine(STACK_C4)).toBe(true);
+    expect(isStackLine("")).toBe(false);
+    expect(dropStackLine(STACK_C4)).toBe("");
+  });
+});
+
+describe("PR-531 fix round: B2, the classification", () => {
+  const one = famOf([plain("One", "X := 1;")]);
+  const name = `${cellName(one.cells[0] as Cell, 0)}.Cell`;
+  const run = (outcome: string, tags: string[], msg = "why") =>
+    eventsToTsv(
+      eventsOf([{ name, outcome, classification: tags, failureMessage: msg }]),
+      one,
+    ).trim();
+  const id = String(BASE_ID + 1);
+
+  // Red: drop the permission tag from the notrun classes: the row is a plain fail.
+  test("tests-permission-refused is notrun, with the tag in the message", () => {
+    expect(run("fail", ["tests-permission-refused"])).toBe(
+      `${id}\tnotrun\tfail: [tests-permission-refused] why`,
+    );
+  });
+
+  // Red: drop the stale tag from the notrun classes.
+  test("stale-test-app is notrun, with the tag in the message", () => {
+    expect(run("fail", ["stale-test-app"])).toBe(`${id}\tnotrun\tfail: [stale-test-app] why`);
+  });
+
+  // Red: make tests-testpage-unsupported a notrun class: the row stops being an answer.
+  test("tests-testpage-unsupported stays an answer, with the tag as a prefix", () => {
+    expect(run("fail", ["tests-testpage-unsupported"])).toBe(
+      `${id}\tfail\t[tests-testpage-unsupported] why`,
+    );
+  });
+
+  // Red: drop the tag from the message of a skip.
+  test("tests-testpage-refused (outcome skip) is notrun, with the tag in the message", () => {
+    expect(run("skip", ["tests-testpage-refused"])).toBe(
+      `${id}\tnotrun\tskip: [tests-testpage-refused] why`,
+    );
+  });
+
+  // Red: drop the stopped tag from the notrun classes (a timeout is notrun by its outcome, so test a fail carrying it).
+  test("baseline-test-stopped is notrun, with the tag in the message", () => {
+    expect(run("timeout", ["baseline-test-stopped"])).toBe(
+      `${id}\tnotrun\ttimeout: [baseline-test-stopped] why`,
+    );
+    expect(run("fail", ["baseline-test-stopped"])).toBe(
+      `${id}\tnotrun\tfail: [baseline-test-stopped] why`,
+    );
+  });
+
+  // Red: ignore the list of known tags.
+  test("an unknown classification throws by name; no tags changes nothing", () => {
+    expect(() => run("fail", ["made-up-tag"])).toThrow('unknown classification "made-up-tag"');
+    expect(run("fail", [])).toBe(`${id}\tfail\twhy`);
+    expect(run("pass", [], "")).toBe(`${id}\tpass`);
+  });
+
+  // Red: drop the emitted-set check.
+  test("a verdict for a cell outside the emitted set throws by name", () => {
+    const two = famOf([plain("One", "X := 1;"), plain("Two", "Y := 1;")]);
+    const n1 = cellName(two.cells[1] as Cell, 1);
+    const n0 = cellName(two.cells[0] as Cell, 0);
+    const ev = eventsOf([verdict(`${n0}.Cell`, "pass"), verdict(`${n1}.Cell`, "pass")]);
+    expect(() => eventsToTsv(ev, two, [0])).toThrow("outside the emitted set");
+    expect(eventsToTsv(ev, two, [0, 1])).toContain("51002");
+  });
+});
+
+describe("PR-531 fix round: S1, more path arms", () => {
+  const SUPPORT = `table 51000 "P Row"
+{
+    fields { field(1; "Key"; Integer) { } }
+}
+
+codeunit 51500 "P Helper"
+{
+    procedure Committer()
+    begin
+        Commit();
+    end;
+
+    procedure Quiet()
+    begin
+        X := 1;
+    end;
+
+    procedure Indirect()
+    begin
+        Committer();
+    end;
+}
+
+codeunit 51501 "P Run Commit"
+{
+    trigger OnRun()
+    begin
+        Commit();
+    end;
+}
+
+codeunit 51502 "P Run Quiet"
+{
+    trigger OnRun()
+    begin
+        X := 1;
+    end;
+}
+`;
+  const withSupport = (c: Cell, extra: Partial<Family> = {}): number[] =>
+    pathCells(famOf([c], { support: SUPPORT, testPermissions: "Disabled", ...extra }));
+
+  // Red: drop the variable rule.
+  test("a Page, Report or XmlPort variable the cell runs is a path cell; a plain variable or a Run on another is not", () => {
+    for (const t of ["Page", "Report", "XmlPort"]) {
+      for (const m of ["Run", "RunModal"])
+        expect(pathCells(famOf([plain("a", `P.${m}();`, { vars: [`P: ${t} "X";`] })]))).toEqual([
+          0,
+        ]);
+      // declared in the handle
+      expect(
+        pathCells(famOf([plain("a", "P.Run();")], { handles: { T: `P: ${t} "X";` } })),
+      ).toEqual([0]);
+    }
+    // declared but never run; run on a variable that is not a Page
+    expect(pathCells(famOf([plain("a", "X := 1;", { vars: ['P: Page "X";'] })]))).toEqual([]);
+    expect(
+      pathCells(famOf([plain("a", "Q.Run();", { vars: ["Q: Integer;", 'P: Page "X";'] })])),
+    ).toEqual([]);
+  });
+
+  // Red: drop WorkDate from PATH_SESSION.
+  test("WorkDate is a session read", () => {
+    expect(pathCells(famOf([plain("a", "D := WorkDate();")]))).toEqual([0]);
+    expect(pathCells(famOf([plain("a", "WorkDate := 0D;")]))).toEqual([0]);
+  });
+
+  // Red: drop PATH_RUN_RESULT, or make it match a bare Codeunit.Run.
+  test("Codeunit.Run whose result is used is a path cell; a bare Codeunit.Run is not", () => {
+    for (const call of [
+      "R := Codeunit.Run(Codeunit::X);",
+      "if Codeunit.Run(Codeunit::X) then;",
+      "if not Codeunit.Run(Codeunit::X) then;",
+      "asserterror R := Codeunit.Run(Codeunit::X);",
+    ])
+      expect({ call, got: pathCells(famOf([plain("a", call)])) }).toEqual({ call, got: [0] });
+    expect(pathCells(famOf([plain("a", "Codeunit.Run(Codeunit::X);")]))).toEqual([]);
+  });
+
+  // Red: drop calledSupport, or scan the whole support text instead of the called procedure.
+  test("support code a cell calls is scanned, one level deep; code it does not call is not", () => {
+    const h = ['H: Codeunit "P Helper";'];
+    // the called procedure commits
+    expect(withSupport(plain("a", "H.Committer();", { vars: h }))).toEqual([0]);
+    // a different procedure of the same codeunit is quiet: Commit in a sibling must not count
+    expect(withSupport(plain("a", "H.Quiet();", { vars: h }))).toEqual([]);
+    // one level only: Indirect calls Committer, which is not followed
+    expect(withSupport(plain("a", "H.Indirect();", { vars: h }))).toEqual([]);
+    // a call on a variable of another type, or a name that is no support codeunit
+    expect(withSupport(plain("a", "H.Committer();", { vars: ["H: Integer;"] }))).toEqual([]);
+    // the handle declares the variable
+    expect(withSupport(plain("a", "H.Committer();"), { handles: { T: h[0] ?? "" } })).toEqual([0]);
+    // a Codeunit::"X" target: its OnRun commits
+    expect(withSupport(plain("a", 'Codeunit.Run(Codeunit::"P Run Commit");'))).toEqual([0]);
+    expect(withSupport(plain("a", 'Codeunit.Run(Codeunit::"P Run Quiet");'))).toEqual([]);
+    // support code the cell never calls does not count
+    expect(withSupport(plain("a", "X := 1;"))).toEqual([]);
+  });
+
+  // Red: drop the write pattern, or apply it in a family with testPermissions Disabled.
+  test("the permission arm: a write, a Permissions Mock or a permission check, in a family without TestPermissions Disabled", () => {
+    const open = (c: Cell, extra: Partial<Family> = {}) => pathCells(famOf([c], extra));
+    for (const call of [
+      "R.Insert();",
+      "R.Modify(true);",
+      "R.Delete();",
+      "R.Rename(1);",
+      "R.ModifyAll(F, 1);",
+      "R.DeleteAll();",
+      "RR.Insert();",
+    ])
+      expect({ call, got: open(plain("a", call)) }).toEqual({ call, got: [0] });
+    expect(
+      open(plain("a", "X := 1;", { vars: ['PermissionsMock: Codeunit "Permissions Mock";'] })),
+    ).toEqual([0]);
+    expect(open(plain("a", "B := RR.WritePermission();"))).toEqual([0]);
+    expect(open(plain("a", "B := RR.ReadPermission();"))).toEqual([0]);
+    // not in a family that disables TestPermissions
+    expect(open(plain("a", "R.Insert();"), { testPermissions: "Disabled" })).toEqual([]);
+    // words inside longer names, and a string, are not writes
+    expect(open(plain("a", "X := InsertRow(1); Y := 'R.Insert()';"))).toEqual([]);
+    // a write in the support code the cell calls counts too
+    const sup = `codeunit 51500 "P Writer"\n{\n    procedure W()\n    begin\n        Rec.Insert();\n    end;\n}\n`;
+    expect(
+      open(plain("a", "H.W();", { vars: ['H: Codeunit "P Writer";'] }), { support: sup }),
+    ).toEqual([0]);
+    expect(
+      open(plain("a", "H.W();", { vars: ['H: Codeunit "P Writer";'] }), {
+        support: sup,
+        testPermissions: "Disabled",
+      }),
+    ).toEqual([]);
+  });
+});
+
+describe("PR-531 fix round: S3 and the nits", () => {
+  // Red: dedupe every extra token, not only --no-client.
+  test("runArgs dedupes only an exact --no-client token", () => {
+    const a = runArgs(famOf([]), "/x", ["--other", "--other", "--no-client", "--no-client"]);
+    expect(a).toEqual([
+      "test",
+      "--bc-version",
+      REFUSAL_FAMILY_BC_VERSION,
+      "--other",
+      "--other",
+      "--no-client",
+      "--output-json",
+      "/x",
+    ]);
+    // a family's own copy of another token does not hide the extra one
+    expect(
+      runArgs(famOf([], { args: ["--other"] }), "/x", ["--other"]).filter((v) => v === "--other"),
+    ).toHaveLength(2);
+  });
+
+  // Red: drop the note, or print it when the flag is given.
+  test("a run without --no-client of a family whose own args pass it prints a note; the CLI prints it on stderr", () => {
+    expect(noClientNote(NO_CLIENT, false)).toContain("its own args pass --no-client");
+    expect(noClientNote(NO_CLIENT, true)).toBeUndefined();
+    expect(noClientNote(famOf([]), false)).toBeUndefined();
+    const dir = mkdtempSync(join(tmpdir(), "pr531-note-"));
+    const bin = join(dir, "fake-al-runner.sh");
+    writeFileSync(bin, "#!/bin/sh\necho '{}'\n");
+    Bun.spawnSync(["chmod", "+x", bin]);
+    const run = (extra: string[]) =>
+      Bun.spawnSync(
+        [
+          "bun",
+          join(import.meta.dir, "refusal-family.ts"),
+          "--family",
+          "no-client",
+          "--bin",
+          bin,
+          "--out",
+          join(dir, "app"),
+          ...extra,
+        ],
+        { stdout: "pipe", stderr: "pipe" },
+      ).stderr.toString();
+    expect(run([])).toContain("its own args pass --no-client");
+    expect(run(["--no-client"])).not.toContain("its own args pass --no-client");
+  });
+
+  // Red: drop the notrun test from vacuousPairs.
+  test("two notrun answers of a contrast pair are REFUSED (not measured), as refused answers are; one is too", () => {
+    const f = famOf([plain("a", "x"), plain("b", "y")], { contrast: [["T.a", "T.b"]] });
+    const same = 'notrun: "skip: x"';
+    expect(vacuousPairs(f, [same, same])).toEqual(["REFUSED (not measured): T.a = T.b"]);
+    expect(vacuousPairs(f, [same, 'notrun: "timeout: y"'])).toEqual([
+      "REFUSED (not measured): T.a = T.b",
+    ]);
+    expect(vacuousPairs(f, [same, "pass"])).toEqual(["REFUSED (not measured): T.a = T.b"]);
+    // the old cases still hold
+    expect(vacuousPairs(f, ["pass", "pass"])).toEqual(["VACUOUS: T.a = T.b"]);
+    expect(vacuousPairs(f, ['refused: "m"', 'refused: "m"'])).toEqual([
+      "REFUSED (not measured): T.a = T.b",
+    ]);
+    expect(vacuousPairs(f, ["pass", "fail: 1"])).toEqual([]);
+  });
+});

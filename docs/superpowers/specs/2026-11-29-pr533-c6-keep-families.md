@@ -71,3 +71,90 @@ Coord PR-533 (lethal-code, 2026-11-29), on the orchestrator's word. Written befo
 - Refusal restarts at most 12 (c6: 32), outside load named.
 - No verdict moves against c6 except by a named cause. A keep changes only which daemon serves a request, never a
   verdict.
+
+## Amendment 1 (v2, 2026-11-29): narrowed to the three mutant-phase rows; supersedes v1 where they differ
+
+The spec review (an Opus spec-adversary, 2026-11-29) BLOCKED the SaveAs-as-Pdf row. That text is also met at BASELINE in
+test codeunit 68874, where it cuts the codeunit (`refusedCut`, PR-250). A keep row removes the cut, so later tests run
+after a test refused after its report ran. That can move verdicts, and a kept-vs-fresh check cannot see it (both arms use
+the new list). v1's claim "a keep changes only which daemon serves a request, never a verdict" is false for that row.
+On the orchestrator's ruling, the row is **out of PR-533**. It is **R1271**, under PR-365's method. The other three rows
+are met only under a mutant (c6's store: 0 baseline rows for each), so a keep cannot touch a baseline cut, the batch
+decoder or the stability pass. For them the v1 claim holds.
+
+**The rows** (v1's three, unchanged in text):
+- `event-bound-by-id`:
+  `event getprintername: codeunit "%QUOTED%".%IDENT% subscribes to its publisher by the id 2000000005; that BC binds it as it binds the name is measured for other publisher kinds and events only (al-runner issue 8470)`.
+  - Upstream raises it in `dispatch.rs` `event_targets`, before any subscriber runs. Bindings are per codeunit session
+    (PR-14), so nothing is left for the next request.
+- `missing-object-error-text`: exact.
+  - It covers every missing object, from any caller. The text carries no state.
+  - Upstream raises it as an error with an unpinned text: the request's transaction is rolled back, and the session
+    language and WorkDate are not reset, within the request only.
+  - The cause: the run reads no emit version when every dependency comes from `--package-cache`, as LethAL's runs do.
+    Measured and filed upstream as **#9714**. If upstream fixes it, these tests run instead, and the row simply stops
+    matching.
+- `report-column-includecaption`: `report column %COLUMN%: IncludeCaption on a column that is not one field (not pinned)`.
+  - It is raised after the column's source expression ran: session state only.
+  - The text names no report, so the row cannot be exact per report. `%COLUMN%` bounds the column name.
+
+**The cells (leg C family `c6-refusals`, measured before this amendment on edge-e5176a9fd, `/coord/handoff/PR-533/fam/`):**
+- **event-by-id:** a subscriber by the id 2000000005 to `GetPrinterName`, in a codeunit the cell reaches, and a direct
+  call of the publisher `"Reporting Triggers".GetPrinterName`. It gives DO's text exactly, with the invented names.
+  - A `Report.Run` route gives a different text ("a run of report ... with a subscriber to getprintername"), which is
+    not kept.
+- **missing-object:** `Codeunit.Run` of an id no app declares. It is refused with DO's exact text when the dependencies
+  come from `--package-cache`. With the build resolved from `--bc-version`, the test runs and fails with BC's text (BC
+  28.4 measured on bc1: the same text, emit version 28015, but the caller is named differently: upstream **#9715**).
+  - So leg C reproduces the row only where its requests read no emit version. If leg C's serve requests resolve the
+    build, this row has no cell and is **not kept**.
+- **IncludeCaption:** a report column `Number * 2` with `IncludeCaption = true`, saved as XML. No layout is needed.
+
+**Unchanged from v1:** each row lands only with its leg C cell refusing with the row's text, a CLEAN census class, and
+the DO kept-vs-fresh check passing (Plans A and A2, per-row floors, the self-test). Unit tests and red checks as listed,
+including a reworded text still closing.
+
+**The review's LOW points, taken:**
+- `%COLUMN%` is the only free slot here. It is a bounded identifier class, so `SAFE_TAIL` is not needed.
+- The `%CORPUSDIFF%` slot is dropped with the SaveAs row.
+- The c5 texts file was a copy of c6's (same binary, same texts); it is not cited.
+
+**Counts and predictions (replace v1's):**
+- `V3_KEEP_APP_FAMILIES` 11 to 12; `V3_KEEP_CASES` plus the landed rows' cells; `KEEP_SELECTIONS` plus one per landed
+  row.
+- **The next full DO run on edge:** 0 daemon closes on the landed rows' texts (c6: 4 + 4 + 2 = 10). Refusal restarts
+  at most 22 (c6: 32), each with the outside load named.
+- **No verdict moves against c6 except by a named cause.** Every gained or lost kill is listed with its site key.
+- The v3 update gate re-gates current, because the keep list is a gate input (R1258). Leg C's MOVED set must be
+  unchanged except for the new family's cells.
+
+## Amendment 2 (2026-11-29, after the build review): leg C's missing-object cell made deterministic
+
+The Opus build review (SERIOUS 1) found that leg C's keep daemons start with no package folder. Without one, whether the
+missing-object cell refuses depends on al-runner's artifact cache.
+
+**Measured** (`/coord/handoff/PR-533/legc-emulate.ts`: leg C's keep daemon emulated, one request on the generated
+`c6-refusals` app):
+- **The home cache** (holds build 28.4.53241.56646), no package folder: the cell is a plain fail with BC's text.
+- **The same cache, and the gate's cache, with the package folder:** all three cells refuse with the rows' texts.
+
+**The change:**
+- A family can declare `keepLocalDeps`. Its keep app's manifest entry then carries `localDeps`, and leg C
+  (`runV3ContractProbe`) starts that app's daemon with `V3ProbeEnv.packagesDir` as its package folder. Every dependency
+  comes from it, as in LethAL's runs, the census (`keep-census.ts --package-cache`) and the DO check.
+- Only `c6-refusals` declares it. Every other family's daemon starts as before.
+- The rule's "If leg C's serve requests resolve the build, this row is not kept" now cannot happen for this family.
+
+**Recorded from the build** (the review's LOW points):
+- **The IncludeCaption cell's column is a field of a global record** (`Other.Id`), not `Number * 2`. BC's alc refuses
+  IncludeCaption on an expression (AL0385), and leg C compiles every keep app with alc (PR-516). It gives the row's text
+  exactly. DO's computed column is covered by the DO check (4 family lines).
+- **The by-id row's codeunit slot is `%OBJNAME%`** = `[^"\r\n]{1,30}` (AL's object-name limit, no quote), not v1's
+  `%QUOTED%`, which would have allowed a double quote. It is narrower.
+- **"Never at baseline" holds for c6.** In another project the missing-object text can be met at baseline. There it is
+  read as kept like any other kept row (the batch decoder, the odd-row check). This is accepted on the same grounds as
+  the row: the text carries no state.
+- `keep-census.ts --package-cache` refuses a missing value (the next flag is not read as a folder) and `--repros`.
+
+**Guards added:** a contract test (a `localDeps` app's daemon alone gains `--package-cache <packagesDir>`; red when the
+folder is never passed or always passed), and the manifest test (only `c6-refusals` has `localDeps`).
