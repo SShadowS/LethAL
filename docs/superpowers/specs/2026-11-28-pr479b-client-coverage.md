@@ -395,3 +395,20 @@ Overrides the text above where it differs.
      client rows: codeunit 79308 lines 26-30, page 79323 lines 46-50), and they survived in 479a's coverage-off proof.
    - So the TestPage-only KILL count of section 3 item 2 is 0 (479a's coverage-off proof met every key). The other 21
      headless `no-coverage` mutants stay `no-coverage`. Any other difference is a BLOCK. Join: PR-511 `live/join511.ts`.
+9. **Table 2's first coverage-on run: 8 BLOCKs, all from item 8's pre-commitment, re-pre-committed (as 479a's amendment
+   7).** Run on 8a092fc0a (`/coord/handoff/PR-511/live/table2/first-run/`, 3,171 s): 434 equal (the 21 other headless
+   `no-coverage` held), 8 of the 16 per-key answers met, 8 BLOCK. No `client-coverage-interference`, so M5 held on
+   sandbox-data.
+   - **4 TestPage kills, not survivors.** `Data Value Source.GetValue` (empty-block, return-value) and `Data Value
+     Card.OnAction` (empty-block, remove-assignment) are killed by `PageActionComputesNonZero`, on its assertion (expected 42,
+     got 0). Item 8 copied 479a's `survived`, but 479a did not score TestPage tests; 479b does (section 2 item 6). This is
+     section 3 item 2's allowed class, so the TestPage-only kill count is **4**, not 0.
+   - **4 `error`, not survived.** `Data Filter Ops.CountExcluding` (empty-block, flip-filter-literal, void-method-call,
+     return-value): per-test coverage credits them ONLY to `NegationFlipChangesTheCount`, which is red at the client
+     baseline (479a amendment 7, B). The reused pipeline's R35 rule makes a mutant covered only by baseline-red tests
+     `error`, with the R35 note. Item 8 copied 479a's coverage-off `survived`, which coverage-off gives because it runs
+     every mutant against the whole codeunit. Under coverage on, `error` is the pipeline's existing answer, and it is
+     more honest than a survivor whose only reaching test never passed.
+   - **Re-pre-committed:** `/coord/handoff/PR-511/live/table2/client-overrides.precommit2.json` (sha256
+     `85dce667c4798ab614f42f006191265bf096894bde03164c1479e0dead1a3ded`): item 8's 16 keys, those 8 with the answers above.
+     A FRESH run on the same build must meet it with 0 BLOCK; the first run is not the proof.
