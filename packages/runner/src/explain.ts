@@ -5,7 +5,7 @@ import {
   coarseIdentityTupleOf,
   compareCodeUnits,
 } from "@lethal/schemata";
-import { isBcServerName } from "./backend";
+import { COVERAGE_MODE_SET, isBcServerName } from "./backend";
 import type { CoverageMode } from "./backend";
 import { decodeSource, hashSourceSnapshot } from "./baseline-snapshot";
 import { MARK_REASON_PLACEHOLDER, SURVIVING_VERDICTS } from "./equivalence-marks";
@@ -313,7 +313,8 @@ import { refuseRetiredV2Report } from "./v2-retired";
  *
  * 38: PR-479 added the caveat value `client-no-coverage` to `$.caveats[].caveat`, and (round 3b) the causes
  * `client-kill-unreached`, `client-activation-unknown` and `client-run-failed` to `$.notMeasured[].cause`. New
- * values, so it bumps (R233); v37 is frozen.
+ * values, so it bumps (R233); v37 is frozen. PR-511 (v38 unreleased) adds the caveat value `client-mode-risks`, and the
+ * coverage mode `client-fenced` to the modes this build can interpret.
  */
 export const EXPLAIN_SCHEMA_VERSION = 38;
 
@@ -879,13 +880,7 @@ export const EXPLAIN_CONTRACT: ExplainContract = {
 const KNOWN_CAVEATS: ReadonlySet<string> = new Set(Object.keys(CAVEAT_INTERPRETATIONS));
 const KNOWN_ATTRIBUTIONS: ReadonlySet<string> = new Set(Object.keys(ATTRIBUTION_INTERPRETATIONS));
 /** R252. A `Record` so adding a `CoverageMode` variant fails to compile until it is listed here. */
-const COVERAGE_MODES: Record<CoverageMode, true> = {
-  none: true,
-  procedure: true,
-  line: true,
-  fenced: true,
-  "al-runner": true,
-};
+const COVERAGE_MODES: Record<CoverageMode, true> = COVERAGE_MODE_SET; // PR-511: one list, in backend.ts
 const KNOWN_COVERAGE_MODES: ReadonlySet<string> = new Set(Object.keys(COVERAGE_MODES));
 const KNOWN_ERROR_CAUSES: ReadonlySet<string> = new Set(Object.keys(ERROR_CAUSE_INTERPRETATIONS));
 /** GH-24. A `Record` so adding a `ReachGrain` variant fails to compile until it is listed here.

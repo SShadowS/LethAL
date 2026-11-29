@@ -2010,6 +2010,8 @@ describe("generated JSON Schemas — report and stream (R152)", () => {
         "kill-ledger-off",
         "resumed-across-restart",
         "client-no-coverage",
+        "client-mode-risks",
+        "client-suite-restore-failed",
       ],
       "#/properties/survivorSelection/properties/rankedBy": ["report-order", "actionability"],
       "#/properties/survivors/items/properties/attribution": [

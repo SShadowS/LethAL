@@ -3,6 +3,7 @@
 import { ACCEPT_LIST_FILENAME } from "./accept-list";
 import type { AcceptResult } from "./accept-list";
 import { BCDEV_CLIENT } from "./backend";
+import { isClientFencedMode } from "./backend";
 import { CLIENT_NO_COVERAGE_TEXT } from "./client-mode";
 import { SURVIVING_VERDICTS } from "./equivalence-marks";
 import { notRunLine } from "./not-run-survivors";
@@ -54,6 +55,7 @@ export type ReportView = {
   Pick<
     SessionReport,
     | "backend"
+    | "coverageMode"
     | "mutants"
     | "testMethods"
     | "coverageOffFiles"
@@ -147,7 +149,10 @@ export function changedLineSurvivors(
     unknownFlagCount,
     ...(stopped !== undefined ? { partial: stopped } : {}),
     ...(notRun !== undefined ? { notRun } : {}),
-    ...(report.backend === BCDEV_CLIENT ? { clientNoCoverage: CLIENT_NO_COVERAGE_TEXT } : {}),
+    // PR-511: not on a run with client coverage on, where a survivor ran against its covering codeunits.
+    ...(report.backend === BCDEV_CLIENT && !isClientFencedMode(report.coverageMode)
+      ? { clientNoCoverage: CLIENT_NO_COVERAGE_TEXT }
+      : {}),
   };
 }
 

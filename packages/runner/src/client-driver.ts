@@ -6,7 +6,7 @@ import { resolve } from "node:path";
  * Spec: `docs/superpowers/specs/2026-11-28-pr479a-bcdev-client-driver.md`, amendments 1 and 2.
  *
  * Protocol. We write ONE JSON command on the driver's stdin, then one go line per hand-off:
- *   opened, readback, ready -> [go bind] -> bound, ran -> [go end] -> ended -> [go close] -> closed.
+ *   opened, settings-found, readback, ready -> [go bind] -> bound, ran -> [go end] -> ended -> [go close] -> closed.
  * The read-back on page 130455 happens BEFORE the op exists (before ready), so a refusal there wedges nothing.
  * The driver answers with JSON lines `{step, ok, ms, detail}`. A failure is `{step:"error", ok:false, detail:{error, message}}`.
  * Rules this class keeps by itself, besides the driver's own:
@@ -15,6 +15,36 @@ import { resolve } from "node:path";
  *   - every wait has a deadline; a passed one kills the driver (closing without End) and throws.
  * Nothing here talks to a server: the driver does.
  */
+
+/** Page 130455's three coverage values as the page reads them (strings: "Yes"/"No", and the option ordinals). */
+export interface ClientCoverageSettings {
+  readonly trackAllSessions: string;
+  readonly trackingType: string;
+  readonly ccMap: string;
+}
+
+/**
+ * The `coverageSettingsFound` of a `readback` step: the values the suite held BEFORE this op set any (amendment 4
+ * item 2). Absent or malformed is a `ClientDriverProtocolError`, never a default: the restore would then write a guess.
+ */
+export function coverageSettingsFound(step: ClientDriverStep): ClientCoverageSettings {
+  const f = step.detail?.coverageSettingsFound;
+  const o = typeof f === "object" && f !== null ? (f as Record<string, unknown>) : {};
+  const { trackAllSessions, trackingType, ccMap } = o;
+  if (
+    typeof trackAllSessions !== "string" ||
+    typeof trackingType !== "string" ||
+    typeof ccMap !== "string"
+  )
+    throw new ClientDriverProtocolError("the readback step has no coverageSettingsFound");
+  return { trackAllSessions, trackingType, ccMap };
+}
+
+const foundOnError = new WeakMap<Error, ClientCoverageSettings>();
+/** The starting coverage values an `error` step carried, if the driver had read them before it failed. */
+export function settingsFoundIn(err: unknown): ClientCoverageSettings | undefined {
+  return err instanceof Error ? foundOnError.get(err) : undefined;
+}
 
 export interface ClientDriverCommand {
   /** The lethal config FILE; the driver reads the login from its bcdev section. Never the login itself. */
@@ -30,6 +60,23 @@ export interface ClientDriverCommand {
   readonly tenant?: string;
   /** The driver prints the method-line repeater's state at each load strategy to stderr as JSON. */
   readonly diagnostic?: boolean;
+  /**
+   * PR-511 amendment 3 item 1: true makes the driver set page 130455's coverage controls before `ready` and download the
+   * coverage after the run. Absent or false collects nothing. Never inferred from the mutant id: the no-mutant
+   * confirmation and the reproduction send it off.
+   */
+  readonly collectCoverage?: boolean;
+  /**
+   * PR-511 addendum item 7: true on the run's FIRST client op only. The driver reads the suite's first viewport as it
+   * stands, before the range is set, and refuses `client-default-suite-has-disabled-tests` if a visible line has Run = false.
+   */
+  readonly checkStartingSuite?: boolean;
+  /**
+   * PR-511 amendment 4 item 2: `"restore"` is no op. The driver opens page 130455, selects the suite, sets `restore`'s
+   * three values, reads them back and closes. `codeunitId`, `methods`, `attemptId` and `opSeq` are then ignored.
+   */
+  readonly mode?: "restore";
+  readonly restore?: ClientCoverageSettings;
   readonly deadlines?: {
     readonly openSeconds?: number;
     readonly stepSeconds?: number;
@@ -55,6 +102,42 @@ export class ClientDriverRefusedError extends Error {
     this.name = "ClientDriverRefusedError";
   }
 }
+/** One `GetCodeCoverage` answer: `CCInfo` and `CCResultsCSVText`, raw. */
+export interface ClientCoverageChunkRaw {
+  readonly info: string;
+  readonly text: string;
+}
+
+/** What the `ran` step carries when the command said `collectCoverage: true`. */
+export interface RanCoverage {
+  readonly chunks: readonly ClientCoverageChunkRaw[];
+  /** The download failed (named by the driver); `chunks` are the ones gathered before it. End still ran. */
+  readonly error?: { readonly name: string; readonly message: string };
+}
+
+/**
+ * The `coverage` and `coverageError` of a `ran` step, typed. `undefined` when the step carries no `coverage` (the
+ * driver was not asked to collect). Anything malformed is a `ClientDriverProtocolError`, never an empty default.
+ */
+export function ranCoverage(step: ClientDriverStep): RanCoverage | undefined {
+  const raw = step.detail?.coverage;
+  if (raw === undefined) return undefined;
+  if (!Array.isArray(raw))
+    throw new ClientDriverProtocolError("the ran step's coverage is not an array");
+  const chunks = raw.map((c, i): ClientCoverageChunkRaw => {
+    const o = typeof c === "object" && c !== null ? (c as Record<string, unknown>) : {};
+    if (typeof o.info !== "string" || typeof o.text !== "string")
+      throw new ClientDriverProtocolError(`the ran step's coverage chunk ${i} has no info/text`);
+    return { info: o.info, text: o.text };
+  });
+  const e = step.detail?.coverageError;
+  if (e === undefined) return { chunks };
+  const eo = typeof e === "object" && e !== null ? (e as Record<string, unknown>) : {};
+  if (typeof eo.name !== "string" || typeof eo.message !== "string")
+    throw new ClientDriverProtocolError("the ran step's coverageError has no name/message");
+  return { chunks, error: { name: eo.name, message: eo.message } };
+}
+
 /** A deadline passed, in the driver (it named it) or on our side (we killed the driver). The op did not End. */
 export class ClientDriverDeadlineError extends Error {
   constructor(
@@ -122,7 +205,18 @@ export class ClientDriverNotBuiltError extends Error {
   }
 }
 
-const STEP_ORDER = ["opened", "readback", "ready", "bound", "ran", "ended", "closed"] as const;
+// "settings-found" (round 3b): the suite's coverage values as found, sent BEFORE the driver sets any, so a later kill or
+// timeout still leaves them recorded on our side.
+const STEP_ORDER = [
+  "opened",
+  "settings-found",
+  "readback",
+  "ready",
+  "bound",
+  "ran",
+  "ended",
+  "closed",
+] as const;
 const DEFAULT_DRIVER_DLL = resolve(
   import.meta.dir,
   "..",
@@ -171,6 +265,7 @@ export class ClientDriverSession {
   private ranDone = false;
   private endedDone = false;
   private closeSent = false;
+  private found: ClientCoverageSettings | undefined;
   private readonly t: { open: number; step: number; test: number; go: number };
 
   constructor(
@@ -305,12 +400,23 @@ export class ClientDriverSession {
     const message = typeof s.detail?.message === "string" ? s.detail.message : "";
     await this.waitForClosed();
     this.kill();
-    if (name === "deadline") return new ClientDriverDeadlineError("driver", message);
-    if (name === "bad-command" || name === "config-login-missing")
-      return new ClientDriverCommandError(name, message);
-    if (name === "session-error" || name === "stdin-closed")
-      return new ClientDriverSessionError(name, message);
-    return new ClientDriverRefusedError(name, message);
+    const err =
+      name === "deadline"
+        ? new ClientDriverDeadlineError("driver", message)
+        : name === "bad-command" || name === "config-login-missing"
+          ? new ClientDriverCommandError(name, message)
+          : name === "session-error" || name === "stdin-closed"
+            ? new ClientDriverSessionError(name, message)
+            : new ClientDriverRefusedError(name, message);
+    // The error step may carry the suite's starting coverage values (a refusal after this op set its own).
+    if (s.detail?.coverageSettingsFound != null) {
+      try {
+        foundOnError.set(err, coverageSettingsFound({ ...s, detail: s.detail }));
+      } catch {
+        // malformed: nothing to remember
+      }
+    }
+    return err;
   }
 
   private async expect(step: (typeof STEP_ORDER)[number], ms: number): Promise<ClientDriverStep> {
@@ -330,6 +436,7 @@ export class ClientDriverSession {
         throw new ClientDriverProtocolError(
           `step "${s.step}" reported ok=false without an error step`,
         );
+      if (s.step === "settings-found") this.found = coverageSettingsFound(s);
       if (got === want) return s;
     }
   }
@@ -344,10 +451,19 @@ export class ClientDriverSession {
     return this.expect("opened", this.t.open);
   }
 
-  /** Page 130455's read-back (codeunit, methods, Run flags, runner, company) matched; no op exists yet. */
+  /** The suite's coverage values as the driver found them, once its `settings-found` line has arrived. */
+  get startSettings(): ClientCoverageSettings | undefined {
+    return this.found;
+  }
+
+  /**
+   * Page 130455's read-back (codeunit, methods, Run flags, runner, company) matched; no op exists yet. The budget covers
+   * every driver step before it (open page, suite, range, runner, scroll, refresh, three coverage sets: about 10 steps),
+   * so the driver's own named deadline arrives first.
+   */
   readback(): Promise<ClientDriverStep> {
     if (this.lastStep < 0) throw new ClientDriverSequenceError("readback() before opened()");
-    return this.expect("readback", this.t.step * 4);
+    return this.expect("readback", this.t.step * 12);
   }
 
   /**
@@ -422,6 +538,17 @@ export class ClientDriverSession {
     }
     this.kill();
     return await Promise.race([this.proc.exited, Bun.sleep(5000).then(() => null)]);
+  }
+
+  /**
+   * Restore mode only: the three values were set and read back (the `readback` step), and the driver closes by itself.
+   * Resolves on its `closed` step and a clean exit.
+   */
+  async finishRestore(): Promise<ClientDriverStep> {
+    const s = await this.expect("closed", this.t.step * 2);
+    const code = await Promise.race([this.proc.exited, Bun.sleep(this.t.step).then(() => null)]);
+    if (code !== 0) throw new ClientDriverDiedError(code, "exit", this.stderrText.trim());
+    return s;
   }
 
   /** The driver's stderr tail (first-chance exceptions, library events; never the login). */

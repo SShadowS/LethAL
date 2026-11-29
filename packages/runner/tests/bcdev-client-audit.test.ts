@@ -200,6 +200,15 @@ describe("PR-479: no default or caller names bcdev-client", () => {
       "packages/runner/src/store.ts",
       "scripts/bc-v3-join.ts",
     ],
+    // PR-511: the client coverage mode is a config surface of the client backend, so it is pinned too. Only the type
+    // and its predicate and list (backend.ts), the config parse (cli.ts) and the backend's mode checks and refusal
+    // messages (bcdev-backend.ts) write it. The store, explain and the stage-baseline guard read backend.ts's list.
+    // No default, gate leg, itest or script may name it.
+    '"client-fenced"': [
+      "packages/runner/src/backend.ts",
+      "packages/runner/src/bcdev-backend.ts",
+      "packages/runner/src/cli.ts",
+    ],
   };
 
   /** Each non-comment line of `files` (path -> text) that holds a pinned token in a file not allowed to. */

@@ -1,3 +1,4 @@
+import type { CoverageMap } from "./backend";
 import {
   ClientDriverCommandError,
   ClientDriverDeadlineError,
@@ -9,6 +10,7 @@ import {
   ClientDriverSessionError,
 } from "./client-driver";
 import type { ClientAttestationRow, ReadClientAttestationAnswer } from "./client-transport";
+import type { FencedCoverageRow } from "./run-mutant-transport";
 
 /** Amendment 8: rows asked per `ReadClientAttestation` page; the control (1.0.0.32) refuses more than 10. */
 export const CLIENT_ATTESTATION_PAGE_ROWS = 10;
@@ -161,6 +163,15 @@ export interface ClientCodeunitResult {
   readonly workDates: { readonly before: string; readonly after: string };
   /** The driver's read-back: false when the codeunit had more lines than page 130455's first viewport (amendment 7). */
   readonly viewportComplete?: boolean;
+  /**
+   * PR-511: present only when the request said `collectCoverage: true`. Per method that ran (declared name): the
+   * coverage map `buildFencedCoverageMap` built from its rows (target, declared objects only, rule 1).
+   */
+  readonly coverage?: ReadonlyMap<string, CoverageMap>;
+  /** PR-511: the same methods' parsed rows (hits > 0, measured types), test codeunit rows included: the witness reads them. */
+  readonly coverageRows?: ReadonlyMap<string, readonly FencedCoverageRow[]>;
+  /** PR-511: Page rows inside the id ranges per method. Set apart on purpose: never line evidence (amendment 3 item 4). */
+  readonly coveragePageRows?: ReadonlyMap<string, readonly FencedCoverageRow[]>;
 }
 
 export interface PageResult {

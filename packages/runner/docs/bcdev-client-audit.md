@@ -78,9 +78,9 @@ count must equal the number of sites it claims. An unclaimed site, or a count th
 | packages/runner/src/report.ts | if (caps.kind === "al-runner-v3") { | 1 | same-as-bcdev | the v3 execution context |
 | packages/runner/src/report.ts | if (isBcdevClient(caps.kind)) { | 1 | new-arm | a client execution context (unmeasured) |
 | packages/runner/src/report.ts | runnerBuild !== undefined && caps.kind === "al-runner-v3" | 1 | same-as-bcdev | v3 build stamp |
-| packages/runner/src/report.ts | if (isBcdevClient(input.caps.kind)) caveats.push | 1 | new-arm | the client-no-coverage caveat, on every bcdev-client report |
+| packages/runner/src/report.ts | if (isBcdevClient(input.caps.kind)) { | 1 | new-arm | the client-no-coverage caveat (coverage off only) and client-mode-risks (every bcdev-client report) |
 | packages/runner/src/report.ts | input.caps.kind === "al-runner-v3" \|\| isBcServer(input.caps.kind) | 1 | same-as-bcdev | notRunAtBaseline is filled |
-| packages/runner/src/report.ts | isBcdev(input.caps.kind) && | 1 | unreachable | needs coverage other than none; a client run has none |
+| packages/runner/src/report.ts | isBcServer(input.caps.kind) && | 1 | new-arm | nondebuggable-no-coverage: a BC server with coverage on, so a client-fenced run too (PR-511 amendment 4 item 6) |
 | packages/runner/src/report.ts | sessionKind.backendSessionKind !== | 1 | new-arm | session-kind-mismatch follows the client kind |
 | packages/runner/src/session-kind.ts | export function backendSessionKind( | 1 | new-arm | returns "client" for bcdev-client |
 | packages/runner/src/store.ts | import { BCDEV_CLIENT } | 1 | new-arm | import |
@@ -102,7 +102,9 @@ count must equal the number of sites it claims. An unclaimed site, or a count th
 | packages/runner/src/orchestrator.ts | ...(isBcServer(caps.kind) && | 1 | same-as-bcdev | a row whose body never ran |
 | packages/runner/src/orchestrator.ts | isBcServer(caps.kind) && contributed | 1 | same-as-bcdev | an unattested artifact quarantines (round 2 attests through rows) |
 | packages/runner/src/orchestrator.ts | cfg.killLedger === false && !isBcdev(caps.kind) | 1 | refuse:kill-ledger-flag-backend | --no-kill-ledger is refused on a client run |
-| packages/runner/src/orchestrator.ts | if (isBcdevClient(caps.kind)) { | 3 | new-arm | the experimental gate, never-mixed and flag refusals; the /cs and version preflight; the client-ran-testpage-unscored warning |
+| packages/runner/src/orchestrator.ts | if (isBcdevClient(caps.kind)) { | 2 | new-arm | the experimental gate, never-mixed and flag refusals; the /cs and version preflight |
+| packages/runner/src/orchestrator.ts | if (isBcdevClient(caps.kind) && isClientFencedMode(caps.coverage)) { | 2 | new-arm | PR-511: the route refusal before status() (amendment 4 item 5), and the OnRun refusal and the id ranges before any lease, publish or op |
+| packages/runner/src/orchestrator.ts | if (isBcdevClient(caps.kind) && !isClientFencedMode(caps.coverage)) { | 1 | new-arm | PR-511: the client-ran-testpage-unscored warning, on a coverage-off run only (with coverage on a TestPage method is scored) |
 | packages/runner/src/orchestrator.ts | isBcdevClient(cfg.backend.capabilities().kind) | 1 | refuse:bcdev-client-refused-named-mutants | S3: runNamedMutants has no client preflight or refusals |
 | packages/runner/src/orchestrator.ts | cfg.excludeTests.length > 0 && !isBcdev(caps.kind) | 1 | refuse:exclude-test | the client refusal comes first (bcdev-client-refused-exclude-test) |
 | packages/runner/src/orchestrator.ts | if (caps.kind === "al-runner-v3" && workers > 1) | 1 | same-as-bcdev | v3 lanes |
@@ -127,7 +129,7 @@ count must equal the number of sites it claims. An unclaimed site, or a count th
 | packages/runner/src/orchestrator.ts | if (isBcServer(caps.kind) && workers > 1) | 1 | refuse:workers | one session at a time on one tier |
 | packages/runner/src/orchestrator.ts | killLedgerOff: cfg.killLedger === false \|\| isBcdevClient(caps.kind) | 1 | off | R197's ledger and R1174's re-walk are off on a client run |
 | packages/runner/src/orchestrator.ts | if (isBcdevClient(scope.caps.kind)) return scoreClientBatch(scope, input); | 1 | new-arm | round 3b: a client batch is scored from whole-codeunit client ops (`scoreClientBatch`); headless scoreBatch is unchanged below it |
-| packages/runner/src/orchestrator.ts | isBcdevClient(caps.kind) ? { clientUnscored: | 1 | new-arm | round 3b: the TestPage methods a client run runs but never scores |
+| packages/runner/src/orchestrator.ts | ...(isBcdevClient(caps.kind) && !isClientFencedMode(caps.coverage) | 1 | new-arm | round 3b: the TestPage methods a client run runs but never scores; PR-511: only with coverage off |
 | packages/runner/src/orchestrator.ts | dependents !== null && isBcServer(caps.kind) | 1 | same-as-bcdev | object-clash check before publish |
 | packages/runner/src/orchestrator.ts | isBcdev(caps.kind) && backend.stopsHungSessions | 1 | off | a client run sends no stop |
 | packages/runner/src/orchestrator.ts | isBcServer(scope.caps.kind) && !attestation.clean | 1 | same-as-bcdev | an unattested probe is an error |

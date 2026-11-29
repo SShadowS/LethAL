@@ -1,7 +1,7 @@
 // PR-479: a FAKE bcdev-client sidecar. It speaks the real driver's protocol (see src/client-driver.ts) and can misbehave.
 // Usage: bun fake-client-driver.ts <mode> <logFile>. Every stdin line it receives is appended to <logFile>.
 // It touches no server and reads no login.
-import { appendFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 
 const [mode = "ok", logFile = ""] = process.argv.slice(2);
 const lines: string[] = [];
@@ -44,8 +44,13 @@ async function read(): Promise<string> {
 }
 const out = (step: string, ok: boolean, detail?: unknown) =>
   console.log(JSON.stringify({ step, ok, ms: 1, ...(detail !== undefined ? { detail } : {}) }));
-const fail = (error: string, message: string, code: number): never => {
-  out("error", false, { error, message });
+const fail = (
+  error: string,
+  message: string,
+  code: number,
+  extra: Record<string, unknown> = {},
+): never => {
+  out("error", false, { error, message, ...extra });
   process.exit(code);
 };
 async function waitGo(go: string): Promise<void> {
@@ -53,7 +58,32 @@ async function waitGo(go: string): Promise<void> {
   if (l.go !== go) fail("unexpected-go", `wanted ${go}, got ${JSON.stringify(l)}`, 3);
 }
 
-const command = JSON.parse(await read()) as { codeunitId?: number }; // the command
+const command = JSON.parse(await read()) as {
+  codeunitId?: number;
+  collectCoverage?: boolean;
+  checkStartingSuite?: boolean;
+  mode?: string;
+  restore?: Settings;
+}; // the command
+// PR-511 amendment 4: a page that KEEPS the three coverage settings between ops, as the real suite record does. They live
+// in a small state file beside the log file (the test's own temp dir). A test may write the file first to set "the user's"
+// values; none there means No/0/0. Without a log file they live in memory only.
+type Settings = { trackAllSessions: string; trackingType: string; ccMap: string };
+const stateFile = logFile === "" ? "" : `${logFile}.settings.json`;
+let memory: Settings = { trackAllSessions: "No", trackingType: "0", ccMap: "0" };
+const readSettings = (): Settings =>
+  stateFile !== "" && existsSync(stateFile)
+    ? (JSON.parse(readFileSync(stateFile, "utf8")) as Settings)
+    : memory;
+const writeSettings = (s: Settings): void => {
+  memory = s;
+  if (stateFile !== "") writeFileSync(stateFile, JSON.stringify(s));
+};
+// PR-511: only an explicit collectCoverage: true gets coverage (marked in the log file so a test sees what happened).
+const collect = command.collectCoverage === true;
+const mark = (marker: string) => {
+  if (logFile !== "") appendFileSync(logFile, `${JSON.stringify({ marker })}\n`);
+};
 if (mode === "bad-json") {
   console.log("this is not json");
   await Bun.sleep(100);
@@ -67,6 +97,33 @@ if (mode === "bad-command") fail("bad-command", "webClientBaseUrl", 5);
 if (mode === "stall-open") await Bun.sleep(60_000);
 if (mode === "open-session-error") fail("session-error", "open session: session state InError", 6);
 out("opened", true, { companyParameter: { reflectedProperties: [], via: "url-query" } });
+const found = readSettings();
+// Round 3b: the found values in their own line, before any set (as the real driver does).
+out("settings-found", true, { coverageSettingsFound: found });
+// The driver then hangs before its readback: the TypeScript side kills it, and must still hold the values.
+if (mode === "stall-after-settings-found") await Bun.sleep(60_000);
+// Restore mode (amendment 4 item 2): set the three values back, read them back, close. No op, no bind.
+if (command.mode === "restore") {
+  if (mode === "restore-fails")
+    fail("coverage-setting-mismatch", "CCMap reads 2, wanted 1", 3, {
+      coverageSettingsFound: found,
+    });
+  if (command.restore === undefined) fail("bad-command", "restore", 5);
+  writeSettings(command.restore as Settings);
+  mark(`restored:${JSON.stringify(command.restore)}`);
+  out("readback", true, { restored: true, coverageSettingsFound: found });
+  out("closed", true, { state: "Closed", ended: false });
+  process.exit(0);
+}
+// Addendum item 7: the run's first op reads the suite's first viewport before the range is set.
+if (command.checkStartingSuite === true) mark("starting-suite-checked");
+if (command.checkStartingSuite === true && mode === "default-disabled")
+  fail(
+    "client-default-suite-has-disabled-tests",
+    "suite 'DEFAULT' has test(s) switched off (Run = false): Old Test",
+    3,
+    { coverageSettingsFound: found },
+  );
 // PR-479 review S2: the real driver sends `error`, then closes its session and sends `closed`. A slow close is
 // marked in the log file when it is sent, so a test can tell whether the client waited for it.
 if (mode === "error-slow-close") {
@@ -84,7 +141,24 @@ if (mode === "missing-row")
   fail("methods-mismatch", "page lines [M1] differ from declared [M1, M2]", 3);
 if (mode === "missing-control")
   fail("control-missing", "control 'CurrentCompanyName' not on 'Test Tool'", 3);
-out("readback", true, { methods: ["M1", "M2"], complete: mode !== "long-codeunit" });
+// Every op sets its three values and reads them back (amendment 4 item 1): No/3/2 collecting, No/0/0 otherwise.
+const want: Settings = collect
+  ? { trackAllSessions: "No", trackingType: "3", ccMap: "2" }
+  : { trackAllSessions: "No", trackingType: "0", ccMap: "0" };
+writeSettings(want);
+mark(`settings-set:${want.trackAllSessions}/${want.trackingType}/${want.ccMap}`);
+if (mode === "settings-readback-mismatch")
+  fail("coverage-setting-mismatch", "CCTrackingType reads 2, wanted the value just set", 3, {
+    coverageSettingsFound: found,
+  });
+out("readback", true, {
+  methods: ["M1", "M2"],
+  complete: mode !== "long-codeunit",
+  coverageSettingsFound: found,
+});
+if (collect) mark("coverage-settings-set"); // the real driver sets and reads back the CC settings here, before ready
+if (collect && mode === "coverage-setting-refused")
+  fail("coverage-setting-mismatch", "CCTrackingType reads 2, wanted 3", 3);
 out("ready", true);
 await waitGo("bind");
 if (mode === "bind-refused") fail("bind-refused", "Bound=No, Reason=not registered", 3);
@@ -119,7 +193,49 @@ const results: Record<string, string[]> = {
   // Amendment 6: the first viewport read-back passed, but a declared M2 sat beyond it with Run = false and never ran.
   "hidden-run-false": [codeunitText([M1])],
 };
-out("ran", true, { results: results[mode] ?? [codeunitText([M1, M2])] });
+// PR-511: the measured chunk sequence (amendment 2 item 2): one chunk per test named `<codeunit id>,<method>`, rows
+// `<type>,<object id>,<line>,<?>,<hits>` joined by \r\n, then an empty `Done.` chunk. Codeunit 50200 is the TARGET of the
+// tests' line map (A on lines 3-6, B on lines 8-11); the codeunit in the command is the test codeunit.
+const cu = command.codeunitId ?? 0;
+const chunkM1 = {
+  info: `${cu},M1`,
+  text: `Codeunit,${cu},10,0,1\r\nCodeunit,50200,5,0,3\r\nCodeunit,50200,4,0,0`,
+};
+const chunkM2 = { info: `${cu},M2`, text: `Codeunit,${cu},20,0,1\r\nCodeunit,50200,10,0,2` };
+const DONE = { info: "Done.", text: "" };
+const coverageDetail: Record<string, unknown> = {
+  "coverage-error": {
+    coverage: [chunkM1],
+    coverageError: {
+      name: "coverage-over-cap",
+      message: "no 'Done.' within 3 GetCodeCoverage call(s)",
+    },
+  },
+  "coverage-none": {},
+  // M2 ran (the page says so) but its chunk is missing: the sequence is otherwise well formed.
+  "coverage-one-chunk": { coverage: [chunkM1, DONE] },
+  // Round 3b: a Page row inside the id ranges (M1 reached page 50150), one outside them (dropped).
+  "coverage-page": {
+    coverage: [
+      { ...chunkM1, text: `${chunkM1.text}\r\nPage,50150,1,0,2\r\nPage,60000,1,0,2` },
+      chunkM2,
+      DONE,
+    ],
+  },
+  "coverage-malformed": {
+    coverage: [{ ...chunkM1, text: "Codeunit,50200,5,0,1,7" }, chunkM2, DONE],
+  },
+};
+function coverageOf(): Record<string, unknown> {
+  if (!collect) return {};
+  mark("coverage-downloaded");
+  return (
+    (coverageDetail[mode] as Record<string, unknown> | undefined) ?? {
+      coverage: [chunkM1, chunkM2, DONE],
+    }
+  );
+}
+out("ran", true, { results: results[mode] ?? [codeunitText([M1, M2])], ...coverageOf() });
 await waitGo("end");
 out("ended", true, { ended: "Yes", reason: "" });
 if (mode === "chatty-after-end") {

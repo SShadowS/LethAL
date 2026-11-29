@@ -55,6 +55,7 @@ import {
   isMutableSite,
   numberIdentityOrdinals,
   objectHeadersOf,
+  parseIdRanges,
   planOneFile,
   reachLatchRefusedOwner,
   runIdentityEntries,
@@ -100,6 +101,7 @@ import type {
   BackendCapabilities,
   BackendKind,
   CarryWalkResult,
+  CoverageMap,
   CoverageMode,
   ExecutionBackend,
   PackageUnread,
@@ -116,6 +118,7 @@ import {
   isBcServer,
   isBcdev,
   isBcdevClient,
+  isClientFencedMode,
   isLocalRunner,
   isUnread,
   stopIsRetrySafe,
@@ -141,6 +144,17 @@ import {
   isolateBreakingMutants,
   parseAlcErrors,
 } from "./bisect";
+import {
+  type IdRange,
+  assertNoInterference,
+  assertNoOnRunCode,
+  assertNoUnmeasuredRoutes,
+  checkRunCoverageNotEmpty,
+  checkWitness,
+  inRanges,
+  targetRowsOnly,
+  testMethodBodies,
+} from "./client-coverage";
 import {
   BcdevClientExperimentalError,
   ClientConfirmationFailedError,
@@ -191,6 +205,7 @@ import {
 } from "./dependency-report-source";
 import { dependentsWarning, readDependents } from "./dependents-warning";
 import type { PublishOutcome } from "./deployment-verifier";
+import { describeThrown } from "./describe-error";
 import {
   DependencyUnreadableError,
   type MicrosoftMode,
@@ -356,7 +371,7 @@ import {
   decideRestartBatch,
   restartResumeOf,
 } from "./resume-restart";
-import { CONTROL_DRAIN_MS } from "./run-mutant-transport";
+import { CONTROL_DRAIN_MS, type FencedCoverageRow } from "./run-mutant-transport";
 import { describeRunnerDisagreement, isHubCoverageMode } from "./runner-disagreement";
 import {
   buildCoverageIndex,
@@ -5805,6 +5820,17 @@ interface BatchScope {
    * switched off) but are never a killer and never counted until 479b (`client-ran-testpage-unscored`).
    */
   readonly clientUnscored?: ReadonlySet<string>;
+  /**
+   * PR-511 (479b), a bcdev-client run with coverage on only: what the coverage baseline op needs. Absent is 479a's
+   * coverage-off run, exactly.
+   */
+  readonly clientCoverage?: {
+    /** The target's and the test app's `app.json` idRanges: the coverage op's object filter. */
+    readonly idRanges: readonly IdRange[];
+    /** The target app's own ranges: a row counts for selection only inside them (amendment 2 item 5). */
+    readonly targetRanges: readonly IdRange[];
+    readonly testFiles: ReadonlyArray<{ path: string; text: string }>;
+  };
 }
 type BaselineRow = { readonly ref: TestMethodRef; readonly verdict: TestVerdict };
 
@@ -7725,6 +7751,40 @@ type ClientMutantDecision =
  *   and stops the run. There is no `timeout-killed`.
  * - The attestation ledger is fed from the mutant-phase rows, then design §G's gate runs as for headless.
  */
+/**
+ * PR-511 amendment 4 item 2: puts the user's coverage settings back after the run's last client op. A backend that
+ * never opened a client op does nothing. A failure is a `client-suite-restore-failed` warning (console and the report's
+ * caveat), never a throw: the run's own outcome stands.
+ */
+export async function restoreClientSuite(
+  backend: ExecutionBackend,
+  emit: RunEmitter,
+  unsafe = false,
+): Promise<void> {
+  if (backend.restoreClientCoverageSettings === undefined) return;
+  // Round 3b: a lost lease or a quarantine means no server call is allowed: a restore would be one, without the lease.
+  // The warning only when the run had changed the settings (a run that never reached page 130455 has nothing to say).
+  if (unsafe) {
+    if ((await backend.restoreClientCoverageSettings(true)) !== "skipped") return;
+    emit({
+      type: "warning",
+      code: "client-suite-restore-failed" satisfies Caveat,
+      message:
+        "[lethal] client-suite-restore-failed: the lease was lost or the run was quarantined; the coverage settings were not restored.",
+    });
+    return;
+  }
+  try {
+    await backend.restoreClientCoverageSettings();
+  } catch (err) {
+    emit({
+      type: "warning",
+      code: "client-suite-restore-failed" satisfies Caveat,
+      message: `[lethal] client-suite-restore-failed: the test suite's coverage settings (page 130455: tracking type, map, track all sessions) could not be put back to what they were before the run: ${describeThrown(err)}. They stay as the run left them.`,
+    });
+  }
+}
+
 async function scoreClientBatch(
   scope: BatchScope,
   input: ScoreBatchInput,
@@ -7749,12 +7809,22 @@ async function scoreClientBatch(
   const countIncomplete = (err: unknown): void => {
     if (err instanceof ClientRunFailure && err.reason === "client-incomplete") incompleteOps += 1;
   };
-  const op = async (cu: ClientCodeunit, mutantId: string): Promise<ClientCodeunitResult> => {
+  const cov = scope.clientCoverage;
+  // PR-511 amendment 3 item 1: coverage is collected ONLY by the one explicit baseline op below (`collect`), never
+  // inferred from the empty mutant id: the no-mutant confirmation and the reproduction send an empty id too.
+  const op = async (
+    cu: ClientCodeunit,
+    mutantId: string,
+    collect = false,
+  ): Promise<ClientCodeunitResult> => {
     const r = await runOp({
       codeunitId: cu.codeunitId,
       declaredMethods: cu.refs.map((r) => r.method),
       mutantId,
       ...(workDate !== undefined ? { baselineWorkDate: workDate } : {}),
+      ...(collect && cov !== undefined
+        ? { collectCoverage: true, coverageIdRanges: cov.idRanges }
+        : {}),
     });
     workDate ??= r.workDates.before;
     return r;
@@ -7783,6 +7853,8 @@ async function scoreClientBatch(
   const baseline: BaselineRow[] = [];
   const cuBaselines: ClientCodeunitBaseline[] = [];
   const redNotRun = new Set<string>();
+  const coverageOps: Array<ReadonlyMap<string, readonly FencedCoverageRow[]>> = [];
+  let pageRowCount = 0; // amendment 4 item 4: a page a test reached is not an empty run
   for (const cu of codeunits) {
     let r: ClientCodeunitResult;
     try {
@@ -7794,12 +7866,46 @@ async function scoreClientBatch(
       throw err;
     }
     if (r.viewportComplete === false) longCodeunits += 1;
+    // PR-511 amendment 3 item 2 (option B): the coverage-off op above is THE baseline (its verdicts are the
+    // verdicts). ONE more op collects coverage; its per-method outcomes must equal the off op's, else the run stops.
+    let covMaps: ReadonlyMap<string, CoverageMap> | undefined;
+    if (cov !== undefined) {
+      let c: ClientCodeunitResult;
+      try {
+        c = await op(cu, "", true);
+      } catch (err) {
+        countIncomplete(err);
+        emitCounts();
+        await quarantineIfInFlight(err, `in the coverage baseline of codeunit ${cu.codeunitName}`);
+        throw err;
+      }
+      assertNoInterference(cu.codeunitName, r.methods, c.methods);
+      const rows = c.coverageRows;
+      if (rows === undefined || c.coverage === undefined)
+        throw new Error(
+          `runClientCodeunit returned no coverage for codeunit ${cu.codeunitName} though it was asked to collect it`,
+        );
+      checkWitness(
+        rows,
+        testMethodBodies(cov.testFiles, cu.codeunitId),
+        r.methods.filter((x) => x.outcome === "pass").map((x) => x.method),
+      );
+      coverageOps.push(targetRowsOnly(rows, (_t, id) => inRanges(id, cov.targetRanges)));
+      // Round 3b: TARGET pages only, as for the target rows above; a test-app page a test opened is no target reached.
+      for (const pr of c.coveragePageRows?.values() ?? [])
+        pageRowCount += pr.filter((r) => inRanges(r.objectId, cov.targetRanges)).length;
+      covMaps = c.coverage;
+    }
     const scored = new Set<string>();
     const red = new Set<string>();
     for (const ref of cu.refs) {
       const m = r.methods.find((x) => x.method === ref.method);
       if (m === undefined)
         throw new Error(`runClientCodeunit returned no result for ${qualifiedTestName(ref)}`);
+      // Amendment 3 item 6: EVERY method carries its map, baseline-red ones too (R140's index reads them).
+      const refCoverage = covMaps?.get(ref.method);
+      if (covMaps !== undefined && refCoverage === undefined)
+        throw new Error(`the coverage op returned no map for ${qualifiedTestName(ref)}`);
       const isUnscored = unscored.has(testKeyOf(ref));
       if (!isUnscored && m.outcome === "pass") scored.add(ref.method);
       // N3: an unscored (TestPage) method that failed in the baseline is red too: it runs before a later killer.
@@ -7812,6 +7918,7 @@ async function scoreClientBatch(
         outcome: isUnscored ? "skip" : m.outcome,
         durationMs: 0,
         sessionId: r.boundSessionId,
+        ...(refCoverage !== undefined ? { coverage: refCoverage } : {}),
         ...(isUnscored
           ? { failureMessage: clientUnscoredNote(m.outcome) }
           : m.failureMessage !== undefined
@@ -7848,6 +7955,13 @@ async function scoreClientBatch(
         : {}),
     })),
   });
+  // Amendment 3 item 8: emptiness is judged once per RUN of this batch, after every codeunit, never per op.
+  if (cov !== undefined)
+    checkRunCoverageNotEmpty(
+      coverageOps,
+      baseline.filter((b) => b.verdict.outcome === "pass").length,
+      pageRowCount,
+    );
   const plan = input.select(baseline, new Set(baseline.map((b) => b.ref)));
   if (plan === undefined) {
     emitCounts();
@@ -7867,10 +7981,16 @@ async function scoreClientBatch(
   emit({
     type: "phase-entered",
     phase: "mutants",
-    detail: `client mode: ${toExecute.length} mutant(s), each against ${codeunits.length} test codeunit(s) in full (coverage off)`,
+    detail:
+      cov === undefined
+        ? `client mode: ${toExecute.length} mutant(s), each against ${codeunits.length} test codeunit(s) in full (coverage off)`
+        : `client mode: ${toExecute.length} mutant(s), each against the test codeunit(s) that cover it, in full (coverage on, of ${codeunits.length})`,
   });
   const mutantsStartedMs = monoNow();
-  const decide = async (m: MutantManifestEntry): Promise<ClientMutantDecision> => {
+  const decide = async (
+    m: MutantManifestEntry,
+    covering: readonly TestMethodRef[],
+  ): Promise<ClientMutantDecision> => {
     const failed = async (err: unknown, what: string): Promise<ClientMutantDecision> => {
       if (!(err instanceof ClientRunFailure)) throw err;
       countIncomplete(err);
@@ -7904,6 +8024,9 @@ async function scoreClientBatch(
     for (const [ci, cu] of codeunits.entries()) {
       const base = cuBaselines[ci];
       if (base === undefined) throw new Error("unreachable: one baseline per codeunit");
+      // PR-511 amendment 1 item 1: coverage chooses the covering CODEUNITS; each runs its full declared run, and a
+      // codeunit that does not cover this mutant is not run for it. Coverage off: every codeunit, as in 479a.
+      if (cov !== undefined && !covering.some((t) => t.codeunitId === cu.codeunitId)) continue;
       let r: ClientCodeunitResult;
       try {
         r = await op(cu, m.mutantId);
@@ -7977,9 +8100,16 @@ async function scoreClientBatch(
     const covering = perMutantTests.get(m.mutantId);
     if (covering === undefined) continue; // recorded by `select`
     const started = monoNow();
-    const d = await decide(m);
+    const d = await decide(m, covering);
     const spent = monoNow() - started;
-    const coveringNames = covering.map(qualifiedTestName);
+    // Amendment 3 item 5: with coverage on, the covering tests are EVERY declared method of each covering codeunit
+    // (they all run), so a kill is credited to its codeunit and a survivor's note names them all.
+    const coveringNames =
+      cov === undefined
+        ? covering.map(qualifiedTestName)
+        : codeunits
+            .filter((cu) => covering.some((t) => t.codeunitId === cu.codeunitId))
+            .flatMap((cu) => cu.refs.map(qualifiedTestName));
     if (d.verdict === "killed") {
       if (d.redBefore.length > 0)
         killedAfterRed.push(
@@ -8389,6 +8519,12 @@ async function runSessionBody(
     emit,
   });
   cleanups.push(handNotify(cfg.backend, emit));
+  // PR-511 amendment 4 item 5: the route refusal needs only the test files, so it comes before any server call (status()).
+  // The OnRun refusal needs the selected set and stays below, still before any lease, publish or op.
+  if (isBcdevClient(caps.kind) && isClientFencedMode(caps.coverage)) {
+    await initParser(); // the check parses the test files; the init further down comes after status()
+    assertNoUnmeasuredRoutes(await readTestAppSources(cfg.testDir));
+  }
   const status = await cfg.backend.status();
   // R109: `status.details` is kept VERBATIM here — this call site knows only that string, so
   // naming a SPECIFIC cause ("environment stopped") would be an invented plausible default, this
@@ -8525,6 +8661,22 @@ async function runSessionBody(
           ", ",
         )}${companyWrites.length > 5 ? ", ..." : ""}) and a client run leaves no method out. Pass --keep-company-tests to run them, or narrow the suite with --tests-only`,
     );
+  }
+  // PR-511 (479b): the static refusals of client coverage, before any op, deploy or publish: an OnRun that holds code
+  // and a subscriber to a test-runner event not measured as seen. Then the id ranges the coverage op filters by.
+  let clientCoverage: BatchScope["clientCoverage"];
+  if (isBcdevClient(caps.kind) && isClientFencedMode(caps.coverage)) {
+    assertNoOnRunCode(testFiles, new Set(tests.map((t) => t.codeunitId)));
+    const rangesOf = async (dir: string): Promise<IdRange[]> =>
+      parseIdRanges(
+        JSON.parse(await readFile(join(dir, "app.json"), "utf8")) as Record<string, unknown>,
+      );
+    const targetRanges = await rangesOf(cfg.projectDir);
+    clientCoverage = {
+      idRanges: [...targetRanges, ...(await rangesOf(cfg.testDir))],
+      targetRanges,
+      testFiles,
+    };
   }
   const companyLeftOut = cfg.keepCompanyTests === true ? [] : companyWrites;
   const companyRecords: { test: string; file: string; reason: "company-write" }[] = [];
@@ -8686,7 +8838,8 @@ async function runSessionBody(
   const testPageRefused: ReadonlyMap<string, string> = isBcdevClient(caps.kind)
     ? new Map()
     : testPageScan;
-  if (isBcdevClient(caps.kind)) {
+  // PR-511 (amendment 1 item 6): with coverage on a TestPage method is scored, so nothing is "unscored" to warn about.
+  if (isBcdevClient(caps.kind) && !isClientFencedMode(caps.coverage)) {
     const ran = tests.filter((t) => testPageScan.has(testKeyOf(t))).map(qualifiedTestName);
     if (ran.length > 0) {
       emit({
@@ -9923,7 +10076,10 @@ async function runSessionBody(
       minMutantBudgetMs,
       baselineTimeoutMs,
       testPageRefused,
-      ...(isBcdevClient(caps.kind) ? { clientUnscored: new Set(testPageScan.keys()) } : {}),
+      ...(isBcdevClient(caps.kind) && !isClientFencedMode(caps.coverage)
+        ? { clientUnscored: new Set(testPageScan.keys()) }
+        : {}),
+      ...(clientCoverage !== undefined ? { clientCoverage } : {}),
       ...(reachTrace !== undefined ? { reachTrace } : {}),
       ...(reachPrune ? { reachPrune: true as const } : {}),
       ...(carryWalk && carryApplies ? { carryWalk: true as const } : {}),
@@ -11462,6 +11618,9 @@ async function runSessionBody(
       throw err;
     }
   } finally {
+    // PR-511 amendment 4 item 2: once per run, on every way out, and BEFORE the lease is released (no server call
+    // without a lease). It never throws over the run's own outcome.
+    await restoreClientSuite(cfg.backend, emit, safety.isUnsafe);
     let late: Error | undefined;
     try {
       late = await closeLeaseScope({

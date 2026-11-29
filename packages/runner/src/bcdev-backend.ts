@@ -37,14 +37,28 @@ import type {
   TestVerdict,
 } from "./backend";
 import { BCDEV_CLIENT } from "./backend";
+import { isClientFencedMode } from "./backend";
 import { BcAnswerUnreadError, BcRedirectRefusedError, bcFetch, withDeadline } from "./bc-fetch";
 import {
+  ClientCoverageError,
+  type IdRange,
+  parseClientCoverageChunks,
+  withPageObjects,
+} from "./client-coverage";
+import {
+  type ClientCoverageSettings,
   type ClientDriverLauncher,
+  ClientDriverProtocolError,
+  type ClientDriverStep,
+  coverageSettingsFound,
+  ranCoverage,
   resolveClientDriverArgv,
+  settingsFoundIn,
   startClientDriver,
 } from "./client-driver";
 import {
   BcdevClientMethodRunError,
+  ClientCoverageModeRefusedError,
   ClientModeRefusedError,
   ClientSetupRefusedError,
   type ClientSessionProbe,
@@ -193,7 +207,7 @@ export interface BcDevConfig {
    * `docs/superpowers/specs/2026-07-28-fenced-coverage-design.md` — PASSED 2026-07-28, including
    * the 77-mutant discrimination (R63).
    */
-  readonly coverageMode?: "procedure" | "none" | "fenced";
+  readonly coverageMode?: "procedure" | "none" | "fenced" | "client-fenced";
   /**
    * Explicit dev-endpoint port, passed through verbatim to bc-dev-mcp as `port`. Required whenever
    * the server has no port of its own AND the environment does not listen on bc-dev-mcp's OnPrem
@@ -550,6 +564,11 @@ export class BcDevMcpBackend implements ExecutionBackend {
       this.refusalsWarned.clear();
       this.leftoverWarned = false;
       this.danglingWarned = false;
+      // PR-511 round 3b: a backend may serve a second run (a reused instance, as the line above says); the client
+      // state of the run before must not leak: the next run's first op is its own "first", with its own starting values.
+      this.clientFirstOpLaunched = false;
+      this.clientOpMayBeRunning = false;
+      this.clientStartSettings = undefined;
     }
   }
   /** R552: this backend's package-cache copy, built on the first compile and removed by `close()`. */
@@ -599,6 +618,23 @@ export class BcDevMcpBackend implements ExecutionBackend {
       controlState: ControlState,
     ) => RunMutantTransport,
   ) {
+    // PR-511: "client-fenced" is the bcdev-client backend's coverage mode and no other's; on that backend only it
+    // and "none" (or absent) are valid. Refused by name here, so no caller can build a mixed backend.
+    if (isClientFencedMode(cfg.coverageMode) && cfg.clientMode !== true) {
+      throw new ClientCoverageModeRefusedError(
+        `coverageMode "client-fenced" is valid only with --backend bcdev-client; this is the headless bcdev backend`,
+      );
+    }
+    if (
+      cfg.clientMode === true &&
+      cfg.coverageMode !== undefined &&
+      cfg.coverageMode !== "none" &&
+      !isClientFencedMode(cfg.coverageMode)
+    ) {
+      throw new ClientCoverageModeRefusedError(
+        `coverageMode "${cfg.coverageMode}" is refused on the bcdev-client backend; use "client-fenced" for coverage, or "none" (or leave it out) for none`,
+      );
+    }
     this.workDates = new WorkDateGuard(cfg.coverageMode !== "procedure");
   }
 
@@ -638,9 +674,14 @@ export class BcDevMcpBackend implements ExecutionBackend {
     return {
       // R586 (C1) and R553: identity, not inferred from `authoritative`.
       kind: this.cfg.clientMode === true ? BCDEV_CLIENT : "bcdev",
-      // PR-479: a client run stores coverage mode "none" (no coverage on /cs in 479a), whatever the config says.
+      // PR-479: a client run stores coverage mode "none" (coverage off) unless the config says "client-fenced"
+      // (PR-511, opt-in). The constructor refused every other mode on this backend.
       coverage:
-        this.cfg.clientMode === true ? "none" : (this.cfg.coverageMode ?? DEFAULT_COVERAGE_MODE),
+        this.cfg.clientMode === true
+          ? isClientFencedMode(this.cfg.coverageMode)
+            ? "client-fenced"
+            : "none"
+          : (this.cfg.coverageMode ?? DEFAULT_COVERAGE_MODE),
       deploy: "publish",
       isolation: "session",
       authoritative: true,
@@ -1070,6 +1111,12 @@ export class BcDevMcpBackend implements ExecutionBackend {
     return this.packageCacheCopy;
   }
 
+  /** The line map and object filter are built for `fenced` and, PR-511 (amendment 3 item 10), for `client-fenced`. */
+  private buildsLineMap(): boolean {
+    const mode = this.cfg.coverageMode ?? DEFAULT_COVERAGE_MODE;
+    return mode === "fenced" || isClientFencedMode(mode);
+  }
+
   // Must happen before publish(): resolves this batch's coverage methodIds ahead of any run()
   // call, from the exact artifact that produced them. R58: same timing and the same two inputs
   // as the hub's own indexes, the artifact that was just compiled, and the source it was compiled
@@ -1093,7 +1140,7 @@ export class BcDevMcpBackend implements ExecutionBackend {
     this.isolatedIds = new Set((manifest.isolatedOut ?? []).map((m) => m.mutantId));
     this.methodIndex = await AppMethodIndex.fromAppFile(appPath);
     const keys = manifestObjectKeys(manifest.mutants);
-    if ((this.cfg.coverageMode ?? DEFAULT_COVERAGE_MODE) === "fenced") {
+    if (this.buildsLineMap()) {
       this.lineMap = await buildLineMap(
         instrumentedDir,
         this.methodIndex.declaredObjects(),
@@ -1117,7 +1164,7 @@ export class BcDevMcpBackend implements ExecutionBackend {
     this.deployedIds = undefined; // `lethal verify` resolves its ids against the stored manifest
     this.isolatedIds = undefined;
     this.methodIndex = AppMethodIndex.fromAppBytes(artifact.appBytes);
-    if ((this.cfg.coverageMode ?? DEFAULT_COVERAGE_MODE) === "fenced") {
+    if (this.buildsLineMap()) {
       this.lineMap = await lineMapFromSources(
         artifact.alSources,
         this.methodIndex.declaredObjects(),
@@ -1579,6 +1626,71 @@ export class BcDevMcpBackend implements ExecutionBackend {
   }
 
   private clientOpInFlight = false;
+  /** PR-511 amendment 4 item 2: the suite's coverage values the run's FIRST client op found; restored after the run. */
+  private clientStartSettings: ClientCoverageSettings | undefined;
+  /** Addendum item 7: set when the first client op's driver is launched, so only that op reads DEFAULT's viewport. */
+  private clientFirstOpLaunched = false;
+  /** An op may still be running (an in-flight failure): the restore is skipped, never attempted against it. */
+  private clientOpMayBeRunning = false;
+  /** The company the run's ops used: the restore opens the same one. */
+  private clientCompany: string | undefined;
+
+  /**
+   * PR-511 amendment 4 item 2: sets the suite's three coverage values back to the first op's finding through a driver
+   * in `restore` mode (nothing bound, no Activate). `"none"` when no op reached page 130455. Once per run: the saved
+   * values are dropped as the restore starts, so a second call does nothing.
+   */
+  async restoreClientCoverageSettings(skip = false): Promise<"restored" | "none" | "skipped"> {
+    const settings = this.clientStartSettings;
+    if (settings === undefined) return "none";
+    this.clientStartSettings = undefined;
+    if (skip) return "skipped";
+    if (this.clientOpMayBeRunning) {
+      throw new Error(
+        "a client op may still be running (it did not End), so no driver session was opened to restore the coverage settings; they were left as the run set them",
+      );
+    }
+    const { webClientBaseUrl, clientConfigPath } = this.cfg;
+    const company = this.clientCompany ?? this.cfg.company;
+    if (
+      webClientBaseUrl === undefined ||
+      clientConfigPath === undefined ||
+      company === undefined ||
+      company === ""
+    ) {
+      throw new Error(
+        "a client restore needs bcdev.webClientBaseUrl, the config path and the company",
+      );
+    }
+    const launch = this.cfg.clientDriverLauncher ?? startClientDriver;
+    // The driver ignores codeunitId, methods, attemptId and opSeq in restore mode.
+    const session = launch(
+      {
+        mode: "restore",
+        restore: settings,
+        configPath: clientConfigPath,
+        webClientBaseUrl,
+        company,
+        codeunitId: 0,
+        methods: [],
+        attemptId: "restore",
+        opSeq: 0,
+        ...(this.cfg.tenant !== undefined ? { tenant: this.cfg.tenant } : {}),
+      },
+      this.cfg.clientDriverPath !== undefined
+        ? { clientDriverPath: this.cfg.clientDriverPath }
+        : undefined,
+    );
+    try {
+      await session.opened();
+      await session.readback();
+      await session.finishRestore();
+      return "restored";
+    } catch (err) {
+      await session.abort();
+      throw err;
+    }
+  }
 
   /**
    * PR-479 (479a) round 3a: ONE client codeunit op, with every row check. Returns a typed result; it decides no kill
@@ -1601,9 +1713,21 @@ export class BcDevMcpBackend implements ExecutionBackend {
     readonly baselineWorkDate?: string;
     /** Default: the config's bcdev `company`. */
     readonly company?: string;
+    /**
+     * PR-511 amendment 3 item 1: true only for the run's own coverage baseline op. Never inferred from `mutantId`: the
+     * no-mutant confirmation and the reproduction send an empty id too, and collect nothing.
+     */
+    readonly collectCoverage?: boolean;
+    /** The target's and the test app's object id ranges (required with `collectCoverage`). */
+    readonly coverageIdRanges?: readonly IdRange[];
   }): Promise<ClientCodeunitResult> {
     if (this.cfg.clientMode !== true) {
       throw new Error("BcDevMcpBackend: runClientCodeunit is for the bcdev-client backend only");
+    }
+    if (req.collectCoverage === true && req.coverageIdRanges === undefined) {
+      throw new Error(
+        "BcDevMcpBackend: collectCoverage needs coverageIdRanges (the target's and the test app's id ranges)",
+      );
     }
     if (this.cfg.stopHungSessions === true) {
       throw new ClientModeRefusedError(
@@ -1633,6 +1757,7 @@ export class BcDevMcpBackend implements ExecutionBackend {
     if (company === undefined || company === "") {
       throw new Error("BcDevMcpBackend: a client run needs the bcdev section's company");
     }
+    this.clientCompany = company;
     this.assertDeployed(req.mutantId);
     if (this.clientOpInFlight) {
       throw new Error(
@@ -1671,14 +1796,20 @@ export class BcDevMcpBackend implements ExecutionBackend {
           attemptId,
           opSeq,
           deadlines: { testSeconds: CLIENT_DRIVER_TEST_SECONDS },
+          ...(req.collectCoverage === true ? { collectCoverage: true } : {}),
+          ...(!this.clientFirstOpLaunched ? { checkStartingSuite: true } : {}),
           ...(this.cfg.tenant !== undefined ? { tenant: this.cfg.tenant } : {}),
         },
         this.cfg.clientDriverPath !== undefined
           ? { clientDriverPath: this.cfg.clientDriverPath }
           : undefined,
       );
+      this.clientFirstOpLaunched = true;
       await session.opened();
       const readback = await session.readback();
+      // The run's starting values: the FIRST finding only (a later op finds what an earlier one set). Already held
+      // from the `settings-found` line if it came; the readback's copy is the fallback.
+      this.clientStartSettings ??= session.startSettings ?? coverageSettingsFound(readback);
       const complete = readback.detail?.complete;
       await session.ready();
       this.attemptSeq += 1;
@@ -1796,6 +1927,18 @@ export class BcDevMcpBackend implements ExecutionBackend {
         serverGeneration: lease.serverGeneration,
         databaseId: start.databaseId,
       });
+      // PR-511: the op has ended (End, the final Deactivate and the close are done), so a coverage refusal here is
+      // never an op in flight: classifyClientFailure passes a ClientCoverageError through unchanged.
+      const cov =
+        req.collectCoverage === true && req.coverageIdRanges !== undefined
+          ? this.clientCoverageOf(
+              ran,
+              pageResults,
+              req.codeunitId,
+              req.declaredMethods,
+              req.coverageIdRanges,
+            )
+          : undefined;
       return {
         codeunitId: req.codeunitId,
         methods,
@@ -1803,13 +1946,70 @@ export class BcDevMcpBackend implements ExecutionBackend {
         generation,
         workDates: { before, after },
         ...(typeof complete === "boolean" ? { viewportComplete: complete } : {}),
+        ...(cov !== undefined ? cov : {}),
       };
     } catch (err) {
+      // A refusal after the driver read the values and set its own still names what to restore.
+      // (or a timeout or kill after the driver's `settings-found` line, held on the session).
+      const seen = settingsFoundIn(err) ?? session?.startSettings;
+      if (seen !== undefined) this.clientStartSettings ??= seen;
       if (session !== undefined && !closed) await session.abort();
-      throw classifyClientFailure(err, inFlight);
+      const classified = classifyClientFailure(err, inFlight);
+      if (classified instanceof ClientRunFailure && classified.inFlight)
+        this.clientOpMayBeRunning = true;
+      throw classified;
     } finally {
       this.clientOpInFlight = false;
     }
+  }
+
+  /**
+   * PR-511: the coverage of one finished coverage op. A driver `coverageError`, a missing or malformed download, or a
+   * parser refusal is a named `ClientCoverageError`. Per method that ran, the rows go through
+   * `buildFencedCoverageMap` (rule 1 keeps declared target objects only; the test codeunit's rows stay in
+   * `coverageRows` for the witness). The orchestrator's checks (witness, per-run emptiness) are not run here.
+   */
+  private clientCoverageOf(
+    ran: ClientDriverStep,
+    pageResults: ReadonlyArray<{ readonly name: string }>,
+    codeunitId: number,
+    declaredMethods: readonly string[],
+    ranges: readonly IdRange[],
+  ): Pick<ClientCodeunitResult, "coverage" | "coverageRows" | "coveragePageRows"> {
+    let download: ReturnType<typeof ranCoverage>;
+    try {
+      download = ranCoverage(ran);
+    } catch (err) {
+      if (err instanceof ClientDriverProtocolError)
+        throw new ClientCoverageError("client-coverage-incomplete", err.message);
+      throw err;
+    }
+    if (download === undefined)
+      throw new ClientCoverageError(
+        "client-coverage-incomplete",
+        "the driver was asked to collect coverage and sent none",
+      );
+    if (download.error !== undefined)
+      throw new ClientCoverageError(
+        "client-coverage-incomplete",
+        `the driver's download failed (${download.error.name}: ${download.error.message}) after ${download.chunks.length} chunk(s)`,
+      );
+    const ranMethods = pageResults.map((p) => p.name).filter((n) => n.toLowerCase() !== "onrun");
+    const parsed = parseClientCoverageChunks(
+      download.chunks,
+      { codeunitId, methods: declaredMethods },
+      ranMethods,
+      ranges,
+    );
+    const coverage = new Map<string, CoverageMap>();
+    for (const [method, rows] of parsed.rows) {
+      const ref: TestMethodRef = { codeunitId, codeunitName: String(codeunitId), method };
+      coverage.set(
+        method,
+        withPageObjects(this.buildFencedCoverageMap(rows, ref), parsed.pageRows.get(method) ?? []),
+      );
+    }
+    return { coverage, coverageRows: parsed.rows, coveragePageRows: parsed.pageRows };
   }
 
   /** The server's start WorkDate now (HarnessInfo); a difference from the batch baseline's is `workdate-changed`. */

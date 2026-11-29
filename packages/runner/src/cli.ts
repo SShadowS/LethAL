@@ -2834,8 +2834,12 @@ export interface BcDevConfigSection {
    * run on, so the green set and the verdicts stop coming from two different session types.
    * **The default since the R58 rollout (spec step 5)** — see `BcDevConfig.coverageMode` for the
    * measurement behind it. `"procedure"` (legacy hub) remains selectable for one release.
+   *
+   * PR-511 adds `"client-fenced"`: coverage from a bcdev-client session's page 130455. Valid only with
+   * `--backend bcdev-client` and refused by name on any other backend (the backend's constructor); on
+   * bcdev-client it is the only mode besides `"none"`. Opt-in: absent keeps coverage off.
    */
-  readonly coverageMode?: "procedure" | "none" | "fenced";
+  readonly coverageMode?: "procedure" | "none" | "fenced" | "client-fenced";
   /**
    * PR-42: the server owner's standing yes for `--stop-hung-sessions` on this server, so every
    * `lethal run --backend bcdev` with this config ends a hung mutant's session as if the flag were
@@ -3106,7 +3110,7 @@ export function validateBcDevConfig(
   }
   // R681: only the type said which modes exist. A typo ran silently as `none`, and "line" (a hub
   // mode the docs never offer) reached the hub, so an unknown value is refused by name.
-  const modes = ["procedure", "none", "fenced"];
+  const modes = ["procedure", "none", "fenced", "client-fenced"];
   if (raw.coverageMode !== undefined && !modes.includes(raw.coverageMode)) {
     throw new Error(
       `lethal.config.json "bcdev" section: "coverageMode" ${JSON.stringify(raw.coverageMode)} is not one of ${modes.map((m) => `"${m}"`).join(", ")}`,

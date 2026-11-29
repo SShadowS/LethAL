@@ -116,6 +116,15 @@ export class ClientModeRefusedError extends Error {
   }
 }
 
+/** PR-511: the client coverage mode with a headless backend, or a headless coverage mode with the client backend. */
+export class ClientCoverageModeRefusedError extends Error {
+  readonly reason = "client-coverage-mode-refused";
+  constructor(why: string) {
+    super(`client-coverage-mode-refused: ${why} (PR-511).`);
+    this.name = "ClientCoverageModeRefusedError";
+  }
+}
+
 /** The HTTP status of a GET to `url`; a connection failure throws. Replaceable in tests. */
 export type ClientSessionProbe = (url: string) => Promise<number>;
 
