@@ -147,15 +147,22 @@ const PINS_FILE = "packages/runner/src/al-runner-v3-pins.ts";
 /**
  * R1258 (PR-518): the files the gate reads its own rules from. When one differs between `.gated`'s `lethalCommit` and
  * this script's HEAD, the gate at `lethalCommit` would judge on the old rule, so `current` is re-gated here first
- * (`gatedWithAllLegs`). shortcut: a hand list; a gate input in a NEW file is unseen until added here, so add a file the
- * moment the gate starts reading it.
+ * (`gatedWithAllLegs`). Git pathspecs: an entry with `*` is a glob. shortcut: a hand list; a gate input in a NEW file is
+ * unseen until added here, so add a file the moment the gate starts reading it.
  */
 export const V3_GATE_INPUT_FILES = [
+  // the itest, its judge (al-runner-v3-gate.ts), its known tables and every committed v3 baseline
+  "packages/runner/itest/al-runner-v3*",
+  "packages/runner/itest/alrunner-v3-legs.ts",
+  "packages/runner/itest/gate-expected.ts", // GATE_WARNINGS, DBM_FIGURES
+  "packages/runner/itest/gate-warnings.ts",
   PINS_FILE,
-  "packages/runner/src/al-runner-v3-contract.ts",
-  "packages/runner/src/al-runner-server.ts",
-  "packages/runner/itest/al-runner-v3.itest.ts",
-  "scripts/pr363-legc-keep-apps.ts",
+  "packages/runner/src/al-runner-v3-pin.ts",
+  "packages/runner/src/al-runner-v3-contract.ts", // V3_SERVE_SAFE_REFUSALS
+  "packages/runner/src/al-runner-server.ts", // the serve keep rule (PR-515)
+  "packages/runner/src/al-runner-v3-backend.ts", // the keep carry rules
+  "packages/runner/src/al-runner-rows.ts", // what counts as a refusal
+  "scripts/pr363-legc-keep-apps.ts", // leg C's keep apps (PR-516)
   "scripts/refusal-family.ts",
 ] as const;
 
@@ -2072,11 +2079,6 @@ async function dailyGate(
 }
 
 /**
- * Runs `argv`; returns its stdout, and throws on a non-zero exit with the tail of its stderr. With
- * `logPath` (R633 I1), stdout and stderr are written there first, on EVERY exit, so the gate's own
- * output (leg C's per-fact lines included) survives a failing run.
- */
-/**
  * R1258: the `V3_GATE_INPUT_FILES` that differ between `commit` and HEAD of the checkout `repo`. `run` throws on a git
  * failure (an unknown commit), so an unreadable history is never read as "nothing moved".
  */
@@ -2099,6 +2101,11 @@ export async function gateInputsMovedIn(
   return out.split("\n").filter((l) => l !== "");
 }
 
+/**
+ * Runs `argv`; returns its stdout, and throws on a non-zero exit with the tail of its stderr. With
+ * `logPath` (R633 I1), stdout and stderr are written there first, on EVERY exit, so the gate's own
+ * output (leg C's per-fact lines included) survives a failing run.
+ */
 export async function runToLog(
   argv: string[],
   env: Record<string, string> = {},

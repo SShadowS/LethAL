@@ -4272,7 +4272,7 @@ linuxOnly("PR-226: privateGateOnce", () => {
     );
   });
 
-  // R1258, the other direction. Red: make gateInputsMovedSince report a file for every commit.
+  // R1258, the other direction. Red (measured): make missingLegsOf add a moved file whatever git answered.
   test("R1258: nothing moved: the candidate is judged at .gated's commit", async () => {
     const w = await world({});
     expect((await w.run()).outcome).toBe("pass");
@@ -4281,10 +4281,18 @@ linuxOnly("PR-226: privateGateOnce", () => {
 });
 
 describe("R1258: the gate's own input files (PR-518)", () => {
-  test("every listed file exists in this checkout, the itest and the keep list among them", () => {
+  test("every listed file exists, and every glob matches the itest, its judge and the v3 baselines", () => {
     const repo = dirname(import.meta.dir);
-    for (const f of V3_GATE_INPUT_FILES) expect(existsSync(join(repo, f))).toBe(true);
-    expect(V3_GATE_INPUT_FILES).toContain("packages/runner/itest/al-runner-v3.itest.ts");
+    for (const f of V3_GATE_INPUT_FILES) {
+      const hits = f.includes("*") ? [...new Bun.Glob(f).scanSync({ cwd: repo })] : [f];
+      expect(hits.length).toBeGreaterThan(0);
+      for (const h of hits) expect(existsSync(join(repo, h))).toBe(true);
+    }
+    const v3 = [...new Bun.Glob("packages/runner/itest/al-runner-v3*").scanSync({ cwd: repo })];
+    expect(v3).toContain("packages/runner/itest/al-runner-v3.itest.ts");
+    expect(v3).toContain("packages/runner/itest/al-runner-v3-gate.ts");
+    expect(v3).toContain("packages/runner/itest/al-runner-v3.tables.baseline.json");
+    expect(V3_GATE_INPUT_FILES).toContain("packages/runner/itest/gate-expected.ts");
     expect(V3_GATE_INPUT_FILES).toContain("packages/runner/src/al-runner-v3-contract.ts");
   });
 
@@ -4323,6 +4331,20 @@ describe("R1258: the gate's own input files (PR-518)", () => {
       expect(await gateInputsMovedIn(repo, gated)).toEqual([]);
       await commitFile("scripts/pr363-legc-keep-apps.ts", "v2\n");
       expect(await gateInputsMovedIn(repo, gated)).toEqual(["scripts/pr363-legc-keep-apps.ts"]);
+    });
+
+    // The glob entry, through git's own pathspec matching. Red: drop the al-runner-v3* entry.
+    test("a v3 baseline change after the gated commit is named through the glob entry", async () => {
+      const gated = await commitFile(
+        "packages/runner/itest/al-runner-v3.tables.baseline.json",
+        "{}\n",
+      );
+      await commitFile("packages/runner/itest/bcdev.baseline.json", "{}\n");
+      expect(await gateInputsMovedIn(repo, gated)).toEqual([]);
+      await commitFile("packages/runner/itest/al-runner-v3.tables.baseline.json", '{"a":1}\n');
+      expect(await gateInputsMovedIn(repo, gated)).toEqual([
+        "packages/runner/itest/al-runner-v3.tables.baseline.json",
+      ]);
     });
 
     // Red: catch git's failure and return []. Unknown is not "unchanged".
