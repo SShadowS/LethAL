@@ -5,6 +5,7 @@ import { join } from "node:path";
 import {
   BASE_ID,
   BC_UNAVAILABLE_TABLES,
+  CODEUNIT_FAILED,
   type Cell,
   type CellResult,
   DATES_FORMULAS,
@@ -56,6 +57,7 @@ import {
   bcCheckApp,
   bcCheckFamily,
   bcResultToTsv,
+  bcTsvFamily,
   cellName,
   checkReportCells,
   classOf,
@@ -73,6 +75,7 @@ import {
   refusalClasses,
   refusalText,
   runArgs,
+  scopeCells,
   vacuousPairs,
 } from "./refusal-family";
 
@@ -5424,9 +5427,29 @@ describe("PR-530: the generator changes", () => {
       );
       expect(rows[0]?.cls).toBe("pass vs fail");
     });
+
+    // Red: drop the class (the row falls to pass vs fail), or let a non-OnRun cell take it, or try it before refused.
+    test("an OnRun cell's BC codeunit failure is its own class, never pass vs fail", () => {
+      const onRun: Cell = { ...base, onRun: ["x();"] };
+      const msg = `${CODEUNIT_FAILED}boom`;
+      const cls = (cell: Cell, o: Outcome, bc: string) =>
+        joinCells([{ cell, outcome: o }], parseBcTsv(bc))[0]?.cls;
+      expect(cls(onRun, "pass", `51001\tfail\t${msg}`)).toBe("bc codeunit failed");
+      expect(cls(onRun, "fail", `51001\tfail\t${msg}`)).toBe("bc codeunit failed");
+      // a reader cell: the setter's row carries it
+      const two: Cell = { ...onRun, reader: { call: "y();" } };
+      expect(
+        cls(two, "pass", `51001.${SET_TEST}\tfail\t${msg}\n51001.${READ_TEST}\tfail\t${msg}`),
+      ).toBe("bc codeunit failed");
+      // refused and not run keep priority
+      expect(cls(onRun, "refused", `51001\tfail\t${msg}`)).toBe("v3 refused");
+      expect(cls(onRun, "missing", `51001\tfail\t${msg}`)).toBe("v3 not run");
+      // a cell without OnRun never takes the class, whatever its message says
+      expect(cls(base, "pass", `51001\tfail\t${msg}`)).toBe("pass vs fail");
+    });
   });
 
-  // PR-530: a failed codeunit-level BC row with no method rows is the answer of each of the cell's tests.
+  // PR-530: a failed codeunit-level BC row with no method rows is the answer of each of an OnRun cell's tests.
   describe("bcResultToTsv: a codeunit-level failure", () => {
     type Row = {
       codeunitId: number;
@@ -5441,10 +5464,15 @@ describe("PR-530: the generator changes", () => {
       ...(message !== undefined ? { failure: { message } } : {}),
     });
     const json = (rows: Row[]): string => JSON.stringify({ results: rows });
-    const f = mini([base, { ...base, method: "R", reader: { call: "y();" } }, base]);
+    // cell 0: a one-test OnRun cell; cell 1: a two-test OnRun cell; cell 2: no OnRun
+    const f = mini([
+      { ...base, onRun: ["x();"] },
+      { ...base, method: "R", onRun: ["x();"], reader: { call: "y();" } },
+      base,
+    ]);
 
     // Red: skip the row again (the old rule), or drop the prefix.
-    test("a one-test cell gets the plain id, a two-test cell both test ids, each with the prefix", () => {
+    test("an OnRun cell gets the plain id, a two-test OnRun cell both test ids, each with the prefix", () => {
       const tsv = bcResultToTsv(
         json([
           row(51001, "", "failed", "boom\tone\nline"),
@@ -5465,8 +5493,77 @@ describe("PR-530: the generator changes", () => {
         f.cells.map((cell): CellResult => ({ cell, outcome: "pass" })),
         parseBcTsv(tsv),
       );
-      expect(rows.map((r) => r.cls)).toEqual(["pass vs fail", "pass vs fail", "equal"]);
+      expect(rows.map((r) => r.cls)).toEqual(["bc codeunit failed", "bc codeunit failed", "equal"]);
       expect(rows[1]?.bc).toContain("A_SetLanguage did not pass: codeunit failed: boom");
+    });
+
+    // Red: let a cell without OnRun take a codeunit failure, or take it without the family.
+    test("a failed codeunit with no test rows refuses by name for a cell without OnRun, and without the family", () => {
+      expect(() => bcResultToTsv(json([row(51003, "", "failed", "x")]), f)).toThrow(
+        "codeunit 51003 (T.M) failed with no test rows, and the cell has no OnRun",
+      );
+      expect(() => bcResultToTsv(json([row(51001, "", "failed", "x")]))).toThrow(
+        "codeunit 51001 failed with no test rows: give the family",
+      );
+    });
+
+    // Red: refuse the skipped shape, accept it for a cell without OnRun, or accept an unknown status for an OnRun cell.
+    test("skipped and notExecuted method rows beside a failed codeunit row are the OnRun failure; any other status still refuses", () => {
+      for (const s of ["skipped", "notExecuted"])
+        expect(
+          bcResultToTsv(
+            json([
+              row(51002, "", "failed", "boom"),
+              row(51002, SET_TEST, s),
+              row(51002, READ_TEST, s),
+            ]),
+            f,
+          ),
+        ).toBe(
+          `51002.${SET_TEST}\tfail\t${CODEUNIT_FAILED}boom\n51002.${READ_TEST}\tfail\t${CODEUNIT_FAILED}boom\n`,
+        );
+      // a cell without OnRun: the same shape is refused by name
+      expect(() =>
+        bcResultToTsv(json([row(51003, "", "failed", "x"), row(51003, "Cell", "skipped")]), f),
+      ).toThrow("codeunit 51003 (T.M) failed with no test rows, and the cell has no OnRun");
+      // an unknown status beside the codeunit failure, or a skipped row beside a passed one, is not that shape
+      expect(() =>
+        bcResultToTsv(json([row(51001, "", "failed", "x"), row(51001, "Cell", "weird")]), f),
+      ).toThrow('51001 has status "weird"');
+      expect(() =>
+        bcResultToTsv(
+          json([
+            row(51002, "", "failed", "x"),
+            row(51002, SET_TEST, "skipped"),
+            row(51002, READ_TEST, "passed"),
+          ]),
+          f,
+        ),
+      ).toThrow('51002.A_SetLanguage has status "skipped"');
+      // and with no failed codeunit row, a skipped method row is still refused
+      expect(() => bcResultToTsv(json([row(51001, "Cell", "skipped")]), f)).toThrow(
+        'status "skipped"',
+      );
+    });
+
+    // Red: throw on the second failed copy row, or let the last one win. BC emits one failed copy row per failed method, so
+    // several rows for one codeunit are normal and the first is kept.
+    test("two failed codeunit-level rows for one codeunit keep the first, without an error", () => {
+      expect(
+        bcResultToTsv(
+          json([row(51001, "", "failed", "first"), row(51001, "", "failed", "second")]),
+          f,
+        ),
+      ).toBe(`51001\tfail\t${CODEUNIT_FAILED}first\n`);
+    });
+
+    // Red: index the cells through the family instead of its BC-check family.
+    test("--bc-tsv --family indexes the cells through the BC-check family, as --emit-bc-check does", () => {
+      expect(bcTsvFamily("platform-table-read").cells.length).toBeLessThan(
+        FAMILIES["platform-table-read"]?.cells.length ?? 0,
+      );
+      expect(bcTsvFamily("test-framework").cells).toHaveLength(TEST_FRAMEWORK.cells.length);
+      expect(() => bcTsvFamily("no-such")).toThrow("not a listed family");
     });
 
     // Red: let a passed codeunit row, or a codeunit row beside method rows, through.
@@ -5486,20 +5583,6 @@ describe("PR-530: the generator changes", () => {
       expect(() => bcResultToTsv(json([row(51001, "", "passed")]), f)).toThrow("no test rows");
     });
 
-    test("without the family the plain id is written, which a two-test cell then refuses by name", () => {
-      const tsv = bcResultToTsv(json([row(51002, "", "failed", "boom")]));
-      expect(tsv).toBe("51002\tfail\tcodeunit failed: boom\n");
-      expect(() =>
-        joinCells(
-          [
-            { cell: base, outcome: "pass" },
-            { cell: f.cells[1] ?? base, outcome: "pass" },
-          ],
-          parseBcTsv(`51001\tpass\t\n${tsv}`),
-        ),
-      ).toThrow("has two tests");
-    });
-
     test("a failed codeunit that is not a cell of the family refuses by name", () => {
       expect(() => bcResultToTsv(json([row(51099, "", "failed", "x")]), f)).toThrow(
         "codeunit 51099 failed and is not a cell of mini",
@@ -5510,7 +5593,7 @@ describe("PR-530: the generator changes", () => {
 
 describe("PR-530: the test-framework family", () => {
   const f = TEST_FRAMEWORK;
-  const CELLS = 97;
+  const CELLS = 100;
   /** Every statement of a cell, its second test's too. */
   const textOf = (c: Cell): string =>
     [stmts523(c), ...(c.reader !== undefined ? [stmts523(c.reader)] : [])].join("\n");
@@ -5532,7 +5615,7 @@ describe("PR-530: the test-framework family", () => {
 
   // Red: drop a cell, reuse a type/method pair, move a support codeunit off the ids right after the last cell, reuse an object id,
   // or put one outside app.json's range.
-  test("97 cells with distinct names, 2 support codeunits right after them, 1 table, ids in range", () => {
+  test("100 cells with distinct names, 2 support codeunits right after them, 1 table, ids in range", () => {
     expect(new Set(f.cells.map(name)).size).toBe(CELLS);
     check523Ids(f, CELLS, 2);
     expect([...al().matchAll(/^table (\d+) /gm)].map((m) => m[1])).toEqual(["51000"]);
@@ -5546,7 +5629,7 @@ describe("PR-530: the test-framework family", () => {
       Glob: byGroup("Glob").length,
       Asrt: byGroup("Asrt").length,
       Col: byGroup("Col").length,
-    }).toEqual({ UI: 20, Tx: 9, Err: 14, Last: 7, Glob: 12, Asrt: 28, Col: 7 });
+    }).toEqual({ UI: 22, Tx: 8, Err: 14, Last: 7, Glob: 12, Asrt: 29, Col: 8 });
     expect([...new Set(f.cells.map((c) => c.type))]).toEqual([
       "UI",
       "Tx",
@@ -5556,7 +5639,7 @@ describe("PR-530: the test-framework family", () => {
       "Asrt",
       "Col",
     ]);
-    expect(f.contrast).toHaveLength(37);
+    expect(f.contrast).toHaveLength(39);
   });
 
   test("planted copy: a reused or out-of-range object id is caught", () => {
@@ -5622,7 +5705,16 @@ describe("PR-530: the test-framework family", () => {
     for (const c of g.cells) {
       const body = textOf(c);
       expect({ cell: name(c), del: DEL.test(body) }).toEqual({ cell: name(c), del: false });
-      const keys = [...body.matchAll(/(?<![\d.])(\d{4})(?!\d)/g)].map((m) => Number(m[1]));
+      // a key is a number written for the real table: an assignment, a range bound or a Get. Keys are below 1000, so no failure
+      // text carries a 4-digit number.
+      const keys = [
+        ...body.matchAll(/Row\."Key" := (\d+)|"Key", (\d+), (\d+)\)|Row\.Get\((\d+)\)/g),
+      ]
+        .flatMap((m) => m.slice(1))
+        .filter((x) => x !== undefined)
+        .map(Number);
+      for (const n of keys)
+        expect({ cell: name(c), n, small: n < 1000 }).toEqual({ cell: name(c), n, small: true });
       if (keys.length === 0) {
         // no key, no write to the real table
         expect({ cell: name(c), writes: /\bRow\.(Insert|Modify|Rename)\(/.test(body) }).toEqual({
@@ -5652,11 +5744,11 @@ describe("PR-530: the test-framework family", () => {
     expect(new Set(buckets).size).toBe(buckets.length);
   };
   test("no DeleteAll, every key range of 10 is its own, and every cell that writes reads only its range", () => {
-    checkKeys(f, 13);
+    checkKeys(f, 12);
   });
 
   test("planted copy: a DeleteAll, a shared range, a stray key, a scan without a range and an unranged write are each caught", () => {
-    const run = (bad: Mutable523): void => checkKeys(bad as unknown as Family, 13);
+    const run = (bad: Mutable523): void => checkKeys(bad as unknown as Family, 12);
     expect(() => run(mutable523(f))).not.toThrow();
     const at = f.cells.findIndex((c) => name(c) === "Tx.AutoCommit");
     const del = mutable523(f);
@@ -5669,8 +5761,8 @@ describe("PR-530: the test-framework family", () => {
     stray.cells[at]?.setup?.push("Row.Get(9999);");
     expect(() => run(stray)).toThrow();
     // cell at+1 moved onto cell at's range: every key of it (both tests) shifted
-    const k0 = Number(/\d{4}/.exec(textOf(find("Tx.AutoCommit")))?.[0]);
-    const k1 = Number(/\d{4}/.exec(textOf(find("Tx.AutoRollback")))?.[0]);
+    const k0 = Number(/Row\."Key" := (\d+)/.exec(textOf(find("Tx.AutoCommit")))?.[1]);
+    const k1 = Number(/Row\."Key" := (\d+)/.exec(textOf(find("Tx.AutoRollback")))?.[1]);
     const shared = {
       ...f,
       cells: f.cells.map((c, i) =>
@@ -5683,7 +5775,7 @@ describe("PR-530: the test-framework family", () => {
           : c,
       ),
     };
-    expect(() => checkKeys(shared, 13)).toThrow();
+    expect(() => checkKeys(shared, 12)).toThrow();
     // a scan without its range filter: the reader of the first Tx cell loses the SetRange
     const noRange = structuredClone(f) as unknown as { cells: { reader?: { setup: string[] } }[] };
     const rd = noRange.cells[at]?.reader;
@@ -5698,8 +5790,8 @@ describe("PR-530: the test-framework family", () => {
   });
 
   // Red: a `Format(x)` without `, 0, 9`, an added or a dropped Format, a bare Boolean in an answer.
-  const FORMATS_CELLS = 31;
-  const FORMATS_ALL = 31;
+  const FORMATS_CELLS = 30;
+  const FORMATS_ALL = 30;
   const checkFormats = (g: Family): void => {
     const text = g.cells.map(textOf).join("\n");
     expect(formatArgList(`${text}\n${g.support}`).filter((a) => !a.endsWith(", 0, 9"))).toEqual([]);
@@ -5794,12 +5886,12 @@ describe("PR-530: the test-framework family", () => {
         /\[(?:Message|Confirm|StrMenu|Page|ModalPage|Report|RequestPage|SendNotification|Hyperlink)Handler\]/g,
       ),
     ).toBe(total);
-    expect(total).toBe(20);
+    expect(total).toBe(22);
   });
 
   // Run and Try rules: the only Codeunit.Run cells hold no write; a TryFunction holds none either; Commit only where it is measured.
   // Red: add a write beside a Run, put a write in TryOk, or add a Commit elsewhere.
-  test("Codeunit.Run only in the two Err cells with no write, TryOk is empty, Commit only in the three Tx commit cells", () => {
+  test("Codeunit.Run only in the two Err cells with no write, TryOk is empty, Commit only in the two Tx commit cells", () => {
     const runs = f.cells.filter((c) => textOf(c).includes("Codeunit.Run("));
     expect(runs.map(name)).toEqual(["Err.RunUsedFail", "Err.RunUnusedFail"]);
     for (const c of runs)
@@ -5816,7 +5908,6 @@ describe("PR-530: the test-framework family", () => {
     expect(f.cells.filter((c) => /Commit\(\)/.test(textOf(c))).map(name)).toEqual([
       "Tx.AutoCommitCommit",
       "Tx.AutoRollbackCommit",
-      "Tx.NoneCommit",
     ]);
     // no cell uses the result of a TryFunction call beside a write (a call to TryOk, only where no row is written)
     for (const c of f.cells.filter((x) => textOf(x).includes("H.TryOk()")))
@@ -5874,7 +5965,6 @@ describe("PR-530: the test-framework family", () => {
       "Tx.Default",
       "Tx.AutoCommitCommit",
       "Tx.AutoRollbackCommit",
-      "Tx.NoneCommit",
       "Tx.AutoCommitAssert",
       "Tx.AutoRollbackAssert",
       "Last.SurviveError",
@@ -5905,6 +5995,84 @@ describe("PR-530: the test-framework family", () => {
     ).toEqual(["Glob.OnRunNone"]);
   });
 
+  // PR-530: where a cell's answer applies. Red: scope a one-test OnRun cell, drop a two-test cell's scope, or drop a UI no-handler
+  // cell's scope (or scope one that has a handler).
+  test("the scope list: two-test cells are whole-codeunit only, the UI no-handler cells dev-session only, OnRun cells neither", () => {
+    expect(scopeCells(f)).toEqual({
+      codeunit: [
+        "Tx.AutoCommit",
+        "Tx.AutoRollback",
+        "Tx.None",
+        "Tx.Default",
+        "Tx.AutoCommitCommit",
+        "Tx.AutoRollbackCommit",
+        "Tx.AutoCommitAssert",
+        "Tx.AutoRollbackAssert",
+        "Last.SurviveError",
+        "Last.SurviveNone",
+        "Glob.SetRead",
+        "Glob.NoSetRead",
+        "Glob.OnRunErrTwo",
+        "Glob.InitOnce",
+        "Glob.InitNone",
+        "Glob.InitBoth",
+        "Glob.TmpAcross",
+        "Glob.TmpNone",
+      ],
+      "dev-session": [
+        "UI.MsgNoHandler",
+        "UI.ConfNoHandler",
+        "UI.MenuNoHandler",
+        "Err.UiNoHandlerMsg",
+        "Err.UiNoHandlerConfirm",
+        "Err.UiNoHandlerMenu",
+      ],
+    });
+    // the rule behind the list: a reader makes codeunit scope, and no scoped cell is a one-test OnRun cell
+    for (const c of f.cells) {
+      expect({ cell: name(c), codeunit: c.scope === "codeunit" }).toEqual({
+        cell: name(c),
+        codeunit: c.reader !== undefined,
+      });
+      if (c.scope === "dev-session")
+        expect({ cell: name(c), handler: c.handlers !== undefined }).toEqual({
+          cell: name(c),
+          handler: false,
+        });
+    }
+    for (const k of ["Glob.OnRunSets", "Glob.OnRunErrOne", "Glob.OnRunOkOne"])
+      expect({ k, scope: find(k).scope }).toEqual({ k, scope: undefined });
+    // --join names the cells and counts each kind apart
+    const rows = f.cells.map((cell, i) => ({
+      id: BASE_ID + 1 + i,
+      cell,
+      cls: "equal" as const,
+      depends: undefined,
+      v3: "pass",
+      bc: "pass",
+    }));
+    const report = joinPairReport(f, rows);
+    expect(report.counts["scope codeunit"]).toBe(18);
+    expect(report.counts["scope dev-session"]).toBe(6);
+    expect(
+      report.lines.filter((l) => l.startsWith("PR-530: 18 cell(s) apply to whole-codeunit")),
+    ).toHaveLength(1);
+    expect(report.lines.filter((l) => l.includes("Err.UiNoHandlerMenu"))).toHaveLength(1);
+    // a family with no scoped cell prints none
+    const none = joinPairReport(
+      TRANSACTIONS,
+      TRANSACTIONS.cells.map((cell, i) => ({
+        id: BASE_ID + 1 + i,
+        cell,
+        cls: "equal" as const,
+        depends: undefined,
+        v3: "pass",
+        bc: "pass",
+      })),
+    );
+    expect(Object.keys(none.counts).filter((k) => k.startsWith("scope"))).toEqual([]);
+  });
+
   // Each cell ends as the pre-commitment says: a value (`Error('V:[...]')`), the framework's failing call, or a pass.
   // Red: end a value cell without its Error, or give a pass cell an Error.
   test("the final statement of every cell: a value report, a pass, or the failing call", () => {
@@ -5924,7 +6092,7 @@ describe("PR-530: the test-framework family", () => {
       });
     expect({ values: values.length, plain: plain.length }).toEqual({
       values: VALUE_CELLS,
-      plain: 97 - VALUE_CELLS,
+      plain: CELLS - VALUE_CELLS,
     });
     // the cells that are meant to PASS (their call is no failing one) end without Error
     for (const k of [
@@ -5940,77 +6108,195 @@ describe("PR-530: the test-framework family", () => {
 
   // Pairs: the group has one, each pair is two cells of one group, and a pair differs in the one input named here.
   // Red: let a pair's two cells differ elsewhere.
-  test("the pairs differ only in the one input", () => {
-    const norm = (c: Cell): string => JSON.stringify({ ...c, method: "" }).replace(/\d{4}/g, "N");
-    const patch = (c: Cell, p: Partial<Cell>): Cell => ({ ...c, ...p });
-    const without = (c: Cell, ...ks: string[]): Cell =>
+  test("EVERY pair differs only in the one input named for it (a patch of the first cell must give the second)", () => {
+    // the cell as the pair compares it: no method name, the key numbers (2 or 3 digits, below 1000) all one K
+    const norm = (c: Cell): string =>
+      JSON.stringify({ ...c, method: "" }).replace(/\b\d{2,3}\b/g, "K");
+    const ed = (c: Cell, p: Partial<Cell>): Cell => ({ ...c, ...p });
+    const drop = (c: Cell, ...ks: string[]): Cell =>
       Object.fromEntries(Object.entries(c).filter(([k]) => !ks.includes(k))) as unknown as Cell;
-    const sub = (c: Cell, a: string, b: string): string => norm(c).replaceAll(a, b);
-    const setupDrop = (c: Cell, s: string): Cell => ({
-      ...c,
-      setup: (c.setup ?? []).filter((x) => x !== s),
-    });
-    expect(norm(setupDrop(find("UI.MsgUsed"), "Message('m1');"))).toBe(norm(find("UI.MsgUnused")));
-    expect(norm(patch(without(find("UI.MsgBound"), "handlers", "globals"), { call: "x" }))).toBe(
-      norm(patch(without(find("UI.MsgNoHandler"), "handlers", "globals"), { call: "x" })),
+    const sub = (c: Cell, a: string, b: string): Cell =>
+      JSON.parse(JSON.stringify(c).replaceAll(a, b)) as Cell;
+    const setupWithout = (c: Cell, s: string): Cell =>
+      ed(c, { setup: (c.setup ?? []).filter((x) => x !== s) });
+    const V = "Error('V:[%1]', GetLastErrorText());";
+    const ND = "dev-session" as const;
+    const table: [string, string, (c: Cell) => Cell][] = [
+      ["UI.MsgUsed", "UI.MsgUnused", (c) => setupWithout(c, "Message('m1');")],
+      [
+        "UI.MsgUsed",
+        "UI.MsgTwice",
+        (c) => ed(c, { setup: [...(c.setup ?? []), "Message('m2');"] }),
+      ],
+      ["UI.MsgBound", "UI.MsgNoHandler", (c) => ed(drop(c, "handlers", "globals"), { scope: ND })],
+      ["UI.MsgBound", "UI.MsgUnusedPass", (c) => ed(c, { call: "N := 1;" })],
+      ["UI.ConfTrue", "UI.ConfFalse", (c) => sub(c, "Reply := true;", "Reply := false;")],
+      ["UI.ConfBound", "UI.ConfNoHandler", (c) => ed(drop(c, "handlers"), { scope: ND })],
+      ["UI.ConfBound", "UI.ConfUnusedPass", (c) => ed(c, { call: "N := 1;" })],
+      ["UI.MenuChoice2", "UI.MenuChoice0", (c) => sub(c, "Choice := 2;", "Choice := 0;")],
+      ["UI.MenuBound", "UI.MenuNoHandler", (c) => ed(drop(c, "handlers"), { scope: ND })],
+      [
+        "UI.HandlerErr",
+        "UI.HandlerErrCaught",
+        (c) => ed(c, { setup: [...(c.setup ?? []), "asserterror Message('m1');"], call: V }),
+      ],
+      ["Tx.AutoCommit", "Tx.AutoRollback", (c) => sub(c, "AutoCommit", "AutoRollback")],
+      ["Tx.AutoCommitCommit", "Tx.AutoRollbackCommit", (c) => sub(c, "AutoCommit", "AutoRollback")],
+      [
+        "Err.NestedAssert",
+        "Err.NestedNoOuter",
+        (c) =>
+          ed(c, {
+            setup: ["ClearLastError();"],
+            call: "asserterror begin asserterror Error('inner'); end;",
+          }),
+      ],
+      [
+        "Err.EmptyAssert",
+        "Err.EmptyPlain",
+        (c) => ed(c, { setup: ["ClearLastError();"], call: "Error('');" }),
+      ],
+      [
+        "Err.AssertFails",
+        "Err.AssertNoFail",
+        (c) =>
+          ed(c, { setup: ["ClearLastError();"], call: "asserterror Assert.AreEqual(1, 1, 'm1');" }),
+      ],
+      [
+        "Err.RunUsedFail",
+        "Err.RunUnusedFail",
+        (c) =>
+          ed(c, {
+            setup: ["ClearLastError();", 'asserterror Codeunit.Run(Codeunit::"TF Fail");'],
+            call: V,
+          }),
+      ],
+      [
+        "Err.LastAfterAssign",
+        "Err.LastNone",
+        (c) => setupWithout(c, "asserterror Error('first');"),
+      ],
+      ["Last.SurviveError", "Last.SurviveNone", (c) => ed(c, { call: "N := 1;" })],
+      [
+        "Last.HandlerInfoText",
+        "Last.HandlerPlainText",
+        (c) => ed(drop(c, "globals"), { handlers: find("Last.HandlerPlainText").handlers ?? [] }),
+      ],
+      ["Glob.SetRead", "Glob.NoSetRead", (c) => ed(c, { call: "N := 5;" })],
+      ["Glob.OnRunSets", "Glob.OnRunNone", (c) => drop(c, "onRun")],
+      ["Glob.OnRunErrOne", "Glob.OnRunOkOne", (c) => ed(c, { onRun: ["G := 1;"] })],
+      ["Glob.InitOnce", "Glob.InitNone", (c) => ed(c, { call: "N := 1;" })],
+      [
+        "Glob.TmpAcross",
+        "Glob.TmpNone",
+        (c) => ed(c, { setup: ["ClearLastError();"], call: "N := 1;" }),
+      ],
+      ["Asrt.EqualFail", "Asrt.EqualPass", (c) => sub(c, "AreEqual(1, 2", "AreEqual(1, 1")],
+      [
+        "Asrt.NotEqualPass",
+        "Asrt.NotEqualFail",
+        (c) => sub(c, "AreNotEqual(1, 2", "AreNotEqual(1, 1"),
+      ],
+      ["Asrt.TruePass", "Asrt.TrueFail", (c) => sub(c, "IsTrue(true", "IsTrue(false")],
+      ["Asrt.FalsePass", "Asrt.FalseFail", (c) => sub(c, "IsFalse(false", "IsFalse(true")],
+      [
+        "Asrt.IntDec",
+        "Asrt.IntInt",
+        (c) =>
+          sub(
+            sub(sub(c, "D := 1.5;", "I := 1;"), "D: Decimal;", "I: Integer;"),
+            "(N, D,",
+            "(N, I,",
+          ),
+      ],
+      [
+        "Asrt.IntBool",
+        "Asrt.IntInt",
+        (c) =>
+          ed(sub(sub(c, "B := true;", "I := 1;"), "(N, B,", "(N, I,"), {
+            vars: [...(c.vars ?? []), "I: Integer;"],
+          }),
+      ],
+      [
+        "Asrt.CodeText",
+        "Asrt.TextText",
+        (c) =>
+          ed(sub(sub(c, "Ci := 'abc';", "C0 := 'abc';"), "(Ci, T0", "(C0, T0"), {
+            vars: (c.vars ?? []).filter((v) => v !== "Ci: Code[10];"),
+          }),
+      ],
+      ["Asrt.CaseDiff", "Asrt.CaseSame", (c) => sub(c, "T0 := 'ABC';", "T0 := 'abc';")],
+      [
+        "Asrt.ExpErrExact",
+        "Asrt.ExpErrDifferent",
+        (c) => ed(c, { call: c.call.replace("abc def", "xyz") }),
+      ],
+      ["Asrt.ExpCodeDialog", "Asrt.ExpCodeOther", (c) => sub(c, "'Dialog'", "'Other'")],
+      [
+        "Asrt.RecEmpty",
+        "Asrt.RecEmptyFilled",
+        (c) =>
+          ed(c, {
+            setup: [
+              c.setup?.[0] ?? "",
+              "Row.Init(); Row.\"Key\" := 999; Row.Val := 'a'; Row.Insert();",
+              ...(c.setup ?? []).slice(1),
+            ],
+          }),
+      ],
+      [
+        "Asrt.RecCountOk",
+        "Asrt.RecCountWrong",
+        (c) => ed(c, { call: "Assert.RecordCount(Row, 3);" }),
+      ],
+      [
+        "Col.TestCollect",
+        "Col.TestCollectCleared",
+        (c) => ed(c, { setup: [...(c.setup ?? []), c.call], call: "ClearCollectedErrors();" }),
+      ],
+      ["Col.TestCollectPlain", "Col.NoScopePlain", (c) => drop(c, "attributes")],
+      [
+        "Col.AssertCollectKeep",
+        "Col.AssertCollectNone",
+        (c) =>
+          ed(
+            { ...c, setup: [(c.setup ?? [])[0] ?? "", (c.setup ?? [])[1] ?? ""] },
+            { call: "asserterror H.CollectNone();" },
+          ),
+      ],
+    ];
+    // the table is exactly the family's contrast list
+    expect(table.map(([a, b]) => `${a} | ${b}`).sort()).toEqual(
+      (f.contrast ?? []).map(([a, b]) => `${a} | ${b}`).sort(),
     );
-    expect(sub(find("UI.ConfTrue"), "Reply := true;", "Reply := false;")).toBe(
-      norm(find("UI.ConfFalse")),
-    );
-    expect(sub(find("UI.MenuChoice2"), "Choice := 2;", "Choice := 0;")).toBe(
-      norm(find("UI.MenuChoice0")),
-    );
-    expect(norm(without(find("UI.ConfBound"), "handlers"))).toBe(norm(find("UI.ConfNoHandler")));
-    expect(norm(without(find("UI.MenuBound"), "handlers"))).toBe(norm(find("UI.MenuNoHandler")));
-    expect(sub(find("Tx.AutoCommit"), "AutoCommit", "AutoRollback")).toBe(
-      norm(find("Tx.AutoRollback")),
-    );
-    expect(sub(find("Tx.AutoCommitCommit"), "AutoCommit", "AutoRollback")).toBe(
-      norm(find("Tx.AutoRollbackCommit")),
-    );
-    expect(sub(find("Asrt.EqualFail"), "AreEqual(1, 2", "AreEqual(1, 1")).toBe(
-      norm(find("Asrt.EqualPass")),
-    );
-    expect(sub(find("Asrt.TruePass"), "IsTrue(true", "IsTrue(false")).toBe(
-      norm(find("Asrt.TrueFail")),
-    );
-    expect(sub(find("Asrt.ExpCodeDialog"), "'Dialog'", "'Other'")).toBe(
-      norm(find("Asrt.ExpCodeOther")),
-    );
-    expect(
-      norm(
-        patch(find("Asrt.ExpErrExact"), {
-          call: find("Asrt.ExpErrExact").call.replace("abc def", "xyz"),
-        }),
-      ),
-    ).toBe(norm(find("Asrt.ExpErrDifferent")));
-    expect(norm(patch(find("Asrt.RecCountOk"), { call: "Assert.RecordCount(Row, 3);" }))).toBe(
-      norm(find("Asrt.RecCountWrong")),
-    );
-    expect(norm(without(find("Col.TestCollect"), "attributes"))).toBe(norm(find("Col.NoScope")));
-    expect(norm(without(find("Glob.OnRunSets"), "onRun"))).toBe(norm(find("Glob.OnRunNone")));
-    expect(norm(patch(find("Glob.SetRead"), { call: "N := 5;" }))).toBe(
-      norm(find("Glob.NoSetRead")),
-    );
-    expect(norm(patch(find("Last.SurviveError"), { call: "N := 1;" }))).toBe(
-      norm(find("Last.SurviveNone")),
-    );
-    expect(norm(patch(find("Glob.InitOnce"), { call: "N := 1;" }))).toBe(
-      norm(find("Glob.InitNone")),
-    );
-    expect(norm(setupDrop(find("Err.LastAfterAssign"), "asserterror Error('first');"))).toBe(
-      norm(find("Err.LastNone")),
-    );
-    // the writes in the Tx cells are the same in every model; only the attribute differs
+    for (const [a, b, patch] of table)
+      expect({ pair: `${a} | ${b}`, got: norm(patch(find(a))) }).toEqual({
+        pair: `${a} | ${b}`,
+        got: norm(find(b)),
+      });
+    // the Tx cells differ only in the attribute (Default has none)
     const txAttrs = f.cells
       .filter((c) => c.type === "Tx")
       .map((c) => [c.method, c.attributes?.[0] ?? ""]);
     expect(txAttrs.filter(([, a]) => a === "")).toEqual([["Default", ""]]);
+  });
+
+  // a planted pair that differs in a second input is caught by the same comparison
+  test("planted copy: a pair whose cells differ in more than the named input is caught", () => {
+    const norm = (c: Cell): string =>
+      JSON.stringify({ ...c, method: "" }).replace(/\b\d{2,3}\b/g, "K");
+    const a = find("Glob.OnRunErrOne");
+    const b = find("Glob.OnRunOkOne");
+    const patched = { ...a, onRun: ["G := 1;"] };
+    expect(norm(patched)).toBe(norm(b));
+    // OnRunErrOne without its global (the old shape) differs in a second input
+    const { globals: _gone, ...noGlobal } = a;
+    expect(norm({ ...noGlobal, onRun: ["G := 1;"] })).not.toBe(norm(b));
   });
 });
 
 const count530 = (s: string, re: RegExp): number => [...s.matchAll(re)].length;
 /** PR-530: the helper's one TryFunction, with an empty body (no write inside a TryFunction). */
 const TRY_OK = "[TryFunction]\n    procedure TryOk()\n    begin\n    end;";
-/** PR-530: the test-framework cells that end in a value report (the other 48 end in a pass or the framework's own failure). */
-const VALUE_CELLS = 49;
+/** PR-530: the test-framework cells that end in a value report (the other 52 end in a pass or the framework's own failure). */
+const VALUE_CELLS = 48;

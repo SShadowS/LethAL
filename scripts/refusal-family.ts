@@ -57,6 +57,20 @@ export interface Cell {
   readonly onRun?: readonly string[];
   /** PR-530: whole helper procedures in the cell's codeunit; unlike `handlers` they are never bound to a test. */
   readonly procs?: readonly string[];
+  /**
+   * PR-530: where the cell's answer applies. Absent: to a single test, on both of LethAL's BC paths. `codeunit`: it depends on an
+   * earlier test of the same codeunit (a two-test cell), so only a whole-codeunit run measures it, and LethAL's per-method
+   * `Codeunit.Run` path does not. `dev-session`: it needs an interactive session (a UI call with no handler), so only the
+   * dev-endpoint session answers it; LethAL's control-app session is non-GUI and BC returns the default there silently (R55, R57).
+   */
+  readonly scope?: "codeunit" | "dev-session";
+}
+
+/** PR-530: a family's cells whose answer applies to one kind of run only, by kind (`Type.Method`). */
+export function scopeCells(f: Family): Record<"codeunit" | "dev-session", string[]> {
+  const out: Record<"codeunit" | "dev-session", string[]> = { codeunit: [], "dev-session": [] };
+  for (const c of f.cells) if (c.scope !== undefined) out[c.scope].push(contrastKey(c));
+  return out;
 }
 
 /** PR-63: the two test names of a two-test cell. */
@@ -15868,10 +15882,13 @@ ${vsCu("VS Single")}
  * errors-temp, errors-temp-2, transactions and no-client already measure TryFunction and GetLastError*, asserterror's rollback,
  * ErrorInfo, Collect inside procedures, Commit and Codeunit.Run, and the basic handlers.
  *
- * Whole-codeunit runs only: a cell whose answer depends on what an EARLIER test of its codeunit (or its OnRun) left behind is a
- * two-test cell (a `reader`: globals, rows, the last error) or has an `onRun`. LethAL's own BC path runs ONE method per
- * Codeunit.Run, so those cells apply to the bcdev/al-runner path (a whole codeunit) only; every other cell is one test's outcome
- * and applies to both. Every cell starts with ClearLastError() (the reader of `Last.SurviveError` and `Last.SurviveNone` does
+ * Scope (`Cell.scope`): LethAL's own BC path runs ONE method per Codeunit.Run, in a non-GUI control-app session. A two-test cell
+ * (a `reader`: globals, rows, the last error) depends on an EARLIER test of its codeunit, so it is `codeunit` scope: only a
+ * whole-codeunit run (bcdev, al-runner) measures it. A UI call with no handler (`UI.MsgNoHandler`, `UI.ConfNoHandler`,
+ * `UI.MenuNoHandler`, `Err.UiNoHandlerMsg`, `-Confirm`, `-Menu`) is `dev-session` scope: BC raises "Unhandled UI" in the
+ * interactive dev-endpoint session, but returns the default silently in the control-app session (R55, R57). The one-test OnRun
+ * cells are NOT scoped: OnRun runs under LethAL's per-method path too. Every other cell is one test's outcome and applies to
+ * both paths. Every cell starts with ClearLastError() (the reader of `Last.SurviveError` and `Last.SurviveNone` does
  * not: it measures what the earlier test left). No write sits in a TryFunction, no Codeunit.Run result is used beside a write,
  * and no answer depends on an order BC does not define (two bound handlers of one kind do the same thing). Each cell that writes
  * a real table uses a key range of 10 of its own (`tfKey`) and never DeleteAlls; rows a cell commits stay, so run the app once
@@ -15881,10 +15898,10 @@ ${vsCu("VS Single")}
  * 0 warnings, 2026-11-29). A cell alc rejects is dropped, with a comment naming its AL error code.
  */
 let tfNext = 0;
-/** A fresh key range of 10 for one cell. */
+/** A fresh key range of 10 for one cell. Below 1000, so no failure text carries a 4-digit number (and a range starts at a multiple of 10). */
 const tfKey = (): number => {
   tfNext += 1;
-  return 1000 + tfNext * 10;
+  return 10 + tfNext * 10;
 };
 const TF_VARS = [
   'H: Codeunit "TF Helper";',
@@ -15896,7 +15913,7 @@ const TF_VARS = [
   "C0: Text;",
 ];
 type TfExtra = Partial<
-  Pick<Cell, "attributes" | "globals" | "onRun" | "procs" | "handlers" | "reader">
+  Pick<Cell, "attributes" | "globals" | "onRun" | "procs" | "handlers" | "reader" | "scope">
 > & { vars?: string[] };
 const tf = (
   type: string,
@@ -15913,9 +15930,13 @@ const tf = (
     vars: [...TF_VARS, ...(vars ?? [])],
     setup: ["ClearLastError();", ...setup],
     call,
+    // a two-test cell applies to whole-codeunit runs only
+    ...(rest.reader !== undefined ? { scope: "codeunit" as const } : {}),
     ...rest,
   };
 };
+/** A UI call with no handler: the dev-endpoint session raises "Unhandled UI", the control-app session does not. */
+const DEV_SESSION: TfExtra = { scope: "dev-session" };
 /** A cell's value answer. */
 const tfV = (expr: string): string => `Error('V:[%1]', ${expr});`;
 const LAST_TEXT = "GetLastErrorText()";
@@ -15950,7 +15971,9 @@ const TF_CELLS: readonly Cell[] = (() => {
   add(tf("UI", "MsgUnused", [], tfV("Seen"), seen()));
   add(tf("UI", "MsgTwice", ["Message('m1');", "Message('m2');"], tfV("Seen"), seen()));
   add(tf("UI", "MsgBound", [], "Message('m1');", seen()));
-  add(tf("UI", "MsgNoHandler", [], "Message('m1');"));
+  // a handler bound and never used, the test ending cleanly: does the framework fail a test for an unused handler? (al-runner does)
+  add(tf("UI", "MsgUnusedPass", [], "N := 1;", seen()));
+  add(tf("UI", "MsgNoHandler", [], "Message('m1');", DEV_SESSION));
   // two handlers of one kind bound: whichever the framework picks does the same, so the answer does not depend on the choice
   add(
     tf("UI", "TwoMsgHandlers", ["Message('m1');"], tfV(n9("Hits")), {
@@ -15987,7 +16010,12 @@ const TF_CELLS: readonly Cell[] = (() => {
       handlers: [tfConfirm("ConfH", "Reply := true;")],
     }),
   );
-  add(tf("UI", "ConfNoHandler", [], "if Confirm('q1') then;"));
+  add(
+    tf("UI", "ConfUnusedPass", [], "N := 1;", {
+      handlers: [tfConfirm("ConfH", "Reply := true;")],
+    }),
+  );
+  add(tf("UI", "ConfNoHandler", [], "if Confirm('q1') then;", DEV_SESSION));
   add(
     tf("UI", "MenuChoice2", ["N := StrMenu('One,Two,Three');"], tfV(n9("N")), {
       handlers: [tfMenu("MenuH", "Choice := 2;")],
@@ -16008,7 +16036,7 @@ const TF_CELLS: readonly Cell[] = (() => {
       handlers: [tfMenu("MenuH", "Choice := 1;")],
     }),
   );
-  add(tf("UI", "MenuNoHandler", [], "if StrMenu('One,Two') = 1 then;"));
+  add(tf("UI", "MenuNoHandler", [], "if StrMenu('One,Two') = 1 then;", DEV_SESSION));
   // a handler that raises an error: outside asserterror the test fails with it; inside, asserterror takes it
   add(
     tf("UI", "HandlerErr", [], "Message('m1');", {
@@ -16056,10 +16084,12 @@ const TF_CELLS: readonly Cell[] = (() => {
   txCell("AutoCommit", "AutoCommit", "plain");
   txCell("AutoRollback", "AutoRollback", "plain");
   txCell("None", "None", "plain");
+  // Tx.Default, Tx.AutoCommitCommit and Tx.AutoCommitAssert are CONTROLS: they repeat shapes the transactions family measures
+  // (the default model, a Commit, a write then asserterror), on purpose, so each TransactionModel cell has its baseline here.
   txCell("Default", undefined, "plain");
   txCell("AutoCommitCommit", "AutoCommit", "commit");
   txCell("AutoRollbackCommit", "AutoRollback", "commit");
-  txCell("NoneCommit", "None", "commit");
+  // (no None + Commit cell: under None the Insert is refused first, so a Commit after it is never reached; Tx.None shows that)
   txCell("AutoCommitAssert", "AutoCommit", "assert");
   txCell("AutoRollbackAssert", "AutoRollback", "assert");
   // --- Err: asserterror edge cases ---
@@ -16076,9 +16106,26 @@ const TF_CELLS: readonly Cell[] = (() => {
   add(tf("Err", "EmptyPlain", [], "Error('');"));
   add(tf("Err", "AssertFails", ["asserterror Assert.AreEqual(1, 2, 'm1');"], tfV(LAST_TEXT)));
   add(tf("Err", "AssertNoFail", [], "asserterror Assert.AreEqual(1, 1, 'm1');"));
-  add(tf("Err", "UiNoHandlerMsg", ["asserterror Message('m1');"], tfV(LAST_TEXT)));
-  add(tf("Err", "UiNoHandlerConfirm", ["asserterror B := Confirm('q1');"], tfV(LAST_TEXT)));
-  add(tf("Err", "UiNoHandlerMenu", ["asserterror N := StrMenu('One,Two');"], tfV(LAST_TEXT)));
+  // (a UI call with no handler: the dev-endpoint session only, see `scope`)
+  add(tf("Err", "UiNoHandlerMsg", ["asserterror Message('m1');"], tfV(LAST_TEXT), DEV_SESSION));
+  add(
+    tf(
+      "Err",
+      "UiNoHandlerConfirm",
+      ["asserterror B := Confirm('q1');"],
+      tfV(LAST_TEXT),
+      DEV_SESSION,
+    ),
+  );
+  add(
+    tf(
+      "Err",
+      "UiNoHandlerMenu",
+      ["asserterror N := StrMenu('One,Two');"],
+      tfV(LAST_TEXT),
+      DEV_SESSION,
+    ),
+  );
   // Codeunit.Run inside asserterror, its result used or not (no write is open)
   add(tf("Err", "RunUsedFail", [], 'asserterror B := Codeunit.Run(Codeunit::"TF Fail");'));
   add(
@@ -16091,7 +16138,8 @@ const TF_CELLS: readonly Cell[] = (() => {
   );
   add(tf("Err", "LastNone", ["N := 2;"], tfV(LAST_TEXT)));
   // --- Last: GetLastError* across tests, of an Assert failure, and of an ErrorInfo raised in a handler ---
-  // (the reader does NOT clear the last error: it reads what the first test left)
+  // (the reader does NOT clear the last error: it reads what the first test left. The stock test runner (codeunits 130450 and
+  // 130454) may clear the last error between methods, so this pair may be vacuous on BC by the runner's own code.)
   add(
     tf("Last", "SurviveError", [], "asserterror Error('left over');", {
       reader: tfRead(tfV(LAST_TEXT), []),
@@ -16127,7 +16175,8 @@ const TF_CELLS: readonly Cell[] = (() => {
   add(tf("Glob", "NoSetRead", [], "N := 5;", { ...gl(), reader: tfRead(tfV(n9("G"))) }));
   add(tf("Glob", "OnRunSets", [], tfV(n9("G")), { ...gl(), onRun: ["G := 7;"] }));
   add(tf("Glob", "OnRunNone", [], tfV(n9("G")), gl()));
-  add(tf("Glob", "OnRunErrOne", [], "N := 1;", { onRun: ["Error('tf onrun boom');"] }));
+  // (OnRunErrOne has the same global as OnRunOkOne, so the pair differs only in the OnRun body)
+  add(tf("Glob", "OnRunErrOne", [], "N := 1;", { ...gl(), onRun: ["Error('tf onrun boom');"] }));
   add(tf("Glob", "OnRunOkOne", [], "N := 1;", { ...gl(), onRun: ["G := 1;"] }));
   add(
     tf("Glob", "OnRunErrTwo", [], "N := 1;", {
@@ -16168,12 +16217,15 @@ const TF_CELLS: readonly Cell[] = (() => {
   asrt("FalseFail", [], "Assert.IsFalse(true, 'm1');");
   asrt("FailCall", [], "Assert.Fail('m1');");
   // AreEqual across types
-  asrt("IntDec", ["N := 1;", "D := 1;"], "Assert.AreEqual(N, D, 'm1');", ["D: Decimal;"]);
+  // (Library Assert compares Integer with Decimal by value, so 1.5 against 1 is what can differ; a Code is upper-cased, so
+  // 'abc' in a Code is 'ABC' against a Text 'abc')
+  asrt("IntDec", ["N := 1;", "D := 1.5;"], "Assert.AreEqual(N, D, 'm1');", ["D: Decimal;"]);
   asrt("IntInt", ["N := 1;", "I := 1;"], "Assert.AreEqual(N, I, 'm1');", ["I: Integer;"]);
-  asrt("CodeText", ["Ci := 'ABC';", "T0 := 'ABC';"], "Assert.AreEqual(Ci, T0, 'm1');", [
+  asrt("IntBool", ["N := 1;", "B := true;"], "Assert.AreEqual(N, B, 'm1');");
+  asrt("CodeText", ["Ci := 'abc';", "T0 := 'abc';"], "Assert.AreEqual(Ci, T0, 'm1');", [
     "Ci: Code[10];",
   ]);
-  asrt("TextText", ["C0 := 'ABC';", "T0 := 'ABC';"], "Assert.AreEqual(C0, T0, 'm1');");
+  asrt("TextText", ["C0 := 'abc';", "T0 := 'abc';"], "Assert.AreEqual(C0, T0, 'm1');");
   asrt("CaseDiff", ["C0 := 'abc';", "T0 := 'ABC';"], "Assert.AreEqual(C0, T0, 'm1');");
   asrt("CaseSame", ["C0 := 'abc';", "T0 := 'abc';"], "Assert.AreEqual(C0, T0, 'm1');");
   asrt("OptionInt", ["Opt := Opt::B;", "N := 1;"], "Assert.AreEqual(N, Opt, 'm1');", [
@@ -16251,6 +16303,7 @@ const TF_CELLS: readonly Cell[] = (() => {
   });
   col("TestCollectOnlyPlain", [], "Error('tf plain stops');", { attributes: collect });
   col("NoScope", raise, "Error(EI);");
+  col("NoScopePlain", [...raise, "Error(EI);"], "Error('tf plain stops');");
   col(
     "AssertCollectKeep",
     [
@@ -16285,8 +16338,10 @@ export const TEST_FRAMEWORK: Family = {
     ["UI.MsgUsed", "UI.MsgUnused"],
     ["UI.MsgUsed", "UI.MsgTwice"],
     ["UI.MsgBound", "UI.MsgNoHandler"],
+    ["UI.MsgBound", "UI.MsgUnusedPass"],
     ["UI.ConfTrue", "UI.ConfFalse"],
     ["UI.ConfBound", "UI.ConfNoHandler"],
+    ["UI.ConfBound", "UI.ConfUnusedPass"],
     ["UI.MenuChoice2", "UI.MenuChoice0"],
     ["UI.MenuBound", "UI.MenuNoHandler"],
     ["UI.HandlerErr", "UI.HandlerErrCaught"],
@@ -16309,15 +16364,18 @@ export const TEST_FRAMEWORK: Family = {
     ["Asrt.TruePass", "Asrt.TrueFail"],
     ["Asrt.FalsePass", "Asrt.FalseFail"],
     ["Asrt.IntDec", "Asrt.IntInt"],
+    ["Asrt.IntBool", "Asrt.IntInt"],
     ["Asrt.CodeText", "Asrt.TextText"],
     ["Asrt.CaseDiff", "Asrt.CaseSame"],
-    ["Asrt.OptionInt", "Asrt.OptionOption"],
+    // (no OptionInt pair: Library Assert maps an Option to an Integer, so OptionInt and OptionOption are observed only)
     ["Asrt.ExpErrExact", "Asrt.ExpErrDifferent"],
     ["Asrt.ExpCodeDialog", "Asrt.ExpCodeOther"],
     ["Asrt.RecEmpty", "Asrt.RecEmptyFilled"],
     ["Asrt.RecCountOk", "Asrt.RecCountWrong"],
     ["Col.TestCollect", "Col.TestCollectCleared"],
-    ["Col.TestCollect", "Col.NoScope"],
+    // (TestCollectPlain and NoScopePlain share every statement but the attribute; TestCollect against NoScope would not contrast
+    // if the runner failed a test for a collected error alike in both)
+    ["Col.TestCollectPlain", "Col.NoScopePlain"],
     ["Col.AssertCollectKeep", "Col.AssertCollectNone"],
   ],
   support: `table 51000 "TF Row"
@@ -16772,9 +16830,13 @@ export function parseBcTsv(text: string): Map<number, BcRow> {
 /**
  * PR-527: a bcdev test-run result (`{results: [{codeunitId, method, status, failure?: {message}}]}`) as the BC tsv that
  * `parseBcTsv` reads. Rows are keyed by codeunit AND method: `<id>` for the one-test method `Cell`, `<id>.A_SetLanguage` /
- * `<id>.B_ReadLanguage` for a reader cell. The codeunit-level copy rows (empty method) are skipped. A duplicate key and an
- * unknown method throw (never last-wins, never dropped). Tabs and line breaks in a message become single spaces.
+ * `<id>.B_ReadLanguage` for a reader cell. A codeunit-level row (empty method) is a copy of a method's row and is skipped, with
+ * one exception (PR-530): a FAILED codeunit-level row with no method rows, or only skipped/notExecuted ones, is a codeunit whose
+ * OnRun failed. Its failure (`codeunit failed: <msg>`) is the answer of each of the cell's tests, and only a cell with an `onRun`
+ * may have it: any other cell, and a call without the family, throws by name (nothing is invented). A duplicate key and an
+ * unknown method or status throw (never last-wins, never dropped). Tabs and line breaks in a message become single spaces.
  */
+export const CODEUNIT_FAILED = "codeunit failed: ";
 export function bcResultToTsv(json: string, family?: Family): string {
   const parsed = JSON.parse(json) as {
     results?: {
@@ -16789,21 +16851,33 @@ export function bcResultToTsv(json: string, family?: Family): string {
   const rows: { n: number; m: string; line: string }[] = [];
   const seen = new Set<string>();
   const oneLine = (m: string | undefined): string => (m ?? "").replace(/[\t\r\n]+/g, " ").trim();
-  // PR-530: a FAILED codeunit-level row (empty method) for a codeunit with no method rows (its OnRun errored): the failure is the
-  // answer of each of the cell's tests. A passed one, or one beside method rows, is still skipped.
-  const withMethods = new Set(
-    parsed.results.filter((r) => r.method !== "").map((r) => r.codeunitId),
-  );
-  const codeunitFailed = new Map<number, string>();
+  const byUnit = new Map<number, NonNullable<typeof parsed.results>>();
   for (const r of parsed.results)
-    if (r.method === "" && r.status === "failed" && !withMethods.has(r.codeunitId))
-      if (!codeunitFailed.has(r.codeunitId))
-        codeunitFailed.set(r.codeunitId, `codeunit failed: ${oneLine(r.failure?.message)}`);
+    byUnit.set(r.codeunitId, [...(byUnit.get(r.codeunitId) ?? []), r]);
+  // codeunits whose OnRun failed: the failure is the answer of each of the cell's tests
+  const codeunitFailed = new Map<number, string>();
+  for (const [n, rs] of byUnit) {
+    // BC emits one failed copy row per failed method, so the first failed row is the one kept (a second is not an error)
+    const failed = rs.find((r) => r.method === "" && r.status === "failed");
+    if (failed === undefined) continue;
+    // a copy row beside real (passed or failed) method rows is skipped; only a codeunit with no method that ran is an OnRun failure
+    if (!rs.every((r) => r.method === "" || r.status === "skipped" || r.status === "notExecuted"))
+      continue;
+    if (family === undefined)
+      throw new Error(
+        `refusal-family: codeunit ${n} failed with no test rows: give the family (--family) so its OnRun cell can be named`,
+      );
+    const cell = family.cells[n - BASE_ID - 1];
+    if (cell === undefined)
+      throw new Error(`refusal-family: codeunit ${n} failed and is not a cell of ${family.name}`);
+    if (cell.onRun === undefined)
+      throw new Error(
+        `refusal-family: codeunit ${n} (${cell.type}.${cell.method}) failed with no test rows, and the cell has no OnRun`,
+      );
+    codeunitFailed.set(n, `${CODEUNIT_FAILED}${oneLine(failed.failure?.message)}`);
+  }
   for (const [n, msg] of codeunitFailed) {
     const cell = family?.cells[n - BASE_ID - 1];
-    if (family !== undefined && cell === undefined)
-      throw new Error(`refusal-family: codeunit ${n} failed and is not a cell of ${family.name}`);
-    // without the family the form of the cell is unknown: the plain id (a two-test cell then fails the join, by name)
     const ids =
       cell?.reader !== undefined ? [`${n}.${SET_TEST}`, `${n}.${READ_TEST}`] : [String(n)];
     for (const id of ids) {
@@ -16816,7 +16890,7 @@ export function bcResultToTsv(json: string, family?: Family): string {
     }
   }
   for (const r of parsed.results) {
-    if (r.method === "") continue;
+    if (r.method === "" || codeunitFailed.has(r.codeunitId)) continue;
     if (r.method !== "Cell" && r.method !== SET_TEST && r.method !== READ_TEST)
       throw new Error(`refusal-family: unknown test method ${r.codeunitId}.${r.method}`);
     const id = r.method === "Cell" ? String(r.codeunitId) : `${r.codeunitId}.${r.method}`;
@@ -16843,6 +16917,7 @@ export type JoinClass =
   | "equal"
   | "v3 refused"
   | "pass vs fail"
+  | "bc codeunit failed"
   | "different value"
   | "different error text"
   | "one errors, one returns"
@@ -16931,11 +17006,17 @@ export function joinCells(
     });
     if (r.outcome === "refused") return row("v3 refused");
     if (r.outcome !== "pass" && r.outcome !== "fail") return row("v3 not run");
+    // PR-530: an OnRun cell whose BC codeunit failed is its own class: the answer is the codeunit's, not a test's
+    if (
+      r.cell.onRun !== undefined &&
+      (got.message.startsWith(CODEUNIT_FAILED) ||
+        (got.setter?.message.startsWith(CODEUNIT_FAILED) ?? false))
+    )
+      return row("bc codeunit failed");
     const [rm, bm] = [normalizeMessage(r.message), normalizeMessage(b.message)];
     if (r.outcome === b.outcome && rm === bm) return row("equal");
     // PR-530: pass on one side and fail on the other flips a verdict, whatever the failure's text is
     if (r.outcome !== b.outcome) return row("pass vs fail");
-    // PR-530: pass on one side and fail on the other flips a verdict, whatever the failure's text is
     const starts = (o: string, m: string) => o === "fail" && m.startsWith("V:");
     if ((starts(r.outcome, rm) && !intactValue(rm)) || (starts(b.outcome, bm) && !intactValue(bm)))
       return row("transport-trimmed");
@@ -16989,10 +17070,31 @@ export function joinPairReport(
   const counts: Record<string, number> = joinCounts(rows);
   if (family.contrast !== undefined)
     for (const [side, ls] of Object.entries(sides)) Object.assign(counts, pairCounts(side, ls));
+  // PR-530: the cells that apply to one kind of run only, named and counted apart
+  const scoped = scopeCells(family);
+  const scopeLines = (Object.entries(scoped) as ["codeunit" | "dev-session", string[]][]).flatMap(
+    ([kind, names]) => {
+      if (names.length === 0) return [];
+      counts[`scope ${kind}`] = names.length;
+      return [
+        `PR-530: ${names.length} cell(s) apply to ${kind === "codeunit" ? "whole-codeunit runs" : "the dev-endpoint session"} only (not LethAL's per-method ${kind === "codeunit" ? "run" : "control-app session"}): ${names.join(", ")}`,
+      ];
+    },
+  );
   return {
-    lines: Object.entries(sides).flatMap(([side, ls]) => ls.map((l) => `${l} (${side})`)),
+    lines: [
+      ...Object.entries(sides).flatMap(([side, ls]) => ls.map((l) => `${l} (${side})`)),
+      ...scopeLines,
+    ],
     counts,
   };
+}
+
+/** PR-530: the family `--bc-tsv --family` indexes cells through: the BC-check app's, as `--emit-bc-check` emits (no cell BC cannot hold). */
+export function bcTsvFamily(name: string): Family {
+  const f = FAMILIES[name];
+  if (f === undefined) throw new Error(`refusal-family: --family ${name} is not a listed family`);
+  return bcCheckFamily(f);
 }
 
 if (import.meta.main) {
@@ -17010,9 +17112,7 @@ if (import.meta.main) {
         "usage: refusal-family.ts --bc-tsv <bcdev_test_run result.json> <out.tsv> [--family <name>]",
       );
     const named = opt("--family");
-    const fam = named === undefined ? undefined : FAMILIES[named];
-    if (named !== undefined && fam === undefined)
-      throw new Error(`refusal-family: --family ${named} is not a listed family`);
+    const fam = named === undefined ? undefined : bcTsvFamily(named);
     const tsv = bcResultToTsv(await Bun.file(input).text(), fam);
     writeFileSync(out, tsv);
     console.log(`${tsv.split("\n").length - 1} rows -> ${out}`);

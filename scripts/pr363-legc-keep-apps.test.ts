@@ -75,7 +75,7 @@ const FULL_APP_SHA256: Readonly<Record<string, string>> = {
   // PR-529: the app alc compiled to 0 errors and 0 warnings on 2026-11-29; BC and al-runner runs follow
   "value-semantics": "d617c4b73d796e174e4923056437d914e2bf7df0a37903f2812d2f4a059a6574",
   // PR-530: the app alc compiled to 0 errors and 0 warnings on 2026-11-29; BC and al-runner runs follow
-  "test-framework": "201c67599c05f2513e7b403931c44b58b75dc7f9597122ea8db8417e560f5f81",
+  "test-framework": "5f77b3fc87e6dfdf27e5c556beba3dbc4ff47159a897acc53b70b2995d6302bf",
 };
 
 describe("PR-363: emitApp's subset option", () => {
