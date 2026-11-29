@@ -262,3 +262,12 @@ LethAL Control 1.0.0.32. Every measurement records the instrumented build it ran
      codeunits, comes before any server call, and suggests the coverage-off client run.
    - **Red tests:** an `OnRun` with a statement refuses; a comment-only `OnRun` and an empty `OnRun` do not; a codeunit
      with no `OnRun` does not.
+9. **Completeness, measured, replacing item 5's terminator test** (`/coord/handoff/PR-511/measurements.md`):
+   - chunks do NOT end in a line terminator (rows are `\r\n`-separated, the last has none), so that test cannot be used;
+   - every row has exactly 5 columns (5,082 rows on sandbox-data);
+   - a 74,347-byte chunk (a generated procedure of 3,000 statements) arrived with exactly the 3,002 expected rows, and
+     the next test's chunk held none of them.
+   - **The rule:** every row has exactly 5 columns and a known object type; every chunk is named per item 3; the sequence
+     ends in `Done.` with item 3's counts. Anything else is a refusal by name, never a partial index.
+   - A cut inside a row's LAST field cannot be seen by these checks. None was observed up to 74 KB; the forced leg (a
+     chunk cut mid-row, expecting a refusal) stays.
