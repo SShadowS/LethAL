@@ -330,3 +330,34 @@ differ. Round 1 (`packages/runner/src/client-coverage.ts`, cd6d29816) is amended
       caller names bcdev-client" pins gain the quoted token `"client-fenced"`, allowed only in the files that must hold
       it (the mode type, the config parse and refusal, the store and explain mode lists, the backend's mode checks). No
       default, gate leg, itest or script may name it. Red-checked: the token in a file outside its list fails the pin.
+
+## Amendment 4 (2026-11-29, the Opus build review of rounds 1-2b, a measurement, and orchestrator rulings)
+Evidence: `/coord/handoff/PR-511/measurements.md` §"The coverage settings PERSIST". Overrides the text above where it differs.
+
+1. **The coverage settings persist across sessions (BLOCKING, measured).**
+   - `CCTrackingType` and `CCMap` are saved on the suite record (table 130451, fields 10 and 13). A fresh session read
+     3 and 2 after earlier runs set them.
+   - So **every op sets and reads back the settings it needs before `ready`**: 3/2/No when collecting, 0/0/No otherwise.
+     A mismatch refuses by name before any op exists. No op inherits another op's, or another tool's, settings.
+   - **This covers 479a's coverage-off path too, in this PR (ruling):** a user's own suite, or an earlier run, can leave
+     tracking on, and a coverage-off client run must not run with it. Red tests: a fake page that keeps state between ops
+     shows the off path setting and reading back 0/0; the coverage-on path 3/2.
+2. **The user's settings are restored (ruling).**
+   - Before LethAL's first client op, the run reads the suite's starting coverage values.
+   - After the last op, they are set back, in a finally-style path that also runs on a refused or failed run.
+   - A failed restore is reported in the run's output by name, never silent: LethAL does not leave a user's BC with
+     settings they did not set.
+   - Red tests: restore after a normal run; after a refused run; and a failed restore reported.
+3. **The route check reads the attribute from the AST (BLOCKING).** The event subscriber's publisher may be written
+   `Codeunit::"Test Runner - Mgt"`, `Codeunit::TestRunnerMgt`-style, or as the number `130454` (or `130452`), and the
+   event name quoted or not (if alc accepts it). The check reads the arguments from the parsed attribute, never a
+   regex over its text. Red test per form.
+4. **Pages, the outcome stated:** with Page objects line-less (amendment 3 item 4), every PROCEDURE (not trigger) mutant
+   in a page a test reached is scored `no-coverage` and flagged `unplaceable` (the flag reaches the report). Triggers take
+   fallback 1. A measured page trigger may lift this later. End-to-end tests: a page procedure mutant unplaceable; a page
+   trigger on fallback 1. Page rows count in `checkRunCoverageNotEmpty`.
+5. **Preflight order (ruling):** the route check (it needs only the test files) runs before `status()`. The OnRun check
+   needs the selected set, so its rule is "before any lease, publish or op", replacing amendment 2 item 8's "before any
+   server call".
+6. **Small ones:** the `nondebuggable-no-coverage` caveat is gated on a BC server with coverage on, not on headless
+   bcdev only; `client-mode-risks` also names that a dependency library's event subscribers are not scanned.
