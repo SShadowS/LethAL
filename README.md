@@ -784,7 +784,7 @@ Cost and recovery:
 | `--max-guards-per-batch <n>` | *(unbounded)* | Guards per published build. Publish cost scales with guard count, since BC recompiles server-side |
 | `--mutant-timeout-ms <n>` | `180000` | Floor for a mutant's time budget. On `al-runner-v3` the default is instead `max(60000, 20 × the largest green baseline test + 5000)` ms (R954). Applied as `max(2 × that test's baseline, floor)`. An explicit value **replaces** the floor rather than stacking with it. The default is deliberately generous: too low leaves the server stuck and blocks every mutant behind it, while too high only makes a genuine hang take longer to score `timeout-killed` |
 | `--baseline-timeout-ms <n>` | `120000` | How long one baseline test may run before LethAL stops it. Raise it for a test that is slow rather than hung. Past the request ceiling minus 30 s, a run warns (`baseline-timeout-over-ceiling`): a hosting gateway can then cut a hung test's call before LethAL can stop it, and the run quarantines |
-| `--resume` / `--resume-run <id>` | *(none)* | Continue an aborted run, reusing verdicts it already measured |
+| `--resume` / `--resume-run <id>` | *(none)* | Continue an aborted run, reusing verdicts it already measured. With `--progress-out`, give each segment a new path: a resume refuses a file that already holds events rather than truncate it (R1253) |
 | `--retry-stranded` | `false` | On resume, retry mutants that left the server stuck. Skipped by default: a mutant that never terminates blocks every mutant behind it |
 | `--no-kill-ledger` | off | bcdev only. Try each mutant's tests in one fixed order (narrowest first, then name), not killers-first. Saves the second walk of survivors, but a kill can take more tests. Verdicts may differ from the default in either direction, where a test's outcome depends on the tests run before it. `killingTest` and cost also move. A resume must use the same setting |
 | `--allow-large-run` | `false` | Run more than 1,000 mutation sites |
@@ -798,7 +798,7 @@ Environment and output:
 | `--config <path>` | `<project>/lethal.config.json` | Server, company, credentials, optional `envTool` section |
 | `--db <path>` | `<project>/lethal.sqlite` | Results database |
 | `--out <path>` | *(none)* | Write the JSON report here |
-| `--progress-out <path>` | *(none)* | Stream events to this file as NDJSON, one object per line, flushed as each arrives: a crash diagnostic and a structured feed for agents/CI. Verdict lines are provisional until `session-finished`: a later `batch-invalidated` event can supersede one already written |
+| `--progress-out <path>` | *(none)* | Stream events to this file as NDJSON, one object per line, flushed as each arrives: a crash diagnostic and a structured feed for agents/CI. Verdict lines are provisional until `session-finished`: a later `batch-invalidated` event can supersede one already written. One file holds one segment: a fresh run overwrites it, and a `--resume` refuses a file that already holds events (R1253) |
 | `--selector-id` / `--control-id` / `--table-id` | `79197` to `79199` | Override the injected object ids, e.g. when your `idRanges` exclude the defaults |
 | `--keep-env` / `--allow-expiring-env` | `false` | Env-tool session controls |
 
