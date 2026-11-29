@@ -271,3 +271,52 @@ LethAL Control 1.0.0.32. Every measurement records the instrumented build it ran
      ends in `Done.` with item 3's counts. Anything else is a refusal by name, never a partial index.
    - A cut inside a row's LAST field cannot be seen by these checks. None was observed up to 74 KB; the forced leg (a
      chunk cut mid-row, expecting a refusal) stays.
+
+## Amendment 3 (2026-11-29, the spec-adversary's review of amendment 2 and the round-2 plan; orchestrator rulings)
+Evidence: the review is in PR-511's session record (four BLOCKING, six advisory). Overrides the text above where they
+differ. Round 1 (`packages/runner/src/client-coverage.ts`, cd6d29816) is amended to match.
+
+1. **Coverage is collected ONLY when asked, by an explicit flag (BLOCKING).**
+   - The no-mutant confirmation makes the same call as a baseline (an empty mutant id). So collection is a
+     `collectCoverage` flag on the op request, never inferred from the mutant id.
+   - The confirmation and the reproduction never collect. Red test: the confirmation's request carries the flag off.
+2. **Coverage comes from its OWN baseline op (BLOCKING; ruling, option B).**
+   - Verdicts stay against 479a's coverage-OFF baseline, which every later op matches in conditions.
+   - Per covering codeunit, ONE more baseline op runs with coverage on. Its per-method page outcomes must equal the off
+     baseline's in every way: the same methods, the same order, the same pass or fail per method. Any difference refuses by
+     name, `client-coverage-interference`, so M5 is a check on every run, not a one-time measurement.
+   - M6 measures and reports the extra op's cost; it is not a gate.
+   - Red tests: matching outcomes pass; one flipped method refuses; one missing method refuses.
+3. **Routes outside a test's window, fail-closed until measured (BLOCKING).**
+   - The test runner's published events (codeunit 130454 "Test Runner - Mgt", read from BC 28's symbols):
+     `OnRunTestSuite`, `OnAfterRunTestSuite`, `OnBeforeCodeunitRun`, `OnAfterCodeunitRun`, `OnBeforeTestMethodRun`,
+     `OnAfterTestMethodRun`; codeunit 130452 publishes `OnGetTestMethods`.
+   - Only `OnBeforeTestMethodRun` is measured as seen (amendment 2 item 8). Until each other event is planted and measured,
+     a test-app subscriber to any of them refuses client coverage by name, `client-coverage-route-unmeasured`, naming the
+     subscriber and the event, before any server call.
+   - Child sessions (`StartSession`, `TaskScheduler`, page background tasks) under `CCTrackAllSessions` = No are named in
+     `client-mode-risks`.
+   - Each route is planted and measured as item 4 was; a route measured as seen lifts its refusal in a later amendment.
+4. **Page objects are line-less until measured (BLOCKING).** Client page rows have no headless reference for their line
+   frame, and R975 decides trigger mutants by line. So Page objects take fallback 1 (no line evidence) until a planted
+   page trigger is measured. Every object type not yet measured on both sides refuses (amendment 2 item 2), so round 1's
+   map is narrowed to the measured four: Table, Codeunit, TableExtension, ReportExtension.
+5. **Covering tests are every declared method of a covering codeunit** (they all run), so a kill is credited and a
+   survivor's note names all of them.
+6. **Baseline-red methods carry their coverage maps** (R140's index sees them), and table 2 is re-committed BY KEY,
+   including 479a amendment 7's 12 overrides, before the coverage-on run.
+7. **A download never blocks End.**
+   - The coverage op downloads after "All tests executed.", still on page 130455. A failed or over-cap download is
+     reported as its own named refusal AFTER End and the final Deactivate, never as an op in flight.
+   - The cap is the declared methods + 1.
+   - The stale-row check (clear, then one empty download) runs before Activate (479a amendment 3).
+8. **The witness (amendment 1 item 5a), refined:**
+   - a test method whose body holds no executable statement (in the parsed source) is exempt;
+   - body ranges are object-relative, as rows are, never raw file lines (a multi-object file differs);
+   - `client-coverage-empty` is checked per RUN, never per op.
+9. **Types outside the project:** a row of an unmeasured type refuses only when its object id is inside the target's or
+   the test app's id ranges. Rows of other apps' objects are dropped. The OnRun check throws on a selected codeunit it
+   cannot find in the parsed files.
+10. **Wiring, named:** `client-fenced` joins the checks that name `fenced` today: `indexArtifact`, `indexInstalled`, the
+    `opts.coverage === "fenced"` checks in `bcdev-backend.ts`, the `CoverageMode` type, the CLI's modes list, the store's
+    `parseCoverageMode`, and explain's `KNOWN_COVERAGE_MODES`.
