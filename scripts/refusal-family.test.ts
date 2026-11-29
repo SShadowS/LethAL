@@ -4265,6 +4265,17 @@ describe("PR-527: bcResultToTsv, the bcdev result as the join's BC tsv", () => {
     );
   });
 
+  // Red: map any other status (skipped, error, "") to a failure, as the old converter did.
+  test("a status other than passed or failed refuses by name", () => {
+    for (const s of ["skipped", "error", ""])
+      expect(() => bcResultToTsv(json([row(51001, "Cell", s)]))).toThrow(
+        `BC result 51001 has status "${s}", not passed or failed`,
+      );
+    expect(() => bcResultToTsv(json([row(51539, READ_TEST, "unknown")]))).toThrow(
+      `51539.${READ_TEST} has status "unknown"`,
+    );
+  });
+
   test("a result with no test rows, or no results array, refuses: empty is never a match", () => {
     expect(() => bcResultToTsv(json([row(51001, "", "passed")]))).toThrow("no test rows");
     expect(() => bcResultToTsv(json([]))).toThrow("no test rows");
@@ -4326,10 +4337,10 @@ describe("PR-527: the record-ops family", () => {
   const f = RECORD_OPS;
   const cellsText = (): string => f.cells.map(stmts523).join("\n");
   const byGroup = (g: string): string[] => f.cells.filter((c) => c.type === g).map((c) => c.method);
-  const CELLS = 109;
+  const CELLS = 112;
   // Formats in the cells, and in the whole app (the support code adds the ones in its triggers, subscribers and helpers)
-  const FORMATS_CELLS = 113;
-  const FORMATS_ALL = 139;
+  const FORMATS_CELLS = 111;
+  const FORMATS_ALL = 135;
 
   // Red: insert the family before transactions, or drop it from FAMILIES.
   test("last of FAMILIES (place 38, BC-check number 39): its BC-check id", () => {
@@ -4340,7 +4351,7 @@ describe("PR-527: the record-ops family", () => {
 
   // Red: drop a cell, reuse a type/method pair, move a support codeunit off the ids right after the last cell, reuse an object
   // id, or put an object id outside app.json's range.
-  test("109 cells with distinct names, 3 support codeunits right after them, 7 tables, ids in range", () => {
+  test("112 cells with distinct names, 3 support codeunits right after them, 7 tables, ids in range", () => {
     expect(new Set(f.cells.map((c) => `${c.type}/${c.method}`)).size).toBe(CELLS);
     check523Ids(f, CELLS, 3);
     const al = emitApp(f)["src/Cells.al"] ?? "";
@@ -4373,12 +4384,12 @@ describe("PR-527: the record-ops family", () => {
       Xfer: 8,
       Fgrp: 13,
       Order: 9,
-      Nav: 15,
+      Nav: 14,
       Count: 3,
-      Flow: 9,
-      Ref: 18,
-      Reset: 9,
-      XRec: 7,
+      Flow: 7,
+      Ref: 20,
+      Reset: 11,
+      XRec: 9,
     });
   });
 
@@ -4500,6 +4511,7 @@ describe("PR-527: the record-ops family", () => {
       "trigger OnValidate()",
       "'OnAfterModifyEvent'",
       "'OnAfterRenameEvent'",
+      "'OnAfterValidateEvent'",
       "xRec.Qty",
       "KRef := RecRef.KeyIndex(I);",
       "KRef.FieldCount()",
@@ -4525,7 +4537,6 @@ describe("PR-527: the record-ops family", () => {
       "Row.SetCurrentKey(Grp, Qty);",
       "Row.Ascending(false);",
       "Row.Next(1)",
-      "Row.Find('-')",
       "Row.Find('+')",
       "Row.Find('>')",
       "Row.Find('<')",
@@ -4539,6 +4550,9 @@ describe("PR-527: the record-ops family", () => {
       "RecRef.CurrentKeyIndex(2)",
       "RecRef.Duplicate()",
       "RecRef2.Copy(RecRef);",
+      'RecRef2.Open(Database::"RO Row");',
+      "Row.MarkedOnly(true);",
+      "Row.Mark(true);",
       "RecRef.GetTable(Row);",
       "RecRef.SetTable(Other);",
       "RecordId()",
@@ -4584,7 +4598,7 @@ describe("PR-527: the record-ops family", () => {
     ].map((m) => m[0]);
   test("no trigger or subscriber writes, and nothing in the family tries, runs or commits", () => {
     const bodies = triggerBodies(f.support);
-    expect(bodies.length).toBe(10);
+    expect(bodies.length).toBe(11);
     for (const b of bodies) expect({ b, writes: WRITE_IN.test(b) }).toEqual({ b, writes: false });
     expect(
       WRITE_IN.test(
@@ -4615,6 +4629,62 @@ describe("PR-527: the record-ops family", () => {
     expect(stmts523(f.cells.find((c) => c.method === "ToExisting") ?? { call: "" })).toContain(
       "asserterror begin Par.Rename(",
     );
+  });
+
+  // What the trigger and the subscriber COUNT must be what the cells READ: a writer that tags 'true' and a reader that asks for '1'
+  // answers 0 everywhere and measures nothing. Red: change a tag on either side.
+  const tags = (
+    support: string,
+    cells: string,
+  ): {
+    writtenHits: string[];
+    readHits: string[];
+    writtenNotes: string[];
+    readNotes: string[];
+  } => {
+    const sub = /procedure HitSub\([\s\S]*?\n {4}end;/.exec(support)?.[0] ?? "";
+    const suffixes = [...sub.matchAll(/Hit\('S:' \+ Kind \+ ':(\w+)'\)/g)].map((m) => m[1] ?? "");
+    const kinds = [...support.matchAll(/State\.HitSub\('(\w+)', RunTrigger\)/g)].map(
+      (m) => m[1] ?? "",
+    );
+    const all = (re: RegExp, text: string): string[] =>
+      [...new Set([...text.matchAll(re)].map((m) => m[1] ?? ""))].sort();
+    return {
+      writtenHits: [
+        ...kinds.flatMap((k) => suffixes.map((s) => `S:${k}:${s}`)),
+        ...all(/State\.Hit\('(T:\w+)'\)/g, support),
+      ].sort(),
+      readHits: all(/State\.Count\('([\w:]+)'\)/g, cells),
+      writtenNotes: all(/State\.Note\('([\w:]+)'/g, support),
+      readNotes: all(/State\.NoteOf\('([\w:]+)'\)/g, cells),
+    };
+  };
+  test("the tags the trigger and subscribers write are exactly the tags the cells read", () => {
+    const t = tags(f.support, cellsText());
+    expect(t.readHits.length).toBe(12);
+    expect(t.readHits).toEqual(t.writtenHits);
+    expect(t.readNotes.length).toBe(8);
+    expect(t.readNotes).toEqual(t.writtenNotes);
+  });
+
+  test("planted copy: a writer tag that differs from the reader's, on either side, is caught", () => {
+    const ok = tags(f.support, cellsText());
+    expect(ok.readHits).toEqual(ok.writtenHits);
+    const writer = tags(f.support.replace("':1'", "':true'"), cellsText());
+    expect(writer.readHits).not.toEqual(writer.writtenHits);
+    const reader = tags(f.support, cellsText().replaceAll("S:mod:1", "S:mod:true"));
+    expect(reader.readHits).not.toEqual(reader.writtenHits);
+    const note = tags(f.support.replace("Note('S:val'", "Note('S:value'"), cellsText());
+    expect(note.readNotes).not.toEqual(note.writtenNotes);
+  });
+
+  // SetCurrentKey(Grp) must have ties ON THE KEY: a key on Grp alone, so BC orders them by the primary key, and the cell pair
+  // Grp / Grp,Qty answers differently. Red: drop the key.
+  test("the table has a key on Grp alone, ahead of (Grp, Qty), so SetCurrentKey(Grp) has ties", () => {
+    const keysBlock = /keys\s*\{[\s\S]*?\n {4}\}/.exec(f.support)?.[0] ?? "";
+    const names = [...keysBlock.matchAll(/key\((\w+); ([^)]*)\)/g)].map((m) => `${m[1]}:${m[2]}`);
+    expect(names).toEqual(['PK:"Key"', "ByGrpOnly:Grp", "ByGrp:Grp, Qty", "ByName:Name"]);
+    expect(keysBlock.replace("key(ByGrpOnly; Grp) { }", "")).not.toContain("ByGrpOnly");
   });
 
   // Ties on a key are answered in the full-key order: the tie cells never claim an order of their own, they list through H.Keys.
@@ -4677,6 +4747,20 @@ describe("PR-527: the record-ops family", () => {
     );
     expect(at("XRec.Modify").replace("Modify(true)", "Modify(false)")).toBe(at("XRec.ModifyFalse"));
     expect(at("Order.RangeA").replace("'A'", "'B'")).toBe(at("Order.RangeB"));
+    expect(at("Reset.ResetMarks").replace("Row.Reset();\n", "")).toBe(at("Reset.KeepMarks"));
+    expect(at("XRec.SubValidate").replace("Row.Validate(Qty, 9);", "Row.Qty := 9;")).toBe(
+      at("XRec.SubNoValidate"),
+    );
+    expect(
+      at("Ref.CopyOpenFiltered").replace("FldRef := RecRef.Field(4);\nFldRef.SetRange('A');\n", ""),
+    ).toBe(at("Ref.CopyOpenNoFilter"));
+    expect(at("Fgrp.CopyFiltersTwoGroups").replace("Src.SetRange(Qty, 15, 45);\n", "")).toBe(
+      at("Fgrp.CopyFiltersCarries"),
+    );
+    // the AND and the OR use the same two filters, and they meet in one row
+    expect(
+      at("Fgrp.CrossOr").replace("Row.FilterGroup(-1);\n", "").replace("Row.FilterGroup(0);\n", ""),
+    ).toBe(at("Fgrp.CrossAnd"));
     expect(at("Nav.NextFilt1").replace("1,", "2,")).toBe(at("Nav.NextFilt2"));
   });
 });
