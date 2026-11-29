@@ -42,10 +42,12 @@
 # no later waiter and no plain caller is admitted before it: the held slots drain until it fits. A job
 # that can never fit (its peak plus the reserve over memory.max) is failed by the guard (exit 2), so
 # it never holds the head.
-# R1259 (PR-522): a starved head is still passed by a waiter that cannot delay it: the guard (LETHAL_HEAVY_PASS) admits
-# it only when the passers still held (slots whose class file is younger than the head's starvation), plus it, plus the
-# head's peak (read from the head's ticket, `<class> <peak>`), plus the reserve fit under memory.max. An empty ticket (an
-# older script's) or no memory.max: nothing passes. Each try is logged as `pass` or `pass-refuse`.
+# R1259 (PR-522): a starved head is still passed by a waiter that cannot delay it. First a dry guard (slot 0, no slot
+# taken), then the real try; the guard (LETHAL_HEAVY_PASS) admits it only when the memory used outside the held slots,
+# plus the passers' FULL declared peaks (slots whose class file is younger than the head's starvation), plus it, plus
+# the head's peak (read from the head's ticket, `<class> <peak>`), plus the reserve fit under memory.max. An empty
+# ticket (an older script's), no memory.max, or a held slot with no fresh RSS reading: nothing passes. A real try is
+# logged as `pass` or `pass-refuse`; a dry check logs nothing.
 #
 # Exit code: the command's; 75 when all slots are held, the guard refused or a waiter queues (retry
 # later); 2 for a bad class, a bad lock folder or a flock failure (retrying never helps).
@@ -54,6 +56,8 @@
 # PR-73: a running job's declared peak can be LOWERED (never raised, never under its measured tree plus a
 # margin) by its holder: `bun scripts/heavy-slot-lower.ts <slot> <holder pid> <GiB>`. Never edit a lock file by hand.
 set -u
+# R1259: the pass request is this script's own, per try; an inherited one must never put a caller into pass mode.
+unset LETHAL_HEAVY_PASS
 wait=0
 if [ "${1:-}" = "--wait" ]; then
   wait=1
@@ -254,7 +258,10 @@ while :; do
     [ -n "$hp" ] || hp=-
     since=$(($(stat -c %Y "$qdir/$h.refused" 2>/dev/null || echo 0) + starve))
     export LETHAL_HEAVY_PASS="$((10#${h%%.*})) $hp $since"
-    try_once "$@"
+    # Dry first (slot 0: no slot taken, so a refused attempt never counts against the head), then the real try.
+    if flock "$dir/heavy-guard.lock" "${BUN:-bun}" "$(dirname "$0")/heavy-slot-guard.ts" "$dir" 0 "$cls" "$peak" 2>/dev/null; then
+      try_once "$@"
+    fi
     unset LETHAL_HEAVY_PASS
   fi
   sleep "$poll"

@@ -154,8 +154,16 @@ function logEvent(
 if (import.meta.main) {
   const [dir, slotArg, cls, peakArg] = process.argv.slice(2);
   const mine = Number(slotArg);
-  if (dir === undefined || !SLOTS.some((s) => s === mine) || (cls !== "baseapp" && cls !== "other"))
-    throw new Error("usage: heavy-slot-guard.ts <lockDir> <slot> <baseapp|other> [peakGiB]");
+  // R1259 (PR-522): slot 0 is a DRY pass check (no slot taken, nothing logged or marked), only past a starved head.
+  const dry = slotArg === "0";
+  if (
+    dir === undefined ||
+    (!dry && !SLOTS.some((s) => s === mine)) ||
+    (cls !== "baseapp" && cls !== "other")
+  )
+    throw new Error("usage: heavy-slot-guard.ts <lockDir> <slot|0> <baseapp|other> [peakGiB]");
+  if (dry && process.env.LETHAL_HEAVY_PASS === undefined)
+    throw new Error("heavy-slot-guard: slot 0 (a dry pass check) needs LETHAL_HEAVY_PASS");
   const peak = peakArg === undefined ? DEFAULT_PEAK_GIB[cls] : Number(peakArg);
   if (!(peak > 0)) throw new Error(`heavy-slot-guard: bad peak ${peakArg}`);
   const psFile = process.env.LETHAL_HEAVY_PS_FILE;
@@ -163,10 +171,63 @@ if (import.meta.main) {
     psFile !== undefined
       ? readFileSync(psFile, "utf8")
       : Bun.spawnSync(["ps", "-eo", "pid,ppid,pgid,args"], { stdout: "pipe" }).stdout.toString();
-  const { heldPeaks, smallHeld, held, pids, slots, procs } = heldInputs(dir, process.pid, ps, mine);
+  const { heldPeaks, smallHeld, held, pids, slots, procs } = heldInputs(
+    dir,
+    process.pid,
+    ps,
+    dry ? undefined : mine,
+  );
   const sample = readContainerMemory();
   const m = memoryVerdict(sample, heldPeaks, peak, MEMORY_RESERVE_GIB, smallHeld);
   console.error(m.message);
+  // R1259 (PR-522): heavy-slot.sh asks to pass a STARVED head ("<seq> <head peak or -> <starved since, epoch s>").
+  const pass = process.env.LETHAL_HEAVY_PASS;
+  const p =
+    pass === undefined
+      ? undefined
+      : (() => {
+          const [seq = "?", headPeakRaw = "-", sinceRaw = ""] = pass.split(" ");
+          const since = Number(sinceRaw);
+          // A passer: a held slot whose class file was written after the head starved. An unreadable time counts it.
+          const passSlots = held.map((s, i) => {
+            let at: number;
+            try {
+              at = statSync(join(dir, `heavy.${s}.class`)).mtimeMs / 1000;
+            } catch {
+              at = Number.POSITIVE_INFINITY;
+            }
+            return {
+              declaredGiB: slots[i]?.peakGiB ?? Math.max(...Object.values(DEFAULT_PEAK_GIB)),
+              rssGiB: readSlotRssGiB(dir, s),
+              passer: !Number.isFinite(since) || at >= since,
+            };
+          });
+          const v = passVerdict(
+            m.off === true ? undefined : sample,
+            passSlots,
+            peak,
+            headPeakRaw === "-" ? undefined : Number(headPeakRaw),
+            seq,
+          );
+          return { ...v, seq };
+        })();
+  if (p !== undefined) console.error(p.message);
+  if (dry)
+    process.exit(m.never === true ? 2 : m.refuse || p?.refuse === true ? HEAVY_GUARD_EXIT : 0);
+  // A pass refused: no memory event, no small mark, no small-admit line (it is not an admission).
+  if (p?.refuse === true && m.never !== true && !m.refuse) {
+    logEvent(
+      dir,
+      "pass-refuse",
+      mine,
+      cls,
+      peak,
+      sample,
+      heldPeaks,
+      `heavy.${mine} past ticket ${p.seq}`,
+    );
+    process.exit(HEAVY_GUARD_EXIT);
+  }
   if (m.off !== true)
     logEvent(
       dir,
@@ -184,41 +245,8 @@ if (import.meta.main) {
   // R991: a job that can never fit fails by name (exit 2: retrying never helps), so a --wait ticket
   // never waits for it, and never holds the queue's head for it.
   if (m.never === true) process.exit(2);
-  // R1259 (PR-522): heavy-slot.sh asks to pass a STARVED head ("<seq> <head peak or -> <starved since, epoch s>").
-  const pass = process.env.LETHAL_HEAVY_PASS;
-  if (pass !== undefined && !m.refuse) {
-    const [seq = "?", headPeakRaw = "-", sinceRaw = ""] = pass.split(" ");
-    const headPeak = headPeakRaw === "-" ? undefined : Number(headPeakRaw);
-    const since = Number(sinceRaw);
-    // A passer: a held slot whose class file was written after the head starved. An unreadable time counts it.
-    const passerPeaks = held.flatMap((s, i) => {
-      let at: number;
-      try {
-        at = statSync(join(dir, `heavy.${s}.class`)).mtimeMs / 1000;
-      } catch {
-        at = Number.POSITIVE_INFINITY;
-      }
-      return !Number.isFinite(since) || at >= since ? [heldPeaks[i] ?? 0] : [];
-    });
-    const p = passVerdict(
-      m.off === true ? undefined : sample?.maxBytes,
-      passerPeaks,
-      peak,
-      headPeak,
-      seq,
-    );
-    console.error(p.message);
-    logEvent(
-      dir,
-      p.refuse ? "pass-refuse" : "pass",
-      mine,
-      cls,
-      peak,
-      sample,
-      heldPeaks,
-      `heavy.${mine} past ticket ${seq}`,
-    );
-    if (p.refuse) process.exit(HEAVY_GUARD_EXIT);
+  if (p !== undefined && !m.refuse) {
+    logEvent(dir, "pass", mine, cls, peak, sample, heldPeaks, `heavy.${mine} past ticket ${p.seq}`);
     process.exit(0);
   }
   if (m.off !== true) process.exit(m.refuse ? HEAVY_GUARD_EXIT : 0);

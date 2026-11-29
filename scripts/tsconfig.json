@@ -87,6 +87,7 @@
     "measure-testpage-exclusive.ts",
     "pr60-gate-memory.test.ts",
     "pr425-heavy-events.test.ts",
+    "pr522-heavy-pass.test.ts",
     "probe-5cb1.ts",
     "probe-grammar-corpus.ts",
     "probe-grammar-crosscheck.ts",
