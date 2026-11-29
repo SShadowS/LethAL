@@ -106,6 +106,33 @@ export interface Family {
    * marked `depends: "locale"` (those follow the session's language and region).
    */
   readonly cultureData?: "all";
+  /**
+   * PR-524: pairs of cells (`contrastKey`: `type.method`) that differ only in their input, so their answers MUST differ. A pair
+   * whose two answers are equal measured nothing (the feature was not seen): `vacuousPairs` reports it as VACUOUS, on the
+   * al-runner run and on each side of `--join`, and it is never counted as a measurement.
+   */
+  readonly contrast?: readonly (readonly [string, string])[];
+}
+
+/** PR-524: a cell's name in a contrast pair. */
+export const contrastKey = (c: Cell): string => `${c.type}.${c.method}`;
+
+/**
+ * PR-524: the `VACUOUS: <a> = <b>` line of every contrast pair whose two answers are equal. `answers[i]` is cell i's answer
+ * (outcome and message). A pair naming a cell the family lacks, or too few answers, is an error, never an empty result.
+ */
+export function vacuousPairs(f: Family, answers: readonly string[]): string[] {
+  if (answers.length !== f.cells.length)
+    throw new Error(
+      `refusal-family: ${answers.length} answers for the ${f.cells.length} cells of ${f.name}`,
+    );
+  const at = new Map(f.cells.map((c, i) => [contrastKey(c), i] as const));
+  return (f.contrast ?? []).flatMap(([a, b]) => {
+    const [i, j] = [at.get(a), at.get(b)];
+    if (i === undefined || j === undefined)
+      throw new Error(`refusal-family: contrast pair ${a} / ${b} names a cell ${f.name} lacks`);
+    return answers[i] === answers[j] ? [`VACUOUS: ${a} = ${b}`] : [];
+  });
 }
 
 /**
@@ -11490,6 +11517,1470 @@ codeunit ${RI_HELPER} "RI Helper"
   cells: RI_CELLS,
 };
 
+/**
+ * PR-524: events-binding, the generated BC differential over events and their binding (pre-commitment
+ * docs/superpowers/specs/2026-11-29-pr524-events-interfaces-differentials.md). Invented AL: one table with triggers, a
+ * publisher codeunit, static, Manual, SingleInstance and Isolated subscribers, and a SingleInstance log every subscriber writes
+ * to. The log's `Mode` (set by the cell) tells a subscriber what to do, so two cells can differ in that input alone (see
+ * `contrast`). Each cell that touches the table uses ONE key range of 100 (`ebKey`), reads only it, and never DeleteAlls a real
+ * table; rows roll back with the test. Numbers go through Format(x, 0, 9). Where BC fixes no subscriber order, the answer
+ * is recorded as observed and the cell's name says so (`ObservedOrder`); the other cells ask only which subscribers ran.
+ * Cell i is codeunit BASE_ID + 1 + i; the table is 51000; the support codeunits follow the last cell (`extraIds`).
+ */
+let ebNext = 0;
+/** A fresh key range of 100 for one cell. */
+const ebKey = (): number => {
+  ebNext += 1;
+  return 1000 + ebNext * 100;
+};
+const EB_VARS = [
+  'Log: Codeunit "EB Log";',
+  'Pub: Codeunit "EB Pub";',
+  'H: Codeunit "EB Helper";',
+  'M1: Codeunit "EB Manual Sub";',
+  'M2: Codeunit "EB Manual Sub";',
+  'SingleSub: Codeunit "EB Single Sub";',
+  'PlainSub: Codeunit "EB Plain Sub";',
+  'Item: Record "EB Item";',
+  'Tmp: Record "EB Item" temporary;',
+  "R: Boolean;",
+  "N: Integer;",
+  "N2: Integer;",
+  "T: Text;",
+];
+const eb = (type: string, method: string, setup: string[], expr: string): Cell => ({
+  type,
+  method,
+  state: "eb",
+  vars: EB_VARS,
+  setup,
+  call: `Error('V:[%1]', ${expr});`,
+});
+const EB_LOG = "Log.Get()";
+const ebRows = (k: number): string => `Format(H.RowCount(${k}, ${k + 99}), 0, 9)`;
+const EB_CELLS: readonly Cell[] = (() => {
+  const cells: Cell[] = [];
+  const add = (c: Cell): void => {
+    cells.push(c);
+  };
+  // --- raise: integration and business events, with and without a subscriber ---
+  add(
+    eb(
+      "Raise",
+      "IntegrationNoSub",
+      ["Log.Reset('');"],
+      `Format(Pub.RaiseNoSub(), 0, 9) + '|' + ${EB_LOG}`,
+    ),
+  );
+  add(
+    eb(
+      "Raise",
+      "IntegrationSub",
+      ["Log.Reset('');"],
+      `Format(Pub.RaiseCounted(), 0, 9) + '|' + ${EB_LOG}`,
+    ),
+  );
+  add(
+    eb(
+      "Raise",
+      "BusinessNoSub",
+      ["Log.Reset('');"],
+      `Format(Pub.RaiseBizNoSub(), 0, 9) + '|' + ${EB_LOG}`,
+    ),
+  );
+  add(
+    eb(
+      "Raise",
+      "BusinessSub",
+      ["Log.Reset('');"],
+      `Format(Pub.RaiseBiz(), 0, 9) + '|' + ${EB_LOG}`,
+    ),
+  );
+  add(
+    eb(
+      "Raise",
+      "SenderTagA",
+      ["Log.Reset('');", "Pub.SetTag('ta');", "N := Pub.RaiseSender();"],
+      EB_LOG,
+    ),
+  );
+  add(
+    eb(
+      "Raise",
+      "SenderTagB",
+      ["Log.Reset('');", "Pub.SetTag('tb');", "N := Pub.RaiseSender();"],
+      EB_LOG,
+    ),
+  );
+  // --- table triggers: OnBefore/OnAfter events and the table trigger, RunTrigger true and false, real and temporary ---
+  const ins = (method: string, stmt: string): void => {
+    const k = ebKey();
+    add(
+      eb(
+        "Trig",
+        method,
+        ["Log.Reset('');", `Item."Key" := ${k + 1};`, stmt],
+        `${EB_LOG} + '|' + ${ebRows(k)}`,
+      ),
+    );
+  };
+  ins("InsertTrue", "Item.Insert(true);");
+  ins("InsertFalse", "Item.Insert(false);");
+  ins("InsertDefault", "Item.Insert();");
+  const mod = (method: string, flag: string): void => {
+    const k = ebKey();
+    add(
+      eb(
+        "Trig",
+        method,
+        [
+          "Log.Reset('');",
+          `H.SeedRow(${k + 1});`,
+          "Log.Clear();",
+          `Item.Get(${k + 1});`,
+          "Item.Qty := 5;",
+          `Item.Modify(${flag});`,
+        ],
+        EB_LOG,
+      ),
+    );
+  };
+  mod("ModifyTrue", "true");
+  mod("ModifyFalse", "false");
+  const del = (method: string, flag: string): void => {
+    const k = ebKey();
+    add(
+      eb(
+        "Trig",
+        method,
+        [
+          "Log.Reset('');",
+          `H.SeedRow(${k + 1});`,
+          "Log.Clear();",
+          `Item.Get(${k + 1});`,
+          `Item.Delete(${flag});`,
+        ],
+        `${EB_LOG} + '|' + ${ebRows(k)}`,
+      ),
+    );
+  };
+  del("DeleteTrue", "true");
+  del("DeleteFalse", "false");
+  {
+    const k = ebKey();
+    add(
+      eb(
+        "Trig",
+        "ValidateCall",
+        ["Log.Reset('');", `Item."Key" := ${k + 1};`, "Item.Validate(Qty, 5);"],
+        `${EB_LOG} + '|' + Format(Item.Qty, 0, 9)`,
+      ),
+    );
+  }
+  {
+    const k = ebKey();
+    add(
+      eb(
+        "Trig",
+        "ValidateAssign",
+        ["Log.Reset('');", `Item."Key" := ${k + 1};`, "Item.Qty := 5;"],
+        `${EB_LOG} + '|' + Format(Item.Qty, 0, 9)`,
+      ),
+    );
+  }
+  const tmpIns = (method: string, flag: string): void => {
+    const k = ebKey();
+    add(
+      eb(
+        "Trig",
+        method,
+        ["Log.Reset('');", `Tmp."Key" := ${k + 1};`, `Tmp.Insert(${flag});`],
+        `${EB_LOG} + '|' + ${ebRows(k)}`,
+      ),
+    );
+  };
+  tmpIns("TempInsertTrue", "true");
+  tmpIns("TempInsertFalse", "false");
+  {
+    const k = ebKey();
+    add(
+      eb(
+        "Trig",
+        "TempModifyTrue",
+        [
+          "Log.Reset('');",
+          `Tmp."Key" := ${k + 1};`,
+          "Tmp.Insert(false);",
+          "Log.Clear();",
+          "Tmp.Qty := 5;",
+          "Tmp.Modify(true);",
+        ],
+        `${EB_LOG} + '|' + ${ebRows(k)}`,
+      ),
+    );
+  }
+  {
+    const k = ebKey();
+    add(
+      eb(
+        "Trig",
+        "InsertDuplicate",
+        [
+          "Log.Reset('');",
+          `H.SeedRow(${k + 1});`,
+          "Log.Clear();",
+          `Item."Key" := ${k + 1};`,
+          "R := H.TryInsert(Item);",
+        ],
+        `Format(R, 0, 9) + '|' + GetLastErrorCode() + '|' + ${EB_LOG} + '|' + ${ebRows(k)}`,
+      ),
+    );
+  }
+  // --- order: several subscribers to one event ---
+  add(eb("Order", "ObservedOrder", ["Log.Reset('');"], "Pub.RaiseMany()"));
+  add(eb("Order", "AllRun", ["Log.Reset('');"], "H.Members(Pub.RaiseMany())"));
+  add(eb("Order", "BSkips", ["Log.Reset('skipB');"], "H.Members(Pub.RaiseMany())"));
+  add(eb("Order", "SameCodeunitObservedOrder", ["Log.Reset('');"], "Pub.RaisePair()"));
+  // --- manual binding ---
+  add(
+    eb(
+      "Man",
+      "NotBound",
+      ["Log.Reset('');"],
+      `Format(Pub.RaiseManual(), 0, 9) + '|' + ${EB_LOG} + '|' + Format(M1.Hits(), 0, 9)`,
+    ),
+  );
+  add(
+    eb(
+      "Man",
+      "Bound",
+      ["Log.Reset('');", "BindSubscription(M1);"],
+      `Format(Pub.RaiseManual(), 0, 9) + '|' + ${EB_LOG} + '|' + Format(M1.Hits(), 0, 9)`,
+    ),
+  );
+  add(
+    eb(
+      "Man",
+      "BindTwiceSameInstance",
+      ["Log.Reset('');", "BindSubscription(M1);", "R := H.TryBind(M1);", "N := Pub.RaiseManual();"],
+      `Format(R, 0, 9) + '|' + Format(N, 0, 9) + '|' + ${EB_LOG} + '|' + Format(M1.Hits(), 0, 9)`,
+    ),
+  );
+  add(
+    eb(
+      "Man",
+      "BindTwoInstances",
+      ["Log.Reset('');", "BindSubscription(M1);", "BindSubscription(M2);"],
+      `Format(Pub.RaiseManual(), 0, 9) + '|' + ${EB_LOG} + '|' + Format(M1.Hits(), 0, 9) + Format(M2.Hits(), 0, 9)`,
+    ),
+  );
+  add(
+    eb(
+      "Man",
+      "UnbindUnbound",
+      ["Log.Reset('');", "R := H.TryUnbind(M1);"],
+      "Format(R, 0, 9) + '|' + GetLastErrorCode()",
+    ),
+  );
+  add(
+    eb(
+      "Man",
+      "UnbindAfterBind",
+      ["Log.Reset('');", "BindSubscription(M1);", "UnbindSubscription(M1);"],
+      `Format(Pub.RaiseManual(), 0, 9) + '|' + ${EB_LOG} + '|' + Format(M1.Hits(), 0, 9)`,
+    ),
+  );
+  add(
+    eb(
+      "Man",
+      "ScopeEndsLocal",
+      ["Log.Reset('');", "H.BindLocal();"],
+      `Format(Pub.RaiseManual(), 0, 9) + '|' + ${EB_LOG}`,
+    ),
+  );
+  add(
+    eb(
+      "Man",
+      "ScopeCallerVar",
+      ["Log.Reset('');", "H.BindInto(M1);"],
+      `Format(Pub.RaiseManual(), 0, 9) + '|' + ${EB_LOG}`,
+    ),
+  );
+  add(
+    eb(
+      "Man",
+      "ObservedOrderStaticAndManual",
+      ["Log.Reset('');", "BindSubscription(M1);"],
+      "Pub.RaiseManualTrail()",
+    ),
+  );
+  for (const [method, bind] of [
+    ["TableUnbound", []],
+    ["TableBound", ["BindSubscription(M1);"]],
+  ] as const) {
+    const k = ebKey();
+    add(
+      eb(
+        "Man",
+        method,
+        ["Log.Reset('');", ...bind, `Item."Key" := ${k + 1};`, "Item.Insert(true);"],
+        EB_LOG,
+      ),
+    );
+  }
+  // --- errors: a subscriber that errors, and an Isolated event ---
+  add(
+    eb(
+      "Err",
+      "TryErrorInA",
+      ["Log.Reset('errA');", "R := H.TryFail();"],
+      `Format(R, 0, 9) + '|' + GetLastErrorText() + '|' + ${EB_LOG}`,
+    ),
+  );
+  add(
+    eb(
+      "Err",
+      "TryErrorInB",
+      ["Log.Reset('errB');", "R := H.TryFail();"],
+      `Format(R, 0, 9) + '|' + GetLastErrorText() + '|' + ${EB_LOG}`,
+    ),
+  );
+  add(
+    eb(
+      "Err",
+      "TryNoError",
+      ["Log.Reset('');", "R := H.TryFail();"],
+      `Format(R, 0, 9) + '|' + GetLastErrorText() + '|' + ${EB_LOG}`,
+    ),
+  );
+  add(eb("Err", "ErrorPropagates", ["Log.Reset('errA');", "Pub.RaiseFail();"], "'not reached'"));
+  const iso = (method: string, mode: string, call: string): void => {
+    const k = ebKey();
+    add(
+      eb(
+        "Err",
+        method,
+        [`Log.Reset('${mode}');`, `Log.SetKey(${k + 1});`, `R := ${call};`],
+        `Format(R, 0, 9) + '|' + ${EB_LOG} + '|' + ${ebRows(k)}`,
+      ),
+    );
+  };
+  iso("IsolatedError", "error", "H.TryIso()");
+  iso("IsolatedOk", "", "H.TryIso()");
+  iso("NonIsolatedError", "error", "H.TryNonIso()");
+  for (const [method, mode] of [
+    ["TableSubErrorInsert", "errAI"],
+    ["TableSubOkInsert", ""],
+  ] as const) {
+    const k = ebKey();
+    add(
+      eb(
+        "Err",
+        method,
+        [`Log.Reset('${mode}');`, `Item."Key" := ${k + 1};`, "R := H.TryInsert(Item);"],
+        `Format(R, 0, 9) + '|' + ${EB_LOG} + '|' + ${ebRows(k)}`,
+      ),
+    );
+  }
+  // --- IsHandled and var parameters ---
+  add(
+    eb(
+      "Hnd",
+      "HandledSet",
+      ["Log.Reset('handled');"],
+      `Format(Pub.Compute(), 0, 9) + '|' + ${EB_LOG}`,
+    ),
+  );
+  add(eb("Hnd", "HandledNot", ["Log.Reset('');"], `Format(Pub.Compute(), 0, 9) + '|' + ${EB_LOG}`));
+  add(eb("Hnd", "BumpOn", ["Log.Reset('bump');"], `Format(Pub.Compute(), 0, 9) + '|' + ${EB_LOG}`));
+  add(
+    eb("Hnd", "BumpOff", ["Log.Reset('other');"], `Format(Pub.Compute(), 0, 9) + '|' + ${EB_LOG}`),
+  );
+  for (const [method, mode] of [
+    ["RecChanged", "mutate"],
+    ["RecUnchanged", ""],
+  ] as const) {
+    const k = ebKey();
+    add(
+      eb(
+        "Hnd",
+        method,
+        [
+          `Log.Reset('${mode}');`,
+          `Item."Key" := ${k + 1};`,
+          "Item.Note := 'orig';",
+          "Item.Insert(true);",
+        ],
+        `Item.Note + '|' + H.Note(${k + 1})`,
+      ),
+    );
+  }
+  // --- SingleInstance ---
+  add(
+    eb(
+      "Single",
+      "SingleTwoRaises",
+      ["SingleSub.Reset();", "N := Pub.RaiseSingle();", "N2 := Pub.RaiseSingle();"],
+      "Format(N, 0, 9) + '|' + Format(N2, 0, 9)",
+    ),
+  );
+  add(
+    eb(
+      "Single",
+      "PlainTwoRaises",
+      ["N := Pub.RaisePlain();", "N2 := Pub.RaisePlain();"],
+      "Format(N, 0, 9) + '|' + Format(N2, 0, 9)",
+    ),
+  );
+  add(
+    eb(
+      "Single",
+      "SingleStateInTest",
+      ["SingleSub.Reset();", "N := Pub.RaiseSingle();", "N := Pub.RaiseSingle();"],
+      "Format(SingleSub.Count(), 0, 9)",
+    ),
+  );
+  add(
+    eb(
+      "Single",
+      "PlainStateInTest",
+      ["N := Pub.RaisePlain();", "N := Pub.RaisePlain();"],
+      "Format(PlainSub.Count(), 0, 9)",
+    ),
+  );
+  return cells;
+})();
+/** The support codeunits, in id order after the last cell. */
+const EB_CU = [
+  "EB Log",
+  "EB Pub",
+  "EB Sub A",
+  "EB Sub B",
+  "EB Sub C",
+  "EB Table Sub",
+  "EB Manual Sub",
+  "EB Single Sub",
+  "EB Plain Sub",
+  "EB Iso Sub",
+  "EB Helper",
+] as const;
+const ebCu = (name: (typeof EB_CU)[number]): string =>
+  `codeunit ${51000 + 1 + EB_CELLS.length + EB_CU.indexOf(name)} "${name}"`;
+const ebSub = (publisher: string, event: string, sig: string, body: string[]): string =>
+  `    [EventSubscriber(ObjectType::Codeunit, Codeunit::"${publisher}", '${event}', '', false, false)]
+    local procedure ${event}(${sig})
+    begin
+${body.map((b) => `        ${b}`).join("\n")}
+    end;
+`;
+const ebPub = (event: string, attr: string): string =>
+  `    [${attr}]
+    procedure ${event}
+    begin
+    end;
+`;
+export const EVENTS_BINDING: Family = {
+  name: "events-binding",
+  issue: "",
+  known: [],
+  testPermissions: "Disabled",
+  extraIds: EB_CU.length,
+  contrast: [
+    ["Raise.IntegrationNoSub", "Raise.IntegrationSub"],
+    ["Raise.BusinessNoSub", "Raise.BusinessSub"],
+    ["Raise.SenderTagA", "Raise.SenderTagB"],
+    ["Trig.InsertTrue", "Trig.InsertFalse"],
+    ["Trig.ModifyTrue", "Trig.ModifyFalse"],
+    ["Trig.DeleteTrue", "Trig.DeleteFalse"],
+    ["Trig.ValidateCall", "Trig.ValidateAssign"],
+    ["Trig.TempInsertTrue", "Trig.TempInsertFalse"],
+    ["Order.AllRun", "Order.BSkips"],
+    ["Man.NotBound", "Man.Bound"],
+    ["Man.Bound", "Man.UnbindAfterBind"],
+    ["Man.ScopeEndsLocal", "Man.ScopeCallerVar"],
+    ["Man.TableUnbound", "Man.TableBound"],
+    ["Err.TryErrorInA", "Err.TryNoError"],
+    ["Err.TryErrorInA", "Err.TryErrorInB"],
+    ["Err.IsolatedError", "Err.IsolatedOk"],
+    ["Err.IsolatedError", "Err.NonIsolatedError"],
+    ["Err.TableSubErrorInsert", "Err.TableSubOkInsert"],
+    ["Hnd.HandledSet", "Hnd.HandledNot"],
+    ["Hnd.BumpOn", "Hnd.BumpOff"],
+    ["Hnd.RecChanged", "Hnd.RecUnchanged"],
+    ["Single.SingleTwoRaises", "Single.PlainTwoRaises"],
+    ["Single.SingleStateInTest", "Single.PlainStateInTest"],
+  ],
+  support: `table 51000 "EB Item"
+{
+    fields
+    {
+        field(1; "Key"; Integer) { }
+        field(2; Name; Text[30]) { }
+        field(3; Qty; Integer)
+        {
+            trigger OnValidate()
+            var
+                Log: Codeunit "EB Log";
+            begin
+                Log.Add('TV');
+            end;
+        }
+        field(4; Note; Text[30]) { }
+    }
+    keys { key(PK; "Key") { Clustered = true; } }
+
+    trigger OnInsert()
+    var
+        Log: Codeunit "EB Log";
+    begin
+        Log.Add('TI');
+    end;
+
+    trigger OnModify()
+    var
+        Log: Codeunit "EB Log";
+    begin
+        Log.Add('TM');
+    end;
+
+    trigger OnDelete()
+    var
+        Log: Codeunit "EB Log";
+    begin
+        Log.Add('TD');
+    end;
+}
+
+${ebCu("EB Log")}
+{
+    SingleInstance = true;
+
+    var
+        Trail: Text;
+        ModeText: Text;
+        KeyValue: Integer;
+
+    procedure Reset(NewMode: Text)
+    begin
+        Trail := '';
+        ModeText := NewMode;
+        KeyValue := 0;
+    end;
+
+    procedure Clear()
+    begin
+        Trail := '';
+    end;
+
+    procedure Add(S: Text)
+    begin
+        Trail += S + ';';
+    end;
+
+    procedure Get(): Text
+    begin
+        exit(Trail);
+    end;
+
+    procedure Mode(): Text
+    begin
+        exit(ModeText);
+    end;
+
+    procedure SetKey(K: Integer)
+    begin
+        KeyValue := K;
+    end;
+
+    procedure WriteKey(): Integer
+    begin
+        exit(KeyValue);
+    end;
+}
+
+${ebCu("EB Pub")}
+{
+    var
+        Log: Codeunit "EB Log";
+        TagText: Text;
+
+    procedure SetTag(NewTag: Text)
+    begin
+        TagText := NewTag;
+    end;
+
+    procedure Tag(): Text
+    begin
+        exit(TagText);
+    end;
+
+${ebPub("OnNoSub(var V: Integer)", "IntegrationEvent(false, false)")}
+${ebPub("OnCounted(var V: Integer)", "IntegrationEvent(false, false)")}
+${ebPub("OnBizNoSub(var V: Integer)", "BusinessEvent(false)")}
+${ebPub("OnBiz(var V: Integer)", "BusinessEvent(false)")}
+${ebPub("OnSender(var V: Integer)", "IntegrationEvent(true, false)")}
+${ebPub("OnMany(var T: Text)", "IntegrationEvent(false, false)")}
+${ebPub("OnPair(var T: Text)", "IntegrationEvent(false, false)")}
+${ebPub("OnManual(var V: Integer)", "IntegrationEvent(false, false)")}
+${ebPub("OnManualTrail(var T: Text)", "IntegrationEvent(false, false)")}
+${ebPub("OnFail()", "IntegrationEvent(false, false)")}
+${ebPub("OnIso()", "IntegrationEvent(false, false, true)")}
+${ebPub("OnNonIso()", "IntegrationEvent(false, false)")}
+${ebPub("OnCompute(var IsHandled: Boolean; var V: Integer)", "IntegrationEvent(false, false)")}
+${ebPub("OnSingleCount(var N: Integer)", "IntegrationEvent(false, false)")}
+${ebPub("OnPlainCount(var N: Integer)", "IntegrationEvent(false, false)")}
+    procedure RaiseNoSub(): Integer
+    var
+        V: Integer;
+    begin
+        V := 7;
+        OnNoSub(V);
+        exit(V);
+    end;
+
+    procedure RaiseCounted(): Integer
+    var
+        V: Integer;
+    begin
+        V := 7;
+        OnCounted(V);
+        exit(V);
+    end;
+
+    procedure RaiseBizNoSub(): Integer
+    var
+        V: Integer;
+    begin
+        V := 7;
+        OnBizNoSub(V);
+        exit(V);
+    end;
+
+    procedure RaiseBiz(): Integer
+    var
+        V: Integer;
+    begin
+        V := 7;
+        OnBiz(V);
+        exit(V);
+    end;
+
+    procedure RaiseSender(): Integer
+    var
+        V: Integer;
+    begin
+        OnSender(V);
+        exit(V);
+    end;
+
+    procedure RaiseMany(): Text
+    var
+        T: Text;
+    begin
+        OnMany(T);
+        exit(T);
+    end;
+
+    procedure RaisePair(): Text
+    var
+        T: Text;
+    begin
+        OnPair(T);
+        exit(T);
+    end;
+
+    procedure RaiseManual(): Integer
+    var
+        V: Integer;
+    begin
+        OnManual(V);
+        exit(V);
+    end;
+
+    procedure RaiseManualTrail(): Text
+    var
+        T: Text;
+    begin
+        OnManualTrail(T);
+        exit(T);
+    end;
+
+    procedure RaiseFail()
+    begin
+        OnFail();
+    end;
+
+    procedure RaiseIso()
+    begin
+        OnIso();
+        Log.Add('RAISER');
+    end;
+
+    procedure RaiseNonIso()
+    begin
+        OnNonIso();
+        Log.Add('RAISER');
+    end;
+
+    procedure Compute(): Integer
+    var
+        V: Integer;
+        Handled: Boolean;
+    begin
+        V := 1;
+        OnCompute(Handled, V);
+        if not Handled then
+            V += 100;
+        exit(V);
+    end;
+
+    procedure RaiseSingle(): Integer
+    var
+        N: Integer;
+    begin
+        OnSingleCount(N);
+        exit(N);
+    end;
+
+    procedure RaisePlain(): Integer
+    var
+        N: Integer;
+    begin
+        OnPlainCount(N);
+        exit(N);
+    end;
+}
+
+${ebCu("EB Sub A")}
+{
+    var
+        Log: Codeunit "EB Log";
+
+${ebSub("EB Pub", "OnCounted", "var V: Integer", ["Log.Add('C');", "V += 5;"])}
+${ebSub("EB Pub", "OnBiz", "var V: Integer", ["Log.Add('B');", "V += 2;"])}
+    [EventSubscriber(ObjectType::Codeunit, Codeunit::"EB Pub", 'OnSender', '', false, false)]
+    local procedure OnSender(sender: Codeunit "EB Pub"; var V: Integer)
+    begin
+        Log.Add('S:' + sender.Tag());
+    end;
+
+${ebSub("EB Pub", "OnMany", "var T: Text", ["if Log.Mode() <> 'skipA' then", "    T += 'A;';"])}
+${ebSub("EB Pub", "OnManual", "var V: Integer", ["V += 1;"])}
+${ebSub("EB Pub", "OnManualTrail", "var T: Text", ["T += 'A;';"])}
+${ebSub("EB Pub", "OnFail", "", ["Log.Add('A');", "if Log.Mode() = 'errA' then", "    Error('sub failed');"])}
+${ebSub("EB Pub", "OnCompute", "var IsHandled: Boolean; var V: Integer", ["Log.Add('A:' + Format(IsHandled, 0, 9));", "case Log.Mode() of", "    'handled':", "        IsHandled := true;", "    'bump':", "        V += 10;", "end;"])}
+}
+
+${ebCu("EB Sub B")}
+{
+    var
+        Log: Codeunit "EB Log";
+
+${ebSub("EB Pub", "OnMany", "var T: Text", ["if Log.Mode() <> 'skipB' then", "    T += 'B;';"])}
+    [EventSubscriber(ObjectType::Codeunit, Codeunit::"EB Pub", 'OnPair', '', false, false)]
+    local procedure OnPairFirst(var T: Text)
+    begin
+        T += 'P1;';
+    end;
+
+    [EventSubscriber(ObjectType::Codeunit, Codeunit::"EB Pub", 'OnPair', '', false, false)]
+    local procedure OnPairSecond(var T: Text)
+    begin
+        T += 'P2;';
+    end;
+
+${ebSub("EB Pub", "OnFail", "", ["Log.Add('B');", "if Log.Mode() = 'errB' then", "    Error('sub failed');"])}
+${ebSub("EB Pub", "OnCompute", "var IsHandled: Boolean; var V: Integer", ["Log.Add('B:' + Format(IsHandled, 0, 9));", "case Log.Mode() of", "    'handled':", "        IsHandled := true;", "    'bump':", "        V += 20;", "end;"])}
+}
+
+${ebCu("EB Sub C")}
+{
+${ebSub("EB Pub", "OnMany", "var T: Text", ["T += 'C;';"])}
+}
+
+${ebCu("EB Table Sub")}
+{
+    var
+        Log: Codeunit "EB Log";
+
+    [EventSubscriber(ObjectType::Table, Database::"EB Item", 'OnBeforeInsertEvent', '', false, false)]
+    local procedure OnBeforeInsert(var Rec: Record "EB Item"; RunTrigger: Boolean)
+    begin
+        Log.Add('BI:' + Format(RunTrigger, 0, 9) + ':' + Format(Rec.IsTemporary(), 0, 9));
+        if Log.Mode() = 'mutate' then
+            Rec.Note := 'changed';
+    end;
+
+    [EventSubscriber(ObjectType::Table, Database::"EB Item", 'OnAfterInsertEvent', '', false, false)]
+    local procedure OnAfterInsert(var Rec: Record "EB Item"; RunTrigger: Boolean)
+    begin
+        Log.Add('AI:' + Format(RunTrigger, 0, 9) + ':' + Format(Rec.IsTemporary(), 0, 9));
+        if Log.Mode() = 'errAI' then
+            Error('after insert failed');
+    end;
+
+    [EventSubscriber(ObjectType::Table, Database::"EB Item", 'OnBeforeModifyEvent', '', false, false)]
+    local procedure OnBeforeModify(var Rec: Record "EB Item"; var xRec: Record "EB Item"; RunTrigger: Boolean)
+    begin
+        Log.Add('BM:' + Format(RunTrigger, 0, 9) + ':' + Format(Rec.IsTemporary(), 0, 9));
+    end;
+
+    [EventSubscriber(ObjectType::Table, Database::"EB Item", 'OnAfterModifyEvent', '', false, false)]
+    local procedure OnAfterModify(var Rec: Record "EB Item"; var xRec: Record "EB Item"; RunTrigger: Boolean)
+    begin
+        Log.Add('AM:' + Format(RunTrigger, 0, 9) + ':' + Format(Rec.IsTemporary(), 0, 9));
+    end;
+
+    [EventSubscriber(ObjectType::Table, Database::"EB Item", 'OnBeforeDeleteEvent', '', false, false)]
+    local procedure OnBeforeDelete(var Rec: Record "EB Item"; RunTrigger: Boolean)
+    begin
+        Log.Add('BD:' + Format(RunTrigger, 0, 9) + ':' + Format(Rec.IsTemporary(), 0, 9));
+    end;
+
+    [EventSubscriber(ObjectType::Table, Database::"EB Item", 'OnAfterDeleteEvent', '', false, false)]
+    local procedure OnAfterDelete(var Rec: Record "EB Item"; RunTrigger: Boolean)
+    begin
+        Log.Add('AD:' + Format(RunTrigger, 0, 9) + ':' + Format(Rec.IsTemporary(), 0, 9));
+    end;
+
+    [EventSubscriber(ObjectType::Table, Database::"EB Item", 'OnBeforeValidateEvent', 'Qty', false, false)]
+    local procedure OnBeforeValidate(var Rec: Record "EB Item"; var xRec: Record "EB Item"; CurrFieldNo: Integer)
+    begin
+        Log.Add('BV');
+    end;
+
+    [EventSubscriber(ObjectType::Table, Database::"EB Item", 'OnAfterValidateEvent', 'Qty', false, false)]
+    local procedure OnAfterValidate(var Rec: Record "EB Item"; var xRec: Record "EB Item"; CurrFieldNo: Integer)
+    begin
+        Log.Add('AV');
+    end;
+}
+
+${ebCu("EB Manual Sub")}
+{
+    EventSubscriberInstance = Manual;
+
+    var
+        Log: Codeunit "EB Log";
+        HitCount: Integer;
+
+    procedure Hits(): Integer
+    begin
+        exit(HitCount);
+    end;
+
+${ebSub("EB Pub", "OnManual", "var V: Integer", ["HitCount += 1;", "Log.Add('M');", "V += 1000;"])}
+${ebSub("EB Pub", "OnManualTrail", "var T: Text", ["T += 'M;';"])}
+    [EventSubscriber(ObjectType::Table, Database::"EB Item", 'OnAfterInsertEvent', '', false, false)]
+    local procedure OnAfterInsert(var Rec: Record "EB Item"; RunTrigger: Boolean)
+    begin
+        Log.Add('MAI');
+    end;
+}
+
+${ebCu("EB Single Sub")}
+{
+    SingleInstance = true;
+
+    var
+        HitCount: Integer;
+
+    procedure Reset()
+    begin
+        HitCount := 0;
+    end;
+
+    procedure Count(): Integer
+    begin
+        exit(HitCount);
+    end;
+
+${ebSub("EB Pub", "OnSingleCount", "var N: Integer", ["HitCount += 1;", "N := HitCount;"])}
+}
+
+${ebCu("EB Plain Sub")}
+{
+    var
+        HitCount: Integer;
+
+    procedure Count(): Integer
+    begin
+        exit(HitCount);
+    end;
+
+${ebSub("EB Pub", "OnPlainCount", "var N: Integer", ["HitCount += 1;", "N := HitCount;"])}
+}
+
+${ebCu("EB Iso Sub")}
+{
+    var
+        Log: Codeunit "EB Log";
+
+    [EventSubscriber(ObjectType::Codeunit, Codeunit::"EB Pub", 'OnIso', '', false, false)]
+    local procedure OnIso()
+    begin
+        WriteAndMaybeFail();
+    end;
+
+    [EventSubscriber(ObjectType::Codeunit, Codeunit::"EB Pub", 'OnNonIso', '', false, false)]
+    local procedure OnNonIso()
+    begin
+        WriteAndMaybeFail();
+    end;
+
+    local procedure WriteAndMaybeFail()
+    var
+        Item: Record "EB Item";
+    begin
+        Item.Init();
+        Item."Key" := Log.WriteKey();
+        Item.Insert();
+        Log.Add('ISO');
+        if Log.Mode() = 'error' then
+            Error('iso failed');
+    end;
+}
+
+${ebCu("EB Helper")}
+{
+    var
+        Pub: Codeunit "EB Pub";
+
+    procedure SeedRow(K: Integer)
+    var
+        Item: Record "EB Item";
+    begin
+        Item.Init();
+        Item."Key" := K;
+        Item.Name := 'n';
+        Item.Qty := 1;
+        Item.Insert(false);
+    end;
+
+    procedure RowCount(Lo: Integer; Hi: Integer): Integer
+    var
+        Item: Record "EB Item";
+    begin
+        Item.SetRange("Key", Lo, Hi);
+        exit(Item.Count());
+    end;
+
+    procedure Note(K: Integer): Text
+    var
+        Item: Record "EB Item";
+    begin
+        if Item.Get(K) then
+            exit(Item.Note);
+        exit('<none>');
+    end;
+
+    [TryFunction]
+    procedure TryFail()
+    begin
+        Pub.RaiseFail();
+    end;
+
+    [TryFunction]
+    procedure TryIso()
+    begin
+        Pub.RaiseIso();
+    end;
+
+    [TryFunction]
+    procedure TryNonIso()
+    begin
+        Pub.RaiseNonIso();
+    end;
+
+    [TryFunction]
+    procedure TryInsert(var Item: Record "EB Item")
+    begin
+        Item.Insert(true);
+    end;
+
+    [TryFunction]
+    procedure TryBind(var M: Codeunit "EB Manual Sub")
+    begin
+        BindSubscription(M);
+    end;
+
+    [TryFunction]
+    procedure TryUnbind(var M: Codeunit "EB Manual Sub")
+    begin
+        UnbindSubscription(M);
+    end;
+
+    procedure BindLocal()
+    var
+        M: Codeunit "EB Manual Sub";
+    begin
+        BindSubscription(M);
+    end;
+
+    procedure BindInto(var M: Codeunit "EB Manual Sub")
+    begin
+        BindSubscription(M);
+    end;
+
+    procedure Members(T: Text): Text
+    begin
+        exit('A=' + Has(T, 'A;') + ';B=' + Has(T, 'B;') + ';C=' + Has(T, 'C;'));
+    end;
+
+    local procedure Has(T: Text; S: Text): Text
+    begin
+        exit(Format(StrPos(T, S) > 0, 0, 9));
+    end;
+}
+`,
+  handles: {},
+  cells: EB_CELLS,
+};
+
+/**
+ * PR-524: interfaces-collections, the generated BC differential over interfaces (implemented by codeunits and by extensible
+ * enum values, with a default and an unknown-value implementation), List of [T], Dictionary of [K, V] and Variant (pre-commitment
+ * docs/superpowers/specs/2026-11-29-pr524-events-interfaces-differentials.md). Invented AL, no table is written (the one table
+ * only gives a Variant a record to hold), so every cell is keyless. Numbers go through Format(x, 0, 9). Where AL fixes no order
+ * (a Dictionary's Keys and Values) the answer is recorded as observed and the cell's name says so (`KeysObserved`). A
+ * `contrast` pair per group changes one input and so must change the answer. Cell i is codeunit BASE_ID + 1 + i; the support
+ * codeunits follow the last cell (`extraIds`).
+ */
+const IC_VARS = [
+  'S: Interface "IC Shape";',
+  'S2: Interface "IC Shape";',
+  'Nm: Interface "IC Named";',
+  'Sq: Codeunit "IC Square";',
+  'Dbl: Codeunit "IC Double";',
+  'K: Enum "IC Kind";',
+  'H: Codeunit "IC Helper";',
+  "L: List of [Integer];",
+  "L2: List of [Integer];",
+  'LS: List of [Interface "IC Shape"];',
+  "D: Dictionary of [Integer, Text];",
+  "D2: Dictionary of [Integer, Text];",
+  "DL: Dictionary of [Text, List of [Integer]];",
+  "V: Variant;",
+  'Rec: Record "IC Rec";',
+  'Rec2: Record "IC Rec";',
+  "R: Boolean;",
+  "N1: Integer;",
+  "N2: Integer;",
+  "T: Text;",
+];
+const ic = (type: string, method: string, setup: string[], expr: string): Cell => ({
+  type,
+  method,
+  state: "ic",
+  vars: IC_VARS,
+  setup,
+  call: `Error('V:[%1]', ${expr});`,
+});
+const IC_LIST = ["L.Add(10);", "L.Add(20);", "L.Add(30);", "L.Add(20);"];
+const IC_DICT = ["D.Add(3, 'c');", "D.Add(1, 'a');", "D.Add(2, 'b');"];
+const IC_NAMED = "S.Name() + ':' + Format(S.Calc(5), 0, 9)";
+const IC_TRY = "Format(R, 0, 9) + '|' + GetLastErrorCode()";
+const IC_CELLS: readonly Cell[] = (() => {
+  const cells: Cell[] = [];
+  const add = (type: string, method: string, setup: string[], expr: string): void => {
+    cells.push(ic(type, method, setup, expr));
+  };
+  // --- interfaces: codeunits, extensible enum values, unassigned variables, is and as ---
+  add("Intf", "ImplSq", ["S := Sq;"], IC_NAMED);
+  add("Intf", "ImplDbl", ["S := Dbl;"], IC_NAMED);
+  add(
+    "Intf",
+    "Reassign",
+    ["S := Sq;", "N1 := S.Calc(5);", "S := Dbl;"],
+    "Format(N1, 0, 9) + '|' + Format(S.Calc(5), 0, 9)",
+  );
+  add("Intf", "EnumSq", ["K := K::Sq;", "S := K;"], IC_NAMED);
+  add("Intf", "EnumDefault", ["K := K::Plain;", "S := K;"], IC_NAMED);
+  add("Intf", "EnumUnknown", ['K := Enum::"IC Kind".FromInteger(99);', "S := K;"], IC_NAMED);
+  add(
+    "Intf",
+    "EnumUnknownNoImpl",
+    ["R := H.TryKind2(99, N1);"],
+    `${IC_TRY} + '|' + Format(N1, 0, 9)`,
+  );
+  add("Intf", "EnumKnownKind2", ["R := H.TryKind2(1, N1);"], `${IC_TRY} + '|' + Format(N1, 0, 9)`);
+  add("Intf", "UnassignedCall", ["R := H.TryCalc(S, N1);"], `${IC_TRY} + '|' + Format(N1, 0, 9)`);
+  add(
+    "Intf",
+    "AssignedCall",
+    ["S := Sq;", "R := H.TryCalc(S, N1);"],
+    `${IC_TRY} + '|' + Format(N1, 0, 9)`,
+  );
+  add("Intf", "IsNamedSq", ["S := Sq;", 'R := S is "IC Named";'], "Format(R, 0, 9)");
+  add("Intf", "IsNamedDbl", ["S := Dbl;", 'R := S is "IC Named";'], "Format(R, 0, 9)");
+  add("Intf", "IsUnassigned", ['R := S is "IC Named";'], "Format(R, 0, 9)");
+  add("Intf", "AsNamed", ["S := Sq;", 'Nm := S as "IC Named";'], "Nm.Name()");
+  add("Intf", "AsNamedFail", ["S := Dbl;", "R := H.TryAsNamed(S, T);"], `${IC_TRY} + '|' + T`);
+  add(
+    "Intf",
+    "ListOfInterface",
+    ["LS.Add(Sq);", "LS.Add(Dbl);", "LS.Get(1, S);", "LS.Get(2, S2);"],
+    "S.Name() + ',' + S2.Name() + '|' + Format(LS.Count(), 0, 9)",
+  );
+  // --- List of [T] ---
+  add(
+    "List",
+    "GetInRange",
+    [...IC_LIST, "R := H.TryGet(L, 2, N1);"],
+    `${IC_TRY} + '|' + Format(N1, 0, 9)`,
+  );
+  add(
+    "List",
+    "GetOutOfRange",
+    [...IC_LIST, "R := H.TryGet(L, 9, N1);"],
+    `${IC_TRY} + '|' + Format(N1, 0, 9)`,
+  );
+  add("List", "IndexOfPresent", IC_LIST, "Format(L.IndexOf(20), 0, 9)");
+  add("List", "IndexOfMissing", IC_LIST, "Format(L.IndexOf(99), 0, 9)");
+  add("List", "ContainsTrue", IC_LIST, "Format(L.Contains(30), 0, 9)");
+  add("List", "ContainsFalse", IC_LIST, "Format(L.Contains(99), 0, 9)");
+  add("List", "GetRangeTwo", [...IC_LIST, "L2 := L.GetRange(2, 2);"], "H.Join(L2)");
+  add("List", "GetRangeOne", [...IC_LIST, "L2 := L.GetRange(1, 1);"], "H.Join(L2)");
+  add(
+    "List",
+    "RemoveValue",
+    [...IC_LIST, "R := L.Remove(20);"],
+    "Format(R, 0, 9) + '|' + H.Join(L)",
+  );
+  add(
+    "List",
+    "RemoveMissing",
+    [...IC_LIST, "R := L.Remove(99);"],
+    "Format(R, 0, 9) + '|' + H.Join(L)",
+  );
+  add(
+    "List",
+    "RemoveForwardLoop",
+    [...IC_LIST, "R := H.TryRemoveForward(L);"],
+    `${IC_TRY} + '|' + H.Join(L)`,
+  );
+  add(
+    "List",
+    "RemoveBackwardLoop",
+    [...IC_LIST, "R := H.TryRemoveBackward(L);"],
+    `${IC_TRY} + '|' + H.Join(L)`,
+  );
+  add("List", "Insert", [...IC_LIST, "L.Insert(2, 99);"], "H.Join(L)");
+  add("List", "Set", [...IC_LIST, "L.Set(2, 77);"], "H.Join(L)");
+  add(
+    "List",
+    "ValueAssign",
+    [...IC_LIST, "L2 := L;", "L2.Add(99);"],
+    "Format(L.Count(), 0, 9) + '|' + Format(L2.Count(), 0, 9)",
+  );
+  add("List", "PassByValue", [...IC_LIST, "H.AddByValue(L);"], "Format(L.Count(), 0, 9)");
+  add("List", "PassByVar", [...IC_LIST, "H.AddByVar(L);"], "Format(L.Count(), 0, 9)");
+  // --- Dictionary of [K, V] ---
+  add("Dict", "GetPresent", [...IC_DICT, "R := H.TryGetD(D, 2, T);"], `${IC_TRY} + '|' + T`);
+  add("Dict", "GetMissing", [...IC_DICT, "R := H.TryGetD(D, 9, T);"], `${IC_TRY} + '|' + T`);
+  add(
+    "Dict",
+    "AddFresh",
+    [...IC_DICT, "R := H.TryAddD(D, 9, 'n');"],
+    `${IC_TRY} + '|' + Format(D.Count(), 0, 9)`,
+  );
+  add(
+    "Dict",
+    "AddDuplicate",
+    [...IC_DICT, "R := H.TryAddD(D, 2, 'n');"],
+    `${IC_TRY} + '|' + Format(D.Count(), 0, 9)`,
+  );
+  add(
+    "Dict",
+    "RemovePresent",
+    [...IC_DICT, "R := D.Remove(2);"],
+    "Format(R, 0, 9) + '|' + Format(D.Count(), 0, 9)",
+  );
+  add(
+    "Dict",
+    "RemoveMissing",
+    [...IC_DICT, "R := D.Remove(9);"],
+    "Format(R, 0, 9) + '|' + Format(D.Count(), 0, 9)",
+  );
+  add("Dict", "ContainsKeyTrue", IC_DICT, "Format(D.ContainsKey(2), 0, 9)");
+  add("Dict", "ContainsKeyFalse", IC_DICT, "Format(D.ContainsKey(9), 0, 9)");
+  add("Dict", "KeysObserved", IC_DICT, "H.JoinKeys(D)");
+  add("Dict", "ValuesObserved", IC_DICT, "H.JoinValues(D)");
+  add(
+    "Dict",
+    "SetExisting",
+    [...IC_DICT, "D.Set(1, 'z');"],
+    "D.Get(1) + '|' + Format(D.Count(), 0, 9)",
+  );
+  add("Dict", "SetNew", [...IC_DICT, "D.Set(9, 'n');"], "D.Get(9) + '|' + Format(D.Count(), 0, 9)");
+  add(
+    "Dict",
+    "ValueAssign",
+    [...IC_DICT, "D2 := D;", "D2.Add(9, 'x');"],
+    "Format(D.Count(), 0, 9) + '|' + Format(D2.Count(), 0, 9)",
+  );
+  add(
+    "Dict",
+    "NestedAddThenMutate",
+    ["L.Add(1);", "DL.Add('a', L);", "L.Add(2);", "DL.Get('a', L2);"],
+    "Format(L2.Count(), 0, 9)",
+  );
+  add(
+    "Dict",
+    "NestedGetThenMutate",
+    ["L.Add(1);", "DL.Add('a', L);", "DL.Get('a', L2);", "L2.Add(2);", "DL.Get('a', L);"],
+    "Format(L.Count(), 0, 9) + '|' + Format(L2.Count(), 0, 9)",
+  );
+  // --- Variant ---
+  // a Variant cannot be assigned back to an interface (AL0122): its Is* answers are all that can be read
+  add("Var", "HoldsInterface", ["S := Sq;", "V := S;"], "H.Kinds(V)");
+  add(
+    "Var",
+    "HoldsList",
+    [...IC_LIST, "V := L;", "L2 := V;"],
+    "H.Kinds(V) + '|' + Format(L2.Count(), 0, 9)",
+  );
+  add(
+    "Var",
+    "HoldsDict",
+    [...IC_DICT, "V := D;", "D2 := V;"],
+    "H.Kinds(V) + '|' + Format(D2.Count(), 0, 9)",
+  );
+  add(
+    "Var",
+    "HoldsRecord",
+    ['Rec."Key" := 5;', "V := Rec;", "Rec2 := V;"],
+    "H.Kinds(V) + '|' + Format(Rec2.\"Key\", 0, 9)",
+  );
+  add("Var", "HoldsCodeunit", ["V := Sq;"], "H.Kinds(V)");
+  add("Var", "HoldsInteger", ["V := 7;"], "H.Kinds(V)");
+  add(
+    "Var",
+    "ListCopiedIn",
+    [...IC_LIST, "V := L;", "L.Add(99);", "L2 := V;"],
+    "Format(L.Count(), 0, 9) + '|' + Format(L2.Count(), 0, 9)",
+  );
+  return cells;
+})();
+const IC_CU = ["IC Square", "IC Double", "IC Default", "IC Unknown", "IC Helper"] as const;
+const icCu = (name: (typeof IC_CU)[number]): string =>
+  `codeunit ${51000 + 1 + IC_CELLS.length + IC_CU.indexOf(name)} "${name}"`;
+const icImpl = (name: string, tag: string, calc: string): string => `procedure Name(): Text
+    begin
+        exit('${tag}');
+    end;
+
+    procedure Calc(X: Integer): Integer
+    begin
+        exit(${calc});
+    end;`;
+export const INTERFACES_COLLECTIONS: Family = {
+  name: "interfaces-collections",
+  issue: "",
+  known: [],
+  testPermissions: "Disabled",
+  extraIds: IC_CU.length,
+  contrast: [
+    ["Intf.ImplSq", "Intf.ImplDbl"],
+    ["Intf.EnumSq", "Intf.EnumDefault"],
+    ["Intf.EnumUnknown", "Intf.EnumDefault"],
+    ["Intf.EnumUnknownNoImpl", "Intf.EnumKnownKind2"],
+    ["Intf.UnassignedCall", "Intf.AssignedCall"],
+    ["Intf.IsNamedSq", "Intf.IsNamedDbl"],
+    ["Intf.AsNamed", "Intf.AsNamedFail"],
+    ["List.GetInRange", "List.GetOutOfRange"],
+    ["List.IndexOfPresent", "List.IndexOfMissing"],
+    ["List.ContainsTrue", "List.ContainsFalse"],
+    ["List.GetRangeTwo", "List.GetRangeOne"],
+    ["List.RemoveValue", "List.RemoveMissing"],
+    ["List.RemoveForwardLoop", "List.RemoveBackwardLoop"],
+    ["Dict.GetPresent", "Dict.GetMissing"],
+    ["Dict.AddFresh", "Dict.AddDuplicate"],
+    ["Dict.RemovePresent", "Dict.RemoveMissing"],
+    ["Dict.ContainsKeyTrue", "Dict.ContainsKeyFalse"],
+    ["Dict.SetExisting", "Dict.SetNew"],
+    ["Var.HoldsList", "Var.HoldsDict"],
+    ["Var.HoldsRecord", "Var.HoldsCodeunit"],
+    ["Var.HoldsCodeunit", "Var.HoldsInteger"],
+  ],
+  support: `interface "IC Shape"
+{
+    procedure Name(): Text;
+    procedure Calc(X: Integer): Integer;
+}
+
+interface "IC Named"
+{
+    procedure Name(): Text;
+}
+
+enum 51000 "IC Kind" implements "IC Shape"
+{
+    Extensible = true;
+    DefaultImplementation = "IC Shape" = "IC Default";
+    UnknownValueImplementation = "IC Shape" = "IC Unknown";
+    value(0; Plain) { }
+    value(1; Sq) { Implementation = "IC Shape" = "IC Square"; }
+    value(2; Dbl) { Implementation = "IC Shape" = "IC Double"; }
+}
+
+enum 51001 "IC Kind2" implements "IC Shape"
+{
+    Extensible = true;
+    value(1; Sq) { Implementation = "IC Shape" = "IC Square"; }
+    value(2; Dbl) { Implementation = "IC Shape" = "IC Double"; }
+}
+
+table 51000 "IC Rec"
+{
+    fields
+    {
+        field(1; "Key"; Integer) { }
+    }
+    keys { key(PK; "Key") { Clustered = true; } }
+}
+
+${icCu("IC Square")} implements "IC Shape", "IC Named"
+{
+    ${icImpl("IC Square", "sq", "X * X")}
+}
+
+${icCu("IC Double")} implements "IC Shape"
+{
+    ${icImpl("IC Double", "dbl", "X * 2")}
+}
+
+${icCu("IC Default")} implements "IC Shape"
+{
+    ${icImpl("IC Default", "def", "X + 100")}
+}
+
+${icCu("IC Unknown")} implements "IC Shape"
+{
+    ${icImpl("IC Unknown", "unk", "-1")}
+}
+
+${icCu("IC Helper")}
+{
+    [TryFunction]
+    procedure TryCalc(Shape: Interface "IC Shape"; var Out: Integer)
+    begin
+        Out := Shape.Calc(5);
+    end;
+
+    [TryFunction]
+    procedure TryKind2(Ordinal: Integer; var Out: Integer)
+    var
+        Kind: Enum "IC Kind2";
+        Shape: Interface "IC Shape";
+    begin
+        Kind := Enum::"IC Kind2".FromInteger(Ordinal);
+        Shape := Kind;
+        Out := Shape.Calc(5);
+    end;
+
+    [TryFunction]
+    procedure TryAsNamed(Shape: Interface "IC Shape"; var Out: Text)
+    var
+        Named: Interface "IC Named";
+    begin
+        Named := Shape as "IC Named";
+        Out := Named.Name();
+    end;
+
+    [TryFunction]
+    procedure TryGet(Items: List of [Integer]; Index: Integer; var Out: Integer)
+    begin
+        Out := Items.Get(Index);
+    end;
+
+    [TryFunction]
+    procedure TryRemoveForward(var Items: List of [Integer])
+    var
+        I: Integer;
+    begin
+        for I := 1 to Items.Count() do
+            if Items.Get(I) = 20 then
+                Items.RemoveAt(I);
+    end;
+
+    [TryFunction]
+    procedure TryRemoveBackward(var Items: List of [Integer])
+    var
+        I: Integer;
+    begin
+        for I := Items.Count() downto 1 do
+            if Items.Get(I) = 20 then
+                Items.RemoveAt(I);
+    end;
+
+    procedure AddByValue(Items: List of [Integer])
+    begin
+        Items.Add(99);
+    end;
+
+    procedure AddByVar(var Items: List of [Integer])
+    begin
+        Items.Add(99);
+    end;
+
+    procedure Join(Items: List of [Integer]): Text
+    var
+        I: Integer;
+        T: Text;
+    begin
+        for I := 1 to Items.Count() do
+            T += Format(Items.Get(I), 0, 9) + ',';
+        exit(T);
+    end;
+
+    [TryFunction]
+    procedure TryGetD(Map: Dictionary of [Integer, Text]; MapKey: Integer; var Out: Text)
+    begin
+        Out := Map.Get(MapKey);
+    end;
+
+    [TryFunction]
+    procedure TryAddD(var Map: Dictionary of [Integer, Text]; MapKey: Integer; Value: Text)
+    begin
+        Map.Add(MapKey, Value);
+    end;
+
+    procedure JoinKeys(Map: Dictionary of [Integer, Text]): Text
+    var
+        MapKey: Integer;
+        T: Text;
+    begin
+        foreach MapKey in Map.Keys() do
+            T += Format(MapKey, 0, 9) + ',';
+        exit(T);
+    end;
+
+    procedure JoinValues(Map: Dictionary of [Integer, Text]): Text
+    var
+        Value: Text;
+        T: Text;
+    begin
+        foreach Value in Map.Values() do
+            T += Value + ',';
+        exit(T);
+    end;
+
+    procedure Kinds(Holder: Variant): Text
+    begin
+        exit(
+            'rec=' + Format(Holder.IsRecord(), 0, 9) +
+            ';cu=' + Format(Holder.IsCodeunit(), 0, 9) +
+            ';int=' + Format(Holder.IsInteger(), 0, 9) +
+            ';list=' + Format(Holder.IsList(), 0, 9) +
+            ';dict=' + Format(Holder.IsDictionary(), 0, 9));
+    end;
+}
+`,
+  handles: {},
+  cells: IC_CELLS,
+};
+
 export const FAMILIES: Readonly<Record<string, Family>> = {
   [UNTOUCHED_HANDLE.name]: UNTOUCHED_HANDLE,
   [DOTNET_NO_OBJECT.name]: DOTNET_NO_OBJECT,
@@ -11554,6 +13045,10 @@ export const FAMILIES: Readonly<Record<string, Family>> = {
   [QUERIES.name]: QUERIES,
   // PR-523: appended (BC-check number 35): report data items, for a per-cell BC differential
   [REPORT_ITEMS.name]: REPORT_ITEMS,
+  // PR-524: appended (BC-check number 36): events and their binding, for a per-cell BC differential
+  [EVENTS_BINDING.name]: EVENTS_BINDING,
+  // PR-524: appended (BC-check number 37): interfaces, List, Dictionary and Variant, for a per-cell BC differential
+  [INTERFACES_COLLECTIONS.name]: INTERFACES_COLLECTIONS,
 };
 
 /** The first codeunit id; cell i is `BASE + 1 + i`. */
@@ -12014,7 +13509,24 @@ if (import.meta.main) {
     const out = opt("--out");
     if (out !== undefined) writeFileSync(out, joinTsv(rows));
     else process.stdout.write(joinTsv(rows));
-    console.error(JSON.stringify(joinCounts(rows), null, 2));
+    // PR-524: each side's vacuous contrast pairs, listed and counted
+    const vacuous = {
+      "al-runner": vacuousPairs(
+        family,
+        rows.map((r) => r.v3),
+      ),
+      bc: vacuousPairs(
+        family,
+        rows.map((r) => r.bc),
+      ),
+    };
+    for (const [side, lines] of Object.entries(vacuous))
+      for (const l of lines) console.error(`${l} (${side})`);
+    const counts: Record<string, number> = joinCounts(rows);
+    if (family.contrast !== undefined)
+      for (const [side, lines] of Object.entries(vacuous))
+        counts[`vacuous (${side})`] = lines.length;
+    console.error(JSON.stringify(counts, null, 2));
     const culture = linuxBcCultureCells(family);
     if (culture.length > 0) console.error(linuxBcCultureNote(family, culture.length));
     process.exit(0);
@@ -12069,6 +13581,12 @@ if (import.meta.main) {
     console.log(
       `${c.known ? "known" : "NEW  "} ${c.cells.length} cell(s): ${c.text}\n        ${c.cells.join(", ")}`,
     );
+  // PR-524: a contrast pair whose two answers are equal measured nothing
+  for (const l of vacuousPairs(
+    f,
+    results.map((r) => say(r.outcome, r.message)),
+  ))
+    console.log(l);
   for (const r of results.filter((x) => x.outcome === "missing" || x.outcome === "timeout"))
     console.log(`${r.outcome.toUpperCase()}: ${r.cell.type}.${r.cell.method} (${r.cell.state})`);
   for (const r of results.filter((x) => x.outcome === "fail"))

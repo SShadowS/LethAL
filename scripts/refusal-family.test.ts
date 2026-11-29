@@ -12,12 +12,14 @@ import {
   EDGE_REFUSALS,
   ERRORS_TEMP,
   ERRORS_TEMP_2,
+  EVENTS_BINDING,
   FAMILIES,
   FIELDREF_CONVERT,
   FORMAT_EVALUATE,
   FORMAT_REGION,
   type Family,
   GET_URL,
+  INTERFACES_COLLECTIONS,
   IO_STREAMS,
   IO_STREAMS_2,
   JSON_TEXT,
@@ -50,6 +52,7 @@ import {
   checkReportCells,
   classOf,
   classify,
+  contrastKey,
   emitApp,
   joinCells,
   joinCounts,
@@ -61,6 +64,7 @@ import {
   refusalClasses,
   refusalText,
   runArgs,
+  vacuousPairs,
 } from "./refusal-family";
 
 // PR-01: the generator's pure parts. No al-runner runs here.
@@ -2980,8 +2984,7 @@ describe("PR-523: the report-items family", () => {
   const RANGE = /(Cap\.Reset\(\d{4}, \d{4}, 0\)|Prec\.SetRange\("Key", \d{4})/;
 
   // Red: insert the family before queries, or drop it from FAMILIES.
-  test("last of FAMILIES (place 34, BC-check number 35): its BC-check id", () => {
-    expect(Object.keys(FAMILIES).at(-1)).toBe("report-items");
+  test("place 34 of FAMILIES (BC-check number 35): its BC-check id", () => {
     expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(33);
     expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051035");
   });
@@ -3145,6 +3148,433 @@ describe("PR-523: the report-items family", () => {
     expect(same?.call).toContain("GetLastErrorCode()");
     expect(f.support).toMatch(
       /\[TryFunction\]\n\s+procedure TryRun\(var Rep: Report "RI Counter"\)/,
+    );
+  });
+});
+
+/**
+ * PR-524: a family's contrast pairs. Every cell has a distinct `type.method` name; every pair names two cells of one group
+ * that differ in their statements (their input), is not repeated, and every group has at least one pair.
+ */
+const checkContrast524 = (f: Family): void => {
+  const byKey = new Map(f.cells.map((c) => [contrastKey(c), c] as const));
+  expect(byKey.size).toBe(f.cells.length);
+  const pairs = f.contrast ?? [];
+  const seen = new Set<string>();
+  for (const [a, b] of pairs) {
+    const [x, y] = [byKey.get(a), byKey.get(b)];
+    if (x === undefined || y === undefined)
+      throw new Error(`pair ${a} / ${b} names a missing cell`);
+    expect({ a, b, same: a === b }).toEqual({ a, b, same: false });
+    expect({ a, b, group: x.type === y.type }).toEqual({ a, b, group: true });
+    expect({ a, b, identical: stmts523(x) === stmts523(y) }).toEqual({ a, b, identical: false });
+    const key = [a, b].sort().join(" | ");
+    expect({ key, seen: seen.has(key) }).toEqual({ key, seen: false });
+    seen.add(key);
+  }
+  for (const type of new Set(f.cells.map((c) => c.type)))
+    expect({
+      type,
+      paired: pairs.some(([a]) => byKey.get(a)?.type === type),
+    }).toEqual({ type, paired: true });
+};
+
+describe("PR-524: contrast pairs and VACUOUS", () => {
+  const answers = (f: Family): string[] => f.cells.map((_, i) => `answer ${i}`);
+
+  // Red: make vacuousPairs return nothing, or compare the wrong cells.
+  test("a pair whose two answers are equal is reported VACUOUS, a pair whose answers differ is not", () => {
+    for (const f of [EVENTS_BINDING, INTERFACES_COLLECTIONS]) {
+      expect(vacuousPairs(f, answers(f))).toEqual([]);
+      const [a, b] = f.contrast?.[0] ?? ["", ""];
+      const at = (k: string): number => f.cells.findIndex((c) => contrastKey(c) === k);
+      const same = answers(f);
+      same[at(b)] = same[at(a)] ?? "";
+      expect(vacuousPairs(f, same)).toContain(`VACUOUS: ${a} = ${b}`);
+      // only the pairs that contain a cell with that answer are reported: the rest still differ
+      expect(vacuousPairs(f, same).length).toBeLessThan((f.contrast ?? []).length);
+      // every answer equal: every pair is vacuous, in the family's order
+      expect(
+        vacuousPairs(
+          f,
+          f.cells.map(() => "pass"),
+        ),
+      ).toEqual((f.contrast ?? []).map(([x, y]) => `VACUOUS: ${x} = ${y}`));
+    }
+  });
+
+  test("a pair naming a cell the family lacks, or the wrong number of answers, is an error, never an empty result", () => {
+    const f = EVENTS_BINDING;
+    const ghost = { ...f, contrast: [["Raise.IntegrationNoSub", "Raise.NoSuchCell"]] as const };
+    expect(() => vacuousPairs(ghost, answers(f))).toThrow();
+    expect(() => vacuousPairs(f, answers(f).slice(1))).toThrow();
+    // a family without pairs reports none
+    expect(
+      vacuousPairs(
+        { ...f, contrast: [] },
+        f.cells.map(() => "pass"),
+      ),
+    ).toEqual([]);
+  });
+
+  test("each new family has a pair per group, and every pair is two distinct cells of one group", () => {
+    checkContrast524(EVENTS_BINDING);
+    checkContrast524(INTERFACES_COLLECTIONS);
+    expect([...new Set(EVENTS_BINDING.cells.map((c) => c.type))]).toEqual([
+      "Raise",
+      "Trig",
+      "Order",
+      "Man",
+      "Err",
+      "Hnd",
+      "Single",
+    ]);
+    expect([...new Set(INTERFACES_COLLECTIONS.cells.map((c) => c.type))]).toEqual([
+      "Intf",
+      "List",
+      "Dict",
+      "Var",
+    ]);
+  });
+
+  test("planted copy: a group without a pair, an identical pair, a repeated pair and a cross-group pair are each caught", () => {
+    for (const f of [EVENTS_BINDING, INTERFACES_COLLECTIONS]) {
+      const c = f.contrast ?? [];
+      const first = c[0] ?? ["", ""];
+      expect(() => checkContrast524(structuredClone(f))).not.toThrow();
+      // drop every pair of the last group
+      const lastType = f.cells.at(-1)?.type ?? "";
+      const keyType = new Map(f.cells.map((x) => [contrastKey(x), x.type] as const));
+      const bare = { ...f, contrast: c.filter(([a]) => keyType.get(a) !== lastType) };
+      expect(() => checkContrast524(bare)).toThrow();
+      // a pair of a cell with itself
+      expect(() =>
+        checkContrast524({ ...f, contrast: [...c, [first[0], first[0]] as const] }),
+      ).toThrow();
+      // the same pair twice, the second time reversed
+      expect(() =>
+        checkContrast524({ ...f, contrast: [...c, [first[1], first[0]] as const] }),
+      ).toThrow();
+      // a pair across two groups
+      const orig = f.cells[0];
+      if (orig === undefined) throw new Error("no cell 0");
+      const other = f.cells.find((x) => x.type !== keyType.get(first[0])) ?? orig;
+      expect(() =>
+        checkContrast524({ ...f, contrast: [...c, [first[0], contrastKey(other)] as const] }),
+      ).toThrow();
+      // a cell copied under a new name with the same statements: a pair of the two has one input
+      const copy = { ...orig, method: `${orig.method}Copy` };
+      expect(() =>
+        checkContrast524({
+          ...f,
+          cells: [...f.cells, copy],
+          contrast: [...c, [contrastKey(orig), contrastKey(copy)] as const],
+        }),
+      ).toThrow();
+    }
+  });
+});
+
+/** PR-524: the plain-text support objects of a family, split by object header. */
+const objects524 = (f: Family): string[] =>
+  f.support.split(/\n(?=(?:table|interface|enum|codeunit) )/);
+
+describe("PR-524: the events-binding family", () => {
+  const f = EVENTS_BINDING;
+  const REAL = /\bItem\.(DeleteAll|ModifyAll)\(/;
+  const cellsText = (): string => f.cells.map(stmts523).join("\n");
+
+  // Red: insert the family before report-items, or drop it from FAMILIES.
+  test("last of FAMILIES (place 35, BC-check number 36): its BC-check id", () => {
+    expect(Object.keys(FAMILIES).at(-2)).toBe("events-binding");
+    expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(34);
+    expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051036");
+  });
+
+  // Red: drop a cell, reuse a type/method pair, move a support codeunit off the ids right after the last cell, reuse an
+  // object id, or put an object id outside app.json's range.
+  test("53 cells with distinct names, 11 support codeunits right after them, 1 table, ids in range", () => {
+    expect(new Set(f.cells.map((c) => `${c.type}/${c.method}`)).size).toBe(53);
+    check523Ids(f, 53, 11);
+    const al = emitApp(f)["src/Cells.al"] ?? "";
+    expect([...al.matchAll(/^table (\d+) /gm)]).toHaveLength(1);
+    expect(al).toContain(`codeunit ${BASE_ID + 54} "EB Log"`);
+    expect(al).toContain(`codeunit ${BASE_ID + 64} "EB Helper"`);
+  });
+
+  test("planted copy: a reused or out-of-range object id is caught", () => {
+    const dup = mutable523(f);
+    dup.support = dup.support.replace('codeunit 51056 "EB Sub A"', 'codeunit 51054 "EB Sub A"');
+    const high = mutable523(f);
+    high.support = high.support.replace('codeunit 51056 "EB Sub A"', 'codeunit 59999 "EB Sub A"');
+    expect(() => check523Ids(structuredClone(f), 53, 11)).not.toThrow();
+    expect(() => check523Ids(dup as unknown as Family, 53, 11)).toThrow();
+    expect(() => check523Ids(high as unknown as Family, 53, 11)).toThrow();
+  });
+
+  // Red: a real-table DeleteAll or ModifyAll, two cells on one key range, or a key outside its cell's range. 22 cells
+  // touch the table (each one range of 100); 31 hold no key.
+  test("no real-table DeleteAll, and every key range is its own", () => {
+    check523Keys(f, 0, 31, /./, REAL);
+  });
+
+  test("planted copy: a DeleteAll, a shared range and a stray key are each caught", () => {
+    const run = (bad: Mutable523): void => check523Keys(bad as unknown as Family, 0, 31, /./, REAL);
+    expect(() => run(mutable523(f))).not.toThrow();
+    const del = mutable523(f);
+    del.support = del.support.replace(
+      "Item.Insert(false);",
+      "Item.DeleteAll(); Item.Insert(false);",
+    );
+    expect(() => run(del)).toThrow();
+    const at = f.cells.findIndex((c) => c.method === "InsertTrue");
+    const cellDel = mutable523(f);
+    cellDel.cells[at]?.setup?.push("Item.DeleteAll();");
+    expect(() => run(cellDel)).toThrow();
+    const shared = mutable523(f);
+    const c0 = keys523(f.cells[at] ?? { call: "" })[0] ?? 0;
+    const c1 = keys523(f.cells[at + 1] ?? { call: "" })[0] ?? 0;
+    const shift = (s: string): string =>
+      s.replace(/(?<![\d.])(\d{4})(?!\d)/g, (m) => String(Number(m) - c1 + c0));
+    const next = shared.cells[at + 1];
+    if (!next) throw new Error("no next cell");
+    next.setup = (next.setup ?? []).map(shift);
+    next.call = shift(next.call);
+    expect(() => run(shared)).toThrow();
+    const stray = mutable523(f);
+    stray.cells[at]?.setup?.push("Item.Get(9999);");
+    expect(() => run(stray)).toThrow();
+  });
+
+  // Red (each separately): a `Format(x)` without `, 0, 9`; an added or dropped Format.
+  const check = (g: Family): void => check523Formats(g, 54, 69);
+  test("every Format is Format(x, 0, 9) and the Format counts are exact", () => {
+    check(f);
+  });
+
+  test("planted copy: a Format without `, 0, 9` and an extra Format are each caught", () => {
+    expect(() => check(structuredClone(f))).not.toThrow();
+    const plain = mutable523(f);
+    plain.support = plain.support.replace("Format(RunTrigger, 0, 9)", "Format(RunTrigger)");
+    expect(() => check(plain as unknown as Family)).toThrow();
+    const extra = mutable523(f);
+    const c0 = extra.cells[0];
+    if (!c0) throw new Error("no cell 0");
+    c0.call += " Error('V:[%1]', Format(1, 0, 9));";
+    expect(() => check(extra as unknown as Family)).toThrow();
+  });
+
+  // Red: drop an event kind, a binding or a trigger a cell is there to measure.
+  test("the contract's shapes are all present: the event kinds, Manual and SingleInstance subscribers, binding, IsHandled", () => {
+    const al = emitApp(f)["src/Cells.al"] ?? "";
+    for (const p of [
+      "[IntegrationEvent(false, false)]",
+      "[IntegrationEvent(true, false)]",
+      "[IntegrationEvent(false, false, true)]",
+      "[BusinessEvent(false)]",
+      "EventSubscriberInstance = Manual;",
+      "SingleInstance = true;",
+      "'OnBeforeInsertEvent'",
+      "'OnAfterInsertEvent'",
+      "'OnBeforeModifyEvent'",
+      "'OnAfterModifyEvent'",
+      "'OnBeforeDeleteEvent'",
+      "'OnAfterDeleteEvent'",
+      "'OnBeforeValidateEvent', 'Qty'",
+      "'OnAfterValidateEvent', 'Qty'",
+      "trigger OnInsert()",
+      "trigger OnModify()",
+      "trigger OnDelete()",
+      "trigger OnValidate()",
+      "var IsHandled: Boolean; var V: Integer",
+      "BindSubscription(M)",
+      "UnbindSubscription(M)",
+      "[TryFunction]",
+    ])
+      expect(al).toContain(p);
+    const text = cellsText();
+    for (const p of [
+      "Insert(true)",
+      "Insert(false)",
+      "Insert()",
+      "Modify(true)",
+      "Modify(false)",
+      "Delete(true)",
+      "Delete(false)",
+      "Validate(Qty, 5)",
+      "Tmp.Insert(true)",
+      "BindSubscription(M1)",
+      "BindSubscription(M2)",
+      "UnbindSubscription(M1)",
+      "H.BindLocal()",
+      "H.BindInto(M1)",
+      "SingleSub.Reset()",
+    ])
+      expect(text).toContain(p);
+    // 8 subscriber codeunits: 3 static, the table's, the Manual one, the SingleInstance one, a plain one and the Isolated one's
+    expect(
+      objects524(f).filter((o) => /^codeunit \d+ "EB (Sub|Table|Manual|Single|Plain|Iso)/.test(o)),
+    ).toHaveLength(8);
+  });
+
+  // What this proves: the support codeunits make each cell's answer depend on its input. It does NOT prove either runtime's answer.
+  // Red: let the subscriber ignore the log's mode, or log nothing.
+  test("the subscribers read the log's mode and write to the log, and the manual subscriber counts its own hits", () => {
+    expect(f.support).toContain("Log.Mode() = 'errA'");
+    expect(f.support).toContain("Log.Mode() = 'errB'");
+    expect(f.support).toContain("Log.Mode() = 'errAI'");
+    expect(f.support).toContain("Log.Mode() = 'mutate'");
+    expect(f.support).toContain("Log.Mode() = 'error'");
+    expect(f.support).toContain("Log.Mode() <> 'skipB'");
+    expect(f.support).toContain("HitCount += 1;");
+    // a cell that expects an error leaves it outside a TryFunction only in ErrorPropagates
+    const outside = f.cells.filter((c) => /^Pub\.RaiseFail\(\);$/m.test(stmts523(c)));
+    expect(outside.map((c) => c.method)).toEqual(["ErrorPropagates"]);
+  });
+});
+
+describe("PR-524: the interfaces-collections family", () => {
+  const f = INTERFACES_COLLECTIONS;
+  const REAL = /\bRec2?\.(DeleteAll|ModifyAll|Insert|Modify|Delete)\(/;
+
+  // Red: insert the family before events-binding, or drop it from FAMILIES.
+  test("last of FAMILIES (place 36, BC-check number 37): its BC-check id", () => {
+    expect(Object.keys(FAMILIES).at(-1)).toBe("interfaces-collections");
+    expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(35);
+    expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051037");
+  });
+
+  // Red: drop a cell, reuse a type/method pair, move a support codeunit off the ids right after the last cell, reuse an
+  // object id, or put an object id outside app.json's range.
+  test("55 cells with distinct names, 5 support codeunits right after them, 1 table, 2 enums, ids in range", () => {
+    expect(new Set(f.cells.map((c) => `${c.type}/${c.method}`)).size).toBe(55);
+    check523Ids(f, 55, 5);
+    const al = emitApp(f)["src/Cells.al"] ?? "";
+    expect([...al.matchAll(/^table (\d+) /gm)]).toHaveLength(1);
+    expect([...al.matchAll(/^enum (\d+) /gm)]).toHaveLength(2);
+    expect([...al.matchAll(/^interface /gm)]).toHaveLength(2);
+    expect(al).toContain(`codeunit ${BASE_ID + 56} "IC Square"`);
+    expect(al).toContain(`codeunit ${BASE_ID + 60} "IC Helper"`);
+  });
+
+  test("planted copy: a reused or out-of-range object id is caught", () => {
+    const dup = mutable523(f);
+    dup.support = dup.support.replace('codeunit 51057 "IC Double"', 'codeunit 51056 "IC Double"');
+    const high = mutable523(f);
+    high.support = high.support.replace('codeunit 51057 "IC Double"', 'codeunit 59999 "IC Double"');
+    expect(() => check523Ids(structuredClone(f), 55, 5)).not.toThrow();
+    expect(() => check523Ids(dup as unknown as Family, 55, 5)).toThrow();
+    expect(() => check523Ids(high as unknown as Family, 55, 5)).toThrow();
+  });
+
+  // Red: a database write or delete on the table, or a key in a cell (every cell is keyless, the record is only held).
+  test("no cell writes a table or holds a key, and the support has no real-table DeleteAll", () => {
+    check523Keys(f, 0, 55, /./, REAL);
+  });
+
+  test("planted copy: a DeleteAll, an Insert and a key are each caught", () => {
+    const run = (bad: Mutable523): void => check523Keys(bad as unknown as Family, 0, 55, /./, REAL);
+    expect(() => run(mutable523(f))).not.toThrow();
+    const del = mutable523(f);
+    del.cells[0]?.setup?.push("Rec.DeleteAll();");
+    expect(() => run(del)).toThrow();
+    const ins = mutable523(f);
+    ins.cells[0]?.setup?.push("Rec.Insert();");
+    expect(() => run(ins)).toThrow();
+    const key = mutable523(f);
+    key.cells[0]?.setup?.push("N1 := 1234;");
+    expect(() => run(key)).toThrow();
+  });
+
+  // Red (each separately): a `Format(x)` without `, 0, 9`; an added or dropped Format.
+  const check = (g: Family): void => check523Formats(g, 60, 67);
+  test("every Format is Format(x, 0, 9) and the Format counts are exact", () => {
+    check(f);
+  });
+
+  test("planted copy: a Format without `, 0, 9` and an extra Format are each caught", () => {
+    expect(() => check(structuredClone(f))).not.toThrow();
+    const plain = mutable523(f);
+    plain.support = plain.support.replace(
+      "Format(Holder.IsRecord(), 0, 9)",
+      "Format(Holder.IsRecord())",
+    );
+    expect(() => check(plain as unknown as Family)).toThrow();
+    const extra = mutable523(f);
+    const c0 = extra.cells[0];
+    if (!c0) throw new Error("no cell 0");
+    c0.call += " Error('V:[%1]', Format(1, 0, 9));";
+    expect(() => check(extra as unknown as Family)).toThrow();
+  });
+
+  // Red: drop an interface feature, a collection method or a Variant holder a cell is there to measure.
+  test("the contract's shapes are all present: interface, enum implementations, is and as, List, Dictionary, Variant", () => {
+    const al = emitApp(f)["src/Cells.al"] ?? "";
+    for (const p of [
+      'DefaultImplementation = "IC Shape" = "IC Default";',
+      'UnknownValueImplementation = "IC Shape" = "IC Unknown";',
+      'Implementation = "IC Shape" = "IC Square";',
+      "Extensible = true;",
+      'implements "IC Shape", "IC Named"',
+      'S is "IC Named"',
+      'S as "IC Named"',
+      'List of [Interface "IC Shape"]',
+      "Dictionary of [Text, List of [Integer]]",
+      "Dictionary of [Integer, Text]",
+      "Variant",
+      "Map.Keys()",
+      "Map.Values()",
+      "Items.RemoveAt(I)",
+      "Items.Add(99)",
+      "var Items: List of [Integer]",
+      "Items: List of [Integer])",
+    ])
+      expect(al).toContain(p);
+    const text = f.cells.map(stmts523).join("\n");
+    for (const p of [
+      "FromInteger(99)",
+      "L.IndexOf(",
+      "L.Contains(",
+      "L.GetRange(",
+      "L.Remove(",
+      "L.Insert(",
+      "L.Set(",
+      "D.ContainsKey(",
+      "D.Remove(",
+      "D.Set(",
+      "D.Add(",
+      "DL.Get(",
+      "LS.Add(",
+      "H.TryGetD(",
+      "H.TryAddD(",
+      "H.TryGet(",
+    ])
+      expect(text).toContain(p);
+    // the Variant cells hold an interface, a List, a Dictionary, a record, a codeunit and an Integer
+    expect(f.cells.filter((c) => c.type === "Var").map((c) => c.method)).toEqual([
+      "HoldsInterface",
+      "HoldsList",
+      "HoldsDict",
+      "HoldsRecord",
+      "HoldsCodeunit",
+      "HoldsInteger",
+      "ListCopiedIn",
+    ]);
+  });
+
+  // What this proves: the loop cells delete from the same list in opposite directions, so a runtime that does not fail the
+  // forward loop's last Get still differs from the backward loop's answer on the list left behind; the helper's `Get` is
+  // 1-based and the loops use `Count()`. It does NOT prove either runtime's answer.
+  // Red: make the forward loop count downward.
+  test("the two Remove loops differ only in their direction", () => {
+    const fwd = /procedure TryRemoveForward[\s\S]*?end;/.exec(f.support)?.[0] ?? "";
+    const bwd = /procedure TryRemoveBackward[\s\S]*?end;/.exec(f.support)?.[0] ?? "";
+    expect(fwd).toContain("for I := 1 to Items.Count() do");
+    expect(bwd).toContain("for I := Items.Count() downto 1 do");
+    expect(
+      fwd.replace("TryRemoveForward", "X").replace("for I := 1 to Items.Count() do", "L"),
+    ).toBe(
+      bwd.replace("TryRemoveBackward", "X").replace("for I := Items.Count() downto 1 do", "L"),
     );
   });
 });
