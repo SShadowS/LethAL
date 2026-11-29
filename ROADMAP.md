@@ -30,7 +30,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 Priority is deliberately not a column: the `order` field sets the ordering inside each section, and
 that ordering is the priority.
 
-**81 of 1230 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
+**83 of 1232 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
 
 ---
 
@@ -425,6 +425,7 @@ that ordering is the priority.
 - **R1256** · bcdev-client coverage: a download cut short and a naming gap were never forced on a real server; check the first real client-coverage-incomplete refusal by hand · [R1256.md](docs/roadmap/R1256.md) · open — filed 2026-11-29 on PR-511 (479b); trigger: the first real client run that refuses…
 - **R1264** · Both DOTests bcdev servers' control apps went silent 1.7-3 min into a resumed baseline, minutes after a fresh restart (not tier age, not host memory); and a quarantined resume revokes its own new run, so a plain --resume then points at a run with nothing to carry · [R1264.md](docs/roadmap/R1264.md) · open, filed 2026-11-29 (lethal-bugs, PR-427): cause unknown; measure at the next recurrence
 - **R1265** · A plain `--resume` picks the most recent unfinished run even when that run was revoked (closed-world flip, R601) and recorded no mutant: the user silently starts from nothing instead of the run that holds the verdicts · [R1265.md](docs/roadmap/R1265.md) · closed 2026-11-29 — premise measured false (PR-528): R52 already keeps a run with no carryable verdict out of…
+- **R1269** · v3's isolation `auto` keeps a codeunit on `test` (globals and rows kept across its tests) unless `method` passes strictly more baseline tests, while LethAL's BC path runs each method alone with everything rolled back, Commit included (measured, PR-531): a suite whose tests share state but pass either way can get different coverage and kills on the two backends · [R1269.md](docs/roadmap/R1269.md) · open — measured 2026-11-29 (PR-531) on generated cells; trigger: a per-mutant measurement on a real suite…
 
 ## Product gaps a real project hits
 
@@ -1275,6 +1276,7 @@ that ordering is the priority.
 - **R1263** · Record and RecordRef operations, measured as a generated BC differential (PR-527): 108 of 112 cells equal; the one al-runner refusal is known (#7760, TransferFields of different types); 3 error-text rendering differences; the BC-result converter now lives in the repo · [R1263.md](docs/roadmap/R1263.md) · open — measured 2026-11-29 (PR-527); trigger: #7760's fix (re-run Xfer.ToCopyBText), and the follow-ups below
 - **R1266** · Value and reference semantics, measured as a generated BC differential (PR-529): 102 of 106 cells equal; one silent wrong answer in #9483's open item (ClearAll of a holder whose nested codeunit another variable shares: BC 0|0, al-runner 1|0) and 3 refusals in #8596's by-value view rule, both sent as data · [R1266.md](docs/roadmap/R1266.md) · open — measured 2026-11-29 (PR-529); al-runner answered: the ClearAll cell is fixed on main (#8940), 1 of the…
 - **R1267** · How the test framework decides pass or fail, measured as a generated BC differential (PR-530): 86 of 100 cells equal, the same on al-runner current and main; every difference that flips a verdict is a runner difference, not an al-runner bug: 6 no-handler UI cells and 2 failing-OnRun cells answer as BC's dev-endpoint runner does, not as LethAL's own path (R1039, #5859) · [R1267.md](docs/roadmap/R1267.md) · closed 2026-11-29 — measured (PR-530); nothing to file: each verdict flip is the dev-endpoint runner, which…
+- **R1268** · The generated families on LethAL's own BC path (PR-531): 21 families, 773 cells (test-framework's 100 and 673 path cells), run through the control app; against al-runner every answered difference is a runner fact, a text, or a session-kind choice, except one al-runner bug, filed as #9707 (GetUrl(ClientType::Current) under --no-client) · [R1268.md](docs/roadmap/R1268.md) · open — measured 2026-11-29 (PR-531); trigger: #9707's fix, and al-runner's answer on the relayed data…
 
 ---
 
