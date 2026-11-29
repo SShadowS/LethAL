@@ -66,8 +66,8 @@ const FULL_APP_SHA256: Readonly<Record<string, string>> = {
   queries: "fa6040cf8a214bccf7f717c5440aceaa2268149dad31067d422173a3c7fa74c1",
   "report-items": "5f431fa47c76f2f7ec705c2c9fdf1378edcf0ce38cad6ec35935634e307e906b",
   // PR-524: the apps alc compiled to 0 errors and 0 warnings on 2026-11-29; BC and al-runner runs follow
-  "events-binding": "976aa1ede0b1e3c78f06ab4c20d1a6441a0f052d042681aa3ed16427117d04a8",
-  "interfaces-collections": "7fd405f14bca2362e13486ce3e3373a97755b9026a09b65456886d52bea34832",
+  "events-binding": "67f53e5c2ffbf80ff34cdab437f54424b6859c5c681a294b1acb67c882ebd8fa",
+  "interfaces-collections": "cf3e2528831c833585a8c0c70b49a506eefa17d89c9d089febd71f5aa84ca316",
 };
 
 describe("PR-363: emitApp's subset option", () => {

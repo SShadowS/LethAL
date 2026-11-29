@@ -4,6 +4,7 @@ import { join } from "node:path";
 import {
   BASE_ID,
   BC_UNAVAILABLE_TABLES,
+  type Cell,
   type CellResult,
   DATES_FORMULAS,
   DOTNET_EXCEPTION,
@@ -26,6 +27,7 @@ import {
   LANGUAGE_REGION,
   NO_CLIENT,
   NUMBERS_TEXT,
+  type Outcome,
   PERMISSION_DENIAL,
   PLATFORM_TABLE_READ,
   PUBAPP_FLOWFIELD,
@@ -56,6 +58,7 @@ import {
   emitApp,
   joinCells,
   joinCounts,
+  joinPairReport,
   joinTsv,
   linuxBcCultureCells,
   linuxBcCultureNote,
@@ -3293,33 +3296,33 @@ describe("PR-524: the events-binding family", () => {
 
   // Red: drop a cell, reuse a type/method pair, move a support codeunit off the ids right after the last cell, reuse an
   // object id, or put an object id outside app.json's range.
-  test("53 cells with distinct names, 11 support codeunits right after them, 1 table, ids in range", () => {
-    expect(new Set(f.cells.map((c) => `${c.type}/${c.method}`)).size).toBe(53);
-    check523Ids(f, 53, 11);
+  test("60 cells with distinct names, 13 support codeunits right after them, 1 table, ids in range", () => {
+    expect(new Set(f.cells.map((c) => `${c.type}/${c.method}`)).size).toBe(60);
+    check523Ids(f, 60, 13);
     const al = emitApp(f)["src/Cells.al"] ?? "";
     expect([...al.matchAll(/^table (\d+) /gm)]).toHaveLength(1);
-    expect(al).toContain(`codeunit ${BASE_ID + 54} "EB Log"`);
-    expect(al).toContain(`codeunit ${BASE_ID + 64} "EB Helper"`);
+    expect(al).toContain(`codeunit ${BASE_ID + 61} "EB Log"`);
+    expect(al).toContain(`codeunit ${BASE_ID + 71} "EB Helper"`);
   });
 
   test("planted copy: a reused or out-of-range object id is caught", () => {
     const dup = mutable523(f);
-    dup.support = dup.support.replace('codeunit 51056 "EB Sub A"', 'codeunit 51054 "EB Sub A"');
+    dup.support = dup.support.replace('codeunit 51063 "EB Sub A"', 'codeunit 51061 "EB Sub A"');
     const high = mutable523(f);
-    high.support = high.support.replace('codeunit 51056 "EB Sub A"', 'codeunit 59999 "EB Sub A"');
-    expect(() => check523Ids(structuredClone(f), 53, 11)).not.toThrow();
-    expect(() => check523Ids(dup as unknown as Family, 53, 11)).toThrow();
-    expect(() => check523Ids(high as unknown as Family, 53, 11)).toThrow();
+    high.support = high.support.replace('codeunit 51063 "EB Sub A"', 'codeunit 59999 "EB Sub A"');
+    expect(() => check523Ids(structuredClone(f), 60, 13)).not.toThrow();
+    expect(() => check523Ids(dup as unknown as Family, 60, 13)).toThrow();
+    expect(() => check523Ids(high as unknown as Family, 60, 13)).toThrow();
   });
 
-  // Red: a real-table DeleteAll or ModifyAll, two cells on one key range, or a key outside its cell's range. 22 cells
-  // touch the table (each one range of 100); 31 hold no key.
+  // Red: a real-table DeleteAll or ModifyAll, two cells on one key range, or a key outside its cell's range. 28 cells
+  // touch the table (each one range of 100); 32 hold no key.
   test("no real-table DeleteAll, and every key range is its own", () => {
-    check523Keys(f, 0, 31, /./, REAL);
+    check523Keys(f, 0, 32, /./, REAL);
   });
 
   test("planted copy: a DeleteAll, a shared range and a stray key are each caught", () => {
-    const run = (bad: Mutable523): void => check523Keys(bad as unknown as Family, 0, 31, /./, REAL);
+    const run = (bad: Mutable523): void => check523Keys(bad as unknown as Family, 0, 32, /./, REAL);
     expect(() => run(mutable523(f))).not.toThrow();
     const del = mutable523(f);
     del.support = del.support.replace(
@@ -3347,7 +3350,7 @@ describe("PR-524: the events-binding family", () => {
   });
 
   // Red (each separately): a `Format(x)` without `, 0, 9`; an added or dropped Format.
-  const check = (g: Family): void => check523Formats(g, 54, 69);
+  const check = (g: Family): void => check523Formats(g, 56, 69);
   test("every Format is Format(x, 0, 9) and the Format counts are exact", () => {
     check(f);
   });
@@ -3430,6 +3433,150 @@ describe("PR-524: the events-binding family", () => {
     // a cell that expects an error leaves it outside a TryFunction only in ErrorPropagates
     const outside = f.cells.filter((c) => /^Pub\.RaiseFail\(\);$/m.test(stmts523(c)));
     expect(outside.map((c) => c.method)).toEqual(["ErrorPropagates"]);
+  });
+
+  // BC blocks a database write inside a TryFunction whose result is used, so no TryFunction here may write or raise an event
+  // whose subscriber writes (Iso Sub, Table Sub insert). Red: wrap Pub.RaiseIso() or an Insert in a TryFunction again.
+  test("no TryFunction writes to the database, directly or through an event", () => {
+    const tries = [...f.support.matchAll(/\[TryFunction\]\s+procedure \w+[\s\S]*?\n {4}end;/g)].map(
+      (m) => m[0],
+    );
+    expect(tries.length).toBeGreaterThan(0);
+    for (const t of tries)
+      expect(t).not.toMatch(/\.(Insert|Modify|Delete|DeleteAll)\(|RaiseIso|RaiseNonIso/);
+    // the cells that used them now call the raise, or Codeunit.Run, directly
+    const text = cellsText();
+    expect(text).not.toMatch(/H\.(TryIso|TryNonIso|TryInsert)\(/);
+    expect(text).toContain("Pub.RaiseIso();");
+    expect(text).toContain('Codeunit.Run(Codeunit::"EB NonIso Runner")');
+    expect(text).toContain('Codeunit.Run(Codeunit::"EB Insert Runner", Item)');
+  });
+
+  // BC fixes no order between subscriber codeunits: only a cell named *ObservedOrder may answer a trail of several
+  // subscribers. Red: put the raw log back into HandledSet, TryErrorInA or TableBound.
+  test("only the ObservedOrder cells answer the raw trail of several subscribers", () => {
+    const guarded = f.cells.filter(
+      (c) =>
+        (c.type === "Hnd" && !c.method.startsWith("Rec")) ||
+        (c.type === "Err" &&
+          (c.method.startsWith("Try") || c.method === "ErrorInAObservedOrder")) ||
+        (c.type === "Man" && c.method.startsWith("TableBound")),
+    );
+    expect(guarded.length).toBe(10);
+    for (const c of guarded) {
+      const bare = c.call.replace(/H\.(Members|Has)\(Log\.Get\(\)/g, "");
+      expect({ cell: c.method, rawLog: bare.includes("Log.Get()") }).toEqual({
+        cell: c.method,
+        rawLog: c.method.endsWith("ObservedOrder"),
+      });
+    }
+  });
+
+  // Red: drop the temporary-record cells or their true/false pairs.
+  test("the temporary record's Insert, Modify, Delete and Validate each have their cell, counted on the temp record", () => {
+    const temps = f.cells.filter((c) => c.method.startsWith("Temp")).map((c) => c.method);
+    expect(temps).toEqual([
+      "TempInsertTrue",
+      "TempInsertFalse",
+      "TempModifyTrue",
+      "TempModifyFalse",
+      "TempDeleteTrue",
+      "TempDeleteFalse",
+      "TempValidateCall",
+      "TempValidateAssign",
+    ]);
+    const text = f.cells
+      .filter((c) => c.method.startsWith("Temp"))
+      .map(stmts523)
+      .join("\n");
+    for (const p of [
+      "Tmp.Modify(false)",
+      "Tmp.Delete(true)",
+      "Tmp.Delete(false)",
+      "Tmp.Validate(Qty, 5)",
+    ])
+      expect(text).toContain(p);
+    // a real-table row count of a temporary record's key range always answers 0
+    expect(text).not.toContain("H.RowCount");
+  });
+});
+
+describe("PR-524: ClearLastError", () => {
+  // Red: drop the ClearLastError() the cell helper adds, or put another statement first.
+  test("a cell that reads the last error starts with ClearLastError()", () => {
+    let readers = 0;
+    for (const f of [EVENTS_BINDING, INTERFACES_COLLECTIONS])
+      for (const c of f.cells)
+        if (stmts523(c).includes("GetLastError")) {
+          readers++;
+          expect({ cell: c.method, first: c.setup?.[0] }).toEqual({
+            cell: c.method,
+            first: "ClearLastError();",
+          });
+        }
+    expect(readers).toBeGreaterThan(10);
+  });
+});
+
+describe("PR-524: --join reports vacuous and refused pairs", () => {
+  const f: Family = {
+    ...EVENTS_BINDING,
+    cells: EVENTS_BINDING.cells.slice(0, 2),
+    contrast: [["Raise.IntegrationNoSub", "Raise.IntegrationSub"]],
+  };
+  const row = (i: number, outcome: string, message: string): string =>
+    `${BASE_ID + 1 + i}\t${outcome}\t${message}\n`;
+  const report = (
+    v3: [Outcome, string][],
+    bc: string,
+  ): { lines: string[]; counts: Record<string, number> } =>
+    joinPairReport(
+      f,
+      joinCells(
+        v3.map(([outcome, message], i) => ({ cell: f.cells[i] as Cell, outcome, message })),
+        parseBcTsv(bc),
+      ),
+    );
+
+  // Red: drop the vacuous call from joinPairReport, compare the wrong side, or lose a count.
+  test("one equal pair on each side is listed and counted; an unequal pair is not", () => {
+    const equal = report(
+      [
+        ["fail", "V:[x]"],
+        ["fail", "V:[x]"],
+      ],
+      row(0, "fail", "V:[x]") + row(1, "fail", "V:[y]"),
+    );
+    expect(equal.lines).toEqual([
+      "VACUOUS: Raise.IntegrationNoSub = Raise.IntegrationSub (al-runner)",
+    ]);
+    expect(equal.counts["vacuous (al-runner)"]).toBe(1);
+    expect(equal.counts["vacuous (bc)"]).toBe(0);
+    expect(equal.counts["refused pairs (al-runner)"]).toBe(0);
+    const bcSide = report(
+      [
+        ["fail", "V:[x]"],
+        ["fail", "V:[z]"],
+      ],
+      row(0, "fail", "V:[x]") + row(1, "fail", "V:[x]"),
+    );
+    expect(bcSide.lines).toEqual(["VACUOUS: Raise.IntegrationNoSub = Raise.IntegrationSub (bc)"]);
+    expect(bcSide.counts["vacuous (bc)"]).toBe(1);
+  });
+
+  test("two cells refused with the same text are REFUSED (not measured), counted apart from VACUOUS", () => {
+    const refused = report(
+      [
+        ["refused", "NotRun: out-of-scope: Codeunit.Run"],
+        ["refused", "NotRun: out-of-scope: Codeunit.Run"],
+      ],
+      row(0, "fail", "V:[a]") + row(1, "fail", "V:[b]"),
+    );
+    expect(refused.lines).toEqual([
+      "REFUSED (not measured): Raise.IntegrationNoSub = Raise.IntegrationSub (al-runner)",
+    ]);
+    expect(refused.counts["vacuous (al-runner)"]).toBe(0);
+    expect(refused.counts["refused pairs (al-runner)"]).toBe(1);
   });
 });
 

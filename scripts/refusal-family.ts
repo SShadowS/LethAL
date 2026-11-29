@@ -131,8 +131,20 @@ export function vacuousPairs(f: Family, answers: readonly string[]): string[] {
     const [i, j] = [at.get(a), at.get(b)];
     if (i === undefined || j === undefined)
       throw new Error(`refusal-family: contrast pair ${a} / ${b} names a cell ${f.name} lacks`);
-    return answers[i] === answers[j] ? [`VACUOUS: ${a} = ${b}`] : [];
+    if (answers[i] !== answers[j]) return [];
+    // two cells refused with the same text were not run: that is no measurement, but not a vacuous pair either
+    return [
+      `${(answers[i] ?? "").startsWith("refused:") ? "REFUSED (not measured)" : "VACUOUS"}: ${a} = ${b}`,
+    ];
   });
+}
+
+/** PR-524: the counts of `vacuousPairs` lines, kept apart: a vacuous pair and a refused pair are different things. */
+export function pairCounts(side: string, lines: readonly string[]): Record<string, number> {
+  return {
+    [`vacuous (${side})`]: lines.filter((l) => l.startsWith("VACUOUS")).length,
+    [`refused pairs (${side})`]: lines.filter((l) => l.startsWith("REFUSED")).length,
+  };
 }
 
 /**
@@ -11553,7 +11565,8 @@ const eb = (type: string, method: string, setup: string[], expr: string): Cell =
   method,
   state: "eb",
   vars: EB_VARS,
-  setup,
+  // the last error carries over between cells on BC: every cell starts with none
+  setup: ["ClearLastError();", ...setup],
   call: `Error('V:[%1]', ${expr});`,
 });
 const EB_LOG = "Log.Get()";
@@ -11695,31 +11708,75 @@ const EB_CELLS: readonly Cell[] = (() => {
         "Trig",
         method,
         ["Log.Reset('');", `Tmp."Key" := ${k + 1};`, `Tmp.Insert(${flag});`],
-        `${EB_LOG} + '|' + ${ebRows(k)}`,
+        `${EB_LOG} + '|' + Format(Tmp.Count(), 0, 9)`,
       ),
     );
   };
   tmpIns("TempInsertTrue", "true");
   tmpIns("TempInsertFalse", "false");
-  {
+  const tmpMod = (method: string, flag: string): void => {
     const k = ebKey();
     add(
       eb(
         "Trig",
-        "TempModifyTrue",
+        method,
         [
           "Log.Reset('');",
           `Tmp."Key" := ${k + 1};`,
           "Tmp.Insert(false);",
           "Log.Clear();",
           "Tmp.Qty := 5;",
-          "Tmp.Modify(true);",
+          `Tmp.Modify(${flag});`,
         ],
-        `${EB_LOG} + '|' + ${ebRows(k)}`,
+        `${EB_LOG} + '|' + Format(Tmp.Count(), 0, 9)`,
+      ),
+    );
+  };
+  tmpMod("TempModifyTrue", "true");
+  tmpMod("TempModifyFalse", "false");
+  const tmpDel = (method: string, flag: string): void => {
+    const k = ebKey();
+    add(
+      eb(
+        "Trig",
+        method,
+        [
+          "Log.Reset('');",
+          `Tmp."Key" := ${k + 1};`,
+          "Tmp.Insert(false);",
+          "Log.Clear();",
+          `Tmp.Delete(${flag});`,
+        ],
+        `${EB_LOG} + '|' + Format(Tmp.Count(), 0, 9)`,
+      ),
+    );
+  };
+  tmpDel("TempDeleteTrue", "true");
+  tmpDel("TempDeleteFalse", "false");
+  {
+    const k = ebKey();
+    add(
+      eb(
+        "Trig",
+        "TempValidateCall",
+        ["Log.Reset('');", `Tmp."Key" := ${k + 1};`, "Tmp.Validate(Qty, 5);"],
+        `${EB_LOG} + '|' + Format(Tmp.Qty, 0, 9)`,
       ),
     );
   }
   {
+    const k = ebKey();
+    add(
+      eb(
+        "Trig",
+        "TempValidateAssign",
+        ["Log.Reset('');", `Tmp."Key" := ${k + 1};`, "Tmp.Qty := 5;"],
+        `${EB_LOG} + '|' + Format(Tmp.Qty, 0, 9)`,
+      ),
+    );
+  }
+  {
+    // a duplicate key: the insert's error is the cell's answer (no TryFunction, BC blocks a write inside one whose result is used)
     const k = ebKey();
     add(
       eb(
@@ -11730,9 +11787,9 @@ const EB_CELLS: readonly Cell[] = (() => {
           `H.SeedRow(${k + 1});`,
           "Log.Clear();",
           `Item."Key" := ${k + 1};`,
-          "R := H.TryInsert(Item);",
+          "Item.Insert(true);",
         ],
-        `Format(R, 0, 9) + '|' + GetLastErrorCode() + '|' + ${EB_LOG} + '|' + ${ebRows(k)}`,
+        "'not reached'",
       ),
     );
   }
@@ -11814,9 +11871,14 @@ const EB_CELLS: readonly Cell[] = (() => {
       "Pub.RaiseManualTrail()",
     ),
   );
+  // BC fixes no order between a static and a manual subscriber: the answer says which ran, not in what order
+  const tableHas = ["BI:1:0;", "TI;", "AI:1:0;", "MAI;"]
+    .map((s) => `H.Has(${EB_LOG}, '${s}')`)
+    .join(" + '|' + ");
   for (const [method, bind] of [
     ["TableUnbound", []],
     ["TableBound", ["BindSubscription(M1);"]],
+    ["TableBoundObservedOrder", ["BindSubscription(M1);"]],
   ] as const) {
     const k = ebKey();
     add(
@@ -11824,17 +11886,19 @@ const EB_CELLS: readonly Cell[] = (() => {
         "Man",
         method,
         ["Log.Reset('');", ...bind, `Item."Key" := ${k + 1};`, "Item.Insert(true);"],
-        EB_LOG,
+        method === "TableBoundObservedOrder" ? EB_LOG : tableHas,
       ),
     );
   }
   // --- errors: a subscriber that errors, and an Isolated event ---
+  // BC fixes no order between subscriber codeunits: whether B ran after A failed depends on it, so the Try cells answer the
+  // result and the error text (A and B fail with their own text); only the no-error cell, where both run, adds the set that ran
   add(
     eb(
       "Err",
       "TryErrorInA",
       ["Log.Reset('errA');", "R := H.TryFail();"],
-      `Format(R, 0, 9) + '|' + GetLastErrorText() + '|' + ${EB_LOG}`,
+      "Format(R, 0, 9) + '|' + GetLastErrorText()",
     ),
   );
   add(
@@ -11842,7 +11906,7 @@ const EB_CELLS: readonly Cell[] = (() => {
       "Err",
       "TryErrorInB",
       ["Log.Reset('errB');", "R := H.TryFail();"],
-      `Format(R, 0, 9) + '|' + GetLastErrorText() + '|' + ${EB_LOG}`,
+      "Format(R, 0, 9) + '|' + GetLastErrorText()",
     ),
   );
   add(
@@ -11850,24 +11914,48 @@ const EB_CELLS: readonly Cell[] = (() => {
       "Err",
       "TryNoError",
       ["Log.Reset('');", "R := H.TryFail();"],
-      `Format(R, 0, 9) + '|' + GetLastErrorText() + '|' + ${EB_LOG}`,
+      `Format(R, 0, 9) + '|' + GetLastErrorText() + '|' + H.Members(${EB_LOG})`,
+    ),
+  );
+  add(
+    eb(
+      "Err",
+      "ErrorInAObservedOrder",
+      ["Log.Reset('errA');", "R := H.TryFail();"],
+      `Format(R, 0, 9) + '|' + ${EB_LOG}`,
     ),
   );
   add(eb("Err", "ErrorPropagates", ["Log.Reset('errA');", "Pub.RaiseFail();"], "'not reached'"));
-  const iso = (method: string, mode: string, call: string): void => {
+  // No TryFunction wraps a write whose result is used (BC blocks it). The Isolated event catches its subscriber's error
+  // itself, so the raiser carries on; the non-isolated one fails inside Codeunit.Run, which rolls its writes back.
+  const iso = (method: string, mode: string): void => {
     const k = ebKey();
     add(
       eb(
         "Err",
         method,
-        [`Log.Reset('${mode}');`, `Log.SetKey(${k + 1});`, `R := ${call};`],
-        `Format(R, 0, 9) + '|' + ${EB_LOG} + '|' + ${ebRows(k)}`,
+        [`Log.Reset('${mode}');`, `Log.SetKey(${k + 1});`, "Pub.RaiseIso();"],
+        `${EB_LOG} + '|' + ${ebRows(k)}`,
       ),
     );
   };
-  iso("IsolatedError", "error", "H.TryIso()");
-  iso("IsolatedOk", "", "H.TryIso()");
-  iso("NonIsolatedError", "error", "H.TryNonIso()");
+  iso("IsolatedError", "error");
+  iso("IsolatedOk", "");
+  {
+    const k = ebKey();
+    add(
+      eb(
+        "Err",
+        "NonIsolatedError",
+        [
+          "Log.Reset('error');",
+          `Log.SetKey(${k + 1});`,
+          'R := Codeunit.Run(Codeunit::"EB NonIso Runner");',
+        ],
+        `Format(R, 0, 9) + '|' + ${EB_LOG} + '|' + ${ebRows(k)}`,
+      ),
+    );
+  }
   for (const [method, mode] of [
     ["TableSubErrorInsert", "errAI"],
     ["TableSubOkInsert", ""],
@@ -11877,25 +11965,22 @@ const EB_CELLS: readonly Cell[] = (() => {
       eb(
         "Err",
         method,
-        [`Log.Reset('${mode}');`, `Item."Key" := ${k + 1};`, "R := H.TryInsert(Item);"],
+        [
+          `Log.Reset('${mode}');`,
+          `Item."Key" := ${k + 1};`,
+          'R := Codeunit.Run(Codeunit::"EB Insert Runner", Item);',
+        ],
         `Format(R, 0, 9) + '|' + ${EB_LOG} + '|' + ${ebRows(k)}`,
       ),
     );
   }
   // --- IsHandled and var parameters ---
-  add(
-    eb(
-      "Hnd",
-      "HandledSet",
-      ["Log.Reset('handled');"],
-      `Format(Pub.Compute(), 0, 9) + '|' + ${EB_LOG}`,
-    ),
-  );
-  add(eb("Hnd", "HandledNot", ["Log.Reset('');"], `Format(Pub.Compute(), 0, 9) + '|' + ${EB_LOG}`));
-  add(eb("Hnd", "BumpOn", ["Log.Reset('bump');"], `Format(Pub.Compute(), 0, 9) + '|' + ${EB_LOG}`));
-  add(
-    eb("Hnd", "BumpOff", ["Log.Reset('other');"], `Format(Pub.Compute(), 0, 9) + '|' + ${EB_LOG}`),
-  );
+  // the subscribers' order is not fixed: the log part is the set that ran (sorted), never the trail
+  const hndAnswer = `Format(Pub.Compute(), 0, 9) + '|' + H.Members(${EB_LOG})`;
+  add(eb("Hnd", "HandledSet", ["Log.Reset('handled');"], hndAnswer));
+  add(eb("Hnd", "HandledNot", ["Log.Reset('');"], hndAnswer));
+  add(eb("Hnd", "BumpOn", ["Log.Reset('bump');"], hndAnswer));
+  add(eb("Hnd", "BumpOff", ["Log.Reset('other');"], hndAnswer));
   for (const [method, mode] of [
     ["RecChanged", "mutate"],
     ["RecUnchanged", ""],
@@ -11963,6 +12048,8 @@ const EB_CU = [
   "EB Plain Sub",
   "EB Iso Sub",
   "EB Helper",
+  "EB NonIso Runner",
+  "EB Insert Runner",
 ] as const;
 const ebCu = (name: (typeof EB_CU)[number]): string =>
   `codeunit ${51000 + 1 + EB_CELLS.length + EB_CU.indexOf(name)} "${name}"`;
@@ -11994,6 +12081,9 @@ export const EVENTS_BINDING: Family = {
     ["Trig.DeleteTrue", "Trig.DeleteFalse"],
     ["Trig.ValidateCall", "Trig.ValidateAssign"],
     ["Trig.TempInsertTrue", "Trig.TempInsertFalse"],
+    ["Trig.TempModifyTrue", "Trig.TempModifyFalse"],
+    ["Trig.TempDeleteTrue", "Trig.TempDeleteFalse"],
+    ["Trig.TempValidateCall", "Trig.TempValidateAssign"],
     ["Order.AllRun", "Order.BSkips"],
     ["Man.NotBound", "Man.Bound"],
     ["Man.Bound", "Man.UnbindAfterBind"],
@@ -12267,8 +12357,8 @@ ${ebSub("EB Pub", "OnBiz", "var V: Integer", ["Log.Add('B');", "V += 2;"])}
 ${ebSub("EB Pub", "OnMany", "var T: Text", ["if Log.Mode() <> 'skipA' then", "    T += 'A;';"])}
 ${ebSub("EB Pub", "OnManual", "var V: Integer", ["V += 1;"])}
 ${ebSub("EB Pub", "OnManualTrail", "var T: Text", ["T += 'A;';"])}
-${ebSub("EB Pub", "OnFail", "", ["Log.Add('A');", "if Log.Mode() = 'errA' then", "    Error('sub failed');"])}
-${ebSub("EB Pub", "OnCompute", "var IsHandled: Boolean; var V: Integer", ["Log.Add('A:' + Format(IsHandled, 0, 9));", "case Log.Mode() of", "    'handled':", "        IsHandled := true;", "    'bump':", "        V += 10;", "end;"])}
+${ebSub("EB Pub", "OnFail", "", ["Log.Add('A');", "if Log.Mode() = 'errA' then", "    Error('sub failed in A');"])}
+${ebSub("EB Pub", "OnCompute", "var IsHandled: Boolean; var V: Integer", ["Log.Add('A');", "case Log.Mode() of", "    'handled':", "        IsHandled := true;", "    'bump':", "        V += 10;", "end;"])}
 }
 
 ${ebCu("EB Sub B")}
@@ -12289,8 +12379,8 @@ ${ebSub("EB Pub", "OnMany", "var T: Text", ["if Log.Mode() <> 'skipB' then", "  
         T += 'P2;';
     end;
 
-${ebSub("EB Pub", "OnFail", "", ["Log.Add('B');", "if Log.Mode() = 'errB' then", "    Error('sub failed');"])}
-${ebSub("EB Pub", "OnCompute", "var IsHandled: Boolean; var V: Integer", ["Log.Add('B:' + Format(IsHandled, 0, 9));", "case Log.Mode() of", "    'handled':", "        IsHandled := true;", "    'bump':", "        V += 20;", "end;"])}
+${ebSub("EB Pub", "OnFail", "", ["Log.Add('B');", "if Log.Mode() = 'errB' then", "    Error('sub failed in B');"])}
+${ebSub("EB Pub", "OnCompute", "var IsHandled: Boolean; var V: Integer", ["Log.Add('B');", "case Log.Mode() of", "    'handled':", "        IsHandled := true;", "    'bump':", "        V += 20;", "end;"])}
 }
 
 ${ebCu("EB Sub C")}
@@ -12481,24 +12571,6 @@ ${ebCu("EB Helper")}
     end;
 
     [TryFunction]
-    procedure TryIso()
-    begin
-        Pub.RaiseIso();
-    end;
-
-    [TryFunction]
-    procedure TryNonIso()
-    begin
-        Pub.RaiseNonIso();
-    end;
-
-    [TryFunction]
-    procedure TryInsert(var Item: Record "EB Item")
-    begin
-        Item.Insert(true);
-    end;
-
-    [TryFunction]
     procedure TryBind(var M: Codeunit "EB Manual Sub")
     begin
         BindSubscription(M);
@@ -12527,9 +12599,30 @@ ${ebCu("EB Helper")}
         exit('A=' + Has(T, 'A;') + ';B=' + Has(T, 'B;') + ';C=' + Has(T, 'C;'));
     end;
 
-    local procedure Has(T: Text; S: Text): Text
+    procedure Has(T: Text; S: Text): Text
     begin
         exit(Format(StrPos(T, S) > 0, 0, 9));
+    end;
+}
+
+${ebCu("EB NonIso Runner")}
+{
+    var
+        Pub: Codeunit "EB Pub";
+
+    trigger OnRun()
+    begin
+        Pub.RaiseNonIso();
+    end;
+}
+
+${ebCu("EB Insert Runner")}
+{
+    TableNo = "EB Item";
+
+    trigger OnRun()
+    begin
+        Rec.Insert(true);
     end;
 }
 `,
@@ -12573,7 +12666,8 @@ const ic = (type: string, method: string, setup: string[], expr: string): Cell =
   method,
   state: "ic",
   vars: IC_VARS,
-  setup,
+  // the last error carries over between cells on BC: every cell starts with none
+  setup: ["ClearLastError();", ...setup],
   call: `Error('V:[%1]', ${expr});`,
 });
 const IC_LIST = ["L.Add(10);", "L.Add(20);", "L.Add(30);", "L.Add(20);"];
@@ -13485,6 +13579,30 @@ export function joinCounts(rows: readonly JoinRow[]): Record<string, number> {
   return n;
 }
 
+/** PR-524: what `--join` prints on stderr for a family's contrast pairs: each side's lines and the join counts plus the pair counts. */
+export function joinPairReport(
+  family: Family,
+  rows: readonly JoinRow[],
+): { lines: string[]; counts: Record<string, number> } {
+  const sides = {
+    "al-runner": vacuousPairs(
+      family,
+      rows.map((r) => r.v3),
+    ),
+    bc: vacuousPairs(
+      family,
+      rows.map((r) => r.bc),
+    ),
+  };
+  const counts: Record<string, number> = joinCounts(rows);
+  if (family.contrast !== undefined)
+    for (const [side, ls] of Object.entries(sides)) Object.assign(counts, pairCounts(side, ls));
+  return {
+    lines: Object.entries(sides).flatMap(([side, ls]) => ls.map((l) => `${l} (${side})`)),
+    counts,
+  };
+}
+
 if (import.meta.main) {
   const args = process.argv.slice(2);
   const opt = (k: string) => {
@@ -13509,23 +13627,9 @@ if (import.meta.main) {
     const out = opt("--out");
     if (out !== undefined) writeFileSync(out, joinTsv(rows));
     else process.stdout.write(joinTsv(rows));
-    // PR-524: each side's vacuous contrast pairs, listed and counted
-    const vacuous = {
-      "al-runner": vacuousPairs(
-        family,
-        rows.map((r) => r.v3),
-      ),
-      bc: vacuousPairs(
-        family,
-        rows.map((r) => r.bc),
-      ),
-    };
-    for (const [side, lines] of Object.entries(vacuous))
-      for (const l of lines) console.error(`${l} (${side})`);
-    const counts: Record<string, number> = joinCounts(rows);
-    if (family.contrast !== undefined)
-      for (const [side, lines] of Object.entries(vacuous))
-        counts[`vacuous (${side})`] = lines.length;
+    // PR-524: each side's vacuous and refused contrast pairs, listed and counted
+    const { lines, counts } = joinPairReport(family, rows);
+    for (const l of lines) console.error(l);
     console.error(JSON.stringify(counts, null, 2));
     const culture = linuxBcCultureCells(family);
     if (culture.length > 0) console.error(linuxBcCultureNote(family, culture.length));
