@@ -1,15 +1,19 @@
 // PR-537 (amendment 1): leg SR's pure parts. The judge fails by name on each pre-committed condition, and the generated
 // sources are pinned by sha256, so an edit to SR_FILES fails the leg instead of passing.
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import {
   SR_FILES,
   SR_KILLER,
+  SR_MUTANTS,
   SR_SHAPED_CODEUNIT,
   SR_SOURCES_SHA256,
   type SrReport,
   judgeShapedLeg,
   srSourcesSha256,
 } from "../itest/alrunner-v3-legs";
+import { PENDING_FIRST_RECORD } from "../itest/baseline-guard";
 
 const killed = (code: string) => ({
   mutantCode: code,
@@ -77,5 +81,17 @@ describe("PR-537: leg SR", () => {
     expect(judgeShapedLeg({ ...GOOD, validity: { caveats: [] } }, SR_SOURCES_SHA256)).toEqual([
       "SR: the caveat shaped-recheck-kills is missing",
     ]);
+  });
+
+  // R332/R849: recorded once by the gate, then the expected file was deleted as stale. Hold the record to amendment 1.
+  test("SR's baseline is recorded: 4 killed, all by the shaped codeunit's second test", () => {
+    expect(PENDING_FIRST_RECORD).not.toContain("al-runner-v3.shaped.baseline.json");
+    const path = join(import.meta.dir, "../itest/al-runner-v3.shaped.baseline.json");
+    const rows: { verdict: string; killingTest: string | null }[] = JSON.parse(
+      readFileSync(path, "utf8"),
+    ).entries;
+    expect(rows.map((r) => `${r.verdict}/${r.killingTest}`)).toEqual(
+      Array(SR_MUTANTS).fill(`killed/${SR_KILLER}`),
+    );
   });
 });
