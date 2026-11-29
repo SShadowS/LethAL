@@ -30,7 +30,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 Priority is deliberately not a column: the `order` field sets the ordering inside each section, and
 that ordering is the priority.
 
-**84 of 1235 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
+**85 of 1236 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
 
 ---
 
@@ -426,6 +426,7 @@ that ordering is the priority.
 - **R1264** · Both DOTests bcdev servers' control apps went silent 1.7-3 min into a resumed baseline, minutes after a fresh restart (not tier age, not host memory); and a quarantined resume revokes its own new run, so a plain --resume then points at a run with nothing to carry · [R1264.md](docs/roadmap/R1264.md) · open, filed 2026-11-29 (lethal-bugs, PR-427): cause unknown; measure at the next recurrence
 - **R1265** · A plain `--resume` picks the most recent unfinished run even when that run was revoked (closed-world flip, R601) and recorded no mutant: the user silently starts from nothing instead of the run that holds the verdicts · [R1265.md](docs/roadmap/R1265.md) · closed 2026-11-29 — premise measured false (PR-528): R52 already keeps a run with no carryable verdict out of…
 - **R1269** · v3's isolation `auto` keeps a codeunit on `test` (globals and rows kept across its tests) unless `method` passes strictly more baseline tests, while LethAL's BC path runs each method alone with everything rolled back, Commit included (measured, PR-531): a suite whose tests share state but pass either way can get different coverage and kills on the two backends · [R1269.md](docs/roadmap/R1269.md) · open — measured (PR-531 cells; PR-534 census, DO, invented pair); recommendation sent to the orchestrator…
+- **R1273** · bcdev's RunMutantMany shares session state across the methods of one op: a test that passes alone fails when batched (111 of 111 batched runs fail, 4 of 4 alone pass); LethAL catches it as unstable or warm-incomplete, so no verdict is wrong, but on one DO E-Docs half it cost 50 mutants through one test · [R1273.md](docs/roadmap/R1273.md) · open — measured from lethal-bugs' E-Docs half A store (PR-534 caveat, 2026-11-29); trigger: the cheapest…
 
 ## Product gaps a real project hits
 
