@@ -75,7 +75,8 @@ const FULL_APP_SHA256: Readonly<Record<string, string>> = {
   // PR-529: the app alc compiled to 0 errors and 0 warnings on 2026-11-29; BC and al-runner runs follow
   "value-semantics": "d617c4b73d796e174e4923056437d914e2bf7df0a37903f2812d2f4a059a6574",
   // PR-530: the app alc compiled to 0 errors and 0 warnings on 2026-11-29; BC and al-runner runs follow
-  "test-framework": "5f77b3fc87e6dfdf27e5c556beba3dbc4ff47159a897acc53b70b2995d6302bf",
+  // PR-531: moved on purpose (was 5f77b3fc87e6…): UI.TwoMsgHandlers' handlers add 1 and 10
+  "test-framework": "b28a46d44debe4afef46775ba6602fef4739d501a503e2c142aa50479b5ed7e5",
 };
 
 describe("PR-363: emitApp's subset option", () => {
