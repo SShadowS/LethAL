@@ -6794,32 +6794,36 @@ describe("PR-531: --no-client", () => {
   });
 
   // Red: do not pass the flag from the CLI: the fake al-runner sees no --no-client.
-  test("the CLI passes --no-client to al-runner's arguments", () => {
-    const dir = mkdtempSync(join(tmpdir(), "pr531-nc-"));
-    const bin = join(dir, "fake-al-runner.sh");
-    writeFileSync(join(dir, "args.txt"), "");
-    writeFileSync(bin, `#!/bin/sh\necho "$@" > ${join(dir, "args.txt")}\necho '{}'\n`);
-    Bun.spawnSync(["chmod", "+x", bin]);
-    const run = (extra: string[]) => {
-      Bun.spawnSync(
-        [
-          "bun",
-          join(import.meta.dir, "refusal-family.ts"),
-          "--family",
-          "t12-refusals",
-          "--bin",
-          bin,
-          "--out",
-          join(dir, "app"),
-          ...extra,
-        ],
-        { stdout: "pipe", stderr: "pipe" },
-      );
-      return readFileSync(join(dir, "args.txt"), "utf8");
-    };
-    expect(run(["--no-client"])).toContain("--no-client");
-    expect(run([])).not.toContain("--no-client");
-  });
+  // The fake al-runner is a shell script, which Windows cannot spawn; runArgs' own test covers the list there.
+  test.skipIf(process.platform === "win32")(
+    "the CLI passes --no-client to al-runner's arguments",
+    () => {
+      const dir = mkdtempSync(join(tmpdir(), "pr531-nc-"));
+      const bin = join(dir, "fake-al-runner.sh");
+      writeFileSync(join(dir, "args.txt"), "");
+      writeFileSync(bin, `#!/bin/sh\necho "$@" > ${join(dir, "args.txt")}\necho '{}'\n`);
+      Bun.spawnSync(["chmod", "+x", bin]);
+      const run = (extra: string[]) => {
+        Bun.spawnSync(
+          [
+            "bun",
+            join(import.meta.dir, "refusal-family.ts"),
+            "--family",
+            "t12-refusals",
+            "--bin",
+            bin,
+            "--out",
+            join(dir, "app"),
+            ...extra,
+          ],
+          { stdout: "pipe", stderr: "pipe" },
+        );
+        return readFileSync(join(dir, "args.txt"), "utf8");
+      };
+      expect(run(["--no-client"])).toContain("--no-client");
+      expect(run([])).not.toContain("--no-client");
+    },
+  );
 });
 
 describe("PR-531: UI.TwoMsgHandlers", () => {
