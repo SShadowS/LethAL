@@ -9,6 +9,7 @@
  */
 import {
   type ALSyntaxNode,
+  argumentList,
   attributeRun,
   normalizeAlName,
   parseAL,
@@ -366,11 +367,17 @@ export function checkWitness(
 export function checkRunCoverageNotEmpty(
   perOpTarget: ReadonlyArray<ReadonlyMap<string, readonly FencedCoverageRow[]>>,
   greenTests: number,
+  /** Amendment 4 item 4: Page rows inside the id ranges (line-less, so never in `perOpTarget`); a page a test reached is not "empty". */
+  pageRowCount = 0,
 ): void {
-  if (greenTests > 0 && !perOpTarget.some((m) => [...m.values()].some((rows) => rows.length > 0)))
+  if (
+    greenTests > 0 &&
+    pageRowCount === 0 &&
+    !perOpTarget.some((m) => [...m.values()].some((rows) => rows.length > 0))
+  )
     throw new ClientCoverageError(
       "client-coverage-empty",
-      `no test reached any target object, though ${greenTests} test(s) are green`,
+      `no test reached any target object or page, though ${greenTests} test(s) are green`,
     );
 }
 
@@ -456,16 +463,47 @@ export class ClientCoverageRouteUnmeasuredError extends Error {
   }
 }
 
-/** "Test Runner - Mgt" and "Test Runner - Get Methods", by name and by id. */
+/**
+ * "Test Runner - Mgt" and "Test Runner - Get Methods", by name and by id. A name is compared with everything but letters
+ * and digits removed (`publisherKey`), so the quoted name, an identifier spelling such as `TestRunnerMgt`, and any
+ * casing all match: the check fails closed, refusing a spelling it is unsure of rather than missing one.
+ */
 const TEST_RUNNER_PUBLISHERS: ReadonlyMap<string, string> = new Map([
-  ["test runner - mgt", "Test Runner - Mgt"],
+  ["testrunnermgt", "Test Runner - Mgt"],
   ["130454", "Test Runner - Mgt"],
-  ["test runner - get methods", "Test Runner - Get Methods"],
+  ["testrunnergetmethods", "Test Runner - Get Methods"],
   ["130452", "Test Runner - Get Methods"],
 ]);
-const SUBSCRIBER_TARGET =
-  /^\[\s*EventSubscriber\s*\(\s*ObjectType::Codeunit\s*,\s*Codeunit::(?:"([^"]*)"|(\w+))\s*,\s*'([^']*)'/i;
+const publisherKey = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]/g, "");
 const MEASURED_EVENT = "onbeforetestmethodrun";
+
+/** The publisher and event of an `[EventSubscriber]` attribute_item, read from its parsed arguments (amendment 4 item 3). */
+function subscriberTarget(attr: ALSyntaxNode): { publisher: string; event: string } | undefined {
+  const content = attr.namedChildren.find((c) => c.rawKind === "attribute_content");
+  if (content?.childForFieldName("name")?.text.toLowerCase() !== "eventsubscriber")
+    return undefined;
+  const list = content
+    .childForFieldName("arguments")
+    ?.namedChildren.find((c) => c.rawKind === "attribute_argument_list");
+  if (list === undefined) return undefined;
+  const [objectType, target, eventNode] = argumentList(list);
+  if (objectType?.rawKind === "qualified_enum_value") {
+    if (objectType.childForFieldName("value")?.text.toLowerCase() !== "codeunit") return undefined;
+  }
+  // `Codeunit::"Name"`, `Codeunit::Name` (a database_reference) or the bare number.
+  const publisher =
+    target?.rawKind === "database_reference"
+      ? target.namedChildren.at(-1)?.text.replace(/"/g, "").trim()
+      : target?.rawKind === "integer"
+        ? String(Number(target.text))
+        : undefined;
+  const event =
+    eventNode !== undefined &&
+    ["string_literal", "identifier", "quoted_identifier"].includes(eventNode.rawKind)
+      ? eventNode.text.replace(/^['"]|['"]$/g, "")
+      : undefined;
+  return publisher === undefined || event === undefined ? undefined : { publisher, event };
+}
 
 /** Every `[EventSubscriber]` on a test-runner event other than `OnBeforeTestMethodRun`, read from the parsed AST. */
 export function unmeasuredRouteSubscribers(
@@ -477,9 +515,9 @@ export function unmeasuredRouteSubscribers(
       const nameNode = p.rawKind === "procedure" ? p.childForFieldName("name") : null;
       if (nameNode === null) return;
       for (const a of attributeRun(p, false, p.endIndex, true).attributes) {
-        const m = SUBSCRIBER_TARGET.exec(a.text.trim());
-        const publisher = TEST_RUNNER_PUBLISHERS.get((m?.[1] ?? m?.[2] ?? "").trim().toLowerCase());
-        const event = m?.[3];
+        const t = subscriberTarget(a);
+        const publisher = TEST_RUNNER_PUBLISHERS.get(publisherKey(t?.publisher ?? ""));
+        const event = t?.event;
         if (publisher === undefined || event === undefined) continue;
         if (event.toLowerCase() === MEASURED_EVENT) continue;
         found.push({ path: f.path, subscriber: nameNode.text, publisher, event });

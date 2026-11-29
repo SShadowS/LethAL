@@ -46,11 +46,14 @@ import {
   withPageObjects,
 } from "./client-coverage";
 import {
+  type ClientCoverageSettings,
   type ClientDriverLauncher,
   ClientDriverProtocolError,
   type ClientDriverStep,
+  coverageSettingsFound,
   ranCoverage,
   resolveClientDriverArgv,
+  settingsFoundIn,
   startClientDriver,
 } from "./client-driver";
 import {
@@ -1618,6 +1621,70 @@ export class BcDevMcpBackend implements ExecutionBackend {
   }
 
   private clientOpInFlight = false;
+  /** PR-511 amendment 4 item 2: the suite's coverage values the run's FIRST client op found; restored after the run. */
+  private clientStartSettings: ClientCoverageSettings | undefined;
+  /** Addendum item 7: set when the first client op's driver is launched, so only that op reads DEFAULT's viewport. */
+  private clientFirstOpLaunched = false;
+  /** An op may still be running (an in-flight failure): the restore is skipped, never attempted against it. */
+  private clientOpMayBeRunning = false;
+  /** The company the run's ops used: the restore opens the same one. */
+  private clientCompany: string | undefined;
+
+  /**
+   * PR-511 amendment 4 item 2: sets the suite's three coverage values back to the first op's finding through a driver
+   * in `restore` mode (nothing bound, no Activate). `"none"` when no op reached page 130455. Once per run: the saved
+   * values are dropped as the restore starts, so a second call does nothing.
+   */
+  async restoreClientCoverageSettings(): Promise<"restored" | "none"> {
+    const settings = this.clientStartSettings;
+    if (settings === undefined) return "none";
+    this.clientStartSettings = undefined;
+    if (this.clientOpMayBeRunning) {
+      throw new Error(
+        "a client op may still be running (it did not End), so no driver session was opened to restore the coverage settings; they were left as the run set them",
+      );
+    }
+    const { webClientBaseUrl, clientConfigPath } = this.cfg;
+    const company = this.clientCompany ?? this.cfg.company;
+    if (
+      webClientBaseUrl === undefined ||
+      clientConfigPath === undefined ||
+      company === undefined ||
+      company === ""
+    ) {
+      throw new Error(
+        "a client restore needs bcdev.webClientBaseUrl, the config path and the company",
+      );
+    }
+    const launch = this.cfg.clientDriverLauncher ?? startClientDriver;
+    // The driver ignores codeunitId, methods, attemptId and opSeq in restore mode.
+    const session = launch(
+      {
+        mode: "restore",
+        restore: settings,
+        configPath: clientConfigPath,
+        webClientBaseUrl,
+        company,
+        codeunitId: 0,
+        methods: [],
+        attemptId: "restore",
+        opSeq: 0,
+        ...(this.cfg.tenant !== undefined ? { tenant: this.cfg.tenant } : {}),
+      },
+      this.cfg.clientDriverPath !== undefined
+        ? { clientDriverPath: this.cfg.clientDriverPath }
+        : undefined,
+    );
+    try {
+      await session.opened();
+      await session.readback();
+      await session.finishRestore();
+      return "restored";
+    } catch (err) {
+      await session.abort();
+      throw err;
+    }
+  }
 
   /**
    * PR-479 (479a) round 3a: ONE client codeunit op, with every row check. Returns a typed result; it decides no kill
@@ -1684,6 +1751,7 @@ export class BcDevMcpBackend implements ExecutionBackend {
     if (company === undefined || company === "") {
       throw new Error("BcDevMcpBackend: a client run needs the bcdev section's company");
     }
+    this.clientCompany = company;
     this.assertDeployed(req.mutantId);
     if (this.clientOpInFlight) {
       throw new Error(
@@ -1723,14 +1791,18 @@ export class BcDevMcpBackend implements ExecutionBackend {
           opSeq,
           deadlines: { testSeconds: CLIENT_DRIVER_TEST_SECONDS },
           ...(req.collectCoverage === true ? { collectCoverage: true } : {}),
+          ...(!this.clientFirstOpLaunched ? { checkStartingSuite: true } : {}),
           ...(this.cfg.tenant !== undefined ? { tenant: this.cfg.tenant } : {}),
         },
         this.cfg.clientDriverPath !== undefined
           ? { clientDriverPath: this.cfg.clientDriverPath }
           : undefined,
       );
+      this.clientFirstOpLaunched = true;
       await session.opened();
       const readback = await session.readback();
+      // The run's starting values: the FIRST finding only (a later op finds what an earlier one set).
+      this.clientStartSettings ??= coverageSettingsFound(readback);
       const complete = readback.detail?.complete;
       await session.ready();
       this.attemptSeq += 1;
@@ -1870,8 +1942,14 @@ export class BcDevMcpBackend implements ExecutionBackend {
         ...(cov !== undefined ? cov : {}),
       };
     } catch (err) {
+      // A refusal after the driver read the values and set its own still names what to restore.
+      const seen = settingsFoundIn(err);
+      if (seen !== undefined) this.clientStartSettings ??= seen;
       if (session !== undefined && !closed) await session.abort();
-      throw classifyClientFailure(err, inFlight);
+      const classified = classifyClientFailure(err, inFlight);
+      if (classified instanceof ClientRunFailure && classified.inFlight)
+        this.clientOpMayBeRunning = true;
+      throw classified;
     } finally {
       this.clientOpInFlight = false;
     }

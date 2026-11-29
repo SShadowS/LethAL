@@ -16,6 +16,36 @@ import { resolve } from "node:path";
  * Nothing here talks to a server: the driver does.
  */
 
+/** Page 130455's three coverage values as the page reads them (strings: "Yes"/"No", and the option ordinals). */
+export interface ClientCoverageSettings {
+  readonly trackAllSessions: string;
+  readonly trackingType: string;
+  readonly ccMap: string;
+}
+
+/**
+ * The `coverageSettingsFound` of a `readback` step: the values the suite held BEFORE this op set any (amendment 4
+ * item 2). Absent or malformed is a `ClientDriverProtocolError`, never a default: the restore would then write a guess.
+ */
+export function coverageSettingsFound(step: ClientDriverStep): ClientCoverageSettings {
+  const f = step.detail?.coverageSettingsFound;
+  const o = typeof f === "object" && f !== null ? (f as Record<string, unknown>) : {};
+  const { trackAllSessions, trackingType, ccMap } = o;
+  if (
+    typeof trackAllSessions !== "string" ||
+    typeof trackingType !== "string" ||
+    typeof ccMap !== "string"
+  )
+    throw new ClientDriverProtocolError("the readback step has no coverageSettingsFound");
+  return { trackAllSessions, trackingType, ccMap };
+}
+
+const foundOnError = new WeakMap<Error, ClientCoverageSettings>();
+/** The starting coverage values an `error` step carried, if the driver had read them before it failed. */
+export function settingsFoundIn(err: unknown): ClientCoverageSettings | undefined {
+  return err instanceof Error ? foundOnError.get(err) : undefined;
+}
+
 export interface ClientDriverCommand {
   /** The lethal config FILE; the driver reads the login from its bcdev section. Never the login itself. */
   readonly configPath: string;
@@ -36,6 +66,17 @@ export interface ClientDriverCommand {
    * confirmation and the reproduction send it off.
    */
   readonly collectCoverage?: boolean;
+  /**
+   * PR-511 addendum item 7: true on the run's FIRST client op only. The driver reads the suite's first viewport as it
+   * stands, before the range is set, and refuses `client-default-suite-has-disabled-tests` if a visible line has Run = false.
+   */
+  readonly checkStartingSuite?: boolean;
+  /**
+   * PR-511 amendment 4 item 2: `"restore"` is no op. The driver opens page 130455, selects the suite, sets `restore`'s
+   * three values, reads them back and closes. `codeunitId`, `methods`, `attemptId` and `opSeq` are then ignored.
+   */
+  readonly mode?: "restore";
+  readonly restore?: ClientCoverageSettings;
   readonly deadlines?: {
     readonly openSeconds?: number;
     readonly stepSeconds?: number;
@@ -347,12 +388,23 @@ export class ClientDriverSession {
     const message = typeof s.detail?.message === "string" ? s.detail.message : "";
     await this.waitForClosed();
     this.kill();
-    if (name === "deadline") return new ClientDriverDeadlineError("driver", message);
-    if (name === "bad-command" || name === "config-login-missing")
-      return new ClientDriverCommandError(name, message);
-    if (name === "session-error" || name === "stdin-closed")
-      return new ClientDriverSessionError(name, message);
-    return new ClientDriverRefusedError(name, message);
+    const err =
+      name === "deadline"
+        ? new ClientDriverDeadlineError("driver", message)
+        : name === "bad-command" || name === "config-login-missing"
+          ? new ClientDriverCommandError(name, message)
+          : name === "session-error" || name === "stdin-closed"
+            ? new ClientDriverSessionError(name, message)
+            : new ClientDriverRefusedError(name, message);
+    // The error step may carry the suite's starting coverage values (a refusal after this op set its own).
+    if (s.detail?.coverageSettingsFound != null) {
+      try {
+        foundOnError.set(err, coverageSettingsFound({ ...s, detail: s.detail }));
+      } catch {
+        // malformed: nothing to remember
+      }
+    }
+    return err;
   }
 
   private async expect(step: (typeof STEP_ORDER)[number], ms: number): Promise<ClientDriverStep> {
@@ -464,6 +516,17 @@ export class ClientDriverSession {
     }
     this.kill();
     return await Promise.race([this.proc.exited, Bun.sleep(5000).then(() => null)]);
+  }
+
+  /**
+   * Restore mode only: the three values were set and read back (the `readback` step), and the driver closes by itself.
+   * Resolves on its `closed` step and a clean exit.
+   */
+  async finishRestore(): Promise<ClientDriverStep> {
+    const s = await this.expect("closed", this.t.step * 2);
+    const code = await Promise.race([this.proc.exited, Bun.sleep(this.t.step).then(() => null)]);
+    if (code !== 0) throw new ClientDriverDiedError(code, "exit", this.stderrText.trim());
+    return s;
   }
 
   /** The driver's stderr tail (first-chance exceptions, library events; never the login). */

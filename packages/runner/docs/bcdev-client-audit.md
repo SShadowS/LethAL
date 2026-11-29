@@ -80,7 +80,7 @@ count must equal the number of sites it claims. An unclaimed site, or a count th
 | packages/runner/src/report.ts | runnerBuild !== undefined && caps.kind === "al-runner-v3" | 1 | same-as-bcdev | v3 build stamp |
 | packages/runner/src/report.ts | if (isBcdevClient(input.caps.kind)) { | 1 | new-arm | the client-no-coverage caveat (coverage off only) and client-mode-risks (every bcdev-client report) |
 | packages/runner/src/report.ts | input.caps.kind === "al-runner-v3" \|\| isBcServer(input.caps.kind) | 1 | same-as-bcdev | notRunAtBaseline is filled |
-| packages/runner/src/report.ts | isBcdev(input.caps.kind) && | 1 | unreachable | needs coverage other than none; a client run has none |
+| packages/runner/src/report.ts | isBcServer(input.caps.kind) && | 1 | new-arm | nondebuggable-no-coverage: a BC server with coverage on, so a client-fenced run too (PR-511 amendment 4 item 6) |
 | packages/runner/src/report.ts | sessionKind.backendSessionKind !== | 1 | new-arm | session-kind-mismatch follows the client kind |
 | packages/runner/src/session-kind.ts | export function backendSessionKind( | 1 | new-arm | returns "client" for bcdev-client |
 | packages/runner/src/store.ts | import { BCDEV_CLIENT } | 1 | new-arm | import |
@@ -103,7 +103,7 @@ count must equal the number of sites it claims. An unclaimed site, or a count th
 | packages/runner/src/orchestrator.ts | isBcServer(caps.kind) && contributed | 1 | same-as-bcdev | an unattested artifact quarantines (round 2 attests through rows) |
 | packages/runner/src/orchestrator.ts | cfg.killLedger === false && !isBcdev(caps.kind) | 1 | refuse:kill-ledger-flag-backend | --no-kill-ledger is refused on a client run |
 | packages/runner/src/orchestrator.ts | if (isBcdevClient(caps.kind)) { | 2 | new-arm | the experimental gate, never-mixed and flag refusals; the /cs and version preflight |
-| packages/runner/src/orchestrator.ts | if (isBcdevClient(caps.kind) && isClientFencedMode(caps.coverage)) { | 1 | new-arm | PR-511: the static client-coverage refusals (OnRun code, unmeasured routes) and the id ranges, before any op |
+| packages/runner/src/orchestrator.ts | if (isBcdevClient(caps.kind) && isClientFencedMode(caps.coverage)) { | 2 | new-arm | PR-511: the route refusal before status() (amendment 4 item 5), and the OnRun refusal and the id ranges before any lease, publish or op |
 | packages/runner/src/orchestrator.ts | if (isBcdevClient(caps.kind) && !isClientFencedMode(caps.coverage)) { | 1 | new-arm | PR-511: the client-ran-testpage-unscored warning, on a coverage-off run only (with coverage on a TestPage method is scored) |
 | packages/runner/src/orchestrator.ts | isBcdevClient(cfg.backend.capabilities().kind) | 1 | refuse:bcdev-client-refused-named-mutants | S3: runNamedMutants has no client preflight or refusals |
 | packages/runner/src/orchestrator.ts | cfg.excludeTests.length > 0 && !isBcdev(caps.kind) | 1 | refuse:exclude-test | the client refusal comes first (bcdev-client-refused-exclude-test) |

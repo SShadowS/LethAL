@@ -836,6 +836,14 @@ export interface ExecutionBackend {
     readonly coverageIdRanges?: readonly IdRange[];
   }): Promise<ClientCodeunitResult>;
   /**
+   * PR-511 amendment 4 item 2, OPTIONAL: puts the suite's coverage values (CCTrackingType, CCMap, CCTrackAllSessions)
+   * back to what the run's FIRST client op found, through a driver session in `restore` mode (no op bound). Resolves
+   * `"none"` when no client op ever reached the page (nothing was changed), `"restored"` when the values were set and
+   * read back. Throws on a failure; the caller reports it and never lets it replace the run's own outcome. Called at
+   * most once per run, by the orchestrator, after the run's last client op.
+   */
+  restoreClientCoverageSettings?(): Promise<"restored" | "none">;
+  /**
    * R739, OPTIONAL: where the backend's user-facing notices go during a session. `runSession` and
    * `runNamedMutants` install a function that emits a warning event (`code` is the event's code),
    * and call this with `undefined` at the session's end. Installing a function also resets the

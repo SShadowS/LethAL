@@ -99,7 +99,8 @@
               "resumed-across-restart",
               "kill-ledger-off",
               "client-no-coverage",
-              "client-mode-risks"
+              "client-mode-risks",
+              "client-suite-restore-failed"
             ]
           }
         },

@@ -252,8 +252,9 @@ describe("Caveat union", () => {
       "kill-ledger-off": true,
       "client-no-coverage": true,
       "client-mode-risks": true,
+      "client-suite-restore-failed": true,
     };
-    expect(Object.keys(all).length).toBe(43);
+    expect(Object.keys(all).length).toBe(44);
   });
 });
 

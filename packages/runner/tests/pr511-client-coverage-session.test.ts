@@ -172,6 +172,10 @@ interface StubOpts {
   readonly coverageDrops?: string;
   /** False: the TestPage method's coverage has no row inside its own body. */
   readonly witness?: boolean;
+  /** Page objects (by id) each method's coverage reached: Page rows, which carry no line. */
+  readonly pages?: Readonly<Record<string, readonly number[]>>;
+  /** The restore of the user's coverage settings fails (amendment 4 item 2). */
+  readonly restoreFails?: boolean;
 }
 
 class CoverageStub implements ExecutionBackend {
@@ -186,8 +190,17 @@ class CoverageStub implements ExecutionBackend {
   capabilities() {
     return caps(this.o.coverage ?? "client-fenced");
   }
+  statusCalls = 0;
+  /** How many times the run asked to put the user's coverage settings back. */
+  restores = 0;
   async status(): Promise<BackendStatus> {
+    this.statusCalls += 1;
     return { ok: true, details: "stub" };
+  }
+  async restoreClientCoverageSettings(): Promise<"restored" | "none"> {
+    this.restores += 1;
+    if (this.o.restoreFails === true) throw new Error("the restore session could not open");
+    return "restored";
   }
   async clientPreflight(): Promise<void> {}
   async deploy(dir: string) {
@@ -249,17 +262,31 @@ class CoverageStub implements ExecutionBackend {
     const covers = this.o.covers ?? {};
     const coverage = new Map<string, CoverageMap>();
     const rows = new Map<string, FencedCoverageRow[]>();
+    const pageRows = new Map<string, FencedCoverageRow[]>();
     if (collect) {
       for (const method of req.declaredMethods) {
         const procs = covers[method] ?? [];
-        coverage.set(method, {
-          granularity: "procedure",
-          entries: procs.map((procedure) => ({
-            objectType: "Codeunit",
-            objectId: 79000,
-            procedure,
-          })),
-        });
+        const pr = (this.o.pages?.[method] ?? []).map((objectId) => ({
+          objectType: 8,
+          objectId,
+          lineNo: 1,
+          hits: 1,
+        }));
+        pageRows.set(method, pr);
+        coverage.set(
+          method,
+          withPageObjects(
+            {
+              granularity: "procedure",
+              entries: procs.map((procedure) => ({
+                objectType: "Codeunit",
+                objectId: 79000,
+                procedure,
+              })),
+            },
+            pr,
+          ),
+        );
         rows.set(method, [
           ...procs.map((_, k) => ({ objectType: 5, objectId: 79000, lineNo: 3 + k, hits: 1 })),
           // The witness: a row inside OpensCard's own body (PAGE_AL line 10), the only test whose body has a statement.
@@ -275,19 +302,26 @@ class CoverageStub implements ExecutionBackend {
       boundSessionId: 100 + generation,
       generation,
       workDates: { before: "2026-10-01", after: "2026-10-01" },
-      ...(collect ? { coverage, coverageRows: rows, coveragePageRows: new Map() } : {}),
+      ...(collect ? { coverage, coverageRows: rows, coveragePageRows: pageRows } : {}),
     };
   }
 }
 
 async function session(
   backend: CoverageStub,
-  o: { extra?: Record<string, string>; cfg?: Partial<Parameters<typeof runSession>[0]> } = {},
+  o: {
+    extra?: Record<string, string>;
+    /** More target files (project dir), by name. */
+    targetExtra?: Record<string, string>;
+    cfg?: Partial<Parameters<typeof runSession>[0]>;
+  } = {},
 ): Promise<{ report: SessionReport; events: RunEvent[] }> {
   const root = scratch("lethal-pr511-2b-");
   const projectDir = join(root, "app");
   const testDir = join(root, "tests");
   await Bun.write(join(projectDir, "SandboxLogic.Codeunit.al"), TARGET_AL);
+  for (const [name, text] of Object.entries(o.targetExtra ?? {}))
+    await Bun.write(join(projectDir, name), text);
   await Bun.write(join(projectDir, "app.json"), APP_JSON);
   await Bun.write(join(testDir, "SandboxTests.Codeunit.al"), TESTS_AL);
   for (const [name, text] of Object.entries(o.extra ?? {}))
@@ -533,6 +567,8 @@ describe("PR-511 round 2b: the preflight refusals come before any backend op", (
     expect((err as Error).message).toContain("79104");
     expect(stub.ops).toEqual([]);
     expect(stub.deployed).toBe(false);
+    // "Before any lease, publish or op" (amendment 4 item 5): no restore and no op either.
+    expect(stub.restores).toBe(0);
     const off = new CoverageStub({ coverage: "none" });
     await session(off, { extra: { "Onrun.Codeunit.al": ONRUN_AL } });
     expect(off.ops.length).toBeGreaterThan(0);
@@ -548,6 +584,8 @@ describe("PR-511 round 2b: the preflight refusals come before any backend op", (
     expect((err as Error).message).toContain("OnAfterTestMethodRun");
     expect(stub.ops).toEqual([]);
     expect(stub.deployed).toBe(false);
+    // Amendment 4 item 5: the route check runs before status(): no server call was made at all.
+    expect(stub.statusCalls).toBe(0);
     const off = new CoverageStub({ coverage: "none" });
     await session(off, { extra: { "Sub.Codeunit.al": SUBSCRIBER_AL } });
     expect(off.ops.length).toBeGreaterThan(0);
@@ -580,5 +618,122 @@ describe("PR-511 round 2b: Page objects are line-less", () => {
     expect(index.byObjectNamingGap.has("page:79050")).toBe(true);
     expect(index.byLine.size).toBe(0);
     expect(index.lineComplete).toBe(false); // a procedure-grain map is never line-complete
+  });
+});
+
+const PAGE_TARGET_AL = `page 79050 "Some Card"
+{
+    PageType = Card;
+
+    trigger OnOpenPage()
+    begin
+        if Counter > 0 then
+            Counter := Counter - 1;
+    end;
+
+    procedure Calc(A: Integer; B: Integer): Boolean
+    begin
+        exit(A > B);
+    end;
+
+    var
+        Counter: Integer;
+}
+`;
+const HIDDEN_AL = `codeunit 79001 "Hidden Logic"
+{
+    [NonDebuggable]
+    procedure Hidden(A: Integer; B: Integer): Boolean
+    begin
+        exit(A > B);
+    end;
+}
+`;
+
+describe("PR-511 round 3: pages end to end (amendment 4 item 4)", () => {
+  // Red: count no page rows in checkRunCoverageNotEmpty (the run below then stops client-coverage-empty), or let a page
+  // PROCEDURE through to the object-level fallback (it would be survived), or give a trigger no fallback 1.
+  test("a page PROCEDURE a test reached is no-coverage and unplaceable; a page TRIGGER takes fallback 1", async () => {
+    // The only coverage is a page object: no target row at all, so the run is non-empty only because page rows count.
+    const stub = new CoverageStub({ covers: {}, pages: { A1: [79050] } });
+    const { report } = await session(stub, { targetExtra: { "Card.Page.al": PAGE_TARGET_AL } });
+    const proc = byProc(report, "Calc");
+    expect(proc.length).toBeGreaterThan(0);
+    for (const m of proc) {
+      expect(m.verdict).toBe("no-coverage");
+      expect(stub.ops.some((o) => o.mutantId === m.mutantCode)).toBe(false);
+    }
+    expect(report.unplaceableCount).toBeGreaterThanOrEqual(proc.length);
+    const trig = report.mutants.filter((m) => m.triggerName === "OnOpenPage");
+    expect(trig.length).toBeGreaterThan(0);
+    for (const m of trig) {
+      // fallback 1: the tests that reached the page, at object grain; their codeunit runs in full
+      expect(m.verdict).toBe("survived");
+      expect(m.coverageAttribution).toBe("object");
+      expect(m.coveringTests).toEqual(["Alpha Tests.A1", "Alpha Tests.A2"]);
+      expect(stub.ops.filter((o) => o.mutantId === m.mutantCode).map((o) => o.codeunitId)).toEqual([
+        79100,
+      ]);
+    }
+  });
+});
+
+describe("PR-511 round 3: the user's coverage settings are restored (amendment 4 item 2)", () => {
+  // Red: drop the restoreClientSuite call from runSessionBody's finally.
+  test("a normal run restores once", async () => {
+    const stub = new CoverageStub({ covers: A1_COVERS_IS_OVER });
+    const { events } = await session(stub);
+    expect(stub.restores).toBe(1);
+    expect(warningCodes(events)).not.toContain("client-suite-restore-failed");
+  });
+
+  // Red: call the restore after the batch loop instead of in the finally (a refusal unwinds past it).
+  test("a refused run restores once too, and still throws its own refusal", async () => {
+    const stub = new CoverageStub({
+      covers: A1_COVERS_IS_OVER,
+      coverageOutcome: (m) => (m === "A2" ? "fail" : undefined),
+    });
+    const err = await session(stub).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ClientCoverageInterferenceError);
+    expect(stub.restores).toBe(1);
+  });
+
+  // Red: let the restore's error propagate (drop the catch in restoreClientSuite), or drop the warning.
+  test("a failed restore is a named warning and a caveat; the run's outcome stands", async () => {
+    const stub = new CoverageStub({ covers: A1_COVERS_IS_OVER, restoreFails: true });
+    const { report, events } = await session(stub);
+    expect(stub.restores).toBe(1);
+    const w = events.filter(
+      (e) => e.type === "warning" && e.code === "client-suite-restore-failed",
+    );
+    expect(w).toHaveLength(1);
+    expect(JSON.stringify(w[0])).toContain("could not be put back");
+    expect(report.validity.caveats).toContain("client-suite-restore-failed");
+    expect(report.mutants.length).toBeGreaterThan(0);
+  });
+
+  test("a run that stopped before any client op is never restored", async () => {
+    const stub = new CoverageStub({ covers: A1_COVERS_IS_OVER });
+    await session(stub, { extra: { "Onrun.Codeunit.al": ONRUN_AL } }).catch(() => undefined);
+    expect(stub.ops).toEqual([]);
+    expect(stub.restores).toBe(0);
+  });
+
+  test("a report without a failed restore carries no such caveat", async () => {
+    const { report } = await session(new CoverageStub({ covers: A1_COVERS_IS_OVER }));
+    expect(report.validity.caveats).not.toContain("client-suite-restore-failed");
+  });
+});
+
+describe("PR-511 round 3: the nondebuggable caveat on a BC-server client run (amendment 4 item 6)", () => {
+  // Red: gate the caveat on isBcdev (headless bcdev only) again.
+  test("a client-fenced run with an uncovered [NonDebuggable] procedure carries the caveat", async () => {
+    const { report } = await session(new CoverageStub({ covers: A1_COVERS_IS_OVER }), {
+      targetExtra: { "Hidden.Codeunit.al": HIDDEN_AL },
+    });
+    const hidden = byProc(report, "Hidden");
+    expect(hidden.length).toBeGreaterThan(0);
+    for (const m of hidden) expect(m.verdict).toBe("no-coverage");
+    expect(report.validity.caveats).toContain("nondebuggable-no-coverage");
   });
 });

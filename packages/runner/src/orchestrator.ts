@@ -205,6 +205,7 @@ import {
 } from "./dependency-report-source";
 import { dependentsWarning, readDependents } from "./dependents-warning";
 import type { PublishOutcome } from "./deployment-verifier";
+import { describeThrown } from "./describe-error";
 import {
   DependencyUnreadableError,
   type MicrosoftMode,
@@ -7750,6 +7751,27 @@ type ClientMutantDecision =
  *   and stops the run. There is no `timeout-killed`.
  * - The attestation ledger is fed from the mutant-phase rows, then design §G's gate runs as for headless.
  */
+/**
+ * PR-511 amendment 4 item 2: puts the user's coverage settings back after the run's last client op. A backend that
+ * never opened a client op does nothing. A failure is a `client-suite-restore-failed` warning (console and the report's
+ * caveat), never a throw: the run's own outcome stands.
+ */
+export async function restoreClientSuite(
+  backend: ExecutionBackend,
+  emit: RunEmitter,
+): Promise<void> {
+  if (backend.restoreClientCoverageSettings === undefined) return;
+  try {
+    await backend.restoreClientCoverageSettings();
+  } catch (err) {
+    emit({
+      type: "warning",
+      code: "client-suite-restore-failed" satisfies Caveat,
+      message: `[lethal] client-suite-restore-failed: the test suite's coverage settings (page 130455: tracking type, map, track all sessions) could not be put back to what they were before the run: ${describeThrown(err)}. They stay as the run left them.`,
+    });
+  }
+}
+
 async function scoreClientBatch(
   scope: BatchScope,
   input: ScoreBatchInput,
@@ -7819,6 +7841,7 @@ async function scoreClientBatch(
   const cuBaselines: ClientCodeunitBaseline[] = [];
   const redNotRun = new Set<string>();
   const coverageOps: Array<ReadonlyMap<string, readonly FencedCoverageRow[]>> = [];
+  let pageRowCount = 0; // amendment 4 item 4: a page a test reached is not an empty run
   for (const cu of codeunits) {
     let r: ClientCodeunitResult;
     try {
@@ -7855,6 +7878,7 @@ async function scoreClientBatch(
         r.methods.filter((x) => x.outcome === "pass").map((x) => x.method),
       );
       coverageOps.push(targetRowsOnly(rows, (_t, id) => inRanges(id, cov.targetRanges)));
+      for (const pr of c.coveragePageRows?.values() ?? []) pageRowCount += pr.length;
       covMaps = c.coverage;
     }
     const scored = new Set<string>();
@@ -7921,6 +7945,7 @@ async function scoreClientBatch(
     checkRunCoverageNotEmpty(
       coverageOps,
       baseline.filter((b) => b.verdict.outcome === "pass").length,
+      pageRowCount,
     );
   const plan = input.select(baseline, new Set(baseline.map((b) => b.ref)));
   if (plan === undefined) {
@@ -8479,6 +8504,12 @@ async function runSessionBody(
     emit,
   });
   cleanups.push(handNotify(cfg.backend, emit));
+  // PR-511 amendment 4 item 5: the route refusal needs only the test files, so it comes before any server call (status()).
+  // The OnRun refusal needs the selected set and stays below, still before any lease, publish or op.
+  if (isBcdevClient(caps.kind) && isClientFencedMode(caps.coverage)) {
+    await initParser(); // the check parses the test files; the init further down comes after status()
+    assertNoUnmeasuredRoutes(await readTestAppSources(cfg.testDir));
+  }
   const status = await cfg.backend.status();
   // R109: `status.details` is kept VERBATIM here — this call site knows only that string, so
   // naming a SPECIFIC cause ("environment stopped") would be an invented plausible default, this
@@ -8621,7 +8652,6 @@ async function runSessionBody(
   let clientCoverage: BatchScope["clientCoverage"];
   if (isBcdevClient(caps.kind) && isClientFencedMode(caps.coverage)) {
     assertNoOnRunCode(testFiles, new Set(tests.map((t) => t.codeunitId)));
-    assertNoUnmeasuredRoutes(testFiles);
     const rangesOf = async (dir: string): Promise<IdRange[]> =>
       parseIdRanges(
         JSON.parse(await readFile(join(dir, "app.json"), "utf8")) as Record<string, unknown>,
@@ -11573,6 +11603,9 @@ async function runSessionBody(
       throw err;
     }
   } finally {
+    // PR-511 amendment 4 item 2: once per run, on every way out, and BEFORE the lease is released (no server call
+    // without a lease). It never throws over the run's own outcome.
+    await restoreClientSuite(cfg.backend, emit);
     let late: Error | undefined;
     try {
       late = await closeLeaseScope({

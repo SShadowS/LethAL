@@ -474,6 +474,52 @@ describe("route refusal (amendment 3 item 3)", () => {
     );
   });
 
+  // Amendment 4 item 3: the attribute is read from the parsed tree. One test per written form; each must refuse an
+  // unmeasured event and pass OnBeforeTestMethodRun. Red: put the old regex back (it read only the quoted-name form
+  // with a quoted event).
+  const attrFile = (attribute: string) => [
+    {
+      path: "F.al",
+      text: `codeunit 79152 "Forms"\n{\n    ${attribute}\n    local procedure Sub()\n    begin\n    end;\n}\n`,
+    },
+  ];
+  const sub6 = (publisher: string, event: string) =>
+    `[EventSubscriber(ObjectType::Codeunit, ${publisher}, ${event}, '', false, false)]`;
+  const forms: Array<[string, string, (event: string) => string]> = [
+    [
+      'Codeunit::"Test Runner - Mgt", quoted event',
+      "OnRunTestSuite",
+      (e) => sub6('Codeunit::"Test Runner - Mgt"', `'${e}'`),
+    ],
+    [
+      "Codeunit::TestRunnerMgt (identifier), quoted event",
+      "OnRunTestSuite",
+      (e) => sub6("Codeunit::TestRunnerMgt", `'${e}'`),
+    ],
+    ["the number 130454, quoted event", "OnRunTestSuite", (e) => sub6("130454", `'${e}'`)],
+    ["the number 130452, quoted event", "OnGetTestMethods", (e) => sub6("130452", `'${e}'`)],
+    [
+      'Codeunit::"Test Runner - Mgt", bare event',
+      "OnRunTestSuite",
+      (e) => sub6('Codeunit::"Test Runner - Mgt"', e),
+    ],
+    ["the number 130454, bare event", "OnRunTestSuite", (e) => sub6("130454", e)],
+    ["the number 130454, double-quoted event", "OnRunTestSuite", (e) => sub6("130454", `"${e}"`)],
+    ["the zero-padded number 0130454", "OnRunTestSuite", (e) => sub6("0130454", `'${e}'`)],
+  ];
+  for (const [label, unmeasured, make] of forms) {
+    test(`form ${label}: an unmeasured event refuses`, () => {
+      expect(() => assertNoUnmeasuredRoutes(attrFile(make(unmeasured)))).toThrow(
+        ClientCoverageRouteUnmeasuredError,
+      );
+    });
+  }
+  for (const [label, , make] of forms.filter(([l]) => !l.includes("130452"))) {
+    test(`form ${label}: OnBeforeTestMethodRun passes`, () => {
+      expect(() => assertNoUnmeasuredRoutes(attrFile(make("OnBeforeTestMethodRun")))).not.toThrow();
+    });
+  }
+
   test("a subscriber to another publisher, and a codeunit with none, pass", () => {
     expect(() => assertNoUnmeasuredRoutes(sub('"Sales-Post"', "OnRunTestSuite"))).not.toThrow();
     expect(() =>

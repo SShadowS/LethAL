@@ -66,7 +66,9 @@ function start(mode: string): { s: ClientDriverSession; log: () => string[] } {
   };
   return { s, log };
 }
-const goLines = (lines: string[]): string[] => lines.slice(1);
+// The fake's own `marker` lines (what it did) are not stdin lines: leave them out.
+const goLines = (lines: string[]): string[] =>
+  lines.slice(1).filter((l) => !l.includes('"marker"'));
 
 describe("client driver (fake sidecar)", () => {
   test("happy path: opened, bind, ran, end, close, with the go lines in order", async () => {
