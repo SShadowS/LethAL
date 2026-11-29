@@ -117,3 +117,14 @@ exercises the recheck, and a later change could break it silently.
 
 **Unchanged from v1:** the pair's 4 kills, file 5's 0 change, and the cost. File 1's prediction becomes a check after the
 merge, recorded as an R1269 note against PR-534's final figures, not a gate (orchestrator ruling).
+
+## Amendment 2 (2026-11-29, before SR's record run): SR's warning set
+
+- **Observed:** SR's first live run (record mode, branch head 15f3c8c8b; `/coord/handoff/PR-537/gates/sr-record.log`)
+  stopped at its warning check before writing anything. It observed `["al-runner-v3-test-data-off"]` against amendment
+  1's predicted `[]`.
+- **The cause:** al-runner says the build's demo data is not in its cache, which the gates never download. SR's main
+  session makes 2 one-shot baseline calls under `auto`, and al-runner prints the notice there. Legs T and both carry
+  legs record the same code for the same reason. The pair reads no data, so no verdict depends on it.
+- **The set from now on:** `al-runner-v3/SR` `["al-runner-v3-test-data-off"]`. Nothing else in amendment 1 changes;
+  the record run follows this commit.
