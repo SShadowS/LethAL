@@ -16085,7 +16085,7 @@ const TF_CELLS: readonly Cell[] = (() => {
   txCell("AutoRollback", "AutoRollback", "plain");
   txCell("None", "None", "plain");
   // Tx.Default, Tx.AutoCommitCommit and Tx.AutoCommitAssert are CONTROLS: they repeat shapes the transactions family measures
-  // (the default model, a Commit, a write then asserterror), on purpose, so each TransactionModel cell has its baseline here.
+  // (the default model, a Commit, a write then asserterror), on purpose, so each TransactionModel cell has its control here.
   txCell("Default", undefined, "plain");
   txCell("AutoCommitCommit", "AutoCommit", "commit");
   txCell("AutoRollbackCommit", "AutoRollback", "commit");
