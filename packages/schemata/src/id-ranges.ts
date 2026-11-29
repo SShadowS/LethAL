@@ -117,8 +117,14 @@ export function validateSelectorIds(
   for (const { key, label } of SELECTOR_FIELDS) {
     const id = selectorIds[key];
     if (!idInRanges(id, idRanges)) {
+      // R1252: three free ids that would fit, as the flags that take them (`lethal init` picks the same way).
+      const free = pickSelectorIds(idRanges, existingObjects, dependencyCodeunits);
+      const example =
+        free === null
+          ? ""
+          : ` For example: --selector-id ${free.selectorId} --control-id ${free.controlId} --table-id ${free.tableId} (free ids at the top of your ranges; \`lethal run --dry-run\` takes these flags too).`;
       throw new Error(
-        `selector id out of range: ${label} = ${id} falls outside every idRange the target app.json declares (${rangesText(idRanges)}). Choose a different --selector-id/--control-id/--table-id (or lethal.config.json's "selectorIds" section) value inside one of those ranges, or widen the target app.json's idRanges.`,
+        `selector id out of range: ${label} = ${id} falls outside every idRange the target app.json declares (${rangesText(idRanges)}). Choose a different --selector-id/--control-id/--table-id (or lethal.config.json's "selectorIds" section) value inside one of those ranges, or widen the target app.json's idRanges.${example}`,
       );
     }
   }

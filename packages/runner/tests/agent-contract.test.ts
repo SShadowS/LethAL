@@ -730,6 +730,12 @@ describe("C02-07: the documents' commands and tables are the code's", () => {
       testDir: "T",
       timeBudgetSeconds: 5,
     });
+    // R1252 (PR-521): the three object-id flags, which a dry run reads and checks against idRanges.
+    const idReads = ["--selector-id", "--control-id", "--table-id"];
+    for (const f of idReads) expect(para, f).toContain(`\`${f}\``);
+    expect(
+      parseCliConfig([...bare, "--selector-id", "7", "--control-id", "8", "--table-id", "9"]),
+    ).toMatchObject({ selectorIdOverrides: { selectorId: 7, controlId: 8, tableId: 9 } });
     const flags = ticks(para)
       .filter(
         (t) =>
@@ -737,7 +743,8 @@ describe("C02-07: the documents' commands and tables are the code's", () => {
           t !== "--dry-run" &&
           t !== "--out" &&
           t !== "--backend" &&
-          !dryReads.includes(t),
+          !dryReads.includes(t) &&
+          !idReads.includes(t),
       )
       .map((t) => t.slice(2));
     expect(flags.length).toBeGreaterThan(0);
