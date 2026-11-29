@@ -13075,6 +13075,823 @@ ${icCu("IC Helper")}
   cells: IC_CELLS,
 };
 
+/**
+ * PR-526: transactions, the generated BC differential over rollback and what survives it (pre-commitment
+ * docs/superpowers/specs/2026-11-29-pr526-transactions-differential.md). Invented AL: a real table with OnInsert/OnModify/
+ * OnDelete triggers and a static table subscriber (both write a side row, then maybe fail), a second table with neither,
+ * runner codeunits for `Codeunit.Run`, and a SingleInstance state codeunit whose `Mode` the cell sets. What errors-temp and
+ * errors-temp-2 already measure is not repeated: a caller's write before a failing Run, a write in the target before its error,
+ * Commit in a target that then errors, Commit in a TryFunction and in asserterror, temporary records, AutoIncrement.
+ * Each cell that touches a table uses ONE key range of 100 (`txKey`), reads only it, never DeleteAlls a real table. Every
+ * write inside a failing Run is made by the runner, never inside a TryFunction whose result is used. A cell that must pass in
+ * test A (a `reader` cell) writes with the idempotent `PutRow`, because its rows may outlive the test. Numbers go through
+ * Format(x, 0, 9). Cell i is codeunit BASE_ID + 1 + i; the tables are 51000 and 51001; the support codeunits follow the last
+ * cell (`extraIds`). Not built: "Commit then Error in one test, read by a second test" (an Error fails test A, and a `reader`
+ * cell needs A to pass); the asserterror forms stand in for it.
+ */
+let txNext = 0;
+/** A fresh key range of 100 for one cell. */
+const txKey = (): number => {
+  txNext += 1;
+  return 1000 + txNext * 100;
+};
+const TX_VARS = [
+  'H: Codeunit "TX Helper";',
+  'State: Codeunit "TX State";',
+  'Target: Codeunit "TX Global Run";',
+  'Row: Record "TX Row";',
+  'Plain: Record "TX Plain";',
+  "R: Boolean;",
+  "N: BigInteger;",
+];
+/** The setup every cell starts with: no last error, and the state codeunit back at mode '' with no hits. */
+const TX_START = ["ClearLastError();", "State.Reset('');"];
+const txRows = (k: number): string => `Format(H.RowCount(${k}, ${k + 99}), 0, 9)`;
+const txPlainRows = (k: number): string => `Format(H.PlainCount(${k}, ${k + 99}), 0, 9)`;
+const tx = (type: string, method: string, setup: string[], call: string): Cell => ({
+  type,
+  method,
+  state: "tx",
+  vars: TX_VARS,
+  setup: [...TX_START, ...setup],
+  call,
+});
+/** A cell whose call is one Error('V:[..]', expr). */
+const txv = (type: string, method: string, setup: string[], expr: string): Cell =>
+  tx(type, method, setup, `Error('V:[%1]', ${expr});`);
+/** A two-test cell: test A (the setup and the call) must pass; test B reads the key range. */
+const txReader = (
+  type: string,
+  method: string,
+  k: number,
+  setup: string[],
+  call: string,
+): Cell => ({
+  ...tx(type, method, setup, call),
+  reader: {
+    vars: ['H: Codeunit "TX Helper";'],
+    call: `Error('V:[%1]', ${txRows(k)});`,
+  },
+});
+const TX_CELLS: readonly Cell[] = (() => {
+  const cells: Cell[] = [];
+  const add = (c: Cell): void => {
+    cells.push(c);
+  };
+  const newRow = (k: number, val: string): string[] => [
+    "Row.Init();",
+    `Row."Key" := ${k};`,
+    `Row.Val := '${val}';`,
+  ];
+  // --- run: Codeunit.Run inside Codeunit.Run, and a TryFunction inside a target ---
+  for (const [method, mode] of [
+    ["NestedInnerFail", "innerfail"],
+    ["NestedInnerOk", "innerok"],
+    ["NestedOuterErr", "outererr"],
+  ] as const) {
+    const k = txKey();
+    add(
+      txv(
+        "Run",
+        method,
+        [
+          `State.Reset('${mode}');`,
+          "Row.Init();",
+          `Row."Key" := ${k + 1};`,
+          'R := Codeunit.Run(Codeunit::"TX Outer", Row);',
+        ],
+        `Format(R, 0, 9) + '|' + Row.Val + '|' + ${txRows(k)}`,
+      ),
+    );
+  }
+  for (const [method, mode] of [
+    ["TryInTargetFails", "tryfail"],
+    ["TryInTargetOk", ""],
+  ] as const) {
+    const k = txKey();
+    add(
+      txv(
+        "Run",
+        method,
+        [
+          `State.Reset('${mode}');`,
+          "Row.Init();",
+          `Row."Key" := ${k + 1};`,
+          'R := Codeunit.Run(Codeunit::"TX Try Runner", Row);',
+        ],
+        `Format(R, 0, 9) + '|' + Row.Val + '|' + ${txRows(k)}`,
+      ),
+    );
+  }
+  // --- commit: what test B sees of test A's writes ---
+  {
+    const k = txKey();
+    add(
+      txReader(
+        "Commit",
+        "CommitThenAssertError",
+        k,
+        [`H.PutRow(${k + 1});`, "Commit();"],
+        "asserterror Error('TX A failed');",
+      ),
+    );
+  }
+  {
+    const k = txKey();
+    add(
+      txReader(
+        "Commit",
+        "AssertErrorNoCommit",
+        k,
+        [`H.PutRow(${k + 1});`],
+        "asserterror Error('TX A failed');",
+      ),
+    );
+  }
+  {
+    const k = txKey();
+    add(txReader("Commit", "WrittenCommitted", k, [`H.PutRow(${k + 1});`], "Commit();"));
+  }
+  {
+    const k = txKey();
+    add(txReader("Commit", "WrittenUncommitted", k, [], `H.PutRow(${k + 1});`));
+  }
+  {
+    const k = txKey();
+    // nothing is written: a control whose key range stays empty
+    add(txReader("Commit", "NotWritten", k, [], "Commit();"));
+  }
+  {
+    const k = txKey();
+    add(
+      txReader(
+        "Commit",
+        "RunFailThenCommit",
+        k,
+        [
+          `H.PutRow(${k + 1});`,
+          "Row.Init();",
+          `Row."Key" := ${k + 2};`,
+          'R := Codeunit.Run(Codeunit::"TX Run Fail", Row);',
+        ],
+        "Commit();",
+      ),
+    );
+  }
+  // --- locks and isolation: reads after a lock, ReadIsolation read back, Consistent ---
+  for (const [method, seed, stmt] of [
+    ["LockTableRow", true, "Row.LockTable();"],
+    ["LockTableEmpty", false, "Row.LockTable();"],
+    ["LatestRow", true, 'SelectLatestVersion(Database::"TX Row");'],
+    ["LatestEmpty", false, 'SelectLatestVersion(Database::"TX Row");'],
+  ] as const) {
+    const k = txKey();
+    add(txv("Lock", method, [...(seed ? [`H.InsertRow(${k + 1});`] : []), stmt], txRows(k)));
+  }
+  for (const [method, level] of [
+    ["IsoDefault", ""],
+    ["IsoReadUncommitted", "ReadUncommitted"],
+    ["IsoReadCommitted", "ReadCommitted"],
+    ["IsoRepeatableRead", "RepeatableRead"],
+    ["IsoUpdLock", "UpdLock"],
+  ] as const) {
+    add(
+      txv(
+        "Lock",
+        method,
+        level === "" ? [] : [`Row.ReadIsolation := IsolationLevel::${level};`],
+        "Format(Row.ReadIsolation, 0, 9)",
+      ),
+    );
+  }
+  // a Commit is the answer: BC's error text if it refuses (the cell fails with it), else the cell's own marker
+  for (const [method, flag] of [
+    ["ConsistentFalse", "false"],
+    ["ConsistentTrue", "true"],
+  ] as const) {
+    const k = txKey();
+    add(
+      tx(
+        "Lock",
+        method,
+        // PutRow: a Commit that succeeds keeps the row, so a rerun must not hit a duplicate key
+        [`H.PutRow(${k + 1});`, `Row.Get(${k + 1});`, `Row.Consistent(${flag});`, "Commit();"],
+        "Error('V:[committed]');",
+      ),
+    );
+  }
+  // --- state across rollback: a SingleInstance codeunit, a codeunit instance's global, a number sequence ---
+  add(txv("State", "SingleNoRun", ["State.Reset('fail');"], "Format(State.Hits(), 0, 9)"));
+  add(
+    txv(
+      "State",
+      "SingleAfterFail",
+      ["State.Reset('fail');", 'R := Codeunit.Run(Codeunit::"TX Bump Run");'],
+      "Format(State.Hits(), 0, 9)",
+    ),
+  );
+  add(
+    txv(
+      "State",
+      "SingleAfterOk",
+      ['R := Codeunit.Run(Codeunit::"TX Bump Run");'],
+      "Format(State.Hits(), 0, 9)",
+    ),
+  );
+  add(txv("State", "GlobalNoRun", ["State.Reset('fail');"], "Format(Target.Hits(), 0, 9)"));
+  add(
+    txv(
+      "State",
+      "GlobalAfterFail",
+      ["State.Reset('fail');", "R := Target.Run();"],
+      "Format(Target.Hits(), 0, 9)",
+    ),
+  );
+  add(txv("State", "GlobalAfterOk", ["R := Target.Run();"], "Format(Target.Hits(), 0, 9)"));
+  add(
+    txv(
+      "State",
+      "SeqNoRun",
+      ["H.ResetSeq();", "N := NumberSequence.Next('TXSeqA');"],
+      "Format(N, 0, 9)",
+    ),
+  );
+  add(
+    txv(
+      "State",
+      "SeqAfterFail",
+      [
+        "H.ResetSeq();",
+        "State.Reset('fail');",
+        'R := Codeunit.Run(Codeunit::"TX Seq Run");',
+        "N := NumberSequence.Next('TXSeqA');",
+      ],
+      "Format(N, 0, 9)",
+    ),
+  );
+  add(
+    txv(
+      "State",
+      "SeqAfterOk",
+      [
+        "H.ResetSeq();",
+        'R := Codeunit.Run(Codeunit::"TX Seq Run");',
+        "N := NumberSequence.Next('TXSeqA');",
+      ],
+      "Format(N, 0, 9)",
+    ),
+  );
+  // --- trigger errors after a partial write: the table's own trigger (TRIG) and a table subscriber (SUB) ---
+  // the row writes a side row (+50 for the trigger, +60 for the subscriber) and then fails or not; the Run rolls both back
+  for (const [tag, runner] of [
+    ["TRIG", "TX Ins Runner"],
+    ["SUB", "TX Ins Runner"],
+  ] as const) {
+    const label = tag === "TRIG" ? "Trigger" : "Sub";
+    for (const [suffix, val] of [
+      ["Err", `${tag}ERR`],
+      ["Ok", `${tag}OK`],
+    ] as const) {
+      const k = txKey();
+      add(
+        txv(
+          "Trig",
+          `${label}Insert${suffix}`,
+          [...newRow(k + 1, val), `R := Codeunit.Run(Codeunit::"${runner}", Row);`],
+          `Format(R, 0, 9) + '|' + ${txRows(k)} + '|' + H.ValOf(${k + 1})`,
+        ),
+      );
+    }
+    for (const [suffix, val] of [
+      ["Err", `${tag}ERR`],
+      ["Ok", `${tag}OK`],
+    ] as const) {
+      const k = txKey();
+      add(
+        txv(
+          "Trig",
+          `${label}Modify${suffix}`,
+          [
+            `H.InsertRow(${k + 1});`,
+            `Row.Get(${k + 1});`,
+            `Row.Val := '${val}';`,
+            'R := Codeunit.Run(Codeunit::"TX Mod Runner", Row);',
+          ],
+          `Format(R, 0, 9) + '|' + ${txRows(k)} + '|' + H.ValOf(${k + 1})`,
+        ),
+      );
+    }
+    for (const [suffix, val] of [
+      ["Err", `${tag}ERR`],
+      ["Ok", `${tag}OK`],
+    ] as const) {
+      const k = txKey();
+      add(
+        txv(
+          "Trig",
+          `${label}Delete${suffix}`,
+          [
+            `H.InsertRowVal(${k + 1}, '${val}');`,
+            `Row.Get(${k + 1});`,
+            'R := Codeunit.Run(Codeunit::"TX Del Runner", Row);',
+          ],
+          `Format(R, 0, 9) + '|' + ${txRows(k)} + '|' + H.ValOf(${k + 1})`,
+        ),
+      );
+    }
+  }
+  // --- R1261: the second insert of a key that exists, on a real table (triggers and a subscriber) and on a plain one ---
+  // Direct: the answer is BC's error text if it raises, else the marker with the row count. Run: the Run's result, the last
+  // error and the row count. Bool: the insert's return value is used.
+  for (const [table, rec, seed, count] of [
+    ["Real", "Row", "H.InsertRow", txRows],
+    ["Plain", "Plain", "H.InsertPlain", txPlainRows],
+  ] as const) {
+    const runner = table === "Real" ? "TX Ins Runner" : "TX Plain Runner";
+    const dup = (k: number): string[] => [
+      `${seed}(${k + 1});`,
+      `${rec}.Init();`,
+      `${rec}."Key" := ${k + 1};`,
+      `${rec}.Val := 'dup';`,
+    ];
+    for (const flag of ["true", "false"]) {
+      const name = flag === "true" ? "True" : "False";
+      {
+        const k = txKey();
+        add(
+          tx(
+            "Dup",
+            `${table}${name}Direct`,
+            dup(k),
+            `${rec}.Insert(${flag}); Error('V:[no error|%1]', ${count(k)});`,
+          ),
+        );
+      }
+      {
+        const k = txKey();
+        add(
+          txv(
+            "Dup",
+            `${table}${name}Run`,
+            [
+              ...dup(k),
+              ...(flag === "false" ? ["State.Reset('notrigger');"] : []),
+              `R := Codeunit.Run(Codeunit::"${runner}", ${rec});`,
+            ],
+            `Format(R, 0, 9) + '|' + GetLastErrorText() + '|' + ${count(k)}`,
+          ),
+        );
+      }
+    }
+    {
+      const k = txKey();
+      add(
+        txv(
+          "Dup",
+          `${table}BoolTrue`,
+          [...dup(k), `R := ${rec}.Insert(true);`],
+          `Format(R, 0, 9) + '|' + ${count(k)}`,
+        ),
+      );
+    }
+    {
+      const k = txKey();
+      add(
+        txv(
+          "Dup",
+          `${table}NoDupRun`,
+          [
+            `${seed}(${k + 1});`,
+            `${rec}.Init();`,
+            `${rec}."Key" := ${k + 2};`,
+            `${rec}.Val := 'dup';`,
+            `R := Codeunit.Run(Codeunit::"${runner}", ${rec});`,
+          ],
+          `Format(R, 0, 9) + '|' + GetLastErrorText() + '|' + ${count(k)}`,
+        ),
+      );
+    }
+  }
+  return cells;
+})();
+/** The support codeunits, in id order after the last cell. */
+const TX_CU = [
+  "TX State",
+  "TX Helper",
+  "TX Ins Runner",
+  "TX Mod Runner",
+  "TX Del Runner",
+  "TX Plain Runner",
+  "TX Run Fail",
+  "TX Run Ok",
+  "TX Outer",
+  "TX Try Runner",
+  "TX Bump Run",
+  "TX Global Run",
+  "TX Seq Run",
+  "TX Table Sub",
+] as const;
+const txCu = (name: (typeof TX_CU)[number]): string =>
+  `codeunit ${51000 + 1 + TX_CELLS.length + TX_CU.indexOf(name)} "${name}"`;
+export const TRANSACTIONS: Family = {
+  name: "transactions",
+  issue: "",
+  known: [],
+  testPermissions: "Disabled",
+  extraIds: TX_CU.length,
+  contrast: [
+    ["Run.NestedInnerFail", "Run.NestedInnerOk"],
+    ["Run.NestedInnerOk", "Run.NestedOuterErr"],
+    ["Run.TryInTargetFails", "Run.TryInTargetOk"],
+    ["Commit.WrittenCommitted", "Commit.NotWritten"],
+    ["Commit.CommitThenAssertError", "Commit.AssertErrorNoCommit"],
+    ["Lock.LockTableRow", "Lock.LockTableEmpty"],
+    ["Lock.LatestRow", "Lock.LatestEmpty"],
+    ["Lock.IsoDefault", "Lock.IsoRepeatableRead"],
+    ["Lock.IsoUpdLock", "Lock.IsoReadUncommitted"],
+    ["Lock.ConsistentFalse", "Lock.ConsistentTrue"],
+    ["State.SingleAfterFail", "State.SingleNoRun"],
+    ["State.GlobalAfterFail", "State.GlobalNoRun"],
+    ["State.SeqAfterFail", "State.SeqNoRun"],
+    ["Trig.TriggerInsertErr", "Trig.TriggerInsertOk"],
+    ["Trig.TriggerModifyErr", "Trig.TriggerModifyOk"],
+    ["Trig.TriggerDeleteErr", "Trig.TriggerDeleteOk"],
+    ["Trig.SubInsertErr", "Trig.SubInsertOk"],
+    ["Trig.SubModifyErr", "Trig.SubModifyOk"],
+    ["Trig.SubDeleteErr", "Trig.SubDeleteOk"],
+    ["Dup.RealTrueRun", "Dup.RealNoDupRun"],
+    ["Dup.PlainTrueRun", "Dup.PlainNoDupRun"],
+  ],
+  support: `table 51000 "TX Row"
+{
+    fields
+    {
+        field(1; "Key"; Integer) { }
+        field(2; Val; Text[30]) { }
+        field(3; Qty; Integer) { }
+    }
+    keys { key(PK; "Key") { Clustered = true; } }
+
+    trigger OnInsert()
+    begin
+        Probe();
+    end;
+
+    trigger OnModify()
+    begin
+        Probe();
+    end;
+
+    trigger OnDelete()
+    begin
+        Probe();
+    end;
+
+    // TRIGERR / TRIGOK: write a side row at key + 50, then fail (TRIGERR) or carry on (TRIGOK)
+    local procedure Probe()
+    var
+        Side: Record "TX Row";
+    begin
+        if (Rec.Val <> 'TRIGERR') and (Rec.Val <> 'TRIGOK') then
+            exit;
+        Side.Init();
+        Side."Key" := Rec."Key" + 50;
+        Side.Val := 'side';
+        Side.Insert(false);
+        if Rec.Val = 'TRIGERR' then
+            Error('TX trigger failed');
+    end;
+}
+
+table 51001 "TX Plain"
+{
+    fields
+    {
+        field(1; "Key"; Integer) { }
+        field(2; Val; Text[30]) { }
+    }
+    keys { key(PK; "Key") { Clustered = true; } }
+}
+
+${txCu("TX State")}
+{
+    SingleInstance = true;
+
+    var
+        ModeText: Text;
+        HitCount: Integer;
+
+    procedure Reset(NewMode: Text)
+    begin
+        ModeText := NewMode;
+        HitCount := 0;
+    end;
+
+    procedure Mode(): Text
+    begin
+        exit(ModeText);
+    end;
+
+    procedure Bump()
+    begin
+        HitCount += 1;
+    end;
+
+    procedure Hits(): Integer
+    begin
+        exit(HitCount);
+    end;
+}
+
+${txCu("TX Helper")}
+{
+    var
+        State: Codeunit "TX State";
+
+    procedure InsertRow(K: Integer)
+    begin
+        InsertRowVal(K, 'plain');
+    end;
+
+    procedure InsertRowVal(K: Integer; V: Text)
+    var
+        Row: Record "TX Row";
+    begin
+        Row.Init();
+        Row."Key" := K;
+        Row.Val := CopyStr(V, 1, 30);
+        Row.Qty := 1;
+        Row.Insert(false);
+    end;
+
+    // idempotent: a two-test cell's rows may outlive the test
+    procedure PutRow(K: Integer)
+    var
+        Row: Record "TX Row";
+    begin
+        if Row.Get(K) then
+            exit;
+        InsertRow(K);
+    end;
+
+    procedure InsertPlain(K: Integer)
+    var
+        Plain: Record "TX Plain";
+    begin
+        Plain.Init();
+        Plain."Key" := K;
+        Plain.Val := 'plain';
+        Plain.Insert(false);
+    end;
+
+    procedure RowCount(Lo: Integer; Hi: Integer): Integer
+    var
+        Row: Record "TX Row";
+    begin
+        Row.SetRange("Key", Lo, Hi);
+        exit(Row.Count());
+    end;
+
+    procedure PlainCount(Lo: Integer; Hi: Integer): Integer
+    var
+        Plain: Record "TX Plain";
+    begin
+        Plain.SetRange("Key", Lo, Hi);
+        exit(Plain.Count());
+    end;
+
+    procedure ValOf(K: Integer): Text
+    var
+        Row: Record "TX Row";
+    begin
+        if Row.Get(K) then
+            exit(Row.Val);
+        exit('<none>');
+    end;
+
+    procedure ResetSeq()
+    begin
+        if NumberSequence.Exists('TXSeqA') then
+            NumberSequence.Delete('TXSeqA');
+        NumberSequence.Insert('TXSeqA', 1, 1);
+    end;
+
+    // no write: a TryFunction that fails in mode 'tryfail'
+    [TryFunction]
+    procedure TryStep()
+    begin
+        if State.Mode() = 'tryfail' then
+            Error('TX try failed');
+    end;
+}
+
+${txCu("TX Ins Runner")}
+{
+    TableNo = "TX Row";
+
+    var
+        State: Codeunit "TX State";
+
+    trigger OnRun()
+    begin
+        if State.Mode() = 'notrigger' then
+            Rec.Insert(false)
+        else
+            Rec.Insert(true);
+    end;
+}
+
+${txCu("TX Mod Runner")}
+{
+    TableNo = "TX Row";
+
+    trigger OnRun()
+    begin
+        Rec.Modify(true);
+    end;
+}
+
+${txCu("TX Del Runner")}
+{
+    TableNo = "TX Row";
+
+    trigger OnRun()
+    begin
+        Rec.Delete(true);
+    end;
+}
+
+${txCu("TX Plain Runner")}
+{
+    TableNo = "TX Plain";
+
+    var
+        State: Codeunit "TX State";
+
+    trigger OnRun()
+    begin
+        if State.Mode() = 'notrigger' then
+            Rec.Insert(false)
+        else
+            Rec.Insert(true);
+    end;
+}
+
+${txCu("TX Run Fail")}
+{
+    TableNo = "TX Row";
+
+    trigger OnRun()
+    begin
+        Rec.Insert();
+        Error('TX run failed');
+    end;
+}
+
+${txCu("TX Run Ok")}
+{
+    TableNo = "TX Row";
+
+    trigger OnRun()
+    begin
+        Rec.Insert();
+    end;
+}
+
+${txCu("TX Outer")}
+{
+    TableNo = "TX Row";
+
+    var
+        State: Codeunit "TX State";
+
+    // writes its own row, runs an inner target (failing in mode 'innerfail'), keeps going; fails itself in mode 'outererr'
+    trigger OnRun()
+    var
+        Inner: Record "TX Row";
+        Ok: Boolean;
+    begin
+        Rec.Insert(false);
+        Inner.Init();
+        Inner."Key" := Rec."Key" + 1;
+        if State.Mode() = 'innerfail' then
+            Ok := Codeunit.Run(Codeunit::"TX Run Fail", Inner)
+        else
+            Ok := Codeunit.Run(Codeunit::"TX Run Ok", Inner);
+        Rec.Val := Format(Ok, 0, 9);
+        if State.Mode() = 'outererr' then
+            Error('TX outer failed');
+    end;
+}
+
+${txCu("TX Try Runner")}
+{
+    TableNo = "TX Row";
+
+    var
+        H: Codeunit "TX Helper";
+
+    // a TryFunction inside the target (no write in it), then the target's own write
+    trigger OnRun()
+    var
+        Ok: Boolean;
+    begin
+        Ok := H.TryStep();
+        Rec.Val := CopyStr(Format(Ok, 0, 9) + '|' + GetLastErrorText(), 1, 30);
+        Rec.Insert();
+    end;
+}
+
+${txCu("TX Bump Run")}
+{
+    var
+        State: Codeunit "TX State";
+
+    trigger OnRun()
+    begin
+        State.Bump();
+        if State.Mode() = 'fail' then
+            Error('TX bump failed');
+    end;
+}
+
+${txCu("TX Global Run")}
+{
+    var
+        State: Codeunit "TX State";
+        HitCount: Integer;
+
+    procedure Hits(): Integer
+    begin
+        exit(HitCount);
+    end;
+
+    trigger OnRun()
+    begin
+        HitCount += 1;
+        if State.Mode() = 'fail' then
+            Error('TX global failed');
+    end;
+}
+
+${txCu("TX Seq Run")}
+{
+    var
+        State: Codeunit "TX State";
+
+    trigger OnRun()
+    var
+        V: BigInteger;
+    begin
+        V := NumberSequence.Next('TXSeqA');
+        if State.Mode() = 'fail' then
+            Error('TX seq failed');
+    end;
+}
+
+${txCu("TX Table Sub")}
+{
+    // SUBERR / SUBOK on the row's Val, only when the trigger runs (the seeds insert with false): write a side row at key + 60,
+    // then fail (SUBERR) or carry on (SUBOK)
+    [EventSubscriber(ObjectType::Table, Database::"TX Row", 'OnAfterInsertEvent', '', false, false)]
+    local procedure OnAfterInsert(var Rec: Record "TX Row"; RunTrigger: Boolean)
+    begin
+        Probe(Rec, RunTrigger);
+    end;
+
+    [EventSubscriber(ObjectType::Table, Database::"TX Row", 'OnAfterModifyEvent', '', false, false)]
+    local procedure OnAfterModify(var Rec: Record "TX Row"; var xRec: Record "TX Row"; RunTrigger: Boolean)
+    begin
+        Probe(Rec, RunTrigger);
+    end;
+
+    [EventSubscriber(ObjectType::Table, Database::"TX Row", 'OnAfterDeleteEvent', '', false, false)]
+    local procedure OnAfterDelete(var Rec: Record "TX Row"; RunTrigger: Boolean)
+    begin
+        Probe(Rec, RunTrigger);
+    end;
+
+    local procedure Probe(var Rec: Record "TX Row"; RunTrigger: Boolean)
+    var
+        Side: Record "TX Row";
+    begin
+        if not RunTrigger then
+            exit;
+        if (Rec.Val <> 'SUBERR') and (Rec.Val <> 'SUBOK') then
+            exit;
+        Side.Init();
+        Side."Key" := Rec."Key" + 60;
+        Side.Val := 'side';
+        Side.Insert(false);
+        if Rec.Val = 'SUBERR' then
+            Error('TX subscriber failed');
+    end;
+}
+`,
+  handles: {},
+  cells: TX_CELLS,
+};
+
 export const FAMILIES: Readonly<Record<string, Family>> = {
   [UNTOUCHED_HANDLE.name]: UNTOUCHED_HANDLE,
   [DOTNET_NO_OBJECT.name]: DOTNET_NO_OBJECT,
@@ -13143,6 +13960,8 @@ export const FAMILIES: Readonly<Record<string, Family>> = {
   [EVENTS_BINDING.name]: EVENTS_BINDING,
   // PR-524: appended (BC-check number 37): interfaces, List, Dictionary and Variant, for a per-cell BC differential
   [INTERFACES_COLLECTIONS.name]: INTERFACES_COLLECTIONS,
+  // PR-526: appended (BC-check number 38): transactions and rollback, for a per-cell BC differential
+  [TRANSACTIONS.name]: TRANSACTIONS,
 };
 
 /** The first codeunit id; cell i is `BASE + 1 + i`. */
