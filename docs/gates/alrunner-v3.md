@@ -412,7 +412,9 @@ leg refuses to start without it.
   the nested baseline 2 tests, not skipped. The caveat `shaped-recheck-kills` is present.
 - **The leg fails by name** (`judgeShapedLeg`, BEFORE the own-baseline compare) on the sources' sha256, the mutant count,
   any row not killed by `B_ValueIsRight` with its mark, the session figures, or the caveat.
-- **Warning set** (PREDICTED, from RC's `[]`): `al-runner-v3/SR` `[]`.
+- **Warning set** (amendment 2, observed on the first live run): `al-runner-v3/SR` `[al-runner-v3-test-data-off]`. The
+  main session's one-shot baseline calls print al-runner's notice that the build's demo data is not cached, as legs T
+  and the carry legs do; the pair reads no data.
 
 ## `--workers N` (R766 step b)
 
