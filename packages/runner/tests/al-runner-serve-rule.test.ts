@@ -484,6 +484,12 @@ describe("serveDaemonReusable, the rule alone", () => {
       `${P}an earlier test of this codeunit, B_ChangesSeq, changed number sequence 'R1000SEQ' that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured (only a new NumberSequence.Insert (x) is)`,
       // PR-515: an unrelated refusal (invented: no entry keeps it)
       `${P}XmlPort.Import of a stream that no cell measures (only a new XmlPort is)`,
+      // PR-515 amendment 1: the note is a free-text tail, so SAFE_TAIL's words close it, and so does any line break
+      `${P}an earlier test of this codeunit, B_ChangesSeq, changed number sequence 'R1000SEQ' that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured (timeout)`,
+      `${P}an earlier test of this codeunit, B_ChangesSeq, changed number sequence 'R1000SEQ' that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured (thread 'main' panicked at src/x.rs:1:1)`,
+      `${P}an earlier test of this codeunit, B_ChangesSeq, changed number sequence 'R1000SEQ' that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured (only a new NumberSequence.Insert Exceeded the wall time is)`,
+      `${P}an earlier test of this codeunit, B_ChangesSeq, changed number sequence 'R1000SEQ' that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured (ok\rthen more)`,
+      `${P}an earlier test of this codeunit, B_ChangesSeq, changed number sequence 'R1000SEQ' that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured (ok then more)`,
     ],
   };
   // R998 (coord R-998): DO's mutant-phase families, each text measured clean (`/coord/handoff/R-998/probe/`).

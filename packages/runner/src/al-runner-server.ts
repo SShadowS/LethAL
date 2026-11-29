@@ -1457,10 +1457,12 @@ export const V3_SERVE_SAFE_REFUSALS: Readonly<Record<string, RegExp>> = {
    * PR-515 (pre-commitment master b838b1715): matched by its stable prefix through "is not measured", then ONE
    * parenthesised note (no parenthesis or line break inside) that ends the text. alrunner rewords the note (#9572:
    * "(only a new NumberSequence.Insert and the shapes of assumption runner-function-storage are)") and will not keep a
-   * wording: it is a diagnostic. The kinds and the name rules stay exact; an appended text still closes.
+   * wording: it is a diagnostic. The kinds and the name rules stay exact; an appended text still closes. Amendment 1
+   * (c52818855): the note is a free-text tail, so it takes R612's SAFE_TAIL (no timeout or panic word) and no line break.
    */
-  "cascade-existing-state":
-    /^NotRun: out-of-scope: an earlier test of this codeunit, [^,\n]+, changed (?:an isolated storage key or a number sequence|number sequence '[^'\n]+'|isolated storage key '[^'\n]+') that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured \([^()\n]+\)$/,
+  "cascade-existing-state": new RegExp(
+    String.raw`^NotRun: out-of-scope: an earlier test of this codeunit, [^,\n]+, changed (?:an isolated storage key or a number sequence|number sequence '[^'\n]+'|isolated storage key '[^'\n]+') that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured \(${SAFE_TAIL}[^()\r\n  ]+\)$`,
+  ),
   /**
    * R998 (coord R-998): the families behind 19 of DO's 35 daemon closes in R-984's window t1. Each
    * text measured clean with R-967's kit on edge-a184cfc79 (`/coord/handoff/R-998/probe/`): one
