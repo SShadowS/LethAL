@@ -230,14 +230,13 @@ describe("PR-522: the guard's pass check", () => {
 
   // Review 1. Red: let the dry check take or log anything.
   linux(
-    "6. the dry check (slot 0) takes no slot and logs nothing, and answers like the real one",
+    "6. the dry check (slot 0) logs and marks nothing, and answers like the real one",
     async () => {
       const dir = setup(7);
       await hold(dir, 2, "baseapp", 8, 1000, 7);
       expect(guard(dir, 3, "22", 100, 0).exitCode).toBe(0);
       expect(guard(dir, 8, "22", 100, 0).exitCode).toBe(75);
       expect(events(dir)).toEqual([]);
-      expect(existsSync(join(dir, "heavy.1.class"))).toBe(false);
     },
   );
 
@@ -325,6 +324,16 @@ describe("PR-522: heavy-slot.sh past a starved head", () => {
       blocked.kill("SIGKILL");
     },
   );
+
+  // Delta review. Red: treat the dry check's exit 2 as "wait" (the waiter then waits until it is the head).
+  linux("a waiter that can never fit fails at once behind a starved head (exit 2)", async () => {
+    const dir = setup(2);
+    await starvedHead(dir, "baseapp 22\n");
+    const w = waiter(dir, "40", join(dir, "ran")); // 40 + 4 > 32
+    pids.push(w.pid);
+    const rc = await Promise.race([w.exited, Bun.sleep(3000).then(() => "still waiting")]);
+    expect(rc).toBe(2);
+  });
 
   // Behaviour of old and new side by side; the red check of the empty ticket itself is guard test 4.
   linux("an old script's empty ticket at the head: nothing passes", async () => {

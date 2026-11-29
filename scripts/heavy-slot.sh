@@ -259,9 +259,14 @@ while :; do
     since=$(($(stat -c %Y "$qdir/$h.refused" 2>/dev/null || echo 0) + starve))
     export LETHAL_HEAVY_PASS="$((10#${h%%.*})) $hp $since"
     # Dry first (slot 0: no slot taken, so a refused attempt never counts against the head), then the real try.
-    if flock "$dir/heavy-guard.lock" "${BUN:-bun}" "$(dirname "$0")/heavy-slot-guard.ts" "$dir" 0 "$cls" "$peak" 2>/dev/null; then
-      try_once "$@"
-    fi
+    flock "$dir/heavy-guard.lock" "${BUN:-bun}" "$(dirname "$0")/heavy-slot-guard.ts" "$dir" 0 "$cls" "$peak" 2>/dev/null
+    d=$?
+    case "$d" in
+    0) try_once "$@" ;;
+    75) ;; # it would delay the head (or memory refuses): wait, silently
+    2) echo "heavy-slot: this job can never fit (the guard's dry check)" >&2; exit 2 ;;
+    *) echo "heavy-slot: the guard's dry pass check failed (exit $d); not passing" >&2 ;;
+    esac
     unset LETHAL_HEAVY_PASS
   fi
   sleep "$poll"
