@@ -1454,9 +1454,13 @@ export const V3_SERVE_SAFE_REFUSALS: Readonly<Record<string, RegExp>> = {
    * Both new texts re-measured clean on 847b1fa5a with R-955's kit (`/coord/handoff/R-989/restart/`):
    * per kind 20 refusals on one kept daemon, 27 readers equal to the control, 20 fresh daemons one
    * answer equal to it, the pid unchanged, no panic text.
+   * PR-515 (pre-commitment master b838b1715): matched by its stable prefix through "is not measured", then ONE
+   * parenthesised note (no parenthesis or line break inside) that ends the text. alrunner rewords the note (#9572:
+   * "(only a new NumberSequence.Insert and the shapes of assumption runner-function-storage are)") and will not keep a
+   * wording: it is a diagnostic. The kinds and the name rules stay exact; an appended text still closes.
    */
   "cascade-existing-state":
-    /^NotRun: out-of-scope: an earlier test of this codeunit, [^,\n]+, changed (?:an isolated storage key or a number sequence that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured \(only a new key's IsolatedStorage\.Set and a new NumberSequence\.Insert are\)|number sequence '[^'\n]+' that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured \(only a new NumberSequence\.Insert is\)|isolated storage key '[^'\n]+' that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured \(only a new key's IsolatedStorage\.Set is\))$/,
+    /^NotRun: out-of-scope: an earlier test of this codeunit, [^,\n]+, changed (?:an isolated storage key or a number sequence|number sequence '[^'\n]+'|isolated storage key '[^'\n]+') that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured \([^()\n]+\)$/,
   /**
    * R998 (coord R-998): the families behind 19 of DO's 35 daemon closes in R-984's window t1. Each
    * text measured clean with R-967's kit on edge-a184cfc79 (`/coord/handoff/R-998/probe/`): one

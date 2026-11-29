@@ -4,6 +4,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   AlRunnerServeDuplicateRowError,
+  V3_SERVE_SAFE_REFUSALS,
   keepNearMiss,
   knownNearMissVariant,
   serveDaemonReusable,
@@ -457,11 +458,15 @@ describe("serveDaemonReusable, the rule alone", () => {
       `${P}an earlier test of this codeunit, MultipleSalesInvoiceXML_WhenSendingThreeInvoices_ShouldCreateThreeFiles, changed number sequence 'TableSeq32' that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured (only a new NumberSequence.Insert is)`,
       `${P}an earlier test of this codeunit, A_NextTwice, changed number sequence 'CA3B3700-E56F-4BD6-A070-4F1AE1D97E85' that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured (only a new NumberSequence.Insert is)`,
       `${P}an earlier test of this codeunit, A_ChangesKey, changed isolated storage key 'R989KEY20' that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured (only a new key's IsolatedStorage.Set is)`,
-    ],
-    closes: [
-      // R1000: a kind with the other kind's tail, an unquoted or empty name, a quote inside the name, another kind
+      // PR-515: #9572 (e05f17f89) rewords the note; the entry keeps by its stable prefix and one parenthesised note
+      `${P}an earlier test of this codeunit, B_ChangesSeq, changed number sequence 'R1000SEQ' that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured (only a new NumberSequence.Insert and the shapes of assumption runner-function-storage are)`,
+      `${P}an earlier test of this codeunit, B_ChangesKey, changed isolated storage key 'R1000KEY' that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured (only a new key's IsolatedStorage.Set and the shapes of assumption runner-function-storage are)`,
+      // PR-515: R1000's "a kind with the other kind's tail" are kept now: the note after the prefix is free text
       `${P}an earlier test of this codeunit, A_NextTwice, changed number sequence 'TableSeq32' that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured (only a new key's IsolatedStorage.Set is)`,
       `${P}an earlier test of this codeunit, A_ChangesKey, changed isolated storage key 'R989KEY20' that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured (only a new NumberSequence.Insert is)`,
+    ],
+    closes: [
+      // R1000: an unquoted or empty name, a quote inside the name, another kind
       `${P}an earlier test of this codeunit, A_NextTwice, changed number sequence TableSeq32 that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured (only a new NumberSequence.Insert is)`,
       `${P}an earlier test of this codeunit, A_NextTwice, changed number sequence '' that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured (only a new NumberSequence.Insert is)`,
       `${P}an earlier test of this codeunit, A_NextTwice, changed number sequence 'a'b' that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured (only a new NumberSequence.Insert is)`,
@@ -472,6 +477,13 @@ describe("serveDaemonReusable, the rule alone", () => {
       `${P}an earlier test of this codeunit, changed an isolated storage key or a number sequence that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured (only a new key's IsolatedStorage.Set and a new NumberSequence.Insert are)`,
       // review: a "name" holding a comma could be two causes joined; DO's 792 rows hold none
       `${P}an earlier test of this codeunit, X, changed a table, then B_Changes, changed an isolated storage key or a number sequence that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured (only a new key's IsolatedStorage.Set and a new NumberSequence.Insert are)`,
+      // PR-515: the same opening, another family after the prefix point; no note; two notes; a note holding a bracket
+      `${P}an earlier test of this codeunit, B_ChangesSeq, changed number sequence 'R1000SEQ' that existed before it: what BC does is not pinned (docs/probes-needed.md)`,
+      `${P}an earlier test of this codeunit, B_ChangesSeq, changed number sequence 'R1000SEQ' that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured`,
+      `${P}an earlier test of this codeunit, B_ChangesSeq, changed number sequence 'R1000SEQ' that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured (only a new NumberSequence.Insert is) (and more)`,
+      `${P}an earlier test of this codeunit, B_ChangesSeq, changed number sequence 'R1000SEQ' that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured (only a new NumberSequence.Insert (x) is)`,
+      // PR-515: an unrelated refusal (invented: no entry keeps it)
+      `${P}XmlPort.Import of a stream that no cell measures (only a new XmlPort is)`,
     ],
   };
   // R998 (coord R-998): DO's mutant-phase families, each text measured clean (`/coord/handoff/R-998/probe/`).
@@ -645,4 +657,17 @@ describe("serveDaemonReusable, the rule alone", () => {
       for (const m of k) expect([m, keeps(m, false)]).toEqual([m, false]);
     });
   }
+
+  // PR-515: the prefix rule must not overlap another entry. Red: loosen `cascade` (or this entry) so one text is
+  // kept by two entries, which would hide which family a refusal belongs to.
+  test("PR-515: each cascade-existing-state text is kept by that entry alone", () => {
+    const texts = R945["cascade-existing-state"]?.keeps ?? [];
+    expect(texts.length).toBeGreaterThan(8);
+    for (const m of texts) {
+      const by = Object.entries(V3_SERVE_SAFE_REFUSALS)
+        .filter(([, re]) => re.test(m))
+        .map(([e]) => e);
+      expect([m, by]).toEqual([m, ["cascade-existing-state"]]);
+    }
+  });
 });
