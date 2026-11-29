@@ -44,7 +44,19 @@ export interface Cell {
     readonly vars?: readonly string[];
     readonly setup?: readonly string[];
     readonly call: string;
+    /** PR-530: attribute lines above the second test's `[Test]`. */
+    readonly attributes?: readonly string[];
+    /** PR-530: handlers bound to the SECOND test (emitted too). Without it the second test binds none. */
+    readonly handlers?: readonly string[];
   };
+  /** PR-530: attribute lines (`[TransactionModel(...)]`) above the `[Test]` of the cell's first or only test. */
+  readonly attributes?: readonly string[];
+  /** PR-530: the codeunit's `var` section (globals that outlive one test). */
+  readonly globals?: readonly string[];
+  /** PR-530: the statements of the codeunit's OnRun trigger. */
+  readonly onRun?: readonly string[];
+  /** PR-530: whole helper procedures in the cell's codeunit; unlike `handlers` they are never bound to a test. */
+  readonly procs?: readonly string[];
 }
 
 /** PR-63: the two test names of a two-test cell. */
@@ -15845,6 +15857,516 @@ ${vsCu("VS Single")}
   cells: VS_CELLS,
 };
 
+/**
+ * PR-530: how the test framework decides pass or fail, the generated BC differential (pre-commitment
+ * docs/superpowers/specs/2026-11-29-pr530-test-framework-differential.md). Earlier families carried the answer out through
+ * `Error('V:[...]')`; here the answer IS the test's outcome (a pass, or the framework's own failure text), so many cells end
+ * without a `V:` value and some are meant to pass. A cell that reports a value ends in `Error('V:[...]')`; a cell whose answer is
+ * the framework's failure ends with the call that fails. Invented AL, with Microsoft's Library Assert as a dependency. Groups:
+ * UI (handlers), Tx (TransactionModel), Err (asserterror edges), Last (GetLastError*), Glob (globals, OnRun, init order), Asrt
+ * (Library Assert) and Col (collectible errors on the test itself; last, as a collected error may outlive its test). Not repeated:
+ * errors-temp, errors-temp-2, transactions and no-client already measure TryFunction and GetLastError*, asserterror's rollback,
+ * ErrorInfo, Collect inside procedures, Commit and Codeunit.Run, and the basic handlers.
+ *
+ * Whole-codeunit runs only: a cell whose answer depends on what an EARLIER test of its codeunit (or its OnRun) left behind is a
+ * two-test cell (a `reader`: globals, rows, the last error) or has an `onRun`. LethAL's own BC path runs ONE method per
+ * Codeunit.Run, so those cells apply to the bcdev/al-runner path (a whole codeunit) only; every other cell is one test's outcome
+ * and applies to both. Every cell starts with ClearLastError() (the reader of `Last.SurviveError` and `Last.SurviveNone` does
+ * not: it measures what the earlier test left). No write sits in a TryFunction, no Codeunit.Run result is used beside a write,
+ * and no answer depends on an order BC does not define (two bound handlers of one kind do the same thing). Each cell that writes
+ * a real table uses a key range of 10 of its own (`tfKey`) and never DeleteAlls; rows a cell commits stay, so run the app once
+ * per install and uninstall it WITH its data before any rerun. Numbers and booleans go through Format(x, 0, 9). Cell i is
+ * codeunit BASE_ID + 1 + i; the table is 51000; the support codeunits follow the last cell (`extraIds`).
+ * alc rejected no cell: two handlers of one kind, the same handler named twice and ErrorBehavior on a [Test] all compile (0 errors,
+ * 0 warnings, 2026-11-29). A cell alc rejects is dropped, with a comment naming its AL error code.
+ */
+let tfNext = 0;
+/** A fresh key range of 10 for one cell. */
+const tfKey = (): number => {
+  tfNext += 1;
+  return 1000 + tfNext * 10;
+};
+const TF_VARS = [
+  'H: Codeunit "TF Helper";',
+  'Assert: Codeunit "Library Assert";',
+  'Row: Record "TF Row";',
+  "B: Boolean;",
+  "N: Integer;",
+  "T0: Text;",
+  "C0: Text;",
+];
+type TfExtra = Partial<
+  Pick<Cell, "attributes" | "globals" | "onRun" | "procs" | "handlers" | "reader">
+> & { vars?: string[] };
+const tf = (
+  type: string,
+  method: string,
+  setup: string[],
+  call: string,
+  extra: TfExtra = {},
+): Cell => {
+  const { vars, ...rest } = extra;
+  return {
+    type,
+    method,
+    state: "tf",
+    vars: [...TF_VARS, ...(vars ?? [])],
+    setup: ["ClearLastError();", ...setup],
+    call,
+    ...rest,
+  };
+};
+/** A cell's value answer. */
+const tfV = (expr: string): string => `Error('V:[%1]', ${expr});`;
+const LAST_TEXT = "GetLastErrorText()";
+const tfMsg = (name: string, body = ""): string =>
+  handler("MessageHandler", `${name}(Msg: Text[1024])`, body);
+const tfConfirm = (name: string, body = ""): string =>
+  handler("ConfirmHandler", `${name}(Question: Text[1024]; var Reply: Boolean)`, body);
+const tfMenu = (name: string, body = ""): string =>
+  handler(
+    "StrMenuHandler",
+    `${name}(Options: Text[1024]; var Choice: Integer; Instruction: Text[1024])`,
+    body,
+  );
+/** The second test of a two-test cell. */
+const tfRead = (
+  call: string,
+  setup: string[] = ["ClearLastError();"],
+  vars: string[] = [],
+): NonNullable<Cell["reader"]> => ({ vars, setup, call });
+const tfModel = (m: string): string[] => [`[TransactionModel(TransactionModel::${m})]`];
+const TF_CELLS: readonly Cell[] = (() => {
+  const cells: Cell[] = [];
+  const add = (c: Cell): void => {
+    cells.push(c);
+  };
+  // --- UI: bound and unbound handlers. Each Message handler appends what it saw, so a used handler and an unused one answer apart ---
+  const seen = (): TfExtra => ({
+    globals: ["Seen: Text;"],
+    handlers: [tfMsg("MsgH", "Seen := Seen + Msg + '|';")],
+  });
+  add(tf("UI", "MsgUsed", ["Message('m1');"], tfV("Seen"), seen()));
+  add(tf("UI", "MsgUnused", [], tfV("Seen"), seen()));
+  add(tf("UI", "MsgTwice", ["Message('m1');", "Message('m2');"], tfV("Seen"), seen()));
+  add(tf("UI", "MsgBound", [], "Message('m1');", seen()));
+  add(tf("UI", "MsgNoHandler", [], "Message('m1');"));
+  // two handlers of one kind bound: whichever the framework picks does the same, so the answer does not depend on the choice
+  add(
+    tf("UI", "TwoMsgHandlers", ["Message('m1');"], tfV(n9("Hits")), {
+      globals: ["Hits: Integer;"],
+      handlers: [tfMsg("MsgH1", "Hits := Hits + 1;"), tfMsg("MsgH2", "Hits := Hits + 1;")],
+    }),
+  );
+  // the same handler named twice: the handler is a plain procedure here, bound by the attribute written out
+  add(
+    tf("UI", "SameHandlerTwice", ["Message('m1');"], tfV(n9("Hits")), {
+      globals: ["Hits: Integer;"],
+      procs: [tfMsg("MsgH", "Hits := Hits + 1;")],
+      attributes: ["[HandlerFunctions('MsgH,MsgH')]"],
+    }),
+  );
+  add(
+    tf("UI", "ConfTrue", ["B := Confirm('q1');"], tfV(n9("B")), {
+      handlers: [tfConfirm("ConfH", "Reply := true;")],
+    }),
+  );
+  add(
+    tf("UI", "ConfFalse", ["B := Confirm('q1');"], tfV(n9("B")), {
+      handlers: [tfConfirm("ConfH", "Reply := false;")],
+    }),
+  );
+  // a handler that never sets Reply: the reply is whatever the framework starts with
+  add(
+    tf("UI", "ConfNoSet", ["B := Confirm('q1');"], tfV(n9("B")), {
+      handlers: [tfConfirm("ConfH")],
+    }),
+  );
+  add(
+    tf("UI", "ConfBound", [], "if Confirm('q1') then;", {
+      handlers: [tfConfirm("ConfH", "Reply := true;")],
+    }),
+  );
+  add(tf("UI", "ConfNoHandler", [], "if Confirm('q1') then;"));
+  add(
+    tf("UI", "MenuChoice2", ["N := StrMenu('One,Two,Three');"], tfV(n9("N")), {
+      handlers: [tfMenu("MenuH", "Choice := 2;")],
+    }),
+  );
+  add(
+    tf("UI", "MenuChoice0", ["N := StrMenu('One,Two,Three');"], tfV(n9("N")), {
+      handlers: [tfMenu("MenuH", "Choice := 0;")],
+    }),
+  );
+  add(
+    tf("UI", "MenuNoSet", ["N := StrMenu('One,Two,Three');"], tfV(n9("N")), {
+      handlers: [tfMenu("MenuH")],
+    }),
+  );
+  add(
+    tf("UI", "MenuBound", [], "if StrMenu('One,Two') = 1 then;", {
+      handlers: [tfMenu("MenuH", "Choice := 1;")],
+    }),
+  );
+  add(tf("UI", "MenuNoHandler", [], "if StrMenu('One,Two') = 1 then;"));
+  // a handler that raises an error: outside asserterror the test fails with it; inside, asserterror takes it
+  add(
+    tf("UI", "HandlerErr", [], "Message('m1');", {
+      handlers: [tfMsg("MsgH", "Error('handler boom');")],
+    }),
+  );
+  add(
+    tf("UI", "HandlerErrCaught", ["asserterror Message('m1');"], tfV(LAST_TEXT), {
+      handlers: [tfMsg("MsgH", "Error('handler boom');")],
+    }),
+  );
+  // a handler that takes the UI call inside asserterror: no error is raised, so asserterror itself fails
+  add(
+    tf("UI", "AssertHandled", [], "asserterror Message('m1');", {
+      globals: ["Hits: Integer;"],
+      handlers: [tfMsg("MsgH", "Hits := Hits + 1;")],
+    }),
+  );
+  // --- Tx: TransactionModel on the test, a write with no Commit (unless named), and the second test counts the rows ---
+  const txCell = (
+    method: string,
+    model: string | undefined,
+    how: "plain" | "commit" | "assert",
+  ): void => {
+    const k = tfKey();
+    const ins = ["Row.Init();", `Row."Key" := ${k};`, "Row.Val := 'a';"];
+    const setup = how === "plain" ? ins : [...ins, "Row.Insert();"];
+    const call =
+      how === "plain"
+        ? "Row.Insert();"
+        : how === "commit"
+          ? "Commit();"
+          : "asserterror Error('tf after write');";
+    add(
+      tf("Tx", method, setup, call, {
+        ...(model !== undefined ? { attributes: tfModel(model) } : {}),
+        reader: tfRead(
+          tfV(n9("Row.Count()")),
+          ["ClearLastError();", `Row.SetRange("Key", ${k}, ${k + 9});`],
+          ['Row: Record "TF Row";'],
+        ),
+      }),
+    );
+  };
+  txCell("AutoCommit", "AutoCommit", "plain");
+  txCell("AutoRollback", "AutoRollback", "plain");
+  txCell("None", "None", "plain");
+  txCell("Default", undefined, "plain");
+  txCell("AutoCommitCommit", "AutoCommit", "commit");
+  txCell("AutoRollbackCommit", "AutoRollback", "commit");
+  txCell("NoneCommit", "None", "commit");
+  txCell("AutoCommitAssert", "AutoCommit", "assert");
+  txCell("AutoRollbackAssert", "AutoRollback", "assert");
+  // --- Err: asserterror edge cases ---
+  add(
+    tf(
+      "Err",
+      "NestedAssert",
+      ["asserterror begin asserterror Error('inner'); Error('outer'); end;"],
+      tfV(LAST_TEXT),
+    ),
+  );
+  add(tf("Err", "NestedNoOuter", [], "asserterror begin asserterror Error('inner'); end;"));
+  add(tf("Err", "EmptyAssert", ["asserterror Error('');"], tfV(LAST_TEXT)));
+  add(tf("Err", "EmptyPlain", [], "Error('');"));
+  add(tf("Err", "AssertFails", ["asserterror Assert.AreEqual(1, 2, 'm1');"], tfV(LAST_TEXT)));
+  add(tf("Err", "AssertNoFail", [], "asserterror Assert.AreEqual(1, 1, 'm1');"));
+  add(tf("Err", "UiNoHandlerMsg", ["asserterror Message('m1');"], tfV(LAST_TEXT)));
+  add(tf("Err", "UiNoHandlerConfirm", ["asserterror B := Confirm('q1');"], tfV(LAST_TEXT)));
+  add(tf("Err", "UiNoHandlerMenu", ["asserterror N := StrMenu('One,Two');"], tfV(LAST_TEXT)));
+  // Codeunit.Run inside asserterror, its result used or not (no write is open)
+  add(tf("Err", "RunUsedFail", [], 'asserterror B := Codeunit.Run(Codeunit::"TF Fail");'));
+  add(
+    tf("Err", "RunUnusedFail", ['asserterror Codeunit.Run(Codeunit::"TF Fail");'], tfV(LAST_TEXT)),
+  );
+  // the last error after a later statement that succeeds
+  add(tf("Err", "LastAfterAssign", ["asserterror Error('first');", "N := 2;"], tfV(LAST_TEXT)));
+  add(
+    tf("Err", "LastAfterTry", ["asserterror Error('first');", "B := H.TryOk();"], tfV(LAST_TEXT)),
+  );
+  add(tf("Err", "LastNone", ["N := 2;"], tfV(LAST_TEXT)));
+  // --- Last: GetLastError* across tests, of an Assert failure, and of an ErrorInfo raised in a handler ---
+  // (the reader does NOT clear the last error: it reads what the first test left)
+  add(
+    tf("Last", "SurviveError", [], "asserterror Error('left over');", {
+      reader: tfRead(tfV(LAST_TEXT), []),
+    }),
+  );
+  add(tf("Last", "SurviveNone", [], "N := 1;", { reader: tfRead(tfV(LAST_TEXT), []) }));
+  add(tf("Last", "AssertText", ["asserterror Assert.AreEqual(1, 2, 'm1');"], tfV(LAST_TEXT)));
+  add(
+    tf(
+      "Last",
+      "AssertCode",
+      ["asserterror Assert.AreEqual(1, 2, 'm1');"],
+      tfV("GetLastErrorCode()"),
+    ),
+  );
+  add(tf("Last", "ErrorCode", ["asserterror Error('plain');"], tfV("GetLastErrorCode()")));
+  add(
+    tf("Last", "HandlerInfoText", ["asserterror Message('m1');"], tfV(LAST_TEXT), {
+      globals: ["EI: ErrorInfo;"],
+      handlers: [
+        tfMsg("MsgH", "EI.Message('info text'); EI.DetailedMessage('info detail'); Error(EI);"),
+      ],
+    }),
+  );
+  add(
+    tf("Last", "HandlerPlainText", ["asserterror Message('m1');"], tfV(LAST_TEXT), {
+      handlers: [tfMsg("MsgH", "Error('plain text');")],
+    }),
+  );
+  // --- Glob: globals and init order. Two-test cells and OnRun cells apply to whole-codeunit runs only ---
+  const gl = (): TfExtra => ({ globals: ["G: Integer;"] });
+  add(tf("Glob", "SetRead", [], "G := 5;", { ...gl(), reader: tfRead(tfV(n9("G"))) }));
+  add(tf("Glob", "NoSetRead", [], "N := 5;", { ...gl(), reader: tfRead(tfV(n9("G"))) }));
+  add(tf("Glob", "OnRunSets", [], tfV(n9("G")), { ...gl(), onRun: ["G := 7;"] }));
+  add(tf("Glob", "OnRunNone", [], tfV(n9("G")), gl()));
+  add(tf("Glob", "OnRunErrOne", [], "N := 1;", { onRun: ["Error('tf onrun boom');"] }));
+  add(tf("Glob", "OnRunOkOne", [], "N := 1;", { ...gl(), onRun: ["G := 1;"] }));
+  add(
+    tf("Glob", "OnRunErrTwo", [], "N := 1;", {
+      onRun: ["Error('tf onrun boom');"],
+      reader: tfRead("N := 2;", ["ClearLastError();"], ["N: Integer;"]),
+    }),
+  );
+  const initProc =
+    "    local procedure Initialize()\n    begin\n        if Inited then\n            exit;\n        Inited := true;\n        G := G + 1;\n    end;\n";
+  const init = (): TfExtra => ({ globals: ["Inited: Boolean;", "G: Integer;"], procs: [initProc] });
+  const initAnswer = tfV(`${n9("Inited")} + '|' + ${n9("G")}`);
+  add(tf("Glob", "InitOnce", [], "Initialize();", { ...init(), reader: tfRead(initAnswer) }));
+  add(tf("Glob", "InitNone", [], "N := 1;", { ...init(), reader: tfRead(initAnswer) }));
+  add(
+    tf("Glob", "InitBoth", ["Initialize();"], "Initialize();", {
+      ...init(),
+      reader: tfRead(initAnswer, ["ClearLastError();", "Initialize();"]),
+    }),
+  );
+  const tmp = (): TfExtra => ({ globals: ['Tmp: Record "TF Row" temporary;'] });
+  add(
+    tf("Glob", "TmpAcross", ["Tmp.Init();", 'Tmp."Key" := 1;'], "Tmp.Insert();", {
+      ...tmp(),
+      reader: tfRead(tfV(n9("Tmp.Count()"))),
+    }),
+  );
+  add(tf("Glob", "TmpNone", [], "N := 1;", { ...tmp(), reader: tfRead(tfV(n9("Tmp.Count()"))) }));
+  // --- Asrt: Library Assert. A failing call ends the cell (the failure is the answer); a passing one ends it without Error ---
+  const asrt = (method: string, setup: string[], call: string, vars: string[] = []): void =>
+    add(tf("Asrt", method, setup, call, { vars }));
+  asrt("EqualFail", [], "Assert.AreEqual(1, 2, 'm1');");
+  asrt("EqualPass", [], "Assert.AreEqual(1, 1, 'm1');");
+  asrt("NotEqualPass", [], "Assert.AreNotEqual(1, 2, 'm1');");
+  asrt("NotEqualFail", [], "Assert.AreNotEqual(1, 1, 'm1');");
+  asrt("TruePass", [], "Assert.IsTrue(true, 'm1');");
+  asrt("TrueFail", [], "Assert.IsTrue(false, 'm1');");
+  asrt("FalsePass", [], "Assert.IsFalse(false, 'm1');");
+  asrt("FalseFail", [], "Assert.IsFalse(true, 'm1');");
+  asrt("FailCall", [], "Assert.Fail('m1');");
+  // AreEqual across types
+  asrt("IntDec", ["N := 1;", "D := 1;"], "Assert.AreEqual(N, D, 'm1');", ["D: Decimal;"]);
+  asrt("IntInt", ["N := 1;", "I := 1;"], "Assert.AreEqual(N, I, 'm1');", ["I: Integer;"]);
+  asrt("CodeText", ["Ci := 'ABC';", "T0 := 'ABC';"], "Assert.AreEqual(Ci, T0, 'm1');", [
+    "Ci: Code[10];",
+  ]);
+  asrt("TextText", ["C0 := 'ABC';", "T0 := 'ABC';"], "Assert.AreEqual(C0, T0, 'm1');");
+  asrt("CaseDiff", ["C0 := 'abc';", "T0 := 'ABC';"], "Assert.AreEqual(C0, T0, 'm1');");
+  asrt("CaseSame", ["C0 := 'abc';", "T0 := 'abc';"], "Assert.AreEqual(C0, T0, 'm1');");
+  asrt("OptionInt", ["Opt := Opt::B;", "N := 1;"], "Assert.AreEqual(N, Opt, 'm1');", [
+    "Opt: Option A,B,C;",
+  ]);
+  asrt(
+    "OptionOption",
+    ["Opt := Opt::B;", "Opt2 := Opt2::B;"],
+    "Assert.AreEqual(Opt2, Opt, 'm1');",
+    ["Opt: Option A,B,C;", "Opt2: Option A,B,C;"],
+  );
+  // ExpectedError: the exact text, a part of it, a different text, and no error at all
+  const experr = (method: string, setup: string[], expected: string): void =>
+    asrt(method, setup, `Assert.ExpectedError('${expected}');`);
+  experr("ExpErrExact", ["asserterror Error('abc def');"], "abc def");
+  experr("ExpErrPart", ["asserterror Error('abc def');"], "abc");
+  experr("ExpErrDifferent", ["asserterror Error('abc def');"], "xyz");
+  experr("ExpErrNone", [], "abc def");
+  asrt("ExpCodeDialog", ["asserterror Error('abc def');"], "Assert.ExpectedErrorCode('Dialog');");
+  asrt("ExpCodeOther", ["asserterror Error('abc def');"], "Assert.ExpectedErrorCode('Other');");
+  // RecordIsEmpty and RecordCount on the cell's own key range
+  const range = (k: number): string => `Row.SetRange("Key", ${k}, ${k + 9});`;
+  const insertRows = (k: number, n: number): string[] =>
+    Array.from(
+      { length: n },
+      (_, j) => `Row.Init(); Row."Key" := ${k + j}; Row.Val := 'a'; Row.Insert();`,
+    );
+  {
+    const k = tfKey();
+    asrt("RecEmpty", [range(k)], "Assert.RecordIsEmpty(Row);");
+  }
+  {
+    const k = tfKey();
+    asrt("RecEmptyFilled", [...insertRows(k, 1), range(k)], "Assert.RecordIsEmpty(Row);");
+  }
+  {
+    const k = tfKey();
+    asrt("RecCountOk", [...insertRows(k, 2), range(k)], "Assert.RecordCount(Row, 2);");
+  }
+  {
+    const k = tfKey();
+    asrt("RecCountWrong", [...insertRows(k, 2), range(k)], "Assert.RecordCount(Row, 3);");
+  }
+  // an Assert failure against Error() with the same text: the two codes, and whether the texts match
+  add(
+    tf(
+      "Asrt",
+      "SameTextCode",
+      [
+        "asserterror Assert.AreEqual(1, 2, 'm1');",
+        "T0 := GetLastErrorText();",
+        "C0 := GetLastErrorCode();",
+        "ClearLastError();",
+        "asserterror Error(T0);",
+      ],
+      tfV(`C0 + '|' + GetLastErrorCode() + '|' + ${n9("GetLastErrorText() = T0")}`),
+    ),
+  );
+  // --- Col: collectible errors on the test itself. ClearCollectedErrors comes first: a collected error may outlive its test ---
+  const col = (method: string, setup: string[], call: string, extra: TfExtra = {}): void =>
+    add(
+      tf("Col", method, ["ClearCollectedErrors();", ...setup], call, {
+        vars: ["EI: ErrorInfo;"],
+        ...extra,
+      }),
+    );
+  const collect = ["[ErrorBehavior(ErrorBehavior::Collect)]"];
+  const raise = ["EI.Collectible(true);", "EI.Message('tf c1');"];
+  col("TestCollect", raise, "Error(EI);", { attributes: collect });
+  col("TestCollectCleared", [...raise, "Error(EI);"], "ClearCollectedErrors();", {
+    attributes: collect,
+  });
+  col("TestCollectPlain", [...raise, "Error(EI);"], "Error('tf plain stops');", {
+    attributes: collect,
+  });
+  col("TestCollectOnlyPlain", [], "Error('tf plain stops');", { attributes: collect });
+  col("NoScope", raise, "Error(EI);");
+  col(
+    "AssertCollectKeep",
+    [
+      "asserterror H.CollectKeep();",
+      "T0 := GetLastErrorText();",
+      "B := HasCollectedErrors();",
+      "ClearCollectedErrors();",
+    ],
+    tfV(`T0 + '|' + ${n9("B")}`),
+  );
+  col("AssertCollectNone", [], "asserterror H.CollectNone();");
+  return cells;
+})();
+const TF_CU = ["TF Helper", "TF Fail"] as const;
+const tfCu = (name: (typeof TF_CU)[number]): string =>
+  `codeunit ${51000 + 1 + TF_CELLS.length + TF_CU.indexOf(name)} "${name}"`;
+export const TEST_FRAMEWORK: Family = {
+  name: "test-framework",
+  issue: "",
+  known: [],
+  testPermissions: "Disabled",
+  extraIds: TF_CU.length,
+  dependencies: [
+    {
+      id: "dd0be2ea-f733-4d65-bb34-a28f4624fb14",
+      name: "Library Assert",
+      publisher: "Microsoft",
+      version: "28.0.0.0",
+    },
+  ],
+  contrast: [
+    ["UI.MsgUsed", "UI.MsgUnused"],
+    ["UI.MsgUsed", "UI.MsgTwice"],
+    ["UI.MsgBound", "UI.MsgNoHandler"],
+    ["UI.ConfTrue", "UI.ConfFalse"],
+    ["UI.ConfBound", "UI.ConfNoHandler"],
+    ["UI.MenuChoice2", "UI.MenuChoice0"],
+    ["UI.MenuBound", "UI.MenuNoHandler"],
+    ["UI.HandlerErr", "UI.HandlerErrCaught"],
+    ["Tx.AutoCommit", "Tx.AutoRollback"],
+    ["Tx.AutoCommitCommit", "Tx.AutoRollbackCommit"],
+    ["Err.NestedAssert", "Err.NestedNoOuter"],
+    ["Err.EmptyAssert", "Err.EmptyPlain"],
+    ["Err.AssertFails", "Err.AssertNoFail"],
+    ["Err.RunUsedFail", "Err.RunUnusedFail"],
+    ["Err.LastAfterAssign", "Err.LastNone"],
+    ["Last.SurviveError", "Last.SurviveNone"],
+    ["Last.HandlerInfoText", "Last.HandlerPlainText"],
+    ["Glob.SetRead", "Glob.NoSetRead"],
+    ["Glob.OnRunSets", "Glob.OnRunNone"],
+    ["Glob.OnRunErrOne", "Glob.OnRunOkOne"],
+    ["Glob.InitOnce", "Glob.InitNone"],
+    ["Glob.TmpAcross", "Glob.TmpNone"],
+    ["Asrt.EqualFail", "Asrt.EqualPass"],
+    ["Asrt.NotEqualPass", "Asrt.NotEqualFail"],
+    ["Asrt.TruePass", "Asrt.TrueFail"],
+    ["Asrt.FalsePass", "Asrt.FalseFail"],
+    ["Asrt.IntDec", "Asrt.IntInt"],
+    ["Asrt.CodeText", "Asrt.TextText"],
+    ["Asrt.CaseDiff", "Asrt.CaseSame"],
+    ["Asrt.OptionInt", "Asrt.OptionOption"],
+    ["Asrt.ExpErrExact", "Asrt.ExpErrDifferent"],
+    ["Asrt.ExpCodeDialog", "Asrt.ExpCodeOther"],
+    ["Asrt.RecEmpty", "Asrt.RecEmptyFilled"],
+    ["Asrt.RecCountOk", "Asrt.RecCountWrong"],
+    ["Col.TestCollect", "Col.TestCollectCleared"],
+    ["Col.TestCollect", "Col.NoScope"],
+    ["Col.AssertCollectKeep", "Col.AssertCollectNone"],
+  ],
+  support: `table 51000 "TF Row"
+{
+    fields
+    {
+        field(1; "Key"; Integer) { }
+        field(2; Val; Text[30]) { }
+    }
+    keys { key(PK; "Key") { Clustered = true; } }
+}
+
+${tfCu("TF Helper")}
+{
+    [TryFunction]
+    procedure TryOk()
+    begin
+    end;
+
+    [ErrorBehavior(ErrorBehavior::Collect)]
+    procedure CollectKeep()
+    var
+        EI: ErrorInfo;
+    begin
+        EI.Collectible(true);
+        EI.Message('tf k1');
+        Error(EI);
+        EI.Message('tf k2');
+        Error(EI);
+    end;
+
+    [ErrorBehavior(ErrorBehavior::Collect)]
+    procedure CollectNone()
+    begin
+    end;
+}
+
+${tfCu("TF Fail")}
+{
+    trigger OnRun()
+    begin
+        Error('tf run failed');
+    end;
+}
+`,
+  handles: {},
+  cells: TF_CELLS,
+};
+
 export const FAMILIES: Readonly<Record<string, Family>> = {
   [UNTOUCHED_HANDLE.name]: UNTOUCHED_HANDLE,
   [DOTNET_NO_OBJECT.name]: DOTNET_NO_OBJECT,
@@ -15919,6 +16441,8 @@ export const FAMILIES: Readonly<Record<string, Family>> = {
   [RECORD_OPS.name]: RECORD_OPS,
   // PR-529: appended (BC-check number 40): value and reference semantics, for a per-cell BC differential
   [VALUE_SEMANTICS.name]: VALUE_SEMANTICS,
+  // PR-530: appended (BC-check number 41): how the test framework decides pass or fail, for a per-cell BC differential
+  [TEST_FRAMEWORK.name]: TEST_FRAMEWORK,
 };
 
 /** The first codeunit id; cell i is `BASE + 1 + i`. */
@@ -16028,31 +16552,49 @@ export function emitApp(
       const body = [...(c.setup ?? []), c.call].map((s) => `        ${s}`).join("\n");
       // PR-17: a cell that shows UI binds its handlers; each handler is a whole procedure, named by its `procedure` line
       const handlers = c.handlers ?? [];
-      const names = handlers
-        .map((h) => /procedure (\w+)/.exec(h)?.[1])
-        .filter((n) => n !== undefined);
-      const proc = (name: string, vs: readonly string[], b: string) =>
-        `${names.length > 0 ? `    [HandlerFunctions('${names.join(",")}')]\n` : ""}    [Test]
+      const t = c.reader;
+      // PR-530: in a two-test cell the handlers bind to the first test only, unless the second names its own
+      const readerHandlers = t?.handlers ?? [];
+      const proc = (
+        name: string,
+        vs: readonly string[],
+        b: string,
+        hs: readonly string[],
+        attrs: readonly string[],
+      ) => {
+        const names = hs.map((h) => /procedure (\w+)/.exec(h)?.[1]).filter((n) => n !== undefined);
+        return `${names.length > 0 ? `    [HandlerFunctions('${names.join(",")}')]\n` : ""}${attrs.map((a) => `    ${a}\n`).join("")}    [Test]
     procedure ${name}()
 ${vs.length > 0 ? `    var\n${vs.map((v) => `        ${v}`).join("\n")}\n` : ""}    begin
 ${b}
     end;
 `;
-      const t = c.reader;
+      };
       // PR-63: a two-test cell lists SetLanguage, then ReadLanguage (declaration order is the run order)
       const tests =
         t === undefined
-          ? proc("Cell", vars, body)
-          : `${proc(SET_TEST, vars, body)}\n${proc(
+          ? proc("Cell", vars, body, handlers, c.attributes ?? [])
+          : `${proc(SET_TEST, vars, body, handlers, c.attributes ?? [])}\n${proc(
               READ_TEST,
               t.vars ?? [],
               [...(t.setup ?? []), t.call].map((s) => `        ${s}`).join("\n"),
+              readerHandlers,
+              t.attributes ?? [],
             )}`;
+      // PR-530: the codeunit's globals and OnRun come before its tests; without them nothing is added
+      const globals =
+        c.globals !== undefined && c.globals.length > 0
+          ? `    var\n${c.globals.map((g) => `        ${g}`).join("\n")}\n\n`
+          : "";
+      const onRun =
+        c.onRun !== undefined && c.onRun.length > 0
+          ? `    trigger OnRun()\n    begin\n${c.onRun.map((s) => `        ${s}`).join("\n")}\n    end;\n\n`
+          : "";
       return `codeunit ${BASE_ID + 1 + i} "${cellName(c, i)}"
 {
     Subtype = Test;${f.testPermissions !== undefined ? `\n    TestPermissions = ${f.testPermissions};` : ""}
 
-${tests}${handlers.map((h) => `\n${h}`).join("")}}
+${globals}${onRun}${tests}${[...handlers, ...readerHandlers, ...(c.procs ?? [])].map((h) => `\n${h}`).join("")}}
 `;
     });
   return {
@@ -16233,7 +16775,7 @@ export function parseBcTsv(text: string): Map<number, BcRow> {
  * `<id>.B_ReadLanguage` for a reader cell. The codeunit-level copy rows (empty method) are skipped. A duplicate key and an
  * unknown method throw (never last-wins, never dropped). Tabs and line breaks in a message become single spaces.
  */
-export function bcResultToTsv(json: string): string {
+export function bcResultToTsv(json: string, family?: Family): string {
   const parsed = JSON.parse(json) as {
     results?: {
       codeunitId: number;
@@ -16246,6 +16788,33 @@ export function bcResultToTsv(json: string): string {
     throw new Error("refusal-family: the BC result has no results array");
   const rows: { n: number; m: string; line: string }[] = [];
   const seen = new Set<string>();
+  const oneLine = (m: string | undefined): string => (m ?? "").replace(/[\t\r\n]+/g, " ").trim();
+  // PR-530: a FAILED codeunit-level row (empty method) for a codeunit with no method rows (its OnRun errored): the failure is the
+  // answer of each of the cell's tests. A passed one, or one beside method rows, is still skipped.
+  const withMethods = new Set(
+    parsed.results.filter((r) => r.method !== "").map((r) => r.codeunitId),
+  );
+  const codeunitFailed = new Map<number, string>();
+  for (const r of parsed.results)
+    if (r.method === "" && r.status === "failed" && !withMethods.has(r.codeunitId))
+      if (!codeunitFailed.has(r.codeunitId))
+        codeunitFailed.set(r.codeunitId, `codeunit failed: ${oneLine(r.failure?.message)}`);
+  for (const [n, msg] of codeunitFailed) {
+    const cell = family?.cells[n - BASE_ID - 1];
+    if (family !== undefined && cell === undefined)
+      throw new Error(`refusal-family: codeunit ${n} failed and is not a cell of ${family.name}`);
+    // without the family the form of the cell is unknown: the plain id (a two-test cell then fails the join, by name)
+    const ids =
+      cell?.reader !== undefined ? [`${n}.${SET_TEST}`, `${n}.${READ_TEST}`] : [String(n)];
+    for (const id of ids) {
+      seen.add(id);
+      rows.push({
+        n,
+        m: id.endsWith(SET_TEST) ? SET_TEST : READ_TEST,
+        line: `${id}\tfail\t${msg}`,
+      });
+    }
+  }
   for (const r of parsed.results) {
     if (r.method === "") continue;
     if (r.method !== "Cell" && r.method !== SET_TEST && r.method !== READ_TEST)
@@ -16273,6 +16842,7 @@ export function bcResultToTsv(json: string): string {
 export type JoinClass =
   | "equal"
   | "v3 refused"
+  | "pass vs fail"
   | "different value"
   | "different error text"
   | "one errors, one returns"
@@ -16363,6 +16933,9 @@ export function joinCells(
     if (r.outcome !== "pass" && r.outcome !== "fail") return row("v3 not run");
     const [rm, bm] = [normalizeMessage(r.message), normalizeMessage(b.message)];
     if (r.outcome === b.outcome && rm === bm) return row("equal");
+    // PR-530: pass on one side and fail on the other flips a verdict, whatever the failure's text is
+    if (r.outcome !== b.outcome) return row("pass vs fail");
+    // PR-530: pass on one side and fail on the other flips a verdict, whatever the failure's text is
     const starts = (o: string, m: string) => o === "fail" && m.startsWith("V:");
     if ((starts(r.outcome, rm) && !intactValue(rm)) || (starts(b.outcome, bm) && !intactValue(bm)))
       return row("transport-trimmed");
@@ -16433,8 +17006,14 @@ if (import.meta.main) {
     // PR-527: bun scripts/refusal-family.ts --bc-tsv <bcdev_test_run result.json> <out.tsv>
     const [input, out] = [args[tsvAt + 1], args[tsvAt + 2]];
     if (input === undefined || out === undefined)
-      throw new Error("usage: refusal-family.ts --bc-tsv <bcdev_test_run result.json> <out.tsv>");
-    const tsv = bcResultToTsv(await Bun.file(input).text());
+      throw new Error(
+        "usage: refusal-family.ts --bc-tsv <bcdev_test_run result.json> <out.tsv> [--family <name>]",
+      );
+    const named = opt("--family");
+    const fam = named === undefined ? undefined : FAMILIES[named];
+    if (named !== undefined && fam === undefined)
+      throw new Error(`refusal-family: --family ${named} is not a listed family`);
+    const tsv = bcResultToTsv(await Bun.file(input).text(), fam);
     writeFileSync(out, tsv);
     console.log(`${tsv.split("\n").length - 1} rows -> ${out}`);
     process.exit(0);
