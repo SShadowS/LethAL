@@ -144,6 +144,27 @@ export const V3_CDO_DEFAULT = "/work/lethal-wt/cdo-r396";
 export const PIN_WORKTREE = "/work/lethal-wt/al-runner-v3-pins";
 export const GATED_BUILDS_FILE = "packages/runner/src/al-runner-v3-gated-builds.json";
 const PINS_FILE = "packages/runner/src/al-runner-v3-pins.ts";
+/**
+ * R1258 (PR-518): the files the gate reads its own rules from. When one differs between `.gated`'s `lethalCommit` and
+ * this script's HEAD, the gate at `lethalCommit` would judge on the old rule, so `current` is re-gated here first
+ * (`gatedWithAllLegs`). Git pathspecs: an entry with `*` is a glob. shortcut: a hand list; a gate input in a NEW file is
+ * unseen until added here, so add a file the moment the gate starts reading it.
+ */
+export const V3_GATE_INPUT_FILES = [
+  // the itest, its judge (al-runner-v3-gate.ts), its known tables and every committed v3 baseline
+  "packages/runner/itest/al-runner-v3*",
+  "packages/runner/itest/alrunner-v3-legs.ts",
+  "packages/runner/itest/gate-expected.ts", // GATE_WARNINGS, DBM_FIGURES
+  "packages/runner/itest/gate-warnings.ts",
+  PINS_FILE,
+  "packages/runner/src/al-runner-v3-pin.ts",
+  "packages/runner/src/al-runner-v3-contract.ts", // V3_SERVE_SAFE_REFUSALS
+  "packages/runner/src/al-runner-server.ts", // the serve keep rule (PR-515)
+  "packages/runner/src/al-runner-v3-backend.ts", // the keep carry rules
+  "packages/runner/src/al-runner-rows.ts", // what counts as a refusal
+  "scripts/pr363-legc-keep-apps.ts", // leg C's keep apps (PR-516)
+  "scripts/refusal-family.ts",
+] as const;
 
 export type Outcome = "pass" | "held" | "gate-fail" | "infra-fail";
 /** R814: GitHub's compare of two upstream commits. */
@@ -209,8 +230,11 @@ export interface UpdateDeps {
   isAncestor(a: string, b: string): Promise<boolean>;
   /** R814: does LethAL `commit`'s gate read `LETHAL_V3_PIN_FROM`? An older one ignores it. */
   pinFromAt(commit: string): Promise<boolean>;
-  /** R814: does this script's pin file differ from LethAL `commit`'s? */
-  pinsMovedSince(commit: string): Promise<boolean>;
+  /**
+   * R814, R1258: the `V3_GATE_INPUT_FILES` that differ between LethAL `commit` and this script's HEAD. Throws when git
+   * cannot tell (an unknown commit): unknown is not "unchanged".
+   */
+  gateInputsMovedSince(commit: string): Promise<readonly string[]>;
   /** R814: where upstream's `head` stands against `base`. Throws when it cannot tell. */
   commitOrder(base: string, head: string): Promise<CommitOrder>;
   /** R814: adds these rows to master's gated-builds file (`publishToMaster`). */
@@ -678,9 +702,20 @@ async function missingLegsOf(deps: UpdateDeps, current: GatedBuild): Promise<str
     ...V3_GATE_LEGS.filter((l) => !has.has(l)),
     // R814: a gate that ignores the pin would judge a candidate on the default tables: a false gate-fail.
     ...((await deps.pinFromAt(current.lethalCommit)) ? [] : [V3_PIN_FROM_ENV]),
-    // The gate runs there, so a hand pin edited since would judge a candidate by old readings.
-    ...((await deps.pinsMovedSince(current.lethalCommit)) ? [PINS_FILE] : []),
+    // The gate runs there, so a hand pin, keep list or probe edited since would judge a candidate by the old one (R1258).
+    ...(await deps.gateInputsMovedSince(current.lethalCommit)).map((f) => `changed since: ${f}`),
   ];
+}
+
+/** The stale line's cause: missing legs as before, and R1258's moved gate-input files by name. */
+export function staleCause(lethalCommit: string, missing: readonly string[]): string {
+  const moved = missing.filter((m) => m.startsWith("changed since: ")).map((m) => m.slice(15));
+  const legs = missing.filter((m) => !m.startsWith("changed since: "));
+  const parts = [
+    ...(legs.length > 0 ? [`leg(s) ${legs.join(",")} of V3_GATE_LEGS`] : []),
+    ...(moved.length > 0 ? [`a change to the gate's own input(s) ${moved.join(", ")}`] : []),
+  ];
+  return `.gated's lethalCommit ${lethalCommit} predates ${parts.join(" and ")}`;
 }
 
 /** Why this script's commit `self` cannot stand in for `current`'s gate commit; undefined when it can. */
@@ -716,7 +751,7 @@ async function gatedWithAllLegs(
   const missing = await missingLegsOf(deps, current);
   if (missing.length === 0) return current;
   const self = await deps.selfCommit();
-  const stale = `${deps.now()} ${what}: stale-gated: .gated's lethalCommit ${current.lethalCommit} predates leg(s) ${missing.join(",")} of V3_GATE_LEGS`;
+  const stale = `${deps.now()} ${what}: stale-gated: ${staleCause(current.lethalCommit, missing)}`;
   const cannot = await selfCannotServe(deps, self, current);
   if (cannot !== undefined) {
     await deps.log(
@@ -2068,6 +2103,29 @@ async function dailyGate(
 }
 
 /**
+ * R1258: the `V3_GATE_INPUT_FILES` that differ between `commit` and HEAD of the checkout `repo`. `run` throws on a git
+ * failure (an unknown commit), so an unreadable history is never read as "nothing moved".
+ */
+export async function gateInputsMovedIn(
+  repo: string,
+  commit: string,
+  run: (argv: string[]) => Promise<string> = (argv) => runToLog(argv),
+): Promise<string[]> {
+  const out = await run([
+    "git",
+    "-C",
+    repo,
+    "diff",
+    "--name-only",
+    commit,
+    "HEAD",
+    "--",
+    ...V3_GATE_INPUT_FILES,
+  ]);
+  return out.split("\n").filter((l) => l !== "");
+}
+
+/**
  * Runs `argv`; returns its stdout, and throws on a non-zero exit with the tail of its stderr. With
  * `logPath` (R633 I1), stdout and stderr are written there first, on EVERY exit, so the gate's own
  * output (leg C's per-fact lines included) survives a failing run.
@@ -2310,11 +2368,7 @@ export function realDeps(
       (
         await run(["git", "-C", dirname(import.meta.dir), "show", `${commit}:${PIN_FILE}`])
       ).includes(V3_PIN_FROM_ENV_NAME),
-    pinsMovedSince: async (commit) =>
-      (await Bun.spawn(
-        ["git", "-C", dirname(import.meta.dir), "diff", "--quiet", commit, "HEAD", "--", PINS_FILE],
-        { stdout: "ignore", stderr: "ignore" },
-      ).exited) !== 0,
+    gateInputsMovedSince: (commit) => gateInputsMovedIn(dirname(import.meta.dir), commit, run),
     commitOrder: async (base, head) => {
       const s = (
         await run(["gh", "api", `repos/${REPO}/compare/${base}...${head}`, "--jq", ".status"])
@@ -2695,7 +2749,7 @@ export async function privateGateOnce(
   if (missing.length > 0) {
     const self = await deps.selfCommit();
     const cannot = await selfCannotServe(deps, self, current);
-    const stale = `.gated's lethalCommit ${current.lethalCommit} predates leg(s) ${missing.join(",")} of V3_GATE_LEGS`;
+    const stale = staleCause(current.lethalCommit, missing);
     if (cannot !== undefined)
       throw privateRefusal(
         `${stale}; this script's commit ${self} ${cannot}: not gated; run it from a current master checkout`,
