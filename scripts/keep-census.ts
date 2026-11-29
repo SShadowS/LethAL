@@ -598,15 +598,31 @@ function oneShot(
   );
 }
 
-async function censusFamily(f: Family, bin: string, out: string): Promise<ClassResult[]> {
+/**
+ * PR-533: `packageCache` gives the discovery run and the daemons that folder as `--package-cache`, so every dependency comes
+ * from it as in LethAL's own runs (a class that only refuses there, such as the missing-object text of upstream #9714, is
+ * then found and measured). Absent: an empty folder, as before.
+ */
+async function censusFamily(
+  f: Family,
+  bin: string,
+  out: string,
+  packageCache?: string,
+): Promise<ClassResult[]> {
   const app = join(out, f.name, "app");
   for (const [file, text] of Object.entries(emitCensusApp(f))) {
     mkdirSync(join(app, file, ".."), { recursive: true });
     writeFileSync(join(app, file), text);
   }
-  const pkgs = join(out, f.name, "pkgs");
+  const pkgs = packageCache ?? join(out, f.name, "pkgs");
   mkdirSync(pkgs, { recursive: true });
-  const rows = oneShot(bin, f.args ?? [], app, app);
+  const rows = oneShot(
+    bin,
+    f.args ?? [],
+    app,
+    app,
+    packageCache !== undefined ? ["--package-cache", packageCache] : [],
+  );
   if ("error" in rows) throw new Error(`${f.name}: ${rows.error}`);
   const results = classify(f, [...rows.values()]);
   const groups = groupClasses(results, 51000);
@@ -728,7 +744,7 @@ if (import.meta.main) {
   const out = opt("--out");
   if (out === undefined)
     throw new Error(
-      "usage: keep-census.ts (--family <name> | --repros) --out <dir> [--bin <al-runner>] [--refusers <n>]",
+      "usage: keep-census.ts (--family <name> [--package-cache <dir>] | --repros) --out <dir> [--bin <al-runner>] [--refusers <n>]",
     );
   const bin = opt("--bin") ?? "/work/tools/al-runner-v3/current/al-runner";
   const n = opt("--refusers");
@@ -744,8 +760,14 @@ if (import.meta.main) {
   const name = opt("--family");
   const f = name !== undefined ? FAMILIES[name] : undefined;
   if (name !== undefined && f === undefined) throw new Error(`unknown family ${name}`);
+  // PR-533: a family's dependencies from this folder, as in LethAL's runs; a flag with no value, or with --repros, is refused
+  const packageCache = opt("--package-cache");
+  if (args.includes("--package-cache") && (packageCache === undefined || f === undefined))
+    throw new Error("--package-cache needs a folder, and is for --family only");
   const res =
-    f !== undefined ? await censusFamily(f, bin, out) : await censusRepros(bin, out, opt("--only"));
+    f !== undefined
+      ? await censusFamily(f, bin, out, packageCache)
+      : await censusRepros(bin, out, opt("--only"));
   writeFileSync(
     join(out, `census.${f?.name ?? (opt("--only") !== undefined ? "repros-only" : "repros")}.json`),
     `${JSON.stringify(res, null, 2)}\n`,

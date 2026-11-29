@@ -110,6 +110,10 @@ export const KEEP_SELECTIONS: readonly KeepSelection[] = [
   ["rowversion-restamped-find", "edge-refusals", "RowVersion", "RestampedFind", "er"],
   // y2-collation
   ["collation-no-weight-measured", "y2-collation", "Collation", "CjkPlain", "y2c"],
+  // PR-533: c6's three mutant-phase families, one case per row
+  ["event-bound-by-id-getprintername", "c6-refusals", "EventById", "RaiseDirect", "byid"],
+  ["missing-object-error-text", "c6-refusals", "MissingObject", "CodeunitRun", "absent"],
+  ["report-column-includecaption", "c6-refusals", "IncludeCaption", "SaveAsXml", "computed"],
 ];
 
 export interface KeepManifestEntry {

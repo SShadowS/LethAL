@@ -6669,6 +6669,84 @@ table 51001 "ER Row B"
 };
 
 /**
+ * PR-533: the three mutant-phase daemon-closing refusal families of DO's c6 that a keep row covers
+ * (docs/superpowers/specs/2026-11-29-pr533-c6-keep-families.md, v2), each driven by an invented cell (no corpus source text).
+ * The by-id subscriber is a support codeunit after the last cell (`extraIds`); a cell must reach it, or the runtime does not
+ * compile it and nothing subscribes. The missing-object cell refuses only where the run reads no emit version (every
+ * dependency from `--package-cache`, as LethAL's runs and leg C's serve requests: upstream #9714); this family's own
+ * `test` run resolves the build and gets BC's text, a fail.
+ */
+const C6_ROW = ['Row: Record "C6 Row" temporary;', "OS: OutStream;"];
+const C6_OUT = ["Row.Init();", "Row.Blob.CreateOutStream(OS);"];
+export const C6_REFUSALS: Family = {
+  name: "c6-refusals",
+  issue: "https://github.com/aldevtools/BusinessCentral.AL.Runner/issues/8470",
+  known: [],
+  extraIds: 1,
+  support: `table 51000 "C6 Row"
+{
+    fields
+    {
+        field(1; Id; Integer) { }
+        field(2; Blob; Blob) { }
+    }
+    keys { key(PK; Id) { Clustered = true; } }
+}
+
+report 51000 "C6 Caption"
+{
+    UsageCategory = None;
+    dataset
+    {
+        dataitem(P; Integer)
+        {
+            DataItemTableView = where(Number = const(1));
+            // a named field (so BC's alc takes IncludeCaption, AL0385), of a global record, not of the data item
+            column(OtherId; Other.Id) { IncludeCaption = true; }
+        }
+    }
+    var
+        Other: Record "C6 Row";
+}
+
+codeunit 51004 "C6 Printer Subscriber"
+{
+    [EventSubscriber(ObjectType::Codeunit, 2000000005, 'GetPrinterName', '', false, false)]
+    local procedure OnAfterFindPrinter(ReportID: Integer; var PrinterName: Text[250])
+    begin
+    end;
+
+    procedure Touch()
+    begin
+    end;
+}
+`,
+  handles: {},
+  cells: [
+    // the publisher called directly raises the event to its subscribers; the by-id one is refused at the raise
+    t9("EventById", "RaiseDirect", "byid", "RT.GetPrinterName(0, P);", {
+      vars: [
+        'Sub: Codeunit "C6 Printer Subscriber";',
+        'RT: Codeunit "Reporting Triggers";',
+        "P: Text[250];",
+      ],
+      setup: ["Sub.Touch();"],
+    }),
+    t9("MissingObject", "CodeunitRun", "absent", "Codeunit.Run(51900);"),
+    t9(
+      "IncludeCaption",
+      "SaveAsXml",
+      "computed",
+      "Report.SaveAs(Report::\"C6 Caption\", '', ReportFormat::Xml, OS);",
+      {
+        vars: C6_ROW,
+        setup: C6_OUT,
+      },
+    ),
+  ],
+};
+
+/**
  * PR-487: error handling, transactions and temporary records, for a per-cell BC differential (a family no earlier one covered).
  * Each cell makes its calls, then reports through `Error('V:[...]')`, or fails with the runtime's own error (the answer).
  * Cells that write a real table use their OWN key range (`etKey`), never DeleteAll: a DeleteAll is a write, and a write
@@ -16501,6 +16579,8 @@ export const FAMILIES: Readonly<Record<string, Family>> = {
   [VALUE_SEMANTICS.name]: VALUE_SEMANTICS,
   // PR-530: appended (BC-check number 41): how the test framework decides pass or fail, for a per-cell BC differential
   [TEST_FRAMEWORK.name]: TEST_FRAMEWORK,
+  // PR-533: appended (BC-check number 42): c6's three mutant-phase keep families, for leg C's keep apps
+  [C6_REFUSALS.name]: C6_REFUSALS,
 };
 
 /** The first codeunit id; cell i is `BASE + 1 + i`. */

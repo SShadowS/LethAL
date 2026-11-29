@@ -1251,9 +1251,9 @@ export interface V3KeepApp {
 }
 
 /** PR-363: how many family apps the generator pins; fewer in `V3ProbeEnv.keepApps` reads `unmeasurable`. */
-export const V3_KEEP_APP_FAMILIES = 11; // PR-431: + edge-refusals
+export const V3_KEEP_APP_FAMILIES = 12; // PR-431: + edge-refusals; PR-533: + c6-refusals
 /** PR-363 (build review L1): how many cases the family apps pin in all; a manifest with another count is `unmeasurable`. */
-export const V3_KEEP_CASES = 49; // PR-431: + 4 (one per R1214 row); PR-516 (R1251): - 2 (cells BC's alc refuses)
+export const V3_KEEP_CASES = 52; // PR-431: + 4 (one per R1214 row); PR-516 (R1251): - 2 (cells BC's alc refuses); PR-533: + 3
 
 /** R612: the stop the update gate's serve daemon runs with (leg C's `timeout-classified` N). */
 const SERVE_TEST_TIMEOUT_S = 3;
