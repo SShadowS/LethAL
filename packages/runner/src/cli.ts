@@ -133,10 +133,10 @@ import { formatFailure } from "./format-failure";
 import { ApiBaseUnsetError, HarnessVerifier, UnfilteredExtensionsQueryError } from "./harness";
 import type { HarnessDetails, LeaseSnapshot } from "./harness";
 import { httpPolicyLines, httpPolicyOf } from "./http-policy";
+import { shapedTestCodeunits } from "./isolation-shape";
 import { largeFoldWarning, methodGuardsRefusal, methodsOverGuardLimit } from "./large-fold";
 import { type ForceResetOutcome, LeaseClient, LeaseUnavailableError } from "./lease";
 import { changedLinesSince, isEnumeratedAl, parseLineArg } from "./line-filter";
-import { shapedTestCodeunits } from "./isolation-shape";
 import type { ChangedSinceSource, LineRange } from "./line-filter";
 import { toMutationElements, toMutationElementsHtml } from "./mutation-elements";
 import {
@@ -3729,7 +3729,14 @@ export async function v3ShapedRecheckOf(
   if (a.parsed.backendKind !== "al-runner-v3") return undefined;
   const raw = a.effectiveConfig.alRunnerV3;
   if (typeof raw !== "object" || raw === null) return undefined;
-  const section = validateAlRunnerV3Config(raw);
+  // An invalid section is not judged here: `buildBackend` validates the same section before any session runs and
+  // refuses it by name (as `v3RecheckOf` leaves it), so no scored run ever goes without this recheck.
+  let section: ReturnType<typeof validateAlRunnerV3Config>;
+  try {
+    section = validateAlRunnerV3Config(raw);
+  } catch {
+    return undefined;
+  }
   await initNativeParser();
   const walked = walkFilesSync(a.parsed.testDir, { links: "refuse" });
   const files = walked.files

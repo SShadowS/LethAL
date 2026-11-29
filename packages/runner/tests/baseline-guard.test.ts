@@ -262,12 +262,14 @@ describe("R332: a frozen baseline never records itself", () => {
   // PR-144: fourteen, with leg RC's (recorded 2026-11-18).
   // PR-340: fifteen, with the carry gate's (pending its record run).
   // PR-347: sixteen, with leg TC's (pending its record run).
-  test("the registry names sixteen gate baselines and their record commands", () => {
+  // PR-537: seventeen, with leg SR's (recorded 2026-11-29).
+  test("the registry names seventeen gate baselines and their record commands", () => {
     expect(Object.keys(GATE_BASELINES).sort()).toEqual([
       "al-runner-v3.carry.baseline.json",
       "al-runner-v3.layout.baseline.json",
       "al-runner-v3.multiobject.baseline.json",
       "al-runner-v3.recheck.baseline.json",
+      "al-runner-v3.shaped.baseline.json",
       "al-runner-v3.symbols-lethala.baseline.json",
       "al-runner-v3.symbols-lethalb.baseline.json",
       "al-runner-v3.tables.baseline.json",
