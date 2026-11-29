@@ -30,7 +30,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 Priority is deliberately not a column: the `order` field sets the ordering inside each section, and
 that ordering is the priority.
 
-**81 of 1229 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
+**81 of 1230 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
 
 ---
 
@@ -1274,6 +1274,7 @@ that ordering is the priority.
 - **R1262** · Transactions and rollback, measured as a generated BC differential (PR-526): 56 of 58 cells equal; one al-runner refusal filed (#9685: Format of ReadIsolation after IsolationLevel::ReadUncommitted); a duplicate Insert whose result is unused raises only when the table is read again, on BC and al-runner alike · [R1262.md](docs/roadmap/R1262.md) · open — measured 2026-11-29 (PR-526); trigger: #9685's fix (re-run the cell), and the follow-ups below
 - **R1263** · Record and RecordRef operations, measured as a generated BC differential (PR-527): 108 of 112 cells equal; the one al-runner refusal is known (#7760, TransferFields of different types); 3 error-text rendering differences; the BC-result converter now lives in the repo · [R1263.md](docs/roadmap/R1263.md) · open — measured 2026-11-29 (PR-527); trigger: #7760's fix (re-run Xfer.ToCopyBText), and the follow-ups below
 - **R1266** · Value and reference semantics, measured as a generated BC differential (PR-529): 102 of 106 cells equal; one silent wrong answer in #9483's open item (ClearAll of a holder whose nested codeunit another variable shares: BC 0|0, al-runner 1|0) and 3 refusals in #8596's by-value view rule, both sent as data · [R1266.md](docs/roadmap/R1266.md) · open — measured 2026-11-29 (PR-529); al-runner answered: the ClearAll cell is fixed on main (#8940), 1 of the…
+- **R1267** · How the test framework decides pass or fail, measured as a generated BC differential (PR-530): 86 of 100 cells equal, the same on al-runner current and main; every difference that flips a verdict is a runner difference, not an al-runner bug: 6 no-handler UI cells and 2 failing-OnRun cells answer as BC's dev-endpoint runner does, not as LethAL's own path (R1039, #5859) · [R1267.md](docs/roadmap/R1267.md) · closed 2026-11-29 — measured (PR-530); nothing to file: each verdict flip is the dev-endpoint runner, which…
 
 ---
 
