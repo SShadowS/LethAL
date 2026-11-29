@@ -1176,6 +1176,9 @@ export async function gateOne(
         const dest = join(root, "builds", name);
         const tmpBin = join(dest, `al-runner.tmp-${nonce}`);
         const tmpGated = join(dest, `.gated.tmp-${nonce}`);
+        // R1254 (review): the sidecar is built in a folder of its own and swapped in beside the binary and `.gated`, so an
+        // earlier pass of the same tag keeps its sidecar while this one builds or fails (S2b).
+        const tmpSidecar = join(dest, `.sidecar.tmp-${nonce}`);
         try {
           await mkdir(dest, { recursive: true });
           await cp(binary, tmpBin);
@@ -1188,7 +1191,22 @@ export async function gateOne(
             );
             return infra(deps, name);
           }
+          // R1254: the private copy gets the candidate's sidecar as a daily-gated build does (R886, built from the build's
+          // commit into `<dest>/dotnet-sidecar`), or a note saying why not, never neither: without one every .NET call
+          // of a run on it is refused. Built after the gate, which is measured sidecar-less (R1016).
+          const sidecar =
+            deps.buildSidecar !== undefined
+              ? await sidecarFields(deps, tmpSidecar, version)
+              : { dotnetSidecarNote: "not built: this gate has no sidecar builder" };
+          await deps.log(
+            `${deps.now()} ${tag}: private copy's .NET sidecar: ${
+              sidecar.dotnetSidecar !== undefined
+                ? `${sidecar.dotnetSidecar.file}, sha256 ${sidecar.dotnetSidecar.sha256}`
+                : `none (${sidecar.dotnetSidecarNote ?? "no note"})`
+            }`,
+          );
           const next: GatedBuild = {
+            ...sidecar,
             ...(w !== undefined ? { warnFacts: w } : {}),
             ...(bf !== undefined ? { batchFacts: bf } : {}),
             version,
@@ -1197,12 +1215,18 @@ export async function gateOne(
             ...(pinApplied !== undefined ? { readingsFrom: pinApplied } : {}),
             gatedAt: deps.now(),
           };
-          await rename(tmpBin, join(dest, "al-runner"));
           await writeFile(tmpGated, `${JSON.stringify(next, null, 2)}\n`);
+          await rename(tmpBin, join(dest, "al-runner"));
+          // The folder al-runner finds beside its binary is this pass's sidecar, or none when this pass has a note.
+          await rm(join(dest, SIDECAR_DIR), { recursive: true, force: true });
+          if (sidecar.dotnetSidecar !== undefined)
+            await rename(join(tmpSidecar, SIDECAR_DIR), join(dest, SIDECAR_DIR));
           await rename(tmpGated, join(dest, ".gated"));
+          await rm(tmpSidecar, { recursive: true, force: true });
         } catch (err) {
           await rm(tmpBin, { force: true }).catch(() => {});
           await rm(tmpGated, { force: true }).catch(() => {});
+          await rm(tmpSidecar, { recursive: true, force: true }).catch(() => {});
           await deps.log(
             `${deps.now()} ${tag}: infra-fail: the gated copy could not be written: ${String(err)}`,
           );

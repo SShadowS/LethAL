@@ -2,6 +2,7 @@ import { Database } from "bun:sqlite";
 import { statSync } from "node:fs";
 import { IDENTITY_SCHEME, coarseIdentityTupleOf } from "@lethal/schemata";
 import { BCDEV_CLIENT } from "./backend";
+import { COVERAGE_MODE_SET } from "./backend";
 import type { CoverageMode, StopEvidence, TestMethodRef, TestOutcome } from "./backend";
 import type { BaselineObservation, BaselineSnapshot } from "./baseline-snapshot";
 import type { PublishOutcome } from "./deployment-verifier";
@@ -522,13 +523,9 @@ export const PRUNED_BY_ENV_TEARDOWN = 0;
 export const STORE_BUSY_TIMEOUT_MS = 5000;
 
 /** R354: the closed set a `coverage_mode` column may hold. Exhaustive by type. */
-const COVERAGE_MODES: Record<CoverageMode, true> = {
-  none: true,
-  procedure: true,
-  line: true,
-  fenced: true,
-  "al-runner": true,
-};
+// PR-511: the one list lives in backend.ts (`COVERAGE_MODE_SET`). An OLDER client reading a `client-fenced` row throws
+// "corrupt coverage_mode" through its unfiltered queries: loud, never wrong.
+const COVERAGE_MODES = COVERAGE_MODE_SET;
 
 /** R354: a stored `coverage_mode`, checked. NULL is "unknown"; any other string is a corrupt row. */
 function parseCoverageMode(value: string | null, runId: number): CoverageMode | null {

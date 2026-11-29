@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-import { closeSync, existsSync, openSync, writeSync } from "node:fs";
+import { closeSync, existsSync, openSync, statSync, writeSync } from "node:fs";
 import { access, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
@@ -2834,8 +2834,12 @@ export interface BcDevConfigSection {
    * run on, so the green set and the verdicts stop coming from two different session types.
    * **The default since the R58 rollout (spec step 5)** — see `BcDevConfig.coverageMode` for the
    * measurement behind it. `"procedure"` (legacy hub) remains selectable for one release.
+   *
+   * PR-511 adds `"client-fenced"`: coverage from a bcdev-client session's page 130455. Valid only with
+   * `--backend bcdev-client` and refused by name on any other backend (the backend's constructor); on
+   * bcdev-client it is the only mode besides `"none"`. Opt-in: absent keeps coverage off.
    */
-  readonly coverageMode?: "procedure" | "none" | "fenced";
+  readonly coverageMode?: "procedure" | "none" | "fenced" | "client-fenced";
   /**
    * PR-42: the server owner's standing yes for `--stop-hung-sessions` on this server, so every
    * `lethal run --backend bcdev` with this config ends a hung mutant's session as if the flag were
@@ -3106,7 +3110,7 @@ export function validateBcDevConfig(
   }
   // R681: only the type said which modes exist. A typo ran silently as `none`, and "line" (a hub
   // mode the docs never offer) reached the hub, so an unknown value is refused by name.
-  const modes = ["procedure", "none", "fenced"];
+  const modes = ["procedure", "none", "fenced", "client-fenced"];
   if (raw.coverageMode !== undefined && !modes.includes(raw.coverageMode)) {
     throw new Error(
       `lethal.config.json "bcdev" section: "coverageMode" ${JSON.stringify(raw.coverageMode)} is not one of ${modes.map((m) => `"${m}"`).join(", ")}`,
@@ -4879,6 +4883,41 @@ export function runOutputPaths(
   ];
 }
 
+/**
+ * R1253: `--resume` / `--resume-run` with a `--progress-out` file that already holds events. The file is opened for
+ * writing (`"w"`), so it would be truncated, and the earlier segment's event history (each group call's `ranCount` and
+ * `endedBy`, the timing, the warnings: none of it is in the store) would be lost without a word. Refused before anything
+ * else runs. An append was the other shape; it was not taken because every events reader (the timing fold, the itest
+ * timeline, v3-timing and others) reads one session per file: a second header line and a restarted `seq` mid-file would
+ * need each of them to learn segments. A class of its own, extending `Error` directly.
+ */
+export class ProgressOutResumeError extends Error {
+  constructor(path: string, bytes: number) {
+    super(
+      `progress-out-would-truncate: --resume with --progress-out ${path}, which already holds ${bytes} bytes of events: writing it would truncate the earlier segment's event history, which the store does not keep (R1253). Pass a new --progress-out path for this segment, or move ${path} aside first.`,
+    );
+    this.name = "ProgressOutResumeError";
+  }
+}
+
+/** R1253: the refusal for a resume whose `--progress-out` file exists and is not empty, else undefined. */
+export function progressOutResumeProblem(
+  parsed: Pick<RunCliConfig, "progressOutPath" | "resume">,
+  sizeOf: (path: string) => number | undefined = (p) => {
+    try {
+      return statSync(p).size;
+    } catch {
+      return undefined; // absent: nothing to lose
+    }
+  },
+): ProgressOutResumeError | undefined {
+  if (parsed.resume === undefined || parsed.progressOutPath === undefined) return undefined;
+  const bytes = sizeOf(parsed.progressOutPath);
+  return bytes !== undefined && bytes > 0
+    ? new ProgressOutResumeError(parsed.progressOutPath, bytes)
+    : undefined;
+}
+
 /** `runFromCliWithAccept` for a caller that needs the report alone. */
 export async function runFromCli(
   ...args: Parameters<typeof runFromCliWithAccept>
@@ -4925,6 +4964,9 @@ export async function runFromCliWithAccept(
   // mutated and published as target code. Campaign stages run through here too.
   const nested = await testProjectNestedProblem(given.projectDir, given.testDir, "lethal run");
   if (nested !== null) throw new TestProjectNestedError(nested);
+  // R1253: before any server call or file write.
+  const truncates = progressOutResumeProblem(given);
+  if (truncates !== undefined) throw truncates;
   const configFile = await loadLethalConfigFile(given.configPath);
   // PR-42: the bcdev section's standing yes turns the stop on for the whole run (backend, report,
   // resume), exactly as `--stop-hung-sessions` does; a non-boolean is refused by validateBcDevConfig.

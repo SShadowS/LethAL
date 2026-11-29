@@ -378,7 +378,7 @@ The `instead` column is guidance.
 | `1` | Error, including an argv the parse refuses. The message is on stderr. |
 | `3` | **Quarantined.** The run refused to vouch for its own verdicts. |
 | `4` | **Nothing scored.** Every mutant errored; the run measured nothing. |
-| `7` | **Time budget reached.** `--time-budget` ran out; the report is partial, so run with `--resume` to continue. |
+| `7` | **Time budget reached.** `--time-budget` ran out; the report is partial, so run with `--resume` to continue (with a new `--progress-out` path: a resume refuses a file that already holds events, R1253). |
 | `8` | **No mutable lines.** `--lines` or `--changed-since` kept no mutation site; nothing ran and no report is written (`--dry-run` exits `8` too). A CI can treat it as a pass. Lines whose sites LethAL refused (hang-capable, an undecided `#if`) exit `1`, not `8`. With `--operator` or `--exclude-operator` an earlier check can exit `1` first. |
 | `9` | **Survivors on the changed lines.** Only with `--fail-on-survivors`, which is refused (exit `1`) without `--lines` or `--changed-since`. Survivors that al-runner-v3 caveats are listed apart and do not count. Advisory by default. |
 

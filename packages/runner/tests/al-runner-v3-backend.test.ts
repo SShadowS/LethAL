@@ -1667,6 +1667,24 @@ describe("R885: demo data, on the one-shot path", () => {
     expect(await resolveDotnetSidecar(false, bin, row)).toEqual({});
     // No sidecar in the row: nothing.
     expect(await resolveDotnetSidecar(undefined, bin, gated)).toEqual({});
+    // R1254 (PR-517): a row that says WHY it has none (its sidecar build failed) is said by name, never run silently.
+    // Red: drop the note's warning (the old silent `{}`).
+    const noted = await resolveDotnetSidecar(undefined, bin, {
+      ...gated,
+      dotnetSidecarNote: "sidecar build failed: dotnet publish: exit 1",
+    });
+    expect(noted.path).toBeUndefined();
+    expect(noted.warning).toContain(
+      "this al-runner build has no .NET sidecar (.gated: sidecar build failed: dotnet publish: exit 1)",
+    );
+    expect(noted.warning).toContain('"alRunnerV3.dotnetSidecar"');
+    // ...and a configured sidecar still wins over the note, with no warning (the user named one).
+    expect(
+      await resolveDotnetSidecar(other, bin, {
+        ...gated,
+        dotnetSidecarNote: "sidecar build failed: x",
+      }),
+    ).toEqual({ path: other });
     // A changed file is warned about, never passed.
     await writeFile(dll, "tampered");
     const changed = await resolveDotnetSidecar(undefined, bin, row);

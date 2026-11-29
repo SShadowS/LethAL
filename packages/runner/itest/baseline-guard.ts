@@ -26,6 +26,7 @@ import { basename, dirname, join, relative, sep } from "node:path";
 import { IDENTITY_SCHEME } from "@lethal/schemata";
 import { BCDEV_CLIENT } from "../src/backend";
 import type { CoverageMode } from "../src/backend";
+import { COVERAGE_MODE_SET } from "../src/backend";
 import type { SessionReport } from "../src/report";
 import { bareHashRows, canonical, compareMutants, normalizeForComparison } from "./mutant-equality";
 import type { MutantComparison, NormalizedMutant } from "./mutant-equality";
@@ -123,13 +124,7 @@ function rowsOf(parsed: unknown, baselinePath: string, remedy: string): Normaliz
 }
 
 /** R355: the closed set a stage baseline's `coverageMode` may hold. Exhaustive by type. */
-const COVERAGE_MODES: Record<CoverageMode, true> = {
-  none: true,
-  procedure: true,
-  line: true,
-  fenced: true,
-  "al-runner": true,
-};
+const COVERAGE_MODES: Record<CoverageMode, true> = COVERAGE_MODE_SET; // PR-511: one list, in backend.ts
 
 export function isCoverageMode(value: unknown): value is CoverageMode {
   return typeof value === "string" && Object.hasOwn(COVERAGE_MODES, value);

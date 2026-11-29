@@ -58,7 +58,8 @@
                 "procedure",
                 "line",
                 "fenced",
-                "al-runner"
+                "al-runner",
+                "client-fenced"
               ]
             }
           }
@@ -85,7 +86,8 @@
                     "procedure",
                     "line",
                     "fenced",
-                    "al-runner"
+                    "al-runner",
+                    "client-fenced"
                   ]
                 },
                 {
@@ -102,7 +104,8 @@
                     "procedure",
                     "line",
                     "fenced",
-                    "al-runner"
+                    "al-runner",
+                    "client-fenced"
                   ]
                 },
                 {
