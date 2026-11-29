@@ -14983,6 +14983,723 @@ ${roCu("RO Table Sub")}
   cells: RO_CELLS,
 };
 
+/**
+ * PR-529: value and reference semantics, the generated BC differential (pre-commitment
+ * docs/superpowers/specs/2026-11-29-pr529-value-semantics-differential.md). Invented AL: a real table `VS Row` (six rows per cell),
+ * a table with a Blob field (`VS Blob`, only ever a temporary record), a codeunit with globals of every kind (`VS Counter`: an
+ * Integer, a Text, a record and a nested codeunit; it implements the interface `VS Intf`), a SingleInstance codeunit and a helper
+ * whose procedures take the SAME argument by value and by var. Not repeated, as errors-temp, errors-temp-2, interfaces-collections
+ * and record-ops already measure them: a temporary record by value or var, Copy and Clear of a temporary record's shared store,
+ * List and Dictionary value semantics, Init, Reset (with marks) and TransferFields. Each cell seeds six rows in ONE key range of 50
+ * (`vsKey`), reads only that range (`H.Own`) and never DeleteAlls a table. No cell commits, runs a codeunit or tries a function:
+ * every write rolls back with its test. SingleInstance state outlives a test, so a cell that uses it resets it first. A cell never
+ * answers an order BC does not define: two calls in one answer are made in setup, one statement each. The family is run ONCE per
+ * install and its app is uninstalled WITH its data before any rerun. Numbers and booleans go through Format(x, 0, 9). Cell i is
+ * codeunit BASE_ID + 1 + i; the tables are 51000 and 51001; the support codeunits follow the last cell (`extraIds`).
+ */
+let vsNext = 0;
+/** A fresh key range of 50 for one cell. */
+const vsKey = (): number => {
+  vsNext += 1;
+  return 1000 + vsNext * 50;
+};
+const VS_VARS = [
+  'H: Codeunit "VS Helper";',
+  'Row: Record "VS Row";',
+  'Row2: Record "VS Row";',
+  'Tmp: Record "VS Row" temporary;',
+  'Bl: Record "VS Blob" temporary;',
+  'Arr: array[3] of Record "VS Row";',
+  "TxtArr: array[3] of Text;",
+  'CuArr: array[2] of Codeunit "VS Counter";',
+  'Cu1: Codeunit "VS Counter";',
+  'Cu2: Codeunit "VS Counter";',
+  'Sg1: Codeunit "VS Single";',
+  'Sg2: Codeunit "VS Single";',
+  'Intf: Interface "VS Intf";',
+  "OutS: OutStream;",
+  "InS: InStream;",
+  "Big: BigText;",
+  "J1: JsonObject;",
+  "J2: JsonObject;",
+  "T0: Text;",
+  "C0: Code[10];",
+  "N: Integer;",
+];
+const VS_CELLS: readonly Cell[] = (() => {
+  const cells: Cell[] = [];
+  const add = (type: string, method: string, f: (k: number) => [string[], string]): void => {
+    const k = vsKey();
+    const [setup, expr] = f(k);
+    cells.push({
+      type,
+      method,
+      state: "vs",
+      vars: VS_VARS,
+      setup,
+      call: `Error('V:[%1]', ${expr});`,
+    });
+  };
+  const seed = (k: number): string => `H.Seed(${k});`;
+  const own = (r: string, k: number): string => `H.Own(${r}, ${k});`;
+  const get = (r: string, k: number, off: number): string => `${r}.Get(${k + off});`;
+  const keys = (r: string, k: number): string => `H.Keys(${r}, ${k})`;
+  const first = (r: string, k: number): string => `H.FirstOff(${r}, ${k})`;
+  const key9 = (r: string, k: number): string => n9(`${r}."Key" - ${k}`);
+  // --- Param: a real record handed to a procedure by value and by var, and a record returned from one ---
+  const both = (
+    method: string,
+    setup: (k: number) => string[],
+    call: (w: "Val" | "Var", k: number) => string,
+    expr: (k: number) => string,
+  ): void => {
+    for (const w of ["Val", "Var"] as const)
+      add("Param", `${w}${method}`, (k) => [[...setup(k), call(w, k)], expr(k)]);
+  };
+  both(
+    "Name",
+    (k) => [seed(k), get("Row", k, 2)],
+    (w) => `H.${w}Name(Row);`,
+    () => "Row.Name",
+  );
+  both(
+    "Filter",
+    (k) => [seed(k)],
+    (w) => `H.${w}Filter(Row);`,
+    () => "Row.GetFilter(Grp)",
+  );
+  both(
+    "Key",
+    (k) => [seed(k), own("Row", k)],
+    (w) => `H.${w}Key(Row);`,
+    (k) => first("Row", k),
+  );
+  both(
+    "Next",
+    (k) => [seed(k), get("Row", k, 2)],
+    (w) => `H.${w}Next(Row);`,
+    (k) => key9("Row", k),
+  );
+  both(
+    "Insert",
+    (k) => [seed(k), get("Row", k, 2)],
+    (w, k) => `H.${w}Insert(Row, ${k + 10});`,
+    (k) => `${n9(`Row2.Get(${k + 10})`)} + '|' + ${key9("Row", k)}`,
+  );
+  both(
+    "Modify",
+    (k) => [seed(k), get("Row", k, 2)],
+    (w, k) => `H.${w}Modify(Row); Row2.Get(${k + 2});`,
+    () => `${n9("Row.Qty")} + '|' + ${n9("Row2.Qty")}`,
+  );
+  // the callee reports the filter it was handed
+  for (const w of ["Val", "Var"] as const)
+    add("Param", `${w}SeesFilter`, (k) => [
+      [seed(k), "Row.SetRange(Grp, 'A');"],
+      `H.${w}SeesFilter(Row)`,
+    ]);
+  add("Param", "RetFilter", (k) => [
+    [seed(k), `Row := H.Filtered(${k});`],
+    `Row.GetFilter(Grp) + '|' + ${key9("Row", k)}`,
+  ]);
+  add("Param", "RetNext", (k) => [
+    [seed(k), `Row := H.Filtered(${k});`, "Row.Next();"],
+    key9("Row", k),
+  ]);
+  // --- Assign: Row2 := Row, and Copy, on a real record: which of fields, filters, key, marks, FilterGroup filters, load fields carry ---
+  add("Assign", "Fields", (k) => [[seed(k), get("Row", k, 2), "Row2 := Row;"], "Row2.Name"]);
+  add("Assign", "NoAssign", (k) => [[seed(k), get("Row", k, 2)], "Row2.Name"]);
+  add("Assign", "AssignThenChange", (k) => [
+    [seed(k), get("Row", k, 2), "Row2 := Row;", "Row.Name := 'X';"],
+    "Row2.Name",
+  ]);
+  add("Assign", "ChangeThenAssign", (k) => [
+    [seed(k), get("Row", k, 2), "Row.Name := 'X';", "Row2 := Row;"],
+    "Row2.Name",
+  ]);
+  add("Assign", "FilterAssign", (k) => [
+    [seed(k), "Row.SetRange(Grp, 'A');", "Row2 := Row;"],
+    "Row2.GetFilter(Grp)",
+  ]);
+  add("Assign", "CopyFilter", (k) => [
+    [seed(k), "Row.SetRange(Grp, 'A');", "Row2.Copy(Row);"],
+    "Row2.GetFilter(Grp)",
+  ]);
+  add("Assign", "CopyNoFilter", (k) => [[seed(k), "Row2.Copy(Row);"], "Row2.GetFilter(Grp)"]);
+  add("Assign", "KeyAssign", (k) => [
+    [seed(k), own("Row", k), "Row.SetCurrentKey(Grp);", "Row2 := Row;", own("Row2", k)],
+    first("Row2", k),
+  ]);
+  add("Assign", "CopyKey", (k) => [
+    [seed(k), own("Row", k), "Row.SetCurrentKey(Grp);", "Row2.Copy(Row);", own("Row2", k)],
+    first("Row2", k),
+  ]);
+  add("Assign", "CopyNoKey", (k) => [
+    [seed(k), own("Row", k), "Row2.Copy(Row);", own("Row2", k)],
+    first("Row2", k),
+  ]);
+  const marked = (k: number, mark: boolean, take: string): string[] => [
+    seed(k),
+    ...(mark ? [get("Row", k, 1), "Row.Mark(true);", get("Row", k, 2), "Row.Mark(true);"] : []),
+    take,
+    own("Row2", k),
+    "Row2.MarkedOnly(true);",
+  ];
+  add("Assign", "MarksAssign", (k) => [marked(k, true, "Row2 := Row;"), keys("Row2", k)]);
+  add("Assign", "CopyMarks", (k) => [marked(k, true, "Row2.Copy(Row);"), keys("Row2", k)]);
+  add("Assign", "CopyNoMarks", (k) => [marked(k, false, "Row2.Copy(Row);"), keys("Row2", k)]);
+  const fgroup = (k: number, filter: boolean, take: string): string[] => [
+    seed(k),
+    "Row.FilterGroup(2);",
+    ...(filter ? ["Row.SetRange(Grp, 'A');"] : []),
+    "Row.FilterGroup(0);",
+    take,
+    "Row2.FilterGroup(2);",
+  ];
+  add("Assign", "FgAssign", (k) => [fgroup(k, true, "Row2 := Row;"), "Row2.GetFilter(Grp)"]);
+  add("Assign", "CopyFg", (k) => [fgroup(k, true, "Row2.Copy(Row);"), "Row2.GetFilter(Grp)"]);
+  add("Assign", "CopyNoFg", (k) => [fgroup(k, false, "Row2.Copy(Row);"), "Row2.GetFilter(Grp)"]);
+  const loaded = (k: number, how: string[]): [string[], string] => [
+    [seed(k), ...how, own("Row2", k), "Row2.FindFirst();"],
+    n9("Row2.AreFieldsLoaded(Row2.Qty)"),
+  ];
+  add("Assign", "LoadAssign", (k) => loaded(k, ["Row.SetLoadFields(Name);", "Row2 := Row;"]));
+  add("Assign", "LoadCopy", (k) => loaded(k, ["Row.SetLoadFields(Name);", "Row2.Copy(Row);"]));
+  add("Assign", "LoadOwn", (k) => loaded(k, ["Row2.SetLoadFields(Name);"]));
+  add("Assign", "LoadNone", (k) => loaded(k, []));
+  // --- Arr: an array of records and of codeunits, assigned and passed by value and by var ---
+  add("Arr", "RecChangeAfter", (k) => [
+    [seed(k), get("Arr[1]", k, 1), "Arr[2] := Arr[1];", "Arr[1].Name := 'X';"],
+    "Arr[2].Name",
+  ]);
+  add("Arr", "RecChangeBefore", (k) => [
+    [seed(k), get("Arr[1]", k, 1), "Arr[1].Name := 'X';", "Arr[2] := Arr[1];"],
+    "Arr[2].Name",
+  ]);
+  for (const w of ["Val", "Var"] as const) {
+    add("Arr", `${w}RecArr`, (k) => [
+      [seed(k), get("Arr[1]", k, 1), `H.${w}RecArr(Arr);`],
+      "Arr[1].Name",
+    ]);
+    add("Arr", `${w}TxtArr`, () => [["TxtArr[1] := 'a';", `H.${w}TxtArr(TxtArr);`], "TxtArr[1]"]);
+    add("Arr", `${w}CuArr`, () => [[`H.${w}CuArr(CuArr);`], n9("CuArr[1].Value()")]);
+  }
+  const both2 = `${n9("CuArr[1].Value()")} + '|' + ${n9("CuArr[2].Value()")}`;
+  add("Arr", "CuElemOwn", () => [["CuArr[1].Bump();", "CuArr[2].Bump();"], both2]);
+  add("Arr", "CuElemAssign", () => [
+    ["CuArr[1].Bump();", "CuArr[2] := CuArr[1];", "CuArr[2].Bump();"],
+    both2,
+  ]);
+  // --- Cu: codeunit variables ---
+  const pair = (a: string, b: string): string =>
+    `${n9(`${a}.Value()`)} + '|' + ${n9(`${b}.Value()`)}`;
+  add("Cu", "AssignShared", () => [
+    ["Cu1.Bump();", "Cu2 := Cu1;", "Cu2.Bump();"],
+    pair("Cu1", "Cu2"),
+  ]);
+  add("Cu", "TwoInstances", () => [["Cu1.Bump();", "Cu2.Bump();"], pair("Cu1", "Cu2")]);
+  for (const w of ["Val", "Var"] as const)
+    add("Cu", `${w}Cu`, () => [[`H.${w}Cu(Cu1);`], n9("Cu1.Value()")]);
+  add("Cu", "IntfBump", () => [["Cu1.Bump();", "Intf := Cu1;", "Intf.Bump();"], n9("Cu1.Value()")]);
+  add("Cu", "IntfNoBump", () => [["Cu1.Bump();", "Intf := Cu1;"], n9("Cu1.Value()")]);
+  add("Cu", "IntfRead", () => [["Cu1.Bump();", "Intf := Cu1;", "Cu1.Bump();"], n9("Intf.Value()")]);
+  add("Cu", "SingleTwoVars", () => [
+    ["Sg1.Reset();", "Sg1.Bump();", "Sg2.Bump();"],
+    pair("Sg1", "Sg2"),
+  ]);
+  add("Cu", "ClearPlain", () => [["Cu1.Bump();", "Clear(Cu1);"], n9("Cu1.Value()")]);
+  add("Cu", "ClearNone", () => [["Cu1.Bump();"], n9("Cu1.Value()")]);
+  add("Cu", "ClearSingle", () => [
+    ["Sg1.Reset();", "Sg1.Bump();", "Clear(Sg1);"],
+    n9("Sg1.Value()"),
+  ]);
+  const globals = (k: number, drop: string[]): string[] => [
+    seed(k),
+    "Cu1.SetTxt('x');",
+    "Cu1.Bump();",
+    `Cu1.SetHeld(${k + 2});`,
+    "Cu1.BumpInner();",
+    ...drop,
+  ];
+  const globalsOut = `${n9("Cu1.Value()")} + '|' + Cu1.GetTxt() + '|' + ${n9("Cu1.HasHeld()")} + '|' + ${n9("Cu1.InnerValue()")}`;
+  add("Cu", "AllClear", (k) => [globals(k, ["Cu1.DropAll();"]), globalsOut]);
+  add("Cu", "NoClearAll", (k) => [globals(k, []), globalsOut]);
+  add("Cu", "DropText", (k) => [globals(k, ["Cu1.DropTxt();"]), globalsOut]);
+  add("Cu", "LocalLife", () => [
+    [`T0 := ${n9("H.LocalBump()")};`, "N := H.LocalBump();"],
+    `T0 + '|' + ${n9("N")}`,
+  ]);
+  add("Cu", "GlobalLife", () => [
+    [`T0 := ${n9("H.GlobalBump()")};`, "N := H.GlobalBump();"],
+    `T0 + '|' + ${n9("N")}`,
+  ]);
+  add("Cu", "HeldOwn", (k) => [
+    [seed(k), `Cu1.SetHeld(${k + 1});`, `Cu2.SetHeld(${k + 2});`],
+    "Cu1.HeldName() + '|' + Cu2.HeldName()",
+  ]);
+  // --- Clear on a record: the temporary flag, a temporary record's rows, marks, load fields, FilterGroup filters ---
+  add("Clear", "TempFlagKept", () => [["Clear(Tmp);"], n9("Tmp.IsTemporary()")]);
+  add("Clear", "RealFlag", () => [["Clear(Row);"], n9("Row.IsTemporary()")]);
+  const tmpRows = (clear: boolean): string[] => [
+    'Tmp."Key" := 1;',
+    "Tmp.Insert();",
+    'Tmp."Key" := 2;',
+    "Tmp.Insert();",
+    ...(clear ? ["Clear(Tmp);"] : []),
+  ];
+  add("Clear", "TempRowsClear", () => [tmpRows(true), n9("Tmp.Count()")]);
+  add("Clear", "TempRowsNoClear", () => [tmpRows(false), n9("Tmp.Count()")]);
+  const clrMarks = (k: number, clear: boolean): string[] => [
+    seed(k),
+    get("Row", k, 1),
+    "Row.Mark(true);",
+    ...(clear ? ["Clear(Row);"] : []),
+    own("Row", k),
+    "Row.MarkedOnly(true);",
+  ];
+  add("Clear", "ClearMarks", (k) => [clrMarks(k, true), keys("Row", k)]);
+  add("Clear", "NoClearMarks", (k) => [clrMarks(k, false), keys("Row", k)]);
+  const clrLoad = (k: number, clear: boolean): string[] => [
+    seed(k),
+    "Row.SetLoadFields(Name);",
+    ...(clear ? ["Clear(Row);"] : []),
+    own("Row", k),
+    "Row.FindFirst();",
+  ];
+  add("Clear", "LoadAfterClear", (k) => [clrLoad(k, true), n9("Row.AreFieldsLoaded(Row.Qty)")]);
+  add("Clear", "LoadNoClear", (k) => [clrLoad(k, false), n9("Row.AreFieldsLoaded(Row.Qty)")]);
+  const clrFg = (clear: boolean): string[] => [
+    "Row.FilterGroup(2);",
+    "Row.SetRange(Grp, 'A');",
+    "Row.FilterGroup(0);",
+    ...(clear ? ["Clear(Row);"] : []),
+    "Row.FilterGroup(2);",
+  ];
+  add("Clear", "FgClear", (k) => [[seed(k), ...clrFg(true)], "Row.GetFilter(Grp)"]);
+  add("Clear", "FgNoClear", (k) => [[seed(k), ...clrFg(false)], "Row.GetFilter(Grp)"]);
+  // --- Ref: Text, Code, BigText, JsonObject and the streams ---
+  for (const w of ["Val", "Var"] as const) {
+    add("Ref", `${w}Text`, () => [["T0 := 'abc';", `H.${w}Text(T0);`], "T0"]);
+    add("Ref", `${w}Code`, () => [["C0 := 'ABC';", `H.${w}Code(C0);`], "C0"]);
+    add("Ref", `${w}Big`, () => [["Big.AddText('abc');", `H.${w}Big(Big);`], n9("Big.Length()")]);
+  }
+  add("Ref", "JsonValAdd", () => [["H.ValJson(J1);"], n9("J1.Contains('k')")]);
+  add("Ref", "JsonVarAdd", () => [["H.VarJson(J1);"], n9("J1.Contains('k')")]);
+  add("Ref", "JsonNop", () => [["H.ValJsonNop(J1);"], n9("J1.Contains('k')")]);
+  add("Ref", "JsonAssign", () => [["J2 := J1;", "J2.Add('k', 1);"], n9("J1.Contains('k')")]);
+  add("Ref", "JsonClone", () => [
+    ["J2 := J1.Clone().AsObject();", "J2.Add('k', 1);"],
+    n9("J1.Contains('k')"),
+  ]);
+  const stream = (mid: string[], read: string[]): string[] => [
+    "Bl.Data.CreateOutStream(OutS);",
+    "OutS.WriteText('abc');",
+    ...mid,
+    "Bl.Data.CreateInStream(InS);",
+    ...read,
+  ];
+  add("Ref", "InRead", () => [stream(["H.ReadOne(InS);"], ["InS.ReadText(T0, 1);"]), "T0"]);
+  add("Ref", "InNoRead", () => [stream([], ["InS.ReadText(T0, 1);"]), "T0"]);
+  add("Ref", "OutWrite", () => [stream(["H.WriteZ(OutS);"], ["InS.ReadText(T0);"]), "T0"]);
+  add("Ref", "OutNoWrite", () => [stream([], ["InS.ReadText(T0);"]), "T0"]);
+  return cells;
+})();
+/** The support codeunits, in id order after the last cell. */
+const VS_CU = ["VS Helper", "VS Counter", "VS Inner", "VS Single"] as const;
+const vsCu = (name: (typeof VS_CU)[number]): string =>
+  `codeunit ${51000 + 1 + VS_CELLS.length + VS_CU.indexOf(name)} "${name}"`;
+/** The helper's procedures that take the same argument by value and by var, one pair per operation. */
+const vsPairs = (): string =>
+  (
+    [
+      ["Name", "", "R.Name := 'Changed';"],
+      ["Filter", "", "R.SetRange(Grp, 'A');"],
+      ["Key", "", "R.SetCurrentKey(Grp);"],
+      ["Next", "", "R.Next();"],
+      ["Insert", "; K: Integer", `R.Init(); R."Key" := K; R.Name := 'New'; R.Insert();`],
+      ["Modify", "", "R.Qty := 99; R.Modify();"],
+    ] as const
+  )
+    .flatMap(([n, extra, body]) => [
+      `    procedure Val${n}(R: Record "VS Row"${extra})\n    begin\n        ${body}\n    end;\n`,
+      `    procedure Var${n}(var R: Record "VS Row"${extra})\n    begin\n        ${body}\n    end;\n`,
+    ])
+    .join("\n");
+export const VALUE_SEMANTICS: Family = {
+  name: "value-semantics",
+  issue: "",
+  known: [],
+  testPermissions: "Disabled",
+  extraIds: VS_CU.length,
+  contrast: [
+    ["Param.ValName", "Param.VarName"],
+    ["Param.ValFilter", "Param.VarFilter"],
+    ["Param.ValKey", "Param.VarKey"],
+    ["Param.ValNext", "Param.VarNext"],
+    ["Param.ValInsert", "Param.VarInsert"],
+    ["Param.ValModify", "Param.VarModify"],
+    ["Param.ValSeesFilter", "Param.VarSeesFilter"],
+    ["Assign.Fields", "Assign.NoAssign"],
+    ["Assign.AssignThenChange", "Assign.ChangeThenAssign"],
+    ["Assign.CopyFilter", "Assign.CopyNoFilter"],
+    ["Assign.CopyKey", "Assign.CopyNoKey"],
+    ["Assign.CopyMarks", "Assign.CopyNoMarks"],
+    ["Assign.CopyFg", "Assign.CopyNoFg"],
+    ["Assign.LoadOwn", "Assign.LoadNone"],
+    ["Arr.RecChangeAfter", "Arr.RecChangeBefore"],
+    ["Arr.ValRecArr", "Arr.VarRecArr"],
+    ["Arr.ValTxtArr", "Arr.VarTxtArr"],
+    ["Arr.CuElemOwn", "Arr.CuElemAssign"],
+    ["Cu.AssignShared", "Cu.TwoInstances"],
+    ["Cu.IntfBump", "Cu.IntfNoBump"],
+    ["Cu.SingleTwoVars", "Cu.TwoInstances"],
+    ["Cu.ClearPlain", "Cu.ClearNone"],
+    ["Cu.ClearPlain", "Cu.ClearSingle"],
+    ["Cu.AllClear", "Cu.NoClearAll"],
+    ["Cu.LocalLife", "Cu.GlobalLife"],
+    ["Clear.TempFlagKept", "Clear.RealFlag"],
+    ["Clear.TempRowsClear", "Clear.TempRowsNoClear"],
+    ["Clear.ClearMarks", "Clear.NoClearMarks"],
+    ["Clear.LoadAfterClear", "Clear.LoadNoClear"],
+    ["Clear.FgClear", "Clear.FgNoClear"],
+    ["Ref.ValText", "Ref.VarText"],
+    ["Ref.ValCode", "Ref.VarCode"],
+    ["Ref.ValBig", "Ref.VarBig"],
+    ["Ref.JsonValAdd", "Ref.JsonNop"],
+    ["Ref.JsonAssign", "Ref.JsonClone"],
+    ["Ref.InRead", "Ref.InNoRead"],
+    ["Ref.OutWrite", "Ref.OutNoWrite"],
+  ],
+  support: `table 51000 "VS Row"
+{
+    fields
+    {
+        field(1; "Key"; Integer) { }
+        field(2; Name; Text[30]) { }
+        field(3; Qty; Integer) { }
+        field(4; Grp; Code[10]) { }
+    }
+    keys
+    {
+        key(PK; "Key") { Clustered = true; }
+        key(ByGrp; Grp) { }
+    }
+}
+
+table 51001 "VS Blob"
+{
+    fields
+    {
+        field(1; Id; Integer) { }
+        field(2; Data; Blob) { }
+    }
+    keys { key(PK; Id) { Clustered = true; } }
+}
+
+interface "VS Intf"
+{
+    procedure Bump();
+    procedure Value(): Integer;
+}
+
+${vsCu("VS Helper")}
+{
+    var
+        G: Codeunit "VS Counter";
+
+    // six rows at offsets 1..6 of the cell's range, inserted in the order 3,1,5,2,6,4:
+    // 1 Ann 40 B, 2 Bob 60 A, 3 Cy 10 B, 4 Di 20 A, 5 Ed 50 C, 6 Flo 30 A
+    procedure Seed(Lo: Integer)
+    begin
+        Put(Lo, 3, 'Cy', 10, 'B');
+        Put(Lo, 1, 'Ann', 40, 'B');
+        Put(Lo, 5, 'Ed', 50, 'C');
+        Put(Lo, 2, 'Bob', 60, 'A');
+        Put(Lo, 6, 'Flo', 30, 'A');
+        Put(Lo, 4, 'Di', 20, 'A');
+    end;
+
+    local procedure Put(Lo: Integer; Off: Integer; Nm: Text; Q: Integer; Gr: Code[10])
+    var
+        Row: Record "VS Row";
+    begin
+        Row.Init();
+        Row."Key" := Lo + Off;
+        Row.Name := CopyStr(Nm, 1, 30);
+        Row.Qty := Q;
+        Row.Grp := Gr;
+        Row.Insert(false);
+    end;
+
+    procedure Own(var R: Record "VS Row"; Lo: Integer)
+    begin
+        R.SetRange("Key", Lo + 1, Lo + 49);
+    end;
+
+    // the keys of the rows in the cell's range, as offsets, in the record's current order
+    procedure Keys(var R: Record "VS Row"; Lo: Integer): Text
+    var
+        Result: Text;
+    begin
+        if R.FindSet() then
+            repeat
+                if (R."Key" > Lo) and (R."Key" <= Lo + 49) then begin
+                    if Result <> '' then
+                        Result += ',';
+                    Result += Format(R."Key" - Lo, 0, 9);
+                end;
+            until R.Next() = 0;
+        exit(Result);
+    end;
+
+    procedure FirstOff(var R: Record "VS Row"; Lo: Integer): Text
+    begin
+        if R.FindFirst() then
+            exit(Format(R."Key" - Lo, 0, 9));
+        exit('none');
+    end;
+
+    // a record returned from a procedure: the cell's range, Grp A, on the first row
+    procedure Filtered(Lo: Integer): Record "VS Row"
+    var
+        R: Record "VS Row";
+    begin
+        R.SetRange("Key", Lo + 1, Lo + 49);
+        R.SetRange(Grp, 'A');
+        R.FindFirst();
+        exit(R);
+    end;
+
+${vsPairs()}
+    procedure ValSeesFilter(R: Record "VS Row"): Text
+    begin
+        exit(R.GetFilter(Grp));
+    end;
+
+    procedure VarSeesFilter(var R: Record "VS Row"): Text
+    begin
+        exit(R.GetFilter(Grp));
+    end;
+
+    procedure ValRecArr(A: array[3] of Record "VS Row")
+    begin
+        A[1].Name := 'Changed';
+    end;
+
+    procedure VarRecArr(var A: array[3] of Record "VS Row")
+    begin
+        A[1].Name := 'Changed';
+    end;
+
+    procedure ValTxtArr(A: array[3] of Text)
+    begin
+        A[1] := 'z';
+    end;
+
+    procedure VarTxtArr(var A: array[3] of Text)
+    begin
+        A[1] := 'z';
+    end;
+
+    procedure ValCuArr(A: array[2] of Codeunit "VS Counter")
+    begin
+        A[1].Bump();
+    end;
+
+    procedure VarCuArr(var A: array[2] of Codeunit "VS Counter")
+    begin
+        A[1].Bump();
+    end;
+
+    procedure ValCu(C: Codeunit "VS Counter")
+    begin
+        C.Bump();
+    end;
+
+    procedure VarCu(var C: Codeunit "VS Counter")
+    begin
+        C.Bump();
+    end;
+
+    // a fresh instance on every call, against one held in a global of this helper
+    procedure LocalBump(): Integer
+    var
+        C: Codeunit "VS Counter";
+    begin
+        C.Bump();
+        exit(C.Value());
+    end;
+
+    procedure GlobalBump(): Integer
+    begin
+        G.Bump();
+        exit(G.Value());
+    end;
+
+    procedure ValText(T: Text)
+    begin
+        T := 'changed';
+    end;
+
+    procedure VarText(var T: Text)
+    begin
+        T := 'changed';
+    end;
+
+    procedure ValCode(C: Code[10])
+    begin
+        C := 'CHG';
+    end;
+
+    procedure VarCode(var C: Code[10])
+    begin
+        C := 'CHG';
+    end;
+
+    procedure ValBig(B: BigText)
+    begin
+        B.AddText('X');
+    end;
+
+    procedure VarBig(var B: BigText)
+    begin
+        B.AddText('X');
+    end;
+
+    procedure ValJson(J: JsonObject)
+    begin
+        J.Add('k', 1);
+    end;
+
+    procedure VarJson(var J: JsonObject)
+    begin
+        J.Add('k', 1);
+    end;
+
+    procedure ValJsonNop(J: JsonObject)
+    begin
+    end;
+
+    procedure ReadOne(S: InStream)
+    var
+        Skip: Text;
+    begin
+        S.ReadText(Skip, 1);
+    end;
+
+    procedure WriteZ(O: OutStream)
+    begin
+        O.WriteText('Z');
+    end;
+}
+
+${vsCu("VS Counter")} implements "VS Intf"
+{
+    var
+        Num: Integer;
+        Txt: Text;
+        Held: Record "VS Row";
+        Inner: Codeunit "VS Inner";
+
+    procedure Bump()
+    begin
+        Num += 1;
+    end;
+
+    procedure Value(): Integer
+    begin
+        exit(Num);
+    end;
+
+    procedure SetTxt(T: Text)
+    begin
+        Txt := T;
+    end;
+
+    procedure GetTxt(): Text
+    begin
+        exit(Txt);
+    end;
+
+    procedure SetHeld(K: Integer)
+    begin
+        Held.Get(K);
+    end;
+
+    procedure HeldName(): Text
+    begin
+        exit(Held.Name);
+    end;
+
+    procedure HasHeld(): Boolean
+    begin
+        exit(Held."Key" <> 0);
+    end;
+
+    procedure BumpInner()
+    begin
+        Inner.Bump();
+    end;
+
+    procedure InnerValue(): Integer
+    begin
+        exit(Inner.Value());
+    end;
+
+    procedure DropAll()
+    begin
+        ClearAll();
+    end;
+
+    procedure DropTxt()
+    begin
+        Clear(Txt);
+    end;
+}
+
+${vsCu("VS Inner")}
+{
+    var
+        Num: Integer;
+
+    procedure Bump()
+    begin
+        Num += 1;
+    end;
+
+    procedure Value(): Integer
+    begin
+        exit(Num);
+    end;
+}
+
+${vsCu("VS Single")}
+{
+    SingleInstance = true;
+
+    var
+        Num: Integer;
+
+    procedure Reset()
+    begin
+        Num := 0;
+    end;
+
+    procedure Bump()
+    begin
+        Num += 1;
+    end;
+
+    procedure Value(): Integer
+    begin
+        exit(Num);
+    end;
+}
+`,
+  handles: {},
+  cells: VS_CELLS,
+};
+
 export const FAMILIES: Readonly<Record<string, Family>> = {
   [UNTOUCHED_HANDLE.name]: UNTOUCHED_HANDLE,
   [DOTNET_NO_OBJECT.name]: DOTNET_NO_OBJECT,
@@ -15055,6 +15772,8 @@ export const FAMILIES: Readonly<Record<string, Family>> = {
   [TRANSACTIONS.name]: TRANSACTIONS,
   // PR-527: appended (BC-check number 39): record and RecordRef operations, for a per-cell BC differential
   [RECORD_OPS.name]: RECORD_OPS,
+  // PR-529: appended (BC-check number 40): value and reference semantics, for a per-cell BC differential
+  [VALUE_SEMANTICS.name]: VALUE_SEMANTICS,
 };
 
 /** The first codeunit id; cell i is `BASE + 1 + i`. */

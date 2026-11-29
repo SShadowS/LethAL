@@ -45,6 +45,7 @@ import {
   TABLE_CONNECTION,
   TRANSACTIONS,
   UNTOUCHED_HANDLE,
+  VALUE_SEMANTICS,
   X2_REFUSALS,
   X3_REFUSALS,
   Y1_REFUSALS,
@@ -3191,7 +3192,13 @@ describe("PR-524: contrast pairs and VACUOUS", () => {
 
   // Red: make vacuousPairs return nothing, or compare the wrong cells.
   test("a pair whose two answers are equal is reported VACUOUS, a pair whose answers differ is not", () => {
-    for (const f of [EVENTS_BINDING, INTERFACES_COLLECTIONS, TRANSACTIONS, RECORD_OPS]) {
+    for (const f of [
+      EVENTS_BINDING,
+      INTERFACES_COLLECTIONS,
+      TRANSACTIONS,
+      RECORD_OPS,
+      VALUE_SEMANTICS,
+    ]) {
       expect(vacuousPairs(f, answers(f))).toEqual([]);
       const [a, b] = f.contrast?.[0] ?? ["", ""];
       const at = (k: string): number => f.cells.findIndex((c) => contrastKey(c) === k);
@@ -3229,6 +3236,15 @@ describe("PR-524: contrast pairs and VACUOUS", () => {
     checkContrast524(INTERFACES_COLLECTIONS);
     checkContrast524(TRANSACTIONS);
     checkContrast524(RECORD_OPS);
+    checkContrast524(VALUE_SEMANTICS);
+    expect([...new Set(VALUE_SEMANTICS.cells.map((c) => c.type))]).toEqual([
+      "Param",
+      "Assign",
+      "Arr",
+      "Cu",
+      "Clear",
+      "Ref",
+    ]);
     expect([...new Set(RECORD_OPS.cells.map((c) => c.type))]).toEqual([
       "Bulk",
       "Rename",
@@ -3268,7 +3284,13 @@ describe("PR-524: contrast pairs and VACUOUS", () => {
   });
 
   test("planted copy: a group without a pair, an identical pair, a repeated pair and a cross-group pair are each caught", () => {
-    for (const f of [EVENTS_BINDING, INTERFACES_COLLECTIONS, TRANSACTIONS, RECORD_OPS]) {
+    for (const f of [
+      EVENTS_BINDING,
+      INTERFACES_COLLECTIONS,
+      TRANSACTIONS,
+      RECORD_OPS,
+      VALUE_SEMANTICS,
+    ]) {
       const c = f.contrast ?? [];
       const first = c[0] ?? ["", ""];
       expect(() => checkContrast524(structuredClone(f))).not.toThrow();
@@ -3316,7 +3338,7 @@ describe("PR-524: the events-binding family", () => {
 
   // Red: insert the family before report-items, or drop it from FAMILIES.
   test("last of FAMILIES (place 35, BC-check number 36): its BC-check id", () => {
-    expect(Object.keys(FAMILIES).at(-4)).toBe("events-binding");
+    expect(Object.keys(FAMILIES).at(-5)).toBe("events-binding");
     expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(34);
     expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051036");
   });
@@ -3532,7 +3554,13 @@ describe("PR-524: ClearLastError", () => {
   // Red: drop the ClearLastError() the cell helper adds, or put another statement first.
   test("a cell that reads the last error starts with ClearLastError()", () => {
     let readers = 0;
-    for (const f of [EVENTS_BINDING, INTERFACES_COLLECTIONS, TRANSACTIONS, RECORD_OPS])
+    for (const f of [
+      EVENTS_BINDING,
+      INTERFACES_COLLECTIONS,
+      TRANSACTIONS,
+      RECORD_OPS,
+      VALUE_SEMANTICS,
+    ])
       for (const c of f.cells)
         if (stmts523(c).includes("GetLastError")) {
           readers++;
@@ -3613,7 +3641,7 @@ describe("PR-524: the interfaces-collections family", () => {
 
   // Red: insert the family before events-binding, or drop it from FAMILIES.
   test("last of FAMILIES (place 36, BC-check number 37): its BC-check id", () => {
-    expect(Object.keys(FAMILIES).at(-3)).toBe("interfaces-collections");
+    expect(Object.keys(FAMILIES).at(-4)).toBe("interfaces-collections");
     expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(35);
     expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051037");
   });
@@ -3766,7 +3794,7 @@ describe("PR-526: the transactions family", () => {
 
   // Red: insert the family before interfaces-collections, or drop it from FAMILIES.
   test("last of FAMILIES (place 38, BC-check number 38): its BC-check id", () => {
-    expect(Object.keys(FAMILIES).at(-2)).toBe("transactions");
+    expect(Object.keys(FAMILIES).at(-3)).toBe("transactions");
     expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(36);
     expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051038");
   });
@@ -4343,8 +4371,8 @@ describe("PR-527: the record-ops family", () => {
   const FORMATS_ALL = 135;
 
   // Red: insert the family before transactions, or drop it from FAMILIES.
-  test("last of FAMILIES (place 38, BC-check number 39): its BC-check id", () => {
-    expect(Object.keys(FAMILIES).at(-1)).toBe("record-ops");
+  test("place 38 of FAMILIES (BC-check number 39): its BC-check id", () => {
+    expect(Object.keys(FAMILIES).at(-2)).toBe("record-ops");
     expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(37);
     expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051039");
   });
@@ -4762,5 +4790,379 @@ describe("PR-527: the record-ops family", () => {
       at("Fgrp.CrossOr").replace("Row.FilterGroup(-1);\n", "").replace("Row.FilterGroup(0);\n", ""),
     ).toBe(at("Fgrp.CrossAnd"));
     expect(at("Nav.NextFilt1").replace("1,", "2,")).toBe(at("Nav.NextFilt2"));
+  });
+});
+
+describe("PR-529: the value-semantics family", () => {
+  const f = VALUE_SEMANTICS;
+  const cellsText = (): string => f.cells.map(stmts523).join("\n");
+  const byGroup = (g: string): string[] => f.cells.filter((c) => c.type === g).map((c) => c.method);
+  const CELLS = 88;
+  const KEYLESS = 38;
+  // Formats in the cells, and in the whole app
+  const FORMATS_CELLS = 62;
+  const FORMATS_ALL = 64;
+
+  // Red: insert the family before record-ops, or drop it from FAMILIES.
+  test("last of FAMILIES (place 39, BC-check number 40): its BC-check id", () => {
+    expect(Object.keys(FAMILIES).at(-1)).toBe("value-semantics");
+    expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(38);
+    expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051040");
+  });
+
+  // Red: drop a cell, reuse a type/method pair, move a support codeunit off the ids right after the last cell, reuse an object
+  // id, or put an object id outside app.json's range.
+  test("88 cells with distinct names, 4 support codeunits right after them, 2 tables and 1 interface, ids in range", () => {
+    expect(new Set(f.cells.map((c) => `${c.type}/${c.method}`)).size).toBe(CELLS);
+    check523Ids(f, CELLS, 4);
+    const al = emitApp(f)["src/Cells.al"] ?? "";
+    expect([...al.matchAll(/^table (\d+) /gm)].map((m) => m[1])).toEqual(["51000", "51001"]);
+    expect([...al.matchAll(/^interface /gm)]).toHaveLength(1);
+    for (const [i, n] of ["VS Helper", "VS Counter", "VS Inner", "VS Single"].entries())
+      expect(al).toContain(`codeunit ${BASE_ID + 1 + CELLS + i} "${n}"`);
+    expect({
+      Param: byGroup("Param").length,
+      Assign: byGroup("Assign").length,
+      Arr: byGroup("Arr").length,
+      Cu: byGroup("Cu").length,
+      Clear: byGroup("Clear").length,
+      Ref: byGroup("Ref").length,
+    }).toEqual({ Param: 16, Assign: 20, Arr: 10, Cu: 17, Clear: 10, Ref: 15 });
+    expect(f.contrast).toHaveLength(37);
+  });
+
+  test("planted copy: a reused or out-of-range object id is caught", () => {
+    const dup = mutable523(f);
+    dup.support = dup.support.replace('table 51001 "VS Blob"', 'table 51000 "VS Blob"');
+    const high = mutable523(f);
+    high.support = high.support.replace('table 51001 "VS Blob"', 'table 59999 "VS Blob"');
+    expect(() => check523Ids(structuredClone(f), CELLS, 4)).not.toThrow();
+    expect(() => check523Ids(dup as unknown as Family, CELLS, 4)).toThrow();
+    expect(() => check523Ids(high as unknown as Family, CELLS, 4)).toThrow();
+  });
+
+  // Every cell holds keys in ONE range of 50 of its own and seeds that range; a scan of the real table goes through a record
+  // that has H.Own on it; no table is ever DeleteAll-ed or ModifyAll-ed. Red: a DeleteAll in a cell or the support code, two
+  // cells on one range, a key outside its range, a scan with no range filter, or a cell with keys that does not seed.
+  const DEL = /\.(DeleteAll|ModifyAll|Delete)\(/;
+  const SCAN =
+    /H\.(?:Keys|FirstOff)\((Row2?), \d{4}|\b(Row2?)\.(?:FindFirst|FindLast|FindSet|Count|CalcSums)\(/g;
+  const checkKeys = (g: Family): void => {
+    expect({ del: DEL.test(g.support) }).toEqual({ del: false });
+    const buckets: number[] = [];
+    let keyless = 0;
+    for (const c of g.cells) {
+      const body = stmts523(c);
+      const name = `${c.type}.${c.method}`;
+      expect({ cell: name, del: DEL.test(body) }).toEqual({ cell: name, del: false });
+      const keys = keys523(c);
+      const seed = /H\.Seed\((\d{4})\);/.exec(body);
+      if (keys.length === 0) {
+        keyless++;
+        expect({ cell: name, seeds: seed !== null }).toEqual({ cell: name, seeds: false });
+        continue;
+      }
+      const lo = Math.floor((keys[0] ?? 0) / 50) * 50;
+      buckets.push(lo);
+      expect({ cell: name, seed: Number(seed?.[1]) }).toEqual({ cell: name, seed: lo });
+      for (const n of keys)
+        expect({ cell: name, n, inRange: n >= lo && n <= lo + 49 }).toEqual({
+          cell: name,
+          n,
+          inRange: true,
+        });
+      for (const m of body.matchAll(SCAN)) {
+        const r = m[1] ?? m[2] ?? "";
+        expect({ cell: name, r, own: body.includes(`H.Own(${r}, ${lo});`) }).toEqual({
+          cell: name,
+          r,
+          own: true,
+        });
+      }
+    }
+    expect(keyless).toBe(KEYLESS);
+    expect(new Set(buckets).size).toBe(buckets.length);
+  };
+  test("no DeleteAll or ModifyAll, every key range is its own and seeded, and every scan is limited to it", () => {
+    checkKeys(f);
+  });
+
+  test("planted copy: a DeleteAll, a shared range, a stray key, a scan without a range and an unseeded range are each caught", () => {
+    const run = (bad: Mutable523): void => checkKeys(bad as unknown as Family);
+    expect(() => run(mutable523(f))).not.toThrow();
+    const del = mutable523(f);
+    del.support = del.support.replace("R.FindFirst();", "R.DeleteAll(); R.FindFirst();");
+    expect(() => run(del)).toThrow();
+    const at = f.cells.findIndex((c) => c.type === "Param" && c.method === "ValKey");
+    const cellDel = mutable523(f);
+    cellDel.cells[at]?.setup?.push("Row.DeleteAll();");
+    expect(() => run(cellDel)).toThrow();
+    const noOwn = mutable523(f);
+    const c0 = noOwn.cells[at];
+    if (!c0) throw new Error("no cell");
+    c0.setup = (c0.setup ?? []).filter((s) => !s.startsWith("H.Own("));
+    expect(() => run(noOwn)).toThrow();
+    const noSeed = mutable523(f);
+    const c1 = noSeed.cells[at];
+    if (!c1) throw new Error("no cell");
+    c1.setup = (c1.setup ?? []).filter((s) => !s.startsWith("H.Seed("));
+    expect(() => run(noSeed)).toThrow();
+    const shared = mutable523(f);
+    const k0 = keys523(f.cells[at] ?? { call: "" })[0] ?? 0;
+    const k1 = keys523(f.cells[at + 1] ?? { call: "" })[0] ?? 0;
+    const shift = (s: string): string =>
+      s.replace(/(?<![\d.])(\d{4})(?!\d)/g, (m) => String(Number(m) - k1 + k0));
+    const next = shared.cells[at + 1];
+    if (!next) throw new Error("no next cell");
+    next.setup = (next.setup ?? []).map(shift);
+    next.call = shift(next.call);
+    expect(() => run(shared)).toThrow();
+    const stray = mutable523(f);
+    stray.cells[at]?.setup?.push("Row.Get(9999);");
+    expect(() => run(stray)).toThrow();
+  });
+
+  // Red (each separately): a `Format(x)` without `, 0, 9`; an added or dropped Format.
+  const check = (g: Family): void => check523Formats(g, FORMATS_CELLS, FORMATS_ALL);
+  test("every Format is Format(x, 0, 9) and the Format counts are exact", () => {
+    check(f);
+  });
+
+  test("planted copy: a Format without `, 0, 9` and an extra Format are each caught", () => {
+    expect(() => check(structuredClone(f))).not.toThrow();
+    const plain = mutable523(f);
+    plain.support = plain.support.replace('Format(R."Key" - Lo, 0, 9)', 'Format(R."Key" - Lo)');
+    expect(() => check(plain as unknown as Family)).toThrow();
+    const extra = mutable523(f);
+    const c0 = extra.cells[0];
+    if (!c0) throw new Error("no cell 0");
+    c0.call += " Error('V:[%1]', Format(1, 0, 9));";
+    expect(() => check(extra as unknown as Family)).toThrow();
+  });
+
+  // Red: drop a feature a cell is there to measure.
+  test("the contract's shapes are all present", () => {
+    const al = emitApp(f)["src/Cells.al"] ?? "";
+    for (const p of [
+      "SingleInstance = true;",
+      'codeunit 51090 "VS Counter" implements "VS Intf"',
+      "ClearAll();",
+      "Clear(Txt);",
+      'Inner: Codeunit "VS Inner";',
+      'Held: Record "VS Row";',
+      'G: Codeunit "VS Counter";',
+      'C: Codeunit "VS Counter";',
+      'procedure Filtered(Lo: Integer): Record "VS Row"',
+      'procedure ValName(R: Record "VS Row")',
+      'procedure VarName(var R: Record "VS Row")',
+      'procedure ValRecArr(A: array[3] of Record "VS Row")',
+      'procedure VarRecArr(var A: array[3] of Record "VS Row")',
+      'procedure ValCuArr(A: array[2] of Codeunit "VS Counter")',
+      'procedure ValCu(C: Codeunit "VS Counter")',
+      'procedure VarCu(var C: Codeunit "VS Counter")',
+      "procedure ValText(T: Text)",
+      "procedure VarText(var T: Text)",
+      "procedure ValCode(C: Code[10])",
+      "procedure ValBig(B: BigText)",
+      "procedure ValJson(J: JsonObject)",
+      "procedure ReadOne(S: InStream)",
+      "procedure WriteZ(O: OutStream)",
+      "Data; Blob",
+    ])
+      expect(al).toContain(p);
+    const text = cellsText();
+    for (const p of [
+      "Row2 := Row;",
+      "Row2.Copy(Row);",
+      "Row.SetCurrentKey(Grp);",
+      "Row.Mark(true);",
+      "Row2.MarkedOnly(true);",
+      "Row.FilterGroup(2);",
+      "Row.SetLoadFields(Name);",
+      "Row2.SetLoadFields(Name);",
+      "AreFieldsLoaded(Row2.Qty)",
+      "Arr[2] := Arr[1];",
+      "CuArr[2] := CuArr[1];",
+      "Cu2 := Cu1;",
+      "Intf := Cu1;",
+      "Clear(Cu1);",
+      "Clear(Sg1);",
+      "Clear(Tmp);",
+      "Clear(Row);",
+      "Sg1.Reset();",
+      "Cu1.DropAll();",
+      "Cu1.DropTxt();",
+      "J2 := J1;",
+      "J2 := J1.Clone().AsObject();",
+      "H.ValJsonNop(J1);",
+      "H.ReadOne(InS);",
+      "H.WriteZ(OutS);",
+      "H.LocalBump()",
+      "H.GlobalBump()",
+      "Row := H.Filtered(",
+      "Tmp.IsTemporary()",
+    ])
+      expect(text).toContain(p);
+  });
+
+  // The names the cells call must be the names the support code declares (a cell that calls a procedure the helper lacks never
+  // compiles), and a ValX helper always has its VarX twin: one by value and one by var is the whole point.
+  // Red: rename a helper procedure, or drop a twin.
+  const declared = (support: string): Set<string> =>
+    new Set([...support.matchAll(/procedure (\w+)\(/g)].map((m) => m[1] ?? ""));
+  const called = (): Set<string> =>
+    new Set(
+      [...cellsText().matchAll(/\b(?:H|Cu1|Cu2|Sg1|Sg2|Intf|CuArr\[\d\])\.(\w+)\(/g)].map(
+        (m) => m[1] ?? "",
+      ),
+    );
+  test("every procedure a cell calls is declared, and every ValX has its VarX twin that a cell also calls", () => {
+    const d = declared(f.support);
+    for (const n of called()) expect({ n, declared: d.has(n) }).toEqual({ n, declared: true });
+    for (const n of d)
+      if (/^Val[A-Z]/.test(n) && n !== "ValJsonNop")
+        expect({ n, twin: d.has(`Var${n.slice(3)}`) }).toEqual({ n, twin: true });
+    for (const n of called())
+      if (/^Val[A-Z]/.test(n) && n !== "ValJsonNop")
+        expect({ n, twinCalled: called().has(`Var${n.slice(3)}`) }).toEqual({
+          n,
+          twinCalled: true,
+        });
+  });
+
+  test("planted copy: a renamed helper and a dropped twin are each caught", () => {
+    const d = declared(f.support.replace("procedure Seed(", "procedure Sow("));
+    expect(d.has("Seed")).toBe(false);
+    const noTwin = declared(f.support.replace("procedure VarName(", "procedure Gone("));
+    expect(noTwin.has("VarName")).toBe(false);
+    expect(noTwin.has("ValName")).toBe(true);
+  });
+
+  // Never a write inside a TryFunction, no Codeunit.Run, no Commit, and no trigger or subscriber to write in: every write rolls back
+  // with its test. Red: add a Run, a Try, a Commit, a trigger or a subscriber.
+  const BAD =
+    /\[TryFunction\]|Codeunit\.Run\(|\.Run\(|Commit\(\)|trigger On\w+\(|\[EventSubscriber/;
+  test("nothing in the family tries, runs, commits, or has a trigger or a subscriber", () => {
+    expect(BAD.test(`${cellsText()}\n${f.support}`)).toBe(false);
+    for (const w of [
+      "[TryFunction]",
+      "Codeunit.Run(Codeunit::X);",
+      "Commit();",
+      "trigger OnInsert()",
+    ])
+      expect(BAD.test(w)).toBe(true);
+  });
+
+  // The last error is never read (no cell needs it), no raw text length is compared, and an answer never makes two calls whose
+  // order BC does not define: the counters are bumped in setup, one statement each. Red: read the last error, or put two Bump calls
+  // in an answer.
+  test("no answer reads an error or a text length, and no answer bumps a counter", () => {
+    const all = `${cellsText()}\n${f.support}`;
+    expect(all).not.toMatch(/GetLastError|StrLen\(/);
+    for (const c of f.cells) {
+      expect({ cell: c.method, bump: /Bump\(/.test(c.call) }).toEqual({
+        cell: c.method,
+        bump: false,
+      });
+      // a Get inside an answer is the Insert cells' own (it reads a row the callee made, and the other half of the answer is a field
+      // of the record the cell already holds)
+      expect({
+        cell: c.method,
+        get: /\.Get\(/.test(c.call) && !c.method.endsWith("Insert"),
+      }).toEqual({
+        cell: c.method,
+        get: false,
+      });
+    }
+  });
+
+  // SingleInstance state outlives a test: a cell that uses it resets it first. Red: drop the Reset.
+  test("a cell that uses the SingleInstance codeunit resets it first", () => {
+    const users = f.cells.filter((c) => /\bSg[12]\./.test(stmts523(c)));
+    expect(users.map((c) => c.method)).toEqual(["SingleTwoVars", "ClearSingle"]);
+    for (const c of users)
+      expect({ cell: c.method, first: c.setup?.[0] }).toEqual({
+        cell: c.method,
+        first: "Sg1.Reset();",
+      });
+    // planted copy: without its Reset the first statement is not one
+    expect(users[0]?.setup?.slice(1)[0]).not.toBe("Sg1.Reset();");
+  });
+
+  // A cell that only reads back what it set, or whose by-value answer is a measurement, not a prediction, is observed only: in no
+  // pair. Red: pair one of them.
+  test("observed-only cells are in no contrast pair", () => {
+    const observed = [
+      "Param.RetFilter",
+      "Param.RetNext",
+      "Assign.FilterAssign",
+      "Assign.KeyAssign",
+      "Assign.MarksAssign",
+      "Assign.FgAssign",
+      "Assign.LoadAssign",
+      "Assign.LoadCopy",
+      "Arr.ValCuArr",
+      "Arr.VarCuArr",
+      "Cu.ValCu",
+      "Cu.VarCu",
+      "Cu.IntfRead",
+      "Cu.DropText",
+      "Cu.HeldOwn",
+      "Ref.JsonVarAdd",
+    ];
+    const keys = new Set(f.cells.map((c) => `${c.type}.${c.method}`));
+    for (const o of observed) expect({ o, exists: keys.has(o) }).toEqual({ o, exists: true });
+    const paired = new Set((f.contrast ?? []).flat());
+    for (const o of observed) expect({ o, paired: paired.has(o) }).toEqual({ o, paired: false });
+  });
+
+  // A pair whose cells differ in more than the input would prove nothing: a by-value cell and its by-var twin are the same
+  // statements but for the helper's name, and the other pairs differ in the one statement named here.
+  // Red: let a pair's two cells differ elsewhere.
+  test("the pairs differ only in the one input", () => {
+    const at = (k: string): string => {
+      const c = f.cells.find((x) => `${x.type}.${x.method}` === k);
+      return c === undefined ? "" : stmts523(c).replace(/\d{4}/g, "N");
+    };
+    let valVar = 0;
+    for (const [a, b] of f.contrast ?? [])
+      if (a.includes(".Val") && b === a.replace(".Val", ".Var")) {
+        valVar++;
+        expect({
+          a,
+          same: at(a).replaceAll("Val", "Var") === at(b).replaceAll("Val", "Var"),
+        }).toEqual({ a, same: true });
+        // and they do differ: the helper's name is the input
+        expect(at(a)).not.toBe(at(b));
+      }
+    expect(valVar).toBe(12);
+    expect(at("Assign.Fields").replace("Row2 := Row;\n", "")).toBe(at("Assign.NoAssign"));
+    expect(at("Assign.AssignThenChange").replace("Row2 := Row;\nRow.Name := 'X';", "")).toBe(
+      at("Assign.ChangeThenAssign").replace("Row.Name := 'X';\nRow2 := Row;", ""),
+    );
+    expect(at("Assign.CopyFilter").replace("Row.SetRange(Grp, 'A');\n", "")).toBe(
+      at("Assign.CopyNoFilter"),
+    );
+    expect(at("Assign.CopyKey").replace("Row.SetCurrentKey(Grp);\n", "")).toBe(
+      at("Assign.CopyNoKey"),
+    );
+    expect(at("Assign.CopyFg").replace("Row.SetRange(Grp, 'A');\n", "")).toBe(
+      at("Assign.CopyNoFg"),
+    );
+    expect(at("Assign.LoadOwn").replace("Row2.SetLoadFields(Name);\n", "")).toBe(
+      at("Assign.LoadNone"),
+    );
+    expect(at("Cu.IntfBump").replace("Intf.Bump();\n", "")).toBe(at("Cu.IntfNoBump"));
+    expect(at("Cu.ClearPlain").replace("Clear(Cu1);\n", "")).toBe(at("Cu.ClearNone"));
+    expect(at("Cu.AllClear").replace("Cu1.DropAll();\n", "")).toBe(at("Cu.NoClearAll"));
+    expect(at("Clear.TempRowsClear").replace("Clear(Tmp);\n", "")).toBe(
+      at("Clear.TempRowsNoClear"),
+    );
+    expect(at("Clear.ClearMarks").replace("Clear(Row);\n", "")).toBe(at("Clear.NoClearMarks"));
+    expect(at("Clear.LoadAfterClear").replace("Clear(Row);\n", "")).toBe(at("Clear.LoadNoClear"));
+    expect(at("Clear.FgClear").replace("Clear(Row);\n", "")).toBe(at("Clear.FgNoClear"));
+    expect(at("Ref.InRead").replace("H.ReadOne(InS);\n", "")).toBe(at("Ref.InNoRead"));
+    expect(at("Ref.OutWrite").replace("H.WriteZ(OutS);\n", "")).toBe(at("Ref.OutNoWrite"));
+    expect(at("Ref.JsonValAdd").replace("ValJson(", "ValJsonNop(")).toBe(at("Ref.JsonNop"));
   });
 });
