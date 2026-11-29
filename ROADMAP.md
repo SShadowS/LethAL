@@ -30,7 +30,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 Priority is deliberately not a column: the `order` field sets the ordering inside each section, and
 that ordering is the priority.
 
-**85 of 1234 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
+**86 of 1235 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
 
 ---
 
@@ -1279,6 +1279,7 @@ that ordering is the priority.
 - **R1268** · The generated families on LethAL's own BC path (PR-531): 21 families, 773 cells (test-framework's 100 and 673 path cells), run through the control app; against al-runner every answered difference is a runner fact, a text, or a session-kind choice, except one al-runner bug, filed as #9707 (GetUrl(ClientType::Current) under --no-client) · [R1268.md](docs/roadmap/R1268.md) · open — measured 2026-11-29 (PR-531); trigger: #9707's fix, and al-runner's answer on the relayed data…
 - **R1270** · On al-runner-v3 serve, one hanging mutant pays several daemon closes: c6's 4 hanging mutants cost 10 timeout closes (prefetch, then a live re-run per covering test, each timing out again) · [R1270.md](docs/roadmap/R1270.md) · open, filed 2026-11-29 (lethal-code, PR-532): measured, not sized as a fix; first question: why a mutant…
 - **R1271** · A keep row for the SaveAs-as-Pdf "another tree" refusal would remove a BASELINE cut (refusedCut, PR-250) and can move verdicts: it needs PR-365's method, not the mutant-phase keep method · [R1271.md](docs/roadmap/R1271.md) · open, filed 2026-11-29 (lethal-code, PR-533, orchestrator ruling): not built; split out of PR-533 after the…
+- **R1272** · corpus-snapshot.test.ts's R-935 BC.History xmlport-shape test timed out at 5 s in a full container VERIFY and passes alone in 1.5 s · [R1272.md](docs/roadmap/R1272.md) · open, filed 2026-11-29 (lethal-code, PR-533): one occurrence; reopen-style watch, like R1222
 
 ---
 
