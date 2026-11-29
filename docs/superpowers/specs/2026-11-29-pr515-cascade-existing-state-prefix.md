@@ -69,3 +69,18 @@ refusal match, not the family or what the refusal means. So no new kept-vs-fresh
 ## Then
 
 The Email area run on 5325dfc68 (already running) and on e05f17f89. Joined with BC, with counts only to alrunner.
+
+## Amendment 1 (build review, before any gate): the note takes R612's SAFE_TAIL and refuses every line break
+
+The review of the first build (be1867e5d) found that a free-text note skipped R612's rule: every free-text tail of a
+keep entry takes `SAFE_TAIL`. That rule refuses `panic`, `timeout`, `timed out`, `exceeded`, `wall`, `deadline` and
+`time limit`, in any case.
+
+- **The hazard:** `... is not measured (timeout)` and a panicked note were kept, so a daemon could stay up after a
+  timeout or a panic, and carry state.
+- **Also:** a carriage return or a Unicode line break inside the note passed.
+- **The rule, amended:** the note is `\(` + `SAFE_TAIL` + one or more characters that are not `(`, `)`, `\r`, `\n`,
+  U+2028 or U+2029 + `\)`, ending the text.
+- **New closes:** `(timeout)`; a `panicked at` note; a note holding a carriage return.
+- Every keep and close listed above is unchanged. #9572's note and both of today's notes hold none of the unsafe
+  words, so the expected readings are unchanged.
