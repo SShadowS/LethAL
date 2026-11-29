@@ -3876,7 +3876,8 @@ describe("C02-07: flags are read or refused, never ignored", () => {
     // PR-472: --no-kill-ledger joined it (a dry run orders no tests).
     // PR-479: --experimental-client-mode joined it (a dry run builds no backend).
     // PR-466: --tier-slowdown-stop joined it (a dry run runs no test).
-    expect(DRY_RUN_REFUSED.length).toBe(24);
+    // PR-521 (R1252): --selector-id, --control-id and --table-id left it (a dry run checks the ids against idRanges).
+    expect(DRY_RUN_REFUSED.length).toBe(21);
   });
 
   test("R377: --dry-run reads an optional --backend, validated as run validates it", () => {

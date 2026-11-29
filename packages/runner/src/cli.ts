@@ -462,9 +462,8 @@ export const DRY_RUN_REFUSED = [
   "workers",
   "keep-env",
   "allow-expiring-env",
-  "selector-id",
-  "control-id",
-  "table-id",
+  // R1252: --selector-id, --control-id and --table-id left the list: a dry run checks the ids it would inject against
+  // the target's idRanges, so a project whose ranges exclude the defaults must be able to name its own.
   "skip-known-survivors",
   "max-guards-per-batch",
   "max-methods-per-call",
@@ -489,6 +488,12 @@ export const DRY_RUN_REFUSED = [
 export interface DryRunCliConfig {
   readonly mode: "dry-run";
   readonly projectDir: string;
+  /**
+   * R1252: `--selector-id`/`--control-id`/`--table-id`, as the real run reads them (`RunCliConfig.selectorIdOverrides`).
+   * The dry run checks the resolved ids against the target's idRanges, so a project outside the default range can be
+   * previewed with its own ids.
+   */
+  readonly selectorIdOverrides?: Partial<SelectorConfig>;
   /** R266: `--out <file>` writes the dry-run listing as JSON (see `DryRunListing`). */
   readonly outPath?: string;
   /** R41: `--only` globs, absent when the run was not narrowed — see `RunCliConfig.only`.
@@ -2515,6 +2520,20 @@ export function parseCliConfig(argv: readonly string[]): CliConfig {
       ? { resume: resumeRunId }
       : {};
 
+  // R3: `--selector-id`/`--control-id`/`--table-id` override the three injected object ids
+  // (DEFAULT_SELECTOR_IDS) independently — see `resolveSelectorIds`'s doc comment for why three
+  // explicit ids rather than one base+offsets. Parsed here (not left to `resolveSelectorIds`) so
+  // a non-integer/non-positive value is rejected at argv-parse time. R1252: before the dry-run
+  // branch, which reads them too.
+  const selectorIdFlag = parseObjectIdFlag(values["selector-id"], "selector-id");
+  const controlIdFlag = parseObjectIdFlag(values["control-id"], "control-id");
+  const tableIdFlag = parseObjectIdFlag(values["table-id"], "table-id");
+  const selectorIdOverrides: Partial<SelectorConfig> = {
+    ...(selectorIdFlag !== undefined ? { selectorId: selectorIdFlag } : {}),
+    ...(controlIdFlag !== undefined ? { controlId: controlIdFlag } : {}),
+    ...(tableIdFlag !== undefined ? { tableId: tableIdFlag } : {}),
+  };
+
   if (values["dry-run"] === true) {
     // A dry run executes nothing, so there is no per-mutant budget to floor and no prior verdict
     // to reuse. Accepting either silently would imply it had done something — the same reasoning
@@ -2580,6 +2599,7 @@ export function parseCliConfig(argv: readonly string[]): CliConfig {
       ...exclude,
       ...operators,
       ...lineFilter,
+      ...(Object.keys(selectorIdOverrides).length > 0 ? { selectorIdOverrides } : {}),
     };
   }
 
@@ -2594,22 +2614,9 @@ export function parseCliConfig(argv: readonly string[]): CliConfig {
   if (!Number.isInteger(workers) || workers < 1)
     throw new Error("--workers must be a positive integer");
 
-  // R3: `--selector-id`/`--control-id`/`--table-id` override the three injected object ids
-  // (DEFAULT_SELECTOR_IDS) independently — see `resolveSelectorIds`'s doc comment for why three
-  // explicit ids rather than one base+offsets. Parsed here (not left to `resolveSelectorIds`) so
-  // a non-integer/non-positive value is rejected at argv-parse time, matching `--workers`
-  // immediately above.
-  const selectorIdFlag = parseObjectIdFlag(values["selector-id"], "selector-id");
-  const controlIdFlag = parseObjectIdFlag(values["control-id"], "control-id");
-  const tableIdFlag = parseObjectIdFlag(values["table-id"], "table-id");
   // PR-311: `--ci-session-kind` overrides the config's `ciSessionKind`; refused by name like the config's own value.
   // Read after the dry-run branch, which refuses the flag by name (a dry run runs no test).
   const ciSessionKindFlag = validateCiSessionKind(values["ci-session-kind"], "--ci-session-kind");
-  const selectorIdOverrides: Partial<SelectorConfig> = {
-    ...(selectorIdFlag !== undefined ? { selectorId: selectorIdFlag } : {}),
-    ...(controlIdFlag !== undefined ? { controlId: controlIdFlag } : {}),
-    ...(tableIdFlag !== undefined ? { tableId: tableIdFlag } : {}),
-  };
 
   // bcdev mutant activation is a single server-side record shared by every worker — server +
   // serverInstance + company, one row (Layer 5C-A: RunMutant's SetActive+run+ClearActive touches
@@ -7464,14 +7471,31 @@ export async function dryRunFromCli(parsed: DryRunCliConfig): Promise<number> {
   // Only with a config AND a named backend: a dry run must still work before any config exists
   // (issue #21), and without `--backend` there is no backend to judge. With an `envTool` section the
   // bcdev fields come from provisioning, so the bcdev section is left to the real run.
+  // R1252: the ids the real run would inject: the flags, then the config's `selectorIds` section, then the defaults.
+  const dryRunIds = resolveSelectorIds(
+    parsed.selectorIdOverrides ?? {},
+    validateSelectorIdsConfig(dryRunConfig?.selectorIds),
+  );
   if (dryRunConfig !== undefined && parsed.backendKind !== undefined) {
     await preflightRunConfig({
       parsed: { backendKind: parsed.backendKind, projectDir: parsed.projectDir },
       configFile: dryRunConfig,
-      selectorIds: resolveSelectorIds({}, validateSelectorIdsConfig(dryRunConfig.selectorIds)),
+      selectorIds: dryRunIds,
       source: dryRunSource,
       deferBcdevSection: dryRunConfig.envTool !== undefined,
     });
+  } else if (parsed.selectorIdOverrides !== undefined) {
+    // R1252: ids given on the command line are always checked, even with no config or backend to judge: a flag that
+    // was read must never be silently unchecked.
+    await validateSelectorIdsForProject(parsed.projectDir, dryRunIds, dryRunSource, {
+      ...(dryRunConfig !== undefined ? { packageDirs: configuredPackageCaches(dryRunConfig) } : {}),
+      warn: () => {},
+    });
+  }
+  if (parsed.selectorIdOverrides !== undefined) {
+    console.log(
+      `object ids: selector ${dryRunIds.selectorId}, control ${dryRunIds.controlId}, table ${dryRunIds.tableId} (checked against the target's idRanges)`,
+    );
   }
   const dryRunLines = await resolveLineRanges(parsed, defaultSpawn, dryRunSource);
   await printDryRun(parsed.projectDir, parsed.only, {

@@ -332,7 +332,10 @@ has the complete set.
 `lethal run --dry-run` executes no tests, so it refuses every execution flag by name (`--workers`,
 `--progress-out` and the rest: "has no effect with --dry-run"). Three of the real run's flags it
 reads, so a real command previews with `--dry-run` added (R917): `--allow-large-run` changes its
-large-scope note, `--tests` is checked and named, and `--time-budget` is said back. `--backend` is
+large-scope note, `--tests` is checked and named, and `--time-budget` is said back. R1252:
+`--selector-id`, `--control-id` and `--table-id` are read too, and checked against the target's `idRanges` (always
+when given; otherwise the config's or default ids are checked when a config and `--backend` are given), so a project
+whose ranges exclude the defaults `79197`-`79199` can be previewed with its own ids. `--backend` is
 optional there and changes the listing (every backend lists alc's build: none predefines a
 symbol). The other exception is `--out <file>`, which writes the dry-run listing as JSON:
 `{files, sites, deployed, perFile[{file, sites, deployed}], batches[{index, sites[{file, line,
