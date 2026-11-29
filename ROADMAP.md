@@ -30,7 +30,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 Priority is deliberately not a column: the `order` field sets the ordering inside each section, and
 that ordering is the priority.
 
-**76 of 1221 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
+**77 of 1222 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
 
 ---
 
@@ -1266,6 +1266,7 @@ that ordering is the priority.
 - **R1255** · LethAL's injected SingleInstance selector global makes al-runner main refuse ClearAll of a shared codeunit store: 14 Rest Client tests run on e5176a9fd are refused on main 3b055a520 because each instrumented store holds a `Codeunit "Mutation Selector"` (SingleInstance) global · [R1255.md](docs/roadmap/R1255.md) · open — measured 2026-11-29 by PR-508 (al-runner main 3b055a520): DO has 0 sites; BC keeps the SingleInstance…
 - **R1257** · bcdev-client coverage: a long codeunit's coverage download shares the ran budget (a quarantine, not a wrong verdict), and a failed restore's leftovers become the next run's starting values · [R1257.md](docs/roadmap/R1257.md) · open — found 2026-11-29 by PR-511's Opus final review; trigger: lifting bcdev-client's experimental flag, or…
 - **R1258** · The update gate judges every candidate at current's .gated lethalCommit, so a keep-list or probe change on master is not used until someone re-gates current by hand; a candidate meanwhile gate-fails on the OLD rule with no word that a newer one exists · [R1258.md](docs/roadmap/R1258.md) · done (c9911adf0)
+- **R1259** · heavy-slot's FIFO queue lets a job that cannot fit under the held slots' declared peaks block every smaller job behind it: PR-520's 22 GiB job held the head for about 90 minutes while 3 GiB builds waited · [R1259.md](docs/roadmap/R1259.md) · open — found 2026-11-29 by lethal-preproc (PR-521); trigger: build when a lane next touches…
 
 ---
 
