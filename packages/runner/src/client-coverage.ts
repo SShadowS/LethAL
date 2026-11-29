@@ -15,6 +15,7 @@ import {
   visit,
   wrapRoot,
 } from "@lethal/engine";
+import type { CoverageMap } from "./backend";
 import { fileLineMapEntries, objectIdentityOf } from "./line-map";
 import type { FencedCoverageRow } from "./run-mutant-transport";
 
@@ -66,8 +67,58 @@ export interface IdRange {
   readonly from: number;
   readonly to: number;
 }
-const inRanges = (id: number, ranges: readonly IdRange[]): boolean =>
+export const inRanges = (id: number, ranges: readonly IdRange[]): boolean =>
   ranges.some((r) => id >= r.from && id <= r.to);
+
+/**
+ * Amendment 3 item 2: the coverage baseline op's per-method page outcomes did not equal the coverage-off baseline's.
+ * Verdicts stay against the off baseline, so a coverage op that behaved differently proves coverage changed the run.
+ */
+export class ClientCoverageInterferenceError extends Error {
+  readonly reason = "client-coverage-interference";
+  constructor(
+    readonly codeunit: string,
+    readonly difference: string,
+  ) {
+    super(
+      `client-coverage-interference: codeunit ${codeunit}: the coverage-on baseline op differs from the coverage-off baseline op: ${difference}. Coverage changed what the tests did, so no verdict can be compared with the coverage-off baseline. Run without client coverage (--backend bcdev-client, coverage off).`,
+    );
+    this.name = "ClientCoverageInterferenceError";
+  }
+}
+
+/** Both ops' per-method page outcomes: the same methods, in the same order, each passing or failing alike. */
+export function assertNoInterference(
+  codeunit: string,
+  off: ReadonlyArray<{ readonly method: string; readonly outcome: string }>,
+  on: ReadonlyArray<{ readonly method: string; readonly outcome: string }>,
+): void {
+  const n = Math.max(off.length, on.length);
+  for (let i = 0; i < n; i++) {
+    const a = off[i];
+    const b = on[i];
+    if (a === undefined)
+      throw new ClientCoverageInterferenceError(
+        codeunit,
+        `the coverage op has an extra method ${b?.method} at position ${i + 1}`,
+      );
+    if (b === undefined)
+      throw new ClientCoverageInterferenceError(
+        codeunit,
+        `the coverage op is missing method ${a.method} (position ${i + 1})`,
+      );
+    if (a.method !== b.method)
+      throw new ClientCoverageInterferenceError(
+        codeunit,
+        `position ${i + 1} is ${a.method} without coverage and ${b.method} with it`,
+      );
+    if (a.outcome !== b.outcome)
+      throw new ClientCoverageInterferenceError(
+        codeunit,
+        `method ${a.method} is ${a.outcome} without coverage and ${b.outcome} with it`,
+      );
+  }
+}
 
 /** What the parser returns: line evidence per method, and the Page rows kept apart (never line evidence). */
 export interface ParsedClientCoverage {
@@ -187,6 +238,31 @@ export function parseClientCoverageChunks(
       `${chunks.length - 1} chunk(s) for ${ran.length} method(s) run`,
     );
   return { rows: out, pageRows: pageOut };
+}
+
+/**
+ * Amendment 3 item 4: Page objects are line-less. Adds each page object the test reached to the map as an OBJECT-level
+ * entry (no procedure, no line), and as a naming gap. What that does downstream, with the existing rules and nothing new:
+ * - a page TRIGGER mutant takes selection's fallback 1 (`byObject`): the tests that reached the page run it;
+ * - a page PROCEDURE mutant (local or public) has no member entry, and the widening for locals is for hub modes only:
+ *   it is `no-coverage`, flagged `unplaceable` (R175) by the gap, which says "coverage saw this object execute a member
+ *   it could not name", never "your tests miss this code".
+ * A page's own line frame is unmeasured, so no page row ever becomes a line entry.
+ */
+export function withPageObjects(
+  map: CoverageMap,
+  pageRows: readonly FencedCoverageRow[],
+): CoverageMap {
+  const ids = [...new Set(pageRows.map((r) => r.objectId))].sort((a, b) => a - b);
+  if (ids.length === 0) return map;
+  return {
+    ...map,
+    entries: [...map.entries, ...ids.map((objectId) => ({ objectType: "Page", objectId }))],
+    namingGaps: [
+      ...(map.namingGaps ?? []),
+      ...ids.map((objectId) => ({ objectType: "Page", objectId })),
+    ],
+  };
 }
 
 /** Amendment 2 item 5: keeps only rows of target objects. The test codeunit's rows go. */

@@ -98,7 +98,8 @@
               "survivors-beside-unrun-tests",
               "resumed-across-restart",
               "kill-ledger-off",
-              "client-no-coverage"
+              "client-no-coverage",
+              "client-mode-risks"
             ]
           }
         },
@@ -417,7 +418,8 @@
         "procedure",
         "line",
         "fenced",
-        "al-runner"
+        "al-runner",
+        "client-fenced"
       ]
     },
     "coverageOffFiles": {

@@ -13,6 +13,7 @@
  */
 import type { MutantManifestEntry } from "@lethal/schemata";
 import type { CoverageMode, TestMethodRef, TestVerdict } from "./backend";
+import { isClientFencedMode } from "./backend";
 import { invalidBaselineReason } from "./orchestrator";
 import { isHubCoverageMode } from "./runner-disagreement";
 import { buildCoverageIndex, coverageFilter, testKeyOf } from "./selection";
@@ -64,6 +65,12 @@ const off = (reason: ReachFilterOffReason): ReachState => ({
  */
 export function reachStateOf(mode: CoverageMode, enabled: boolean): ReachState {
   if (!enabled) return off("no-reach-filter");
+  // PR-511: `lethal verify` refuses a bcdev-client run, so this mode never reaches here; failing loudly is the
+  // honest answer (no reason value exists for it, and none is invented).
+  if (isClientFencedMode(mode))
+    throw new Error(
+      "reachStateOf: the client coverage mode cannot occur: lethal verify refuses bcdev-client runs",
+    );
   switch (mode) {
     case "fenced":
       return { on: true };

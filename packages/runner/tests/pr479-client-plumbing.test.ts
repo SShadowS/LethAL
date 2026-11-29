@@ -34,6 +34,7 @@ import {
   BcdevClientMethodRunError,
   CLIENT_MIN_CONTROL_VERSION,
   ClientControlTooOldError,
+  ClientCoverageModeRefusedError,
   ClientModeRefusedError,
   ClientNeverMixedError,
   ClientSessionUnavailableError,
@@ -285,13 +286,33 @@ const REF: TestMethodRef = { codeunitId: 1, method: "T" } as TestMethodRef;
 const RUN_OPTS = { coverage: "none", timeoutMs: 1000 } as RunOpts;
 
 describe("PR-479: the built backend", () => {
-  test("a client backend reports its own kind and stores coverage none, whatever the config says", () => {
-    const caps = backendOf({ clientMode: true, coverageMode: "fenced" }).capabilities();
-    expect(caps.kind).toBe(BCDEV_CLIENT);
-    expect(caps.coverage).toBe("none");
+  // PR-511: a headless coverage mode on the client backend is refused by name (it no longer reads as "none").
+  test("a client backend reports its own kind and coverage none, absent or none; a headless mode is refused", () => {
+    for (const cfg of [{}, { coverageMode: "none" as const }]) {
+      const caps = backendOf({ clientMode: true, ...cfg }).capabilities();
+      expect(caps.kind).toBe(BCDEV_CLIENT);
+      expect(caps.coverage).toBe("none");
+    }
+    for (const coverageMode of ["fenced", "procedure"] as const)
+      expect(() => backendOf({ clientMode: true, coverageMode })).toThrow(
+        ClientCoverageModeRefusedError,
+      );
     const headless = backendOf({ coverageMode: "fenced" }).capabilities();
     expect(headless.kind).toBe("bcdev");
     expect(headless.coverage).toBe("fenced");
+  });
+
+  // PR-511. Red: drop the headless check in the BcDevMcpBackend constructor (client-fenced would build a headless backend).
+  test("client-fenced is the client backend's opt-in coverage mode, and a headless backend refuses it by name", () => {
+    const caps = backendOf({ clientMode: true, coverageMode: "client-fenced" }).capabilities();
+    expect(caps.kind).toBe(BCDEV_CLIENT);
+    expect(caps.coverage).toBe("client-fenced");
+    expect(() => backendOf({ coverageMode: "client-fenced" })).toThrow(
+      ClientCoverageModeRefusedError,
+    );
+    expect(() => backendOf({ coverageMode: "client-fenced" })).toThrow(
+      /only with --backend bcdev-client/,
+    );
   });
 
   test("run throws BcdevClientMethodRunError on a client backend (a client run sends whole codeunits)", async () => {
@@ -662,21 +683,31 @@ describe("PR-479: a client session", () => {
 
   test("the client-no-coverage caveat is on EVERY bcdev-client report and on no other", async () => {
     const client = await session(new Stub(CLIENT));
+    // PR-511: coverage off carries BOTH caveats; `client-mode-risks` is on every client report, coverage on or off.
     expect(client.report.validity.caveats).toContain("client-no-coverage");
+    expect(client.report.validity.caveats).toContain("client-mode-risks");
     client.store.close();
     const headless = await session(new Stub(HEADLESS));
     expect(headless.report.validity.caveats).not.toContain("client-no-coverage");
+    expect(headless.report.validity.caveats).not.toContain("client-mode-risks");
     headless.store.close();
     // Even with coverage configured off on a headless run (coverage "none" is not what carries the caveat).
     const none = await session(new Stub({ ...HEADLESS, coverage: "none" }));
     expect(none.report.validity.caveats).not.toContain("client-no-coverage");
+    expect(none.report.validity.caveats).not.toContain("client-mode-risks");
     none.store.close();
   });
 
-  test("the caveat's interpretation names the open risks and says not to read the survivors as headless ones", () => {
-    const i = CAVEAT_INTERPRETATIONS["client-no-coverage"];
-    expect(i.meaning).toContain("Coverage is off on this backend");
-    expect(i.meaning).toContain("Do not read these survivors as headless survivors");
+  test("client-no-coverage says coverage is off and not to read the survivors as headless ones", () => {
+    const m = CAVEAT_INTERPRETATIONS["client-no-coverage"].meaning;
+    expect(m).toContain("coverage off");
+    expect(m).toContain("Do not read these survivors as headless survivors");
+  });
+
+  test("client-mode-risks names the open risks, including the child-session gap of coverage", () => {
+    const i = CAVEAT_INTERPRETATIONS["client-mode-risks"];
+    expect(i.meaning).toContain("child session");
+    expect(i.meaning).toContain("coverage is collected for the test's own session only");
     for (const risk of [
       "second session of its own",
       "number sequence",
@@ -695,7 +726,7 @@ describe("PR-479: a client session", () => {
 
   // Red: drop the two sentences from the caveat's meaning in report.ts.
   test("amendment 7: the caveat says the killer is the first failing method and that a codeunit's methods share one isolation", () => {
-    const m = CAVEAT_INTERPRETATIONS["client-no-coverage"].meaning;
+    const m = CAVEAT_INTERPRETATIONS["client-mode-risks"].meaning;
     expect(m).toContain("first failing method in the codeunit's declared order");
     expect(m).toContain("share one isolation");
     expect(m).toContain("still there for the later ones");

@@ -68,7 +68,8 @@
                 "procedure",
                 "line",
                 "fenced",
-                "al-runner"
+                "al-runner",
+                "client-fenced"
               ]
             },
             "coverageOffFiles": {

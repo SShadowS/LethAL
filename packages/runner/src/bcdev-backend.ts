@@ -37,8 +37,14 @@ import type {
   TestVerdict,
 } from "./backend";
 import { BCDEV_CLIENT } from "./backend";
+import { isClientFencedMode } from "./backend";
 import { BcAnswerUnreadError, BcRedirectRefusedError, bcFetch, withDeadline } from "./bc-fetch";
-import { ClientCoverageError, type IdRange, parseClientCoverageChunks } from "./client-coverage";
+import {
+  ClientCoverageError,
+  type IdRange,
+  parseClientCoverageChunks,
+  withPageObjects,
+} from "./client-coverage";
 import {
   type ClientDriverLauncher,
   ClientDriverProtocolError,
@@ -49,6 +55,7 @@ import {
 } from "./client-driver";
 import {
   BcdevClientMethodRunError,
+  ClientCoverageModeRefusedError,
   ClientModeRefusedError,
   ClientSetupRefusedError,
   type ClientSessionProbe,
@@ -197,7 +204,7 @@ export interface BcDevConfig {
    * `docs/superpowers/specs/2026-07-28-fenced-coverage-design.md` — PASSED 2026-07-28, including
    * the 77-mutant discrimination (R63).
    */
-  readonly coverageMode?: "procedure" | "none" | "fenced";
+  readonly coverageMode?: "procedure" | "none" | "fenced" | "client-fenced";
   /**
    * Explicit dev-endpoint port, passed through verbatim to bc-dev-mcp as `port`. Required whenever
    * the server has no port of its own AND the environment does not listen on bc-dev-mcp's OnPrem
@@ -603,6 +610,23 @@ export class BcDevMcpBackend implements ExecutionBackend {
       controlState: ControlState,
     ) => RunMutantTransport,
   ) {
+    // PR-511: "client-fenced" is the bcdev-client backend's coverage mode and no other's; on that backend only it
+    // and "none" (or absent) are valid. Refused by name here, so no caller can build a mixed backend.
+    if (isClientFencedMode(cfg.coverageMode) && cfg.clientMode !== true) {
+      throw new ClientCoverageModeRefusedError(
+        `coverageMode "client-fenced" is valid only with --backend bcdev-client; this is the headless bcdev backend`,
+      );
+    }
+    if (
+      cfg.clientMode === true &&
+      cfg.coverageMode !== undefined &&
+      cfg.coverageMode !== "none" &&
+      !isClientFencedMode(cfg.coverageMode)
+    ) {
+      throw new ClientCoverageModeRefusedError(
+        `coverageMode "${cfg.coverageMode}" is refused on the bcdev-client backend; use "client-fenced" for coverage, or "none" (or leave it out) for none`,
+      );
+    }
     this.workDates = new WorkDateGuard(cfg.coverageMode !== "procedure");
   }
 
@@ -642,9 +666,14 @@ export class BcDevMcpBackend implements ExecutionBackend {
     return {
       // R586 (C1) and R553: identity, not inferred from `authoritative`.
       kind: this.cfg.clientMode === true ? BCDEV_CLIENT : "bcdev",
-      // PR-479: a client run stores coverage mode "none" (no coverage on /cs in 479a), whatever the config says.
+      // PR-479: a client run stores coverage mode "none" (coverage off) unless the config says "client-fenced"
+      // (PR-511, opt-in). The constructor refused every other mode on this backend.
       coverage:
-        this.cfg.clientMode === true ? "none" : (this.cfg.coverageMode ?? DEFAULT_COVERAGE_MODE),
+        this.cfg.clientMode === true
+          ? isClientFencedMode(this.cfg.coverageMode)
+            ? "client-fenced"
+            : "none"
+          : (this.cfg.coverageMode ?? DEFAULT_COVERAGE_MODE),
       deploy: "publish",
       isolation: "session",
       authoritative: true,
@@ -1074,6 +1103,12 @@ export class BcDevMcpBackend implements ExecutionBackend {
     return this.packageCacheCopy;
   }
 
+  /** The line map and object filter are built for `fenced` and, PR-511 (amendment 3 item 10), for `client-fenced`. */
+  private buildsLineMap(): boolean {
+    const mode = this.cfg.coverageMode ?? DEFAULT_COVERAGE_MODE;
+    return mode === "fenced" || isClientFencedMode(mode);
+  }
+
   // Must happen before publish(): resolves this batch's coverage methodIds ahead of any run()
   // call, from the exact artifact that produced them. R58: same timing and the same two inputs
   // as the hub's own indexes, the artifact that was just compiled, and the source it was compiled
@@ -1097,7 +1132,7 @@ export class BcDevMcpBackend implements ExecutionBackend {
     this.isolatedIds = new Set((manifest.isolatedOut ?? []).map((m) => m.mutantId));
     this.methodIndex = await AppMethodIndex.fromAppFile(appPath);
     const keys = manifestObjectKeys(manifest.mutants);
-    if ((this.cfg.coverageMode ?? DEFAULT_COVERAGE_MODE) === "fenced") {
+    if (this.buildsLineMap()) {
       this.lineMap = await buildLineMap(
         instrumentedDir,
         this.methodIndex.declaredObjects(),
@@ -1121,7 +1156,7 @@ export class BcDevMcpBackend implements ExecutionBackend {
     this.deployedIds = undefined; // `lethal verify` resolves its ids against the stored manifest
     this.isolatedIds = undefined;
     this.methodIndex = AppMethodIndex.fromAppBytes(artifact.appBytes);
-    if ((this.cfg.coverageMode ?? DEFAULT_COVERAGE_MODE) === "fenced") {
+    if (this.buildsLineMap()) {
       this.lineMap = await lineMapFromSources(
         artifact.alSources,
         this.methodIndex.declaredObjects(),
@@ -1883,7 +1918,10 @@ export class BcDevMcpBackend implements ExecutionBackend {
     const coverage = new Map<string, CoverageMap>();
     for (const [method, rows] of parsed.rows) {
       const ref: TestMethodRef = { codeunitId, codeunitName: String(codeunitId), method };
-      coverage.set(method, this.buildFencedCoverageMap(rows, ref));
+      coverage.set(
+        method,
+        withPageObjects(this.buildFencedCoverageMap(rows, ref), parsed.pageRows.get(method) ?? []),
+      );
     }
     return { coverage, coverageRows: parsed.rows, coveragePageRows: parsed.pageRows };
   }

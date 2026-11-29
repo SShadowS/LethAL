@@ -153,7 +153,8 @@
               "survivors-beside-unrun-tests",
               "kill-ledger-off",
               "resumed-across-restart",
-              "client-no-coverage"
+              "client-no-coverage",
+              "client-mode-risks"
             ]
           },
           "interpretation": { "$ref": "#/$defs/interpretation" }

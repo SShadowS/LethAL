@@ -380,7 +380,29 @@ export function stopIsRetrySafe(s: StopState | undefined): boolean {
  * on a different session type than the one that produces verdicts (R55: 12 of 56 Continia Document
  * Output tests fail on the hub and pass on the fence, taking their coverage with them).
  */
-export type CoverageMode = "none" | "procedure" | "line" | "fenced" | "al-runner";
+export type CoverageMode =
+  | "none"
+  | "procedure"
+  | "line"
+  | "fenced"
+  | "al-runner"
+  /** PR-511 (479b): coverage from a bcdev-client session's page 130455. Never lends to or compares with a headless mode. */
+  | "client-fenced";
+
+/** PR-511: callers ask this, so the mode's name is written in few files (the audit test pins them). */
+export function isClientFencedMode(mode: CoverageMode | undefined): mode is "client-fenced" {
+  return mode === "client-fenced";
+}
+
+/** R355/R252/R354: the closed set of coverage modes, exhaustive by type. Stores, explain and the stage-baseline guard read it. */
+export const COVERAGE_MODE_SET: Readonly<Record<CoverageMode, true>> = {
+  none: true,
+  procedure: true,
+  line: true,
+  fenced: true,
+  "al-runner": true,
+  "client-fenced": true,
+};
 
 /**
  * R586 (C1): WHICH backend this is. Before R586 `!authoritative` meant "al-runner" everywhere

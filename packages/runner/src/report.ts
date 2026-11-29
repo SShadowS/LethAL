@@ -301,8 +301,10 @@ export type Caveat =
   | "resumed-across-restart"
   // PR-472 (R197, R1174): `--no-kill-ledger` was on (bcdev only).
   | "kill-ledger-off"
-  // PR-479: every report of a bcdev-client run, and no other: coverage is off, a survivor may be a mutant no test reached.
-  | "client-no-coverage";
+  // PR-479: a bcdev-client run with coverage OFF, and no other: a survivor may be a mutant no test reached.
+  | "client-no-coverage"
+  // PR-511: every report of a bcdev-client run, coverage on or off: the mode's open risks.
+  | "client-mode-risks";
 
 /**
  * R403 phase C: one test the arm filter dealt with, as `SessionReport.excludedTests` lists it.
@@ -895,23 +897,34 @@ export const CAVEAT_INTERPRETATIONS: Record<Caveat, Interpretation> = {
   },
   "client-no-coverage": {
     meaning:
-      "This run used the experimental bcdev-client backend. Coverage is off on this backend: every mutant " +
-      "ran every test codeunit, so a survivor may be a mutant no test reached. Do not read these survivors " +
-      "as headless survivors. A mutant no test reached is `survived` here, where a headless run reports it " +
-      "`no-coverage`. A verdict can also differ from a headless run's for two more reasons. First, the " +
-      "killing test is the first failing method in the codeunit's declared order. Second, a codeunit's " +
-      "methods share one isolation, so data an earlier method wrote is still there for the later ones. " +
-      "Risks not measured in this build: a test that starts a second session of its own; a " +
-      "number sequence, which a test's rollback does not undo; stored secrets, a write made before a test " +
-      "starts, and an event handler that raises an error; a background session or job started at login, " +
-      "which can reach a mutant during a run; a handler for the test runner's own per-method events, which " +
-      "runs outside the test's rollback; a forced reset that does not restart the server, which can leave a " +
-      "dead session behind; and a mutant that never ends, which blocks the server until it is restarted and " +
-      "ends the run's remaining work.",
+      "This run used the experimental bcdev-client backend with coverage off: every mutant ran every test " +
+      "codeunit, so a survivor may be a mutant no test reached. Do not read these survivors as headless " +
+      "survivors. A mutant no test reached is `survived` here, where a headless run reports it `no-coverage`. " +
+      "(This caveat is absent on a run with coverage on. The mode-wide risks are in `client-mode-risks`.)",
     entailedNegative:
       "Not a claim that any survivor is wrong, and not a claim that a kill is: a kill is reproduced and " +
       "confirmed before it is reported. It says only that this run's survivors do not compare with a " +
-      "headless run's, and that the open risks above were not measured.",
+      "headless run's.",
+    basis: "R1170",
+  },
+  "client-mode-risks": {
+    meaning:
+      "This run used the experimental bcdev-client backend, on every report of it, with coverage on or off. " +
+      "A verdict can differ from a headless run's for two reasons. First, the killing test is the first " +
+      "failing method in the codeunit's declared order. Second, a codeunit's methods share one isolation, so " +
+      "data an earlier method wrote is still there for the later ones. Risks not measured in this build: a " +
+      "test that starts a second session of its own; a number sequence, which a test's rollback does not " +
+      "undo; stored secrets, a write made before a test starts, and an event handler that raises an error; a " +
+      "background session or job started at login, which can reach a mutant during a run; a handler for the " +
+      "test runner's own per-method events, which runs outside the test's rollback; a forced reset that does " +
+      "not restart the server, which can leave a dead session behind; and a mutant that never ends, which " +
+      "blocks the server until it is restarted and ends the run's remaining work. With coverage on there is " +
+      "one more gap: code that runs in a child session (one started from AL code, a task scheduler job or a " +
+      "page background task) is not seen by coverage, because coverage is collected for the test's own " +
+      "session only, so a mutant reached only through a child session may read `no-coverage`.",
+    entailedNegative:
+      "Not a claim that any survivor is wrong, and not a claim that a kill is: a kill is reproduced and " +
+      "confirmed before it is reported. It says only that the open risks above were not measured.",
     basis: "R1170",
   },
 };
@@ -3689,8 +3702,12 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
   // PR-472 - see CAVEAT_INTERPRETATIONS["kill-ledger-off"]. From the warning itself: no field.
   if (events.some((e) => e.type === "warning" && e.code === "kill-ledger-off"))
     caveats.push("kill-ledger-off");
-  // PR-479 - see CAVEAT_INTERPRETATIONS["client-no-coverage"]. From the backend's identity: on EVERY bcdev-client report.
-  if (isBcdevClient(input.caps.kind)) caveats.push("client-no-coverage");
+  // PR-479 - see CAVEAT_INTERPRETATIONS["client-no-coverage"]. From the backend's identity and its coverage mode: on a
+  // bcdev-client report with coverage OFF only. PR-511: `client-mode-risks` is on EVERY bcdev-client report.
+  if (isBcdevClient(input.caps.kind)) {
+    if (input.caps.coverage === "none") caveats.push("client-no-coverage");
+    caveats.push("client-mode-risks");
+  }
   // R922 (4) - see CAVEAT_INTERPRETATIONS["al-runner-v3-serve-default-fallback"]. From the warning itself: no field.
   if (events.some((e) => e.type === "warning" && e.code === "al-runner-v3-serve-default-fallback"))
     caveats.push("al-runner-v3-serve-default-fallback");

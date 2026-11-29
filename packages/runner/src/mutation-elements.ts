@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { BCDEV_CLIENT } from "./backend";
+import { isClientFencedMode } from "./backend";
 import { CLIENT_NO_COVERAGE_TEXT } from "./client-mode";
 import { SURVIVING_VERDICTS } from "./equivalence-marks";
 import { notRunLine } from "./not-run-survivors";
@@ -205,7 +206,7 @@ export function lossesFor(report: SessionReport): string[] {
       `${notRunText}: the page's score is the viewer bundle's own and carries no qualification. The text is on each survivor's description and in config.lethal (PR-381, R1197).`,
     );
   }
-  if (report.backend === BCDEV_CLIENT) {
+  if (report.backend === BCDEV_CLIENT && !isClientFencedMode(report.coverageMode)) {
     losses.push(
       `${CLIENT_NO_COVERAGE_TEXT} The text is on each survivor's description and in config.lethal (PR-479).`,
     );
@@ -286,7 +287,10 @@ export async function toMutationElements(
   );
   const refOf = (m: MutantOutcome) => mutantRef(m.batchIndex, m.mutantCode);
   const notRunText = notRunLine(report);
-  const clientText = report.backend === BCDEV_CLIENT ? CLIENT_NO_COVERAGE_TEXT : undefined;
+  const clientText =
+    report.backend === BCDEV_CLIENT && !isClientFencedMode(report.coverageMode)
+      ? CLIENT_NO_COVERAGE_TEXT
+      : undefined;
 
   const byFile = new Map<string, MutantOutcome[]>();
   for (const m of report.mutants) {
