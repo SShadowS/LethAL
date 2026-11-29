@@ -361,3 +361,24 @@ Evidence: `/coord/handoff/PR-511/measurements.md` §"The coverage settings PERSI
    server call".
 6. **Small ones:** the `nondebuggable-no-coverage` caveat is gated on a BC server with coverage on, not on headless
    bcdev only; `client-mode-risks` also names that a dependency library's event subscribers are not scanned.
+
+## Amendment 5 (2026-11-29, the Opus delta review of round 3; orchestrator rulings)
+Overrides the text above where it differs.
+
+1. **What the restore covers.** Only the three coverage values (`CCTrackingType`, `CCMap`, `CCTrackAllSessions`), set
+   back to what the run's FIRST client op found. The suite's method lines, codeunit range and runner are not restored:
+   every op rebuilds them, and amendment 2's `client-default-suite-has-disabled-tests` refusal guards the user's Run flags.
+2. **No restore without the lease.** When the run is unsafe (a lost lease, or a quarantine), the restore makes no server
+   call. If the run had changed the values, the warning `client-suite-restore-failed` says the lease was lost or the run
+   was quarantined and the values were not restored. A run that never reached page 130455 says nothing.
+3. **The starting values survive a timeout.** The driver sends the found values in their own `settings-found` line
+   before it sets anything, and the TypeScript side records them the moment that line arrives. A later timeout or kill
+   still leaves them to restore.
+4. **The DEFAULT safeguard fails closed.** When page 130455 shows no repeater of method lines on the first op, the run
+   refuses `control-missing`; it never skips the check. A method line with no Run cell is `control-missing` too.
+5. **The route check fails closed.** An `EventSubscriber` attribute whose object type, publisher or event cannot be read
+   (an unexpected form, or a parse error) refuses `client-coverage-route-unmeasured`, naming the subscriber.
+6. **Emptiness counts target pages only.** A Page row counts toward `checkRunCoverageNotEmpty` only when its object is in
+   the target's id ranges. A run that reached only a test-app page is `client-coverage-empty`.
+7. **Still to measure live:** whether page 130455's repeater is filled with the suite's lines before the codeunit range
+   is set. If it is empty then, item 4 refuses every first op, and the safeguard must be re-designed before submit.
