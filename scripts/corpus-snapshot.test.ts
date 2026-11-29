@@ -486,6 +486,11 @@ describe("R-935 --shape narrows the diff to the projects holding a shape", () =>
       }
       expect(sel.size).toBeLessThan(all.size / 5);
     },
+    // R1272: proving "no xmlport" reads every .al file of the 473 projects without one (BC.History: 17,451 files, 248 MB).
+    // Measured on server1 (PR-536): warm 0.6 s; with the files dropped from the page cache 1.7-1.9 s alone, and about
+    // 2 s each for three at once. A full VERIFY (--parallel=3) once took it past the 5 s default. 30 s is that cold
+    // figure about fifteen times over; a real hang still fails.
+    30_000,
   );
 });
 
