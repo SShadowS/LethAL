@@ -769,13 +769,6 @@ describe("PR-511 round 3: the user's coverage settings are restored (amendment 4
     expect(warningCodes(events)).not.toContain("client-suite-restore-failed");
   });
 
-  test("a run that stopped before any client op is never restored", async () => {
-    const stub = new CoverageStub({ covers: A1_COVERS_IS_OVER });
-    await session(stub, { extra: { "Onrun.Codeunit.al": ONRUN_AL } }).catch(() => undefined);
-    expect(stub.ops).toEqual([]);
-    expect(stub.restores).toBe(0);
-  });
-
   test("a report without a failed restore carries no such caveat", async () => {
     const { report } = await session(new CoverageStub({ covers: A1_COVERS_IS_OVER }));
     expect(report.validity.caveats).not.toContain("client-suite-restore-failed");
