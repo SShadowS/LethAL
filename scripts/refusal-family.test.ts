@@ -3740,9 +3740,9 @@ describe("PR-526: the transactions family", () => {
   const f = TRANSACTIONS;
   // 15 cells hold no key: the five ReadIsolation cells, the nine State cells and the Commit control that writes nothing
   const KEYLESS = 15;
-  // 72 Formats in the cells, plus the two in the Outer and Try Runner targets
-  const FORMATS_CELLS = 72;
-  const FORMATS_ALL = 74;
+  // 82 Formats in the cells, plus the two in the Outer and Try Runner targets
+  const FORMATS_CELLS = 82;
+  const FORMATS_ALL = 84;
   const REAL = /\b(Row|Plain|Side|Inner)\.(DeleteAll|ModifyAll)\(/;
   const cellsText = (): string => f.cells.map(stmts523).join("\n");
   const byGroup = (g: string): string[] => f.cells.filter((c) => c.type === g).map((c) => c.method);
@@ -3756,13 +3756,13 @@ describe("PR-526: the transactions family", () => {
 
   // Red: drop a cell, reuse a type/method pair, move a support codeunit off the ids right after the last cell, reuse an
   // object id, or put an object id outside app.json's range.
-  test("55 cells with distinct names, 14 support codeunits right after them, 2 tables, ids in range", () => {
-    expect(new Set(f.cells.map((c) => `${c.type}/${c.method}`)).size).toBe(55);
-    check523Ids(f, 55, 14);
+  test("58 cells with distinct names, 14 support codeunits right after them, 2 tables, ids in range", () => {
+    expect(new Set(f.cells.map((c) => `${c.type}/${c.method}`)).size).toBe(58);
+    check523Ids(f, 58, 14);
     const al = emitApp(f)["src/Cells.al"] ?? "";
     expect([...al.matchAll(/^table (\d+) /gm)].map((m) => m[1])).toEqual(["51000", "51001"]);
-    expect(al).toContain(`codeunit ${BASE_ID + 56} "TX State"`);
-    expect(al).toContain(`codeunit ${BASE_ID + 69} "TX Table Sub"`);
+    expect(al).toContain(`codeunit ${BASE_ID + 59} "TX State"`);
+    expect(al).toContain(`codeunit ${BASE_ID + 72} "TX Table Sub"`);
     expect({
       Run: byGroup("Run").length,
       Commit: byGroup("Commit").length,
@@ -3770,17 +3770,17 @@ describe("PR-526: the transactions family", () => {
       State: byGroup("State").length,
       Trig: byGroup("Trig").length,
       Dup: byGroup("Dup").length,
-    }).toEqual({ Run: 5, Commit: 6, Lock: 11, State: 9, Trig: 12, Dup: 12 });
+    }).toEqual({ Run: 5, Commit: 5, Lock: 11, State: 9, Trig: 12, Dup: 16 });
   });
 
   test("planted copy: a reused or out-of-range object id is caught", () => {
     const dup = mutable523(f);
-    dup.support = dup.support.replace('codeunit 51057 "TX Helper"', 'codeunit 51056 "TX Helper"');
+    dup.support = dup.support.replace('codeunit 51060 "TX Helper"', 'codeunit 51059 "TX Helper"');
     const high = mutable523(f);
-    high.support = high.support.replace('codeunit 51057 "TX Helper"', 'codeunit 59999 "TX Helper"');
-    expect(() => check523Ids(structuredClone(f), 55, 14)).not.toThrow();
-    expect(() => check523Ids(dup as unknown as Family, 55, 14)).toThrow();
-    expect(() => check523Ids(high as unknown as Family, 55, 14)).toThrow();
+    high.support = high.support.replace('codeunit 51060 "TX Helper"', 'codeunit 59999 "TX Helper"');
+    expect(() => check523Ids(structuredClone(f), 58, 14)).not.toThrow();
+    expect(() => check523Ids(dup as unknown as Family, 58, 14)).toThrow();
+    expect(() => check523Ids(high as unknown as Family, 58, 14)).toThrow();
   });
 
   // Red: a real-table DeleteAll or ModifyAll, two cells on one key range, or a key outside its cell's range. 0 cells call H.Seed
@@ -3937,7 +3937,6 @@ describe("PR-526: the transactions family", () => {
       "AssertErrorNoCommit",
       "WrittenCommitted",
       "WrittenUncommitted",
-      "RunFailThenCommit",
     ]);
     // the reader's range is the setter's range
     for (const c of readers) {
@@ -3952,25 +3951,123 @@ describe("PR-526: the transactions family", () => {
     }
   });
 
-  // A Commit that succeeds keeps the cell's rows, so a rerun would hit a duplicate key unless the seed is the idempotent PutRow.
-  // Red: seed a committing cell with InsertRow.
-  test("every cell that commits seeds with PutRow, never InsertRow", () => {
+  type TxCell = { method: string; setup?: string[]; call: string };
+  const txCells = (): TxCell[] => structuredClone(f.cells) as unknown as TxCell[];
+  // A committed row stays, so the seed of a committing cell is the idempotent Put form, never a plain Insert helper.
+  const insertsBeforeCommit = (cells: readonly TxCell[]): string[] =>
+    cells
+      .filter((c) => {
+        const s = stmts523(c);
+        return s.includes("Commit();") && /\bH\.Insert(Row|RowVal|Plain)\(/.test(s);
+      })
+      .map((c) => c.method);
+
+  // Red: seed a committing cell with InsertRow, InsertRowVal or InsertPlain.
+  test("every cell that commits seeds with a Put helper, never an Insert helper", () => {
     const committing = f.cells.filter((c) => stmts523(c).includes("Commit();"));
     expect(committing.map((c) => c.method)).toEqual([
       "CommitThenAssertError",
       "WrittenCommitted",
       "NotWritten",
-      "RunFailThenCommit",
       "ConsistentFalse",
       "ConsistentTrue",
+      "SeqAfterFail",
+      "SeqAfterOk",
+      "TriggerModifyErr",
+      "TriggerModifyOk",
+      "TriggerDeleteErr",
+      "TriggerDeleteOk",
+      "SubModifyErr",
+      "SubModifyOk",
+      "SubDeleteErr",
+      "SubDeleteOk",
+      "RealTrueRun",
+      "RealFalseRun",
+      "RealNoDupRun",
+      "PlainTrueRun",
+      "PlainFalseRun",
+      "PlainNoDupRun",
     ]);
-    for (const c of committing)
-      expect({ cell: c.method, insertRow: stmts523(c).includes("H.InsertRow") }).toEqual({
-        cell: c.method,
-        insertRow: false,
-      });
-    const bad = stmts523({ setup: ["H.InsertRow(1101);", "Commit();"], call: "" });
-    expect(bad.includes("H.InsertRow") && bad.includes("Commit();")).toBe(true);
+    expect(insertsBeforeCommit(txCells())).toEqual([]);
+  });
+
+  test("planted copy: a committing cell seeded with an Insert helper is caught, in each seed shape", () => {
+    for (const [method, from, to] of [
+      ["WrittenCommitted", "H.PutRow(", "H.InsertRow("],
+      ["TriggerDeleteErr", "H.PutRowVal(", "H.InsertRowVal("],
+      ["PlainTrueRun", "H.PutPlain(", "H.InsertPlain("],
+    ] as const) {
+      const bad = txCells();
+      const c = bad.find((x) => x.method === method);
+      if (!c) throw new Error(`no cell ${method}`);
+      c.setup = (c.setup ?? []).map((s) => s.replace(from, to));
+      expect(insertsBeforeCommit(bad)).toEqual([method]);
+    }
+  });
+
+  // BC refuses `R := Codeunit.Run(...)` (a used result) while a write is open, and the cell stops before its target. A write
+  // (a record write, a Put/Insert helper, a number sequence call) must be followed by Commit() before such a Run, in a cell
+  // and in every runner codeunit and helper. Red: drop a Commit() before a Run, or put a write before a Run in a runner.
+  const WRITE =
+    /\b(Rec|Row|Plain|Inner|Side)\.(Insert|Modify|Delete|DeleteAll|ModifyAll|Rename)\(|\bH\.(InsertRow|InsertRowVal|InsertPlain|PutRow|PutRowVal|PutPlain|ResetSeq)\(|\bNumberSequence\.(Next|Insert|Delete)\(/;
+  const USED_RUN = /:=\s*(Codeunit|\w+)\.Run\(|\bif\s+(not\s+)?Codeunit\.Run\(/;
+  /** Each block's statements in order: the statements that run a used-result Run while a write is open. */
+  const writeBeforeRun = (blocks: readonly (readonly [string, readonly string[]])[]): string[] => {
+    const bad: string[] = [];
+    for (const [name, stmts] of blocks) {
+      let dirty = false;
+      for (const s of stmts) {
+        if (/\bCommit\(\)/.test(s)) dirty = false;
+        if (USED_RUN.test(s) && dirty) bad.push(`${name}: ${s.trim()}`);
+        if (WRITE.test(s)) dirty = true;
+      }
+    }
+    return bad;
+  };
+  const cellBlocks = (cells: readonly TxCell[]): [string, string[]][] =>
+    cells.map((c) => [c.method, stmts523(c).split(/;\s*|\n/)]);
+  const supportBlocks = (support: string): [string, string[]][] => {
+    const blocks: [string, string[]][] = [];
+    for (const line of support.split("\n")) {
+      if (/^\s*(local\s+)?(procedure|trigger)\s/.test(line)) blocks.push([line.trim(), []]);
+      blocks.at(-1)?.[1].push(line);
+    }
+    return blocks;
+  };
+
+  test("no cell and no runner has an uncommitted write before a Run whose result is used", () => {
+    expect(writeBeforeRun(cellBlocks(txCells()))).toEqual([]);
+    const sup = supportBlocks(f.support);
+    expect(sup.length).toBeGreaterThan(30);
+    expect(writeBeforeRun(sup)).toEqual([]);
+    // the scan really sees the Runs: every cell that uses one, and the Outer target's two
+    expect(f.cells.filter((c) => USED_RUN.test(stmts523(c))).length).toBe(29);
+    expect(f.support.match(/Ok := Codeunit\.Run\(/g)).toHaveLength(2);
+  });
+
+  test("planted copy: a write before a used Run is caught in a cell, in a seed, and in a runner", () => {
+    // a cell whose Commit() is dropped (a Put seed, a number sequence reset, a trigger-cell seed)
+    for (const method of [
+      "TriggerModifyErr",
+      "SubDeleteOk",
+      "RealTrueRun",
+      "PlainNoDupRun",
+      "SeqAfterFail",
+    ]) {
+      const bad = txCells();
+      const c = bad.find((x) => x.method === method);
+      if (!c) throw new Error(`no cell ${method}`);
+      c.setup = (c.setup ?? []).filter((s) => s !== "Commit();");
+      expect(writeBeforeRun(cellBlocks(bad)).map((s) => s.split(":")[0])).toEqual([method]);
+    }
+    // a runner that writes before its inner Run (the original Outer)
+    const outer = f.support.replace(
+      "        Inner.Init();\n",
+      "        Rec.Insert(false);\n        Inner.Init();\n",
+    );
+    expect(outer).not.toBe(f.support);
+    // both of its Run branches
+    expect(writeBeforeRun(supportBlocks(outer))).toHaveLength(2);
   });
 
   // Red: let the trigger or the subscriber write no side row, ignore RunTrigger, or fail in the OK mode.
@@ -4014,14 +4111,18 @@ describe("PR-526: the transactions family", () => {
   test("the duplicate-key probe: both flags, direct, in a Run and as a boolean, on the real table and the plain one", () => {
     expect(byGroup("Dup")).toEqual([
       "RealTrueDirect",
+      "RealTrueDirectNoRead",
       "RealTrueRun",
       "RealFalseDirect",
+      "RealFalseDirectNoRead",
       "RealFalseRun",
       "RealBoolTrue",
       "RealNoDupRun",
       "PlainTrueDirect",
+      "PlainTrueDirectNoRead",
       "PlainTrueRun",
       "PlainFalseDirect",
+      "PlainFalseDirectNoRead",
       "PlainFalseRun",
       "PlainBoolTrue",
       "PlainNoDupRun",
@@ -4032,6 +4133,25 @@ describe("PR-526: the transactions family", () => {
     expect(stmts("RealFalseDirect")).toContain("Row.Insert(false);");
     expect(stmts("PlainTrueDirect")).toContain("Plain.Insert(true);");
     expect(stmts("PlainFalseDirect")).toContain("Plain.Insert(false);");
+    // the NoRead cells are the original events-binding shape: the insert, then an Error, nothing read in between
+    for (const [m, ins] of [
+      ["RealTrueDirectNoRead", "Row.Insert(true);"],
+      ["RealFalseDirectNoRead", "Row.Insert(false);"],
+      ["PlainTrueDirectNoRead", "Plain.Insert(true);"],
+      ["PlainFalseDirectNoRead", "Plain.Insert(false);"],
+    ] as const) {
+      const c = f.cells.find((x) => x.type === "Dup" && x.method === m);
+      expect({ m, call: c?.call }).toEqual({ m, call: `${ins} Error('V:[not reached]');` });
+      // the paired Direct cell reads after the same insert, inside an asserterror
+      const direct = f.cells.find((x) => x.method === m.replace("NoRead", ""));
+      expect(direct?.call).toContain(`asserterror begin ${ins} N := H.`);
+    }
+    // no Dup answer carries raw error text: each says whether the text holds `already exists`
+    for (const c of f.cells.filter((x) => x.type === "Dup" && !x.method.endsWith("NoRead")))
+      expect({ m: c.method, raw: /(?<!StrPos\()GetLastErrorText\(\)/.test(stmts523(c)) }).toEqual({
+        m: c.method,
+        raw: false,
+      });
     expect(stmts("RealFalseRun")).toContain("State.Reset('notrigger');");
     expect(stmts("PlainFalseRun")).toContain("State.Reset('notrigger');");
     expect(stmts("RealTrueRun")).not.toContain("notrigger");
@@ -4040,7 +4160,7 @@ describe("PR-526: the transactions family", () => {
     // the seed is always a false insert through the helper, on the same key as the second insert; the control uses the next key
     for (const c of f.cells.filter((x) => x.type === "Dup")) {
       const s = stmts523(c);
-      const seed = /H\.Insert(?:Row|Plain)\((\d{4})\);/.exec(s)?.[1];
+      const seed = /H\.(?:Insert|Put)(?:Row|Plain)\((\d{4})\);/.exec(s)?.[1];
       const second = /"Key" := (\d{4});/.exec(s)?.[1];
       expect({ cell: c.method, hasSeed: seed !== undefined }).toEqual({
         cell: c.method,

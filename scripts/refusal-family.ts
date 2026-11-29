@@ -13084,7 +13084,12 @@ ${icCu("IC Helper")}
  * Commit in a target that then errors, Commit in a TryFunction and in asserterror, temporary records, AutoIncrement.
  * Each cell that touches a table uses ONE key range of 100 (`txKey`), reads only it, never DeleteAlls a real table. Every
  * write inside a failing Run is made by the runner, never inside a TryFunction whose result is used. A cell that must pass in
- * test A (a `reader` cell) writes with the idempotent `PutRow`, because its rows may outlive the test. Numbers go through
+ * test A (a `reader` cell), and a seed that is committed before a `Codeunit.Run`, write with the idempotent `PutRow`
+ * (`PutRowVal`, `PutPlain`). That is NOT a rerun guard: committed rows (these seeds, a `Commit()` in a cell, a successful
+ * `if Codeunit.Run` target) stay. The family is run ONCE, and its app is uninstalled WITH its data before any rerun, as
+ * errors-temp-2's is. BC refuses a `Codeunit.Run` whose result is used while a write is open, so no cell and no runner has an
+ * uncommitted write before such a Run: a seed is followed by `Commit();`, and the Outer target runs its inner Run first. A
+ * `NumberSequence` Delete/Insert is treated as a write: `Commit();` follows `H.ResetSeq()`. Numbers go through
  * Format(x, 0, 9). Cell i is codeunit BASE_ID + 1 + i; the tables are 51000 and 51001; the support codeunits follow the last
  * cell (`extraIds`). Not built: "Commit then Error in one test, read by a second test" (an Error fails test A, and a `reader`
  * cell needs A to pass); the asserterror forms stand in for it.
@@ -13221,23 +13226,7 @@ const TX_CELLS: readonly Cell[] = (() => {
     // nothing is written: a control whose key range stays empty
     add(txReader("Commit", "NotWritten", k, [], "Commit();"));
   }
-  {
-    const k = txKey();
-    add(
-      txReader(
-        "Commit",
-        "RunFailThenCommit",
-        k,
-        [
-          `H.PutRow(${k + 1});`,
-          "Row.Init();",
-          `Row."Key" := ${k + 2};`,
-          'R := Codeunit.Run(Codeunit::"TX Run Fail", Row);',
-        ],
-        "Commit();",
-      ),
-    );
-  }
+  // (a Run that fails, then a Commit, is errors-temp-2's Run.AfterCommitFail: not repeated)
   // --- locks and isolation: reads after a lock, ReadIsolation read back, Consistent ---
   for (const [method, seed, stmt] of [
     ["LockTableRow", true, "Row.LockTable();"],
@@ -13322,6 +13311,7 @@ const TX_CELLS: readonly Cell[] = (() => {
       "SeqAfterFail",
       [
         "H.ResetSeq();",
+        "Commit();",
         "State.Reset('fail');",
         'R := Codeunit.Run(Codeunit::"TX Seq Run");',
         "N := NumberSequence.Next('TXSeqA');",
@@ -13335,6 +13325,7 @@ const TX_CELLS: readonly Cell[] = (() => {
       "SeqAfterOk",
       [
         "H.ResetSeq();",
+        "Commit();",
         'R := Codeunit.Run(Codeunit::"TX Seq Run");',
         "N := NumberSequence.Next('TXSeqA');",
       ],
@@ -13372,7 +13363,8 @@ const TX_CELLS: readonly Cell[] = (() => {
           "Trig",
           `${label}Modify${suffix}`,
           [
-            `H.InsertRow(${k + 1});`,
+            `H.PutRow(${k + 1});`,
+            "Commit();",
             `Row.Get(${k + 1});`,
             `Row.Val := '${val}';`,
             'R := Codeunit.Run(Codeunit::"TX Mod Runner", Row);',
@@ -13391,7 +13383,8 @@ const TX_CELLS: readonly Cell[] = (() => {
           "Trig",
           `${label}Delete${suffix}`,
           [
-            `H.InsertRowVal(${k + 1}, '${val}');`,
+            `H.PutRowVal(${k + 1}, '${val}');`,
+            "Commit();",
             `Row.Get(${k + 1});`,
             'R := Codeunit.Run(Codeunit::"TX Del Runner", Row);',
           ],
@@ -13401,19 +13394,28 @@ const TX_CELLS: readonly Cell[] = (() => {
     }
   }
   // --- R1261: the second insert of a key that exists, on a real table (triggers and a subscriber) and on a plain one ---
-  // Direct: the answer is BC's error text if it raises, else the marker with the row count. Run: the Run's result, the last
-  // error and the row count. Bool: the insert's return value is used.
-  for (const [table, rec, seed, count] of [
-    ["Real", "Row", "H.InsertRow", txRows],
-    ["Plain", "Plain", "H.InsertPlain", txPlainRows],
+  // Every answer says whether the error text holds `already exists` (never the raw text: BC may group the key's digits, 4,001)
+  // and the row count. Direct: the insert and a read of the count sit in one asserterror. DirectNoRead is the original
+  // events-binding cell's exact shape: nothing is read after the insert, the cell ends in Error('V:[not reached]'), so the
+  // answer is BC's own error text if the insert raises at once (raw: the one cell that cannot be culture-neutral), else the
+  // marker. Run: the Run's result, the flag and the count. Bool: the insert's return value is used.
+  // A seed before a Run is idempotent and committed (BC refuses a used-result Run with a write open); the Direct and the
+  // DirectNoRead cells seed with a plain uncommitted insert, as the original did.
+  for (const [table, rec, put, ins, count] of [
+    ["Real", "Row", "H.PutRow", "H.InsertRow", txRows],
+    ["Plain", "Plain", "H.PutPlain", "H.InsertPlain", txPlainRows],
   ] as const) {
     const runner = table === "Real" ? "TX Ins Runner" : "TX Plain Runner";
-    const dup = (k: number): string[] => [
+    const countCall = (k: number): string =>
+      table === "Real" ? `H.RowCount(${k}, ${k + 99})` : `H.PlainCount(${k}, ${k + 99})`;
+    const dup = (k: number, seed: string): string[] => [
       `${seed}(${k + 1});`,
+      ...(seed === put ? ["Commit();"] : []),
       `${rec}.Init();`,
       `${rec}."Key" := ${k + 1};`,
       `${rec}.Val := 'dup';`,
     ];
+    const exists = "Format(StrPos(GetLastErrorText(), 'already exists') > 0, 0, 9)";
     for (const flag of ["true", "false"]) {
       const name = flag === "true" ? "True" : "False";
       {
@@ -13422,8 +13424,19 @@ const TX_CELLS: readonly Cell[] = (() => {
           tx(
             "Dup",
             `${table}${name}Direct`,
-            dup(k),
-            `${rec}.Insert(${flag}); Error('V:[no error|%1]', ${count(k)});`,
+            dup(k, ins),
+            `asserterror begin ${rec}.Insert(${flag}); N := ${countCall(k)}; end; Error('V:[%1|%2]', ${exists}, ${count(k)});`,
+          ),
+        );
+      }
+      {
+        const k = txKey();
+        add(
+          tx(
+            "Dup",
+            `${table}${name}DirectNoRead`,
+            dup(k, ins),
+            `${rec}.Insert(${flag}); Error('V:[not reached]');`,
           ),
         );
       }
@@ -13434,11 +13447,11 @@ const TX_CELLS: readonly Cell[] = (() => {
             "Dup",
             `${table}${name}Run`,
             [
-              ...dup(k),
+              ...dup(k, put),
               ...(flag === "false" ? ["State.Reset('notrigger');"] : []),
               `R := Codeunit.Run(Codeunit::"${runner}", ${rec});`,
             ],
-            `Format(R, 0, 9) + '|' + GetLastErrorText() + '|' + ${count(k)}`,
+            `Format(R, 0, 9) + '|' + ${exists} + '|' + ${count(k)}`,
           ),
         );
       }
@@ -13449,7 +13462,7 @@ const TX_CELLS: readonly Cell[] = (() => {
         txv(
           "Dup",
           `${table}BoolTrue`,
-          [...dup(k), `R := ${rec}.Insert(true);`],
+          [...dup(k, ins), `R := ${rec}.Insert(true);`],
           `Format(R, 0, 9) + '|' + ${count(k)}`,
         ),
       );
@@ -13461,13 +13474,14 @@ const TX_CELLS: readonly Cell[] = (() => {
           "Dup",
           `${table}NoDupRun`,
           [
-            `${seed}(${k + 1});`,
+            `${put}(${k + 1});`,
+            "Commit();",
             `${rec}.Init();`,
             `${rec}."Key" := ${k + 2};`,
             `${rec}.Val := 'dup';`,
             `R := Codeunit.Run(Codeunit::"${runner}", ${rec});`,
           ],
-          `Format(R, 0, 9) + '|' + GetLastErrorText() + '|' + ${count(k)}`,
+          `Format(R, 0, 9) + '|' + ${exists} + '|' + ${count(k)}`,
         ),
       );
     }
@@ -13505,10 +13519,8 @@ export const TRANSACTIONS: Family = {
     ["Run.TryInTargetFails", "Run.TryInTargetOk"],
     ["Commit.WrittenCommitted", "Commit.NotWritten"],
     ["Commit.CommitThenAssertError", "Commit.AssertErrorNoCommit"],
-    ["Lock.LockTableRow", "Lock.LockTableEmpty"],
-    ["Lock.LatestRow", "Lock.LatestEmpty"],
-    ["Lock.IsoDefault", "Lock.IsoRepeatableRead"],
-    ["Lock.IsoUpdLock", "Lock.IsoReadUncommitted"],
+    // Lock.LockTable*, Lock.Latest* (they differ only by the seed) and Lock.Iso* (they read back what they set) are observed
+    // only: they prove nothing about the feature, so they are not pairs
     ["Lock.ConsistentFalse", "Lock.ConsistentTrue"],
     ["State.SingleAfterFail", "State.SingleNoRun"],
     ["State.GlobalAfterFail", "State.GlobalNoRun"],
@@ -13521,6 +13533,11 @@ export const TRANSACTIONS: Family = {
     ["Trig.SubDeleteErr", "Trig.SubDeleteOk"],
     ["Dup.RealTrueRun", "Dup.RealNoDupRun"],
     ["Dup.PlainTrueRun", "Dup.PlainNoDupRun"],
+    // R1261's cause: the same insert with and without a read after it
+    ["Dup.RealTrueDirect", "Dup.RealTrueDirectNoRead"],
+    ["Dup.PlainTrueDirect", "Dup.PlainTrueDirectNoRead"],
+    ["Dup.RealFalseDirect", "Dup.RealFalseDirectNoRead"],
+    ["Dup.PlainFalseDirect", "Dup.PlainFalseDirectNoRead"],
   ],
   support: `table 51000 "TX Row"
 {
@@ -13624,14 +13641,28 @@ ${txCu("TX Helper")}
         Row.Insert(false);
     end;
 
-    // idempotent: a two-test cell's rows may outlive the test
+    // idempotent: a row a cell commits stays, and the same call must not hit a duplicate key
     procedure PutRow(K: Integer)
+    begin
+        PutRowVal(K, 'plain');
+    end;
+
+    procedure PutRowVal(K: Integer; V: Text)
     var
         Row: Record "TX Row";
     begin
         if Row.Get(K) then
             exit;
-        InsertRow(K);
+        InsertRowVal(K, V);
+    end;
+
+    procedure PutPlain(K: Integer)
+    var
+        Plain: Record "TX Plain";
+    begin
+        if Plain.Get(K) then
+            exit;
+        InsertPlain(K);
     end;
 
     procedure InsertPlain(K: Integer)
@@ -13771,7 +13802,7 @@ ${txCu("TX Outer")}
         Inner: Record "TX Row";
         Ok: Boolean;
     begin
-        Rec.Insert(false);
+        // BC refuses a Run whose result is used while a write is open: the inner Run comes first, the write after it
         Inner.Init();
         Inner."Key" := Rec."Key" + 1;
         if State.Mode() = 'innerfail' then
@@ -13779,6 +13810,7 @@ ${txCu("TX Outer")}
         else
             Ok := Codeunit.Run(Codeunit::"TX Run Ok", Inner);
         Rec.Val := Format(Ok, 0, 9);
+        Rec.Insert(false);
         if State.Mode() = 'outererr' then
             Error('TX outer failed');
     end;
