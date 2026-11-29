@@ -30,7 +30,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 Priority is deliberately not a column: the `order` field sets the ordering inside each section, and
 that ordering is the priority.
 
-**76 of 1223 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
+**77 of 1224 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
 
 ---
 
@@ -1268,6 +1268,7 @@ that ordering is the priority.
 - **R1258** · The update gate judges every candidate at current's .gated lethalCommit, so a keep-list or probe change on master is not used until someone re-gates current by hand; a candidate meanwhile gate-fails on the OLD rule with no word that a newer one exists · [R1258.md](docs/roadmap/R1258.md) · done (c9911adf0)
 - **R1259** · heavy-slot's FIFO queue lets a job that cannot fit under the held slots' declared peaks block every smaller job behind it: PR-520's 22 GiB job held the head for about 90 minutes while 3 GiB builds waited · [R1259.md](docs/roadmap/R1259.md) · done (112fc0e66)
 - **R1260** · Query objects and report data items, measured as two generated BC differentials (PR-523): 84 of 92 cells equal; one al-runner refusal already filed (#7827); the report Xml data set's 32-character gap is culture-formatted DateAndTime (Linux BC), environment fields and the family's own app name: nothing to file · [R1260.md](docs/roadmap/R1260.md) · open — measured 2026-11-29 (PR-523); trigger: the follow-up cells below…
+- **R1261** · Events and binding, interfaces and collections, measured as two generated BC differentials (PR-524): 115 of 115 cells equal, no contrast pair vacuous; nothing to file; one cell agrees on both runtimes but is unexplained (a second Insert(true) of a seeded key does not error) · [R1261.md](docs/roadmap/R1261.md) · open — measured 2026-11-29 (PR-524); trigger: the follow-ups below
 
 ---
 
