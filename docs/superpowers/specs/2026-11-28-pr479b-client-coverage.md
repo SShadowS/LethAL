@@ -320,3 +320,13 @@ differ. Round 1 (`packages/runner/src/client-coverage.ts`, cd6d29816) is amended
 10. **Wiring, named:** `client-fenced` joins the checks that name `fenced` today: `indexArtifact`, `indexInstalled`, the
     `opts.coverage === "fenced"` checks in `bcdev-backend.ts`, the `CoverageMode` type, the CLI's modes list, the store's
     `parseCoverageMode`, and explain's `KNOWN_COVERAGE_MODES`.
+11. **How coverage is turned on: opt-in (decision, confirmed by the orchestrator).**
+    - The config value `bcdev.coverageMode: "client-fenced"` turns client coverage on. Absent or `"none"` on
+      `--backend bcdev-client` is 479a's coverage-off run, unchanged, so no default moves under the experimental backend
+      and 479a's bcwin tables keep their meaning.
+    - `"client-fenced"` is accepted ONLY with `--backend bcdev-client` (which itself needs `--experimental-client-mode`),
+      and refused by name with any other backend; any other mode on bcdev-client is refused by name.
+    - **479a's experimental pin is WIDENED on purpose, never left quiet:** `bcdev-client-audit.test.ts`'s "no default or
+      caller names bcdev-client" pins gain the quoted token `"client-fenced"`, allowed only in the files that must hold
+      it (the mode type, the config parse and refusal, the store and explain mode lists, the backend's mode checks). No
+      default, gate leg, itest or script may name it. Red-checked: the token in a file outside its list fails the pin.
