@@ -52,7 +52,7 @@ jobs:
             8) echo "LethAL: no changed line holds a mutation site; nothing to measure"; rc=0 ;;
             3) echo "::error::LethAL quarantined the run: it refused to vouch for its own verdicts (see the report's validity)" ;;
             4) echo "::error::LethAL scored nothing: every mutant errored" ;;
-            7) echo "::error::LethAL stopped early (time budget or a signal); the report is partial, rerun with --resume" ;;
+            7) echo "::error::LethAL stopped early (time budget or a signal); the report is partial, rerun with --resume and a new --progress-out path" ;;
             9) echo "::error::LethAL found survivors on the changed lines (see SURVIVORS ON THE CHANGED LINES in the log)" ;;
             *) echo "::error::LethAL failed with exit code $rc (the message is on stderr)" ;;
           esac

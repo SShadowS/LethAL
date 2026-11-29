@@ -3889,6 +3889,52 @@ linuxOnly("PR-226: privateGateOnce", () => {
     expect(g.dotnetSidecarNote).toBe("not built: this gate has no sidecar builder");
   });
 
+  // Red: build into builds/<tag>/ itself (sidecarFields(deps, dest, ...)): the second pass deletes the first pass's
+  // sidecar before its own .gated exists, so a run on the first pass's copy finds it missing during the build.
+  test("R1254: a second pass of the same tag keeps the first pass's sidecar while it builds; after it, folder and .gated agree", async () => {
+    const w = await world();
+    const dest = join(priv, "builds", TAG);
+    const opts = {
+      sharedRoot: root,
+      candidate: join(w.candDir, "al-runner"),
+      env: {},
+      sharedCache: w.sharedCache,
+      copyCache: async (_from: string, to: string) => {
+        await mkdir(to, { recursive: true });
+      },
+    };
+    const first = await privateGateOnce(
+      {
+        ...w.deps,
+        buildSidecar: async (_c: string, out: string) => {
+          await writeFile(join(out, "AlDotNetSidecar.dll"), "first");
+          return join(out, "AlDotNetSidecar.dll");
+        },
+      },
+      opts,
+    );
+    expect(first.outcome).toBe("pass");
+    let duringBuild = "";
+    const second = await privateGateOnce(
+      {
+        ...w.deps,
+        buildSidecar: async () => {
+          duringBuild = await readFile(join(dest, "dotnet-sidecar", "AlDotNetSidecar.dll"), "utf8");
+          throw new Error("dotnet publish: exit 1");
+        },
+      },
+      opts,
+    );
+    expect(second.outcome).toBe("pass");
+    expect(duringBuild).toBe("first");
+    const g = parseGated(await readFile(join(dest, ".gated"), "utf8"), "x");
+    expect(g.dotnetSidecar).toBeUndefined();
+    expect(g.dotnetSidecarNote).toContain("dotnet publish: exit 1");
+    // No sidecar folder beside the binary (al-runner would find one there), and no temp folder left.
+    expect(existsSync(join(dest, "dotnet-sidecar"))).toBe(false);
+    expect((await readdir(dest)).filter((n) => n.includes(".tmp-"))).toEqual([]);
+  });
+
   test("a changed copy (its sha256 not the receipt's) is infra-fail and leaves no .gated", async () => {
     const w = await world();
     // The candidate changes between the gate and the copy: the gate's own hook edits it.
