@@ -650,6 +650,21 @@
       "entry": "run-request-page-parameters-no-xml-declaration",
       "line": "NotRun: out-of-scope: a parameters string without the XML declaration in this form, given to Report.RunRequestPage (which character BC's filter error names is not pinned)",
       "from": "PR-411/keepcheck/F3.kept.ndjson"
+    },
+    {
+      "entry": "event-bound-by-id-getprintername",
+      "line": "NotRun: out-of-scope: event getprintername: codeunit \"C6 Printer Subscriber\".OnAfterFindPrinter subscribes to its publisher by the id 2000000005; that BC binds it as it binds the name is measured for other publisher kinds and events only (al-runner issue 8470)",
+      "from": "PR-533/legc-lines.ndjson"
+    },
+    {
+      "entry": "missing-object-error-text",
+      "line": "NotRun: out-of-scope: The test result of an error whose text is not pinned (probe wanted: the missing-object text: it ends with the emit version of the run's BC build, which is not known (the run has no BC build to read it from), docs/probes-needed.md)",
+      "from": "PR-533/legc-lines.ndjson"
+    },
+    {
+      "entry": "report-column-includecaption",
+      "line": "NotRun: out-of-scope: report column OtherId: IncludeCaption on a column that is not one field (not pinned)",
+      "from": "PR-533/legc-lines.ndjson"
     }
   ],
   "nearMiss": [

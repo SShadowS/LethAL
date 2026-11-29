@@ -77,6 +77,8 @@ const FULL_APP_SHA256: Readonly<Record<string, string>> = {
   // PR-530: the app alc compiled to 0 errors and 0 warnings on 2026-11-29; BC and al-runner runs follow
   // PR-531: moved on purpose (was 5f77b3fc87e6…): UI.TwoMsgHandlers' handlers add 1 and 10
   "test-framework": "b28a46d44debe4afef46775ba6602fef4739d501a503e2c142aa50479b5ed7e5",
+  // PR-533: a new family (no earlier output to equal), pinned at its first emit
+  "c6-refusals": "152b9d6a5e544e6887931e87690079a11aebf31c99c976340acb8bae199e65f3",
 };
 
 describe("PR-363: emitApp's subset option", () => {
@@ -112,11 +114,11 @@ describe("PR-363: emitApp's subset option", () => {
 
 describe("PR-363: the generator", () => {
   // Red: delete a cell from a family, or edit a selection's state: the selector throws by name.
-  test("every one of the 49 selections names exactly one existing cell; 11 families", () => {
-    expect(KEEP_SELECTIONS).toHaveLength(V3_KEEP_CASES); // 49: the contract checks the manifest against this count
+  test("every one of the 52 selections names exactly one existing cell; 12 families", () => {
+    expect(KEEP_SELECTIONS).toHaveLength(V3_KEEP_CASES); // 52: the contract checks the manifest against this count
     const byFamily = resolveSelections();
     expect(byFamily.size).toBe(V3_KEEP_APP_FAMILIES);
-    expect([...byFamily.values()].reduce((n, v) => n + v.length, 0)).toBe(49);
+    expect([...byFamily.values()].reduce((n, v) => n + v.length, 0)).toBe(52);
   });
 
   test("a missing cell, a missing family and a doubly chosen cell each throw by name", () => {
@@ -140,7 +142,11 @@ describe("PR-363: the generator", () => {
     try {
       const manifest = writeKeepApps(out);
       expect(manifest).toHaveLength(V3_KEEP_APP_FAMILIES);
-      expect(manifest.reduce((n, m) => n + m.cases.length, 0)).toBe(49);
+      expect(manifest.reduce((n, m) => n + m.cases.length, 0)).toBe(52);
+      // PR-533: only c6-refusals' app runs with local dependencies (red: drop `keepLocalDeps` or the manifest spread)
+      expect(manifest.filter((m) => m.localDeps === true).map((m) => m.family)).toEqual([
+        "c6-refusals",
+      ]);
       const ids = new Set<string>();
       for (const m of manifest) {
         const al = readFileSync(join(m.dir, "src", "Cells.al"), "utf8");
@@ -277,7 +283,7 @@ describe("PR-363: every keep entry is judged by a case or pinned with its reason
   const fresh = new Set(KEEP_SELECTIONS.map(([e]) => e));
 
   // Red: add a key to V3_SERVE_SAFE_REFUSALS (or drop a name from UNJUDGED): the three sets no longer cover it.
-  test("SERVE_CASES, the 49 new cases and the pinned map are exactly the keep list, with no overlap", () => {
+  test("SERVE_CASES, the 52 new cases and the pinned map are exactly the keep list, with no overlap", () => {
     const pinned = new Set(UNJUDGED.keys());
     // a name listed twice would collapse in the Map and fall short; PR-365 added 3 RelationFieldNo rows (BaseApp tables);
     // PR-411 the 4 R1205 rows (2 placeholder Pdf reads of BaseApp reports, Evaluate, RunRequestPage); PR-431 removed
@@ -286,7 +292,7 @@ describe("PR-363: every keep entry is judged by a case or pinned with its reason
     for (const e of fresh) expect(old.has(e)).toBe(false);
     for (const e of pinned) expect(old.has(e) || fresh.has(e)).toBe(false);
     expect([...old, ...fresh, ...pinned].sort()).toEqual([...all].sort());
-    expect(new Set(KEEP_SELECTIONS.map((s) => s[0])).size).toBe(49);
+    expect(new Set(KEEP_SELECTIONS.map((s) => s[0])).size).toBe(52);
   });
 
   test("the reasons are exactly the spec's categories", () => {

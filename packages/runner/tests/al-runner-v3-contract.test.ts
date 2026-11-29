@@ -933,6 +933,40 @@ describe("R938: the probe runs under the session's environment", () => {
   });
 });
 
+describe("PR-533: a localDeps family app's daemon takes the probe's package folder", () => {
+  const serveWithDeps = async (keepApps: readonly V3KeepApp[]) => {
+    const serve = fakeServe();
+    await runV3ContractProbe({
+      keepApps,
+      alRunnerPath: "/fake/alrunner",
+      expectedVersion: VERSION,
+      packagesDir: "/fake/deps",
+      bcVersion: BC,
+      alcPath: "/fake/alc",
+      alcIo: fakeAlcIo,
+      tasksetPath: "/usr/bin/taskset",
+      startBurner: () => ({ kill: () => {} }),
+      spawn: fakeV3(),
+      serveSpawn: serve.spawn,
+      libraryAssertApp: LIBRARY_ASSERT,
+    });
+    const withDeps = serve.argvs.filter((a) => {
+      const i = a.indexOf("--package-cache");
+      return i >= 0 && a[i + 1] === "/fake/deps";
+    });
+    return { daemons: serve.argvs.length, withDeps: withDeps.length };
+  };
+  // Red: start every family daemon with `[]` again (drop the `app.localDeps` branch), or with the folder always.
+  test("exactly the marked app's daemon gains --package-cache <packagesDir>; the others keep none", async () => {
+    const plain = await serveWithDeps(KEEP_APPS);
+    const marked = await serveWithDeps(
+      KEEP_APPS.map((a, i) => (i === 1 ? { ...a, localDeps: true as const } : a)),
+    );
+    expect(marked.daemons).toBe(plain.daemons);
+    expect(marked.withDeps).toBe(plain.withDeps + 1);
+  });
+});
+
 const probe = (
   over: Over = {},
   serveSpawn = fakeServe().spawn,

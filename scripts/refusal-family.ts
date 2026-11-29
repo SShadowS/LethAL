@@ -108,6 +108,12 @@ export interface Family {
    * path BC runs a test without it under a restrictive default (#8160), so a cell's own Insert is refused before it runs.
    */
   readonly testPermissions?: "Disabled";
+  /**
+   * PR-533: leg C runs this family's keep app with every dependency from the probe's package folder (`--package-cache`), as
+   * LethAL's own runs do, so a refusal that holds only there (the missing-object text, upstream #9714) does not hang on what
+   * al-runner's artifact cache happens to hold. Absent: as before (no package folder).
+   */
+  readonly keepLocalDeps?: true;
   /** PR-17: al-runner arguments the family's run needs (`--no-client`), put before the app. */
   readonly args?: readonly string[];
   /** PR-16: apps the cells call (Microsoft's Permissions Mock), as app.json `dependencies`. */
@@ -6670,6 +6676,87 @@ table 51001 "ER Row B"
       vars: ER_ROWS,
       setup: [...ER_INSERT_TWO, "A.SetCurrentKey(SystemRowVersion);"],
     }),
+  ],
+};
+
+/**
+ * PR-533: the three mutant-phase daemon-closing refusal families of DO's c6 that a keep row covers
+ * (docs/superpowers/specs/2026-11-29-pr533-c6-keep-families.md, v2), each driven by an invented cell (no corpus source text).
+ * The by-id subscriber is a support codeunit after the last cell (`extraIds`); a cell must reach it, or the runtime does not
+ * compile it and nothing subscribes. The missing-object cell refuses only where the run reads no emit version: every
+ * dependency from `--package-cache`, as in LethAL's runs (upstream #9714). Without a package folder, whether it refuses
+ * hangs on al-runner's artifact cache (a cached build of the resolved version gives BC's text, a fail), so leg C runs this
+ * family with the probe's package folder (`keepLocalDeps`), as `keep-census.ts --package-cache` does. The IncludeCaption
+ * cell's column is a field of a global record: BC's alc refuses IncludeCaption on an expression (AL0385).
+ */
+const C6_ROW = ['Row: Record "C6 Row" temporary;', "OS: OutStream;"];
+const C6_OUT = ["Row.Init();", "Row.Blob.CreateOutStream(OS);"];
+export const C6_REFUSALS: Family = {
+  name: "c6-refusals",
+  issue: "https://github.com/aldevtools/BusinessCentral.AL.Runner/issues/8470",
+  known: [],
+  extraIds: 1,
+  keepLocalDeps: true,
+  support: `table 51000 "C6 Row"
+{
+    fields
+    {
+        field(1; Id; Integer) { }
+        field(2; Blob; Blob) { }
+    }
+    keys { key(PK; Id) { Clustered = true; } }
+}
+
+report 51000 "C6 Caption"
+{
+    UsageCategory = None;
+    dataset
+    {
+        dataitem(P; Integer)
+        {
+            DataItemTableView = where(Number = const(1));
+            // a named field (so BC's alc takes IncludeCaption, AL0385), of a global record, not of the data item
+            column(OtherId; Other.Id) { IncludeCaption = true; }
+        }
+    }
+    var
+        Other: Record "C6 Row";
+}
+
+codeunit 51004 "C6 Printer Subscriber"
+{
+    [EventSubscriber(ObjectType::Codeunit, 2000000005, 'GetPrinterName', '', false, false)]
+    local procedure OnAfterFindPrinter(ReportID: Integer; var PrinterName: Text[250])
+    begin
+    end;
+
+    procedure Touch()
+    begin
+    end;
+}
+`,
+  handles: {},
+  cells: [
+    // the publisher called directly raises the event to its subscribers; the by-id one is refused at the raise
+    t9("EventById", "RaiseDirect", "byid", "RT.GetPrinterName(0, P);", {
+      vars: [
+        'Sub: Codeunit "C6 Printer Subscriber";',
+        'RT: Codeunit "Reporting Triggers";',
+        "P: Text[250];",
+      ],
+      setup: ["Sub.Touch();"],
+    }),
+    t9("MissingObject", "CodeunitRun", "absent", "Codeunit.Run(51900);"),
+    t9(
+      "IncludeCaption",
+      "SaveAsXml",
+      "computed",
+      "Report.SaveAs(Report::\"C6 Caption\", '', ReportFormat::Xml, OS);",
+      {
+        vars: C6_ROW,
+        setup: C6_OUT,
+      },
+    ),
   ],
 };
 
@@ -16506,6 +16593,8 @@ export const FAMILIES: Readonly<Record<string, Family>> = {
   [VALUE_SEMANTICS.name]: VALUE_SEMANTICS,
   // PR-530: appended (BC-check number 41): how the test framework decides pass or fail, for a per-cell BC differential
   [TEST_FRAMEWORK.name]: TEST_FRAMEWORK,
+  // PR-533: appended (BC-check number 42): c6's three mutant-phase keep families, for leg C's keep apps
+  [C6_REFUSALS.name]: C6_REFUSALS,
 };
 
 /** The first codeunit id; cell i is `BASE + 1 + i`. */

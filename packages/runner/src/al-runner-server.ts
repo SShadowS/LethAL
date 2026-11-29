@@ -922,6 +922,10 @@ const PR56_SLOTS: Readonly<Record<string, string>> = {
   // PR-354 (spec 2026-11-22-pr354-saveas-layout-keep.md): the four inner errors c2 and t1 met in a SaveAs of report
   // "Standard Statement", each by name (BaseApp texts). Only the payment reference varies, and only as 15 digits.
   SAVEASSTMTERR: String.raw`(?:Start Date must have a value\.|End Date must have a value\.|Start date must be earlier than End date\.|The payment reference must be unique\. Payment reference \d{15} already exists\.)`,
+  // PR-533: an AL object name inside double quotes (AL caps it at 30; no quote, no line break).
+  OBJNAME: '[^"\\r\\n]{1,30}',
+  // PR-533: a report column name (DO's is 24 characters; the longest plus the house margin, an identifier class).
+  COLUMN: "[A-Za-z][A-Za-z0-9_]{0,59}",
 };
 /** PR-56: an anchored entry from a text (after "NotRun: out-of-scope: ") with `%SLOT%` placeholders. */
 const pr56Entry = (template: string): RegExp =>
@@ -1386,6 +1390,27 @@ const PR56_KEPT: ReadonlyArray<readonly [string, string]> = [
   [
     "run-request-page-parameters-no-xml-declaration",
     "a parameters string without the XML declaration in this form, given to Report.RunRequestPage (which character BC's filter error names is not pinned)",
+  ],
+  // PR-533 (spec 2026-11-29-pr533-c6-keep-families.md, amendments 1 and 2): three families DO's c6 (edge-e5176a9fd) still
+  // closed daemons on, each met in c6 only under a mutant, never at baseline (the SaveAs-as-Pdf text, met at baseline too,
+  // is R1271). Another project can meet them at baseline (the missing-object text covers any missing object); there the
+  // baseline batch decoder and the odd-row check read them as kept, as for every other kept row. Each kept by its leg C cell (family `c6-refusals`), a CLEAN
+  // census class and its kept-vs-fresh DO check (/coord/handoff/PR-533/keepcheck/). Pinned by `pr533-c6-keep-families.test.ts`.
+  // The by-id refusal is raised before any subscriber runs; bindings do not cross requests (PR-14).
+  [
+    "event-bound-by-id-getprintername",
+    'event getprintername: codeunit "%OBJNAME%".%IDENT% subscribes to its publisher by the id 2000000005; that BC binds it as it binds the name is measured for other publisher kinds and events only (al-runner issue 8470)',
+  ],
+  // Raised as an error whose text is unpinned when the run reads no emit version (upstream #9714): the request's
+  // transaction is rolled back; the text carries no state and covers any missing object from any caller.
+  [
+    "missing-object-error-text",
+    "The test result of an error whose text is not pinned (probe wanted: the missing-object text: it ends with the emit version of the run's BC build, which is not known (the run has no BC build to read it from), docs/probes-needed.md)",
+  ],
+  // Raised after the column's source expression ran (session state only). The text names no report.
+  [
+    "report-column-includecaption",
+    "report column %COLUMN%: IncludeCaption on a column that is not one field (not pinned)",
   ],
 ];
 export const V3_SERVE_SAFE_REFUSALS: Readonly<Record<string, RegExp>> = {
