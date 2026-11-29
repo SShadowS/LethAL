@@ -1020,7 +1020,7 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
           ...rest,
           verdict: "killed",
           durationMs: (prior.durationMs ?? 0) + e.durationMs,
-          coveringTests: [...new Set([...prior.coveringTests, ...e.coveringTests])].sort(),
+          coveringTests: [...new Set([...(prior.coveringTests ?? []), ...e.coveringTests])].sort(),
           killingTest: e.killingTest,
           killReproduced: true as const,
           ...(e.killingTestFailure !== undefined
