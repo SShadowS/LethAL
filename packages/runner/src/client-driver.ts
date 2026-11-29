@@ -30,6 +30,12 @@ export interface ClientDriverCommand {
   readonly tenant?: string;
   /** The driver prints the method-line repeater's state at each load strategy to stderr as JSON. */
   readonly diagnostic?: boolean;
+  /**
+   * PR-511 amendment 3 item 1: true makes the driver set page 130455's coverage controls before `ready` and download the
+   * coverage after the run. Absent or false collects nothing. Never inferred from the mutant id: the no-mutant
+   * confirmation and the reproduction send it off.
+   */
+  readonly collectCoverage?: boolean;
   readonly deadlines?: {
     readonly openSeconds?: number;
     readonly stepSeconds?: number;
@@ -55,6 +61,42 @@ export class ClientDriverRefusedError extends Error {
     this.name = "ClientDriverRefusedError";
   }
 }
+/** One `GetCodeCoverage` answer: `CCInfo` and `CCResultsCSVText`, raw. */
+export interface ClientCoverageChunkRaw {
+  readonly info: string;
+  readonly text: string;
+}
+
+/** What the `ran` step carries when the command said `collectCoverage: true`. */
+export interface RanCoverage {
+  readonly chunks: readonly ClientCoverageChunkRaw[];
+  /** The download failed (named by the driver); `chunks` are the ones gathered before it. End still ran. */
+  readonly error?: { readonly name: string; readonly message: string };
+}
+
+/**
+ * The `coverage` and `coverageError` of a `ran` step, typed. `undefined` when the step carries no `coverage` (the
+ * driver was not asked to collect). Anything malformed is a `ClientDriverProtocolError`, never an empty default.
+ */
+export function ranCoverage(step: ClientDriverStep): RanCoverage | undefined {
+  const raw = step.detail?.coverage;
+  if (raw === undefined) return undefined;
+  if (!Array.isArray(raw))
+    throw new ClientDriverProtocolError("the ran step's coverage is not an array");
+  const chunks = raw.map((c, i): ClientCoverageChunkRaw => {
+    const o = typeof c === "object" && c !== null ? (c as Record<string, unknown>) : {};
+    if (typeof o.info !== "string" || typeof o.text !== "string")
+      throw new ClientDriverProtocolError(`the ran step's coverage chunk ${i} has no info/text`);
+    return { info: o.info, text: o.text };
+  });
+  const e = step.detail?.coverageError;
+  if (e === undefined) return { chunks };
+  const eo = typeof e === "object" && e !== null ? (e as Record<string, unknown>) : {};
+  if (typeof eo.name !== "string" || typeof eo.message !== "string")
+    throw new ClientDriverProtocolError("the ran step's coverageError has no name/message");
+  return { chunks, error: { name: eo.name, message: eo.message } };
+}
+
 /** A deadline passed, in the driver (it named it) or on our side (we killed the driver). The op did not End. */
 export class ClientDriverDeadlineError extends Error {
   constructor(

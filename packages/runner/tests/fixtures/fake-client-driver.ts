@@ -53,7 +53,12 @@ async function waitGo(go: string): Promise<void> {
   if (l.go !== go) fail("unexpected-go", `wanted ${go}, got ${JSON.stringify(l)}`, 3);
 }
 
-const command = JSON.parse(await read()) as { codeunitId?: number }; // the command
+const command = JSON.parse(await read()) as { codeunitId?: number; collectCoverage?: boolean }; // the command
+// PR-511: only an explicit collectCoverage: true gets coverage (marked in the log file so a test sees what happened).
+const collect = command.collectCoverage === true;
+const mark = (marker: string) => {
+  if (logFile !== "") appendFileSync(logFile, `${JSON.stringify({ marker })}\n`);
+};
 if (mode === "bad-json") {
   console.log("this is not json");
   await Bun.sleep(100);
@@ -85,6 +90,9 @@ if (mode === "missing-row")
 if (mode === "missing-control")
   fail("control-missing", "control 'CurrentCompanyName' not on 'Test Tool'", 3);
 out("readback", true, { methods: ["M1", "M2"], complete: mode !== "long-codeunit" });
+if (collect) mark("coverage-settings-set"); // the real driver sets and reads back the CC settings here, before ready
+if (collect && mode === "coverage-setting-refused")
+  fail("coverage-setting-mismatch", "CCTrackingType reads 2, wanted 3", 3);
 out("ready", true);
 await waitGo("bind");
 if (mode === "bind-refused") fail("bind-refused", "Bound=No, Reason=not registered", 3);
@@ -119,7 +127,41 @@ const results: Record<string, string[]> = {
   // Amendment 6: the first viewport read-back passed, but a declared M2 sat beyond it with Run = false and never ran.
   "hidden-run-false": [codeunitText([M1])],
 };
-out("ran", true, { results: results[mode] ?? [codeunitText([M1, M2])] });
+// PR-511: the measured chunk sequence (amendment 2 item 2): one chunk per test named `<codeunit id>,<method>`, rows
+// `<type>,<object id>,<line>,<?>,<hits>` joined by \r\n, then an empty `Done.` chunk. Codeunit 50200 is the TARGET of the
+// tests' line map (A on lines 3-6, B on lines 8-11); the codeunit in the command is the test codeunit.
+const cu = command.codeunitId ?? 0;
+const chunkM1 = {
+  info: `${cu},M1`,
+  text: `Codeunit,${cu},10,0,1\r\nCodeunit,50200,5,0,3\r\nCodeunit,50200,4,0,0`,
+};
+const chunkM2 = { info: `${cu},M2`, text: `Codeunit,${cu},20,0,1\r\nCodeunit,50200,10,0,2` };
+const DONE = { info: "Done.", text: "" };
+const coverageDetail: Record<string, unknown> = {
+  "coverage-error": {
+    coverage: [chunkM1],
+    coverageError: {
+      name: "coverage-over-cap",
+      message: "no 'Done.' within 3 GetCodeCoverage call(s)",
+    },
+  },
+  "coverage-none": {},
+  // M2 ran (the page says so) but its chunk is missing: the sequence is otherwise well formed.
+  "coverage-one-chunk": { coverage: [chunkM1, DONE] },
+  "coverage-malformed": {
+    coverage: [{ ...chunkM1, text: "Codeunit,50200,5,0,1,7" }, chunkM2, DONE],
+  },
+};
+function coverageOf(): Record<string, unknown> {
+  if (!collect) return {};
+  mark("coverage-downloaded");
+  return (
+    (coverageDetail[mode] as Record<string, unknown> | undefined) ?? {
+      coverage: [chunkM1, chunkM2, DONE],
+    }
+  );
+}
+out("ran", true, { results: results[mode] ?? [codeunitText([M1, M2])], ...coverageOf() });
 await waitGo("end");
 out("ended", true, { ended: "Yes", reason: "" });
 if (mode === "chatty-after-end") {

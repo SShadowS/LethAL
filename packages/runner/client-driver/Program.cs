@@ -3,7 +3,13 @@
 //
 // Protocol. stdin line 1 is ONE JSON command:
 //   { configPath, webClientBaseUrl, company, codeunitId, methods: [declared method names, in order], attemptId, opSeq,
-//     suiteName?, tenant?, diagnostic?: true (repeater state to stderr), deadlines?: { openSeconds, stepSeconds, testSeconds, goSeconds } }
+//     suiteName?, tenant?, diagnostic?: true (repeater state to stderr), deadlines?: { openSeconds, stepSeconds, testSeconds, goSeconds },
+//     collectCoverage?: true (absent or false: nothing is collected; PR-511 amendment 3 item 1) }
+// collectCoverage: before `ready`, page 130455's CCTrackAllSessions = No, CCTrackingType = 3, CCMap = 2 are set and read back,
+// then ClearCodeCoverage and ONE GetCodeCoverage must give an empty CCResultsCSVText and CCInfo "Done." (the stale-row
+// control), else a named refusal. After "All tests executed." and before page 130455 closes, GetCodeCoverage is called until
+// CCInfo is "Done." (at most declared + 1 calls); the `ran` detail carries coverage: [{info, text}]. A download failure is
+// coverageError: {name, message} in the same detail and NEVER skips End (amendment 3 item 7).
 // Later stdin lines are the TypeScript side's go signals: {"go":"bind"}, {"go":"end"}, {"go":"close"}.
 // stdout: JSON lines {step, ok, ms, detail}. Steps: opened, readback, ready, bound, ran, ended, closed, and error (ok=false,
 // detail {error: <name>, message}). stderr: first-chance exceptions and library events by name (R1240); never the login.
@@ -67,7 +73,7 @@ double Dl(string k, double d) => cmd.TryGetProperty("deadlines", out var ds) && 
 
 string baseUrl, company, codeunitId, attemptId, opSeq, suite, tenant;
 List<string> declared;
-bool diagnostic;
+bool diagnostic, collect;
 TimeSpan openDl, stepDl, testDl, goDl;
 NetworkCredential cred;
 try
@@ -80,6 +86,8 @@ try
     suite = S("suiteName") ?? "DEFAULT";
     tenant = S("tenant") ?? "default";
     diagnostic = cmd.TryGetProperty("diagnostic", out var dg) && dg.ValueKind == JsonValueKind.True;
+    // Only an explicit true collects coverage (amendment 3 item 1); a missing or false flag collects nothing.
+    collect = cmd.TryGetProperty("collectCoverage", out var cc) && cc.ValueKind == JsonValueKind.True;
     declared = cmd.TryGetProperty("methods", out var ms) && ms.ValueKind == JsonValueKind.Array
         ? ms.EnumerateArray().Select(x => x.GetString()).ToList()
         : throw new ArgumentException("methods");
@@ -242,6 +250,23 @@ try
     if (problem != null) throw new DriverFailure(problem.Value.Name, problem.Value.Message, 3);
     Out("readback", true, new { range = gotRange, runner = gotRunner, company = gotCompany, methods = lines.Select(l => l.Name), complete });
 
+    // Coverage set-up (collectCoverage only), still BEFORE `ready`: nothing is bound, so a refusal here wedges nothing.
+    // Amendment 2 item 1 (measured): CCTrackAllSessions No, CCTrackingType 3 (Per Test), CCMap 2 (Per Test), each read back.
+    if (collect)
+    {
+        await Set(f, "CCTrackAllSessions", "No");
+        await Set(f, "CCTrackingType", "3");
+        await Set(f, "CCMap", "2");
+        var covProblem = Pure.CheckCoverageSettings(Find(f, "CCTrackAllSessions").StringValue, Find(f, "CCTrackingType").StringValue, Find(f, "CCMap").StringValue);
+        if (covProblem != null) throw new DriverFailure(covProblem.Value.Name, covProblem.Value.Message, 3);
+        // The stale-row control: clear, then ONE download must be empty and say Done.
+        await Act(f, "ClearCodeCoverage");
+        await Act(f, "GetCodeCoverage");
+        var staleProblem = Pure.CheckStaleControl(Find(f, "CCResultsCSVText").StringValue, Find(f, "CCInfo").StringValue);
+        if (staleProblem != null) throw new DriverFailure(staleProblem.Value.Name, staleProblem.Value.Message, 3);
+        Log("coverage settings read back and the stale-row control passed");
+    }
+
     // Ready: the TypeScript side Activates, then sends go:bind.
     Out("ready", true);
     await WaitGo("bind");
@@ -276,7 +301,36 @@ try
         if (json == "All tests executed.") { allExecuted = true; break; }
         if (!string.IsNullOrEmpty(json)) results.Add(json);
     }
-    Out("ran", true, new { results });
+    // Coverage (collectCoverage only): still on page 130455, before it closes. GetCodeCoverage until CCInfo is "Done."
+    // (that chunk included), at most declared + 1 calls. A failure is recorded and NEVER skips End (amendment 3 item 7).
+    var chunks = new List<object>();
+    object coverageError = null;
+    if (collect)
+    {
+        try
+        {
+            var cap = declared.Count + 1;
+            var done = false;
+            for (var n = 0; n < cap && !done; n++)
+            {
+                await Act(f, "GetCodeCoverage");
+                var info = Find(f, "CCInfo").StringValue ?? "";
+                var text = Find(f, "CCResultsCSVText").StringValue ?? "";
+                chunks.Add(new { info, text });
+                done = Pure.IsDoneInfo(info);
+            }
+            if (!done) throw new DriverFailure("coverage-over-cap", $"no 'Done.' within {cap} GetCodeCoverage call(s) (declared methods + 1)", 3);
+        }
+        catch (DriverFailure e) { coverageError = new { name = e.Name, message = e.Message }; }
+        catch (Exception e) { coverageError = new { name = "session-error", message = $"{e.GetType().Name}: {e.Message}" }; }
+    }
+    var ranDetail = new Dictionary<string, object> { ["results"] = results };
+    if (collect)
+    {
+        ranDetail["coverage"] = chunks;
+        if (coverageError != null) ranDetail["coverageError"] = coverageError;
+    }
+    Out("ran", true, ranDetail);
     await CloseForm(f);
 
     await WaitGo("end");
@@ -321,6 +375,28 @@ static class Pure
     // Ordinal only: a caption would break on a translated BC.
     public static bool IsFunctionLine(string lineType) => lineType == "1";
 
+    // PR-511 amendment 2 item 2 (measured): the end marker of the GetCodeCoverage sequence is CCInfo = "Done.".
+    public static bool IsDoneInfo(string info) => info == "Done.";
+
+    static bool IsNo(string s) => s != null && (s.Equals("No", StringComparison.OrdinalIgnoreCase) || s.Equals("false", StringComparison.OrdinalIgnoreCase));
+
+    // Amendment 2 item 1: the read-back of what the driver set. CCTrackingType and CCMap are Int32 ordinals, read as "3" and "2".
+    public static (string Name, string Message)? CheckCoverageSettings(string trackAll, string trackingType, string map)
+    {
+        if (!IsNo(trackAll)) return ("coverage-setting-mismatch", $"CCTrackAllSessions reads {trackAll ?? "<null>"}, wanted No");
+        if (trackingType != "3") return ("coverage-setting-mismatch", $"CCTrackingType reads {trackingType ?? "<null>"}, wanted 3");
+        if (map != "2") return ("coverage-setting-mismatch", $"CCMap reads {map ?? "<null>"}, wanted 2");
+        return null;
+    }
+
+    // Amendment 2 item 2 / amendment 3 item 7: after ClearCodeCoverage, ONE download must be an empty text with CCInfo "Done.".
+    public static (string Name, string Message)? CheckStaleControl(string text, string info)
+    {
+        if (!string.IsNullOrEmpty(text)) return ("coverage-stale-rows", $"rows remain after ClearCodeCoverage ({text.Length} chars)");
+        if (!IsDoneInfo(info)) return ("coverage-clear-unconfirmed", $"CCInfo reads {info ?? "<null>"} after ClearCodeCoverage, wanted Done.");
+        return null;
+    }
+
     // Amendment 6. `lines` are the Function lines of the first viewport. They must be a prefix of `declared` with Run set;
     // when `complete` (the viewport holds the whole codeunit) they must equal `declared`. Null = ok.
     public static (string Name, string Message)? CheckFirstViewport(IReadOnlyList<(string Name, bool Run)> lines, IReadOnlyList<string> declared, bool complete)
@@ -361,6 +437,22 @@ static class SelfTest
         Check("Run=false line fails", Pure.CheckFirstViewport(new[] { R("A"), R("B", false) }, Decl, false) is { Name: "run-flag-false" });
         Check("complete list missing a method fails", Pure.CheckFirstViewport(new[] { R("A"), R("B") }, Decl, true) is { Name: "methods-mismatch" });
         Check("more lines than declared fails", Pure.CheckFirstViewport(new[] { R("A"), R("B"), R("C"), R("D") }, Decl, false) is { Name: "methods-mismatch" });
+
+        Check("IsDoneInfo Done. is true", Pure.IsDoneInfo("Done."));
+        Check("IsDoneInfo a test name is false", !Pure.IsDoneInfo("79100,M1"));
+        Check("IsDoneInfo empty and null are false", !Pure.IsDoneInfo("") && !Pure.IsDoneInfo(null));
+
+        Check("settings No/3/2 pass", Pure.CheckCoverageSettings("No", "3", "2") == null);
+        Check("settings false/3/2 pass", Pure.CheckCoverageSettings("false", "3", "2") == null);
+        Check("track-all Yes fails", Pure.CheckCoverageSettings("Yes", "3", "2") is { Name: "coverage-setting-mismatch" });
+        Check("track-all null fails", Pure.CheckCoverageSettings(null, "3", "2") is { Name: "coverage-setting-mismatch" });
+        Check("tracking type 2 fails", Pure.CheckCoverageSettings("No", "2", "2") is { Name: "coverage-setting-mismatch" });
+        Check("map 1 fails", Pure.CheckCoverageSettings("No", "3", "1") is { Name: "coverage-setting-mismatch" });
+
+        Check("stale control: empty text and Done. passes", Pure.CheckStaleControl("", "Done.") == null);
+        Check("stale control: null text and Done. passes", Pure.CheckStaleControl(null, "Done.") == null);
+        Check("stale control: rows left fails", Pure.CheckStaleControl("Codeunit,1,1,0,1", "Done.") is { Name: "coverage-stale-rows" });
+        Check("stale control: no Done. fails", Pure.CheckStaleControl("", "79100,M1") is { Name: "coverage-clear-unconfirmed" });
 
         Console.Out.WriteLine(fails == 0 ? "self-test ok" : $"self-test FAILED ({fails})");
         return fails == 0 ? 0 : 1;

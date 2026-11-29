@@ -25,6 +25,7 @@ import {
   parseDeactivateForClient,
   parseReadClientAttestation,
 } from "../src/client-transport";
+import { type LineMap, lineMapFromSources } from "../src/line-map";
 import { RunMutantTransport } from "../src/run-mutant-transport";
 
 /**
@@ -1130,5 +1131,148 @@ describe("PR-479 round 3a: one client codeunit op", () => {
   test("a headless backend refuses a client op", async () => {
     const r = rig("ok", {}, { clientMode: false });
     await expect(r.run()).rejects.toThrow(/bcdev-client backend only/);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// PR-511 round 2a: coverage collected by an explicit flag, parsed after End, never blocking End
+// ---------------------------------------------------------------------------------------------
+
+describe("PR-511 round 2a: client coverage in the op", () => {
+  // The line map of the target (codeunit 50200): A on object lines 3-6, B on 8-11 (the fake driver's rows hit lines 5 and 10).
+  const TARGET = `codeunit 50200 "Target"
+{
+    procedure A()
+    begin
+        Message('a');
+    end;
+
+    procedure B()
+    begin
+        Message('b');
+    end;
+}
+`;
+  const RANGES = [
+    { from: 50100, to: 50199 },
+    { from: 50200, to: 50299 },
+  ];
+  // The attestation of an unmutated op (a baseline, a confirmation): rows loaded under the empty mutant id.
+  const emptyMutantRows = (b: Body) => ({
+    read: true,
+    rows: [
+      row({ attemptId: String(b.attemptId), opSeq: Number(b.opSeq), loadedMutantId: "" }),
+      row({
+        attemptId: String(b.attemptId),
+        opSeq: Number(b.opSeq),
+        method: "M2",
+        testMethodRuns: 2,
+        loadedMutantId: "",
+      }),
+    ],
+  });
+  async function covRig(mode: string, sc: Scenario = {}) {
+    const r = rig(mode, sc);
+    (r.backend as unknown as { lineMap: LineMap }).lineMap = await lineMapFromSources(
+      [{ path: "Target.Codeunit.al", text: TARGET }],
+      new Set(["codeunit:50200"]),
+    );
+    return r;
+  }
+  const on = { collectCoverage: true, coverageIdRanges: RANGES };
+  const markers = (r: { driverLog: () => string[] }) =>
+    r.driverLog().filter((l) => l.includes('"marker"'));
+  const covFailing = (p: Promise<unknown>, reason: string) =>
+    expect(p).rejects.toMatchObject({ name: "ClientCoverageError", reason });
+
+  // Red: send `collectCoverage` whenever the mutant id is empty, instead of only on the flag.
+  test("collect off: the command carries no flag, no settings are set, nothing is downloaded", async () => {
+    const r = await covRig("ok", { attestation: emptyMutantRows });
+    const res = await r.run({ mutantId: "" });
+    expect(r.cmds[0]?.collectCoverage).toBeUndefined();
+    expect(JSON.parse(r.driverLog()[0] ?? "{}").collectCoverage).toBeUndefined();
+    expect(markers(r)).toEqual([]);
+    expect(res.coverage).toBeUndefined();
+    expect(res.coverageRows).toBeUndefined();
+    // an explicit false is off too
+    const r2 = await covRig("ok");
+    await r2.run({ collectCoverage: false });
+    expect(r2.cmds[0]?.collectCoverage).toBeUndefined();
+    expect(markers(r2)).toEqual([]);
+  });
+
+  // Red: drop the `collectCoverage` spread from the driver command in runClientCodeunit.
+  test("collect on: the settings are set before bind, the chunks become a per-method coverage map", async () => {
+    const r = await covRig("ok", { attestation: emptyMutantRows });
+    const res = await r.run({ ...on, mutantId: "" });
+    expect(r.cmds[0]?.collectCoverage).toBe(true);
+    const log = r.driverLog();
+    const at = (s: string) => log.findIndex((l) => l.includes(s));
+    expect(at("coverage-settings-set")).toBeGreaterThan(-1);
+    expect(at("coverage-settings-set")).toBeLessThan(at('"go":"bind"'));
+    expect(at("coverage-downloaded")).toBeGreaterThan(-1);
+    expect(at("coverage-downloaded")).toBeLessThan(at('"go":"end"'));
+    expect([...(res.coverage?.keys() ?? [])]).toEqual(["M1", "M2"]);
+    expect(res.coverage?.get("M1")?.entries).toEqual([
+      { objectType: "Codeunit", objectId: 50200, procedure: "A" },
+    ]);
+    expect(res.coverage?.get("M2")?.entries).toEqual([
+      { objectType: "Codeunit", objectId: 50200, procedure: "B" },
+    ]);
+    // the raw rows keep the test codeunit's own row (the witness reads it) and drop zero-hit rows
+    expect(res.coverageRows?.get("M1")).toEqual([
+      { objectType: 5, objectId: 50100, lineNo: 10, hits: 1 },
+      { objectType: 5, objectId: 50200, lineNo: 5, hits: 3 },
+    ]);
+    expect(res.coveragePageRows?.get("M1")).toEqual([]);
+  });
+
+  test("collect on without id ranges is refused before any call", async () => {
+    const r = await covRig("ok");
+    await expect(r.run({ collectCoverage: true })).rejects.toThrow(/coverageIdRanges/);
+    expect(r.calls).toEqual([]);
+  });
+
+  // Red: skip `go:end` when the driver reports a coverageError (or throw before End).
+  test("a driver coverageError still sends End and close; the op fails client-coverage-incomplete and is not in flight", async () => {
+    const r = await covRig("coverage-error", { attestation: emptyMutantRows });
+    const p = r.run({ ...on, mutantId: "" });
+    await covFailing(p, "client-coverage-incomplete");
+    const err = await p.catch((e: unknown) => e);
+    expect(err).not.toBeInstanceOf(ClientRunFailure); // never an in-flight failure (classifyClientFailure marks only those)
+    expect(String(err)).toContain("coverage-over-cap");
+    const goes = r.driverLog().map((l) => (JSON.parse(l) as { go?: string }).go);
+    expect(goes).toContain("end");
+    expect(goes).toContain("close");
+    // End, the final Deactivate and the close all happened: two Deactivates, and the next op may start
+    expect(r.calls.filter((c) => c === "DeactivateForClient")).toHaveLength(2);
+    r.setMode("ok");
+    await expect(r.run({ ...on, mutantId: "" })).resolves.toBeDefined();
+  });
+
+  // Red: drop the shape check from parseRow (4 columns accepted).
+  test("a malformed chunk refuses by name, after End", async () => {
+    const r = await covRig("coverage-malformed");
+    await covFailing(r.run(on), "client-coverage-row-shape");
+    const goes = r.driverLog().map((l) => (JSON.parse(l) as { go?: string }).go);
+    expect(goes).toContain("end");
+  });
+
+  // Red: return an empty coverage when the driver sent none.
+  test("a driver that was asked for coverage and sent none refuses, never an empty map", async () => {
+    const r = await covRig("coverage-none");
+    await covFailing(r.run(on), "client-coverage-incomplete");
+  });
+
+  // Red: take the declared methods as "ran" instead of the page results' methods (the chunk-count check goes blind).
+  test("a method the page results show as run but with no chunk refuses", async () => {
+    const r = await covRig("coverage-one-chunk");
+    await covFailing(r.run(on), "client-coverage-chunk-count");
+  });
+
+  test("a coverage-setting refusal before ready claims nothing: no Activate", async () => {
+    const r = await covRig("coverage-setting-refused");
+    await failing(r.run(on), "client-driver-failed");
+    expect(r.calls).not.toContain("ActivateForClient");
   });
 });

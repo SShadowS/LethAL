@@ -1,5 +1,6 @@
 import type { V3EnvironmentChoice } from "./al-runner-v3-environment";
 import type { CompiledArtifact } from "./artifact";
+import type { IdRange } from "./client-coverage";
 import type { ClientCodeunitResult } from "./client-run";
 import type { MicrosoftMode } from "./digest-inputs";
 import type { AlSource, RenamedMemberNames } from "./line-map";
@@ -807,6 +808,10 @@ export interface ExecutionBackend {
     readonly declaredMethods: readonly string[];
     readonly mutantId: string;
     readonly baselineWorkDate?: string;
+    /** PR-511: download coverage in this op (its own coverage baseline op only). Needs `coverageIdRanges`. */
+    readonly collectCoverage?: boolean;
+    /** PR-511: the target's and the test app's object id ranges; an unmeasured row type refuses only inside them. */
+    readonly coverageIdRanges?: readonly IdRange[];
   }): Promise<ClientCodeunitResult>;
   /**
    * R739, OPTIONAL: where the backend's user-facing notices go during a session. `runSession` and

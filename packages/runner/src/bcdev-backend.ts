@@ -38,8 +38,12 @@ import type {
 } from "./backend";
 import { BCDEV_CLIENT } from "./backend";
 import { BcAnswerUnreadError, BcRedirectRefusedError, bcFetch, withDeadline } from "./bc-fetch";
+import { ClientCoverageError, type IdRange, parseClientCoverageChunks } from "./client-coverage";
 import {
   type ClientDriverLauncher,
+  ClientDriverProtocolError,
+  type ClientDriverStep,
+  ranCoverage,
   resolveClientDriverArgv,
   startClientDriver,
 } from "./client-driver";
@@ -1601,9 +1605,21 @@ export class BcDevMcpBackend implements ExecutionBackend {
     readonly baselineWorkDate?: string;
     /** Default: the config's bcdev `company`. */
     readonly company?: string;
+    /**
+     * PR-511 amendment 3 item 1: true only for the run's own coverage baseline op. Never inferred from `mutantId`: the
+     * no-mutant confirmation and the reproduction send an empty id too, and collect nothing.
+     */
+    readonly collectCoverage?: boolean;
+    /** The target's and the test app's object id ranges (required with `collectCoverage`). */
+    readonly coverageIdRanges?: readonly IdRange[];
   }): Promise<ClientCodeunitResult> {
     if (this.cfg.clientMode !== true) {
       throw new Error("BcDevMcpBackend: runClientCodeunit is for the bcdev-client backend only");
+    }
+    if (req.collectCoverage === true && req.coverageIdRanges === undefined) {
+      throw new Error(
+        "BcDevMcpBackend: collectCoverage needs coverageIdRanges (the target's and the test app's id ranges)",
+      );
     }
     if (this.cfg.stopHungSessions === true) {
       throw new ClientModeRefusedError(
@@ -1671,6 +1687,7 @@ export class BcDevMcpBackend implements ExecutionBackend {
           attemptId,
           opSeq,
           deadlines: { testSeconds: CLIENT_DRIVER_TEST_SECONDS },
+          ...(req.collectCoverage === true ? { collectCoverage: true } : {}),
           ...(this.cfg.tenant !== undefined ? { tenant: this.cfg.tenant } : {}),
         },
         this.cfg.clientDriverPath !== undefined
@@ -1796,6 +1813,18 @@ export class BcDevMcpBackend implements ExecutionBackend {
         serverGeneration: lease.serverGeneration,
         databaseId: start.databaseId,
       });
+      // PR-511: the op has ended (End, the final Deactivate and the close are done), so a coverage refusal here is
+      // never an op in flight: classifyClientFailure passes a ClientCoverageError through unchanged.
+      const cov =
+        req.collectCoverage === true && req.coverageIdRanges !== undefined
+          ? this.clientCoverageOf(
+              ran,
+              pageResults,
+              req.codeunitId,
+              req.declaredMethods,
+              req.coverageIdRanges,
+            )
+          : undefined;
       return {
         codeunitId: req.codeunitId,
         methods,
@@ -1803,6 +1832,7 @@ export class BcDevMcpBackend implements ExecutionBackend {
         generation,
         workDates: { before, after },
         ...(typeof complete === "boolean" ? { viewportComplete: complete } : {}),
+        ...(cov !== undefined ? cov : {}),
       };
     } catch (err) {
       if (session !== undefined && !closed) await session.abort();
@@ -1810,6 +1840,52 @@ export class BcDevMcpBackend implements ExecutionBackend {
     } finally {
       this.clientOpInFlight = false;
     }
+  }
+
+  /**
+   * PR-511: the coverage of one finished coverage op. A driver `coverageError`, a missing or malformed download, or a
+   * parser refusal is a named `ClientCoverageError`. Per method that ran, the rows go through
+   * `buildFencedCoverageMap` (rule 1 keeps declared target objects only; the test codeunit's rows stay in
+   * `coverageRows` for the witness). The orchestrator's checks (witness, per-run emptiness) are not run here.
+   */
+  private clientCoverageOf(
+    ran: ClientDriverStep,
+    pageResults: ReadonlyArray<{ readonly name: string }>,
+    codeunitId: number,
+    declaredMethods: readonly string[],
+    ranges: readonly IdRange[],
+  ): Pick<ClientCodeunitResult, "coverage" | "coverageRows" | "coveragePageRows"> {
+    let download: ReturnType<typeof ranCoverage>;
+    try {
+      download = ranCoverage(ran);
+    } catch (err) {
+      if (err instanceof ClientDriverProtocolError)
+        throw new ClientCoverageError("client-coverage-incomplete", err.message);
+      throw err;
+    }
+    if (download === undefined)
+      throw new ClientCoverageError(
+        "client-coverage-incomplete",
+        "the driver was asked to collect coverage and sent none",
+      );
+    if (download.error !== undefined)
+      throw new ClientCoverageError(
+        "client-coverage-incomplete",
+        `the driver's download failed (${download.error.name}: ${download.error.message}) after ${download.chunks.length} chunk(s)`,
+      );
+    const ranMethods = pageResults.map((p) => p.name).filter((n) => n.toLowerCase() !== "onrun");
+    const parsed = parseClientCoverageChunks(
+      download.chunks,
+      { codeunitId, methods: declaredMethods },
+      ranMethods,
+      ranges,
+    );
+    const coverage = new Map<string, CoverageMap>();
+    for (const [method, rows] of parsed.rows) {
+      const ref: TestMethodRef = { codeunitId, codeunitName: String(codeunitId), method };
+      coverage.set(method, this.buildFencedCoverageMap(rows, ref));
+    }
+    return { coverage, coverageRows: parsed.rows, coveragePageRows: parsed.pageRows };
   }
 
   /** The server's start WorkDate now (HarnessInfo); a difference from the batch baseline's is `workdate-changed`. */

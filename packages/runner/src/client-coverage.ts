@@ -1,12 +1,21 @@
 /**
  * PR-511 (479b), round 1: the pure parts of client-session coverage. No server, no store.
- * Spec: docs/superpowers/specs/2026-11-28-pr479b-client-coverage.md (amendments 1 and 2).
+ * Spec: docs/superpowers/specs/2026-11-28-pr479b-client-coverage.md (amendments 1 to 3).
  *
  * - `parseClientCoverageChunks`: turns the `GetCodeCoverage` downloads into per-test rows, or refuses by name.
- * - `targetRowsOnly`, `checkWitness`: the join's guards (amendment 1 item 5).
- * - `codeunitsWithOnRunCode`, `assertNoOnRunCode`: the static OnRun refusal (amendment 2 item 8).
+ * - `targetRowsOnly`, `testMethodBodies`, `checkWitness`, `checkRunCoverageNotEmpty`: the join's guards.
+ * - `assertNoOnRunCode`: the static OnRun refusal (amendment 2 item 8, 3 item 9).
+ * - `assertNoUnmeasuredRoutes`: the static route refusal (amendment 3 item 3).
  */
-import { type ALSyntaxNode, normalizeAlName, parseAL, visit, wrapRoot } from "@lethal/engine";
+import {
+  type ALSyntaxNode,
+  attributeRun,
+  normalizeAlName,
+  parseAL,
+  visit,
+  wrapRoot,
+} from "@lethal/engine";
+import { fileLineMapEntries, objectIdentityOf } from "./line-map";
 import type { FencedCoverageRow } from "./run-mutant-transport";
 
 export type ClientCoverageReason =
@@ -14,8 +23,12 @@ export type ClientCoverageReason =
   | "client-coverage-chunk-count"
   | "client-coverage-incomplete"
   | "client-coverage-row-shape"
+  /** Amendment 3 item 9: a row of an unmeasured object type inside the target's or the test app's id ranges. */
+  | "client-coverage-type-unmeasured"
   | "client-coverage-no-witness"
-  | "client-coverage-empty";
+  | "client-coverage-empty"
+  /** Amendment 3 item 9: a selected test codeunit is not in the parsed test-app files. */
+  | "client-coverage-source-missing";
 
 export class ClientCoverageError extends Error {
   constructor(
@@ -32,14 +45,14 @@ export interface CoverageChunk {
   readonly text: string;
 }
 
-/** The AL object type names the coverage text uses, as BC object type numbers. */
+/**
+ * The AL object type names the coverage text uses, as BC object type numbers. Amendment 3 item 4: only the four
+ * types measured on both sides (client and headless). Page is line-less until measured (below); every other type is
+ * unmeasured.
+ */
 const TYPE_NUMBERS: ReadonlyMap<string, number> = new Map([
   ["table", 1],
-  ["report", 3],
   ["codeunit", 5],
-  ["xmlport", 6],
-  ["page", 8],
-  ["query", 9],
   ["tableextension", 15],
   ["reportextension", 22],
 ]);
@@ -48,32 +61,75 @@ const DONE = "Done.";
 
 const isCount = (s: string): boolean => /^\d+$/.test(s);
 
-function parseRow(row: string, where: string): FencedCoverageRow {
+/** An inclusive object id range: the target app's or the test app's (`app.json`'s idRanges). */
+export interface IdRange {
+  readonly from: number;
+  readonly to: number;
+}
+const inRanges = (id: number, ranges: readonly IdRange[]): boolean =>
+  ranges.some((r) => id >= r.from && id <= r.to);
+
+/** What the parser returns: line evidence per method, and the Page rows kept apart (never line evidence). */
+export interface ParsedClientCoverage {
+  /** Rows of the four measured types, hits > 0, per declared method. */
+  readonly rows: Map<string, FencedCoverageRow[]>;
+  /**
+   * Amendment 3 item 4: Page rows with hits > 0 whose object id is inside the id ranges, per declared method, with
+   * `objectType` 8. Visible to the caller, and NOT line evidence: a page's line frame is unmeasured and R975 decides
+   * trigger mutants by line. Page rows outside the ranges are dropped.
+   */
+  readonly pageRows: Map<string, FencedCoverageRow[]>;
+}
+
+const PAGE_TYPE = 8;
+
+/**
+ * One row. `null` is a row of a type this layer does not use and that lies outside `ranges` (dropped). A Page row is
+ * returned with objectType 8 for the caller to set aside.
+ */
+function parseRow(
+  row: string,
+  where: string,
+  ranges: readonly IdRange[],
+): FencedCoverageRow | null {
   const cols = row.split(",");
   const [type, id, line, , hits] = cols;
-  const objectType = TYPE_NUMBERS.get((type ?? "").trim().toLowerCase());
-  if (cols.length !== 5 || objectType === undefined)
+  if (cols.length !== 5)
     throw new ClientCoverageError(
       "client-coverage-row-shape",
-      `${where}: row ${JSON.stringify(row)} needs exactly 5 columns and a known object type`,
+      `${where}: row ${JSON.stringify(row)} needs exactly 5 columns`,
     );
   if (!isCount(id ?? "") || !isCount(line ?? "") || !isCount(hits ?? ""))
     throw new ClientCoverageError(
       "client-coverage-row-shape",
       `${where}: row ${JSON.stringify(row)} has a non-integer id, line or hits`,
     );
-  return { objectType, objectId: Number(id), lineNo: Number(line), hits: Number(hits) };
+  const typeName = (type ?? "").trim().toLowerCase();
+  const objectId = Number(id);
+  const objectType = typeName === "page" ? PAGE_TYPE : TYPE_NUMBERS.get(typeName);
+  if (objectType === undefined) {
+    if (inRanges(objectId, ranges))
+      throw new ClientCoverageError(
+        "client-coverage-type-unmeasured",
+        `${where}: row ${JSON.stringify(row)} is of object type ${JSON.stringify((type ?? "").trim())}, not measured on both sides, and object ${objectId} is inside the target's or the test app's id ranges`,
+      );
+    return null; // another app's object of an unmeasured type
+  }
+  return { objectType, objectId, lineNo: Number(line), hits: Number(hits) };
 }
 
 /**
  * Parses the ordered `GetCodeCoverage` chunks into rows per test method (keyed by the declared method name).
  * Only rows with hits > 0 are kept, after every row has passed the shape check.
+ * `ranges` are the target's and the test app's object id ranges (amendment 3 item 9): an unmeasured type refuses only
+ * inside them.
  */
 export function parseClientCoverageChunks(
   chunks: readonly CoverageChunk[],
   declared: { readonly codeunitId: number; readonly methods: readonly string[] },
   ran: readonly string[],
-): Map<string, FencedCoverageRow[]> {
+  ranges: readonly IdRange[],
+): ParsedClientCoverage {
   const last = chunks[chunks.length - 1];
   const doneCount = chunks.filter((c) => c.info === DONE).length;
   if (last === undefined || last.info !== DONE || doneCount !== 1 || last.text !== "")
@@ -83,6 +139,7 @@ export function parseClientCoverageChunks(
     );
   const byName = new Map(declared.methods.map((m) => [normalizeAlName(m), m]));
   const out = new Map<string, FencedCoverageRow[]>();
+  const pageOut = new Map<string, FencedCoverageRow[]>();
   const seen = new Map<string, number>();
   for (const c of chunks.slice(0, -1)) {
     const comma = c.info.indexOf(",");
@@ -97,10 +154,18 @@ export function parseClientCoverageChunks(
         `chunk info ${JSON.stringify(c.info)} does not name a declared method of codeunit ${declared.codeunitId}`,
       );
     seen.set(method, (seen.get(method) ?? 0) + 1);
-    const rows = c.text === "" ? [] : c.text.split("\r\n");
+    const parsed = (c.text === "" ? [] : c.text.split("\r\n")).flatMap((r) => {
+      const p = parseRow(r, c.info, ranges);
+      return p === null ? [] : [p];
+    });
+    const hit = parsed.filter((r) => r.hits > 0);
     out.set(
       method,
-      rows.map((r) => parseRow(r, c.info)).filter((r) => r.hits > 0),
+      hit.filter((r) => r.objectType !== PAGE_TYPE),
+    );
+    pageOut.set(
+      method,
+      hit.filter((r) => r.objectType === PAGE_TYPE && inRanges(r.objectId, ranges)),
     );
   }
   for (const m of ran) {
@@ -121,7 +186,7 @@ export function parseClientCoverageChunks(
       "client-coverage-incomplete",
       `${chunks.length - 1} chunk(s) for ${ran.length} method(s) run`,
     );
-  return out;
+  return { rows: out, pageRows: pageOut };
 }
 
 /** Amendment 2 item 5: keeps only rows of target objects. The test codeunit's rows go. */
@@ -136,28 +201,73 @@ export function targetRowsOnly(
 
 export interface MethodBody {
   readonly objectId: number;
+  /** OBJECT-relative lines (the line within the test codeunit object, as coverage rows are), never file lines. */
   readonly startLine: number;
   readonly endLine: number;
+  /** False when the body holds only comments (amendment 3 item 8): such a test runs no statement and is exempt. */
+  readonly hasStatements: boolean;
 }
 
 /**
- * Amendment 1 item 5: (a) each green test's rows hold a line inside its own body in the test codeunit;
- * (b) some target row exists when any test is green. `perTestAll` is the parser's output (test codeunit
- * rows still in); `perTestTarget` is `targetRowsOnly` of it.
+ * Amendment 3 item 8: the body range of every procedure of test codeunit `codeunitId`, keyed by normalised name,
+ * in OBJECT-relative lines. The base is the line map's (`fileLineMapEntries`: an object begins one line after the
+ * previous object ends), so a multi-object file and a file header cannot shift it. The range is the procedure's own
+ * extent, declaration through `end;`, as the line map's spans are. Throws when the codeunit is not in `files`, or sits
+ * in a `#if`-wrapped object (the map refuses such a base).
+ */
+export function testMethodBodies(
+  files: ReadonlyArray<{ path: string; text: string }>,
+  codeunitId: number,
+): Map<string, MethodBody> {
+  for (const f of files) {
+    const entry = fileLineMapEntries(wrapRoot(parseAL(f.text)), objectIdentityOf, f.path).find(
+      (e) => e.objectType.toLowerCase() === "codeunit" && e.objectId === codeunitId,
+    );
+    if (entry === undefined) continue;
+    if (entry.refused !== undefined)
+      throw new ClientCoverageError(
+        "client-coverage-no-witness",
+        `codeunit ${codeunitId} (${f.path}) is inside an #if wrapper: its object-relative lines are refused, so no test body range can be computed`,
+      );
+    const out = new Map<string, MethodBody>();
+    visit(entry.root, (p) => {
+      const nameNode = p.rawKind === "procedure" ? p.childForFieldName("name") : null;
+      if (nameNode === null) return;
+      const block = p.namedChildren.find((c) => c.rawKind === "code_block");
+      out.set(normalizeAlName(nameNode.text), {
+        objectId: codeunitId,
+        startLine: p.startPosition.row + 1 - entry.baseLine + 1,
+        endLine: p.endPosition.row + 1 - entry.baseLine + 1,
+        hasStatements: block?.namedChildren.some((c) => !NOT_STATEMENT.has(c.rawKind)) === true,
+      });
+    });
+    return out;
+  }
+  throw new ClientCoverageError(
+    "client-coverage-source-missing",
+    `test codeunit ${codeunitId} is not in the parsed test-app files`,
+  );
+}
+
+/**
+ * Amendment 1 item 5a, refined by amendment 3 item 8: each green test's rows hold a line inside its own body in the
+ * test codeunit, unless the body holds no executable statement. `perTestAll` is the parser's `rows` (test codeunit
+ * rows still in). `bodies` is `testMethodBodies`, keyed by normalised name. A per-op check; the per-RUN emptiness
+ * check is `checkRunCoverageNotEmpty`.
  */
 export function checkWitness(
   perTestAll: ReadonlyMap<string, readonly FencedCoverageRow[]>,
-  perTestTarget: ReadonlyMap<string, readonly FencedCoverageRow[]>,
   bodies: ReadonlyMap<string, MethodBody>,
   green: readonly string[],
 ): void {
   for (const m of green) {
-    const body = bodies.get(m);
+    const body = bodies.get(normalizeAlName(m));
     if (body === undefined)
       throw new ClientCoverageError(
         "client-coverage-no-witness",
         `no body range for green test ${m}`,
       );
+    if (!body.hasStatements) continue;
     const witnessed = (perTestAll.get(m) ?? []).some(
       (r) =>
         r.objectType === CODEUNIT_TYPE &&
@@ -171,10 +281,20 @@ export function checkWitness(
         `green test ${m} has no coverage row inside its own body`,
       );
   }
-  if (green.length > 0 && ![...perTestTarget.values()].some((rows) => rows.length > 0))
+}
+
+/**
+ * Amendment 3 item 8: `client-coverage-empty`, checked ONCE per RUN (never per op): zero target rows across every
+ * coverage op's `targetRowsOnly` output while some test is green. A codeunit may legitimately reach no target.
+ */
+export function checkRunCoverageNotEmpty(
+  perOpTarget: ReadonlyArray<ReadonlyMap<string, readonly FencedCoverageRow[]>>,
+  greenTests: number,
+): void {
+  if (greenTests > 0 && !perOpTarget.some((m) => [...m.values()].some((rows) => rows.length > 0)))
     throw new ClientCoverageError(
       "client-coverage-empty",
-      "no test reached any target object, though some tests are green",
+      `no test reached any target object, though ${greenTests} test(s) are green`,
     );
 }
 
@@ -207,11 +327,13 @@ export function codeunitsWithOnRunCode(
   selectedCodeunitIds: ReadonlySet<number>,
 ): string[] {
   const found: string[] = [];
+  const parsed = new Set<number>();
   for (const f of files) {
     visit(wrapRoot(parseAL(f.text)), (cu: ALSyntaxNode) => {
       if (cu.rawKind !== "codeunit_declaration") return;
       const id = Number(cu.namedChildren.find((c) => c.rawKind === "integer")?.text);
       if (!selectedCodeunitIds.has(id)) return;
+      parsed.add(id);
       let hasCode = false;
       visit(cu, (t) => {
         if (t.rawKind !== "trigger_declaration") return;
@@ -224,7 +346,79 @@ export function codeunitsWithOnRunCode(
       if (hasCode) found.push(`${id} (${f.path})`);
     });
   }
+  // Amendment 3 item 9: a selected codeunit the parse cannot find would pass this check unread.
+  const missing = [...selectedCodeunitIds].filter((id) => !parsed.has(id));
+  if (missing.length > 0)
+    throw new ClientCoverageError(
+      "client-coverage-source-missing",
+      `selected test codeunit(s) ${missing.join(", ")} not found in the parsed test-app files, so their OnRun cannot be checked`,
+    );
   return found;
+}
+
+// ---- The route refusal (amendment 3 item 3) ----
+
+/** A test-app subscriber to a test-runner event whose coverage route is not measured as seen. */
+export interface UnmeasuredRouteSubscriber {
+  readonly path: string;
+  readonly subscriber: string;
+  readonly publisher: string;
+  readonly event: string;
+}
+
+export class ClientCoverageRouteUnmeasuredError extends Error {
+  readonly reason = "client-coverage-route-unmeasured";
+  constructor(readonly subscribers: readonly UnmeasuredRouteSubscriber[]) {
+    super(
+      `client-coverage-route-unmeasured: ${subscribers
+        .map((s) => `${s.path}: ${s.subscriber} subscribes to ${s.publisher}.${s.event}`)
+        .join(
+          "; ",
+        )}. Only OnBeforeTestMethodRun is measured as seen by client coverage. Run without client coverage (--backend bcdev-client, coverage off).`,
+    );
+    this.name = "ClientCoverageRouteUnmeasuredError";
+  }
+}
+
+/** "Test Runner - Mgt" and "Test Runner - Get Methods", by name and by id. */
+const TEST_RUNNER_PUBLISHERS: ReadonlyMap<string, string> = new Map([
+  ["test runner - mgt", "Test Runner - Mgt"],
+  ["130454", "Test Runner - Mgt"],
+  ["test runner - get methods", "Test Runner - Get Methods"],
+  ["130452", "Test Runner - Get Methods"],
+]);
+const SUBSCRIBER_TARGET =
+  /^\[\s*EventSubscriber\s*\(\s*ObjectType::Codeunit\s*,\s*Codeunit::(?:"([^"]*)"|(\w+))\s*,\s*'([^']*)'/i;
+const MEASURED_EVENT = "onbeforetestmethodrun";
+
+/** Every `[EventSubscriber]` on a test-runner event other than `OnBeforeTestMethodRun`, read from the parsed AST. */
+export function unmeasuredRouteSubscribers(
+  files: ReadonlyArray<{ path: string; text: string }>,
+): UnmeasuredRouteSubscriber[] {
+  const found: UnmeasuredRouteSubscriber[] = [];
+  for (const f of files) {
+    visit(wrapRoot(parseAL(f.text)), (p) => {
+      const nameNode = p.rawKind === "procedure" ? p.childForFieldName("name") : null;
+      if (nameNode === null) return;
+      for (const a of attributeRun(p, false, p.endIndex, true).attributes) {
+        const m = SUBSCRIBER_TARGET.exec(a.text.trim());
+        const publisher = TEST_RUNNER_PUBLISHERS.get((m?.[1] ?? m?.[2] ?? "").trim().toLowerCase());
+        const event = m?.[3];
+        if (publisher === undefined || event === undefined) continue;
+        if (event.toLowerCase() === MEASURED_EVENT) continue;
+        found.push({ path: f.path, subscriber: nameNode.text, publisher, event });
+      }
+    });
+  }
+  return found;
+}
+
+/** Throws `ClientCoverageRouteUnmeasuredError` when the test app subscribes to an unmeasured test-runner event. */
+export function assertNoUnmeasuredRoutes(
+  files: ReadonlyArray<{ path: string; text: string }>,
+): void {
+  const found = unmeasuredRouteSubscribers(files);
+  if (found.length > 0) throw new ClientCoverageRouteUnmeasuredError(found);
 }
 
 /** Throws `ClientCoverageOnRunUnseenError` when any selected codeunit's OnRun holds code. */
