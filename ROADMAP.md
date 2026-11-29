@@ -30,7 +30,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 Priority is deliberately not a column: the `order` field sets the ordering inside each section, and
 that ordering is the priority.
 
-**74 of 1216 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
+**75 of 1217 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
 
 ---
 
@@ -1261,6 +1261,7 @@ that ordering is the priority.
 - **R1248** · BC.History on al-runner edge e5176a9fd (103 projects): 277 tests lost, every one a refusal under an issue already filed (none a wrong result); 125 gained (100 by LethAL's isolation auto, 16 by two causes now gone upstream); 92 new causes in the refusal ledger · [R1248.md](docs/roadmap/R1248.md) · closed 2026-11-28 — measured; every new cause is in the refusal ledger with its issue, or unexamined under…
 - **R1250** · The update gate fills a gate worktree at an older lethalCommit from master's fixture-symbol tar: since the PR-483 re-pin (431354324c23) every gate judged at current's .gated commit (73fdb1fc5, which pins 165b17dd) is infra-fail before any leg · [R1250.md](docs/roadmap/R1250.md) · done (6e3d7e2a1) — runGate prepares the gate worktree with the worktree's own prepareFixtureSymbols…
 - **R1251** · Leg C's t10-refusals probe cell no longer compiles on al-runner main 3f289662c (Page.Run with a RecordRef, AL0133), so every build from it INFRA-FAILs leg C. BC's own alc rejects the cell too, so the probe is at fault, not al-runner · [R1251.md](docs/roadmap/R1251.md) · done (741399a75) — PR-516: the Page.Run cell goes through a Variant, two cases no valid AL reaches are…
+- **R1254** · A private gate (PR-226 --root/--local-candidate) never builds the candidate's .NET sidecar and records no note: its .gated says dotnetSidecar null, so every run on a privately gated build is sidecar-less and refuses DotNet assembly loads a daily-gated build serves · [R1254.md](docs/roadmap/R1254.md) · open — measured 2026-11-29 by PR-508…
 
 ---
 
