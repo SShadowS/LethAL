@@ -69,6 +69,19 @@ describe("PR-537: R1269-shaped test codeunits (PR-534's rules)", () => {
     expect([n.A, n.B]).toEqual([false, false]);
   });
 
+  // Red: let one procedure count as writer and reader (drop `a !== b` in class B). Build review r1 found no test for it.
+  test("not class B: a global written and read in the SAME procedure only carries nothing across tests", () => {
+    const s = one(
+      wrap(
+        "",
+        "Cnt: Integer;",
+        "[Test]\n procedure T1()\n begin\n Cnt := 1;\n if Cnt = 1 then;\n end;\n [Test]\n procedure T2()\n begin\n end;",
+      ),
+    );
+    expect([s.A, s.B]).toEqual([false, false]);
+    expect(s.carriers).toEqual([]);
+  });
+
   // Red: treat a `var` argument to a same-codeunit procedure as a read, or ignore the local shadow in T2.
   test("class B through a var argument; a local of the same name in another test is not the global", () => {
     const e = one(
