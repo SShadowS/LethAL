@@ -7759,8 +7759,21 @@ type ClientMutantDecision =
 export async function restoreClientSuite(
   backend: ExecutionBackend,
   emit: RunEmitter,
+  unsafe = false,
 ): Promise<void> {
   if (backend.restoreClientCoverageSettings === undefined) return;
+  // Round 3b: a lost lease or a quarantine means no server call is allowed: a restore would be one, without the lease.
+  // The warning only when the run had changed the settings (a run that never reached page 130455 has nothing to say).
+  if (unsafe) {
+    if ((await backend.restoreClientCoverageSettings(true)) !== "skipped") return;
+    emit({
+      type: "warning",
+      code: "client-suite-restore-failed" satisfies Caveat,
+      message:
+        "[lethal] client-suite-restore-failed: the lease was lost or the run was quarantined; the coverage settings were not restored.",
+    });
+    return;
+  }
   try {
     await backend.restoreClientCoverageSettings();
   } catch (err) {
@@ -7878,7 +7891,9 @@ async function scoreClientBatch(
         r.methods.filter((x) => x.outcome === "pass").map((x) => x.method),
       );
       coverageOps.push(targetRowsOnly(rows, (_t, id) => inRanges(id, cov.targetRanges)));
-      for (const pr of c.coveragePageRows?.values() ?? []) pageRowCount += pr.length;
+      // Round 3b: TARGET pages only, as for the target rows above; a test-app page a test opened is no target reached.
+      for (const pr of c.coveragePageRows?.values() ?? [])
+        pageRowCount += pr.filter((r) => inRanges(r.objectId, cov.targetRanges)).length;
       covMaps = c.coverage;
     }
     const scored = new Set<string>();
@@ -11605,7 +11620,7 @@ async function runSessionBody(
   } finally {
     // PR-511 amendment 4 item 2: once per run, on every way out, and BEFORE the lease is released (no server call
     // without a lease). It never throws over the run's own outcome.
-    await restoreClientSuite(cfg.backend, emit);
+    await restoreClientSuite(cfg.backend, emit, safety.isUnsafe);
     let late: Error | undefined;
     try {
       late = await closeLeaseScope({

@@ -840,9 +840,10 @@ export interface ExecutionBackend {
    * back to what the run's FIRST client op found, through a driver session in `restore` mode (no op bound). Resolves
    * `"none"` when no client op ever reached the page (nothing was changed), `"restored"` when the values were set and
    * read back. Throws on a failure; the caller reports it and never lets it replace the run's own outcome. Called at
-   * most once per run, by the orchestrator, after the run's last client op.
+   * most once per run, by the orchestrator, after the run's last client op. `skip` (a lost lease or a quarantine): no
+   * server call; drops the saved values and resolves `"skipped"` if there were any to restore, else `"none"`.
    */
-  restoreClientCoverageSettings?(): Promise<"restored" | "none">;
+  restoreClientCoverageSettings?(skip?: boolean): Promise<"restored" | "none" | "skipped">;
   /**
    * R739, OPTIONAL: where the backend's user-facing notices go during a session. `runSession` and
    * `runNamedMutants` install a function that emits a warning event (`code` is the event's code),

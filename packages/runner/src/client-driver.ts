@@ -6,7 +6,7 @@ import { resolve } from "node:path";
  * Spec: `docs/superpowers/specs/2026-11-28-pr479a-bcdev-client-driver.md`, amendments 1 and 2.
  *
  * Protocol. We write ONE JSON command on the driver's stdin, then one go line per hand-off:
- *   opened, readback, ready -> [go bind] -> bound, ran -> [go end] -> ended -> [go close] -> closed.
+ *   opened, settings-found, readback, ready -> [go bind] -> bound, ran -> [go end] -> ended -> [go close] -> closed.
  * The read-back on page 130455 happens BEFORE the op exists (before ready), so a refusal there wedges nothing.
  * The driver answers with JSON lines `{step, ok, ms, detail}`. A failure is `{step:"error", ok:false, detail:{error, message}}`.
  * Rules this class keeps by itself, besides the driver's own:
@@ -205,7 +205,18 @@ export class ClientDriverNotBuiltError extends Error {
   }
 }
 
-const STEP_ORDER = ["opened", "readback", "ready", "bound", "ran", "ended", "closed"] as const;
+// "settings-found" (round 3b): the suite's coverage values as found, sent BEFORE the driver sets any, so a later kill or
+// timeout still leaves them recorded on our side.
+const STEP_ORDER = [
+  "opened",
+  "settings-found",
+  "readback",
+  "ready",
+  "bound",
+  "ran",
+  "ended",
+  "closed",
+] as const;
 const DEFAULT_DRIVER_DLL = resolve(
   import.meta.dir,
   "..",
@@ -254,6 +265,7 @@ export class ClientDriverSession {
   private ranDone = false;
   private endedDone = false;
   private closeSent = false;
+  private found: ClientCoverageSettings | undefined;
   private readonly t: { open: number; step: number; test: number; go: number };
 
   constructor(
@@ -424,6 +436,7 @@ export class ClientDriverSession {
         throw new ClientDriverProtocolError(
           `step "${s.step}" reported ok=false without an error step`,
         );
+      if (s.step === "settings-found") this.found = coverageSettingsFound(s);
       if (got === want) return s;
     }
   }
@@ -438,10 +451,19 @@ export class ClientDriverSession {
     return this.expect("opened", this.t.open);
   }
 
-  /** Page 130455's read-back (codeunit, methods, Run flags, runner, company) matched; no op exists yet. */
+  /** The suite's coverage values as the driver found them, once its `settings-found` line has arrived. */
+  get startSettings(): ClientCoverageSettings | undefined {
+    return this.found;
+  }
+
+  /**
+   * Page 130455's read-back (codeunit, methods, Run flags, runner, company) matched; no op exists yet. The budget covers
+   * every driver step before it (open page, suite, range, runner, scroll, refresh, three coverage sets: about 10 steps),
+   * so the driver's own named deadline arrives first.
+   */
   readback(): Promise<ClientDriverStep> {
     if (this.lastStep < 0) throw new ClientDriverSequenceError("readback() before opened()");
-    return this.expect("readback", this.t.step * 4);
+    return this.expect("readback", this.t.step * 12);
   }
 
   /**

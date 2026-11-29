@@ -559,7 +559,12 @@ afterEach(async () => {
   for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
 });
 
-function rig(mode: string, sc: Scenario = {}, cfgOver: Partial<BcDevConfig> = {}) {
+function rig(
+  mode: string,
+  sc: Scenario = {},
+  cfgOver: Partial<BcDevConfig> = {},
+  stepSeconds = 20,
+) {
   const dir = mkdtempSync(join(tmpdir(), "pr479-client-run-"));
   dirs.push(dir);
   let currentMode = mode;
@@ -657,7 +662,7 @@ function rig(mode: string, sc: Scenario = {}, cfgOver: Partial<BcDevConfig> = {}
         const s = startClientDriver(
           {
             ...cmd,
-            deadlines: { openSeconds: 20, stepSeconds: 20, testSeconds: 20, goSeconds: 20 },
+            deadlines: { openSeconds: 20, stepSeconds, testSeconds: 20, goSeconds: 20 },
           },
           { argv: [process.execPath, FAKE, currentMode, logFile], marginMs: 0 },
         );
@@ -1236,6 +1241,18 @@ describe("PR-511 round 2a: client coverage in the op", () => {
     expect(res.coveragePageRows?.get("M1")).toEqual([]);
   });
 
+  // Round 3b. Red: drop the `withPageObjects(...)` call in clientCoverageOf (the map has no page entry).
+  test("a Page row inside the ranges becomes a page entry in the map; one outside the ranges is dropped", async () => {
+    const r = await covRig("coverage-page", { attestation: emptyMutantRows });
+    const res = await r.run({ ...on, mutantId: "" });
+    const m1 = res.coverage?.get("M1");
+    expect(m1?.entries).toContainEqual({ objectType: "Page", objectId: 50150 });
+    expect(m1?.entries.some((e) => e.objectId === 60000)).toBe(false);
+    expect(m1?.namingGaps).toContainEqual({ objectType: "Page", objectId: 50150 });
+    expect(res.coveragePageRows?.get("M1")?.map((p) => p.objectId)).toEqual([50150]);
+    expect(res.coverage?.get("M2")?.entries.some((e) => e.objectType === "Page")).toBe(false);
+  });
+
   test("collect on without id ranges is refused before any call", async () => {
     const r = await covRig("ok");
     await expect(r.run({ collectCoverage: true })).rejects.toThrow(/coverageIdRanges/);
@@ -1373,6 +1390,29 @@ describe("PR-511 round 2a: client coverage in the op", () => {
       r.setMode("ok");
       await r.backend.restoreClientCoverageSettings();
       expect(settingsOf(r.settingsFile)).toEqual(user);
+    });
+
+    // Round 3b. Red: take the starting values from the `readback` step only (drop `session?.startSettings` in the
+    // catch of runClientCodeunit, and the `settings-found` record in expect): a kill before readback loses them.
+    test("a driver that sent the found values and then stalled past the readback budget still leaves them to restore", async () => {
+      // readback budget = 12 steps x 0.05 s = 0.6 s
+      const r = rig("stall-after-settings-found", { attestation: emptyMutantRows }, {}, 0.05);
+      writeFileSync(r.settingsFile, JSON.stringify(user));
+      await expect(r.run({ mutantId: "" })).rejects.toThrow(/client-driver-deadline/);
+      r.setMode("ok");
+      await expect(r.backend.restoreClientCoverageSettings()).resolves.toBe("restored");
+      expect(settingsOf(r.settingsFile)).toEqual(user);
+    });
+
+    // Round 3b. Red: drop the client-state reset in setNotify.
+    test("a new session on a reused backend starts clean: its first op is a first op, and the old values are gone", async () => {
+      const r = rig("ok", { attestation: emptyMutantRows });
+      writeFileSync(r.settingsFile, JSON.stringify(user));
+      await r.run({ mutantId: "" });
+      r.backend.setNotify(() => {});
+      await expect(r.backend.restoreClientCoverageSettings()).resolves.toBe("none");
+      await r.run({ mutantId: "" });
+      expect(r.cmds[1]?.checkStartingSuite).toBe(true);
     });
 
     test("a run that never opened a client op restores nothing and starts no driver", async () => {

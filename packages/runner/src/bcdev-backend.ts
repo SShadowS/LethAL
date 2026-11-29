@@ -564,6 +564,11 @@ export class BcDevMcpBackend implements ExecutionBackend {
       this.refusalsWarned.clear();
       this.leftoverWarned = false;
       this.danglingWarned = false;
+      // PR-511 round 3b: a backend may serve a second run (a reused instance, as the line above says); the client
+      // state of the run before must not leak: the next run's first op is its own "first", with its own starting values.
+      this.clientFirstOpLaunched = false;
+      this.clientOpMayBeRunning = false;
+      this.clientStartSettings = undefined;
     }
   }
   /** R552: this backend's package-cache copy, built on the first compile and removed by `close()`. */
@@ -1635,10 +1640,11 @@ export class BcDevMcpBackend implements ExecutionBackend {
    * in `restore` mode (nothing bound, no Activate). `"none"` when no op reached page 130455. Once per run: the saved
    * values are dropped as the restore starts, so a second call does nothing.
    */
-  async restoreClientCoverageSettings(): Promise<"restored" | "none"> {
+  async restoreClientCoverageSettings(skip = false): Promise<"restored" | "none" | "skipped"> {
     const settings = this.clientStartSettings;
     if (settings === undefined) return "none";
     this.clientStartSettings = undefined;
+    if (skip) return "skipped";
     if (this.clientOpMayBeRunning) {
       throw new Error(
         "a client op may still be running (it did not End), so no driver session was opened to restore the coverage settings; they were left as the run set them",
@@ -1801,8 +1807,9 @@ export class BcDevMcpBackend implements ExecutionBackend {
       this.clientFirstOpLaunched = true;
       await session.opened();
       const readback = await session.readback();
-      // The run's starting values: the FIRST finding only (a later op finds what an earlier one set).
-      this.clientStartSettings ??= coverageSettingsFound(readback);
+      // The run's starting values: the FIRST finding only (a later op finds what an earlier one set). Already held
+      // from the `settings-found` line if it came; the readback's copy is the fallback.
+      this.clientStartSettings ??= session.startSettings ?? coverageSettingsFound(readback);
       const complete = readback.detail?.complete;
       await session.ready();
       this.attemptSeq += 1;
@@ -1943,7 +1950,8 @@ export class BcDevMcpBackend implements ExecutionBackend {
       };
     } catch (err) {
       // A refusal after the driver read the values and set its own still names what to restore.
-      const seen = settingsFoundIn(err);
+      // (or a timeout or kill after the driver's `settings-found` line, held on the session).
+      const seen = settingsFoundIn(err) ?? session?.startSettings;
       if (seen !== undefined) this.clientStartSettings ??= seen;
       if (session !== undefined && !closed) await session.abort();
       const classified = classifyClientFailure(err, inFlight);

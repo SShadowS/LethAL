@@ -520,6 +520,25 @@ describe("route refusal (amendment 3 item 3)", () => {
     });
   }
 
+  // Round 3b: a form the check cannot read fails closed. Red: `continue` again when the publisher or event is unread
+  // (or when the attribute has no readable content / argument list).
+  const unreadableForms: Array<[string, string]> = [
+    ["a publisher that is an expression", sub6("130454 + 1", "'OnRunTestSuite'")],
+    ["an event that is a number", sub6('Codeunit::"Test Runner - Mgt"', "5")],
+    [
+      "an object type that is not an enum value",
+      sub6("Codeunit::TestRunnerMgt", "'X'").replace("ObjectType::Codeunit", "Codeunit"),
+    ],
+    ["no argument list", "[EventSubscriber]"],
+  ];
+  for (const [label, attribute] of unreadableForms) {
+    test(`an unreadable form (${label}) refuses client-coverage-route-unmeasured, naming the subscriber`, () => {
+      const run = () => assertNoUnmeasuredRoutes(attrFile(attribute));
+      expect(run).toThrow(ClientCoverageRouteUnmeasuredError);
+      expect(run).toThrow(/Sub subscribes to/);
+    });
+  }
+
   test("a subscriber to another publisher, and a codeunit with none, pass", () => {
     expect(() => assertNoUnmeasuredRoutes(sub('"Sales-Post"', "OnRunTestSuite"))).not.toThrow();
     expect(() =>

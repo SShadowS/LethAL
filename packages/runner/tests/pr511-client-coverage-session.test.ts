@@ -17,7 +17,7 @@ import {
   assertNoInterference,
   withPageObjects,
 } from "../src/client-coverage";
-import type { ClientCodeunitResult } from "../src/client-run";
+import { type ClientCodeunitResult, ClientRunFailure } from "../src/client-run";
 import type { RunEvent } from "../src/events";
 import { runSession } from "../src/orchestrator";
 import type { MutantOutcome, SessionReport } from "../src/report";
@@ -176,6 +176,10 @@ interface StubOpts {
   readonly pages?: Readonly<Record<string, readonly number[]>>;
   /** The restore of the user's coverage settings fails (amendment 4 item 2). */
   readonly restoreFails?: boolean;
+  /** Every op with a mutant id fails in flight (an op that may still be running): the run is quarantined. */
+  readonly inFlightOnMutant?: boolean;
+  /** An unsafe run's skip finds no saved values (no op reached page 130455). */
+  readonly nothingToRestore?: boolean;
 }
 
 class CoverageStub implements ExecutionBackend {
@@ -197,7 +201,14 @@ class CoverageStub implements ExecutionBackend {
     this.statusCalls += 1;
     return { ok: true, details: "stub" };
   }
-  async restoreClientCoverageSettings(): Promise<"restored" | "none"> {
+  /** How many times the run dropped the settings WITHOUT a server call (an unsafe run). */
+  skippedRestores = 0;
+  async restoreClientCoverageSettings(skip = false): Promise<"restored" | "none" | "skipped"> {
+    if (skip) {
+      if (this.o.nothingToRestore === true) return "none";
+      this.skippedRestores += 1;
+      return "skipped";
+    }
     this.restores += 1;
     if (this.o.restoreFails === true) throw new Error("the restore session could not open");
     return "restored";
@@ -221,6 +232,12 @@ class CoverageStub implements ExecutionBackend {
     readonly coverageIdRanges?: ReadonlyArray<{ from: number; to: number }>;
   }): Promise<ClientCodeunitResult> {
     const collect = req.collectCoverage === true;
+    if (this.o.inFlightOnMutant === true && req.mutantId !== "")
+      throw new ClientRunFailure(
+        "client-in-flight-unknown",
+        "client-driver-deadline (client): no ran within 310000 ms",
+        true,
+      );
     const ctx: OpContext = {
       codeunitId: req.codeunitId,
       mutantId: req.mutantId,
@@ -653,6 +670,15 @@ const HIDDEN_AL = `codeunit 79001 "Hidden Logic"
 describe("PR-511 round 3: pages end to end (amendment 4 item 4)", () => {
   // Red: count no page rows in checkRunCoverageNotEmpty (the run below then stops client-coverage-empty), or let a page
   // PROCEDURE through to the object-level fallback (it would be survived), or give a trigger no fallback 1.
+  // Round 3b. Red: count every page row (drop the `inRanges(.., cov.targetRanges)` filter on the page rows).
+  test("a run that reached only a TEST-app page is still client-coverage-empty", async () => {
+    const stub = new CoverageStub({ covers: {}, pages: { A1: [79150] } }); // 79150 is in the test app's 79100-79199
+    const err = await session(stub, { targetExtra: { "Card.Page.al": PAGE_TARGET_AL } }).catch(
+      (e: unknown) => e,
+    );
+    expect((err as { reason?: string }).reason).toBe("client-coverage-empty");
+  });
+
   test("a page PROCEDURE a test reached is no-coverage and unplaceable; a page TRIGGER takes fallback 1", async () => {
     // The only coverage is a page object: no target row at all, so the run is non-empty only because page rows count.
     const stub = new CoverageStub({ covers: {}, pages: { A1: [79050] } });
@@ -710,6 +736,37 @@ describe("PR-511 round 3: the user's coverage settings are restored (amendment 4
     expect(JSON.stringify(w[0])).toContain("could not be put back");
     expect(report.validity.caveats).toContain("client-suite-restore-failed");
     expect(report.mutants.length).toBeGreaterThan(0);
+  });
+
+  // Round 3b. Red: pass `false` instead of `safety.isUnsafe` to restoreClientSuite in runSessionBody's finally.
+  test("a quarantined run makes NO restore call and says so; a safe run still restores", async () => {
+    const stub = new CoverageStub({ covers: A1_COVERS_IS_OVER, inFlightOnMutant: true });
+    const { events } = await session(stub);
+    expect(stub.ops.some((o) => o.mutantId !== "")).toBe(false); // it threw on the first mutant op
+    expect(stub.restores).toBe(0);
+    expect(stub.skippedRestores).toBe(1);
+    const w = events.filter(
+      (e) => e.type === "warning" && e.code === "client-suite-restore-failed",
+    );
+    expect(w).toHaveLength(1);
+    expect(JSON.stringify(w[0])).toContain(
+      "the lease was lost or the run was quarantined; the coverage settings were not restored",
+    );
+    const safe = new CoverageStub({ covers: A1_COVERS_IS_OVER });
+    await session(safe);
+    expect(safe.restores).toBe(1);
+  });
+
+  // Red: emit the unsafe warning whatever the skip answered.
+  test("a quarantined run with nothing to restore makes no call and no warning", async () => {
+    const stub = new CoverageStub({
+      covers: A1_COVERS_IS_OVER,
+      inFlightOnMutant: true,
+      nothingToRestore: true,
+    });
+    const { events } = await session(stub);
+    expect(stub.restores).toBe(0);
+    expect(warningCodes(events)).not.toContain("client-suite-restore-failed");
   });
 
   test("a run that stopped before any client op is never restored", async () => {

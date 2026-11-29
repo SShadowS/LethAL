@@ -98,6 +98,10 @@ if (mode === "stall-open") await Bun.sleep(60_000);
 if (mode === "open-session-error") fail("session-error", "open session: session state InError", 6);
 out("opened", true, { companyParameter: { reflectedProperties: [], via: "url-query" } });
 const found = readSettings();
+// Round 3b: the found values in their own line, before any set (as the real driver does).
+out("settings-found", true, { coverageSettingsFound: found });
+// The driver then hangs before its readback: the TypeScript side kills it, and must still hold the values.
+if (mode === "stall-after-settings-found") await Bun.sleep(60_000);
 // Restore mode (amendment 4 item 2): set the three values back, read them back, close. No op, no bind.
 if (command.mode === "restore") {
   if (mode === "restore-fails")
@@ -210,6 +214,14 @@ const coverageDetail: Record<string, unknown> = {
   "coverage-none": {},
   // M2 ran (the page says so) but its chunk is missing: the sequence is otherwise well formed.
   "coverage-one-chunk": { coverage: [chunkM1, DONE] },
+  // Round 3b: a Page row inside the id ranges (M1 reached page 50150), one outside them (dropped).
+  "coverage-page": {
+    coverage: [
+      { ...chunkM1, text: `${chunkM1.text}\r\nPage,50150,1,0,2\r\nPage,60000,1,0,2` },
+      chunkM2,
+      DONE,
+    ],
+  },
   "coverage-malformed": {
     coverage: [{ ...chunkM1, text: "Codeunit,50200,5,0,1,7" }, chunkM2, DONE],
   },

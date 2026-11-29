@@ -10,6 +10,7 @@
 // a named refusal. The values found BEFORE the set are reported in the `readback` detail as coverageSettingsFound.
 // mode: "restore" + restore: {trackAllSessions, trackingType, ccMap} (amendment 4 item 2): opens page 130455, selects the suite, sets
 // the three values, reads them back, reports `readback` and closes. No op, no bind, no codeunit.
+// The found values are sent first in their own `settings-found` line (before any Set), then again in `readback`.
 // checkStartingSuite: true (the run's FIRST op only; addendum item 7): the suite's first viewport is read as it stands, BEFORE the
 // codeunit range is set (setting it rebuilds the lines). A visible line with Run = false is the refusal
 // client-default-suite-has-disabled-tests, before anything is bound.
@@ -18,7 +19,7 @@
 // CCInfo is "Done." (at most declared + 1 calls); the `ran` detail carries coverage: [{info, text}]. A download failure is
 // coverageError: {name, message} in the same detail and NEVER skips End (amendment 3 item 7).
 // Later stdin lines are the TypeScript side's go signals: {"go":"bind"}, {"go":"end"}, {"go":"close"}.
-// stdout: JSON lines {step, ok, ms, detail}. Steps: opened, readback, ready, bound, ran, ended, closed, and error (ok=false,
+// stdout: JSON lines {step, ok, ms, detail}. Steps: opened, settings-found, readback, ready, bound, ran, ended, closed, and error (ok=false,
 // detail {error: <name>, message}). stderr: first-chance exceptions and library events by name (R1240); never the login.
 // Order: open -> `opened` -> page 130455 sets + every read-back (form stays open) -> `readback`, `ready` -> wait go:bind
 // -> bind (page 91015, closed) -> re-check range/runner/company on 130455 -> run -> `ran` -> wait go:end
@@ -240,6 +241,8 @@ try
     // The suite's coverage values as the user left them (they persist on the suite record), BEFORE this op sets any.
     var found = new { trackAllSessions = Find(f, "CCTrackAllSessions").StringValue, trackingType = Find(f, "CCTrackingType").StringValue, ccMap = Find(f, "CCMap").StringValue };
     foundSettings = found;
+    // Round 3b: in its OWN line, BEFORE any Set, so a later kill or timeout on the TypeScript side still has the values.
+    Out("settings-found", true, new { coverageSettingsFound = found });
     if (restoreMode)
     {
         // Amendment 4 item 2: put the user's three values back, read each back, and close. Nothing is bound and no codeunit is set.
@@ -250,16 +253,10 @@ try
     // Addendum item 7 (first op of the run only): DEFAULT's first viewport AS IT STANDS, before the range rebuilds the lines.
     if (checkStartingSuite)
     {
+        // Fails closed (round 3b): no repeater is `control-missing`, never a silent skip.
         var startRep = f.ContainedControls.OfType<ClientRepeaterControl>().FirstOrDefault();
-        if (startRep != null)
-        {
-            var startLines = startRep.DefaultViewport.Select(r => ReadLine(r)).ToList();
-            if (startLines.Any(l => (l.LineType == null || Pure.IsFunctionLine(l.LineType)) && l.Run == null))
-                throw new DriverFailure("control-missing", "a method line of the starting suite has no Run cell", 3);
-            var disabled = Pure.DisabledFunctionLines(startLines);
-            if (disabled.Count > 0)
-                throw new DriverFailure("client-default-suite-has-disabled-tests", $"suite '{suite}' has test(s) switched off (Run = false): {string.Join(", ", disabled)}. LethAL's ops rebuild the suite's method lines and would switch them on again, so the run is refused. Only the first viewport of lines is checked.", 3);
-        }
+        var startProblem = Pure.CheckStartingSuite(startRep == null ? null : startRep.DefaultViewport.Select(r => ReadLine(r)).ToList(), suite);
+        if (startProblem != null) throw new DriverFailure(startProblem.Value.Name, startProblem.Value.Message, 3);
     }
     await Set(f, "TestCodeunitRangeFilter", codeunitId);
     await Set(f, "TestRunnerCodeunitId", "130450");
@@ -449,6 +446,18 @@ static class Pure
     public static List<string> DisabledFunctionLines(IEnumerable<Line> lines) =>
         lines.Where(l => (l.LineType == null || IsFunctionLine(l.LineType)) && l.Run != null && !IsYes(l.Run)).Select(l => l.Name ?? "<unnamed>").ToList();
 
+    // Addendum item 7, failing closed: `lines` null means no repeater was found, so the starting suite could not be read.
+    public static (string Name, string Message)? CheckStartingSuite(List<Line> lines, string suite)
+    {
+        if (lines == null) return ("control-missing", "no repeater (method lines) on page 130455, so the starting suite's Run flags cannot be checked");
+        if (lines.Any(l => (l.LineType == null || IsFunctionLine(l.LineType)) && l.Run == null))
+            return ("control-missing", "a method line of the starting suite has no Run cell");
+        var disabled = DisabledFunctionLines(lines);
+        if (disabled.Count > 0)
+            return ("client-default-suite-has-disabled-tests", $"suite '{suite}' has test(s) switched off (Run = false): {string.Join(", ", disabled)}. LethAL's ops rebuild the suite's method lines and would switch them on again, so the run is refused. Only the first viewport of lines is checked.");
+        return null;
+    }
+
     // Amendment 2 item 2 / amendment 3 item 7: after ClearCodeCoverage, ONE download must be an empty text with CCInfo "Done.".
     public static (string Name, string Message)? CheckStaleControl(string text, string info)
     {
@@ -518,6 +527,11 @@ static class SelfTest
         Check("starting suite: all Run passes", Pure.DisabledFunctionLines(new[] { new Line("", "A", "1", "Yes"), new Line("", "B", "1", "true") }).Count == 0);
         Check("starting suite: one Run=No is named", Pure.DisabledFunctionLines(new[] { new Line("", "A", "1", "Yes"), new Line("", "B", "1", "No") }).SequenceEqual(new[] { "B" }));
         Check("starting suite: the codeunit line is not a method", Pure.DisabledFunctionLines(new[] { new Line("", "CU", "0", "No") }).Count == 0);
+
+        Check("starting suite: no repeater is control-missing", Pure.CheckStartingSuite(null, "DEFAULT") is { Name: "control-missing" });
+        Check("starting suite: a line with no Run cell is control-missing", Pure.CheckStartingSuite(new List<Line> { new Line("", "A", "1", null) }, "DEFAULT") is { Name: "control-missing" });
+        Check("starting suite: a disabled line is refused by name", Pure.CheckStartingSuite(new List<Line> { new Line("", "A", "1", "No") }, "DEFAULT") is { Name: "client-default-suite-has-disabled-tests" });
+        Check("starting suite: all Run passes", Pure.CheckStartingSuite(new List<Line> { new Line("", "A", "1", "Yes") }, "DEFAULT") == null);
 
         Check("stale control: empty text and Done. passes", Pure.CheckStaleControl("", "Done.") == null);
         Check("stale control: null text and Done. passes", Pure.CheckStaleControl(null, "Done.") == null);

@@ -478,18 +478,27 @@ const publisherKey = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]/g
 const MEASURED_EVENT = "onbeforetestmethodrun";
 
 /** The publisher and event of an `[EventSubscriber]` attribute_item, read from its parsed arguments (amendment 4 item 3). */
-function subscriberTarget(attr: ALSyntaxNode): { publisher: string; event: string } | undefined {
+const UNREADABLE = "<unreadable>";
+/**
+ * `undefined`: not an `[EventSubscriber]`, or one on a non-codeunit publisher. Otherwise the parts it could read; a part
+ * it could not read is `undefined` and the caller fails closed (round 3b): a form this check cannot read is never a pass.
+ */
+function subscriberTarget(
+  attr: ALSyntaxNode,
+): { publisher: string | undefined; event: string | undefined } | undefined {
   const content = attr.namedChildren.find((c) => c.rawKind === "attribute_content");
-  if (content?.childForFieldName("name")?.text.toLowerCase() !== "eventsubscriber")
-    return undefined;
+  const unreadable = { publisher: undefined, event: undefined };
+  if (content === undefined)
+    // An ERROR node or an unknown shape: refuse when it still says EventSubscriber.
+    return attr.text.toLowerCase().includes("eventsubscriber") ? unreadable : undefined;
+  if (content.childForFieldName("name")?.text.toLowerCase() !== "eventsubscriber") return undefined;
   const list = content
     .childForFieldName("arguments")
     ?.namedChildren.find((c) => c.rawKind === "attribute_argument_list");
-  if (list === undefined) return undefined;
+  if (list === undefined) return unreadable;
   const [objectType, target, eventNode] = argumentList(list);
-  if (objectType?.rawKind === "qualified_enum_value") {
-    if (objectType.childForFieldName("value")?.text.toLowerCase() !== "codeunit") return undefined;
-  }
+  if (objectType?.rawKind !== "qualified_enum_value") return unreadable;
+  if (objectType.childForFieldName("value")?.text.toLowerCase() !== "codeunit") return undefined;
   // `Codeunit::"Name"`, `Codeunit::Name` (a database_reference) or the bare number.
   const publisher =
     target?.rawKind === "database_reference"
@@ -502,7 +511,7 @@ function subscriberTarget(attr: ALSyntaxNode): { publisher: string; event: strin
     ["string_literal", "identifier", "quoted_identifier"].includes(eventNode.rawKind)
       ? eventNode.text.replace(/^['"]|['"]$/g, "")
       : undefined;
-  return publisher === undefined || event === undefined ? undefined : { publisher, event };
+  return { publisher, event };
 }
 
 /** Every `[EventSubscriber]` on a test-runner event other than `OnBeforeTestMethodRun`, read from the parsed AST. */
@@ -516,11 +525,20 @@ export function unmeasuredRouteSubscribers(
       if (nameNode === null) return;
       for (const a of attributeRun(p, false, p.endIndex, true).attributes) {
         const t = subscriberTarget(a);
-        const publisher = TEST_RUNNER_PUBLISHERS.get(publisherKey(t?.publisher ?? ""));
-        const event = t?.event;
-        if (publisher === undefined || event === undefined) continue;
-        if (event.toLowerCase() === MEASURED_EVENT) continue;
-        found.push({ path: f.path, subscriber: nameNode.text, publisher, event });
+        if (t === undefined) continue;
+        const publisher =
+          t.publisher === undefined
+            ? undefined
+            : TEST_RUNNER_PUBLISHERS.get(publisherKey(t.publisher));
+        // A readable publisher that is not a test runner is none of our business; an unreadable one is refused.
+        if (t.publisher !== undefined && publisher === undefined) continue;
+        if (publisher !== undefined && t.event?.toLowerCase() === MEASURED_EVENT) continue;
+        found.push({
+          path: f.path,
+          subscriber: nameNode.text,
+          publisher: publisher ?? UNREADABLE,
+          event: t.event ?? UNREADABLE,
+        });
       }
     });
   }
