@@ -14985,7 +14985,8 @@ ${roCu("RO Table Sub")}
 
 /**
  * PR-529: value and reference semantics, the generated BC differential (pre-commitment
- * docs/superpowers/specs/2026-11-29-pr529-value-semantics-differential.md). Invented AL: a real table `VS Row` (six rows per cell),
+ * docs/superpowers/specs/2026-11-29-pr529-value-semantics-differential.md). Invented AL: a real table `VS Row` (six rows per cell, a
+ * FlowFilter field, and procedures that take a record of their own table by value and by var: #8596's neighbourhood),
  * a table with a Blob field (`VS Blob`, only ever a temporary record), a codeunit with globals of every kind (`VS Counter`: an
  * Integer, a Text, a record and a nested codeunit; it implements the interface `VS Intf`), a SingleInstance codeunit and a helper
  * whose procedures take the SAME argument by value and by var. Not repeated, as errors-temp, errors-temp-2, interfaces-collections
@@ -15007,13 +15008,13 @@ const VS_VARS = [
   'H: Codeunit "VS Helper";',
   'Row: Record "VS Row";',
   'Row2: Record "VS Row";',
-  'Tmp: Record "VS Row" temporary;',
   'Bl: Record "VS Blob" temporary;',
   'Arr: array[3] of Record "VS Row";',
   "TxtArr: array[3] of Text;",
   'CuArr: array[2] of Codeunit "VS Counter";',
   'Cu1: Codeunit "VS Counter";',
   'Cu2: Codeunit "VS Counter";',
+  'I1: Codeunit "VS Inner";',
   'Sg1: Codeunit "VS Single";',
   'Sg2: Codeunit "VS Single";',
   'Intf: Interface "VS Intf";',
@@ -15021,7 +15022,6 @@ const VS_VARS = [
   "InS: InStream;",
   "Big: BigText;",
   "J1: JsonObject;",
-  "J2: JsonObject;",
   "T0: Text;",
   "C0: Code[10];",
   "N: Integer;",
@@ -15098,6 +15098,8 @@ const VS_CELLS: readonly Cell[] = (() => {
       [seed(k), "Row.SetRange(Grp, 'A');"],
       `H.${w}SeesFilter(Row)`,
     ]);
+  // (a by-value copy may keep the filters on BC: the Val/Var pair could be vacuous there, so the pair is filter or no filter)
+  add("Param", "ValSeesNoFilter", (k) => [[seed(k)], "H.ValSeesFilter(Row)"]);
   add("Param", "RetFilter", (k) => [
     [seed(k), `Row := H.Filtered(${k});`],
     `Row.GetFilter(Grp) + '|' + ${key9("Row", k)}`,
@@ -15106,6 +15108,28 @@ const VS_CELLS: readonly Cell[] = (() => {
     [seed(k), `Row := H.Filtered(${k});`, "Row.Next();"],
     key9("Row", k),
   ]);
+  // --- Tbl: a record handed BY VALUE or by var to a table's OWN procedure (#8596's neighbourhood). `Sees` answers what the callee's
+  // copy holds: the Grp filter, the FlowFilter and the FilterGroup(2) filter. Only the Position pair can differ on a correct BC.
+  const tbl = (name: string, setup: string[], call: (w: "Val" | "Var") => string): void => {
+    for (const w of ["Val", "Var"] as const) add("Tbl", `${w}${name}`, () => [setup, call(w)]);
+  };
+  const inA = ["Row.SetRange(Grp, 'A');"];
+  tbl("RecArg", inA, (w) => `Row.${w}Sees(Row)`);
+  tbl("OtherArg", inA, (w) => `Row2.${w}Sees(Row)`);
+  tbl("SelfRec", inA, (w) => `Row.${w}SelfRec()`);
+  tbl("FlowFilter", ["Row.SetRange(GrpFilter, 'A');"], (w) => `Row.${w}Sees(Row)`);
+  tbl(
+    "FgFilter",
+    ["Row.FilterGroup(2);", "Row.SetRange(Grp, 'A');", "Row.FilterGroup(0);"],
+    (w) => `Row.${w}Sees(Row)`,
+  );
+  tbl("LocalRecCall", [], (w) => `Row.${w}Local()`);
+  for (const w of ["Val", "Var"] as const)
+    add("Tbl", `${w}Position`, (k) => [
+      [seed(k), get("Row", k, 2), `T0 := Row.${w}Step(Row, ${k});`],
+      `T0 + '|' + ${key9("Row", k)}`,
+    ]);
+  add("Tbl", "ImplicitRec", () => [inA, "Row.RecSees()"]);
   // --- Assign: Row2 := Row, and Copy, on a real record: which of fields, filters, key, marks, FilterGroup filters, load fields carry ---
   add("Assign", "Fields", (k) => [[seed(k), get("Row", k, 2), "Row2 := Row;"], "Row2.Name"]);
   add("Assign", "NoAssign", (k) => [[seed(k), get("Row", k, 2)], "Row2.Name"]);
@@ -15233,22 +15257,43 @@ const VS_CELLS: readonly Cell[] = (() => {
     [`T0 := ${n9("H.GlobalBump()")};`, "N := H.GlobalBump();"],
     `T0 + '|' + ${n9("N")}`,
   ]);
+  const heldBoth = "Cu1.HeldName() + '|' + Cu2.HeldName()";
   add("Cu", "HeldOwn", (k) => [
     [seed(k), `Cu1.SetHeld(${k + 1});`, `Cu2.SetHeld(${k + 2});`],
-    "Cu1.HeldName() + '|' + Cu2.HeldName()",
+    heldBoth,
+  ]);
+  add("Cu", "HeldShared", (k) => [
+    [seed(k), `Cu1.SetHeld(${k + 1});`, "Cu2 := Cu1;", `Cu2.SetHeld(${k + 2});`],
+    heldBoth,
+  ]);
+  // --- the #9483 neighbourhood: ClearAll on an instance that others share, and on every kind of global ---
+  add("Cu", "AllClearShared", () => [
+    ["Cu1.Bump();", "Cu2 := Cu1;", "Cu2.DropAll();"],
+    n9("Cu1.Value()"),
+  ]);
+  add("Cu", "ClearShared", () => [
+    ["Cu1.Bump();", "Cu2 := Cu1;", "Clear(Cu2);"],
+    n9("Cu1.Value()"),
+  ]);
+  add("Cu", "AllClearIntf", () => [
+    ["Cu1.Bump();", "Intf := Cu1;", "Intf.DropAll();"],
+    n9("Cu1.Value()"),
+  ]);
+  add("Cu", "AllClearTemp", () => [["Cu1.AddTmp();", "Cu1.DropAll();"], n9("Cu1.TmpCount()")]);
+  add("Cu", "AllClearNestedShared", () => [
+    ["I1.Bump();", "Cu1.SetInner(I1);", "Cu1.DropAll();"],
+    `${n9("I1.Value()")} + '|' + ${n9("Cu1.InnerValue()")}`,
+  ]);
+  add("Cu", "AllClearSingle", () => [
+    ["Sg1.Reset();", "Cu1.BumpSingle();", "Cu1.DropAll();"],
+    n9("Sg1.Value()"),
+  ]);
+  add("Cu", "AllClearHeldFilter", () => [
+    ["Cu1.FilterHeld();", "Cu1.DropAll();"],
+    "Cu1.HeldFilter()",
   ]);
   // --- Clear on a record: the temporary flag, a temporary record's rows, marks, load fields, FilterGroup filters ---
-  add("Clear", "TempFlagKept", () => [["Clear(Tmp);"], n9("Tmp.IsTemporary()")]);
-  add("Clear", "RealFlag", () => [["Clear(Row);"], n9("Row.IsTemporary()")]);
-  const tmpRows = (clear: boolean): string[] => [
-    'Tmp."Key" := 1;',
-    "Tmp.Insert();",
-    'Tmp."Key" := 2;',
-    "Tmp.Insert();",
-    ...(clear ? ["Clear(Tmp);"] : []),
-  ];
-  add("Clear", "TempRowsClear", () => [tmpRows(true), n9("Tmp.Count()")]);
-  add("Clear", "TempRowsNoClear", () => [tmpRows(false), n9("Tmp.Count()")]);
+  // (a temporary record's flag and rows under Clear are errors-temp's: not repeated)
   const clrMarks = (k: number, clear: boolean): string[] => [
     seed(k),
     get("Row", k, 1),
@@ -15286,11 +15331,7 @@ const VS_CELLS: readonly Cell[] = (() => {
   add("Ref", "JsonValAdd", () => [["H.ValJson(J1);"], n9("J1.Contains('k')")]);
   add("Ref", "JsonVarAdd", () => [["H.VarJson(J1);"], n9("J1.Contains('k')")]);
   add("Ref", "JsonNop", () => [["H.ValJsonNop(J1);"], n9("J1.Contains('k')")]);
-  add("Ref", "JsonAssign", () => [["J2 := J1;", "J2.Add('k', 1);"], n9("J1.Contains('k')")]);
-  add("Ref", "JsonClone", () => [
-    ["J2 := J1.Clone().AsObject();", "J2.Add('k', 1);"],
-    n9("J1.Contains('k')"),
-  ]);
+  // a stream is created BEFORE anything reads or writes it
   const stream = (mid: string[], read: string[]): string[] => [
     "Bl.Data.CreateOutStream(OutS);",
     "OutS.WriteText('abc');",
@@ -15298,7 +15339,7 @@ const VS_CELLS: readonly Cell[] = (() => {
     "Bl.Data.CreateInStream(InS);",
     ...read,
   ];
-  add("Ref", "InRead", () => [stream(["H.ReadOne(InS);"], ["InS.ReadText(T0, 1);"]), "T0"]);
+  add("Ref", "InRead", () => [stream([], ["H.ReadOne(InS);", "InS.ReadText(T0, 1);"]), "T0"]);
   add("Ref", "InNoRead", () => [stream([], ["InS.ReadText(T0, 1);"]), "T0"]);
   add("Ref", "OutWrite", () => [stream(["H.WriteZ(OutS);"], ["InS.ReadText(T0);"]), "T0"]);
   add("Ref", "OutNoWrite", () => [stream([], ["InS.ReadText(T0);"]), "T0"]);
@@ -15338,7 +15379,8 @@ export const VALUE_SEMANTICS: Family = {
     ["Param.ValNext", "Param.VarNext"],
     ["Param.ValInsert", "Param.VarInsert"],
     ["Param.ValModify", "Param.VarModify"],
-    ["Param.ValSeesFilter", "Param.VarSeesFilter"],
+    ["Param.ValSeesFilter", "Param.ValSeesNoFilter"],
+    ["Tbl.ValPosition", "Tbl.VarPosition"],
     ["Assign.Fields", "Assign.NoAssign"],
     ["Assign.AssignThenChange", "Assign.ChangeThenAssign"],
     ["Assign.CopyFilter", "Assign.CopyNoFilter"],
@@ -15356,9 +15398,9 @@ export const VALUE_SEMANTICS: Family = {
     ["Cu.ClearPlain", "Cu.ClearNone"],
     ["Cu.ClearPlain", "Cu.ClearSingle"],
     ["Cu.AllClear", "Cu.NoClearAll"],
+    ["Cu.AllClearShared", "Cu.ClearShared"],
+    ["Cu.HeldShared", "Cu.HeldOwn"],
     ["Cu.LocalLife", "Cu.GlobalLife"],
-    ["Clear.TempFlagKept", "Clear.RealFlag"],
-    ["Clear.TempRowsClear", "Clear.TempRowsNoClear"],
     ["Clear.ClearMarks", "Clear.NoClearMarks"],
     ["Clear.LoadAfterClear", "Clear.LoadNoClear"],
     ["Clear.FgClear", "Clear.FgNoClear"],
@@ -15366,7 +15408,6 @@ export const VALUE_SEMANTICS: Family = {
     ["Ref.ValCode", "Ref.VarCode"],
     ["Ref.ValBig", "Ref.VarBig"],
     ["Ref.JsonValAdd", "Ref.JsonNop"],
-    ["Ref.JsonAssign", "Ref.JsonClone"],
     ["Ref.InRead", "Ref.InNoRead"],
     ["Ref.OutWrite", "Ref.OutNoWrite"],
   ],
@@ -15378,12 +15419,80 @@ export const VALUE_SEMANTICS: Family = {
         field(2; Name; Text[30]) { }
         field(3; Qty; Integer) { }
         field(4; Grp; Code[10]) { }
+        field(5; GrpFilter; Code[10]) { FieldClass = FlowFilter; }
     }
     keys
     {
         key(PK; "Key") { Clustered = true; }
         key(ByGrp; Grp) { }
     }
+
+    // what a copy of the record holds: its Grp filter, its FlowFilter and its FilterGroup(2) filter
+    procedure ValSees(R: Record "VS Row"): Text
+    var
+        G2: Text;
+    begin
+        R.FilterGroup(2);
+        G2 := R.GetFilter(Grp);
+        R.FilterGroup(0);
+        exit(R.GetFilter(Grp) + '/' + R.GetFilter(GrpFilter) + '/' + G2);
+    end;
+
+    procedure VarSees(var R: Record "VS Row"): Text
+    var
+        G2: Text;
+    begin
+        R.FilterGroup(2);
+        G2 := R.GetFilter(Grp);
+        R.FilterGroup(0);
+        exit(R.GetFilter(Grp) + '/' + R.GetFilter(GrpFilter) + '/' + G2);
+    end;
+
+    // a step on the copy: the key it lands on, as an offset
+    procedure ValStep(R: Record "VS Row"; Lo: Integer): Text
+    begin
+        R.Next();
+        exit(Format(R."Key" - Lo, 0, 9));
+    end;
+
+    procedure VarStep(var R: Record "VS Row"; Lo: Integer): Text
+    begin
+        R.Next();
+        exit(Format(R."Key" - Lo, 0, 9));
+    end;
+
+    // the implicit Rec, and Rec handed on by value and by var from the table's own code
+    procedure RecSees(): Text
+    begin
+        exit(Rec.GetFilter(Grp));
+    end;
+
+    procedure ValSelfRec(): Text
+    begin
+        exit(ValSees(Rec));
+    end;
+
+    procedure VarSelfRec(): Text
+    begin
+        exit(VarSees(Rec));
+    end;
+
+    // a LOCAL record of the table handed to the table's own procedure
+    procedure ValLocal(): Text
+    var
+        R: Record "VS Row";
+    begin
+        R.SetRange(Grp, 'A');
+        exit(ValSees(R));
+    end;
+
+    procedure VarLocal(): Text
+    var
+        R: Record "VS Row";
+    begin
+        R.SetRange(Grp, 'A');
+        exit(VarSees(R));
+    end;
 }
 
 table 51001 "VS Blob"
@@ -15400,6 +15509,7 @@ interface "VS Intf"
 {
     procedure Bump();
     procedure Value(): Integer;
+    procedure DropAll();
 }
 
 ${vsCu("VS Helper")}
@@ -15599,7 +15709,9 @@ ${vsCu("VS Counter")} implements "VS Intf"
         Num: Integer;
         Txt: Text;
         Held: Record "VS Row";
+        Tmp: Record "VS Row" temporary;
         Inner: Codeunit "VS Inner";
+        Sg: Codeunit "VS Single";
 
     procedure Bump()
     begin
@@ -15644,6 +15756,39 @@ ${vsCu("VS Counter")} implements "VS Intf"
     procedure InnerValue(): Integer
     begin
         exit(Inner.Value());
+    end;
+
+    procedure AddTmp()
+    begin
+        Tmp."Key" := 1;
+        Tmp.Insert();
+        Tmp."Key" := 2;
+        Tmp.Insert();
+    end;
+
+    procedure TmpCount(): Integer
+    begin
+        exit(Tmp.Count());
+    end;
+
+    procedure SetInner(I: Codeunit "VS Inner")
+    begin
+        Inner := I;
+    end;
+
+    procedure BumpSingle()
+    begin
+        Sg.Bump();
+    end;
+
+    procedure FilterHeld()
+    begin
+        Held.SetRange(Grp, 'A');
+    end;
+
+    procedure HeldFilter(): Text
+    begin
+        exit(Held.GetFilter(Grp));
     end;
 
     procedure DropAll()

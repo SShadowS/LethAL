@@ -3239,6 +3239,7 @@ describe("PR-524: contrast pairs and VACUOUS", () => {
     checkContrast524(VALUE_SEMANTICS);
     expect([...new Set(VALUE_SEMANTICS.cells.map((c) => c.type))]).toEqual([
       "Param",
+      "Tbl",
       "Assign",
       "Arr",
       "Cu",
@@ -4797,11 +4798,11 @@ describe("PR-529: the value-semantics family", () => {
   const f = VALUE_SEMANTICS;
   const cellsText = (): string => f.cells.map(stmts523).join("\n");
   const byGroup = (g: string): string[] => f.cells.filter((c) => c.type === g).map((c) => c.method);
-  const CELLS = 88;
-  const KEYLESS = 38;
+  const CELLS = 106;
+  const KEYLESS = 52;
   // Formats in the cells, and in the whole app
-  const FORMATS_CELLS = 62;
-  const FORMATS_ALL = 64;
+  const FORMATS_CELLS = 65;
+  const FORMATS_ALL = 69;
 
   // Red: insert the family before record-ops, or drop it from FAMILIES.
   test("last of FAMILIES (place 39, BC-check number 40): its BC-check id", () => {
@@ -4812,7 +4813,7 @@ describe("PR-529: the value-semantics family", () => {
 
   // Red: drop a cell, reuse a type/method pair, move a support codeunit off the ids right after the last cell, reuse an object
   // id, or put an object id outside app.json's range.
-  test("88 cells with distinct names, 4 support codeunits right after them, 2 tables and 1 interface, ids in range", () => {
+  test("106 cells with distinct names, 4 support codeunits right after them, 2 tables and 1 interface, ids in range", () => {
     expect(new Set(f.cells.map((c) => `${c.type}/${c.method}`)).size).toBe(CELLS);
     check523Ids(f, CELLS, 4);
     const al = emitApp(f)["src/Cells.al"] ?? "";
@@ -4822,12 +4823,13 @@ describe("PR-529: the value-semantics family", () => {
       expect(al).toContain(`codeunit ${BASE_ID + 1 + CELLS + i} "${n}"`);
     expect({
       Param: byGroup("Param").length,
+      Tbl: byGroup("Tbl").length,
       Assign: byGroup("Assign").length,
       Arr: byGroup("Arr").length,
       Cu: byGroup("Cu").length,
       Clear: byGroup("Clear").length,
       Ref: byGroup("Ref").length,
-    }).toEqual({ Param: 16, Assign: 20, Arr: 10, Cu: 17, Clear: 10, Ref: 15 });
+    }).toEqual({ Param: 17, Tbl: 15, Assign: 20, Arr: 10, Cu: 25, Clear: 6, Ref: 13 });
     expect(f.contrast).toHaveLength(37);
   });
 
@@ -4945,7 +4947,18 @@ describe("PR-529: the value-semantics family", () => {
     const al = emitApp(f)["src/Cells.al"] ?? "";
     for (const p of [
       "SingleInstance = true;",
-      'codeunit 51090 "VS Counter" implements "VS Intf"',
+      `codeunit ${BASE_ID + 2 + CELLS} "VS Counter" implements "VS Intf"`,
+      "procedure DropAll();",
+      "field(5; GrpFilter; Code[10]) { FieldClass = FlowFilter; }",
+      'procedure ValSees(R: Record "VS Row"): Text',
+      'procedure VarSees(var R: Record "VS Row"): Text',
+      'procedure ValStep(R: Record "VS Row"; Lo: Integer): Text',
+      "exit(ValSees(Rec));",
+      "exit(VarSees(R));",
+      "exit(Rec.GetFilter(Grp));",
+      'procedure SetInner(I: Codeunit "VS Inner")',
+      'Tmp: Record "VS Row" temporary;',
+      'Sg: Codeunit "VS Single";',
       "ClearAll();",
       "Clear(Txt);",
       'Inner: Codeunit "VS Inner";',
@@ -4987,20 +5000,29 @@ describe("PR-529: the value-semantics family", () => {
       "Intf := Cu1;",
       "Clear(Cu1);",
       "Clear(Sg1);",
-      "Clear(Tmp);",
       "Clear(Row);",
+      "Clear(Cu2);",
       "Sg1.Reset();",
       "Cu1.DropAll();",
       "Cu1.DropTxt();",
-      "J2 := J1;",
-      "J2 := J1.Clone().AsObject();",
+      "Cu2.DropAll();",
+      "Intf.DropAll();",
+      "Cu1.SetInner(I1);",
+      "Cu1.BumpSingle();",
+      "Cu1.AddTmp();",
+      "Cu1.FilterHeld();",
+      "Row2.ValSees(Row)",
+      "Row.ValSelfRec()",
+      "Row.VarLocal()",
+      "Row.RecSees()",
+      "Row.SetRange(GrpFilter, 'A');",
+      "Row.ValStep(Row, ",
       "H.ValJsonNop(J1);",
       "H.ReadOne(InS);",
       "H.WriteZ(OutS);",
       "H.LocalBump()",
       "H.GlobalBump()",
       "Row := H.Filtered(",
-      "Tmp.IsTemporary()",
     ])
       expect(text).toContain(p);
   });
@@ -5076,10 +5098,50 @@ describe("PR-529: the value-semantics family", () => {
     }
   });
 
+  // A stream is created before anything reads or writes it: an uncreated InStream is a runtime refusal that says nothing about
+  // the feature. Red: move a use of InS or OutS before its Create call.
+  const STREAMS = [
+    ["InS", "CreateInStream(InS)"],
+    ["OutS", "CreateOutStream(OutS)"],
+  ] as const;
+  const checkStreams = (cells: readonly Cell[]): number => {
+    let used = 0;
+    for (const c of cells) {
+      const stmts = [...(c.setup ?? []), c.call];
+      for (const [v, create] of STREAMS) {
+        const firstUse = stmts.findIndex((s) => new RegExp(`\\b${v}\\b`).test(s));
+        if (firstUse < 0) continue;
+        used++;
+        expect({ cell: c.method, v, creates: stmts[firstUse]?.includes(create) }).toEqual({
+          cell: c.method,
+          v,
+          creates: true,
+        });
+      }
+    }
+    return used;
+  };
+  test("no cell uses a stream before it creates it", () => {
+    expect(checkStreams(f.cells)).toBe(8);
+  });
+  test("planted copy: a read of InS before CreateInStream, and a write of OutS before CreateOutStream, are each caught", () => {
+    const at = f.cells.find((c) => c.type === "Ref" && c.method === "InRead");
+    if (!at) throw new Error("no InRead");
+    const rd = (at.setup ?? []).indexOf("H.ReadOne(InS);");
+    const early = [...(at.setup ?? [])];
+    early.splice(rd, 1);
+    early.splice(early.indexOf("Bl.Data.CreateInStream(InS);"), 0, "H.ReadOne(InS);");
+    expect(() => checkStreams([{ ...at, setup: early }])).toThrow();
+    const w = f.cells.find((c) => c.type === "Ref" && c.method === "OutWrite");
+    if (!w) throw new Error("no OutWrite");
+    const earlyW = ["H.WriteZ(OutS);", ...(w.setup ?? []).filter((s) => s !== "H.WriteZ(OutS);")];
+    expect(() => checkStreams([{ ...w, setup: earlyW }])).toThrow();
+  });
+
   // SingleInstance state outlives a test: a cell that uses it resets it first. Red: drop the Reset.
   test("a cell that uses the SingleInstance codeunit resets it first", () => {
     const users = f.cells.filter((c) => /\bSg[12]\./.test(stmts523(c)));
-    expect(users.map((c) => c.method)).toEqual(["SingleTwoVars", "ClearSingle"]);
+    expect(users.map((c) => c.method)).toEqual(["SingleTwoVars", "ClearSingle", "AllClearSingle"]);
     for (const c of users)
       expect({ cell: c.method, first: c.setup?.[0] }).toEqual({
         cell: c.method,
@@ -5093,8 +5155,14 @@ describe("PR-529: the value-semantics family", () => {
   // pair. Red: pair one of them.
   test("observed-only cells are in no contrast pair", () => {
     const observed = [
+      "Param.VarSeesFilter",
       "Param.RetFilter",
       "Param.RetNext",
+      // a by-value copy may keep the filters, a table procedure's own copy is a measurement: only Position is paired
+      ...["RecArg", "OtherArg", "SelfRec", "FlowFilter", "FgFilter", "LocalRecCall"].flatMap(
+        (n) => [`Tbl.Val${n}`, `Tbl.Var${n}`],
+      ),
+      "Tbl.ImplicitRec",
       "Assign.FilterAssign",
       "Assign.KeyAssign",
       "Assign.MarksAssign",
@@ -5107,7 +5175,11 @@ describe("PR-529: the value-semantics family", () => {
       "Cu.VarCu",
       "Cu.IntfRead",
       "Cu.DropText",
-      "Cu.HeldOwn",
+      "Cu.AllClearIntf",
+      "Cu.AllClearTemp",
+      "Cu.AllClearNestedShared",
+      "Cu.AllClearSingle",
+      "Cu.AllClearHeldFilter",
       "Ref.JsonVarAdd",
     ];
     const keys = new Set(f.cells.map((c) => `${c.type}.${c.method}`));
@@ -5155,13 +5227,20 @@ describe("PR-529: the value-semantics family", () => {
     expect(at("Cu.IntfBump").replace("Intf.Bump();\n", "")).toBe(at("Cu.IntfNoBump"));
     expect(at("Cu.ClearPlain").replace("Clear(Cu1);\n", "")).toBe(at("Cu.ClearNone"));
     expect(at("Cu.AllClear").replace("Cu1.DropAll();\n", "")).toBe(at("Cu.NoClearAll"));
-    expect(at("Clear.TempRowsClear").replace("Clear(Tmp);\n", "")).toBe(
-      at("Clear.TempRowsNoClear"),
+    expect(at("Param.ValSeesFilter").replace("Row.SetRange(Grp, 'A');\n", "")).toBe(
+      at("Param.ValSeesNoFilter"),
     );
+    expect(at("Cu.AllClearShared").replace("Cu2.DropAll();", "Clear(Cu2);")).toBe(
+      at("Cu.ClearShared"),
+    );
+    expect(at("Cu.HeldShared").replace("Cu2 := Cu1;\n", "")).toBe(at("Cu.HeldOwn"));
     expect(at("Clear.ClearMarks").replace("Clear(Row);\n", "")).toBe(at("Clear.NoClearMarks"));
     expect(at("Clear.LoadAfterClear").replace("Clear(Row);\n", "")).toBe(at("Clear.LoadNoClear"));
     expect(at("Clear.FgClear").replace("Clear(Row);\n", "")).toBe(at("Clear.FgNoClear"));
     expect(at("Ref.InRead").replace("H.ReadOne(InS);\n", "")).toBe(at("Ref.InNoRead"));
+    expect(f.contrast?.filter(([a]) => a.startsWith("Tbl."))).toEqual([
+      ["Tbl.ValPosition", "Tbl.VarPosition"],
+    ]);
     expect(at("Ref.OutWrite").replace("H.WriteZ(OutS);\n", "")).toBe(at("Ref.OutNoWrite"));
     expect(at("Ref.JsonValAdd").replace("ValJson(", "ValJsonNop(")).toBe(at("Ref.JsonNop"));
   });
