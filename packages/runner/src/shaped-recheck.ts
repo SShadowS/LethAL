@@ -1,0 +1,247 @@
+/**
+ * PR-537 (R1269 (b)): the shaped-survivor recheck, after an al-runner-v3 `auto` session's main pass (and after PR-144's
+ * withheld-kill recheck). Spec: `docs/superpowers/specs/2026-11-29-pr537-shaped-survivor-recheck.md`.
+ *
+ * Under `auto`, a test codeunit whose baseline passes under both modes stays on `test` (one codeunit run, globals
+ * kept), so a once-per-codeunit setup runs only for its first test. A mutant in that setup that only a later test
+ * would notice SURVIVES on v3, where BC's per-method path kills it (R1269, measured by PR-534). The recheck takes each
+ * `survived` row whose main-pass covering codeunits include a shaped one (`isolation-shape.ts`), and re-runs it in a
+ * nested session under isolation `method` (PR-144's runner), whose own baseline is every test of those shaped
+ * codeunits. A nested `killed` turns the row into `killed` (`mutant-shaped-rechecked`); anything else leaves it
+ * `survived`, with no event. Never a new error, never a changed kill. Nothing here touches the store.
+ */
+import { monoNow } from "./clock";
+import type { RunEvent, RunEventInput } from "./events";
+import type { TestCodeunitShape } from "./isolation-shape";
+import {
+  type NestedRecheckResult,
+  type NestedRow,
+  type RecheckIdentity,
+  type RecheckRunner,
+  type RecheckTarget,
+  codeunitOfQualified,
+  nestedSplit,
+  qualifiedKillerOf,
+  recheckSiteKey,
+} from "./withheld-recheck";
+
+export const SHAPED_RECHECK_FAILED_CODE = "shaped-recheck-failed";
+
+/** One main-pass survivor the recheck re-runs, with the shaped codeunits that made it a target. */
+export interface ShapedTarget extends RecheckTarget {
+  readonly shapedCodeunits: readonly string[];
+}
+
+/** The `survived` rows whose covering codeunits include a shaped one (by name, case-insensitive). */
+export function shapedTargetsOf(
+  events: readonly RunEvent[],
+  shaped: ReadonlyMap<string, TestCodeunitShape>,
+): ShapedTarget[] {
+  const out: ShapedTarget[] = [];
+  for (const e of events) {
+    if (e.type !== "mutant-scored" || e.verdict !== "survived") continue;
+    const cus = [...new Set(e.coveringTests.map(codeunitOfQualified))];
+    const hit = cus.filter((c) => shaped.has(c.toLowerCase()));
+    if (hit.length === 0) continue;
+    out.push({
+      mutant: e.mutant,
+      batchIndex: e.batchIndex,
+      verdict: e.verdict,
+      coveringTests: e.coveringTests,
+      shapedCodeunits: hit.sort(),
+    });
+  }
+  return out;
+}
+
+/** Every main-baseline test (`Codeunit.Method`) of the targets' shaped codeunits, each once, sorted. */
+export function shapedTestsOf(
+  events: readonly RunEvent[],
+  targets: readonly ShapedTarget[],
+): string[] {
+  const cus = new Set(targets.flatMap((t) => t.shapedCodeunits.map((c) => c.toLowerCase())));
+  const tests = new Set<string>();
+  for (const e of events) {
+    if (e.type !== "baseline-batch-finished") continue;
+    for (const v of e.verdicts)
+      if (cus.has(codeunitOfQualified(v.name).toLowerCase())) tests.add(v.name);
+  }
+  return [...tests].sort();
+}
+
+/** Whether a nested row is a kill the recheck may take: `killed`, reproduced, with one nameable killer. */
+export function shapedKillOf(row: NestedRow | undefined): { readonly killer: string } | undefined {
+  if (row === undefined || row.verdict !== "killed" || row.killReproduced === false)
+    return undefined;
+  const killer = qualifiedKillerOf(row);
+  return killer === undefined ? undefined : { killer };
+}
+
+export interface ShapedRecheckDeps {
+  readonly events: readonly RunEvent[];
+  readonly shaped: ReadonlyMap<string, TestCodeunitShape>;
+  readonly unparsed: readonly string[];
+  readonly emit: (e: RunEventInput) => void;
+  readonly main: RecheckIdentity;
+  readonly budgetSeconds: number;
+  readonly runner: RecheckRunner;
+  /** Why the recheck does not run at all (an explicit isolation, a stop): reported, nothing started. */
+  readonly skipped?: string;
+  readonly abort?: AbortSignal;
+  readonly stopSignal?: AbortSignal;
+  readonly backend: { readonly closeDaemons?: () => Promise<void> };
+}
+
+export interface ShapedRecheckSummary {
+  readonly targets: number;
+  readonly killed: number;
+}
+
+const fired = (s: AbortSignal | undefined): boolean => s?.aborted === true;
+
+/** The identity facts a nested run must share with the main pass for its kills to stand (as PR-144's rule (d)). */
+function identityMismatch(main: RecheckIdentity, nested: RecheckIdentity): string | undefined {
+  for (const k of ["binarySha256", "sourceSha256", "dependencySourceSha256"] as const) {
+    if (main[k] !== undefined && nested[k] !== main[k])
+      return `the nested run's ${k} ${nested[k] ?? "(none)"} is not the main pass's ${main[k]}`;
+  }
+  return undefined;
+}
+
+/**
+ * Runs the recheck once. A test app with no shaped codeunit: nothing, no event (the report field stays absent).
+ * Otherwise one `shaped-recheck-finished` event always, and one `mutant-shaped-rechecked` per kill.
+ */
+export async function runShapedRecheck(d: ShapedRecheckDeps): Promise<ShapedRecheckSummary> {
+  const names = [...d.shaped.values()].map((c) => c.name).sort();
+  if (names.length === 0) return { targets: 0, killed: 0 };
+  const finished = (f: {
+    targets: number;
+    killed: number;
+    baselineTests: number;
+    elapsedMs: number;
+    skipped?: string;
+  }): ShapedRecheckSummary => {
+    d.emit({
+      type: "shaped-recheck-finished",
+      shapedCodeunits: names,
+      unparsed: d.unparsed,
+      targets: f.targets,
+      killed: f.killed,
+      baselineTests: f.baselineTests,
+      elapsedMs: f.elapsedMs,
+      ...(f.skipped !== undefined ? { skipped: f.skipped } : {}),
+    });
+    return { targets: f.targets, killed: f.killed };
+  };
+  if (d.skipped !== undefined)
+    return finished({ targets: 0, killed: 0, baselineTests: 0, elapsedMs: 0, skipped: d.skipped });
+  const targets = shapedTargetsOf(d.events, d.shaped);
+  if (targets.length === 0)
+    return finished({ targets: 0, killed: 0, baselineTests: 0, elapsedMs: 0 });
+  const tests = shapedTestsOf(d.events, targets);
+  if (tests.length === 0)
+    return finished({
+      targets: targets.length,
+      killed: 0,
+      baselineTests: 0,
+      elapsedMs: 0,
+      skipped: "the main baseline holds no test of the targets' shaped codeunits",
+    });
+  const startedMs = monoNow();
+  d.emit({
+    type: "phase-entered",
+    phase: "shaped-recheck",
+    detail: `${targets.length} shaped survivor(s), ${tests.length} test(s) under method: a nested session (its own daemons, baseline and mutant phase)`,
+  });
+  let hasLeft = false;
+  const left = (phases?: NestedRecheckResult["phases"]) => {
+    if (hasLeft) return;
+    hasLeft = true;
+    d.emit({
+      type: "phase-left",
+      phase: "shaped-recheck",
+      elapsedMs: monoNow() - startedMs,
+      ...(phases !== undefined && phases.length > 0 ? { detail: nestedSplit(phases) } : {}),
+    });
+  };
+  const failed = (why: string): ShapedRecheckSummary => {
+    left();
+    d.emit({
+      type: "warning",
+      code: SHAPED_RECHECK_FAILED_CODE,
+      message: `[lethal] ${SHAPED_RECHECK_FAILED_CODE}: the shaped-survivor recheck did not finish (${why}); ${targets.length} survivor(s) stay survived (PR-537).`,
+    });
+    return finished({
+      targets: targets.length,
+      killed: 0,
+      baselineTests: tests.length,
+      elapsedMs: monoNow() - startedMs,
+      skipped: `failed: ${why}`,
+    });
+  };
+  let result: NestedRecheckResult;
+  try {
+    await d.backend.closeDaemons?.();
+    if (fired(d.stopSignal) || fired(d.abort)) return failed("a SIGTERM or SIGINT arrived");
+    const abort = d.abort;
+    const run = d.runner({
+      targets,
+      tests,
+      budgetSeconds: d.budgetSeconds,
+      ...(abort !== undefined ? { signal: abort } : {}),
+      ...(d.stopSignal !== undefined ? { stop: d.stopSignal } : {}),
+    });
+    result =
+      abort === undefined
+        ? await run
+        : await Promise.race([
+            run,
+            new Promise<never>((_, reject) => {
+              const stop = () => reject(new Error("a SIGTERM or SIGINT arrived during it"));
+              if (abort.aborted) stop();
+              else abort.addEventListener("abort", stop, { once: true });
+            }),
+          ]);
+  } catch (err) {
+    return failed(err instanceof Error ? err.message : String(err));
+  }
+  if (fired(d.stopSignal)) return failed("a SIGTERM or SIGINT stopped it");
+  const mismatch = identityMismatch(d.main, result.identity);
+  if (mismatch !== undefined) return failed(mismatch);
+  const byKey = new Map<string, NestedRow[]>();
+  for (const r of result.rows) {
+    const k = recheckSiteKey(r);
+    byKey.set(k, [...(byKey.get(k) ?? []), r]);
+  }
+  let killed = 0;
+  for (const t of targets) {
+    const found = byKey.get(recheckSiteKey(t.mutant));
+    // Exactly one match: a twin site would make "its" row a guess.
+    const row = found !== undefined && found.length === 1 ? found[0] : undefined;
+    const kill = shapedKillOf(row);
+    if (row === undefined || kill === undefined) continue;
+    killed += 1;
+    d.emit({
+      type: "mutant-shaped-rechecked",
+      mutant: t.mutant,
+      batchIndex: t.batchIndex,
+      durationMs: row.durationMs,
+      killingTest: row.killingTest ?? kill.killer,
+      ...(row.killingTestFailure !== undefined
+        ? { killingTestFailure: row.killingTestFailure }
+        : {}),
+      ...(row.killPosition !== undefined ? { killPosition: row.killPosition } : {}),
+      ...(row.reproducedFailure !== undefined ? { reproducedFailure: row.reproducedFailure } : {}),
+      coveringTests: row.coveringTests,
+      shapedCodeunits: t.shapedCodeunits,
+    });
+  }
+  left(result.phases);
+  return finished({
+    targets: targets.length,
+    killed,
+    baselineTests: result.baseline.length,
+    elapsedMs: monoNow() - startedMs,
+  });
+}

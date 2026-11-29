@@ -13,7 +13,15 @@ export const reachPruneMessage = (batch: number, entries: number, survived: numb
   `[lethal] reach pruning (PR-303), batch ${batch}: ${entries} mutant entries left out, ${survived} mutant(s) recorded pruned-survived without running`;
 const REACH_PRUNE_COUNTS = /: (\d+) mutant entries left out, (\d+) mutant\(s\) recorded/;
 
-const PHASE_ORDER = ["generate", "deploy", "baseline", "mutants", "teardown", "recheck"] as const;
+const PHASE_ORDER = [
+  "generate",
+  "deploy",
+  "baseline",
+  "mutants",
+  "teardown",
+  "recheck",
+  "shaped-recheck",
+] as const;
 const KINDS = [
   ["baseline", "baseline"],
   ["warmup", "warm-up"],

@@ -149,6 +149,7 @@
               "nondebuggable-no-coverage",
               "withheld-kills",
               "isolated-recheck-kills",
+              "shaped-recheck-kills",
               "workdate-changed",
               "survivors-beside-unrun-tests",
               "kill-ledger-off",

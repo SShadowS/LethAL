@@ -22,6 +22,7 @@ import {
   type ExcludedTestRecord,
   type NotInstrumentedFile,
   type SessionOutcome,
+  type ShapedRecheckSummary,
   type TestMethodRecord,
   mutantRef,
   withheldKillOf,
@@ -305,6 +306,8 @@ export interface FoldedReport {
   readonly permissionCanary?: PermissionCanaryResult;
   /** R896 — see `SessionReport.isolation`. */
   readonly isolation?: { readonly mode: "auto"; readonly codeunits: readonly IsolationChoiceRow[] };
+  /** PR-537 — see `SessionReport.shapedRecheck`. */
+  readonly shapedRecheck?: ShapedRecheckSummary;
 }
 
 interface BatchInvalidation {
@@ -582,6 +585,7 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
   let tierSlowdownWouldStop: TierSlowdownWouldStop | undefined;
   let permissionCanary: PermissionCanaryResult | undefined;
   let isolationRows: IsolationChoiceRow[] | undefined;
+  let shapedRecheck: ShapedRecheckSummary | undefined;
   let resumeFromRunId: number | undefined;
 
   // PR-247: `test-costs` totals per test, the scored mutants' covering/killing facts, and the session
@@ -982,6 +986,58 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
         };
         break;
       }
+      case "mutant-shaped-rechecked": {
+        // PR-537: replaces a SURVIVED row only, by (batchIndex, mutantId); any other row is a caller-contract violation.
+        const at = outcomes.findIndex(
+          (o) => o.batchIndex === e.batchIndex && o.mutant.mutantId === e.mutant.mutantId,
+        );
+        const prior = at < 0 ? undefined : outcomes[at];
+        if (prior === undefined || prior.verdict !== "survived") {
+          throw new Error(
+            `foldEvents: mutant-shaped-rechecked for ${e.mutant.mutantId} (batch ${e.batchIndex}) names no survived row of this session; refusing to replace another row (PR-537).`,
+          );
+        }
+        const {
+          cause: _cause,
+          killingTest: _killingTest,
+          killingTestFailure: _killingTestFailure,
+          killPosition: _killPosition,
+          reproducedFailure: _reproducedFailure,
+          stopEvidence: _stopEvidence,
+          killingTestRef: _killingTestRef,
+          ...rest
+        } = prior;
+        outcomes[at] = {
+          ...rest,
+          verdict: "killed",
+          durationMs: (prior.durationMs ?? 0) + e.durationMs,
+          coveringTests: e.coveringTests,
+          killingTest: e.killingTest,
+          killReproduced: true as const,
+          ...(e.killingTestFailure !== undefined
+            ? { killingTestFailure: e.killingTestFailure }
+            : {}),
+          ...(e.killPosition !== undefined ? { killPosition: e.killPosition } : {}),
+          ...(e.reproducedFailure !== undefined ? { reproducedFailure: e.reproducedFailure } : {}),
+          shapedRecheck: { shapedCodeunits: e.shapedCodeunits },
+        };
+        break;
+      }
+      case "shaped-recheck-finished": {
+        // PR-537: once per session; a second one is a caller-contract violation, never merged.
+        if (shapedRecheck !== undefined)
+          throw new Error("foldEvents: a second shaped-recheck-finished event (PR-537).");
+        shapedRecheck = {
+          shapedCodeunits: e.shapedCodeunits,
+          unparsed: e.unparsed,
+          targets: e.targets,
+          killed: e.killed,
+          baselineTests: e.baselineTests,
+          elapsedMs: e.elapsedMs,
+          ...(e.skipped !== undefined ? { skipped: e.skipped } : {}),
+        };
+        break;
+      }
       default:
         break; // unknown event type — ignored, not fatal (forward compatibility, events.ts)
     }
@@ -1215,6 +1271,7 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
     ...(isolationRows !== undefined
       ? { isolation: { mode: "auto" as const, codeunits: isolationRows } }
       : {}),
+    ...(shapedRecheck !== undefined ? { shapedRecheck } : {}),
     ...(numbering !== undefined ? { numbering } : {}),
     ...(sourceSha256 !== undefined ? { sourceSha256 } : {}),
     ...(dependencyReportSources !== undefined ? { dependencyReportSources } : {}),

@@ -63,6 +63,33 @@ export interface IsolatedRecheck {
 }
 
 /**
+ * PR-537 (R1269 (b)): on a `killed` row the shaped-survivor recheck turned from `survived`: the main pass (v3 `auto`,
+ * this codeunit on `test`) ran the codeunit's once-per-codeunit setup only for its first test; the recheck ran each of
+ * its tests alone (`method`), as BC's path does, and one killed. `shapedCodeunits`: the shaped test codeunits among the
+ * row's main-pass covering codeunits.
+ */
+export interface ShapedRecheckMark {
+  readonly shapedCodeunits: readonly string[];
+}
+
+/** PR-537: `SessionReport.shapedRecheck`, the shaped-survivor recheck's session figures. */
+export interface ShapedRecheckSummary {
+  /** The test app's shaped (A or B) test codeunits, by name. */
+  readonly shapedCodeunits: readonly string[];
+  /** Test files the shape parser could not classify (named, never read as unshaped). */
+  readonly unparsed: readonly string[];
+  /** Main-pass survivors with a shaped covering codeunit. */
+  readonly targets: number;
+  /** Of those, killed by the recheck. */
+  readonly killed: number;
+  /** The recheck's own `method` baseline: the targets' shaped codeunits' tests. */
+  readonly baselineTests: number;
+  readonly elapsedMs: number;
+  /** Why it did not run (an explicit isolation, a stop, a failure); absent when it ran or had no target. */
+  readonly skipped?: string;
+}
+
+/**
  * Internal accumulation record produced while `runSession` walks batches and
  * mutants. `buildReport` folds a list of these into the public `SessionReport`.
  */
@@ -109,6 +136,8 @@ export interface SessionOutcome {
   readonly cause?: MutantErrorCause;
   /** PR-144: set by a `mutant-rechecked` event that recovered this row. See `IsolatedRecheck`. */
   readonly isolatedRecheck?: IsolatedRecheck;
+  /** PR-537: set by a `mutant-shaped-rechecked` event that killed this former survivor. See `ShapedRecheckMark`. */
+  readonly shapedRecheck?: ShapedRecheckMark;
   /**
    * Summed duration of the test runs this mutant was scored by, in ms — the same value
    * `record()` already persists to `mutants.duration_ms`. 0 for a mutant nothing ran against
@@ -293,6 +322,8 @@ export type Caveat =
   | "withheld-kills"
   // PR-144: the recheck recovered at least one withheld kill.
   | "isolated-recheck-kills"
+  // PR-537: the shaped-survivor recheck turned at least one survivor into a kill.
+  | "shaped-recheck-kills"
   // R1131: at least one row was not scored because its start WorkDate moved from the batch's baseline.
   | "workdate-changed"
   // PR-381 (R1197), PR-387: survivors in an al-runner-v3 or bcdev run with tests not run at baseline.
@@ -828,6 +859,20 @@ export const CAVEAT_INTERPRETATIONS: Record<Caveat, Interpretation> = {
       "Not a wrong verdict, and not a claim that BC would kill each one: no kill in this report has been run on BC. " +
       "Not a change to any kill or survivor the main pass scored.",
     basis: "R1108",
+  },
+  "shaped-recheck-kills": {
+    meaning:
+      "At least one `killed` mutant was a `survived` row of the main pass that the shaped-survivor recheck killed " +
+      '(PR-537, R1269; on by default for `alRunnerV3.isolation: "auto"`). A covering test codeunit of the row keeps state ' +
+      "across its tests (an Initialize guard, or a global written in one procedure and read in another), and `auto` kept " +
+      "it on `test`, where the codeunit's setup runs only for its first test. The recheck ran that codeunit's tests one " +
+      "per session (`method`), as BC's path does, and a test killed it; the kill was confirmed unmutated and reproduced in " +
+      "that session. Each such mutant carries `shapedRecheck`, and `SessionReport.shapedRecheck` counts them. " +
+      "Measured on the invented Initialize pair: v3 `test` and `auto` survived 4 of 4, v3 `method` and BC killed 4 of 4.",
+    entailedNegative:
+      "Not a kill without a run: each was killed under the mutant in its own session. Not a change to any kill the main " +
+      "pass scored, and never a survivor turned into an error: a recheck that does not kill leaves `survived`.",
+    basis: "R1269",
   },
   "workdate-changed": {
     meaning:
@@ -2523,6 +2568,11 @@ export interface SessionReport {
     readonly mode: "auto";
     readonly codeunits: readonly IsolationChoiceRow[];
   };
+  /**
+   * PR-537 (R1269 (b)): al-runner v3 only, present when the test app holds a shaped test codeunit (or an explicit
+   * isolation skipped the recheck: `skipped`). Absent on every other run and on reports from before PR-537.
+   */
+  readonly shapedRecheck?: ShapedRecheckSummary;
 }
 
 /**
@@ -2711,6 +2761,11 @@ export interface MutantOutcome {
    * `isolated-recheck-kills`). Not measured against BC. Absent on every other row.
    */
   readonly isolatedRecheck?: IsolatedRecheck;
+  /**
+   * PR-537: present on a `killed` row that the shaped-survivor recheck turned from `survived` (caveat
+   * `shaped-recheck-kills`). Absent on every other row.
+   */
+  readonly shapedRecheck?: ShapedRecheckMark;
   /**
    * R72: a syntactic property of this mutant's SITE saying the platform is known to refuse the
    * mutated program here, so a kill can be BC rather than an assertion. Carried verbatim from
@@ -3450,6 +3505,7 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
       ...(o.cause !== undefined ? { cause: o.cause } : {}),
       ...(wk !== undefined ? { withheldKill: wk } : {}),
       ...(o.isolatedRecheck !== undefined ? { isolatedRecheck: o.isolatedRecheck } : {}),
+      ...(o.shapedRecheck !== undefined ? { shapedRecheck: o.shapedRecheck } : {}),
       // R72: a SITE property, so it comes off the manifest entry and never off the outcome — it is
       // true of this mutant whatever happened when it ran.
       ...(o.mutant.platformKillMechanism !== undefined
@@ -3648,6 +3704,8 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
   if (mutants.some((m) => m.withheldKill !== undefined)) caveats.push("withheld-kills");
   // PR-144 - see CAVEAT_INTERPRETATIONS["isolated-recheck-kills"].
   if (mutants.some((m) => m.isolatedRecheck !== undefined)) caveats.push("isolated-recheck-kills");
+  // PR-537 - see CAVEAT_INTERPRETATIONS["shaped-recheck-kills"].
+  if (mutants.some((m) => m.shapedRecheck !== undefined)) caveats.push("shaped-recheck-kills");
   // R1131 - see CAVEAT_INTERPRETATIONS["workdate-changed"]; the count is in the banner's error breakdown.
   if (mutants.some((m) => m.cause === "workdate-changed")) caveats.push("workdate-changed");
   // R221: `--exclude` narrows the measured scope exactly as `--only` does, so it raises the same
@@ -4201,6 +4259,7 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
     ...(daemonCloses !== undefined ? { v3DaemonCloses: daemonCloses } : {}),
     ...(input.permissionCanary !== undefined ? { permissionCanary: input.permissionCanary } : {}),
     ...(input.isolation !== undefined ? { isolation: input.isolation } : {}),
+    ...(input.shapedRecheck !== undefined ? { shapedRecheck: input.shapedRecheck } : {}),
   };
 }
 
@@ -5005,6 +5064,15 @@ export function renderConsole(r: SessionReport): string {
     const switched = r.isolation.codeunits.filter((c) => c.chosen === "method").length;
     lines.push(
       `isolation: ${switched} codeunit(s) switched to method, ${r.isolation.codeunits.length - switched} stayed on test (see report)`,
+    );
+  }
+  // PR-537: the shaped-survivor recheck, next to the isolation choice it completes.
+  if (r.shapedRecheck !== undefined) {
+    const s = r.shapedRecheck;
+    lines.push(
+      s.skipped !== undefined
+        ? `shaped-survivor recheck: not run (${s.skipped}); ${s.shapedCodeunits.length} shaped test codeunit(s)`
+        : `shaped-survivor recheck: ${s.killed} of ${s.targets} shaped survivor(s) killed under method (${s.baselineTests} test(s), ${(s.elapsedMs / 1000).toFixed(1)} s); ${s.shapedCodeunits.length} shaped test codeunit(s)${s.unparsed.length > 0 ? `, ${s.unparsed.length} test file(s) not classified` : ""}`,
     );
   }
   // R26: the permission canary is announced once, right after the lease is acquired and before
