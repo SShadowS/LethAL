@@ -13,6 +13,7 @@ import {
 import {
   KEEP_SELECTIONS,
   type KeepSelection,
+  checkKeepAppsCompile,
   resolveSelections,
   writeKeepApps,
 } from "./pr363-legc-keep-apps";
@@ -35,7 +36,8 @@ const FULL_APP_SHA256: Readonly<Record<string, string>> = {
   "record-filters": "69fad4adff9a0a49cf54366a2d5a64c48918ca090fddd36801616a79070511dd",
   "dates-formulas": "6a65cf96715c3d02047a59d8925690fb35b10d706f19b3ff80289a8d15b9c107",
   "json-text": "0649a0922166627e88adc80ce2e70c32559e55ef02443ae9440b4af0890153eb",
-  "t10-refusals": "4abcc4bd8b51546a67c4dc1b4d65a3840170b6db0ac55af69ab9d14dc03da30a",
+  // PR-516 (R1251): moved on purpose (was 4abcc4bd8b51…): the Page.Run RecordRef cell goes through a Variant, as BC's alc accepts
+  "t10-refusals": "d894936781e223c25c6b3a1fcb5c17a0cc36dcf840378cb2be4ac596459334ab",
   "t12-refusals": "f8e1ace355f5b4e5df749d8a121616203843d4a795ec19e134656b0d4bc7230a",
   "x2-refusals": "91c55ee57dbe697a80591963d8022726e9fe23ce8aafd96f189bb85100c483b9",
   "x3-refusals": "0ef4566f0993242f904d4bf385ef39dc917ae0fa6c41ea369d4a00afa903888c",
@@ -95,11 +97,11 @@ describe("PR-363: emitApp's subset option", () => {
 
 describe("PR-363: the generator", () => {
   // Red: delete a cell from a family, or edit a selection's state: the selector throws by name.
-  test("every one of the 51 selections names exactly one existing cell; 11 families", () => {
-    expect(KEEP_SELECTIONS).toHaveLength(V3_KEEP_CASES); // 51: the contract checks the manifest against this count
+  test("every one of the 49 selections names exactly one existing cell; 11 families", () => {
+    expect(KEEP_SELECTIONS).toHaveLength(V3_KEEP_CASES); // 49: the contract checks the manifest against this count
     const byFamily = resolveSelections();
     expect(byFamily.size).toBe(V3_KEEP_APP_FAMILIES);
-    expect([...byFamily.values()].reduce((n, v) => n + v.length, 0)).toBe(51);
+    expect([...byFamily.values()].reduce((n, v) => n + v.length, 0)).toBe(49);
   });
 
   test("a missing cell, a missing family and a doubly chosen cell each throw by name", () => {
@@ -123,7 +125,7 @@ describe("PR-363: the generator", () => {
     try {
       const manifest = writeKeepApps(out);
       expect(manifest).toHaveLength(V3_KEEP_APP_FAMILIES);
-      expect(manifest.reduce((n, m) => n + m.cases.length, 0)).toBe(51);
+      expect(manifest.reduce((n, m) => n + m.cases.length, 0)).toBe(49);
       const ids = new Set<string>();
       for (const m of manifest) {
         const al = readFileSync(join(m.dir, "src", "Cells.al"), "utf8");
@@ -147,6 +149,45 @@ describe("PR-363: the generator", () => {
     } finally {
       rmSync(out, { recursive: true, force: true });
     }
+  });
+});
+
+describe("PR-516 (R1251): the keep apps are AL that BC's alc accepts", () => {
+  const manifest = [
+    { family: "fam-a", dir: "/x/fam-a", cases: [] },
+    { family: "fam-b", dir: "/x/fam-b", cases: [] },
+    { family: "fam-c", dir: "/x/fam-c", cases: [] },
+  ];
+
+  // Red: make checkKeepAppsCompile ignore the compiler's errors, or stop at the first family it refuses.
+  test("a family alc refuses throws, naming every such family and its errors", () => {
+    const seen: string[] = [];
+    const compile = (dir: string) => {
+      seen.push(dir);
+      return dir.endsWith("fam-b") ? [] : [`${dir.slice(-5)}.al(1,1): error AL0133: x`];
+    };
+    expect(() => checkKeepAppsCompile(manifest, compile)).toThrow(
+      "2 keep app(s) are AL that BC's alc refuses (R1251): fam-a: fam-a.al(1,1): error AL0133: x; fam-c: fam-c.al(1,1): error AL0133: x",
+    );
+    expect(seen).toEqual(["/x/fam-a", "/x/fam-b", "/x/fam-c"]);
+  });
+
+  test("every family compiling clean passes", () => {
+    expect(() => checkKeepAppsCompile(manifest, () => [])).not.toThrow();
+  });
+
+  // Red: restore the old cell text `Page.Run(Page::"T10 Page", RR);` (AL0133 on BC 28/29, AL0666 on 27).
+  test("the page-run-recordref cell passes the RecordRef through a Variant", () => {
+    const al = emitApp(FAMILIES["t10-refusals"] ?? ({} as never))["src/Cells.al"] ?? "";
+    expect(al).toContain('V := RR;\n        Page.Run(Page::"T10 Page", V);');
+    expect(al).not.toContain('Page.Run(Page::"T10 Page", RR)');
+  });
+
+  // Red: re-add either retired selection: its only cells are AL that alc refuses (AL0192, AL0133).
+  test("the two entries no valid AL reaches are not selected", () => {
+    const entries = KEEP_SELECTIONS.map(([e]) => e);
+    expect(entries).not.toContain("keyref-method-never-assigned");
+    expect(entries).not.toContain("xmldocument-readfrom-not-instream");
   });
 });
 
@@ -211,6 +252,8 @@ const UNJUDGED: ReadonlyMap<string, string> = new Map([
      httpclient-relative-path evaluate-boolean-global-language-1044
      run-request-page-parameters-no-xml-declaration`,
   ),
+  // PR-516 (R1251): only AL that BC's alc refuses reaches these refusals (AL0192, AL0133), so no keep app may hold one
+  ...word("no-valid-al-cell", "keyref-method-never-assigned xmldocument-readfrom-not-instream"),
 ]);
 
 describe("PR-363: every keep entry is judged by a case or pinned with its reason", () => {
@@ -219,16 +262,16 @@ describe("PR-363: every keep entry is judged by a case or pinned with its reason
   const fresh = new Set(KEEP_SELECTIONS.map(([e]) => e));
 
   // Red: add a key to V3_SERVE_SAFE_REFUSALS (or drop a name from UNJUDGED): the three sets no longer cover it.
-  test("SERVE_CASES, the 51 new cases and the pinned map are exactly the keep list, with no overlap", () => {
+  test("SERVE_CASES, the 49 new cases and the pinned map are exactly the keep list, with no overlap", () => {
     const pinned = new Set(UNJUDGED.keys());
     // a name listed twice would collapse in the Map and fall short; PR-365 added 3 RelationFieldNo rows (BaseApp tables);
     // PR-411 the 4 R1205 rows (2 placeholder Pdf reads of BaseApp reports, Evaluate, RunRequestPage); PR-431 removed
-    // PR-408's 2 edge rewordings and PR-419's '1=18' one (now judged by edge-refusals' 4 cases)
-    expect(UNJUDGED.size).toBe(76);
+    // PR-408's 2 edge rewordings and PR-419's '1=18' one (now judged by edge-refusals' 4 cases); PR-516 moved 2 retired cases here
+    expect(UNJUDGED.size).toBe(78);
     for (const e of fresh) expect(old.has(e)).toBe(false);
     for (const e of pinned) expect(old.has(e) || fresh.has(e)).toBe(false);
     expect([...old, ...fresh, ...pinned].sort()).toEqual([...all].sort());
-    expect(new Set(KEEP_SELECTIONS.map((s) => s[0])).size).toBe(51);
+    expect(new Set(KEEP_SELECTIONS.map((s) => s[0])).size).toBe(49);
   });
 
   test("the reasons are exactly the spec's categories", () => {
@@ -238,6 +281,7 @@ describe("PR-363: every keep entry is judged by a case or pinned with its reason
         "needs-dependency-or-baseapp",
         "needs-no-client",
         "no-family-cell-yet",
+        "no-valid-al-cell",
         "old-wording-no-cell",
         "r1153-not-kept-today",
         "serve-text-unkept",

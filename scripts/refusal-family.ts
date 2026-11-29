@@ -2185,8 +2185,11 @@ dotnet
     t9("FieldRef", "Value", "never assigned", "FR.Value := 1;", { vars: ["FR: FieldRef;"] }),
     t9("KeyRef", "FieldCount", "never assigned", "KR.FieldCount();", { vars: ["KR: KeyRef;"] }),
     t9("KeyRef", "FieldIndex", "never assigned", "KR.FieldIndex(1);", { vars: ["KR: KeyRef;"] }),
-    t9("Page", "Run", "RecordRef", 'Page.Run(Page::"T10 Page", RR);', {
-      vars: ["RR: RecordRef;"],
+    // PR-516 (R1251): through a Variant, since BC's alc refuses a RecordRef argument (AL0133) and al-runner does too from
+    // bea6186ff; an UNOPENED RecordRef in the Variant keeps the same refusal (an opened one reaches the page instead)
+    t9("Page", "Run", "RecordRef", 'Page.Run(Page::"T10 Page", V);', {
+      vars: ["RR: RecordRef;", "V: Variant;"],
+      setup: ["V := RR;"],
     }),
     t9("Page", "Run", "unassigned Variant", 'Page.Run(Page::"T10 Page", V);', {
       vars: ["V: Variant;"],
