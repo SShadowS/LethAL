@@ -1,5 +1,5 @@
 // R586 T19 (plan r2 §12, r3 F6, r4 I-3): the v3 update gate with fakes, every outcome both ways.
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import {
@@ -37,6 +37,7 @@ import {
   type PublishResult,
   ROOT,
   ReaderTestsRedError,
+  V3_GATE_INPUT_FILES,
   type UpdateDeps,
   type UpdateHandlers,
   V3_CDO_DEFAULT,
@@ -51,6 +52,7 @@ import {
   edgeOnce,
   edgeRejudge,
   expectedSha,
+  gateInputsMovedIn,
   gateOne,
   isUnderRoot,
   mainOnce,
@@ -67,6 +69,7 @@ import {
   realDeps,
   refreshRows,
   runToLog,
+  staleCause,
   updateExitCode,
   updateOnce,
 } from "./al-runner-v3-update";
@@ -129,7 +132,8 @@ function fake(o: {
   order?: CommitOrder;
   orderThrows?: boolean;
   noPinFromAt?: string[];
-  pinsMovedAt?: string[];
+  /** R1258: per LethAL commit, the gate-input files that differ from HEAD (absent: none moved). */
+  inputsMovedAt?: Readonly<Record<string, readonly string[]>>;
   pinDigest?: string;
   listed?: readonly GatedBuildEntry[];
   publish?: (e: readonly GatedBuildEntry[]) => Promise<PublishResult>;
@@ -253,7 +257,7 @@ function fake(o: {
       if (o.throwText !== undefined) throw new Error(o.throwText);
     },
     pinFromAt: async (c) => !(o.noPinFromAt ?? []).includes(c),
-    pinsMovedSince: async (c) => (o.pinsMovedAt ?? []).includes(c),
+    gateInputsMovedSince: async (c) => o.inputsMovedAt?.[c] ?? [],
     commitOrder: async () => {
       if (o.orderThrows === true) throw new Error("compare failed");
       return o.order ?? "ahead";
@@ -1735,6 +1739,24 @@ linuxOnly("R777: .gated's commit predates a leg", () => {
     );
   });
 
+  // R1258 (PR-518), PR-516's case. Red: drop the gateInputsMovedSince line from missingLegsOf.
+  test("R1258 alpha: a keep-apps change since .gated re-gates current at the script's commit, the file named", async () => {
+    await setup();
+    const { deps, seen } = fake({
+      inputsMovedAt: { [GATED_COMMIT]: ["scripts/pr363-legc-keep-apps.ts"] },
+      realSha: true,
+      outcome: "pass",
+      tags: ["v3.0.0-alpha.4"],
+    });
+    expect(await updateOnce(deps)).toEqual(["pass"]);
+    expect(seen.gates).toEqual([FIXED_COMMIT, FIXED_COMMIT]);
+    expect(seen.envs[0]?.LETHAL_ALRUNNER_V3_CANDIDATE).toBeUndefined();
+    expect(await gatedCommit()).toBe(FIXED_COMMIT);
+    expect(seen.logs.join("\n")).toContain(
+      `alpha: stale-gated: .gated's lethalCommit ${GATED_COMMIT} predates a change to the gate's own input(s) scripts/pr363-legc-keep-apps.ts; re-gating current at ${FIXED_COMMIT} first`,
+    );
+  });
+
   test("alpha: a failing re-gate leaves current; the candidate is still judged at the script's commit", async () => {
     await setup();
     const a = fake({ legsByCommit: STALE, realSha: true, seq: ["gate-fail", "gate-fail"] });
@@ -2102,7 +2124,7 @@ linuxOnly("R814: the two tracks", () => {
     await setupPinned();
     const { deps, seen } = edgeOf({
       ...pinnedPass,
-      pinsMovedAt: [GATED_COMMIT],
+      inputsMovedAt: { [GATED_COMMIT]: ["packages/runner/src/al-runner-v3-pins.ts"] },
       realSha: true,
     });
     expect(await edgeOnce(deps)).toBe("pass");
@@ -4235,5 +4257,80 @@ linuxOnly("PR-226: privateGateOnce", () => {
     expect(existsSync(join(priv, "regate"))).toBe(false);
     // The lock was released on the refusal.
     expect(existsSync(join(priv, ".gate.lock"))).toBe(false);
+  });
+
+  // R1258 (PR-518), PR-515's case. Red: drop the gateInputsMovedSince line from missingLegsOf.
+  test("R1258: a keep rule changed since .gated: the candidate is judged at the script's commit, the file named", async () => {
+    const w = await world({
+      inputsMovedAt: { [GATED_COMMIT]: ["packages/runner/src/al-runner-server.ts"] },
+    });
+    const r = await w.run();
+    expect(r.outcome).toBe("pass");
+    expect(w.seen.gates).toEqual([FIXED_COMMIT]);
+    expect(w.seen.logs.join("\n")).toContain(
+      `private: .gated's lethalCommit ${GATED_COMMIT} predates a change to the gate's own input(s) packages/runner/src/al-runner-server.ts; the candidate is judged at ${FIXED_COMMIT}`,
+    );
+  });
+
+  // R1258, the other direction. Red: make gateInputsMovedSince report a file for every commit.
+  test("R1258: nothing moved: the candidate is judged at .gated's commit", async () => {
+    const w = await world({});
+    expect((await w.run()).outcome).toBe("pass");
+    expect(w.seen.gates).toEqual([GATED_COMMIT]);
+  });
+});
+
+describe("R1258: the gate's own input files (PR-518)", () => {
+  test("every listed file exists in this checkout, the itest and the keep list among them", () => {
+    const repo = dirname(import.meta.dir);
+    for (const f of V3_GATE_INPUT_FILES) expect(existsSync(join(repo, f))).toBe(true);
+    expect(V3_GATE_INPUT_FILES).toContain("packages/runner/itest/al-runner-v3.itest.ts");
+    expect(V3_GATE_INPUT_FILES).toContain("packages/runner/src/al-runner-v3-contract.ts");
+  });
+
+  test("staleCause names missing legs as before, and moved files apart", () => {
+    expect(staleCause("abc", ["O1", "N1S"])).toBe(
+      ".gated's lethalCommit abc predates leg(s) O1,N1S of V3_GATE_LEGS",
+    );
+    expect(staleCause("abc", ["O1", "changed since: scripts/refusal-family.ts"])).toBe(
+      ".gated's lethalCommit abc predates leg(s) O1 of V3_GATE_LEGS and a change to the gate's own input(s) scripts/refusal-family.ts",
+    );
+  });
+
+  // A real git history in a scratch repo: never the checkout's own.
+  linuxOnly("gateInputsMovedIn, against real git", () => {
+    let repo = "";
+    const git = async (...a: string[]) => runToLog(["git", "-C", repo, ...a]);
+    const commitFile = async (path: string, text: string) => {
+      await mkdir(dirname(join(repo, path)), { recursive: true });
+      await writeFile(join(repo, path), text);
+      await git("add", "-A");
+      await git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", path);
+      return (await git("rev-parse", "HEAD")).trim();
+    };
+    beforeEach(async () => {
+      repo = await mkdtemp(join(tmpdir(), "r1258-"));
+      await git("init", "-q");
+    });
+    afterEach(async () => {
+      await rm(repo, { recursive: true, force: true });
+    });
+
+    // Red: drop a file from V3_GATE_INPUT_FILES, or filter the output to nothing.
+    test("a keep-apps change after the gated commit is named; an unlisted file is not", async () => {
+      const gated = await commitFile("scripts/pr363-legc-keep-apps.ts", "v1\n");
+      await commitFile("README.md", "unrelated\n");
+      expect(await gateInputsMovedIn(repo, gated)).toEqual([]);
+      await commitFile("scripts/pr363-legc-keep-apps.ts", "v2\n");
+      expect(await gateInputsMovedIn(repo, gated)).toEqual(["scripts/pr363-legc-keep-apps.ts"]);
+    });
+
+    // Red: catch git's failure and return []. Unknown is not "unchanged".
+    test("an unknown commit throws by name, never reads as nothing moved", async () => {
+      await commitFile("README.md", "x\n");
+      await expect(gateInputsMovedIn(repo, "0".repeat(40))).rejects.toThrow(
+        /git .*diff --name-only/,
+      );
+    });
   });
 });
