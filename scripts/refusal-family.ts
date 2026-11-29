@@ -16837,6 +16837,8 @@ export function parseBcTsv(text: string): Map<number, BcRow> {
  * unknown method or status throw (never last-wins, never dropped). Tabs and line breaks in a message become single spaces.
  */
 export const CODEUNIT_FAILED = "codeunit failed: ";
+/** PR-530: the method name BC's test run gives a test codeunit's OnRun trigger (measured on bc1). */
+export const ON_RUN_ROW = "OnRun";
 export function bcResultToTsv(json: string, family?: Family): string {
   const parsed = JSON.parse(json) as {
     results?: {
@@ -16860,8 +16862,17 @@ export function bcResultToTsv(json: string, family?: Family): string {
     // BC emits one failed copy row per failed method, so the first failed row is the one kept (a second is not an error)
     const failed = rs.find((r) => r.method === "" && r.status === "failed");
     if (failed === undefined) continue;
-    // a copy row beside real (passed or failed) method rows is skipped; only a codeunit with no method that ran is an OnRun failure
-    if (!rs.every((r) => r.method === "" || r.status === "skipped" || r.status === "notExecuted"))
+    // a copy row beside real (passed or failed) method rows is skipped; only a codeunit with no method that ran is an OnRun failure.
+    // Measured on bc1 (PR-530): BC reports the OnRun trigger as its own `OnRun` row, and a failed OnRun leaves no test rows.
+    if (
+      !rs.every(
+        (r) =>
+          r.method === "" ||
+          r.method === ON_RUN_ROW ||
+          r.status === "skipped" ||
+          r.status === "notExecuted",
+      )
+    )
       continue;
     if (family === undefined)
       throw new Error(
@@ -16891,6 +16902,18 @@ export function bcResultToTsv(json: string, family?: Family): string {
   }
   for (const r of parsed.results) {
     if (r.method === "" || codeunitFailed.has(r.codeunitId)) continue;
+    if (r.method === ON_RUN_ROW) {
+      const cell = family?.cells[r.codeunitId - BASE_ID - 1];
+      if (family !== undefined && cell?.onRun === undefined)
+        throw new Error(
+          `refusal-family: codeunit ${r.codeunitId} has an OnRun row, and its cell has no OnRun`,
+        );
+      // a passed OnRun is not a test; a failed one beside test rows is a shape not yet seen
+      if (r.status === "passed") continue;
+      throw new Error(
+        `refusal-family: codeunit ${r.codeunitId}'s OnRun ${r.status} beside test rows that ran`,
+      );
+    }
     if (r.method !== "Cell" && r.method !== SET_TEST && r.method !== READ_TEST)
       throw new Error(`refusal-family: unknown test method ${r.codeunitId}.${r.method}`);
     const id = r.method === "Cell" ? String(r.codeunitId) : `${r.codeunitId}.${r.method}`;

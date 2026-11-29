@@ -29,6 +29,7 @@ import {
   LANGUAGE_REGION,
   NO_CLIENT,
   NUMBERS_TEXT,
+  ON_RUN_ROW,
   type Outcome,
   PERMISSION_DENIAL,
   PLATFORM_TABLE_READ,
@@ -5544,6 +5545,36 @@ describe("PR-530: the generator changes", () => {
       expect(() => bcResultToTsv(json([row(51001, "Cell", "skipped")]), f)).toThrow(
         'status "skipped"',
       );
+    });
+
+    // The shape bc1 gave (PR-530): an `OnRun` row beside the codeunit row. Red: count the OnRun row as a test row (the failure
+    // is never recognised), skip a failed OnRun beside test rows, or accept an OnRun row on a cell without OnRun.
+    test("BC's own OnRun row: failed with no test rows is the codeunit failure, passed is skipped, anything else refuses", () => {
+      expect(
+        bcResultToTsv(
+          json([row(51001, ON_RUN_ROW, "failed", "boom"), row(51001, "", "failed", "boom")]),
+          f,
+        ),
+      ).toBe(`51001\tfail\t${CODEUNIT_FAILED}boom\n`);
+      expect(
+        bcResultToTsv(
+          json([
+            row(51001, ON_RUN_ROW, "passed"),
+            row(51001, "Cell", "failed", "V:[7]"),
+            row(51001, "", "failed", "V:[7]"),
+          ]),
+          f,
+        ),
+      ).toBe("51001\tfail\tV:[7]\n");
+      expect(() =>
+        bcResultToTsv(
+          json([row(51001, ON_RUN_ROW, "failed", "boom"), row(51001, "Cell", "passed")]),
+          f,
+        ),
+      ).toThrow("codeunit 51001's OnRun failed beside test rows that ran");
+      expect(() =>
+        bcResultToTsv(json([row(51003, ON_RUN_ROW, "passed"), row(51003, "Cell", "passed")]), f),
+      ).toThrow("codeunit 51003 has an OnRun row, and its cell has no OnRun");
     });
 
     // Red: throw on the second failed copy row, or let the last one win. BC emits one failed copy row per failed method, so
