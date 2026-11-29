@@ -4420,7 +4420,10 @@ describe("R1258: the gate's own input files (PR-518)", () => {
       expect(hits.length).toBeGreaterThan(0);
       for (const h of hits) expect(existsSync(join(repo, h))).toBe(true);
     }
-    const v3 = [...new Bun.Glob("packages/runner/itest/al-runner-v3*").scanSync({ cwd: repo })];
+    // Bun.Glob answers with the platform's separator (backslashes on Windows CI); git's pathspecs use "/".
+    const v3 = [...new Bun.Glob("packages/runner/itest/al-runner-v3*").scanSync({ cwd: repo })].map(
+      (p) => p.replaceAll("\\", "/"),
+    );
     expect(v3).toContain("packages/runner/itest/al-runner-v3.itest.ts");
     expect(v3).toContain("packages/runner/itest/al-runner-v3-gate.ts");
     expect(v3).toContain("packages/runner/itest/al-runner-v3.tables.baseline.json");
