@@ -30,7 +30,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 Priority is deliberately not a column: the `order` field sets the ordering inside each section, and
 that ordering is the priority.
 
-**77 of 1224 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
+**78 of 1225 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
 
 ---
 
@@ -1269,6 +1269,7 @@ that ordering is the priority.
 - **R1259** · heavy-slot's FIFO queue lets a job that cannot fit under the held slots' declared peaks block every smaller job behind it: PR-520's 22 GiB job held the head for about 90 minutes while 3 GiB builds waited · [R1259.md](docs/roadmap/R1259.md) · done (112fc0e66)
 - **R1260** · Query objects and report data items, measured as two generated BC differentials (PR-523): 84 of 92 cells equal; one al-runner refusal already filed (#7827); the report Xml data set's 32-character gap is culture-formatted DateAndTime (Linux BC), environment fields and the family's own app name: nothing to file · [R1260.md](docs/roadmap/R1260.md) · open — measured 2026-11-29 (PR-523); trigger: the follow-up cells below…
 - **R1261** · Events and binding, interfaces and collections, measured as two generated BC differentials (PR-524): 115 of 115 cells equal, no contrast pair vacuous; nothing to file; one cell agrees on both runtimes but is unexplained (a second Insert(true) of a seeded key does not error) · [R1261.md](docs/roadmap/R1261.md) · open — measured 2026-11-29 (PR-524); trigger: the follow-ups below
+- **R1262** · Transactions and rollback, measured as a generated BC differential (PR-526): 56 of 58 cells equal; one al-runner refusal filed (#9685: Format of ReadIsolation after IsolationLevel::ReadUncommitted); a duplicate Insert whose result is unused raises only when the table is read again, on BC and al-runner alike · [R1262.md](docs/roadmap/R1262.md) · open — measured 2026-11-29 (PR-526); trigger: #9685's fix (re-run the cell), and the follow-ups below
 
 ---
 
