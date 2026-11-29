@@ -382,3 +382,16 @@ Overrides the text above where it differs.
    the target's id ranges. A run that reached only a test-app page is `client-coverage-empty`.
 7. **Still to measure live:** whether page 130455's repeater is filled with the suite's lines before the codeunit range
    is set. If it is empty then, item 4 refuses every first op, and the safeguard must be re-designed before submit.
+   **Measured 2026-11-29: filled** (the initfix coverage-on run's first op passed the safeguard; PR-511
+   `measurements.md` §"Live legs").
+8. **Table 2's pre-commitment (section 3 item 2), fixed before the coverage-on run.** Against `itest/tables.baseline.json`,
+   per key: verdict, killing test and `coverageFiltered` equal, the headless `no-coverage` mutants INCLUDED (held to
+   `no-coverage`), except 16 per-key client answers in `/coord/handoff/PR-511/live/table2/client-overrides.precommit.json`
+   (sha256 `bcda8471ed40ea39e08f334f853e7fe6b7601fc78feaf9c81030ed2845250796`):
+   - 479a's 12 (amendment 7 of the 479a spec, sha256 `7b898b1b…`), unchanged: a coverage-on mutant runs the same whole
+     codeunit as a coverage-off one;
+   - 4 new: `Data Value Source.GetValue` (2) and `Data Value Card.OnAction` (2), headless `no-coverage`, client
+     `survived`. They are reached only by the TestPage test `PageActionComputesNonZero`, which headless refuses (measured
+     client rows: codeunit 79308 lines 26-30, page 79323 lines 46-50), and they survived in 479a's coverage-off proof.
+   - So the TestPage-only KILL count of section 3 item 2 is 0 (479a's coverage-off proof met every key). The other 21
+     headless `no-coverage` mutants stay `no-coverage`. Any other difference is a BLOCK. Join: PR-511 `live/join511.ts`.
