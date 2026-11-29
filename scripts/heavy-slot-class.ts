@@ -276,3 +276,53 @@ export function memoryVerdict(
   }
   return { refuse: true, message: `${head} REFUSED (${why} > ${f(max)})` };
 }
+
+/** One held slot as `passVerdict` sees it: its declared peak, its fresh measured RSS, and whether it is a passer. */
+export interface PassSlot {
+  readonly declaredGiB: number;
+  readonly rssGiB: number | undefined;
+  /** Admitted after the head starved (its class file is younger than the starvation). */
+  readonly passer: boolean;
+}
+
+/**
+ * R1259 (PR-522): may a job pass a STARVED queue head (R991)? Only when it cannot delay it, so the head fits once the
+ * slots held before it starved end, under BOTH of the head's own checks:
+ *   - declared: the passers' FULL declared peaks + this job + the head + the reserve <= max;
+ *   - in use: the memory used outside every held slot (used now minus every held slot's fresh RSS, never below 0), plus
+ *     the passers' full declared peaks, plus this job, plus the head, plus the reserve <= max.
+ * Passers count at their full declared peak, never the 0.8 discount, because they may still grow to it. Unknown is not
+ * no: no `memory.max`, a head peak that cannot be read (an old script's empty ticket), or a held slot with no fresh RSS
+ * reading refuses every pass.
+ */
+export function passVerdict(
+  sample: { readonly usedBytes: number; readonly maxBytes?: number } | undefined,
+  held: readonly PassSlot[],
+  peakGiB: number,
+  headPeakGiB: number | undefined,
+  headTicket: string,
+  reserveGiB: number = MEMORY_RESERVE_GIB,
+): { readonly refuse: boolean; readonly message: string } {
+  const no = (why: string) => ({
+    refuse: true,
+    message: `pass: ${why} -> not passing the starved head (ticket ${headTicket})`,
+  });
+  if (sample?.maxBytes === undefined) return no("no memory.max to read");
+  if (headPeakGiB === undefined || !(headPeakGiB > 0)) return no("the head's peak cannot be read");
+  if (held.some((s) => s.rssGiB === undefined))
+    return no(
+      "a held slot has no fresh RSS reading, so the memory used outside the slots is unknown",
+    );
+  const f = (n: number) => n.toFixed(1);
+  const max = sample.maxBytes / GIB;
+  const passers = held.filter((s) => s.passer).reduce((t, s) => t + s.declaredGiB, 0);
+  const heldRss = held.reduce((t, s) => t + (s.rssGiB ?? 0), 0);
+  const outside = Math.max(0, sample.usedBytes / GIB - heldRss);
+  const declared = passers + peakGiB + headPeakGiB + reserveGiB;
+  const inUse = outside + declared;
+  const head = `pass: passers' declared peaks ${f(passers)} (${held.filter((s) => s.passer).length}) + this job ${f(peakGiB)} + the starved head ${f(headPeakGiB)} (ticket ${headTicket}) + reserve ${f(reserveGiB)} = ${f(declared)}; with the ${f(outside)} GiB used outside the slots, ${f(inUse)}; max ${f(max)} GiB ->`;
+  // inUse >= declared (outside >= 0), so this one comparison covers both of the head's checks.
+  return inUse <= max
+    ? { refuse: false, message: `${head} passes (it cannot delay the head)` }
+    : { refuse: true, message: `${head} NOT passing (it would delay the head)` };
+}
