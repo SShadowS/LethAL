@@ -762,7 +762,11 @@ if (import.meta.main) {
   if (name !== undefined && f === undefined) throw new Error(`unknown family ${name}`);
   // PR-533: a family's dependencies from this folder, as in LethAL's runs; a flag with no value, or with --repros, is refused
   const packageCache = opt("--package-cache");
-  if (args.includes("--package-cache") && (packageCache === undefined || f === undefined))
+  // build review L4: a flag right after it is not a folder (it would run without local dependencies, silently)
+  if (
+    args.includes("--package-cache") &&
+    (packageCache === undefined || packageCache.startsWith("--") || f === undefined)
+  )
     throw new Error("--package-cache needs a folder, and is for --family only");
   const res =
     f !== undefined

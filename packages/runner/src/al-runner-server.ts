@@ -1391,9 +1391,10 @@ const PR56_KEPT: ReadonlyArray<readonly [string, string]> = [
     "run-request-page-parameters-no-xml-declaration",
     "a parameters string without the XML declaration in this form, given to Report.RunRequestPage (which character BC's filter error names is not pinned)",
   ],
-  // PR-533 (spec 2026-11-29-pr533-c6-keep-families.md, amendment 1): three families DO's c6 (edge-e5176a9fd) still closed
-  // daemons on, each met only under a mutant, never at baseline (so no baseline cut, batch decode or stability pass reads
-  // them; the SaveAs-as-Pdf text, met at baseline too, is R1271). Each kept by its leg C cell (family `c6-refusals`), a CLEAN
+  // PR-533 (spec 2026-11-29-pr533-c6-keep-families.md, amendments 1 and 2): three families DO's c6 (edge-e5176a9fd) still
+  // closed daemons on, each met in c6 only under a mutant, never at baseline (the SaveAs-as-Pdf text, met at baseline too,
+  // is R1271). Another project can meet them at baseline (the missing-object text covers any missing object); there the
+  // baseline batch decoder and the odd-row check read them as kept, as for every other kept row. Each kept by its leg C cell (family `c6-refusals`), a CLEAN
   // census class and its kept-vs-fresh DO check (/coord/handoff/PR-533/keepcheck/). Pinned by `pr533-c6-keep-families.test.ts`.
   // The by-id refusal is raised before any subscriber runs; bindings do not cross requests (PR-14).
   [

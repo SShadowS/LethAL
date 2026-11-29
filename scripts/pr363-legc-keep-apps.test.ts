@@ -142,6 +142,10 @@ describe("PR-363: the generator", () => {
       const manifest = writeKeepApps(out);
       expect(manifest).toHaveLength(V3_KEEP_APP_FAMILIES);
       expect(manifest.reduce((n, m) => n + m.cases.length, 0)).toBe(52);
+      // PR-533: only c6-refusals' app runs with local dependencies (red: drop `keepLocalDeps` or the manifest spread)
+      expect(manifest.filter((m) => m.localDeps === true).map((m) => m.family)).toEqual([
+        "c6-refusals",
+      ]);
       const ids = new Set<string>();
       for (const m of manifest) {
         const al = readFileSync(join(m.dir, "src", "Cells.al"), "utf8");

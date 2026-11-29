@@ -107,6 +107,12 @@ export interface Family {
    * path BC runs a test without it under a restrictive default (#8160), so a cell's own Insert is refused before it runs.
    */
   readonly testPermissions?: "Disabled";
+  /**
+   * PR-533: leg C runs this family's keep app with every dependency from the probe's package folder (`--package-cache`), as
+   * LethAL's own runs do, so a refusal that holds only there (the missing-object text, upstream #9714) does not hang on what
+   * al-runner's artifact cache happens to hold. Absent: as before (no package folder).
+   */
+  readonly keepLocalDeps?: true;
   /** PR-17: al-runner arguments the family's run needs (`--no-client`), put before the app. */
   readonly args?: readonly string[];
   /** PR-16: apps the cells call (Microsoft's Permissions Mock), as app.json `dependencies`. */
@@ -6672,9 +6678,11 @@ table 51001 "ER Row B"
  * PR-533: the three mutant-phase daemon-closing refusal families of DO's c6 that a keep row covers
  * (docs/superpowers/specs/2026-11-29-pr533-c6-keep-families.md, v2), each driven by an invented cell (no corpus source text).
  * The by-id subscriber is a support codeunit after the last cell (`extraIds`); a cell must reach it, or the runtime does not
- * compile it and nothing subscribes. The missing-object cell refuses only where the run reads no emit version (every
- * dependency from `--package-cache`, as LethAL's runs and leg C's serve requests: upstream #9714); this family's own
- * `test` run resolves the build and gets BC's text, a fail.
+ * compile it and nothing subscribes. The missing-object cell refuses only where the run reads no emit version: every
+ * dependency from `--package-cache`, as in LethAL's runs (upstream #9714). Without a package folder, whether it refuses
+ * hangs on al-runner's artifact cache (a cached build of the resolved version gives BC's text, a fail), so leg C runs this
+ * family with the probe's package folder (`keepLocalDeps`), as `keep-census.ts --package-cache` does. The IncludeCaption
+ * cell's column is a field of a global record: BC's alc refuses IncludeCaption on an expression (AL0385).
  */
 const C6_ROW = ['Row: Record "C6 Row" temporary;', "OS: OutStream;"];
 const C6_OUT = ["Row.Init();", "Row.Blob.CreateOutStream(OS);"];
@@ -6683,6 +6691,7 @@ export const C6_REFUSALS: Family = {
   issue: "https://github.com/aldevtools/BusinessCentral.AL.Runner/issues/8470",
   known: [],
   extraIds: 1,
+  keepLocalDeps: true,
   support: `table 51000 "C6 Row"
 {
     fields

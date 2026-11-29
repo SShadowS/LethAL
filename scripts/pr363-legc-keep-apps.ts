@@ -120,6 +120,8 @@ export interface KeepManifestEntry {
   readonly family: string;
   readonly dir: string;
   readonly cases: readonly { readonly entry: string; readonly name: string }[];
+  /** PR-533: run this app's daemon with the probe's package folder (`V3KeepApp.localDeps`). */
+  readonly localDeps?: true;
 }
 
 /** The pinned selection resolved to cell indices, grouped by family (in first-use order). Throws by name. */
@@ -176,6 +178,8 @@ export function writeKeepApps(out: string): KeepManifestEntry[] {
       family,
       dir,
       cases: picks.map((p) => ({ entry: p.entry, name: `Codeunit${BASE_ID + 1 + p.index}.Cell` })),
+      // PR-533: the family's daemon takes the probe's package folder (`Family.keepLocalDeps`)
+      ...(fam.keepLocalDeps === true ? { localDeps: true as const } : {}),
     });
   }
   return manifest;
