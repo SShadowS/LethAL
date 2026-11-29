@@ -30,7 +30,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 Priority is deliberately not a column: the `order` field sets the ordering inside each section, and
 that ordering is the priority.
 
-**79 of 1226 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
+**80 of 1227 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
 
 ---
 
@@ -423,6 +423,7 @@ that ordering is the priority.
 - **R1246** · Four LethAL Control actions answer in ONE response that grows with the project or the call (RunMutantWithCoverage, RunMutantMany, ObjectOwners/FieldOwners, InstalledDependents); a server or proxy that caps response size would lose them · [R1246.md](docs/roadmap/R1246.md) · open — listed by PR-479's amendment 8, not changed; trigger: a measured answer near a cap, or a real server…
 - **R1249** · bcdev-client: the client-incomplete join (a declared method with no page result) is unit-tested only and has never been seen live · [R1249.md](docs/roadmap/R1249.md) · open — trigger: the first real client run that ends client-incomplete; check it by hand
 - **R1256** · bcdev-client coverage: a download cut short and a naming gap were never forced on a real server; check the first real client-coverage-incomplete refusal by hand · [R1256.md](docs/roadmap/R1256.md) · open — filed 2026-11-29 on PR-511 (479b); trigger: the first real client run that refuses…
+- **R1264** · Both DOTests bcdev servers' control apps went silent 1.7-3 min into a resumed baseline, minutes after a fresh restart (not tier age, not host memory); and a quarantined resume revokes its own new run, so a plain --resume then points at a run with nothing to carry · [R1264.md](docs/roadmap/R1264.md) · open, filed 2026-11-29 (lethal-bugs, PR-427): cause unknown; measure at the next recurrence
 
 ## Product gaps a real project hits
 
