@@ -30,7 +30,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 Priority is deliberately not a column: the `order` field sets the ordering inside each section, and
 that ordering is the priority.
 
-**80 of 1228 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
+**81 of 1229 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
 
 ---
 
@@ -1273,6 +1273,7 @@ that ordering is the priority.
 - **R1261** · Events and binding, interfaces and collections, measured as two generated BC differentials (PR-524): 115 of 115 cells equal, no contrast pair vacuous; nothing to file; one cell agrees on both runtimes but is unexplained (a second Insert(true) of a seeded key does not error) · [R1261.md](docs/roadmap/R1261.md) · open — measured 2026-11-29 (PR-524); trigger: the follow-ups below
 - **R1262** · Transactions and rollback, measured as a generated BC differential (PR-526): 56 of 58 cells equal; one al-runner refusal filed (#9685: Format of ReadIsolation after IsolationLevel::ReadUncommitted); a duplicate Insert whose result is unused raises only when the table is read again, on BC and al-runner alike · [R1262.md](docs/roadmap/R1262.md) · open — measured 2026-11-29 (PR-526); trigger: #9685's fix (re-run the cell), and the follow-ups below
 - **R1263** · Record and RecordRef operations, measured as a generated BC differential (PR-527): 108 of 112 cells equal; the one al-runner refusal is known (#7760, TransferFields of different types); 3 error-text rendering differences; the BC-result converter now lives in the repo · [R1263.md](docs/roadmap/R1263.md) · open — measured 2026-11-29 (PR-527); trigger: #7760's fix (re-run Xfer.ToCopyBText), and the follow-ups below
+- **R1266** · Value and reference semantics, measured as a generated BC differential (PR-529): 102 of 106 cells equal; one silent wrong answer in #9483's open item (ClearAll of a holder whose nested codeunit another variable shares: BC 0|0, al-runner 1|0) and 3 refusals in #8596's by-value view rule, both sent as data · [R1266.md](docs/roadmap/R1266.md) · open — measured 2026-11-29 (PR-529); trigger: al-runner's answer on the #9483/#8596 data…
 
 ---
 
