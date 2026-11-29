@@ -562,17 +562,17 @@
       "from": "R-915/probe-out.json"
     },
     {
-      "branch": "cascade-existing-state #1 an isolated storage key or a number sequence that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured \\(only a new key's IsolatedStorage\\.Set and a new NumberSequence\\.Insert are\\)",
+      "branch": "cascade-existing-state #1 an isolated storage key or a number sequence",
       "line": "NotRun: out-of-scope: an earlier test of this codeunit, B_Changes, changed an isolated storage key or a number sequence that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured (only a new key's IsolatedStorage.Set and a new NumberSequence.Insert are)",
       "from": "R-955/restart/out/serve.I.log"
     },
     {
-      "branch": "cascade-existing-state #1 number sequence '[^'\\n]+' that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured \\(only a new NumberSequence\\.Insert is\\)",
+      "branch": "cascade-existing-state #1 number sequence '[^'\\n]+'",
       "line": "NotRun: out-of-scope: an earlier test of this codeunit, B_ChangesSeq, changed number sequence 'R937SEQ' that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured (only a new NumberSequence.Insert is)",
       "from": "R-989/restart/out/serve.I2.log"
     },
     {
-      "branch": "cascade-existing-state #1 isolated storage key '[^'\\n]+' that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured \\(only a new key's IsolatedStorage\\.Set is\\)",
+      "branch": "cascade-existing-state #1 isolated storage key '[^'\\n]+'",
       "line": "NotRun: out-of-scope: an earlier test of this codeunit, B_Changes, changed isolated storage key 'R937KEY' that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured (only a new key's IsolatedStorage.Set is)",
       "from": "R-989/restart/out/serve.I.log"
     },

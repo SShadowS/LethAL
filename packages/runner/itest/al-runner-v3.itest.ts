@@ -638,9 +638,35 @@ async function legC(scratch: string): Promise<readonly string[]> {
   const [libraryAssert] = assertApps;
   // PR-363: the per-family keep apps, built by `scripts/pr363-legc-keep-apps.ts` (run as a script: packages/ cannot import scripts/).
   const keepDir = join(scratch, "pr363-keep-apps");
-  execFileSync("bun", [join(REPO, "scripts", "pr363-legc-keep-apps.ts"), "--out", keepDir], {
-    encoding: "utf8",
-  });
+  const msDeps = await microsoftDeps(scratch);
+  // PR-516 (R1251): every keep app is first compiled with BC's alc, so a cell only al-runner accepted fails here by
+  // name, not as `unmeasurable` the day al-runner catches up. The probing path holds Newtonsoft.Json (t10's dotnet).
+  // ponytail: the container's service-tier copy, as refusal-family.ts's zip-blob family uses; a config field when a second box runs the gate.
+  try {
+    execFileSync(
+      "bun",
+      [
+        join(REPO, "scripts", "pr363-legc-keep-apps.ts"),
+        "--out",
+        keepDir,
+        "--alc",
+        ALC,
+        "--symbols",
+        msDeps,
+        "--probing",
+        "/coord/cache/bc28-service-windows",
+      ],
+      { encoding: "utf8" },
+    );
+  } catch (err) {
+    // A refused keep app is LethAL's own defect, whatever the build: a gate-fail by name, never an infra retry.
+    const text = String((err as { stderr?: unknown }).stderr ?? err);
+    const refused = /pr363-legc-keep-apps: \d+ keep app\(s\) are AL that BC's alc refuses.*/.exec(
+      text,
+    )?.[0];
+    if (refused !== undefined) throw new LegFailure(`C: ${refused}`);
+    throw err;
+  }
   const keepApps = JSON.parse(
     await readFile(join(keepDir, "manifest.json"), "utf8"),
   ) as V3KeepApp[];
@@ -648,7 +674,7 @@ async function legC(scratch: string): Promise<readonly string[]> {
     keepApps,
     alRunnerPath: BIN,
     expectedVersion: (execFileSync(BIN, ["--version"], { encoding: "utf8" }) as string).trim(),
-    packagesDir: await microsoftDeps(scratch),
+    packagesDir: msDeps,
     bcVersion: SANDBOX_BC,
     alcPath: ALC,
     cacheDir: CACHE,
