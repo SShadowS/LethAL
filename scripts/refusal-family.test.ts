@@ -2745,7 +2745,11 @@ const check523Keys = (
       nSeeded++;
       expect({ cell: c.method, seed: Number(seed[1]) }).toEqual({ cell: c.method, seed: lo });
       // the cell reads only its own range: a filter on it is set (a seeded cell with no filter would read every row)
-      expect({ cell: c.method, filtered: rangeRe.test(body) }).toEqual({
+      // (a query object a cell names in its vars may carry the filter itself, as a DataItemTableFilter)
+      expect({
+        cell: c.method,
+        filtered: rangeRe.test(`${body}\n${(c.vars ?? []).join("\n")}`),
+      }).toEqual({
         cell: c.method,
         filtered: true,
       });
@@ -2769,7 +2773,7 @@ const check523Formats = (f: Family, inCells: number, inAll: number): void => {
 describe("PR-523: the queries family", () => {
   const f = QUERIES;
   const REAL = /\b(Header|Line|Hdr)\.(DeleteAll|Delete|ModifyAll)\(/;
-  const RANGE = /SetRange\((LK|FK|HK), \d{4}/;
+  const RANGE = /SetRange\((LK|FK|HK), \d{4}|Query "Q JoinR /;
 
   // Red: insert the family before io-streams-2, or drop it from FAMILIES.
   test("place 33 of FAMILIES (BC-check number 34): its BC-check id", () => {
@@ -2779,12 +2783,12 @@ describe("PR-523: the queries family", () => {
 
   // Red: drop a cell, reuse a type/method pair, move the helper off the id right after the last cell, reuse an object id, or
   // put an object id outside app.json's range.
-  test("52 cells with distinct names, 1 support codeunit right after them, 22 queries and 3 tables with ids in range", () => {
+  test("52 cells with distinct names, 1 support codeunit right after them, 24 queries and 3 tables with ids in range", () => {
     expect(new Set(f.cells.map((c) => `${c.type}/${c.method}`)).size).toBe(52);
     check523Ids(f, 52, 1);
     const al = emitApp(f)["src/Cells.al"] ?? "";
     expect(al).toContain(`codeunit ${BASE_ID + 53} "Q Helper"`);
-    expect([...al.matchAll(/^query (\d+) /gm)]).toHaveLength(22);
+    expect([...al.matchAll(/^query (\d+) /gm)]).toHaveLength(24);
     expect([...al.matchAll(/^table (\d+) /gm)]).toHaveLength(3);
   });
 
@@ -2886,7 +2890,7 @@ describe("PR-523: the queries family", () => {
     for (const p of [
       "OrderBy = ascending(LK);",
       "OrderBy = descending(LK);",
-      "OrderBy = descending(S), ascending(Cat);",
+      "OrderBy = ascending(S), ascending(Cat);",
       "TopNumberOfRows = 3;",
       "ColumnFilter = Qty = filter(>=6);",
       "DataItemTableFilter = Cat = filter('A');",
@@ -2894,6 +2898,79 @@ describe("PR-523: the queries family", () => {
       expect(al).toContain(p);
     // every column Method has a rows cell and a no-rows cell
     expect(f.cells.filter((c) => c.type === "Q Agg")).toHaveLength(10);
+  });
+
+  const body = (name: string): string => {
+    const m = new RegExp(`^query \\d+ "${name}"\\n[\\s\\S]*?\\n}\\n`, "m").exec(f.support);
+    if (!m) throw new Error(`no query ${name}`);
+    return m[0];
+  };
+  const seedLines = [...f.support.matchAll(/Ln\(K \+ (\d+), K \+ (\d+), (\d+), '(\w+)'\)/g)].map(
+    (m) => ({ lk: Number(m[1]), hk: Number(m[2]), qty: Number(m[3]), cat: m[4] ?? "" }),
+  );
+  const seedHeaders = [...f.support.matchAll(/Hdr\(K \+ (\d+), '/g)].map((m) => Number(m[1]));
+
+  // What this proves: the outer-join cells' key filters sit on each data item's OWN key (not on the joined key, which would
+  // drop the null side), the seed has an unmatched row on each side, and a model of the four joins over that seed gives four
+  // different row sets. It does NOT prove either runtime keeps the unmatched rows: that is what the BC run measures.
+  // Red: put the range back on HK/LK in a cell, or remove the unmatched header or the orphan line from the seed.
+  test("the four join cells keep unmatched rows by construction, and a model of the four joins gives four different answers", () => {
+    const orphan = seedLines.filter((l) => !seedHeaders.includes(l.hk));
+    const childless = seedHeaders.filter((h) => !seedLines.some((l) => l.hk === h));
+    expect(orphan.length).toBeGreaterThan(0);
+    expect(childless.length).toBeGreaterThan(0);
+    const inner = seedLines.filter((l) => seedHeaders.includes(l.hk)).map((l) => `${l.hk}:${l.lk}`);
+    const left = [...inner, ...childless.map((h) => `${h}:0`)].sort();
+    const right = [...inner, ...orphan.map((l) => `0:${l.lk}`)].sort();
+    const full = [
+      ...inner,
+      ...childless.map((h) => `${h}:0`),
+      ...orphan.map((l) => `0:${l.lk}`),
+    ].sort();
+    expect(new Set([inner.sort().join(), left.join(), right.join(), full.join()]).size).toBe(4);
+    for (const t of ["Inner", "LeftOuter", "RightOuter", "FullOuter"]) {
+      const cell = f.cells.find((c) => c.type === "Q Join" && c.method === t);
+      if (!cell) throw new Error(`no cell ${t}`);
+      expect(cell.setup?.some((s) => /Q\.SetRange\((HK|LK)/.test(s))).toBe(false);
+      const k = Number(/H\.Seed\((\d+)\)/.exec(stmts523(cell))?.[1]);
+      const q = body(`Q JoinR ${t}`);
+      expect(q).toContain(`SqlJoinType = ${t}Join;`);
+      expect(q).toContain(`DataItemTableFilter = "Key" = filter(${k}..${k + 99});`);
+      expect(q).toContain(`DataItemTableFilter = "Line Key" = filter(${k}..${k + 99});`);
+    }
+  });
+
+  // What this proves: the OrderBy on the aggregate gives a different group order than the grouping query's, on this seed.
+  // Red: set Q Agg Ord's OrderBy back to descending(S), ascending(Cat) (A, B, C: the same as Q Agg Grp).
+  test("OnAggregate's OrderBy puts the groups in a different order than the ByCat grouping", () => {
+    const sums = new Map<string, { s: number; c: number }>();
+    for (const l of seedLines) {
+      const g = sums.get(l.cat) ?? { s: 0, c: 0 };
+      sums.set(l.cat, { s: g.s + l.qty, c: g.c + 1 });
+    }
+    const order = (name: string): string => {
+      const terms = [
+        ...(/OrderBy = ([^;]+);/.exec(body(name))?.[1] ?? "").matchAll(
+          /(ascending|descending)\((\w+)\)/g,
+        ),
+      ];
+      const val = (cat: string, col: string): number | string => {
+        const g = sums.get(cat) ?? { s: 0, c: 0 };
+        return col === "S" ? g.s : col === "C" ? g.c : cat;
+      };
+      return [...sums.keys()]
+        .sort((a, b) => {
+          for (const [, dir, col] of terms) {
+            const x = val(a, col ?? "");
+            const y = val(b, col ?? "");
+            if (x !== y) return (x < y ? -1 : 1) * (dir === "descending" ? -1 : 1);
+          }
+          return 0;
+        })
+        .join("");
+    };
+    expect(order("Q Agg Grp")).toBe("ABC");
+    expect(order("Q Agg Ord")).not.toBe(order("Q Agg Grp"));
   });
 });
 
@@ -2911,13 +2988,13 @@ describe("PR-523: the report-items family", () => {
 
   // Red: drop a cell, reuse a type/method pair, move the capture or helper codeunit off the ids right after the last cell,
   // reuse an object id, or put an object id outside app.json's range.
-  test("38 cells with distinct names, the capture and helper right after them, 33 reports and 3 tables with ids in range", () => {
-    expect(new Set(f.cells.map((c) => `${c.type}/${c.method}`)).size).toBe(38);
-    check523Ids(f, 38, 2);
+  test("40 cells with distinct names, the capture and helper right after them, 34 reports and 3 tables with ids in range", () => {
+    expect(new Set(f.cells.map((c) => `${c.type}/${c.method}`)).size).toBe(40);
+    check523Ids(f, 40, 2);
     const al = emitApp(f)["src/Cells.al"] ?? "";
-    expect(al).toContain(`codeunit ${BASE_ID + 39} "RI Capture"`);
-    expect(al).toContain(`codeunit ${BASE_ID + 40} "RI Helper"`);
-    expect([...al.matchAll(/^report (\d+) /gm)]).toHaveLength(33);
+    expect(al).toContain(`codeunit ${BASE_ID + 41} "RI Capture"`);
+    expect(al).toContain(`codeunit ${BASE_ID + 42} "RI Helper"`);
+    expect([...al.matchAll(/^report (\d+) /gm)]).toHaveLength(34);
     expect([...al.matchAll(/^table (\d+) /gm)]).toHaveLength(3);
   });
 
@@ -2926,21 +3003,22 @@ describe("PR-523: the report-items family", () => {
     dup.support = dup.support.replace('report 51001 "RI Desc"', 'report 51000 "RI Desc"');
     const high = mutable523(f);
     high.support = high.support.replace('report 51001 "RI Desc"', 'report 59999 "RI Desc"');
-    expect(() => check523Ids(structuredClone(f), 38, 2)).not.toThrow();
-    expect(() => check523Ids(dup as unknown as Family, 38, 2)).toThrow();
-    expect(() => check523Ids(high as unknown as Family, 38, 2)).toThrow();
+    expect(() => check523Ids(structuredClone(f), 40, 2)).not.toThrow();
+    expect(() => check523Ids(dup as unknown as Family, 40, 2)).toThrow();
+    expect(() => check523Ids(high as unknown as Family, 40, 2)).toThrow();
   });
 
   // Red: a real-table DeleteAll, two cells on one key range, a key outside its cell's range, or a seeded cell that never tells
-  // the capture codeunit (or the report's record) its range. The 6 Temp and Integer cells read no table and hold no key.
+  // the capture codeunit (or the report's record) its range. The 4 Integer cells read no table and hold no key; the 2 Temp
+  // cells hold a range but seed nothing (they count the real rows in it afterwards).
   test("no real-table DeleteAll, every key range is its own, and every seeded cell filters on it", () => {
-    check523Keys(f, 32, 6, RANGE, REAL);
+    check523Keys(f, 34, 4, RANGE, REAL);
   });
 
   test("planted copy: a DeleteAll on a real table, a shared range, a stray key and a missing range are each caught", () => {
-    const good = (): void => check523Keys(structuredClone(f), 32, 6, RANGE, REAL);
+    const good = (): void => check523Keys(structuredClone(f), 34, 4, RANGE, REAL);
     const run = (bad: Mutable523): void =>
-      check523Keys(bad as unknown as Family, 32, 6, RANGE, REAL);
+      check523Keys(bad as unknown as Family, 34, 4, RANGE, REAL);
     expect(good).not.toThrow();
     const del = mutable523(f);
     del.support = del.support.replace("Parent.Insert();", "Parent.DeleteAll(); Parent.Insert();");
@@ -2969,8 +3047,8 @@ describe("PR-523: the report-items family", () => {
   });
 
   // Red (each separately): a `Format(x)` without `, 0, 9`; an added or dropped Format.
-  // no cell formats anything: the 42 Formats are all in the reports' triggers
-  const check = (f: Family): void => check523Formats(f, 0, 42);
+  // 10 in the cells (7 XML lengths, 2 real-row counts, SameVariable's Boolean); 41 in the support (40 in the reports' triggers, 1 in Values)
+  const check = (f: Family): void => check523Formats(f, 10, 51);
   test("every Format is Format(x, 0, 9) and the Format counts are exact", () => {
     check(f);
   });
@@ -3006,11 +3084,67 @@ describe("PR-523: the report-items family", () => {
       "ProcessingOnly = true;",
     ])
       expect(al).toContain(p);
-    // 34 cells run a report with the request page off; SameVariable runs its report variable and the 3 XML cells use its SaveAs
+    // 32 cells run a report with the request page off; SameVariable runs its report variable and the 7 XML cells use its SaveAs
     expect(
       f.cells.filter((c) => /Report\.Run\(Report::"[^"]+", false, false\);/.test(stmts523(c))),
-    ).toHaveLength(34);
+    ).toHaveLength(32);
     expect(f.cells.filter((c) => c.type === "RI Xml")).toHaveLength(3);
+    expect(f.cells.filter((c) => stmts523(c).includes("Rep.SaveAs("))).toHaveLength(7);
     expect(al).not.toContain("SaveAsXml");
+  });
+
+  // What this proves: an XML cell cannot read "equal" by reading nothing (the XPath selects the data set's name attribute, the
+  // answer carries the node count and the text length, and an all-empty read stops with its own EMPTY: answer); the
+  // PrintOnlyIfDetail pair differs only in the property; the temp cells and SameVariable add the checks that make a wrong
+  // runtime differ. It does NOT prove what either runtime answers.
+  // Red: select by local-name again, drop the EMPTY check or the counts, put the property on the Off report, or drop a check.
+  test("the XML cells see their values, the PrintOnlyIfDetail pair differs by the property alone, and Temp and SameVariable add their checks", () => {
+    expect(f.support).toContain("//*[@name=''%1'']");
+    expect(f.support).not.toContain("local-name");
+    const xml = f.cells.filter((c) => stmts523(c).includes("Rep.SaveAs("));
+    for (const c of xml) {
+      expect(stmts523(c)).toContain("Error('EMPTY:[len=%1]', H.Len(Buf))");
+      expect(c.call).toContain("'len=' + Format(H.Len(Buf), 0, 9)");
+      expect(c.call).toContain("H.Values(Buf,");
+    }
+    const rep = (name: string): string => {
+      const m = new RegExp(`^report \\d+ "${name}"\\n[\\s\\S]*?\\n}\\n`, "m").exec(f.support);
+      if (!m) throw new Error(`no report ${name}`);
+      return m[0];
+    };
+    expect(rep("RI Xml Piod")).toContain("PrintOnlyIfDetail = true;");
+    expect(rep("RI Xml Piod Off")).not.toContain("PrintOnlyIfDetail");
+    const head = /^report \d+ "[^"]+"/;
+    expect(
+      rep("RI Xml Piod").replace("PrintOnlyIfDetail = true;\n            ", "").replace(head, ""),
+    ).toBe(rep("RI Xml Piod Off").replace(head, ""));
+    // the seed has a parent with no child (key K+4), and the NoChild cells run on that parent alone
+    const parents = [...f.support.matchAll(/Par\(K \+ (\d+), /g)].map((m) => Number(m[1]));
+    const children = [...f.support.matchAll(/Chi\(K \+ \d+, K \+ (\d+), /g)].map((m) =>
+      Number(m[1]),
+    );
+    expect(parents.filter((p) => !children.includes(p))).toEqual([4]);
+    for (const m of ["PrintOnlyIfDetailNoChild", "PrintOnlyIfDetailNoChildOff"]) {
+      const cell = f.cells.find((c) => c.method === m);
+      expect(
+        /Prec\.SetRange\("Key", (\d+), (\d+)\)/
+          .exec(stmts523(cell ?? { call: "" }))
+          ?.slice(1)
+          .map((n) => Number(n) % 100),
+      ).toEqual([4, 4]);
+    }
+    // Temp: the real table is counted in the cell's own range after the run
+    for (const m of ["Filled", "FilledWhere"]) {
+      const cell = f.cells.find((c) => c.type === "RI Temp" && c.method === m);
+      expect(cell?.call).toContain("Format(Prec.Count(), 0, 9)");
+      expect(stmts523(cell ?? { call: "" })).toMatch(/Prec\.SetRange\("Key", \d{4}, \d{4}\)/);
+    }
+    // SameVariable: the second Run is inside a TryFunction and the answer has its error code and text
+    const same = f.cells.find((c) => c.method === "SameVariable");
+    expect(same?.setup).toContain("R := H.TryRun(Rep);");
+    expect(same?.call).toContain("GetLastErrorCode()");
+    expect(f.support).toMatch(
+      /\[TryFunction\]\n\s+procedure TryRun\(var Rep: Report "RI Counter"\)/,
+    );
   });
 });

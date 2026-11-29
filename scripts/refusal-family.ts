@@ -10151,7 +10151,8 @@ const Q_GRP_ITEMS = `        dataitem(L; "Q Line")
             column(C) { Method = Count; }
         }`;
 const Q_AGG_GRP = defQuery("Q Agg Grp", ["OrderBy = ascending(Cat);"], Q_GRP_ITEMS);
-const Q_AGG_ORD = defQuery("Q Agg Ord", ["OrderBy = descending(S), ascending(Cat);"], Q_GRP_ITEMS);
+// ascending on the aggregate: the sums are A 18, B 16, C 8, so C, B, A (the grouping order of Q Agg Grp is A, B, C)
+const Q_AGG_ORD = defQuery("Q Agg Ord", ["OrderBy = ascending(S), ascending(Cat);"], Q_GRP_ITEMS);
 const Q_HDR_FLOW = defQuery(
   "Q Hdr Flow",
   [],
@@ -10163,22 +10164,23 @@ const Q_HDR_FLOW = defQuery(
         }`,
 );
 /** Header with its lines; `jt` is the line data item's SqlJoinType. */
-const qJoin = (name: string, jt: string): string =>
+const qJoin = (name: string, jt: string, k?: number): string =>
   defQuery(
     name,
     [],
     `        dataitem(H; "Q Header")
         {
-            column(HK; "Key") { }
+${k === undefined ? "" : `            DataItemTableFilter = "Key" = filter(${k}..${k + 99});\n`}            column(HK; "Key") { }
             dataitem(L; "Q Line")
             {
-${jt === "CrossJoin" ? "" : '                DataItemLink = "Header Key" = H."Key";\n'}                SqlJoinType = ${jt};
+${jt === "CrossJoin" ? "" : '                DataItemLink = "Header Key" = H."Key";\n'}${k === undefined ? "" : `                DataItemTableFilter = "Line Key" = filter(${k}..${k + 99});\n`}                SqlJoinType = ${jt};
                 column(LK; "Line Key") { }
                 column(Qty; Qty) { }
             }
         }`,
   );
-const Q_JOINS = (["Inner", "LeftOuter", "RightOuter", "FullOuter", "Cross"] as const).map((t) =>
+/** Unfiltered joins: Cross, and the two outer joins the *Only cells filter on a column. */
+const Q_JOINS = (["LeftOuter", "RightOuter", "Cross"] as const).map((t) =>
   qJoin(`Q Join ${t}`, `${t}Join`),
 );
 const Q_JOIN_SUM = defQuery(
@@ -10514,13 +10516,27 @@ const Q_CELLS: readonly Cell[] = (() => {
     );
   }
   // --- joins: each SqlJoinType, with unmatched rows on each side (header k+3 has no lines; line k+31 has no header) ---
-  for (const [i, t] of ["Inner", "LeftOuter", "RightOuter", "FullOuter", "Cross"].entries()) {
+  // The range is a DataItemTableFilter on each data item's OWN key (not a filter on the joined key, which would drop the
+  // null side): Inner 5 rows, LeftOuter adds header k+3, RightOuter adds the orphan line k+31, FullOuter both.
+  for (const t of ["Inner", "LeftOuter", "RightOuter", "FullOuter"]) {
     const k = qKey();
     add(
       q(
         "Join",
         t,
-        Q_JOINS[i] ?? "",
+        qJoin(`Q JoinR ${t}`, `${t}Join`, k),
+        [qSeed(k), "Q.Open();", Q_JOINED, "Q.Close();"],
+        Q_ANSWER,
+      ),
+    );
+  }
+  {
+    const k = qKey();
+    add(
+      q(
+        "Join",
+        "Cross",
+        Q_JOINS[2] ?? "",
         [
           qSeed(k),
           `Q.SetRange(HK, ${k}, ${k + 99});`,
@@ -10534,8 +10550,8 @@ const Q_CELLS: readonly Cell[] = (() => {
     );
   }
   for (const [method, query, filter] of [
-    ["LeftHeaderOnly", Q_JOINS[1], (k: number) => `Q.SetRange(HK, ${k}, ${k + 99});`],
-    ["RightLineOnly", Q_JOINS[2], (k: number) => `Q.SetRange(LK, ${k}, ${k + 99});`],
+    ["LeftHeaderOnly", Q_JOINS[0], (k: number) => `Q.SetRange(HK, ${k}, ${k + 99});`],
+    ["RightLineOnly", Q_JOINS[1], (k: number) => `Q.SetRange(LK, ${k}, ${k + 99});`],
   ] as const) {
     const k = qKey();
     add(
@@ -10844,10 +10860,6 @@ const RI = {
     }),
   ),
   link: riDefReport("RI Link", riItem({ props: [RI_SORT], child: riChild() })),
-  piod: riDefReport(
-    "RI PrintOnlyIfDetail",
-    riItem({ props: [RI_SORT, "PrintOnlyIfDetail = true;"], child: riChild() }),
-  ),
   calcProp: riDefReport(
     "RI CalcProp",
     riItem({
@@ -11056,6 +11068,41 @@ const RI = {
     [],
     false,
   ),
+  // A non-processing report (ProcessingOnly capture cannot see PrintOnlyIfDetail: the parent's OnAfterGetRecord runs before
+  // the child is read): the property is measured through the XML data set, as the parent rows it contains.
+  xmlPiod: riDefReport(
+    "RI Xml Piod",
+    `        dataitem(P; "RI Parent")
+        {
+            DataItemTableView = sorting("Key");
+            PrintOnlyIfDetail = true;
+            column(KeyCol; "Key") { }
+            dataitem(C; "RI Child")
+            {
+                DataItemLinkReference = P;
+                DataItemLink = "Parent Key" = field("Key");
+                column(CKey; "Key") { }
+            }
+        }`,
+    [],
+    false,
+  ),
+  xmlPiodOff: riDefReport(
+    "RI Xml Piod Off",
+    `        dataitem(P; "RI Parent")
+        {
+            DataItemTableView = sorting("Key");
+            column(KeyCol; "Key") { }
+            dataitem(C; "RI Child")
+            {
+                DataItemLinkReference = P;
+                DataItemLink = "Parent Key" = field("Key");
+                column(CKey; "Key") { }
+            }
+        }`,
+    [],
+    false,
+  ),
   xmlCalc: riDefReport(
     "RI Xml Calc",
     `        dataitem(P; "RI Parent")
@@ -11070,13 +11117,19 @@ const RI = {
   ),
 };
 const RI_VARS = ['H: Codeunit "RI Helper";', 'Cap: Codeunit "RI Capture";'];
-const ri = (type: string, method: string, setup: string[], vars: string[] = []): Cell => ({
+const ri = (
+  type: string,
+  method: string,
+  setup: string[],
+  vars: string[] = [],
+  expr = "Cap.Get()",
+): Cell => ({
   type: `RI ${type}`,
   method,
   state: "ri",
   vars: [...RI_VARS, ...vars],
   setup,
-  call: "Error('V:[%1]', Cap.Get());",
+  call: `Error('V:[%1]', ${expr});`,
 });
 const riRun = (name: string): string => `Report.Run(Report::"${name}", false, false);`;
 /** A cell over the standard seed: the capture knows the range, the rows are seeded, the reports run in order. */
@@ -11093,11 +11146,35 @@ const riStd = (
 /** A cell on the Integer or temporary data item: no table range, `count` for the Integer range. */
 const riNoTable = (type: string, method: string, report: string, count: number): Cell =>
   ri(type, method, [`Cap.Reset(0, 0, ${count});`, riRun(report)]);
-/** A cell that reads the data set through Report.SaveAsXml: values only, by XPath over the column names. */
-const riXml = (method: string, report: string, columns: readonly string[]): Cell => {
+/**
+ * A temporary data item fed from code: its keys sit in the cell's own range, and after the run the REAL "RI Parent" rows in
+ * that range are counted, so a runtime that ignores UseTemporary (and writes the table) answers differently.
+ */
+const riTemp = (method: string, report: string): Cell => {
+  const k = riKey();
+  return ri(
+    "Temp",
+    method,
+    [`Cap.Reset(${k}, ${k + 99}, 0);`, riRun(report), `Prec.SetRange("Key", ${k}, ${k + 99});`],
+    ['Prec: Record "RI Parent";'],
+    "Cap.Get() + '|real=' + Format(Prec.Count(), 0, 9)",
+  );
+};
+/**
+ * A cell that reads the data set through Report.SaveAs (Xml): values only, by XPath over the `name` attribute of the data
+ * set's Column elements. The answer carries the XML text length and, per column, the matched node count, so an empty read
+ * never looks like a value; when every value read is empty the cell stops with its own `EMPTY:` answer.
+ */
+const riXml = (
+  method: string,
+  report: string,
+  columns: readonly string[],
+  type = "Xml",
+  range: [number, number] = [0, 99],
+): Cell => {
   const k = riKey();
   return {
-    type: "RI Xml",
+    type: `RI ${type}`,
     method,
     state: "ri",
     vars: [
@@ -11105,17 +11182,19 @@ const riXml = (method: string, report: string, columns: readonly string[]): Cell
       'Buf: Record "RI Buf" temporary;',
       'Prec: Record "RI Parent";',
       "OS: OutStream;",
+      "N: Integer;",
       `Rep: Report "${report}";`,
     ],
     // Report.SaveAsXml is OnPrem-only (AL0296): the report variable's SaveAs with ReportFormat::Xml gives the same data set
     setup: [
       `H.Seed(${k});`,
-      `Prec.SetRange("Key", ${k}, ${k + 99});`,
+      `Prec.SetRange("Key", ${k + range[0]}, ${k + range[1]});`,
       "Buf.Data.CreateOutStream(OS);",
       "Rep.SetTableView(Prec);",
       "Rep.SaveAs('', ReportFormat::Xml, OS);",
+      `if DelChr(${columns.map((c) => `H.Select(Buf, '${c}', N)`).join(" + ")}, '=', ';') = '' then Error('EMPTY:[len=%1]', H.Len(Buf));`,
     ],
-    call: `Error('V:[%1]', ${columns.map((c) => `'${c}=' + H.Values(Buf, '${c}')`).join(" + '|' + ")});`,
+    call: `Error('V:[%1]', 'len=' + Format(H.Len(Buf), 0, 9) + '|' + ${columns.map((c) => `'${c}=' + H.Values(Buf, '${c}')`).join(" + '|' + ")});`,
   };
 };
 const RI_CELLS: readonly Cell[] = [
@@ -11129,8 +11208,11 @@ const RI_CELLS: readonly Cell[] = [
   // --- DataItemLink parent/child (parent 4 has no child), PrintOnlyIfDetail ---
   riStd("Link", "Full", [RI.link]),
   riStd("Link", "NoChild", [RI.link], [4, 4]),
-  riStd("Link", "PrintOnlyIfDetail", [RI.piod]),
-  riStd("Link", "PrintOnlyIfDetailNoChild", [RI.piod], [4, 4]),
+  // PrintOnlyIfDetail, through the XML data set: parents 1-4 (4 has no child) with the property, without it, and parent 4 alone
+  riXml("PrintOnlyIfDetail", RI.xmlPiod, ["KeyCol", "CKey"], "Link"),
+  riXml("PrintOnlyIfDetailOff", RI.xmlPiodOff, ["KeyCol", "CKey"], "Link"),
+  riXml("PrintOnlyIfDetailNoChild", RI.xmlPiod, ["KeyCol", "CKey"], "Link", [4, 4]),
+  riXml("PrintOnlyIfDetailNoChildOff", RI.xmlPiodOff, ["KeyCol", "CKey"], "Link", [4, 4]),
   // --- CalcFields: the property, the trigger, none ---
   riStd("Calc", "Property", [RI.calcProp]),
   riStd("Calc", "InTrigger", [RI.calcTrig]),
@@ -11149,8 +11231,8 @@ const RI_CELLS: readonly Cell[] = [
   riStd("Flow", "QuitRecord", [RI.quit]),
   riStd("Flow", "QuitChild", [RI.quitChild]),
   // --- a temporary data item fed from code, an Integer data item, MaxIteration ---
-  riNoTable("Temp", "Filled", RI.temp, 0),
-  riNoTable("Temp", "FilledWhere", RI.tempWhere, 0),
+  riTemp("Filled", RI.temp),
+  riTemp("FilledWhere", RI.tempWhere),
   riNoTable("Integer", "Asc", RI.int, 4),
   riNoTable("Integer", "Desc", RI.intDesc, 4),
   riNoTable("Integer", "Empty", RI.intEmpty, 4),
@@ -11178,9 +11260,10 @@ const RI_CELLS: readonly Cell[] = [
         "Rep.UseRequestPage(false);",
         "Rep.Run();",
         "Cap.Add('|');",
-        "Rep.Run();",
+        "R := H.TryRun(Rep);",
       ],
-      [`Rep: Report "${RI.counter}";`],
+      [`Rep: Report "${RI.counter}";`, "R: Boolean;"],
+      "Cap.Get() + '|' + Format(R, 0, 9) + '|' + GetLastErrorCode() + '|' + GetLastErrorText()",
     );
   })(),
   (() => {
@@ -11355,7 +11438,8 @@ codeunit ${RI_HELPER} "RI Helper"
         Child.Insert();
     end;
 
-    procedure Values(var Buf: Record "RI Buf" temporary; ColumnName: Text): Text
+    /// The text of every element whose name attribute is ColumnName (a report data set writes Column elements with a name attribute), each followed by ';'.
+    procedure Select(var Buf: Record "RI Buf" temporary; ColumnName: Text; var Count: Integer): Text
     var
         InS: InStream;
         Doc: XmlDocument;
@@ -11365,10 +11449,40 @@ codeunit ${RI_HELPER} "RI Helper"
     begin
         Buf.Data.CreateInStream(InS);
         XmlDocument.ReadFrom(InS, Doc);
-        Doc.SelectNodes(StrSubstNo('//*[local-name()=''%1'']', ColumnName), Nodes);
+        Doc.SelectNodes(StrSubstNo('//*[@name=''%1'']', ColumnName), Nodes);
+        Count := Nodes.Count();
         foreach Node in Nodes do
             T += Node.AsXmlElement().InnerText() + ';';
         exit(T);
+    end;
+
+    /// The matched node count, then the values.
+    procedure Values(var Buf: Record "RI Buf" temporary; ColumnName: Text): Text
+    var
+        C: Integer;
+        T: Text;
+    begin
+        T := Select(Buf, ColumnName, C);
+        exit('n=' + Format(C, 0, 9) + ':' + T);
+    end;
+
+    /// The length of the XML text.
+    procedure Len(var Buf: Record "RI Buf" temporary): Integer
+    var
+        InS: InStream;
+        Doc: XmlDocument;
+        T: Text;
+    begin
+        Buf.Data.CreateInStream(InS);
+        XmlDocument.ReadFrom(InS, Doc);
+        Doc.WriteTo(T);
+        exit(StrLen(T));
+    end;
+
+    [TryFunction]
+    procedure TryRun(var Rep: Report "${RI.counter}")
+    begin
+        Rep.Run();
     end;
 }
 `,
