@@ -1,0 +1,164 @@
+import { afterAll, describe, expect, test } from "bun:test";
+import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { ExecutionBackend } from "../src/backend";
+import {
+  ProgressOutResumeError,
+  type RunCliConfig,
+  progressOutResumeProblem,
+  runFromCli,
+} from "../src/cli";
+import { removeRunScratchAfterAll, removeScratchDir } from "./helpers/scratch";
+
+// The cases that run on reach `runSession`, so runFromCli has made its scratch folder (R358).
+removeRunScratchAfterAll();
+
+/**
+ * R1253 (PR-517): `--resume` / `--resume-run` with a `--progress-out` file that already holds events truncated it (the
+ * file is opened "w"), losing the earlier segment's whole event history without a word. Now refused by name before
+ * anything is built; an absent or empty file, and a fresh run, go on as before.
+ */
+const roots: string[] = [];
+afterAll(() => {
+  for (const r of roots) removeScratchDir(r);
+});
+
+const APP = (name: string) =>
+  JSON.stringify({
+    id: "0f2b7c5e-4d3a-4917-8a1c-3b4a8d9f1253",
+    name,
+    publisher: "LethAL",
+    version: "1.0.0.0",
+    idRanges: [{ from: 79000, to: 79199 }],
+  });
+
+const SEGMENT_1 = '{"ndjsonHeader":true}\n{"type":"stream-started","seq":1}\n';
+
+/** A target and a sibling test project; `events` is the --progress-out file's content (undefined: no file). */
+async function layout(
+  resume: RunCliConfig["resume"],
+  events: string | undefined,
+): Promise<{ parsed: RunCliConfig; eventsPath: string }> {
+  const root = await mkdtemp(join(tmpdir(), "lethal-r1253-"));
+  roots.push(root);
+  const app = join(root, "app");
+  await mkdir(join(app, "src"), { recursive: true });
+  await writeFile(join(app, "app.json"), APP("Target"));
+  await writeFile(
+    join(app, "src", "A.Codeunit.al"),
+    "codeunit 79000 A\n{\n    procedure P(): Integer\n    begin\n        exit(1 + 1);\n    end;\n}\n",
+  );
+  const testDir = join(root, "tests");
+  await mkdir(testDir, { recursive: true });
+  await writeFile(join(testDir, "app.json"), APP("Tests"));
+  await writeFile(
+    join(testDir, "T.Codeunit.al"),
+    "codeunit 79100 T\n{\n    Subtype = Test;\n\n    [Test]\n    procedure TestP()\n    begin\n    end;\n}\n",
+  );
+  const configPath = join(root, "lethal.config.json");
+  await writeFile(configPath, "{}");
+  const eventsPath = join(root, "events.ndjson");
+  if (events !== undefined) await writeFile(eventsPath, events);
+  return {
+    eventsPath,
+    parsed: {
+      mode: "run",
+      projectDir: app,
+      testDir,
+      backendKind: "al-runner-v3",
+      dbPath: ":memory:",
+      configPath,
+      skipKnownSurvivors: false,
+      workers: 1,
+      keepEnv: false,
+      allowExpiringEnv: false,
+      progressOutPath: eventsPath,
+      ...(resume !== undefined ? { resume } : {}),
+    },
+  };
+}
+
+/** Deps that record whether anything was built or run, and stop at `runSession`. */
+function spies() {
+  const calls = { buildBackend: 0, runSession: 0 };
+  const stop = new Error("reached runSession");
+  return {
+    calls,
+    stop,
+    deps: {
+      validateSelectorIdsForProject: async () => {},
+      buildBackend: async () => {
+        calls.buildBackend++;
+        return {} as ExecutionBackend;
+      },
+      runSession: async () => {
+        calls.runSession++;
+        throw stop;
+      },
+    },
+  };
+}
+
+describe("R1253: a resume never truncates an existing --progress-out file", () => {
+  // Red: drop the check in runFromCliWithAccept: the run goes on and the "w" open truncates segment 1.
+  test("--resume with a progress-out file that holds events is refused by name; nothing is built, the file is kept", async () => {
+    const { parsed, eventsPath } = await layout("last", SEGMENT_1);
+    const s = spies();
+    const run = runFromCli(parsed, s.deps);
+    await expect(run).rejects.toBeInstanceOf(ProgressOutResumeError);
+    await expect(run).rejects.toThrow(
+      new RegExp(
+        `progress-out-would-truncate: --resume with --progress-out ${eventsPath.replace(/[.\\]/g, "\\$&")}, which already holds ${SEGMENT_1.length} bytes .*Pass a new --progress-out path`,
+      ),
+    );
+    expect(s.calls).toEqual({ buildBackend: 0, runSession: 0 });
+    expect(await readFile(eventsPath, "utf8")).toBe(SEGMENT_1);
+  });
+
+  test("--resume-run <id> is refused the same way", async () => {
+    const { parsed, eventsPath } = await layout(7, SEGMENT_1);
+    const s = spies();
+    await expect(runFromCli(parsed, s.deps)).rejects.toBeInstanceOf(ProgressOutResumeError);
+    expect(s.calls).toEqual({ buildBackend: 0, runSession: 0 });
+    expect(await readFile(eventsPath, "utf8")).toBe(SEGMENT_1);
+  });
+
+  // Red: refuse whenever the path is given on a resume: a resume to a new (absent) or empty file would be refused.
+  test("--resume to a progress-out file that does not exist yet runs", async () => {
+    const { parsed } = await layout("last", undefined);
+    const s = spies();
+    await expect(runFromCli(parsed, s.deps)).rejects.toBe(s.stop);
+    expect(s.calls.runSession).toBe(1);
+  });
+
+  test("--resume to an empty progress-out file runs", async () => {
+    const { parsed } = await layout("last", "");
+    const s = spies();
+    await expect(runFromCli(parsed, s.deps)).rejects.toBe(s.stop);
+    expect(s.calls.runSession).toBe(1);
+  });
+
+  // Red: refuse on any non-empty file: a fresh run (no resume) over an old file would be refused.
+  test("a fresh run over an existing progress-out file still runs (its overwrite is the user's fresh start)", async () => {
+    const { parsed } = await layout(undefined, SEGMENT_1);
+    const s = spies();
+    await expect(runFromCli(parsed, s.deps)).rejects.toBe(s.stop);
+    expect(s.calls.runSession).toBe(1);
+  });
+
+  test("the check alone: no resume, no path, or no file gives no refusal", () => {
+    const size = (n: number | undefined) => () => n;
+    expect(
+      progressOutResumeProblem({ resume: "last", progressOutPath: "/e" }, size(10)),
+    ).toBeInstanceOf(ProgressOutResumeError);
+    expect(
+      progressOutResumeProblem({ resume: "last", progressOutPath: "/e" }, size(0)),
+    ).toBeUndefined();
+    expect(
+      progressOutResumeProblem({ resume: "last", progressOutPath: "/e" }, size(undefined)),
+    ).toBeUndefined();
+    expect(progressOutResumeProblem({ progressOutPath: "/e" }, size(10))).toBeUndefined();
+    expect(progressOutResumeProblem({ resume: 3 }, size(10))).toBeUndefined();
+  });
+});
