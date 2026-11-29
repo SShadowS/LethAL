@@ -390,6 +390,30 @@ Pre-committed in `docs/superpowers/specs/2026-11-23-pr347-refused-cut-tail-defau
 - **Warning sets** (PREDICTED, from RC's `[]` and ISO's, never observed): `al-runner-v3/TC-off` `[al-runner-v3-baseline-refused-cut]`; `TC-on` that, `al-runner-v3-refused-cut-tail` and `alone-confirm`; `TC-alone` `[al-runner-v3-isolate-tests]`. A first-run difference is pre-committed in an amendment before the record run.
 - **The flip's side effects:** every default v3 run now carries ` refused-cut-tail` in its lending build and the key `v3RefusedCutTail` in its fingerprint, so rows lent by older builds no longer match and a `--resume` of an older run is refused by name (`refused-cut-tail-resume-refused`, naming `"refusedCutTail": false` as the way to resume it). Per-test, method-isolation and one-shot runs are tagged too, though no cut acts there.
 
+### Leg SR: the shaped-survivor recheck under `auto` (PR-537)
+
+Pre-committed in `docs/superpowers/specs/2026-11-29-pr537-shaped-survivor-recheck.md`, amendment 1. It is a default itest
+leg, after TC, and it is NOT in `V3_GATE_LEGS`. Its baseline, `al-runner-v3.shaped.baseline.json`, is recorded once by
+R332 and R849, equal per mutant to a pre-committed expected file; until then it waits in `PENDING_FIRST_RECORD`, and the
+leg refuses to start without it.
+
+- **Why it exists:** under `"isolation": "auto"` a test codeunit whose baseline passes both ways stays on `test`, where
+  its once-per-codeunit setup runs only for its first test (R1269). The recheck re-runs such survivors under `method`.
+  Every fixture that holds a shaped codeunit runs in a leg that sets `"test"` (RC, TC), so without SR no gate exercised it.
+- **No fixture:** the leg WRITES the invented Initialize pair (`SR_FILES` in `itest/alrunner-v3-legs.ts`, PR-534's pair
+  renamed; ids 76200-76299) into its scratch folder, so no `fixtures/` project and no symbol tar is involved. "Shaped Calc":
+  `Compute` returns `Base * 7` with `Base := 6`. "Shaped Pair Tests": `Initialize()` guarded by `IsInitialized`, then
+  `A_SetupRuns` (calls it) and `B_ValueIsRight` (calls it and checks 42).
+  - The sources are pinned by sha256 (`SR_SOURCES_SHA256`); an edit fails the leg by name.
+- **One session:** serve-entries, `"isolation": "auto"`, one worker. The recheck is `v3ShapedRecheckOf`, the CLI's own
+  code, with a nested backend under `method`.
+- **The 4 mutants** of `Compute`: each `survived` in the main pass, then `killed` by `B_ValueIsRight` in the recheck,
+  reproduced, each with `shapedRecheck` naming `Shaped Pair Tests`. `SessionReport.shapedRecheck`: targets 4, killed 4,
+  the nested baseline 2 tests, not skipped. The caveat `shaped-recheck-kills` is present.
+- **The leg fails by name** (`judgeShapedLeg`, BEFORE the own-baseline compare) on the sources' sha256, the mutant count,
+  any row not killed by `B_ValueIsRight` with its mark, the session figures, or the caveat.
+- **Warning set** (PREDICTED, from RC's `[]`): `al-runner-v3/SR` `[]`.
+
 ## `--workers N` (R766 step b)
 
 `lethal run --backend al-runner-v3 --workers N` (N 2 to 8) runs the mutants on N serve lanes of one backend. No gate
@@ -736,7 +760,8 @@ Leg T is judged against the committed alpha.2 baseline with the pinned keys over
     "al-runner-v3.multiobject.baseline.json": { "killed": 7, "survived": 1, "no-coverage": 6 },
     "al-runner-v3.wrapped.baseline.json": { "killed": 64, "survived": 39, "no-coverage": 13 },
     "al-runner-v3.recheck.baseline.json": { "killed": 4, "error": 4 },
-    "al-runner-v3.tailcut.baseline.json": { "killed": 10, "survived": 1, "error": 1 }
+    "al-runner-v3.tailcut.baseline.json": { "killed": 10, "survived": 1, "error": 1 },
+    "al-runner-v3.shaped.baseline.json": { "killed": 4 }
   }
 }
 ```

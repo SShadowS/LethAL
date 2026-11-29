@@ -205,7 +205,7 @@ describe("PR-537: the shaped-survivor recheck", () => {
       ],
       () =>
         nested([
-          row("M1", { verdict: "survived", killingTest: undefined }),
+          (({ killingTest: _k, ...rest }) => rest)(row("M1", { verdict: "survived" })),
           row("M2", { killReproduced: false }),
           row("M3", { verdict: "error" }),
         ]),
