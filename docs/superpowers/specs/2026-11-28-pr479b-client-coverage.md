@@ -241,3 +241,11 @@ LethAL Control 1.0.0.32. Every measurement records the instrumented build it ran
 6. **A measurement slip, kept as a rule:** a first M4 attempt measured a forced leg's NARROWED build (3 guards), and a
    selector row looked "missing". On the full build it is there. A coverage measurement states its build and guard count,
    and is taken on a full build.
+7. **initfix (item 2), measured** (`/coord/handoff/PR-479/initfix/result.md`):
+   - per-test coverage credits `CreateSetup` to method 1 ONLY; method 2 gets only `GetValue` and `Initialize`'s early exit;
+   - 479a (coverage off) kills the setup mutant through method 2; a scratch run truncated to method 1 scores it
+     `survived` (the negative control). The coverage-ON kill is re-run after the build.
+   - **On initfix, client and headless coverage SHOULD differ, by design. Do not "fix" it:** headless runs each method in
+     its own `Codeunit.Run`, so `Initialize`'s setup runs for every method, while a client codeunit runs once and credits
+     the setup to method 1 alone. An equality compare is the wrong test there. The per-test split, the kill and its
+     negative control are the evidence F1 (no truncation) rests on.
