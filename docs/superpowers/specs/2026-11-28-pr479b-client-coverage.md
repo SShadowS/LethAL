@@ -249,3 +249,16 @@ LethAL Control 1.0.0.32. Every measurement records the instrumented build it ran
      its own `Codeunit.Run`, so `Initialize`'s setup runs for every method, while a client codeunit runs once and credits
      the setup to method 1 alone. An equality compare is the wrong test there. The per-test split, the kill and its
      negative control are the evidence F1 (no truncation) rests on.
+8. **Item 4 (F3), measured** (`/coord/handoff/PR-479/initfix/result.md` §Item 4; "Planted Target" and "Planted Tests"):
+   - **The subscriber route is seen:** target code reached only from an `OnBeforeTestMethodRun` subscriber in the test
+     app appears in EVERY per-test chunk (the event fires before each method), credited to each test.
+   - **The OnRun route is UNSEEN:** target code reached only from the test codeunit's `OnRun` trigger appears in NO
+     chunk. `OnRun` does run on this path, before the methods: with `Error` added to it, the page reports the codeunit
+     with `result: 3` and no test results.
+   - **The ruling, replacing item 4's "refused on this backend":** client coverage is refused by name,
+     `client-coverage-onrun-unseen`, only when a selected test codeunit's `OnRun` trigger holds at least ONE executable
+     statement, as the parsed source shows: anything beyond comments and an empty `begin ... end`. Many test codeunits
+     (most of Microsoft's) declare an `OnRun` holding only a comment; those keep coverage. The refusal names the
+     codeunits, comes before any server call, and suggests the coverage-off client run.
+   - **Red tests:** an `OnRun` with a statement refuses; a comment-only `OnRun` and an empty `OnRun` do not; a codeunit
+     with no `OnRun` does not.
