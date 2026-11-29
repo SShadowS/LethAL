@@ -45,6 +45,18 @@ describe("PR-537: R1269-shaped test codeunits (PR-534's rules)", () => {
     expect(a.A).toBe(true);
   });
 
+  // Red: read only the top-level nodes (a `#if`-wrapped codeunit is then missed, never named).
+  test("a `#if`-wrapped test codeunit is classified, not read as unshaped", () => {
+    const a = one(
+      `#if not CLEAN\n${wrap(
+        "",
+        "IsInit: Boolean;",
+        "[Test]\n procedure T1()\n begin\n Initialize();\n end;\n local procedure Initialize()\n begin\n if IsInit then\n exit;\n IsInit := true;\n end;",
+      )}\n#endif\n`,
+    );
+    expect(a.A).toBe(true);
+  });
+
   // Red: let a single procedure count as writer and reader (drop `a !== b`).
   test("class B only: globals written in one test and read in another (the Label and Codeunit globals never)", () => {
     const b = one(

@@ -274,11 +274,17 @@ export function classifyShapeSource(
   }
   if (root.hasError) return { ok: false, why: "the tree has errors" };
   const cus: TestCodeunitShape[] = [];
-  for (const o of root.namedChildren) {
-    if (o.rawKind !== "codeunit_declaration") continue;
-    if (norm(props(o).get("subtype") ?? "") !== "test") continue;
-    cus.push(classify(o));
-  }
+  // A `#if`-wrapped object parses as `preproc_conditional_object` holding the declaration: look inside it, so a
+  // wrapped codeunit is classified, never read as unshaped.
+  const visit = (nodes: readonly N[]): void => {
+    for (const o of nodes) {
+      if (o.rawKind.startsWith("preproc_")) visit(o.namedChildren);
+      if (o.rawKind !== "codeunit_declaration") continue;
+      if (norm(props(o).get("subtype") ?? "") !== "test") continue;
+      cus.push(classify(o));
+    }
+  };
+  visit(root.namedChildren);
   return { ok: true, cus };
 }
 

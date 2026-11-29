@@ -42,6 +42,7 @@ function manifest(id: string): MutantManifestEntry {
   };
 }
 const MAIN: RecheckIdentity = {
+  version: "v1",
   binarySha256: "bin1",
   sourceSha256: "src1",
   dependencySourceSha256: "dep1",
@@ -206,7 +207,8 @@ describe("PR-537: the shaped-survivor recheck", () => {
       () =>
         nested([
           (({ killingTest: _k, ...rest }) => rest)(row("M1", { verdict: "survived" })),
-          row("M2", { killReproduced: false }),
+          // `killReproduced` is `true` or absent on a real row: absent is the unreproduced kill.
+          (({ killReproduced: _r, ...rest }) => rest)(row("M2")),
           row("M3", { verdict: "error" }),
         ]),
     );
@@ -223,6 +225,20 @@ describe("PR-537: the shaped-survivor recheck", () => {
     expect(summary.killed).toBe(0);
     const done = emitted.find((e) => e.type === "shaped-recheck-finished");
     expect(done?.type === "shaped-recheck-finished" ? done.skipped : "").toContain("sourceSha256");
+  });
+
+  // Red: go back to the own check (it skipped `version`, and any fact the main pass lacked).
+  test("a build version not known on both runs makes no kill", async () => {
+    const { version: _v, ...noVersion } = MAIN;
+    const { summary, emitted } = await run(
+      [BASELINE, scored("M1", "survived", ["Pair Tests.First"])],
+      () => nested([row("M1")], noVersion),
+    );
+    expect(summary.killed).toBe(0);
+    const done = emitted.find((e) => e.type === "shaped-recheck-finished");
+    expect(done?.type === "shaped-recheck-finished" ? done.skipped : "").toContain(
+      "version is not known on both runs",
+    );
   });
 
   // Red: ignore `skipped` (run anyway) or drop its report.
@@ -247,6 +263,29 @@ describe("PR-537: the shaped-survivor recheck", () => {
     );
     expect(calls).toHaveLength(0);
     expect(emitted).toHaveLength(0);
+  });
+
+  // Red: return early whenever no codeunit is shaped (the unclassified files vanish from the report).
+  test("no shaped codeunit but an unparsed file: the finished event still names it", async () => {
+    const emitted: RunEventInput[] = [];
+    await runShapedRecheck({
+      events: seqOf([BASELINE]),
+      shaped: new Map(),
+      unparsed: ["src/Bad.Codeunit.al (the tree has errors)"],
+      emit: (e) => emitted.push(e),
+      main: MAIN,
+      budgetSeconds: 600,
+      runner: async () => {
+        throw new Error("the runner must not be called");
+      },
+      backend: {},
+    });
+    expect(emitted).toHaveLength(1);
+    expect(emitted[0]).toMatchObject({
+      type: "shaped-recheck-finished",
+      unparsed: ["src/Bad.Codeunit.al (the tree has errors)"],
+      targets: 0,
+    });
   });
 });
 
@@ -333,6 +372,45 @@ describe("PR-537: the fold", () => {
       "names no survived row",
     );
     expect(() => report([KILL("M9")])).toThrow("names no survived row");
+  });
+
+  const FINISHED = (killed: number): RunEventInput => ({
+    type: "shaped-recheck-finished",
+    shapedCodeunits: ["Pair Tests"],
+    unparsed: [],
+    targets: 1,
+    killed,
+    baselineTests: 2,
+    elapsedMs: 3100,
+  });
+
+  // Red: drop the count check, or the after-finished check.
+  test("a finished count that is not the kill events', or a kill after finished, is refused by name", () => {
+    const m1 = scored("M1", "survived", ["Pair Tests.First"]);
+    expect(() => report([m1, FINISHED(1)])).toThrow("says 1 kill(s), the stream holds 0");
+    expect(() => report([m1, KILL("M1"), FINISHED(0)])).toThrow(
+      "says 0 kill(s), the stream holds 1",
+    );
+    expect(() => report([m1, FINISHED(0), KILL("M1")])).toThrow("after shaped-recheck-finished");
+  });
+
+  // Red: keep the survivor's failureNote, or replace the covering set with the nested one.
+  test("the killed row drops the survivor's note and keeps both passes' covering tests", () => {
+    const r = report([
+      {
+        ...scored("M1", "survived", ["Other Tests.Plain"]),
+        failureNote: "survived note",
+      } as RunEventInput,
+      KILL("M1"),
+      FINISHED(1),
+    ]);
+    const m = r.mutants.find((x) => x.mutantCode === "M1");
+    expect(m?.failureNote).toBeUndefined();
+    expect(m?.coveringTests).toEqual([
+      "Other Tests.Plain",
+      "Pair Tests.First",
+      "Pair Tests.Second",
+    ]);
   });
 
   test("no shaped event: no shapedRecheck field and no caveat", () => {

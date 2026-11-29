@@ -586,6 +586,7 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
   let permissionCanary: PermissionCanaryResult | undefined;
   let isolationRows: IsolationChoiceRow[] | undefined;
   let shapedRecheck: ShapedRecheckSummary | undefined;
+  let shapedKills = 0;
   let resumeFromRunId: number | undefined;
 
   // PR-247: `test-costs` totals per test, the scored mutants' covering/killing facts, and the session
@@ -997,8 +998,16 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
             `foldEvents: mutant-shaped-rechecked for ${e.mutant.mutantId} (batch ${e.batchIndex}) names no survived row of this session; refusing to replace another row (PR-537).`,
           );
         }
+        // The kills come before their one finished event, which counts them.
+        if (shapedRecheck !== undefined)
+          throw new Error(
+            `foldEvents: mutant-shaped-rechecked for ${e.mutant.mutantId} after shaped-recheck-finished (PR-537).`,
+          );
+        shapedKills += 1;
+        // The main-pass survivor's note is stale on a kill; the covering set keeps both passes' tests.
         const {
           cause: _cause,
+          failureNote: _failureNote,
           killingTest: _killingTest,
           killingTestFailure: _killingTestFailure,
           killPosition: _killPosition,
@@ -1011,7 +1020,7 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
           ...rest,
           verdict: "killed",
           durationMs: (prior.durationMs ?? 0) + e.durationMs,
-          coveringTests: e.coveringTests,
+          coveringTests: [...new Set([...prior.coveringTests, ...e.coveringTests])].sort(),
           killingTest: e.killingTest,
           killReproduced: true as const,
           ...(e.killingTestFailure !== undefined
@@ -1027,6 +1036,10 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
         // PR-537: once per session; a second one is a caller-contract violation, never merged.
         if (shapedRecheck !== undefined)
           throw new Error("foldEvents: a second shaped-recheck-finished event (PR-537).");
+        if (e.killed !== shapedKills)
+          throw new Error(
+            `foldEvents: shaped-recheck-finished says ${e.killed} kill(s), the stream holds ${shapedKills} mutant-shaped-rechecked (PR-537).`,
+          );
         shapedRecheck = {
           shapedCodeunits: e.shapedCodeunits,
           unparsed: e.unparsed,

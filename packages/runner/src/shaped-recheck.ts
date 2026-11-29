@@ -23,6 +23,7 @@ import {
   nestedSplit,
   qualifiedKillerOf,
   recheckSiteKey,
+  ruleDSameBuild,
 } from "./withheld-recheck";
 
 export const SHAPED_RECHECK_FAILED_CODE = "shaped-recheck-failed";
@@ -71,7 +72,8 @@ export function shapedTestsOf(
 
 /** Whether a nested row is a kill the recheck may take: `killed`, reproduced, with one nameable killer. */
 export function shapedKillOf(row: NestedRow | undefined): { readonly killer: string } | undefined {
-  if (row === undefined || row.verdict !== "killed" || row.killReproduced === false)
+  // `killReproduced` is `true` or absent, never `false`: absent is unreproduced (PR-144's rule (b)).
+  if (row === undefined || row.verdict !== "killed" || row.killReproduced !== true)
     return undefined;
   const killer = qualifiedKillerOf(row);
   return killer === undefined ? undefined : { killer };
@@ -99,22 +101,13 @@ export interface ShapedRecheckSummary {
 
 const fired = (s: AbortSignal | undefined): boolean => s?.aborted === true;
 
-/** The identity facts a nested run must share with the main pass for its kills to stand (as PR-144's rule (d)). */
-function identityMismatch(main: RecheckIdentity, nested: RecheckIdentity): string | undefined {
-  for (const k of ["binarySha256", "sourceSha256", "dependencySourceSha256"] as const) {
-    if (main[k] !== undefined && nested[k] !== main[k])
-      return `the nested run's ${k} ${nested[k] ?? "(none)"} is not the main pass's ${main[k]}`;
-  }
-  return undefined;
-}
-
 /**
- * Runs the recheck once. A test app with no shaped codeunit: nothing, no event (the report field stays absent).
- * Otherwise one `shaped-recheck-finished` event always, and one `mutant-shaped-rechecked` per kill.
+ * Runs the recheck once. A test app with no shaped codeunit and no unparsed file: nothing, no event (the report field
+ * stays absent). Otherwise one `shaped-recheck-finished` event always, and one `mutant-shaped-rechecked` per kill.
  */
 export async function runShapedRecheck(d: ShapedRecheckDeps): Promise<ShapedRecheckSummary> {
   const names = [...d.shaped.values()].map((c) => c.name).sort();
-  if (names.length === 0) return { targets: 0, killed: 0 };
+  if (names.length === 0 && d.unparsed.length === 0) return { targets: 0, killed: 0 };
   const finished = (f: {
     targets: number;
     killed: number;
@@ -207,7 +200,8 @@ export async function runShapedRecheck(d: ShapedRecheckDeps): Promise<ShapedRech
     return failed(err instanceof Error ? err.message : String(err));
   }
   if (fired(d.stopSignal)) return failed("a SIGTERM or SIGINT stopped it");
-  const mismatch = identityMismatch(d.main, result.identity);
+  // PR-144's rule (d): the same build, and a value missing on either side is a mismatch.
+  const mismatch = ruleDSameBuild(d.main, result.identity);
   if (mismatch !== undefined) return failed(mismatch);
   const byKey = new Map<string, NestedRow[]>();
   for (const r of result.rows) {
