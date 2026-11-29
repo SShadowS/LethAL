@@ -481,10 +481,11 @@ export const GATE_BASELINES: Readonly<Record<string, string>> = {
  * PR-347's `al-runner-v3.tailcut.baseline.json` (leg TC) waited here and was recorded once on 2026-11-23 (main-bf3a3e863)
  * by the R849 route, equal per mutant to `expected/al-runner-v3.tailcut.baseline.json` (verdicts and killers from the
  * spec's TC_TABLE: 8 killed, 1 survived, 1 error); the list is empty again.
- * PR-537's `al-runner-v3.shaped.baseline.json` (leg SR) waits here until its one record run (R849), after its
- * pre-commitment (amendment 1).
+ * PR-537's `al-runner-v3.shaped.baseline.json` (leg SR) waited here and was recorded once on 2026-11-29 by the R849
+ * route, equal per mutant to `expected/al-runner-v3.shaped.baseline.json` (4 killed, all by `B_ValueIsRight`, as its
+ * pre-commitment's amendment 1 predicted); the list is empty again.
  */
-export const PENDING_FIRST_RECORD: readonly string[] = ["al-runner-v3.shaped.baseline.json"];
+export const PENDING_FIRST_RECORD: readonly string[] = [];
 
 /** R332: thrown after a gate record run wrote its baseline. The gate exits 3: never a pass. */
 export class BaselineRecordedError extends Error {

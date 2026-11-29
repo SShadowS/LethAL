@@ -394,8 +394,8 @@ Pre-committed in `docs/superpowers/specs/2026-11-23-pr347-refused-cut-tail-defau
 
 Pre-committed in `docs/superpowers/specs/2026-11-29-pr537-shaped-survivor-recheck.md`, amendment 1. It is a default itest
 leg, after TC, and it is NOT in `V3_GATE_LEGS`. Its baseline, `al-runner-v3.shaped.baseline.json`, is recorded once by
-R332 and R849, equal per mutant to a pre-committed expected file; until then it waits in `PENDING_FIRST_RECORD`, and the
-leg refuses to start without it.
+R332 and R849, equal per mutant to a pre-committed expected file. It was recorded on 2026-11-29 (4 killed, all by
+`B_ValueIsRight`), and the leg refuses to start without it.
 
 - **Why it exists:** under `"isolation": "auto"` a test codeunit whose baseline passes both ways stays on `test`, where
   its once-per-codeunit setup runs only for its first test (R1269). The recheck re-runs such survivors under `method`.
