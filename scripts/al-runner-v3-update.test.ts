@@ -3805,6 +3805,90 @@ linuxOnly("PR-226: privateGateOnce", () => {
     await expect(checkGated(join(dest, "al-runner"), version, none)).rejects.toThrow(/pins/);
   });
 
+  // R1254 (PR-517): a private copy gets the candidate's .NET sidecar as a daily-gated build does, or a note: never neither.
+  // Red: drop the sidecar step of the private pass (.gated then records no sidecar and no note, as before).
+  test("R1254: a pass builds the candidate's sidecar from its commit into builds/<tag>/dotnet-sidecar and records it; the gate ran without it", async () => {
+    const w = await world();
+    const asked: string[] = [];
+    const atGate: boolean[] = [];
+    const deps = {
+      ...w.deps,
+      buildSidecar: async (commit: string, out: string) => {
+        asked.push(commit);
+        await writeFile(join(out, "AlDotNetSidecar.dll"), "dll");
+        return join(out, "AlDotNetSidecar.dll");
+      },
+      runGate: async (...a: Parameters<typeof w.deps.runGate>) => {
+        atGate.push(
+          existsSync(join(dirname(a[1].LETHAL_ALRUNNER_V3_PATH ?? ""), "dotnet-sidecar")),
+        );
+        return w.deps.runGate(...a);
+      },
+    };
+    const r = await privateGateOnce(deps, {
+      sharedRoot: root,
+      candidate: join(w.candDir, "al-runner"),
+      env: {},
+      sharedCache: w.sharedCache,
+      copyCache: async (_from, to) => {
+        await mkdir(to, { recursive: true });
+      },
+    });
+    expect(r.outcome).toBe("pass");
+    const dest = join(priv, "builds", TAG);
+    const g = parseGated(await readFile(join(dest, ".gated"), "utf8"), "x");
+    expect(g.dotnetSidecar).toEqual({
+      file: "dotnet-sidecar/AlDotNetSidecar.dll",
+      sha256: sha("dll"),
+    });
+    expect(g.dotnetSidecarNote).toBeUndefined();
+    expect(await readFile(join(dest, "dotnet-sidecar", "AlDotNetSidecar.dll"), "utf8")).toBe("dll");
+    expect(asked).toEqual(["c893e3633"]);
+    expect(atGate).toEqual([false]); // R1016: the gate itself is measured sidecar-less
+    expect(w.seen.logs.join("\n")).toContain(
+      `private copy's .NET sidecar: dotnet-sidecar/AlDotNetSidecar.dll, sha256 ${sha("dll")}`,
+    );
+  });
+
+  // Red: keep the old record (no sidecar fields): the failed build would leave neither a sidecar nor a note.
+  test("R1254: a sidecar that fails to build still passes, with the reason as a note and no half-built folder", async () => {
+    const w = await world();
+    const deps = {
+      ...w.deps,
+      buildSidecar: async (_c: string, out: string) => {
+        await writeFile(join(out, "partial.dll"), "half");
+        throw new Error("dotnet publish: exit 1");
+      },
+    };
+    const r = await privateGateOnce(deps, {
+      sharedRoot: root,
+      candidate: join(w.candDir, "al-runner"),
+      env: {},
+      sharedCache: w.sharedCache,
+      copyCache: async (_from, to) => {
+        await mkdir(to, { recursive: true });
+      },
+    });
+    expect(r.outcome).toBe("pass");
+    const dest = join(priv, "builds", TAG);
+    const g = parseGated(await readFile(join(dest, ".gated"), "utf8"), "x");
+    expect(g.dotnetSidecar).toBeUndefined();
+    expect(g.dotnetSidecarNote).toContain("dotnet publish: exit 1");
+    expect(existsSync(join(dest, "dotnet-sidecar"))).toBe(false);
+    expect(w.seen.logs.join("\n")).toMatch(
+      /private copy's \.NET sidecar: none \(sidecar build failed: .*dotnet publish: exit 1/,
+    );
+  });
+
+  // Red: write no note when there is no builder (the daily path's R886 rule): the copy would again record neither.
+  test("R1254: with no sidecar builder the copy says so in a note, never neither", async () => {
+    const w = await world();
+    expect((await w.run()).outcome).toBe("pass");
+    const g = parseGated(await readFile(join(priv, "builds", TAG, ".gated"), "utf8"), "x");
+    expect(g.dotnetSidecar).toBeUndefined();
+    expect(g.dotnetSidecarNote).toBe("not built: this gate has no sidecar builder");
+  });
+
   test("a changed copy (its sha256 not the receipt's) is infra-fail and leaves no .gated", async () => {
     const w = await world();
     // The candidate changes between the gate and the copy: the gate's own hook edits it.
@@ -4007,7 +4091,9 @@ linuxOnly("PR-226: privateGateOnce", () => {
     expect(w.seen.gates).toEqual([]);
   });
 
-  test("a private gate never builds a sidecar and never runs upstream repros (even when the deps offer them)", async () => {
+  // R1254 (PR-517) changed the first half: a private gate now builds the candidate's sidecar once, after a pass, for the
+  // copy (it was never built, so every run on a private copy refused .NET). It still never runs the upstream repros.
+  test("a private gate builds the sidecar once, after the pass, and never runs upstream repros (even when the deps offer them)", async () => {
     const w = await world();
     let sidecar = 0;
     let repros = 0;
@@ -4026,7 +4112,7 @@ linuxOnly("PR-226: privateGateOnce", () => {
       },
     );
     expect(r.outcome).toBe("pass");
-    expect([sidecar, repros]).toEqual([0, 0]);
+    expect([sidecar, repros]).toEqual([1, 0]); // the gate-before order: the first R1254 test (R1016)
   });
 
   test("onPrivateDir: the folder is reported only when a receipt was kept (no receipt: no folder, no dir)", async () => {

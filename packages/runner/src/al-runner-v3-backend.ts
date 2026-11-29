@@ -1682,7 +1682,13 @@ export async function resolveDotnetSidecar(
           warning: `"alRunnerV3.dotnetSidecar" names ${path} (sha256 ${sha}), not this al-runner build's own sidecar ${pinned.path} (sha256 ${pinned.sha256}, .gated); a sidecar built for another build can speak another protocol, and every .NET call then fails with "protocol mismatch" (R998). Remove the setting to use the build's own, or rebuild the named file for this build`,
         };
   }
-  if (pinned === undefined) return {};
+  // R1254: a build whose `.gated` says why it has no sidecar (its build failed) is said by name: its .NET calls are refused.
+  if (pinned === undefined)
+    return gated.dotnetSidecarNote === undefined
+      ? {}
+      : {
+          warning: `this al-runner build has no .NET sidecar (.gated: ${gated.dotnetSidecarNote}); .NET types the app uses are refused (R1254). Name one with "alRunnerV3.dotnetSidecar", or gate the build again`,
+        };
   if (!existsSync(pinned.path))
     return { warning: `the pinned sidecar ${pinned.path} is missing; .NET types are refused` };
   const sha = await sha256OfFile(pinned.path);

@@ -1153,7 +1153,22 @@ export async function gateOne(
             );
             return infra(deps, name);
           }
+          // R1254: the private copy gets the candidate's sidecar as a daily-gated build does (R886, built from the build's
+          // commit into `<dest>/dotnet-sidecar`), or a note saying why not, never neither: without one every .NET call
+          // of a run on it is refused. Built after the gate, which is measured sidecar-less (R1016).
+          const sidecar =
+            deps.buildSidecar !== undefined
+              ? await sidecarFields(deps, dest, version)
+              : { dotnetSidecarNote: "not built: this gate has no sidecar builder" };
+          await deps.log(
+            `${deps.now()} ${tag}: private copy's .NET sidecar: ${
+              sidecar.dotnetSidecar !== undefined
+                ? `${sidecar.dotnetSidecar.file}, sha256 ${sidecar.dotnetSidecar.sha256}`
+                : `none (${sidecar.dotnetSidecarNote ?? "no note"})`
+            }`,
+          );
           const next: GatedBuild = {
+            ...sidecar,
             ...(w !== undefined ? { warnFacts: w } : {}),
             ...(bf !== undefined ? { batchFacts: bf } : {}),
             version,
