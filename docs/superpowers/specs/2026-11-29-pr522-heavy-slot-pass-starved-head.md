@@ -44,3 +44,22 @@ checks (R972, unchanged):
 5. Unchanged: a young refused head is passed as today; with every job fitting, FIFO order holds.
 - VERIFY, CI. The script lands only when no `heavy.*` slot is held under the old one (checked from the class files'
   pids), and every lane is told when it lands.
+
+## Amendment 1 (2026-11-29, the Opus review of 0283f6881; overrides the text above where it differs)
+The review found two ways a passer could still delay the head (BLOCKING), and three smaller gaps. All taken:
+1. **A refused attempt delayed the head.** The pass try took a slot and wrote its class file before the guard decided,
+   so a head checking in that window counted it. Now a waiter first runs the guard DRY (slot `0`: no slot taken, nothing
+   logged or marked) under `heavy-guard.lock`, and takes a slot only when the dry check passes. Slot `0` without
+   `LETHAL_HEAVY_PASS` is refused.
+2. **"Fits by construction" ignored the head's in-use check and the 0.8 discount.** The rule is now:
+   `(memory used outside every held slot) + (passers' FULL declared peaks) + J + H + reserve <= memory.max`, where the
+   memory outside the slots is `memory.current` minus every held slot's fresh measured RSS (never below 0). Passers count
+   at their full declared peak, since they may grow to it. A held slot with no fresh RSS reading refuses every pass. This
+   one comparison covers both of the head's checks (it is never below the declared sum).
+3. A refused pass writes no `small` event, no small mark and no small-admit line; only `pass-refuse`.
+4. `heavy-slot.sh` unsets `LETHAL_HEAVY_PASS` at start, so an inherited one never puts a caller into pass mode.
+5. The shell test of an old empty ticket is a behaviour check only; the guard's test is the red one. A dry refusal logs
+   nothing (it would otherwise log every 5 s while a head is starved).
+- New red tests: a passer counted at its full declared peak; memory used outside the slots counted; a missing RSS
+  reading refuses; no small-admit line on a refused pass; the dry check takes and logs nothing; a blocked waiter writes no
+  guard event; an inherited `LETHAL_HEAVY_PASS` does nothing.
