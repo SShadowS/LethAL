@@ -202,3 +202,42 @@ text above where they differ.
     - the coverage download happens before page 130455 closes, within the 540 s op deadline;
     - the `declared` list passed to `checkClientRun` is always the TypeScript side's list from the manifest, never the
       page's read-back (with a red test).
+
+## Amendment 2 (2026-11-29, PR-511's first measurements on bcwin; orchestrator rulings)
+Evidence: `/coord/handoff/PR-511/measurements.md` (probe `ccprobe/`, comparison `m4/`). bcwin is BC 28.4.53241.56646 with
+LethAL Control 1.0.0.32. Every measurement records the instrumented build it ran on.
+
+1. **The settings (M1), measured:**
+   - `CCTrackingType` and `CCMap` are Int32 ordinals (table 130451 "AL Test Suite"): field 10 is 0 Disabled, 1 Per Run,
+     2 Per Codeunit, 3 Per Test; field 13 is 0 Disabled, 1 Per Codeunit, 2 Per Test.
+   - Client mode sets tracking type 3 and map 2, and `CCTrackAllSessions` No, each read back.
+2. **The download (M2), measured:**
+   - One `RunNextTest` runs a whole codeunit. After it, each `GetCodeCoverage` returns ONE test's rows, with `CCInfo`
+     naming it (`<codeunit id>,<method>`), and a final call answers an empty text with `CCInfo` = `Done.`, the end marker.
+   - Rows are `<object type name>,<object id>,<line>,<?>,<hits>`. The type names map to headless's numbers as measured:
+     Table 1, Codeunit 5, TableExtension 15, ReportExtension 22 (others refused by name until measured).
+   - `ClearCodeCoverage`, then one download, gives an empty text and `Done.`: the stale-row control (item 9).
+3. **Item 10 (ruling):** a server-named chunk per test meets item 10. The parser refuses BY NAME, each with a red test,
+   when:
+   - (a) a chunk's `CCInfo` names a codeunit or method not in the declared list, or is missing;
+   - (b) a declared method that ran gets no chunk, or two;
+   - (c) the number of chunks plus the `Done.` marker does not match the methods run.
+4. **M3 and M4, measured:** the rows are in the instrumented, object-relative frame. Client and headless raw rows were
+   compared per test on the same source:
+   - sandbox-app (full build, 26 guards): both tests EQUAL (24 = 24, 8 = 8). A negative control, the same compare against
+     a narrowed build, reports the difference.
+   - sandbox-data (full build, 450 guards): 68 of 70 comparable tests EQUAL over objects 79300-79399. The third,
+     `PageActionComputesNonZero`, has no headless record (item 6's allowance).
+5. **The measured rule: target objects only (ruling).**
+   - The per-test comparison and the coverage index count rows in TARGET objects only. Rows in the test codeunit are
+     used only as item 5a's witness.
+   - **The evidence that the two isolation modes differ there and only there:** on sandbox-data, two tests each had ONE
+     extra client row, both in the test codeunit 79310 and none in a target object:
+     - `NegationFlipChangesTheCount` fails at the client baseline (earlier methods' rows persist), so its `Error` line
+       runs only in the client;
+     - an earlier method's committed `Data Main` row makes `DeleteMain`'s `Delete` run only in the client
+       (`CommitBeforeValueFormCodeunitRunSucceeds`).
+   - Test codeunits are never mutated, so their rows cannot place a mutant.
+6. **A measurement slip, kept as a rule:** a first M4 attempt measured a forced leg's NARROWED build (3 guards), and a
+   selector row looked "missing". On the full build it is there. A coverage measurement states its build and guard count,
+   and is taken on a full build.
