@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   BASE_ID,
@@ -34,6 +35,7 @@ import {
   QUERIES,
   READ_TEST,
   RECORD_FILTERS,
+  RECORD_OPS,
   REFUSAL_FAMILY_BC_VERSION,
   REPORT_ITEMS,
   SET_TEST,
@@ -51,6 +53,7 @@ import {
   ZIP_BLOB,
   bcCheckApp,
   bcCheckFamily,
+  bcResultToTsv,
   cellName,
   checkReportCells,
   classOf,
@@ -3188,7 +3191,7 @@ describe("PR-524: contrast pairs and VACUOUS", () => {
 
   // Red: make vacuousPairs return nothing, or compare the wrong cells.
   test("a pair whose two answers are equal is reported VACUOUS, a pair whose answers differ is not", () => {
-    for (const f of [EVENTS_BINDING, INTERFACES_COLLECTIONS, TRANSACTIONS]) {
+    for (const f of [EVENTS_BINDING, INTERFACES_COLLECTIONS, TRANSACTIONS, RECORD_OPS]) {
       expect(vacuousPairs(f, answers(f))).toEqual([]);
       const [a, b] = f.contrast?.[0] ?? ["", ""];
       const at = (k: string): number => f.cells.findIndex((c) => contrastKey(c) === k);
@@ -3225,6 +3228,20 @@ describe("PR-524: contrast pairs and VACUOUS", () => {
     checkContrast524(EVENTS_BINDING);
     checkContrast524(INTERFACES_COLLECTIONS);
     checkContrast524(TRANSACTIONS);
+    checkContrast524(RECORD_OPS);
+    expect([...new Set(RECORD_OPS.cells.map((c) => c.type))]).toEqual([
+      "Bulk",
+      "Rename",
+      "Xfer",
+      "Fgrp",
+      "Order",
+      "Nav",
+      "Count",
+      "Flow",
+      "Ref",
+      "Reset",
+      "XRec",
+    ]);
     expect([...new Set(TRANSACTIONS.cells.map((c) => c.type))]).toEqual([
       "Run",
       "Commit",
@@ -3251,7 +3268,7 @@ describe("PR-524: contrast pairs and VACUOUS", () => {
   });
 
   test("planted copy: a group without a pair, an identical pair, a repeated pair and a cross-group pair are each caught", () => {
-    for (const f of [EVENTS_BINDING, INTERFACES_COLLECTIONS, TRANSACTIONS]) {
+    for (const f of [EVENTS_BINDING, INTERFACES_COLLECTIONS, TRANSACTIONS, RECORD_OPS]) {
       const c = f.contrast ?? [];
       const first = c[0] ?? ["", ""];
       expect(() => checkContrast524(structuredClone(f))).not.toThrow();
@@ -3299,7 +3316,7 @@ describe("PR-524: the events-binding family", () => {
 
   // Red: insert the family before report-items, or drop it from FAMILIES.
   test("last of FAMILIES (place 35, BC-check number 36): its BC-check id", () => {
-    expect(Object.keys(FAMILIES).at(-3)).toBe("events-binding");
+    expect(Object.keys(FAMILIES).at(-4)).toBe("events-binding");
     expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(34);
     expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051036");
   });
@@ -3515,7 +3532,7 @@ describe("PR-524: ClearLastError", () => {
   // Red: drop the ClearLastError() the cell helper adds, or put another statement first.
   test("a cell that reads the last error starts with ClearLastError()", () => {
     let readers = 0;
-    for (const f of [EVENTS_BINDING, INTERFACES_COLLECTIONS, TRANSACTIONS])
+    for (const f of [EVENTS_BINDING, INTERFACES_COLLECTIONS, TRANSACTIONS, RECORD_OPS])
       for (const c of f.cells)
         if (stmts523(c).includes("GetLastError")) {
           readers++;
@@ -3596,7 +3613,7 @@ describe("PR-524: the interfaces-collections family", () => {
 
   // Red: insert the family before events-binding, or drop it from FAMILIES.
   test("last of FAMILIES (place 36, BC-check number 37): its BC-check id", () => {
-    expect(Object.keys(FAMILIES).at(-2)).toBe("interfaces-collections");
+    expect(Object.keys(FAMILIES).at(-3)).toBe("interfaces-collections");
     expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(35);
     expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051037");
   });
@@ -3749,7 +3766,7 @@ describe("PR-526: the transactions family", () => {
 
   // Red: insert the family before interfaces-collections, or drop it from FAMILIES.
   test("last of FAMILIES (place 38, BC-check number 38): its BC-check id", () => {
-    expect(Object.keys(FAMILIES).at(-1)).toBe("transactions");
+    expect(Object.keys(FAMILIES).at(-2)).toBe("transactions");
     expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(36);
     expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051038");
   });
@@ -4186,5 +4203,564 @@ describe("PR-526: the transactions family", () => {
     expect(plainTable).not.toContain("trigger ");
     expect(`${plainTable}\n    trigger OnInsert() begin end;`).toContain("trigger ");
     expect(`${f.support}\n Database::"TX Plain"`).toContain('Database::"TX Plain"');
+  });
+});
+
+describe("PR-527: bcResultToTsv, the bcdev result as the join's BC tsv", () => {
+  type Row = {
+    codeunitId: number;
+    method: string;
+    status: string;
+    failure?: { message: string };
+  };
+  const row = (codeunitId: number, method: string, status: string, message?: string): Row => ({
+    codeunitId,
+    method,
+    status,
+    ...(message !== undefined ? { failure: { message } } : {}),
+  });
+  const json = (rows: Row[]): string => JSON.stringify({ results: rows });
+
+  // Red: key rows by codeunit alone (the old converter), or sort by id only.
+  test("two tests of one codeunit stay apart, a one-test cell keeps the bare id, rows sort by id then method", () => {
+    const tsv = bcResultToTsv(
+      json([
+        row(51539, READ_TEST, "failed", "V:[x]"),
+        row(51539, SET_TEST, "passed"),
+        row(51002, "Cell", "passed"),
+        row(51001, "Cell", "failed", "V:[1]"),
+      ]),
+    );
+    expect(tsv).toBe(
+      `51001\tfail\tV:[1]\n51002\tpass\t\n51539.${SET_TEST}\tpass\t\n51539.${READ_TEST}\tfail\tV:[x]\n`,
+    );
+  });
+
+  // Red: let the codeunit-level copy rows (empty method) through: they would repeat a cell's key.
+  test("the codeunit-level copy rows (empty method) are skipped", () => {
+    const tsv = bcResultToTsv(
+      json([
+        row(51001, "", "failed", "copy"),
+        row(51001, "Cell", "passed"),
+        row(51002, "", "passed"),
+      ]),
+    );
+    expect(tsv).toBe("51001\tpass\t\n");
+  });
+
+  // Red: let the last row win, or drop the second one without a word.
+  test("a duplicate key refuses by name, for a bare cell and for a reader test", () => {
+    expect(() =>
+      bcResultToTsv(json([row(51001, "Cell", "passed"), row(51001, "Cell", "failed", "V:[1]")])),
+    ).toThrow("BC result has 51001 twice");
+    expect(() =>
+      bcResultToTsv(json([row(51539, READ_TEST, "passed"), row(51539, READ_TEST, "passed")])),
+    ).toThrow(`BC result has 51539.${READ_TEST} twice`);
+  });
+
+  // Red: map an unknown method to a bare id, or skip it.
+  test("an unknown method refuses by name", () => {
+    expect(() => bcResultToTsv(json([row(51001, "Other", "passed")]))).toThrow(
+      "unknown test method 51001.Other",
+    );
+  });
+
+  // Red: map any other status (skipped, error, "") to a failure, as the old converter did.
+  test("a status other than passed or failed refuses by name", () => {
+    for (const s of ["skipped", "error", ""])
+      expect(() => bcResultToTsv(json([row(51001, "Cell", s)]))).toThrow(
+        `BC result 51001 has status "${s}", not passed or failed`,
+      );
+    expect(() => bcResultToTsv(json([row(51539, READ_TEST, "unknown")]))).toThrow(
+      `51539.${READ_TEST} has status "unknown"`,
+    );
+  });
+
+  test("a result with no test rows, or no results array, refuses: empty is never a match", () => {
+    expect(() => bcResultToTsv(json([row(51001, "", "passed")]))).toThrow("no test rows");
+    expect(() => bcResultToTsv(json([]))).toThrow("no test rows");
+    expect(() => bcResultToTsv("{}")).toThrow("no results array");
+  });
+
+  // Red: leave a tab or a line break in a message (it would split the tsv row), or keep a run of them.
+  test("tabs and line breaks in a message become single spaces", () => {
+    const tsv = bcResultToTsv(json([row(51001, "Cell", "failed", "a\tb\r\nc\nd")]));
+    expect(tsv).toBe("51001\tfail\ta b c d\n");
+  });
+
+  // Red: a row form parseBcTsv does not read.
+  test("round trip: parseBcTsv reads what the converter wrote, a reader cell with its setter", () => {
+    const rows = parseBcTsv(
+      bcResultToTsv(
+        json([
+          row(51001, "Cell", "failed", "V:[1]"),
+          row(51539, SET_TEST, "passed"),
+          row(51539, READ_TEST, "failed", "V:[x]"),
+        ]),
+      ),
+    );
+    expect(rows.get(51001)).toEqual({ outcome: "fail", message: "V:[1]" });
+    expect(rows.get(51539)).toEqual({
+      outcome: "fail",
+      message: "V:[x]",
+      form: "reader",
+      setter: { outcome: "pass", message: "" },
+    });
+    expect(rows.size).toBe(2);
+  });
+
+  test("the CLI mode --bc-tsv writes the file and refuses a bad result", () => {
+    const dir = mkdtempSync(join(tmpdir(), "pr527-"));
+    const input = join(dir, "result.json");
+    const out = join(dir, "out.tsv");
+    writeFileSync(
+      input,
+      json([row(51001, "Cell", "passed"), row(51002, "Cell", "failed", "V:[2]")]),
+    );
+    const run = () =>
+      Bun.spawnSync(["bun", join(import.meta.dir, "refusal-family.ts"), "--bc-tsv", input, out], {
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+    const ok = run();
+    expect(ok.exitCode).toBe(0);
+    expect(ok.stdout.toString()).toContain("2 rows");
+    expect(readFileSync(out, "utf8")).toBe("51001\tpass\t\n51002\tfail\tV:[2]\n");
+    writeFileSync(input, json([row(51001, "Cell", "passed"), row(51001, "Cell", "passed")]));
+    const bad = run();
+    expect(bad.exitCode).not.toBe(0);
+    expect(bad.stderr.toString()).toContain("twice");
+  });
+});
+
+describe("PR-527: the record-ops family", () => {
+  const f = RECORD_OPS;
+  const cellsText = (): string => f.cells.map(stmts523).join("\n");
+  const byGroup = (g: string): string[] => f.cells.filter((c) => c.type === g).map((c) => c.method);
+  const CELLS = 112;
+  // Formats in the cells, and in the whole app (the support code adds the ones in its triggers, subscribers and helpers)
+  const FORMATS_CELLS = 111;
+  const FORMATS_ALL = 135;
+
+  // Red: insert the family before transactions, or drop it from FAMILIES.
+  test("last of FAMILIES (place 38, BC-check number 39): its BC-check id", () => {
+    expect(Object.keys(FAMILIES).at(-1)).toBe("record-ops");
+    expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(37);
+    expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051039");
+  });
+
+  // Red: drop a cell, reuse a type/method pair, move a support codeunit off the ids right after the last cell, reuse an object
+  // id, or put an object id outside app.json's range.
+  test("112 cells with distinct names, 3 support codeunits right after them, 7 tables, ids in range", () => {
+    expect(new Set(f.cells.map((c) => `${c.type}/${c.method}`)).size).toBe(CELLS);
+    check523Ids(f, CELLS, 3);
+    const al = emitApp(f)["src/Cells.al"] ?? "";
+    expect([...al.matchAll(/^table (\d+) /gm)].map((m) => m[1])).toEqual([
+      "51000",
+      "51001",
+      "51002",
+      "51003",
+      "51004",
+      "51005",
+      "51006",
+    ]);
+    expect(al).toContain(`codeunit ${BASE_ID + 1 + CELLS} "RO State"`);
+    expect(al).toContain(`codeunit ${BASE_ID + 3 + CELLS} "RO Table Sub"`);
+    expect({
+      Bulk: byGroup("Bulk").length,
+      Rename: byGroup("Rename").length,
+      Xfer: byGroup("Xfer").length,
+      Fgrp: byGroup("Fgrp").length,
+      Order: byGroup("Order").length,
+      Nav: byGroup("Nav").length,
+      Count: byGroup("Count").length,
+      Flow: byGroup("Flow").length,
+      Ref: byGroup("Ref").length,
+      Reset: byGroup("Reset").length,
+      XRec: byGroup("XRec").length,
+    }).toEqual({
+      Bulk: 11,
+      Rename: 7,
+      Xfer: 8,
+      Fgrp: 13,
+      Order: 9,
+      Nav: 14,
+      Count: 3,
+      Flow: 7,
+      Ref: 20,
+      Reset: 11,
+      XRec: 9,
+    });
+  });
+
+  test("planted copy: a reused or out-of-range object id is caught", () => {
+    const dup = mutable523(f);
+    dup.support = dup.support.replace('table 51001 "RO Parent"', 'table 51000 "RO Parent"');
+    const high = mutable523(f);
+    high.support = high.support.replace('table 51001 "RO Parent"', 'table 59999 "RO Parent"');
+    expect(() => check523Ids(structuredClone(f), CELLS, 3)).not.toThrow();
+    expect(() => check523Ids(dup as unknown as Family, CELLS, 3)).toThrow();
+    expect(() => check523Ids(high as unknown as Family, CELLS, 3)).toThrow();
+  });
+
+  // Every cell holds keys in ONE range of 50 of its own, a table scan or a bulk write is limited to that range, and a bulk write
+  // is a Bulk cell's alone. Red: a DeleteAll or ModifyAll outside Bulk or on a table in the support code, two cells on one range,
+  // a key outside its range, or a scan with no range filter.
+  const REAL = /\b(Row|Src|Other|Par|Par2|Chi|Line|CopyA|CopyB|CopyC)\.(DeleteAll|ModifyAll)\(/;
+  const OWN = /H\.Own\(Row, \d{4}\)|FldRef\.SetRange\(\d{4}, \d{4}\)/;
+  const SCAN =
+    /\.Count\(\)|\.CountApprox\(\)|\.FindFirst\(\)|\.FindLast\(\)|\.CalcSums\(|\.ModifyAll\(|\.DeleteAll\(/;
+  const checkKeys = (g: Family): void => {
+    expect({ del: REAL.test(g.support) }).toEqual({ del: false });
+    const buckets: number[] = [];
+    for (const c of g.cells) {
+      const body = stmts523(c);
+      const name = `${c.type}.${c.method}`;
+      const keys = keys523(c);
+      expect({ cell: name, hasKey: keys.length > 0 }).toEqual({ cell: name, hasKey: true });
+      const lo = Math.floor((keys[0] ?? 0) / 50) * 50;
+      buckets.push(lo);
+      for (const n of keys)
+        expect({ cell: name, n, inRange: n >= lo && n <= lo + 49 }).toEqual({
+          cell: name,
+          n,
+          inRange: true,
+        });
+      expect({ cell: name, bulkOnly: !REAL.test(body) || c.type === "Bulk" }).toEqual({
+        cell: name,
+        bulkOnly: true,
+      });
+      if (SCAN.test(body))
+        expect({ cell: name, own: OWN.test(body) }).toEqual({ cell: name, own: true });
+    }
+    expect(new Set(buckets).size).toBe(buckets.length);
+  };
+  test("no DeleteAll outside Bulk, every key range is its own, and every scan is limited to it", () => {
+    checkKeys(f);
+    // the Bulk cells do write in bulk, each on its own range
+    expect(f.cells.filter((c) => REAL.test(stmts523(c))).map((c) => c.type)).toEqual(
+      Array(7).fill("Bulk"),
+    );
+  });
+
+  test("planted copy: a DeleteAll outside Bulk, a shared range, a stray key and a scan without a range are each caught", () => {
+    const run = (bad: Mutable523): void => checkKeys(bad as unknown as Family);
+    expect(() => run(mutable523(f))).not.toThrow();
+    const del = mutable523(f);
+    del.support = del.support.replace(
+      'Row.SetRange("Key", Lo + 1, Lo + 49);',
+      'Row.DeleteAll(); Row.SetRange("Key", Lo + 1, Lo + 49);',
+    );
+    expect(() => run(del)).toThrow();
+    const at = f.cells.findIndex((c) => c.type === "Count" && c.method === "CountAll");
+    const cellDel = mutable523(f);
+    cellDel.cells[at]?.setup?.push("Row.DeleteAll();");
+    expect(() => run(cellDel)).toThrow();
+    const noOwn = mutable523(f);
+    const c0 = noOwn.cells[at];
+    if (!c0) throw new Error("no cell");
+    c0.setup = (c0.setup ?? []).filter((s) => !s.startsWith("H.Own("));
+    expect(() => run(noOwn)).toThrow();
+    const shared = mutable523(f);
+    const k0 = keys523(f.cells[at] ?? { call: "" })[0] ?? 0;
+    const k1 = keys523(f.cells[at + 1] ?? { call: "" })[0] ?? 0;
+    const shift = (s: string): string =>
+      s.replace(/(?<![\d.])(\d{4})(?!\d)/g, (m) => String(Number(m) - k1 + k0));
+    const next = shared.cells[at + 1];
+    if (!next) throw new Error("no next cell");
+    next.setup = (next.setup ?? []).map(shift);
+    next.call = shift(next.call);
+    expect(() => run(shared)).toThrow();
+    const stray = mutable523(f);
+    stray.cells[at]?.setup?.push("Row.Get(9999);");
+    expect(() => run(stray)).toThrow();
+  });
+
+  // Red (each separately): a `Format(x)` without `, 0, 9`; an added or dropped Format.
+  const check = (g: Family): void => check523Formats(g, FORMATS_CELLS, FORMATS_ALL);
+  test("every Format is Format(x, 0, 9) and the Format counts are exact", () => {
+    check(f);
+  });
+
+  test("planted copy: a Format without `, 0, 9` and an extra Format are each caught", () => {
+    expect(() => check(structuredClone(f))).not.toThrow();
+    const plain = mutable523(f);
+    plain.support = plain.support.replace("Format(Qty, 0, 9)", "Format(Qty)");
+    expect(() => check(plain as unknown as Family)).toThrow();
+    const extra = mutable523(f);
+    const c0 = extra.cells[0];
+    if (!c0) throw new Error("no cell 0");
+    c0.call += " Error('V:[%1]', Format(1, 0, 9));";
+    expect(() => check(extra as unknown as Family)).toThrow();
+  });
+
+  // Red: drop a feature a cell is there to measure.
+  test("the contract's shapes are all present", () => {
+    const al = emitApp(f)["src/Cells.al"] ?? "";
+    for (const p of [
+      "SingleInstance = true;",
+      'TableRelation = "RO Parent".Code;',
+      "FieldClass = FlowFilter;",
+      "FieldClass = FlowField;",
+      "SumIndexFields = Amt;",
+      "InitValue = 7;",
+      "trigger OnInsert()",
+      "trigger OnModify()",
+      "trigger OnDelete()",
+      "trigger OnRename()",
+      "trigger OnValidate()",
+      "'OnAfterModifyEvent'",
+      "'OnAfterRenameEvent'",
+      "'OnAfterValidateEvent'",
+      "xRec.Qty",
+      "KRef := RecRef.KeyIndex(I);",
+      "KRef.FieldCount()",
+    ])
+      expect(al).toContain(p);
+    const text = cellsText();
+    for (const p of [
+      "Row.ModifyAll(Qty, 99, true);",
+      "Row.ModifyAll(Qty, 99, false);",
+      "Row.ModifyAll(Qty, 99);",
+      "Row.DeleteAll(true);",
+      "Row.DeleteAll(false);",
+      "Row.DeleteAll();",
+      "Par.Rename('P",
+      "Row.Rename(",
+      "Other.TransferFields(Row, false);",
+      "Other.TransferFields(Row, true);",
+      "Row.FilterGroup(-1);",
+      "Row.FilterGroup(3);",
+      "Row.FilterGroup(9);",
+      "Row.CopyFilters(Src);",
+      "Row.SetCurrentKey(Grp);",
+      "Row.SetCurrentKey(Grp, Qty);",
+      "Row.Ascending(false);",
+      "Row.Next(1)",
+      "Row.Find('+')",
+      "Row.Find('>')",
+      "Row.Find('<')",
+      "Row.Find('=')",
+      "Row.FindFirst()",
+      "Row.FindLast()",
+      "Row.CountApprox()",
+      'Row.SetAutoCalcFields("Child Qty");',
+      "Row.CalcSums(Amt);",
+      "RecRef.KeyCount()",
+      "RecRef.CurrentKeyIndex(2)",
+      "RecRef.Duplicate()",
+      "RecRef2.Copy(RecRef);",
+      'RecRef2.Open(Database::"RO Row");',
+      "Row.MarkedOnly(true);",
+      "Row.Mark(true);",
+      "RecRef.GetTable(Row);",
+      "RecRef.SetTable(Other);",
+      "RecordId()",
+      "Row.Init();",
+      "Clear(Row);",
+      "Row.Reset();",
+      "Row.Validate(Qty, 9);",
+      "Row.Modify(true);",
+      "Row.Modify(false);",
+    ])
+      expect(text).toContain(p);
+  });
+
+  // Every cell starts the same way: no last error, and the state codeunit emptied (a cell that read the previous cell's hits or
+  // notes would answer for the wrong input). Red: drop State.Reset() from the start, or put another statement first.
+  test("every cell starts with ClearLastError() and State.Reset()", () => {
+    for (const c of f.cells)
+      expect({ cell: c.method, start: c.setup?.slice(0, 2) }).toEqual({
+        cell: c.method,
+        start: ["ClearLastError();", "State.Reset();"],
+      });
+  });
+
+  // The seeds reset the state after their own inserts, so a cell counts only its own call. Red: drop State.Reset() from Seed.
+  test("Seed inserts the six rows in the order 3,1,5,2,6,4 and then resets the state", () => {
+    const seed = /procedure Seed\(Lo: Integer\)[\s\S]*?\n {4}end;/.exec(f.support)?.[0] ?? "";
+    const order = [...seed.matchAll(/Put\(Lo, (\d),/g)].map((m) => Number(m[1]));
+    expect(order).toEqual([3, 1, 5, 2, 6, 4]);
+    expect(seed).toMatch(/State\.Reset\(\);\s*\n {4}end;$/);
+    // the planted copies: sorted order, and no reset
+    expect(seed.replace("Put(Lo, 3,", "Put(Lo, 0,")).not.toContain("Put(Lo, 3,");
+    expect(seed.replace("State.Reset();", "")).not.toMatch(/State\.Reset\(\);\s*\n {4}end;$/);
+  });
+
+  // Never a write inside a trigger or a subscriber, never a TryFunction, a Codeunit.Run or a Commit: every write rolls back with
+  // its test, and no used result needs an open write closed. Red: write in a trigger, or add a Run, a Try or a Commit.
+  const WRITE_IN =
+    /\.(Insert|Modify|Delete|DeleteAll|ModifyAll|Rename)\(|Commit\(\)|\[TryFunction\]|\.Run\(/;
+  const triggerBodies = (support: string): string[] =>
+    [
+      ...support.matchAll(/trigger On\w+\(\)[\s\S]*?\n {4,12}end;/g),
+      ...support.matchAll(/local procedure OnAfter\w+\([\s\S]*?\n {4}end;/g),
+    ].map((m) => m[0]);
+  test("no trigger or subscriber writes, and nothing in the family tries, runs or commits", () => {
+    const bodies = triggerBodies(f.support);
+    expect(bodies.length).toBe(11);
+    for (const b of bodies) expect({ b, writes: WRITE_IN.test(b) }).toEqual({ b, writes: false });
+    expect(
+      WRITE_IN.test(
+        f.support.replace(/procedure (Put|PutLine|SeedParent|SeedFamily)\b[\s\S]*?\n {4}end;/g, ""),
+      ),
+    ).toBe(false);
+    expect(
+      /\[TryFunction\]|Codeunit\.Run\(|Commit\(\)|TryFunction/.test(`${cellsText()}\n${f.support}`),
+    ).toBe(false);
+  });
+
+  test("planted copy: a write in a trigger, a Run, a Try and a Commit are each caught", () => {
+    const bad = f.support.replace("State.Hit('T:del');", "State.Hit('T:del'); Rec.Delete();");
+    expect(bad).not.toBe(f.support);
+    expect(triggerBodies(bad).some((b) => WRITE_IN.test(b))).toBe(true);
+    for (const w of ["Commit();", "Codeunit.Run(Codeunit::X);", "[TryFunction]", "Row.Rename(1);"])
+      expect(WRITE_IN.test(w)).toBe(true);
+  });
+
+  // Every error read goes through `<> ''`: no raw error text, no text length. Red: answer GetLastErrorText() itself, or StrLen.
+  test("no answer carries raw error text, and none compares a whole text's length", () => {
+    const all = `${cellsText()}\n${f.support}`;
+    expect(all).not.toMatch(/StrLen\(/);
+    for (const m of all.matchAll(/GetLastErrorText\(\)(.{0,6})/g))
+      expect({ after: m[1]?.startsWith(" <> ''") }).toEqual({ after: true });
+    expect(cellsText()).not.toMatch(/GetLastErrorCode|GetLastErrorCallStack/);
+    // a rename onto an existing key reads the table inside the asserterror: a buffered write shows its error there
+    expect(stmts523(f.cells.find((c) => c.method === "ToExisting") ?? { call: "" })).toContain(
+      "asserterror begin Par.Rename(",
+    );
+  });
+
+  // What the trigger and the subscriber COUNT must be what the cells READ: a writer that tags 'true' and a reader that asks for '1'
+  // answers 0 everywhere and measures nothing. Red: change a tag on either side.
+  const tags = (
+    support: string,
+    cells: string,
+  ): {
+    writtenHits: string[];
+    readHits: string[];
+    writtenNotes: string[];
+    readNotes: string[];
+  } => {
+    const sub = /procedure HitSub\([\s\S]*?\n {4}end;/.exec(support)?.[0] ?? "";
+    const suffixes = [...sub.matchAll(/Hit\('S:' \+ Kind \+ ':(\w+)'\)/g)].map((m) => m[1] ?? "");
+    const kinds = [...support.matchAll(/State\.HitSub\('(\w+)', RunTrigger\)/g)].map(
+      (m) => m[1] ?? "",
+    );
+    const all = (re: RegExp, text: string): string[] =>
+      [...new Set([...text.matchAll(re)].map((m) => m[1] ?? ""))].sort();
+    return {
+      writtenHits: [
+        ...kinds.flatMap((k) => suffixes.map((s) => `S:${k}:${s}`)),
+        ...all(/State\.Hit\('(T:\w+)'\)/g, support),
+      ].sort(),
+      readHits: all(/State\.Count\('([\w:]+)'\)/g, cells),
+      writtenNotes: all(/State\.Note\('([\w:]+)'/g, support),
+      readNotes: all(/State\.NoteOf\('([\w:]+)'\)/g, cells),
+    };
+  };
+  test("the tags the trigger and subscribers write are exactly the tags the cells read", () => {
+    const t = tags(f.support, cellsText());
+    expect(t.readHits.length).toBe(12);
+    expect(t.readHits).toEqual(t.writtenHits);
+    expect(t.readNotes.length).toBe(8);
+    expect(t.readNotes).toEqual(t.writtenNotes);
+  });
+
+  test("planted copy: a writer tag that differs from the reader's, on either side, is caught", () => {
+    const ok = tags(f.support, cellsText());
+    expect(ok.readHits).toEqual(ok.writtenHits);
+    const writer = tags(f.support.replace("':1'", "':true'"), cellsText());
+    expect(writer.readHits).not.toEqual(writer.writtenHits);
+    const reader = tags(f.support, cellsText().replaceAll("S:mod:1", "S:mod:true"));
+    expect(reader.readHits).not.toEqual(reader.writtenHits);
+    const note = tags(f.support.replace("Note('S:val'", "Note('S:value'"), cellsText());
+    expect(note.readNotes).not.toEqual(note.writtenNotes);
+  });
+
+  // SetCurrentKey(Grp) must have ties ON THE KEY: a key on Grp alone, so BC orders them by the primary key, and the cell pair
+  // Grp / Grp,Qty answers differently. Red: drop the key.
+  test("the table has a key on Grp alone, ahead of (Grp, Qty), so SetCurrentKey(Grp) has ties", () => {
+    const keysBlock = /keys\s*\{[\s\S]*?\n {4}\}/.exec(f.support)?.[0] ?? "";
+    const names = [...keysBlock.matchAll(/key\((\w+); ([^)]*)\)/g)].map((m) => `${m[1]}:${m[2]}`);
+    expect(names).toEqual(['PK:"Key"', "ByGrpOnly:Grp", "ByGrp:Grp, Qty", "ByName:Name"]);
+    expect(keysBlock.replace("key(ByGrpOnly; Grp) { }", "")).not.toContain("ByGrpOnly");
+  });
+
+  // Ties on a key are answered in the full-key order: the tie cells never claim an order of their own, they list through H.Keys.
+  // Red: a tie cell that lists with a raw loop.
+  test("the Order cells list through H.Keys, H.FirstOff or H.LastOff, never a loop of their own", () => {
+    for (const c of f.cells.filter((x) => x.type === "Order"))
+      expect({
+        cell: c.method,
+        helper: /H\.(Keys|FirstOff|LastOff)\(Row, \d{4}\)/.test(c.call),
+      }).toEqual({
+        cell: c.method,
+        helper: true,
+      });
+    expect(byGroup("Order")).toContain("TiesGrp");
+    expect(byGroup("Order")).toContain("TiesGrpDesc");
+  });
+
+  // A cell that only reads back what it set is observed only, never in a contrast pair.
+  test("observed-only cells are in no contrast pair", () => {
+    const observed = [
+      "Fgrp.GroupNumberMinusOne",
+      "Fgrp.GroupNumberFive",
+      "Fgrp.GroupVisible",
+      "Ref.KeyCount",
+      "Ref.KeyFields",
+      "Ref.CurrentKeyDefault",
+      "Ref.CurrentKeySet",
+      "Ref.FindEnds",
+      "Ref.GetSetTable",
+      "Ref.Duplicate",
+      "Ref.FieldIndexes",
+      "XRec.Validate",
+      "XRec.ModifyTwice",
+      "XRec.Rename",
+      "XRec.Insert",
+    ];
+    const keys = new Set(f.cells.map((c) => `${c.type}.${c.method}`));
+    for (const o of observed) expect({ o, exists: keys.has(o) }).toEqual({ o, exists: true });
+    const paired = new Set((f.contrast ?? []).flat());
+    for (const o of observed) expect({ o, paired: paired.has(o) }).toEqual({ o, paired: false });
+  });
+
+  // A pair whose cells differ in more than the input would prove nothing. Red: pair two cells of different tables.
+  test("the pairs differ only in the one input", () => {
+    const at = (k: string): string => {
+      const c = f.cells.find((x) => `${x.type}.${x.method}` === k);
+      return c === undefined ? "" : stmts523(c).replace(/\d{4}/g, "N");
+    };
+    // each of these pairs differs in the text between the two statements, in exactly the named argument
+    expect(at("Bulk.ModAllTrue").replace("true", "false")).toBe(at("Bulk.ModAllFalse"));
+    expect(at("Bulk.DelAllTrue").replace("true", "false")).toBe(at("Bulk.DelAllFalse"));
+    expect(at("Bulk.ModOneTrue").replace("true", "false")).toBe(at("Bulk.ModOneFalse"));
+    expect(at("Bulk.InsOneTrue").replace("true", "false")).toBe(at("Bulk.InsOneFalse"));
+    expect(at("Xfer.NoInitPk").replace("false", "true")).toBe(at("Xfer.InitPkTrue"));
+    expect(at("Reset.ResetKeyOrder").replace("Row.Reset();\n", "")).toBe(
+      at("Reset.NoResetKeyOrder").replace(
+        "Row.SetCurrentKey(Grp);\nH.Own",
+        "Row.SetCurrentKey(Grp);\nH.Own",
+      ),
+    );
+    expect(at("XRec.Modify").replace("Modify(true)", "Modify(false)")).toBe(at("XRec.ModifyFalse"));
+    expect(at("Order.RangeA").replace("'A'", "'B'")).toBe(at("Order.RangeB"));
+    expect(at("Reset.ResetMarks").replace("Row.Reset();\n", "")).toBe(at("Reset.KeepMarks"));
+    expect(at("XRec.SubValidate").replace("Row.Validate(Qty, 9);", "Row.Qty := 9;")).toBe(
+      at("XRec.SubNoValidate"),
+    );
+    expect(
+      at("Ref.CopyOpenFiltered").replace("FldRef := RecRef.Field(4);\nFldRef.SetRange('A');\n", ""),
+    ).toBe(at("Ref.CopyOpenNoFilter"));
+    expect(at("Fgrp.CopyFiltersTwoGroups").replace("Src.SetRange(Qty, 15, 45);\n", "")).toBe(
+      at("Fgrp.CopyFiltersCarries"),
+    );
+    // the AND and the OR use the same two filters, and they meet in one row
+    expect(
+      at("Fgrp.CrossOr").replace("Row.FilterGroup(-1);\n", "").replace("Row.FilterGroup(0);\n", ""),
+    ).toBe(at("Fgrp.CrossAnd"));
+    expect(at("Nav.NextFilt1").replace("1,", "2,")).toBe(at("Nav.NextFilt2"));
   });
 });
