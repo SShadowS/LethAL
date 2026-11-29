@@ -3,12 +3,14 @@
  * ONLY the cells chosen here, each at its own codeunit id. The selection is pinned by (entry, family, cell type, method,
  * state); a cell missing from `FAMILIES` (or matched twice) throws by name.
  *
- * Usage: bun scripts/pr363-legc-keep-apps.ts --out <dir>
+ * Usage: bun scripts/pr363-legc-keep-apps.ts --out <dir> [--alc <alc> --symbols <dir> --probing <dir>]
  * Writes `<dir>/<family>/{app.json,src/Cells.al}` and `<dir>/manifest.json`, and prints the manifest (JSON) on stdout:
  * `[{ family, dir, cases: [{ entry, name }] }]`, `name` being the serve test name (`Codeunit<id>.Cell`).
+ * With `--alc` (PR-516), every app is first compiled with BC's alc, and any error throws (`checkKeepAppsCompile`).
  */
-import { mkdirSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { BASE_ID, FAMILIES, bcCheckApp, emitApp } from "./refusal-family";
 
@@ -66,8 +68,8 @@ export const KEEP_SELECTIONS: readonly KeepSelection[] = [
   ["report-parameters-no-xml-declaration", "t9-refusals", "Report", "SaveAs", "t9"],
   ["boolean-false-to-biginteger", "t9-refusals", "Conversion", "FieldValue", "t9"],
   ["recordref-method-not-open", "t9-refusals", "RecordRef", "Duplicate", "closed"],
-  // t10
-  ["keyref-method-never-assigned", "t10-refusals", "KeyRef", "FieldCount", "never assigned"],
+  // t10. PR-516 (R1251) retired keyref-method-never-assigned and xmldocument-readfrom-not-instream: their only cells are
+  // AL that BC's alc refuses (AL0192, AL0133), and no form alc accepts reaches either refusal (spec 2026-11-29-pr516-*).
   ["setfilter-unexpected-gt-date-range", "t10-refusals", "Filter", "SetFilterAngle", "t10"],
   ["setfilter-date-text-no-form", "t10-refusals", "Filter", "SetFilterDate", "-1M"],
   ["setfilter-not-a-biginteger", "t10-refusals", "Filter", "SetFilterBigInt", "GL00000000"],
@@ -76,13 +78,6 @@ export const KEEP_SELECTIONS: readonly KeepSelection[] = [
   ["page-run-unassigned-variant", "t10-refusals", "Page", "Run", "unassigned Variant"],
   ["recordref-gettable-text-not-a-record", "t10-refusals", "RecordRef", "GetTable", "Text"],
   ["report-saveas-id-zero", "t10-refusals", "Report", "SaveAs", "id 0"],
-  [
-    "xmldocument-readfrom-not-instream",
-    "t10-refusals",
-    "XmlDocument",
-    "ReadFrom",
-    "not an InStream",
-  ],
   ["outstream-untouched-handle", "t10-refusals", "Media", "ExportStream", "untouched OutStream"],
   ["code-gl-to-biginteger", "t10-refusals", "Conversion", "FieldRefSetRange", "Code"],
   ["calcdate-outside-range", "t10-refusals", "Date", "CalcDate", "t10"],
@@ -182,11 +177,72 @@ export function writeKeepApps(out: string): KeepManifestEntry[] {
   return manifest;
 }
 
+/** Compiles one app folder with BC's alc; returns its error lines (empty when it compiled). */
+export type KeepAppCompiler = (dir: string) => readonly string[];
+
+/**
+ * PR-516 (R1251): every keep app must be AL that BC's compiler accepts. A cell that only al-runner accepted breaks leg C
+ * the day al-runner catches up (bea6186ff did, for a Page.Run cell). Throws naming each family that does not compile.
+ */
+export function checkKeepAppsCompile(
+  manifest: readonly KeepManifestEntry[],
+  compile: KeepAppCompiler,
+): void {
+  const bad = manifest.flatMap((m) => {
+    const errors = compile(m.dir);
+    return errors.length > 0 ? [`${m.family}: ${errors.join(" | ")}`] : [];
+  });
+  if (bad.length > 0)
+    throw new Error(
+      `pr363-legc-keep-apps: ${bad.length} keep app(s) are AL that BC's alc refuses (R1251): ${bad.join("; ")}`,
+    );
+}
+
+/** `alc /project:<dir>` against `symbols`, with `probing` as the assembly probing path (Newtonsoft.Json for t10). */
+export function alcCompiler(alc: string, symbols: string, probing: string): KeepAppCompiler {
+  return (dir) => {
+    const out = join(dir, "..", `${basename(dir)}.alc-check.app`);
+    rmSync(out, { force: true });
+    const r = spawnSync(
+      alc,
+      [
+        `/project:${dir}`,
+        `/packagecachepath:${symbols}`,
+        `/assemblyprobingpaths:${probing}`,
+        `/out:${out}`,
+      ],
+      // a hung alc would hang leg C with no reason given; one app compiles in about 10 s
+      { encoding: "utf8", timeout: 300_000 },
+    );
+    const errors = `${r.stdout ?? ""}${r.stderr ?? ""}`
+      .split(/\r?\n/)
+      .filter((l) => /error AL\d+:/.test(l))
+      .map((l) => l.replace(`${dir}/`, ""));
+    const ok = r.status === 0 && errors.length === 0 && existsSync(out);
+    rmSync(out, { force: true });
+    if (ok) return [];
+    return errors.length > 0 ? errors : [`alc exit ${String(r.status)} ${r.error?.message ?? ""}`];
+  };
+}
+
 if (import.meta.main) {
-  const { values } = parseArgs({ options: { out: { type: "string" } } });
-  if (values.out === undefined)
-    throw new Error("usage: bun scripts/pr363-legc-keep-apps.ts --out <dir>");
+  const { values } = parseArgs({
+    options: {
+      out: { type: "string" },
+      alc: { type: "string" },
+      symbols: { type: "string" },
+      probing: { type: "string" },
+    },
+  });
+  const guard = [values.alc, values.symbols, values.probing];
+  if (values.out === undefined || (guard.some((v) => v !== undefined) && guard.includes(undefined)))
+    throw new Error(
+      "usage: bun scripts/pr363-legc-keep-apps.ts --out <dir> [--alc <alc> --symbols <dir> --probing <dir>]",
+    );
   const manifest = writeKeepApps(values.out);
+  const [alc, symbols, probing] = guard;
+  if (alc !== undefined && symbols !== undefined && probing !== undefined)
+    checkKeepAppsCompile(manifest, alcCompiler(alc, symbols, probing));
   const text = `${JSON.stringify(manifest, null, 2)}\n`;
   writeFileSync(join(resolve(values.out), "manifest.json"), text);
   process.stdout.write(text);
