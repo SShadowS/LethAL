@@ -42,3 +42,19 @@ list, the keep rule, leg C's keep apps and probe, the itest) moves nothing, so t
   reported moved by name; a commit that changes an unlisted file is not.
 - VERIFY, CI, the v3 gate (its figures unchanged: no gate code changes). One live run of the alpha path on a scratch
   root whose `.gated` predates a listed file's change: the log shows the re-gate at the script's commit.
+
+## Amendment 1 (2026-11-29, the Opus review; overrides the text above where it differs)
+1. **The list was incomplete (BLOCKING, taken).** The gate also takes its rules from `al-runner-rows.ts` (what counts
+   as a refusal), `itest/gate-expected.ts` (`GATE_WARNINGS`, `DBM_FIGURES`), `itest/gate-warnings.ts`,
+   `itest/alrunner-v3-legs.ts`, the judge `itest/al-runner-v3-gate.ts`, `itest/al-runner-v3-tables-known.ts`, every
+   committed `itest/al-runner-v3.*.baseline.json`, `al-runner-v3-backend.ts` (the keep carry rules) and
+   `al-runner-v3-pin.ts`. Every `itest/al-runner-v3*` file is one git pathspec; the rest are named. A real-git test shows
+   the glob names a baseline change.
+2. **The log wording:** moved files read `a change to the gate's own input(s) <file>, ...` (beside today's `leg(s) X of
+   V3_GATE_LEGS`), not `changed since: <file>`. The tests pin this wording.
+3. **The live leg, before merge:** the re-gate half needs the script's commit on origin/master, so before merge a live
+   run can only reach the named refusal. Measured on a scratch shared root whose `.gated` names dd228a11c: the real git
+   history names `packages/runner/src/al-runner-server.ts` (PR-515's change) alone, and the private gate refuses by name
+   with no gate run (`/coord/handoff/PR-518/live.md`). The re-gate half is unit-tested and runs for real at the first
+   update after a listed file changes on master. Today nothing listed moved since `current`'s gated commit 91df383a5, so
+   the merge itself starts no re-gate.
