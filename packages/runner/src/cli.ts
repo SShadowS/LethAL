@@ -93,6 +93,7 @@ import {
   sha256Hex,
 } from "./confirm";
 import { HybridBackendNotBcdevError } from "./hybrid-gate";
+import { mergeHybrid, renderHybrid } from "./hybrid-merge";
 import { dependencyCheckWarning, dependencyCodeunitsOf } from "./dependency-codeunits";
 import { DeploymentVerifier } from "./deployment-verifier";
 import { ENV_STATUS_REACHABLE_NO_VENDOR_STATUS, dependencyClosure, runDoctor } from "./doctor";
@@ -951,6 +952,18 @@ export interface ConfirmMergeCliConfig {
   readonly outPath: string;
 }
 
+/**
+ * PR-556 (R1279): `lethal hybrid-merge <v3.json> <bc.json> --out <file>`. Joins a v3 report to the report of the
+ * `--hybrid-from` run made from it, recomputing every gate decision, and writes the NON-AUTHORITATIVE `lethal-hybrid`
+ * artifact. Reads those two files only.
+ */
+export interface HybridMergeCliConfig {
+  readonly mode: "hybrid-merge";
+  readonly v3Path: string;
+  readonly bcPath: string;
+  readonly outPath: string;
+}
+
 export interface ExplainCliConfig {
   readonly mode: "explain";
   readonly reportPath: string;
@@ -1032,6 +1045,7 @@ export type CliConfig =
   | VerifyCliConfig
   | ExportCliConfig
   | ConfirmMergeCliConfig
+  | HybridMergeCliConfig
   | CampaignCliConfig
   | InitCliConfig
   | HelpCliConfig
@@ -1047,6 +1061,7 @@ export const VALID_SUBCOMMANDS = [
   "explain",
   "export",
   "confirm-merge",
+  "hybrid-merge",
   "campaign",
   "verify",
   "native-check",
@@ -1070,6 +1085,7 @@ const CAMPAIGN_ACTIONS = ["freeze", "anchors", "compare"] as const;
 const SUBCOMMANDS_TAKING_POSITIONALS: ReadonlySet<string> = new Set([
   "campaign",
   "confirm-merge",
+  "hybrid-merge",
   "explain",
   "export",
 ]);
@@ -1154,6 +1170,7 @@ USAGE
   lethal export            <report.json> --format mutation-elements --project <dir> --out <path>
                                          [--thresholds <high,low>]
   lethal confirm-merge     <v3.json> <bc.json> --out <path>
+  lethal hybrid-merge      <v3.json> <bc.json> --out <path>   (EXPERIMENTAL, non-authoritative: R1279)
   lethal campaign freeze   --manifest <path> --stage <name> --report <path> --expect-mutants <n>
   lethal campaign anchors  --manifest <path> --stage <name> --report <path> [--project <dir>]
   lethal campaign compare  --manifest <path> --stage <name> --report <path> [--json]
@@ -1804,7 +1821,7 @@ export const FLAG_OWNERS: ReadonlyArray<{
   { flag: "db", owners: ["run", "clear-ceiling", "verify"] },
   {
     flag: "out",
-    owners: ["run", "init", "export", "confirm-merge"],
+    owners: ["run", "init", "export", "confirm-merge", "hybrid-merge"],
     instead:
       "`lethal explain`, `lethal doctor --json` and `lethal verify` print JSON on stdout; redirect it to a file.",
   },
@@ -2238,6 +2255,25 @@ export function parseCliConfig(argv: readonly string[]): CliConfig {
       ...(values.tests !== undefined && values.tests !== "" ? { testsDir: values.tests } : {}),
       ...(values.json === true ? { json: true } : {}),
     };
+  }
+
+  if (subcommand === "hybrid-merge") {
+    const [, v3Path, bcPath, ...stray] = positionals;
+    if (v3Path === undefined || v3Path === "" || bcPath === undefined || bcPath === "") {
+      throw new Error(
+        "missing required <v3.json> <bc.json>: the al-runner-v3 report, then the report of the `lethal run --hybrid-from <v3.json>` run made from it.",
+      );
+    }
+    if (stray.length > 0) {
+      throw new Error(
+        `\`lethal hybrid-merge\` takes exactly two reports, <v3.json> <bc.json>; got stray argument(s): ${stray.join(" ")}`,
+      );
+    }
+    const outPath = values.out;
+    if (outPath === undefined || outPath === "") {
+      throw new Error("missing required --out <file> (where the lethal-hybrid JSON is written).");
+    }
+    return { mode: "hybrid-merge", v3Path, bcPath, outPath };
   }
 
   if (subcommand === "confirm-merge") {
@@ -7024,6 +7060,25 @@ export async function confirmMergeFromCli(parsed: ConfirmMergeCliConfig): Promis
 }
 
 /**
+ * PR-556 (R1279): `lethal hybrid-merge <v3.json> <bc.json> --out <file>`. Every refusal is made before the output is
+ * written, so a refused merge leaves no artifact behind.
+ */
+export async function hybridMergeFromCli(parsed: HybridMergeCliConfig): Promise<number> {
+  const v3 = await readConfirmFile(parsed.v3Path);
+  const bc = await readConfirmFile(parsed.bcPath);
+  const artifact = mergeHybrid({
+    v3: v3.value,
+    v3Sha256: v3.sha256,
+    bc: bc.value,
+    bcSha256: bc.sha256,
+  });
+  await writeFile(parsed.outPath, `${JSON.stringify(artifact, null, 2)}\n`, "utf8");
+  console.log(`wrote ${parsed.outPath}`);
+  for (const line of renderHybrid(artifact)) console.log(line);
+  return 0;
+}
+
+/**
  * R178: `lethal export`. Projects a finished report into the Stryker interchange schema and,
  * optionally, the self-contained HTML a CI system renders.
  *
@@ -7742,6 +7797,9 @@ async function main(): Promise<number> {
   }
   if (parsed.mode === "export") {
     return await exportFromCli(parsed);
+  }
+  if (parsed.mode === "hybrid-merge") {
+    return await hybridMergeFromCli(parsed);
   }
   if (parsed.mode === "confirm-merge") {
     return await confirmMergeFromCli(parsed);

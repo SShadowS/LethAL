@@ -22,6 +22,7 @@ import {
   HybridUnprovenConfigurationError,
   configurationKey,
 } from "../src/hybrid-gate";
+import { HybridMergeError, mergeHybrid, renderHybrid } from "../src/hybrid-merge";
 import { keyOf } from "../src/mutant-key";
 import { runSession } from "../src/orchestrator";
 import type { SessionConfig } from "../src/orchestrator";
@@ -286,5 +287,95 @@ describe("PR-556: the hybrid run through runSession", () => {
       expect(gated(events).every((d) => d.reason === "v3-did-not-run")).toBe(true);
       expect(hy.report.mutants.length).toBe(v3.mutants.length);
     });
+  });
+});
+
+/** A v3 report and the hybrid BC report made from it, as the merge reads them (bytes and sha). */
+async function pair(
+  verdicts: (m: MutantOutcome, i: number) => Partial<MutantOutcome>,
+  audit: number,
+): Promise<{ v3Text: string; bc: SessionReport }> {
+  return withProject(async (projectDir, root) => {
+    const base = (await session(projectDir, root)).report;
+    if (base === undefined) throw new Error("pure run failed");
+    const v3 = asV3(base, verdicts);
+    const hy = await session(projectDir, root, hybridCfg(v3, audit));
+    if (hy.report === undefined) throw new Error(`hybrid run failed: ${String(hy.error)}`);
+    return { v3Text: JSON.stringify(v3), bc: hy.report };
+  });
+}
+const merge = (v3Text: string, bc: SessionReport, v3Sha = sha256Hex(v3Text)) =>
+  mergeHybrid({ v3: JSON.parse(v3Text), v3Sha256: v3Sha, bc, bcSha256: "x" });
+const code = (f: () => unknown): string | undefined => {
+  try {
+    f();
+    return undefined;
+  } catch (e) {
+    return e instanceof HybridMergeError ? e.code : String(e);
+  }
+};
+const firstErrorThenSurvivors = (_m: MutantOutcome, i: number): Partial<MutantOutcome> =>
+  i === 0 ? { verdict: "error", coveringTests: [T] } : { verdict: "survived", coveringTests: [T] };
+
+describe("PR-556: lethal hybrid-merge", () => {
+  test("a clean merge: every row, its source, the score and the non-authoritative mark", async () => {
+    const { v3Text, bc } = await pair(firstErrorThenSurvivors, 0);
+    const a = merge(v3Text, bc);
+    const v3 = JSON.parse(v3Text) as SessionReport;
+    expect(a.kind).toBe("lethal-hybrid");
+    expect(a.nonAuthoritative).toBe(true);
+    expect(a.rows.length).toBe(v3.mutants.length);
+    expect(a.totals.bySource).toEqual({ bc: 1, "v3-gated": v3.mutants.length - 1 });
+    expect(a.totals.score).toBe(0); // every trusted row survived; BC's row (a pass under the stub) survived
+    expect(a.audit.failed).toBe(false);
+    expect(a.audit.survived.rate).toBeNull(); // nothing drawn: "not audited", never "0 disagreements"
+    expect(renderHybrid(a)[0]).toContain("NON-AUTHORITATIVE");
+  });
+
+  test("refusals: another v3 file, a tampered decision, a missing BC row, a partial or non-hybrid BC report", async () => {
+    const { v3Text, bc } = await pair(firstErrorThenSurvivors, 0);
+    const h = bc.hybrid;
+    if (h === undefined) throw new Error("no hybrid record");
+    expect(code(() => merge(v3Text, bc, "f".repeat(64)))).toBe("hybrid-merge-input-sha");
+    const tampered = {
+      ...bc,
+      hybrid: {
+        ...h,
+        decisions: h.decisions.map((d, i) =>
+          i === 1 ? { ...d, reason: "trusted" as const, source: "bc" as const } : d,
+        ),
+      },
+    };
+    expect(code(() => merge(v3Text, tampered))).toBe("hybrid-merge-decision-mismatch");
+    expect(code(() => merge(v3Text, { ...bc, mutants: [] }))).toBe("hybrid-merge-unmeasured-key");
+    expect(code(() => merge(v3Text, { ...bc, timeBudget: {} as never }))).toBe(
+      "hybrid-merge-bc-partial",
+    );
+    const { hybrid: _h, ...plain } = bc;
+    expect(code(() => merge(v3Text, plain as SessionReport))).toBe("hybrid-merge-not-hybrid");
+    expect(code(() => merge(v3Text, { ...bc, backend: "al-runner-v3" }))).toBe(
+      "hybrid-merge-bc-not-bcdev",
+    );
+  });
+
+  test("an audited v3 kill BC does not confirm fails the audit closed: no score, every trusted row flagged", async () => {
+    // Every row a v3 kill by T with an assertion text; the stub BC passes every test, so each audited kill survives.
+    const { v3Text, bc } = await pair(
+      () => ({
+        verdict: "killed",
+        coveringTests: [T],
+        killingTest: "T",
+        killingTestFailure: "Assert.AreEqual failed",
+      }),
+      1000,
+    );
+    const a = merge(v3Text, bc);
+    expect(a.audit.killed.disagreements).toBe(a.rows.length);
+    expect(a.audit.failed).toBe(true);
+    expect(a.totals.score).toBeNull();
+    expect(a.rows.every((r) => r.flags.includes("audit-failed"))).toBe(true);
+    // The flagged split is first-class and separate (no test is R907-flagged here, so every row is unflagged).
+    expect(a.audit.unflagged.disagreements).toBe(a.rows.length);
+    expect(a.audit.flagged.trusted).toBe(0);
   });
 });
