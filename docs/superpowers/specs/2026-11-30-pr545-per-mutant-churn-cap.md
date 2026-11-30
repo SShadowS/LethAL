@@ -76,6 +76,9 @@ The review found no false-verdict path. Its should-fix items change the rule as 
 5. **The named cause:** the mutant's stored row carries the cap's cause. The cap's row replaces the held error, as
    PR-341's rule does for an eligible error. Without this the walk would keep the first refusal's text, and the cause
    would show only in the warning.
+   - **Amendment 2 (the delta review):** the order is a PR-341-eligible held error (a withheld kill), then the cap's
+     row, then any other, whatever the walk order. An eligible error is never replaced by the cap, so PR-144's recheck
+     and the withheld-kill count still see it. The cap's cause then shows in its warning only. A test pins each order.
 6. **Tests added:**
    - an orchestrator-walk test: a capped mutant ends `error`, never `survived`, and its stored note names the cap;
    - a live NONE request after a mutant: no count, no `mutantId`;
