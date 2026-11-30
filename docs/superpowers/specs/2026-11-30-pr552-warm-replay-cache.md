@@ -1,0 +1,75 @@
+# PR-552 (R1278): stop re-paying warm replays that can only end `unstable` — pre-commitment
+
+lethal-code, 2026-11-30, before any code. The read-only work and its scripts are in `/coord/handoff/PR-552-draft/`
+(`replay-prefixes.ts`, `replay-stability.ts`).
+
+## What R1278 measured, and what PR-538 already changes
+- **The cost:** on DOTests' E-Docs half B (LethAL 07e94cc2c, before PR-538), each restart segment re-runs 36-43 errors
+  for 2.6-2.9 h. 39 of 43 belong to one test, which fails batched and passes alone (R1273's carrier class): 34 are
+  `unstable` and 5 `warm-confirmation-incomplete`.
+- **R1229's carry rules** (`resume.ts`, `carryableRow`): `survived` carries across a lost-database restart (when its
+  batch's fresh baseline equals the prior one), kills re-run SEEDED (the prior killer tried first; R197), and `error`
+  never carries.
+- **PR-538 (master 95a983831)** re-runs a batch-only failure ALONE. Each such row now ends:
+  - `survived`, which then CARRIES under R1229;
+  - or `killed`, which re-runs seeded: the killer first, at position 1, so cheap;
+  - or `unstable` only when its alone baseline fails too.
+- **So R1278's question 1 needs no carry rule,** and question 3 (kills) needs nothing.
+
+## What is left: the warm replay itself, inside a walk
+- **The replay is still paid.** PR-538's alone re-run comes AFTER the warm replay shows the failure is batch-only, so
+  each mutant whose batched walk fails at such a test still pays the full unmutated replay of its prefix (median 19
+  methods, up to 62).
+- **Measured** (`replay-prefixes.ts`, read-only, on PR-427's stores; counts only). Unmutated warm replays ending in a
+  failing method:
+
+  | store | failing replays | test time | distinct exact prefixes | time an exact-prefix cache skips |
+  |---|---|---|---|---|
+  | E-Docs half B | 364, all ending at the same one test | 4.55 h | 27 | 4.22 h |
+  | E-Docs half A | 111, all ending at the same one test | 1.34 h | 39 | 0.85 h |
+
+## The change (R1278 question 2, made verdict-identical)
+- **A warm-replay cache, one per BATCH** (one deployed build), keyed by the EXACT unmutated prefix: the ordered list of
+  `(codeunit id, method, budget ms)` the replay runs, plus the call's ceiling and grace. A hit returns the cached
+  `WarmDecision` instead of a new `RunMutantMany` call.
+- **Only these endings are served from it:** `unstable` and `warm-prefix-unstable`, the suite's own order failures.
+  - Never `confirmed`: a kill's confirmation stays live for every mutant.
+  - Never a timeout, a cap, a lease or transport ending, `session-reused` or a strand (load- or infra-dependent).
+- **Not remembered by test alone.** Skipping the replay for "a test once found unstable" (R1278's wording) could change
+  a verdict: under another prefix the test may pass unmutated, and then the batched failure IS a warm kill. The exact
+  prefix is the safe key.
+- **Within a session only** (ruling): no persistence across `--resume`.
+- **`warm-confirmation-incomplete` is left alone** (ruling).
+
+## Is an exact unmutated prefix deterministic? (the ruling's check, measured)
+- **Why it matters:** a cached `unstable` cannot make a wrong verdict (it stays an error), but it CAN lose a kill if the
+  same exact unmutated prefix sometimes passed.
+- **Measured** (`replay-stability.ts`; PR-427's stores; within one run):
+  - **E-Docs half B:** 742 replays give 123 (prefix, failing method) points; 124 prefixes were replayed more than
+    once, including 241 repeat replays of a failing prefix. **0** where the same method, after the same prefix, PASSED in
+    another replay.
+  - **Half A:** 327 replays give 66 points; 55 prefixes repeated. **0**.
+  - **Across runs:** 0 in both halves.
+  - **The method:** compared per position, since a passing replay records a longer list than a failing one.
+- **The rule built in** (so a store with a non-zero count never serves a stale entry):
+  - A prefix is served only after TWO live replays of it in this batch ended with the same decision (the same kind,
+    cause and note). The second is the confirming replay.
+  - If two live replays of one prefix ever differ (including a later `confirmed` against an earlier `unstable`), the
+    cache is OFF for the rest of that batch. A warning (`warm-replay-cache-off`) names the prefix's last method.
+  - Cost: one extra replay per prefix (about 27 on half B), against 4.22 h skipped.
+  - A batch that served from the cache says so once, in a warning (`warm-replay-cache`) with its hit count and the
+    replay seconds saved; a batch that served nothing says nothing.
+
+## Predictions
+- **Unit level** (red tests both ways):
+  - the first two replays of an `unstable` prefix run live, and the third and later are served;
+  - a `confirmed` ending is never served;
+  - a prefix differing in one method, the order or a budget misses;
+  - a new batch starts empty;
+  - two live replays that differ switch the cache off for the batch, and nothing is served after;
+  - a served decision is identical (kind, cause, note, permission test) to the live one.
+- **Gates:** no frozen figure moves, and no new warning code appears. No fixture has a replay that fails unmutated, so
+  no prefix is ever cached.
+- **DO** (lethal-bugs' adoption, not run here): on half B, replay time per segment falls from about 4.5 h to about
+  0.5 h (27 prefixes x 2 live replays). Verdicts are identical to a run without the cache, which an A/B on one segment
+  checks.
