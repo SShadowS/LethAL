@@ -1067,6 +1067,8 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
           baselineTests: e.baselineTests,
           elapsedMs: e.elapsedMs,
           ...(e.skipped !== undefined ? { skipped: e.skipped } : {}),
+          ...(e.onMethod !== undefined ? { onMethod: e.onMethod } : {}),
+          ...(e.onMethodSurvivors !== undefined ? { onMethodSurvivors: e.onMethodSurvivors } : {}),
         };
         break;
       }
