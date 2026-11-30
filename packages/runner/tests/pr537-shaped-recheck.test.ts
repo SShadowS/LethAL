@@ -485,9 +485,10 @@ describe("PR-537: v3ShapedRecheckOf (cli wiring)", () => {
   test("the nested session carries neither recheck, runs under method, in its own scratch folder", async () => {
     const { shaped, built, ran } = await wire(section);
     await shaped?.runner({ targets: [], tests: ["Pair Tests.First"], budgetSeconds: 60 });
-    expect(built).toEqual(["/scratch/shaped-recheck"]);
+    // `join`, as the code builds them: Windows separators on the Windows CI job.
+    expect(built).toEqual([join("/scratch", "shaped-recheck")]);
     expect(ran[0]?.shapedRecheck).toBeUndefined();
     expect(ran[0]?.recheck).toBeUndefined();
-    expect(ran[0]?.instrumentedDir).toBe("/scratch/shaped-recheck-instrumented");
+    expect(ran[0]?.instrumentedDir).toBe(join("/scratch", "shaped-recheck-instrumented"));
   });
 });
