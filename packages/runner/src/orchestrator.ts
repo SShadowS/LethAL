@@ -9004,6 +9004,13 @@ async function runSessionBody(
   }
   const sourceSymbols = cfg.preprocessorSymbols ?? [];
   const sourceHashAtGeneration = hashSourceSnapshot(sourceSnapshot, sourceSymbols);
+  // PR-556 (R1279): the TEST project's source, hashed the same way on every backend, so a hybrid run can refuse a v3
+  // report made from another test source. A test dir that cannot be read leaves it unrecorded, which the hybrid gate
+  // refuses by name; no other reader depends on it.
+  const testSourceHash = await readTargetSource(cfg.testDir).then(
+    (s) => hashSourceSnapshot(s, []),
+    () => undefined,
+  );
   // R214: the EFFECTIVE symbols (config plus app.json), read from the same snapshot generation
   // parses. Recorded on the run and compared by history, resume and marks: a key names a site
   // within one build.
@@ -9140,6 +9147,34 @@ async function runSessionBody(
       ...(carryApplies && !carrySkip ? { v3CarrySkipOff: true as const } : {}), // PR-410
       ...(resolvedOperators === undefined ? { defaultOperators: 2 as const } : {}),
     });
+  // PR-556 (R1279): the verdict-moving al-runner-v3 settings, named as resume's fingerprint names them (the one list
+  // of what can move a v3 verdict), recorded on the report so a hybrid run can prove its configuration. A key is
+  // present only when on, as in the fingerprint; the record's presence says the settings were recorded.
+  const v3Settings: Readonly<Record<string, string | boolean>> | undefined =
+    caps.kind === "al-runner-v3"
+      ? {
+          ...(fingerprintBase.isolateTests === true ? { isolateTests: true } : {}),
+          ...(fingerprintBase.noClient === true ? { noClient: true } : {}),
+          ...(fingerprintBase.methodIsolation === true ? { methodIsolation: true } : {}),
+          ...(fingerprintBase.isolationAuto === true ? { isolationAuto: true } : {}),
+          ...(fingerprintBase.v3Environment !== undefined
+            ? { v3Environment: fingerprintBase.v3Environment }
+            : {}),
+          ...(fingerprintBase.v3License !== undefined
+            ? { v3License: fingerprintBase.v3License }
+            : {}),
+          ...(fingerprintBase.v3Companies !== undefined
+            ? { v3Companies: fingerprintBase.v3Companies }
+            : {}),
+          ...(fingerprintBase.v3StopGroups === true ? { v3StopGroups: true } : {}),
+          ...(fingerprintBase.v3LoginReplay === true ? { v3LoginReplay: true } : {}),
+          ...(cutTailOn ? { v3RefusedCutTail: true } : {}),
+          ...(reachPrune ? { v3ReachPrune: true } : {}),
+          ...(!carryWalk ? { v3CarryWalkOff: true } : {}),
+          ...(!carrySkip ? { v3CarrySkipOff: true } : {}),
+          ...(ledgerOffOn ? { killLedgerOff: true } : {}),
+        }
+      : undefined;
   const configFingerprint = fingerprintWith(reachPrune);
   const otherPruneFingerprint = fingerprintWith(!reachPrune);
   const otherCarryFingerprint = fingerprintWith(reachPrune, !carryWalk);
@@ -9589,6 +9624,8 @@ async function runSessionBody(
     // GENERATION hash, not `runs.generation_source_sha256`, which is withheld when the source
     // changed mid-run: the positions still refer to the bytes generation parsed.
     sourceSha256: sourceHashAtGeneration,
+    ...(testSourceHash !== undefined ? { testSourceSha256: testSourceHash } : {}), // PR-556
+    ...(v3Settings !== undefined ? { v3Settings } : {}), // PR-556
     // R443: the run's numbering facts, for equivalence marks and `lethal explain`.
     numberingDigest,
     twinSites: twinTuples,

@@ -252,6 +252,11 @@ export type RunEventInput =
       /** R274: `hashSourceSnapshot` over the snapshot generation parsed. Optional on the wire so
        *  an older stream still folds; the producer always writes it. */
       readonly sourceSha256?: string;
+      /** PR-556 (R1279): `hashSourceSnapshot` over the TEST project's source (no symbols). Absent when it could not
+       *  be read, and on an older stream. */
+      readonly testSourceSha256?: string;
+      /** PR-556 (R1279): al-runner-v3 only, its verdict-moving settings (see `SessionReport.v3Settings`). */
+      readonly v3Settings?: Readonly<Record<string, string | boolean>>;
       /** R443: `numberingDigestOf` over this run's numbered entries. Optional on the wire so a
        *  stream from before R443 still folds; the producer always writes it, with the next two. */
       readonly numberingDigest?: string;
