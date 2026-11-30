@@ -5116,10 +5116,15 @@ export function renderConsole(r: SessionReport): string {
   // PR-537: the shaped-survivor recheck, next to the isolation choice it completes.
   if (r.shapedRecheck !== undefined) {
     const s = r.shapedRecheck;
+    // PR-540: on either branch, since an internal skip (no baseline test, a failure) still carries it.
+    const onMethod =
+      s.onMethod !== undefined
+        ? `; skipped ${s.onMethod.length} already on method (${s.onMethodSurvivors ?? 0} survivor(s) not rechecked)`
+        : "";
     lines.push(
       s.skipped !== undefined
-        ? `shaped-survivor recheck: not run (${s.skipped}); ${s.shapedCodeunits.length} shaped test codeunit(s)`
-        : `shaped-survivor recheck: ${s.killed} of ${s.targets} shaped survivor(s) killed under method (${s.baselineTests} test(s), ${(s.elapsedMs / 1000).toFixed(1)} s); ${s.shapedCodeunits.length} shaped test codeunit(s)${s.unparsed.length > 0 ? `, ${s.unparsed.length} test file(s) not classified` : ""}${s.onMethod !== undefined ? `; skipped ${s.onMethod.length} already on method (${s.onMethodSurvivors ?? 0} survivor(s) not rechecked)` : ""}`,
+        ? `shaped-survivor recheck: not run (${s.skipped}); ${s.shapedCodeunits.length} shaped test codeunit(s)${onMethod}`
+        : `shaped-survivor recheck: ${s.killed} of ${s.targets} shaped survivor(s) killed under method (${s.baselineTests} test(s), ${(s.elapsedMs / 1000).toFixed(1)} s); ${s.shapedCodeunits.length} shaped test codeunit(s)${s.unparsed.length > 0 ? `, ${s.unparsed.length} test file(s) not classified` : ""}${onMethod}`,
     );
   }
   // R26: the permission canary is announced once, right after the lease is acquired and before
