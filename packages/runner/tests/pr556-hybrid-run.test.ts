@@ -68,7 +68,11 @@ class StubBackend implements ExecutionBackend {
   readonly runs: Array<string | null> = [];
   readonly versionReads: string[] = [];
   private active: string | null = null;
-  constructor(private readonly caps: BackendCapabilities) {}
+  constructor(
+    private readonly caps: BackendCapabilities,
+    /** R949: every unmutated pass says its R907 flag state is unknown. */
+    private readonly flaggedUnknown = false,
+  ) {}
   capabilities(): BackendCapabilities {
     return this.caps;
   }
@@ -100,6 +104,7 @@ class StubBackend implements ExecutionBackend {
             reachedActive: this.active !== null,
           }
         : {}),
+      ...(this.active === null && this.flaggedUnknown ? { flaggedUnknown: true as const } : {}),
       ...(this.active === null
         ? {
             coverage: {
@@ -142,9 +147,9 @@ async function session(
   root: string,
   extra: Partial<SessionConfig> = {},
   events: RunEvent[] = [],
+  backend: StubBackend = new StubBackend(BCDEV),
 ): Promise<{ report?: SessionReport; error?: unknown; backend: StubBackend }> {
   const store = new ResultsStore(":memory:");
-  const backend = new StubBackend(BCDEV);
   try {
     const report = await runSession({
       emit: [(e) => events.push(e)],
@@ -215,6 +220,19 @@ function hybridCfg(v3: SessionReport, audit: number, proven: readonly string[] =
 }
 const gated = (events: readonly RunEvent[]) =>
   events.flatMap((e) => (e.type === "hybrid-batch-gated" ? e.decisions : []));
+
+describe("PR-556: the report's baselinePassed and testSourceSha256", () => {
+  test("a pass is listed; a pass whose R907 flag state is unknown (R949) is not (amendment 2 item 1)", async () => {
+    await withProject(async (projectDir, root) => {
+      const plain = (await session(projectDir, root)).report;
+      expect(plain?.baselinePassed).toEqual([T]);
+      expect(plain?.testSourceSha256).toMatch(/^[0-9a-f]{64}$/);
+      const unknown = (await session(projectDir, root, {}, [], new StubBackend(BCDEV, true)))
+        .report;
+      expect(unknown?.baselinePassed).toEqual([]);
+    });
+  });
+});
 
 describe("PR-556: the hybrid run through runSession", () => {
   test("survivors v3 measured on every BC covering test are trusted and never run on BC; v3 errors run on BC", async () => {
