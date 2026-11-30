@@ -566,7 +566,9 @@ describe("PR-558: the build review's open sequences", () => {
     });
   });
 
-  test("the parallel path is unreachable: it is al-runner-v3's lanes, and a hybrid run refuses every backend but bcdev", async () => {
+  // The parallel path (runMutantsParallel) is al-runner-v3's lanes only (`--workers` > 1 on v3), so it is unreachable
+  // for a hybrid run BY CONSTRUCTION; this test pins only the refusal that construction rests on (review N5).
+  test("a hybrid run on a non-bcdev backend (the only one with lanes) refuses before any run", async () => {
     await withProject(async (projectDir, root) => {
       const base = (await session(projectDir, root)).report;
       if (base === undefined) throw new Error("pure run failed");

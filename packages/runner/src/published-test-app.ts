@@ -71,14 +71,21 @@ export function isAlSourceEntry(name: string): boolean {
 /**
  * PR-558 (R1279, the build review's N9): one hash over a SET of AL source files' CONTENTS, so a local test folder and a
  * published test-app package (whose entry paths need not match the folder's) compare equal exactly when they hold the
- * same files. Each file is normalised (a UTF-8 BOM dropped, CRLF read as LF), hashed alone, and the sorted per-file
- * hashes are hashed together. Paths are not part of it: a moved file is the same test source.
+ * same files. Each file is normalised AT BYTE LEVEL (a leading UTF-8 BOM dropped, CR LF read as LF; never decoded, so
+ * two files in another encoding that differ in one character never hash equal: review N2), hashed alone, and the
+ * sorted per-file hashes are hashed together. Paths are not part of it: a moved file is the same test source. Folding
+ * CR LF also makes a multi-line string literal's CRLF and LF variants equal, which is accepted.
  */
 export function alSourceSetSha256(contents: Iterable<Uint8Array>): string {
   const each: string[] = [];
   for (const c of contents) {
-    const text = Buffer.from(c).toString("utf8").replace(/^﻿/, "").replace(/\r\n/g, "\n");
-    each.push(createHash("sha256").update(text, "utf8").digest("hex"));
+    const start = c.length >= 3 && c[0] === 0xef && c[1] === 0xbb && c[2] === 0xbf ? 3 : 0;
+    const out: number[] = [];
+    for (let i = start; i < c.length; i++) {
+      if (c[i] === 0x0d && c[i + 1] === 0x0a) continue; // the LF that follows is kept
+      out.push(c[i] as number);
+    }
+    each.push(createHash("sha256").update(Uint8Array.from(out)).digest("hex"));
   }
   return createHash("sha256").update(each.sort().join("\n")).digest("hex");
 }
@@ -89,9 +96,18 @@ export function alSourceSetSha256(contents: Iterable<Uint8Array>): string {
  * Throws (as `listPackageEntries` does) on a package it cannot read.
  */
 export function publishedAlSourceSetSha256(pkg: Uint8Array): string | undefined {
-  const sources = publishedAlSources(Buffer.from(pkg));
-  if (sources.length === 0) return undefined;
-  return alSourceSetSha256(sources.map((s) => Buffer.from(s.text, "utf8")));
+  // The raw entry bytes (never `publishedAlSources`' decoded text: see `alSourceSetSha256`).
+  const buf = Buffer.from(pkg);
+  const names = listPackageEntries(buf).filter(isAlSourceEntry);
+  if (names.length === 0) return undefined;
+  return alSourceSetSha256(
+    names.map((n) => {
+      const e = readPackageEntry(buf, n);
+      if (e === null)
+        throw new Error(`publishedAlSourceSetSha256: entry ${n} was listed but cannot be read`);
+      return e;
+    }),
+  );
 }
 
 /**
