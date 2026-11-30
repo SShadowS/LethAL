@@ -1320,4 +1320,55 @@ describe("PR-538: a batch-only failure is re-run alone (R1273)", () => {
     // A warm kill reproduces through a batched replay, so no single call runs T2 under the mutant.
     expect(clean.singles.some((s) => s.mutant === "M0001" && s.method === "T2")).toBe(false);
   });
+
+  /** Counts the warm confirmation replays (RunMutantMany calls with `confirmation`) a stub receives. */
+  const countReplays = (b: CarryStub) => {
+    const seen = { n: 0 };
+    const original = b.runMany.bind(b);
+    b.runMany = async (opts) => {
+      if (opts.confirmation === true) seen.n += 1;
+      return original(opts);
+    };
+    return seen;
+  };
+
+  // PR-552 (R1278). Red: drop the cache (every mutant replays live), or serve before two live replays agree.
+  test("PR-552: one batch replays its unstable prefix live twice, then serves it; the verdicts are unchanged", async () => {
+    const b = carry(() => "pass");
+    const replays = countReplays(b);
+    const report = await session(b, grouped);
+    const marked = report.mutants.filter((m) => m.aloneRecheck !== undefined);
+    // Every mutant's batched T2 fails and its replay ends `unstable` at the same prefix [T1, T2].
+    expect(marked.length).toBeGreaterThan(2);
+    expect(marked.every((m) => m.verdict === "survived")).toBe(true);
+    expect(replays.n).toBe(2);
+    // A served replay still deactivates the mutant, as a live one does, before PR-538's alone run re-activates it: every
+    // marked mutant shows the same `M, null, M` pattern in the activation log, served (the third) or live (the first two).
+    const deactivatedThenBack = (code: string): number => {
+      let n = 0;
+      const a = b.activations;
+      for (let i = 1; i + 1 < a.length; i++)
+        if (a[i] === null && a[i - 1] === code && a[i + 1] === code) n++;
+      return n;
+    };
+    const counts = marked.map((m) => deactivatedThenBack(m.mutantCode));
+    expect(counts.every((c) => c === 1)).toBe(true);
+  });
+
+  // PR-552. Red: serve `confirmed` (a kill's confirmation must stay live for every mutant).
+  test("PR-552: confirmed replays are never served: each warm kill replays live", async () => {
+    const b: CarryStub = new CarryStub(
+      CAPS_NST,
+      (mutant, ref) => (mutant !== null && ref.method === "T2" ? "fail" : "pass"),
+      ["IsOverBudget"],
+    );
+    const replays = countReplays(b);
+    const report = await session(b, { ...grouped, killLedger: false });
+    const warmKills = report.mutants.filter(
+      (m) => m.verdict === "killed" && (m.killPosition ?? 0) > 1,
+    );
+    expect(warmKills.length).toBeGreaterThan(2);
+    // One replay for each warm kill's confirmation and one for its reproduction's prefix (k > 1): never fewer.
+    expect(replays.n).toBeGreaterThanOrEqual(warmKills.length);
+  });
 });
