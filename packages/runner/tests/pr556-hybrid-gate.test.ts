@@ -46,7 +46,12 @@ function row(over: Partial<MutantOutcome>): MutantOutcome {
   } as MutantOutcome;
 }
 const kill = (over: Partial<MutantOutcome> = {}): MutantOutcome =>
-  row({ verdict: "killed", killingTest: "TestPost", killingTestFailure: "Assert.AreEqual failed. Expected 2", ...over });
+  row({
+    verdict: "killed",
+    killingTest: "TestPost",
+    killingTestFailure: "Assert.AreEqual failed. Expected 2",
+    ...over,
+  });
 const none = new Set<string>();
 
 describe("resolveKiller (amendment 1 item 1: bare name through v3's own qualified covering tests)", () => {
@@ -73,13 +78,21 @@ describe("gateMutant", () => {
 
   test("G1: every verdict but killed/survived goes to BC", () => {
     for (const v of ["error", "timeout-killed", "no-coverage", "known-survivor"] as const) {
-      expect(gateMutant(row({ verdict: v }), [A], none)).toEqual({ source: "bc", reason: "v3-verdict" });
+      expect(gateMutant(row({ verdict: v }), [A], none)).toEqual({
+        source: "bc",
+        reason: "v3-verdict",
+      });
     }
   });
 
   test("G2: any note outside the (empty) allow-list, and every recheck or carried mark, goes to BC", () => {
     expect(HYBRID_SAFE_NOTE_TAGS).toEqual([]);
-    for (const note of ["[v3-codeunit-state-possible] x", "[singleinstance-carry-unobservable]", "[v3-refused-test-nearby]", "anything"]) {
+    for (const note of [
+      "[v3-codeunit-state-possible] x",
+      "[singleinstance-carry-unobservable]",
+      "[v3-refused-test-nearby]",
+      "anything",
+    ]) {
       expect(gateMutant(row({ failureNote: note }), [A], none).reason).toBe("v3-path");
     }
     expect(gateMutant(row({ failureNote: "   " }), [A], none).reason).toBe("trusted");
@@ -93,8 +106,14 @@ describe("gateMutant", () => {
   });
 
   test("G3: no BC covering test is BC's own no-coverage, whatever v3 said", () => {
-    expect(gateMutant(row({}), [], none)).toEqual({ source: "bc-baseline", reason: "bc-no-coverage" });
-    expect(gateMutant(row({ verdict: "error" }), [], none)).toEqual({ source: "bc-baseline", reason: "v3-verdict" });
+    expect(gateMutant(row({}), [], none)).toEqual({
+      source: "bc-baseline",
+      reason: "bc-no-coverage",
+    });
+    expect(gateMutant(row({ verdict: "error" }), [], none)).toEqual({
+      source: "bc-baseline",
+      reason: "v3-verdict",
+    });
   });
 
   test("G4: a BC covering test red at v3's baseline sends it to BC; a red test BC does not cover does not", () => {
@@ -109,39 +128,60 @@ describe("gateMutant", () => {
 
   test("G6: a kill whose killer BC does not cover is unconfirmable and flagged", () => {
     const d = gateMutant(kill({ coveringTests: [UI, B], killingTest: "TestPost" }), [B], none);
-    expect(d).toEqual({ source: "bc", reason: "unconfirmable-kill", v3OnlyKill: { test: UI, resolved: true } });
+    expect(d).toEqual({
+      source: "bc",
+      reason: "unconfirmable-kill",
+      v3OnlyKill: { test: UI, resolved: true },
+    });
   });
 
   test("G6: an ambiguous killer is unconfirmable, flagged with the bare name", () => {
     const d = gateMutant(kill({ coveringTests: [A, UI] }), [A, UI], none);
-    expect(d).toEqual({ source: "bc", reason: "unconfirmable-kill", v3OnlyKill: { test: "TestPost", resolved: false } });
+    expect(d).toEqual({
+      source: "bc",
+      reason: "unconfirmable-kill",
+      v3OnlyKill: { test: "TestPost", resolved: false },
+    });
   });
 
   test("amendment 1 item 7: the v3-only flag is set whatever the reason (here G3 and G4)", () => {
     const k = kill({ coveringTests: [UI] });
     expect(gateMutant(k, [], none).v3OnlyKill).toEqual({ test: UI, resolved: true });
-    expect(gateMutant(kill({ coveringTests: [UI, B] }), [B], new Set([B])).v3OnlyKill).toEqual({ test: UI, resolved: true });
+    expect(gateMutant(kill({ coveringTests: [UI, B] }), [B], new Set([B])).v3OnlyKill).toEqual({
+      test: UI,
+      resolved: true,
+    });
     expect(gateMutant(kill(), [A, B], none).v3OnlyKill).toBeUndefined();
   });
 
   test("G7: a runner refusal or no failure text sends a kill to BC; an assertion text does not", () => {
-    expect(gateMutant(kill({ killingTestFailure: "out-of-scope: Page.RunModal of a page" }), [A], none).reason).toBe(
-      "kill-mechanism",
-    );
+    expect(
+      gateMutant(kill({ killingTestFailure: "out-of-scope: Page.RunModal of a page" }), [A], none)
+        .reason,
+    ).toBe("kill-mechanism");
     expect(gateMutant(kill({ killingTestFailure: "" }), [A], none).reason).toBe("kill-mechanism");
     const noText = kill();
     const { killingTestFailure: _drop, ...rest } = noText;
     expect(gateMutant(rest as MutantOutcome, [A], none).reason).toBe("kill-mechanism");
-    expect(gateMutant(kill({ killingTestFailure: "Assert failed: out of scope was 3" }), [A], none).reason).toBe("trusted");
+    expect(
+      gateMutant(kill({ killingTestFailure: "Assert failed: out of scope was 3" }), [A], none)
+        .reason,
+    ).toBe("trusted");
   });
 });
 
 describe("flagged passes (amendment 2 item 1)", () => {
   test("a flagged covering test does not block trust, and a trusted row counts it", () => {
-    expect(gateMutant(row({}), [A, B], none, new Set([B]))).toEqual({ source: "v3-gated", reason: "trusted", flaggedCovering: 1 });
+    expect(gateMutant(row({}), [A, B], none, new Set([B]))).toEqual({
+      source: "v3-gated",
+      reason: "trusted",
+      flaggedCovering: 1,
+    });
   });
   test("an untrusted row carries no count", () => {
-    expect(gateMutant(row({ coveringTests: [A] }), [A, B], none, new Set([A])).flaggedCovering).toBeUndefined();
+    expect(
+      gateMutant(row({ coveringTests: [A] }), [A, B], none, new Set([A])).flaggedCovering,
+    ).toBeUndefined();
   });
 });
 
@@ -201,7 +241,14 @@ function facts(): HybridRunFacts {
       testsInScope: [A],
       baselinePassed: [A],
     },
-    bc: { backend: "bcdev", scope, testSourceSha256: "tests", coverageMode: "fenced", guiAllowed: false, platformBuild: "28.4" },
+    bc: {
+      backend: "bcdev",
+      scope,
+      testSourceSha256: "tests",
+      coverageMode: "fenced",
+      guiAllowed: false,
+      platformBuild: "28.4",
+    },
   };
 }
 const provenKey = configurationKey({
@@ -210,12 +257,13 @@ const provenKey = configurationKey({
   v3DependencySourceSha256: "dep",
   bcPlatformBuild: "28.4",
 });
-type Mut = { v3: Record<string, unknown>; bc: Record<string, unknown> };
-function with_(edit: (f: Mut) => void): HybridRunFacts {
-  const f = structuredClone(facts()) as unknown as Mut;
-  edit(f);
+/** `facts()` with one field of one side replaced. */
+function alt(side: "v3" | "bc", k: string, v: unknown): HybridRunFacts {
+  const f = structuredClone(facts()) as unknown as Record<"v3" | "bc", Record<string, unknown>>;
+  f[side][k] = v;
   return f as unknown as HybridRunFacts;
 }
+const run = (f: HybridRunFacts) => () => checkHybridRun(f, [provenKey]);
 
 describe("checkHybridRun (R1-R6)", () => {
   test("a fully recorded, proven configuration passes and returns its key", () => {
@@ -225,53 +273,64 @@ describe("checkHybridRun (R1-R6)", () => {
     expect(() => checkHybridRun(facts(), [])).toThrow(HybridUnprovenConfigurationError);
   });
   test("a different binary, setting, dependency set or BC build is another configuration", () => {
-    for (const edit of [
-      (f: Mut) => (f.v3.binarySha256 = "other"),
-      (f: Mut) => (f.v3.v3Settings = { noClient: true, v3CarryWalkOff: true }),
-      (f: Mut) => (f.v3.dependencySourceSha256 = "dep2"),
-      (f: Mut) => (f.bc.platformBuild = "29.0"),
+    for (const f of [
+      alt("v3", "binarySha256", "other"),
+      alt("v3", "v3Settings", { noClient: true, v3CarryWalkOff: true }),
+      alt("v3", "dependencySourceSha256", "dep2"),
+      alt("bc", "platformBuild", "29.0"),
     ]) {
-      expect(() => checkHybridRun(with_(edit), [provenKey])).toThrow(HybridUnprovenConfigurationError);
+      expect(run(f)).toThrow(HybridUnprovenConfigurationError);
     }
   });
   test("configurationKey ignores setting order", () => {
-    const a = { binarySha256: "b", v3Settings: { x: true, y: "1" }, v3DependencySourceSha256: "d", bcPlatformBuild: "p" };
+    const a = {
+      binarySha256: "b",
+      v3Settings: { x: true, y: "1" },
+      v3DependencySourceSha256: "d",
+      bcPlatformBuild: "p",
+    };
     expect(configurationKey(a)).toBe(configurationKey({ ...a, v3Settings: { y: "1", x: true } }));
   });
   test("backends", () => {
-    expect(() => checkHybridRun(with_((f) => (f.bc.backend = "al-runner-v3")), [provenKey])).toThrow(HybridBackendNotBcdevError);
-    expect(() => checkHybridRun(with_((f) => (f.v3.backend = "bcdev")), [provenKey])).toThrow(HybridInputNotV3Error);
+    expect(run(alt("bc", "backend", "al-runner-v3"))).toThrow(HybridBackendNotBcdevError);
+    expect(run(alt("v3", "backend", "bcdev"))).toThrow(HybridInputNotV3Error);
   });
   test("R1: partial input and duplicate keys", () => {
-    expect(() => checkHybridRun(with_((f) => (f.v3.partialReason = "time budget")), [provenKey])).toThrow(HybridInputPartialError);
-    expect(() => checkHybridRun(with_((f) => (f.v3.duplicateKeys = ["k"])), [provenKey])).toThrow(HybridDuplicateKeyError);
+    expect(run(alt("v3", "partialReason", "time budget"))).toThrow(HybridInputPartialError);
+    expect(run(alt("v3", "duplicateKeys", ["k"]))).toThrow(HybridDuplicateKeyError);
   });
   test("R2: scope (confirm's check) and the test source", () => {
-    expect(() =>
-      checkHybridRun(with_((f) => (f.bc.scope = { ...scope, operators: ["lethal.flip"] })), [provenKey]),
-    ).toThrow(ConfirmFlagsMismatchError);
-    expect(() => checkHybridRun(with_((f) => (f.bc.testSourceSha256 = "t2")), [provenKey])).toThrow(HybridTestSourceMismatchError);
-    expect(() => checkHybridRun(with_((f) => (f.v3.testSourceSha256 = undefined)), [provenKey])).toThrow(HybridFactNotRecordedError);
-    expect(() => checkHybridRun(with_((f) => (f.bc.testSourceSha256 = undefined)), [provenKey])).toThrow(HybridFactNotRecordedError);
+    expect(run(alt("bc", "scope", { ...scope, operators: ["lethal.flip"] }))).toThrow(
+      ConfirmFlagsMismatchError,
+    );
+    expect(run(alt("bc", "testSourceSha256", "t2"))).toThrow(HybridTestSourceMismatchError);
+    expect(run(alt("v3", "testSourceSha256", undefined))).toThrow(HybridFactNotRecordedError);
+    expect(run(alt("bc", "testSourceSha256", undefined))).toThrow(HybridFactNotRecordedError);
   });
   test("R4: coverage modes on both sides", () => {
-    expect(() => checkHybridRun(with_((f) => (f.v3.coverageMode = "none")), [provenKey])).toThrow(HybridCoverageModeError);
-    expect(() => checkHybridRun(with_((f) => (f.v3.coverageMode = undefined)), [provenKey])).toThrow(HybridFactNotRecordedError);
+    expect(run(alt("v3", "coverageMode", "none"))).toThrow(HybridCoverageModeError);
+    expect(run(alt("v3", "coverageMode", undefined))).toThrow(HybridFactNotRecordedError);
     for (const m of ["none", "line", "client-fenced"]) {
-      expect(() => checkHybridRun(with_((f) => (f.bc.coverageMode = m)), [provenKey])).toThrow(HybridCoverageModeError);
+      expect(run(alt("bc", "coverageMode", m))).toThrow(HybridCoverageModeError);
     }
-    expect(checkHybridRun(with_((f) => (f.bc.coverageMode = "procedure")), [provenKey])).toBe(provenKey);
+    expect(run(alt("bc", "coverageMode", "procedure"))()).toBe(provenKey);
   });
   test("R5: GuiAllowed must match", () => {
-    expect(() => checkHybridRun(with_((f) => (f.v3.guiAllowed = true)), [provenKey])).toThrow(HybridSessionKindError);
-    expect(() => checkHybridRun(with_((f) => (f.v3.guiAllowed = undefined)), [provenKey])).toThrow(HybridFactNotRecordedError);
+    expect(run(alt("v3", "guiAllowed", true))).toThrow(HybridSessionKindError);
+    expect(run(alt("v3", "guiAllowed", undefined))).toThrow(HybridFactNotRecordedError);
   });
   test("R6: reach pruning refuses; unrecorded settings, test list or passed list refuse", () => {
-    expect(() => checkHybridRun(with_((f) => (f.v3.v3Settings = { v3ReachPrune: true })), [provenKey])).toThrow(HybridReachPruneError);
-    for (const k of ["v3Settings", "testsInScope", "baselinePassed", "binarySha256", "dependencySourceSha256"]) {
-      expect(() => checkHybridRun(with_((f) => (f.v3[k] = undefined)), [provenKey])).toThrow(HybridFactNotRecordedError);
+    expect(run(alt("v3", "v3Settings", { v3ReachPrune: true }))).toThrow(HybridReachPruneError);
+    for (const k of [
+      "v3Settings",
+      "testsInScope",
+      "baselinePassed",
+      "binarySha256",
+      "dependencySourceSha256",
+    ]) {
+      expect(run(alt("v3", k, undefined))).toThrow(HybridFactNotRecordedError);
     }
-    expect(() => checkHybridRun(with_((f) => (f.bc.platformBuild = undefined)), [provenKey])).toThrow(HybridFactNotRecordedError);
+    expect(run(alt("bc", "platformBuild", undefined))).toThrow(HybridFactNotRecordedError);
   });
 });
 

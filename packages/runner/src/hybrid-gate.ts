@@ -69,25 +69,33 @@ export interface HybridRunFacts {
 
 export class HybridInputNotV3Error extends Error {
   constructor(backend: string) {
-    super(`hybrid-input-not-v3: --hybrid-from needs a report an al-runner-v3 run wrote; this one is from "${backend}".`);
+    super(
+      `hybrid-input-not-v3: --hybrid-from needs a report an al-runner-v3 run wrote; this one is from "${backend}".`,
+    );
     this.name = "HybridInputNotV3Error";
   }
 }
 export class HybridBackendNotBcdevError extends Error {
   constructor(backend: string) {
-    super(`hybrid-backend-not-bcdev: --hybrid-from runs on the bcdev backend only; this run is "${backend}".`);
+    super(
+      `hybrid-backend-not-bcdev: --hybrid-from runs on the bcdev backend only; this run is "${backend}".`,
+    );
     this.name = "HybridBackendNotBcdevError";
   }
 }
 export class HybridInputPartialError extends Error {
   constructor(reason: string) {
-    super(`hybrid-input-partial: the v3 report is not complete (${reason}). Finish the v3 run first.`);
+    super(
+      `hybrid-input-partial: the v3 report is not complete (${reason}). Finish the v3 run first.`,
+    );
     this.name = "HybridInputPartialError";
   }
 }
 export class HybridDuplicateKeyError extends Error {
   constructor(keys: readonly string[]) {
-    super(`hybrid-duplicate-key: the v3 report holds ${keys.length} key(s) twice: ${keys.slice(0, 5).join(", ")}`);
+    super(
+      `hybrid-duplicate-key: the v3 report holds ${keys.length} key(s) twice: ${keys.slice(0, 5).join(", ")}`,
+    );
     this.name = "HybridDuplicateKeyError";
   }
 }
@@ -104,7 +112,9 @@ export class HybridFactNotRecordedError extends Error {
 }
 export class HybridTestSourceMismatchError extends Error {
   constructor(v3: string, bc: string) {
-    super(`hybrid-test-source-mismatch: the test project differs (testSourceSha256 v3 ${v3}, bc ${bc}). Run both sides on one test source.`);
+    super(
+      `hybrid-test-source-mismatch: the test project differs (testSourceSha256 v3 ${v3}, bc ${bc}). Run both sides on one test source.`,
+    );
     this.name = "HybridTestSourceMismatchError";
   }
 }
@@ -126,7 +136,9 @@ export class HybridSessionKindError extends Error {
 }
 export class HybridReachPruneError extends Error {
   constructor() {
-    super("hybrid-reach-prune: the v3 run pruned covering tests (LETHAL_V3_REACH_PRUNE=on), so a survivor did not run every covering test (R6).");
+    super(
+      "hybrid-reach-prune: the v3 run pruned covering tests (LETHAL_V3_REACH_PRUNE=on), so a survivor did not run every covering test (R6).",
+    );
     this.name = "HybridReachPruneError";
   }
 }
@@ -242,7 +254,9 @@ export const HYBRID_SAFE_NOTE_TAGS: readonly string[] = [];
  * Amendment 1 item 1: v3's `killingTest` is the bare method name. Resolve it through the row's own qualified
  * `coveringTests`: exactly one `Codeunit.method` whose method part equals it. Zero or several: undefined.
  */
-export function resolveKiller(row: Pick<MutantOutcome, "killingTest" | "coveringTests">): string | undefined {
+export function resolveKiller(
+  row: Pick<MutantOutcome, "killingTest" | "coveringTests">,
+): string | undefined {
   const bare = row.killingTest;
   if (bare === undefined || bare === "") return undefined;
   const hits = row.coveringTests.filter((q) => q.slice(q.lastIndexOf(".") + 1) === bare);
@@ -301,7 +315,8 @@ export function gateMutant(
     return "trusted";
   })();
 
-  const source: HybridSource = cBc.length === 0 ? "bc-baseline" : reason === "trusted" ? "v3-gated" : "bc";
+  const source: HybridSource =
+    cBc.length === 0 ? "bc-baseline" : reason === "trusted" ? "v3-gated" : "bc";
   const flaggedCovering = reason === "trusted" ? cBc.filter((t) => flaggedV3.has(t)).length : 0;
   return {
     source,
@@ -324,13 +339,19 @@ export interface AuditRates {
 }
 
 export function auditRates(n: number, v3Kills: number, v3Survivors: number): AuditRates {
-  if (!Number.isInteger(n) || n < 0) throw new Error(`auditRates: n must be a whole number >= 0, got ${n}`);
+  if (!Number.isInteger(n) || n < 0)
+    throw new Error(`auditRates: n must be a whole number >= 0, got ${n}`);
   const rate = (count: number): number => (count === 0 ? 0 : Math.min(1, n / 2 / count));
   return { killed: rate(v3Kills), survived: rate(v3Survivors) };
 }
 
 /** True when this trusted row is drawn. `verdict` is v3's (`killed` or `survived`). */
-export function isAudited(key: string, verdict: "killed" | "survived", seed: string, rates: AuditRates): boolean {
+export function isAudited(
+  key: string,
+  verdict: "killed" | "survived",
+  seed: string,
+  rates: AuditRates,
+): boolean {
   const rate = rates[verdict];
   if (rate <= 0) return false;
   if (rate >= 1) return true;
@@ -343,7 +364,10 @@ export function isAudited(key: string, verdict: "killed" | "survived", seed: str
  * `passed` is the report's `baselinePassed` (absent on an older report: refused by `checkHybridRun`). The fold leaves
  * out of it a pass whose R907 flag state is unknown (R949), so such a test is red here (amendment 2 item 1).
  */
-export function v3RedTests(inScope: readonly string[], passed: readonly string[]): ReadonlySet<string> {
+export function v3RedTests(
+  inScope: readonly string[],
+  passed: readonly string[],
+): ReadonlySet<string> {
   const ok = new Set(passed);
   return new Set(inScope.filter((t) => !ok.has(t)));
 }
