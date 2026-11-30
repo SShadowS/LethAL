@@ -30,7 +30,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 Priority is deliberately not a column: the `order` field sets the ordering inside each section, and
 that ordering is the priority.
 
-**84 of 1236 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
+**85 of 1237 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
 
 ---
 
@@ -1281,6 +1281,7 @@ that ordering is the priority.
 - **R1270** · On al-runner-v3 serve, one hanging mutant pays several daemon closes: c6's 4 hanging mutants cost 10 timeout closes (prefetch, then a live re-run per covering test, each timing out again) · [R1270.md](docs/roadmap/R1270.md) · closed 2026-11-29 — the repeats are required, not a leftover (PR-535): PR-51 (R1057) holds the first timeout…
 - **R1271** · A keep row for the SaveAs-as-Pdf "another tree" refusal would remove a BASELINE cut (refusedCut, PR-250) and can move verdicts: it needs PR-365's method, not the mutant-phase keep method · [R1271.md](docs/roadmap/R1271.md) · open, filed 2026-11-29 (lethal-code, PR-533, orchestrator ruling): not built; split out of PR-533 after the…
 - **R1272** · corpus-snapshot.test.ts's R-935 BC.History xmlport-shape test timed out at 5 s in a full container VERIFY and passes alone in 1.5 s · [R1272.md](docs/roadmap/R1272.md) · done (892d1a194, PR-536): the test reads the whole BC.History corpus; its own timeout is ownTimeout(30_000)…
+- **R1274** · PR-537's shaped-survivor recheck re-ran survivors under `method` for a shaped codeunit that v3 `auto` had already run under `method`: no kill possible, and on Microsoft PaymentPractices 323 survivors and 266 s, 16% of the session · [R1274.md](docs/roadmap/R1274.md) · open — fixed by PR-540…
 
 ---
 
