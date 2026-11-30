@@ -83,3 +83,16 @@ lethal-code, 2026-11-30, before any code. The read-only work and its scripts are
   `warm-prefix-unstable` replays always run live, as today.
 - **The predictions are unchanged,** except that the unit test "a `warm-prefix-unstable` ending is never served" joins
   the `confirmed` one.
+
+## Amendment 2 (2026-11-30, from the build review, before any gate): the same ANSWER, not the same note text
+- **The finding (Opus review):** an `unstable` note quotes the first line of the replay's failure message. A message can
+  carry a varying value (a number series, a GUID, a time) while the answer is the same. Comparing the note's text would
+  switch the cache off for the batch for nothing, and warn without a hit.
+- **The change:** two live replays agree when their kind, cause, permission-refused test and transport flag are equal.
+  The note's text is not compared, and a served decision carries the first live replay's note.
+- **Also from the review:**
+  - The key is the JSON of the `(codeunit id, method, budget)` tuples, ceiling and grace, so a quoted AL method name
+    holding a separator cannot collide.
+  - A test pins that a served replay still deactivates the mutant, as a live one does.
+- **Accepted as stated:** a lost lease is found at the next call instead of on a hit; and drift after two agreeing live
+  replays is the measured design risk (0 of 189 points on DO).
