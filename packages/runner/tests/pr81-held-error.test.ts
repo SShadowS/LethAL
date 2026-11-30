@@ -926,7 +926,9 @@ describe("PR-81: a non-terminal error is held while the walk looks for a kill", 
     expect(runs).toBe(72);
   }, 120_000);
 
-  test("E14 (M5): warm errors depend on the packing: the same flaky-replay test is killed at position 1 and an error at position 2", async () => {
+  // PR-538 (flipped on purpose, R1273): the position-2 `unstable` is now re-run alone; it fails alone under the mutant and
+  // passes alone without it, so it is killed as at position 1, and the packing no longer decides the class.
+  test("E14 (M5, PR-538): the same replay-failing test is killed at position 1 and, re-run alone, at position 2", async () => {
     const run = async (failing: "T1" | "T2") => {
       const b: ReproWarmStub = new ReproWarmStub(
         CAPS_NST,
@@ -941,9 +943,10 @@ describe("PR-81: a non-terminal error is held while the walk looks for a kill", 
     };
     const first = await run("T1"); // position 1: a single cold run; the replay fake does not touch it
     expect(first?.verdict).toBe("killed");
-    const second = await run("T2"); // position 2: the warm replay fails -> `unstable`, held, no later kill
-    expect(second?.verdict).toBe("error");
-    expect(second?.cause).toBe("unstable");
+    const second = await run("T2"); // position 2: the warm replay fails -> re-run alone (PR-538) -> killed
+    expect(second?.verdict).toBe("killed");
+    expect(second?.killingTest).toContain("T2");
+    expect(second?.aloneRecheck).toEqual({ tests: [NAME("T2")] });
   });
 
   test("E15: a warm error (warm-prefix-unstable) is held; a later fail in the next call kills", async () => {
@@ -1141,5 +1144,180 @@ describe("PR-341: the first withheld-ELIGIBLE held error is kept", () => {
     expect(e?.cause).toBe("runner-refused");
     expect(e?.failureNote).toContain(REFUSED);
     expect(withheldKillOf(e?.verdict ?? "", e?.cause, e?.failureNote)).toBeUndefined();
+  });
+});
+
+/**
+ * PR-538 (R1273): a batch-only failure. `inMany` is true while any RunMutantMany call runs (a mutant's chunk or the
+ * warm replay), so `script` can make a test fail only when batched (state an earlier method left in the shared session)
+ * and decide its alone runs separately. `singles` logs every single-method run: (mutant, method, outcome).
+ */
+class CarryStub extends ReproWarmStub {
+  inMany = false;
+  readonly singles: Array<{ mutant: string | null; method: string; outcome: Outcome }> = [];
+  override async runMany(opts: RunManyOpts): Promise<RunManyResult> {
+    this.inMany = true;
+    try {
+      return await super.runMany(opts);
+    } finally {
+      this.inMany = false;
+    }
+  }
+  override async run(ref: TestMethodRef, opts: RunOpts): Promise<TestVerdict> {
+    const v = await super.run(ref, opts);
+    if (!this.inMany)
+      this.singles.push({
+        mutant: this.activations.at(-1) ?? null,
+        method: ref.method,
+        outcome: v.outcome,
+      });
+    return v;
+  }
+}
+
+describe("PR-538: a batch-only failure is re-run alone (R1273)", () => {
+  /**
+   * T2 fails whenever it runs batched (mutated or not). `alone(mutant, afterRecheck)` answers its alone runs;
+   * `afterRecheck` is true once T2 has run alone under the mutant (so the baseline's own runs come before it).
+   */
+  const carry = (
+    alone: (mutant: string | null, afterRecheck: boolean) => Outcome,
+    alsoKills: string[] = [],
+    carried = "T2",
+  ) => {
+    let afterRecheck = false;
+    const b: CarryStub = new CarryStub(
+      CAPS_NST,
+      (mutant, ref) => {
+        if (mutant === "M0001" && alsoKills.includes(ref.method)) return "fail";
+        if (ref.method !== carried) return "pass";
+        if (b.inMany) return "fail";
+        const o = alone(mutant, afterRecheck);
+        if (mutant === "M0001") afterRecheck = true;
+        return o;
+      },
+      ["IsOverBudget"],
+    );
+    return b;
+  };
+  const grouped = { groupRuns: { maxMethodsPerCall: 3 } };
+  /** Every method a mutated (non-replay) batched call asked for. */
+  const askedUnder = (b: CarryStub) =>
+    b.callLog.filter((c) => c.mutant === "M0001").flatMap((c) => c.methods);
+  /**
+   * The first unmutated single run of T2 after its alone run under M0001: the alone baseline the cold confirm is. Later
+   * unmutated T2 runs belong to the fixture's other mutants (their batched runs are not single, so they cannot bound it).
+   */
+  const confirmAfter = (b: CarryStub) => {
+    const at = b.singles.findIndex((s) => s.mutant === "M0001" && s.method === "T2");
+    if (at < 0) return undefined;
+    return b.singles.slice(at + 1).find((s) => s.mutant === null && s.method === "T2")?.outcome;
+  };
+
+  // Red: drop the queue (the row stays `error` / `unstable`), or score the batched failure as the kill.
+  test("carried state, alone pass: no kill; survived, marked, the alone run is the mutated single call", async () => {
+    const b = carry(() => "pass");
+    const report = await session(b, grouped);
+    const row = m1(report);
+    expect(row?.verdict).toBe("survived");
+    expect(row?.killingTest).toBeUndefined();
+    expect(row?.cause).toBeUndefined();
+    expect(row?.aloneRecheck).toEqual({ tests: [NAME("T2")] });
+    expect(report.validity.caveats).toContain("alone-recheck-verdicts");
+    expect(b.singles.filter((s) => s.mutant === "M0001" && s.method === "T2")).toEqual([
+      { mutant: "M0001", method: "T2", outcome: "pass" },
+    ]);
+    // The walk went on after the alone pass: the later covering tests were sent under the mutant.
+    for (const t of ["T4", "T5"]) expect(askedUnder(b)).toContain(t);
+  });
+
+  // Red: let the alone run's failure not reach the position-1 path (no kill), or drop its confirm.
+  test("alone fail, alone baseline passes: killed by the re-run test, confirmed and reproduced, marked", async () => {
+    const b = carry((mutant) => (mutant === "M0001" ? "fail" : "pass"));
+    const row = m1(await session(b, grouped));
+    expect(row?.verdict).toBe("killed");
+    expect(row?.killingTest).toContain("T2");
+    expect(row?.killReproduced).toBe(true);
+    expect(row?.cause).toBeUndefined();
+    expect(row?.aloneRecheck).toEqual({ tests: [NAME("T2")] });
+    // Condition 1: the alone unmutated confirm ran after the alone run, and passed.
+    expect(confirmAfter(b)).toBe("pass");
+  });
+
+  // Red: score an alone fail as a kill without its alone baseline (condition 1).
+  test("alone fail, alone baseline fails too: stays unstable, as today, and marked", async () => {
+    // The session baseline's alone runs pass; the confirm after the alone run fails.
+    const b = carry((mutant, after) => (mutant === "M0001" || after ? "fail" : "pass"));
+    const row = m1(await session(b, grouped));
+    expect(row?.verdict).toBe("error");
+    expect(row?.cause).toBe("unstable");
+    expect(row?.killingTest).toBeUndefined();
+    expect(row?.aloneRecheck).toEqual({ tests: [NAME("T2")] });
+    expect(confirmAfter(b)).toBe("fail");
+  });
+
+  // Red: hold the unstable and go on (T4 would be the killer), i.e. decide the re-run after later tests (condition 2).
+  test("condition 2: a later killer is not reached before the re-run test; the earliest killer stands", async () => {
+    const b = carry((mutant) => (mutant === "M0001" ? "fail" : "pass"), ["T4"]);
+    const row = m1(await session(b, grouped));
+    expect(row?.verdict).toBe("killed");
+    expect(row?.killingTest).toContain("T2");
+    expect(askedUnder(b)).not.toContain("T4");
+  });
+
+  // PR-51 fit: T1 times out under the mutant (held), the walk goes on, and T3's batch-only failure, re-run alone,
+  // kills; the held timeout is dropped as on any later confirmed and reproduced fail.
+  test("after a held timeout (PR-51): the recovered kill stands and the timeout is not scored", async () => {
+    const b = carry((mutant) => (mutant === "M0001" ? "fail" : "pass"), [], "T3");
+    b.timeoutFor = (mutant, ref) => (mutant === "M0001" && ref.method === "T1" ? 9 : undefined);
+    const row = m1(await session(b, grouped));
+    expect(row?.verdict).toBe("killed");
+    expect(row?.killingTest).toContain("T3");
+    expect(row?.aloneRecheck).toEqual({ tests: [NAME("T3")] });
+    expect(row?.failureNote).toContain(`the timeout of ${NAME("T1")} was not scored`);
+  });
+
+  // PR-81 fit: T1 fails at position 1 and its cold confirm fails too (a held `unstable`); T3's batch-only failure,
+  // re-run alone, kills; the held error is named, never scored.
+  test("after a held error (PR-81): the recovered kill stands and the error is not scored", async () => {
+    let t1Mutated = false;
+    const b: CarryStub = new CarryStub(
+      CAPS_NST,
+      (mutant, ref) => {
+        if (ref.method === "T1") {
+          if (mutant === "M0001") {
+            t1Mutated = true;
+            return "fail";
+          }
+          return t1Mutated && !b.inMany ? "fail" : "pass"; // its cold confirm fails
+        }
+        if (ref.method !== "T3") return "pass";
+        if (b.inMany) return "fail"; // batch-only: carried state
+        return mutant === "M0001" ? "fail" : "pass"; // alone: the mutant kills it
+      },
+      ["IsOverBudget"],
+    );
+    const row = m1(await session(b, grouped));
+    expect(row?.verdict).toBe("killed");
+    expect(row?.killingTest).toContain("T3");
+    expect(row?.aloneRecheck).toEqual({ tests: [NAME("T3")] });
+    expect(row?.failureNote).toContain(`the error of ${NAME("T1")} was not scored`);
+  });
+
+  // Red: queue every warm kill (an alone run with no batch-only failure behind it).
+  test("no batch-only failure (the replay passes): a warm kill as before; no alone run, no mark, no caveat", async () => {
+    const clean: CarryStub = new CarryStub(
+      CAPS_NST,
+      (mutant, ref) => (mutant === "M0001" && ref.method === "T2" ? "fail" : "pass"),
+      ["IsOverBudget"],
+    );
+    const report = await session(clean, grouped);
+    const row = m1(report);
+    expect(row?.verdict).toBe("killed");
+    expect(row?.killingTest).toContain("T2");
+    expect(row?.aloneRecheck).toBeUndefined();
+    expect(report.validity.caveats).not.toContain("alone-recheck-verdicts");
+    // A warm kill reproduces through a batched replay, so no single call runs T2 under the mutant.
+    expect(clean.singles.some((s) => s.mutant === "M0001" && s.method === "T2")).toBe(false);
   });
 });

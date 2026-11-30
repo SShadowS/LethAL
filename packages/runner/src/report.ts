@@ -72,6 +72,17 @@ export interface ShapedRecheckMark {
   readonly shapedCodeunits: readonly string[];
 }
 
+/**
+ * PR-538 (R1273): this row's walk re-ran `tests` alone (one single call each, a fresh session) because each one's warm
+ * replay showed a batch-only failure: it failed UNMUTATED at its position in the batched replay, so the batched failure
+ * could be state an earlier method of the op left in the shared session. The row's verdict is the one the walk then
+ * decided (the alone run's position-1 path: a kill is confirmed alone unmutated and reproduced).
+ */
+export interface AloneRecheckMark {
+  /** `Codeunit.Method`, in walk order. */
+  readonly tests: readonly string[];
+}
+
 /** PR-537: `SessionReport.shapedRecheck`, the shaped-survivor recheck's session figures. */
 export interface ShapedRecheckSummary {
   /** The test app's shaped (A or B) test codeunits, by name. */
@@ -138,6 +149,8 @@ export interface SessionOutcome {
   readonly isolatedRecheck?: IsolatedRecheck;
   /** PR-537: set by a `mutant-shaped-rechecked` event that killed this former survivor. See `ShapedRecheckMark`. */
   readonly shapedRecheck?: ShapedRecheckMark;
+  /** PR-538: set by a `mutant-alone-rechecked` event. See `AloneRecheckMark`. */
+  readonly aloneRecheck?: AloneRecheckMark;
   /**
    * Summed duration of the test runs this mutant was scored by, in ms — the same value
    * `record()` already persists to `mutants.duration_ms`. 0 for a mutant nothing ran against
@@ -324,6 +337,8 @@ export type Caveat =
   | "isolated-recheck-kills"
   // PR-537: the shaped-survivor recheck turned at least one survivor into a kill.
   | "shaped-recheck-kills"
+  // PR-538: at least one row's walk re-ran a batch-only failure alone.
+  | "alone-recheck-verdicts"
   // R1131: at least one row was not scored because its start WorkDate moved from the batch's baseline.
   | "workdate-changed"
   // PR-381 (R1197), PR-387: survivors in an al-runner-v3 or bcdev run with tests not run at baseline.
@@ -873,6 +888,22 @@ export const CAVEAT_INTERPRETATIONS: Record<Caveat, Interpretation> = {
       "Not a kill without a run: each was killed under the mutant in its own session. Not a change to any kill the main " +
       "pass scored, and never a survivor turned into an error: a recheck that does not kill leaves `survived`.",
     basis: "R1269",
+  },
+  "alone-recheck-verdicts": {
+    meaning:
+      "At least one mutant's verdict was decided by re-running a test alone (PR-538, R1273; bcdev). The test failed under " +
+      "the mutant at a position after the first in a batched call, and failed UNMUTATED at the same position when the " +
+      "call was replayed: a batch-only failure. The methods of one batched call share one BC session, so state an " +
+      "earlier method left behind (a SingleInstance codeunit's values or a binding it holds, GlobalLanguage) can reach " +
+      "it. LethAL then ran it once more alone, in its own session, under the mutant, and decided it there as at position " +
+      "1: a failure is a kill only when it also passes alone unmutated and the failure reproduces; a pass lets the walk " +
+      "go on. Each such row carries `aloneRecheck`, naming the tests. Measured on an invented probe (bc1, BC 28.4): " +
+      "these rows were `error` (unstable) before.",
+    entailedNegative:
+      "Not a kill without a confirm: a recovered kill passed alone unmutated and reproduced. Not a claim about the " +
+      "batched run, whose failure stays unattributed. Not a change to any row whose batched failure did not also fail " +
+      "unmutated in the replay.",
+    basis: "R1273",
   },
   "workdate-changed": {
     meaning:
@@ -2767,6 +2798,12 @@ export interface MutantOutcome {
    */
   readonly shapedRecheck?: ShapedRecheckMark;
   /**
+   * PR-538: present on a row whose walk re-ran a batch-only failure alone (caveat `alone-recheck-verdicts`), on any
+   * verdict the walk then reached. Absent on every other row, and not carried by `--resume`. A batch invalidation or a
+   * degraded window that rewrites the row drops it, since the walk's verdict no longer stands.
+   */
+  readonly aloneRecheck?: AloneRecheckMark;
+  /**
    * R72: a syntactic property of this mutant's SITE saying the platform is known to refuse the
    * mutated program here, so a kill can be BC rather than an assertion. Carried verbatim from
    * `MutantManifestEntry.platformKillMechanism`; see `PLATFORM_KILL_MECHANISM_EXPLANATIONS`
@@ -3506,6 +3543,7 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
       ...(wk !== undefined ? { withheldKill: wk } : {}),
       ...(o.isolatedRecheck !== undefined ? { isolatedRecheck: o.isolatedRecheck } : {}),
       ...(o.shapedRecheck !== undefined ? { shapedRecheck: o.shapedRecheck } : {}),
+      ...(o.aloneRecheck !== undefined ? { aloneRecheck: o.aloneRecheck } : {}),
       // R72: a SITE property, so it comes off the manifest entry and never off the outcome — it is
       // true of this mutant whatever happened when it ran.
       ...(o.mutant.platformKillMechanism !== undefined
@@ -3706,6 +3744,8 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
   if (mutants.some((m) => m.isolatedRecheck !== undefined)) caveats.push("isolated-recheck-kills");
   // PR-537 - see CAVEAT_INTERPRETATIONS["shaped-recheck-kills"].
   if (mutants.some((m) => m.shapedRecheck !== undefined)) caveats.push("shaped-recheck-kills");
+  // PR-538 - see CAVEAT_INTERPRETATIONS["alone-recheck-verdicts"].
+  if (mutants.some((m) => m.aloneRecheck !== undefined)) caveats.push("alone-recheck-verdicts");
   // R1131 - see CAVEAT_INTERPRETATIONS["workdate-changed"]; the count is in the banner's error breakdown.
   if (mutants.some((m) => m.cause === "workdate-changed")) caveats.push("workdate-changed");
   // R221: `--exclude` narrows the measured scope exactly as `--only` does, so it raises the same

@@ -150,6 +150,7 @@
               "withheld-kills",
               "isolated-recheck-kills",
               "shaped-recheck-kills",
+              "alone-recheck-verdicts",
               "workdate-changed",
               "survivors-beside-unrun-tests",
               "kill-ledger-off",
