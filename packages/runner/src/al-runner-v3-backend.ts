@@ -233,7 +233,7 @@ import {
 } from "./baseline-snapshot";
 import { monoNow } from "./clock";
 import { assertManifestObjectsDeclared, readManifestObjectKeys } from "./line-map";
-import { V3_MUTANT_REFUSAL_CLOSE_CAP } from "./mutant-windows";
+import { V3_MUTANT_CHURN_CAP_CAUSE, V3_MUTANT_REFUSAL_CLOSE_CAP } from "./mutant-windows";
 import { type SpawnFn, absToolPath, defaultSpawn } from "./publisher";
 import { assertResourceSelectorRuntime, installResourceSelector } from "./resource-selector";
 import type { ResumeInputs } from "./store";
@@ -3724,8 +3724,10 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         );
       }
     }
-    // PR-545: a LIVE request's close belongs to the mutant it ran; only a refusal counts toward its cap.
-    const mutantId = phase === "live" ? lane.lastMutant : undefined;
+    // PR-545: a LIVE request's close belongs to the mutant ACTIVE on the lane (a live NONE request has none); only a
+    // refusal counts toward its cap.
+    const mutantId =
+      phase === "live" && lane.lastActivated !== null ? lane.lastActivated : undefined;
     if (mutantId !== undefined && reason === "refusal") {
       const st = this.churnOf(mutantId);
       st.refusals += 1;
@@ -3754,6 +3756,11 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     string,
     { refusals: number; lastText: string; killed: boolean; warned: boolean }
   >();
+  /** PR-545: `mutantId` had a test refused at the cap and no measured kill (the session guard is not reset by it). */
+  mutantChurnCapped(mutantId: string): boolean {
+    const st = this.mutantChurn.get(mutantId);
+    return st?.warned === true && !st.killed;
+  }
   private churnOf(mutantId: string) {
     let st = this.mutantChurn.get(mutantId);
     if (st === undefined) {
@@ -3775,7 +3782,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       return undefined;
     let planned = 0;
     for (const s of this.coveringOf.get(m)?.values() ?? []) planned += s.size;
-    const text = `al-runner-v3-mutant-churn-cap: ${m} was refused ${st.refusals} times by the daemon (each refusal closed it; last: "${st.lastText.slice(0, 200)}"); none of its remaining covering tests was sent (${planned} in its plan, those not already answered were not run); not measured (PR-545)`;
+    const text = `${V3_MUTANT_CHURN_CAP_CAUSE} ${m} was refused ${st.refusals} times by the daemon (each refusal closed it; last: "${st.lastText.slice(0, 200)}"); none of its remaining covering tests was sent (${planned} in its plan, those not already answered were not run); not measured (PR-545)`;
     if (!st.warned) {
       st.warned = true;
       this.notify("al-runner-v3-mutant-churn-cap", `[lethal] ${text}`);
@@ -7643,7 +7650,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     const seen = { alone: false, tail: false };
     const v = await this.runRow(lane, ref, opts, seen);
     // PR-545: a kill a measured test found stands; the cap never reaches a killed mutant.
-    if (lane.lastActivated !== null && (v.outcome === "fail" || v.outcome === "timeout"))
+    // Only a `fail` exempts: a timeout can end unstable or error, and its closes count toward the guard anyway.
+    if (lane.lastActivated !== null && v.outcome === "fail")
       this.churnOf(lane.lastActivated).killed = true;
     // PR-297: a kill of a tail test measured alone says so (the verdict's text is what the report keeps).
     const noted =

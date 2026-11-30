@@ -3,13 +3,26 @@
 // ends `error` (`al-runner-v3-mutant-churn-cap`), so one runaway mutant never trips the session's churn guard.
 // The lane rig (a scripted serve daemon); call counters only, never wall-clock timing.
 import { afterEach, describe, expect, test } from "bun:test";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { initParser } from "@lethal/engine";
 import type { V3DaemonClose } from "../src/al-runner-v3-backend";
+import type {
+  BackendCapabilities,
+  BackendStatus,
+  ExecutionBackend,
+  TestMethodRef,
+  TestVerdict,
+} from "../src/backend";
 import type { RunEvent } from "../src/events";
 import {
   DaemonChurnGuard,
   V3_DAEMON_CHURN_CLOSES,
   V3_MUTANT_REFUSAL_CLOSE_CAP,
 } from "../src/mutant-windows";
+import { runSession } from "../src/orchestrator";
+import { ResultsStore } from "../src/store";
 import {
   A,
   B,
@@ -19,6 +32,7 @@ import {
   type RowsFn,
   TIMEOUT_1S,
   cleanRigs,
+  laneBaseline,
   lanesRig,
 } from "./helpers/v3-lanes-rig";
 
@@ -123,14 +137,172 @@ describe("PR-545: the per-mutant cap on live refusal closes", () => {
 
   test("8 live refusal closes, then a kill by a measured test: killed, not capped", async () => {
     let asked = 0; // M0001's requests so far (rows are asked once per request of a one-codeunit group)
-    const { r } = await rigWith(
-      m1(() => (++asked < CAP ? refusedA : { method: "A", status: "fail", message: "killed" })),
+    // the 9th request kills (A fails) AND refuses B in the same answer: it is the 9th refusal close, with a kill
+    const { r } = await rigWith((m) =>
+      m !== "M0001"
+        ? [{ method: "A", status: "pass" }, passB]
+        : ++asked < CAP
+          ? [refusedA, passB]
+          : [
+              { method: "A", status: "fail", message: "killed" },
+              { method: "B", status: "error", notRun: true, message: UNLISTED },
+            ],
     );
     for (let i = 1; i <= CAP - 1; i++) expect((await liveA(r, "M0001")).outcome).toBe("error");
     expect(refusals(r, "M0001")).toBe(CAP - 1);
     const kill = await liveA(r, "M0001");
     expect(kill.outcome).toBe("fail");
     expect(kill.failureMessage ?? "").not.toContain(CAUSE);
+    // the kill's own request was the 9th refusal close: the mutant is at the cap, yet the kill exempts it
+    expect(refusals(r, "M0001")).toBe(CAP);
+    const again = await liveA(r, "M0001");
+    expect(again.outcome).toBe("fail");
+    expect(again.failureMessage ?? "").not.toContain(CAUSE);
+    expect(
+      (r.b as unknown as { mutantChurnCapped(m: string): boolean }).mutantChurnCapped("M0001"),
+    ).toBe(false);
+  });
+
+  test("a live NONE request after a mutant counts toward no mutant and carries no mutantId", async () => {
+    // the NONE refusal comes only after the daemon is warm (its warm-up compares NONE with the one-shot baseline)
+    let refuseNone = false;
+    const { r, sunk } = await rigWith((m) => [
+      m === "M0001" || (refuseNone && !m.startsWith("M"))
+        ? refusedA
+        : { method: "A", status: "pass" },
+      passB,
+    ]);
+    await liveA(r, "M0001");
+    expect(refusals(r, "M0001")).toBe(1);
+    await liveA(r, "M0002"); // a fresh daemon, warm, no close
+    sunk.length = 0;
+    refuseNone = true;
+    await r.b.activate(null);
+    await r.b.run(A, OPTS);
+    const none = sunk.filter((c) => c.phase === "live");
+    expect(none.length).toBeGreaterThan(0);
+    expect(none.every((c) => c.mutantId === undefined)).toBe(true);
+    expect(refusals(r, "M0001")).toBe(1);
+  });
+
+  test("two lanes: each lane's closes count toward the mutant active on that lane", async () => {
+    const r = await lanesRig({
+      lanes: 2,
+      rows: (m) => [
+        m === "M0001" || m === "M0002" ? refusedA : { method: "A", status: "pass" },
+        passB,
+      ],
+      mutants: ["M0001", "M0002"],
+    });
+    const sunk: V3DaemonClose[] = [];
+    r.b.setDaemonCloseSink((c) => sunk.push({ ...c }));
+    await laneBaseline(r);
+    sunk.length = 0;
+    const [v0, v1] = r.views;
+    if (v0 === undefined || v1 === undefined) throw new Error("two lanes expected");
+    for (let i = 0; i < CAP; i++) {
+      await v0.activate("M0001");
+      await v0.run(A, OPTS);
+    }
+    for (let i = 0; i < 3; i++) {
+      await v1.activate("M0002");
+      await v1.run(A, OPTS);
+    }
+    expect(refusals(r, "M0001")).toBe(CAP);
+    expect(refusals(r, "M0002")).toBe(3);
+    expect(sunk.filter((c) => c.mutantId === "M0001").every((c) => c.lane === 0)).toBe(true);
+    expect(sunk.filter((c) => c.mutantId === "M0002").every((c) => c.lane === 1)).toBe(true);
+    // lane 0's mutant is capped; lane 1's is not
+    await v0.activate("M0001");
+    expect((await v0.run(A, OPTS)).failureMessage).toContain(CAUSE);
+    await v1.activate("M0002");
+    expect((await v1.run(A, OPTS)).failureMessage ?? "").not.toContain(CAUSE);
+  });
+
+  test("the state resets per session (setNotify) and per layout (a new deploy)", async () => {
+    const { r } = await rigWith(m1(refusedA));
+    const capped = (m: string) =>
+      (r.b as unknown as { mutantChurnCapped(m: string): boolean }).mutantChurnCapped(m);
+    const capIt = async () => {
+      for (let i = 0; i < CAP; i++) await liveA(r, "M0001");
+      expect((await liveA(r, "M0001")).failureMessage).toContain(CAUSE);
+      expect(capped("M0001")).toBe(true);
+    };
+    await capIt();
+    r.b.setNotify(() => {});
+    expect(refusals(r, "M0001")).toBe(0);
+    expect(capped("M0001")).toBe(false);
+    await capIt();
+    await r.b.deploy(r.batch);
+    expect(refusals(r, "M0001")).toBe(0);
+    expect(capped("M0001")).toBe(false);
+  });
+
+  test("a prior non-refusal close on the lane, then refusal closes: the guard trips first, before the mutant reaches the cap", async () => {
+    const { r, sunk } = await rigWith((m) => [
+      m === "M0001"
+        ? refusedA
+        : m === "M0002"
+          ? { method: "A", status: "error", message: TIMEOUT_1S }
+          : { method: "A", status: "pass" },
+      passB,
+    ]);
+    const guard = new DaemonChurnGuard();
+    guard.see({ type: "phase-entered", phase: "mutants", seq: 1 } as RunEvent);
+    const stops: number[] = [];
+    const feed = () => {
+      for (const c of sunk.splice(0)) {
+        const s = guard.see({ type: "serve-daemon-closed", ...c, seq: 2 } as RunEvent);
+        if (s !== undefined) stops.push(refusals(r, "M0001"));
+      }
+    };
+    for (let i = 0; i < 2; i++) await liveA(r, "M0002"); // two timeout closes
+    feed();
+    for (let i = 0; i < CAP; i++) {
+      await liveA(r, "M0001");
+      feed();
+    }
+    // 2 + 8 = 10 closes: the guard trips on M0001's 8th refusal close, one short of the cap
+    expect(stops).toEqual([CAP - 1]);
+    expect(r.notices.filter((n) => n.startsWith(CAUSE))).toEqual([]);
+  });
+
+  test("a held timeout, then refusals: the refusal closes still count, and the timeout does not exempt the mutant", async () => {
+    let asked = 0;
+    const { r } = await rigWith((m) => [
+      m !== "M0001"
+        ? { method: "A", status: "pass" }
+        : ++asked === 1
+          ? { method: "A", status: "error", message: TIMEOUT_1S }
+          : refusedA,
+      passB,
+    ]);
+    await liveA(r, "M0001"); // the timeout (a close, reason timeout)
+    for (let i = 0; i < CAP; i++) await liveA(r, "M0001");
+    expect(refusals(r, "M0001")).toBe(CAP);
+    expect((await liveA(r, "M0001")).failureMessage).toContain(CAUSE);
+  });
+
+  test("capped mutants back to back: a capped finish does not reset the guard, a clean one does", () => {
+    const capped = new Set(["M0001", "M0002"]);
+    const scored = (id: string) =>
+      ({ type: "mutant-scored", mutant: { mutantId: id }, seq: 3 }) as unknown as RunEvent;
+    const close = { type: "serve-daemon-closed", lane: 0, reason: "refusal", seq: 2 } as RunEvent;
+    for (const finish of ["event", "lane"] as const) {
+      const g = new DaemonChurnGuard((id) => capped.has(id));
+      g.see({ type: "phase-entered", phase: "mutants", seq: 1 } as RunEvent);
+      const end = (id: string) => (finish === "event" ? g.see(scored(id)) : g.finished(id));
+      for (let i = 0; i < CAP; i++) expect(g.see(close)).toBeUndefined();
+      end("M0001"); // capped: the run of 9 stays
+      expect(g.see(close)).toEqual({ lane: 0, closes: V3_DAEMON_CHURN_CLOSES });
+      // a clean finish resets as ever
+      const h = new DaemonChurnGuard((id) => capped.has(id));
+      h.see({ type: "phase-entered", phase: "mutants", seq: 1 } as RunEvent);
+      for (let i = 0; i < CAP; i++) expect(h.see(close)).toBeUndefined();
+      if (finish === "event") h.see(scored("M0099"));
+      else h.finished("M0099");
+      expect(h.see(close)).toBeUndefined();
+    }
   });
 
   test("a kill found before the cap stands even when later requests would refuse", async () => {
@@ -203,5 +375,189 @@ describe("PR-545: the per-mutant cap on live refusal closes", () => {
     await liveA(r, "M0001");
     expect(sunk).toHaveLength(1);
     expect(sunk[0]).toMatchObject({ reason: "refusal", phase: "live", mutantId: "M0001" });
+  });
+});
+
+// The walk: a fake backend (as pr250-daemon-churn's) whose first mutant answers with the rows a capped mutant gets.
+const SOURCE = `codeunit 50013 "K Probe"
+{
+    procedure Twice(X: Integer): Integer
+    begin
+        exit(X * 2);
+    end;
+}
+`;
+const TESTS = `codeunit 50140 "A Tests"
+{
+    Subtype = Test;
+
+    [Test]
+    procedure A1()
+    begin
+    end;
+
+    [Test]
+    procedure A2()
+    begin
+    end;
+
+    [Test]
+    procedure A3()
+    begin
+    end;
+
+    [Test]
+    procedure A4()
+    begin
+    end;
+}
+`;
+const BASELINE_CALLS = 4;
+const CAP_NOTE = `${CAUSE} M was refused 9 times (last: "x"); none of its remaining covering tests was sent`;
+
+type Step = {
+  /** Closes (live, refusal) the backend reports while this call runs. */
+  closes?: number;
+  /** `refuse`: the first refusal's row; `cap`: the cap's row; `fail`: a kill; default pass. */
+  row?: "refuse" | "cap" | "fail";
+};
+
+class WalkBackend implements ExecutionBackend {
+  calls = 0;
+  active: string | null = null;
+  readonly order: string[] = [];
+  readonly cappedIds = new Set<string>();
+  /** Per mutant ordinal (0 = the first activated) and its test index (0-3). */
+  script: (ord: number, idx: number) => Step = () => ({});
+  private sink: ((c: V3DaemonClose) => void) | undefined;
+  private perMutant = new Map<string, number>();
+  readonly now = () => 1_000_000 + this.calls * 1000;
+  setDaemonCloseSink(sink?: (c: V3DaemonClose) => void): void {
+    this.sink = sink;
+  }
+  mutantChurnCapped(id: string): boolean {
+    return this.cappedIds.has(id);
+  }
+  capabilities(): BackendCapabilities {
+    return {
+      kind: "al-runner-v3",
+      coverage: "al-runner",
+      deploy: "none",
+      isolation: "session",
+      authoritative: false,
+    };
+  }
+  readonly runnerBuild = async () => ({ version: "alrunner 3.0.0", binarySha256: "b".repeat(64) });
+  async status(): Promise<BackendStatus> {
+    return { ok: true, details: "stub" };
+  }
+  async deploy(): Promise<null> {
+    return null;
+  }
+  async compileCheck(): Promise<void> {}
+  async activate(id?: string | null): Promise<void> {
+    this.active = id ?? null;
+    if (this.active !== null && !this.order.includes(this.active)) this.order.push(this.active);
+  }
+  async run(ref: TestMethodRef): Promise<TestVerdict> {
+    this.calls += 1;
+    const coverage = {
+      granularity: "procedure" as const,
+      entries: [{ objectType: "Codeunit", objectId: 50013, procedure: "Twice" }],
+    };
+    const base = { ref, durationMs: 1, measuredDurationMs: 1, coverage };
+    const m = this.active;
+    if (this.calls <= BASELINE_CALLS || m === null) return { ...base, outcome: "pass" };
+    const idx = this.perMutant.get(m) ?? 0;
+    this.perMutant.set(m, idx + 1);
+    const step = this.script(this.order.indexOf(m), idx);
+    for (let i = 0; i < (step.closes ?? 0); i++)
+      this.sink?.({ lane: 0, reason: "refusal", family: "x", phase: "live", mutantId: m });
+    if (step.row === "fail") return { ...base, outcome: "fail", failureMessage: "killed" };
+    if (step.row === undefined) return { ...base, outcome: "pass" };
+    return {
+      ...base,
+      outcome: "error",
+      failureMessage: step.row === "cap" ? CAP_NOTE : "first refusal text",
+      operation: "completed-accepted",
+      runnerRow: "runner-refused",
+    };
+  }
+}
+
+async function walk(b: WalkBackend) {
+  const root = await mkdtemp(join(tmpdir(), "lethal-pr545-"));
+  try {
+    await initParser();
+    const app = { id: "11111111-2222-3333-4444-555555555555", name: "p", publisher: "x" };
+    await Bun.write(join(root, "app", "app.json"), JSON.stringify({ ...app, version: "1.0.0.0" }));
+    await Bun.write(join(root, "app", "src", "K.Codeunit.al"), SOURCE);
+    await Bun.write(join(root, "tests", "ATests.Codeunit.al"), TESTS);
+    await Bun.write(
+      join(root, "tests", "app.json"),
+      JSON.stringify({ name: "t", publisher: "x", version: "1.0.0.0" }),
+    );
+    const events: RunEvent[] = [];
+    await runSession({
+      backend: b,
+      store: new ResultsStore(":memory:"),
+      projectDir: join(root, "app"),
+      testDir: join(root, "tests"),
+      instrumentedDir: join(root, "instr"),
+      selectorIds: { selectorId: 50147, controlId: 50148, tableId: 50149 },
+      emit: [(e: RunEvent) => events.push(e)],
+      clockMs: b.now,
+    });
+    return {
+      scored: events.flatMap((e) => (e.type === "mutant-scored" ? [e] : [])),
+      churn: events.filter((e) => e.type === "warning" && e.code === "al-runner-v3-daemon-churn"),
+    };
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+}
+
+describe("PR-545: the walk and the session guard", () => {
+  test("a capped mutant ends error, never survived, and its stored note names the cap (it replaces the first held refusal)", async () => {
+    const b = new WalkBackend();
+    b.script = (ord, idx) => (ord === 0 ? { row: idx === 0 ? "refuse" : "cap" } : {});
+    const { scored } = await walk(b);
+    const first = scored.find((e) => e.mutant.mutantId === b.order[0]);
+    expect(first?.verdict).toBe("error");
+    expect(first?.failureNote?.startsWith(CAUSE)).toBe(true);
+    expect(scored.length).toBeGreaterThan(1);
+    expect(
+      scored.filter((e) => e.mutant.mutantId === b.order[0] && e.verdict === "survived"),
+    ).toEqual([]);
+  });
+
+  test("a real kill after the cap's row stands: the mutant is killed, not error", async () => {
+    const b = new WalkBackend();
+    b.script = (ord, idx) =>
+      ord === 0 ? { row: idx === 0 ? "refuse" : idx === 1 ? "cap" : "fail" } : {};
+    const { scored } = await walk(b);
+    expect(scored.find((e) => e.mutant.mutantId === b.order[0])?.verdict).toBe("killed");
+  });
+
+  test("capped mutants back to back: the next mutant's first close trips the session guard (the capped finish did not reset it)", async () => {
+    const run = async (capped: boolean) => {
+      const b = new WalkBackend();
+      b.script = (ord, idx) =>
+        ord === 0 && idx === 0
+          ? { closes: CAP, row: "cap" }
+          : ord === 1 && idx === 0
+            ? { closes: 1 }
+            : {};
+      if (capped) b.cappedIds.add("__first__");
+      // the first mutant's id is known only once activated: mark it capped on its activation
+      const act = b.activate.bind(b);
+      b.activate = async (id) => {
+        await act(id);
+        if (capped && b.order[0] !== undefined) b.cappedIds.add(b.order[0]);
+      };
+      return walk(b);
+    };
+    expect((await run(true)).churn).toHaveLength(1);
+    expect((await run(false)).churn).toEqual([]); // a clean finish resets: 9 + 1 never reaches 10
   });
 });

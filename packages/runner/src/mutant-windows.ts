@@ -179,6 +179,9 @@ export const V3_DAEMON_CHURN_CLOSES = 10;
  */
 export const V3_MUTANT_REFUSAL_CLOSE_CAP = V3_DAEMON_CHURN_CLOSES - 1;
 
+/** PR-545: the named cause a capped mutant's rows and stored note start with. */
+export const V3_MUTANT_CHURN_CAP_CAUSE = "al-runner-v3-mutant-churn-cap:";
+
 /**
  * PR-250: the churn guard over the session's event stream. `see` returns the stop on the close that
  * reaches `V3_DAEMON_CHURN_CLOSES` on one lane, once; a `mutant-scored` resets every lane. Only closes in
@@ -189,14 +192,21 @@ export class DaemonChurnGuard {
   private readonly runs = new Map<number, number>();
   private inMutants = false;
   private tripped = false;
+  /**
+   * PR-545 (amendment 1): `capped` says whether a mutant ended at its live refusal-close cap. Such a finish does
+   * NOT reset the guard, so a run of capped mutants still trips it; a clean finish resets as ever.
+   */
+  constructor(private readonly capped: (mutantId: string) => boolean = () => false) {}
   /** PR-281: a lane finished a mutant (parallel lanes). N = 1 resets through `mutant-scored`. */
-  finished(): void {
+  finished(mutantId?: string): void {
+    if (mutantId !== undefined && this.capped(mutantId)) return;
     this.runs.clear();
   }
   see(e: RunEvent): DaemonChurnStop | undefined {
     if (e.type === "phase-entered") this.inMutants = e.phase === "mutants";
-    else if (e.type === "mutant-scored") this.runs.clear();
-    else if (e.type === "serve-daemon-closed" && this.inMutants && !this.tripped) {
+    else if (e.type === "mutant-scored") {
+      if (!this.capped(e.mutant.mutantId)) this.runs.clear();
+    } else if (e.type === "serve-daemon-closed" && this.inMutants && !this.tripped) {
       const lane = e.lane ?? 0;
       const closes = (this.runs.get(lane) ?? 0) + 1;
       this.runs.set(lane, closes);
