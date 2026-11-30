@@ -2799,7 +2799,8 @@ export interface MutantOutcome {
   readonly shapedRecheck?: ShapedRecheckMark;
   /**
    * PR-538: present on a row whose walk re-ran a batch-only failure alone (caveat `alone-recheck-verdicts`), on any
-   * verdict the walk then reached. Absent on every other row, and not carried by `--resume`.
+   * verdict the walk then reached. Absent on every other row, and not carried by `--resume`. A batch invalidation or a
+   * degraded window that rewrites the row drops it, since the walk's verdict no longer stands.
    */
   readonly aloneRecheck?: AloneRecheckMark;
   /**

@@ -12674,9 +12674,10 @@ async function runProbes(
   }
   // A probe is not a requested mutant: its `mutant-scored` would be counted as one by a progress
   // reader. Its rows stay in the store, under this never-finished run, where `sessionIdsOf` must
-  // see its sessions so a rerun in one is not fresh. Every other event (warnings) goes through.
+  // see its sessions so a rerun in one is not fresh. Every other event (warnings) goes through, except PR-538's mark,
+  // which names the probe's dropped row (the fold would refuse it as naming no row).
   const probeEmit: RunEmitter = (e) => {
-    if (e.type !== "mutant-scored") scope.emit(e);
+    if (e.type !== "mutant-scored" && e.type !== "mutant-alone-rechecked") scope.emit(e);
   };
   for (const { key, named } of resolved) {
     if (scope.safety.isUnsafe) return;
@@ -15948,9 +15949,12 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
             // PR-538 (R1273): the killer fails unmutated only in the batched replay, so the failure may be state an
             // earlier method of the op left in the shared session. Run it once more alone, under the mutant, next;
             // the position-1 path decides it (its cold confirm is the alone baseline). The confirm left the mutant
-            // inactive, so the alone step re-activates it first.
+            // inactive, so the alone step re-activates it first, after dropping any pending pair as the held path
+            // does. "Next" is before the walker's next step, which is the next batched call: the op stopped at
+            // this failure, so nothing of it is left behind the alone step.
             aloneQueue.push(ref);
             aloneRechecked.push(qualifiedTestName(ref));
+            args.backend.dropPendingPair?.(m.mutantId);
             needsReactivate = true;
             continue;
           } else {

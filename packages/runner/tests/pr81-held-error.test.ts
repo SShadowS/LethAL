@@ -1183,13 +1183,14 @@ describe("PR-538: a batch-only failure is re-run alone (R1273)", () => {
   const carry = (
     alone: (mutant: string | null, afterRecheck: boolean) => Outcome,
     alsoKills: string[] = [],
+    carried = "T2",
   ) => {
     let afterRecheck = false;
     const b: CarryStub = new CarryStub(
       CAPS_NST,
       (mutant, ref) => {
         if (mutant === "M0001" && alsoKills.includes(ref.method)) return "fail";
-        if (ref.method !== "T2") return "pass";
+        if (ref.method !== carried) return "pass";
         if (b.inMany) return "fail";
         const o = alone(mutant, afterRecheck);
         if (mutant === "M0001") afterRecheck = true;
@@ -1262,6 +1263,45 @@ describe("PR-538: a batch-only failure is re-run alone (R1273)", () => {
     expect(row?.verdict).toBe("killed");
     expect(row?.killingTest).toContain("T2");
     expect(askedUnder(b)).not.toContain("T4");
+  });
+
+  // PR-51 fit: T1 times out under the mutant (held), the walk goes on, and T3's batch-only failure, re-run alone,
+  // kills; the held timeout is dropped as on any later confirmed and reproduced fail.
+  test("after a held timeout (PR-51): the recovered kill stands and the timeout is not scored", async () => {
+    const b = carry((mutant) => (mutant === "M0001" ? "fail" : "pass"), [], "T3");
+    b.timeoutFor = (mutant, ref) => (mutant === "M0001" && ref.method === "T1" ? 9 : undefined);
+    const row = m1(await session(b, grouped));
+    expect(row?.verdict).toBe("killed");
+    expect(row?.killingTest).toContain("T3");
+    expect(row?.aloneRecheck).toEqual({ tests: [NAME("T3")] });
+    expect(row?.failureNote).toContain(`the timeout of ${NAME("T1")} was not scored`);
+  });
+
+  // PR-81 fit: T1 fails at position 1 and its cold confirm fails too (a held `unstable`); T3's batch-only failure,
+  // re-run alone, kills; the held error is named, never scored.
+  test("after a held error (PR-81): the recovered kill stands and the error is not scored", async () => {
+    let t1Mutated = false;
+    const b: CarryStub = new CarryStub(
+      CAPS_NST,
+      (mutant, ref) => {
+        if (ref.method === "T1") {
+          if (mutant === "M0001") {
+            t1Mutated = true;
+            return "fail";
+          }
+          return t1Mutated && !b.inMany ? "fail" : "pass"; // its cold confirm fails
+        }
+        if (ref.method !== "T3") return "pass";
+        if (b.inMany) return "fail"; // batch-only: carried state
+        return mutant === "M0001" ? "fail" : "pass"; // alone: the mutant kills it
+      },
+      ["IsOverBudget"],
+    );
+    const row = m1(await session(b, grouped));
+    expect(row?.verdict).toBe("killed");
+    expect(row?.killingTest).toContain("T3");
+    expect(row?.aloneRecheck).toEqual({ tests: [NAME("T3")] });
+    expect(row?.failureNote).toContain(`the error of ${NAME("T1")} was not scored`);
   });
 
   // Red: queue every warm kill (an alone run with no batch-only failure behind it).
