@@ -22,6 +22,7 @@ import {
   V3_MUTANT_REFUSAL_CLOSE_CAP,
 } from "../src/mutant-windows";
 import { runSession } from "../src/orchestrator";
+import { withheldKillOf } from "../src/report";
 import { ResultsStore } from "../src/store";
 import {
   A,
@@ -415,11 +416,15 @@ const TESTS = `codeunit 50140 "A Tests"
 const BASELINE_CALLS = 4;
 const CAP_NOTE = `${CAUSE} M was refused 9 times (last: "x"); none of its remaining covering tests was sent`;
 
+/** PR-341's eligible form: a withheld kill (`withheldKillOf` reads it). */
+const ELIGIBLE_NOTE =
+  "NotRun: out-of-scope: an earlier test of this codeunit was refused while it ran (Sandbox Tests.T0: Commit): this failure is not trusted: Expected 1 got 2";
+
 type Step = {
   /** Closes (live, refusal) the backend reports while this call runs. */
   closes?: number;
   /** `refuse`: the first refusal's row; `cap`: the cap's row; `fail`: a kill; default pass. */
-  row?: "refuse" | "cap" | "fail";
+  row?: "refuse" | "cap" | "fail" | "eligible";
 };
 
 class WalkBackend implements ExecutionBackend {
@@ -478,7 +483,12 @@ class WalkBackend implements ExecutionBackend {
     return {
       ...base,
       outcome: "error",
-      failureMessage: step.row === "cap" ? CAP_NOTE : "first refusal text",
+      failureMessage:
+        step.row === "cap"
+          ? CAP_NOTE
+          : step.row === "eligible"
+            ? ELIGIBLE_NOTE
+            : "first refusal text",
       operation: "completed-accepted",
       runnerRow: "runner-refused",
     };
@@ -529,6 +539,35 @@ describe("PR-545: the walk and the session guard", () => {
     expect(
       scored.filter((e) => e.mutant.mutantId === b.order[0] && e.verdict === "survived"),
     ).toEqual([]);
+  });
+
+  test("amendment 2: a withheld-eligible error outranks the cap's row, in either walk order; the cap's row outranks a plain refusal", async () => {
+    const note = async (rows: ("refuse" | "cap" | "eligible")[]) => {
+      const b = new WalkBackend();
+      b.script = (ord, idx) => (ord === 0 ? { row: rows[idx] ?? "cap" } : {});
+      const { scored } = await walk(b);
+      return scored.find((e) => e.mutant.mutantId === b.order[0]);
+    };
+    // eligible first, then cap rows: the eligible error stays, and its note passes withheldKillOf
+    const eFirst = await note(["eligible", "cap", "cap", "cap"]);
+    expect(eFirst?.verdict).toBe("error");
+    expect(
+      withheldKillOf(eFirst?.verdict ?? "", eFirst?.cause, eFirst?.failureNote),
+    ).not.toBeUndefined();
+    expect(eFirst?.failureNote).toContain("this failure is not trusted: Expected 1 got 2");
+    // cap first, then an eligible error: the eligible one replaces it
+    const cFirst = await note(["cap", "eligible", "cap", "cap"]);
+    expect(
+      withheldKillOf(cFirst?.verdict ?? "", cFirst?.cause, cFirst?.failureNote),
+    ).not.toBeUndefined();
+    expect(cFirst?.failureNote).toContain("this failure is not trusted: Expected 1 got 2");
+    expect(cFirst?.failureNote).toContain("an earlier held error (not a withheld kill)");
+    // a cap row after a plain refusal: the cap wins
+    const plain = await note(["refuse", "cap", "refuse", "refuse"]);
+    expect(plain?.failureNote?.startsWith(CAUSE)).toBe(true);
+    // a plain refusal after the cap's row does not replace it
+    const after = await note(["cap", "refuse", "refuse", "refuse"]);
+    expect(after?.failureNote?.startsWith(CAUSE)).toBe(true);
   });
 
   test("a real kill after the cap's row stands: the mutant is killed, not error", async () => {

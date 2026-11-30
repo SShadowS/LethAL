@@ -16350,15 +16350,16 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
         // the replaced one is only named, as any later held error is.
         const eligible = (s: WalkSnap): boolean =>
           withheldKillOf(s.verdict, s.cause, s.failureNote) !== undefined;
-        // PR-545 (amendment 1): the cap's row names the cause, so it replaces any held error that is not itself a
-        // cap row, and a cap row is never replaced. The mutant stays an error; a real kill still ends the walk.
+        // PR-545 (amendments 1, 2): the order kept is a withheld-eligible error (PR-341), then the cap's row (it names
+        // the cause), then any other held error, whatever the walk order. The mutant stays an error; a real kill
+        // still ends the walk.
         const isCap = (s: WalkSnap): boolean =>
           s.failureNote?.startsWith(V3_MUTANT_CHURN_CAP_CAUSE) === true;
         const snap = snapNow();
         if (heldErr === undefined) heldErr = { test: name, snap };
         else if (
-          !isCap(heldErr.snap) &&
-          (isCap(snap) || (!eligible(heldErr.snap) && eligible(snap)))
+          (eligible(snap) && !eligible(heldErr.snap)) ||
+          (isCap(snap) && !isCap(heldErr.snap) && !eligible(heldErr.snap))
         ) {
           // The replaced error ran BEFORE the kept one: named as earlier, and the "after" list restarts here.
           notedErr.push(heldErr.test);
