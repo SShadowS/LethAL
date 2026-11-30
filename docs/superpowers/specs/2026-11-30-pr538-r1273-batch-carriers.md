@@ -59,3 +59,60 @@ the orchestrator's ruling before building.
 A table per carrier (alone, batched, al-runner `test`, al-runner `method`), then the smallest fix that closes the
 carriers that cross, with its cost on DO (from PR-427's stores: how many batched ops and methods a fix would add or
 reset), sent to the orchestrator for a ruling. Nothing is built before the ruling.
+
+## Measured (2026-11-30)
+Recorded in R1273 and `/coord/handoff/PR-538/findings.md`. Batched on BC: C2, C4 and C5 carry; C1, C3, C6 and C7 do
+not. Alone, nothing carries. Three predictions were wrong: C5 (GlobalLanguage carries), C6 (WorkDate does not), C7
+(nothing at all).
+
+## Amendment 1 (2026-11-30, the orchestrator's ruling: option 1): the build, pre-committed
+**The change.** In the bcdev covering walk, a `fail` at group position k > 1 whose warm replay ends `unstable` (the
+killer itself fails UNMUTATED at position k of the replay: a batch-only failure) is no longer held as an error at that
+point. The test is queued and run once more as an ordinary single-method call, under the mutant. That call is a fresh
+session: the same kind of run as the baseline, which is single-method calls. The walk's `feed` yields it before the
+next batched chunk, so the test is decided at its own place in the order. The existing position-1 path then decides it,
+unchanged:
+- **pass:** no kill from this test, and the walk goes on;
+- **fail:** the cold unmutated confirm, run alone, then R577's reproduction, then `killed`.
+
+**The conditions.**
+1. **An alone baseline.** The cold confirm IS a fresh alone baseline of that test, run for this decision. If it fails
+   too, the mutant ends `unstable` (the cold wording), held exactly as today's warm `unstable` is (PR-81).
+2. **killingTest determinism.** Every test before the queued one in the walk's order passed under the mutant, so a
+   recovered kill is the earliest killer. A kill by a LATER test can no longer be reached before it: the queued test
+   runs first.
+   - PR-51's held timeout: an earlier held timeout is dropped on a recovered kill, as on any later confirmed and
+     reproduced fail. After an alone pass, the walk goes on and the held step is replayed at its end, unchanged.
+   - A test is queued at most once per mutant. The alone step is at position 1, so it can never be warm again.
+   - No `unstable` from a held step's replay is queued.
+3. **The mark.**
+   - **Per row:** a new event, `mutant-alone-rechecked` (mutant, batchIndex, tests), emitted after the row is recorded.
+     The fold attaches `aloneRecheck: { tests }` to that row and refuses an event that names no row.
+   - **Caveat:** `alone-recheck-verdicts` (explain v38, in place: still unreleased), raised when any row is marked.
+   - **The mark is event-only:** a `--resume` does not carry it.
+
+**Scope.** bcdev only: `runMany` exists only there, so no other backend can produce a warm `unstable`. Warm timeouts
+(`warm-timeout-unconfirmed`), `warm-prefix-unstable` (an EARLIER test failing unmutated) and
+`warm-confirmation-incomplete` (a cap before the killer) are unchanged: none of them shows the killer failing only
+batched.
+
+**Predictions.**
+- **DO E-Docs half A** (PR-427's store, 205 mutants), not re-run here: adoption is lethal-bugs' and DOTests' call.
+  - **35 rows are in scope:** the 35 `error` rows whose note starts `unstable test`. For each, the walk already ran
+    every covering test (80 for the first), and the only non-pass rows, 95 of them across the 35, are this one test
+    failing batched. Each row becomes `killed` (the test fails alone under the mutant) or `survived` (it passes alone):
+    no `error` remains.
+  - **The split is not derivable:** the store holds no alone run of that test under any mutant (its four alone rows
+    are baseline passes). My estimate is survived 20 or more of 35, since every other covering test passed under each
+    of these mutants.
+  - **Not in scope:** the 15 `warm-confirmation-incomplete` rows are unchanged, so "about 50" was 35. All other 155
+    verdicts are unchanged.
+- **The probe** (`scripts/r1273-carrier-probe/`): C2, C4 and C5's six mutants go from `error` to `survived`, marked;
+  the other eight are unchanged.
+- **Gates:** no frozen figure moves in itest:bcdev, tables, chunked, hang, harden, lend or alrunner-v3. No frozen
+  baseline holds an `unstable` row (scanned), and the fixtures' tests pass batched.
+
+**Red tests (both ways).**
+- Carried state with an alone pass gives no kill (`survived`, marked).
+- An alone fail gives a kill (`killed`, marked, the queued test as killer).
+- Also: an alone baseline that fails stays `unstable`; and a later test's kill is not reached before the queued test.
