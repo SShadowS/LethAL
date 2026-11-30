@@ -2633,6 +2633,15 @@
         "skipped": {
           "type": "string"
         },
+        "onMethod": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "onMethodSurvivors": {
+          "type": "number"
+        },
         "seq": {
           "type": "number"
         },

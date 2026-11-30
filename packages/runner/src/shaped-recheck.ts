@@ -91,7 +91,15 @@ export interface ShapedRecheckDeps {
   readonly skipped?: string;
   readonly abort?: AbortSignal;
   readonly stopSignal?: AbortSignal;
-  readonly backend: { readonly closeDaemons?: () => Promise<void> };
+  /**
+   * The main pass's backend. PR-540: `isolationOf` is the mode the main pass ran each test codeunit under, read now
+   * that `auto` has chosen it. A shaped codeunit already on `method` is not rechecked: the recheck would re-run it under
+   * the same mode, so it cannot kill.
+   */
+  readonly backend: {
+    readonly closeDaemons?: () => Promise<void>;
+    readonly isolationOf?: (codeunitId: number) => "test" | "method";
+  };
 }
 
 export interface ShapedRecheckSummary {
@@ -108,6 +116,16 @@ const fired = (s: AbortSignal | undefined): boolean => s?.aborted === true;
 export async function runShapedRecheck(d: ShapedRecheckDeps): Promise<ShapedRecheckSummary> {
   const names = [...d.shaped.values()].map((c) => c.name).sort();
   if (names.length === 0 && d.unparsed.length === 0) return { targets: 0, killed: 0 };
+  // PR-540: the shaped codeunits the main pass already ran under `method`, and the survivors that only they covered.
+  // An id that is not a number (the parser's "?") cannot be looked up, so that codeunit stays in: it is rechecked.
+  const onMethod = [...d.shaped.values()]
+    .filter((c) => {
+      const id = Number(c.id);
+      return Number.isInteger(id) && d.backend.isolationOf?.(id) === "method";
+    })
+    .map((c) => c.name)
+    .sort();
+  let onMethodSurvivors = 0;
   const finished = (f: {
     targets: number;
     killed: number;
@@ -124,12 +142,15 @@ export async function runShapedRecheck(d: ShapedRecheckDeps): Promise<ShapedRech
       baselineTests: f.baselineTests,
       elapsedMs: f.elapsedMs,
       ...(f.skipped !== undefined ? { skipped: f.skipped } : {}),
+      ...(onMethod.length > 0 && d.skipped === undefined ? { onMethod, onMethodSurvivors } : {}),
     });
     return { targets: f.targets, killed: f.killed };
   };
   if (d.skipped !== undefined)
     return finished({ targets: 0, killed: 0, baselineTests: 0, elapsedMs: 0, skipped: d.skipped });
-  const targets = shapedTargetsOf(d.events, d.shaped);
+  const live = new Map([...d.shaped].filter(([, c]) => !onMethod.includes(c.name)));
+  const targets = shapedTargetsOf(d.events, live);
+  onMethodSurvivors = shapedTargetsOf(d.events, d.shaped).length - targets.length;
   if (targets.length === 0)
     return finished({ targets: 0, killed: 0, baselineTests: 0, elapsedMs: 0 });
   const tests = shapedTestsOf(d.events, targets);

@@ -98,6 +98,13 @@ export interface ShapedRecheckSummary {
   readonly elapsedMs: number;
   /** Why it did not run (an explicit isolation, a stop, a failure); absent when it ran or had no target. */
   readonly skipped?: string;
+  /**
+   * PR-540: shaped codeunits `auto` already ran under `method` in the main pass, so not rechecked (the recheck's mode is
+   * the one they ran under). Present when any.
+   */
+  readonly onMethod?: readonly string[];
+  /** PR-540: survivors not rechecked because only `onMethod` codeunits covered them (not in `targets`). */
+  readonly onMethodSurvivors?: number;
 }
 
 /**
@@ -5112,7 +5119,7 @@ export function renderConsole(r: SessionReport): string {
     lines.push(
       s.skipped !== undefined
         ? `shaped-survivor recheck: not run (${s.skipped}); ${s.shapedCodeunits.length} shaped test codeunit(s)`
-        : `shaped-survivor recheck: ${s.killed} of ${s.targets} shaped survivor(s) killed under method (${s.baselineTests} test(s), ${(s.elapsedMs / 1000).toFixed(1)} s); ${s.shapedCodeunits.length} shaped test codeunit(s)${s.unparsed.length > 0 ? `, ${s.unparsed.length} test file(s) not classified` : ""}`,
+        : `shaped-survivor recheck: ${s.killed} of ${s.targets} shaped survivor(s) killed under method (${s.baselineTests} test(s), ${(s.elapsedMs / 1000).toFixed(1)} s); ${s.shapedCodeunits.length} shaped test codeunit(s)${s.unparsed.length > 0 ? `, ${s.unparsed.length} test file(s) not classified` : ""}${s.onMethod !== undefined ? `; skipped ${s.onMethod.length} already on method (${s.onMethodSurvivors ?? 0} survivor(s) not rechecked)` : ""}`,
     );
   }
   // R26: the permission canary is announced once, right after the lease is acquired and before

@@ -111,7 +111,11 @@ const nested = (rows: NestedRow[], identity: RecheckIdentity = MAIN): NestedRech
 async function run(
   events: RunEventInput[],
   answer: (req: RecheckRequest) => NestedRecheckResult,
-  over: { skipped?: string; shaped?: ReadonlyMap<string, TestCodeunitShape> } = {},
+  over: {
+    skipped?: string;
+    shaped?: ReadonlyMap<string, TestCodeunitShape>;
+    isolationOf?: (cu: number) => "test" | "method";
+  } = {},
 ) {
   const emitted: RunEventInput[] = [];
   const calls: RecheckRequest[] = [];
@@ -127,7 +131,8 @@ async function run(
       return answer(req);
     },
     ...(over.skipped !== undefined ? { skipped: over.skipped } : {}),
-    backend: {},
+    // PR-540: the main pass's backend answers `isolationOf`, as the orchestrator passes `cfg.backend` itself.
+    backend: over.isolationOf !== undefined ? { isolationOf: over.isolationOf } : {},
   });
   return { summary, emitted, calls };
 }
@@ -252,6 +257,82 @@ describe("PR-537: the shaped-survivor recheck", () => {
     expect(summary.killed).toBe(0);
     expect(emitted.find((e) => e.type === "shaped-recheck-finished")).toMatchObject({
       skipped: 'isolation "test" is set explicitly',
+    });
+  });
+
+  // PR-540. Red: drop the `onMethod` filter (the recheck re-runs a codeunit `auto` already ran under method).
+  test("a shaped codeunit auto already ran under method is not rechecked, and is counted as skipped", async () => {
+    const ids = ["M1", "M2", "M3"];
+    const { summary, emitted, calls } = await run(
+      [BASELINE, ...ids.map((id) => scored(id, "survived", ["Pair Tests.First"]))],
+      () => {
+        throw new Error("the runner must not be called");
+      },
+      { isolationOf: (cu) => (cu === 50200 ? "method" : "test") },
+    );
+    expect(calls).toHaveLength(0);
+    expect(summary).toEqual({ targets: 0, killed: 0 });
+    expect(emitted.find((e) => e.type === "shaped-recheck-finished")).toMatchObject({
+      targets: 0,
+      onMethod: ["Pair Tests"],
+      onMethodSurvivors: 3,
+    });
+  });
+
+  // PR-540. Red: skip every shaped codeunit (or read `test` as `method`).
+  test("a shaped codeunit auto left on test is rechecked as before, with no onMethod field", async () => {
+    const { summary, emitted, calls } = await run(
+      [BASELINE, scored("M1", "survived", ["Pair Tests.First"])],
+      () => nested([row("M1")]),
+      { isolationOf: () => "test" },
+    );
+    expect(calls).toHaveLength(1);
+    expect(summary).toEqual({ targets: 1, killed: 1 });
+    const done = emitted.find((e) => e.type === "shaped-recheck-finished");
+    expect(done).toBeDefined();
+    expect(done !== undefined && "onMethod" in done).toBe(false);
+  });
+
+  // PR-540: a survivor covered by a method codeunit and a test one stays a target, through the test one only.
+  test("mixed: only the codeunit still on test makes a survivor a target", async () => {
+    const two = new Map<string, TestCodeunitShape>([
+      ...SHAPED,
+      [
+        "other pair",
+        {
+          name: "Other Pair",
+          id: "50300",
+          tests: 1,
+          A: true,
+          B: false,
+          guards: ["g"],
+          carriers: [],
+        },
+      ],
+    ]);
+    const withOther: RunEventInput = {
+      type: "baseline-batch-finished",
+      batchIndex: 0,
+      verdicts: [
+        { name: "Pair Tests.First", outcome: "pass", classification: [] },
+        { name: "Other Pair.X", outcome: "pass", classification: [] },
+      ],
+    };
+    const { emitted, calls } = await run(
+      [
+        withOther,
+        scored("M1", "survived", ["Pair Tests.First", "Other Pair.X"]),
+        scored("M2", "survived", ["Pair Tests.First"]),
+      ],
+      () => nested([]),
+      { shaped: two, isolationOf: (cu) => (cu === 50200 ? "method" : "test") },
+    );
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.targets.map((t) => t.mutant.mutantId)).toEqual(["M1"]);
+    expect(emitted.find((e) => e.type === "shaped-recheck-finished")).toMatchObject({
+      targets: 1,
+      onMethod: ["Pair Tests"],
+      onMethodSurvivors: 1,
     });
   });
 
@@ -411,6 +492,25 @@ describe("PR-537: the fold", () => {
       "Pair Tests.First",
       "Pair Tests.Second",
     ]);
+  });
+
+  // PR-540. Red: drop the fold's copy of the two fields.
+  test("the codeunits skipped as already on method reach the report", () => {
+    const r = report([
+      scored("M1", "survived", ["Pair Tests.First"]),
+      {
+        type: "shaped-recheck-finished",
+        shapedCodeunits: ["Pair Tests"],
+        unparsed: [],
+        targets: 0,
+        killed: 0,
+        baselineTests: 0,
+        elapsedMs: 0,
+        onMethod: ["Pair Tests"],
+        onMethodSurvivors: 1,
+      },
+    ]);
+    expect(r.shapedRecheck).toMatchObject({ onMethod: ["Pair Tests"], onMethodSurvivors: 1 });
   });
 
   test("no shaped event: no shapedRecheck field and no caveat", () => {

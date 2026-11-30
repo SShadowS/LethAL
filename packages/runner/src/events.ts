@@ -728,6 +728,10 @@ export type RunEventInput =
       readonly baselineTests: number;
       readonly elapsedMs: number;
       readonly skipped?: string;
+      /** PR-540: shaped codeunits the main pass already ran under `method` (not rechecked); present when any. */
+      readonly onMethod?: readonly string[];
+      /** PR-540: survivors not rechecked because only those codeunits covered them. Present with `onMethod`. */
+      readonly onMethodSurvivors?: number;
     }
   | {
       /**
