@@ -1,0 +1,132 @@
+// PR-552 (R1278): the warm-replay cache's own rules (`warm-replay-cache.ts`). The session-level wiring is tested in
+// `pr81-held-error.test.ts` ("PR-552: the warm-replay cache in a walk").
+import { describe, expect, test } from "bun:test";
+import type { RunEventInput } from "../src/events";
+import { type CachedWarmDecision, WarmReplayCache, warmReplayKey } from "../src/warm-replay-cache";
+
+const UNSTABLE: CachedWarmDecision = {
+  kind: "error",
+  cause: "unstable",
+  failureNote: "unstable test T2: fails unmutated at position 2 of the replay (warm)",
+  permissionRefusedTest: "Suite.T2",
+  transportError: false,
+};
+const PREFIX_UNSTABLE: CachedWarmDecision = {
+  kind: "error",
+  cause: "warm-prefix-unstable",
+  failureNote: "warm-prefix-unstable confirming T3: method 1 (T1) ran past its budget",
+  transportError: false,
+};
+const CONFIRMED: CachedWarmDecision = { kind: "confirmed", killPosition: 2 };
+const ref = (method: string) => ({ codeunitId: 50100, method });
+const P = (...ms: string[]) => ms.map((m) => ({ ref: ref(m), budgetMs: 1000 }));
+const KEY = warmReplayKey(P("T1", "T2"), 60000, 5000);
+const fresh = () => {
+  const emitted: RunEventInput[] = [];
+  return { cache: new WarmReplayCache<CachedWarmDecision>((e) => emitted.push(e)), emitted };
+};
+
+describe("PR-552: the warm-replay cache", () => {
+  // Red: serve after one live replay (no confirming replay), or never serve.
+  test("the first two live replays of an unstable prefix run; the third and later are served, identical", () => {
+    const { cache } = fresh();
+    expect(cache.serve(KEY)).toBeUndefined();
+    cache.record(KEY, UNSTABLE, 4000, "T2");
+    expect(cache.serve(KEY)).toBeUndefined();
+    cache.record(KEY, { ...UNSTABLE }, 4000, "T2");
+    expect(cache.serve(KEY)).toEqual(UNSTABLE);
+    expect(cache.serve(KEY)).toEqual(UNSTABLE);
+  });
+
+  // Red: let `confirmed` or `warm-prefix-unstable` (load-dependent, amendment 1) be served.
+  test("a confirmed or warm-prefix-unstable ending is never served", () => {
+    for (const d of [CONFIRMED, PREFIX_UNSTABLE]) {
+      const { cache } = fresh();
+      cache.record(KEY, d, 1000, "T2");
+      cache.record(KEY, d, 1000, "T2");
+      expect(cache.serve(KEY)).toBeUndefined();
+    }
+  });
+
+  // Red: key on the last method only (or drop the budget, the order, the ceiling).
+  test("a prefix differing in one method, the order, a budget or the call settings misses", () => {
+    const { cache } = fresh();
+    cache.record(KEY, UNSTABLE, 1000, "T2");
+    cache.record(KEY, UNSTABLE, 1000, "T2");
+    expect(cache.serve(warmReplayKey(P("T0", "T1", "T2"), 60000, 5000))).toBeUndefined();
+    expect(cache.serve(warmReplayKey(P("T1"), 60000, 5000))).toBeUndefined();
+    expect(
+      cache.serve(
+        warmReplayKey(
+          [
+            { ref: ref("T1"), budgetMs: 1000 },
+            { ref: ref("T2"), budgetMs: 2000 },
+          ],
+          60000,
+          5000,
+        ),
+      ),
+    ).toBeUndefined();
+    expect(cache.serve(warmReplayKey(P("T1", "T2"), 61000, 5000))).toBeUndefined();
+    expect(cache.serve(warmReplayKey(P("T2", "T1"), 60000, 5000))).toBeUndefined();
+    expect(cache.serve(KEY)).toEqual(UNSTABLE);
+  });
+
+  test("a new cache (a new batch) starts empty", () => {
+    const a = fresh();
+    a.cache.record(KEY, UNSTABLE, 1000, "T2");
+    a.cache.record(KEY, UNSTABLE, 1000, "T2");
+    expect(fresh().cache.serve(KEY)).toBeUndefined();
+  });
+
+  // Red: keep serving after a difference, or count a differing replay as the confirming one.
+  test("two live replays that differ switch the cache off for the batch, with a warning; nothing is served after", () => {
+    const { cache, emitted } = fresh();
+    const OTHER = warmReplayKey(P("T5", "T6"), 60000, 5000);
+    cache.record(OTHER, UNSTABLE, 1000, "T6");
+    cache.record(OTHER, UNSTABLE, 1000, "T6");
+    expect(cache.serve(OTHER)).toEqual(UNSTABLE);
+    cache.record(KEY, UNSTABLE, 1000, "T2");
+    cache.record(KEY, CONFIRMED, 1000, "T2");
+    expect(emitted.map((e) => (e.type === "warning" ? e.code : e.type))).toEqual([
+      "warm-replay-cache-off",
+    ]);
+    expect(cache.serve(OTHER)).toBeUndefined();
+    expect(cache.serve(KEY)).toBeUndefined();
+  });
+
+  test("a differing note counts as a difference too", () => {
+    const { cache, emitted } = fresh();
+    cache.record(KEY, UNSTABLE, 1000, "T2");
+    cache.record(
+      KEY,
+      {
+        ...UNSTABLE,
+        failureNote: `${UNSTABLE.kind === "error" ? UNSTABLE.failureNote : ""} — another text`,
+      },
+      1000,
+      "T2",
+    );
+    expect(emitted).toHaveLength(1);
+    expect(cache.serve(KEY)).toBeUndefined();
+  });
+
+  // Red: drop the summary, or emit it when nothing was served (a new warning code on every gate run).
+  test("finish says how many were served, and says nothing when none was", () => {
+    const quiet = fresh();
+    quiet.cache.record(KEY, UNSTABLE, 1000, "T2");
+    quiet.cache.finish();
+    expect(quiet.emitted).toHaveLength(0);
+    const { cache, emitted } = fresh();
+    cache.record(KEY, UNSTABLE, 3000, "T2");
+    cache.record(KEY, UNSTABLE, 5000, "T2");
+    cache.serve(KEY);
+    cache.serve(KEY);
+    cache.finish();
+    expect(emitted).toHaveLength(1);
+    const w = emitted[0];
+    expect(w?.type === "warning" ? w.code : "").toBe("warm-replay-cache");
+    expect(w?.type === "warning" ? w.message : "").toContain("2 warm confirmation replay(s)");
+    expect(w?.type === "warning" ? w.message : "").toContain("about 8 s");
+  });
+});

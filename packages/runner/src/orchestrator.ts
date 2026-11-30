@@ -478,6 +478,7 @@ import {
 import { reachPruneMessage } from "./timing-summary";
 import { AlRunnerV2RetiredError, RETIRED_V2_BACKEND, v2RetiredRun } from "./v2-retired";
 import { onSkippedLinks, refuseProjectLinks, walkFiles } from "./walk";
+import { WarmReplayCache, warmReplayKey } from "./warm-replay-cache";
 import { describeWebServiceHttpText } from "./webservice-http-text";
 import {
   type RecheckRunner,
@@ -7624,8 +7625,11 @@ async function scoreBatch(scope: BatchScope, input: ScoreBatchInput): Promise<Sc
   const mutantsStartedMs = monoNow();
   const baselineReused: ReusedBaseline | undefined =
     reused !== undefined ? { runId: reused.runId, batchIndex: reused.batchIndex } : undefined;
+  // PR-552 (R1278): one warm-replay cache per batch (one deployed build), shared by every lane of it.
+  const warmReplayCache = new WarmReplayCache<WarmDecision>(emit);
   const mutantLoopArgs = {
     safety,
+    warmReplayCache,
     ...(leaseSession !== undefined ? { leaseSession } : {}),
     mutants: toExecute,
     perMutantTests: plannedTests,
@@ -7663,6 +7667,7 @@ async function scoreBatch(scope: BatchScope, input: ScoreBatchInput): Promise<Sc
   } else {
     await runMutantsOnBackend({ ...mutantLoopArgs, backend });
   }
+  warmReplayCache.finish();
   emit({ type: "phase-left", phase: "mutants", elapsedMs: monoNow() - mutantsStartedMs });
   // Layer 5C-A Task 8, Task 10 (design §G): per-artifact fail-closed attestation gate. A
   // batch "contributed verdicts" if any mutant it scheduled had >=1 covering test (a batch
@@ -14229,7 +14234,31 @@ type WarmDecision =
       readonly transportError: boolean;
     };
 
-async function confirmWarm(p: {
+/**
+ * PR-552 (R1278): the warm confirmation, through the batch's replay cache when one is given. A served decision is a
+ * replay this batch already ran live, twice, with the same unmutated answer (`warm-replay-cache.ts`); only `unstable`
+ * and `warm-prefix-unstable` endings are ever served. On a hit the mutant is still deactivated first, exactly as the
+ * live replay does, so the walk's state after it is the same; only the `RunMutantMany` call is skipped.
+ */
+async function confirmWarm(
+  p: Parameters<typeof confirmWarmLive>[0] & { readonly cache?: WarmReplayCache<WarmDecision> },
+): Promise<WarmDecision> {
+  const { cache } = p;
+  if (cache === undefined) return confirmWarmLive(p);
+  const s = p.step.callSettings;
+  const key = warmReplayKey(p.step.chunkPrefix, s.requestCeilingMs, s.stopGraceMs);
+  const served = cache.serve(key);
+  if (served !== undefined) {
+    await activateOnce(p.args.backend, p.args.safety, null);
+    return served;
+  }
+  const startedMs = monoNow();
+  const decision = await confirmWarmLive(p);
+  cache.record(key, decision, monoNow() - startedMs, p.step.ref.method);
+  return decision;
+}
+
+async function confirmWarmLive(p: {
   readonly args: {
     readonly backend: ExecutionBackend;
     readonly safety: SessionSafety;
@@ -15079,6 +15108,11 @@ interface RunMutantsArgs {
   readonly sink?: LaneSink | undefined;
   /** R766 (b): the owner already prefetched the whole batch once, so this call does not. */
   readonly skipPrefetch?: boolean;
+  /**
+   * PR-552 (R1278): the BATCH's warm-replay cache (one per deployed build, shared by its lanes). Absent: every warm
+   * confirmation replays live, as before.
+   */
+  readonly warmReplayCache?: WarmReplayCache<WarmDecision>;
   /** R912: the session's `--time-budget` clock, when the flag is set. */
   readonly timeBudget?: TimeBudget | undefined;
   /** PR-466: fed by the test-row loop of `commitRecord`; absent for probes (`runNamedMutants`) and al-runner. */
@@ -15888,6 +15922,7 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
               leaseSession,
               resyncOpSeq,
               testResultBuffer,
+              ...(args.warmReplayCache !== undefined ? { cache: args.warmReplayCache } : {}),
             });
             if (warm.kind === "confirmed") {
               // PR-43: always reproduced here; the warm replay has no unmutated confirm of this
@@ -15929,6 +15964,7 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
             leaseSession,
             resyncOpSeq,
             testResultBuffer,
+            ...(args.warmReplayCache !== undefined ? { cache: args.warmReplayCache } : {}),
           });
           if (warm.kind === "confirmed") {
             const repro = await reproduce();
