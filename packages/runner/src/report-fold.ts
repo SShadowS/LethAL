@@ -1,6 +1,7 @@
 import { compareCodeUnits } from "@lethal/schemata";
 import { type BackendCapabilities, type TestMethodRef, isBcServer } from "./backend";
 import type { ConfirmGiven, ConfirmRecord } from "./confirm";
+import type { HybridBatchDecision, HybridGiven, HybridRecord } from "./hybrid-run";
 import type { DependencyReportSourceRecord } from "./dependency-report-source";
 import type { EquivalenceMark } from "./equivalence-marks";
 import type { RunEvent } from "./events";
@@ -102,6 +103,8 @@ export interface FoldStatics {
   /** PR-171: the `--confirm-from` narrowing this run was GIVEN, if any. Its excluded site count is
    *  LEARNED from `mutation-set-generated.excludedByConfirm`. */
   readonly confirm?: ConfirmGiven;
+  /** PR-556 (R1279): the `--hybrid-from` run this was GIVEN, if any. Its decisions are LEARNED (`hybrid-batch-gated`). */
+  readonly hybrid?: HybridGiven;
   /** R45: the `--tests-only` narrowing this run was GIVEN, if any. */
   readonly testsOnly?: readonly string[];
   /** R53: whether this run was allowed to end BC sessions to score a non-terminating mutant. */
@@ -186,6 +189,8 @@ export interface FoldedReport {
   };
   /** PR-171: the confirm narrowing, with the LEARNED site count reunited onto it. */
   readonly confirm?: ConfirmRecord;
+  /** PR-556 (R1279): see `SessionReport.hybrid`. */
+  readonly hybrid?: HybridRecord;
   readonly testsOnly?: readonly string[];
   readonly staleTestApp?: { readonly missingTests: readonly string[] };
   readonly permissionsRefusedTests?: readonly string[];
@@ -474,6 +479,10 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
   let numbering: FoldedNumbering | undefined;
   let sourceSha256: string | undefined;
   let testSourceSha256: string | undefined;
+  // PR-556: the hybrid gate's decisions (`hybrid-batch-gated`).
+  let hybridTests: readonly string[] | undefined;
+  let hybridConfiguration: HybridRecord["configuration"];
+  const hybridDecisions: HybridBatchDecision[] = [];
   let v3Settings: Readonly<Record<string, string | boolean>> | undefined;
   let dependencyReportSources: readonly DependencyReportSourceRecord[] | undefined;
   let dependencySourceSha256: string | undefined;
@@ -812,6 +821,18 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
         else if (e.phase === "deploy") deployMs += e.elapsedMs;
         else if (e.phase === "baseline") baselineMs += e.elapsedMs;
         break;
+      case "hybrid-batch-gated": {
+        // PR-556: one test table for the whole run (every batch carries v3's same list); a change is a broken producer.
+        if (hybridTests !== undefined && JSON.stringify(hybridTests) !== JSON.stringify(e.tests)) {
+          throw new Error(
+            "foldEvents: hybrid-batch-gated carried two different test tables (PR-556)",
+          );
+        }
+        hybridTests = e.tests;
+        if (e.configuration !== undefined) hybridConfiguration = e.configuration;
+        for (const d of e.decisions) hybridDecisions.push({ batchIndex: e.batchIndex, ...d });
+        break;
+      }
       case "coverage-split":
         sawCoverageSplit = true;
         untargetedTriggerCount += e.untargetedTriggerCount;
@@ -1235,6 +1256,16 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
       : {}),
     ...(statics.confirm !== undefined
       ? { confirm: { ...statics.confirm, excludedSiteCount: excludedByConfirm } }
+      : {}),
+    ...(statics.hybrid !== undefined
+      ? {
+          hybrid: {
+            ...statics.hybrid,
+            ...(hybridConfiguration !== undefined ? { configuration: hybridConfiguration } : {}),
+            tests: hybridTests ?? [],
+            decisions: hybridDecisions,
+          },
+        }
       : {}),
     ...(statics.testsOnly !== undefined && statics.testsOnly.length > 0
       ? { testsOnly: statics.testsOnly }

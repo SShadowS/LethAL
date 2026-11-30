@@ -32,6 +32,7 @@ import type {
   V3RequestTimed,
 } from "./backend";
 import type { ConfirmGiven } from "./confirm";
+import type { HybridDecisionRecord, HybridGiven } from "./hybrid-run";
 import type { DependencyReportSourceRecord } from "./dependency-report-source";
 import type { HangRefusedFile, PreprocExcludedFile, RefusedExcludedFile } from "./excluded-sites";
 import type { HttpPolicySummary } from "./http-policy";
@@ -167,6 +168,8 @@ export type RunEventInput =
       /** PR-171: the `--confirm-from` narrowing this run was GIVEN. Present only when the flag was
        *  used. The site count it excluded is LEARNED and rides `mutation-set-generated.excludedByConfirm`. */
       readonly confirm?: ConfirmGiven;
+      /** PR-556 (R1279): the `--hybrid-from` run this was GIVEN. Present only when the flag was used. */
+      readonly hybrid?: HybridGiven;
       readonly testsOnly?: readonly string[];
       readonly stopHungSessions?: boolean;
     }
@@ -495,6 +498,18 @@ export type RunEventInput =
        * strongest single argument for events over the old bag: a rung with 66% no-coverage would
        * have been visible at batch 1, minutes before the report said so.
        */
+      /**
+       * PR-556 (R1279): a hybrid run's gate decisions for one batch, after its coverage split: one per mutant of the
+       * batch. A `v3-gated` mutant that is not `audited` is never recorded. `cBc` indexes `tests`, the v3 report's
+       * test table (the same table every batch). The first gated batch also carries the proven `configuration`.
+       */
+      readonly type: "hybrid-batch-gated";
+      readonly batchIndex: number;
+      readonly tests: readonly string[];
+      readonly decisions: readonly HybridDecisionRecord[];
+      readonly configuration?: { readonly key: string; readonly bcPlatformBuild: string };
+    }
+  | {
       readonly type: "coverage-split";
       readonly batchIndex: number;
       readonly untargetedTriggerCount: number;

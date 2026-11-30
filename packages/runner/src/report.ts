@@ -15,6 +15,7 @@ import {
 import { isBcServer, isBcdevClient } from "./backend";
 import type { BackendCapabilities, CoverageMode, StopEvidence, TestMethodRef } from "./backend";
 import type { ConfirmRecord } from "./confirm";
+import type { HybridRecord } from "./hybrid-run";
 import type { DependencyReportSourceRecord } from "./dependency-report-source";
 import {
   EQUIVALENCE_MARKS_FILENAME,
@@ -412,7 +413,8 @@ export const CAVEAT_INTERPRETATIONS: Record<Caveat, Interpretation> = {
   narrowed: {
     meaning:
       "The run was scoped by `--only` (or `--exclude`, or `--confirm-from`, which deploys only the " +
-      "mutants a v3 report selected: see `confirm`). `mutationScore` covers what was RUN, and a narrowed " +
+      "mutants a v3 report selected: see `confirm`; or `--hybrid-from`, whose report holds only the rows BC " +
+      "measured: see `hybrid`). `mutationScore` covers what was RUN, and a narrowed " +
       "run's score describes the chosen slice, not the project.",
     entailedNegative:
       "`only` selects which mutants run and cannot itself change a verdict — unlike " +
@@ -1934,6 +1936,13 @@ export interface SessionReport {
    * unchanged. Raises the `narrowed` caveat.
    */
   readonly confirm?: ConfirmRecord;
+  /**
+   * PR-556 (R1279, `--hybrid-from`, EXPERIMENTAL): the hybrid gate's record. This report holds ONLY what BC measured;
+   * a mutant the gate trusted (and the audit did not draw) has no row here, so its score covers the BC rows only.
+   * `lethal hybrid-merge` joins it with the v3 report and recomputes every decision. Absent on every other run.
+   * Raises the `narrowed` caveat.
+   */
+  readonly hybrid?: HybridRecord;
   /**
    * R45: the `--tests-only` narrowing, if any. Absent means the whole suite ran at baseline. See
    * `CAVEAT_INTERPRETATIONS["tests-narrowed"]` for what this means to a reader.
@@ -3779,7 +3788,13 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
   // caveat. Pushed once even when both flags are used -- the caveat says "this is not a project
   // score", and that is one fact however many flags produced it.
   // PR-171: `--confirm-from` narrows to a chosen slice of mutants, which is the same fact.
-  if (input.only !== undefined || input.exclude !== undefined || input.confirm !== undefined)
+  // PR-556: a hybrid run's report holds the BC rows only (the trusted ones are the merge's), the same fact.
+  if (
+    input.only !== undefined ||
+    input.exclude !== undefined ||
+    input.confirm !== undefined ||
+    input.hybrid !== undefined
+  )
     caveats.push("narrowed");
   // See CAVEAT_INTERPRETATIONS["operator-narrowed"] for what this caveat means to a reader.
   if (input.operators !== undefined) caveats.push("operator-narrowed");
@@ -4303,6 +4318,7 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
     ...(input.operators !== undefined ? { operators: input.operators } : {}),
     ...(input.lines !== undefined ? { lines: input.lines } : {}),
     ...(input.confirm !== undefined ? { confirm: input.confirm } : {}),
+    ...(input.hybrid !== undefined ? { hybrid: input.hybrid } : {}),
     ...(input.testsOnly !== undefined ? { testsOnly: input.testsOnly } : {}),
     ...(input.staleTestApp !== undefined ? { staleTestApp: input.staleTestApp } : {}),
     ...(input.resumedFrom !== undefined ? { resumedFrom: input.resumedFrom } : {}),

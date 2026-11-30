@@ -92,6 +92,7 @@ import {
   renderConfirmation,
   sha256Hex,
 } from "./confirm";
+import { HybridBackendNotBcdevError } from "./hybrid-gate";
 import { dependencyCheckWarning, dependencyCodeunitsOf } from "./dependency-codeunits";
 import { DeploymentVerifier } from "./deployment-verifier";
 import { ENV_STATUS_REACHABLE_NO_VENDOR_STATUS, dependencyClosure, runDoctor } from "./doctor";
@@ -482,6 +483,9 @@ export const DRY_RUN_REFUSED = [
   "confirm-from",
   "confirm-sample",
   "confirm-seed",
+  "hybrid-from",
+  "hybrid-audit",
+  "hybrid-seed",
   // PR-311: a dry run runs no test, so the session kind would do nothing.
   "ci-session-kind",
 ] as const;
@@ -700,6 +704,12 @@ export interface RunCliConfig {
    * PR-171 (R1122): `--confirm-from <v3 report.json> [--confirm-sample <n>] [--confirm-seed <s>]`.
    * Deploy only the mutants that report selects. Absent means an ordinary run. See `SessionConfig.confirm`.
    */
+  readonly hybrid?: {
+    /** PR-556 (R1279): `--hybrid-from <v3 report.json> --hybrid-audit <n> [--hybrid-seed <s>]`. See `SessionConfig.hybrid`. */
+    readonly path: string;
+    readonly audit: number;
+    readonly seed?: string;
+  };
   readonly confirm?: {
     readonly path: string;
     readonly sample?: number;
@@ -1242,6 +1252,13 @@ RUN — scope. These bound cost. --tests-only can change a verdict; the others c
   --confirm-sample <n>       how many unnoted survivors to add (default 30; 0 turns it off). Needs
                              --confirm-from
   --confirm-seed <text>      the sample's seed (default: the sha256 of the report). Needs --confirm-from
+  --hybrid-from <v3.json>    EXPERIMENTAL, non-authoritative (R1279): keep an al-runner-v3 report's verdict
+                             where the hybrid gate trusts it and run only the rest on BC. Needs
+                             --hybrid-audit. Refuses any al-runner configuration not on the proven list
+                             (empty until the DO evidence run). Join with 'lethal hybrid-merge'
+  --hybrid-audit <n>         how many trusted rows also run on BC (about n; 0 audits none). Required
+                             with --hybrid-from
+  --hybrid-seed <text>       the audit's seed (default: the sha256 of the report). Needs --hybrid-from
   --allow-large-run        run more than ${LARGE_RUN_MUTANT_THRESHOLD} mutation sites (refused by default — a whole
                              real app costs days and usually cannot publish at all)
   --dry-run                  list what would be mutated; execute no tests. Reports both the raw
@@ -1683,6 +1700,10 @@ export const RUN_FLAGS = {
   "confirm-from": { type: "string" },
   "confirm-sample": { type: "string" },
   "confirm-seed": { type: "string" },
+  // PR-556 (R1279): see `RunCliConfig.hybrid`. Owned by `run` alone in FLAG_OWNERS.
+  "hybrid-from": { type: "string" },
+  "hybrid-audit": { type: "string" },
+  "hybrid-seed": { type: "string" },
 } as const;
 
 /** Flags only `lethal run` reads. One sentence serves them all: none has a second home. */
@@ -1726,6 +1747,9 @@ const RUN_ONLY_FLAGS = [
   "confirm-from",
   "confirm-sample",
   "confirm-seed",
+  "hybrid-from",
+  "hybrid-audit",
+  "hybrid-seed",
 ] as const;
 
 /**
@@ -2694,6 +2718,38 @@ export function parseCliConfig(argv: readonly string[]): CliConfig {
   // The confirm run is the BC run: v3 is what its report came from, never what confirms it.
   if (confirmFrom !== undefined && !isBcdev(backendArg))
     throw new ConfirmBackendNotBcdevError(backendArg);
+  // PR-556 (R1279): the hybrid run. The audit size is required (no guessed default, spec §2).
+  const hybridFrom = values["hybrid-from"];
+  if (hybridFrom === "") {
+    throw new Error("--hybrid-from needs the path of an al-runner-v3 report (a run's --out file)");
+  }
+  if (hybridFrom === undefined) {
+    for (const f of ["hybrid-audit", "hybrid-seed"] as const) {
+      if (values[f] !== undefined) throw new Error(`--${f} needs --hybrid-from`);
+    }
+  }
+  const hybridAuditRaw = values["hybrid-audit"];
+  if (hybridFrom !== undefined && hybridAuditRaw === undefined) {
+    throw new Error(
+      "--hybrid-from needs --hybrid-audit <n>: how many trusted rows also run on BC (0 audits none). There is no default.",
+    );
+  }
+  if (hybridAuditRaw !== undefined && !/^\d+$/.test(hybridAuditRaw)) {
+    throw new Error(
+      `--hybrid-audit must be a whole number written in digits, 0 or more; got ${JSON.stringify(hybridAuditRaw)}`,
+    );
+  }
+  if (values["hybrid-seed"] === "") throw new Error("--hybrid-seed must not be empty");
+  if (hybridFrom !== undefined) {
+    if (!isBcdev(backendArg)) throw new HybridBackendNotBcdevError(backendArg);
+    if (confirmFrom !== undefined)
+      throw new Error("--hybrid-from cannot be used with --confirm-from");
+    if (values["skip-known-survivors"] === true) {
+      throw new Error(
+        "--hybrid-from cannot be used with --skip-known-survivors: a known-survivor row is not a measurement made in this run",
+      );
+    }
+  }
   // R586 (T16): v3 is not measured on Windows.
   if (backendArg === "al-runner-v3") {
     refuseV3Platform();
@@ -2744,6 +2800,15 @@ export function parseCliConfig(argv: readonly string[]): CliConfig {
     ...(values["fresh-probe"] === true ? { freshProbe: true } : {}),
     ...(values["isolate-tests"] === true ? { isolateTests: true } : {}),
     ...(values["fail-on-survivors"] === true ? { failOnSurvivors: true as const } : {}),
+    ...(hybridFrom !== undefined && hybridAuditRaw !== undefined
+      ? {
+          hybrid: {
+            path: hybridFrom,
+            audit: Number(hybridAuditRaw),
+            ...(values["hybrid-seed"] !== undefined ? { seed: values["hybrid-seed"] } : {}),
+          },
+        }
+      : {}),
     ...(confirmFrom !== undefined
       ? {
           confirm: {
@@ -3599,6 +3664,7 @@ export function v3NestedMethodRunner(
       skipKnownSurvivors: _skip,
       // PR-171: the nested run is narrowed to the targets' exact sites, which `--confirm-from` refuses.
       confirm: _confirm,
+      hybrid: _hybrid, // PR-556: the nested run measures its own targets on BC alone.
       lines: _lines,
       changedSince: _changedSince,
       emit: _emit,
@@ -5288,6 +5354,9 @@ export async function runFromCliWithAccept(
             // PR-171: the v3 report `--confirm-from` selects from, read once here.
             const confirmInput =
               parsed.confirm === undefined ? undefined : await readConfirmFile(parsed.confirm.path);
+            // PR-556: the v3 report `--hybrid-from` gates against, read and hashed the same way.
+            const hybridInput =
+              parsed.hybrid === undefined ? undefined : await readConfirmFile(parsed.hybrid.path);
             const mainConfig: SessionConfig = {
               backend,
               store,
@@ -5340,6 +5409,17 @@ export async function runFromCliWithAccept(
                 : {}),
               ...(parsed.groupRuns !== undefined ? { groupRuns: parsed.groupRuns } : {}),
               ...(parsed.resume !== undefined ? { resume: parsed.resume } : {}),
+              ...(parsed.hybrid !== undefined && hybridInput !== undefined
+                ? {
+                    hybrid: {
+                      inputPath: parsed.hybrid.path,
+                      input: hybridInput.value,
+                      inputSha256: hybridInput.sha256,
+                      audit: parsed.hybrid.audit,
+                      seed: parsed.hybrid.seed ?? hybridInput.sha256,
+                    },
+                  }
+                : {}),
               ...(parsed.confirm !== undefined && confirmInput !== undefined
                 ? {
                     confirm: {

@@ -63,7 +63,6 @@ export interface HybridRunFacts {
     readonly testSourceSha256: string | undefined;
     readonly coverageMode: string;
     readonly guiAllowed: boolean;
-    readonly platformBuild: string | undefined;
   };
 }
 
@@ -152,11 +151,10 @@ export class HybridUnprovenConfigurationError extends Error {
 }
 
 /**
- * R1-R6 (R7, the per-batch test-set check, runs after each BC baseline: `checkBatchTests`). Returns the proven
- * configuration's key. Throws the first refusal.
- * @param proven the committed list of configuration keys that passed E3 (`hybrid-proven-configs.json`).
+ * R1, R2, R4, R5, R6, before any deploy; then R3 (`provenConfiguration`) once BC's build has been read on the leased
+ * server (the first batch); R7 (`checkBatchTests`) after each BC baseline. Throws the first refusal.
  */
-export function checkHybridRun(f: HybridRunFacts, proven: readonly string[]): string {
+export function checkHybridRun(f: HybridRunFacts): void {
   if (f.bc.backend !== "bcdev") throw new HybridBackendNotBcdevError(f.bc.backend);
   if (f.v3.backend !== "al-runner-v3") throw new HybridInputNotV3Error(f.v3.backend);
   // R1
@@ -181,12 +179,40 @@ export function checkHybridRun(f: HybridRunFacts, proven: readonly string[]): st
   if (settings.v3ReachPrune === true) throw new HybridReachPruneError();
   need("v3", "testMethods", f.v3.testsInScope);
   need("v3", "baselinePassed", f.v3.baselinePassed);
-  // R3
+  need("v3", "the execution context's binarySha256", f.v3.binarySha256);
+  need("v3", "dependencySourceSha256", f.v3.dependencySourceSha256);
+}
+
+/** The Microsoft Base Application's app id: its installed version is the BC build in the proven configuration. */
+export const BASE_APPLICATION_ID = "437dbf0e-84ff-417a-965d-ed2bb9650972";
+
+/**
+ * R3: the run's configuration key, refused unless it is on the proven list.
+ * @param bcPlatformBuild the installed Base Application version(s) read by app id; not exactly one refuses.
+ * @param proven the committed list of configuration keys that passed E3 (`hybrid-proven-configs.json`).
+ */
+export function provenConfiguration(
+  f: HybridRunFacts,
+  bcPlatformBuild: readonly string[] | undefined,
+  proven: readonly string[],
+): string {
+  const builds = need(
+    "bc",
+    "the BC platform build (the installed Base Application version)",
+    bcPlatformBuild,
+  );
+  const [build] = builds;
+  if (builds.length !== 1 || build === undefined) {
+    throw new HybridFactNotRecordedError(
+      "bc",
+      `one installed Base Application version (found ${builds.length})`,
+    );
+  }
   const key = configurationKey({
     binarySha256: need("v3", "the execution context's binarySha256", f.v3.binarySha256),
-    v3Settings: settings,
+    v3Settings: need("v3", "v3Settings", f.v3.v3Settings),
     v3DependencySourceSha256: need("v3", "dependencySourceSha256", f.v3.dependencySourceSha256),
-    bcPlatformBuild: need("bc", "the BC platform build", f.bc.platformBuild),
+    bcPlatformBuild: build,
   });
   if (!proven.includes(key)) throw new HybridUnprovenConfigurationError(key);
   return key;

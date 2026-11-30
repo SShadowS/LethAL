@@ -196,6 +196,16 @@ import {
   scopeOfReport,
   scopeOfRun,
 } from "./confirm";
+import {
+  BASE_APPLICATION_ID,
+  HybridBackendNotBcdevError,
+  type HybridRunFacts,
+  checkBatchTests,
+  checkHybridRun,
+  provenConfiguration,
+} from "./hybrid-gate";
+import HYBRID_PROVEN_CONFIGS from "./hybrid-proven-configs.json";
+import { gateBatch, planHybrid, v3FactsOf } from "./hybrid-run";
 import { rewriteControlAddInPaths } from "./controladdin-paths";
 import {
   type DependencyReportSourceRecord,
@@ -1963,6 +1973,20 @@ export interface SessionConfig {
     readonly inputSha256: string;
     readonly sample?: number;
     readonly seed?: string;
+  };
+  /**
+   * PR-556 (R1279, `--hybrid-from`): EXPERIMENTAL, non-authoritative. Deploy the full set as usual; after each batch's
+   * baseline and coverage split, gate every mutant against this al-runner-v3 report (`hybrid-gate.ts`) and run on BC
+   * only the rows the gate does not trust, plus the seeded audit draw. Trusted rows are never recorded (no verdict, no
+   * store row); the `hybrid-batch-gated` event records each decision for `lethal hybrid-merge`. Refused beside
+   * `confirm`, `skipKnownSurvivors` and `exactSites`, and on any backend but bcdev.
+   */
+  readonly hybrid?: {
+    readonly inputPath: string;
+    readonly input: unknown;
+    readonly inputSha256: string;
+    readonly audit: number;
+    readonly seed: string;
   };
   /**
    * PR-144 (`alRunnerV3.recheckWithheldKills`): after the main pass, re-run this session's withheld-kill
@@ -8467,10 +8491,22 @@ async function runSessionBody(
           resume: cfg.resume !== undefined,
           exactSites: cfg.exactSites !== undefined,
         });
+  // PR-556 (R1279): likewise for `--hybrid-from` (bcdev only; R1-R6 run after generation, R3 before the first batch).
+  if (cfg.hybrid !== undefined && !isBcdev(caps.kind))
+    throw new HybridBackendNotBcdevError(caps.kind);
+  const hybridPlan =
+    cfg.hybrid === undefined
+      ? undefined
+      : planHybrid(cfg.hybrid, {
+          confirm: cfg.confirm !== undefined,
+          skipKnownSurvivors: cfg.skipKnownSurvivors === true,
+          exactSites: cfg.exactSites !== undefined,
+        });
   emit({
     type: "run-configured",
     caps,
     ...(confirmPlan !== undefined ? { confirm: confirmPlan.given } : {}),
+    ...(hybridPlan !== undefined ? { hybrid: hybridPlan.given } : {}),
     ...(cfg.only !== undefined ? { only: { patterns: cfg.only } } : {}),
     ...(cfg.exclude !== undefined ? { exclude: { patterns: cfg.exclude } } : {}),
     ...(resolvedOperators !== undefined ? { operators: { names: resolvedOperators } } : {}),
@@ -9451,6 +9487,37 @@ async function runSessionBody(
   // anything is deployed.
   let excludedByConfirm = 0;
   let allFiles = generatedFiles;
+  // PR-556 (R1279): R1, R2, R4, R5, R6 against the v3 report, before anything is deployed. R3 needs BC's build and
+  // runs before the first batch; R7 after each batch's baseline.
+  const hybridFacts: HybridRunFacts | undefined =
+    hybridPlan === undefined
+      ? undefined
+      : {
+          v3: v3FactsOf(hybridPlan),
+          bc: {
+            backend: caps.kind,
+            scope: scopeOfRun({
+              only: cfg.only,
+              exclude: cfg.exclude,
+              operators: resolvedOperators,
+              lines: cfg.lines,
+              preprocessorSymbols: cfg.preprocessorSymbols,
+              testsOnly: cfg.testsOnly,
+              excludeTests: cfg.excludeTests,
+              sourceSha256: sourceHashAtGeneration,
+              dependencySourceSha256,
+              identityScheme: IDENTITY_SCHEME,
+            }),
+            testSourceSha256: testSourceHash,
+            coverageMode: caps.coverage,
+            // bcdev's mutants run on the fenced web-service path (GuiAllowed=No), whatever the baseline's mode.
+            guiAllowed: false,
+          },
+        };
+  if (hybridFacts !== undefined) checkHybridRun(hybridFacts);
+  // PR-556: R3's answer, read once before the first batch; the first `hybrid-batch-gated` event carries it.
+  let hybridConfiguration: { readonly key: string; readonly bcPlatformBuild: string } | undefined;
+  let hybridConfigurationEmitted = false;
   if (confirmPlan !== undefined) {
     assertSameScope(
       scopeOfReport(confirmPlan.report),
@@ -11556,6 +11623,27 @@ async function runSessionBody(
             });
           }
         }
+        // PR-556 (R1279): the hybrid gate, after resume (a carried row is BC's own) and before the loop. R7 first.
+        if (hybridPlan !== undefined) {
+          checkBatchTests(
+            hybridPlan.tests,
+            baseline.map((b) => qualifiedTestName(b.ref)),
+          );
+          const gated = gateBatch(hybridPlan, remaining, toExecute, (id) =>
+            perMutantTests.get(id)?.map((ref) => qualifiedTestName(ref)),
+          );
+          toExecute = gated.toExecute;
+          emit({
+            type: "hybrid-batch-gated",
+            batchIndex: batchIdx,
+            tests: hybridPlan.tests,
+            decisions: gated.decisions,
+            ...(hybridConfiguration !== undefined && !hybridConfigurationEmitted
+              ? { configuration: hybridConfiguration }
+              : {}),
+          });
+          hybridConfigurationEmitted = true;
+        }
         return {
           mutants: toExecute,
           perMutantTests,
@@ -11565,6 +11653,12 @@ async function runSessionBody(
           memberCountsByTest: memberCounts,
         };
       };
+      // PR-556 (R1279): R3 before the first batch, on the run's own lease: BC's build by app id (never a list, R433).
+      if (hybridFacts !== undefined && hybridConfiguration === undefined) {
+        const builds = await cfg.backend.installedVersions?.(BASE_APPLICATION_ID);
+        const key = provenConfiguration(hybridFacts, builds, HYBRID_PROVEN_CONFIGS);
+        hybridConfiguration = { key, bcPlatformBuild: builds?.[0] ?? "" };
+      }
       const scored = await scoreBatch(scope, {
         batchIndex: batchIdx,
         artifactId: compiled?.artifactId,
@@ -11984,6 +12078,7 @@ async function runSessionBody(
         }
       : {}),
     ...(confirmPlan !== undefined ? { confirm: confirmPlan.given } : {}),
+    ...(hybridPlan !== undefined ? { hybrid: hybridPlan.given } : {}), // PR-556
     ...(cfg.testsOnly !== undefined && cfg.testsOnly.length > 0
       ? { testsOnly: cfg.testsOnly }
       : {}),

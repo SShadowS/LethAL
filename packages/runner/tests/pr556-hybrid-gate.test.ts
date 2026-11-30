@@ -25,6 +25,7 @@ import {
   configurationKey,
   gateMutant,
   isAudited,
+  provenConfiguration,
   resolveKiller,
   v3RedTests,
 } from "../src/hybrid-gate";
@@ -247,7 +248,6 @@ function facts(): HybridRunFacts {
       testSourceSha256: "tests",
       coverageMode: "fenced",
       guiAllowed: false,
-      platformBuild: "28.4",
     },
   };
 }
@@ -263,21 +263,36 @@ function alt(side: "v3" | "bc", k: string, v: unknown): HybridRunFacts {
   f[side][k] = v;
   return f as unknown as HybridRunFacts;
 }
-const run = (f: HybridRunFacts) => () => checkHybridRun(f, [provenKey]);
+/** The run-level checks then R3, as runSession calls them. */
+const run =
+  (f: HybridRunFacts, build: readonly string[] | undefined = ["28.4"]) =>
+  () => {
+    checkHybridRun(f);
+    return provenConfiguration(f, build, [provenKey]);
+  };
 
-describe("checkHybridRun (R1-R6)", () => {
+describe("checkHybridRun (R1, R2, R4-R6) and provenConfiguration (R3)", () => {
   test("a fully recorded, proven configuration passes and returns its key", () => {
-    expect(checkHybridRun(facts(), [provenKey])).toBe(provenKey);
+    expect(run(facts())()).toBe(provenKey);
   });
   test("the proven list starts empty: every input is refused until E3", () => {
-    expect(() => checkHybridRun(facts(), [])).toThrow(HybridUnprovenConfigurationError);
+    expect(() => provenConfiguration(facts(), ["28.4"], [])).toThrow(
+      HybridUnprovenConfigurationError,
+    );
   });
-  test("a different binary, setting, dependency set or BC build is another configuration", () => {
+  test("BC's build: another build is another configuration; none or two refuse by name", () => {
+    expect(run(facts(), ["29.0"])).toThrow(HybridUnprovenConfigurationError);
+    expect(() => provenConfiguration(facts(), undefined, [provenKey])).toThrow(
+      HybridFactNotRecordedError,
+    );
+    expect(run(facts(), [])).toThrow(HybridFactNotRecordedError);
+    expect(run(facts(), ["28.4", "28.5"])).toThrow(HybridFactNotRecordedError);
+  });
+  test("a different binary, setting or dependency set is another configuration", () => {
     for (const f of [
       alt("v3", "binarySha256", "other"),
       alt("v3", "v3Settings", { noClient: true, v3CarryWalkOff: true }),
       alt("v3", "dependencySourceSha256", "dep2"),
-      alt("bc", "platformBuild", "29.0"),
     ]) {
       expect(run(f)).toThrow(HybridUnprovenConfigurationError);
     }
@@ -330,7 +345,6 @@ describe("checkHybridRun (R1-R6)", () => {
     ]) {
       expect(run(alt("v3", k, undefined))).toThrow(HybridFactNotRecordedError);
     }
-    expect(run(alt("bc", "platformBuild", undefined))).toThrow(HybridFactNotRecordedError);
   });
 });
 
