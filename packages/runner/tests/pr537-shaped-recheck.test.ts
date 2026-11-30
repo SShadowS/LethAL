@@ -10,7 +10,7 @@ import { type RunCliConfig, v3ShapedRecheckOf } from "../src/cli";
 import type { RunEvent, RunEventInput } from "../src/events";
 import type { TestCodeunitShape } from "../src/isolation-shape";
 import type { SessionConfig } from "../src/orchestrator";
-import { buildReport } from "../src/report";
+import { buildReport, renderConsole } from "../src/report";
 import type { SessionReport } from "../src/report";
 import type { FoldStatics } from "../src/report-fold";
 import { runShapedRecheck, shapedTargetsOf, shapedTestsOf } from "../src/shaped-recheck";
@@ -336,6 +336,123 @@ describe("PR-537: the shaped-survivor recheck", () => {
     });
   });
 
+  // PR-543: the baseline where the shaped codeunit's every test is red.
+  const RED: RunEventInput = {
+    type: "baseline-batch-finished",
+    batchIndex: 0,
+    verdicts: [
+      { name: "Pair Tests.First", outcome: "fail", classification: [], failureMessage: "x" },
+      { name: "Pair Tests.Second", outcome: "error", classification: [], failureMessage: "y" },
+      { name: "Other Tests.Plain", outcome: "pass", classification: [] },
+    ],
+  } as RunEventInput;
+
+  // PR-543. Red: drop the no-green rule (the recheck re-runs a codeunit that can kill nothing).
+  test("a shaped codeunit with no green test is not rechecked, and is counted as skipped", async () => {
+    const { summary, emitted, calls } = await run(
+      [
+        RED,
+        scored("M1", "survived", ["Pair Tests.First"]),
+        scored("M2", "survived", ["Pair Tests.Second"]),
+      ],
+      () => {
+        throw new Error("the runner must not be called");
+      },
+      { isolationOf: () => "test" },
+    );
+    expect(calls).toHaveLength(0);
+    expect(summary).toEqual({ targets: 0, killed: 0 });
+    const done = emitted.find((e) => e.type === "shaped-recheck-finished");
+    expect(done).toMatchObject({ targets: 0, noGreen: ["Pair Tests"], noGreenSurvivors: 2 });
+    expect(done !== undefined && "onMethod" in done).toBe(false);
+  });
+
+  // PR-543. Red: skip every shaped codeunit, or read a red verdict (or another codeunit's pass) as green.
+  test("one green test keeps a shaped codeunit live, with no noGreen field", async () => {
+    const oneGreen: RunEventInput = {
+      type: "baseline-batch-finished",
+      batchIndex: 0,
+      verdicts: [
+        { name: "Pair Tests.First", outcome: "fail", classification: [], failureMessage: "x" },
+        { name: "Pair Tests.Second", outcome: "pass", classification: [] },
+      ],
+    } as RunEventInput;
+    const { summary, emitted, calls } = await run(
+      [oneGreen, scored("M1", "survived", ["Pair Tests.First"])],
+      () => nested([row("M1")]),
+      { isolationOf: () => "test" },
+    );
+    expect(calls).toHaveLength(1);
+    expect(summary).toEqual({ targets: 1, killed: 1 });
+    const done = emitted.find((e) => e.type === "shaped-recheck-finished");
+    expect(done !== undefined && "noGreen" in done).toBe(false);
+    // and another codeunit's green test does not make it green
+    const other = await run(
+      [RED, scored("M1", "survived", ["Pair Tests.First"])],
+      () => nested([]),
+      { isolationOf: () => "test" },
+    );
+    expect(other.calls).toHaveLength(0);
+  });
+
+  // PR-543: a survivor covered by a no-green codeunit and a green one stays a target through the green one.
+  test("mixed: a green shaped codeunit keeps a survivor a target beside a no-green one", async () => {
+    const two = new Map<string, TestCodeunitShape>([
+      ...SHAPED,
+      [
+        "other pair",
+        {
+          name: "Other Pair",
+          id: "50300",
+          tests: 1,
+          A: true,
+          B: false,
+          guards: ["g"],
+          carriers: [],
+        },
+      ],
+    ]);
+    const base: RunEventInput = {
+      type: "baseline-batch-finished",
+      batchIndex: 0,
+      verdicts: [
+        { name: "Pair Tests.First", outcome: "fail", classification: [], failureMessage: "x" },
+        { name: "Other Pair.X", outcome: "pass", classification: [] },
+      ],
+    } as RunEventInput;
+    const { emitted, calls } = await run(
+      [
+        base,
+        scored("M1", "survived", ["Pair Tests.First", "Other Pair.X"]),
+        scored("M2", "survived", ["Pair Tests.First"]),
+      ],
+      () => nested([]),
+      { shaped: two, isolationOf: () => "test" },
+    );
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.targets.map((t) => t.mutant.mutantId)).toEqual(["M1"]);
+    expect(emitted.find((e) => e.type === "shaped-recheck-finished")).toMatchObject({
+      targets: 1,
+      noGreen: ["Pair Tests"],
+      noGreenSurvivors: 1,
+    });
+  });
+
+  // PR-543. Red: count a codeunit under both skips. On-method wins: a red codeunit already on method is onMethod only.
+  test("a codeunit both on method and without a green test counts as on method only", async () => {
+    const { emitted, calls } = await run(
+      [RED, scored("M1", "survived", ["Pair Tests.First"])],
+      () => {
+        throw new Error("the runner must not be called");
+      },
+      { isolationOf: (cu) => (cu === 50200 ? "method" : "test") },
+    );
+    expect(calls).toHaveLength(0);
+    const done = emitted.find((e) => e.type === "shaped-recheck-finished");
+    expect(done).toMatchObject({ onMethod: ["Pair Tests"], onMethodSurvivors: 1 });
+    expect(done !== undefined && "noGreen" in done).toBe(false);
+  });
+
   test("a test app with no shaped codeunit emits nothing (the report field stays absent)", async () => {
     const { emitted, calls } = await run(
       [BASELINE, scored("M1", "survived", ["Pair Tests.First"])],
@@ -511,6 +628,28 @@ describe("PR-537: the fold", () => {
       },
     ]);
     expect(r.shapedRecheck).toMatchObject({ onMethod: ["Pair Tests"], onMethodSurvivors: 1 });
+  });
+
+  // PR-543. Red: drop the fold's copy of the two fields.
+  test("the codeunits skipped for no green test reach the report and its console line", () => {
+    const r = report([
+      scored("M1", "survived", ["Pair Tests.First"]),
+      {
+        type: "shaped-recheck-finished",
+        shapedCodeunits: ["Pair Tests"],
+        unparsed: [],
+        targets: 0,
+        killed: 0,
+        baselineTests: 0,
+        elapsedMs: 0,
+        noGreen: ["Pair Tests"],
+        noGreenSurvivors: 1,
+      },
+    ]);
+    expect(r.shapedRecheck).toMatchObject({ noGreen: ["Pair Tests"], noGreenSurvivors: 1 });
+    expect(renderConsole(r)).toContain(
+      "skipped 1 with no green test (1 survivor(s) not rechecked)",
+    );
   });
 
   test("no shaped event: no shapedRecheck field and no caveat", () => {

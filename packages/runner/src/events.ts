@@ -732,6 +732,10 @@ export type RunEventInput =
       readonly onMethod?: readonly string[];
       /** PR-540: survivors not rechecked because only those codeunits covered them. Present with `onMethod`. */
       readonly onMethodSurvivors?: number;
+      /** PR-543: shaped codeunits with no test green at the main baseline (not rechecked: they can kill nothing). */
+      readonly noGreen?: readonly string[];
+      /** PR-543: survivors not rechecked because only those codeunits covered them. Present with `noGreen`. */
+      readonly noGreenSurvivors?: number;
     }
   | {
       /**

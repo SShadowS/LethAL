@@ -105,6 +105,13 @@ export interface ShapedRecheckSummary {
   readonly onMethod?: readonly string[];
   /** PR-540: survivors not rechecked because only `onMethod` codeunits covered them (not in `targets`). */
   readonly onMethodSurvivors?: number;
+  /**
+   * PR-543: shaped codeunits (not on method) with no test green at the main baseline, so not rechecked (they can kill
+   * nothing in either mode). Present when any.
+   */
+  readonly noGreen?: readonly string[];
+  /** PR-543: survivors not rechecked because only `noGreen` codeunits covered them (not in `targets`). */
+  readonly noGreenSurvivors?: number;
 }
 
 /**
@@ -5121,10 +5128,15 @@ export function renderConsole(r: SessionReport): string {
       s.onMethod !== undefined
         ? `; skipped ${s.onMethod.length} already on method (${s.onMethodSurvivors ?? 0} survivor(s) not rechecked)`
         : "";
+    // PR-543: beside it, the codeunits with no green test.
+    const noGreen =
+      s.noGreen !== undefined
+        ? `; skipped ${s.noGreen.length} with no green test (${s.noGreenSurvivors ?? 0} survivor(s) not rechecked)`
+        : "";
     lines.push(
       s.skipped !== undefined
-        ? `shaped-survivor recheck: not run (${s.skipped}); ${s.shapedCodeunits.length} shaped test codeunit(s)${onMethod}`
-        : `shaped-survivor recheck: ${s.killed} of ${s.targets} shaped survivor(s) killed under method (${s.baselineTests} test(s), ${(s.elapsedMs / 1000).toFixed(1)} s); ${s.shapedCodeunits.length} shaped test codeunit(s)${s.unparsed.length > 0 ? `, ${s.unparsed.length} test file(s) not classified` : ""}${onMethod}`,
+        ? `shaped-survivor recheck: not run (${s.skipped}); ${s.shapedCodeunits.length} shaped test codeunit(s)${onMethod}${noGreen}`
+        : `shaped-survivor recheck: ${s.killed} of ${s.targets} shaped survivor(s) killed under method (${s.baselineTests} test(s), ${(s.elapsedMs / 1000).toFixed(1)} s); ${s.shapedCodeunits.length} shaped test codeunit(s)${s.unparsed.length > 0 ? `, ${s.unparsed.length} test file(s) not classified` : ""}${onMethod}${noGreen}`,
     );
   }
   // R26: the permission canary is announced once, right after the lease is acquired and before

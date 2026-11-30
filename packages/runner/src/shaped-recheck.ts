@@ -126,6 +126,18 @@ export async function runShapedRecheck(d: ShapedRecheckDeps): Promise<ShapedRech
     .map((c) => c.name)
     .sort();
   let onMethodSurvivors = 0;
+  // PR-543: a shaped codeunit (not on method) with no test that passed in the main baseline can kill nothing in either
+  // mode, so it is not rechecked either. On-method wins: such a codeunit is counted there only.
+  const green = new Set<string>();
+  for (const e of d.events)
+    if (e.type === "baseline-batch-finished")
+      for (const v of e.verdicts)
+        if (v.outcome === "pass") green.add(codeunitOfQualified(v.name).toLowerCase());
+  const noGreen = [...d.shaped.values()]
+    .filter((c) => !onMethod.includes(c.name) && !green.has(c.name.toLowerCase()))
+    .map((c) => c.name)
+    .sort();
+  let noGreenSurvivors = 0;
   const finished = (f: {
     targets: number;
     killed: number;
@@ -143,14 +155,18 @@ export async function runShapedRecheck(d: ShapedRecheckDeps): Promise<ShapedRech
       elapsedMs: f.elapsedMs,
       ...(f.skipped !== undefined ? { skipped: f.skipped } : {}),
       ...(onMethod.length > 0 && d.skipped === undefined ? { onMethod, onMethodSurvivors } : {}),
+      ...(noGreen.length > 0 && d.skipped === undefined ? { noGreen, noGreenSurvivors } : {}),
     });
     return { targets: f.targets, killed: f.killed };
   };
   if (d.skipped !== undefined)
     return finished({ targets: 0, killed: 0, baselineTests: 0, elapsedMs: 0, skipped: d.skipped });
-  const live = new Map([...d.shaped].filter(([, c]) => !onMethod.includes(c.name)));
+  const notOnMethod = new Map([...d.shaped].filter(([, c]) => !onMethod.includes(c.name)));
+  const live = new Map([...notOnMethod].filter(([, c]) => !noGreen.includes(c.name)));
   const targets = shapedTargetsOf(d.events, live);
-  onMethodSurvivors = shapedTargetsOf(d.events, d.shaped).length - targets.length;
+  const afterOnMethod = shapedTargetsOf(d.events, notOnMethod).length;
+  onMethodSurvivors = shapedTargetsOf(d.events, d.shaped).length - afterOnMethod;
+  noGreenSurvivors = afterOnMethod - targets.length;
   if (targets.length === 0)
     return finished({ targets: 0, killed: 0, baselineTests: 0, elapsedMs: 0 });
   const tests = shapedTestsOf(d.events, targets);

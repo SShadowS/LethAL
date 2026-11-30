@@ -2642,6 +2642,15 @@
         "onMethodSurvivors": {
           "type": "number"
         },
+        "noGreen": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "noGreenSurvivors": {
+          "type": "number"
+        },
         "seq": {
           "type": "number"
         },
