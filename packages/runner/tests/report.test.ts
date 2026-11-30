@@ -247,6 +247,7 @@ describe("Caveat union", () => {
       "withheld-kills": true,
       "isolated-recheck-kills": true,
       "shaped-recheck-kills": true,
+      "alone-recheck-verdicts": true,
       "workdate-changed": true,
       "survivors-beside-unrun-tests": true,
       "resumed-across-restart": true,
@@ -255,7 +256,7 @@ describe("Caveat union", () => {
       "client-mode-risks": true,
       "client-suite-restore-failed": true,
     };
-    expect(Object.keys(all).length).toBe(45); // PR-537: + shaped-recheck-kills
+    expect(Object.keys(all).length).toBe(46); // PR-537: + shaped-recheck-kills; PR-538: + alone-recheck-verdicts
   });
 });
 

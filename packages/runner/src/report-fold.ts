@@ -1032,6 +1032,25 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
         };
         break;
       }
+      case "mutant-alone-rechecked": {
+        // PR-538: marks the row its walk just recorded; it changes no field but the mark.
+        const at = outcomes.findIndex(
+          (o) => o.batchIndex === e.batchIndex && o.mutant.mutantId === e.mutant.mutantId,
+        );
+        const prior = at < 0 ? undefined : outcomes[at];
+        if (prior === undefined || prior.aloneRecheck !== undefined) {
+          throw new Error(
+            `foldEvents: mutant-alone-rechecked for ${e.mutant.mutantId} (batch ${e.batchIndex}) names ${prior === undefined ? "no row of this session" : "a row already marked"} (PR-538).`,
+          );
+        }
+        if (e.tests.length === 0) {
+          throw new Error(
+            `foldEvents: mutant-alone-rechecked for ${e.mutant.mutantId} names no test (PR-538).`,
+          );
+        }
+        outcomes[at] = { ...prior, aloneRecheck: { tests: e.tests } };
+        break;
+      }
       case "shaped-recheck-finished": {
         // PR-537: once per session; a second one is a caller-contract violation, never merged.
         if (shapedRecheck !== undefined)

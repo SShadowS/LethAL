@@ -2007,6 +2007,8 @@ describe("generated JSON Schemas — report and stream (R152)", () => {
         "isolated-recheck-kills",
         // PR-537: added to v38 while it is unreleased, as PR-511 added client-mode-risks
         "shaped-recheck-kills",
+        // PR-538: likewise
+        "alone-recheck-verdicts",
         "workdate-changed",
         "survivors-beside-unrun-tests",
         "kill-ledger-off",

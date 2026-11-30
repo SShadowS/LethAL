@@ -731,6 +731,19 @@ export type RunEventInput =
     }
   | {
       /**
+       * PR-538 (R1273): this mutant's walk re-ran `tests` alone (a single call, a fresh session) because each one's warm
+       * replay showed a batch-only failure (`unstable` at position k > 1). Emitted right after the row's `mutant-scored`
+       * and attached to it (matched by `batchIndex` and `mutant.mutantId`); the fold throws when no row matches. The
+       * row's verdict is whatever the walk then decided; this event changes none of it.
+       */
+      readonly type: "mutant-alone-rechecked";
+      readonly mutant: MutantManifestEntry;
+      readonly batchIndex: number;
+      /** `Codeunit.Method`, in walk order. */
+      readonly tests: readonly string[];
+    }
+  | {
+      /**
        * R198: one `RunMutantMany` call was made (whatever it answered). Folded into
        * `SessionReport.groupedCalls`, which the gates pin to a NUMBER derived from their frozen
        * baselines, so a feature that silently stopped grouping fails a gate instead of reading

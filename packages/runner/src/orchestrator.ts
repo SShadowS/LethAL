@@ -15587,7 +15587,11 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
     let heldRounds = 0;
     let errNoted = false; // the held error is already named in the note
     let errNote: string | undefined;
-    const walker = coveringRuns({
+    // PR-538 (R1273): tests whose warm replay showed a batch-only failure, queued to run once more alone (a single
+    // call, a fresh session) before the next batched chunk; `aloneRechecked` names each one queued, for the row's mark.
+    const aloneQueue: TestMethodRef[] = [];
+    const aloneRechecked: string[] = [];
+    const walkerArgs = {
       backend: args.backend,
       safety: args.safety,
       ordered,
@@ -15603,7 +15607,8 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
         needsReactivate = false;
         await activateOnce(args.backend, args.safety, m.mutantId);
       },
-    });
+    };
+    const walker = coveringRuns(walkerArgs);
     const feed = async function* (): AsyncGenerator<CoveringStep, void, undefined> {
       if (replayStep !== undefined) {
         const again = replayStep;
@@ -15615,6 +15620,13 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
         if (!replaying && clockSpent()) {
           budgetCut = true;
           return;
+        }
+        // PR-538: a queued alone re-run goes first, so the test is decided at its own place in the order.
+        const alone = aloneQueue.shift();
+        if (alone !== undefined) {
+          await walkerArgs.beforeRun();
+          yield await singleStep(walkerArgs, alone, budgetOf(alone));
+          continue;
         }
         // PR-81 (L1): the re-activation is sent by `beforeRun`, inside this pull, so it comes after
         // the clock check above and only when a covering test is really about to run.
@@ -15928,6 +15940,19 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
             killingTestFailure = v.failureMessage;
             killPosition = warm.killPosition;
             if (rw.cur === undefined) recordKill(args.killLedger, m, ref);
+          } else if (
+            warm.cause === "unstable" &&
+            !replaying &&
+            !aloneRechecked.includes(qualifiedTestName(ref))
+          ) {
+            // PR-538 (R1273): the killer fails unmutated only in the batched replay, so the failure may be state an
+            // earlier method of the op left in the shared session. Run it once more alone, under the mutant, next;
+            // the position-1 path decides it (its cold confirm is the alone baseline). The confirm left the mutant
+            // inactive, so the alone step re-activates it first.
+            aloneQueue.push(ref);
+            aloneRechecked.push(qualifiedTestName(ref));
+            needsReactivate = true;
+            continue;
           } else {
             verdict = "error";
             cause = warm.cause;
@@ -16664,6 +16689,15 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
         reproduction,
         stopEvidence,
       );
+      // PR-538 (R1273): after the row it marks, so the fold attaches the mark to a row that exists.
+      if (aloneRechecked.length > 0) {
+        args.emit({
+          type: "mutant-alone-rechecked",
+          mutant: m,
+          batchIndex: args.batchIndex,
+          tests: [...aloneRechecked],
+        });
+      }
       const costWalls = new Set<string>(); // PR-247: per mutant, the calls already charged
       for (const t of testResultBuffer) {
         args.store.recordTestResult(
