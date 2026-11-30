@@ -5727,6 +5727,7 @@ function handNotify(backend: ExecutionBackend, emit: RunEmitter): () => void {
       ...(c.family !== undefined ? { family: c.family } : {}),
       ...(c.text !== undefined ? { text: c.text } : {}),
       ...(c.test !== undefined ? { test: c.test } : {}),
+      ...(c.mutantId !== undefined ? { mutantId: c.mutantId } : {}),
       ...(c.phase !== undefined ? { phase: c.phase } : {}),
     }),
   );

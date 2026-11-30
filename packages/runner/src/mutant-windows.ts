@@ -173,6 +173,13 @@ export interface DaemonChurnStop {
 export const V3_DAEMON_CHURN_CLOSES = 10;
 
 /**
+ * PR-545 (R1276): this many LIVE refusal closes caused by ONE mutant end that mutant `error`
+ * (`al-runner-v3-mutant-churn-cap`): none of its remaining covering tests is sent. One below the session guard's
+ * count, so one runaway mutant never reaches the guard that stops the whole session.
+ */
+export const V3_MUTANT_REFUSAL_CLOSE_CAP = V3_DAEMON_CHURN_CLOSES - 1;
+
+/**
  * PR-250: the churn guard over the session's event stream. `see` returns the stop on the close that
  * reaches `V3_DAEMON_CHURN_CLOSES` on one lane, once; a `mutant-scored` resets every lane. Only closes in
  * the `mutants` phase count (by `phase-entered`; the close's own `phase` says `baseline` for a coverage

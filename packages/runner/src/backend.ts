@@ -866,6 +866,8 @@ export interface ExecutionBackend {
       /** R1009: a refusal's whole first line, and the refused row's test name. */
       readonly text?: string;
       readonly test?: string;
+      /** PR-545: the mutant a LIVE request ran; absent for any other close. */
+      readonly mutantId?: string;
       /** PR-100: the request kind in flight on the lane when it closed, else `idle`. */
       readonly phase?: "warmup" | "prefetch" | "live" | "baseline" | "idle";
     }) => void,

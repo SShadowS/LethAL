@@ -2908,6 +2908,9 @@
         "test": {
           "type": "string"
         },
+        "mutantId": {
+          "type": "string"
+        },
         "phase": {
           "type": "string",
           "enum": [

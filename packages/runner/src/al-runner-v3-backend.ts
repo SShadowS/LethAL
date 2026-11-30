@@ -233,6 +233,7 @@ import {
 } from "./baseline-snapshot";
 import { monoNow } from "./clock";
 import { assertManifestObjectsDeclared, readManifestObjectKeys } from "./line-map";
+import { V3_MUTANT_REFUSAL_CLOSE_CAP } from "./mutant-windows";
 import { type SpawnFn, absToolPath, defaultSpawn } from "./publisher";
 import { assertResourceSelectorRuntime, installResourceSelector } from "./resource-selector";
 import type { ResumeInputs } from "./store";
@@ -2065,6 +2066,8 @@ export type V3DaemonClose = {
   readonly family?: string;
   readonly text?: string;
   readonly test?: string;
+  /** PR-545: the mutant a LIVE request ran (`lane.lastMutant`); absent for any other close. */
+  readonly mutantId?: string;
   /** PR-100: the request kind in flight on the lane when it closed, else `idle`. */
   readonly phase: "warmup" | "prefetch" | "live" | "baseline" | "idle";
 };
@@ -3721,6 +3724,13 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         );
       }
     }
+    // PR-545: a LIVE request's close belongs to the mutant it ran; only a refusal counts toward its cap.
+    const mutantId = phase === "live" ? lane.lastMutant : undefined;
+    if (mutantId !== undefined && reason === "refusal") {
+      const st = this.churnOf(mutantId);
+      st.refusals += 1;
+      st.lastText = detail?.text ?? eventOnly?.text ?? family ?? "";
+    }
     if (V3_ROUTINE_CLOSES.has(reason)) return;
     const evFamily = family ?? eventOnly?.family;
     const evText = detail?.text ?? eventOnly?.text;
@@ -3731,8 +3741,53 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       ...(evFamily !== undefined ? { family: evFamily } : {}),
       ...(evText !== undefined ? { text: evText } : {}),
       ...(evTest !== undefined ? { test: evTest } : {}),
+      ...(mutantId !== undefined ? { mutantId } : {}),
       phase,
     });
+  }
+
+  /**
+   * PR-545 (R1276): per mutant, its live refusal closes and whether a measured test killed it. Cleared with the
+   * layout (a new batch) and with each session (`setNotify`).
+   */
+  private mutantChurn = new Map<
+    string,
+    { refusals: number; lastText: string; killed: boolean; warned: boolean }
+  >();
+  private churnOf(mutantId: string) {
+    let st = this.mutantChurn.get(mutantId);
+    if (st === undefined) {
+      st = { refusals: 0, lastText: "", killed: false, warned: false };
+      this.mutantChurn.set(mutantId, st);
+    }
+    return st;
+  }
+
+  /**
+   * PR-545: before a SEND under the active mutant. At the cap (and no kill yet) the send is refused: an error the walk
+   * holds (like `baseline-refused-cut`), so a stored row can still kill the mutant and the rest cost nothing.
+   */
+  private churnCapVerdict(lane: Lane, ref: TestMethodRef): TestVerdict | undefined {
+    const m = lane.lastActivated;
+    if (m === null || !this.entries || this.inBaseline) return undefined;
+    const st = this.mutantChurn.get(m);
+    if (st === undefined || st.killed || st.refusals < V3_MUTANT_REFUSAL_CLOSE_CAP)
+      return undefined;
+    let planned = 0;
+    for (const s of this.coveringOf.get(m)?.values() ?? []) planned += s.size;
+    const text = `al-runner-v3-mutant-churn-cap: ${m} was refused ${st.refusals} times by the daemon (each refusal closed it; last: "${st.lastText.slice(0, 200)}"); none of its remaining covering tests was sent (${planned} in its plan, those not already answered were not run); not measured (PR-545)`;
+    if (!st.warned) {
+      st.warned = true;
+      this.notify("al-runner-v3-mutant-churn-cap", `[lethal] ${text}`);
+    }
+    return {
+      ref,
+      outcome: "error",
+      durationMs: 0,
+      failureMessage: text,
+      operation: "completed-accepted",
+      runnerRow: "runner-refused",
+    };
   }
   /** PR-99: the counters and the phase timers are per lane (`Lane.stats`, `Lane.timers`), summed in `entriesStats()`. */
   private proof: BatchProof | undefined;
@@ -3851,6 +3906,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       this.nearMissChecked.clear();
       this.nearMissKnownShown.clear();
       this.stormFamilies.clear();
+      this.mutantChurn.clear(); // PR-545
     }
   }
   private readonly compiler: ArtifactCompiler;
@@ -4918,6 +4974,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     this.batchBlind = undefined;
     this.latchBy = undefined;
     this.coveringOf = new Map(); // PR-20: a new layout plans its mutants again
+    this.mutantChurn.clear(); // PR-545
     this.l4Counted = new Set();
     this.refusedCutCounted = new Set();
     this.tailStable = new Map(); // PR-297
@@ -7585,6 +7642,9 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   private async runOn(lane: Lane, ref: TestMethodRef, opts: RunOpts): Promise<TestVerdict> {
     const seen = { alone: false, tail: false };
     const v = await this.runRow(lane, ref, opts, seen);
+    // PR-545: a kill a measured test found stands; the cap never reaches a killed mutant.
+    if (lane.lastActivated !== null && (v.outcome === "fail" || v.outcome === "timeout"))
+      this.churnOf(lane.lastActivated).killed = true;
     // PR-297: a kill of a tail test measured alone says so (the verdict's text is what the report keeps).
     const noted =
       seen.tail && seen.alone && (v.outcome === "fail" || v.outcome === "timeout")
@@ -7677,6 +7737,9 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     if (call?.noCoverage === true && opts.coverage !== "none") call = undefined;
     let alone = false;
     if (call === undefined) {
+      // PR-545: a mutant at its live refusal-close cap sends nothing more (a forced reproduction is a kill's).
+      const capped = forced ? undefined : this.churnCapVerdict(lane, ref);
+      if (capped !== undefined) return capped;
       // R635 §4: outside the bracket, serve-entries sends a LIVE one-group request.
       // PR-41 (R577, trace L/A2): if one of this mutant's calls was cut at a timeout on ANOTHER test
       // of this ref's codeunit (since the last prefetch window or layout), a live whole-codeunit call
@@ -7734,6 +7797,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     ) {
       let cached = lane.aloneAfterStop.get(refKey(ref));
       if (cached === undefined) {
+        const capped = this.churnCapVerdict(lane, ref); // PR-545
+        if (capped !== undefined) return capped;
         this.stopCounts.reruns += 1;
         const made = await this.aloneCall(lane, ref, true);
         seen.alone = true;
@@ -7757,6 +7822,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         (r) => r.codeunit === ref.codeunitId && r.method.toLowerCase() === ref.method.toLowerCase(),
       )
     ) {
+      const capped = this.churnCapVerdict(lane, ref); // PR-545
+      if (capped !== undefined) return capped;
       const made = await this.aloneCall(lane, ref);
       seen.alone = true;
       if ("verdict" in made) return made.verdict;
@@ -7791,6 +7858,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         this.coveringOf.set(m4, byCu);
         lane.stats.l4Widened += 1;
       }
+      const capped = this.churnCapVerdict(lane, ref); // PR-545
+      if (capped !== undefined) return capped;
       const made = await this.liveCall(lane, ref);
       if ("verdict" in made) return made.verdict;
       call = made.call;

@@ -783,6 +783,11 @@ export type RunEventInput =
       /** R1009: the refused row's test name (`Codeunit<id>.<method>`), so its shape can be reduced. */
       readonly test?: string;
       /**
+       * PR-545: the mutant a LIVE request ran, when the close came from one; absent for a warm-up, prefetch or
+       * baseline close (a prefetch request bundles many mutants). Events stream only, not the report.
+       */
+      readonly mutantId?: string;
+      /**
        * PR-100: the request kind in flight on that lane when it closed (`warmup`, `prefetch`, `live`,
        * or `baseline` for a baseline, coverage-window or echo request), or `idle` when none was.
        */
