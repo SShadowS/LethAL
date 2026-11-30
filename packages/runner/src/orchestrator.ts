@@ -1987,6 +1987,8 @@ export interface SessionConfig {
     readonly inputSha256: string;
     readonly audit: number;
     readonly seed: string;
+    /** TESTS ONLY: replaces the committed proven list (`hybrid-proven-configs.json`). The CLI never sets it. */
+    readonly proven?: readonly string[];
   };
   /**
    * PR-144 (`alRunnerV3.recheckWithheldKills`): after the main pass, re-run this session's withheld-kill
@@ -9089,6 +9091,8 @@ async function runSessionBody(
   // fingerprint cannot be resumed later, and the run worth resuming is precisely the one nobody
   // knew would abort.
   const fingerprintBase: SessionFingerprintInput = {
+    // PR-556 (R1279): a hybrid run's digest names its v3 report, so it resumes only itself.
+    ...(hybridPlan !== undefined ? { hybridInputSha256: hybridPlan.given.inputSha256 } : {}),
     projectDir: cfg.projectDir,
     testDir: cfg.testDir,
     backend: backendName,
@@ -11656,7 +11660,11 @@ async function runSessionBody(
       // PR-556 (R1279): R3 before the first batch, on the run's own lease: BC's build by app id (never a list, R433).
       if (hybridFacts !== undefined && hybridConfiguration === undefined) {
         const builds = await cfg.backend.installedVersions?.(BASE_APPLICATION_ID);
-        const key = provenConfiguration(hybridFacts, builds, HYBRID_PROVEN_CONFIGS);
+        const key = provenConfiguration(
+          hybridFacts,
+          builds,
+          cfg.hybrid?.proven ?? HYBRID_PROVEN_CONFIGS,
+        );
         hybridConfiguration = { key, bcPlatformBuild: builds?.[0] ?? "" };
       }
       const scored = await scoreBatch(scope, {
