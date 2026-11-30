@@ -2005,6 +2005,8 @@ describe("generated JSON Schemas — report and stream (R152)", () => {
         "nondebuggable-no-coverage",
         "withheld-kills",
         "isolated-recheck-kills",
+        // PR-537: added to v38 while it is unreleased, as PR-511 added client-mode-risks
+        "shaped-recheck-kills",
         "workdate-changed",
         "survivors-beside-unrun-tests",
         "kill-ledger-off",

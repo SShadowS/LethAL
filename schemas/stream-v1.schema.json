@@ -329,7 +329,8 @@
             "baseline",
             "mutants",
             "teardown",
-            "recheck"
+            "recheck",
+            "shaped-recheck"
           ]
         },
         "detail": {
@@ -370,7 +371,8 @@
             "baseline",
             "mutants",
             "teardown",
-            "recheck"
+            "recheck",
+            "shaped-recheck"
           ]
         },
         "elapsedMs": {
@@ -2396,6 +2398,240 @@
               }
             }
           }
+        },
+        "seq": {
+          "type": "number"
+        },
+        "atMs": {
+          "type": "number"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "mutant",
+        "batchIndex",
+        "durationMs",
+        "killingTest",
+        "coveringTests",
+        "shapedCodeunits",
+        "seq"
+      ],
+      "properties": {
+        "type": {
+          "const": "mutant-shaped-rechecked"
+        },
+        "mutant": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "mutantId",
+            "file",
+            "startIndex",
+            "endIndex",
+            "startLine",
+            "operatorName",
+            "operatorVersion",
+            "astHash",
+            "objectType",
+            "codeunitId",
+            "codeunitName",
+            "procedureName",
+            "originalText",
+            "mutatedText"
+          ],
+          "properties": {
+            "mutantId": {
+              "type": "string"
+            },
+            "file": {
+              "type": "string"
+            },
+            "startIndex": {
+              "type": "number"
+            },
+            "endIndex": {
+              "type": "number"
+            },
+            "startLine": {
+              "type": "number"
+            },
+            "operatorName": {
+              "type": "string"
+            },
+            "operatorVersion": {
+              "type": "string"
+            },
+            "astHash": {
+              "type": "string"
+            },
+            "reachGrain": {
+              "type": "string",
+              "enum": [
+                "statement",
+                "enclosing",
+                "unplaced"
+              ]
+            },
+            "reachLine": {
+              "type": "number"
+            },
+            "objectType": {
+              "type": "string"
+            },
+            "codeunitId": {
+              "type": "number"
+            },
+            "codeunitName": {
+              "type": "string"
+            },
+            "procedureName": {
+              "type": "string"
+            },
+            "procedureScope": {
+              "type": "string",
+              "enum": [
+                "local",
+                "public"
+              ]
+            },
+            "coverageArmNames": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "triggerName": {
+              "type": "string"
+            },
+            "procedureStartLine": {
+              "type": "number"
+            },
+            "procedureEndLine": {
+              "type": "number"
+            },
+            "nonDebuggable": {
+              "const": true
+            },
+            "procedureOverloadIndex": {
+              "type": "number"
+            },
+            "gapId": {
+              "type": "string"
+            },
+            "blockStartLine": {
+              "type": "number"
+            },
+            "blockEndLine": {
+              "type": "number"
+            },
+            "identityOrdinal": {
+              "type": "number"
+            },
+            "memberHash": {
+              "type": "string"
+            },
+            "originalText": {
+              "type": "string"
+            },
+            "mutatedText": {
+              "type": "string"
+            },
+            "platformKillMechanism": {
+              "type": "string"
+            },
+            "hangCapable": {
+              "type": "string"
+            },
+            "equivalenceRisk": {
+              "type": "string"
+            }
+          }
+        },
+        "batchIndex": {
+          "type": "number"
+        },
+        "durationMs": {
+          "type": "number"
+        },
+        "killingTest": {
+          "type": "string"
+        },
+        "killingTestFailure": {
+          "type": "string"
+        },
+        "killPosition": {
+          "type": "number"
+        },
+        "reproducedFailure": {
+          "type": "string"
+        },
+        "coveringTests": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "shapedCodeunits": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "seq": {
+          "type": "number"
+        },
+        "atMs": {
+          "type": "number"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "shapedCodeunits",
+        "unparsed",
+        "targets",
+        "killed",
+        "baselineTests",
+        "elapsedMs",
+        "seq"
+      ],
+      "properties": {
+        "type": {
+          "const": "shaped-recheck-finished"
+        },
+        "shapedCodeunits": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "unparsed": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "targets": {
+          "type": "number"
+        },
+        "killed": {
+          "type": "number"
+        },
+        "baselineTests": {
+          "type": "number"
+        },
+        "elapsedMs": {
+          "type": "number"
+        },
+        "skipped": {
+          "type": "string"
         },
         "seq": {
           "type": "number"

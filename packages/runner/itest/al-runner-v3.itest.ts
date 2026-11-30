@@ -99,7 +99,7 @@ import {
 } from "../src/al-runner-v3-seed";
 import { SLEEP_NOTE_TAG } from "../src/al-runner-v3-sleep";
 import { AlcCompileError, ArtifactCompiler, defaultArtifactIo } from "../src/artifact";
-import { type RunCliConfig, buildBackend, v3RecheckOf } from "../src/cli";
+import { type RunCliConfig, buildBackend, v3RecheckOf, v3ShapedRecheckOf } from "../src/cli";
 import type { EventSubscriber } from "../src/events";
 import { formatFailure } from "../src/format-failure";
 import {
@@ -176,6 +176,11 @@ import {
   V3_RC_LEG,
   V3_S1E_LEG,
   V3_TC_LEG,
+  V3_SR_LEG,
+  SR_FILES,
+  SR_IDS,
+  judgeShapedLeg,
+  srSourcesSha256,
   V3_WR_KILLERS,
   V3_WR_STATE_NOTES,
   combineO1Sets,
@@ -278,6 +283,7 @@ const WRAPPED_BASELINE_PATH = join(HERE, "al-runner-v3.wrapped.baseline.json");
 const RECHECK_BASELINE_PATH = join(HERE, "al-runner-v3.recheck.baseline.json");
 // PR-347: leg TC (the refused-cut tail), TC-on's table, recorded once under R332 by the owner of the live gate.
 const TAILCUT_BASELINE_PATH = join(HERE, "al-runner-v3.tailcut.baseline.json");
+const SHAPED_BASELINE_PATH = join(HERE, "al-runner-v3.shaped.baseline.json");
 // R814: resolved once, so `current` moving during a gate cannot swap the binary under it.
 const BIN = resolveV3Binary(process.env.LETHAL_ALRUNNER_V3_PATH ?? AL_RUNNER_V3_DEFAULT_PATH);
 const CANDIDATE = process.env.LETHAL_ALRUNNER_V3_CANDIDATE === "1";
@@ -2002,6 +2008,81 @@ async function legRC(scratch: string): Promise<SessionReport> {
 }
 
 /**
+ * SR (PR-537, R1269 (b)): the shaped-survivor recheck, pre-committed in
+ * `docs/superpowers/specs/2026-11-29-pr537-shaped-survivor-recheck.md` (amendment 1). The leg WRITES the invented
+ * Initialize pair (`SR_FILES`) into its scratch folder, so no `fixtures/` project and no symbol tar is involved. The
+ * main pass runs under `"isolation": "auto"` on serve, one worker; the recheck is `v3ShapedRecheckOf`, the same code the
+ * CLI uses, with a nested backend under method isolation. The table (`judgeShapedLeg`, with the sources' sha256) is
+ * checked FIRST, by name, before the own-baseline compare.
+ */
+async function legSR(scratch: string): Promise<SessionReport> {
+  for (const [path, text] of Object.entries(SR_FILES)) {
+    await mkdir(join(scratch, path, ".."), { recursive: true });
+    await writeFile(join(scratch, path), text);
+  }
+  const projectDir = join(scratch, "target");
+  const testDir = join(scratch, "tests");
+  const ids = SR_IDS;
+  const packagesDir = await microsoftDeps(scratch);
+  const make = (isolation: "auto" | "method", dir: string) =>
+    new AlRunnerV3Backend(
+      backendCfg({
+        instrumentedDir: dir,
+        testDir,
+        packagesDir,
+        bcVersion: SANDBOX_BC,
+        selectorObjectId: ids.selectorId,
+        sourceProjectDir: projectDir,
+        transport: "serve-entries",
+        isolation,
+      }),
+    );
+  const mainConfig = {
+    projectDir,
+    testDir,
+    selectorIds: ids,
+    workers: 1,
+  } as unknown as SessionConfig;
+  const shapedRecheck = await v3ShapedRecheckOf({
+    parsed: { backendKind: "al-runner-v3", testDir } as RunCliConfig,
+    effectiveConfig: {
+      alRunnerV3: {
+        path: BIN,
+        packagesDir,
+        bcVersion: SANDBOX_BC,
+        isolation: "auto",
+        recheckBudgetSeconds: 1800,
+      },
+    } as never,
+    mainConfig,
+    build: async (_config, dir) => make("method", dir),
+    runSession,
+    newStore: () => new ResultsStore(join(scratch, "shaped-recheck.sqlite")),
+    scratchRoot: scratch,
+  });
+  if (shapedRecheck === undefined || shapedRecheck.shaped.size === 0)
+    throw new LegFailure(
+      "SR: the shaped-survivor recheck was not built, or found no shaped codeunit, from its config",
+    );
+  const b = make("auto", join(scratch, "backend"));
+  const r = await session(scratch, b, {
+    projectDir,
+    testDir,
+    selectorIds: ids,
+    workers: 1,
+    shapedRecheck,
+  });
+  const fails = judgeShapedLeg(r, srSourcesSha256());
+  for (const f of fails) console.log(`    - ${f}`);
+  const [first] = fails;
+  if (first !== undefined) throw new LegFailure(first);
+  console.log(
+    `  SR: ${r.mutants.filter((m) => m.shapedRecheck !== undefined).length} of ${r.mutants.length} shaped survivors killed under method by the recheck (${(r.shapedRecheck?.elapsedMs ?? 0) / 1000} s), as pre-committed`,
+  );
+  return r;
+}
+
+/**
  * PR-347, leg TC: `sandbox-tailcut` on serve-entries, three sessions on the same build (spec
  * `docs/superpowers/specs/2026-11-23-pr347-refused-cut-tail-default.md`): off (`refusedCutTail: false`), on (the key
  * absent: the default) and alone (`isolateTests`). Each has its own scratch directory, so GATE_WARNINGS keys on
@@ -3114,6 +3195,9 @@ async function main(): Promise<void> {
   // PR-347: leg TC refuses at start while its baseline is missing (R332).
   if (LEGS.includes(V3_TC_LEG))
     preflightGateBaseline(TAILCUT_BASELINE_PATH, "al-runner-v3 itest leg TC");
+  // PR-537: leg SR refuses at start while its baseline is missing (R332).
+  if (LEGS.includes(V3_SR_LEG))
+    preflightGateBaseline(SHAPED_BASELINE_PATH, "al-runner-v3 itest leg SR");
   // R918: MOE and WRE compare with the same two files, so they refuse at start without them too.
   if (LEGS.includes("MOE"))
     preflightGateBaseline(MULTIOBJECT_BASELINE_PATH, "al-runner-v3 itest leg MOE");
@@ -3159,6 +3243,7 @@ async function main(): Promise<void> {
     ["WR", WRAPPED_BASELINE_PATH],
     [V3_RC_LEG, RECHECK_BASELINE_PATH],
     [V3_TC_LEG, TAILCUT_BASELINE_PATH],
+    [V3_SR_LEG, SHAPED_BASELINE_PATH],
   ]);
   const recordPaths = LEGS.flatMap((l) => {
     const p = recordBaselines.get(l);
@@ -3303,6 +3388,22 @@ async function main(): Promise<void> {
           } catch (e) {
             if (e instanceof BaselineRecordedError) throw e;
             throw new LegFailure(`TC: ${e instanceof Error ? e.message : String(e)}`);
+          }
+        } else if (leg === V3_SR_LEG) {
+          // PR-537: the pre-committed table (and the generated sources' sha256) ran inside the leg; then the own-baseline
+          // compare, which a record run writes (R332).
+          const r = await legSR(scratch);
+          try {
+            await assertGateBaseline(
+              r,
+              SHAPED_BASELINE_PATH,
+              "al-runner-v3 itest leg SR",
+              process.env,
+              pinnedRecord(),
+            );
+          } catch (e) {
+            if (e instanceof BaselineRecordedError) throw e;
+            throw new LegFailure(`SR: ${e instanceof Error ? e.message : String(e)}`);
           }
         } else if (leg === "MOE") {
           // R918: the serve legs, compared with the ONE-SHOT legs' frozen baselines and never

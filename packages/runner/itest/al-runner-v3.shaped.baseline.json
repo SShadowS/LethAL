@@ -1,0 +1,37 @@
+{
+  "identityScheme": 48,
+  "entries": [
+    {
+      "key": "50707f39b933de813c8931ba8fcc56833bab3472d24b911d907afb61687b49a9|Shaped Calc|Compute|lethal.shift-integer|1",
+      "verdict": "killed",
+      "killingTest": "B_ValueIsRight",
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "7902699be42c8a8e46fbbb4501726517e86b22c56a189f7625a6da49081b2451"
+    },
+    {
+      "key": "b61d424cce7374a880e8998cdc3699403ed64a9d66e29f6d7c2a7dba2c5649c6|Shaped Calc|Compute|lethal.empty-block|1",
+      "verdict": "killed",
+      "killingTest": "B_ValueIsRight",
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "1fcfa01809556d07889fa075b5defcc9a3efa91856e23076c4a9ac5a8acbd48e"
+    },
+    {
+      "key": "c60d701f17996865ca9250cf054229a26f0e42a42273f42801b7a44a85eb430c|Shaped Calc|Compute|lethal.return-value|1",
+      "verdict": "killed",
+      "killingTest": "B_ValueIsRight",
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "513f58774a41965262e45053648c2e188744d13f4cc62a5ba918e95be6d410b8"
+    },
+    {
+      "key": "c9739697ac5bd2ac192037d4d989fa745c83a243f6f853e28ec083dc12bd2485|Shaped Calc|Compute|lethal.remove-assignment|1",
+      "verdict": "killed",
+      "killingTest": "B_ValueIsRight",
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  ]
+}

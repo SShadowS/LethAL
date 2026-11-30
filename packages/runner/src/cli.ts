@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-import { closeSync, existsSync, openSync, statSync, writeSync } from "node:fs";
+import { closeSync, existsSync, openSync, readFileSync, statSync, writeSync } from "node:fs";
 import { access, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
@@ -133,9 +133,10 @@ import { formatFailure } from "./format-failure";
 import { ApiBaseUnsetError, HarnessVerifier, UnfilteredExtensionsQueryError } from "./harness";
 import type { HarnessDetails, LeaseSnapshot } from "./harness";
 import { httpPolicyLines, httpPolicyOf } from "./http-policy";
+import { shapedTestCodeunits } from "./isolation-shape";
 import { largeFoldWarning, methodGuardsRefusal, methodsOverGuardLimit } from "./large-fold";
 import { type ForceResetOutcome, LeaseClient, LeaseUnavailableError } from "./lease";
-import { changedLinesSince, parseLineArg } from "./line-filter";
+import { changedLinesSince, isEnumeratedAl, parseLineArg } from "./line-filter";
 import type { ChangedSinceSource, LineRange } from "./line-filter";
 import { toMutationElements, toMutationElementsHtml } from "./mutation-elements";
 import {
@@ -201,7 +202,7 @@ import {
   runVerify,
   testProjectNestedProblem,
 } from "./verify";
-import { setPackageCacheDirs, walkFiles } from "./walk";
+import { setPackageCacheDirs, walkFiles, walkFilesSync } from "./walk";
 import { type RecheckRunner, recheckSiteKey } from "./withheld-recheck";
 
 /**
@@ -3540,7 +3541,7 @@ export function pinV3Binary(parsed: RunCliConfig, config: LethalConfigFile): Let
  * exact sites and covering tests, under the recheck's own budget. It carries no `recheck`, no `resume` and
  * no event subscriber of the main run: its events never reach the main stream.
  */
-export function v3RecheckOf(a: {
+export interface NestedMethodRunnerDeps {
   readonly parsed: RunCliConfig;
   readonly effectiveConfig: LethalConfigFile;
   readonly mainConfig: SessionConfig;
@@ -3548,7 +3549,9 @@ export function v3RecheckOf(a: {
   readonly runSession: (cfg: SessionConfig) => Promise<SessionReport>;
   readonly newStore: () => ResultsStore;
   readonly scratchRoot: string;
-}): SessionConfig["recheck"] | undefined {
+}
+
+export function v3RecheckOf(a: NestedMethodRunnerDeps): SessionConfig["recheck"] | undefined {
   if (a.parsed.backendKind !== "al-runner-v3") return undefined;
   // PR-182: an absent key means the config parser's default (on). No section: `buildBackend` refuses it by name.
   const raw = a.effectiveConfig.alRunnerV3;
@@ -3557,7 +3560,21 @@ export function v3RecheckOf(a: {
   if ((raw as { recheckWithheldKills?: unknown }).recheckWithheldKills === false) return undefined;
   const section = validateAlRunnerV3Config(raw);
   if (!section.recheckWithheldKills) return undefined;
-  const runner: RecheckRunner = async (req) => {
+  return {
+    budgetSeconds: section.recheckBudgetSeconds,
+    runner: v3NestedMethodRunner({ ...a, dir: "recheck", label: "recheck" }),
+  };
+}
+
+/**
+ * PR-537: PR-144's nested session, shared by the withheld-kill recheck (`dir` "recheck") and the shaped-survivor
+ * recheck (`dir` "shaped-recheck"): the main pass's config with isolation `method`, a fresh backend under
+ * `<scratchRoot>/<dir>` and an in-memory store, narrowed to the request's sites and tests. It carries neither recheck.
+ */
+export function v3NestedMethodRunner(
+  a: NestedMethodRunnerDeps & { readonly dir: string; readonly label: string },
+): RecheckRunner {
+  return async (req) => {
     const methodConfig: LethalConfigFile = {
       ...a.effectiveConfig,
       // PR-256 (rule 2): the recheck is a confirm path; it never carries the stop.
@@ -3575,6 +3592,8 @@ export function v3RecheckOf(a: {
     };
     const {
       recheck: _recheck,
+      // PR-537: nor the shaped-survivor recheck (the nested run is `method`, and must never recheck itself).
+      shapedRecheck: _shapedRecheck,
       resume: _resume,
       retryStranded: _retryStranded,
       skipKnownSurvivors: _skip,
@@ -3596,7 +3615,7 @@ export function v3RecheckOf(a: {
       end: t.mutant.startLine,
     }));
     const exactSites = new Set(req.targets.map((t) => recheckSiteKey(t.mutant)));
-    const backend = await a.build(methodConfig, join(a.scratchRoot, "recheck"));
+    const backend = await a.build(methodConfig, join(a.scratchRoot, a.dir));
     // PR-277 (R1158): a second signal during the recheck closes the nested daemons at once; the main session abandons
     // the run.
     const closeOnSignal = () => {
@@ -3631,7 +3650,7 @@ export function v3RecheckOf(a: {
         reachTrace: null,
         // PR-303: nor does it prune: the recheck must run every covering test.
         reachPrune: false,
-        instrumentedDir: join(a.scratchRoot, "recheck-instrumented"),
+        instrumentedDir: join(a.scratchRoot, `${a.dir}-instrumented`),
         emit: [
           (e) => {
             events.push(e);
@@ -3689,14 +3708,50 @@ export function v3RecheckOf(a: {
       } catch (err) {
         timingError ??= err;
       }
-      if (rendered !== undefined) console.warn(`recheck (nested session) ${rendered}`);
+      if (rendered !== undefined) console.warn(`${a.label} (nested session) ${rendered}`);
       else if (timingError !== undefined)
         console.warn(
-          `[lethal] recheck TIMING not printed: ${timingError instanceof Error ? timingError.message : String(timingError)}`,
+          `[lethal] ${a.label} TIMING not printed: ${timingError instanceof Error ? timingError.message : String(timingError)}`,
         );
     }
   };
-  return { budgetSeconds: section.recheckBudgetSeconds, runner };
+}
+
+/**
+ * PR-537 (R1269 (b)): `SessionConfig.shapedRecheck` for an al-runner v3 run (`undefined` on any other backend). The
+ * test app's AL files (`isEnumeratedAl`, links refused) are parsed for shaped test codeunits (`isolation-shape.ts`).
+ * Under isolation `auto`, absent or explicit, it is on, with PR-144's nested runner (`<scratch>/shaped-recheck`) and
+ * PR-144's budget. An explicit `"test"` or `"method"` gives `skipped`, which the report states.
+ */
+export async function v3ShapedRecheckOf(
+  a: NestedMethodRunnerDeps,
+): Promise<SessionConfig["shapedRecheck"] | undefined> {
+  if (a.parsed.backendKind !== "al-runner-v3") return undefined;
+  const raw = a.effectiveConfig.alRunnerV3;
+  if (typeof raw !== "object" || raw === null) return undefined;
+  // An invalid section is not judged here: `buildBackend` validates the same section before any session runs and
+  // refuses it by name (as `v3RecheckOf` leaves it), so no scored run ever goes without this recheck.
+  let section: ReturnType<typeof validateAlRunnerV3Config>;
+  try {
+    section = validateAlRunnerV3Config(raw);
+  } catch {
+    return undefined;
+  }
+  await initNativeParser();
+  const walked = walkFilesSync(a.parsed.testDir, { links: "refuse" });
+  const files = walked.files
+    .filter((f) => isEnumeratedAl(f))
+    .map((f) => ({ path: f, text: readFileSync(join(a.parsed.testDir, f), "utf8") }));
+  const { shaped, unparsed } = shapedTestCodeunits(files);
+  return {
+    shaped,
+    unparsed,
+    budgetSeconds: section.recheckBudgetSeconds,
+    runner: v3NestedMethodRunner({ ...a, dir: "shaped-recheck", label: "shaped-survivor recheck" }),
+    ...(section.isolation !== "auto"
+      ? { skipped: `isolation "${section.isolation}" is set explicitly` }
+      : {}),
+  };
 }
 
 /**
@@ -5339,9 +5394,22 @@ export async function runFromCliWithAccept(
               newStore: () => new ResultsStore(":memory:"),
               scratchRoot,
             });
-            report = await runTheSession(
-              recheck !== undefined ? { ...mainConfig, recheck } : mainConfig,
-            );
+            // PR-537: the shaped-survivor recheck (on for v3 `auto`), from the same pinned config.
+            const shapedRecheck = await v3ShapedRecheckOf({
+              parsed,
+              effectiveConfig,
+              mainConfig,
+              build: (cfg, dir) =>
+                build(parsed, cfg, dir, deploy, {}, selectorIds, source, probing),
+              runSession: runTheSession,
+              newStore: () => new ResultsStore(":memory:"),
+              scratchRoot,
+            });
+            report = await runTheSession({
+              ...mainConfig,
+              ...(recheck !== undefined ? { recheck } : {}),
+              ...(shapedRecheck !== undefined ? { shapedRecheck } : {}),
+            });
           } finally {
             // Best-effort cleanup — mirrors orchestrator.ts's own posture (~line 2056: "deliberately
             // swallow errors here... a failure here must not mask/replace whatever real error is already

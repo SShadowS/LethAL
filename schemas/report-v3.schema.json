@@ -94,6 +94,7 @@
               "nondebuggable-no-coverage",
               "withheld-kills",
               "isolated-recheck-kills",
+              "shaped-recheck-kills",
               "workdate-changed",
               "survivors-beside-unrun-tests",
               "resumed-across-restart",
@@ -620,6 +621,21 @@
               },
               "killerGreenInMainBaseline": {
                 "type": "boolean"
+              }
+            }
+          },
+          "shapedRecheck": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "shapedCodeunits"
+            ],
+            "properties": {
+              "shapedCodeunits": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
               }
             }
           },
@@ -2111,6 +2127,47 @@
               }
             }
           }
+        }
+      }
+    },
+    "shapedRecheck": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "shapedCodeunits",
+        "unparsed",
+        "targets",
+        "killed",
+        "baselineTests",
+        "elapsedMs"
+      ],
+      "properties": {
+        "shapedCodeunits": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "unparsed": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "targets": {
+          "type": "number"
+        },
+        "killed": {
+          "type": "number"
+        },
+        "baselineTests": {
+          "type": "number"
+        },
+        "elapsedMs": {
+          "type": "number"
+        },
+        "skipped": {
+          "type": "string"
         }
       }
     }

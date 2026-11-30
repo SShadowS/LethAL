@@ -437,6 +437,10 @@ export const GATE_WARNINGS: Readonly<Record<string, readonly string[]>> = {
   "al-runner-v3/K": ["al-runner-v3-memory-guard"],
   // PR-144 amendment 3 (master fd8570ce): RC's session is a plain serve session; the recheck reports through its caveat.
   "al-runner-v3/RC": [],
+  // PR-537 (amendments 1 and 2): SR's session is a plain serve session under `auto`, built as RC's; the recheck reports
+  // through its caveat and SessionReport.shapedRecheck. OBSERVED on its first live run (amendment 2): its one-shot
+  // baseline calls print al-runner's demo-data-not-cached notice, as legs T and the carry legs do.
+  "al-runner-v3/SR": ["al-runner-v3-test-data-off"],
   // PR-347 (pre-commitment 2026-11-23-pr347-refused-cut-tail-default.md, "GATE_WARNINGS, three keys"): each starts from
   // RC's set (a plain serve session, no daemon baseline). TC-off adds the PR-250 cut line; TC-on adds that, the tail's
   // stability notice and R1067's alone-confirm; TC-alone runs --isolate-tests (ISO's notice) and has no cut at all.

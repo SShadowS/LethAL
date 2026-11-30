@@ -314,7 +314,8 @@ import { refuseRetiredV2Report } from "./v2-retired";
  * 38: PR-479 added the caveat value `client-no-coverage` to `$.caveats[].caveat`, and (round 3b) the causes
  * `client-kill-unreached`, `client-activation-unknown` and `client-run-failed` to `$.notMeasured[].cause`. New
  * values, so it bumps (R233); v37 is frozen. PR-511 (v38 unreleased) adds the caveat value `client-mode-risks`, and the
- * coverage mode `client-fenced` to the modes this build can interpret.
+ * coverage mode `client-fenced` to the modes this build can interpret. PR-537 (v38 still unreleased) adds the caveat
+ * value `shaped-recheck-kills`.
  */
 export const EXPLAIN_SCHEMA_VERSION = 38;
 
