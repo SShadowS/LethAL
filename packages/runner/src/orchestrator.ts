@@ -9091,8 +9091,17 @@ async function runSessionBody(
   // fingerprint cannot be resumed later, and the run worth resuming is precisely the one nobody
   // knew would abort.
   const fingerprintBase: SessionFingerprintInput = {
-    // PR-556 (R1279): a hybrid run's digest names its v3 report, so it resumes only itself.
-    ...(hybridPlan !== undefined ? { hybridInputSha256: hybridPlan.given.inputSha256 } : {}),
+    // PR-556 (R1279): a hybrid run's digest names its v3 report, audit size and seed, so it resumes only a run that
+    // gated and drew exactly as it will (build review S3: another draw would refuse at merge, after the whole run).
+    ...(hybridPlan !== undefined
+      ? {
+          hybrid: JSON.stringify([
+            hybridPlan.given.inputSha256,
+            hybridPlan.given.audit,
+            hybridPlan.given.seed,
+          ]),
+        }
+      : {}),
     projectDir: cfg.projectDir,
     testDir: cfg.testDir,
     backend: backendName,
@@ -9516,6 +9525,8 @@ async function runSessionBody(
             coverageMode: caps.coverage,
             // bcdev's mutants run on the fenced web-service path (GuiAllowed=No), whatever the baseline's mode.
             guiAllowed: false,
+            // The same digest the report records (below), over the same numbered entries.
+            numberingDigest: numberingDigestOf(identityEntries, identityOrdinals),
           },
         };
   if (hybridFacts !== undefined) checkHybridRun(hybridFacts);
@@ -11660,12 +11671,11 @@ async function runSessionBody(
       // PR-556 (R1279): R3 before the first batch, on the run's own lease: BC's build by app id (never a list, R433).
       if (hybridFacts !== undefined && hybridConfiguration === undefined) {
         const builds = await cfg.backend.installedVersions?.(BASE_APPLICATION_ID);
-        const key = provenConfiguration(
+        hybridConfiguration = provenConfiguration(
           hybridFacts,
           builds,
           cfg.hybrid?.proven ?? HYBRID_PROVEN_CONFIGS,
         );
-        hybridConfiguration = { key, bcPlatformBuild: builds?.[0] ?? "" };
       }
       const scored = await scoreBatch(scope, {
         batchIndex: batchIdx,

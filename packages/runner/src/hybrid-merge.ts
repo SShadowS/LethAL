@@ -6,9 +6,17 @@
  * own labels. Every refusal is a typed error extending `Error` directly, thrown before anything is written.
  * The artifact is NON-AUTHORITATIVE, always (until the owner rules).
  */
-import { asSessionReport, partialReason } from "./confirm";
-import { type HybridGateReason, type HybridSource, gateMutant, isAudited } from "./hybrid-gate";
-import { planHybrid } from "./hybrid-run";
+import { asSessionReport, partialReason, scopeOfReport } from "./confirm";
+import {
+  type HybridGateReason,
+  type HybridSource,
+  checkHybridRun,
+  gateMutant,
+  isAudited,
+  provenConfiguration,
+} from "./hybrid-gate";
+import HYBRID_PROVEN_CONFIGS from "./hybrid-proven-configs.json";
+import { planHybrid, v3FactsOf } from "./hybrid-run";
 import { keyOf } from "./mutant-key";
 import type { MutantOutcome } from "./report";
 
@@ -81,6 +89,8 @@ export interface HybridArtifact {
     readonly n: number;
     readonly seed: string;
     readonly failed: boolean;
+    /** Build review S4: a drawn row BC did not measure (an error, a no-coverage): unknown is not agreement, so no score. */
+    readonly incomplete: boolean;
     readonly killed: HybridAuditSplit;
     readonly survived: HybridAuditSplit;
     /** Trusted rows resting on an R907-flagged pass (flaggedCovering > 0), and the rest: first-class per the ruling. */
@@ -112,6 +122,8 @@ export function mergeHybrid(p: {
   readonly v3Sha256: string;
   readonly bc: unknown;
   readonly bcSha256: string;
+  /** TESTS and the E2 leg only: replaces the committed proven list. The CLI never sets it. */
+  readonly proven?: readonly string[];
 }): HybridArtifact {
   const bc = asSessionReport(p.bc);
   if (bc.backend !== "bcdev") {
@@ -153,6 +165,30 @@ export function mergeHybrid(p: {
   }
   if (plan.duplicateKeys.length > 0)
     throw new HybridMergeError("hybrid-merge-duplicate-key", plan.duplicateKeys.join(", "));
+  // Build review S1: the run-level checks and R3 again, from the two reports themselves, never the recorded label.
+  const facts = {
+    v3: v3FactsOf(plan),
+    bc: {
+      backend: bc.backend,
+      scope: scopeOfReport(bc),
+      testSourceSha256: bc.testSourceSha256,
+      coverageMode: bc.coverageMode ?? "none",
+      guiAllowed: false,
+      numberingDigest: bc.numberingDigest,
+    },
+  };
+  checkHybridRun(facts);
+  const recomputedConfig = provenConfiguration(
+    facts,
+    [configuration.bcPlatformBuild],
+    p.proven ?? HYBRID_PROVEN_CONFIGS,
+  );
+  if (recomputedConfig.key !== configuration.key) {
+    throw new HybridMergeError(
+      "hybrid-merge-configuration-mismatch",
+      `the BC run recorded ${configuration.key}, the two reports give ${recomputedConfig.key}`,
+    );
+  }
 
   const bcRows = new Map<string, MutantOutcome>();
   for (const m of bc.mutants) {
@@ -203,6 +239,18 @@ export function mergeHybrid(p: {
         "hybrid-merge-decision-mismatch",
         `${d.key}: recorded ${recorded}, recomputed ${recomputed}`,
       );
+    }
+    // Build review S2: a row BC measured in this run names its covering tests from the same split; the recorded
+    // `cBc` must equal them, or the recomputation above rested on a list nothing measured.
+    const b = bcRows.get(d.key);
+    if (b !== undefined && b.carried !== true) {
+      const measured = JSON.stringify([...b.coveringTests].sort());
+      if (measured !== JSON.stringify([...cBc].sort())) {
+        throw new HybridMergeError(
+          "hybrid-merge-covering-mismatch",
+          `${d.key}: the decision's covering tests are not the ones BC's row recorded`,
+        );
+      }
     }
     decided.set(d.key, d);
   }
@@ -277,6 +325,8 @@ export function mergeHybrid(p: {
     unflagged: split(trusted.filter((r) => (r.flaggedCovering ?? 0) === 0)),
   };
   const failed = audit.killed.disagreements + audit.survived.disagreements > 0;
+  const incomplete =
+    audit.killed.measured < audit.killed.drawn || audit.survived.measured < audit.survived.drawn;
   const finalRows = failed
     ? rows.map((r) =>
         r.source === "v3-gated" ? { ...r, flags: [...r.flags, "audit-failed" as const] } : r,
@@ -310,10 +360,10 @@ export function mergeHybrid(p: {
       bySource: count((r) => r.source),
       byGate: count((r) => r.gate),
       v3OnlyKills: finalRows.filter((r) => r.v3OnlyKill !== undefined).length,
-      score: failed || scored === 0 ? null : kills / scored,
+      score: failed || incomplete || scored === 0 ? null : kills / scored,
       provenance: `${onBc} verdict(s) measured on BC, ${trusted.length} taken from al-runner under the hybrid gate (configuration ${configuration.key.slice(0, 80)}...), ${audited} of those audited on BC. NON-AUTHORITATIVE.`,
     },
-    audit: { ...audit, failed },
+    audit: { ...audit, failed, incomplete },
   };
 }
 
@@ -328,7 +378,7 @@ export function renderHybrid(a: HybridArtifact): string[] {
   return [
     `lethal-hybrid (NON-AUTHORITATIVE): ${a.totals.provenance}`,
     a.totals.score === null
-      ? "  score: none (the audit disagreed, or nothing was scored): the trusted rows need a pure BC run"
+      ? `  score: none (${a.audit.failed ? "the audit disagreed" : a.audit.incomplete ? "a drawn row was not measured on BC" : "nothing was scored"}): the trusted rows need a pure BC run`
       : `  score: ${(a.totals.score * 100).toFixed(1)}%`,
     `  v3-only kills (BC cannot run the killer; never counted as BC's): ${a.totals.v3OnlyKills}`,
     s("audit, v3 kills", a.audit.killed),

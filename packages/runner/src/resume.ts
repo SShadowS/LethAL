@@ -520,9 +520,9 @@ export interface SessionFingerprintInput {
   readonly killLedgerOff?: true;
   /** PR-466: `--tier-slowdown-stop`. Only when on, so every default digest is unchanged. */
   readonly tierSlowdownStop?: true;
-  /** PR-556 (R1279): `--hybrid-from`'s v3 report sha256. Only when given, so every other digest is unchanged: a hybrid
-   *  run never resumes a pure BC run (whose rows it would read as gated), nor the reverse, nor another v3 report's. */
-  readonly hybridInputSha256?: string;
+  /** PR-556 (R1279): `--hybrid-from`'s v3 report sha256, audit size and seed (one canonical JSON text). Only when given,
+   *  so every other digest is unchanged: a hybrid run resumes only a run that gated and drew as it will. */
+  readonly hybrid?: string;
   readonly selectorIds: {
     readonly selectorId: number;
     readonly controlId: number;
@@ -621,9 +621,7 @@ export function sessionFingerprint(input: SessionFingerprintInput): string {
     ...(input.v3CarrySkipOff === true ? { v3CarrySkipOff: true } : {}), // PR-410
     ...(input.killLedgerOff === true ? { killLedgerOff: true } : {}), // PR-472
     ...(input.tierSlowdownStop === true ? { tierSlowdownStop: true } : {}), // PR-466
-    ...(input.hybridInputSha256 !== undefined
-      ? { hybridInputSha256: input.hybridInputSha256 }
-      : {}), // PR-556
+    ...(input.hybrid !== undefined ? { hybrid: input.hybrid } : {}), // PR-556
     selectorIds: [
       input.selectorIds.selectorId,
       input.selectorIds.controlId,

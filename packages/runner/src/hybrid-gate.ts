@@ -56,6 +56,8 @@ export interface HybridRunFacts {
     /** Qualified names of the tests in v3's scope (`testMethods`), and of those that passed at every batch. */
     readonly testsInScope: readonly string[] | undefined;
     readonly baselinePassed: readonly string[] | undefined;
+    /** R443's digest of the numbered identity entries: equal on both sides, or the keys may name other mutants. */
+    readonly numberingDigest: string | undefined;
   };
   readonly bc: {
     readonly backend: string;
@@ -63,7 +65,17 @@ export interface HybridRunFacts {
     readonly testSourceSha256: string | undefined;
     readonly coverageMode: string;
     readonly guiAllowed: boolean;
+    readonly numberingDigest: string | undefined;
   };
+}
+
+export class HybridNumberingMismatchError extends Error {
+  constructor(v3: string, bc: string) {
+    super(
+      `hybrid-numbering-mismatch: the two sides numbered their mutants differently (numberingDigest v3 ${v3}, bc ${bc}), so a key may name another mutant (R443). Run both sides on one source and scope.`,
+    );
+    this.name = "HybridNumberingMismatchError";
+  }
 }
 
 export class HybridInputNotV3Error extends Error {
@@ -165,6 +177,9 @@ export function checkHybridRun(f: HybridRunFacts): void {
   const v3Tests = need("v3", "testSourceSha256", f.v3.testSourceSha256);
   const bcTests = need("bc", "testSourceSha256", f.bc.testSourceSha256);
   if (v3Tests !== bcTests) throw new HybridTestSourceMismatchError(v3Tests, bcTests);
+  const v3Numbering = need("v3", "numberingDigest", f.v3.numberingDigest);
+  const bcNumbering = need("bc", "numberingDigest", f.bc.numberingDigest);
+  if (v3Numbering !== bcNumbering) throw new HybridNumberingMismatchError(v3Numbering, bcNumbering);
   // R4
   const v3Mode = need("v3", "coverageMode", f.v3.coverageMode);
   if (v3Mode !== "al-runner") throw new HybridCoverageModeError("v3", v3Mode);
@@ -195,7 +210,7 @@ export function provenConfiguration(
   f: HybridRunFacts,
   bcPlatformBuild: readonly string[] | undefined,
   proven: readonly string[],
-): string {
+): { readonly key: string; readonly bcPlatformBuild: string } {
   const builds = need(
     "bc",
     "the BC platform build (the installed Base Application version)",
@@ -215,7 +230,7 @@ export function provenConfiguration(
     bcPlatformBuild: build,
   });
   if (!proven.includes(key)) throw new HybridUnprovenConfigurationError(key);
-  return key;
+  return { key, bcPlatformBuild: build };
 }
 
 function need<T>(side: "v3" | "bc", fact: string, v: T | undefined): T {

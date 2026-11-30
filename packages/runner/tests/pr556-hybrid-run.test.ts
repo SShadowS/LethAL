@@ -262,6 +262,14 @@ describe("PR-556: the hybrid run through runSession", () => {
       expect(trusted.length).toBe(v3.mutants.length - 1);
       // The BC report holds ONLY the BC row; it is narrowed; the record carries the configuration.
       expect(hy.report.mutants.map(keyOf)).toEqual([firstKey]);
+      // Build review S5: no trusted mutant was ever ACTIVATED for a run (not only absent from the report).
+      const trustedIds = new Set(trusted.map((d) => d.mutantId));
+      const ranIds = hy.backend.runs.filter((a): a is string => a !== null);
+      expect(ranIds.length).toBeGreaterThan(0);
+      expect(ranIds.filter((id) => trustedIds.has(id))).toEqual([]);
+      const bcId = decisions.find((d) => d.key === firstKey)?.mutantId;
+      if (bcId === undefined) throw new Error("no decision for the BC row");
+      expect(ranIds).toContain(bcId);
       expect(hy.report.validity.caveats).toContain("narrowed");
       expect(hy.report.hybrid?.configuration).toEqual({ key: PROVEN, bcPlatformBuild: BUILD });
       expect(hy.report.hybrid?.decisions.length).toBe(v3.mutants.length);
@@ -322,8 +330,12 @@ async function pair(
     return { v3Text: JSON.stringify(v3), bc: hy.report };
   });
 }
-const merge = (v3Text: string, bc: SessionReport, v3Sha = sha256Hex(v3Text)) =>
-  mergeHybrid({ v3: JSON.parse(v3Text), v3Sha256: v3Sha, bc, bcSha256: "x" });
+const merge = (
+  v3Text: string,
+  bc: SessionReport,
+  v3Sha = sha256Hex(v3Text),
+  proven: readonly string[] = [PROVEN],
+) => mergeHybrid({ v3: JSON.parse(v3Text), v3Sha256: v3Sha, bc, bcSha256: "x", proven });
 const code = (f: () => unknown): string | undefined => {
   try {
     f();
@@ -374,6 +386,27 @@ describe("PR-556: lethal hybrid-merge", () => {
     expect(code(() => merge(v3Text, { ...bc, backend: "al-runner-v3" }))).toBe(
       "hybrid-merge-bc-not-bcdev",
     );
+    // Build review S1: the configuration is recomputed from the two reports, and the committed (empty) list refuses.
+    expect(code(() => merge(v3Text, bc, sha256Hex(v3Text), []))).toBe(
+      "HybridUnprovenConfigurationError: hybrid-unproven-configuration: this al-runner configuration has not passed the hybrid evidence run (spec §7, E3), so none of its verdicts is trusted. Configuration: " +
+        PROVEN,
+    );
+    const relabelled = {
+      ...bc,
+      hybrid: { ...h, configuration: { key: "forged", bcPlatformBuild: BUILD } },
+    };
+    expect(code(() => merge(v3Text, relabelled))).toBe("hybrid-merge-configuration-mismatch");
+    // Build review S2: a decision's covering tests must be the ones BC's own row recorded.
+    const recovered = { ...bc, mutants: bc.mutants.map((m) => ({ ...m, coveringTests: [] })) };
+    expect(code(() => merge(v3Text, recovered))).toBe("hybrid-merge-covering-mismatch");
+    // A trusted, undrawn row that BC recorded anyway.
+    const v3 = JSON.parse(v3Text) as SessionReport;
+    const trustedRow = v3.mutants[1] as MutantOutcome;
+    const extra = {
+      ...bc,
+      mutants: [...bc.mutants, { ...trustedRow, verdict: "survived" as const }],
+    };
+    expect(code(() => merge(v3Text, extra))).toBe("hybrid-merge-unselected-key");
   });
 
   test("an audited v3 kill BC does not confirm fails the audit closed: no score, every trusted row flagged", async () => {

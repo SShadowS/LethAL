@@ -494,11 +494,6 @@ export type RunEventInput =
     }
   | {
       /**
-       * Accumulated per batch at split time — see `CoverageSplit` (selection.ts). This is the
-       * strongest single argument for events over the old bag: a rung with 66% no-coverage would
-       * have been visible at batch 1, minutes before the report said so.
-       */
-      /**
        * PR-556 (R1279): a hybrid run's gate decisions for one batch, after its coverage split: one per mutant of the
        * batch. A `v3-gated` mutant that is not `audited` is never recorded. `cBc` indexes `tests`, the v3 report's
        * test table (the same table every batch). The first gated batch also carries the proven `configuration`.
@@ -510,6 +505,11 @@ export type RunEventInput =
       readonly configuration?: { readonly key: string; readonly bcPlatformBuild: string };
     }
   | {
+      /**
+       * Accumulated per batch at split time — see `CoverageSplit` (selection.ts). This is the
+       * strongest single argument for events over the old bag: a rung with 66% no-coverage would
+       * have been visible at batch 1, minutes before the report said so.
+       */
       readonly type: "coverage-split";
       readonly batchIndex: number;
       readonly untargetedTriggerCount: number;

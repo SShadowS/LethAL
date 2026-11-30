@@ -13,6 +13,7 @@ import {
   HybridFactNotRecordedError,
   HybridInputNotV3Error,
   HybridInputPartialError,
+  HybridNumberingMismatchError,
   HybridReachPruneError,
   type HybridRunFacts,
   HybridSessionKindError,
@@ -241,6 +242,7 @@ function facts(): HybridRunFacts {
       dependencySourceSha256: "dep",
       testsInScope: [A],
       baselinePassed: [A],
+      numberingDigest: "num",
     },
     bc: {
       backend: "bcdev",
@@ -248,6 +250,7 @@ function facts(): HybridRunFacts {
       testSourceSha256: "tests",
       coverageMode: "fenced",
       guiAllowed: false,
+      numberingDigest: "num",
     },
   };
 }
@@ -268,7 +271,7 @@ const run =
   (f: HybridRunFacts, build: readonly string[] | undefined = ["28.4"]) =>
   () => {
     checkHybridRun(f);
-    return provenConfiguration(f, build, [provenKey]);
+    return provenConfiguration(f, build, [provenKey]).key;
   };
 
 describe("checkHybridRun (R1, R2, R4-R6) and provenConfiguration (R3)", () => {
@@ -321,6 +324,11 @@ describe("checkHybridRun (R1, R2, R4-R6) and provenConfiguration (R3)", () => {
     expect(run(alt("bc", "testSourceSha256", "t2"))).toThrow(HybridTestSourceMismatchError);
     expect(run(alt("v3", "testSourceSha256", undefined))).toThrow(HybridFactNotRecordedError);
     expect(run(alt("bc", "testSourceSha256", undefined))).toThrow(HybridFactNotRecordedError);
+  });
+  test("R2 (build review S6): the numbering digest must be recorded on both sides and equal", () => {
+    expect(run(alt("bc", "numberingDigest", "other"))).toThrow(HybridNumberingMismatchError);
+    expect(run(alt("v3", "numberingDigest", undefined))).toThrow(HybridFactNotRecordedError);
+    expect(run(alt("bc", "numberingDigest", undefined))).toThrow(HybridFactNotRecordedError);
   });
   test("R4: coverage modes on both sides", () => {
     expect(run(alt("v3", "coverageMode", "none"))).toThrow(HybridCoverageModeError);

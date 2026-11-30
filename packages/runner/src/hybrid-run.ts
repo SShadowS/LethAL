@@ -141,6 +141,7 @@ export function v3FactsOf(plan: HybridPlan): HybridRunFacts["v3"] {
     dependencySourceSha256: r.dependencySourceSha256,
     testsInScope: r.testMethods === undefined ? undefined : plan.tests,
     baselinePassed: r.baselinePassed,
+    numberingDigest: r.numberingDigest,
   };
 }
 
