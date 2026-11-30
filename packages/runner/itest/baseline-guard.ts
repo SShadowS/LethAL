@@ -425,6 +425,13 @@ export const GATE_BASELINES: Readonly<Record<string, string>> = {
     "al-runner-v3.tailcut.baseline.json",
     "itest:alrunner-v3",
   ),
+  // PR-537: leg SR (the shaped-survivor recheck, an invented pair the leg writes), pre-committed in
+  // docs/superpowers/specs/2026-11-29-pr537-shaped-survivor-recheck.md amendment 1; waits in PENDING_FIRST_RECORD.
+  "al-runner-v3.shaped.baseline.json": gateHow(
+    "LETHAL_ITEST_ALRUNNER_V3=1 LETHAL_ITEST_V3_LEGS=SR",
+    "al-runner-v3.shaped.baseline.json",
+    "itest:alrunner-v3",
+  ),
   // PR-340: `itest:alrunner-v3-carry` (sandbox-carry, the SingleInstance carry walk), pre-committed in
   // docs/superpowers/specs/2026-11-22-pr340-v3-carry-walk.md section 7; waits in PENDING_FIRST_RECORD.
   "al-runner-v3.carry.baseline.json": gateHow(
@@ -474,6 +481,9 @@ export const GATE_BASELINES: Readonly<Record<string, string>> = {
  * PR-347's `al-runner-v3.tailcut.baseline.json` (leg TC) waited here and was recorded once on 2026-11-23 (main-bf3a3e863)
  * by the R849 route, equal per mutant to `expected/al-runner-v3.tailcut.baseline.json` (verdicts and killers from the
  * spec's TC_TABLE: 8 killed, 1 survived, 1 error); the list is empty again.
+ * PR-537's `al-runner-v3.shaped.baseline.json` (leg SR) waited here and was recorded once on 2026-11-29 by the R849
+ * route, equal per mutant to `expected/al-runner-v3.shaped.baseline.json` (4 killed, all by `B_ValueIsRight`, as its
+ * pre-commitment's amendment 1 predicted); the list is empty again.
  */
 export const PENDING_FIRST_RECORD: readonly string[] = [];
 

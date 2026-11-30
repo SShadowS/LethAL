@@ -246,6 +246,7 @@ describe("Caveat union", () => {
       "nondebuggable-no-coverage": true,
       "withheld-kills": true,
       "isolated-recheck-kills": true,
+      "shaped-recheck-kills": true,
       "workdate-changed": true,
       "survivors-beside-unrun-tests": true,
       "resumed-across-restart": true,
@@ -254,7 +255,7 @@ describe("Caveat union", () => {
       "client-mode-risks": true,
       "client-suite-restore-failed": true,
     };
-    expect(Object.keys(all).length).toBe(44);
+    expect(Object.keys(all).length).toBe(45); // PR-537: + shaped-recheck-kills
   });
 });
 

@@ -69,8 +69,18 @@ export interface StreamCapabilities {
 const _streamCapsCover = (c: BackendCapabilities): StreamCapabilities => c;
 void _streamCapsCover;
 
-/** PR-370 (R1189): `recheck` is the withheld-kill recheck's nested session, after `teardown`. */
-export type RunPhase = "generate" | "deploy" | "baseline" | "mutants" | "teardown" | "recheck";
+/**
+ * PR-370 (R1189): `recheck` is the withheld-kill recheck's nested session, after `teardown`. PR-537: `shaped-recheck` is
+ * the shaped-survivor recheck's (R1269 (b)), after `recheck`.
+ */
+export type RunPhase =
+  | "generate"
+  | "deploy"
+  | "baseline"
+  | "mutants"
+  | "teardown"
+  | "recheck"
+  | "shaped-recheck";
 
 /**
  * Why a baseline test did not pass — see `baseline-batch-finished`'s `verdicts[].classification`.
@@ -685,6 +695,39 @@ export type RunEventInput =
           readonly killerGreenInMainBaseline: boolean;
         };
       };
+    }
+  | {
+      /**
+       * PR-537 (R1269 (b)): the shaped-survivor recheck KILLED one main-pass `survived` row under isolation `method`. It
+       * replaces that row (matched by `batchIndex` and `mutant.mutantId`); the row must be `survived`, or the fold
+       * throws. Emitted only for a kill: a survivor the recheck does not kill stays as it was, with no event.
+       */
+      readonly type: "mutant-shaped-rechecked";
+      readonly mutant: MutantManifestEntry;
+      readonly batchIndex: number;
+      readonly durationMs: number;
+      readonly killingTest: string;
+      readonly killingTestFailure?: string;
+      readonly killPosition?: number;
+      readonly reproducedFailure?: string;
+      /** The nested `method` run's covering tests, `Codeunit.Method`. */
+      readonly coveringTests: readonly string[];
+      /** The shaped test codeunits among the row's main-pass covering codeunits (why it was a target). */
+      readonly shapedCodeunits: readonly string[];
+    }
+  | {
+      /**
+       * PR-537: once per v3 `auto` session whose test app holds a shaped test codeunit, or whose explicit isolation skipped
+       * the recheck (`skipped`). Folded into `SessionReport.shapedRecheck`.
+       */
+      readonly type: "shaped-recheck-finished";
+      readonly shapedCodeunits: readonly string[];
+      readonly unparsed: readonly string[];
+      readonly targets: number;
+      readonly killed: number;
+      readonly baselineTests: number;
+      readonly elapsedMs: number;
+      readonly skipped?: string;
     }
   | {
       /**

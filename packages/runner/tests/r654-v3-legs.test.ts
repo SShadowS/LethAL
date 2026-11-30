@@ -118,6 +118,7 @@ describe("R654 S2: the leg sets", () => {
       "WRE",
       "RC", // PR-144: the withheld-kill recheck; not in V3_GATE_LEGS
       "TC", // PR-347: the refused-cut tail; not in V3_GATE_LEGS
+      "SR", // PR-537: the shaped-survivor recheck under auto; not in V3_GATE_LEGS
       "K",
     ]);
     expect(v3DefaultLegs({ cdo: true, tables: true })).toEqual([
@@ -143,6 +144,7 @@ describe("R654 S2: the leg sets", () => {
       "WRE",
       "RC",
       "TC",
+      "SR",
       "K",
       "D1",
       "D1c",
@@ -199,6 +201,7 @@ describe("R654 S2, condition (1): on a candidate K is skipped with its summary, 
     DB: "pass", // R948: so is DB
     RC: "pass", // PR-144: and RC
     TC: "pass", // PR-347: and TC
+    SR: "pass", // PR-537: and SR
     DBI: "pass", // and DBI
     DBM: "pass", // and DBM (PR-114a)
     ...(k !== undefined ? { K: k } : {}),

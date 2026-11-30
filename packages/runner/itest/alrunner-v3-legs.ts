@@ -15,6 +15,7 @@
  *    (`v3ItestFailures`), so K can never become an always-skipped leg.
  */
 
+import { createHash } from "node:crypto"; // PR-537: SR's source pin (no IO)
 import { V3_SERVE_SAFE_REFUSALS } from "../src/al-runner-server"; // R804: the one commit-refusal regex (a constant; no IO at import)
 
 export const V3_K_LEG = "K";
@@ -736,6 +737,181 @@ export function judgeRecheckLeg(
 }
 
 /**
+ * PR-537, leg SR (R1269 (b)): the shaped-survivor recheck under isolation `auto`, on an invented Initialize pair the leg
+ * WRITES into its own scratch folder (`SR_FILES`; no `fixtures/` project, so no symbol tar). Pre-commitment:
+ * `docs/superpowers/specs/2026-11-29-pr537-shaped-survivor-recheck.md`, amendment 1. Not in `V3_GATE_LEGS` (a build
+ * gated before this leg stays gated), as RC and TC are not. The generated sources are pinned by sha256
+ * (`SR_SOURCES_SHA256`): a silent edit to them fails the leg by name, never passes.
+ */
+export const V3_SR_LEG = "SR";
+export const SR_IDS = { selectorId: 76249, controlId: 76248, tableId: 76247 } as const;
+export const SR_KILLER = "B_ValueIsRight";
+export const SR_SHAPED_CODEUNIT = "Shaped Pair Tests";
+export const SR_MUTANTS = 4;
+
+/** The invented pair, by path under the leg's scratch folder: the target project and its tests project. */
+export const SR_FILES: Readonly<Record<string, string>> = {
+  "target/app.json": `${JSON.stringify(
+    {
+      id: "7d4a1c58-2b6e-4f39-8e15-3a9c0b7d6e21",
+      name: "LethAL Shaped Target",
+      publisher: "LethAL",
+      version: "1.0.0.0",
+      platform: "28.0.0.0",
+      runtime: "17.0",
+      idRanges: [{ from: 76200, to: 76249 }],
+      features: ["NoImplicitWith"],
+    },
+    null,
+    2,
+  )}\n`,
+  "target/src/ShapedCalc.Codeunit.al": `// PR-537 (leg SR, R1269): the code under test of the invented Initialize pair (PR-534's, renamed). Only test B
+// checks what Compute returns; test A only calls the setup that computes it. Invented.
+codeunit 76200 "Shaped Calc"
+{
+    procedure Compute(): Integer
+    var
+        Base: Integer;
+    begin
+        Base := 6;
+        exit(Base * 7);
+    end;
+}
+`,
+  "tests/app.json": `${JSON.stringify(
+    {
+      id: "2e8b5f17-9c3a-4d60-a1b7-4c6e8d2f0a39",
+      name: "LethAL Shaped Tests",
+      publisher: "LethAL",
+      version: "1.0.0.0",
+      platform: "28.0.0.0",
+      runtime: "17.0",
+      idRanges: [{ from: 76250, to: 76299 }],
+      dependencies: [
+        {
+          id: "7d4a1c58-2b6e-4f39-8e15-3a9c0b7d6e21",
+          name: "LethAL Shaped Target",
+          publisher: "LethAL",
+          version: "1.0.0.0",
+        },
+      ],
+      features: ["NoImplicitWith"],
+    },
+    null,
+    2,
+  )}\n`,
+  "tests/src/ShapedPairTests.Codeunit.al": `// PR-537 (leg SR, R1269): Microsoft's common Initialize guard. Run whole (v3 \`test\`), only the first test executes
+// the setup; one method at a time (BC's path, v3 \`method\`), every test does. So a mutant of Compute survives under
+// \`test\` and is killed by B_ValueIsRight under \`method\`. Invented.
+codeunit 76250 "Shaped Pair Tests"
+{
+    Subtype = Test;
+    TestPermissions = Disabled;
+
+    var
+        Calc: Codeunit "Shaped Calc";
+        IsInitialized: Boolean;
+        Expected: Integer;
+
+    local procedure Initialize()
+    begin
+        if IsInitialized then
+            exit;
+        Expected := Calc.Compute();
+        IsInitialized := true;
+    end;
+
+    [Test]
+    procedure A_SetupRuns()
+    begin
+        Initialize();
+    end;
+
+    [Test]
+    procedure B_ValueIsRight()
+    begin
+        Initialize();
+        if Expected <> 42 then
+            Error('Compute gave %1, not 42', Expected);
+    end;
+}
+`,
+};
+
+/** sha256 over the files in path order, each as `path NUL text NUL`. */
+export function srSourcesSha256(files: Readonly<Record<string, string>> = SR_FILES): string {
+  const h = createHash("sha256");
+  for (const p of Object.keys(files).sort()) h.update(`${p}\0${files[p] ?? ""}\0`);
+  return h.digest("hex");
+}
+/** Pre-committed (amendment 1): the generated sources' sha256. */
+export const SR_SOURCES_SHA256 = "00ae3820a16d5c270badda46409c8d0912835bc7c002df19912b960fe3176f2d";
+
+/** The report fields SR's judge reads. */
+export interface SrReport {
+  readonly mutants: readonly {
+    readonly mutantCode: string;
+    readonly verdict: string;
+    readonly killingTest?: string;
+    readonly killReproduced?: boolean;
+    readonly shapedRecheck?: { readonly shapedCodeunits: readonly string[] };
+  }[];
+  readonly shapedRecheck?: {
+    readonly targets: number;
+    readonly killed: number;
+    readonly baselineTests: number;
+    readonly skipped?: string;
+  };
+  readonly validity: { readonly caveats: readonly string[] };
+}
+
+/**
+ * SR's pre-committed table (amendment 1). Returns every failure, each starting `SR:`. Pure, so it is red-checked offline:
+ *  - the generated sources' sha256 is `SR_SOURCES_SHA256`;
+ *  - exactly `SR_MUTANTS` mutants, each `killed` by `SR_KILLER`, reproduced, with `shapedRecheck` naming exactly
+ *    `SR_SHAPED_CODEUNIT` (the main pass under `auto` left each `survived`; the recheck killed it);
+ *  - `shapedRecheck`: targets 4, killed 4, the nested baseline 2 tests, not skipped; the caveat `shaped-recheck-kills`.
+ */
+export function judgeShapedLeg(r: SrReport, sourcesSha256: string): readonly string[] {
+  const fails: string[] = [];
+  if (sourcesSha256 !== SR_SOURCES_SHA256)
+    fails.push(
+      `SR: the generated sources' sha256 is ${sourcesSha256}, pre-committed ${SR_SOURCES_SHA256} (an edit to SR_FILES needs a new pre-commitment)`,
+    );
+  if (r.mutants.length !== SR_MUTANTS)
+    fails.push(`SR: ${r.mutants.length} mutant(s), pre-committed ${SR_MUTANTS}`);
+  for (const m of r.mutants) {
+    const marked =
+      m.shapedRecheck !== undefined &&
+      m.shapedRecheck.shapedCodeunits.length === 1 &&
+      m.shapedRecheck.shapedCodeunits[0] === SR_SHAPED_CODEUNIT;
+    if (
+      m.verdict !== "killed" ||
+      m.killingTest !== SR_KILLER ||
+      m.killReproduced !== true ||
+      !marked
+    )
+      fails.push(
+        `SR: ${m.mutantCode} is ${m.verdict} by ${m.killingTest ?? "no test"} (reproduced ${String(m.killReproduced)}, shapedRecheck ${JSON.stringify(m.shapedRecheck?.shapedCodeunits ?? null)}), pre-committed killed by ${SR_KILLER}, reproduced, shapedRecheck [${SR_SHAPED_CODEUNIT}]`,
+      );
+  }
+  const s = r.shapedRecheck;
+  if (
+    s === undefined ||
+    s.targets !== SR_MUTANTS ||
+    s.killed !== SR_MUTANTS ||
+    s.baselineTests !== 2 ||
+    s.skipped !== undefined
+  )
+    fails.push(
+      `SR: shapedRecheck is ${JSON.stringify(s ?? null)}, pre-committed targets ${SR_MUTANTS}, killed ${SR_MUTANTS}, baselineTests 2, not skipped`,
+    );
+  if (!r.validity.caveats.includes("shaped-recheck-kills"))
+    fails.push("SR: the caveat shaped-recheck-kills is missing");
+  return fails;
+}
+
+/**
  * PR-347, leg TC: `sandbox-tailcut` (codeunit 76100 "Tailcut Logic", tests 76150 "Tailcut Tests") on serve-entries,
  * `"isolation": "test"`, three sessions on `current`: TC-off (`refusedCutTail: false`), TC-on (the key absent, the new
  * default) and TC-alone (`isolateTests`, where `refusedCut()` is undefined). Pre-commitment:
@@ -1038,6 +1214,7 @@ export function v3DefaultLegs(o: { readonly cdo: boolean; readonly tables: boole
     "WRE",
     V3_RC_LEG, // PR-144: the withheld-kill recheck; not in V3_GATE_LEGS, as ISO and DB are not
     V3_TC_LEG, // PR-347: the refused-cut tail, off / default / alone; not in V3_GATE_LEGS, as RC is not
+    V3_SR_LEG, // PR-537: the shaped-survivor recheck under `auto`; not in V3_GATE_LEGS, as RC is not
     V3_K_LEG,
     ...(o.cdo ? ["D1", "D1c"] : []),
     ...(o.tables ? ["T"] : []),

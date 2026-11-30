@@ -153,7 +153,7 @@ count must equal the number of sites it claims. An unclaimed site, or a count th
 | packages/runner/src/cli.ts | !isBcdev(backendArg) | 1 | refuse:ConfirmBackendNotBcdevError | --confirm-from needs headless bcdev |
 | packages/runner/src/cli.ts | if (backendArg === "al-runner-v3") { | 1 | same-as-bcdev | v3 platform check |
 | packages/runner/src/cli.ts | "bcdev" section | 12 | unreachable | config error texts |
-| packages/runner/src/cli.ts | parsed.backendKind !== "al-runner-v3" | 3 | same-as-bcdev | v3-only config |
+| packages/runner/src/cli.ts | parsed.backendKind !== "al-runner-v3" | 4 | same-as-bcdev | v3-only config |
 | packages/runner/src/cli.ts | parsed.backendKind === "al-runner-v3" | 3 | same-as-bcdev | v3 branches |
 | packages/runner/src/cli.ts | parsed.backendKind !== undefined && isBcdevClient(parsed.backendKind) | 1 | refuse:bcdev-client-refused-init | S4: lethal init writes no config for the experimental backend |
 | packages/runner/src/cli.ts | isBcdevClient(parsed.backendKind) && configFile.envTool | 1 | refuse:bcdev-client-refused-env-tool | an env tool provisions a server /cs does not know |

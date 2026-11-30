@@ -485,6 +485,8 @@ import {
   shouldRunRecheck,
   stopNameOf,
 } from "./withheld-recheck";
+import type { TestCodeunitShape } from "./isolation-shape";
+import { runShapedRecheck } from "./shaped-recheck";
 
 // C02-04b: named-mutants.ts is not part of the package's `export *` barrel (index.ts), so its
 // public types are re-exported one by one from here, the module the barrel does list.
@@ -1966,6 +1968,19 @@ export interface SessionConfig {
    * budget, and replace each by a `mutant-rechecked` event. Absent: no recheck.
    */
   readonly recheck?: { readonly budgetSeconds: number; readonly runner: RecheckRunner };
+  /**
+   * PR-537 (R1269 (b)), al-runner v3 only: after the main pass (and `recheck`), re-run each `survived` row whose covering
+   * codeunits include a shaped test codeunit (`shaped`, from `isolation-shape.ts`) in a nested `method` session
+   * (`runner`, the same kind as `recheck`'s), and turn a nested kill into `killed`, marked. `skipped`: why it does not run
+   * (an explicit `"isolation": "test"` or `"method"`), reported. Absent: no recheck and no report field.
+   */
+  readonly shapedRecheck?: {
+    readonly shaped: ReadonlyMap<string, TestCodeunitShape>;
+    readonly unparsed: readonly string[];
+    readonly budgetSeconds: number;
+    readonly runner: RecheckRunner;
+    readonly skipped?: string;
+  };
   /**
    * R44: maximum injected guards per published artifact — see `PlanOptions.maxGuardsPerBatch`.
    * Absent means one artifact for everything, which is not publishable for a real app.
@@ -11809,6 +11824,33 @@ async function runSessionBody(
       },
       budgetSeconds: cfg.recheck.budgetSeconds,
       runner: cfg.recheck.runner,
+      backend: cfg.backend,
+    });
+  }
+  // PR-537 (R1269 (b)): the shaped-survivor recheck, after PR-144's and under the same guards: never on a quarantined
+  // session, and a stopped one reports it as skipped. Only ever turns a `survived` row into `killed`, by its events.
+  if (cfg.shapedRecheck !== undefined && !safety.isUnsafe) {
+    const stopped = stopNameOf(timeBudget);
+    const skipped =
+      cfg.shapedRecheck.skipped ??
+      (stopped !== undefined ? `the session was stopped by ${stopped}` : undefined);
+    await runShapedRecheck({
+      ...(skipped !== undefined ? { skipped } : {}),
+      abort: recheckAbort.signal,
+      stopSignal: recheckStop.signal,
+      events: [...collectedEvents],
+      shaped: cfg.shapedRecheck.shaped,
+      unparsed: cfg.shapedRecheck.unparsed,
+      emit: (e) => emit(e),
+      main: {
+        ...(v3Build !== undefined
+          ? { version: v3Build.version, binarySha256: v3Build.binarySha256 }
+          : {}),
+        sourceSha256: sourceHashAtGeneration,
+        dependencySourceSha256,
+      },
+      budgetSeconds: cfg.shapedRecheck.budgetSeconds,
+      runner: cfg.shapedRecheck.runner,
       backend: cfg.backend,
     });
   }
