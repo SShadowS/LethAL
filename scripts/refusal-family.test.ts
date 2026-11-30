@@ -18,6 +18,7 @@ import {
   EVENTS_BINDING,
   FAMILIES,
   FIELDREF_CONVERT,
+  FOLLOWUPS_1130,
   FORMAT_EVALUATE,
   FORMAT_REGION,
   type Family,
@@ -3213,6 +3214,7 @@ describe("PR-524: contrast pairs and VACUOUS", () => {
       RECORD_OPS,
       VALUE_SEMANTICS,
       TEST_FRAMEWORK,
+      FOLLOWUPS_1130,
     ]) {
       expect(vacuousPairs(f, answers(f))).toEqual([]);
       const [a, b] = f.contrast?.[0] ?? ["", ""];
@@ -3253,6 +3255,7 @@ describe("PR-524: contrast pairs and VACUOUS", () => {
     checkContrast524(RECORD_OPS);
     checkContrast524(VALUE_SEMANTICS);
     checkContrast524(TEST_FRAMEWORK);
+    checkContrast524(FOLLOWUPS_1130);
     expect([...new Set(VALUE_SEMANTICS.cells.map((c) => c.type))]).toEqual([
       "Param",
       "Tbl",
@@ -3308,6 +3311,7 @@ describe("PR-524: contrast pairs and VACUOUS", () => {
       RECORD_OPS,
       VALUE_SEMANTICS,
       TEST_FRAMEWORK,
+      FOLLOWUPS_1130,
     ]) {
       const c = f.contrast ?? [];
       const first = c[0] ?? ["", ""];
@@ -3356,7 +3360,7 @@ describe("PR-524: the events-binding family", () => {
 
   // Red: insert the family before report-items, or drop it from FAMILIES.
   test("last of FAMILIES (place 35, BC-check number 36): its BC-check id", () => {
-    expect(Object.keys(FAMILIES).at(-7)).toBe("events-binding");
+    expect(Object.keys(FAMILIES).at(-8)).toBe("events-binding");
     expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(34);
     expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051036");
   });
@@ -3579,6 +3583,7 @@ describe("PR-524: ClearLastError", () => {
       RECORD_OPS,
       VALUE_SEMANTICS,
       TEST_FRAMEWORK,
+      FOLLOWUPS_1130,
     ])
       for (const c of f.cells)
         if (stmts523(c).includes("GetLastError")) {
@@ -3660,7 +3665,7 @@ describe("PR-524: the interfaces-collections family", () => {
 
   // Red: insert the family before events-binding, or drop it from FAMILIES.
   test("last of FAMILIES (place 36, BC-check number 37): its BC-check id", () => {
-    expect(Object.keys(FAMILIES).at(-6)).toBe("interfaces-collections");
+    expect(Object.keys(FAMILIES).at(-7)).toBe("interfaces-collections");
     expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(35);
     expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051037");
   });
@@ -3813,7 +3818,7 @@ describe("PR-526: the transactions family", () => {
 
   // Red: insert the family before interfaces-collections, or drop it from FAMILIES.
   test("last of FAMILIES (place 38, BC-check number 38): its BC-check id", () => {
-    expect(Object.keys(FAMILIES).at(-5)).toBe("transactions");
+    expect(Object.keys(FAMILIES).at(-6)).toBe("transactions");
     expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(36);
     expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051038");
   });
@@ -4391,7 +4396,7 @@ describe("PR-527: the record-ops family", () => {
 
   // Red: insert the family before transactions, or drop it from FAMILIES.
   test("place 38 of FAMILIES (BC-check number 39): its BC-check id", () => {
-    expect(Object.keys(FAMILIES).at(-4)).toBe("record-ops");
+    expect(Object.keys(FAMILIES).at(-5)).toBe("record-ops");
     expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(37);
     expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051039");
   });
@@ -4824,7 +4829,7 @@ describe("PR-529: the value-semantics family", () => {
 
   // Red: insert the family before record-ops, or drop it from FAMILIES.
   test("last of FAMILIES (place 39, BC-check number 40): its BC-check id", () => {
-    expect(Object.keys(FAMILIES).at(-3)).toBe("value-semantics");
+    expect(Object.keys(FAMILIES).at(-4)).toBe("value-semantics");
     expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(38);
     expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051040");
   });
@@ -5645,7 +5650,7 @@ describe("PR-530: the test-framework family", () => {
 
   // Red: insert the family before value-semantics, or drop it from FAMILIES.
   test("last of FAMILIES (place 40, BC-check number 41): its BC-check id", () => {
-    expect(Object.keys(FAMILIES).at(-2)).toBe("test-framework");
+    expect(Object.keys(FAMILIES).at(-3)).toBe("test-framework");
     expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(39);
     expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051041");
   });
@@ -6539,6 +6544,8 @@ describe("PR-531: pathCells", () => {
       "test-framework": [53, "1baa59828580"],
       // PR-533: no path cell (the empty list's hash)
       "c6-refusals": [0, "4f53cda18c2b"],
+      // PR-548: the three Codeunit.Run cells (Count.CountInRun, CountInRunTwo, CountInRunNone)
+      "followups-1130": [3, "251e3c94506e"],
     });
   });
 
@@ -7144,5 +7151,365 @@ describe("PR-531 fix round: S3 and the nits", () => {
       "REFUSED (not measured): T.a = T.b",
     ]);
     expect(vacuousPairs(f, ["pass", "fail: 1"])).toEqual([]);
+  });
+});
+
+describe("PR-548: the followups-1130 family", () => {
+  const f = FOLLOWUPS_1130;
+  const CELLS = 23;
+  const name = (c: Cell): string => `${c.type}.${c.method}`;
+  const al = (g: Family = f): string => emitApp(g)["src/Cells.al"] ?? "";
+  const byGroup = (g: string): string[] => f.cells.filter((c) => c.type === g).map((c) => c.method);
+  /** The body of each ErrorBehavior(Collect) procedure of the support code. */
+  const collectBodies = (support: string): string[] =>
+    [...support.matchAll(/\[ErrorBehavior\(ErrorBehavior::Collect\)\]\n(.*?)\n {4}end;\n/gs)].map(
+      (m) => m[1] ?? "",
+    );
+
+  // Red: insert the family before c6-refusals, or drop it from FAMILIES.
+  test("last of FAMILIES (place 42, BC-check number 43): its BC-check id", () => {
+    expect(Object.keys(FAMILIES).at(-1)).toBe("followups-1130");
+    expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(41);
+    expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051043");
+  });
+
+  // Red: drop a cell, reuse a type/method pair, move a support codeunit off the ids right after the last cell, reuse an object id,
+  // or put one outside app.json's range.
+  test("23 cells with distinct names, 2 support codeunits right after them, 5 tables and 4 queries, ids in range", () => {
+    expect(new Set(f.cells.map(name)).size).toBe(CELLS);
+    check523Ids(f, CELLS, 2);
+    expect([...al().matchAll(/^table (\d+) /gm)].map((m) => m[1])).toEqual([
+      "51000",
+      "51001",
+      "51002",
+      "51003",
+      "51004",
+    ]);
+    expect([...al().matchAll(/^query (\d+) /gm)].map((m) => m[1])).toEqual([
+      "51000",
+      "51001",
+      "51002",
+      "51003",
+    ]);
+    for (const [i, n] of ["FU Helper", "FU Run Collect"].entries())
+      expect(al()).toContain(`codeunit ${BASE_ID + 1 + CELLS + i} "${n}"`);
+    expect({
+      Count: byGroup("Count").length,
+      Info: byGroup("Info").length,
+      Nested: byGroup("Nested").length,
+      Try: byGroup("Try").length,
+      Join: byGroup("Join").length,
+      Approx: byGroup("Approx").length,
+    }).toEqual({ Count: 6, Info: 5, Nested: 3, Try: 3, Join: 4, Approx: 2 });
+    expect(f.contrast).toHaveLength(16);
+    expect(f.testPermissions).toBe("Disabled");
+  });
+
+  test("planted copy: a reused or out-of-range object id is caught", () => {
+    const dup = mutable523(f);
+    dup.support = dup.support.replace('table 51004 "FU Out"', 'table 51003 "FU Out"');
+    const high = mutable523(f);
+    high.support = high.support.replace('table 51004 "FU Out"', 'table 59999 "FU Out"');
+    expect(() => check523Ids(structuredClone(f), CELLS, 2)).not.toThrow();
+    expect(() => check523Ids(dup as unknown as Family, CELLS, 2)).toThrow();
+    expect(() => check523Ids(high as unknown as Family, CELLS, 2)).toThrow();
+  });
+
+  // The point of the rebuild (R1236): every Collect procedure stores its payload, then clears with GetCollectedErrors(true)
+  // BEFORE its scope ends, so nothing is pending and the answer is the payload, not an error's text.
+  // Red: drop the clear of one procedure, move it after the exit, or clear before the payload is read.
+  const checkClears = (support: string): void => {
+    const bodies = collectBodies(support);
+    expect(bodies).toHaveLength(6);
+    for (const b of bodies) {
+      const lastRaise = b.lastIndexOf("Error(EI);");
+      const clear = b.indexOf("GetCollectedErrors(true)");
+      const exit = b.lastIndexOf("exit(");
+      expect({ b, clears: clear >= 0 }).toEqual({ b, clears: true });
+      expect({ b, exits: exit > clear }).toEqual({ b, exits: true });
+      // the clear comes after every raise (a raise after it would leave an error pending)
+      expect({ b, afterRaise: clear > lastRaise }).toEqual({ b, afterRaise: true });
+    }
+  };
+  test("every ErrorBehavior(Collect) procedure clears with GetCollectedErrors(true) before it exits", () => {
+    checkClears(f.support);
+  });
+
+  test("planted copy: a missing clear, a clear after the exit and a clear before the last raise are each caught", () => {
+    expect(() => checkClears(f.support)).not.toThrow();
+    const none = f.support.replace(
+      "        Errs := GetCollectedErrors(true);\n        exit(T + '|' +",
+      "        exit(T + '|' +",
+    );
+    expect(none).not.toBe(f.support);
+    expect(() => checkClears(none)).toThrow();
+    const late = f.support.replace(
+      "        Errs := GetCollectedErrors(true);\n        exit(T);\n    end;\n\n    // Mode 1: TableId",
+      "        exit(T);\n        Errs := GetCollectedErrors(true);\n    end;\n\n    // Mode 1: TableId",
+    );
+    expect(late).not.toBe(f.support);
+    expect(() => checkClears(late)).toThrow();
+    const early = f.support.replace(
+      "        Error(EI);\n        Errs := GetCollectedErrors();\n        E := Errs.Get(1);\n        T := Format(Errs.Count()",
+      "        Errs := GetCollectedErrors(true);\n        Error(EI);\n        Errs := GetCollectedErrors();\n        E := Errs.Get(1);\n        T := Format(Errs.Count()",
+    );
+    expect(early).not.toBe(f.support);
+    // the clear is now before the raise, but a second clear stays after it: the planted shape is the raise AFTER the only clear
+    const only = early.replace(
+      "        T := Format(Errs.Count(), 0, 9) + '|' + E.Message + '|' + E.Title + '|' + E.DetailedMessage;\n        Errs := GetCollectedErrors(true);",
+      "        T := Format(Errs.Count(), 0, 9) + '|' + E.Message + '|' + E.Title + '|' + E.DetailedMessage;",
+    );
+    expect(only).not.toBe(early);
+    expect(() => checkClears(only)).toThrow();
+  });
+
+  // R1260: the four join queries differ only in their SqlJoinType, and nothing filters either data item (a filter on the
+  // outer-joined one acts as a WHERE). Red: add a DataItemTableFilter, or a range on the query in a cell, or change a join type.
+  const checkJoins = (g: Family): void => {
+    const text = al(g);
+    const queries = [...text.matchAll(/^query \d+ "FU Join (\w+)"(.*?)\n}\n/gms)];
+    expect(queries.map((m) => m[1])).toEqual(["Inner", "LeftOuter", "RightOuter", "FullOuter"]);
+    for (const m of queries) {
+      expect({ q: m[1], join: /SqlJoinType = (\w+);/.exec(m[2] ?? "")?.[1] }).toEqual({
+        q: m[1],
+        join: `${m[1]}Join`,
+      });
+      expect({
+        q: m[1],
+        filtered: /DataItemTableFilter|SetRange|SetFilter|filter\(/.test(m[2] ?? ""),
+      }).toEqual({
+        q: m[1],
+        filtered: false,
+      });
+    }
+    const keys: number[] = [];
+    for (const c of g.cells.filter((x) => x.type === "Join")) {
+      const body = stmts523(c);
+      expect({ c: name(c), filtered: /Q\.Set(Range|Filter)/.test(body) }).toEqual({
+        c: name(c),
+        filtered: false,
+      });
+      // it reads every row into the temporary table and answers from its key order
+      expect({ c: name(c), dump: body.includes("H.Dump(Out)") }).toEqual({
+        c: name(c),
+        dump: true,
+      });
+      expect({ c: name(c), read: body.includes("while Q.Read() do") }).toEqual({
+        c: name(c),
+        read: true,
+      });
+      const seeds = [...body.matchAll(/H\.Seed\((\d+)\);/g)].map((m) => Number(m[1]));
+      expect(seeds).toHaveLength(1);
+      keys.push(seeds[0] ?? 0);
+    }
+    expect(new Set(keys).size).toBe(4);
+    // the seeds are 100 apart, the seed code reaches K+91
+    const sorted = [...keys].sort((a, b) => a - b);
+    for (let i = 1; i < sorted.length; i++)
+      expect((sorted[i] ?? 0) - (sorted[i - 1] ?? 0)).toBeGreaterThanOrEqual(100);
+  };
+  test("the four join queries differ only in SqlJoinType, nothing is filtered, each cell seeds a range of its own", () => {
+    checkJoins(f);
+  });
+
+  test("planted copy: a data-item filter, a range on the query, a changed join type and a shared seed are each caught", () => {
+    expect(() => checkJoins(structuredClone(f))).not.toThrow();
+    const filt = mutable523(f);
+    filt.support = filt.support.replace(
+      "SqlJoinType = LeftOuterJoin;",
+      "SqlJoinType = LeftOuterJoin;\n                DataItemTableFilter = LineKey = filter(1000..1999);",
+    );
+    expect(() => checkJoins(filt as unknown as Family)).toThrow();
+    const join = mutable523(f);
+    join.support = join.support.replace("SqlJoinType = FullOuterJoin;", "SqlJoinType = InnerJoin;");
+    expect(() => checkJoins(join as unknown as Family)).toThrow();
+    const at = f.cells.findIndex((c) => name(c) === "Join.Inner");
+    const range = mutable523(f);
+    range.cells[at]?.setup?.push("Q.SetRange(HK, 1, 2);");
+    expect(() => checkJoins(range as unknown as Family)).toThrow();
+    const shared = mutable523(f);
+    const next = shared.cells[at + 1];
+    if (!next) throw new Error("no next cell");
+    next.setup = (next.setup ?? []).map((s) =>
+      s.replace(
+        /H\.Seed\(\d+\)/,
+        `H.Seed(${/H\.Seed\((\d+)\)/.exec(stmts523(f.cells[at] ?? { call: "" }))?.[1]})`,
+      ),
+    );
+    expect(() => checkJoins(shared as unknown as Family)).toThrow();
+  });
+
+  // Init() leaves primary-key fields as they were, so a null side of an outer join would keep the previous row's value and the
+  // answer would depend on the order the query returns rows in. Add must reset both fields right after Init, before it sets either.
+  // Red: drop the reset, or put it after the sets.
+  const checkReset = (support: string): void => {
+    const add = /procedure Add\(.*?\n {4}end;\n/s.exec(support)?.[0] ?? "";
+    const init = add.indexOf("Out.Init();");
+    const a0 = add.indexOf("Out.A := 0;");
+    const b0 = add.indexOf("Out.B := 0;");
+    const setA = add.indexOf("Out.A := HK - K;");
+    const setB = add.indexOf("Out.B := LK - K;");
+    expect({ init: init >= 0, a0: a0 > init, b0: b0 > init }).toEqual({
+      init: true,
+      a0: true,
+      b0: true,
+    });
+    expect({ before: a0 < setA && b0 < setB && setA > 0 && setB > 0 }).toEqual({ before: true });
+    // Clear would drop the temporary record's rows' shared state: never used on Out
+    expect(support).not.toContain("Out.Clear(");
+  };
+  test("FU Helper.Add resets both key fields after Init, before setting either", () => {
+    checkReset(f.support);
+  });
+
+  test("planted copy: no reset, and a reset after the sets, are each caught", () => {
+    expect(() => checkReset(f.support)).not.toThrow();
+    const none = f.support.replace("        Out.A := 0;\n        Out.B := 0;\n", "");
+    expect(none).not.toBe(f.support);
+    expect(() => checkReset(none)).toThrow();
+    const late = f.support
+      .replace("        Out.A := 0;\n        Out.B := 0;\n", "")
+      .replace(
+        "        if not Out.Insert() then",
+        "        Out.A := 0;\n        Out.B := 0;\n        if not Out.Insert() then",
+      );
+    expect(late).not.toBe(f.support);
+    expect(() => checkReset(late)).toThrow();
+  });
+
+  // Rules learned the hard way. Red: add a Commit, a DeleteAll, a write in a TryFunction, or a write beside a used Codeunit.Run.
+  const checkRules = (g: Family): void => {
+    const text = `${g.support}\n${g.cells.map(stmts523).join("\n")}`;
+    expect({ commit: /\bCommit\(/.test(text) }).toEqual({ commit: false });
+    expect({ del: /\.(DeleteAll|ModifyAll|Delete)\(/.test(text) }).toEqual({ del: false });
+    // a TryFunction's body holds no write
+    for (const m of g.support.matchAll(/\[TryFunction\]\n.*?\n {4}end;\n/gs))
+      expect({
+        body: m[0],
+        write: /\.(Insert|Modify|Delete|Rename)\(|Fill\(|Seed\(/.test(m[0]),
+      }).toEqual({
+        body: m[0],
+        write: false,
+      });
+    for (const c of g.cells) {
+      const body = stmts523(c);
+      // every cell starts with ClearLastError() and ends in its one V: report
+      expect({ cell: name(c), first: c.setup?.[0] }).toEqual({
+        cell: name(c),
+        first: "ClearLastError();",
+      });
+      expect({ cell: name(c), report: c.call.startsWith("Error('V:[%1]', ") }).toEqual({
+        cell: name(c),
+        report: true,
+      });
+      // a cell whose Codeunit.Run result is used writes nothing before or after it
+      if (body.includes("Codeunit.Run"))
+        expect({ cell: name(c), write: /\.(Insert|Modify)\(|H\.(Seed|Fill)\(/.test(body) }).toEqual(
+          {
+            cell: name(c),
+            write: false,
+          },
+        );
+    }
+    // the Run target's table is written nowhere
+    expect({ runRow: /Row\.(Insert|Modify)\(/.test(text) }).toEqual({ runRow: false });
+  };
+  test("no Commit or DeleteAll, no write in a TryFunction or beside a used Codeunit.Run, ClearLastError first", () => {
+    checkRules(f);
+  });
+
+  test("planted copy: a Commit, a DeleteAll, a write in a try, a write beside a Run and a missing ClearLastError are each caught", () => {
+    expect(() => checkRules(structuredClone(f))).not.toThrow();
+    const commit = mutable523(f);
+    commit.support = commit.support.replace("Big.Val := 'fu';", "Big.Val := 'fu'; Commit();");
+    expect(() => checkRules(commit as unknown as Family)).toThrow();
+    const del = mutable523(f);
+    del.support = del.support.replace("Out.Modify();", "Out.DeleteAll();");
+    expect(() => checkRules(del as unknown as Family)).toThrow();
+    const tryWrite = mutable523(f);
+    tryWrite.support = tryWrite.support.replace(
+      "    procedure TryNothing()\n    begin\n",
+      "    procedure TryNothing()\n    begin\n        Fill(1, 1);\n",
+    );
+    expect(() => checkRules(tryWrite as unknown as Family)).toThrow();
+    const run = mutable523(f);
+    const at = f.cells.findIndex((c) => name(c) === "Count.CountInRun");
+    run.cells[at]?.setup?.push("Row.Insert();");
+    expect(() => checkRules(run as unknown as Family)).toThrow();
+    const noClear = mutable523(f);
+    noClear.cells[at]?.setup?.shift();
+    expect(() => checkRules(noClear as unknown as Family)).toThrow();
+  });
+
+  // R1263 item 2: Count and CountApprox side by side on a big and a small range of a table of the cells' own.
+  // Red: drop CountApprox or Count from the answer, insert fewer rows, or put both cells on one range.
+  test("Approx.Big inserts 2000 rows and Approx.Small 20, each in a range of its own, and both numbers are printed", () => {
+    const cell = (m: string): Cell => {
+      const c = f.cells.find((x) => name(x) === `Approx.${m}`);
+      if (c === undefined) throw new Error(`no cell ${m}`);
+      return c;
+    };
+    const ranges = [cell("Big"), cell("Small")].map((c) => {
+      const body = stmts523(c);
+      const [, k, n] = /H\.Fill\((\d+), (\d+)\);/.exec(body) ?? [];
+      expect(body).toContain(`Big.SetRange("Key", ${k}, ${Number(k) + 9999});`);
+      expect(c.call).toContain("Big.Count()");
+      expect(c.call).toContain("Big.CountApprox()");
+      return [Number(k), Number(n)];
+    });
+    expect(ranges.map((r) => r[1])).toEqual([2000, 20]);
+    expect(new Set(ranges.map((r) => r[0])).size).toBe(2);
+    expect(f.support).toContain("for I := 0 to N - 1 do begin");
+  });
+
+  // The answers hold numbers and booleans only through format 9 (Dump and the helper included).
+  // Red: a `Format(x)` without `, 0, 9`; an added or dropped Format.
+  const check = (g: Family): void => check523Formats(g, 11, 23);
+  test("every Format is Format(x, 0, 9) and the Format counts are exact", () => {
+    check(f);
+  });
+
+  test("planted copy: a Format without `, 0, 9` and an extra Format are each caught", () => {
+    expect(() => check(structuredClone(f))).not.toThrow();
+    const plain = mutable523(f);
+    plain.support = plain.support.replace("Format(Out.A, 0, 9)", "Format(Out.A)");
+    expect(() => check(plain as unknown as Family)).toThrow();
+    const extra = mutable523(f);
+    const c0 = extra.cells[0];
+    if (!c0) throw new Error("no cell 0");
+    c0.call += " Error('V:[%1]', Format(1, 0, 9));";
+    expect(() => check(extra as unknown as Family)).toThrow();
+  });
+
+  // Red: the contract's shapes are all present (a feature a cell is there to measure).
+  test("the contract's shapes are all present", () => {
+    const text = al();
+    for (const p of [
+      "[ErrorBehavior(ErrorBehavior::Collect)]",
+      "Errs := GetCollectedErrors(true);",
+      "EI.Collectible(true);",
+      "EI.TableId(51000);",
+      "EI.FieldNo(2);",
+      "EI.RecordId(Row.RecordId);",
+      "EI.DetailedMessage('fu detail');",
+      "Ok := TryRaiseCollectible();",
+      "Ok := TryRaisePlain();",
+      'R := Codeunit.Run(Codeunit::"FU Run Collect", Row);',
+      "Inner := NestedInner(Mode <> 2);",
+      "SqlJoinType = InnerJoin;",
+      "SqlJoinType = LeftOuterJoin;",
+      "SqlJoinType = RightOuterJoin;",
+      "SqlJoinType = FullOuterJoin;",
+      "Big.CountApprox()",
+    ])
+      expect({
+        p,
+        has:
+          text.includes(p) || stmts523({ call: f.cells.map((c) => c.call).join("\n") }).includes(p),
+      }).toEqual({ p, has: true });
+    // CountApprox may differ from Count by design on BC: the family's comment says so, and no cell asserts they are equal
+    expect(readFileSync(join(import.meta.dir, "refusal-family.ts"), "utf8")).toContain(
+      "CountApprox may legitimately differ from Count by design on BC",
+    );
   });
 });

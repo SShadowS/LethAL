@@ -16517,6 +16517,501 @@ ${tfCu("TF Fail")}
   cells: TF_CELLS,
 };
 
+/**
+ * PR-548: followups-1130, three open follow-ups as one per-cell BC differential (spec
+ * docs/superpowers/specs/2026-11-30-pr548-rerun-and-followups.md, part 2). Invented AL.
+ * - R1236: the six Collect-scope cells that stopped early in errors-temp-2. Each helper below reads the PAYLOAD inside its
+ *   `ErrorBehavior::Collect` procedure, stores it in a local text, CLEARS the collected errors with `GetCollectedErrors(true)`
+ *   BEFORE the scope ends (so nothing is pending and the scope raises nothing), and returns the text. The test then reports it
+ *   through `Error('V:[...]')`. Groups: Count (the count; through Codeunit.Run), Info (Title and DetailedMessage; RecordId,
+ *   TableId and FieldNo, both read back through GetCollectedErrors), Nested (nested scopes) and Try (a collectible error in a
+ *   TryFunction in a scope). Each has contrast partners that raise less, or nothing.
+ * - R1260: a query per join type (Inner, LeftOuter, RightOuter, FullOuter) over two tables where BOTH sides have rows with no
+ *   match, with NO DataItemTableFilter and no range on either data item: an earlier query family showed that a filter on the
+ *   outer-joined data item acts as a WHERE. Each cell seeds its own rows (the tests roll back, and no other cell writes these
+ *   tables) and reads every row the query gives; the rows go into a temporary table keyed by (head, line) and are printed in
+ *   that key's order, so no answer depends on the order the query returns rows in. Inner is the control: the four row sets
+ *   must differ, and each pair against Inner is a contrast pair.
+ * - R1263 item 2: CountApprox against Count on a table with 2000 inserted rows in the cell's own key range, and the same on 20
+ *   rows. CountApprox may legitimately differ from Count by design on BC (it is an estimate): the two numbers are printed side
+ *   by side and no cell expects them to be equal.
+ * Rules kept: ClearLastError first in every cell; no write inside a TryFunction; no Codeunit.Run whose result is used while a
+ * write is open (the Run cells write nothing); no answer depends on an order BC does not define; booleans and numbers go through
+ * Format(x, 0, 9); the answers hold no culture data; a cell that writes keeps a key range of its own (`fuKey` for the join
+ * rows, `fuBig` for the CountApprox table); no Commit, so the family leaves nothing behind and runs once per install. Cell i
+ * is codeunit BASE_ID + 1 + i; the tables are 51000-51004, the queries 51000-51003; the helper and one Run target follow the
+ * last cell (`extraIds`).
+ */
+let fuNext = 0;
+/** A fresh key range of 100 for one join cell (its seed uses K+1 .. K+91). */
+const fuKey = (): number => {
+  fuNext += 1;
+  return 1000 + fuNext * 100;
+};
+let fuBigNext = 0;
+/** A fresh key range of 10000 for one CountApprox cell. */
+const fuBig = (): number => {
+  fuBigNext += 1;
+  return fuBigNext * 10000;
+};
+const FU_VARS = [
+  'H: Codeunit "FU Helper";',
+  'Row: Record "FU Row";',
+  'Big: Record "FU Big";',
+  'Out: Record "FU Out" temporary;',
+  "R: Boolean;",
+  "N: Integer;",
+];
+const fu = (
+  type: string,
+  method: string,
+  setup: string[],
+  expr: string,
+  vars: string[] = [],
+): Cell => ({
+  type,
+  method,
+  state: "fu",
+  vars: [...FU_VARS, ...vars],
+  setup: ["ClearLastError();", ...setup],
+  call: `Error('V:[%1]', ${expr});`,
+});
+const FU_JOINS = ["Inner", "LeftOuter", "RightOuter", "FullOuter"] as const;
+/** The four join queries, 51000 on: Head with its Line, `SqlJoinType` on the line data item, nothing filtered. */
+const fuQueries = (): string =>
+  FU_JOINS.map(
+    (t, i) => `query ${51000 + i} "FU Join ${t}"
+{
+    QueryType = Normal;
+
+    elements
+    {
+        dataitem(H; "FU Head")
+        {
+            column(HK; "Key") { }
+            dataitem(L; "FU Line")
+            {
+                DataItemLink = HeadKey = H."Key";
+                SqlJoinType = ${t}Join;
+                column(LK; LineKey) { }
+            }
+        }
+    }
+}
+`,
+  ).join("\n");
+const FU_CELLS: readonly Cell[] = (() => {
+  const cells: Cell[] = [];
+  const add = (c: Cell): void => {
+    cells.push(c);
+  };
+  // --- R1236 item 2: how many errors a Collect scope holds, read before the clear (a Run target is the second form) ---
+  for (const [method, n] of [
+    ["KeepGoingCount", 1],
+    ["KeepGoingTwo", 2],
+    ["KeepGoingNone", 0],
+  ] as const)
+    add(fu("Count", method, [], `H.CollectN(${n})`));
+  for (const [method, n] of [
+    ["CountInRun", 1],
+    ["CountInRunTwo", 2],
+    ["CountInRunNone", 0],
+  ] as const)
+    add(
+      fu(
+        "Count",
+        method,
+        [
+          "Row.Init();",
+          `Row."Key" := ${n};`,
+          'R := Codeunit.Run(Codeunit::"FU Run Collect", Row);',
+        ],
+        "Format(R, 0, 9) + '|' + Row.Val",
+      ),
+    );
+  // --- R1236 item 5: Title, DetailedMessage and the references of a collected error, read back through the list ---
+  for (const [method, mode] of [
+    ["TitleDetail", 1],
+    ["TitleOnly", 2],
+    ["MessageOnly", 3],
+  ] as const)
+    add(fu("Info", method, [], `H.TitleDetail(${mode})`));
+  for (const [method, mode] of [
+    ["RefsSet", 1],
+    ["RefsNone", 2],
+  ] as const)
+    add(fu("Info", method, [], `H.Refs(${mode})`));
+  // --- R1236 item 6: nested scopes, and a collectible error in a try in a scope ---
+  for (const [method, mode] of [
+    ["InnerRaises", 1],
+    ["InnerQuiet", 2],
+    ["OuterClearsFirst", 3],
+  ] as const)
+    add(fu("Nested", method, [], `H.Nested(${mode})`));
+  for (const [method, mode] of [
+    ["CollectibleInTry", 1],
+    ["OkInTry", 2],
+    ["PlainInTry", 3],
+  ] as const)
+    add(fu("Try", method, [], `H.TryInScope(${mode})`));
+  // --- R1260: each join type over rows that match, rows with no line and lines with no head ---
+  for (const t of FU_JOINS) {
+    const k = fuKey();
+    add(
+      fu(
+        "Join",
+        t,
+        [
+          `H.Seed(${k});`,
+          "Q.Open();",
+          `while Q.Read() do begin N += 1; H.Add(Out, Q.HK, Q.LK, ${k}); end;`,
+          "Q.Close();",
+        ],
+        "Format(N, 0, 9) + '|' + H.Dump(Out)",
+        [`Q: Query "FU Join ${t}";`],
+      ),
+    );
+  }
+  // --- R1263 item 2: Count and CountApprox side by side, on 2000 rows and on 20 ---
+  // only the Count half is an exact comparison; CountApprox is recorded as data
+  for (const [method, n] of [
+    ["Big", 2000],
+    ["Small", 20],
+  ] as const) {
+    const k = fuBig();
+    add(
+      fu(
+        "Approx",
+        method,
+        [`H.Fill(${k}, ${n});`, `Big.SetRange("Key", ${k}, ${k + 9999});`],
+        "Format(Big.Count(), 0, 9) + '|' + Format(Big.CountApprox(), 0, 9)",
+      ),
+    );
+  }
+  return cells;
+})();
+const FU_HELPER = 51000 + 1 + FU_CELLS.length;
+export const FOLLOWUPS_1130: Family = {
+  name: "followups-1130",
+  issue: "",
+  known: [],
+  testPermissions: "Disabled",
+  extraIds: 2,
+  contrast: [
+    ["Count.KeepGoingCount", "Count.KeepGoingTwo"],
+    ["Count.KeepGoingCount", "Count.KeepGoingNone"],
+    ["Count.CountInRun", "Count.CountInRunTwo"],
+    ["Count.CountInRun", "Count.CountInRunNone"],
+    ["Info.TitleDetail", "Info.TitleOnly"],
+    ["Info.TitleOnly", "Info.MessageOnly"],
+    ["Info.RefsSet", "Info.RefsNone"],
+    ["Nested.InnerRaises", "Nested.InnerQuiet"],
+    ["Nested.InnerRaises", "Nested.OuterClearsFirst"],
+    ["Try.CollectibleInTry", "Try.OkInTry"],
+    ["Try.CollectibleInTry", "Try.PlainInTry"],
+    ["Join.Inner", "Join.LeftOuter"],
+    ["Join.Inner", "Join.RightOuter"],
+    ["Join.Inner", "Join.FullOuter"],
+    ["Join.LeftOuter", "Join.RightOuter"],
+    ["Approx.Big", "Approx.Small"],
+  ],
+  support: `table 51000 "FU Head"
+{
+    fields
+    {
+        field(1; "Key"; Integer) { }
+        field(2; Name; Text[30]) { }
+    }
+    keys { key(PK; "Key") { Clustered = true; } }
+}
+
+table 51001 "FU Line"
+{
+    fields
+    {
+        field(1; LineKey; Integer) { }
+        field(2; HeadKey; Integer) { }
+    }
+    keys
+    {
+        key(PK; LineKey) { Clustered = true; }
+        key(ByHead; HeadKey) { }
+    }
+}
+
+table 51002 "FU Big"
+{
+    fields
+    {
+        field(1; "Key"; Integer) { }
+        field(2; Val; Text[30]) { }
+    }
+    keys { key(PK; "Key") { Clustered = true; } }
+}
+
+table 51003 "FU Row"
+{
+    fields
+    {
+        field(1; "Key"; Integer) { }
+        field(2; Val; Text[30]) { }
+    }
+    keys { key(PK; "Key") { Clustered = true; } }
+}
+
+table 51004 "FU Out"
+{
+    fields
+    {
+        field(1; A; Integer) { }
+        field(2; B; Integer) { }
+    }
+    keys { key(PK; A, B) { Clustered = true; } }
+}
+
+${fuQueries()}
+codeunit ${FU_HELPER} "FU Helper"
+{
+    // heads K+1 and K+2 have lines, K+3 and K+4 have none; lines K+31 and K+32 name heads that do not exist
+    procedure Seed(K: Integer)
+    begin
+        Hd(K + 1);
+        Hd(K + 2);
+        Hd(K + 3);
+        Hd(K + 4);
+        Ln(K + 11, K + 1);
+        Ln(K + 12, K + 1);
+        Ln(K + 21, K + 2);
+        Ln(K + 31, K + 90);
+        Ln(K + 32, K + 91);
+    end;
+
+    local procedure Hd(K: Integer)
+    var
+        Head: Record "FU Head";
+    begin
+        Head.Init();
+        Head."Key" := K;
+        Head.Name := 'fu';
+        Head.Insert();
+    end;
+
+    local procedure Ln(K: Integer; HeadKey: Integer)
+    var
+        Line: Record "FU Line";
+    begin
+        Line.Init();
+        Line.LineKey := K;
+        Line.HeadKey := HeadKey;
+        Line.Insert();
+    end;
+
+    // a null side reads as 0; the others are printed relative to the seed
+    procedure Add(var Out: Record "FU Out" temporary; HK: Integer; LK: Integer; K: Integer)
+    begin
+        Out.Init();
+        // Init leaves primary-key fields as they were: a null side must be reset by hand, or it keeps the previous row's value
+        Out.A := 0;
+        Out.B := 0;
+        if HK <> 0 then
+            Out.A := HK - K;
+        if LK <> 0 then
+            Out.B := LK - K;
+        if not Out.Insert() then
+            Out.Modify();
+    end;
+
+    procedure Dump(var Out: Record "FU Out" temporary): Text
+    var
+        T: Text;
+    begin
+        if Out.FindSet() then
+            repeat
+                T += Format(Out.A, 0, 9) + ':' + Format(Out.B, 0, 9) + ';';
+            until Out.Next() = 0;
+        exit(T);
+    end;
+
+    procedure Fill(K: Integer; N: Integer)
+    var
+        Big: Record "FU Big";
+        I: Integer;
+    begin
+        for I := 0 to N - 1 do begin
+            Big.Init();
+            Big."Key" := K + I;
+            Big.Val := 'fu';
+            Big.Insert();
+        end;
+    end;
+
+    [TryFunction]
+    procedure TryRaiseCollectible()
+    var
+        EI: ErrorInfo;
+    begin
+        EI.Collectible(true);
+        EI.Message('fu try collectible');
+        Error(EI);
+    end;
+
+    [TryFunction]
+    procedure TryRaisePlain()
+    begin
+        Error('fu try plain');
+    end;
+
+    [TryFunction]
+    procedure TryNothing()
+    begin
+    end;
+
+    // N collectible errors; the count before the clear, then 'reached', then the count after it
+    [ErrorBehavior(ErrorBehavior::Collect)]
+    procedure CollectN(N: Integer): Text
+    var
+        EI: ErrorInfo;
+        Errs: List of [ErrorInfo];
+        I: Integer;
+        T: Text;
+    begin
+        for I := 1 to N do begin
+            EI.Collectible(true);
+            EI.Message('fu e');
+            Error(EI);
+        end;
+        T := Format(GetCollectedErrors().Count(), 0, 9) + '|reached';
+        Errs := GetCollectedErrors(true);
+        exit(T + '|' + Format(GetCollectedErrors().Count(), 0, 9));
+    end;
+
+    // Mode 1: Title and DetailedMessage set; 2: Title only; 3: neither
+    [ErrorBehavior(ErrorBehavior::Collect)]
+    procedure TitleDetail(Mode: Integer): Text
+    var
+        EI: ErrorInfo;
+        E: ErrorInfo;
+        Errs: List of [ErrorInfo];
+        T: Text;
+    begin
+        EI.Collectible(true);
+        EI.Message('fu body');
+        if Mode <= 2 then
+            EI.Title('fu title');
+        if Mode = 1 then
+            EI.DetailedMessage('fu detail');
+        Error(EI);
+        Errs := GetCollectedErrors();
+        E := Errs.Get(1);
+        T := Format(Errs.Count(), 0, 9) + '|' + E.Message + '|' + E.Title + '|' + E.DetailedMessage;
+        Errs := GetCollectedErrors(true);
+        exit(T);
+    end;
+
+    // Mode 1: TableId (of FU Head), FieldNo and RecordId (of a FU Row) set, so the answer shows whether TableId is derived from the
+    // RecordId; 2: none of them
+    [ErrorBehavior(ErrorBehavior::Collect)]
+    procedure Refs(Mode: Integer): Text
+    var
+        EI: ErrorInfo;
+        E: ErrorInfo;
+        Row: Record "FU Row";
+        Errs: List of [ErrorInfo];
+        T: Text;
+    begin
+        Row."Key" := 5;
+        EI.Collectible(true);
+        EI.Message('fu refs');
+        if Mode = 1 then begin
+            EI.TableId(51000);
+            EI.FieldNo(2);
+            EI.RecordId(Row.RecordId);
+        end;
+        Error(EI);
+        Errs := GetCollectedErrors();
+        E := Errs.Get(1);
+        T := Format(E.TableId, 0, 9) + '|' + Format(E.FieldNo, 0, 9) + '|' + Format(E.RecordId.TableNo, 0, 9);
+        Errs := GetCollectedErrors(true);
+        exit(T);
+    end;
+
+    // the outer scope raises one error and calls the inner scope; the answer is what the inner saw, then what the outer saw after
+    // it returned. Mode 1: the inner raises one too; 2: the inner raises none; 3: the outer clears first, then the inner raises
+    [ErrorBehavior(ErrorBehavior::Collect)]
+    procedure Nested(Mode: Integer): Text
+    var
+        EI: ErrorInfo;
+        Errs: List of [ErrorInfo];
+        Inner: Text;
+        Outer: Text;
+    begin
+        EI.Collectible(true);
+        EI.Message('fu outer');
+        Error(EI);
+        if Mode = 3 then
+            Errs := GetCollectedErrors(true);
+        Inner := NestedInner(Mode <> 2);
+        Outer := Format(GetCollectedErrors().Count(), 0, 9);
+        Errs := GetCollectedErrors(true);
+        exit(Inner + '|' + Outer);
+    end;
+
+    [ErrorBehavior(ErrorBehavior::Collect)]
+    procedure NestedInner(Raise: Boolean): Text
+    var
+        EI: ErrorInfo;
+        Errs: List of [ErrorInfo];
+        T: Text;
+    begin
+        if Raise then begin
+            EI.Collectible(true);
+            EI.Message('fu inner');
+            Error(EI);
+        end;
+        T := Format(GetCollectedErrors().Count(), 0, 9);
+        Errs := GetCollectedErrors(true);
+        exit(T);
+    end;
+
+    // Mode 1: a collectible error in a try; 2: a try that raises nothing; 3: a plain error in a try
+    [ErrorBehavior(ErrorBehavior::Collect)]
+    procedure TryInScope(Mode: Integer): Text
+    var
+        Errs: List of [ErrorInfo];
+        Ok: Boolean;
+        T: Text;
+    begin
+        ClearLastError();
+        case Mode of
+            1:
+                Ok := TryRaiseCollectible();
+            2:
+                Ok := TryNothing();
+            3:
+                Ok := TryRaisePlain();
+        end;
+        T := Format(Ok, 0, 9) + '|' + Format(GetCollectedErrors().Count(), 0, 9) + '|' + GetLastErrorText();
+        Errs := GetCollectedErrors(true);
+        exit(T);
+    end;
+}
+
+codeunit ${FU_HELPER + 1} "FU Run Collect"
+{
+    TableNo = "FU Row";
+
+    trigger OnRun()
+    var
+        H: Codeunit "FU Helper";
+    begin
+        Rec.Val := CopyStr(H.CollectN(Rec."Key"), 1, 30);
+    end;
+}
+`,
+  handles: {},
+  cells: FU_CELLS,
+};
+
 export const FAMILIES: Readonly<Record<string, Family>> = {
   [UNTOUCHED_HANDLE.name]: UNTOUCHED_HANDLE,
   [DOTNET_NO_OBJECT.name]: DOTNET_NO_OBJECT,
@@ -16595,6 +17090,8 @@ export const FAMILIES: Readonly<Record<string, Family>> = {
   [TEST_FRAMEWORK.name]: TEST_FRAMEWORK,
   // PR-533: appended (BC-check number 42): c6's three mutant-phase keep families, for leg C's keep apps
   [C6_REFUSALS.name]: C6_REFUSALS,
+  // PR-548: appended (BC-check number 43): the open Collect-scope, join and CountApprox follow-ups, for a per-cell BC differential
+  [FOLLOWUPS_1130.name]: FOLLOWUPS_1130,
 };
 
 /** The first codeunit id; cell i is `BASE + 1 + i`. */
