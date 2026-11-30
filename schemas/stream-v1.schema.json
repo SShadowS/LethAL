@@ -246,6 +246,30 @@
             }
           }
         },
+        "hybrid": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "inputPath",
+            "inputSha256",
+            "audit",
+            "seed"
+          ],
+          "properties": {
+            "inputPath": {
+              "type": "string"
+            },
+            "inputSha256": {
+              "type": "string"
+            },
+            "audit": {
+              "type": "number"
+            },
+            "seed": {
+              "type": "string"
+            }
+          }
+        },
         "testsOnly": {
           "type": "array",
           "items": {
@@ -614,6 +638,18 @@
         },
         "sourceSha256": {
           "type": "string"
+        },
+        "testSourceSha256": {
+          "type": "string"
+        },
+        "v3Settings": {
+          "type": "object",
+          "additionalProperties": {
+            "type": [
+              "string",
+              "boolean"
+            ]
+          }
         },
         "numberingDigest": {
           "type": "string"
@@ -1385,6 +1421,124 @@
                   }
                 }
               }
+            }
+          }
+        },
+        "seq": {
+          "type": "number"
+        },
+        "atMs": {
+          "type": "number"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "batchIndex",
+        "tests",
+        "decisions",
+        "seq"
+      ],
+      "properties": {
+        "type": {
+          "const": "hybrid-batch-gated"
+        },
+        "batchIndex": {
+          "type": "number"
+        },
+        "tests": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "decisions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "key",
+              "mutantId",
+              "source",
+              "reason",
+              "cBc"
+            ],
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "mutantId": {
+                "type": "string"
+              },
+              "source": {
+                "type": "string",
+                "enum": [
+                  "bc",
+                  "bc-baseline",
+                  "v3-gated"
+                ]
+              },
+              "reason": {
+                "type": "string",
+                "enum": [
+                  "v3-verdict",
+                  "v3-path",
+                  "bc-no-coverage",
+                  "v3-red-test",
+                  "v3-did-not-run",
+                  "unconfirmable-kill",
+                  "kill-mechanism",
+                  "trusted"
+                ]
+              },
+              "cBc": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                }
+              },
+              "audited": {
+                "const": true
+              },
+              "v3OnlyKill": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "test",
+                  "resolved"
+                ],
+                "properties": {
+                  "test": {
+                    "type": "string"
+                  },
+                  "resolved": {
+                    "type": "boolean"
+                  }
+                }
+              },
+              "flaggedCovering": {
+                "type": "number"
+              }
+            }
+          }
+        },
+        "configuration": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "key",
+            "bcPlatformBuild"
+          ],
+          "properties": {
+            "key": {
+              "type": "string"
+            },
+            "bcPlatformBuild": {
+              "type": "string"
             }
           }
         },

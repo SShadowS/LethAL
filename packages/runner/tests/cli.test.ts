@@ -3589,7 +3589,25 @@ const INVOCATIONS: ReadonlyArray<{ readonly sub: string; readonly argv: readonly
       "v3.json",
     ],
   },
+  // PR-556: --hybrid-from needs --hybrid-audit, and --hybrid-seed is read only beside --hybrid-from.
+  {
+    sub: "run",
+    argv: [
+      "run",
+      "--project",
+      "P",
+      "--tests",
+      "T",
+      "--backend",
+      "bcdev",
+      "--hybrid-from",
+      "v3.json",
+      "--hybrid-audit",
+      "0",
+    ],
+  },
   { sub: "confirm-merge", argv: ["confirm-merge", "v3.json", "bc.json", "--out", "c.json"] },
+  { sub: "hybrid-merge", argv: ["hybrid-merge", "v3.json", "bc.json", "--out", "h.json"] }, // PR-556
   { sub: "init", argv: ["init", "--project", "P"] },
   { sub: "clear-quarantine", argv: ["clear-quarantine", "--server", "S", "--instance", "I"] },
   { sub: "clear-quarantine", argv: ["clear-quarantine", "--config", "C"] },
@@ -3683,6 +3701,7 @@ const VALUE: Readonly<Record<string, string>> = {
   format: "mutation-elements",
   "max-new-tests": "60",
   "confirm-sample": "5",
+  "hybrid-audit": "7", // PR-556
   // R1086: two environment variable NAMES.
   "credentials-env": "BC_USER,BC_PASSWORD",
   // R654: valid on every platform, so the dry-run invocation (no --backend) reads it everywhere.

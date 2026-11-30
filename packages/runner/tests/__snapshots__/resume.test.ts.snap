@@ -369,6 +369,7 @@ exports[`C02-04 characterization R192: the resumed run reuses batch 1's baseline
         "seq": 8,
         "siteCount": 6,
         "sourceSha256": "5219017dfb001d735b665480133474d62e0afc16f3805274e6f2c67fa8921535",
+        "testSourceSha256": "da7627d2c9a82e7e6e474e703528feb05e984536d2652b69b64d33984f51e1db",
         "totalFiles": 2,
         "twinSites": [],
         "type": "mutation-set-generated",

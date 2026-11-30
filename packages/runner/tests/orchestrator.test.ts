@@ -12,7 +12,7 @@ import {
 } from "node:fs";
 import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { gzipSync } from "node:zlib";
 import { swapAdditive } from "@lethal/builtin-tier1";
 import type { ALSyntaxNode, MutationSpec } from "@lethal/engine";
@@ -7252,6 +7252,8 @@ describe("runSession — Layer 5A deployment identity", () => {
     const real = baselineSnapshotModule.readTargetSource;
     let calls = 0;
     return spyOn(baselineSnapshotModule, "readTargetSource").mockImplementation(async (dir) => {
+      // PR-556: runSession also reads the TEST dir (`testSourceSha256`); only the target's reads are counted.
+      if (dir !== dirname(file)) return real(dir);
       calls += 1;
       if (calls !== failOnCall) return real(dir);
       return real(dir, async (p) => {

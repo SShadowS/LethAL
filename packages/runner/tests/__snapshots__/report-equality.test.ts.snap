@@ -18,6 +18,7 @@ exports[`buildReport output is stable across the event-stream refactor an event 
   "authoritative": true,
   "backend": "bcdev",
   "baselineGreen": false,
+  "baselinePassed": [],
   "baselineStopped": {
     "budgetMs": 120000,
     "tests": [
