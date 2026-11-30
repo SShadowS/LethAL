@@ -73,3 +73,13 @@ lethal-code, 2026-11-30, before any code. The read-only work and its scripts are
 - **DO** (lethal-bugs' adoption, not run here): on half B, replay time per segment falls from about 4.5 h to about
   0.5 h (27 prefixes x 2 live replays). Verdicts are identical to a run without the cache, which an A/B on one segment
   checks.
+
+## Amendment 1 (2026-11-30, during the build, before any gate): serve `unstable` only
+- **The finding:** `warm-prefix-unstable` is returned in two ways. One is when an EARLIER method of the replay FAILED
+  unmutated. The other is when an earlier method TIMED OUT in the replay (the replay's own watchdog, `confirmWarm`'s
+  timeout branch). A timeout is load-dependent, so that ending is not a stable property of the prefix.
+- **The change:** only `unstable` is ever served. It is returned only from a replay that ended by a FAILURE of the
+  killer itself, at its own position, which is R1278's case: all 364 failing replays on half B ended at the killer.
+  `warm-prefix-unstable` replays always run live, as today.
+- **The predictions are unchanged,** except that the unit test "a `warm-prefix-unstable` ending is never served" joins
+  the `confirmed` one.
