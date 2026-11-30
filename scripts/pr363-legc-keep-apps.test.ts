@@ -79,6 +79,8 @@ const FULL_APP_SHA256: Readonly<Record<string, string>> = {
   "test-framework": "b28a46d44debe4afef46775ba6602fef4739d501a503e2c142aa50479b5ed7e5",
   // PR-533: a new family (no earlier output to equal), pinned at its first emit
   "c6-refusals": "152b9d6a5e544e6887931e87690079a11aebf31c99c976340acb8bae199e65f3",
+  // PR-548: a new family (no earlier output to equal), pinned at its first emit; alc compiled it to 0 errors and 0 warnings on 2026-11-30
+  "followups-1130": "78dcfbbc7499959c8e06b54169e82aeae706633a5261b074bd93815636043237",
 };
 
 describe("PR-363: emitApp's subset option", () => {
