@@ -95,20 +95,44 @@ describe("PR-552: the warm-replay cache", () => {
     expect(cache.serve(KEY)).toBeUndefined();
   });
 
-  test("a differing note counts as a difference too", () => {
+  // Amendment 2. Red: compare the note's text (a varying value in the failure message would switch the cache off).
+  test("a note differing only in its text is the same answer: served, with the first replay's note, and no warning", () => {
     const { cache, emitted } = fresh();
     cache.record(KEY, UNSTABLE, 1000, "T2");
     cache.record(
       KEY,
       {
         ...UNSTABLE,
-        failureNote: `${UNSTABLE.kind === "error" ? UNSTABLE.failureNote : ""} — another text`,
+        failureNote: `${UNSTABLE.kind === "error" ? UNSTABLE.failureNote : ""} — document 1043`,
       },
       1000,
       "T2",
     );
+    expect(emitted).toHaveLength(0);
+    expect(cache.serve(KEY)).toEqual(UNSTABLE);
+  });
+
+  // Red: drop the permission-refused test from the comparison (a different answer would be served).
+  test("a different permission-refused test is a different answer", () => {
+    const { cache, emitted } = fresh();
+    cache.record(KEY, UNSTABLE, 1000, "T2");
+    cache.record(KEY, { ...UNSTABLE, permissionRefusedTest: "Suite.T9" }, 1000, "T2");
     expect(emitted).toHaveLength(1);
     expect(cache.serve(KEY)).toBeUndefined();
+  });
+
+  // Red: join the key with separators (a method name holding one could collide with another prefix).
+  test("method names holding separator characters do not collide", () => {
+    const a = warmReplayKey([{ ref: ref("A@1>50100:B"), budgetMs: 1 }], 60000, 5000);
+    const b = warmReplayKey(
+      [
+        { ref: ref("A"), budgetMs: 1 },
+        { ref: ref("B"), budgetMs: 1 },
+      ],
+      60000,
+      5000,
+    );
+    expect(a).not.toBe(b);
   });
 
   // Red: drop the summary, or emit it when nothing was served (a new warning code on every gate run).

@@ -40,19 +40,28 @@ export function warmReplayKey(
   requestCeilingMs: number,
   stopGraceMs: number,
 ): string {
-  const parts = prefix.map((m) => `${m.ref.codeunitId}:${m.ref.method}@${m.budgetMs}`);
-  return `${parts.join(">")}|ceiling ${requestCeilingMs}|grace ${stopGraceMs}`;
+  // JSON of the tuples: a quoted AL method name may hold any separator character, so a joined string could collide.
+  return JSON.stringify([
+    prefix.map((m) => [m.ref.codeunitId, m.ref.method, m.budgetMs]),
+    requestCeilingMs,
+    stopGraceMs,
+  ]);
 }
 
 const servable = (d: CachedWarmDecision): boolean =>
   d.kind === "error" && !d.transportError && SERVABLE_WARM_CAUSES.has(d.cause);
 
+/**
+ * The same ANSWER: the kind, the cause, the permission-refused test and the transport flag. Not the note's text
+ * (amendment 2): it quotes the replay's failure message, which can carry a varying value (a number series, a GUID, a
+ * time) while the answer is the same; comparing it would switch the cache off for nothing. A served decision carries
+ * the first live replay's note.
+ */
 const same = (a: CachedWarmDecision, b: CachedWarmDecision): boolean => {
   if (a.kind === "confirmed" || b.kind === "confirmed")
     return a.kind === "confirmed" && b.kind === "confirmed" && a.killPosition === b.killPosition;
   return (
     a.cause === b.cause &&
-    a.failureNote === b.failureNote &&
     a.permissionRefusedTest === b.permissionRefusedTest &&
     a.transportError === b.transportError
   );

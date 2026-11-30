@@ -1342,6 +1342,17 @@ describe("PR-538: a batch-only failure is re-run alone (R1273)", () => {
     expect(marked.length).toBeGreaterThan(2);
     expect(marked.every((m) => m.verdict === "survived")).toBe(true);
     expect(replays.n).toBe(2);
+    // A served replay still deactivates the mutant, as a live one does, before PR-538's alone run re-activates it: every
+    // marked mutant shows the same `M, null, M` pattern in the activation log, served (the third) or live (the first two).
+    const deactivatedThenBack = (code: string): number => {
+      let n = 0;
+      const a = b.activations;
+      for (let i = 1; i + 1 < a.length; i++)
+        if (a[i] === null && a[i - 1] === code && a[i + 1] === code) n++;
+      return n;
+    };
+    const counts = marked.map((m) => deactivatedThenBack(m.mutantCode));
+    expect(counts.every((c) => c === 1)).toBe(true);
   });
 
   // PR-552. Red: serve `confirmed` (a kill's confirmation must stay live for every mutant).

@@ -14237,7 +14237,7 @@ type WarmDecision =
 /**
  * PR-552 (R1278): the warm confirmation, through the batch's replay cache when one is given. A served decision is a
  * replay this batch already ran live, twice, with the same unmutated answer (`warm-replay-cache.ts`); only `unstable`
- * and `warm-prefix-unstable` endings are ever served. On a hit the mutant is still deactivated first, exactly as the
+ * endings are ever served (amendment 1). On a hit the mutant is still deactivated first, exactly as the
  * live replay does, so the walk's state after it is the same; only the `RunMutantMany` call is skipped.
  */
 async function confirmWarm(
