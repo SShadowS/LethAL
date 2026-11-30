@@ -284,6 +284,7 @@ import {
   ESTIMATE_NOT_A_BOUND,
   ESTIMATE_WARN_MS,
   TimeBudget,
+  V3_MUTANT_CHURN_CAP_CAUSE,
   codeunitTotals,
   cutWindows,
   estimateCovered,
@@ -5727,6 +5728,7 @@ function handNotify(backend: ExecutionBackend, emit: RunEmitter): () => void {
       ...(c.family !== undefined ? { family: c.family } : {}),
       ...(c.text !== undefined ? { text: c.text } : {}),
       ...(c.test !== undefined ? { test: c.test } : {}),
+      ...(c.mutantId !== undefined ? { mutantId: c.mutantId } : {}),
       ...(c.phase !== undefined ? { phase: c.phase } : {}),
     }),
   );
@@ -5776,7 +5778,7 @@ interface BatchScope {
     readonly owner: ExecutionBackend;
     readonly lanes: readonly ExecutionBackend[];
     /** PR-281: a lane finished a mutant (the daemon-churn guard counts from there). */
-    readonly onMutantFinished?: () => void;
+    readonly onMutantFinished?: (mutantId: string) => void;
   };
   readonly caps: BackendCapabilities;
   readonly safety: SessionSafety;
@@ -8369,7 +8371,8 @@ async function runSessionBody(
   const collectedEvents: RunEvent[] = [];
   // PR-250: the daemon-churn guard reads the stream LAST, so its warning follows the close that tripped it
   // in every subscriber; it stops through the budget (`timeBudget`, made below, before any daemon starts).
-  const churn = new DaemonChurnGuard();
+  // PR-545: a mutant that ended at its refusal-close cap does not reset it.
+  const churn = new DaemonChurnGuard((id) => cfg.backend.mutantChurnCapped?.(id) === true);
   const suspendWatch = createSuspendWatch();
   const onChurn: { stop?: (s: DaemonChurnStop) => void } = {};
   // R1227: the `seq` of the last `mutant-scored` event, where a degraded window starts in the stream.
@@ -10069,7 +10072,7 @@ async function runSessionBody(
             parallel: {
               owner: cfg.backend,
               lanes: v3Lanes,
-              onMutantFinished: () => churn.finished(), // PR-281
+              onMutantFinished: (id) => churn.finished(id), // PR-281
             },
           }
         : {}),
@@ -16347,9 +16350,17 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
         // the replaced one is only named, as any later held error is.
         const eligible = (s: WalkSnap): boolean =>
           withheldKillOf(s.verdict, s.cause, s.failureNote) !== undefined;
+        // PR-545 (amendments 1, 2): the order kept is a withheld-eligible error (PR-341), then the cap's row (it names
+        // the cause), then any other held error, whatever the walk order. The mutant stays an error; a real kill
+        // still ends the walk.
+        const isCap = (s: WalkSnap): boolean =>
+          s.failureNote?.startsWith(V3_MUTANT_CHURN_CAP_CAUSE) === true;
         const snap = snapNow();
         if (heldErr === undefined) heldErr = { test: name, snap };
-        else if (!eligible(heldErr.snap) && eligible(snap)) {
+        else if (
+          (eligible(snap) && !eligible(heldErr.snap)) ||
+          (isCap(snap) && !isCap(heldErr.snap) && !eligible(heldErr.snap))
+        ) {
           // The replaced error ran BEFORE the kept one: named as earlier, and the "after" list restarts here.
           notedErr.push(heldErr.test);
           earlierErr.push(heldErr.test);
@@ -16914,7 +16925,7 @@ async function runMutantsParallel(
     };
     readonly lanes: readonly ExecutionBackend[];
     /** PR-281: a lane finished a mutant (the daemon-churn guard counts from there). */
-    readonly onMutantFinished?: () => void;
+    readonly onMutantFinished?: (mutantId: string) => void;
   },
 ): Promise<void> {
   const { owner, lanes, onMutantFinished, ...rest } = args;

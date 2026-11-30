@@ -210,7 +210,7 @@ export class OrderedCommit {
     private readonly latch: Latch,
     private readonly workers: number,
     /** PR-281: called each time a lane finishes a mutant, before the record waits for its turn. */
-    private readonly onFinish?: () => void,
+    private readonly onFinish?: (code: string) => void,
   ) {
     this.codes = codes;
     for (const [i, c] of codes.entries()) this.index.set(c, i);
@@ -291,7 +291,7 @@ export class OrderedCommit {
 
   private finish(code: string, commit: () => void, stop: Error | undefined): void {
     const i = this.idx(code);
-    this.onFinish?.();
+    this.onFinish?.(code);
     // R962: after the memory guard's stop a lane's in-flight mutant still finishes; its result is
     // complete, so it waits with the others and `conclude()` records it, by the latch rule then.
     if (this.stoppedByGuard) {

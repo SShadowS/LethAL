@@ -853,6 +853,11 @@ export interface ExecutionBackend {
    */
   setNotify?(notify?: (code: string, message: string) => void): void;
   /**
+   * PR-545, OPTIONAL (al-runner-v3): true when `mutantId` ended at its live refusal-close cap, with no kill. The
+   * session's churn guard is not reset by such a finish.
+   */
+  mutantChurnCapped?(mutantId: string): boolean;
+  /**
    * R939, OPTIONAL: where the backend reports a serve daemon it closed before the session's end
    * (al-runner-v3 only). Installed and removed with `setNotify`; each call becomes a
    * `serve-daemon-closed` event. With no sink, closes are only counted (the close line).
@@ -866,6 +871,8 @@ export interface ExecutionBackend {
       /** R1009: a refusal's whole first line, and the refused row's test name. */
       readonly text?: string;
       readonly test?: string;
+      /** PR-545: the mutant a LIVE request ran; absent for any other close. */
+      readonly mutantId?: string;
       /** PR-100: the request kind in flight on the lane when it closed, else `idle`. */
       readonly phase?: "warmup" | "prefetch" | "live" | "baseline" | "idle";
     }) => void,
