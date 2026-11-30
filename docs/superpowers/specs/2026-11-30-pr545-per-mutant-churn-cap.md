@@ -57,3 +57,30 @@ PaymentPractices. It is approximate for y2, y3 and PERF-10b, but no mutant there
 ## Proof
 Red checks for each rule; VERIFY; the Opus review before the gates; the v3 gate on the final head; CI; the live
 ServiceDeclaration run.
+
+## Amendment 1 (2026-11-30, after the build review, before any gate)
+The review found no false-verdict path. Its should-fix items change the rule as follows.
+1. **A capped mutant's finish does NOT reset the session guard.** Without this, a run of mutants that are each capped at
+   9 live refusal closes (a live form of PERF-10b) would never trip the guard: each finish would reset it. With it, the
+   guard trips at the next mutant's first close after a capped one, unless a clean finish comes first.
+   - Re-replayed (`replay-cap.amend1.txt`): the same results. y2, y3, VAT and PaymentPractices never trip; PERF-10b trips
+     at 42 min; both ServiceDeclaration runs never trip (a clean finish follows each capped mutant); 0 verdict changes.
+2. **Attribution:** the count and the event's `mutantId` use the mutant ACTIVE on the lane (`lastActivated`), not the last
+   one sent. A live NONE (unmutated) request's close counts toward no mutant and carries no `mutantId`.
+3. **The exemption:** only a `fail` under the mutant exempts it from the cap. A timeout can end unstable or error, and its
+   closes count toward the guard anyway.
+4. **The guard's priority stands.** The guard counts every close on the lane since the last finish, the prefetch's
+   included. Closes already on the lane can make it trip before a mutant reaches 9. That is the safe direction (as
+   today), and the claim "one mutant can never trip the guard alone" holds only for a lane with no other closes since
+   the last finish.
+5. **The named cause:** the mutant's stored row carries the cap's cause. The cap's row replaces the held error, as
+   PR-341's rule does for an eligible error. Without this the walk would keep the first refusal's text, and the cause
+   would show only in the warning.
+6. **Tests added:**
+   - an orchestrator-walk test: a capped mutant ends `error`, never `survived`, and its stored note names the cap;
+   - a live NONE request after a mutant: no count, no `mutantId`;
+   - two lanes;
+   - a reset per session and per layout;
+   - a prior non-refusal close on the lane, then refusal closes: the guard trips first;
+   - a held timeout, then refusals: still counted;
+   - capped mutants back to back: the guard trips at the next close.
