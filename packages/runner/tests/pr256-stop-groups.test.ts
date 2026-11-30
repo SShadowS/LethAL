@@ -542,13 +542,18 @@ describe("PR-256 rule 7: the key, the fact, the fingerprint, the lending build",
   // 2026-11-24), so the flag is now ALLOWED on that build: a real change of what a run may do. The pin is therefore
   // the exact set of shipped records that allow it. A new record reading `matches` fails here until it is named, so
   // every build that allows the flag is added on purpose (fix-stopgroups-pin; that row's [skip ci] push ran no unit test).
+  // PR-542: main-652f16918 (gated 2026-11-30, `current` after e5176a9fd) reads `matches` too, so it allows the flag as
+  // e5176a9fd did: no new capability, the same one on the next build (pre-commitment 419604814).
   test("exactly the named shipped gate records allow the flag (`stop-groups` reads `matches`), and only `matches` allows it", () => {
     expect(gatedBuilds().length).toBeGreaterThan(0);
     expect(
       gatedBuilds()
         .filter((g) => stopGroupsFor(g))
         .map((g) => g.version),
-    ).toEqual(["al-runner 3.0.0-alpha.15+edge.20261124 (e5176a9fd)"]);
+    ).toEqual([
+      "al-runner 3.0.0-alpha.15+edge.20261124 (e5176a9fd)",
+      "al-runner 3.0.0-alpha.16+main.20261130 (652f16918)",
+    ]);
     expect(stopGroupsFor(undefined)).toBe(false);
     expect(stopGroupsFor({ batchFacts: { "stop-groups": "diverged" } })).toBe(false);
     expect(stopGroupsFor({ batchFacts: { "stop-groups": "matches" } })).toBe(true);
