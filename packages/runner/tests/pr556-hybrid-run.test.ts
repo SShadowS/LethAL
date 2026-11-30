@@ -409,6 +409,21 @@ describe("PR-556: lethal hybrid-merge", () => {
     expect(code(() => merge(v3Text, extra))).toBe("hybrid-merge-unselected-key");
   });
 
+  test("build review S4: a drawn row BC did not measure (error) withholds the score; it is not agreement", async () => {
+    const { v3Text, bc } = await pair(() => ({ verdict: "survived", coveringTests: [T] }), 1000);
+    const errored = {
+      ...bc,
+      mutants: bc.mutants.map((m) => ({ ...m, verdict: "error" as const })),
+    };
+    const a = merge(v3Text, errored);
+    expect(a.audit.survived.drawn).toBeGreaterThan(0);
+    expect(a.audit.survived.measured).toBe(0);
+    expect(a.audit.failed).toBe(false);
+    expect(a.audit.incomplete).toBe(true);
+    expect(a.totals.score).toBeNull();
+    expect(merge(v3Text, bc).totals.score).toBe(0); // the same pair, measured: a score
+  });
+
   test("an audited v3 kill BC does not confirm fails the audit closed: no score, every trusted row flagged", async () => {
     // Every row a v3 kill by T with an assertion text; the stub BC passes every test, so each audited kill survives.
     const { v3Text, bc } = await pair(
