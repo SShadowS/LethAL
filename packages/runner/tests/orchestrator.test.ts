@@ -19709,7 +19709,9 @@ describe("R206: the warm confirmation and the session guard", () => {
     seq.store.close();
   });
 
-  test("a prefix method failing in the replay is warm-prefix-unstable naming THAT method; the killer failing is unstable with the warm wording and no R59 note", async () => {
+  // PR-538 (flipped on purpose, R1273): the killer failing in the replay is a batch-only failure, now re-run alone and
+  // decided there (here it passes alone under the mutant: the injected failure was batch-only, so survived, marked).
+  test("a prefix method failing in the replay is warm-prefix-unstable naming THAT method; the killer failing is re-run alone (PR-538), with no R59 note", async () => {
     const prefix = makeBackend();
     prefix.manyOverride = (call, _opts, composed) => {
       if (call !== 0 || composed.kind !== "verdicts") return composed;
@@ -19744,10 +19746,11 @@ describe("R206: the warm confirmation and the session guard", () => {
     };
     const b = await session(killer);
     const kb = m1(b);
-    expect(kb?.verdict).toBe("error");
-    expect(kb?.cause).toBe("unstable");
-    expect(kb?.failureNote).toContain("fails unmutated at position 2 of the replay");
-    expect(b.report.counts.unstable).toBe(1);
+    expect(kb?.verdict).toBe("survived");
+    expect(kb?.cause).toBeUndefined();
+    expect(kb?.killingTest).toBeUndefined();
+    expect(kb?.aloneRecheck?.tests).toHaveLength(1);
+    expect(b.report.counts.unstable).toBe(0);
     expect(b.report.runnerDisagreement).toBeUndefined();
     b.store.close();
   });
