@@ -56,6 +56,12 @@ count must equal the number of sites it claims. An unclaimed site, or a count th
 | packages/runner/src/confirm.ts | measuredBy: "bcdev" | 1 | unreachable | a confirmation row's label |
 | packages/runner/src/confirm.ts | m.measuredBy === "bcdev" | 2 | unreachable | a confirmation row's label |
 | packages/runner/src/confirm.ts | m.measuredBy === "al-runner-v3" | 1 | unreachable | a confirmation row's label |
+| packages/runner/src/hybrid-gate.ts | f.bc.backend !== "bcdev" | 1 | refuse:HybridBackendNotBcdevError | a client run is not the BC side of --hybrid-from (PR-556) |
+| packages/runner/src/hybrid-gate.ts | f.v3.backend !== "al-runner-v3" | 1 | refuse:HybridInputNotV3Error | a client report is not a --hybrid-from input |
+| packages/runner/src/hybrid-merge.ts | bc.backend !== "bcdev" | 1 | refuse:HybridMergeError | a client report is not the BC side of a hybrid merge |
+| packages/runner/src/orchestrator.ts | cfg.hybrid !== undefined && !isBcdev(caps.kind) | 1 | refuse:HybridBackendNotBcdevError | --hybrid-from needs headless bcdev (PR-556) |
+| packages/runner/src/orchestrator.ts | caps.kind === "al-runner-v3" // PR-556 v3Settings | 1 | unreachable | v3Settings is recorded for a v3 run only; a client run has none |
+| packages/runner/src/cli.ts | throw new HybridBackendNotBcdevError(backendArg) | 1 | refuse:HybridBackendNotBcdevError | --hybrid-from needs headless bcdev (PR-556) |
 | packages/runner/src/doctor.ts | runCheck("al-runner-v3" | 1 | unreachable | the v3 check |
 | packages/runner/src/doctor.ts | name: "al-runner-v3" | 1 | unreachable | the v3 check |
 | packages/runner/src/events.ts | BackendKind, | 1 | same-as-bcdev | import |

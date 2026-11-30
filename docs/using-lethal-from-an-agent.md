@@ -310,7 +310,7 @@ has the complete set.
 | `--tests` | `run`, `doctor`, `verify` |
 | `--config` | `run`, `clear-quarantine`, `clear-ceiling`, `force-reset-lease`, `doctor`, `verify` |
 | `--db` | `run`, `clear-ceiling`, `verify` |
-| `--out` | `run`, `init`, `export`, `confirm-merge` |
+| `--out` | `run`, `init`, `export`, `confirm-merge`, `hybrid-merge` |
 | `--credentials-env` | `init` |
 | `--progress-out` | `run` |
 | `--json` | `doctor`, `campaign` |

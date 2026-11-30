@@ -74,6 +74,13 @@ const CLASSIFIED: Readonly<Record<string, Readonly<Record<string, string>>>> = {
     'if (m.measuredBy === "bcdev" && isKill(m.finalVerdict) && m.v3Verdict !== m.finalVerdict) {':
       "confirmation-field",
   },
+  // PR-556 (R1279): the hybrid run reads a v3 report and runs on bcdev only; the merge's BC side is bcdev only.
+  "hybrid-gate.ts": {
+    'if (f.bc.backend !== "bcdev") throw new HybridBackendNotBcdevError(f.bc.backend);': "bcdev",
+    'if (f.v3.backend !== "al-runner-v3") throw new HybridInputNotV3Error(f.v3.backend);': "v3",
+    'if (v3Mode !== "al-runner") throw new HybridCoverageModeError("v3", v3Mode);': "coverage-mode",
+  },
+  "hybrid-merge.ts": { 'if (bc.backend !== "bcdev") {': "bcdev" },
   // PR-381, PR-387: the not-run field and caveat exist on al-runner-v3 and bcdev reports; each read names
   // the backend(s) explicitly ("not recorded" for both; bcdev's own sentence and its omitted hint).
   "explain.ts": {
@@ -89,6 +96,7 @@ const CLASSIFIED: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   "orchestrator.ts": {
     // PR-479: the collapse is gone; v3 is named, and every other kind keeps its own name.
     'caps.kind === "al-runner-v3"': "v3",
+    'caps.kind === "al-runner-v3" // PR-556 v3Settings: recorded for a v3 run only': "v3",
     'if (caps.kind === "al-runner-v3" && workers > 1) {': "v3",
     'if (kind !== "al-runner-v3") return undefined;': "v3",
     // PR-303: `LETHAL_V3_REACH_PRUNE=on` is refused by name on any backend but v3.

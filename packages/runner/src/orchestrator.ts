@@ -9200,7 +9200,7 @@ async function runSessionBody(
   // of what can move a v3 verdict), recorded on the report so a hybrid run can prove its configuration. A key is
   // present only when on, as in the fingerprint; the record's presence says the settings were recorded.
   const v3Settings: Readonly<Record<string, string | boolean>> | undefined =
-    caps.kind === "al-runner-v3"
+    caps.kind === "al-runner-v3" // PR-556 v3Settings: recorded for a v3 run only
       ? {
           ...(fingerprintBase.isolateTests === true ? { isolateTests: true } : {}),
           ...(fingerprintBase.noClient === true ? { noClient: true } : {}),
