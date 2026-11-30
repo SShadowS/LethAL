@@ -32,6 +32,7 @@ import type {
   V3RequestTimed,
 } from "./backend";
 import type { ConfirmGiven } from "./confirm";
+import type { HybridDecisionRecord, HybridGiven } from "./hybrid-run";
 import type { DependencyReportSourceRecord } from "./dependency-report-source";
 import type { HangRefusedFile, PreprocExcludedFile, RefusedExcludedFile } from "./excluded-sites";
 import type { HttpPolicySummary } from "./http-policy";
@@ -167,6 +168,8 @@ export type RunEventInput =
       /** PR-171: the `--confirm-from` narrowing this run was GIVEN. Present only when the flag was
        *  used. The site count it excluded is LEARNED and rides `mutation-set-generated.excludedByConfirm`. */
       readonly confirm?: ConfirmGiven;
+      /** PR-556 (R1279): the `--hybrid-from` run this was GIVEN. Present only when the flag was used. */
+      readonly hybrid?: HybridGiven;
       readonly testsOnly?: readonly string[];
       readonly stopHungSessions?: boolean;
     }
@@ -252,6 +255,11 @@ export type RunEventInput =
       /** R274: `hashSourceSnapshot` over the snapshot generation parsed. Optional on the wire so
        *  an older stream still folds; the producer always writes it. */
       readonly sourceSha256?: string;
+      /** PR-556 (R1279): `hashSourceSnapshot` over the TEST project's source (no symbols). Absent when it could not
+       *  be read, and on an older stream. */
+      readonly testSourceSha256?: string;
+      /** PR-556 (R1279): al-runner-v3 only, its verdict-moving settings (see `SessionReport.v3Settings`). */
+      readonly v3Settings?: Readonly<Record<string, string | boolean>>;
       /** R443: `numberingDigestOf` over this run's numbered entries. Optional on the wire so a
        *  stream from before R443 still folds; the producer always writes it, with the next two. */
       readonly numberingDigest?: string;
@@ -483,6 +491,18 @@ export type RunEventInput =
       readonly type: "baseline-isolation-chosen";
       readonly batchIndex: number;
       readonly codeunits: readonly IsolationChoiceRow[];
+    }
+  | {
+      /**
+       * PR-556 (R1279): a hybrid run's gate decisions for one batch, after its coverage split: one per mutant of the
+       * batch. A `v3-gated` mutant that is not `audited` is never recorded. `cBc` indexes `tests`, the v3 report's
+       * test table (the same table every batch). The first gated batch also carries the proven `configuration`.
+       */
+      readonly type: "hybrid-batch-gated";
+      readonly batchIndex: number;
+      readonly tests: readonly string[];
+      readonly decisions: readonly HybridDecisionRecord[];
+      readonly configuration?: { readonly key: string; readonly bcPlatformBuild: string };
     }
   | {
       /**

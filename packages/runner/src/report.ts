@@ -15,6 +15,7 @@ import {
 import { isBcServer, isBcdevClient } from "./backend";
 import type { BackendCapabilities, CoverageMode, StopEvidence, TestMethodRef } from "./backend";
 import type { ConfirmRecord } from "./confirm";
+import type { HybridRecord } from "./hybrid-run";
 import type { DependencyReportSourceRecord } from "./dependency-report-source";
 import {
   EQUIVALENCE_MARKS_FILENAME,
@@ -412,7 +413,8 @@ export const CAVEAT_INTERPRETATIONS: Record<Caveat, Interpretation> = {
   narrowed: {
     meaning:
       "The run was scoped by `--only` (or `--exclude`, or `--confirm-from`, which deploys only the " +
-      "mutants a v3 report selected: see `confirm`). `mutationScore` covers what was RUN, and a narrowed " +
+      "mutants a v3 report selected: see `confirm`; or `--hybrid-from`, whose report holds only the rows BC " +
+      "measured: see `hybrid`). `mutationScore` covers what was RUN, and a narrowed " +
       "run's score describes the chosen slice, not the project.",
     entailedNegative:
       "`only` selects which mutants run and cannot itself change a verdict — unlike " +
@@ -1935,6 +1937,13 @@ export interface SessionReport {
    */
   readonly confirm?: ConfirmRecord;
   /**
+   * PR-556 (R1279, `--hybrid-from`, EXPERIMENTAL): the hybrid gate's record. This report holds ONLY what BC measured;
+   * a mutant the gate trusted (and the audit did not draw) has no row here, so its score covers the BC rows only.
+   * `lethal hybrid-merge` joins it with the v3 report and recomputes every decision. Absent on every other run.
+   * Raises the `narrowed` caveat.
+   */
+  readonly hybrid?: HybridRecord;
+  /**
    * R45: the `--tests-only` narrowing, if any. Absent means the whole suite ran at baseline. See
    * `CAVEAT_INTERPRETATIONS["tests-narrowed"]` for what this means to a reader.
    *
@@ -2054,6 +2063,13 @@ export interface SessionReport {
    * reader says "not recorded in this report". Sorted qualified test names.
    */
   readonly notRunAtBaseline?: readonly string[];
+  /**
+   * PR-556 (R1279): the baseline tests that PASSED in every baseline batch they ran in, with a known R907 flag state
+   * (a pass R949 marks `baselineFlaggedUnknown` is left out). The hybrid gate's v3 red set is every test in scope
+   * minus these. Written on al-runner-v3 and bcdev reports; absent on an older report, which the gate refuses.
+   * Sorted qualified test names.
+   */
+  readonly baselinePassed?: readonly string[];
   /**
    * PR-381 (R1197): present when `notRunAtBaseline` is non-empty and the run has a `survived` or
    * `known-survivor` row (caveat `survivors-beside-unrun-tests`); see `notRunSurvivors`. An upper bound
@@ -2271,6 +2287,19 @@ export interface SessionReport {
    * render source on any difference. Absent on a report from before R274.
    */
   readonly sourceSha256?: string;
+  /**
+   * PR-556 (R1279): `hashSourceSnapshot` over the TEST project's source, the same way on every backend (unlike the
+   * published test app's identity), so a hybrid run can refuse a v3 report made from another test source. Absent when
+   * the test project could not be read, and on an older report: the hybrid gate refuses either.
+   */
+  readonly testSourceSha256?: string;
+  /**
+   * PR-556 (R1279): al-runner-v3 only. Every setting that can move a v3 verdict, under the name resume's session
+   * fingerprint gives it (`SessionFingerprintInput`); a key is present only when on, and `v3Environment`,
+   * `v3License` (a sha256) and `v3Companies` carry their values. The hybrid gate's proven configuration includes it.
+   * Absent on another backend and on an older report (which the gate refuses).
+   */
+  readonly v3Settings?: Readonly<Record<string, string | boolean>>;
   /**
    * R565: every report the project calls through `Report X` but does not declare, as looked up in
    * the dependency packages for R555's preset-writer rule (`kind` "report"), each reportextension of
@@ -3759,7 +3788,13 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
   // caveat. Pushed once even when both flags are used -- the caveat says "this is not a project
   // score", and that is one fact however many flags produced it.
   // PR-171: `--confirm-from` narrows to a chosen slice of mutants, which is the same fact.
-  if (input.only !== undefined || input.exclude !== undefined || input.confirm !== undefined)
+  // PR-556: a hybrid run's report holds the BC rows only (the trusted ones are the merge's), the same fact.
+  if (
+    input.only !== undefined ||
+    input.exclude !== undefined ||
+    input.confirm !== undefined ||
+    input.hybrid !== undefined
+  )
     caveats.push("narrowed");
   // See CAVEAT_INTERPRETATIONS["operator-narrowed"] for what this caveat means to a reader.
   if (input.operators !== undefined) caveats.push("operator-narrowed");
@@ -3850,7 +3885,7 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
   // The field is filled for al-runner-v3 and bcdev (PR-387); the fold picks each backend's own list.
   const notRunField =
     input.caps.kind === "al-runner-v3" || isBcServer(input.caps.kind)
-      ? { notRunAtBaseline: input.notRunAtBaseline }
+      ? { notRunAtBaseline: input.notRunAtBaseline, baselinePassed: input.baselinePassed } // PR-556: same backends
       : {};
   const notRun = notRunSurvivors({
     backend: input.caps.kind,
@@ -4247,6 +4282,8 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
     buildSymbols: [...statics.buildSymbols],
     identityScheme: IDENTITY_SCHEME,
     ...(input.sourceSha256 !== undefined ? { sourceSha256: input.sourceSha256 } : {}),
+    ...(input.testSourceSha256 !== undefined ? { testSourceSha256: input.testSourceSha256 } : {}),
+    ...(input.v3Settings !== undefined ? { v3Settings: input.v3Settings } : {}),
     ...(input.dependencyReportSources !== undefined
       ? { dependencyReportSources: input.dependencyReportSources }
       : {}),
@@ -4281,6 +4318,7 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
     ...(input.operators !== undefined ? { operators: input.operators } : {}),
     ...(input.lines !== undefined ? { lines: input.lines } : {}),
     ...(input.confirm !== undefined ? { confirm: input.confirm } : {}),
+    ...(input.hybrid !== undefined ? { hybrid: input.hybrid } : {}),
     ...(input.testsOnly !== undefined ? { testsOnly: input.testsOnly } : {}),
     ...(input.staleTestApp !== undefined ? { staleTestApp: input.staleTestApp } : {}),
     ...(input.resumedFrom !== undefined ? { resumedFrom: input.resumedFrom } : {}),
