@@ -258,6 +258,10 @@ export type RunEventInput =
       /** PR-556 (R1279): `hashSourceSnapshot` over the TEST project's source (no symbols). Absent when it could not
        *  be read, and on an older stream. */
       readonly testSourceSha256?: string;
+      /** PR-558: `alSourceSetSha256` over the local test folder's .al files. See `SessionReport.testAlSetSha256`. */
+      readonly testAlSetSha256?: string;
+      /** PR-558: the same over the published test app's .al entries (bcdev). See `SessionReport.publishedTestAlSetSha256`. */
+      readonly publishedTestAlSetSha256?: string;
       /** PR-556 (R1279): al-runner-v3 only, its verdict-moving settings (see `SessionReport.v3Settings`). */
       readonly v3Settings?: Readonly<Record<string, string | boolean>>;
       /** R443: `numberingDigestOf` over this run's numbered entries. Optional on the wire so a

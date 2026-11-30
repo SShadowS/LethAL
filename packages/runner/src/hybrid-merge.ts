@@ -175,6 +175,7 @@ export function mergeHybrid(p: {
       coverageMode: bc.coverageMode ?? "none",
       guiAllowed: false,
       numberingDigest: bc.numberingDigest,
+      publishedTestAlSetSha256: bc.publishedTestAlSetSha256,
     },
   };
   checkHybridRun(facts);

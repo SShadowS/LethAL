@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { listPackageEntries, readPackageEntry } from "./app-package";
 import { describeThrown } from "./describe-error";
 import { armFilteredTestsInAlSource, testsInAlSource } from "./discovery";
@@ -65,6 +66,32 @@ const VERSION_ATTRIBUTE = /<App\b[^>]*\bVersion="([^"]+)"/;
 /** Package paths whose contents are AL source. BC nests the project's own layout under `src/`. */
 export function isAlSourceEntry(name: string): boolean {
   return name.toLowerCase().endsWith(".al");
+}
+
+/**
+ * PR-558 (R1279, the build review's N9): one hash over a SET of AL source files' CONTENTS, so a local test folder and a
+ * published test-app package (whose entry paths need not match the folder's) compare equal exactly when they hold the
+ * same files. Each file is normalised (a UTF-8 BOM dropped, CRLF read as LF), hashed alone, and the sorted per-file
+ * hashes are hashed together. Paths are not part of it: a moved file is the same test source.
+ */
+export function alSourceSetSha256(contents: Iterable<Uint8Array>): string {
+  const each: string[] = [];
+  for (const c of contents) {
+    const text = Buffer.from(c).toString("utf8").replace(/^﻿/, "").replace(/\r\n/g, "\n");
+    each.push(createHash("sha256").update(text, "utf8").digest("hex"));
+  }
+  return createHash("sha256").update(each.sort().join("\n")).digest("hex");
+}
+
+/**
+ * PR-558: `alSourceSetSha256` over a published package's `.al` entries, or `undefined` when it holds none (a
+ * source-less package, R932): what BC will run cannot then be compared, and the hybrid gate refuses the unknown.
+ * Throws (as `listPackageEntries` does) on a package it cannot read.
+ */
+export function publishedAlSourceSetSha256(pkg: Uint8Array): string | undefined {
+  const sources = publishedAlSources(Buffer.from(pkg));
+  if (sources.length === 0) return undefined;
+  return alSourceSetSha256(sources.map((s) => Buffer.from(s.text, "utf8")));
 }
 
 /**

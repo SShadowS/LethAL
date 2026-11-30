@@ -14,6 +14,7 @@ import {
   HybridInputNotV3Error,
   HybridInputPartialError,
   HybridNumberingMismatchError,
+  HybridPublishedTestSourceMismatchError,
   HybridReachPruneError,
   type HybridRunFacts,
   HybridSessionKindError,
@@ -243,6 +244,7 @@ function facts(): HybridRunFacts {
       testsInScope: [A],
       baselinePassed: [A],
       numberingDigest: "num",
+      testAlSetSha256: "alset",
     },
     bc: {
       backend: "bcdev",
@@ -251,6 +253,7 @@ function facts(): HybridRunFacts {
       coverageMode: "fenced",
       guiAllowed: false,
       numberingDigest: "num",
+      publishedTestAlSetSha256: "alset",
     },
   };
 }
@@ -324,6 +327,15 @@ describe("checkHybridRun (R1, R2, R4-R6) and provenConfiguration (R3)", () => {
     expect(run(alt("bc", "testSourceSha256", "t2"))).toThrow(HybridTestSourceMismatchError);
     expect(run(alt("v3", "testSourceSha256", undefined))).toThrow(HybridFactNotRecordedError);
     expect(run(alt("bc", "testSourceSha256", undefined))).toThrow(HybridFactNotRecordedError);
+  });
+  test("R2 (PR-558, N9): the published test app's source set must be recorded and equal to v3's", () => {
+    expect(run(alt("bc", "publishedTestAlSetSha256", "other"))).toThrow(
+      HybridPublishedTestSourceMismatchError,
+    );
+    expect(run(alt("bc", "publishedTestAlSetSha256", undefined))).toThrow(
+      HybridFactNotRecordedError,
+    );
+    expect(run(alt("v3", "testAlSetSha256", undefined))).toThrow(HybridFactNotRecordedError);
   });
   test("R2 (build review S6): the numbering digest must be recorded on both sides and equal", () => {
     expect(run(alt("bc", "numberingDigest", "other"))).toThrow(HybridNumberingMismatchError);

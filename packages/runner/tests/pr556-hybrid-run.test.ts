@@ -19,6 +19,8 @@ import { sha256Hex } from "../src/confirm";
 import type { RunEvent } from "../src/events";
 import {
   BASE_APPLICATION_ID,
+  HybridFactNotRecordedError,
+  HybridPublishedTestSourceMismatchError,
   HybridUnprovenConfigurationError,
   configurationKey,
 } from "../src/hybrid-gate";
@@ -28,6 +30,7 @@ import { runSession } from "../src/orchestrator";
 import type { SessionConfig } from "../src/orchestrator";
 import type { MutantOutcome, SessionReport } from "../src/report";
 import { ResultsStore } from "../src/store";
+import { buildFakeAppWithEntries } from "./helpers/fake-app";
 
 const APP_JSON = JSON.stringify({
   id: "0f2b7c5e-4d3a-4917-8a1c-3b4a8d9f1027",
@@ -61,6 +64,13 @@ const TEST_AL = `codeunit 79100 "Sandbox Tests"
 }
 `;
 const T = "Sandbox Tests.T";
+const TEST_APP_ID = "5a1c3e2d-7b4f-4c19-9d0e-2f6b8a7c1e34";
+const TEST_APP_JSON = JSON.stringify({
+  id: TEST_APP_ID,
+  name: "Hybrid Tests",
+  publisher: "LethAL",
+  version: "1.0.0.0",
+});
 const BUILD = "28.4.53241.53758";
 const BIN = "b".repeat(64);
 
@@ -72,7 +82,16 @@ class StubBackend implements ExecutionBackend {
     private readonly caps: BackendCapabilities,
     /** R949: every unmutated pass says its R907 flag state is unknown. */
     private readonly flaggedUnknown = false,
+    /** PR-558 (N9): the test .al the served test app carries; `null` serves a source-less package (R932). */
+    private readonly publishedAl: string | null = TEST_AL,
   ) {}
+  /** PR-558: the served test app, as the dev endpoint hands it back (manifest plus source). */
+  async fetchPublishedAppPackage(): Promise<Uint8Array> {
+    return buildFakeAppWithEntries({
+      "NavxManifest.xml": `<Package><App Id="${TEST_APP_ID}" Name="Hybrid Tests" Publisher="LethAL" Version="1.0.0.0" /></Package>`,
+      ...(this.publishedAl !== null ? { "src/SandboxTests.Codeunit.al": this.publishedAl } : {}),
+    });
+  }
   capabilities(): BackendCapabilities {
     return this.caps;
   }
@@ -134,6 +153,7 @@ async function withProject<T>(body: (projectDir: string, root: string) => Promis
   await Bun.write(join(projectDir, "SandboxLogic.Codeunit.al"), TARGET_AL);
   await Bun.write(join(projectDir, "app.json"), APP_JSON);
   await Bun.write(join(root, "tests", "SandboxTests.Codeunit.al"), TEST_AL);
+  await Bun.write(join(root, "tests", "app.json"), TEST_APP_JSON); // PR-558: so the run fetches the served test app
   try {
     return await body(projectDir, root);
   } finally {
@@ -299,6 +319,35 @@ describe("PR-556: the hybrid run through runSession", () => {
       const hy = await session(projectDir, root, hybridCfg(v3, 0, []));
       expect(hy.error).toBeInstanceOf(HybridUnprovenConfigurationError);
       expect(hy.backend.runs.filter((a) => a !== null)).toEqual([]);
+    });
+  });
+
+  test("PR-558 (N9): a served test app built from other source, or with no source, refuses before any run", async () => {
+    await withProject(async (projectDir, root) => {
+      const base = (await session(projectDir, root)).report;
+      if (base === undefined) throw new Error("pure run failed");
+      expect(base.publishedTestAlSetSha256).toBe(base.testAlSetSha256); // the same source, two sides
+      const v3 = asV3(base, () => ({ verdict: "survived", coveringTests: [T] }));
+      const edited = TEST_AL.replace("begin\n    end;", "begin\n        Error('x');\n    end;");
+      expect(edited).not.toBe(TEST_AL);
+      const other = await session(
+        projectDir,
+        root,
+        hybridCfg(v3, 0),
+        [],
+        new StubBackend(BCDEV, false, edited),
+      );
+      expect(other.error).toBeInstanceOf(HybridPublishedTestSourceMismatchError);
+      expect(other.backend.runs).toEqual([]);
+      const none = await session(
+        projectDir,
+        root,
+        hybridCfg(v3, 0),
+        [],
+        new StubBackend(BCDEV, false, null),
+      );
+      expect(none.error).toBeInstanceOf(HybridFactNotRecordedError);
+      expect(none.backend.runs).toEqual([]);
     });
   });
 

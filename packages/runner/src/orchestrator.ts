@@ -339,8 +339,10 @@ import {
 import {
   type PublishedApp,
   comparePublishedTestApp,
+  alSourceSetSha256,
   isAlSourceEntry,
   parsePublishedApp,
+  publishedAlSourceSetSha256,
   publishedAlSources,
   publishedTestAppWarning,
   readAppIdentity,
@@ -9045,10 +9047,27 @@ async function runSessionBody(
   // PR-556 (R1279): the TEST project's source, hashed the same way on every backend, so a hybrid run can refuse a v3
   // report made from another test source. A test dir that cannot be read leaves it unrecorded, which the hybrid gate
   // refuses by name; no other reader depends on it.
-  const testSourceHash = await readTargetSource(cfg.testDir).then(
-    (s) => hashSourceSnapshot(s, []),
-    () => undefined,
-  );
+  const testSnapshot = await readTargetSource(cfg.testDir).catch(() => undefined);
+  const testSourceHash =
+    testSnapshot === undefined ? undefined : hashSourceSnapshot(testSnapshot, []);
+  // PR-558 (N9): the same test source as a CONTENT set of its .al files, and, when this run fetched the published
+  // test app (bcdev), the set BC will actually run. A package that cannot be read or has no source leaves it unset.
+  const testAlSetHash =
+    testSnapshot === undefined
+      ? undefined
+      : alSourceSetSha256(
+          [...testSnapshot].filter(([rel]) => isAlSourceEntry(rel)).map(([, b]) => b),
+        );
+  const publishedTestAlSetHash =
+    publishedRead.kind === "bytes"
+      ? (() => {
+          try {
+            return publishedAlSourceSetSha256(publishedRead.bytes);
+          } catch {
+            return undefined;
+          }
+        })()
+      : undefined;
   // R214: the EFFECTIVE symbols (config plus app.json), read from the same snapshot generation
   // parses. Recorded on the run and compared by history, resume and marks: a key names a site
   // within one build.
@@ -9527,6 +9546,7 @@ async function runSessionBody(
             guiAllowed: false,
             // The same digest the report records (below), over the same numbered entries.
             numberingDigest: numberingDigestOf(identityEntries, identityOrdinals),
+            publishedTestAlSetSha256: publishedTestAlSetHash, // PR-558 (N9)
           },
         };
   if (hybridFacts !== undefined) checkHybridRun(hybridFacts);
@@ -9707,6 +9727,10 @@ async function runSessionBody(
     // changed mid-run: the positions still refer to the bytes generation parsed.
     sourceSha256: sourceHashAtGeneration,
     ...(testSourceHash !== undefined ? { testSourceSha256: testSourceHash } : {}), // PR-556
+    ...(testAlSetHash !== undefined ? { testAlSetSha256: testAlSetHash } : {}), // PR-558
+    ...(publishedTestAlSetHash !== undefined
+      ? { publishedTestAlSetSha256: publishedTestAlSetHash }
+      : {}), // PR-558
     ...(v3Settings !== undefined ? { v3Settings } : {}), // PR-556
     // R443: the run's numbering facts, for equivalence marks and `lethal explain`.
     numberingDigest,
