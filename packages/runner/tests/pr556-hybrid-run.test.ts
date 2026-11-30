@@ -19,6 +19,7 @@ import { sha256Hex } from "../src/confirm";
 import type { RunEvent } from "../src/events";
 import {
   BASE_APPLICATION_ID,
+  HybridBackendNotBcdevError,
   HybridFactNotRecordedError,
   HybridPublishedTestSourceMismatchError,
   HybridUnprovenConfigurationError,
@@ -29,6 +30,7 @@ import { keyOf } from "../src/mutant-key";
 import { runSession } from "../src/orchestrator";
 import type { SessionConfig } from "../src/orchestrator";
 import type { MutantOutcome, SessionReport } from "../src/report";
+import { sessionFingerprint } from "../src/resume";
 import { ResultsStore } from "../src/store";
 import { buildFakeAppWithEntries } from "./helpers/fake-app";
 
@@ -78,6 +80,8 @@ class StubBackend implements ExecutionBackend {
   readonly runs: Array<string | null> = [];
   readonly versionReads: string[] = [];
   private active: string | null = null;
+  /** PR-558: every unmutated (baseline) test fails, so every batch is all red. */
+  baselineRed = false;
   constructor(
     private readonly caps: BackendCapabilities,
     /** R949: every unmutated pass says its R907 flag state is unknown. */
@@ -115,7 +119,7 @@ class StubBackend implements ExecutionBackend {
     const attest = this.caps.authoritative && opts.coverage === "none";
     return {
       ref,
-      outcome: "pass",
+      outcome: this.active === null && this.baselineRed ? "fail" : "pass",
       durationMs: 5,
       ...(attest
         ? {
@@ -492,5 +496,85 @@ describe("PR-556: lethal hybrid-merge", () => {
     // The flagged split is first-class and separate (no test is R907-flagged here, so every row is unflagged).
     expect(a.audit.unflagged.disagreements).toBe(a.rows.length);
     expect(a.audit.flagged.trusted).toBe(0);
+  });
+});
+
+describe("PR-558: the build review's open sequences", () => {
+  // A bcdev --resume through runSession needs the test app PROVEN installed with its dependency fingerprint (R495,
+  // R496), which a stub cannot give. So the two hybrid parts of a resume are pinned here, and the live resume is the
+  // E2 leg's (a --time-budget first segment, then --resume, on bc1).
+  test("resume: a carried BC row is BC's own measurement in the merge (its covering list is the earlier segment's)", async () => {
+    const { v3Text, bc } = await pair(firstErrorThenSurvivors, 0);
+    // The untrusted row, carried from an earlier segment, with that segment's covering list (here: none).
+    const carried = {
+      ...bc,
+      mutants: bc.mutants.map((m) => ({ ...m, carried: true, coveringTests: [] as string[] })),
+    };
+    const a = merge(v3Text, carried);
+    expect(a.totals.bySource.bc).toBe(1);
+    // The same rows NOT carried are cross-checked against this run's split, and refused.
+    const fresh = {
+      ...bc,
+      mutants: bc.mutants.map((m) => ({ ...m, coveringTests: [] as string[] })),
+    };
+    expect(code(() => merge(v3Text, fresh))).toBe("hybrid-merge-covering-mismatch");
+  });
+
+  test("resume: the fingerprint names the v3 report, the audit size and the seed (build review S3)", () => {
+    const fp = (hybrid: string | undefined) =>
+      sessionFingerprint({
+        projectDir: "p",
+        testDir: "t",
+        backend: "bcdev",
+        skipKnownSurvivors: false,
+        identityScheme: 1,
+        selectorIds: { selectorId: 1, controlId: 2, tableId: 3 },
+        ...(hybrid !== undefined ? { hybrid } : {}),
+      });
+    const h = (sha: string, audit: number, seed: string) => JSON.stringify([sha, audit, seed]);
+    const a = fp(h("s", 10, "x"));
+    expect(fp(h("s", 10, "x"))).toBe(a);
+    for (const other of [
+      fp(h("s2", 10, "x")),
+      fp(h("s", 11, "x")),
+      fp(h("s", 10, "y")),
+      fp(undefined),
+    ]) {
+      expect(other).not.toBe(a);
+    }
+  });
+
+  test("an all-red BC batch gates nothing; its rows are BC's errors, merged as bc-batch", async () => {
+    await withProject(async (projectDir, root) => {
+      const base = (await session(projectDir, root)).report;
+      if (base === undefined) throw new Error("pure run failed");
+      const v3 = asV3(base, () => ({ verdict: "survived", coveringTests: [T] }));
+      const red = new StubBackend(BCDEV);
+      red.baselineRed = true;
+      const events: RunEvent[] = [];
+      const hy = await session(projectDir, root, hybridCfg(v3, 0), events, red);
+      if (hy.report === undefined) throw new Error(`hybrid run failed: ${String(hy.error)}`);
+      expect(gated(events)).toEqual([]);
+      expect(hy.report.mutants.every((m) => m.verdict === "error")).toBe(true);
+      const a = merge(JSON.stringify(v3), hy.report);
+      expect(
+        a.rows.every(
+          (r) => r.gate === "bc-batch" && r.source === "bc" && r.finalVerdict === "error",
+        ),
+      ).toBe(true);
+      expect(a.totals.score).toBeNull();
+    });
+  });
+
+  test("the parallel path is unreachable: it is al-runner-v3's lanes, and a hybrid run refuses every backend but bcdev", async () => {
+    await withProject(async (projectDir, root) => {
+      const base = (await session(projectDir, root)).report;
+      if (base === undefined) throw new Error("pure run failed");
+      const v3 = asV3(base, () => ({ verdict: "survived", coveringTests: [T] }));
+      const onV3 = new StubBackend({ ...BCDEV, kind: "al-runner-v3", authoritative: false });
+      const hy = await session(projectDir, root, { ...hybridCfg(v3, 0), workers: 2 }, [], onV3);
+      expect(hy.error).toBeInstanceOf(HybridBackendNotBcdevError);
+      expect(hy.backend.runs).toEqual([]);
+    });
   });
 });

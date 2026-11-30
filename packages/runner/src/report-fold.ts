@@ -836,10 +836,17 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
           );
         }
         hybridTests = e.tests;
-        if (e.configuration !== undefined) hybridConfiguration = e.configuration;
         for (const d of e.decisions) hybridDecisions.push({ batchIndex: e.batchIndex, ...d });
         break;
       }
+      case "hybrid-configured":
+        // PR-558: the configuration and the test table, recorded before any batch (so an all-red run has both).
+        if (hybridTests !== undefined && JSON.stringify(hybridTests) !== JSON.stringify(e.tests)) {
+          throw new Error("foldEvents: hybrid-configured carried another test table (PR-558)");
+        }
+        hybridConfiguration = e.configuration;
+        hybridTests = e.tests;
+        break;
       case "coverage-split":
         sawCoverageSplit = true;
         untargetedTriggerCount += e.untargetedTriggerCount;

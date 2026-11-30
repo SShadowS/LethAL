@@ -500,13 +500,19 @@ export type RunEventInput =
       /**
        * PR-556 (R1279): a hybrid run's gate decisions for one batch, after its coverage split: one per mutant of the
        * batch. A `v3-gated` mutant that is not `audited` is never recorded. `cBc` indexes `tests`, the v3 report's
-       * test table (the same table every batch). The first gated batch also carries the proven `configuration`.
+       * test table (the same table every batch).
        */
       readonly type: "hybrid-batch-gated";
       readonly batchIndex: number;
       readonly tests: readonly string[];
       readonly decisions: readonly HybridDecisionRecord[];
-      readonly configuration?: { readonly key: string; readonly bcPlatformBuild: string };
+    }
+  | {
+      /** PR-558: the proven configuration (R3) and the v3 test table, once, as soon as R3 passes: before the first
+       *  batch, so a run whose batches are all red (and so gate nothing) still records both. */
+      readonly type: "hybrid-configured";
+      readonly configuration: { readonly key: string; readonly bcPlatformBuild: string };
+      readonly tests: readonly string[];
     }
   | {
       /**

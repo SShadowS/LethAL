@@ -9550,9 +9550,8 @@ async function runSessionBody(
           },
         };
   if (hybridFacts !== undefined) checkHybridRun(hybridFacts);
-  // PR-556: R3's answer, read once before the first batch; the first `hybrid-batch-gated` event carries it.
+  // PR-556: R3's answer, read once before the first batch; PR-558: the `hybrid-configured` event carries it.
   let hybridConfiguration: { readonly key: string; readonly bcPlatformBuild: string } | undefined;
-  let hybridConfigurationEmitted = false;
   if (confirmPlan !== undefined) {
     assertSameScope(
       scopeOfReport(confirmPlan.report),
@@ -11677,11 +11676,7 @@ async function runSessionBody(
             batchIndex: batchIdx,
             tests: hybridPlan.tests,
             decisions: gated.decisions,
-            ...(hybridConfiguration !== undefined && !hybridConfigurationEmitted
-              ? { configuration: hybridConfiguration }
-              : {}),
           });
-          hybridConfigurationEmitted = true;
         }
         return {
           mutants: toExecute,
@@ -11693,13 +11688,24 @@ async function runSessionBody(
         };
       };
       // PR-556 (R1279): R3 before the first batch, on the run's own lease: BC's build by app id (never a list, R433).
-      if (hybridFacts !== undefined && hybridConfiguration === undefined) {
+      if (
+        hybridFacts !== undefined &&
+        hybridPlan !== undefined &&
+        hybridConfiguration === undefined
+      ) {
         const builds = await cfg.backend.installedVersions?.(BASE_APPLICATION_ID);
         hybridConfiguration = provenConfiguration(
           hybridFacts,
           builds,
           cfg.hybrid?.proven ?? HYBRID_PROVEN_CONFIGS,
         );
+        // PR-558: recorded at once, not on the first gated batch: a run whose batches are all red gates nothing,
+        // and its merge still needs the configuration it was checked under.
+        emit({
+          type: "hybrid-configured",
+          configuration: hybridConfiguration,
+          tests: hybridPlan.tests,
+        });
       }
       const scored = await scoreBatch(scope, {
         batchIndex: batchIdx,
