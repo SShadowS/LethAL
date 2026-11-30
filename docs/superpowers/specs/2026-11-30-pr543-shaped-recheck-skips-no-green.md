@@ -30,3 +30,16 @@ PR-540 already skips shaped codeunits that `auto` ran under `method`. This adds 
   - the fold carries both fields.
 - **No frozen figure moves.** Leg SR's pair codeunit is green, so it is still rechecked: 4 of 4 killed.
 - The schemas regenerated; VERIFY; CI.
+
+## Amendment 1 (2026-11-30): WITHDRAWN, not merged
+Built on `lethal/pr-543` (4fdedc1f5; VERIFY passed, red checks done), then withdrawn after the Opus review.
+- **The premise was wrong.** "A codeunit with no green test can kill nothing in either mode" was never measured. A
+  codeunit at 0 green under `test` is exactly the R956 case: `auto` never runs it under `method`, so it could pass
+  there.
+- **The rule can never change a target either.** A test that is red at baseline is never run against a mutant, so it
+  covers nothing, and a shaped codeunit with no green test never appears in a survivor's covering codeunits.
+  - Measured on PR-539's VAT run: Mock Service Test covers 0 mutants. All 201 targets came from Representative
+    Logic, which PR-540 now skips.
+- **So the skip is dead code.** It would only add a `noGreen` list whose survivor count is always 0.
+- **Mock Service Test under `method`** (baseline only): 9 of 9 are still refused, on an unrelated GetUrl refusal. So
+  R956 lost nothing there. R956's general case stays unmeasured; R1269 records it.
