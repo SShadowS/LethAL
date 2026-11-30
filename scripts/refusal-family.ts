@@ -16673,6 +16673,7 @@ const FU_CELLS: readonly Cell[] = (() => {
     );
   }
   // --- R1263 item 2: Count and CountApprox side by side, on 2000 rows and on 20 ---
+  // only the Count half is an exact comparison; CountApprox is recorded as data
   for (const [method, n] of [
     ["Big", 2000],
     ["Small", 20],
@@ -16702,7 +16703,7 @@ export const FOLLOWUPS_1130: Family = {
     ["Count.CountInRun", "Count.CountInRunTwo"],
     ["Count.CountInRun", "Count.CountInRunNone"],
     ["Info.TitleDetail", "Info.TitleOnly"],
-    ["Info.TitleDetail", "Info.MessageOnly"],
+    ["Info.TitleOnly", "Info.MessageOnly"],
     ["Info.RefsSet", "Info.RefsNone"],
     ["Nested.InnerRaises", "Nested.InnerQuiet"],
     ["Nested.InnerRaises", "Nested.OuterClearsFirst"],
@@ -16809,6 +16810,9 @@ codeunit ${FU_HELPER} "FU Helper"
     procedure Add(var Out: Record "FU Out" temporary; HK: Integer; LK: Integer; K: Integer)
     begin
         Out.Init();
+        // Init leaves primary-key fields as they were: a null side must be reset by hand, or it keeps the previous row's value
+        Out.A := 0;
+        Out.B := 0;
         if HK <> 0 then
             Out.A := HK - K;
         if LK <> 0 then
@@ -16904,7 +16908,8 @@ codeunit ${FU_HELPER} "FU Helper"
         exit(T);
     end;
 
-    // Mode 1: TableId, FieldNo and RecordId set; 2: none of them
+    // Mode 1: TableId (of FU Head), FieldNo and RecordId (of a FU Row) set, so the answer shows whether TableId is derived from the
+    // RecordId; 2: none of them
     [ErrorBehavior(ErrorBehavior::Collect)]
     procedure Refs(Mode: Integer): Text
     var
@@ -16918,7 +16923,7 @@ codeunit ${FU_HELPER} "FU Helper"
         EI.Collectible(true);
         EI.Message('fu refs');
         if Mode = 1 then begin
-            EI.TableId(51003);
+            EI.TableId(51000);
             EI.FieldNo(2);
             EI.RecordId(Row.RecordId);
         end;

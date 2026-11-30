@@ -7339,6 +7339,44 @@ describe("PR-548: the followups-1130 family", () => {
     expect(() => checkJoins(shared as unknown as Family)).toThrow();
   });
 
+  // Init() leaves primary-key fields as they were, so a null side of an outer join would keep the previous row's value and the
+  // answer would depend on the order the query returns rows in. Add must reset both fields right after Init, before it sets either.
+  // Red: drop the reset, or put it after the sets.
+  const checkReset = (support: string): void => {
+    const add = /procedure Add\(.*?\n {4}end;\n/s.exec(support)?.[0] ?? "";
+    const init = add.indexOf("Out.Init();");
+    const a0 = add.indexOf("Out.A := 0;");
+    const b0 = add.indexOf("Out.B := 0;");
+    const setA = add.indexOf("Out.A := HK - K;");
+    const setB = add.indexOf("Out.B := LK - K;");
+    expect({ init: init >= 0, a0: a0 > init, b0: b0 > init }).toEqual({
+      init: true,
+      a0: true,
+      b0: true,
+    });
+    expect({ before: a0 < setA && b0 < setB && setA > 0 && setB > 0 }).toEqual({ before: true });
+    // Clear would drop the temporary record's rows' shared state: never used on Out
+    expect(support).not.toContain("Out.Clear(");
+  };
+  test("FU Helper.Add resets both key fields after Init, before setting either", () => {
+    checkReset(f.support);
+  });
+
+  test("planted copy: no reset, and a reset after the sets, are each caught", () => {
+    expect(() => checkReset(f.support)).not.toThrow();
+    const none = f.support.replace("        Out.A := 0;\n        Out.B := 0;\n", "");
+    expect(none).not.toBe(f.support);
+    expect(() => checkReset(none)).toThrow();
+    const late = f.support
+      .replace("        Out.A := 0;\n        Out.B := 0;\n", "")
+      .replace(
+        "        if not Out.Insert() then",
+        "        Out.A := 0;\n        Out.B := 0;\n        if not Out.Insert() then",
+      );
+    expect(late).not.toBe(f.support);
+    expect(() => checkReset(late)).toThrow();
+  });
+
   // Rules learned the hard way. Red: add a Commit, a DeleteAll, a write in a TryFunction, or a write beside a used Codeunit.Run.
   const checkRules = (g: Family): void => {
     const text = `${g.support}\n${g.cells.map(stmts523).join("\n")}`;
@@ -7450,7 +7488,7 @@ describe("PR-548: the followups-1130 family", () => {
       "[ErrorBehavior(ErrorBehavior::Collect)]",
       "Errs := GetCollectedErrors(true);",
       "EI.Collectible(true);",
-      "EI.TableId(51003);",
+      "EI.TableId(51000);",
       "EI.FieldNo(2);",
       "EI.RecordId(Row.RecordId);",
       "EI.DetailedMessage('fu detail');",
