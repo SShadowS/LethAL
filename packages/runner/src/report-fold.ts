@@ -238,6 +238,8 @@ export interface FoldedReport {
     readonly runId: number;
     readonly carriedMutants: number;
     readonly skippedStranded: number;
+    readonly bcBuild?: string;
+    readonly controlVersion?: string;
   };
   /**
    * PR-456: present when at least one `mutant-carried` event had `acrossRestart` (a survivor measured on a
@@ -265,6 +267,9 @@ export interface FoldedReport {
   readonly sourceSha256?: string;
   /** PR-556 — see `SessionReport.testSourceSha256`. */
   readonly testSourceSha256?: string;
+  /** PR-559 — see `SessionReport.bcBuild` / `controlVersion`. */
+  readonly bcBuild?: string;
+  readonly controlVersion?: string;
   /** PR-556 — see `SessionReport.v3Settings`. */
   readonly v3Settings?: Readonly<Record<string, string | boolean>>;
   /** R565 — see `SessionReport.dependencyReportSources`. Absent for an older stream. */
@@ -479,6 +484,8 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
   let numbering: FoldedNumbering | undefined;
   let sourceSha256: string | undefined;
   let testSourceSha256: string | undefined;
+  let bcBuild: string | undefined; // PR-559
+  let controlVersion: string | undefined;
   // PR-556: the hybrid gate's decisions (`hybrid-batch-gated`).
   let hybridTests: readonly string[] | undefined;
   let hybridConfiguration: HybridRecord["configuration"];
@@ -608,6 +615,8 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
   let shapedRecheck: ShapedRecheckSummary | undefined;
   let shapedKills = 0;
   let resumeFromRunId: number | undefined;
+  let resumePriorBcBuild: string | undefined; // PR-559
+  let resumePriorControlVersion: string | undefined;
 
   // PR-247: `test-costs` totals per test, the scored mutants' covering/killing facts, and the session
   // (stream-started runId) each `test-costs` and each carried verdict belongs to.
@@ -641,6 +650,8 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
         excludedByConfirm = e.excludedByConfirm ?? 0;
         sourceSha256 = e.sourceSha256;
         testSourceSha256 = e.testSourceSha256;
+        bcBuild = e.bcBuild;
+        controlVersion = e.controlVersion;
         v3Settings = e.v3Settings;
         // R565: written together by the producer, so a stream with only one is corrupt.
         if ((e.dependencyReportSources === undefined) !== (e.dependencySourceSha256 === undefined))
@@ -853,6 +864,8 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
         break;
       case "resume-resolved":
         resumeFromRunId = e.fromRunId;
+        resumePriorBcBuild = e.priorBcBuild; // PR-559
+        resumePriorControlVersion = e.priorControlVersion;
         break;
       case "stream-started":
         currentRunId = e.runId;
@@ -1320,6 +1333,10 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
             runId: resumeFromRunId,
             carriedMutants: carriedCount,
             skippedStranded: strandedSkipCount,
+            ...(resumePriorBcBuild !== undefined ? { bcBuild: resumePriorBcBuild } : {}),
+            ...(resumePriorControlVersion !== undefined
+              ? { controlVersion: resumePriorControlVersion }
+              : {}),
           },
         }
       : {}),
@@ -1357,6 +1374,8 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
     ...(numbering !== undefined ? { numbering } : {}),
     ...(sourceSha256 !== undefined ? { sourceSha256 } : {}),
     ...(testSourceSha256 !== undefined ? { testSourceSha256 } : {}),
+    ...(bcBuild !== undefined ? { bcBuild } : {}),
+    ...(controlVersion !== undefined ? { controlVersion } : {}),
     ...(v3Settings !== undefined ? { v3Settings } : {}),
     ...(dependencyReportSources !== undefined ? { dependencyReportSources } : {}),
     ...(dependencySourceSha256 !== undefined ? { dependencySourceSha256 } : {}),

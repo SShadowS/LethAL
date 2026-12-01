@@ -193,6 +193,9 @@ export type RunEventInput =
       readonly carryableCount: number;
       readonly strandedKeyCount: number;
       readonly retryStranded: boolean;
+      /** PR-559 (R1280): the prior run's recorded BC build and LethAL Control version; absent when it recorded none. */
+      readonly priorBcBuild?: string;
+      readonly priorControlVersion?: string;
     }
   | {
       readonly type: "phase-entered";
@@ -258,6 +261,9 @@ export type RunEventInput =
       /** PR-556 (R1279): `hashSourceSnapshot` over the TEST project's source (no symbols). Absent when it could not
        *  be read, and on an older stream. */
       readonly testSourceSha256?: string;
+      /** PR-559 (R1280): see `SessionReport.bcBuild` / `controlVersion`. */
+      readonly bcBuild?: string;
+      readonly controlVersion?: string;
       /** PR-556 (R1279): al-runner-v3 only, its verdict-moving settings (see `SessionReport.v3Settings`). */
       readonly v3Settings?: Readonly<Record<string, string | boolean>>;
       /** R443: `numberingDigestOf` over this run's numbered entries. Optional on the wire so a
