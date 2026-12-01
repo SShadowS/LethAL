@@ -325,6 +325,12 @@
         "retryStranded": {
           "type": "boolean"
         },
+        "priorBcBuild": {
+          "type": "string"
+        },
+        "priorControlVersion": {
+          "type": "string"
+        },
         "seq": {
           "type": "number"
         },
@@ -640,6 +646,12 @@
           "type": "string"
         },
         "testSourceSha256": {
+          "type": "string"
+        },
+        "bcBuild": {
+          "type": "string"
+        },
+        "controlVersion": {
           "type": "string"
         },
         "v3Settings": {
