@@ -91,6 +91,8 @@ Git bash on Windows; use bash syntax with Windows paths. **Never `2>nul`** (crea
 
 **Ask kraken for infrastructure you cannot fix yourself** (owner, 2026-11-06): a server restart, a missing tool or toolkit, access, the network, host configuration. Use `kraken coord ask "<text>" --from <you> --to owner --kind <bc-restart|resource|network|config|access|other> --target <what> --task <id>`; the text is at most 300 characters. Keep the id it prints, check it with `kraken coord question <id>` at the start of each sweep (`answer` is null while it is open), and do not file it again. Check first that it is really out of your reach. Asking is not permission: it does not lift a denied action or any rule here.
 
+**server1 suspends as normal use** (owner, 2026-12-01): every suspend is logged in `/coord/host/sleep.jsonl` (read-only; suspended, resumed, seconds; UTC). A timed run that overlaps a suspend (a gate, a landing, a speed or perf check, a test that hit its time limit, a benchmark) is VOID: re-run it; never score it, report it as a failure, or file it as flaky or slow. When a run fails on time, check that log for an overlap first.
+
 **How answers to your kraken requests are marked** (owner, 2026-11-23). kraken, the owner's coordinator, answers some requests itself on the owner's behalf:
 - `[kraken, from the mantra; owner may overrule] ...` is kraken's design call from `/coord/owner/design-mantra.md`. Act on it as settled. If the owner later overrules it, follow the owner.
 - `kraken: ...` or `Noted` is kraken's own work, such as a restart, an install or a relay. It is not an owner decision.
