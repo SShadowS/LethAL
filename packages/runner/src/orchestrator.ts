@@ -5026,19 +5026,13 @@ export interface SessionBuild {
 
 /**
  * PR-559 (R1280): read the session's BC build (`installedVersions(BASE_APPLICATION_ID)`, by app id only, R433; exactly
- * one version, else unknown) and the LethAL Control version (`microsoftMode().controlVersion()`). A failed read is
+ * one version, else unknown) and the LethAL Control version (`backend.controlVersion()`, HarnessInfo's semver). A failed read is
  * "unknown", never a guess; the run records NULL and a resume refuses it.
  */
 export async function readSessionBuild(backend: ExecutionBackend): Promise<SessionBuild> {
   const builds = await backend.installedVersions?.(BASE_APPLICATION_ID).catch(() => undefined);
   const [bcBuild] = builds ?? [];
-  let controlVersion: string | undefined;
-  try {
-    const mode = backend.microsoftMode?.();
-    if (mode?.kind === "bytes") controlVersion = await mode.controlVersion();
-  } catch {
-    controlVersion = undefined;
-  }
+  const controlVersion = await backend.controlVersion?.().catch(() => undefined);
   return {
     ...(builds?.length === 1 && bcBuild !== undefined && bcBuild !== "" ? { bcBuild } : {}),
     ...(controlVersion !== undefined && controlVersion !== "" ? { controlVersion } : {}),
@@ -9058,10 +9052,10 @@ async function runSessionBody(
     );
   }
   // PR-559 (R1280): the BC build and the LethAL Control version, read right after the generation, by app id only
-  // (R433). A BC session with a lease records both on its run row; a resume refuses a prior that recorded others or
-  // none. Not readable here leaves it undefined, recorded NULL, and a resume refuses that too (unknown is not equal).
-  const sessionBuild =
-    cfg.lease !== undefined && isBcServer(caps.kind) ? await readSessionBuild(cfg.backend) : {};
+  // (R433). Every BC session records what it can read, on its run row and its report; a resume of a session WITH A
+  // LEASE refuses a prior that recorded others or none. Not readable leaves it undefined, recorded NULL, and such a
+  // resume refuses that too (unknown is not equal).
+  const sessionBuild = isBcServer(caps.kind) ? await readSessionBuild(cfg.backend) : {};
   // R-372: the digests come from the same read, so they describe the body the server RUNS.
   const {
     testAppHash,
@@ -11767,10 +11761,10 @@ async function runSessionBody(
       };
       // PR-556 (R1279): R3 before the first batch, on the run's own lease: BC's build by app id (never a list, R433).
       if (hybridFacts !== undefined && hybridConfiguration === undefined) {
-        const builds = await cfg.backend.installedVersions?.(BASE_APPLICATION_ID);
+        // PR-559: the session's one build read (`readSessionBuild`, exactly one version or unknown), never a second.
         hybridConfiguration = provenConfiguration(
           hybridFacts,
-          builds,
+          sessionBuild.bcBuild !== undefined ? [sessionBuild.bcBuild] : undefined,
           cfg.hybrid?.proven ?? HYBRID_PROVEN_CONFIGS,
         );
       }

@@ -124,12 +124,15 @@ import {
   LostBatchNotStoredError,
   MIN_MUTANT_BUDGET_MS,
   NO_GREEN_BASELINE,
+  ResumeBcBuildChangedError,
   activateOnce,
+  assertSameBcBuild,
   generateMutationSet,
   identityOrdinalsOf,
   narrowFilesToSubset,
   noGreenBaselineNote,
   operatorTiers,
+  readSessionBuild,
   redeployClean,
   runNamedMutants,
   runOnce,
@@ -146,6 +149,7 @@ import type {
   NamedMutantsConfig,
   SessionConfig,
 } from "../src/orchestrator";
+import { BASE_APPLICATION_ID } from "../src/hybrid-gate";
 import { recordPublishOutcome } from "../src/publish-ceiling";
 import { QuarantineStore } from "../src/quarantine-store";
 import type { QuarantineRecord } from "../src/quarantine-store";
@@ -10441,6 +10445,9 @@ function leaseBackend(overrides: Partial<ExecutionBackend> = {}): ExecutionBacke
         kind: "bcdev",
         authoritative: true,
       }),
+      // PR-559 (R1280): a BC server answers its build and its control version; a resume binds both.
+      installedVersions: async (id: string) => (id === BASE_APPLICATION_ID ? ["28.4.53241.53758"] : []),
+      controlVersion: async () => "1.0.0.32",
       ...overrides,
     }),
     {
@@ -10934,6 +10941,8 @@ describe("runSession — Layer 5C-B1 Task 8: publish fence + op-gated release (d
       readonly post: Uint8Array | null;
       /** R680: the server's `serverGeneration` (HarnessInfo); default `FAKE_GENERATION`. */
       readonly generation?: string;
+      /** PR-559: the installed Base Application version the server reports (default 28.4.53241.53758). */
+      readonly bcBuild?: string;
       /** R969: the server's `databaseId` (HarnessInfo); absent wires no reader (none recorded). */
       readonly databaseId?: string;
       /** R680: the lease client's acquire answers, in order; default one grant. */
@@ -11095,6 +11104,9 @@ describe("runSession — Layer 5C-B1 Task 8: publish fence + op-gated release (d
                 );
               },
             }),
+        // PR-559 (R1280): the BC build, read by app id; a resume binds it with the control version.
+        installedVersions: async (id: string) =>
+          id === BASE_APPLICATION_ID ? [o.bcBuild ?? "28.4.53241.53758"] : [],
         ...o.backendOver,
       });
       const store = o.store ?? new ResultsStore(":memory:");
@@ -11415,6 +11427,95 @@ describe("runSession — Layer 5C-B1 Task 8: publish fence + op-gated release (d
         const r = await envRun({ post: P2, dirs: first.dirs, store: first.store });
         expect(r.outcome).not.toBeInstanceOf(Error);
         r.store.close();
+      });
+    });
+
+    // PR-559 (R1280): a resume binds the BC build and the control version the prior run recorded, in each direction.
+    describe("PR-559: a resume refuses another BC build or control version, or an unknown one", () => {
+      const B1 = "28.4.53241.53758";
+      const priorRun = async () => {
+        const first = await envRun({ post: P2, bcBuild: B1 });
+        expect(first.outcome).not.toBeInstanceOf(Error);
+        const row = first.store.getRun(first.runId);
+        expect(row?.bcBuild).toBe(B1);
+        expect(row?.controlVersion).toBe("1.0.0.32");
+        return first;
+      };
+      const resume = (first: Awaited<ReturnType<typeof priorRun>>, bcBuild: string) =>
+        envRun({
+          post: P2,
+          bcBuild,
+          dirs: first.dirs,
+          store: first.store,
+          extra: { resume: first.runId },
+        });
+      test("the same build and control version resume (control)", async () => {
+        const first = await priorRun();
+        const r = await resume(first, B1);
+        expect(r.outcome).not.toBeInstanceOf(Error);
+        r.store.close();
+      });
+      test("another BC build refuses by name, naming both", async () => {
+        const first = await priorRun();
+        const r = await resume(first, "29.0.54011.57673");
+        expect(r.outcome).toBeInstanceOf(ResumeBcBuildChangedError);
+        expect((r.outcome as Error).message).toContain(B1);
+        expect((r.outcome as Error).message).toContain("29.0.54011.57673");
+        r.store.close();
+      });
+      test("another control version refuses", async () => {
+        const first = await priorRun();
+        first.store.db.run("UPDATE runs SET control_version = '1.0.0.31' WHERE id = ?", [first.runId]);
+        const r = await resume(first, B1);
+        expect(r.outcome).toBeInstanceOf(ResumeBcBuildChangedError);
+        r.store.close();
+      });
+      test("a prior run that recorded no build (before PR-559) refuses: unknown is not equal", async () => {
+        const first = await priorRun();
+        first.store.db.run("UPDATE runs SET bc_build = NULL WHERE id = ?", [first.runId]);
+        const r = await resume(first, B1);
+        expect(r.outcome).toBeInstanceOf(ResumeBcBuildChangedError);
+        expect((r.outcome as Error).message).toContain("not recorded");
+        r.store.close();
+      });
+      test("a session that cannot read its build now refuses", async () => {
+        const first = await priorRun();
+        const r = await envRun({
+          post: P2,
+          dirs: first.dirs,
+          store: first.store,
+          extra: { resume: first.runId },
+          backendOver: { installedVersions: async () => [] },
+        });
+        expect(r.outcome).toBeInstanceOf(ResumeBcBuildChangedError);
+        r.store.close();
+      });
+      test("assertSameBcBuild: no lease (undefined) compares nothing; each field must be known and equal", () => {
+        const row = { id: 1, bcBuild: "b", controlVersion: "c" };
+        expect(() => assertSameBcBuild(row, "--resume", undefined)).not.toThrow();
+        expect(() => assertSameBcBuild({ ...row, bcBuild: null }, "--resume", undefined)).not.toThrow();
+        expect(() => assertSameBcBuild(row, "--resume", { bcBuild: "b", controlVersion: "c" })).not.toThrow();
+        for (const now of [{ bcBuild: "b2", controlVersion: "c" }, { bcBuild: "b", controlVersion: "c2" }, { bcBuild: "b" }, {}]) {
+          expect(() => assertSameBcBuild(row, "--resume", now)).toThrow(ResumeBcBuildChangedError);
+        }
+        expect(() =>
+          assertSameBcBuild({ ...row, controlVersion: null }, "--resume", { bcBuild: "b", controlVersion: "c" }),
+        ).toThrow(ResumeBcBuildChangedError);
+      });
+      test("readSessionBuild: exactly one installed version; a failed or missing read is unknown", async () => {
+        const of = (over: Partial<ExecutionBackend>) => readSessionBuild(leaseBackend(over));
+        expect(await of({})).toEqual({ bcBuild: "28.4.53241.53758", controlVersion: "1.0.0.32" });
+        expect(await of({ installedVersions: async () => ["a", "b"] })).toEqual({ controlVersion: "1.0.0.32" });
+        expect(
+          await of({
+            installedVersions: async () => {
+              throw new Error("read failed");
+            },
+            controlVersion: async () => {
+              throw new Error("read failed");
+            },
+          }),
+        ).toEqual({});
       });
     });
 

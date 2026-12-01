@@ -846,6 +846,11 @@ export class BcDevMcpBackend implements ExecutionBackend {
     return this.verifierFor().fetchInstalledVersions(appId);
   }
 
+  /** PR-559 (R1280): `ExecutionBackend.controlVersion`, the deployed control app's `semver` (R109's read). */
+  async controlVersion(): Promise<string> {
+    return this.verifierFor().fetchControlVersion();
+  }
+
   /** R847: `ExecutionBackend.objectOwners`. */
   async objectOwners(
     items: readonly ObjectItem[],
