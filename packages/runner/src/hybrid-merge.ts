@@ -190,6 +190,20 @@ export function mergeHybrid(p: {
       `the BC run recorded ${configuration.key}, the two reports give ${recomputedConfig.key}`,
     );
   }
+  // PR-559 (R1280): every BC row must come from the proven configuration's build. The session's own recorded build,
+  // and the resumed run's (the build its carried rows were measured on) when it resumed one; unknown refuses.
+  const builds = [
+    ["this run", bc.bcBuild],
+    ...(bc.resumedFrom !== undefined ? [["the resumed run", bc.resumedFrom.bcBuild] as const] : []),
+  ] as const;
+  for (const [whose, b] of builds) {
+    if (b !== configuration.bcPlatformBuild) {
+      throw new HybridMergeError(
+        "hybrid-merge-build-mismatch",
+        `${whose} recorded BC build ${b ?? "unknown"}, the proven configuration names ${configuration.bcPlatformBuild} (R1280)`,
+      );
+    }
+  }
 
   const bcRows = new Map<string, MutantOutcome>();
   for (const m of bc.mutants) {

@@ -238,6 +238,8 @@ export interface FoldedReport {
     readonly runId: number;
     readonly carriedMutants: number;
     readonly skippedStranded: number;
+    readonly bcBuild?: string;
+    readonly controlVersion?: string;
   };
   /**
    * PR-456: present when at least one `mutant-carried` event had `acrossRestart` (a survivor measured on a
@@ -265,6 +267,9 @@ export interface FoldedReport {
   readonly sourceSha256?: string;
   /** PR-556 — see `SessionReport.testSourceSha256`. */
   readonly testSourceSha256?: string;
+  /** PR-559 — see `SessionReport.bcBuild` / `controlVersion`. */
+  readonly bcBuild?: string;
+  readonly controlVersion?: string;
   /** PR-558 — see `SessionReport.testAlSetSha256` and `publishedTestAlSetSha256`. */
   readonly testAlSetSha256?: string;
   readonly publishedTestAlSetSha256?: string;
@@ -482,6 +487,8 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
   let numbering: FoldedNumbering | undefined;
   let sourceSha256: string | undefined;
   let testSourceSha256: string | undefined;
+  let bcBuild: string | undefined; // PR-559
+  let controlVersion: string | undefined;
   let testAlSetSha256: string | undefined;
   let publishedTestAlSetSha256: string | undefined;
   // PR-556: the hybrid gate's decisions (`hybrid-batch-gated`).
@@ -613,6 +620,8 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
   let shapedRecheck: ShapedRecheckSummary | undefined;
   let shapedKills = 0;
   let resumeFromRunId: number | undefined;
+  let resumePriorBcBuild: string | undefined; // PR-559
+  let resumePriorControlVersion: string | undefined;
 
   // PR-247: `test-costs` totals per test, the scored mutants' covering/killing facts, and the session
   // (stream-started runId) each `test-costs` and each carried verdict belongs to.
@@ -646,6 +655,8 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
         excludedByConfirm = e.excludedByConfirm ?? 0;
         sourceSha256 = e.sourceSha256;
         testSourceSha256 = e.testSourceSha256;
+        bcBuild = e.bcBuild;
+        controlVersion = e.controlVersion;
         testAlSetSha256 = e.testAlSetSha256;
         publishedTestAlSetSha256 = e.publishedTestAlSetSha256;
         v3Settings = e.v3Settings;
@@ -867,6 +878,8 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
         break;
       case "resume-resolved":
         resumeFromRunId = e.fromRunId;
+        resumePriorBcBuild = e.priorBcBuild; // PR-559
+        resumePriorControlVersion = e.priorControlVersion;
         break;
       case "stream-started":
         currentRunId = e.runId;
@@ -1334,6 +1347,10 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
             runId: resumeFromRunId,
             carriedMutants: carriedCount,
             skippedStranded: strandedSkipCount,
+            ...(resumePriorBcBuild !== undefined ? { bcBuild: resumePriorBcBuild } : {}),
+            ...(resumePriorControlVersion !== undefined
+              ? { controlVersion: resumePriorControlVersion }
+              : {}),
           },
         }
       : {}),
@@ -1371,6 +1388,8 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
     ...(numbering !== undefined ? { numbering } : {}),
     ...(sourceSha256 !== undefined ? { sourceSha256 } : {}),
     ...(testSourceSha256 !== undefined ? { testSourceSha256 } : {}),
+    ...(bcBuild !== undefined ? { bcBuild } : {}),
+    ...(controlVersion !== undefined ? { controlVersion } : {}),
     ...(testAlSetSha256 !== undefined ? { testAlSetSha256 } : {}),
     ...(publishedTestAlSetSha256 !== undefined ? { publishedTestAlSetSha256 } : {}),
     ...(v3Settings !== undefined ? { v3Settings } : {}),

@@ -193,6 +193,9 @@ export type RunEventInput =
       readonly carryableCount: number;
       readonly strandedKeyCount: number;
       readonly retryStranded: boolean;
+      /** PR-559 (R1280): the prior run's recorded BC build and LethAL Control version; absent when it recorded none. */
+      readonly priorBcBuild?: string;
+      readonly priorControlVersion?: string;
     }
   | {
       readonly type: "phase-entered";
@@ -258,6 +261,9 @@ export type RunEventInput =
       /** PR-556 (R1279): `hashSourceSnapshot` over the TEST project's source (no symbols). Absent when it could not
        *  be read, and on an older stream. */
       readonly testSourceSha256?: string;
+      /** PR-559 (R1280): see `SessionReport.bcBuild` / `controlVersion`. */
+      readonly bcBuild?: string;
+      readonly controlVersion?: string;
       /** PR-558: `alSourceSetSha256` over the local test folder's .al files. See `SessionReport.testAlSetSha256`. */
       readonly testAlSetSha256?: string;
       /** PR-558: the same over the published test app's .al entries (bcdev). See `SessionReport.publishedTestAlSetSha256`. */

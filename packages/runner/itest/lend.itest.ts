@@ -435,6 +435,18 @@ async function main(): Promise<void> {
     assert.ok(DB !== "", "L0: run A must record a database id (LethAL Control 1.0.0.26)");
     const G = aRow.serverGeneration ?? "";
     assert.ok(G !== "", "L0: run A must record a server generation");
+    // R1280 (PR-559): every seed copies A's build, so each resumedFrom below names it; L0's report records it too.
+    const BUILT = { bcBuild: aRow.bcBuild ?? "", controlVersion: aRow.controlVersion ?? "" };
+    assert.ok(
+      BUILT.bcBuild !== "" && BUILT.controlVersion !== "",
+      "L0: run A must record its BC build and control version",
+    );
+    assert.equal(l0.report.bcBuild, BUILT.bcBuild, "L0: the report's bcBuild is run A's");
+    assert.equal(
+      l0.report.controlVersion,
+      BUILT.controlVersion,
+      "L0: the report's controlVersion is run A's",
+    );
     const H = aRow.testAppHash ?? "";
     const D = aRow.testAppDeps ?? "";
     // I5: the R389 legs mean something only on a closed-world run.
@@ -495,7 +507,12 @@ async function main(): Promise<void> {
     assertFrozen("R1", baseline, r1.report);
     assert.deepEqual(
       r1.report.resumedFrom,
-      { runId: full, carriedMutants: LEND_FIGURES.resumeWhole.carried, skippedStranded: 0 },
+      {
+        runId: full,
+        carriedMutants: LEND_FIGURES.resumeWhole.carried,
+        skippedStranded: 0,
+        ...BUILT,
+      },
       "R1: resumedFrom",
     );
     assertIdentity("R1", store, r1.runId, identity);
@@ -546,7 +563,12 @@ async function main(): Promise<void> {
     );
     assert.deepEqual(
       r2.report.resumedFrom,
-      { runId: K, carriedMutants: LEND_FIGURES.resumeSnapshot.carried, skippedStranded: 0 },
+      {
+        runId: K,
+        carriedMutants: LEND_FIGURES.resumeSnapshot.carried,
+        skippedStranded: 0,
+        ...BUILT,
+      },
       "R2: resumedFrom",
     );
     const sentinelRow = r2.report.mutants.find((m) => keyOf(m) === sentinelKey);
@@ -599,7 +621,12 @@ async function main(): Promise<void> {
     );
     assert.deepEqual(
       r3.report.resumedFrom,
-      { runId: K2, carriedMutants: LEND_FIGURES.resumeRefusedSnapshot.carried, skippedStranded: 0 },
+      {
+        runId: K2,
+        carriedMutants: LEND_FIGURES.resumeRefusedSnapshot.carried,
+        skippedStranded: 0,
+        ...BUILT,
+      },
       "R3: resumedFrom",
     );
     assertIdentity("R3", store, r3.runId, identity);
@@ -732,7 +759,12 @@ async function main(): Promise<void> {
     );
     assert.deepEqual(
       rp.report.resumedFrom,
-      { runId: KP, carriedMutants: LEND_FIGURES.resumeSnapshot.carried, skippedStranded: 0 },
+      {
+        runId: KP,
+        carriedMutants: LEND_FIGURES.resumeSnapshot.carried,
+        skippedStranded: 0,
+        ...BUILT,
+      },
       "RP: resumedFrom",
     );
     const rpSentinel = rp.report.mutants.find((m) => keyOf(m) === sentinelKey);
@@ -804,7 +836,7 @@ async function main(): Promise<void> {
     assertFrozen("RL", baseline, rl.report);
     assert.deepEqual(
       rl.report.resumedFrom,
-      { runId: LR, carriedMutants: LEND_FIGURES.resumeWhole.carried, skippedStranded: 0 },
+      { runId: LR, carriedMutants: LEND_FIGURES.resumeWhole.carried, skippedStranded: 0, ...BUILT },
       "RL: resumedFrom",
     );
     const rlRow = store.getRun(rl.runId);

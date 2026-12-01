@@ -11,6 +11,7 @@ import type {
   TestVerdict,
 } from "../src/backend";
 import type { InstalledDependent } from "../src/harness";
+import { BASE_APPLICATION_ID } from "../src/hybrid-gate";
 import { ObjectClashError } from "../src/object-clash";
 import { runSession } from "../src/orchestrator";
 import { ResultsStore } from "../src/store";
@@ -690,8 +691,9 @@ describe("R847: an installed app that is not a dependent, through runSession", (
       }),
     );
   const serve = (calls: { objects: number; versions: number }) => (b: ClashBackend) => {
-    b.installedVersions = async () => {
-      calls.versions++;
+    b.installedVersions = async (appId: string) => {
+      // PR-559: the session's own BC-build read (the Base Application, R1280) is not the clash check's read.
+      if (appId !== BASE_APPLICATION_ID) calls.versions++;
       return ["1.0.0.0"];
     };
     b.objectOwners = async (items) => {

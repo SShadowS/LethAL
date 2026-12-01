@@ -989,6 +989,12 @@ export interface ExecutionBackend {
   installedVersions?(appId: string): Promise<readonly string[]>;
 
   /**
+   * PR-559 (R1280), OPTIONAL: the deployed LethAL Control version (`HarnessInfo.semver`). Present on bcdev only. A
+   * resume binds it with the BC build; absent or a failed read is "unknown", which a resume refuses.
+   */
+  controlVersion?(): Promise<string>;
+
+  /**
    * R847, OPTIONAL (needs control app 1.0.0.25 or newer): who owns each object, read by key. Present on bcdev
    * only. One row per item read; a read cut short by `maxMs` answers fewer.
    */

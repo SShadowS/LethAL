@@ -5014,6 +5014,97 @@ interface PendingResumeCheck {
   readonly serverGeneration?: string | undefined;
   /** R969: this session's `databaseId`, `undefined` when it has no lease or none was read. */
   readonly databaseId?: string | undefined;
+  /** PR-559 (R1280): this BC session's build and control version (`readSessionBuild`); absent when the session has no
+   *  lease or is not a BC session, and then nothing is compared (as R680). */
+  readonly build?: SessionBuild;
+}
+
+/** PR-559 (R1280): the BC build (installed Base Application version) and the LethAL Control version; a field the
+ *  server did not answer is absent ("unknown"). */
+export interface SessionBuild {
+  readonly bcBuild?: string;
+  readonly controlVersion?: string;
+  /** Review S3: why a field is unknown (the read's own cause), for the warning and a resume's refusal. */
+  readonly why?: string;
+}
+
+/**
+ * PR-559 (R1280): read the session's BC build (`installedVersions(BASE_APPLICATION_ID)`, by app id only, R433; exactly
+ * one version, else unknown) and the LethAL Control version (`backend.controlVersion()`, HarnessInfo's semver). A failed read is
+ * "unknown", never a guess; the run records NULL and a resume refuses it.
+ */
+export async function readSessionBuild(backend: ExecutionBackend): Promise<SessionBuild> {
+  const why: string[] = [];
+  const builds =
+    backend.installedVersions === undefined
+      ? (why.push("the backend cannot read installed versions"), undefined)
+      : await backend.installedVersions(BASE_APPLICATION_ID).catch((e: unknown) => {
+          why.push(`the Base Application read failed: ${messageOf(e)}`);
+          return undefined;
+        });
+  const [first] = builds ?? [];
+  const bcBuild = builds?.length === 1 && first !== undefined && first !== "" ? first : undefined;
+  if (builds !== undefined && bcBuild === undefined) {
+    why.push(
+      `the server lists ${builds.length} installed Base Application version(s), not exactly one`,
+    );
+  }
+  const read =
+    backend.controlVersion === undefined
+      ? (why.push("the backend cannot read the LethAL Control version"), undefined)
+      : await backend.controlVersion().catch((e: unknown) => {
+          why.push(`the LethAL Control version read failed: ${messageOf(e)}`);
+          return undefined;
+        });
+  const controlVersion = read !== undefined && read !== "" ? read : undefined;
+  return {
+    ...(bcBuild !== undefined ? { bcBuild } : {}),
+    ...(controlVersion !== undefined ? { controlVersion } : {}),
+    ...(why.length > 0 ? { why: why.join("; ") } : {}),
+  };
+}
+
+/** PR-559 (R1280): a resume across another BC build or LethAL Control version, or with either unknown, is refused. */
+export class ResumeBcBuildChangedError extends Error {
+  constructor(
+    flag: string,
+    runId: number,
+    readonly prior: { readonly bcBuild: string | null; readonly controlVersion: string | null },
+    readonly now: SessionBuild,
+  ) {
+    super(
+      `resume-bc-build-changed: ${flag}: run ${runId} was measured on BC build ${prior.bcBuild ?? "unknown (not recorded: a run before PR-559)"} with LethAL Control ${prior.controlVersion ?? "unknown"}, and this session runs on BC build ${now.bcBuild ?? "unknown (not readable now)"} with LethAL Control ${now.controlVersion ?? "unknown"}${now.why !== undefined ? ` (${now.why})` : ""}. A verdict measured on one build says nothing about another, and an unknown build is never the same one, so none is carried (R1280). Drop the resume flag to run fresh (a run started before PR-559 is finished on the LethAL build that started it).`,
+    );
+    this.name = "ResumeBcBuildChangedError";
+  }
+}
+
+/** PR-559 (R1280): refuses unless the prior run and this session name the same BC build and control version. */
+export function assertSameBcBuild(
+  row: {
+    readonly id: number;
+    readonly bcBuild: string | null;
+    readonly controlVersion: string | null;
+  },
+  flag: string,
+  now: SessionBuild | undefined,
+): void {
+  if (now === undefined) return; // no lease, or not a BC session: nothing to compare (as R680)
+  const same =
+    row.bcBuild !== null &&
+    row.controlVersion !== null &&
+    now.bcBuild !== undefined &&
+    now.controlVersion !== undefined &&
+    row.bcBuild === now.bcBuild &&
+    row.controlVersion === now.controlVersion;
+  if (!same) {
+    throw new ResumeBcBuildChangedError(
+      flag,
+      row.id,
+      { bcBuild: row.bcBuild, controlVersion: row.controlVersion },
+      now,
+    );
+  }
 }
 
 /**
@@ -5210,6 +5301,8 @@ function resolveResume(
   const sameTestApp = (row: RunRow, flag: string): void => {
     // R680: first, and for a hook session too: the server's generation is fixed before any hook.
     const generationCheck = assertSameServerGeneration(row, flag, pending);
+    // PR-559 (R1280): then the BC build and the control version, in every mode (restart mode included).
+    assertSameBcBuild(row, flag, pending.build);
     leaseResetWarning = generationCheck?.warning;
     restart = generationCheck?.restart;
     if (!testAppAfterHook) assertSameTestApp(row, flag, testAppHash, pending);
@@ -5668,6 +5761,9 @@ function resolveResume(
   // starts). `carryable`/`strandedKeys` are the LEARNED half of `--resume` — see events.ts's doc
   // comment. Final `carriedMutants`/`skippedStranded` deliberately do NOT ride here; the fold
   // counts those 1:1 from `mutant-carried`/`mutant-skipped-stranded` events instead.
+  // PR-559 (R1280): the prior run's own BC build and control version, so the report labels what was carried with the
+  // build it was measured on (equal to this session's, since `assertSameBcBuild` refused otherwise).
+  const priorRow = cfg.store.getRun(priorRunId);
   emit({
     type: "resume-resolved",
     fromRunId: priorRunId,
@@ -5675,6 +5771,8 @@ function resolveResume(
     carryableCount: index.carryable.size,
     strandedKeyCount: index.strandedKeys.size,
     retryStranded: cfg.retryStranded ?? false,
+    ...(priorRow?.bcBuild != null ? { priorBcBuild: priorRow.bcBuild } : {}),
+    ...(priorRow?.controlVersion != null ? { priorControlVersion: priorRow.controlVersion } : {}),
   });
   return {
     runId: priorRunId,
@@ -5973,6 +6071,9 @@ interface ScoreBatchInput {
     /** R680: the session's `serverGeneration`; with one, only a snapshot of a run on the same
      *  generation is reused (a baseline from before a restart describes data that may be gone). */
     readonly serverGeneration?: string;
+    /** PR-559 (review S1): with a server generation, the session's BC build and control version: a snapshot is
+     *  reused only from a run that recorded the same two (a generation survives an in-place upgrade). */
+    readonly sessionBuild?: SessionBuild;
     /** R586: `runMayLend` step 1's session side; a snapshot from another backend or v3 build is
      *  not reused. Absent: no v3 snapshot is reused. */
     readonly lendingSession?: LendingSession;
@@ -7084,6 +7185,7 @@ async function scoreBatch(scope: BatchScope, input: ScoreBatchInput): Promise<Sc
         closedWorld,
         provenTestApp,
         serverGeneration,
+        sessionBuild,
         resumedRunId,
       } = input.snapshot;
       const batchHash = await hashAlTree(batchDir);
@@ -7107,6 +7209,8 @@ async function scoreBatch(scope: BatchScope, input: ScoreBatchInput): Promise<Sc
               caps.coverage,
               serverGeneration,
               caps.kind, // PR-479: a bcdev-client baseline is never lent to another backend, nor the other way
+              // PR-559 (review S1): with a generation, only a snapshot recorded on the same build and control version.
+              serverGeneration !== undefined ? (sessionBuild ?? {}) : undefined,
             )
           : null;
       reused = snapshotApplies(reusable, batchHash, testAppHash) ? reusable : undefined;
@@ -8978,6 +9082,19 @@ async function runSessionBody(
       "the harness reported an empty databaseId, so this session cannot record which database it runs on (R969)",
     );
   }
+  // PR-559 (R1280): the BC build and the LethAL Control version, read right after the generation, by app id only
+  // (R433). Every BC session records what it can read, on its run row and its report; a resume of a session WITH A
+  // LEASE refuses a prior that recorded others or none. Not readable leaves it undefined, recorded NULL, and such a
+  // resume refuses that too (unknown is not equal).
+  const sessionBuild = isBcServer(caps.kind) ? await readSessionBuild(cfg.backend) : {};
+  // Review S3: said NOW, not hours later at --resume: a leased session whose build is unknown cannot be resumed.
+  if (cfg.lease !== undefined && sessionBuild.why !== undefined) {
+    emit({
+      type: "warning",
+      code: "bc-build-unknown",
+      message: `[lethal] the BC build or the LethAL Control version could not be read (${sessionBuild.why}); this run records it as unknown, and a later --resume of it will be refused (R1280). Run to the end, or fix the read and start fresh.`,
+    });
+  }
   // R-372: the digests come from the same read, so they describe the body the server RUNS.
   const {
     testAppHash,
@@ -9278,6 +9395,8 @@ async function runSessionBody(
       openWorldWhy,
       serverGeneration: sessionGeneration,
       ...(sessionDatabaseId !== undefined ? { databaseId: sessionDatabaseId } : {}),
+      // PR-559: compared only for a BC session with a lease (the same condition the read had).
+      ...(cfg.lease !== undefined && isBcServer(caps.kind) ? { build: sessionBuild } : {}),
     },
     resumeInputs,
     olderDefaultFingerprint,
@@ -9341,6 +9460,11 @@ async function runSessionBody(
     ...(sessionGeneration !== undefined ? { serverGeneration: sessionGeneration } : {}),
     // R969: and the database id, from the same moment.
     ...(sessionDatabaseId !== undefined ? { databaseId: sessionDatabaseId } : {}),
+    // PR-559 (R1280): the BC build and the control version, from the same moment; a resume compares both.
+    ...(sessionBuild.bcBuild !== undefined ? { bcBuild: sessionBuild.bcBuild } : {}),
+    ...(sessionBuild.controlVersion !== undefined
+      ? { controlVersion: sessionBuild.controlVersion }
+      : {}),
     // R492: an env-tool session records its test app only once the read-back after the hook is
     // proven installed (below), never the pre-lease read, which can hold the OUTGOING one.
     // R495: any other session records it only when proven, and the flag with it.
@@ -9728,6 +9852,10 @@ async function runSessionBody(
     // changed mid-run: the positions still refer to the bytes generation parsed.
     sourceSha256: sourceHashAtGeneration,
     ...(testSourceHash !== undefined ? { testSourceSha256: testSourceHash } : {}), // PR-556
+    ...(sessionBuild.bcBuild !== undefined ? { bcBuild: sessionBuild.bcBuild } : {}), // PR-559
+    ...(sessionBuild.controlVersion !== undefined
+      ? { controlVersion: sessionBuild.controlVersion }
+      : {}), // PR-559
     ...(testAlSetHash !== undefined ? { testAlSetSha256: testAlSetHash } : {}), // PR-558
     ...(publishedTestAlSetHash !== undefined
       ? { publishedTestAlSetSha256: publishedTestAlSetHash }
@@ -10275,10 +10403,10 @@ async function runSessionBody(
     // PR-558: recorded at once by `hybrid-configured` (with the test table), and before the loop (review N4), so a run
     // whose batches are all red, stranded or aborted still records the configuration it was checked under.
     if (hybridFacts !== undefined && hybridPlan !== undefined) {
-      const builds = await cfg.backend.installedVersions?.(BASE_APPLICATION_ID);
+      // PR-559: the session's one build read (`readSessionBuild`, exactly one version or unknown), never a second.
       const configuration = provenConfiguration(
         hybridFacts,
-        builds,
+        sessionBuild.bcBuild !== undefined ? [sessionBuild.bcBuild] : undefined,
         cfg.hybrid?.proven ?? HYBRID_PROVEN_CONFIGS,
       );
       emit({ type: "hybrid-configured", configuration, tests: hybridPlan.tests });
@@ -11739,7 +11867,9 @@ async function runSessionBody(
           closedWorld: sessionClosedWorld,
           ...(resumeState !== undefined ? { resumedRunId: resumeState.runId } : {}),
           ...(historyTestApp !== undefined ? { provenTestApp: historyTestApp } : {}),
-          ...(sessionGeneration !== undefined ? { serverGeneration: sessionGeneration } : {}),
+          ...(sessionGeneration !== undefined
+            ? { serverGeneration: sessionGeneration, sessionBuild } // PR-559 (review S1)
+            : {}),
           lendingSession,
         },
         select,

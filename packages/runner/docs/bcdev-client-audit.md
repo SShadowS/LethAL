@@ -61,6 +61,8 @@ count must equal the number of sites it claims. An unclaimed site, or a count th
 | packages/runner/src/hybrid-merge.ts | bc.backend !== "bcdev" | 1 | refuse:HybridMergeError | a client report is not the BC side of a hybrid merge |
 | packages/runner/src/orchestrator.ts | cfg.hybrid !== undefined && !isBcdev(caps.kind) | 1 | refuse:HybridBackendNotBcdevError | --hybrid-from needs headless bcdev (PR-556) |
 | packages/runner/src/orchestrator.ts | caps.kind === "al-runner-v3" // PR-556 v3Settings | 1 | unreachable | v3Settings is recorded for a v3 run only; a client run has none |
+| packages/runner/src/orchestrator.ts | const sessionBuild = isBcServer(caps.kind) | 1 | same-as-bcdev | PR-559: a client run records its BC build and control version as bcdev does |
+| packages/runner/src/orchestrator.ts | cfg.lease !== undefined && isBcServer(caps.kind) ? { build: sessionBuild } | 1 | unreachable | PR-559: the resume binding; a client run cannot be resumed (ClientNeverMixedError) |
 | packages/runner/src/cli.ts | throw new HybridBackendNotBcdevError(backendArg) | 1 | refuse:HybridBackendNotBcdevError | --hybrid-from needs headless bcdev (PR-556) |
 | packages/runner/src/doctor.ts | runCheck("al-runner-v3" | 1 | unreachable | the v3 check |
 | packages/runner/src/doctor.ts | name: "al-runner-v3" | 1 | unreachable | the v3 check |
