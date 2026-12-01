@@ -715,7 +715,7 @@ describe("R952 (R953) admission by memory", () => {
   });
   test("parsePeak: the four names, a positive number, nothing else", () => {
     expect(["serve", "baseline", "gate", "build", "2.5"].map(parsePeak)).toEqual([
-      8, 12, 3, 3, 2.5,
+      7, 12, 3, 3.5, 2.5,
     ]);
     expect(["0", "-1", "x", "", "toString", "1e3"].map(parsePeak)).toEqual([
       undefined,
@@ -782,11 +782,11 @@ describe("R952 (R953) admission by memory", () => {
       await hold(dir, 1, "other");
       const pid = holders.at(-1);
       if (pid === undefined) throw new Error("no holder");
-      writeFileSync(join(dir, "heavy.1.class"), `other ${pid} 21\n`); // declares 21 GiB, uses ~nothing yet
+      writeFileSync(join(dir, "heavy.1.class"), `other ${pid} 22\n`); // declares 22 GiB, uses ~nothing yet
       const cg = cgroup(3, 32);
-      expect(run(dir, cg, "--peak", "serve", "other", "true").exitCode).toBe(75); // 21 + 8 + 4 = 33
-      expect(run(dir, cg, "--peak", "build", "other", "true").exitCode).toBe(0); // 21 + 1 + 4 = 26
-      // an undeclared held `other` slot reads as its default, 8: a serve run fits beside it (8 + 8 + 4)
+      expect(run(dir, cg, "--peak", "serve", "other", "true").exitCode).toBe(75); // 22 + 7 + 4 = 33
+      expect(run(dir, cg, "--peak", "build", "other", "true").exitCode).toBe(0); // 22 + 3.5 + 4 = 29.5
+      // an undeclared held `other` slot reads as its default, 8: a serve run fits beside it (8 + 7 + 4)
       writeFileSync(join(dir, "heavy.1.class"), `other ${pid}\n`);
       expect(run(dir, cg, "--peak", "serve", "other", "true").exitCode).toBe(0);
     });
@@ -979,7 +979,7 @@ describe("R952 (R953) admission by memory", () => {
     });
     test("R960: with no slot held at all, a job whose peak does not fit is still refused", () => {
       const dir = fresh();
-      const r = run(dir, cgroup(25, 32), "--peak", "serve", "other", "true"); // 25 + 8 + 4 = 37
+      const r = run(dir, cgroup(26, 32), "--peak", "serve", "other", "true"); // 26 + 7 + 4 = 37
       expect(r.exitCode).toBe(75);
       expect(r.stderr.toString()).toContain("REFUSED (used + peak + reserve = 37.0 > 32.0)");
     });
@@ -1075,9 +1075,18 @@ describe("PR-179 (R992 ruling) partial counting of held slots", () => {
     const sh = readFileSync(join(import.meta.dir, "heavy-slot.sh"), "utf8");
     expect(sh.match(/^\s*gate\) peak=(\d+(?:\.\d+)?) ;;/m)?.[1]).toBe(String(PEAK_GIB.gate));
   });
-  test("build declares 3 GiB, over the small-job allowance", () => {
-    expect(parsePeak("build")).toBe(3);
+  test("build declares 3.5 GiB, over the small-job allowance", () => {
+    expect(parsePeak("build")).toBe(3.5);
     expect(PEAK_GIB.build).toBeGreaterThan(SMALL_JOB_MAX_GIB);
+  });
+  // PR-582 (owner's yes to PR-580, data /coord/handoff/PR-580/result.md): serve 7, build 3.5. Red: either definition
+  // back at its old value (8, 3), or heavy-slot.sh's case and PEAK_GIB apart.
+  test("serve declares 7 and build 3.5, in heavy-slot.sh's --peak case and in PEAK_GIB alike", () => {
+    expect(PEAK_GIB.serve).toBe(7);
+    expect(PEAK_GIB.build).toBe(3.5);
+    const sh = readFileSync(join(import.meta.dir, "heavy-slot.sh"), "utf8");
+    expect(sh.match(/^\s*serve\) peak=(\d+(?:\.\d+)?) ;;/m)?.[1]).toBe(String(PEAK_GIB.serve));
+    expect(sh.match(/^\s*build\) peak=(\d+(?:\.\d+)?) ;;/m)?.[1]).toBe(String(PEAK_GIB.build));
   });
   test("a reading below 0.8 x declared counts 0.8 x declared; above it, the reading as is", () => {
     expect(countedPeakGiB(12, 3)).toBeCloseTo(9.6);
