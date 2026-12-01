@@ -264,6 +264,10 @@ export type RunEventInput =
       /** PR-559 (R1280): see `SessionReport.bcBuild` / `controlVersion`. */
       readonly bcBuild?: string;
       readonly controlVersion?: string;
+      /** PR-558: `alSourceSetSha256` over the local test folder's .al files. See `SessionReport.testAlSetSha256`. */
+      readonly testAlSetSha256?: string;
+      /** PR-558: the same over the published test app's .al entries (bcdev). See `SessionReport.publishedTestAlSetSha256`. */
+      readonly publishedTestAlSetSha256?: string;
       /** PR-556 (R1279): al-runner-v3 only, its verdict-moving settings (see `SessionReport.v3Settings`). */
       readonly v3Settings?: Readonly<Record<string, string | boolean>>;
       /** R443: `numberingDigestOf` over this run's numbered entries. Optional on the wire so a
@@ -502,13 +506,19 @@ export type RunEventInput =
       /**
        * PR-556 (R1279): a hybrid run's gate decisions for one batch, after its coverage split: one per mutant of the
        * batch. A `v3-gated` mutant that is not `audited` is never recorded. `cBc` indexes `tests`, the v3 report's
-       * test table (the same table every batch). The first gated batch also carries the proven `configuration`.
+       * test table (the same table every batch).
        */
       readonly type: "hybrid-batch-gated";
       readonly batchIndex: number;
       readonly tests: readonly string[];
       readonly decisions: readonly HybridDecisionRecord[];
-      readonly configuration?: { readonly key: string; readonly bcPlatformBuild: string };
+    }
+  | {
+      /** PR-558: the proven configuration (R3) and the v3 test table, once, as soon as R3 passes: before the first
+       *  batch, so a run whose batches are all red (and so gate nothing) still records both. */
+      readonly type: "hybrid-configured";
+      readonly configuration: { readonly key: string; readonly bcPlatformBuild: string };
+      readonly tests: readonly string[];
     }
   | {
       /**

@@ -2309,6 +2309,18 @@ export interface SessionReport {
    */
   readonly testSourceSha256?: string;
   /**
+   * PR-558 (N9): `alSourceSetSha256` (published-test-app.ts) over the local test folder's .al files: a CONTENT set,
+   * paths ignored, so it compares with `publishedTestAlSetSha256`. Absent when the folder could not be read.
+   */
+  readonly testAlSetSha256?: string;
+  /**
+   * PR-558 (N9): the same over the .al entries of the test app the server serves (bcdev: the app BC actually runs).
+   * Absent on a backend that fetches nothing (al-runner), and when the package was not read or holds no source
+   * (R932). The hybrid gate compares v3's `testAlSetSha256` with BC's `publishedTestAlSetSha256` and refuses either
+   * a difference or an absence.
+   */
+  readonly publishedTestAlSetSha256?: string;
+  /**
    * PR-556 (R1279): al-runner-v3 only. Every setting that can move a v3 verdict, under the name resume's session
    * fingerprint gives it (`SessionFingerprintInput`); a key is present only when on, and `v3Environment`,
    * `v3License` (a sha256) and `v3Companies` carry their values. The hybrid gate's proven configuration includes it.
@@ -4300,6 +4312,10 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
     ...(input.testSourceSha256 !== undefined ? { testSourceSha256: input.testSourceSha256 } : {}),
     ...(input.bcBuild !== undefined ? { bcBuild: input.bcBuild } : {}), // PR-559
     ...(input.controlVersion !== undefined ? { controlVersion: input.controlVersion } : {}),
+    ...(input.testAlSetSha256 !== undefined ? { testAlSetSha256: input.testAlSetSha256 } : {}),
+    ...(input.publishedTestAlSetSha256 !== undefined
+      ? { publishedTestAlSetSha256: input.publishedTestAlSetSha256 }
+      : {}),
     ...(input.v3Settings !== undefined ? { v3Settings: input.v3Settings } : {}),
     ...(input.dependencyReportSources !== undefined
       ? { dependencyReportSources: input.dependencyReportSources }

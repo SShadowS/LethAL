@@ -654,6 +654,12 @@
         "controlVersion": {
           "type": "string"
         },
+        "testAlSetSha256": {
+          "type": "string"
+        },
+        "publishedTestAlSetSha256": {
+          "type": "string"
+        },
         "v3Settings": {
           "type": "object",
           "additionalProperties": {
@@ -1538,6 +1544,27 @@
             }
           }
         },
+        "seq": {
+          "type": "number"
+        },
+        "atMs": {
+          "type": "number"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "configuration",
+        "tests",
+        "seq"
+      ],
+      "properties": {
+        "type": {
+          "const": "hybrid-configured"
+        },
         "configuration": {
           "type": "object",
           "additionalProperties": false,
@@ -1552,6 +1579,12 @@
             "bcPlatformBuild": {
               "type": "string"
             }
+          }
+        },
+        "tests": {
+          "type": "array",
+          "items": {
+            "type": "string"
           }
         },
         "seq": {

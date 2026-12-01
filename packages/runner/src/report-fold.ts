@@ -270,6 +270,9 @@ export interface FoldedReport {
   /** PR-559 — see `SessionReport.bcBuild` / `controlVersion`. */
   readonly bcBuild?: string;
   readonly controlVersion?: string;
+  /** PR-558 — see `SessionReport.testAlSetSha256` and `publishedTestAlSetSha256`. */
+  readonly testAlSetSha256?: string;
+  readonly publishedTestAlSetSha256?: string;
   /** PR-556 — see `SessionReport.v3Settings`. */
   readonly v3Settings?: Readonly<Record<string, string | boolean>>;
   /** R565 — see `SessionReport.dependencyReportSources`. Absent for an older stream. */
@@ -486,6 +489,8 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
   let testSourceSha256: string | undefined;
   let bcBuild: string | undefined; // PR-559
   let controlVersion: string | undefined;
+  let testAlSetSha256: string | undefined;
+  let publishedTestAlSetSha256: string | undefined;
   // PR-556: the hybrid gate's decisions (`hybrid-batch-gated`).
   let hybridTests: readonly string[] | undefined;
   let hybridConfiguration: HybridRecord["configuration"];
@@ -652,6 +657,8 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
         testSourceSha256 = e.testSourceSha256;
         bcBuild = e.bcBuild;
         controlVersion = e.controlVersion;
+        testAlSetSha256 = e.testAlSetSha256;
+        publishedTestAlSetSha256 = e.publishedTestAlSetSha256;
         v3Settings = e.v3Settings;
         // R565: written together by the producer, so a stream with only one is corrupt.
         if ((e.dependencyReportSources === undefined) !== (e.dependencySourceSha256 === undefined))
@@ -840,10 +847,17 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
           );
         }
         hybridTests = e.tests;
-        if (e.configuration !== undefined) hybridConfiguration = e.configuration;
         for (const d of e.decisions) hybridDecisions.push({ batchIndex: e.batchIndex, ...d });
         break;
       }
+      case "hybrid-configured":
+        // PR-558: the configuration and the test table, recorded before any batch (so an all-red run has both).
+        if (hybridTests !== undefined && JSON.stringify(hybridTests) !== JSON.stringify(e.tests)) {
+          throw new Error("foldEvents: hybrid-configured carried another test table (PR-558)");
+        }
+        hybridConfiguration = e.configuration;
+        hybridTests = e.tests;
+        break;
       case "coverage-split":
         sawCoverageSplit = true;
         untargetedTriggerCount += e.untargetedTriggerCount;
@@ -1376,6 +1390,8 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
     ...(testSourceSha256 !== undefined ? { testSourceSha256 } : {}),
     ...(bcBuild !== undefined ? { bcBuild } : {}),
     ...(controlVersion !== undefined ? { controlVersion } : {}),
+    ...(testAlSetSha256 !== undefined ? { testAlSetSha256 } : {}),
+    ...(publishedTestAlSetSha256 !== undefined ? { publishedTestAlSetSha256 } : {}),
     ...(v3Settings !== undefined ? { v3Settings } : {}),
     ...(dependencyReportSources !== undefined ? { dependencyReportSources } : {}),
     ...(dependencySourceSha256 !== undefined ? { dependencySourceSha256 } : {}),

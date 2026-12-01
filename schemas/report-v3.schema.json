@@ -1679,6 +1679,12 @@
     "testSourceSha256": {
       "type": "string"
     },
+    "testAlSetSha256": {
+      "type": "string"
+    },
+    "publishedTestAlSetSha256": {
+      "type": "string"
+    },
     "v3Settings": {
       "type": "object",
       "additionalProperties": {

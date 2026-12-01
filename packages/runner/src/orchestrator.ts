@@ -339,8 +339,10 @@ import {
 import {
   type PublishedApp,
   comparePublishedTestApp,
+  alSourceSetSha256,
   isAlSourceEntry,
   parsePublishedApp,
+  publishedAlSourceSetSha256,
   publishedAlSources,
   publishedTestAppWarning,
   readAppIdentity,
@@ -9162,10 +9164,31 @@ async function runSessionBody(
   // PR-556 (R1279): the TEST project's source, hashed the same way on every backend, so a hybrid run can refuse a v3
   // report made from another test source. A test dir that cannot be read leaves it unrecorded, which the hybrid gate
   // refuses by name; no other reader depends on it.
-  const testSourceHash = await readTargetSource(cfg.testDir).then(
-    (s) => hashSourceSnapshot(s, []),
-    () => undefined,
-  );
+  const testSnapshot = await readTargetSource(cfg.testDir).catch(() => undefined);
+  const testSourceHash =
+    testSnapshot === undefined ? undefined : hashSourceSnapshot(testSnapshot, []);
+  // PR-558 (N9): the same test source as a CONTENT set of its .al files, and, when this run fetched the published
+  // test app (bcdev), the set BC will actually run. A package that cannot be read or has no source leaves it unset.
+  const testAlSetHash =
+    testSnapshot === undefined
+      ? undefined
+      : alSourceSetSha256(
+          [...testSnapshot].filter(([rel]) => isAlSourceEntry(rel)).map(([, b]) => b),
+        );
+  // PR-558 review S1: on a hook session the pre-lease read may be the OUTGOING build. The test app that will run is
+  // the hook's own test-app file (its after-lease read-back proves those bytes run, R495); a hook with no test-app
+  // file leaves the hash unset, so the hybrid gate refuses rather than compare against the outgoing build.
+  const servedTestAppBytes = testAppBytesThatRun(envPublishes, publishedRead);
+  const publishedTestAlSetHash =
+    servedTestAppBytes === undefined
+      ? undefined
+      : (() => {
+          try {
+            return publishedAlSourceSetSha256(servedTestAppBytes);
+          } catch {
+            return undefined;
+          }
+        })();
   // R214: the EFFECTIVE symbols (config plus app.json), read from the same snapshot generation
   // parses. Recorded on the run and compared by history, resume and marks: a key names a site
   // within one build.
@@ -9651,12 +9674,10 @@ async function runSessionBody(
             guiAllowed: false,
             // The same digest the report records (below), over the same numbered entries.
             numberingDigest: numberingDigestOf(identityEntries, identityOrdinals),
+            publishedTestAlSetSha256: publishedTestAlSetHash, // PR-558 (N9)
           },
         };
   if (hybridFacts !== undefined) checkHybridRun(hybridFacts);
-  // PR-556: R3's answer, read once before the first batch; the first `hybrid-batch-gated` event carries it.
-  let hybridConfiguration: { readonly key: string; readonly bcPlatformBuild: string } | undefined;
-  let hybridConfigurationEmitted = false;
   if (confirmPlan !== undefined) {
     assertSameScope(
       scopeOfReport(confirmPlan.report),
@@ -9835,6 +9856,10 @@ async function runSessionBody(
     ...(sessionBuild.controlVersion !== undefined
       ? { controlVersion: sessionBuild.controlVersion }
       : {}), // PR-559
+    ...(testAlSetHash !== undefined ? { testAlSetSha256: testAlSetHash } : {}), // PR-558
+    ...(publishedTestAlSetHash !== undefined
+      ? { publishedTestAlSetSha256: publishedTestAlSetHash }
+      : {}), // PR-558
     ...(v3Settings !== undefined ? { v3Settings } : {}), // PR-556
     // R443: the run's numbering facts, for equivalence marks and `lethal explain`.
     numberingDigest,
@@ -10374,6 +10399,18 @@ async function runSessionBody(
     // R845: the dependents that read found ("name version", direct then transitive), for the U3
     // error; undefined until read, and when the read failed or the backend cannot list them.
     let dependentNames: string[] | undefined;
+    // PR-556 (R1279): R3 before any batch, on the run's own lease: BC's build by app id (never a list, R433).
+    // PR-558: recorded at once by `hybrid-configured` (with the test table), and before the loop (review N4), so a run
+    // whose batches are all red, stranded or aborted still records the configuration it was checked under.
+    if (hybridFacts !== undefined && hybridPlan !== undefined) {
+      // PR-559: the session's one build read (`readSessionBuild`, exactly one version or unknown), never a second.
+      const configuration = provenConfiguration(
+        hybridFacts,
+        sessionBuild.bcBuild !== undefined ? [sessionBuild.bcBuild] : undefined,
+        cfg.hybrid?.proven ?? HYBRID_PROVEN_CONFIGS,
+      );
+      emit({ type: "hybrid-configured", configuration, tests: hybridPlan.tests });
+    }
     for (const [batchIdx, batchFiles] of artifacts.entries()) {
       // R912: the budget ran out between batches: this batch and the rest never start.
       if (timeBudget?.exhausted === true) {
@@ -11781,11 +11818,7 @@ async function runSessionBody(
             batchIndex: batchIdx,
             tests: hybridPlan.tests,
             decisions: gated.decisions,
-            ...(hybridConfiguration !== undefined && !hybridConfigurationEmitted
-              ? { configuration: hybridConfiguration }
-              : {}),
           });
-          hybridConfigurationEmitted = true;
         }
         return {
           mutants: toExecute,
@@ -11796,15 +11829,6 @@ async function runSessionBody(
           memberCountsByTest: memberCounts,
         };
       };
-      // PR-556 (R1279): R3 before the first batch, on the run's own lease: BC's build by app id (never a list, R433).
-      if (hybridFacts !== undefined && hybridConfiguration === undefined) {
-        // PR-559: the session's one build read (`readSessionBuild`, exactly one version or unknown), never a second.
-        hybridConfiguration = provenConfiguration(
-          hybridFacts,
-          sessionBuild.bcBuild !== undefined ? [sessionBuild.bcBuild] : undefined,
-          cfg.hybrid?.proven ?? HYBRID_PROVEN_CONFIGS,
-        );
-      }
       const scored = await scoreBatch(scope, {
         batchIndex: batchIdx,
         artifactId: compiled?.artifactId,
@@ -13703,6 +13727,20 @@ type PublishedTestAppRead =
       readonly name: string;
       readonly version: string;
     };
+
+/**
+ * PR-558 (review S1): the bytes of the test app that will RUN, for `publishedTestAlSetSha256`. On a hook session the
+ * pre-lease read may be the outgoing build, so the hook's own test-app file is used (its after-lease read-back proves
+ * those bytes run, R495), and a hook without a test-app file gives `undefined` (the hybrid gate then refuses).
+ * Without a hook, the pre-lease read of the served package.
+ */
+export function testAppBytesThatRun(
+  hook: { readonly testApp?: { readonly bytes: Uint8Array } } | undefined,
+  read: { readonly kind: string; readonly bytes?: Uint8Array },
+): Uint8Array | undefined {
+  if (hook !== undefined) return hook.testApp?.bytes;
+  return read.kind === "bytes" ? read.bytes : undefined;
+}
 
 async function fetchPublishedTestApp(cfg: SessionConfig): Promise<PublishedTestAppRead> {
   const fetchPackage = cfg.backend.fetchPublishedAppPackage;
