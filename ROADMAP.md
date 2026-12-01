@@ -30,7 +30,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 Priority is deliberately not a column: the `order` field sets the ordering inside each section, and
 that ordering is the priority.
 
-**82 of 1245 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
+**83 of 1246 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
 
 ---
 
@@ -1290,6 +1290,7 @@ that ordering is the priority.
 - **R1277** · DO's refusal families by coverage cost (c6): of the top 6, five are still refused on main-652f16918 (#8592's new key shape, #8254, #8219, #8486, #8213) and #8172's shape now runs; BC 28.4 answers every refused shape, so all five went to al-runner as data and nothing needed a new issue · [R1277.md](docs/roadmap/R1277.md) · open — measured 2026-11-30 (PR-547); c7's ranking added (main-652f16918): the same top 6 in the same order…
 - **R1279** · A hybrid run (al-runner-v3's verdict where a gate trusts it, BC for the rest) could trust 43-55% of DO's mutants (46-77% of BC's test time) once upstream #8002 is fixed: built (PR-556), not yet usable (no proven configuration) · [R1279.md](docs/roadmap/R1279.md) · open — BUILT behind --hybrid-from / lethal hybrid-merge (PR-556, af0f69438): opt-in, NON-AUTHORITATIVE, the…
 - **R1282** · What stands between al-runner's verdicts and BC's on DO (PR-551): over 6,953 joined mutants, v3 current misses 781 BC kills (777 of them #8002) and adds 117 (112 are tests BC's headless session cannot pass); a safe trust rule saves about 0.5% of BC's time today and would cover 94% of mutants once #8002, and on Queue #7854's system-table permission denial, are fixed · [R1282.md](docs/roadmap/R1282.md) · open — measured 2026-12-01 (PR-551); trigger: #8002's fix upstream…
+- **R1283** · Lever #1 of the hybrid gate (PR-563: 207 Email rows, 46,850 s of BC time held by G5) is COMPANY STATE, not al-runner: bc4's company has a "CDO Setup" row, so DO's license gate opens and the test reaches template discovery; al-runner's fresh company has none, so DO runs unlicensed on that path · [R1283.md](docs/roadmap/R1283.md) · open — measured 2026-12-01 (PR-564); trigger: a ruling on which company state is DO's reference, then give v3…
 
 ---
 
