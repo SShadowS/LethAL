@@ -30,7 +30,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 Priority is deliberately not a column: the `order` field sets the ordering inside each section, and
 that ordering is the priority.
 
-**84 of 1250 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
+**83 of 1250 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
 
 ---
 
@@ -430,7 +430,7 @@ that ordering is the priority.
 - **R1278** · Every --resume across a lost-database restart re-runs ALL prior error verdicts in full; when they come from one order-dependent test (`unstable`), each resume re-pays hours to reproduce the same errors, and short restart cycles make no progress · [R1278.md](docs/roadmap/R1278.md) · done (5c7ffd809): PR-552, a per-batch warm-replay cache keyed by the exact unmutated prefix…
 - **R1280** · A bcdev --resume does not bind the BC build: survivors carried from a segment on an older BC build are reported as this run's, and in a hybrid run the merge labels them with the new segment's proven configuration · [R1280.md](docs/roadmap/R1280.md) · done (0bfc4e6d1)
 - **R1281** · History lending (--skip-known-survivors) is not bound to the BC build or the server generation: survivors measured on one build are skipped as known survivors on another · [R1281.md](docs/roadmap/R1281.md) · done (b58d8f240)
-- **R1285** · A v3 survivor can rest on a non-covering test refused part-way under mutant-changed state: T0 (covering) changes state under the mutant, X (green at baseline, covers nothing) reads it and is refused part-way, and T passes on v3 on X's leftovers; no note marks it · [R1285.md](docs/roadmap/R1285.md) · open — MEASURED by PR-569 (v3 can produce the wrong survivor; DO 629 structural, 0 observed); the note guard…
+- **R1285** · A v3 survivor can rest on a non-covering test refused part-way under mutant-changed state: T0 (covering) changes state under the mutant, X (green at baseline, covers nothing) reads it and is refused part-way, and T passes on v3 on X's leftovers; no note marks it · [R1285.md](docs/roadmap/R1285.md) · done (b33bfd7f2) — PR-570: the refused-reader survivor note is built…
 
 ## Product gaps a real project hits
 
