@@ -1,4 +1,4 @@
-# PR-562: E3, the hybrid run's DO evidence run, pre-committed (r2)
+# PR-562: E3, the hybrid run's DO evidence run, pre-committed (r3)
 
 lethal-preproc, 2026-12-01 (coord PR-562). This pre-commits step E3 of `2026-12-01-hybrid-v3-bc.md` (§7, with its
 amendments 1-4), so that it can start as soon as al-runner's #8002 fix is in a gated `current`. Nothing here runs before
@@ -79,6 +79,30 @@ section it names.
      §4.1, and all four areas need a fresh pure-BC run.
    - **§7.3:** a trusted row that pure BC scores `no-coverage` means the two BC runs disagree on coverage. It goes to §4's
      drift check, not to "not comparable".
+
+## 0b. Amendment 2 (r3): DO's reference company state (R1283; DOTests' answer and the orchestrator's ruling, 2026-12-01)
+DOTests' answer (`/coord/handoff/from-dotests/20261201-cdo-setup-answer.md`): DO's reference is a company WITHOUT the
+`CDO Setup` row.
+- DO CI installs DO fresh, and nothing seeds the row. Each test that needs it calls `InitializeCDOSetup`.
+- bc4's and bc5's companies have the row only from earlier AutoCommit tests: leftover state.
+
+These items OVERRIDE the sections they name.
+1. **A new start BLOCKER (adds to §2): the BC side runs in a company WITHOUT the row.**
+   - Before the hybrid run and before any pure-BC run, the company used must read back with no `CDO Setup` row: a fresh
+     copy made as DO CI makes it, or a company where the row is proven absent.
+   - The proof is read on the run's own lease and recorded in the receipt.
+2. **No delivery is reused (overrides §3's and §4's reuse).** lethal-bugs' PR-427 deliveries ran on bc4/bc5 with the row
+   present, so none of them is the reference. Subscribers' and Email's pure-BC sides are run fresh, under item 1, like
+   Queue's and E-Documents'. §4 then applies only to the drift check between the hybrid run and its own fresh pure run.
+3. **v3's side is unseeded (DO's test app as is).** That matches the reference, as PR-551's runs did. PR-567's seeded runs
+   matched bc4/bc5's leftover state, not the reference. They are a like-for-like check against the old deliveries only,
+   and are never E3's input.
+4. **The row appears DURING a run** once an AutoCommit test that calls `InitializeCDOSetup` commits it, so a later
+   codeunit sees it. E3's comparison is per key between two runs that both start without the row. A difference that
+   traces to a test whose result depends on the row is investigated as DOTests' test defect (R1283's hand-over list),
+   not as an al-runner defect.
+5. **§6's counts were measured against the leftover-state deliveries,** so they size the gate only. The fresh pure-BC runs
+   replace them.
 
 ## 1. What E3 must show
 For each DO area, a hybrid run's merged verdicts must equal a pure BC run's, mutant by mutant (on the full site key), on
