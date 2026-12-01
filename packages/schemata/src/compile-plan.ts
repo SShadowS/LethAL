@@ -22,6 +22,7 @@ import {
   endsInSemicolon,
   planMember,
   preambleArmHeaderEnds,
+  reachLatchRefusedOwner,
   splitVarHoistAnchor,
 } from "./dispatch-plan";
 import { type IdedSpec, assignMutantIds } from "./ids";
@@ -111,7 +112,18 @@ export function planFile(
   const rewrites = new Map<ALSyntaxNode, PlannedPayload>();
   // R246. Before the chains: a latch insertion can end exactly where a body-rooted chain starts,
   // and the printer keeps map order on a tie, so the zero-width insertion must come first.
-  const latches = injectReachLatches(components, rewrites, filePath ?? "<file>", planOf);
+  // PR-576 (R1255): the selector is a LOCAL of each guarded routine, declared in the latch's own insertion (ahead of the
+  // chains, review SHOULD 1), except in an object holding a latch-refused routine, which keeps the object global.
+  const globalObjects = objectsKeepingGlobal(components);
+  const { latches, selectors } = injectReachLatches(
+    components,
+    rewrites,
+    filePath ?? "<file>",
+    planOf,
+    globalObjects,
+  );
+  const selectorOf = (c: Component): string =>
+    selectors.get(c) ?? selectorVarName(enclosingObjectDeclaration(c.root)) ?? SELECTOR_VAR;
   const latchEntries = [...rewrites];
   const members: PlannedMember[] = [];
   // R828 O1. Closers are zero-width, innermost first: the printer keeps map order on a tie, and
@@ -134,7 +146,7 @@ export function planFile(
         kind: "guard",
         member,
         latch: latches.get(component) ?? REACH_LATCH,
-        selector: selectorVarName(enclosingObjectDeclaration(component.root)) ?? SELECTOR_VAR,
+        selector: selectorOf(component),
       });
       // `Foo()end` is legal: a space, so this `end` does not join the chain's.
       const glued = !/\s/.test(source.charAt(end.startIndex - 1));
@@ -149,9 +161,9 @@ export function planFile(
         members: planned,
       },
       latch: latches.get(component) ?? REACH_LATCH,
-      // A root outside any object, or a reportextension with no numeric id, keeps the bare name
-      // here; `injectMutationSelectorVar` below refuses that file anyway.
-      selector: selectorVarName(enclosingObjectDeclaration(component.root)) ?? SELECTOR_VAR,
+      // PR-576: the routine's own local, or, in an object keeping the global, R470's object name. A root outside any
+      // object, or a reportextension with no numeric id, keeps the bare name here; the injections refuse that file.
+      selector: selectorOf(component),
       wrap: needsWrap(component.root),
     };
     if (component.split !== true) {
@@ -197,7 +209,10 @@ export function planFile(
   // Per-object (R6): a file may legally declare more than one AL object, so this groups `specs`
   // by their OWN enclosing object rather than injecting into whichever object the file happens
   // to declare first — see `injectMutationSelectorVar`'s doc comment.
-  if (specs.length > 0) injectMutationSelectorVar(specs, ordered, filePath ?? "<file>");
+  // PR-576 (R1255): outside `globalObjects` the object-level splice keeps its newlines and declares nothing, so no line
+  // moves; the guards there call their routine's local.
+  if (specs.length > 0)
+    injectMutationSelectorVar(specs, ordered, filePath ?? "<file>", globalObjects);
 
   // E4, the stable sort and the overlap refusal: `printWithRewrites`'s PLAN half.
   const edits = planEdits(source, root, ordered, filePath ?? "<file>");
@@ -207,6 +222,22 @@ export function planFile(
 /** A latch declaration, a blanked `var` keyword or the selector var: literal text. */
 function text(t: string): PlannedPayload {
   return { kind: "text", text: t };
+}
+
+/**
+ * PR-576 (R1255, review BLOCK 1): the objects (start offsets) that keep today's object-level selector global: those
+ * holding a guarded routine in one of `reachLatchRefusedOwner`'s four shapes (R313, R316, R303, R877). Such a routine has
+ * no local placement, and its members are instrumented and scored today only because the global is in scope; the whole
+ * object keeps it, and every routine of that object calls it. Measured population: 0 on DO (c7) and on every gate fixture.
+ */
+function objectsKeepingGlobal(components: readonly Component[]): Set<number> {
+  const out = new Set<number>();
+  for (const c of components) {
+    if (reachLatchRefusedOwner(c.root) === null) continue;
+    const object = enclosingObjectDeclaration(c.root);
+    if (object !== null) out.add(object.startIndex);
+  }
+  return out;
 }
 
 /**
@@ -223,11 +254,28 @@ function injectReachLatches(
   rewrites: Map<ALSyntaxNode, PlannedPayload>,
   filePath: string,
   planOf: (c: Component, m: ComponentMember) => PlannedMember,
-): Map<Component, string> {
+  /** PR-576 (R1255): objects (start offsets) that keep the object-level selector global (`objectsKeepingGlobal`); every
+   *  other guarded routine declares the selector as a local, in the same insertion as its latch. */
+  globalObjects: ReadonlySet<number> = new Set(),
+): { latches: Map<Component, string>; selectors: Map<Component, string> } {
   const latches = new Map<Component, string>();
-  const byOwner = new Map<number, string>();
+  const selectors = new Map<Component, string>();
+  // Pass 1: each component's owner routine, and what that owner must declare.
+  const owners = new Map<
+    number,
+    {
+      owner: ALSyntaxNode;
+      begin: ALSyntaxNode;
+      latch: boolean;
+      selector: boolean;
+      comps: Component[];
+    }
+  >();
   for (const c of components) {
-    if (!c.members.some((m) => planOf(c, m).grain === "statement")) continue;
+    const needLatch = c.members.some((m) => planOf(c, m).grain === "statement");
+    const object = enclosingObjectDeclaration(c.root);
+    const needSelector = object !== null && !globalObjects.has(object.startIndex);
+    if (!needLatch && !needSelector) continue;
     let owner: ALSyntaxNode | null = c.root;
     // R301: a split-header procedure's shared var section and body are its own direct children.
     while (owner !== null && !isProcedureLike(owner) && owner.kind !== ALNodeKind.trigger)
@@ -235,19 +283,58 @@ function injectReachLatches(
     const body = owner?.children.find((n) => n.kind === ALNodeKind.block);
     const begin = body?.children[0];
     if (owner === null || begin === undefined) {
+      if (!needLatch) {
+        // PR-576: a guard outside any procedure or trigger body (PR-520's parse found none on the fixtures or DO), or a
+        // latch-refused shape `objectsKeepingGlobal` did not catch: refused by name, never a compile error.
+        throw new FileRefusedError(
+          `compileSchemataForFile: cannot instrument ${filePath}: a mutation guard sits outside any procedure or trigger body, so its selector local has nowhere to be declared (R1255, PR-576).`,
+          { site: "compile.selector-owner", ...refusal(filePath, "latch-owner", c.root) },
+        );
+      }
       throw new FileRefusedError(
         `compileSchemataForFile: cannot instrument ${filePath}: a reach marker sits outside any procedure or trigger body, so its latch \`${REACH_LATCH}\` has nowhere to be declared. No known shape reaches here: every procedure, both split-header procedure shapes and every trigger own their body (R301, R316). A trigger whose header and var section are both #if-split parses as preproc_split_trigger_preamble since tree-sitter-al 4.6.0; \`reachLatchRefusedOwner\` refuses that member before this walk, so no marker reaches here (R877).`,
         { site: "compile.latch-owner", ...refusal(filePath, "latch-owner", c.root) },
       );
     }
-    const known = byOwner.get(owner.startIndex);
-    if (known !== undefined) {
-      latches.set(c, known);
-      continue;
+    const entry = owners.get(owner.startIndex) ?? {
+      owner,
+      begin,
+      latch: false,
+      selector: false,
+      comps: [],
+    };
+    entry.latch ||= needLatch;
+    entry.selector ||= needSelector;
+    entry.comps.push(c);
+    owners.set(owner.startIndex, entry);
+  }
+  // Pass 2: one insertion per owner, the latch and the selector local together (two `var` keywords in one routine would
+  // not compile, R303). No newline, so no LINE moves.
+  for (const { owner, begin, latch: wantLatch, selector: wantSelector, comps } of owners.values()) {
+    const latch = wantLatch ? latchNameFor(owner) : undefined;
+    let selector: string | undefined;
+    if (wantSelector) {
+      const name = selectorLocalNameFor(owner);
+      if (name === null) {
+        throw new FileRefusedError(
+          `compileSchemataForFile: cannot instrument ${filePath} — its reportextension has no numeric object id to name the selector var after (R470).`,
+          {
+            site: "compile.selector-name",
+            ...refusal(filePath, "no-header", owner, enclosingObjectDeclaration(owner)),
+          },
+        );
+      }
+      selector = name;
     }
-    const latch = latchNameFor(owner);
-    byOwner.set(owner.startIndex, latch);
-    latches.set(c, latch);
+    for (const c of comps) {
+      if (latch !== undefined) latches.set(c, latch);
+      if (selector !== undefined) selectors.set(c, selector);
+    }
+    const decls = [
+      ...(latch !== undefined ? [`${latch}: Boolean;`] : []),
+      ...(selector !== undefined ? [`${selector}: Codeunit "Mutation Selector";`] : []),
+    ].join(" ");
+    const what = latch !== undefined ? `latch \`${latch}\`` : `selector \`${selector ?? ""}\``;
     // R316: a preamble, each `#if` arm with its own header and var section. R303's hoist, once per
     // arm: ` var <latch>: Boolean;` right after each arm's header end, and every var-section `var`
     // keyword before the body blanked to spaces, so each build declares the latch exactly once, in
@@ -262,7 +349,7 @@ function injectReachLatches(
         );
       }
       for (const end of ends)
-        rewrites.set(insertionNodeAt(end, end.endIndex), text(` var ${latch}: Boolean;`));
+        rewrites.set(insertionNodeAt(end, end.endIndex), text(` var ${decls}`));
       for (const k of owner.children) blankVarKeywords(k, rewrites);
       continue;
     }
@@ -281,7 +368,7 @@ function injectReachLatches(
           { site: "compile.latch-split-var-anchor", ...refusal(filePath, "no-anchor", owner) },
         );
       }
-      rewrites.set(insertionNodeAt(anchor, anchor.endIndex), text(` var ${latch}: Boolean;`));
+      rewrites.set(insertionNodeAt(anchor, anchor.endIndex), text(` var ${decls}`));
       for (const split of splits) blankVarKeywords(split, rewrites);
       continue;
     }
@@ -293,17 +380,17 @@ function injectReachLatches(
       const anchor = latchAnchorInVarSection(vars);
       if (anchor === undefined) {
         throw new FileRefusedError(
-          `compileSchemataForFile: cannot instrument ${filePath}: a var section that does not end in a declaration has no var keyword to anchor the latch \`${latch}\` after.`,
+          `compileSchemataForFile: cannot instrument ${filePath}: a var section that does not end in a declaration has no var keyword to anchor the ${what} after.`,
           { site: "compile.latch-var-anchor", ...refusal(filePath, "no-anchor", owner) },
         );
       }
-      rewrites.set(insertionNodeAt(anchor, anchor.endIndex), text(` ${latch}: Boolean;`));
+      rewrites.set(insertionNodeAt(anchor, anchor.endIndex), text(` ${decls}`));
     } else {
       // Directly before `begin`, after any comment: the header's own line comment ends at a newline.
-      rewrites.set(insertionNodeAt(begin, begin.startIndex), text(`var ${latch}: Boolean; `));
+      rewrites.set(insertionNodeAt(begin, begin.startIndex), text(`var ${decls} `));
     }
   }
-  return latches;
+  return { latches, selectors };
 }
 
 /**
@@ -333,6 +420,14 @@ function blankVarKeywords(n: ALSyntaxNode, rewrites: Map<ALSyntaxNode, PlannedPa
  * costs nothing but a suffix.
  */
 function latchNameFor(owner: ALSyntaxNode): string {
+  return freshLocalName(owner, REACH_LATCH);
+}
+
+/**
+ * `base`, suffixed `2`, `3`, ... until it is none of the identifiers `owner` can see (see `latchNameFor`). Shared by the
+ * reach latch and, since PR-576 (R1255), the selector local, which is a new local of the same owner for the same reason.
+ */
+function freshLocalName(owner: ALSyntaxNode, base: string): string {
   const object = enclosingObjectDeclaration(owner) ?? owner;
   const used = new Set<string>();
   const walk = (n: ALSyntaxNode): void => {
@@ -345,9 +440,19 @@ function latchNameFor(owner: ALSyntaxNode): string {
     for (const c of n.children) walk(c);
   };
   walk(object);
-  let name = REACH_LATCH;
-  for (let k = 2; used.has(name.toLowerCase()); k++) name = `${REACH_LATCH}${k}`;
+  let name = base;
+  for (let k = 2; used.has(name.toLowerCase()); k++) name = `${base}${k}`;
   return name;
+}
+
+/**
+ * PR-576 (R1255): the selector LOCAL `owner` declares: R470's base for the object (`MutationSelector`, or
+ * `MutationSelector<id>` in a reportextension), made fresh against what the owner can see. `null` where R470's base is
+ * `null` (a reportextension with no numeric id), which the caller refuses as today.
+ */
+function selectorLocalNameFor(owner: ALSyntaxNode): string | null {
+  const base = selectorBaseName(enclosingObjectDeclaration(owner));
+  return base === null ? null : freshLocalName(owner, base);
 }
 
 /**
@@ -601,7 +706,21 @@ function injectSelectorVarIntoObject(
   object: ALSyntaxNode,
   rewrites: Map<ALSyntaxNode, PlannedPayload>,
   filePath: string,
+  /** PR-576 (R1255): `false` keeps the splice point, its refusals and the exact NEWLINES it inserts, but no declaration
+   *  text, so no line of the instrumented output moves while the selector lives in each routine instead. */
+  declare = true,
 ): void {
+  // Every line of the splice that held code holds `SELECTOR_LOCAL_NOTE` instead, at the same indentation: the same lines,
+  // and text a test can strip exactly as it stripped the declaration.
+  const text = (t: string): PlannedPayload => ({
+    kind: "text",
+    text: declare
+      ? t
+      : t
+          .split("\n")
+          .map((line) => line.replace(/\S.*$/, SELECTOR_LOCAL_NOTE))
+          .join("\n"),
+  });
   const name = selectorVarName(object);
   if (name === null) {
     throw new FileRefusedError(
@@ -745,6 +864,10 @@ function enclosingObjectDeclaration(node: ALSyntaxNode): ALSyntaxNode | null {
 /** The selector variable every carrier kind but a reportextension declares and calls. */
 const SELECTOR_VAR = "MutationSelector";
 
+/** PR-576 (R1255): the comment the object-level splice writes in place of the selector global, line for line. */
+export const SELECTOR_LOCAL_NOTE =
+  "// LethAL (R1255): the mutation selector is a local of each guarded routine";
+
 /**
  * R470: the selector variable `object` declares and its guards call. A report's globals and its
  * reportextensions' globals are ONE namespace (alc 18.0.43, AL0155 "already defined in Report"),
@@ -766,6 +889,14 @@ function selectorVarName(object: ALSyntaxNode | null): string | null {
   let name = base;
   for (let n = 1; taken(name); n++) name = `${base}_${n}`;
   return name;
+}
+
+/** PR-576: R470's base name for `object` before any suffix: `MutationSelector`, or `MutationSelector<id>` in a
+ *  reportextension; `null` for a reportextension with no numeric id. */
+function selectorBaseName(object: ALSyntaxNode | null): string | null {
+  if (object?.kind !== ALNodeKind.reportextension) return SELECTOR_VAR;
+  const id = object.childForFieldName("object_id")?.text ?? "";
+  return /^\d+$/.test(id) ? `${SELECTOR_VAR}${id}` : null;
 }
 
 /** R307: the structured fields of a per-file refusal: `at`'s 1-based lines and the object it sits
@@ -816,6 +947,9 @@ function injectMutationSelectorVar(
   specs: readonly MutationSpec[],
   rewrites: Map<ALSyntaxNode, PlannedPayload>,
   filePath: string,
+  /** PR-576: the objects (start offsets) that still declare the global; every other object gets the splice's newlines
+   *  only. */
+  globalObjects: ReadonlySet<number>,
 ): void {
   // Keyed by start offset, not node identity (R209, R251): specs from two separate tree walks over
   // one object carry distinct node objects, and each would otherwise inject its own selector.
@@ -843,7 +977,7 @@ function injectMutationSelectorVar(
     objects.set(object.startIndex, object);
   }
   for (const object of objects.values()) {
-    injectSelectorVarIntoObject(object, rewrites, filePath);
+    injectSelectorVarIntoObject(object, rewrites, filePath, globalObjects.has(object.startIndex));
   }
 }
 
