@@ -30,7 +30,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 Priority is deliberately not a column: the `order` field sets the ordering inside each section, and
 that ordering is the priority.
 
-**85 of 1250 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
+**84 of 1250 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
 
 ---
 
@@ -1293,7 +1293,7 @@ that ordering is the priority.
 - **R1282** · What stands between al-runner's verdicts and BC's on DO (PR-551): over 6,953 joined mutants, v3 current misses 781 BC kills (777 of them #8002) and adds 117 (112 are tests BC's headless session cannot pass); a safe trust rule saves about 0.5% of BC's time today and would cover 94% of mutants once #8002, and on Queue #7854's system-table permission denial, are fixed · [R1282.md](docs/roadmap/R1282.md) · open — measured 2026-12-01 (PR-551); trigger: #8002's fix upstream…
 - **R1283** · Lever #1 of the hybrid gate (PR-563: 207 Email rows, 46,850 s of BC time held by G5) is COMPANY STATE, not al-runner: bc4's company has a "CDO Setup" row, so DO's license gate opens and the test reaches template discovery; al-runner's fresh company has none, so DO runs unlicensed on that path · [R1283.md](docs/roadmap/R1283.md) · open — measured 2026-12-01 (PR-564; reach and seed measured by PR-566): 579 of 1,261 DO tests run a different…
 - **R1284** · A same-server pause-and-resume re-runs every error: decide a resume carry (or a cross-resume warm cache) from a master-pin measurement · [R1284.md](docs/roadmap/R1284.md) · closed 2026-12-01 — no resume carry needed on master; PR-538 leaves no unstable rows, measured by resume565…
-- **R1286** · VERIFY's CLI-spawning script tests time out at the default 5 s when load rises DURING the run: the 15 s per-test timeout is chosen from pressure at START only, so a quiet start and a busy middle fails a clean head · [R1286.md](docs/roadmap/R1286.md) · open, filed 2026-12-01 (lethal-code, PR-561 and PR-570 VERIFY runs): not built
+- **R1286** · VERIFY's CLI-spawning script tests time out at the default 5 s when load rises DURING the run: the 15 s per-test timeout is chosen from pressure at START only, so a quiet start and a busy middle fails a clean head · [R1286.md](docs/roadmap/R1286.md) · done (8247a77b8)
 - **R1287** · The hybrid gate's G5 reads BC's OBJECT-level covering list as reach: on Email, 95 mutants (18,131 s of BC time) on table field triggers would be held by G5 once #8002 is fixed, because BC lists every test that touches the table (PR-504's case), not the tests that reach the trigger · [R1287.md](docs/roadmap/R1287.md) · open — measured 2026-12-01 (PR-573, offline); trigger: E3's data on a #8002-fixed build, then a gate rule for…
 
 ---
