@@ -61,6 +61,11 @@
  *      (Windows) keeps the default, except on the Windows CI job (R726), which gets 60000. Receipt line: `per-test timeout: ...`. See `testTimeout`.
  *   3. A whole-run wall limit of 900 s on every child that verify runs (typecheck, `bun test`; `RUN_LIMIT_S`),
  *      besides the per-file one.
+ *   4. (R1286) Pressure is read once, at the start, but load can rise mid-run. When EVERY failing test timed out (no
+ *      assertion failure, no crashed worker, a clean watchdog), the files of those tests are re-run once, alone, at a
+ *      per-test timeout of at least 15000 ms (`RERUN_TIMEOUT_FLOOR_MS`). If they pass there, the run passes and the
+ *      receipt says so ("N timed out under load, passed when their M file(s) were re-run alone"). A real hang times out
+ *      again and the run still fails. Receipt line: `timeout rerun: ...`. See `timeoutOnlyFiles`.
  *
  * R616 (test DBs and stall figures). The preload puts each test process's scratch SQLite DBs on a
  * tmpfs when it can (see packages/runner/tests/helpers/test-db.ts), and each process reports where
@@ -1249,11 +1254,39 @@ function scopeOf(plan: TestStepPlan): string {
   }
 }
 
+/**
+ * R1286: the floor of the per-test timeout for the one rerun of timed-out files (`testStep`). A file that timed out only
+ * because load rose during the run passes alone; a real hang times out again at this budget, so it still fails.
+ */
+export const RERUN_TIMEOUT_FLOOR_MS = 15_000;
+
+/**
+ * R1286: the files to rerun when EVERY failing test timed out and each one's file is known; otherwise undefined (no
+ * rerun). An assertion failure, a crashed worker or a timeout with no file keeps the run's failure as it is.
+ */
+export function timeoutOnlyFiles(summary: TestSummary, scan: FailureScan): string[] | undefined {
+  if (summary.failing.length === 0) return undefined;
+  const timedOut = new Set(scan.timedOut);
+  const files = new Set<string>();
+  for (const name of summary.failing) {
+    const file = scan.fileOf.get(name);
+    if (file === undefined || !timedOut.has(`${file} > ${name}`)) return undefined;
+    files.add(file);
+  }
+  return [...files].sort();
+}
+
 /** The `bun test` step with both R393 guards. Returns the lines to print and the exit code. */
 export async function testStep(
   plan: TestStepPlan,
   io: TestStepIo,
-): Promise<{ code: number; lines: string[]; summary: TestSummary | null }> {
+): Promise<{
+  code: number;
+  lines: string[];
+  summary: TestSummary | null;
+  /** R1286: set when timed-out files were rerun once alone; the receipt says so. */
+  rerun?: { readonly tests: number; readonly files: number; readonly passed: boolean };
+}> {
   const lines: string[] = [];
   const optOut = io.env[ALLOW_SNAPSHOT_CREATE] === "1";
   lines.push(
@@ -1267,10 +1300,11 @@ export async function testStep(
     testCommand(plan.mode, plan.p, plan.changedSha, junit, plan.timeoutMs),
     testChildEnv(io.env, plan.ownFloorMs),
   );
-  const after = io.snapState();
+  let after = io.snapState();
   const summary = parseTestSummary(t.output);
   const scope = scopeOf(plan);
   let code = 0;
+  let rerun: { tests: number; files: number; passed: boolean } | undefined;
   if (summary === null) {
     lines.push(
       `test (${scope}): FAIL, no pass/fail summary in output (exit ${t.code}), log ${io.log(t.output)}`,
@@ -1302,6 +1336,37 @@ export async function testStep(
     // R726b: one line naming every timed-out test, so the CI console shows them without the log.
     if (scan.timedOut.length > 0)
       lines.push(`timed out (${scan.timedOut.length}): ${scan.timedOut.join("; ")}`);
+    // R1286: when the ONLY failures are timeouts (and the watchdog is clean), rerun those files once, alone, at a per-test
+    // timeout of at least RERUN_TIMEOUT_FLOOR_MS. Load that rose during the run passes there; a real hang times out again
+    // and the run still fails. The first run's timeouts stay printed, and the receipt names the rerun.
+    const files = ok ? undefined : timeoutOnlyFiles(summary, scan);
+    const watchdogClean = t.watchdog === undefined || t.watchdog.fails.length === 0;
+    if (files !== undefined && watchdogClean) {
+      const ms = Math.max(plan.timeoutMs ?? DEFAULT_TIMEOUT_MS, RERUN_TIMEOUT_FLOOR_MS);
+      const r = await io.exec(
+        [process.execPath, "test", `--timeout=${ms}`, ...files],
+        testChildEnv(io.env, plan.ownFloorMs),
+      );
+      after = io.snapState();
+      const rs = parseTestSummary(r.output);
+      const rWatchdogClean = r.watchdog === undefined || r.watchdog.fails.length === 0;
+      const passed =
+        r.code === 0 &&
+        rs !== null &&
+        rs.fail === 0 &&
+        rs.failing.length === 0 &&
+        rs.pass > 0 &&
+        rWatchdogClean;
+      rerun = { tests: summary.failing.length, files: files.length, passed };
+      const rCounts = rs === null ? "no summary" : `${rs.pass} pass / ${rs.fail} fail`;
+      lines.push(
+        `timeout rerun: the only failures were ${summary.failing.length} timeout(s); ${files.length} file(s) re-run once alone at ${ms} ms: ${passed ? "PASS" : "FAIL"} (${rCounts})${passed ? "" : `, log ${io.log(r.output)}`}`,
+      );
+      for (const f of files) lines.push(`  rerun: ${f}`);
+      if (rs !== null) for (const name of rs.failing) lines.push(`  (fail on rerun) ${name}`);
+      if (!rWatchdogClean && r.watchdog !== undefined) lines.push(...r.watchdog.fails);
+      if (passed) code = 0;
+    }
     if (plan.mode.kind === "full") {
       const junitFiles = [...new Set(parseJunit(io.readJunit(junit)).map((c) => c.file))];
       const gap = completeness(io.expectedTestFiles(), summary.files, junitFiles);
@@ -1338,7 +1403,7 @@ export async function testStep(
     );
     code = 1;
   }
-  return { code, lines, summary };
+  return { code, lines, summary, ...(rerun !== undefined ? { rerun } : {}) };
 }
 
 /** The first line: what this run is. Only mode `full` says FULL. */
@@ -1356,11 +1421,17 @@ export function receipt(
   summary: TestSummary | null,
   guardOff: boolean,
   seconds: number,
+  /** R1286: the timeout rerun, when one ran. A pass through it is never shown as a clean first run. */
+  rerun?: { readonly tests: number; readonly files: number; readonly passed: boolean },
 ): string {
+  const rerunText =
+    rerun === undefined
+      ? ""
+      : `; ${rerun.tests} timed out under load, ${rerun.passed ? "passed" : "FAILED"} when their ${rerun.files} file(s) were re-run alone`;
   const counts =
     summary === null
       ? "no test summary"
-      : `${summary.pass} pass / ${summary.skip} skip / ${summary.fail} fail`;
+      : `${summary.pass} pass / ${summary.skip} skip / ${summary.fail} fail${rerunText}`;
   const tail = `${guardOff ? " (snapshot guard OFF)" : ""} [${seconds.toFixed(1)} s]`;
   if (mode.kind === "full") return `VERIFY FULL: ${ok ? "PASS" : "FAIL"} (${counts})${tail}`;
   return `VERIFY PARTIAL: ${ok ? `PASS, exit ${PARTIAL_PASS_EXIT}` : "FAIL"} (${counts})${tail} -- run \`bun scripts/verify.ts\` with no arguments before submit`;
@@ -1459,9 +1530,13 @@ export async function runVerify(
         : `ledger: unavailable (${"error" in atEnd ? atEnd.error : ""}); overlap not recorded`,
     );
   };
-  const done = (code: number, summary: TestSummary | null): { code: number; lines: string[] } => {
+  const done = (
+    code: number,
+    summary: TestSummary | null,
+    rerun?: { readonly tests: number; readonly files: number; readonly passed: boolean },
+  ): { code: number; lines: string[] } => {
     ledgerEnd(code === 0, summary);
-    say(receipt(mode, code === 0, summary, guardOff, (io.now() - t0) / 1000));
+    say(receipt(mode, code === 0, summary, guardOff, (io.now() - t0) / 1000, rerun));
     return { code: exitCode(mode, code), lines };
   };
 
@@ -1520,7 +1595,7 @@ export async function runVerify(
     slot?.release();
   }
   for (const l of step.lines) say(l);
-  return done(step.code, step.summary);
+  return done(step.code, step.summary, step.rerun);
 }
 
 function saveLog(step: string, output: string): string {
