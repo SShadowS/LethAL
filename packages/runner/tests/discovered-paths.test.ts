@@ -234,7 +234,9 @@ test("5. sandbox-data's manifest is byte-identical from a `\\`-keyed snapshot an
   // R976: the 106 `empty-block` entries gain `reachLine`, the only change (was 5dd124ad...a9fb).
   // R984: 2 comparison `shift-integer` entries gain `equivalenceRisk`, the only change (was 5cadd234...f28a).
   // R985: toggle-blank-temporal 2.0.0 and its 17540102D texts, the only change (was 0f9af9e9...7242).
-  const pinned = "c6df40c476282fd73a5b791940b63edf7cd9c6584c9bd01361f07e72ad9bb7ca";
+  // PR-586 (R1290): every entry with a `reachLine` gains `bcReachLine`, the only change (was c6df40c4...b7ca; the same
+  // manifest per-file-refusal.test.ts pins, checked there with `bcReachLine` stripped back to it).
+  const pinned = "83655a6d30fffef7bb7928f0ffe0bcabfb0bf359a6de13a9d099a622f923fa46";
   // PR-209: `pinned` is the OLD default set's hash (`--profile slim`).
   expect(
     await hashOf(await generateMutationSet(fixtureDir, { ...SLIM_OPTIONS, emit: () => {} })),
