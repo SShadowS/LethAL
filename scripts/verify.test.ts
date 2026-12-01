@@ -45,6 +45,7 @@ import {
   parseTestSummary,
   pidAlive,
   pressureText,
+  ranSeconds,
   readTestDbReports,
   receipt,
   runVerify,
@@ -1817,32 +1818,46 @@ describe("R1286 a run whose only failures are timeouts reruns those files once, 
     );
     const s = await step;
     expect(s.code).toBe(0);
-    expect(calls.length).toBe(2);
-    // Only the two timed-out files, at the floor timeout, never the whole suite again.
+    // Only the two timed-out files, each in its own process, at the floor timeout; never the whole suite again.
+    expect(calls.length).toBe(3);
     expect(calls[1]?.slice(1)).toEqual([
       "test",
       `--timeout=${RERUN_TIMEOUT_FLOOR_MS}`,
       "scripts/corpus-snapshot.test.ts",
+    ]);
+    expect(calls[2]?.slice(1)).toEqual([
+      "test",
+      `--timeout=${RERUN_TIMEOUT_FLOOR_MS}`,
       "scripts/host-path-inventory.test.ts",
     ]);
     const text = s.lines.join("\n");
     expect(text).toContain("timed out (2):");
     expect(text).toContain(
-      "timeout rerun: the only failures were 2 timeout(s); 2 file(s) re-run once alone",
+      "timeout rerun: the only failures were 2 timeout(s); 2 file(s) re-run once, each alone",
     );
-    expect(text).toContain(": PASS (91 pass / 0 fail)");
-    expect(s.rerun).toEqual({ tests: 2, files: 2, passed: true });
+    expect(text).toContain(
+      "  rerun: scripts/corpus-snapshot.test.ts: PASS (91 pass / 0 fail) in 3.00 s",
+    );
+    expect(s.rerun).toEqual({
+      tests: 2,
+      passed: true,
+      files: [
+        { file: "scripts/corpus-snapshot.test.ts", passed: true, seconds: 3 },
+        { file: "scripts/host-path-inventory.test.ts", passed: true, seconds: 3 },
+      ],
+    });
   });
 
   test("a test that times out again on the rerun (a real hang) still fails the run", async () => {
     const { step, calls } = run({ code: 1, output: timeoutsOnly }, { code: 1, output: hangsAgain });
     const s = await step;
-    expect(calls.length).toBe(2);
+    expect(calls.length).toBe(3);
     expect(s.code).toBe(1);
     expect(s.lines.join("\n")).toContain(
       "(fail on rerun) host-path-inventory CLI > a stale row is a warning",
     );
-    expect(s.rerun).toEqual({ tests: 2, files: 2, passed: false });
+    expect(s.rerun?.passed).toBe(false);
+    expect(s.rerun?.files.map((f) => f.passed)).toEqual([false, false]);
   });
 
   test("a rerun that passes nothing (no summary or 0 pass) still fails the run", async () => {
@@ -1888,12 +1903,22 @@ describe("R1286 a run whose only failures are timeouts reruns those files once, 
     if (summary === null) throw new Error("no summary");
     const line = receipt(FULL.mode, true, summary, false, 300, {
       tests: 2,
-      files: 2,
       passed: true,
+      files: [
+        { file: "scripts/corpus-snapshot.test.ts", passed: true, seconds: 3 },
+        { file: "scripts/host-path-inventory.test.ts", passed: true, seconds: 1.25 },
+      ],
     });
+    // Each re-run file with its time: a test that is really getting slower stays visible run after run.
     expect(line).toBe(
-      "VERIFY FULL: PASS (98 pass / 0 skip / 2 fail; 2 timed out under load, passed when their 2 file(s) were re-run alone) [300.0 s]",
+      "VERIFY FULL: PASS (98 pass / 0 skip / 2 fail; 2 timed out under load, passed when re-run alone: scripts/corpus-snapshot.test.ts 3.0 s, scripts/host-path-inventory.test.ts 1.3 s) [300.0 s]",
     );
     expect(receipt(FULL.mode, true, summary, false, 300)).not.toContain("re-run");
+  });
+
+  test("ranSeconds reads bun's closing time in seconds or milliseconds", () => {
+    expect(ranSeconds("x\nRan 91 tests across 2 files. [3.00s]\n")).toBe(3);
+    expect(ranSeconds("Ran 1 test across 1 file. [456.00ms]")).toBe(0.456);
+    expect(ranSeconds(" 1 pass\n")).toBeUndefined();
   });
 });

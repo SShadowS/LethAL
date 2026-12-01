@@ -63,9 +63,10 @@
  *      besides the per-file one.
  *   4. (R1286) Pressure is read once, at the start, but load can rise mid-run. When EVERY failing test timed out (no
  *      assertion failure, no crashed worker, a clean watchdog), the files of those tests are re-run once, alone, at a
- *      per-test timeout of at least 15000 ms (`RERUN_TIMEOUT_FLOOR_MS`). If they pass there, the run passes and the
- *      receipt says so ("N timed out under load, passed when their M file(s) were re-run alone"). A real hang times out
- *      again and the run still fails. Receipt line: `timeout rerun: ...`. See `timeoutOnlyFiles`.
+ *      per-test timeout of at least 15000 ms (`RERUN_TIMEOUT_FLOOR_MS`), each file in its own process. If they pass there,
+ *      the run passes and the receipt says so, naming each file with its rerun time ("N timed out under load, passed when
+ *      re-run alone: <file> 3.0 s, ..."), so a test that is really getting slower stays visible. A real hang times out
+ *      again and the run still fails. Lines: `timeout rerun: ...`, `  rerun: <file>: ...`. See `timeoutOnlyFiles`.
  *
  * R616 (test DBs and stall figures). The preload puts each test process's scratch SQLite DBs on a
  * tmpfs when it can (see packages/runner/tests/helpers/test-db.ts), and each process reports where
@@ -1276,6 +1277,27 @@ export function timeoutOnlyFiles(summary: TestSummary, scan: FailureScan): strin
   return [...files].sort();
 }
 
+/** R1286: what the timeout rerun did, per file, for the receipt (so a creeping slowdown stays visible). */
+export interface TimeoutRerun {
+  /** How many tests timed out in the first run. */
+  readonly tests: number;
+  readonly passed: boolean;
+  /** One entry per re-run file, in run order. `seconds` is bun's own `Ran ... [time]`; undefined when not printed. */
+  readonly files: readonly {
+    readonly file: string;
+    readonly passed: boolean;
+    readonly seconds?: number;
+  }[];
+}
+
+/** R1286: bun's run time from its closing `Ran N tests across M files. [1.23s]` (or `[456.00ms]`) line. */
+export function ranSeconds(output: string): number | undefined {
+  const m = /^Ran \d+ tests? across \d+ files?\. \[([\d.]+)(m?s)\]$/m.exec(output);
+  if (m?.[1] === undefined) return undefined;
+  const n = Number(m[1]);
+  return m[2] === "ms" ? n / 1000 : n;
+}
+
 /** The `bun test` step with both R393 guards. Returns the lines to print and the exit code. */
 export async function testStep(
   plan: TestStepPlan,
@@ -1285,7 +1307,7 @@ export async function testStep(
   lines: string[];
   summary: TestSummary | null;
   /** R1286: set when timed-out files were rerun once alone; the receipt says so. */
-  rerun?: { readonly tests: number; readonly files: number; readonly passed: boolean };
+  rerun?: TimeoutRerun;
 }> {
   const lines: string[] = [];
   const optOut = io.env[ALLOW_SNAPSHOT_CREATE] === "1";
@@ -1304,7 +1326,7 @@ export async function testStep(
   const summary = parseTestSummary(t.output);
   const scope = scopeOf(plan);
   let code = 0;
-  let rerun: { tests: number; files: number; passed: boolean } | undefined;
+  let rerun: TimeoutRerun | undefined;
   if (summary === null) {
     lines.push(
       `test (${scope}): FAIL, no pass/fail summary in output (exit ${t.code}), log ${io.log(t.output)}`,
@@ -1336,35 +1358,44 @@ export async function testStep(
     // R726b: one line naming every timed-out test, so the CI console shows them without the log.
     if (scan.timedOut.length > 0)
       lines.push(`timed out (${scan.timedOut.length}): ${scan.timedOut.join("; ")}`);
-    // R1286: when the ONLY failures are timeouts (and the watchdog is clean), rerun those files once, alone, at a per-test
-    // timeout of at least RERUN_TIMEOUT_FLOOR_MS. Load that rose during the run passes there; a real hang times out again
-    // and the run still fails. The first run's timeouts stay printed, and the receipt names the rerun.
+    // R1286: when the ONLY failures are timeouts (and the watchdog is clean), rerun each of those files once, alone (one
+    // process per file), at a per-test timeout of at least RERUN_TIMEOUT_FLOOR_MS. Load that rose during the run passes
+    // there; a real hang times out again and the run still fails. The first run's timeouts stay printed, and the receipt
+    // names each re-run file with its time, so a test that is really getting slower stays visible.
     const files = ok ? undefined : timeoutOnlyFiles(summary, scan);
     const watchdogClean = t.watchdog === undefined || t.watchdog.fails.length === 0;
     if (files !== undefined && watchdogClean) {
       const ms = Math.max(plan.timeoutMs ?? DEFAULT_TIMEOUT_MS, RERUN_TIMEOUT_FLOOR_MS);
-      const r = await io.exec(
-        [process.execPath, "test", `--timeout=${ms}`, ...files],
-        testChildEnv(io.env, plan.ownFloorMs),
-      );
-      after = io.snapState();
-      const rs = parseTestSummary(r.output);
-      const rWatchdogClean = r.watchdog === undefined || r.watchdog.fails.length === 0;
-      const passed =
-        r.code === 0 &&
-        rs !== null &&
-        rs.fail === 0 &&
-        rs.failing.length === 0 &&
-        rs.pass > 0 &&
-        rWatchdogClean;
-      rerun = { tests: summary.failing.length, files: files.length, passed };
-      const rCounts = rs === null ? "no summary" : `${rs.pass} pass / ${rs.fail} fail`;
       lines.push(
-        `timeout rerun: the only failures were ${summary.failing.length} timeout(s); ${files.length} file(s) re-run once alone at ${ms} ms: ${passed ? "PASS" : "FAIL"} (${rCounts})${passed ? "" : `, log ${io.log(r.output)}`}`,
+        `timeout rerun: the only failures were ${summary.failing.length} timeout(s); ${files.length} file(s) re-run once, each alone, at ${ms} ms:`,
       );
-      for (const f of files) lines.push(`  rerun: ${f}`);
-      if (rs !== null) for (const name of rs.failing) lines.push(`  (fail on rerun) ${name}`);
-      if (!rWatchdogClean && r.watchdog !== undefined) lines.push(...r.watchdog.fails);
+      const per: { file: string; passed: boolean; seconds?: number }[] = [];
+      for (const f of files) {
+        const r = await io.exec(
+          [process.execPath, "test", `--timeout=${ms}`, f],
+          testChildEnv(io.env, plan.ownFloorMs),
+        );
+        const rs = parseTestSummary(r.output);
+        const rWatchdogClean = r.watchdog === undefined || r.watchdog.fails.length === 0;
+        const passed =
+          r.code === 0 &&
+          rs !== null &&
+          rs.fail === 0 &&
+          rs.failing.length === 0 &&
+          rs.pass > 0 &&
+          rWatchdogClean;
+        const seconds = ranSeconds(r.output);
+        per.push({ file: f, passed, ...(seconds !== undefined ? { seconds } : {}) });
+        const rCounts = rs === null ? "no summary" : `${rs.pass} pass / ${rs.fail} fail`;
+        lines.push(
+          `  rerun: ${f}: ${passed ? "PASS" : "FAIL"} (${rCounts}) in ${seconds === undefined ? "?" : `${seconds.toFixed(2)} s`}${passed ? "" : `, log ${io.log(r.output)}`}`,
+        );
+        if (rs !== null) for (const name of rs.failing) lines.push(`  (fail on rerun) ${name}`);
+        if (!rWatchdogClean && r.watchdog !== undefined) lines.push(...r.watchdog.fails);
+      }
+      after = io.snapState();
+      const passed = per.every((p) => p.passed);
+      rerun = { tests: summary.failing.length, passed, files: per };
       if (passed) code = 0;
     }
     if (plan.mode.kind === "full") {
@@ -1422,12 +1453,18 @@ export function receipt(
   guardOff: boolean,
   seconds: number,
   /** R1286: the timeout rerun, when one ran. A pass through it is never shown as a clean first run. */
-  rerun?: { readonly tests: number; readonly files: number; readonly passed: boolean },
+  rerun?: TimeoutRerun,
 ): string {
+  const perFile = (rerun?.files ?? [])
+    .map(
+      (f) =>
+        `${f.file} ${f.seconds === undefined ? "?" : `${f.seconds.toFixed(1)} s`}${f.passed ? "" : " FAIL"}`,
+    )
+    .join(", ");
   const rerunText =
     rerun === undefined
       ? ""
-      : `; ${rerun.tests} timed out under load, ${rerun.passed ? "passed" : "FAILED"} when their ${rerun.files} file(s) were re-run alone`;
+      : `; ${rerun.tests} timed out under load, ${rerun.passed ? "passed" : "FAILED"} when re-run alone: ${perFile}`;
   const counts =
     summary === null
       ? "no test summary"
@@ -1533,7 +1570,7 @@ export async function runVerify(
   const done = (
     code: number,
     summary: TestSummary | null,
-    rerun?: { readonly tests: number; readonly files: number; readonly passed: boolean },
+    rerun?: TimeoutRerun,
   ): { code: number; lines: string[] } => {
     ledgerEnd(code === 0, summary);
     say(receipt(mode, code === 0, summary, guardOff, (io.now() - t0) / 1000, rerun));
