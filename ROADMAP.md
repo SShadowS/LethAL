@@ -30,7 +30,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 Priority is deliberately not a column: the `order` field sets the ordering inside each section, and
 that ordering is the priority.
 
-**83 of 1246 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
+**82 of 1246 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
 
 ---
 
@@ -429,7 +429,7 @@ that ordering is the priority.
 - **R1273** · bcdev's RunMutantMany shares session state across the methods of one op: a test that passes alone fails when batched (111 of 111 batched runs fail, 4 of 4 alone pass); LethAL catches it as unstable or warm-incomplete, so no verdict is wrong, but on one DO E-Docs half it cost 50 mutants through one test · [R1273.md](docs/roadmap/R1273.md) · done (7262914b6) — PR-538: a batch-only failure (the killer fails unmutated in the warm replay) is re-run…
 - **R1278** · Every --resume across a lost-database restart re-runs ALL prior error verdicts in full; when they come from one order-dependent test (`unstable`), each resume re-pays hours to reproduce the same errors, and short restart cycles make no progress · [R1278.md](docs/roadmap/R1278.md) · done (5c7ffd809): PR-552, a per-batch warm-replay cache keyed by the exact unmutated prefix…
 - **R1280** · A bcdev --resume does not bind the BC build: survivors carried from a segment on an older BC build are reported as this run's, and in a hybrid run the merge labels them with the new segment's proven configuration · [R1280.md](docs/roadmap/R1280.md) · done (0bfc4e6d1)
-- **R1281** · History lending (--skip-known-survivors) is not bound to the BC build or the server generation: survivors measured on one build are skipped as known survivors on another · [R1281.md](docs/roadmap/R1281.md) · open, building in PR-561 (pre-commitment docs/superpowers/specs/2026-12-01-pr561-history-binds-bc-build.md)
+- **R1281** · History lending (--skip-known-survivors) is not bound to the BC build or the server generation: survivors measured on one build are skipped as known survivors on another · [R1281.md](docs/roadmap/R1281.md) · done (b58d8f240)
 
 ## Product gaps a real project hits
 
