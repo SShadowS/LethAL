@@ -2,10 +2,10 @@ import { describe, expect, test } from "bun:test";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  HOST_SUSPENDED_CODE,
   MAX_BEAT_GAP_MS,
   SUSPEND_LOG_CODE,
   SleepLogShapeError,
+  TIMINGS_VOID_CODE,
   describeSleepVerdict,
   judgeSleepWindow,
   parseSleepLog,
@@ -178,27 +178,33 @@ describe("suspendLogWarning: the run's warning, cross-checked with LethAL's own 
   test("no log: no warning", () => {
     expect(suspendLogWarning(undefined, 0)).toBeUndefined();
   });
-  test("a suspend the clock also saw: run-host-suspended, no disagreement", () => {
+  test("a suspend the clock also saw: run-timings-void, no disagreement", () => {
     const w = suspendLogWarning(SUSP, 1);
-    expect(w?.code).toBe(HOST_SUSPENDED_CODE);
+    expect(w?.code).toBe(TIMINGS_VOID_CODE);
     expect(w?.message).toContain("LethAL's own clock saw 1 suspend(s)");
     expect(w?.message).not.toContain("DISAGREE");
   });
-  test("a suspend the clock missed, and a clock suspend the log does not show, are each called out", () => {
-    expect(suspendLogWarning(SUSP, 0)?.message).toContain(
+  test("a suspend the clock missed, and a clock suspend the log does not show: both VOID, each called out", () => {
+    const missed = suspendLogWarning(SUSP, 0);
+    expect(missed?.code).toBe(TIMINGS_VOID_CODE);
+    expect(missed?.message).toContain(
       "they DISAGREE: the log shows a suspend the clock did not see",
     );
+    // Review S1: the clock's own suspend voids the timings even when the log reads clean.
     const clean = suspendLogWarning({ verdict: "clean" }, 2);
-    expect(clean?.code).toBe(SUSPEND_LOG_CODE);
+    expect(clean?.code).toBe(TIMINGS_VOID_CODE);
     expect(clean?.message).toContain(
       "they DISAGREE: the clock saw a suspend the log does not show",
     );
   });
-  test("an unknown verdict and an unreadable log are run-suspend-log, never the caveat's code", () => {
-    expect(suspendLogWarning({ verdict: "unknown", why: "gap" }, 0)?.code).toBe(SUSPEND_LOG_CODE);
+  test("review S1: an unknown verdict and an unreadable log void the timings too (the log cannot vouch)", () => {
+    expect(suspendLogWarning({ verdict: "unknown", why: "gap" }, 0)?.code).toBe(TIMINGS_VOID_CODE);
     const bad = suspendLogWarning(new Error("sleep log line 1: not JSON"), 0);
-    expect(bad?.code).toBe(SUSPEND_LOG_CODE);
+    expect(bad?.code).toBe(TIMINGS_VOID_CODE);
     expect(bad?.message).toContain("UNREADABLE (sleep log line 1: not JSON)");
+  });
+  test("only a clean log with no clock suspend vouches: run-suspend-log", () => {
+    expect(suspendLogWarning({ verdict: "clean" }, 0)?.code).toBe(SUSPEND_LOG_CODE);
   });
 });
 

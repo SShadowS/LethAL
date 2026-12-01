@@ -15,6 +15,12 @@ import { readFileSync } from "node:fs";
  * The rule this module exists for: the log can only say "clean" for a window it COVERS. Anything it cannot see (before
  * its first line, a writer gap, a lost start, after its last line by more than one beat) is `unknown`, and a line of an
  * unknown shape is an error, never skipped. Empty-vs-empty is this project's signature bug.
+ *
+ * Two limits of the format, not of this code (review M3, M4):
+ * - A suspend that ended just before the check, whose resume line the hook has not written yet, reads clean. The hook
+ *   writes on resume, so the gap is seconds.
+ * - A suspend shorter than one beat interval whose line was lost leaves no gap over 310 s, because beats sit on
+ *   wall-clock marks. It is invisible. LethAL's own clock (PR-252) is the cross-check for that case.
  */
 
 export const SLEEP_LOG_ENV = "LETHAL_SLEEP_LOG";
@@ -222,14 +228,22 @@ export function readSleepVerdict(
   return judgeSleepWindow(parseSleepLog(text), startMs, endMs, opts.nowMs ?? Date.now());
 }
 
-/** The warning codes a run emits from the log (both logged-only in the gates: they follow the host, not the build). */
+/**
+ * The warning codes a run emits from the log (both logged-only in the gates: they follow the host, not the build).
+ * `run-suspend-log` says the log vouches for the run (clean, and LethAL's clock saw no suspend either);
+ * `run-timings-void` says it does not, and raises the caveat of the same name.
+ */
 export const SUSPEND_LOG_CODE = "run-suspend-log";
-export const HOST_SUSPENDED_CODE = "run-host-suspended";
+export const TIMINGS_VOID_CODE = "run-timings-void";
 
 /**
  * PR-584: the run's warning from the log's verdict, cross-checked with LethAL's own clock (PR-252's `run-suspended`
- * count). `undefined` when there is no log on this host. A suspend the log shows is `run-host-suspended` (it raises a
- * caveat); anything else is `run-suspend-log`. A disagreement between the log and the clock is said in the message.
+ * count). `undefined` when there is no log on this host.
+ * - The timings are VOID (`run-timings-void`, which raises the caveat) when the log shows a suspend, when it cannot
+ *   vouch for the run (unknown, or unreadable), or when LethAL's own clock saw a suspend whatever the log says: the
+ *   owner's rule voids any timed run that MAY have spanned a suspend (review S1).
+ * - Only a clean log with no clock suspend gives `run-suspend-log`.
+ * - A disagreement between the log and the clock is said in the message.
  */
 export function suspendLogWarning(
   verdict: SleepVerdict | undefined | Error,
@@ -239,7 +253,7 @@ export function suspendLogWarning(
   const clock = `LethAL's own clock saw ${clockSuspends} suspend(s) (PR-252)`;
   if (verdict instanceof Error)
     return {
-      code: SUSPEND_LOG_CODE,
+      code: TIMINGS_VOID_CODE,
       message: `[lethal] suspend log: UNREADABLE (${verdict.message}), so it cannot vouch for this run's timings; ${clock}`,
     };
   const disagree =
@@ -249,7 +263,7 @@ export function suspendLogWarning(
         ? "; they DISAGREE: the clock saw a suspend the log does not show"
         : "";
   return {
-    code: verdict.verdict === "suspended" ? HOST_SUSPENDED_CODE : SUSPEND_LOG_CODE,
+    code: verdict.verdict === "clean" && clockSuspends === 0 ? SUSPEND_LOG_CODE : TIMINGS_VOID_CODE,
     message: `[lethal] ${describeSleepVerdict(verdict)}; ${clock}${disagree}`,
   };
 }

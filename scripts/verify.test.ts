@@ -2150,15 +2150,49 @@ describe("PR-584 a failure on time across a logged server1 suspend is VOID, neve
     expect(r.lines.at(-1)).toMatch(/^VERIFY FULL: PASS/);
   });
 
-  test("an unreadable log is said loudly and changes nothing", async () => {
+  test("review M7: an unreadable log is said loudly and cannot vouch: a failure on time is VOID", async () => {
     const r = await runVerify(
       [],
       io(timedOut, () => {
         throw new Error("sleep log line 3: unknown shape");
       }),
     );
-    expect(r.code).toBe(1);
+    expect(r.code).toBe(VOID_EXIT);
     expect(r.lines).toContain("suspend log: UNREADABLE (sleep log line 3: unknown shape)");
+    expect(r.lines.at(-1)).toContain("the log is unreadable: sleep log line 3: unknown shape");
+    expect(r.lines.at(-1)).toContain("if this repeats, the log writer may be down: ask kraken");
+  });
+
+  test("review M5a: an error between tests beside a timeout is not on time, even with no extra named failure", async () => {
+    const withError = `${timedOut}\n 1 error`;
+    const r = await runVerify(
+      [],
+      io(withError, () => SUSPENDED),
+    );
+    expect(r.code).toBe(1);
+  });
+
+  test("review M5b: a rerun the watchdog stopped that ALSO had an assertion is a real failure", async () => {
+    const rerunBoth = [
+      `${FILE}:`,
+      "error: expect(received).toBe(expected)",
+      "(fail) slow [2.00ms]",
+      " 0 pass",
+      " 1 fail",
+      "Ran 1 test across 1 file. [3.00s]",
+    ].join("\n");
+    const base = io(timedOut, () => SUSPENDED, rerunBoth);
+    const r = await runVerify([], {
+      ...base,
+      exec: (cmd, env) => {
+        const res = base.exec(cmd, env);
+        // The rerun's watchdog fired as well: before review M5b that alone kept the failure "on time".
+        return cmd.some((a) => a.startsWith("./"))
+          ? { ...res, watchdog: { limitS: 180, fails: ["watchdog: FAIL, x ran over 180 s"] } }
+          : res;
+      },
+    });
+    expect(r.code).toBe(1);
   });
 
   test("no log on this host: one line, never VOID", async () => {

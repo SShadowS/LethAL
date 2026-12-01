@@ -238,7 +238,7 @@ describe("Caveat union", () => {
       "tests-compiled-out": true,
       "test-symbols-unverified": true,
       "project-symlink-skipped": true,
-      "run-host-suspended": true,
+      "run-timings-void": true,
       "baseline-test-stopped": true,
       "al-runner-v3-serve-default-fallback": true,
       "al-runner-v3-serve-default-fallback-warmup": true,
@@ -257,7 +257,7 @@ describe("Caveat union", () => {
       "client-mode-risks": true,
       "client-suite-restore-failed": true,
     };
-    expect(Object.keys(all).length).toBe(47); // PR-537: + shaped-recheck-kills; PR-538: + alone-recheck-verdicts; PR-584: + run-host-suspended
+    expect(Object.keys(all).length).toBe(47); // PR-537: + shaped-recheck-kills; PR-538: + alone-recheck-verdicts; PR-584: + run-timings-void
   });
 });
 
@@ -365,13 +365,13 @@ describe("buildReport: hangCapable travels the site property path (R196)", () =>
     expect(
       buildReport(STATICS, seq([warn("something-else"), ...base])).validity.caveats,
     ).not.toContain("project-symlink-skipped");
-    // PR-584: the same rule for the host suspend log: only `run-host-suspended` raises its caveat.
+    // PR-584: the same rule for the host suspend log: only `run-timings-void` raises its caveat.
     expect(
-      buildReport(STATICS, seq([warn("run-host-suspended"), ...base])).validity.caveats,
-    ).toContain("run-host-suspended");
+      buildReport(STATICS, seq([warn("run-timings-void"), ...base])).validity.caveats,
+    ).toContain("run-timings-void");
     expect(
       buildReport(STATICS, seq([warn("run-suspend-log"), ...base])).validity.caveats,
-    ).not.toContain("run-host-suspended");
+    ).not.toContain("run-timings-void");
   });
 
   test("R939: serve-daemon-closed events become v3DaemonCloses and a TIMING sub-line; none, neither", () => {

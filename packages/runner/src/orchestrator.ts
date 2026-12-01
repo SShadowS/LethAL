@@ -12318,7 +12318,8 @@ async function runSessionBody(
   }
   // PR-584 (owner rule 2026-12-01): the server1 suspend log's verdict for this run, cross-checked with LethAL's own
   // clock (PR-252). Nothing on a host with no log (CI, the test preload). A log showing a suspend raises the
-  // `run-host-suspended` caveat: the run's timings are VOID, its verdicts are not (deadlines are monotonic, PR-264).
+  // `run-timings-void` caveat, as does a log that cannot vouch or a suspend LethAL's own clock saw: the run's timings
+  // are VOID, its verdicts are not (deadlines are monotonic, PR-264).
   emitSuspendLog(emit, runStartWallMs, clockSuspends);
   const totalMs = monoNow() - sessionStartedMs;
   emit({ type: "session-finished", elapsedMs: totalMs });

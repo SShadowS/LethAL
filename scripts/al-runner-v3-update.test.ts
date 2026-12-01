@@ -1964,10 +1964,14 @@ linuxOnly("R814: the two tracks", () => {
         true,
       );
       expect(
-        seen.logs.some((l) =>
-          l.includes("VOID: the gate run overlapped a server1 suspend, so its pass is not scored"),
+        seen.logs.some(
+          (l) =>
+            l.includes("VOID (the receipt said pass") &&
+            l.includes("the gate run overlapped a server1 suspend, so it is not scored"),
         ),
       ).toBe(true);
+      // Review M8: no bare outcome line: a grep for "at <commit>: pass" never finds a voided pass.
+      expect(seen.logs.some((l) => / at \S+: pass: /.test(l))).toBe(false);
       expect(await bumpedCounts()).toEqual([]);
       // The edge commit is not recorded as seen, so the next run gates it again.
       expect(existsSync(join(root, "edge.last-seen"))).toBe(false);
@@ -1984,10 +1988,28 @@ linuxOnly("R814: the two tracks", () => {
       expect(existsSync(failedAt(REL))).toBe(false);
       expect(await bumpedCounts()).toEqual([]);
       expect(
-        seen.logs.some((l) =>
-          l.includes("is not covered by the suspend log, so its gate-fail is not scored"),
+        seen.logs.some(
+          (l) =>
+            l.includes("VOID (the receipt said gate-fail") &&
+            l.includes("is not covered by the suspend log, so it is not scored"),
         ),
       ).toBe(true);
+    });
+
+    test("review S2: three VOIDs in a row for one build log a line for the orchestrator; a scored run resets it", async () => {
+      await setupPinned();
+      const unknown: SleepVerdict = { verdict: "unknown", why: "no line since 07:00Z" };
+      for (let i = 1; i <= 3; i++) {
+        const { deps, seen } = fake({ ...pinnedPass, tags: TAGS, sleep: unknown });
+        expect(await updateOnce(deps)).toEqual(["infra-fail"]);
+        const escalated = seen.logs.some((l) => l.includes("VOID gate runs in a row (the suspend log)"));
+        expect(escalated, `run ${i}`).toBe(i >= 3);
+      }
+      expect(await readFile(join(root, "void", `${REL}.count`), "utf8")).toBe("3");
+      // A run the log vouches for resets the count.
+      const { deps } = fake({ ...pinnedPass, tags: TAGS, sleep: { verdict: "clean" } });
+      expect(await updateOnce(deps)).toEqual(["pass"]);
+      expect(await readFile(join(root, "void", `${REL}.count`), "utf8")).toBe("0");
     });
 
     test("a malformed log cannot vouch either: VOID, and the log line says why", async () => {

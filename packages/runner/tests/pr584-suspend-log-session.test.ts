@@ -1,5 +1,6 @@
 // PR-584: a run reads the server1 suspend log (LETHAL_SLEEP_LOG) at its end and emits its verdict, cross-checked with
-// LethAL's own clock. A logged suspend inside the run raises the `run-host-suspended` caveat; a clean log only says so;
+// LethAL's own clock. A logged suspend inside the run, or a log that cannot vouch, raises the `run-timings-void` caveat;
+// a clean log only says so;
 // no log on the host (the test preload's default) emits nothing. A stub backend, a temp project, temp log files.
 import { afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -15,7 +16,7 @@ import type {
 } from "../src/backend";
 import type { RunEvent } from "../src/events";
 import { runSession } from "../src/orchestrator";
-import { HOST_SUSPENDED_CODE, SLEEP_LOG_ENV, SUSPEND_LOG_CODE } from "../src/sleep-log";
+import { SLEEP_LOG_ENV, SUSPEND_LOG_CODE, TIMINGS_VOID_CODE } from "../src/sleep-log";
 import { ResultsStore } from "../src/store";
 import { scratchDirs } from "./helpers/scratch";
 
@@ -116,17 +117,17 @@ async function logFile(lines: string[]): Promise<string> {
 }
 const suspendWarnings = (events: RunEvent[]) =>
   events.filter(
-    (e) => e.type === "warning" && (e.code === SUSPEND_LOG_CODE || e.code === HOST_SUSPENDED_CODE),
+    (e) => e.type === "warning" && (e.code === SUSPEND_LOG_CODE || e.code === TIMINGS_VOID_CODE),
   );
 
 describe("PR-584: the run's suspend-log verdict", () => {
   test("no log on the host (the preload's missing file): no warning, no caveat", async () => {
     const { events, caveats } = await session();
     expect(suspendWarnings(events)).toEqual([]);
-    expect(caveats).not.toContain("run-host-suspended");
+    expect(caveats).not.toContain("run-timings-void");
   });
 
-  test("a logged suspend inside the run: run-host-suspended warning and caveat, and the clock disagreement said", async () => {
+  test("a logged suspend inside the run: run-timings-void warning and caveat, and the clock disagreement said", async () => {
     const now = Date.now();
     process.env[SLEEP_LOG_ENV] = await logFile([
       JSON.stringify({ alive: isoSec(now - 60_000) }),
@@ -140,11 +141,11 @@ describe("PR-584: the run's suspend-log verdict", () => {
     ]);
     const { events, caveats } = await session();
     const w = suspendWarnings(events);
-    expect(w.map((e) => (e.type === "warning" ? e.code : ""))).toEqual([HOST_SUSPENDED_CODE]);
+    expect(w.map((e) => (e.type === "warning" ? e.code : ""))).toEqual([TIMINGS_VOID_CODE]);
     const message = w[0]?.type === "warning" ? w[0].message : "";
     expect(message).toContain("SUSPENDED during this run");
     expect(message).toContain("they DISAGREE: the log shows a suspend the clock did not see");
-    expect(caveats).toContain("run-host-suspended");
+    expect(caveats).toContain("run-timings-void");
   });
 
   test("a clean log: one run-suspend-log warning, no caveat", async () => {
@@ -154,15 +155,26 @@ describe("PR-584: the run's suspend-log verdict", () => {
     const w = suspendWarnings(events);
     expect(w.map((e) => (e.type === "warning" ? e.code : ""))).toEqual([SUSPEND_LOG_CODE]);
     expect(w[0]?.type === "warning" ? w[0].message : "").toContain("suspend log: clean");
-    expect(caveats).not.toContain("run-host-suspended");
+    expect(caveats).not.toContain("run-timings-void");
   });
 
-  test("a malformed log is said, never thrown: the run still ends with its report", async () => {
+  test("a malformed log is said, never thrown: the run ends with its report, its timings VOID (review S1)", async () => {
     process.env[SLEEP_LOG_ENV] = await logFile(["not json"]);
     const { events, caveats } = await session();
     const w = suspendWarnings(events);
-    expect(w).toHaveLength(1);
+    expect(w.map((e) => (e.type === "warning" ? e.code : ""))).toEqual([TIMINGS_VOID_CODE]);
     expect(w[0]?.type === "warning" ? w[0].message : "").toContain("suspend log: UNREADABLE");
-    expect(caveats).not.toContain("run-host-suspended");
+    expect(caveats).toContain("run-timings-void");
+  });
+
+  test("a log that cannot vouch (a stale last line) voids the timings too (review S1)", async () => {
+    process.env[SLEEP_LOG_ENV] = await logFile([
+      JSON.stringify({ alive: isoSec(Date.now() - 3_600_000) }),
+    ]);
+    const { events, caveats } = await session();
+    expect(suspendWarnings(events).map((e) => (e.type === "warning" ? e.code : ""))).toEqual([
+      TIMINGS_VOID_CODE,
+    ]);
+    expect(caveats).toContain("run-timings-void");
   });
 });

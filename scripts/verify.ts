@@ -1388,13 +1388,12 @@ export async function testStep(
       );
     if (!ok) code = 1;
     if (scan.timedOut.length > 0) timeCause = true;
-    // A failing test that did not time out, or failures the timeout lines do not account for, is not on time.
+    // A failing test that did not time out, failures the timeout lines do not account for, or an error between tests
+    // (which names no failing test) is not on time. Review M5a: checked whatever the failing list holds.
+    if (/^\s*\d+ errors?$/m.test(t.output) || /Unhandled error/.test(t.output)) timeOnly = false;
     if (
-      summary.failing.length > 0 &&
-      (summary.fail !== scan.timedOut.length ||
-        summary.failing.length !== summary.fail ||
-        /^\s*\d+ errors?$/m.test(t.output) ||
-        /Unhandled error/.test(t.output))
+      (summary.fail > 0 || summary.failing.length > 0) &&
+      (summary.fail !== scan.timedOut.length || summary.failing.length !== summary.fail)
     )
       timeOnly = false;
     // R726b: one line naming every timed-out test, so the CI console shows them without the log.
@@ -1431,15 +1430,21 @@ export async function testStep(
           rWatchdogClean;
         const seconds = ranSeconds(r.output);
         per.push({ file: f, passed, ...(seconds !== undefined ? { seconds } : {}) });
-        // PR-584: a rerun that failed on anything but time (an assertion, no summary, another file) is a real failure.
+        // PR-584: a rerun that failed on anything but time is a real failure. On time means: every failing test timed
+        // out (or the watchdog stopped it and it printed no summary), no error between tests, and the rerun ran its
+        // one file. Review M5b: a watchdog stop no longer excuses an assertion or a wrong file count beside it.
         if (!passed) {
           const rScan = scanFailures(r.output);
-          const rOnlyTimeouts =
-            rs !== null &&
-            rs.failing.length > 0 &&
-            rs.fail === rScan.timedOut.length &&
-            rs.failing.length === rs.fail;
-          if (!(rOnlyTimeouts || !rWatchdogClean)) timeOnly = false;
+          const rErrors = /^\s*\d+ errors?$/m.test(r.output) || /Unhandled error/.test(r.output);
+          const rTimeOnly =
+            !rErrors &&
+            (rs === null
+              ? !rWatchdogClean
+              : (rs.files === 1 || !rWatchdogClean) &&
+                rs.fail === rScan.timedOut.length &&
+                rs.failing.length === rs.fail &&
+                (rs.fail > 0 || !rWatchdogClean));
+          if (!rTimeOnly) timeOnly = false;
         }
         const rCounts = rs === null ? "no summary" : `${rs.pass} pass / ${rs.fail} fail`;
         lines.push(
@@ -1718,8 +1723,10 @@ export async function runVerify(
       verdict = io.sleepVerdict(t0, io.now());
       say(describeSleepVerdict(verdict));
     } catch (e) {
-      // A malformed log is said loudly; it never turns a failure into VOID nor a pass into a failure.
-      say(`suspend log: UNREADABLE (${e instanceof Error ? e.message : String(e)})`);
+      // Review M7: a malformed log cannot vouch, as in the v3 update gate: it reads unknown. A pass stays a pass.
+      const msg = e instanceof Error ? e.message : String(e);
+      say(`suspend log: UNREADABLE (${msg})`);
+      verdict = { verdict: "unknown", why: `the log is unreadable: ${msg}` };
     }
     // "unknown" voids too (kraken, q-20261201T221333): a window the log cannot vouch for is never scored as clean.
     if (
@@ -1732,7 +1739,8 @@ export async function runVerify(
       const by =
         verdict.verdict === "suspended"
           ? `server1 suspended during it: ${verdict.overlaps.map((o) => `${o.kind} ${o.suspended} to ${o.resumed}`).join("; ")}`
-          : `the suspend log cannot vouch for it: ${verdict.why}`;
+          : // Review S2: an unknown that never clears means the writer is down: a person must hear of it.
+            `the suspend log cannot vouch for it: ${verdict.why}; if this repeats, the log writer may be down: ask kraken`;
       say(receipt(mode, false, step.summary, guardOff, (io.now() - t0) / 1000, step.rerun, by));
       return { code: VOID_EXIT, lines };
     }

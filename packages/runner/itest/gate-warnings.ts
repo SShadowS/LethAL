@@ -74,15 +74,15 @@ export function collectWarnings(): WarningCollector {
  * PR-264 (PR-252 amendment 3): `run-suspended` too. server1 suspends (the owner keeps it on), and
  * deadlines are monotonic, so a sleep cannot move a verdict; its message carries the length.
  * PR-294: `al-runner-v3-pinned-not-current` too: a private gate of a gated non-current build is on purpose.
- * PR-584: `run-suspend-log` and `run-host-suspended` too: the host's suspend log's verdict for the run follows the host,
- * not the build. A gate the log shows suspended is VOID by the owner's rule: re-run it.
+ * PR-584: `run-suspend-log` and `run-timings-void` too: the host's suspend log's verdict for the run follows the host,
+ * not the build. A gate whose timings are VOID (the log shows a suspend, or cannot vouch) is re-run by the owner's rule.
  */
 export const LOGGED_ONLY: ReadonlySet<string> = new Set([
   "lease-renew-blip",
   "run-suspended",
   "al-runner-v3-pinned-not-current",
   "run-suspend-log",
-  "run-host-suspended",
+  "run-timings-void",
 ]);
 
 export function assertGateWarnings(
