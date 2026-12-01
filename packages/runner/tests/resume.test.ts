@@ -7763,4 +7763,20 @@ describe("PR-561: history lends only on the same BC build and control version", 
     expect(h.warned[0]).toContain("BC build unknown");
     expect(h.warned[0]).toContain("pr561 read failed");
   });
+
+  test("both sides unknown (no recorded build, unreadable now) lend nothing: unknown never equals unknown", async () => {
+    const r = await finishedRun();
+    r.store.db.run("UPDATE runs SET bc_build = NULL, control_version = NULL");
+    const b = new CountingBackend();
+    b.installedVersions = async () => {
+      throw new Error("pr561 read failed");
+    };
+    b.controlVersion = async () => {
+      throw new Error("pr561 control read failed");
+    };
+    const h = await history(r, b);
+    expect(h.known).toBe(0);
+    expect(h.warned[0]).toContain("BC build not recorded");
+    expect(h.warned[0]).toContain("BC build unknown");
+  });
 });

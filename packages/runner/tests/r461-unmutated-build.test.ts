@@ -14,6 +14,7 @@ import type {
   TestVerdict,
 } from "../src/backend";
 import { refusalLine } from "../src/cli";
+import type { RunEvent } from "../src/events";
 import { firstCallOnly, runSession } from "../src/orchestrator";
 import { StaleTestAppError, TestAppChangedError } from "../src/stale-test-app";
 import { ResultsStore } from "../src/store";
@@ -119,6 +120,9 @@ class R461Backend implements ExecutionBackend {
   private readonly testApp = servesTestApp();
   fetchPublishedAppPackage = this.testApp.fetchPublishedAppPackage;
   microsoftMode = this.testApp.microsoftMode;
+  // R1281 (PR-561): one BC build, so test 10's "skips none" is the refused run's doing, not a build mismatch.
+  installedVersions = this.testApp.installedVersions;
+  controlVersion = this.testApp.controlVersion;
 
   constructor(
     outputDir: string,
@@ -506,6 +510,7 @@ describe("R461: the unmutated build is compiled once, at the first compile failu
       () => OK,
       () => OK,
     );
+    const events: RunEvent[] = [];
     const report = await runSession({
       backend: healthy,
       store,
@@ -513,8 +518,13 @@ describe("R461: the unmutated build is compiled once, at the first compile failu
       selectorIds,
       maxGuardsPerBatch: 1,
       skipKnownSurvivors: true,
+      emit: [(e: RunEvent) => events.push(e)],
     });
     expect(report.mutants.filter((m) => m.verdict === "known-survivor")).toEqual([]);
+    // Not refused by the build check (PR-561): the refused run is simply not a finished run.
+    expect(
+      events.filter((e) => e.type === "warning" && e.code === "history-bc-build-changed"),
+    ).toEqual([]);
     store.close();
   });
 
