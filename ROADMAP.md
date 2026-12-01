@@ -30,7 +30,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 Priority is deliberately not a column: the `order` field sets the ordering inside each section, and
 that ordering is the priority.
 
-**83 of 1250 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
+**84 of 1251 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
 
 ---
 
@@ -1295,6 +1295,7 @@ that ordering is the priority.
 - **R1284** · A same-server pause-and-resume re-runs every error: decide a resume carry (or a cross-resume warm cache) from a master-pin measurement · [R1284.md](docs/roadmap/R1284.md) · closed 2026-12-01 — no resume carry needed on master; PR-538 leaves no unstable rows, measured by resume565…
 - **R1286** · VERIFY's CLI-spawning script tests time out at the default 5 s when load rises DURING the run: the 15 s per-test timeout is chosen from pressure at START only, so a quiet start and a busy middle fails a clean head · [R1286.md](docs/roadmap/R1286.md) · done (8247a77b8)
 - **R1287** · The hybrid gate's G5 reads BC's OBJECT-level covering list as reach: on Email, 95 mutants (18,131 s of BC time) on table field triggers would be held by G5 once #8002 is fixed, because BC lists every test that touches the table (PR-504's case), not the tests that reach the trigger · [R1287.md](docs/roadmap/R1287.md) · open — measured 2026-12-01 (PR-573, offline); trigger: E3's data on a #8002-fixed build, then a gate rule for…
+- **R1288** · Lift PR-396's stale-buffer hold (R1201): the gated current edge-a71594324 carries upstream #8801; confirm M13065 passes under v3, then delete staleBufferGuard · [R1288.md](docs/roadmap/R1288.md) · open, filed 2026-12-01 (lethal-code, PR-576 step 0): trigger met; not started
 
 ---
 
