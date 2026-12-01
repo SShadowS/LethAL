@@ -154,3 +154,54 @@ describe("PR-552: the warm-replay cache", () => {
     expect(w?.type === "warning" ? w.message : "").toContain("about 8 s");
   });
 });
+
+/** Amendment 3 (PR-565): only a replay that decided about the killer votes. */
+describe("PR-565: an undecided replay neither votes nor turns the cache off", () => {
+  const undecided = (cause: string, transportError = false): CachedWarmDecision => ({
+    kind: "error",
+    cause,
+    failureNote: `${cause}: the replay did not decide`,
+    transportError,
+  });
+  const UNDECIDED: Array<[string, CachedWarmDecision]> = [
+    ["warm-confirmation-incomplete", undecided("warm-confirmation-incomplete")],
+    ["warm-prefix-unstable", PREFIX_UNSTABLE],
+    ["warm-timeout-unconfirmed", undecided("warm-timeout-unconfirmed")],
+    ["session-reused", undecided("session-reused")],
+    ["a transport ending", undecided("lease-lost", true)],
+  ];
+
+  // Red: record undecided endings (today's switch-off on DO's flaky test), or let them count as the confirming replay.
+  for (const [name, d] of UNDECIDED) {
+    test(`${name} between two unstable replays: no warning, and the prefix is served after the second unstable`, () => {
+      const { cache, emitted } = fresh();
+      cache.record(KEY, UNSTABLE, 1000, "T2");
+      cache.record(KEY, d, 1000, "T2");
+      expect(cache.serve(KEY)).toBeUndefined();
+      cache.record(KEY, UNSTABLE, 1000, "T2");
+      expect(cache.serve(KEY)).toEqual(UNSTABLE);
+      expect(emitted).toEqual([]);
+    });
+  }
+
+  test("one unstable plus undecided replays never serves", () => {
+    const { cache } = fresh();
+    cache.record(KEY, UNSTABLE, 1000, "T2");
+    for (const [, d] of UNDECIDED) cache.record(KEY, d, 1000, "T2");
+    expect(cache.serve(KEY)).toBeUndefined();
+  });
+
+  // Red: a deny-list that also skips decided endings (confirmed, or an unknown cause) would keep the cache on.
+  test("a decided ending after unstable still turns it off: confirmed, and an unknown cause", () => {
+    for (const d of [CONFIRMED, undecided("a-cause-no-one-listed")]) {
+      const { cache, emitted } = fresh();
+      cache.record(KEY, UNSTABLE, 1000, "T2");
+      cache.record(KEY, d, 1000, "T2");
+      cache.record(KEY, UNSTABLE, 1000, "T2");
+      expect(cache.serve(KEY)).toBeUndefined();
+      expect(emitted.map((e) => (e.type === "warning" ? e.code : e.type))).toEqual([
+        "warm-replay-cache-off",
+      ]);
+    }
+  });
+});

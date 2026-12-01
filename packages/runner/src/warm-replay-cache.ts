@@ -8,7 +8,9 @@
  * `confirmed` ending stays live for every mutant, and a timeout, cap, lease, transport or strand ending is load-dependent.
  *
  * The built-in guard: a prefix is served only after TWO live replays of it ended with the same decision; if two live
- * replays of one prefix ever differ, the cache is off for the rest of the batch (a warning names it). Not by test alone:
+ * replays of one prefix ever differ, the cache is off for the rest of the batch (a warning names it). Only a replay that
+ * DECIDED about the killer is recorded (amendment 3, PR-565): one that never reached it, or answered in a form that
+ * confirms nothing (`UNDECIDED_WARM_CAUSES`, or a transport ending), neither votes nor turns the cache off. Not by test alone:
  * under another prefix the same test may pass unmutated, and the batched failure would then be a real warm kill.
  */
 import type { RunEventInput } from "./events";
@@ -47,6 +49,23 @@ export function warmReplayKey(
     stopGraceMs,
   ]);
 }
+
+/**
+ * Amendment 3 (PR-565): endings that say nothing about whether the killer fails unmutated. The replay stopped at the cap
+ * or answered in a form that confirms nothing (`warm-confirmation-incomplete`), never reached the killer
+ * (`warm-prefix-unstable`), timed out (`warm-timeout-unconfirmed`, load-dependent), or did not start fresh
+ * (`session-reused`). A deny-list on purpose: any other cause, a new one included, is recorded, so an unknown ending can
+ * only turn the cache off, never let it serve.
+ */
+export const UNDECIDED_WARM_CAUSES: ReadonlySet<string> = new Set([
+  "warm-confirmation-incomplete",
+  "warm-prefix-unstable",
+  "warm-timeout-unconfirmed",
+  "session-reused",
+]);
+
+const decided = (d: CachedWarmDecision): boolean =>
+  d.kind === "confirmed" || (!d.transportError && !UNDECIDED_WARM_CAUSES.has(d.cause));
 
 const servable = (d: CachedWarmDecision): boolean =>
   d.kind === "error" && !d.transportError && SERVABLE_WARM_CAUSES.has(d.cause);
@@ -88,9 +107,10 @@ export class WarmReplayCache<D extends CachedWarmDecision> {
     return e.decision;
   }
 
-  /** Records one LIVE replay's decision and its wall time; two that differ switch the cache off for the batch. */
+  /** Records one LIVE replay's decision and its wall time; two that differ switch the cache off for the batch. An
+   *  undecided ending is not recorded (amendment 3). */
   record(key: string, decision: D, ms: number, lastMethod: string): void {
-    if (this.offReason !== undefined) return;
+    if (this.offReason !== undefined || !decided(decision)) return;
     const e = this.entries.get(key);
     if (e === undefined) {
       this.entries.set(key, { decision, live: 1, ms, last: lastMethod });
