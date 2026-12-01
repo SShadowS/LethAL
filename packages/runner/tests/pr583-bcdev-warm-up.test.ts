@@ -282,6 +282,10 @@ describe("PR-583: the warm-up runs once per live baseline, before its first test
     expect(backend.calls).toEqual([{ active: null, method: "Warm" }]);
     expect(baselineRows(store, "Killer") + baselineRows(store, "Other")).toBe(0);
     expect(r.baselineWarmUps?.[0]?.stopped).toBe(true);
+    // The baseline loop sends nothing after a stopping warm-up, so the baseline phase closes in order. Without the
+    // guard its first call would throw on the unsafe latch and skip this `phase-left` (measured, PR-583 red check).
+    const at = events.findIndex((e) => e.type === "baseline-warm-up");
+    expect(events[at + 1]?.type).toBe("phase-left");
   });
 
   test("a resume that reuses the baseline snapshot runs no warm-up, and the flag does not block the resume", async () => {
