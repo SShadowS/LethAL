@@ -167,21 +167,19 @@ that run, with the note `[bc-reach-prune: layout-deviated]`, and the report coun
 Every statement-grain mutant with a `reachLine` gets `bcReachLine: number | null`. null, or an absent field (a
 manifest from before the field), means UNDECIDED, so that mutant's tests are kept.
 - **A reach statement of a kind on the MEASURED allowlist:** bcReachLine = reachLine. The allowlist, as pinned in
-  code (PR-586, `packages/schemata/src/dispatch-plan.ts` `BC_RECORDED_STATEMENT_KINDS`, tree-sitter rawKinds), is:
-  `assignment_statement` (multi-line too), `if_statement`, `case_statement`, `while_statement` and `for_statement`.
-  - Only kinds a probe mutant actually had as its REACH statement count. `for` (M0040) and `case` (M0071) were
-    measured once each, through R976's first statement; `if`, `while` and assignment many times.
-  - **Not measured, so null (undecided):**
-    - `call_expression`: the probe's "call" procedure reaches an `exit`, and its one real call is enclosing grain;
-    - `foreach_statement`: no probe mutant reached one;
-    - `exit_statement`: recorded in one shape only (M0084–M0088).
-    - The correction came from PR-586's review of the probe's own events. The probe's first write-up overclaimed
-      calls and foreach.
-  - **Calls are DO's most common kind,** so until they are measured, most of the saving is out of reach. Step 0 adds
-    them to the probe (§8).
-  - **Trusted but not probed, and so routed to P1-warm by name:** `if` shapes the probe did not have, namely
-    `end else if X then` chains and an `if` whose condition spans several lines. P1-warm reports pairs by the reach
-    statement's kind and shape, and any miss in these shapes FAILS P1 by name and takes the shape off the list.
+  code (PR-588 at f3e98b3d4, `packages/schemata/src/dispatch-plan.ts` `BC_RECORDED_STATEMENT_KINDS`, tree-sitter
+  rawKinds), has 8 kinds: `assignment_statement` (multi-line too), `if_statement`, `case_statement`,
+  `while_statement`, `for_statement`, `call_expression`, `foreach_statement` and `exit_statement`.
+  - Only kinds a probe mutant actually had as its REACH statement count, with every warm-reaching test hitting the
+    reach line cold. The evidence is PR-578's probe and PR-587's extension (`/coord/handoff/PR-587/run-bc2*/`).
+    - `for` (M0040) and `case` (M0071) once each; `if`, `while` and assignment many times.
+    - Statement calls (M0096, M0097, M0110–M0112) and method calls (M0099–M0101).
+    - `foreach` (M0122, and the survivor M0178, which includes the EMPTY list).
+    - `exit` in several shapes (M0092, M0098, M0104, M0115, M0138, M0145, M0146).
+  - The `if` shapes the first probe lacked are now measured too: `else if` chains (M0152, M0165) and a condition
+    spanning lines (M0177–M0182).
+  - **Still null (not probed):** `with`, `asserterror`, and anything else not on the list. A call that is a loop body
+    without `begin..end` is enclosing grain, so it is never decided.
 - **A `repeat_statement`:** `bcEvidenceNodeOf` takes `firstStatementOf(body)` and applies the same rule to it. That
   goes through `begin ... end`, skips comments and lone `;`, and recurses into a nested repeat. It gives null for an
   empty body, a directive (`#if`) first, or a first statement of an unmeasured kind.
@@ -270,12 +268,9 @@ and it is expected to be empty: order-dependent sequences give no evidence.
   - So, about 9,300–13,500 s.
 - **Saving:** SUFFIX on codeunits drops about 35,100 s (PR-577 r2 §9), less the union's kept pairs and the keys with
   no evidence. Under the 900 s plan, no keys are lost to layout deviations.
-- **So the net is at most about 22,000–26,000 s per DO run of these areas,** before the audit's tenth. That assumes
-  calls, `foreach` and `exit` join the allowlist after step 0's probe.
-  - Until they do, their mutants are undecided and run unpruned. Calls are DO's most common reach kind, so most of the
-    saving waits on that probe.
-  - Revision 3 does not price the reduced allowlist. The shadow run states the real figure per kind.
-  - The real figure is re-stated from A's shadow decisions.
+- **So the net is at most about 22,000–26,000 s per DO run of these areas,** before the audit's tenth.
+  - Calls, `foreach` and `exit` joined the allowlist after PR-587's probe (PR-588), so DO's common kinds are decided.
+  - The real figure is re-stated from A's shadow decisions, per kind.
   - B's wall time against A's and A0's is reported per area.
 
 ## 8. Build order (each with red tests, review, gates)
@@ -286,7 +281,8 @@ and it is expected to be empty: order-dependent sequences give no evidence.
    - the sentinel is hit per method in a 3-method call;
    - the coverage overhead per method, from the R1290 probe through RunMany coverage;
    - the probe's per-method lines match its single-call lines.
-   - **The probe is extended first** (cold, single-call coverage is enough, so this can run before control N). It adds
+   - **DONE (PR-587, 2026-12-01; PR-588 added the kinds).** The probe is extended first (cold, single-call coverage is
+     enough, so this can run before control N). It adds
      a statement call `Helper(A);`, a method call `R.Init();`, a `foreach` as a statement AND as a body's first
      statement, `exit` in several shapes, `end else if` chains, and a multi-line `if` condition. A kind goes on the
      allowlist only when a probe mutant has it as its reach statement and the cold line is hit.
