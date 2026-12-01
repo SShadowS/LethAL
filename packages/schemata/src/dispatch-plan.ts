@@ -199,6 +199,41 @@ const DIRECTIVE_ONLY: ReadonlySet<string> = new Set([
 export interface ReachSite {
   readonly stmt: number;
   readonly prevEnd: number;
+  /**
+   * PR-586 (R1290): the source offset of the statement whose line BC records when the reach statement runs, for the
+   * manifest's `bcReachLine` (`bcEvidenceNodeOf`). `null`: undecided (a kind BC's recording was not measured for, an
+   * empty `repeat` body, or a directive first). Preproc's probe: /coord/handoff/PR-578/probe/probe-result.md.
+   */
+  readonly bcStmt: number | null;
+}
+
+/**
+ * PR-586 (R1290): the statement kinds preproc's probe MEASURED, as a mutant's REACH statement, BC to record on their own
+ * line when they run: an assignment (also over several lines), `if` (then, else, block), `case`, `while`, `for`. Any
+ * other kind is undecided: never "trust reachLine" for a kind nobody measured (P1 lost 11 mutants that way). Not on the
+ * list until a probe measures them as a reach statement (PR-585 §8 step 0; the Opus review read the probe's events):
+ * a call (`call_expression`: the probe's only call statement was enclosing grain), `foreach`, `exit`.
+ */
+export const BC_RECORDED_STATEMENT_KINDS: ReadonlySet<string> = new Set([
+  "assignment_statement",
+  "if_statement",
+  "case_statement",
+  "while_statement",
+  "for_statement",
+]);
+
+/**
+ * PR-586 (R1290): the node whose line BC records when `node` runs, or `null` (undecided). A measured kind is itself.
+ * A `repeat` records no line of its own, but its body always runs once, so it is its body's first statement
+ * (`firstStatementOf`: through `begin ... end`, comments and lone `;` skipped, `undefined` for an empty body or a
+ * directive first), taken by the same rule again (a nested `repeat` recurses into its own body).
+ */
+export function bcEvidenceNodeOf(node: ALSyntaxNode): ALSyntaxNode | null {
+  if (node.rawKind === "repeat_statement") {
+    const first = firstStatementOf(node);
+    return first === undefined ? null : bcEvidenceNodeOf(first);
+  }
+  return BC_RECORDED_STATEMENT_KINDS.has(node.rawKind) ? node : null;
 }
 
 /** R926. `undefined` when the object sits in or after a `#if` wrapper (its frame is not decided here). */
@@ -214,7 +249,7 @@ export function reachSiteOf(node: ALSyntaxNode): ReachSite | undefined {
     if (NOT_AN_OBJECT.has(sibling.rawKind) || DIRECTIVE_ONLY.has(sibling.rawKind)) continue;
     prevEnd = sibling.endIndex - 1;
   }
-  return { stmt: node.startIndex, prevEnd };
+  return { stmt: node.startIndex, prevEnd, bcStmt: bcEvidenceNodeOf(node)?.startIndex ?? null };
 }
 
 /** R-307 O5. One component's frozen plan: the root's span (never the node) and its members. */

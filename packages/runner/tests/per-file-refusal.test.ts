@@ -274,7 +274,8 @@ describe("R307: sandbox-data is byte-identical with the trial in place", () => {
       // R976: the 106 `empty-block` entries gain `reachLine`, the only change (was 5dd124ad...a9fb).
       // R984: 2 comparison `shift-integer` entries gain `equivalenceRisk`, the only change (was 5cadd234...f28a).
       // R985: toggle-blank-temporal 2.0.0 and its 17540102D texts, the only change (was 0f9af9e9...7242).
-      "c6df40c476282fd73a5b791940b63edf7cd9c6584c9bd01361f07e72ad9bb7ca",
+      // PR-586 (R1290): every mutant gains `bcReachLine` (a number, or null off the measured node kinds), the only change (was c6df40c4..., master's pin; the same manifest with that key removed still gives it).
+      "83655a6d30fffef7bb7928f0ffe0bcabfb0bf359a6de13a9d099a622f923fa46",
     );
     const all = createHash("sha256");
     for (const f of (await readdir(dir)).sort()) {
@@ -313,7 +314,8 @@ describe("R307: sandbox-data is byte-identical with the trial in place", () => {
       // R985: then the manifest (toggle-blank-temporal 2.0.0, 17540102D) and DataTemporalOps.Codeunit.al's stand-in
       // lines moved it, nothing else (/coord/handoff/R-971/classify.ts; was f5e003d8...68b9).
       // PR-576 (R1255): re-pinned for the selector local (was 14328edc...); then the block-comment note (was 9fbe16c4...)
-      "fc33080347276a96bc4a6cae1c1d5379f8c058f6e5a57cc2be22c41431e20ae9",
+      // PR-586 (R1290): only the manifest moved it, by `bcReachLine` (was fc330803..., master's pin; the manifest with that key removed still gives it).
+      "ff1ca898d39a8c00dae94d791293c21605bf2b6c95912fb60082367e7ee1806d",
     );
   }, 60_000);
 });

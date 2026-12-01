@@ -363,6 +363,7 @@ exports[`C02-04 characterization 1: one batch, sequential 1`] = `
         "killingTest": "OverBudgetDetected",
         "mutant": {
           "astHash": "b894467d7ba4f0b2f83e032531268a0384aa74751d4ec3f8e6db4514d76fb2b7",
+          "bcReachLine": null,
           "blockEndLine": 6,
           "blockStartLine": 4,
           "codeunitId": 79000,
@@ -436,6 +437,7 @@ exports[`C02-04 characterization 1: one batch, sequential 1`] = `
         "killingTest": "OverBudgetDetected",
         "mutant": {
           "astHash": "4004a181f8c0dc8bbe0c7c3051d719211b1ca22dadad08ae600b2df9f72fbe82",
+          "bcReachLine": null,
           "blockEndLine": 6,
           "blockStartLine": 4,
           "codeunitId": 79000,
@@ -505,6 +507,7 @@ exports[`C02-04 characterization 1: one batch, sequential 1`] = `
         "killingTest": "OverBudgetDetected",
         "mutant": {
           "astHash": "82a8a37831dd57841652a34ad1f5567a0c073ca19774f619b2022729a64fb9dc",
+          "bcReachLine": null,
           "blockEndLine": 6,
           "blockStartLine": 4,
           "codeunitId": 79000,
@@ -1106,6 +1109,7 @@ exports[`C02-04 characterization 2: two batches 1`] = `
         "failureNote": "permissions refusal: mutant covered by test(s) BC refused at baseline (Sandbox Tests.CoveringTest), and by no test that passed — this is BC refusing the write, not a flaky test: the test codeunit most likely omits \`TestPermissions = Disabled\` — AL defaults to Restrictive, which strips a test body of write permission on its own app's tables on every path through \`Test Runner - Mgt\` 130454 (LethAL's fenced RunMutant and \`continia test run\` alike). Declare \`TestPermissions = Disabled;\` on the test codeunit and re-run. BC's own words: "Sorry, the current permissions prevented the action. (TableData 79300 Data Main Insert: LethAL Sandbox Data Tests)"",
         "mutant": {
           "astHash": "7e1eda20374f755671af0b4b422934c280ca0c487f0ea6289475cbfb3fcc3596",
+          "bcReachLine": null,
           "blockEndLine": 6,
           "blockStartLine": 4,
           "codeunitId": 79002,
@@ -1146,6 +1150,7 @@ exports[`C02-04 characterization 2: two batches 1`] = `
         "failureNote": "permissions refusal: mutant covered by test(s) BC refused at baseline (Sandbox Tests.CoveringTest), and by no test that passed — this is BC refusing the write, not a flaky test: the test codeunit most likely omits \`TestPermissions = Disabled\` — AL defaults to Restrictive, which strips a test body of write permission on its own app's tables on every path through \`Test Runner - Mgt\` 130454 (LethAL's fenced RunMutant and \`continia test run\` alike). Declare \`TestPermissions = Disabled;\` on the test codeunit and re-run. BC's own words: "Sorry, the current permissions prevented the action. (TableData 79300 Data Main Insert: LethAL Sandbox Data Tests)"",
         "mutant": {
           "astHash": "650357e7d6f68774520e84855ebe30b09c1085cbd72161c749a6e64c8a220891",
+          "bcReachLine": null,
           "blockEndLine": 6,
           "blockStartLine": 4,
           "codeunitId": 79002,
@@ -1182,6 +1187,7 @@ exports[`C02-04 characterization 2: two batches 1`] = `
         "failureNote": "permissions refusal: mutant covered by test(s) BC refused at baseline (Sandbox Tests.CoveringTest), and by no test that passed — this is BC refusing the write, not a flaky test: the test codeunit most likely omits \`TestPermissions = Disabled\` — AL defaults to Restrictive, which strips a test body of write permission on its own app's tables on every path through \`Test Runner - Mgt\` 130454 (LethAL's fenced RunMutant and \`continia test run\` alike). Declare \`TestPermissions = Disabled;\` on the test codeunit and re-run. BC's own words: "Sorry, the current permissions prevented the action. (TableData 79300 Data Main Insert: LethAL Sandbox Data Tests)"",
         "mutant": {
           "astHash": "5cfdb9522301830688a4995d6cad59294c6076c4e870b494f660a31a793a697e",
+          "bcReachLine": null,
           "blockEndLine": 6,
           "blockStartLine": 4,
           "codeunitId": 79002,
@@ -1349,6 +1355,7 @@ exports[`C02-04 characterization 2: two batches 1`] = `
         "killingTest": "GreenTest",
         "mutant": {
           "astHash": "b894467d7ba4f0b2f83e032531268a0384aa74751d4ec3f8e6db4514d76fb2b7",
+          "bcReachLine": null,
           "blockEndLine": 6,
           "blockStartLine": 4,
           "codeunitId": 79000,
@@ -1418,6 +1425,7 @@ exports[`C02-04 characterization 2: two batches 1`] = `
         "killingTest": "GreenTest",
         "mutant": {
           "astHash": "4004a181f8c0dc8bbe0c7c3051d719211b1ca22dadad08ae600b2df9f72fbe82",
+          "bcReachLine": null,
           "blockEndLine": 6,
           "blockStartLine": 4,
           "codeunitId": 79000,
@@ -1483,6 +1491,7 @@ exports[`C02-04 characterization 2: two batches 1`] = `
         "killingTest": "GreenTest",
         "mutant": {
           "astHash": "82a8a37831dd57841652a34ad1f5567a0c073ca19774f619b2022729a64fb9dc",
+          "bcReachLine": null,
           "blockEndLine": 6,
           "blockStartLine": 4,
           "codeunitId": 79000,
@@ -1526,6 +1535,7 @@ exports[`C02-04 characterization 2: two batches 1`] = `
         "failureNote": "unsupported test type: mutant covered only by test(s) that did not pass at baseline (Sandbox Tests.CoveringTest)",
         "mutant": {
           "astHash": "7e1eda20374f755671af0b4b422934c280ca0c487f0ea6289475cbfb3fcc3596",
+          "bcReachLine": null,
           "blockEndLine": 11,
           "blockStartLine": 9,
           "codeunitId": 79000,
@@ -1566,6 +1576,7 @@ exports[`C02-04 characterization 2: two batches 1`] = `
         "failureNote": "unsupported test type: mutant covered only by test(s) that did not pass at baseline (Sandbox Tests.CoveringTest)",
         "mutant": {
           "astHash": "650357e7d6f68774520e84855ebe30b09c1085cbd72161c749a6e64c8a220891",
+          "bcReachLine": null,
           "blockEndLine": 11,
           "blockStartLine": 9,
           "codeunitId": 79000,
@@ -1602,6 +1613,7 @@ exports[`C02-04 characterization 2: two batches 1`] = `
         "failureNote": "unsupported test type: mutant covered only by test(s) that did not pass at baseline (Sandbox Tests.CoveringTest)",
         "mutant": {
           "astHash": "5cfdb9522301830688a4995d6cad59294c6076c4e870b494f660a31a793a697e",
+          "bcReachLine": null,
           "blockEndLine": 11,
           "blockStartLine": 9,
           "codeunitId": 79000,
@@ -2367,6 +2379,7 @@ exports[`C02-04 characterization 3: grouped, chunked 1`] = `
         "killingTest": "T3",
         "mutant": {
           "astHash": "b894467d7ba4f0b2f83e032531268a0384aa74751d4ec3f8e6db4514d76fb2b7",
+          "bcReachLine": null,
           "blockEndLine": 6,
           "blockStartLine": 4,
           "codeunitId": 79000,
@@ -2488,6 +2501,7 @@ exports[`C02-04 characterization 3: grouped, chunked 1`] = `
         "killingTest": "T1",
         "mutant": {
           "astHash": "4004a181f8c0dc8bbe0c7c3051d719211b1ca22dadad08ae600b2df9f72fbe82",
+          "bcReachLine": null,
           "blockEndLine": 6,
           "blockStartLine": 4,
           "codeunitId": 79000,
@@ -2621,6 +2635,7 @@ exports[`C02-04 characterization 3: grouped, chunked 1`] = `
         "guardReached": true,
         "mutant": {
           "astHash": "82a8a37831dd57841652a34ad1f5567a0c073ca19774f619b2022729a64fb9dc",
+          "bcReachLine": null,
           "blockEndLine": 6,
           "blockStartLine": 4,
           "codeunitId": 79000,
@@ -3351,6 +3366,7 @@ exports[`C02-04 characterization 4: warm kills 1`] = `
         "killingTestFailure": "stale cache assertion in T1 under M0001",
         "mutant": {
           "astHash": "b894467d7ba4f0b2f83e032531268a0384aa74751d4ec3f8e6db4514d76fb2b7",
+          "bcReachLine": null,
           "blockEndLine": 6,
           "blockStartLine": 4,
           "codeunitId": 79000,
@@ -3483,6 +3499,7 @@ exports[`C02-04 characterization 4: warm kills 1`] = `
         "killingTestFailure": "stale cache assertion in T2 under M0002",
         "mutant": {
           "astHash": "4004a181f8c0dc8bbe0c7c3051d719211b1ca22dadad08ae600b2df9f72fbe82",
+          "bcReachLine": null,
           "blockEndLine": 6,
           "blockStartLine": 4,
           "codeunitId": 79000,
@@ -3576,6 +3593,7 @@ exports[`C02-04 characterization 4: warm kills 1`] = `
         "guardReached": true,
         "mutant": {
           "astHash": "82a8a37831dd57841652a34ad1f5567a0c073ca19774f619b2022729a64fb9dc",
+          "bcReachLine": null,
           "blockEndLine": 6,
           "blockStartLine": 4,
           "codeunitId": 79000,
@@ -4124,6 +4142,7 @@ exports[`C02-04 characterization 5: strand mid-batch 1`] = `
         "guardObserved": true,
         "mutant": {
           "astHash": "b894467d7ba4f0b2f83e032531268a0384aa74751d4ec3f8e6db4514d76fb2b7",
+          "bcReachLine": null,
           "blockEndLine": 6,
           "blockStartLine": 4,
           "codeunitId": 79000,
@@ -4178,6 +4197,7 @@ exports[`C02-04 characterization 5: strand mid-batch 1`] = `
         "guardObserved": true,
         "mutant": {
           "astHash": "4004a181f8c0dc8bbe0c7c3051d719211b1ca22dadad08ae600b2df9f72fbe82",
+          "bcReachLine": null,
           "blockEndLine": 6,
           "blockStartLine": 4,
           "codeunitId": 79000,
@@ -4228,6 +4248,7 @@ exports[`C02-04 characterization 5: strand mid-batch 1`] = `
         "guardObserved": true,
         "mutant": {
           "astHash": "82a8a37831dd57841652a34ad1f5567a0c073ca19774f619b2022729a64fb9dc",
+          "bcReachLine": null,
           "blockEndLine": 6,
           "blockStartLine": 4,
           "codeunitId": 79000,
@@ -4278,6 +4299,7 @@ exports[`C02-04 characterization 5: strand mid-batch 1`] = `
         "guardObserved": true,
         "mutant": {
           "astHash": "7e1eda20374f755671af0b4b422934c280ca0c487f0ea6289475cbfb3fcc3596",
+          "bcReachLine": null,
           "blockEndLine": 11,
           "blockStartLine": 9,
           "codeunitId": 79000,
@@ -4332,6 +4354,7 @@ exports[`C02-04 characterization 5: strand mid-batch 1`] = `
         "guardObserved": true,
         "mutant": {
           "astHash": "650357e7d6f68774520e84855ebe30b09c1085cbd72161c749a6e64c8a220891",
+          "bcReachLine": null,
           "blockEndLine": 11,
           "blockStartLine": 9,
           "codeunitId": 79000,
@@ -4382,6 +4405,7 @@ exports[`C02-04 characterization 5: strand mid-batch 1`] = `
         "guardObserved": true,
         "mutant": {
           "astHash": "5cfdb9522301830688a4995d6cad59294c6076c4e870b494f660a31a793a697e",
+          "bcReachLine": null,
           "blockEndLine": 11,
           "blockStartLine": 9,
           "codeunitId": 79000,
@@ -4441,6 +4465,7 @@ exports[`C02-04 characterization 5: strand mid-batch 1`] = `
         "failureNote": "quarantined: OverBudgetDetected returned no readable result and its operation could not be confirmed complete — container may be stranded. Its budget was 180000 ms; if the mutant was merely slow rather than stranded, raise the floor with --mutant-timeout-ms and re-run with --resume to keep this session's verdicts; this session ran without --stop-hung-sessions: if the mutant never ends (a hang), that switch (or config bcdev.stopHungSessions: true, which an envTool config ignores) lets LethAL end its BC session and score it timeout-killed; it is off unless the server's owner turns it on",
         "mutant": {
           "astHash": "f2cf7a4045e4632a92c773091c2ccf90963b401ce500b0f73377c029bdf0d9cc",
+          "bcReachLine": null,
           "blockEndLine": 16,
           "blockStartLine": 14,
           "codeunitId": 79000,
@@ -5059,6 +5084,7 @@ exports[`C02-04 characterization 6: section G unattested 1`] = `
         "guardObserved": false,
         "mutant": {
           "astHash": "b894467d7ba4f0b2f83e032531268a0384aa74751d4ec3f8e6db4514d76fb2b7",
+          "bcReachLine": null,
           "blockEndLine": 6,
           "blockStartLine": 4,
           "codeunitId": 79000,
@@ -5114,6 +5140,7 @@ exports[`C02-04 characterization 6: section G unattested 1`] = `
         "guardObserved": false,
         "mutant": {
           "astHash": "4004a181f8c0dc8bbe0c7c3051d719211b1ca22dadad08ae600b2df9f72fbe82",
+          "bcReachLine": null,
           "blockEndLine": 6,
           "blockStartLine": 4,
           "codeunitId": 79000,
@@ -5165,6 +5192,7 @@ exports[`C02-04 characterization 6: section G unattested 1`] = `
         "guardObserved": false,
         "mutant": {
           "astHash": "82a8a37831dd57841652a34ad1f5567a0c073ca19774f619b2022729a64fb9dc",
+          "bcReachLine": null,
           "blockEndLine": 6,
           "blockStartLine": 4,
           "codeunitId": 79000,
@@ -5216,6 +5244,7 @@ exports[`C02-04 characterization 6: section G unattested 1`] = `
         "guardObserved": false,
         "mutant": {
           "astHash": "7e1eda20374f755671af0b4b422934c280ca0c487f0ea6289475cbfb3fcc3596",
+          "bcReachLine": null,
           "blockEndLine": 11,
           "blockStartLine": 9,
           "codeunitId": 79000,
@@ -5271,6 +5300,7 @@ exports[`C02-04 characterization 6: section G unattested 1`] = `
         "guardObserved": false,
         "mutant": {
           "astHash": "650357e7d6f68774520e84855ebe30b09c1085cbd72161c749a6e64c8a220891",
+          "bcReachLine": null,
           "blockEndLine": 11,
           "blockStartLine": 9,
           "codeunitId": 79000,
@@ -5322,6 +5352,7 @@ exports[`C02-04 characterization 6: section G unattested 1`] = `
         "guardObserved": false,
         "mutant": {
           "astHash": "5cfdb9522301830688a4995d6cad59294c6076c4e870b494f660a31a793a697e",
+          "bcReachLine": null,
           "blockEndLine": 11,
           "blockStartLine": 9,
           "codeunitId": 79000,
@@ -5373,6 +5404,7 @@ exports[`C02-04 characterization 6: section G unattested 1`] = `
         "guardObserved": false,
         "mutant": {
           "astHash": "f2cf7a4045e4632a92c773091c2ccf90963b401ce500b0f73377c029bdf0d9cc",
+          "bcReachLine": null,
           "blockEndLine": 16,
           "blockStartLine": 14,
           "codeunitId": 79000,
@@ -5428,6 +5460,7 @@ exports[`C02-04 characterization 6: section G unattested 1`] = `
         "guardObserved": false,
         "mutant": {
           "astHash": "8c23564ab258087abb6bc559ab30812b833d895924d7ade81140003dfb9eefb3",
+          "bcReachLine": null,
           "blockEndLine": 16,
           "blockStartLine": 14,
           "codeunitId": 79000,
@@ -5479,6 +5512,7 @@ exports[`C02-04 characterization 6: section G unattested 1`] = `
         "guardObserved": false,
         "mutant": {
           "astHash": "254c401be60253968afe1290d7a9a9ffafd2ca5ca7ca61b8a2d6829e134f7d47",
+          "bcReachLine": null,
           "blockEndLine": 16,
           "blockStartLine": 14,
           "codeunitId": 79000,
@@ -6142,6 +6176,7 @@ exports[`C02-04 characterization 6b: section G unattested, two batches whose dep
         "coveringTests": [],
         "mutant": {
           "astHash": "7e1eda20374f755671af0b4b422934c280ca0c487f0ea6289475cbfb3fcc3596",
+          "bcReachLine": null,
           "blockEndLine": 6,
           "blockStartLine": 4,
           "codeunitId": 79002,
@@ -6181,6 +6216,7 @@ exports[`C02-04 characterization 6b: section G unattested, two batches whose dep
         "coveringTests": [],
         "mutant": {
           "astHash": "650357e7d6f68774520e84855ebe30b09c1085cbd72161c749a6e64c8a220891",
+          "bcReachLine": null,
           "blockEndLine": 6,
           "blockStartLine": 4,
           "codeunitId": 79002,
@@ -6216,6 +6252,7 @@ exports[`C02-04 characterization 6b: section G unattested, two batches whose dep
         "coveringTests": [],
         "mutant": {
           "astHash": "5cfdb9522301830688a4995d6cad59294c6076c4e870b494f660a31a793a697e",
+          "bcReachLine": null,
           "blockEndLine": 6,
           "blockStartLine": 4,
           "codeunitId": 79002,
@@ -6373,6 +6410,7 @@ exports[`C02-04 characterization 6b: section G unattested, two batches whose dep
         "guardObserved": false,
         "mutant": {
           "astHash": "b894467d7ba4f0b2f83e032531268a0384aa74751d4ec3f8e6db4514d76fb2b7",
+          "bcReachLine": null,
           "blockEndLine": 6,
           "blockStartLine": 4,
           "codeunitId": 79000,
@@ -6428,6 +6466,7 @@ exports[`C02-04 characterization 6b: section G unattested, two batches whose dep
         "guardObserved": false,
         "mutant": {
           "astHash": "4004a181f8c0dc8bbe0c7c3051d719211b1ca22dadad08ae600b2df9f72fbe82",
+          "bcReachLine": null,
           "blockEndLine": 6,
           "blockStartLine": 4,
           "codeunitId": 79000,
@@ -6479,6 +6518,7 @@ exports[`C02-04 characterization 6b: section G unattested, two batches whose dep
         "guardObserved": false,
         "mutant": {
           "astHash": "82a8a37831dd57841652a34ad1f5567a0c073ca19774f619b2022729a64fb9dc",
+          "bcReachLine": null,
           "blockEndLine": 6,
           "blockStartLine": 4,
           "codeunitId": 79000,
@@ -6530,6 +6570,7 @@ exports[`C02-04 characterization 6b: section G unattested, two batches whose dep
         "guardObserved": false,
         "mutant": {
           "astHash": "7e1eda20374f755671af0b4b422934c280ca0c487f0ea6289475cbfb3fcc3596",
+          "bcReachLine": null,
           "blockEndLine": 11,
           "blockStartLine": 9,
           "codeunitId": 79000,
@@ -6585,6 +6626,7 @@ exports[`C02-04 characterization 6b: section G unattested, two batches whose dep
         "guardObserved": false,
         "mutant": {
           "astHash": "650357e7d6f68774520e84855ebe30b09c1085cbd72161c749a6e64c8a220891",
+          "bcReachLine": null,
           "blockEndLine": 11,
           "blockStartLine": 9,
           "codeunitId": 79000,
@@ -6636,6 +6678,7 @@ exports[`C02-04 characterization 6b: section G unattested, two batches whose dep
         "guardObserved": false,
         "mutant": {
           "astHash": "5cfdb9522301830688a4995d6cad59294c6076c4e870b494f660a31a793a697e",
+          "bcReachLine": null,
           "blockEndLine": 11,
           "blockStartLine": 9,
           "codeunitId": 79000,
@@ -6687,6 +6730,7 @@ exports[`C02-04 characterization 6b: section G unattested, two batches whose dep
         "guardObserved": false,
         "mutant": {
           "astHash": "f2cf7a4045e4632a92c773091c2ccf90963b401ce500b0f73377c029bdf0d9cc",
+          "bcReachLine": null,
           "blockEndLine": 16,
           "blockStartLine": 14,
           "codeunitId": 79000,
@@ -6742,6 +6786,7 @@ exports[`C02-04 characterization 6b: section G unattested, two batches whose dep
         "guardObserved": false,
         "mutant": {
           "astHash": "8c23564ab258087abb6bc559ab30812b833d895924d7ade81140003dfb9eefb3",
+          "bcReachLine": null,
           "blockEndLine": 16,
           "blockStartLine": 14,
           "codeunitId": 79000,
@@ -6793,6 +6838,7 @@ exports[`C02-04 characterization 6b: section G unattested, two batches whose dep
         "guardObserved": false,
         "mutant": {
           "astHash": "254c401be60253968afe1290d7a9a9ffafd2ca5ca7ca61b8a2d6829e134f7d47",
+          "bcReachLine": null,
           "blockEndLine": 16,
           "blockStartLine": 14,
           "codeunitId": 79000,
@@ -7283,6 +7329,7 @@ exports[`C02-04 characterization 7: lease lost mid-batch 1`] = `
         "guardObserved": true,
         "mutant": {
           "astHash": "b894467d7ba4f0b2f83e032531268a0384aa74751d4ec3f8e6db4514d76fb2b7",
+          "bcReachLine": null,
           "blockEndLine": 6,
           "blockStartLine": 4,
           "codeunitId": 79000,
@@ -7337,6 +7384,7 @@ exports[`C02-04 characterization 7: lease lost mid-batch 1`] = `
         "failureNote": "lease-lost while running OverBudgetDetected: this run's result was refused by the fence and never recorded server-side",
         "mutant": {
           "astHash": "4004a181f8c0dc8bbe0c7c3051d719211b1ca22dadad08ae600b2df9f72fbe82",
+          "bcReachLine": null,
           "blockEndLine": 6,
           "blockStartLine": 4,
           "codeunitId": 79000,
@@ -7922,6 +7970,7 @@ exports[`C02-04 characterization 8: R194 rule 2b 1`] = `
         "guardObserved": true,
         "mutant": {
           "astHash": "b894467d7ba4f0b2f83e032531268a0384aa74751d4ec3f8e6db4514d76fb2b7",
+          "bcReachLine": null,
           "blockEndLine": 6,
           "blockStartLine": 4,
           "codeunitId": 79000,
@@ -8013,6 +8062,7 @@ exports[`C02-04 characterization 8: R194 rule 2b 1`] = `
         "guardObserved": true,
         "mutant": {
           "astHash": "4004a181f8c0dc8bbe0c7c3051d719211b1ca22dadad08ae600b2df9f72fbe82",
+          "bcReachLine": null,
           "blockEndLine": 6,
           "blockStartLine": 4,
           "codeunitId": 79000,
@@ -8063,6 +8113,7 @@ exports[`C02-04 characterization 8: R194 rule 2b 1`] = `
         "guardObserved": true,
         "mutant": {
           "astHash": "82a8a37831dd57841652a34ad1f5567a0c073ca19774f619b2022729a64fb9dc",
+          "bcReachLine": null,
           "blockEndLine": 6,
           "blockStartLine": 4,
           "codeunitId": 79000,
@@ -8113,6 +8164,7 @@ exports[`C02-04 characterization 8: R194 rule 2b 1`] = `
         "guardObserved": true,
         "mutant": {
           "astHash": "7e1eda20374f755671af0b4b422934c280ca0c487f0ea6289475cbfb3fcc3596",
+          "bcReachLine": null,
           "blockEndLine": 11,
           "blockStartLine": 9,
           "codeunitId": 79000,
@@ -8167,6 +8219,7 @@ exports[`C02-04 characterization 8: R194 rule 2b 1`] = `
         "guardObserved": true,
         "mutant": {
           "astHash": "650357e7d6f68774520e84855ebe30b09c1085cbd72161c749a6e64c8a220891",
+          "bcReachLine": null,
           "blockEndLine": 11,
           "blockStartLine": 9,
           "codeunitId": 79000,
@@ -8217,6 +8270,7 @@ exports[`C02-04 characterization 8: R194 rule 2b 1`] = `
         "guardObserved": true,
         "mutant": {
           "astHash": "5cfdb9522301830688a4995d6cad59294c6076c4e870b494f660a31a793a697e",
+          "bcReachLine": null,
           "blockEndLine": 11,
           "blockStartLine": 9,
           "codeunitId": 79000,
@@ -8267,6 +8321,7 @@ exports[`C02-04 characterization 8: R194 rule 2b 1`] = `
         "guardObserved": true,
         "mutant": {
           "astHash": "f2cf7a4045e4632a92c773091c2ccf90963b401ce500b0f73377c029bdf0d9cc",
+          "bcReachLine": null,
           "blockEndLine": 16,
           "blockStartLine": 14,
           "codeunitId": 79000,
@@ -8321,6 +8376,7 @@ exports[`C02-04 characterization 8: R194 rule 2b 1`] = `
         "guardObserved": true,
         "mutant": {
           "astHash": "8c23564ab258087abb6bc559ab30812b833d895924d7ade81140003dfb9eefb3",
+          "bcReachLine": null,
           "blockEndLine": 16,
           "blockStartLine": 14,
           "codeunitId": 79000,
@@ -8371,6 +8427,7 @@ exports[`C02-04 characterization 8: R194 rule 2b 1`] = `
         "guardObserved": true,
         "mutant": {
           "astHash": "254c401be60253968afe1290d7a9a9ffafd2ca5ca7ca61b8a2d6829e134f7d47",
+          "bcReachLine": null,
           "blockEndLine": 16,
           "blockStartLine": 14,
           "codeunitId": 79000,
@@ -8796,6 +8853,7 @@ exports[`C02-04 characterization 9: no green baseline 1`] = `
         "failureNote": "no green baseline tests — all 1 failed with the same message: BC runtime apps are not available as R2R packages. Resolve with: al-runner provision",
         "mutant": {
           "astHash": "b894467d7ba4f0b2f83e032531268a0384aa74751d4ec3f8e6db4514d76fb2b7",
+          "bcReachLine": null,
           "blockEndLine": 6,
           "blockStartLine": 4,
           "codeunitId": 79000,
@@ -8836,6 +8894,7 @@ exports[`C02-04 characterization 9: no green baseline 1`] = `
         "failureNote": "no green baseline tests — all 1 failed with the same message: BC runtime apps are not available as R2R packages. Resolve with: al-runner provision",
         "mutant": {
           "astHash": "4004a181f8c0dc8bbe0c7c3051d719211b1ca22dadad08ae600b2df9f72fbe82",
+          "bcReachLine": null,
           "blockEndLine": 6,
           "blockStartLine": 4,
           "codeunitId": 79000,
@@ -8872,6 +8931,7 @@ exports[`C02-04 characterization 9: no green baseline 1`] = `
         "failureNote": "no green baseline tests — all 1 failed with the same message: BC runtime apps are not available as R2R packages. Resolve with: al-runner provision",
         "mutant": {
           "astHash": "82a8a37831dd57841652a34ad1f5567a0c073ca19774f619b2022729a64fb9dc",
+          "bcReachLine": null,
           "blockEndLine": 6,
           "blockStartLine": 4,
           "codeunitId": 79000,
@@ -9914,6 +9974,7 @@ exports[`C02-04 characterization 13: baseline pre-dispatch retry 1`] = `
         "guardObserved": true,
         "mutant": {
           "astHash": "b894467d7ba4f0b2f83e032531268a0384aa74751d4ec3f8e6db4514d76fb2b7",
+          "bcReachLine": null,
           "blockEndLine": 6,
           "blockStartLine": 4,
           "codeunitId": 79000,
@@ -9968,6 +10029,7 @@ exports[`C02-04 characterization 13: baseline pre-dispatch retry 1`] = `
         "guardObserved": true,
         "mutant": {
           "astHash": "4004a181f8c0dc8bbe0c7c3051d719211b1ca22dadad08ae600b2df9f72fbe82",
+          "bcReachLine": null,
           "blockEndLine": 6,
           "blockStartLine": 4,
           "codeunitId": 79000,
@@ -10018,6 +10080,7 @@ exports[`C02-04 characterization 13: baseline pre-dispatch retry 1`] = `
         "guardObserved": true,
         "mutant": {
           "astHash": "82a8a37831dd57841652a34ad1f5567a0c073ca19774f619b2022729a64fb9dc",
+          "bcReachLine": null,
           "blockEndLine": 6,
           "blockStartLine": 4,
           "codeunitId": 79000,
@@ -10068,6 +10131,7 @@ exports[`C02-04 characterization 13: baseline pre-dispatch retry 1`] = `
         "guardObserved": true,
         "mutant": {
           "astHash": "7e1eda20374f755671af0b4b422934c280ca0c487f0ea6289475cbfb3fcc3596",
+          "bcReachLine": null,
           "blockEndLine": 11,
           "blockStartLine": 9,
           "codeunitId": 79000,
@@ -10122,6 +10186,7 @@ exports[`C02-04 characterization 13: baseline pre-dispatch retry 1`] = `
         "guardObserved": true,
         "mutant": {
           "astHash": "650357e7d6f68774520e84855ebe30b09c1085cbd72161c749a6e64c8a220891",
+          "bcReachLine": null,
           "blockEndLine": 11,
           "blockStartLine": 9,
           "codeunitId": 79000,
@@ -10172,6 +10237,7 @@ exports[`C02-04 characterization 13: baseline pre-dispatch retry 1`] = `
         "guardObserved": true,
         "mutant": {
           "astHash": "5cfdb9522301830688a4995d6cad59294c6076c4e870b494f660a31a793a697e",
+          "bcReachLine": null,
           "blockEndLine": 11,
           "blockStartLine": 9,
           "codeunitId": 79000,
@@ -10222,6 +10288,7 @@ exports[`C02-04 characterization 13: baseline pre-dispatch retry 1`] = `
         "guardObserved": true,
         "mutant": {
           "astHash": "f2cf7a4045e4632a92c773091c2ccf90963b401ce500b0f73377c029bdf0d9cc",
+          "bcReachLine": null,
           "blockEndLine": 16,
           "blockStartLine": 14,
           "codeunitId": 79000,
@@ -10276,6 +10343,7 @@ exports[`C02-04 characterization 13: baseline pre-dispatch retry 1`] = `
         "guardObserved": true,
         "mutant": {
           "astHash": "8c23564ab258087abb6bc559ab30812b833d895924d7ade81140003dfb9eefb3",
+          "bcReachLine": null,
           "blockEndLine": 16,
           "blockStartLine": 14,
           "codeunitId": 79000,
@@ -10326,6 +10394,7 @@ exports[`C02-04 characterization 13: baseline pre-dispatch retry 1`] = `
         "guardObserved": true,
         "mutant": {
           "astHash": "254c401be60253968afe1290d7a9a9ffafd2ca5ca7ca61b8a2d6829e134f7d47",
+          "bcReachLine": null,
           "blockEndLine": 16,
           "blockStartLine": 14,
           "codeunitId": 79000,

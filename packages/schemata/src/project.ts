@@ -20,7 +20,7 @@ import { type FlatNames, flatNamesFor } from "./flat-names";
 import { type IdedSpec, assignMutantIds, compareCodeUnits } from "./ids";
 import { emitOneFile } from "./project-emit";
 import { type PlannedMutant, attributeHeader, objectHeadersOf, planOneFile } from "./project-plan";
-import { reachLinesOf } from "./reach-line";
+import { linesOf } from "./reach-line";
 import {
   type SelectorConfig,
   emitMutationSelector,
@@ -456,6 +456,14 @@ export interface MutantManifestEntry {
    */
   readonly reachLine?: number;
   /**
+   * PR-586 (R1290): set on every mutant that has a `reachLine`: the line, same frame and original-copy rule, that BC
+   * records when the reach statement runs (`bcReachLinesOf`). It equals `reachLine` for a kind preproc's probe
+   * measured as recorded (`BC_RECORDED_STATEMENT_KINDS`); for a `repeat`, whose own line BC does not record, it is its
+   * body's first statement's; `null` means undecided (any other kind, an empty `repeat` body, a directive first).
+   * Absent: a manifest from before the field, also undecided. Nothing reads it yet (the bcdev reach prune, PR-585).
+   */
+  readonly bcReachLine?: number | null;
+  /**
    * The AL object KEYWORD this mutant's object was declared with, lowercased: `table`,
    * `codeunit`, `page`, `report`, `query`, `xmlport`, `enum`.
    *
@@ -805,16 +813,23 @@ export function instrumentOneFile(
   ided: readonly IdedSpec[],
 ): {
   readonly compiled: string;
-  readonly mutants: readonly (PlannedMutant & { readonly reachLine?: number })[];
+  readonly mutants: readonly (PlannedMutant & {
+    readonly reachLine?: number;
+    readonly bcReachLine?: number | null;
+  })[];
 } {
   const plan = planOneFile(f, deduped, ided);
   const compiled = emitOneFile(plan);
-  const lines = reachLinesOf(plan, compiled); // R926
+  // R926 `reachLine` and PR-586 `bcReachLine`, from one line index of `compiled`.
+  const { reach: lines, bc: bcLines } = linesOf(plan, compiled);
   return {
     compiled,
     mutants: plan.mutants.map((m) => {
       const reachLine = lines.get(m.mutantId);
-      return reachLine !== undefined ? { ...m, reachLine } : m;
+      const bcReachLine = bcLines.get(m.mutantId);
+      return reachLine !== undefined
+        ? { ...m, reachLine, ...(bcReachLine !== undefined ? { bcReachLine } : {}) }
+        : m;
     }),
   };
 }
@@ -904,7 +919,7 @@ export async function writeInstrumentedProject(input: WriteInput): Promise<void>
       // R6: attributed to ITS OWN enclosing object, not always the file's first header — a file
       // legally declaring more than one AL object (all codeunit/table, guarded above) now gets
       // correct per-mutant (objectType, objectId) coverage-lookup keys.
-      const { header, grain: reachGrain, reachLine } = planned;
+      const { header, grain: reachGrain, reachLine, bcReachLine } = planned;
       const id = identityFieldsOf(spec, header.name);
       const triggerName = id.triggerName;
       const siteKey = identitySiteKey(
@@ -962,6 +977,7 @@ export async function writeInstrumentedProject(input: WriteInput): Promise<void>
         blockEndLine: gap.blockEndLine,
         reachGrain,
         ...(reachLine !== undefined ? { reachLine } : {}),
+        ...(bcReachLine !== undefined ? { bcReachLine } : {}),
         objectType: header.type,
         codeunitId: header.id,
         codeunitName: id.codeunitName,
