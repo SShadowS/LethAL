@@ -30,7 +30,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 Priority is deliberately not a column: the `order` field sets the ordering inside each section, and
 that ordering is the priority.
 
-**82 of 1244 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
+**81 of 1244 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
 
 ---
 
@@ -428,7 +428,7 @@ that ordering is the priority.
 - **R1269** · v3's isolation `auto` keeps a codeunit on `test` (globals and rows kept across its tests) unless `method` passes strictly more baseline tests, while LethAL's BC path runs each method alone with everything rolled back, Commit included (measured, PR-531): a suite whose tests share state but pass either way can get different coverage and kills on the two backends · [R1269.md](docs/roadmap/R1269.md) · done (9f73ad6fa): (b) built by PR-537; (a) withdrawn by ruling (DO stays on test: PR-494, confirmed PR-534)…
 - **R1273** · bcdev's RunMutantMany shares session state across the methods of one op: a test that passes alone fails when batched (111 of 111 batched runs fail, 4 of 4 alone pass); LethAL catches it as unstable or warm-incomplete, so no verdict is wrong, but on one DO E-Docs half it cost 50 mutants through one test · [R1273.md](docs/roadmap/R1273.md) · done (7262914b6) — PR-538: a batch-only failure (the killer fails unmutated in the warm replay) is re-run…
 - **R1278** · Every --resume across a lost-database restart re-runs ALL prior error verdicts in full; when they come from one order-dependent test (`unstable`), each resume re-pays hours to reproduce the same errors, and short restart cycles make no progress · [R1278.md](docs/roadmap/R1278.md) · done (5c7ffd809): PR-552, a per-batch warm-replay cache keyed by the exact unmutated prefix…
-- **R1280** · A bcdev --resume does not bind the BC build: survivors carried from a segment on an older BC build are reported as this run's, and in a hybrid run the merge labels them with the new segment's proven configuration · [R1280.md](docs/roadmap/R1280.md) · open, filed 2026-11-30 (lethal-code, PR-558 delta review): not built; trigger: the hybrid run's first E3, or…
+- **R1280** · A bcdev --resume does not bind the BC build: survivors carried from a segment on an older BC build are reported as this run's, and in a hybrid run the merge labels them with the new segment's proven configuration · [R1280.md](docs/roadmap/R1280.md) · done (0bfc4e6d1)
 - **R1281** · History lending (--skip-known-survivors) is not bound to the BC build or the server generation: survivors measured on one build are skipped as known survivors on another · [R1281.md](docs/roadmap/R1281.md) · open, filed 2026-12-01 (lethal-code, PR-559 build review S2): not built; out of PR-559's scope…
 
 ## Product gaps a real project hits
