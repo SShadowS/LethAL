@@ -14,6 +14,7 @@ import {
   HybridInputNotV3Error,
   HybridInputPartialError,
   HybridNumberingMismatchError,
+  HybridPublishedTestSourceMismatchError,
   HybridReachPruneError,
   type HybridRunFacts,
   HybridSessionKindError,
@@ -30,7 +31,10 @@ import {
   resolveKiller,
   v3RedTests,
 } from "../src/hybrid-gate";
+import { testAppBytesThatRun } from "../src/orchestrator";
+import { alSourceSetSha256, publishedAlSourceSetSha256 } from "../src/published-test-app";
 import type { MutantOutcome } from "../src/report";
+import { buildFakeAppWithEntries } from "./helpers/fake-app";
 
 const A = "Logic Tests.TestPost";
 const B = "Logic Tests.TestVoid";
@@ -187,6 +191,53 @@ describe("flagged passes (amendment 2 item 1)", () => {
   });
 });
 
+describe("PR-558: alSourceSetSha256 and publishedAlSourceSetSha256 (N9)", () => {
+  const b = (s: string) => Buffer.from(s, "latin1");
+  test("a BOM and CR LF do not move it; file order and paths do not either", () => {
+    const plain = alSourceSetSha256([b("codeunit 1 A\n{\n}\n"), b("codeunit 2 B\n{\n}\n")]);
+    expect(
+      alSourceSetSha256([b("codeunit 2 B\r\n{\r\n}\r\n"), b("\xef\xbb\xbfcodeunit 1 A\n{\n}\n")]),
+    ).toBe(plain);
+    const pkg = buildFakeAppWithEntries({
+      "NavxManifest.xml": '<Package><App Version="1.0.0.0" /></Package>',
+      "src/src/B.al": "codeunit 2 B\n{\n}\n",
+      "other/A.al": "codeunit 1 A\n{\n}\n",
+    });
+    expect(publishedAlSourceSetSha256(pkg)).toBe(plain);
+  });
+  test("one changed byte, even one no UTF-8 decoding can read (review N2), moves it; a missing file moves it", () => {
+    const a = alSourceSetSha256([b("x := '\xe6';")]);
+    expect(alSourceSetSha256([b("x := '\xf8';")])).not.toBe(a);
+    expect(alSourceSetSha256([b("x := '\xe6';"), b("y")])).not.toBe(a);
+  });
+  test("a package with no .al entry has no set (R932): undefined, never a hash of nothing", () => {
+    expect(
+      publishedAlSourceSetSha256(
+        buildFakeAppWithEntries({
+          "NavxManifest.xml": '<Package><App Version="1.0.0.0" /></Package>',
+        }),
+      ),
+    ).toBeUndefined();
+  });
+});
+
+describe("PR-558 review S1: testAppBytesThatRun (which served test app N9 hashes)", () => {
+  const pre = new Uint8Array([1]);
+  const hookFile = new Uint8Array([2]);
+  test("a hook session hashes the hook's test-app file, never the pre-lease (possibly outgoing) read", () => {
+    expect(
+      testAppBytesThatRun({ testApp: { bytes: hookFile } }, { kind: "bytes", bytes: pre }),
+    ).toBe(hookFile);
+  });
+  test("a hook without a test-app file leaves it unset (the gate refuses), even with a pre-lease read", () => {
+    expect(testAppBytesThatRun({}, { kind: "bytes", bytes: pre })).toBeUndefined();
+  });
+  test("no hook: the pre-lease read, or nothing when it is not bytes", () => {
+    expect(testAppBytesThatRun(undefined, { kind: "bytes", bytes: pre })).toBe(pre);
+    expect(testAppBytesThatRun(undefined, { kind: "failed" })).toBeUndefined();
+  });
+});
+
 describe("v3RedTests (amendment 1 item 6)", () => {
   test("in scope minus passed: a test never seen passing is red, a passer is not", () => {
     expect([...v3RedTests([A, B, UI], [A])].sort()).toEqual([B, UI].sort());
@@ -243,6 +294,7 @@ function facts(): HybridRunFacts {
       testsInScope: [A],
       baselinePassed: [A],
       numberingDigest: "num",
+      testAlSetSha256: "alset",
     },
     bc: {
       backend: "bcdev",
@@ -251,6 +303,7 @@ function facts(): HybridRunFacts {
       coverageMode: "fenced",
       guiAllowed: false,
       numberingDigest: "num",
+      publishedTestAlSetSha256: "alset",
     },
   };
 }
@@ -324,6 +377,15 @@ describe("checkHybridRun (R1, R2, R4-R6) and provenConfiguration (R3)", () => {
     expect(run(alt("bc", "testSourceSha256", "t2"))).toThrow(HybridTestSourceMismatchError);
     expect(run(alt("v3", "testSourceSha256", undefined))).toThrow(HybridFactNotRecordedError);
     expect(run(alt("bc", "testSourceSha256", undefined))).toThrow(HybridFactNotRecordedError);
+  });
+  test("R2 (PR-558, N9): the published test app's source set must be recorded and equal to v3's", () => {
+    expect(run(alt("bc", "publishedTestAlSetSha256", "other"))).toThrow(
+      HybridPublishedTestSourceMismatchError,
+    );
+    expect(run(alt("bc", "publishedTestAlSetSha256", undefined))).toThrow(
+      HybridFactNotRecordedError,
+    );
+    expect(run(alt("v3", "testAlSetSha256", undefined))).toThrow(HybridFactNotRecordedError);
   });
   test("R2 (build review S6): the numbering digest must be recorded on both sides and equal", () => {
     expect(run(alt("bc", "numberingDigest", "other"))).toThrow(HybridNumberingMismatchError);

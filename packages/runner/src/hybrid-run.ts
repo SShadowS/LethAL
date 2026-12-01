@@ -142,6 +142,7 @@ export function v3FactsOf(plan: HybridPlan): HybridRunFacts["v3"] {
     testsInScope: r.testMethods === undefined ? undefined : plan.tests,
     baselinePassed: r.baselinePassed,
     numberingDigest: r.numberingDigest,
+    testAlSetSha256: r.testAlSetSha256,
   };
 }
 

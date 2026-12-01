@@ -58,6 +58,8 @@ export interface HybridRunFacts {
     readonly baselinePassed: readonly string[] | undefined;
     /** R443's digest of the numbered identity entries: equal on both sides, or the keys may name other mutants. */
     readonly numberingDigest: string | undefined;
+    /** PR-558 (N9): the CONTENT set of the test .al files v3 compiled (its local test folder). */
+    readonly testAlSetSha256: string | undefined;
   };
   readonly bc: {
     readonly backend: string;
@@ -66,7 +68,18 @@ export interface HybridRunFacts {
     readonly coverageMode: string;
     readonly guiAllowed: boolean;
     readonly numberingDigest: string | undefined;
+    /** PR-558 (N9): the CONTENT set of the published test app's .al entries: what BC actually runs. */
+    readonly publishedTestAlSetSha256: string | undefined;
   };
+}
+
+export class HybridPublishedTestSourceMismatchError extends Error {
+  constructor(v3: string, bc: string) {
+    super(
+      `hybrid-published-test-source-mismatch: the test app BC serves is not the test source v3 compiled (v3 ${v3}, published ${bc}). Publish the test app built from this source, then re-run (R56, N9).`,
+    );
+    this.name = "HybridPublishedTestSourceMismatchError";
+  }
 }
 
 export class HybridNumberingMismatchError extends Error {
@@ -177,6 +190,14 @@ export function checkHybridRun(f: HybridRunFacts): void {
   const v3Tests = need("v3", "testSourceSha256", f.v3.testSourceSha256);
   const bcTests = need("bc", "testSourceSha256", f.bc.testSourceSha256);
   if (v3Tests !== bcTests) throw new HybridTestSourceMismatchError(v3Tests, bcTests);
+  // PR-558 (N9): BC runs the PUBLISHED test app, not the local folder; its source set must be what v3 compiled.
+  const v3Set = need("v3", "testAlSetSha256", f.v3.testAlSetSha256);
+  const published = need(
+    "bc",
+    "publishedTestAlSetSha256 (the served test app's source: a source-less package cannot be compared)",
+    f.bc.publishedTestAlSetSha256,
+  );
+  if (v3Set !== published) throw new HybridPublishedTestSourceMismatchError(v3Set, published);
   const v3Numbering = need("v3", "numberingDigest", f.v3.numberingDigest);
   const bcNumbering = need("bc", "numberingDigest", f.bc.numberingDigest);
   if (v3Numbering !== bcNumbering) throw new HybridNumberingMismatchError(v3Numbering, bcNumbering);
