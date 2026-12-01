@@ -208,18 +208,18 @@ export interface ReachSite {
 }
 
 /**
- * PR-586 (R1290): the statement kinds preproc's probe MEASURED BC to record on their own line when they run: an
- * assignment (also over several lines), a call (plain or method), `if` (then, else, block), `case`, `while`, `for`,
- * `foreach`. Any other kind is undecided: never "trust reachLine" for a kind nobody measured (P1 lost 11 mutants that way).
+ * PR-586 (R1290): the statement kinds preproc's probe MEASURED, as a mutant's REACH statement, BC to record on their own
+ * line when they run: an assignment (also over several lines), `if` (then, else, block), `case`, `while`, `for`. Any
+ * other kind is undecided: never "trust reachLine" for a kind nobody measured (P1 lost 11 mutants that way). Not on the
+ * list until a probe measures them as a reach statement (PR-585 §8 step 0; the Opus review read the probe's events):
+ * a call (`call_expression`: the probe's only call statement was enclosing grain), `foreach`, `exit`.
  */
 export const BC_RECORDED_STATEMENT_KINDS: ReadonlySet<string> = new Set([
   "assignment_statement",
-  "call_expression",
   "if_statement",
   "case_statement",
   "while_statement",
   "for_statement",
-  "foreach_statement",
 ]);
 
 /**

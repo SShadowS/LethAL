@@ -168,7 +168,9 @@ const of = (reachSrc: string) => rows.filter((r) => r.reachSrc === reachSrc);
 describe("PR-586: bcReachLine", () => {
   // Operators aim at statements INSIDE case/for/foreach/asserterror, not at those statements, so those kinds carry
   // no reach site here; the measured kinds that do are checked below.
-  const MEASURED = ["I := I + 1;", "Helper(I);", "if I > 1 then", "while I < 9 do", "I += 1;"];
+  const MEASURED = ["I := I + 1;", "if I > 1 then", "while I < 9 do", "I += 1;"];
+  // Review BLOCK: a call and `exit` were never a reach statement in the probe, so they stay undecided until measured.
+  const UNMEASURED = ["Helper(I);", "exit(I + 1);"];
   const REPEAT_PROCS = [
     "RepeatPlain",
     "RepeatEmpty",
@@ -180,7 +182,7 @@ describe("PR-586: bcReachLine", () => {
   const repeatIn = (proc: string) => rows.filter((r) => r.reachSrc === "repeat" && r.proc === proc);
 
   test("the fixture has mutants on every case (the precondition of every other test)", () => {
-    for (const s of [...MEASURED, "exit(I + 1);"]) expect(of(s).length).toBeGreaterThan(0);
+    for (const s of [...MEASURED, ...UNMEASURED]) expect(of(s).length).toBeGreaterThan(0);
     for (const p of REPEAT_PROCS) expect(repeatIn(p).length).toBeGreaterThan(0);
   });
 
@@ -192,11 +194,12 @@ describe("PR-586: bcReachLine", () => {
       }
   });
 
-  test("an unmeasured kind (exit) is null, never reachLine", () => {
-    for (const r of of("exit(I + 1);")) {
-      expect(r.reachLine).toBeDefined();
-      expect(r.bcReachLine).toBeNull();
-    }
+  test("an unmeasured kind (a call, exit) is null, never reachLine", () => {
+    for (const s of UNMEASURED)
+      for (const r of of(s)) {
+        expect(r.reachLine).toBeDefined();
+        expect(r.bcReachLine).toBeNull();
+      }
   });
 
   test("a repeat: its body's first statement's ORIGINAL line, never reachLine; undecided when it cannot be decided", () => {
@@ -210,11 +213,20 @@ describe("PR-586: bcReachLine", () => {
       RepeatWith: null, // the first body statement is an unmeasured kind
       RepeatIf: null, // a directive first: its line may be compiled out
     };
-    for (const p of REPEAT_PROCS)
-      for (const r of repeatIn(p)) {
+    // Review SHOULD 1: the text alone also appears in a mutant copy, so the distance from the repeat's own (original)
+    // line pins the ORIGINAL copy: the copy is verbatim, so it keeps the source's line distance.
+    // From the FIRST (outermost) repeat line of the procedure: RepeatNested's inner repeat is one line nearer.
+    const distance: Record<string, number> = { RepeatPlain: 3, RepeatBlock: 2, RepeatNested: 2 };
+    for (const p of REPEAT_PROCS) {
+      const rs = repeatIn(p);
+      const outer = Math.min(...rs.map((r) => r.reachLine ?? Number.POSITIVE_INFINITY));
+      for (const r of rs) {
         expect(textOf(r)).toBe(p in expected ? (expected[p] ?? null) : "missing");
         expect(r.bcReachLine).not.toBe(r.reachLine);
+        const d = distance[p];
+        if (d !== undefined) expect(r.bcReachLine).toBe(outer + d);
       }
+    }
   });
 
   // (A mutant INSIDE a mutated repeat shares the repeat's component, so its reach statement is the repeat and the
