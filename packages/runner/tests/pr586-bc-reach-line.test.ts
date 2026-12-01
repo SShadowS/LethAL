@@ -76,6 +76,22 @@ const AL = `codeunit 50860 "BcLine Probe"
         until I > 14;
     end;
 
+    procedure ForeachFirst(L: List of [Integer]; var I: Integer)
+    var
+        K: Integer;
+    begin
+        if I > 0 then begin
+            foreach K in L do
+                I += K;
+        end;
+    end;
+
+    procedure Unprobed(var C: Record Customer; var I: Integer)
+    begin
+        with C do
+            Validate(Name, 'with');
+    end;
+
     procedure Kinds(var I: Integer; L: List of [Integer]): Integer
     var
         K: Integer;
@@ -168,9 +184,18 @@ const of = (reachSrc: string) => rows.filter((r) => r.reachSrc === reachSrc);
 describe("PR-586: bcReachLine", () => {
   // Operators aim at statements INSIDE case/for/foreach/asserterror, not at those statements, so those kinds carry
   // no reach site here; the measured kinds that do are checked below.
-  const MEASURED = ["I := I + 1;", "if I > 1 then", "while I < 9 do", "I += 1;"];
-  // Review BLOCK: a call and `exit` were never a reach statement in the probe, so they stay undecided until measured.
-  const UNMEASURED = ["Helper(I);", "exit(I + 1);"];
+  const MEASURED = [
+    "I := I + 1;",
+    "if I > 1 then",
+    "while I < 9 do",
+    "I += 1;",
+    // PR-588: measured by PR-587's probe (R1290).
+    "Helper(I);",
+    "exit(I + 1);",
+    "foreach K in L do", // a block's first statement, reached through R976 (empty-block), as PR-587 measured it
+  ];
+  // No probe measured `with` as a reach statement: it stays undecided (PR-586 review: never trust an unprobed kind).
+  const UNMEASURED = ["with C do"];
   const REPEAT_PROCS = [
     "RepeatPlain",
     "RepeatEmpty",
@@ -194,7 +219,7 @@ describe("PR-586: bcReachLine", () => {
       }
   });
 
-  test("an unmeasured kind (a call, exit) is null, never reachLine", () => {
+  test("an unmeasured kind (with) is null, never reachLine", () => {
     for (const s of UNMEASURED)
       for (const r of of(s)) {
         expect(r.reachLine).toBeDefined();

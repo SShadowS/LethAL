@@ -208,11 +208,13 @@ export interface ReachSite {
 }
 
 /**
- * PR-586 (R1290): the statement kinds preproc's probe MEASURED, as a mutant's REACH statement, BC to record on their own
- * line when they run: an assignment (also over several lines), `if` (then, else, block), `case`, `while`, `for`. Any
- * other kind is undecided: never "trust reachLine" for a kind nobody measured (P1 lost 11 mutants that way). Not on the
- * list until a probe measures them as a reach statement (PR-585 §8 step 0; the Opus review read the probe's events):
- * a call (`call_expression`: the probe's only call statement was enclosing grain), `foreach`, `exit`.
+ * PR-586 (R1290): the statement kinds preproc's probes MEASURED, as a mutant's REACH statement, BC to record on their own
+ * line when they run (every warm-reaching test hit it cold): an assignment (also over several lines), `if` (then, else,
+ * block, `else if` chains, a condition over several lines), `case`, `while`, `for` (PR-578's probe). PR-588 adds, from
+ * PR-587's probe on bc2 (/coord/handoff/PR-587/run-bc2*\/analysis.txt; R1290): a call as a statement, plain or method
+ * (`call_expression`, M0096-M0097, M0099-M0101, M0110-M0112), `foreach` (M0122; M0178 with an empty list) and `exit`
+ * (M0092, M0098, M0104, M0115, M0138, M0145, M0146). Any other kind is undecided (`with`, `asserterror`, anything
+ * unprobed): never "trust reachLine" for a kind nobody measured (P1 lost 11 mutants that way).
  */
 export const BC_RECORDED_STATEMENT_KINDS: ReadonlySet<string> = new Set([
   "assignment_statement",
@@ -220,6 +222,9 @@ export const BC_RECORDED_STATEMENT_KINDS: ReadonlySet<string> = new Set([
   "case_statement",
   "while_statement",
   "for_statement",
+  "call_expression",
+  "foreach_statement",
+  "exit_statement",
 ]);
 
 /**
