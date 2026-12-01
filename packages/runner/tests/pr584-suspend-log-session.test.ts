@@ -1,0 +1,168 @@
+// PR-584: a run reads the server1 suspend log (LETHAL_SLEEP_LOG) at its end and emits its verdict, cross-checked with
+// LethAL's own clock. A logged suspend inside the run raises the `run-host-suspended` caveat; a clean log only says so;
+// no log on the host (the test preload's default) emits nothing. A stub backend, a temp project, temp log files.
+import { afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { initParser } from "@lethal/engine";
+import type {
+  BackendCapabilities,
+  BackendStatus,
+  ExecutionBackend,
+  TestMethodRef,
+  TestVerdict,
+} from "../src/backend";
+import type { RunEvent } from "../src/events";
+import { runSession } from "../src/orchestrator";
+import { HOST_SUSPENDED_CODE, SLEEP_LOG_ENV, SUSPEND_LOG_CODE } from "../src/sleep-log";
+import { ResultsStore } from "../src/store";
+import { scratchDirs } from "./helpers/scratch";
+
+const SOURCE = `codeunit 50013 "K Probe"
+{
+    procedure Twice(X: Integer): Integer
+    begin
+        exit(X * 2);
+    end;
+}
+`;
+const TESTS = `codeunit 50140 "A Tests"
+{
+    Subtype = Test;
+
+    [Test]
+    procedure A1()
+    begin
+    end;
+}
+`;
+
+beforeAll(async () => {
+  await initParser();
+});
+
+const preloadValue = process.env[SLEEP_LOG_ENV];
+afterEach(() => {
+  process.env[SLEEP_LOG_ENV] = preloadValue;
+});
+
+class Backend implements ExecutionBackend {
+  capabilities(): BackendCapabilities {
+    return {
+      kind: "al-runner-v3",
+      coverage: "al-runner",
+      deploy: "none",
+      isolation: "session",
+      authoritative: false,
+    };
+  }
+  readonly runnerBuild = async () => ({ version: "alrunner 3.0.0", binarySha256: "b".repeat(64) });
+  async status(): Promise<BackendStatus> {
+    return { ok: true, details: "stub" };
+  }
+  async deploy(): Promise<null> {
+    return null;
+  }
+  async compileCheck(): Promise<void> {}
+  async activate(): Promise<void> {}
+  async run(ref: TestMethodRef): Promise<TestVerdict> {
+    return {
+      ref,
+      outcome: "pass",
+      durationMs: 1,
+      measuredDurationMs: 1,
+      coverage: {
+        granularity: "procedure" as const,
+        entries: [{ objectType: "Codeunit", objectId: 50013, procedure: "Twice" }],
+      },
+    };
+  }
+}
+
+async function session(): Promise<{ events: RunEvent[]; caveats: readonly string[] }> {
+  const root = await mkdtemp(join(tmpdir(), "lethal-pr584-"));
+  try {
+    const app = { id: "11111111-2222-3333-4444-555555555555", name: "p", publisher: "x" };
+    await Bun.write(join(root, "app", "app.json"), JSON.stringify({ ...app, version: "1.0.0.0" }));
+    await Bun.write(join(root, "app", "src", "K.Codeunit.al"), SOURCE);
+    await Bun.write(join(root, "tests", "ATests.Codeunit.al"), TESTS);
+    await Bun.write(
+      join(root, "tests", "app.json"),
+      JSON.stringify({ name: "t", publisher: "x", version: "1.0.0.0" }),
+    );
+    const events: RunEvent[] = [];
+    const report = await runSession({
+      backend: new Backend(),
+      store: new ResultsStore(":memory:"),
+      projectDir: join(root, "app"),
+      testDir: join(root, "tests"),
+      instrumentedDir: join(root, "instr"),
+      selectorIds: { selectorId: 50147, controlId: 50148, tableId: 50149 },
+      emit: [(e: RunEvent) => events.push(e)],
+    });
+    return { events, caveats: report.validity.caveats };
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+}
+
+const scratch = scratchDirs();
+const isoSec = (ms: number) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
+async function logFile(lines: string[]): Promise<string> {
+  const p = join(scratch("lethal-pr584-log-"), "sleep.jsonl");
+  await writeFile(p, `${lines.join("\n")}\n`);
+  return p;
+}
+const suspendWarnings = (events: RunEvent[]) =>
+  events.filter(
+    (e) => e.type === "warning" && (e.code === SUSPEND_LOG_CODE || e.code === HOST_SUSPENDED_CODE),
+  );
+
+describe("PR-584: the run's suspend-log verdict", () => {
+  test("no log on the host (the preload's missing file): no warning, no caveat", async () => {
+    const { events, caveats } = await session();
+    expect(suspendWarnings(events)).toEqual([]);
+    expect(caveats).not.toContain("run-host-suspended");
+  });
+
+  test("a logged suspend inside the run: run-host-suspended warning and caveat, and the clock disagreement said", async () => {
+    const now = Date.now();
+    process.env[SLEEP_LOG_ENV] = await logFile([
+      JSON.stringify({ alive: isoSec(now - 60_000) }),
+      // A suspend that spans the whole (millisecond-long) run.
+      JSON.stringify({
+        suspended: isoSec(now - 1_000),
+        resumed: isoSec(now + 600_000),
+        seconds: 601,
+        kind: "suspend",
+      }),
+    ]);
+    const { events, caveats } = await session();
+    const w = suspendWarnings(events);
+    expect(w.map((e) => (e.type === "warning" ? e.code : ""))).toEqual([HOST_SUSPENDED_CODE]);
+    const message = w[0]?.type === "warning" ? w[0].message : "";
+    expect(message).toContain("SUSPENDED during this run");
+    expect(message).toContain("they DISAGREE: the log shows a suspend the clock did not see");
+    expect(caveats).toContain("run-host-suspended");
+  });
+
+  test("a clean log: one run-suspend-log warning, no caveat", async () => {
+    const now = Date.now();
+    process.env[SLEEP_LOG_ENV] = await logFile([JSON.stringify({ alive: isoSec(now - 60_000) })]);
+    const { events, caveats } = await session();
+    const w = suspendWarnings(events);
+    expect(w.map((e) => (e.type === "warning" ? e.code : ""))).toEqual([SUSPEND_LOG_CODE]);
+    expect(w[0]?.type === "warning" ? w[0].message : "").toContain("suspend log: clean");
+    expect(caveats).not.toContain("run-host-suspended");
+  });
+
+  test("a malformed log is said, never thrown: the run still ends with its report", async () => {
+    process.env[SLEEP_LOG_ENV] = await logFile(["not json"]);
+    const { events, caveats } = await session();
+    const w = suspendWarnings(events);
+    expect(w).toHaveLength(1);
+    expect(w[0]?.type === "warning" ? w[0].message : "").toContain("suspend log: UNREADABLE");
+    expect(caveats).not.toContain("run-host-suspended");
+  });
+});

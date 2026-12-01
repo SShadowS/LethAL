@@ -46,7 +46,7 @@ test("every reach state has an interpretation (GH-24 added reached-unnoticed)", 
 });
 
 test("every caveat has an interpretation", () => {
-  expect(Object.keys(CAVEAT_INTERPRETATIONS).length).toBe(46); // PR-537: + shaped-recheck-kills; PR-538: + alone-recheck-verdicts
+  expect(Object.keys(CAVEAT_INTERPRETATIONS).length).toBe(47); // PR-537: + shaped-recheck-kills; PR-538: + alone-recheck-verdicts; PR-584: + run-host-suspended
 });
 
 test("R-236c: baseline-red names the refused, not-run case", () => {

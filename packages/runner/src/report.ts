@@ -340,6 +340,7 @@ export type Caveat =
   | "tests-compiled-out"
   | "test-symbols-unverified"
   | "project-symlink-skipped"
+  | "run-host-suspended"
   | "baseline-test-stopped"
   | "al-runner-v3-serve-default-fallback"
   | "al-runner-v3-serve-default-fallback-warmup"
@@ -773,6 +774,17 @@ export const CAVEAT_INTERPRETATIONS: Record<Caveat, Interpretation> = {
     entailedNegative:
       "Does not mean the target or test project holds a link: those refuse by name instead.",
     basis: "R631",
+  },
+  "run-host-suspended": {
+    meaning:
+      "The host's suspend log (`/coord/host/sleep.jsonl`, written by the server1 sleep hook) shows that the machine " +
+      "suspended while this run was going. The `run-host-suspended` warning names each suspend and its length. By the " +
+      "owner's rule (2026-12-01) every timed reading of this run is VOID: its wall time, per-mutant and per-phase " +
+      "figures, and any speed comparison made from it. Re-run it before quoting a time.",
+    entailedNegative:
+      "Does not mean any verdict is wrong: LethAL's deadlines are monotonic, so a sleep cannot turn a pass into a " +
+      "timeout (PR-264). Does not mean the run was cut short.",
+    basis: "R1154",
   },
   "baseline-test-stopped": {
     meaning:
@@ -3909,6 +3921,9 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
   // R631 - see CAVEAT_INTERPRETATIONS["project-symlink-skipped"]. From the warning itself: no field.
   if (events.some((e) => e.type === "warning" && e.code === "project-symlink-skipped"))
     caveats.push("project-symlink-skipped");
+  // PR-584 - see CAVEAT_INTERPRETATIONS["run-host-suspended"]. From the warning itself: no field.
+  if (events.some((e) => e.type === "warning" && e.code === "run-host-suspended"))
+    caveats.push("run-host-suspended");
   // PR-472 - see CAVEAT_INTERPRETATIONS["kill-ledger-off"]. From the warning itself: no field.
   if (events.some((e) => e.type === "warning" && e.code === "kill-ledger-off"))
     caveats.push("kill-ledger-off");

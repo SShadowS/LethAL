@@ -57,6 +57,8 @@ process.env.LETHAL_TEST_FAKE_HOME = fake;
 // R952: the heavy-slot memory rule reads this folder, not /sys/fs/cgroup. A folder that does not
 // exist reads as "no cgroup": the rule is off unless a test writes its own readings and points here.
 process.env.LETHAL_HEAVY_CGROUP_DIR = join(fake, "no-cgroup");
+// PR-584: tests never read the host's suspend log under /coord; a missing file reads as "no log on this host".
+process.env.LETHAL_SLEEP_LOG = join(fake, "no-sleep-log.jsonl");
 process.env.USERPROFILE = fake;
 process.env.HOME = fake;
 

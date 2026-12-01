@@ -86,6 +86,7 @@
               "tests-compiled-out",
               "test-symbols-unverified",
               "project-symlink-skipped",
+              "run-host-suspended",
               "baseline-test-stopped",
               "al-runner-v3-serve-default-fallback",
               "al-runner-v3-serve-default-fallback-warmup",

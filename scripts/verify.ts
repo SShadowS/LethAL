@@ -91,6 +91,11 @@ import {
 } from "node:fs";
 import { availableParallelism, tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
+import {
+  type SleepVerdict,
+  describeSleepVerdict,
+  readSleepVerdict,
+} from "../packages/runner/src/sleep-log.ts";
 
 const REPO_ROOT = join(import.meta.dir, "..");
 
@@ -1326,6 +1331,12 @@ export async function testStep(
   summary: TestSummary | null;
   /** R1286: set when timed-out files were rerun once alone; the receipt says so. */
   rerun?: TimeoutRerun;
+  /**
+   * PR-584: true when the run failed and EVERY failure was on time (tests that timed out, or the watchdog stopping a
+   * file or the run), and nothing else failed (no assertion, file-set gap or snapshot change). Only such a failure can
+   * be VOID when it overlapped a server1 suspend.
+   */
+  onTimeOnly: boolean;
 }> {
   const lines: string[] = [];
   const optOut = io.env[ALLOW_SNAPSHOT_CREATE] === "1";
@@ -1345,6 +1356,9 @@ export async function testStep(
   const scope = scopeOf(plan);
   let code = 0;
   let rerun: TimeoutRerun | undefined;
+  // PR-584: whether the failures seen so far are all on time; anything else sets it false for good.
+  let timeOnly = true;
+  let timeCause = false;
   if (summary === null) {
     lines.push(
       `test (${scope}): FAIL, no pass/fail summary in output (exit ${t.code}), log ${io.log(t.output)}`,
@@ -1373,6 +1387,16 @@ export async function testStep(
         `  ... error text shown for the first ${DETAIL_CAP} of ${summary.failing.length} failing tests; the log has the rest`,
       );
     if (!ok) code = 1;
+    if (scan.timedOut.length > 0) timeCause = true;
+    // A failing test that did not time out, or failures the timeout lines do not account for, is not on time.
+    if (
+      summary.failing.length > 0 &&
+      (summary.fail !== scan.timedOut.length ||
+        summary.failing.length !== summary.fail ||
+        /^\s*\d+ errors?$/m.test(t.output) ||
+        /Unhandled error/.test(t.output))
+    )
+      timeOnly = false;
     // R726b: one line naming every timed-out test, so the CI console shows them without the log.
     if (scan.timedOut.length > 0)
       lines.push(`timed out (${scan.timedOut.length}): ${scan.timedOut.join("; ")}`);
@@ -1407,6 +1431,16 @@ export async function testStep(
           rWatchdogClean;
         const seconds = ranSeconds(r.output);
         per.push({ file: f, passed, ...(seconds !== undefined ? { seconds } : {}) });
+        // PR-584: a rerun that failed on anything but time (an assertion, no summary, another file) is a real failure.
+        if (!passed) {
+          const rScan = scanFailures(r.output);
+          const rOnlyTimeouts =
+            rs !== null &&
+            rs.failing.length > 0 &&
+            rs.fail === rScan.timedOut.length &&
+            rs.failing.length === rs.fail;
+          if (!(rOnlyTimeouts || !rWatchdogClean)) timeOnly = false;
+        }
         const rCounts = rs === null ? "no summary" : `${rs.pass} pass / ${rs.fail} fail`;
         lines.push(
           `  rerun: ${f}: ${passed ? "PASS" : "FAIL"} (${rCounts}) in ${seconds === undefined ? "?" : `${seconds.toFixed(2)} s`}${passed ? "" : `, log ${io.log(r.output)}`}`,
@@ -1425,6 +1459,7 @@ export async function testStep(
       if (gap.length > 0) {
         lines.push(...gap);
         code = 1;
+        timeOnly = false;
       } else {
         lines.push(`file-set check: ok, bun ran all ${summary.files} discovered test files`);
       }
@@ -1441,6 +1476,7 @@ export async function testStep(
     if (t.watchdog.fails.length > 0) {
       lines.push(...t.watchdog.fails);
       code = 1;
+      timeCause = true;
     } else {
       lines.push(`watchdog: ok, no test file ran over ${t.watchdog.limitS} s`);
     }
@@ -1454,8 +1490,17 @@ export async function testStep(
       "  or add a snapshot on purpose with `bun test --update-snapshots <file>`.",
     );
     code = 1;
+    timeOnly = false;
   }
-  return { code, lines, summary, ...(rerun !== undefined ? { rerun } : {}) };
+  // A missing summary is on time only when the watchdog stopped the run (it then never printed one).
+  if (summary === null && !timeCause) timeOnly = false;
+  return {
+    code,
+    lines,
+    summary,
+    ...(rerun !== undefined ? { rerun } : {}),
+    onTimeOnly: code !== 0 && timeCause && timeOnly,
+  };
 }
 
 /** The first line: what this run is. Only mode `full` says FULL. */
@@ -1475,6 +1520,8 @@ export function receipt(
   seconds: number,
   /** R1286: the timeout rerun, when one ran. A pass through it is never shown as a clean first run. */
   rerun?: TimeoutRerun,
+  /** PR-584: set when a failure on time overlapped a logged server1 suspend, or a window the log cannot vouch for: VOID, not FAIL. */
+  voidBy?: string,
 ): string {
   const perFile = (rerun?.files ?? [])
     .map(
@@ -1491,6 +1538,9 @@ export function receipt(
       ? "no test summary"
       : `${summary.pass} pass / ${summary.skip} skip / ${summary.fail} fail${rerunText}`;
   const tail = `${guardOff ? " (snapshot guard OFF)" : ""} [${seconds.toFixed(1)} s]`;
+  // PR-584 (owner rule 2026-12-01): a run that failed on time across a server1 suspend is VOID: re-run it, never score it.
+  if (voidBy !== undefined)
+    return `VERIFY ${mode.kind === "full" ? "FULL" : "PARTIAL"}: VOID, re-run it (${counts}; failed on time, and ${voidBy})${tail}`;
   if (mode.kind === "full") return `VERIFY FULL: ${ok ? "PASS" : "FAIL"} (${counts})${tail}`;
   return `VERIFY PARTIAL: ${ok ? `PASS, exit ${PARTIAL_PASS_EXIT}` : "FAIL"} (${counts})${tail} -- run \`bun scripts/verify.ts\` with no arguments before submit`;
 }
@@ -1506,6 +1556,9 @@ export function exitCode(mode: VerifyMode, code: number): number {
   return code === 0 && mode.kind !== "full" ? PARTIAL_PASS_EXIT : code;
 }
 
+/** PR-584: a VOID run exits 5: never 0 (nothing may push on it), and never 1 (it is not a failure to fix). */
+export const VOID_EXIT = 5;
+
 export interface VerifyIo extends TestStepIo {
   packages: readonly string[];
   cores: number;
@@ -1520,6 +1573,11 @@ export interface VerifyIo extends TestStepIo {
   readonly pressure?: () => string;
   /** R616b: the slot lock; none, no slot (the receipt says so). */
   readonly slot?: SlotIo;
+  /**
+   * PR-584: the server1 suspend log's verdict for a wall-clock window (`readSleepVerdict`); none, no suspend-log line
+   * and never VOID. `undefined` from it means there is no log on this host.
+   */
+  readonly sleepVerdict?: (startMs: number, endMs: number) => SleepVerdict | undefined;
 }
 
 /** The whole run. Prints each line as it goes and returns them all, plus the exit code. */
@@ -1653,6 +1711,32 @@ export async function runVerify(
     slot?.release();
   }
   for (const l of step.lines) say(l);
+  // PR-584: read the suspend log for this run's window; a failure on time across a logged suspend is VOID.
+  if (io.sleepVerdict !== undefined) {
+    let verdict: SleepVerdict | undefined;
+    try {
+      verdict = io.sleepVerdict(t0, io.now());
+      say(describeSleepVerdict(verdict));
+    } catch (e) {
+      // A malformed log is said loudly; it never turns a failure into VOID nor a pass into a failure.
+      say(`suspend log: UNREADABLE (${e instanceof Error ? e.message : String(e)})`);
+    }
+    // "unknown" voids too (kraken, q-20261201T221333): a window the log cannot vouch for is never scored as clean.
+    if (
+      step.code !== 0 &&
+      step.onTimeOnly &&
+      verdict !== undefined &&
+      verdict.verdict !== "clean"
+    ) {
+      ledgerEnd(false, step.summary);
+      const by =
+        verdict.verdict === "suspended"
+          ? `server1 suspended during it: ${verdict.overlaps.map((o) => `${o.kind} ${o.suspended} to ${o.resumed}`).join("; ")}`
+          : `the suspend log cannot vouch for it: ${verdict.why}`;
+      say(receipt(mode, false, step.summary, guardOff, (io.now() - t0) / 1000, step.rerun, by));
+      return { code: VOID_EXIT, lines };
+    }
+  }
   return done(step.code, step.summary, step.rerun);
 }
 
@@ -1709,6 +1793,8 @@ async function main(argv: readonly string[]): Promise<number> {
         alive: pidAlive,
       },
       pressure: () => pressureText((p) => readFileSync(p, "utf8")),
+      // PR-584: the server1 suspend log (LETHAL_SLEEP_LOG, default /coord/host/sleep.jsonl).
+      sleepVerdict: (startMs, endMs) => readSleepVerdict(startMs, endMs),
       slot: {
         path: slotPath(process.env[LEDGER_ENV] || LEDGER_PATH),
         pid: process.pid,
