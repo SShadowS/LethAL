@@ -182,8 +182,8 @@ const textAt = (line: number) => (compiledLines[line - 1] ?? "").trim();
 const of = (reachSrc: string) => rows.filter((r) => r.reachSrc === reachSrc);
 
 describe("PR-586: bcReachLine", () => {
-  // Operators aim at statements INSIDE case/for/foreach/asserterror, not at those statements, so those kinds carry
-  // no reach site here; the measured kinds that do are checked below.
+  // Operators aim at statements INSIDE case/for/asserterror, not at those statements, so those kinds carry no reach
+  // site here (foreach does, as a block's first statement in ForeachFirst); the kinds that do are checked below.
   const MEASURED = [
     "I := I + 1;",
     "if I > 1 then",

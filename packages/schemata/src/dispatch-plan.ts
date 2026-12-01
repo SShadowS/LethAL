@@ -212,7 +212,8 @@ export interface ReachSite {
  * line when they run (every warm-reaching test hit it cold): an assignment (also over several lines), `if` (then, else,
  * block, `else if` chains, a condition over several lines), `case`, `while`, `for` (PR-578's probe). PR-588 adds, from
  * PR-587's probe on bc2 (/coord/handoff/PR-587/run-bc2*\/analysis.txt; R1290): a call as a statement, plain or method
- * (`call_expression`, M0096-M0097, M0099-M0101, M0110-M0112), `foreach` (M0122; M0178 with an empty list) and `exit`
+ * (`call_expression`, M0096-M0097, M0099-M0101, M0110-M0112), `foreach` (M0122; run-bc2-v3's M0178, with an empty
+ * list: its number names another mutant in run-bc2) and `exit`
  * (M0092, M0098, M0104, M0115, M0138, M0145, M0146). Any other kind is undecided (`with`, `asserterror`, anything
  * unprobed): never "trust reachLine" for a kind nobody measured (P1 lost 11 mutants that way).
  */

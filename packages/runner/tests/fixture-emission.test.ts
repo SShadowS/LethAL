@@ -128,7 +128,7 @@ import { removeScratchDir } from "./helpers/scratch";
  * TwoObjects 18e5d2d5).
  */
 // PR-586 (R1290): manifests gained `bcReachLine` (a number, or null where the rule's node kind is off the measured
-// list: `call_expression` and `foreach_statement` are not on it); re-pinned (was e4e6ba1e, 55878a20, ec34067f,
+// list; at PR-586 `call_expression` and `foreach_statement` were off it, PR-588 put them on); re-pinned (was e4e6ba1e, 55878a20, ec34067f,
 // 579cc93a, 3852938b for sandbox-app, -data, -hang, -harden, -coverage-probe: master's pins). Each old pin is the new
 // manifest with `bcReachLine` removed.
 // PR-588: call/foreach/exit joined the measured list (was d77ea7c1, 871d690a, bd7e6aa4, 70acb4f1, e0d17498, the
