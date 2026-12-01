@@ -147,6 +147,7 @@ count must equal the number of sites it claims. An unclaimed site, or a count th
 | packages/runner/src/orchestrator.ts | if (kind !== "al-runner-v3") return undefined; | 1 | same-as-bcdev | no runner build on a client run |
 | packages/runner/src/orchestrator.ts | cfg.tierSlowdownStop === true && !isBcdev(caps.kind) | 1 | refuse:tier-slowdown-flag-backend | --tier-slowdown-stop is refused on a client run (TierSlowdownFlagBackendError; PR-466, merged in) |
 | packages/runner/src/orchestrator.ts | const slowdownMonitor: TierSlowdownMonitor | 1 | off | the tier-slowdown monitor watches headless bcdev runs; a client run builds none (PR-466, merged in) |
+| packages/runner/src/orchestrator.ts | if (!isBcdev(caps.kind)) { | 1 | refuse:bcdev-warm-up | --bcdev-warm-up is headless bcdev only; a client run (and al-runner-v3) is refused by name (PR-583) |
 | packages/runner/src/orchestrator.ts | isBcdev(caps.kind) | 2 | off | the --no-kill-ledger and --tier-slowdown-stop fingerprint pairs are bcdev-only; a client run is off by kind |
 | packages/runner/src/cli.ts | import type { BackendKind, BackendStatus | 1 | same-as-bcdev | import |
 | packages/runner/src/cli.ts | function parseBackendKind( | 1 | new-arm | parses the name; the gate is where the backend is built |
