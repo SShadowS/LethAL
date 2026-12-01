@@ -3,6 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { compileSchemataForFile, reachLatchRefusedOwner } from "@lethal/schemata";
+import { SELECTOR_LOCAL_NOTE } from "../../schemata/src/compile-plan";
 import { REACH_LATCH } from "../../schemata/src/reach-latch";
 import { generateMutationSet } from "../src/orchestrator";
 
@@ -177,6 +178,10 @@ describe("R877: a #if-split trigger preamble", () => {
           // No latch anywhere in the trigger; the plain procedure takes the one latch.
           expect(m.out.split(`var ${REACH_LATCH}: Boolean;`).length - 1).toBe(1);
           expect(m.out.indexOf(REACH_LATCH)).toBeGreaterThan(m.out.indexOf("procedure Plain"));
+          // PR-576 (R1255): the latch-refused trigger keeps the object's one global selector, and no routine
+          // (the plain procedure included) declares a local.
+          expect(m.out.split('MutationSelector: Codeunit "Mutation Selector";').length - 1).toBe(1);
+          expect(m.out).not.toContain(SELECTOR_LOCAL_NOTE);
         }
       }
     });

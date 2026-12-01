@@ -4,8 +4,8 @@ import { join, relative, resolve } from "node:path";
 import ts from "@typescript/typescript6";
 
 /**
- * R-307 O2, source scan part 1. Every `FileRefusedError` is built at one of thirteen named sites
- * (R470 added `compile.selector-name`), and
+ * R-307 O2, source scan part 1. Every `FileRefusedError` is built at one of fourteen named sites
+ * (R470 added `compile.selector-name`, PR-576 `compile.selector-owner`), and
  * each construction says which one in a literal `site:` property, so a refusal can be traced to
  * the code that raised it and the PLAN/EMIT split can show no site moved or vanished. Parsed with
  * the TypeScript compiler, so a comment or a string cannot hit.
@@ -13,9 +13,10 @@ import ts from "@typescript/typescript6";
 
 const REPO = resolve(import.meta.dir, "../../..");
 
-/** The thirteen sites, in the order the scan meets them (file path, then source order). */
+/** The fourteen sites, in the order the scan meets them (file path, then source order). */
 const PINNED_SITES = [
   "rewrite.overlap",
+  "compile.selector-owner",
   "compile.latch-owner",
   "compile.latch-preamble-anchor",
   "compile.latch-split-var-anchor",
@@ -104,7 +105,7 @@ describe("R-307 O2: every FileRefusedError names its site", () => {
     expect(missing).toEqual([]);
   });
 
-  test("the site ids are exactly the thirteen pinned ones, each once", () => {
+  test("the site ids are exactly the fourteen pinned ones, each once", () => {
     expect(result.constructions.map((c) => c.site)).toEqual(PINNED_SITES);
   });
 

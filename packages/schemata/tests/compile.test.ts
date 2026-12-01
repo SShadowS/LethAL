@@ -3525,6 +3525,10 @@ ${PREAMBLE_BODY}`;
       expect(grains).toEqual(["unplaced", "unplaced"]);
       expect(out).not.toContain(REACH_LATCH);
       expect(out).not.toContain("MutationSelector.Reached(");
+      // PR-576 (R1255): a latch-refused shape keeps the one object-level global; no routine declares a local.
+      expect(out).toContain(`        ${LOCAL_SELECTOR_DECL}\n`);
+      expect(out.split(LOCAL_SELECTOR_DECL).length - 1).toBe(1);
+      expect(out).not.toContain(SELECTOR_LOCAL_NOTE);
     });
   }
 

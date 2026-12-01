@@ -312,20 +312,9 @@ function injectReachLatches(
   // not compile, R303). No newline, so no LINE moves.
   for (const { owner, begin, latch: wantLatch, selector: wantSelector, comps } of owners.values()) {
     const latch = wantLatch ? latchNameFor(owner) : undefined;
-    let selector: string | undefined;
-    if (wantSelector) {
-      const name = selectorLocalNameFor(owner);
-      if (name === null) {
-        throw new FileRefusedError(
-          `compileSchemataForFile: cannot instrument ${filePath} — its reportextension has no numeric object id to name the selector var after (R470).`,
-          {
-            site: "compile.selector-name",
-            ...refusal(filePath, "no-header", owner, enclosingObjectDeclaration(owner)),
-          },
-        );
-      }
-      selector = name;
-    }
+    // `null` (a reportextension with no numeric id): `injectSelectorVarIntoObject` refuses the file by name (R470's
+    // `compile.selector-name`) for every guarded object, so no guard ships calling an undeclared name.
+    const selector = wantSelector ? (selectorLocalNameFor(owner) ?? undefined) : undefined;
     for (const c of comps) {
       if (latch !== undefined) latches.set(c, latch);
       if (selector !== undefined) selectors.set(c, selector);
