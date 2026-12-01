@@ -30,7 +30,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 Priority is deliberately not a column: the `order` field sets the ordering inside each section, and
 that ordering is the priority.
 
-**81 of 1244 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
+**82 of 1245 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
 
 ---
 
@@ -429,7 +429,7 @@ that ordering is the priority.
 - **R1273** · bcdev's RunMutantMany shares session state across the methods of one op: a test that passes alone fails when batched (111 of 111 batched runs fail, 4 of 4 alone pass); LethAL catches it as unstable or warm-incomplete, so no verdict is wrong, but on one DO E-Docs half it cost 50 mutants through one test · [R1273.md](docs/roadmap/R1273.md) · done (7262914b6) — PR-538: a batch-only failure (the killer fails unmutated in the warm replay) is re-run…
 - **R1278** · Every --resume across a lost-database restart re-runs ALL prior error verdicts in full; when they come from one order-dependent test (`unstable`), each resume re-pays hours to reproduce the same errors, and short restart cycles make no progress · [R1278.md](docs/roadmap/R1278.md) · done (5c7ffd809): PR-552, a per-batch warm-replay cache keyed by the exact unmutated prefix…
 - **R1280** · A bcdev --resume does not bind the BC build: survivors carried from a segment on an older BC build are reported as this run's, and in a hybrid run the merge labels them with the new segment's proven configuration · [R1280.md](docs/roadmap/R1280.md) · done (0bfc4e6d1)
-- **R1281** · History lending (--skip-known-survivors) is not bound to the BC build or the server generation: survivors measured on one build are skipped as known survivors on another · [R1281.md](docs/roadmap/R1281.md) · open, filed 2026-12-01 (lethal-code, PR-559 build review S2): not built; out of PR-559's scope…
+- **R1281** · History lending (--skip-known-survivors) is not bound to the BC build or the server generation: survivors measured on one build are skipped as known survivors on another · [R1281.md](docs/roadmap/R1281.md) · open, building in PR-561 (pre-commitment docs/superpowers/specs/2026-12-01-pr561-history-binds-bc-build.md)
 
 ## Product gaps a real project hits
 
@@ -1289,6 +1289,7 @@ that ordering is the priority.
 - **R1276** · The daemon-churn guard's unit: one mutant's refusals can stop a whole session (ServiceDeclaration: one mutant closed the daemon 50 times in a row, then about 345 mutants went unscored); proposed: a per-mutant cap of 9 refusal closes beside the unchanged session guard · [R1276.md](docs/roadmap/R1276.md) · done (d482c0697, PR-545) — a per-mutant cap of 9 LIVE refusal closes; a capped finish does not reset the…
 - **R1277** · DO's refusal families by coverage cost (c6): of the top 6, five are still refused on main-652f16918 (#8592's new key shape, #8254, #8219, #8486, #8213) and #8172's shape now runs; BC 28.4 answers every refused shape, so all five went to al-runner as data and nothing needed a new issue · [R1277.md](docs/roadmap/R1277.md) · open — measured 2026-11-30 (PR-547); c7's ranking added (main-652f16918): the same top 6 in the same order…
 - **R1279** · A hybrid run (al-runner-v3's verdict where a gate trusts it, BC for the rest) could turn DO's hours of BC into minutes once upstream #8002 is fixed: built (PR-556), not yet usable (no proven configuration) · [R1279.md](docs/roadmap/R1279.md) · open — BUILT behind --hybrid-from / lethal hybrid-merge (PR-556, af0f69438): opt-in, NON-AUTHORITATIVE, the…
+- **R1282** · What stands between al-runner's verdicts and BC's on DO (PR-551): over 6,953 joined mutants, v3 current misses 781 BC kills (777 of them #8002) and adds 117 (112 are tests BC's headless session cannot pass); a safe trust rule saves about 0.5% of BC's time today and would cover 94% of mutants once #8002, and on Queue #7854's system-table permission denial, are fixed · [R1282.md](docs/roadmap/R1282.md) · open — measured 2026-12-01 (PR-551); trigger: #8002's fix upstream…
 
 ---
 
