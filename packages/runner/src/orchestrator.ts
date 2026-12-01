@@ -6905,7 +6905,7 @@ async function dispatchUnmutated(
       quarantineStore,
       resourceKey,
       nowIso,
-      detail: `baseline test in-flight-unknown running ${ref.method}: ${v.failureMessage ?? "no failure message"}${tombstoneSentence(v.stopState)}`,
+      detail: `${record ? "baseline test" : "--bcdev-warm-up test (not counted)"} in-flight-unknown running ${ref.method}: ${v.failureMessage ?? "no failure message"}${tombstoneSentence(v.stopState)}`,
     });
     return { verdict: v, stop: true };
   }
@@ -7392,6 +7392,8 @@ async function scoreBatch(scope: BatchScope, input: ScoreBatchInput): Promise<Sc
         durationMs: wv.durationMs,
         ...(wv.failureMessage !== undefined ? { failureMessage: wv.failureMessage } : {}),
         ...(wStop ? { stopped: true as const } : {}),
+        // Review SHOULD 4: OUR stop ended it on the server (R658's stopState); a reader can tell it from BC's own end.
+        ...(wv.stopState !== undefined ? { stoppedByUs: true as const } : {}),
       });
       warmUpStopped = wStop;
     }
@@ -8852,7 +8854,7 @@ async function runSessionBody(
   // serve), with the same name matching; refused by name before the lease. Not part of `tests` or the fingerprint.
   let warmUpRef: TestMethodRef | undefined;
   if (cfg.bcdevWarmUp !== undefined) {
-    if (!isBcServer(caps.kind) || isBcdevClient(caps.kind)) {
+    if (!isBcdev(caps.kind)) {
       throw new Error(
         `--bcdev-warm-up is for the bcdev backend (not client mode); this run's backend is ${caps.kind}. Refusing rather than ignoring it.`,
       );
@@ -8866,6 +8868,13 @@ async function runSessionBody(
     if (scanTestPageModel(testModel, [w]).size > 0) {
       throw new Error(
         `--bcdev-warm-up names ${qualifiedTestName(w)}, which may open a TestPage; the fenced session never sends such a test (R-236c). Name another test.`,
+      );
+    }
+    // PR-583 review BLOCK 1: a BC run leaves Company-writing tests out by default (PR-212, R1113: one left a tier
+    // answering 401 to every call); the warm-up runs before every baseline, so it may not bring one back silently.
+    if (companyWriteMethods(testModel, [w]).length > 0 && cfg.keepCompanyTests !== true) {
+      throw new Error(
+        `--bcdev-warm-up names ${qualifiedTestName(w)}, which writes the Company table; a BC run leaves such tests out by default (R1113). Name another test, or pass --keep-company-tests.`,
       );
     }
     warmUpRef = w;

@@ -62,6 +62,30 @@ const PAGE_TESTS_AL = `codeunit 79101 "Page Tests"
     end;
 }
 `;
+/** Review BLOCK 1: a test that writes the Company table (PR-212's companyWriteMethods finds it). */
+const COMPANY_TESTS_AL = `codeunit 79102 "Company Tests"
+{
+    Subtype = Test;
+
+    [Test]
+    procedure MakesCompany()
+    var
+        C: Record Company;
+    begin
+        C.Name := 'X';
+        C.Insert();
+    end;
+}
+`;
+/** Review SHOULD 3: a second target file, so a small guard budget gives two batches. */
+const SECOND_TARGET_AL = `codeunit 79001 "Sandbox Second"
+{
+    procedure IsUnder(Amount: Decimal; Budget: Decimal): Boolean
+    begin
+        exit(Amount < Budget);
+    end;
+}
+`;
 const APP_JSON = JSON.stringify({
   id: "6d0f4a2e-1c3b-4a8d-9f10-2b7c5e4d3a93",
   name: "Sandbox PR583 Fixture",
@@ -77,7 +101,7 @@ const TEST_APP_JSON = JSON.stringify({
 });
 
 type Answer = Pick<TestVerdict, "outcome" | "durationMs"> &
-  Partial<Pick<TestVerdict, "failureMessage" | "operation">>;
+  Partial<Pick<TestVerdict, "failureMessage" | "operation" | "stopState">>;
 
 /** bcdev shape. `Killer` fails under any mutant. `warmAnswer` scripts the FIRST unmutated call of `Warm`. */
 class Stub implements ExecutionBackend {
@@ -92,6 +116,8 @@ class Stub implements ExecutionBackend {
     private readonly warmAnswer?: Answer,
     /** Run 1 of the resume case: the second mutant call goes in-flight-unknown (the run quarantines unfinished). */
     private readonly strandSecondMutant = false,
+    /** Called on every deploy (the time-budget case spends the budget there). */
+    private readonly onDeploy: () => void = () => {},
   ) {
     if (kind === "bcdev") Object.assign(this, servesTestApp());
   }
@@ -112,6 +138,7 @@ class Stub implements ExecutionBackend {
   }
   async deploy(): Promise<null> {
     this.deploys += 1;
+    this.onDeploy();
     return null;
   }
   async compileCheck(): Promise<void> {}
@@ -158,13 +185,17 @@ afterEach(() => {
   removeScratchDirs(roots.splice(0));
 });
 
-async function project(withPageTest = false) {
+async function project(withPageTest = false, more: { company?: true; second?: true } = {}) {
   const root = mkdtempSync(join(tmpdir(), "lethal-pr583-"));
   roots.push(root);
   await Bun.write(join(root, "app", "SandboxLogic.Codeunit.al"), TARGET_AL);
+  if (more.second === true)
+    await Bun.write(join(root, "app", "SandboxSecond.Codeunit.al"), SECOND_TARGET_AL);
   await Bun.write(join(root, "app", "app.json"), APP_JSON);
   await Bun.write(join(root, "tests", "WarmTests.Codeunit.al"), TESTS_AL);
   if (withPageTest) await Bun.write(join(root, "tests", "PageTests.Codeunit.al"), PAGE_TESTS_AL);
+  if (more.company === true)
+    await Bun.write(join(root, "tests", "CompanyTests.Codeunit.al"), COMPANY_TESTS_AL);
   await Bun.write(join(root, "tests", "app.json"), TEST_APP_JSON);
   return root;
 }
@@ -311,7 +342,94 @@ describe("PR-583: the warm-up runs once per live baseline, before its first test
   });
 });
 
+describe("PR-583 review fixes: lease loss, our stop, every batch, the time budget", () => {
+  // The stub holds no lease, so the lease classification refuses loudly (as for a baseline test). That pins the
+  // direction: the warm-up's lease answer is classified and stops everything, never logged and ignored.
+  test("a lease-lost warm-up is classified like a baseline test's: the session stops, nothing else is sent", async () => {
+    const root = await project();
+    const backend = new Stub("bcdev", { outcome: "error", durationMs: 5, operation: "lease-lost" });
+    const store = new ResultsStore(":memory:");
+    await expect(session(root, store, backend, { bcdevWarmUp: "Warm Tests.Warm" })).rejects.toThrow(
+      /answered lease-lost/,
+    );
+    expect(backend.calls).toEqual([{ active: null, method: "Warm" }]);
+    expect(baselineRows(store, "Killer") + baselineRows(store, "Other")).toBe(0);
+  });
+
+  test("a warm-up our stop ended is listed as stoppedByUs, and the counted baseline still runs", async () => {
+    const root = await project();
+    const control = await session(root, new ResultsStore(":memory:"), new Stub("bcdev"));
+    const r = await session(
+      root,
+      new ResultsStore(":memory:"),
+      new Stub("bcdev", { outcome: "timeout", durationMs: 120_000, stopState: "confirmed" }),
+      { bcdevWarmUp: "Warm Tests.Warm" },
+    );
+    expect(r.baselineWarmUps?.[0]?.stoppedByUs).toBe(true);
+    expect(r.validity.caveats).not.toContain("baseline-test-stopped");
+    expect(verdicts(r)).toEqual(verdicts(control));
+  });
+
+  test("every batch gets its own warm-up, before its own first baseline test", async () => {
+    const root = await project(false, { second: true });
+    const backend = new Stub("bcdev");
+    const events: RunEvent[] = [];
+    const r = await session(
+      root,
+      new ResultsStore(":memory:"),
+      backend,
+      { bcdevWarmUp: "Warm Tests.Warm", maxGuardsPerBatch: 1 },
+      events,
+    );
+    const batches = events.filter((e) => e.type === "baseline-batch-finished").length;
+    expect(batches).toBeGreaterThan(1);
+    expect(r.baselineWarmUps?.map((w) => w.batchIndex)).toEqual([...Array(batches).keys()]);
+    // Each batch's first unmutated call is the warm-up.
+    const firsts = events
+      .filter((e) => e.type === "baseline-warm-up")
+      .map((e) => (e.type === "baseline-warm-up" ? e.test : ""));
+    expect(firsts.every((t) => t === "Warm Tests.Warm")).toBe(true);
+    expect(backend.calls.filter((c) => c.active === null && c.method === "Warm")).toHaveLength(
+      2 * batches,
+    );
+  });
+
+  test("a spent --time-budget sends no warm-up", async () => {
+    const root = await project();
+    let now = 0;
+    const backend = new Stub("bcdev", undefined, false, () => {
+      now += 5_000;
+    });
+    const events: RunEvent[] = [];
+    await session(
+      root,
+      new ResultsStore(":memory:"),
+      backend,
+      { bcdevWarmUp: "Warm Tests.Warm", timeBudgetSeconds: 1, clockMs: () => now },
+      events,
+    );
+    expect(events.some((e) => e.type === "baseline-warm-up")).toBe(false);
+    expect(backend.calls.filter((c) => c.method === "Warm")).toEqual([]);
+  });
+});
+
 describe("PR-583: refusals", () => {
+  test("a Company-writing test is refused as the warm-up unless --keep-company-tests", async () => {
+    const root = await project(false, { company: true });
+    const backend = new Stub("bcdev");
+    await expect(
+      session(root, new ResultsStore(":memory:"), backend, {
+        bcdevWarmUp: "Company Tests.MakesCompany",
+      }),
+    ).rejects.toThrow(/writes the Company table/);
+    expect(backend.deploys).toBe(0);
+    const r = await session(root, new ResultsStore(":memory:"), new Stub("bcdev"), {
+      bcdevWarmUp: "Company Tests.MakesCompany",
+      keepCompanyTests: true,
+    });
+    expect(r.baselineWarmUps?.[0]?.test).toBe("Company Tests.MakesCompany");
+  });
+
   test("a name matching no test is refused before any deploy", async () => {
     const root = await project();
     const backend = new Stub("bcdev");

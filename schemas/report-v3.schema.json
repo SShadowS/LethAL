@@ -1859,6 +1859,9 @@
           },
           "stopped": {
             "const": true
+          },
+          "stoppedByUs": {
+            "const": true
           }
         }
       }

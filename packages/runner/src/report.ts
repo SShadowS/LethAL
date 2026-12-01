@@ -391,6 +391,8 @@ export interface BaselineWarmUpRecord {
   readonly failureMessage?: string;
   /** Its answer was a lease loss or in-flight-unknown, which stopped the session as a baseline test's would. */
   readonly stopped?: true;
+  /** LethAL's own stop ended it on the server (R658's `stopState`), before the counted baseline began. */
+  readonly stoppedByUs?: true;
 }
 
 /**

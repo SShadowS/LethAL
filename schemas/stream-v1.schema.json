@@ -1316,6 +1316,9 @@
         "stopped": {
           "const": true
         },
+        "stoppedByUs": {
+          "const": true
+        },
         "seq": {
           "type": "number"
         },

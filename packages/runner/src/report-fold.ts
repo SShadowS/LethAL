@@ -812,6 +812,7 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
           durationMs: e.durationMs,
           ...(e.failureMessage !== undefined ? { failureMessage: e.failureMessage } : {}),
           ...(e.stopped === true ? { stopped: true as const } : {}),
+          ...(e.stoppedByUs === true ? { stoppedByUs: true as const } : {}),
         });
         break;
       case "phase-entered":

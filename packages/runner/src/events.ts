@@ -430,6 +430,8 @@ export type RunEventInput =
       readonly durationMs: number;
       readonly failureMessage?: string;
       readonly stopped?: true;
+      /** LethAL's own stop ended it on the server (the verdict carried a `stopState`, R658). */
+      readonly stoppedByUs?: true;
     }
   | {
       /**
