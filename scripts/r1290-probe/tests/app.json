@@ -1,0 +1,30 @@
+{
+  "id": "8d4e2b17-5c3a-4f61-b8e9-7a0c3d6f1e52",
+  "name": "LethAL R1290 Probe Tests",
+  "publisher": "LethAL",
+  "version": "1.0.0.1",
+  "brief": "R1290 probe tests: one test per statement kind and variant.",
+  "description": "Invented AL. Asserts via Error(); no Library Assert dependency. Not for production use.",
+  "privacyStatement": "",
+  "EULA": "",
+  "help": "",
+  "url": "",
+  "logo": "",
+  "dependencies": [
+    {
+      "id": "3f2a9c61-7b1e-4d0a-9c55-12a8e0b4d290",
+      "name": "LethAL R1290 Probe",
+      "publisher": "LethAL",
+      "version": "1.0.0.1"
+    }
+  ],
+  "screenshots": [],
+  "idRanges": [{ "from": 91550, "to": 91599 }],
+  "resourceExposurePolicy": {
+    "allowDebugging": true,
+    "allowDownloadingSource": true,
+    "includeSourceInSymbolFile": true
+  },
+  "runtime": "17.0",
+  "features": []
+}

@@ -3124,6 +3124,46 @@ describe('coverageMode "fenced" (R58)', () => {
     }
   });
 
+  test("PR-578: the declared lines are kept as lineEvidence, sorted and unique, beside the procedure map", async () => {
+    const calls: Array<{ url: string; body: Record<string, unknown> }> = [];
+    const { backend, cleanup } = await fencedBackend(calls, [
+      { objectType: 5, objectId: 79100, lineNo: 5, hits: 2 },
+      { objectType: 5, objectId: 79100, lineNo: 3, hits: 1 },
+      { objectType: 5, objectId: 79100, lineNo: 3, hits: 4 }, // a repeat row of one line
+      { objectType: 5, objectId: 79100, lineNo: 0, hits: 1 }, // object-level: no line
+      { objectType: 5, objectId: 1, hits: 9, lineNo: 40 }, // Base App: not declared
+      { objectType: 1, objectId: 18, hits: 4, lineNo: 100 }, // Table Customer: not declared
+    ]);
+    try {
+      const v = await backend.run(ref, { coverage: "fenced", timeoutMs: 1000 });
+      // The keys `baselineReachOf` builds (`objectKeyOf`), so a later reader needs no translation.
+      expect(v.coverage?.lineEvidence).toEqual({ "codeunit:79100": [3, 5] });
+      // Nothing that reads the map today moves: still procedure grain, the same entries (row order).
+      expect(v.coverage?.granularity).toBe("procedure");
+      expect(v.coverage?.entries).toEqual([
+        { objectType: "Codeunit", objectId: 79100, procedure: "Alpha" },
+        { objectType: "Codeunit", objectId: 79100 },
+      ]);
+    } finally {
+      await cleanup();
+    }
+  });
+
+  test("PR-578: no declared line means no lineEvidence field at all (never an empty record)", async () => {
+    const calls: Array<{ url: string; body: Record<string, unknown> }> = [];
+    const { backend, cleanup } = await fencedBackend(calls, [
+      { objectType: 5, objectId: 79100, lineNo: 0, hits: 1 },
+      { objectType: 5, objectId: 1, hits: 9, lineNo: 40 },
+    ]);
+    try {
+      const v = await backend.run(ref, { coverage: "fenced", timeoutMs: 1000 });
+      expect(v.coverage).toBeDefined();
+      expect(v.coverage !== undefined && "lineEvidence" in v.coverage).toBe(false);
+    } finally {
+      await cleanup();
+    }
+  });
+
   test("a fenced-coverage run with a mutant still pending REFUSES — it would be a mutated baseline", async () => {
     // `runViaTransport` sends `pendingMutantId ?? ""`. A stale id runs the ENTIRE baseline against
     // a mutant: no crash, no error verdict, just a green set measured on mutated code.
@@ -4186,6 +4226,8 @@ describe("fenced coverage: #if-wrapped objects are refused by name (R298)", () =
         { objectType: "Codeunit", objectId: 50107, procedure: "R" },
       ]);
       expect(v.coverage?.namingGaps).toBeUndefined();
+      // PR-578: a refused object's lines are never line evidence either (reach by the back door).
+      expect(v.coverage?.lineEvidence).toEqual({ "codeunit:50107": [3] });
       // A second test in the same session: the refusal is named once per object, not per row
       // and not per test.
       await backend.run(ref, { coverage: "fenced", timeoutMs: 1000 });

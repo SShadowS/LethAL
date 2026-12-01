@@ -774,6 +774,9 @@ CREATE TABLE IF NOT EXISTS installed_bundle_files (
  * ran (PR-387). A row written before the column existed reads NULL and is never reused (`=` never matches NULL), so a
  * snapshot that lacks the flag cannot hide a not-run test from `notRunAtBaseline`. Bump it whenever the payload's rows
  * gain a field a reader depends on. 1 was never written (the rows before this column read NULL), so never reuse 1.
+ * PR-578 added `CoverageMap.lineEvidence` WITHOUT a bump: nothing reads it yet, and a bump would stop every in-flight
+ * resume from reusing its baseline. So its absence must always read as "no line evidence" (undecided reach), never as
+ * "no line was hit"; the first reader that decides anything from it bumps this.
  */
 export const SNAPSHOT_PAYLOAD_FORMAT = 2;
 
