@@ -309,6 +309,13 @@ export interface TestVerdict {
    */
   readonly backendNote?: string;
   /**
+   * PR-570 (R1285): on a `pass` under a mutant, a tagged note (`[v3-refused-reader-before-covering] ...`) when an
+   * earlier test of the same v3 entry, NOT covering this mutant and green at baseline, did not pass under it: state it
+   * left part-way may be what this test passed on. The orchestrator writes it into a SURVIVOR's `failureNote`; it never
+   * moves a verdict. Internal only; absent on every backend but v3.
+   */
+  readonly readerNote?: string;
+  /**
    * R639: on a `runner-refused` row under a mutant, the test whose timeout was the call's first
    * not-run row and came before this one (R978: or whose plain failure was the call's first row that
    * did not pass, before this one). The covering loop may then go on to the next test; a
