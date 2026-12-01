@@ -87,8 +87,12 @@ export function writeSlotClass(
  * about 2.0 GB -> 2, PR-426 (R992's revisit, PR-424: 21 of 124 gate jobs measured above 2, up to 3.06 GiB) -> 3; a
  * module pool build 0.37-0.55 GB -> 1, PR-179: 2.2-3.0 GiB measured -> 3. A job that declares nothing gets its
  * class's default: `other` 8 (a capped serve run), `baseapp` 12.
+ * PR-582 (owner's yes to PR-580, q-20261201T190954-b4af7bd0; data /coord/handoff/PR-580/result.md, heavy-peaks.tsv
+ * 2026-11-14..12-01): serve 8 -> 7 (1,189 jobs declared 8: p95 3.61, max 7.12 GiB, one above 7); build 3 -> 3.5 (18
+ * cargo builds of alrunner-cli measured 3.01-3.18 GiB, none above 3.5). baseline 12 and gate 3 unchanged. The class
+ * defaults above are not presets and stay.
  */
-export const PEAK_GIB = { serve: 8, baseline: 12, gate: 3, build: 3 } as const;
+export const PEAK_GIB = { serve: 7, baseline: 12, gate: 3, build: 3.5 } as const;
 // PR-179 (R992 measurement, 2,060 jobs): a build measured 2.2-3.0 GiB, so it declares 3 (over the
 // small-job allowance's 2 GiB, so it uses the normal checks). A DO single `lethal run` on v3 declares at
 // least 8 GiB and a Base Application Fixed Asset run at least 10 GiB: both went above lower declarations.

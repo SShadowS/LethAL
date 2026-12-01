@@ -3,10 +3,12 @@
 #
 #   scripts/heavy-slot.sh [--wait] [--peak serve|baseline|gate|build|<GiB>] <baseapp|other> <cmd...>
 #
-# R952 (R953) `--peak`: the job's expected memory peak (serve 8, baseline 12, gate 3, build 3 GiB, or
+# R952 (R953) `--peak`: the job's expected memory peak (serve 7, baseline 12, gate 3, build 3.5 GiB, or
 # a number); none = the class default (other 8, baseapp 12). PR-179, from R992's measurement of 2,060
 # jobs: a build uses 2.2-3.0 GiB; a DO single `lethal run` on v3 declares at least 8 GiB, and a Base
-# Application Fixed Asset run at least 10 GiB (both went above lower declarations). It goes into the class file
+# Application Fixed Asset run at least 10 GiB (both went above lower declarations). PR-582 (owner's yes to PR-580;
+# data /coord/handoff/PR-580/result.md): serve 8 -> 7 (1,189 jobs declared 8: max 7.12 GiB, DO single runs up to 6.12),
+# build 3 -> 3.5 (cargo builds measured up to 3.18). It goes into the class file
 # ("<class> <pid> <peak>") and the guard admits the job only when the container's cgroup has room for
 # it: used + peak + reserve and the held slots' peaks + peak + reserve both fit under memory.max
 # (scripts/heavy-slot-class.ts, memoryVerdict). A memory refusal is a guard refusal like any other.
@@ -66,10 +68,10 @@ fi
 peak=""
 if [ "${1:-}" = "--peak" ]; then
   case "${2:-}" in
-  serve) peak=8 ;;
+  serve) peak=7 ;; # PR-582 (PR-580's data, owner's yes): was 8
   baseline) peak=12 ;;
   gate) peak=3 ;; # PR-426 (R992 revisit, PR-424): v3 gates measured up to 3.06 GiB; was 2
-  build) peak=3 ;;
+  build) peak=3.5 ;; # PR-582 (PR-580's data, owner's yes): cargo builds measured up to 3.18 GiB; was 3
   *)
     # a zero peak passes here and is refused by the guard (exit 2, the command never runs)
     if [[ "${2:-}" =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
