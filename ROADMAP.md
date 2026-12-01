@@ -30,7 +30,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 Priority is deliberately not a column: the `order` field sets the ordering inside each section, and
 that ordering is the priority.
 
-**85 of 1255 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
+**86 of 1256 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
 
 ---
 
@@ -1300,6 +1300,7 @@ that ordering is the priority.
 - **R1289** · On BC (bcdev), up to 43% of DO's per-mutant test time goes to covering tests that never reach the mutated statement, but pruning them is not shown safe: the DO test app's SingleInstance codeunits carry state from one test into the next, so dropping a test can change what a kept test sees · [R1289.md](docs/roadmap/R1289.md) · open — measured 2026-12-01 (PR-575, offline); spec revision 2 (PR-577)…
 - **R1291** · 60% of heavy-slot wait time is full DO v3 runs (declared 22-25 GiB) waiting for each other: two cannot overlap in the 32 GiB cgroup, so the cost is scheduling, not presets · [R1291.md](docs/roadmap/R1291.md) · open — measured (PR-581, c8): a DO run's tree is ~1.5 GiB + 2.5 GiB per lane (7 lanes: 19.2 peak), and --peak…
 - **R1292** · A cold BC server makes the first test of a bcdev baseline pay the first-touch load (DO: 47 s against 1.9 s warm), which can push it over the 120 s baseline cap: proposal, an opt-in throwaway warm-up call before each bcdev baseline (not counted, logged) · [R1292.md](docs/roadmap/R1292.md) · done (e62becc17)
+- **R1293** · Two more timed judgments must read the server1 suspend log: bench-record's run comparisons, and the tier-slowdown monitor (a test spanning a suspend inflates its duration and could trigger an acting-mode stop) · [R1293.md](docs/roadmap/R1293.md) · open — filed 2026-12-01 (PR-584 follow-up, orchestrator); needs PR-584's reader…
 
 ---
 
