@@ -440,8 +440,11 @@ function freshLocalName(owner: ALSyntaxNode, base: string): string {
     for (const c of n.children) walk(c);
   };
   walk(object);
+  // A base ending in a digit (a reportextension's `MutationSelector<id>`) takes `_2`, `_3`, ..., as R470 suffixed: a bare
+  // `2` would read as another object's id (`MutationSelector504732`).
+  const sep = /\d$/.test(base) ? "_" : "";
   let name = base;
-  for (let k = 2; used.has(name.toLowerCase()); k++) name = `${base}${k}`;
+  for (let k = 2; used.has(name.toLowerCase()); k++) name = `${base}${sep}${k}`;
   return name;
 }
 
@@ -864,9 +867,13 @@ function enclosingObjectDeclaration(node: ALSyntaxNode): ALSyntaxNode | null {
 /** The selector variable every carrier kind but a reportextension declares and calls. */
 const SELECTOR_VAR = "MutationSelector";
 
-/** PR-576 (R1255): the comment the object-level splice writes in place of the selector global, line for line. */
+/**
+ * PR-576 (R1255): the comment the object-level splice writes in place of the selector global, line for line. A BLOCK
+ * comment: in the trailing placement the splice's last line is followed by whatever followed the last member on its line
+ * (in a one-line object, the closing `}`), which a `//` comment would swallow.
+ */
 export const SELECTOR_LOCAL_NOTE =
-  "// LethAL (R1255): the mutation selector is a local of each guarded routine";
+  "/* LethAL (R1255): the mutation selector is a local of each guarded routine */";
 
 /**
  * R470: the selector variable `object` declares and its guards call. A report's globals and its

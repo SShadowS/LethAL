@@ -99,6 +99,33 @@ import { removeScratchDir } from "./helpers/scratch";
  * R855: new delete-additive/logical mutants and swap-call-arguments 1.1.0. sandbox-app, sandbox-data
  * and sandbox-coverage-probe re-pinned (manifest included). In sandbox-data the project-wide M-codes
  * of later mutants shift (DataBlankOps M0024 -> M0025), so files with no new mutant moved too.
+ * PR-576 (R1255): re-pinned because the selector is a local of each guarded routine: the object-level
+ * declaration lines hold the R1255 note, and each guarded routine declares the local on its own line;
+ * no line moved. No manifest moved, and no MutationSelector/Register/Upgrade file. Old pins, first 8
+ * hex: sandbox-app SandboxLogic 81b6685f, SandboxPricing 60b12340; sandbox-data DataAssertOps
+ * 27000641, DataBandExt 818930df, DataBlankOps ec70e12f, DataBuilder da1f87d9, DataCaseOps 5a9e3a2f,
+ * DataCommitOps fd1492d9, DataCommitTarget 0ad5e79e, DataFilterOps 599874b7, DataFindOps b1c53670,
+ * DataFlagOps e661e06c, DataKeyProbe.Table 0d1e8125, DataLoader 016b83ed, DataMain.Table f3cb8e59,
+ * DataMainExt bf59c859, DataMainListExt be0e1b5a, DataNoTrigger 3220d66d, DataOps 6d334f4d,
+ * DataReachOps d8fc1149, DataScopeProbe.Page 8ea6e5a4, DataScopeProbe.Table aabc3b1d, DataSetOps
+ * 38011386, DataShadow f40b7126, DataShiftOps 37761b18, DataSwapOps 557893e8, DataTemporalOps
+ * d1ab937b, DataTriggerProbe f722703a, DataValidateOps 4838404b, DataValidator fca3aa76,
+ * DataValueCard 7d1b26be, DataValueSource 84a943a3; sandbox-hang HangLogic 88c32694; sandbox-harden
+ * HardenEntry 2a8e9896, HardenLogic bf5f852b; sandbox-coverage-probe CoverageCapabilityProbe
+ * 0b1167b0, FrameAndResetProbe 75d46e4b, TwoObjects 23476d02. The note was then made a block comment
+ * (a `//` comment would swallow a closing brace that follows on the last member's line in the
+ * trailing placement), so these were re-pinned once more (was sandbox-app SandboxLogic b418df9c,
+ * SandboxPricing addd53d8; sandbox-data DataAssertOps 31ed81c4, DataBandExt 59554568, DataBlankOps
+ * adc31944, DataBuilder 8711b247, DataCaseOps 2b4ea131, DataCommitOps 807b066b, DataCommitTarget
+ * 070bed90, DataFilterOps 8f18d404, DataFindOps 474c5ebd, DataFlagOps c28ac08f, DataKeyProbe.Table
+ * 348fd49b, DataLoader 8820b7c0, DataMain.Table b595e5ba, DataMainExt 011cbf6f, DataMainListExt
+ * 6369193a, DataNoTrigger 22806f0c, DataOps 6ff39fcf, DataReachOps bc2a8a2b, DataScopeProbe.Page
+ * 608a20b4, DataScopeProbe.Table 52d8c40d, DataSetOps 5749d614, DataShadow 30e88127, DataShiftOps
+ * b5ea686d, DataSwapOps 5f948be7, DataTemporalOps 331d7492, DataTriggerProbe 0d1e0f6b,
+ * DataValidateOps 57f570e0, DataValidator 07300c06, DataValueCard c69089a9, DataValueSource
+ * 68bf3cfc; sandbox-hang HangLogic fd4bff8e; sandbox-harden HardenEntry 37f9be64, HardenLogic
+ * 75809d37; sandbox-coverage-probe CoverageCapabilityProbe 47d2d341, FrameAndResetProbe 0b5b86e7,
+ * TwoObjects 18e5d2d5).
  */
 // R979: each fixture's MutationSelector.Codeunit.al re-pinned for its one new line, `InherentPermissions = X;`; no other
 // file moved.
@@ -119,9 +146,9 @@ const PINNED: Record<
       "MutationUpgrade.Codeunit.al":
         "185c89c06210c95fd6b0d5cd920f7b4fcf48f39e8877477ebb69a6ead72a9482",
       "SandboxLogic.Codeunit.al":
-        "81b6685fc63799431742bc4b4958b9a0b733695816339e9ae7f700a5882bfeb7",
+        "a43cc904b79ce2152ce9532c87fce1930edca893841e183fb657e95966c4c406",
       "SandboxPricing.Codeunit.al":
-        "60b12340761b9a80841a842bfc2d1a3c5964be3997275895f469f2b7973671a5",
+        "035508583347b28f48a159981a506eb0d836ef6e31a58c68ae3b1392ae849317",
       "mutant-manifest.json": "e4e6ba1e52dee84412f69ada51e2fc6ef37e20436c15dc9aea52756a2465ef2c",
     },
   },
@@ -129,52 +156,52 @@ const PINNED: Record<
     selectorIds: { selectorId: 79399, controlId: 79398, tableId: 79397 },
     hashes: {
       "DataAssertOps.Codeunit.al":
-        "270006411e9d91dbbaa231b5f29da6d249295f2b688e4535facfcf90666e0faa",
+        "407643702d28d8d467fe49aa3e84bf9b964e0aa200b523ec2ab8a7d6db86ee2e",
       "DataBandExt.ReportExt.al":
-        "818930dfb722b7a0d8f792149431cb95b88d7a21710888e244324e9532be2c7f",
+        "40c676385f496805ba88f7940a6b0c3ec3169786602b200b4fdb4d1230f99138",
       "DataBlankOps.Codeunit.al":
-        "ec70e12f106efd215861b380b28e3f29ae403253427473b5d1db0432ba9d38b6",
-      "DataBuilder.Codeunit.al": "da1f87d9bbf3b61f0235036f78f429a7b8360b1ba953441cd2e5d8f92eb245c2",
-      "DataCaseOps.Codeunit.al": "5a9e3a2f04fe235b4637b1aca28d6383a488d4e45bafb9893fa2449dcd1ace16",
+        "6df4e39d32fb9908869f5f7496cf36d65b2f32250d471f4e25a10a8d716e47cc",
+      "DataBuilder.Codeunit.al": "41f1a3e723e3008f86a3c6a5f5e0d9d39862181b61b45af92d7740a0cb26e965",
+      "DataCaseOps.Codeunit.al": "e6416095561a49e3c00de5d659b2bc2cd1deef45bbeeb37f10c459ddf42e70e7",
       "DataCommitOps.Codeunit.al":
-        "fd1492d9ef115c081fff7055ddc86ea75ce58cd2884c040f4f4798f3f07a87e2",
+        "73bec2a9ad2cecc2f8f02963b36d0d7ec582fae91f1efc32f96658f0f2a48dec",
       "DataCommitTarget.Codeunit.al":
-        "0ad5e79eb2beaa4c4e69b9d2eff68702c34f1ccddf40a7b80a4a8f5c593a4b67",
+        "19eaae1f86023504b915d5f2bfafbb591f30020b8f097444f21b7682eaf6a299",
       "DataFilterOps.Codeunit.al":
-        "599874b7079f68ae1ecc9033a5b9d1515ed531660014f2a9350dbccb09d4cf4a",
-      "DataFindOps.Codeunit.al": "b1c536704e638db1a24c8c2c69956168d44d317d13d7f570ec4fc176a3a01c4a",
-      "DataFlagOps.Codeunit.al": "e661e06c76fcc41922e53434324db0501d92262181c63a3cd7d2bf0e89b650c3",
-      "DataKeyProbe.Table.al": "0d1e8125a32af2d01e079ded965d265b7e619ed8831adb67ce8b1df33231ae5b",
-      "DataLoader.Codeunit.al": "016b83ed32e15c116425d060a682c8f02c6769487de009d8d43d2ea79d4de901",
-      "DataMain.Table.al": "f3cb8e593e56b65c8bf381e3602f7c7e15834e21aa539d5384541dab3c7c9708",
-      "DataMainExt.TableExt.al": "bf59c859e776d6ed745e58cdfafce0fa958207136dd3ddce9c66cb253295f891",
+        "dc9f65e64e0cef44ee82786e5bf0aaa6d1e93645f889926de41828d138f4a42d",
+      "DataFindOps.Codeunit.al": "1bf93379228a0a618f3d6f2ffe56781a053e3db9ecfe275a11e034d478b7b562",
+      "DataFlagOps.Codeunit.al": "7da2bbdb870940b35089ba3813c6eb3d8f3019aca19f95bd7dd5cd8139e1c35d",
+      "DataKeyProbe.Table.al": "54b403ea061fbc7f227f37fd88f202b9311ba0afd8f049d9e34e571b219cb3b2",
+      "DataLoader.Codeunit.al": "c5f3665b6a4d63f0c5e36b5b32db813aa28294b4b11052f40b519b516209d6bf",
+      "DataMain.Table.al": "79a0fd81352c597fd4b2e7a3c675459a79f3a46890feb81d6b850857a2d8c897",
+      "DataMainExt.TableExt.al": "75d470a73a0af15b3fa2bf69590249bfff5c50d8da2f306aaca84550174ddcd9",
       // R750: re-pinned (was c5e2fd4c...30acf, ruling orchestrator 2026-10-25): its header
       // comment, rewritten at the same length.
       "DataMainListExt.PageExt.al":
-        "be0e1b5ad0e5b2adeff3fceb98bc68be9bd52d2a97ef45406389b4bd36abd4f9",
-      "DataNoTrigger.Table.al": "3220d66ddfb3a811ca43674cc9ea6a87e7763b4319af792b3d1974c2db3808b4",
-      "DataOps.Codeunit.al": "6d334f4de8b902dd0329972b1eb128bd15f7d49c9c1a08f38071ee4c646a8afe",
+        "58997b898cf0d20fbc5fbbe3314a8d537298c4379de63156d129765fec574b90",
+      "DataNoTrigger.Table.al": "4d98913dc372419c8eaeaf86b32025ff1f62e02a0350e161f1b157a6c60ed2b8",
+      "DataOps.Codeunit.al": "5bbd7d2757a140b270355e33325713bedcadcda03683bf3c1147daad6e5af9ae",
       "DataReachOps.Codeunit.al":
-        "d8fc1149a6bcec913aea8ab51f615245cfb7b758ff07a831882eab9bf6924031",
-      "DataScopeProbe.Page.al": "8ea6e5a4c036b46c79e3b448dd56afdc9e5a8145ecd6d0ddacf0eefed2d0e0cd",
-      "DataScopeProbe.Table.al": "aabc3b1d88bfc2b17af45cd8e2efe48e26917820f2d3ff0a623af8a376171bfd",
-      "DataSetOps.Codeunit.al": "3801138600ce3eac4e2da2c21cd428beff02dd2c60a8cb4cdbc1842a70194bfb",
-      "DataShadow.Table.al": "f40b7126896f82bce96d193c226aef38decd5f8f0c617ac99a37538f62b6fba8",
+        "80bf7630ceec0f204fe31efc5b2a473c3e4431367daf27c1b451bf5216bbbfb1",
+      "DataScopeProbe.Page.al": "15684d61fd258663152d6e86d54b67504e9864100063d592a5c65e3934d7445d",
+      "DataScopeProbe.Table.al": "bb68cb3da170332582e0510a164bb6865fb426c949b558525c2080ab4bbfaac1",
+      "DataSetOps.Codeunit.al": "885f049254942532f23ebe563a1f8bdcb5609f2d7b9cd919587e7f588f0e6927",
+      "DataShadow.Table.al": "e974229096eaf59b0ec7290afc13de4e9a3de0d48a2c0775d0c0071a704c8c0e",
       "DataShiftOps.Codeunit.al":
-        "37761b180d9ce890d680e69f6dd130bcd35d428c573a2e30eeb69664147245f4",
-      "DataSwapOps.Codeunit.al": "557893e879496f058906ee9edad3627e995c56f15412f22c7b71e419840566f9",
+        "0cee9bdb59d86d7bfd34c53a512db42cfa62ba7287c8d9c2c09dff7733841444",
+      "DataSwapOps.Codeunit.al": "84f019a6d1b81ac5d77d4f62c460d410437cf3fc1022d4c2fe87a897f42292ab",
       // R985: the Date/DateTime stand-in 17530101D -> 17540102D (was f40de380...e742).
       "DataTemporalOps.Codeunit.al":
-        "d1ab937bbde85a813e13ebeffb7e4580fd6160ff50d3d64ecd75220f46c76b45",
+        "4ff5de7b6158e9964140f41440a717d9b0f8caa108f0b60fac7d1cf53dfa9faf",
       "DataTriggerProbe.Table.al":
-        "f722703a696d9c7341e35f4d89dd8d2b0d680f3fad61aaabb046b6917bb27cfc",
+        "05731a426ed28e7da754e643d5509f7a8879f8b7d8635ac9fcfb0d9fd0e924f2",
       "DataValidateOps.Codeunit.al":
-        "4838404b4c599b5fbaad31758410e2b0a461d329012f552dfde0b31df4565327",
+        "64a12b99ba08af168ac15b92f7bbe0523ae22425c37b59aaa8b86e090dce053b",
       "DataValidator.Codeunit.al":
-        "fca3aa7639857eb53c18060023f855910835e5d3cdb694304e925479245cde2a",
-      "DataValueCard.Page.al": "7d1b26be0d1be13acd6bcab8814e1c8e8f113c5d4f94f4dc44926ae39fa52842",
+        "a34dbbcf2cd214d5a1935a19b5a82baefdcd465be092506f82142cb530f6c27d",
+      "DataValueCard.Page.al": "2f1fed0188fda7ed664bf9d1d1306c2ae925bc97f5c9e619b5594515a655a743",
       "DataValueSource.Codeunit.al":
-        "84a943a3ea15e1b96fd474070fa7fac98b0494d76c6ace948633801d92295969",
+        "20838ac1943520f8bfd46ca382aaff293473c05af2cc7efbc832cc3a22561edf",
       "MutationRegister.Codeunit.al":
         "bcaa8ed28992b8e244a4174e2235c57575f3677c37de65fd7318c3b41b891830",
       "MutationSelector.Codeunit.al":
@@ -189,7 +216,7 @@ const PINNED: Record<
   "sandbox-hang": {
     selectorIds: { selectorId: 79449, controlId: 79448, tableId: 79447 },
     hashes: {
-      "HangLogic.Codeunit.al": "88c3269458897e10c2102051e832b10b8e217db54c2fd3c5d0c78c6bc2e3a0d9",
+      "HangLogic.Codeunit.al": "a9df23d1a933d461778fa8be7b2496b1879aadf49162295829829dfe51810759",
       "MutationRegister.Codeunit.al":
         "5dc811a3a1661531502dd68b7da0849c7973a76bb2fb04486ccb595b0e7acbab",
       "MutationSelector.Codeunit.al":
@@ -202,8 +229,8 @@ const PINNED: Record<
   "sandbox-harden": {
     selectorIds: { selectorId: 79549, controlId: 79548, tableId: 79547 },
     hashes: {
-      "HardenEntry.Table.al": "2a8e9896486108a6b7844fdd30efbfb66d54bdec2e3f27ac3dc5d2b7e6834b0c",
-      "HardenLogic.Codeunit.al": "bf5f852bfa8d231e99bcf3ba78460e5203b52268562c528cac2b005fe83044c7",
+      "HardenEntry.Table.al": "9bc12343b53ccda2cd9e3b9a63dc20becbb7e95a47c4fefffd591af34ff5450d",
+      "HardenLogic.Codeunit.al": "8067ce6c6feb6151dbe0598d32252869dfbc04bfc754b170def8a1914a66ddc4",
       "MutationRegister.Codeunit.al":
         "d5323d90636f04e1f396e0ee09abbda22c3f73f2b54c87d8486f84b1277d9a05",
       "MutationSelector.Codeunit.al":
@@ -217,16 +244,16 @@ const PINNED: Record<
     selectorIds: { selectorId: 79329, controlId: 79328, tableId: 79327 },
     hashes: {
       "CoverageCapabilityProbe.Codeunit.al":
-        "0b1167b0c34c11b16cb2f256834d32e3a4834c11d92c444cbc4dcd6044001634",
+        "1ddb3e7eaacc8d0ec2ce0b9be4a10698a5eb71553b6cada0f8b628d67caa4e84",
       "FrameAndResetProbe.Codeunit.al":
-        "75d46e4bd14e28c5e726f7c2d201b41a139f55de6b14c84e5a842dae9f9f0d9b",
+        "2b5611d7cb26dc5f8cc75f90056cf7508562f572150d1bd0bd5d4bc58032bbc3",
       "MutationRegister.Codeunit.al":
         "1aa4b2864eb595876331cc2243269bff718b4416cc6857a3a50f279d4f73b4d6",
       "MutationSelector.Codeunit.al":
         "84e7b616ad0d5a102711e748de055aab4e710622d6ab477dc1f9ee9b9d5a043c",
       "MutationUpgrade.Codeunit.al":
         "42b5f8d119d822359366db5b0c776be4c7c03690f9ab04ae8d5ebfa219370dd1",
-      "TwoObjects.Codeunit.al": "23476d029bcd1039edc22e111202acbcad46bcd79257e5090faaf0189eedb8d0",
+      "TwoObjects.Codeunit.al": "0c7bb246a068661665c5890aec73504768c4d5d332985a4b8619097ec25a310e",
       // R983: comparison blank toggles gain `equivalenceRisk` (was 5693e720...c6af).
       "mutant-manifest.json": "3852938b8a028d67d7957c82ee2e680e915420d618396b93a004da31ae034cf0",
     },

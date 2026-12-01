@@ -312,7 +312,8 @@ describe("R307: sandbox-data is byte-identical with the trial in place", () => {
       // fixture-emission's per-file pins show the selector as the one file that changed).
       // R985: then the manifest (toggle-blank-temporal 2.0.0, 17540102D) and DataTemporalOps.Codeunit.al's stand-in
       // lines moved it, nothing else (/coord/handoff/R-971/classify.ts; was f5e003d8...68b9).
-      "14328edc4789324e7a7ab6cb94981bda590a897fb0ba799cef94f0dbfa6e7631",
+      // PR-576 (R1255): re-pinned for the selector local (was 14328edc...); then the block-comment note (was 9fbe16c4...)
+      "fc33080347276a96bc4a6cae1c1d5379f8c058f6e5a57cc2be22c41431e20ae9",
     );
   }, 60_000);
 });

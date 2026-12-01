@@ -18,7 +18,7 @@ import {
   compileSchemataForFile,
   latchAnchorInVarSection,
 } from "../src/compile";
-import { planFile } from "../src/compile-plan";
+import { SELECTOR_LOCAL_NOTE, planFile } from "../src/compile-plan";
 import { buildComponents } from "../src/components";
 import {
   REACH_LATCH,
@@ -31,6 +31,23 @@ import {
 } from "../src/dispatch";
 import { assignMutantIds } from "../src/ids";
 import { instrumentOneFile } from "../src/project";
+
+/** The selector's declaration. Since PR-576 (R1255) it only ever sits in a guarded routine's own var section. */
+const LOCAL_SELECTOR_DECL = 'MutationSelector: Codeunit "Mutation Selector";';
+
+/** PR-576 (R1255): where the object-level splice sits. It holds the R1255 note, not a declaration. */
+function noteAt(out: string): number {
+  const at = out.indexOf(SELECTOR_LOCAL_NOTE);
+  expect(at).toBeGreaterThanOrEqual(0);
+  return at;
+}
+
+/** PR-576 (R1255): no object-level declaration remains. The first `Codeunit "Mutation Selector"` declaration is the
+ *  guarded routine's own local, so it comes after the routine's header text `routine`. */
+function expectOnlyRoutineLocals(out: string, routine: string): void {
+  const first = out.indexOf(LOCAL_SELECTOR_DECL);
+  expect(first).toBeGreaterThan(out.indexOf(routine));
+}
 
 /** Builds a MutationSpec matching the shape the existing tests construct by hand. */
 function spec(before: ALSyntaxNode, afterText: string, operatorName: string): MutationSpec {
@@ -622,7 +639,13 @@ describe("compileSchemataForFile — selector var reuses an existing object-leve
     const [varSection] = varSections;
     if (varSection === undefined) throw new Error("fixture drift");
     expect(varSection.text).toContain("GlobalVar: Integer;");
-    expect(varSection.text).toContain('MutationSelector: Codeunit "Mutation Selector";');
+    // PR-576 (R1255): the existing section holds the note where the declaration went, and the routine owns the local.
+    expect(varSection.text).not.toContain("Mutation Selector");
+    expect(out).toContain(`GlobalVar: Integer;\n        ${SELECTOR_LOCAL_NOTE}\n`);
+    expect(out).toContain(
+      `    procedure P()\n    var LethALReachLatch: Boolean; ${LOCAL_SELECTOR_DECL} begin`,
+    );
+    expect(out.split(LOCAL_SELECTOR_DECL).length - 1).toBe(1);
   });
 });
 
@@ -650,9 +673,10 @@ describe("compileSchemataForFile — selector var injection past codeunit proper
 }`;
     const root = wrapRoot(parseAL(source));
     const out = compileSchemataForFile(source, root, [specAtFirstCall(root)]);
-    const varAt = out.indexOf("MutationSelector: Codeunit");
+    const varAt = noteAt(out);
     expect(varAt).toBeGreaterThan(out.indexOf("Permissions ="));
     expect(varAt).toBeLessThan(out.indexOf("procedure Go"));
+    expectOnlyRoutineLocals(out, "procedure Go");
   });
 
   it("inserts the selector var after the LAST of several properties", () => {
@@ -670,9 +694,10 @@ describe("compileSchemataForFile — selector var injection past codeunit proper
 }`;
     const root = wrapRoot(parseAL(source));
     const out = compileSchemataForFile(source, root, [specAtFirstCall(root)]);
-    const varAt = out.indexOf("MutationSelector: Codeunit");
+    const varAt = noteAt(out);
     expect(varAt).toBeGreaterThan(out.indexOf("TableNo = 18;"));
     expect(varAt).toBeLessThan(out.indexOf("procedure Go"));
+    expectOnlyRoutineLocals(out, "procedure Go");
   });
 
   // R-898 (BC.History Shopify): a comment BETWEEN two properties is a member too; anchoring before
@@ -691,9 +716,10 @@ describe("compileSchemataForFile — selector var injection past codeunit proper
 }`;
     const root = wrapRoot(parseAL(source));
     const out = compileSchemataForFile(source, root, [specAtFirstCall(root)]);
-    const varAt = out.indexOf("MutationSelector: Codeunit");
+    const varAt = noteAt(out);
     expect(varAt).toBeGreaterThan(out.indexOf("EventSubscriberInstance = Manual;"));
     expect(varAt).toBeLessThan(out.indexOf("procedure Go"));
+    expectOnlyRoutineLocals(out, "procedure Go");
   });
 
   it("keeps a comment that sits AFTER the properties with its procedure, as before", () => {
@@ -709,9 +735,10 @@ describe("compileSchemataForFile — selector var injection past codeunit proper
 }`;
     const root = wrapRoot(parseAL(source));
     const out = compileSchemataForFile(source, root, [specAtFirstCall(root)]);
-    const varAt = out.indexOf("MutationSelector: Codeunit");
+    const varAt = noteAt(out);
     expect(varAt).toBeGreaterThan(out.indexOf("Access = Internal;"));
     expect(varAt).toBeLessThan(out.indexOf("// Go does the thing"));
+    expectOnlyRoutineLocals(out, "procedure Go");
   });
 
   it("still reuses an existing var_section that sits after a property", () => {
@@ -741,7 +768,10 @@ describe("compileSchemataForFile — selector var injection past codeunit proper
     const [varSection] = varSections;
     if (varSection === undefined) throw new Error("fixture drift");
     expect(varSection.text).toContain("Flag: Boolean;");
-    expect(varSection.text).toContain('MutationSelector: Codeunit "Mutation Selector";');
+    // PR-576 (R1255): the reused section holds no declaration; the note follows its last line.
+    expect(varSection.text).not.toContain("Mutation Selector");
+    expect(out).toContain(`Flag: Boolean;\n        ${SELECTOR_LOCAL_NOTE}\n`);
+    expectOnlyRoutineLocals(out, "procedure Go");
   });
 
   it("keeps inserting before the first member when a codeunit declares no properties", () => {
@@ -755,7 +785,8 @@ describe("compileSchemataForFile — selector var injection past codeunit proper
 }`;
     const root = wrapRoot(parseAL(source));
     const out = compileSchemataForFile(source, root, [specAtFirstCall(root)]);
-    expect(out.indexOf("MutationSelector: Codeunit")).toBeLessThan(out.indexOf("procedure Go"));
+    expect(noteAt(out)).toBeLessThan(out.indexOf("procedure Go"));
+    expectOnlyRoutineLocals(out, "procedure Go");
   });
 
   it("inserts after a trailing property when a codeunit's only members are properties and a trigger", () => {
@@ -772,9 +803,10 @@ describe("compileSchemataForFile — selector var injection past codeunit proper
 }`;
     const root = wrapRoot(parseAL(source));
     const out = compileSchemataForFile(source, root, [specAtFirstCall(root)]);
-    const varAt = out.indexOf("MutationSelector: Codeunit");
+    const varAt = noteAt(out);
     expect(varAt).toBeGreaterThan(out.indexOf("Access = Internal;"));
     expect(varAt).toBeLessThan(out.indexOf("trigger OnInstallAppPerCompany"));
+    expectOnlyRoutineLocals(out, "trigger OnInstallAppPerCompany");
   });
 });
 
@@ -792,9 +824,10 @@ describe("compileSchemataForFile — selector var injection into table objects",
 }`;
     const root = wrapRoot(parseAL(source));
     const out = compileSchemataForFile(source, root, [specAtFirstCall(root)]);
-    const varAt = out.indexOf("MutationSelector: Codeunit");
+    const varAt = noteAt(out);
     expect(varAt).toBeGreaterThan(out.indexOf("keys"));
     expect(varAt).toBeLessThan(out.indexOf("trigger OnInsert"));
+    expectOnlyRoutineLocals(out, "trigger OnInsert");
     expect(countErrorNodes(out)).toBe(0);
   });
 
@@ -815,7 +848,8 @@ describe("compileSchemataForFile — selector var injection into table objects",
 }`;
     const root = wrapRoot(parseAL(source));
     const out = compileSchemataForFile(source, root, [specAtFirstCall(root)]);
-    expect(out.indexOf("MutationSelector: Codeunit")).toBeGreaterThan(out.indexOf("keys"));
+    expect(noteAt(out)).toBeGreaterThan(out.indexOf("keys"));
+    expectOnlyRoutineLocals(out, "trigger OnValidate");
     expect(countErrorNodes(out)).toBe(0);
   });
 
@@ -903,9 +937,11 @@ describe("compileSchemataForFile — selector var injection into pages and repor
 }`;
     const root = wrapRoot(parseAL(source));
     const out = compileSchemataForFile(source, root, [specAtFirstCall(root)]);
-    const varAt = out.indexOf("MutationSelector: Codeunit");
+    const varAt = noteAt(out);
     expect(varAt).toBeGreaterThan(out.indexOf("layout"));
     expect(varAt).toBeGreaterThan(out.indexOf("actions"));
+    expect(out.split(LOCAL_SELECTOR_DECL).length - 1).toBe(1);
+    expect(out.indexOf(LOCAL_SELECTOR_DECL)).toBeGreaterThan(out.indexOf("trigger OnAction"));
   });
 
   it("injects into a report, after its dataset", () => {
@@ -915,7 +951,8 @@ describe("compileSchemataForFile — selector var injection into pages and repor
 }`;
     const root = wrapRoot(parseAL(source));
     const out = compileSchemataForFile(source, root, [specAtFirstCall(root)]);
-    expect(out.indexOf("MutationSelector: Codeunit")).toBeGreaterThan(out.indexOf("dataset"));
+    expect(noteAt(out)).toBeGreaterThan(out.indexOf("dataset"));
+    expectOnlyRoutineLocals(out, "trigger OnAfterGetRecord");
   });
 
   it("reuses a page's existing var section rather than adding a second", () => {
@@ -936,7 +973,10 @@ describe("compileSchemataForFile — selector var injection into pages and repor
     const varSections = declarationMembers(page).filter((c) => c.kind === ALNodeKind.var_section);
     expect(varSections).toHaveLength(1);
     expect(varSections[0]?.text).toContain("Existing: Integer;");
-    expect(varSections[0]?.text).toContain('MutationSelector: Codeunit "Mutation Selector";');
+    // PR-576 (R1255): the existing section holds no declaration; the note follows its last line.
+    expect(varSections[0]?.text).not.toContain("Mutation Selector");
+    expect(out).toContain(`Existing: Integer;\n        ${SELECTOR_LOCAL_NOTE}`);
+    expectOnlyRoutineLocals(out, "trigger OnAction");
   });
 
   it("R924: injects into a var-less xmlport after its schema and triggers, never before schema", () => {
@@ -952,9 +992,13 @@ describe("compileSchemataForFile — selector var injection into pages and repor
 }`;
     const root = wrapRoot(parseAL(source));
     const out = compileSchemataForFile(source, root, [specAtFirstCall(root)]);
-    const varAt = out.indexOf("MutationSelector: Codeunit");
+    const varAt = noteAt(out);
     expect(varAt).toBeGreaterThan(out.indexOf("schema"));
     expect(varAt).toBeGreaterThan(out.indexOf("OnPreXmlPort"));
+    expect(out.split(LOCAL_SELECTOR_DECL).length - 1).toBe(1);
+    expect(out.indexOf(LOCAL_SELECTOR_DECL)).toBeGreaterThan(
+      out.indexOf("trigger OnBeforePassVariable"),
+    );
   });
 
   it("canCarryMutationSelectorVar accepts page, report and (R924) xmlport, still refuses query", () => {
@@ -985,7 +1029,8 @@ describe("compileSchemataForFile — selector var injection into extension objec
 }`;
     const root = wrapRoot(parseAL(source));
     const out = compileSchemataForFile(source, root, [specAtFirstCall(root)]);
-    expect(out.indexOf("MutationSelector: Codeunit")).toBeGreaterThan(out.indexOf("fields"));
+    expect(noteAt(out)).toBeGreaterThan(out.indexOf("fields"));
+    expectOnlyRoutineLocals(out, "procedure Bump");
   });
 
   it("injects into a pageextension, after its layout", () => {
@@ -1000,7 +1045,25 @@ describe("compileSchemataForFile — selector var injection into extension objec
 }`;
     const root = wrapRoot(parseAL(source));
     const out = compileSchemataForFile(source, root, [specAtFirstCall(root)]);
-    expect(out.indexOf("MutationSelector: Codeunit")).toBeGreaterThan(out.indexOf("layout"));
+    expect(noteAt(out)).toBeGreaterThan(out.indexOf("layout"));
+    expectOnlyRoutineLocals(out, "procedure Bump");
+  });
+
+  // PR-576 (R1255): the trailing note lands on the last member's line; a `//` note would comment out a closing brace
+  // that follows on that line.
+  it("the trailing note leaves a one-line object's closing brace in force", () => {
+    const source = `pageextension 50302 "PE1" extends "Customer Card" { procedure Bump() begin DoThing(); end; }`;
+    const root = wrapRoot(parseAL(source));
+    const out = compileSchemataForFile(source, root, [specAtFirstCall(root)]);
+    expect(out.trimEnd().endsWith(`${SELECTOR_LOCAL_NOTE} }`)).toBe(true);
+    expect(countErrorNodes(out)).toBe(0);
+    // Every comment that holds the note ends before the object's closing brace (a `//` one would run to the line end).
+    const noteEnds: number[] = [];
+    visit(wrapRoot(parseAL(out)), (n) => {
+      if (n.text.includes("R1255") && n.rawKind.includes("comment")) noteEnds.push(n.endIndex);
+    });
+    expect(noteEnds.length).toBeGreaterThan(0);
+    for (const end of noteEnds) expect(end).toBeLessThan(out.lastIndexOf("}"));
   });
 
   it("canCarryMutationSelectorVar accepts both extension kinds", () => {
@@ -1451,15 +1514,20 @@ describe("GH-24: reach grain and marker placement", () => {
   it("R246: a procedure with a marker declares the latch once, on an existing line", () => {
     // Existing var section: appended after its last declaration.
     const list = compile(listPrefix());
-    expect(list).toContain(`var X: Integer; Y: Integer; ${REACH_LATCH}: Boolean; begin`);
+    // PR-576 (R1255): the selector local follows the latch, in the same insertion.
+    expect(list).toContain(
+      `var X: Integer; Y: Integer; ${REACH_LATCH}: Boolean; ${LOCAL_SELECTOR_DECL} begin`,
+    );
     expect(list.split(`${REACH_LATCH}: Boolean;`).length - 1).toBe(1); // two markers, one procedure
     // No var section: one is added after the header, before `begin`.
     const exit = compile(thenExit());
     expect(exit).toContain(
-      `procedure P(Amount: Integer): Integer var ${REACH_LATCH}: Boolean; begin`,
+      `procedure P(Amount: Integer): Integer var ${REACH_LATCH}: Boolean; ${LOCAL_SELECTOR_DECL} begin`,
     );
-    // No statement-grain marker in the file: no latch at all.
-    expect(compile(thenCall())).not.toContain(REACH_LATCH);
+    // No statement-grain marker in the file: no latch at all, but the guarded routine still declares the selector.
+    const call = compile(thenCall());
+    expect(call).not.toContain(REACH_LATCH);
+    expect(call).toContain(` var ${LOCAL_SELECTOR_DECL} begin`);
     // `Touch` carries no marker, so only `P` declares it.
     expect(compile(caseArms()).split(`${REACH_LATCH}: Boolean;`).length - 1).toBe(1);
   });
@@ -1483,14 +1551,16 @@ describe("GH-24: reach grain and marker placement", () => {
       latchOut(
         `codeunit 51908 "R" { procedure P() var X: Integer; // note\n begin X := 1; X := 2; end; }`,
       ),
-    ).toContain(`var X: Integer; ${REACH_LATCH}: Boolean; // note\n begin`);
+    ).toContain(`var X: Integer; ${REACH_LATCH}: Boolean; ${LOCAL_SELECTOR_DECL} // note\n begin`);
   });
 
   it("R246 fix 1: a // after the header, with no var section, does not swallow the latch", () => {
     // A `//` after the header and no var section: a new section right before `begin`.
     expect(
       latchOut(`codeunit 51909 "R" { procedure P(X: Integer) // hdr\n    begin X := 2; end; }`),
-    ).toContain(`procedure P(X: Integer) // hdr\n    var ${REACH_LATCH}: Boolean; begin`);
+    ).toContain(
+      `procedure P(X: Integer) // hdr\n    var ${REACH_LATCH}: Boolean; ${LOCAL_SELECTOR_DECL} begin`,
+    );
   });
 
   it("R246 fix 1: with no var section, the declaration lands before a body-rooted chain", () => {
@@ -1504,7 +1574,9 @@ describe("GH-24: reach grain and marker placement", () => {
       specs: [spec(bodyOf(root, "P"), "begin end", "lethal.empty-block")],
       wrapped: [],
     });
-    expect(out).toContain(`procedure P(X: Integer) var ${REACH_LATCH}: Boolean; begin\n`);
+    expect(out).toContain(
+      `procedure P(X: Integer) var ${REACH_LATCH}: Boolean; ${LOCAL_SELECTOR_DECL} begin\n`,
+    );
   });
 
   it("R246 fix 1: a // line and a /* */ block before begin keep one var section", () => {
@@ -1513,9 +1585,10 @@ describe("GH-24: reach grain and marker placement", () => {
       `codeunit 51910 "R" { procedure P() var X: Integer;\n /* blk */\n // line\n begin X := 1; X := 2; end; }`,
     );
     expect(between).toContain(
-      `var X: Integer; ${REACH_LATCH}: Boolean;\n /* blk */\n // line\n begin`,
+      `var X: Integer; ${REACH_LATCH}: Boolean; ${LOCAL_SELECTOR_DECL}\n /* blk */\n // line\n begin`,
     );
-    expect(between.split(/\bvar\b/).length - 1).toBe(2); // the object's MutationSelector var, and P's
+    // PR-576 (R1255): the object holds the note, not a var; so the only `var` keywords are P's own (here, one).
+    expect(between.split(/\bvar\b/).length - 1).toBe(1);
   });
 
   it("R246: a trigger with a marker declares the latch too", () => {
@@ -1533,8 +1606,9 @@ describe("GH-24: reach grain and marker placement", () => {
       ],
       wrapped: [],
     });
-    expect(out).toContain(`var X: Integer; ${REACH_LATCH}: Boolean; begin`);
+    expect(out).toContain(`var X: Integer; ${REACH_LATCH}: Boolean; ${LOCAL_SELECTOR_DECL} begin`);
     expect(out.split(`${REACH_LATCH}: Boolean;`).length - 1).toBe(1);
+    expect(out.split(LOCAL_SELECTOR_DECL).length - 1).toBe(1); // one trigger, one local
     expect(out).toContain(REACH_MARKER("M0001"));
     expect(out).toContain(REACH_MARKER("M0002"));
   });
@@ -1557,7 +1631,7 @@ describe("GH-24: reach grain and marker placement", () => {
     });
     expect(latchOf(out)).toBe(`${REACH_LATCH}2`);
     expect(out).toContain(REACH_MARKER("M0001", `${REACH_LATCH}2`));
-    expect(out).toContain(`var X: Integer; ${REACH_LATCH}2: Boolean; begin`);
+    expect(out).toContain(`var X: Integer; ${REACH_LATCH}2: Boolean; ${LOCAL_SELECTOR_DECL} begin`);
     expect(out.split(`${REACH_LATCH}: Boolean;`).length - 1).toBe(1); // the global only
     // The unmutated branch is the un-instrumented body, byte for byte, still reading the global.
     expect(out).toContain(`end else begin\n  ${body.text}\nend`);
@@ -1569,7 +1643,9 @@ describe("GH-24: reach grain and marker placement", () => {
         `codeunit 51921 "R" { procedure P(${name}: Integer) var X: Integer; begin X := 1; X := 2; end; }`,
       );
       expect(latchOf(out)).toBe(`${REACH_LATCH}2`);
-      expect(out).toContain(`var X: Integer; ${REACH_LATCH}2: Boolean; begin`);
+      expect(out).toContain(
+        `var X: Integer; ${REACH_LATCH}2: Boolean; ${LOCAL_SELECTOR_DECL} begin`,
+      );
       expect(out).toContain(REACH_MARKER("M0001", `${REACH_LATCH}2`));
     }
   });
@@ -1579,7 +1655,9 @@ describe("GH-24: reach grain and marker placement", () => {
       `codeunit 51922 "R" { procedure P() var X: Integer; "LethALReachLatch": Integer; LethALReachLatch2: Integer; begin X := 1; X := 2; end; }`,
     );
     expect(latchOf(out)).toBe(`${REACH_LATCH}3`);
-    expect(out).toContain(`LethALReachLatch2: Integer; ${REACH_LATCH}3: Boolean; begin`);
+    expect(out).toContain(
+      `LethALReachLatch2: Integer; ${REACH_LATCH}3: Boolean; ${LOCAL_SELECTOR_DECL} begin`,
+    );
   });
 
   it("GH-24: another procedure's local of that name is not in scope and forces no rename", () => {
@@ -1594,7 +1672,7 @@ describe("GH-24: reach grain and marker placement", () => {
       `codeunit 51923 "R" { procedure P() var X: Integer; T: Text; begin // LethALReachLatch\n T := 'LethALReachLatch'; X := 1; X := 2; end; }`,
     );
     expect(latchOf(out)).toBe(REACH_LATCH);
-    expect(out).toContain(`T: Text; ${REACH_LATCH}: Boolean; begin`);
+    expect(out).toContain(`T: Text; ${REACH_LATCH}: Boolean; ${LOCAL_SELECTOR_DECL} begin`);
   });
 
   it("GH-24: the marker adds no line and appears only in its own branch", () => {
@@ -1633,10 +1711,14 @@ describe("GH-24: reach grain and marker placement", () => {
           .replaceAll(` ${REACH_MARKER(id)} `, " ")
           .replaceAll(`${REACH_MARKER(id)} `, "");
       }
+      // PR-576 (R1255): the selector local rides in the same insertion, after the latch (or alone).
       stripped = stripped
+        .replaceAll(` var ${LOCAL_SELECTOR_DECL}`, "")
         .replaceAll(` var ${REACH_LATCH}: Boolean;`, "")
-        .replaceAll(` ${REACH_LATCH}: Boolean;`, "");
+        .replaceAll(` ${REACH_LATCH}: Boolean;`, "")
+        .replaceAll(` ${LOCAL_SELECTOR_DECL}`, "");
       expect(stripped).not.toContain("Reached(");
+      expect(stripped).not.toContain(LOCAL_SELECTOR_DECL);
       expect(out.split("\n").length).toBe(stripped.split("\n").length);
       // The pre-GH-24 output, recorded before the marker existed.
       expect(stripped).toMatchSnapshot();
@@ -1689,9 +1771,15 @@ describe("R297: the selector var is inserted after the leading declarations", ()
     return a;
   }
 
-  function selectorAt(out: string): number {
-    expect(out.split(SELECTOR).length - 1).toBe(1);
-    return out.indexOf(SELECTOR);
+  /** PR-576 (R1255): the object splice holds ONE note (every shape here has an object var section to append to),
+   *  and no object-level declaration remains: the declarations are the `locals` guarded routines' own locals,
+   *  each after the note. Returns where the note sits. */
+  function selectorAt(out: string, locals = 1): number {
+    expect(out.split(SELECTOR_LOCAL_NOTE).length - 1).toBe(1);
+    expect(out.split(SELECTOR).length - 1).toBe(locals);
+    const at = out.indexOf(SELECTOR_LOCAL_NOTE);
+    expect(out.indexOf(SELECTOR)).toBeGreaterThan(at);
+    return at;
   }
 
   it("a-swallow: a #if holding a procedure after the declarations is not replaced", () => {
@@ -1955,7 +2043,11 @@ describe("R297: the selector var is inserted after the leading declarations", ()
     const out = compileSchemataForFile(PREAMBLE, root, [s]);
     expect(out.split(`    procedure A() var ${REACH_LATCH}: Boolean;`).length - 1).toBe(2);
     expect(out.split("MutationSelector.Reached(").length - 1).toBe(1);
-    expect(selectorAt(out)).toBeLessThan(out.indexOf("#if"));
+    // One local per arm's header (R316), each in the same insertion as that arm's latch.
+    expect(out.split(`    procedure A() var ${REACH_LATCH}: Boolean; ${SELECTOR}`).length - 1).toBe(
+      2,
+    );
+    expect(selectorAt(out, 2)).toBeLessThan(out.indexOf("#if"));
   });
 
   it("R251: specs for one object from two separate tree walks yield exactly one selector", () => {
@@ -1981,7 +2073,7 @@ describe("R297: the selector var is inserted after the leading declarations", ()
       spec(assignment(first, "G := 1"), "G := 5", "lethal.op"),
       spec(assignment(second, "G := 2"), "G := 6", "lethal.op"),
     ]);
-    selectorAt(out);
+    selectorAt(out, 2); // A and B each declare their own local; the object holds one note
   });
 });
 
@@ -2021,11 +2113,14 @@ describe("R298: #if-wrapped objects are instrumented (one object-container rule)
     const assign = nodes.find((n) => n.kind === ALNodeKind.assignment_statement);
     if (assign === undefined) throw new Error("fixture drift: no assignment");
     const out = compileSchemataForFile(B_SINGLE, root, [spec(assign, "L := 2", "lethal.op")]);
+    // PR-576 (R1255): the object splice (`var` + declaration lines) holds two note lines; the declaration is P's local.
+    expect(count(out, SELECTOR_LOCAL_NOTE)).toBe(2);
     expect(count(out, SELECTOR)).toBe(1);
-    const at = out.indexOf(SELECTOR);
+    const at = out.indexOf(SELECTOR_LOCAL_NOTE);
     expect(at).toBeGreaterThan(out.indexOf("{"));
     expect(at).toBeLessThan(out.indexOf("procedure P"));
     expect(at).toBeLessThan(out.indexOf("#endif"));
+    expect(out.indexOf(SELECTOR)).toBeGreaterThan(out.indexOf("procedure P"));
   });
 
   it("b-two-arm: specs in both arms, one walk, one selector per arm", () => {
@@ -2037,14 +2132,18 @@ describe("R298: #if-wrapped objects are instrumented (one object-container rule)
       root,
       assigns.map((a) => spec(a, "L := 2", "lethal.op")),
     );
+    // PR-576 (R1255): one splice per arm, two note lines each; each arm's routine declares its own local.
+    expect(count(out, SELECTOR_LOCAL_NOTE)).toBe(4);
     expect(count(out, SELECTOR)).toBe(2);
     const elseAt = out.indexOf("#else");
-    const first = out.indexOf(SELECTOR);
-    const second = out.indexOf(SELECTOR, first + 1);
+    const first = out.indexOf(SELECTOR_LOCAL_NOTE);
+    const second = out.indexOf(SELECTOR_LOCAL_NOTE, elseAt);
     expect(first).toBeGreaterThan(out.indexOf("{"));
     expect(first).toBeLessThan(out.indexOf("procedure AIf"));
     expect(second).toBeGreaterThan(elseAt);
     expect(second).toBeLessThan(out.indexOf("procedure AElse"));
+    expect(out.indexOf(SELECTOR)).toBeGreaterThan(out.indexOf("procedure AIf"));
+    expect(out.indexOf(SELECTOR, elseAt)).toBeGreaterThan(out.indexOf("procedure AElse"));
   });
 
   it("b-single: a statement-grain spec emits the reach latch", () => {
@@ -2669,15 +2768,21 @@ describe("R303: a member whose var section is split by #if gets one unconditiona
     );
     const ided = assignMutantIds(new Map([["f.al", specs]])).get("f.al") ?? [];
     const out = compileSchemataForFile(src, root, specs, ided);
-    expect(out.split(SELECTOR_DECL).length - 1).toBe(1);
+    // PR-576 (R1255): one note at the object splice, and one local per guarded routine (Pick, Keep, Plain).
+    expect(out.split(SELECTOR_LOCAL_NOTE).length - 1).toBe(1);
+    expect(out.split(LOCAL_SELECTOR_DECL).length - 1).toBe(3);
     // R-297's real behaviour: an #if block holding only declarations is declaration-only, so the
-    // selector goes after its #endif, on a line of its own (as in a-ordinary-ifdecl's HEAD_EMIT).
+    // splice goes after its #endif, on a line of its own (as in a-ordinary-ifdecl's HEAD_EMIT).
     expect(out).toContain(
-      `        G: Integer;\n#if not CLEAN27\n        H: Integer;\n#endif\n        ${SELECTOR_DECL}\n`,
+      `        G: Integer;\n#if not CLEAN27\n        H: Integer;\n#endif\n        ${SELECTOR_LOCAL_NOTE}\n`,
     );
-    expect(out).toContain(`    procedure Pick(X: Integer): Integer var ${REACH_LATCH}: Boolean;`);
-    expect(out).toContain(`    var ${REACH_LATCH}: Boolean;\n#if not CLEAN27\n        L: Integer;`);
-    expect(out).toContain(`P: Integer; ${REACH_LATCH}: Boolean;`);
+    expect(out).toContain(
+      `    procedure Pick(X: Integer): Integer var ${REACH_LATCH}: Boolean; ${LOCAL_SELECTOR_DECL}`,
+    );
+    expect(out).toContain(
+      `    var ${REACH_LATCH}: Boolean; ${LOCAL_SELECTOR_DECL}\n#if not CLEAN27\n        L: Integer;`,
+    );
+    expect(out).toContain(`P: Integer; ${REACH_LATCH}: Boolean; ${LOCAL_SELECTOR_DECL}`);
     expect(out.split(`${REACH_LATCH}: Boolean;`).length - 1).toBe(3);
     expect(directiveLinesClean(out)).toBe(true);
     expect(linesWithoutInstrumentation(out)).toBe(src.split("\n").length);
@@ -2902,26 +3007,32 @@ function directiveLinesClean(text: string): boolean {
   });
 }
 
-const SELECTOR_DECL = 'MutationSelector: Codeunit "Mutation Selector";';
-
 /** Line count with the lines the rest of the instrumentation adds by design undone, so what is
  *  left measures whether the LATCH edits moved a line. Two things are undone:
- *  - R-297's object-level selector declaration (`\n        <decl>` appended to a var section, or
- *    `    var\n        <decl>\n\n` before the first member), once;
+ *  - R-297's object-level selector splice, which since PR-576 (R1255) holds the R1255 note on each
+ *    line that held the declaration (`\n        <note>` appended to a var section, or
+ *    `    <note>\n        <note>\n\n` before the first member), once. The routine's own local sits on
+ *    a line that already existed, so it moves no line;
  *  - each ONE-BRANCH `emitDispatch` guard chain,
  *    `if MutationSelector.Active('id') then begin\n  <branch>\nend else begin\n  <original>\nend;`,
  *    folded back to `<original>`.
  *  Only that shape: a chain with several branches, or an original statement containing `\nend`,
  *  is not folded correctly and the count comes out wrong. That fails the test, never passes it. */
 function linesWithoutInstrumentation(text: string): number {
-  return text
-    .replace(`    var\n        ${SELECTOR_DECL}\n\n`, "")
-    .replace(`\n        ${SELECTOR_DECL}`, "")
-    .replace(
-      /if MutationSelector\.Active\('[^']+'\) then begin\n {2}[\s\S]*?\nend else begin\n {2}([\s\S]*?)\nend(;?)/g,
-      "$1$2",
-    )
-    .split("\n").length;
+  return (
+    text
+      .replace(`    ${SELECTOR_LOCAL_NOTE}\n        ${SELECTOR_LOCAL_NOTE}\n\n`, "")
+      .replace(`\n        ${SELECTOR_LOCAL_NOTE}`, "")
+      // An object holding a latch-refused routine keeps the old global (PR-576, `objectsKeepingGlobal`): its splice is
+      // still the declaration. One object, one splice: at most one of the four forms matches.
+      .replace(`    var\n        ${LOCAL_SELECTOR_DECL}\n\n`, "")
+      .replace(`\n        ${LOCAL_SELECTOR_DECL}`, "")
+      .replace(
+        /if MutationSelector\.Active\('[^']+'\) then begin\n {2}[\s\S]*?\nend else begin\n {2}([\s\S]*?)\nend(;?)/g,
+        "$1$2",
+      )
+      .split("\n").length
+  );
 }
 
 describe("R312: a member var section ending in #if gets its latch after the var keyword", () => {
@@ -2942,8 +3053,12 @@ describe("R312: a member var section ending in #if gets its latch after the var 
     ];
     const ided = assignMutantIds(new Map([["f.al", specs]])).get("f.al") ?? [];
     const out = compileSchemataForFile(INBODY_SRC, root, specs, ided);
-    expect(out).toContain(`    var ${REACH_LATCH}: Boolean;\n#if not CLEAN27\n        K: Integer;`);
-    expect(out).toContain(`    var ${REACH_LATCH}: Boolean; // note\n        A: Integer;`);
+    expect(out).toContain(
+      `    var ${REACH_LATCH}: Boolean; ${LOCAL_SELECTOR_DECL}\n#if not CLEAN27\n        K: Integer;`,
+    );
+    expect(out).toContain(
+      `    var ${REACH_LATCH}: Boolean; ${LOCAL_SELECTOR_DECL} // note\n        A: Integer;`,
+    );
     // Same-line only: `\s` alone would also match the newline before `begin` a few lines later,
     // making this unsatisfiable for any real emission. `[ \t]*` stays on the `#endif` line.
     expect(out).not.toMatch(/#endif[ \t]*\S/);
@@ -3076,6 +3191,11 @@ describe("R-303 run 002: a directive around a member's var section never carries
     expect(out).toContain(`#pragma warning disable AL0432
     var ${L} begin`);
     expect(out.split(L).length - 1).toBe(8);
+    // PR-576 (R1255): P9 is a latch-refused shape, so this object keeps the old object-level global and no
+    // routine of it declares a local.
+    expect(out).toContain(`    var\n        Glob: Integer;\n        ${LOCAL_SELECTOR_DECL}\n`);
+    expect(out.split(LOCAL_SELECTOR_DECL).length - 1).toBe(1);
+    expect(out).not.toContain(SELECTOR_LOCAL_NOTE);
     expect(directiveLinesClean(out)).toBe(true);
     expect(linesWithoutInstrumentation(out)).toBe(DIRECTIVE_SRC.split("\n").length);
   });
@@ -3147,9 +3267,11 @@ describe("R-303 run 002: a directive around a member's var section never carries
     const ided = assignMutantIds(new Map([["f.al", specs]])).get("f.al") ?? [];
     const out = compileSchemataForFile(src, root, specs, ided);
     const L = `${REACH_LATCH}: Boolean;`;
-    expect(out).toContain(`    var ${L}\n    begin`);
-    expect(out).toContain(`    var ${L}\n        // only a comment\n    begin`);
-    expect(out).toContain(`        B: Integer; ${L}`);
+    expect(out).toContain(`    var ${L} ${LOCAL_SELECTOR_DECL}\n    begin`);
+    expect(out).toContain(
+      `    var ${L} ${LOCAL_SELECTOR_DECL}\n        // only a comment\n    begin`,
+    );
+    expect(out).toContain(`        B: Integer; ${L} ${LOCAL_SELECTOR_DECL}`);
     // Exactly one `var` keyword per member: a second section would fail the whole artifact.
     for (const name of ["Empty", "CommentOnly", "Plain"]) {
       const member = out.slice(out.indexOf(`procedure ${name}(`)).split("end;")[0] ?? "";
@@ -3322,13 +3444,18 @@ describe("R316: a split-header procedure whose arms each have their own var sect
         .split("\n")
         .filter((l) => l.startsWith("    procedure ")).length;
       expect(headers).toHaveLength(arms);
-      for (const h of headers) expect(h.endsWith(` var ${REACH_LATCH}: Boolean;`)).toBe(true);
+      for (const h of headers) {
+        expect(h.endsWith(` var ${REACH_LATCH}: Boolean; ${LOCAL_SELECTOR_DECL}`)).toBe(true);
+      }
       expect(text.split(`${REACH_LATCH}: Boolean;`).length - 1).toBe(arms);
       // Every arm's own `var` keyword is blanked: no line between the first #if and begin is `var`.
       const region = text.slice(text.indexOf("#if"), text.indexOf("    begin"));
       expect(region.split("\n").filter((l) => l.trim() === "var")).toEqual([]);
       expect(text.split("MutationSelector.Reached(").length - 1).toBe(2);
-      expect(text.split(SELECTOR_DECL).length - 1).toBe(1);
+      // PR-576 (R1255): one note at the object splice; one local per arm's header (a split header is one routine
+      // per arm), and none left at object level.
+      expect(text.split(SELECTOR_LOCAL_NOTE).length - 1).toBeGreaterThanOrEqual(1);
+      expect(text.split(LOCAL_SELECTOR_DECL).length - 1).toBe(arms);
       expect(directiveLinesClean(out)).toBe(true);
       expect(linesWithoutInstrumentation(text)).toBe(lf(c.src).split("\n").length);
     });
@@ -3471,19 +3598,25 @@ ${PREAMBLE_BODY}`;
     const specs = assignments.map((n) => spec(n, "Glob := 0", "lethal.op"));
     const ided = assignMutantIds(new Map([["f.al", specs]])).get("f.al") ?? [];
     const out = compileSchemataForFile(src, root, specs, ided);
-    expect(out).toContain(`P: Integer; ${REACH_LATCH}: Boolean;`);
-    expect(out).toContain(`    procedure Hoist(X: Integer): Integer var ${REACH_LATCH}: Boolean;`);
-    expect(out).toContain(`S: Integer; ${REACH_LATCH}: Boolean;`);
-    // R316: the preamble's two arms each take the latch on their own header line.
+    expect(out).toContain(`P: Integer; ${REACH_LATCH}: Boolean; ${LOCAL_SELECTOR_DECL}`);
+    expect(out).toContain(
+      `    procedure Hoist(X: Integer): Integer var ${REACH_LATCH}: Boolean; ${LOCAL_SELECTOR_DECL}`,
+    );
+    expect(out).toContain(`S: Integer; ${REACH_LATCH}: Boolean; ${LOCAL_SELECTOR_DECL}`);
+    // R316: the preamble's two arms each take the latch (and the selector local) on their own header line.
     expect(
-      out.split(`    procedure Pick(X: Integer): Integer var ${REACH_LATCH}: Boolean;`).length - 1,
+      out.split(
+        `    procedure Pick(X: Integer): Integer var ${REACH_LATCH}: Boolean; ${LOCAL_SELECTOR_DECL}`,
+      ).length - 1,
     ).toBe(2);
     expect(out.split(`${REACH_LATCH}: Boolean;`).length - 1).toBe(5);
     expect(out.split("MutationSelector.Reached(").length - 1).toBe(4);
     // R-297: the selector goes after a declaration-only #if block's #endif, on a line of its own.
     expect(out).toContain(
-      `        Glob: Integer;\n#if not CLEAN27\n        Old: Integer;\n#endif\n        ${SELECTOR_DECL}\n`,
+      `        Glob: Integer;\n#if not CLEAN27\n        Old: Integer;\n#endif\n        ${SELECTOR_LOCAL_NOTE}\n`,
     );
+    // PR-576 (R1255): no object-level declaration; Pick (two arms), Hoist, Other, ... each own a local.
+    expect(out.split(SELECTOR_LOCAL_NOTE).length - 1).toBe(1);
     expect(directiveLinesClean(out)).toBe(true);
     expect(linesWithoutInstrumentation(out)).toBe(src.split("\n").length);
   });
