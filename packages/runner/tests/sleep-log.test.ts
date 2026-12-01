@@ -128,6 +128,12 @@ describe("judgeSleepWindow: clean only for a window the log covers", () => {
       "unknown",
     );
     expect(judgeSleepWindow(e, t("07:51:00"), t("07:51:30"), t("07:51:40")).verdict).toBe("clean");
+    // Red-check finding: above, the 45-minute span is also a writer gap, so that check decides. Here the span from the
+    // line before to resumed is under 310 s, so ONLY the lost-start rule can say unknown.
+    const short = log(beat("07:05:03"), sleep(null, "07:08:00"), beat("07:08:05"));
+    const v = judgeSleepWindow(short, t("07:06:00"), t("07:07:00"), t("07:08:30"));
+    expect(v.verdict).toBe("unknown");
+    expect(v.verdict === "unknown" ? v.why : "").toContain("start was lost");
   });
 
   test("before the first line, after a stale last line, and an empty log are unknown", () => {
