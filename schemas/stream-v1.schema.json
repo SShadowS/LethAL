@@ -1281,6 +1281,58 @@
       "required": [
         "type",
         "batchIndex",
+        "test",
+        "outcome",
+        "durationMs",
+        "seq"
+      ],
+      "properties": {
+        "type": {
+          "const": "baseline-warm-up"
+        },
+        "batchIndex": {
+          "type": "number"
+        },
+        "test": {
+          "type": "string"
+        },
+        "outcome": {
+          "type": "string",
+          "enum": [
+            "pass",
+            "fail",
+            "skip",
+            "timeout",
+            "deadline-exceeded",
+            "error"
+          ]
+        },
+        "durationMs": {
+          "type": "number"
+        },
+        "failureMessage": {
+          "type": "string"
+        },
+        "stopped": {
+          "const": true
+        },
+        "stoppedByUs": {
+          "const": true
+        },
+        "seq": {
+          "type": "number"
+        },
+        "atMs": {
+          "type": "number"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "batchIndex",
         "verdicts",
         "seq"
       ],

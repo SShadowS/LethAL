@@ -1822,6 +1822,50 @@
         }
       }
     },
+    "baselineWarmUps": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "batchIndex",
+          "test",
+          "outcome",
+          "durationMs"
+        ],
+        "properties": {
+          "batchIndex": {
+            "type": "number"
+          },
+          "test": {
+            "type": "string"
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "pass",
+              "fail",
+              "skip",
+              "timeout",
+              "deadline-exceeded",
+              "error"
+            ]
+          },
+          "durationMs": {
+            "type": "number"
+          },
+          "failureMessage": {
+            "type": "string"
+          },
+          "stopped": {
+            "const": true
+          },
+          "stoppedByUs": {
+            "const": true
+          }
+        }
+      }
+    },
     "testSymbolsUnverifiedFiles": {
       "type": "array",
       "items": {

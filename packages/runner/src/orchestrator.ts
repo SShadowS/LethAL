@@ -1937,6 +1937,13 @@ export interface SessionConfig {
    */
   readonly excludeTests?: readonly string[];
   /**
+   * PR-583 (R1292): `--bcdev-warm-up <Codeunit.Method>`, bcdev only. Before each baseline that runs live, this one test
+   * runs once, unmutated, as a throwaway: no baseline row, no verdict reads it, not in the resume fingerprint. Resolved
+   * against the suite before `--exclude-test`, so an excluded test may serve. Logged (`baseline-warm-up`) and listed in
+   * the report (`baselineWarmUps`). Spec docs/superpowers/specs/2026-12-01-pr583-bcdev-warm-up.md.
+   */
+  readonly bcdevWarmUp?: string;
+  /**
    * PR-307 (R1168): the session kind the user's CI runs (`lethal.config.json`'s `ciSessionKind`, validated at load). NO
    * DEFAULT: unset, a run whose FINAL test list holds a session-kind-sensitive test is refused (`SessionKindUnsetError`).
    * Set, such tests are labelled in the report (`sessionKindSensitiveTests`) and `session-kind-mismatch` marks a backend of
@@ -5942,6 +5949,8 @@ interface BatchScope {
    * TestPage. `dispatchUnmutated` never sends one. Absent or empty: nothing refused.
    */
   readonly testPageRefused?: ReadonlyMap<string, string>;
+  /** PR-583 (R1292): the `--bcdev-warm-up` test, run once before each live baseline and never recorded. */
+  readonly warmUp?: TestMethodRef;
   /** PR-298: the session's raw-reach trace, when asked for. */
   readonly reachTrace?: ReachTrace;
   /** PR-303: `LETHAL_V3_REACH_PRUNE=on`, read and checked once per session. */
@@ -6815,10 +6824,13 @@ function testPageRefusedVerdict(scope: BatchScope, ref: TestMethodRef): TestVerd
  * in-flight rules a baseline run needs. `stop: true` means the session can do nothing more: the
  * lease answer was handled or the run was quarantined in flight, and `verdict` is not a result.
  * Shared by `scoreBatch`'s baseline and C02-06's second unmutated run (decision 11).
+ * PR-583 (R1292): `record = false` is the `--bcdev-warm-up` throwaway: the same call, timeout and R-236c, lease and
+ * in-flight rules, but no baseline row is written.
  */
 async function dispatchUnmutated(
   scope: BatchScope,
   ref: TestMethodRef,
+  record = true,
 ): Promise<{ readonly verdict: TestVerdict; readonly stop: boolean }> {
   const {
     backend,
@@ -6836,7 +6848,7 @@ async function dispatchUnmutated(
   // nothing downstream mistakes it for an answer from BC.
   const refused = testPageRefusedVerdict(scope, ref);
   if (refused !== undefined) {
-    store.recordTestResult(runId, null, null, ref, "skip", 0, refused.failureMessage);
+    if (record) store.recordTestResult(runId, null, null, ref, "skip", 0, refused.failureMessage);
     return { verdict: refused, stop: false };
   }
   const v = ownStopAsTimeout(
@@ -6854,18 +6866,19 @@ async function dispatchUnmutated(
   );
   // Baseline test results are not tied to any mutant: mutant_row_id stays NULL. R206: the
   // session id rides along as data (the store's liveness check counts baseline rows too).
-  store.recordTestResult(
-    runId,
-    null,
-    null,
-    ref,
-    v.outcome,
-    v.durationMs,
-    v.failureMessage,
-    undefined,
-    v.sessionId,
-    v.measuredDurationMs,
-  );
+  if (record)
+    store.recordTestResult(
+      runId,
+      null,
+      null,
+      ref,
+      v.outcome,
+      v.durationMs,
+      v.failureMessage,
+      undefined,
+      v.sessionId,
+      v.measuredDurationMs,
+    );
   // Layer 5C-B1 (design §5/§6/§8): a lease answer must be classified BEFORE the generic
   // `requiresUnsafeLatch` quarantine below, which would otherwise record a durable tier
   // quarantine for a lease loss that leaves the container perfectly healthy, and would
@@ -6892,7 +6905,7 @@ async function dispatchUnmutated(
       quarantineStore,
       resourceKey,
       nowIso,
-      detail: `baseline test in-flight-unknown running ${ref.method}: ${v.failureMessage ?? "no failure message"}${tombstoneSentence(v.stopState)}`,
+      detail: `${record ? "baseline test" : "--bcdev-warm-up test (not counted)"} in-flight-unknown running ${ref.method}: ${v.failureMessage ?? "no failure message"}${tombstoneSentence(v.stopState)}`,
     });
     return { verdict: v, stop: true };
   }
@@ -7363,7 +7376,28 @@ async function scoreBatch(scope: BatchScope, input: ScoreBatchInput): Promise<Sc
         backend.noteReusedBaseline?.(baseline);
       }
     }
-    for (const ref of reused !== undefined ? [] : tests) {
+    // PR-583 (R1292): `--bcdev-warm-up`, once per baseline that runs live (no reused snapshot), before its first test,
+    // so a cold server's first-touch load cannot time out a counted test. No row; its outcome is logged and listed in
+    // the report and read by nothing that scores. A lease loss or an in-flight-unknown answer stops the session exactly
+    // as it would for the first baseline test, and the baseline then runs nothing.
+    let warmUpStopped = false;
+    const warm = scope.warmUp;
+    if (warm !== undefined && reused === undefined && scope.timeBudget?.exhausted !== true) {
+      const { verdict: wv, stop: wStop } = await dispatchUnmutated(scope, warm, false);
+      emit({
+        type: "baseline-warm-up",
+        batchIndex: batchIdx,
+        test: qualifiedTestName(warm),
+        outcome: wv.outcome,
+        durationMs: wv.durationMs,
+        ...(wv.failureMessage !== undefined ? { failureMessage: wv.failureMessage } : {}),
+        ...(wStop ? { stopped: true as const } : {}),
+        // Review SHOULD 4: OUR stop ended it on the server (R658's stopState); a reader can tell it from BC's own end.
+        ...(wv.stopState !== undefined ? { stoppedByUs: true as const } : {}),
+      });
+      warmUpStopped = wStop;
+    }
+    for (const ref of reused !== undefined || warmUpStopped ? [] : tests) {
       // R955: the budget bounds the baseline too: no new baseline call once it has run out.
       if (scope.timeBudget?.exhausted === true) {
         scope.timeBudget.reach(input.mutantCount ?? 0, batchIdx + 1, {
@@ -8815,6 +8849,35 @@ async function runSessionBody(
       excludeTestRecords.push({ test: qualifiedTestName(t), file: t.file, reason: "exclude-test" });
       excludeTestKeys.push(testKeyOf(t));
     }
+  }
+  // PR-583 (R1292): `--bcdev-warm-up`, resolved here against the suite BEFORE `--exclude-test` (so an excluded test may
+  // serve), with the same name matching; refused by name before the lease. Not part of `tests` or the fingerprint.
+  let warmUpRef: TestMethodRef | undefined;
+  if (cfg.bcdevWarmUp !== undefined) {
+    if (!isBcdev(caps.kind)) {
+      throw new Error(
+        `--bcdev-warm-up is for the bcdev backend (not client mode); this run's backend is ${caps.kind}. Refusing rather than ignoring it.`,
+      );
+    }
+    const [w, ...more] = excludeNamedTests(chosen.tests, [cfg.bcdevWarmUp]).excluded;
+    if (w === undefined || more.length > 0) {
+      throw new Error(
+        `--bcdev-warm-up matched ${w === undefined ? "no test" : `${more.length + 1} tests`} for "${cfg.bcdevWarmUp}". A name is Codeunit.Method (the codeunit's AL name), compared whole, ignoring case and double quotes, against this run's tests after --tests-only and the #if arm filter (an --exclude-test test may serve).`,
+      );
+    }
+    if (scanTestPageModel(testModel, [w]).size > 0) {
+      throw new Error(
+        `--bcdev-warm-up names ${qualifiedTestName(w)}, which may open a TestPage; the fenced session never sends such a test (R-236c). Name another test.`,
+      );
+    }
+    // PR-583 review BLOCK 1: a BC run leaves Company-writing tests out by default (PR-212, R1113: one left a tier
+    // answering 401 to every call); the warm-up runs before every baseline, so it may not bring one back silently.
+    if (companyWriteMethods(testModel, [w]).length > 0 && cfg.keepCompanyTests !== true) {
+      throw new Error(
+        `--bcdev-warm-up names ${qualifiedTestName(w)}, which writes the Company table; a BC run leaves such tests out by default (R1113). Name another test, or pass --keep-company-tests.`,
+      );
+    }
+    warmUpRef = w;
   }
   // PR-212 (R1113): on a BC backend, the test methods that write the Company table are left out by name, through
   // the same records as `--exclude-test`, unless `--keep-company-tests`. al-runner-v3 opens no BC tier: untouched.
@@ -10375,6 +10438,7 @@ async function runSessionBody(
       minMutantBudgetMs,
       baselineTimeoutMs,
       testPageRefused,
+      ...(warmUpRef !== undefined ? { warmUp: warmUpRef } : {}),
       ...(isBcdevClient(caps.kind) && !isClientFencedMode(caps.coverage)
         ? { clientUnscored: new Set(testPageScan.keys()) }
         : {}),
