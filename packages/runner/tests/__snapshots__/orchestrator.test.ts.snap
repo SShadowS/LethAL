@@ -7099,8 +7099,16 @@ exports[`C02-04 characterization 7: lease lost mid-batch 1`] = `
     },
     {
       "event": {
-        "runId": 1,
+        "code": "bc-build-unknown",
+        "message": "[lethal] the BC build or the LethAL Control version could not be read (the backend cannot read installed versions; the backend cannot read the LethAL Control version); this run records it as unknown, and a later --resume of it will be refused (R1280). Run to the end, or fix the read and start fresh.",
         "seq": 3,
+        "type": "warning",
+      },
+    },
+    {
+      "event": {
+        "runId": 1,
+        "seq": 4,
         "streamSchemaVersion": 1,
         "type": "stream-started",
       },
@@ -7108,7 +7116,7 @@ exports[`C02-04 characterization 7: lease lost mid-batch 1`] = `
     {
       "event": {
         "phase": "generate",
-        "seq": 4,
+        "seq": 5,
         "type": "phase-entered",
       },
     },
@@ -7130,7 +7138,7 @@ exports[`C02-04 characterization 7: lease lost mid-batch 1`] = `
         "notInstrumentedFiles": [],
         "numberingDigest": "a73435435ce263df5e41459ad0091afd1d415c2069c59e407a97e5ef8d2f1ea4",
         "preprocExcludedFiles": [],
-        "seq": 5,
+        "seq": 6,
         "siteCount": 9,
         "sourceSha256": "42983a9e3a3a3f1f4792c9d99f4ba0673cc827e8e5d91239696ad8a605f66d23",
         "testAlSetSha256": "1fae565f655972e8fe679868decdb43d442575d34f359be5b5bc4c0a4474ae9f",
@@ -7144,14 +7152,14 @@ exports[`C02-04 characterization 7: lease lost mid-batch 1`] = `
       "event": {
         "code": "stop-hung-sessions-off",
         "message": "--stop-hung-sessions is off: a mutant that never ends will quarantine this server's tier instead of scoring timeout-killed. On GitHub #52 this lost 12 of 17 mutants and needed \`lethal clear-quarantine\` and \`lethal force-reset-lease\` to recover. Fix: pass --stop-hung-sessions, or set "stopHungSessions": true in the config's bcdev section (an envTool config ignores that field, so there only the flag works). It is off by default because it ends a hung session on the server, which is the server owner's call.",
-        "seq": 6,
+        "seq": 7,
         "type": "warning",
       },
     },
     {
       "event": {
         "phase": "generate",
-        "seq": 7,
+        "seq": 8,
         "type": "phase-left",
       },
     },
@@ -7166,7 +7174,7 @@ exports[`C02-04 characterization 7: lease lost mid-batch 1`] = `
     {
       "event": {
         "phase": "deploy",
-        "seq": 8,
+        "seq": 9,
         "type": "phase-entered",
       },
     },
@@ -7193,14 +7201,14 @@ exports[`C02-04 characterization 7: lease lost mid-batch 1`] = `
         "appVersion": "<appVersion#1>",
         "batchIndex": 0,
         "guardCount": 9,
-        "seq": 9,
+        "seq": 10,
         "type": "batch-published",
       },
     },
     {
       "event": {
         "phase": "deploy",
-        "seq": 10,
+        "seq": 11,
         "type": "phase-left",
       },
     },
@@ -7208,7 +7216,7 @@ exports[`C02-04 characterization 7: lease lost mid-batch 1`] = `
       "event": {
         "batchIndex": 0,
         "phase": "baseline",
-        "seq": 11,
+        "seq": 12,
         "testCount": 1,
         "type": "phase-entered",
       },
@@ -7228,14 +7236,14 @@ exports[`C02-04 characterization 7: lease lost mid-batch 1`] = `
     {
       "event": {
         "phase": "baseline",
-        "seq": 12,
+        "seq": 13,
         "type": "phase-left",
       },
     },
     {
       "event": {
         "batchIndex": 0,
-        "seq": 13,
+        "seq": 14,
         "type": "baseline-batch-finished",
         "verdicts": [
           {
@@ -7250,7 +7258,7 @@ exports[`C02-04 characterization 7: lease lost mid-batch 1`] = `
       "event": {
         "detail": "estimate: 9 covered mutant(s), about 0 s of their covering tests' baseline time (not a bound or a forecast of this phase: on al-runner v3 serve it took 0.7 to 5.8 times it, R940)",
         "phase": "mutants",
-        "seq": 14,
+        "seq": 15,
         "type": "phase-entered",
       },
     },
@@ -7303,7 +7311,7 @@ exports[`C02-04 characterization 7: lease lost mid-batch 1`] = `
           "startIndex": 107,
           "startLine": 4,
         },
-        "seq": 15,
+        "seq": 16,
         "type": "mutant-scored",
         "verdict": "survived",
       },
@@ -7353,7 +7361,7 @@ exports[`C02-04 characterization 7: lease lost mid-batch 1`] = `
           "startIndex": 121,
           "startLine": 5,
         },
-        "seq": 16,
+        "seq": 17,
         "type": "mutant-scored",
         "verdict": "error",
       },
@@ -7361,14 +7369,14 @@ exports[`C02-04 characterization 7: lease lost mid-batch 1`] = `
     {
       "event": {
         "phase": "mutants",
-        "seq": 17,
+        "seq": 18,
         "type": "phase-left",
       },
     },
     {
       "event": {
         "phase": "teardown",
-        "seq": 18,
+        "seq": 19,
         "type": "phase-entered",
       },
     },
@@ -7379,7 +7387,7 @@ exports[`C02-04 characterization 7: lease lost mid-batch 1`] = `
     {
       "event": {
         "phase": "teardown",
-        "seq": 19,
+        "seq": 20,
         "type": "phase-left",
       },
     },
@@ -7387,20 +7395,20 @@ exports[`C02-04 characterization 7: lease lost mid-batch 1`] = `
       "event": {
         "batchIndex": 0,
         "reason": "lease-lost: this batch's artifact was deployed under a lease this session could no longer prove it held (lease-lost: OverBudgetDetected (mutant M0002): RunMutant lease-invalid) — verdicts discarded (design §6)",
-        "seq": 20,
+        "seq": 21,
         "type": "batch-invalidated",
       },
     },
     {
       "event": {
         "reason": "lease-lost: OverBudgetDetected (mutant M0002): RunMutant lease-invalid",
-        "seq": 21,
+        "seq": 22,
         "type": "quarantined",
       },
     },
     {
       "event": {
-        "seq": 22,
+        "seq": 23,
         "tests": [
           {
             "batchIndex": 0,
@@ -7414,7 +7422,7 @@ exports[`C02-04 characterization 7: lease lost mid-batch 1`] = `
     },
     {
       "event": {
-        "seq": 23,
+        "seq": 24,
         "type": "session-finished",
       },
     },
@@ -7730,8 +7738,16 @@ exports[`C02-04 characterization 8: R194 rule 2b 1`] = `
     },
     {
       "event": {
-        "runId": 1,
+        "code": "bc-build-unknown",
+        "message": "[lethal] the BC build or the LethAL Control version could not be read (the backend cannot read installed versions; the backend cannot read the LethAL Control version); this run records it as unknown, and a later --resume of it will be refused (R1280). Run to the end, or fix the read and start fresh.",
         "seq": 3,
+        "type": "warning",
+      },
+    },
+    {
+      "event": {
+        "runId": 1,
+        "seq": 4,
         "streamSchemaVersion": 1,
         "type": "stream-started",
       },
@@ -7739,7 +7755,7 @@ exports[`C02-04 characterization 8: R194 rule 2b 1`] = `
     {
       "event": {
         "phase": "generate",
-        "seq": 4,
+        "seq": 5,
         "type": "phase-entered",
       },
     },
@@ -7761,7 +7777,7 @@ exports[`C02-04 characterization 8: R194 rule 2b 1`] = `
         "notInstrumentedFiles": [],
         "numberingDigest": "a73435435ce263df5e41459ad0091afd1d415c2069c59e407a97e5ef8d2f1ea4",
         "preprocExcludedFiles": [],
-        "seq": 5,
+        "seq": 6,
         "siteCount": 9,
         "sourceSha256": "42983a9e3a3a3f1f4792c9d99f4ba0673cc827e8e5d91239696ad8a605f66d23",
         "testAlSetSha256": "1fae565f655972e8fe679868decdb43d442575d34f359be5b5bc4c0a4474ae9f",
@@ -7775,14 +7791,14 @@ exports[`C02-04 characterization 8: R194 rule 2b 1`] = `
       "event": {
         "code": "stop-hung-sessions-off",
         "message": "--stop-hung-sessions is off: a mutant that never ends will quarantine this server's tier instead of scoring timeout-killed. On GitHub #52 this lost 12 of 17 mutants and needed \`lethal clear-quarantine\` and \`lethal force-reset-lease\` to recover. Fix: pass --stop-hung-sessions, or set "stopHungSessions": true in the config's bcdev section (an envTool config ignores that field, so there only the flag works). It is off by default because it ends a hung session on the server, which is the server owner's call.",
-        "seq": 6,
+        "seq": 7,
         "type": "warning",
       },
     },
     {
       "event": {
         "phase": "generate",
-        "seq": 7,
+        "seq": 8,
         "type": "phase-left",
       },
     },
@@ -7797,7 +7813,7 @@ exports[`C02-04 characterization 8: R194 rule 2b 1`] = `
     {
       "event": {
         "phase": "deploy",
-        "seq": 8,
+        "seq": 9,
         "type": "phase-entered",
       },
     },
@@ -7824,14 +7840,14 @@ exports[`C02-04 characterization 8: R194 rule 2b 1`] = `
         "appVersion": "<appVersion#1>",
         "batchIndex": 0,
         "guardCount": 9,
-        "seq": 9,
+        "seq": 10,
         "type": "batch-published",
       },
     },
     {
       "event": {
         "phase": "deploy",
-        "seq": 10,
+        "seq": 11,
         "type": "phase-left",
       },
     },
@@ -7839,7 +7855,7 @@ exports[`C02-04 characterization 8: R194 rule 2b 1`] = `
       "event": {
         "batchIndex": 0,
         "phase": "baseline",
-        "seq": 11,
+        "seq": 12,
         "testCount": 1,
         "type": "phase-entered",
       },
@@ -7859,14 +7875,14 @@ exports[`C02-04 characterization 8: R194 rule 2b 1`] = `
     {
       "event": {
         "phase": "baseline",
-        "seq": 12,
+        "seq": 13,
         "type": "phase-left",
       },
     },
     {
       "event": {
         "batchIndex": 0,
-        "seq": 13,
+        "seq": 14,
         "type": "baseline-batch-finished",
         "verdicts": [
           {
@@ -7881,7 +7897,7 @@ exports[`C02-04 characterization 8: R194 rule 2b 1`] = `
       "event": {
         "detail": "estimate: 9 covered mutant(s), about 0 s of their covering tests' baseline time (not a bound or a forecast of this phase: on al-runner v3 serve it took 0.7 to 5.8 times it, R940)",
         "phase": "mutants",
-        "seq": 14,
+        "seq": 15,
         "type": "phase-entered",
       },
     },
@@ -7934,7 +7950,7 @@ exports[`C02-04 characterization 8: R194 rule 2b 1`] = `
           "startIndex": 107,
           "startLine": 4,
         },
-        "seq": 15,
+        "seq": 16,
         "type": "mutant-scored",
         "verdict": "survived",
       },
@@ -7955,7 +7971,7 @@ exports[`C02-04 characterization 8: R194 rule 2b 1`] = `
       "event": {
         "code": "lost-ack-unreadable",
         "message": "[lethal] OverBudgetDetected: unreadable answer from RunMutant (RunMutant connection failed after dispatch: Error: The socket connection was closed unexpectedly) — reconciling against the operation marker before deciding anything",
-        "seq": 16,
+        "seq": 17,
         "type": "warning",
       },
     },
@@ -7969,7 +7985,7 @@ exports[`C02-04 characterization 8: R194 rule 2b 1`] = `
       "event": {
         "code": "lost-ack-not-started",
         "message": "[lethal] OverBudgetDetected: the server's operation marker shows this attempt was never claimed (idle, last completed op is the one before ours), so nothing of ours executed — the request died on the wire or was refused. Retrying once as a fresh attempt (R194)",
-        "seq": 17,
+        "seq": 18,
         "type": "warning",
       },
     },
@@ -8021,7 +8037,7 @@ exports[`C02-04 characterization 8: R194 rule 2b 1`] = `
           "startIndex": 121,
           "startLine": 5,
         },
-        "seq": 18,
+        "seq": 19,
         "type": "mutant-scored",
         "verdict": "survived",
       },
@@ -8071,7 +8087,7 @@ exports[`C02-04 characterization 8: R194 rule 2b 1`] = `
           "startIndex": 126,
           "startLine": 5,
         },
-        "seq": 19,
+        "seq": 20,
         "type": "mutant-scored",
         "verdict": "survived",
       },
@@ -8125,7 +8141,7 @@ exports[`C02-04 characterization 8: R194 rule 2b 1`] = `
           "startIndex": 229,
           "startLine": 9,
         },
-        "seq": 20,
+        "seq": 21,
         "type": "mutant-scored",
         "verdict": "survived",
       },
@@ -8175,7 +8191,7 @@ exports[`C02-04 characterization 8: R194 rule 2b 1`] = `
           "startIndex": 243,
           "startLine": 10,
         },
-        "seq": 21,
+        "seq": 22,
         "type": "mutant-scored",
         "verdict": "survived",
       },
@@ -8225,7 +8241,7 @@ exports[`C02-04 characterization 8: R194 rule 2b 1`] = `
           "startIndex": 248,
           "startLine": 10,
         },
-        "seq": 22,
+        "seq": 23,
         "type": "mutant-scored",
         "verdict": "survived",
       },
@@ -8279,7 +8295,7 @@ exports[`C02-04 characterization 8: R194 rule 2b 1`] = `
           "startIndex": 351,
           "startLine": 14,
         },
-        "seq": 23,
+        "seq": 24,
         "type": "mutant-scored",
         "verdict": "survived",
       },
@@ -8329,7 +8345,7 @@ exports[`C02-04 characterization 8: R194 rule 2b 1`] = `
           "startIndex": 365,
           "startLine": 15,
         },
-        "seq": 24,
+        "seq": 25,
         "type": "mutant-scored",
         "verdict": "survived",
       },
@@ -8379,7 +8395,7 @@ exports[`C02-04 characterization 8: R194 rule 2b 1`] = `
           "startIndex": 370,
           "startLine": 15,
         },
-        "seq": 25,
+        "seq": 26,
         "type": "mutant-scored",
         "verdict": "survived",
       },
@@ -8387,14 +8403,14 @@ exports[`C02-04 characterization 8: R194 rule 2b 1`] = `
     {
       "event": {
         "phase": "mutants",
-        "seq": 26,
+        "seq": 27,
         "type": "phase-left",
       },
     },
     {
       "event": {
         "phase": "teardown",
-        "seq": 27,
+        "seq": 28,
         "type": "phase-entered",
       },
     },
@@ -8412,13 +8428,13 @@ exports[`C02-04 characterization 8: R194 rule 2b 1`] = `
     {
       "event": {
         "phase": "teardown",
-        "seq": 28,
+        "seq": 29,
         "type": "phase-left",
       },
     },
     {
       "event": {
-        "seq": 29,
+        "seq": 30,
         "tests": [
           {
             "batchIndex": 0,
@@ -8432,7 +8448,7 @@ exports[`C02-04 characterization 8: R194 rule 2b 1`] = `
     },
     {
       "event": {
-        "seq": 30,
+        "seq": 31,
         "type": "session-finished",
       },
     },
@@ -9699,8 +9715,16 @@ exports[`C02-04 characterization 13: baseline pre-dispatch retry 1`] = `
     },
     {
       "event": {
-        "runId": 1,
+        "code": "bc-build-unknown",
+        "message": "[lethal] the BC build or the LethAL Control version could not be read (the backend cannot read installed versions; the backend cannot read the LethAL Control version); this run records it as unknown, and a later --resume of it will be refused (R1280). Run to the end, or fix the read and start fresh.",
         "seq": 3,
+        "type": "warning",
+      },
+    },
+    {
+      "event": {
+        "runId": 1,
+        "seq": 4,
         "streamSchemaVersion": 1,
         "type": "stream-started",
       },
@@ -9708,7 +9732,7 @@ exports[`C02-04 characterization 13: baseline pre-dispatch retry 1`] = `
     {
       "event": {
         "phase": "generate",
-        "seq": 4,
+        "seq": 5,
         "type": "phase-entered",
       },
     },
@@ -9730,7 +9754,7 @@ exports[`C02-04 characterization 13: baseline pre-dispatch retry 1`] = `
         "notInstrumentedFiles": [],
         "numberingDigest": "a73435435ce263df5e41459ad0091afd1d415c2069c59e407a97e5ef8d2f1ea4",
         "preprocExcludedFiles": [],
-        "seq": 5,
+        "seq": 6,
         "siteCount": 9,
         "sourceSha256": "42983a9e3a3a3f1f4792c9d99f4ba0673cc827e8e5d91239696ad8a605f66d23",
         "testAlSetSha256": "1fae565f655972e8fe679868decdb43d442575d34f359be5b5bc4c0a4474ae9f",
@@ -9744,14 +9768,14 @@ exports[`C02-04 characterization 13: baseline pre-dispatch retry 1`] = `
       "event": {
         "code": "stop-hung-sessions-off",
         "message": "--stop-hung-sessions is off: a mutant that never ends will quarantine this server's tier instead of scoring timeout-killed. On GitHub #52 this lost 12 of 17 mutants and needed \`lethal clear-quarantine\` and \`lethal force-reset-lease\` to recover. Fix: pass --stop-hung-sessions, or set "stopHungSessions": true in the config's bcdev section (an envTool config ignores that field, so there only the flag works). It is off by default because it ends a hung session on the server, which is the server owner's call.",
-        "seq": 6,
+        "seq": 7,
         "type": "warning",
       },
     },
     {
       "event": {
         "phase": "generate",
-        "seq": 7,
+        "seq": 8,
         "type": "phase-left",
       },
     },
@@ -9766,7 +9790,7 @@ exports[`C02-04 characterization 13: baseline pre-dispatch retry 1`] = `
     {
       "event": {
         "phase": "deploy",
-        "seq": 8,
+        "seq": 9,
         "type": "phase-entered",
       },
     },
@@ -9793,14 +9817,14 @@ exports[`C02-04 characterization 13: baseline pre-dispatch retry 1`] = `
         "appVersion": "<appVersion#1>",
         "batchIndex": 0,
         "guardCount": 9,
-        "seq": 9,
+        "seq": 10,
         "type": "batch-published",
       },
     },
     {
       "event": {
         "phase": "deploy",
-        "seq": 10,
+        "seq": 11,
         "type": "phase-left",
       },
     },
@@ -9808,7 +9832,7 @@ exports[`C02-04 characterization 13: baseline pre-dispatch retry 1`] = `
       "event": {
         "batchIndex": 0,
         "phase": "baseline",
-        "seq": 11,
+        "seq": 12,
         "testCount": 1,
         "type": "phase-entered",
       },
@@ -9843,14 +9867,14 @@ exports[`C02-04 characterization 13: baseline pre-dispatch retry 1`] = `
     {
       "event": {
         "phase": "baseline",
-        "seq": 12,
+        "seq": 13,
         "type": "phase-left",
       },
     },
     {
       "event": {
         "batchIndex": 0,
-        "seq": 13,
+        "seq": 14,
         "type": "baseline-batch-finished",
         "verdicts": [
           {
@@ -9865,7 +9889,7 @@ exports[`C02-04 characterization 13: baseline pre-dispatch retry 1`] = `
       "event": {
         "detail": "estimate: 9 covered mutant(s), about 0 s of their covering tests' baseline time (not a bound or a forecast of this phase: on al-runner v3 serve it took 0.7 to 5.8 times it, R940)",
         "phase": "mutants",
-        "seq": 14,
+        "seq": 15,
         "type": "phase-entered",
       },
     },
@@ -9918,7 +9942,7 @@ exports[`C02-04 characterization 13: baseline pre-dispatch retry 1`] = `
           "startIndex": 107,
           "startLine": 4,
         },
-        "seq": 15,
+        "seq": 16,
         "type": "mutant-scored",
         "verdict": "survived",
       },
@@ -9968,7 +9992,7 @@ exports[`C02-04 characterization 13: baseline pre-dispatch retry 1`] = `
           "startIndex": 121,
           "startLine": 5,
         },
-        "seq": 16,
+        "seq": 17,
         "type": "mutant-scored",
         "verdict": "survived",
       },
@@ -10018,7 +10042,7 @@ exports[`C02-04 characterization 13: baseline pre-dispatch retry 1`] = `
           "startIndex": 126,
           "startLine": 5,
         },
-        "seq": 17,
+        "seq": 18,
         "type": "mutant-scored",
         "verdict": "survived",
       },
@@ -10072,7 +10096,7 @@ exports[`C02-04 characterization 13: baseline pre-dispatch retry 1`] = `
           "startIndex": 229,
           "startLine": 9,
         },
-        "seq": 18,
+        "seq": 19,
         "type": "mutant-scored",
         "verdict": "survived",
       },
@@ -10122,7 +10146,7 @@ exports[`C02-04 characterization 13: baseline pre-dispatch retry 1`] = `
           "startIndex": 243,
           "startLine": 10,
         },
-        "seq": 19,
+        "seq": 20,
         "type": "mutant-scored",
         "verdict": "survived",
       },
@@ -10172,7 +10196,7 @@ exports[`C02-04 characterization 13: baseline pre-dispatch retry 1`] = `
           "startIndex": 248,
           "startLine": 10,
         },
-        "seq": 20,
+        "seq": 21,
         "type": "mutant-scored",
         "verdict": "survived",
       },
@@ -10226,7 +10250,7 @@ exports[`C02-04 characterization 13: baseline pre-dispatch retry 1`] = `
           "startIndex": 351,
           "startLine": 14,
         },
-        "seq": 21,
+        "seq": 22,
         "type": "mutant-scored",
         "verdict": "survived",
       },
@@ -10276,7 +10300,7 @@ exports[`C02-04 characterization 13: baseline pre-dispatch retry 1`] = `
           "startIndex": 365,
           "startLine": 15,
         },
-        "seq": 22,
+        "seq": 23,
         "type": "mutant-scored",
         "verdict": "survived",
       },
@@ -10326,7 +10350,7 @@ exports[`C02-04 characterization 13: baseline pre-dispatch retry 1`] = `
           "startIndex": 370,
           "startLine": 15,
         },
-        "seq": 23,
+        "seq": 24,
         "type": "mutant-scored",
         "verdict": "survived",
       },
@@ -10334,14 +10358,14 @@ exports[`C02-04 characterization 13: baseline pre-dispatch retry 1`] = `
     {
       "event": {
         "phase": "mutants",
-        "seq": 24,
+        "seq": 25,
         "type": "phase-left",
       },
     },
     {
       "event": {
         "phase": "teardown",
-        "seq": 25,
+        "seq": 26,
         "type": "phase-entered",
       },
     },
@@ -10359,13 +10383,13 @@ exports[`C02-04 characterization 13: baseline pre-dispatch retry 1`] = `
     {
       "event": {
         "phase": "teardown",
-        "seq": 26,
+        "seq": 27,
         "type": "phase-left",
       },
     },
     {
       "event": {
-        "seq": 27,
+        "seq": 28,
         "tests": [
           {
             "batchIndex": 0,
@@ -10379,7 +10403,7 @@ exports[`C02-04 characterization 13: baseline pre-dispatch retry 1`] = `
     },
     {
       "event": {
-        "seq": 28,
+        "seq": 29,
         "type": "session-finished",
       },
     },

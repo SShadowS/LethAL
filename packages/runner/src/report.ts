@@ -2196,7 +2196,22 @@ export interface SessionReport {
      * `STRANDED_SKIP_INTERPRETATION` for what a non-zero value means to a reader.
      */
     readonly skippedStranded: number;
+    /**
+     * PR-559 (R1280): the BC build (installed Base Application version) and LethAL Control version the RESUMED run
+     * was measured on: the build every carried row comes from. A resume across another build or control version is
+     * refused, so they equal this report's own `bcBuild`/`controlVersion`; recorded, never inferred. Absent when the
+     * prior run recorded none (a session without a lease, or a non-BC backend).
+     */
+    readonly bcBuild?: string;
+    readonly controlVersion?: string;
   };
+  /**
+   * PR-559 (R1280): the BC build (installed Base Application version, read by app id) and the LethAL Control version
+   * this session started on. Absent on a session without a lease, on a non-BC backend, and when the server did not
+   * answer (a resume of such a run is refused).
+   */
+  readonly bcBuild?: string;
+  readonly controlVersion?: string;
   /**
    * Wall-clock cost of this run, split into the phases that scale differently — the whole point
    * of recording it. `deploy` scales with PROJECT size (every file compiles, whether or not it
@@ -4295,6 +4310,8 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
     identityScheme: IDENTITY_SCHEME,
     ...(input.sourceSha256 !== undefined ? { sourceSha256: input.sourceSha256 } : {}),
     ...(input.testSourceSha256 !== undefined ? { testSourceSha256: input.testSourceSha256 } : {}),
+    ...(input.bcBuild !== undefined ? { bcBuild: input.bcBuild } : {}), // PR-559
+    ...(input.controlVersion !== undefined ? { controlVersion: input.controlVersion } : {}),
     ...(input.testAlSetSha256 !== undefined ? { testAlSetSha256: input.testAlSetSha256 } : {}),
     ...(input.publishedTestAlSetSha256 !== undefined
       ? { publishedTestAlSetSha256: input.publishedTestAlSetSha256 }

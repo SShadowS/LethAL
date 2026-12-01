@@ -1586,8 +1586,20 @@
         },
         "skippedStranded": {
           "type": "number"
+        },
+        "bcBuild": {
+          "type": "string"
+        },
+        "controlVersion": {
+          "type": "string"
         }
       }
+    },
+    "bcBuild": {
+      "type": "string"
+    },
+    "controlVersion": {
+      "type": "string"
     },
     "timings": {
       "type": "object",

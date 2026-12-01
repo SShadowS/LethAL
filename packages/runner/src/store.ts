@@ -362,6 +362,11 @@ export interface RunRow {
   /** R969: `runs.database_id`, LethAL Control's `databaseId` read with `serverGeneration`. `null` on
    *  a run with no lease, or recorded before R969: a resume across a generation change refuses. */
   readonly databaseId: string | null;
+  /** PR-559 (R1280): `runs.bc_build`, the installed Base Application version the session started on. `null` with
+   *  no lease or before PR-559: a resume of a session with a lease refuses it (unknown is not equal). */
+  readonly bcBuild: string | null;
+  /** PR-559 (R1280): `runs.control_version`, the LethAL Control version the session started on; `null` as above. */
+  readonly controlVersion: string | null;
   /** PR-456: `runs.resumed_across_restart`: the run carried a survivor across a restart that lost the
    *  database (or carried one that did), so a later resume of it keeps the caveat. `false` on an older row. */
   readonly resumedAcrossRestart: boolean;
@@ -1005,6 +1010,10 @@ export class ResultsStore {
       ["runs", "test_scope TEXT", runCols],
       // R759: JSON `{testsOnly, excludeTests}`; NULL on an older row, read as "unknown".
       ["runs", "test_narrowing TEXT", runCols],
+      // PR-559 (R1280): the BC build (Base Application version) and the LethAL Control version a session WITH A
+      // LEASE started on; NULL with no lease, or before PR-559, read as "unknown": a resume refuses it.
+      ["runs", "bc_build TEXT", runCols],
+      ["runs", "control_version TEXT", runCols],
     ] as const) {
       const name = col.split(" ")[0] ?? "";
       if (!known.some((c) => c.name === name)) {
@@ -1083,6 +1092,10 @@ export class ResultsStore {
     testNarrowing?: TestNarrowing;
     /** R886: the v3 settings this run measured under. Absent writes NULL. */
     resumeInputs?: ResumeInputs;
+    /** PR-559 (R1280): the BC build (installed Base Application version) the session started on. Absent writes NULL. */
+    bcBuild?: string;
+    /** PR-559 (R1280): the LethAL Control version the session started on. Absent writes NULL. */
+    controlVersion?: string;
   }): number {
     // R325: every run records the identity scheme its keys are made under, so no later session
     // can read them as keys of another scheme.
@@ -1093,8 +1106,8 @@ export class ResultsStore {
       info.testAppDeps !== undefined;
     const r = this.db
       .query(
-        "INSERT INTO runs (project_path, backend, app_version, config_fingerprint, identity_scheme, build_symbols, coverage_mode, resource_key, server_generation, database_id, test_app_hash, test_app_proven, test_app_deps, test_digests, test_digest_parts, carry_hidden, generation_source_sha256, twin_tuples, numbering_digest, dependency_source_sha256, runner_build, test_scope, test_narrowing, resume_inputs) " +
-          "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+        "INSERT INTO runs (project_path, backend, app_version, config_fingerprint, identity_scheme, build_symbols, coverage_mode, resource_key, server_generation, database_id, test_app_hash, test_app_proven, test_app_deps, test_digests, test_digest_parts, carry_hidden, generation_source_sha256, twin_tuples, numbering_digest, dependency_source_sha256, runner_build, test_scope, test_narrowing, resume_inputs, bc_build, control_version) " +
+          "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
       )
       .get(
         info.projectPath,
@@ -1130,6 +1143,8 @@ export class ResultsStore {
                 : {}),
             }),
         info.resumeInputs === undefined ? null : JSON.stringify(info.resumeInputs),
+        info.bcBuild ?? null,
+        info.controlVersion ?? null,
       ) as {
       id: number;
     };
@@ -1565,7 +1580,7 @@ export class ResultsStore {
   getRun(runId: number): RunRow | null {
     const row = this.db
       .query(
-        "SELECT id, project_path, backend, config_fingerprint, finished_at, COALESCE(identity_scheme, 1) AS identity_scheme, build_symbols, coverage_mode, test_app_hash, test_app_proven, test_app_deps, carry_hidden, generation_source_sha256, twin_tuples, numbering_digest, dependency_source_sha256, runner_build, resource_key, server_generation, database_id, resumed_across_restart, test_scope, test_narrowing, resume_inputs FROM runs WHERE id = ?",
+        "SELECT id, project_path, backend, config_fingerprint, finished_at, COALESCE(identity_scheme, 1) AS identity_scheme, build_symbols, coverage_mode, test_app_hash, test_app_proven, test_app_deps, carry_hidden, generation_source_sha256, twin_tuples, numbering_digest, dependency_source_sha256, runner_build, resource_key, server_generation, database_id, resumed_across_restart, test_scope, test_narrowing, resume_inputs, bc_build, control_version FROM runs WHERE id = ?",
       )
       .get(runId) as {
       resumed_across_restart: number | null;
@@ -1575,6 +1590,8 @@ export class ResultsStore {
       resource_key: string | null;
       server_generation: string | null;
       database_id: string | null;
+      bc_build: string | null;
+      control_version: string | null;
       dependency_source_sha256: string | null;
       runner_build: string | null;
       test_app_proven: number | null;
@@ -1615,6 +1632,8 @@ export class ResultsStore {
       resourceKey: row.resource_key,
       serverGeneration: row.server_generation,
       databaseId: row.database_id,
+      bcBuild: row.bc_build,
+      controlVersion: row.control_version,
       resumedAcrossRestart: row.resumed_across_restart === 1,
       testScope: parseTestScope(row.test_scope, row.id),
       testNarrowing: parseTestNarrowing(row.test_narrowing, row.id),
@@ -2315,6 +2334,9 @@ export class ResultsStore {
     coverageMode: CoverageMode,
     serverGeneration?: string,
     sessionBackend?: string,
+    /** PR-559 (review S1): given, only a run that recorded the same BC build AND control version lends (`=` never
+     *  matches NULL, so an unknown on either side lends none). A generation survives an in-place upgrade. */
+    build?: { readonly bcBuild?: string; readonly controlVersion?: string },
   ): BaselineSnapshot | null {
     const row = this.db
       .query(
@@ -2327,6 +2349,7 @@ export class ResultsStore {
              AND test_app_deps = ?5
              AND (?6 IS NULL OR server_generation = ?6)
              AND (?8 IS NULL OR ((COALESCE(backend, '') = ?9) = (?8 = ?9)))
+             AND (?10 = 0 OR (bc_build = ?11 AND control_version = ?12))
              AND COALESCE(test_app_hash, '') NOT LIKE '%|pending')
            AND NOT EXISTS (SELECT 1 FROM suspect_snapshots s WHERE s.run_id = baseline_snapshots.run_id AND s.batch_index = baseline_snapshots.batch_index)
            AND NOT EXISTS (SELECT 1 FROM lost_batches l WHERE l.run_id = baseline_snapshots.run_id AND l.batch_index = baseline_snapshots.batch_index)
@@ -2343,6 +2366,9 @@ export class ResultsStore {
         SNAPSHOT_PAYLOAD_FORMAT,
         sessionBackend ?? null,
         BCDEV_CLIENT,
+        build !== undefined ? 1 : 0,
+        build?.bcBuild ?? null,
+        build?.controlVersion ?? null,
       ) as {
       run_id: number;
       batch_index: number;

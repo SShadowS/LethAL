@@ -439,6 +439,21 @@ describe("PR-556: lethal hybrid-merge", () => {
     expect(code(() => merge(v3Text, { ...bc, backend: "al-runner-v3" }))).toBe(
       "hybrid-merge-bc-not-bcdev",
     );
+    // PR-559 (R1280): the BC run's own build, and a resumed run's, must be the proven configuration's.
+    expect(bc.bcBuild).toBe(BUILD);
+    expect(code(() => merge(v3Text, { ...bc, bcBuild: "29.0.1.1" }))).toBe(
+      "hybrid-merge-build-mismatch",
+    );
+    const { bcBuild: _b, ...noBuild } = bc;
+    expect(code(() => merge(v3Text, noBuild as SessionReport))).toBe("hybrid-merge-build-mismatch");
+    const resumedFrom = { runId: 1, carriedMutants: 1, skippedStranded: 0 };
+    expect(
+      code(() => merge(v3Text, { ...bc, resumedFrom: { ...resumedFrom, bcBuild: "29.0.1.1" } })),
+    ).toBe("hybrid-merge-build-mismatch");
+    expect(code(() => merge(v3Text, { ...bc, resumedFrom }))).toBe("hybrid-merge-build-mismatch");
+    expect(
+      code(() => merge(v3Text, { ...bc, resumedFrom: { ...resumedFrom, bcBuild: BUILD } })),
+    ).toBeUndefined();
     // Build review S1: the configuration is recomputed from the two reports, and the committed (empty) list refuses.
     expect(code(() => merge(v3Text, bc, sha256Hex(v3Text), []))).toBe(
       "HybridUnprovenConfigurationError: hybrid-unproven-configuration: this al-runner configuration has not passed the hybrid evidence run (spec §7, E3), so none of its verdicts is trusted. Configuration: " +

@@ -141,6 +141,9 @@ export function seedRunFrom(store: ResultsStore, fromRunId: number, o: SeedOverr
     ...(src.serverGeneration !== null ? { serverGeneration: src.serverGeneration } : {}),
     // R969: and the database id, or a clone could never resume across a lease reset (R680's trap).
     ...(src.databaseId !== null ? { databaseId: src.databaseId } : {}),
+    // R1280 (PR-559): and the BC build and control version, or a clone could never resume at all.
+    ...(src.bcBuild !== null ? { bcBuild: src.bcBuild } : {}),
+    ...(src.controlVersion !== null ? { controlVersion: src.controlVersion } : {}),
   });
   if (o.rows !== false) {
     const rows = storedMutants(store, fromRunId).filter(

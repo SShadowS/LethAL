@@ -46,6 +46,9 @@ function source(): { store: ResultsStore; a: number } {
     serverGeneration: "g".repeat(32),
     // R969: copied, so a clone can resume across a lease reset on the same database.
     databaseId: "e".repeat(32),
+    // R1280 (PR-559): copied, so a clone can resume at all (an unknown build refuses).
+    bcBuild: "28.4.53241.56590",
+    controlVersion: "1.0.0.32",
   });
   CODES.forEach((code, i) => {
     const m = LEND_MUTANTS[code];
