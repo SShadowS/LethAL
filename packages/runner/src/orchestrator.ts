@@ -15887,6 +15887,8 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
     // test must not manufacture a survivor. On the sequential path it is trivially complete.
     const attempted = new Set<string>();
     const ranRefs: TestMethodRef[] = []; // R926: the covering tests that ran, in run order
+    // PR-570 (R1285): the passes' `readerNote`s (v3), written into the row's note only if it SURVIVES.
+    const readerNotes: string[] = [];
     // PR-51 (R1057): a timeout step is HELD, not scored, and the walk goes on. A later test that
     // fails, confirmed and reproduced, makes the mutant `killed`; otherwise the held step is replayed
     // through the timeout path below, unchanged, with the mutant-level fields as they were when it
@@ -16058,6 +16060,12 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
             attempted.add(testKeyOf(ref));
             ranRefs.push(ref);
           }
+          if (
+            v.outcome === "pass" &&
+            v.readerNote !== undefined &&
+            !readerNotes.includes(v.readerNote)
+          )
+            readerNotes.push(v.readerNote);
           // R934: the test's own time where the backend measured it. On al-runner `durationMs` is the whole
           // call's (the whole request on serve), so summing it per covering test multiplied it. A row with
           // no own figure is charged its call's wall ONCE per call, not once per row (R963).
@@ -16974,6 +16982,9 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
         // The walk answered the question the label raises: the label is replaced by its own note.
         note = note.replace(V3_SINGLEINSTANCE_NOTE, "").trim();
       }
+      // PR-570 (R1285): BEFORE the survivor note: `appendNote` prepends, so `[v3-refused-test-nearby]` stays first
+      // (confirm.ts reads it with startsWith).
+      for (const r of readerNotes) failureNote = appendNote(failureNote, r);
       if (note !== undefined && note !== "") failureNote = appendNote(failureNote, note);
       if (carry?.kind === "walked")
         failureNote = appendNote(

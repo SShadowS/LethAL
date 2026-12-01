@@ -319,6 +319,38 @@ export const SERVE_TEST_ISOLATION = "test";
 export const STOP_SIGNAL_POLL_MS = 250;
 export const V3_STATE_NOTE_TAG = "[v3-codeunit-state-possible]";
 export const V3_REFUSED_NEARBY_TAG = "[v3-refused-test-nearby]";
+/** PR-570 (R1285): a survivor's covering test passed after a non-covering test, green at baseline, did not pass. */
+export const V3_REFUSED_READER_TAG = "[v3-refused-reader-before-covering]";
+
+/**
+ * PR-570 (R1285), pure: the earlier rows of `ref`'s entry (`rows`, in run order, up to `row`) that belong to a test NOT
+ * covering this mutant (`covering` holds `refKeyOf` keys), that passed at baseline (`baseline`, the codeunit's baseline
+ * rows), and that did not pass under the mutant. Such a test ran the unmutated path, so its failure came from state the
+ * mutant's earlier covering tests left, and whatever it left part-way may be what `row` passed on (BC's walk never runs
+ * it). Rows not found at baseline, or not green there, are left out: their failure needs no mutant.
+ */
+export function refusedReadersBefore(
+  codeunit: number,
+  row: { readonly method: string },
+  rows: readonly V3Row[],
+  covering: { has(key: string): boolean },
+  baseline: readonly V3Row[],
+): string[] {
+  const at = rows.indexOf(row as V3Row);
+  if (at <= 0) return [];
+  const greenAtBaseline = new Set(
+    baseline.filter((b) => !b.notRun && b.status === "pass").map((b) => b.method.toLowerCase()),
+  );
+  return rows
+    .slice(0, at)
+    .filter(
+      (r) =>
+        !covering.has(refKeyOf(codeunit, r.method)) &&
+        greenAtBaseline.has(r.method.toLowerCase()) &&
+        (r.notRun || r.status !== "pass"),
+    )
+    .map((r) => `${r.method} (${r.notRun ? "refused" : r.status})`);
+}
 /**
  * PR-327 (a), R1173: appended to a survivor in a SingleInstance codeunit covered by 2+ test codeunits.
  * Limit: the SingleInstance set lives in the coverage index, which exists only with coverage on. With
@@ -7958,7 +7990,13 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     const rowVerdict = v3RowVerdict(ref, row, call.stopSeconds, call.wallMs, coverage, call.callId);
     if (lane.lastActivated === null) return rowVerdict;
     // PR-396: under a mutant only (a baseline row above is left as it is).
-    const verdict = staleBufferGuard(rowVerdict);
+    const guarded = staleBufferGuard(rowVerdict);
+    // PR-570 (R1285): a pass after a non-covering test that did not pass under the mutant carries a note. Set here, so
+    // every later `return verdict` keeps it and every error built below does not.
+    const verdict =
+      guarded.outcome === "pass"
+        ? this.withReaderNote(lane, ref, row, call.rows, guarded)
+        : guarded;
     // R586c (B2): alpha.5 counts a Sleep toward --test-timeout-secs on a VIRTUAL clock, so a test it
     // "stopped at 3 s" returned after a few ms. A genuine CPU stop has a wall time of at least the
     // stop (n x 1000 ms). Under a mutant, an earlier one is not a real timeout and must not kill:
@@ -8105,6 +8143,31 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       return note === undefined ? verdict : { ...verdict, backendNote: note };
     }
     return verdict;
+  }
+
+  /** PR-570 (R1285): `v` (a pass under the mutant) with `readerNote` when `refusedReadersBefore` names any test. */
+  private withReaderNote(
+    lane: Lane,
+    ref: TestMethodRef,
+    row: V3Row,
+    rows: readonly V3Row[],
+    v: TestVerdict,
+  ): TestVerdict {
+    const plan = lane.plan;
+    if (plan === undefined || plan.mutantId !== lane.lastActivated) return v;
+    const readers = refusedReadersBefore(
+      ref.codeunitId,
+      row,
+      rows,
+      plan.budgets,
+      this.baselineRows.get(ref.codeunitId) ?? [],
+    );
+    return readers.length === 0
+      ? v
+      : {
+          ...v,
+          readerNote: `${V3_REFUSED_READER_TAG} ${readers.join(", ")} ran before covering test ${ref.method} in the same v3 codeunit run under the mutant without covering it, and passed at baseline, so state it left may be what ${ref.method} passed on; BC's walk never runs it (R1285)`,
+        };
   }
 
   /** I1 (T24): a covering test of the killer's codeunit ran before it in v3's row order. */
