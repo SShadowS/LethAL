@@ -236,7 +236,8 @@ test("5. sandbox-data's manifest is byte-identical from a `\\`-keyed snapshot an
   // R985: toggle-blank-temporal 2.0.0 and its 17540102D texts, the only change (was 0f9af9e9...7242).
   // PR-586 (R1290): every entry with a `reachLine` gains `bcReachLine`, the only change (was c6df40c4...b7ca; the same
   // manifest per-file-refusal.test.ts pins, checked there with `bcReachLine` stripped back to it).
-  const pinned = "83655a6d30fffef7bb7928f0ffe0bcabfb0bf359a6de13a9d099a622f923fa46";
+  // PR-588: call/foreach/exit joined the measured list (was 83655a6d...).
+  const pinned = "d67ffd906a63b257349da1e43e9e11dee6eaa88d040e7e0a35c861b76450e669";
   // PR-209: `pinned` is the OLD default set's hash (`--profile slim`).
   expect(
     await hashOf(await generateMutationSet(fixtureDir, { ...SLIM_OPTIONS, emit: () => {} })),
