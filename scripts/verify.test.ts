@@ -1780,13 +1780,8 @@ describe("R1286 a run whose only failures are timeouts reruns those files once, 
     " 2 fail",
     "Ran 100 tests across 2 files. [9.00s]",
   ].join("\n");
-  const passesAlone = [
-    "(pass) host-path-inventory CLI > a stale row is a warning [900.00ms]",
-    "(pass) B7 the dumper [1200.00ms]",
-    " 91 pass",
-    " 0 fail",
-    "Ran 91 tests across 2 files. [3.00s]",
-  ].join("\n");
+  // Real piped bun 1.4.4 output: no `(pass)` lines, only the counts.
+  const passesAlone = [" 91 pass", " 0 fail", "Ran 91 tests across 1 file. [3.00s]"].join("\n");
   const hangsAgain = [
     "scripts/host-path-inventory.test.ts:",
     "(fail) host-path-inventory CLI > a stale row is a warning [15010.00ms]",
@@ -1990,10 +1985,10 @@ describe("R1286 a run whose only failures are timeouts reruns those files once, 
     expect((await step).code).toBe(1);
   });
 
-  test("a timed-out test missing from the rerun's passes fails (the rerun ran something else)", async () => {
+  test("a rerun that ran other than exactly its one file fails", async () => {
     const { step } = run(
       { code: 1, output: timeoutsOnly },
-      { code: 0, output: " 91 pass\n 0 fail\nRan 91 tests across 1 file. [3.00s]" },
+      { code: 0, output: " 91 pass\n 0 fail\nRan 91 tests across 2 files. [3.00s]" },
     );
     expect((await step).code).toBe(1);
   });

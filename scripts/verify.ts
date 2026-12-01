@@ -1295,16 +1295,6 @@ export function timeoutOnlyFiles(
   return [...files].sort();
 }
 
-/** R1286: true when `output` shows `(pass) <name>` for each name: the rerun really ran the tests that timed out. */
-export function passedAll(output: string, names: readonly string[]): boolean {
-  const passed = new Set<string>();
-  for (const raw of output.split(/\r?\n/)) {
-    const m = /^\(pass\) (.+?)(?: \[[\d.]+m?s\])?$/.exec(raw.trimEnd());
-    if (m?.[1] !== undefined) passed.add(m[1]);
-  }
-  return names.every((n) => passed.has(n));
-}
-
 /** R1286: what the timeout rerun did, per file, for the receipt (so a creeping slowdown stays visible). */
 export interface TimeoutRerun {
   /** How many tests timed out in the first run. */
@@ -1406,18 +1396,15 @@ export async function testStep(
         );
         const rs = parseTestSummary(r.output);
         const rWatchdogClean = r.watchdog === undefined || r.watchdog.fails.length === 0;
-        const prefix = `${f} > `;
-        const names = scan.timedOut
-          .filter((e) => e.startsWith(prefix))
-          .map((e) => e.slice(prefix.length));
+        // Exactly that one file ran: piped bun prints no `(pass)` lines, so the file count is the proof (delta review).
         const passed =
           r.code === 0 &&
           rs !== null &&
           rs.fail === 0 &&
           rs.failing.length === 0 &&
           rs.pass > 0 &&
-          rWatchdogClean &&
-          passedAll(r.output, names);
+          rs.files === 1 &&
+          rWatchdogClean;
         const seconds = ranSeconds(r.output);
         per.push({ file: f, passed, ...(seconds !== undefined ? { seconds } : {}) });
         const rCounts = rs === null ? "no summary" : `${rs.pass} pass / ${rs.fail} fail`;
