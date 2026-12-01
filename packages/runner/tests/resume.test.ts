@@ -58,6 +58,7 @@ import type { Trace } from "./helpers/characterize";
 import { buildFakeAppWithEntries } from "./helpers/fake-app";
 import { fakeMicrosoftMode } from "./helpers/microsoft-mode";
 import {
+  SERVED_BC_BUILD,
   TEST_APP,
   servedIsInstalled,
   servesTestApp,
@@ -210,6 +211,9 @@ class CountingBackend implements ExecutionBackend {
   microsoftMode(): MicrosoftMode {
     return servedIsInstalled(() => this.served);
   }
+  // R1281 (PR-561): one BC build, so history lends between this backend's runs.
+  installedVersions = servesTestApp().installedVersions;
+  controlVersion = servesTestApp().controlVersion;
   capabilities(): BackendCapabilities {
     return { ...CAPS, coverage: this.coverage };
   }
@@ -7676,5 +7680,87 @@ describe("R1179: --resume seeds the kill ledger from carried kills", () => {
       true,
     );
     expect(isSeedableCarriedKill({ verdict: "survived" })).toBe(false);
+  });
+});
+
+/** R1281 (PR-561): `--skip-known-survivors` lends only from a run on this session's BC build and control version. */
+describe("PR-561: history lends only on the same BC build and control version", () => {
+  async function finishedRun() {
+    const dirs = await makeProject({ secondFile: true });
+    await Bun.write(
+      join(dirs.testDir, "app.json"),
+      JSON.stringify({ name: "Sandbox Tests", publisher: "LethAL", version: "1.0.0.0" }),
+    );
+    const store = new ResultsStore(":memory:");
+    const first = await runSession({ backend: new CountingBackend(), store, ...dirs, selectorIds });
+    expect(first.counts.survived).toBeGreaterThan(0);
+    return { dirs, store, first };
+  }
+  async function history(r: Awaited<ReturnType<typeof finishedRun>>, backend: CountingBackend) {
+    const events: RunEvent[] = [];
+    const report = await runSession({
+      backend,
+      store: r.store,
+      ...r.dirs,
+      selectorIds,
+      skipKnownSurvivors: true,
+      emit: [(e: RunEvent) => events.push(e)],
+    });
+    return {
+      known: report.mutants.filter((m) => m.verdict === "known-survivor").length,
+      warned: events.flatMap((e) =>
+        e.type === "warning" && e.code === "history-bc-build-changed" ? [e.message] : [],
+      ),
+    };
+  }
+  const OTHER_BUILD = "28.4.53241.99999";
+
+  test("control: the same build and control version lend, with no warning", async () => {
+    const r = await finishedRun();
+    const h = await history(r, new CountingBackend());
+    expect(h.known).toBe(r.first.counts.survived);
+    expect(h.warned).toEqual([]);
+  });
+
+  test("another BC build lends nothing and names both builds and the count", async () => {
+    const r = await finishedRun();
+    const b = new CountingBackend();
+    b.installedVersions = async (id) =>
+      (await servesTestApp().installedVersions(id)).map(() => OTHER_BUILD);
+    const h = await history(r, b);
+    expect(h.known).toBe(0);
+    expect(h.warned).toHaveLength(1);
+    expect(h.warned[0]).toContain(`BC build ${SERVED_BC_BUILD.bcBuild}`);
+    expect(h.warned[0]).toContain(`BC build ${OTHER_BUILD}`);
+    expect(h.warned[0]).toContain(`none of its ${r.first.counts.survived} survivor(s) is skipped`);
+  });
+
+  test("another control version lends nothing", async () => {
+    const r = await finishedRun();
+    const b = new CountingBackend();
+    b.controlVersion = async () => "1.0.0.99";
+    const h = await history(r, b);
+    expect(h.known).toBe(0);
+    expect(h.warned[0]).toContain("LethAL Control 1.0.0.99");
+  });
+
+  test("a lending run with no recorded build (before PR-559) lends nothing", async () => {
+    const r = await finishedRun();
+    r.store.db.run("UPDATE runs SET bc_build = NULL");
+    const h = await history(r, new CountingBackend());
+    expect(h.known).toBe(0);
+    expect(h.warned[0]).toContain("BC build not recorded");
+  });
+
+  test("a session whose build cannot be read lends nothing", async () => {
+    const r = await finishedRun();
+    const b = new CountingBackend();
+    b.installedVersions = async () => {
+      throw new Error("pr561 read failed");
+    };
+    const h = await history(r, b);
+    expect(h.known).toBe(0);
+    expect(h.warned[0]).toContain("BC build unknown");
+    expect(h.warned[0]).toContain("pr561 read failed");
   });
 });

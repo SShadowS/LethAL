@@ -196,16 +196,6 @@ import {
   scopeOfReport,
   scopeOfRun,
 } from "./confirm";
-import {
-  BASE_APPLICATION_ID,
-  HybridBackendNotBcdevError,
-  type HybridRunFacts,
-  checkBatchTests,
-  checkHybridRun,
-  provenConfiguration,
-} from "./hybrid-gate";
-import HYBRID_PROVEN_CONFIGS from "./hybrid-proven-configs.json";
-import { gateBatch, planHybrid, v3FactsOf } from "./hybrid-run";
 import { rewriteControlAddInPaths } from "./controladdin-paths";
 import {
   type DependencyReportSourceRecord,
@@ -251,6 +241,16 @@ import { UnfilteredExtensionsQueryError } from "./harness";
 import { homeDir } from "./home";
 import { type HttpPolicySummary, httpPolicyOf } from "./http-policy";
 import {
+  BASE_APPLICATION_ID,
+  HybridBackendNotBcdevError,
+  type HybridRunFacts,
+  checkBatchTests,
+  checkHybridRun,
+  provenConfiguration,
+} from "./hybrid-gate";
+import HYBRID_PROVEN_CONFIGS from "./hybrid-proven-configs.json";
+import { gateBatch, planHybrid, v3FactsOf } from "./hybrid-run";
+import {
   IsolationChoiceChangedError,
   type IsolationChoiceRow,
   chooseCodeunitIsolation,
@@ -259,6 +259,7 @@ import {
   methodCodeunits,
   zeroGreenIsolationRow,
 } from "./isolation-auto";
+import type { TestCodeunitShape } from "./isolation-shape";
 import {
   assertMethodGuards,
   largeMethodSuspect,
@@ -338,8 +339,8 @@ import {
 } from "./publish-ceiling";
 import {
   type PublishedApp,
-  comparePublishedTestApp,
   alSourceSetSha256,
+  comparePublishedTestApp,
   isAlSourceEntry,
   parsePublishedApp,
   publishedAlSourceSetSha256,
@@ -411,6 +412,7 @@ import {
 } from "./session-kind";
 import type { SessionKind } from "./session-kind";
 import { SessionSafety, SessionUnsafeError } from "./session-safety";
+import { runShapedRecheck } from "./shaped-recheck";
 import {
   StaleDependencyMemberError,
   StaleTargetMemberError,
@@ -499,8 +501,6 @@ import {
   shouldRunRecheck,
   stopNameOf,
 } from "./withheld-recheck";
-import type { TestCodeunitShape } from "./isolation-shape";
-import { runShapedRecheck } from "./shaped-recheck";
 
 // C02-04b: named-mutants.ts is not part of the package's `export *` barrel (index.ts), so its
 // public types are re-exported one by one from here, the module the barrel does list.
@@ -5035,13 +5035,14 @@ export interface SessionBuild {
  */
 export async function readSessionBuild(backend: ExecutionBackend): Promise<SessionBuild> {
   const why: string[] = [];
-  const builds =
-    backend.installedVersions === undefined
-      ? (why.push("the backend cannot read installed versions"), undefined)
-      : await backend.installedVersions(BASE_APPLICATION_ID).catch((e: unknown) => {
-          why.push(`the Base Application read failed: ${messageOf(e)}`);
-          return undefined;
-        });
+  let builds: readonly string[] | undefined;
+  if (backend.installedVersions === undefined)
+    why.push("the backend cannot read installed versions");
+  else
+    builds = await backend.installedVersions(BASE_APPLICATION_ID).catch((e: unknown) => {
+      why.push(`the Base Application read failed: ${messageOf(e)}`);
+      return undefined;
+    });
   const [first] = builds ?? [];
   const bcBuild = builds?.length === 1 && first !== undefined && first !== "" ? first : undefined;
   if (builds !== undefined && bcBuild === undefined) {
@@ -5049,13 +5050,14 @@ export async function readSessionBuild(backend: ExecutionBackend): Promise<Sessi
       `the server lists ${builds.length} installed Base Application version(s), not exactly one`,
     );
   }
-  const read =
-    backend.controlVersion === undefined
-      ? (why.push("the backend cannot read the LethAL Control version"), undefined)
-      : await backend.controlVersion().catch((e: unknown) => {
-          why.push(`the LethAL Control version read failed: ${messageOf(e)}`);
-          return undefined;
-        });
+  let read: string | undefined;
+  if (backend.controlVersion === undefined)
+    why.push("the backend cannot read the LethAL Control version");
+  else
+    read = await backend.controlVersion().catch((e: unknown) => {
+      why.push(`the LethAL Control version read failed: ${messageOf(e)}`);
+      return undefined;
+    });
   const controlVersion = read !== undefined && read !== "" ? read : undefined;
   return {
     ...(bcBuild !== undefined ? { bcBuild } : {}),
@@ -10022,6 +10024,8 @@ async function runSessionBody(
   let historyCarryWarned = false;
   // R585: likewise for its test-scope warning.
   let historyTestScopeWarned = false;
+  // R1281 (PR-561): likewise for its BC-build warning.
+  let historyBcBuildWarned = false;
 
   // Layer 5C-B1 (design §6 step 1): acquire the machine-global lease BEFORE the first deploy —
   // outside the try/finally below, since a failed acquire has nothing to release. Everything from
@@ -10663,6 +10667,17 @@ async function runSessionBody(
         {
           // R586: `runMayLend` step 1, first.
           session: lendingSession,
+          // R1281 (PR-561): a BC session lends only from a run on its own BC build and control version.
+          ...(isBcServer(caps.kind) ? { bcBuild: sessionBuild } : {}),
+          bcBuildChanged: (old) => {
+            if (historyBcBuildWarned || !(cfg.skipKnownSurvivors ?? false)) return;
+            historyBcBuildWarned = true;
+            emit({
+              type: "warning",
+              code: "history-bc-build-changed",
+              message: `[lethal] --skip-known-survivors: the latest finished run, run ${old.runId}, was measured on BC build ${old.bcBuild ?? "not recorded"} with LethAL Control ${old.controlVersion ?? "not recorded"}, and this session runs on BC build ${sessionBuild.bcBuild ?? "unknown"} with LethAL Control ${sessionBuild.controlVersion ?? "unknown"}${sessionBuild.why !== undefined ? ` (${sessionBuild.why})` : ""}. A survivor on one build says nothing about another, and an unknown build is never the same one, so none of its ${old.survivors} survivor(s) is skipped: every mutant is executed (R1281).`,
+            });
+          },
           testScopeChanged: (old) => {
             if (historyTestScopeWarned || !(cfg.skipKnownSurvivors ?? false)) return;
             historyTestScopeWarned = true;

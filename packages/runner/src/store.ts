@@ -777,6 +777,10 @@ CREATE TABLE IF NOT EXISTS installed_bundle_files (
  */
 export const SNAPSHOT_PAYLOAD_FORMAT = 2;
 
+/** The `mutants` rows history may lend: survivors, never a pruned one (PR-303: it never ran a test). */
+const LENDABLE_SURVIVOR =
+  "verdict IN ('survived', 'known-survivor') AND COALESCE(failure_note, '') NOT LIKE 'pruned:%'";
+
 export class ResultsStore {
   readonly db: Database;
   /**
@@ -2995,14 +2999,28 @@ export class ResultsStore {
       readonly session?: LendingSession;
       /** R586: step 1 refused the latest finished run (another backend or v3 build): no key. */
       readonly backendBuildRefused?: (info: { runId: number; why: string }) => void;
+      /** R1281 (PR-561): this BC session's build (PR-559's `readSessionBuild`). Present: the latest finished run
+       *  lends only when its `bc_build` and `control_version` equal these; unknown on either side never does.
+       *  Absent (a session with no BC server): nothing compared. */
+      readonly bcBuild?: { readonly bcBuild?: string; readonly controlVersion?: string };
+      /** R1281: the build check refused the latest finished run; `survivors` is how many survivor rows it held
+       *  that are not lent. Checked after the hidden files. */
+      readonly bcBuildChanged?: (info: {
+        runId: number;
+        bcBuild: string | null;
+        controlVersion: string | null;
+        survivors: number;
+      }) => void;
     } = {},
   ): PriorSurvivors {
     const none = NO_PRIOR_SURVIVORS;
     const run = this.db
       .query(
-        "SELECT id, backend, COALESCE(identity_scheme, 1) AS scheme, build_symbols, coverage_mode, test_app_hash, test_app_proven, test_app_deps, carry_hidden, generation_source_sha256, twin_tuples, dependency_source_sha256, runner_build, test_scope FROM runs WHERE project_path = ? AND finished_at IS NOT NULL ORDER BY id DESC LIMIT 1",
+        "SELECT id, backend, COALESCE(identity_scheme, 1) AS scheme, build_symbols, coverage_mode, test_app_hash, test_app_proven, test_app_deps, carry_hidden, generation_source_sha256, twin_tuples, dependency_source_sha256, runner_build, test_scope, bc_build, control_version FROM runs WHERE project_path = ? AND finished_at IS NOT NULL ORDER BY id DESC LIMIT 1",
       )
       .get(projectPath) as {
+      bc_build: string | null;
+      control_version: string | null;
       test_scope: string | null;
       backend: string;
       runner_build: string | null;
@@ -3071,6 +3089,27 @@ export class ResultsStore {
             on.hiddenFilesChanged?.({ runId: run.id, before: seen.files, now: hiddenFiles });
             return true;
           }
+          // R1281 (PR-561): a survivor measured on another BC build or control version, or an unknown one, is not
+          // a survivor here. NULL never matches.
+          const now = on.bcBuild;
+          if (
+            now !== undefined &&
+            (run.bc_build === null ||
+              run.control_version === null ||
+              run.bc_build !== now.bcBuild ||
+              run.control_version !== now.controlVersion)
+          ) {
+            const { n } = this.db
+              .query(`SELECT COUNT(*) AS n FROM mutants WHERE run_id = ? AND ${LENDABLE_SURVIVOR}`)
+              .get(run.id) as { n: number };
+            on.bcBuildChanged?.({
+              runId: run.id,
+              bcBuild: run.bc_build,
+              controlVersion: run.control_version,
+              survivors: n,
+            });
+            return true;
+          }
           return false;
         },
       },
@@ -3105,9 +3144,7 @@ export class ResultsStore {
     const hiddenTuples = new Set(hidden.tuples);
     const rows = this.db
       .query(
-        "SELECT ast_hash, codeunit_name, procedure_name, operator_name, operator_major, identity_ordinal, file, member_hash, covering_tests FROM mutants " +
-          // PR-303: a pruned survivor never ran a test, so it is never lent into another run.
-          "WHERE run_id = ? AND verdict IN ('survived', 'known-survivor') AND COALESCE(failure_note, '') NOT LIKE 'pruned:%'",
+        `SELECT ast_hash, codeunit_name, procedure_name, operator_name, operator_major, identity_ordinal, file, member_hash, covering_tests FROM mutants WHERE run_id = ? AND ${LENDABLE_SURVIVOR}`,
       )
       .all(run.id) as Array<{
       covering_tests: string | null;

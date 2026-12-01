@@ -66,6 +66,8 @@ class SurvivingBackend implements ExecutionBackend {
   private readonly testApp = servesTestApp();
   fetchPublishedAppPackage = this.testApp.fetchPublishedAppPackage;
   microsoftMode = this.testApp.microsoftMode;
+  installedVersions = this.testApp.installedVersions;
+  controlVersion = this.testApp.controlVersion;
   capabilities(): BackendCapabilities {
     return CAPS;
   }

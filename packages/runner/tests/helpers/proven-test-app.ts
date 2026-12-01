@@ -8,6 +8,7 @@ import {
   publishedPackageReader,
   targetOf,
 } from "../../src/digest-inputs";
+import { BASE_APPLICATION_ID } from "../../src/hybrid-gate";
 import { readAppIdentity } from "../../src/published-test-app";
 import { buildFakeAppWithEntries } from "./fake-app";
 import { fakeMicrosoftMode } from "./microsoft-mode";
@@ -57,15 +58,24 @@ export function testAppPackage(
   );
 }
 
-/** The two members a fake bcdev backend needs for a proven identity: it serves `pkg`, installed
- *  at its own version. Spread into a fake (`Object.assign`) or delegated to by its class. */
+/** R1281 (PR-561): the BC build and control version `servesTestApp`'s server reports. */
+export const SERVED_BC_BUILD = { bcBuild: "28.4.53241.56590", controlVersion: "1.0.0.32" } as const;
+
+/** The members a fake bcdev backend needs for a proven identity: it serves `pkg`, installed at its own
+ *  version, on one BC build (`SERVED_BC_BUILD`, read by `readSessionBuild`; any other app id reads as not
+ *  installed). Spread into a fake (`Object.assign`) or delegated to by its class. */
 export function servesTestApp(pkg: Uint8Array | PackageUnread = testAppPackage()): {
   fetchPublishedAppPackage: () => Promise<Uint8Array | PackageUnread>;
   microsoftMode: () => MicrosoftMode;
+  installedVersions: (appId: string) => Promise<readonly string[]>;
+  controlVersion: () => Promise<string>;
 } {
   return {
     fetchPublishedAppPackage: async () => pkg,
     microsoftMode: () => servedIsInstalled(() => pkg),
+    installedVersions: async (appId) =>
+      appId === BASE_APPLICATION_ID ? [SERVED_BC_BUILD.bcBuild] : [],
+    controlVersion: async () => SERVED_BC_BUILD.controlVersion,
   };
 }
 
