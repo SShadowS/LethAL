@@ -123,6 +123,12 @@ export function createProgressRenderer(
         );
         break;
       }
+      case "baseline-warm-up":
+        // PR-583 (R1292): the throwaway before a live baseline; never a verdict.
+        write(
+          `baseline warm-up (batch ${event.batchIndex}, not counted): ${event.test} ${event.outcome} in ${(event.durationMs / 1000).toFixed(1)} s${event.failureMessage !== undefined ? ` (${event.failureMessage.slice(0, 160)})` : ""}${event.stopped === true ? "; it stopped the session" : ""}`,
+        );
+        break;
       case "baseline-batch-finished": {
         // The real tick INSIDE the longest silence (spec: the moment of observation is the
         // batch's baseline RETURNING, not each test inside it — events.ts's own doc comment).

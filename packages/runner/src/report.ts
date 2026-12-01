@@ -13,7 +13,13 @@ import {
   looksLikeRunnerRefusal,
 } from "./assertion-screen";
 import { isBcServer, isBcdevClient } from "./backend";
-import type { BackendCapabilities, CoverageMode, StopEvidence, TestMethodRef } from "./backend";
+import type {
+  BackendCapabilities,
+  CoverageMode,
+  StopEvidence,
+  TestMethodRef,
+  TestOutcome,
+} from "./backend";
 import type { ConfirmRecord } from "./confirm";
 import type { HybridRecord } from "./hybrid-run";
 import type { DependencyReportSourceRecord } from "./dependency-report-source";
@@ -373,6 +379,18 @@ export interface ExcludedTestRecord {
   /** R745: `exclude-test` = left out by `--exclude-test`, never run; raises `tests-narrowed`. */
   /** PR-212 (R1113): `company-write` = a BC run left it out by default because it writes the Company table; same effect. */
   readonly reason: "compiled-out" | "preproc-undecided-kept" | "exclude-test" | "company-write";
+}
+
+/** PR-583 (R1292): one `--bcdev-warm-up` throwaway, as `SessionReport.baselineWarmUps` lists it. */
+export interface BaselineWarmUpRecord {
+  readonly batchIndex: number;
+  /** Qualified `Codeunit.Method`. */
+  readonly test: string;
+  readonly outcome: TestOutcome;
+  readonly durationMs: number;
+  readonly failureMessage?: string;
+  /** Its answer was a lease loss or in-flight-unknown, which stopped the session as a baseline test's would. */
+  readonly stopped?: true;
 }
 
 /**
@@ -2391,6 +2409,11 @@ export interface SessionReport {
    */
   readonly excludedTests?: readonly ExcludedTestRecord[];
   /**
+   * PR-583 (R1292): each `--bcdev-warm-up` throwaway, in order: one per baseline that ran live, before its first test.
+   * Not a baseline row; no verdict, caveat or count reads it. Present only when a warm-up ran.
+   */
+  readonly baselineWarmUps?: readonly BaselineWarmUpRecord[];
+  /**
    * R403 phase C: the test files with a `#if` around a `[Test]` that bcdev could not check against
    * a compiled package (the `test-symbols-unverified` caveat). Present only when non-empty.
    */
@@ -4337,6 +4360,9 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
       : {}),
     ...(testBuildSymbols.length > 0 ? { testBuildSymbols: [...testBuildSymbols] } : {}),
     ...(excludedTests.length > 0 ? { excludedTests: [...excludedTests] } : {}),
+    ...(input.baselineWarmUps !== undefined && input.baselineWarmUps.length > 0
+      ? { baselineWarmUps: [...input.baselineWarmUps] }
+      : {}),
     ...(testSymbolsUnverifiedFiles.length > 0
       ? { testSymbolsUnverifiedFiles: [...testSymbolsUnverifiedFiles] }
       : {}),
@@ -4662,6 +4688,13 @@ export function renderConsole(r: SessionReport): string {
   const beyondConfig = (r.buildSymbols ?? []).filter((s) => !r.preprocessorSymbols.includes(s));
   if (beyondConfig.length > 0) {
     lines.push(`build symbols beyond config: [${collapseNumberedRuns(beyondConfig).join(", ")}]`);
+  }
+  const warmUps = r.baselineWarmUps ?? [];
+  if (warmUps.length > 0) {
+    const notPass = warmUps.filter((w) => w.outcome !== "pass").length;
+    lines.push(
+      `baseline warm-up: ${warmUps.length} throwaway run(s) of ${[...new Set(warmUps.map((w) => w.test))].join(", ")} before the baseline (not counted; ${notPass} did not pass; longest ${(Math.max(...warmUps.map((w) => w.durationMs)) / 1000).toFixed(1)} s). See baselineWarmUps.`,
+    );
   }
   const testsLeftOut = (r.excludedTests ?? []).filter((t) => t.reason === "exclude-test");
   if (testsLeftOut.length > 0) {

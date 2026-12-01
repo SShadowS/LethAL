@@ -17,6 +17,7 @@ import type { ChangedSinceSource, LineRange } from "./line-filter";
 import { isBcdevNotRunBaselineRow, isNotRunBaselineRow } from "./not-run-survivors";
 import type { PermissionCanaryResult } from "./permission-canary";
 import {
+  type BaselineWarmUpRecord,
   type CostlyTestRow,
   type CostlyTests,
   type DeclarativeSiteFile,
@@ -232,6 +233,8 @@ export interface FoldedReport {
   /** R403 phase C: from the `tests-discovered` event, each only when non-empty. */
   readonly testBuildSymbols?: readonly string[];
   readonly excludedTests?: readonly ExcludedTestRecord[];
+  /** PR-583 (R1292): from the `baseline-warm-up` events, in order; absent when none ran. */
+  readonly baselineWarmUps?: readonly BaselineWarmUpRecord[];
   readonly testSymbolsUnverifiedFiles?: readonly string[];
   readonly stopHungSessions?: boolean;
   readonly resumedFrom?: {
@@ -528,6 +531,7 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
   const runnerDisagreementTests = new Set<string>();
   let testBuildSymbols: readonly string[] = [];
   let excludedTests: readonly ExcludedTestRecord[] = [];
+  const baselineWarmUps: BaselineWarmUpRecord[] = [];
   let unverifiedTestFiles: readonly string[] = [];
 
   let baselineTests: readonly { readonly codeunitName: string; readonly file?: string }[] = [];
@@ -798,6 +802,17 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
         testBuildSymbols = e.testBuildSymbols ?? [];
         excludedTests = e.excludedTests ?? [];
         unverifiedTestFiles = e.unverifiedTestFiles ?? [];
+        break;
+      case "baseline-warm-up":
+        // PR-583 (R1292): listed only; nothing that scores reads it.
+        baselineWarmUps.push({
+          batchIndex: e.batchIndex,
+          test: e.test,
+          outcome: e.outcome,
+          durationMs: e.durationMs,
+          ...(e.failureMessage !== undefined ? { failureMessage: e.failureMessage } : {}),
+          ...(e.stopped === true ? { stopped: true as const } : {}),
+        });
         break;
       case "phase-entered":
         if (e.phase === "deploy") deployPhaseEntries += 1;
@@ -1333,6 +1348,7 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
       : {}),
     ...(testBuildSymbols.length > 0 ? { testBuildSymbols: [...testBuildSymbols] } : {}),
     ...(excludedTests.length > 0 ? { excludedTests } : {}),
+    ...(baselineWarmUps.length > 0 ? { baselineWarmUps } : {}),
     ...(unverifiedTestFiles.length > 0
       ? { testSymbolsUnverifiedFiles: [...unverifiedTestFiles] }
       : {}),

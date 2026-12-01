@@ -418,6 +418,21 @@ export type RunEventInput =
     }
   | {
       /**
+       * PR-583 (R1292): the `--bcdev-warm-up` throwaway, one per baseline that ran live, before its first test. Not a
+       * baseline row and read by nothing that scores: the report lists it (`baselineWarmUps`). `stopped`: its answer
+       * was a lease loss or in-flight-unknown, which stopped the session as a baseline test's would.
+       */
+      readonly type: "baseline-warm-up";
+      readonly batchIndex: number;
+      /** Qualified `Codeunit.Method`. */
+      readonly test: string;
+      readonly outcome: TestOutcome;
+      readonly durationMs: number;
+      readonly failureMessage?: string;
+      readonly stopped?: true;
+    }
+  | {
+      /**
        * The moment of observation is the batch's baseline RETURNING, not each test inside it: the
        * silence is inside the backend call, so per-test events would buy no liveness. Carries
        * per-test rows, not aggregates — `baselineGreen` and the pass/fail counts are folded from

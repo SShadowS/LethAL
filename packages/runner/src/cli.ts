@@ -629,6 +629,11 @@ export interface RunCliConfig {
    * and raises `tests-narrowed`; the report names each test in `excludedTests`.
    */
   readonly excludeTests?: readonly string[];
+  /**
+   * PR-583 (R1292): `--bcdev-warm-up <Codeunit.Method>`, bcdev only: before each live baseline, one throwaway run of
+   * this test, never counted (see `SessionConfig.bcdevWarmUp`). Changes no verdict and is not in the fingerprint.
+   */
+  readonly bcdevWarmUp?: string;
   /** PR-212 (R1113): `--keep-company-tests` runs the test methods that write the Company table; by default a BC run leaves them out. */
   readonly keepCompanyTests?: boolean;
   /** PR-307b: `--ci-session-kind`. It OVERRIDES the config's `ciSessionKind` (precedence: flag, then config, then unset). */
@@ -1250,6 +1255,10 @@ RUN — scope. These bound cost. --tests-only can change a verdict; the others c
                              a name that matches no test is refused). CAN CHANGE A VERDICT like
                              --tests-only; the report flags 'tests-narrowed' and lists it in
                              excludedTests
+  --bcdev-warm-up <name>     before each baseline that runs live, run this test (Codeunit.Method;
+                             bcdev only; an --exclude-test test may serve) once as a throwaway, so a
+                             cold server's first-touch load cannot time out a counted test. Never
+                             counted and changes no verdict; the report lists it (baselineWarmUps)
   --keep-company-tests       run the test methods that write the Company table (Insert, Delete or
                              Rename on a Record Company, in the method or in one test-app procedure
                              it calls). A BC run (bcdev, envtool) LEAVES THEM OUT by default and
@@ -1642,6 +1651,8 @@ export const RUN_FLAGS = {
   "tests-only": { type: "string", multiple: true },
   // R745: repeatable — see `RunCliConfig.excludeTests`.
   "exclude-test": { type: "string", multiple: true },
+  // PR-583 (R1292): see `RunCliConfig.bcdevWarmUp`.
+  "bcdev-warm-up": { type: "string" },
   // PR-212: see `RunCliConfig.keepCompanyTests`.
   "keep-company-tests": { type: "boolean", default: false },
   // PR-307b: see `RunCliConfig.ciSessionKind`.
@@ -1725,6 +1736,7 @@ export const RUN_FLAGS = {
 
 /** Flags only `lethal run` reads. One sentence serves them all: none has a second home. */
 const RUN_ONLY_FLAGS = [
+  "bcdev-warm-up",
   "skip-known-survivors",
   "dry-run",
   "workers",
@@ -2495,6 +2507,13 @@ export function parseCliConfig(argv: readonly string[]): CliConfig {
     excludeTestRaw !== undefined && excludeTestRaw.length > 0
       ? { excludeTests: excludeTestRaw }
       : {};
+  // PR-583 (R1292): the name is checked against the suite in `runSession` (before the lease).
+  const warmUpRaw = values["bcdev-warm-up"];
+  if (warmUpRaw !== undefined && warmUpRaw.trim() === "") {
+    throw new Error(
+      '--bcdev-warm-up requires a test name as Codeunit.Method (e.g. --bcdev-warm-up "My Tests.CheckTotal")',
+    );
+  }
 
   const maxGuardsRaw = values["max-guards-per-batch"];
   const maxGuardsPerBatch = maxGuardsRaw === undefined ? undefined : Number(maxGuardsRaw);
@@ -2608,6 +2627,9 @@ export function parseCliConfig(argv: readonly string[]): CliConfig {
       throw new Error(
         "--baseline-timeout-ms has no effect with --dry-run (a dry run runs no baseline)",
       );
+    }
+    if (warmUpRaw !== undefined) {
+      throw new Error("--bcdev-warm-up has no effect with --dry-run (a dry run runs no baseline)");
     }
     if (resumeLast || resumeRunRaw !== undefined) {
       throw new Error("--resume has no effect with --dry-run (a dry run records no verdicts)");
@@ -2817,6 +2839,7 @@ export function parseCliConfig(argv: readonly string[]): CliConfig {
     ...lineFilter,
     ...testsOnly,
     ...excludeTests,
+    ...(warmUpRaw !== undefined ? { bcdevWarmUp: warmUpRaw } : {}),
     ...(maxGuardsPerBatch !== undefined ? { maxGuardsPerBatch } : {}),
     ...(mutantTimeoutMs !== undefined ? { mutantTimeoutMs } : {}),
     ...(timeBudgetSeconds !== undefined ? { timeBudgetSeconds } : {}),
@@ -5428,6 +5451,7 @@ export async function runFromCliWithAccept(
                 : {}),
               ...(parsed.testsOnly !== undefined ? { testsOnly: parsed.testsOnly } : {}),
               ...(parsed.excludeTests !== undefined ? { excludeTests: parsed.excludeTests } : {}),
+              ...(parsed.bcdevWarmUp !== undefined ? { bcdevWarmUp: parsed.bcdevWarmUp } : {}),
               ...(parsed.keepCompanyTests === true ? { keepCompanyTests: true } : {}),
               // PR-479: the second gate, in `runSession` (the first is where the backend is built).
               ...(parsed.experimentalClientMode === true ? { experimentalClientMode: true } : {}),
