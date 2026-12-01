@@ -10,6 +10,7 @@ import type {
   TestMethodRef,
   TestVerdict,
 } from "../src/backend";
+import type { RunEvent } from "../src/events";
 import { runSession } from "../src/orchestrator";
 import type { SessionConfig } from "../src/orchestrator";
 import type { SessionReport } from "../src/report";
@@ -1370,5 +1371,36 @@ describe("PR-538: a batch-only failure is re-run alone (R1273)", () => {
     expect(warmKills.length).toBeGreaterThan(2);
     // One replay for each warm kill's confirmation and one for its reproduction's prefix (k > 1): never fewer.
     expect(replays.n).toBeGreaterThanOrEqual(warmKills.length);
+  });
+
+  // PR-565 (PR-552 amendment 3). Red: drop the `undecided` mark on the cap ending (the cache turns off and every mutant
+  // replays live), or let the undecided replay count as a confirming one (served after two live replays).
+  test("PR-565: a replay cut at the cap between two unstable ones neither votes nor turns the cache off", async () => {
+    const b = carry(() => "pass");
+    const seen = { n: 0 };
+    const original = b.runMany.bind(b);
+    b.runMany = async (opts: RunManyOpts): Promise<RunManyResult> => {
+      const r = await original(opts);
+      if (opts.confirmation !== true) return r;
+      seen.n += 1;
+      // The second live replay stops at the server's headroom cap after its first method: DO's flaky-test shape.
+      if (seen.n === 2 && r.kind === "verdicts")
+        return { ...r, endedBy: "cap", ranCount: 1, verdicts: r.verdicts.slice(0, 1) };
+      return r;
+    };
+    const events: RunEvent[] = [];
+    const report = await session(b, { ...grouped, emit: [(e: RunEvent) => events.push(e)] });
+    const codes = events.flatMap((e) => (e.type === "warning" ? [e.code] : []));
+    // The fixture's 3 mutants replay live: unstable, cap (undecided, not recorded), unstable. Without the mark, the cap
+    // ending is recorded as a different answer and turns the cache off with this warning. (That an undecided replay never
+    // counts as a confirming one is pinned in pr552-warm-replay-cache.test.ts; this fixture has no 4th mutant to serve.)
+    expect(codes).not.toContain("warm-replay-cache-off");
+    expect(seen.n).toBe(3);
+    expect(report.mutants.filter((m) => m.verdict === "survived")).toHaveLength(2);
+    const incomplete = report.mutants.filter(
+      (m) =>
+        m.verdict === "error" && (m.failureNote ?? "").startsWith("warm-confirmation-incomplete"),
+    );
+    expect(incomplete).toHaveLength(1);
   });
 });

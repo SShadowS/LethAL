@@ -14565,6 +14565,8 @@ type WarmDecision =
       readonly failureNote: string;
       readonly permissionRefusedTest?: string;
       readonly transportError: boolean;
+      /** PR-565: the ending says nothing about whether the killer fails unmutated; the replay cache does not record it. */
+      readonly undecided?: true;
     };
 
 /**
@@ -14641,7 +14643,7 @@ async function confirmWarmLive(p: {
     cause: MutantErrorCause,
     failureNote: string,
     extra?: { permissionRefusedTest?: string; transportError?: boolean },
-  ): WarmDecision => ({
+  ): Extract<WarmDecision, { kind: "error" }> => ({
     kind: "error",
     cause,
     failureNote,
@@ -14649,6 +14651,14 @@ async function confirmWarmLive(p: {
       ? { permissionRefusedTest: extra.permissionRefusedTest }
       : {}),
     transportError: extra?.transportError === true,
+  });
+  // PR-565 (PR-552 amendments 3 and 4): an ending that says nothing about whether the killer fails unmutated (the replay
+  // never reached it, answered without a verdict, or was load-bound at it). The cache does not record it. Only these
+  // sites mark it (a transport ending is marked through the non-verdict branch); any other ending is recorded, so a new
+  // one can only turn the cache off. The sites are pinned in pr552-warm-replay-cache.test.ts.
+  const undecidedError = (...a: Parameters<typeof error>): WarmDecision => ({
+    ...error(...a),
+    undecided: true,
   });
 
   await activateOnce(args.backend, args.safety, null);
@@ -14704,7 +14714,7 @@ async function confirmWarmLive(p: {
         nowIso: args.nowIso,
         detail: `warm replay stopped without BC's 408, ${what} (mutant ${m.mutantId})${verdict.failureMessage !== undefined ? `: ${verdict.failureMessage}` : ""}${tombstoneSentence(verdict.stopState)}`,
       });
-      return error(
+      return undecidedError(
         "stranded",
         `${STRANDED_NOTE_PREFIX}${what}: the replay ran past its budget and LethAL stopped it, but BC never sent its 408, so the session may still run on the server — container may be stranded (R658)`,
       );
@@ -14712,7 +14722,7 @@ async function confirmWarmLive(p: {
     if (cause === "stopped-after-completion") {
       // G3(a): R204's narrowing fired on the REPLAY's own 408; the covering call's wording would
       // describe the mutated run. What it means here is that k's duration could not be established.
-      return error(
+      return undecidedError(
         "warm-timeout-unconfirmed",
         `warm-timeout-unconfirmed ${what}: the replay's method ${j} (${verdict.ref.method}) ran past its budget and was stopped, but the stop landed after its completion was recorded (R204), so the replay could not establish that it completes inside the budget measured cold; the ${grain} at position ${k} is not attributed to the mutant (R206)`,
       );
@@ -14743,7 +14753,7 @@ async function confirmWarmLive(p: {
       ...(args.stopHungSessions !== undefined ? { stopHungSessions: args.stopHungSessions } : {}),
     });
     if (nonVerdict !== null) {
-      return error(
+      return undecidedError(
         nonVerdict.cause ?? "warm-confirmation-incomplete",
         nonVerdict.failureNote ?? `${what}: the replay ended without a readable answer`,
         { transportError: nonVerdict.transportError },
@@ -14752,19 +14762,19 @@ async function confirmWarmLive(p: {
     if (verdict.outcome === "timeout") {
       // The replay's own watchdog stopped method j unmutated.
       if (j < k) {
-        return error(
+        return undecidedError(
           "warm-prefix-unstable",
           `warm-prefix-unstable ${what}: method ${j} (${verdict.ref.method}) ran past its budget and was stopped in the replay, without the mutant; the prefix does not complete on its own, so the ${grain} at position ${k} is the suite's own order sensitivity, not the mutant (R206)`,
         );
       }
-      return error(
+      return undecidedError(
         "warm-timeout-unconfirmed",
         `warm-timeout-unconfirmed ${what}: method ${k} (${verdict.ref.method}) ran past its cold-measured budget (${budgetOfIndex(k)} ms) and was stopped in the replay too, without the mutant; the warm session, not the mutant, makes it slow (R206)`,
       );
     }
     // A `call` result that is neither a non-verdict nor a timeout is a shape this function does
     // not know; refuse to confirm rather than guess.
-    return error(
+    return undecidedError(
       "warm-confirmation-incomplete",
       `warm-confirmation-incomplete ${what}: the replay answered at call level with outcome ${verdict.outcome}${verdict.failureMessage !== undefined ? ` (${verdict.failureMessage})` : ""}, which confirms nothing (R206)`,
     );
@@ -14786,7 +14796,7 @@ async function confirmWarmLive(p: {
   }
   const reusedIn = verdicts.find(sessionWasReused);
   if (reusedIn !== undefined) {
-    return error(
+    return undecidedError(
       "session-reused",
       `session-reused ${what}: the server reported ${reusedIn.testRunsBefore} test method(s) had already run in session ${reusedIn.sessionId ?? "?"} before the replay started, so the replay did not start from a fresh session; the kill is unconfirmed (R206)`,
     );
@@ -14799,7 +14809,7 @@ async function confirmWarmLive(p: {
     const refused =
       failed !== undefined && refusal !== undefined ? qualifiedTestName(failed.ref) : undefined;
     if (j < k) {
-      return error(
+      return undecidedError(
         "warm-prefix-unstable",
         `warm-prefix-unstable ${what}: method ${j} (${failed?.ref.method ?? "?"}) failed in the replay, without the mutant, in the position it had; the suite's own order sensitivity, so the ${grain} at position ${k} is not attributed to the mutant${text !== undefined ? ` — replay failure: ${text.split("\n")[0] ?? ""}` : ""}${refusal !== undefined ? ` — ${refusal}` : ""} (R206)`,
         { ...(refused !== undefined ? { permissionRefusedTest: refused } : {}) },
@@ -14812,7 +14822,7 @@ async function confirmWarmLive(p: {
     );
   }
   if (endedBy === "cap") {
-    return error(
+    return undecidedError(
       "warm-confirmation-incomplete",
       `warm-confirmation-incomplete ${what}: the replay ran ${ranCount} of ${k} method(s) and stopped at the server's headroom cap before reaching ${killer.method}; a replay is a slower re-run on wall clock, so the cap can fire on a prefix that fitted once. The kill is unconfirmed (R206)`,
     );
@@ -14820,7 +14830,7 @@ async function confirmWarmLive(p: {
   // endedBy === "complete": the transport guarantees ranCount === methods.length and every
   // entry passed; both are re-asserted here so the confirmation can never be satisfied by less.
   if (ranCount !== k || verdicts.length !== k || !verdicts.every((rv) => rv.outcome === "pass")) {
-    return error(
+    return undecidedError(
       "warm-confirmation-incomplete",
       `warm-confirmation-incomplete ${what}: the replay answered complete with ${ranCount} entr${ranCount === 1 ? "y" : "ies"} (${verdicts.filter((rv) => rv.outcome === "pass").length} passing) where ${k} passing entries were required (R206)`,
     );

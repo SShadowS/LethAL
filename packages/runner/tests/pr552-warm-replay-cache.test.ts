@@ -1,6 +1,8 @@
 // PR-552 (R1278): the warm-replay cache's own rules (`warm-replay-cache.ts`). The session-level wiring is tested in
 // `pr81-held-error.test.ts` ("PR-552: the warm-replay cache in a walk").
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { RunEventInput } from "../src/events";
 import { type CachedWarmDecision, WarmReplayCache, warmReplayKey } from "../src/warm-replay-cache";
 
@@ -152,5 +154,118 @@ describe("PR-552: the warm-replay cache", () => {
     expect(w?.type === "warning" ? w.code : "").toBe("warm-replay-cache");
     expect(w?.type === "warning" ? w.message : "").toContain("2 warm confirmation replay(s)");
     expect(w?.type === "warning" ? w.message : "").toContain("about 8 s");
+  });
+});
+
+/** Amendment 3 (PR-565): only a replay that decided about the killer votes. */
+describe("PR-565: an undecided replay neither votes nor turns the cache off", () => {
+  /** An ending its producer (`confirmWarmLive`) marked undecided. */
+  const undecided = (cause: string, transportError = false): CachedWarmDecision => ({
+    kind: "error",
+    cause,
+    failureNote: `${cause}: the replay did not decide`,
+    transportError,
+    undecided: true,
+  });
+  /** The same cause with no mark: the producer decided (e.g. a complete replay whose killer passed, slowly). */
+  const decidedAs = (cause: string): CachedWarmDecision => ({
+    kind: "error",
+    cause,
+    failureNote: `${cause}: decided`,
+    transportError: false,
+  });
+  const UNDECIDED: Array<[string, CachedWarmDecision]> = [
+    ["a cap (warm-confirmation-incomplete)", undecided("warm-confirmation-incomplete")],
+    ["warm-prefix-unstable", { ...PREFIX_UNSTABLE, undecided: true }],
+    ["a call-level timeout (warm-timeout-unconfirmed)", undecided("warm-timeout-unconfirmed")],
+    ["session-reused", undecided("session-reused")],
+    ["a transport ending", undecided("lease-lost", true)],
+  ];
+
+  // Red: record marked endings (today's switch-off on DO's flaky test), or let them count as the confirming replay.
+  for (const [name, d] of UNDECIDED) {
+    test(`${name} between two unstable replays: no warning, and the prefix is served after the second unstable`, () => {
+      const { cache, emitted } = fresh();
+      cache.record(KEY, UNSTABLE, 1000, "T2");
+      cache.record(KEY, d, 1000, "T2");
+      expect(cache.serve(KEY)).toBeUndefined();
+      cache.record(KEY, UNSTABLE, 1000, "T2");
+      expect(cache.serve(KEY)).toEqual(UNSTABLE);
+      expect(emitted).toEqual([]);
+    });
+  }
+
+  // Red (review NIT): count an undecided replay as a vote. Asserts no warning too, so removing the rule (the cache then
+  // turns off) is red as well.
+  test("an undecided replay first, then one unstable: not served, and no warning", () => {
+    const { cache, emitted } = fresh();
+    for (const [, d] of UNDECIDED) cache.record(KEY, d, 1000, "T2");
+    cache.record(KEY, UNSTABLE, 1000, "T2");
+    expect(cache.serve(KEY)).toBeUndefined();
+    expect(emitted).toEqual([]);
+    cache.record(KEY, UNSTABLE, 1000, "T2");
+    expect(cache.serve(KEY)).toEqual(UNSTABLE);
+  });
+
+  // Review BLOCK. Red: skip by cause (a deny-list of causes), which drops a complete replay's slow PASS of the killer.
+  test("the same cause unmarked is a decision: a slow pass after unstable turns the cache off", () => {
+    const { cache, emitted } = fresh();
+    cache.record(KEY, UNSTABLE, 1000, "T2");
+    cache.record(KEY, decidedAs("warm-timeout-unconfirmed"), 1000, "T2");
+    cache.record(KEY, UNSTABLE, 1000, "T2");
+    expect(cache.serve(KEY)).toBeUndefined();
+    expect(emitted.map((e) => (e.type === "warning" ? e.code : e.type))).toEqual([
+      "warm-replay-cache-off",
+    ]);
+  });
+
+  // Red: skip decided endings too (confirmed, or an unmarked cause no one listed) would keep the cache on.
+  test("a decided ending after unstable still turns it off: confirmed, and an unmarked unknown cause", () => {
+    for (const d of [CONFIRMED, decidedAs("a-cause-no-one-listed")]) {
+      const { cache, emitted } = fresh();
+      cache.record(KEY, UNSTABLE, 1000, "T2");
+      cache.record(KEY, d, 1000, "T2");
+      cache.record(KEY, UNSTABLE, 1000, "T2");
+      expect(cache.serve(KEY)).toBeUndefined();
+      expect(emitted.map((e) => (e.type === "warning" ? e.code : e.type))).toEqual([
+        "warm-replay-cache-off",
+      ]);
+    }
+  });
+});
+
+/**
+ * Amendment 4, delta review SHOULD: the dangerous mistake is marking a DECIDED ending undecided (the cache then keeps
+ * serving `unstable` past a replay in which the killer passed), and no fixture drives a slow complete replay. So the
+ * producer's return sites are pinned in order: marking one more, or adding an ending, fails here until it is decided on
+ * purpose and this list is updated. A missing mark only turns the cache off (safe), but is pinned too.
+ */
+describe("PR-565: confirmWarmLive marks exactly the endings that did not decide about the killer", () => {
+  test("each return's mark and cause, in source order", () => {
+    const src = readFileSync(join(import.meta.dir, "..", "src", "orchestrator.ts"), "utf8");
+    const start = src.indexOf("\nasync function confirmWarmLive(");
+    const end = src.indexOf("\n}\n", start);
+    expect(start).toBeGreaterThan(0);
+    const body = src.slice(start, end);
+    const returns = [
+      ...body.matchAll(/return (undecidedError|error)\(\s*("[a-z-]+"|nonVerdict\.cause)/g),
+    ].map((m) => `${m[1] === "undecidedError" ? "undecided" : "decided"} ${m[2]}`);
+    expect(returns).toEqual([
+      'undecided "stranded"',
+      'undecided "warm-timeout-unconfirmed"', // a call-level stop after completion: k's duration not established
+      "undecided nonVerdict.cause", // lease, lost result, stopped op, deadline, transport
+      'undecided "warm-prefix-unstable"', // an earlier method timed out
+      'undecided "warm-timeout-unconfirmed"', // the killer itself timed out (load-dependent)
+      'undecided "warm-confirmation-incomplete"', // a call-level answer
+      'undecided "session-reused"',
+      'undecided "warm-prefix-unstable"', // an earlier method failed
+      'decided "unstable"', // the killer failed unmutated
+      'undecided "warm-confirmation-incomplete"', // the cap
+      'undecided "warm-confirmation-incomplete"', // complete with too few entries
+      'decided "reused-budget-stale"', // the killer passed (complete replay)
+      'decided "warm-timeout-unconfirmed"', // the killer passed, outside its budget
+      'decided "warm-timeout-unconfirmed"', // the killer passed, over half its budget
+    ]);
+    expect(body).toContain('return { kind: "confirmed", killPosition: k };');
   });
 });
