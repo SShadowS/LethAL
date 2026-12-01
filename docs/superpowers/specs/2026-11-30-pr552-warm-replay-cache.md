@@ -96,3 +96,33 @@ lethal-code, 2026-11-30, before any code. The read-only work and its scripts are
   - A test pins that a served replay still deactivates the mutant, as a live one does.
 - **Accepted as stated:** a lost lease is found at the next call instead of on a hit; and drift after two agreeing live
   replays is the measured design risk (0 of 189 points on DO).
+
+## Amendment 3 (2026-12-01, PR-565, after the A/B; before any code): only replays that decided about the killer vote
+- **The finding (lethal-bugs' A/B on bc4, /coord/handoff/PR-427/ab552/result.md):** on DO's order-dependent test, one
+  prefix's live replays answered `warm-confirmation-incomplete` and then `unstable`. The cache turned itself off for the
+  batch (`warm-replay-cache-off`), and it served nothing, on exactly the test R1278 is about.
+- **The ruling (orchestrator, on lethal-code's note /coord/handoff/PR-565-draft/design-note.md):** the two must not count
+  as agreeing. `unstable` is a decision: the killer failed unmutated at its own position. `warm-confirmation-incomplete`
+  is not one: the replay did not reach the killer, or it answered in a form that confirms nothing. Counting them as one
+  answer would let one real `unstable` serve, halving the guard's evidence. But an undecided replay is not a
+  disagreement either: it says nothing about the killer.
+- **The change:** a live replay whose ending says nothing about whether the killer fails unmutated is not recorded. It
+  neither counts toward the two agreeing replays nor turns the cache off. These endings are:
+  - `warm-confirmation-incomplete` (cap, call-level answer, too few entries);
+  - `warm-prefix-unstable` (an earlier method failed or timed out; the replay never reached the killer);
+  - `warm-timeout-unconfirmed` (a timeout; load-dependent);
+  - `session-reused`;
+  - any ending with the transport flag set.
+  Every other ending is recorded as today: `confirmed`, `unstable`, and any other cause, a new one included. So an
+  unknown ending can only turn the cache off, never let it serve (principle 5).
+- **Evidence is unchanged:** a prefix is still served only after two live replays that both decided `unstable`, and
+  `confirmed` (or any other recorded ending) after `unstable` still turns the cache off.
+- **Predictions:**
+  - Unit tests, red each way: an undecided replay between two `unstable` ones, and the prefix is served from the
+    fourth call; one `unstable` plus one undecided does not serve; `confirmed` after `unstable` still turns it off;
+    `warm-prefix-unstable` and a transport ending no longer turn it off.
+  - No frozen gate figure moves: no gate fixture produces an `unstable` warm replay twice under one prefix.
+  - **Not claimed:** any saving on DO. The resume-cost measurement on a master pin (lethal-bugs, bc4) decides
+    whether a resume carry (PR-565's former part 2) or a cross-resume cache is worth building. On half B's old pin
+    (07e94cc2c, without PR-538), the 00:45Z resume spent 114.9 min walking `unstable` rows and 28.2 min on their warm
+    replays (/coord/handoff/PR-427/resume-cost2.py).
