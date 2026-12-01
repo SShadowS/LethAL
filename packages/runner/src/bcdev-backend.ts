@@ -104,6 +104,7 @@ import type { LeaseFence } from "./orchestrator";
 import type { AppPublisher } from "./publisher";
 import { quarantineResourceKey } from "./resource-key";
 import { drainPending, newControlState, takeLateRefusal } from "./run-mutant-transport";
+import { objectKeyOf } from "./selection";
 import type {
   ControlState,
   FencedCoverageRow,
@@ -2166,6 +2167,7 @@ export class BcDevMcpBackend implements ExecutionBackend {
     let declaredRows = 0;
     let refusedRows = 0;
     const rowsPerObject = new Map<string, number>(); // R747: declared, unrefused rows per object
+    const evidence = new Map<string, Set<number>>(); // PR-578: declared, unrefused lines per object
     // R175: objects where a row landed in NO known span — not a procedure, not a trigger. The map
     // is built from the source LethAL emitted and compiled, so it should be able to place every
     // executable line of every object it declares; a row it cannot place is attribution FAILING,
@@ -2197,6 +2199,13 @@ export class BcDevMcpBackend implements ExecutionBackend {
       declaredRows += 1;
       const objKey = `${objectType}:${row.objectId}`;
       rowsPerObject.set(objKey, (rowsPerObject.get(objKey) ?? 0) + 1);
+      // PR-578: the line itself, kept beside the procedure bucketing (`CoverageMap.lineEvidence`).
+      if (row.lineNo > 0) {
+        const lk = objectKeyOf(objectType, row.objectId, "fenced line evidence");
+        const set = evidence.get(lk) ?? new Set<number>();
+        set.add(row.lineNo);
+        evidence.set(lk, set);
+      }
       const procedure = lineMap.lookup(objectType, row.objectId, row.lineNo);
       if (procedure !== undefined) memberRows.set(objKey, (memberRows.get(objKey) ?? 0) + 1);
       if (procedure === undefined && lineMap.isNamingGap(objectType, row.objectId, row.lineNo)) {
@@ -2279,10 +2288,15 @@ export class BcDevMcpBackend implements ExecutionBackend {
       rowKeys,
       stats,
     );
+    // Sorted keys and lines, so a snapshot's payload does not follow the server's row order.
+    const lineEvidence: Record<string, number[]> = {};
+    for (const k of [...evidence.keys()].sort())
+      lineEvidence[k] = [...(evidence.get(k) ?? [])].sort((a, b) => a - b);
     return {
       granularity: "procedure",
       entries,
       ...(namingGaps.length > 0 ? { namingGaps } : {}),
+      ...(evidence.size > 0 ? { lineEvidence } : {}),
     };
   }
 

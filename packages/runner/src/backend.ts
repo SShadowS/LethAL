@@ -110,6 +110,14 @@ export interface CoverageMap {
    * than guess.
    */
   readonly namingGaps?: readonly NamingGap[];
+  /**
+   * PR-578 (R1289, PR-577 §4 step 1): the lines a FENCED baseline row executed, per object (`objectKeyOf`
+   * keys, sorted line numbers), for the artifact's own declared, unrefused objects: the rows the procedure
+   * `entries` were bucketed from. Kept beside a procedure-grain map, so nothing that reads `granularity` or
+   * `entries` changes; persisted in baseline snapshots with the verdict. Read by nothing yet: it is the
+   * evidence PR-577's P1 compares with warm reach. Absent when no declared row had a line.
+   */
+  readonly lineEvidence?: Readonly<Record<string, readonly number[]>>;
 }
 
 export interface TestVerdict {
