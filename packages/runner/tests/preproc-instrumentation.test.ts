@@ -117,39 +117,48 @@ function lastMeaningful(nodes: readonly ALSyntaxNode[]): ALSyntaxNode | undefine
   return nodes.filter((c) => !SKIPPED.has(c.rawKind)).at(-1);
 }
 
+/** PR-576 (R1255): the line that stands where the object-level selector declaration used to be. */
+const NOTE = "/* LethAL (R1255): the mutation selector is a local of each guarded routine */";
+
 /**
- * The placement oracle (R297 ruling): re-parse the emission and require the ONE selector
- * declaration to sit in an object-level var section, outside any procedure, trigger or `#if`
- * block, and not directly after an attribute or after anything holding a member. Deliberately
- * written as a denylist, independently of the injector's allowlist, so the two cannot share a gap.
+ * The placement oracle. R297 ruling: the ONE selector declaration sat in an object-level var
+ * section, never in a `#if` block or after an attribute. PR-576 (R1255) turned that into its
+ * opposite, and the oracle now enforces the new contract on the re-parsed emission: NO selector
+ * declaration is object-level, every one is the single local of a procedure or trigger (or a
+ * split-header member), and the object holds the R1255 note exactly once as a direct child of its
+ * body, where the declaration used to be. Deliberately written as a denylist (an object-level
+ * declaration fails, whatever else holds), independently of the injector.
  *
  * POSITIONAL only: it checks where the selector sits in the parse tree. It is NOT a warnings-clean
- * `alc` compile (no test here runs `alc`), so an emission placed right that still draws an AL
- * warning passes it. The two-symbol `alc` proof of the R-297 shapes was a manual scratch step.
+ * `alc` compile (no test here runs `alc`). Returns how many routines declare the local.
  */
-function assertSelectorPlacement(emitted: string): void {
-  expect(emitted.split(SELECTOR).length - 1).toBe(1);
+function assertSelectorPlacement(emitted: string): number {
   const root = wrapRoot(parseAL(emitted));
-  const hits: ALSyntaxNode[] = [];
+  const decls: ALSyntaxNode[] = [];
+  const notes: ALSyntaxNode[] = [];
   visit(root, (n) => {
-    if (n.rawKind === "variable_declaration" && n.text.startsWith("MutationSelector")) hits.push(n);
+    if (n.rawKind === "variable_declaration" && n.text.startsWith("MutationSelector"))
+      decls.push(n);
+    // The note is a block comment (`/* ... */`), which the grammar parses as `multiline_comment`.
+    if (n.rawKind === "multiline_comment" && n.text === NOTE) notes.push(n);
   });
-  expect(hits).toHaveLength(1);
-  const [decl] = hits;
-  if (decl === undefined) throw new Error("unreachable");
-  const ancestors: string[] = [];
-  for (let p = decl.parent; p !== null; p = p.parent) ancestors.push(p.rawKind);
-  expect(ancestors.slice(0, 3)).toEqual(["var_body", "var_section", "declaration_body"]);
-  const siblings = decl.parent?.namedChildren ?? [];
-  // By position, never by identity: `wrapRoot` wrappers are not the same objects across walks.
-  const before = lastMeaningful(siblings.filter((s) => s.endIndex <= decl.startIndex));
-  if (before === undefined) return;
-  expect(ATTRIBUTE_KINDS.has(before.rawKind)).toBe(false);
-  expect(holdsMember(before)).toBe(false);
-  if (before.rawKind === "preproc_conditional_var") {
-    const last = lastMeaningful(before.namedChildren);
-    expect(last !== undefined && ATTRIBUTE_KINDS.has(last.rawKind)).toBe(false);
+  expect(decls.length).toBeGreaterThan(0);
+  const perRoutine = new Map<number, number>();
+  for (const decl of decls) {
+    const ancestors: string[] = [];
+    for (let p = decl.parent; p !== null; p = p.parent) ancestors.push(p.rawKind);
+    expect(ancestors.slice(0, 2)).toEqual(["var_body", "var_section"]);
+    // Never object-level: the third ancestor is the routine itself, not the object's body.
+    expect(MEMBER_KINDS.has(ancestors[2] ?? "")).toBe(true);
+    const routine = decl.parent?.parent?.parent;
+    if (routine === undefined || routine === null) throw new Error("unreachable");
+    // By position, never by identity: `wrapRoot` wrappers are not the same objects across walks.
+    perRoutine.set(routine.startIndex, (perRoutine.get(routine.startIndex) ?? 0) + 1);
   }
+  expect([...perRoutine.values()].every((n) => n === 1)).toBe(true);
+  expect(notes).toHaveLength(1);
+  expect(notes[0]?.parent?.rawKind).toBe("declaration_body");
+  return perRoutine.size;
 }
 /** Hand-written repros (R297 Task 0), keyed by the scratch repro directory name. */
 const REPRO: Record<string, string> = {
@@ -808,17 +817,19 @@ const REPRO: Record<string, string> = {
 `,
 };
 
-/** HEAD's emission of each control, captured by Task 0 before the R297 change. */
+/** HEAD's emission of each control, captured by Task 0 before the R297 change. PR-576 (R1255) moved
+ *  it in exactly two places per control: the object-level declaration line holds the R1255 note, and
+ *  the guarded routine's own var line declares the selector as a local. No line moved. */
 const HEAD_EMIT: Record<string, string> = {
   "a-ordinary-plain": `codeunit 50100 "Repro A"
 {
     var
         G: Integer;
-        MutationSelector: Codeunit "Mutation Selector";
+        /* LethAL (R1255): the mutation selector is a local of each guarded routine */
 
     procedure A()
     var
-        L: Integer; LethALReachLatch: Boolean;
+        L: Integer; LethALReachLatch: Boolean; MutationSelector: Codeunit "Mutation Selector";
     begin if MutationSelector.Active('M0001') then begin if not LethALReachLatch then begin MutationSelector.Reached('M0001'); LethALReachLatch := true; end; end else begin\x20
         if MutationSelector.Active('M0002') then begin
   if not LethALReachLatch then begin MutationSelector.Reached('M0002'); LethALReachLatch := true; end;\x20
@@ -847,11 +858,11 @@ end;
 #if not CLEAN27
         H: Integer;
 #endif
-        MutationSelector: Codeunit "Mutation Selector";
+        /* LethAL (R1255): the mutation selector is a local of each guarded routine */
 
     procedure A()
     var
-        L: Integer; LethALReachLatch: Boolean;
+        L: Integer; LethALReachLatch: Boolean; MutationSelector: Codeunit "Mutation Selector";
     begin if MutationSelector.Active('M0001') then begin if not LethALReachLatch then begin MutationSelector.Reached('M0001'); LethALReachLatch := true; end; end else begin\x20
         if MutationSelector.Active('M0002') then begin
   if not LethALReachLatch then begin MutationSelector.Reached('M0002'); LethALReachLatch := true; end;\x20
@@ -879,11 +890,11 @@ end;
         G: Integer;
         [NonDebuggable]
         S: Text;
-        MutationSelector: Codeunit "Mutation Selector";
+        /* LethAL (R1255): the mutation selector is a local of each guarded routine */
 
     procedure A()
     var
-        L: Integer; LethALReachLatch: Boolean;
+        L: Integer; LethALReachLatch: Boolean; MutationSelector: Codeunit "Mutation Selector";
     begin if MutationSelector.Active('M0001') then begin if not LethALReachLatch then begin MutationSelector.Reached('M0001'); LethALReachLatch := true; end; end else begin\x20
         if MutationSelector.Active('M0002') then begin
   if not LethALReachLatch then begin MutationSelector.Reached('M0002'); LethALReachLatch := true; end;\x20
@@ -909,12 +920,12 @@ end;
 {
     var
         G: Integer;
-        MutationSelector: Codeunit "Mutation Selector";
+        /* LethAL (R1255): the mutation selector is a local of each guarded routine */
 #pragma warning disable AL0432
 
     procedure A()
     var
-        L: Integer; LethALReachLatch: Boolean;
+        L: Integer; LethALReachLatch: Boolean; MutationSelector: Codeunit "Mutation Selector";
     begin if MutationSelector.Active('M0001') then begin if not LethALReachLatch then begin MutationSelector.Reached('M0001'); LethALReachLatch := true; end; end else begin\x20
         if MutationSelector.Active('M0002') then begin
   if not LethALReachLatch then begin MutationSelector.Reached('M0002'); LethALReachLatch := true; end;\x20
@@ -942,11 +953,11 @@ end;
         G: Integer;
 #pragma warning disable AL0432
         H: Integer;
-        MutationSelector: Codeunit "Mutation Selector";
+        /* LethAL (R1255): the mutation selector is a local of each guarded routine */
 
     procedure A()
     var
-        L: Integer; LethALReachLatch: Boolean;
+        L: Integer; LethALReachLatch: Boolean; MutationSelector: Codeunit "Mutation Selector";
     begin if MutationSelector.Active('M0001') then begin if not LethALReachLatch then begin MutationSelector.Reached('M0001'); LethALReachLatch := true; end; end else begin\x20
         if MutationSelector.Active('M0002') then begin
   if not LethALReachLatch then begin MutationSelector.Reached('M0002'); LethALReachLatch := true; end;\x20
@@ -977,12 +988,12 @@ end;
 {
     var
         G: Integer;
-        MutationSelector: Codeunit "Mutation Selector";
+        /* LethAL (R1255): the mutation selector is a local of each guarded routine */
         // a trailing comment
 
     procedure A()
     var
-        L: Integer; LethALReachLatch: Boolean;
+        L: Integer; LethALReachLatch: Boolean; MutationSelector: Codeunit "Mutation Selector";
     begin if MutationSelector.Active('M0001') then begin if not LethALReachLatch then begin MutationSelector.Reached('M0001'); LethALReachLatch := true; end; end else begin\x20
         if MutationSelector.Active('M0002') then begin
   if not LethALReachLatch then begin MutationSelector.Reached('M0002'); LethALReachLatch := true; end;\x20
@@ -1010,11 +1021,11 @@ end;
         G: Integer;
         // a comment between declarations
         H: Integer;
-        MutationSelector: Codeunit "Mutation Selector";
+        /* LethAL (R1255): the mutation selector is a local of each guarded routine */
 
     procedure A()
     var
-        L: Integer; LethALReachLatch: Boolean;
+        L: Integer; LethALReachLatch: Boolean; MutationSelector: Codeunit "Mutation Selector";
     begin if MutationSelector.Active('M0001') then begin if not LethALReachLatch then begin MutationSelector.Reached('M0001'); LethALReachLatch := true; end; end else begin\x20
         if MutationSelector.Active('M0002') then begin
   if not LethALReachLatch then begin MutationSelector.Reached('M0002'); LethALReachLatch := true; end;\x20
@@ -1195,12 +1206,15 @@ describe("R297: the selector var through the real pipeline", () => {
     await initParser();
   });
 
-  test("a-swallow: instruments, with a mutant in the swallowed procedure A and one selector", async () => {
+  test("a-swallow: instruments, with a mutant in the swallowed procedure A and a selector local in each of A and B", async () => {
     const { manifest, emitted } = await instrument({
       "Repro.Codeunit.al": REPRO["a-swallow"] ?? "",
     });
     expect(manifest.mutants.some((m) => m.procedureName === "A")).toBe(true);
-    expect((emitted.get("Repro.Codeunit.al") ?? "").split(SELECTOR).length - 1).toBe(1);
+    const text = emitted.get("Repro.Codeunit.al") ?? "";
+    // PR-576 (R1255): one local per guarded routine (A and B), and the note where the object-level one was.
+    expect(text.split(SELECTOR).length - 1).toBe(2);
+    expect(text.split(NOTE).length - 1).toBe(1);
   });
 
   for (const name of Object.keys(HEAD_EMIT)) {
@@ -1220,7 +1234,7 @@ describe("R297: the selector var through the real pipeline", () => {
     "h-varattr-dangling",
   ]);
   for (const name of Object.keys(REPRO)) {
-    test(`${name}: the selector sits in the object's var section, after no attribute and no member`, async () => {
+    test(`${name}: the selector is a local of each guarded routine and no object-level var holds it`, async () => {
       const { manifest, emitted } = await instrument({ "Repro.Codeunit.al": REPRO[name] ?? "" });
       const text = emitted.get("Repro.Codeunit.al") ?? "";
       if (REFUSED_UNDER_450.has(name)) {
@@ -1841,8 +1855,9 @@ describe("R316: a split-header procedure whose arms each have their own var sect
     const keys = manifest.mutants.map((m) => serializeKey(identityKeyOf(m)));
     expect(new Set(keys).size).toBe(keys.length);
     const text = emitted.get("Repro.Codeunit.al") ?? "";
-    const latch = " var LethALReachLatch: Boolean;";
-    expect(text).toContain("P: Integer; LethALReachLatch: Boolean;");
+    // PR-576 (R1255): the selector local rides in the same insertion as the latch, same line.
+    const latch = ` var LethALReachLatch: Boolean; ${SELECTOR}`;
+    expect(text).toContain(`P: Integer; LethALReachLatch: Boolean; ${SELECTOR}`);
     expect(text).toContain(`procedure Hoist(X: Integer): Integer${latch}`);
     expect(text.split(`    procedure Pick(X: Integer): Integer${latch}`).length - 1).toBe(2);
     expect(text).toContain(`    procedure Pick2(X: Integer): Integer${latch}`);
@@ -1850,10 +1865,14 @@ describe("R316: a split-header procedure whose arms each have their own var sect
     expect(text).not.toContain(`procedure Twin(X: Integer): Integer${latch}`);
     // Plain, Hoist, both Pick arms, Pick2 and Choose; none for Twin.
     expect(text.split("LethALReachLatch: Boolean;").length - 1).toBe(6);
-    expect(text.split(SELECTOR).length - 1).toBe(1);
+    // PR-576 (R1255): one selector local per guarded routine (the same six, each beside its latch), and
+    // the object-level declaration line holds the note.
+    expect(text.split(SELECTOR).length - 1).toBe(6);
+    expect(text.split(`LethALReachLatch: Boolean; ${SELECTOR}`).length - 1).toBe(6);
     expect(text).toContain(
-      `        Glob: Integer;\n#if not CLEAN27\n        Old: Integer;\n#endif\n        ${SELECTOR}`,
+      `        Glob: Integer;\n#if not CLEAN27\n        Old: Integer;\n#endif\n        ${NOTE}\n`,
     );
+    expect(text.split(NOTE).length - 1).toBe(1);
   });
 
   // Task 2 review: a parse error in a LATER arm's header (here the #else arm's parameter list) is

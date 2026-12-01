@@ -177,18 +177,29 @@ describe("R254: a reportextension is instrumented", () => {
     ]);
   });
 
-  test("each extension declares the selector var exactly once, after its members", () => {
+  test("each extension declares the selector as a local of each GUARDED routine, no object-level var, and the R1255 note stands where it was", () => {
     // R470: a reportextension's selector is named after its own object id (two extensions of one
-    // report sharing a name is AL0155).
-    for (const [rel, id] of [
-      [NO_VAR, 50201],
-      [WITH_VAR, 50202],
+    // report sharing a name is AL0155). PR-576 (R1255): it is a local of each guarded routine, and the
+    // object-level declaration lines hold the note. The dataset trigger has no mutant, so it has none.
+    const NOTE = "/* LethAL (R1255): the mutation selector is a local of each guarded routine */";
+    // [file, id, guarded routines, note lines]
+    for (const [rel, id, routines, notes] of [
+      [NO_VAR, 50201, 1, 2],
+      [WITH_VAR, 50202, 2, 1],
     ] as const) {
       const text = instrumented[rel] ?? "";
       const decl = `MutationSelector${id}: Codeunit "Mutation Selector";`;
-      expect(text.split(decl).length - 1).toBe(1);
-      // Never before the dataset section: alc AL0926 wants metadata sections before any `var`.
-      expect(text.indexOf(decl)).toBeGreaterThan(text.indexOf("dataset"));
+      expect(text.split(decl).length - 1).toBe(routines);
+      // Every declaration is the routine's own local: in the latch insertion, right before `begin`.
+      expect(text.split(`LethALReachLatch: Boolean; ${decl} begin `).length - 1).toBe(routines);
+      // No line holds the declaration on its own (the old object-level form).
+      for (const line of text.split("\n")) {
+        if (line.includes(decl)) expect(line).toContain("LethALReachLatch: Boolean;");
+      }
+      expect(text.split(NOTE).length - 1).toBe(notes);
+      // The note is after the last member, never before the dataset section (alc AL0926).
+      expect(text.indexOf(NOTE)).toBeGreaterThan(text.lastIndexOf("begin if MutationSelector"));
+      expect(text.indexOf(NOTE)).toBeGreaterThan(text.indexOf("dataset"));
     }
   });
 });

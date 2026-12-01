@@ -184,8 +184,11 @@ describe("R470: a reportextension's selector is named after its own object id", 
 
   test("an id-named identifier already in the file pushes the selector to a suffix", () => {
     const text = out["ExtC.ReportExt.al"] ?? "";
-    expect(declarations(text)).toEqual(["MutationSelector50473_1"]);
-    expect(new Set(receivers(text))).toEqual(new Set(["MutationSelector50473_1"]));
+    // PR-576 (R1255): the selector is a local of `Tick`, named `MutationSelector<id>` suffixed `_2`, `_3`, ... (a base
+    // ending in a digit takes `_`) until it is none of the identifiers the routine can see; the object's own
+    // `MutationSelector50473` global is visible.
+    expect(declarations(text)).toEqual(["MutationSelector50473_2"]);
+    expect(new Set(receivers(text))).toEqual(new Set(["MutationSelector50473_2"]));
     // The user's own Integer is untouched.
     expect(text).toContain("MutationSelector50473: Integer;");
   });

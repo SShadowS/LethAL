@@ -267,6 +267,9 @@ codeunit 79901 "Pin Two"
  * file of two fixtures, taken BEFORE the side table existed; `instrumentOneFile` (which now also
  * computes `reachLine`) must give the same text as `emitOneFile` alone. A later change that leaks
  * into the text moves the hash.
+ *
+ * PR-576 (R1255) moved it deliberately: the selector became a local of each guarded routine, with a block-comment note
+ * where the object-level declaration was (was 5bc4d1f4...).
  */
 describe("R926: the emitted text is byte-identical", () => {
   test("hash of the instrumented fixtures, and instrumentOneFile equals emitOneFile", async () => {
@@ -284,7 +287,7 @@ describe("R926: the emitted text is byte-identical", () => {
       }
     }
     expect(hash.digest("hex")).toBe(
-      "5bc4d1f4e5c5293bf964c7df752d10f99c3b1d2d864b083117929a2b2bf23b73",
+      "1c496170d1adfee653ddc2e1e4346133f4fa2b277d2cb09b765f7e8632f7ece6",
     );
   });
 });

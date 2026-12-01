@@ -30,6 +30,8 @@ export const FILE_REFUSAL_SITES = [
   "compile.latch-split-var-anchor",
   "compile.latch-var-anchor",
   "compile.selector-name",
+  // PR-576 (R1255): a guard outside any procedure or trigger body, where its selector local has nowhere to go.
+  "compile.selector-owner",
   "compile.selector-var-keyword",
   "compile.selector-no-members",
   "compile.selector-no-last-member",
