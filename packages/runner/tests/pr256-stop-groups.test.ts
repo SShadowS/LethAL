@@ -544,6 +544,8 @@ describe("PR-256 rule 7: the key, the fact, the fingerprint, the lending build",
   // every build that allows the flag is added on purpose (fix-stopgroups-pin; that row's [skip ci] push ran no unit test).
   // PR-542: main-652f16918 (gated 2026-11-30, `current` after e5176a9fd) reads `matches` too, so it allows the flag as
   // e5176a9fd did: no new capability, the same one on the next build (pre-commitment 419604814).
+  // PR-571: edge-a71594324 (gated 2026-12-01 at 024c71291, `current` after main-652f16918) reads `matches` too: again
+  // the same capability on the next build. Its ledger row was refused (R1208) until this list names it.
   test("exactly the named shipped gate records allow the flag (`stop-groups` reads `matches`), and only `matches` allows it", () => {
     expect(gatedBuilds().length).toBeGreaterThan(0);
     expect(
@@ -551,6 +553,7 @@ describe("PR-256 rule 7: the key, the fact, the fingerprint, the lending build",
         .filter((g) => stopGroupsFor(g))
         .map((g) => g.version),
     ).toEqual([
+      "al-runner 3.0.0-alpha.16+edge.20261130 (a71594324)",
       "al-runner 3.0.0-alpha.15+edge.20261124 (e5176a9fd)",
       "al-runner 3.0.0-alpha.16+main.20261130 (652f16918)",
     ]);
