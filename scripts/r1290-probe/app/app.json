@@ -2,7 +2,7 @@
   "id": "3f2a9c61-7b1e-4d0a-9c55-12a8e0b4d290",
   "name": "LethAL R1290 Probe",
   "publisher": "LethAL",
-  "version": "1.0.0.1",
+  "version": "1.0.0.3",
   "brief": "R1290 probe: which line BC's Code Coverage records per statement kind.",
   "description": "Invented AL. One procedure per statement kind, driven by the probe test app; LethAL's cold baseline line evidence is compared with the warm reach latch. Not for production use.",
   "privacyStatement": "",

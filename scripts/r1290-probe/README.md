@@ -19,4 +19,15 @@ latch (`reachedBy`).
   probe app first, then the tests.
 - Symbols come from `fixtures/sandbox-tests/.alpackages`. The `.app` files are gitignored.
 
+**PR-587 extension: codeunit 91501 and tests 91551.** It covers the kinds the first probe never had as a REACH
+statement:
+- calls: a plain statement call and a method call (`L.Add`), each as a statement and as a block's first statement;
+- `foreach` as a block's first statement, including a survivor shape so the empty list runs too;
+- `exit` in several shapes;
+- `else if` chains, plain and with blocks;
+- an `if` whose condition spans lines.
+
+Results: `/coord/handoff/PR-587/` (`run-bc2/analysis.txt`, `run-bc2-v3/analysis.txt`). Across all runs the only
+misses are the `repeat` reach lines.
+
 Ids 91500–91599 stay clear of LethAL Control's 91000–91099.
