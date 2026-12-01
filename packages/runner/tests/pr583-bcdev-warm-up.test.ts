@@ -195,9 +195,7 @@ const verdicts = (r: SessionReport) =>
 const baselineRows = (store: ResultsStore, method: string): number =>
   (
     store.db
-      .query(
-        "SELECT COUNT(*) AS c FROM test_results WHERE mutant_row_id IS NULL AND method = ?",
-      )
+      .query("SELECT COUNT(*) AS c FROM test_results WHERE mutant_row_id IS NULL AND method = ?")
       .get(method) as { c: number }
   ).c;
 
