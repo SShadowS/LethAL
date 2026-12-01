@@ -14628,7 +14628,7 @@ async function confirmWarmLive(p: {
     cause: MutantErrorCause,
     failureNote: string,
     extra?: { permissionRefusedTest?: string; transportError?: boolean },
-  ): WarmDecision => ({
+  ): Extract<WarmDecision, { kind: "error" }> => ({
     kind: "error",
     cause,
     failureNote,
@@ -14637,13 +14637,14 @@ async function confirmWarmLive(p: {
       : {}),
     transportError: extra?.transportError === true,
   });
-  // PR-565 (PR-552 amendment 3): an ending that says nothing about whether the killer fails unmutated (the replay never
-  // reached it, answered without a verdict, or was load-bound at it). The cache does not record it. Only these sites
-  // mark it; any other ending is recorded, so a new one can only turn the cache off.
-  const undecidedError = (...a: Parameters<typeof error>): WarmDecision => {
-    const d = error(...a);
-    return d.kind === "error" ? { ...d, undecided: true } : d;
-  };
+  // PR-565 (PR-552 amendments 3 and 4): an ending that says nothing about whether the killer fails unmutated (the replay
+  // never reached it, answered without a verdict, or was load-bound at it). The cache does not record it. Only these
+  // sites mark it (a transport ending is marked through the non-verdict branch); any other ending is recorded, so a new
+  // one can only turn the cache off. The sites are pinned in pr552-warm-replay-cache.test.ts.
+  const undecidedError = (...a: Parameters<typeof error>): WarmDecision => ({
+    ...error(...a),
+    undecided: true,
+  });
 
   await activateOnce(args.backend, args.safety, null);
   const chunk: RunManyOpts = {

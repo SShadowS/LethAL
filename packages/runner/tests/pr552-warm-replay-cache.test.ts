@@ -1,6 +1,8 @@
 // PR-552 (R1278): the warm-replay cache's own rules (`warm-replay-cache.ts`). The session-level wiring is tested in
 // `pr81-held-error.test.ts` ("PR-552: the warm-replay cache in a walk").
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { RunEventInput } from "../src/events";
 import { type CachedWarmDecision, WarmReplayCache, warmReplayKey } from "../src/warm-replay-cache";
 
@@ -229,5 +231,41 @@ describe("PR-565: an undecided replay neither votes nor turns the cache off", ()
         "warm-replay-cache-off",
       ]);
     }
+  });
+});
+
+/**
+ * Amendment 4, delta review SHOULD: the dangerous mistake is marking a DECIDED ending undecided (the cache then keeps
+ * serving `unstable` past a replay in which the killer passed), and no fixture drives a slow complete replay. So the
+ * producer's return sites are pinned in order: marking one more, or adding an ending, fails here until it is decided on
+ * purpose and this list is updated. A missing mark only turns the cache off (safe), but is pinned too.
+ */
+describe("PR-565: confirmWarmLive marks exactly the endings that did not decide about the killer", () => {
+  test("each return's mark and cause, in source order", () => {
+    const src = readFileSync(join(import.meta.dir, "..", "src", "orchestrator.ts"), "utf8");
+    const start = src.indexOf("\nasync function confirmWarmLive(");
+    const end = src.indexOf("\n}\n", start);
+    expect(start).toBeGreaterThan(0);
+    const body = src.slice(start, end);
+    const returns = [
+      ...body.matchAll(/return (undecidedError|error)\(\s*("[a-z-]+"|nonVerdict\.cause)/g),
+    ].map((m) => `${m[1] === "undecidedError" ? "undecided" : "decided"} ${m[2]}`);
+    expect(returns).toEqual([
+      'undecided "stranded"',
+      'undecided "warm-timeout-unconfirmed"', // a call-level stop after completion: k's duration not established
+      "undecided nonVerdict.cause", // lease, lost result, stopped op, deadline, transport
+      'undecided "warm-prefix-unstable"', // an earlier method timed out
+      'undecided "warm-timeout-unconfirmed"', // the killer itself timed out (load-dependent)
+      'undecided "warm-confirmation-incomplete"', // a call-level answer
+      'undecided "session-reused"',
+      'undecided "warm-prefix-unstable"', // an earlier method failed
+      'decided "unstable"', // the killer failed unmutated
+      'undecided "warm-confirmation-incomplete"', // the cap
+      'undecided "warm-confirmation-incomplete"', // complete with too few entries
+      'decided "reused-budget-stale"', // the killer passed (complete replay)
+      'decided "warm-timeout-unconfirmed"', // the killer passed, outside its budget
+      'decided "warm-timeout-unconfirmed"', // the killer passed, over half its budget
+    ]);
+    expect(body).toContain('return { kind: "confirmed", killPosition: k };');
   });
 });
