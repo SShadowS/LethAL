@@ -1770,6 +1770,12 @@
             "reachLine": {
               "type": "number"
             },
+            "bcReachLine": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
             "objectType": {
               "type": "string"
             },
@@ -2039,6 +2045,12 @@
             "reachLine": {
               "type": "number"
             },
+            "bcReachLine": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
             "objectType": {
               "type": "string"
             },
@@ -2259,6 +2271,12 @@
             "reachLine": {
               "type": "number"
             },
+            "bcReachLine": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
             "objectType": {
               "type": "string"
             },
@@ -2469,6 +2487,12 @@
             "reachLine": {
               "type": "number"
             },
+            "bcReachLine": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
             "objectType": {
               "type": "string"
             },
@@ -2677,6 +2701,12 @@
             },
             "reachLine": {
               "type": "number"
+            },
+            "bcReachLine": {
+              "type": [
+                "number",
+                "null"
+              ]
             },
             "objectType": {
               "type": "string"
@@ -2917,6 +2947,12 @@
             },
             "reachLine": {
               "type": "number"
+            },
+            "bcReachLine": {
+              "type": [
+                "number",
+                "null"
+              ]
             },
             "objectType": {
               "type": "string"
