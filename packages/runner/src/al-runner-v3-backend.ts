@@ -11890,7 +11890,8 @@ function blindNote(doc: V3CoverageRead, index: SleepIndex): string | undefined {
   return note?.includes("not in v3's coverage") === true ? note : undefined;
 }
 
-function refKeyOf(codeunitId: number, method: string): string {
+/** A covering-budget key (`plan.budgets`). Exported for PR-570's tests, which build a plan's covering set. */
+export function refKeyOf(codeunitId: number, method: string): string {
   return `${codeunitId}\u0000${method.toLowerCase()}`;
 }
 function refKey(ref: TestMethodRef): string {
