@@ -328,6 +328,8 @@ export const V3_REFUSED_READER_TAG = "[v3-refused-reader-before-covering]";
  * rows), and that did not pass under the mutant. Such a test ran the unmutated path, so its failure came from state the
  * mutant's earlier covering tests left, and whatever it left part-way may be what `row` passed on (BC's walk never runs
  * it). Rows not found at baseline, or not green there, are left out: their failure needs no mutant.
+ * Limit (review S1): `baselineRows` is kept only on the serve-entries transport, so a one-shot run (and every serve
+ * fallback to it) never gets the note, although it too runs the whole codeunit under the mutant: missing, never wrong.
  */
 export function refusedReadersBefore(
   codeunit: number,
@@ -341,15 +343,22 @@ export function refusedReadersBefore(
   const greenAtBaseline = new Set(
     baseline.filter((b) => !b.notRun && b.status === "pass").map((b) => b.method.toLowerCase()),
   );
-  return rows
-    .slice(0, at)
-    .filter(
-      (r) =>
-        !covering.has(refKeyOf(codeunit, r.method)) &&
-        greenAtBaseline.has(r.method.toLowerCase()) &&
-        (r.notRun || r.status !== "pass"),
-    )
-    .map((r) => `${r.method} (${r.notRun ? "refused" : r.status})`);
+  return (
+    rows
+      .slice(0, at)
+      .filter(
+        (r) =>
+          r.codeunit === codeunit &&
+          !covering.has(refKeyOf(codeunit, r.method)) &&
+          greenAtBaseline.has(r.method.toLowerCase()) &&
+          (r.notRun || r.status !== "pass"),
+      )
+      // As `stateNote`: a stop and a refusal mean different things to a reader.
+      .map(
+        (r) =>
+          `${r.method} (${r.notRun ? (V3_TIMEOUT_MESSAGE.test(r.message ?? "") ? "timed out" : "refused") : r.status})`,
+      )
+  );
 }
 /**
  * PR-327 (a), R1173: appended to a survivor in a SingleInstance codeunit covered by 2+ test codeunits.
@@ -8146,6 +8155,12 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   }
 
   /** PR-570 (R1285): `v` (a pass under the mutant) with `readerNote` when `refusedReadersBefore` names any test. */
+  /** PR-570 (review S4): `ref`'s codeunit baseline rows were recorded under the mode this call runs in. */
+  private baselineRowsMatch(ref: TestMethodRef): boolean {
+    const src = this.baselineSource.get(ref.codeunitId);
+    return src !== undefined && src.mode === modeKey(this.modeOfCall(this.callId(ref)));
+  }
+
   private withReaderNote(
     lane: Lane,
     ref: TestMethodRef,
@@ -8155,6 +8170,9 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   ): TestVerdict {
     const plan = lane.plan;
     if (plan === undefined || plan.mutantId !== lane.lastActivated) return v;
+    // Review S4: baseline rows recorded under another isolation mode (isolation auto moving a codeunit) can show a test
+    // green that this call's mode runs red without any mutant; then nothing is noted.
+    if (!this.baselineRowsMatch(ref)) return v;
     const readers = refusedReadersBefore(
       ref.codeunitId,
       row,

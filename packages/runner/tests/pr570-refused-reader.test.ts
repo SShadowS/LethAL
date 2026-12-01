@@ -106,11 +106,13 @@ describe("refusedReadersBefore: the rule", () => {
 
 describe("the backend attaches it to a pass under the mutant only", () => {
   // A backend shell with only what `withReaderNote` reads.
-  const shell = (mutantId: string | null, planMutant: string | undefined) => {
+  const shell = (mutantId: string | null, planMutant: string | undefined, sameMode = true) => {
     const b = Object.create(AlRunnerV3Backend.prototype) as Record<string, unknown>;
     b.baselineRows = new Map([
       [CU, [r("AFirstCovering"), r("BReaderNotCovering"), r("CSecondCovering")]],
     ]);
+    // Review S4's check, stubbed: were the baseline rows recorded under this call's mode?
+    b.baselineRowsMatch = () => sameMode;
     const lane = {
       lastActivated: mutantId,
       plan:
@@ -150,6 +152,33 @@ describe("the backend attaches it to a pass under the mutant only", () => {
       "BReaderNotCovering (refused) ran before covering test CSecondCovering",
     );
     expect(v.outcome).toBe("pass");
+  });
+  // Review S4. Red: drop the mode check (baseline rows of another isolation mode can show a test green that this mode
+  // runs red with no mutant).
+  test("baseline rows recorded under another mode: no note", () => {
+    const { b, lane } = shell("M1", "M1", false);
+    const row = rows[2];
+    if (row === undefined) throw new Error("no row");
+    expect(b.withReaderNote(lane, ref, row, rows, pass).readerNote).toBeUndefined();
+  });
+  // Review NITs: a timed-out reader says so, and a row of another codeunit is never read.
+  test("a timed-out reader is labelled 'timed out'; another codeunit's row is not named", () => {
+    const stopped: V3Row = {
+      ...r("BReaderNotCovering", "error", true),
+      message: "Test exceeded 3s timeout.",
+    };
+    const timed = [r("AFirstCovering"), stopped, r("CSecondCovering")];
+    const row = timed[2];
+    if (row === undefined) throw new Error("no row");
+    const base = [r("AFirstCovering"), r("BReaderNotCovering"), r("CSecondCovering")];
+    const cov = new Set([refKey(CU, "AFirstCovering"), refKey(CU, "CSecondCovering")]);
+    expect(refusedReadersBefore(CU, row, timed, cov, base)).toEqual([
+      "BReaderNotCovering (timed out)",
+    ]);
+    const other = [r("AFirstCovering"), { ...stopped, codeunit: CU + 1 }, r("CSecondCovering")];
+    const row2 = other[2];
+    if (row2 === undefined) throw new Error("no row");
+    expect(refusedReadersBefore(CU, row2, other, cov, base)).toEqual([]);
   });
   // Red: note without the plan check (a stale plan of another mutant would name the wrong covering set).
   test("no plan, or a plan for another mutant: no note", () => {

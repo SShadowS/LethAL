@@ -60,6 +60,7 @@ import {
   AlRunnerV3UnprovenBatchError,
   SERVE_TEST_ISOLATION,
   V3_REFUSED_NEARBY_TAG,
+  V3_REFUSED_READER_TAG,
   V3_STATE_NOTE_TAG,
 } from "../src/al-runner-v3-backend";
 import { MEMORY_HEADROOM_GB_DEFAULT, baselineSampleIds } from "../src/al-runner-v3-baseline-check";
@@ -161,6 +162,8 @@ import {
   O1_PLAN,
   O1_SEED_CODEUNIT,
   O1_SEED_TEST,
+  SR_FILES,
+  SR_IDS,
   type TcSession,
   type V3RowFacts,
   V3_DBI_LEG,
@@ -175,12 +178,8 @@ import {
   V3_O1_LEG,
   V3_RC_LEG,
   V3_S1E_LEG,
-  V3_TC_LEG,
   V3_SR_LEG,
-  SR_FILES,
-  SR_IDS,
-  judgeShapedLeg,
-  srSourcesSha256,
+  V3_TC_LEG,
   V3_WR_KILLERS,
   V3_WR_STATE_NOTES,
   combineO1Sets,
@@ -195,6 +194,7 @@ import {
   judgeOrderProbe,
   judgeRecheckBaseline,
   judgeRecheckLeg,
+  judgeShapedLeg,
   judgeStateNotes,
   judgeTailcutLeg,
   judgeWrArms,
@@ -204,6 +204,7 @@ import {
   o1CommitRuns,
   o1LoginWorkDate,
   o1PartnerLogin,
+  srSourcesSha256,
   v3DefaultLegs,
   v3ItestFailures,
   v3KOnCandidate,
@@ -505,6 +506,16 @@ async function session(
     );
     await assertPerMutant(r, control, `${leg} vs the edge one-shot control`);
   }
+  // PR-570 (R1285, review S2): pre-committed that no gate fixture has the refused-reader sequence, so no row of any leg
+  // carries the note. A row that does is a moved note set: pre-commit it per leg, never relax this.
+  const readers = r.mutants.filter((m) => (m.failureNote ?? "").includes(V3_REFUSED_READER_TAG));
+  must(
+    readers.length === 0,
+    `${leg}: ${readers.length} row(s) carry ${V3_REFUSED_READER_TAG} (${readers
+      .slice(0, 5)
+      .map((m) => `${m.batchIndex}/${m.mutantCode}`)
+      .join(", ")}); PR-570 pre-committed none on any leg`,
+  );
   return r;
 }
 
