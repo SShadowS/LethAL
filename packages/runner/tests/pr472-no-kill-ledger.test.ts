@@ -85,6 +85,8 @@ class StateStub implements ExecutionBackend {
   private readonly testApp = servesTestApp();
   fetchPublishedAppPackage = this.testApp.fetchPublishedAppPackage;
   microsoftMode = this.testApp.microsoftMode;
+  installedVersions = this.testApp.installedVersions;
+  controlVersion = this.testApp.controlVersion;
   private active: string | null = null;
   private zRan = false;
   /** Every mutated run, in order: the call counter the tests read. */

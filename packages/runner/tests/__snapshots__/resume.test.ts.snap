@@ -327,6 +327,8 @@ exports[`C02-04 characterization R192: the resumed run reuses batch 1's baseline
         "carryableCount": 3,
         "fromRunId": 1,
         "mode": "last",
+        "priorBcBuild": "28.4.53241.56590",
+        "priorControlVersion": "1.0.0.32",
         "retryStranded": false,
         "seq": 5,
         "strandedKeyCount": 1,
