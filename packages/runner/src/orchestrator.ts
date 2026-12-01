@@ -5022,6 +5022,8 @@ interface PendingResumeCheck {
 export interface SessionBuild {
   readonly bcBuild?: string;
   readonly controlVersion?: string;
+  /** Review S3: why a field is unknown (the read's own cause), for the warning and a resume's refusal. */
+  readonly why?: string;
 }
 
 /**
@@ -5030,12 +5032,33 @@ export interface SessionBuild {
  * "unknown", never a guess; the run records NULL and a resume refuses it.
  */
 export async function readSessionBuild(backend: ExecutionBackend): Promise<SessionBuild> {
-  const builds = await backend.installedVersions?.(BASE_APPLICATION_ID).catch(() => undefined);
-  const [bcBuild] = builds ?? [];
-  const controlVersion = await backend.controlVersion?.().catch(() => undefined);
+  const why: string[] = [];
+  const builds =
+    backend.installedVersions === undefined
+      ? (why.push("the backend cannot read installed versions"), undefined)
+      : await backend.installedVersions(BASE_APPLICATION_ID).catch((e: unknown) => {
+          why.push(`the Base Application read failed: ${messageOf(e)}`);
+          return undefined;
+        });
+  const [first] = builds ?? [];
+  const bcBuild = builds?.length === 1 && first !== undefined && first !== "" ? first : undefined;
+  if (builds !== undefined && bcBuild === undefined) {
+    why.push(
+      `the server lists ${builds.length} installed Base Application version(s), not exactly one`,
+    );
+  }
+  const read =
+    backend.controlVersion === undefined
+      ? (why.push("the backend cannot read the LethAL Control version"), undefined)
+      : await backend.controlVersion().catch((e: unknown) => {
+          why.push(`the LethAL Control version read failed: ${messageOf(e)}`);
+          return undefined;
+        });
+  const controlVersion = read !== undefined && read !== "" ? read : undefined;
   return {
-    ...(builds?.length === 1 && bcBuild !== undefined && bcBuild !== "" ? { bcBuild } : {}),
-    ...(controlVersion !== undefined && controlVersion !== "" ? { controlVersion } : {}),
+    ...(bcBuild !== undefined ? { bcBuild } : {}),
+    ...(controlVersion !== undefined ? { controlVersion } : {}),
+    ...(why.length > 0 ? { why: why.join("; ") } : {}),
   };
 }
 
@@ -5048,7 +5071,7 @@ export class ResumeBcBuildChangedError extends Error {
     readonly now: SessionBuild,
   ) {
     super(
-      `resume-bc-build-changed: ${flag}: run ${runId} was measured on BC build ${prior.bcBuild ?? "unknown (not recorded: a run before PR-559)"} with LethAL Control ${prior.controlVersion ?? "unknown"}, and this session runs on BC build ${now.bcBuild ?? "unknown (not readable now)"} with LethAL Control ${now.controlVersion ?? "unknown"}. A verdict measured on one build says nothing about another, and an unknown build is never the same one, so none is carried (R1280). Drop the resume flag to run fresh (a run started before PR-559 is finished on the LethAL build that started it).`,
+      `resume-bc-build-changed: ${flag}: run ${runId} was measured on BC build ${prior.bcBuild ?? "unknown (not recorded: a run before PR-559)"} with LethAL Control ${prior.controlVersion ?? "unknown"}, and this session runs on BC build ${now.bcBuild ?? "unknown (not readable now)"} with LethAL Control ${now.controlVersion ?? "unknown"}${now.why !== undefined ? ` (${now.why})` : ""}. A verdict measured on one build says nothing about another, and an unknown build is never the same one, so none is carried (R1280). Drop the resume flag to run fresh (a run started before PR-559 is finished on the LethAL build that started it).`,
     );
     this.name = "ResumeBcBuildChangedError";
   }
@@ -6046,6 +6069,9 @@ interface ScoreBatchInput {
     /** R680: the session's `serverGeneration`; with one, only a snapshot of a run on the same
      *  generation is reused (a baseline from before a restart describes data that may be gone). */
     readonly serverGeneration?: string;
+    /** PR-559 (review S1): with a server generation, the session's BC build and control version: a snapshot is
+     *  reused only from a run that recorded the same two (a generation survives an in-place upgrade). */
+    readonly sessionBuild?: SessionBuild;
     /** R586: `runMayLend` step 1's session side; a snapshot from another backend or v3 build is
      *  not reused. Absent: no v3 snapshot is reused. */
     readonly lendingSession?: LendingSession;
@@ -7157,6 +7183,7 @@ async function scoreBatch(scope: BatchScope, input: ScoreBatchInput): Promise<Sc
         closedWorld,
         provenTestApp,
         serverGeneration,
+        sessionBuild,
         resumedRunId,
       } = input.snapshot;
       const batchHash = await hashAlTree(batchDir);
@@ -7180,6 +7207,8 @@ async function scoreBatch(scope: BatchScope, input: ScoreBatchInput): Promise<Sc
               caps.coverage,
               serverGeneration,
               caps.kind, // PR-479: a bcdev-client baseline is never lent to another backend, nor the other way
+              // PR-559 (review S1): with a generation, only a snapshot recorded on the same build and control version.
+              serverGeneration !== undefined ? (sessionBuild ?? {}) : undefined,
             )
           : null;
       reused = snapshotApplies(reusable, batchHash, testAppHash) ? reusable : undefined;
@@ -9056,6 +9085,14 @@ async function runSessionBody(
   // LEASE refuses a prior that recorded others or none. Not readable leaves it undefined, recorded NULL, and such a
   // resume refuses that too (unknown is not equal).
   const sessionBuild = isBcServer(caps.kind) ? await readSessionBuild(cfg.backend) : {};
+  // Review S3: said NOW, not hours later at --resume: a leased session whose build is unknown cannot be resumed.
+  if (cfg.lease !== undefined && sessionBuild.why !== undefined) {
+    emit({
+      type: "warning",
+      code: "bc-build-unknown",
+      message: `[lethal] the BC build or the LethAL Control version could not be read (${sessionBuild.why}); this run records it as unknown, and a later --resume of it will be refused (R1280). Run to the end, or fix the read and start fresh.`,
+    });
+  }
   // R-372: the digests come from the same read, so they describe the body the server RUNS.
   const {
     testAppHash,
@@ -11806,7 +11843,9 @@ async function runSessionBody(
           closedWorld: sessionClosedWorld,
           ...(resumeState !== undefined ? { resumedRunId: resumeState.runId } : {}),
           ...(historyTestApp !== undefined ? { provenTestApp: historyTestApp } : {}),
-          ...(sessionGeneration !== undefined ? { serverGeneration: sessionGeneration } : {}),
+          ...(sessionGeneration !== undefined
+            ? { serverGeneration: sessionGeneration, sessionBuild } // PR-559 (review S1)
+            : {}),
           lendingSession,
         },
         select,

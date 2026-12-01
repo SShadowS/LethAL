@@ -2334,6 +2334,9 @@ export class ResultsStore {
     coverageMode: CoverageMode,
     serverGeneration?: string,
     sessionBackend?: string,
+    /** PR-559 (review S1): given, only a run that recorded the same BC build AND control version lends (`=` never
+     *  matches NULL, so an unknown on either side lends none). A generation survives an in-place upgrade. */
+    build?: { readonly bcBuild?: string; readonly controlVersion?: string },
   ): BaselineSnapshot | null {
     const row = this.db
       .query(
@@ -2346,6 +2349,7 @@ export class ResultsStore {
              AND test_app_deps = ?5
              AND (?6 IS NULL OR server_generation = ?6)
              AND (?8 IS NULL OR ((COALESCE(backend, '') = ?9) = (?8 = ?9)))
+             AND (?10 = 0 OR (bc_build = ?11 AND control_version = ?12))
              AND COALESCE(test_app_hash, '') NOT LIKE '%|pending')
            AND NOT EXISTS (SELECT 1 FROM suspect_snapshots s WHERE s.run_id = baseline_snapshots.run_id AND s.batch_index = baseline_snapshots.batch_index)
            AND NOT EXISTS (SELECT 1 FROM lost_batches l WHERE l.run_id = baseline_snapshots.run_id AND l.batch_index = baseline_snapshots.batch_index)
@@ -2362,6 +2366,9 @@ export class ResultsStore {
         SNAPSHOT_PAYLOAD_FORMAT,
         sessionBackend ?? null,
         BCDEV_CLIENT,
+        build !== undefined ? 1 : 0,
+        build?.bcBuild ?? null,
+        build?.controlVersion ?? null,
       ) as {
       run_id: number;
       batch_index: number;

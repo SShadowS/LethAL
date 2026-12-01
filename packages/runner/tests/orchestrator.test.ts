@@ -11453,6 +11453,11 @@ describe("runSession — Layer 5C-B1 Task 8: publish fence + op-gated release (d
         const first = await priorRun();
         const r = await resume(first, B1);
         expect(r.outcome).not.toBeInstanceOf(Error);
+        // Review S4: the report labels what it carried with the prior run's own build, from the event, never inferred.
+        const report = r.outcome as SessionReport;
+        expect(report.resumedFrom?.bcBuild).toBe(B1);
+        expect(report.resumedFrom?.controlVersion).toBe("1.0.0.32");
+        expect(report.bcBuild).toBe(B1);
         r.store.close();
       });
       test("another BC build refuses by name, naming both", async () => {
@@ -11505,17 +11510,23 @@ describe("runSession — Layer 5C-B1 Task 8: publish fence + op-gated release (d
       test("readSessionBuild: exactly one installed version; a failed or missing read is unknown", async () => {
         const of = (over: Partial<ExecutionBackend>) => readSessionBuild(leaseBackend(over));
         expect(await of({})).toEqual({ bcBuild: "28.4.53241.53758", controlVersion: "1.0.0.32" });
-        expect(await of({ installedVersions: async () => ["a", "b"] })).toEqual({ controlVersion: "1.0.0.32" });
-        expect(
-          await of({
-            installedVersions: async () => {
-              throw new Error("read failed");
-            },
-            controlVersion: async () => {
-              throw new Error("read failed");
-            },
-          }),
-        ).toEqual({});
+        expect(await of({ installedVersions: async () => ["a", "b"] })).toEqual({
+          controlVersion: "1.0.0.32",
+          why: "the server lists 2 installed Base Application version(s), not exactly one",
+        });
+        // Review S3: an unknown keeps its cause (for the warning and the refusal), never a bare {}.
+        const failed = await of({
+          installedVersions: async () => {
+            throw new Error("auth 401");
+          },
+          controlVersion: async () => {
+            throw new Error("timeout");
+          },
+        });
+        expect(failed.bcBuild).toBeUndefined();
+        expect(failed.controlVersion).toBeUndefined();
+        expect(failed.why).toContain("auth 401");
+        expect(failed.why).toContain("timeout");
       });
     });
 
