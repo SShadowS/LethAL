@@ -9,8 +9,8 @@
  *
  * The built-in guard: a prefix is served only after TWO live replays of it ended with the same decision; if two live
  * replays of one prefix ever differ, the cache is off for the rest of the batch (a warning names it). Only a replay that
- * DECIDED about the killer is recorded (amendment 3, PR-565): one that never reached it, or answered in a form that
- * confirms nothing (`UNDECIDED_WARM_CAUSES`, or a transport ending), neither votes nor turns the cache off. Not by test alone:
+ * DECIDED about the killer is recorded (amendment 3, PR-565): one the orchestrator marks `undecided` (it never reached
+ * the killer, answered without a verdict, or was load-bound at it) neither votes nor turns the cache off. Not by test alone:
  * under another prefix the same test may pass unmutated, and the batched failure would then be a real warm kill.
  */
 import type { RunEventInput } from "./events";
@@ -24,6 +24,8 @@ export type CachedWarmDecision =
       readonly failureNote: string;
       readonly permissionRefusedTest?: string;
       readonly transportError: boolean;
+      /** Amendment 3: set where the ending is produced (`confirmWarmLive`), never inferred here. */
+      readonly undecided?: true;
     };
 
 /**
@@ -51,21 +53,12 @@ export function warmReplayKey(
 }
 
 /**
- * Amendment 3 (PR-565): endings that say nothing about whether the killer fails unmutated. The replay stopped at the cap
- * or answered in a form that confirms nothing (`warm-confirmation-incomplete`), never reached the killer
- * (`warm-prefix-unstable`), timed out (`warm-timeout-unconfirmed`, load-dependent), or did not start fresh
- * (`session-reused`). A deny-list on purpose: any other cause, a new one included, is recorded, so an unknown ending can
- * only turn the cache off, never let it serve.
+ * Amendment 3 (PR-565): only an ending its producer marked `undecided` is skipped. Not by cause: one cause can be either
+ * (a `warm-timeout-unconfirmed` from a complete replay means the killer PASSED unmutated, slowly, which is evidence
+ * against `unstable`; one from a call-level stop means the killer was never decided). Every unmarked ending, a new one
+ * included, is recorded, so it can only turn the cache off, never let it serve.
  */
-export const UNDECIDED_WARM_CAUSES: ReadonlySet<string> = new Set([
-  "warm-confirmation-incomplete",
-  "warm-prefix-unstable",
-  "warm-timeout-unconfirmed",
-  "session-reused",
-]);
-
-const decided = (d: CachedWarmDecision): boolean =>
-  d.kind === "confirmed" || (!d.transportError && !UNDECIDED_WARM_CAUSES.has(d.cause));
+const decided = (d: CachedWarmDecision): boolean => d.kind === "confirmed" || d.undecided !== true;
 
 const servable = (d: CachedWarmDecision): boolean =>
   d.kind === "error" && !d.transportError && SERVABLE_WARM_CAUSES.has(d.cause);

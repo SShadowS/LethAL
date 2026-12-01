@@ -157,21 +157,30 @@ describe("PR-552: the warm-replay cache", () => {
 
 /** Amendment 3 (PR-565): only a replay that decided about the killer votes. */
 describe("PR-565: an undecided replay neither votes nor turns the cache off", () => {
+  /** An ending its producer (`confirmWarmLive`) marked undecided. */
   const undecided = (cause: string, transportError = false): CachedWarmDecision => ({
     kind: "error",
     cause,
     failureNote: `${cause}: the replay did not decide`,
     transportError,
+    undecided: true,
+  });
+  /** The same cause with no mark: the producer decided (e.g. a complete replay whose killer passed, slowly). */
+  const decidedAs = (cause: string): CachedWarmDecision => ({
+    kind: "error",
+    cause,
+    failureNote: `${cause}: decided`,
+    transportError: false,
   });
   const UNDECIDED: Array<[string, CachedWarmDecision]> = [
-    ["warm-confirmation-incomplete", undecided("warm-confirmation-incomplete")],
-    ["warm-prefix-unstable", PREFIX_UNSTABLE],
-    ["warm-timeout-unconfirmed", undecided("warm-timeout-unconfirmed")],
+    ["a cap (warm-confirmation-incomplete)", undecided("warm-confirmation-incomplete")],
+    ["warm-prefix-unstable", { ...PREFIX_UNSTABLE, undecided: true }],
+    ["a call-level timeout (warm-timeout-unconfirmed)", undecided("warm-timeout-unconfirmed")],
     ["session-reused", undecided("session-reused")],
     ["a transport ending", undecided("lease-lost", true)],
   ];
 
-  // Red: record undecided endings (today's switch-off on DO's flaky test), or let them count as the confirming replay.
+  // Red: record marked endings (today's switch-off on DO's flaky test), or let them count as the confirming replay.
   for (const [name, d] of UNDECIDED) {
     test(`${name} between two unstable replays: no warning, and the prefix is served after the second unstable`, () => {
       const { cache, emitted } = fresh();
@@ -184,16 +193,33 @@ describe("PR-565: an undecided replay neither votes nor turns the cache off", ()
     });
   }
 
-  test("one unstable plus undecided replays never serves", () => {
-    const { cache } = fresh();
-    cache.record(KEY, UNSTABLE, 1000, "T2");
+  // Red (review NIT): count an undecided replay as a vote. Asserts no warning too, so removing the rule (the cache then
+  // turns off) is red as well.
+  test("an undecided replay first, then one unstable: not served, and no warning", () => {
+    const { cache, emitted } = fresh();
     for (const [, d] of UNDECIDED) cache.record(KEY, d, 1000, "T2");
+    cache.record(KEY, UNSTABLE, 1000, "T2");
     expect(cache.serve(KEY)).toBeUndefined();
+    expect(emitted).toEqual([]);
+    cache.record(KEY, UNSTABLE, 1000, "T2");
+    expect(cache.serve(KEY)).toEqual(UNSTABLE);
   });
 
-  // Red: a deny-list that also skips decided endings (confirmed, or an unknown cause) would keep the cache on.
-  test("a decided ending after unstable still turns it off: confirmed, and an unknown cause", () => {
-    for (const d of [CONFIRMED, undecided("a-cause-no-one-listed")]) {
+  // Review BLOCK. Red: skip by cause (a deny-list of causes), which drops a complete replay's slow PASS of the killer.
+  test("the same cause unmarked is a decision: a slow pass after unstable turns the cache off", () => {
+    const { cache, emitted } = fresh();
+    cache.record(KEY, UNSTABLE, 1000, "T2");
+    cache.record(KEY, decidedAs("warm-timeout-unconfirmed"), 1000, "T2");
+    cache.record(KEY, UNSTABLE, 1000, "T2");
+    expect(cache.serve(KEY)).toBeUndefined();
+    expect(emitted.map((e) => (e.type === "warning" ? e.code : e.type))).toEqual([
+      "warm-replay-cache-off",
+    ]);
+  });
+
+  // Red: skip decided endings too (confirmed, or an unmarked cause no one listed) would keep the cache on.
+  test("a decided ending after unstable still turns it off: confirmed, and an unmarked unknown cause", () => {
+    for (const d of [CONFIRMED, decidedAs("a-cause-no-one-listed")]) {
       const { cache, emitted } = fresh();
       cache.record(KEY, UNSTABLE, 1000, "T2");
       cache.record(KEY, d, 1000, "T2");
