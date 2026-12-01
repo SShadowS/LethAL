@@ -116,6 +116,11 @@ export interface CoverageMap {
    * `entries` were bucketed from. Kept beside a procedure-grain map, so nothing that reads `granularity` or
    * `entries` changes; persisted in baseline snapshots with the verdict. Read by nothing yet: it is the
    * evidence PR-577's P1 compares with warm reach. Absent when no declared row had a line.
+   * For the first reader (review of PR-578): an absent KEY is not "not hit" either. A refused (#if-wrapped)
+   * object never gets one, and on the client path page rows go to `pageRows` before this map is built, so a
+   * page never has one there. The lines also include BC's procedure and trigger header rows (a superset, fine
+   * for a reach-line check). Once anything decides from this field, restart equality (`coverageDiff`) must
+   * compare it too, and `SNAPSHOT_PAYLOAD_FORMAT` must be bumped.
    */
   readonly lineEvidence?: Readonly<Record<string, readonly number[]>>;
 }
