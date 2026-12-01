@@ -67,6 +67,8 @@
  *      the run passes and the receipt says so, naming each file with its rerun time ("N timed out under load, passed when
  *      re-run alone: <file> 3.0 s, ..."), so a test that is really getting slower stays visible. A real hang times out
  *      again and the run still fails. Lines: `timeout rerun: ...`, `  rerun: <file>: ...`. See `timeoutOnlyFiles`.
+ *      The first run's `test (all): FAIL` line stays in the output above a final PASS: the rerun lines below it decide.
+ *      No rerun after an unhandled error, or when more than 5 files (`RERUN_MAX_FILES`) timed out.
  *
  * R616 (test DBs and stall figures). The preload puts each test process's scratch SQLite DBs on a
  * tmpfs when it can (see packages/runner/tests/helpers/test-db.ts), and each process reports where
@@ -1261,12 +1263,27 @@ function scopeOf(plan: TestStepPlan): string {
  */
 export const RERUN_TIMEOUT_FLOOR_MS = 15_000;
 
+/** R1286: more timed-out files than this is not load noise worth a rerun: the run fails as before (the most seen was 5). */
+export const RERUN_MAX_FILES = 5;
+
 /**
  * R1286: the files to rerun when EVERY failing test timed out and each one's file is known; otherwise undefined (no
- * rerun). An assertion failure, a crashed worker or a timeout with no file keeps the run's failure as it is.
+ * rerun). An assertion failure, a crashed worker, an unhandled error between tests, a timeout with no file, or more than
+ * RERUN_MAX_FILES files keeps the run's failure as it is.
+ * Review BLOCK: bun's summary and the scan keep one entry per test NAME, so the same name failing in two files (one
+ * timeout, one assertion) would look like a lone timeout. So the closing `N fail` count must equal the number of timeout
+ * lines, and the failing names must be as many as that count.
  */
-export function timeoutOnlyFiles(summary: TestSummary, scan: FailureScan): string[] | undefined {
+export function timeoutOnlyFiles(
+  summary: TestSummary,
+  scan: FailureScan,
+  output: string,
+): string[] | undefined {
   if (summary.failing.length === 0) return undefined;
+  if (summary.fail !== scan.timedOut.length || summary.failing.length !== summary.fail)
+    return undefined;
+  // An unhandled error between tests is a failure that no `(fail)` line names.
+  if (/^\s*\d+ errors?$/m.test(output) || /Unhandled error/.test(output)) return undefined;
   const timedOut = new Set(scan.timedOut);
   const files = new Set<string>();
   for (const name of summary.failing) {
@@ -1274,7 +1291,18 @@ export function timeoutOnlyFiles(summary: TestSummary, scan: FailureScan): strin
     if (file === undefined || !timedOut.has(`${file} > ${name}`)) return undefined;
     files.add(file);
   }
+  if (files.size > RERUN_MAX_FILES) return undefined;
   return [...files].sort();
+}
+
+/** R1286: true when `output` shows `(pass) <name>` for each name: the rerun really ran the tests that timed out. */
+export function passedAll(output: string, names: readonly string[]): boolean {
+  const passed = new Set<string>();
+  for (const raw of output.split(/\r?\n/)) {
+    const m = /^\(pass\) (.+?)(?: \[[\d.]+m?s\])?$/.exec(raw.trimEnd());
+    if (m?.[1] !== undefined) passed.add(m[1]);
+  }
+  return names.every((n) => passed.has(n));
 }
 
 /** R1286: what the timeout rerun did, per file, for the receipt (so a creeping slowdown stays visible). */
@@ -1362,7 +1390,7 @@ export async function testStep(
     // process per file), at a per-test timeout of at least RERUN_TIMEOUT_FLOOR_MS. Load that rose during the run passes
     // there; a real hang times out again and the run still fails. The first run's timeouts stay printed, and the receipt
     // names each re-run file with its time, so a test that is really getting slower stays visible.
-    const files = ok ? undefined : timeoutOnlyFiles(summary, scan);
+    const files = ok ? undefined : timeoutOnlyFiles(summary, scan, t.output);
     const watchdogClean = t.watchdog === undefined || t.watchdog.fails.length === 0;
     if (files !== undefined && watchdogClean) {
       const ms = Math.max(plan.timeoutMs ?? DEFAULT_TIMEOUT_MS, RERUN_TIMEOUT_FLOOR_MS);
@@ -1371,19 +1399,25 @@ export async function testStep(
       );
       const per: { file: string; passed: boolean; seconds?: number }[] = [];
       for (const f of files) {
+        // `./` makes bun take the path as a file, not a name filter that could match other files.
         const r = await io.exec(
-          [process.execPath, "test", `--timeout=${ms}`, f],
+          [process.execPath, "test", `--timeout=${ms}`, `./${f}`],
           testChildEnv(io.env, plan.ownFloorMs),
         );
         const rs = parseTestSummary(r.output);
         const rWatchdogClean = r.watchdog === undefined || r.watchdog.fails.length === 0;
+        const prefix = `${f} > `;
+        const names = scan.timedOut
+          .filter((e) => e.startsWith(prefix))
+          .map((e) => e.slice(prefix.length));
         const passed =
           r.code === 0 &&
           rs !== null &&
           rs.fail === 0 &&
           rs.failing.length === 0 &&
           rs.pass > 0 &&
-          rWatchdogClean;
+          rWatchdogClean &&
+          passedAll(r.output, names);
         const seconds = ranSeconds(r.output);
         per.push({ file: f, passed, ...(seconds !== undefined ? { seconds } : {}) });
         const rCounts = rs === null ? "no summary" : `${rs.pass} pass / ${rs.fail} fail`;

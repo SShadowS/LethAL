@@ -17,6 +17,7 @@ import {
   LEDGER_LINE_MAX,
   LEDGER_STALE_MS,
   type LedgerIo,
+  RERUN_MAX_FILES,
   RERUN_TIMEOUT_FLOOR_MS,
   type SlotIo,
   type SlotSignal,
@@ -1779,7 +1780,13 @@ describe("R1286 a run whose only failures are timeouts reruns those files once, 
     " 2 fail",
     "Ran 100 tests across 2 files. [9.00s]",
   ].join("\n");
-  const passesAlone = [" 91 pass", " 0 fail", "Ran 91 tests across 2 files. [3.00s]"].join("\n");
+  const passesAlone = [
+    "(pass) host-path-inventory CLI > a stale row is a warning [900.00ms]",
+    "(pass) B7 the dumper [1200.00ms]",
+    " 91 pass",
+    " 0 fail",
+    "Ran 91 tests across 2 files. [3.00s]",
+  ].join("\n");
   const hangsAgain = [
     "scripts/host-path-inventory.test.ts:",
     "(fail) host-path-inventory CLI > a stale row is a warning [15010.00ms]",
@@ -1788,17 +1795,19 @@ describe("R1286 a run whose only failures are timeouts reruns those files once, 
     " 1 fail",
     "Ran 91 tests across 2 files. [16.00s]",
   ].join("\n");
-  const run = (
-    first: { code: number; output: string },
-    second: { code: number; output: string },
-  ) => {
+  type Res = {
+    code: number;
+    output: string;
+    watchdog?: { limitS: number; fails: string[] };
+  };
+  const run = (first: Res, second: Res, snapState: () => Map<string, string> = () => new Map()) => {
     const calls: string[][] = [];
     const step = testStep(FULL, {
       exec: (cmd) => {
         calls.push(cmd);
         return calls.length === 1 ? first : second;
       },
-      snapState: () => new Map(),
+      snapState,
       env: {},
       log: () => "log",
       junitPath: () => "/j.xml",
@@ -1823,12 +1832,12 @@ describe("R1286 a run whose only failures are timeouts reruns those files once, 
     expect(calls[1]?.slice(1)).toEqual([
       "test",
       `--timeout=${RERUN_TIMEOUT_FLOOR_MS}`,
-      "scripts/corpus-snapshot.test.ts",
+      "./scripts/corpus-snapshot.test.ts",
     ]);
     expect(calls[2]?.slice(1)).toEqual([
       "test",
       `--timeout=${RERUN_TIMEOUT_FLOOR_MS}`,
-      "scripts/host-path-inventory.test.ts",
+      "./scripts/host-path-inventory.test.ts",
     ]);
     const text = s.lines.join("\n");
     expect(text).toContain("timed out (2):");
@@ -1895,7 +1904,98 @@ describe("R1286 a run whose only failures are timeouts reruns those files once, 
     ].join("\n");
     const summary = parseTestSummary(out);
     if (summary === null) throw new Error("no summary");
-    expect(timeoutOnlyFiles(summary, scanFailures(out))).toBeUndefined();
+    expect(timeoutOnlyFiles(summary, scanFailures(out), out)).toBeUndefined();
+  });
+
+  test("review BLOCK: one name timing out in one file and failing an assertion in another: no rerun", async () => {
+    // bun's summary and the scan keep one entry per NAME, so only the counts show the hidden assertion failure.
+    const twoFiles = [
+      "scripts/a.test.ts:",
+      "(fail) same name [5010.00ms]",
+      "  ^ this test timed out after 5000ms.",
+      "scripts/b.test.ts:",
+      "error: expect(received).toBe(expected)",
+      "(fail) same name [2.00ms]",
+      " 5 pass",
+      " 2 fail",
+      "Ran 7 tests across 2 files. [6.00s]",
+    ].join("\n");
+    const { step, calls } = run({ code: 1, output: twoFiles }, { code: 0, output: passesAlone });
+    const s = await step;
+    expect(calls.length).toBe(1);
+    expect(s.code).toBe(1);
+    expect(s.rerun).toBeUndefined();
+  });
+
+  test("an unhandled error between tests: no rerun, the run fails", async () => {
+    const withError = `${timeoutsOnly}\n 1 error`;
+    const { step, calls } = run({ code: 1, output: withError }, { code: 0, output: passesAlone });
+    const s = await step;
+    expect(calls.length).toBe(1);
+    expect(s.code).toBe(1);
+  });
+
+  test("more than RERUN_MAX_FILES timed-out files: no rerun", () => {
+    const n = RERUN_MAX_FILES + 1;
+    const out = [
+      ...Array.from({ length: n }, (_, i) => [
+        `scripts/f${i}.test.ts:`,
+        `(fail) t${i} [5010.00ms]`,
+        "  ^ this test timed out after 5000ms.",
+      ]).flat(),
+      " 0 pass",
+      ` ${n} fail`,
+    ].join("\n");
+    const summary = parseTestSummary(out);
+    if (summary === null) throw new Error("no summary");
+    expect(timeoutOnlyFiles(summary, scanFailures(out), out)).toBeUndefined();
+    // The control: at the cap, the same shape is rerun.
+    const atCap = out.replace(`scripts/f${n - 1}.test.ts:`, "scripts/f0.test.ts:");
+    const s2 = parseTestSummary(atCap);
+    if (s2 === null) throw new Error("no summary");
+    expect(timeoutOnlyFiles(s2, scanFailures(atCap), atCap)?.length).toBe(RERUN_MAX_FILES);
+  });
+
+  test("a .snap that changes during the rerun still fails the run (R393 belt)", async () => {
+    let reads = 0;
+    const { step, calls } = run(
+      { code: 1, output: timeoutsOnly },
+      { code: 0, output: passesAlone },
+      () => {
+        reads += 1;
+        // before and after the first run: unchanged; after the rerun: changed.
+        return new Map([["scripts/__snapshots__/x.test.ts.snap", reads <= 2 ? "a" : "b"]]);
+      },
+    );
+    const s = await step;
+    expect(calls.length).toBe(3);
+    expect(s.code).toBe(1);
+    expect(s.lines.join("\n")).toContain("scripts/__snapshots__/x.test.ts.snap");
+  });
+
+  test("a rerun that exits non-zero with a clean summary fails", async () => {
+    const { step } = run({ code: 1, output: timeoutsOnly }, { code: 1, output: passesAlone });
+    expect((await step).code).toBe(1);
+  });
+
+  test("a rerun the watchdog stopped fails", async () => {
+    const { step } = run(
+      { code: 1, output: timeoutsOnly },
+      {
+        code: 0,
+        output: passesAlone,
+        watchdog: { limitS: 180, fails: ["watchdog: FAIL, x ran over 180 s"] },
+      },
+    );
+    expect((await step).code).toBe(1);
+  });
+
+  test("a timed-out test missing from the rerun's passes fails (the rerun ran something else)", async () => {
+    const { step } = run(
+      { code: 1, output: timeoutsOnly },
+      { code: 0, output: " 91 pass\n 0 fail\nRan 91 tests across 1 file. [3.00s]" },
+    );
+    expect((await step).code).toBe(1);
   });
 
   test("the receipt says the run passed only through the rerun", () => {
