@@ -35,7 +35,8 @@ Upstream: #10094 (filed under the standing yes).
     `y2-xml xml-unassigned-node` (MOVED pass);
   - the restored case reads a refusal under its own entry, and the daemon stays kept: it is NOT a moved row, and NOT
     unkept;
-  - the fact's measured text says 53 of 53 cases;
+  - the fact is not `unmeasurable` (so the generator gave 53 cases, as `V3_KEEP_CASES` requires). On `diverged` the
+    measured text lists only the moved rows, so it names no case count (corrected before the run, after review);
   - every other leg C fact, and every other leg, is unchanged. `.gated`'s warn reading (`diverged`) still equals the
     measured one, so no pin moves.
 - **Red check:** drop the selection again, and the new test goes red, and `V3_KEEP_CASES` 53 makes leg C read
