@@ -1075,7 +1075,8 @@ describe("PR-74: the t9-refusals family", () => {
 describe("PR-93: the t10-refusals family", () => {
   const f = T10_REFUSALS;
   // each cell's refusal text as al-runner `current` gave it (the cell order is the codeunit order); the RunRequestPage cell
-  // inside a write transaction (R1078) gives no refusal on the plain runner: BC's own transaction error, so it has no text
+  // inside a write transaction (R1078) gives no refusal on the plain runner: BC's own transaction error, so it has no text.
+  // PR-618: the KeyRef pair, GetFilters and KeyIndex keep their value now (AL0192), and al-runner answers them: no text
   const TEXTS: (string | undefined)[] = [
     "CalcDate result outside 0001-9999 (error text not pinned)",
     "DotNet Newtonsoft.Json.JsonTextWriter.WriteEndArray raised the .NET exception Newtonsoft.Json.JsonWriterException: No token to close. Path ''.; the text AL would see is not pinned (ADR-014 section 7)",
@@ -1084,14 +1085,14 @@ describe("PR-93: the t10-refusals family", () => {
     "Evaluate of `<300` into Decimal (form not pinned by the corpus)",
     "FieldRef.EnumValueCount on a FieldRef that was never assigned: ",
     "FieldRef.Value on a FieldRef that was never assigned: ",
-    "KeyRef.FieldCount on a KeyRef that was never assigned",
-    "KeyRef.FieldIndex on a KeyRef that was never assigned",
+    undefined,
+    undefined,
     "Page.Run with RecordRef as the record",
     "Page.Run with an unassigned Variant as the record",
     "RecordRef.FindFirst on a RecordRef that is not open: ",
-    "RecordRef.GetFilters on a RecordRef that is not open: ",
+    undefined,
     "RecordRef.GetTable of Text 'Not a record'",
-    "RecordRef.KeyIndex on a RecordRef that is not open: ",
+    undefined,
     "Report.SaveAs#2 of id 0, which no report declares (error text not pinned)",
     "SetFilter: `GL00000000` is not a BigInteger",
     "SetFilter: `GU00000001` is not a BigInteger",
@@ -1114,12 +1115,18 @@ describe("PR-93: the t10-refusals family", () => {
     expect(new Set(names).size).toBe(names.length);
     const rrp = f.cells.filter((c) => c.method === "RunRequestPage");
     expect(rrp.map((c) => c.setup?.at(-1))).toEqual(["Commit();", "R.Insert();"]);
-    expect(TEXTS.indexOf(undefined)).toBe(
-      f.cells.findIndex((c) => c.state === "in write transaction"),
-    );
+    expect(TEXTS[f.cells.findIndex((c) => c.state === "in write transaction")]).toBeUndefined();
   });
 
-  test("a run that gives the measured texts makes 15 refusal classes, none of them known", () => {
+  // Red: put back any of the four dropped-result statements (alc AL0192) or ReadFrom of an OutStream (AL0133).
+  test("PR-618: every cell is legal AL: no dropped result, no OutStream given to ReadFrom", () => {
+    const calls = f.cells.map((c) => c.call);
+    for (const m of ["KR.FieldCount()", "KR.FieldIndex(1)", "RR.GetFilters()", "RR.KeyIndex(1)"])
+      expect(calls.filter((c) => c.includes(m) && !c.includes(":="))).toEqual([]);
+    expect(calls.filter((c) => c.includes("ReadFrom(OutS"))).toEqual([]);
+  });
+
+  test("a run that gives the measured texts makes the refusal classes, none of them known", () => {
     const rows = f.cells.flatMap((_, i) => {
       const t = TEXTS[i];
       return t === undefined
@@ -1134,11 +1141,14 @@ describe("PR-93: the t10-refusals family", () => {
           ];
     });
     const results = classify(f, rows);
-    expect(results.filter((r) => r.outcome === "refused")).toHaveLength(TEXTS.length - 1);
-    expect(results.filter((r) => r.outcome === "missing")).toHaveLength(1);
+    const answered = TEXTS.filter((t) => t === undefined).length;
+    expect(answered).toBe(5);
+    expect(results.filter((r) => r.outcome === "refused")).toHaveLength(TEXTS.length - answered);
+    expect(results.filter((r) => r.outcome === "missing")).toHaveLength(answered);
     const classes = refusalClasses(f, results);
     expect(classes.every((c) => !c.known)).toBe(true);
-    expect(classes).toHaveLength(15);
+    // 15 before PR-618; the KeyRef class went with its two cells
+    expect(classes).toHaveLength(14);
     expect(classes.find((c) => c.text === "SetFilter")?.cells).toHaveLength(7);
   });
 

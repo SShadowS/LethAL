@@ -6,6 +6,7 @@ import {
   parseStoredJoin,
   sweepCounts,
   sweepFamily,
+  sweepReportLines,
   unsweptFamilies,
 } from "./family-sweep.ts";
 import {
@@ -151,6 +152,58 @@ describe("PR-617: SWEEP_JOINS", () => {
       "y2-collation",
       "edge-refusals",
       "c6-refusals",
+    ]);
+  });
+});
+
+describe("PR-618: sweepReportLines, the update's report of a candidate against the pin", () => {
+  const HEAD =
+    "family\tjoin\tcells\tequal before\tequal now\tfixed\tregressed\tnewly refused\tnewly answered\tchanged, still wrong\trefusal changed\tno BC answer\tcell changed\terror";
+  const fam = (name: string, n: number[], error = "") =>
+    [name, "j", ...n.map(String), error].join("\t");
+  const MOVES_HEAD =
+    "family\tid\tcell\tmove\tdepends\tclass before\tclass now\tv3 before\tv3 now\tbc";
+  const summary = (...rows: string[]) => [HEAD, ...rows, "(no stored BC join)\tx, y"].join("\n");
+
+  // Red: drop the REGRESSION line, or read the regressed count from another column.
+  test("a regression gets one loud line naming each cell by family and id", () => {
+    const lines = sweepReportLines(
+      summary(
+        fam("a", [10, 9, 8, 0, 1, 0, 0, 0, 0, 0, 0]),
+        fam("b", [5, 5, 5, 0, 0, 0, 0, 0, 0, 0, 0]),
+      ),
+      [MOVES_HEAD, "a\t51003\tT M s\tregressed\t\tequal\tdifferent value\tx\ty\tz"].join("\n"),
+      "/m.tsv",
+    );
+    expect(lines[0]).toBe(
+      "family sweep, candidate against the pin: 2 of 2 families, 15 cells; equal to BC 14 on the pin, 13 on the candidate; fixed 0, regressed 1, newly refused 0 (moves: /m.tsv)",
+    );
+    expect(lines.slice(1)).toEqual([
+      "REGRESSION (family sweep): 1 cell(s) equal to BC on the pin differ on the candidate: a 51003. File it under the standing yes (moves: /m.tsv)",
+    ]);
+  });
+
+  test("no regression: the count line only", () => {
+    const lines = sweepReportLines(
+      summary(fam("a", [10, 9, 10, 1, 0, 0, 0, 0, 0, 0, 0])),
+      MOVES_HEAD,
+      "/m.tsv",
+    );
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain("fixed 1, regressed 0");
+  });
+
+  // Red: skip families with an error, or report "no family" as an empty list.
+  test("a family that did not run, and a sweep with no family, are loud lines, never silence", () => {
+    const failed = sweepReportLines(
+      summary(["t", "j", ...Array(11).fill(""), "run or join failed (exit 1): AL0192"].join("\t")),
+      MOVES_HEAD,
+      "/m.tsv",
+    );
+    expect(failed).toContain("FAMILY SWEEP FAILED for t: run or join failed (exit 1): AL0192");
+    expect(failed[0]).toContain("0 of 1 families");
+    expect(sweepReportLines(HEAD, MOVES_HEAD, "/m.tsv")).toEqual([
+      "FAMILY SWEEP FAILED: no family in the summary (moves: /m.tsv)",
     ]);
   });
 });

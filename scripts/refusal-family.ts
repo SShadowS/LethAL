@@ -2271,8 +2271,14 @@ dotnet
     }),
     // a call whose result is dropped (a statement) is the form al-runner refuses; as a value it fails with .NET's own text
     t9("FieldRef", "Value", "never assigned", "FR.Value := 1;", { vars: ["FR: FieldRef;"] }),
-    t9("KeyRef", "FieldCount", "never assigned", "KR.FieldCount();", { vars: ["KR: KeyRef;"] }),
-    t9("KeyRef", "FieldIndex", "never assigned", "KR.FieldIndex(1);", { vars: ["KR: KeyRef;"] }),
+    // PR-618: this KeyRef pair, GetFilters and KeyIndex were statements that drop the result, which alc rejects
+    // (AL0192); each now keeps its value
+    t9("KeyRef", "FieldCount", "never assigned", "N := KR.FieldCount();", {
+      vars: ["KR: KeyRef;", "N: Integer;"],
+    }),
+    t9("KeyRef", "FieldIndex", "never assigned", "FR := KR.FieldIndex(1);", {
+      vars: ["KR: KeyRef;", "FR: FieldRef;"],
+    }),
     // PR-516 (R1251): through a Variant, since BC's alc refuses a RecordRef argument (AL0133) and al-runner does too from
     // bea6186ff; an UNOPENED RecordRef in the Variant keeps the same refusal (an opened one reaches the page instead)
     t9("Page", "Run", "RecordRef", 'Page.Run(Page::"T10 Page", V);', {
@@ -2283,12 +2289,16 @@ dotnet
       vars: ["V: Variant;"],
     }),
     t9("RecordRef", "FindFirst", "closed", "RR.FindFirst();", { vars: ["RR: RecordRef;"] }),
-    t9("RecordRef", "GetFilters", "closed", "RR.GetFilters();", { vars: ["RR: RecordRef;"] }),
+    t9("RecordRef", "GetFilters", "closed", "T := RR.GetFilters();", {
+      vars: ["RR: RecordRef;", "T: Text;"],
+    }),
     t9("RecordRef", "GetTable", "Text", "RR.GetTable(V);", {
       vars: ["RR: RecordRef;", "V: Variant;"],
       setup: ["V := 'Not a record';"],
     }),
-    t9("RecordRef", "KeyIndex", "closed", "RR.KeyIndex(1);", { vars: ["RR: RecordRef;"] }),
+    t9("RecordRef", "KeyIndex", "closed", "K := RR.KeyIndex(1);", {
+      vars: ["RR: RecordRef;", "K: KeyRef;"],
+    }),
     t9("Report", "SaveAs", "id 0", "Report.SaveAs(0, '<a/>', ReportFormat::Xml, OutS);", {
       vars: ["OutS: OutStream;", ...T10_ROW],
       setup: ["R.Blob.CreateOutStream(OutS);"],
@@ -2306,8 +2316,10 @@ dotnet
     }),
     t9("Filter", "SetFilterAngle", "t10", "R.SetFilter(Code, '<-1M>..<CM>');", { vars: T10_ROW }),
     t9("Filter", "SetFilterNotEqual", "t10", "R.SetFilter(Amount, '<>');", { vars: T10_ROW }),
-    t9("XmlDocument", "ReadFrom", "not an InStream", "B := XmlDocument.ReadFrom(OutS, XD);", {
-      vars: ["OutS: OutStream;", "XD: XmlDocument;", "B: Boolean;"],
+    // PR-618: was ReadFrom of an OutStream, which no legal AL can write (alc AL0133); the same place now reads an
+    // InStream that was never opened, so every later cell keeps its id
+    t9("XmlDocument", "ReadFrom", "untouched InStream", "B := XmlDocument.ReadFrom(InS, XD);", {
+      vars: ["InS: InStream;", "XD: XmlDocument;", "B: Boolean;"],
     }),
     t9(
       "Report",
