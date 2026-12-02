@@ -19885,6 +19885,224 @@ ${ckCu("CK Helper")}
   bcMeasured: { ...BC1_LINUX, task: "PR-612" },
 };
 
+/**
+ * PR-616: what dates-formulas (PR-86) does not cover. Closing dates and 0D in a Date key, in SetRange and SetFilter
+ * ranges, in Find and FindLast, in GetRangeMax and after a Modify; 0D against 1-1-1753; an invalid day; ISO weeks (option
+ * 3) across a year end. Cells PR-86 already holds were dropped (the Opus review). Every name is invented (`DK`). Other
+ * cells answer keys or Format(x, 0, 9); the two formatting cells are a group of their own (`Fmt`) and use one fixed
+ * picture, never the session's culture.
+ * Each table cell empties the table and seeds the same six rows in a scrambled order: R1 31-12-2024, R2 its closing
+ * date, R3 1-1-2025, R4 0D, R5 30-12-2024, R6 its closing date.
+ */
+const DK_VARS = [
+  'Row: Record "DK Row";',
+  'TempRow: Record "DK Row" temporary;',
+  'H: Codeunit "DK Helper";',
+  "D: Date;",
+  "T: Text;",
+  "Ok: Boolean;",
+];
+const DK_D30 = dt(30, 12, 2024);
+const DK_D31 = dt(31, 12, 2024);
+const DK_C30 = `ClosingDate(${DK_D30})`;
+const DK_C31 = `ClosingDate(${DK_D31})`;
+const DK_SEED = ["Row.DeleteAll();", "H.Seed(Row);"];
+const DK_SEED_TEMP = ["H.Seed(TempRow);"];
+const dk = (type: string, method: string, setup: string[], answer: string): Cell =>
+  dfc(type, method, "", DK_VARS, setup, answer);
+const dkRow = (type: string, method: string, setup: string[], answer = "H.Walk(Row)"): Cell =>
+  dk(type, method, [...DK_SEED, ...setup], answer);
+const dkFind = (label: string, d: string, k: string, which: string): Cell =>
+  dkRow(
+    "Find",
+    label,
+    [
+      "Row.SetCurrentKey(D);",
+      `Row.D := ${d};`,
+      `Row.K := ${al(k)};`,
+      `Ok := Row.Find(${al(which)});`,
+    ],
+    `${n9("Ok")} + '|' + Row.K`,
+  );
+const dkIso = (d: number, m: number, y: number): Cell =>
+  dk(
+    "ISO",
+    `Date2DWY ${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`,
+    [`D := ${dt(d, m, y)};`],
+    `${n9("Date2DWY(D, 1)")} + '|' + ${n9("Date2DWY(D, 2)")} + '|' + ${n9("Date2DWY(D, 3)")}`,
+  );
+const DK_PICTURE = "'<Closing><Year4>-<Month,2>-<Day,2>'";
+const DK_CELLS: Cell[] = [
+  // --- the order of a Date key holding 0D and closing dates ---
+  dkRow("Order", "D asc", ["Row.SetCurrentKey(D);"]),
+  dkRow("Order", "D desc", ["Row.SetCurrentKey(D);", "Row.Ascending(false);"]),
+  dkRow(
+    "Order",
+    "D first last",
+    ["Row.SetCurrentKey(D);", "Row.FindFirst();", "T := Row.K;", "Row.FindLast();"],
+    "T + '|' + Row.K",
+  ),
+  // --- the same in a temporary record (the runtime's own comparer, no SQL) ---
+  dk("Temp", "D asc", [...DK_SEED_TEMP, "TempRow.SetCurrentKey(D);"], "H.Walk(TempRow)"),
+  dk(
+    "Temp",
+    "D desc",
+    [...DK_SEED_TEMP, "TempRow.SetCurrentKey(D);", "TempRow.Ascending(false);"],
+    "H.Walk(TempRow)",
+  ),
+  dk(
+    "Temp",
+    "SetRange 30 to 31",
+    [...DK_SEED_TEMP, `TempRow.SetRange(D, ${DK_D30}, ${DK_D31});`],
+    "H.Walk(TempRow)",
+  ),
+  // --- ranges and filters over the same rows (walked in primary-key order) ---
+  ...(
+    [
+      ["SetRange 31", `Row.SetRange(D, ${DK_D31});`],
+      ["SetRange C31", `Row.SetRange(D, ${DK_C31});`],
+      ["SetRange 31 to C31", `Row.SetRange(D, ${DK_D31}, ${DK_C31});`],
+      ["SetRange 30 to 31", `Row.SetRange(D, ${DK_D30}, ${DK_D31});`],
+      ["SetRange 0D", "Row.SetRange(D, 0D);"],
+      ["SetRange 0D to 30", `Row.SetRange(D, 0D, ${DK_D30});`],
+      ["SetFilter 30..C30", `Row.SetFilter(D, '%1..%2', ${DK_D30}, ${DK_C30});`],
+      ["SetFilter C30..", `Row.SetFilter(D, '%1..', ${DK_C30});`],
+      ["SetFilter ..C30", `Row.SetFilter(D, '..%1', ${DK_C30});`],
+      ["SetFilter ..30", `Row.SetFilter(D, '..%1', ${DK_D30});`],
+      ["SetFilter <>0D", "Row.SetFilter(D, '<>%1', 0D);"],
+      ["SetFilter >31", `Row.SetFilter(D, '>%1', ${DK_D31});`],
+      ["SetFilter <C31", `Row.SetFilter(D, '<%1', ${DK_C31});`],
+      ["SetFilter C30|C31", `Row.SetFilter(D, '%1|%2', ${DK_C30}, ${DK_C31});`],
+    ] as const
+  ).map(([label, filter]) => dkRow("Range", label, [filter])),
+  // --- Find on the Date key, from a key value that is or is not there ---
+  dkFind("=> from 31 blank", DK_D31, "", "=>"),
+  dkFind("< from 31 blank", DK_D31, "", "<"),
+  dkFind("> from 31 R1", DK_D31, "R1", ">"),
+  // the review (d): the last entry up to a date, the period-end pattern
+  dkRow(
+    "Find",
+    "FindLast up to 31",
+    ["Row.SetCurrentKey(D);", `Row.SetFilter(D, '..%1', ${DK_D31});`, "Row.FindLast();"],
+    "Row.K",
+  ),
+  // --- the review (a-c, e-h): more ranges, a write-back and the in-memory twins ---
+  dkRow("Range", "SetRange 0D vs 1753", [
+    "Row.Init();",
+    "Row.K := 'R7';",
+    `Row.D := ${dt(1, 1, 1753)};`,
+    "Row.Insert();",
+    "Row.SetRange(D, 0D);",
+  ]),
+  dkRow("Range", "SetRange reversed", [`Row.SetRange(D, ${DK_D31}, ${DK_D30});`]),
+  dkRow(
+    "Range",
+    "GetRangeMax keeps C",
+    [`Row.SetRange(D, ${DK_D30}, ${DK_C31});`],
+    n9(`Row.GetRangeMax(D) = ${DK_C31}`),
+  ),
+  dkRow("Range", "exclude closing", [`Row.SetFilter(D, '<>%1&<>%2', ${DK_C30}, ${DK_C31});`]),
+  dkRow("Modify", "C to normal", [
+    "Row.Get('R2');",
+    "Row.D := NormalDate(Row.D);",
+    "Row.Modify();",
+    `Row.SetRange(D, ${DK_D31});`,
+  ]),
+  dk(
+    "Temp",
+    "SetFilter ..C30",
+    [...DK_SEED_TEMP, `TempRow.SetFilter(D, '..%1', ${DK_C30});`],
+    "H.Walk(TempRow)",
+  ),
+  dk(
+    "Temp",
+    "SetRange C31",
+    [...DK_SEED_TEMP, `TempRow.SetRange(D, ${DK_C31});`],
+    "H.Walk(TempRow)",
+  ),
+  // --- a compare across a closing date (PR-86's ClosingDate cells hold the rest) ---
+  dk("Compare", "C30 < 31", [], n9(`${DK_C30} < ${DK_D31}`)),
+  // --- an invalid day (PR-86's DMY2Date cells hold the rest); plain, so a value that comes back is kept ---
+  dk("Invalid", "DMY2Date 30 Feb 2024", [`D := ${dt(30, 2, 2024)};`], n9("D")),
+  // the review: D set first, so "left alone" and "reset to 0D" differ
+  dk(
+    "Invalid",
+    "Evaluate 2024-02-30",
+    [`D := ${dt(1, 1, 2020)};`, "Ok := Evaluate(D, '2024-02-30', 9);"],
+    `${n9("Ok")} + '|' + ${n9("D")}`,
+  ),
+  // --- ISO weeks across a year end: day, week and year (option 3) ---
+  dkIso(31, 12, 2020),
+  dkIso(3, 1, 2021),
+  dkIso(4, 1, 2021),
+  dkIso(31, 12, 2018),
+  dkIso(30, 12, 2024),
+  dkIso(31, 12, 2026),
+  dkIso(1, 1, 2027),
+  dk("ISO", "DWY2Date 4 53 2020", ["D := DWY2Date(4, 53, 2020);"], n9("D")),
+  // --- formatting: kept apart, a fixed format only (the review: <Closing>, so the flag shows) ---
+  dk("Fmt", "C31 picture", [], `Format(${DK_C31}, 0, ${DK_PICTURE})`),
+  dk("Fmt", "0D picture", [], `'[' + Format(0D, 0, ${DK_PICTURE}) + ']'`),
+];
+export const DATE_KEYS: Family = {
+  name: "date-keys",
+  issue: "",
+  known: [],
+  testPermissions: "Disabled",
+  extraIds: 1,
+  support: `table 51000 "DK Row"
+{
+    fields
+    {
+        field(1; K; Code[10]) { }
+        field(2; D; Date) { }
+    }
+    keys
+    {
+        key(PK; K) { Clustered = true; }
+        key(ByD; D) { }
+    }
+}
+
+codeunit ${51000 + 1 + DK_CELLS.length} "DK Helper"
+{
+    procedure Seed(var R: Record "DK Row")
+    begin
+        Add(R, 'R3', DMY2Date(1, 1, 2025));
+        Add(R, 'R2', ClosingDate(DMY2Date(31, 12, 2024)));
+        Add(R, 'R4', 0D);
+        Add(R, 'R1', DMY2Date(31, 12, 2024));
+        Add(R, 'R6', ClosingDate(DMY2Date(30, 12, 2024)));
+        Add(R, 'R5', DMY2Date(30, 12, 2024));
+    end;
+
+    local procedure Add(var R: Record "DK Row"; K: Code[10]; D: Date)
+    begin
+        R.Init();
+        R.K := K;
+        R.D := D;
+        R.Insert();
+    end;
+
+    procedure Walk(var R: Record "DK Row"): Text
+    var
+        S: Text;
+    begin
+        if not R.FindSet() then
+            exit('(none)');
+        repeat
+            if S <> '' then
+                S += ',';
+            S += R.K;
+        until R.Next() = 0;
+        exit(S);
+    end;
+}
+`,
+  handles: {},
+  cells: DK_CELLS,
+};
+
 export const FAMILIES: Readonly<Record<string, Family>> = {
   [UNTOUCHED_HANDLE.name]: UNTOUCHED_HANDLE,
   [DOTNET_NO_OBJECT.name]: DOTNET_NO_OBJECT,
@@ -19975,6 +20193,8 @@ export const FAMILIES: Readonly<Record<string, Family>> = {
   [CAPTIONS_LANGUAGES.name]: CAPTIONS_LANGUAGES,
   // PR-612: appended (BC-check number 48): Code-type semantics and the sort order of Code keys
   [CODE_KEYS.name]: CODE_KEYS,
+  // PR-616: appended (BC-check number 49): closing dates and 0D in Date keys and ranges, invalid days, ISO weeks
+  [DATE_KEYS.name]: DATE_KEYS,
 };
 
 /** The first codeunit id; cell i is `BASE + 1 + i`. */
