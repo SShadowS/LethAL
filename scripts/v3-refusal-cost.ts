@@ -487,6 +487,28 @@ export const FAMILIES: readonly Family[] = [
     pattern: /Record\.LockTable\(true, true\)/,
   },
   {
+    // PR-611 (captions-languages Control.CaptionML, Caption.CaptionML DAN): BC answers the CaptionML text
+    id: "translated-field-caption",
+    issue: "#10066",
+    label: "a field's caption under a translated language (CaptionML beside a translation file)",
+    pattern: /translations are not supported: the caption of field /,
+  },
+  {
+    // PR-611 (captions-languages Enum.FieldRef * DAN): BC answers the translated captions
+    id: "translated-enum-captions",
+    issue: "#10067",
+    label: "an enum's captions read through a FieldRef under a translated language",
+    pattern: /translations are not supported: the captions of enum /,
+  },
+  {
+    // PR-611 (captions-languages Option.Evaluate English caption DAN, member name DAN): BC rejects the source caption
+    // and accepts the member name
+    id: "evaluate-option-translated-caption",
+    issue: "#10068",
+    label: "Evaluate into an Option field whose OptionCaption a translation file changes",
+    pattern: /into an Option field whose OptionCaption a translation file changes/,
+  },
+  {
     id: "testpage",
     issue: "LethAL",
     label: "a TestPage refused in the fenced session",

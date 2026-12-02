@@ -242,6 +242,35 @@ test("PR-610: enums-options' refusal texts are #10055's, #10056's (and #8197's),
   ).not.toBe("format-number-option-enum");
 });
 
+// PR-611: captions-languages' three refusal texts, each under its issue. Red: drop a family, or misspell its pattern.
+test("PR-611: captions-languages' refusal texts are #10066's, #10067's and #10068's families", () => {
+  for (const [text, id, issue] of [
+    [
+      "NotRun: out-of-scope: translations are not supported: the caption of field MLField of table CL Row under GlobalLanguage 1030 (the app ships a translation file)",
+      "translated-field-caption",
+      "#10066",
+    ],
+    [
+      "NotRun: out-of-scope: translations are not supported: the captions of enum CL Kind under GlobalLanguage 1030 (the app ships a translation file)",
+      "translated-enum-captions",
+      "#10067",
+    ],
+    [
+      "NotRun: out-of-scope: Evaluate of `Posted Cap` into an Option field whose OptionCaption a translation file changes (only a translated caption, or a member name that is its source caption, is pinned)",
+      "evaluate-option-translated-caption",
+      "#10068",
+    ],
+    [
+      "NotRun: out-of-scope: Evaluate of `Posted` into an Option field whose OptionCaption a translation file changes (only a translated caption, or a member name that is its source caption, is pinned)",
+      "evaluate-option-translated-caption",
+      "#10068",
+    ],
+  ] as const) {
+    expect({ text, id: familyOf(text) }).toEqual({ text, id });
+    expect(FAMILIES.find((f) => f.id === id)?.issue).toBe(issue);
+  }
+});
+
 // Red: put the broad untouched-handle pattern before the narrower FieldRef.SetFilter one.
 test("the narrower family wins, a known family needs no NotRun marker, and a plain failure is no refusal", () => {
   expect(
