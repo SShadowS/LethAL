@@ -1010,6 +1010,8 @@ describe("PR-99: the split prefetch, through a session", () => {
         expect(notices[0]).toEndWith("; split look-ahead unbounded (LETHAL_V3_LOOKAHEAD, PR-592)");
       expect(table(par)).toEqual(table(one));
       expect(split.state.windows).toHaveLength(one.mutants.length); // one mutant a window
+      // PR-592 (amendment): the notice states the split's own window count, so an A/B can check the bound could bind.
+      expect(notices[0]).toContain(`; ${one.mutants.length} window(s) in this call's split`);
       const lastP1 = Math.max(...p1.map((c) => stub.activations.findIndex((a) => a.mutant === c)));
       const firstOther = stub.activations.findIndex((a) => procOf.get(a.mutant) !== "P1");
       expect(firstOther).toBeGreaterThan(-1);

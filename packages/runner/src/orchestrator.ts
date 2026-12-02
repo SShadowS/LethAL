@@ -17696,8 +17696,11 @@ async function runMutantsParallel(
       look === 1
         ? ""
         : `; split look-ahead ${look === Number.POSITIVE_INFINITY ? "unbounded" : `${look} windows`} (LETHAL_V3_LOOKAHEAD, PR-592)`;
+    // PR-592 (amendment): the split's own window count, so an A/B can tell a run whose bound could bind (3+ windows)
+    // from one it never could.
+    const windowNote = split ? `; ${windows.length} window(s) in this call's split` : "";
     owner.noteLanes?.(
-      `${lanesNotice(widest.started, asked, cap, widest.reason, widest.warmupMs)}${lookNote}`,
+      `${lanesNotice(widest.started, asked, cap, widest.reason, widest.warmupMs)}${windowNote}${lookNote}`,
     );
   }
 }
