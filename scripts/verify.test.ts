@@ -883,7 +883,13 @@ describe("R622 the per-file watchdog", () => {
     async () => {
       const r = await watched({ "ok.test.ts": OK, "spin.test.ts": SPIN }, 2, 2);
       expect(r.code, r.text).toBe(1);
-      expect(failLines(r.text, "spin.test.ts", 2), r.text).toBe(1);
+      // R1297: named once by the first run, then once more when it is rerun alone and killed again (real processes:
+      // a file killed again alone still fails the run).
+      expect(failLines(r.text, "spin.test.ts", 2), r.text).toBe(2);
+      expect(r.text).toMatch(
+        /^ {2}rerun: spin\.test\.ts: FAIL .*; first run: killed by the watchdog$/m,
+      );
+      expect(r.text).not.toContain("passed when re-run alone (R1297)");
       expect(r.text).not.toContain("ok.test.ts ran over");
       expect(r.seconds, r.text).toBeLessThan(15);
       const ok = parseJunit(r.junit).find((c) => c.file.endsWith("ok.test.ts"));
@@ -1849,8 +1855,13 @@ describe("R1286 a run whose only failures are timeouts reruns those files once, 
       tests: 2,
       passed: true,
       files: [
-        { file: "scripts/corpus-snapshot.test.ts", passed: true, seconds: 3 },
-        { file: "scripts/host-path-inventory.test.ts", passed: true, seconds: 3 },
+        { file: "scripts/corpus-snapshot.test.ts", first: "timed out", passed: true, seconds: 3 },
+        {
+          file: "scripts/host-path-inventory.test.ts",
+          first: "timed out",
+          passed: true,
+          seconds: 3,
+        },
       ],
     });
   });
@@ -2070,13 +2081,19 @@ describe("R1286 a run whose only failures are timeouts reruns those files once, 
       tests: 2,
       passed: true,
       files: [
-        { file: "scripts/corpus-snapshot.test.ts", passed: true, seconds: 3 },
-        { file: "scripts/host-path-inventory.test.ts", passed: true, seconds: 1.25 },
+        { file: "scripts/corpus-snapshot.test.ts", first: "timed out", passed: true, seconds: 3 },
+        {
+          file: "scripts/host-path-inventory.test.ts",
+          first: "killed by the watchdog",
+          passed: true,
+          seconds: 1.25,
+        },
       ],
     });
-    // Each re-run file with its time: a test that is really getting slower stays visible run after run.
+    // Each re-run file with its first-run outcome and its time alone: a test that is really getting slower stays visible
+    // run after run, and (R1297) a pass alone is never read as a pass of the first run.
     expect(line).toBe(
-      "VERIFY FULL: PASS (98 pass / 0 skip / 2 fail; 2 timed out under load, passed when re-run alone: scripts/corpus-snapshot.test.ts 3.0 s, scripts/host-path-inventory.test.ts 1.3 s) [300.0 s]",
+      "VERIFY FULL: PASS (98 pass / 0 skip / 2 fail; 2 failed on time under load, passed when re-run alone (not a first-run pass): scripts/corpus-snapshot.test.ts (timed out; alone PASS 3.0 s), scripts/host-path-inventory.test.ts (killed by the watchdog; alone PASS 1.3 s)) [300.0 s]",
     );
     expect(receipt(FULL.mode, true, summary, false, 300)).not.toContain("re-run");
   });
@@ -2085,6 +2102,152 @@ describe("R1286 a run whose only failures are timeouts reruns those files once, 
     expect(ranSeconds("x\nRan 91 tests across 2 files. [3.00s]\n")).toBe(3);
     expect(ranSeconds("Ran 1 test across 1 file. [456.00ms]")).toBe(0.456);
     expect(ranSeconds(" 1 pass\n")).toBeUndefined();
+  });
+});
+
+describe("R1297 files the 180 s watchdog killed are rerun once, alone, like R1286's timeouts", () => {
+  // Invented throwaway files; every run is a faked exec in the shape PR-593's verify-2.log shows, so no test sleeps.
+  const KILLED = "scratch/r1297/slow-a.test.ts";
+  const TIMED = "scratch/r1297/slow-b.test.ts";
+  const killLines = (file: string, pid: number) => [
+    `watchdog: FAIL, ${file} ran over 180 s in worker ${pid}. R622.`,
+    `watchdog: sent SIGTERM to worker ${pid}`,
+  ];
+  const wd = (fails: string[]) => ({ limitS: 180, fails });
+  const killOnly = [
+    `✗ ${KILLED} (worker crashed: SIGTERM)`,
+    " 98 pass",
+    " 1 fail",
+    "Ran 99 tests across 2 files. [200.00s]",
+  ].join("\n");
+  const killPlusAssertion = [
+    `✗ ${KILLED} (worker crashed: SIGTERM)`,
+    `${TIMED}:`,
+    "(fail) b > adds up [3.00ms]",
+    " 97 pass",
+    " 2 fail",
+    "Ran 99 tests across 2 files. [200.00s]",
+  ].join("\n");
+  const killPlusTimeout = [
+    `✗ ${KILLED} (worker crashed: SIGTERM)`,
+    `${TIMED}:`,
+    "(fail) b > slow [15010.00ms]",
+    "  ^ this test timed out after 15000ms.",
+    " 97 pass",
+    " 2 fail",
+    "Ran 99 tests across 2 files. [200.00s]",
+  ].join("\n");
+  const alonePass = [" 40 pass", " 0 fail", "Ran 40 tests across 1 file. [68.00s]"].join("\n");
+  type Res = { code: number; output: string; watchdog?: { limitS: number; fails: string[] } };
+  const run = (first: Res, ...rest: Res[]) => {
+    const calls: string[][] = [];
+    const step = testStep(FULL, {
+      exec: (cmd) => {
+        calls.push(cmd);
+        return calls.length === 1 ? first : (rest[calls.length - 2] ?? first);
+      },
+      snapState: () => new Map(),
+      env: {},
+      log: () => "log",
+      junitPath: () => "/j.xml",
+      readJunit: () => "",
+      expectedTestFiles: () => [KILLED, TIMED],
+    });
+    return { step, calls };
+  };
+  const clean = (r: Res): Res => ({ ...r, watchdog: wd([]) });
+
+  test("a kill only: the file is rerun alone, passes, and the run passes saying so", async () => {
+    const { step, calls } = run(
+      { code: 1, output: killOnly, watchdog: wd(killLines(KILLED, 4242)) },
+      clean({ code: 0, output: alonePass }),
+    );
+    const s = await step;
+    expect(calls.length).toBe(2);
+    expect(calls[1]?.slice(1)).toEqual([
+      "test",
+      `--timeout=${RERUN_TIMEOUT_FLOOR_MS}`,
+      `./${KILLED}`,
+    ]);
+    expect(s.code).toBe(0);
+    const text = s.lines.join("\n");
+    expect(text).toContain(
+      "timeout rerun: the only failures were 0 timeout(s) and 1 watchdog kill(s); 1 file(s) re-run once, each alone",
+    );
+    expect(text).toContain(
+      `  rerun: ${KILLED}: PASS (40 pass / 0 fail) in 68.00 s; first run: killed by the watchdog`,
+    );
+    // The first run's kill stays printed, beside the line that says why it no longer fails the run.
+    expect(text).toContain(`watchdog: FAIL, ${KILLED} ran over 180 s in worker 4242. R622.`);
+    expect(text).toContain("watchdog: the killed file(s) passed when re-run alone (R1297)");
+    expect(s.rerun).toEqual({
+      tests: 1,
+      passed: true,
+      files: [{ file: KILLED, first: "killed by the watchdog", passed: true, seconds: 68 }],
+    });
+  });
+
+  test("a kill plus an assertion failure: no rerun, the run fails", async () => {
+    const { step, calls } = run({
+      code: 1,
+      output: killPlusAssertion,
+      watchdog: wd(killLines(KILLED, 4242)),
+    });
+    const s = await step;
+    expect(calls.length).toBe(1);
+    expect(s.code).toBe(1);
+    expect(s.rerun).toBeUndefined();
+    expect(s.onTimeOnly).toBe(false);
+  });
+
+  test("killed again when alone: the run still fails", async () => {
+    const { step, calls } = run(
+      { code: 1, output: killOnly, watchdog: wd(killLines(KILLED, 4242)) },
+      { code: 143, output: "", watchdog: wd(killLines(KILLED, 5151)) },
+    );
+    const s = await step;
+    expect(calls.length).toBe(2);
+    expect(s.code).toBe(1);
+    expect(s.rerun?.passed).toBe(false);
+    const text = s.lines.join("\n");
+    expect(text).toContain(`  rerun: ${KILLED}: FAIL (no summary)`);
+    expect(text).not.toContain("passed when re-run alone (R1297)");
+    // Still on time (PR-584): killed again alone is a slow file, not an assertion.
+    expect(s.onTimeOnly).toBe(true);
+  });
+
+  test("a kill plus a timeout: both files are rerun alone, each named with its first-run outcome", async () => {
+    const { step, calls } = run(
+      { code: 1, output: killPlusTimeout, watchdog: wd(killLines(KILLED, 4242)) },
+      clean({ code: 0, output: alonePass }),
+      clean({ code: 0, output: alonePass }),
+    );
+    const s = await step;
+    expect(calls.slice(1).map((c) => c.at(-1))).toEqual([`./${KILLED}`, `./${TIMED}`]);
+    expect(s.code).toBe(0);
+    expect(s.rerun).toEqual({
+      tests: 2,
+      passed: true,
+      files: [
+        { file: KILLED, first: "killed by the watchdog", passed: true, seconds: 68 },
+        { file: TIMED, first: "timed out", passed: true, seconds: 68 },
+      ],
+    });
+    expect(s.lines.join("\n")).toContain("1 timeout(s) and 1 watchdog kill(s); 2 file(s)");
+  });
+
+  test("a watchdog line that is not a per-worker kill (the run-wide limit) means no rerun", async () => {
+    const { step, calls } = run({
+      code: 1,
+      output: killOnly,
+      watchdog: wd([
+        ...killLines(KILLED, 4242),
+        "watchdog: FAIL, this run went over 1800 s; sent SIGKILL to process 1 through its handle. R622.",
+      ]),
+    });
+    const s = await step;
+    expect(calls.length).toBe(1);
+    expect(s.code).toBe(1);
   });
 });
 
