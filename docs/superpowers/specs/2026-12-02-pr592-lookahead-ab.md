@@ -107,3 +107,21 @@ red-checked). An arm whose notice says fewer than 3 windows makes the A/B INCONC
   - If B's idle is within 10% of A's, the next lever is a unit per field (the PR-591 design note), not the bound.
 - **4':** in each round, B's mutants-phase wall is below A's.
 
+## Amendment 2 (2026-12-02, about 19:20Z): outside load; written before any B1 figure was read
+
+**Why.** server1 crashed twice today under full load, and tonight's priority is alsem's work. B1 ran from 18:26Z with
+the 1-minute load over 100 in 26% of its box.tsv samples (mean 80), against 9% (mean 44) for A1r. The owner's rule
+still holds: interleaved arms, outside load named, no absolute comparisons. This amendment adds a floor under that
+rule. No B1 verdict, idle or wall figure was read before it was written; only box.tsv's load columns were.
+
+**The rule.**
+- **Start check.** No arm starts while the 1-minute load is 100 or more. A held start is logged in run.log.
+- **Not compared.** An arm is not compared when either holds over its mutants phase (from its own `box.tsv`):
+  - its mean load1 is more than 1.5 times its round partner's;
+  - load1 is over 100 in more than 20% of its samples.
+- An arm that is not compared runs again under the same knob, after the start check. Its files move to
+  `<arm>-load-void/`, so the rerun starts on a fresh cacheDir.
+- **B1 is not compared (outside load).** It was stopped at about 19:20Z on the orchestrator's word. Its samples
+  already tripped the 20% rule, and its lanes were CPU taken from alsem's work. It reruns under the start check, then
+  A2 and B2.
+
