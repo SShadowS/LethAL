@@ -1,0 +1,83 @@
+# PR-605: P1-warm pre-commitment (the PR-585 prune spec, revision 4a, §6 and §8 step 4)
+
+Written 2026-12-02 by lethal-preproc, BEFORE any leg runs. The legs run under PR-606 (the spec's step 3: shadow mode,
+the replay caller, the planner and the report fields) once it has landed. Nothing below may change after a leg starts.
+A change needs a new dated revision of this file, committed before the leg it affects.
+
+## 1. Where and what
+
+- **Server:** `bc6`, BC 29.0.54011.57673 W1, on server1 (lent by the owner for this work on 2026-12-02). It runs under a
+  coord lease, one leg at a time. LethAL Control 1.0.0.34 (pinned build sha256 `72ae681b…`). `bc4` and `bc5` stay on
+  1.0.0.29 and are never used.
+- **Setup:** lethal-bugs' kit (`/coord/handoff/PR-427/do-setup-kit.md`): `bc-linux-setup --server bc6`, clear-quarantine,
+  the 7 Continia 30.0.0.0 apps through `bc-continia-publish` (one at a time), then DO and its test app through the bc-dev
+  publish, then doctor. The only data seeded is the kit's CDO Setup row (R1283). `bc-linux-setup --with-continia` is
+  bc3's BC 28.4 stack and is refused on every BC 29 server, so it is not used.
+- **Code under test:** DO 03fe79a6, the apps `/coord/handoff/PR-427/build/do-app.app` (sha256 9018b8b5…) and
+  `do-test.app` (f5abccd7…). Sources `/coord/handoff/PR-427/do-app` and `/coord/handoff/PR-427/do-test`.
+- **LethAL:** every leg runs on ONE LethAL commit (PR-606's merged head), and its sha is recorded in each leg's log.
+- **Slice:** PR-577 r2 §8's slice, unchanged:
+  - Subscribers (`CDOSubscribers.Codeunit.al`);
+  - E-Documents (`CDOeDocumentsDispatcher.Codeunit.al`, `CDOElectronicDocumentMgt.Codeunit.al`);
+  - Email, the f4-a scope (the first half of `CDOEMailHandler.Codeunit.al`).
+- **Run settings,** the same in every leg except the knob each leg names: `--backend bcdev`, `ciSessionKind: client`,
+  `--no-kill-ledger`, `--allow-large-run`, `--stop-hung-sessions`. Exclusions are those of DOTests' areas:
+  `CDO Duplicate EDoc Send Tests.Send_WhenUnderlyingJobQueueEntryIsOnHold_StillSendsImmediately` in every area. One
+  warm-up test (`68979.Send_WhenDeliverableEDocQueueEntryExists_SkipsImmediateSend`, or `--bcdev-warm-up`) runs
+  before each baseline.
+
+## 2. The legs (spec §6)
+
+| leg | prune | ceiling / P | replays | runs |
+|---|---|---|---|---|
+| A | `shadow` | 420 s / 30 s | yes, each key TWICE (§3 S7) | Subscribers, E-Documents, Email |
+| A′ | `shadow` | 420 s / 30 s | yes, twice | Subscribers, E-Documents |
+| A1 | off | 420 s / 30 s | no | Subscribers, E-Documents, Email |
+| A1′ | off | 420 s / 30 s | no | Subscribers, E-Documents |
+| A0 | off | today's defaults (ceiling 300 s, floor 180 s, grace 30 s) | no | Subscribers, E-Documents, Email |
+
+Order: A, A′, A1, A1′, A0. Every leg starts from the same baseline snapshot.
+
+**Every open request stays under BC's 480 s OData limit** (R1296): ceiling 420 s plus 30 s grace = 450 s. A leg whose
+log shows any request cut by the client or by BC (an `in-flight-unknown` with "The operation timed out.", or an HTTP
+408) is VOID, and so is anything after it on that server. The server is then recovered before any rerun.
+
+**A leg that overlaps a server1 suspend** (`/coord/host/sleep.jsonl`) **or a server1 crash/reboot is VOID** and is rerun
+from its start, after the setup is redone if the databases were wiped. It is never scored.
+
+## 3. P1-warm passes only if all of these hold (read from A; spec §6 S6)
+
+The denominator is ALL warm pairs (a mutant and a test in its covering set) of ALL eligible codeunit mutants in the
+slice. A pair is UNDECIDED when it has no replay, a non-pass replay, a deviated layout, a key whose two replays disagree,
+or a null `bcReachLine`.
+
+1. **0 false drops:** 0 pairs where the mutant's own warm run reached its `bcReachLine` and the union (warm replay OR cold
+   baseline line) says "not reached".
+2. **At least 80% of the denominator decided.**
+3. **0 shadow kills by a dropped test:** no mutant in A was killed by a test the rules would have dropped.
+4. **The double run is reported:** the number of keys whose two replays disagree on any test's hit at any `bcReachLine`.
+
+If P1-warm fails, the series STOPS: no leg B, and the failure goes to the orchestrator with its pairs listed.
+
+## 4. Pre-committed predictions (scored and reported; a miss is reported, and only §3 gates)
+
+- **P-a. The double run:** 0 keys disagree. If any key disagrees, then (spec §3 S7) leg B uses PR-552's rule: evidence
+  only where both replays agree, and the key is off when they disagree. That rule is committed HERE, before B, so it
+  holds whatever A shows.
+- **P-b. The warm-only reach of revision 2 §1** (edocs-a M0070–M0073, 26 pairs reached only warm, by tests such as
+  `CDO Stale XML Session Tests.*`): every one of the 26 is decided "reached" by the warm replay, or is undecided. None
+  is "not reached". If any of these 26 is "not reached", criterion 1 fails.
+- **P-c. Order-dependent sequences give no evidence,** so A's regenerated predicted-move list (PR-577 r2 §4) is EMPTY.
+- **P-d. Layout:** no survivor sequence's plan caps at 420 s / 30 s (spec §3.1 on PR-427's data). A leg A key with a
+  deviated layout is counted and listed.
+- **P-e. A against A′ and A1 against A1′:** the same verdict, `killingTest` and `cause` for every key, except keys that
+  are already timing-dependent (edocs-a's 15 `warm-confirmation-incomplete` errors), which are listed and scored as
+  non-deterministic, never as a pass.
+- **P-f. A1 against A, and A0 against A1:** the moves are reported per key, for the orchestrator's ruling (spec §6). They
+  are never counted as prune differences, and they gate nothing here.
+
+## 5. Cost (spec §7; reported, does not gate)
+
+- Replays: about 9,300–13,500 s of test time for one replay per key, so about 18,600–27,000 s for leg A's double run.
+- Wall time per leg and per area is reported. Each figure is cross-checked (owner's rule, 2026-12-02): rate × seconds
+  per item ≈ elapsed, or a measured explanation.
