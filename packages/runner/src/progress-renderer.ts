@@ -90,9 +90,13 @@ export function createProgressRenderer(
     const elapsedMs = clock() - mutantsPhaseAt;
     if (elapsedMs <= 0) return "";
     const perHour = (coveredLive * 3_600_000) / elapsedMs;
-    const left = Math.max(0, coveredPlanned - coveredLive - coveredCarried);
+    const done = coveredLive + coveredCarried;
+    // Review 4/5: no `coverage-split` (coverage "none", bcdev client mode), or more decided than it planned (history
+    // candidates it left out, R644): no planned count to show or to finish against, so no "/N" and no ETA.
+    if (done > coveredPlanned) return `, covered ${done} at ${perHour.toFixed(1)}/h`;
+    const left = coveredPlanned - done;
     const eta = left > 0 ? `, ETA ${formatEta((left / perHour) * 3_600_000)}` : "";
-    return `, covered ${coveredLive + coveredCarried}/${coveredPlanned} at ${perHour.toFixed(1)}/h${eta}`;
+    return `, covered ${done}/${coveredPlanned} at ${perHour.toFixed(1)}/h${eta}`;
   };
 
   const renderMutantProgress = (): void => {

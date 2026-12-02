@@ -15952,9 +15952,16 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
   // PR-327 (c), R1174: a survivor whose ledger order crossed test codeunits is walked once more, in the
   // no-ledger order, by yielding the same mutant a second time. `ask` is set by the walk's end, `cur` is
   // live for the second yield only. The second walk's rows replace the first's: it is scored alone.
+  // PR-599 (review 3): `prior` carries the first walk's call costs into the re-walk's `costMs` (its `durationMs` stays
+  // the re-walk's only, as before).
+  type RewalkPrior = { covering: number; warmReplay: number; reproduce: number; confirm: number };
   const rw: {
-    ask?: { readonly id: string; readonly order: TestMethodRef[] } | undefined;
-    cur?: { readonly id: string; readonly order: TestMethodRef[] } | undefined;
+    ask?:
+      | { readonly id: string; readonly order: TestMethodRef[]; readonly prior?: RewalkPrior }
+      | undefined;
+    cur?:
+      | { readonly id: string; readonly order: TestMethodRef[]; readonly prior?: RewalkPrior }
+      | undefined;
   } = {};
   const mutantEntries = function* () {
     for (const e of args.mutants.entries()) {
@@ -16173,6 +16180,21 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
       } finally {
         extraMs[role] += costNow() - t0;
       }
+    };
+    // PR-599: this mutant's `costMs`, the first walk's added on a re-walk (review 3). Review 1: a mutant that got a
+    // prefetch share was answered from that prefetch (al-runner-v3), so its covering rows' time is already inside
+    // `prefetch`: `covering` is 0 there, never counted twice. (A mutant served partly from a prefetch and partly live
+    // loses its live part from `covering`; named, rare.) `durationMs` is unchanged.
+    const costOf = (coveringMs: number): MutantCostMs => {
+      const prefetch = Math.round(prefetchShare.get(m.mutantId) ?? 0);
+      const prior = rw.cur?.id === m.mutantId ? rw.cur.prior : undefined;
+      return {
+        covering: (prefetch > 0 ? 0 : coveringMs) + (prior?.covering ?? 0),
+        warmReplay: Math.round(extraMs.warmReplay + (prior?.warmReplay ?? 0)),
+        reproduce: Math.round(extraMs.reproduce + (prior?.reproduce ?? 0)),
+        confirm: Math.round(extraMs.confirm + (prior?.confirm ?? 0)),
+        prefetch,
+      };
     };
     const chargedWalls = new Set<string>(); // R963: the calls whose wall is already charged (rows with no own time)
     // Whether any instrumented guard fired during this mutant's runs — see
@@ -16753,7 +16775,10 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
             args.backend.sendKillPair !== undefined
           ) {
             args.safety.assertSafe(`sendKillPair(${m.mutantId})`);
-            await args.backend.sendKillPair(m.mutantId, ref);
+            // PR-599 (review 2): the pair request runs the unmutated confirm and the reproduction at once; the reads
+            // after it are near 0 ms, so its wall is charged here, as the confirm's.
+            const sendKillPair = args.backend.sendKillPair.bind(args.backend);
+            await timedAs("confirm", () => sendKillPair(m.mutantId, ref));
           }
           if (aloneKill) {
             // PR-55: one event per alone confirm, so a measured diff can attribute a moved verdict.
@@ -17307,7 +17332,17 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
       // only; the unit timing spans both walks.
       const noLedger = orderCoveringTests(covering, m, newKillLedger(), args.memberCountsByTest);
       if (ledgerCrossedCodeunits(ordered, noLedger)) {
-        rw.ask = { id: m.mutantId, order: noLedger };
+        // PR-599 (review 3): the first walk's calls, carried into the re-walk's `costMs`.
+        rw.ask = {
+          id: m.mutantId,
+          order: noLedger,
+          prior: {
+            covering: spent,
+            warmReplay: extraMs.warmReplay,
+            reproduce: extraMs.reproduce,
+            confirm: extraMs.confirm,
+          },
+        };
         continue;
       }
     }
@@ -17474,13 +17509,7 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
         reproduction,
         stopEvidence,
         undefined, // acrossRestart: a carried survivor's only
-        {
-          covering: spent,
-          warmReplay: Math.round(extraMs.warmReplay),
-          reproduce: Math.round(extraMs.reproduce),
-          confirm: Math.round(extraMs.confirm),
-          prefetch: Math.round(prefetchShare.get(m.mutantId) ?? 0),
-        },
+        costOf(spent),
       );
       // PR-538 (R1273): after the row it marks, so the fold attaches the mark to a row that exists.
       if (aloneRechecked.length > 0) {
@@ -17798,10 +17827,13 @@ async function runMutantsParallel(
         : {}),
     };
     if (!split) {
-      await owner.prefetchMutants?.(prefetchPlans({ ...args, mutants: window }), {
+      const plans = prefetchPlans({ ...args, mutants: window });
+      const t0 = costNow();
+      await owner.prefetchMutants?.(plans, {
         ...prefetchOpts,
         ...(wi === 0 ? { batchPlans: prefetchPlans(args) } : {}),
       });
+      chargePrefetch(prefetchShareMs, plans, costNow() - t0); // PR-599 (review 6)
       // The prefetch itself can use up the budget: no lane runs a live mutant after that.
       if (spent()) break;
     }

@@ -203,6 +203,20 @@ describe("PR-327 (c): the ledger-order re-walk", () => {
     store.close();
   });
 
+  // PR-599 (review 3): a re-walked survivor's costMs keeps the first walk's calls; durationMs is the re-walk's only.
+  test("PR-599: a re-walked survivor's costMs.covering adds the first walk to the re-walk's durationMs", async () => {
+    const backend = new StateStub(BCDEV, (m, method) =>
+      m === "M0001" && method === "Z1" ? "fail" : "pass",
+    );
+    const { row, store } = await session(backend);
+    const m2 = row("M0002");
+    expect(m2?.verdict).toBe("survived");
+    expect(backend.runsOf("M0002")).toEqual(["Z1", "A1", "A1", "Z1"]); // both walks ran
+    expect(m2?.durationMs).toBe(10); // the re-walk's two 5 ms calls
+    expect(m2?.costMs?.covering).toBe(20); // plus the first walk's two
+    store.close();
+  });
+
   test("a ledger that reorders only inside one codeunit is not crossed: no re-walk", async () => {
     // A2 kills M0001, so the ledger runs A2 before A1 for M0002; both tests are one codeunit.
     const backend = new StateStub(BCDEV, (m, method) =>

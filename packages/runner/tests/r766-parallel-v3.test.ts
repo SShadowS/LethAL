@@ -1024,6 +1024,57 @@ describe("PR-99: the split prefetch, through a session", () => {
     // Every covered mutant was served by one of them; each carries a share.
     const covered = par.mutants.filter((m) => m.verdict !== "no-coverage");
     expect(covered.every((m) => (m.costMs?.prefetch ?? 0) > 0)).toBe(true);
+    // Review 1: their covering rows came out of that prefetch, so their time is inside `prefetch`: `covering` is 0
+    // while `durationMs` keeps the rows' time (never counted twice in the totals).
+    expect(covered.some((m) => m.durationMs > 0)).toBe(true);
+    expect(covered.every((m) => m.costMs?.covering === 0)).toBe(true);
+  });
+
+  // PR-599 (review 8): one lane takes the window path (no split); its window prefetch is charged as well.
+  test("PR-599: one lane: the window prefetch is charged to the mutants it served", async () => {
+    const root = await project();
+    const { procOf } = await learn(root);
+    let t = 0;
+    const stub = new ParStub({ procOf });
+    const inner = stub.prefetchMutants.bind(stub);
+    stub.prefetchMutants = async (plans) => {
+      t += 600;
+      await inner(plans);
+    };
+    const one = await session(root, stub, { workers: 1, clockMs: () => t });
+    expect(stub.prefetchPlans.length).toBeGreaterThan(0);
+    const covered = one.mutants.filter((m) => m.verdict !== "no-coverage");
+    expect(covered.length).toBeGreaterThan(0);
+    expect(covered.every((m) => (m.costMs?.prefetch ?? 0) > 0)).toBe(true);
+  });
+
+  // PR-599 (review 8): a PACKED request (PR-241) is charged too, over every unit it carried.
+  test("PR-599: a packed prefetch request is charged to every mutant it served", async () => {
+    const root = await project();
+    const { procOf } = await learn(root);
+    let t = 0;
+    const stub = new ParStub({ procOf });
+    const split = splitOwner(stub, { barrierAfter: 1, packEntries: 1000 });
+    const base = stub.lanes.bind(stub);
+    stub.lanes = (n: number) => {
+      const views = base(n) as ParView[];
+      for (const v of views) {
+        const inner = v.prefetchHook;
+        v.prefetchHook = async (plans, opts) => {
+          t += 600;
+          await inner?.(plans, opts);
+        };
+      }
+      return views;
+    };
+    const par = await session(root, stub, { workers: 2, clockMs: () => t });
+    const packed = split.calls.filter((c) => (c.unitSizes?.length ?? 0) > 1);
+    expect(packed.length).toBeGreaterThan(0);
+    for (const c of packed)
+      for (const id of c.ids)
+        expect(par.mutants.find((m) => m.mutantCode === id)?.costMs?.prefetch ?? 0).toBeGreaterThan(
+          0,
+        );
   });
 
   test("PR-151 F1: one lane, the time budget spent between two units: no throw, the first unit is recorded, the rest is counted", async () => {

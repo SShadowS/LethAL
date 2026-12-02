@@ -136,6 +136,33 @@ describe("PR-599: the progress line's pace", () => {
     r(ev(scored("M1", "no-coverage", [])));
     expect(out.at(-1)).not.toContain("covered");
   });
+
+  // Review 4/5: no coverage-split (coverage "none", bcdev client mode), or more decided than it planned (R644's
+  // history candidates it leaves out): the pace alone, never "/0" or an ETA cut short.
+  test("no planned count, or one overrun: the pace without '/N' and without an ETA", () => {
+    const { out, write } = lines();
+    let t = 0;
+    const r = createProgressRenderer(write, { heartbeatMs: 0, now: () => t });
+    r(ev({ type: "phase-entered", phase: "mutants" }));
+    t = 3_600_000;
+    r(ev(scored("M1", "killed", ["T.A"])));
+    expect(out.at(-1)).toContain(", covered 1 at 1.0/h");
+    expect(out.at(-1)).not.toContain("ETA");
+    r(
+      ev({
+        type: "coverage-split",
+        batchIndex: 0,
+        untargetedTriggerCount: 0,
+        coveredCount: 1,
+        noCoverageCount: 0,
+        unplaceableCount: 0,
+        unplaceableMutants: [],
+      }),
+    );
+    r(ev(scored("M2", "killed", ["T.A"])));
+    expect(out.at(-1)).toContain(", covered 2 at 2.0/h");
+    expect(out.at(-1)).not.toContain("2/1");
+  });
 });
 
 describe("progress renderer", () => {

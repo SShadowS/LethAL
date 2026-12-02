@@ -57,13 +57,20 @@ export const STREAM_SCHEMA_VERSION = 1;
  * mutant phase and missing from `durationMs`; v3's prefetch is most of a lane's time and was missing too.
  */
 export interface MutantCostMs {
-  /** The covering calls: `durationMs`. */
+  /**
+   * The covering calls: `durationMs`, the tests' own time where a row carries one (R963), so it reads lower than a
+   * wall-time share; the other roles are call wall. On a re-walk (R1173) the first walk's calls are added. 0 when the
+   * mutant was answered from a prefetch (al-runner-v3): that time is inside `prefetch`, never counted twice.
+   */
   readonly covering: number;
   /** bcdev: the unmutated warm replay of a kill's prefix (R206). */
   readonly warmReplay: number;
   /** The kill's reproduction under the mutant (R577). */
   readonly reproduce: number;
-  /** The unmutated confirms: a position-1 kill's cold confirm (R516) and a found-none confirm (R688). */
+  /**
+   * The unmutated confirms: a position-1 kill's cold confirm (R516) and a found-none confirm (R688); on al-runner-v3
+   * the kill-pair request too, which runs the confirm and the reproduction in one.
+   */
   readonly confirm: number;
   /** al-runner-v3: this mutant's share of the prefetch requests that served it, by test-call count. */
   readonly prefetch: number;

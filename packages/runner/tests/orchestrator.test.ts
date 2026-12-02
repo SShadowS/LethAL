@@ -19301,6 +19301,30 @@ describe("R198: grouped covering runs", () => {
     expect(m1?.costMs?.confirm).toBe(0);
   });
 
+  // PR-599 (review 8): a position-1 timeout takes the cold unmutated confirm (R516); its calls are charged as confirm.
+  test("PR-599: a position-1 timeout's cold confirm is charged as confirm", async () => {
+    let t = 0;
+    const backend = new GroupStubBackend(CAPS_NST, (mutant) => (mutant === "M0001" ? "timeout" : "pass"), [
+      "IsOverBudget",
+    ]);
+    backend.manyOverride = (_call, _opts, composed) => {
+      t += 100;
+      return composed;
+    };
+    const single = backend.run.bind(backend);
+    backend.run = async (ref, opts) => {
+      t += 100;
+      return single(ref, opts);
+    };
+    const dirs = await makeProject(FIVE_TESTS_AL);
+    const store = new ResultsStore(":memory:");
+    const report = await runSession({ backend, store, ...dirs, selectorIds, clockMs: () => t });
+    store.close();
+    const m1 = report.mutants.find((m) => m.mutantCode === "M0001");
+    expect(m1?.costMs?.confirm).toBeGreaterThanOrEqual(100);
+    expect(m1?.costMs?.warmReplay).toBe(0);
+  });
+
   // PR-599 (R1300): a warm kill's confirmation calls are charged to its mutant by role. The seamed clock moves 1,000 ms
   // per confirmation replay and 100 ms per other grouped call, so each role's cost is exact.
   test("PR-599: costMs charges the warm replay and the reproduction to the mutant; durationMs stays the covering calls", async () => {
@@ -25646,6 +25670,23 @@ describe("R653: the orchestrator asks for the kill pair only before a cold fail 
     expect(rowOf(report, "M0001")?.killReproduced).toBe(true);
     expect(b.pairs.length).toBe(report.mutants.length);
     store.close();
+  });
+
+  // PR-599 (review 2): the pair request is the live call (the confirm and reproduction after it read its answers), so
+  // its wall is charged to the mutant, as confirm. Only the pair moves the seamed clock here.
+  test("PR-599: the kill pair request's wall is charged as confirm", async () => {
+    let t = 0;
+    const b = new PairStub(CAPS_NST, (m) => (m === null ? "pass" : "fail"), ["IsOverBudget"]);
+    const pair = b.sendKillPair.bind(b);
+    b.sendKillPair = async (id, ref) => {
+      t += 700;
+      await pair(id, ref);
+    };
+    const dirs = await makeProject();
+    const store = new ResultsStore(":memory:");
+    const report = await runSession({ backend: b, store, ...dirs, selectorIds, clockMs: () => t });
+    store.close();
+    expect(rowOf(report, "M0001")?.costMs?.confirm).toBe(700);
   });
 
   test("O2: a timeout kill never pairs", async () => {
