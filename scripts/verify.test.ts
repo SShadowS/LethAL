@@ -11,6 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ownTimeout } from "../packages/engine/src/own-timeout";
+import type { SleepVerdict } from "../packages/runner/src/sleep-log";
 import {
   type Env,
   type Heartbeat,
@@ -25,6 +26,7 @@ import {
   type SnapState,
   type TestDbReport,
   type TestStepIo,
+  VOID_EXIT,
   VerifyArgsError,
   type VerifyIo,
   type WatchOptions,
@@ -2015,5 +2017,190 @@ describe("R1286 a run whose only failures are timeouts reruns those files once, 
     expect(ranSeconds("x\nRan 91 tests across 2 files. [3.00s]\n")).toBe(3);
     expect(ranSeconds("Ran 1 test across 1 file. [456.00ms]")).toBe(0.456);
     expect(ranSeconds(" 1 pass\n")).toBeUndefined();
+  });
+});
+
+describe("PR-584 a failure on time across a logged server1 suspend is VOID, never FAIL", () => {
+  const FILE = "scripts/a.test.ts";
+  const timedOut = [
+    `${FILE}:`,
+    "(fail) slow [5010.00ms]",
+    "  ^ this test timed out after 5000ms.",
+    " 2 pass",
+    " 1 fail",
+    "Ran 3 tests across 1 file. [6.00s]",
+  ].join("\n");
+  // The R1286 rerun times out again (a hang, or the suspend), so the failure stays on time.
+  const timedOutAgain = [
+    `${FILE}:`,
+    "(fail) slow [15010.00ms]",
+    "  ^ this test timed out after 15000ms.",
+    " 0 pass",
+    " 1 fail",
+    "Ran 1 test across 1 file. [16.00s]",
+  ].join("\n");
+  const asserted = [
+    `${FILE}:`,
+    "error: expect(received).toBe(expected)",
+    "(fail) asserts [2.00ms]",
+    " 2 pass",
+    " 1 fail",
+    "Ran 3 tests across 1 file. [6.00s]",
+  ].join("\n");
+  const passing = " 3 pass\n 0 fail\nRan 3 tests across 1 file. [1.00s]";
+  const SUSPENDED: SleepVerdict = {
+    verdict: "suspended",
+    overlaps: [
+      {
+        suspended: "2026-12-02T07:03:00Z",
+        resumed: "2026-12-02T07:40:00Z",
+        seconds: 2220,
+        kind: "suspend",
+      },
+    ],
+  };
+  function io(
+    first: string,
+    sleepVerdict: VerifyIo["sleepVerdict"],
+    rerunOutput: string = timedOutAgain,
+  ): VerifyIo {
+    let t = 0;
+    return {
+      packages: KNOWN,
+      cores: 32,
+      env: {},
+      exec: (cmd) => {
+        if (cmd[1] !== "test") return { code: 0, output: "" };
+        const rerun = cmd.some((a) => a.startsWith("./"));
+        return { code: 1, output: rerun ? rerunOutput : first };
+      },
+      git: () => "sha\n",
+      snapState: () => new Map(),
+      log: () => "log",
+      junitPath: () => "/j.xml",
+      readJunit: () => `<testcase name="slow" classname="" file="${FILE}" />`,
+      expectedTestFiles: () => [FILE],
+      cleanDist: () => [],
+      now: () => {
+        t += 1000;
+        return t;
+      },
+      print: () => {},
+      ...(sleepVerdict !== undefined ? { sleepVerdict } : {}),
+    };
+  }
+
+  test("timeouts only, a logged suspend in the window: VOID, exit 5, the suspend named", async () => {
+    const r = await runVerify(
+      [],
+      io(timedOut, () => SUSPENDED),
+    );
+    expect(r.code).toBe(VOID_EXIT);
+    expect(r.lines).toContain(
+      "suspend log: SUSPENDED during this run: suspend 2026-12-02T07:03:00Z to 2026-12-02T07:40:00Z (2220 s)",
+    );
+    expect(r.lines.at(-1)).toMatch(
+      /^VERIFY FULL: VOID, re-run it \(.*failed on time, and server1 suspended during it: suspend 2026-12-02T07:03:00Z to 2026-12-02T07:40:00Z\)/,
+    );
+  });
+
+  test("the same failure with a clean log stays FAIL, exit 1", async () => {
+    const r = await runVerify(
+      [],
+      io(timedOut, () => ({ verdict: "clean" })),
+    );
+    expect(r.code).toBe(1);
+    expect(r.lines.at(-1)).toMatch(/^VERIFY FULL: FAIL/);
+  });
+
+  test("an unknown log (a writer gap) voids it too: the window cannot be vouched for (kraken's rule)", async () => {
+    const r = await runVerify(
+      [],
+      io(timedOut, () => ({ verdict: "unknown", why: "a writer gap" })),
+    );
+    expect(r.code).toBe(VOID_EXIT);
+    expect(r.lines.at(-1)).toContain("the suspend log cannot vouch for it: a writer gap");
+  });
+
+  test("an assertion failure across a suspend stays FAIL: only time can be voided", async () => {
+    const r = await runVerify(
+      [],
+      io(asserted, () => SUSPENDED),
+    );
+    expect(r.code).toBe(1);
+    expect(r.lines.at(-1)).toMatch(/^VERIFY FULL: FAIL/);
+  });
+
+  test("a rerun that fails on an assertion is a real failure, even across a suspend", async () => {
+    const r = await runVerify(
+      [],
+      io(timedOut, () => SUSPENDED, asserted),
+    );
+    expect(r.code).toBe(1);
+  });
+
+  test("a PASS across a suspend stays PASS, and says the log's verdict", async () => {
+    const pass = {
+      ...io(passing, () => SUSPENDED),
+      exec: (cmd: string[]) => ({ code: 0, output: cmd[1] === "test" ? passing : "" }),
+    };
+    const r = await runVerify([], pass);
+    expect(r.code).toBe(0);
+    expect(r.lines.some((l) => l.startsWith("suspend log: SUSPENDED"))).toBe(true);
+    expect(r.lines.at(-1)).toMatch(/^VERIFY FULL: PASS/);
+  });
+
+  test("review M7: an unreadable log is said loudly and cannot vouch: a failure on time is VOID", async () => {
+    const r = await runVerify(
+      [],
+      io(timedOut, () => {
+        throw new Error("sleep log line 3: unknown shape");
+      }),
+    );
+    expect(r.code).toBe(VOID_EXIT);
+    expect(r.lines).toContain("suspend log: UNREADABLE (sleep log line 3: unknown shape)");
+    expect(r.lines.at(-1)).toContain("the log is unreadable: sleep log line 3: unknown shape");
+    expect(r.lines.at(-1)).toContain("if this repeats, the log writer may be down: ask kraken");
+  });
+
+  test("review M5a: an error between tests beside a timeout is not on time, even with no extra named failure", async () => {
+    const withError = `${timedOut}\n 1 error`;
+    const r = await runVerify(
+      [],
+      io(withError, () => SUSPENDED),
+    );
+    expect(r.code).toBe(1);
+  });
+
+  test("review M5b: a rerun the watchdog stopped that ALSO had an assertion is a real failure", async () => {
+    const rerunBoth = [
+      `${FILE}:`,
+      "error: expect(received).toBe(expected)",
+      "(fail) slow [2.00ms]",
+      " 0 pass",
+      " 1 fail",
+      "Ran 1 test across 1 file. [3.00s]",
+    ].join("\n");
+    const base = io(timedOut, () => SUSPENDED, rerunBoth);
+    const r = await runVerify([], {
+      ...base,
+      exec: (cmd, env) => {
+        const res = base.exec(cmd, env);
+        // The rerun's watchdog fired as well: before review M5b that alone kept the failure "on time".
+        return cmd.some((a) => a.startsWith("./"))
+          ? { ...res, watchdog: { limitS: 180, fails: ["watchdog: FAIL, x ran over 180 s"] } }
+          : res;
+      },
+    });
+    expect(r.code).toBe(1);
+  });
+
+  test("no log on this host: one line, never VOID", async () => {
+    const r = await runVerify(
+      [],
+      io(timedOut, () => undefined),
+    );
+    expect(r.code).toBe(1);
+    expect(r.lines).toContain("suspend log: none on this host");
   });
 });

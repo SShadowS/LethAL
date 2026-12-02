@@ -19,6 +19,7 @@ import path, { dirname, join } from "node:path";
 import { V3_GATE_LEGS } from "../packages/runner/itest/al-runner-v3-gate";
 import { V3_CAPABILITY_FACTS } from "../packages/runner/src/al-runner-v3-contract";
 import { checkGated, parseGated } from "../packages/runner/src/al-runner-v3-pin";
+import type { SleepVerdict } from "../packages/runner/src/sleep-log";
 import {
   type GatedBuildEntry,
   type V3BuildPin,
@@ -179,6 +180,8 @@ function fake(o: {
   seq?: Outcome[];
   /** R777: the receipt names the sha256 of the binary actually gated. */
   realSha?: boolean;
+  /** PR-584: the suspend log's verdict for the gate run ("throw": a malformed log). Absent: no such dep. */
+  sleep?: SleepVerdict | "throw";
 }) {
   let lastTag = "";
   const seen = {
@@ -280,6 +283,14 @@ function fake(o: {
     legsAt: async (c) => o.legsByCommit?.[c] ?? V3_GATE_LEGS,
     selfCommit: async () => o.self ?? FIXED_COMMIT,
     isAncestor: async (a, b) => o.ancestor?.(a, b) ?? b === "origin/master",
+    ...(o.sleep !== undefined
+      ? {
+          sleepVerdict: () => {
+            if (o.sleep === "throw") throw new Error("sleep log line 2: unknown shape");
+            return o.sleep;
+          },
+        }
+      : {}),
   };
   return { deps, seen };
 }
@@ -1918,6 +1929,105 @@ linuxOnly("R814: the two tracks", () => {
     await releaseOnlyInstalled(ALPHA3_DIR);
     const [r] = await ledger();
     expect(r).toMatchObject({ track: "release", tag: REL, id: "alpha.3-c893e3633" });
+  });
+
+  describe("PR-584: a gate run the suspend log shows suspended, or cannot vouch for, is VOID", () => {
+    const SUSPENDED: SleepVerdict = {
+      verdict: "suspended",
+      overlaps: [
+        {
+          suspended: "2026-12-02T07:03:00Z",
+          resumed: "2026-12-02T07:40:00Z",
+          seconds: 2220,
+          kind: "suspend",
+        },
+      ],
+    };
+    // Every infra count under <root>/infra, whatever the build's name: a VOID run must leave each at 0 or absent.
+    const bumpedCounts = async (): Promise<string[]> => {
+      const dir = join(root, "infra");
+      if (!existsSync(dir)) return [];
+      const out: string[] = [];
+      for (const f of (await readdir(dir)).filter((n) => n.endsWith(".count")))
+        if (Number(await readFile(join(dir, f), "utf8")) !== 0) out.push(f);
+      return out;
+    };
+
+    test("a PASS across a logged suspend is not scored: no install, no ledger row, no infra count, edge retried", async () => {
+      await setupPinned();
+      const { deps, seen } = edgeOf({ ...pinnedPass, tags: TAGS, sleep: SUSPENDED });
+      expect(await edgeOnce(deps)).toBe("infra-fail");
+      expect(await current()).toBe(join(root, ALPHA2_DIR));
+      expect(await ledger()).toEqual([]);
+      expect(seen.published).toEqual([]);
+      expect(seen.logs.some((l) => l.includes("suspend log: SUSPENDED during this run"))).toBe(
+        true,
+      );
+      expect(
+        seen.logs.some(
+          (l) =>
+            l.includes("VOID (the receipt said pass") &&
+            l.includes("the gate run overlapped a server1 suspend, so it is not scored"),
+        ),
+      ).toBe(true);
+      // Review M8: no bare outcome line: a grep for "at <commit>: pass" never finds a voided pass.
+      expect(seen.logs.some((l) => / at \S+: pass: /.test(l))).toBe(false);
+      expect(await bumpedCounts()).toEqual([]);
+      // The edge commit is not recorded as seen, so the next run gates it again.
+      expect(existsSync(join(root, "edge.last-seen"))).toBe(false);
+    });
+
+    test("a gate-fail with an unknown log is VOID too: no failed/ copy, no infra count", async () => {
+      await setupPinned();
+      const { deps, seen } = fake({
+        outcome: "gate-fail",
+        tags: TAGS,
+        sleep: { verdict: "unknown", why: "a 900 s gap with no suspend line" },
+      });
+      expect(await updateOnce(deps)).toEqual(["infra-fail"]);
+      expect(existsSync(failedAt(REL))).toBe(false);
+      expect(await bumpedCounts()).toEqual([]);
+      expect(
+        seen.logs.some(
+          (l) =>
+            l.includes("VOID (the receipt said gate-fail") &&
+            l.includes("is not covered by the suspend log, so it is not scored"),
+        ),
+      ).toBe(true);
+    });
+
+    test("review S2: three VOIDs in a row for one build log a line for the orchestrator; a scored run resets it", async () => {
+      await setupPinned();
+      const unknown: SleepVerdict = { verdict: "unknown", why: "no line since 07:00Z" };
+      for (let i = 1; i <= 3; i++) {
+        const { deps, seen } = fake({ ...pinnedPass, tags: TAGS, sleep: unknown });
+        expect(await updateOnce(deps)).toEqual(["infra-fail"]);
+        const escalated = seen.logs.some((l) => l.includes("VOID gate runs in a row (the suspend log)"));
+        expect(escalated, `run ${i}`).toBe(i >= 3);
+      }
+      expect(await readFile(join(root, "void", `${REL}.count`), "utf8")).toBe("3");
+      // A run the log vouches for resets the count.
+      const { deps } = fake({ ...pinnedPass, tags: TAGS, sleep: { verdict: "clean" } });
+      expect(await updateOnce(deps)).toEqual(["pass"]);
+      expect(await readFile(join(root, "void", `${REL}.count`), "utf8")).toBe("0");
+    });
+
+    test("a malformed log cannot vouch either: VOID, and the log line says why", async () => {
+      await setupPinned();
+      const { deps, seen } = fake({ ...pinnedPass, tags: TAGS, sleep: "throw" });
+      expect(await updateOnce(deps)).toEqual(["infra-fail"]);
+      expect(
+        seen.logs.some((l) => l.includes("the log is unreadable") && l.includes("unknown shape")),
+      ).toBe(true);
+    });
+
+    test("a clean log changes nothing: the pass is scored as before", async () => {
+      await setupPinned();
+      const { deps, seen } = fake({ ...pinnedPass, tags: TAGS, sleep: { verdict: "clean" } });
+      expect(await updateOnce(deps)).toEqual(["pass"]);
+      await releaseOnlyInstalled(ALPHA3_DIR);
+      expect(seen.logs.some((l) => l.includes("suspend log: clean"))).toBe(true);
+    });
   });
 
   test("order: ahead and identical move current; behind and diverged do not gate at all", async () => {

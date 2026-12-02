@@ -108,6 +108,11 @@ import {
   v3ReadingsDigest,
 } from "../packages/runner/src/al-runner-v3-pins";
 import {
+  type SleepVerdict,
+  describeSleepVerdict,
+  readSleepVerdict,
+} from "../packages/runner/src/sleep-log.ts";
+import {
   type Proc,
   READER,
   SLOTS,
@@ -197,6 +202,12 @@ export interface UpdateDeps {
   inUse(): Promise<boolean>;
   log(line: string): Promise<void>;
   now(): string;
+  /**
+   * PR-584 (owner rule 2026-12-01): the server1 suspend log's verdict for the gate run's wall-clock window
+   * (`readSleepVerdict`). A gate run the log shows suspended, or cannot vouch for, is VOID. Undefined, or an answer of
+   * undefined (no log on this host): nothing changes.
+   */
+  sleepVerdict?(startMs: number, endMs: number): SleepVerdict | undefined;
   /** Heavy jobs running container-wide (bun itests, `cli.ts run`, corpus jobs, verify). */
   heavyJobs(): Promise<number>;
   /**
@@ -777,6 +788,16 @@ async function infraCount(root: string, name: string, bump: boolean): Promise<nu
   return next;
 }
 
+/** PR-584 (review S2): VOID gate runs in a row for one build, kept apart from the infra count (`<root>/void/`). */
+async function voidCount(root: string, name: string, bump: boolean): Promise<number> {
+  const f = join(root, "void", `${name}.count`);
+  await mkdir(join(root, "void"), { recursive: true });
+  const n = existsSync(f) ? Number(await readFile(f, "utf8")) : 0;
+  const next = bump ? n + 1 : 0;
+  await writeFile(f, String(next));
+  return next;
+}
+
 /** `gateOne`'s options: `--regate`'s commit, or `--edge-rejudge`'s custody-checked kept binary. */
 export interface GateOneOpts {
   readonly regateAt?: string;
@@ -1016,6 +1037,7 @@ export async function gateOne(
     const nonce = randomUUID();
     const receipt = join(work, "receipt.json");
     await rm(receipt, { force: true });
+    const gateStartMs = Date.now();
     try {
       await deps.runGate(
         commit,
@@ -1050,9 +1072,34 @@ export async function gateOne(
       pinOf,
     });
     const lines = await receiptLines(receipt);
-    await deps.log(
-      `${deps.now()} ${tag} (${version}, ${sha}) at ${commit}: ${outcome}: ${why}${lines.length > 0 ? `; lines: ${lines.join(" | ")}` : ""}`,
-    );
+    const receiptText = `${outcome}: ${why}${lines.length > 0 ? `; lines: ${lines.join(" | ")}` : ""}`;
+    // PR-584: a gate run the suspend log shows suspended, or cannot vouch for, is VOID, whatever its outcome (a pass
+    // included): retried next run like an infra-fail, but never counted as one, never kept as failure evidence, and an
+    // earlier pass's `.gated` is not retired. A malformed log cannot vouch either. Review M8: the VOID is logged in
+    // place of the outcome line, so the log never shows a bare pass that was voided.
+    if (deps.sleepVerdict !== undefined) {
+      let sleep: SleepVerdict | undefined;
+      try {
+        sleep = deps.sleepVerdict(gateStartMs, Date.now());
+      } catch (err) {
+        sleep = { verdict: "unknown", why: `the log is unreadable: ${String(err).slice(0, 300)}` };
+      }
+      await deps.log(`${deps.now()} ${tag}: ${describeSleepVerdict(sleep)}`);
+      if (sleep !== undefined && sleep.verdict !== "clean") {
+        await deps.log(
+          `${deps.now()} ${tag} (${version}, ${sha}) at ${commit}: VOID (the receipt said ${receiptText}): the gate run ${sleep.verdict === "suspended" ? "overlapped a server1 suspend" : "is not covered by the suspend log"}, so it is not scored; it is re-run on the next run (not counted as an infra-fail)`,
+        );
+        // Review S2: a log that never clears (the writer down) would void every run forever, silently.
+        const voids = await voidCount(root, name, true);
+        if (voids >= 3)
+          await deps.log(
+            `${deps.now()} ${name}: ${voids} VOID gate runs in a row (the suspend log): a line for the orchestrator; if the log stays unknown, its writer may be down: ask kraken`,
+          );
+        return "infra-fail";
+      }
+      await voidCount(root, name, false);
+    }
+    await deps.log(`${deps.now()} ${tag} (${version}, ${sha}) at ${commit}: ${receiptText}`);
     // R-996: a candidate's repro report, against `current`, whatever the gate said (a flip to BC
     // matters even on a gate-fail): a new build, and a kept one rejudged (`--edge-rejudge`). Never on a
     // re-gate of current or a refresh (nothing new to compare), never a verdict.
@@ -2294,6 +2341,8 @@ export function realDeps(
       await writeFile(LOG, `${line}\n`, { flag: "a" }).catch(() => {});
     },
     now: () => new Date().toISOString(),
+    // PR-584: the server1 suspend log (LETHAL_SLEEP_LOG, default /coord/host/sleep.jsonl).
+    sleepVerdict: (startMs, endMs) => readSleepVerdict(startMs, endMs),
     heavyJobs: async () => {
       const ps = Bun.spawnSync(["ps", "-eo", "pid,ppid,pgid,args"], { stdout: "pipe" });
       const held = SLOTS.filter(

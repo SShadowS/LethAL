@@ -1,0 +1,237 @@
+import { describe, expect, test } from "bun:test";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+import {
+  MAX_BEAT_GAP_MS,
+  SUSPEND_LOG_CODE,
+  SleepLogShapeError,
+  TIMINGS_VOID_CODE,
+  describeSleepVerdict,
+  judgeSleepWindow,
+  parseSleepLog,
+  readSleepVerdict,
+  suspendLogWarning,
+} from "../src/sleep-log";
+import { scratchDirs } from "./helpers/scratch";
+
+/** PR-584: the server1 suspend log reader. Invented fixtures in kraken's format (q-20261201T221333-66a9650c). */
+const scratch = scratchDirs();
+const t = (hhmmss: string) => Date.parse(`2026-12-02T${hhmmss}Z`);
+const beat = (hhmmss: string) => JSON.stringify({ alive: `2026-12-02T${hhmmss}Z` });
+const sleep = (from: string | null, to: string, kind = "suspend") =>
+  JSON.stringify({
+    suspended: from === null ? null : `2026-12-02T${from}Z`,
+    resumed: `2026-12-02T${to}Z`,
+    seconds: from === null ? null : (t(to) - t(from)) / 1000,
+    kind,
+  });
+const log = (...lines: string[]) => parseSleepLog(lines.join("\n"));
+
+describe("parseSleepLog: one of two exact shapes, or a loud error", () => {
+  test("heartbeats, a suspend, a lost start, and blank lines parse", () => {
+    const e = log(
+      beat("07:00:05"),
+      "",
+      sleep("07:04:00", "07:30:00", "hibernate"),
+      sleep(null, "08:00:00"),
+    );
+    expect(e.map((x) => x.type)).toEqual(["alive", "suspend", "suspend"]);
+    expect(e[2]).toEqual({ type: "suspend", resumedMs: t("08:00:00"), kind: "suspend" });
+  });
+
+  test.each([
+    ["an extra key", JSON.stringify({ alive: "2026-12-02T07:00:00Z", x: 1 })],
+    ["an unknown kind", sleep("07:00:00", "07:10:00", "nap")],
+    ["a time without Z", JSON.stringify({ alive: "2026-12-02T07:00:00" })],
+    ["milliseconds", JSON.stringify({ alive: "2026-12-02T07:00:00.123Z" })],
+    [
+      "a lost start with seconds",
+      JSON.stringify({
+        suspended: null,
+        resumed: "2026-12-02T07:10:00Z",
+        seconds: 5,
+        kind: "suspend",
+      }),
+    ],
+    ["suspended after resumed", sleep("07:10:00", "07:00:00")],
+    ["not JSON", "alive 07:00"],
+    ["an array", "[1]"],
+  ])("%s is a SleepLogShapeError, never skipped", (_why, line) => {
+    expect(() => parseSleepLog(`${beat("06:55:00")}\n${line}`)).toThrow(SleepLogShapeError);
+  });
+});
+
+describe("judgeSleepWindow: clean only for a window the log covers", () => {
+  const beats = ["07:00:05", "07:05:03", "07:10:09", "07:15:00", "07:20:08"].map(beat);
+
+  test("a window covered by heartbeats is clean", () => {
+    expect(judgeSleepWindow(log(...beats), t("07:01:00"), t("07:19:00"), t("07:20:30"))).toEqual({
+      verdict: "clean",
+    });
+  });
+
+  test("a logged suspend that overlaps the window is suspended, with its span", () => {
+    const e = log(
+      beat("07:00:05"),
+      sleep("07:03:00", "07:40:00"),
+      beat("07:40:05"),
+      beat("07:45:02"),
+    );
+    const v = judgeSleepWindow(e, t("07:01:00"), t("07:44:00"), t("07:45:10"));
+    expect(v).toEqual({
+      verdict: "suspended",
+      overlaps: [
+        {
+          suspended: "2026-12-02T07:03:00Z",
+          resumed: "2026-12-02T07:40:00Z",
+          seconds: 2220,
+          kind: "suspend",
+        },
+      ],
+    });
+    expect(describeSleepVerdict(v)).toContain(
+      "SUSPENDED during this run: suspend 2026-12-02T07:03:00Z to 2026-12-02T07:40:00Z (2220 s)",
+    );
+  });
+
+  test("a suspend's own span is not a writer gap: windows on either side are clean", () => {
+    const e = log(
+      beat("07:00:05"),
+      sleep("07:03:00", "07:40:00"),
+      beat("07:40:05"),
+      beat("07:45:02"),
+    );
+    expect(judgeSleepWindow(e, t("07:00:30"), t("07:02:30"), t("07:45:10")).verdict).toBe("clean");
+    expect(judgeSleepWindow(e, t("07:41:00"), t("07:44:00"), t("07:45:10")).verdict).toBe("clean");
+  });
+
+  test("a heartbeat gap over 310 s with no suspend line is unknown, never clean", () => {
+    const e = log(beat("07:00:05"), beat("07:05:03"), beat("07:15:00"));
+    const v = judgeSleepWindow(e, t("07:06:00"), t("07:07:00"), t("07:15:30"));
+    expect(v.verdict).toBe("unknown");
+    expect(describeSleepVerdict(v)).toContain("the writer was down");
+    // The edge: exactly 310 s is still covered.
+    const edge = log(
+      beat("07:00:00"),
+      JSON.stringify({
+        alive: new Date(t("07:00:00") + MAX_BEAT_GAP_MS).toISOString().replace(".000Z", "Z"),
+      }),
+    );
+    expect(judgeSleepWindow(edge, t("07:01:00"), t("07:02:00"), t("07:06:00")).verdict).toBe(
+      "clean",
+    );
+  });
+
+  test("a lost start is unknown from the line before it up to resumed", () => {
+    const e = log(beat("07:00:05"), beat("07:05:03"), sleep(null, "07:50:00"), beat("07:50:04"));
+    expect(judgeSleepWindow(e, t("07:20:00"), t("07:21:00"), t("07:51:00")).verdict).toBe(
+      "unknown",
+    );
+    expect(judgeSleepWindow(e, t("07:51:00"), t("07:51:30"), t("07:51:40")).verdict).toBe("clean");
+    // Red-check finding: above, the 45-minute span is also a writer gap, so that check decides. Here the span from the
+    // line before to resumed is under 310 s, so ONLY the lost-start rule can say unknown.
+    const short = log(beat("07:05:03"), sleep(null, "07:08:00"), beat("07:08:05"));
+    const v = judgeSleepWindow(short, t("07:06:00"), t("07:07:00"), t("07:08:30"));
+    expect(v.verdict).toBe("unknown");
+    expect(v.verdict === "unknown" ? v.why : "").toContain("start was lost");
+  });
+
+  test("before the first line, after a stale last line, and an empty log are unknown", () => {
+    const e = log(...beats);
+    expect(judgeSleepWindow(e, t("06:59:00"), t("07:10:00"), t("07:20:30")).verdict).toBe(
+      "unknown",
+    );
+    expect(judgeSleepWindow(e, t("07:18:00"), t("07:40:00"), t("07:40:00")).verdict).toBe(
+      "unknown",
+    );
+    expect(judgeSleepWindow([], t("07:00:00"), t("07:01:00"), t("07:01:00")).verdict).toBe(
+      "unknown",
+    );
+  });
+
+  test("a window ending after the last beat but within one beat of now is clean (the next beat is not due yet)", () => {
+    expect(
+      judgeSleepWindow(log(...beats), t("07:18:00"), t("07:22:00"), t("07:22:30")).verdict,
+    ).toBe("clean");
+  });
+
+  test("suspended wins over unknown: a known overlap is reported even beside a writer gap", () => {
+    const e = log(
+      beat("07:00:05"),
+      beat("07:05:03"),
+      sleep("07:30:00", "07:40:00"),
+      beat("07:40:05"),
+    );
+    expect(judgeSleepWindow(e, t("07:06:00"), t("07:39:00"), t("07:40:30")).verdict).toBe(
+      "suspended",
+    );
+  });
+});
+
+describe("suspendLogWarning: the run's warning, cross-checked with LethAL's own clock", () => {
+  const SUSP = judgeSleepWindow(
+    log(beat("07:00:05"), sleep("07:03:00", "07:40:00")),
+    t("07:01:00"),
+    t("07:39:00"),
+    t("07:40:30"),
+  );
+  test("no log: no warning", () => {
+    expect(suspendLogWarning(undefined, 0)).toBeUndefined();
+  });
+  test("a suspend the clock also saw: run-timings-void, no disagreement", () => {
+    const w = suspendLogWarning(SUSP, 1);
+    expect(w?.code).toBe(TIMINGS_VOID_CODE);
+    expect(w?.message).toContain("LethAL's own clock saw 1 suspend(s)");
+    expect(w?.message).not.toContain("DISAGREE");
+  });
+  test("a suspend the clock missed, and a clock suspend the log does not show: both VOID, each called out", () => {
+    const missed = suspendLogWarning(SUSP, 0);
+    expect(missed?.code).toBe(TIMINGS_VOID_CODE);
+    expect(missed?.message).toContain(
+      "they DISAGREE: the log shows a suspend the clock did not see",
+    );
+    // Review S1: the clock's own suspend voids the timings even when the log reads clean.
+    const clean = suspendLogWarning({ verdict: "clean" }, 2);
+    expect(clean?.code).toBe(TIMINGS_VOID_CODE);
+    expect(clean?.message).toContain(
+      "they DISAGREE: the clock saw a suspend the log does not show",
+    );
+  });
+  test("review S1: an unknown verdict and an unreadable log void the timings too (the log cannot vouch)", () => {
+    expect(suspendLogWarning({ verdict: "unknown", why: "gap" }, 0)?.code).toBe(TIMINGS_VOID_CODE);
+    const bad = suspendLogWarning(new Error("sleep log line 1: not JSON"), 0);
+    expect(bad?.code).toBe(TIMINGS_VOID_CODE);
+    expect(bad?.message).toContain("UNREADABLE (sleep log line 1: not JSON)");
+  });
+  test("only a clean log with no clock suspend vouches: run-suspend-log", () => {
+    expect(suspendLogWarning({ verdict: "clean" }, 0)?.code).toBe(SUSPEND_LOG_CODE);
+  });
+});
+
+describe("readSleepVerdict", () => {
+  test("no log file means no verdict (undefined), not clean", () => {
+    expect(
+      readSleepVerdict(0, 1, {
+        env: { LETHAL_SLEEP_LOG: join(scratch("sleep-"), "missing.jsonl") },
+      }),
+    ).toBeUndefined();
+    expect(describeSleepVerdict(undefined)).toBe("suspend log: none on this host");
+  });
+
+  test("reads the file the variable names and judges it", () => {
+    const p = join(scratch("sleep-"), "sleep.jsonl");
+    writeFileSync(
+      p,
+      `${beat("07:00:05")}\n${sleep("07:02:00", "07:09:00")}\n${beat("07:09:04")}\n`,
+    );
+    const v = readSleepVerdict(t("07:01:00"), t("07:05:00"), {
+      env: { LETHAL_SLEEP_LOG: p },
+      nowMs: t("07:09:30"),
+    });
+    expect(v?.verdict).toBe("suspended");
+  });
+
+  test("the test preload points the variable away from /coord", () => {
+    expect(process.env.LETHAL_SLEEP_LOG?.startsWith("/coord")).toBe(false);
+  });
+});

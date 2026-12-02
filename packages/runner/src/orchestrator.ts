@@ -413,6 +413,7 @@ import {
 import type { SessionKind } from "./session-kind";
 import { SessionSafety, SessionUnsafeError } from "./session-safety";
 import { runShapedRecheck } from "./shaped-recheck";
+import { readSleepVerdict, suspendLogWarning } from "./sleep-log";
 import {
   StaleDependencyMemberError,
   StaleTargetMemberError,
@@ -8395,6 +8396,21 @@ async function scoreClientBatch(
   return "scored";
 }
 
+/**
+ * PR-584: reads the server1 suspend log for the run's window and emits its warning (`suspendLogWarning`). Nothing when
+ * the host has no log. A malformed log is said, never thrown: it must not end the run that just measured everything.
+ */
+function emitSuspendLog(emit: RunEmitter, startWallMs: number, clockSuspends: number): void {
+  let verdict: ReturnType<typeof readSleepVerdict> | Error;
+  try {
+    verdict = readSleepVerdict(startWallMs, Date.now());
+  } catch (err) {
+    verdict = err instanceof Error ? err : new Error(String(err));
+  }
+  const w = suspendLogWarning(verdict, clockSuspends);
+  if (w !== undefined) emit({ type: "warning", code: w.code, message: w.message });
+}
+
 /** R912/R955: the exit code of a run its time budget or a stop signal ended (the CLI's `TIME_BUDGET_EXIT_CODE`). */
 export const SIGNAL_STOP_EXIT_CODE = 7;
 /** PR-277: how long a second signal waits for the report before it ends the process. */
@@ -8547,6 +8563,9 @@ async function runSessionBody(
   // PR-545: a mutant that ended at its refusal-close cap does not reset it.
   const churn = new DaemonChurnGuard((id) => cfg.backend.mutantChurnCapped?.(id) === true);
   const suspendWatch = createSuspendWatch();
+  // PR-584: the run's wall-clock start (the suspend log is wall-clock) and how many suspends LethAL's own clock saw.
+  const runStartWallMs = Date.now();
+  let clockSuspends = 0;
   const onChurn: { stop?: (s: DaemonChurnStop) => void } = {};
   // R1227: the `seq` of the last `mutant-scored` event, where a degraded window starts in the stream.
   let lastScoredSeq = 0;
@@ -8587,6 +8606,7 @@ async function runSessionBody(
     // PR-252: a suspend is seen at the next event (ponytail: no timer; events are frequent in a run).
     () => {
       const s = suspendWatch.sample();
+      if (s !== undefined) clockSuspends += 1;
       if (s !== undefined)
         emit({
           type: "warning",
@@ -12296,6 +12316,11 @@ async function runSessionBody(
         })),
     });
   }
+  // PR-584 (owner rule 2026-12-01): the server1 suspend log's verdict for this run, cross-checked with LethAL's own
+  // clock (PR-252). Nothing on a host with no log (CI, the test preload). A log showing a suspend raises the
+  // `run-timings-void` caveat, as does a log that cannot vouch or a suspend LethAL's own clock saw: the run's timings
+  // are VOID, its verdicts are not (deadlines are monotonic, PR-264).
+  emitSuspendLog(emit, runStartWallMs, clockSuspends);
   const totalMs = monoNow() - sessionStartedMs;
   emit({ type: "session-finished", elapsedMs: totalMs });
   // buildReport(statics, events) (spec 2026-08-05 §A): the closed statics set this run was GIVEN —
