@@ -43,6 +43,7 @@ import {
   type LineEvidence,
   type ReplayCallAnswer,
   assertReplayControlVersion,
+  replayAnswerOf,
 } from "./bc-warm-evidence";
 import {
   ClientCoverageError,
@@ -1595,6 +1596,27 @@ export class BcDevMcpBackend implements ExecutionBackend {
         "BcDevMcpBackend: runMany() is for a MUTANT run; no mutant is pending, and a baseline keeps the single-method call because coverage is per test",
       );
     }
+    // PR-606: a warm replay (PR-590's checks, moved here so the replay goes through the walk's fenced path, review B1).
+    let filter: string | undefined;
+    if (opts.replayCoverage === true) {
+      if (opts.confirmation !== true)
+        throw new Error(
+          "BcDevMcpBackend: runMany({ replayCoverage }) runs unmutated: confirmation: true",
+        );
+      if (this.workDates.inBaselinePhase())
+        throw new Error(
+          "BcDevMcpBackend: a warm replay inside the baseline bracket — a replay runs after the batch's baseline (R1131)",
+        );
+      filter = this.coverageObjectIdFilter;
+      if (filter === undefined)
+        throw new Error(
+          "BcDevMcpBackend: a warm replay needs the artifact's coverage object-id filter (R58)",
+        );
+      if (!this.replayControlChecked) {
+        assertReplayControlVersion(await this.controlVersion());
+        this.replayControlChecked = true;
+      }
+    }
     this.assertPendingDeployed();
     this.attemptSeq += 1;
     const opSeq = this.nextOpSeq;
@@ -1616,6 +1638,7 @@ export class BcDevMcpBackend implements ExecutionBackend {
       // R658 (I5): the warm confirmation's unmutated replay always gets the stop, like any
       // unmutated run; a mutant's group call only with `--stop-hung-sessions`.
       stopHungSessions: this.cfg.stopHungSessions === true || opts.confirmation === true,
+      ...(filter !== undefined ? { coverageObjectIdFilter: filter } : {}),
     });
     if (result.kind !== "verdicts") return { ...result, fencedOp };
     // R1131: every entry's start WorkDate against the batch's baseline. The first refused entry ends the call
@@ -1633,7 +1656,15 @@ export class BcDevMcpBackend implements ExecutionBackend {
         fencedOp,
       };
     }
-    return { ...result, verdicts: checked, fencedOp };
+    const { coverage, ...rest } = result;
+    return {
+      ...rest,
+      verdicts: checked,
+      fencedOp,
+      ...(coverage !== undefined
+        ? { lineEvidence: coverage.map((rows) => this.replayLineEvidence(rows)) }
+        : {}),
+    };
   }
 
   /** PR-590: the replay's control-version check passed once for this backend (one server, one control). */
@@ -1654,79 +1685,10 @@ export class BcDevMcpBackend implements ExecutionBackend {
     readonly stopGraceMs: number;
   }): Promise<ReplayCallAnswer> {
     if (this.cfg.clientMode === true) throw new BcdevClientMethodRunError("replayCall");
-    const transport = this.runMutantTransport;
-    if (!transport)
-      throw new Error(
-        "BcDevMcpBackend: RunMutant transport not configured — deploy() must run (and succeed) first",
-      );
-    const lease = this.sessionLease;
-    if (!lease)
-      throw new Error(
-        "BcDevMcpBackend: no lease bound — the orchestrator must call setLease() before replayCall()",
-      );
-    if (this.pendingMutantId !== null && this.pendingMutantId !== "")
-      throw new Error(
-        `BcDevMcpBackend: replayCall() runs unmutated, but ${this.pendingMutantId} is pending — activate(null) first`,
-      );
-    if (this.workDates.inBaselinePhase())
-      throw new Error(
-        "BcDevMcpBackend: replayCall() inside the baseline bracket — a replay runs after the batch's baseline (R1131)",
-      );
-    const filter = this.coverageObjectIdFilter;
-    if (filter === undefined)
-      throw new Error(
-        "BcDevMcpBackend: replayCall() needs the artifact's coverage object-id filter (R58)",
-      );
-    if (!this.replayControlChecked) {
-      assertReplayControlVersion(await this.controlVersion());
-      this.replayControlChecked = true;
-    }
-    this.attemptSeq += 1;
-    const opSeq = this.nextOpSeq;
-    this.nextOpSeq += 1;
-    const result = await transport.runMany({
-      mutantId: "",
-      attemptId: `a${this.attemptSeq}`,
-      lease: {
-        epoch: lease.epoch,
-        token: lease.token,
-        serverGeneration: lease.serverGeneration,
-        opSeq,
-      },
-      methods: opts.methods,
-      requestCeilingMs: opts.requestCeilingMs,
-      stopGraceMs: opts.stopGraceMs,
-      stopHungSessions: true,
-      coverageObjectIdFilter: filter,
-    });
-    if (result.kind !== "verdicts")
-      return {
-        kind: "call",
-        why: `${result.cause ?? result.verdict.outcome}: ${result.verdict.failureMessage ?? ""}`.slice(
-          0,
-          400,
-        ),
-      };
-    const checked = result.verdicts.map((v) => this.workDates.check(v));
-    const moved = checked.find((v) => v.workDateRefusal !== undefined);
-    if (moved !== undefined)
-      return { kind: "call", why: `workdate-changed: ${moved.failureMessage ?? ""}`.slice(0, 400) };
-    const [first] = checked;
-    return {
-      kind: "verdicts",
-      endedBy: result.endedBy,
-      ...(first?.testRunsBefore !== undefined ? { testRunsBefore: first.testRunsBefore } : {}),
-      tests: checked.map((v, i) => {
-        const rows = result.coverage?.[i];
-        return {
-          key: `${v.ref.codeunitId}.${v.ref.method}`,
-          outcome: v.outcome,
-          ...(v.sessionId !== undefined ? { sessionId: v.sessionId } : {}),
-          ...(v.replyRecovered !== undefined ? { replyRecovered: true } : {}),
-          ...(rows !== undefined ? { lineEvidence: this.replayLineEvidence(rows) } : {}),
-        };
-      }),
-    };
+    // PR-606: UNFENCED (no reconcile, no resync, no quarantine); the walk replays through `runFencedMany` instead.
+    return replayAnswerOf(
+      await this.runMany({ ...opts, confirmation: true, replayCoverage: true }),
+    );
   }
 
   /**

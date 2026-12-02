@@ -780,6 +780,17 @@ CREATE TABLE IF NOT EXISTS bc_warm_replays (
   outcome TEXT NOT NULL,
   recorded_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+-- PR-606: the reach prune's shadow or plan record, one per mutant per run (the FINAL walk's, R1174), keyed by the full
+-- site key. payload is JSON (the orchestrator's prune row). Read by scripts/p1-warm-score.ts. A new TABLE needs no
+-- migrate() step.
+CREATE TABLE IF NOT EXISTS bc_prune_shadow (
+  run_id INTEGER NOT NULL,
+  mutant_id TEXT NOT NULL,
+  site_key TEXT NOT NULL,
+  mode TEXT NOT NULL,
+  payload TEXT NOT NULL,
+  PRIMARY KEY (run_id, site_key)
+);
 `;
 
 /**
@@ -790,12 +801,16 @@ CREATE TABLE IF NOT EXISTS bc_warm_replays (
  * PR-578 added `CoverageMap.lineEvidence` WITHOUT a bump: nothing reads it yet, and a bump would stop every in-flight
  * resume from reusing its baseline. So its absence must always read as "no line evidence" (undecided reach), never as
  * "no line was hit"; the first reader that decides anything from it bumps this.
+ * 3: PR-606, that first reader (the reach prune's cold lines). A format-2 snapshot may predate `lineEvidence`, so it
+ * is never reused: every run on this build takes one fresh baseline per batch the first time.
  */
-export const SNAPSHOT_PAYLOAD_FORMAT = 2;
+export const SNAPSHOT_PAYLOAD_FORMAT = 3;
 
 /** The `mutants` rows history may lend: survivors, never a pruned one (PR-303: it never ran a test). */
 const LENDABLE_SURVIVOR =
-  "verdict IN ('survived', 'known-survivor') AND COALESCE(failure_note, '') NOT LIKE 'pruned:%'";
+  "verdict IN ('survived', 'known-survivor') AND COALESCE(failure_note, '') NOT LIKE 'pruned:%'" +
+  // PR-606 (review S3): never from a run measured in the reach prune's planned calls.
+  " AND run_id NOT IN (SELECT run_id FROM bc_prune_shadow)";
 
 export class ResultsStore {
   readonly db: Database;
@@ -2710,6 +2725,44 @@ export class ResultsStore {
         "INSERT OR IGNORE INTO bc_warm_replays (replay_key, run_id, build_hash, control_version, server, outcome) VALUES (?, ?, ?, ?, ?, ?)",
       )
       .run(r.key, r.runId, r.buildHash, r.controlVersion, r.server, r.outcome);
+  }
+
+  /** PR-606: one mutant's prune record. A second record for the same site in one run is a caller bug: it throws. */
+  recordPruneShadow(r: {
+    readonly runId: number;
+    readonly mutantId: string;
+    readonly siteKey: string;
+    readonly mode: string;
+    readonly payload: unknown;
+  }): void {
+    this.db
+      .query(
+        "INSERT INTO bc_prune_shadow (run_id, mutant_id, site_key, mode, payload) VALUES (?, ?, ?, ?, ?)",
+      )
+      .run(r.runId, r.mutantId, r.siteKey, r.mode, JSON.stringify(r.payload));
+  }
+
+  /** PR-606: whether the run ran under the reach prune (it wrote any prune record). */
+  hasPruneShadow(runId: number): boolean {
+    return this.db.query("SELECT 1 FROM bc_prune_shadow WHERE run_id = ? LIMIT 1").get(runId) !== null;
+  }
+
+  /** PR-606: a run's prune records, in insertion order. */
+  listPruneShadow(
+    runId: number,
+  ): { mutantId: string; siteKey: string; mode: string; payload: unknown }[] {
+    return (
+      this.db
+        .query(
+          "SELECT mutant_id, site_key, mode, payload FROM bc_prune_shadow WHERE run_id = ? ORDER BY rowid",
+        )
+        .all(runId) as { mutant_id: string; site_key: string; mode: string; payload: string }[]
+    ).map((r) => ({
+      mutantId: r.mutant_id,
+      siteKey: r.site_key,
+      mode: r.mode,
+      payload: JSON.parse(r.payload) as unknown,
+    }));
   }
 
   /** PR-590: a recorded replay's outcome text for `key`, or `undefined` when none was recorded. */

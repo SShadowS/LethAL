@@ -11,7 +11,7 @@
  */
 import { createHash } from "node:crypto";
 import { compareAppVersions } from "./app-version";
-import type { TestMethodRef } from "./backend";
+import type { RunManyResult, TestMethodRef } from "./backend";
 import { objectKeyOf } from "./selection";
 
 /**
@@ -103,6 +103,13 @@ export function planCalls(
     }
     current.push(i);
     elapsed += planned(m);
+    // PR-606 (review MINOR): a method no call can start (budget + grace over the ceiling) goes ALONE (spec §3.1), as the
+    // walker sends it; without this a short next method would join it, a layout the walker never sends.
+    if (m.budgetMs + s.stopGraceMs > s.requestCeilingMs) {
+      calls.push(current);
+      current = [];
+      elapsed = 0;
+    }
   }
   if (current.length > 0) calls.push(current);
   return calls;
@@ -126,7 +133,7 @@ export function capEdgeWouldStop(
  * The rules that turn a replay into evidence (`replayEvidence`, `BcDevMcpBackend.replayLineEvidence`). Part of every
  * key: bump it whenever those rules change, so no row recorded under older rules is reused (review M1).
  */
-export const REPLAY_EVIDENCE_FORMAT = 1;
+export const REPLAY_EVIDENCE_FORMAT = 2; // 2: PR-606, an unfittable method ends its planned call
 
 /**
  * The replay key (spec §3, S3): line numbers are only valid in their own build's frame, and a date-dependent branch
@@ -184,6 +191,34 @@ export interface ReplayCallAnswer {
     readonly replyRecovered?: boolean;
     readonly lineEvidence?: LineEvidence;
   }[];
+}
+
+/** PR-606: a replay call's `runMany` answer (`replayCoverage`) in the shape `replayEvidence` judges. Never a verdict. */
+export function replayAnswerOf(result: RunManyResult): ReplayCallAnswer {
+  if (result.kind !== "verdicts")
+    return {
+      kind: "call",
+      why: `${result.cause ?? result.verdict.outcome}: ${result.verdict.failureMessage ?? ""}`.slice(
+        0,
+        400,
+      ),
+    };
+  const [first] = result.verdicts;
+  return {
+    kind: "verdicts",
+    endedBy: result.endedBy,
+    ...(first?.testRunsBefore !== undefined ? { testRunsBefore: first.testRunsBefore } : {}),
+    tests: result.verdicts.map((v, i) => {
+      const lineEvidence = result.lineEvidence?.[i];
+      return {
+        key: `${v.ref.codeunitId}.${v.ref.method}`,
+        outcome: v.outcome,
+        ...(v.sessionId !== undefined ? { sessionId: v.sessionId } : {}),
+        ...(v.replyRecovered !== undefined ? { replyRecovered: true } : {}),
+        ...(lineEvidence !== undefined ? { lineEvidence } : {}),
+      };
+    }),
+  };
 }
 
 export type ReplayVerdict =

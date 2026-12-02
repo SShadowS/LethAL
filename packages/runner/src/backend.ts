@@ -532,6 +532,12 @@ export interface RunManyOpts {
    * which requires one.
    */
   readonly confirmation?: boolean;
+  /**
+   * PR-606: a warm replay of the reach prune (PR-585 spec §3): a `confirmation` that also asks for each method's line
+   * coverage (`RunMutantManyWithCoverage`, control 1.0.0.34), filtered to the artifact. Sent through the walk's own
+   * fenced path, so a lost answer is reconciled and quarantined as any covering call's is (review B1).
+   */
+  readonly replayCoverage?: true;
 }
 
 export type RunManyEndedBy = "complete" | "failure" | "cap";
@@ -553,6 +559,10 @@ export type RunManyResult =
       readonly durationMs: number;
       /** The op the call ran under, for the store's `op_kind` and the report's `groupedCalls`. */
       readonly fencedOp: { readonly attemptId: string; readonly opSeq: number };
+      /** PR-590/PR-606: the server's own elapsed time for the call (control 1.0.0.34); absent from an older control. */
+      readonly elapsedMs?: number;
+      /** PR-606: with `replayCoverage`, each verdict's line evidence, index for index (`objectKeyOf` keys). */
+      readonly lineEvidence?: readonly Readonly<Record<string, readonly number[]>>[];
     }
   | {
       readonly kind: "call";

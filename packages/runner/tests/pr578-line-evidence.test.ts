@@ -44,10 +44,9 @@ describe("PR-578 bcdev baseline line evidence", () => {
     });
   });
 
-  test("the snapshot format is NOT bumped: in-flight resumes keep reusing their baselines", () => {
-    // A bump would refuse every snapshot written before it. Nothing reads lineEvidence yet, so its
-    // absence must read as undecided; the first reader that decides from it bumps the format.
-    expect(SNAPSHOT_PAYLOAD_FORMAT).toBe(2);
+  test("PR-606, the first reader (the reach prune), bumped the snapshot format to 3", () => {
+    // A format-2 snapshot may predate lineEvidence, so it is never reused (one fresh baseline per batch).
+    expect(SNAPSHOT_PAYLOAD_FORMAT).toBe(3);
   });
 
   test("no reader yet: reach from a procedure-grain map stays undecided even with lineEvidence", () => {
