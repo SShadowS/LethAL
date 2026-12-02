@@ -17874,6 +17874,8 @@ const XD_CELLS: Cell[] = [
 const XD_HELPER = 51000 + 1 + XD_CELLS.length;
 export const XML_DOM: Family = {
   name: "xml-dom",
+  // PR-607: measured on bc1 (Linux BC) 2026-12-02: 117 of 123 equal; no culture cell
+  bcMeasured: { ...BC1_LINUX, task: "PR-607" },
   issue: "",
   known: [],
   testPermissions: "Disabled",
