@@ -30,7 +30,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 Priority is deliberately not a column: the `order` field sets the ordering inside each section, and
 that ordering is the priority.
 
-**97 of 1271 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
+**98 of 1272 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
 
 ---
 
@@ -1316,6 +1316,7 @@ that ordering is the priority.
 - **R1306** · After a --resume across a lost-database restart, the progress line's 'mutants: N/total' counts this segment's walk from zero (carried survivors, re-run kills, re-decided no-coverage mutants), so it reads BELOW the previous segment's count (edocs-b3: 268/648 before the crash, 235/648 two hours after) while no mutant past the earlier frontier has been decided; nothing on the line says it is re-walking · [R1306.md](docs/roadmap/R1306.md) · open — measured 2026-12-02 (edocs-b3 segment 4); the carry rule is by design (PR-456), the display is the…
 - **R1307** · Captions, labels and languages as a generated BC differential (family captions-languages, PR-611): 44 of 60 cells equal on BC 28.4 (bc3) and al-runner edge-39aee3ead; three silent wrong answers filed (#10063 untranslated implicit field caption, #10064 FieldRef option value loses its translation, #10065 translated Label past MaxLength not cut); three refusals filed and mapped (#10066, #10067, #10068) · [R1307.md](docs/roadmap/R1307.md) · open — measured 2026-12-02 (PR-611); trigger: any of #10063-#10068 or #10054 fixed, then re-run the family
 - **R1308** · Code-type semantics and Code key order as a generated BC differential (family code-keys, PR-612): 113 of 115 cells equal on BC 28.4 (bc1) and al-runner edge-39aee3ead; numeric-looking Code keys walk in plain string order on both; nothing filed (the two differences are a hyphen in a temporary record, Linux BC culture data) · [R1308.md](docs/roadmap/R1308.md) · open — measured 2026-12-02 (PR-612); trigger: a Windows BC server to run the two hyphen temp cells on
+- **R1309** · A bcdev warm replay that stops at a non-pass call records only "answered N of M planned calls" and drops why the call ended, so a shadow row cannot tell an order-dependent failure from a cap or a lost answer · [R1309.md](docs/roadmap/R1309.md) · open — found 2026-12-02 on PR-613 (P1-warm leg A, bc6, live)
 
 ---
 
