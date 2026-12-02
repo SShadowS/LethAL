@@ -10,6 +10,34 @@
  * verdict change; the shadow switch and P1 are the first readers).
  */
 import { createHash } from "node:crypto";
+import { compareAppVersions } from "./app-version";
+
+/**
+ * The control a replay needs (RunMutantManyWithCoverage, elapsedMs). `MIN_CONTROL_VERSION` stays 1.0.0.29
+ * (orchestrator ruling, 2026-12-02): only this path needs more, and it refuses below by name (spec §5).
+ */
+export const REPLAY_MIN_CONTROL_VERSION = "1.0.0.33";
+
+export class ReplayControlTooOldError extends Error {
+  readonly reason = "bc-reach-prune-control-too-old";
+  constructor(readonly found: string) {
+    super(
+      `bc-reach-prune-control-too-old: the server's LethAL Control is ${found}, and the warm replay needs ${REPLAY_MIN_CONTROL_VERSION} (RunMutantManyWithCoverage); publish it there, or run without the prune`,
+    );
+    this.name = "ReplayControlTooOldError";
+  }
+}
+
+/** Throws `ReplayControlTooOldError` below `REPLAY_MIN_CONTROL_VERSION`, or for a version that does not parse. */
+export function assertReplayControlVersion(found: string): void {
+  let older: boolean;
+  try {
+    older = compareAppVersions(found, REPLAY_MIN_CONTROL_VERSION) < 0;
+  } catch {
+    throw new ReplayControlTooOldError(found);
+  }
+  if (older) throw new ReplayControlTooOldError(found);
+}
 
 /** Per object (`objectKeyOf` keys), the sorted lines a test executed: the shape of `CoverageMap.lineEvidence`. */
 export type LineEvidence = Readonly<Record<string, readonly number[]>>;
