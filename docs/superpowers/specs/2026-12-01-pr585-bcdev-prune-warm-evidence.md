@@ -275,11 +275,16 @@ manifest from before the field), means UNDECIDED, so that mutant's tests are kep
 - each mutant runs in its planned calls at the prune's ceiling;
 - its own warm `reachedBy` is recorded.
 
+**`LETHAL_BC_REACH_PRUNE=plan`** (addendum, PR-606, orchestrator ruling 2026-12-02): the planner alone. Each mutant
+runs in its planned calls at the prune's ceiling and P, with the same refusals as `shadow`, but no replay and no
+decision. It is leg A1's knob, so A1 differs from A only in the replays. `on` is refused by name until the acting
+half (drops, audit, attestation) is built.
+
 **The legs.** All run on one DO-capable server with control ≥ N, the same LethAL commit, the same baseline, and PR-577
 r2 §8's slice:
 - **A:** `shadow`, at ceiling 420 s and P = 30 s (revision 4a);
 - **B:** `on`, at the same ceiling and P, with the audit share 10;
-- **A1:** off, at the same ceiling and P (planned calls, no replays);
+- **A1:** `plan`, at the same ceiling and P (planned calls, no replays);
 - **A0:** off, at today's defaults.
 
 What each comparison shows (delta M7):
