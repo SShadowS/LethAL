@@ -21,7 +21,6 @@ import type {
   TestOutcome,
 } from "./backend";
 import type { ConfirmRecord } from "./confirm";
-import type { HybridRecord } from "./hybrid-run";
 import type { DependencyReportSourceRecord } from "./dependency-report-source";
 import {
   EQUIVALENCE_MARKS_FILENAME,
@@ -32,6 +31,7 @@ import {
 } from "./equivalence-marks";
 import type { MutantCostMs, RunEvent } from "./events";
 import { type ExcludedSites, declarativeSitesView, notInstrumentedView } from "./excluded-sites";
+import type { HybridRecord } from "./hybrid-run";
 import type { Interpretation } from "./interpretation";
 import type { IsolationChoiceRow } from "./isolation-auto";
 import type { ChangedSinceSource, LineRange } from "./line-filter";
@@ -960,13 +960,16 @@ export const CAVEAT_INTERPRETATIONS: Record<Caveat, Interpretation> = {
   },
   "recheck-budget-exhausted": {
     meaning:
-      "The withheld-kill recheck ran out of its own time budget (`alRunnerV3.recheckBudgetSeconds`, 3,600 s by " +
-      "default) before it scored every withheld kill. The ones it never reached stay `error`, and their note says the " +
-      "budget ran out, not that the recheck found nothing. The `recheck-budget-exhausted` warning gives the count.",
+      "A recheck ran out of its own time budget (`alRunnerV3.recheckBudgetSeconds`, scaled with the recheck's " +
+      "baseline time up to twice that) before it scored every target. For the withheld-kill recheck, the ones it " +
+      "never reached stay `error`, and their note says the budget ran out, not that the recheck found nothing. For the " +
+      "shaped-survivor recheck (R1313), they stay `survived`, and the warning names each one. The " +
+      "`recheck-budget-exhausted` warning gives the count.",
     entailedNegative:
-      "Those rows are not measured as errors by the code: on a quieter host, or with a larger budget, the same " +
-      "recheck may recover them as kills (c8 left 36 that c7 recovered). Do not compare them with another run's " +
-      "verdicts as refusal moves, and do not read them as unkillable.",
+      "Those rows are not measured as errors or survivors by the code: on a quieter host, or with a larger budget, " +
+      "the same recheck may recover them as kills (c8 left 36 that c7 recovered). Do not compare them with another " +
+      "run's verdicts as refusal or survivor moves, do not read them as unkillable, and do not read such a survivor " +
+      "as a measured test gap.",
     basis: "R1299",
   },
   "shaped-recheck-kills": {

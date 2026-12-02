@@ -10,16 +10,22 @@ import { type RunCliConfig, v3ShapedRecheckOf } from "../src/cli";
 import type { RunEvent, RunEventInput } from "../src/events";
 import type { TestCodeunitShape } from "../src/isolation-shape";
 import type { SessionConfig } from "../src/orchestrator";
-import { buildReport } from "../src/report";
+import { CAVEAT_INTERPRETATIONS, buildReport } from "../src/report";
 import type { SessionReport } from "../src/report";
 import type { FoldStatics } from "../src/report-fold";
-import { runShapedRecheck, shapedTargetsOf, shapedTestsOf } from "../src/shaped-recheck";
+import {
+  SHAPED_BUDGET_NAMED_MAX,
+  runShapedRecheck,
+  shapedTargetsOf,
+  shapedTestsOf,
+} from "../src/shaped-recheck";
 import type { ResultsStore } from "../src/store";
-import type {
-  NestedRecheckResult,
-  NestedRow,
-  RecheckIdentity,
-  RecheckRequest,
+import {
+  type NestedRecheckResult,
+  type NestedRow,
+  RECHECK_BUDGET_CODE,
+  type RecheckIdentity,
+  type RecheckRequest,
 } from "../src/withheld-recheck";
 
 function manifest(id: string): MutantManifestEntry {
@@ -592,12 +598,75 @@ describe("PR-537: v3ShapedRecheckOf (cli wiring)", () => {
     expect(ran[0]?.instrumentedDir).toBe(join("/scratch", "shaped-recheck-instrumented"));
   });
 
-  // PR-621 (R1299): only the withheld-kill recheck scales its budget; this one keeps the configured value (R1313).
-  test("PR-621: the shaped recheck keeps its fixed budget: no rescale hook, no budget scale", async () => {
+  // PR-622 (R1313): the shaped recheck scales its budget as the withheld-kill recheck does (PR-621): 2C at the start,
+  // the formula at the nested baseline's end.
+  test("PR-622: the shaped recheck scales its budget: 2C start, the formula at the baseline's end", async () => {
     const { shaped, ran } = await wire(section);
     const r = await shaped?.runner({ targets: [], tests: ["Pair Tests.First"], budgetSeconds: 60 });
-    expect(ran[0]?.timeBudgetSeconds).toBe(60);
-    expect(ran[0]?.rescaleTimeBudget).toBeUndefined();
-    expect(r?.budgetScale).toBeUndefined();
+    expect(ran[0]?.timeBudgetSeconds).toBe(120);
+    // This fake session ends no baseline: the result names the upper bound.
+    expect(r?.budgetScale).toBe("budget 120 s (no baseline ended: the upper bound)");
+    expect(ran[0]?.rescaleTimeBudget?.(0)).toBe(60);
+    expect(ran[0]?.rescaleTimeBudget?.(45)).toBe(90);
+  });
+});
+
+describe("PR-622 (R1313): a shaped recheck whose budget ran out names what it never reached", () => {
+  const budgetSpent = { budgetSeconds: 4398, inBaseline: false, scale: "budget 4398 s = (inputs)" };
+  const survivors = (n: number) =>
+    Array.from({ length: n }, (_, i) => scored(`M${i + 1}`, "survived", ["Pair Tests.First"]));
+  const warnings = (emitted: RunEventInput[]) =>
+    emitted.flatMap((e) =>
+      e.type === "warning" && e.code === RECHECK_BUDGET_CODE ? [e.message] : [],
+    );
+
+  test("the budget ran out: one warning, with the count, each unreached survivor named, and the scaled budget", async () => {
+    // M1 is killed, M2 has a twin (a guess, not the budget's), M3 and M4 have no row: unreached.
+    const { summary, emitted } = await run([BASELINE, ...survivors(4)], () => ({
+      ...nested([
+        row("M1"),
+        row("M2", { verdict: "survived" }),
+        row("M2", { verdict: "survived" }),
+      ]),
+      budgetSpent,
+      budgetScale: budgetSpent.scale,
+    }));
+    expect(summary).toEqual({ targets: 4, killed: 1 });
+    const w = warnings(emitted);
+    expect(w).toHaveLength(1);
+    expect(w[0]).toContain(
+      "the shaped-survivor recheck's 4398 s budget (scaled from alRunnerV3.recheckBudgetSeconds: budget 4398 s = (inputs)) ran out in its mutant phase; 2 of 4 shaped survivor(s) were never rechecked and stay survived: ",
+    );
+    expect(w[0]).toContain(
+      "M3 (src/Calc.al:3 lethal.empty-block), M4 (src/Calc.al:4 lethal.empty-block).",
+    );
+    expect(w[0]).not.toContain("M2 (");
+    const left = emitted.find((e) => e.type === "phase-left" && e.phase === "shaped-recheck");
+    expect(left?.type === "phase-left" ? left.detail : undefined).toBe("budget 4398 s = (inputs)");
+  });
+
+  test("more than SHAPED_BUDGET_NAMED_MAX unreached: the first ones named, then the rest counted", async () => {
+    const { emitted } = await run([BASELINE, ...survivors(SHAPED_BUDGET_NAMED_MAX + 3)], () => ({
+      ...nested([]),
+      budgetSpent: { budgetSeconds: 120, inBaseline: true },
+    }));
+    const w = warnings(emitted)[0] ?? "";
+    expect(w).toContain(
+      `ran out inside its baseline; ${SHAPED_BUDGET_NAMED_MAX + 3} of ${SHAPED_BUDGET_NAMED_MAX + 3}`,
+    );
+    expect(w).toContain(`M${SHAPED_BUDGET_NAMED_MAX} (`);
+    expect(w).not.toContain(`M${SHAPED_BUDGET_NAMED_MAX + 1} (`);
+    expect(w).toContain(", and 3 more.");
+  });
+
+  test("no budget shortfall: no warning, even with a target the nested run did not score", async () => {
+    const { emitted } = await run([BASELINE, ...survivors(2)], () => nested([row("M1")]));
+    expect(warnings(emitted)).toEqual([]);
+  });
+
+  // The warning's code raises the caveat (report.test.ts pins that by code); its text must cover this recheck too.
+  test("the recheck-budget-exhausted caveat's text covers the shaped recheck", () => {
+    const meaning = CAVEAT_INTERPRETATIONS["recheck-budget-exhausted"].meaning;
+    expect(meaning).toContain("shaped-survivor recheck (R1313), they stay `survived`");
   });
 });
