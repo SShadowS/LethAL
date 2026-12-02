@@ -93,6 +93,8 @@ const FULL_APP_SHA256: Readonly<Record<string, string>> = {
   "captions-languages": "f344ac578bd9a127fc6f3bc54e72f871076c0aea0d4007e9d108c7754d850fa1",
   // PR-612: added with the family (the app al-runner and BC ran on 2026-12-02)
   "code-keys": "d71c959a8214e103632d91b1b4982395e2a8a83edda0b788baedf73b6389f78a",
+  // PR-616: added with the family (the app al-runner and BC ran on 2026-12-02)
+  "date-keys": "c9dd7bd214ad42e40193f450912727795a0e05d4f4466f470b0475b0fb66b7ca",
 };
 
 describe("PR-363: emitApp's subset option", () => {
