@@ -61,6 +61,7 @@ describe("assertBcReachPruneConfig", () => {
     group: G,
     resume: false,
     hybrid: false,
+    lend: false,
   };
   test("the spec's settings pass", () => {
     expect(() => assertBcReachPruneConfig(ok)).not.toThrow();
@@ -70,19 +71,12 @@ describe("assertBcReachPruneConfig", () => {
     ["hosted", { hosted: true }, "bc-reach-prune-hosted"],
     ["procedure coverage", { coverageMode: "procedure" }, "bc-reach-prune-coverage-mode"],
     ["no group runs", { group: undefined }, "bc-reach-prune-no-group-runs"],
-    [
-      "finite max methods",
-      { group: { ...G, maxMethodsPerCall: 2 } },
-      "bc-reach-prune-max-methods",
-    ],
-    [
-      "ceiling 300 s",
-      { group: { ...G, requestCeilingMs: 300_000 } },
-      "bc-reach-prune-ceiling",
-    ],
+    ["finite max methods", { group: { ...G, maxMethodsPerCall: 2 } }, "bc-reach-prune-max-methods"],
+    ["ceiling 300 s", { group: { ...G, requestCeilingMs: 300_000 } }, "bc-reach-prune-ceiling"],
     ["grace 0", { group: { ...G, stopGraceMs: 0 } }, "bc-reach-prune-ceiling"],
     ["resume", { resume: true }, "bc-reach-prune-resume"],
     ["the hybrid gate", { hybrid: true }, "bc-reach-prune-hybrid"],
+    ["history lending", { lend: true }, "bc-reach-prune-lend"],
   ];
   for (const [name, over, reason] of cases)
     test(`refuses ${name} by name`, () => {

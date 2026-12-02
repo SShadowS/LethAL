@@ -102,6 +102,8 @@ export function assertBcReachPruneConfig(a: {
   readonly resume: boolean;
   /** The hybrid gate (`--hybrid`): a planned layout can move a verdict (A0 vs A1), so the gate never runs with one. */
   readonly hybrid: boolean;
+  /** `--skip-known-survivors` (history lending). */
+  readonly lend: boolean;
 }): void {
   const refuse = (reason: string, detail: string): never => {
     throw new BcReachPruneRefusedError(reason, detail);
@@ -133,6 +135,11 @@ export function assertBcReachPruneConfig(a: {
       );
   }
   if (a.hybrid) refuse("bc-reach-prune-hybrid", "--hybrid; the hybrid gate runs unplanned");
+  if (a.lend)
+    refuse(
+      "bc-reach-prune-lend",
+      "--skip-known-survivors; a lent survivor never runs, so its pairs would leave the denominator",
+    );
   if (a.resume)
     refuse(
       "bc-reach-prune-resume",
@@ -364,7 +371,10 @@ export function pruneRowOf(a: {
   readonly reachLines: readonly string[];
   readonly walk: number;
   readonly verdict: string;
+  readonly cause: string | undefined;
   readonly killer: string | undefined;
+  /** Whether this run ran each replay twice (review S1: the scorer refuses a leg that did not). */
+  readonly doubleReplay: boolean;
   readonly methods: readonly { readonly key: string; readonly budgetMs: number }[];
   readonly plan: {
     readonly calls: readonly (readonly number[])[];
@@ -380,6 +390,7 @@ export function pruneRowOf(a: {
   const base = {
     walk: a.walk,
     verdict: a.verdict,
+    cause: a.cause ?? null,
     killer: a.killer ?? null,
     tests,
     calls: a.plan.calls,
@@ -395,10 +406,12 @@ export function pruneRowOf(a: {
   const ev = warmEvidence(warm, a.reachLines);
   const decide = (deviated: string | undefined) =>
     decideShadow({ mutant: a.mutant, tests, warm: ev, cold: a.cold, deviated });
-  let decision = decide(layout);
+  // Review S2: the decision as if the layout held, kept beside the scored one, so a deviation that came only in calls
+  // the acting prune would never send can still be scored for false drops and dropped-test kills.
+  const onPlan = decide(undefined);
   const budget = new Map(a.methods.map((x) => [x.key, x.budgetMs]));
   const edge = capEdge({
-    decision,
+    decision: onPlan,
     tests,
     calls: a.plan.calls,
     steps: a.steps,
@@ -406,7 +419,11 @@ export function pruneRowOf(a: {
   });
   const deviated =
     layout ?? (edge === "fires" ? "the cap edge fires before the first dropped test" : undefined);
-  if (deviated !== undefined && layout === undefined) decision = decide(deviated);
+  const decision = deviated === undefined ? onPlan : decide(deviated);
+  let firstDeviatingStep: number | null = null;
+  if (layout !== undefined)
+    for (let i = 0; i < a.steps.length && firstDeviatingStep === null; i++)
+      if (layoutDeviation(a.steps.slice(0, i + 1)) !== undefined) firstDeviatingStep = i;
   const own = new Map(a.steps.map((s) => [s.test, s.reachedActive]));
   const ownOf = (t: string): OwnReach => {
     if (!own.has(t)) return "not-run";
@@ -443,6 +460,16 @@ export function pruneRowOf(a: {
     deviated: deviated ?? null,
     capEdge: edge,
     pairs: decision.pairs.map((p) => ({ test: p.test, state: p.state, own: ownOf(p.test) })),
+    doubleReplay: a.doubleReplay,
+    firstDeviatingStep,
+    ifOnPlan:
+      deviated === undefined
+        ? null
+        : {
+            decision: onPlan.decision,
+            dropped: onPlan.dropped,
+            pairs: onPlan.pairs.map((p) => ({ test: p.test, state: p.state, own: ownOf(p.test) })),
+          },
   };
 }
 

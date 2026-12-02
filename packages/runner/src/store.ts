@@ -808,7 +808,9 @@ export const SNAPSHOT_PAYLOAD_FORMAT = 3;
 
 /** The `mutants` rows history may lend: survivors, never a pruned one (PR-303: it never ran a test). */
 const LENDABLE_SURVIVOR =
-  "verdict IN ('survived', 'known-survivor') AND COALESCE(failure_note, '') NOT LIKE 'pruned:%'";
+  "verdict IN ('survived', 'known-survivor') AND COALESCE(failure_note, '') NOT LIKE 'pruned:%'" +
+  // PR-606 (review S3): never from a run measured in the reach prune's planned calls.
+  " AND run_id NOT IN (SELECT run_id FROM bc_prune_shadow)";
 
 export class ResultsStore {
   readonly db: Database;
@@ -2738,6 +2740,11 @@ export class ResultsStore {
         "INSERT INTO bc_prune_shadow (run_id, mutant_id, site_key, mode, payload) VALUES (?, ?, ?, ?, ?)",
       )
       .run(r.runId, r.mutantId, r.siteKey, r.mode, JSON.stringify(r.payload));
+  }
+
+  /** PR-606: whether the run ran under the reach prune (it wrote any prune record). */
+  hasPruneShadow(runId: number): boolean {
+    return this.db.query("SELECT 1 FROM bc_prune_shadow WHERE run_id = ? LIMIT 1").get(runId) !== null;
   }
 
   /** PR-606: a run's prune records, in insertion order. */

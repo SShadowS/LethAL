@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { IDENTITY_SCHEME } from "@lethal/schemata";
 import type { CompiledArtifact } from "../src/artifact";
 import type {
   BackendCapabilities,
@@ -17,6 +18,7 @@ import { planCalls } from "../src/bc-warm-evidence";
 import { runSession } from "../src/orchestrator";
 import type { SessionConfig } from "../src/orchestrator";
 import { ResultsStore } from "../src/store";
+import { servesTestApp, testAppJson } from "./helpers/proven-test-app";
 import { scratchDirs } from "./helpers/scratch";
 
 /**
@@ -288,6 +290,35 @@ describe("PR-606: the prune walk", () => {
     store.close();
   });
 
+  test("review M1: a replay ending that aborts the session in the walk aborts it here, never 'no evidence'", async () => {
+    const b = new PruneStub();
+    b.replayAnswer = (opts) => ({
+      kind: "call",
+      methodIndex: 1,
+      verdict: {
+        ref: opts.methods[0]?.ref as TestMethodRef,
+        outcome: "error",
+        durationMs: 1,
+        failureMessage: "route missing",
+      },
+      fencedOp: { attemptId: "abort1", opSeq: 901 },
+      abortSession: "the server's identity disagrees",
+    });
+    const store = new ResultsStore(":memory:");
+    let msg = "";
+    try {
+      await session(b, { bcReachPrune: { mode: "shadow", doubleReplay: false } }, store);
+    } catch (e) {
+      msg = String(e);
+    }
+    expect(msg).toContain("ended the session");
+    // No covering call followed the replay.
+    expect(b.log.filter((l) => l.startsWith("many M"))).toEqual([]);
+    // Nothing for M0001 was recorded as a shadow row with "no evidence".
+    expect(store.listPruneShadow(1).some((r) => r.mutantId === "M0001")).toBe(false);
+    store.close();
+  });
+
   test("B1: a replay call whose lost answer cannot be reconciled stops the session before any covering call", async () => {
     const b = new PruneStub();
     b.replayAnswer = (opts) => ({
@@ -331,6 +362,95 @@ describe("PR-606: bc_prune_shadow store", () => {
     ]);
     expect(store.listPruneShadow(8)).toEqual([]);
     expect(() => store.recordPruneShadow({ ...r, mutantId: "M0002" })).toThrow();
+    // Review S3: the resume refusal and the lending filter read this.
+    expect(store.hasPruneShadow(7)).toBe(true);
+    expect(store.hasPruneShadow(8)).toBe(false);
+    store.close();
+  });
+});
+
+describe("PR-606: review S3, a prune run never carries into a run without it", () => {
+  async function twoRuns(firstExtra: Partial<SessionConfig>) {
+    const dirs = await makeProject();
+    // A proven test app, as a real bcdev gives one: resume refuses an unproven identity before the check under test.
+    await Bun.write(join(dirs.testDir, "app.json"), testAppJson());
+    const served = servesTestApp();
+    const store = new ResultsStore(":memory:");
+    const go = (extra: Partial<SessionConfig>) =>
+      runSession({
+        backend: Object.assign(new PruneStub(), {
+          fetchPublishedAppPackage: served.fetchPublishedAppPackage,
+          microsoftMode: served.microsoftMode,
+          installedVersions: served.installedVersions,
+        }),
+        store,
+        ...dirs,
+        selectorIds,
+        groupRuns: { requestCeilingMs: 420_000 },
+        ...extra,
+      });
+    await go(firstExtra);
+    // A finished run is not resumable; make it look interrupted (as pr303-reach-prune.test.ts does).
+    store.db.run("UPDATE runs SET finished_at = NULL WHERE id = 1");
+    return { store, second: () => go({ resume: "last" }) };
+  }
+
+  test("resuming a plan-mode run without the prune is refused by name", async () => {
+    const { store, second } = await twoRuns({
+      bcReachPrune: { mode: "plan", doubleReplay: false },
+    });
+    expect(store.hasPruneShadow(1)).toBe(true);
+    await expect(second()).rejects.toThrow("bc-reach-prune-resume");
+    store.close();
+  });
+
+  test("control: resuming an unpruned run is not refused for that reason", async () => {
+    const { store, second } = await twoRuns({});
+    expect(store.hasPruneShadow(1)).toBe(false);
+    let msg = "";
+    try {
+      await second();
+    } catch (e) {
+      msg = String(e);
+    }
+    expect(msg).not.toContain("bc-reach-prune-resume");
+    store.close();
+  });
+
+  test("history lends a survivor until the run has a prune row", () => {
+    const store = new ResultsStore(":memory:");
+    const runId = store.createRun({
+      testScope: [],
+      coverageMode: "procedure",
+      testAppHash: "T",
+      testAppProven: true,
+      testAppDeps: "D",
+      identityScheme: IDENTITY_SCHEME,
+      buildSymbols: [],
+      projectPath: "/p",
+      backend: "bcdev",
+      appVersion: "1.0.1.1",
+      carryHidden: { tuples: [], files: [] },
+    });
+    store.recordMutant(runId, {
+      mutantCode: "M0001",
+      astHash: "def456",
+      codeunitName: "Sample",
+      procedureName: "Post",
+      operatorName: "conditional-boundary",
+      operatorMajor: 1,
+      file: "Sample.Codeunit.al",
+      line: 12,
+      verdict: "survived",
+      durationMs: 40,
+      batchIndex: 0,
+    });
+    store.finishRun(runId, { batchCount: 1, baselineGreen: true });
+    const lent = () =>
+      store.priorSurvivorKeys("/p", "procedure", { hash: "T", deps: "D" }, [], [], []).keys.size;
+    expect(lent()).toBe(1);
+    store.recordPruneShadow({ runId, mutantId: "M0001", siteKey: "s", mode: "plan", payload: {} });
+    expect(lent()).toBe(0);
     store.close();
   });
 });

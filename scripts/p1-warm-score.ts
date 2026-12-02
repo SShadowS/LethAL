@@ -20,7 +20,17 @@ export interface ShadowRow {
   readonly mode: string;
   readonly payload: {
     readonly verdict: string;
+    readonly cause?: string | null;
     readonly killer: string | null;
+    readonly doubleReplay?: boolean;
+    readonly ifOnPlan?: {
+      readonly dropped: readonly string[];
+      readonly pairs: readonly {
+        readonly test: string;
+        readonly state: PairState;
+        readonly own: string;
+      }[];
+    } | null;
     readonly eligible?: boolean;
     readonly decision?: string;
     readonly dropped?: readonly string[];
@@ -47,7 +57,28 @@ export function score(rows: readonly ShadowRow[], pb?: readonly (readonly [strin
     throw new Error(
       `p1-warm-score: ${rows.length - shadow.length} row(s) are not shadow rows; score a shadow leg`,
     );
+  // Review S1 (a): "0 keys disagree" means nothing unless every key was replayed twice.
+  const single = shadow.filter((r) => r.payload.doubleReplay !== true);
+  if (single.length > 0)
+    throw new Error(
+      `p1-warm-score: ${single.length} row(s) ran without the double replay (LETHAL_BC_REACH_PRUNE_DOUBLE_REPLAY=1); legs A and A′ need it`,
+    );
   const eligible = shadow.filter((r) => r.payload.eligible === true);
+  // Review S2: on a deviated row, what the decision would have been had the layout held (reported, not gated).
+  const hidden = eligible.flatMap((r) => {
+    const p = r.payload.ifOnPlan;
+    if (p === undefined || p === null) return [];
+    const drops = p.pairs
+      .filter((x) => x.own === "reached" && x.state.kind === "not-reached")
+      .map((x) => `${r.siteKey} ${x.test} (false drop)`);
+    const kill =
+      KILLS.has(r.payload.verdict) &&
+      r.payload.killer !== null &&
+      p.dropped.includes(r.payload.killer)
+        ? [`${r.siteKey} ${r.payload.killer} (killed by a dropped test)`]
+        : [];
+    return [...drops, ...kill];
+  });
   const pairs = eligible.flatMap((r) => (r.payload.pairs ?? []).map((p) => ({ row: r, ...p })));
   if (pairs.length === 0) throw new Error("p1-warm-score: no eligible pair, so no denominator");
   const decided = pairs.filter((p) => p.state.kind !== "undecided");
@@ -102,11 +133,14 @@ export function score(rows: readonly ShadowRow[], pb?: readonly (readonly [strin
     c3DroppedKills: droppedKills.map((r) => `${r.siteKey} ${r.payload.killer}`),
     c4DisagreeingKeys: disagreeKeys.size,
     pb: pbOut ?? null,
+    hiddenIfOnPlan: hidden,
     pass:
       falseDrops.length === 0 &&
       share >= 0.8 &&
       droppedKills.length === 0 &&
-      kills.length === killsWithKiller.length,
+      kills.length === killsWithKiller.length &&
+      // Pre-commitment §4 P-b (review S1 b): any of the fixed pairs decided "not reached" fails.
+      (pbOut ?? []).every((p) => p.state !== "not-reached"),
   };
 }
 
@@ -120,7 +154,7 @@ export function compareLegs(a: readonly ShadowRow[], b: readonly ShadowRow[]) {
   const differ = both.filter((k) => {
     const x = A.get(k);
     const y = B.get(k);
-    return x?.verdict !== y?.verdict || x?.killer !== y?.killer;
+    return x?.verdict !== y?.verdict || x?.killer !== y?.killer || x?.cause !== y?.cause;
   });
   return {
     joined: both.length,
@@ -128,7 +162,7 @@ export function compareLegs(a: readonly ShadowRow[], b: readonly ShadowRow[]) {
     onlySecond: B.size - both.length,
     differ: differ.map(
       (k) =>
-        `${k}: ${A.get(k)?.verdict}/${A.get(k)?.killer} vs ${B.get(k)?.verdict}/${B.get(k)?.killer}`,
+        `${k}: ${A.get(k)?.verdict}/${A.get(k)?.killer}/${A.get(k)?.cause} vs ${B.get(k)?.verdict}/${B.get(k)?.killer}/${B.get(k)?.cause}`,
     ),
   };
 }
@@ -184,7 +218,9 @@ if (import.meta.main) {
               if (site === undefined || test === undefined) throw new Error(`--pb: bad line ${l}`);
               return [site, test] as const;
             });
-    if (pairs !== undefined && pairs.length === 0) throw new Error("--pb: the file lists no pair");
+    if (pairs === undefined)
+      throw new Error("--pb <pairs.tsv> is required (pre-commitment §4 P-b)");
+    if (pairs.length === 0) throw new Error("--pb: the file lists no pair");
     console.log(JSON.stringify(score(rows, pairs), null, 2));
   }
 }

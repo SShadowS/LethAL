@@ -4050,6 +4050,14 @@ async function* coveringRuns(args: {
   }
 }
 
+/** PR-606 (review M1): a warm replay ended in a way that aborts the session, as the same ending would in the walk. */
+export class ReplayAbortError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ReplayAbortError";
+  }
+}
+
 /** PR-606: one batch's reach-prune inputs (`pruneBatchOf`). */
 interface PruneBatch {
   readonly settings: BcReachPruneSettings;
@@ -4173,7 +4181,7 @@ function fencedReplayBackend(a: {
       if (out.result.kind === "call") {
         const { verdict, cause, abortSession, methodIndex } = out.result;
         const j = Math.min(Math.max(methodIndex, 1), opts.methods.length);
-        await classifyNonVerdictStep(
+        const decided = await classifyNonVerdictStep(
           {
             lostAck: out.lostAck,
             retried: out.retried,
@@ -4203,6 +4211,12 @@ function fencedReplayBackend(a: {
           },
         );
         a.safety.assertSafe(`the warm replay for ${a.m.mutantId}`);
+        // Review M1: an ending that aborts the session in the walk (an identity disagreement, a missing route) aborts
+        // it here too, never "no evidence".
+        if (abortSession !== undefined || decided?.transportError === true)
+          throw new ReplayAbortError(
+            `the reach prune's warm replay for ${a.m.mutantId} ended the session: ${abortSession ?? decided?.failureNote ?? verdict.failureMessage ?? "transport error"}`,
+          );
         return replayAnswerOf(out.result);
       }
       if (out.retried)
@@ -4256,7 +4270,7 @@ async function pruneReplay(a: {
       ms: monoNow() - started,
     };
   } catch (err) {
-    if (a.safety.isUnsafe) throw err;
+    if (a.safety.isUnsafe || err instanceof ReplayAbortError) throw err;
     return {
       warm: { kind: "none", why: `the replay failed: ${messageOf(err)}` },
       key: undefined,
@@ -8200,7 +8214,7 @@ async function scoreBatch(scope: BatchScope, input: ScoreBatchInput): Promise<Sc
           mutants: toExecute,
           coverageAttribution,
           artifactId: input.artifactId,
-          server: String(resourceKey),
+          server: resourceKey ?? "unknown",
           batchIndex: batchIdx,
         });
   const mutantLoopArgs = {
@@ -9932,6 +9946,13 @@ async function runSessionBody(
         }
       : undefined,
   );
+  // PR-606 (review S3): a run measured in the prune's planned calls never carries into a run without them (a prune run
+  // refuses any resume itself, in the CLI).
+  if (resolvedResume !== undefined && cfg.store.hasPruneShadow(resolvedResume.runId))
+    throw new BcReachPruneRefusedError(
+      "bc-reach-prune-resume",
+      `run ${resolvedResume.runId} ran under LETHAL_BC_REACH_PRUNE (planned calls), so its verdicts are not carried into this run; drop the resume flag`,
+    );
 
   const runId = cfg.store.createRun({
     ...(resumeInputs !== undefined ? { resumeInputs } : {}), // R886
@@ -17658,29 +17679,45 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
       }
     }
     // PR-606: the prune's record of this mutant's FINAL walk (a R1174 re-walk replaced the first above). Nothing here
-    // touches the verdict.
-    if (args.prune !== undefined && plan !== undefined)
-      args.store.recordPruneShadow({
-        runId: args.runId,
-        mutantId: m.mutantId,
-        siteKey: [m.file.replaceAll("\\", "/"), m.startLine, m.operatorName, m.startIndex, m.endIndex].join(
-          "|",
-        ),
-        mode: args.prune.settings.mode,
-        payload: pruneRowOf({
-          mode: args.prune.settings.mode,
-          mutant: shadowMutantOf(m, args.coverageAttribution.get(m.mutantId)),
-          cold: (t) => args.prune?.cold.get(t),
-          reachLines: args.prune.reachLines,
-          walk: rw.cur !== undefined ? 1 : 0,
-          verdict,
-          killer: killingTestRef !== undefined ? pruneTestKey(killingTestRef) : undefined,
-          methods: pruneMethods,
-          plan,
-          steps: pruneSteps,
-          replay: pruneWarm,
-        }),
-      });
+    // touches the verdict, and a failed write (review M2) is said, never thrown: the mutant is still recorded below.
+    if (args.prune !== undefined && plan !== undefined) {
+      const prune = args.prune;
+      try {
+        args.store.recordPruneShadow({
+          runId: args.runId,
+          mutantId: m.mutantId,
+          siteKey: [
+            m.file.replaceAll("\\", "/"),
+            m.startLine,
+            m.operatorName,
+            m.startIndex,
+            m.endIndex,
+          ].join("|"),
+          mode: prune.settings.mode,
+          payload: pruneRowOf({
+            mode: prune.settings.mode,
+            mutant: shadowMutantOf(m, args.coverageAttribution.get(m.mutantId)),
+            cold: (t) => prune.cold.get(t),
+            reachLines: prune.reachLines,
+            walk: rw.cur !== undefined ? 1 : 0,
+            verdict,
+            cause,
+            killer: killingTestRef !== undefined ? pruneTestKey(killingTestRef) : undefined,
+            doubleReplay: prune.settings.doubleReplay,
+            methods: pruneMethods,
+            plan,
+            steps: pruneSteps,
+            replay: pruneWarm,
+          }),
+        });
+      } catch (err) {
+        args.emit({
+          type: "warning",
+          code: "bc-reach-prune-record-failed",
+          message: `[lethal] bc-reach-prune-record-failed: ${m.mutantId}'s prune record was not written (${messageOf(err)}); its verdict is recorded as usual, and the P1-warm scorer will not see it (PR-606)`,
+        });
+      }
+    }
     if (rw.cur !== undefined && (verdict === "killed" || verdict === "timeout-killed")) {
       failureNote = appendNote(
         failureNote,

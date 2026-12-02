@@ -22,6 +22,7 @@ const row = (site: string, over: Partial<ShadowRow["payload"]> = {}): ShadowRow 
   payload: {
     verdict: "survived",
     killer: null,
+    doubleReplay: true,
     eligible: true,
     decision: "SUFFIX",
     dropped: ["1.B"],
@@ -34,6 +35,32 @@ const row = (site: string, over: Partial<ShadowRow["payload"]> = {}): ShadowRow 
 });
 
 describe("score", () => {
+  test("review S1 (a): a leg run without the double replay is refused", () => {
+    expect(() => score([row("a"), row("b", { doubleReplay: false })])).toThrow(
+      "without the double replay",
+    );
+  });
+  test("review S1 (b): a P-b pair decided not reached fails, even with no own reach", () => {
+    const s = score([row("a")], [["a", "1.B"]]);
+    expect(s.pb).toEqual([{ site: "a", test: "1.B", state: "not-reached", own: "not-reached" }]);
+    expect(s.pass).toBe(false);
+  });
+  test("review S2: a deviated row's on-plan false drop and dropped-test kill are reported", () => {
+    const s = score([
+      row("a", {
+        verdict: "killed",
+        killer: "1.B",
+        deviated: "x",
+        dropped: [],
+        pairs: [pair("1.A", "undecided"), pair("1.B", "undecided")],
+        ifOnPlan: {
+          dropped: ["1.B"],
+          pairs: [pair("1.A", "not-reached", "reached"), pair("1.B", "not-reached")],
+        },
+      }),
+    ]);
+    expect(s.hiddenIfOnPlan).toEqual(["a 1.A (false drop)", "a 1.B (killed by a dropped test)"]);
+  });
   test("a clean leg passes", () => {
     const s = score([row("a"), row("b")]);
     expect(s.pass).toBe(true);
@@ -96,7 +123,11 @@ describe("compareLegs", () => {
     );
     expect(c.joined).toBe(1);
     expect(c.onlyFirst).toBe(1);
-    expect(c.differ).toEqual(["a: survived/null vs killed/1.A"]);
+    expect(c.differ).toEqual(["a: survived/null/undefined vs killed/1.A/undefined"]);
+    // cause alone moves a key too (pre-commitment P-e)
+    expect(compareLegs([row("a", { cause: "x" })], [row("a", { cause: "y" })]).differ).toHaveLength(
+      1,
+    );
     expect(() => compareLegs([row("a")], [row("b")])).toThrow("share no site key");
   });
 });

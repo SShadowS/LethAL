@@ -5202,6 +5202,7 @@ export async function runFromCliWithAccept(
             },
       resume: parsed.resume !== undefined,
       hybrid: parsed.hybrid !== undefined,
+      lend: parsed.skipKnownSurvivors,
     });
   }
   // R674 (R18's warning, which R654 S3 deleted with the .NET al-runner's branch): a configured
