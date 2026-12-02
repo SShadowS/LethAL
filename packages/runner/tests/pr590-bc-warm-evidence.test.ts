@@ -38,7 +38,9 @@ describe("replaySequence", () => {
     stopGraceMs: 30_000,
   };
   let session = 100;
-  function fakeBackend(o: { fail?: string; failOutcome?: string; workDate?: string } = {}) {
+  function fakeBackend(
+    o: { fail?: string; failOutcome?: string; failEndedBy?: "complete"; workDate?: string } = {},
+  ) {
     const log: string[] = [];
     const backend: ReplayBackend = {
       activate: async (id) => {
@@ -56,7 +58,7 @@ describe("replaySequence", () => {
           return { kind: "call", why: "group-run-error: boom" };
         return {
           kind: "verdicts",
-          endedBy: hit ? "failure" : "complete",
+          endedBy: hit ? (o.failEndedBy ?? "failure") : "complete",
           testRunsBefore: 0,
           tests: r.methods.map((m) => ({
             key: `1.${m.ref.method}`,
@@ -104,15 +106,22 @@ describe("replaySequence", () => {
   });
 
   test("a failing test also ends the replay (review N3): no later call is sent", async () => {
-    const { backend, log } = fakeBackend({ fail: "B", failOutcome: "fail" });
-    const r = await replaySequence({
-      ...base,
-      backend,
-      store: new ResultsStore(":memory:"),
-      cache: new Map(),
-    });
-    expect(log).toEqual(["activate null", "call A,B ceiling 900000"]);
-    expect("none" in r.verdict).toBe(true);
+    // endedBy failure, and (the outcome clause alone) a call that ended complete with a non-pass in it
+    for (const failEndedBy of [undefined, "complete"] as const) {
+      const { backend, log } = fakeBackend({
+        fail: "B",
+        failOutcome: "error",
+        ...(failEndedBy !== undefined ? { failEndedBy } : {}),
+      });
+      const r = await replaySequence({
+        ...base,
+        backend,
+        store: new ResultsStore(":memory:"),
+        cache: new Map(),
+      });
+      expect(log).toEqual(["activate null", "call A,B ceiling 900000"]);
+      expect("none" in r.verdict).toBe(true);
+    }
   });
 
   test("no batch WorkDate, or a method keyed unlike its ref, is refused before any call", async () => {
