@@ -30,7 +30,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 Priority is deliberately not a column: the `order` field sets the ordering inside each section, and
 that ordering is the priority.
 
-**92 of 1266 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
+**93 of 1267 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
 
 ---
 
@@ -1311,6 +1311,7 @@ that ordering is the priority.
 - **R1301** · On bcdev a kill whose warm replay (or mutated reproduction) stops at the server's headroom cap before reaching the killer stays unconfirmed, and the mutant is scored error (warm-confirmation-incomplete): 7 of PR-551's 37 BC error / v3 survived rows, and 5 of edocs-b3's 9 errors on master. PR-538's alone re-run, which decides a batch-only failure, is not used for a capped replay · [R1301.md](docs/roadmap/R1301.md) · done (fb90783a0): PR-600, a capped warm replay or reproduction of a fail kill goes to PR-538's alone re-run…
 - **R1302** · VERIFY's timeout rerun (R1286) is refused when the timed-out test itself throws after bun kills its children: the test keeps running after its 5 s timeout, fails its next assertion, and bun prints that as an "Unhandled error between tests", which timeoutOnlyFiles reads as a separate failure · [R1302.md](docs/roadmap/R1302.md) · open
 - **R1303** · XML as a generated BC differential (family xml-dom, PR-607): 117 of 123 cells equal on BC 28.4 (bc1) and al-runner edge-39aee3ead; one wrong error filed (#10038: a U+0001 in element text is written without error, BC raises); three unmapped refusals; one error-text rendering difference · [R1303.md](docs/roadmap/R1303.md) · open — measured 2026-12-02 (PR-607, PR-608): 120 of 127 equal on bc1; two wrong errors filed…
+- **R1304** · Hashing, HMAC, Guid, RecordId and Variant as a generated BC differential (family hash-guid-recordid, PR-609): 121 of 125 cells equal on BC 28.4 (bc1) and al-runner edge-39aee3ead; two silent wrong answers filed (#10049 Guid Evaluate of the hex-group form, #10050 RecordId Evaluate by table number), one wrong error filed (#10051 Format of a JsonObject Variant in format 9), one refusal mapped (#8086) · [R1304.md](docs/roadmap/R1304.md) · open — measured 2026-12-02 (PR-609); trigger: #10049, #10050, #10051 or #8086 fixed, then re-run the family
 
 ---
 
