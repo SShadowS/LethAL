@@ -92,11 +92,22 @@ function devBase(c: Conn): string {
 
 export type SchemaUpdateMode = "forcesync" | "synchronize";
 
+/**
+ * R1295 (PR-623): a dev-endpoint publish's own bound. Before it, Bun's hidden ~360 s fetch cut was the only one, and
+ * every publish so far finished under it, so 600 s cuts none of them sooner. A cut publish keeps running server-side
+ * (R44), so a cut is never retried: `PublishOutcomeUnknownError` says what a read-back found instead.
+ */
+export const PUBLISH_CAP_MS = 600_000;
+
+/** A publish whose answer did not come within its cap (or whose connection failed): it may have landed, or may still. */
+export class PublishOutcomeUnknownError extends Error {}
+
 export async function publishBytes(
   c: Conn,
   fileName: string,
   bytes: Uint8Array,
   schemaMode: SchemaUpdateMode = "forcesync",
+  capMs = PUBLISH_CAP_MS,
 ): Promise<void> {
   const params = new URLSearchParams({
     tenant: "default",
@@ -106,14 +117,41 @@ export async function publishBytes(
   const form = new FormData();
   // Wire shape from bc-dev-mcp (measured on Cronus28 BC 28.4): one multipart part named after the file.
   form.append(fileName, new Blob([bytes]), fileName);
-  const res = await send(c)(`${devBase(c)}/dev/apps?${params}`, {
-    method: "POST",
-    headers: { authorization: c.authorization },
-    body: form,
-  });
-  if (!res.ok) {
-    const text = (await res.text()).slice(0, 2000);
+  let res: Response;
+  let text = "";
+  try {
+    // A caller's own signal lifts Bun's hidden cut (`bcFetch`), so this cap is the only bound, body read included.
+    res = await send(c)(`${devBase(c)}/dev/apps?${params}`, {
+      method: "POST",
+      headers: { authorization: c.authorization },
+      body: form,
+      signal: AbortSignal.timeout(capMs),
+    });
+    if (!res.ok) text = (await res.text()).slice(0, 2000);
+  } catch (err) {
+    throw new PublishOutcomeUnknownError(
+      `${c.server}: publishing ${fileName}: outcome unknown (${(err as Error).message}, cap ${capMs / 1000} s); ${await readBackAfterCut(c, bytes)}. The publish may still be running on the server (R44): read the app again before any retry, never retry blind.`,
+    );
+  }
+  if (!res.ok)
     throw new Error(`${c.server}: publishing ${fileName} failed (HTTP ${res.status}): ${text}`);
+}
+
+/** What the server holds for the app in `bytes`, after a cut publish: one read, its own failure named, never thrown. */
+async function readBackAfterCut(c: Conn, bytes: Uint8Array): Promise<string> {
+  let id: { publisher: string; name: string; version: string };
+  try {
+    id = readAppIdentity(Buffer.from(bytes));
+  } catch (err) {
+    return `no read-back (the sent package's identity is unreadable: ${(err as Error).message})`;
+  }
+  try {
+    const back = await residentPackage(c, id.publisher, id.name);
+    if (back === null) return `read back says: the server holds no ${id.name}`;
+    const same = sha256Of(back) === sha256Of(bytes);
+    return `read back says: the server holds ${id.name} ${readAppIdentity(back).version}, ${same ? "the bytes sent" : `not the bytes sent (${id.version} was sent)`}`;
+  } catch (err) {
+    return `the read-back failed too (${(err as Error).message})`;
   }
 }
 
