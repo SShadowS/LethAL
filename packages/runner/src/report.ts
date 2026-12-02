@@ -328,6 +328,7 @@ export type Caveat =
   | "stop-hung-sessions"
   | "stop-answer-400"
   | "resumed"
+  | "resume-baseline-drift"
   | "untargeted-triggers"
   | "attribution-unplaceable"
   | "platform-artifact-kills"
@@ -394,6 +395,29 @@ export interface BaselineWarmUpRecord {
   readonly stopped?: true;
   /** LethAL's own stop ended it on the server (R658's `stopState`), before the counted baseline began. */
   readonly stoppedByUs?: true;
+}
+
+/**
+ * PR-595 (R1298): a resumed run whose baseline graded a test differently from an earlier run whose verdicts this report
+ * carries, or could not compare. Folded from the `resume-baseline-drift` events, one per batch that drifted.
+ */
+export interface ResumeBaselineDrift {
+  /** Each flipped test per batch: its grade now and in every earlier run that graded it, newest first. */
+  readonly tests: readonly {
+    readonly batchIndex: number;
+    /** Qualified `Codeunit.Method`. */
+    readonly test: string;
+    readonly now: "green" | "not-green";
+    readonly earlier: readonly { readonly runId: number; readonly grade: "green" | "not-green" }[];
+  }[];
+  /** Mutant codes whose verdict may rest on the other grade, sorted. */
+  readonly mutants: readonly string[];
+  /** Tests that turned red whose earlier green coverage no run stored: their mutants are not in `mutants`. */
+  readonly coverageUnknown: readonly string[];
+  /** Earlier runs with no stored baseline for a batch's tree: compared as unknown, never as unchanged. */
+  readonly unknownRuns: readonly number[];
+  /** The resume chain reached a resumed run stored before PR-595, so the runs before it were not compared. */
+  readonly chainCut: boolean;
 }
 
 /**
@@ -619,6 +643,20 @@ export const CAVEAT_INTERPRETATIONS: Record<Caveat, Interpretation> = {
       "then and would be red now is not re-detected, which is the same exposure every run has " +
       "between its baseline and its last mutant.",
     basis: "R47",
+  },
+  "resume-baseline-drift": {
+    meaning:
+      "A resumed run's baseline graded at least one test differently (green against not green) from an " +
+      "earlier run whose verdicts this report carries. Its coverage counted for some rows and not for " +
+      "others, so those rows rest on two different baselines. `resumeBaselineDrift` names each test, its " +
+      "grade per run, and the mutants whose verdict may rest on the other grade.",
+    entailedNegative:
+      "A listed mutant's verdict is not comparable with another run's until the test is graded the same " +
+      "way in both: a calendar-dependent test that passed yesterday and fails today moves every mutant " +
+      "only it covers to `no-coverage`, and that move is the environment's, not the code's. Re-run the " +
+      "listed mutants in one session, or read them with this caveat. A test in `coverageUnknown` has " +
+      "mutants this list cannot name.",
+    basis: "R1298",
   },
   "untargeted-triggers": {
     meaning:
@@ -1377,10 +1415,13 @@ export const ERROR_CAUSE_INTERPRETATIONS: Record<MutantErrorCause, Interpretatio
   "warm-confirmation-incomplete": {
     meaning:
       "This mutant's killer failed or timed out at position k > 1 of its group call, and the " +
-      "confirmation replay of methods 1..k unmutated ended at the server's headroom cap before " +
-      "reaching method k (a replay is a slower re-run on wall clock, so the cap can fire on a " +
-      "prefix that fitted once). The kill could not be confirmed. No verdict. Re-run with " +
-      "`--resume`, or raise `--request-ceiling-ms` (R206).",
+      "confirmation replay of methods 1..k unmutated, or the mutated reproduction of the same " +
+      "prefix, ended at the server's headroom cap before reaching method k (a replay is a slower " +
+      "re-run on wall clock, so the cap can fire on a prefix that fitted once). For a failed " +
+      "killer, the killer was then run alone under the mutant (the row's `aloneRecheck` mark) and " +
+      "gave no confirmed, reproduced kill, and no later test killed the mutant (R1301). The kill " +
+      "could not be confirmed. No verdict. Re-run with `--resume`, " +
+      "or raise `--request-ceiling-ms` (R206).",
     entailedNegative:
       "Not a malformed answer and not a server fault: the cap is a clean, expected ending. Not a " +
       "kill: nothing established that the prefix passes unmutated.",
@@ -2428,6 +2469,12 @@ export interface SessionReport {
    * Not a baseline row; no verdict, caveat or count reads it. Present only when a warm-up ran.
    */
   readonly baselineWarmUps?: readonly BaselineWarmUpRecord[];
+  /**
+   * PR-595 (R1298): on a resume, the baseline tests graded differently from an earlier run whose verdicts this report
+   * carries, and the mutants that may rest on the other grade (caveat `resume-baseline-drift`); also any earlier run
+   * that could not be compared. Absent when the run was not resumed or every comparison matched.
+   */
+  readonly resumeBaselineDrift?: ResumeBaselineDrift;
   /**
    * PR-589 (R1293): the server1 suspend log's verdict on this run, from PR-584's warnings: `clean` (`run-suspend-log`:
    * the log vouches, and LethAL's clock saw no suspend) or `void` (`run-timings-void`: a suspend, an unvouched window,
@@ -4021,6 +4068,9 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
   if ((input.groupedCalls ?? 0) > 0) caveats.push("session-warm");
   // See CAVEAT_INTERPRETATIONS.resumed for what this caveat means to a reader.
   if (input.resumedFrom !== undefined) caveats.push("resumed");
+  // PR-595 (R1298): derived from the drift's FLIPS (the folded events), never from the warning code. An unknown
+  // comparison alone is said in the field and the console, not as this caveat.
+  if ((input.resumeBaselineDrift?.tests.length ?? 0) > 0) caveats.push("resume-baseline-drift");
   // PR-456: derived from the carried ROWS (`mutant-carried` with `acrossRestart`), never the warning code.
   if (input.carriedAcrossRestart !== undefined) caveats.push("resumed-across-restart");
   if (input.untargetedTriggerCount > 0) caveats.push("untargeted-triggers");
@@ -4403,6 +4453,9 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
     ...(input.baselineWarmUps !== undefined && input.baselineWarmUps.length > 0
       ? { baselineWarmUps: [...input.baselineWarmUps] }
       : {}),
+    ...(input.resumeBaselineDrift !== undefined
+      ? { resumeBaselineDrift: input.resumeBaselineDrift }
+      : {}),
     ...(suspendLog !== undefined ? { suspendLog } : {}),
     ...(testSymbolsUnverifiedFiles.length > 0
       ? { testSymbolsUnverifiedFiles: [...testSymbolsUnverifiedFiles] }
@@ -4736,6 +4789,21 @@ export function renderConsole(r: SessionReport): string {
     lines.push(
       `baseline warm-up: ${warmUps.length} throwaway run(s) of ${[...new Set(warmUps.map((w) => w.test))].join(", ")} before the baseline (not counted; ${notPass} did not pass; longest ${(Math.max(...warmUps.map((w) => w.durationMs)) / 1000).toFixed(1)} s). See baselineWarmUps.`,
     );
+  }
+  const drift = r.resumeBaselineDrift;
+  if (drift !== undefined) {
+    const parts: string[] = [];
+    if (drift.tests.length > 0)
+      parts.push(
+        `${new Set(drift.tests.map((t) => t.test)).size} test(s) graded differently from an earlier carried run (${drift.mutants.length} mutant(s) may rest on the other grade${drift.coverageUnknown.length > 0 ? `; ${drift.coverageUnknown.length} red test(s) with no stored green coverage, their mutants not listed` : ""})`,
+      );
+    if (drift.unknownRuns.length > 0)
+      parts.push(
+        `run(s) ${drift.unknownRuns.join(", ")} stored no baseline to compare (unknown, not unchanged)`,
+      );
+    if (drift.chainCut)
+      parts.push("the resume chain reaches a run stored before PR-595 (earlier runs not compared)");
+    lines.push(`resume baseline drift: ${parts.join("; ")}. See resumeBaselineDrift (R1298).`);
   }
   const testsLeftOut = (r.excludedTests ?? []).filter((t) => t.reason === "exclude-test");
   if (testsLeftOut.length > 0) {

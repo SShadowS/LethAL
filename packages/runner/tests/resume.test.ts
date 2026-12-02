@@ -6115,8 +6115,9 @@ describe("R514: a reused baseline's durations set today's budgets", () => {
     expect(slowBudgetsInOrder(await wallConfirm(false))).toEqual([8_000, 8_000, 8_000]);
   });
 
-  test("R963: where the in-run stop IS the budget (bcdev, v3 one-shot) the confirm's wall still raises it, as before", async () => {
-    expect(slowBudgetsInOrder(await wallConfirm(true))).toEqual([8_000, 1_240_000, 1_240_000]);
+  test("R963: where the in-run stop IS the budget (bcdev, v3 one-shot) the confirm's wall still raises it, as before; on a BC server only up to R1296's 420 s cap", async () => {
+    // 2 x the 620 s wall = 1,240 s, over BC's OData operation limit: this backend is a BC server, so it is capped.
+    expect(slowBudgetsInOrder(await wallConfirm(true))).toEqual([8_000, 420_000, 420_000]);
   });
 
   test("R515 H: a confirm faster than the baseline never lowers a budget below twice the baseline", async () => {

@@ -137,6 +137,7 @@ import {
   testAppReadFor,
 } from "./baseline-snapshot";
 import type { BaselineObservation, BaselineSnapshot, TestAppRead } from "./baseline-snapshot";
+import { assertUnderBcOperationLimit, bcBudgetCapMs } from "./bc-operation-limit";
 import { PublishFailedError } from "./bcdev-backend";
 import {
   MAX_ISOLATION_COMPILES,
@@ -378,6 +379,7 @@ import {
   withoutRefusedTests,
 } from "./resume";
 import type { CarriedVerdict, ResumeIndex, SessionFingerprintInput } from "./resume";
+import { type PriorBaseline, baselineGradeFlips, driftAffected } from "./resume-baseline-drift";
 import {
   type RestartBatchDecision,
   type RestartResume,
@@ -6108,7 +6110,15 @@ interface ScoreBatchInput {
     lineEvidence: ReadonlySet<TestMethodRef>,
     /** PR-456: a restart-mode resume's decision for this batch (carry its survivors, or why not). */
     restart?: RestartBatchDecision,
+    /** PR-595: on a resume, each earlier carried run's baseline for this batch's tree, newest first. */
+    priors?: ResumePriors,
   ) => CoveringPlan | undefined;
+}
+/** PR-595 (R1298): the earlier runs a resumed batch compares its baseline grades with. */
+interface ResumePriors {
+  readonly priors: readonly PriorBaseline[];
+  /** The chain reached a resumed run stored before PR-595: runs before it were not compared. */
+  readonly chainCut: boolean;
 }
 /** R514: the run and batch whose stored baseline (R192) a batch reused. */
 interface ReusedBaseline {
@@ -6180,6 +6190,31 @@ async function consultQuarantine(a: {
     });
   }
   return { resourceKey, quarantineStore };
+}
+
+/**
+ * R1296: on a BC server, refuse by name, before any call, a setting that keeps one call open past BC's OData operation
+ * limit: the request ceiling (a RunMany call), the per-mutant budget floor, and the baseline's timeout, each with the
+ * stop grace on top. A derived budget over the limit is capped per test instead (`budgetOf`).
+ */
+function assertBcCallLimits(
+  kind: BackendKind,
+  cfg: { readonly groupRuns?: SessionConfig["groupRuns"] },
+  minMutantBudgetMs: number,
+  baselineTimeoutMs: number | undefined,
+): void {
+  if (!isBcServer(kind)) return;
+  const ceilingMs = cfg.groupRuns?.requestCeilingMs ?? REQUEST_CEILING_MS;
+  assertUnderBcOperationLimit(`--request-ceiling-ms ${ceilingMs}`, ceilingMs + STOP_GRACE_MS);
+  assertUnderBcOperationLimit(
+    `--mutant-timeout-ms ${minMutantBudgetMs}`,
+    minMutantBudgetMs + STOP_GRACE_MS,
+  );
+  if (baselineTimeoutMs !== undefined)
+    assertUnderBcOperationLimit(
+      `--baseline-timeout-ms ${baselineTimeoutMs}`,
+      baselineTimeoutMs + STOP_GRACE_MS,
+    );
 }
 
 /** C02-04: R198's group-run settings, or `undefined` for the sequential loop. */
@@ -7722,7 +7757,35 @@ async function scoreBatch(scope: BatchScope, input: ScoreBatchInput): Promise<Sc
           isStopped: stoppedByUs,
         })
       : undefined;
-  const plan = input.select(baseline, lineEvidence, restartDecision);
+  // PR-595 (R1298): on a resume, every earlier carried run's baseline for this batch's tree (found by hash, as the
+  // restart decision above finds it), so `select` can name a test whose grade changed between them and this run.
+  const resumedRunId = input.snapshot?.resumedRunId;
+  let priors: ResumePriors | undefined;
+  if (resumedRunId !== undefined) {
+    const chain = store.resumeChain(resumedRunId);
+    const key = snapshotKey;
+    const compared: PriorBaseline[] = [];
+    for (const r of chain.runs) {
+      const stored =
+        key === undefined || key.testAppHash === undefined
+          ? undefined
+          : store.priorRestartSnapshot(r, key.batchHash, key.testAppHash)?.baseline;
+      // Review 2: a run with no stored baseline that never scored this batch carries none of its verdicts, so it
+      // is not compared here (not "unknown"); one that scored the batch and stored nothing is unknown.
+      if (stored === undefined && !store.scoredInBatch(r, batchIdx)) continue;
+      compared.push({
+        runId: r,
+        // Review 4: the same R-236c rewrite this session's reused rows get, so a refused TestPage test stored as a
+        // pass is not a flip.
+        baseline: stored?.map((b) => {
+          const refused = testPageRefusedVerdict(scope, b.ref);
+          return refused !== undefined ? { ref: b.ref, verdict: refused } : b;
+        }),
+      });
+    }
+    priors = { priors: compared, chainCut: !chain.complete };
+  }
+  const plan = input.select(baseline, lineEvidence, restartDecision, priors);
   if (plan === undefined) return "nothing-to-run";
   const {
     mutants: toExecute,
@@ -8521,6 +8584,13 @@ async function runSessionBody(
   const carrySkip = readCarrySkip(process.env);
   reachTrace?.start();
   const caps = cfg.backend.capabilities();
+  // R1296: refused by name before any BC call (status, preflight and lease reads included).
+  assertBcCallLimits(
+    caps.kind,
+    cfg,
+    cfg.mutantTimeoutMs ?? MIN_MUTANT_BUDGET_MS,
+    cfg.baselineTimeoutMs ?? BASELINE_TIMEOUT_DEFAULT,
+  );
   // PR-472: refused by name before any run on a backend that never re-walks.
   if (cfg.killLedger === false && !isBcdev(caps.kind))
     throw new KillLedgerFlagBackendError(caps.kind);
@@ -9882,6 +9952,8 @@ async function runSessionBody(
         carryRule: { recorded: resolvedResume.recorded, current: carryCurrent },
       },
     };
+    // PR-595 (R1298): the link a later resume walks to compare baseline grades across every carried run.
+    cfg.store.setResumedFrom(runId, resolvedResume.runId);
   }
   // R298: objects declared inside, or after, a #if object wrapper, by the line map's own rule.
   // Passed to BOTH `coverageFilter` calls so no coverage mode and no fallback scores their mutants.
@@ -11343,10 +11415,84 @@ async function runSessionBody(
         baseline: readonly BaselineRow[],
         lineEvidence: ReadonlySet<TestMethodRef>,
         restartDecision?: RestartBatchDecision,
+        priors?: ResumePriors,
       ): CoveringPlan | undefined => {
         const greenTests = baseline.filter((b) => b.verdict.outcome === "pass");
         if (greenTests.length < baseline.length) baselineGreenOverall = false;
+        // PR-595 (R1298): a resumed batch names any test whose baseline grade differs from an earlier carried run's,
+        // and the mutants whose verdict may rest on the other grade. `covering`: this batch's covering sets.
+        const reportDrift = (covering: ReadonlyMap<string, readonly TestMethodRef[]>): void => {
+          if (priors === undefined) return;
+          const { flips, unknownRuns } = baselineGradeFlips(baseline, priors.priors);
+          if (flips.length === 0 && unknownRuns.length === 0 && !priors.chainCut) return;
+          const { mutants, coverageUnknown } = driftAffected({
+            flips,
+            priors: priors.priors,
+            coverageNone: caps.coverage === "none",
+            execute: execute.map((m) => m.mutantId),
+            covering,
+            // Review 3: the earlier run's own split over its WHOLE baseline (its green tests as covering, its red
+            // ones as the non-green index), so the fallbacks and the line rule decide as they did when it scored.
+            splitOf: (earlier) => {
+              const green = earlier.filter((b) => b.verdict.outcome === "pass");
+              const rowsOf = (rows: typeof earlier) =>
+                rows.map((b) => ({
+                  ref: b.ref,
+                  ...(b.verdict.coverage !== undefined ? { coverage: b.verdict.coverage } : {}),
+                }));
+              return coverageFilter(
+                execute,
+                buildCoverageIndex(rowsOf(green), { lines: true, lineTrusted: () => true }),
+                green.map((b) => b.ref),
+                buildCoverageIndex(
+                  rowsOf(
+                    earlier.filter(
+                      (b) =>
+                        didNotPassAtBaseline(b.verdict.outcome) &&
+                        b.verdict.runnerRow !== "runner-refused",
+                    ),
+                  ),
+                ),
+                isHubCoverageMode(caps.coverage),
+                batchRefused,
+                () => {},
+              ).covered;
+            },
+            nameOf: qualifiedTestName,
+          });
+          const tests = flips.map((f) => ({
+            test: qualifiedTestName(f.ref),
+            now: f.now,
+            earlier: f.earlier,
+          }));
+          emit({
+            type: "resume-baseline-drift",
+            batchIndex: batchIdx,
+            tests,
+            mutants: [...mutants],
+            coverageUnknown: [...coverageUnknown],
+            unknownRuns: [...unknownRuns],
+            chainCut: priors.chainCut,
+          });
+          // Review 1/2: only a flip is a warning. An unknown or cut comparison is said in the event, the report
+          // field and the console line, once, not as a warning per batch.
+          if (tests.length === 0) return;
+          const shown = tests
+            .slice(0, 5)
+            .map(
+              (t) =>
+                `${t.test} now ${t.now}, ${t.earlier.map((e) => `run ${e.runId} ${e.grade}`).join(", ")}`,
+            )
+            .join("; ");
+          emit({
+            type: "warning",
+            code: "resume-baseline-drift",
+            message: `[lethal] resume-baseline-drift: batch ${batchIdx}: ${tests.length} baseline test(s) graded differently from an earlier run whose verdicts this report carries (${shown}${tests.length > 5 ? "; ..." : ""}): ${mutants.length} mutant(s) may rest on the other grade${coverageUnknown.length > 0 ? `, and ${coverageUnknown.length} red test(s) have no stored green coverage, so their mutants are not listed` : ""}. See resumeBaselineDrift (R1298).`,
+          });
+        };
         if (greenTests.length === 0) {
+          // Review 5: an all-red batch still names its flips (no test covers anything now).
+          reportDrift(new Map());
           const note = noGreenBaselineNote(baseline, cfg.backend.baselineNote?.());
           for (const m of execute) {
             record(cfg.store, runId, m, "error", outcomes, batchIdx, emit, undefined, note);
@@ -11567,6 +11713,7 @@ async function runSessionBody(
             unplaceableMutants: [...split.unplaceable].sort(),
           });
         }
+        reportDrift(perMutantTests);
         // A mutant uncovered by any GREEN test but covered by a non-passing
         // baseline test is `error` (score-excluded) with a named note — never a
         // silent `no-coverage` false-negative (a real test DOES cover it; it just
@@ -12690,6 +12837,13 @@ async function runNamedMutantsBody(
     );
   }
   const { backend, store, runId, installed } = cfg;
+  // R1296: before any call. The baseline timeout counts: unmutated reruns and R516's confirms are sent with it.
+  assertBcCallLimits(
+    backend.capabilities().kind,
+    cfg,
+    cfg.mutantTimeoutMs ?? MIN_MUTANT_BUDGET_MS,
+    cfg.baselineTimeoutMs ?? BASELINE_TIMEOUT_DEFAULT,
+  );
   // Everything up to `status()` reads only the store, local files and the request.
   // Review r1 fix 1: rows written under a finished run, or under the source run, would be read
   // back by `priorSurvivorKeys` as history, and those survivors would be skipped next session.
@@ -14609,6 +14763,13 @@ function stopText(stopMs: number, budgetMs: number, setFrom: string): string {
 }
 
 /**
+ * PR-600 (R1301): appended to a capped confirmation's note when its killer was sent to PR-538's alone re-run and the
+ * mutant still ended with no kill. It is the mutant's note only when that is so.
+ */
+export const CAPPED_ALONE_NOTE =
+  "the killer was then run alone under the mutant (PR-538's path) and gave no confirmed, reproduced kill there, and no later covering test killed the mutant, so the batched kill stays unconfirmed: not a survivor (R1301)";
+
+/**
  * PR-55 (R1067): what a kill measured ALONE under the mutant says when the same test also fails
  * (or hangs) alone with no mutant. The cause stays `unstable`.
  */
@@ -14690,6 +14851,8 @@ type WarmDecision =
       readonly transportError: boolean;
       /** PR-565: the ending says nothing about whether the killer fails unmutated; the replay cache does not record it. */
       readonly undecided?: true;
+      /** PR-600 (R1301): the replay stopped at the server's headroom cap before reaching the killer. */
+      readonly capped?: true;
     };
 
 /**
@@ -14767,7 +14930,7 @@ async function confirmWarmLive(p: {
   const error = (
     cause: MutantErrorCause,
     failureNote: string,
-    extra?: { permissionRefusedTest?: string; transportError?: boolean },
+    extra?: { permissionRefusedTest?: string; transportError?: boolean; capped?: true },
   ): Extract<WarmDecision, { kind: "error" }> => ({
     kind: "error",
     cause,
@@ -14776,6 +14939,7 @@ async function confirmWarmLive(p: {
       ? { permissionRefusedTest: extra.permissionRefusedTest }
       : {}),
     transportError: extra?.transportError === true,
+    ...(extra?.capped === true ? { capped: true } : {}),
   });
   // PR-565 (PR-552 amendments 3 and 4): an ending that says nothing about whether the killer fails unmutated (the replay
   // never reached it, answered without a verdict, or was load-bound at it). The cache does not record it. Only these
@@ -14952,6 +15116,7 @@ async function confirmWarmLive(p: {
     return undecidedError(
       "warm-confirmation-incomplete",
       `warm-confirmation-incomplete ${what}: the replay ran ${ranCount} of ${k} method(s) and stopped at the server's headroom cap before reaching ${killer.method}; a replay is a slower re-run on wall clock, so the cap can fire on a prefix that fitted once. The kill is unconfirmed (R206)`,
+      { capped: true },
     );
   }
   // endedBy === "complete": the transport guarantees ranCount === methods.length and every
@@ -15004,6 +15169,8 @@ interface KillErrorDecision {
   readonly cause: MutantErrorCause | undefined;
   readonly failureNote: string;
   readonly transportError: boolean;
+  /** PR-600 (R1301): the reproduction stopped at the server's headroom cap before reaching the killer. */
+  readonly capped?: true;
 }
 
 type ReproDecision =
@@ -15202,10 +15369,13 @@ async function reproduceKill(p: Parameters<typeof confirmWarm>[0]): Promise<Repr
     }
   }
   if (endedBy === "cap") {
-    return error(
-      "warm-confirmation-incomplete",
-      `warm-confirmation-incomplete ${what}: the replay stopped at the server's cap after ${ranCount} of ${k} method(s), before reaching ${killer.method}; the kill is unconfirmed (R577)`,
-    );
+    return {
+      ...error(
+        "warm-confirmation-incomplete",
+        `warm-confirmation-incomplete ${what}: the replay stopped at the server's cap after ${ranCount} of ${k} method(s), before reaching ${killer.method}; the kill is unconfirmed (R577)`,
+      ),
+      capped: true,
+    };
   }
   if (
     endedBy === "complete" &&
@@ -15676,6 +15846,10 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
   // raises a fast tier's budgets. It only ever raises a budget (`budgetOf` takes the max with the
   // baseline's duration); every kill is still judged against the budget its run was SENT.
   const measuredToday = new Map<string, { readonly ms: number; readonly byMutant: string }>();
+  const bcCapMs = isBcServer(args.backend.capabilities().kind)
+    ? bcBudgetCapMs(STOP_GRACE_MS)
+    : undefined;
+  const cappedTests = new Set<string>();
   const budgetOf = (ref: TestMethodRef): TestBudget => {
     const key = testKeyOf(ref);
     const baseline = args.baselineDuration.get(key) ?? args.fallbackTimeoutMs;
@@ -15687,7 +15861,18 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
         : today !== undefined && today.ms > baseline
           ? { kind: "confirm", confirmOf: today.byMutant, durationMs }
           : { kind: "baseline", durationMs };
-    return { ms: Math.max(2 * durationMs, args.minMutantBudgetMs), source };
+    const ms = Math.max(2 * durationMs, args.minMutantBudgetMs);
+    // R1296: on a BC server no call may outlive the OData operation limit; a longer budget is cut to fit, once said.
+    if (bcCapMs === undefined || ms <= bcCapMs) return { ms, source };
+    if (!cappedTests.has(key)) {
+      cappedTests.add(key);
+      args.emit({
+        type: "warning",
+        code: "bc-budget-capped",
+        message: `[lethal] bc-budget-capped: ${ref.codeunitName}.${ref.method}'s budget ${ms} ms (from ${durationMs} ms) is capped at ${bcCapMs} ms, so its call with the ${STOP_GRACE_MS} ms stop grace ends inside BC's OData operation limit (R1296). While the test itself takes more than half the cap, a mutant that runs it past ${bcCapMs} ms is timeout-unconfirmed (an error, not a kill: R516's 2x rule). Said once per test in each batch.`,
+      });
+    }
+    return { ms: bcCapMs, source };
   };
   const noteMeasured = (ref: TestMethodRef, ms: number, byMutant: string) => {
     // R516 I1: only where the in-run stop IS the budget. On al-runner `--server` a larger budget
@@ -16271,6 +16456,32 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
           if (r.transportError) transportErrorRef = ref;
           return false;
         };
+        // PR-600 (R1301): a warm kill whose replay or reproduction stopped at the server's headroom cap confirmed
+        // nothing either way. Its killer goes to PR-538's alone re-run next, where the position-1 path decides it
+        // (a cold, unmutated alone confirm, then an alone reproduction). The capped ending is held like R577's
+        // `kill-not-reproduced`: if no test kills the mutant after it, the mutant is that error, never `survived`.
+        // `true`: the covering loop goes on. Fail kills only: the op stopped at the failure, as PR-538 relies on.
+        // After a capped reproduction the mutant is still active and no pair is pending, so the drop and the
+        // re-activation cost one spare activate there; kept on purpose, so both paths share one helper.
+        const queueCappedAlone = (d: {
+          readonly capped?: true;
+          readonly cause: MutantErrorCause | undefined;
+          readonly failureNote: string;
+        }): boolean => {
+          if (d.capped !== true || replaying || aloneRechecked.includes(qualifiedTestName(ref)))
+            return false;
+          aloneQueue.push(ref);
+          aloneRechecked.push(qualifiedTestName(ref));
+          args.backend.dropPendingPair?.(m.mutantId);
+          needsReactivate = true;
+          notReproduced ??= {
+            kind: "error",
+            cause: d.cause,
+            failureNote: `${d.failureNote}; ${CAPPED_ALONE_NOTE}`,
+            transportError: false,
+          };
+          return true;
+        };
         // R639: v3's refusal that follows a timeout in the same call is a cascade of that stop. The
         // next covering test's row is one it would get were it first in the order, so the loop goes
         // on; the refusal stays pending and ends the mutant as an error if nothing else decides it.
@@ -16452,7 +16663,7 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
           if (warm.kind === "confirmed") {
             const repro = await reproduce();
             if (repro?.kind === "error") {
-              if (notKilled(repro)) continue;
+              if (queueCappedAlone(repro) || notKilled(repro)) continue;
               break;
             }
             reproduction = repro?.reproduction;
@@ -16478,6 +16689,8 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
             aloneRechecked.push(qualifiedTestName(ref));
             args.backend.dropPendingPair?.(m.mutantId);
             needsReactivate = true;
+            continue;
+          } else if (queueCappedAlone(warm)) {
             continue;
           } else {
             verdict = "error";

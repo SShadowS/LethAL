@@ -538,27 +538,32 @@ describe("PR-256 rule 7: the key, the fact, the fingerprint, the lending build",
       );
   });
 
-  // The pin was "no shipped record carries the fact yet". The first that does is edge-e5176a9fd (gated row f8185a042,
-  // 2026-11-24), so the flag is now ALLOWED on that build: a real change of what a run may do. The pin is therefore
-  // the exact set of shipped records that allow it. A new record reading `matches` fails here until it is named, so
-  // every build that allows the flag is added on purpose (fix-stopgroups-pin; that row's [skip ci] push ran no unit test).
-  // PR-542: main-652f16918 (gated 2026-11-30, `current` after e5176a9fd) reads `matches` too, so it allows the flag as
-  // e5176a9fd did: no new capability, the same one on the next build (pre-commitment 419604814).
-  // PR-571: edge-a71594324 (gated 2026-12-01 at 024c71291, `current` after main-652f16918) reads `matches` too: again
-  // the same capability on the next build. Its ledger row was refused (R1208) until this list names it.
-  test("exactly the named shipped gate records allow the flag (`stop-groups` reads `matches`), and only `matches` allows it", () => {
-    expect(gatedBuilds().length).toBeGreaterThan(0);
+  // PR-594 (owner's design rule, 2026-12-02): the pin is the RULE, not a list of builds. A build may use the flag
+  // exactly when its own gate record reads `stop-groups: matches`; the record is the deliberate step, since the
+  // update gate writes it only after leg C measured the fact. The list this replaced (fix-stopgroups-pin, PR-542,
+  // PR-571) was a weaker second copy of the records, and it refused every new edge's ledger row (R1208).
+  test("a shipped gate record allows the flag exactly when it reads `matches`", () => {
+    const builds = gatedBuilds();
+    const reads = (g: (typeof builds)[number]) => g.batchFacts?.["stop-groups"];
+    // Both directions are populated by the shipped records, so neither can pass empty-vs-empty.
+    expect(builds.filter((g) => reads(g) === "matches").length).toBeGreaterThan(0);
     expect(
-      gatedBuilds()
-        .filter((g) => stopGroupsFor(g))
-        .map((g) => g.version),
-    ).toEqual([
-      "al-runner 3.0.0-alpha.16+edge.20261130 (a71594324)",
-      "al-runner 3.0.0-alpha.15+edge.20261124 (e5176a9fd)",
-      "al-runner 3.0.0-alpha.16+main.20261130 (652f16918)",
-    ]);
+      builds.filter((g) => reads(g) !== undefined && reads(g) !== "matches").length,
+    ).toBeGreaterThan(0);
+    expect(builds.filter((g) => reads(g) === undefined).length).toBeGreaterThan(0);
+    for (const g of builds)
+      expect([g.id, stopGroupsFor(g)]).toEqual([g.id, reads(g) === "matches"]);
+  });
+
+  test("no gate record, or one without the fact: the flag is not allowed", () => {
     expect(stopGroupsFor(undefined)).toBe(false);
-    expect(stopGroupsFor({ batchFacts: { "stop-groups": "diverged" } })).toBe(false);
+    expect(stopGroupsFor({})).toBe(false);
+    expect(stopGroupsFor({ batchFacts: {} })).toBe(false);
+  });
+
+  test("a gate record that reads anything but `matches`: the flag is not allowed", () => {
+    for (const v of ["diverged", "gone", "", "Matches", "matches "])
+      expect([v, stopGroupsFor({ batchFacts: { "stop-groups": v } })]).toEqual([v, false]);
     expect(stopGroupsFor({ batchFacts: { "stop-groups": "matches" } })).toBe(true);
   });
 

@@ -30,7 +30,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 Priority is deliberately not a column: the `order` field sets the ordering inside each section, and
 that ordering is the priority.
 
-**86 of 1257 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
+**91 of 1264 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
 
 ---
 
@@ -658,6 +658,7 @@ that ordering is the priority.
 - **R1235** · bcdev has no CI-faithful test order: neither the default (R197's kill ledger) nor --no-kill-ledger (fewest covered members first, then name) runs a mutant's covering tests in the test codeunit's own declared order, which is the order a project's CI runs · [R1235.md](docs/roadmap/R1235.md) · open, filed 2026-11-27 (coord PR-472): build when a user asks for CI-faithful order. Client mode…
 - **R1252** · A dry run refuses --selector-id/--control-id/--table-id, yet still checks the DEFAULT ids against the target's idRanges, so a target whose range excludes 79197-79199 cannot be previewed at all · [R1252.md](docs/roadmap/R1252.md) · done (7ef90717c)
 - **R1253** · `lethal run --resume` silently truncates an existing --progress-out file: the earlier segment's whole event history is lost without a word · [R1253.md](docs/roadmap/R1253.md) · done (0f635956f) — a refusal by name (ProgressOutResumeError, progress-out-would-truncate) before anything…
+- **R1299** · The withheld-kill recheck can run out of its time budget (alRunnerV3.recheckBudgetSeconds, 3,600 s) under load, and the mutants it never reached stay errors under the note "the recheck scored no row (not reached, or not found once)". The budget is not named, so a verdict depends on host load: c8 lost 36 kills that c7 recovered · [R1299.md](docs/roadmap/R1299.md) · open: the shortfall is named per row, warned and caveated (a0100d185, PR-596); scaling the budget with the…
 
 ## Backends and tooling
 
@@ -1302,6 +1303,12 @@ that ordering is the priority.
 - **R1292** · A cold BC server makes the first test of a bcdev baseline pay the first-touch load (DO: 47 s against 1.9 s warm), which can push it over the 120 s baseline cap: proposal, an opt-in throwaway warm-up call before each bcdev baseline (not counted, logged) · [R1292.md](docs/roadmap/R1292.md) · done (e62becc17)
 - **R1293** · Two more timed judgments must read the server1 suspend log: bench-record's run comparisons, and the tier-slowdown monitor (a test spanning a suspend inflates its duration and could trigger an acting-mode stop) · [R1293.md](docs/roadmap/R1293.md) · done (5ad24d937)
 - **R1294** · v3 split-queue lanes idle 23% of lane time on PR-151's one-window look-ahead bound, behind table field-trigger units merged into one procedure scope; an opt-in LETHAL_V3_LOOKAHEAD knob and a scoped DO A/B decide whether to widen it · [R1294.md](docs/roadmap/R1294.md) · open
+- **R1295** · Bun's fetch cuts any request with no answer at about 360 s ("TimeoutError: The operation timed out."): bcFetch now lifts it for a caller with its own signal (PR-590); the dev-endpoint publish (publishBytes) still has it as its only bound · [R1295.md](docs/roadmap/R1295.md) · open
+- **R1296** · A RunMany or RunMutant call cut before it answers (by the client, by BC's 8-minute OData limit, or by a proxy) kills the BC session mid-method: phase 3 never runs and the tier is stranded. Today's 300 s default ceiling stays under every known limit, but nothing enforces that · [R1296.md](docs/roadmap/R1296.md) · done (043835ea7)
+- **R1297** · VERIFY's 180 s file watchdog fails clean heads at high load: orchestrator.test.ts (68 s alone) was killed at load average 145. R1286's alone-rerun covers per-test timeouts only, so a run whose only failures are watchdog kills (or kills plus timeouts) should rerun those files alone too · [R1297.md](docs/roadmap/R1297.md) · open
+- **R1298** · A resumed run can grade a baseline test differently from the runs whose verdicts it carries (c8: a calendar-dependent DO test went red after midnight), silently moving every mutant only that test covered; compare grades on resume, name the flip, and caveat the affected mutants · [R1298.md](docs/roadmap/R1298.md) · open: the always-on half is done (56a19ed37, PR-595). Owner ruling 2026-12-02…
+- **R1300** · On bcdev a kill's confirmation (the unmutated warm replay of its prefix, then the mutated reproduction) takes 47% of the mutant phase on E-Docs half B, but a mutant's durationMs and the progress line's median count only its covering calls. The median read 53 s while each covered mutant cost 167 s of wall time, so the pace looked like a stall. The unmutated replay of one prefix is also repeated for every kill at that position · [R1300.md](docs/roadmap/R1300.md) · open
+- **R1301** · On bcdev a kill whose warm replay (or mutated reproduction) stops at the server's headroom cap before reaching the killer stays unconfirmed, and the mutant is scored error (warm-confirmation-incomplete): 7 of PR-551's 37 BC error / v3 survived rows, and 5 of edocs-b3's 9 errors on master. PR-538's alone re-run, which decides a batch-only failure, is not used for a capped replay · [R1301.md](docs/roadmap/R1301.md) · done (fb90783a0): PR-600, a capped warm replay or reproduction of a fail kill goes to PR-538's alone re-run…
 
 ---
 
