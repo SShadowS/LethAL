@@ -22,6 +22,7 @@ import {
   FORMAT_EVALUATE,
   FORMAT_REGION,
   type Family,
+  XML_DOM,
   GET_URL,
   INTERFACES_COLLECTIONS,
   IO_STREAMS,
@@ -3360,7 +3361,7 @@ describe("PR-524: the events-binding family", () => {
 
   // Red: insert the family before report-items, or drop it from FAMILIES.
   test("last of FAMILIES (place 35, BC-check number 36): its BC-check id", () => {
-    expect(Object.keys(FAMILIES).at(-8)).toBe("events-binding");
+    expect(Object.keys(FAMILIES).at(-9)).toBe("events-binding");
     expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(34);
     expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051036");
   });
@@ -3665,7 +3666,7 @@ describe("PR-524: the interfaces-collections family", () => {
 
   // Red: insert the family before events-binding, or drop it from FAMILIES.
   test("last of FAMILIES (place 36, BC-check number 37): its BC-check id", () => {
-    expect(Object.keys(FAMILIES).at(-7)).toBe("interfaces-collections");
+    expect(Object.keys(FAMILIES).at(-8)).toBe("interfaces-collections");
     expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(35);
     expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051037");
   });
@@ -3818,7 +3819,7 @@ describe("PR-526: the transactions family", () => {
 
   // Red: insert the family before interfaces-collections, or drop it from FAMILIES.
   test("last of FAMILIES (place 38, BC-check number 38): its BC-check id", () => {
-    expect(Object.keys(FAMILIES).at(-6)).toBe("transactions");
+    expect(Object.keys(FAMILIES).at(-7)).toBe("transactions");
     expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(36);
     expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051038");
   });
@@ -4396,7 +4397,7 @@ describe("PR-527: the record-ops family", () => {
 
   // Red: insert the family before transactions, or drop it from FAMILIES.
   test("place 38 of FAMILIES (BC-check number 39): its BC-check id", () => {
-    expect(Object.keys(FAMILIES).at(-5)).toBe("record-ops");
+    expect(Object.keys(FAMILIES).at(-6)).toBe("record-ops");
     expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(37);
     expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051039");
   });
@@ -4829,7 +4830,7 @@ describe("PR-529: the value-semantics family", () => {
 
   // Red: insert the family before record-ops, or drop it from FAMILIES.
   test("last of FAMILIES (place 39, BC-check number 40): its BC-check id", () => {
-    expect(Object.keys(FAMILIES).at(-4)).toBe("value-semantics");
+    expect(Object.keys(FAMILIES).at(-5)).toBe("value-semantics");
     expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(38);
     expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051040");
   });
@@ -5650,7 +5651,7 @@ describe("PR-530: the test-framework family", () => {
 
   // Red: insert the family before value-semantics, or drop it from FAMILIES.
   test("last of FAMILIES (place 40, BC-check number 41): its BC-check id", () => {
-    expect(Object.keys(FAMILIES).at(-3)).toBe("test-framework");
+    expect(Object.keys(FAMILIES).at(-4)).toBe("test-framework");
     expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(39);
     expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051041");
   });
@@ -6546,6 +6547,8 @@ describe("PR-531: pathCells", () => {
       "c6-refusals": [0, "4f53cda18c2b"],
       // PR-548: the three Codeunit.Run cells (Count.CountInRun, CountInRunTwo, CountInRunNone)
       "followups-1130": [3, "251e3c94506e"],
+      // PR-607: no path cell (the empty list's hash)
+      "xml-dom": [0, "4f53cda18c2b"],
     });
   });
 
@@ -7167,8 +7170,8 @@ describe("PR-548: the followups-1130 family", () => {
     );
 
   // Red: insert the family before c6-refusals, or drop it from FAMILIES.
-  test("last of FAMILIES (place 42, BC-check number 43): its BC-check id", () => {
-    expect(Object.keys(FAMILIES).at(-1)).toBe("followups-1130");
+  // PR-607: no longer last (xml-dom follows it); its place and id are unchanged
+  test("place 42 of FAMILIES (BC-check number 43): its BC-check id", () => {
     expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(41);
     expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051043");
   });
@@ -7511,5 +7514,76 @@ describe("PR-548: the followups-1130 family", () => {
     expect(readFileSync(join(import.meta.dir, "refusal-family.ts"), "utf8")).toContain(
       "CountApprox may legitimately differ from Count by design on BC",
     );
+  });
+});
+
+describe("PR-607: the xml-dom family", () => {
+  const f = XML_DOM;
+  const CELLS = 123;
+  const name = (c: Cell): string => `${c.type}.${c.method}`;
+  const al = (): string => emitApp(f)["src/Cells.al"] ?? "";
+  const byGroup = (g: string): number => f.cells.filter((c) => c.type === g).length;
+
+  // Red: insert the family before followups-1130, or drop it from FAMILIES.
+  test("last of FAMILIES (place 43, BC-check number 44): its BC-check id", () => {
+    expect(Object.keys(FAMILIES).at(-1)).toBe("xml-dom");
+    expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(42);
+    expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051044");
+  });
+
+  // Red: drop a cell, reuse a type/method pair, or move the helper off the id right after the last cell.
+  test("123 cells with distinct names in 8 groups, 1 helper right after them, 1 table and 4 XmlPorts", () => {
+    expect(new Set(f.cells.map(name)).size).toBe(CELLS);
+    check523Ids(f, CELLS, 1);
+    expect(al()).toContain(`codeunit ${BASE_ID + 1 + CELLS} "XD Helper"`);
+    expect([...al().matchAll(/^table (\d+) /gm)].map((m) => m[1])).toEqual(["51000"]);
+    expect([...al().matchAll(/^xmlport (\d+) /gm)].map((m) => m[1]).sort()).toEqual([
+      "51000",
+      "51001",
+      "51002",
+      "51003",
+    ]);
+    expect({
+      Dom: byGroup("Dom"),
+      Decl: byGroup("Decl"),
+      Read: byGroup("Read"),
+      Opts: byGroup("Opts"),
+      Escape: byGroup("Escape"),
+      XPath: byGroup("XPath"),
+      Ns: byGroup("Ns"),
+      Port: byGroup("Port"),
+    }).toEqual({ Dom: 31, Decl: 7, Read: 15, Opts: 5, Escape: 23, XPath: 13, Ns: 12, Port: 17 });
+    expect(f.testPermissions).toBe("Disabled");
+  });
+
+  // Red (review B2): answer a written text raw, so a CR LF against LF difference moves every WriteTo cell.
+  test("no cell answers a written text raw: CR is dropped and LF shown, and Cr and Lf are set first", () => {
+    for (const c of f.cells) {
+      expect({ cell: name(c), raw: c.call === "Error('V:[%1]', S);" }).toEqual({
+        cell: name(c),
+        raw: false,
+      });
+      expect({ cell: name(c), first: c.setup?.slice(0, 4) }).toEqual({
+        cell: name(c),
+        first: ["C := 10;", "Lf := Format(C);", "C := 13;", "Cr := Format(C);"],
+      });
+    }
+  });
+
+  // Red (review B1): read an XmlPort export as text through the stream's default encoding again.
+  test("every XmlPort export but the raw ones is read back as XML, whitespace dropped", () => {
+    const exports = f.cells.filter((c) => c.type === "Port" && /^Export/.test(c.method));
+    expect(exports.length).toBeGreaterThan(5);
+    for (const c of exports) {
+      const s = (c.setup ?? []).join("\n");
+      const raw = /Raw/.test(c.method);
+      expect({
+        cell: name(c),
+        xml:
+          s.includes("XmlDocument.ReadFrom(InS, RO, Doc)") &&
+          s.includes("RO.PreserveWhitespace := false;"),
+        named: s.includes("TB.CreateInStream(InS, TextEncoding::"),
+      }).toEqual({ cell: name(c), xml: !raw && !/RoundTrip/.test(c.method), named: raw });
+    }
   });
 });
