@@ -11,6 +11,7 @@ import {
   type Cell,
   type CellResult,
   DATES_FORMULAS,
+  DATE_KEYS,
   DOTNET_EXCEPTION,
   DOTNET_EXCEPTION_RSA,
   DOTNET_NO_OBJECT,
@@ -3368,7 +3369,7 @@ describe("PR-524: the events-binding family", () => {
 
   // Red: insert the family before report-items, or drop it from FAMILIES.
   test("last of FAMILIES (place 35, BC-check number 36): its BC-check id", () => {
-    expect(Object.keys(FAMILIES).at(-13)).toBe("events-binding");
+    expect(Object.keys(FAMILIES).at(-14)).toBe("events-binding");
     expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(34);
     expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051036");
   });
@@ -3673,7 +3674,7 @@ describe("PR-524: the interfaces-collections family", () => {
 
   // Red: insert the family before events-binding, or drop it from FAMILIES.
   test("last of FAMILIES (place 36, BC-check number 37): its BC-check id", () => {
-    expect(Object.keys(FAMILIES).at(-12)).toBe("interfaces-collections");
+    expect(Object.keys(FAMILIES).at(-13)).toBe("interfaces-collections");
     expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(35);
     expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051037");
   });
@@ -3826,7 +3827,7 @@ describe("PR-526: the transactions family", () => {
 
   // Red: insert the family before interfaces-collections, or drop it from FAMILIES.
   test("last of FAMILIES (place 38, BC-check number 38): its BC-check id", () => {
-    expect(Object.keys(FAMILIES).at(-11)).toBe("transactions");
+    expect(Object.keys(FAMILIES).at(-12)).toBe("transactions");
     expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(36);
     expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051038");
   });
@@ -4404,7 +4405,7 @@ describe("PR-527: the record-ops family", () => {
 
   // Red: insert the family before transactions, or drop it from FAMILIES.
   test("place 38 of FAMILIES (BC-check number 39): its BC-check id", () => {
-    expect(Object.keys(FAMILIES).at(-10)).toBe("record-ops");
+    expect(Object.keys(FAMILIES).at(-11)).toBe("record-ops");
     expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(37);
     expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051039");
   });
@@ -4837,7 +4838,7 @@ describe("PR-529: the value-semantics family", () => {
 
   // Red: insert the family before record-ops, or drop it from FAMILIES.
   test("last of FAMILIES (place 39, BC-check number 40): its BC-check id", () => {
-    expect(Object.keys(FAMILIES).at(-9)).toBe("value-semantics");
+    expect(Object.keys(FAMILIES).at(-10)).toBe("value-semantics");
     expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(38);
     expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051040");
   });
@@ -5658,7 +5659,7 @@ describe("PR-530: the test-framework family", () => {
 
   // Red: insert the family before value-semantics, or drop it from FAMILIES.
   test("last of FAMILIES (place 40, BC-check number 41): its BC-check id", () => {
-    expect(Object.keys(FAMILIES).at(-8)).toBe("test-framework");
+    expect(Object.keys(FAMILIES).at(-9)).toBe("test-framework");
     expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(39);
     expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051041");
   });
@@ -6564,6 +6565,8 @@ describe("PR-531: pathCells", () => {
       "captions-languages": [0, "4f53cda18c2b"],
       // PR-612: no path cell (the empty list's hash)
       "code-keys": [0, "4f53cda18c2b"],
+      // PR-616: no path cell (the empty list's hash)
+      "date-keys": [0, "4f53cda18c2b"],
     });
   });
 
@@ -7844,8 +7847,7 @@ describe("PR-612: the code-keys family", () => {
   const seeds = (c: Cell): string => (c.setup ?? []).filter((s) => /^H\.Seed/.test(s)).join(" ");
 
   // Red: insert the family before captions-languages, or drop it from FAMILIES.
-  test("last of FAMILIES (place 47, BC-check number 48): its BC-check id", () => {
-    expect(Object.keys(FAMILIES).at(-1)).toBe("code-keys");
+  test("place 47 of FAMILIES (BC-check number 48): its BC-check id", () => {
     expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(46);
     expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051048");
   });
@@ -7921,5 +7923,120 @@ describe("PR-612: the code-keys family", () => {
           /^H\.SeedTemp\(TempRow, /.test(seeds(c)) &&
           ![...(c.setup ?? []).slice(1), c.call].some((s) => /\bRow\b/.test(s)),
       }).toEqual({ cell: name(c), temp: true });
+  });
+});
+
+describe("PR-616: the date-keys family", () => {
+  const f = DATE_KEYS;
+  const CELLS = 44;
+  const name = (c: Cell): string => `${c.type}.${c.method}`;
+  const al = (): string => emitApp(f)["src/Cells.al"] ?? "";
+  const lines = (c: Cell): string[] => [...(c.setup ?? []), c.call];
+  /** Every `Format(...)` call in a line, whole, however deeply nested (balanced parentheses). */
+  const formats = (s: string): string[] => {
+    const out: string[] = [];
+    for (let i = s.indexOf("Format("); i >= 0; i = s.indexOf("Format(", i + 1)) {
+      let depth = 0;
+      for (let j = i + "Format".length; j < s.length; j++) {
+        if (s[j] === "(") depth++;
+        else if (s[j] === ")" && --depth === 0) {
+          out.push(s.slice(i, j + 1));
+          break;
+        }
+      }
+    }
+    return out;
+  };
+
+  // Red: insert the family before code-keys, or drop it from FAMILIES.
+  test("last of FAMILIES (place 48, BC-check number 49): its BC-check id", () => {
+    expect(Object.keys(FAMILIES).at(-1)).toBe("date-keys");
+    expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(47);
+    expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051049");
+  });
+
+  // Red: drop a cell, reuse a type/method pair, or move a support object off its id.
+  test("44 cells with distinct names in 9 groups, on codeunits 51001-51044; the table and the helper", () => {
+    expect(f.cells).toHaveLength(CELLS);
+    expect(new Set(f.cells.map(name)).size).toBe(CELLS);
+    const ids = [...al().matchAll(/^codeunit (\d+) /gm)].map((m) => Number(m[1]));
+    expect(ids).toEqual([
+      BASE_ID + 1 + CELLS,
+      ...Array.from({ length: CELLS }, (_, i) => BASE_ID + 1 + i),
+    ]);
+    expect(al()).toContain(`codeunit ${BASE_ID + 1 + CELLS} "DK Helper"`);
+    expect([...al().matchAll(/^table (\d+) /gm)].map((m) => m[1])).toEqual(["51000"]);
+    const groups: Record<string, number> = {};
+    for (const c of f.cells) groups[c.type] = (groups[c.type] ?? 0) + 1;
+    expect(groups).toEqual({
+      Order: 3,
+      Temp: 5,
+      Range: 18,
+      Modify: 1,
+      Find: 4,
+      Compare: 1,
+      Invalid: 2,
+      ISO: 8,
+      Fmt: 2,
+    });
+  });
+
+  // Red: seed a normal date for R2 or R6, or drop the 0D row.
+  test("the seed holds 0D and two closing dates beside their normal dates", () => {
+    const seed =
+      al().match(/procedure Seed\(var R: Record "DK Row"\)\s+begin([\s\S]*?)end;/)?.[1] ?? "";
+    expect(
+      [...seed.matchAll(/Add\(R, '(R\d)', (.+)\);/g)].map((m) => `${m[1]}=${m[2]}`).sort(),
+    ).toEqual([
+      "R1=DMY2Date(31, 12, 2024)",
+      "R2=ClosingDate(DMY2Date(31, 12, 2024))",
+      "R3=DMY2Date(1, 1, 2025)",
+      "R4=0D",
+      "R5=DMY2Date(30, 12, 2024)",
+      "R6=ClosingDate(DMY2Date(30, 12, 2024))",
+    ]);
+  });
+
+  // Red: drop Row.DeleteAll() or H.Seed(Row) from DK_SEED, or seed Row in a Temp cell.
+  test("a database cell empties and seeds the table first; a Temp cell touches only the temporary record", () => {
+    for (const c of f.cells) {
+      const usesRow = lines(c).some((s) => /\bRow\b/.test(s));
+      const head = (c.setup ?? []).slice(0, 2);
+      const expected =
+        c.type === "Temp"
+          ? { cell: name(c), head: ["H.Seed(TempRow);", head[1]], usesRow: false }
+          : usesRow
+            ? { cell: name(c), head: ["Row.DeleteAll();", "H.Seed(Row);"], usesRow: true }
+            : { cell: name(c), head, usesRow: false };
+      expect<{ cell: string; head: (string | undefined)[]; usesRow: boolean }>({
+        cell: name(c),
+        head,
+        usesRow,
+      }).toEqual(expected);
+    }
+  });
+
+  // Red: answer a compare with Format(b) or a bare Date or Boolean, or use the session's format outside Fmt.
+  test("every answer is text; outside Fmt every Format is format 9, inside it the fixed picture", () => {
+    for (const c of f.cells) {
+      const ok = (x: string): boolean =>
+        x.endsWith(", 0, 9)") ||
+        (c.type === "Fmt" && x.endsWith(", 0, '<Closing><Year4>-<Month,2>-<Day,2>')"));
+      const answer = /^Error\('V:\[%1\]', (.*)\);$/.exec(c.call)?.[1] ?? "";
+      expect({
+        cell: name(c),
+        bad: lines(c)
+          .flatMap(formats)
+          .filter((x) => !ok(x)),
+        text: /^(Format\(|H\.Walk\(|Row\.K$|T \+ '\|' \+ Row\.K$|'\[' \+ Format\()/.test(answer),
+      }).toEqual({ cell: name(c), bad: [], text: true });
+    }
+  });
+
+  // Red: the nested-Format scan misses a bare Format three levels deep (the review found the old regex did).
+  test("the Format scan sees a nested call", () => {
+    expect(formats("Format(NormalDate(ClosingDate(DMY2Date(1, 2, 3))) = D)")).toEqual([
+      "Format(NormalDate(ClosingDate(DMY2Date(1, 2, 3))) = D)",
+    ]);
   });
 });
