@@ -44,7 +44,12 @@ const fresh = (): string => {
   mkdirSync(d, { recursive: true });
   return d;
 };
-const test = process.platform === "win32" ? bunTest.skip : bunTest;
+// PR-614: most tests here start bash and bun processes (the wrapper, its advice, guard and sampler), and under a
+// fork-heavy load they outlast bun's 5 s default (12 fork-loop burners on 2 cores: master failed 10-13 tests per run, the
+// R934 order test among them). The budget only bounds a hang; no assertion here reads a time.
+const SPAWN_MS = 60_000;
+const test = (name: string, fn: Parameters<typeof bunTest>[1], ms = SPAWN_MS) =>
+  (process.platform === "win32" ? bunTest.skip : bunTest)(name, fn, ms);
 const PS = parsePs(["PID PPID PGID COMMAND", "1 0 1 init", "100 1 100 bun x.ts"].join("\n"));
 const verdict = (
   held: readonly ("baseapp" | "other" | undefined)[],
@@ -433,9 +438,22 @@ describe("R934 heavy-slot.sh --wait: a FIFO queue", () => {
       return [];
     }
   };
-  const until = async (cond: () => boolean, ms = 8000) => {
+  // PR-614: 30 s (was 8): under load a waiter's bun advice alone can take seconds before its ticket appears.
+  const until = async (cond: () => boolean, ms = 30_000) => {
     for (let t = 0; t < ms && !cond(); t += 25) await Bun.sleep(25);
     return cond();
+  };
+  /**
+   * PR-614: a sequence point, not a guess at time. True once waiter `pid` sleeps between polls: its only
+   * child is `sleep`, so it has finished at least one pass over the queue and the slots, and holds no slot.
+   */
+  const asleep = (pid: number): boolean => {
+    try {
+      const kids = readFileSync(`/proc/${pid}/task/${pid}/children`, "utf8").trim().split(/\s+/);
+      return kids.length === 1 && readFileSync(`/proc/${kids[0]}/comm`, "utf8").trim() === "sleep";
+    } catch {
+      return false;
+    }
   };
 
   test("the order is kept: the older waiter runs first, even when the younger polls faster", async () => {
@@ -451,10 +469,13 @@ describe("R934 heavy-slot.sh --wait: a FIFO queue", () => {
     writeFileSync(join(cg, "memory.current"), `${2 ** 30}\n`);
     writeFileSync(join(cg, "memory.max"), `${64 * 2 ** 30}\n`);
     const order = join(dir, "order");
-    const a = startIn(dir, cg, "0.4", "--wait", "other", "sh", "-c", `echo A >> "${order}"`);
+    // PR-614: A sleeps 3 s between polls and B 0.05 s, and the slot frees only once BOTH sleep (each has made a
+    // pass, so neither holds a slot). Without FIFO, B wakes and takes the slot long before A: "B" comes first.
+    const a = startIn(dir, cg, "3", "--wait", "other", "sh", "-c", `echo A >> "${order}"`);
     expect(await until(() => tickets(dir).length === 1)).toBe(true);
-    const b = startIn(dir, cg, "0.02", "--wait", "other", "sh", "-c", `echo B >> "${order}"`);
+    const b = startIn(dir, cg, "0.05", "--wait", "other", "sh", "-c", `echo B >> "${order}"`);
     expect(await until(() => tickets(dir).length === 2)).toBe(true);
+    expect(await until(() => asleep(a.pid) && asleep(b.pid))).toBe(true);
     process.kill(pids[0] ?? 0, "SIGKILL");
     await a.exited;
     await b.exited;
@@ -493,16 +514,42 @@ describe("R934 heavy-slot.sh --wait: a FIFO queue", () => {
     const dir = fresh();
     const p1 = await holdSlot(dir, 1, "other");
     for (const n of SLOTS.slice(1)) await holdSlot(dir, n, "other"); // every slot held (R-963: SLOTS)
+    // PR-614: a roomy fake cgroup (1 of 64 GiB), so the guard ADMITS the plain caller into the freed slot and only
+    // the queue can refuse it. Without one the count rule refused it beside five held slots, and this test passed
+    // with the queue check removed.
+    const cg = join(dir, "cgroup");
+    mkdirSync(cg);
+    writeFileSync(join(cg, "memory.current"), `${2 ** 30}\n`);
+    writeFileSync(join(cg, "memory.max"), `${64 * 2 ** 30}\n`);
     // The waiter polls every 30 s, so the freed slot stays free while the plain caller tries.
-    const w = start(dir, "30", "--wait", "other", "true");
+    // PR-614: the slot frees only once the waiter sleeps (its first pass is over), never after a guessed 200 ms:
+    // under load the waiter was still mid-pass, took the freed slot, and held it through its guard.
+    const w = startIn(dir, cg, "30", "--wait", "other", "true");
     expect(await until(() => tickets(dir).length === 1)).toBe(true);
-    await Bun.sleep(200);
+    expect(await until(() => asleep(w.pid))).toBe(true);
     process.kill(p1, "SIGKILL");
     expect(await until(() => !slotHeld(dir, 1))).toBe(true);
-    const plain = start(dir, "0.05", "other", "touch", join(dir, "plain"));
+    const plain = startIn(dir, cg, "0.05", "other", "touch", join(dir, "plain"));
     expect(await plain.exited).toBe(75);
     expect(existsSync(join(dir, "plain"))).toBe(false);
     w.kill("SIGKILL");
+  });
+
+  // PR-614: the other direction of the test above, so its 75 is the queue's: with no waiter, the same plain caller
+  // is admitted into the same freed slot under the same cgroup.
+  test("with no waiter, that plain caller takes the freed slot", async () => {
+    const dir = fresh();
+    const p1 = await holdSlot(dir, 1, "other");
+    for (const n of SLOTS.slice(1)) await holdSlot(dir, n, "other");
+    const cg = join(dir, "cgroup");
+    mkdirSync(cg);
+    writeFileSync(join(cg, "memory.current"), `${2 ** 30}\n`);
+    writeFileSync(join(cg, "memory.max"), `${64 * 2 ** 30}\n`);
+    process.kill(p1, "SIGKILL");
+    expect(await until(() => !slotHeld(dir, 1))).toBe(true);
+    const plain = startIn(dir, cg, "0.05", "other", "touch", join(dir, "plain"));
+    expect(await plain.exited).toBe(0);
+    expect(existsSync(join(dir, "plain"))).toBe(true);
   });
 
   // Review: a waiter SIGKILLed whose pid is reused by an unrelated process must not block forever.
