@@ -988,6 +988,28 @@ describe("PR-99: the split prefetch, through a session", () => {
     expect(split.state.watches).toBe(1);
   });
 
+  // PR-592 (R1294): the owner's lookAheadWindows reaches the queue. One mutant a window (1,200 s a mutant, a
+  // 2 x 600 s cap), so P2's and P3's first mutants sit two or more windows past P1's; P1 is slow.
+  for (const windows of [undefined, Number.POSITIVE_INFINITY] as const)
+    test(`PR-592: look-ahead ${windows === undefined ? "unset (1): no other unit starts while P1 runs" : "off: another unit starts while P1 still runs"}; the table equals N = 1`, async () => {
+      const root = await project();
+      const { procOf, report: one } = await learn(root);
+      const p1 = codesOf(procOf, "P1");
+      expect(p1.length).toBeGreaterThanOrEqual(2); // so P2 is beyond the bound of 1
+      const stub = new ParStub({ procOf, delay: (code) => (procOf.get(code) === "P1" ? 30 : 1) });
+      stub.baselineMs = 600_000;
+      const split = splitOwner(stub, { barrierAfter: 1 });
+      if (windows !== undefined) Object.assign(stub, { lookAheadWindows: () => windows });
+      const par = await session(root, stub, { workers: 2 });
+      expect(table(par)).toEqual(table(one));
+      expect(split.state.windows).toHaveLength(one.mutants.length); // one mutant a window
+      const lastP1 = Math.max(...p1.map((c) => stub.activations.findIndex((a) => a.mutant === c)));
+      const firstOther = stub.activations.findIndex((a) => procOf.get(a.mutant) !== "P1");
+      expect(firstOther).toBeGreaterThan(-1);
+      if (windows === undefined) expect(firstOther).toBeGreaterThan(lastP1);
+      else expect(firstOther).toBeLessThan(lastP1);
+    });
+
   test("PR-151 F1: one lane, the time budget spent between two units: no throw, the first unit is recorded, the rest is counted", async () => {
     const root = await project();
     const { procOf, report: one } = await learn(root);

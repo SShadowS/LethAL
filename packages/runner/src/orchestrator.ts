@@ -9686,7 +9686,9 @@ async function runSessionBody(
         onGuarded: (g) => emit({ type: "tier-slowdown-guarded", ...g }),
         // PR-589 (R1293): the server1 suspend log, read at most every 10 s; a test may inject its own.
         sleep: cfg.tierSlowdownHost?.sleep ?? cachedSleepJudge(),
-        ...(cfg.tierSlowdownHost?.wallNow !== undefined ? { wallNow: cfg.tierSlowdownHost.wallNow } : {}),
+        ...(cfg.tierSlowdownHost?.wallNow !== undefined
+          ? { wallNow: cfg.tierSlowdownHost.wallNow }
+          : {}),
       })
     : undefined;
   emit({ type: "phase-entered", phase: "generate" });
@@ -17428,6 +17430,8 @@ async function runMutantsParallel(
       packEntryCap?: () => number | undefined;
       /** PR-281: `costliest` (`LETHAL_V3_UNIT_ORDER=costliest`, opt-in) orders units costliest first under the split; absent or `manifest` keeps the manifest order. */
       unitOrder?: () => "costliest" | "manifest";
+      /** PR-592: the split look-ahead in windows (`LETHAL_V3_LOOKAHEAD`; Infinity: no bound); absent: 1. */
+      lookAheadWindows?: () => number;
       /** PR-241: the entries a unit's plans would send. */
       prefetchEntryCount?: (
         plans: { mutantId: string; refs: readonly TestMethodRef[] }[],
@@ -17602,6 +17606,7 @@ async function runMutantsParallel(
               windowOf: (unit: readonly MutantManifestEntry[]) =>
                 windowOfMutant.get(unit[0]?.mutantId ?? "") ?? 0,
               budgetSpent: () => args.timeBudget?.exhausted === true,
+              windows: owner.lookAheadWindows?.() ?? 1,
             },
           }
         : {}),

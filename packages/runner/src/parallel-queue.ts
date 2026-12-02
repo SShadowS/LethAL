@@ -471,6 +471,11 @@ export async function runScopeQueue<M extends { readonly mutantId: string }>(o: 
   readonly lookAhead?: {
     readonly windowOf: (unit: readonly M[]) => number;
     readonly budgetSpent: () => boolean;
+    /**
+     * PR-592 (R1294): how many windows past the oldest a unit may be (absent: 1, PR-151's bound;
+     * `Infinity`: no bound). Wider costs more discarded work at a stop and more held results; never a verdict.
+     */
+    readonly windows?: number;
   };
   /**
    * PR-241 (A/B knob, off when absent): after taking a unit a lane also takes the CONSECUTIVE units that
@@ -519,7 +524,9 @@ export async function runScopeQueue<M extends { readonly mutantId: string }>(o: 
   };
   /** The next untaken unit is inside the look-ahead bound (always true without one). */
   const inBound = (): boolean =>
-    look === undefined || nextUnit >= o.units.length || windowAt(nextUnit) <= windowAt(oldest) + 1;
+    look === undefined ||
+    nextUnit >= o.units.length ||
+    windowAt(nextUnit) <= windowAt(oldest) + (look.windows ?? 1);
   const WAIT = Symbol("wait");
   const take = (): readonly M[] | undefined | typeof WAIT => {
     if (o.commit.closed || o.isUnsafe() || nextUnit >= o.units.length) return undefined;
