@@ -125,3 +125,21 @@ rule. No B1 verdict, idle or wall figure was read before it was written; only bo
   already tripped the 20% rule, and its lanes were CPU taken from alsem's work. It reruns under the start check, then
   A2 and B2.
 
+## Amendment 3 (2026-12-02, about 22:25Z): consecutive pairs; written before any A2 figure was read
+
+**Why.** B1's rerun (19:28-21:47Z) also failed Amendment 2 (mean load1 over its mutants phase 67.9 against A1r's 27.4,
+2.5x). A1r's phase was unusually quiet, so rerunning B1 alone chases it. Only load columns and phase lengths were
+read from B1's two runs. A2 started at 22:07Z; none of its figures were read before this was written.
+
+**The rule (replaces Amendment 2's pairing; its start check and its two load tests stay).**
+- **Round 1 is dropped as unpaired.** A1r, B1-load-void and B1-load-void-2 are kept in the kit and reported, never
+  compared.
+- **Pairs are consecutive.** A round is an A arm then its B arm, back to back. Each pair is checked by Amendment 2's
+  two load tests against its own partner: mean load1 over the mutants phase no more than 1.5 times the partner's, and
+  load1 over 100 in no more than 20% of samples.
+- **The verdict needs 2 clean pairs:** round 2 (A2, B2) and round 3 (A3, B3), run after B2 under the same start
+  check. A pair that fails a load test is rerun as a whole pair (A then B), never one arm. Its files move to
+  `<arm>-load-void*/`.
+- **Cap.** If 3 consecutive pairs fail the load rule, stop and report INCONCLUSIVE (load).
+- Predictions 1, 2', 3', 4' and 5 are read per clean pair; "in each round" means each clean pair.
+
