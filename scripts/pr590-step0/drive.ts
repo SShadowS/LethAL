@@ -4,7 +4,7 @@
  * mutantId "" (nothing active). The probe apps are the R1290 probe (`scripts/r1290-probe`, plain build) and the
  * registrar beside this file, which registers an invented artifact for the probe app and carries three 240 s tests.
  *
- *   bun scripts/pr590-step0/drive.ts --server bc1|bc2|bc3 --out <dir> [--skip-long]
+ *   bun scripts/pr590-step0/drive.ts --server bc1|bc2|bc3 --out <dir> [--skip-long | --long-only]
  *
  * Run from the worktree root while `kraken coord holder <server>` names lane preproc, with the three apps published.
  * It REFUSES (exit 2) otherwise. The login is read in-process from the secret file and never printed.
@@ -186,43 +186,49 @@ async function main(): Promise<number> {
 
   let code = 0;
   try {
-    // cold: one single-method coverage call per test
-    const cold: Record<string, unknown>[] = [];
-    for (const ref of tests) {
-      opSeq += 1;
-      const r = await t.runWithCoverage({
-        ref,
-        mutantId: "",
-        attemptId: `pr590-cold-${opSeq}`,
-        timeoutMs: PROBE_BUDGET_MS,
-        lease: { ...tuple, opSeq },
-        coverageObjectIdFilter: FILTER,
-      });
-      cold.push({
-        test: key(ref),
-        outcome: r.verdict.outcome,
-        durationMs: r.verdict.measuredDurationMs ?? r.verdict.durationMs,
-        testRunsBefore: r.verdict.testRunsBefore,
-        lines: lines(r.coverageRows ?? []),
-      });
-      if (r.verdict.operation !== undefined)
-        throw new Error(`cold ${key(ref)}: operation ${r.verdict.operation}; stopping (review M3)`);
+    // --long-only: the long call alone (after R1295's fix; the other parts already measured)
+    const longOnly = process.argv.includes("--long-only");
+    if (!longOnly) {
+      // cold: one single-method coverage call per test
+      const cold: Record<string, unknown>[] = [];
+      for (const ref of tests) {
+        opSeq += 1;
+        const r = await t.runWithCoverage({
+          ref,
+          mutantId: "",
+          attemptId: `pr590-cold-${opSeq}`,
+          timeoutMs: PROBE_BUDGET_MS,
+          lease: { ...tuple, opSeq },
+          coverageObjectIdFilter: FILTER,
+        });
+        cold.push({
+          test: key(ref),
+          outcome: r.verdict.outcome,
+          durationMs: r.verdict.measuredDurationMs ?? r.verdict.durationMs,
+          testRunsBefore: r.verdict.testRunsBefore,
+          lines: lines(r.coverageRows ?? []),
+        });
+        if (r.verdict.operation !== undefined)
+          throw new Error(
+            `cold ${key(ref)}: operation ${r.verdict.operation}; stopping (review M3)`,
+          );
+      }
+      log(`cold: ${cold.length} calls, ${cold.filter((c) => c.outcome === "pass").length} pass`);
+      doc.cold = cold;
+
+      const sentinel = await many("sentinel", tests.slice(0, 3), PROBE_BUDGET_MS, true);
+      doc.sentinel = sentinel.r;
+
+      const warm: { coverage: boolean; r: RunMutantManyResult }[] = [];
+      for (const coverage of [true, false, true, false])
+        warm.push({
+          coverage,
+          r: (await many(coverage ? "warm-cov" : "warm-plain", tests, PROBE_BUDGET_MS, coverage)).r,
+        });
+      doc.warm = warm;
     }
-    log(`cold: ${cold.length} calls, ${cold.filter((c) => c.outcome === "pass").length} pass`);
-    doc.cold = cold;
 
-    const sentinel = await many("sentinel", tests.slice(0, 3), PROBE_BUDGET_MS, true);
-    doc.sentinel = sentinel.r;
-
-    const warm: { coverage: boolean; r: RunMutantManyResult }[] = [];
-    for (const coverage of [true, false, true, false])
-      warm.push({
-        coverage,
-        r: (await many(coverage ? "warm-cov" : "warm-plain", tests, PROBE_BUDGET_MS, coverage)).r,
-      });
-    doc.warm = warm;
-
-    if (!process.argv.includes("--skip-long")) {
+    if (longOnly || !process.argv.includes("--skip-long")) {
       const long = await many("long", LONG, LONG_BUDGET_MS, true);
       doc.long = { ...long, r: long.r };
     }

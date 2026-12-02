@@ -3,7 +3,9 @@ import type { FetchFn } from "../src/activation";
 import {
   BcAnswerUnreadError,
   type BcReadFailure,
+  bcFetch,
   bounded,
+  callerOwnsDeadline,
   readJsonBody,
   withDeadline,
   withFreshConnectionOnHttps,
@@ -43,6 +45,36 @@ function capture(): { readonly seen: Seen[]; readonly fetchFn: FetchFn } {
   }) as FetchFn;
   return { seen, fetchFn };
 }
+
+describe("callerOwnsDeadline (PR-590)", () => {
+  it("a request with its own signal goes out with timeout: false, its other options kept", async () => {
+    const { seen, fetchFn } = capture();
+    const signal = new AbortController().signal;
+    await callerOwnsDeadline(fetchFn)("http://bc:7048/BC/ODataV4/LethALControl_RunMutantMany", {
+      method: "POST",
+      headers: { authorization: "Basic abc" },
+      signal,
+    });
+    const init = seen[0]?.init as (RequestInit & { timeout?: unknown }) | undefined;
+    expect(init?.timeout).toBe(false);
+    expect(init?.signal).toBe(signal);
+    expect(init?.method).toBe("POST");
+  });
+
+  it("a request without a signal is untouched: Bun's default stays its only bound", async () => {
+    const { seen, fetchFn } = capture();
+    await callerOwnsDeadline(fetchFn)("http://bc:7048/BC/dev/apps", { method: "POST" });
+    expect("timeout" in (seen[0]?.init ?? {})).toBe(false);
+  });
+
+  it("bcFetch is built with it (the default every BC client uses)", async () => {
+    // A real request to a closed port: what matters is that the call carries no hidden 360 s cut, which the
+    // wrapper alone decides; here only the composition is pinned, by the source of the export.
+    const src = await Bun.file(new URL("../src/bc-fetch.ts", import.meta.url)).text();
+    expect(src).toContain("refuseRedirects(callerOwnsDeadline(fetch))");
+    expect(typeof bcFetch).toBe("function");
+  });
+});
 
 describe("withFreshConnectionOnHttps (R194)", () => {
   it("adds Connection: close to an HTTPS request and keeps the caller's headers", async () => {
