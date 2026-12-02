@@ -66,7 +66,8 @@ import { readTargetSource } from "./baseline-snapshot";
 import { bcFetch } from "./bc-fetch";
 import { refuseRetiredBcHost } from "./bc-host";
 import { BC_OPERATION_LIMIT_MS, bcBudgetCapMs } from "./bc-operation-limit";
-import { BcDevMcpBackend } from "./bcdev-backend";
+import { assertBcReachPruneConfig, bcReachPruneFromEnv } from "./bc-reach-prune";
+import { BcDevMcpBackend, DEFAULT_COVERAGE_MODE } from "./bcdev-backend";
 import type { BcDevConfig } from "./bcdev-backend";
 import { renderVersion } from "./build-info";
 import {
@@ -5182,6 +5183,27 @@ export async function runFromCliWithAccept(
     configFile.bcdev?.stopHungSessions === true && configFile.envTool === undefined;
   const parsed: RunCliConfig =
     given.backendKind === "bcdev" && configStop ? { ...given, stopHungSessions: true } : given;
+  // PR-606: the reach prune's knob, refused by name before anything runs (the server-side check is the control's).
+  const bcReachPrune = bcReachPruneFromEnv(process.env);
+  if (bcReachPrune !== undefined) {
+    const g = parsed.groupRuns;
+    assertBcReachPruneConfig({
+      backendKind: parsed.backendKind,
+      // shortcut: hosted = an envTool section; a launch.json Sandbox target is not seen here (none is gated today).
+      hosted: configFile.envTool !== undefined,
+      coverageMode: configFile.bcdev?.coverageMode ?? DEFAULT_COVERAGE_MODE,
+      group:
+        g?.enabled === false
+          ? undefined
+          : {
+              maxMethodsPerCall: g?.maxMethodsPerCall ?? Number.POSITIVE_INFINITY,
+              requestCeilingMs: g?.requestCeilingMs ?? REQUEST_CEILING_MS,
+              stopGraceMs: STOP_GRACE_MS,
+            },
+      resume: parsed.resume !== undefined,
+      hybrid: parsed.hybrid !== undefined,
+    });
+  }
   // R674 (R18's warning, which R654 S3 deleted with the .NET al-runner's branch): a configured
   // `envTool` section is silently unused on a local runner, since `resolveEnvToolSession` returns
   // early for every backend but bcdev. Warned, not refused: a config file is often shared across
@@ -5488,6 +5510,7 @@ export async function runFromCliWithAccept(
                 ? { baselineTimeoutMs: parsed.baselineTimeoutMs }
                 : {}),
               ...(parsed.groupRuns !== undefined ? { groupRuns: parsed.groupRuns } : {}),
+              ...(bcReachPrune !== undefined ? { bcReachPrune } : {}),
               ...(parsed.resume !== undefined ? { resume: parsed.resume } : {}),
               ...(parsed.hybrid !== undefined && hybridInput !== undefined
                 ? {

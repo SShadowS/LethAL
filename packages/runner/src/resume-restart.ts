@@ -87,6 +87,12 @@ function coverageDiff(
   const gaps = (c: CoverageMap) =>
     new Set((c.namingGaps ?? []).map((g) => `${g.objectType}:${g.objectId}`));
   if (!sameSet(gaps(prior), gaps(fresh))) return "coverage namingGaps differ";
+  // PR-606: the reach prune decides from the cold lines (PR-578's note), so they are part of equality.
+  const lines = (c: CoverageMap) =>
+    new Set(
+      Object.entries(c.lineEvidence ?? {}).flatMap(([obj, ls]) => ls.map((l) => `${obj}:${l}`)),
+    );
+  if (!sameSet(lines(prior), lines(fresh))) return "coverage lineEvidence differs";
   return undefined;
 }
 

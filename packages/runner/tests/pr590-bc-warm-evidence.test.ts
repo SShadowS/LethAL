@@ -212,6 +212,12 @@ describe("planCalls", () => {
     expect(planCalls([m("a", 600_000), m("b", 1, 180_000)], tight)).toEqual([[0, 1]]);
   });
 
+  test("PR-606: a method no call can start goes alone; the next method starts a new call", () => {
+    const tight = { ...S, plannedCapMs: 900_000 };
+    // b's budget + grace (880 + 30 s) is over the 900 s ceiling; c is tiny and would otherwise join b.
+    expect(planCalls([m("a", 1), m("b", 1, 880_000), m("c", 1)], tight)).toEqual([[0], [1], [2]]);
+  });
+
   test("a key twice is refused; bad or NaN settings are refused (review N2)", () => {
     expect(() => planCalls([m("a", 1), m("a", 1)], S)).toThrow("appears twice");
     for (const over of [

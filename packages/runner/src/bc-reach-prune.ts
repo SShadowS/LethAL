@@ -1,0 +1,450 @@
+/**
+ * PR-606 (PR-585 spec r4a §3, §3.1, §6; PR-577 r2 §3, §7): the bcdev reach prune's DECISION half, as pure functions.
+ *
+ * `LETHAL_BC_REACH_PRUNE`:
+ * - `off` (or unset): nothing here runs;
+ * - `plan`: each mutant runs in its planned calls at the prune's ceiling and P; no replay, no decision (legs A1, A1′);
+ * - `shadow`: `plan`, plus the warm replay per key and the E0/SUFFIX decision per mutant, recorded; NOTHING is dropped,
+ *   so every verdict comes from the same calls a `plan` run sends (legs A, A′);
+ * - `on`: refused by name until the acting half (drops, audit, attestation) is built.
+ * Nothing here changes a verdict.
+ */
+import { type BackendKind, type TestMethodRef, isBcdev } from "./backend";
+import {
+  type LineEvidence,
+  type PlanSettings,
+  type ReplayVerdict,
+  capEdgeWouldStop,
+} from "./bc-warm-evidence";
+import { objectKeyOf } from "./selection";
+
+export type PruneMode = "plan" | "shadow";
+
+export interface BcReachPruneSettings {
+  readonly mode: PruneMode;
+  /** Shadow only: each key's replay runs twice, both fresh, and the two must agree (spec §3 S7). */
+  readonly doubleReplay: boolean;
+}
+
+/** Spec r4a: the prune's fixed ceiling, grace and P; a different value sends the spec back, never a quiet fallback. */
+export const PRUNE_CEILING_MS = 420_000;
+export const PRUNE_GRACE_MS = 30_000;
+export const PRUNE_P_MS = 30_000;
+/** Step 0's measured per-method overhead, and factor 1 (spec r4a §3.1). */
+export const PRUNE_PLAN: PlanSettings = {
+  plannedCapMs: PRUNE_P_MS,
+  overheadFactor: 1,
+  perMethodOverheadMs: 30,
+  requestCeilingMs: PRUNE_CEILING_MS,
+  stopGraceMs: PRUNE_GRACE_MS,
+};
+
+/** A prune setting LethAL will not run under, refused by name before any call. */
+export class BcReachPruneRefusedError extends Error {
+  constructor(
+    readonly reason: string,
+    detail: string,
+  ) {
+    super(`${reason}: ${detail} (LETHAL_BC_REACH_PRUNE, PR-606)`);
+    this.name = "BcReachPruneRefusedError";
+  }
+}
+
+/** The two knobs from the environment; `undefined` for off. */
+export function bcReachPruneFromEnv(
+  env: Readonly<Record<string, string | undefined>>,
+): BcReachPruneSettings | undefined {
+  const raw = env.LETHAL_BC_REACH_PRUNE ?? "";
+  const double = env.LETHAL_BC_REACH_PRUNE_DOUBLE_REPLAY ?? "";
+  if (double !== "" && double !== "1")
+    throw new BcReachPruneRefusedError(
+      "bc-reach-prune-bad-value",
+      `LETHAL_BC_REACH_PRUNE_DOUBLE_REPLAY=${double}; only 1 or unset`,
+    );
+  if (raw === "" || raw === "off") {
+    if (double === "1")
+      throw new BcReachPruneRefusedError(
+        "bc-reach-prune-bad-value",
+        "LETHAL_BC_REACH_PRUNE_DOUBLE_REPLAY=1 needs LETHAL_BC_REACH_PRUNE=shadow",
+      );
+    return undefined;
+  }
+  if (raw === "on")
+    throw new BcReachPruneRefusedError(
+      "bc-reach-prune-on-not-built",
+      "`on` drops tests, and its audit and attestation are not built yet; use `shadow` or `plan`",
+    );
+  if (raw !== "plan" && raw !== "shadow")
+    throw new BcReachPruneRefusedError(
+      "bc-reach-prune-bad-value",
+      `LETHAL_BC_REACH_PRUNE=${raw}; one of off, plan, shadow`,
+    );
+  if (double === "1" && raw !== "shadow")
+    throw new BcReachPruneRefusedError(
+      "bc-reach-prune-bad-value",
+      "LETHAL_BC_REACH_PRUNE_DOUBLE_REPLAY=1 needs LETHAL_BC_REACH_PRUNE=shadow (plan runs no replay)",
+    );
+  return { mode: raw, doubleReplay: double === "1" };
+}
+
+/** Every refusal that needs no server, each by its own name. Called before any call. */
+export function assertBcReachPruneConfig(a: {
+  readonly backendKind: BackendKind;
+  readonly hosted: boolean;
+  readonly coverageMode: string | undefined;
+  readonly group:
+    | {
+        readonly maxMethodsPerCall: number;
+        readonly requestCeilingMs: number;
+        readonly stopGraceMs: number;
+      }
+    | undefined;
+  readonly resume: boolean;
+  /** The hybrid gate (`--hybrid`): a planned layout can move a verdict (A0 vs A1), so the gate never runs with one. */
+  readonly hybrid: boolean;
+}): void {
+  const refuse = (reason: string, detail: string): never => {
+    throw new BcReachPruneRefusedError(reason, detail);
+  };
+  if (!isBcdev(a.backendKind))
+    refuse("bc-reach-prune-backend", `backend ${a.backendKind}; the prune is bcdev only`);
+  if (a.hosted)
+    refuse(
+      "bc-reach-prune-hosted",
+      "an envtool or SaaS target; the prune is for a dev server only",
+    );
+  if (a.coverageMode !== "fenced")
+    refuse(
+      "bc-reach-prune-coverage-mode",
+      `bcdev.coverageMode ${a.coverageMode ?? "unset"}; the replay and the cold lines need fenced`,
+    );
+  const g = a.group;
+  if (g === undefined) refuse("bc-reach-prune-no-group-runs", "group runs are off");
+  else {
+    if (Number.isFinite(g.maxMethodsPerCall))
+      refuse(
+        "bc-reach-prune-max-methods",
+        `--max-methods-per-call ${g.maxMethodsPerCall}; the plan sets the calls`,
+      );
+    if (g.requestCeilingMs !== PRUNE_CEILING_MS || g.stopGraceMs !== PRUNE_GRACE_MS)
+      refuse(
+        "bc-reach-prune-ceiling",
+        `ceiling ${g.requestCeilingMs} ms, grace ${g.stopGraceMs} ms; the spec fixes ${PRUNE_CEILING_MS} and ${PRUNE_GRACE_MS} (pass --request-ceiling-ms ${PRUNE_CEILING_MS})`,
+      );
+  }
+  if (a.hybrid) refuse("bc-reach-prune-hybrid", "--hybrid; the hybrid gate runs unplanned");
+  if (a.resume)
+    refuse(
+      "bc-reach-prune-resume",
+      "a resume; a shadow or plan run is measured from its start (its rows are not carried)",
+    );
+}
+
+/** The per-test answer of the union rule for one mutant. */
+export type PairState =
+  | { readonly kind: "reached"; readonly by: "warm" | "cold" | "both" }
+  | { readonly kind: "not-reached" }
+  | { readonly kind: "undecided"; readonly why: string };
+
+export interface ShadowMutant {
+  readonly objectType: string;
+  readonly objectId: number;
+  readonly reachGrain: string | undefined;
+  readonly reachLine: number | undefined;
+  readonly bcReachLine: number | null | undefined;
+  readonly attribution: string | undefined;
+  readonly stranded: boolean;
+}
+
+/** PR-577 §3 eligibility (review B2: a null `bcReachLine` is NOT here; it makes each pair undecided instead). */
+export function ineligibleBecause(m: ShadowMutant): readonly string[] {
+  const why: string[] = [];
+  if (m.reachGrain !== "statement" || m.reachLine === undefined) why.push("not-statement-grain");
+  if (m.attribution !== "exact") why.push(`attribution-${m.attribution ?? "unknown"}`);
+  if (m.objectType.toLowerCase() !== "codeunit") why.push(`object-${m.objectType.toLowerCase()}`);
+  if (m.stranded) why.push("stranded");
+  return why;
+}
+
+/** What the replay of this mutant's key gave: one verdict, or two under the double replay. */
+export type WarmOutcome =
+  | { readonly kind: "none"; readonly why: string }
+  | { readonly kind: "one"; readonly verdict: ReplayVerdict }
+  | { readonly kind: "two"; readonly first: ReplayVerdict; readonly second: ReplayVerdict };
+
+/**
+ * Review S1: two replays DISAGREE when one gives evidence and the other none, or when any test's hit at any of `lines`
+ * (every eligible mutant's `bcReachLine` in the batch, as `<objectKey>:<line>`) differs.
+ */
+export function replaysDisagree(
+  first: ReplayVerdict,
+  second: ReplayVerdict,
+  lines: readonly string[],
+): string | undefined {
+  if ("none" in first || "none" in second)
+    return "none" in first && "none" in second
+      ? undefined
+      : `one replay gave evidence and the other none (${"none" in first ? first.none : (second as { none: string }).none})`;
+  const keys = new Set([...first.evidence.keys(), ...second.evidence.keys()]);
+  for (const test of keys) {
+    const a = first.evidence.get(test);
+    const b = second.evidence.get(test);
+    if (a === undefined || b === undefined) return `${test} is in one replay only`;
+    for (const at of lines) {
+      const cut = at.lastIndexOf(":");
+      const obj = at.slice(0, cut);
+      const line = Number(at.slice(cut + 1));
+      if ((a[obj]?.includes(line) ?? false) !== (b[obj]?.includes(line) ?? false))
+        return `${test} differs at ${at}`;
+    }
+  }
+  return undefined;
+}
+
+/** The evidence a key gives, or why it gives none (S1: evidence only when both replays give it and agree). */
+export function warmEvidence(
+  w: WarmOutcome,
+  lines: readonly string[],
+): { readonly evidence: ReadonlyMap<string, LineEvidence> } | { readonly none: string } {
+  if (w.kind === "none") return { none: w.why };
+  if (w.kind === "one") return w.verdict;
+  const why = replaysDisagree(w.first, w.second, lines);
+  if (why !== undefined) return { none: `double replay disagrees: ${why}` };
+  return w.first;
+}
+
+export interface ShadowDecision {
+  readonly eligible: boolean;
+  readonly ineligible: readonly string[];
+  /** One per test of the full ordered S, in order (empty for an ineligible mutant). */
+  readonly pairs: readonly { readonly test: string; readonly state: PairState }[];
+  readonly decision: "E0" | "SUFFIX" | "none" | "ineligible";
+  /** The tests the rules would drop, in order (E0: all; SUFFIX: the tail). */
+  readonly dropped: readonly string[];
+}
+
+/**
+ * PR-577 §3 with PR-585's union (spec r4a §3): per test of S, reached when the warm replay OR the cold baseline line
+ * hits `bcReachLine`; not reached only when the key gave warm evidence AND the cold row exists AND neither hits; else
+ * undecided, with why. E0 when every test is not reached; SUFFIX when not-reached tests follow the last other one.
+ */
+export function decideShadow(a: {
+  readonly mutant: ShadowMutant;
+  readonly tests: readonly string[];
+  readonly warm:
+    | { readonly evidence: ReadonlyMap<string, LineEvidence> }
+    | { readonly none: string };
+  /** The test's cold line evidence; `undefined` when the batch has no usable cold row for it. */
+  readonly cold: (test: string) => LineEvidence | undefined;
+  /** Set when this mutant's run left its plan: every pair is undecided. */
+  readonly deviated: string | undefined;
+}): ShadowDecision {
+  const ineligible = ineligibleBecause(a.mutant);
+  if (ineligible.length > 0)
+    return { eligible: false, ineligible, pairs: [], decision: "ineligible", dropped: [] };
+  const line = a.mutant.bcReachLine;
+  const key = objectKeyOf(a.mutant.objectType, a.mutant.objectId, "bc reach prune");
+  const hit = (e: LineEvidence | undefined) =>
+    line !== null && line !== undefined && e?.[key]?.includes(line) === true;
+  const pairs = a.tests.map((test) => {
+    const state = ((): PairState => {
+      if (line === null || line === undefined)
+        return { kind: "undecided", why: "null-bcReachLine" };
+      if (a.deviated !== undefined) return { kind: "undecided", why: `deviated: ${a.deviated}` };
+      if ("none" in a.warm) return { kind: "undecided", why: `no warm evidence: ${a.warm.none}` };
+      const warm = a.warm.evidence.get(test);
+      if (warm === undefined) return { kind: "undecided", why: "not in the replay" };
+      const cold = a.cold(test);
+      const w = hit(warm);
+      const c = hit(cold);
+      if (w || c) return { kind: "reached", by: w && c ? "both" : w ? "warm" : "cold" };
+      if (cold === undefined) return { kind: "undecided", why: "no-cold-row" };
+      return { kind: "not-reached" };
+    })();
+    return { test, state };
+  });
+  let lastOther = -1;
+  for (const [i, p] of pairs.entries()) if (p.state.kind !== "not-reached") lastOther = i;
+  const dropped = pairs.slice(lastOther + 1).map((p) => p.test);
+  return {
+    eligible: true,
+    ineligible: [],
+    pairs,
+    decision: lastOther === -1 ? "E0" : dropped.length > 0 ? "SUFFIX" : "none",
+    dropped,
+  };
+}
+
+/** One covering step of the mutant's own walk, as the shadow needs it. */
+export interface WalkStep {
+  readonly test: string;
+  /** The planned call this step was sent in; `undefined` when it was not sent on the plan. */
+  readonly planCall: number | undefined;
+  readonly sessionId: number | undefined;
+  readonly retried: boolean;
+  /** The test's own server time. */
+  readonly ownMs: number | undefined;
+  /** The control's `elapsedMs` for the whole call (stamped at its end). */
+  readonly callElapsedMs: number | undefined;
+  /** The mutant's own warm reach at this test: true, false, or unanswered (`undefined`, never "not reached"). */
+  readonly reachedActive: boolean | undefined;
+}
+
+/**
+ * Spec §3.1 S2: the observed run left its plan when a step was not sent on the plan, a lost-ack retry happened, or the
+ * session partition differs from the planned calls (one call in two sessions, or two calls in one).
+ */
+export function layoutDeviation(steps: readonly WalkStep[]): string | undefined {
+  const sessionOfCall = new Map<number, number | undefined>();
+  const callOfSession = new Map<number, number>();
+  for (const s of steps) {
+    if (s.planCall === undefined) return `${s.test} was not sent in its planned call`;
+    if (s.retried) return `${s.test}'s call was retried after a lost answer`;
+    if (s.sessionId === undefined) return `${s.test} has no session id`;
+    const seen = sessionOfCall.get(s.planCall);
+    if (seen !== undefined && seen !== s.sessionId)
+      return `planned call ${s.planCall + 1} ran in two sessions`;
+    sessionOfCall.set(s.planCall, s.sessionId);
+    const other = callOfSession.get(s.sessionId);
+    if (other !== undefined && other !== s.planCall)
+      return `planned calls ${other + 1} and ${s.planCall + 1} shared session ${s.sessionId}`;
+    callOfSession.set(s.sessionId, s.planCall);
+  }
+  return undefined;
+}
+
+/**
+ * Spec §3.1 M2 with review S3: would the run have capped before the first dropped test d1? For SUFFIX, when the last
+ * kept test r ran in d1's planned call, r's elapsed time is bounded above by the call's `elapsedMs` minus the own times
+ * of the methods after r in that call (conservative: it over-states the elapsed time, so it errs toward "fires"). For
+ * E0, d1 is the first test and the elapsed time is 0. `unobservable` when r did not run, or a figure is missing.
+ */
+export function capEdge(a: {
+  readonly decision: ShadowDecision;
+  readonly tests: readonly string[];
+  readonly calls: readonly (readonly number[])[];
+  readonly steps: readonly WalkStep[];
+  readonly budgetMs: (test: string) => number;
+}): "fires" | "clear" | "unobservable" | "n/a" {
+  const d = a.decision;
+  if (d.decision !== "E0" && d.decision !== "SUFFIX") return "n/a";
+  const [d1] = d.dropped;
+  if (d1 === undefined) return "n/a";
+  const at = (elapsed: number) =>
+    capEdgeWouldStop(elapsed, a.budgetMs(d1), PRUNE_GRACE_MS, PRUNE_CEILING_MS) ? "fires" : "clear";
+  if (d.decision === "E0") return at(0);
+  const rIndex = a.tests.indexOf(d1) - 1;
+  const call = a.calls.find((c) => c.includes(rIndex));
+  if (call === undefined || !call.includes(rIndex + 1)) return "clear"; // d1 starts its own call
+  const r = a.tests[rIndex];
+  const rStep = a.steps.find((s) => s.test === r);
+  if (rStep?.callElapsedMs === undefined) return "unobservable";
+  let after = 0;
+  for (const i of call) {
+    if (i <= rIndex) continue;
+    const s = a.steps.find((x) => x.test === a.tests[i]);
+    if (s?.ownMs === undefined) return "unobservable";
+    after += s.ownMs;
+  }
+  return at(Math.max(0, rStep.callElapsedMs - after));
+}
+
+/** The pair state the scorer reads, beside the mutant's own warm reach at that test. */
+export type OwnReach = "reached" | "not-reached" | "unanswered" | "not-run";
+
+/**
+ * PR-606: one mutant's `bc_prune_shadow` payload (read by scripts/p1-warm-score.ts). In `plan` mode only the layout is
+ * recorded. In `shadow`: the decision from the FULL S, its deviation (layout, then the cap edge for d1), and per pair
+ * the union's state beside the mutant's own reach, so a false drop (own reached, union not reached) is visible.
+ */
+export function pruneRowOf(a: {
+  readonly mode: PruneMode;
+  readonly mutant: ShadowMutant;
+  readonly cold: (test: string) => LineEvidence | undefined;
+  readonly reachLines: readonly string[];
+  readonly walk: number;
+  readonly verdict: string;
+  readonly killer: string | undefined;
+  readonly methods: readonly { readonly key: string; readonly budgetMs: number }[];
+  readonly plan: {
+    readonly calls: readonly (readonly number[])[];
+    readonly offPlan: string | undefined;
+  };
+  readonly steps: readonly WalkStep[];
+  readonly replay:
+    | { readonly warm: WarmOutcome; readonly key: string | undefined; readonly ms: number }
+    | undefined;
+}) {
+  const tests = a.methods.map((x) => x.key);
+  const layout = layoutDeviation(a.steps);
+  const base = {
+    walk: a.walk,
+    verdict: a.verdict,
+    killer: a.killer ?? null,
+    tests,
+    calls: a.plan.calls,
+    offPlan: a.plan.offPlan ?? null,
+    layoutDeviation: layout ?? null,
+    steps: a.steps,
+  };
+  if (a.mode === "plan") return base;
+  const warm: WarmOutcome = a.replay?.warm ?? {
+    kind: "none",
+    why: "no replay (ineligible, or a null bcReachLine)",
+  };
+  const ev = warmEvidence(warm, a.reachLines);
+  const decide = (deviated: string | undefined) =>
+    decideShadow({ mutant: a.mutant, tests, warm: ev, cold: a.cold, deviated });
+  let decision = decide(layout);
+  const budget = new Map(a.methods.map((x) => [x.key, x.budgetMs]));
+  const edge = capEdge({
+    decision,
+    tests,
+    calls: a.plan.calls,
+    steps: a.steps,
+    budgetMs: (t) => budget.get(t) ?? Number.POSITIVE_INFINITY,
+  });
+  const deviated =
+    layout ?? (edge === "fires" ? "the cap edge fires before the first dropped test" : undefined);
+  if (deviated !== undefined && layout === undefined) decision = decide(deviated);
+  const own = new Map(a.steps.map((s) => [s.test, s.reachedActive]));
+  const ownOf = (t: string): OwnReach => {
+    if (!own.has(t)) return "not-run";
+    const r = own.get(t);
+    return r === undefined ? "unanswered" : r ? "reached" : "not-reached";
+  };
+  return {
+    ...base,
+    replay:
+      a.replay === undefined
+        ? null
+        : {
+            key: a.replay.key ?? null,
+            ms: Math.round(a.replay.ms),
+            kind: a.replay.warm.kind,
+            none:
+              a.replay.warm.kind === "none"
+                ? a.replay.warm.why
+                : a.replay.warm.kind === "one"
+                  ? "none" in a.replay.warm.verdict
+                    ? a.replay.warm.verdict.none
+                    : null
+                  : null,
+            doubleDisagrees:
+              a.replay.warm.kind === "two"
+                ? (replaysDisagree(a.replay.warm.first, a.replay.warm.second, a.reachLines) ?? null)
+                : null,
+          },
+    evidence: "none" in ev ? ev.none : "evidence",
+    eligible: decision.eligible,
+    ineligible: decision.ineligible,
+    decision: decision.decision,
+    dropped: decision.dropped,
+    deviated: deviated ?? null,
+    capEdge: edge,
+    pairs: decision.pairs.map((p) => ({ test: p.test, state: p.state, own: ownOf(p.test) })),
+  };
+}
+
+/** The test key the prune uses (`<codeunitId>.<method>`, the replay's own spelling). */
+export const pruneTestKey = (ref: TestMethodRef): string => `${ref.codeunitId}.${ref.method}`;

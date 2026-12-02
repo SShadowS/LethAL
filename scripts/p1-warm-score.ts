@@ -1,0 +1,190 @@
+/**
+ * PR-606: scores a P1-warm leg from its run's `bc_prune_shadow` rows, by the pre-commitment
+ * (docs/superpowers/specs/2026-12-02-pr605-p1-warm-precommitment.md, revision 2, §3 and §4).
+ *
+ *   bun scripts/p1-warm-score.ts <store.sqlite> <runId> [--pb <pairs.tsv>] [--compare <store.sqlite> <runId>]
+ *
+ * Criteria 1-4 gate; P-a to P-f are reported. `--pb` is P-b's fixed input (`<site_key>\t<test key>` per line).
+ * `--compare` reads a second leg (P-e, P-f): verdict and killer per site key. Joins are by the full site key and the
+ * test key (`<codeunitId>.<method>`), never by name; each join prints its count and refuses an empty one.
+ */
+import { Database } from "bun:sqlite";
+import { readFileSync } from "node:fs";
+
+type PairState =
+  | { kind: "reached"; by: string }
+  | { kind: "not-reached" }
+  | { kind: "undecided"; why: string };
+export interface ShadowRow {
+  readonly siteKey: string;
+  readonly mode: string;
+  readonly payload: {
+    readonly verdict: string;
+    readonly killer: string | null;
+    readonly eligible?: boolean;
+    readonly decision?: string;
+    readonly dropped?: readonly string[];
+    readonly deviated?: string | null;
+    readonly capEdge?: string;
+    readonly replay?: {
+      readonly key: string | null;
+      readonly doubleDisagrees: string | null;
+    } | null;
+    readonly pairs?: readonly {
+      readonly test: string;
+      readonly state: PairState;
+      readonly own: string;
+    }[];
+  };
+}
+
+const KILLS = new Set(["killed", "timeout-killed"]);
+
+export function score(rows: readonly ShadowRow[], pb?: readonly (readonly [string, string])[]) {
+  if (rows.length === 0) throw new Error("p1-warm-score: the run has no bc_prune_shadow rows");
+  const shadow = rows.filter((r) => r.mode === "shadow");
+  if (shadow.length !== rows.length)
+    throw new Error(
+      `p1-warm-score: ${rows.length - shadow.length} row(s) are not shadow rows; score a shadow leg`,
+    );
+  const eligible = shadow.filter((r) => r.payload.eligible === true);
+  const pairs = eligible.flatMap((r) => (r.payload.pairs ?? []).map((p) => ({ row: r, ...p })));
+  if (pairs.length === 0) throw new Error("p1-warm-score: no eligible pair, so no denominator");
+  const decided = pairs.filter((p) => p.state.kind !== "undecided");
+  const falseDrops = pairs.filter((p) => p.own === "reached" && p.state.kind === "not-reached");
+  const kills = shadow.filter((r) => KILLS.has(r.payload.verdict));
+  const killsWithKiller = kills.filter((r) => r.payload.killer !== null);
+  const droppedKills = killsWithKiller.filter(
+    (r) => r.payload.killer !== null && (r.payload.dropped ?? []).includes(r.payload.killer),
+  );
+  const disagreeKeys = new Set(
+    shadow
+      .filter((r) => r.payload.replay?.doubleDisagrees != null && r.payload.replay?.key != null)
+      .map((r) => r.payload.replay?.key),
+  );
+  const undecidedWhy = new Map<string, number>();
+  for (const p of pairs)
+    if (p.state.kind === "undecided") {
+      const why = p.state.why.split(":")[0] ?? p.state.why;
+      undecidedWhy.set(why, (undecidedWhy.get(why) ?? 0) + 1);
+    }
+  const pbOut = pb?.map(([site, test]) => {
+    const pair = pairs.find((p) => p.row.siteKey === site && p.test === test);
+    return { site, test, state: pair?.state.kind ?? "absent", own: pair?.own ?? "absent" };
+  });
+  if (pbOut?.every((p) => p.state === "absent"))
+    throw new Error("p1-warm-score: P-b joined 0 of its pairs (check the site keys and test keys)");
+  const share = decided.length / pairs.length;
+  return {
+    rows: shadow.length,
+    eligibleMutants: eligible.length,
+    pairs: pairs.length,
+    decided: decided.length,
+    undecidedWhy: Object.fromEntries([...undecidedWhy].sort()),
+    ownUnanswered: pairs.filter((p) => p.own === "unanswered").length,
+    decisions: {
+      E0: eligible.filter((r) => r.payload.decision === "E0").length,
+      SUFFIX: eligible.filter((r) => r.payload.decision === "SUFFIX").length,
+      none: eligible.filter((r) => r.payload.decision === "none").length,
+    },
+    deviated: eligible
+      .filter((r) => r.payload.deviated != null)
+      .map((r) => `${r.siteKey}: ${r.payload.deviated}`),
+    capEdge: Object.fromEntries(
+      ["fires", "clear", "unobservable", "n/a"].map((k) => [
+        k,
+        eligible.filter((r) => r.payload.capEdge === k).length,
+      ]),
+    ),
+    join: { kills: kills.length, killsWithKiller: killsWithKiller.length },
+    c1FalseDrops: falseDrops.map((p) => `${p.row.siteKey} ${p.test}`),
+    c2Share: share,
+    c3DroppedKills: droppedKills.map((r) => `${r.siteKey} ${r.payload.killer}`),
+    c4DisagreeingKeys: disagreeKeys.size,
+    pb: pbOut ?? null,
+    pass:
+      falseDrops.length === 0 &&
+      share >= 0.8 &&
+      droppedKills.length === 0 &&
+      kills.length === killsWithKiller.length,
+  };
+}
+
+/** P-e, P-f: per site key, the verdict and the killer of two legs; keys in one leg only are listed apart. */
+export function compareLegs(a: readonly ShadowRow[], b: readonly ShadowRow[]) {
+  const byKey = (rows: readonly ShadowRow[]) => new Map(rows.map((r) => [r.siteKey, r.payload]));
+  const A = byKey(a);
+  const B = byKey(b);
+  const both = [...A.keys()].filter((k) => B.has(k));
+  if (both.length === 0) throw new Error("p1-warm-score: the two legs share no site key");
+  const differ = both.filter((k) => {
+    const x = A.get(k);
+    const y = B.get(k);
+    return x?.verdict !== y?.verdict || x?.killer !== y?.killer;
+  });
+  return {
+    joined: both.length,
+    onlyFirst: A.size - both.length,
+    onlySecond: B.size - both.length,
+    differ: differ.map(
+      (k) =>
+        `${k}: ${A.get(k)?.verdict}/${A.get(k)?.killer} vs ${B.get(k)?.verdict}/${B.get(k)?.killer}`,
+    ),
+  };
+}
+
+function readRows(path: string, runId: number): ShadowRow[] {
+  const db = new Database(path, { readonly: true });
+  try {
+    return (
+      db
+        .query(
+          "SELECT site_key, mode, payload FROM bc_prune_shadow WHERE run_id = ? ORDER BY rowid",
+        )
+        .all(runId) as {
+        site_key: string;
+        mode: string;
+        payload: string;
+      }[]
+    ).map((r) => ({ siteKey: r.site_key, mode: r.mode, payload: JSON.parse(r.payload) }));
+  } finally {
+    db.close();
+  }
+}
+
+if (import.meta.main) {
+  const argv = process.argv.slice(2);
+  const take = (flag: string, n: number) => {
+    const i = argv.indexOf(flag);
+    if (i === -1) return undefined;
+    const v = argv.splice(i, n + 1).slice(1);
+    if (v.length !== n) throw new Error(`${flag} needs ${n} value(s)`);
+    return v;
+  };
+  const pbPath = take("--pb", 1)?.[0];
+  const cmp = take("--compare", 2);
+  const [store, run] = argv;
+  if (store === undefined || run === undefined)
+    throw new Error(
+      "usage: p1-warm-score.ts <store> <runId> [--pb <tsv>] [--compare <store> <runId>]",
+    );
+  const rows = readRows(store, Number(run));
+  if (cmp !== undefined) {
+    const [s2, r2] = cmp;
+    console.log(JSON.stringify(compareLegs(rows, readRows(s2 ?? "", Number(r2))), null, 2));
+  } else {
+    const pairs =
+      pbPath === undefined
+        ? undefined
+        : readFileSync(pbPath, "utf8")
+            .split("\n")
+            .filter((l) => l.trim() !== "")
+            .map((l) => {
+              const [site, test] = l.split("\t");
+              if (site === undefined || test === undefined) throw new Error(`--pb: bad line ${l}`);
+              return [site, test] as const;
+            });
+    if (pairs !== undefined && pairs.length === 0) throw new Error("--pb: the file lists no pair");
+    console.log(JSON.stringify(score(rows, pairs), null, 2));
+  }
+}

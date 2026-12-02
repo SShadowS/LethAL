@@ -39,6 +39,9 @@ count must equal the number of sites it claims. An unclaimed site, or a count th
 | packages/runner/src/backend.ts | export function isLocalRunner( | 1 | same-as-bcdev | the client is not a local runner |
 | packages/runner/src/backend.ts | return kind === "al-runner-v3"; | 1 | same-as-bcdev | the client is not a local runner |
 | packages/runner/src/backend.ts | readonly kind: BackendKind; | 1 | new-arm | a capability's kind may be bcdev-client |
+| packages/runner/src/bc-reach-prune.ts | import { type BackendKind, type TestMethodRef, isBcdev } | 1 | refuse:bc-reach-prune-backend | import (PR-606) |
+| packages/runner/src/bc-reach-prune.ts | readonly backendKind: BackendKind; | 1 | refuse:bc-reach-prune-backend | the prune's config check takes the kind (PR-606) |
+| packages/runner/src/bc-reach-prune.ts | if (!isBcdev(a.backendKind)) | 1 | refuse:bc-reach-prune-backend | the reach prune is plain bcdev only; the client is refused by name (PR-606) |
 | packages/runner/src/bcdev-backend.ts | import { BCDEV_CLIENT } | 1 | new-arm | import |
 | packages/runner/src/bcdev-backend.ts | kind: this.cfg.clientMode === true ? BCDEV_CLIENT : "bcdev" | 1 | new-arm | the built backend reports its own kind; coverage "none" beside it |
 | packages/runner/src/campaign-freeze.ts | report.backend === "al-runner-v3" | 1 | same-as-bcdev | v3 freeze stays refused; a client stage records its backend (baseline-guard) |
