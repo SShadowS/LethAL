@@ -62,12 +62,12 @@ export interface NestedRecheckResult {
   /** PR-370 (R1189): the nested session's `phase-left` events in order, for the `recheck` phase's detail. */
   readonly phases?: readonly { readonly phase: string; readonly elapsedMs: number }[];
   /**
-   * PR-596 (R1299): present when the nested session's own time budget ran out (its `SessionReport.timeBudget`, not a
-   * signal's): the budget, how many of its mutants it left unscored, and whether it ran out inside the baseline.
+   * PR-596 (R1299): present when the nested session stopped because its own time budget ran out (its
+   * `SessionReport.timeBudget`, and none of the other stops that block carries): the budget, and whether it ran out
+   * inside the baseline.
    */
   readonly budgetSpent?: {
     readonly budgetSeconds: number;
-    readonly unscored: number;
     readonly inBaseline: boolean;
   };
 }
@@ -138,7 +138,11 @@ export function ruleAWithheldKill(t: RecheckTarget): string | undefined {
 
 /** PR-596 (R1299): the rule (b) reason for a mutant the recheck left unscored because its budget ran out. */
 export function budgetSpentReason(budget: NonNullable<NestedRecheckResult["budgetSpent"]>): string {
-  return `the recheck's ${budget.budgetSeconds} s budget (alRunnerV3.recheckBudgetSeconds) ran out ${budget.inBaseline ? "inside its baseline" : "before it scored this mutant"}, so it was never rechecked (R1299)`;
+  // Review L2: with the budget spent in the mutant phase, a missing row is most likely unreached, but the nested events
+  // list no scheduled sites, so a site it dropped for another reason reads the same. Said as likely, not as certain.
+  return budget.inBaseline
+    ? `the recheck's ${budget.budgetSeconds} s budget (alRunnerV3.recheckBudgetSeconds) ran out inside its baseline, so no mutant was rechecked (R1299)`
+    : `the recheck's ${budget.budgetSeconds} s budget (alRunnerV3.recheckBudgetSeconds) ran out and it scored no row for this mutant, most likely because it never reached it (R1299)`;
 }
 
 /**

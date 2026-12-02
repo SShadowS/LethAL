@@ -133,7 +133,6 @@ const REL =
   "NotRun: out-of-scope: the value of field 'RelationFieldNo' of platform table 'Field' is not known";
 const OUT = "NotRun: out-of-scope: an OutStream was expected, got an untouched handle";
 
-// Red: put the broad untouched-handle pattern before the narrower FieldRef.SetFilter one.
 // PR-596: the three texts PR-572 (c8) and PR-597 found unmapped, each under its upstream issue.
 test("PR-596: Modify after a failed Insert is #8810's family", () => {
   const id = familyOf(
@@ -168,6 +167,7 @@ test("PR-596: the read permission denial on table 2000000095 is #7854's family",
   ).not.toBe("permission-denial-2000000095");
 });
 
+// Red: put the broad untouched-handle pattern before the narrower FieldRef.SetFilter one.
 test("the narrower family wins, a known family needs no NotRun marker, and a plain failure is no refusal", () => {
   expect(
     familyOf("NotRun: out-of-scope: FieldRef.SetFilter on a FieldRef that was never assigned"),
