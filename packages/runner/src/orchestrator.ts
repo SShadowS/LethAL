@@ -9686,7 +9686,9 @@ async function runSessionBody(
         onGuarded: (g) => emit({ type: "tier-slowdown-guarded", ...g }),
         // PR-589 (R1293): the server1 suspend log, read at most every 10 s; a test may inject its own.
         sleep: cfg.tierSlowdownHost?.sleep ?? cachedSleepJudge(),
-        ...(cfg.tierSlowdownHost?.wallNow !== undefined ? { wallNow: cfg.tierSlowdownHost.wallNow } : {}),
+        ...(cfg.tierSlowdownHost?.wallNow !== undefined
+          ? { wallNow: cfg.tierSlowdownHost.wallNow }
+          : {}),
       })
     : undefined;
   emit({ type: "phase-entered", phase: "generate" });
@@ -14610,6 +14612,13 @@ function stopText(stopMs: number, budgetMs: number, setFrom: string): string {
  * PR-55 (R1067): what a kill measured ALONE under the mutant says when the same test also fails
  * (or hangs) alone with no mutant. The cause stays `unstable`.
  */
+/**
+ * PR-600 (R1301): appended to a capped confirmation's note when its killer was sent to PR-538's alone re-run and the
+ * mutant still ended with no kill. It is the mutant's note only when that is so.
+ */
+export const CAPPED_ALONE_NOTE =
+  "the killer was then run alone under the mutant (PR-538's path) and did not kill there, and no later covering test killed the mutant, so the batched kill stays unconfirmed: not a survivor (R1301)";
+
 export const ALONE_UNSTABLE_NOTE =
   "fails (or hangs) when run alone with no mutant: it ran alone under the mutant after a cut in its codeunit, and tests of a codeunit share state in order, so the failure is not attributable to the mutant";
 
@@ -14688,6 +14697,8 @@ type WarmDecision =
       readonly transportError: boolean;
       /** PR-565: the ending says nothing about whether the killer fails unmutated; the replay cache does not record it. */
       readonly undecided?: true;
+      /** PR-600 (R1301): the replay stopped at the server's headroom cap before reaching the killer. */
+      readonly capped?: true;
     };
 
 /**
@@ -14765,7 +14776,7 @@ async function confirmWarmLive(p: {
   const error = (
     cause: MutantErrorCause,
     failureNote: string,
-    extra?: { permissionRefusedTest?: string; transportError?: boolean },
+    extra?: { permissionRefusedTest?: string; transportError?: boolean; capped?: true },
   ): Extract<WarmDecision, { kind: "error" }> => ({
     kind: "error",
     cause,
@@ -14774,6 +14785,7 @@ async function confirmWarmLive(p: {
       ? { permissionRefusedTest: extra.permissionRefusedTest }
       : {}),
     transportError: extra?.transportError === true,
+    ...(extra?.capped === true ? { capped: true } : {}),
   });
   // PR-565 (PR-552 amendments 3 and 4): an ending that says nothing about whether the killer fails unmutated (the replay
   // never reached it, answered without a verdict, or was load-bound at it). The cache does not record it. Only these
@@ -14950,6 +14962,7 @@ async function confirmWarmLive(p: {
     return undecidedError(
       "warm-confirmation-incomplete",
       `warm-confirmation-incomplete ${what}: the replay ran ${ranCount} of ${k} method(s) and stopped at the server's headroom cap before reaching ${killer.method}; a replay is a slower re-run on wall clock, so the cap can fire on a prefix that fitted once. The kill is unconfirmed (R206)`,
+      { capped: true },
     );
   }
   // endedBy === "complete": the transport guarantees ranCount === methods.length and every
@@ -15002,6 +15015,8 @@ interface KillErrorDecision {
   readonly cause: MutantErrorCause | undefined;
   readonly failureNote: string;
   readonly transportError: boolean;
+  /** PR-600 (R1301): the reproduction stopped at the server's headroom cap before reaching the killer. */
+  readonly capped?: true;
 }
 
 type ReproDecision =
@@ -15200,10 +15215,13 @@ async function reproduceKill(p: Parameters<typeof confirmWarm>[0]): Promise<Repr
     }
   }
   if (endedBy === "cap") {
-    return error(
-      "warm-confirmation-incomplete",
-      `warm-confirmation-incomplete ${what}: the replay stopped at the server's cap after ${ranCount} of ${k} method(s), before reaching ${killer.method}; the kill is unconfirmed (R577)`,
-    );
+    return {
+      ...error(
+        "warm-confirmation-incomplete",
+        `warm-confirmation-incomplete ${what}: the replay stopped at the server's cap after ${ranCount} of ${k} method(s), before reaching ${killer.method}; the kill is unconfirmed (R577)`,
+      ),
+      capped: true,
+    };
   }
   if (
     endedBy === "complete" &&
@@ -16269,6 +16287,30 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
           if (r.transportError) transportErrorRef = ref;
           return false;
         };
+        // PR-600 (R1301): a warm kill whose replay or reproduction stopped at the server's headroom cap confirmed
+        // nothing either way. Its killer goes to PR-538's alone re-run next, where the position-1 path decides it
+        // (a cold, unmutated alone confirm, then an alone reproduction). The capped ending is held like R577's
+        // `kill-not-reproduced`: if no test kills the mutant after it, the mutant is that error, never `survived`.
+        // `true`: the covering loop goes on. Fail kills only: the op stopped at the failure, as PR-538 relies on.
+        const queueCappedAlone = (d: {
+          readonly capped?: true;
+          readonly cause: MutantErrorCause | undefined;
+          readonly failureNote: string;
+        }): boolean => {
+          if (d.capped !== true || replaying || aloneRechecked.includes(qualifiedTestName(ref)))
+            return false;
+          aloneQueue.push(ref);
+          aloneRechecked.push(qualifiedTestName(ref));
+          args.backend.dropPendingPair?.(m.mutantId);
+          needsReactivate = true;
+          notReproduced ??= {
+            kind: "error",
+            cause: d.cause,
+            failureNote: `${d.failureNote}; ${CAPPED_ALONE_NOTE}`,
+            transportError: false,
+          };
+          return true;
+        };
         // R639: v3's refusal that follows a timeout in the same call is a cascade of that stop. The
         // next covering test's row is one it would get were it first in the order, so the loop goes
         // on; the refusal stays pending and ends the mutant as an error if nothing else decides it.
@@ -16450,7 +16492,7 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
           if (warm.kind === "confirmed") {
             const repro = await reproduce();
             if (repro?.kind === "error") {
-              if (notKilled(repro)) continue;
+              if (queueCappedAlone(repro) || notKilled(repro)) continue;
               break;
             }
             reproduction = repro?.reproduction;
@@ -16476,6 +16518,8 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
             aloneRechecked.push(qualifiedTestName(ref));
             args.backend.dropPendingPair?.(m.mutantId);
             needsReactivate = true;
+            continue;
+          } else if (queueCappedAlone(warm)) {
             continue;
           } else {
             verdict = "error";
