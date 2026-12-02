@@ -3799,7 +3799,20 @@ export function v3NestedMethodRunner(
         timeBudgetSeconds: req.budgetSeconds,
       });
       const ctx = report.validity.executionContexts.find((c) => c.binarySha256 !== undefined);
+      // PR-596 (R1299): the nested session stopped because its BUDGET ran out. The same `timeBudget` block also carries
+      // a signal's, the memory guard's, the daemon-churn guard's and the tier-slowdown monitor's stops (review M1):
+      // none of those is the budget, and none is helped by raising it, so none sets this.
+      const tb = report.timeBudget;
+      const budgetSpent =
+        tb !== undefined &&
+        tb.stoppedBySignal !== true &&
+        tb.stoppedByMemory === undefined &&
+        tb.stoppedByDaemonChurn === undefined &&
+        tb.stoppedByTierSlowdown === undefined
+          ? { budgetSeconds: tb.budgetSeconds, inBaseline: tb.baselineStopped !== undefined }
+          : undefined;
       return {
+        ...(budgetSpent !== undefined ? { budgetSpent } : {}),
         rows: report.mutants,
         baseline: events.flatMap((e) =>
           e.type === "baseline-batch-finished"

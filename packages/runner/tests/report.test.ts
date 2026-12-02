@@ -248,6 +248,7 @@ describe("Caveat union", () => {
       "nondebuggable-no-coverage": true,
       "withheld-kills": true,
       "isolated-recheck-kills": true,
+      "recheck-budget-exhausted": true,
       "shaped-recheck-kills": true,
       "alone-recheck-verdicts": true,
       "workdate-changed": true,
@@ -258,7 +259,7 @@ describe("Caveat union", () => {
       "client-mode-risks": true,
       "client-suite-restore-failed": true,
     };
-    expect(Object.keys(all).length).toBe(48); // PR-537: + shaped-recheck-kills; PR-538: + alone-recheck-verdicts; PR-584: + run-timings-void; PR-595: + resume-baseline-drift
+    expect(Object.keys(all).length).toBe(49); // PR-537: + shaped-recheck-kills; PR-538: + alone-recheck-verdicts; PR-584: + run-timings-void; PR-595: + resume-baseline-drift; PR-596: + recheck-budget-exhausted
   });
 });
 
@@ -373,6 +374,13 @@ describe("buildReport: hangCapable travels the site property path (R196)", () =>
     expect(
       buildReport(STATICS, seq([warn("run-suspend-log"), ...base])).validity.caveats,
     ).not.toContain("run-timings-void");
+    // PR-596: only the recheck's own budget warning raises its caveat; the recheck's failure warning does not.
+    expect(
+      buildReport(STATICS, seq([warn("recheck-budget-exhausted"), ...base])).validity.caveats,
+    ).toContain("recheck-budget-exhausted");
+    expect(
+      buildReport(STATICS, seq([warn("withheld-recheck-failed"), ...base])).validity.caveats,
+    ).not.toContain("recheck-budget-exhausted");
   });
 
   test("PR-595: resume-baseline-drift events fold into resumeBaselineDrift; only a flip raises the caveat", () => {
