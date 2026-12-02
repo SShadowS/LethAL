@@ -1273,8 +1273,9 @@ export const RERUN_MAX_FILES = 5;
 
 /**
  * R1286: the files to rerun when EVERY failing test timed out and each one's file is known; otherwise undefined (no
- * rerun). An assertion failure, a crashed worker, an unhandled error between tests, a timeout with no file, or more than
- * RERUN_MAX_FILES files keeps the run's failure as it is.
+ * rerun). An assertion failure, a crashed worker, an unhandled error between tests that is not a timed-out test's own
+ * (R1302, `unhandledErrorsAreTimeouts`), a timeout with no file, or more than RERUN_MAX_FILES files keeps the run's
+ * failure as it is.
  * Review BLOCK: bun's summary and the scan keep one entry per test NAME, so the same name failing in two files (one
  * timeout, one assertion) would look like a lone timeout. So the closing `N fail` count must equal the number of timeout
  * lines, and the failing names must be as many as that count.
@@ -1287,8 +1288,6 @@ export function timeoutOnlyFiles(
   if (summary.failing.length === 0) return undefined;
   if (summary.fail !== scan.timedOut.length || summary.failing.length !== summary.fail)
     return undefined;
-  // An unhandled error between tests is a failure that no `(fail)` line names.
-  if (/^\s*\d+ errors?$/m.test(output) || /Unhandled error/.test(output)) return undefined;
   const timedOut = new Set(scan.timedOut);
   const files = new Set<string>();
   for (const name of summary.failing) {
@@ -1297,7 +1296,32 @@ export function timeoutOnlyFiles(
     files.add(file);
   }
   if (files.size > RERUN_MAX_FILES) return undefined;
+  // An unhandled error between tests is a failure that no `(fail)` line names. R1302: one is part of a timeout when
+  // its own stack starts in a file that timed out (bun killed that test's children at its timeout, and its body went on
+  // to fail an assertion). The rerun runs that file alone, so a real error there shows again.
+  if (!unhandledErrorsAreTimeouts(output, files)) return undefined;
   return [...files].sort();
+}
+
+/**
+ * R1302: true when the output has no unhandled error, or when every `# Unhandled error between tests` block's first
+ * test-file stack frame names one of `files` and bun's closing `N error(s)` count is exactly those blocks. Any other
+ * shape (an error from another file, a block with no test-file frame, an error count the blocks do not explain, or an
+ * `Unhandled error` line outside a block) is a real failure.
+ */
+export function unhandledErrorsAreTimeouts(output: string, files: ReadonlySet<string>): boolean {
+  const errors = Number(/^\s*(\d+) errors?$/m.exec(output)?.[1] ?? 0);
+  const blocks = output.split(/^# Unhandled error between tests$/m).slice(1);
+  if (blocks.length !== errors) return false;
+  if (blocks.length === 0) return !/Unhandled error/.test(output);
+  return blocks.every((b) => {
+    // only the block itself: bun opens and closes it with a dashed line, and what follows belongs to later tests
+    const body = b.split(/^-{5,}$/m)[1] ?? "";
+    const frame = /\(([^()\s]+\.test\.[cm]?[jt]sx?):\d+:\d+\)/
+      .exec(body)?.[1]
+      ?.replaceAll("\\", "/");
+    return frame !== undefined && [...files].some((f) => frame === f || frame.endsWith(`/${f}`));
+  });
 }
 
 /** R1286: what the timeout rerun did, per file, for the receipt (so a creeping slowdown stays visible). */
@@ -1390,7 +1414,9 @@ export async function testStep(
     if (scan.timedOut.length > 0) timeCause = true;
     // A failing test that did not time out, failures the timeout lines do not account for, or an error between tests
     // (which names no failing test) is not on time. Review M5a: checked whatever the failing list holds.
-    if (/^\s*\d+ errors?$/m.test(t.output) || /Unhandled error/.test(t.output)) timeOnly = false;
+    // R1302: unless each such error is a timed-out test's own (it went on after bun's timeout and then threw).
+    const timedOutFiles = new Set(scan.timedOut.map((e) => e.split(" > ")[0] ?? ""));
+    if (!unhandledErrorsAreTimeouts(t.output, timedOutFiles)) timeOnly = false;
     if (
       (summary.fail > 0 || summary.failing.length > 0) &&
       (summary.fail !== scan.timedOut.length || summary.failing.length !== summary.fail)
