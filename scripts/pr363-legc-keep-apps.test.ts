@@ -85,6 +85,8 @@ const FULL_APP_SHA256: Readonly<Record<string, string>> = {
   // PR-607: added with the family (the app al-runner and BC ran on 2026-12-02)
   // PR-608: 4 cells appended (the app al-runner and BC ran on 2026-12-02, 15:4xZ)
   "xml-dom": "6ff241d35c0debd42cc0ad498d7673ae95c78dd5398b8c7b7b81c2884dd64730",
+  // PR-609: added with the family (the app al-runner and BC ran on 2026-12-02)
+  "hash-guid-recordid": "e069c9dc30b6163b34abb54375d0067a4339bbf0368cea8ccf127065db19c072",
 };
 
 describe("PR-363: emitApp's subset option", () => {
