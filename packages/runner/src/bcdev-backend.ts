@@ -238,8 +238,8 @@ export interface BcDevConfig {
 }
 
 /**
- * PR-479 review S4: how long the control app lets a client op stay bound: its cap (`MaxRunBoundMs` in ControlState,
- * 600 s). The driver gets ONE total deadline for the op, from the bind to `ran`, of this bound minus 60 s, so the
+ * PR-479 review S4: how long the control app lets a client op stay bound: 600 s, under its cap (`MaxRunBoundMs` in
+ * ControlState, 600 s until 1.0.0.32 and 960 s since PR-590's 1.0.0.33; a client op always sends this 600 s). The driver gets ONE total deadline for the op, from the bind to `ran`, of this bound minus 60 s, so the
  * driver's deadline always fires before the control's.
  */
 const CLIENT_RUN_BOUND_MS = 600_000;

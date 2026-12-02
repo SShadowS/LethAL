@@ -1,7 +1,9 @@
 namespace LethAL.Control;
 
 using System.Environment;
+using System.TestTools.CodeCoverage;
 using System.TestTools.TestRunner;
+using System.Tooling;
 
 /// <summary>
 /// R198: phase 2 of a `RunMutantMany` op. A LOOP over the requested methods, one CODEUNIT.Run of
@@ -60,6 +62,8 @@ codeunit 91012 "LC Run Many"
         Displaced: Boolean;
         SuiteUnresolved: Boolean;
         SuiteUnresolvedReason: Text;
+        CollectCoverage: Boolean;
+        CoverageObjectIdFilter: Text;
 
     trigger OnRun()
     begin
@@ -78,6 +82,18 @@ codeunit 91012 "LC Run Many"
         Displaced := false;
         SuiteUnresolved := false;
         SuiteUnresolvedReason := '';
+        CollectCoverage := false;
+        CoverageObjectIdFilter := '';
+    end;
+
+    /// <summary>PR-590 (PR-585 spec §5): collect Code Coverage PER METHOD in this call (`RunMutantManyWithCoverage`).
+    /// Called after SetRequest, which resets it. `ObjectIdFilter` is the artifact's own id ranges, as for
+    /// `RunMutantWithCoverage`; the action refuses an empty one BEFORE phase 1 claims (R58), never here, so a refusal
+    /// cannot strand a claimed marker.</summary>
+    procedure SetCoverage(ObjectIdFilter: Text)
+    begin
+        CollectCoverage := true;
+        CoverageObjectIdFilter := ObjectIdFilter;
     end;
 
     /// <summary>{endedBy, ranCount, methods: [{index, codeunitId, method, lineNo, sessionId,
@@ -142,6 +158,8 @@ codeunit 91012 "LC Run Many"
         I: Integer;
         LogInMgt: Codeunit LogInManagement;
         StartWorkDate: Date;
+        CodeCoverageMgt: Codeunit "Code Coverage Mgt.";
+        Sentinel: Codeunit "LC Coverage Sentinel";
     begin
         if FenceAttemptId = '' then
             Error('LC Run Many: SetRequest was not called with a fence; the loop runs only inside a claimed op.');
@@ -227,6 +245,16 @@ codeunit 91012 "LC Run Many"
             // the caller, so phase 3 still runs), own Commit.
             State.ProgressBegin(FenceAttemptId, FenceOpSeq, Index, CodeunitId, MethodName);
 
+            // PR-590: per-method coverage. Starting Code Coverage resets the table (the Test Runner's own per-method
+            // coverage, "AL Code Coverage Mgt.", saves the whole table after each method's Start with no subtraction),
+            // so each method's rows are its own. The sentinel is touched at BOTH ends of the window, so its lines read
+            // exactly 2 hits only when recording was on from start to end AND the table was reset for this method
+            // (review M1; AddMethodCoverage). The control app's own lines recorded in the window are outside the filter.
+            if CollectCoverage then begin
+                CodeCoverageMgt.StartApplicationCoverage();
+                Sentinel.Touch();
+            end;
+
             // Position the record on the codeunit header line, filtered to exactly the header and
             // this function line. Runner 130450 copies this record in OnRun BEFORE TestRunnerMgt
             // widens its own copy, so PlatformBeforeTestRun admits exactly this function; and
@@ -245,6 +273,10 @@ codeunit 91012 "LC Run Many"
             Mgt.RunTests(RunLine, ALTestSuite);
             // PROGRESS_BETWEEN_FIRST (R198): the very next statement after the run returns.
             State.ProgressBetween(FenceAttemptId, FenceOpSeq, Index);
+            if CollectCoverage then begin
+                Sentinel.Touch();
+                CodeCoverageMgt.StopApplicationCoverage();
+            end;
 
             // Read the result back off the FUNCTION line record (R206 §4 item 3). The codeunit
             // header line's Result is never read: under suite reuse UpdateCodeunitLine scans every
@@ -262,6 +294,8 @@ codeunit 91012 "LC Run Many"
             One.Add('codeunitResults', FunctionLineResults(Mgt, FnLine, CodeunitId, HeaderNames.Get(I)));
             One.Add('durationMs', DurationMs(CurrentDateTime - TStart));
             One.Add('observedActive', State.AttestationObservedActive());
+            if CollectCoverage then
+                AddMethodCoverage(One);
             Ran.Add(One);
 
             if StopAtFirstFailure and (Result <> 2) then begin
@@ -272,9 +306,67 @@ codeunit 91012 "LC Run Many"
 
         Out.Add('endedBy', EndedBy);
         Out.Add('ranCount', Ran.Count());
+        // PR-590 (PR-585 spec §3.1, delta M2): the server's own elapsed time for the call, from T0 (the time between
+        // methods included, which a sum of durationMs misses). A client reads it for the cap-edge deviation check.
+        Out.Add('elapsedMs', DurationMs(CurrentDateTime - T0));
         Out.Add('methods', Ran);
         Out.WriteTo(OutText);
         exit(OutText);
+    end;
+
+    /// <summary>PR-590: this method's Code Coverage rows, as `RunMutantWithCoverage`'s `coverage` array
+    /// ({objectType, objectId, lineNo, hits}, hits > 0 only), restricted to the artifact's filter. The sentinel's own
+    /// rows are read through the same filter (it is added to it) and reported as `coverageSentinel`, never as rows. A
+    /// method with `coverageSentinel` false had no recording: its rows prove nothing, and the client gives that replay
+    /// no evidence. `coverageScannedRows`/`coverageEmittedRows` say how much the filter kept (empty-vs-empty).</summary>
+    local procedure AddMethodCoverage(var One: JsonObject)
+    var
+        CodeCoverage: Record "Code Coverage";
+        Arr: JsonArray;
+        Row: JsonObject;
+        SentinelId: Integer;
+        SentinelHit: Boolean;
+        SentinelBad: Boolean;
+        SentinelMaxHits: Integer;
+        Scanned: Integer;
+        Emitted: Integer;
+    begin
+        SentinelId := Codeunit::"LC Coverage Sentinel";
+        CodeCoverage.SetFilter("Object ID", StrSubstNo('%1|%2', CoverageObjectIdFilter, SentinelId));
+        if CodeCoverage.FindSet() then
+            repeat
+                Scanned += 1;
+                if CodeCoverage."No. of Hits" > 0 then
+                    if (CodeCoverage."Object Type" = CodeCoverage."Object Type"::Codeunit) and (CodeCoverage."Object ID" = SentinelId) then begin
+                        // Exactly 2 on every hit CODE line: one touch at each end of this method's window. 1 = recording
+                        // stopped inside the window; more = the table kept an earlier method's hits. Object and
+                        // function rows are not judged (their hit counts are not per statement).
+                        if CodeCoverage."Line Type" = CodeCoverage."Line Type"::Code then begin
+                            if CodeCoverage."No. of Hits" = 2 then begin
+                                if not SentinelBad then
+                                    SentinelHit := true;
+                            end else begin
+                                SentinelBad := true;
+                                SentinelHit := false;
+                            end;
+                            if CodeCoverage."No. of Hits" > SentinelMaxHits then
+                                SentinelMaxHits := CodeCoverage."No. of Hits";
+                        end;
+                    end else begin
+                        Clear(Row);
+                        Row.Add('objectType', CodeCoverage."Object Type");
+                        Row.Add('objectId', CodeCoverage."Object ID");
+                        Row.Add('lineNo', CodeCoverage."Line No.");
+                        Row.Add('hits', CodeCoverage."No. of Hits");
+                        Arr.Add(Row);
+                        Emitted += 1;
+                    end;
+            until CodeCoverage.Next() = 0;
+        One.Add('coverage', Arr);
+        One.Add('coverageSentinel', SentinelHit);
+        One.Add('coverageSentinelHits', SentinelMaxHits);
+        One.Add('coverageScannedRows', Scanned);
+        One.Add('coverageEmittedRows', Emitted);
     end;
 
     /// <summary>One SelectTestMethodsByRange per DISTINCT codeunit in the request, in first-seen
