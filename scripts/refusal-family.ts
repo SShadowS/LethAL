@@ -104,6 +104,11 @@ export interface Family {
   /** PR-02: the app's `target` when the cells need one (DotNet needs `OnPrem`). */
   readonly target?: "OnPrem";
   /**
+   * PR-611: translation files, by path in the app (`Translations/<name>.<lang>.xlf`). When present, app.json carries the
+   * `TranslationFile` feature and each file is emitted beside `src/`. Absent: the app is byte-identical to before.
+   */
+  readonly translations?: Readonly<Record<string, string>>;
+  /**
    * PR-83: `TestPermissions = Disabled` on every test codeunit, for a family whose cells write tables. On LethAL's web-service
    * path BC runs a test without it under a restrictive default (#8160), so a cell's own Insert is refused before it runs.
    */
@@ -213,6 +218,13 @@ const BC1_LINUX = {
   os: "linux",
   server: "bc1",
   build: "BC 28.4.53241.56590 W1, en-US session",
+} as const;
+
+/** PR-611: bc3 (BC 28.4 W1 on Linux, the Continia server; a later build than bc1). */
+const BC3_LINUX = {
+  os: "linux",
+  server: "bc3",
+  build: "BC 28.4.53241.56646 W1, en-US session",
 } as const;
 
 const untouched = (type: string, method: string, call: string, vars: string[] = []): Cell => ({
@@ -19058,6 +19070,372 @@ ${eoCu("EO Helper")}
   bcMeasured: { ...BC1_LINUX, task: "PR-610" },
 };
 
+/**
+ * PR-611: captions, labels and languages as a generated BC differential (follows #10054). Every name is invented (`CL`).
+ * The app carries a Danish (da-DK) translation file, so each caption cell runs under English (1033) and Danish (1030);
+ * every cell sets its language first, so no cell depends on what an earlier test left. Format of dates and decimals
+ * under a language is Linux BC's culture data (PR-417): those cells are `locale`.
+ */
+const CL_VARS = [
+  'Row: Record "CL Row";',
+  'Plain: Record "CL Plain";',
+  'H: Codeunit "CL Labels";',
+  'St: Enum "CL Kind";',
+  "RR: RecordRef;",
+  "FR: FieldRef;",
+  "V: Variant;",
+  "T: Text;",
+  "Ok: Boolean;",
+];
+const CL_LANGS = [
+  ["ENU", 1033],
+  ["DAN", 1030],
+] as const;
+const cl = (
+  type: string,
+  method: string,
+  lang: number,
+  setup: string[],
+  answer: string,
+  locale = false,
+): Cell =>
+  dfc(
+    type,
+    method,
+    "",
+    CL_VARS,
+    [`GlobalLanguage(${lang});`, ...setup],
+    answer,
+    locale ? "locale" : undefined,
+  );
+/** The same cell under each language. */
+const clBoth = (
+  type: string,
+  method: string,
+  setup: string[],
+  answer: string,
+  locale = false,
+): Cell[] =>
+  CL_LANGS.map(([tag, lang]) => cl(type, `${method} ${tag}`, lang, setup, answer, locale));
+// the review (PR-611): MLField (CaptionML, no XLIFF unit) has its own cells, so a refusal of it hides no XLIFF caption
+const CL_FIELDS = ["K", "Amount", "NoCap", "Opt", "St"];
+const CL_CELLS: Cell[] = [
+  // --- controls, first: did BC load the XLIFF, and the CaptionML text source? If Control.Xliff answers `CL Row Cap`
+  // on BC, the translation did not load, and no Danish difference is filed (the pre-commitment's join rule) ---
+  cl("Control", "Xliff", 1030, [], "Row.TableCaption()"),
+  cl("Control", "CaptionML", 1030, [], "Row.FieldCaption(MLField)"),
+  // --- table and field captions: the record functions, FieldRef and RecordRef, FieldName ---
+  ...clBoth("Caption", "TableCaption", [], "Row.TableCaption() + '|' + Plain.TableCaption()"),
+  ...clBoth(
+    "Caption",
+    "FieldCaption",
+    [],
+    CL_FIELDS.map((x) => `Row.FieldCaption(${x})`).join(" + '|' + "),
+  ),
+  ...clBoth(
+    "Caption",
+    "FieldRefCaption",
+    ['RR.Open(Database::"CL Row");'],
+    `RR.Caption() + '|' + ${[1, 2, 3, 4, 5].map((n) => `RR.Field(${n}).Caption()`).join(" + '|' + ")}`,
+  ),
+  ...clBoth(
+    "Caption",
+    "CaptionML",
+    ['RR.Open(Database::"CL Row");'],
+    "Row.FieldCaption(MLField) + '|' + RR.Field(6).Caption()",
+  ),
+  // a FieldRef taken under Danish, read after the switch to English: does its caption follow the language?
+  cl(
+    "Caption",
+    "FieldRef held across switch",
+    1030,
+    [
+      'RR.Open(Database::"CL Row");',
+      "FR := RR.Field(4);",
+      "T := FR.Caption() + ',' + FR.OptionCaption();",
+      "GlobalLanguage(1033);",
+    ],
+    "T + '|' + FR.Caption() + ',' + FR.OptionCaption()",
+  ),
+  ...clBoth(
+    "Caption",
+    "FieldName",
+    [],
+    CL_FIELDS.map((x) => `Row.FieldName(${x})`).join(" + '|' + "),
+  ),
+  // --- option and enum captions through Format, a Variant, a FieldRef and Evaluate ---
+  ...clBoth(
+    "Option",
+    "Format",
+    ["Row.Opt := Row.Opt::Posted;"],
+    "Format(Row.Opt) + '|' + Format(Row.Opt, 0, 1) + '|' + Format(Row.Opt, 0, 9)",
+  ),
+  ...clBoth(
+    "Option",
+    "Variant",
+    ["Row.Opt := Row.Opt::Posted;", "V := Row.Opt;"],
+    "Format(V) + '|' + Format(V, 0, 9)",
+  ),
+  ...clBoth(
+    "Option",
+    "FieldRef",
+    ["Row.Init(); Row.Opt := Row.Opt::Posted;", "RR.GetTable(Row);", "FR := RR.Field(4);"],
+    "Format(FR.Value) + '|' + FR.OptionCaption() + '|' + FR.OptionMembers()",
+  ),
+  ...clBoth(
+    "Option",
+    "FieldRef Variant",
+    ["Row.Init(); Row.Opt := Row.Opt::Posted;", "RR.GetTable(Row);", "V := RR.Field(4).Value;"],
+    "Format(V) + '|' + Format(V, 0, 9)",
+  ),
+  ...(
+    [
+      ["English caption", "Posted Cap"],
+      ["Danish caption", "Bogført"],
+      ["member name", "Posted"],
+    ] as const
+  ).flatMap(([label, text]) =>
+    clBoth(
+      "Option",
+      `Evaluate ${label}`,
+      ["Row.Opt := Row.Opt::Draft;", `Ok := Evaluate(Row.Opt, ${al(text)});`],
+      `${n9("Ok")} + '|' + ${n9("Row.Opt")}`,
+    ),
+  ),
+  ...clBoth(
+    "Enum",
+    "Format",
+    ["St := St::High;", "V := St;"],
+    "Format(St) + '|' + Format(St, 0, 9) + '|' + Format(V)",
+  ),
+  // one FieldRef function per cell, so one refusal hides no other answer
+  ...(
+    [
+      ["FieldRef OptionCaption", "FR.OptionCaption()"],
+      ["FieldRef GetEnumValueCaption", "FR.GetEnumValueCaption(2)"],
+      ["FieldRef CaptionFromOrdinal", "FR.GetEnumValueCaptionFromOrdinalValue(1)"],
+    ] as const
+  ).flatMap(([label, expr]) =>
+    clBoth("Enum", label, ['RR.Open(Database::"CL Row");', "FR := RR.Field(5);"], expr),
+  ),
+  ...(
+    [
+      ["English caption", "High Cap"],
+      ["Danish caption", "Høj"],
+    ] as const
+  ).flatMap(([label, text]) =>
+    clBoth(
+      "Enum",
+      `Evaluate ${label}`,
+      ["St := St::Low;", `Ok := Evaluate(St, ${al(text)});`],
+      `${n9("Ok")} + '|' + ${n9("St.AsInteger()")}`,
+    ),
+  ),
+  // --- labels: a translated label with a Comment, a Locked one, one with MaxLength ---
+  ...clBoth(
+    "Label",
+    "Texts",
+    [],
+    `H.Hello() + '|' + StrSubstNo(H.Hello(), 'x') + '|' + H.Locked() + '|' + H.Short() + '|' + ${n9("StrLen(H.Short())")}`,
+  ),
+  ...clBoth("Label", "ErrorText", ["asserterror Error(H.Hello(), 'x');"], "GetLastErrorText()"),
+  // MaxLength 3, whose Danish target is 6 characters: cut, kept, or raised?
+  ...clBoth("Label", "MaxLength exceeded", [], `H.Cut() + '|' + ${n9("StrLen(H.Cut())")}`),
+  // a translated label filled with a translated caption
+  ...clBoth("Label", "StrSubstNo caption", [], "StrSubstNo(H.Hello(), Row.FieldCaption(Amount))"),
+  // --- text built from captions ---
+  ...clBoth(
+    "Text",
+    "StrSubstNo",
+    [],
+    "StrSubstNo('%1: %2 = %3', Row.TableCaption(), Row.FieldCaption(Amount), Format(Row.Opt::Posted))",
+  ),
+  ...clBoth(
+    "Text",
+    "ErrorFromCaptions",
+    ["asserterror Error('%1 %2', Row.FieldCaption(Opt), Row.TableCaption());"],
+    "GetLastErrorText()",
+  ),
+  // the platform's own message templates (FieldError, TestField): under Danish their wording is BC's language data
+  cl(
+    "Text",
+    "FieldError ENU",
+    1033,
+    ["Row.Init(); Row.K := 7;", "asserterror Row.FieldError(Amount, 'is wrong');"],
+    "GetLastErrorText()",
+  ),
+  cl(
+    "Text",
+    "FieldError DAN",
+    1030,
+    ["Row.Init(); Row.K := 7;", "asserterror Row.FieldError(Amount, 'is wrong');"],
+    "GetLastErrorText()",
+    true,
+  ),
+  cl(
+    "Text",
+    "TestField ENU",
+    1033,
+    ["Row.Init(); Row.K := 7;", "asserterror Row.TestField(Amount);"],
+    "GetLastErrorText()",
+  ),
+  cl(
+    "Text",
+    "TestField DAN",
+    1030,
+    ["Row.Init(); Row.K := 7;", "asserterror Row.TestField(Amount);"],
+    "GetLastErrorText()",
+    true,
+  ),
+  // --- GlobalLanguage get and set, switched mid-test, and WindowsLanguage ---
+  cl(
+    "Lang",
+    "Switch captions",
+    1030,
+    [
+      "T := Row.TableCaption() + ',' + Format(Row.Opt::Posted) + ',' + H.Hello();",
+      "GlobalLanguage(1033);",
+    ],
+    "T + '|' + Row.TableCaption() + ',' + Format(Row.Opt::Posted) + ',' + H.Hello() + '|' + Format(GlobalLanguage(), 0, 9)",
+  ),
+  cl(
+    "Lang",
+    "Switch formats",
+    1030,
+    [
+      "T := Format(1234.5) + ',' + Format(DMY2Date(5, 3, 2024)) + ',' + Format(true);",
+      "GlobalLanguage(1033);",
+    ],
+    "T + '|' + Format(1234.5) + ',' + Format(DMY2Date(5, 3, 2024)) + ',' + Format(true)",
+    true,
+  ),
+  cl(
+    "Lang",
+    "Untranslated language",
+    1031,
+    [],
+    "Row.TableCaption() + '|' + H.Hello() + '|' + Format(Row.Opt::Posted)",
+  ),
+  // only whether it raises: the platform's wording is not the answer
+  cl("Lang", "Unknown language", 1033, ["asserterror GlobalLanguage(9999);"], "'raised'"),
+  cl("Lang", "WindowsLanguage", 1030, [], n9("WindowsLanguage()"), true),
+];
+const CL_CU = ["CL Labels"] as const;
+const clCu = (name: (typeof CL_CU)[number]): string =>
+  `codeunit ${51000 + 1 + CL_CELLS.length + CL_CU.indexOf(name)} "${name}"`;
+/** The Danish translation: [trans-unit id (alc's, from the object and member names), English source, Danish target]. */
+const CL_DA: readonly (readonly [string, string, string])[] = [
+  ["Table 3761398503 - Property 2879900210", "CL Row Cap", "CL Række"],
+  ["Table 3761398503 - Field 1726892861 - Property 2879900210", "Key Cap", "Nøgle"],
+  ["Table 3761398503 - Field 636392376 - Property 2879900210", "Amount Cap", "Beløb"],
+  ["Table 3761398503 - Field 4085362997 - Property 2879900210", "NoCap", "UdenTekst"],
+  ["Table 3761398503 - Field 3698291261 - Property 2879900210", "Opt Cap", "Valg"],
+  [
+    "Table 3761398503 - Field 3698291261 - Property 62802879",
+    "Draft Cap,Posted Cap",
+    "Kladde,Bogført",
+  ],
+  ["Table 3761398503 - Field 478283073 - Property 2879900210", "St Cap", "Tilstand"],
+  ["Codeunit 2808983798 - NamedType 868134460", "Hello %1", "Hej %1"],
+  ["Codeunit 2808983798 - NamedType 461926420", "Short", "Kort"],
+  ["Enum 114284217 - EnumValue 3592530208 - Property 2879900210", "Low Cap", "Lav"],
+  ["Enum 114284217 - EnumValue 3116416530 - Property 2879900210", "High Cap", "Høj"],
+  // MaxLength 3, translated past it on purpose
+  ["Codeunit 2808983798 - NamedType 1117537996", "Abc", "Abcdef"],
+];
+const CL_XLF = `<?xml version="1.0" encoding="utf-8"?>
+<xliff version="1.2" xmlns="urn:oasis:names:tc:xliff:document:1.2">
+  <file datatype="xml" source-language="en-US" target-language="da-DK" original="CL">
+    <body>
+      <group id="body">
+${CL_DA.map(
+  ([
+    id,
+    source,
+    target,
+  ]) => `        <trans-unit id="${id}" size-unit="char" translate="yes" xml:space="preserve">
+          <source>${source}</source>
+          <target state="translated">${target}</target>
+        </trans-unit>`,
+).join("\n")}
+      </group>
+    </body>
+  </file>
+</xliff>
+`;
+export const CAPTIONS_LANGUAGES: Family = {
+  name: "captions-languages",
+  issue: "",
+  known: [],
+  testPermissions: "Disabled",
+  extraIds: CL_CU.length,
+  translations: { "Translations/CL.da-DK.xlf": CL_XLF },
+  support: `enum 51000 "CL Kind"
+{
+    value(0; Low) { Caption = 'Low Cap'; }
+    value(1; High) { Caption = 'High Cap'; }
+}
+
+table 51000 "CL Row"
+{
+    Caption = 'CL Row Cap';
+    fields
+    {
+        field(1; K; Integer) { Caption = 'Key Cap'; }
+        field(2; Amount; Decimal) { Caption = 'Amount Cap'; }
+        field(3; NoCap; Code[10]) { }
+        field(4; Opt; Option) { OptionMembers = Draft,Posted; OptionCaption = 'Draft Cap,Posted Cap'; Caption = 'Opt Cap'; }
+        field(5; St; Enum "CL Kind") { Caption = 'St Cap'; }
+        field(6; MLField; Text[20]) { CaptionML = ENU = 'ML Field', DAN = 'ML Felt'; }
+    }
+    keys { key(PK; K) { Clustered = true; } }
+}
+
+table 51001 "CL Plain"
+{
+    fields
+    {
+        field(1; K; Integer) { }
+    }
+    keys { key(PK; K) { Clustered = true; } }
+}
+
+${clCu("CL Labels")}
+{
+    var
+        HelloLbl: Label 'Hello %1', Comment = '%1 = a name';
+        LockedLbl: Label 'LOCKED TEXT', Locked = true;
+        ShortLbl: Label 'Short', MaxLength = 10;
+        CutLbl: Label 'Abc', MaxLength = 3;
+
+    procedure Cut(): Text
+    begin
+        exit(CutLbl);
+    end;
+
+    procedure Hello(): Text
+    begin
+        exit(HelloLbl);
+    end;
+
+    procedure Locked(): Text
+    begin
+        exit(LockedLbl);
+    end;
+
+    procedure Short(): Text
+    begin
+        exit(ShortLbl);
+    end;
+}
+`,
+  handles: {},
+  cells: CL_CELLS,
+  // PR-611: 44 of 60 equal (the XLIFF loaded on BC); silent #10063, #10064, #10065 (and #10054's Variant shape);
+  // refusals #10066, #10067, #10068; the two Danish platform-message cells are locale
+  bcMeasured: { ...BC3_LINUX, task: "PR-611" },
+};
+
 export const FAMILIES: Readonly<Record<string, Family>> = {
   [UNTOUCHED_HANDLE.name]: UNTOUCHED_HANDLE,
   [DOTNET_NO_OBJECT.name]: DOTNET_NO_OBJECT,
@@ -19144,6 +19522,8 @@ export const FAMILIES: Readonly<Record<string, Family>> = {
   [HASH_GUID_RECORDID.name]: HASH_GUID_RECORDID,
   // PR-610: appended (BC-check number 46): enums and options, read isolation and locking
   [ENUMS_OPTIONS.name]: ENUMS_OPTIONS,
+  // PR-611: appended (BC-check number 47): captions, labels and languages, with a da-DK translation file
+  [CAPTIONS_LANGUAGES.name]: CAPTIONS_LANGUAGES,
 };
 
 /** The first codeunit id; cell i is `BASE + 1 + i`. */
@@ -19456,13 +19836,15 @@ ${globals}${onRun}${tests}${[...handlers, ...readerHandlers, ...(c.procs ?? [])]
         runtime: "17.0",
         ...(f.target !== undefined ? { target: f.target } : {}),
         idRanges: [{ from: BASE_ID, to: BASE_ID + 1 + f.cells.length + (f.extraIds ?? 0) }],
-        features: ["NoImplicitWith"],
+        features:
+          f.translations !== undefined ? ["NoImplicitWith", "TranslationFile"] : ["NoImplicitWith"],
         ...(f.dependencies !== undefined ? { dependencies: f.dependencies } : {}),
       },
       null,
       2,
     )}\n`,
     "src/Cells.al": `// Generated by scripts/refusal-family.ts (PR-01), family ${f.name}: invented, no corpus source text.\n${f.support}\n${units.join("\n")}`,
+    ...(f.translations ?? {}),
   };
 }
 

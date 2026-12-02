@@ -5,6 +5,7 @@ import { join } from "node:path";
 import {
   BASE_ID,
   BC_UNAVAILABLE_TABLES,
+  CAPTIONS_LANGUAGES,
   CODEUNIT_FAILED,
   type Cell,
   type CellResult,
@@ -2121,6 +2122,7 @@ describe("PR-417: BC answers measured on Linux BC", () => {
     );
     expect(culture.map((f) => f.name).sort()).toEqual(
       [
+        CAPTIONS_LANGUAGES,
         DATES_FORMULAS,
         FORMAT_EVALUATE,
         FORMAT_REGION,
@@ -3364,7 +3366,7 @@ describe("PR-524: the events-binding family", () => {
 
   // Red: insert the family before report-items, or drop it from FAMILIES.
   test("last of FAMILIES (place 35, BC-check number 36): its BC-check id", () => {
-    expect(Object.keys(FAMILIES).at(-11)).toBe("events-binding");
+    expect(Object.keys(FAMILIES).at(-12)).toBe("events-binding");
     expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(34);
     expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051036");
   });
@@ -3669,7 +3671,7 @@ describe("PR-524: the interfaces-collections family", () => {
 
   // Red: insert the family before events-binding, or drop it from FAMILIES.
   test("last of FAMILIES (place 36, BC-check number 37): its BC-check id", () => {
-    expect(Object.keys(FAMILIES).at(-10)).toBe("interfaces-collections");
+    expect(Object.keys(FAMILIES).at(-11)).toBe("interfaces-collections");
     expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(35);
     expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051037");
   });
@@ -3822,7 +3824,7 @@ describe("PR-526: the transactions family", () => {
 
   // Red: insert the family before interfaces-collections, or drop it from FAMILIES.
   test("last of FAMILIES (place 38, BC-check number 38): its BC-check id", () => {
-    expect(Object.keys(FAMILIES).at(-9)).toBe("transactions");
+    expect(Object.keys(FAMILIES).at(-10)).toBe("transactions");
     expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(36);
     expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051038");
   });
@@ -4400,7 +4402,7 @@ describe("PR-527: the record-ops family", () => {
 
   // Red: insert the family before transactions, or drop it from FAMILIES.
   test("place 38 of FAMILIES (BC-check number 39): its BC-check id", () => {
-    expect(Object.keys(FAMILIES).at(-8)).toBe("record-ops");
+    expect(Object.keys(FAMILIES).at(-9)).toBe("record-ops");
     expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(37);
     expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051039");
   });
@@ -4833,7 +4835,7 @@ describe("PR-529: the value-semantics family", () => {
 
   // Red: insert the family before record-ops, or drop it from FAMILIES.
   test("last of FAMILIES (place 39, BC-check number 40): its BC-check id", () => {
-    expect(Object.keys(FAMILIES).at(-7)).toBe("value-semantics");
+    expect(Object.keys(FAMILIES).at(-8)).toBe("value-semantics");
     expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(38);
     expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051040");
   });
@@ -5654,7 +5656,7 @@ describe("PR-530: the test-framework family", () => {
 
   // Red: insert the family before value-semantics, or drop it from FAMILIES.
   test("last of FAMILIES (place 40, BC-check number 41): its BC-check id", () => {
-    expect(Object.keys(FAMILIES).at(-6)).toBe("test-framework");
+    expect(Object.keys(FAMILIES).at(-7)).toBe("test-framework");
     expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(39);
     expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051041");
   });
@@ -6556,6 +6558,8 @@ describe("PR-531: pathCells", () => {
       "hash-guid-recordid": [0, "4f53cda18c2b"],
       // PR-610: one path cell, Iso.SelectLatestVersionAfterIsolation (a SelectLatestVersion call)
       "enums-options": [1, "b8b8f8790828"],
+      // PR-611: no path cell (the empty list's hash)
+      "captions-languages": [0, "4f53cda18c2b"],
     });
   });
 
@@ -7692,8 +7696,8 @@ describe("PR-610: the enums-options family", () => {
   const byGroup = (g: string): number => f.cells.filter((c) => c.type === g).length;
 
   // Red: insert the family before hash-guid-recordid, or drop it from FAMILIES.
-  test("last of FAMILIES (place 45, BC-check number 46): its BC-check id", () => {
-    expect(Object.keys(FAMILIES).at(-1)).toBe("enums-options");
+  // PR-611: no longer last (captions-languages follows it); its place and id are unchanged
+  test("place 45 of FAMILIES (BC-check number 46): its BC-check id", () => {
     expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(44);
     expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051046");
   });
@@ -7737,5 +7741,93 @@ describe("PR-610: the enums-options family", () => {
           (/RR\.Field\(6\)/.test(s) && /FR\.OptionMembers\(\) \+ '\|'/.test(s)),
       }).toEqual({ cell: name(c), full: false });
     }
+  });
+});
+
+describe("PR-611: the captions-languages family", () => {
+  const f = CAPTIONS_LANGUAGES;
+  const CELLS = 60;
+  const name = (c: Cell): string => `${c.type}.${c.method}`;
+  const app = (): Record<string, string> => emitApp(f);
+  const al = (): string => app()["src/Cells.al"] ?? "";
+  const byGroup = (g: string): number => f.cells.filter((c) => c.type === g).length;
+
+  // Red: insert the family before enums-options, or drop it from FAMILIES.
+  test("last of FAMILIES (place 46, BC-check number 47): its BC-check id", () => {
+    expect(Object.keys(FAMILIES).at(-1)).toBe("captions-languages");
+    expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(45);
+    expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051047");
+  });
+
+  // Red: drop a cell, reuse a type/method pair, or move a support object off its id.
+  test("60 cells with distinct names in 7 groups, on codeunits 51001-51060; 2 tables, 1 enum, the labels codeunit", () => {
+    expect(f.cells).toHaveLength(CELLS);
+    expect(new Set(f.cells.map(name)).size).toBe(CELLS);
+    const ids = [...al().matchAll(/^codeunit (\d+) /gm)].map((m) => Number(m[1]));
+    expect(ids).toEqual([
+      BASE_ID + 1 + CELLS,
+      ...Array.from({ length: CELLS }, (_, i) => BASE_ID + 1 + i),
+    ]);
+    expect(al()).toContain(`codeunit ${BASE_ID + 1 + CELLS} "CL Labels"`);
+    expect([...al().matchAll(/^table (\d+) /gm)].map((m) => m[1])).toEqual(["51000", "51001"]);
+    expect([...al().matchAll(/^enum (\d+) /gm)].map((m) => m[1])).toEqual(["51000"]);
+    expect(
+      Object.fromEntries(
+        ["Control", "Caption", "Option", "Enum", "Label", "Text", "Lang"].map((g) => [
+          g,
+          byGroup(g),
+        ]),
+      ),
+    ).toEqual({ Control: 2, Caption: 11, Option: 14, Enum: 12, Label: 8, Text: 8, Lang: 5 });
+    expect(f.testPermissions).toBe("Disabled");
+  });
+
+  // Red (review BLOCK): drop the controls, or move them after the cells they guard.
+  test("the two controls come first, under Danish: the XLIFF caption and the CaptionML caption", () => {
+    expect(f.cells.slice(0, 2).map((c) => [name(c), c.setup?.[0]])).toEqual([
+      ["Control.Xliff", "GlobalLanguage(1030);"],
+      ["Control.CaptionML", "GlobalLanguage(1030);"],
+    ]);
+  });
+
+  // Red: drop the language prefix from `cl`, so a cell reads whatever language an earlier test left.
+  test("every cell sets its language first", () => {
+    for (const c of f.cells)
+      expect({
+        cell: name(c),
+        first: /^GlobalLanguage\(10(33|30|31)\);$/.test(c.setup?.[0] ?? ""),
+      }).toEqual({
+        cell: name(c),
+        first: true,
+      });
+  });
+
+  // Red (review S5): mark the untranslated language (1031) locale again, or unmark FieldError DAN.
+  test("only the platform's own language and culture data is locale", () => {
+    expect(f.cells.filter((c) => c.depends === "locale").map(name)).toEqual([
+      "Text.FieldError DAN",
+      "Text.TestField DAN",
+      "Lang.Switch formats",
+      "Lang.WindowsLanguage",
+    ]);
+  });
+
+  // Red: drop the TranslationFile feature, or the emitted file.
+  test("the app carries the da-DK translation (12 units) and the TranslationFile feature", () => {
+    const a = app();
+    expect(JSON.parse(a["app.json"] ?? "{}").features).toEqual([
+      "NoImplicitWith",
+      "TranslationFile",
+    ]);
+    const xlf = a["Translations/CL.da-DK.xlf"] ?? "";
+    expect(xlf).toContain('target-language="da-DK"');
+    expect([...xlf.matchAll(/<trans-unit id="/g)]).toHaveLength(12);
+  });
+
+  // Red: emit the feature for every family (the other direction of the guard above).
+  test("a family without translations keeps its app.json feature list and emits no translation file", () => {
+    const a = emitApp(ENUMS_OPTIONS);
+    expect(JSON.parse(a["app.json"] ?? "{}").features).toEqual(["NoImplicitWith"]);
+    expect(Object.keys(a).sort()).toEqual(["app.json", "src/Cells.al"]);
   });
 });

@@ -89,6 +89,8 @@ const FULL_APP_SHA256: Readonly<Record<string, string>> = {
   "hash-guid-recordid": "e069c9dc30b6163b34abb54375d0067a4339bbf0368cea8ccf127065db19c072",
   // PR-610: added with the family (the app al-runner and BC ran on 2026-12-02)
   "enums-options": "1e51cdaa125ec5b121668f8d9c40cc8de0abeb954cd17d79782a86c700edf642",
+  // PR-611: added with the family (the app al-runner and BC ran on 2026-12-02)
+  "captions-languages": "f344ac578bd9a127fc6f3bc54e72f871076c0aea0d4007e9d108c7754d850fa1",
 };
 
 describe("PR-363: emitApp's subset option", () => {
