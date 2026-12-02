@@ -124,6 +124,20 @@ describe("PR-370: the recheck phase", () => {
     expect(left?.type === "phase-left" ? left.elapsedMs : -1).toBeGreaterThanOrEqual(0);
   });
 
+  // PR-621 (R1299): the scaled budget and its inputs follow the nested split, and stand alone without phases.
+  test("PR-621: the scaled budget rides phase-left's detail, after the nested split", async () => {
+    const budgetScale = "budget 3600 s = min(7200, max(3600, 2 × 386.1 + 2.5 × 1))";
+    const withPhases = (await drive(async () => ({ ...NESTED, budgetScale }))).emitted.at(-1);
+    expect(withPhases).toMatchObject({
+      type: "phase-left",
+      phase: "recheck",
+      detail: `nested: generate 12.0 s, deploy 41.2 s, baseline 386.1 s, mutants 401.7 s, teardown 0.0 s; ${budgetScale}`,
+    });
+    const { phases: _drop, ...bare } = NESTED;
+    const alone = (await drive(async () => ({ ...bare, budgetScale }))).emitted.at(-1);
+    expect(alone).toMatchObject({ type: "phase-left", phase: "recheck", detail: budgetScale });
+  });
+
   test("a nested run with no phases: phase-left carries no detail", async () => {
     const { phases: _drop, ...bare } = NESTED;
     const { emitted } = await drive(async () => bare);

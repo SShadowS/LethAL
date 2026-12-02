@@ -69,6 +69,42 @@ export interface NestedRecheckResult {
   readonly budgetSpent?: {
     readonly budgetSeconds: number;
     readonly inBaseline: boolean;
+    /** PR-621 (R1299): the scaled budget's formula and inputs (`scaledRecheckBudget`), when the budget was scaled. */
+    readonly scale?: string;
+  };
+  /** PR-621 (R1299): the scaled budget's formula and inputs, for the `recheck` phase's detail; absent when fixed. */
+  readonly budgetScale?: string;
+}
+
+/**
+ * PR-621 (R1299, option 2; spec `2026-12-02-pr621-recheck-budget-scales-with-baseline.md`): the withheld-kill
+ * recheck's budget scales with its own baseline time B: min(2C, max(C, 2 × B + 2.5 × T)), rounded up, for the
+ * configured C and T targets. k = 2 and 2.5 s per target (c7's quiet per-target mutant cost, 2.32 s, rounded up) give c8
+ * 4,398 s against the 3,816 s it needed, and keep c7 at C. Before a baseline ends (B undefined) it is the upper bound.
+ */
+export const RECHECK_BUDGET_K = 2;
+export const RECHECK_BUDGET_PER_TARGET_S = 2.5;
+export const RECHECK_BUDGET_CAP_FACTOR = 2;
+export function scaledRecheckBudget(
+  configured: number,
+  targets: number,
+  baselineSeconds: number | undefined,
+): { readonly seconds: number; readonly text: string } {
+  const cap = RECHECK_BUDGET_CAP_FACTOR * configured;
+  if (baselineSeconds === undefined)
+    return { seconds: cap, text: `budget ${cap} s (no baseline ended: the upper bound)` };
+  const seconds = Math.ceil(
+    Math.min(
+      cap,
+      Math.max(
+        configured,
+        RECHECK_BUDGET_K * baselineSeconds + RECHECK_BUDGET_PER_TARGET_S * targets,
+      ),
+    ),
+  );
+  return {
+    seconds,
+    text: `budget ${seconds} s = min(${cap}, max(${configured}, ${RECHECK_BUDGET_K} × ${baselineSeconds.toFixed(1)} + ${RECHECK_BUDGET_PER_TARGET_S} × ${targets}))`,
   };
 }
 
@@ -140,9 +176,17 @@ export function ruleAWithheldKill(t: RecheckTarget): string | undefined {
 export function budgetSpentReason(budget: NonNullable<NestedRecheckResult["budgetSpent"]>): string {
   // Review L2: with the budget spent in the mutant phase, a missing row is most likely unreached, but the nested events
   // list no scheduled sites, so a site it dropped for another reason reads the same. Said as likely, not as certain.
+  const of = budgetOrigin(budget);
   return budget.inBaseline
-    ? `the recheck's ${budget.budgetSeconds} s budget (alRunnerV3.recheckBudgetSeconds) ran out inside its baseline, so no mutant was rechecked (R1299)`
-    : `the recheck's ${budget.budgetSeconds} s budget (alRunnerV3.recheckBudgetSeconds) ran out and it scored no row for this mutant, most likely because it never reached it (R1299)`;
+    ? `the recheck's ${budget.budgetSeconds} s budget (${of}) ran out inside its baseline, so no mutant was rechecked (R1299)`
+    : `the recheck's ${budget.budgetSeconds} s budget (${of}) ran out and it scored no row for this mutant, most likely because it never reached it (R1299)`;
+}
+
+/** PR-621: where a spent budget came from: the configured key, or the scaled formula with its inputs. */
+function budgetOrigin(budget: NonNullable<NestedRecheckResult["budgetSpent"]>): string {
+  return budget.scale === undefined
+    ? "alRunnerV3.recheckBudgetSeconds"
+    : `scaled from alRunnerV3.recheckBudgetSeconds: ${budget.scale}`;
 }
 
 /**
@@ -453,14 +497,19 @@ export async function runWithheldRecheck(d: RecheckDeps): Promise<RecheckSummary
   });
   // Once only: a throw inside an emit after `left()` reaches the catch, which calls it again.
   let hasLeft = false;
-  const left = (phases?: NestedRecheckResult["phases"]) => {
+  const left = (phases?: NestedRecheckResult["phases"], budgetScale?: string) => {
     if (hasLeft) return;
     hasLeft = true;
+    // PR-621 (R1299): the scaled budget and its inputs ride the phase's detail, after the nested split.
+    const detail = [
+      ...(phases !== undefined && phases.length > 0 ? [nestedSplit(phases)] : []),
+      ...(budgetScale !== undefined ? [budgetScale] : []),
+    ].join("; ");
     d.emit({
       type: "phase-left",
       phase: "recheck",
       elapsedMs: monoNow() - startedMs,
-      ...(phases !== undefined && phases.length > 0 ? { detail: nestedSplit(phases) } : {}),
+      ...(detail !== "" ? { detail } : {}),
     });
   };
   let result: NestedRecheckResult;
@@ -504,7 +553,7 @@ export async function runWithheldRecheck(d: RecheckDeps): Promise<RecheckSummary
   }
   // PR-277: a nested run a signal stopped part-way did not finish normally: nothing in it recovers a row.
   if (fired(d.stopSignal)) {
-    left(result.phases);
+    left(result.phases, result.budgetScale);
     const why = "a SIGTERM or SIGINT stopped it";
     d.emit({
       type: "warning",
@@ -597,14 +646,14 @@ export async function runWithheldRecheck(d: RecheckDeps): Promise<RecheckSummary
       },
     });
   }
-  left(result.phases);
+  left(result.phases, result.budgetScale);
   // PR-596 (R1299): a budget that ran out is named, with the count it left, distinct from rule (b)'s "no row".
   const spent = result.budgetSpent;
   if (spent !== undefined && unscoredByBudget > 0) {
     d.emit({
       type: "warning",
       code: RECHECK_BUDGET_CODE,
-      message: `[lethal] ${RECHECK_BUDGET_CODE}: the withheld-kill recheck's ${spent.budgetSeconds} s budget (alRunnerV3.recheckBudgetSeconds) ran out ${spent.inBaseline ? "inside its baseline" : "in its mutant phase"}; ${unscoredByBudget} of ${targets.length} withheld kill(s) were never rechecked and stay error. Their verdicts depend on how long this host took, not on the code: raise the budget, or run the recheck on a quieter host (R1299).`,
+      message: `[lethal] ${RECHECK_BUDGET_CODE}: the withheld-kill recheck's ${spent.budgetSeconds} s budget (${budgetOrigin(spent)}) ran out ${spent.inBaseline ? "inside its baseline" : "in its mutant phase"}; ${unscoredByBudget} of ${targets.length} withheld kill(s) were never rechecked and stay error. Their verdicts depend on how long this host took, not on the code: raise the budget, or run the recheck on a quieter host (R1299).`,
     });
   }
   return { targets: targets.length, recovered };

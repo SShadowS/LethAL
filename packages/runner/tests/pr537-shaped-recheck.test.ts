@@ -591,4 +591,13 @@ describe("PR-537: v3ShapedRecheckOf (cli wiring)", () => {
     expect(ran[0]?.recheck).toBeUndefined();
     expect(ran[0]?.instrumentedDir).toBe(join("/scratch", "shaped-recheck-instrumented"));
   });
+
+  // PR-621 (R1299): only the withheld-kill recheck scales its budget; this one keeps the configured value (R1313).
+  test("PR-621: the shaped recheck keeps its fixed budget: no rescale hook, no budget scale", async () => {
+    const { shaped, ran } = await wire(section);
+    const r = await shaped?.runner({ targets: [], tests: ["Pair Tests.First"], budgetSeconds: 60 });
+    expect(ran[0]?.timeBudgetSeconds).toBe(60);
+    expect(ran[0]?.rescaleTimeBudget).toBeUndefined();
+    expect(r?.budgetScale).toBeUndefined();
+  });
 });

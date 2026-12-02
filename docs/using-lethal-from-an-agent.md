@@ -255,7 +255,8 @@ compile-cache lines (with the workspace layer's miss reasons) and the slowest co
 It is for measurement runs and changes no verdict (measured on and off over the same scope).
 `"recheckWithheldKills"` (default `true` since PR-182; `false` opts out and saves about 10% of a run with many withheld
 rows) and `"recheckBudgetSeconds"` (default 3600) control and bound the recheck of withheld-kill rows after the main
-pass (PR-144; README, al-runner-v3 config list). Kills it recovers are not measured against BC and may be false where an
+pass (PR-144; README, al-runner-v3 config list). Since PR-621 (R1299) the budget scales with the recheck's own baseline
+time, up to twice the configured value; the `recheck` phase's `detail` prints the budget and its inputs. Kills it recovers are not measured against BC and may be false where an
 earlier test that al-runner refused would have set state on BC. A row the recheck does not recover stays `error`:
 unmeasured, never a kill. Evidence (PR-170): 42 of 58 recovered kills confirmed on BC, 0 false, 16 unmeasurable (9
 TestPage-only killers, 7 killers red at BC's baseline). The recheck is its own phase, `recheck`, after `teardown`: a

@@ -2076,6 +2076,12 @@ export interface SessionConfig {
    */
   readonly timeBudgetSeconds?: number;
   /**
+   * PR-621 (R1299): called at each `phase-left` `baseline` with the session's baseline seconds so far; its result
+   * becomes the time budget in seconds from then on. Only the withheld-kill recheck's nested session sets it
+   * (`scaledRecheckBudget`); absent, the budget stays `timeBudgetSeconds`.
+   */
+  readonly rescaleTimeBudget?: (baselineSeconds: number) => number;
+  /**
    * R955, test seam: registers the handler that spends the time budget on SIGTERM or SIGINT and
    * returns its remover (called when the session ends). Defaults to `registerProcessStopSignal`.
    * PR-277: `again` is the second signal's action (abandon the recheck, close the daemons).
@@ -4199,7 +4205,10 @@ function fencedReplayBackend(a: {
             ...(abortSession !== undefined ? { abortSession } : {}),
             groupPosition: j,
             chunkPrefix: opts.methods.slice(0, j),
-            callSettings: { requestCeilingMs: opts.requestCeilingMs, stopGraceMs: opts.stopGraceMs },
+            callSettings: {
+              requestCeilingMs: opts.requestCeilingMs,
+              stopGraceMs: opts.stopGraceMs,
+            },
           },
           {
             m: a.m,
@@ -4241,7 +4250,11 @@ async function pruneReplay(a: {
   readonly store: ResultsStore;
   readonly runId: number;
   readonly refs: readonly TestMethodRef[];
-  readonly methods: readonly { readonly key: string; readonly baselineMs: number; readonly budgetMs: number }[];
+  readonly methods: readonly {
+    readonly key: string;
+    readonly baselineMs: number;
+    readonly budgetMs: number;
+  }[];
 }): Promise<{ readonly warm: WarmOutcome; readonly key: string | undefined; readonly ms: number }> {
   const started = monoNow();
   const run = async (cache: Map<string, ReplayVerdict>, record: boolean) =>
@@ -4264,7 +4277,11 @@ async function pruneReplay(a: {
   try {
     const first = await run(a.prune.first, true);
     if (!a.prune.settings.doubleReplay)
-      return { warm: { kind: "one", verdict: first.verdict }, key: first.key, ms: monoNow() - started };
+      return {
+        warm: { kind: "one", verdict: first.verdict },
+        key: first.key,
+        ms: monoNow() - started,
+      };
     const second = await run(a.prune.second, false);
     return {
       warm: { kind: "two", first: first.verdict, second: second.verdict },
@@ -8998,6 +9015,9 @@ async function runSessionBody(
   const runStartWallMs = Date.now();
   let clockSuspends = 0;
   const onChurn: { stop?: (s: DaemonChurnStop) => void } = {};
+  // PR-621 (R1299): the baseline time so far, and the budget `rescaleTimeBudget` resets (set once the budget exists).
+  let baselineMsSoFar = 0;
+  const onBaselineLeft: { rescale?: (baselineSeconds: number) => void } = {};
   // R1227: the `seq` of the last `mutant-scored` event, where a degraded window starts in the stream.
   let lastScoredSeq = 0;
   const emit: RunEmitter = createEmitter([
@@ -9033,6 +9053,12 @@ async function runSessionBody(
     (e) => {
       const s = churn.see(e);
       if (s !== undefined) onChurn.stop?.(s);
+    },
+    (e) => {
+      if (cfg.rescaleTimeBudget === undefined || e.type !== "phase-left" || e.phase !== "baseline")
+        return;
+      baselineMsSoFar += e.elapsedMs;
+      onBaselineLeft.rescale?.(baselineMsSoFar / 1000);
     },
     // PR-252: a suspend is seen at the next event (ponytail: no timer; events are frequent in a run).
     () => {
@@ -10080,6 +10106,12 @@ async function runSessionBody(
       },
     ),
   );
+  onBaselineLeft.rescale = (baselineSeconds) => {
+    // Review m1: a budget already spent (cut inside this baseline, or out by its end) is not rescaled, so the report,
+    // the note and the warning name the limit that cut it, and the hook's own record (the recheck's formula) agrees.
+    if (cfg.rescaleTimeBudget === undefined || timeBudget.exhausted) return;
+    timeBudget.seconds = cfg.rescaleTimeBudget(baselineSeconds);
+  };
   onChurn.stop = (s) => {
     emit({
       type: "warning",
