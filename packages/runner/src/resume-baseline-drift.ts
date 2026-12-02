@@ -61,8 +61,9 @@ export function baselineGradeFlips(
  * The mutants of a batch whose verdict may rest on the other grade of a flipped test:
  * - turned green: the mutants it covers now (`covering`), which an earlier run scored without it;
  * - turned red, under coverage "none": every executed mutant (each ran every green test);
- * - turned red: the mutants its stored green coverage reached (`coveredBy`, the session's own coverage filter over
- *   that coverage), the coverage the carried rows were scored with. With none stored, the test is `coverageUnknown`.
+ * - turned red: the mutants whose covering set, in the newest earlier run where it was green, held it. `covering`
+ *   in that run is rebuilt by `splitOf` (the session's own coverage split over that run's WHOLE baseline), so the
+ *   fallbacks and the line rule decide as they did then. With no stored coverage, the test is `coverageUnknown`.
  */
 export function driftAffected(a: {
   readonly flips: readonly GradeFlip[];
@@ -70,45 +71,58 @@ export function driftAffected(a: {
   readonly coverageNone: boolean;
   readonly execute: readonly string[];
   readonly covering: ReadonlyMap<string, readonly TestMethodRef[]>;
-  readonly coveredBy: (
-    ref: TestMethodRef,
-    coverage: NonNullable<TestVerdict["coverage"]>,
-  ) => Iterable<string>;
+  /** The covering sets an earlier baseline gives this batch's mutants (memoised per run by the caller or here). */
+  readonly splitOf: (
+    baseline: NonNullable<PriorBaseline["baseline"]>,
+  ) => ReadonlyMap<string, readonly TestMethodRef[]>;
   readonly nameOf: (ref: TestMethodRef) => string;
 }): { readonly mutants: readonly string[]; readonly coverageUnknown: readonly string[] } {
   const affected = new Set<string>();
   const coverageUnknown: string[] = [];
+  const splits = new Map<number, ReadonlyMap<string, readonly TestMethodRef[]>>();
+  const holds = (refs: readonly TestMethodRef[], key: string) =>
+    refs.some((r) => testKeyOf(r) === key);
   for (const f of a.flips) {
     const key = testKeyOf(f.ref);
     if (f.now === "green") {
-      for (const [id, refs] of a.covering)
-        if (refs.some((r) => testKeyOf(r) === key)) affected.add(id);
+      for (const [id, refs] of a.covering) if (holds(refs, key)) affected.add(id);
     } else if (a.coverageNone) {
       for (const id of a.execute) affected.add(id);
     } else {
-      const coverage = greenCoverageOf(f, a.priors);
-      if (coverage === undefined) coverageUnknown.push(a.nameOf(f.ref));
-      else for (const id of a.coveredBy(f.ref, coverage)) affected.add(id);
+      const was = greenBaselineOf(f, a.priors);
+      if (was === undefined) {
+        coverageUnknown.push(a.nameOf(f.ref));
+        continue;
+      }
+      let split = splits.get(was.runId);
+      if (split === undefined) {
+        split = a.splitOf(was.baseline);
+        splits.set(was.runId, split);
+      }
+      for (const [id, refs] of split) if (holds(refs, key)) affected.add(id);
     }
   }
   return { mutants: [...affected].sort(), coverageUnknown: coverageUnknown.sort() };
 }
 
 /**
- * For a test that was green in an earlier run and is not now: its coverage in the newest earlier run where it was
- * green, which is the coverage the carried rows were scored with. `undefined` when that run stored none.
+ * For a test that was green in an earlier run and is not now: the newest earlier run where it was green AND its row
+ * stored coverage, with that run's whole baseline (the split the carried rows were scored with). `undefined` when no
+ * such run stored its coverage.
  */
-export function greenCoverageOf(
+export function greenBaselineOf(
   flip: GradeFlip,
   priors: readonly PriorBaseline[],
-): TestVerdict["coverage"] | undefined {
+):
+  | { readonly runId: number; readonly baseline: NonNullable<PriorBaseline["baseline"]> }
+  | undefined {
   const key = testKeyOf(flip.ref);
   for (const e of flip.earlier) {
     if (e.grade !== "green") continue;
-    const row = priors
-      .find((p) => p.runId === e.runId)
-      ?.baseline?.find((b) => testKeyOf(b.ref) === key);
-    if (row?.verdict.coverage !== undefined) return row.verdict.coverage;
+    const baseline = priors.find((p) => p.runId === e.runId)?.baseline;
+    const row = baseline?.find((b) => testKeyOf(b.ref) === key);
+    if (baseline !== undefined && row?.verdict.coverage !== undefined)
+      return { runId: e.runId, baseline };
   }
   return undefined;
 }

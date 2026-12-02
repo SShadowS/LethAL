@@ -1339,6 +1339,20 @@ export class ResultsStore {
   }
 
   /**
+   * PR-595 (review 2): whether `runId` SCORED any mutant of batch `batchIndex` itself (a row it did not carry). A chain
+   * run that never reached a batch carries no verdict of it, so it is not compared there, rather than called unknown.
+   */
+  scoredInBatch(runId: number, batchIndex: number): boolean {
+    return (
+      this.db
+        .query(
+          "SELECT 1 FROM mutants WHERE run_id = ? AND batch_index = ? AND (carried IS NULL OR carried = 0) LIMIT 1",
+        )
+        .get(runId, batchIndex) !== null
+    );
+  }
+
+  /**
    * PR-595 (R1298): `runId` and every run it resumed, newest first, by `resumed_from`. A run stored before PR-595 has
    * no link: when the last run reached has no link but carried verdicts itself (it was a resume), the chain is cut
    * there and `complete` is false, which a caller reports as unknown, never as "no earlier run".

@@ -6,7 +6,7 @@ import {
   baselineGradeFlips,
   driftAffected,
   gradeOf,
-  greenCoverageOf,
+  greenBaselineOf,
 } from "../src/resume-baseline-drift";
 import { ResultsStore } from "../src/store";
 
@@ -77,22 +77,22 @@ describe("PR-595: baselineGradeFlips", () => {
     expect(flips).toEqual([]);
   });
 
-  test("greenCoverageOf takes the coverage of the newest earlier run where the test was green", () => {
+  test("greenBaselineOf takes the newest earlier run where the test was green with stored coverage, whole", () => {
     const priors = [
       { runId: 3, baseline: [row("A", "fail")] },
-      { runId: 2, baseline: [row("A", "pass", "P2")] },
+      { runId: 2, baseline: [row("A", "pass", "P2"), row("B", "pass", "P9")] },
       { runId: 1, baseline: [row("A", "pass", "P1")] },
     ];
     const [flip] = baselineGradeFlips([row("A", "fail")], priors).flips;
     if (flip === undefined) throw new Error("expected a flip");
-    expect(greenCoverageOf(flip, priors)?.entries).toEqual([
-      { objectType: "Codeunit", objectId: 79000, procedure: "P2" },
-    ]);
+    const got = greenBaselineOf(flip, priors);
+    expect(got?.runId).toBe(2);
+    expect(got?.baseline.map((b) => b.ref.method)).toEqual(["A", "B"]); // the whole baseline, not one row
     // No stored coverage in any green run: undefined (the session reports it as coverageUnknown).
     const bare = [{ runId: 2, baseline: [row("A", "pass")] }];
     const [f2] = baselineGradeFlips([row("A", "fail")], bare).flips;
     if (f2 === undefined) throw new Error("expected a flip");
-    expect(greenCoverageOf(f2, bare)).toBeUndefined();
+    expect(greenBaselineOf(f2, bare)).toBeUndefined();
   });
 });
 
@@ -104,8 +104,21 @@ describe("PR-595: driftAffected", () => {
   const today = [row("A", "fail"), row("B", "pass"), row("C", "pass")];
   const { flips } = baselineGradeFlips(today, priors);
   const byProc: Record<string, string[]> = { P1: ["M1", "M2"], P2: ["M9"] };
-  const coveredBy = (_r: TestMethodRef, cov: NonNullable<TestVerdict["coverage"]>) =>
-    cov.entries.flatMap((e) => byProc[(e as { procedure: string }).procedure] ?? []);
+  /** A stand-in for the session's split: each green row's procedure gives its mutants that row's test. */
+  let splitCalls = 0;
+  const splitOf = (
+    earlier: readonly { readonly ref: TestMethodRef; readonly verdict: TestVerdict }[],
+  ) => {
+    splitCalls += 1;
+    const out = new Map<string, TestMethodRef[]>();
+    for (const b of earlier) {
+      if (b.verdict.outcome !== "pass") continue;
+      for (const e of b.verdict.coverage?.entries ?? [])
+        for (const id of byProc[(e as { procedure: string }).procedure] ?? [])
+          out.set(id, [...(out.get(id) ?? []), b.ref]);
+    }
+    return out;
+  };
   const base = {
     flips,
     priors,
@@ -114,16 +127,28 @@ describe("PR-595: driftAffected", () => {
       ["M3", [ref("C")]],
       ["M9", [ref("B")]],
     ]),
-    coveredBy,
+    splitOf,
     nameOf: (r: TestMethodRef) => `T.${r.method}`,
   };
 
-  test("turned red: the mutants its stored green coverage reached; turned green: the mutants it covers now", () => {
+  test("turned red: the mutants whose earlier covering set held it (not M9, covered by B only); turned green: the mutants it covers now", () => {
     expect(flips.map((f) => f.ref.method)).toEqual(["A", "C"]);
     expect(driftAffected({ ...base, coverageNone: false })).toEqual({
       mutants: ["M1", "M2", "M3"],
       coverageUnknown: [],
     });
+  });
+
+  test("one split per earlier run, however many of its tests flipped", () => {
+    const two = [{ runId: 2, baseline: [row("A", "pass", "P1"), row("B", "pass", "P2")] }];
+    const f = baselineGradeFlips([row("A", "fail"), row("B", "fail")], two).flips;
+    splitCalls = 0;
+    expect(driftAffected({ ...base, flips: f, priors: two, coverageNone: false }).mutants).toEqual([
+      "M1",
+      "M2",
+      "M9",
+    ]);
+    expect(splitCalls).toBe(1);
   });
 
   test("turned red under coverage none: every executed mutant", () => {

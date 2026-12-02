@@ -18,7 +18,7 @@ import type {
 import type { MicrosoftMode } from "../src/digest-inputs";
 import type { RunEvent } from "../src/events";
 import { runSession } from "../src/orchestrator";
-import type { SessionReport } from "../src/report";
+import { type SessionReport, renderConsole } from "../src/report";
 import { ResultsStore } from "../src/store";
 import { AlRunnerV2RetiredError } from "../src/v2-retired";
 import { servedIsInstalled, testAppJson, testAppPackage } from "./helpers/proven-test-app";
@@ -964,7 +964,7 @@ describe("PR-595: resume baseline drift", () => {
       override async run(ref: TestMethodRef): Promise<TestVerdict> {
         const v = await super.run(ref);
         if (this.mutantRuns > 0 || v.outcome !== "pass") return v;
-        if (ref.method === o.failTest)
+        if (ref.method === o.failTest || o.failTest === "*")
           return {
             ...v,
             outcome: "fail",
@@ -1003,6 +1003,8 @@ describe("PR-595: resume baseline drift", () => {
     /** A middle resume (run 2) between run 1 and today; `cut`: its link is erased, as a pre-PR-595 row. */
     middle?: "linked" | "cut";
     cov?: boolean;
+    /** Run 1's rows moved to another batch index: as if it never scored batch 0. */
+    unscoredFirst?: boolean;
   }) {
     const dirs = await project();
     const store = new ResultsStore(":memory:");
@@ -1029,6 +1031,8 @@ describe("PR-595: resume baseline drift", () => {
     }
     if (c.dropSnapshot === true)
       store.db.run("DELETE FROM baseline_snapshots WHERE run_id = ?", [first]);
+    if (c.unscoredFirst === true)
+      store.db.run("UPDATE mutants SET batch_index = 99 WHERE run_id = ?", [first]);
     const { events, emit } = collect(store, false);
     const report = await runSession({
       ...base(store, dirs),
@@ -1073,16 +1077,35 @@ describe("PR-595: resume baseline drift", () => {
     expect(warned(s.events, "resume-baseline-drift")).toEqual([]);
   });
 
-  test("an earlier run with no stored baseline is unknown, said in the field and the warning, not as a caveat", async () => {
+  test("an earlier run that scored the batch but stored no baseline is unknown: in the field and the console, not a warning or caveat", async () => {
     const s = await driftCase({ failToday: "Pond", dropSnapshot: true });
     expect(s.drift).toHaveLength(1);
     expect(s.drift[0]?.tests).toEqual([]);
     expect(s.drift[0]?.unknownRuns).toEqual([s.first]);
     expect(s.report.resumeBaselineDrift?.unknownRuns).toEqual([s.first]);
     expect(s.report.validity.caveats).not.toContain("resume-baseline-drift");
-    expect(warned(s.events, "resume-baseline-drift")[0]).toContain(
-      `run(s) ${s.first}: their grades are unknown`,
+    // Review 1/2: a gate pins warning codes; an unknown is said in the report, not as a warning per batch.
+    expect(warned(s.events, "resume-baseline-drift")).toEqual([]);
+    expect(renderConsole(s.report)).toContain(
+      `run(s) ${s.first} stored no baseline to compare (unknown, not unchanged)`,
     );
+  });
+
+  test("an all-red baseline today still names every flipped test (review 5)", async () => {
+    const s = await driftCase({ failToday: "*" });
+    expect(s.drift).toHaveLength(1);
+    expect(s.drift[0]?.tests.map((t) => t.test).sort()).toEqual([
+      "Sandbox Tests.OverBudgetDetected",
+      "Sandbox Tests.Pond",
+      "Sandbox Tests.Space Step",
+    ]);
+    expect(s.report.validity.caveats).toContain("resume-baseline-drift");
+  });
+
+  test("an earlier run with no stored baseline that never scored the batch is not compared there (not unknown)", async () => {
+    const s = await driftCase({ failToday: "Pond", dropSnapshot: true, unscoredFirst: true });
+    expect(s.drift).toEqual([]);
+    expect(s.report.resumeBaselineDrift).toBeUndefined();
   });
 
   test("every run in the chain is compared, not only the resumed one: run 1 and run 2 both appear", async () => {
