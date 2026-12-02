@@ -83,6 +83,28 @@ describe("PR-592: the bound in the queue", () => {
     expect(r.recorded).toEqual(["M0", "M1", "M2", "M3", "M4"]);
   });
 
+  test("a bound below 1, NaN or a fraction is refused before any lane starts (it would park every lane forever)", async () => {
+    for (const bad of [0, -1, Number.NaN, 1.5]) {
+      let ran = 0;
+      await expect(
+        runScopeQueue({
+          units: [[{ mutantId: "M0" }]],
+          lanes: 1,
+          mayStart: () => true,
+          commit: new OrderedCommit(["M0"], () => undefined, 1),
+          isUnsafe: () => false,
+          lookAhead: { windowOf: () => 0, budgetSpent: () => false, windows: bad },
+          runUnit: async () => {
+            ran += 1;
+          },
+        }),
+      ).rejects.toThrow(
+        /^runScopeQueue: lookAhead.windows must be a whole number from 1, or Infinity; got /,
+      );
+      expect(ran).toBe(0);
+    }
+  });
+
   test("off: every unit is taken while window 0 runs; the records still come in manifest order", async () => {
     const r = await queue(W, Number.POSITIVE_INFINITY);
     expect(r.whileHeld).toEqual(["M0", "M1", "M2", "M3", "M4"]);

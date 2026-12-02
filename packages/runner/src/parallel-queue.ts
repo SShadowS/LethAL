@@ -510,6 +510,12 @@ export async function runScopeQueue<M extends { readonly mutantId: string }>(o: 
   let nextUnit = 0;
   let queuedW = weights.reduce((a, b) => a + b, 0);
   const look = o.lookAhead;
+  // PR-592: below 1 (or NaN) every lane parks with no unit running and nothing wakes them: refuse it.
+  const lw = look?.windows;
+  if (lw !== undefined && !(lw === Number.POSITIVE_INFINITY || (Number.isInteger(lw) && lw >= 1)))
+    throw new Error(
+      `runScopeQueue: lookAhead.windows must be a whole number from 1, or Infinity; got ${lw}`,
+    );
   const ended: boolean[] = [];
   let oldest = 0; // the first unit not yet ended
   const waiters: (() => void)[] = [];

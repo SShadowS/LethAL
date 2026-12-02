@@ -1000,7 +1000,14 @@ describe("PR-99: the split prefetch, through a session", () => {
       stub.baselineMs = 600_000;
       const split = splitOwner(stub, { barrierAfter: 1 });
       if (windows !== undefined) Object.assign(stub, { lookAheadWindows: () => windows });
+      const notices: string[] = [];
+      Object.assign(stub, { noteLanes: (m: string) => void notices.push(m) });
       const par = await session(root, stub, { workers: 2 });
+      // the lanes notice names a non-default look-ahead, and only then
+      expect(notices).toHaveLength(1);
+      if (windows === undefined) expect(notices[0]).not.toContain("look-ahead");
+      else
+        expect(notices[0]).toEndWith("; split look-ahead unbounded (LETHAL_V3_LOOKAHEAD, PR-592)");
       expect(table(par)).toEqual(table(one));
       expect(split.state.windows).toHaveLength(one.mutants.length); // one mutant a window
       const lastP1 = Math.max(...p1.map((c) => stub.activations.findIndex((a) => a.mutant === c)));

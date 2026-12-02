@@ -17689,8 +17689,17 @@ async function runMutantsParallel(
     }
   }
   // One notice for the call: the window that started the most lanes speaks for it.
-  if ((paced || split) && widest !== undefined)
-    owner.noteLanes?.(lanesNotice(widest.started, asked, cap, widest.reason, widest.warmupMs));
+  if ((paced || split) && widest !== undefined) {
+    // PR-592: name a non-default look-ahead, so a run's events tell an A/B arm apart (unset: unchanged text).
+    const look = split ? (owner.lookAheadWindows?.() ?? 1) : 1;
+    const lookNote =
+      look === 1
+        ? ""
+        : `; split look-ahead ${look === Number.POSITIVE_INFINITY ? "unbounded" : `${look} windows`} (LETHAL_V3_LOOKAHEAD, PR-592)`;
+    owner.noteLanes?.(
+      `${lanesNotice(widest.started, asked, cap, widest.reason, widest.warmupMs)}${lookNote}`,
+    );
+  }
 }
 
 /** R807: the build plus the run seed the v3 backend saw reported (structural; absent when none). */
