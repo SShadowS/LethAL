@@ -82,6 +82,8 @@ const FULL_APP_SHA256: Readonly<Record<string, string>> = {
   // PR-548: a new family (no earlier output to equal), pinned at its first emit; alc compiled it to 0 errors and 0 warnings on 2026-11-30
   // PR-548 fix round: moved on purpose (was 78dcfbbc7499…): Add resets both key fields after Init, and RefsSet's TableId differs from its RecordId's table
   "followups-1130": "e1338ae70f2ebd7099aa716871c6e6a00fadee3fbe5f67c99a7a5d31da20895f",
+  // PR-607: added with the family (the app al-runner and BC ran on 2026-12-02)
+  "xml-dom": "d9df7cb57f7221dd6d1f3a2a4ee4ef3c14c17e6800e47bda63bbd142348f5238",
 };
 
 describe("PR-363: emitApp's subset option", () => {

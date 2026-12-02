@@ -17012,6 +17012,983 @@ codeunit ${FU_HELPER + 1} "FU Run Collect"
   cells: FU_CELLS,
 };
 
+/**
+ * PR-607: XML as a generated BC differential: the XmlDocument DOM (create, ReadFrom, WriteTo, declarations, round trips,
+ * whitespace), escaping of the five XML specials and non-ASCII, XPath with and without an XmlNamespaceManager, the read
+ * and write options, and XmlPort shapes io-streams does not hold (attributes, a default namespace, repeated rows,
+ * specials, R1275's import with no source). Every name is invented (`XD`). Each cell answers through `V:[...]`.
+ */
+const XD_VARS = [
+  "Doc: XmlDocument;",
+  "Root: XmlElement;",
+  "E: XmlElement;",
+  "E2: XmlElement;",
+  "A: XmlAttribute;",
+  "N: XmlNode;",
+  "NL: XmlNodeList;",
+  "NS: XmlNamespaceManager;",
+  "Decl: XmlDeclaration;",
+  "RO: XmlReadOptions;",
+  "WO: XmlWriteOptions;",
+  "S: Text;",
+  "T: Text;",
+  "Ok: Boolean;",
+  "C: Char;",
+  "Lf: Text;",
+  "Cr: Text;",
+  'TB: Codeunit "Temp Blob";',
+  "OS: OutStream;",
+  "InS: InStream;",
+];
+/** Lf and Cr as one-character texts (an AL literal cannot hold a line break). */
+const XD_LF = ["C := 10;", "Lf := Format(C);", "C := 13;", "Cr := Format(C);"];
+/** `<r>` NL `  <a/>` NL `</r>`, with Lf. */
+const XD_WS = "'<r>' + Lf + '  <a/>' + Lf + '</r>'";
+/**
+ * Review B2: a written text with CR dropped and LF shown as `\n`, so the answer is one line and a CR LF against LF
+ * difference (host OS, Linux BC) cannot move every WriteTo cell; `Decl.LineEndings` measures that fact alone.
+ */
+const XD_S = "S.Replace(Cr, '').Replace(Lf, '\\n')";
+/** Every cell sets Cr and Lf first; a bare `S` answer is XD_S. */
+const xd = (type: string, method: string, setup: string[], answer: string): Cell =>
+  dfc(type, method, "", XD_VARS, [...XD_LF, ...setup], answer === "S" ? XD_S : answer);
+/** Reads `xml` into Doc (Ok says whether it parsed). */
+const xdRead = (xml: string) => `Ok := XmlDocument.ReadFrom(${al(xml)}, Doc);`;
+/** A document whose root element is Root. */
+const XD_NEW = [
+  "Doc := XmlDocument.Create();",
+  "Root := XmlElement.Create('r');",
+  "Doc.Add(Root);",
+];
+const XD_WT = "Doc.WriteTo(S);";
+const XD_SPECIALS: readonly (readonly [string, string])[] = [
+  ["amp", "a&b"],
+  ["lt", "a<b"],
+  ["gt", "a>b"],
+  ["quot", 'a"b'],
+  ["apos", "a'b"],
+  ["ae letters", "æøå"],
+  ["euro", "€5"],
+];
+const XD_PATHDOC = "<r><b id='1'>x</b><b id='2'>y</b><c>z</c><d><b id='3'>w</b></d></r>";
+const XD_NSDOC = "<r xmlns='urn:d' xmlns:p='urn:p'><b>x</b><p:c>y</p:c></r>";
+const XD_PORT_VARS = [
+  'Item: Record "XD Item";',
+  'TB: Codeunit "Temp Blob";',
+  'H: Codeunit "XD Helper";',
+  "OS: OutStream;",
+  "InS: InStream;",
+  "S: Text;",
+  "Ok: Boolean;",
+  "Doc: XmlDocument;",
+  "Root: XmlElement;",
+  "Decl: XmlDeclaration;",
+  "RO: XmlReadOptions;",
+  "C: Char;",
+  "Lf: Text;",
+  "Cr: Text;",
+];
+/** As xd: Cr and Lf set first, and a bare `S` answer is one line (CR dropped, LF shown as `\n`). */
+const xdPort = (method: string, port: string, setup: string[], answer: string): Cell =>
+  dfc(
+    "Port",
+    method,
+    "",
+    [`Xp: XmlPort "${port}";`, ...XD_PORT_VARS],
+    [...XD_LF, ...setup],
+    answer === "S" ? XD_S : answer,
+  );
+/** Rows of XD Item, after the table is emptied. */
+const xdRows = (rows: readonly (readonly [string, string])[]): string[] => [
+  "Item.DeleteAll();",
+  ...rows.map(
+    ([c, n]) => `Item.Init(); Item.Code := ${al(c)}; Item.Name := ${al(n)}; Item.Insert();`,
+  ),
+];
+/**
+ * Review B1: the export is read back as XML (its declared encoding and the root's InnerXml), not as text through the
+ * stream's default encoding, so the answer is the XmlPort's XML, not a code page; `Port.ExportRawUtf16` keeps one raw read.
+ */
+const XD_EXPORT = [
+  "TB.CreateOutStream(OS);",
+  "Xp.SetDestination(OS);",
+  "Xp.Export();",
+  "TB.CreateInStream(InS);",
+  // whitespace dropped explicitly, so the indentation the port writes never puts a line break in the answer
+  "RO.PreserveWhitespace := false;",
+  "Ok := XmlDocument.ReadFrom(InS, RO, Doc);",
+  "if Doc.GetDeclaration(Decl) then S := Decl.Encoding();",
+  "if Doc.GetRoot(Root) then S := S + '|' + Root.InnerXml();",
+];
+/** Imports `xml` through Xp after emptying the table. */
+const xdImport = (xml: string): string[] => [
+  "Item.DeleteAll();",
+  "TB.CreateOutStream(OS);",
+  `OS.WriteText(${al(xml)});`,
+  "TB.CreateInStream(InS);",
+  "Xp.SetSource(InS);",
+  "Xp.Import();",
+];
+const XD_ROWS3: readonly (readonly [string, string])[] = [
+  ["A1", "one"],
+  ["A2", "two"],
+  ["A3", "three"],
+];
+const XD_CELLS: Cell[] = [
+  // the DOM: create and write
+  xd("Dom", "EmptyElement", [...XD_NEW, XD_WT], "S"),
+  xd(
+    "Dom",
+    "WithContent",
+    ["Doc := XmlDocument.Create();", "Doc.Add(XmlElement.Create('r', '', 'x')); ", XD_WT],
+    "S",
+  ),
+  xd(
+    "Dom",
+    "WithNamespace",
+    ["Doc := XmlDocument.Create();", "Doc.Add(XmlElement.Create('r', 'urn:x')); ", XD_WT],
+    "S",
+  ),
+  xd(
+    "Dom",
+    "PrefixedName",
+    ["Doc := XmlDocument.Create();", "Doc.Add(XmlElement.Create('p:r', 'urn:x')); ", XD_WT],
+    "S",
+  ),
+  xd(
+    "Dom",
+    "ChildOrder",
+    [
+      ...XD_NEW,
+      "Root.Add(XmlElement.Create('a'));",
+      "Root.Add(XmlElement.Create('b'));",
+      "Root.AddFirst(XmlElement.Create('z'));",
+      XD_WT,
+    ],
+    "S",
+  ),
+  xd(
+    "Dom",
+    "AddAfterSelf",
+    [
+      ...XD_NEW,
+      "E := XmlElement.Create('a');",
+      "Root.Add(E);",
+      "E.AddAfterSelf(XmlElement.Create('b'));",
+      "E.AddBeforeSelf(XmlElement.Create('c'));",
+      XD_WT,
+    ],
+    "S",
+  ),
+  xd(
+    "Dom",
+    "RemoveChild",
+    [
+      ...XD_NEW,
+      "E := XmlElement.Create('a');",
+      "Root.Add(E);",
+      "Root.Add(XmlElement.Create('b'));",
+      "E.Remove();",
+      XD_WT,
+    ],
+    "S",
+  ),
+  xd(
+    "Dom",
+    "ReplaceWith",
+    [
+      ...XD_NEW,
+      "E := XmlElement.Create('a');",
+      "Root.Add(E);",
+      "E.ReplaceWith(XmlElement.Create('b'));",
+      XD_WT,
+    ],
+    "S",
+  ),
+  xd(
+    "Dom",
+    "SetAttribute",
+    [...XD_NEW, "Root.SetAttribute('k', 'v');", "Root.SetAttribute('a', '1');", XD_WT],
+    "S",
+  ),
+  xd(
+    "Dom",
+    "SetAttributeAgain",
+    [...XD_NEW, "Root.SetAttribute('k', 'v');", "Root.SetAttribute('k', 'w');", XD_WT],
+    "S",
+  ),
+  xd(
+    "Dom",
+    "RemoveAttribute",
+    [
+      ...XD_NEW,
+      "Root.SetAttribute('k', 'v');",
+      "Root.SetAttribute('m', 'n');",
+      "Root.RemoveAttribute('k');",
+      XD_WT,
+    ],
+    "S",
+  ),
+  xd(
+    "Dom",
+    "AttributeCount",
+    [...XD_NEW, "Root.SetAttribute('k', 'v');", "Root.SetAttribute('m', 'n');"],
+    n9("Root.Attributes().Count()"),
+  ),
+  xd(
+    "Dom",
+    "AttributeGet",
+    [
+      ...XD_NEW,
+      "Root.SetAttribute('k', 'v');",
+      "Ok := Root.Attributes().Get('k', A);",
+      "if Ok then S := A.Value();",
+    ],
+    `${n9("Ok")} + '|' + S`,
+  ),
+  xd("Dom", "AttributeGetMissing", [...XD_NEW, "Ok := Root.Attributes().Get('zz', A);"], n9("Ok")),
+  xd(
+    "Dom",
+    "NamespacedAttribute",
+    [...XD_NEW, "Root.SetAttribute('k', 'urn:a', 'v');", XD_WT],
+    "S",
+  ),
+  xd(
+    "Dom",
+    "Text",
+    [
+      ...XD_NEW,
+      "Root.Add(XmlText.Create('t'));",
+      "Root.Add(XmlElement.Create('e'));",
+      "Root.Add(XmlText.Create('u'));",
+      XD_WT,
+    ],
+    "S",
+  ),
+  xd("Dom", "CData", [...XD_NEW, "Root.Add(XmlCData.Create('a<b&c'));", XD_WT], "S"),
+  xd(
+    "Dom",
+    "CDataInnerText",
+    [...XD_NEW, "Root.Add(XmlCData.Create('a<b&c'));"],
+    "Root.InnerText()",
+  ),
+  xd("Dom", "Comment", [...XD_NEW, "Root.Add(XmlComment.Create(' c '));", XD_WT], "S"),
+  xd(
+    "Dom",
+    "ProcessingInstruction",
+    [...XD_NEW, "Root.Add(XmlProcessingInstruction.Create('pi', 'x=1'));", XD_WT],
+    "S",
+  ),
+  xd(
+    "Dom",
+    "InnerTextNested",
+    [xdRead("<r>a<b>b<c>c</c></b>d</r>"), "Doc.GetRoot(Root);"],
+    "Root.InnerText()",
+  ),
+  xd(
+    "Dom",
+    "InnerXml",
+    [xdRead("<r>a<b k='1'>b</b>&amp;</r>"), "Doc.GetRoot(Root);"],
+    "Root.InnerXml()",
+  ),
+  xd(
+    "Dom",
+    "ChildElementsCount",
+    [xdRead("<r>t<a/><b/>u<c/></r>"), "Doc.GetRoot(Root);"],
+    n9("Root.GetChildElements().Count()"),
+  ),
+  xd(
+    "Dom",
+    "ChildNodesCount",
+    [xdRead("<r>t<a/><b/>u<c/></r>"), "Doc.GetRoot(Root);"],
+    n9("Root.GetChildNodes().Count()"),
+  ),
+  xd(
+    "Dom",
+    "DescendantsByName",
+    [xdRead(XD_PATHDOC), "Doc.GetRoot(Root);"],
+    n9("Root.GetDescendantElements('b').Count()"),
+  ),
+  xd(
+    "Dom",
+    "NameParts",
+    [xdRead("<p:r xmlns:p='urn:p'/>"), "Doc.GetRoot(Root);"],
+    "Root.Name() + '|' + Root.LocalName() + '|' + Root.NamespaceUri()",
+  ),
+  xd("Dom", "RootParent", [...XD_NEW], n9("Root.GetParent(E)")),
+  xd(
+    "Dom",
+    "IsEmptyAfterRemove",
+    [...XD_NEW, "E := XmlElement.Create('a');", "Root.Add(E);", "E.Remove();"],
+    n9("Root.IsEmpty()"),
+  ),
+  xd(
+    "Dom",
+    "TextNodeAsElement",
+    [
+      xdRead("<r>t</r>"),
+      "Doc.GetRoot(Root);",
+      "Root.GetChildNodes().Get(1, N);",
+      "E := N.AsXmlElement();",
+    ],
+    "E.Name()",
+  ),
+  xd("Dom", "NameWithSpace", ["E := XmlElement.Create('a b');"], "E.Name()"),
+  xd(
+    "Dom",
+    "EmptyContentElement",
+    ["Doc := XmlDocument.Create();", "Doc.Add(XmlElement.Create('r', '', ''));", XD_WT],
+    "S",
+  ),
+  // declarations
+  xd(
+    "Decl",
+    "Utf8Standalone",
+    [
+      ...XD_NEW,
+      "Decl := XmlDeclaration.Create('1.0', 'UTF-8', 'yes');",
+      "Doc.SetDeclaration(Decl);",
+      XD_WT,
+    ],
+    "S",
+  ),
+  xd(
+    "Decl",
+    "Utf16",
+    [
+      ...XD_NEW,
+      "Decl := XmlDeclaration.Create('1.0', 'UTF-16', '');",
+      "Doc.SetDeclaration(Decl);",
+      XD_WT,
+    ],
+    "S",
+  ),
+  xd("Decl", "None", [...XD_NEW, XD_WT], "S"),
+  xd(
+    "Decl",
+    "ReadBack",
+    [xdRead("<?xml version='1.0' encoding='ISO-8859-1'?><r/>"), "Ok := Doc.GetDeclaration(Decl);"],
+    `${n9("Ok")} + '|' + Decl.Version() + '|' + Decl.Encoding() + '|' + Decl.Standalone()`,
+  ),
+  xd("Decl", "ReadBackNone", [xdRead("<r/>"), "Ok := Doc.GetDeclaration(Decl);"], n9("Ok")),
+  xd(
+    "Decl",
+    "RoundTrip",
+    [xdRead("<?xml version='1.0' encoding='utf-8' standalone='no'?><r/>"), XD_WT],
+    "S",
+  ),
+  // ReadFrom and round trips
+  xd("Read", "RoundTripAttributes", [xdRead("<r b='2' a='1'><c/></r>"), XD_WT], "S"),
+  xd("Read", "RoundTripSelfClosing", [xdRead("<r><a></a><b/></r>"), XD_WT], "S"),
+  xd("Read", "Invalid", [xdRead("<r><a></r>")], n9("Ok")),
+  xd("Read", "Empty", [xdRead("")], n9("Ok")),
+  xd("Read", "TwoRoots", [xdRead("<a/><b/>")], n9("Ok")),
+  xd("Read", "Comment", [xdRead("<!-- c --><r><!--d--></r>"), XD_WT], "S"),
+  xd("Read", "Doctype", [xdRead("<!DOCTYPE r><r/>"), XD_WT], `${n9("Ok")} + '|' + S`),
+  xd(
+    "Read",
+    "CharReference",
+    [xdRead("<r>&#65;&#x42;&lt;</r>"), "Doc.GetRoot(Root);"],
+    "Root.InnerText()",
+  ),
+  xd(
+    "Read",
+    "AttributeEntity",
+    [xdRead("<r k='a&amp;b&quot;c'/>"), "Doc.GetRoot(Root);", "Root.Attributes().Get('k', A);"],
+    "A.Value()",
+  ),
+  xd(
+    "Read",
+    "CrLfInText",
+    [
+      ...XD_LF,
+      "Ok := XmlDocument.ReadFrom('<r>a' + Cr + Lf + 'b</r>', Doc);",
+      "Doc.GetRoot(Root);",
+    ],
+    n9("StrLen(Root.InnerText())"),
+  ),
+  xd(
+    "Read",
+    "WhitespaceDefault",
+    [...XD_LF, `Ok := XmlDocument.ReadFrom(${XD_WS}, Doc);`, "Doc.GetRoot(Root);"],
+    n9("Root.GetChildNodes().Count()"),
+  ),
+  xd(
+    "Read",
+    "WhitespaceDefaultWrite",
+    [...XD_LF, `Ok := XmlDocument.ReadFrom(${XD_WS}, Doc);`, XD_WT],
+    n9("StrLen(S)"),
+  ),
+  // read and write options
+  xd(
+    "Opts",
+    "ReadPreserveWhitespace",
+    [
+      ...XD_LF,
+      "RO.PreserveWhitespace := true;",
+      `Ok := XmlDocument.ReadFrom(${XD_WS}, RO, Doc);`,
+      "Doc.GetRoot(Root);",
+    ],
+    n9("Root.GetChildNodes().Count()"),
+  ),
+  xd(
+    "Opts",
+    "ReadDropWhitespace",
+    [
+      ...XD_LF,
+      "RO.PreserveWhitespace := false;",
+      `Ok := XmlDocument.ReadFrom(${XD_WS}, RO, Doc);`,
+      "Doc.GetRoot(Root);",
+    ],
+    n9("Root.GetChildNodes().Count()"),
+  ),
+  xd(
+    "Opts",
+    "WritePreserveWhitespace",
+    [
+      ...XD_LF,
+      "RO.PreserveWhitespace := true;",
+      `Ok := XmlDocument.ReadFrom(${XD_WS}, RO, Doc);`,
+      "WO.PreserveWhitespace := true;",
+      "Doc.WriteTo(WO, S);",
+    ],
+    n9("StrLen(S)"),
+  ),
+  xd(
+    "Opts",
+    "WriteDropWhitespace",
+    [
+      ...XD_LF,
+      "RO.PreserveWhitespace := true;",
+      `Ok := XmlDocument.ReadFrom(${XD_WS}, RO, Doc);`,
+      "WO.PreserveWhitespace := false;",
+      "Doc.WriteTo(WO, S);",
+    ],
+    n9("StrLen(S)"),
+  ),
+  xd(
+    "Opts",
+    "WriteBuiltPreserveFalse",
+    [
+      ...XD_NEW,
+      "Root.Add(XmlElement.Create('a'));",
+      "Root.Add(XmlElement.Create('b'));",
+      "WO.PreserveWhitespace := false;",
+      "Doc.WriteTo(WO, S);",
+    ],
+    "S",
+  ),
+  // escaping (review B2: the element is written alone, so no declaration or indentation can move these cells)
+  ...XD_SPECIALS.map(([label, v]) =>
+    xd(
+      "Escape",
+      `Text ${label}`,
+      [`Root := XmlElement.Create('r', '', ${al(v)});`, "Root.WriteTo(S);"],
+      "S",
+    ),
+  ),
+  ...XD_SPECIALS.map(([label, v]) =>
+    xd(
+      "Escape",
+      `Attribute ${label}`,
+      ["Root := XmlElement.Create('r');", `Root.SetAttribute('k', ${al(v)});`, "Root.WriteTo(S);"],
+      "S",
+    ),
+  ),
+  ...XD_SPECIALS.map(([label, v]) =>
+    xd(
+      "Escape",
+      `InnerText back ${label}`,
+      [
+        "Doc := XmlDocument.Create();",
+        `Doc.Add(XmlElement.Create('r', '', ${al(v)}));`,
+        XD_WT,
+        "Ok := XmlDocument.ReadFrom(S, Doc);",
+        "Doc.GetRoot(Root);",
+      ],
+      `${n9("Ok")} + '|' + Root.InnerText()`,
+    ),
+  ),
+  xd("Escape", "NonAsciiName", ["Root := XmlElement.Create('æble');", "Root.WriteTo(S);"], "S"),
+  xd(
+    "Escape",
+    "ControlChar",
+    [
+      "C := 1;",
+      "T := 'a' + Format(C) + 'b';",
+      "Root := XmlElement.Create('r', '', T);",
+      "Root.WriteTo(S);",
+    ],
+    // review S2: the length, and the U+0001 shown as ^A, so the raw character never travels in the answer
+    `${n9("StrLen(S)")} + '|' + S.Replace(Format(C), '^A')`,
+  ),
+  // XPath
+  xd(
+    "XPath",
+    "SelectNodesCount",
+    [xdRead(XD_PATHDOC), "Doc.SelectNodes('//b', NL);"],
+    n9("NL.Count()"),
+  ),
+  xd(
+    "XPath",
+    "ChildOnlyCount",
+    [xdRead(XD_PATHDOC), "Doc.SelectNodes('/r/b', NL);"],
+    n9("NL.Count()"),
+  ),
+  xd(
+    "XPath",
+    "Position",
+    [
+      xdRead(XD_PATHDOC),
+      "Ok := Doc.SelectSingleNode('/r/b[2]', N);",
+      "if Ok then S := N.AsXmlElement().InnerText();",
+    ],
+    `${n9("Ok")} + '|' + S`,
+  ),
+  xd(
+    "XPath",
+    "Last",
+    [
+      xdRead(XD_PATHDOC),
+      "Ok := Doc.SelectSingleNode('/r/b[last()]', N);",
+      "if Ok then S := N.AsXmlElement().InnerText();",
+    ],
+    `${n9("Ok")} + '|' + S`,
+  ),
+  xd(
+    "XPath",
+    "AttributePredicate",
+    [
+      xdRead(XD_PATHDOC),
+      "Ok := Doc.SelectSingleNode('//b[@id=''3'']', N);",
+      "if Ok then S := N.AsXmlElement().InnerText();",
+    ],
+    `${n9("Ok")} + '|' + S`,
+  ),
+  xd(
+    "XPath",
+    "AttributeNode",
+    [xdRead(XD_PATHDOC), "Ok := Doc.SelectSingleNode('/r/b[1]/@id', N);"],
+    `${n9("Ok")} + '|' + ${n9("N.IsXmlAttribute()")}`,
+  ),
+  xd(
+    "XPath",
+    "TextNode",
+    [xdRead(XD_PATHDOC), "Ok := Doc.SelectSingleNode('/r/c/text()', N);"],
+    `${n9("Ok")} + '|' + ${n9("N.IsXmlText()")}`,
+  ),
+  xd("XPath", "Union", [xdRead(XD_PATHDOC), "Doc.SelectNodes('//b|//c', NL);"], n9("NL.Count()")),
+  xd("XPath", "NoMatch", [xdRead(XD_PATHDOC), "Ok := Doc.SelectSingleNode('/r/zz', N);"], n9("Ok")),
+  xd(
+    "XPath",
+    "RelativeFromElement",
+    [xdRead(XD_PATHDOC), "Doc.GetRoot(Root);", "Root.SelectNodes('d/b', NL);"],
+    n9("NL.Count()"),
+  ),
+  xd("XPath", "Invalid", [xdRead(XD_PATHDOC), "Ok := Doc.SelectNodes('//b[', NL);"], n9("Ok")),
+  xd(
+    "XPath",
+    "ListGetPastEnd",
+    [xdRead(XD_PATHDOC), "Doc.SelectNodes('//c', NL);", "NL.Get(2, N);"],
+    n9("N.IsXmlElement()"),
+  ),
+  xd(
+    "XPath",
+    "ListOrder",
+    [
+      xdRead(XD_PATHDOC),
+      "Doc.SelectNodes('//b', NL);",
+      "foreach N in NL do S += N.AsXmlElement().InnerText();",
+    ],
+    "S",
+  ),
+  // namespaces
+  xd("Ns", "DefaultNoManager", [xdRead(XD_NSDOC), "Doc.SelectNodes('//b', NL);"], n9("NL.Count()")),
+  xd(
+    "Ns",
+    "DefaultMapped",
+    [
+      xdRead(XD_NSDOC),
+      "NS.NameTable(Doc.NameTable());",
+      "NS.AddNamespace('d', 'urn:d');",
+      "Doc.SelectNodes('//d:b', NS, NL);",
+    ],
+    n9("NL.Count()"),
+  ),
+  xd(
+    "Ns",
+    "PrefixMapped",
+    [
+      xdRead(XD_NSDOC),
+      "NS.NameTable(Doc.NameTable());",
+      "NS.AddNamespace('q', 'urn:p');",
+      "Doc.SelectNodes('//q:c', NS, NL);",
+    ],
+    n9("NL.Count()"),
+  ),
+  xd(
+    "Ns",
+    "PrefixUnmapped",
+    [xdRead(XD_NSDOC), "Ok := Doc.SelectNodes('//p:c', NL);"],
+    `${n9("Ok")} + '|' + ${n9("NL.Count()")}`,
+  ),
+  xd(
+    "Ns",
+    "LocalNameFunction",
+    [xdRead(XD_NSDOC), "Doc.SelectNodes('//*[local-name()=''b'']', NL);"],
+    n9("NL.Count()"),
+  ),
+  xd(
+    "Ns",
+    "HasNamespace",
+    ["NS.AddNamespace('q', 'urn:q');"],
+    `${n9("NS.HasNamespace('q')")} + '|' + ${n9("NS.HasNamespace('zz')")}`,
+  ),
+  xd(
+    "Ns",
+    "LookupNamespace",
+    ["NS.AddNamespace('q', 'urn:q');", "Ok := NS.LookupNamespace('q', S);"],
+    `${n9("Ok")} + '|' + S`,
+  ),
+  xd(
+    "Ns",
+    "LookupPrefix",
+    ["NS.AddNamespace('q', 'urn:q');", "Ok := NS.LookupPrefix('urn:q', S);"],
+    `${n9("Ok")} + '|' + S`,
+  ),
+  xd(
+    "Ns",
+    "ChildInheritsDefault",
+    [xdRead(XD_NSDOC), "Doc.GetRoot(Root);", "Root.GetChildElements().Get(1, N);"],
+    "N.AsXmlElement().NamespaceUri()",
+  ),
+  xd(
+    "Ns",
+    "BuiltChildNamespace",
+    [
+      "Root := XmlElement.Create('r', 'urn:d');",
+      "Root.Add(XmlElement.Create('b', 'urn:d'));",
+      "Root.Add(XmlElement.Create('c'));",
+      "Root.WriteTo(S);",
+    ],
+    "S",
+  ),
+  xd(
+    "Ns",
+    "XmlnsAttribute",
+    [
+      "Root := XmlElement.Create('r');",
+      "Root.Add(XmlAttribute.CreateNamespaceDeclaration('p', 'urn:p'));",
+      "Root.Add(XmlElement.Create('c', 'urn:p'));",
+      "Root.WriteTo(S);",
+    ],
+    "S",
+  ),
+  // review B2: the line-ending fact alone (how many CRs WriteTo puts in an indented document)
+  xd(
+    "Decl",
+    "LineEndings",
+    [...XD_NEW, "Root.Add(XmlElement.Create('a'));", XD_WT],
+    `${n9("StrLen(S) - StrLen(S.Replace(Cr, ''))")} + '|' + ${n9("StrLen(S) - StrLen(S.Replace(Lf, ''))")}`,
+  ),
+  // review S1: the stream path E-Documents uses: WriteTo(OutStream), then ReadFrom(InStream)
+  ...(
+    [
+      ["StreamUtf8", "UTF-8"],
+      ["StreamUtf16", "UTF-16"],
+    ] as const
+  ).map(([m, enc]) =>
+    xd(
+      "Read",
+      m,
+      [
+        ...XD_NEW,
+        `Doc.SetDeclaration(XmlDeclaration.Create('1.0', '${enc}', ''));`,
+        "Root.Add(XmlElement.Create('a', '', 'æ€'));",
+        "TB.CreateOutStream(OS);",
+        "Doc.WriteTo(OS);",
+        "TB.CreateInStream(InS);",
+        "Ok := XmlDocument.ReadFrom(InS, Doc);",
+        "Doc.GetRoot(Root);",
+      ],
+      `${n9("TB.Length()")} + '|' + ${n9("Ok")} + '|' + Root.InnerText()`,
+    ),
+  ),
+  // review S1: xml:space="preserve" read with the default options
+  xd(
+    "Read",
+    "XmlSpacePreserve",
+    [
+      ...XD_LF,
+      `Ok := XmlDocument.ReadFrom('<r xml:space=''preserve''>' + Lf + '  <a/>' + Lf + '</r>', Doc);`,
+      "Doc.GetRoot(Root);",
+    ],
+    n9("Root.GetChildNodes().Count()"),
+  ),
+  // review S1: a relative XPath from an element, with the default namespace mapped
+  xd(
+    "Ns",
+    "RelativeMapped",
+    [
+      xdRead(XD_NSDOC),
+      "NS.NameTable(Doc.NameTable());",
+      "NS.AddNamespace('d', 'urn:d');",
+      "Doc.GetRoot(Root);",
+      "Ok := Root.SelectSingleNode('d:b', NS, N);",
+      "if Ok then S := N.AsXmlElement().InnerText();",
+    ],
+    `${n9("Ok")} + '|' + S`,
+  ),
+  // XmlPort shapes io-streams does not hold
+  xdPort(
+    "ExportAttribute",
+    "XD Items Attr",
+    [
+      ...xdRows([
+        ["A1", "one"],
+        ["A2", "two"],
+      ]),
+      ...XD_EXPORT,
+    ],
+    "S",
+  ),
+  xdPort("ExportNamespace", "XD Items Ns", [...xdRows([["A1", "one"]]), ...XD_EXPORT], "S"),
+  xdPort("ExportRepeated", "XD Items Plain", [...xdRows(XD_ROWS3), ...XD_EXPORT], "S"),
+  xdPort(
+    "ExportSpecials",
+    "XD Items Plain",
+    [...xdRows([["A1", `a&b<c>"d'e æ€`]]), ...XD_EXPORT],
+    "S",
+  ),
+  // an empty table still exports one empty Item element (MinOccurs defaults to Once): measured as it is
+  xdPort("ExportEmptyTable", "XD Items Plain", ["Item.DeleteAll();", ...XD_EXPORT], "S"),
+  // review B1: the one raw read, with the encoding named
+  xdPort(
+    "ExportRawUtf16",
+    "XD Items Plain",
+    [
+      ...xdRows([["A1", "one"]]),
+      "TB.CreateOutStream(OS);",
+      "Xp.SetDestination(OS);",
+      "Xp.Export();",
+      "TB.CreateInStream(InS, TextEncoding::UTF16);",
+      "S := H.ReadAll(InS);",
+    ],
+    "S",
+  ),
+  // review S1: the UTF-8 XmlPort (E-Documents' shape), read raw as UTF-8
+  xdPort(
+    "ExportUtf8Raw",
+    "XD Items Utf8",
+    [
+      ...xdRows([["A1", "æ€"]]),
+      "TB.CreateOutStream(OS);",
+      "Xp.SetDestination(OS);",
+      "Xp.Export();",
+      "TB.CreateInStream(InS, TextEncoding::UTF8);",
+      "S := H.ReadAll(InS);",
+    ],
+    "S",
+  ),
+  // review S1: export then import of that export, on the attribute port
+  xdPort(
+    "ExportImportRoundTrip",
+    "XD Items Attr",
+    [
+      ...xdRows([
+        ["R1", "a&b"],
+        ["R2", "æ"],
+      ]),
+      "TB.CreateOutStream(OS);",
+      "Xp.SetDestination(OS);",
+      "Xp.Export();",
+      "Item.DeleteAll();",
+      "TB.CreateInStream(InS);",
+      'Xmlport.Import(Xmlport::"XD Items Attr", InS);',
+      "if Item.FindLast() then S := Item.Code + '|' + Item.Name;",
+    ],
+    `${n9("Item.Count()")} + '|' + S`,
+  ),
+  xdPort(
+    "ImportRepeated",
+    "XD Items Plain",
+    xdImport(
+      "<Items><Item><Code>B1</Code><Name>x</Name></Item><Item><Code>B2</Code><Name>y</Name></Item><Item><Code>B3</Code><Name>z</Name></Item></Items>",
+    ),
+    n9("Item.Count()"),
+  ),
+  xdPort(
+    "ImportAttribute",
+    "XD Items Attr",
+    [...xdImport("<Items><Item Code='C1'><Name>n1</Name></Item></Items>"), "Item.FindFirst();"],
+    "Item.Code + '|' + Item.Name",
+  ),
+  xdPort(
+    "ImportEntities",
+    "XD Items Plain",
+    [
+      ...xdImport("<Items><Item><Code>D1</Code><Name>a&amp;b&lt;c&#233;</Name></Item></Items>"),
+      "Item.FindFirst();",
+    ],
+    "Item.Name",
+  ),
+  xdPort(
+    "ImportNamespaceMatch",
+    "XD Items Ns",
+    xdImport("<Items xmlns='urn:xd'><Item><Code>E1</Code><Name>n</Name></Item></Items>"),
+    n9("Item.Count()"),
+  ),
+  xdPort(
+    "ImportNamespaceMissing",
+    "XD Items Ns",
+    xdImport("<Items><Item><Code>E2</Code><Name>n</Name></Item></Items>"),
+    n9("Item.Count()"),
+  ),
+  xdPort(
+    "ImportUnknownElement",
+    "XD Items Plain",
+    xdImport("<Items><Item><Code>F1</Code><Zz>q</Zz></Item></Items>"),
+    n9("Item.Count()"),
+  ),
+  xdPort(
+    "ImportCodeTooLong",
+    "XD Items Plain",
+    xdImport("<Items><Item><Code>ABCDEFGHIJKLMNOPQRSTUVWXYZ</Code><Name>n</Name></Item></Items>"),
+    n9("Item.Count()"),
+  ),
+  // R1275: an import whose stream was never created, and #8024's import with no SetSource
+  xdPort(
+    "ImportStreamNotCreated",
+    "XD Items Plain",
+    ["Item.DeleteAll();", 'Ok := Xmlport.Import(Xmlport::"XD Items Plain", InS);'],
+    n9("Ok"),
+  ),
+  xdPort(
+    "ImportNoSource",
+    "XD Items Plain",
+    ["Item.DeleteAll();", "Xp.Import();"],
+    n9("Item.Count()"),
+  ),
+];
+// BASE_ID is declared after FAMILIES, so the literal, as IO_HELPER does
+const XD_HELPER = 51000 + 1 + XD_CELLS.length;
+export const XML_DOM: Family = {
+  name: "xml-dom",
+  // PR-607: measured on bc1 (Linux BC) 2026-12-02: 117 of 123 equal; no culture cell
+  bcMeasured: { ...BC1_LINUX, task: "PR-607" },
+  issue: "",
+  known: [],
+  testPermissions: "Disabled",
+  extraIds: 1,
+  dependencies: [
+    {
+      id: "63ca2fa4-4f03-4f2b-a480-172fef340d3f",
+      name: "System Application",
+      publisher: "Microsoft",
+      version: "28.0.0.0",
+    },
+  ],
+  support: `table 51000 "XD Item"
+{
+    fields
+    {
+        field(1; Code; Code[20]) { }
+        field(2; Name; Text[50]) { }
+    }
+    keys { key(PK; Code) { Clustered = true; } }
+}
+
+xmlport 51000 "XD Items Attr"
+{
+    Format = Xml;
+    Direction = Both;
+    schema
+    {
+        textelement(Items)
+        {
+            tableelement(Item; "XD Item")
+            {
+                fieldattribute(Code; Item.Code) { }
+                fieldelement(Name; Item.Name) { }
+            }
+        }
+    }
+}
+
+xmlport 51001 "XD Items Ns"
+{
+    Format = Xml;
+    Direction = Both;
+    DefaultNamespace = 'urn:xd';
+    UseDefaultNamespace = true;
+    schema
+    {
+        textelement(Items)
+        {
+            tableelement(Item; "XD Item")
+            {
+                fieldelement(Code; Item.Code) { }
+                fieldelement(Name; Item.Name) { }
+            }
+        }
+    }
+}
+
+xmlport 51003 "XD Items Utf8"
+{
+    Format = Xml;
+    Direction = Both;
+    Encoding = UTF8;
+    schema
+    {
+        textelement(Items)
+        {
+            tableelement(Item; "XD Item")
+            {
+                fieldelement(Code; Item.Code) { }
+                fieldelement(Name; Item.Name) { }
+            }
+        }
+    }
+}
+
+xmlport 51002 "XD Items Plain"
+{
+    Format = Xml;
+    Direction = Both;
+    schema
+    {
+        textelement(Items)
+        {
+            tableelement(Item; "XD Item")
+            {
+                fieldelement(Code; Item.Code) { }
+                fieldelement(Name; Item.Name) { }
+            }
+        }
+    }
+}
+
+codeunit ${XD_HELPER} "XD Helper"
+{
+    /// Every line to the end, each followed by '|'.
+    procedure ReadAll(var InS: InStream): Text
+    var
+        Line: Text;
+        Result: Text;
+    begin
+        while not InS.EOS do begin
+            InS.ReadText(Line);
+            Result += Line + '|';
+        end;
+        exit(Result);
+    end;
+}
+`,
+  handles: {},
+  cells: XD_CELLS,
+};
+
 export const FAMILIES: Readonly<Record<string, Family>> = {
   [UNTOUCHED_HANDLE.name]: UNTOUCHED_HANDLE,
   [DOTNET_NO_OBJECT.name]: DOTNET_NO_OBJECT,
@@ -17092,6 +18069,8 @@ export const FAMILIES: Readonly<Record<string, Family>> = {
   [C6_REFUSALS.name]: C6_REFUSALS,
   // PR-548: appended (BC-check number 43): the open Collect-scope, join and CountApprox follow-ups, for a per-cell BC differential
   [FOLLOWUPS_1130.name]: FOLLOWUPS_1130,
+  // PR-607: appended (BC-check number 44): the XmlDocument DOM, XPath and namespaces, escaping, XmlPort shapes
+  [XML_DOM.name]: XML_DOM,
 };
 
 /** The first codeunit id; cell i is `BASE + 1 + i`. */
