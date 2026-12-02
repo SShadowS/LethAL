@@ -30,7 +30,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 Priority is deliberately not a column: the `order` field sets the ordering inside each section, and
 that ordering is the priority.
 
-**94 of 1268 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
+**95 of 1269 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
 
 ---
 
@@ -1313,6 +1313,7 @@ that ordering is the priority.
 - **R1303** · XML as a generated BC differential (family xml-dom, PR-607): 117 of 123 cells equal on BC 28.4 (bc1) and al-runner edge-39aee3ead; one wrong error filed (#10038: a U+0001 in element text is written without error, BC raises); three unmapped refusals; one error-text rendering difference · [R1303.md](docs/roadmap/R1303.md) · open — measured 2026-12-02 (PR-607, PR-608): 120 of 127 equal on bc1; two wrong errors filed…
 - **R1304** · Hashing, HMAC, Guid, RecordId and Variant as a generated BC differential (family hash-guid-recordid, PR-609): 121 of 125 cells equal on BC 28.4 (bc1) and al-runner edge-39aee3ead; two silent wrong answers filed (#10049 Guid Evaluate of the hex-group form, #10050 RecordId Evaluate by table number), one wrong error filed (#10051 Format of a JsonObject Variant in format 9), one refusal mapped (#8086) · [R1304.md](docs/roadmap/R1304.md) · open — measured 2026-12-02 (PR-609); trigger: #10049, #10050, #10051 or #8086 fixed, then re-run the family
 - **R1305** · Enums and options, read isolation and locking as a generated BC differential (family enums-options, PR-610): 91 of 97 cells equal on BC 28.4 (bc1) and al-runner edge-39aee3ead; one silent wrong answer filed (#10054: a Variant holding an Option field loses its caption); five refusals filed and mapped (#10055 twice, #10056, #10058, #10059) · [R1305.md](docs/roadmap/R1305.md) · open — measured 2026-12-02 (PR-610); trigger: any of #10054, #10055, #10056, #10058, #10059 fixed, then…
+- **R1306** · After a --resume across a lost-database restart, the progress line's 'mutants: N/total' counts this segment's walk from zero (carried survivors, re-run kills, re-decided no-coverage mutants), so it reads BELOW the previous segment's count (edocs-b3: 268/648 before the crash, 235/648 two hours after) while no mutant past the earlier frontier has been decided; nothing on the line says it is re-walking · [R1306.md](docs/roadmap/R1306.md) · open — measured 2026-12-02 (edocs-b3 segment 4); the carry rule is by design (PR-456), the display is the…
 
 ---
 
