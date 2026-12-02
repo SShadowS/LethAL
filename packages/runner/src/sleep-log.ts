@@ -243,7 +243,9 @@ export function cachedSleepJudge(
 ): (startMs: number, endMs: number) => SleepVerdict | undefined {
   const ttl = opts.ttlMs ?? 10_000;
   const now = opts.nowMs ?? Date.now;
-  let cache: { readonly at: number; readonly entries: readonly SleepEntry[] | undefined } | undefined;
+  let cache:
+    | { readonly at: number; readonly entries: readonly SleepEntry[] | undefined }
+    | undefined;
   return (startMs, endMs) => {
     const at = now();
     if (cache === undefined || at - cache.at >= ttl) {
@@ -257,7 +259,9 @@ export function cachedSleepJudge(
       }
       cache = { at, entries };
     }
-    return cache.entries === undefined ? undefined : judgeSleepWindow(cache.entries, startMs, endMs, at);
+    return cache.entries === undefined
+      ? undefined
+      : judgeSleepWindow(cache.entries, startMs, endMs, at);
   };
 }
 

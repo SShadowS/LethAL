@@ -8,8 +8,8 @@ import { join } from "node:path";
 import { type SleepVerdict, cachedSleepJudge } from "../src/sleep-log";
 import {
   TIER_SLOWDOWN_WALL_MARGIN_MS,
-  TierSlowdownMonitor,
   type TierSlowdownGuarded,
+  TierSlowdownMonitor,
   type TierSlowdownStop,
 } from "../src/tier-slowdown";
 
