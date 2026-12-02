@@ -16,6 +16,20 @@ claim. S1 needed a design decision, made and priced in §3.1.
 - M1 to M7.
 Both reviews found no false-kill door.
 
+**Revision 4** (PR-590 step 0 on `bc2`, 2026-12-02; orchestrator ruling (b) the same day) replaces the 900 s ceiling.
+- A 720 s call cannot work on a BC with default settings. BC cuts any OData call at 480 s: HTTP 408 "took longer to
+  generate rows than the specified threshold (00:08:00)", which is `ODataServicesOperationTimeout`'s default.
+- The cut killed the session mid-method and stranded the tier (R1296), as did Bun's hidden ~360 s fetch cut before it
+  (R1295, fixed in `bcFetch`). Evidence: `/coord/handoff/PR-590/step0/`.
+- The prune must work on any customer BC with default settings, so:
+  - the ceiling is at most 450 s, and P is re-priced (§3.1);
+  - the prune refuses a `--request-ceiling-ms` plus grace above the server's operation limit, by name;
+  - `MaxRunBoundMs` stays 960000.
+- Step 0's other checks passed on `bc2` under control 1.0.0.34:
+  - per-method lines equal single-call lines (94 of 94);
+  - the sentinel read exactly 2 hits per method;
+  - coverage overhead was about 30 ms per method on the probe.
+
 ## 1. Why the evidence must be warm
 
 PR-578's pre-committed P1 compared the cold baseline's lines with PR-427's warm `reachedBy`, and it failed: 194 of
@@ -99,15 +113,35 @@ The decision has two parts.
    - Planned durations come from the batch's FROZEN baseline durations, scaled by the coverage overhead that step 0
      measures, and fixed for the whole batch, so keys do not churn (delta M4).
    - Methods that `coveringRuns` cannot fit go alone, as today.
-2. **The prune requires `--request-ceiling-ms` 900000** (the cap edge for a method with budget b is
-   900 − b − 30 s), with **P = 400 s**.
-   - P binds only on long sequences, splitting them at planned points.
-   - The gap between P and the cap edge (about 290 s at the 180 s budget floor) absorbs differences between planned
-     and real durations.
-   - With a budget above the floor, the edge shrinks, and the deviation check (below) catches any cap.
+2. **Revision 4: the prune requires `--request-ceiling-ms` 450000** (the cap edge for a method with budget b is
+   450 − b − 30 s, so 240 s at the 180 s budget floor), with **P = 45 s**.
+   - The ceiling plus grace (480 s) stays at BC's default OData operation limit; a call that passes it is cut by BC and
+     strands the tier (R1296).
+   - **The server's limit is checked before any call.** The prune refuses, by name (`bc-reach-prune-ceiling-over-limit`),
+     a `--request-ceiling-ms` plus grace above the server's operation limit. It reads the limit if BC exposes it;
+     otherwise it uses a documented default of 480 s.
+   - P = 45 s is priced at the 450 s ceiling in the table below (`/coord/handoff/PR-590/price/planner-c450-p*.out`).
+   - The gap between P and the cap edge (about 195 s at the budget floor) absorbs differences between planned and real
+     durations. With a budget above the floor, the edge shrinks, and the deviation check (below) catches any cap.
+   - Revision 3's 900 s ceiling with P = 400 s is withdrawn. Its row stays in the table as history.
 
 Priced on PR-427's survivors (`planner*.out`; median plan against each survivor's ACTUAL durations, through RunMany's
-cap rule):
+cap rule). Revision 4's rows at 450 s (all eight areas, 2,289 survivors; sessions today 2,982):
+
+| ceiling | P | deviated sequences | survivor seconds in deviation-free sequences | sessions planned, all areas |
+|---|---|---|---|---|
+| 450 s | 15 s | 0 | 100.0% | 6,652 |
+| 450 s | 30 s | 0 | 100.0% | 4,278 |
+| **450 s** | **45 s** | **4 (0.2%)** | **99.0%** | **3,522** |
+| 450 s | 60 s | 15 (0.7%) | 94.8% | 3,075 |
+| 450 s | 90 s | 67 (2.9%) | 76.8% | 2,758 |
+
+- P = 45 s against 60 s: about 450 more sessions, at about a second each, against about 4% more of the saving pool
+  (about 1,400 s a DO run). Below 45 s, the extra sessions buy almost nothing.
+- Like revision 3's figures, these use no inter-method time and only the probe's coverage overhead (about 30 ms per
+  method). They are re-stated from A's shadow run before they are quoted as a result.
+
+Revision 3's table, kept for history:
 
 | ceiling | P | survivors whose planned call would cap | survivor seconds in deviation-free sequences | sessions, f4-a (today 466) |
 |---|---|---|---|---|
@@ -116,8 +150,8 @@ cap rule):
 | 600 s | 240 s | 1.7% | 84.2% | 183 |
 | **900 s** | **480 s** (priced; revision 3 sets P = 400 s, which does not bind on this data either) | **0.0%** | **100.0%** | **183** |
 
-- At 900 s every survivor sequence fits its plan without a cap, on PR-427's data, with no inter-method time and no
-  coverage overhead.
+- (Revision 3, history.) At 900 s every survivor sequence fits its plan without a cap, on PR-427's data, with no
+  inter-method time and no coverage overhead.
   - The delta review re-checked this with each test's real budget (`max(2 × baseline, 180 s)`): still 0 caps.
   - But the margin is thin. f4-a's longest survivor sequence is 674 s of method time, against an edge of 690 s.
   - So P = 400 s splits such sequences on purpose, and the table must be re-priced with step 0's overhead before it is
@@ -130,10 +164,13 @@ cap rule):
   - So control N raises `MaxRunBoundMs` to cover ceiling + grace: 960000, which fits an Integer.
   - The cost, accepted: a client that dies mid-call leaves the lease held for up to about 16 minutes, instead of
     about 10.
+  - Revision 4: at the 450 s ceiling the old 600 s runway would suffice, but `MaxRunBoundMs` stays 960000 (orchestrator
+    ruling), built and gated in control 1.0.0.34.
 - **Measurements before the build** (§8 step 0, through LethAL's own transport from the container):
-  - a RunMany call of at least 700 s completes, answered and unstopped;
+  - ~~a RunMany call of at least 700 s completes~~ REFUSED by BC's 480 s operation limit (revision 4). In its place: a
+    RunMany call of about 420 s, under the 450 s ceiling, completes, answered and unstopped;
   - during it, EVERY heartbeat renew takes the unlocked path (0 locked renews);
-  - the coverage overhead per method, measured, which scales the plan.
+  - the coverage overhead per method, measured, which scales the plan (done: about 30 ms on the probe).
 - **A ceiling or P that the measurements refuse** sends the spec back here. It never quietly falls back to a lower
   ceiling.
 - **Hosted environments (delta M5):** a proxy ceiling of about 362 s was measured there (R44, R53). The prune is
@@ -231,7 +268,7 @@ manifest from before the field), means UNDECIDED, so that mutant's tests are kep
 
 **The legs.** All run on one DO-capable server with control ≥ N, the same LethAL commit, the same baseline, and PR-577
 r2 §8's slice:
-- **A:** `shadow`, at ceiling 900 s and P = 400 s;
+- **A:** `shadow`, at ceiling 450 s and P = 45 s (revision 4);
 - **B:** `on`, at the same ceiling and P, with the audit share 10;
 - **A1:** off, at the same ceiling and P (planned calls, no replays);
 - **A0:** off, at today's defaults.
@@ -267,7 +304,10 @@ and it is expected to be empty: order-dependent sequences give no evidence.
   - It must be scaled up for coverage overhead, which §8 step 0 measures.
   - So, about 9,300–13,500 s.
 - **Saving:** SUFFIX on codeunits drops about 35,100 s (PR-577 r2 §9), less the union's kept pairs and the keys with
-  no evidence. Under the 900 s plan, no keys are lost to layout deviations.
+  no evidence. Under revision 4's 450 s / 45 s plan, about 1% of survivor seconds sit in sequences whose plan would
+  cap on PR-427's data (§3.1). Those mutants run unpruned.
+- **Sessions:** revision 4's plan sends about 3,500 calls for those survivors, against about 3,000 today (§3.1), a
+  small added per-call cost.
 - **So the net is at most about 22,000–26,000 s per DO run of these areas,** before the audit's tenth.
   - Calls, `foreach` and `exit` joined the allowlist after PR-587's probe (PR-588), so DO's common kinds are decided.
   - The real figure is re-stated from A's shadow decisions, per kind.
@@ -276,8 +316,11 @@ and it is expected to be empty: order-dependent sequences give no evidence.
 ## 8. Build order (each with red tests, review, gates)
 
 0. **Measure (BC, bc1–bc3, invented AL; after step 1's control N is on that server):**
-   - a RunMany call lasting at least 700 s completes, answered and unstopped, at `--request-ceiling-ms` 900000, with
-     0 locked renews during it;
+   - ~~a RunMany call lasting at least 700 s completes at `--request-ceiling-ms` 900000~~ REFUSED by BC's 480 s
+     operation limit (PR-590, `bc2`, revision 4). In its place: a call of about 420 s completes, answered and
+     unstopped, at `--request-ceiling-ms` 450000, with 0 locked renews during it;
+   - DONE on `bc2` under control 1.0.0.34 (PR-590): the sentinel (exactly 2 hits per method), the overhead (about 30 ms
+     per method) and the line match (94 of 94);
    - the sentinel is hit per method in a 3-method call;
    - the coverage overhead per method, from the R1290 probe through RunMany coverage;
    - the probe's per-method lines match its single-call lines.
