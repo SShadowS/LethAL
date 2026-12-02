@@ -7,6 +7,7 @@ import {
   BC_UNAVAILABLE_TABLES,
   CAPTIONS_LANGUAGES,
   CODEUNIT_FAILED,
+  CODE_KEYS,
   type Cell,
   type CellResult,
   DATES_FORMULAS,
@@ -2123,6 +2124,7 @@ describe("PR-417: BC answers measured on Linux BC", () => {
     expect(culture.map((f) => f.name).sort()).toEqual(
       [
         CAPTIONS_LANGUAGES,
+        CODE_KEYS,
         DATES_FORMULAS,
         FORMAT_EVALUATE,
         FORMAT_REGION,
@@ -3366,7 +3368,7 @@ describe("PR-524: the events-binding family", () => {
 
   // Red: insert the family before report-items, or drop it from FAMILIES.
   test("last of FAMILIES (place 35, BC-check number 36): its BC-check id", () => {
-    expect(Object.keys(FAMILIES).at(-12)).toBe("events-binding");
+    expect(Object.keys(FAMILIES).at(-13)).toBe("events-binding");
     expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(34);
     expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051036");
   });
@@ -3671,7 +3673,7 @@ describe("PR-524: the interfaces-collections family", () => {
 
   // Red: insert the family before events-binding, or drop it from FAMILIES.
   test("last of FAMILIES (place 36, BC-check number 37): its BC-check id", () => {
-    expect(Object.keys(FAMILIES).at(-11)).toBe("interfaces-collections");
+    expect(Object.keys(FAMILIES).at(-12)).toBe("interfaces-collections");
     expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(35);
     expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051037");
   });
@@ -3824,7 +3826,7 @@ describe("PR-526: the transactions family", () => {
 
   // Red: insert the family before interfaces-collections, or drop it from FAMILIES.
   test("last of FAMILIES (place 38, BC-check number 38): its BC-check id", () => {
-    expect(Object.keys(FAMILIES).at(-10)).toBe("transactions");
+    expect(Object.keys(FAMILIES).at(-11)).toBe("transactions");
     expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(36);
     expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051038");
   });
@@ -4402,7 +4404,7 @@ describe("PR-527: the record-ops family", () => {
 
   // Red: insert the family before transactions, or drop it from FAMILIES.
   test("place 38 of FAMILIES (BC-check number 39): its BC-check id", () => {
-    expect(Object.keys(FAMILIES).at(-9)).toBe("record-ops");
+    expect(Object.keys(FAMILIES).at(-10)).toBe("record-ops");
     expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(37);
     expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051039");
   });
@@ -4835,7 +4837,7 @@ describe("PR-529: the value-semantics family", () => {
 
   // Red: insert the family before record-ops, or drop it from FAMILIES.
   test("last of FAMILIES (place 39, BC-check number 40): its BC-check id", () => {
-    expect(Object.keys(FAMILIES).at(-8)).toBe("value-semantics");
+    expect(Object.keys(FAMILIES).at(-9)).toBe("value-semantics");
     expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(38);
     expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051040");
   });
@@ -5656,7 +5658,7 @@ describe("PR-530: the test-framework family", () => {
 
   // Red: insert the family before value-semantics, or drop it from FAMILIES.
   test("last of FAMILIES (place 40, BC-check number 41): its BC-check id", () => {
-    expect(Object.keys(FAMILIES).at(-7)).toBe("test-framework");
+    expect(Object.keys(FAMILIES).at(-8)).toBe("test-framework");
     expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(39);
     expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051041");
   });
@@ -6560,6 +6562,8 @@ describe("PR-531: pathCells", () => {
       "enums-options": [1, "b8b8f8790828"],
       // PR-611: no path cell (the empty list's hash)
       "captions-languages": [0, "4f53cda18c2b"],
+      // PR-612: no path cell (the empty list's hash)
+      "code-keys": [0, "4f53cda18c2b"],
     });
   });
 
@@ -7753,8 +7757,8 @@ describe("PR-611: the captions-languages family", () => {
   const byGroup = (g: string): number => f.cells.filter((c) => c.type === g).length;
 
   // Red: insert the family before enums-options, or drop it from FAMILIES.
-  test("last of FAMILIES (place 46, BC-check number 47): its BC-check id", () => {
-    expect(Object.keys(FAMILIES).at(-1)).toBe("captions-languages");
+  // PR-612: no longer last (code-keys follows it); its place and id are unchanged
+  test("place 46 of FAMILIES (BC-check number 47): its BC-check id", () => {
     expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(45);
     expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051047");
   });
@@ -7829,5 +7833,93 @@ describe("PR-611: the captions-languages family", () => {
     const a = emitApp(ENUMS_OPTIONS);
     expect(JSON.parse(a["app.json"] ?? "{}").features).toEqual(["NoImplicitWith"]);
     expect(Object.keys(a).sort()).toEqual(["app.json", "src/Cells.al"]);
+  });
+});
+
+describe("PR-612: the code-keys family", () => {
+  const f = CODE_KEYS;
+  const CELLS = 115;
+  const name = (c: Cell): string => `${c.type}.${c.method}`;
+  const al = (): string => emitApp(f)["src/Cells.al"] ?? "";
+  const seeds = (c: Cell): string => (c.setup ?? []).filter((s) => /^H\.Seed/.test(s)).join(" ");
+
+  // Red: insert the family before captions-languages, or drop it from FAMILIES.
+  test("last of FAMILIES (place 47, BC-check number 48): its BC-check id", () => {
+    expect(Object.keys(FAMILIES).at(-1)).toBe("code-keys");
+    expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(46);
+    expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051048");
+  });
+
+  // Red: drop a cell, reuse a type/method pair, or move a support object off its id.
+  test("115 cells with distinct names in 13 groups, on codeunits 51001-51115; the table and the helper", () => {
+    expect(f.cells).toHaveLength(CELLS);
+    expect(new Set(f.cells.map(name)).size).toBe(CELLS);
+    const ids = [...al().matchAll(/^codeunit (\d+) /gm)].map((m) => Number(m[1]));
+    expect(ids).toEqual([
+      BASE_ID + 1 + CELLS,
+      ...Array.from({ length: CELLS }, (_, i) => BASE_ID + 1 + i),
+    ]);
+    expect(al()).toContain(`codeunit ${BASE_ID + 1 + CELLS} "CK Helper"`);
+    expect([...al().matchAll(/^table (\d+) /gm)].map((m) => m[1])).toEqual(["51000"]);
+    const groups: Record<string, number> = {};
+    for (const c of f.cells) groups[c.type] = (groups[c.type] ?? 0) + 1;
+    expect(groups).toEqual({
+      Order: 24,
+      Temp: 14,
+      Collation: 4,
+      Range: 24,
+      Nav: 8,
+      SecKey: 6,
+      Lower: 6,
+      Assign: 7,
+      Compare: 10,
+      IncStr: 3,
+      FmtEval: 3,
+      Dict: 3,
+      CaseStmt: 3,
+    });
+  });
+
+  // Red: drop CK_CLEAN from `ck`, so a cell walks rows an earlier cell left.
+  test("every cell empties the table first", () => {
+    for (const c of f.cells)
+      expect({ cell: name(c), first: c.setup?.[0] }).toEqual({
+        cell: name(c),
+        first: "Row.DeleteAll();",
+      });
+  });
+
+  // Red (review BLOCK): unmark a signed or collation cell, or mark an all-digit one locale.
+  test("only the signed set and the four collation controls are locale", () => {
+    expect(f.cells.filter((c) => c.depends === "locale").map(name)).toEqual([
+      "Order.Sign asc",
+      "Order.Sign desc",
+      "Order.Sign first last",
+      "Temp.Sign asc",
+      "Collation.AA database",
+      "Collation.AA temp",
+      "Collation.hyphen database",
+      "Collation.hyphen temp",
+    ]);
+  });
+
+  // Red (review BLOCK): put AA back into the mixed set (a Danish collation sorts it as Å).
+  test("only the collation controls seed AA", () => {
+    expect(f.cells.filter((c) => /[',]AA[',]/.test(seeds(c))).map(name)).toEqual([
+      "Collation.AA database",
+      "Collation.AA temp",
+    ]);
+  });
+
+  // Red: seed, walk or filter the database table in a Temp cell (the filing rule's twin must stay in memory).
+  // `\bRow\b` matches `H.Walk(Row)` and `Row.SetRange`, never `TempRow`; the first setup line empties `Row` by design.
+  test("every Temp cell and temp control seeds and walks the temporary record only", () => {
+    for (const c of f.cells.filter((c) => c.type === "Temp" || / temp$/.test(c.method)))
+      expect({
+        cell: name(c),
+        temp:
+          /^H\.SeedTemp\(TempRow, /.test(seeds(c)) &&
+          ![...(c.setup ?? []).slice(1), c.call].some((s) => /\bRow\b/.test(s)),
+      }).toEqual({ cell: name(c), temp: true });
   });
 });
