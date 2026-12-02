@@ -966,6 +966,8 @@ describe("v3RecheckOf (cli wiring)", () => {
     gate?: Promise<void>,
     /** PR-434: the nested session throws this after its events. */
     fail?: Error,
+    /** PR-596: the nested report's `timeBudget`. */
+    timeBudget?: Record<string, unknown>,
   ) {
     const built: { config: unknown; dir: string }[] = [];
     const ran: SessionConfig[] = [];
@@ -1000,6 +1002,7 @@ describe("v3RecheckOf (cli wiring)", () => {
           sourceSha256: "s",
           dependencySourceSha256: "d",
           validity: { executionContexts: [{ runnerBuild: "v", binarySha256: "b" }] },
+          ...(timeBudget !== undefined ? { timeBudget } : {}),
         } as never;
       },
       newStore: () =>
@@ -1015,6 +1018,27 @@ describe("v3RecheckOf (cli wiring)", () => {
 
   test("key absent: the recheck is built (default on, PR-182)", () => {
     expect(wire(section).recheck?.budgetSeconds).toBe(3600);
+  });
+
+  // PR-596 (R1299): the nested report's own budget stop reaches the driver as `budgetSpent`; a signal's or the memory
+  // guard's stop does not (the driver reports those as failures), and no stop gives nothing.
+  test("PR-596: the nested report's timeBudget becomes budgetSpent, only for the budget's own stop", async () => {
+    const req = { targets: [target("M1")], tests: ["T Codeunit.T1"], budgetSeconds: 60 };
+    const run = async (tb?: Record<string, unknown>) =>
+      (await wire(section, "al-runner-v3", undefined, undefined, tb).recheck?.runner(req))
+        ?.budgetSpent;
+    const base = { budgetSeconds: 60, unscheduledCount: 4, batchesNotStarted: 0 };
+    expect(await run(base)).toEqual({ budgetSeconds: 60, unscored: 4, inBaseline: false });
+    expect(await run({ ...base, baselineStopped: { testsRun: 1, testsTotal: 3 } })).toEqual({
+      budgetSeconds: 60,
+      unscored: 4,
+      inBaseline: true,
+    });
+    expect(await run({ ...base, stoppedBySignal: true })).toBeUndefined();
+    expect(
+      await run({ ...base, stoppedByMemory: { usedBytes: 1, boundBytes: 1, source: "m" } }),
+    ).toBeUndefined();
+    expect(await run(undefined)).toBeUndefined();
   });
 
   test("PR-256 (rule 2): the nested recheck never carries the stop; a config without the key is unchanged", async () => {

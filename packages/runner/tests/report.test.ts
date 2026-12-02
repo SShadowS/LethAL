@@ -373,6 +373,13 @@ describe("buildReport: hangCapable travels the site property path (R196)", () =>
     expect(
       buildReport(STATICS, seq([warn("run-suspend-log"), ...base])).validity.caveats,
     ).not.toContain("run-timings-void");
+    // PR-596: only the recheck's own budget warning raises its caveat; the recheck's failure warning does not.
+    expect(
+      buildReport(STATICS, seq([warn("recheck-budget-exhausted"), ...base])).validity.caveats,
+    ).toContain("recheck-budget-exhausted");
+    expect(
+      buildReport(STATICS, seq([warn("withheld-recheck-failed"), ...base])).validity.caveats,
+    ).not.toContain("recheck-budget-exhausted");
   });
 
   test("R939: serve-daemon-closed events become v3DaemonCloses and a TIMING sub-line; none, neither", () => {
