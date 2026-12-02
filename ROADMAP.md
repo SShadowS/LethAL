@@ -30,7 +30,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 Priority is deliberately not a column: the `order` field sets the ordering inside each section, and
 that ordering is the priority.
 
-**95 of 1276 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
+**94 of 1276 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
 
 ---
 
@@ -1304,7 +1304,7 @@ that ordering is the priority.
 - **R1292** · A cold BC server makes the first test of a bcdev baseline pay the first-touch load (DO: 47 s against 1.9 s warm), which can push it over the 120 s baseline cap: proposal, an opt-in throwaway warm-up call before each bcdev baseline (not counted, logged) · [R1292.md](docs/roadmap/R1292.md) · done (e62becc17)
 - **R1293** · Two more timed judgments must read the server1 suspend log: bench-record's run comparisons, and the tier-slowdown monitor (a test spanning a suspend inflates its duration and could trigger an acting-mode stop) · [R1293.md](docs/roadmap/R1293.md) · done (5ad24d937)
 - **R1294** · v3 split-queue lanes idle 23% of lane time on PR-151's one-window look-ahead bound, behind table field-trigger units merged into one procedure scope; an opt-in LETHAL_V3_LOOKAHEAD knob and a scoped DO A/B decide whether to widen it · [R1294.md](docs/roadmap/R1294.md) · open
-- **R1295** · Bun's fetch cuts any request with no answer at about 360 s ("TimeoutError: The operation timed out."): bcFetch now lifts it for a caller with its own signal (PR-590); the dev-endpoint publish (publishBytes) still has it as its only bound · [R1295.md](docs/roadmap/R1295.md) · open
+- **R1295** · Bun's fetch cuts any request with no answer at about 360 s ("TimeoutError: The operation timed out."): bcFetch now lifts it for a caller with its own signal (PR-590); the dev-endpoint publish (publishBytes) still has it as its only bound · [R1295.md](docs/roadmap/R1295.md) · done (a1c599a6a)
 - **R1296** · A RunMany or RunMutant call cut before it answers (by the client, by BC's 8-minute OData limit, or by a proxy) kills the BC session mid-method: phase 3 never runs and the tier is stranded. Today's 300 s default ceiling stays under every known limit, but nothing enforces that · [R1296.md](docs/roadmap/R1296.md) · done (043835ea7)
 - **R1297** · VERIFY's 180 s file watchdog fails clean heads at high load: orchestrator.test.ts (68 s alone) was killed at load average 145. R1286's alone-rerun covers per-test timeouts only, so a run whose only failures are watchdog kills (or kills plus timeouts) should rerun those files alone too · [R1297.md](docs/roadmap/R1297.md) · done (ba2ce6ba9)
 - **R1298** · A resumed run can grade a baseline test differently from the runs whose verdicts it carries (c8: a calendar-dependent DO test went red after midnight), silently moving every mutant only that test covered; compare grades on resume, name the flip, and caveat the affected mutants · [R1298.md](docs/roadmap/R1298.md) · open: the always-on half is done (56a19ed37, PR-595). Owner ruling 2026-12-02…
