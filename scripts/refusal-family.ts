@@ -20101,6 +20101,9 @@ codeunit ${51000 + 1 + DK_CELLS.length} "DK Helper"
 `,
   handles: {},
   cells: DK_CELLS,
+  // PR-616: 44 of 44 equal on bc1, al-runner edge-39aee3ead. Closing dates and 0D order, filter and Find the same on
+  // both, in the database and in a temporary record; both refuse to store 1-1-1753 in a Date field, with the same text
+  bcMeasured: { ...BC1_LINUX, task: "PR-616" },
 };
 
 export const FAMILIES: Readonly<Record<string, Family>> = {
