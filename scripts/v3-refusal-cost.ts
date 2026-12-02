@@ -457,6 +457,36 @@ export const FAMILIES: readonly Family[] = [
     pattern: /Format of a List \(standard format \d+\) is not pinned yet/,
   },
   {
+    // PR-610 (enums-options Option/Enum.FormatString Number): BC gives the ordinal
+    id: "format-number-option-enum",
+    issue: "#10055",
+    label: "Format of an Option or Enum with the format string <Number>",
+    pattern: /format string `<Number>`: code `<Number>` on (?:Option member|Enum value)/,
+  },
+  {
+    // PR-610 (enums-options Option.SetFilterCaption): BC filters by the member the caption names. The text cannot
+    // tell a caption (#10056) from a value that is no member at all (#8197's shape), so both issues are named.
+    id: "setfilter-option-not-member",
+    issue: "#10056 / #8197",
+    label:
+      "SetFilter on an Option field by text that is not a member's name (a caption, #10056; no member, #8197)",
+    pattern: /SetFilter: `[^`]*` is not an option member/,
+  },
+  {
+    // PR-610 (enums-options Option.FieldRefValidateText): BC raises "can't be evaluated into type Option"
+    id: "fieldref-validate-option-text",
+    issue: "#10058",
+    label: "FieldRef.Validate on an Option field with a Text value",
+    pattern: /conversion of Text '[^']*' to Option/,
+  },
+  {
+    // PR-610 (enums-options Iso.LockTableWaitVersion): BC raises "Wait parameter of FALSE is not supported"
+    id: "record-locktable-wait-version",
+    issue: "#10059",
+    label: "Record.LockTable(true, true)",
+    pattern: /Record\.LockTable\(true, true\)/,
+  },
+  {
     id: "testpage",
     issue: "LethAL",
     label: "a TestPage refused in the fenced session",
