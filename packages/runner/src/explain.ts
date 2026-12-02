@@ -316,7 +316,8 @@ import { refuseRetiredV2Report } from "./v2-retired";
  * values, so it bumps (R233); v37 is frozen. PR-511 (v38 unreleased) adds the caveat value `client-mode-risks`, and the
  * coverage mode `client-fenced` to the modes this build can interpret. PR-537 (v38 still unreleased) adds the caveat
  * value `shaped-recheck-kills`, and PR-538 (still unreleased) `alone-recheck-verdicts`. PR-584 (still unreleased) adds
- * `run-timings-void`, and PR-595 (still unreleased) `resume-baseline-drift`.
+ * `run-timings-void`, PR-595 (still unreleased) `resume-baseline-drift`, and PR-596 (still unreleased)
+ * `recheck-budget-exhausted`.
  */
 export const EXPLAIN_SCHEMA_VERSION = 38;
 

@@ -21,6 +21,7 @@ import type { MutantVerdictRow, ResultsStore } from "../src/store";
 import {
   type NestedRecheckResult,
   type NestedRow,
+  RECHECK_BUDGET_CODE,
   type RecheckIdentity,
   type RecheckRequest,
   type RecheckTarget,
@@ -440,6 +441,56 @@ describe("runWithheldRecheck: the driver", () => {
     expect(rechecked[0]).toMatchObject({ recovery: { killingTest: "T2" } });
     expect(rechecked[1]).toMatchObject({ keptNote: expect.stringContaining("rule (b)") });
     expect(summary).toEqual({ targets: 2, recovered: 1 });
+  });
+
+  // PR-596 (R1299): c8's recheck ran out of its 3,600 s budget and its 36 unreached kills read "not reached, or not
+  // found once". With the nested report's budget passed back, the shortfall is named, counted and warned.
+  test("PR-596: a budget that ran out is named in the unreached row's note and warned with the count", async () => {
+    const budgetSpent = { budgetSeconds: 3600, inBaseline: false };
+    const fake = fakeRunner(() => nestedFor(["M1"], { budgetSpent }));
+    const { emitted, summary } = await drive(mainEvents([scored("M1"), scored("M2")]), fake);
+    const rechecked = emitted.filter((e) => e.type === "mutant-rechecked");
+    expect(rechecked[0]).toMatchObject({ recovery: { killingTest: "T2" } });
+    const kept = rechecked[1]?.type === "mutant-rechecked" ? (rechecked[1].keptNote ?? "") : "";
+    expect(kept).toContain(
+      "rule (b): the recheck's 3600 s budget (alRunnerV3.recheckBudgetSeconds) ran out and it scored no row for this mutant, most likely because it never reached it",
+    );
+    expect(kept).not.toContain("not reached, or not found once");
+    const warned = emitted.flatMap((e) =>
+      e.type === "warning" && e.code === RECHECK_BUDGET_CODE ? [e.message] : [],
+    );
+    expect(warned).toHaveLength(1);
+    expect(warned[0]).toContain("1 of 2 withheld kill(s) were never rechecked");
+    expect(summary).toEqual({ targets: 2, recovered: 1 });
+  });
+
+  test("PR-596: out of budget inside the baseline says so; a twin row is not counted as the budget's", async () => {
+    const budgetSpent = { budgetSeconds: 60, inBaseline: true };
+    const twin = nestedRow("M1", { startIndex: 100, endIndex: 105 });
+    const fake = fakeRunner(() => ({ ...nestedFor([], { budgetSpent }), rows: [twin, twin] }));
+    const { emitted } = await drive(mainEvents([scored("M1"), scored("M2")]), fake);
+    const notes = emitted.flatMap((e) =>
+      e.type === "mutant-rechecked" && e.keptNote !== undefined ? [e.keptNote] : [],
+    );
+    // M1 has two rows (a guess, not a shortfall): the old note. M2 has none: the budget's.
+    expect(notes[0]).toContain("not reached, or not found once");
+    expect(notes[1]).toContain("ran out inside its baseline");
+    const warned = emitted.flatMap((e) =>
+      e.type === "warning" && e.code === RECHECK_BUDGET_CODE ? [e.message] : [],
+    );
+    expect(warned[0]).toContain("1 of 2 withheld kill(s)");
+  });
+
+  test("PR-596: no budget shortfall, no warning; an unreached row keeps the old note", async () => {
+    const fake = fakeRunner(() => nestedFor(["M1"]));
+    const { emitted } = await drive(mainEvents([scored("M1"), scored("M2")]), fake);
+    expect(emitted.some((e) => e.type === "warning" && e.code === RECHECK_BUDGET_CODE)).toBe(false);
+    // Review: the title's second half, pinned.
+    const kept = emitted.flatMap((e) =>
+      e.type === "mutant-rechecked" && e.keptNote !== undefined ? [e.keptNote] : [],
+    );
+    expect(kept[0]).toContain("not reached, or not found once");
+    expect(kept[0]).not.toContain("budget");
   });
 
   // PR-322 (R1167): the recheck runs whole codeunits in method isolation, so its row lists every test it ran, green
@@ -921,6 +972,8 @@ describe("v3RecheckOf (cli wiring)", () => {
     gate?: Promise<void>,
     /** PR-434: the nested session throws this after its events. */
     fail?: Error,
+    /** PR-596: the nested report's `timeBudget`. */
+    timeBudget?: Record<string, unknown>,
   ) {
     const built: { config: unknown; dir: string }[] = [];
     const ran: SessionConfig[] = [];
@@ -955,6 +1008,7 @@ describe("v3RecheckOf (cli wiring)", () => {
           sourceSha256: "s",
           dependencySourceSha256: "d",
           validity: { executionContexts: [{ runnerBuild: "v", binarySha256: "b" }] },
+          ...(timeBudget !== undefined ? { timeBudget } : {}),
         } as never;
       },
       newStore: () =>
@@ -970,6 +1024,29 @@ describe("v3RecheckOf (cli wiring)", () => {
 
   test("key absent: the recheck is built (default on, PR-182)", () => {
     expect(wire(section).recheck?.budgetSeconds).toBe(3600);
+  });
+
+  // PR-596 (R1299): the nested report's own budget stop reaches the driver as `budgetSpent`; a signal's or the memory
+  // guard's stop does not (the driver reports those as failures), and no stop gives nothing.
+  test("PR-596: the nested report's timeBudget becomes budgetSpent, only for the budget's own stop", async () => {
+    const req = { targets: [target("M1")], tests: ["T Codeunit.T1"], budgetSeconds: 60 };
+    const run = async (tb?: Record<string, unknown>) =>
+      (await wire(section, "al-runner-v3", undefined, undefined, tb).recheck?.runner(req))
+        ?.budgetSpent;
+    const base = { budgetSeconds: 60, unscheduledCount: 4, batchesNotStarted: 0 };
+    expect(await run(base)).toEqual({ budgetSeconds: 60, inBaseline: false });
+    expect(await run({ ...base, baselineStopped: { testsRun: 1, testsTotal: 3 } })).toEqual({
+      budgetSeconds: 60,
+      inBaseline: true,
+    });
+    expect(await run({ ...base, stoppedBySignal: true })).toBeUndefined();
+    expect(
+      await run({ ...base, stoppedByMemory: { usedBytes: 1, boundBytes: 1, source: "m" } }),
+    ).toBeUndefined();
+    // Review M1: the churn guard's and the tier-slowdown monitor's stops ride the same block; neither is the budget.
+    expect(await run({ ...base, stoppedByDaemonChurn: { closes: 10 } })).toBeUndefined();
+    expect(await run({ ...base, stoppedByTierSlowdown: { ratio: 3 } })).toBeUndefined();
+    expect(await run(undefined)).toBeUndefined();
   });
 
   test("PR-256 (rule 2): the nested recheck never carries the stop; a config without the key is unchanged", async () => {
