@@ -9017,7 +9017,7 @@ async function runSessionBody(
   const onChurn: { stop?: (s: DaemonChurnStop) => void } = {};
   // PR-621 (R1299): the baseline time so far, and the budget `rescaleTimeBudget` resets (set once the budget exists).
   let baselineMsSoFar = 0;
-  const onBaselineLeft: { rescale?: (seconds: number) => void } = {};
+  const onBaselineLeft: { rescale?: (baselineSeconds: number) => void } = {};
   // R1227: the `seq` of the last `mutant-scored` event, where a degraded window starts in the stream.
   let lastScoredSeq = 0;
   const emit: RunEmitter = createEmitter([
@@ -9058,7 +9058,7 @@ async function runSessionBody(
       if (cfg.rescaleTimeBudget === undefined || e.type !== "phase-left" || e.phase !== "baseline")
         return;
       baselineMsSoFar += e.elapsedMs;
-      onBaselineLeft.rescale?.(cfg.rescaleTimeBudget(baselineMsSoFar / 1000));
+      onBaselineLeft.rescale?.(baselineMsSoFar / 1000);
     },
     // PR-252: a suspend is seen at the next event (ponytail: no timer; events are frequent in a run).
     () => {
@@ -10106,8 +10106,11 @@ async function runSessionBody(
       },
     ),
   );
-  onBaselineLeft.rescale = (seconds) => {
-    timeBudget.seconds = seconds;
+  onBaselineLeft.rescale = (baselineSeconds) => {
+    // Review m1: a budget already spent (cut inside this baseline, or out by its end) is not rescaled, so the report,
+    // the note and the warning name the limit that cut it, and the hook's own record (the recheck's formula) agrees.
+    if (cfg.rescaleTimeBudget === undefined || timeBudget.exhausted) return;
+    timeBudget.seconds = cfg.rescaleTimeBudget(baselineSeconds);
   };
   onChurn.stop = (s) => {
     emit({

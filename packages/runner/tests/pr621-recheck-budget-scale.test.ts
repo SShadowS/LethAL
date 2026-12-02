@@ -93,6 +93,7 @@ class ClockStub implements ExecutionBackend {
   readonly killsMustReproduce = true;
   readonly runnerBuild = async () => ({ version: "stub", binarySha256: "b".repeat(64) });
   mutatedRuns = 0;
+  baselineRuns = 0;
   private active: string | null = null;
   capabilities() {
     return CAPS;
@@ -109,6 +110,7 @@ class ClockStub implements ExecutionBackend {
   }
   async run(ref: TestMethodRef, opts: RunOpts): Promise<TestVerdict> {
     if (this.active !== null) this.mutatedRuns += 1;
+    else this.baselineRuns += 1;
     const attested = opts.coverage === "none";
     return {
       ref,
@@ -190,6 +192,47 @@ describe("PR-621: the session applies the rescaled budget from the baseline's en
       timeBudgetSeconds: 100_000,
       rescaleTimeBudget: () => 15,
     });
+    expect(report.timeBudget?.budgetSeconds).toBe(15);
+  });
+
+  // Review m3: the hook gets the running total of the session's `phase-left baseline` times, in SECONDS (a ms value
+  // would pin every recheck at the upper bound).
+  test("the hook's input is the baseline time so far, in seconds", async () => {
+    const got: number[] = [];
+    const totals: number[] = [];
+    let ms = 0;
+    await session(new ClockStub(), {
+      timeBudgetSeconds: 100_000,
+      emit: [
+        (e) => {
+          if (e.type !== "phase-left" || e.phase !== "baseline") return;
+          ms += e.elapsedMs;
+          totals.push(ms / 1000);
+        },
+      ],
+      rescaleTimeBudget: (s) => {
+        got.push(s);
+        return 100_000;
+      },
+    });
+    expect(totals.length).toBeGreaterThanOrEqual(1);
+    expect(got).toEqual(totals);
+  });
+
+  // Review m1: a budget already spent by the baseline's end is not rescaled, so the report names the limit that cut it.
+  test("a budget spent by the baseline's end is not rescaled: the report names the start budget", async () => {
+    const got: number[] = [];
+    const b = new ClockStub();
+    const report = await session(b, {
+      timeBudgetSeconds: 15,
+      // 10 s per baseline run: two tests spend the 15 s start budget inside or by the end of the baseline.
+      clockMs: () => b.baselineRuns * 10_000,
+      rescaleTimeBudget: (s) => {
+        got.push(s);
+        return 100_000;
+      },
+    });
+    expect(got).toEqual([]);
     expect(report.timeBudget?.budgetSeconds).toBe(15);
   });
 });
