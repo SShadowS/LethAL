@@ -53,9 +53,15 @@ New describe "PR-600 (R1301)":
 E17 changes on purpose. Its capped T2 now goes to the alone re-run and kills there, so T2 is the killer and T4 is
 not reached. This is PR-538's "earliest killer stands".
 
+After the Opus build review, two more checks:
+- capped reproduction, the killer passes alone: error with the note;
+- the stub records each cut it makes, and every cap test asserts the cut it expects.
+
 **Red checks**, each restored afterwards:
-- never queue a capped ending: 4 red;
+- never queue a capped ending: 6 red (all five cap tests and E17), so the later-kill test now proves the alone run
+  happened;
 - drop the held capped ending: 2 red (the row goes `survived`);
+- drop the queue for a capped reproduction: 2 red;
 - queue every warm error, not only a capped one: 3 red (E5b, E15, E16).
 
 ## Gate prediction

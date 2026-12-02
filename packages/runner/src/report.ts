@@ -1382,8 +1382,8 @@ export const ERROR_CAUSE_INTERPRETATIONS: Record<MutantErrorCause, Interpretatio
       "re-run on wall clock, so the cap can fire on a prefix that fitted once). For a failed " +
       "killer, the killer was then run alone under the mutant (the row's `aloneRecheck` mark) and " +
       "gave no confirmed, reproduced kill, and no later test killed the mutant (R1301). The kill " +
-      "could not be confirmed. No verdict. Re-run with `--resume`, or raise " +
-      "`--request-ceiling-ms` (R206).",
+      "could not be confirmed. No verdict. Re-run with `--resume`, " +
+      "or raise `--request-ceiling-ms` (R206).",
     entailedNegative:
       "Not a malformed answer and not a server fault: the cap is a clean, expected ending. Not a " +
       "kill: nothing established that the prefix passes unmutated.",
