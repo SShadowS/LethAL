@@ -1,14 +1,117 @@
 /** PR-590 step 2: the warm-evidence pure functions (PR-585 spec r3 §3, §3.1). */
 import { describe, expect, test } from "bun:test";
+import type { TestMethodRef } from "../src/backend";
 import {
   type PlanSettings,
+  type ReplayBackend,
   type ReplayCallAnswer,
+  type ReplayVerdict,
+  ReplayControlTooOldError,
+  assertReplayControlVersion,
   capEdgeWouldStop,
   planCalls,
   reaches,
   replayEvidence,
   replayKey,
+  replaySequence,
 } from "../src/bc-warm-evidence";
+import { ResultsStore } from "../src/store";
+
+describe("replaySequence", () => {
+  const refs: TestMethodRef[] = ["A", "B", "C"].map((method) => ({
+    codeunitId: 1,
+    codeunitName: "T",
+    method,
+  }));
+  const methods = [
+    { key: "1.A", baselineMs: 200_000, budgetMs: 180_000 },
+    { key: "1.B", baselineMs: 200_000, budgetMs: 180_000 },
+    { key: "1.C", baselineMs: 1, budgetMs: 180_000 },
+  ];
+  const settings: PlanSettings = {
+    plannedCapMs: 400_000,
+    overheadFactor: 1,
+    perMethodOverheadMs: 0,
+    requestCeilingMs: 900_000,
+    stopGraceMs: 30_000,
+  };
+  let session = 100;
+  function fakeBackend(fail?: string) {
+    const log: string[] = [];
+    const backend: ReplayBackend = {
+      activate: async (id) => {
+        log.push(`activate ${String(id)}`);
+      },
+      replayCall: async (o) => {
+        session += 1;
+        log.push(
+          `call ${o.methods.map((m) => m.ref.method).join(",")} ceiling ${o.requestCeilingMs}`,
+        );
+        if (fail !== undefined && o.methods.some((m) => m.ref.method === fail))
+          return { kind: "call" };
+        return {
+          kind: "verdicts",
+          endedBy: "complete",
+          tests: o.methods.map((m) => ({
+            key: `1.${m.ref.method}`,
+            outcome: "pass",
+            sessionId: session,
+            lineEvidence: { "codeunit:5": [m.ref.method.charCodeAt(0)] },
+          })),
+        };
+      },
+    };
+    return { backend, log };
+  }
+  const base = {
+    runId: 1,
+    refs,
+    methods,
+    settings,
+    buildHash: "h",
+    controlVersion: "1.0.0.33",
+    server: "bc2",
+  };
+
+  test("plans, replays unmutated call by call, records, then reuses from memory and from the store", async () => {
+    const store = new ResultsStore(":memory:");
+    const { backend, log } = fakeBackend();
+    const cache = new Map<string, ReplayVerdict>();
+    const first = await replaySequence({ ...base, backend, store, cache });
+    expect(first.reused).toBe(false);
+    expect(log).toEqual(["activate null", "call A,B ceiling 900000", "call C ceiling 900000"]);
+    if (!("evidence" in first.verdict)) throw new Error(first.verdict.none);
+    expect(first.verdict.evidence.get("1.C")).toEqual({ "codeunit:5": [67] });
+    expect((await replaySequence({ ...base, backend, store, cache })).reused).toBe("memory");
+    const again = await replaySequence({ ...base, backend, store, cache: new Map() });
+    expect(again.reused).toBe("store");
+    expect(again.verdict).toEqual(first.verdict);
+    expect(log).toHaveLength(3); // no call after the first replay
+    // another server is another key: replayed, not reused
+    expect((await replaySequence({ ...base, server: "bc3", backend, store, cache })).reused).toBe(
+      false,
+    );
+  });
+
+  test("a call that is not a verdict set ends the replay and the key gives none, recorded as such", async () => {
+    const store = new ResultsStore(":memory:");
+    const { backend, log } = fakeBackend("A");
+    const r = await replaySequence({ ...base, backend, store, cache: new Map() });
+    expect(log).toEqual(["activate null", "call A,B ceiling 900000"]);
+    expect("none" in r.verdict ? r.verdict.none : "").toContain("answered 1 of 2");
+    const stored = await replaySequence({ ...base, backend, store, cache: new Map() });
+    expect(stored).toEqual({ key: r.key, verdict: r.verdict, reused: "store" });
+  });
+});
+
+test("the replay's control check: 1.0.0.33 and newer pass; older or unparsable is refused by name", () => {
+  expect(() => assertReplayControlVersion("1.0.0.33")).not.toThrow();
+  expect(() => assertReplayControlVersion("1.0.1.0")).not.toThrow();
+  for (const v of ["1.0.0.32", "1.0.0.29", "garbage"]) {
+    expect(() => assertReplayControlVersion(v)).toThrow(ReplayControlTooOldError);
+    expect(() => assertReplayControlVersion(v)).toThrow("bc-reach-prune-control-too-old");
+  }
+});
 
 const S: PlanSettings = {
   plannedCapMs: 400_000,

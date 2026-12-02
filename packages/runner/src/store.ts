@@ -767,6 +767,19 @@ CREATE TABLE IF NOT EXISTS installed_bundle_files (
   text_gz BLOB NOT NULL,
   PRIMARY KEY (run_id, batch_index, path)
 );
+-- PR-590 (PR-585 spec r3 §3): one warm replay's outcome per key (replayKey: the ordered tests, the planned calls,
+-- the build hash, the control version and the server), so a resume reuses it only when all five match. outcome is
+-- {"evidence": {test: lineEvidence}} or {"none": reason}. Never PR-552's warm confirmation (MINOR). A whole new
+-- TABLE needs no migrate() step.
+CREATE TABLE IF NOT EXISTS bc_warm_replays (
+  replay_key TEXT PRIMARY KEY,
+  run_id INTEGER NOT NULL,
+  build_hash TEXT NOT NULL,
+  control_version TEXT NOT NULL,
+  server TEXT NOT NULL,
+  outcome TEXT NOT NULL,
+  recorded_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
 `;
 
 /**
@@ -2625,6 +2638,31 @@ export class ResultsStore {
     this.db
       .query("INSERT OR IGNORE INTO lost_batches (run_id, batch_index, note) VALUES (?, ?, ?)")
       .run(runId, batchIndex, note);
+  }
+
+  /** PR-590: record one warm replay's outcome under its key. The first record wins (a key is deterministic). */
+  recordWarmReplay(r: {
+    readonly key: string;
+    readonly runId: number;
+    readonly buildHash: string;
+    readonly controlVersion: string;
+    readonly server: string;
+    readonly outcome: string;
+  }): void {
+    JSON.parse(r.outcome); // caller-contract check: never store text a reader cannot parse
+    this.db
+      .query(
+        "INSERT OR IGNORE INTO bc_warm_replays (replay_key, run_id, build_hash, control_version, server, outcome) VALUES (?, ?, ?, ?, ?, ?)",
+      )
+      .run(r.key, r.runId, r.buildHash, r.controlVersion, r.server, r.outcome);
+  }
+
+  /** PR-590: a recorded replay's outcome text for `key`, or `undefined` when none was recorded. */
+  findWarmReplay(key: string): string | undefined {
+    const row = this.db
+      .query("SELECT outcome FROM bc_warm_replays WHERE replay_key = ?")
+      .get(key) as { outcome: string } | null;
+    return row?.outcome;
   }
 
   /**

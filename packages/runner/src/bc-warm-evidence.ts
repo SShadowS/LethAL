@@ -11,6 +11,7 @@
  */
 import { createHash } from "node:crypto";
 import { compareAppVersions } from "./app-version";
+import type { TestMethodRef } from "./backend";
 
 /**
  * The control a replay needs (RunMutantManyWithCoverage, elapsedMs). `MIN_CONTROL_VERSION` stays 1.0.0.29
@@ -209,4 +210,115 @@ export function reaches(
   if (warm === undefined) return undefined;
   const hit = (e: LineEvidence | undefined) => e?.[objectKey]?.includes(bcReachLine) === true;
   return hit(warm) || hit(cold);
+}
+
+/** What `replaySequence` needs from the bcdev backend (`BcDevMcpBackend` provides both). */
+export interface ReplayBackend {
+  activate(mutantId: string | null): Promise<void>;
+  replayCall(opts: {
+    readonly methods: readonly { readonly ref: TestMethodRef; readonly budgetMs: number }[];
+    readonly requestCeilingMs: number;
+    readonly stopGraceMs: number;
+  }): Promise<ReplayCallAnswer>;
+}
+
+/** What `replaySequence` needs from the results store (`ResultsStore` provides both). */
+export interface ReplayStore {
+  recordWarmReplay(r: {
+    readonly key: string;
+    readonly runId: number;
+    readonly buildHash: string;
+    readonly controlVersion: string;
+    readonly server: string;
+    readonly outcome: string;
+  }): void;
+  findWarmReplay(key: string): string | undefined;
+}
+
+function serializeVerdict(v: ReplayVerdict): string {
+  return JSON.stringify(
+    "none" in v ? { none: v.none } : { evidence: Object.fromEntries(v.evidence) },
+  );
+}
+
+function parseVerdict(text: string, key: string): ReplayVerdict {
+  const o = JSON.parse(text) as { none?: unknown; evidence?: unknown };
+  if (typeof o.none === "string") return { none: o.none };
+  if (typeof o.evidence === "object" && o.evidence !== null)
+    return { evidence: new Map(Object.entries(o.evidence as Record<string, LineEvidence>)) };
+  throw new Error(
+    `bc_warm_replays row for ${key} is neither evidence nor none: ${text.slice(0, 200)}`,
+  );
+}
+
+/**
+ * Replays one ordered sequence (spec §3) in its planned calls, or reuses the replay already recorded for its key (this
+ * process's `cache` first, then the store). The first call that is not a verdict set ends the replay: its later calls
+ * could add no evidence. Never activates a mutant; leaves none pending.
+ */
+export async function replaySequence(a: {
+  readonly backend: ReplayBackend;
+  readonly store: ReplayStore;
+  readonly cache: Map<string, ReplayVerdict>;
+  readonly runId: number;
+  readonly refs: readonly TestMethodRef[];
+  /** Aligned with `refs`. */
+  readonly methods: readonly PlannedMethod[];
+  readonly settings: PlanSettings;
+  readonly buildHash: string;
+  readonly controlVersion: string;
+  readonly server: string;
+}): Promise<{
+  readonly key: string;
+  readonly verdict: ReplayVerdict;
+  readonly reused: "memory" | "store" | false;
+}> {
+  if (a.refs.length !== a.methods.length)
+    throw new Error(`replaySequence: ${a.refs.length} refs for ${a.methods.length} methods`);
+  const tests = a.methods.map((m) => m.key);
+  const calls = planCalls(a.methods, a.settings);
+  const key = replayKey({
+    tests,
+    calls,
+    buildHash: a.buildHash,
+    controlVersion: a.controlVersion,
+    server: a.server,
+  });
+  const inMemory = a.cache.get(key);
+  if (inMemory !== undefined) return { key, verdict: inMemory, reused: "memory" };
+  const stored = a.store.findWarmReplay(key);
+  if (stored !== undefined) {
+    const verdict = parseVerdict(stored, key);
+    a.cache.set(key, verdict);
+    return { key, verdict, reused: "store" };
+  }
+  await a.backend.activate(null);
+  const answers: ReplayCallAnswer[] = [];
+  for (const call of calls) {
+    const methods = call.map((i) => {
+      const ref = a.refs[i];
+      const m = a.methods[i];
+      if (ref === undefined || m === undefined)
+        throw new Error(`replaySequence: no method at ${i}`);
+      return { ref, budgetMs: m.budgetMs };
+    });
+    const answer = await a.backend.replayCall({
+      methods,
+      requestCeilingMs: a.settings.requestCeilingMs,
+      stopGraceMs: a.settings.stopGraceMs,
+    });
+    answers.push(answer);
+    if (answer.kind !== "verdicts") break;
+  }
+  const verdict = replayEvidence(tests, calls, answers);
+  a.store.recordWarmReplay({
+    key,
+    runId: a.runId,
+    buildHash: a.buildHash,
+    controlVersion: a.controlVersion,
+    server: a.server,
+    outcome: serializeVerdict(verdict),
+  });
+  a.cache.set(key, verdict);
+  return { key, verdict, reused: false };
 }
