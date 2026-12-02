@@ -142,6 +142,7 @@ import {
   BcReachPruneRefusedError,
   type BcReachPruneSettings,
   PRUNE_PLAN,
+  PRUNE_RUN_MARKER,
   type ShadowMutant,
   type WalkStep,
   type WarmOutcome,
@@ -9601,6 +9602,15 @@ async function runSessionBody(
   // LEASE refuses a prior that recorded others or none. Not readable leaves it undefined, recorded NULL, and such a
   // resume refuses that too (unknown is not equal).
   const sessionBuild = isBcServer(caps.kind) ? await readSessionBuild(cfg.backend) : {};
+  // PR-606 (review M3): the prune's control check before the baseline, not after it (pruneBatchOf checks again).
+  if (cfg.bcReachPrune !== undefined) {
+    if (sessionBuild.controlVersion === undefined)
+      throw new BcReachPruneRefusedError(
+        "bc-reach-prune-control-too-old",
+        `the LethAL Control version could not be read (${sessionBuild.why ?? "not a BC server"})`,
+      );
+    assertReplayControlVersion(sessionBuild.controlVersion);
+  }
   // Review S3: said NOW, not hours later at --resume: a leased session whose build is unknown cannot be resumed.
   if (cfg.lease !== undefined && sessionBuild.why !== undefined) {
     emit({
@@ -10013,6 +10023,16 @@ async function runSessionBody(
       (isBcServer(caps.kind) ? undefined : readAppVersionBestEffort(sourceSnapshot)) ??
       "0.0.0.0",
   });
+  // PR-606 (delta review 1): the run's own marker, written before any mutant and never caught, so the resume refusal
+  // and history's lending filter (hasPruneShadow) hold even when every per-mutant record fails (M2 makes those warnings).
+  if (cfg.bcReachPrune !== undefined)
+    cfg.store.recordPruneShadow({
+      runId,
+      mutantId: "",
+      siteKey: PRUNE_RUN_MARKER,
+      mode: "run",
+      payload: { mode: cfg.bcReachPrune.mode, doubleReplay: cfg.bcReachPrune.doubleReplay },
+    });
   // stream-started: the header event, carrying the run's own id. Emitted HERE, immediately after
   // `createRun()`, because this is the only point in the function with both `runId` and
   // `STREAM_SCHEMA_VERSION` in scope — `runId` does not exist before this line.

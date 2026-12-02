@@ -30,6 +30,8 @@ export interface BcReachPruneSettings {
 export const PRUNE_CEILING_MS = 420_000;
 export const PRUNE_GRACE_MS = 30_000;
 export const PRUNE_P_MS = 30_000;
+/** The site key of a prune run's own marker row (mode "run"), written once before any mutant. */
+export const PRUNE_RUN_MARKER = "(run)";
 /** Step 0's measured per-method overhead, and factor 1 (spec r4a §3.1). */
 export const PRUNE_PLAN: PlanSettings = {
   plannedCapMs: PRUNE_P_MS,

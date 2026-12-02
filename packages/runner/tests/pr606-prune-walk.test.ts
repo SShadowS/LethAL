@@ -139,8 +139,10 @@ class PruneStub implements ExecutionBackend {
   private active(): string | null {
     return this.activations.at(-1) ?? null;
   }
+  runCalls = 0;
   async run(ref: TestMethodRef, opts: RunOpts): Promise<TestVerdict> {
     const active = this.active();
+    this.runCalls += 1;
     return {
       ref,
       outcome: "pass",
@@ -279,14 +281,17 @@ describe("PR-606: the prune walk", () => {
     store.close();
   });
 
-  test("shadow with a control below 1.0.0.34 is refused by name before any mutant call", async () => {
+  test("shadow with a control below 1.0.0.34 is refused by name before the baseline (review M3)", async () => {
     const b = new PruneStub();
     b.controlVersionValue = "1.0.0.33";
     const store = new ResultsStore(":memory:");
     await expect(
       session(b, { bcReachPrune: { mode: "shadow", doubleReplay: false } }, store),
     ).rejects.toThrow("bc-reach-prune-control-too-old");
-    expect(b.manyCalls.filter((c) => c.active !== null)).toEqual([]);
+    // Not one test call, the baseline's included.
+    expect(b.runCalls).toBe(0);
+    expect(b.manyCalls).toEqual([]);
+    expect(b.log.filter((l) => !l.startsWith("activate"))).toEqual([]);
     store.close();
   });
 
@@ -370,12 +375,11 @@ describe("PR-606: bc_prune_shadow store", () => {
 });
 
 describe("PR-606: review S3, a prune run never carries into a run without it", () => {
-  async function twoRuns(firstExtra: Partial<SessionConfig>) {
+  async function twoRuns(firstExtra: Partial<SessionConfig>, store = new ResultsStore(":memory:")) {
     const dirs = await makeProject();
     // A proven test app, as a real bcdev gives one: resume refuses an unproven identity before the check under test.
     await Bun.write(join(dirs.testDir, "app.json"), testAppJson());
     const served = servesTestApp();
-    const store = new ResultsStore(":memory:");
     const go = (extra: Partial<SessionConfig>) =>
       runSession({
         backend: Object.assign(new PruneStub(), {
@@ -401,6 +405,22 @@ describe("PR-606: review S3, a prune run never carries into a run without it", (
     });
     expect(store.hasPruneShadow(1)).toBe(true);
     await expect(second()).rejects.toThrow("bc-reach-prune-resume");
+    store.close();
+  });
+
+  test("delta review 1: refused even when every per-mutant prune record failed (the run marker holds)", async () => {
+    class FailingRecords extends ResultsStore {
+      override recordPruneShadow(r: Parameters<ResultsStore["recordPruneShadow"]>[0]): void {
+        if (r.mode !== "run") throw new Error("disk full");
+        super.recordPruneShadow(r);
+      }
+    }
+    const { store, second } = await twoRuns(
+      { bcReachPrune: { mode: "plan", doubleReplay: false } },
+      new FailingRecords(":memory:"),
+    );
+    await expect(second()).rejects.toThrow("bc-reach-prune-resume");
+    expect(store.listPruneShadow(1).map((r) => r.mode)).toEqual(["run"]);
     store.close();
   });
 

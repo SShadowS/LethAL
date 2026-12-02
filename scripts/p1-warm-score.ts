@@ -50,7 +50,17 @@ export interface ShadowRow {
 
 const KILLS = new Set(["killed", "timeout-killed"]);
 
-export function score(rows: readonly ShadowRow[], pb?: readonly (readonly [string, string])[]) {
+export function score(
+  all: readonly ShadowRow[],
+  pb?: readonly (readonly [string, string])[],
+  /** Mutants the run scored killed/survived/timeout-killed (delta review 2: a dropped record shows as a shortfall). */
+  scored?: number,
+) {
+  // The run's own marker (mode "run") says the knob was on; it is not a mutant.
+  const markers = all.filter((r) => r.mode === "run");
+  if (markers.length !== 1)
+    throw new Error(`p1-warm-score: the run has ${markers.length} prune run marker(s), not 1`);
+  const rows = all.filter((r) => r.mode !== "run");
   if (rows.length === 0) throw new Error("p1-warm-score: the run has no bc_prune_shadow rows");
   const shadow = rows.filter((r) => r.mode === "shadow");
   if (shadow.length !== rows.length)
@@ -101,7 +111,10 @@ export function score(rows: readonly ShadowRow[], pb?: readonly (readonly [strin
     }
   const pbOut = pb?.map(([site, test]) => {
     const pair = pairs.find((p) => p.row.siteKey === site && p.test === test);
-    return { site, test, state: pair?.state.kind ?? "absent", own: pair?.own ?? "absent" };
+    // Delta review 3: a deviated row's on-plan state, so an on-plan "not reached" is seen (reported, not gated).
+    const onPlan =
+      pair?.row.payload.ifOnPlan?.pairs.find((x) => x.test === test)?.state.kind ?? null;
+    return { site, test, state: pair?.state.kind ?? "absent", own: pair?.own ?? "absent", onPlan };
   });
   if (pbOut?.every((p) => p.state === "absent"))
     throw new Error("p1-warm-score: P-b joined 0 of its pairs (check the site keys and test keys)");
@@ -133,7 +146,9 @@ export function score(rows: readonly ShadowRow[], pb?: readonly (readonly [strin
     c3DroppedKills: droppedKills.map((r) => `${r.siteKey} ${r.payload.killer}`),
     c4DisagreeingKeys: disagreeKeys.size,
     pb: pbOut ?? null,
+    pbAbsent: (pbOut ?? []).filter((p) => p.state === "absent").map((p) => `${p.site} ${p.test}`),
     hiddenIfOnPlan: hidden,
+    rowsVsScored: scored === undefined ? null : { rows: shadow.length, scored },
     pass:
       falseDrops.length === 0 &&
       share >= 0.8 &&
@@ -146,7 +161,8 @@ export function score(rows: readonly ShadowRow[], pb?: readonly (readonly [strin
 
 /** P-e, P-f: per site key, the verdict and the killer of two legs; keys in one leg only are listed apart. */
 export function compareLegs(a: readonly ShadowRow[], b: readonly ShadowRow[]) {
-  const byKey = (rows: readonly ShadowRow[]) => new Map(rows.map((r) => [r.siteKey, r.payload]));
+  const byKey = (rows: readonly ShadowRow[]) =>
+    new Map(rows.filter((r) => r.mode !== "run").map((r) => [r.siteKey, r.payload]));
   const A = byKey(a);
   const B = byKey(b);
   const both = [...A.keys()].filter((k) => B.has(k));
@@ -221,6 +237,13 @@ if (import.meta.main) {
     if (pairs === undefined)
       throw new Error("--pb <pairs.tsv> is required (pre-commitment §4 P-b)");
     if (pairs.length === 0) throw new Error("--pb: the file lists no pair");
-    console.log(JSON.stringify(score(rows, pairs), null, 2));
+    const db = new Database(store, { readonly: true });
+    const { n } = db
+      .query(
+        "SELECT COUNT(*) AS n FROM mutants WHERE run_id = ? AND verdict IN ('killed', 'survived', 'timeout-killed')",
+      )
+      .get(Number(run)) as { n: number };
+    db.close();
+    console.log(JSON.stringify(score(rows, pairs, n), null, 2));
   }
 }

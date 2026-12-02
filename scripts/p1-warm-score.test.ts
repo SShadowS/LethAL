@@ -1,6 +1,15 @@
 /** PR-606: the P1-warm scorer, each criterion red in turn on hand-built rows. */
 import { describe, expect, test } from "bun:test";
-import { type ShadowRow, compareLegs, score } from "./p1-warm-score";
+import { type ShadowRow, compareLegs, score as scoreRaw } from "./p1-warm-score";
+
+const MARK: ShadowRow = {
+  siteKey: "(run)",
+  mode: "run",
+  payload: { verdict: "", killer: null },
+};
+/** Every leg has its run marker; these tests score the rows after it. */
+const score = (rows: readonly ShadowRow[], pb?: readonly (readonly [string, string])[]) =>
+  scoreRaw([MARK, ...rows], pb);
 
 const pair = (
   test: string,
@@ -42,7 +51,9 @@ describe("score", () => {
   });
   test("review S1 (b): a P-b pair decided not reached fails, even with no own reach", () => {
     const s = score([row("a")], [["a", "1.B"]]);
-    expect(s.pb).toEqual([{ site: "a", test: "1.B", state: "not-reached", own: "not-reached" }]);
+    expect(s.pb).toEqual([
+      { site: "a", test: "1.B", state: "not-reached", own: "not-reached", onPlan: null },
+    ]);
     expect(s.pass).toBe(false);
   });
   test("review S2: a deviated row's on-plan false drop and dropped-test kill are reported", () => {
@@ -109,9 +120,26 @@ describe("score", () => {
     expect(() => score([row("a", { eligible: false })])).toThrow("no denominator");
   });
   test("P-b reads its fixed pairs and refuses a join of 0", () => {
-    const s = score([row("a")], [["a", "1.A"]]);
-    expect(s.pb).toEqual([{ site: "a", test: "1.A", state: "reached", own: "reached" }]);
+    const s = score(
+      [row("a")],
+      [
+        ["a", "1.A"],
+        ["zz", "1.A"],
+      ],
+    );
+    expect(s.pb).toEqual([
+      { site: "a", test: "1.A", state: "reached", own: "reached", onPlan: null },
+      { site: "zz", test: "1.A", state: "absent", own: "absent", onPlan: null },
+    ]);
+    expect(s.pbAbsent).toEqual(["zz 1.A"]);
     expect(() => score([row("a")], [["zz", "1.A"]])).toThrow("P-b joined 0");
+  });
+  test("delta review 1: a leg needs exactly one run marker, and the marker is not a mutant", () => {
+    expect(() => scoreRaw([row("a")])).toThrow("0 prune run marker(s)");
+    expect(() => scoreRaw([MARK, MARK, row("a")])).toThrow("2 prune run marker(s)");
+    const s = scoreRaw([MARK, row("a")], undefined, 3);
+    expect(s.rows).toBe(1);
+    expect(s.rowsVsScored).toEqual({ rows: 1, scored: 3 });
   });
 });
 
