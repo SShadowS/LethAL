@@ -13,6 +13,7 @@ import {
   DOTNET_EXCEPTION_RSA,
   DOTNET_NO_OBJECT,
   EDGE_REFUSALS,
+  ENUMS_OPTIONS,
   ERRORS_TEMP,
   ERRORS_TEMP_2,
   EVENTS_BINDING,
@@ -3363,7 +3364,7 @@ describe("PR-524: the events-binding family", () => {
 
   // Red: insert the family before report-items, or drop it from FAMILIES.
   test("last of FAMILIES (place 35, BC-check number 36): its BC-check id", () => {
-    expect(Object.keys(FAMILIES).at(-10)).toBe("events-binding");
+    expect(Object.keys(FAMILIES).at(-11)).toBe("events-binding");
     expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(34);
     expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051036");
   });
@@ -3668,7 +3669,7 @@ describe("PR-524: the interfaces-collections family", () => {
 
   // Red: insert the family before events-binding, or drop it from FAMILIES.
   test("last of FAMILIES (place 36, BC-check number 37): its BC-check id", () => {
-    expect(Object.keys(FAMILIES).at(-9)).toBe("interfaces-collections");
+    expect(Object.keys(FAMILIES).at(-10)).toBe("interfaces-collections");
     expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(35);
     expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051037");
   });
@@ -3821,7 +3822,7 @@ describe("PR-526: the transactions family", () => {
 
   // Red: insert the family before interfaces-collections, or drop it from FAMILIES.
   test("last of FAMILIES (place 38, BC-check number 38): its BC-check id", () => {
-    expect(Object.keys(FAMILIES).at(-8)).toBe("transactions");
+    expect(Object.keys(FAMILIES).at(-9)).toBe("transactions");
     expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(36);
     expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051038");
   });
@@ -4399,7 +4400,7 @@ describe("PR-527: the record-ops family", () => {
 
   // Red: insert the family before transactions, or drop it from FAMILIES.
   test("place 38 of FAMILIES (BC-check number 39): its BC-check id", () => {
-    expect(Object.keys(FAMILIES).at(-7)).toBe("record-ops");
+    expect(Object.keys(FAMILIES).at(-8)).toBe("record-ops");
     expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(37);
     expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051039");
   });
@@ -4832,7 +4833,7 @@ describe("PR-529: the value-semantics family", () => {
 
   // Red: insert the family before record-ops, or drop it from FAMILIES.
   test("last of FAMILIES (place 39, BC-check number 40): its BC-check id", () => {
-    expect(Object.keys(FAMILIES).at(-6)).toBe("value-semantics");
+    expect(Object.keys(FAMILIES).at(-7)).toBe("value-semantics");
     expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(38);
     expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051040");
   });
@@ -5653,7 +5654,7 @@ describe("PR-530: the test-framework family", () => {
 
   // Red: insert the family before value-semantics, or drop it from FAMILIES.
   test("last of FAMILIES (place 40, BC-check number 41): its BC-check id", () => {
-    expect(Object.keys(FAMILIES).at(-5)).toBe("test-framework");
+    expect(Object.keys(FAMILIES).at(-6)).toBe("test-framework");
     expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(39);
     expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051041");
   });
@@ -6553,6 +6554,8 @@ describe("PR-531: pathCells", () => {
       "xml-dom": [0, "4f53cda18c2b"],
       // PR-609: no path cell (the empty list's hash)
       "hash-guid-recordid": [0, "4f53cda18c2b"],
+      // PR-610: one path cell, Iso.SelectLatestVersionAfterIsolation (a SelectLatestVersion call)
+      "enums-options": [1, "b8b8f8790828"],
     });
   });
 
@@ -7609,8 +7612,8 @@ describe("PR-609: the hash-guid-recordid family", () => {
   const byGroup = (g: string): number => f.cells.filter((c) => c.type === g).length;
 
   // Red: insert the family before xml-dom, or drop it from FAMILIES.
-  test("last of FAMILIES (place 44, BC-check number 45): its BC-check id", () => {
-    expect(Object.keys(FAMILIES).at(-1)).toBe("hash-guid-recordid");
+  // PR-610: no longer last (enums-options follows it); its place and id are unchanged
+  test("place 44 of FAMILIES (BC-check number 45): its BC-check id", () => {
     expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(43);
     expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051045");
   });
@@ -7678,5 +7681,61 @@ describe("PR-609: the hash-guid-recordid family", () => {
       "HashStream.MSDos",
       "RecordId.FormatIntegerKey",
     ]);
+  });
+});
+
+describe("PR-610: the enums-options family", () => {
+  const f = ENUMS_OPTIONS;
+  const CELLS = 97;
+  const name = (c: Cell): string => `${c.type}.${c.method}`;
+  const al = (): string => emitApp(f)["src/Cells.al"] ?? "";
+  const byGroup = (g: string): number => f.cells.filter((c) => c.type === g).length;
+
+  // Red: insert the family before hash-guid-recordid, or drop it from FAMILIES.
+  test("last of FAMILIES (place 45, BC-check number 46): its BC-check id", () => {
+    expect(Object.keys(FAMILIES).at(-1)).toBe("enums-options");
+    expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(44);
+    expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051046");
+  });
+
+  // Red: drop a cell, reuse a type/method pair, or move a support codeunit off the ids right after the last cell.
+  test("97 cells in 4 groups, 5 support codeunits right after them, 2 enums, 2 enum extensions and 1 table", () => {
+    expect(new Set(f.cells.map(name)).size).toBe(CELLS);
+    check523Ids(f, CELLS, 5);
+    expect(al()).toContain(`codeunit ${BASE_ID + 1 + CELLS + 4} "EO Helper"`);
+    expect([...al().matchAll(/^enum (\d+) /gm)].map((m) => m[1])).toEqual(["51000", "51003"]);
+    expect(
+      [...al().matchAll(/^enumextension (\d+) "[^"]+" extends "([^"]+)"/gm)].map((m) => m[2]),
+    ).toEqual(["EO Status", "Email Recipient Type"]);
+    expect([...al().matchAll(/^table (\d+) /gm)].map((m) => m[1])).toEqual(["51000"]);
+    expect({
+      Enum: byGroup("Enum"),
+      Field: byGroup("Field"),
+      Option: byGroup("Option"),
+      Iso: byGroup("Iso"),
+    }).toEqual({ Enum: 40, Field: 22, Option: 27, Iso: 8 });
+    expect(f.testPermissions).toBe("Disabled");
+  });
+
+  // Red (PR-609's review S2): drop the DeleteAll prefix, so an insert depends on an earlier test's rollback.
+  test("every cell empties the table first", () => {
+    for (const c of f.cells)
+      expect({ cell: name(c), first: c.setup?.[0] }).toEqual({
+        cell: name(c),
+        first: "Row.DeleteAll();",
+      });
+  });
+
+  // Red (review S1): list the second app's enum in full again, so another app's extension of it moves the answer.
+  test("no cell lists the second app's enum in full: only named members are asked for", () => {
+    for (const c of f.cells) {
+      const s = [...(c.setup ?? []), c.call].join("\n");
+      expect({
+        cell: name(c),
+        full:
+          /H\.Join[TI]\(Enum::"Email Recipient Type"/.test(s) ||
+          (/RR\.Field\(6\)/.test(s) && /FR\.OptionMembers\(\) \+ '\|'/.test(s)),
+      }).toEqual({ cell: name(c), full: false });
+    }
   });
 });

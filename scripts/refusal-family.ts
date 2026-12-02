@@ -18495,6 +18495,569 @@ table 51001 "GH Two"
   bcMeasured: { ...BC1_LINUX, task: "PR-609" },
 };
 
+/**
+ * PR-610: enums and options, plus read isolation and locking as far as one session can observe them, as a generated BC
+ * differential. Every name is invented (`EO`). The extensible enum "EO Status" is extended in this app, and System
+ * Application's extensible "Email Recipient Type" (To 0, Cc 1, Bcc 3) is extended by it: a second app's enum. Each
+ * cell answers through `V:[...]`; numbers and Booleans in format 9.
+ */
+const EO_VARS = [
+  'St: Enum "EO Status";',
+  'St2: Enum "EO Status";',
+  'Fx: Enum "EO Fixed";',
+  'Rt: Enum "Email Recipient Type";',
+  'Nm: Interface "EO Named";',
+  'Row: Record "EO Row";',
+  'Row2: Record "EO Row";',
+  'TempRow: Record "EO Row" temporary;',
+  'H: Codeunit "EO Helper";',
+  "RR: RecordRef;",
+  "FR: FieldRef;",
+  "Opt: Option Alpha,Beta,Gamma;",
+  "I: Integer;",
+  "T: Text;",
+  "Ok: Boolean;",
+  "V: Variant;",
+];
+/** Every cell starts from an empty table, so no insert depends on an earlier test's rollback (PR-609's review S2). */
+const EO_CLEAN = ["Row.DeleteAll();"];
+const eo = (type: string, method: string, setup: string[], answer: string): Cell =>
+  dfc(type, method, "", EO_VARS, [...EO_CLEAN, ...setup], answer);
+/** An enum's text in format 0, 1, 2 and 9, then its integer. */
+const eoFmt = (x: string): string =>
+  `Format(${x}) + '|' + Format(${x}, 0, 1) + '|' + Format(${x}, 0, 2) + '|' + Format(${x}, 0, 9) + '|' + ${n9(`${x}.AsInteger()`)}`;
+/** An option's text in format 0, 1, 2 and 9. */
+const eoOpt = (x: string): string =>
+  `Format(${x}) + '|' + Format(${x}, 0, 1) + '|' + Format(${x}, 0, 2) + '|' + Format(${x}, 0, 9)`;
+const EO_ST = (v: string): string => `St := Enum::"EO Status"::${v};`;
+const EO_SEED = "Row.Init(); Row.K := 1; Row.Insert();";
+const EO_ISO = [
+  "Default",
+  "ReadUncommitted",
+  "ReadCommitted",
+  "RepeatableRead",
+  "UpdLock",
+] as const;
+const EO_CELLS: Cell[] = [
+  // --- enums: Format, FromInteger, Names and Ordinals, Evaluate ---
+  ...["Open", "Released", "Archived", "Extra"].map((v) =>
+    eo("Enum", `Format ${v}`, [EO_ST(v)], eoFmt("St")),
+  ),
+  eo("Enum", "Format second-app Bcc", ["Rt := Rt::Bcc;"], eoFmt("Rt")),
+  eo("Enum", "Format second-app extension", ["Rt := Rt::EOFax;"], eoFmt("Rt")),
+  eo("Enum", "Format fixed", ["Fx := Fx::B;"], eoFmt("Fx")),
+  ...(
+    [
+      ["valid", '"EO Status"', "5", "St"],
+      ["extension", '"EO Status"', "51000", "St"],
+      ["gap", '"EO Status"', "2", "St"],
+      ["negative", '"EO Status"', "-1", "St"],
+      ["fixed invalid", '"EO Fixed"', "7", "Fx"],
+      ["second-app gap", '"Email Recipient Type"', "2", "Rt"],
+      // review: the second app's enum, at this app's extension ordinal
+      ["second-app extension", '"Email Recipient Type"', "51000", "Rt"],
+    ] as const
+  ).map(([label, e, n, x]) =>
+    eo("Enum", `FromInteger ${label}`, [`${x} := Enum::${e}.FromInteger(${n});`], eoFmt(x)),
+  ),
+  ...(
+    [
+      ["EO Status", '"EO Status"'],
+      ["fixed", '"EO Fixed"'],
+    ] as const
+  ).map(([label, e]) =>
+    eo(
+      "Enum",
+      `NamesOrdinals ${label}`,
+      [],
+      `H.JoinT(Enum::${e}.Names()) + '|' + H.JoinI(Enum::${e}.Ordinals())`,
+    ),
+  ),
+  // review S1: other apps on the server may extend the second app's enum too, so ask only for named values
+  eo(
+    "Enum",
+    "NamesOrdinals second app",
+    [],
+    `${["To", "Cc", "Bcc", "EOFax"].map((n) => `Format(Enum::"Email Recipient Type".Names().Contains('${n}'), 0, 2)`).join(" + ")} + '|' + ${[0, 1, 2, 3, 51000].map((n) => `Format(Enum::"Email Recipient Type".Ordinals().Contains(${n}), 0, 2)`).join(" + ")}`,
+  ),
+  eo(
+    "Enum",
+    "NamesOrdinals instance",
+    [EO_ST("Extra")],
+    "H.JoinT(St.Names()) + '|' + H.JoinI(St.Ordinals())",
+  ),
+  // Evaluate starts from Archived, so an Evaluate that fails shows whether it kept or reset the value
+  ...(
+    [
+      ["name", "Released"],
+      ["caption", "Released Cap"],
+      ["ordinal text", "5"],
+      ["lowercase", "released"],
+      ["prefix", "Rel"],
+      ["unknown", "Nope"],
+      ["empty", ""],
+      ["extension name", "Extra"],
+      ["extension caption", "Extra Cap"],
+    ] as const
+  ).map(([label, text]) =>
+    eo(
+      "Enum",
+      `Evaluate ${label}`,
+      [EO_ST("Archived"), `Ok := Evaluate(St, ${al(text)});`],
+      `${n9("Ok")} + '|' + ${n9("St.AsInteger()")}`,
+    ),
+  ),
+  ...(
+    [
+      ["caption", "EO Fax"],
+      ["name", "EOFax"],
+    ] as const
+  ).map(([label, text]) =>
+    eo(
+      "Enum",
+      `Evaluate second-app ${label}`,
+      [`Ok := Evaluate(Rt, ${al(text)});`],
+      `${n9("Ok")} + '|' + ${n9("Rt.AsInteger()")}`,
+    ),
+  ),
+  // --- enum to interface: an explicit implementation and an extension value's (review S2: the default and the
+  // unknown value are interfaces-collections' Intf.EnumDefault and Intf.EnumUnknown) ---
+  ...(
+    [
+      ["Open", EO_ST("Open")],
+      ["extension", EO_ST("Extra")],
+    ] as const
+  ).map(([label, set]) => eo("Enum", `Interface ${label}`, [set, "Nm := St;"], "Nm.Name()")),
+  // --- comparison and CASE ---
+  ...(
+    [
+      ["same", "Open", 'St2 := Enum::"EO Status".FromInteger(0);'],
+      ["base and extension", "Released", 'St2 := Enum::"EO Status"::Extra;'],
+      ["ordinal order", "Archived", 'St2 := Enum::"EO Status"::Released;'],
+    ] as const
+  ).map(([label, v, set2]) =>
+    eo(
+      "Enum",
+      `Compare ${label}`,
+      [EO_ST(v), set2],
+      `${n9("St = St2")} + '|' + ${n9("St <> St2")} + '|' + ${n9("St < St2")} + '|' + ${n9("St > St2")}`,
+    ),
+  ),
+  ...["Open", "Archived", "Extra"].map((v) =>
+    eo(
+      "Enum",
+      `Case ${v}`,
+      [
+        EO_ST(v),
+        `case St of Enum::"EO Status"::Open: T := 'o'; Enum::"EO Status"::Released, Enum::"EO Status"::Archived: T := 'ra'; else T := 'else'; end;`,
+      ],
+      "T",
+    ),
+  ),
+  // --- an enum in a record field, and out-of-range ordinals through a FieldRef ---
+  eo("Field", "Init", ["Row.Init();"], eoFmt("Row.Status")),
+  eo(
+    "Field",
+    "ExtensionStored",
+    ["Row.Init(); Row.K := 1; Row.Status := Row.Status::Extra; Row.Insert();", "Row.Get(1);"],
+    eoFmt("Row.Status"),
+  ),
+  eo(
+    "Field",
+    "SecondAppStored",
+    ["Row.Init(); Row.K := 1; Row.Rcpt := Row.Rcpt::EOFax; Row.Insert();", "Row.Get(1);"],
+    eoFmt("Row.Rcpt"),
+  ),
+  eo(
+    "Field",
+    "ValueOutOfRange",
+    [
+      EO_SEED,
+      "RR.GetTable(Row);",
+      "FR := RR.Field(2);",
+      "FR.Value := 7;",
+      "RR.Modify();",
+      "Row.Get(1);",
+    ],
+    eoFmt("Row.Status"),
+  ),
+  ...(
+    [
+      ["ValidateOutOfRange", "7"],
+      ["ValidateValid", "5"],
+      ["ValidateExtension", "51000"],
+    ] as const
+  ).map(([m, n]) =>
+    eo(
+      "Field",
+      m,
+      [EO_SEED, "RR.GetTable(Row);", "FR := RR.Field(2);", `FR.Validate(${n});`],
+      "Format(FR.Value) + '|' + Format(FR.Value, 0, 9)",
+    ),
+  ),
+  // review S3: an out-of-range ordinal on a NON-extensible enum field, and through the record's own Validate
+  eo(
+    "Field",
+    "ValidateFixedOutOfRange",
+    [EO_SEED, "RR.GetTable(Row);", "FR := RR.Field(5);", "FR.Validate(7);"],
+    "Format(FR.Value) + '|' + Format(FR.Value, 0, 9)",
+  ),
+  eo(
+    "Field",
+    "RecValidateOutOfRange",
+    ["Row.Init();", 'Row.Validate(Status, Enum::"EO Status".FromInteger(7));'],
+    eoFmt("Row.Status"),
+  ),
+  // review S4e: a field whose ValuesAllowed leaves Archived out
+  eo(
+    "Field",
+    "ValuesAllowedRefused",
+    ["Row.Init();", "Row.Validate(Limited, Row.Limited::Archived);"],
+    eoFmt("Row.Limited"),
+  ),
+  eo(
+    "Field",
+    "ValuesAllowedAllowed",
+    ["Row.Init();", "Row.Validate(Limited, Row.Limited::Released);"],
+    eoFmt("Row.Limited"),
+  ),
+  ...(
+    [
+      ["Status", 2],
+      ["Fixed", 5],
+    ] as const
+  ).map(([label, no]) =>
+    eo(
+      "Field",
+      `OptionMembers ${label}`,
+      ['RR.Open(Database::"EO Row");', `FR := RR.Field(${no});`],
+      "FR.OptionMembers() + '|' + FR.OptionCaption() + '|' + Format(FR.Type, 0, 9)",
+    ),
+  ),
+  // review S1: other apps on the server may extend the second app's enum too, so ask only for named members
+  eo(
+    "Field",
+    "OptionMembers SecondApp",
+    ['RR.Open(Database::"EO Row");', "FR := RR.Field(6);"],
+    `${["To", "Cc", "Bcc", "EOFax"].map((n) => `Format(StrPos(',' + FR.OptionMembers() + ',', ',${n},') > 0, 0, 2)`).join(" + ")} + '|' + Format(StrPos(',' + FR.OptionCaption() + ',', ',EO Fax,') > 0, 0, 2) + '|' + Format(FR.Type, 0, 9)`,
+  ),
+  // review S4b: the FieldRef enum functions, on the extensible enum field (its 4th value is the extension's)
+  eo(
+    "Field",
+    "FieldRefEnumFunctions",
+    ['RR.Open(Database::"EO Row");', "FR := RR.Field(2);"],
+    `Format(FR.IsEnum(), 0, 2) + '|' + ${n9("FR.EnumValueCount()")} + '|' + FR.GetEnumValueName(4) + '|' + FR.GetEnumValueCaption(4) + '|' + ${n9("FR.GetEnumValueOrdinal(4)")} + '|' + FR.GetEnumValueNameFromOrdinalValue(51000) + '|' + FR.GetEnumValueCaptionFromOrdinalValue(5)`,
+  ),
+  eo(
+    "Field",
+    "FieldRefIsEnumOption",
+    ['RR.Open(Database::"EO Row");', "FR := RR.Field(3);"],
+    "Format(FR.IsEnum(), 0, 2)",
+  ),
+  // review S4a: filters on an enum field by name, caption and ordinal; the filter text a SetRange gives back
+  ...(
+    [
+      ["name", "Released"],
+      ["caption", "Released Cap"],
+      ["ordinal", "1"],
+      ["extension caption", "Extra Cap"],
+    ] as const
+  ).map(([label, text]) =>
+    eo(
+      "Field",
+      `SetFilter ${label}`,
+      [
+        "Row.Init(); Row.K := 1; Row.Status := Row.Status::Released; Row.Insert();",
+        "Row.Init(); Row.K := 2; Row.Status := Row.Status::Extra; Row.Insert();",
+        `Row.SetFilter(Status, ${al(text)});`,
+      ],
+      `${n9("Row.Count()")} + '|' + Row.GetFilter(Status)`,
+    ),
+  ),
+  eo(
+    "Field",
+    "SetRangeGetFilter",
+    ["Row.SetRange(Status, Row.Status::Extra);"],
+    "Row.GetFilter(Status)",
+  ),
+  eo(
+    "Field",
+    "Variant",
+    [EO_ST("Extra"), "V := St;"],
+    "Format(V) + '|' + Format(V, 0, 9) + '|' + Format(V.IsOption(), 0, 2) + Format(V.IsInteger(), 0, 2)",
+  ),
+  // --- options: a variable, a field with captions, a blank member, out of range ---
+  eo("Option", "Var", ["Opt := Opt::Beta;"], eoOpt("Opt")),
+  eo("Option", "VarOutOfRange", ["Opt := 7;"], eoOpt("Opt")),
+  eo("Option", "FieldCaption", ["Row.Opt := Row.Opt::Closed;"], eoOpt("Row.Opt")),
+  eo("Option", "FieldBlankMember", ['Row.Opt := Row.Opt::" ";'], eoOpt("Row.Opt")),
+  eo("Option", "BlankMiddle", ["Row.Opt2 := 1;"], eoOpt("Row.Opt2")),
+  eo("Option", "AfterBlankMiddle", ["Row.Opt2 := Row.Opt2::Gamma;"], eoOpt("Row.Opt2")),
+  eo(
+    "Option",
+    "FieldOutOfRangeStored",
+    ["Row.Init(); Row.K := 1; Row.Opt := 7; Row.Insert();", "Row.Get(1);"],
+    eoOpt("Row.Opt"),
+  ),
+  // review S4d: format strings, for an option and an enum, one string per cell so a refusal hides no other
+  ...(
+    [
+      ["Text", "<Text>"],
+      ["Number", "<Number>"],
+      ["StandardFormat2", "<Standard Format,2>"],
+    ] as const
+  ).flatMap(([label, fmt]) => [
+    eo(
+      "Option",
+      `FormatString ${label}`,
+      ["Row.Opt := Row.Opt::Closed;"],
+      `Format(Row.Opt, 0, ${al(fmt)})`,
+    ),
+    eo("Enum", `FormatString ${label}`, [EO_ST("Extra")], `Format(St, 0, ${al(fmt)})`),
+  ]),
+  // review S4a: an option filter's text, from a SetRange and by caption
+  eo("Option", "SetRangeGetFilter", ["Row.SetRange(Opt, Row.Opt::Closed);"], "Row.GetFilter(Opt)"),
+  eo(
+    "Option",
+    "SetFilterCaption",
+    [
+      "Row.Init(); Row.K := 1; Row.Opt := Row.Opt::Closed; Row.Insert();",
+      "Row.SetFilter(Opt, 'Closed Cap');",
+    ],
+    `${n9("Row.Count()")} + '|' + Row.GetFilter(Opt)`,
+  ),
+  // Evaluate starts from Open (1), so an Evaluate that fails shows whether it kept or reset the value
+  ...(
+    [
+      ["name", "Closed"],
+      ["caption", "Closed Cap"],
+      ["integer text", "2"],
+      ["lowercase", "closed"],
+      ["prefix", "Clo"],
+      ["unknown", "Zed"],
+      ["empty", ""],
+      ["space", " "],
+    ] as const
+  ).map(([label, text]) =>
+    eo(
+      "Option",
+      `Evaluate ${label}`,
+      ["Row.Opt := Row.Opt::Open;", `Ok := Evaluate(Row.Opt, ${al(text)});`],
+      `${n9("Ok")} + '|' + ${n9("Row.Opt")}`,
+    ),
+  ),
+  eo(
+    "Option",
+    "Evaluate blank middle",
+    ["Row.Opt2 := Row.Opt2::Gamma;", "Ok := Evaluate(Row.Opt2, '');"],
+    `${n9("Ok")} + '|' + ${n9("Row.Opt2")}`,
+  ),
+  eo(
+    "Option",
+    "Evaluate var lowercase",
+    ["Ok := Evaluate(Opt, 'gamma');"],
+    `${n9("Ok")} + '|' + ${n9("Opt")}`,
+  ),
+  ...(
+    [
+      ["captions", 3],
+      ["blank middle", 4],
+    ] as const
+  ).map(([label, no]) =>
+    eo(
+      "Option",
+      `OptionMembers ${label}`,
+      ['RR.Open(Database::"EO Row");', `FR := RR.Field(${no});`],
+      "FR.OptionMembers() + '|' + FR.OptionCaption() + '|' + Format(FR.Type, 0, 9)",
+    ),
+  ),
+  eo(
+    "Option",
+    "FieldRefValue",
+    [EO_SEED, "RR.GetTable(Row);", "FR := RR.Field(3);", "FR.Value := 2;"],
+    "Format(FR.Value) + '|' + Format(FR.Value, 0, 9)",
+  ),
+  eo(
+    "Option",
+    "FieldRefValidateText",
+    [EO_SEED, "RR.GetTable(Row);", "FR := RR.Field(3);", "FR.Validate('Closed');"],
+    "Format(FR.Value) + '|' + Format(FR.Value, 0, 9)",
+  ),
+  eo(
+    "Option",
+    "Variant",
+    ["Row.Opt := Row.Opt::Closed;", "V := Row.Opt;"],
+    "Format(V) + '|' + Format(V, 0, 9) + '|' + Format(V.IsOption(), 0, 2) + Format(V.IsInteger(), 0, 2)",
+  ),
+  // --- read isolation and locking, as one session sees them: accepted or refused, and the ReadIsolation read back.
+  // Lock behaviour across sessions is transactions' (Lock.*); a read here can only find the row, so these cells prove
+  // acceptance and the value read back, never a lock (review S2/NIT) ---
+  eo(
+    "Iso",
+    "FormatLevels",
+    [],
+    EO_ISO.map(
+      (l) => `Format(IsolationLevel::${l}) + ',' + Format(IsolationLevel::${l}, 0, 9)`,
+    ).join(" + '|' + "),
+  ),
+  eo(
+    "Iso",
+    "Temporary",
+    ["TempRow.ReadIsolation := IsolationLevel::UpdLock;", "TempRow.K := 1; TempRow.Insert();"],
+    `${n9("TempRow.Get(1)")} + '|' + Format(TempRow.ReadIsolation, 0, 9)`,
+  ),
+  eo(
+    "Iso",
+    "RecordRef",
+    [
+      EO_SEED,
+      'RR.Open(Database::"EO Row");',
+      "RR.ReadIsolation := IsolationLevel::RepeatableRead;",
+    ],
+    `${n9("RR.FindFirst()")} + '|' + Format(RR.ReadIsolation, 0, 9)`,
+  ),
+  eo(
+    "Iso",
+    "AfterReset",
+    ["Row2.ReadIsolation := IsolationLevel::UpdLock;", "Row2.Reset();"],
+    "Format(Row2.ReadIsolation, 0, 9)",
+  ),
+  eo(
+    "Iso",
+    "AfterCopy",
+    ["Row2.ReadIsolation := IsolationLevel::UpdLock;", "Row.Copy(Row2);"],
+    "Format(Row.ReadIsolation, 0, 9)",
+  ),
+  eo(
+    "Iso",
+    "LockTableWaitVersion",
+    [EO_SEED, "Row2.LockTable(true, true);"],
+    `${n9("Row2.Get(1)")} + '|' + Format(Row2.ReadIsolation, 0, 9)`,
+  ),
+  eo(
+    "Iso",
+    "IsolationThenLockTable",
+    [EO_SEED, "Row2.ReadIsolation := IsolationLevel::ReadUncommitted;", "Row2.LockTable();"],
+    `${n9("Row2.Get(1)")} + '|' + Format(Row2.ReadIsolation, 0, 9)`,
+  ),
+  eo(
+    "Iso",
+    "SelectLatestVersionAfterIsolation",
+    [
+      EO_SEED,
+      "Row2.ReadIsolation := IsolationLevel::UpdLock;",
+      'SelectLatestVersion(Database::"EO Row");',
+    ],
+    `${n9("Row2.Get(1)")} + '|' + Format(Row2.ReadIsolation, 0, 9)`,
+  ),
+];
+const EO_CU = ["EO Open", "EO Default", "EO Unknown", "EO Ext", "EO Helper"] as const;
+const eoCu = (name: (typeof EO_CU)[number]): string =>
+  `codeunit ${51000 + 1 + EO_CELLS.length + EO_CU.indexOf(name)} "${name}"`;
+const eoImpl = (
+  name: (typeof EO_CU)[number],
+  tag: string,
+): string => `${eoCu(name)} implements "EO Named"
+{
+    procedure Name(): Text
+    begin
+        exit('${tag}');
+    end;
+}
+`;
+export const ENUMS_OPTIONS: Family = {
+  name: "enums-options",
+  issue: "",
+  known: [],
+  testPermissions: "Disabled",
+  extraIds: EO_CU.length,
+  dependencies: [
+    {
+      id: "63ca2fa4-4f03-4f2b-a480-172fef340d3f",
+      name: "System Application",
+      publisher: "Microsoft",
+      version: "28.0.0.0",
+    },
+  ],
+  support: `interface "EO Named"
+{
+    procedure Name(): Text;
+}
+
+enum 51000 "EO Status" implements "EO Named"
+{
+    Extensible = true;
+    DefaultImplementation = "EO Named" = "EO Default";
+    UnknownValueImplementation = "EO Named" = "EO Unknown";
+    value(0; Open) { Caption = 'Open Cap'; Implementation = "EO Named" = "EO Open"; }
+    value(1; Released) { Caption = 'Released Cap'; }
+    value(5; Archived) { }
+}
+
+enumextension 51001 "EO Status Ext" extends "EO Status"
+{
+    value(51000; Extra) { Caption = 'Extra Cap'; Implementation = "EO Named" = "EO Ext"; }
+}
+
+enumextension 51002 "EO Recipient Ext" extends "Email Recipient Type"
+{
+    value(51000; EOFax) { Caption = 'EO Fax'; }
+}
+
+enum 51003 "EO Fixed"
+{
+    value(0; A) { }
+    value(1; B) { }
+}
+
+table 51000 "EO Row"
+{
+    fields
+    {
+        field(1; K; Integer) { }
+        field(2; Status; Enum "EO Status") { }
+        field(3; Opt; Option) { OptionMembers = " ",Open,Closed; OptionCaption = ' ,Open Cap,Closed Cap'; }
+        field(4; Opt2; Option) { OptionMembers = Alpha,,Gamma; }
+        field(5; Fixed; Enum "EO Fixed") { }
+        field(6; Rcpt; Enum "Email Recipient Type") { }
+        field(7; Limited; Enum "EO Status") { ValuesAllowed = Open, Released; }
+    }
+    keys { key(PK; K) { Clustered = true; } }
+}
+
+${eoImpl("EO Open", "open")}
+${eoImpl("EO Default", "def")}
+${eoImpl("EO Unknown", "unk")}
+${eoImpl("EO Ext", "ext")}
+${eoCu("EO Helper")}
+{
+    procedure JoinT(L: List of [Text]): Text
+    var
+        S: Text;
+        Out: Text;
+    begin
+        foreach S in L do
+            Out += S + ',';
+        exit(Out);
+    end;
+
+    procedure JoinI(L: List of [Integer]): Text
+    var
+        N: Integer;
+        Out: Text;
+    begin
+        foreach N in L do
+            Out += Format(N, 0, 9) + ',';
+        exit(Out);
+    end;
+}
+`,
+  handles: {},
+  cells: EO_CELLS,
+  // PR-610: 91 of 97 equal; #10054 filed (a silent wrong answer); the 5 refusals are #10055 (2), #10056, #10058, #10059
+  bcMeasured: { ...BC1_LINUX, task: "PR-610" },
+};
+
 export const FAMILIES: Readonly<Record<string, Family>> = {
   [UNTOUCHED_HANDLE.name]: UNTOUCHED_HANDLE,
   [DOTNET_NO_OBJECT.name]: DOTNET_NO_OBJECT,
@@ -18579,6 +19142,8 @@ export const FAMILIES: Readonly<Record<string, Family>> = {
   [XML_DOM.name]: XML_DOM,
   // PR-609: appended (BC-check number 45): hashing and HMAC, Guid, RecordId and Variant formatting
   [HASH_GUID_RECORDID.name]: HASH_GUID_RECORDID,
+  // PR-610: appended (BC-check number 46): enums and options, read isolation and locking
+  [ENUMS_OPTIONS.name]: ENUMS_OPTIONS,
 };
 
 /** The first codeunit id; cell i is `BASE + 1 + i`. */

@@ -204,6 +204,44 @@ test("PR-609: Format of a List in any standard format is #8086's family", () => 
   expect(FAMILIES.find((f) => f.id === "format-of-list")?.issue).toBe("#8086");
 });
 
+// PR-610: enums-options' four refusal texts, each under its issue. Red: drop a family, or misspell its pattern.
+test("PR-610: enums-options' refusal texts are #10055's, #10056's (and #8197's), #10058's and #10059's families", () => {
+  for (const [text, id, issue] of [
+    [
+      "NotRun: out-of-scope: format string `<Number>`: code `<Number>` on Option member 'Closed Cap'",
+      "format-number-option-enum",
+      "#10055",
+    ],
+    [
+      "NotRun: out-of-scope: format string `<Number>`: code `<Number>` on Enum value 51000",
+      "format-number-option-enum",
+      "#10055",
+    ],
+    [
+      "NotRun: out-of-scope: SetFilter: `Closed Cap` is not an option member",
+      "setfilter-option-not-member",
+      "#10056 / #8197",
+    ],
+    [
+      "NotRun: out-of-scope: conversion of Text 'Closed' to Option",
+      "fieldref-validate-option-text",
+      "#10058",
+    ],
+    [
+      "NotRun: out-of-scope: Record.LockTable(true, true) (only the RecordRef form is pinned)",
+      "record-locktable-wait-version",
+      "#10059",
+    ],
+  ] as const) {
+    expect({ text, id: familyOf(text) }).toEqual({ text, id });
+    expect(FAMILIES.find((f) => f.id === id)?.issue).toBe(issue);
+  }
+  // #8348's Char shape is not the Option and Enum family
+  expect(
+    familyOf("NotRun: out-of-scope: format string `<Number>`: code `<Number>` on Char 'a'"),
+  ).not.toBe("format-number-option-enum");
+});
+
 // Red: put the broad untouched-handle pattern before the narrower FieldRef.SetFilter one.
 test("the narrower family wins, a known family needs no NotRun marker, and a plain failure is no refusal", () => {
   expect(
