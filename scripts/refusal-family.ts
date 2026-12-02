@@ -19436,6 +19436,455 @@ ${clCu("CL Labels")}
   bcMeasured: { ...BC3_LINUX, task: "PR-611" },
 };
 
+/**
+ * PR-612: Code-type semantics and key sort order as a generated BC differential. Every name is invented (`CK`).
+ * The heart is the ORDER a walk gives over a Code primary key whose values look numeric, mixed, zero-padded, spaced,
+ * signed or dotted: FindSet/Next, Ascending(false), FindFirst/FindLast, ranges, Find('<'/'>'), a secondary key on a
+ * Code field, and the same sets in a temporary record. Each cell empties the table first and seeds its own values in a
+ * scrambled insertion order; a walk answers the keys in the order read.
+ */
+const CK_VARS = [
+  'Row: Record "CK Row";',
+  'TempRow: Record "CK Row" temporary;',
+  'H: Codeunit "CK Helper";',
+  "RR: RecordRef;",
+  "C2: Code[2];",
+  "C10: Code[10];",
+  "C20: Code[20];",
+  "C20b: Code[20];",
+  "Kc: Code[10];",
+  "D: Dictionary of [Code[10], Integer];",
+  "T: Text;",
+  "I: Integer;",
+  "Ok: Boolean;",
+];
+const CK_CLEAN = ["Row.DeleteAll();"];
+const ck = (
+  type: string,
+  method: string,
+  setup: string[],
+  answer: string,
+  depends?: Cell["depends"],
+): Cell => dfc(type, method, "", CK_VARS, [...CK_CLEAN, ...setup], answer, depends);
+const ckSeed = (list: string): string => `H.Seed(${al(list)});`;
+/** An error's code and text (the review: the wording alone is platform text). */
+const CK_ERR = "GetLastErrorCode() + '|' + GetLastErrorText()";
+/**
+ * The value sets, each in a scrambled insertion order. The review (BLOCK): the database's collation can decide an
+ * order; `Mixed` avoids `AA` (a Danish collation sorts it as Å), and `Sign`'s hyphen is ignorable in culture compares,
+ * so every Sign cell is `locale`. Space and Dot order the same under string and numeric rules: they probe spaces and
+ * a decimal-parse rule (`9.5` before `10.5` only if parsed), not the numeric rule.
+ */
+const CK_SETS = [
+  ["Numeric", "10,9,100,1,20,2"],
+  ["LeadingZero", "010,10,1,01,001,0"],
+  ["Mixed", "10,A,2,B1,1A,9,AB,1"],
+  ["Space", "1 0,10,1,A B,A,1 1"],
+  ["Big", "12345678901234567890,9,100000000000,99999999999999999999"],
+  ["Sign", "-1,-10,1,-2,0"],
+  ["Dot", "1.10,1.9,10.5,1.5,9.5,10,1"],
+  ["Plus", "+1,1E3,1,10,2"],
+] as const;
+const ckDep = (set: string): Cell["depends"] => (set === "Sign" ? "locale" : undefined);
+const CK_RANGES = [
+  ["SetRange 2 10", "Row.SetRange(K, '2', '10');"],
+  ["SetFilter 2..10", "Row.SetFilter(K, '2..10');"],
+  ["SetFilter 1..20", "Row.SetFilter(K, '1..20');"],
+  ["SetFilter <10", "Row.SetFilter(K, '<10');"],
+  ["SetFilter >9", "Row.SetFilter(K, '>9');"],
+  ["Wildcard 1*", "Row.SetFilter(K, '1*');"],
+  ["SetFilter ..2", "Row.SetFilter(K, '..2');"],
+  ["SetFilter 9|10|2", "Row.SetFilter(K, '9|10|2');"],
+] as const;
+const ckRangeSet = (name: string): string => CK_SETS.find(([n]) => n === name)?.[1] ?? "";
+const ckFind = (set: string, key: string, which: string): Cell =>
+  ck(
+    "Nav",
+    `${set} Find ${which} from ${key}`,
+    [ckSeed(ckRangeSet(set)), `Row.K := ${al(key)};`, `Ok := Row.Find(${al(which)});`],
+    "Format(Ok) + '|' + Row.K",
+  );
+const CK_CELLS: Cell[] = [
+  // --- key order of a Code primary key: a walk ascending and descending, first and last ---
+  ...CK_SETS.flatMap(([name, list]) => [
+    ck("Order", `${name} asc`, [ckSeed(list)], "H.Walk(Row)", ckDep(name)),
+    ck(
+      "Order",
+      `${name} desc`,
+      [ckSeed(list), "Row.Ascending(false);"],
+      "H.Walk(Row)",
+      ckDep(name),
+    ),
+    ck(
+      "Order",
+      `${name} first last`,
+      [ckSeed(list), "Row.FindFirst();", "T := Row.K;", "Row.FindLast();"],
+      "T + '|' + Row.K",
+      ckDep(name),
+    ),
+  ]),
+  // --- the same sets in a temporary record (in memory: the runtime's own comparer, no SQL) ---
+  ...CK_SETS.map(([name, list]) =>
+    ck(
+      "Temp",
+      `${name} asc`,
+      [`H.SeedTemp(TempRow, ${al(list)});`],
+      "H.Walk(TempRow)",
+      ckDep(name),
+    ),
+  ),
+  // the review (S2): the runtime-only twins of the order cells an upstream report would lean on
+  ck(
+    "Temp",
+    "Numeric desc",
+    [`H.SeedTemp(TempRow, ${al(ckRangeSet("Numeric"))});`, "TempRow.Ascending(false);"],
+    "H.Walk(TempRow)",
+  ),
+  ...(
+    [
+      ["Numeric SetRange 2 10", "TempRow.SetRange(K, '2', '10');"],
+      ["Numeric SetFilter 1..20", "TempRow.SetFilter(K, '1..20');"],
+    ] as const
+  ).map(([label, filter]) =>
+    ck(
+      "Temp",
+      label,
+      [`H.SeedTemp(TempRow, ${al(ckRangeSet("Numeric"))});`, filter],
+      "H.Walk(TempRow)",
+    ),
+  ),
+  ck(
+    "Temp",
+    "Numeric Find =< from 3",
+    [
+      `H.SeedTemp(TempRow, ${al(ckRangeSet("Numeric"))});`,
+      "TempRow.K := '3';",
+      "Ok := TempRow.Find('=<');",
+    ],
+    "Format(Ok) + '|' + TempRow.K",
+  ),
+  ck(
+    "Temp",
+    "Numeric Next 2",
+    [
+      `H.SeedTemp(TempRow, ${al(ckRangeSet("Numeric"))});`,
+      "TempRow.FindFirst();",
+      "I := TempRow.Next(2);",
+    ],
+    `${n9("I")} + '|' + TempRow.K`,
+  ),
+  ck(
+    "Temp",
+    "Get 09 with 9 seeded",
+    ["H.SeedTemp(TempRow, '9,10');", "Ok := TempRow.Get('09');"],
+    "Format(Ok)",
+  ),
+  // --- collation controls (the review's BLOCK), on the database and in memory: AA against Å, an ignorable hyphen ---
+  ...(
+    [
+      ["AA", "AA,B,AB"],
+      ["hyphen", "-1,0,1,A-B,AB"],
+    ] as const
+  ).flatMap(([label, list]) => [
+    ck("Collation", `${label} database`, [ckSeed(list)], "H.Walk(Row)", "locale"),
+    ck(
+      "Collation",
+      `${label} temp`,
+      [`H.SeedTemp(TempRow, ${al(list)});`],
+      "H.Walk(TempRow)",
+      "locale",
+    ),
+  ]),
+  // --- ranges on the numeric, zero-padded and mixed sets ---
+  ...(["Numeric", "LeadingZero", "Mixed"] as const).flatMap((set) =>
+    CK_RANGES.map(([label, filter]) =>
+      ck("Range", `${set} ${label}`, [ckSeed(ckRangeSet(set)), filter], "H.Walk(Row)"),
+    ),
+  ),
+  // --- navigation: Next(n), Get then Next, Find from a key that is or is not there ---
+  ck(
+    "Nav",
+    "Numeric Next 2",
+    [ckSeed(ckRangeSet("Numeric")), "Row.FindFirst();", "I := Row.Next(2);"],
+    `${n9("I")} + '|' + Row.K`,
+  ),
+  ck(
+    "Nav",
+    "Numeric Get then Next",
+    [ckSeed(ckRangeSet("Numeric")), "Row.Get('2');", "Row.Next();"],
+    "Row.K",
+  ),
+  ckFind("Numeric", "2", ">"),
+  ckFind("Numeric", "10", "<"),
+  ckFind("Numeric", "3", "=<"),
+  // the review (S3): from 11, not 3 (3 gives 9 under both orders)
+  ckFind("Numeric", "11", "=>"),
+  ckFind("Mixed", "9", ">"),
+  ckFind("Mixed", "A", "<"),
+  // --- a secondary key on a Code field (ties fall back to the primary key) ---
+  ...(
+    [
+      ["ByGrp asc", []],
+      ["ByGrp desc", ["Row.Ascending(false);"]],
+      ["ByGrp SetRange 2 10", ["Row.SetRange(Grp, '2', '10');"]],
+      ["ByGrp SetFilter <9", ["Row.SetFilter(Grp, '<9');"]],
+    ] as const
+  ).map(([label, more]) =>
+    ck(
+      "SecKey",
+      label,
+      ["H.SeedG('R1,R2,R3,R4,R5,R6', '10,9,2,10,1,A');", "Row.SetCurrentKey(Grp);", ...more],
+      "H.WalkG(Row)",
+    ),
+  ),
+  // the review (d): a two-field Code key, numeric-looking values in both fields
+  ...(
+    [
+      ["ByGrpK asc", []],
+      ["ByGrpK desc", ["Row.Ascending(false);"]],
+    ] as const
+  ).map(([label, more]) =>
+    ck(
+      "SecKey",
+      label,
+      ["H.SeedG('9,10,2,1,20', '10,9,10,9,10');", "Row.SetCurrentKey(Grp, K);", ...more],
+      "H.WalkG(Row)",
+    ),
+  ),
+  // --- lowercase reaching a Code key: Get, filters, a FieldRef, Validate ---
+  ck("Lower", "Get", [ckSeed("A,B"), "Ok := Row.Get('a');"], "Format(Ok)"),
+  ck("Lower", "SetRange", [ckSeed("A,AB,B"), "Row.SetRange(K, 'a');"], "H.Walk(Row)"),
+  ck("Lower", "SetFilter star", [ckSeed("A,AB,B"), "Row.SetFilter(K, 'a*');"], "H.Walk(Row)"),
+  ck("Lower", "SetFilter at", [ckSeed("A,AB,B"), "Row.SetFilter(K, '@a*');"], "H.Walk(Row)"),
+  ck(
+    "Lower",
+    "FieldRef",
+    ['RR.Open(Database::"CK Row");', "RR.Init();", "RR.Field(1).Value := 'xy';", "RR.Insert();"],
+    "H.Walk(Row)",
+  ),
+  ck(
+    "Lower",
+    "Validate",
+    ["Row.Init();", "Row.Validate(K, 'qr');", "Row.Insert();"],
+    "H.Walk(Row)",
+  ),
+  // --- assignment: uppercasing, trimming, length ---
+  ck("Assign", "lowercase", ["C10 := 'abc';"], "'[' + C10 + ']'"),
+  ck("Assign", "outer spaces", ["C10 := '  ab  ';"], `'[' + C10 + ']|' + ${n9("StrLen(C10)")}`),
+  ck("Assign", "inner spaces", ["C10 := 'a  b';"], "'[' + C10 + ']'"),
+  ck("Assign", "from Text", ["T := 'xyz ';", "C10 := T;"], "'[' + C10 + ']'"),
+  ck("Assign", "overlong", ["T := 'ABCDEFGHIJK';", "asserterror C10 := T;"], CK_ERR),
+  ck(
+    "Assign",
+    "overlong by trailing spaces",
+    ["T := 'ABCDEFGHIJ  ';", "C10 := T;"],
+    "'[' + C10 + ']'",
+  ),
+  ck(
+    "Assign",
+    "CopyStr to fit",
+    ["C10 := CopyStr('abcdefghijkl', 1, MaxStrLen(C10));"],
+    "'[' + C10 + ']'",
+  ),
+  // --- comparison: Code against Text, and Code against Code ---
+  ck(
+    "Compare",
+    "Code = Text literal",
+    ["C10 := 'abc';"],
+    "Format(C10 = 'abc') + '|' + Format(C10 = 'ABC')",
+  ),
+  ck("Compare", "Code = Text var", ["T := 'abc';", "C10 := 'ABC';"], "Format(C10 = T)"),
+  ...(
+    [
+      ["9 < 10", "9", "10"],
+      ["09 < 9", "09", "9"],
+      ["A < 1", "A", "1"],
+      ["10 < 9A", "10", "9A"],
+    ] as const
+  ).map(([label, a, b]) =>
+    ck("Compare", label, [`C10 := ${al(a)};`, `C20 := ${al(b)};`], "Format(C10 < C20)"),
+  ),
+  ck("Compare", "Code < Text", ["C10 := '9';"], "Format(C10 < '10')"),
+  // the review (a, e, S5): numeric equality, a sign, and two 20-digit values past Int64
+  ck("Compare", "09 = 9", ["C10 := '09';", "C20 := '9';"], "Format(C10 = C20)"),
+  ck("Compare", "+1 < 2", ["C10 := '+1';", "C20 := '2';"], "Format(C10 < C20)"),
+  ck(
+    "Compare",
+    "20 digits",
+    ["C20 := '99999999999999999999';", "C20b := '100000000000';"],
+    "Format(C20 < C20b) + '|' + Format(C20 > C20b)",
+  ),
+  // --- IncStr on Code ---
+  ck("IncStr", "lowercase", ["C10 := 'a9';", "C10 := IncStr(C10);"], "'[' + C10 + ']'"),
+  ck("IncStr", "leading zeros", ["C10 := '0099';", "C10 := IncStr(C10);"], "'[' + C10 + ']'"),
+  ck("IncStr", "overflow", ["C2 := '99';", "asserterror C2 := IncStr(C2);"], CK_ERR),
+  // --- Format and Evaluate ---
+  ck(
+    "FmtEval",
+    "Format",
+    ["C10 := 'ab';"],
+    "Format(C10) + '|' + Format(C10, 0, 9) + '|[' + Format(C10, 5) + ']'",
+  ),
+  ck("FmtEval", "Evaluate", ["Ok := Evaluate(C10, ' ab c ');"], "Format(Ok) + '|[' + C10 + ']'"),
+  ck(
+    "FmtEval",
+    "Evaluate overlong",
+    ["Ok := Evaluate(C2, 'abc');"],
+    "Format(Ok) + '|[' + C2 + ']'",
+  ),
+  // --- Code as a Dictionary key ---
+  ck(
+    "Dict",
+    "ContainsKey",
+    ["D.Add('abc', 1);"],
+    "Format(D.ContainsKey('ABC')) + '|' + Format(D.ContainsKey('abc'))",
+  ),
+  ck("Dict", "Add other case", ["D.Add('abc', 1);", "asserterror D.Add('ABC', 2);"], CK_ERR),
+  ck(
+    "Dict",
+    "Keys order",
+    [
+      "D.Add('10', 1);",
+      "D.Add('9', 2);",
+      "D.Add('2', 3);",
+      "foreach Kc in D.Keys() do T += Kc + ',';",
+    ],
+    "T",
+  ),
+  // --- CASE on Code ---
+  ck(
+    "CaseStmt",
+    "lowercase",
+    [
+      "C10 := 'abc';",
+      "case C10 of 'ABC': T := 'upper'; 'abc': T := 'lower'; else T := 'none'; end;",
+    ],
+    "T",
+  ),
+  ck(
+    "CaseStmt",
+    "range",
+    ["C10 := '10';", "case C10 of '1'..'5': T := 'in'; else T := 'out'; end;"],
+    "T",
+  ),
+  ck(
+    "CaseStmt",
+    "zero-padded",
+    ["C10 := '010';", "case C10 of '10': T := 'ten'; else T := 'other'; end;"],
+    "T",
+  ),
+];
+const CK_CU = ["CK Helper"] as const;
+const ckCu = (name: (typeof CK_CU)[number]): string =>
+  `codeunit ${51000 + 1 + CK_CELLS.length + CK_CU.indexOf(name)} "${name}"`;
+export const CODE_KEYS: Family = {
+  name: "code-keys",
+  issue: "",
+  known: [],
+  testPermissions: "Disabled",
+  extraIds: CK_CU.length,
+  support: `table 51000 "CK Row"
+{
+    fields
+    {
+        field(1; K; Code[20]) { }
+        field(2; N; Integer) { }
+        field(3; Grp; Code[10]) { }
+    }
+    keys
+    {
+        key(PK; K) { Clustered = true; }
+        key(ByGrp; Grp) { }
+        key(ByGrpK; Grp, K) { }
+    }
+}
+
+${ckCu("CK Helper")}
+{
+    procedure Seed(List: Text)
+    var
+        R: Record "CK Row";
+        P: Text;
+        I: Integer;
+    begin
+        foreach P in List.Split(',') do begin
+            I += 1;
+            R.Init();
+            R.K := CopyStr(P, 1, MaxStrLen(R.K));
+            R.N := I;
+            R.Insert();
+        end;
+    end;
+
+    procedure SeedG(List: Text; Grps: Text)
+    var
+        R: Record "CK Row";
+        Ks: List of [Text];
+        Gs: List of [Text];
+        I: Integer;
+    begin
+        Ks := List.Split(',');
+        Gs := Grps.Split(',');
+        for I := 1 to Ks.Count() do begin
+            R.Init();
+            R.K := CopyStr(Ks.Get(I), 1, MaxStrLen(R.K));
+            R.Grp := CopyStr(Gs.Get(I), 1, MaxStrLen(R.Grp));
+            R.N := I;
+            R.Insert();
+        end;
+    end;
+
+    procedure SeedTemp(var R: Record "CK Row" temporary; List: Text)
+    var
+        P: Text;
+        I: Integer;
+    begin
+        foreach P in List.Split(',') do begin
+            I += 1;
+            R.Init();
+            R.K := CopyStr(P, 1, MaxStrLen(R.K));
+            R.N := I;
+            R.Insert();
+        end;
+    end;
+
+    procedure Walk(var R: Record "CK Row"): Text
+    var
+        S: Text;
+    begin
+        if not R.FindSet() then
+            exit('(none)');
+        repeat
+            if S <> '' then
+                S += ',';
+            S += R.K;
+        until R.Next() = 0;
+        exit(S);
+    end;
+
+    procedure WalkG(var R: Record "CK Row"): Text
+    var
+        S: Text;
+    begin
+        if not R.FindSet() then
+            exit('(none)');
+        repeat
+            if S <> '' then
+                S += ',';
+            S += R.Grp + ':' + R.K;
+        until R.Next() = 0;
+        exit(S);
+    end;
+}
+`,
+  handles: {},
+  cells: CK_CELLS,
+  // PR-612: 113 of 115 equal on bc1. Numeric-looking Code keys walk in plain string order on both, through every
+  // FindSet, Next, Find, range, filter and secondary key here. The two differences are temporary records holding a
+  // hyphen (Linux BC orders by character code; al-runner and BC's own database skip the hyphen): locale, not filed
+  bcMeasured: { ...BC1_LINUX, task: "PR-612" },
+};
+
 export const FAMILIES: Readonly<Record<string, Family>> = {
   [UNTOUCHED_HANDLE.name]: UNTOUCHED_HANDLE,
   [DOTNET_NO_OBJECT.name]: DOTNET_NO_OBJECT,
@@ -19524,6 +19973,8 @@ export const FAMILIES: Readonly<Record<string, Family>> = {
   [ENUMS_OPTIONS.name]: ENUMS_OPTIONS,
   // PR-611: appended (BC-check number 47): captions, labels and languages, with a da-DK translation file
   [CAPTIONS_LANGUAGES.name]: CAPTIONS_LANGUAGES,
+  // PR-612: appended (BC-check number 48): Code-type semantics and the sort order of Code keys
+  [CODE_KEYS.name]: CODE_KEYS,
 };
 
 /** The first codeunit id; cell i is `BASE + 1 + i`. */
