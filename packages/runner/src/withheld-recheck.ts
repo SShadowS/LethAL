@@ -61,6 +61,15 @@ export interface NestedRecheckResult {
   readonly identity: RecheckIdentity;
   /** PR-370 (R1189): the nested session's `phase-left` events in order, for the `recheck` phase's detail. */
   readonly phases?: readonly { readonly phase: string; readonly elapsedMs: number }[];
+  /**
+   * PR-596 (R1299): present when the nested session's own time budget ran out (its `SessionReport.timeBudget`, not a
+   * signal's): the budget, how many of its mutants it left unscored, and whether it ran out inside the baseline.
+   */
+  readonly budgetSpent?: {
+    readonly budgetSeconds: number;
+    readonly unscored: number;
+    readonly inBaseline: boolean;
+  };
 }
 
 /** PR-370: the nested session's split, for `phase-left` `recheck`'s detail: "nested: generate 12.0 s, ...". */
@@ -127,8 +136,20 @@ export function ruleAWithheldKill(t: RecheckTarget): string | undefined {
     : "the main-pass row is not a withheld kill";
 }
 
-/** (b): the recheck verdict is `killed` and the kill reproduced. */
-export function ruleBKilledReproduced(row: NestedRow | undefined): string | undefined {
+/** PR-596 (R1299): the rule (b) reason for a mutant the recheck left unscored because its budget ran out. */
+export function budgetSpentReason(budget: NonNullable<NestedRecheckResult["budgetSpent"]>): string {
+  return `the recheck's ${budget.budgetSeconds} s budget (alRunnerV3.recheckBudgetSeconds) ran out ${budget.inBaseline ? "inside its baseline" : "before it scored this mutant"}, so it was never rechecked (R1299)`;
+}
+
+/**
+ * (b): the recheck verdict is `killed` and the kill reproduced. PR-596: a missing row while the recheck's budget ran
+ * out says so, never "not reached, or not found once".
+ */
+export function ruleBKilledReproduced(
+  row: NestedRow | undefined,
+  budget?: NestedRecheckResult["budgetSpent"],
+): string | undefined {
+  if (row === undefined && budget !== undefined) return budgetSpentReason(budget);
   if (row === undefined)
     return "the recheck scored no row for this mutant (not reached, or not found once)";
   if (row.verdict !== "killed") return `the recheck verdict is ${row.verdict}, not killed`;
@@ -212,11 +233,13 @@ export function decideRecheck(a: {
   readonly recheckBaseline: ReadonlyMap<string, TestOutcome>;
   readonly main: RecheckIdentity;
   readonly recheck: RecheckIdentity;
+  /** PR-596: the recheck's budget ran out (`NestedRecheckResult.budgetSpent`). */
+  readonly budgetSpent?: NestedRecheckResult["budgetSpent"];
 }): RecheckDecision {
   const killer = a.row === undefined ? undefined : qualifiedKillerOf(a.row);
   const checks: readonly [RecheckRule, string | undefined][] = [
     ["a", ruleAWithheldKill(a.target)],
-    ["b", ruleBKilledReproduced(a.row)],
+    ["b", ruleBKilledReproduced(a.row, a.budgetSpent)],
     ["c", ruleCKillerPassedAlone(a.recheckBaseline, killer)],
     ["d", ruleDSameBuild(a.main, a.recheck)],
     ["e", ruleELosesNothing(a.mainBaseline, a.recheckBaseline, killer)],
@@ -352,6 +375,8 @@ export function shouldRunRecheck(a: {
 /** The word the skip warning carries. */
 export const RECHECK_SKIPPED_CODE = "withheld-recheck-skipped";
 export const RECHECK_FAILED_CODE = "withheld-recheck-failed";
+/** PR-596 (R1299): the recheck's own budget ran out with withheld kills it never rechecked. Raises its caveat. */
+export const RECHECK_BUDGET_CODE = "recheck-budget-exhausted";
 /** PR-277 (R1158): the session stopped, so the recheck did not start. */
 export const RECHECK_SKIPPED_STOPPED_CODE = "al-runner-v3-recheck-skipped-stopped";
 
@@ -504,10 +529,13 @@ export async function runWithheldRecheck(d: RecheckDeps): Promise<RecheckSummary
     else list.push(r);
   }
   let recovered = 0;
+  // PR-596 (R1299): the targets the recheck never scored because its budget ran out.
+  let unscoredByBudget = 0;
   for (const target of targets) {
     const found = byKey.get(recheckSiteKey(target.mutant));
     // Exactly one match: a twin site would make "its" row a guess.
     const row = found !== undefined && found.length === 1 ? found[0] : undefined;
+    if (found === undefined && result.budgetSpent !== undefined) unscoredByBudget += 1;
     const decision = decideRecheck({
       target,
       row,
@@ -515,6 +543,10 @@ export async function runWithheldRecheck(d: RecheckDeps): Promise<RecheckSummary
       recheckBaseline,
       main: d.main,
       recheck: result.identity,
+      // Only a target with NO row was left by the budget; a twin (two rows) is a guess, not a shortfall.
+      ...(found === undefined && result.budgetSpent !== undefined
+        ? { budgetSpent: result.budgetSpent }
+        : {}),
     });
     const durationMs = row?.durationMs ?? 0;
     if (decision.kind === "kept") {
@@ -562,5 +594,14 @@ export async function runWithheldRecheck(d: RecheckDeps): Promise<RecheckSummary
     });
   }
   left(result.phases);
+  // PR-596 (R1299): a budget that ran out is named, with the count it left, distinct from rule (b)'s "no row".
+  const spent = result.budgetSpent;
+  if (spent !== undefined && unscoredByBudget > 0) {
+    d.emit({
+      type: "warning",
+      code: RECHECK_BUDGET_CODE,
+      message: `[lethal] ${RECHECK_BUDGET_CODE}: the withheld-kill recheck's ${spent.budgetSeconds} s budget (alRunnerV3.recheckBudgetSeconds) ran out ${spent.inBaseline ? "inside its baseline" : "in its mutant phase"}; ${unscoredByBudget} of ${targets.length} withheld kill(s) were never rechecked and stay error. Their verdicts depend on how long this host took, not on the code: raise the budget, or run the recheck on a quieter host (R1299).`,
+    });
+  }
   return { targets: targets.length, recovered };
 }

@@ -3792,7 +3792,18 @@ export function v3NestedMethodRunner(
         timeBudgetSeconds: req.budgetSeconds,
       });
       const ctx = report.validity.executionContexts.find((c) => c.binarySha256 !== undefined);
+      // PR-596 (R1299): the nested budget ran out (not a signal's stop, which the caller reports as a failure).
+      const tb = report.timeBudget;
+      const budgetSpent =
+        tb !== undefined && tb.stoppedBySignal !== true && tb.stoppedByMemory === undefined
+          ? {
+              budgetSeconds: tb.budgetSeconds,
+              unscored: tb.unscheduledCount,
+              inBaseline: tb.baselineStopped !== undefined,
+            }
+          : undefined;
       return {
+        ...(budgetSpent !== undefined ? { budgetSpent } : {}),
         rows: report.mutants,
         baseline: events.flatMap((e) =>
           e.type === "baseline-batch-finished"

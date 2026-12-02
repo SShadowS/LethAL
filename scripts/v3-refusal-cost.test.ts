@@ -134,6 +134,40 @@ const REL =
 const OUT = "NotRun: out-of-scope: an OutStream was expected, got an untouched handle";
 
 // Red: put the broad untouched-handle pattern before the narrower FieldRef.SetFilter one.
+// PR-596: the three texts PR-572 (c8) and PR-597 found unmapped, each under its upstream issue.
+test("PR-596: Modify after a failed Insert is #8810's family", () => {
+  const id = familyOf(
+    "NotRun: out-of-scope: Modify after a failed Insert of a X1 buffer whose row version came after the open transaction wrote or locked the table, in a shape no test measures",
+  );
+  expect(id).toBe("modify-after-failed-insert");
+  expect(FAMILIES.find((f) => f.id === id)?.issue).toBe("#8810");
+});
+
+test("PR-596: a view field or view condition v3 cannot parse is #9990's family", () => {
+  for (const text of [
+    "NotRun: out-of-scope: view field `NFILTER(o.`",
+    "NotRun: out-of-scope: view condition ``",
+  ]) {
+    const id = familyOf(text);
+    expect(id).toBe("setview-malformed");
+    expect(FAMILIES.find((f) => f.id === id)?.issue).toBe("#9990");
+  }
+});
+
+test("PR-596: the read permission denial on table 2000000095 is #7854's family", () => {
+  const id = familyOf(
+    "NotRun: out-of-scope: a permission denial (read permission on object type 0 id 2000000095) whose error is not pinned yet (on a system table; probe P13 pins Tenant Media only); the test is not run",
+  );
+  expect(id).toBe("permission-denial-2000000095");
+  expect(FAMILIES.find((f) => f.id === id)?.issue).toBe("#7854");
+  // Another table's denial is not this family.
+  expect(
+    familyOf(
+      "NotRun: out-of-scope: a permission denial (read permission on object type 0 id 2000000096) whose error is not pinned yet",
+    ),
+  ).not.toBe("permission-denial-2000000095");
+});
+
 test("the narrower family wins, a known family needs no NotRun marker, and a plain failure is no refusal", () => {
   expect(
     familyOf("NotRun: out-of-scope: FieldRef.SetFilter on a FieldRef that was never assigned"),

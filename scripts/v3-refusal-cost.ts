@@ -408,6 +408,27 @@ export const FAMILIES: readonly Family[] = [
     pattern: /SetValue of a text into a Text page variable with a TableRelation/,
   },
   {
+    // PR-596 (PR-572 c8): v3 refuses the mutant, not the test.
+    id: "modify-after-failed-insert",
+    issue: "#8810",
+    label: "a Modify after a failed Insert, on a row version the open transaction wrote or locked",
+    pattern: /Modify after a failed Insert of /,
+  },
+  {
+    // PR-596 (PR-597): SetView of a malformed view; the probe's two texts.
+    id: "setview-malformed",
+    issue: "#9990",
+    label: "SetView of a malformed view (a view field or view condition v3 cannot parse)",
+    pattern: /view (?:field|condition) `/,
+  },
+  {
+    // PR-596 (PR-597): #7854's family, on a system table (40 rows in PR-597's split).
+    id: "permission-denial-2000000095",
+    issue: "#7854",
+    label: "a read permission denial on system table 2000000095",
+    pattern: /a permission denial \(read permission on object type 0 id 2000000095\)/,
+  },
+  {
     id: "testpage",
     issue: "LethAL",
     label: "a TestPage refused in the fenced session",

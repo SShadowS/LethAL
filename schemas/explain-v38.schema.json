@@ -150,6 +150,7 @@
               "nondebuggable-no-coverage",
               "withheld-kills",
               "isolated-recheck-kills",
+              "recheck-budget-exhausted",
               "shaped-recheck-kills",
               "alone-recheck-verdicts",
               "workdate-changed",

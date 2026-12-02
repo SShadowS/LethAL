@@ -21,6 +21,7 @@ import type { MutantVerdictRow, ResultsStore } from "../src/store";
 import {
   type NestedRecheckResult,
   type NestedRow,
+  RECHECK_BUDGET_CODE,
   type RecheckIdentity,
   type RecheckRequest,
   type RecheckTarget,
@@ -440,6 +441,50 @@ describe("runWithheldRecheck: the driver", () => {
     expect(rechecked[0]).toMatchObject({ recovery: { killingTest: "T2" } });
     expect(rechecked[1]).toMatchObject({ keptNote: expect.stringContaining("rule (b)") });
     expect(summary).toEqual({ targets: 2, recovered: 1 });
+  });
+
+  // PR-596 (R1299): c8's recheck ran out of its 3,600 s budget and its 36 unreached kills read "not reached, or not
+  // found once". With the nested report's budget passed back, the shortfall is named, counted and warned.
+  test("PR-596: a budget that ran out is named in the unreached row's note and warned with the count", async () => {
+    const budgetSpent = { budgetSeconds: 3600, unscored: 1, inBaseline: false };
+    const fake = fakeRunner(() => nestedFor(["M1"], { budgetSpent }));
+    const { emitted, summary } = await drive(mainEvents([scored("M1"), scored("M2")]), fake);
+    const rechecked = emitted.filter((e) => e.type === "mutant-rechecked");
+    expect(rechecked[0]).toMatchObject({ recovery: { killingTest: "T2" } });
+    const kept = rechecked[1]?.type === "mutant-rechecked" ? (rechecked[1].keptNote ?? "") : "";
+    expect(kept).toContain(
+      "rule (b): the recheck's 3600 s budget (alRunnerV3.recheckBudgetSeconds) ran out before it scored this mutant",
+    );
+    expect(kept).not.toContain("not reached, or not found once");
+    const warned = emitted.flatMap((e) =>
+      e.type === "warning" && e.code === RECHECK_BUDGET_CODE ? [e.message] : [],
+    );
+    expect(warned).toHaveLength(1);
+    expect(warned[0]).toContain("1 of 2 withheld kill(s) were never rechecked");
+    expect(summary).toEqual({ targets: 2, recovered: 1 });
+  });
+
+  test("PR-596: out of budget inside the baseline says so; a twin row is not counted as the budget's", async () => {
+    const budgetSpent = { budgetSeconds: 60, unscored: 0, inBaseline: true };
+    const twin = nestedRow("M1", { startIndex: 100, endIndex: 105 });
+    const fake = fakeRunner(() => ({ ...nestedFor([], { budgetSpent }), rows: [twin, twin] }));
+    const { emitted } = await drive(mainEvents([scored("M1"), scored("M2")]), fake);
+    const notes = emitted.flatMap((e) =>
+      e.type === "mutant-rechecked" && e.keptNote !== undefined ? [e.keptNote] : [],
+    );
+    // M1 has two rows (a guess, not a shortfall): the old note. M2 has none: the budget's.
+    expect(notes[0]).toContain("not reached, or not found once");
+    expect(notes[1]).toContain("ran out inside its baseline");
+    const warned = emitted.flatMap((e) =>
+      e.type === "warning" && e.code === RECHECK_BUDGET_CODE ? [e.message] : [],
+    );
+    expect(warned[0]).toContain("1 of 2 withheld kill(s)");
+  });
+
+  test("PR-596: no budget shortfall, no warning; an unreached row keeps the old note", async () => {
+    const fake = fakeRunner(() => nestedFor(["M1"]));
+    const { emitted } = await drive(mainEvents([scored("M1"), scored("M2")]), fake);
+    expect(emitted.some((e) => e.type === "warning" && e.code === RECHECK_BUDGET_CODE)).toBe(false);
   });
 
   // PR-322 (R1167): the recheck runs whole codeunits in method isolation, so its row lists every test it ran, green

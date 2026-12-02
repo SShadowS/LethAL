@@ -350,6 +350,7 @@ export type Caveat =
   | "withheld-kills"
   // PR-144: the recheck recovered at least one withheld kill.
   | "isolated-recheck-kills"
+  | "recheck-budget-exhausted"
   // PR-537: the shaped-survivor recheck turned at least one survivor into a kill.
   | "shaped-recheck-kills"
   // PR-538: at least one row's walk re-ran a batch-only failure alone.
@@ -916,6 +917,17 @@ export const CAVEAT_INTERPRETATIONS: Record<Caveat, Interpretation> = {
       "Not a wrong verdict, and not a claim that BC would kill each one: no kill in this report has been run on BC. " +
       "Not a change to any kill or survivor the main pass scored.",
     basis: "R1108",
+  },
+  "recheck-budget-exhausted": {
+    meaning:
+      "The withheld-kill recheck ran out of its own time budget (`alRunnerV3.recheckBudgetSeconds`, 3,600 s by " +
+      "default) before it scored every withheld kill. The ones it never reached stay `error`, and their note says the " +
+      "budget ran out, not that the recheck found nothing. The `recheck-budget-exhausted` warning gives the count.",
+    entailedNegative:
+      "Those rows are not measured as errors by the code: on a quieter host, or with a larger budget, the same " +
+      "recheck may recover them as kills (c8 left 36 that c7 recovered). Do not compare them with another run's " +
+      "verdicts as refusal moves, and do not read them as unkillable.",
+    basis: "R1299",
   },
   "shaped-recheck-kills": {
     meaning:
@@ -3856,6 +3868,9 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
   if (mutants.some((m) => m.withheldKill !== undefined)) caveats.push("withheld-kills");
   // PR-144 - see CAVEAT_INTERPRETATIONS["isolated-recheck-kills"].
   if (mutants.some((m) => m.isolatedRecheck !== undefined)) caveats.push("isolated-recheck-kills");
+  // PR-596 (R1299): the recheck's own budget ran out with withheld kills it never rechecked.
+  if (events.some((e) => e.type === "warning" && e.code === "recheck-budget-exhausted"))
+    caveats.push("recheck-budget-exhausted");
   // PR-537 - see CAVEAT_INTERPRETATIONS["shaped-recheck-kills"].
   if (mutants.some((m) => m.shapedRecheck !== undefined)) caveats.push("shaped-recheck-kills");
   // PR-538 - see CAVEAT_INTERPRETATIONS["alone-recheck-verdicts"].
