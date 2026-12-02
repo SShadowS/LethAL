@@ -232,7 +232,8 @@ export function readSleepVerdict(
  * PR-589 (R1293): `readSleepVerdict` for a caller that judges many windows (the tier-slowdown monitor, once per passing
  * row): the log is read and parsed at most once per `ttlMs`, and every window is judged against that copy at the
  * current time. A missing log reads as `undefined` (no log on this host), cached the same way. An unreadable or
- * malformed log throws on each call until a later read succeeds (the caller decides what a throw means).
+ * malformed log throws, and that error is cached for the ttl too (review N5: a broken log is not re-read and re-parsed
+ * on every passing row); the caller decides what a throw means.
  */
 export function cachedSleepJudge(
   opts: {
@@ -244,21 +245,27 @@ export function cachedSleepJudge(
   const ttl = opts.ttlMs ?? 10_000;
   const now = opts.nowMs ?? Date.now;
   let cache:
-    | { readonly at: number; readonly entries: readonly SleepEntry[] | undefined }
+    | {
+        readonly at: number;
+        readonly entries: readonly SleepEntry[] | undefined;
+        readonly error?: unknown;
+      }
     | undefined;
   return (startMs, endMs) => {
     const at = now();
     if (cache === undefined || at - cache.at >= ttl) {
       const path = (opts.env ?? process.env)[SLEEP_LOG_ENV] ?? SLEEP_LOG_DEFAULT;
-      let entries: readonly SleepEntry[] | undefined;
       try {
-        entries = parseSleepLog(readFileSync(path, "utf8"));
+        cache = { at, entries: parseSleepLog(readFileSync(path, "utf8")) };
       } catch (err) {
-        if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
-        entries = undefined;
+        cache =
+          (err as NodeJS.ErrnoException).code === "ENOENT"
+            ? { at, entries: undefined }
+            : { at, entries: undefined, error: err };
       }
-      cache = { at, entries };
     }
+    if (cache.error !== undefined) throw cache.error;
+    // Judged at the CURRENT time against the cached copy.
     return cache.entries === undefined
       ? undefined
       : judgeSleepWindow(cache.entries, startMs, endMs, at);

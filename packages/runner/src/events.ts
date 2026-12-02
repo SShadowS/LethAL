@@ -408,7 +408,9 @@ export type RunEventInput =
        * PR-466 (r5 amendment 1): a check where every trigger condition held (a full 60-minute window, at least 50 rows,
        * a median at or over the threshold) EXCEPT the host's CPU pressure, which was at or over the guard or unreadable
        * (`psi: null`). In BOTH modes nothing was stopped, dropped or changed, and a later check can still trigger. Not a
-       * `warning` and not a report field, so no gate moves. At most once per session (the first guarded check); the
+       * `warning` and not a report field, so no gate moves. PR-589: at most once per session PER GUARD, so a session may
+       * emit two (one with no `reason`, the PSI guard; one with `reason: "sleep"`, the suspend log). Each is the first
+       * guarded check of its kind; the
        * arming line counts them all. It lets a quiet shadow tell "not slow" from "guarded out".
        */
       readonly type: "tier-slowdown-guarded";

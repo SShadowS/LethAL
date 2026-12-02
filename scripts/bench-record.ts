@@ -18,7 +18,7 @@
  * reason: folding a 191s environment create into a mutation-run total would make the run look
  * slow and would poison every later comparison.
  */
-import { appendFile, mkdir, readFile, stat } from "node:fs/promises";
+import { appendFile, mkdir, readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
 import type { SessionReport } from "../packages/runner/src/report";
@@ -135,13 +135,13 @@ if (command === "add") {
     throw new Error("add requires --report <path> and --label <name>");
   }
   const report = JSON.parse(await readFile(reportPath, "utf8")) as SessionReport;
-  // PR-589 (R1293): the run's window ends when its report was written (the report carries no wall-clock times).
-  const suspend = suspendStampOf(report, (await stat(reportPath)).mtimeMs);
   if (report.timings === undefined) {
     throw new Error(
       `${reportPath} has no "timings" block — it was produced by a build predating the cost instrumentation. Recording it would put a row with no measurements into the ledger.`,
     );
   }
+  // PR-589 (R1293): the run's own suspend-log verdict (review S3: never a window reconstructed from the file).
+  const suspend = suspendStampOf(report);
 
   const phases = values.phase ?? [];
   const phaseMs = values["phase-ms"] ?? [];

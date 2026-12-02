@@ -81,7 +81,12 @@ class Backend implements ExecutionBackend {
   }
 }
 
-async function session(): Promise<{ events: RunEvent[]; caveats: readonly string[] }> {
+async function session(): Promise<{
+  events: RunEvent[];
+  caveats: readonly string[];
+  /** PR-589 (R1293): the report's own suspend-log verdict. */
+  suspendLog: "clean" | "void" | undefined;
+}> {
   const root = await mkdtemp(join(tmpdir(), "lethal-pr584-"));
   try {
     const app = { id: "11111111-2222-3333-4444-555555555555", name: "p", publisher: "x" };
@@ -102,7 +107,7 @@ async function session(): Promise<{ events: RunEvent[]; caveats: readonly string
       selectorIds: { selectorId: 50147, controlId: 50148, tableId: 50149 },
       emit: [(e: RunEvent) => events.push(e)],
     });
-    return { events, caveats: report.validity.caveats };
+    return { events, caveats: report.validity.caveats, suspendLog: report.suspendLog };
   } finally {
     await rm(root, { recursive: true, force: true });
   }
@@ -122,9 +127,10 @@ const suspendWarnings = (events: RunEvent[]) =>
 
 describe("PR-584: the run's suspend-log verdict", () => {
   test("no log on the host (the preload's missing file): no warning, no caveat", async () => {
-    const { events, caveats } = await session();
+    const { events, caveats, suspendLog } = await session();
     expect(suspendWarnings(events)).toEqual([]);
     expect(caveats).not.toContain("run-timings-void");
+    expect(suspendLog).toBeUndefined(); // PR-589: no verdict, so bench-record stamps it no-log
   });
 
   test("a logged suspend inside the run: run-timings-void warning and caveat, and the clock disagreement said", async () => {
@@ -139,7 +145,8 @@ describe("PR-584: the run's suspend-log verdict", () => {
         kind: "suspend",
       }),
     ]);
-    const { events, caveats } = await session();
+    const { events, caveats, suspendLog } = await session();
+    expect(suspendLog).toBe("void"); // PR-589
     const w = suspendWarnings(events);
     expect(w.map((e) => (e.type === "warning" ? e.code : ""))).toEqual([TIMINGS_VOID_CODE]);
     const message = w[0]?.type === "warning" ? w[0].message : "";
@@ -151,7 +158,8 @@ describe("PR-584: the run's suspend-log verdict", () => {
   test("a clean log: one run-suspend-log warning, no caveat", async () => {
     const now = Date.now();
     process.env[SLEEP_LOG_ENV] = await logFile([JSON.stringify({ alive: isoSec(now - 60_000) })]);
-    const { events, caveats } = await session();
+    const { events, caveats, suspendLog } = await session();
+    expect(suspendLog).toBe("clean"); // PR-589: the only verdict bench-record will compare
     const w = suspendWarnings(events);
     expect(w.map((e) => (e.type === "warning" ? e.code : ""))).toEqual([SUSPEND_LOG_CODE]);
     expect(w[0]?.type === "warning" ? w[0].message : "").toContain("suspend log: clean");

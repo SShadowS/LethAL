@@ -1867,6 +1867,13 @@
         }
       }
     },
+    "suspendLog": {
+      "type": "string",
+      "enum": [
+        "clean",
+        "void"
+      ]
+    },
     "testSymbolsUnverifiedFiles": {
       "type": "array",
       "items": {

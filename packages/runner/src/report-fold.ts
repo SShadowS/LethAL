@@ -320,6 +320,8 @@ export interface FoldedReport {
       readonly psi: number;
       readonly afterMutantId: number;
       readonly afterSeq: number;
+      readonly droppedSuspended?: number;
+      readonly droppedSleepUnknown?: number;
     };
     readonly afterMainPass?: true;
   };

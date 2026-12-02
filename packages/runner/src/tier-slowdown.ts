@@ -17,6 +17,8 @@ export const TIER_SLOWDOWN_MIN_REF_MS = 50;
  * the RunMutant round trip, so the window is widened by this much before it is judged.
  */
 export const TIER_SLOWDOWN_WALL_MARGIN_MS = 5_000;
+/** PR-589 review S4: the session-end warning when the suspend log dropped at least as many readings as were kept. */
+export const TIER_SLOWDOWN_SLEEP_DROPPED_CODE = "tier-slowdown-sleep-dropped";
 
 /** The note a degraded window carries when the slowdown stop opened it (a renew window's begins `lease-renew-unanswered:`). */
 export const TIER_SLOWDOWN_REASON_PREFIX = "tier-slowdown-stop:";
@@ -260,6 +262,12 @@ export class TierSlowdownMonitor {
       readonly method: string;
       readonly batchIndex: number;
       readonly ownMs: number;
+      /**
+       * PR-589 review S1: wall clock when the row's call returned. The monitor is fed once per mutant, after all its
+       * tests, so "now" is only right for the last; absent (an older caller) falls back to now. A multi-test call's
+       * rows share its end (ponytail: a per-test end inside one call is not known; the span guard covers a stop).
+       */
+      readonly endWallMs?: number;
     },
     mutantRowId: number,
   ): void {
@@ -275,7 +283,7 @@ export class TierSlowdownMonitor {
     // PR-589 (R1293): BC's own duration is wall clock and keeps counting through a server1 suspend, so a reading whose
     // window the suspend log marks suspended, or cannot vouch for, never enters the window: it is counted and dropped.
     // With no log on this host (`none`) it is kept, as before.
-    const wallEnd = (this.d.wallNow ?? Date.now)();
+    const wallEnd = row.endWallMs ?? (this.d.wallNow ?? Date.now)();
     const wallStart = wallEnd - row.ownMs - TIER_SLOWDOWN_WALL_MARGIN_MS;
     const sleep = this.#judge(wallStart, wallEnd);
     if (sleep === "suspended") {
@@ -383,6 +391,17 @@ export class TierSlowdownMonitor {
     if (v === undefined) return "none";
     this.sleepLogSeen = true;
     return v.verdict;
+  }
+
+  /**
+   * PR-589 review S4: the session-end warning text when the suspend log dropped at least as many readings as the
+   * monitor kept (a stale log writer, or a run that slept through most of its time): the monitor could barely judge,
+   * so a quiet one must not be read as "the tier was fine". `undefined` when nothing was dropped or most were kept.
+   */
+  sleepDropWarning(): string | undefined {
+    const dropped = this.skippedSuspended + this.skippedSleepUnknown;
+    if (dropped === 0 || dropped < this.fed) return undefined;
+    return `[lethal] ${TIER_SLOWDOWN_SLEEP_DROPPED_CODE}: the tier-slowdown monitor left out ${dropped} of ${dropped + this.fed} passing readings because the server1 suspend log marks their window suspended (${this.skippedSuspended}) or cannot vouch for it (${this.skippedSleepUnknown}). With most readings out, it could not judge this run's tier speed; it never stops on such a window (owner rule 2026-12-01). If the log writer is down, ask kraken.`;
   }
 
   /** PR-589: the dropped-reading counts, each only when non-zero (older events and reports carry none). */

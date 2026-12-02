@@ -82,6 +82,8 @@ export const LOGGED_ONLY: ReadonlySet<string> = new Set([
   "run-suspended",
   "al-runner-v3-pinned-not-current",
   "run-suspend-log",
+  // PR-589 (R1293): the tier-slowdown monitor dropped most readings by the suspend log: it follows the host too.
+  "tier-slowdown-sleep-dropped",
   "run-timings-void",
 ]);
 

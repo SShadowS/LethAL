@@ -1,99 +1,30 @@
-// PR-589 (R1293): bench-record's suspend stamp and its compare refusal. The log is a scratch file (LETHAL_SLEEP_LOG);
-// nothing here reads /coord. Each direction is pinned.
+// PR-589 (R1293): bench-record's suspend stamp (the run's own verdict, never a reconstructed window) and its compare
+// refusal. Nothing here reads a log or /coord. Each direction is pinned.
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { RUN_WINDOW_MARGIN_MS, compareRefusal, suspendStampOf } from "./bench-suspend";
-
-const T_END = Date.parse("2026-12-01T12:00:00Z");
-const TOTAL_MS = 10 * 60_000;
+import { compareRefusal, suspendStampOf } from "./bench-suspend";
 
 /** A report with only what the stamp reads. */
-const report = (caveats: string[] = []) =>
+const report = (suspendLog: "clean" | "void" | undefined, caveats: string[] = []) =>
   ({
-    timings: { totalMs: TOTAL_MS },
+    ...(suspendLog !== undefined ? { suspendLog } : {}),
     validity: { caveats },
   }) as unknown as Parameters<typeof suspendStampOf>[0];
 
-/** Heartbeats every 5 min from 11:00 to 12:05, plus any extra lines. */
-function logWith(extra: string[] = []): string {
-  const lines: string[] = [];
-  for (let m = 0; m <= 65; m += 5) {
-    const t = new Date(Date.parse("2026-12-01T11:00:00Z") + m * 60_000)
-      .toISOString()
-      .replace(".000", "");
-    lines.push(`{"alive":"${t}"}`);
-  }
-  return `${[...lines, ...extra].join("\n")}\n`;
-}
-
-function withLog<T>(text: string | undefined, f: (env: Record<string, string>) => T): T {
-  const dir = mkdtempSync(join(tmpdir(), "lethal-pr589b-"));
-  try {
-    const path = join(dir, "sleep.jsonl");
-    if (text !== undefined) writeFileSync(path, text);
-    return f({ LETHAL_SLEEP_LOG: path });
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-}
-
-describe("PR-589: suspendStampOf", () => {
-  const now = T_END + 60_000;
-  test("a covered window with no suspend is clean", () => {
-    expect(withLog(logWith(), (env) => suspendStampOf(report(), T_END, { env, nowMs: now }))).toBe(
-      "clean",
-    );
+describe("PR-589: suspendStampOf reads the run's own verdict", () => {
+  test("suspendLog clean is clean", () => {
+    expect(suspendStampOf(report("clean"))).toBe("clean");
   });
 
-  test("a suspend inside the run's window is suspended", () => {
-    const s = `{"suspended":"2026-12-01T11:52:00Z","resumed":"2026-12-01T11:54:00Z","seconds":120,"kind":"suspend"}`;
-    expect(
-      withLog(logWith([s]), (env) => suspendStampOf(report(), T_END, { env, nowMs: now })),
-    ).toBe("suspended");
+  test("suspendLog void is void", () => {
+    expect(suspendStampOf(report("void"))).toBe("void");
   });
 
-  test("the window starts totalMs plus the margin before the report was written", () => {
-    // A suspend just inside the margin, before the run's own total time, still counts.
-    const at = new Date(T_END - TOTAL_MS - RUN_WINDOW_MARGIN_MS / 2)
-      .toISOString()
-      .replace(".000", "");
-    const end = new Date(T_END - TOTAL_MS - RUN_WINDOW_MARGIN_MS / 2 + 10_000)
-      .toISOString()
-      .replace(".000", "");
-    const s = `{"suspended":"${at}","resumed":"${end}","seconds":10,"kind":"suspend"}`;
-    expect(
-      withLog(logWith([s]), (env) => suspendStampOf(report(), T_END, { env, nowMs: now })),
-    ).toBe("suspended");
+  test("no verdict (no log on the run's host, or an older report) is no-log, never clean", () => {
+    expect(suspendStampOf(report(undefined))).toBe("no-log");
   });
 
-  test("a window the log does not cover is unknown", () => {
-    expect(
-      withLog(logWith(), (env) =>
-        suspendStampOf(report(), T_END + 3 * 3_600_000, { env, nowMs: now + 3 * 3_600_000 }),
-      ),
-    ).toBe("unknown");
-  });
-
-  test("a malformed log is unknown, never clean", () => {
-    expect(
-      withLog("not json\n", (env) => suspendStampOf(report(), T_END, { env, nowMs: now })),
-    ).toBe("unknown");
-  });
-
-  test("no log on this host is no-log", () => {
-    expect(withLog(undefined, (env) => suspendStampOf(report(), T_END, { env, nowMs: now }))).toBe(
-      "no-log",
-    );
-  });
-
-  test("a report that already says run-timings-void is void, whatever the log says", () => {
-    expect(
-      withLog(logWith(), (env) =>
-        suspendStampOf(report(["run-timings-void"]), T_END, { env, nowMs: now }),
-      ),
-    ).toBe("void");
+  test("an older report with only the run-timings-void caveat is void", () => {
+    expect(suspendStampOf(report(undefined, ["run-timings-void"]))).toBe("void");
   });
 });
 
@@ -104,7 +35,7 @@ describe("PR-589: compareRefusal", () => {
     ).toBeUndefined();
   });
 
-  for (const bad of ["suspended", "unknown", "void", "no-log"] as const)
+  for (const bad of ["void", "no-log"] as const)
     test(`a ${bad} run is refused, naming it`, () => {
       const r = compareRefusal({ ts: "a", suspend: "clean" }, { ts: "b", suspend: bad });
       expect(r).toContain(`b: ${bad}`);
