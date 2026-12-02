@@ -949,26 +949,49 @@ describe("R619 spy: snapshot reuse calls runMayLend once, after findBaselineSnap
 // dependent test green in runs 1-2, red after midnight in runs 3-4) names the test, the runs and the mutants.
 describe("PR-595: resume baseline drift", () => {
   /** A serve stub whose re-check of the stored snapshot fails (c8's path), so today's baseline runs again. */
-  const today = (failTest?: string, abortAfter?: number) =>
+  /**
+   * `cov`: procedure coverage, where only Pond's baseline covers IsOverBudget (c8's shape: one test alone covers the
+   * mutants). A failing Pond keeps no coverage, so its mutants are found only through its STORED green coverage.
+   */
+  const stubOf = (o: { failTest?: string; abortAfter?: number; cov?: boolean }) =>
+    new (class extends Stub {
+      override capabilities(): BackendCapabilities {
+        return {
+          ...super.capabilities(),
+          ...(o.cov === true ? { coverage: "procedure" as const } : {}),
+        };
+      }
+      override async run(ref: TestMethodRef): Promise<TestVerdict> {
+        const v = await super.run(ref);
+        if (this.mutantRuns > 0 || v.outcome !== "pass") return v;
+        if (ref.method === o.failTest)
+          return {
+            ...v,
+            outcome: "fail",
+            failureMessage: "The date must not be later than the work date.",
+          };
+        return o.cov === true
+          ? {
+              ...v,
+              coverage: {
+                granularity: "procedure",
+                entries:
+                  ref.method === "Pond"
+                    ? [{ objectType: "Codeunit", objectId: 79000, procedure: "IsOverBudget" }]
+                    : [],
+              },
+            }
+          : v;
+      }
+    })(o.abortAfter);
+  /** A serve stub whose re-check of the stored snapshot fails (c8's path), so today's baseline runs again. */
+  const today = (failTest?: string, abortAfter?: number, cov?: boolean) =>
     Object.assign(
-      new (class extends Stub {
-        override async run(ref: TestMethodRef): Promise<TestVerdict> {
-          const v = await super.run(ref);
-          return this.baselineRuns > 0 &&
-            v.outcome === "pass" &&
-            ref.method === failTest &&
-            !this.inMutants
-            ? {
-                ...v,
-                outcome: "fail",
-                failureMessage: "The date must not be later than the work date.",
-              }
-            : v;
-        }
-        get inMutants(): boolean {
-          return this.mutantRuns > 0;
-        }
-      })(abortAfter),
+      stubOf({
+        ...(failTest !== undefined ? { failTest } : {}),
+        ...(abortAfter !== undefined ? { abortAfter } : {}),
+        ...(cov !== undefined ? { cov } : {}),
+      }),
       {
         resumeRunsBaseline: true,
         recheckReusedBaseline: async () => "a test's outcome differs",
@@ -979,16 +1002,24 @@ describe("PR-595: resume baseline drift", () => {
     dropSnapshot?: boolean;
     /** A middle resume (run 2) between run 1 and today; `cut`: its link is erased, as a pre-PR-595 row. */
     middle?: "linked" | "cut";
+    cov?: boolean;
   }) {
     const dirs = await project();
     const store = new ResultsStore(":memory:");
-    await runSession({ ...base(store, dirs), backend: new Stub(ABORT_AFTER) });
+    await runSession({
+      ...base(store, dirs),
+      // With coverage each mutant runs Pond alone, so run 1 stops after its first mutant to stay resumable.
+      backend: stubOf({
+        abortAfter: c.cov === true ? 1 : ABORT_AFTER,
+        ...(c.cov !== undefined ? { cov: c.cov } : {}),
+      }),
+    });
     const first = lastRun(store);
     let second: number | undefined;
     if (c.middle !== undefined) {
       await runSession({
         ...base(store, dirs),
-        backend: today(undefined, ABORT_AFTER),
+        backend: today(undefined, ABORT_AFTER, c.cov),
         resume: "last",
         retryStranded: true,
       });
@@ -1001,7 +1032,7 @@ describe("PR-595: resume baseline drift", () => {
     const { events, emit } = collect(store, false);
     const report = await runSession({
       ...base(store, dirs),
-      backend: today(c.failToday),
+      backend: today(c.failToday, undefined, c.cov),
       resume: "last",
       retryStranded: true,
       emit: [emit],
@@ -1069,5 +1100,28 @@ describe("PR-595: resume baseline drift", () => {
     expect(s.drift[0]?.tests[0]?.earlier).toEqual([{ runId: s.second ?? -1, grade: "green" }]);
     expect(s.drift[0]?.chainCut).toBe(true);
     expect(s.report.resumeBaselineDrift?.chainCut).toBe(true);
+  });
+
+  test("a cut chain alone (no flip, every run stored) is still said: the event, the field, no caveat", async () => {
+    const s = await driftCase({ middle: "cut" });
+    expect(s.drift).toHaveLength(1);
+    expect(s.drift[0]?.tests).toEqual([]);
+    expect(s.drift[0]?.unknownRuns).toEqual([]);
+    expect(s.drift[0]?.chainCut).toBe(true);
+    expect(s.report.validity.caveats).not.toContain("resume-baseline-drift");
+  });
+
+  test("procedure coverage (c8's shape): a test that alone covered the mutants goes red; its STORED green coverage lists them", async () => {
+    const s = await driftCase({ failToday: "Pond", cov: true });
+    // Today the mutants are no-coverage: Pond, their only cover, is red and keeps no coverage.
+    const noCov = s.report.mutants
+      .filter((m) => m.verdict === "no-coverage")
+      .map((m) => m.mutantCode);
+    expect(noCov.length).toBeGreaterThan(0);
+    expect(s.drift).toHaveLength(1);
+    // Found only through run 1's stored coverage of Pond, so the real `coveredBy` path decides this list.
+    expect(s.drift[0]?.mutants).toEqual([...noCov].sort());
+    expect(s.drift[0]?.coverageUnknown).toEqual([]);
+    expect(s.report.validity.caveats).toContain("resume-baseline-drift");
   });
 });
