@@ -137,6 +137,7 @@ import {
   testAppReadFor,
 } from "./baseline-snapshot";
 import type { BaselineObservation, BaselineSnapshot, TestAppRead } from "./baseline-snapshot";
+import { assertUnderBcOperationLimit, bcBudgetCapMs } from "./bc-operation-limit";
 import { PublishFailedError } from "./bcdev-backend";
 import {
   MAX_ISOLATION_COMPILES,
@@ -6182,6 +6183,31 @@ async function consultQuarantine(a: {
   return { resourceKey, quarantineStore };
 }
 
+/**
+ * R1296: on a BC server, refuse by name, before any call, a setting that keeps one call open past BC's OData operation
+ * limit: the request ceiling (a RunMany call), the per-mutant budget floor, and the baseline's timeout, each with the
+ * stop grace on top. A derived budget over the limit is capped per test instead (`budgetOf`).
+ */
+function assertBcCallLimits(
+  kind: BackendKind,
+  cfg: { readonly groupRuns?: SessionConfig["groupRuns"] },
+  minMutantBudgetMs: number,
+  baselineTimeoutMs: number | undefined,
+): void {
+  if (!isBcServer(kind)) return;
+  const ceilingMs = cfg.groupRuns?.requestCeilingMs ?? REQUEST_CEILING_MS;
+  assertUnderBcOperationLimit(`--request-ceiling-ms ${ceilingMs}`, ceilingMs + STOP_GRACE_MS);
+  assertUnderBcOperationLimit(
+    `--mutant-timeout-ms ${minMutantBudgetMs}`,
+    minMutantBudgetMs + STOP_GRACE_MS,
+  );
+  if (baselineTimeoutMs !== undefined)
+    assertUnderBcOperationLimit(
+      `--baseline-timeout-ms ${baselineTimeoutMs}`,
+      baselineTimeoutMs + STOP_GRACE_MS,
+    );
+}
+
 /** C02-04: R198's group-run settings, or `undefined` for the sequential loop. */
 function resolveGroupRuns(a: {
   groupRuns: SessionConfig["groupRuns"];
@@ -9686,7 +9712,9 @@ async function runSessionBody(
         onGuarded: (g) => emit({ type: "tier-slowdown-guarded", ...g }),
         // PR-589 (R1293): the server1 suspend log, read at most every 10 s; a test may inject its own.
         sleep: cfg.tierSlowdownHost?.sleep ?? cachedSleepJudge(),
-        ...(cfg.tierSlowdownHost?.wallNow !== undefined ? { wallNow: cfg.tierSlowdownHost.wallNow } : {}),
+        ...(cfg.tierSlowdownHost?.wallNow !== undefined
+          ? { wallNow: cfg.tierSlowdownHost.wallNow }
+          : {}),
       })
     : undefined;
   emit({ type: "phase-entered", phase: "generate" });
@@ -10041,6 +10069,7 @@ async function runSessionBody(
   // R47: the configured floor for a mutant run's time budget — see `SessionConfig.mutantTimeoutMs`.
   const minMutantBudgetMs = cfg.mutantTimeoutMs ?? MIN_MUTANT_BUDGET_MS;
   const baselineTimeoutMs = cfg.baselineTimeoutMs ?? BASELINE_TIMEOUT_DEFAULT;
+  assertBcCallLimits(caps.kind, cfg, minMutantBudgetMs, baselineTimeoutMs);
   // R821: a stop needs a request still open to send it on. A baseline test that runs past the ceiling
   // can be cut by the hosting gateway first: no stop is sent, and the run quarantines.
   const baselineCeilingMs = cfg.groupRuns?.requestCeilingMs ?? REQUEST_CEILING_MS;
@@ -12688,6 +12717,13 @@ async function runNamedMutantsBody(
     );
   }
   const { backend, store, runId, installed } = cfg;
+  // R1296: before any call (named mutants run no baseline).
+  assertBcCallLimits(
+    backend.capabilities().kind,
+    cfg,
+    cfg.mutantTimeoutMs ?? MIN_MUTANT_BUDGET_MS,
+    undefined,
+  );
   // Everything up to `status()` reads only the store, local files and the request.
   // Review r1 fix 1: rows written under a finished run, or under the source run, would be read
   // back by `priorSurvivorKeys` as history, and those survivors would be skipped next session.
@@ -15674,6 +15710,10 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
   // raises a fast tier's budgets. It only ever raises a budget (`budgetOf` takes the max with the
   // baseline's duration); every kill is still judged against the budget its run was SENT.
   const measuredToday = new Map<string, { readonly ms: number; readonly byMutant: string }>();
+  const bcCapMs = isBcServer(args.backend.capabilities().kind)
+    ? bcBudgetCapMs(STOP_GRACE_MS)
+    : undefined;
+  const cappedTests = new Set<string>();
   const budgetOf = (ref: TestMethodRef): TestBudget => {
     const key = testKeyOf(ref);
     const baseline = args.baselineDuration.get(key) ?? args.fallbackTimeoutMs;
@@ -15685,7 +15725,18 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
         : today !== undefined && today.ms > baseline
           ? { kind: "confirm", confirmOf: today.byMutant, durationMs }
           : { kind: "baseline", durationMs };
-    return { ms: Math.max(2 * durationMs, args.minMutantBudgetMs), source };
+    const ms = Math.max(2 * durationMs, args.minMutantBudgetMs);
+    // R1296: on a BC server no call may outlive the OData operation limit; a longer budget is cut to fit, once said.
+    if (bcCapMs === undefined || ms <= bcCapMs) return { ms, source };
+    if (!cappedTests.has(key)) {
+      cappedTests.add(key);
+      args.emit({
+        type: "warning",
+        code: "bc-budget-capped",
+        message: `[lethal] bc-budget-capped: ${ref.codeunitName}.${ref.method}'s budget ${ms} ms (from ${durationMs} ms) is capped at ${bcCapMs} ms, so its call with the ${STOP_GRACE_MS} ms stop grace ends inside BC's OData operation limit (R1296). A mutant that only slows it past ${bcCapMs} ms scores timeout-killed.`,
+      });
+    }
+    return { ms: bcCapMs, source };
   };
   const noteMeasured = (ref: TestMethodRef, ms: number, byMutant: string) => {
     // R516 I1: only where the in-run stop IS the budget. On al-runner `--server` a larger budget

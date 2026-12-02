@@ -19166,7 +19166,100 @@ describe("R198: grouped covering runs", () => {
     expect(await warned(undefined)).toBe(false);
     expect(await warned(270_000)).toBe(false);
     expect(await warned(270_001)).toBe(true);
-    expect(await warned(270_001, 600_000)).toBe(false);
+    expect(await warned(270_001, 420_000)).toBe(false);
+  });
+
+  // R1296 (PR-593): on a BC server no call may outlive BC's OData operation limit (480 s, minus a 30 s margin).
+  test("R1296: a request ceiling, budget floor or baseline timeout that keeps a call open past the limit is refused by name, before any deploy; at the limit it runs", async () => {
+    const refused = async (o: { ceiling?: number; floor?: number; baseline?: number }) => {
+      const backend = withoutGroup();
+      const dirs = await makeProject(FIVE_TESTS_AL);
+      const store = new ResultsStore(":memory:");
+      const err = await runSession({
+        backend,
+        store,
+        ...dirs,
+        selectorIds,
+        ...(o.ceiling !== undefined ? { groupRuns: { requestCeilingMs: o.ceiling } } : {}),
+        ...(o.floor !== undefined ? { mutantTimeoutMs: o.floor } : {}),
+        ...(o.baseline !== undefined ? { baselineTimeoutMs: o.baseline } : {}),
+      }).then(
+        () => undefined,
+        (e: unknown) => e,
+      );
+      store.close();
+      if (err !== undefined) expect(backend.deploys).toEqual([]); // before any deploy
+      return err === undefined ? "ran" : String(err);
+    };
+    // 420 s + the 30 s stop grace = 450 s: exactly the limit, runs. One ms more is refused, naming the setting.
+    expect(await refused({ ceiling: 420_000 })).toBe("ran");
+    expect(await refused({ ceiling: 420_001 })).toMatch(
+      /^BcOperationLimitError: lethal-bc-operation-limit: --request-ceiling-ms 420001 keeps one call open up to 450001 ms/,
+    );
+    expect(await refused({ floor: 420_000 })).toBe("ran");
+    expect(await refused({ floor: 420_001 })).toMatch(/lethal-bc-operation-limit: --mutant-timeout-ms 420001 /);
+    expect(await refused({ baseline: 420_000 })).toBe("ran");
+    expect(await refused({ baseline: 420_001 })).toMatch(
+      /lethal-bc-operation-limit: --baseline-timeout-ms 420001 /,
+    );
+  });
+
+  test("R1296: the same settings run on a local runner (no BC limit applies)", async () => {
+    const dirs = await makeProject(FIVE_TESTS_AL);
+    const store = new ResultsStore(":memory:");
+    const local = new StubBackend({ ...CAPS_NST, kind: "al-runner-v3", authoritative: false }, script, [
+      "IsOverBudget",
+    ]);
+    const report = await runSession({
+      backend: local,
+      store,
+      ...dirs,
+      selectorIds,
+      groupRuns: { requestCeilingMs: 900_000 },
+      mutantTimeoutMs: 900_000,
+    });
+    expect(report.mutants.length).toBeGreaterThan(0);
+    store.close();
+  });
+
+  test("R1296: a derived budget over the limit is capped at 420 s and said once per test; one under it is sent as is", async () => {
+    const run = async (baselineMs: number) => {
+      const sent: number[] = [];
+      const backend = new (class extends StubBackend {
+        override async run(ref: TestMethodRef, opts: RunOpts): Promise<TestVerdict> {
+          const v = await super.run(ref, opts);
+          const unmutated = (this.activations.at(-1) ?? null) === null;
+          if (!unmutated) sent.push(opts.timeoutMs);
+          return unmutated ? { ...v, durationMs: baselineMs, measuredDurationMs: baselineMs } : v;
+        }
+      })(CAPS_NST, script, ["IsOverBudget"]);
+      const dirs = await makeProject(FIVE_TESTS_AL);
+      const store = new ResultsStore(":memory:");
+      const events: RunEvent[] = [];
+      await runSession({
+        backend,
+        store,
+        ...dirs,
+        selectorIds,
+        baselineTimeoutMs: 400_000,
+        emit: [createEmitter([(e) => events.push(e)])],
+      });
+      store.close();
+      const capped = events.filter((e) => e.type === "warning" && e.code === "bc-budget-capped");
+      return { sent, capped };
+    };
+    // 2 x 300 s = 600 s: over 420 s, so capped. Each of the five tests is said once, however many mutants.
+    const over = await run(300_000);
+    expect(over.sent.length).toBeGreaterThan(5);
+    expect(new Set(over.sent)).toEqual(new Set([420_000]));
+    expect(over.capped).toHaveLength(5);
+    expect(over.capped[0]?.type === "warning" ? over.capped[0].message : "").toContain(
+      "budget 600000 ms (from 300000 ms) is capped at 420000 ms",
+    );
+    // 2 x 200 s = 400 s: under the cap, sent as is, nothing said.
+    const under = await run(200_000);
+    expect(new Set(under.sent)).toEqual(new Set([400_000]));
+    expect(under.capped).toHaveLength(0);
   });
 
   test("groupRuns.enabled false keeps the sequential loop on a backend that has the call", async () => {
@@ -21681,6 +21774,20 @@ describe("C02-04b: runNamedMutants", () => {
     }
     expect(calls(fx.trace)).toEqual([]);
     expect(rowCount(fx.store, "mutants", fx.cfg.runId)).toBe(0);
+  });
+
+  // R1296 (PR-593): the same BC operation-limit refusal as runSession's, before any backend call.
+  test("runNamedMutants refuses a request ceiling or budget floor past BC's operation limit before any backend call", async () => {
+    for (const over of [
+      { groupRuns: { requestCeilingMs: 420_001 } },
+      { mutantTimeoutMs: 420_001 },
+    ]) {
+      const fx = await installedFixture();
+      const err = await runNamedMutants({ ...fx.cfg, ...over }).catch((e: unknown) => e);
+      expect(String(err)).toMatch(/^BcOperationLimitError: lethal-bc-operation-limit: --/);
+      expect(calls(fx.trace)).toEqual([]);
+      expect(rowCount(fx.store, "mutants", fx.cfg.runId)).toBe(0);
+    }
   });
 
   // Review r1 fix 1: verdicts written under a finished run, or under the source run itself, land
