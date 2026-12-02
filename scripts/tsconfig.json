@@ -199,6 +199,8 @@
     "upstream-repros.ts",
     "refusal-family.test.ts",
     "refusal-family.ts",
+    "family-sweep.ts",
+    "family-sweep.test.ts",
     "pr363-legc-keep-apps.test.ts",
     "pr363-legc-keep-apps.ts",
     "keep-census.test.ts",
