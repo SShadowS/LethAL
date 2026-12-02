@@ -195,6 +195,15 @@ test("PR-608: xml-dom's refusal texts are #10044's, #8087's and #8024's families
   );
 });
 
+// PR-609: Format of a List, in format 0 (#8086's text) and 9 (the family's), is #8086's family. Red: drop the family.
+test("PR-609: Format of a List in any standard format is #8086's family", () => {
+  for (const n of [0, 9]) {
+    const text = `NotRun: out-of-scope: Format of a List (standard format ${n}) is not pinned yet`;
+    expect({ text, id: familyOf(text) }).toEqual({ text, id: "format-of-list" });
+  }
+  expect(FAMILIES.find((f) => f.id === "format-of-list")?.issue).toBe("#8086");
+});
+
 // Red: put the broad untouched-handle pattern before the narrower FieldRef.SetFilter one.
 test("the narrower family wins, a known family needs no NotRun marker, and a plain failure is no refusal", () => {
   expect(

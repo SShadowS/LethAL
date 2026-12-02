@@ -23,6 +23,7 @@ import {
   FORMAT_REGION,
   type Family,
   GET_URL,
+  HASH_GUID_RECORDID,
   INTERFACES_COLLECTIONS,
   IO_STREAMS,
   IO_STREAMS_2,
@@ -2122,6 +2123,7 @@ describe("PR-417: BC answers measured on Linux BC", () => {
         DATES_FORMULAS,
         FORMAT_EVALUATE,
         FORMAT_REGION,
+        HASH_GUID_RECORDID,
         IO_STREAMS,
         IO_STREAMS_2,
         JSON_TEXT,
@@ -3361,7 +3363,7 @@ describe("PR-524: the events-binding family", () => {
 
   // Red: insert the family before report-items, or drop it from FAMILIES.
   test("last of FAMILIES (place 35, BC-check number 36): its BC-check id", () => {
-    expect(Object.keys(FAMILIES).at(-9)).toBe("events-binding");
+    expect(Object.keys(FAMILIES).at(-10)).toBe("events-binding");
     expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(34);
     expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051036");
   });
@@ -3666,7 +3668,7 @@ describe("PR-524: the interfaces-collections family", () => {
 
   // Red: insert the family before events-binding, or drop it from FAMILIES.
   test("last of FAMILIES (place 36, BC-check number 37): its BC-check id", () => {
-    expect(Object.keys(FAMILIES).at(-8)).toBe("interfaces-collections");
+    expect(Object.keys(FAMILIES).at(-9)).toBe("interfaces-collections");
     expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(35);
     expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051037");
   });
@@ -3819,7 +3821,7 @@ describe("PR-526: the transactions family", () => {
 
   // Red: insert the family before interfaces-collections, or drop it from FAMILIES.
   test("last of FAMILIES (place 38, BC-check number 38): its BC-check id", () => {
-    expect(Object.keys(FAMILIES).at(-7)).toBe("transactions");
+    expect(Object.keys(FAMILIES).at(-8)).toBe("transactions");
     expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(36);
     expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051038");
   });
@@ -4397,7 +4399,7 @@ describe("PR-527: the record-ops family", () => {
 
   // Red: insert the family before transactions, or drop it from FAMILIES.
   test("place 38 of FAMILIES (BC-check number 39): its BC-check id", () => {
-    expect(Object.keys(FAMILIES).at(-6)).toBe("record-ops");
+    expect(Object.keys(FAMILIES).at(-7)).toBe("record-ops");
     expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(37);
     expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051039");
   });
@@ -4830,7 +4832,7 @@ describe("PR-529: the value-semantics family", () => {
 
   // Red: insert the family before record-ops, or drop it from FAMILIES.
   test("last of FAMILIES (place 39, BC-check number 40): its BC-check id", () => {
-    expect(Object.keys(FAMILIES).at(-5)).toBe("value-semantics");
+    expect(Object.keys(FAMILIES).at(-6)).toBe("value-semantics");
     expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(38);
     expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051040");
   });
@@ -5651,7 +5653,7 @@ describe("PR-530: the test-framework family", () => {
 
   // Red: insert the family before value-semantics, or drop it from FAMILIES.
   test("last of FAMILIES (place 40, BC-check number 41): its BC-check id", () => {
-    expect(Object.keys(FAMILIES).at(-4)).toBe("test-framework");
+    expect(Object.keys(FAMILIES).at(-5)).toBe("test-framework");
     expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(39);
     expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051041");
   });
@@ -6549,6 +6551,8 @@ describe("PR-531: pathCells", () => {
       "followups-1130": [3, "251e3c94506e"],
       // PR-607: no path cell (the empty list's hash)
       "xml-dom": [0, "4f53cda18c2b"],
+      // PR-609: no path cell (the empty list's hash)
+      "hash-guid-recordid": [0, "4f53cda18c2b"],
     });
   });
 
@@ -7526,8 +7530,8 @@ describe("PR-607: the xml-dom family", () => {
   const byGroup = (g: string): number => f.cells.filter((c) => c.type === g).length;
 
   // Red: insert the family before followups-1130, or drop it from FAMILIES.
-  test("last of FAMILIES (place 43, BC-check number 44): its BC-check id", () => {
-    expect(Object.keys(FAMILIES).at(-1)).toBe("xml-dom");
+  // PR-609: no longer last (hash-guid-recordid follows it); its place and id are unchanged
+  test("place 43 of FAMILIES (BC-check number 44): its BC-check id", () => {
     expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(42);
     expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051044");
   });
@@ -7594,5 +7598,85 @@ describe("PR-607: the xml-dom family", () => {
         named: s.includes("TB.CreateInStream(InS, TextEncoding::"),
       }).toEqual({ cell: name(c), xml: !raw && !/RoundTrip/.test(c.method), named: raw });
     }
+  });
+});
+
+describe("PR-609: the hash-guid-recordid family", () => {
+  const f = HASH_GUID_RECORDID;
+  const CELLS = 125;
+  const name = (c: Cell): string => `${c.type}.${c.method}`;
+  const al = (): string => emitApp(f)["src/Cells.al"] ?? "";
+  const byGroup = (g: string): number => f.cells.filter((c) => c.type === g).length;
+
+  // Red: insert the family before xml-dom, or drop it from FAMILIES.
+  test("last of FAMILIES (place 44, BC-check number 45): its BC-check id", () => {
+    expect(Object.keys(FAMILIES).at(-1)).toBe("hash-guid-recordid");
+    expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(43);
+    expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051045");
+  });
+
+  // Red: drop a cell, reuse a type/method pair, or move a support object off its id.
+  test("125 cells with distinct names in 9 groups, on codeunits 51001-51125; 2 tables and 1 enum", () => {
+    expect(f.cells).toHaveLength(CELLS);
+    expect(new Set(f.cells.map(name)).size).toBe(CELLS);
+    const ids = [...al().matchAll(/^codeunit (\d+) /gm)].map((m) => Number(m[1]));
+    expect(ids).toEqual(Array.from({ length: CELLS }, (_, i) => BASE_ID + 1 + i));
+    expect([...al().matchAll(/^table (\d+) /gm)].map((m) => m[1])).toEqual(["51000", "51001"]);
+    expect([...al().matchAll(/^enum (\d+) /gm)].map((m) => m[1])).toEqual(["51000"]);
+    expect({
+      Hash: byGroup("Hash"),
+      HashBase64: byGroup("HashBase64"),
+      Hmac: byGroup("Hmac"),
+      HmacBase64: byGroup("HmacBase64"),
+      Base64Keyed: byGroup("Base64Keyed"),
+      HashStream: byGroup("HashStream"),
+      Guid: byGroup("Guid"),
+      RecordId: byGroup("RecordId"),
+      Variant: byGroup("Variant"),
+    }).toEqual({
+      Hash: 20,
+      HashBase64: 15,
+      Hmac: 12,
+      HmacBase64: 5,
+      Base64Keyed: 4,
+      HashStream: 6,
+      Guid: 24,
+      RecordId: 19,
+      Variant: 20,
+    });
+    expect(f.testPermissions).toBe("Disabled");
+    expect(f.target).toBeUndefined();
+  });
+
+  // Red (review S2): drop the DeleteAll prefix, so an insert depends on an earlier test's rollback.
+  test("every cell empties both tables first", () => {
+    for (const c of f.cells)
+      expect({ cell: name(c), first: c.setup?.slice(0, 2) }).toEqual({
+        cell: name(c),
+        first: ["Row.DeleteAll();", "Two.DeleteAll();"],
+      });
+  });
+
+  // Red (review BLOCK): build the Variant's DateTime with CreateDateTime again (the session's time zone).
+  test("no cell reads the session's time zone or clock, and only the code-page and Integer-key cells are locale", () => {
+    for (const c of f.cells) {
+      const s = (c.setup ?? []).join("\n");
+      expect({
+        cell: name(c),
+        tz: /CreateDateTime/.test(s) && !/ - CreateDateTime/.test(s),
+      }).toEqual({
+        cell: name(c),
+        tz: false,
+      });
+      expect({ cell: name(c), clock: /CurrentDateTime|Today\(|Time\(\)/.test(s) }).toEqual({
+        cell: name(c),
+        clock: false,
+      });
+    }
+    expect(f.cells.filter((c) => c.depends === "locale").map(name)).toEqual([
+      "HashStream.Windows",
+      "HashStream.MSDos",
+      "RecordId.FormatIntegerKey",
+    ]);
   });
 });

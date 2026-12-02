@@ -18052,6 +18052,449 @@ codeunit ${XD_HELPER} "XD Helper"
   cells: XD_CELLS,
 };
 
+/**
+ * PR-609: hashing and HMAC (System Application's Cryptography Management), Guid, RecordId and Variant formatting as a
+ * generated BC differential. Every name is invented (`GH`). Each cell answers through `V:[...]`; numbers, Booleans and
+ * Variant formats in format 9, so no answer depends on the session's culture except the code-page stream cells,
+ * which are marked `locale` (Linux BC's code-page data, PR-417).
+ */
+const GH_VARS = [
+  'CM: Codeunit "Cryptography Management";',
+  "HAT: Option MD5,SHA1,SHA256,SHA384,SHA512;",
+  "HMAC: Option HMACMD5,HMACSHA1,HMACSHA256,HMACSHA384,HMACSHA512;",
+  'TB: Codeunit "Temp Blob";',
+  "OS: OutStream;",
+  "InS: InStream;",
+  "S: Text;",
+  "T: Text;",
+  "Ok: Boolean;",
+  "G: Guid;",
+  "G2: Guid;",
+  'Row: Record "GH Row";',
+  'Two: Record "GH Two";',
+  "RId: RecordId;",
+  "RecRef: RecordRef;",
+  "V: Variant;",
+  // review S1: the keyed (HMAC) overloads used here take the text as Text and the key as SecretText, and return Text
+  "SKey: SecretText;",
+  "Ch: Char;",
+  "DT: DateTime;",
+  "By: Byte;",
+  "L: List of [Integer];",
+  "JO: JsonObject;",
+  'Pg: Enum "GH Kind";',
+];
+/** Review S2: every cell starts from empty tables, so no insert depends on an earlier test's rollback. */
+const GH_CLEAN = ["Row.DeleteAll();", "Two.DeleteAll();"];
+const gh = (type: string, method: string, setup: string[], answer: string, locale = false): Cell =>
+  dfc(type, method, "", GH_VARS, [...GH_CLEAN, ...setup], answer, locale ? "locale" : undefined);
+const GH_ALGOS = ["MD5", "SHA1", "SHA256", "SHA384", "SHA512"] as const;
+const GH_INPUTS: readonly (readonly [string, string])[] = [
+  ["abc", "'abc'"],
+  ["empty", "''"],
+  ["ae letters", "'æøå€'"],
+  ["long", "PadStr('', 1000, 'x')"],
+];
+/** A fixed Guid, read through Evaluate so every cell starts from the same value. */
+const GH_GUID = "Evaluate(G, '{6B1F3C2E-8D4A-4F6B-9A1E-91550C0DE001}');";
+/** Each Variant test, as a flag, then the Variant's format 9. */
+const GH_VARIANT_FLAGS = [
+  "IsInteger",
+  "IsBigInteger",
+  "IsDecimal",
+  "IsText",
+  "IsCode",
+  "IsBoolean",
+  "IsDate",
+  "IsTime",
+  "IsDateTime",
+  "IsChar",
+  "IsOption",
+  "IsGuid",
+  "IsRecordId",
+  "IsRecord",
+  "IsRecordRef",
+  "IsDuration",
+  // review: the flags of the kinds the first 16 did not hold
+  "IsByte",
+  "IsList",
+  "IsJsonObject",
+];
+const GH_VARIANT_ANSWER = `${GH_VARIANT_FLAGS.map((f) => `Format(V.${f}(), 0, 2)`).join(" + ")} + '|' + Format(V, 0, 9)`;
+const GH_CELLS: Cell[] = [
+  // GenerateHash (hex) and GenerateHashAsBase64String, every algorithm
+  ...GH_ALGOS.flatMap((a) =>
+    GH_INPUTS.map(([label, text]) =>
+      gh("Hash", `${a} ${label}`, [`HAT := HAT::${a};`], `CM.GenerateHash(${text}, HAT)`),
+    ),
+  ),
+  ...GH_ALGOS.flatMap((a) =>
+    GH_INPUTS.slice(0, 3).map(([label, text]) =>
+      gh(
+        "HashBase64",
+        `${a} ${label}`,
+        [`HAT := HAT::${a};`],
+        `CM.GenerateHashAsBase64String(${text}, HAT)`,
+      ),
+    ),
+  ),
+  // HMAC (review S1: the Text-input overloads cloud code uses): a key and a non-ASCII key per algorithm; the
+  // empty key once (review S3: the System App returns '' before any cryptography for every algorithm); the Base64 form
+  ...GH_ALGOS.flatMap((a) =>
+    (
+      [
+        ["key", "'k3y'"],
+        ["ae key", "'æk'"],
+      ] as const
+    ).map(([label, key]) =>
+      gh(
+        "Hmac",
+        `${a} ${label}`,
+        [`HMAC := HMAC::HMAC${a};`, `SKey := SecretStrSubstNo(${key});`],
+        "CM.GenerateHash('abc', SKey, HMAC)",
+      ),
+    ),
+  ),
+  gh(
+    "Hmac",
+    "SHA256 empty key",
+    ["HMAC := HMAC::HMACSHA256;", "SKey := SecretStrSubstNo('');"],
+    "CM.GenerateHash('abc', SKey, HMAC)",
+  ),
+  ...GH_ALGOS.map((a) =>
+    gh(
+      "HmacBase64",
+      a,
+      [`HMAC := HMAC::HMAC${a};`, "SKey := SecretStrSubstNo('k3y');"],
+      "CM.GenerateHashAsBase64String('abc', SKey, HMAC)",
+    ),
+  ),
+  gh(
+    "Hmac",
+    "ae text",
+    ["HMAC := HMAC::HMACSHA256;", "SKey := SecretStrSubstNo('k3y');"],
+    "CM.GenerateHash('æøå€', SKey, HMAC)",
+  ),
+  // review: the Base64-keyed hashes, a valid Base64 key and an invalid one (Convert.FromBase64String raises)
+  ...(
+    [
+      ["valid key", "'azN5'"],
+      ["invalid key", "'not base64!'"],
+    ] as const
+  ).flatMap(([label, key]) => [
+    gh(
+      "Base64Keyed",
+      `Hex ${label}`,
+      ["HMAC := HMAC::HMACSHA256;", `SKey := SecretStrSubstNo(${key});`],
+      "CM.GenerateBase64KeyedHash('abc', SKey, HMAC)",
+    ),
+    gh(
+      "Base64Keyed",
+      `Base64 ${label}`,
+      ["HMAC := HMAC::HMACSHA256;", `SKey := SecretStrSubstNo(${key});`],
+      "CM.GenerateBase64KeyedHashAsBase64String('abc', SKey, HMAC)",
+    ),
+  ]),
+  // hashing from an InStream, the text written in each encoding. Review S4: Windows and MSDos are Linux BC's code-page
+  // data (`locale`): a difference there is never filed upstream unless Windows BC gives the same answer (PR-417).
+  ...(["UTF8", "UTF16", "Windows", "MSDos"] as const).map((enc) =>
+    gh(
+      "HashStream",
+      enc,
+      [
+        "HAT := HAT::SHA256;",
+        `TB.CreateOutStream(OS, TextEncoding::${enc});`,
+        "OS.WriteText('æøå');",
+        "TB.CreateInStream(InS);",
+      ],
+      "CM.GenerateHash(InS, HAT)",
+      enc === "Windows" || enc === "MSDos",
+    ),
+  ),
+  gh(
+    "HashStream",
+    "empty",
+    ["HAT := HAT::SHA256;", "TB.CreateOutStream(OS);", "TB.CreateInStream(InS);"],
+    "CM.GenerateHash(InS, HAT)",
+  ),
+  gh(
+    "HashStream",
+    "ascii UTF8",
+    [
+      "HAT := HAT::SHA256;",
+      "TB.CreateOutStream(OS, TextEncoding::UTF8);",
+      "OS.WriteText('abc');",
+      "TB.CreateInStream(InS);",
+    ],
+    "CM.GenerateHash(InS, HAT)",
+  ),
+  // Guid: the shape of CreateGuid, Format numbers, Evaluate, IsNullGuid, comparison
+  gh(
+    "Guid",
+    "CreateShape",
+    ["G := CreateGuid();", "S := Format(G);"],
+    `${n9("StrLen(S)")} + '|' + CopyStr(S, 1, 1) + CopyStr(S, 38, 1) + '|' + ${n9("StrLen(S) - StrLen(DelChr(S, '=', '-'))")} + '|' + ${n9("S = UpperCase(S)")}`,
+  ),
+  gh("Guid", "CreateTwiceDiffer", ["G := CreateGuid();", "G2 := CreateGuid();"], n9("G = G2")),
+  ...[0, 1, 2, 3, 4, 9].map((n) => gh("Guid", `Format ${n}`, [GH_GUID], `Format(G, 0, ${n})`)),
+  ...(
+    [
+      ["braces", "{6B1F3C2E-8D4A-4F6B-9A1E-91550C0DE001}"],
+      ["no braces", "6B1F3C2E-8D4A-4F6B-9A1E-91550C0DE001"],
+      ["lowercase", "{6b1f3c2e-8d4a-4f6b-9a1e-91550c0de001}"],
+      ["no hyphens", "6B1F3C2E8D4A4F6B9A1E91550C0DE001"],
+      ["too short", "{6B1F3C2E-8D4A}"],
+      ["empty", ""],
+      ["spaces", " {6B1F3C2E-8D4A-4F6B-9A1E-91550C0DE001} "],
+    ] as const
+  ).map(([label, text]) =>
+    gh(
+      "Guid",
+      `Evaluate ${label}`,
+      [`Ok := Evaluate(G, ${al(text)});`],
+      `${n9("Ok")} + '|' + Format(G)`,
+    ),
+  ),
+  gh("Guid", "IsNullGuid empty", [], n9("IsNullGuid(G)")),
+  gh(
+    "Guid",
+    "IsNullGuid zeros",
+    ["Evaluate(G, '{00000000-0000-0000-0000-000000000000}');"],
+    n9("IsNullGuid(G)"),
+  ),
+  gh("Guid", "IsNullGuid created", ["G := CreateGuid();"], n9("IsNullGuid(G)")),
+  gh(
+    "Guid",
+    "Equal",
+    [GH_GUID, "Evaluate(G2, '6b1f3c2e-8d4a-4f6b-9a1e-91550c0de001');"],
+    n9("G = G2"),
+  ),
+  gh(
+    "Guid",
+    "Order",
+    [
+      "Evaluate(G, '{00000000-0000-0000-0000-000000000001}');",
+      "Evaluate(G2, '{01000000-0000-0000-0000-000000000000}');",
+    ],
+    `${n9("G < G2")} + '|' + ${n9("G > G2")}`,
+  ),
+  gh(
+    "Guid",
+    "OrderLastGroup",
+    [
+      "Evaluate(G, '{00000000-0000-0000-0000-000000000001}');",
+      "Evaluate(G2, '{00000000-0000-0000-0001-000000000000}');",
+    ],
+    `${n9("G < G2")} + '|' + ${n9("G > G2")}`,
+  ),
+  gh("Guid", "FormatInText", [GH_GUID], "'x' + Format(G) + 'y'"),
+  // review: the parenthesis form and .NET's hex-group form, which .NET's Guid parser accepts
+  ...(
+    [
+      ["Evaluate parentheses", "(6B1F3C2E-8D4A-4F6B-9A1E-91550C0DE001)"],
+      [
+        "Evaluate hex groups",
+        "{0x6B1F3C2E,0x8D4A,0x4F6B,{0x9A,0x1E,0x91,0x55,0x0C,0x0D,0xE0,0x01}}",
+      ],
+    ] as const
+  ).map(([label, text]) =>
+    gh("Guid", label, [`Ok := Evaluate(G, ${al(text)});`], `${n9("Ok")} + '|' + Format(G)`),
+  ),
+  // RecordId: Format, GetRecord, Evaluate, TableNo, comparison
+  gh(
+    "RecordId",
+    "FormatSimple",
+    ["Row.Init(); Row.Code := 'A1'; Row.Insert();"],
+    "Format(Row.RecordId())",
+  ),
+  gh(
+    "RecordId",
+    "FormatComposite",
+    ["Two.Init(); Two.Code := 'A1'; Two.Line := 5; Two.Insert();"],
+    "Format(Two.RecordId())",
+  ),
+  gh(
+    "RecordId",
+    "FormatKeyComma",
+    ["Row.Init(); Row.Code := 'A,B'; Row.Insert();"],
+    "Format(Row.RecordId())",
+  ),
+  gh(
+    "RecordId",
+    "FormatKeyColon",
+    ["Row.Init(); Row.Code := 'A:B'; Row.Insert();"],
+    "Format(Row.RecordId())",
+  ),
+  gh(
+    "RecordId",
+    "FormatKeyEmpty",
+    ["Row.Init(); Row.Code := ''; Row.Insert();"],
+    "Format(Row.RecordId())",
+  ),
+  gh("RecordId", "FormatNotInserted", ["Row.Init(); Row.Code := 'N1';"], "Format(Row.RecordId())"),
+  gh(
+    "RecordId",
+    "Format9",
+    ["Row.Init(); Row.Code := 'A1'; Row.Insert();"],
+    "Format(Row.RecordId(), 0, 9)",
+  ),
+  gh(
+    "RecordId",
+    "TableNo",
+    ["Row.Init(); Row.Code := 'A1'; Row.Insert();"],
+    n9("Row.RecordId().TableNo()"),
+  ),
+  gh(
+    "RecordId",
+    "GetRecord",
+    [
+      "Row.Init(); Row.Code := 'A1'; Row.Name := 'nm'; Row.Insert();",
+      "RId := Row.RecordId();",
+      "RecRef := RId.GetRecord();",
+      "RecRef.Find();",
+    ],
+    "Format(RecRef.Field(2).Value())",
+  ),
+  gh(
+    "RecordId",
+    "GetRecordDeleted",
+    [
+      "Row.Init(); Row.Code := 'D1'; Row.Insert();",
+      "RId := Row.RecordId();",
+      "Row.Delete();",
+      "RecRef := RId.GetRecord();",
+    ],
+    n9("RecRef.Find()"),
+  ),
+  ...(
+    [
+      ["own format", "GH Row: E1"],
+      ["by number", "51000: E1"],
+      ["unknown table", "No Such Table: E1"],
+      ["no key", "GH Row"],
+      ["empty", ""],
+    ] as const
+  ).map(([label, text]) =>
+    gh(
+      "RecordId",
+      `Evaluate ${label}`,
+      [`Ok := Evaluate(RId, ${al(text)});`],
+      `${n9("Ok")} + '|' + Format(RId) + '|' + ${n9("RId.TableNo()")}`,
+    ),
+  ),
+  gh(
+    "RecordId",
+    "Equal",
+    ["Row.Init(); Row.Code := 'A1'; Row.Insert();", "RId := Row.RecordId();", "Row.Get('A1');"],
+    n9("RId = Row.RecordId()"),
+  ),
+  // review: a RecordId round trip (Evaluate, then the row, then GetRecord), and one held in a Variant and assigned back
+  gh(
+    "RecordId",
+    "EvaluateThenGetRecord",
+    [
+      "Ok := Evaluate(RId, 'GH Row: E1');",
+      "Row.Init(); Row.Code := 'E1'; Row.Name := 'ev'; Row.Insert();",
+      "RecRef := RId.GetRecord();",
+    ],
+    `${n9("Ok")} + '|' + ${n9("RecRef.Find()")} + '|' + Format(RecRef.Field(2).Value())`,
+  ),
+  gh(
+    "RecordId",
+    "ViaVariantGet",
+    [
+      "Row.Init(); Row.Code := 'W1'; Row.Name := 'vv'; Row.Insert();",
+      "V := Row.RecordId();",
+      "RId := V;",
+      'RecRef.Open(Database::"GH Row");',
+    ],
+    `${n9("RecRef.Get(RId)")} + '|' + Format(RecRef.Field(2).Value())`,
+  ),
+  // review: an Integer key of five digits (a thousands separator would be the culture's), so `locale`
+  gh(
+    "RecordId",
+    "FormatIntegerKey",
+    ["Two.Init(); Two.Code := 'A1'; Two.Line := 12345; Two.Insert();"],
+    "Format(Two.RecordId())",
+    true,
+  ),
+  // Variant: each kind's tests and its format 9
+  ...(
+    [
+      ["Integer", "V := 7;"],
+      ["BigInteger", "V := 7L;"],
+      ["Decimal", "V := 7.5;"],
+      ["Text", "T := 'txt'; V := T;"],
+      ["Code", "Row.Code := 'CD'; V := Row.Code;"],
+      ["Boolean", "V := true;"],
+      ["Date", "V := DMY2Date(15, 3, 2024);"],
+      ["Time", "V := 101500T;"],
+      // review BLOCK: a DateTime read from UTC text, so the session's time zone cannot move it
+      ["DateTime", "Evaluate(DT, '2024-03-15T10:15:00Z', 9); V := DT;"],
+      ["Char", "Ch := 'A'; V := Ch;"],
+      ["Option", "HAT := HAT::SHA1; V := HAT;"],
+      ["Guid", `${GH_GUID} V := G;`],
+      ["RecordId", "Row.Init(); Row.Code := 'A1'; Row.Insert(); V := Row.RecordId();"],
+      ["Record", "Row.Init(); Row.Code := 'A1'; V := Row;"],
+      ["RecordRef", 'RecRef.Open(Database::"GH Row"); V := RecRef;'],
+      [
+        "Duration",
+        "V := CreateDateTime(DMY2Date(15, 3, 2024), 101500T) - CreateDateTime(DMY2Date(14, 3, 2024), 101500T);",
+      ],
+      // review: kinds the first 16 did not hold
+      ["Enum", 'Pg := Enum::"GH Kind"::Second; V := Pg;'],
+      ["Byte", "By := 65; V := By;"],
+      ["List", "L.Add(1); L.Add(2); V := L;"],
+      ["JsonObject", "JO.Add('k', 1); V := JO;"],
+    ] as const
+  ).map(([kind, set]) => gh("Variant", kind, [set], GH_VARIANT_ANSWER)),
+];
+// BASE_ID is declared after FAMILIES, so the literal, as IO_HELPER does
+export const HASH_GUID_RECORDID: Family = {
+  name: "hash-guid-recordid",
+  issue: "",
+  known: [],
+  testPermissions: "Disabled",
+  dependencies: [
+    {
+      id: "63ca2fa4-4f03-4f2b-a480-172fef340d3f",
+      name: "System Application",
+      publisher: "Microsoft",
+      version: "28.0.0.0",
+    },
+  ],
+  support: `table 51000 "GH Row"
+{
+    fields
+    {
+        field(1; Code; Code[20]) { }
+        field(2; Name; Text[30]) { }
+    }
+    keys { key(PK; Code) { Clustered = true; } }
+}
+
+enum 51000 "GH Kind"
+{
+    value(0; First) { }
+    value(1; Second) { }
+}
+
+table 51001 "GH Two"
+{
+    fields
+    {
+        field(1; Code; Code[20]) { }
+        field(2; Line; Integer) { }
+    }
+    keys { key(PK; Code, Line) { Clustered = true; } }
+}
+`,
+  handles: {},
+  cells: GH_CELLS,
+  // PR-609: 121 of 125 equal; #10049, #10050 and #10051 filed; Variant.List refused (#8086)
+  bcMeasured: { ...BC1_LINUX, task: "PR-609" },
+};
+
 export const FAMILIES: Readonly<Record<string, Family>> = {
   [UNTOUCHED_HANDLE.name]: UNTOUCHED_HANDLE,
   [DOTNET_NO_OBJECT.name]: DOTNET_NO_OBJECT,
@@ -18134,6 +18577,8 @@ export const FAMILIES: Readonly<Record<string, Family>> = {
   [FOLLOWUPS_1130.name]: FOLLOWUPS_1130,
   // PR-607: appended (BC-check number 44): the XmlDocument DOM, XPath and namespaces, escaping, XmlPort shapes
   [XML_DOM.name]: XML_DOM,
+  // PR-609: appended (BC-check number 45): hashing and HMAC, Guid, RecordId and Variant formatting
+  [HASH_GUID_RECORDID.name]: HASH_GUID_RECORDID,
 };
 
 /** The first codeunit id; cell i is `BASE + 1 + i`. */
