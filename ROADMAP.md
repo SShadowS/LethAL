@@ -30,7 +30,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 Priority is deliberately not a column: the `order` field sets the ordering inside each section, and
 that ordering is the priority.
 
-**92 of 1263 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
+**93 of 1264 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
 
 ---
 
@@ -1308,6 +1308,7 @@ that ordering is the priority.
 - **R1297** · VERIFY's 180 s file watchdog fails clean heads at high load: orchestrator.test.ts (68 s alone) was killed at load average 145. R1286's alone-rerun covers per-test timeouts only, so a run whose only failures are watchdog kills (or kills plus timeouts) should rerun those files alone too · [R1297.md](docs/roadmap/R1297.md) · open
 - **R1298** · A resumed run can grade a baseline test differently from the runs whose verdicts it carries (c8: a calendar-dependent DO test went red after midnight), silently moving every mutant only that test covered; compare grades on resume, name the flip, and caveat the affected mutants · [R1298.md](docs/roadmap/R1298.md) · open
 - **R1300** · On bcdev a kill's confirmation (the unmutated warm replay of its prefix, then the mutated reproduction) takes 47% of the mutant phase on E-Docs half B, but a mutant's durationMs and the progress line's median count only its covering calls. The median read 53 s while each covered mutant cost 167 s of wall time, so the pace looked like a stall. The unmutated replay of one prefix is also repeated for every kill at that position · [R1300.md](docs/roadmap/R1300.md) · open
+- **R1301** · On bcdev a kill whose warm replay (or mutated reproduction) stops at the server's headroom cap before reaching the killer stays unconfirmed, and the mutant is scored error (warm-confirmation-incomplete): 7 of PR-551's 37 BC error / v3 survived rows, and 5 of edocs-b3's 9 errors on master. PR-538's alone re-run, which decides a batch-only failure, is not used for a capped replay · [R1301.md](docs/roadmap/R1301.md) · open
 
 ---
 
