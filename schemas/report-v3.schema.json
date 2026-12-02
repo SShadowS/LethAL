@@ -1867,6 +1867,13 @@
         }
       }
     },
+    "suspendLog": {
+      "type": "string",
+      "enum": [
+        "clean",
+        "void"
+      ]
+    },
     "testSymbolsUnverifiedFiles": {
       "type": "array",
       "items": {
@@ -2177,6 +2184,12 @@
             },
             "afterSeq": {
               "type": "number"
+            },
+            "droppedSuspended": {
+              "type": "number"
+            },
+            "droppedSleepUnknown": {
+              "type": "number"
             }
           }
         },
@@ -2268,6 +2281,12 @@
           "type": "number"
         },
         "onsetSeq": {
+          "type": "number"
+        },
+        "droppedSuspended": {
+          "type": "number"
+        },
+        "droppedSleepUnknown": {
           "type": "number"
         }
       }

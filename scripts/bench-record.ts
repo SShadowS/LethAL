@@ -22,6 +22,7 @@ import { appendFile, mkdir, readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
 import type { SessionReport } from "../packages/runner/src/report";
+import { type SuspendStamp, compareRefusal, suspendStampOf } from "./bench-suspend";
 
 const LEDGER = join(import.meta.dir, "..", "docs", "benchmarks", "runs.jsonl");
 
@@ -56,6 +57,11 @@ interface BenchRecord {
   readonly timings: SessionReport["timings"];
   /** Costs measured OUTSIDE the runner — environment create/start, prerequisite publishing. */
   readonly externalPhasesMs?: Readonly<Record<string, number>>;
+  /**
+   * PR-589 (R1293): what the server1 suspend log says about the run's window (`bench-suspend.ts`). `compare` refuses
+   * any run that is not `clean`; a record from before PR-589 has none and is refused too.
+   */
+  readonly suspend?: SuspendStamp;
 }
 
 async function sh(cmd: string[]): Promise<string> {
@@ -134,6 +140,8 @@ if (command === "add") {
       `${reportPath} has no "timings" block — it was produced by a build predating the cost instrumentation. Recording it would put a row with no measurements into the ledger.`,
     );
   }
+  // PR-589 (R1293): the run's own suspend-log verdict (review S3: never a window reconstructed from the file).
+  const suspend = suspendStampOf(report);
 
   const phases = values.phase ?? [];
   const phaseMs = values["phase-ms"] ?? [];
@@ -182,11 +190,12 @@ if (command === "add") {
     },
     timings: report.timings,
     ...(Object.keys(externalPhasesMs).length > 0 ? { externalPhasesMs } : {}),
+    suspend,
   };
 
   await mkdir(dirname(LEDGER), { recursive: true });
   await appendFile(LEDGER, `${JSON.stringify(record)}\n`, "utf8");
-  console.log(`recorded "${label}" -> ${LEDGER}`);
+  console.log(`recorded "${label}" -> ${LEDGER} (suspend log: ${suspend})`);
   console.log(`  ${perMutantSummary(record)}`);
   if (values.extrapolate !== undefined) {
     console.log(`  extrapolated: ${extrapolate(record, Number(values.extrapolate))}`);
@@ -214,6 +223,12 @@ if (command === "add") {
     const b = rows[rows.length - 1];
     const a = rows[rows.length - 2];
     if (a === undefined || b === undefined) throw new Error("unreachable");
+    // PR-589 (R1293): never compare a run the suspend log cannot vouch for (no override, by the owner's rule).
+    const refusal = compareRefusal(a, b);
+    if (refusal !== undefined) {
+      console.error(refusal);
+      process.exit(1);
+    }
     const delta = (x: number, y: number) => {
       // A percentage against a zero baseline is not "infinite growth", it is "no baseline". Say so.
       if (x === 0) return y === 0 ? "0" : `+${y} (no baseline)`;

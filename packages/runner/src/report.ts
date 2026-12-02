@@ -2429,6 +2429,13 @@ export interface SessionReport {
    */
   readonly baselineWarmUps?: readonly BaselineWarmUpRecord[];
   /**
+   * PR-589 (R1293): the server1 suspend log's verdict on this run, from PR-584's warnings: `clean` (`run-suspend-log`:
+   * the log vouches, and LethAL's clock saw no suspend) or `void` (`run-timings-void`: a suspend, an unvouched window,
+   * or a clock suspend; the caveat of that name is raised). Absent when the host has no log, and on older reports. A
+   * reader that compares timings (`scripts/bench-record.ts`) uses this, never a window it reconstructs.
+   */
+  readonly suspendLog?: "clean" | "void";
+  /**
    * R403 phase C: the test files with a `#if` around a `[Test]` that bcdev could not check against
    * a compiled package (the `test-symbols-unverified` caveat). Present only when non-empty.
    */
@@ -2639,6 +2646,9 @@ export interface SessionReport {
       readonly psi: number;
       readonly afterMutantId: number;
       readonly afterSeq: number;
+      /** PR-589 (R1293): readings the suspend log left out before the stop (suspended / unvouched), each when > 0. */
+      readonly droppedSuspended?: number;
+      readonly droppedSleepUnknown?: number;
     };
     /**
      * PR-277: the stop came after the main pass had scored every mutant (during the withheld-kill recheck, or just
@@ -2688,6 +2698,9 @@ export interface SessionReport {
     readonly load1: number | null;
     readonly onsetMutantId: number;
     readonly onsetSeq: number;
+    /** PR-589 (R1293): readings the suspend log left out before the trigger (suspended / unvouched), each when > 0. */
+    readonly droppedSuspended?: number;
+    readonly droppedSleepUnknown?: number;
   };
   /**
    * R896: al-runner v3 under `alRunnerV3.isolation: "auto"` only (absent on every other run, and on
@@ -3925,6 +3938,15 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
   // PR-584 - see CAVEAT_INTERPRETATIONS["run-timings-void"]. From the warning itself: no field.
   if (events.some((e) => e.type === "warning" && e.code === "run-timings-void"))
     caveats.push("run-timings-void");
+  // PR-589 review S3: the run's own suspend-log verdict, so a reader (bench-record) never re-judges a window it can
+  // only guess. `void` wins over `clean`; absent when the host had no log (or the report predates PR-589).
+  const suspendLog: "clean" | "void" | undefined = events.some(
+    (e) => e.type === "warning" && e.code === "run-timings-void",
+  )
+    ? "void"
+    : events.some((e) => e.type === "warning" && e.code === "run-suspend-log")
+      ? "clean"
+      : undefined;
   // PR-472 - see CAVEAT_INTERPRETATIONS["kill-ledger-off"]. From the warning itself: no field.
   if (events.some((e) => e.type === "warning" && e.code === "kill-ledger-off"))
     caveats.push("kill-ledger-off");
@@ -4381,6 +4403,7 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
     ...(input.baselineWarmUps !== undefined && input.baselineWarmUps.length > 0
       ? { baselineWarmUps: [...input.baselineWarmUps] }
       : {}),
+    ...(suspendLog !== undefined ? { suspendLog } : {}),
     ...(testSymbolsUnverifiedFiles.length > 0
       ? { testSymbolsUnverifiedFiles: [...testSymbolsUnverifiedFiles] }
       : {}),

@@ -413,7 +413,12 @@ import {
 import type { SessionKind } from "./session-kind";
 import { SessionSafety, SessionUnsafeError } from "./session-safety";
 import { runShapedRecheck } from "./shaped-recheck";
-import { readSleepVerdict, suspendLogWarning } from "./sleep-log";
+import {
+  type SleepVerdict,
+  cachedSleepJudge,
+  readSleepVerdict,
+  suspendLogWarning,
+} from "./sleep-log";
 import {
   StaleDependencyMemberError,
   StaleTargetMemberError,
@@ -481,6 +486,7 @@ import {
   testPageNotRunMessage,
 } from "./testpage-unsupported";
 import {
+  TIER_SLOWDOWN_SLEEP_DROPPED_CODE,
   TierSlowdownMonitor,
   type TierSlowdownStop,
   readLoad1,
@@ -2199,6 +2205,10 @@ export interface SessionConfig {
   readonly tierSlowdownHost?: {
     readonly psi?: () => number | null;
     readonly load1?: () => number | null;
+    /** PR-589 (R1293): the suspend log's verdict on a wall-clock window (default: `cachedSleepJudge()`). */
+    readonly sleep?: (startWallMs: number, endWallMs: number) => SleepVerdict | undefined;
+    /** PR-589: the wall clock for the suspend log (default `Date.now`). */
+    readonly wallNow?: () => number;
   };
   /** Machine-local durable-quarantine base directory (spec §9). Defaults to
    *  `~/.lethal/quarantine` via `defaultQuarantineDir()` when omitted; tests inject a scratch dir
@@ -6557,6 +6567,10 @@ export function onTierSlowdownShadow(
     load1: stop.load1,
     onsetMutantId: stop.afterMutantId + 1,
     onsetSeq: stop.afterSeq + 1,
+    ...(stop.droppedSuspended !== undefined ? { droppedSuspended: stop.droppedSuspended } : {}),
+    ...(stop.droppedSleepUnknown !== undefined
+      ? { droppedSleepUnknown: stop.droppedSleepUnknown }
+      : {}),
   });
   line(tierSlowdownWouldStopLine(stop));
 }
@@ -6589,6 +6603,8 @@ export function feedTierSlowdown(
     readonly outcome: string;
     readonly ownDurationMs?: number;
     readonly ref: TestMethodRef;
+    /** PR-589 (R1293): when the row's call returned (wall clock); the monitor judges its own window from it. */
+    readonly endWallMs?: number;
   },
   batchIndex: number,
   mutantRowId: number,
@@ -6600,6 +6616,7 @@ export function feedTierSlowdown(
     method: t.ref.method,
     batchIndex,
     ownMs: t.ownDurationMs,
+    ...(t.endWallMs !== undefined ? { endWallMs: t.endWallMs } : {}),
   };
   if (monitor.stopMode) {
     monitor.feed(row, mutantRowId);
@@ -6621,6 +6638,8 @@ function slowdownFields(b: TimeBudget): {
     readonly psi: number;
     readonly afterMutantId: number;
     readonly afterSeq: number;
+    readonly droppedSuspended?: number;
+    readonly droppedSleepUnknown?: number;
   };
 } {
   const s = b.slowdown;
@@ -6634,6 +6653,11 @@ function slowdownFields(b: TimeBudget): {
           psi: s.psi,
           afterMutantId: s.afterMutantId,
           afterSeq: s.afterSeq,
+          // PR-589 (R1293): the readings the suspend log left out before the stop.
+          ...(s.droppedSuspended !== undefined ? { droppedSuspended: s.droppedSuspended } : {}),
+          ...(s.droppedSleepUnknown !== undefined
+            ? { droppedSleepUnknown: s.droppedSleepUnknown }
+            : {}),
         },
       };
 }
@@ -9660,6 +9684,9 @@ async function runSessionBody(
         },
         // r5 amendment 1: in BOTH modes, the first hot window the PSI guard suppressed; it changes nothing.
         onGuarded: (g) => emit({ type: "tier-slowdown-guarded", ...g }),
+        // PR-589 (R1293): the server1 suspend log, read at most every 10 s; a test may inject its own.
+        sleep: cfg.tierSlowdownHost?.sleep ?? cachedSleepJudge(),
+        ...(cfg.tierSlowdownHost?.wallNow !== undefined ? { wallNow: cfg.tierSlowdownHost.wallNow } : {}),
       })
     : undefined;
   emit({ type: "phase-entered", phase: "generate" });
@@ -12084,6 +12111,11 @@ async function runSessionBody(
         // PR-466 (S5): one console line, never an event: no warning set moves.
         if (slowdownMonitor !== undefined) {
           (cfg.tierSlowdownLine ?? ((l: string) => console.warn(l)))(slowdownMonitor.armingLine());
+          // PR-589 review S4: a monitor the suspend log silenced (most readings dropped) is said in the report, so it
+          // cannot be read as a quiet one. A host-following warning (LOGGED_ONLY in the gates).
+          const silenced = slowdownMonitor.sleepDropWarning();
+          if (silenced !== undefined)
+            emit({ type: "warning", code: TIER_SLOWDOWN_SLEEP_DROPPED_CODE, message: silenced });
         }
       }
     }
@@ -14706,6 +14738,8 @@ async function confirmWarmLive(p: {
     ref: TestMethodRef;
     outcome: TestVerdict["outcome"];
     durationMs: number;
+    /** PR-589 (R1293): wall clock when the call that gave this row returned, for the suspend log's window. */
+    endWallMs?: number;
     /** R963: the test's own time; absent = unknown (`durationMs` is the call's wall). */
     ownDurationMs?: number;
     failureMessage: string | undefined;
@@ -14783,6 +14817,7 @@ async function confirmWarmLive(p: {
       ref: verdict.ref,
       outcome: verdict.outcome,
       durationMs: verdict.durationMs,
+      endWallMs: Date.now(), // PR-589: when the call returned (the suspend log's window)
       ...(verdict.measuredDurationMs !== undefined
         ? { ownDurationMs: verdict.measuredDurationMs }
         : {}),
@@ -14876,6 +14911,7 @@ async function confirmWarmLive(p: {
       ref: rv.ref,
       outcome: rv.outcome,
       durationMs: rv.durationMs,
+      endWallMs: Date.now(), // PR-589: when the call returned (the suspend log's window)
       ...(rv.measuredDurationMs !== undefined ? { ownDurationMs: rv.measuredDurationMs } : {}),
       failureMessage: rv.failureMessage,
       opKind: "many",
@@ -15052,6 +15088,7 @@ async function reproduceKill(p: Parameters<typeof confirmWarm>[0]): Promise<Repr
       ref,
       outcome: v.outcome,
       durationMs: v.durationMs,
+      endWallMs: Date.now(), // PR-589: when the call returned (the suspend log's window)
       ...(v.measuredDurationMs !== undefined ? { ownDurationMs: v.measuredDurationMs } : {}),
       failureMessage: v.failureMessage,
       opKind,
@@ -15224,6 +15261,7 @@ async function confirmFoundNone(p: Parameters<typeof confirmWarm>[0]): Promise<F
     ref,
     outcome: v.outcome,
     durationMs: v.durationMs,
+    endWallMs: Date.now(), // PR-589: when the call returned (the suspend log's window)
     ...(v.measuredDurationMs !== undefined ? { ownDurationMs: v.measuredDurationMs } : {}),
     failureMessage: v.failureMessage,
     opKind: "single",
@@ -15942,6 +15980,8 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
       ref: TestMethodRef;
       outcome: TestVerdict["outcome"];
       durationMs: number;
+      /** PR-589 (R1293): wall clock when the call that gave this row returned. */
+      endWallMs?: number;
       ownDurationMs?: number;
       failureMessage: string | undefined;
       opKind?: "single" | "many";
@@ -16139,6 +16179,7 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
             ref,
             outcome: v.outcome,
             durationMs: v.durationMs,
+            endWallMs: Date.now(), // PR-589: when the call returned (the suspend log's window)
             ...(v.measuredDurationMs !== undefined ? { ownDurationMs: v.measuredDurationMs } : {}),
             failureMessage: v.failureMessage,
             opKind: step.opKind,

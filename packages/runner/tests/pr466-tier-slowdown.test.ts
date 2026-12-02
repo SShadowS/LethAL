@@ -1486,9 +1486,27 @@ describe("PR-466 r5: a whole bcdev session, SHADOW (the default)", () => {
     expect(warningsOf(events, "tier-slowdown-stop")).toHaveLength(0);
     expect(lines).toHaveLength(1);
     expect(lines[0]).toMatch(
-      /^\[lethal\] tier-slowdown monitor: mode shadow; fed \d+ passing rows, skipped 0 \(no reference 0, under 50 ms 0\); \d+ check\(s\), highest window median 1\.00×, PSI unreadable 0 time\(s\), baseline PSI 5\.0%; 0 hot window\(s\) guarded out by PSI; not triggered$/,
+      // PR-589: a session always wires the suspend log; the test preload points it at a missing file.
+      /^\[lethal\] tier-slowdown monitor: mode shadow; fed \d+ passing rows, skipped 0 \(no reference 0, under 50 ms 0\); \d+ check\(s\), highest window median 1\.00×, PSI unreadable 0 time\(s\), baseline PSI 5\.0%; 0 hot window\(s\) guarded out by PSI; suspend log: none on this host; not triggered$/,
     );
     expect(report.mutants.length).toBeGreaterThanOrEqual(60);
+  });
+
+  // PR-589 (R1293): the orchestrator wires the suspend log into the monitor. The same slow run, with every reading's
+  // window marked suspended, triggers nothing, and the arming line counts the dropped readings. Red: the wiring removed.
+  test("PR-589: a run whose readings all span a suspend never triggers, and the arming line counts them", async () => {
+    const { report, events, lines } = await session(slowFrom18(), {
+      tierSlowdownHost: {
+        ...HOST_QUIET,
+        sleep: () => ({
+          verdict: "suspended",
+          overlaps: [{ suspended: "a", resumed: "b", seconds: 600, kind: "suspend" }],
+        }),
+      },
+    });
+    expect(wouldStopOf(events)).toHaveLength(0);
+    expect(report.tierSlowdownWouldStop).toBeUndefined();
+    expect(lines[0]).toMatch(/suspend log: [1-9]\d* reading\(s\) in a suspend/);
   });
 
   test("a trigger records the event, the report field and one console line, and nothing else", async () => {

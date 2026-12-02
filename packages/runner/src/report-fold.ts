@@ -320,6 +320,8 @@ export interface FoldedReport {
       readonly psi: number;
       readonly afterMutantId: number;
       readonly afterSeq: number;
+      readonly droppedSuspended?: number;
+      readonly droppedSleepUnknown?: number;
     };
     readonly afterMainPass?: true;
   };
@@ -614,6 +616,8 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
           psi: number;
           afterMutantId: number;
           afterSeq: number;
+          droppedSuspended?: number;
+          droppedSleepUnknown?: number;
         };
         afterMainPass?: true;
       }
@@ -1001,6 +1005,10 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
           load1: e.load1,
           onsetMutantId: e.onsetMutantId,
           onsetSeq: e.onsetSeq,
+          ...(e.droppedSuspended !== undefined ? { droppedSuspended: e.droppedSuspended } : {}),
+          ...(e.droppedSleepUnknown !== undefined
+            ? { droppedSleepUnknown: e.droppedSleepUnknown }
+            : {}),
         };
         break;
       case "tier-slowdown-guarded":
