@@ -12,6 +12,7 @@
 import { createHash } from "node:crypto";
 import { compareAppVersions } from "./app-version";
 import type { TestMethodRef } from "./backend";
+import { objectKeyOf } from "./selection";
 
 /**
  * The control a replay needs (RunMutantManyWithCoverage, elapsedMs). `MIN_CONTROL_VERSION` stays 1.0.0.29
@@ -73,8 +74,15 @@ export function planCalls(
   methods: readonly PlannedMethod[],
   s: PlanSettings,
 ): readonly (readonly number[])[] {
-  if (s.plannedCapMs <= 0 || s.overheadFactor < 1 || s.perMethodOverheadMs < 0)
-    throw new Error(`planCalls: bad settings ${JSON.stringify(s)}`);
+  // Written as positive tests so a NaN fails each one.
+  const good =
+    s.plannedCapMs > 0 &&
+    s.overheadFactor >= 1 &&
+    s.perMethodOverheadMs >= 0 &&
+    s.stopGraceMs >= 0 &&
+    s.plannedCapMs <= s.requestCeilingMs &&
+    Number.isFinite(s.overheadFactor + s.perMethodOverheadMs + s.requestCeilingMs);
+  if (!good) throw new Error(`planCalls: bad settings ${JSON.stringify(s)}`);
   const seen = new Set<string>();
   for (const m of methods) {
     if (seen.has(m.key)) throw new Error(`planCalls: ${m.key} appears twice in one sequence`);
@@ -113,13 +121,23 @@ export function capEdgeWouldStop(
   return elapsedMs * 1.1 + budgetMs + stopGraceMs > requestCeilingMs;
 }
 
-/** The replay key (spec §3, S3): line numbers are only valid in their own build's frame. */
+/**
+ * The rules that turn a replay into evidence (`replayEvidence`, `BcDevMcpBackend.replayLineEvidence`). Part of every
+ * key: bump it whenever those rules change, so no row recorded under older rules is reused (review M1).
+ */
+export const REPLAY_EVIDENCE_FORMAT = 1;
+
+/**
+ * The replay key (spec §3, S3): line numbers are only valid in their own build's frame, and a date-dependent branch
+ * only on its own start WorkDate (review S1). `server` is the bc server's NAME (bc1-bc3 share one host).
+ */
 export interface ReplayKeyParts {
   readonly tests: readonly string[];
   readonly calls: readonly (readonly number[])[];
   readonly buildHash: string;
   readonly controlVersion: string;
   readonly server: string;
+  readonly workDate: string;
 }
 
 export function replayKey(p: ReplayKeyParts): string {
@@ -127,11 +145,23 @@ export function replayKey(p: ReplayKeyParts): string {
     buildHash: p.buildHash,
     controlVersion: p.controlVersion,
     server: p.server,
+    workDate: p.workDate,
   }))
     if (v === "") throw new Error(`replayKey: empty ${k}`);
   if (p.tests.length === 0) throw new Error("replayKey: an empty sequence");
   return createHash("sha256")
-    .update(JSON.stringify([p.tests, p.calls, p.buildHash, p.controlVersion, p.server]), "utf8")
+    .update(
+      JSON.stringify([
+        REPLAY_EVIDENCE_FORMAT,
+        p.tests,
+        p.calls,
+        p.buildHash,
+        p.controlVersion,
+        p.server,
+        p.workDate,
+      ]),
+      "utf8",
+    )
     .digest("hex");
 }
 
@@ -139,7 +169,11 @@ export function replayKey(p: ReplayKeyParts): string {
 export interface ReplayCallAnswer {
   /** The transport's result kind: only a verdict set can give evidence. */
   readonly kind: "verdicts" | "call";
+  /** On a `call` answer: why it was not a verdict set (the cause or failure text), kept for the "none" reason. */
+  readonly why?: string;
   readonly endedBy?: "complete" | "failure" | "cap";
+  /** R206: test methods the call's session had run before it; 0 = a fresh session, as the plan assumes (review M3). */
+  readonly testRunsBefore?: number;
   /** One per method that ran, in order. */
   readonly tests?: readonly {
     readonly key: string;
@@ -159,7 +193,7 @@ export type ReplayVerdict =
  * One replay's answers against its plan (spec §3 "Which replays count"): evidence for every test, or NONE for the
  * whole key, with the reason. None when a call was not a verdict set, did not complete, ran a different set of
  * methods, any test did not pass, any answer was recovered by readback, a call's methods did not share one session or
- * two calls shared one, or any test carries no coverage block.
+ * two calls shared one, a call did not start in a fresh session, or any test carries no coverage block.
  */
 export function replayEvidence(
   tests: readonly string[],
@@ -173,8 +207,14 @@ export function replayEvidence(
   for (const [c, call] of calls.entries()) {
     const a = answers[c];
     if (a === undefined || a.kind !== "verdicts" || a.tests === undefined)
-      return { none: `call ${c + 1} is not a verdict set` };
+      return {
+        none: `call ${c + 1} is not a verdict set${a?.why !== undefined ? `: ${a.why}` : ""}`,
+      };
     if (a.endedBy !== "complete") return { none: `call ${c + 1} ended by ${a.endedBy}` };
+    if (a.testRunsBefore !== 0)
+      return {
+        none: `call ${c + 1} did not start in a fresh session (testRunsBefore ${a.testRunsBefore})`,
+      };
     const want = call.map((i) => tests[i]);
     const got = a.tests.map((t) => t.key);
     if (want.join("\n") !== got.join("\n"))
@@ -201,20 +241,28 @@ export function replayEvidence(
  * cold lines alone never decide "not reached" (PR-578's P1 measured warm-only reach), they can only add a reach.
  */
 export function reaches(
-  objectKey: string,
+  objectType: string,
+  objectId: number,
   bcReachLine: number | null | undefined,
   warm: LineEvidence | undefined,
   cold: LineEvidence | undefined,
 ): boolean | undefined {
   if (bcReachLine === null || bcReachLine === undefined) return undefined;
   if (warm === undefined) return undefined;
+  // The evidence's own key spelling (review S2): a caller's "Codeunit:5" against "codeunit:5" would read every test
+  // as NOT reached, a decided answer.
+  const objectKey = objectKeyOf(objectType, objectId, "bc reach evidence");
   const hit = (e: LineEvidence | undefined) => e?.[objectKey]?.includes(bcReachLine) === true;
   return hit(warm) || hit(cold);
 }
 
-/** What `replaySequence` needs from the bcdev backend (`BcDevMcpBackend` provides both). */
+/** What `replaySequence` needs from the bcdev backend (`BcDevMcpBackend` provides each). */
 export interface ReplayBackend {
   activate(mutantId: string | null): Promise<void>;
+  /** The deployed control's version, read from the server: the key's, never the caller's word (review M1). */
+  controlVersion(): Promise<string>;
+  /** The batch's start WorkDate (R1131); `undefined` when none is known, which refuses the replay. */
+  batchWorkDate(): string | undefined;
   replayCall(opts: {
     readonly methods: readonly { readonly ref: TestMethodRef; readonly budgetMs: number }[];
     readonly requestCeilingMs: number;
@@ -241,14 +289,23 @@ function serializeVerdict(v: ReplayVerdict): string {
   );
 }
 
+/** A stored outcome, checked to the line (review M5): a corrupt row throws, never reads as evidence. */
 function parseVerdict(text: string, key: string): ReplayVerdict {
+  const bad = () =>
+    new Error(`bc_warm_replays row for ${key} is neither evidence nor none: ${text.slice(0, 200)}`);
   const o = JSON.parse(text) as { none?: unknown; evidence?: unknown };
   if (typeof o.none === "string") return { none: o.none };
-  if (typeof o.evidence === "object" && o.evidence !== null)
-    return { evidence: new Map(Object.entries(o.evidence as Record<string, LineEvidence>)) };
-  throw new Error(
-    `bc_warm_replays row for ${key} is neither evidence nor none: ${text.slice(0, 200)}`,
-  );
+  const ev = o.evidence;
+  if (typeof ev !== "object" || ev === null || Array.isArray(ev)) throw bad();
+  const evidence = new Map<string, LineEvidence>();
+  for (const [test, perObject] of Object.entries(ev)) {
+    if (typeof perObject !== "object" || perObject === null || Array.isArray(perObject))
+      throw bad();
+    for (const lines of Object.values(perObject))
+      if (!Array.isArray(lines) || !lines.every((n) => Number.isInteger(n) && n > 0)) throw bad();
+    evidence.set(test, perObject as LineEvidence);
+  }
+  return { evidence };
 }
 
 /**
@@ -265,8 +322,9 @@ export async function replaySequence(a: {
   /** Aligned with `refs`. */
   readonly methods: readonly PlannedMethod[];
   readonly settings: PlanSettings;
+  /** The deployed artifact's hash (the instrumented build's frame). */
   readonly buildHash: string;
-  readonly controlVersion: string;
+  /** The bc server's NAME (bc1-bc3 share one host). */
   readonly server: string;
 }): Promise<{
   readonly key: string;
@@ -275,14 +333,28 @@ export async function replaySequence(a: {
 }> {
   if (a.refs.length !== a.methods.length)
     throw new Error(`replaySequence: ${a.refs.length} refs for ${a.methods.length} methods`);
+  for (const [i, ref] of a.refs.entries()) {
+    const want = `${ref.codeunitId}.${ref.method}`;
+    if (a.methods[i]?.key !== want)
+      throw new Error(
+        `replaySequence: method ${i} is keyed ${a.methods[i]?.key}, its ref is ${want}`,
+      );
+  }
+  const workDate = a.backend.batchWorkDate();
+  if (workDate === undefined)
+    throw new Error(
+      "replaySequence: the batch has no start WorkDate yet (R1131), so no replay key",
+    );
+  const controlVersion = await a.backend.controlVersion();
   const tests = a.methods.map((m) => m.key);
   const calls = planCalls(a.methods, a.settings);
   const key = replayKey({
     tests,
     calls,
     buildHash: a.buildHash,
-    controlVersion: a.controlVersion,
+    controlVersion,
     server: a.server,
+    workDate,
   });
   const inMemory = a.cache.get(key);
   if (inMemory !== undefined) return { key, verdict: inMemory, reused: "memory" };
@@ -308,14 +380,20 @@ export async function replaySequence(a: {
       stopGraceMs: a.settings.stopGraceMs,
     });
     answers.push(answer);
-    if (answer.kind !== "verdicts") break;
+    // Any call that already rules the key out ends the replay: its later calls could add no evidence (review N3).
+    if (
+      answer.kind !== "verdicts" ||
+      answer.endedBy !== "complete" ||
+      answer.tests?.some((t) => t.outcome !== "pass") === true
+    )
+      break;
   }
   const verdict = replayEvidence(tests, calls, answers);
   a.store.recordWarmReplay({
     key,
     runId: a.runId,
     buildHash: a.buildHash,
-    controlVersion: a.controlVersion,
+    controlVersion,
     server: a.server,
     outcome: serializeVerdict(verdict),
   });

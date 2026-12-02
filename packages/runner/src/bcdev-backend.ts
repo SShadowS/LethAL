@@ -1643,9 +1643,10 @@ export class BcDevMcpBackend implements ExecutionBackend {
    * PR-590 step 2 (PR-585 spec r3 §3): ONE planned call of a warm replay. The sequence runs UNMUTATED
    * (`activate(null)` first; a pending mutant is refused) through `RunMutantManyWithCoverage`, filtered to this
    * batch's artifact, with the hung-session stop always on (R658). Returns the call's answer in the shape
-   * `replayEvidence` judges: each test's own line evidence by the cold path's rules (`lineEvidenceOf`), or no
-   * evidence at all for an answer that is not a verdict set or whose start WorkDate moved. Never a verdict.
-   * Refuses by name a control below 1.0.0.33 (`ReplayControlTooOldError`), before any call.
+   * `replayEvidence` judges: each test's own line evidence by the cold path's rules (`replayLineEvidence`), or no
+   * evidence at all, with its cause, for an answer that is not a verdict set or whose start WorkDate moved. Never a
+   * verdict. Refuses by name a control below 1.0.0.33 (`ReplayControlTooOldError`), before any call, and a call inside
+   * the baseline bracket (its date would become the batch's, review M2).
    */
   async replayCall(opts: {
     readonly methods: readonly { readonly ref: TestMethodRef; readonly budgetMs: number }[];
@@ -1666,6 +1667,10 @@ export class BcDevMcpBackend implements ExecutionBackend {
     if (this.pendingMutantId !== null && this.pendingMutantId !== "")
       throw new Error(
         `BcDevMcpBackend: replayCall() runs unmutated, but ${this.pendingMutantId} is pending — activate(null) first`,
+      );
+    if (this.workDates.inBaselinePhase())
+      throw new Error(
+        "BcDevMcpBackend: replayCall() inside the baseline bracket — a replay runs after the batch's baseline (R1131)",
       );
     const filter = this.coverageObjectIdFilter;
     if (filter === undefined)
@@ -1694,12 +1699,23 @@ export class BcDevMcpBackend implements ExecutionBackend {
       stopHungSessions: true,
       coverageObjectIdFilter: filter,
     });
-    if (result.kind !== "verdicts") return { kind: "call" };
+    if (result.kind !== "verdicts")
+      return {
+        kind: "call",
+        why: `${result.cause ?? result.verdict.outcome}: ${result.verdict.failureMessage ?? ""}`.slice(
+          0,
+          400,
+        ),
+      };
     const checked = result.verdicts.map((v) => this.workDates.check(v));
-    if (checked.some((v) => v.workDateRefusal !== undefined)) return { kind: "call" };
+    const moved = checked.find((v) => v.workDateRefusal !== undefined);
+    if (moved !== undefined)
+      return { kind: "call", why: `workdate-changed: ${moved.failureMessage ?? ""}`.slice(0, 400) };
+    const [first] = checked;
     return {
       kind: "verdicts",
       endedBy: result.endedBy,
+      ...(first?.testRunsBefore !== undefined ? { testRunsBefore: first.testRunsBefore } : {}),
       tests: checked.map((v, i) => {
         const rows = result.coverage?.[i];
         return {
@@ -1707,7 +1723,7 @@ export class BcDevMcpBackend implements ExecutionBackend {
           outcome: v.outcome,
           ...(v.sessionId !== undefined ? { sessionId: v.sessionId } : {}),
           ...(v.replyRecovered !== undefined ? { replyRecovered: true } : {}),
-          ...(rows !== undefined ? { lineEvidence: this.lineEvidenceOf(rows) } : {}),
+          ...(rows !== undefined ? { lineEvidence: this.replayLineEvidence(rows) } : {}),
         };
       }),
     };
@@ -1718,7 +1734,7 @@ export class BcDevMcpBackend implements ExecutionBackend {
    * unrefused objects, only lines > 0, keyed by `objectKeyOf`, sorted. An EMPTY result is evidence too (the test
    * executed none of the artifact), unlike the cold map's absent field.
    */
-  lineEvidenceOf(rows: readonly FencedCoverageRow[]): LineEvidence {
+  replayLineEvidence(rows: readonly FencedCoverageRow[]): LineEvidence {
     const lineMap = this.lineMap;
     if (lineMap === undefined)
       throw new Error(

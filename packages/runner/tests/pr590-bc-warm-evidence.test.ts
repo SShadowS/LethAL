@@ -1,5 +1,7 @@
-/** PR-590 step 2: the warm-evidence pure functions (PR-585 spec r3 §3, §3.1). */
+/** PR-590 step 2: the warm-evidence functions (PR-585 spec r3 §3, §3.1). */
+import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
+import { rmSync } from "node:fs";
 import type { TestMethodRef } from "../src/backend";
 import {
   type PlanSettings,
@@ -36,25 +38,29 @@ describe("replaySequence", () => {
     stopGraceMs: 30_000,
   };
   let session = 100;
-  function fakeBackend(fail?: string) {
+  function fakeBackend(o: { fail?: string; failOutcome?: string; workDate?: string } = {}) {
     const log: string[] = [];
     const backend: ReplayBackend = {
       activate: async (id) => {
         log.push(`activate ${String(id)}`);
       },
-      replayCall: async (o) => {
+      controlVersion: async () => "1.0.0.33",
+      batchWorkDate: () => (o.workDate === undefined ? "2026-11-19" : o.workDate || undefined),
+      replayCall: async (r) => {
         session += 1;
         log.push(
-          `call ${o.methods.map((m) => m.ref.method).join(",")} ceiling ${o.requestCeilingMs}`,
+          `call ${r.methods.map((m) => m.ref.method).join(",")} ceiling ${r.requestCeilingMs}`,
         );
-        if (fail !== undefined && o.methods.some((m) => m.ref.method === fail))
-          return { kind: "call" };
+        const hit = o.fail !== undefined && r.methods.some((m) => m.ref.method === o.fail);
+        if (hit && o.failOutcome === undefined)
+          return { kind: "call", why: "group-run-error: boom" };
         return {
           kind: "verdicts",
-          endedBy: "complete",
-          tests: o.methods.map((m) => ({
+          endedBy: hit ? "failure" : "complete",
+          testRunsBefore: 0,
+          tests: r.methods.map((m) => ({
             key: `1.${m.ref.method}`,
-            outcome: "pass",
+            outcome: hit && m.ref.method === o.fail ? (o.failOutcome ?? "fail") : "pass",
             sessionId: session,
             lineEvidence: { "codeunit:5": [m.ref.method.charCodeAt(0)] },
           })),
@@ -63,15 +69,7 @@ describe("replaySequence", () => {
     };
     return { backend, log };
   }
-  const base = {
-    runId: 1,
-    refs,
-    methods,
-    settings,
-    buildHash: "h",
-    controlVersion: "1.0.0.33",
-    server: "bc2",
-  };
+  const base = { runId: 1, refs, methods, settings, buildHash: "h", server: "bc2" };
 
   test("plans, replays unmutated call by call, records, then reuses from memory and from the store", async () => {
     const store = new ResultsStore(":memory:");
@@ -87,20 +85,73 @@ describe("replaySequence", () => {
     expect(again.reused).toBe("store");
     expect(again.verdict).toEqual(first.verdict);
     expect(log).toHaveLength(3); // no call after the first replay
-    // another server is another key: replayed, not reused
+    // another server, or another start WorkDate, is another key: replayed, not reused
     expect((await replaySequence({ ...base, server: "bc3", backend, store, cache })).reused).toBe(
       false,
     );
+    const moved = fakeBackend({ workDate: "2026-11-20" }).backend;
+    expect((await replaySequence({ ...base, backend: moved, store, cache })).reused).toBe(false);
   });
 
-  test("a call that is not a verdict set ends the replay and the key gives none, recorded as such", async () => {
+  test("a call that is not a verdict set ends the replay; the key gives none, with its cause, recorded", async () => {
     const store = new ResultsStore(":memory:");
-    const { backend, log } = fakeBackend("A");
+    const { backend, log } = fakeBackend({ fail: "A" });
     const r = await replaySequence({ ...base, backend, store, cache: new Map() });
     expect(log).toEqual(["activate null", "call A,B ceiling 900000"]);
     expect("none" in r.verdict ? r.verdict.none : "").toContain("answered 1 of 2");
     const stored = await replaySequence({ ...base, backend, store, cache: new Map() });
     expect(stored).toEqual({ key: r.key, verdict: r.verdict, reused: "store" });
+  });
+
+  test("a failing test also ends the replay (review N3): no later call is sent", async () => {
+    const { backend, log } = fakeBackend({ fail: "B", failOutcome: "fail" });
+    const r = await replaySequence({
+      ...base,
+      backend,
+      store: new ResultsStore(":memory:"),
+      cache: new Map(),
+    });
+    expect(log).toEqual(["activate null", "call A,B ceiling 900000"]);
+    expect("none" in r.verdict).toBe(true);
+  });
+
+  test("no batch WorkDate, or a method keyed unlike its ref, is refused before any call", async () => {
+    const { backend, log } = fakeBackend({ workDate: "" });
+    const store = new ResultsStore(":memory:");
+    await expect(replaySequence({ ...base, backend, store, cache: new Map() })).rejects.toThrow(
+      "no start WorkDate",
+    );
+    const wrong = methods.map((m, i) => (i === 1 ? { ...m, key: "1.X" } : m));
+    await expect(
+      replaySequence({
+        ...base,
+        methods: wrong,
+        backend: fakeBackend().backend,
+        store,
+        cache: new Map(),
+      }),
+    ).rejects.toThrow("keyed 1.X");
+    expect(log).toEqual([]);
+  });
+
+  test("a corrupt stored row throws (review M5), never reads as evidence", async () => {
+    const path = `${process.env.TMPDIR ?? "/tmp"}/pr590-corrupt-${crypto.randomUUID()}.sqlite`;
+    const store = new ResultsStore(path);
+    const { backend } = fakeBackend();
+    const r = await replaySequence({ ...base, backend, store, cache: new Map() });
+    store.close();
+    const db = new Database(path);
+    db.query("UPDATE bc_warm_replays SET outcome = ? WHERE replay_key = ?").run(
+      JSON.stringify({ evidence: { "1.A": { "codeunit:5": ["7"] } } }),
+      r.key,
+    );
+    db.close();
+    const reopened = new ResultsStore(path);
+    await expect(
+      replaySequence({ ...base, backend, store: reopened, cache: new Map() }),
+    ).rejects.toThrow("neither evidence nor none");
+    reopened.close();
+    rmSync(path, { force: true });
   });
 });
 
@@ -147,14 +198,21 @@ describe("planCalls", () => {
   });
 
   test("a method RunMany would not start (budget + grace over the ceiling) starts a new call", () => {
-    const tight = { ...S, plannedCapMs: 10_000_000 };
+    const tight = { ...S, plannedCapMs: 900_000 };
     expect(planCalls([m("a", 700_000), m("b", 1, 180_000)], tight)).toEqual([[0], [1]]);
     expect(planCalls([m("a", 600_000), m("b", 1, 180_000)], tight)).toEqual([[0, 1]]);
   });
 
-  test("a key twice is refused; bad settings are refused", () => {
+  test("a key twice is refused; bad or NaN settings are refused (review N2)", () => {
     expect(() => planCalls([m("a", 1), m("a", 1)], S)).toThrow("appears twice");
-    expect(() => planCalls([m("a", 1)], { ...S, overheadFactor: 0.5 })).toThrow("bad settings");
+    for (const over of [
+      { overheadFactor: 0.5 },
+      { overheadFactor: Number.NaN },
+      { perMethodOverheadMs: Number.NaN },
+      { plannedCapMs: 1_000_000 },
+      { stopGraceMs: -1 },
+    ])
+      expect(() => planCalls([m("a", 1)], { ...S, ...over })).toThrow("bad settings");
   });
 });
 
@@ -172,6 +230,7 @@ describe("replayKey", () => {
     buildHash: "h",
     controlVersion: "1.0.0.33",
     server: "bc2",
+    workDate: "2026-11-19",
   };
   test("every part moves the key", () => {
     const k = replayKey(base);
@@ -181,12 +240,14 @@ describe("replayKey", () => {
       { buildHash: "h2" },
       { controlVersion: "1.0.0.34" },
       { server: "bc3" },
+      { workDate: "2026-11-20" },
     ])
       expect(replayKey({ ...base, ...over })).not.toBe(k);
     expect(replayKey({ ...base })).toBe(k);
   });
   test("an empty part is refused", () => {
     expect(() => replayKey({ ...base, buildHash: "" })).toThrow("empty buildHash");
+    expect(() => replayKey({ ...base, workDate: "" })).toThrow("empty workDate");
     expect(() => replayKey({ ...base, tests: [] })).toThrow("empty sequence");
   });
 });
@@ -194,21 +255,28 @@ describe("replayKey", () => {
 describe("replayEvidence", () => {
   const tests = ["1.A", "1.B", "1.C"];
   const calls = [[0, 1], [2]];
-  const ev = (line: number) => ({ "Codeunit:5": [line] });
+  const ev = (line: number) => ({ "codeunit:5": [line] });
+  const call2 = (
+    t: Record<string, unknown> = {},
+    a: Partial<ReplayCallAnswer> = {},
+  ): ReplayCallAnswer => ({
+    kind: "verdicts",
+    endedBy: "complete",
+    testRunsBefore: 0,
+    tests: [{ key: "1.C", outcome: "pass", sessionId: 11, lineEvidence: ev(3), ...t }],
+    ...a,
+  });
   const ok = (): ReplayCallAnswer[] => [
     {
       kind: "verdicts",
       endedBy: "complete",
+      testRunsBefore: 0,
       tests: [
         { key: "1.A", outcome: "pass", sessionId: 10, lineEvidence: ev(1) },
         { key: "1.B", outcome: "pass", sessionId: 10, lineEvidence: ev(2) },
       ],
     },
-    {
-      kind: "verdicts",
-      endedBy: "complete",
-      tests: [{ key: "1.C", outcome: "pass", sessionId: 11, lineEvidence: ev(3) }],
-    },
+    call2(),
   ];
   test("a clean replay gives every test its lines", () => {
     const r = replayEvidence(tests, calls, ok());
@@ -216,44 +284,27 @@ describe("replayEvidence", () => {
     expect([...r.evidence.keys()]).toEqual(tests);
     expect(r.evidence.get("1.B")).toEqual(ev(2));
   });
+  const first = (a: ReplayCallAnswer[]) => a[0] as ReplayCallAnswer;
   const cases: [string, (a: ReplayCallAnswer[]) => ReplayCallAnswer[], string][] = [
     ["a missing call", (a) => a.slice(0, 1), "answered 1 of 2"],
-    ["a call result", (a) => [{ kind: "call" }, ...a.slice(1)], "not a verdict set"],
     [
-      "a cap",
-      (a) => [{ ...a[0], kind: "verdicts", endedBy: "cap" }, ...a.slice(1)],
-      "ended by cap",
+      "a call result",
+      (a) => [{ kind: "call", why: "lease-invalid: x" }, ...a.slice(1)],
+      "lease-invalid: x",
     ],
-    [
-      "a failure",
-      (a) => [
-        a[0] as ReplayCallAnswer,
-        {
-          kind: "verdicts",
-          endedBy: "complete",
-          tests: [{ key: "1.C", outcome: "fail", sessionId: 11, lineEvidence: ev(3) }],
-        },
-      ],
-      "did not pass",
-    ],
+    ["a cap", (a) => [{ ...first(a), endedBy: "cap" }, ...a.slice(1)], "ended by cap"],
+    ["a failure", (a) => [first(a), call2({ outcome: "fail" })], "did not pass"],
     [
       "a reordered call",
-      (a) => [
-        { ...(a[0] as ReplayCallAnswer), tests: [...(a[0]?.tests ?? [])].reverse() },
-        ...a.slice(1),
-      ],
+      (a) => [{ ...first(a), tests: [...(first(a).tests ?? [])].reverse() }, ...a.slice(1)],
       "differ from its plan",
     ],
     [
       "two sessions in one call",
       (a) => [
         {
-          kind: "verdicts",
-          endedBy: "complete",
-          tests: [
-            { key: "1.A", outcome: "pass", sessionId: 10, lineEvidence: ev(1) },
-            { key: "1.B", outcome: "pass", sessionId: 12, lineEvidence: ev(2) },
-          ],
+          ...first(a),
+          tests: (first(a).tests ?? []).map((t, i) => ({ ...t, sessionId: 10 + 2 * i })),
         },
         ...a.slice(1),
       ],
@@ -261,46 +312,18 @@ describe("replayEvidence", () => {
     ],
     [
       "a session shared by two calls",
-      (a) => [
-        a[0] as ReplayCallAnswer,
-        {
-          kind: "verdicts",
-          endedBy: "complete",
-          tests: [{ key: "1.C", outcome: "pass", sessionId: 10, lineEvidence: ev(3) }],
-        },
-      ],
-      "reused an earlier call's session",
+      (a) => [first(a), call2({ sessionId: 10 })],
+      "reused an earlier",
     ],
     [
-      "a readback-recovered answer",
-      (a) => [
-        a[0] as ReplayCallAnswer,
-        {
-          kind: "verdicts",
-          endedBy: "complete",
-          tests: [
-            {
-              key: "1.C",
-              outcome: "pass",
-              sessionId: 11,
-              replyRecovered: true,
-              lineEvidence: ev(3),
-            },
-          ],
-        },
-      ],
-      "recovered by readback",
+      "a session that ran tests before the call (review M3)",
+      (a) => [first(a), call2({}, { testRunsBefore: 3 })],
+      "fresh session",
     ],
+    ["a readback-recovered answer", (a) => [first(a), call2({ replyRecovered: true })], "readback"],
     [
       "no coverage block",
-      (a) => [
-        a[0] as ReplayCallAnswer,
-        {
-          kind: "verdicts",
-          endedBy: "complete",
-          tests: [{ key: "1.C", outcome: "pass", sessionId: 11 }],
-        },
-      ],
+      (a) => [first(a), call2({ lineEvidence: undefined })],
       "no coverage block",
     ],
   ];
@@ -312,17 +335,22 @@ describe("replayEvidence", () => {
 });
 
 describe("reaches (the union)", () => {
-  const K = "Codeunit:5";
+  // The evidence's own spelling, as `replayLineEvidence` and the cold map write it (`objectKeyOf`).
+  const K = "codeunit:5";
   test("warm OR cold hitting the line reaches; neither does not", () => {
-    expect(reaches(K, 7, { [K]: [7] }, { [K]: [1] })).toBe(true);
-    expect(reaches(K, 7, { [K]: [1] }, { [K]: [7] })).toBe(true);
-    expect(reaches(K, 7, { [K]: [1] }, { [K]: [2] })).toBe(false);
-    expect(reaches(K, 7, { "Codeunit:6": [7] }, undefined)).toBe(false);
+    expect(reaches("Codeunit", 5, 7, { [K]: [7] }, { [K]: [1] })).toBe(true);
+    expect(reaches("Codeunit", 5, 7, { [K]: [1] }, { [K]: [7] })).toBe(true);
+    expect(reaches("Codeunit", 5, 7, { [K]: [1] }, { [K]: [2] })).toBe(false);
+    expect(reaches("Codeunit", 5, 7, { "codeunit:6": [7] }, undefined)).toBe(false);
+  });
+  test("review S2: the caller's spelling of the object type does not decide (Codeunit vs codeunit)", () => {
+    expect(reaches("Codeunit", 5, 7, { [K]: [7] }, undefined)).toBe(true);
+    expect(reaches("codeunit", 5, 7, { [K]: [7] }, undefined)).toBe(true);
   });
   test("undecided: no line, or no WARM evidence (cold alone never says not reached)", () => {
-    expect(reaches(K, null, { [K]: [7] }, undefined)).toBeUndefined();
-    expect(reaches(K, undefined, { [K]: [7] }, undefined)).toBeUndefined();
-    expect(reaches(K, 7, undefined, { [K]: [1] })).toBeUndefined();
-    expect(reaches(K, 7, undefined, { [K]: [7] })).toBeUndefined();
+    expect(reaches("Codeunit", 5, null, { [K]: [7] }, undefined)).toBeUndefined();
+    expect(reaches("Codeunit", 5, undefined, { [K]: [7] }, undefined)).toBeUndefined();
+    expect(reaches("Codeunit", 5, 7, undefined, { [K]: [1] })).toBeUndefined();
+    expect(reaches("Codeunit", 5, 7, undefined, { [K]: [7] })).toBeUndefined();
   });
 });
