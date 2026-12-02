@@ -167,6 +167,34 @@ test("PR-596: the read permission denial on table 2000000095 is #7854's family",
   ).not.toBe("permission-denial-2000000095");
 });
 
+// PR-608 (R1303): xml-dom's three refusal texts, each under its upstream issue. Red: drop a family, or misspell its pattern.
+test("PR-608: xml-dom's refusal texts are #10044's, #8087's and #8024's families", () => {
+  for (const [text, id, issue] of [
+    [
+      "NotRun: out-of-scope: XmlNodeList.Get out of range, result unused (error text not pinned yet)",
+      "xmlnodelist-get-past-end",
+      "#10044",
+    ],
+    [
+      "NotRun: out-of-scope: WriteTo(OutStream) of a document that does not declare encoding utf-8",
+      "xml-writeto-outstream-encoding",
+      "#8087",
+    ],
+    [
+      "NotRun: out-of-scope: XmlPort import without SetSource (a file dialog is not supported)",
+      "xmlport-import-no-source",
+      "#8024",
+    ],
+  ] as const) {
+    expect({ text, id: familyOf(text) }).toEqual({ text, id });
+    expect(FAMILIES.find((f) => f.id === id)?.issue).toBe(issue);
+  }
+  // The XmlPort family is the import with no source only, not any XmlPort text.
+  expect(familyOf("NotRun: out-of-scope: XmlPort export to a file name")).not.toBe(
+    "xmlport-import-no-source",
+  );
+});
+
 // Red: put the broad untouched-handle pattern before the narrower FieldRef.SetFilter one.
 test("the narrower family wins, a known family needs no NotRun marker, and a plain failure is no refusal", () => {
   expect(

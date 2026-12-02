@@ -17869,13 +17869,56 @@ const XD_CELLS: Cell[] = [
     ["Item.DeleteAll();", "Xp.Import();"],
     n9("Item.Count()"),
   ),
+  // PR-608 (R1303): appended, so every earlier cell keeps its codeunit id and PR-607's BC rows still join.
+  // The stream round trip again, without the empty standalone StreamUtf8 carried: standalone 'yes', and no declaration.
+  ...(
+    [
+      ["StreamUtf8Standalone", "Doc.SetDeclaration(XmlDeclaration.Create('1.0', 'UTF-8', 'yes'));"],
+      ["StreamNoDeclaration", ""],
+    ] as const
+  ).map(([m, decl]) =>
+    xd(
+      "Read",
+      m,
+      [
+        ...XD_NEW,
+        ...(decl === "" ? [] : [decl]),
+        "Root.Add(XmlElement.Create('a', '', 'æ€'));",
+        "TB.CreateOutStream(OS);",
+        "Doc.WriteTo(OS);",
+        "TB.CreateInStream(InS);",
+        "Ok := XmlDocument.ReadFrom(InS, Doc);",
+        "if Doc.GetRoot(Root) then S := Root.InnerText();",
+      ],
+      // the indentation WriteTo wrote comes back as text, so the InnerText is one line only after XD_S
+      `${n9("TB.Length()")} + '|' + ${n9("Ok")} + '|' + ${XD_S}`,
+    ),
+  ),
+  // A prefixed namespace in an XmlPort: export, and import of a prefixed document.
+  xdPort(
+    "ExportPrefixedNamespace",
+    "XD Items Prefixed",
+    [...xdRows([["P1", "one"]]), ...XD_EXPORT],
+    "S",
+  ),
+  xdPort(
+    "ImportPrefixedNamespace",
+    "XD Items Prefixed",
+    [
+      ...xdImport(
+        "<p:Items xmlns:p='urn:xp'><p:Item><p:Code>Q1</p:Code><p:Name>n</p:Name></p:Item></p:Items>",
+      ),
+      "if Item.FindFirst() then S := Item.Code + '|' + Item.Name;",
+    ],
+    `${n9("Item.Count()")} + '|' + S`,
+  ),
 ];
 // BASE_ID is declared after FAMILIES, so the literal, as IO_HELPER does
 const XD_HELPER = 51000 + 1 + XD_CELLS.length;
 export const XML_DOM: Family = {
   name: "xml-dom",
-  // PR-607: measured on bc1 (Linux BC) 2026-12-02: 117 of 123 equal; no culture cell
-  bcMeasured: { ...BC1_LINUX, task: "PR-607" },
+  // PR-607 then PR-608: measured on bc1 (Linux BC) 2026-12-02: 120 of 127 equal; no culture cell
+  bcMeasured: { ...BC1_LINUX, task: "PR-608" },
   issue: "",
   known: [],
   testPermissions: "Disabled",
@@ -17929,6 +17972,26 @@ xmlport 51001 "XD Items Ns"
             {
                 fieldelement(Code; Item.Code) { }
                 fieldelement(Name; Item.Name) { }
+            }
+        }
+    }
+}
+
+xmlport 51004 "XD Items Prefixed"
+{
+    Format = Xml;
+    Direction = Both;
+    Namespaces = p = 'urn:xp';
+    schema
+    {
+        textelement(Items)
+        {
+            NamespacePrefix = 'p';
+            tableelement(Item; "XD Item")
+            {
+                NamespacePrefix = 'p';
+                fieldelement(Code; Item.Code) { NamespacePrefix = 'p'; }
+                fieldelement(Name; Item.Name) { NamespacePrefix = 'p'; }
             }
         }
     }

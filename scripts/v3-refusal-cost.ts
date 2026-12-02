@@ -429,6 +429,27 @@ export const FAMILIES: readonly Family[] = [
     pattern: /a permission denial \(read permission on object type 0 id 2000000095\)/,
   },
   {
+    // PR-608 (R1303, xml-dom XPath.ListGetPastEnd): BC raises `Index out of bounds.`
+    id: "xmlnodelist-get-past-end",
+    issue: "#10044",
+    label: "XmlNodeList.Get past the end of the list",
+    pattern: /XmlNodeList\.Get out of range/,
+  },
+  {
+    // PR-608 (R1303, xml-dom Read.StreamUtf8 and StreamUtf16)
+    id: "xml-writeto-outstream-encoding",
+    issue: "#8087",
+    label: "XmlDocument.WriteTo(OutStream) of a document that does not declare encoding utf-8",
+    pattern: /WriteTo\(OutStream\) of a document that does not declare encoding/,
+  },
+  {
+    // PR-608 (R1303, xml-dom Port.ImportNoSource; R1275's shape)
+    id: "xmlport-import-no-source",
+    issue: "#8024",
+    label: "XmlPort import without SetSource (a file dialog is not supported)",
+    pattern: /XmlPort import without SetSource/,
+  },
+  {
     id: "testpage",
     issue: "LethAL",
     label: "a TestPage refused in the fenced session",
