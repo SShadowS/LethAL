@@ -5,7 +5,8 @@
 
 /**
  * BC 28's default `ODataServicesOperationTimeout`, 00:08:00: measured on bc2 as HTTP 408 RequestTimeout ("took longer
- * to generate rows than the specified threshold (00:08:00)"). A server setting, so a customer BC has it too. BC does not
+ * to generate rows than the specified threshold (00:08:00)"), at 480 s exactly; a 405 s RunMany call under a 450 s
+ * ceiling completed cleanly (PR-590 step 0, 2026-12-02). A server setting, so a customer BC has it too. BC does not
  * expose it to a client, so this default is the limit LethAL assumes.
  */
 export const BC_OPERATION_LIMIT_MS = 480_000;

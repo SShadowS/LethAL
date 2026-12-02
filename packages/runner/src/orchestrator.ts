@@ -8547,6 +8547,13 @@ async function runSessionBody(
   const carrySkip = readCarrySkip(process.env);
   reachTrace?.start();
   const caps = cfg.backend.capabilities();
+  // R1296: refused by name before any BC call (status, preflight and lease reads included).
+  assertBcCallLimits(
+    caps.kind,
+    cfg,
+    cfg.mutantTimeoutMs ?? MIN_MUTANT_BUDGET_MS,
+    cfg.baselineTimeoutMs ?? BASELINE_TIMEOUT_DEFAULT,
+  );
   // PR-472: refused by name before any run on a backend that never re-walks.
   if (cfg.killLedger === false && !isBcdev(caps.kind))
     throw new KillLedgerFlagBackendError(caps.kind);
@@ -10069,7 +10076,6 @@ async function runSessionBody(
   // R47: the configured floor for a mutant run's time budget — see `SessionConfig.mutantTimeoutMs`.
   const minMutantBudgetMs = cfg.mutantTimeoutMs ?? MIN_MUTANT_BUDGET_MS;
   const baselineTimeoutMs = cfg.baselineTimeoutMs ?? BASELINE_TIMEOUT_DEFAULT;
-  assertBcCallLimits(caps.kind, cfg, minMutantBudgetMs, baselineTimeoutMs);
   // R821: a stop needs a request still open to send it on. A baseline test that runs past the ceiling
   // can be cut by the hosting gateway first: no stop is sent, and the run quarantines.
   const baselineCeilingMs = cfg.groupRuns?.requestCeilingMs ?? REQUEST_CEILING_MS;
@@ -12717,12 +12723,12 @@ async function runNamedMutantsBody(
     );
   }
   const { backend, store, runId, installed } = cfg;
-  // R1296: before any call (named mutants run no baseline).
+  // R1296: before any call. The baseline timeout counts: unmutated reruns and R516's confirms are sent with it.
   assertBcCallLimits(
     backend.capabilities().kind,
     cfg,
     cfg.mutantTimeoutMs ?? MIN_MUTANT_BUDGET_MS,
-    undefined,
+    cfg.baselineTimeoutMs ?? BASELINE_TIMEOUT_DEFAULT,
   );
   // Everything up to `status()` reads only the store, local files and the request.
   // Review r1 fix 1: rows written under a finished run, or under the source run, would be read
@@ -15733,7 +15739,7 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
       args.emit({
         type: "warning",
         code: "bc-budget-capped",
-        message: `[lethal] bc-budget-capped: ${ref.codeunitName}.${ref.method}'s budget ${ms} ms (from ${durationMs} ms) is capped at ${bcCapMs} ms, so its call with the ${STOP_GRACE_MS} ms stop grace ends inside BC's OData operation limit (R1296). A mutant that only slows it past ${bcCapMs} ms scores timeout-killed.`,
+        message: `[lethal] bc-budget-capped: ${ref.codeunitName}.${ref.method}'s budget ${ms} ms (from ${durationMs} ms) is capped at ${bcCapMs} ms, so its call with the ${STOP_GRACE_MS} ms stop grace ends inside BC's OData operation limit (R1296). While the test itself takes more than half the cap, a mutant that runs it past ${bcCapMs} ms is timeout-unconfirmed (an error, not a kill: R516's 2x rule). Said once per test in each batch.`,
       });
     }
     return { ms: bcCapMs, source };

@@ -19172,7 +19172,13 @@ describe("R198: grouped covering runs", () => {
   // R1296 (PR-593): on a BC server no call may outlive BC's OData operation limit (480 s, minus a 30 s margin).
   test("R1296: a request ceiling, budget floor or baseline timeout that keeps a call open past the limit is refused by name, before any deploy; at the limit it runs", async () => {
     const refused = async (o: { ceiling?: number; floor?: number; baseline?: number }) => {
-      const backend = withoutGroup();
+      let statusCalls = 0;
+      const backend = new (class extends StubBackend {
+        override async status(): Promise<BackendStatus> {
+          statusCalls += 1;
+          return super.status();
+        }
+      })(CAPS_NST, script, ["IsOverBudget"]);
       const dirs = await makeProject(FIVE_TESTS_AL);
       const store = new ResultsStore(":memory:");
       const err = await runSession({
@@ -19188,7 +19194,10 @@ describe("R198: grouped covering runs", () => {
         (e: unknown) => e,
       );
       store.close();
-      if (err !== undefined) expect(backend.deploys).toEqual([]); // before any deploy
+      if (err !== undefined) {
+        expect(statusCalls).toBe(0); // before any BC call, status() included
+        expect(backend.deploys).toEqual([]);
+      }
       return err === undefined ? "ran" : String(err);
     };
     // 420 s + the 30 s stop grace = 450 s: exactly the limit, runs. One ms more is refused, naming the setting.
@@ -19256,10 +19265,13 @@ describe("R198: grouped covering runs", () => {
     expect(over.capped[0]?.type === "warning" ? over.capped[0].message : "").toContain(
       "budget 600000 ms (from 300000 ms) is capped at 420000 ms",
     );
-    // 2 x 200 s = 400 s: under the cap, sent as is, nothing said.
+    // 2 x 200 s = 400 s: under the cap, sent as is, nothing said. 2 x 210 s = 420 s: exactly the cap, the same.
     const under = await run(200_000);
     expect(new Set(under.sent)).toEqual(new Set([400_000]));
     expect(under.capped).toHaveLength(0);
+    const at = await run(210_000);
+    expect(new Set(at.sent)).toEqual(new Set([420_000]));
+    expect(at.capped).toHaveLength(0);
     // A local runner never hits BC: the same 300 s baseline is never cut to 420 s, and nothing is said.
     const local = await run(300_000, { ...CAPS_NST, kind: "al-runner-v3", authoritative: false });
     expect(local.sent.length).toBeGreaterThan(5);
@@ -21786,6 +21798,7 @@ describe("C02-04b: runNamedMutants", () => {
     for (const over of [
       { groupRuns: { requestCeilingMs: 420_001 } },
       { mutantTimeoutMs: 420_001 },
+      { baselineTimeoutMs: 420_001 }, // review: unmutated reruns and R516's confirms are sent with it
     ]) {
       const fx = await installedFixture();
       const err = await runNamedMutants({ ...fx.cfg, ...over }).catch((e: unknown) => e);
