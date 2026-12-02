@@ -1224,6 +1224,12 @@
         "onsetSeq": {
           "type": "number"
         },
+        "droppedSuspended": {
+          "type": "number"
+        },
+        "droppedSleepUnknown": {
+          "type": "number"
+        },
         "seq": {
           "type": "number"
         }
@@ -1269,6 +1275,15 @@
             "number",
             "null"
           ]
+        },
+        "reason": {
+          "const": "sleep"
+        },
+        "droppedSuspended": {
+          "type": "number"
+        },
+        "droppedSleepUnknown": {
+          "type": "number"
         },
         "seq": {
           "type": "number"
@@ -3637,6 +3652,12 @@
               "type": "number"
             },
             "afterSeq": {
+              "type": "number"
+            },
+            "droppedSuspended": {
+              "type": "number"
+            },
+            "droppedSleepUnknown": {
               "type": "number"
             }
           }

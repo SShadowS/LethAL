@@ -3,6 +3,7 @@
 // Every such row is stamped with a monotonic time. After every 50th row, the median ratio of the rows of the last
 // 60 minutes is checked (a FIRST CUT). By default the monitor only SHADOWS: it records that it would have stopped.
 import { readFileSync } from "node:fs";
+import type { SleepVerdict } from "./sleep-log";
 import type { ResultsStore } from "./store";
 
 export const TIER_SLOWDOWN_WINDOW_MS = 3_600_000;
@@ -11,6 +12,11 @@ export const TIER_SLOWDOWN_MIN_ROWS = 50;
 export const TIER_SLOWDOWN_STOP = 2.5;
 export const TIER_SLOWDOWN_MAX_PSI = 20;
 export const TIER_SLOWDOWN_MIN_REF_MS = 50;
+/**
+ * PR-589 (R1293): the slack around a reading's wall-clock window for the suspend log: BC's own duration sits inside
+ * the RunMutant round trip, so the window is widened by this much before it is judged.
+ */
+export const TIER_SLOWDOWN_WALL_MARGIN_MS = 5_000;
 
 /** The note a degraded window carries when the slowdown stop opened it (a renew window's begins `lease-renew-unanswered:`). */
 export const TIER_SLOWDOWN_REASON_PREFIX = "tier-slowdown-stop:";
@@ -28,6 +34,10 @@ export interface TierSlowdownReading {
   readonly rows: number;
   readonly spanMs: number;
   readonly psi: number;
+  /** PR-589 (R1293): readings left out because the suspend log marks their window suspended (present when > 0). */
+  readonly droppedSuspended?: number;
+  /** PR-589 (R1293): readings left out because the suspend log cannot vouch for their window (present when > 0). */
+  readonly droppedSleepUnknown?: number;
 }
 
 /** A trigger: the figures at the check, and the window that starts at the onset row. */
@@ -48,6 +58,8 @@ export interface TierSlowdownWouldStop {
   readonly load1: number | null;
   readonly onsetMutantId: number;
   readonly onsetSeq: number;
+  readonly droppedSuspended?: number;
+  readonly droppedSleepUnknown?: number;
 }
 
 export function medianOf(xs: readonly number[]): number {
@@ -143,6 +155,15 @@ export interface TierSlowdownDeps {
    * except the PSI (at or over the guard, or unreadable). It changes nothing; a later check can still trigger.
    */
   readonly onGuarded: (g: TierSlowdownGuarded) => void;
+  /**
+   * PR-589 (R1293): the server1 suspend log's verdict on a WALL-clock window (`readSleepVerdict`), `undefined` when the
+   * host has no log. Rows are stamped with the monotonic clock, which stops in a suspend, but a row's own duration is
+   * BC's wall clock, which does not: a reading that spans a suspend is inflated. A throw reads as `unknown`. Absent:
+   * no log (as before PR-589).
+   */
+  readonly sleep?: (startWallMs: number, endWallMs: number) => SleepVerdict | undefined;
+  /** PR-589: the wall clock (ms) for the suspend log. Absent: `Date.now`. */
+  readonly wallNow?: () => number;
 }
 
 /** r5 amendment 1: the figures of a hot window the PSI guard suppressed. */
@@ -154,12 +175,24 @@ export interface TierSlowdownGuarded {
   /** `null` when `/proc/pressure/cpu` was unreadable. */
   readonly psi: number | null;
   readonly load1: number | null;
+  /**
+   * PR-589 (R1293): `sleep` when the suspend log could not vouch for the window's span (a suspend or a writer gap
+   * between its readings), so nothing stopped. Absent: the PSI guard (r5 amendment 1).
+   */
+  readonly reason?: "sleep";
+  readonly droppedSuspended?: number;
+  readonly droppedSleepUnknown?: number;
 }
+
+/** PR-589 (R1293): what the suspend log says about a wall-clock window: `none` when this host has no log. */
+type SleepJudgement = "clean" | "suspended" | "unknown" | "none";
 
 interface FedRow {
   readonly t: number;
   readonly ratio: number;
   readonly mark: TierSlowdownWindow;
+  /** PR-589: the wall-clock start of the reading's own window (for the span judged at a trigger). */
+  readonly wallStart: number;
 }
 
 export class TierSlowdownMonitor {
@@ -180,6 +213,14 @@ export class TierSlowdownMonitor {
   firstShadowError: string | undefined;
   /** r5 amendment 1: checks where a full hot window was suppressed by the PSI guard (all of them; one event only). */
   guardedChecks = 0;
+  /** PR-589 (R1293): readings left out because the suspend log marks their window suspended. */
+  skippedSuspended = 0;
+  /** PR-589 (R1293): readings left out because the suspend log cannot vouch for their window (or could not be read). */
+  skippedSleepUnknown = 0;
+  /** PR-589 (R1293): checks where a full hot window was not stopped because the log could not vouch for its span. */
+  sleepGuardedChecks = 0;
+  /** PR-589: whether any judgement had a log to read (`false`: no suspend log on this host). */
+  sleepLogSeen = false;
 
   noteShadowError(e: unknown): void {
     this.shadowErrors += 1;
@@ -231,12 +272,27 @@ export class TierSlowdownMonitor {
       this.skippedUnderMin += 1;
       return;
     }
+    // PR-589 (R1293): BC's own duration is wall clock and keeps counting through a server1 suspend, so a reading whose
+    // window the suspend log marks suspended, or cannot vouch for, never enters the window: it is counted and dropped.
+    // With no log on this host (`none`) it is kept, as before.
+    const wallEnd = (this.d.wallNow ?? Date.now)();
+    const wallStart = wallEnd - row.ownMs - TIER_SLOWDOWN_WALL_MARGIN_MS;
+    const sleep = this.#judge(wallStart, wallEnd);
+    if (sleep === "suspended") {
+      this.skippedSuspended += 1;
+      return;
+    }
+    if (sleep === "unknown") {
+      this.skippedSleepUnknown += 1;
+      return;
+    }
     this.fed += 1;
     if (this.#trigger !== undefined) return; // once per session: later rows are only counted
     const t = this.d.now();
     this.#firstT ??= t;
     this.#rows.push({
       t,
+      wallStart,
       ratio: row.ownMs / ref,
       mark: {
         afterMutantId: mutantRowId - 1,
@@ -263,8 +319,27 @@ export class TierSlowdownMonitor {
     if (this.highestMedian === undefined || median > this.highestMedian)
       this.highestMedian = median;
     if (now - firstT < TIER_SLOWDOWN_WINDOW_MS) return; // the window is not full
+    // The minimum counts VALID readings only: a dropped reading never entered `w` (PR-589).
     if (w.length < TIER_SLOWDOWN_MIN_ROWS) return;
     if (median < TIER_SLOWDOWN_STOP) return;
+    // PR-589 (R1293): never stop (or would-stop) on a window the suspend log cannot vouch for: a suspend, or a writer
+    // gap, between its readings. Said once per session, like the PSI guard; a later check can still trigger.
+    const span = this.#judge(first.wallStart, (this.d.wallNow ?? Date.now)());
+    if (span === "suspended" || span === "unknown") {
+      this.sleepGuardedChecks += 1;
+      if (this.sleepGuardedChecks === 1)
+        this.d.onGuarded({
+          atMs: now - firstT,
+          median,
+          rows: w.length,
+          spanMs: now - first.t,
+          psi,
+          load1: this.d.load1(),
+          reason: "sleep",
+          ...this.#droppedCounts(),
+        });
+      return;
+    }
     if (psi === null || psi >= TIER_SLOWDOWN_MAX_PSI) {
       // An unreadable PSI never triggers. r5 amendment 1: a hot window the guard suppressed is said, once per session,
       // so a quiet shadow can be told from a guarded one. Nothing else changes; a later check can still trigger.
@@ -288,9 +363,34 @@ export class TierSlowdownMonitor {
       psi,
       atMs: now - firstT,
       load1: this.d.load1(),
+      ...this.#droppedCounts(),
     };
     this.#rows = [];
     this.d.onTrigger(this.#trigger);
+  }
+
+  /** PR-589: the suspend log on a wall-clock window; a throw (unreadable or malformed log) reads as `unknown`. */
+  #judge(startWallMs: number, endWallMs: number): SleepJudgement {
+    const read = this.d.sleep;
+    if (read === undefined) return "none";
+    let v: SleepVerdict | undefined;
+    try {
+      v = read(startWallMs, endWallMs);
+    } catch {
+      this.sleepLogSeen = true;
+      return "unknown";
+    }
+    if (v === undefined) return "none";
+    this.sleepLogSeen = true;
+    return v.verdict;
+  }
+
+  /** PR-589: the dropped-reading counts, each only when non-zero (older events and reports carry none). */
+  #droppedCounts(): { droppedSuspended?: number; droppedSleepUnknown?: number } {
+    return {
+      ...(this.skippedSuspended > 0 ? { droppedSuspended: this.skippedSuspended } : {}),
+      ...(this.skippedSleepUnknown > 0 ? { droppedSleepUnknown: this.skippedSleepUnknown } : {}),
+    };
   }
 
   /** The session-end console line (not an event: no warning set moves). */
@@ -305,7 +405,14 @@ export class TierSlowdownMonitor {
       this.shadowErrors === 0
         ? ""
         : `; ${this.shadowErrors} monitor error(s) caught in shadow mode (first: ${this.firstShadowError ?? "?"})`;
-    return `[lethal] tier-slowdown monitor: mode ${this.d.stopMode ? "stop" : "shadow"}; fed ${this.fed} passing rows, skipped ${skipped} (no reference ${this.skippedNoReference}, under ${TIER_SLOWDOWN_MIN_REF_MS} ms ${this.skippedUnderMin}); ${this.checks} check(s), highest window median ${high}, PSI unreadable ${this.psiUnreadable} time(s), baseline PSI ${base}; ${this.guardedChecks} hot window(s) guarded out by PSI; ${this.#trigger === undefined ? "not triggered" : "TRIGGERED"}${errors}`;
+    return `[lethal] tier-slowdown monitor: mode ${this.d.stopMode ? "stop" : "shadow"}; fed ${this.fed} passing rows, skipped ${skipped} (no reference ${this.skippedNoReference}, under ${TIER_SLOWDOWN_MIN_REF_MS} ms ${this.skippedUnderMin}); ${this.checks} check(s), highest window median ${high}, PSI unreadable ${this.psiUnreadable} time(s), baseline PSI ${base}; ${this.guardedChecks} hot window(s) guarded out by PSI; ${this.#sleepPart()}${this.#trigger === undefined ? "not triggered" : "TRIGGERED"}${errors}`;
+  }
+
+  /** PR-589: the arming line's suspend-log part (none when no judge is wired, so older lines are unchanged). */
+  #sleepPart(): string {
+    if (this.d.sleep === undefined) return "";
+    if (!this.sleepLogSeen) return "suspend log: none on this host; ";
+    return `suspend log: ${this.skippedSuspended} reading(s) in a suspend and ${this.skippedSleepUnknown} the log could not vouch for left out, ${this.sleepGuardedChecks} hot window(s) guarded out by it; `;
   }
 }
 

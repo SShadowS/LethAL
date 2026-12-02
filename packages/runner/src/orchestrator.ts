@@ -413,7 +413,12 @@ import {
 import type { SessionKind } from "./session-kind";
 import { SessionSafety, SessionUnsafeError } from "./session-safety";
 import { runShapedRecheck } from "./shaped-recheck";
-import { readSleepVerdict, suspendLogWarning } from "./sleep-log";
+import {
+  type SleepVerdict,
+  cachedSleepJudge,
+  readSleepVerdict,
+  suspendLogWarning,
+} from "./sleep-log";
 import {
   StaleDependencyMemberError,
   StaleTargetMemberError,
@@ -2199,6 +2204,10 @@ export interface SessionConfig {
   readonly tierSlowdownHost?: {
     readonly psi?: () => number | null;
     readonly load1?: () => number | null;
+    /** PR-589 (R1293): the suspend log's verdict on a wall-clock window (default: `cachedSleepJudge()`). */
+    readonly sleep?: (startWallMs: number, endWallMs: number) => SleepVerdict | undefined;
+    /** PR-589: the wall clock for the suspend log (default `Date.now`). */
+    readonly wallNow?: () => number;
   };
   /** Machine-local durable-quarantine base directory (spec §9). Defaults to
    *  `~/.lethal/quarantine` via `defaultQuarantineDir()` when omitted; tests inject a scratch dir
@@ -6557,6 +6566,10 @@ export function onTierSlowdownShadow(
     load1: stop.load1,
     onsetMutantId: stop.afterMutantId + 1,
     onsetSeq: stop.afterSeq + 1,
+    ...(stop.droppedSuspended !== undefined ? { droppedSuspended: stop.droppedSuspended } : {}),
+    ...(stop.droppedSleepUnknown !== undefined
+      ? { droppedSleepUnknown: stop.droppedSleepUnknown }
+      : {}),
   });
   line(tierSlowdownWouldStopLine(stop));
 }
@@ -6621,6 +6634,8 @@ function slowdownFields(b: TimeBudget): {
     readonly psi: number;
     readonly afterMutantId: number;
     readonly afterSeq: number;
+    readonly droppedSuspended?: number;
+    readonly droppedSleepUnknown?: number;
   };
 } {
   const s = b.slowdown;
@@ -6634,6 +6649,11 @@ function slowdownFields(b: TimeBudget): {
           psi: s.psi,
           afterMutantId: s.afterMutantId,
           afterSeq: s.afterSeq,
+          // PR-589 (R1293): the readings the suspend log left out before the stop.
+          ...(s.droppedSuspended !== undefined ? { droppedSuspended: s.droppedSuspended } : {}),
+          ...(s.droppedSleepUnknown !== undefined
+            ? { droppedSleepUnknown: s.droppedSleepUnknown }
+            : {}),
         },
       };
 }
@@ -9660,6 +9680,9 @@ async function runSessionBody(
         },
         // r5 amendment 1: in BOTH modes, the first hot window the PSI guard suppressed; it changes nothing.
         onGuarded: (g) => emit({ type: "tier-slowdown-guarded", ...g }),
+        // PR-589 (R1293): the server1 suspend log, read at most every 10 s; a test may inject its own.
+        sleep: cfg.tierSlowdownHost?.sleep ?? cachedSleepJudge(),
+        ...(cfg.tierSlowdownHost?.wallNow !== undefined ? { wallNow: cfg.tierSlowdownHost.wallNow } : {}),
       })
     : undefined;
   emit({ type: "phase-entered", phase: "generate" });

@@ -2177,6 +2177,12 @@
             },
             "afterSeq": {
               "type": "number"
+            },
+            "droppedSuspended": {
+              "type": "number"
+            },
+            "droppedSleepUnknown": {
+              "type": "number"
             }
           }
         },
@@ -2268,6 +2274,12 @@
           "type": "number"
         },
         "onsetSeq": {
+          "type": "number"
+        },
+        "droppedSuspended": {
+          "type": "number"
+        },
+        "droppedSleepUnknown": {
           "type": "number"
         }
       }

@@ -399,6 +399,9 @@ export type RunEventInput =
       /** The onset row's mutant row id and its `mutant-scored` seq (the window would start at them). */
       readonly onsetMutantId: number;
       readonly onsetSeq: number;
+      /** PR-589 (R1293): readings left out by the suspend log so far (suspended / unvouched), each when > 0. */
+      readonly droppedSuspended?: number;
+      readonly droppedSleepUnknown?: number;
     }
   | {
       /**
@@ -415,6 +418,10 @@ export type RunEventInput =
       readonly spanMs: number;
       readonly psi: number | null;
       readonly load1: number | null;
+      /** PR-589 (R1293): `sleep` when the suspend log could not vouch for the window's span; absent: the PSI guard. */
+      readonly reason?: "sleep";
+      readonly droppedSuspended?: number;
+      readonly droppedSleepUnknown?: number;
     }
   | {
       /**
@@ -931,6 +938,9 @@ export type RunEventInput =
         readonly psi: number;
         readonly afterMutantId: number;
         readonly afterSeq: number;
+        /** PR-589 (R1293): readings the suspend log left out before the stop, each when > 0. */
+        readonly droppedSuspended?: number;
+        readonly droppedSleepUnknown?: number;
       };
       /** PR-277: the stop came after the main pass scored every mutant: nothing left out, the run finished, nothing to resume. */
       readonly afterMainPass?: true;

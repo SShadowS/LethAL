@@ -2639,6 +2639,9 @@ export interface SessionReport {
       readonly psi: number;
       readonly afterMutantId: number;
       readonly afterSeq: number;
+      /** PR-589 (R1293): readings the suspend log left out before the stop (suspended / unvouched), each when > 0. */
+      readonly droppedSuspended?: number;
+      readonly droppedSleepUnknown?: number;
     };
     /**
      * PR-277: the stop came after the main pass had scored every mutant (during the withheld-kill recheck, or just
@@ -2688,6 +2691,9 @@ export interface SessionReport {
     readonly load1: number | null;
     readonly onsetMutantId: number;
     readonly onsetSeq: number;
+    /** PR-589 (R1293): readings the suspend log left out before the trigger (suspended / unvouched), each when > 0. */
+    readonly droppedSuspended?: number;
+    readonly droppedSleepUnknown?: number;
   };
   /**
    * R896: al-runner v3 under `alRunnerV3.isolation: "auto"` only (absent on every other run, and on
