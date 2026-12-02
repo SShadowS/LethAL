@@ -60,6 +60,7 @@
     "r315-dc-compile.test.ts",
     "bench-record.ts",
     "bench-suspend.ts",
+    "bench-suspend.test.ts",
     "build-binary.ts",
     "build-binary.test.ts",
     "build-client-driver.ts",
