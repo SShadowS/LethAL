@@ -164,5 +164,21 @@ export async function readJsonBody(
   }
 }
 
+/**
+ * PR-590: a request that carries its own `signal` is bounded by its caller, never by Bun's hidden default. Measured
+ * on Bun 1.4.4 (2026-12-02): a plain `fetch` whose answer takes 420 s fails at 360 s with "TimeoutError: The operation
+ * timed out.", the same fetch with `timeout: false` answers at 420 s; live on bc2, a 720 s RunMany call at a 900 s
+ * ceiling was cut at 343 s the same way. A request WITHOUT a signal keeps Bun's default as its only bound.
+ */
+export function callerOwnsDeadline(inner: FetchFn): FetchFn {
+  const request = (input: Parameters<FetchFn>[0], init?: Parameters<FetchFn>[1]) =>
+    init?.signal != null
+      ? inner(input, { ...init, timeout: false } as Parameters<FetchFn>[1])
+      : inner(input, init);
+  return Object.assign(request, { preconnect: inner.preconnect });
+}
+
 /** The `fetch` every BC-facing client defaults to. Tests inject their own and never see this. */
-export const bcFetch: FetchFn = withFreshConnectionOnHttps(refuseRedirects(fetch));
+export const bcFetch: FetchFn = withFreshConnectionOnHttps(
+  refuseRedirects(callerOwnsDeadline(fetch)),
+);

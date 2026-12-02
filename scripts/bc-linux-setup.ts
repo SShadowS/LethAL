@@ -122,10 +122,12 @@ export const EXPECTED_KEYS = ["BC_DEV_USER", "BC_DEV_PASSWORD"] as const;
 // PR-478 (R1170): 1.0.0.31 added the client-run op, the self-marked End and the attestation rows (headless
 // unchanged). PR-479 amendment 8 (R1244): the 1.0.0.32 build pages ReadClientAttestation (10 rows a page;
 // headless unchanged), compiled clean (errors 0, warnings 0). No client-run op is ever opened on bc1-bc3
-// (PR-478 pre-commitment, amendment 6).
+// (PR-478 pre-commitment, amendment 6). PR-590 (PR-585 spec §3.1, §5): 1.0.0.34 adds RunMutantManyWithCoverage
+// (per-method coverage with a sentinel), `elapsedMs` on every RunMany answer and a 960 s RunMany run runway
+// (single calls stay at 600 s); compiled clean (no diagnostics). 1.0.0.33 (bc2 only, step 0) dropped elapsedMs.
 export const CONTROL_APP =
-  "/coord/handoff/PR-479/control/pinned/LethAL_LethAL Control_1.0.0.32.app";
-export const CONTROL_SHA256 = "82750155aca7392d60bb829128e7c7d3c473d7ab676b195f916d552e0cba23c8";
+  "/coord/handoff/PR-590/control/pinned/LethAL_LethAL Control_1.0.0.34.app";
+export const CONTROL_SHA256 = "72ae681bd74b0f924ee1b9bbf8a97f8a39f58c5aabaa8d327e5132d60a5ec1c2";
 /**
  * PR-462: servers kept on another build. bc4 stays on PR-309's 1.0.0.29 (R1138) while lethal-bugs'
  * DOTests pinned series (PR-427) runs there: it records "LethAL Control: 1.0.0.29" as a pin. Remove

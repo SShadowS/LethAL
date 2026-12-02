@@ -2743,6 +2743,10 @@ describe('coverageMode "fenced" (R58)', () => {
     calls: Array<{ url: string; body: Record<string, unknown> }>,
     coverageRows: unknown,
     idRangesOverride?: Record<string, unknown>,
+    transportFactory: ReturnType<typeof fencedRunMutantFactory> = fencedRunMutantFactory(
+      calls,
+      coverageRows,
+    ),
   ): Promise<{ backend: BcDevMcpBackend; cleanup: () => Promise<void> }> {
     const outputDir = scratch("lethal-fenced-test-");
     await writeDeployInputs(outputDir);
@@ -2778,7 +2782,7 @@ describe('coverageMode "fenced" (R58)', () => {
         throw new Error("bc-dev-mcp must not be contacted in fenced mode");
       },
       makeDeployment(outputDir, { Codeunits: [{ Id: 79100, Name: "Ours" }] }),
-      fencedRunMutantFactory(calls, coverageRows),
+      transportFactory,
     );
     await backend.deploy(outputDir);
     backend.setLease(FAKE_LEASE);
@@ -3144,6 +3148,233 @@ describe('coverageMode "fenced" (R58)', () => {
         { objectType: "Codeunit", objectId: 79100, procedure: "Alpha" },
         { objectType: "Codeunit", objectId: 79100 },
       ]);
+    } finally {
+      await cleanup();
+    }
+  });
+
+  /** PR-590: every `runMany` request a `replayFactory` transport received, in order. */
+  const replayRequests: Parameters<RunMutantTransport["runMany"]>[0][] = [];
+  /**
+   * PR-590: a transport whose RunMutantManyWithCoverage answers ONE method with `rows`, sentinel hit, and whose plain
+   * RunMutant answers a pass on 2026-11-19 (the baseline call `replayReady` makes). `entryOver` changes only the
+   * method entry, which stays otherwise complete, so a refusal is the one the test names (review S3).
+   */
+  function replayFactory(
+    calls: Array<{ url: string; body: Record<string, unknown> }>,
+    rows: unknown,
+    entryOver: Record<string, unknown> = {},
+    callOver: Record<string, unknown> = {},
+  ) {
+    const fetchFn = (async (url: unknown, init?: RequestInit) => {
+      const b = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      calls.push({ url: String(url), body: b });
+      const method = "PostingUpdatesTotal";
+      if (/LethALControl_RunMutant\?/.test(String(url))) {
+        const single = {
+          status: "ran",
+          testRunsBefore: 0,
+          sessionId: 2036,
+          workDate: "2026-11-19",
+          targetAppId: b.targetAppId,
+          artifactId: b.artifactId,
+          attemptId: b.attemptId,
+          mutantId: b.mutantId,
+          codeunitId: b.testCodeunitId,
+          method: b.testMethod,
+          codeunitResults: JSON.stringify({ testResults: [{ method: b.testMethod, result: 2 }] }),
+          observedActive: false,
+        };
+        return new Response(JSON.stringify({ value: JSON.stringify(single) }), { status: 200 });
+      }
+      const inner = {
+        status: "ran",
+        targetAppId: b.targetAppId,
+        artifactId: b.artifactId,
+        attemptId: b.attemptId,
+        mutantId: b.mutantId,
+        observedAny: false,
+        identityMismatch: false,
+        testRunsBefore: 0,
+        sessionId: 2037,
+        endedBy: "complete",
+        ranCount: 1,
+        elapsedMs: 50,
+        methods: [
+          {
+            index: 1,
+            codeunitId: 79100,
+            method,
+            lineNo: 20000,
+            sessionId: 2037,
+            workDate: "2026-11-19",
+            codeunitResults: JSON.stringify({ testResults: [{ method, result: 2 }] }),
+            durationMs: 40,
+            observedActive: false,
+            coverage: rows,
+            coverageSentinel: true,
+            ...entryOver,
+          },
+        ],
+        ...callOver,
+      };
+      return new Response(JSON.stringify({ value: JSON.stringify(inner) }), { status: 200 });
+    }) as typeof fetch;
+    // The request the backend hands the transport, so a test can read what the wire cannot (stopHungSessions).
+    class SpyMany extends RunMutantTransport {
+      override async runMany(req: Parameters<RunMutantTransport["runMany"]>[0]) {
+        replayRequests.push(req);
+        return super.runMany(req);
+      }
+    }
+    return (targetAppId: string, artifactId: string, controlState: ControlState) =>
+      new SpyMany(
+        { baseUrl: "http://bc:7048/BC", company: "CRONUS", username: "u", password: "p" },
+        targetAppId,
+        artifactId,
+        fetchFn,
+        { controlState },
+      );
+  }
+
+  const ROWS_578 = [
+    { objectType: 5, objectId: 79100, lineNo: 5, hits: 2 },
+    { objectType: 5, objectId: 79100, lineNo: 3, hits: 1 },
+    { objectType: 5, objectId: 79100, lineNo: 3, hits: 4 },
+    { objectType: 5, objectId: 79100, lineNo: 0, hits: 1 },
+    { objectType: 5, objectId: 1, hits: 9, lineNo: 40 },
+    { objectType: 1, objectId: 18, hits: 4, lineNo: 100 },
+  ];
+
+  /** PR-590: control 1.0.0.34, the batch's baseline date set by one baseline call, then out of the bracket. */
+  async function replayReady(backend: BcDevMcpBackend): Promise<void> {
+    spyOn(backend, "controlVersion").mockResolvedValue("1.0.0.34");
+    await backend.run(ref, { coverage: "none", timeoutMs: 1000 });
+    backend.baselinePhase(false);
+  }
+  const replayOpts = {
+    methods: [{ ref, budgetMs: 1000 }],
+    requestCeilingMs: 9000,
+    stopGraceMs: 500,
+  };
+
+  test("PR-590: replayLineEvidence gives the cold path's own lineEvidence for the same rows; none declared is {}", async () => {
+    const calls: Array<{ url: string; body: Record<string, unknown> }> = [];
+    const { backend, cleanup } = await fencedBackend(calls, ROWS_578);
+    try {
+      const cold = await backend.run(ref, { coverage: "fenced", timeoutMs: 1000 });
+      expect(backend.replayLineEvidence(ROWS_578)).toEqual(cold.coverage?.lineEvidence ?? {});
+      expect(backend.replayLineEvidence(ROWS_578)).toEqual({ "codeunit:79100": [3, 5] });
+      // An empty record IS evidence for a warm test: it executed none of the artifact.
+      expect(
+        backend.replayLineEvidence([{ objectType: 5, objectId: 1, lineNo: 4, hits: 1 }]),
+      ).toEqual({});
+    } finally {
+      await cleanup();
+    }
+  });
+
+  test("PR-590: replayCall sends the coverage action unmutated, filtered, stop on, and returns line evidence", async () => {
+    const calls: Array<{ url: string; body: Record<string, unknown> }> = [];
+    const { backend, cleanup } = await fencedBackend(
+      calls,
+      [],
+      undefined,
+      replayFactory(calls, ROWS_578),
+    );
+    try {
+      await replayReady(backend);
+      const a = await backend.replayCall({
+        methods: [{ ref, budgetMs: 1000 }],
+        requestCeilingMs: 900_000,
+        stopGraceMs: 30_000,
+      });
+      expect(calls.map((c) => /LethALControl_(\w+)/.exec(c.url)?.[1])).toEqual([
+        "RunMutant",
+        "RunMutantManyWithCoverage",
+      ]);
+      expect(calls[1]?.body.mutantId).toBe("");
+      expect(calls[1]?.body.coverageObjectIdFilter).toBe("79000..79199");
+      // R658: an unmutated replay always gets the hung-session stop
+      expect(replayRequests.at(-1)?.stopHungSessions).toBe(true);
+      expect(a).toEqual({
+        kind: "verdicts",
+        endedBy: "complete",
+        testRunsBefore: 0,
+        tests: [
+          {
+            key: "79100.PostingUpdatesTotal",
+            outcome: "pass",
+            sessionId: 2037,
+            lineEvidence: { "codeunit:79100": [3, 5] },
+          },
+        ],
+      });
+    } finally {
+      await cleanup();
+    }
+  });
+
+  test("PR-590: replayCall refuses a control below 1.0.0.34 by name, before any call", async () => {
+    const calls: Array<{ url: string; body: Record<string, unknown> }> = [];
+    const { backend, cleanup } = await fencedBackend(
+      calls,
+      [],
+      undefined,
+      replayFactory(calls, ROWS_578),
+    );
+    try {
+      // 1.0.0.33 has the action but drops elapsedMs: refused too
+      spyOn(backend, "controlVersion").mockResolvedValue("1.0.0.33");
+      backend.baselinePhase(false);
+      await expect(
+        backend.replayCall({
+          methods: [{ ref, budgetMs: 1000 }],
+          requestCeilingMs: 9000,
+          stopGraceMs: 500,
+        }),
+      ).rejects.toThrow("bc-reach-prune-control-too-old");
+      expect(calls).toEqual([]);
+    } finally {
+      await cleanup();
+    }
+  });
+
+  for (const [name, entryOver, needle] of [
+    ["a failed sentinel", { coverageSentinel: false }, "coverage-sentinel-missing"],
+    ["no coverage block", { coverage: undefined }, "`coverage` is absent"],
+    ["a moved start WorkDate", { workDate: "2026-11-20" }, "workdate-changed"],
+  ] as const) {
+    test(`PR-590: replayCall gives no evidence, with its cause, for ${name}`, async () => {
+      const calls: Array<{ url: string; body: Record<string, unknown> }> = [];
+      const bad = replayFactory(calls, ROWS_578, entryOver);
+      const { backend, cleanup } = await fencedBackend(calls, [], undefined, bad);
+      try {
+        await replayReady(backend);
+        const a = await backend.replayCall(replayOpts);
+        expect(a.kind).toBe("call");
+        expect(a.why).toContain(needle);
+      } finally {
+        await cleanup();
+      }
+    });
+  }
+
+  test("PR-590: replayCall refuses a pending mutant and the baseline bracket", async () => {
+    const calls: Array<{ url: string; body: Record<string, unknown> }> = [];
+    const { backend, cleanup } = await fencedBackend(
+      calls,
+      [],
+      undefined,
+      replayFactory(calls, ROWS_578),
+    );
+    try {
+      spyOn(backend, "controlVersion").mockResolvedValue("1.0.0.34");
+      // fencedBackend leaves the baseline bracket open
+      await expect(backend.replayCall(replayOpts)).rejects.toThrow("inside the baseline bracket");
+      await replayReady(backend);
+      await backend.activate("M0001");
+      await expect(backend.replayCall(replayOpts)).rejects.toThrow("activate(null) first");
     } finally {
       await cleanup();
     }
@@ -4191,6 +4422,22 @@ describe("fenced coverage: #if-wrapped objects are refused by name (R298)", () =
       expect(await backend.coverageRefusals()).toEqual(new Map());
       const said = warn.mock.calls.map((c) => String(c[0]));
       expect(said.filter((s) => s.includes("coverage refused"))).toHaveLength(0);
+    } finally {
+      warn.mockRestore();
+      await cleanup();
+    }
+  });
+
+  // PR-590: the warm replay's line evidence drops a refused object's rows, as the cold map does (R298).
+  test("PR-590: replayLineEvidence drops a refused (#if-wrapped) object's rows and keeps a plain one's", async () => {
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    const { backend, cleanup } = await deployed([]);
+    try {
+      const rows = [
+        { objectType: 5, objectId: 50103, lineNo: 6, hits: 1 },
+        { objectType: 5, objectId: 50107, lineNo: 6, hits: 1 },
+      ];
+      expect(backend.replayLineEvidence(rows)).toEqual({ "codeunit:50107": [6] });
     } finally {
       warn.mockRestore();
       await cleanup();

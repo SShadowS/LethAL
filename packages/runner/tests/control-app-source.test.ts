@@ -189,7 +189,8 @@ describe("the session-freshness predicate (R206 §2.1)", () => {
     // R236b: RunMutant is now a thin wrapper (see the GetOpAnswer describe block below); the
     // single-method logic this pin is about, including this read, lives in RunMutantCore.
     const api = read("ControlApi.Codeunit.al");
-    for (const action of ["RunMutantCore", "RunMutantMany"]) {
+    // PR-590: RunMutantMany and RunMutantManyWithCoverage are thin wrappers of RunMutantManyCore.
+    for (const action of ["RunMutantCore", "RunMutantManyCore"]) {
       const body = procedureBody(api, action);
       const readAt = body.indexOf("TestRunsBefore := State.TestMethodRunsSoFar();");
       const claimAt = body.indexOf("State.TryBeginRun(");
@@ -220,9 +221,114 @@ describe("the session-freshness predicate (R206 §2.1)", () => {
   });
 });
 
+describe("per-method coverage in RunMany (PR-590, PR-585 spec §5)", () => {
+  const many = (): string => read("RunMany.Codeunit.al");
+  const api = (): string => read("ControlApi.Codeunit.al");
+
+  test("both actions are wrappers of one core; only the coverage one turns coverage on", () => {
+    const plain = procedureBody(api(), "RunMutantMany");
+    const cov = procedureBody(api(), "RunMutantManyWithCoverage");
+    expect(plain).toContain("OpSeq, false, '');");
+    expect(cov).toContain("OpSeq, true, CoverageObjectIdFilter);");
+    // the empty-filter refusal comes BEFORE the core, so it can never strand a claimed marker
+    expect(at(cov, "if DelChr(CoverageObjectIdFilter, '=', ' ') = '' then")).toBeLessThan(
+      at(cov, "RunMutantManyCore("),
+    );
+    const core = procedureBody(api(), "RunMutantManyCore");
+    expect(at(core, "Runner.SetCoverage(CoverageObjectIdFilter);")).toBeGreaterThan(
+      at(core, "Runner.SetRequest("),
+    );
+    expect(at(core, "Runner.SetCoverage(CoverageObjectIdFilter);")).toBeLessThan(
+      at(core, "if Runner.Run() then"),
+    );
+    expect(procedureBody(many(), "SetRequest")).toContain("CollectCoverage := false;");
+    expect(procedureBody(many(), "SetCoverage")).not.toContain("Error(");
+  });
+
+  test("each method: Start, then the sentinel, then the run; Stop only after ProgressBetween", () => {
+    const body = procedureBody(many(), "RunAll");
+    const start = at(body, "CodeCoverageMgt.StartApplicationCoverage();");
+    const touch = at(body, "Sentinel.Touch();");
+    const run = at(body, "Mgt.RunTests(RunLine, ALTestSuite);");
+    const progress = at(body, "State.ProgressBetween(FenceAttemptId, FenceOpSeq, Index);");
+    const stop = at(body, "CodeCoverageMgt.StopApplicationCoverage();");
+    const rows = at(body, "AddMethodCoverage(One);");
+    expect(start).toBeLessThan(touch);
+    expect(touch).toBeLessThan(run);
+    expect(progress).toBeLessThan(stop);
+    expect(stop).toBeLessThan(rows);
+    // review M1: the sentinel is touched again at the window's END, after the run and before Stop
+    const second = body.indexOf("Sentinel.Touch();", touch + 1);
+    expect(second).toBeGreaterThan(progress);
+    expect(second).toBeLessThan(stop);
+  });
+
+  test("review S1: the core stops coverage after phase 3 on every path, before any answer", () => {
+    const core = procedureBody(read("ControlApi.Codeunit.al"), "RunMutantManyCore");
+    const finish = at(core, "State.TryFinishRun(");
+    const STOP = "CodeCoverageMgt.StopApplicationCoverage();";
+    const stop = core.indexOf(STOP, finish);
+    expect(stop).toBeGreaterThan(finish);
+    expect(stop).toBeLessThan(at(core, "if not Verified then"));
+    // delta MINOR: and once more before phase 1 claims, for a pooled session an earlier raise left recording
+    expect(at(core, STOP)).toBeLessThan(at(core, "State.TryBeginRun("));
+  });
+
+  test("each method's table is cleared, and running coverage refused, before its Start", () => {
+    const body = procedureBody(many(), "RunAll");
+    const running = at(body, "if CodeCoverageMgt.Running() then");
+    const clear = at(body, "CodeCoverageMgt.Clear();");
+    const start = at(body, "CodeCoverageMgt.StartApplicationCoverage();");
+    expect(running).toBeLessThan(clear);
+    expect(clear).toBeLessThan(start);
+  });
+
+  test("review M1: the sentinel counts only when every code line reads exactly 2", () => {
+    const body = procedureBody(many(), "AddMethodCoverage");
+    // delta NIT: the sentinel is judged BEFORE the hits > 0 filter, so a 0-hit code line counts as bad
+    expect(at(body, '(CodeCoverage."Object ID" = SentinelId) then begin')).toBeLessThan(
+      at(body, 'if CodeCoverage."No. of Hits" > 0 then begin'),
+    );
+    // ...and nothing on the loop body's first statement, the sentinel test itself, filters on hits
+    const [first] = statementsAfter(body, "Scanned += 1;", 1);
+    expect(first).toBe(
+      'if (CodeCoverage."Object Type" = CodeCoverage."Object Type"::Codeunit) and (CodeCoverage."Object ID" = SentinelId) then begin',
+    );
+    expect(body).toContain(
+      'if CodeCoverage."Line Type" = CodeCoverage."Line Type"::Code then begin',
+    );
+    expect(body).toContain('if CodeCoverage."No. of Hits" = 2 then begin');
+    expect(body).toContain("SentinelBad := true;");
+    expect(body).toContain("if not SentinelBad then");
+    expect(body).toContain("One.Add('coverageSentinelHits', SentinelMaxHits);");
+  });
+
+  test("the rows read the filter plus the sentinel, and the sentinel is reported, never a row", () => {
+    const body = procedureBody(many(), "AddMethodCoverage");
+    expect(body).toContain(
+      "CodeCoverage.SetFilter(\"Object ID\", StrSubstNo('%1|%2', CoverageObjectIdFilter, SentinelId));",
+    );
+    expect(body).toContain('if CodeCoverage."No. of Hits" > 0 then');
+    expect(body).toContain("SentinelHit := true");
+    expect(body).toContain("One.Add('coverageSentinel', SentinelHit);");
+    expect(body).toContain("One.Add('coverageScannedRows', Scanned);");
+    expect(body).toContain("One.Add('coverageEmittedRows', Emitted);");
+  });
+
+  test("every RunMany answer carries the server's elapsedMs from T0", () => {
+    expect(procedureBody(many(), "RunAll")).toContain(
+      "Out.Add('elapsedMs', DurationMs(CurrentDateTime - T0));",
+    );
+    // ...and the answer builder carries it through: 1.0.0.33 dropped it here (step 0, bc2)
+    const build = procedureBody(api(), "BuildManyStatus");
+    expect(build).toContain("Group.Get('elapsedMs', Tok);");
+    expect(build).toContain("Obj.Add('elapsedMs', Tok);");
+  });
+});
+
 describe("suite-unresolved (R206 §4 item 1)", () => {
   test("is answered AFTER phase 3 tombstones the op, so a refused request never strands it", () => {
-    const body = procedureBody(read("ControlApi.Codeunit.al"), "RunMutantMany");
+    const body = procedureBody(read("ControlApi.Codeunit.al"), "RunMutantManyCore");
     const finishAt = body.indexOf("State.TryFinishRun(");
     const unresolvedAt = body.indexOf("BuildManyStatus('suite-unresolved'");
     expect(finishAt).toBeGreaterThan(0);
@@ -544,15 +650,16 @@ describe("PR-309: the lease renew does not lock during a run", () => {
     expect(body).toContain("RunBoundMs := MaxRunBoundMs();");
     expect(body).toContain("Runway := CurrentDateTime + RunClaimRunwayMs() + RunBoundMs;");
     expect(body).toContain('if Lease."Expires At" < Runway then');
-    expect(procedureBody(src, "MaxRunBoundMs")).toContain("exit(600000);");
-    expect(procedureBody(src, "SingleRunBoundMs")).toContain("exit(MaxRunBoundMs());");
+    // PR-590: the RunMany runway covers a 900 s ceiling + grace; a single call stays at PR-309's 600 s.
+    expect(procedureBody(src, "MaxRunBoundMs")).toContain("exit(960000);");
+    expect(procedureBody(src, "SingleRunBoundMs")).toContain("exit(600000);");
     expect(procedureBody(src, "TryBeginRun")).toContain("ExtendRunClaim(Lease, RunBoundMs);");
   });
 
   test("RunMutantMany passes ceiling + stop grace, a single run passes SingleRunBoundMs()", () => {
     const api = read("ControlApi.Codeunit.al");
     // each wire value is clamped BEFORE the add, so a huge one cannot overflow an Integer
-    expect(procedureBody(api, "RunMutantMany")).toContain(
+    expect(procedureBody(api, "RunMutantManyCore")).toContain(
       "MutantId, State.ClampRunBoundMs(RequestCeilingMs) + State.ClampRunBoundMs(StopGraceMs), Claimed, ClaimReason);",
     );
     const clamp = procedureBody(state(), "ClampRunBoundMs");
