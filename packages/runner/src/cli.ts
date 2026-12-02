@@ -65,6 +65,7 @@ import { isBcServer, isBcdev, isBcdevClient, isLocalRunner } from "./backend";
 import { readTargetSource } from "./baseline-snapshot";
 import { bcFetch } from "./bc-fetch";
 import { refuseRetiredBcHost } from "./bc-host";
+import { BC_OPERATION_LIMIT_MS, bcBudgetCapMs } from "./bc-operation-limit";
 import { BcDevMcpBackend } from "./bcdev-backend";
 import type { BcDevConfig } from "./bcdev-backend";
 import { renderVersion } from "./build-info";
@@ -150,6 +151,7 @@ import {
   REQUEST_CEILING_MS,
   SIGNAL_STOP_EXIT_CODE,
   SLIM_LEFT_OUT,
+  STOP_GRACE_MS,
   defaultQuarantineDir,
   generateMutationSet,
   operatorTiers,
@@ -1314,16 +1316,21 @@ RUN — cost and recovery
                              count because BC recompiles server-side
   --mutant-timeout-ms <n>    floor for a mutant's time budget (default ${MIN_MUTANT_BUDGET_MS} ms; on al-runner-v3
                              max(60 s, 20 x the largest green baseline test + 5 s), R954). The budget is
-                             max(2 x that test's baseline, this). Exceeding it quarantines the run
+                             max(2 x that test's baseline, this). Exceeding it quarantines the run.
+                             On a BC server it is at most ${bcBudgetCapMs(STOP_GRACE_MS)} ms (R1296): a larger value is
+                             refused, and a larger derived budget is capped, with a warning
   --time-budget <seconds>    stop scheduling once the session has run this long: work in flight ends,
                              the report leaves out the mutants not reached (not survivors), and
                              --resume continues the run (R912)
   --baseline-timeout-ms <n>  how long one baseline test may run before LethAL stops it (default
-                             ${BASELINE_TIMEOUT_DEFAULT} ms). Raise it for a test that is slow, not hung
+                             ${BASELINE_TIMEOUT_DEFAULT} ms). Raise it for a test that is slow, not hung.
+                             On a BC server at most ${bcBudgetCapMs(STOP_GRACE_MS)} ms (R1296)
   --max-methods-per-call <n> cap the covering tests one RunMutantMany call runs (default: all that
                              fit --request-ceiling-ms). One call per mutant instead of one per test
   --request-ceiling-ms <n>   bound one RunMutantMany call (default ${REQUEST_CEILING_MS} ms; keep it under the
-                             gateway's idle timeout). A method that cannot fit runs alone
+                             gateway's idle timeout; on a BC server at most ${bcBudgetCapMs(STOP_GRACE_MS)} ms, BC's
+                             ${BC_OPERATION_LIMIT_MS} ms OData operation limit less the stop grace and a margin,
+                             R1296). A method that cannot fit runs alone
   --no-group-runs            run covering tests one RunMutant call each, as before R198
   --fresh-probe              al-runner-v3 only: run its contract probe now instead of replaying a
                              cached pass for the same build, packages and alc (R762). Same as

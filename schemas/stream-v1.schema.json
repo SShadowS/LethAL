@@ -344,6 +344,102 @@
       "additionalProperties": false,
       "required": [
         "type",
+        "batchIndex",
+        "tests",
+        "mutants",
+        "coverageUnknown",
+        "unknownRuns",
+        "chainCut",
+        "seq"
+      ],
+      "properties": {
+        "type": {
+          "const": "resume-baseline-drift"
+        },
+        "batchIndex": {
+          "type": "number"
+        },
+        "tests": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "test",
+              "now",
+              "earlier"
+            ],
+            "properties": {
+              "test": {
+                "type": "string"
+              },
+              "now": {
+                "type": "string",
+                "enum": [
+                  "green",
+                  "not-green"
+                ]
+              },
+              "earlier": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "runId",
+                    "grade"
+                  ],
+                  "properties": {
+                    "runId": {
+                      "type": "number"
+                    },
+                    "grade": {
+                      "type": "string",
+                      "enum": [
+                        "green",
+                        "not-green"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "mutants": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "coverageUnknown": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "unknownRuns": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          }
+        },
+        "chainCut": {
+          "type": "boolean"
+        },
+        "seq": {
+          "type": "number"
+        },
+        "atMs": {
+          "type": "number"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
         "phase",
         "seq"
       ],

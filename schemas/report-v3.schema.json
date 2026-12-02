@@ -74,6 +74,7 @@
               "stop-hung-sessions",
               "stop-answer-400",
               "resumed",
+              "resume-baseline-drift",
               "untargeted-triggers",
               "attribution-unplaceable",
               "platform-artifact-kills",
@@ -1865,6 +1866,91 @@
           "stoppedByUs": {
             "const": true
           }
+        }
+      }
+    },
+    "resumeBaselineDrift": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "tests",
+        "mutants",
+        "coverageUnknown",
+        "unknownRuns",
+        "chainCut"
+      ],
+      "properties": {
+        "tests": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "batchIndex",
+              "test",
+              "now",
+              "earlier"
+            ],
+            "properties": {
+              "batchIndex": {
+                "type": "number"
+              },
+              "test": {
+                "type": "string"
+              },
+              "now": {
+                "type": "string",
+                "enum": [
+                  "green",
+                  "not-green"
+                ]
+              },
+              "earlier": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "runId",
+                    "grade"
+                  ],
+                  "properties": {
+                    "runId": {
+                      "type": "number"
+                    },
+                    "grade": {
+                      "type": "string",
+                      "enum": [
+                        "green",
+                        "not-green"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "mutants": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "coverageUnknown": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "unknownRuns": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          }
+        },
+        "chainCut": {
+          "type": "boolean"
         }
       }
     },
