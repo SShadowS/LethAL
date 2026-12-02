@@ -63,6 +63,7 @@ import {
   testStep,
   testTimeout,
   timeoutOnlyFiles,
+  unhandledErrorsAreTimeouts,
 } from "./verify.ts";
 
 const KNOWN = ["engine", "runner", "schemata"];
@@ -1932,6 +1933,73 @@ describe("R1286 a run whose only failures are timeouts reruns those files once, 
     expect(s.code).toBe(1);
   });
 
+  // R1302: bun 1.4.4's real shape (a throwaway test that outlived its timeout, then asserted), with an invented path.
+  const unhandled = (frameFile: string): string[] => [
+    "",
+    "# Unhandled error between tests",
+    "-------------------------------",
+    '6 |   expect("A\\n").toBe("A\\nB\\n");',
+    "                    ^",
+    "error: expect(received).toBe(expected)",
+    "",
+    `      at <anonymous> (/work/x/${frameFile}:6:17)`,
+    "-------------------------------",
+    "",
+  ];
+  const withBlock = (frameFile: string): string => {
+    const lines = timeoutsOnly.split("\n");
+    const at = lines.indexOf("  ^ this test timed out after 5000ms.") + 1;
+    return [
+      ...lines.slice(0, at),
+      ...unhandled(frameFile),
+      ...lines.slice(at, -1),
+      " 1 error",
+      ...lines.slice(-1),
+    ].join("\n");
+  };
+
+  test("R1302: a timed-out test that then throws is part of its own timeout: the files are rerun", async () => {
+    const { step, calls } = run(
+      { code: 1, output: withBlock("scripts/host-path-inventory.test.ts") },
+      { code: 0, output: passesAlone },
+    );
+    const s = await step;
+    expect(calls.length).toBe(3);
+    expect(s.code).toBe(0);
+    expect(s.rerun?.passed).toBe(true);
+  });
+
+  test("R1302: an unhandled error from a file that did not time out: no rerun, the run fails", async () => {
+    const { step, calls } = run(
+      { code: 1, output: withBlock("scripts/other.test.ts") },
+      { code: 0, output: passesAlone },
+    );
+    const s = await step;
+    expect(calls.length).toBe(1);
+    expect(s.code).toBe(1);
+    expect(s.rerun).toBeUndefined();
+  });
+
+  test("R1302 unhandledErrorsAreTimeouts: each other shape is a real failure", () => {
+    const files = new Set(["scripts/a.test.ts"]);
+    const own = unhandled("scripts/a.test.ts").join("\n");
+    expect(unhandledErrorsAreTimeouts(" 3 pass\n 1 fail", files)).toBe(true);
+    expect(unhandledErrorsAreTimeouts(`${own}\n 1 error`, files)).toBe(true);
+    // an error count the blocks do not explain
+    expect(unhandledErrorsAreTimeouts(`${own}\n 2 errors`, files)).toBe(false);
+    // a block with no test-file frame of its own, though a later test's frame follows it
+    const frame = unhandled("scripts/a.test.ts").find((l) => l.includes(" at ")) ?? "";
+    const noFrame = own.replace(`${frame}\n`, "");
+    expect(noFrame).not.toContain(frame);
+    expect(unhandledErrorsAreTimeouts(`${noFrame}\n${frame}\n 1 error`, files)).toBe(false);
+    // an `Unhandled error` line in a shape the parser does not know
+    expect(unhandledErrorsAreTimeouts("Unhandled error in a worker\n 1 fail", files)).toBe(false);
+    // a file whose name only ends like a timed-out one
+    expect(
+      unhandledErrorsAreTimeouts(`${unhandled("scripts/xa.test.ts").join("\n")}\n 1 error`, files),
+    ).toBe(false);
+  });
+
   test("more than RERUN_MAX_FILES timed-out files: no rerun", () => {
     const n = RERUN_MAX_FILES + 1;
     const out = [
@@ -2126,6 +2194,40 @@ describe("PR-584 a failure on time across a logged server1 suspend is VOID, neve
     const r = await runVerify(
       [],
       io(asserted, () => SUSPENDED),
+    );
+    expect(r.code).toBe(1);
+    expect(r.lines.at(-1)).toMatch(/^VERIFY FULL: FAIL/);
+  });
+
+  // R1302: the timed-out test went on and threw after bun's timeout (bun 1.4.4's shape, an invented path).
+  const timedOutThenThrew = (frameFile: string): string =>
+    timedOut
+      .replace(
+        "  ^ this test timed out after 5000ms.",
+        [
+          "  ^ this test timed out after 5000ms.",
+          "",
+          "# Unhandled error between tests",
+          "-------------------------------",
+          "error: expect(received).toBe(expected)",
+          `      at <anonymous> (/work/x/${frameFile}:6:17)`,
+          "-------------------------------",
+        ].join("\n"),
+      )
+      .replace(" 1 fail", " 1 fail\n 1 error");
+
+  test("R1302: a timed-out test that then threw is still on time: VOID across a suspend", async () => {
+    const r = await runVerify(
+      [],
+      io(timedOutThenThrew(FILE), () => SUSPENDED),
+    );
+    expect(r.code).toBe(VOID_EXIT);
+  });
+
+  test("R1302: an unhandled error from a file that did not time out is not on time: FAIL across a suspend", async () => {
+    const r = await runVerify(
+      [],
+      io(timedOutThenThrew("scripts/other.test.ts"), () => SUSPENDED),
     );
     expect(r.code).toBe(1);
     expect(r.lines.at(-1)).toMatch(/^VERIFY FULL: FAIL/);
