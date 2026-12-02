@@ -30,7 +30,7 @@ import {
   applyEquivalenceMarks,
   refusedMarkLine,
 } from "./equivalence-marks";
-import type { RunEvent } from "./events";
+import type { MutantCostMs, RunEvent } from "./events";
 import { type ExcludedSites, declarativeSitesView, notInstrumentedView } from "./excluded-sites";
 import type { Interpretation } from "./interpretation";
 import type { IsolationChoiceRow } from "./isolation-auto";
@@ -176,6 +176,8 @@ export interface SessionOutcome {
    * deploy and baseline overhead, and that separation cannot be recovered from a wall-clock total.
    */
   readonly durationMs?: number;
+  /** PR-599 (R1300): every call this mutant cost, by role (the `mutant-scored` event's `costMs`). */
+  readonly costMs?: MutantCostMs;
   /**
    * Qualified names of the tests this mutant was actually RUN against. Absent when nothing ran it
    * (`no-coverage`, known-survivor skip, a batch-wide failure).
@@ -2317,6 +2319,16 @@ export interface SessionReport {
       readonly p95Ms: number;
       readonly maxMs: number;
     };
+    /**
+     * PR-599 (R1300): every call the mutants scored this session cost, summed by role over the `mutants` that carry
+     * `costMs`, with `perMutantMeanMs` the mean of each one's total. `perMutant` above reads only the covering calls,
+     * which on bcdev E-Docs half B were 53% of the mutant phase. Absent when no mutant carries a cost.
+     */
+    readonly costByRoleMs?: MutantCostMs & {
+      readonly mutants: number;
+      readonly totalMs: number;
+      readonly perMutantMeanMs: number;
+    };
   };
   /**
    * Table trigger mutants that took `coverageFilter`'s FALLBACK 2 — "coverage places this
@@ -2994,6 +3006,12 @@ export interface MutantOutcome {
    * confused. See `SessionReport.timings` for why per-mutant cost is worth carrying.
    */
   readonly durationMs: number;
+  /**
+   * PR-599 (R1300): every call this mutant cost this session, by role, in ms of monotonic wall time. `covering` is
+   * `durationMs`; the rest is what `durationMs` leaves out: bcdev's warm replay and reproduction of a kill and its
+   * unmutated confirms, and al-runner-v3's prefetch share. Absent on a carried row and a verdict no call decided.
+   */
+  readonly costMs?: MutantCostMs;
   /**
    * The mutation itself and where it lives — added so a consumer (a human reading a diff, or an
    * agent asked to strengthen a suite) can act on a survivor without re-deriving anything.
@@ -3674,6 +3692,7 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
       // `priorDurationMs` instead, deliberately never from `durationMs`, which is what keeps the
       // aggregate cost computation below correct without a filter.
       durationMs: o.carried === true ? (o.priorDurationMs ?? 0) : (o.durationMs ?? 0),
+      ...(o.carried !== true && o.costMs !== undefined ? { costMs: o.costMs } : {}),
       procedureName: o.mutant.procedureName,
       startIndex: o.mutant.startIndex,
       endIndex: o.mutant.endIndex,
@@ -3844,6 +3863,28 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
     .filter((d) => d > 0)
     .sort((a, b) => a - b);
   const mutantsMs = durations.reduce((n, d) => n + d, 0);
+  // PR-599 (R1300): the calls by role, over the mutants this session scored with a cost.
+  const costed = mutants.flatMap((m) => (m.costMs !== undefined ? [m.costMs] : []));
+  const costByRoleMs =
+    costed.length === 0
+      ? undefined
+      : (() => {
+          const sum = (k: keyof MutantCostMs) => costed.reduce((n, c) => n + c[k], 0);
+          const roles = {
+            covering: sum("covering"),
+            warmReplay: sum("warmReplay"),
+            reproduce: sum("reproduce"),
+            confirm: sum("confirm"),
+            prefetch: sum("prefetch"),
+          };
+          const totalMs = Object.values(roles).reduce((n, v) => n + v, 0);
+          return {
+            ...roles,
+            mutants: costed.length,
+            totalMs,
+            perMutantMeanMs: Math.round(totalMs / costed.length),
+          };
+        })();
   // Survivors grouped by the procedure they live in — the ranking INPUT, not a ranking.
   type MutableGroup = {
     file: string;
@@ -4488,6 +4529,7 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
         p95Ms: percentile(durations, 0.95),
         maxMs: durations.at(-1) ?? 0,
       },
+      ...(costByRoleMs !== undefined ? { costByRoleMs } : {}),
     },
     ...(input.quarantined !== undefined ? { quarantined: input.quarantined } : {}),
     ...(input.timeBudget !== undefined ? { timeBudget: input.timeBudget } : {}),
@@ -5158,6 +5200,15 @@ export function renderConsole(r: SessionReport): string {
     if (t.perMutant.count > 0) {
       lines.push(
         `  per mutant (n=${t.perMutant.count}): mean ${t.perMutant.meanMs}ms, median ${t.perMutant.medianMs}ms, p95 ${t.perMutant.p95Ms}ms, max ${t.perMutant.maxMs}ms`,
+      );
+    }
+    // PR-599 (R1300): what each mutant cost in all, by role; the line above reads only its covering calls.
+    const c = t.costByRoleMs;
+    if (c !== undefined && c.totalMs > 0) {
+      const share = (ms: number) =>
+        `${(ms / 1000).toFixed(0)} s (${((ms / c.totalMs) * 100).toFixed(0)}%)`;
+      lines.push(
+        `  every call, by role (n=${c.mutants}): covering ${share(c.covering)}, warm replay ${share(c.warmReplay)}, reproduction ${share(c.reproduce)}, unmutated confirm ${share(c.confirm)}, prefetch share ${share(c.prefetch)}; mean ${(c.perMutantMeanMs / 1000).toFixed(1)} s a mutant`,
       );
     }
     // R939: each early daemon close costs a new daemon and its warm-up; the reasons say which refusal

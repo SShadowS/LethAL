@@ -53,6 +53,23 @@ import type { CarryHidden, MutantVerdict, RunnerKind } from "./store";
 export const STREAM_SCHEMA_VERSION = 1;
 
 /**
+ * PR-599 (R1300): one mutant's calls by role, ms of monotonic wall time. bcdev's confirmations were 47% of a half-B
+ * mutant phase and missing from `durationMs`; v3's prefetch is most of a lane's time and was missing too.
+ */
+export interface MutantCostMs {
+  /** The covering calls: `durationMs`. */
+  readonly covering: number;
+  /** bcdev: the unmutated warm replay of a kill's prefix (R206). */
+  readonly warmReplay: number;
+  /** The kill's reproduction under the mutant (R577). */
+  readonly reproduce: number;
+  /** The unmutated confirms: a position-1 kill's cold confirm (R516) and a found-none confirm (R688). */
+  readonly confirm: number;
+  /** al-runner-v3: this mutant's share of the prefetch requests that served it, by test-call count. */
+  readonly prefetch: number;
+}
+
+/**
  * R586: `BackendCapabilities` as `run-configured` carries it, with `kind` OPTIONAL here only so a
  * stream recorded before R586 still validates. Every session since emits it. Spelled out because
  * the schema generator reads plain interfaces; `_streamCapsCover` keeps it assignable.
@@ -611,6 +628,13 @@ export type RunEventInput =
       readonly verdict: MutantVerdict;
       readonly batchIndex: number;
       readonly durationMs: number;
+      /**
+       * PR-599 (R1300): every call this mutant cost, by role, in ms of wall time on the session's monotonic clock (a
+       * suspend is outside it). `covering` is `durationMs`; the others are what it leaves out: the warm replay of a
+       * kill's prefix, the kill's reproduction, the unmutated confirms (R516, found-none), and its share of the
+       * prefetch requests that served it (by test-call count). Absent on a verdict no call decided.
+       */
+      readonly costMs?: MutantCostMs;
       readonly killingTest?: string;
       readonly failureNote?: string;
       /**

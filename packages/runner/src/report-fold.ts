@@ -933,6 +933,7 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
           verdict: e.verdict,
           batchIndex: e.batchIndex,
           durationMs: e.durationMs,
+          ...(e.costMs !== undefined ? { costMs: e.costMs } : {}), // PR-599
           coveringTests: e.coveringTests,
           ...(e.coverageAttribution !== undefined
             ? { coverageAttribution: e.coverageAttribution }

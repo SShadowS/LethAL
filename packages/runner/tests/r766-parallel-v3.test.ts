@@ -988,6 +988,44 @@ describe("PR-99: the split prefetch, through a session", () => {
     expect(split.state.watches).toBe(1);
   });
 
+  // PR-599 (R1300): each lane's unit prefetch is charged to the mutants it served. The seamed clock moves 600 ms per
+  // prefetch call; the lanes prefetch at once, so a call's measured wall also takes in the others' moves (each lane's
+  // own wall, as on a real host). Each call charges at least its own 600 ms, split evenly over its unit's mutants.
+  test("PR-599: the split's unit prefetches are charged to their mutants (costMs.prefetch), summing to the calls' wall", async () => {
+    const root = await project();
+    const { procOf } = await learn(root);
+    let t = 0;
+    const stub = new ParStub({ procOf });
+    const split = splitOwner(stub, { barrierAfter: 1 });
+    const base = stub.lanes.bind(stub);
+    stub.lanes = (n: number) => {
+      const views = base(n) as ParView[];
+      for (const v of views) {
+        const inner = v.prefetchHook;
+        v.prefetchHook = async (plans, opts) => {
+          t += 600;
+          await inner?.(plans, opts);
+        };
+      }
+      return views;
+    };
+    const par = await session(root, stub, { workers: 3, clockMs: () => t });
+    expect(split.calls.length).toBeGreaterThan(0);
+    const shares = par.mutants.map((m) => m.costMs?.prefetch ?? 0);
+    const sum = shares.reduce((a, b) => a + b, 0);
+    expect(sum).toBeGreaterThanOrEqual(600 * split.calls.length - par.mutants.length);
+    // One unit's mutants (the same covering tests) carry equal shares of their call.
+    for (const c of split.calls) {
+      const mine = new Set(
+        c.ids.map((id) => par.mutants.find((m) => m.mutantCode === id)?.costMs?.prefetch),
+      );
+      expect(mine.size).toBe(1);
+    }
+    // Every covered mutant was served by one of them; each carries a share.
+    const covered = par.mutants.filter((m) => m.verdict !== "no-coverage");
+    expect(covered.every((m) => (m.costMs?.prefetch ?? 0) > 0)).toBe(true);
+  });
+
   test("PR-151 F1: one lane, the time budget spent between two units: no throw, the first unit is recorded, the rest is counted", async () => {
     const root = await project();
     const { procOf, report: one } = await learn(root);

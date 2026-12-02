@@ -19279,6 +19279,52 @@ describe("R198: grouped covering runs", () => {
     expect(local.capped).toHaveLength(0);
   });
 
+  // PR-599 (R1300): a warm kill's confirmation calls are charged to its mutant by role. The seamed clock moves 1,000 ms
+  // per confirmation replay and 100 ms per other grouped call, so each role's cost is exact.
+  test("PR-599: costMs charges the warm replay and the reproduction to the mutant; durationMs stays the covering calls", async () => {
+    let t = 0;
+    // R577 on: a kill is reproduced, so the reproduction's cost is there to charge.
+    const backend = Object.assign(withGroup(), { killsMustReproduce: true as const });
+    backend.manyOverride = (_call, opts, composed) => {
+      t += opts.confirmation === true ? 1_000 : 100;
+      return composed;
+    };
+    // The reproduction runs the killer alone (a single call): 10 ms each.
+    const single = backend.run.bind(backend);
+    backend.run = async (ref, opts) => {
+      t += 10;
+      return single(ref, opts);
+    };
+    const dirs = await makeProject(FIVE_TESTS_AL);
+    const store = new ResultsStore(":memory:");
+    const report = await runSession({ backend, store, ...dirs, selectorIds, clockMs: () => t });
+    store.close();
+    const m1 = report.mutants.find((m) => m.mutantCode === "M0001"); // killed by T3 at position 3: warm
+    const m2 = report.mutants.find((m) => m.mutantCode === "M0002"); // killed by T1 at position 2: warm
+    for (const m of [m1, m2]) {
+      expect(m?.verdict).toBe("killed");
+      // One confirmation replay (1,000 ms) plus the replay's own single calls (10 ms each), nothing from covering.
+      expect(m?.costMs?.warmReplay).toBeGreaterThanOrEqual(1_000);
+      expect(m?.costMs?.warmReplay).toBeLessThan(1_100);
+      expect(m?.costMs?.reproduce ?? 0).toBeGreaterThan(0); // the reproduction's grouped call
+      expect(m?.costMs?.confirm).toBe(0); // a warm kill takes no cold confirm
+      expect(m?.costMs?.prefetch).toBe(0); // bcdev prefetches nothing
+      expect(m?.costMs?.covering).toBe(m?.durationMs);
+    }
+    // A survivor ran covering calls only.
+    const survivor = report.mutants.find((m) => m.verdict === "survived");
+    expect(survivor?.costMs?.warmReplay).toBe(0);
+    expect(survivor?.costMs?.reproduce).toBe(0);
+    // The report's totals: two warm replays, and the per-role sums equal the rows.
+    const c = report.timings.costByRoleMs;
+    expect(c?.warmReplay).toBe((m1?.costMs?.warmReplay ?? 0) + (m2?.costMs?.warmReplay ?? 0));
+    expect(c?.warmReplay).toBeGreaterThanOrEqual(2_000);
+    expect(c?.mutants).toBe(report.mutants.filter((m) => m.costMs !== undefined).length);
+    expect(c?.totalMs).toBe(
+      (c?.covering ?? 0) + (c?.warmReplay ?? 0) + (c?.reproduce ?? 0) + (c?.confirm ?? 0) + (c?.prefetch ?? 0),
+    );
+  });
+
   test("groupRuns.enabled false keeps the sequential loop on a backend that has the call", async () => {
     const backend = withGroup();
     const { report, store } = await session(backend, { enabled: false });
