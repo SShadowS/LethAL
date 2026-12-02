@@ -1178,6 +1178,11 @@ codeunit 91003 "LC Control API"
     begin
         // R206 §2.1: the session-freshness predicate, read ONCE at the very top (see RunMutant).
         TestRunsBefore := State.TestMethodRunsSoFar();
+        // PR-590 review delta MINOR: also stop app-started coverage BEFORE phase 1, for a pooled session in which an
+        // earlier call's raise skipped every later Stop (TryFinishRun itself raising). A no-op otherwise; a raise
+        // here comes before any claim.
+        if WithCoverage then
+            CodeCoverageMgt.StopApplicationCoverage();
 
         // PHASE 1 — identical to RunMutant's (PR-309: the run bound is the call's ceiling + stop grace).
         State.TryBeginRun(LeaseEpoch, LeaseToken, ServerGeneration, AttemptId, OpSeq, TargetAppId, ArtifactId, MutantId, State.ClampRunBoundMs(RequestCeilingMs) + State.ClampRunBoundMs(StopGraceMs), Claimed, ClaimReason);

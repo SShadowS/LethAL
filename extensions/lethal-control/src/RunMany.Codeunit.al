@@ -245,12 +245,16 @@ codeunit 91012 "LC Run Many"
             // the caller, so phase 3 still runs), own Commit.
             State.ProgressBegin(FenceAttemptId, FenceOpSeq, Index, CodeunitId, MethodName);
 
-            // PR-590: per-method coverage. Starting Code Coverage resets the table (the Test Runner's own per-method
-            // coverage, "AL Code Coverage Mgt.", saves the whole table after each method's Start with no subtraction),
-            // so each method's rows are its own. The sentinel is touched at BOTH ends of the window, so its lines read
-            // exactly 2 hits only when recording was on from start to end AND the table was reset for this method
+            // PR-590: per-method coverage. The table is CLEARED before each Start ("Code Coverage Mgt.".Clear, its own
+            // DeleteAll), so each method's rows are its own whether or not a Start resets it (its baseline subtraction
+            // suggests it may not). Coverage already running here, not started by this call, is refused: its table
+            // could not be trusted (review delta NIT). The sentinel is touched at BOTH ends of the window, so its code
+            // lines read exactly 2 hits only when recording was on from start to end AND the table held nothing older
             // (review M1; AddMethodCoverage). The control app's own lines recorded in the window are outside the filter.
             if CollectCoverage then begin
+                if CodeCoverageMgt.Running() then
+                    Error('LC Run Many: Code Coverage is already running in this session, not started by this call; per-method rows would not be this method''s own.');
+                CodeCoverageMgt.Clear();
                 CodeCoverageMgt.StartApplicationCoverage();
                 Sentinel.Touch();
             end;
@@ -336,23 +340,23 @@ codeunit 91012 "LC Run Many"
         if CodeCoverage.FindSet() then
             repeat
                 Scanned += 1;
-                if CodeCoverage."No. of Hits" > 0 then
-                    if (CodeCoverage."Object Type" = CodeCoverage."Object Type"::Codeunit) and (CodeCoverage."Object ID" = SentinelId) then begin
-                        // Exactly 2 on every hit CODE line: one touch at each end of this method's window. 1 = recording
-                        // stopped inside the window; more = the table kept an earlier method's hits. Object and
-                        // function rows are not judged (their hit counts are not per statement).
-                        if CodeCoverage."Line Type" = CodeCoverage."Line Type"::Code then begin
-                            if CodeCoverage."No. of Hits" = 2 then begin
-                                if not SentinelBad then
-                                    SentinelHit := true;
-                            end else begin
-                                SentinelBad := true;
-                                SentinelHit := false;
-                            end;
-                            if CodeCoverage."No. of Hits" > SentinelMaxHits then
-                                SentinelMaxHits := CodeCoverage."No. of Hits";
+                if (CodeCoverage."Object Type" = CodeCoverage."Object Type"::Codeunit) and (CodeCoverage."Object ID" = SentinelId) then begin
+                    // Exactly 2 on EVERY code line, a 0 included: one touch at each end of this method's window. 1 =
+                    // recording stopped inside the window; more = the table kept an earlier method's hits. Object and
+                    // function rows are not judged (their hit counts are not per statement).
+                    if CodeCoverage."Line Type" = CodeCoverage."Line Type"::Code then begin
+                        if CodeCoverage."No. of Hits" = 2 then begin
+                            if not SentinelBad then
+                                SentinelHit := true;
+                        end else begin
+                            SentinelBad := true;
+                            SentinelHit := false;
                         end;
-                    end else begin
+                        if CodeCoverage."No. of Hits" > SentinelMaxHits then
+                            SentinelMaxHits := CodeCoverage."No. of Hits";
+                    end;
+                end else
+                    if CodeCoverage."No. of Hits" > 0 then begin
                         Clear(Row);
                         Row.Add('objectType', CodeCoverage."Object Type");
                         Row.Add('objectId', CodeCoverage."Object ID");

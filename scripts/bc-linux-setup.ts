@@ -127,7 +127,7 @@ export const EXPECTED_KEYS = ["BC_DEV_USER", "BC_DEV_PASSWORD"] as const;
 // (single calls stay at 600 s); compiled clean (no diagnostics).
 export const CONTROL_APP =
   "/coord/handoff/PR-590/control/pinned/LethAL_LethAL Control_1.0.0.33.app";
-export const CONTROL_SHA256 = "3d24722d48a2c126fe9ef9f257f93b74c2e783b307109b260e72818820c0dab5";
+export const CONTROL_SHA256 = "03cc984dd96095e37397f458ec8c811857355bda9a54f31bff1dddeeec936102";
 /**
  * PR-462: servers kept on another build. bc4 stays on PR-309's 1.0.0.29 (R1138) while lethal-bugs'
  * DOTests pinned series (PR-427) runs there: it records "LethAL Control: 1.0.0.29" as a pin. Remove

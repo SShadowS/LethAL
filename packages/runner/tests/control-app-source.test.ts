@@ -266,13 +266,34 @@ describe("per-method coverage in RunMany (PR-590, PR-585 spec §5)", () => {
   test("review S1: the core stops coverage after phase 3 on every path, before any answer", () => {
     const core = procedureBody(read("ControlApi.Codeunit.al"), "RunMutantManyCore");
     const finish = at(core, "State.TryFinishRun(");
-    const stop = at(core, "CodeCoverageMgt.StopApplicationCoverage();");
+    const STOP = "CodeCoverageMgt.StopApplicationCoverage();";
+    const stop = core.indexOf(STOP, finish);
     expect(stop).toBeGreaterThan(finish);
     expect(stop).toBeLessThan(at(core, "if not Verified then"));
+    // delta MINOR: and once more before phase 1 claims, for a pooled session an earlier raise left recording
+    expect(at(core, STOP)).toBeLessThan(at(core, "State.TryBeginRun("));
   });
 
-  test("review M1: the sentinel counts only when every hit code line reads exactly 2", () => {
+  test("each method's table is cleared, and running coverage refused, before its Start", () => {
+    const body = procedureBody(many(), "RunAll");
+    const running = at(body, "if CodeCoverageMgt.Running() then");
+    const clear = at(body, "CodeCoverageMgt.Clear();");
+    const start = at(body, "CodeCoverageMgt.StartApplicationCoverage();");
+    expect(running).toBeLessThan(clear);
+    expect(clear).toBeLessThan(start);
+  });
+
+  test("review M1: the sentinel counts only when every code line reads exactly 2", () => {
     const body = procedureBody(many(), "AddMethodCoverage");
+    // delta NIT: the sentinel is judged BEFORE the hits > 0 filter, so a 0-hit code line counts as bad
+    expect(at(body, '(CodeCoverage."Object ID" = SentinelId) then begin')).toBeLessThan(
+      at(body, 'if CodeCoverage."No. of Hits" > 0 then begin'),
+    );
+    // ...and nothing on the loop body's first statement, the sentinel test itself, filters on hits
+    const [first] = statementsAfter(body, "Scanned += 1;", 1);
+    expect(first).toBe(
+      'if (CodeCoverage."Object Type" = CodeCoverage."Object Type"::Codeunit) and (CodeCoverage."Object ID" = SentinelId) then begin',
+    );
     expect(body).toContain(
       'if CodeCoverage."Line Type" = CodeCoverage."Line Type"::Code then begin',
     );
