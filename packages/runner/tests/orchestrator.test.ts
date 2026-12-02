@@ -19279,6 +19279,28 @@ describe("R198: grouped covering runs", () => {
     expect(local.capped).toHaveLength(0);
   });
 
+  // PR-599 (red-check gap, mutation 2): a TIMEOUT at group position > 1 takes the other warm-replay site. Its replay
+  // is charged as warmReplay, never as confirm (the cold confirm's role).
+  test("PR-599: a warm timeout's replay is charged as warmReplay, not confirm", async () => {
+    let t = 0;
+    const timeoutScript = (mutant: string | null, ref: TestMethodRef): TestVerdict["outcome"] =>
+      mutant === "M0001" && ref.method === "T3" ? "timeout" : "pass";
+    const backend = new GroupStubBackend(CAPS_NST, timeoutScript, ["IsOverBudget"]);
+    backend.manyOverride = (_call, opts, composed) => {
+      t += opts.confirmation === true ? 1_000 : 100;
+      return composed;
+    };
+    const dirs = await makeProject(FIVE_TESTS_AL);
+    const store = new ResultsStore(":memory:");
+    const report = await runSession({ backend, store, ...dirs, selectorIds, clockMs: () => t });
+    store.close();
+    const m1 = report.mutants.find((m) => m.mutantCode === "M0001");
+    // The replay ran (one confirmation call), whatever it decided; its cost is the warm replay's.
+    expect(backend.manyCalls.some((c) => c.confirmation === true)).toBe(true);
+    expect(m1?.costMs?.warmReplay).toBeGreaterThanOrEqual(1_000);
+    expect(m1?.costMs?.confirm).toBe(0);
+  });
+
   // PR-599 (R1300): a warm kill's confirmation calls are charged to its mutant by role. The seamed clock moves 1,000 ms
   // per confirmation replay and 100 ms per other grouped call, so each role's cost is exact.
   test("PR-599: costMs charges the warm replay and the reproduction to the mutant; durationMs stays the covering calls", async () => {
