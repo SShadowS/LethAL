@@ -19223,7 +19223,7 @@ describe("R198: grouped covering runs", () => {
   });
 
   test("R1296: a derived budget over the limit is capped at 420 s and said once per test; one under it is sent as is", async () => {
-    const run = async (baselineMs: number) => {
+    const run = async (baselineMs: number, caps: BackendCapabilities = CAPS_NST) => {
       const sent: number[] = [];
       const backend = new (class extends StubBackend {
         override async run(ref: TestMethodRef, opts: RunOpts): Promise<TestVerdict> {
@@ -19232,7 +19232,7 @@ describe("R198: grouped covering runs", () => {
           if (!unmutated) sent.push(opts.timeoutMs);
           return unmutated ? { ...v, durationMs: baselineMs, measuredDurationMs: baselineMs } : v;
         }
-      })(CAPS_NST, script, ["IsOverBudget"]);
+      })(caps, script, ["IsOverBudget"]);
       const dirs = await makeProject(FIVE_TESTS_AL);
       const store = new ResultsStore(":memory:");
       const events: RunEvent[] = [];
@@ -19260,6 +19260,11 @@ describe("R198: grouped covering runs", () => {
     const under = await run(200_000);
     expect(new Set(under.sent)).toEqual(new Set([400_000]));
     expect(under.capped).toHaveLength(0);
+    // A local runner never hits BC: the same 300 s baseline is never cut to 420 s, and nothing is said.
+    const local = await run(300_000, { ...CAPS_NST, kind: "al-runner-v3", authoritative: false });
+    expect(local.sent.length).toBeGreaterThan(5);
+    expect(local.sent.every((ms) => ms >= 600_000)).toBe(true);
+    expect(local.capped).toHaveLength(0);
   });
 
   test("groupRuns.enabled false keeps the sequential loop on a backend that has the call", async () => {
