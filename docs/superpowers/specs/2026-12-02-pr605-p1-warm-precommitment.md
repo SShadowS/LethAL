@@ -11,6 +11,22 @@ A change needs a new dated revision of this file, committed before the leg it af
 - P-b is scored from a fixed input and no longer conflicts with criterion 1 (§4).
 - The scorer's joins are by test ref (`testKeyOf`) and the full site key, never by bare test name.
 
+**Revision 3 (2026-12-02, before any leg; PR-613, orchestrator's ruling (a)):**
+- **Warm-up:** only the E-Documents run names `--bcdev-warm-up "CDO Duplicate EDoc Send Tests.Send_WhenDeliverableEDocQueueEntryExists_SkipsImmediateSend"`
+  (codeunit 68979). `--bcdev-warm-up` matches only tests inside a run's `--tests-only`, and 68979 is in
+  `src/Features/EDocuments/`, so Subscribers and Email run no warm-up. If an area's first baseline test times out, that
+  area's leg is VOID and reruns with a warm-up test from its own area.
+- **Area order in every leg:** E-Documents, Subscribers, Email (A′ and A1′: E-Documents, Subscribers).
+- **The slice as PR-427 ran it:**
+  - E-Documents = edocs-a: `--lines CDOElectronicDocumentMgt.Codeunit.al:1-269 --lines CDOeDocumentsDispatcher.Codeunit.al:1-105`,
+    `--tests-only src/Features/EDocuments/**`.
+  - Subscribers: `--only CDOSubscribers.Codeunit.al`, `--tests-only` SendOnPosting/** and HandledState/**.
+  - Email = f4-a: `--lines CDOEMailHandler.Codeunit.al:1-650`, `--tests-only src/Features/Email/**`.
+- **"The same baseline snapshot":** one results store per area, shared by all five legs. Leg A measures each area's
+  baseline, and the later legs reuse its snapshot (same batch hash, test app, server generation, BC build and control).
+  A leg that re-measures a baseline instead says so, and its moves are read with that in mind.
+- Driver: `/coord/handoff/PR-613/run-leg.sh`, run from `/work/lethal-wt/pr-613` at c29c686d7.
+
 ## 1. Where and what
 
 - **Server:** `bc6`, BC 29.0.54011.57673 W1, on server1 (lent by the owner for this work on 2026-12-02). It runs under a
