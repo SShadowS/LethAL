@@ -1988,13 +1988,10 @@ describe("R1286 a run whose only failures are timeouts reruns those files once, 
     // an error count the blocks do not explain
     expect(unhandledErrorsAreTimeouts(`${own}\n 2 errors`, files)).toBe(false);
     // a block with no test-file frame of its own, though a later test's frame follows it
-    const noFrame = own.replace(/ +at <anonymous>.*\n/, "");
-    expect(
-      unhandledErrorsAreTimeouts(
-        `${noFrame}\n      at x (/work/x/scripts/a.test.ts:1:1)\n 1 error`,
-        files,
-      ),
-    ).toBe(false);
+    const frame = unhandled("scripts/a.test.ts").find((l) => l.includes(" at ")) ?? "";
+    const noFrame = own.replace(`${frame}\n`, "");
+    expect(noFrame).not.toContain(frame);
+    expect(unhandledErrorsAreTimeouts(`${noFrame}\n${frame}\n 1 error`, files)).toBe(false);
     // an `Unhandled error` line in a shape the parser does not know
     expect(unhandledErrorsAreTimeouts("Unhandled error in a worker\n 1 fail", files)).toBe(false);
     // a file whose name only ends like a timed-out one
