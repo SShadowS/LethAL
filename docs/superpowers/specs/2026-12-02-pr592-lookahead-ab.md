@@ -52,3 +52,58 @@ bound behind table field-trigger units, which `procedureScopeOf` merges into one
   unit per field for table field triggers (the kill-ledger key changed to match; `killingTest` moves pre-committed).
 - 1 fails: a BLOCK. The bound would be carrying an ordering dependency PR-591 did not find. It is reported with the
   keys, and nothing is flipped.
+
+## Amendment 1 (2026-12-02, after A1 was stopped VOID; orchestrator's ruling)
+
+**Why.** A1 (MergeFields, 4 lanes) was stopped at 11:40:49Z for the alsem window and is VOID
+(`/coord/handoff/PR-592/A1/VOID.md`). Its figures, checked against each other:
+- 445 of 866 covered mutants in 6,293 s of mutants phase.
+- The heavy ones cost about 255 lane-s each (73 heavy in about 18,600 lane-s).
+- So one arm of the old scope needs about 4.5 h, against this note's about 1.25 h: 3.5x off. Four arms do not fit
+  between alsem windows.
+
+A1 also showed the old idle metric was wrong:
+- Lane 0 did nothing from 2,451 s to the stop and lane 1 from 5,842 s, with 421 covered mutants still unscored.
+  That is about 5,500 lane-s, 22%.
+- lanes.ts (waits over 60 s between requests) read 0, because a parked lane sends no further request.
+
+**The scope, replaced.** `--only` for these three files, in this path order (heavy, heavy, then cheap):
+- `src/Features/MergeFields/CDOMergeTableField.Table.al`: 47 covered in c7;
+- `src/Features/MergeFields/CDOMergeTableTopBottom.Table.al`: 34 covered;
+- `src/Features/MergeFields/CDOTableFieldArrayMgt.Codeunit.al`: 329 covered, cheap (82 s of mutant time in c7).
+
+**Expected time per arm, checked against A1.**
+- Busy lane-s: 81 heavy x about 255 lane-s plus 329 cheap x about 10 lane-s, about 24,000 lane-s. That is about
+  6,100 s on 4 fully busy lanes.
+- At A1's measured 74% busy share, about 8,200 s (2.3 h) for an A arm; less for B.
+- Plus triage and baseline: about 10 min of run start, and the triage when admitted at once.
+- The longest single unit (TopBottom's `OnValidate` at line 51, about 20 heavy mutants) is about 1.4 h on one lane.
+  Under either setting the wall cannot be shorter than that.
+
+**Lanes and order.** 4 lanes per arm, as before; the idle share depends on the lane count.
+- Each round's A and B run at the same time, on disjoint cores (0-10 and 11-21), when heavy-slot admits both peaks
+  (14 GiB each).
+- Otherwise they run in series: A1', B1, A2, B2.
+- Which way ran is recorded in run.log.
+
+**Idle, re-defined.** Per lane, the mutants phase minus that lane's busy time: TIMING's per-lane line, which counts the
+time after a lane's last request.
+- The held-lane case is pinned by `timing-summary.test.ts`, "a held lane: idle after its last request". It went red
+  when the trailing count was removed (red-checked, lethal-code).
+- lanes.ts is not used for the verdict.
+
+**The window count.** PR-592's lanes-started notice now states "N window(s) in this call's split" (commit acd5c9d8a,
+red-checked). An arm whose notice says fewer than 3 windows makes the A/B INCONCLUSIVE: the bound can bind only with
+3+ windows.
+
+**Predictions, re-derived.** 1 (identical verdicts and killingTest) and 5 (memory) stand. 2, 3 and 4 become:
+- **2':** each A arm's idle is at least 15% of its mutants phase's lane-s. Otherwise INCONCLUSIVE.
+  - A1's 22% was on a larger scope.
+  - This scope's long pole adds unavoidable tail idle to both arms, so the floor sits above that tail's expected share
+    (3 lanes idle for the last unit's remaining time).
+  - 15% is my estimate, not a measurement.
+- **3':** in each round, B's idle lane-s is below A's. Its size is reported.
+  - Halving is no longer predicted: the long pole (about 1.4 h on one lane) is idle the bound cannot remove.
+  - If B's idle is within 10% of A's, the next lever is a unit per field (the PR-591 design note), not the bound.
+- **4':** in each round, B's mutants-phase wall is below A's.
+
