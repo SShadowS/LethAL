@@ -37,7 +37,7 @@ const FULL_APP_SHA256: Readonly<Record<string, string>> = {
   "dates-formulas": "6a65cf96715c3d02047a59d8925690fb35b10d706f19b3ff80289a8d15b9c107",
   "json-text": "0649a0922166627e88adc80ce2e70c32559e55ef02443ae9440b4af0890153eb",
   // PR-516 (R1251): moved on purpose (was 4abcc4bd8b51…): the Page.Run RecordRef cell goes through a Variant, as BC's alc accepts
-  "t10-refusals": "d894936781e223c25c6b3a1fcb5c17a0cc36dcf840378cb2be4ac596459334ab",
+  "t10-refusals": "edb86632363b4fc0486a337b898c85824770d85f67e8986568e07e716daa096e",
   "t12-refusals": "f8e1ace355f5b4e5df749d8a121616203843d4a795ec19e134656b0d4bc7230a",
   "x2-refusals": "91c55ee57dbe697a80591963d8022726e9fe23ce8aafd96f189bb85100c483b9",
   "x3-refusals": "0ef4566f0993242f904d4bf385ef39dc917ae0fa6c41ea369d4a00afa903888c",

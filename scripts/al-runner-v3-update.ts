@@ -123,6 +123,7 @@ import {
   parsePs,
   slotHeld,
 } from "./corpus-snapshot";
+import { sweepReportLines } from "./family-sweep";
 import { gatedBuildsReaderTests } from "./gated-builds-readers";
 import {
   MEMORY_RESERVE_GIB,
@@ -221,6 +222,12 @@ export interface UpdateDeps {
    * lines. Optional: absent (test rigs), nothing is run. It never decides the gate.
    */
   upstreamRepros?(candidate: string, current: string): Promise<readonly string[]>;
+  /**
+   * PR-618: `scripts/family-sweep.ts` on `current`, then on `candidate` against it, per cell, into the new folder `out`;
+   * returns the report's lines (`sweepReportLines`). A REPORT, never a verdict: a moved or regressed cell blocks
+   * nothing. Optional: absent (test rigs), nothing is run.
+   */
+  familySweep?(candidate: string, current: string, out: string): Promise<readonly string[]>;
   /**
    * PR-59: the read-only scan of our open upstream issues whose maintainer comment names a build (`upstream-fixed-scan.ts`),
    * with the regression set's rows on current; returns its lines. Optional: absent (test rigs), nothing is run. Run once per
@@ -1111,6 +1118,21 @@ export async function gateOne(
       } catch (err) {
         await deps.log(
           `${deps.now()} ${tag}: upstream repros not run: ${String(err).slice(0, 300)}`,
+        );
+      }
+    }
+    // PR-618: the family sweep, the candidate against `current` per cell, on the same builds as the repros. A REPORT: a
+    // regression gets a loud line for whoever runs the update to file, and never changes the outcome (the owner's
+    // word would be needed to make it block). A sweep that cannot run is logged loudly, never skipped in silence.
+    if (candidate && !refresh && outcome !== "infra-fail" && deps.familySweep !== undefined) {
+      try {
+        const cur = join(await readlink(join(root, "current")), "al-runner");
+        const out = join(root, "family-sweep", `${tag}-${randomUUID().slice(0, 8)}`);
+        for (const l of await deps.familySweep(runBinary, cur, out))
+          await deps.log(`${deps.now()} ${tag}: ${l}`);
+      } catch (err) {
+        await deps.log(
+          `${deps.now()} ${tag}: FAMILY SWEEP FAILED (not run): ${String(err).slice(0, 300)}`,
         );
       }
     }
@@ -2268,6 +2290,32 @@ export function realDeps(
     versionOf: async (b) => (await run([b, "--version"])).trim(),
     // R-996: the repros of this checkout, run in-process.
     upstreamRepros: async (candidate, current) => (await checkBuild(candidate, current)).lines,
+    // PR-618: two sweeps in this process's own slot (no nested heavy-slot: the gate's peak covers one al-runner at a
+    // time); a sweep that exits non-zero throws, and gateOne logs it loudly
+    familySweep: async (candidate, current, out) => {
+      const started = Date.now();
+      const sweep = (dir: string, bin: string, extra: string[] = []) =>
+        run([
+          "bun",
+          join(import.meta.dir, "family-sweep.ts"),
+          "--out",
+          dir,
+          "--bin",
+          bin,
+          ...extra,
+        ]);
+      await sweep(join(out, "pin"), current);
+      const c = join(out, "candidate");
+      await sweep(c, candidate, ["--baseline", join(out, "pin")]);
+      return [
+        ...sweepReportLines(
+          await readFile(join(c, "summary.tsv"), "utf8"),
+          await readFile(join(c, "moves.tsv"), "utf8"),
+          join(c, "moves.tsv"),
+        ),
+        `family sweep took ${Math.round((Date.now() - started) / 1000)} s (pin and candidate)`,
+      ];
+    },
     // PR-59: read-only; our open upstream issues the maintainer reports fixed.
     fixedScan: async () => {
       // The regression set on current (candidate = current): its rows say which entries still differ from BC.

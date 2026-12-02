@@ -17,6 +17,10 @@
  * `<out>/<family>/{v3.json,joined.now.tsv,run.log}`. A family whose run or join fails is named in the summary, never
  * dropped. PR-417's culture rule: a cell that depends on locale or time zone carries `locale`/`tz` in moves.tsv; such a
  * cell's BC answer is Linux BC data, filed upstream only if Windows BC agrees.
+ *
+ * PR-618: `--baseline <dir>` takes `before` from another sweep's `<dir>/<family>/joined.now.tsv` instead of the stored
+ * join, so a candidate build is compared with the pin per cell (`al-runner-v3-update.ts` runs the pin, then the
+ * candidate against it, and logs `sweepReportLines`). BC's answer is the stored one in both runs.
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -273,6 +277,43 @@ const SUMMARY_MOVES = [
   "cell changed",
 ] as const;
 
+/**
+ * PR-618: the update's lines for a candidate swept against the pin (`--baseline`), from that run's summary.tsv and
+ * moves.tsv. One count line; then a loud REGRESSION line naming each regressed cell (equal to BC on the pin, not on the
+ * candidate), and a loud FAILED line per family that did not run. Report only: nothing here decides an update.
+ */
+export function sweepReportLines(
+  summaryTsv: string,
+  movesTsv: string,
+  movesPath: string,
+): string[] {
+  const rows = (t: string) =>
+    t
+      .split(/\r?\n/)
+      .slice(1)
+      .filter((l) => l.trim() !== "")
+      .map((l) => l.split("\t"));
+  const fams = rows(summaryTsv).filter((f) => !(f[0] ?? "").startsWith("("));
+  if (fams.length === 0)
+    return [`FAMILY SWEEP FAILED: no family in the summary (moves: ${movesPath})`];
+  const col = (name: string) => 5 + SUMMARY_MOVES.indexOf(name as (typeof SUMMARY_MOVES)[number]);
+  const sum = (i: number) => fams.reduce((n, f) => n + (Number(f[i]) || 0), 0);
+  const failed = fams.filter((f) => (f[13] ?? "") !== "");
+  const regressed = rows(movesTsv).filter((m) => m[3] === "regressed");
+  const byFamily = new Map<string, string[]>();
+  for (const m of regressed)
+    byFamily.set(m[0] ?? "", [...(byFamily.get(m[0] ?? "") ?? []), m[1] ?? ""]);
+  return [
+    `family sweep, candidate against the pin: ${fams.length - failed.length} of ${fams.length} families, ${sum(2)} cells; equal to BC ${sum(3)} on the pin, ${sum(4)} on the candidate; fixed ${sum(col("fixed"))}, regressed ${sum(col("regressed"))}, newly refused ${sum(col("newly refused"))} (moves: ${movesPath})`,
+    ...(regressed.length > 0
+      ? [
+          `REGRESSION (family sweep): ${regressed.length} cell(s) equal to BC on the pin differ on the candidate: ${[...byFamily].map(([f, ids]) => `${f} ${ids.join(",")}`).join("; ")}. File it under the standing yes (moves: ${movesPath})`,
+        ]
+      : []),
+    ...failed.map((f) => `FAMILY SWEEP FAILED for ${f[0]}: ${(f[13] ?? "").slice(0, 200)}`),
+  ];
+}
+
 if (import.meta.main) {
   const args = process.argv.slice(2);
   const opt = (k: string): string | undefined => {
@@ -282,10 +323,11 @@ if (import.meta.main) {
   const out = opt("--out");
   if (out === undefined)
     throw new Error(
-      "usage: family-sweep.ts --out <dir> [--coord <handoff root>] [--bin <al-runner>] [--family <name> ...]",
+      "usage: family-sweep.ts --out <dir> [--coord <handoff root>] [--bin <al-runner>] [--baseline <sweep dir>] [--family <name> ...]",
     );
   const coord = opt("--coord") ?? "/coord/handoff";
   const bin = opt("--bin");
+  const baseline = opt("--baseline");
   const only = args.flatMap((a, i) => (a === "--family" ? [args[i + 1] ?? ""] : []));
   for (const n of only)
     if (!SWEEP_JOINS.some((j) => j.family === n))
@@ -314,8 +356,10 @@ if (import.meta.main) {
       "bc",
     ].join("\t"),
   ];
-  for (const { family: name, join: rel } of SWEEP_JOINS) {
+  for (const { family: name, join: storedRel } of SWEEP_JOINS) {
     if (only.length > 0 && !only.includes(name)) continue;
+    const rel =
+      baseline !== undefined ? join(baseline, name, "joined.now.tsv") : join(coord, storedRel);
     const family = FAMILIES[name];
     const fail = (why: string) =>
       summary.push([name, rel, ...header.slice(2, -1).map(() => ""), why].join("\t"));
@@ -327,7 +371,7 @@ if (import.meta.main) {
     mkdirSync(dir, { recursive: true });
     let stored: StoredRow[];
     try {
-      stored = parseStoredJoin(readFileSync(join(coord, rel), "utf8"));
+      stored = parseStoredJoin(readFileSync(rel, "utf8"));
     } catch (e) {
       fail(`stored join unreadable: ${(e as Error).message}`);
       continue;
@@ -355,9 +399,16 @@ if (import.meta.main) {
       fail(`run or join failed (exit ${run.exitCode}): ${(e as Error).message}`);
       continue;
     }
+    // a `cell changed` row was not compared, so it is left out: a later `--baseline` run must not read it as an answer
     writeFileSync(
       join(dir, "joined.now.tsv"),
-      `${rows.map((r) => [r.id, r.desc, r.now?.cls ?? r.move, r.depends, r.now?.v3 ?? "", r.bc].join("\t")).join("\n")}\n`,
+      `${rows
+        .flatMap((r) =>
+          r.now === undefined
+            ? []
+            : [[r.id, r.desc, r.now.cls, r.depends, r.now.v3, r.bc].join("\t")],
+        )
+        .join("\n")}\n`,
     );
     const c = sweepCounts(rows);
     summary.push(
