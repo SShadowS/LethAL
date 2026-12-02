@@ -101,6 +101,7 @@ count must equal the number of sites it claims. An unclaimed site, or a count th
 | packages/runner/src/store.ts | q.backend === "al-runner-v3" | 1 | same-as-bcdev | resume lookup: only v3 names a build; a client name matches only a client run |
 | packages/runner/src/store.ts | BCDEV_CLIENT, | 1 | refuse:snapshot-backend | findBaselineSnapshot's backend predicate |
 | packages/runner/src/verify.ts | { kind: "bcdev" }, | 1 | unreachable | `lethal verify` builds its own headless backend |
+| packages/runner/src/orchestrator.ts | kind: BackendKind, | 1 | same-as-bcdev | R1296: `assertBcCallLimits`' parameter (a type) |
 | packages/runner/src/orchestrator.ts | BackendKind, | 1 | same-as-bcdev | import |
 | packages/runner/src/orchestrator.ts | backendSessionKind, | 1 | same-as-bcdev | import |
 | packages/runner/src/orchestrator.ts | options.backend ?? { kind: "bcdev" } | 1 | same-as-bcdev | default of an option; headless |
@@ -110,6 +111,8 @@ count must equal the number of sites it claims. An unclaimed site, or a count th
 | packages/runner/src/orchestrator.ts | } else if (isBcServer(a.caps.kind)) { | 1 | same-as-bcdev | quarantine safety net |
 | packages/runner/src/orchestrator.ts | ...(isBcServer(caps.kind) && | 1 | same-as-bcdev | a row whose body never ran |
 | packages/runner/src/orchestrator.ts | isBcServer(caps.kind) && contributed | 1 | same-as-bcdev | an unattested artifact quarantines (round 2 attests through rows) |
+| packages/runner/src/orchestrator.ts | if (!isBcServer(kind)) return; | 1 | same-as-bcdev | R1296: a setting that holds one BC call open past BC's OData operation limit is refused; a client run gets the same guard (it holds no long OData call today, so it only refuses a setting it never uses) |
+| packages/runner/src/orchestrator.ts | const bcCapMs = isBcServer(args.backend.capabilities().kind) | 1 | same-as-bcdev | R1296: a derived budget is capped under BC's OData operation limit on any BC server |
 | packages/runner/src/orchestrator.ts | cfg.killLedger === false && !isBcdev(caps.kind) | 1 | refuse:kill-ledger-flag-backend | --no-kill-ledger is refused on a client run |
 | packages/runner/src/orchestrator.ts | if (isBcdevClient(caps.kind)) { | 2 | new-arm | the experimental gate, never-mixed and flag refusals; the /cs and version preflight |
 | packages/runner/src/orchestrator.ts | if (isBcdevClient(caps.kind) && isClientFencedMode(caps.coverage)) { | 2 | new-arm | PR-511: the route refusal before status() (amendment 4 item 5), and the OnRun refusal and the id ranges before any lease, publish or op |
