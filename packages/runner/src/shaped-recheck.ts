@@ -279,7 +279,7 @@ export async function runShapedRecheck(d: ShapedRecheckDeps): Promise<ShapedRech
     d.emit({
       type: "warning",
       code: RECHECK_BUDGET_CODE,
-      message: `[lethal] ${RECHECK_BUDGET_CODE}: the shaped-survivor recheck's ${spent.budgetSeconds} s budget (${budgetOrigin(spent)}) ran out ${spent.inBaseline ? "inside its baseline" : "in its mutant phase"}; ${unreached.length} of ${targets.length} shaped survivor(s) have no recheck row, most likely because it never reached them, and stay survived:${named.join(", ")}${more > 0 ? `, and ${more} more` : ""}. Their verdicts depend on how long this host took, not on the code: raise the budget, or run the recheck on a quieter host (R1313).`,
+      message: `[lethal] ${RECHECK_BUDGET_CODE}: the shaped-survivor recheck's ${spent.budgetSeconds} s budget (${budgetOrigin(spent)}) ran out ${spent.inBaseline ? "inside its baseline" : "in its mutant phase"}; ${unreached.length} of ${targets.length} shaped survivor(s) have no recheck row, most likely because it never reached them, and stay survived: ${named.join(", ")}${more > 0 ? `, and ${more} more` : ""}. Their verdicts depend on how long this host took, not on the code: raise the budget, or run the recheck on a quieter host (R1313).`,
     });
   }
   return finished({
