@@ -212,6 +212,7 @@ describe("markedServerFor: the dev port names the server, on the BC on Linux hos
     expect(markedServerFor(H, 7149)).toBe("bc2");
     expect(markedServerFor(H, 7249)).toBe("bc3");
     expect(markedServerFor(H, 7449)).toBe("bc4"); // R-826b: BC 29
+    expect(markedServerFor(H, 7649)).toBe("bc6"); // PR-605: BC 29
   });
 
   test("an unknown port, or another host on a bc port, has no marker check", () => {

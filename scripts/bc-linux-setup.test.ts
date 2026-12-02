@@ -109,8 +109,8 @@ describe("continiaDependencyProblems", () => {
   });
 
   // R-826b: bc4 is BC 29. It is named on its own; `all` stays the BC 28.4 servers.
-  test("bc4 and bc5 (BC 29) are accepted by name, in every mode", () => {
-    for (const s of ["bc4", "bc5"] as const) {
+  test("bc4, bc5 and bc6 (BC 29) are accepted by name, in every mode", () => {
+    for (const s of ["bc4", "bc5", "bc6"] as const) {
       expect(parseArgs(["--server", s]).servers).toEqual([s]);
       expect(parseArgs(["--server", s, "--predict"])).toMatchObject({ predict: true });
       expect(parseArgs(["--server", s, "--write-config-only"])).toMatchObject({
@@ -118,7 +118,7 @@ describe("continiaDependencyProblems", () => {
         writeConfigOnly: true,
       });
     }
-    expect(() => parseArgs(["--server", "bc6"])).toThrow(/usage/);
+    expect(() => parseArgs(["--server", "bc7"])).toThrow(/usage/);
   });
 
   // PR-462/PR-478/PR-479/PR-590: bc4 stays on PR-309's 1.0.0.29 while DOTests' pinned series runs; the rest get
@@ -135,6 +135,8 @@ describe("continiaDependencyProblems", () => {
     // bc5 carries the same pinned series' second halves, so it is pinned with bc4.
     expect(controlFor("bc5")).toEqual(controlFor("bc4"));
     expect(Object.keys(CONTROL_PINS)).toEqual(["bc4", "bc5"]);
+    // PR-605: bc6 (BC 29, lent for P1-warm) carries no pin, so it gets CONTROL_APP like bc1-bc3.
+    expect(controlFor("bc6")).toEqual({ path: CONTROL_APP, sha256: CONTROL_SHA256 });
     // The pin's sha is the one checked: these bytes pass against their own pin and not the default.
     const bytes = Buffer.from("not a real app");
     const pin = { path: "/x/c.app", sha256: sha256Of(bytes) };
@@ -168,16 +170,14 @@ describe("continiaDependencyProblems", () => {
       "bc2",
       "bc3",
     ]);
-    expect(() => parseArgs(["--server", "bc6"])).toThrow(/`all` is bc1, bc2 and bc3 \(BC 28\.4\)/);
+    expect(() => parseArgs(["--server", "bc7"])).toThrow(/`all` is bc1, bc2 and bc3 \(BC 28\.4\)/);
   });
 
-  test("--with-continia and --accept-build are bc3's: bc4 and bc5 refuse them by name", () => {
-    expect(() => parseArgs(["--server", "bc4", "--with-continia"])).toThrow(
-      /bc3 only \(bc4 is BC 29\)/,
-    );
-    expect(() => parseArgs(["--server", "bc5", "--with-continia"])).toThrow(
-      /bc3 only \(bc5 is BC 29\)/,
-    );
+  test("--with-continia and --accept-build are bc3's: bc4, bc5 and bc6 refuse them by name", () => {
+    for (const s of ["bc4", "bc5", "bc6"])
+      expect(() => parseArgs(["--server", s, "--with-continia"])).toThrow(
+        new RegExp(`bc3 only \\(${s} is BC 29\\)`),
+      );
     expect(parseArgs(["--server", "bc3", "--with-continia"]).withContinia).toBe(true);
   });
 });
@@ -262,6 +262,7 @@ describe("config writer", () => {
       bc3: { odata: 7248, dev: 7249, api: 7252 },
       bc4: { odata: 7448, dev: 7449, api: 7452 },
       bc5: { odata: 7548, dev: 7549, api: 7552 },
+      bc6: { odata: 7648, dev: 7649, api: 7652 },
     });
     const cfg = buildConfig("bc4", login, paths, "sandbox-app") as {
       bcdev: Record<string, unknown>;
@@ -288,6 +289,20 @@ describe("config writer", () => {
     });
     expect(configFileName("bc5")).toBe("lethal.config.bc5.json");
     expect(launchFileName("bc5")).toBe("launch.bc5.json");
+  });
+
+  test("PR-605: bc6's config names bc6's three ports (a third BC 29, 2026-12-02)", () => {
+    const cfg = buildConfig("bc6", login, paths, "sandbox-app") as {
+      bcdev: Record<string, unknown>;
+    };
+    expect(cfg.bcdev).toMatchObject({
+      server: `${HOST}:7649`,
+      port: 7649,
+      baseUrl: `${HOST}:7648/BC`,
+      apiBaseUrl: `${HOST}:7652/BC`,
+    });
+    expect(configFileName("bc6")).toBe("lethal.config.bc6.json");
+    expect(launchFileName("bc6")).toBe("launch.bc6.json");
   });
 
   test("bc2's config names bc2's three ports and the W1 company", () => {

@@ -51,6 +51,8 @@ export const SERVERS = {
   bc4: { odata: 7448, dev: 7449, api: 7452 },
   /** A second BC 29 W1 (owner, 2026-11-27, for PR-427's split runs beside bc4); `--server all` skips it too. */
   bc5: { odata: 7548, dev: 7549, api: 7552 },
+  /** A third BC 29 W1 (29.0.54011.57673), lent for PR-605's P1-warm (owner, 2026-12-02), on CONTROL_APP; `all` skips it. */
+  bc6: { odata: 7648, dev: 7649, api: 7652 },
 } as const;
 export type ServerName = keyof typeof SERVERS;
 

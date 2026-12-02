@@ -31,6 +31,12 @@ The host comes from one place, `packages/runner/src/bc-host.ts` (`DEFAULT_BC_HOS
 | `bc2` | 7148 | 7149 | 7152 |
 | `bc3` | 7248 | 7249 | 7252 |
 | `bc4` (BC 29) | 7448 | 7449 | 7452 |
+| `bc5` (BC 29) | 7548 | 7549 | 7552 |
+| `bc6` (BC 29) | 7648 | 7649 | 7652 |
+
+`bc5` carries DOTests' second half beside `bc4`, with the same pinned control 1.0.0.29. `bc6` was lent on 2026-12-02 for
+PR-605's P1-warm (the PR-585 prune spec) and takes the control master pins (1.0.0.34). Both are BC 29, so `all` never
+reaches them, and neither runs any gate in the proof tables below.
 
 There is no BcContainerHelper and no Windows Docker context there: everything goes over the dev
 endpoint.
