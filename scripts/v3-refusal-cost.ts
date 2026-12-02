@@ -450,6 +450,13 @@ export const FAMILIES: readonly Family[] = [
     pattern: /XmlPort import without SetSource/,
   },
   {
+    // PR-609 (hash-guid-recordid Variant.List): BC gives '' for Format(List, 0, 9)
+    id: "format-of-list",
+    issue: "#8086",
+    label: "Format of a List (any standard format)",
+    pattern: /Format of a List \(standard format \d+\) is not pinned yet/,
+  },
+  {
     id: "testpage",
     issue: "LethAL",
     label: "a TestPage refused in the fenced session",
