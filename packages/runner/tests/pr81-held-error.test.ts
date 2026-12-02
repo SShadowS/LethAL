@@ -1438,14 +1438,23 @@ describe("PR-600 (R1301): a warm kill whose replay or reproduction stops at the 
       const cut = { ...r, endedBy: "cap" as const, ranCount: 1, verdicts: r.verdicts.slice(0, 1) };
       if (opts.confirmation === true) {
         replays += 1;
-        return cap === "replay" && replays === 1 ? cut : r;
+        if (cap !== "replay" || replays !== 1) return r;
+        cuts.push("replay");
+        return cut;
       }
       mutatedCalls += 1;
       // The 1st mutated call is the covering chunk [T1, T2, T3]; the 2nd, after a passing replay, reproduces [T1, T2].
-      return cap === "repro" && mutatedCalls === 2 ? cut : r;
+      if (cap !== "repro" || mutatedCalls !== 2) return r;
+      cuts.push(`repro ${opts.methods.map((m) => m.ref.method).join(",")}`);
+      return cut;
     };
     return b;
   };
+  /** Each cut the stub made, so a test can show its cap really fired where it meant (review SHOULD 3). */
+  let cuts: string[] = [];
+  afterEach(() => {
+    cuts = [];
+  });
   /** M0001's single (alone) runs of T2: the alone run under the mutant, its unmutated confirm, its reproduction. */
   const aloneT2 = (b: CarryStub) => b.singles.filter((s) => s.method === "T2");
 
@@ -1453,6 +1462,7 @@ describe("PR-600 (R1301): a warm kill whose replay or reproduction stops at the 
   test("a capped replay, the killer kills alone: killed by T2, confirmed and reproduced alone, marked", async () => {
     const b = capped("replay");
     const row = m1(await session(b, grouped));
+    expect(cuts).toEqual(["replay"]);
     expect(row?.verdict).toBe("killed");
     expect(row?.killingTest).toContain("T2");
     expect(row?.killReproduced).toBe(true);
@@ -1469,16 +1479,34 @@ describe("PR-600 (R1301): a warm kill whose replay or reproduction stops at the 
   // Red: drop the queue for a capped reproduction (the row stays `error` / `warm-confirmation-incomplete`).
   test("a capped reproduction, the killer kills alone: killed by T2, marked", async () => {
     const row = m1(await session(capped("repro"), grouped));
+    expect(cuts).toEqual(["repro T1,T2"]);
     expect(row?.verdict).toBe("killed");
     expect(row?.killingTest).toContain("T2");
     expect(row?.killReproduced).toBe(true);
     expect(row?.aloneRecheck).toEqual({ tests: [NAME("T2")] });
   });
 
+  // Red: drop the queue for a capped reproduction, or its held ending (the row becomes `error` with the R577 note only,
+  // or `survived`).
+  test("a capped reproduction, the killer passes alone, nothing else kills: error with the note, never survived", async () => {
+    const b = capped("repro", true);
+    const row = m1(await session(b, grouped));
+    expect(cuts).toEqual(["repro T1,T2"]);
+    expect(row?.verdict).toBe("error");
+    expect(row?.cause).toBe("warm-confirmation-incomplete");
+    expect(row?.failureNote).toContain("the replay stopped at the server's cap");
+    expect(row?.failureNote).toContain(CAPPED_ALONE_NOTE);
+    expect(row?.aloneRecheck).toEqual({ tests: [NAME("T2")] });
+    expect(aloneT2(b).filter((s) => s.mutant === "M0001")).toEqual([
+      { mutant: "M0001", method: "T2", outcome: "pass" },
+    ]);
+  });
+
   // Red: drop the held capped ending (the row becomes `survived`: a kill nothing disproved, silently lost).
   test("a capped replay, the killer passes alone, nothing else kills: error, never survived, and the note says so", async () => {
     const b = capped("replay", true);
     const row = m1(await session(b, grouped));
+    expect(cuts).toEqual(["replay"]);
     expect(row?.verdict).toBe("error");
     expect(row?.cause).toBe("warm-confirmation-incomplete");
     expect(row?.failureNote).toContain("stopped at the server's headroom cap");
@@ -1489,18 +1517,25 @@ describe("PR-600 (R1301): a warm kill whose replay or reproduction stops at the 
       expect(b.callLog.filter((c) => c.mutant === "M0001").flatMap((c) => c.methods)).toContain(t);
   });
 
-  // Red: let the held capped ending outrank a later confirmed kill.
+  // Red: let the held capped ending outrank a later confirmed kill; or drop the queue (no mark, no alone run).
   test("a capped replay, the killer passes alone, a later test kills: killed by that test", async () => {
-    const row = m1(await session(capped("replay", true, ["T4"]), grouped));
+    const b = capped("replay", true, ["T4"]);
+    const row = m1(await session(b, grouped));
+    expect(cuts).toEqual(["replay"]);
     expect(row?.verdict).toBe("killed");
     expect(row?.killingTest).toContain("T4");
     expect(row?.cause).toBeUndefined();
+    expect(row?.aloneRecheck).toEqual({ tests: [NAME("T2")] });
+    expect(aloneT2(b).filter((s) => s.mutant === "M0001")).toEqual([
+      { mutant: "M0001", method: "T2", outcome: "pass" },
+    ]);
   });
 
   // Red: queue every warm kill, or every warm-confirmation-incomplete (an alone run with no cap behind it).
   test("no cap: the warm kill as before; no alone run, no mark", async () => {
     const b = capped("none");
     const row = m1(await session(b, grouped));
+    expect(cuts).toEqual([]);
     expect(row?.verdict).toBe("killed");
     expect(row?.killingTest).toContain("T2");
     expect(row?.killPosition).toBe(2);

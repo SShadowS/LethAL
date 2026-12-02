@@ -14609,16 +14609,16 @@ function stopText(stopMs: number, budgetMs: number, setFrom: string): string {
 }
 
 /**
- * PR-55 (R1067): what a kill measured ALONE under the mutant says when the same test also fails
- * (or hangs) alone with no mutant. The cause stays `unstable`.
- */
-/**
  * PR-600 (R1301): appended to a capped confirmation's note when its killer was sent to PR-538's alone re-run and the
  * mutant still ended with no kill. It is the mutant's note only when that is so.
  */
 export const CAPPED_ALONE_NOTE =
-  "the killer was then run alone under the mutant (PR-538's path) and did not kill there, and no later covering test killed the mutant, so the batched kill stays unconfirmed: not a survivor (R1301)";
+  "the killer was then run alone under the mutant (PR-538's path) and gave no confirmed, reproduced kill there, and no later covering test killed the mutant, so the batched kill stays unconfirmed: not a survivor (R1301)";
 
+/**
+ * PR-55 (R1067): what a kill measured ALONE under the mutant says when the same test also fails
+ * (or hangs) alone with no mutant. The cause stays `unstable`.
+ */
 export const ALONE_UNSTABLE_NOTE =
   "fails (or hangs) when run alone with no mutant: it ran alone under the mutant after a cut in its codeunit, and tests of a codeunit share state in order, so the failure is not attributable to the mutant";
 
@@ -16292,6 +16292,8 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
         // (a cold, unmutated alone confirm, then an alone reproduction). The capped ending is held like R577's
         // `kill-not-reproduced`: if no test kills the mutant after it, the mutant is that error, never `survived`.
         // `true`: the covering loop goes on. Fail kills only: the op stopped at the failure, as PR-538 relies on.
+        // After a capped reproduction the mutant is still active and no pair is pending, so the drop and the
+        // re-activation cost one spare activate there; kept on purpose, so both paths share one helper.
         const queueCappedAlone = (d: {
           readonly capped?: true;
           readonly cause: MutantErrorCause | undefined;

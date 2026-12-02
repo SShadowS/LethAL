@@ -1377,10 +1377,13 @@ export const ERROR_CAUSE_INTERPRETATIONS: Record<MutantErrorCause, Interpretatio
   "warm-confirmation-incomplete": {
     meaning:
       "This mutant's killer failed or timed out at position k > 1 of its group call, and the " +
-      "confirmation replay of methods 1..k unmutated ended at the server's headroom cap before " +
-      "reaching method k (a replay is a slower re-run on wall clock, so the cap can fire on a " +
-      "prefix that fitted once). The kill could not be confirmed. No verdict. Re-run with " +
-      "`--resume`, or raise `--request-ceiling-ms` (R206).",
+      "confirmation replay of methods 1..k unmutated, or the mutated reproduction of the same " +
+      "prefix, ended at the server's headroom cap before reaching method k (a replay is a slower " +
+      "re-run on wall clock, so the cap can fire on a prefix that fitted once). For a failed " +
+      "killer, the killer was then run alone under the mutant (the row's `aloneRecheck` mark) and " +
+      "gave no confirmed, reproduced kill, and no later test killed the mutant (R1301). The kill " +
+      "could not be confirmed. No verdict. Re-run with `--resume`, or raise " +
+      "`--request-ceiling-ms` (R206).",
     entailedNegative:
       "Not a malformed answer and not a server fault: the cap is a clean, expected ending. Not a " +
       "kill: nothing established that the prefix passes unmutated.",
