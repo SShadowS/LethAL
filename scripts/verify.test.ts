@@ -2249,6 +2249,80 @@ describe("R1297 files the 180 s watchdog killed are rerun once, alone, like R128
     expect(calls.length).toBe(1);
     expect(s.code).toBe(1);
   });
+
+  // Review MAJOR: every crash must be a watchdog kill of that same file, and every watchdog line one such kill.
+  const noRerun: [string, Res][] = [
+    [
+      "a crash with no watchdog line (a segfault, say)",
+      {
+        code: 1,
+        output: killOnly.replace("SIGTERM", "SIGSEGV"),
+        watchdog: wd([]),
+      },
+    ],
+    [
+      "a watchdog line naming another file than the crash",
+      { code: 1, output: killOnly, watchdog: wd(killLines(TIMED, 4242)) },
+    ],
+    [
+      "a kill line with no crash in the summary",
+      {
+        code: 1,
+        output: killPlusTimeout
+          .replace(`✗ ${KILLED} (worker crashed: SIGTERM)`, "")
+          .replace(" 2 fail", " 1 fail"),
+        watchdog: wd(killLines(KILLED, 4242)),
+      },
+    ],
+    [
+      "the serial kill form",
+      {
+        code: 1,
+        output: killOnly,
+        watchdog: wd([
+          `watchdog: FAIL, ${KILLED} ran over 180 s in the bun test process 77 (serial) (a file stuck before its first test is named as the file before it). R622.`,
+          "watchdog: sent SIGTERM to the bun test process 77 (serial)",
+        ]),
+      },
+    ],
+    [
+      "a backstop line",
+      {
+        code: 1,
+        output: killOnly,
+        watchdog: wd([
+          ...killLines(KILLED, 4242),
+          "watchdog: backstop, worker 4242 outlived SIGKILL by 5000 ms; sent SIGKILL to this run's bun test process 1 through its handle, which stopped the whole run. R622.",
+        ]),
+      },
+    ],
+    [
+      "an unhandled error whose stack starts in the killed file (R1302 excuses timeouts only)",
+      {
+        code: 1,
+        output: [
+          `✗ ${KILLED} (worker crashed: SIGTERM)`,
+          "# Unhandled error between tests",
+          "-------------------------------",
+          `error: boom\n      at <anonymous> (/repo/${KILLED}:3:9)`,
+          "-------------------------------",
+          " 98 pass",
+          " 1 fail",
+          " 1 error",
+          "Ran 99 tests across 2 files. [200.00s]",
+        ].join("\n"),
+        watchdog: wd(killLines(KILLED, 4242)),
+      },
+    ],
+  ];
+  for (const [name, first] of noRerun)
+    test(`no rerun: ${name}`, async () => {
+      const { step, calls } = run(first, clean({ code: 0, output: alonePass }));
+      const s = await step;
+      expect(calls.length).toBe(1);
+      expect(s.code).toBe(1);
+      expect(s.rerun).toBeUndefined();
+    });
 });
 
 describe("PR-584 a failure on time across a logged server1 suspend is VOID, never FAIL", () => {

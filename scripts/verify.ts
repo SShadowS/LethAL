@@ -74,7 +74,9 @@
  *      kill or a timeout, those files are rerun the same way, under the same 180 s cap. Each rerun line and the receipt
  *      name the file's first-run outcome ("timed out" or "killed by the watchdog") and its outcome alone; the watchdog's
  *      FAIL lines stay printed. Any other watchdog line (the run-wide limit, a backstop, a serial kill) means no rerun,
- *      and a file killed again alone still fails the run.
+ *      and a file killed again alone still fails the run. Only Linux `--parallel` runs get it: a serial run's kill is the
+ *      serial form, and on Windows bun's crash name keeps `\` while the watchdog's path uses `/`, so the two never match
+ *      (the safe direction: no rerun).
  *
  * R616 (test DBs and stall figures). The preload puts each test process's scratch SQLite DBs on a
  * tmpfs when it can (see packages/runner/tests/helpers/test-db.ts), and each process reports where
@@ -1342,8 +1344,12 @@ export function timeoutOnlyFiles(
   if (files.size > RERUN_MAX_FILES) return undefined;
   // An unhandled error between tests is a failure that no `(fail)` line names. R1302: one is part of a timeout when
   // its own stack starts in a file that timed out (bun killed that test's children at its timeout, and its body went on
-  // to fail an assertion). The rerun runs that file alone, so a real error there shows again.
-  if (!unhandledErrorsAreTimeouts(output, new Set(files.keys()))) return undefined;
+  // to fail an assertion). The rerun runs that file alone, so a real error there shows again. R1297 review: only a
+  // timed-out file excuses one; a killed worker's body did not go on, so an error from a killed file is a real failure.
+  const timedOutFiles = new Set(
+    [...files].flatMap(([f, first]) => (first === "timed out" ? [f] : [])),
+  );
+  if (!unhandledErrorsAreTimeouts(output, timedOutFiles)) return undefined;
   return [...files]
     .map(([file, first]) => ({ file, first }))
     .sort((a, b) => (a.file < b.file ? -1 : 1));
