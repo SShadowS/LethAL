@@ -114,7 +114,7 @@ describe("PR-617: sweepFamily joins on the stored id and checks the cell is stil
 
   // Red: drop the setter rows in bcTsvLine (joinCells refuses a reader cell without them).
   test("a two-test cell gets its setter back, passed or failed", () => {
-    const r = cell("R", { reader: "x" } as Partial<Cell>);
+    const r = cell("R", { reader: { call: "x" } });
     const row = (bc: string) => ({ id: BASE_ID + 1, desc: "T R", cls: "equal", v3: "", bc });
     expect(bcTsvLine(row('fail: "V:[1]"'), r)).toEqual([
       `${BASE_ID + 1}.${SET_TEST}\tpass\t`,
