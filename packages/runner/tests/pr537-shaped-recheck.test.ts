@@ -635,7 +635,7 @@ describe("PR-622 (R1313): a shaped recheck whose budget ran out names what it ne
     const w = warnings(emitted);
     expect(w).toHaveLength(1);
     expect(w[0]).toContain(
-      "the shaped-survivor recheck's 4398 s budget (scaled from alRunnerV3.recheckBudgetSeconds: budget 4398 s = (inputs)) ran out in its mutant phase; 2 of 4 shaped survivor(s) were never rechecked and stay survived: ",
+      "the shaped-survivor recheck's 4398 s budget (scaled from alRunnerV3.recheckBudgetSeconds: budget 4398 s = (inputs)) ran out in its mutant phase; 2 of 4 shaped survivor(s) have no recheck row, most likely because it never reached them, and stay survived: ",
     );
     expect(w[0]).toContain(
       "M3 (src/Calc.al:3 lethal.empty-block), M4 (src/Calc.al:4 lethal.empty-block).",

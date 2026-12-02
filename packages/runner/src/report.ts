@@ -963,7 +963,7 @@ export const CAVEAT_INTERPRETATIONS: Record<Caveat, Interpretation> = {
       "A recheck ran out of its own time budget (`alRunnerV3.recheckBudgetSeconds`, scaled with the recheck's " +
       "baseline time up to twice that) before it scored every target. For the withheld-kill recheck, the ones it " +
       "never reached stay `error`, and their note says the budget ran out, not that the recheck found nothing. For the " +
-      "shaped-survivor recheck (R1313), they stay `survived`, and the warning names each one. The " +
+      "shaped-survivor recheck (R1313), they stay `survived`, and the warning names them (up to 20). The " +
       "`recheck-budget-exhausted` warning gives the count.",
     entailedNegative:
       "Those rows are not measured as errors or survivors by the code: on a quieter host, or with a larger budget, " +
