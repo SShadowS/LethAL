@@ -44,7 +44,7 @@ const CEILING_MS = 900_000;
 const GRACE_MS = 30_000;
 const PROBE_BUDGET_MS = 120_000;
 const LONG_BUDGET_MS = 300_000;
-const MIN_CONTROL = "1.0.0.33";
+const MIN_CONTROL = "1.0.0.34";
 
 function arg(name: string): string | undefined {
   const i = process.argv.indexOf(name);

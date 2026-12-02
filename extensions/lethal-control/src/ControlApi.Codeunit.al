@@ -1728,6 +1728,9 @@ codeunit 91003 "LC Control API"
                     Obj.Add('ranCount', Tok);
                     Group.Get('methods', Tok);
                     Obj.Add('methods', Tok);
+                    // PR-590: carried through, or the client never sees it (found live on bc2 in step 0, 1.0.0.33).
+                    Group.Get('elapsedMs', Tok);
+                    Obj.Add('elapsedMs', Tok);
                 end;
             end;
         Obj.WriteTo(Out);

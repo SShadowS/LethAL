@@ -46,7 +46,7 @@ describe("replaySequence", () => {
       activate: async (id) => {
         log.push(`activate ${String(id)}`);
       },
-      controlVersion: async () => "1.0.0.33",
+      controlVersion: async () => "1.0.0.34",
       batchWorkDate: () => (o.workDate === undefined ? "2026-11-19" : o.workDate || undefined),
       replayCall: async (r) => {
         session += 1;
@@ -164,10 +164,10 @@ describe("replaySequence", () => {
   });
 });
 
-test("the replay's control check: 1.0.0.33 and newer pass; older or unparsable is refused by name", () => {
-  expect(() => assertReplayControlVersion("1.0.0.33")).not.toThrow();
+test("the replay's control check: 1.0.0.34 and newer pass; older (1.0.0.33 dropped elapsedMs) or unparsable is refused by name", () => {
+  expect(() => assertReplayControlVersion("1.0.0.34")).not.toThrow();
   expect(() => assertReplayControlVersion("1.0.1.0")).not.toThrow();
-  for (const v of ["1.0.0.32", "1.0.0.29", "garbage"]) {
+  for (const v of ["1.0.0.33", "1.0.0.32", "1.0.0.29", "garbage"]) {
     expect(() => assertReplayControlVersion(v)).toThrow(ReplayControlTooOldError);
     expect(() => assertReplayControlVersion(v)).toThrow("bc-reach-prune-control-too-old");
   }

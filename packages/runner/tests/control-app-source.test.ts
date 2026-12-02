@@ -319,6 +319,10 @@ describe("per-method coverage in RunMany (PR-590, PR-585 spec §5)", () => {
     expect(procedureBody(many(), "RunAll")).toContain(
       "Out.Add('elapsedMs', DurationMs(CurrentDateTime - T0));",
     );
+    // ...and the answer builder carries it through: 1.0.0.33 dropped it here (step 0, bc2)
+    const build = procedureBody(api(), "BuildManyStatus");
+    expect(build).toContain("Group.Get('elapsedMs', Tok);");
+    expect(build).toContain("Obj.Add('elapsedMs', Tok);");
   });
 });
 

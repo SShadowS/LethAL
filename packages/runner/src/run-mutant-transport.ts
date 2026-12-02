@@ -518,7 +518,7 @@ function parseCoverageRows(
       action === "RunMutantWithCoverage"
         ? "the control app must be 1.0.0.9 or newer (MIN_CONTROL_VERSION), and a baseline " +
           "measured without coverage would silently report every mutant as no-coverage"
-        : "per-method coverage needs control app 1.0.0.33, and a method with no rows must never read as one that reached nothing";
+        : "per-method coverage needs control app 1.0.0.34, and a method with no rows must never read as one that reached nothing";
     throw new FencedCoverageError(
       `${action} status=ran but \`coverage\` is ${got}, expected an array — ${why}`,
     );
@@ -1988,11 +1988,11 @@ export class RunMutantTransport {
         workDate: entryDate,
       });
     }
-    // PR-590: a coverage call needs control 1.0.0.33, which always stamps `elapsedMs`; an older control has neither.
+    // PR-590: a coverage call needs control 1.0.0.34, which always stamps `elapsedMs` (1.0.0.33 dropped it on the way out).
     const elapsedMs = typeof result.elapsedMs === "number" ? result.elapsedMs : undefined;
     if (wantCoverage && elapsedMs === undefined)
       return malformed(
-        "RunMutantManyWithCoverage answered without elapsedMs (control app 1.0.0.33)",
+        "RunMutantManyWithCoverage answered without elapsedMs (control app 1.0.0.34)",
       );
     return {
       kind: "verdicts",

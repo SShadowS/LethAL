@@ -1,7 +1,7 @@
 /**
  * PR-590 step 2 (PR-585 spec r3 §3, §3.1, §4): the WARM evidence for the bcdev reach prune, as pure functions.
  *
- * A "replay" is an ordered test sequence S sent UNMUTATED through `RunMutantManyWithCoverage` (control 1.0.0.33) in the
+ * A "replay" is an ordered test sequence S sent UNMUTATED through `RunMutantManyWithCoverage` (control 1.0.0.34) in the
  * planned calls of `planCalls`, so each test's lines are recorded warm, in the same session layout its mutants will run
  * in. `replayEvidence` turns one replay's answers into per-test line evidence, or says why the replay gives none;
  * `reaches` is the union rule (warm OR cold line hits the mutant's `bcReachLine`).
@@ -16,9 +16,10 @@ import { objectKeyOf } from "./selection";
 
 /**
  * The control a replay needs (RunMutantManyWithCoverage, elapsedMs). `MIN_CONTROL_VERSION` stays 1.0.0.29
- * (orchestrator ruling, 2026-12-02): only this path needs more, and it refuses below by name (spec §5).
+ * (orchestrator ruling, 2026-12-02): only this path needs more, and it refuses below by name (spec §5). 1.0.0.34, not
+ * 1.0.0.33: 1.0.0.33 built `elapsedMs` but its answer builder dropped it (PR-590 step 0 on bc2).
  */
-export const REPLAY_MIN_CONTROL_VERSION = "1.0.0.33";
+export const REPLAY_MIN_CONTROL_VERSION = "1.0.0.34";
 
 export class ReplayControlTooOldError extends Error {
   readonly reason = "bc-reach-prune-control-too-old";

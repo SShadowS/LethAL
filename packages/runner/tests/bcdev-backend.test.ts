@@ -3246,9 +3246,9 @@ describe('coverageMode "fenced" (R58)', () => {
     { objectType: 1, objectId: 18, hits: 4, lineNo: 100 },
   ];
 
-  /** PR-590: control 1.0.0.33, the batch's baseline date set by one baseline call, then out of the bracket. */
+  /** PR-590: control 1.0.0.34, the batch's baseline date set by one baseline call, then out of the bracket. */
   async function replayReady(backend: BcDevMcpBackend): Promise<void> {
-    spyOn(backend, "controlVersion").mockResolvedValue("1.0.0.33");
+    spyOn(backend, "controlVersion").mockResolvedValue("1.0.0.34");
     await backend.run(ref, { coverage: "none", timeoutMs: 1000 });
     backend.baselinePhase(false);
   }
@@ -3315,7 +3315,7 @@ describe('coverageMode "fenced" (R58)', () => {
     }
   });
 
-  test("PR-590: replayCall refuses a control below 1.0.0.33 by name, before any call", async () => {
+  test("PR-590: replayCall refuses a control below 1.0.0.34 by name, before any call", async () => {
     const calls: Array<{ url: string; body: Record<string, unknown> }> = [];
     const { backend, cleanup } = await fencedBackend(
       calls,
@@ -3324,7 +3324,8 @@ describe('coverageMode "fenced" (R58)', () => {
       replayFactory(calls, ROWS_578),
     );
     try {
-      spyOn(backend, "controlVersion").mockResolvedValue("1.0.0.32");
+      // 1.0.0.33 has the action but drops elapsedMs: refused too
+      spyOn(backend, "controlVersion").mockResolvedValue("1.0.0.33");
       backend.baselinePhase(false);
       await expect(
         backend.replayCall({
@@ -3368,7 +3369,7 @@ describe('coverageMode "fenced" (R58)', () => {
       replayFactory(calls, ROWS_578),
     );
     try {
-      spyOn(backend, "controlVersion").mockResolvedValue("1.0.0.33");
+      spyOn(backend, "controlVersion").mockResolvedValue("1.0.0.34");
       // fencedBackend leaves the baseline bracket open
       await expect(backend.replayCall(replayOpts)).rejects.toThrow("inside the baseline bracket");
       await replayReady(backend);

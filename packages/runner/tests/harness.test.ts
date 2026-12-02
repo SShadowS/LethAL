@@ -346,7 +346,7 @@ describe("HarnessVerifier control-app version gate (R28)", () => {
     expect(message).toContain("reports version 1.0.0.28, older than the 1.0.0.29");
   });
 
-  test("PR-590: a 1.0.0.29 server (DOTests' bc4/bc5 pin) still passes; only the replay path needs 1.0.0.33", async () => {
+  test("PR-590: a 1.0.0.29 server (DOTests' bc4/bc5 pin) still passes; only the replay path needs 1.0.0.34", async () => {
     // A literal, not MIN_CONTROL_VERSION: raising the minimum past 1.0.0.29 must turn this red (orchestrator ruling).
     const info29 = await verifier(okFetch(info({ semver: "1.0.0.29" }))).verify();
     expect(info29.serverGeneration).toBeTruthy();

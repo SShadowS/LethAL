@@ -1645,7 +1645,7 @@ export class BcDevMcpBackend implements ExecutionBackend {
    * batch's artifact, with the hung-session stop always on (R658). Returns the call's answer in the shape
    * `replayEvidence` judges: each test's own line evidence by the cold path's rules (`replayLineEvidence`), or no
    * evidence at all, with its cause, for an answer that is not a verdict set or whose start WorkDate moved. Never a
-   * verdict. Refuses by name a control below 1.0.0.33 (`ReplayControlTooOldError`), before any call, and a call inside
+   * verdict. Refuses by name a control below 1.0.0.34 (`ReplayControlTooOldError`), before any call, and a call inside
    * the baseline bracket (its date would become the batch's, review M2).
    */
   async replayCall(opts: {

@@ -1,6 +1,6 @@
 /**
  * PR-590 (PR-585 spec §5, S5): `runMany` with `coverageObjectIdFilter` calls `RunMutantManyWithCoverage` (control app
- * 1.0.0.33) and returns each method's own rows; a missing or failed sentinel, or a missing/malformed coverage block, is
+ * 1.0.0.34) and returns each method's own rows; a missing or failed sentinel, or a missing/malformed coverage block, is
  * refused by name as a malformed answer, never read as "this test ran none of the target". Without the filter the call
  * is `RunMutantMany`, unchanged, and `elapsedMs` is carried when the control sends it.
  */
@@ -185,7 +185,7 @@ describe("PR-590: RunMutantManyWithCoverage on the client", () => {
     });
   }
 
-  test("a coverage answer without elapsedMs is refused (control 1.0.0.33 always sends it)", async () => {
+  test("a coverage answer without elapsedMs is refused (control 1.0.0.34 always sends it)", async () => {
     const { result } = run(
       answer({ elapsedMs: undefined }),
       req({ coverageObjectIdFilter: FILTER }),
