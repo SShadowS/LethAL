@@ -1985,6 +1985,7 @@ describe("generated JSON Schemas — report and stream (R152)", () => {
         "stop-hung-sessions",
         "stop-answer-400",
         "resumed",
+        "resume-baseline-drift",
         "untargeted-triggers",
         "attribution-unplaceable",
         "platform-artifact-kills",

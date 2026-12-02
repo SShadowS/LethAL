@@ -198,6 +198,30 @@ export type RunEventInput =
       readonly priorControlVersion?: string;
     }
   | {
+      /**
+       * PR-595 (R1298): on a resume, one batch whose baseline grades a test differently from an earlier run whose
+       * verdicts the report carries (`resumeChain`), or whose comparison is unknown. `mutants` are the codes whose
+       * verdict may rest on the other grade: covered by a flipped test now, or by its stored green coverage then.
+       * `unknownRuns`: earlier runs with no stored baseline for this tree; `chainCut`: the chain reached a resumed
+       * run stored before PR-595, so runs before it were not compared.
+       */
+      readonly type: "resume-baseline-drift";
+      readonly batchIndex: number;
+      readonly tests: readonly {
+        readonly test: string;
+        readonly now: "green" | "not-green";
+        readonly earlier: readonly {
+          readonly runId: number;
+          readonly grade: "green" | "not-green";
+        }[];
+      }[];
+      readonly mutants: readonly string[];
+      /** Flipped green-to-red tests whose earlier coverage no run stored: their mutants cannot be listed. */
+      readonly coverageUnknown: readonly string[];
+      readonly unknownRuns: readonly number[];
+      readonly chainCut: boolean;
+    }
+  | {
       readonly type: "phase-entered";
       readonly phase: RunPhase;
       readonly detail?: string;

@@ -23,6 +23,7 @@ import {
   type DeclarativeSiteFile,
   type ExcludedTestRecord,
   type NotInstrumentedFile,
+  type ResumeBaselineDrift,
   type SessionOutcome,
   type ShapedRecheckSummary,
   type TestMethodRecord,
@@ -235,6 +236,8 @@ export interface FoldedReport {
   readonly excludedTests?: readonly ExcludedTestRecord[];
   /** PR-583 (R1292): from the `baseline-warm-up` events, in order; absent when none ran. */
   readonly baselineWarmUps?: readonly BaselineWarmUpRecord[];
+  /** PR-595 (R1298): from the `resume-baseline-drift` events, merged over batches; absent when none. */
+  readonly resumeBaselineDrift?: ResumeBaselineDrift;
   readonly testSymbolsUnverifiedFiles?: readonly string[];
   readonly stopHungSessions?: boolean;
   readonly resumedFrom?: {
@@ -534,6 +537,13 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
   let testBuildSymbols: readonly string[] = [];
   let excludedTests: readonly ExcludedTestRecord[] = [];
   const baselineWarmUps: BaselineWarmUpRecord[] = [];
+  // PR-595 (R1298): `resume-baseline-drift`, merged over batches.
+  const driftTests: ResumeBaselineDrift["tests"][number][] = [];
+  const driftMutants = new Set<string>();
+  const driftCoverageUnknown = new Set<string>();
+  const driftUnknownRuns = new Set<number>();
+  let driftChainCut = false;
+  let sawDrift = false;
   let unverifiedTestFiles: readonly string[] = [];
 
   let baselineTests: readonly { readonly codeunitName: string; readonly file?: string }[] = [];
@@ -900,6 +910,14 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
         resumeFromRunId = e.fromRunId;
         resumePriorBcBuild = e.priorBcBuild; // PR-559
         resumePriorControlVersion = e.priorControlVersion;
+        break;
+      case "resume-baseline-drift":
+        sawDrift = true;
+        for (const t of e.tests) driftTests.push({ batchIndex: e.batchIndex, ...t });
+        for (const m of e.mutants) driftMutants.add(m);
+        for (const t of e.coverageUnknown) driftCoverageUnknown.add(t);
+        for (const r of e.unknownRuns) driftUnknownRuns.add(r);
+        if (e.chainCut) driftChainCut = true;
         break;
       case "stream-started":
         currentRunId = e.runId;
@@ -1358,6 +1376,17 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
     ...(testBuildSymbols.length > 0 ? { testBuildSymbols: [...testBuildSymbols] } : {}),
     ...(excludedTests.length > 0 ? { excludedTests } : {}),
     ...(baselineWarmUps.length > 0 ? { baselineWarmUps } : {}),
+    ...(sawDrift
+      ? {
+          resumeBaselineDrift: {
+            tests: driftTests,
+            mutants: [...driftMutants].sort(),
+            coverageUnknown: [...driftCoverageUnknown].sort(),
+            unknownRuns: [...driftUnknownRuns].sort((a, b) => a - b),
+            chainCut: driftChainCut,
+          },
+        }
+      : {}),
     ...(unverifiedTestFiles.length > 0
       ? { testSymbolsUnverifiedFiles: [...unverifiedTestFiles] }
       : {}),

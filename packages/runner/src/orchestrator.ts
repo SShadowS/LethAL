@@ -378,6 +378,7 @@ import {
   withoutRefusedTests,
 } from "./resume";
 import type { CarriedVerdict, ResumeIndex, SessionFingerprintInput } from "./resume";
+import { type PriorBaseline, baselineGradeFlips, driftAffected } from "./resume-baseline-drift";
 import {
   type RestartBatchDecision,
   type RestartResume,
@@ -6108,7 +6109,15 @@ interface ScoreBatchInput {
     lineEvidence: ReadonlySet<TestMethodRef>,
     /** PR-456: a restart-mode resume's decision for this batch (carry its survivors, or why not). */
     restart?: RestartBatchDecision,
+    /** PR-595: on a resume, each earlier carried run's baseline for this batch's tree, newest first. */
+    priors?: ResumePriors,
   ) => CoveringPlan | undefined;
+}
+/** PR-595 (R1298): the earlier runs a resumed batch compares its baseline grades with. */
+interface ResumePriors {
+  readonly priors: readonly PriorBaseline[];
+  /** The chain reached a resumed run stored before PR-595: runs before it were not compared. */
+  readonly chainCut: boolean;
 }
 /** R514: the run and batch whose stored baseline (R192) a batch reused. */
 interface ReusedBaseline {
@@ -7722,7 +7731,25 @@ async function scoreBatch(scope: BatchScope, input: ScoreBatchInput): Promise<Sc
           isStopped: stoppedByUs,
         })
       : undefined;
-  const plan = input.select(baseline, lineEvidence, restartDecision);
+  // PR-595 (R1298): on a resume, every earlier carried run's baseline for this batch's tree (found by hash, as the
+  // restart decision above finds it), so `select` can name a test whose grade changed between them and this run.
+  const resumedRunId = input.snapshot?.resumedRunId;
+  let priors: ResumePriors | undefined;
+  if (resumedRunId !== undefined) {
+    const chain = store.resumeChain(resumedRunId);
+    const key = snapshotKey;
+    priors = {
+      priors: chain.runs.map((r) => ({
+        runId: r,
+        baseline:
+          key === undefined || key.testAppHash === undefined
+            ? undefined
+            : store.priorRestartSnapshot(r, key.batchHash, key.testAppHash)?.baseline,
+      })),
+      chainCut: !chain.complete,
+    };
+  }
+  const plan = input.select(baseline, lineEvidence, restartDecision, priors);
   if (plan === undefined) return "nothing-to-run";
   const {
     mutants: toExecute,
@@ -9686,7 +9713,9 @@ async function runSessionBody(
         onGuarded: (g) => emit({ type: "tier-slowdown-guarded", ...g }),
         // PR-589 (R1293): the server1 suspend log, read at most every 10 s; a test may inject its own.
         sleep: cfg.tierSlowdownHost?.sleep ?? cachedSleepJudge(),
-        ...(cfg.tierSlowdownHost?.wallNow !== undefined ? { wallNow: cfg.tierSlowdownHost.wallNow } : {}),
+        ...(cfg.tierSlowdownHost?.wallNow !== undefined
+          ? { wallNow: cfg.tierSlowdownHost.wallNow }
+          : {}),
       })
     : undefined;
   emit({ type: "phase-entered", phase: "generate" });
@@ -9880,6 +9909,8 @@ async function runSessionBody(
         carryRule: { recorded: resolvedResume.recorded, current: carryCurrent },
       },
     };
+    // PR-595 (R1298): the link a later resume walks to compare baseline grades across every carried run.
+    cfg.store.setResumedFrom(runId, resolvedResume.runId);
   }
   // R298: objects declared inside, or after, a #if object wrapper, by the line map's own rule.
   // Passed to BOTH `coverageFilter` calls so no coverage mode and no fallback scores their mutants.
@@ -11341,6 +11372,7 @@ async function runSessionBody(
         baseline: readonly BaselineRow[],
         lineEvidence: ReadonlySet<TestMethodRef>,
         restartDecision?: RestartBatchDecision,
+        priors?: ResumePriors,
       ): CoveringPlan | undefined => {
         const greenTests = baseline.filter((b) => b.verdict.outcome === "pass");
         if (greenTests.length < baseline.length) baselineGreenOverall = false;
@@ -11564,6 +11596,64 @@ async function runSessionBody(
             unplaceableCount: split.unplaceable.size,
             unplaceableMutants: [...split.unplaceable].sort(),
           });
+        }
+        // PR-595 (R1298): a resumed batch names any test whose baseline grade differs from an earlier carried run's,
+        // and the mutants whose verdict may rest on the other grade.
+        if (priors !== undefined) {
+          const { flips, unknownRuns } = baselineGradeFlips(baseline, priors.priors);
+          if (flips.length > 0 || unknownRuns.length > 0 || priors.chainCut) {
+            const { mutants, coverageUnknown } = driftAffected({
+              flips,
+              priors: priors.priors,
+              coverageNone: caps.coverage === "none",
+              execute: execute.map((m) => m.mutantId),
+              covering: perMutantTests,
+              // A newly red test's stored green coverage, through the same filter that placed the carried rows.
+              coveredBy: (ref, coverage) =>
+                coverageFilter(
+                  execute,
+                  buildCoverageIndex([{ ref, coverage }], { lines: true, lineTrusted: () => true }),
+                  [ref],
+                  undefined,
+                  isHubCoverageMode(caps.coverage),
+                  batchRefused,
+                  () => {},
+                ).covered.keys(),
+              nameOf: qualifiedTestName,
+            });
+            const affected = new Set(mutants);
+            const tests = flips.map((f) => ({
+              test: qualifiedTestName(f.ref),
+              now: f.now,
+              earlier: f.earlier,
+            }));
+            emit({
+              type: "resume-baseline-drift",
+              batchIndex: batchIdx,
+              tests,
+              mutants: [...mutants],
+              coverageUnknown: [...coverageUnknown],
+              unknownRuns: [...unknownRuns],
+              chainCut: priors.chainCut,
+            });
+            emit({
+              type: "warning",
+              code: "resume-baseline-drift",
+              message: `[lethal] resume-baseline-drift: batch ${batchIdx}: ${
+                tests.length > 0
+                  ? `${tests.length} baseline test(s) graded differently from an earlier run whose verdicts this report carries (${tests
+                      .slice(0, 5)
+                      .map(
+                        (t) =>
+                          `${t.test} now ${t.now}, ${t.earlier.map((e) => `run ${e.runId} ${e.grade}`).join(", ")}`,
+                      )
+                      .join(
+                        "; ",
+                      )}${tests.length > 5 ? "; ..." : ""}): ${affected.size} mutant(s) may rest on the other grade${coverageUnknown.length > 0 ? `, and ${coverageUnknown.length} red test(s) have no stored green coverage, so their mutants are not listed` : ""}. `
+                  : ""
+              }${unknownRuns.length > 0 ? `No stored baseline for this tree in run(s) ${unknownRuns.join(", ")}: their grades are unknown, not unchanged. ` : ""}${priors.chainCut ? "The resume chain reaches a resumed run stored before PR-595: earlier runs are not compared. " : ""}(R1298)`,
+            });
+          }
         }
         // A mutant uncovered by any GREEN test but covered by a non-passing
         // baseline test is `error` (score-excluded) with a named note — never a

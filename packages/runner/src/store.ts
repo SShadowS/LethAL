@@ -997,6 +997,8 @@ export class ResultsStore {
       ["runs", "database_id TEXT", runCols],
       // PR-456: 1 once the run carried a survivor across a restart that lost the database; NULL otherwise.
       ["runs", "resumed_across_restart INTEGER", runCols],
+      // PR-595 (R1298): the run this one resumed; NULL for a fresh run and for a run stored before PR-595.
+      ["runs", "resumed_from INTEGER", runCols],
       // R442: NULL on an older row, read as untrusted: no history or resume carries from it.
       ["runs", "carry_hidden TEXT", runCols],
       // R391: NULL on an older row, read as "not recorded": no rule-1 carry from it.
@@ -1324,6 +1326,45 @@ export class ResultsStore {
       .query("UPDATE runs SET resumed_across_restart = 1 WHERE id = ?")
       .run(runId).changes;
     if (changed !== 1) throw new Error(`store.ts: markResumedAcrossRestart: no run ${runId}`);
+  }
+
+  /** PR-595 (R1298): records that `runId` resumed `priorRunId`, so a later resume can walk the chain. */
+  setResumedFrom(runId: number, priorRunId: number): void {
+    if (runId === priorRunId)
+      throw new Error(`store.ts: setResumedFrom: run ${runId} cannot resume itself`);
+    const changed = this.db
+      .query("UPDATE runs SET resumed_from = ? WHERE id = ?")
+      .run(priorRunId, runId).changes;
+    if (changed !== 1) throw new Error(`store.ts: setResumedFrom: no run ${runId}`);
+  }
+
+  /**
+   * PR-595 (R1298): `runId` and every run it resumed, newest first, by `resumed_from`. A run stored before PR-595 has
+   * no link: when the last run reached has no link but carried verdicts itself (it was a resume), the chain is cut
+   * there and `complete` is false, which a caller reports as unknown, never as "no earlier run".
+   */
+  resumeChain(runId: number): { runs: number[]; complete: boolean } {
+    const runs: number[] = [];
+    let cur: number | null = runId;
+    while (cur !== null) {
+      if (runs.includes(cur))
+        throw new Error(
+          `store.ts: resumeChain: run ${cur} resumes itself through ${runs.join(" <- ")}`,
+        );
+      runs.push(cur);
+      const row = this.db.query("SELECT resumed_from FROM runs WHERE id = ?").get(cur) as {
+        resumed_from: number | null;
+      } | null;
+      if (row === null) throw new Error(`store.ts: resumeChain: no run ${cur}`);
+      if (row.resumed_from === null) {
+        const carried = this.db
+          .query("SELECT 1 FROM mutants WHERE run_id = ? AND carried = 1 LIMIT 1")
+          .get(cur);
+        return { runs, complete: carried === null };
+      }
+      cur = row.resumed_from;
+    }
+    return { runs, complete: true };
   }
 
   /** R896: the per-codeunit modes an `isolation: "auto"` run chose (its candidates only). */

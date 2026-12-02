@@ -944,3 +944,130 @@ describe("R619 spy: snapshot reuse calls runMayLend once, after findBaselineSnap
     }
   });
 });
+
+// PR-595 (R1298): a resume whose baseline grades a test differently from an earlier carried run (c8: a calendar-
+// dependent test green in runs 1-2, red after midnight in runs 3-4) names the test, the runs and the mutants.
+describe("PR-595: resume baseline drift", () => {
+  /** A serve stub whose re-check of the stored snapshot fails (c8's path), so today's baseline runs again. */
+  const today = (failTest?: string, abortAfter?: number) =>
+    Object.assign(
+      new (class extends Stub {
+        override async run(ref: TestMethodRef): Promise<TestVerdict> {
+          const v = await super.run(ref);
+          return this.baselineRuns > 0 &&
+            v.outcome === "pass" &&
+            ref.method === failTest &&
+            !this.inMutants
+            ? {
+                ...v,
+                outcome: "fail",
+                failureMessage: "The date must not be later than the work date.",
+              }
+            : v;
+        }
+        get inMutants(): boolean {
+          return this.mutantRuns > 0;
+        }
+      })(abortAfter),
+      {
+        resumeRunsBaseline: true,
+        recheckReusedBaseline: async () => "a test's outcome differs",
+      },
+    );
+  async function driftCase(c: {
+    failToday?: string;
+    dropSnapshot?: boolean;
+    /** A middle resume (run 2) between run 1 and today; `cut`: its link is erased, as a pre-PR-595 row. */
+    middle?: "linked" | "cut";
+  }) {
+    const dirs = await project();
+    const store = new ResultsStore(":memory:");
+    await runSession({ ...base(store, dirs), backend: new Stub(ABORT_AFTER) });
+    const first = lastRun(store);
+    let second: number | undefined;
+    if (c.middle !== undefined) {
+      await runSession({
+        ...base(store, dirs),
+        backend: today(undefined, ABORT_AFTER),
+        resume: "last",
+        retryStranded: true,
+      });
+      second = lastRun(store);
+      if (c.middle === "cut")
+        store.db.run("UPDATE runs SET resumed_from = NULL WHERE id = ?", [second]);
+    }
+    if (c.dropSnapshot === true)
+      store.db.run("DELETE FROM baseline_snapshots WHERE run_id = ?", [first]);
+    const { events, emit } = collect(store, false);
+    const report = await runSession({
+      ...base(store, dirs),
+      backend: today(c.failToday),
+      resume: "last",
+      retryStranded: true,
+      emit: [emit],
+    });
+    const drift = events.flatMap((e) => (e.type === "resume-baseline-drift" ? [e] : []));
+    return { store, report, drift, events, first, second, now: lastRun(store) };
+  }
+
+  test("a test green in the carried run and red today is named with both grades, and every mutant it covered is listed", async () => {
+    const s = await driftCase({ failToday: "Pond" });
+    expect(s.drift).toHaveLength(1);
+    expect(s.drift[0]?.tests).toEqual([
+      {
+        test: "Sandbox Tests.Pond",
+        now: "not-green",
+        earlier: [{ runId: s.first, grade: "green" }],
+      },
+    ]);
+    // coverage "none": every mutant ran every green test, so every executed mutant of the batch is listed.
+    const scored = s.report.mutants.map((m) => m.mutantCode).sort();
+    expect(scored.length).toBeGreaterThan(0);
+    expect(s.drift[0]?.mutants).toEqual(scored);
+    expect(s.report.resumeBaselineDrift?.tests).toHaveLength(1);
+    expect(s.report.resumeBaselineDrift?.mutants).toEqual(scored);
+    expect(s.report.validity.caveats).toContain("resume-baseline-drift");
+    expect(warned(s.events, "resume-baseline-drift")[0]).toContain(
+      `Sandbox Tests.Pond now not-green, run ${s.first} green`,
+    );
+    // The link a later resume walks.
+    expect(s.store.resumeChain(s.now)).toEqual({ runs: [s.now, s.first], complete: true });
+  });
+
+  test("the same grades today: no drift event, field or caveat", async () => {
+    const s = await driftCase({});
+    expect(s.drift).toEqual([]);
+    expect(s.report.resumeBaselineDrift).toBeUndefined();
+    expect(s.report.validity.caveats).not.toContain("resume-baseline-drift");
+    expect(warned(s.events, "resume-baseline-drift")).toEqual([]);
+  });
+
+  test("an earlier run with no stored baseline is unknown, said in the field and the warning, not as a caveat", async () => {
+    const s = await driftCase({ failToday: "Pond", dropSnapshot: true });
+    expect(s.drift).toHaveLength(1);
+    expect(s.drift[0]?.tests).toEqual([]);
+    expect(s.drift[0]?.unknownRuns).toEqual([s.first]);
+    expect(s.report.resumeBaselineDrift?.unknownRuns).toEqual([s.first]);
+    expect(s.report.validity.caveats).not.toContain("resume-baseline-drift");
+    expect(warned(s.events, "resume-baseline-drift")[0]).toContain(
+      `run(s) ${s.first}: their grades are unknown`,
+    );
+  });
+
+  test("every run in the chain is compared, not only the resumed one: run 1 and run 2 both appear", async () => {
+    const s = await driftCase({ failToday: "Pond", middle: "linked" });
+    expect(s.second).toBeDefined();
+    expect(s.drift[0]?.tests[0]?.earlier).toEqual([
+      { runId: s.second ?? -1, grade: "green" },
+      { runId: s.first, grade: "green" },
+    ]);
+    expect(s.drift[0]?.chainCut).toBe(false);
+  });
+
+  test("a middle resume with no link (stored before PR-595) cuts the chain, and says so", async () => {
+    const s = await driftCase({ failToday: "Pond", middle: "cut" });
+    expect(s.drift[0]?.tests[0]?.earlier).toEqual([{ runId: s.second ?? -1, grade: "green" }]);
+    expect(s.drift[0]?.chainCut).toBe(true);
+    expect(s.report.resumeBaselineDrift?.chainCut).toBe(true);
+  });
+});
