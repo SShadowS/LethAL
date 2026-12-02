@@ -273,7 +273,7 @@ export async function runShapedRecheck(d: ShapedRecheckDeps): Promise<ShapedRech
       .slice(0, SHAPED_BUDGET_NAMED_MAX)
       .map(
         (t) =>
-          `${t.mutant.mutantId} (${t.mutant.file}:${t.mutant.startLine} ${t.mutant.operatorName})`,
+          `${t.mutant.mutantId} (${t.mutant.operatorName} at ${t.mutant.file} line ${t.mutant.startLine})`,
       );
     const more = unreached.length - named.length;
     d.emit({
