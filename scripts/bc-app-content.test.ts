@@ -128,6 +128,22 @@ describe("publishBytes: an explicit cap and a read-back after a cut", () => {
     expect(err.message).toBe("bc1: publishing a.app failed (HTTP 422): AL1024 refused");
     expect(calls).toEqual(["POST"]);
   });
+
+  test("an answered refusal whose body cannot be read still names its HTTP status, not an unknown outcome", async () => {
+    const body = new ReadableStream({
+      start: (ctl) => ctl.error(new Error("socket closed")),
+    });
+    const c: Conn = {
+      server: "bc1",
+      authorization: "Basic x",
+      fetch: (async () => new Response(body, { status: 500 })) as unknown as FetchFn,
+    };
+    const err = await publishBytes(c, "a.app", sent).catch((e) => e);
+    expect(err).not.toBeInstanceOf(PublishOutcomeUnknownError);
+    expect(err.message).toBe(
+      "bc1: publishing a.app failed (HTTP 500): (the answer's body could not be read: socket closed)",
+    );
+  });
 });
 
 // Five real alc 18.0.43.1464 builds (/coord/handoff/R-599/offline, digest-offline.log):
@@ -675,6 +691,27 @@ describe("decideAll / actAll", () => {
     await expect(actAll(decided, s.ops, () => {})).rejects.toThrow(
       "the target T is a kept minted build 1.0.20747.9; run the target's gate, or bc-republish.ts republish --mint target, then re-run setup",
     );
+  });
+
+  // R1295 (PR-623): the same shape as F6.2, but the publish's outcome is unknown: no remedy (it is an action), type kept.
+  test("an unknown publish outcome is re-thrown as it is: its type kept, no remedy appended", async () => {
+    const minted = buildFakeAppWithEntries({
+      "NavxManifest.xml": `<Package><App Id="${T_ID}" Name="T" Publisher="LethAL" Version="1.0.20747.9" /><Build Timestamp="t" /></Package>`,
+      "src/MutationSelector.Codeunit.al": "x",
+    });
+    const s = fakeServer({ T: { pkg: minted, rows: [row("1.0.20747.9")] } });
+    s.ids.set(T_ID, "T");
+    const unknown = new PublishOutcomeUnknownError("bc3: publishing D: outcome unknown (cut)");
+    s.ops.publish = async () => {
+      throw unknown;
+    };
+    const items: AppItem[] = [
+      { ...item("target", fakeNamed("T", T_ID), "target"), gateDeploys: true },
+      { ...item("tests", fakeNamed("D", D_ID), "dependent"), targetDir: "target" },
+    ];
+    const decided = await decideAll(items, s.ops, "setup", () => {});
+    expect(await actAll(decided, s.ops, () => {}).catch((e) => e)).toBe(unknown);
+    expect(unknown.message).toBe("bc3: publishing D: outcome unknown (cut)");
   });
 
   test("actAll refuses to run at all when anything was refused", async () => {

@@ -118,7 +118,6 @@ export async function publishBytes(
   // Wire shape from bc-dev-mcp (measured on Cronus28 BC 28.4): one multipart part named after the file.
   form.append(fileName, new Blob([bytes]), fileName);
   let res: Response;
-  let text = "";
   try {
     // A caller's own signal lifts Bun's hidden cut (`bcFetch`), so this cap is the only bound, body read included.
     res = await send(c)(`${devBase(c)}/dev/apps?${params}`, {
@@ -127,14 +126,18 @@ export async function publishBytes(
       body: form,
       signal: AbortSignal.timeout(capMs),
     });
-    if (!res.ok) text = (await res.text()).slice(0, 2000);
   } catch (err) {
     throw new PublishOutcomeUnknownError(
-      `${c.server}: publishing ${fileName}: outcome unknown (${(err as Error).message}, cap ${capMs / 1000} s); ${await readBackAfterCut(c, bytes)}. The publish may still be running on the server (R44): read the app again before any retry, never retry blind.`,
+      `${c.server}: publishing ${fileName}: outcome unknown (${(err as Error).message}, cap ${capMs / 1000} s); ${await readBackAfterCut(c, bytes)}. A read-back shows the published package, not that sync and install finished, and the publish may still be running on the server (R44): read the app and its installed row again before any retry, never retry blind.`,
     );
   }
-  if (!res.ok)
-    throw new Error(`${c.server}: publishing ${fileName} failed (HTTP ${res.status}): ${text}`);
+  if (res.ok) return;
+  // The server answered: a refusal, even when its body cannot be read.
+  const text = await res.text().then(
+    (t) => t.slice(0, 2000),
+    (err: Error) => `(the answer's body could not be read: ${err.message})`,
+  );
+  throw new Error(`${c.server}: publishing ${fileName} failed (HTTP ${res.status}): ${text}`);
 }
 
 /** What the server holds for the app in `bytes`, after a cut publish: one read, its own failure named, never thrown. */
@@ -826,6 +829,8 @@ export async function actAll(
         await ops.publish(fileName, item.local, opts.upgradeSchemaMode);
       else await ops.publish(fileName, item.local);
     } catch (err) {
+      // R1295: an unknown outcome has no remedy but a read; re-thrown as it is, its type kept.
+      if (err instanceof PublishOutcomeUnknownError) throw err;
       const remedy = opts.noMintRemedy === true ? "" : remedyFor(err, item, id.name, decided);
       throw new Error(`${(err as Error).message}${remedy}`);
     }
