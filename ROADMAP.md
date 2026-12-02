@@ -30,7 +30,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 Priority is deliberately not a column: the `order` field sets the ordering inside each section, and
 that ordering is the priority.
 
-**86 of 1257 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
+**87 of 1258 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
 
 ---
 
@@ -1302,6 +1302,7 @@ that ordering is the priority.
 - **R1292** · A cold BC server makes the first test of a bcdev baseline pay the first-touch load (DO: 47 s against 1.9 s warm), which can push it over the 120 s baseline cap: proposal, an opt-in throwaway warm-up call before each bcdev baseline (not counted, logged) · [R1292.md](docs/roadmap/R1292.md) · done (e62becc17)
 - **R1293** · Two more timed judgments must read the server1 suspend log: bench-record's run comparisons, and the tier-slowdown monitor (a test spanning a suspend inflates its duration and could trigger an acting-mode stop) · [R1293.md](docs/roadmap/R1293.md) · done (5ad24d937)
 - **R1294** · v3 split-queue lanes idle 23% of lane time on PR-151's one-window look-ahead bound, behind table field-trigger units merged into one procedure scope; an opt-in LETHAL_V3_LOOKAHEAD knob and a scoped DO A/B decide whether to widen it · [R1294.md](docs/roadmap/R1294.md) · open
+- **R1295** · Bun's fetch cuts any request with no answer at about 360 s ("TimeoutError: The operation timed out."): bcFetch now lifts it for a caller with its own signal (PR-590); the dev-endpoint publish (publishBytes) still has it as its only bound · [R1295.md](docs/roadmap/R1295.md) · open
 
 ---
 
