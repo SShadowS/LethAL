@@ -26,6 +26,9 @@ A change needs a new dated revision of this file, committed before the leg it af
   baseline, and the later legs reuse its snapshot (same batch hash, test app, server generation, BC build and control).
   A leg that re-measures a baseline instead says so, and its moves are read with that in mind.
 - Driver: `/coord/handoff/PR-613/run-leg.sh`, run from `/work/lethal-wt/pr-613` at c29c686d7.
+- **Selector ids, as PR-427's config:** `--selector-id 6175468 --control-id 6175467 --table-id 6175466` (the top of DO's
+  id range). The bc6 config has no `selectorIds` section, and the default 79199 is refused outside DO's ranges; the
+  first start of leg A stopped there, before any server call. Passed as flags, so the config file is unchanged.
 
 ## 1. Where and what
 
