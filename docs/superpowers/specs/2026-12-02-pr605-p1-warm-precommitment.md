@@ -13,6 +13,13 @@ A change needs a new dated revision of this file, committed before the leg it af
   the 7 Continia 30.0.0.0 apps through `bc-continia-publish` (one at a time), then DO and its test app through the bc-dev
   publish, then doctor. The only data seeded is the kit's CDO Setup row (R1283). `bc-linux-setup --with-continia` is
   bc3's BC 28.4 stack and is refused on every BC 29 server, so it is not used.
+- **The run config is not drift** (added after PR-605's setup, before any leg): every leg uses
+  `/coord/handoff/PR-605/bc6/lethal.config.bc6-do.json`, built by `/coord/handoff/PR-605/make-do-config.ts` from
+  `bc-linux-setup`'s bc6 sandbox-app config. It differs in exactly two fields:
+  - `bcdev.packageCachePath` names DO's own `.alpackages` (`/coord/handoff/PR-427/do-app/.alpackages`), because the
+    setup's symbol cache for bc6 holds no Continia package, and the doctor's `dependencies` check fails without them;
+  - `ciSessionKind` is `client` (PR-307; DOTests' setting).
+  If the server is set up again, the config is rebuilt the same way, and that is not a change to this pre-commitment.
 - **Code under test:** DO 03fe79a6, the apps `/coord/handoff/PR-427/build/do-app.app` (sha256 9018b8b5…) and
   `do-test.app` (f5abccd7…). Sources `/coord/handoff/PR-427/do-app` and `/coord/handoff/PR-427/do-test`.
 - **LethAL:** every leg runs on ONE LethAL commit (PR-606's merged head), and its sha is recorded in each leg's log.
