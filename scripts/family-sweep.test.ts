@@ -56,8 +56,18 @@ describe("PR-617: classifyMove sorts each cell into one move", () => {
     ["refused both times, same text", ref("x"), ref("x"), "unchanged"],
     ["refused both times, new text", ref("x"), ref("y"), "refusal changed"],
     ["al-runner not run now", eq, { cls: "v3 not run", v3: "skip" }, "newly refused"],
-    ["BC did not run it, al-runner moved", { cls: "bc not run", v3: "pass" }, { cls: "bc not run", v3: 'fail: "x"' }, "no BC answer"],
-    ["BC did not run it, al-runner the same", { cls: "bc not run", v3: "pass" }, { cls: "bc not run", v3: "pass" }, "unchanged"],
+    [
+      "BC did not run it, al-runner moved",
+      { cls: "bc not run", v3: "pass" },
+      { cls: "bc not run", v3: 'fail: "x"' },
+      "no BC answer",
+    ],
+    [
+      "BC did not run it, al-runner the same",
+      { cls: "bc not run", v3: "pass" },
+      { cls: "bc not run", v3: "pass" },
+      "unchanged",
+    ],
   ] as const)("%s", (_label, before, now, move) => {
     expect(classifyMove(before, now)).toBe(move);
   });
@@ -124,10 +134,23 @@ describe("PR-617: sweepFamily joins on the stored id and checks the cell is stil
 
 describe("PR-617: SWEEP_JOINS", () => {
   // Red: list a family twice, or name one that does not exist.
-  test("one join per family, each a listed family, no family both swept and unswept", () => {
+  test("one join per family, each a listed family", () => {
     const names = SWEEP_JOINS.map((j) => j.family);
     expect(new Set(names).size).toBe(names.length);
-    for (const n of names.filter((n) => n !== "date-keys")) expect(FAMILIES[n]).toBeDefined();
-    for (const n of unsweptFamilies()) expect(names).not.toContain(n);
+    for (const n of names) expect(FAMILIES[n]).toBeDefined();
+  });
+
+  // Red: add a family to FAMILIES without a join here (a new family must be listed, or named here as having none).
+  test("the families with no stored BC join, pinned", () => {
+    expect(unsweptFamilies()).toEqual([
+      "dotnet-no-object",
+      "platform-table-read",
+      "dotnet-exception",
+      "dotnet-exception-rsa",
+      "y1-refusals",
+      "y2-collation",
+      "edge-refusals",
+      "c6-refusals",
+    ]);
   });
 });
