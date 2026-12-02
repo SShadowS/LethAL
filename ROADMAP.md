@@ -30,7 +30,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 Priority is deliberately not a column: the `order` field sets the ordering inside each section, and
 that ordering is the priority.
 
-**96 of 1276 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
+**95 of 1276 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
 
 ---
 
@@ -659,7 +659,7 @@ that ordering is the priority.
 - **R1252** · A dry run refuses --selector-id/--control-id/--table-id, yet still checks the DEFAULT ids against the target's idRanges, so a target whose range excludes 79197-79199 cannot be previewed at all · [R1252.md](docs/roadmap/R1252.md) · done (7ef90717c)
 - **R1253** · `lethal run --resume` silently truncates an existing --progress-out file: the earlier segment's whole event history is lost without a word · [R1253.md](docs/roadmap/R1253.md) · done (0f635956f) — a refusal by name (ProgressOutResumeError, progress-out-would-truncate) before anything…
 - **R1299** · The withheld-kill recheck can run out of its time budget (alRunnerV3.recheckBudgetSeconds, 3,600 s) under load, and the mutants it never reached stay errors under the note "the recheck scored no row (not reached, or not found once)". The budget is not named, so a verdict depends on host load: c8 lost 36 kills that c7 recovered · [R1299.md](docs/roadmap/R1299.md) · done (bea4d7520)
-- **R1313** · The shaped-survivor recheck (PR-537) keeps a fixed budget (alRunnerV3.recheckBudgetSeconds) and its unreached rows keep the old note: R1299's scaling and PR-596's named shortfall cover the withheld-kill recheck only · [R1313.md](docs/roadmap/R1313.md) · open
+- **R1313** · The shaped-survivor recheck (PR-537) keeps a fixed budget (alRunnerV3.recheckBudgetSeconds) and its unreached rows keep the old note: R1299's scaling and PR-596's named shortfall cover the withheld-kill recheck only · [R1313.md](docs/roadmap/R1313.md) · done (16a335bac)
 
 ## Backends and tooling
 
