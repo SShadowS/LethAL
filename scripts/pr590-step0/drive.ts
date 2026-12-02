@@ -13,7 +13,8 @@
  *   cold     one RunMutantWithCoverage call per probe test (the cold, single-call lines);
  *   sentinel one RunMutantManyWithCoverage call of the first 3 tests (each must carry its sentinel);
  *   warm     interleaved: coverage call of all tests, plain call, coverage call, plain call (warm lines, overhead);
- *   long     one coverage call of the three 240 s tests at a 900 s ceiling (>= 700 s, answered, 0 locked renews).
+ *   long     one coverage call of the three 135 s tests at a 450 s ceiling (spec revision 4: about 405 s, under BC's
+ *            480 s OData limit; answered, 0 locked renews). Registrar 1.0.0.0's 3 x 240 s at 900 s was cut by BC.
  * Writes <out>/step0.json and <out>/renews.ndjson; logs to <out>/drive.log. Asserts nothing: the reading is done
  * from the JSON (`summary` holds the per-test line comparison, the overhead and the long call's renew streaks).
  * It STOPS at the first answer that is not a verdict set (a lost reply can leave an op in flight; the release is then
@@ -40,10 +41,13 @@ const ARTIFACT = "590c0de0590c0de0590c0de0590c0de0";
 const FILTER = "91500..91549";
 const TTL_S = 15;
 const BEAT_MS = 5_000;
-const CEILING_MS = 900_000;
+// Spec revision 4: the prune's ceiling; ceiling + grace = BC's default 480 s OData limit (R1296).
+const CEILING_MS = 450_000;
 const GRACE_MS = 30_000;
 const PROBE_BUDGET_MS = 120_000;
-const LONG_BUDGET_MS = 300_000;
+// 3 x 135 s fits: method 3 starts near 270 s, and 270 + 140 + 30 <= 450. (150 s capped at 270.1 + 150 + 30 = 450.1 s,
+// measured on bc2.)
+const LONG_BUDGET_MS = 140_000;
 const MIN_CONTROL = "1.0.0.34";
 
 function arg(name: string): string | undefined {

@@ -14,8 +14,9 @@ codeunit 93910 "PR590 Step0 Register"
     end;
 }
 
-// The long call: three methods of 240 s each on BC's own clock (bounded: each Sleep ends by itself), so one RunMany
-// call at a 900 s ceiling lasts over 700 s. Nothing reads or writes a table.
+// The long call (spec revision 4): three methods of 135 s each on BC's own clock (bounded: each Sleep ends by itself),
+// so one RunMany call at a 450 s ceiling lasts about 405 s, under BC's 480 s OData operation limit (R1296). 1.0.0.0 slept
+// 240 s each and was cut at 480 s by BC. Nothing reads or writes a table.
 codeunit 93911 "PR590 Step0 Long Tests"
 {
     Subtype = Test;
@@ -24,18 +25,18 @@ codeunit 93911 "PR590 Step0 Long Tests"
     [Test]
     procedure Long1()
     begin
-        Sleep(240000);
+        Sleep(135000);
     end;
 
     [Test]
     procedure Long2()
     begin
-        Sleep(240000);
+        Sleep(135000);
     end;
 
     [Test]
     procedure Long3()
     begin
-        Sleep(240000);
+        Sleep(135000);
     end;
 }
