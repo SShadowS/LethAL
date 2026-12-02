@@ -30,7 +30,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 Priority is deliberately not a column: the `order` field sets the ordering inside each section, and
 that ordering is the priority.
 
-**97 of 1274 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
+**98 of 1275 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
 
 ---
 
@@ -1319,6 +1319,7 @@ that ordering is the priority.
 - **R1309** · A bcdev warm replay that stops at a non-pass call records only "answered N of M planned calls" and drops why the call ended, so a shadow row cannot tell an order-dependent failure from a cap or a lost answer · [R1309.md](docs/roadmap/R1309.md) · open — found 2026-12-02 on PR-613 (P1-warm leg A, bc6, live)
 - **R1310** · Closing dates and 0D in Date keys as a generated BC differential (PR-616, family date-keys): 44 of 44 equal on bc1; the dates-formulas re-run on current gives 328 of 334 equal (was 300), no regression · [R1310.md](docs/roadmap/R1310.md) · closed 2026-12-02 — measured on bc1, nothing to file
 - **R1311** · Regression sweep of every generated family on current (PR-617, scripts/family-sweep.ts): 3,414 to 3,549 of 4,247 cells equal to BC, no regression · [R1311.md](docs/roadmap/R1311.md) · closed 2026-12-02 — measured, no regression, nothing to file
+- **R1312** · Retired keep entry xmldocument-readfrom-not-instream: legal AL reaches it now (PR-618's t10 cell); measure BC and rule whether its leg C case comes back (PR-619) · [R1312.md](docs/roadmap/R1312.md) · open
 
 ---
 
