@@ -236,7 +236,8 @@ export class TimeBudget {
   constructor(
     readonly seconds: number,
     private readonly startMs: number,
-    private readonly now: () => number,
+    /** PR-599: public, so a mutant's call costs are timed on the same (seamed) monotonic clock. */
+    readonly now: () => number,
   ) {}
   /** R955: set by `stop()` (a SIGTERM or SIGINT); the budget is then spent, whatever the clock says. */
   signalled = false;

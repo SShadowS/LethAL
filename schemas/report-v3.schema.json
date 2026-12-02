@@ -667,6 +667,34 @@
           "durationMs": {
             "type": "number"
           },
+          "costMs": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "covering",
+              "warmReplay",
+              "reproduce",
+              "confirm",
+              "prefetch"
+            ],
+            "properties": {
+              "covering": {
+                "type": "number"
+              },
+              "warmReplay": {
+                "type": "number"
+              },
+              "reproduce": {
+                "type": "number"
+              },
+              "confirm": {
+                "type": "number"
+              },
+              "prefetch": {
+                "type": "number"
+              }
+            }
+          },
           "procedureName": {
             "type": "string"
           },
@@ -1655,6 +1683,46 @@
               "type": "number"
             },
             "maxMs": {
+              "type": "number"
+            }
+          }
+        },
+        "costByRoleMs": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "covering",
+            "warmReplay",
+            "reproduce",
+            "confirm",
+            "prefetch",
+            "mutants",
+            "totalMs",
+            "perMutantMeanMs"
+          ],
+          "properties": {
+            "covering": {
+              "type": "number"
+            },
+            "warmReplay": {
+              "type": "number"
+            },
+            "reproduce": {
+              "type": "number"
+            },
+            "confirm": {
+              "type": "number"
+            },
+            "prefetch": {
+              "type": "number"
+            },
+            "mutants": {
+              "type": "number"
+            },
+            "totalMs": {
+              "type": "number"
+            },
+            "perMutantMeanMs": {
               "type": "number"
             }
           }

@@ -231,6 +231,7 @@ import {
 import {
   type BaselineClassification,
   type EventSubscriber,
+  type MutantCostMs,
   type RunEmitter,
   type RunEvent,
   STREAM_SCHEMA_VERSION,
@@ -11486,8 +11487,9 @@ async function runSessionBody(
             .join("; ");
           emit({
             type: "warning",
-            code: "resume-baseline-drift",
-            message: `[lethal] resume-baseline-drift: batch ${batchIdx}: ${tests.length} baseline test(s) graded differently from an earlier run whose verdicts this report carries (${shown}${tests.length > 5 ? "; ..." : ""}): ${mutants.length} mutant(s) may rest on the other grade${coverageUnknown.length > 0 ? `, and ${coverageUnknown.length} red test(s) have no stored green coverage, so their mutants are not listed` : ""}. See resumeBaselineDrift (R1298).`,
+            // PR-599: the owner's name for the warning (q-20261202T095044-19884db2); the caveat keeps its own code.
+            code: "resume-baseline-grade-changed",
+            message: `[lethal] resume-baseline-grade-changed: batch ${batchIdx}: ${tests.length} baseline test(s) graded differently from an earlier run whose verdicts this report carries (${shown}${tests.length > 5 ? "; ..." : ""}): ${mutants.length} mutant(s) may rest on the other grade${coverageUnknown.length > 0 ? `, and ${coverageUnknown.length} red test(s) have no stored green coverage, so their mutants are not listed` : ""}. See resumeBaselineDrift (R1298).`,
           });
         };
         if (greenTests.length === 0) {
@@ -15751,6 +15753,11 @@ interface RunMutantsArgs {
   /** R766 (b): the owner already prefetched the whole batch once, so this call does not. */
   readonly skipPrefetch?: boolean;
   /**
+   * PR-599 (R1300): each mutant's share of the prefetch requests that served it (`chargePrefetch`). The parallel queue
+   * passes its own, filled by the lanes' unit prefetches; absent, this call keeps one for its own window prefetches.
+   */
+  readonly prefetchShareMs?: Map<string, number>;
+  /**
    * PR-552 (R1278): the BATCH's warm-replay cache (one per deployed build, shared by its lanes). Absent: every warm
    * confirmation replays live, as before.
    */
@@ -15846,6 +15853,10 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
   // raises a fast tier's budgets. It only ever raises a budget (`budgetOf` takes the max with the
   // baseline's duration); every kill is still judged against the budget its run was SENT.
   const measuredToday = new Map<string, { readonly ms: number; readonly byMutant: string }>();
+  // PR-599 (R1300): the prefetch share each mutant carries into its `costMs`, timed on the session's clock (monotonic;
+  // the `clockMs` seam in tests).
+  const prefetchShare = args.prefetchShareMs ?? new Map<string, number>();
+  const costNow = args.timeBudget?.now ?? monoNow;
   const bcCapMs = isBcServer(args.backend.capabilities().kind)
     ? bcBudgetCapMs(STOP_GRACE_MS)
     : undefined;
@@ -15941,9 +15952,16 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
   // PR-327 (c), R1174: a survivor whose ledger order crossed test codeunits is walked once more, in the
   // no-ledger order, by yielding the same mutant a second time. `ask` is set by the walk's end, `cur` is
   // live for the second yield only. The second walk's rows replace the first's: it is scored alone.
+  // PR-599 (review 3): `prior` carries the first walk's call costs into the re-walk's `costMs` (its `durationMs` stays
+  // the re-walk's only, as before).
+  type RewalkPrior = { covering: number; warmReplay: number; reproduce: number; confirm: number };
   const rw: {
-    ask?: { readonly id: string; readonly order: TestMethodRef[] } | undefined;
-    cur?: { readonly id: string; readonly order: TestMethodRef[] } | undefined;
+    ask?:
+      | { readonly id: string; readonly order: TestMethodRef[]; readonly prior?: RewalkPrior }
+      | undefined;
+    cur?:
+      | { readonly id: string; readonly order: TestMethodRef[]; readonly prior?: RewalkPrior }
+      | undefined;
   } = {};
   const mutantEntries = function* () {
     for (const e of args.mutants.entries()) {
@@ -15967,13 +15985,16 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
     if (win !== undefined && prefetch !== undefined && rw.cur === undefined) {
       const clock = args.timeBudget;
       const prefetchT0 = performance.now();
-      await prefetch.call(args.backend, prefetchPlans({ ...args, mutants: win }), {
+      const winPlans = prefetchPlans({ ...args, mutants: win });
+      const shareT0 = costNow();
+      await prefetch.call(args.backend, winPlans, {
         // R955: no clamp for a session with no `--time-budget` (its clock is only a signal latch).
         ...(clock !== undefined && Number.isFinite(clock.seconds)
           ? { remainingMs: () => clock.remainingMs() }
           : {}),
         ...(firstWindow ? { batchPlans: prefetchPlans(args) } : {}),
       });
+      chargePrefetch(prefetchShare, winPlans, costNow() - shareT0); // PR-599
       firstWindow = false;
       if (timings !== undefined) {
         timings.window += 1;
@@ -16150,6 +16171,31 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
     // this used to be written to alongside, which nothing ever read.
     let permissionRefusedTest: string | undefined;
     let spent = 0;
+    // PR-599 (R1300): the calls `spent` leaves out, timed where they are made (monotonic: a suspend is outside).
+    const extraMs = { warmReplay: 0, reproduce: 0, confirm: 0 };
+    const timedAs = async <T>(role: keyof typeof extraMs, run: () => Promise<T>): Promise<T> => {
+      const t0 = costNow();
+      try {
+        return await run();
+      } finally {
+        extraMs[role] += costNow() - t0;
+      }
+    };
+    // PR-599: this mutant's `costMs`, the first walk's added on a re-walk (review 3). Review 1: a mutant that got a
+    // prefetch share was answered from that prefetch (al-runner-v3), so its covering rows' time is already inside
+    // `prefetch`: `covering` is 0 there, never counted twice. (A mutant served partly from a prefetch and partly live
+    // loses its live part from `covering`; named, rare.) `durationMs` is unchanged.
+    const costOf = (coveringMs: number): MutantCostMs => {
+      const prefetch = Math.round(prefetchShare.get(m.mutantId) ?? 0);
+      const prior = rw.cur?.id === m.mutantId ? rw.cur.prior : undefined;
+      return {
+        covering: (prefetch > 0 ? 0 : coveringMs) + (prior?.covering ?? 0),
+        warmReplay: Math.round(extraMs.warmReplay + (prior?.warmReplay ?? 0)),
+        reproduce: Math.round(extraMs.reproduce + (prior?.reproduce ?? 0)),
+        confirm: Math.round(extraMs.confirm + (prior?.confirm ?? 0)),
+        prefetch,
+      };
+    };
     const chargedWalls = new Set<string>(); // R963: the calls whose wall is already charged (rows with no own time)
     // Whether any instrumented guard fired during this mutant's runs — see
     // `MutantOutcome.guardObserved`. Left undefined on a backend that never attests.
@@ -16432,15 +16478,17 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
         }
         const reproduce = async (): Promise<ReproDecision | undefined> => {
           if (args.backend.killsMustReproduce !== true) return undefined;
-          const r = await reproduceKill({
-            args,
-            m,
-            step,
-            leaseSession,
-            resyncOpSeq,
-            testResultBuffer,
-            ...(aloneKill ? { alone: true as const } : {}),
-          });
+          const r = await timedAs("reproduce", () =>
+            reproduceKill({
+              args,
+              m,
+              step,
+              leaseSession,
+              resyncOpSeq,
+              testResultBuffer,
+              ...(aloneKill ? { alone: true as const } : {}),
+            }),
+          );
           stepDeactivated = false; // reproduceKill re-activates the mutant first
           return r;
         };
@@ -16518,14 +16566,16 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
             isRunMutantFoundNone(v.failureMessage)
           ) {
             stepDeactivated = true;
-            const d = await confirmFoundNone({
-              args,
-              m,
-              step,
-              leaseSession,
-              resyncOpSeq,
-              testResultBuffer,
-            });
+            const d = await timedAs("confirm", () =>
+              confirmFoundNone({
+                args,
+                m,
+                step,
+                leaseSession,
+                resyncOpSeq,
+                testResultBuffer,
+              }),
+            );
             if (d.kind === "confirmed") {
               skip.add(ref.codeunitId);
               discoveryFailed.push(ref);
@@ -16609,15 +16659,17 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
         if (v.outcome === "timeout") {
           if (step.groupPosition > 1) {
             stepDeactivated = true;
-            const warm = await confirmWarm({
-              args,
-              m,
-              step,
-              leaseSession,
-              resyncOpSeq,
-              testResultBuffer,
-              ...(args.warmReplayCache !== undefined ? { cache: args.warmReplayCache } : {}),
-            });
+            const warm = await timedAs("warmReplay", () =>
+              confirmWarm({
+                args,
+                m,
+                step,
+                leaseSession,
+                resyncOpSeq,
+                testResultBuffer,
+                ...(args.warmReplayCache !== undefined ? { cache: args.warmReplayCache } : {}),
+              }),
+            );
             if (warm.kind === "confirmed") {
               // PR-43: always reproduced here; the warm replay has no unmutated confirm of this
               // test's own time, so the v3-cpu-stop skip (cold site below) cannot apply.
@@ -16651,15 +16703,17 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
           // R206 §2.2: a kill at group position k > 1 was measured WARM. Confirm it by replaying
           // methods 1..k of the SAME call unmutated, in another fresh session.
           stepDeactivated = true;
-          const warm = await confirmWarm({
-            args,
-            m,
-            step,
-            leaseSession,
-            resyncOpSeq,
-            testResultBuffer,
-            ...(args.warmReplayCache !== undefined ? { cache: args.warmReplayCache } : {}),
-          });
+          const warm = await timedAs("warmReplay", () =>
+            confirmWarm({
+              args,
+              m,
+              step,
+              leaseSession,
+              resyncOpSeq,
+              testResultBuffer,
+              ...(args.warmReplayCache !== undefined ? { cache: args.warmReplayCache } : {}),
+            }),
+          );
           if (warm.kind === "confirmed") {
             const repro = await reproduce();
             if (repro?.kind === "error") {
@@ -16721,7 +16775,10 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
             args.backend.sendKillPair !== undefined
           ) {
             args.safety.assertSafe(`sendKillPair(${m.mutantId})`);
-            await args.backend.sendKillPair(m.mutantId, ref);
+            // PR-599 (review 2): the pair request runs the unmutated confirm and the reproduction at once; the reads
+            // after it are near 0 ms, so its wall is charged here, as the confirm's.
+            const sendKillPair = args.backend.sendKillPair.bind(args.backend);
+            await timedAs("confirm", () => sendKillPair(m.mutantId, ref));
           }
           if (aloneKill) {
             // PR-55: one event per alone confirm, so a measured diff can attribute a moved verdict.
@@ -16732,29 +16789,32 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
             });
           }
           stepDeactivated = true;
-          await activateOnce(args.backend, args.safety, null);
           // Layer 5C-B2: `runFenced` here too — the confirm rerun earns the same single fresh
           // attempt after a proven-complete lost ack, so an intermittent unreadable answer during
           // confirmation costs a kill verdict no more than it costs a covering run's.
+          // PR-599: timed with its activation, as the cold confirm's cost (R516).
           const {
             verdict: confirmRaw,
             lostAck: confirmLostAck,
             retried: confirmRetried,
             retryAfter: confirmRetryAfter,
             original: confirmOriginal,
-          } = await runFenced(
-            args.backend,
-            args.safety,
-            ref,
-            {
-              coverage: "none",
-              timeoutMs: confirmMs,
-              ...(aloneKill ? { alone: true as const } : {}),
-            },
-            leaseSession,
-            args.emit,
-            resyncOpSeq,
-          );
+          } = await timedAs("confirm", async () => {
+            await activateOnce(args.backend, args.safety, null);
+            return runFenced(
+              args.backend,
+              args.safety,
+              ref,
+              {
+                coverage: "none",
+                timeoutMs: confirmMs,
+                ...(aloneKill ? { alone: true as const } : {}),
+              },
+              leaseSession,
+              args.emit,
+              resyncOpSeq,
+            );
+          });
           // R658 (D6): our stop's `op-stopped` and `stopped-after-completion` on the confirm are the
           // timeout they are, so they reach `confirm-stopped` below, never a lease branch.
           const confirm = ownStopAsTimeout(confirmRaw);
@@ -17272,7 +17332,17 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
       // only; the unit timing spans both walks.
       const noLedger = orderCoveringTests(covering, m, newKillLedger(), args.memberCountsByTest);
       if (ledgerCrossedCodeunits(ordered, noLedger)) {
-        rw.ask = { id: m.mutantId, order: noLedger };
+        // PR-599 (review 3): the first walk's calls, carried into the re-walk's `costMs`.
+        rw.ask = {
+          id: m.mutantId,
+          order: noLedger,
+          prior: {
+            covering: spent,
+            warmReplay: extraMs.warmReplay,
+            reproduce: extraMs.reproduce,
+            confirm: extraMs.confirm,
+          },
+        };
         continue;
       }
     }
@@ -17438,6 +17508,8 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
         killingTestRef,
         reproduction,
         stopEvidence,
+        undefined, // acrossRestart: a carried survivor's only
+        costOf(spent),
       );
       // PR-538 (R1273): after the row it marks, so the fold attaches the mark to a row that exists.
       if (aloneRechecked.length > 0) {
@@ -17622,6 +17694,22 @@ function prefetchPlans(
 }
 
 /**
+ * PR-599 (R1300): one prefetch request's wall, shared over the mutants it served by their test-call count (a mutant
+ * with 10 covering tests carries twice the share of one with 5), into `share`. A request that served none charges
+ * nobody.
+ */
+export function chargePrefetch(
+  share: Map<string, number>,
+  plans: readonly { readonly mutantId: string; readonly refs: readonly unknown[] }[],
+  wallMs: number,
+): void {
+  const calls = plans.reduce((n, p) => n + p.refs.length, 0);
+  if (calls === 0) return;
+  for (const p of plans)
+    share.set(p.mutantId, (share.get(p.mutantId) ?? 0) + (wallMs * p.refs.length) / calls);
+}
+
+/**
  * R766 (b): the batch's mutants on N lanes (`--workers N`, al-runner v3 only). The owner prefetches the
  * whole batch once, with the N = 1 grouping; then a pull queue hands out procedure scopes (see
  * `parallel-queue.ts`), each scope's mutants in manifest order on one lane, through the ordinary loop
@@ -17664,6 +17752,9 @@ async function runMutantsParallel(
   },
 ): Promise<void> {
   const { owner, lanes, onMutantFinished, ...rest } = args;
+  // PR-599 (R1300): one map for the call, filled by every lane's unit prefetch, read by each unit's covering loop.
+  const prefetchShareMs = new Map<string, number>();
+  const costNow = args.timeBudget?.now ?? monoNow;
   // PR-99: N > 1 splits the prefetch: no owner-wide window prefetch; each lane prefetches exactly the unit it
   // takes, on its own daemon, then scores it (the batch setup is the owner's, once, below).
   const { prepareBatch, barrierPassed, laneGateMeasured, watchLaneGate } = owner;
@@ -17736,10 +17827,13 @@ async function runMutantsParallel(
         : {}),
     };
     if (!split) {
-      await owner.prefetchMutants?.(prefetchPlans({ ...args, mutants: window }), {
+      const plans = prefetchPlans({ ...args, mutants: window });
+      const t0 = costNow();
+      await owner.prefetchMutants?.(plans, {
         ...prefetchOpts,
         ...(wi === 0 ? { batchPlans: prefetchPlans(args) } : {}),
       });
+      chargePrefetch(prefetchShareMs, plans, costNow() - t0); // PR-599 (review 6)
       // The prefetch itself can use up the budget: no lane runs a live mutant after that.
       if (spent()) break;
     }
@@ -17842,10 +17936,12 @@ async function runMutantsParallel(
                   return;
                 const per = batch.map((u) => prefetchPlans({ ...args, mutants: u }));
                 try {
+                  const t0 = costNow();
                   await backend.prefetchMutants(per.flat(), {
                     ...prefetchOpts,
                     unitSizes: per.map((p) => p.length),
                   });
+                  chargePrefetch(prefetchShareMs, per.flat(), costNow() - t0); // PR-599
                 } catch (err) {
                   commit.fail(batch[0]?.[0]?.mutantId, err);
                   throw err;
@@ -17871,13 +17967,23 @@ async function runMutantsParallel(
           // own daemon. A throw here is before the unit's first `begin`: blame the unit's first mutant
           // (`selfKept` false), not the lane's previous unit (`current()` would name that one).
           try {
-            await backend.prefetchMutants(prefetchPlans({ ...args, mutants: unit }), prefetchOpts);
+            const plans = prefetchPlans({ ...args, mutants: unit });
+            const t0 = costNow();
+            await backend.prefetchMutants(plans, prefetchOpts);
+            chargePrefetch(prefetchShareMs, plans, costNow() - t0); // PR-599
           } catch (err) {
             commit.fail(unit[0]?.mutantId, err);
             throw err;
           }
         }
-        await runMutantsOnBackend({ ...rest, backend, mutants: unit, sink, skipPrefetch: true });
+        await runMutantsOnBackend({
+          ...rest,
+          backend,
+          mutants: unit,
+          sink,
+          skipPrefetch: true,
+          prefetchShareMs,
+        });
       },
     });
     if (widest === undefined || ran.started > widest.started) widest = ran;
@@ -18798,6 +18904,8 @@ export function record(
   // restart, or of a run that carried so). Rides ONLY on `mutant-carried`; the fold derives the
   // `resumed-across-restart` caveat from it, never from a warning code.
   acrossRestart?: boolean,
+  // PR-599 (R1300): every call this mutant cost, by role (`MutantCostMs`). Passed by the covering loop only.
+  costMs?: MutantCostMs,
 ): number {
   const key = identityKeyOf(m);
   // PR-212 §2c (i): no remaining test covers this mutant, and a left-out company-writing test names its object,
@@ -18920,6 +19028,7 @@ export function record(
       verdict,
       batchIndex,
       durationMs,
+      ...(costMs !== undefined ? { costMs } : {}),
       ...(killingTest !== undefined ? { killingTest } : {}),
       ...(failureNote !== undefined ? { failureNote } : {}),
       ...(killingTestFailure !== undefined ? { killingTestFailure } : {}),
