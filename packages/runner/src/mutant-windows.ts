@@ -234,7 +234,8 @@ export class TimeBudget {
       }
     | undefined;
   constructor(
-    readonly seconds: number,
+    /** PR-621 (R1299): set again only by `SessionConfig.rescaleTimeBudget` (the withheld-kill recheck's scaled budget). */
+    public seconds: number,
     private readonly startMs: number,
     /** PR-599: public, so a mutant's call costs are timed on the same (seamed) monotonic clock. */
     readonly now: () => number,

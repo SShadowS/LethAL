@@ -94,8 +94,6 @@ import {
   renderConfirmation,
   sha256Hex,
 } from "./confirm";
-import { HybridBackendNotBcdevError } from "./hybrid-gate";
-import { mergeHybrid, renderHybrid } from "./hybrid-merge";
 import { dependencyCheckWarning, dependencyCodeunitsOf } from "./dependency-codeunits";
 import { DeploymentVerifier } from "./deployment-verifier";
 import { ENV_STATUS_REACHABLE_NO_VENDOR_STATUS, dependencyClosure, runDoctor } from "./doctor";
@@ -119,6 +117,8 @@ import {
 } from "./env-tool-session";
 import type { EnvToolSession } from "./env-tool-session";
 import { loadEquivalenceMarks } from "./equivalence-marks";
+import { HybridBackendNotBcdevError } from "./hybrid-gate";
+import { mergeHybrid, renderHybrid } from "./hybrid-merge";
 import { symbolPackageIdentity } from "./published-test-app";
 import { watchProjectInputs } from "./source-drift";
 import { type CachedPackage, type TextSearchApp, readCachedPackage } from "./text-search-fields";
@@ -208,7 +208,7 @@ import {
   testProjectNestedProblem,
 } from "./verify";
 import { setPackageCacheDirs, walkFiles, walkFilesSync } from "./walk";
-import { type RecheckRunner, recheckSiteKey } from "./withheld-recheck";
+import { type RecheckRunner, recheckSiteKey, scaledRecheckBudget } from "./withheld-recheck";
 
 /**
  * `cli.ts` is argument marshaling only — everything that decides pass/fail
@@ -3694,7 +3694,7 @@ export function v3RecheckOf(a: NestedMethodRunnerDeps): SessionConfig["recheck"]
   if (!section.recheckWithheldKills) return undefined;
   return {
     budgetSeconds: section.recheckBudgetSeconds,
-    runner: v3NestedMethodRunner({ ...a, dir: "recheck", label: "recheck" }),
+    runner: v3NestedMethodRunner({ ...a, dir: "recheck", label: "recheck", scaleBudget: true }),
   };
 }
 
@@ -3702,11 +3702,21 @@ export function v3RecheckOf(a: NestedMethodRunnerDeps): SessionConfig["recheck"]
  * PR-537: PR-144's nested session, shared by the withheld-kill recheck (`dir` "recheck") and the shaped-survivor
  * recheck (`dir` "shaped-recheck"): the main pass's config with isolation `method`, a fresh backend under
  * `<scratchRoot>/<dir>` and an in-memory store, narrowed to the request's sites and tests. It carries neither recheck.
+ * PR-621 (R1299): `scaleBudget` (the withheld-kill recheck only; the shaped one keeps its fixed budget, R1313) scales
+ * the nested budget with its own baseline time (`scaledRecheckBudget`).
  */
 export function v3NestedMethodRunner(
-  a: NestedMethodRunnerDeps & { readonly dir: string; readonly label: string },
+  a: NestedMethodRunnerDeps & {
+    readonly dir: string;
+    readonly label: string;
+    readonly scaleBudget?: true;
+  },
 ): RecheckRunner {
   return async (req) => {
+    let scale =
+      a.scaleBudget === true
+        ? scaledRecheckBudget(req.budgetSeconds, req.targets.length, undefined)
+        : undefined;
     const methodConfig: LethalConfigFile = {
       ...a.effectiveConfig,
       // PR-256 (rule 2): the recheck is a confirm path; it never carries the stop.
@@ -3797,7 +3807,16 @@ export function v3NestedMethodRunner(
         lines,
         exactSites,
         keepOnlyTests: req.tests,
-        timeBudgetSeconds: req.budgetSeconds,
+        // PR-621 (R1299): the withheld-kill recheck starts at the upper bound and is rescaled at each baseline's end.
+        timeBudgetSeconds: scale?.seconds ?? req.budgetSeconds,
+        ...(scale !== undefined
+          ? {
+              rescaleTimeBudget: (baselineSeconds: number) => {
+                scale = scaledRecheckBudget(req.budgetSeconds, req.targets.length, baselineSeconds);
+                return scale.seconds;
+              },
+            }
+          : {}),
       });
       const ctx = report.validity.executionContexts.find((c) => c.binarySha256 !== undefined);
       // PR-596 (R1299): the nested session stopped because its BUDGET ran out. The same `timeBudget` block also carries
@@ -3810,10 +3829,15 @@ export function v3NestedMethodRunner(
         tb.stoppedByMemory === undefined &&
         tb.stoppedByDaemonChurn === undefined &&
         tb.stoppedByTierSlowdown === undefined
-          ? { budgetSeconds: tb.budgetSeconds, inBaseline: tb.baselineStopped !== undefined }
+          ? {
+              budgetSeconds: tb.budgetSeconds,
+              inBaseline: tb.baselineStopped !== undefined,
+              ...(scale !== undefined ? { scale: scale.text } : {}),
+            }
           : undefined;
       return {
         ...(budgetSpent !== undefined ? { budgetSpent } : {}),
+        ...(scale !== undefined ? { budgetScale: scale.text } : {}),
         rows: report.mutants,
         baseline: events.flatMap((e) =>
           e.type === "baseline-batch-finished"
