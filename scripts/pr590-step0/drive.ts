@@ -1,5 +1,5 @@
 /**
- * PR-590 step 0 (PR-585 spec §8 step 0, §3.1, §5): measure control 1.0.0.33's RunMany per-method coverage and its
+ * PR-590 step 0 (PR-585 spec §8 step 0, §3.1, §5): measure control 1.0.0.34's RunMany per-method coverage and its
  * 960 s runway on a bc server, through LethAL's own transport (`RunMutantTransport`, `LeaseClient`), every call with
  * mutantId "" (nothing active). The probe apps are the R1290 probe (`scripts/r1290-probe`, plain build) and the
  * registrar beside this file, which registers an invented artifact for the probe app and carries three 240 s tests.

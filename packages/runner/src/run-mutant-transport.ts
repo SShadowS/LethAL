@@ -295,7 +295,7 @@ interface RunMutantManyAnswer {
   /** R206 §2.1: see `RunMutantResult`. */
   readonly testRunsBefore?: unknown;
   readonly sessionId?: unknown;
-  /** PR-590 (control app 1.0.0.33). */
+  /** PR-590 (control app 1.0.0.34; 1.0.0.33 built it but its answer dropped it). */
   readonly elapsedMs?: unknown;
 }
 
@@ -439,7 +439,7 @@ export interface RunMutantManyRequest {
   /** How often the watchdog reads `GetOperationStatus` while the request is open. */
   readonly watchdogPollMs?: number;
   /**
-   * PR-590 (control app 1.0.0.33, PR-585 spec §5): present = the call goes to `RunMutantManyWithCoverage` and every
+   * PR-590 (control app 1.0.0.34, PR-585 spec §5): present = the call goes to `RunMutantManyWithCoverage` and every
    * entry must carry its own coverage rows and a hit sentinel; absent = `RunMutantMany`, exactly as before. The
    * artifact's own id ranges, as `RunMutantRequest.coverageObjectIdFilter`; an empty one is a caller-contract
    * violation (R58: unfiltered coverage does not answer in time).
@@ -464,7 +464,7 @@ export type RunMutantManyResult =
       readonly ranCount: number;
       readonly verdicts: readonly TestVerdict[];
       readonly durationMs: number;
-      /** PR-590 (control app 1.0.0.33): the server's own elapsed time for the call; absent from an older control. */
+      /** PR-590 (control app 1.0.0.34): the server's own elapsed time for the call; absent from an older control. */
       readonly elapsedMs?: number;
       /** PR-590: one row set per verdict, in order; present exactly when the request asked for coverage. */
       readonly coverage?: readonly (readonly FencedCoverageRow[])[];
