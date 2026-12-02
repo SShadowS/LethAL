@@ -2077,8 +2077,8 @@ export interface SessionConfig {
   readonly timeBudgetSeconds?: number;
   /**
    * PR-621 (R1299): called at each `phase-left` `baseline` with the session's baseline seconds so far; its result
-   * becomes the time budget in seconds from then on. Only the withheld-kill recheck's nested session sets it
-   * (`scaledRecheckBudget`); absent, the budget stays `timeBudgetSeconds`.
+   * becomes the time budget in seconds from then on. Only the nested sessions of the withheld-kill and (PR-622) the
+   * shaped-survivor rechecks set it (`scaledRecheckBudget`); absent, the budget stays `timeBudgetSeconds`.
    */
   readonly rescaleTimeBudget?: (baselineSeconds: number) => number;
   /**

@@ -183,7 +183,7 @@ export function budgetSpentReason(budget: NonNullable<NestedRecheckResult["budge
 }
 
 /** PR-621: where a spent budget came from: the configured key, or the scaled formula with its inputs. */
-function budgetOrigin(budget: NonNullable<NestedRecheckResult["budgetSpent"]>): string {
+export function budgetOrigin(budget: NonNullable<NestedRecheckResult["budgetSpent"]>): string {
   return budget.scale === undefined
     ? "alRunnerV3.recheckBudgetSeconds"
     : `scaled from alRunnerV3.recheckBudgetSeconds: ${budget.scale}`;
