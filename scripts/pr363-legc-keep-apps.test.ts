@@ -83,7 +83,8 @@ const FULL_APP_SHA256: Readonly<Record<string, string>> = {
   // PR-548 fix round: moved on purpose (was 78dcfbbc7499…): Add resets both key fields after Init, and RefsSet's TableId differs from its RecordId's table
   "followups-1130": "e1338ae70f2ebd7099aa716871c6e6a00fadee3fbe5f67c99a7a5d31da20895f",
   // PR-607: added with the family (the app al-runner and BC ran on 2026-12-02)
-  "xml-dom": "d9df7cb57f7221dd6d1f3a2a4ee4ef3c14c17e6800e47bda63bbd142348f5238",
+  // PR-608: 4 cells appended (the app al-runner and BC ran on 2026-12-02, 15:4xZ)
+  "xml-dom": "6ff241d35c0debd42cc0ad498d7673ae95c78dd5398b8c7b7b81c2884dd64730",
 };
 
 describe("PR-363: emitApp's subset option", () => {

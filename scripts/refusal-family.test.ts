@@ -7519,7 +7519,8 @@ describe("PR-548: the followups-1130 family", () => {
 
 describe("PR-607: the xml-dom family", () => {
   const f = XML_DOM;
-  const CELLS = 123;
+  // PR-608: 4 cells appended (123 -> 127), so the first 123 keep their ids
+  const CELLS = 127;
   const name = (c: Cell): string => `${c.type}.${c.method}`;
   const al = (): string => emitApp(f)["src/Cells.al"] ?? "";
   const byGroup = (g: string): number => f.cells.filter((c) => c.type === g).length;
@@ -7532,7 +7533,7 @@ describe("PR-607: the xml-dom family", () => {
   });
 
   // Red: drop a cell, reuse a type/method pair, or move the helper off the id right after the last cell.
-  test("123 cells with distinct names in 8 groups, 1 helper right after them, 1 table and 4 XmlPorts", () => {
+  test("127 cells with distinct names in 8 groups, 1 helper right after them, 1 table and 5 XmlPorts", () => {
     expect(new Set(f.cells.map(name)).size).toBe(CELLS);
     check523Ids(f, CELLS, 1);
     expect(al()).toContain(`codeunit ${BASE_ID + 1 + CELLS} "XD Helper"`);
@@ -7542,6 +7543,7 @@ describe("PR-607: the xml-dom family", () => {
       "51001",
       "51002",
       "51003",
+      "51004",
     ]);
     expect({
       Dom: byGroup("Dom"),
@@ -7552,7 +7554,14 @@ describe("PR-607: the xml-dom family", () => {
       XPath: byGroup("XPath"),
       Ns: byGroup("Ns"),
       Port: byGroup("Port"),
-    }).toEqual({ Dom: 31, Decl: 7, Read: 15, Opts: 5, Escape: 23, XPath: 13, Ns: 12, Port: 17 });
+    }).toEqual({ Dom: 31, Decl: 7, Read: 17, Opts: 5, Escape: 23, XPath: 13, Ns: 12, Port: 19 });
+    // PR-608: the appended cells are the last four, so PR-607's 123 keep their codeunit ids
+    expect(f.cells.slice(123).map(name)).toEqual([
+      "Read.StreamUtf8Standalone",
+      "Read.StreamNoDeclaration",
+      "Port.ExportPrefixedNamespace",
+      "Port.ImportPrefixedNamespace",
+    ]);
     expect(f.testPermissions).toBe("Disabled");
   });
 
