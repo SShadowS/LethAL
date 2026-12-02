@@ -4,6 +4,13 @@ Written 2026-12-02 by lethal-preproc, BEFORE any leg runs. The legs run under PR
 the replay caller, the planner and the report fields) once it has landed. Nothing below may change after a leg starts.
 A change needs a new dated revision of this file, committed before the leg it affects.
 
+**Revision 2 (2026-12-02, before any leg; from PR-606's Opus plan review, `/coord/handoff/PR-606/plan.md` §12):**
+- A1 and A1′ run `LETHAL_BC_REACH_PRUNE=plan` (planned calls, no replays), not `off`. Revision 1's `off` would have made
+  A1 today's chunking at a 420 s ceiling, so A1 against A would have mixed layout moves with replay moves.
+- The double-replay disagreement is defined (§3 rule 4), and both replays of a key are always fresh.
+- P-b is scored from a fixed input and no longer conflicts with criterion 1 (§4).
+- The scorer's joins are by test ref (`testKeyOf`) and the full site key, never by bare test name.
+
 ## 1. Where and what
 
 - **Server:** `bc6`, BC 29.0.54011.57673 W1, on server1 (lent by the owner for this work on 2026-12-02). It runs under a
@@ -39,8 +46,8 @@ A change needs a new dated revision of this file, committed before the leg it af
 |---|---|---|---|---|
 | A | `shadow` | 420 s / 30 s | yes, each key TWICE (§3 S7) | Subscribers, E-Documents, Email |
 | A′ | `shadow` | 420 s / 30 s | yes, twice | Subscribers, E-Documents |
-| A1 | off | 420 s / 30 s | no | Subscribers, E-Documents, Email |
-| A1′ | off | 420 s / 30 s | no | Subscribers, E-Documents |
+| A1 | `plan` (revision 2) | 420 s / 30 s | no | Subscribers, E-Documents, Email |
+| A1′ | `plan` (revision 2) | 420 s / 30 s | no | Subscribers, E-Documents |
 | A0 | off | today's defaults (ceiling 300 s, floor 180 s, grace 30 s) | no | Subscribers, E-Documents, Email |
 
 Order: A, A′, A1, A1′, A0. Every leg starts from the same baseline snapshot.
@@ -62,7 +69,13 @@ or a null `bcReachLine`.
    baseline line) says "not reached".
 2. **At least 80% of the denominator decided.**
 3. **0 shadow kills by a dropped test:** no mutant in A was killed by a test the rules would have dropped.
-4. **The double run is reported:** the number of keys whose two replays disagree on any test's hit at any `bcReachLine`.
+4. **The double run is reported:** the number of keys whose two replays disagree. Two replays of a key DISAGREE when
+   one gives evidence and the other none, or when any test's hit at any eligible mutant's `bcReachLine` in the batch
+   differs (revision 2). A key gives evidence only when both replays give evidence and agree.
+
+Also counted and reported, and never read as "not reached": pairs whose test the mutant's own walk never answered
+(the walk stopped first, or `reachedActive` was unanswered). Such a pair cannot be a false drop, and it is not in the
+denominator's "decided" count unless the union decides it.
 
 If P1-warm fails, the series STOPS: no leg B, and the failure goes to the orchestrator with its pairs listed.
 
@@ -73,7 +86,12 @@ If P1-warm fails, the series STOPS: no leg B, and the failure goes to the orches
   holds whatever A shows.
 - **P-b. The warm-only reach of revision 2 §1** (edocs-a M0070–M0073, 26 pairs reached only warm, by tests such as
   `CDO Stale XML Session Tests.*`): every one of the 26 is decided "reached" by the warm replay, or is undecided. None
-  is "not reached". If any of these 26 is "not reached", criterion 1 fails.
+  is "not reached".
+  - The 26 pairs are a FIXED input, `/coord/handoff/PR-606/pb-pairs.tsv`: PR-578's MISMATCH rows for those mutants
+    (`/coord/handoff/PR-578/p1-result.txt`), joined to PR-427's edocs-a report by the full site key, written before A.
+  - Scoring (revision 2): a pair that A's own walk reached and the union says "not reached" fails criterion 1 (it is a
+    false drop). A pair that A's own walk did NOT reach (the planned layout removed the warm-only reach) is a P-b miss,
+    reported with its key, and not a criterion 1 failure.
 - **P-c. Order-dependent sequences give no evidence,** so A's regenerated predicted-move list (PR-577 r2 §4) is EMPTY.
 - **P-d. Layout:** no survivor sequence's plan caps at 420 s / 30 s (spec §3.1 on PR-427's data). A leg A key with a
   deviated layout is counted and listed.
