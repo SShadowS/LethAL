@@ -3153,6 +3153,8 @@ describe('coverageMode "fenced" (R58)', () => {
     }
   });
 
+  /** PR-590: every `runMany` request a `replayFactory` transport received, in order. */
+  const replayRequests: Parameters<RunMutantTransport["runMany"]>[0][] = [];
   /** PR-590: a transport whose RunMutantManyWithCoverage answers ONE method with `rows`, sentinel hit. */
   function replayFactory(
     calls: Array<{ url: string; body: Record<string, unknown> }>,
@@ -3195,8 +3197,15 @@ describe('coverageMode "fenced" (R58)', () => {
       };
       return new Response(JSON.stringify({ value: JSON.stringify(inner) }), { status: 200 });
     }) as typeof fetch;
+    // The request the backend hands the transport, so a test can read what the wire cannot (stopHungSessions).
+    class SpyMany extends RunMutantTransport {
+      override async runMany(req: Parameters<RunMutantTransport["runMany"]>[0]) {
+        replayRequests.push(req);
+        return super.runMany(req);
+      }
+    }
     return (targetAppId: string, artifactId: string, controlState: ControlState) =>
-      new RunMutantTransport(
+      new SpyMany(
         { baseUrl: "http://bc:7048/BC", company: "CRONUS", username: "u", password: "p" },
         targetAppId,
         artifactId,
@@ -3250,6 +3259,8 @@ describe('coverageMode "fenced" (R58)', () => {
       ]);
       expect(calls[0]?.body.mutantId).toBe("");
       expect(calls[0]?.body.coverageObjectIdFilter).toBe("79000..79199");
+      // R658: an unmutated replay always gets the hung-session stop
+      expect(replayRequests.at(-1)?.stopHungSessions).toBe(true);
       expect(a).toEqual({
         kind: "verdicts",
         endedBy: "complete",
@@ -4351,6 +4362,22 @@ describe("fenced coverage: #if-wrapped objects are refused by name (R298)", () =
       expect(await backend.coverageRefusals()).toEqual(new Map());
       const said = warn.mock.calls.map((c) => String(c[0]));
       expect(said.filter((s) => s.includes("coverage refused"))).toHaveLength(0);
+    } finally {
+      warn.mockRestore();
+      await cleanup();
+    }
+  });
+
+  // PR-590: the warm replay's line evidence drops a refused object's rows, as the cold map does (R298).
+  test("PR-590: lineEvidenceOf drops a refused (#if-wrapped) object's rows and keeps a plain one's", async () => {
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    const { backend, cleanup } = await deployed([]);
+    try {
+      const rows = [
+        { objectType: 5, objectId: 50103, lineNo: 6, hits: 1 },
+        { objectType: 5, objectId: 50107, lineNo: 6, hits: 1 },
+      ];
+      expect(backend.lineEvidenceOf(rows)).toEqual({ "codeunit:50107": [6] });
     } finally {
       warn.mockRestore();
       await cleanup();
