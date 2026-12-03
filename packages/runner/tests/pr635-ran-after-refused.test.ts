@@ -132,6 +132,8 @@ describe("PR-635: ranAfterRefused", () => {
       "ran after refused test HangsDirty (Test exceeded 3s timeout.); the missing state may cause this";
     expect(keep.test(note(hung, "dirty"))).toBe(false);
     expect(keep.test(note(LINE, "the wall clock ran out"))).toBe(false);
+    // Review (delta): a failure that itself holds the refusal marker closes the daemon as a plain row does.
+    expect(keep.test(note(LINE, "x NotRun: out-of-scope: Commit inside a test"))).toBe(false);
     expect(
       keep.test(note("ran after refused install code (x); the missing state may cause this", "y")),
     ).toBe(false);

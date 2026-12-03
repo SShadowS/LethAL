@@ -1389,8 +1389,12 @@ async function serveKeepReasons(env: V3ProbeEnv, app: string, root: string): Pro
       r.message !== undefined &&
       (V3_SERVE_SAFE_REFUSALS[entry]?.test(r.message) === true ||
         // PR-635 amendment 3: ADR-083 made R1019's binding cascade a ran-after row, kept under `ran-after`.
+        // Review: as strict as R1019's entry, the exact "already bound" failure.
         (entry === "cascade-manual-binding" &&
-          V3_SERVE_SAFE_REFUSALS["ran-after"]?.test(r.message) === true));
+          V3_SERVE_SAFE_REFUSALS["ran-after"]?.test(r.message) === true &&
+          r.message.endsWith(
+            "this failure is not trusted: The binding of codeunit 50684 was unsuccessful. The codeunit has already been bound.",
+          )));
     // R705: never a negated optional-chain form (r?.x !== ...): no row would read as fine.
     const pm = plainFailOk ? plainFailMessage(r) : undefined;
     const plainFail =
@@ -3918,8 +3922,9 @@ export async function runV3ContractProbe(env: V3ProbeEnv): Promise<V3ContractRes
           ? "unmeasurable"
           : // PR-635 amendment 2: ADR-083 RAN it, so the defect is gone; the decoder made the raw fail a withheld kill.
             later?.ranAfterRefused !== undefined
-            ? later.message ===
-              `${V3_REFUSAL_PREFIX} ${later.ranAfterRefused}; this failure is not trusted: later`
+            ? later.ranAfterRefused.startsWith("ran after refused test HttpGetPublic (") &&
+              later.message ===
+                `${V3_REFUSAL_PREFIX} ${later.ranAfterRefused}; this failure is not trusted: later`
               ? "gone"
               : "diverged"
             : later?.notRun === true

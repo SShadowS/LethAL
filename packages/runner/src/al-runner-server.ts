@@ -1431,8 +1431,10 @@ export const V3_SERVE_SAFE_REFUSALS: Readonly<Record<string, RegExp>> = {
    * positive control saw a binding carried inside its codeunit. Name and reason are free text (SAFE_TAIL), contained as
    * in `cascade`: the head ran in the same request, so its own row is judged here too. Install/OnRun lines do not match.
    */
+  // Review (Opus, delta): no SECOND refusal marker anywhere after the first: a fail that holds one closes the daemon
+  // as a plain row (R672/R675), so its rewrite must not be kept either.
   "ran-after": new RegExp(
-    String.raw`^NotRun: out-of-scope: ran after (?:refused|failed) test [^ (\r\n]+ \(${SAFE_TAIL}.*$`,
+    String.raw`^NotRun: out-of-scope: (?!.*NotRun: out-of-scope:)ran after (?:refused|failed) test [^ (\r\n]+ \(${SAFE_TAIL}.*$`,
   ),
   "onrun-failed": new RegExp(
     String.raw`^NotRun: out-of-scope: OnRun failed \(runner behaviour not pinned\): ${SAFE_TAIL}.*$`,
