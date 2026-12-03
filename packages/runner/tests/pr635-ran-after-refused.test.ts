@@ -2,7 +2,7 @@
 // (upstream ADR-083, #10150) is a withheld kill in both decoders, never a kill; counts and exit read it as a raw fail.
 import { describe, expect, test } from "bun:test";
 import { V3_SERVE_SAFE_REFUSALS } from "../src/al-runner-server";
-import { decodeV3Rows, v3RowVerdict } from "../src/al-runner-v3-backend";
+import { V3_NOT_RUN_SUFFIX, decodeV3Rows, v3RowVerdict } from "../src/al-runner-v3-backend";
 import { asLiveRow, impliedExit } from "../src/al-runner-v3-contract";
 import { decodeEntriesAnswer, encodeGroups, serveRow } from "../src/al-runner-v3-entries";
 import { withheldKillOf } from "../src/report";
@@ -187,6 +187,28 @@ describe("PR-635 amendment 4: the withheld kill's head test, from LethAL's own r
     expect(afterTestOf([A0, A0b, ranAfter("A1")], "A1")?.afterTest).toBeUndefined();
     expect(afterTestOf([A0, fail("F"), ranAfter("A1")], "A1")?.afterTest).toBeUndefined();
     expect(afterTestOf([ranAfter("A1"), A0], "A1")?.afterTest).toBeUndefined();
+    // review: a runtime error that ran (not a refusal) blocks the head too
+    const ranError = { ...fail("E"), status: "error" };
+    expect(afterTestOf([A0, ranError, ranAfter("A1")], "A1")?.afterTest).toBeUndefined();
+  });
+
+  test("review: a timeout row is never a head candidate (as isNamedRefusalRow)", () => {
+    const T = { ...A0, method: "T", name: `Codeunit${CU}.T`, message: "Test exceeded 3s timeout." };
+    expect(afterTestOf([T, A0, ranAfter("A1")], "A1")?.afterTest).toBe("A0");
+    expect(afterTestOf([T, ranAfter("A1")], "A1")?.afterTest).toBeUndefined();
+  });
+
+  test("review: the note is read only after the suffix, and a ']' inside an AL name stays in it", () => {
+    const forged = {
+      ...ranAfter("A1"),
+      message: `x [the refused test before it in this run: X]\n${LINE}`,
+    };
+    const A0b = { ...A0, method: "A0b", name: `Codeunit${CU}.A0b` };
+    expect(afterTestOf([A0, A0b, forged], "A1")?.afterTest).toBeUndefined();
+    const odd = { ...A0, method: "Test [x] y", name: `Codeunit${CU}.Test [x] y` };
+    expect(afterTestOf([odd, ranAfter("A1")], "A1")?.afterTest).toBe("Test [x] y");
+    const note = `NotRun: out-of-scope: n; this failure is not trusted: f ${V3_NOT_RUN_SUFFIX} [the refused test before it in this run: A0] [recheck kept error: rule (e)]`;
+    expect(withheldKillOf("error", "runner-refused", note)?.afterTest).toBe("A0");
   });
 
   test("the serve decoder sets the head per entry, in the entry's own row order", () => {

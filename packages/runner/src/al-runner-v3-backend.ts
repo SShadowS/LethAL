@@ -9008,7 +9008,13 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     baseline: readonly { readonly ref: TestMethodRef; readonly verdict: TestVerdict }[],
   ): void {
     for (const { ref, verdict } of baseline) {
-      if (verdict.failureMessage?.endsWith(V3_NOT_RUN_SUFFIX) !== true) continue;
+      // PR-635 amendment 4 (review): a ran-after row's head note comes after the suffix.
+      const m = verdict.failureMessage;
+      if (
+        m?.endsWith(V3_NOT_RUN_SUFFIX) !== true &&
+        m?.includes(`${V3_NOT_RUN_SUFFIX} ${RAN_AFTER_HEAD_NOTE}`) !== true
+      )
+        continue;
       // Unreachable today (`v3RowVerdict` writes the suffix only with the runnerRow); never silent.
       if (verdict.runnerRow !== "runner-refused") {
         throw new AlRunnerV3ReusedBaselineUnclassifiedError(

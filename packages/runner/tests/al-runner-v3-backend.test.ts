@@ -3466,6 +3466,32 @@ describe("T24 (I1) and I3: the notes", () => {
     expect(b.survivorNote([ref("Q", 1)])).toBeUndefined();
   });
 
+  test("PR-635 amendment 4 (review): a reused ran-after verdict with its head note still notes a survivor", async () => {
+    const l = await layout();
+    const b = backendOf(l, fakeV3(() => []).spawn, fakeAlc().io);
+    await b.deploy(l.batch);
+    const verdict = v3RowVerdict(
+      ref("B"),
+      {
+        codeunit: CU,
+        name: `Codeunit${CU}.B`,
+        method: "B",
+        status: "error",
+        message:
+          "NotRun: out-of-scope: ran after refused test A (x); m; this failure is not trusted: f",
+        notRun: true,
+        ranAfterRefused: "ran after refused test A (x); m",
+        ranAfterHead: "A",
+      },
+      1,
+      5,
+      undefined,
+    );
+    expect(verdict.failureMessage?.endsWith("A]")).toBe(true);
+    b.noteReusedBaseline([{ ref: ref("B"), verdict }]);
+    expect(b.survivorNote([ref("A")])).toStartWith(`${V3_REFUSED_NEARBY_TAG} Tests.B:`);
+  });
+
   test("R678: a reused snapshot with no v3 refusal notes nothing (a timeout, a contract error, a .NET-shaped refusal, a pass)", async () => {
     const l = await layout();
     const b = backendOf(l, fakeV3(() => []).spawn, fakeAlc().io);

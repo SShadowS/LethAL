@@ -1175,10 +1175,13 @@ export function withheldKillOf(
     if (end > 0) afterTest = name.slice(0, end);
   }
   // PR-635 amendment 4: LethAL's own head note on a ran-after row (`withRanAfterHeads`), after the not-run suffix.
-  const h = failureNote.indexOf(` ${RAN_AFTER_HEAD_NOTE}`);
+  // Review: only AFTER the suffix (al-runner's and the test's text come before it), and the name ends at the "]" that
+  // closes the note (then the end, or LethAL's next "[" note), so a "]" inside an AL name stays in it.
+  const s = failureNote.indexOf(WITHHELD_SUFFIX);
+  const h = s < 0 ? -1 : failureNote.indexOf(` ${RAN_AFTER_HEAD_NOTE}`, s);
   if (afterTest === undefined && h >= 0) {
     const name = failureNote.slice(h + RAN_AFTER_HEAD_NOTE.length + 1);
-    const close = name.indexOf("]");
+    const close = name.search(/\](?: \[|$)/);
     if (close > 0) afterTest = name.slice(0, close);
   }
   return { failure: rest.trim(), ...(afterTest !== undefined ? { afterTest } : {}) };
