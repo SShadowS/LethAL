@@ -1110,6 +1110,44 @@ describe("R612 serve-keep-reasons: a warn fact that pins V3_SERVE_SAFE_REFUSALS 
     });
   }
 
+  // PR-635 amendment 3: ADR-083 runs B_BindAgain and writes a raw fail carrying ranAfterRefused. Leg C decodes it as a
+  // live run does (asLiveRow), and `ran-after` keeps it: the case reads kept, never UNKEPT.
+  const bindAgainRanAfter = (failure: string) => {
+    const line = "ran after failed test A_BindThenFail (planted); the missing state may cause this";
+    return {
+      ...SERVE_ROWS,
+      "Codeunit50685.B_BindAgain": {
+        status: "fail",
+        notRun: false,
+        message: `${failure}\n${line}`,
+        ranAfterRefused: line,
+      },
+    };
+  };
+  test("PR-635: the binding cascade as a raw ran-after fail is kept under ran-after, and leg C passes", async () => {
+    const rows = bindAgainRanAfter(
+      "The binding of codeunit 50684 was unsuccessful. The codeunit has already been bound.",
+    );
+    const r = await probe({}, fakeServe(rows as typeof SERVE_ROWS).spawn);
+    const f = r.facts.find((x) => x.fact === "serve-keep-reasons");
+    expect(f?.measured).not.toContain("UNKEPT");
+    expect(f?.measured).toContain("cascade-manual-binding: refusal");
+    expect(classifyLegC(r.facts, V3_DEFECT_FACTS, V3_LEG_C_FACTS).outcome).toBe("pass");
+  });
+
+  // Review (delta): as strict as R1019's entry: another failure after the same ran-after line has MOVED (the daemon
+  // keeps it under `ran-after`, so it is not unkept): diverged, and leg C passes with the moved warning.
+  test("PR-635: a ran-after B_BindAgain with another failure than 'already bound' has moved", async () => {
+    const rows = bindAgainRanAfter("something else");
+    const r = await probe({}, fakeServe(rows as typeof SERVE_ROWS).spawn);
+    const f = r.facts.find((x) => x.fact === "serve-keep-reasons");
+    expect(f?.verdict).toBe("diverged");
+    expect(f?.measured).toContain("cascade-manual-binding: MOVED");
+    const c = classifyLegC(r.facts, V3_DEFECT_FACTS, V3_LEG_C_FACTS);
+    expect(c.outcome).toBe("pass");
+    expect(c.lines.join("\n")).toMatch(/al-runner-v3-serve-keep-reason-moved/);
+  });
+
   test("R1000: edge-847b1fa5a's per-kind cascade texts are kept, and a build that runs those tests (plain pass) matches too", async () => {
     const today = await probe({}, fakeServe(TODAY_ROWS).spawn, true);
     const f = today.facts.find((x) => x.fact === "serve-keep-reasons");
@@ -2680,6 +2718,25 @@ describe("R639 (pre-commitment r9): leg C's BC readings", () => {
     expect(verdictOf(await at50654(1, [PUBLIC_REFUSED, other]), "refusal-cascade")).toBe(
       "diverged",
     );
+  });
+
+  test("PR-635 amendment 2: refusal-cascade reads gone on ADR-083's ran-after fail, keyed on the field", async () => {
+    const line = "ran after refused test HttpGetPublic (r); the missing state may cause this";
+    const ran = (failure: string, l = line) => ({
+      ...row(50654, "LaterFails", "fail", { message: `${failure}\n${l}` }),
+      ranAfterRefused: l,
+    });
+    expect(verdictOf(await at50654(1, [PUBLIC_REFUSED, ran("later")]), "refusal-cascade")).toBe(
+      "gone",
+    );
+    expect(verdictOf(await at50654(1, [PUBLIC_REFUSED, ran("later!")]), "refusal-cascade")).toBe(
+      "diverged",
+    );
+    // Review (delta): the line must name HttpGetPublic as the refused head.
+    const other = "ran after failed test Other (r); the missing state may cause this";
+    expect(
+      verdictOf(await at50654(1, [PUBLIC_REFUSED, ran("later", other)]), "refusal-cascade"),
+    ).toBe("diverged");
   });
 
   // R-917: rows keep al-runner's stackTrace since R925; a row fact's measured text must not carry it,

@@ -1,6 +1,7 @@
 // PR-635 (spec docs/superpowers/specs/2026-12-03-pr635-ran-after-refused.md): a fail that carries `ranAfterRefused`
 // (upstream ADR-083, #10150) is a withheld kill in both decoders, never a kill; counts and exit read it as a raw fail.
 import { describe, expect, test } from "bun:test";
+import { V3_SERVE_SAFE_REFUSALS } from "../src/al-runner-server";
 import { decodeV3Rows, v3RowVerdict } from "../src/al-runner-v3-backend";
 import { asLiveRow, impliedExit } from "../src/al-runner-v3-contract";
 import { decodeEntriesAnswer, encodeGroups, serveRow } from "../src/al-runner-v3-entries";
@@ -116,5 +117,25 @@ describe("PR-635: ranAfterRefused", () => {
     expect(
       asLiveRow({ name, status: "error", message: "x", ranAfterRefused: LINE }).status,
     ).toMatch(/^wrong-shape: /);
+  });
+
+  test("amendment 3: `ran-after` keeps the rewritten note, never one with a timeout word or an install line", () => {
+    const keep = V3_SERVE_SAFE_REFUSALS["ran-after"];
+    if (keep === undefined) throw new Error("no ran-after entry");
+    const note = (line: string, failure: string) =>
+      `NotRun: out-of-scope: ${line}; this failure is not trusted: ${failure}`;
+    expect(keep.test(note(LINE, "later"))).toBe(true);
+    expect(
+      keep.test(note("ran after failed test A (planted); the missing state may cause this", "x")),
+    ).toBe(true);
+    const hung =
+      "ran after refused test HangsDirty (Test exceeded 3s timeout.); the missing state may cause this";
+    expect(keep.test(note(hung, "dirty"))).toBe(false);
+    expect(keep.test(note(LINE, "the wall clock ran out"))).toBe(false);
+    // Review (delta): a failure that itself holds the refusal marker closes the daemon as a plain row does.
+    expect(keep.test(note(LINE, "x NotRun: out-of-scope: Commit inside a test"))).toBe(false);
+    expect(
+      keep.test(note("ran after refused install code (x); the missing state may cause this", "y")),
+    ).toBe(false);
   });
 });

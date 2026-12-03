@@ -417,6 +417,16 @@
       "from": "R-942/lic-suite.json"
     },
     {
+      "branch": "ran-after #1 refused",
+      "line": "NotRun: out-of-scope: ran after refused test H0_HttpGetPublic (an outbound HTTP request that a test handler does not answer: the runtime never opens a connection (ADR-027). To run the); the missing state may cause this; this failure is not trusted: h1",
+      "from": "PR-635/keep-probe/h-oneshot.json (H1_InsertThenFail's ranAfterRefused, as ranAfterRefusedRow builds the note)"
+    },
+    {
+      "branch": "ran-after #1 failed",
+      "line": "NotRun: out-of-scope: ran after failed test A_BindThenFail (planted); the missing state may cause this; this failure is not trusted: The binding of codeunit 50684 was unsuccessful. The codeunit has already been bound.",
+      "from": "PR-635/root-10dd-s2/private/local-65b990312dc2@0ca1b0f87206f79ffbe44cfe4cfbc1859c13fe67-727cc5bb-c868-4337-b8b7-29ccc530f9ed/gate.log"
+    },
+    {
       "branch": "commit #1 : what the runner keeps is not pinned",
       "line": "NotRun: out-of-scope: Commit inside a test under TestIsolation = Function: what the runner keeps is not pinned",
       "from": "R-612/probe/serve-rows.main.log"

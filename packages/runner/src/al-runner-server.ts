@@ -1424,6 +1424,18 @@ export const V3_SERVE_SAFE_REFUSALS: Readonly<Record<string, RegExp>> = {
   cascade: new RegExp(
     String.raw`^NotRun: out-of-scope: an earlier test of this codeunit was refused while it ran \(${SAFE_TAIL}.*$`,
   ),
+  /**
+   * PR-635 amendment 3: ADR-083's ran-after row, as the decoder rewrites it (`ranAfterRefusedRow`). Measured clean on
+   * 10dd50ecb (`/coord/handoff/PR-635/keep-probe/`): after a binding cascade and after a kept HTTP refusal followed by
+   * a row insert and a bind, the next entry and the next request saw no binding and no row, in both orders; the
+   * positive control saw a binding carried inside its codeunit. Name and reason are free text (SAFE_TAIL), contained as
+   * in `cascade`: the head ran in the same request, so its own row is judged here too. Install/OnRun lines do not match.
+   */
+  // Review (Opus, delta): no SECOND refusal marker anywhere after the first: a fail that holds one closes the daemon
+  // as a plain row (R672/R675), so its rewrite must not be kept either.
+  "ran-after": new RegExp(
+    String.raw`^NotRun: out-of-scope: (?!.*NotRun: out-of-scope:)ran after (?:refused|failed) test [^ (\r\n]+ \(${SAFE_TAIL}.*$`,
+  ),
   "onrun-failed": new RegExp(
     String.raw`^NotRun: out-of-scope: OnRun failed \(runner behaviour not pinned\): ${SAFE_TAIL}.*$`,
   ),
