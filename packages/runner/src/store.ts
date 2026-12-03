@@ -184,6 +184,16 @@ export interface MutantRow {
   readonly carried?: boolean;
   /** R474: `MutantManifestEntry.memberHash`. Absent writes NULL: no rule-2 carry from the row. */
   readonly memberHash?: string;
+  /** R1317: the row's decided reach (GH-24) and the run that measured it. Absent writes NULL: no reach. */
+  readonly reach?: StoredReach;
+}
+
+/** R1317: a decided reach (`MutantOutcome.guardReached`/`reachedBy`) and `run`, the run that MEASURED it: a
+ *  carried row keeps the first measurement's run through any chain of resumes. */
+export interface StoredReach {
+  readonly guardReached: boolean;
+  readonly reachedBy: readonly string[];
+  readonly run: number;
 }
 
 /**
@@ -246,6 +256,8 @@ export interface MutantVerdictRow {
   readonly unplaceable?: boolean;
   /** R474: `MutantRow.memberHash`; `null` on a row from before R474, which is no rule-2 site. */
   readonly memberHash: string | null;
+  /** R1317: `MutantRow.reach`; absent on a row with no decided reach, or from before the column. */
+  readonly reach?: StoredReach;
 }
 
 /**
@@ -987,6 +999,8 @@ export class ResultsStore {
       ["mutants", "carried INTEGER", cols],
       // R474: the enclosing member's hash. NULL on an older row: rule 2 carries nothing from it.
       ["mutants", "member_hash TEXT", cols],
+      // R1317: NULL on an older row: no reach, which `lethal explain` reads as not decided.
+      ["mutants", "reach TEXT", cols],
       ["runs", "source_sha256 TEXT", runCols],
       // R325: NULL on an older row, and read as scheme 1, the only scheme there was.
       ["runs", "identity_scheme INTEGER", runCols],
@@ -1786,6 +1800,35 @@ export class ResultsStore {
     );
   }
 
+  /** R1317: `reach` is `StoredReach` as JSON; anything else is a corrupt row, never "no reach". */
+  private parseReach(
+    value: string,
+    row: { ast_hash: string; codeunit_name: string; operator_name: string },
+  ): StoredReach {
+    let p: { guardReached?: unknown; reachedBy?: unknown; run?: unknown } | undefined;
+    try {
+      p = JSON.parse(value);
+    } catch {
+      p = undefined;
+    }
+    const by = p?.reachedBy;
+    if (
+      typeof p?.guardReached === "boolean" &&
+      Array.isArray(by) &&
+      by.every((t) => typeof t === "string") &&
+      Number.isInteger(p.run) &&
+      (p.run as number) >= 1 &&
+      (p.guardReached ? by.length > 0 : by.length === 0)
+    ) {
+      return { guardReached: p.guardReached, reachedBy: by, run: p.run as number };
+    }
+    throw new Error(
+      `store.ts: mutant row (astHash=${row.ast_hash}, codeunitName=${row.codeunit_name}, ` +
+        `operatorName=${row.operator_name}) has a corrupt "reach" column value ` +
+        `${JSON.stringify(value.slice(0, 200))} — expected {guardReached, reachedBy, run} or NULL`,
+    );
+  }
+
   private parseAttribution(
     value: string,
     row: { ast_hash: string; codeunit_name: string; operator_name: string },
@@ -1814,7 +1857,8 @@ export class ResultsStore {
              (SELECT w.note FROM degraded_windows w WHERE w.run_id = m.run_id)) AS lost_note,
            ${IN_DEGRADED_WINDOW_SQL} AS in_window, m.batch_index AS batch_index,
            killing_test, failure_note, killing_test_failure, kill_position, stop_evidence, kill_reproduced,
-           reproduced_failure, duration_ms, runner, covering_tests, coverage_attribution, unplaceable, identity_ordinal, file, member_hash
+           reproduced_failure, duration_ms, runner, covering_tests, coverage_attribution, unplaceable, identity_ordinal, file, member_hash,
+           reach
          FROM mutants m WHERE m.run_id = ?`,
       )
       .all(runId) as Array<{
@@ -1824,6 +1868,7 @@ export class ResultsStore {
       batch_index: number;
       file: string;
       member_hash: string | null;
+      reach: string | null;
       ast_hash: string;
       codeunit_name: string;
       procedure_name: string | null;
@@ -1857,12 +1902,14 @@ export class ResultsStore {
               stop_evidence: null,
               kill_reproduced: null,
               reproduced_failure: null,
+              reach: null,
             };
       return {
         identityOrdinal: r.identity_ordinal ?? 0,
         file: r.file,
         batchIndex: r.batch_index,
         memberHash: r.member_hash,
+        ...(r.reach !== null ? { reach: this.parseReach(r.reach, r) } : {}),
         ...(r.in_window !== 0 ? { inDegradedWindow: true as const } : {}),
         ...(r.covering_tests !== null
           ? { coveringTests: this.parseCoveringTests(r.covering_tests, r) }
@@ -2602,8 +2649,8 @@ export class ResultsStore {
          operator_name, operator_major, file, line, verdict, killing_test, failure_note,
          killing_test_failure, kill_position, stop_evidence, kill_reproduced, reproduced_failure, duration_ms,
          batch_index, runner, covering_tests, coverage_attribution, unplaceable, identity_ordinal,
-         carried, member_hash)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+         carried, member_hash, reach)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
       )
       .get(
         runId,
@@ -2632,6 +2679,7 @@ export class ResultsStore {
         row.identityOrdinal ?? 0,
         row.carried === undefined ? null : row.carried ? 1 : 0,
         row.memberHash ?? null,
+        row.reach !== undefined ? JSON.stringify(row.reach) : null,
       ) as { id: number };
     this.#markOf(runId).mutantId = r.id;
     return r.id;
@@ -2690,7 +2738,7 @@ export class ResultsStore {
         // describe a verdict that has just been withdrawn.
         `UPDATE mutants SET verdict = 'error', failure_note = ?, killing_test = NULL,
            killing_test_failure = NULL, kill_position = NULL, stop_evidence = NULL,
-           kill_reproduced = NULL, reproduced_failure = NULL
+           kill_reproduced = NULL, reproduced_failure = NULL, reach = NULL
          WHERE run_id = ? AND batch_index = ? AND verdict NOT IN ${INVALIDATION_KEEPS_SQL}`,
       )
       .run(note, runId, batchIndex);
@@ -2744,7 +2792,9 @@ export class ResultsStore {
 
   /** PR-606: whether the run ran under the reach prune (it wrote any prune record). */
   hasPruneShadow(runId: number): boolean {
-    return this.db.query("SELECT 1 FROM bc_prune_shadow WHERE run_id = ? LIMIT 1").get(runId) !== null;
+    return (
+      this.db.query("SELECT 1 FROM bc_prune_shadow WHERE run_id = ? LIMIT 1").get(runId) !== null
+    );
   }
 
   /** PR-606: a run's prune records, in insertion order. */
@@ -2819,7 +2869,7 @@ export class ResultsStore {
         .query(
           `UPDATE mutants SET verdict = 'error', failure_note = ?, killing_test = NULL,
              killing_test_failure = NULL, kill_position = NULL, stop_evidence = NULL,
-             kill_reproduced = NULL, reproduced_failure = NULL
+             kill_reproduced = NULL, reproduced_failure = NULL, reach = NULL
            WHERE run_id = ? AND id > ? AND COALESCE(carried, 0) = 0 AND verdict NOT IN ${INVALIDATION_KEEPS_SQL}`,
         )
         .run(stored.note, runId, stored.afterMutantId);

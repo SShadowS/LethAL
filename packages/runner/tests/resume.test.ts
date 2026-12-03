@@ -27,6 +27,7 @@ import type { RunEvent } from "../src/events";
 import { EXPLAIN_SCHEMA_VERSION, explain } from "../src/explain";
 import { ESTIMATE_NOT_A_BOUND, formatEstimate } from "../src/mutant-windows";
 import {
+  carriedReachOf,
   feedAttestation,
   isSeedableCarriedKill,
   resumeGuardMessage,
@@ -205,6 +206,8 @@ class CountingBackend implements ExecutionBackend {
   /** R495: the served test-app package, installed at its own version, as a real bcdev backend's
    *  is, so a run's test-app identity is proven. `{ unread }` is a failed read. */
   served: Uint8Array | PackageUnread = testAppPackage();
+  /** PR-628 (R1317): the `reachedActive` every mutant run answers; unset, no run answers one. */
+  reachedActive?: boolean;
   async fetchPublishedAppPackage(): Promise<Uint8Array | PackageUnread> {
     return this.served;
   }
@@ -263,6 +266,9 @@ class CountingBackend implements ExecutionBackend {
       ref,
       outcome: active === null ? "pass" : this.outcome,
       durationMs: 5,
+      ...(active !== null && this.reachedActive !== undefined
+        ? { reachedActive: this.reachedActive }
+        : {}),
       ...(active === null
         ? {
             coverage: {
@@ -7888,4 +7894,180 @@ describe("PR-627: coverage-split names the covered mutants the resumed run recor
     expect(splits.length).toBeGreaterThan(0);
     for (const e of splits) expect("resumeRecorded" in e).toBe(false);
   });
+});
+
+// PR-628 (R1317): a carried row keeps its measured reach, with the run that measured it. `DoNotify()` is an
+// unbraced then-call, so its void-method-call is ENCLOSING grain (no marker); the rest are statement grain.
+// The second file, because it is batch 0, the one run 1 scores.
+const ENCLOSING_EXTRA_AL = `codeunit 79002 "Sandbox Extra"
+{
+    procedure UnderLimit(Amount: Decimal; Limit: Decimal): Boolean
+    begin
+        if Amount < Limit then
+            DoNotify();
+        exit(Amount < Limit);
+    end;
+
+    procedure DoNotify()
+    begin
+    end;
+}
+`;
+
+describe("PR-628: a carried row keeps its measured reach, with the run that measured it", () => {
+  type Carried = Extract<RunEvent, { type: "mutant-carried" }>;
+  const REACHER = "Sandbox Tests.OverBudgetDetected";
+  const reachOf = (e: {
+    readonly guardReached?: boolean;
+    readonly reachedBy?: readonly string[];
+    readonly reachMeasuredInRun?: number;
+  }) => [e.guardReached, e.reachedBy, e.reachMeasuredInRun];
+  const lastRunId = (store: ResultsStore) =>
+    (store.db.query("SELECT MAX(id) AS id FROM runs").get() as { id: number }).id;
+
+  /** Run 1: batch 0 scored with every mutant run reaching its marker, batch 1 cut (the run stays unfinished). */
+  async function interruptedFirst(
+    store: ResultsStore,
+    dirs: Awaited<ReturnType<typeof makeProject>>,
+  ) {
+    const b = new CountingBackend("pass", undefined, 2);
+    b.reachedActive = true;
+    await runSession({ backend: b, store, ...dirs, selectorIds, maxGuardsPerBatch: 1 });
+    return lastRunId(store);
+  }
+
+  async function resumed(
+    store: ResultsStore,
+    dirs: Awaited<ReturnType<typeof makeProject>>,
+    b: CountingBackend,
+  ) {
+    b.reachedActive = false; // a re-measured mutant would read false, never the carried true
+    const events: RunEvent[] = [];
+    const report = await runSession({
+      backend: b,
+      store,
+      ...dirs,
+      selectorIds,
+      maxGuardsPerBatch: 1,
+      resume: "last",
+      emit: [(e) => events.push(e)],
+    });
+    return { report, carried: events.filter((e): e is Carried => e.type === "mutant-carried") };
+  }
+
+  test("through two resumes the reach names the FIRST run; a site whose grain has no marker carries none", async () => {
+    const dirs = await makeProject({ secondFile: true });
+    await Bun.write(join(dirs.projectDir, "SandboxExtra.Codeunit.al"), ENCLOSING_EXTRA_AL);
+    const store = new ResultsStore(":memory:");
+    const run1 = await interruptedFirst(store, dirs);
+    // A reach recorded for a row whose grain THIS run reads as having no marker must not be carried:
+    // planted on the survivors run 1 gave none (the enclosing ones).
+    const planted = store.db
+      .query(
+        "UPDATE mutants SET reach = ? WHERE run_id = ? AND verdict = 'survived' AND reach IS NULL",
+      )
+      .run(JSON.stringify({ guardReached: true, reachedBy: [REACHER], run: run1 }), run1).changes;
+    expect(planted).toBeGreaterThan(0); // the control: the sample holds an enclosing survivor
+
+    // Run 2 carries batch 0 and is cut in batch 1, so it stays resumable.
+    const second = await resumed(store, dirs, new CountingBackend("pass", 0));
+    const run2 = lastRunId(store);
+    expect(run2).toBeGreaterThan(run1);
+    // Run 3 resumes run 2, which carried the rows: the reach still names run 1.
+    const third = await resumed(store, dirs, new CountingBackend("pass"));
+    for (const { carried } of [second, third]) {
+      const statement = carried.filter((e) => e.mutant.reachGrain === "statement");
+      const other = carried.filter((e) => e.mutant.reachGrain !== "statement");
+      expect(statement.length).toBeGreaterThan(0);
+      expect(other.length).toBeGreaterThan(0);
+      for (const e of statement) expect(reachOf(e)).toEqual([true, [REACHER], run1]);
+      for (const e of other) expect(reachOf(e)).toEqual([undefined, undefined, undefined]);
+    }
+    // The store row of a carry keeps the measuring run, not the run it was carried from.
+    const runs2 = (
+      store.db
+        .query("SELECT reach FROM mutants WHERE run_id = ? AND carried = 1 AND reach IS NOT NULL")
+        .all(run2) as { reach: string }[]
+    ).map((r) => (JSON.parse(r.reach) as { run: number }).run);
+    expect(runs2.length).toBeGreaterThan(0);
+    expect(new Set(runs2)).toEqual(new Set([run1]));
+    // The report and explain read it: decided, with the run named; the enclosing one stays not decided.
+    const report = third.report as SessionReport;
+    const out = explain(report);
+    const carriedSurvivors = out.survivors.filter((s) =>
+      report.mutants.some(
+        (m) => m.mutantCode === s.mutantCode && m.batchIndex === s.batchIndex && m.carried,
+      ),
+    );
+    expect(carriedSurvivors.length).toBeGreaterThan(0);
+    for (const s of carriedSurvivors) {
+      if (s.reachGrain === "statement") {
+        expect([s.reach, s.reachMeasuredInRun, s.reachedBy]).toEqual([
+          "reached-unnoticed",
+          run1,
+          [REACHER],
+        ]);
+      } else {
+        expect([s.reach, s.reachMeasuredInRun]).toEqual(["not-decided", undefined]);
+      }
+    }
+  });
+
+  test("an old store without the column reads as before: nothing carried has a reach", async () => {
+    const dirs = await makeProject({ secondFile: true });
+    const dbPath = join(scratch("lethal-pr628-"), "store.sqlite");
+    const first = new ResultsStore(dbPath);
+    await interruptedFirst(first, dirs);
+    first.close();
+    const legacy = new Database(dbPath);
+    legacy.exec("ALTER TABLE mutants DROP COLUMN reach"); // a real pre-R1317 file: the column is gone
+    legacy.close();
+    const store = new ResultsStore(dbPath);
+    try {
+      const { carried, report } = await resumed(store, dirs, new CountingBackend("pass"));
+      expect(carried.length).toBeGreaterThan(0);
+      for (const e of carried) expect(reachOf(e)).toEqual([undefined, undefined, undefined]);
+      for (const s of explain(report as SessionReport).survivors) {
+        if (
+          report.mutants.some(
+            (m) => m.mutantCode === s.mutantCode && m.batchIndex === s.batchIndex && m.carried,
+          )
+        )
+          expect(s.reach).toBe("not-decided");
+      }
+    } finally {
+      store.close();
+    }
+  });
+
+  // Review M1: R646 carries a survivor whose faced tests INCLUDE the covering ones; one faced test that no longer
+  // covers it (red at this baseline) must not be named, nor decide `guardReached`.
+  test("a carried survivor's reach is kept to this run's covering tests", () => {
+    const reach = { guardReached: true, reachedBy: ["T.B"], run: 4 };
+    expect(carriedReachOf(reach, ["T.A"])).toEqual({
+      guardReached: false,
+      reachedBy: [],
+      measuredInRun: 4,
+    });
+    expect(carriedReachOf({ ...reach, reachedBy: ["T.A", "T.B"] }, ["T.A", "T.C"])).toEqual({
+      guardReached: true,
+      reachedBy: ["T.A"],
+      measuredInRun: 4,
+    });
+  });
+
+  test("a corrupt reach column is refused, never read as no reach", async () => {
+    const dirs = await makeProject({ secondFile: true });
+    const store = new ResultsStore(":memory:");
+    const run1 = await interruptedFirst(store, dirs);
+    expect(store.mutantVerdicts(run1).some((r) => r.reach?.run === run1)).toBe(true); // the control
+    // guardReached true with no test named: a marker that fired names at least one test.
+    store.db
+      .query("UPDATE mutants SET reach = ? WHERE run_id = ?")
+      .run(JSON.stringify({ guardReached: true, reachedBy: [], run: run1 }), run1);
+    expect(() => store.mutantVerdicts(run1)).toThrow(/corrupt "reach"/);
+  });
+
+  // A resume on another BC build or LethAL Control version carries no verdict at all, so no reach either: R1280
+  // refuses it before any carry (orchestrator.test.ts, "PR-559: a resume refuses another BC build ...").
 });

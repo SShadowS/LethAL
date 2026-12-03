@@ -457,6 +457,11 @@ function fullCoverageReport(): SessionReport {
     procedureName: "",
     triggerName: "OnValidate",
     carried: true,
+    // R1317: a carried reach, so the `reachMeasuredInRun` leaf is reached.
+    reachGrain: "statement",
+    guardReached: false,
+    reachedBy: [],
+    reachMeasuredInRun: 2,
     gapId: "G1a2b3c4d5e03",
     blockStartLine: 43,
     blockEndLine: 44,
@@ -674,6 +679,7 @@ const EXPLAIN_LEAF_PATHS: readonly string[] = [
   "$.survivors[].reachInterpretation.basis", // [registry]
   "$.survivors[].reachGrain", // [enum] ReachGrain, verbatim from the report row (GH-24)
   "$.survivors[].reachedBy[]", // [verbatim] (GH-24)
+  "$.survivors[].reachMeasuredInRun", // [verbatim] (R1317)
   "$.survivors[].batchIndex", // [verbatim]
   "$.survivors[].triggerName", // [verbatim]
   "$.survivors[].coverageArmNames[]", // [verbatim] (R351)
@@ -1686,6 +1692,48 @@ describe("GH-24: reach decided per mutant", () => {
       });
       expect(() => explain(report)).toThrow(MalformedReportError);
       expect(() => explain(report)).toThrow(/M0001.*carried/);
+    }
+  });
+
+  test("R1317: a carried survivor with the run that measured its reach reads that reach, and names the run", () => {
+    // A carried row has no guardObserved (record() passes none), so without the carried reach both read not-decided.
+    const out = explain(
+      reportFixture({
+        mutants: [
+          reachMutant("M0001", "exact", undefined, {
+            reachGrain: "statement",
+            carried: true,
+            guardReached: true,
+            reachedBy: ["Foo Tests.ComputesTotal"],
+            reachMeasuredInRun: 3,
+          }),
+          reachMutant("M0002", "exact", undefined, {
+            reachGrain: "statement",
+            carried: true,
+            guardReached: false,
+            reachedBy: [],
+            reachMeasuredInRun: 1,
+          }),
+        ],
+      }),
+    );
+    expect(out.survivors.map((s) => [s.reach, s.reachMeasuredInRun, s.reachedBy])).toEqual([
+      ["reached-unnoticed", 3, ["Foo Tests.ComputesTotal"]],
+      ["covered-but-unreached", 1, []],
+    ]);
+  });
+
+  test("R1317: reachMeasuredInRun anywhere but on a carried row with guardReached is refused", () => {
+    for (const extra of [
+      { guardReached: true, reachedBy: ["T.A"], reachMeasuredInRun: 2 }, // not carried
+      { carried: true, reachMeasuredInRun: 2 }, // carried, no reach
+      { carried: true, guardReached: true, reachedBy: ["T.A"], reachMeasuredInRun: 0 }, // not a run id
+    ]) {
+      const report = reportFixture({
+        mutants: [{ ...survivorMutant("M0001", "exact", true), reachGrain: "statement", ...extra }],
+      });
+      expect(() => explain(report)).toThrow(MalformedReportError);
+      expect(() => explain(report)).toThrow(/M0001.*reachMeasuredInRun/);
     }
   });
 

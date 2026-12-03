@@ -472,6 +472,7 @@ import type {
   ResumeInputs,
   RunRow,
   RunnerKind,
+  StoredReach,
   TestAppIdentity,
 } from "./store";
 import { TestAppError } from "./test-app-publish";
@@ -12425,7 +12426,17 @@ async function runSessionBody(
               carried.killingTestFailure,
               undefined, // unplaceable
               carried.killPosition,
-              undefined, // reach
+              // R1317: a SURVIVOR's reach, with the run that measured it, over this run's covering tests
+              // (`carriedReachOf`). Only for a mutant THIS run's manifest gives the `"statement"` grain
+              // (GH-24: only it has a marker); otherwise dropped, never guessed. A kill's reach is
+              // partial and explain never reads it, so it is not carried. Another build carries nothing
+              // at all: R1280 on BC, the runner-build match on al-runner-v3.
+              survivor && carried.reach !== undefined && m.reachGrain === "statement"
+                ? carriedReachOf(
+                    carried.reach,
+                    covering.map((ref) => qualifiedTestName(ref)),
+                  )
+                : undefined,
               undefined, // killingTestRef
               carriedReproduction(carried),
               carried.stopEvidence,
@@ -19296,6 +19307,21 @@ function noGreenBaselineNoteBase(
     : `${NO_GREEN_BASELINE} — ${baseline.length} failed with ${distinct.length} distinct messages; the first was: ${shown}`;
 }
 
+/**
+ * R1317 (review M1): a carried SURVIVOR's reach over THIS run's covering tests. R646 carries a survivor only when
+ * the tests it faced include every test covering it now, and a survivor's `reachedBy` is complete over what it
+ * faced. So `reachedBy` kept to the covering tests, and `guardReached` decided from that, is exactly what this
+ * run's covering set would have shown; a faced test that no longer covers it is never named.
+ */
+export function carriedReachOf(
+  reach: StoredReach,
+  coveringNow: readonly string[],
+): { guardReached: boolean; reachedBy: readonly string[]; measuredInRun: number } {
+  const now = new Set(coveringNow);
+  const reachedBy = reach.reachedBy.filter((t) => now.has(t));
+  return { guardReached: reachedBy.length > 0, reachedBy, measuredInRun: reach.run };
+}
+
 /** R577: `record()`'s `reproduction` argument for a carried verdict: its prior row's, unchanged. */
 function carriedReproduction(
   c: CarriedVerdict,
@@ -19392,8 +19418,14 @@ export function record(
   killPosition?: number,
   // GH-24: a decided reach, `guardReached` with its `reachedBy` (see `MutantOutcome.guardReached`).
   // Passed only by the covering loop, and only for a `"statement"`-grain mutant it measured. The
-  // grain itself rides on `m`. Rides on `mutant-scored` only; the store gets none of it.
-  reach?: { readonly guardReached: boolean; readonly reachedBy: readonly string[] },
+  // grain itself rides on `m`. R1317: the store keeps it with the run that measured it (`measuredInRun`,
+  // passed only by the resume replay, which carries a prior row's; else this run), and a carried one
+  // rides on `mutant-carried` with that run.
+  reach?: {
+    readonly guardReached: boolean;
+    readonly reachedBy: readonly string[];
+    readonly measuredInRun?: number;
+  },
   // C02-06 decision 14: the killer's full ref, beside `killingTest`. Passed only by the covering
   // loop's three kill-deciding branches (confirmation, timeout, warm-confirmation), never by
   // `--resume`'s replays, which carry no ref. `SessionOutcome`-only: NOT written to the store and
@@ -19414,6 +19446,17 @@ export function record(
   costMs?: MutantCostMs,
 ): number {
   const key = identityKeyOf(m);
+  // R1317: a carried reach was measured by an earlier run, never this one, so it must name that run.
+  if (carried === true && reach !== undefined && reach.measuredInRun === undefined) {
+    throw new Error(
+      "record(): a carried reach requires measuredInRun (the run that measured it) — caller-contract violation",
+    );
+  }
+  if (carried !== true && reach?.measuredInRun !== undefined) {
+    throw new Error(
+      "record(): measuredInRun on a reach measured in this run — caller-contract violation (only a carry names another run)",
+    );
+  }
   // PR-212 §2c (i): no remaining test covers this mutant, and a left-out company-writing test names its object,
   // so it is not measured: `error` / `left-out-test-reach`, never `no-coverage` and never `survived`. Here, because
   // `no-coverage` is recorded from many places. A carried verdict keeps what its own run recorded.
@@ -19471,7 +19514,25 @@ export function record(
     carried: carried === true,
     // R474: from the manifest entry; an entry without one (before R474) writes NULL, never a guess.
     ...(m.memberHash !== undefined ? { memberHash: m.memberHash } : {}),
+    ...(reach !== undefined
+      ? {
+          reach: {
+            guardReached: reach.guardReached,
+            reachedBy: reach.reachedBy,
+            run: reach.measuredInRun ?? runId,
+          },
+        }
+      : {}),
   });
+  // R1317: a carried reach names the run that measured it; a fresh one was measured here.
+  const carriedReach =
+    carried === true && reach?.measuredInRun !== undefined
+      ? {
+          guardReached: reach.guardReached,
+          reachedBy: reach.reachedBy,
+          reachMeasuredInRun: reach.measuredInRun,
+        }
+      : {};
   outcomes.push({
     mutant: m,
     verdict,
@@ -19483,6 +19544,7 @@ export function record(
     ...(reach !== undefined
       ? { guardReached: reach.guardReached, reachedBy: reach.reachedBy }
       : {}),
+    ...carriedReach,
     ...(carried === true ? { carried: true } : {}),
     ...(killingTest !== undefined ? { killingTest } : {}),
     // C02-06 decision 14: `SessionOutcome` only, never store, never an event (see the parameter's
@@ -19519,6 +19581,7 @@ export function record(
       ...(coverageAttribution !== undefined ? { coverageAttribution } : {}),
       ...(runner !== undefined ? { runner } : {}),
       ...(acrossRestart === true ? { acrossRestart: true as const } : {}),
+      ...carriedReach,
     });
   } else if (strandedSkip === true) {
     if (failureNote === undefined) {
