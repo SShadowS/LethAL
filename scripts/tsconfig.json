@@ -241,6 +241,8 @@
     "heavy-slot-lower.test.ts",
     "heavy-slot-lower.ts",
     "heavy-slot-peak.ts",
+    "host-pressure-sampler.test.ts",
+    "host-pressure-sampler.ts",
     "importable-scripts.test.ts",
     "itest-timeline.test.ts",
     "itest-timeline.ts",
