@@ -257,3 +257,37 @@ That field is this amendment's own, not al-runner's.
 - Measured at the branch, legs RC and C alone on 10dd50ecb (`/coord/handoff/PR-635/rc-measure-s3b/rc.log`):
   - RC passes: 4 recovered, 4 still withheld, as pre-committed.
   - C passes, with `pinned: refusal-cascade = gone`.
+
+## 8. Amendment 5: a private gate may pass on a hand pin with pre-committed, receipt-measured leg C readings
+
+**The refusal:** the private gate from master 690b04edf on 10dd50ecb (`/coord/handoff/PR-635/root-10dd-s4/private/`)
+passed every leg (27 of 27, `outcome pass`, `pinApplied main-10dd50ecb`). Then `privatePinRefusal` (PR-236) made it
+infra-fail: `pin main-10dd50ecb carries no o1.partnerLoginRefusal`. PR-236 accepts a private pass on a hand pin only
+when that pin is the root pin plus `o1.partnerLoginRefusal`. The orchestrator ruled: widen it narrowly, and never route
+around it through `--main`.
+
+**The rule:** a new table, `PRIVATE_PIN_DELTAS` in `al-runner-v3-pins.ts`. Each entry is keyed by hand pin id and
+holds `root` (a pin id), `legC` (fact names) and `preCommitment` (a commit). It is outside the pin, so no pin digest
+moves. `privatePinRefusal` accepts the applied pin when EITHER:
+- **PR-236, unchanged:** it carries `o1.partnerLoginRefusal`, and less that field it equals the root's readings; OR
+- **New:** a delta entry names it, and ALL of these hold:
+  1. the entry's `root` is the pin the gate was asked to judge by;
+  2. `preCommitment` is an ancestor of the commit the run judged at (`git merge-base --is-ancestor`);
+  3. for EACH fact in `legC`, the run's OWN receipt has the line `C: pinned: <fact> = ` (the gate read it, and it
+     matched the pin);
+  4. the pin, with each listed fact set back to the root's value, has the root's readings exactly (`canonicalReadings`).
+
+Any other case is refused as today, each with its own reason. The pin's version and sha256 must still be the
+candidate's. A pin with neither shape is still `carries no o1.partnerLoginRefusal`.
+
+**The entry:** `main-10dd50ecb`, with `root: main-ef9f6a222`, `legC: ["refusal-cascade"]`, and `preCommitment`
+fe3be1c46 (amendment 4, which pre-committed this reading; 4.2, eaebab4f7, added LethAL's own field to it).
+
+**Red checks, both ways:**
+- An extra reading the entry does not list is refused (condition 4).
+- A listed fact without its `pinned:` receipt line is refused (condition 3).
+- A pre-commitment that is not an ancestor is refused (condition 2).
+- PR-236's partner-login pin is still accepted.
+
+**Predicted:** on the next private gate on 10dd50ecb from a master that has this, the same 27 passes, then a private
+`pass`. On `current`: nothing moves, because no gate path but the private one reads this.
