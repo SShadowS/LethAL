@@ -347,6 +347,43 @@ describe("replayEvidence", () => {
       const r = replayEvidence(tests, calls, mutate(ok()));
       expect("none" in r ? r.none : "evidence").toContain(why);
     });
+
+  // R1309 (PR-625): `replaySequence` stops at the call that rules the key out, so the answers stop short; the reason
+  // names that call, how it ended and its first test that did not pass, then the count.
+  const three = [[0], [1], [2]];
+  const one = (
+    key: string,
+    outcome = "pass",
+    a: Partial<ReplayCallAnswer> = {},
+  ): ReplayCallAnswer => ({
+    kind: "verdicts",
+    endedBy: "complete",
+    testRunsBefore: 0,
+    tests: [{ key, outcome, sessionId: key.charCodeAt(2), lineEvidence: ev(1) }],
+    ...a,
+  });
+  const shortCases: [string, ReplayCallAnswer[], string][] = [
+    [
+      "an order-dependent failure",
+      [one("1.A"), one("1.B", "fail")],
+      "call 2 ended by complete, first test that did not pass: 1.B (fail); answered 2 of 3 planned calls",
+    ],
+    [
+      "a cap",
+      [one("1.A", "pass", { endedBy: "cap" })],
+      "call 1 ended by cap, every test passed; answered 1 of 3 planned calls",
+    ],
+    [
+      "a call that is not a verdict set",
+      [one("1.A"), { kind: "call", why: "in-flight-unknown: lost" }],
+      "call 2 is not a verdict set: in-flight-unknown: lost; answered 2 of 3 planned calls",
+    ],
+  ];
+  for (const [name, answers, why] of shortCases)
+    test(`R1309: a replay that stopped at ${name} names the call and its cause`, () => {
+      const r = replayEvidence(tests, three, answers);
+      expect("none" in r ? r.none : "evidence").toBe(why);
+    });
 });
 
 describe("reaches (the union)", () => {

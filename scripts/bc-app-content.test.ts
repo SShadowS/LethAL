@@ -493,6 +493,20 @@ describe("decideApp: the rows, in order (row 6 removed by R623)", () => {
     expect(rep.line).toContain("--mint sandbox-names");
   });
 
+  // R1314 (PR-625): bc2, 2026-12-03 — a plain `--mint` of a gate-deployed target made setup refuse it, naming no gate.
+  test("R1314: setup's refusal of a plain (not instrumented) build of a gate-deployed target names the gate run", () => {
+    const up = { rows: [row("1.0.20747.42866")] };
+    const plain = decideApp(base({ ...up, resident: fake({ version: "1.0.20747.42866" }) }));
+    expect(plain.line).toContain(
+      "above 1.0.0.0; run a gate that deploys sandbox-names once on this server (its instrumented publish mints a later build, which setup then keeps: rule 8, R605 ruling (a)), or a newer app.json version, or the owner",
+    );
+    // a target no gate deploys keeps the old remedy: no gate run would clear it
+    const probes = decideApp(
+      base({ ...up, resident: fake({ version: "1.0.20747.42866" }), gateDeploys: false }),
+    );
+    expect(probes.line).toContain("above 1.0.0.0; a newer app.json version, or the owner (rows");
+  });
+
   test("every decision line prints the rows it saw", () => {
     const d = decideApp(base({ rows: [row("1.0.0.0", true, "1d69436c")] }));
     expect(d.line).toContain("rows: 1.0.0.0 installed=true packageId=1d69436c");
