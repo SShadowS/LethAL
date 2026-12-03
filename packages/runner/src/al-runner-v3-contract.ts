@@ -22,7 +22,7 @@
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { V3_TIMEOUT_MESSAGE, isV3RefusalText } from "./al-runner-rows";
+import { V3_TIMEOUT_MESSAGE, isV3RefusalText, ranAfterRefusedRow } from "./al-runner-rows";
 import {
   AlRunnerServer,
   AlRunnerServerRequestError,
@@ -98,9 +98,13 @@ export function isRefusalRow(r: V3Row | undefined): boolean {
   );
 }
 
-/** r9: the exit a call must give for its rows: 1 for any plain fail, else 7 for any notRun, else 0. */
+/**
+ * r9: the exit a call must give for its rows: 1 for any plain fail, else 7 for any notRun, else 0. PR-635: a row
+ * the decoder rewrote from a fail (`ranAfterRefused`) was a plain fail to al-runner.
+ */
 export function impliedExit(rows: readonly V3Row[]): number {
-  if (rows.some((r) => r.status === "fail" && !r.notRun)) return 1;
+  if (rows.some((r) => (r.status === "fail" && !r.notRun) || r.ranAfterRefused !== undefined))
+    return 1;
   return rows.some((r) => r.notRun) ? 7 : 0;
 }
 
@@ -1229,6 +1233,25 @@ const PLAIN_FAIL_TEXT: Readonly<Record<string, string>> = {
  * rule's, so a refused row with NO message is unkept too, and every row of the request is checked,
  * not only the judged ones (an unjudged refused row closes a real warm-up just the same).
  */
+/**
+ * PR-635 (Opus review): a serve line as a live run decodes it (`serveRow` applies the same `ranAfterRefusedRow`), so
+ * the keep judgement sees the withheld kill a live daemon sees. A wrong shape reads as a `wrong-shape` status: a move.
+ */
+export const asLiveRow = (t: ServerTestLine): ServerTestLine => {
+  const { ranAfterRefused, ...rest } = t;
+  const status = t.status;
+  if (status !== "pass" && status !== "fail" && status !== "error") return rest;
+  const after = ranAfterRefusedRow(status, t.message, t.notRun, ranAfterRefused);
+  if (after === undefined) return rest;
+  if (typeof after === "string") return { ...rest, status: `wrong-shape: ${after}` };
+  return {
+    ...rest,
+    status: after.status,
+    notRun: after.notRun,
+    ...(after.message !== undefined ? { message: after.message } : {}),
+  };
+};
+
 const unkeptRefusal = (r: ServerTestLine | undefined): boolean =>
   r !== undefined &&
   r.notRun === true &&
@@ -1315,7 +1338,7 @@ async function serveKeepReasons(env: V3ProbeEnv, app: string, root: string): Pro
     );
     rows = (
       await server.runTests({ sourcePaths: [app, tests], testIsolation: "test" }, SERVE_DEADLINE_MS)
-    ).tests;
+    ).tests.map(asLiveRow);
   } catch (err) {
     return fact("serve-keep-reasons", "warn", "unmeasurable", expected, String(err));
   } finally {
@@ -1364,7 +1387,14 @@ async function serveKeepReasons(env: V3ProbeEnv, app: string, root: string): Pro
       r.notRun === true &&
       r.status === "error" &&
       r.message !== undefined &&
-      V3_SERVE_SAFE_REFUSALS[entry]?.test(r.message) === true;
+      (V3_SERVE_SAFE_REFUSALS[entry]?.test(r.message) === true ||
+        // PR-635 amendment 3: ADR-083 made R1019's binding cascade a ran-after row, kept under `ran-after`.
+        // Review: as strict as R1019's entry, the exact "already bound" failure.
+        (entry === "cascade-manual-binding" &&
+          V3_SERVE_SAFE_REFUSALS["ran-after"]?.test(r.message) === true &&
+          r.message.endsWith(
+            "this failure is not trusted: The binding of codeunit 50684 was unsuccessful. The codeunit has already been bound.",
+          )));
     // R705: never a negated optional-chain form (r?.x !== ...): no row would read as fine.
     const pm = plainFailOk ? plainFailMessage(r) : undefined;
     const plainFail =
@@ -1417,11 +1447,12 @@ async function serveKeepReasons(env: V3ProbeEnv, app: string, root: string): Pro
       continue;
     }
     const names = new Set(app.cases.map((c) => c.name));
-    for (const t of res.tests)
+    const famRows = res.tests.map(asLiveRow);
+    for (const t of famRows)
       if (!names.has(t.name) && unkeptRefusal(t))
         unkept.push(`${app.family} (unjudged): UNKEPT ${t.name}: ${t.message ?? "(no message)"}`);
     for (const c of app.cases) {
-      const r = res.tests.find((t) => t.name === c.name);
+      const r = famRows.find((t) => t.name === c.name);
       if (unkeptRefusal(r)) {
         unkept.push(`${app.family} ${c.entry}: UNKEPT ${c.name}: ${r?.message ?? "(no message)"}`);
         continue;
@@ -3687,22 +3718,27 @@ export async function runV3ContractProbe(env: V3ProbeEnv): Promise<V3ContractRes
       fact(
         "dependent-fail-after-timeout-is-notrun",
         "contract",
-        cut.exitCode === 7 &&
-          // Review M3: exactly these two rows, so a duplicate row cannot hide behind `rowOf`.
-          cut.rows?.length === 2 &&
+        // Review M3: exactly these two rows, so a duplicate row cannot hide behind `rowOf`.
+        cut.rows?.length === 2 &&
           hd?.notRun === true &&
           hd.message === "Test exceeded 3s timeout." &&
           cc?.notRun === true &&
           cc.status === "error" &&
-          (cc.message ?? "").startsWith(
-            "NotRun: out-of-scope: an earlier test of this codeunit was refused while it ran (HangsDirty: ",
-          ) &&
-          (cc.message ?? "").endsWith("this failure is not trusted: dirty")
+          (cc.message ?? "").endsWith("this failure is not trusted: dirty") &&
+          // Today's shape, or ADR-083's (PR-635 spec §2): a raw fail carrying `ranAfterRefused`, decoded as a
+          // withheld kill, exit 1.
+          ((cut.exitCode === 7 &&
+            cc.ranAfterRefused === undefined &&
+            (cc.message ?? "").startsWith(
+              "NotRun: out-of-scope: an earlier test of this codeunit was refused while it ran (HangsDirty: ",
+            )) ||
+            (cut.exitCode === 1 &&
+              (cc.ranAfterRefused ?? "").startsWith("ran after refused test HangsDirty (")))
           ? "matches"
           : "diverged",
-        'N=3: exit 7, exactly 2 rows, HangsDirty notRun "Test exceeded 3s timeout.", ChecksClean notRun error "...refused while it ran (HangsDirty: ...this failure is not trusted: dirty"',
+        'N=3: exactly 2 rows, HangsDirty notRun "Test exceeded 3s timeout.", ChecksClean notRun error "...this failure is not trusted: dirty"; either exit 7 with "...refused while it ran (HangsDirty: ...", or exit 1 with ranAfterRefused "ran after refused test HangsDirty (..." (PR-635)',
         // Review M2: HangsDirty first, so its divergence shows even when ChecksClean's text is long.
-        `exit ${cut.exitCode}, ${cut.rows?.length ?? "no"} rows, HangsDirty=${JSON.stringify(hd === undefined ? null : { notRun: hd.notRun, message: hd.message })} ChecksClean=${JSON.stringify(cc === undefined ? null : { notRun: cc.notRun, status: cc.status, message: cc.message })}`,
+        `exit ${cut.exitCode}, ${cut.rows?.length ?? "no"} rows, HangsDirty=${JSON.stringify(hd === undefined ? null : { notRun: hd.notRun, message: hd.message })} ChecksClean=${JSON.stringify(cc === undefined ? null : { notRun: cc.notRun, status: cc.status, message: cc.message, ranAfterRefused: cc.ranAfterRefused })}`,
       ),
     );
     // timeout-is-cpu (pre-commitment r14b, R693; fixed counts and r14's calibration both flipped):
@@ -3884,11 +3920,18 @@ export async function runV3ContractProbe(env: V3ProbeEnv): Promise<V3ContractRes
         "defect",
         !pubRefused || rowCount(pub, "LaterFails") === 0
           ? "unmeasurable"
-          : later?.notRun === true
-            ? "defect-present"
-            : later?.status === "fail" && later.message === "later"
+          : // PR-635 amendment 2: ADR-083 RAN it, so the defect is gone; the decoder made the raw fail a withheld kill.
+            later?.ranAfterRefused !== undefined
+            ? later.ranAfterRefused.startsWith("ran after refused test HttpGetPublic (") &&
+              later.message ===
+                `${V3_REFUSAL_PREFIX} ${later.ranAfterRefused}; this failure is not trusted: later`
               ? "gone"
-              : "diverged",
+              : "diverged"
+            : later?.notRun === true
+              ? "defect-present"
+              : later?.status === "fail" && later.message === "later"
+                ? "gone"
+                : "diverged",
         "LaterFails (an Error after a refused HttpGetPublic) is notRun",
         rowsText(pub, "LaterFails"),
       ),

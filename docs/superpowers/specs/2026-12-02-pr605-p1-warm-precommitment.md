@@ -158,3 +158,26 @@ If P1-warm fails, the series STOPS: no leg B, and the failure goes to the orches
 - Replays: about 9,300–13,500 s of test time for one replay per key, so about 18,600–27,000 s for leg A's double run.
 - Wall time per leg and per area is reported. Each figure is cross-checked (owner's rule, 2026-12-02): rate × seconds
   per item ≈ elapsed, or a measured explanation.
+
+## 6. Result (PR-613, leg A, 2026-12-03): P1-warm FAILS criterion 2
+
+Full result: `/coord/handoff/PR-613/result.md`.
+- **Criterion 2: FAIL.** 21,684 of 32,999 pairs decided, 65.7% (at most 66.0% with Email's 3 unrun mutants). By area:
+  - E-Documents 10.7% (1,347 of 12,553);
+  - Subscribers 100% (6,086);
+  - Email 99.2% (14,251 of 14,360).
+- **Criteria 1, 3 and 4 held in every area:** 0 false drops, 0 kills by a dropped test (446 kills, all with a killer),
+  and 0 keys whose two replays disagree.
+- **The cause:** one order-dependent E-Documents test (68961
+  `Modern_ModifyCDOFileName_WhenMergeResolvesToNonEmpty_UsesConfiguredFilename`) fails, with no mutation, the planned
+  call that holds it (call 2, 8, 9, 10 or 14, depending on the key). That ends the replay of every key whose sequence
+  holds it (7 of 11) and deviates every such walk. It covers 89% of E-Documents' pairs. The
+  P2 proposal is R1332.
+- **Predictions:** P-a met; P-b met (26 of 26 undecided, none "not reached"); P-c observed but its move list was not
+  computed; P-d met (0 caps; deviated keys 53 / 0 / 1); P-e and P-f not run.
+- **Per §3, the series stops.** No leg B, and the orchestrator also cancelled A′, A1, A1′ and A0, since they cannot
+  pass criterion 2 under these rules.
+- **What changed during the run, each written down before the run it affected:**
+  - E-Documents is the stopped run's 157 mutants plus a 16-mutant top-up (r4). The stop was for the owner's crash test.
+  - Email was quarantined 3 mutants short, after bc6 slowed about 19× and then failed. kraken restarted bc6, and it was
+    released healthy. bc6's slowdown is R1320 evidence.

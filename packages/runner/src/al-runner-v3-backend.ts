@@ -63,7 +63,14 @@ import {
   buildAlRunnerCoverageIndex,
   normalizeFileKey,
 } from "./al-runner-coverage";
-import { V3_TIMEOUT_MESSAGE, isV3RefusalText, verdictFromRunnerTest } from "./al-runner-rows";
+import {
+  RAN_AFTER_HEAD_NOTE,
+  V3_TIMEOUT_MESSAGE,
+  isV3RefusalText,
+  ranAfterRefusedRow,
+  verdictFromRunnerTest,
+  withRanAfterHeads,
+} from "./al-runner-rows";
 import {
   AlRunnerServer,
   AlRunnerServerRequestError,
@@ -941,10 +948,19 @@ function isNamedRefusalRow(r: V3Row): boolean {
   );
 }
 
-/** R1007 (build review): a refusal that names an earlier test of the codeunit (`cascade`, `cascade-existing-state`). */
+/**
+ * R1007 (build review): a refusal that names an earlier test of the codeunit (`cascade`, `cascade-existing-state`,
+ * and PR-635's `ran-after`): in a one-test request it can only mean state crossed requests.
+ */
 function isCascadeRefusal(message: string | undefined): boolean {
-  const { cascade, "cascade-existing-state": existing } = V3_SERVE_SAFE_REFUSALS;
-  return message !== undefined && [cascade, existing].some((re) => re?.test(message) === true);
+  const {
+    cascade,
+    "cascade-existing-state": existing,
+    "ran-after": ranAfter,
+  } = V3_SERVE_SAFE_REFUSALS;
+  return (
+    message !== undefined && [cascade, existing, ranAfter].some((re) => re?.test(message) === true)
+  );
 }
 
 /**
@@ -1529,6 +1545,13 @@ export interface V3Row {
   readonly flagged?: true;
   /** R949: set on a row a serve daemon answered: serve rows never carry `flagged`, so it is unknown, not false. */
   readonly flaggedUnknown?: true;
+  /**
+   * PR-635: set ONLY on a raw `fail` that ran after a refused step (`ranAfterRefusedRow`), which the decoder made
+   * a notRun withheld kill. Readers that count al-runner's raw rows (`countsOf`, `impliedExit`) count it a fail.
+   */
+  readonly ranAfterRefused?: string;
+  /** PR-635 amendment 4: its head test, from LethAL's own rows (`withRanAfterHeads`), when exactly one is clear. */
+  readonly ranAfterHead?: string;
 }
 
 /**
@@ -1591,6 +1614,10 @@ export function decodeV3Rows(
         why: `row ${i + 1}'s name "${name}" does not match codeunit ${codeunit} method "${method}"`,
       };
     }
+    const after = ranAfterRefusedRow(status, message, notRun, r.ranAfterRefused);
+    if (typeof after === "string") {
+      return { why: `row ${i + 1} (${name}): ${after}: ${JSON.stringify(t).slice(0, 200)}` };
+    }
     rows.push({
       codeunit,
       method,
@@ -1602,9 +1629,10 @@ export function decodeV3Rows(
       ...(stackTrace !== undefined ? { stackTrace } : {}),
       notRun: notRun === true,
       ...(flagged === true ? { flagged: true as const } : {}),
+      ...after, // PR-635: a fail after a refused step is a withheld kill
     });
   }
-  return { rows, ...(seed !== undefined ? { seed } : {}) };
+  return { rows: withRanAfterHeads(rows), ...(seed !== undefined ? { seed } : {}) };
 }
 
 /**
@@ -1702,7 +1730,7 @@ export function v3RowVerdict(
       outcome: "error",
       durationMs: wallMs,
       ...measured,
-      failureMessage: `${row.message ?? "<no message>"} ${V3_NOT_RUN_SUFFIX}${licensePointer(row.message)}${companiesPointer(row.message)}`,
+      failureMessage: `${row.message ?? "<no message>"} ${V3_NOT_RUN_SUFFIX}${licensePointer(row.message)}${companiesPointer(row.message)}${row.ranAfterHead !== undefined ? ` ${RAN_AFTER_HEAD_NOTE}${row.ranAfterHead}]` : ""}`,
       operation: "completed-accepted",
       runnerRow: "runner-refused",
       // R609: what the test reached before v3 refused it (a note only; see the orchestrator).
@@ -2100,7 +2128,8 @@ export function recognisedStopSkips(o: {
     const named = m?.[2]?.toLowerCase();
     if (m === null || named === undefined || Number(m[1]) !== o.codeunit) continue;
     const f = o.rows.slice(0, i).find((x) => x.method.toLowerCase() === named);
-    if (f === undefined || f.status !== "fail") continue;
+    // PR-635: a raw fail the decoder made a withheld kill (`ranAfterRefused`) still fired the stop.
+    if (f === undefined || (f.status !== "fail" && f.ranAfterRefused === undefined)) continue;
     skipped.add(i);
     if (f.notRun || isV3RefusalText(f.message) || V3_TIMEOUT_MESSAGE.test(f.message ?? ""))
       continue;
@@ -8995,7 +9024,13 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     baseline: readonly { readonly ref: TestMethodRef; readonly verdict: TestVerdict }[],
   ): void {
     for (const { ref, verdict } of baseline) {
-      if (verdict.failureMessage?.endsWith(V3_NOT_RUN_SUFFIX) !== true) continue;
+      // PR-635 amendment 4 (review): a ran-after row's head note comes after the suffix.
+      const m = verdict.failureMessage;
+      if (
+        m?.endsWith(V3_NOT_RUN_SUFFIX) !== true &&
+        m?.includes(`${V3_NOT_RUN_SUFFIX} ${RAN_AFTER_HEAD_NOTE}`) !== true
+      )
+        continue;
       // Unreachable today (`v3RowVerdict` writes the suffix only with the runnerRow); never silent.
       if (verdict.runnerRow !== "runner-refused") {
         throw new AlRunnerV3ReusedBaselineUnclassifiedError(

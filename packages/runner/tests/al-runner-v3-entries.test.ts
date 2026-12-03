@@ -8577,6 +8577,14 @@ describe("R948 B: `method` codeunits as per-test requests", () => {
     expect(askedOf(r)).toEqual(["A", "B", "C"]);
   });
 
+  test("PR-635 (review): a ran-after row is never kept in the per-test fill either: its head is not in the request", async () => {
+    const RAN_AFTER =
+      "NotRun: out-of-scope: ran after refused test Z (r); the missing state may cause this; this failure is not trusted: x";
+    const r = await methodRig({ serve: { rows: refusedA(RAN_AFTER) } });
+    await baseline(r.b, SUITE2);
+    expect(askedOf(r)).toEqual(["A", "B", "C"]);
+  });
+
   test("R1007: a refused SAMPLE is compared like any row: the same refusal (first line) keeps the daemon baseline, another answer drops it by name", async () => {
     // Not in V3_SERVE_SAFE_REFUSALS: before R1007 a sample like this was skipped as daemon-odd-row.
     const REFUSED = "NotRun: out-of-scope: a refusal no serve rule names";

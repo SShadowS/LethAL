@@ -143,6 +143,9 @@ export interface V3BuildPin {
 
 const ROW = (cu: number, method: string) =>
   `{"codeunit":${cu},"method":"${method}","name":"Codeunit${cu}.${method}"`;
+/** PR-635: 10dd50ecb's ranAfterRefused line on leg C's LaterFails, byte for byte. */
+const RAN_AFTER_HTTP =
+  "ran after refused test HttpGetPublic (an outbound HTTP request that a test handler does not answer: the runtime never opens a connection (ADR-027). To run the); the missing state may cause this";
 
 const noFlagUnderASecond = (measured: string): boolean => {
   const m = /; no flag: (\d+) ms$/.exec(measured);
@@ -831,7 +834,50 @@ export const V3_BUILD_PINS: readonly V3BuildPin[] = [
     ...READINGS_8078BCF49,
     o1: { ...O1_8078BCF49, cdoApps: 18 },
   },
+  {
+    // PR-635 amendment 4 (docs/superpowers/specs/2026-12-03-pr635-ran-after-refused.md §7): upstream MAIN 10dd50ecb
+    // (ADR-083, #10150). main-ef9f6a222's readings with ONE change: refusal-cascade's LaterFails now runs after the
+    // refused HttpGetPublic and fails "later", carrying ranAfterRefused (receipt /coord/handoff/PR-635/root-10dd-s3/),
+    // plus LethAL's own ranAfterHead (amendment 4.2; read /coord/handoff/PR-635/rc-measure-s3/rc.log).
+    id: "main-10dd50ecb",
+    version: "al-runner 3.0.0-alpha.16+main.20261203 (10dd50ecb)",
+    binarySha256: "65b990312dc2c0567c00183d62811d0141b2e0f92d4cb0296a345a79a04a8fc6",
+    ...READINGS_8078BCF49,
+    legC: {
+      ...READINGS_8078BCF49.legC,
+      "refusal-cascade": {
+        verdict: "gone",
+        measured: pinPattern(
+          `[${ROW(50654, "LaterFails")},"status":"error","durationMs":{n},"message":"NotRun: out-of-scope: ${RAN_AFTER_HTTP}; this failure is not trusted: later","notRun":true,"ranAfterRefused":"${RAN_AFTER_HTTP}","ranAfterHead":"HttpGetPublic"}] exit 1`,
+        ),
+        bc: "matches",
+        issue: `${REPO}/10150`,
+        evidence:
+          "ADR-083 (#10150): the later test runs and fails with its own text, as on BC; LethAL withholds it (PR-635)",
+      },
+    },
+    o1: { ...O1_8078BCF49, cdoApps: 18 },
+  },
 ];
+
+/**
+ * PR-635 amendment 5: a hand pin's pre-committed leg C readings that differ from its root pin. A private gate may pass
+ * on that pin only if `preCommitment` is an ancestor of the run's commit, the run's own receipt reads each fact as
+ * pinned, and the pin less these facts IS the root (`privatePinRefusal`). Outside the pins, so no digest moves.
+ */
+export interface PrivatePinDelta {
+  readonly root: string;
+  readonly legC: readonly string[];
+  readonly preCommitment: string;
+}
+export const PRIVATE_PIN_DELTAS: Readonly<Record<string, PrivatePinDelta>> = {
+  // amendment 4 (fe3be1c46) pre-committed refusal-cascade's reading on 10dd50ecb (4.2 added LethAL's own field)
+  "main-10dd50ecb": {
+    root: "main-ef9f6a222",
+    legC: ["refusal-cascade"],
+    preCommitment: "fe3be1c4626d40a03f1f56e4da27b0f354494b27",
+  },
+};
 
 /** The readings before PR-209 moved leg T's counts: master's own, byte for byte (digest e8ce7f40...). */
 const READINGS_PRE_PR209: Omit<V3BuildPin, "id" | "version" | "binarySha256"> = {

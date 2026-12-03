@@ -150,6 +150,8 @@ export interface ServerTestLine {
   /** R612: v3's `notRun`, carried only when a boolean (v2's wire never sends it). A present
    *  non-boolean throws in `runTests`: the protocol moved. */
   readonly notRun?: boolean;
+  /** PR-635: v3's raw `ranAfterRefused` (ADR-083), unchecked; leg C judges it through `ranAfterRefusedRow`. */
+  readonly ranAfterRefused?: unknown;
 }
 
 /** One statement's coverage, as `perTestCoverage` reports it. */
@@ -562,6 +564,7 @@ export class AlRunnerServer {
           ...(typeof msg.clock === "string" ? { clock: msg.clock } : {}),
           ...(typeof msg.message === "string" ? { message: msg.message } : {}),
           ...(typeof msg.notRun === "boolean" ? { notRun: msg.notRun } : {}),
+          ...(msg.ranAfterRefused !== undefined ? { ranAfterRefused: msg.ranAfterRefused } : {}),
         });
         continue;
       }
@@ -1420,6 +1423,18 @@ export const V3_SERVE_SAFE_REFUSALS: Readonly<Record<string, RegExp>> = {
     /^NotRun: out-of-scope: Commit inside a test under TestIsolation = Function(?:: what the runner keeps is not pinned| is not supported yet: no corpus test pins whether BC keeps the committed rows for the next test \(corpus issue 645\)\. Run this codeunit with TestIsolation = Codeunit \(al-runner: --isolation codeunit, the default\))$/,
   cascade: new RegExp(
     String.raw`^NotRun: out-of-scope: an earlier test of this codeunit was refused while it ran \(${SAFE_TAIL}.*$`,
+  ),
+  /**
+   * PR-635 amendment 3: ADR-083's ran-after row, as the decoder rewrites it (`ranAfterRefusedRow`). Measured clean on
+   * 10dd50ecb (`/coord/handoff/PR-635/keep-probe/`): after a binding cascade and after a kept HTTP refusal followed by
+   * a row insert and a bind, the next entry and the next request saw no binding and no row, in both orders; the
+   * positive control saw a binding carried inside its codeunit. Name and reason are free text (SAFE_TAIL), contained as
+   * in `cascade`: the head ran in the same request, so its own row is judged here too. Install/OnRun lines do not match.
+   */
+  // Review (Opus, delta): no SECOND refusal marker anywhere after the first: a fail that holds one closes the daemon
+  // as a plain row (R672/R675), so its rewrite must not be kept either.
+  "ran-after": new RegExp(
+    String.raw`^NotRun: out-of-scope: (?!.*NotRun: out-of-scope:)ran after (?:refused|failed) test [^ (\r\n]+ \(${SAFE_TAIL}.*$`,
   ),
   "onrun-failed": new RegExp(
     String.raw`^NotRun: out-of-scope: OnRun failed \(runner behaviour not pinned\): ${SAFE_TAIL}.*$`,

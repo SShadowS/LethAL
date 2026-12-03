@@ -97,6 +97,9 @@ import {
 import {
   FROZEN_V3_PINS,
   type GatedBuildEntry,
+  type LegCPin,
+  PRIVATE_PIN_DELTAS,
+  type PrivatePinDelta,
   type V3BuildPin,
   V3_BUILD_PINS,
   allHandPinIds,
@@ -181,6 +184,8 @@ export interface UpdateDeps {
   readonly root: string;
   /** PR-236: the hand pin with this id, for every pin `gateOne` and `readReceipt` look up (a test seam). Absent: `handV3Pin`. */
   readonly handPin?: (id: string) => V3BuildPin | undefined;
+  /** PR-635 amendment 5: the pre-committed pin deltas a private gate reads (a test seam). Absent: `PRIVATE_PIN_DELTAS`. */
+  readonly privatePinDeltas?: Readonly<Record<string, PrivatePinDelta>>;
   /** PR-226: the checkout `runGate` and the lock's orphan check use. Absent: `GATE_WORKTREE`. */
   readonly gateWorktree?: string;
   /** Release tags, newest first (`gh release list`). */
@@ -887,14 +892,41 @@ export function privatePinRefusal(
   root: V3BuildPin | undefined,
   version: string,
   sha: string,
+  delta?: {
+    readonly entry: PrivatePinDelta;
+    readonly ancestor: boolean;
+    readonly receiptLines: readonly string[];
+  },
 ): string | undefined {
   if (appliedId === undefined) return "no pin applied";
   if (applied === undefined) return `no hand pin ${appliedId} in this checkout`;
   if (applied.version !== version || applied.binarySha256 !== sha)
     return `pin ${appliedId} is for ${applied.version} ${applied.binarySha256.slice(0, 12)}, not the candidate's ${version} ${sha.slice(0, 12)}`;
   const o1 = applied.o1;
-  if (o1?.partnerLoginRefusal === undefined)
-    return `pin ${appliedId} carries no o1.partnerLoginRefusal`;
+  if (o1?.partnerLoginRefusal === undefined) {
+    if (delta === undefined) return `pin ${appliedId} carries no o1.partnerLoginRefusal`;
+    // PR-635 amendment 5: the pin's pre-committed leg C readings, each measured as pinned by this run's receipt.
+    if (root === undefined) return "no root pin to compare with";
+    const { entry } = delta;
+    if (entry.root !== root.id)
+      return `pin ${appliedId}'s pre-committed delta is against ${entry.root}, not ${root.id}`;
+    if (!delta.ancestor)
+      return `pin ${appliedId}'s pre-commitment ${entry.preCommitment.slice(0, 12)} is not an ancestor of the run's commit`;
+    const unread = entry.legC.filter(
+      (f) => !delta.receiptLines.some((l) => l.startsWith(`C: pinned: ${f} = `)),
+    );
+    if (unread.length > 0)
+      return `pin ${appliedId}'s pre-committed leg C reading(s) ${unread.join(", ")} not read as pinned by this receipt`;
+    const legC: Record<string, LegCPin> = { ...applied.legC };
+    for (const f of entry.legC) {
+      const r = root.legC[f];
+      if (r === undefined) delete legC[f];
+      else legC[f] = r;
+    }
+    if (canonicalReadings({ ...applied, legC }) !== canonicalReadings(root))
+      return `pin ${appliedId}'s readings, less its pre-committed leg C reading(s) ${entry.legC.join(", ")}, differ from ${root.id}'s`;
+    return undefined;
+  }
   if (root === undefined) return "no root pin to compare with";
   const { partnerLoginRefusal: _refusal, ...o1Rest } = o1;
   if (canonicalReadings({ ...applied, o1: o1Rest }) !== canonicalReadings(root))
@@ -1216,6 +1248,19 @@ export async function gateOne(
       if (pinApplied !== want) {
         // PR-236: a private gate may pass on a hand pin for the candidate's own bytes that is the root pin plus
         // o1.partnerLoginRefusal; every other difference, and every non-private one, stays infra-fail.
+        // PR-635 amendment 5: a pre-committed delta for the applied pin, with its ancestry and this receipt's lines.
+        const entry =
+          pinApplied !== undefined
+            ? (deps.privatePinDeltas ?? PRIVATE_PIN_DELTAS)[pinApplied]
+            : undefined;
+        const delta =
+          priv && entry !== undefined
+            ? {
+                entry,
+                ancestor: await deps.isAncestor(entry.preCommitment, commit),
+                receiptLines: await receiptLines(receipt),
+              }
+            : undefined;
         const refusal = priv
           ? privatePinRefusal(
               pinApplied,
@@ -1223,6 +1268,7 @@ export async function gateOne(
               want !== undefined ? pinOf(want) : undefined,
               version,
               sha,
+              delta,
             )
           : "";
         if (refusal !== undefined) {
@@ -1233,7 +1279,9 @@ export async function gateOne(
           return infra(deps, name);
         }
         await deps.log(
-          `${deps.now()} ${tag}: PR-236: the pass applied ${pinApplied}, the candidate's own hand pin, which reads as ${want} plus o1.partnerLoginRefusal`,
+          delta !== undefined
+            ? `${deps.now()} ${tag}: PR-635: the pass applied ${pinApplied}, the candidate's own hand pin, which reads as ${want} plus its pre-committed leg C reading(s) ${delta.entry.legC.join(", ")} (pre-commitment ${delta.entry.preCommitment.slice(0, 12)}), each read as pinned by this receipt`
+            : `${deps.now()} ${tag}: PR-236: the pass applied ${pinApplied}, the candidate's own hand pin, which reads as ${want} plus o1.partnerLoginRefusal`,
         );
       }
       const w = await receiptWarnFacts(receipt);
