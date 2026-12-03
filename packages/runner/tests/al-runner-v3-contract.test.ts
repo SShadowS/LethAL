@@ -1110,6 +1110,26 @@ describe("R612 serve-keep-reasons: a warn fact that pins V3_SERVE_SAFE_REFUSALS 
     });
   }
 
+  // PR-635 amendment 3: ADR-083 runs B_BindAgain and writes a raw fail carrying ranAfterRefused. Leg C decodes it as a
+  // live run does (asLiveRow), and `ran-after` keeps it: the case reads kept, never UNKEPT.
+  test("PR-635: the binding cascade as a raw ran-after fail is kept under ran-after, and leg C passes", async () => {
+    const line = "ran after failed test A_BindThenFail (planted); the missing state may cause this";
+    const rows = {
+      ...SERVE_ROWS,
+      "Codeunit50685.B_BindAgain": {
+        status: "fail",
+        notRun: false,
+        message: `The binding of codeunit 50684 was unsuccessful. The codeunit has already been bound.\n${line}`,
+        ranAfterRefused: line,
+      },
+    };
+    const r = await probe({}, fakeServe(rows as typeof SERVE_ROWS).spawn);
+    const f = r.facts.find((x) => x.fact === "serve-keep-reasons");
+    expect(f?.measured).not.toContain("UNKEPT");
+    expect(f?.measured).toContain("cascade-manual-binding: refusal");
+    expect(classifyLegC(r.facts, V3_DEFECT_FACTS, V3_LEG_C_FACTS).outcome).toBe("pass");
+  });
+
   test("R1000: edge-847b1fa5a's per-kind cascade texts are kept, and a build that runs those tests (plain pass) matches too", async () => {
     const today = await probe({}, fakeServe(TODAY_ROWS).spawn, true);
     const f = today.facts.find((x) => x.fact === "serve-keep-reasons");

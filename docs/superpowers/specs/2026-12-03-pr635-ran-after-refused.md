@@ -109,3 +109,85 @@ and the v3 gate on `current` stay green.
 
 Spec-adversary, then build, red checks, VERIFY, Opus review, then the private gate (`al-runner-v3-update.ts --root <dir>
 --local-candidate <10dd50ecb>`), then the real `--main` gate. A refused row is reported verbatim to the orchestrator.
+
+## 5. Amendment 2 (step 2; the private gate of 10dd50ecb at master 0ca1b0f87, 2026-12-03)
+
+Step 1 (merged 0ca1b0f87) moved nothing on `current`. Step 2's private gate was gate-fail on C and RC, and every other
+leg passed (receipt `/coord/handoff/PR-635/root-10dd-s2/private/`). The orchestrator ruled on each reading:
+
+1. **C `refusal-cascade`: "pinned gone, read defect-present".**
+   - §2 predicted defect-present. That was wrong, because it missed this build's pin (main-ef9f6a222, which applies by
+     version and sha256), and the pin says gone.
+   - Raw truth: al-runner RAN LaterFails (ADR-083). The defect, a test after a refused one being hidden, is gone.
+   - New rule: when LaterFails carries `ranAfterRefused` (the decoder rewrote it), the fact reads `gone` only if the
+     message is exactly the rewritten note with failure "later":
+     `NotRun: out-of-scope: <line>; this failure is not trusted: later`. Otherwise it reads `diverged`.
+   - Without the field: as today (notRun → defect-present, a plain fail "later" → gone).
+   - Predicted on 10dd50ecb: `gone`, matching the pin. On `current`: unchanged (defect-present, as its pin says).
+2. **C `serve-keep-reasons`: UNKEPT `cascade-manual-binding`** (`B_BindAgain`: "ran after failed test A_BindThenFail
+   (planted)… already bound"). This is R1019's binding cascade. Upstream sets the field after a failed test that
+   left a binding too.
+   - "Already bound" is state carried from A to B inside one daemon. A keep entry is allowed only if a probe
+     (`/coord/handoff/PR-635/keep-probe/`) shows all of these:
+     - The binding does NOT survive into the next ENTRY, nor into the next REQUEST, on the same daemon, in both
+       orders.
+     - A positive control shows that the probe can see a carried binding.
+   - Clean: one keep entry for the rewritten note after a binding failure, pre-committed in an amendment 3 with the
+     probe's readings.
+   - Any carry: no keep entry. The daemon close stays, the UNKEPT reading is pre-committed as expected for this build,
+     and the orchestrator gets the reading first.
+3. **RC: the new warning code `al-runner-v3-keep-near-miss`** (a rewritten note whose head reason is a kept one,
+   `evaluate-decimal-comparison`).
+   - (a) A keep entry "ran after refused test X (<a reason an existing entry keeps>)…", under the same probe.
+   - (b) If the probe is not clean: the warning is pre-committed into RC's committed warning set, and the daemon
+     close stays (cost).
+4. **Warn-level serve-keep moves that come from al-runner, not from this change** (pre-committed as al-runner's own
+   in the update notes):
+   - xmldocument-readfrom-not-instream: now a pass. This is noted for PR-619's keep entry.
+   - conversion-text-to-integer: now refused, setrange-other-type-convert.
+   - xml-unassigned-node: now a pass.
+   - setfilter-boolean-language-words and code-gl-to-biginteger read the same on `current`.
+
+The private gate runs again after items 1-3, from master. A move not named here is a BLOCK, sent to the orchestrator.
+
+## 6. Amendment 3: the keep probe is clean, so there is one keep entry, `ran-after`
+
+**Probe:** `/coord/handoff/PR-635/keep-probe/` (invented AL, `app/src/Probe.al`; driver `drive.ts`; readings
+`readings-10dd.txt`).
+- One serve daemon of 10dd50ecb, `testIsolation: "test"` as LethAL sends, and 11 entries requests in sequence.
+- The detector D_Detect pings a publisher. A binding that is still live bumps a SingleInstance counter, and a carried
+  row shows in a table count.
+
+**Readings:**
+- **Positive control:** Z1 binds a manual subscriber, passes, and never unbinds. Z2, the next test of the same
+  codeunit, reads `bumps=1`. So the detector sees a carried binding.
+- **Item 2, R1019's binding cascade:** A_BindThenFail fails, then B_BindAgain fails "already bound" carrying
+  `ranAfterRefused`, which matches leg C's reading.
+  - The next ENTRY reads `bumps=0 rows=0` in order X,Y and in order Y,X,Y.
+  - The next REQUEST also reads `bumps=0 rows=0`, both times.
+- **Item 3, a kept head refusal:** H0's HTTP refusal, then H1 (inserts a row, fails) and H2 (binds, fails), both
+  carrying `ranAfterRefused`.
+  - The next entry and the next request read `bumps=0 rows=0`, in order H,Y and in order Y,H,Y.
+- One daemon throughout: no request error and no restart. The baseline detector and every later detector read the
+  same.
+
+**The entry:**
+`ran-after: ^NotRun: out-of-scope: ran after (?:refused|failed) test [^ (\r\n]+ \(${SAFE_TAIL}.*$`
+- It matches the note the decoder builds from `ranAfterRefused` (§1).
+- The failed or refused test's name and reason are free text, so they take SAFE_TAIL, as `cascade` does: no timeout
+  or panic word anywhere.
+- The greedy tail is contained as in `cascade`: the head test ran in the SAME request, so its own row is in the same
+  answer and judged by its own rule. An unsafe head closes the daemon anyway.
+- Install, OnRun and setup refusals ("ran after refused install code" and the like) are NOT matched: their daemon
+  still closes.
+
+**Leg C:** the `cascade-manual-binding` case (`B_BindAgain`) is also accepted when kept under `ran-after`, because
+ADR-083 turned that cascade into a ran-after row. The `cascade` case is unchanged (on this build LaterFails is a plain
+fail "later").
+
+**Predicted on 10dd50ecb:**
+- C: `serve-keep-reasons` is no longer unkept, and `cascade-manual-binding` reads kept. `refusal-cascade` reads gone
+  (amendment 2).
+- RC: no `al-runner-v3-keep-near-miss` (the row is kept), so RC's warning set equals the committed one.
+- The warn-level moves of amendment 2, item 4, stay, and are al-runner's own.
+- Every other leg passes as before. On `current`: no change (no row carries the field).

@@ -1387,7 +1387,10 @@ async function serveKeepReasons(env: V3ProbeEnv, app: string, root: string): Pro
       r.notRun === true &&
       r.status === "error" &&
       r.message !== undefined &&
-      V3_SERVE_SAFE_REFUSALS[entry]?.test(r.message) === true;
+      (V3_SERVE_SAFE_REFUSALS[entry]?.test(r.message) === true ||
+        // PR-635 amendment 3: ADR-083 made R1019's binding cascade a ran-after row, kept under `ran-after`.
+        (entry === "cascade-manual-binding" &&
+          V3_SERVE_SAFE_REFUSALS["ran-after"]?.test(r.message) === true));
     // R705: never a negated optional-chain form (r?.x !== ...): no row would read as fine.
     const pm = plainFailOk ? plainFailMessage(r) : undefined;
     const plainFail =
