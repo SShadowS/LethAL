@@ -18248,6 +18248,10 @@ async function runMutantsParallel(
       packEntryCap?: () => number | undefined;
       /** PR-281: `costliest` (`LETHAL_V3_UNIT_ORDER=costliest`, opt-in) orders units costliest first under the split; absent or `manifest` keeps the manifest order. */
       unitOrder?: () => "costliest" | "manifest";
+      /** PR-592: the split look-ahead in windows (`LETHAL_V3_LOOKAHEAD`; Infinity: no bound); absent: 1. */
+      lookAheadWindows?: () => number;
+      /** PR-592 Amendment 4: TEST-ONLY split window cap a lane, ms (`LETHAL_V3_TEST_WINDOW_CAP_S`); undefined: production. */
+      testWindowCapMs?: () => number | undefined;
       /** PR-241: the entries a unit's plans would send. */
       prefetchEntryCount?: (
         plans: { mutantId: string; refs: readonly TestMethodRef[] }[],
@@ -18289,7 +18293,7 @@ async function runMutantsParallel(
     args.mutants,
     args.perMutantTests,
     costModelOf(owner, args.measuredDuration, args.fallbackTimeoutMs),
-    ...(split ? [splitWindowCaps(lanes.length)] : []),
+    ...(split ? [splitWindowCaps(lanes.length, owner.testWindowCapMs?.())] : []),
   );
   if (split) prepareBatch.call(owner, prefetchPlans(args));
   else if (windows.length === 0) await owner.prefetchMutants?.([]);
@@ -18428,6 +18432,7 @@ async function runMutantsParallel(
               windowOf: (unit: readonly MutantManifestEntry[]) =>
                 windowOfMutant.get(unit[0]?.mutantId ?? "") ?? 0,
               budgetSpent: () => args.timeBudget?.exhausted === true,
+              windows: owner.lookAheadWindows?.() ?? 1,
             },
           }
         : {}),
@@ -18522,8 +18527,26 @@ async function runMutantsParallel(
     }
   }
   // One notice for the call: the window that started the most lanes speaks for it.
-  if ((paced || split) && widest !== undefined)
-    owner.noteLanes?.(lanesNotice(widest.started, asked, cap, widest.reason, widest.warmupMs));
+  if ((paced || split) && widest !== undefined) {
+    // PR-592: name a non-default look-ahead, so a run's events tell an A/B arm apart (unset: unchanged text).
+    const look = split ? (owner.lookAheadWindows?.() ?? 1) : 1;
+    const lookNote =
+      look === 1
+        ? ""
+        : `; split look-ahead ${look === Number.POSITIVE_INFINITY ? "unbounded" : `${look} windows`} (LETHAL_V3_LOOKAHEAD, PR-592)`;
+    // PR-592 (amendment): the split's own window count, so an A/B can tell a run whose bound could bind (3+ windows)
+    // from one it never could.
+    const windowNote = split ? `; ${windows.length} window(s) in this call's split` : "";
+    // PR-592 Amendment 4: the TEST-ONLY window cap is named whenever it is set (unset: unchanged text).
+    const capMs = split ? owner.testWindowCapMs?.() : undefined;
+    const capNote =
+      capMs === undefined
+        ? ""
+        : `; window cap ${capMs / 1_000} s a lane (LETHAL_V3_TEST_WINDOW_CAP_S, PR-592; test-only, not for production)`;
+    owner.noteLanes?.(
+      `${lanesNotice(widest.started, asked, cap, widest.reason, widest.warmupMs)}${windowNote}${lookNote}${capNote}`,
+    );
+  }
 }
 
 /** R807: the build plus the run seed the v3 backend saw reported (structural; absent when none). */

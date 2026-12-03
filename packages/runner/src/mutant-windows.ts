@@ -22,12 +22,18 @@ export const WINDOW_TIME_CAP_MS = 600_000;
  * (`groupsThatFit`), so a window's entries size no request; the cap only let one dense scope fill a window alone
  * while the other lanes waited at its barrier (32.5% of lane time on a DO slice).
  */
-export function splitWindowCaps(lanes: number): {
+export function splitWindowCaps(
+  lanes: number,
+  /** PR-592 Amendment 4: TEST-ONLY cap a lane, ms (`LETHAL_V3_TEST_WINDOW_CAP_S`); undefined: `WINDOW_TIME_CAP_MS`. */
+  laneCapMs: number = WINDOW_TIME_CAP_MS,
+): {
   readonly timeMs: number;
   readonly entries: number;
 } {
   if (!Number.isInteger(lanes) || lanes < 1) throw new Error(`splitWindowCaps: lanes ${lanes}`);
-  return { timeMs: WINDOW_TIME_CAP_MS * lanes, entries: Number.POSITIVE_INFINITY };
+  if (!Number.isInteger(laneCapMs) || laneCapMs < 60_000 || laneCapMs > WINDOW_TIME_CAP_MS)
+    throw new Error(`splitWindowCaps: a lane's cap must be 60,000-600,000 ms; got ${laneCapMs}`);
+  return { timeMs: laneCapMs * lanes, entries: Number.POSITIVE_INFINITY };
 }
 
 /** The estimate is worth a warning line above this. */

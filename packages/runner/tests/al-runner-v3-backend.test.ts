@@ -1004,8 +1004,16 @@ describe("R-762 B: the §6 Sleep rule is retired only on a pinned build whose pr
     });
 
   // PR-281: the details line names the unit-order knob only when the order is `costliest` (opt-in).
-  for (const unitOrder of ["costliest", "manifest", undefined] as const)
-    test(`PR-281: status() details ${unitOrder === "costliest" ? "name" : "do not name"} the unit-order knob (unitOrder ${unitOrder ?? "unset"})`, async () => {
+  // PR-592: and the look-ahead knob only when it is not the default 1.
+  for (const [unitOrder, lookAhead] of [
+    ["costliest", undefined],
+    ["manifest", undefined],
+    [undefined, undefined],
+    [undefined, 1],
+    [undefined, 3],
+    [undefined, Number.POSITIVE_INFINITY],
+  ] as const)
+    test(`PR-281/PR-592: status() details for unitOrder ${unitOrder ?? "unset"}, lookAhead ${lookAhead ?? "unset"}`, async () => {
       const VERSION = "al-runner 3.0.0-alpha.5+edge.20261024 (dcdf9e821)";
       const versionOnly: SpawnFn = async () => ({
         exitCode: 0,
@@ -1033,6 +1041,7 @@ describe("R-762 B: the §6 Sleep rule is retired only on a pinned build whose pr
       const b = backendOf(l, versionOnly, fakeAlc().io, {
         alRunnerPath: bin,
         ...(unitOrder !== undefined ? { unitOrder } : {}),
+        ...(lookAhead !== undefined ? { lookAhead } : {}),
       });
       (b as unknown as { contract: V3ContractResult }).contract = { facts: [] };
       const warn = spyOn(console, "warn").mockImplementation(() => {});
@@ -1044,6 +1053,15 @@ describe("R-762 B: the §6 Sleep rule is retired only on a pinned build whose pr
             "procedure scopes handed out costliest first by LETHAL_V3_UNIT_ORDER=costliest (PR-281)",
           );
         else expect(s.details).not.toContain("LETHAL_V3_UNIT_ORDER");
+        if (lookAhead === 3)
+          expect(s.details).toContain(
+            "; split look-ahead 3 windows by LETHAL_V3_LOOKAHEAD (PR-592)",
+          );
+        else if (lookAhead === Number.POSITIVE_INFINITY)
+          expect(s.details).toContain(
+            "; split look-ahead unbounded by LETHAL_V3_LOOKAHEAD (PR-592)",
+          );
+        else expect(s.details).not.toContain("LETHAL_V3_LOOKAHEAD");
       } finally {
         warn.mockRestore();
       }
