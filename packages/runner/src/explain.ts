@@ -317,7 +317,8 @@ import { refuseRetiredV2Report } from "./v2-retired";
  * coverage mode `client-fenced` to the modes this build can interpret. PR-537 (v38 still unreleased) adds the caveat
  * value `shaped-recheck-kills`, and PR-538 (still unreleased) `alone-recheck-verdicts`. PR-584 (still unreleased) adds
  * `run-timings-void`, PR-595 (still unreleased) `resume-baseline-drift`, and PR-596 (still unreleased)
- * `recheck-budget-exhausted`. PR-628 (still unreleased) adds the optional `$.survivors[].reachMeasuredInRun`.
+ * `recheck-budget-exhausted`. PR-628 (still unreleased) adds the optional `$.survivors[].reachMeasuredInRun`, and PR-629 (still unreleased) the
+ * same leaf on `--suggest`'s members.
  */
 export const EXPLAIN_SCHEMA_VERSION = 38;
 

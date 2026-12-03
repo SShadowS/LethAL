@@ -717,7 +717,12 @@
                       "type": "string",
                       "enum": ["exact", "object", "all-green", "line", "not-measured"]
                     },
-                    "equivalenceRisk": { "type": "string" }
+                    "equivalenceRisk": { "type": "string" },
+                    "reachMeasuredInRun": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "description": "R1317: the earlier run that measured this carried survivor's reach. Absent when this run measured it."
+                    }
                   }
                 }
               }
