@@ -104,6 +104,11 @@ export interface Family {
   /** PR-02: the app's `target` when the cells need one (DotNet needs `OnPrem`). */
   readonly target?: "OnPrem";
   /**
+   * PR-611: translation files, by path in the app (`Translations/<name>.<lang>.xlf`). When present, app.json carries the
+   * `TranslationFile` feature and each file is emitted beside `src/`. Absent: the app is byte-identical to before.
+   */
+  readonly translations?: Readonly<Record<string, string>>;
+  /**
    * PR-83: `TestPermissions = Disabled` on every test codeunit, for a family whose cells write tables. On LethAL's web-service
    * path BC runs a test without it under a restrictive default (#8160), so a cell's own Insert is refused before it runs.
    */
@@ -213,6 +218,13 @@ const BC1_LINUX = {
   os: "linux",
   server: "bc1",
   build: "BC 28.4.53241.56590 W1, en-US session",
+} as const;
+
+/** PR-611: bc3 (BC 28.4 W1 on Linux, the Continia server; a later build than bc1). */
+const BC3_LINUX = {
+  os: "linux",
+  server: "bc3",
+  build: "BC 28.4.53241.56646 W1, en-US session",
 } as const;
 
 const untouched = (type: string, method: string, call: string, vars: string[] = []): Cell => ({
@@ -2259,8 +2271,14 @@ dotnet
     }),
     // a call whose result is dropped (a statement) is the form al-runner refuses; as a value it fails with .NET's own text
     t9("FieldRef", "Value", "never assigned", "FR.Value := 1;", { vars: ["FR: FieldRef;"] }),
-    t9("KeyRef", "FieldCount", "never assigned", "KR.FieldCount();", { vars: ["KR: KeyRef;"] }),
-    t9("KeyRef", "FieldIndex", "never assigned", "KR.FieldIndex(1);", { vars: ["KR: KeyRef;"] }),
+    // PR-618: this KeyRef pair, GetFilters and KeyIndex were statements that drop the result, which alc rejects
+    // (AL0192); each now keeps its value
+    t9("KeyRef", "FieldCount", "never assigned", "N := KR.FieldCount();", {
+      vars: ["KR: KeyRef;", "N: Integer;"],
+    }),
+    t9("KeyRef", "FieldIndex", "never assigned", "FR := KR.FieldIndex(1);", {
+      vars: ["KR: KeyRef;", "FR: FieldRef;"],
+    }),
     // PR-516 (R1251): through a Variant, since BC's alc refuses a RecordRef argument (AL0133) and al-runner does too from
     // bea6186ff; an UNOPENED RecordRef in the Variant keeps the same refusal (an opened one reaches the page instead)
     t9("Page", "Run", "RecordRef", 'Page.Run(Page::"T10 Page", V);', {
@@ -2271,12 +2289,16 @@ dotnet
       vars: ["V: Variant;"],
     }),
     t9("RecordRef", "FindFirst", "closed", "RR.FindFirst();", { vars: ["RR: RecordRef;"] }),
-    t9("RecordRef", "GetFilters", "closed", "RR.GetFilters();", { vars: ["RR: RecordRef;"] }),
+    t9("RecordRef", "GetFilters", "closed", "T := RR.GetFilters();", {
+      vars: ["RR: RecordRef;", "T: Text;"],
+    }),
     t9("RecordRef", "GetTable", "Text", "RR.GetTable(V);", {
       vars: ["RR: RecordRef;", "V: Variant;"],
       setup: ["V := 'Not a record';"],
     }),
-    t9("RecordRef", "KeyIndex", "closed", "RR.KeyIndex(1);", { vars: ["RR: RecordRef;"] }),
+    t9("RecordRef", "KeyIndex", "closed", "K := RR.KeyIndex(1);", {
+      vars: ["RR: RecordRef;", "K: KeyRef;"],
+    }),
     t9("Report", "SaveAs", "id 0", "Report.SaveAs(0, '<a/>', ReportFormat::Xml, OutS);", {
       vars: ["OutS: OutStream;", ...T10_ROW],
       setup: ["R.Blob.CreateOutStream(OutS);"],
@@ -2294,8 +2316,10 @@ dotnet
     }),
     t9("Filter", "SetFilterAngle", "t10", "R.SetFilter(Code, '<-1M>..<CM>');", { vars: T10_ROW }),
     t9("Filter", "SetFilterNotEqual", "t10", "R.SetFilter(Amount, '<>');", { vars: T10_ROW }),
-    t9("XmlDocument", "ReadFrom", "not an InStream", "B := XmlDocument.ReadFrom(OutS, XD);", {
-      vars: ["OutS: OutStream;", "XD: XmlDocument;", "B: Boolean;"],
+    // PR-618: was ReadFrom of an OutStream, which no legal AL can write (alc AL0133); the same place now reads an
+    // InStream that was never opened, so every later cell keeps its id
+    t9("XmlDocument", "ReadFrom", "untouched InStream", "B := XmlDocument.ReadFrom(InS, XD);", {
+      vars: ["InS: InStream;", "XD: XmlDocument;", "B: Boolean;"],
     }),
     t9(
       "Report",
@@ -17012,6 +17036,3088 @@ codeunit ${FU_HELPER + 1} "FU Run Collect"
   cells: FU_CELLS,
 };
 
+/**
+ * PR-607: XML as a generated BC differential: the XmlDocument DOM (create, ReadFrom, WriteTo, declarations, round trips,
+ * whitespace), escaping of the five XML specials and non-ASCII, XPath with and without an XmlNamespaceManager, the read
+ * and write options, and XmlPort shapes io-streams does not hold (attributes, a default namespace, repeated rows,
+ * specials, R1275's import with no source). Every name is invented (`XD`). Each cell answers through `V:[...]`.
+ */
+const XD_VARS = [
+  "Doc: XmlDocument;",
+  "Root: XmlElement;",
+  "E: XmlElement;",
+  "E2: XmlElement;",
+  "A: XmlAttribute;",
+  "N: XmlNode;",
+  "NL: XmlNodeList;",
+  "NS: XmlNamespaceManager;",
+  "Decl: XmlDeclaration;",
+  "RO: XmlReadOptions;",
+  "WO: XmlWriteOptions;",
+  "S: Text;",
+  "T: Text;",
+  "Ok: Boolean;",
+  "C: Char;",
+  "Lf: Text;",
+  "Cr: Text;",
+  'TB: Codeunit "Temp Blob";',
+  "OS: OutStream;",
+  "InS: InStream;",
+];
+/** Lf and Cr as one-character texts (an AL literal cannot hold a line break). */
+const XD_LF = ["C := 10;", "Lf := Format(C);", "C := 13;", "Cr := Format(C);"];
+/** `<r>` NL `  <a/>` NL `</r>`, with Lf. */
+const XD_WS = "'<r>' + Lf + '  <a/>' + Lf + '</r>'";
+/**
+ * Review B2: a written text with CR dropped and LF shown as `\n`, so the answer is one line and a CR LF against LF
+ * difference (host OS, Linux BC) cannot move every WriteTo cell; `Decl.LineEndings` measures that fact alone.
+ */
+const XD_S = "S.Replace(Cr, '').Replace(Lf, '\\n')";
+/** Every cell sets Cr and Lf first; a bare `S` answer is XD_S. */
+const xd = (type: string, method: string, setup: string[], answer: string): Cell =>
+  dfc(type, method, "", XD_VARS, [...XD_LF, ...setup], answer === "S" ? XD_S : answer);
+/** Reads `xml` into Doc (Ok says whether it parsed). */
+const xdRead = (xml: string) => `Ok := XmlDocument.ReadFrom(${al(xml)}, Doc);`;
+/** A document whose root element is Root. */
+const XD_NEW = [
+  "Doc := XmlDocument.Create();",
+  "Root := XmlElement.Create('r');",
+  "Doc.Add(Root);",
+];
+const XD_WT = "Doc.WriteTo(S);";
+const XD_SPECIALS: readonly (readonly [string, string])[] = [
+  ["amp", "a&b"],
+  ["lt", "a<b"],
+  ["gt", "a>b"],
+  ["quot", 'a"b'],
+  ["apos", "a'b"],
+  ["ae letters", "æøå"],
+  ["euro", "€5"],
+];
+const XD_PATHDOC = "<r><b id='1'>x</b><b id='2'>y</b><c>z</c><d><b id='3'>w</b></d></r>";
+const XD_NSDOC = "<r xmlns='urn:d' xmlns:p='urn:p'><b>x</b><p:c>y</p:c></r>";
+const XD_PORT_VARS = [
+  'Item: Record "XD Item";',
+  'TB: Codeunit "Temp Blob";',
+  'H: Codeunit "XD Helper";',
+  "OS: OutStream;",
+  "InS: InStream;",
+  "S: Text;",
+  "Ok: Boolean;",
+  "Doc: XmlDocument;",
+  "Root: XmlElement;",
+  "Decl: XmlDeclaration;",
+  "RO: XmlReadOptions;",
+  "C: Char;",
+  "Lf: Text;",
+  "Cr: Text;",
+];
+/** As xd: Cr and Lf set first, and a bare `S` answer is one line (CR dropped, LF shown as `\n`). */
+const xdPort = (method: string, port: string, setup: string[], answer: string): Cell =>
+  dfc(
+    "Port",
+    method,
+    "",
+    [`Xp: XmlPort "${port}";`, ...XD_PORT_VARS],
+    [...XD_LF, ...setup],
+    answer === "S" ? XD_S : answer,
+  );
+/** Rows of XD Item, after the table is emptied. */
+const xdRows = (rows: readonly (readonly [string, string])[]): string[] => [
+  "Item.DeleteAll();",
+  ...rows.map(
+    ([c, n]) => `Item.Init(); Item.Code := ${al(c)}; Item.Name := ${al(n)}; Item.Insert();`,
+  ),
+];
+/**
+ * Review B1: the export is read back as XML (its declared encoding and the root's InnerXml), not as text through the
+ * stream's default encoding, so the answer is the XmlPort's XML, not a code page; `Port.ExportRawUtf16` keeps one raw read.
+ */
+const XD_EXPORT = [
+  "TB.CreateOutStream(OS);",
+  "Xp.SetDestination(OS);",
+  "Xp.Export();",
+  "TB.CreateInStream(InS);",
+  // whitespace dropped explicitly, so the indentation the port writes never puts a line break in the answer
+  "RO.PreserveWhitespace := false;",
+  "Ok := XmlDocument.ReadFrom(InS, RO, Doc);",
+  "if Doc.GetDeclaration(Decl) then S := Decl.Encoding();",
+  "if Doc.GetRoot(Root) then S := S + '|' + Root.InnerXml();",
+];
+/** Imports `xml` through Xp after emptying the table. */
+const xdImport = (xml: string): string[] => [
+  "Item.DeleteAll();",
+  "TB.CreateOutStream(OS);",
+  `OS.WriteText(${al(xml)});`,
+  "TB.CreateInStream(InS);",
+  "Xp.SetSource(InS);",
+  "Xp.Import();",
+];
+const XD_ROWS3: readonly (readonly [string, string])[] = [
+  ["A1", "one"],
+  ["A2", "two"],
+  ["A3", "three"],
+];
+const XD_CELLS: Cell[] = [
+  // the DOM: create and write
+  xd("Dom", "EmptyElement", [...XD_NEW, XD_WT], "S"),
+  xd(
+    "Dom",
+    "WithContent",
+    ["Doc := XmlDocument.Create();", "Doc.Add(XmlElement.Create('r', '', 'x')); ", XD_WT],
+    "S",
+  ),
+  xd(
+    "Dom",
+    "WithNamespace",
+    ["Doc := XmlDocument.Create();", "Doc.Add(XmlElement.Create('r', 'urn:x')); ", XD_WT],
+    "S",
+  ),
+  xd(
+    "Dom",
+    "PrefixedName",
+    ["Doc := XmlDocument.Create();", "Doc.Add(XmlElement.Create('p:r', 'urn:x')); ", XD_WT],
+    "S",
+  ),
+  xd(
+    "Dom",
+    "ChildOrder",
+    [
+      ...XD_NEW,
+      "Root.Add(XmlElement.Create('a'));",
+      "Root.Add(XmlElement.Create('b'));",
+      "Root.AddFirst(XmlElement.Create('z'));",
+      XD_WT,
+    ],
+    "S",
+  ),
+  xd(
+    "Dom",
+    "AddAfterSelf",
+    [
+      ...XD_NEW,
+      "E := XmlElement.Create('a');",
+      "Root.Add(E);",
+      "E.AddAfterSelf(XmlElement.Create('b'));",
+      "E.AddBeforeSelf(XmlElement.Create('c'));",
+      XD_WT,
+    ],
+    "S",
+  ),
+  xd(
+    "Dom",
+    "RemoveChild",
+    [
+      ...XD_NEW,
+      "E := XmlElement.Create('a');",
+      "Root.Add(E);",
+      "Root.Add(XmlElement.Create('b'));",
+      "E.Remove();",
+      XD_WT,
+    ],
+    "S",
+  ),
+  xd(
+    "Dom",
+    "ReplaceWith",
+    [
+      ...XD_NEW,
+      "E := XmlElement.Create('a');",
+      "Root.Add(E);",
+      "E.ReplaceWith(XmlElement.Create('b'));",
+      XD_WT,
+    ],
+    "S",
+  ),
+  xd(
+    "Dom",
+    "SetAttribute",
+    [...XD_NEW, "Root.SetAttribute('k', 'v');", "Root.SetAttribute('a', '1');", XD_WT],
+    "S",
+  ),
+  xd(
+    "Dom",
+    "SetAttributeAgain",
+    [...XD_NEW, "Root.SetAttribute('k', 'v');", "Root.SetAttribute('k', 'w');", XD_WT],
+    "S",
+  ),
+  xd(
+    "Dom",
+    "RemoveAttribute",
+    [
+      ...XD_NEW,
+      "Root.SetAttribute('k', 'v');",
+      "Root.SetAttribute('m', 'n');",
+      "Root.RemoveAttribute('k');",
+      XD_WT,
+    ],
+    "S",
+  ),
+  xd(
+    "Dom",
+    "AttributeCount",
+    [...XD_NEW, "Root.SetAttribute('k', 'v');", "Root.SetAttribute('m', 'n');"],
+    n9("Root.Attributes().Count()"),
+  ),
+  xd(
+    "Dom",
+    "AttributeGet",
+    [
+      ...XD_NEW,
+      "Root.SetAttribute('k', 'v');",
+      "Ok := Root.Attributes().Get('k', A);",
+      "if Ok then S := A.Value();",
+    ],
+    `${n9("Ok")} + '|' + S`,
+  ),
+  xd("Dom", "AttributeGetMissing", [...XD_NEW, "Ok := Root.Attributes().Get('zz', A);"], n9("Ok")),
+  xd(
+    "Dom",
+    "NamespacedAttribute",
+    [...XD_NEW, "Root.SetAttribute('k', 'urn:a', 'v');", XD_WT],
+    "S",
+  ),
+  xd(
+    "Dom",
+    "Text",
+    [
+      ...XD_NEW,
+      "Root.Add(XmlText.Create('t'));",
+      "Root.Add(XmlElement.Create('e'));",
+      "Root.Add(XmlText.Create('u'));",
+      XD_WT,
+    ],
+    "S",
+  ),
+  xd("Dom", "CData", [...XD_NEW, "Root.Add(XmlCData.Create('a<b&c'));", XD_WT], "S"),
+  xd(
+    "Dom",
+    "CDataInnerText",
+    [...XD_NEW, "Root.Add(XmlCData.Create('a<b&c'));"],
+    "Root.InnerText()",
+  ),
+  xd("Dom", "Comment", [...XD_NEW, "Root.Add(XmlComment.Create(' c '));", XD_WT], "S"),
+  xd(
+    "Dom",
+    "ProcessingInstruction",
+    [...XD_NEW, "Root.Add(XmlProcessingInstruction.Create('pi', 'x=1'));", XD_WT],
+    "S",
+  ),
+  xd(
+    "Dom",
+    "InnerTextNested",
+    [xdRead("<r>a<b>b<c>c</c></b>d</r>"), "Doc.GetRoot(Root);"],
+    "Root.InnerText()",
+  ),
+  xd(
+    "Dom",
+    "InnerXml",
+    [xdRead("<r>a<b k='1'>b</b>&amp;</r>"), "Doc.GetRoot(Root);"],
+    "Root.InnerXml()",
+  ),
+  xd(
+    "Dom",
+    "ChildElementsCount",
+    [xdRead("<r>t<a/><b/>u<c/></r>"), "Doc.GetRoot(Root);"],
+    n9("Root.GetChildElements().Count()"),
+  ),
+  xd(
+    "Dom",
+    "ChildNodesCount",
+    [xdRead("<r>t<a/><b/>u<c/></r>"), "Doc.GetRoot(Root);"],
+    n9("Root.GetChildNodes().Count()"),
+  ),
+  xd(
+    "Dom",
+    "DescendantsByName",
+    [xdRead(XD_PATHDOC), "Doc.GetRoot(Root);"],
+    n9("Root.GetDescendantElements('b').Count()"),
+  ),
+  xd(
+    "Dom",
+    "NameParts",
+    [xdRead("<p:r xmlns:p='urn:p'/>"), "Doc.GetRoot(Root);"],
+    "Root.Name() + '|' + Root.LocalName() + '|' + Root.NamespaceUri()",
+  ),
+  xd("Dom", "RootParent", [...XD_NEW], n9("Root.GetParent(E)")),
+  xd(
+    "Dom",
+    "IsEmptyAfterRemove",
+    [...XD_NEW, "E := XmlElement.Create('a');", "Root.Add(E);", "E.Remove();"],
+    n9("Root.IsEmpty()"),
+  ),
+  xd(
+    "Dom",
+    "TextNodeAsElement",
+    [
+      xdRead("<r>t</r>"),
+      "Doc.GetRoot(Root);",
+      "Root.GetChildNodes().Get(1, N);",
+      "E := N.AsXmlElement();",
+    ],
+    "E.Name()",
+  ),
+  xd("Dom", "NameWithSpace", ["E := XmlElement.Create('a b');"], "E.Name()"),
+  xd(
+    "Dom",
+    "EmptyContentElement",
+    ["Doc := XmlDocument.Create();", "Doc.Add(XmlElement.Create('r', '', ''));", XD_WT],
+    "S",
+  ),
+  // declarations
+  xd(
+    "Decl",
+    "Utf8Standalone",
+    [
+      ...XD_NEW,
+      "Decl := XmlDeclaration.Create('1.0', 'UTF-8', 'yes');",
+      "Doc.SetDeclaration(Decl);",
+      XD_WT,
+    ],
+    "S",
+  ),
+  xd(
+    "Decl",
+    "Utf16",
+    [
+      ...XD_NEW,
+      "Decl := XmlDeclaration.Create('1.0', 'UTF-16', '');",
+      "Doc.SetDeclaration(Decl);",
+      XD_WT,
+    ],
+    "S",
+  ),
+  xd("Decl", "None", [...XD_NEW, XD_WT], "S"),
+  xd(
+    "Decl",
+    "ReadBack",
+    [xdRead("<?xml version='1.0' encoding='ISO-8859-1'?><r/>"), "Ok := Doc.GetDeclaration(Decl);"],
+    `${n9("Ok")} + '|' + Decl.Version() + '|' + Decl.Encoding() + '|' + Decl.Standalone()`,
+  ),
+  xd("Decl", "ReadBackNone", [xdRead("<r/>"), "Ok := Doc.GetDeclaration(Decl);"], n9("Ok")),
+  xd(
+    "Decl",
+    "RoundTrip",
+    [xdRead("<?xml version='1.0' encoding='utf-8' standalone='no'?><r/>"), XD_WT],
+    "S",
+  ),
+  // ReadFrom and round trips
+  xd("Read", "RoundTripAttributes", [xdRead("<r b='2' a='1'><c/></r>"), XD_WT], "S"),
+  xd("Read", "RoundTripSelfClosing", [xdRead("<r><a></a><b/></r>"), XD_WT], "S"),
+  xd("Read", "Invalid", [xdRead("<r><a></r>")], n9("Ok")),
+  xd("Read", "Empty", [xdRead("")], n9("Ok")),
+  xd("Read", "TwoRoots", [xdRead("<a/><b/>")], n9("Ok")),
+  xd("Read", "Comment", [xdRead("<!-- c --><r><!--d--></r>"), XD_WT], "S"),
+  xd("Read", "Doctype", [xdRead("<!DOCTYPE r><r/>"), XD_WT], `${n9("Ok")} + '|' + S`),
+  xd(
+    "Read",
+    "CharReference",
+    [xdRead("<r>&#65;&#x42;&lt;</r>"), "Doc.GetRoot(Root);"],
+    "Root.InnerText()",
+  ),
+  xd(
+    "Read",
+    "AttributeEntity",
+    [xdRead("<r k='a&amp;b&quot;c'/>"), "Doc.GetRoot(Root);", "Root.Attributes().Get('k', A);"],
+    "A.Value()",
+  ),
+  xd(
+    "Read",
+    "CrLfInText",
+    [
+      ...XD_LF,
+      "Ok := XmlDocument.ReadFrom('<r>a' + Cr + Lf + 'b</r>', Doc);",
+      "Doc.GetRoot(Root);",
+    ],
+    n9("StrLen(Root.InnerText())"),
+  ),
+  xd(
+    "Read",
+    "WhitespaceDefault",
+    [...XD_LF, `Ok := XmlDocument.ReadFrom(${XD_WS}, Doc);`, "Doc.GetRoot(Root);"],
+    n9("Root.GetChildNodes().Count()"),
+  ),
+  xd(
+    "Read",
+    "WhitespaceDefaultWrite",
+    [...XD_LF, `Ok := XmlDocument.ReadFrom(${XD_WS}, Doc);`, XD_WT],
+    n9("StrLen(S)"),
+  ),
+  // read and write options
+  xd(
+    "Opts",
+    "ReadPreserveWhitespace",
+    [
+      ...XD_LF,
+      "RO.PreserveWhitespace := true;",
+      `Ok := XmlDocument.ReadFrom(${XD_WS}, RO, Doc);`,
+      "Doc.GetRoot(Root);",
+    ],
+    n9("Root.GetChildNodes().Count()"),
+  ),
+  xd(
+    "Opts",
+    "ReadDropWhitespace",
+    [
+      ...XD_LF,
+      "RO.PreserveWhitespace := false;",
+      `Ok := XmlDocument.ReadFrom(${XD_WS}, RO, Doc);`,
+      "Doc.GetRoot(Root);",
+    ],
+    n9("Root.GetChildNodes().Count()"),
+  ),
+  xd(
+    "Opts",
+    "WritePreserveWhitespace",
+    [
+      ...XD_LF,
+      "RO.PreserveWhitespace := true;",
+      `Ok := XmlDocument.ReadFrom(${XD_WS}, RO, Doc);`,
+      "WO.PreserveWhitespace := true;",
+      "Doc.WriteTo(WO, S);",
+    ],
+    n9("StrLen(S)"),
+  ),
+  xd(
+    "Opts",
+    "WriteDropWhitespace",
+    [
+      ...XD_LF,
+      "RO.PreserveWhitespace := true;",
+      `Ok := XmlDocument.ReadFrom(${XD_WS}, RO, Doc);`,
+      "WO.PreserveWhitespace := false;",
+      "Doc.WriteTo(WO, S);",
+    ],
+    n9("StrLen(S)"),
+  ),
+  xd(
+    "Opts",
+    "WriteBuiltPreserveFalse",
+    [
+      ...XD_NEW,
+      "Root.Add(XmlElement.Create('a'));",
+      "Root.Add(XmlElement.Create('b'));",
+      "WO.PreserveWhitespace := false;",
+      "Doc.WriteTo(WO, S);",
+    ],
+    "S",
+  ),
+  // escaping (review B2: the element is written alone, so no declaration or indentation can move these cells)
+  ...XD_SPECIALS.map(([label, v]) =>
+    xd(
+      "Escape",
+      `Text ${label}`,
+      [`Root := XmlElement.Create('r', '', ${al(v)});`, "Root.WriteTo(S);"],
+      "S",
+    ),
+  ),
+  ...XD_SPECIALS.map(([label, v]) =>
+    xd(
+      "Escape",
+      `Attribute ${label}`,
+      ["Root := XmlElement.Create('r');", `Root.SetAttribute('k', ${al(v)});`, "Root.WriteTo(S);"],
+      "S",
+    ),
+  ),
+  ...XD_SPECIALS.map(([label, v]) =>
+    xd(
+      "Escape",
+      `InnerText back ${label}`,
+      [
+        "Doc := XmlDocument.Create();",
+        `Doc.Add(XmlElement.Create('r', '', ${al(v)}));`,
+        XD_WT,
+        "Ok := XmlDocument.ReadFrom(S, Doc);",
+        "Doc.GetRoot(Root);",
+      ],
+      `${n9("Ok")} + '|' + Root.InnerText()`,
+    ),
+  ),
+  xd("Escape", "NonAsciiName", ["Root := XmlElement.Create('æble');", "Root.WriteTo(S);"], "S"),
+  xd(
+    "Escape",
+    "ControlChar",
+    [
+      "C := 1;",
+      "T := 'a' + Format(C) + 'b';",
+      "Root := XmlElement.Create('r', '', T);",
+      "Root.WriteTo(S);",
+    ],
+    // review S2: the length, and the U+0001 shown as ^A, so the raw character never travels in the answer
+    `${n9("StrLen(S)")} + '|' + S.Replace(Format(C), '^A')`,
+  ),
+  // XPath
+  xd(
+    "XPath",
+    "SelectNodesCount",
+    [xdRead(XD_PATHDOC), "Doc.SelectNodes('//b', NL);"],
+    n9("NL.Count()"),
+  ),
+  xd(
+    "XPath",
+    "ChildOnlyCount",
+    [xdRead(XD_PATHDOC), "Doc.SelectNodes('/r/b', NL);"],
+    n9("NL.Count()"),
+  ),
+  xd(
+    "XPath",
+    "Position",
+    [
+      xdRead(XD_PATHDOC),
+      "Ok := Doc.SelectSingleNode('/r/b[2]', N);",
+      "if Ok then S := N.AsXmlElement().InnerText();",
+    ],
+    `${n9("Ok")} + '|' + S`,
+  ),
+  xd(
+    "XPath",
+    "Last",
+    [
+      xdRead(XD_PATHDOC),
+      "Ok := Doc.SelectSingleNode('/r/b[last()]', N);",
+      "if Ok then S := N.AsXmlElement().InnerText();",
+    ],
+    `${n9("Ok")} + '|' + S`,
+  ),
+  xd(
+    "XPath",
+    "AttributePredicate",
+    [
+      xdRead(XD_PATHDOC),
+      "Ok := Doc.SelectSingleNode('//b[@id=''3'']', N);",
+      "if Ok then S := N.AsXmlElement().InnerText();",
+    ],
+    `${n9("Ok")} + '|' + S`,
+  ),
+  xd(
+    "XPath",
+    "AttributeNode",
+    [xdRead(XD_PATHDOC), "Ok := Doc.SelectSingleNode('/r/b[1]/@id', N);"],
+    `${n9("Ok")} + '|' + ${n9("N.IsXmlAttribute()")}`,
+  ),
+  xd(
+    "XPath",
+    "TextNode",
+    [xdRead(XD_PATHDOC), "Ok := Doc.SelectSingleNode('/r/c/text()', N);"],
+    `${n9("Ok")} + '|' + ${n9("N.IsXmlText()")}`,
+  ),
+  xd("XPath", "Union", [xdRead(XD_PATHDOC), "Doc.SelectNodes('//b|//c', NL);"], n9("NL.Count()")),
+  xd("XPath", "NoMatch", [xdRead(XD_PATHDOC), "Ok := Doc.SelectSingleNode('/r/zz', N);"], n9("Ok")),
+  xd(
+    "XPath",
+    "RelativeFromElement",
+    [xdRead(XD_PATHDOC), "Doc.GetRoot(Root);", "Root.SelectNodes('d/b', NL);"],
+    n9("NL.Count()"),
+  ),
+  xd("XPath", "Invalid", [xdRead(XD_PATHDOC), "Ok := Doc.SelectNodes('//b[', NL);"], n9("Ok")),
+  xd(
+    "XPath",
+    "ListGetPastEnd",
+    [xdRead(XD_PATHDOC), "Doc.SelectNodes('//c', NL);", "NL.Get(2, N);"],
+    n9("N.IsXmlElement()"),
+  ),
+  xd(
+    "XPath",
+    "ListOrder",
+    [
+      xdRead(XD_PATHDOC),
+      "Doc.SelectNodes('//b', NL);",
+      "foreach N in NL do S += N.AsXmlElement().InnerText();",
+    ],
+    "S",
+  ),
+  // namespaces
+  xd("Ns", "DefaultNoManager", [xdRead(XD_NSDOC), "Doc.SelectNodes('//b', NL);"], n9("NL.Count()")),
+  xd(
+    "Ns",
+    "DefaultMapped",
+    [
+      xdRead(XD_NSDOC),
+      "NS.NameTable(Doc.NameTable());",
+      "NS.AddNamespace('d', 'urn:d');",
+      "Doc.SelectNodes('//d:b', NS, NL);",
+    ],
+    n9("NL.Count()"),
+  ),
+  xd(
+    "Ns",
+    "PrefixMapped",
+    [
+      xdRead(XD_NSDOC),
+      "NS.NameTable(Doc.NameTable());",
+      "NS.AddNamespace('q', 'urn:p');",
+      "Doc.SelectNodes('//q:c', NS, NL);",
+    ],
+    n9("NL.Count()"),
+  ),
+  xd(
+    "Ns",
+    "PrefixUnmapped",
+    [xdRead(XD_NSDOC), "Ok := Doc.SelectNodes('//p:c', NL);"],
+    `${n9("Ok")} + '|' + ${n9("NL.Count()")}`,
+  ),
+  xd(
+    "Ns",
+    "LocalNameFunction",
+    [xdRead(XD_NSDOC), "Doc.SelectNodes('//*[local-name()=''b'']', NL);"],
+    n9("NL.Count()"),
+  ),
+  xd(
+    "Ns",
+    "HasNamespace",
+    ["NS.AddNamespace('q', 'urn:q');"],
+    `${n9("NS.HasNamespace('q')")} + '|' + ${n9("NS.HasNamespace('zz')")}`,
+  ),
+  xd(
+    "Ns",
+    "LookupNamespace",
+    ["NS.AddNamespace('q', 'urn:q');", "Ok := NS.LookupNamespace('q', S);"],
+    `${n9("Ok")} + '|' + S`,
+  ),
+  xd(
+    "Ns",
+    "LookupPrefix",
+    ["NS.AddNamespace('q', 'urn:q');", "Ok := NS.LookupPrefix('urn:q', S);"],
+    `${n9("Ok")} + '|' + S`,
+  ),
+  xd(
+    "Ns",
+    "ChildInheritsDefault",
+    [xdRead(XD_NSDOC), "Doc.GetRoot(Root);", "Root.GetChildElements().Get(1, N);"],
+    "N.AsXmlElement().NamespaceUri()",
+  ),
+  xd(
+    "Ns",
+    "BuiltChildNamespace",
+    [
+      "Root := XmlElement.Create('r', 'urn:d');",
+      "Root.Add(XmlElement.Create('b', 'urn:d'));",
+      "Root.Add(XmlElement.Create('c'));",
+      "Root.WriteTo(S);",
+    ],
+    "S",
+  ),
+  xd(
+    "Ns",
+    "XmlnsAttribute",
+    [
+      "Root := XmlElement.Create('r');",
+      "Root.Add(XmlAttribute.CreateNamespaceDeclaration('p', 'urn:p'));",
+      "Root.Add(XmlElement.Create('c', 'urn:p'));",
+      "Root.WriteTo(S);",
+    ],
+    "S",
+  ),
+  // review B2: the line-ending fact alone (how many CRs WriteTo puts in an indented document)
+  xd(
+    "Decl",
+    "LineEndings",
+    [...XD_NEW, "Root.Add(XmlElement.Create('a'));", XD_WT],
+    `${n9("StrLen(S) - StrLen(S.Replace(Cr, ''))")} + '|' + ${n9("StrLen(S) - StrLen(S.Replace(Lf, ''))")}`,
+  ),
+  // review S1: the stream path E-Documents uses: WriteTo(OutStream), then ReadFrom(InStream)
+  ...(
+    [
+      ["StreamUtf8", "UTF-8"],
+      ["StreamUtf16", "UTF-16"],
+    ] as const
+  ).map(([m, enc]) =>
+    xd(
+      "Read",
+      m,
+      [
+        ...XD_NEW,
+        `Doc.SetDeclaration(XmlDeclaration.Create('1.0', '${enc}', ''));`,
+        "Root.Add(XmlElement.Create('a', '', 'æ€'));",
+        "TB.CreateOutStream(OS);",
+        "Doc.WriteTo(OS);",
+        "TB.CreateInStream(InS);",
+        "Ok := XmlDocument.ReadFrom(InS, Doc);",
+        "Doc.GetRoot(Root);",
+      ],
+      `${n9("TB.Length()")} + '|' + ${n9("Ok")} + '|' + Root.InnerText()`,
+    ),
+  ),
+  // review S1: xml:space="preserve" read with the default options
+  xd(
+    "Read",
+    "XmlSpacePreserve",
+    [
+      ...XD_LF,
+      `Ok := XmlDocument.ReadFrom('<r xml:space=''preserve''>' + Lf + '  <a/>' + Lf + '</r>', Doc);`,
+      "Doc.GetRoot(Root);",
+    ],
+    n9("Root.GetChildNodes().Count()"),
+  ),
+  // review S1: a relative XPath from an element, with the default namespace mapped
+  xd(
+    "Ns",
+    "RelativeMapped",
+    [
+      xdRead(XD_NSDOC),
+      "NS.NameTable(Doc.NameTable());",
+      "NS.AddNamespace('d', 'urn:d');",
+      "Doc.GetRoot(Root);",
+      "Ok := Root.SelectSingleNode('d:b', NS, N);",
+      "if Ok then S := N.AsXmlElement().InnerText();",
+    ],
+    `${n9("Ok")} + '|' + S`,
+  ),
+  // XmlPort shapes io-streams does not hold
+  xdPort(
+    "ExportAttribute",
+    "XD Items Attr",
+    [
+      ...xdRows([
+        ["A1", "one"],
+        ["A2", "two"],
+      ]),
+      ...XD_EXPORT,
+    ],
+    "S",
+  ),
+  xdPort("ExportNamespace", "XD Items Ns", [...xdRows([["A1", "one"]]), ...XD_EXPORT], "S"),
+  xdPort("ExportRepeated", "XD Items Plain", [...xdRows(XD_ROWS3), ...XD_EXPORT], "S"),
+  xdPort(
+    "ExportSpecials",
+    "XD Items Plain",
+    [...xdRows([["A1", `a&b<c>"d'e æ€`]]), ...XD_EXPORT],
+    "S",
+  ),
+  // an empty table still exports one empty Item element (MinOccurs defaults to Once): measured as it is
+  xdPort("ExportEmptyTable", "XD Items Plain", ["Item.DeleteAll();", ...XD_EXPORT], "S"),
+  // review B1: the one raw read, with the encoding named
+  xdPort(
+    "ExportRawUtf16",
+    "XD Items Plain",
+    [
+      ...xdRows([["A1", "one"]]),
+      "TB.CreateOutStream(OS);",
+      "Xp.SetDestination(OS);",
+      "Xp.Export();",
+      "TB.CreateInStream(InS, TextEncoding::UTF16);",
+      "S := H.ReadAll(InS);",
+    ],
+    "S",
+  ),
+  // review S1: the UTF-8 XmlPort (E-Documents' shape), read raw as UTF-8
+  xdPort(
+    "ExportUtf8Raw",
+    "XD Items Utf8",
+    [
+      ...xdRows([["A1", "æ€"]]),
+      "TB.CreateOutStream(OS);",
+      "Xp.SetDestination(OS);",
+      "Xp.Export();",
+      "TB.CreateInStream(InS, TextEncoding::UTF8);",
+      "S := H.ReadAll(InS);",
+    ],
+    "S",
+  ),
+  // review S1: export then import of that export, on the attribute port
+  xdPort(
+    "ExportImportRoundTrip",
+    "XD Items Attr",
+    [
+      ...xdRows([
+        ["R1", "a&b"],
+        ["R2", "æ"],
+      ]),
+      "TB.CreateOutStream(OS);",
+      "Xp.SetDestination(OS);",
+      "Xp.Export();",
+      "Item.DeleteAll();",
+      "TB.CreateInStream(InS);",
+      'Xmlport.Import(Xmlport::"XD Items Attr", InS);',
+      "if Item.FindLast() then S := Item.Code + '|' + Item.Name;",
+    ],
+    `${n9("Item.Count()")} + '|' + S`,
+  ),
+  xdPort(
+    "ImportRepeated",
+    "XD Items Plain",
+    xdImport(
+      "<Items><Item><Code>B1</Code><Name>x</Name></Item><Item><Code>B2</Code><Name>y</Name></Item><Item><Code>B3</Code><Name>z</Name></Item></Items>",
+    ),
+    n9("Item.Count()"),
+  ),
+  xdPort(
+    "ImportAttribute",
+    "XD Items Attr",
+    [...xdImport("<Items><Item Code='C1'><Name>n1</Name></Item></Items>"), "Item.FindFirst();"],
+    "Item.Code + '|' + Item.Name",
+  ),
+  xdPort(
+    "ImportEntities",
+    "XD Items Plain",
+    [
+      ...xdImport("<Items><Item><Code>D1</Code><Name>a&amp;b&lt;c&#233;</Name></Item></Items>"),
+      "Item.FindFirst();",
+    ],
+    "Item.Name",
+  ),
+  xdPort(
+    "ImportNamespaceMatch",
+    "XD Items Ns",
+    xdImport("<Items xmlns='urn:xd'><Item><Code>E1</Code><Name>n</Name></Item></Items>"),
+    n9("Item.Count()"),
+  ),
+  xdPort(
+    "ImportNamespaceMissing",
+    "XD Items Ns",
+    xdImport("<Items><Item><Code>E2</Code><Name>n</Name></Item></Items>"),
+    n9("Item.Count()"),
+  ),
+  xdPort(
+    "ImportUnknownElement",
+    "XD Items Plain",
+    xdImport("<Items><Item><Code>F1</Code><Zz>q</Zz></Item></Items>"),
+    n9("Item.Count()"),
+  ),
+  xdPort(
+    "ImportCodeTooLong",
+    "XD Items Plain",
+    xdImport("<Items><Item><Code>ABCDEFGHIJKLMNOPQRSTUVWXYZ</Code><Name>n</Name></Item></Items>"),
+    n9("Item.Count()"),
+  ),
+  // R1275: an import whose stream was never created, and #8024's import with no SetSource
+  xdPort(
+    "ImportStreamNotCreated",
+    "XD Items Plain",
+    ["Item.DeleteAll();", 'Ok := Xmlport.Import(Xmlport::"XD Items Plain", InS);'],
+    n9("Ok"),
+  ),
+  xdPort(
+    "ImportNoSource",
+    "XD Items Plain",
+    ["Item.DeleteAll();", "Xp.Import();"],
+    n9("Item.Count()"),
+  ),
+  // PR-608 (R1303): appended, so every earlier cell keeps its codeunit id and PR-607's BC rows still join.
+  // The stream round trip again, without the empty standalone StreamUtf8 carried: standalone 'yes', and no declaration.
+  ...(
+    [
+      ["StreamUtf8Standalone", "Doc.SetDeclaration(XmlDeclaration.Create('1.0', 'UTF-8', 'yes'));"],
+      ["StreamNoDeclaration", ""],
+    ] as const
+  ).map(([m, decl]) =>
+    xd(
+      "Read",
+      m,
+      [
+        ...XD_NEW,
+        ...(decl === "" ? [] : [decl]),
+        "Root.Add(XmlElement.Create('a', '', 'æ€'));",
+        "TB.CreateOutStream(OS);",
+        "Doc.WriteTo(OS);",
+        "TB.CreateInStream(InS);",
+        "Ok := XmlDocument.ReadFrom(InS, Doc);",
+        "if Doc.GetRoot(Root) then S := Root.InnerText();",
+      ],
+      // the indentation WriteTo wrote comes back as text, so the InnerText is one line only after XD_S
+      `${n9("TB.Length()")} + '|' + ${n9("Ok")} + '|' + ${XD_S}`,
+    ),
+  ),
+  // A prefixed namespace in an XmlPort: export, and import of a prefixed document.
+  xdPort(
+    "ExportPrefixedNamespace",
+    "XD Items Prefixed",
+    [...xdRows([["P1", "one"]]), ...XD_EXPORT],
+    "S",
+  ),
+  xdPort(
+    "ImportPrefixedNamespace",
+    "XD Items Prefixed",
+    [
+      ...xdImport(
+        "<p:Items xmlns:p='urn:xp'><p:Item><p:Code>Q1</p:Code><p:Name>n</p:Name></p:Item></p:Items>",
+      ),
+      "if Item.FindFirst() then S := Item.Code + '|' + Item.Name;",
+    ],
+    `${n9("Item.Count()")} + '|' + S`,
+  ),
+];
+// BASE_ID is declared after FAMILIES, so the literal, as IO_HELPER does
+const XD_HELPER = 51000 + 1 + XD_CELLS.length;
+export const XML_DOM: Family = {
+  name: "xml-dom",
+  // PR-607 then PR-608: measured on bc1 (Linux BC) 2026-12-02: 120 of 127 equal; no culture cell
+  bcMeasured: { ...BC1_LINUX, task: "PR-608" },
+  issue: "",
+  known: [],
+  testPermissions: "Disabled",
+  extraIds: 1,
+  dependencies: [
+    {
+      id: "63ca2fa4-4f03-4f2b-a480-172fef340d3f",
+      name: "System Application",
+      publisher: "Microsoft",
+      version: "28.0.0.0",
+    },
+  ],
+  support: `table 51000 "XD Item"
+{
+    fields
+    {
+        field(1; Code; Code[20]) { }
+        field(2; Name; Text[50]) { }
+    }
+    keys { key(PK; Code) { Clustered = true; } }
+}
+
+xmlport 51000 "XD Items Attr"
+{
+    Format = Xml;
+    Direction = Both;
+    schema
+    {
+        textelement(Items)
+        {
+            tableelement(Item; "XD Item")
+            {
+                fieldattribute(Code; Item.Code) { }
+                fieldelement(Name; Item.Name) { }
+            }
+        }
+    }
+}
+
+xmlport 51001 "XD Items Ns"
+{
+    Format = Xml;
+    Direction = Both;
+    DefaultNamespace = 'urn:xd';
+    UseDefaultNamespace = true;
+    schema
+    {
+        textelement(Items)
+        {
+            tableelement(Item; "XD Item")
+            {
+                fieldelement(Code; Item.Code) { }
+                fieldelement(Name; Item.Name) { }
+            }
+        }
+    }
+}
+
+xmlport 51004 "XD Items Prefixed"
+{
+    Format = Xml;
+    Direction = Both;
+    Namespaces = p = 'urn:xp';
+    schema
+    {
+        textelement(Items)
+        {
+            NamespacePrefix = 'p';
+            tableelement(Item; "XD Item")
+            {
+                NamespacePrefix = 'p';
+                fieldelement(Code; Item.Code) { NamespacePrefix = 'p'; }
+                fieldelement(Name; Item.Name) { NamespacePrefix = 'p'; }
+            }
+        }
+    }
+}
+
+xmlport 51003 "XD Items Utf8"
+{
+    Format = Xml;
+    Direction = Both;
+    Encoding = UTF8;
+    schema
+    {
+        textelement(Items)
+        {
+            tableelement(Item; "XD Item")
+            {
+                fieldelement(Code; Item.Code) { }
+                fieldelement(Name; Item.Name) { }
+            }
+        }
+    }
+}
+
+xmlport 51002 "XD Items Plain"
+{
+    Format = Xml;
+    Direction = Both;
+    schema
+    {
+        textelement(Items)
+        {
+            tableelement(Item; "XD Item")
+            {
+                fieldelement(Code; Item.Code) { }
+                fieldelement(Name; Item.Name) { }
+            }
+        }
+    }
+}
+
+codeunit ${XD_HELPER} "XD Helper"
+{
+    /// Every line to the end, each followed by '|'.
+    procedure ReadAll(var InS: InStream): Text
+    var
+        Line: Text;
+        Result: Text;
+    begin
+        while not InS.EOS do begin
+            InS.ReadText(Line);
+            Result += Line + '|';
+        end;
+        exit(Result);
+    end;
+}
+`,
+  handles: {},
+  cells: XD_CELLS,
+};
+
+/**
+ * PR-609: hashing and HMAC (System Application's Cryptography Management), Guid, RecordId and Variant formatting as a
+ * generated BC differential. Every name is invented (`GH`). Each cell answers through `V:[...]`; numbers, Booleans and
+ * Variant formats in format 9, so no answer depends on the session's culture except the code-page stream cells,
+ * which are marked `locale` (Linux BC's code-page data, PR-417).
+ */
+const GH_VARS = [
+  'CM: Codeunit "Cryptography Management";',
+  "HAT: Option MD5,SHA1,SHA256,SHA384,SHA512;",
+  "HMAC: Option HMACMD5,HMACSHA1,HMACSHA256,HMACSHA384,HMACSHA512;",
+  'TB: Codeunit "Temp Blob";',
+  "OS: OutStream;",
+  "InS: InStream;",
+  "S: Text;",
+  "T: Text;",
+  "Ok: Boolean;",
+  "G: Guid;",
+  "G2: Guid;",
+  'Row: Record "GH Row";',
+  'Two: Record "GH Two";',
+  "RId: RecordId;",
+  "RecRef: RecordRef;",
+  "V: Variant;",
+  // review S1: the keyed (HMAC) overloads used here take the text as Text and the key as SecretText, and return Text
+  "SKey: SecretText;",
+  "Ch: Char;",
+  "DT: DateTime;",
+  "By: Byte;",
+  "L: List of [Integer];",
+  "JO: JsonObject;",
+  'Pg: Enum "GH Kind";',
+];
+/** Review S2: every cell starts from empty tables, so no insert depends on an earlier test's rollback. */
+const GH_CLEAN = ["Row.DeleteAll();", "Two.DeleteAll();"];
+const gh = (type: string, method: string, setup: string[], answer: string, locale = false): Cell =>
+  dfc(type, method, "", GH_VARS, [...GH_CLEAN, ...setup], answer, locale ? "locale" : undefined);
+const GH_ALGOS = ["MD5", "SHA1", "SHA256", "SHA384", "SHA512"] as const;
+const GH_INPUTS: readonly (readonly [string, string])[] = [
+  ["abc", "'abc'"],
+  ["empty", "''"],
+  ["ae letters", "'æøå€'"],
+  ["long", "PadStr('', 1000, 'x')"],
+];
+/** A fixed Guid, read through Evaluate so every cell starts from the same value. */
+const GH_GUID = "Evaluate(G, '{6B1F3C2E-8D4A-4F6B-9A1E-91550C0DE001}');";
+/** Each Variant test, as a flag, then the Variant's format 9. */
+const GH_VARIANT_FLAGS = [
+  "IsInteger",
+  "IsBigInteger",
+  "IsDecimal",
+  "IsText",
+  "IsCode",
+  "IsBoolean",
+  "IsDate",
+  "IsTime",
+  "IsDateTime",
+  "IsChar",
+  "IsOption",
+  "IsGuid",
+  "IsRecordId",
+  "IsRecord",
+  "IsRecordRef",
+  "IsDuration",
+  // review: the flags of the kinds the first 16 did not hold
+  "IsByte",
+  "IsList",
+  "IsJsonObject",
+];
+const GH_VARIANT_ANSWER = `${GH_VARIANT_FLAGS.map((f) => `Format(V.${f}(), 0, 2)`).join(" + ")} + '|' + Format(V, 0, 9)`;
+const GH_CELLS: Cell[] = [
+  // GenerateHash (hex) and GenerateHashAsBase64String, every algorithm
+  ...GH_ALGOS.flatMap((a) =>
+    GH_INPUTS.map(([label, text]) =>
+      gh("Hash", `${a} ${label}`, [`HAT := HAT::${a};`], `CM.GenerateHash(${text}, HAT)`),
+    ),
+  ),
+  ...GH_ALGOS.flatMap((a) =>
+    GH_INPUTS.slice(0, 3).map(([label, text]) =>
+      gh(
+        "HashBase64",
+        `${a} ${label}`,
+        [`HAT := HAT::${a};`],
+        `CM.GenerateHashAsBase64String(${text}, HAT)`,
+      ),
+    ),
+  ),
+  // HMAC (review S1: the Text-input overloads cloud code uses): a key and a non-ASCII key per algorithm; the
+  // empty key once (review S3: the System App returns '' before any cryptography for every algorithm); the Base64 form
+  ...GH_ALGOS.flatMap((a) =>
+    (
+      [
+        ["key", "'k3y'"],
+        ["ae key", "'æk'"],
+      ] as const
+    ).map(([label, key]) =>
+      gh(
+        "Hmac",
+        `${a} ${label}`,
+        [`HMAC := HMAC::HMAC${a};`, `SKey := SecretStrSubstNo(${key});`],
+        "CM.GenerateHash('abc', SKey, HMAC)",
+      ),
+    ),
+  ),
+  gh(
+    "Hmac",
+    "SHA256 empty key",
+    ["HMAC := HMAC::HMACSHA256;", "SKey := SecretStrSubstNo('');"],
+    "CM.GenerateHash('abc', SKey, HMAC)",
+  ),
+  ...GH_ALGOS.map((a) =>
+    gh(
+      "HmacBase64",
+      a,
+      [`HMAC := HMAC::HMAC${a};`, "SKey := SecretStrSubstNo('k3y');"],
+      "CM.GenerateHashAsBase64String('abc', SKey, HMAC)",
+    ),
+  ),
+  gh(
+    "Hmac",
+    "ae text",
+    ["HMAC := HMAC::HMACSHA256;", "SKey := SecretStrSubstNo('k3y');"],
+    "CM.GenerateHash('æøå€', SKey, HMAC)",
+  ),
+  // review: the Base64-keyed hashes, a valid Base64 key and an invalid one (Convert.FromBase64String raises)
+  ...(
+    [
+      ["valid key", "'azN5'"],
+      ["invalid key", "'not base64!'"],
+    ] as const
+  ).flatMap(([label, key]) => [
+    gh(
+      "Base64Keyed",
+      `Hex ${label}`,
+      ["HMAC := HMAC::HMACSHA256;", `SKey := SecretStrSubstNo(${key});`],
+      "CM.GenerateBase64KeyedHash('abc', SKey, HMAC)",
+    ),
+    gh(
+      "Base64Keyed",
+      `Base64 ${label}`,
+      ["HMAC := HMAC::HMACSHA256;", `SKey := SecretStrSubstNo(${key});`],
+      "CM.GenerateBase64KeyedHashAsBase64String('abc', SKey, HMAC)",
+    ),
+  ]),
+  // hashing from an InStream, the text written in each encoding. Review S4: Windows and MSDos are Linux BC's code-page
+  // data (`locale`): a difference there is never filed upstream unless Windows BC gives the same answer (PR-417).
+  ...(["UTF8", "UTF16", "Windows", "MSDos"] as const).map((enc) =>
+    gh(
+      "HashStream",
+      enc,
+      [
+        "HAT := HAT::SHA256;",
+        `TB.CreateOutStream(OS, TextEncoding::${enc});`,
+        "OS.WriteText('æøå');",
+        "TB.CreateInStream(InS);",
+      ],
+      "CM.GenerateHash(InS, HAT)",
+      enc === "Windows" || enc === "MSDos",
+    ),
+  ),
+  gh(
+    "HashStream",
+    "empty",
+    ["HAT := HAT::SHA256;", "TB.CreateOutStream(OS);", "TB.CreateInStream(InS);"],
+    "CM.GenerateHash(InS, HAT)",
+  ),
+  gh(
+    "HashStream",
+    "ascii UTF8",
+    [
+      "HAT := HAT::SHA256;",
+      "TB.CreateOutStream(OS, TextEncoding::UTF8);",
+      "OS.WriteText('abc');",
+      "TB.CreateInStream(InS);",
+    ],
+    "CM.GenerateHash(InS, HAT)",
+  ),
+  // Guid: the shape of CreateGuid, Format numbers, Evaluate, IsNullGuid, comparison
+  gh(
+    "Guid",
+    "CreateShape",
+    ["G := CreateGuid();", "S := Format(G);"],
+    `${n9("StrLen(S)")} + '|' + CopyStr(S, 1, 1) + CopyStr(S, 38, 1) + '|' + ${n9("StrLen(S) - StrLen(DelChr(S, '=', '-'))")} + '|' + ${n9("S = UpperCase(S)")}`,
+  ),
+  gh("Guid", "CreateTwiceDiffer", ["G := CreateGuid();", "G2 := CreateGuid();"], n9("G = G2")),
+  ...[0, 1, 2, 3, 4, 9].map((n) => gh("Guid", `Format ${n}`, [GH_GUID], `Format(G, 0, ${n})`)),
+  ...(
+    [
+      ["braces", "{6B1F3C2E-8D4A-4F6B-9A1E-91550C0DE001}"],
+      ["no braces", "6B1F3C2E-8D4A-4F6B-9A1E-91550C0DE001"],
+      ["lowercase", "{6b1f3c2e-8d4a-4f6b-9a1e-91550c0de001}"],
+      ["no hyphens", "6B1F3C2E8D4A4F6B9A1E91550C0DE001"],
+      ["too short", "{6B1F3C2E-8D4A}"],
+      ["empty", ""],
+      ["spaces", " {6B1F3C2E-8D4A-4F6B-9A1E-91550C0DE001} "],
+    ] as const
+  ).map(([label, text]) =>
+    gh(
+      "Guid",
+      `Evaluate ${label}`,
+      [`Ok := Evaluate(G, ${al(text)});`],
+      `${n9("Ok")} + '|' + Format(G)`,
+    ),
+  ),
+  gh("Guid", "IsNullGuid empty", [], n9("IsNullGuid(G)")),
+  gh(
+    "Guid",
+    "IsNullGuid zeros",
+    ["Evaluate(G, '{00000000-0000-0000-0000-000000000000}');"],
+    n9("IsNullGuid(G)"),
+  ),
+  gh("Guid", "IsNullGuid created", ["G := CreateGuid();"], n9("IsNullGuid(G)")),
+  gh(
+    "Guid",
+    "Equal",
+    [GH_GUID, "Evaluate(G2, '6b1f3c2e-8d4a-4f6b-9a1e-91550c0de001');"],
+    n9("G = G2"),
+  ),
+  gh(
+    "Guid",
+    "Order",
+    [
+      "Evaluate(G, '{00000000-0000-0000-0000-000000000001}');",
+      "Evaluate(G2, '{01000000-0000-0000-0000-000000000000}');",
+    ],
+    `${n9("G < G2")} + '|' + ${n9("G > G2")}`,
+  ),
+  gh(
+    "Guid",
+    "OrderLastGroup",
+    [
+      "Evaluate(G, '{00000000-0000-0000-0000-000000000001}');",
+      "Evaluate(G2, '{00000000-0000-0000-0001-000000000000}');",
+    ],
+    `${n9("G < G2")} + '|' + ${n9("G > G2")}`,
+  ),
+  gh("Guid", "FormatInText", [GH_GUID], "'x' + Format(G) + 'y'"),
+  // review: the parenthesis form and .NET's hex-group form, which .NET's Guid parser accepts
+  ...(
+    [
+      ["Evaluate parentheses", "(6B1F3C2E-8D4A-4F6B-9A1E-91550C0DE001)"],
+      [
+        "Evaluate hex groups",
+        "{0x6B1F3C2E,0x8D4A,0x4F6B,{0x9A,0x1E,0x91,0x55,0x0C,0x0D,0xE0,0x01}}",
+      ],
+    ] as const
+  ).map(([label, text]) =>
+    gh("Guid", label, [`Ok := Evaluate(G, ${al(text)});`], `${n9("Ok")} + '|' + Format(G)`),
+  ),
+  // RecordId: Format, GetRecord, Evaluate, TableNo, comparison
+  gh(
+    "RecordId",
+    "FormatSimple",
+    ["Row.Init(); Row.Code := 'A1'; Row.Insert();"],
+    "Format(Row.RecordId())",
+  ),
+  gh(
+    "RecordId",
+    "FormatComposite",
+    ["Two.Init(); Two.Code := 'A1'; Two.Line := 5; Two.Insert();"],
+    "Format(Two.RecordId())",
+  ),
+  gh(
+    "RecordId",
+    "FormatKeyComma",
+    ["Row.Init(); Row.Code := 'A,B'; Row.Insert();"],
+    "Format(Row.RecordId())",
+  ),
+  gh(
+    "RecordId",
+    "FormatKeyColon",
+    ["Row.Init(); Row.Code := 'A:B'; Row.Insert();"],
+    "Format(Row.RecordId())",
+  ),
+  gh(
+    "RecordId",
+    "FormatKeyEmpty",
+    ["Row.Init(); Row.Code := ''; Row.Insert();"],
+    "Format(Row.RecordId())",
+  ),
+  gh("RecordId", "FormatNotInserted", ["Row.Init(); Row.Code := 'N1';"], "Format(Row.RecordId())"),
+  gh(
+    "RecordId",
+    "Format9",
+    ["Row.Init(); Row.Code := 'A1'; Row.Insert();"],
+    "Format(Row.RecordId(), 0, 9)",
+  ),
+  gh(
+    "RecordId",
+    "TableNo",
+    ["Row.Init(); Row.Code := 'A1'; Row.Insert();"],
+    n9("Row.RecordId().TableNo()"),
+  ),
+  gh(
+    "RecordId",
+    "GetRecord",
+    [
+      "Row.Init(); Row.Code := 'A1'; Row.Name := 'nm'; Row.Insert();",
+      "RId := Row.RecordId();",
+      "RecRef := RId.GetRecord();",
+      "RecRef.Find();",
+    ],
+    "Format(RecRef.Field(2).Value())",
+  ),
+  gh(
+    "RecordId",
+    "GetRecordDeleted",
+    [
+      "Row.Init(); Row.Code := 'D1'; Row.Insert();",
+      "RId := Row.RecordId();",
+      "Row.Delete();",
+      "RecRef := RId.GetRecord();",
+    ],
+    n9("RecRef.Find()"),
+  ),
+  ...(
+    [
+      ["own format", "GH Row: E1"],
+      ["by number", "51000: E1"],
+      ["unknown table", "No Such Table: E1"],
+      ["no key", "GH Row"],
+      ["empty", ""],
+    ] as const
+  ).map(([label, text]) =>
+    gh(
+      "RecordId",
+      `Evaluate ${label}`,
+      [`Ok := Evaluate(RId, ${al(text)});`],
+      `${n9("Ok")} + '|' + Format(RId) + '|' + ${n9("RId.TableNo()")}`,
+    ),
+  ),
+  gh(
+    "RecordId",
+    "Equal",
+    ["Row.Init(); Row.Code := 'A1'; Row.Insert();", "RId := Row.RecordId();", "Row.Get('A1');"],
+    n9("RId = Row.RecordId()"),
+  ),
+  // review: a RecordId round trip (Evaluate, then the row, then GetRecord), and one held in a Variant and assigned back
+  gh(
+    "RecordId",
+    "EvaluateThenGetRecord",
+    [
+      "Ok := Evaluate(RId, 'GH Row: E1');",
+      "Row.Init(); Row.Code := 'E1'; Row.Name := 'ev'; Row.Insert();",
+      "RecRef := RId.GetRecord();",
+    ],
+    `${n9("Ok")} + '|' + ${n9("RecRef.Find()")} + '|' + Format(RecRef.Field(2).Value())`,
+  ),
+  gh(
+    "RecordId",
+    "ViaVariantGet",
+    [
+      "Row.Init(); Row.Code := 'W1'; Row.Name := 'vv'; Row.Insert();",
+      "V := Row.RecordId();",
+      "RId := V;",
+      'RecRef.Open(Database::"GH Row");',
+    ],
+    `${n9("RecRef.Get(RId)")} + '|' + Format(RecRef.Field(2).Value())`,
+  ),
+  // review: an Integer key of five digits (a thousands separator would be the culture's), so `locale`
+  gh(
+    "RecordId",
+    "FormatIntegerKey",
+    ["Two.Init(); Two.Code := 'A1'; Two.Line := 12345; Two.Insert();"],
+    "Format(Two.RecordId())",
+    true,
+  ),
+  // Variant: each kind's tests and its format 9
+  ...(
+    [
+      ["Integer", "V := 7;"],
+      ["BigInteger", "V := 7L;"],
+      ["Decimal", "V := 7.5;"],
+      ["Text", "T := 'txt'; V := T;"],
+      ["Code", "Row.Code := 'CD'; V := Row.Code;"],
+      ["Boolean", "V := true;"],
+      ["Date", "V := DMY2Date(15, 3, 2024);"],
+      ["Time", "V := 101500T;"],
+      // review BLOCK: a DateTime read from UTC text, so the session's time zone cannot move it
+      ["DateTime", "Evaluate(DT, '2024-03-15T10:15:00Z', 9); V := DT;"],
+      ["Char", "Ch := 'A'; V := Ch;"],
+      ["Option", "HAT := HAT::SHA1; V := HAT;"],
+      ["Guid", `${GH_GUID} V := G;`],
+      ["RecordId", "Row.Init(); Row.Code := 'A1'; Row.Insert(); V := Row.RecordId();"],
+      ["Record", "Row.Init(); Row.Code := 'A1'; V := Row;"],
+      ["RecordRef", 'RecRef.Open(Database::"GH Row"); V := RecRef;'],
+      [
+        "Duration",
+        "V := CreateDateTime(DMY2Date(15, 3, 2024), 101500T) - CreateDateTime(DMY2Date(14, 3, 2024), 101500T);",
+      ],
+      // review: kinds the first 16 did not hold
+      ["Enum", 'Pg := Enum::"GH Kind"::Second; V := Pg;'],
+      ["Byte", "By := 65; V := By;"],
+      ["List", "L.Add(1); L.Add(2); V := L;"],
+      ["JsonObject", "JO.Add('k', 1); V := JO;"],
+    ] as const
+  ).map(([kind, set]) => gh("Variant", kind, [set], GH_VARIANT_ANSWER)),
+];
+// BASE_ID is declared after FAMILIES, so the literal, as IO_HELPER does
+export const HASH_GUID_RECORDID: Family = {
+  name: "hash-guid-recordid",
+  issue: "",
+  known: [],
+  testPermissions: "Disabled",
+  dependencies: [
+    {
+      id: "63ca2fa4-4f03-4f2b-a480-172fef340d3f",
+      name: "System Application",
+      publisher: "Microsoft",
+      version: "28.0.0.0",
+    },
+  ],
+  support: `table 51000 "GH Row"
+{
+    fields
+    {
+        field(1; Code; Code[20]) { }
+        field(2; Name; Text[30]) { }
+    }
+    keys { key(PK; Code) { Clustered = true; } }
+}
+
+enum 51000 "GH Kind"
+{
+    value(0; First) { }
+    value(1; Second) { }
+}
+
+table 51001 "GH Two"
+{
+    fields
+    {
+        field(1; Code; Code[20]) { }
+        field(2; Line; Integer) { }
+    }
+    keys { key(PK; Code, Line) { Clustered = true; } }
+}
+`,
+  handles: {},
+  cells: GH_CELLS,
+  // PR-609: 121 of 125 equal; #10049, #10050 and #10051 filed; Variant.List refused (#8086)
+  bcMeasured: { ...BC1_LINUX, task: "PR-609" },
+};
+
+/**
+ * PR-610: enums and options, plus read isolation and locking as far as one session can observe them, as a generated BC
+ * differential. Every name is invented (`EO`). The extensible enum "EO Status" is extended in this app, and System
+ * Application's extensible "Email Recipient Type" (To 0, Cc 1, Bcc 3) is extended by it: a second app's enum. Each
+ * cell answers through `V:[...]`; numbers and Booleans in format 9.
+ */
+const EO_VARS = [
+  'St: Enum "EO Status";',
+  'St2: Enum "EO Status";',
+  'Fx: Enum "EO Fixed";',
+  'Rt: Enum "Email Recipient Type";',
+  'Nm: Interface "EO Named";',
+  'Row: Record "EO Row";',
+  'Row2: Record "EO Row";',
+  'TempRow: Record "EO Row" temporary;',
+  'H: Codeunit "EO Helper";',
+  "RR: RecordRef;",
+  "FR: FieldRef;",
+  "Opt: Option Alpha,Beta,Gamma;",
+  "I: Integer;",
+  "T: Text;",
+  "Ok: Boolean;",
+  "V: Variant;",
+];
+/** Every cell starts from an empty table, so no insert depends on an earlier test's rollback (PR-609's review S2). */
+const EO_CLEAN = ["Row.DeleteAll();"];
+const eo = (type: string, method: string, setup: string[], answer: string): Cell =>
+  dfc(type, method, "", EO_VARS, [...EO_CLEAN, ...setup], answer);
+/** An enum's text in format 0, 1, 2 and 9, then its integer. */
+const eoFmt = (x: string): string =>
+  `Format(${x}) + '|' + Format(${x}, 0, 1) + '|' + Format(${x}, 0, 2) + '|' + Format(${x}, 0, 9) + '|' + ${n9(`${x}.AsInteger()`)}`;
+/** An option's text in format 0, 1, 2 and 9. */
+const eoOpt = (x: string): string =>
+  `Format(${x}) + '|' + Format(${x}, 0, 1) + '|' + Format(${x}, 0, 2) + '|' + Format(${x}, 0, 9)`;
+const EO_ST = (v: string): string => `St := Enum::"EO Status"::${v};`;
+const EO_SEED = "Row.Init(); Row.K := 1; Row.Insert();";
+const EO_ISO = [
+  "Default",
+  "ReadUncommitted",
+  "ReadCommitted",
+  "RepeatableRead",
+  "UpdLock",
+] as const;
+const EO_CELLS: Cell[] = [
+  // --- enums: Format, FromInteger, Names and Ordinals, Evaluate ---
+  ...["Open", "Released", "Archived", "Extra"].map((v) =>
+    eo("Enum", `Format ${v}`, [EO_ST(v)], eoFmt("St")),
+  ),
+  eo("Enum", "Format second-app Bcc", ["Rt := Rt::Bcc;"], eoFmt("Rt")),
+  eo("Enum", "Format second-app extension", ["Rt := Rt::EOFax;"], eoFmt("Rt")),
+  eo("Enum", "Format fixed", ["Fx := Fx::B;"], eoFmt("Fx")),
+  ...(
+    [
+      ["valid", '"EO Status"', "5", "St"],
+      ["extension", '"EO Status"', "51000", "St"],
+      ["gap", '"EO Status"', "2", "St"],
+      ["negative", '"EO Status"', "-1", "St"],
+      ["fixed invalid", '"EO Fixed"', "7", "Fx"],
+      ["second-app gap", '"Email Recipient Type"', "2", "Rt"],
+      // review: the second app's enum, at this app's extension ordinal
+      ["second-app extension", '"Email Recipient Type"', "51000", "Rt"],
+    ] as const
+  ).map(([label, e, n, x]) =>
+    eo("Enum", `FromInteger ${label}`, [`${x} := Enum::${e}.FromInteger(${n});`], eoFmt(x)),
+  ),
+  ...(
+    [
+      ["EO Status", '"EO Status"'],
+      ["fixed", '"EO Fixed"'],
+    ] as const
+  ).map(([label, e]) =>
+    eo(
+      "Enum",
+      `NamesOrdinals ${label}`,
+      [],
+      `H.JoinT(Enum::${e}.Names()) + '|' + H.JoinI(Enum::${e}.Ordinals())`,
+    ),
+  ),
+  // review S1: other apps on the server may extend the second app's enum too, so ask only for named values
+  eo(
+    "Enum",
+    "NamesOrdinals second app",
+    [],
+    `${["To", "Cc", "Bcc", "EOFax"].map((n) => `Format(Enum::"Email Recipient Type".Names().Contains('${n}'), 0, 2)`).join(" + ")} + '|' + ${[0, 1, 2, 3, 51000].map((n) => `Format(Enum::"Email Recipient Type".Ordinals().Contains(${n}), 0, 2)`).join(" + ")}`,
+  ),
+  eo(
+    "Enum",
+    "NamesOrdinals instance",
+    [EO_ST("Extra")],
+    "H.JoinT(St.Names()) + '|' + H.JoinI(St.Ordinals())",
+  ),
+  // Evaluate starts from Archived, so an Evaluate that fails shows whether it kept or reset the value
+  ...(
+    [
+      ["name", "Released"],
+      ["caption", "Released Cap"],
+      ["ordinal text", "5"],
+      ["lowercase", "released"],
+      ["prefix", "Rel"],
+      ["unknown", "Nope"],
+      ["empty", ""],
+      ["extension name", "Extra"],
+      ["extension caption", "Extra Cap"],
+    ] as const
+  ).map(([label, text]) =>
+    eo(
+      "Enum",
+      `Evaluate ${label}`,
+      [EO_ST("Archived"), `Ok := Evaluate(St, ${al(text)});`],
+      `${n9("Ok")} + '|' + ${n9("St.AsInteger()")}`,
+    ),
+  ),
+  ...(
+    [
+      ["caption", "EO Fax"],
+      ["name", "EOFax"],
+    ] as const
+  ).map(([label, text]) =>
+    eo(
+      "Enum",
+      `Evaluate second-app ${label}`,
+      [`Ok := Evaluate(Rt, ${al(text)});`],
+      `${n9("Ok")} + '|' + ${n9("Rt.AsInteger()")}`,
+    ),
+  ),
+  // --- enum to interface: an explicit implementation and an extension value's (review S2: the default and the
+  // unknown value are interfaces-collections' Intf.EnumDefault and Intf.EnumUnknown) ---
+  ...(
+    [
+      ["Open", EO_ST("Open")],
+      ["extension", EO_ST("Extra")],
+    ] as const
+  ).map(([label, set]) => eo("Enum", `Interface ${label}`, [set, "Nm := St;"], "Nm.Name()")),
+  // --- comparison and CASE ---
+  ...(
+    [
+      ["same", "Open", 'St2 := Enum::"EO Status".FromInteger(0);'],
+      ["base and extension", "Released", 'St2 := Enum::"EO Status"::Extra;'],
+      ["ordinal order", "Archived", 'St2 := Enum::"EO Status"::Released;'],
+    ] as const
+  ).map(([label, v, set2]) =>
+    eo(
+      "Enum",
+      `Compare ${label}`,
+      [EO_ST(v), set2],
+      `${n9("St = St2")} + '|' + ${n9("St <> St2")} + '|' + ${n9("St < St2")} + '|' + ${n9("St > St2")}`,
+    ),
+  ),
+  ...["Open", "Archived", "Extra"].map((v) =>
+    eo(
+      "Enum",
+      `Case ${v}`,
+      [
+        EO_ST(v),
+        `case St of Enum::"EO Status"::Open: T := 'o'; Enum::"EO Status"::Released, Enum::"EO Status"::Archived: T := 'ra'; else T := 'else'; end;`,
+      ],
+      "T",
+    ),
+  ),
+  // --- an enum in a record field, and out-of-range ordinals through a FieldRef ---
+  eo("Field", "Init", ["Row.Init();"], eoFmt("Row.Status")),
+  eo(
+    "Field",
+    "ExtensionStored",
+    ["Row.Init(); Row.K := 1; Row.Status := Row.Status::Extra; Row.Insert();", "Row.Get(1);"],
+    eoFmt("Row.Status"),
+  ),
+  eo(
+    "Field",
+    "SecondAppStored",
+    ["Row.Init(); Row.K := 1; Row.Rcpt := Row.Rcpt::EOFax; Row.Insert();", "Row.Get(1);"],
+    eoFmt("Row.Rcpt"),
+  ),
+  eo(
+    "Field",
+    "ValueOutOfRange",
+    [
+      EO_SEED,
+      "RR.GetTable(Row);",
+      "FR := RR.Field(2);",
+      "FR.Value := 7;",
+      "RR.Modify();",
+      "Row.Get(1);",
+    ],
+    eoFmt("Row.Status"),
+  ),
+  ...(
+    [
+      ["ValidateOutOfRange", "7"],
+      ["ValidateValid", "5"],
+      ["ValidateExtension", "51000"],
+    ] as const
+  ).map(([m, n]) =>
+    eo(
+      "Field",
+      m,
+      [EO_SEED, "RR.GetTable(Row);", "FR := RR.Field(2);", `FR.Validate(${n});`],
+      "Format(FR.Value) + '|' + Format(FR.Value, 0, 9)",
+    ),
+  ),
+  // review S3: an out-of-range ordinal on a NON-extensible enum field, and through the record's own Validate
+  eo(
+    "Field",
+    "ValidateFixedOutOfRange",
+    [EO_SEED, "RR.GetTable(Row);", "FR := RR.Field(5);", "FR.Validate(7);"],
+    "Format(FR.Value) + '|' + Format(FR.Value, 0, 9)",
+  ),
+  eo(
+    "Field",
+    "RecValidateOutOfRange",
+    ["Row.Init();", 'Row.Validate(Status, Enum::"EO Status".FromInteger(7));'],
+    eoFmt("Row.Status"),
+  ),
+  // review S4e: a field whose ValuesAllowed leaves Archived out
+  eo(
+    "Field",
+    "ValuesAllowedRefused",
+    ["Row.Init();", "Row.Validate(Limited, Row.Limited::Archived);"],
+    eoFmt("Row.Limited"),
+  ),
+  eo(
+    "Field",
+    "ValuesAllowedAllowed",
+    ["Row.Init();", "Row.Validate(Limited, Row.Limited::Released);"],
+    eoFmt("Row.Limited"),
+  ),
+  ...(
+    [
+      ["Status", 2],
+      ["Fixed", 5],
+    ] as const
+  ).map(([label, no]) =>
+    eo(
+      "Field",
+      `OptionMembers ${label}`,
+      ['RR.Open(Database::"EO Row");', `FR := RR.Field(${no});`],
+      "FR.OptionMembers() + '|' + FR.OptionCaption() + '|' + Format(FR.Type, 0, 9)",
+    ),
+  ),
+  // review S1: other apps on the server may extend the second app's enum too, so ask only for named members
+  eo(
+    "Field",
+    "OptionMembers SecondApp",
+    ['RR.Open(Database::"EO Row");', "FR := RR.Field(6);"],
+    `${["To", "Cc", "Bcc", "EOFax"].map((n) => `Format(StrPos(',' + FR.OptionMembers() + ',', ',${n},') > 0, 0, 2)`).join(" + ")} + '|' + Format(StrPos(',' + FR.OptionCaption() + ',', ',EO Fax,') > 0, 0, 2) + '|' + Format(FR.Type, 0, 9)`,
+  ),
+  // review S4b: the FieldRef enum functions, on the extensible enum field (its 4th value is the extension's)
+  eo(
+    "Field",
+    "FieldRefEnumFunctions",
+    ['RR.Open(Database::"EO Row");', "FR := RR.Field(2);"],
+    `Format(FR.IsEnum(), 0, 2) + '|' + ${n9("FR.EnumValueCount()")} + '|' + FR.GetEnumValueName(4) + '|' + FR.GetEnumValueCaption(4) + '|' + ${n9("FR.GetEnumValueOrdinal(4)")} + '|' + FR.GetEnumValueNameFromOrdinalValue(51000) + '|' + FR.GetEnumValueCaptionFromOrdinalValue(5)`,
+  ),
+  eo(
+    "Field",
+    "FieldRefIsEnumOption",
+    ['RR.Open(Database::"EO Row");', "FR := RR.Field(3);"],
+    "Format(FR.IsEnum(), 0, 2)",
+  ),
+  // review S4a: filters on an enum field by name, caption and ordinal; the filter text a SetRange gives back
+  ...(
+    [
+      ["name", "Released"],
+      ["caption", "Released Cap"],
+      ["ordinal", "1"],
+      ["extension caption", "Extra Cap"],
+    ] as const
+  ).map(([label, text]) =>
+    eo(
+      "Field",
+      `SetFilter ${label}`,
+      [
+        "Row.Init(); Row.K := 1; Row.Status := Row.Status::Released; Row.Insert();",
+        "Row.Init(); Row.K := 2; Row.Status := Row.Status::Extra; Row.Insert();",
+        `Row.SetFilter(Status, ${al(text)});`,
+      ],
+      `${n9("Row.Count()")} + '|' + Row.GetFilter(Status)`,
+    ),
+  ),
+  eo(
+    "Field",
+    "SetRangeGetFilter",
+    ["Row.SetRange(Status, Row.Status::Extra);"],
+    "Row.GetFilter(Status)",
+  ),
+  eo(
+    "Field",
+    "Variant",
+    [EO_ST("Extra"), "V := St;"],
+    "Format(V) + '|' + Format(V, 0, 9) + '|' + Format(V.IsOption(), 0, 2) + Format(V.IsInteger(), 0, 2)",
+  ),
+  // --- options: a variable, a field with captions, a blank member, out of range ---
+  eo("Option", "Var", ["Opt := Opt::Beta;"], eoOpt("Opt")),
+  eo("Option", "VarOutOfRange", ["Opt := 7;"], eoOpt("Opt")),
+  eo("Option", "FieldCaption", ["Row.Opt := Row.Opt::Closed;"], eoOpt("Row.Opt")),
+  eo("Option", "FieldBlankMember", ['Row.Opt := Row.Opt::" ";'], eoOpt("Row.Opt")),
+  eo("Option", "BlankMiddle", ["Row.Opt2 := 1;"], eoOpt("Row.Opt2")),
+  eo("Option", "AfterBlankMiddle", ["Row.Opt2 := Row.Opt2::Gamma;"], eoOpt("Row.Opt2")),
+  eo(
+    "Option",
+    "FieldOutOfRangeStored",
+    ["Row.Init(); Row.K := 1; Row.Opt := 7; Row.Insert();", "Row.Get(1);"],
+    eoOpt("Row.Opt"),
+  ),
+  // review S4d: format strings, for an option and an enum, one string per cell so a refusal hides no other
+  ...(
+    [
+      ["Text", "<Text>"],
+      ["Number", "<Number>"],
+      ["StandardFormat2", "<Standard Format,2>"],
+    ] as const
+  ).flatMap(([label, fmt]) => [
+    eo(
+      "Option",
+      `FormatString ${label}`,
+      ["Row.Opt := Row.Opt::Closed;"],
+      `Format(Row.Opt, 0, ${al(fmt)})`,
+    ),
+    eo("Enum", `FormatString ${label}`, [EO_ST("Extra")], `Format(St, 0, ${al(fmt)})`),
+  ]),
+  // review S4a: an option filter's text, from a SetRange and by caption
+  eo("Option", "SetRangeGetFilter", ["Row.SetRange(Opt, Row.Opt::Closed);"], "Row.GetFilter(Opt)"),
+  eo(
+    "Option",
+    "SetFilterCaption",
+    [
+      "Row.Init(); Row.K := 1; Row.Opt := Row.Opt::Closed; Row.Insert();",
+      "Row.SetFilter(Opt, 'Closed Cap');",
+    ],
+    `${n9("Row.Count()")} + '|' + Row.GetFilter(Opt)`,
+  ),
+  // Evaluate starts from Open (1), so an Evaluate that fails shows whether it kept or reset the value
+  ...(
+    [
+      ["name", "Closed"],
+      ["caption", "Closed Cap"],
+      ["integer text", "2"],
+      ["lowercase", "closed"],
+      ["prefix", "Clo"],
+      ["unknown", "Zed"],
+      ["empty", ""],
+      ["space", " "],
+    ] as const
+  ).map(([label, text]) =>
+    eo(
+      "Option",
+      `Evaluate ${label}`,
+      ["Row.Opt := Row.Opt::Open;", `Ok := Evaluate(Row.Opt, ${al(text)});`],
+      `${n9("Ok")} + '|' + ${n9("Row.Opt")}`,
+    ),
+  ),
+  eo(
+    "Option",
+    "Evaluate blank middle",
+    ["Row.Opt2 := Row.Opt2::Gamma;", "Ok := Evaluate(Row.Opt2, '');"],
+    `${n9("Ok")} + '|' + ${n9("Row.Opt2")}`,
+  ),
+  eo(
+    "Option",
+    "Evaluate var lowercase",
+    ["Ok := Evaluate(Opt, 'gamma');"],
+    `${n9("Ok")} + '|' + ${n9("Opt")}`,
+  ),
+  ...(
+    [
+      ["captions", 3],
+      ["blank middle", 4],
+    ] as const
+  ).map(([label, no]) =>
+    eo(
+      "Option",
+      `OptionMembers ${label}`,
+      ['RR.Open(Database::"EO Row");', `FR := RR.Field(${no});`],
+      "FR.OptionMembers() + '|' + FR.OptionCaption() + '|' + Format(FR.Type, 0, 9)",
+    ),
+  ),
+  eo(
+    "Option",
+    "FieldRefValue",
+    [EO_SEED, "RR.GetTable(Row);", "FR := RR.Field(3);", "FR.Value := 2;"],
+    "Format(FR.Value) + '|' + Format(FR.Value, 0, 9)",
+  ),
+  eo(
+    "Option",
+    "FieldRefValidateText",
+    [EO_SEED, "RR.GetTable(Row);", "FR := RR.Field(3);", "FR.Validate('Closed');"],
+    "Format(FR.Value) + '|' + Format(FR.Value, 0, 9)",
+  ),
+  eo(
+    "Option",
+    "Variant",
+    ["Row.Opt := Row.Opt::Closed;", "V := Row.Opt;"],
+    "Format(V) + '|' + Format(V, 0, 9) + '|' + Format(V.IsOption(), 0, 2) + Format(V.IsInteger(), 0, 2)",
+  ),
+  // --- read isolation and locking, as one session sees them: accepted or refused, and the ReadIsolation read back.
+  // Lock behaviour across sessions is transactions' (Lock.*); a read here can only find the row, so these cells prove
+  // acceptance and the value read back, never a lock (review S2/NIT) ---
+  eo(
+    "Iso",
+    "FormatLevels",
+    [],
+    EO_ISO.map(
+      (l) => `Format(IsolationLevel::${l}) + ',' + Format(IsolationLevel::${l}, 0, 9)`,
+    ).join(" + '|' + "),
+  ),
+  eo(
+    "Iso",
+    "Temporary",
+    ["TempRow.ReadIsolation := IsolationLevel::UpdLock;", "TempRow.K := 1; TempRow.Insert();"],
+    `${n9("TempRow.Get(1)")} + '|' + Format(TempRow.ReadIsolation, 0, 9)`,
+  ),
+  eo(
+    "Iso",
+    "RecordRef",
+    [
+      EO_SEED,
+      'RR.Open(Database::"EO Row");',
+      "RR.ReadIsolation := IsolationLevel::RepeatableRead;",
+    ],
+    `${n9("RR.FindFirst()")} + '|' + Format(RR.ReadIsolation, 0, 9)`,
+  ),
+  eo(
+    "Iso",
+    "AfterReset",
+    ["Row2.ReadIsolation := IsolationLevel::UpdLock;", "Row2.Reset();"],
+    "Format(Row2.ReadIsolation, 0, 9)",
+  ),
+  eo(
+    "Iso",
+    "AfterCopy",
+    ["Row2.ReadIsolation := IsolationLevel::UpdLock;", "Row.Copy(Row2);"],
+    "Format(Row.ReadIsolation, 0, 9)",
+  ),
+  eo(
+    "Iso",
+    "LockTableWaitVersion",
+    [EO_SEED, "Row2.LockTable(true, true);"],
+    `${n9("Row2.Get(1)")} + '|' + Format(Row2.ReadIsolation, 0, 9)`,
+  ),
+  eo(
+    "Iso",
+    "IsolationThenLockTable",
+    [EO_SEED, "Row2.ReadIsolation := IsolationLevel::ReadUncommitted;", "Row2.LockTable();"],
+    `${n9("Row2.Get(1)")} + '|' + Format(Row2.ReadIsolation, 0, 9)`,
+  ),
+  eo(
+    "Iso",
+    "SelectLatestVersionAfterIsolation",
+    [
+      EO_SEED,
+      "Row2.ReadIsolation := IsolationLevel::UpdLock;",
+      'SelectLatestVersion(Database::"EO Row");',
+    ],
+    `${n9("Row2.Get(1)")} + '|' + Format(Row2.ReadIsolation, 0, 9)`,
+  ),
+];
+const EO_CU = ["EO Open", "EO Default", "EO Unknown", "EO Ext", "EO Helper"] as const;
+const eoCu = (name: (typeof EO_CU)[number]): string =>
+  `codeunit ${51000 + 1 + EO_CELLS.length + EO_CU.indexOf(name)} "${name}"`;
+const eoImpl = (
+  name: (typeof EO_CU)[number],
+  tag: string,
+): string => `${eoCu(name)} implements "EO Named"
+{
+    procedure Name(): Text
+    begin
+        exit('${tag}');
+    end;
+}
+`;
+export const ENUMS_OPTIONS: Family = {
+  name: "enums-options",
+  issue: "",
+  known: [],
+  testPermissions: "Disabled",
+  extraIds: EO_CU.length,
+  dependencies: [
+    {
+      id: "63ca2fa4-4f03-4f2b-a480-172fef340d3f",
+      name: "System Application",
+      publisher: "Microsoft",
+      version: "28.0.0.0",
+    },
+  ],
+  support: `interface "EO Named"
+{
+    procedure Name(): Text;
+}
+
+enum 51000 "EO Status" implements "EO Named"
+{
+    Extensible = true;
+    DefaultImplementation = "EO Named" = "EO Default";
+    UnknownValueImplementation = "EO Named" = "EO Unknown";
+    value(0; Open) { Caption = 'Open Cap'; Implementation = "EO Named" = "EO Open"; }
+    value(1; Released) { Caption = 'Released Cap'; }
+    value(5; Archived) { }
+}
+
+enumextension 51001 "EO Status Ext" extends "EO Status"
+{
+    value(51000; Extra) { Caption = 'Extra Cap'; Implementation = "EO Named" = "EO Ext"; }
+}
+
+enumextension 51002 "EO Recipient Ext" extends "Email Recipient Type"
+{
+    value(51000; EOFax) { Caption = 'EO Fax'; }
+}
+
+enum 51003 "EO Fixed"
+{
+    value(0; A) { }
+    value(1; B) { }
+}
+
+table 51000 "EO Row"
+{
+    fields
+    {
+        field(1; K; Integer) { }
+        field(2; Status; Enum "EO Status") { }
+        field(3; Opt; Option) { OptionMembers = " ",Open,Closed; OptionCaption = ' ,Open Cap,Closed Cap'; }
+        field(4; Opt2; Option) { OptionMembers = Alpha,,Gamma; }
+        field(5; Fixed; Enum "EO Fixed") { }
+        field(6; Rcpt; Enum "Email Recipient Type") { }
+        field(7; Limited; Enum "EO Status") { ValuesAllowed = Open, Released; }
+    }
+    keys { key(PK; K) { Clustered = true; } }
+}
+
+${eoImpl("EO Open", "open")}
+${eoImpl("EO Default", "def")}
+${eoImpl("EO Unknown", "unk")}
+${eoImpl("EO Ext", "ext")}
+${eoCu("EO Helper")}
+{
+    procedure JoinT(L: List of [Text]): Text
+    var
+        S: Text;
+        Out: Text;
+    begin
+        foreach S in L do
+            Out += S + ',';
+        exit(Out);
+    end;
+
+    procedure JoinI(L: List of [Integer]): Text
+    var
+        N: Integer;
+        Out: Text;
+    begin
+        foreach N in L do
+            Out += Format(N, 0, 9) + ',';
+        exit(Out);
+    end;
+}
+`,
+  handles: {},
+  cells: EO_CELLS,
+  // PR-610: 91 of 97 equal; #10054 filed (a silent wrong answer); the 5 refusals are #10055 (2), #10056, #10058, #10059
+  bcMeasured: { ...BC1_LINUX, task: "PR-610" },
+};
+
+/**
+ * PR-611: captions, labels and languages as a generated BC differential (follows #10054). Every name is invented (`CL`).
+ * The app carries a Danish (da-DK) translation file, so each caption cell runs under English (1033) and Danish (1030);
+ * every cell sets its language first, so no cell depends on what an earlier test left. Format of dates and decimals
+ * under a language is Linux BC's culture data (PR-417): those cells are `locale`.
+ */
+const CL_VARS = [
+  'Row: Record "CL Row";',
+  'Plain: Record "CL Plain";',
+  'H: Codeunit "CL Labels";',
+  'St: Enum "CL Kind";',
+  "RR: RecordRef;",
+  "FR: FieldRef;",
+  "V: Variant;",
+  "T: Text;",
+  "Ok: Boolean;",
+];
+const CL_LANGS = [
+  ["ENU", 1033],
+  ["DAN", 1030],
+] as const;
+const cl = (
+  type: string,
+  method: string,
+  lang: number,
+  setup: string[],
+  answer: string,
+  locale = false,
+): Cell =>
+  dfc(
+    type,
+    method,
+    "",
+    CL_VARS,
+    [`GlobalLanguage(${lang});`, ...setup],
+    answer,
+    locale ? "locale" : undefined,
+  );
+/** The same cell under each language. */
+const clBoth = (
+  type: string,
+  method: string,
+  setup: string[],
+  answer: string,
+  locale = false,
+): Cell[] =>
+  CL_LANGS.map(([tag, lang]) => cl(type, `${method} ${tag}`, lang, setup, answer, locale));
+// the review (PR-611): MLField (CaptionML, no XLIFF unit) has its own cells, so a refusal of it hides no XLIFF caption
+const CL_FIELDS = ["K", "Amount", "NoCap", "Opt", "St"];
+const CL_CELLS: Cell[] = [
+  // --- controls, first: did BC load the XLIFF, and the CaptionML text source? If Control.Xliff answers `CL Row Cap`
+  // on BC, the translation did not load, and no Danish difference is filed (the pre-commitment's join rule) ---
+  cl("Control", "Xliff", 1030, [], "Row.TableCaption()"),
+  cl("Control", "CaptionML", 1030, [], "Row.FieldCaption(MLField)"),
+  // --- table and field captions: the record functions, FieldRef and RecordRef, FieldName ---
+  ...clBoth("Caption", "TableCaption", [], "Row.TableCaption() + '|' + Plain.TableCaption()"),
+  ...clBoth(
+    "Caption",
+    "FieldCaption",
+    [],
+    CL_FIELDS.map((x) => `Row.FieldCaption(${x})`).join(" + '|' + "),
+  ),
+  ...clBoth(
+    "Caption",
+    "FieldRefCaption",
+    ['RR.Open(Database::"CL Row");'],
+    `RR.Caption() + '|' + ${[1, 2, 3, 4, 5].map((n) => `RR.Field(${n}).Caption()`).join(" + '|' + ")}`,
+  ),
+  ...clBoth(
+    "Caption",
+    "CaptionML",
+    ['RR.Open(Database::"CL Row");'],
+    "Row.FieldCaption(MLField) + '|' + RR.Field(6).Caption()",
+  ),
+  // a FieldRef taken under Danish, read after the switch to English: does its caption follow the language?
+  cl(
+    "Caption",
+    "FieldRef held across switch",
+    1030,
+    [
+      'RR.Open(Database::"CL Row");',
+      "FR := RR.Field(4);",
+      "T := FR.Caption() + ',' + FR.OptionCaption();",
+      "GlobalLanguage(1033);",
+    ],
+    "T + '|' + FR.Caption() + ',' + FR.OptionCaption()",
+  ),
+  ...clBoth(
+    "Caption",
+    "FieldName",
+    [],
+    CL_FIELDS.map((x) => `Row.FieldName(${x})`).join(" + '|' + "),
+  ),
+  // --- option and enum captions through Format, a Variant, a FieldRef and Evaluate ---
+  ...clBoth(
+    "Option",
+    "Format",
+    ["Row.Opt := Row.Opt::Posted;"],
+    "Format(Row.Opt) + '|' + Format(Row.Opt, 0, 1) + '|' + Format(Row.Opt, 0, 9)",
+  ),
+  ...clBoth(
+    "Option",
+    "Variant",
+    ["Row.Opt := Row.Opt::Posted;", "V := Row.Opt;"],
+    "Format(V) + '|' + Format(V, 0, 9)",
+  ),
+  ...clBoth(
+    "Option",
+    "FieldRef",
+    ["Row.Init(); Row.Opt := Row.Opt::Posted;", "RR.GetTable(Row);", "FR := RR.Field(4);"],
+    "Format(FR.Value) + '|' + FR.OptionCaption() + '|' + FR.OptionMembers()",
+  ),
+  ...clBoth(
+    "Option",
+    "FieldRef Variant",
+    ["Row.Init(); Row.Opt := Row.Opt::Posted;", "RR.GetTable(Row);", "V := RR.Field(4).Value;"],
+    "Format(V) + '|' + Format(V, 0, 9)",
+  ),
+  ...(
+    [
+      ["English caption", "Posted Cap"],
+      ["Danish caption", "Bogført"],
+      ["member name", "Posted"],
+    ] as const
+  ).flatMap(([label, text]) =>
+    clBoth(
+      "Option",
+      `Evaluate ${label}`,
+      ["Row.Opt := Row.Opt::Draft;", `Ok := Evaluate(Row.Opt, ${al(text)});`],
+      `${n9("Ok")} + '|' + ${n9("Row.Opt")}`,
+    ),
+  ),
+  ...clBoth(
+    "Enum",
+    "Format",
+    ["St := St::High;", "V := St;"],
+    "Format(St) + '|' + Format(St, 0, 9) + '|' + Format(V)",
+  ),
+  // one FieldRef function per cell, so one refusal hides no other answer
+  ...(
+    [
+      ["FieldRef OptionCaption", "FR.OptionCaption()"],
+      ["FieldRef GetEnumValueCaption", "FR.GetEnumValueCaption(2)"],
+      ["FieldRef CaptionFromOrdinal", "FR.GetEnumValueCaptionFromOrdinalValue(1)"],
+    ] as const
+  ).flatMap(([label, expr]) =>
+    clBoth("Enum", label, ['RR.Open(Database::"CL Row");', "FR := RR.Field(5);"], expr),
+  ),
+  ...(
+    [
+      ["English caption", "High Cap"],
+      ["Danish caption", "Høj"],
+    ] as const
+  ).flatMap(([label, text]) =>
+    clBoth(
+      "Enum",
+      `Evaluate ${label}`,
+      ["St := St::Low;", `Ok := Evaluate(St, ${al(text)});`],
+      `${n9("Ok")} + '|' + ${n9("St.AsInteger()")}`,
+    ),
+  ),
+  // --- labels: a translated label with a Comment, a Locked one, one with MaxLength ---
+  ...clBoth(
+    "Label",
+    "Texts",
+    [],
+    `H.Hello() + '|' + StrSubstNo(H.Hello(), 'x') + '|' + H.Locked() + '|' + H.Short() + '|' + ${n9("StrLen(H.Short())")}`,
+  ),
+  ...clBoth("Label", "ErrorText", ["asserterror Error(H.Hello(), 'x');"], "GetLastErrorText()"),
+  // MaxLength 3, whose Danish target is 6 characters: cut, kept, or raised?
+  ...clBoth("Label", "MaxLength exceeded", [], `H.Cut() + '|' + ${n9("StrLen(H.Cut())")}`),
+  // a translated label filled with a translated caption
+  ...clBoth("Label", "StrSubstNo caption", [], "StrSubstNo(H.Hello(), Row.FieldCaption(Amount))"),
+  // --- text built from captions ---
+  ...clBoth(
+    "Text",
+    "StrSubstNo",
+    [],
+    "StrSubstNo('%1: %2 = %3', Row.TableCaption(), Row.FieldCaption(Amount), Format(Row.Opt::Posted))",
+  ),
+  ...clBoth(
+    "Text",
+    "ErrorFromCaptions",
+    ["asserterror Error('%1 %2', Row.FieldCaption(Opt), Row.TableCaption());"],
+    "GetLastErrorText()",
+  ),
+  // the platform's own message templates (FieldError, TestField): under Danish their wording is BC's language data
+  cl(
+    "Text",
+    "FieldError ENU",
+    1033,
+    ["Row.Init(); Row.K := 7;", "asserterror Row.FieldError(Amount, 'is wrong');"],
+    "GetLastErrorText()",
+  ),
+  cl(
+    "Text",
+    "FieldError DAN",
+    1030,
+    ["Row.Init(); Row.K := 7;", "asserterror Row.FieldError(Amount, 'is wrong');"],
+    "GetLastErrorText()",
+    true,
+  ),
+  cl(
+    "Text",
+    "TestField ENU",
+    1033,
+    ["Row.Init(); Row.K := 7;", "asserterror Row.TestField(Amount);"],
+    "GetLastErrorText()",
+  ),
+  cl(
+    "Text",
+    "TestField DAN",
+    1030,
+    ["Row.Init(); Row.K := 7;", "asserterror Row.TestField(Amount);"],
+    "GetLastErrorText()",
+    true,
+  ),
+  // --- GlobalLanguage get and set, switched mid-test, and WindowsLanguage ---
+  cl(
+    "Lang",
+    "Switch captions",
+    1030,
+    [
+      "T := Row.TableCaption() + ',' + Format(Row.Opt::Posted) + ',' + H.Hello();",
+      "GlobalLanguage(1033);",
+    ],
+    "T + '|' + Row.TableCaption() + ',' + Format(Row.Opt::Posted) + ',' + H.Hello() + '|' + Format(GlobalLanguage(), 0, 9)",
+  ),
+  cl(
+    "Lang",
+    "Switch formats",
+    1030,
+    [
+      "T := Format(1234.5) + ',' + Format(DMY2Date(5, 3, 2024)) + ',' + Format(true);",
+      "GlobalLanguage(1033);",
+    ],
+    "T + '|' + Format(1234.5) + ',' + Format(DMY2Date(5, 3, 2024)) + ',' + Format(true)",
+    true,
+  ),
+  cl(
+    "Lang",
+    "Untranslated language",
+    1031,
+    [],
+    "Row.TableCaption() + '|' + H.Hello() + '|' + Format(Row.Opt::Posted)",
+  ),
+  // only whether it raises: the platform's wording is not the answer
+  cl("Lang", "Unknown language", 1033, ["asserterror GlobalLanguage(9999);"], "'raised'"),
+  cl("Lang", "WindowsLanguage", 1030, [], n9("WindowsLanguage()"), true),
+];
+const CL_CU = ["CL Labels"] as const;
+const clCu = (name: (typeof CL_CU)[number]): string =>
+  `codeunit ${51000 + 1 + CL_CELLS.length + CL_CU.indexOf(name)} "${name}"`;
+/** The Danish translation: [trans-unit id (alc's, from the object and member names), English source, Danish target]. */
+const CL_DA: readonly (readonly [string, string, string])[] = [
+  ["Table 3761398503 - Property 2879900210", "CL Row Cap", "CL Række"],
+  ["Table 3761398503 - Field 1726892861 - Property 2879900210", "Key Cap", "Nøgle"],
+  ["Table 3761398503 - Field 636392376 - Property 2879900210", "Amount Cap", "Beløb"],
+  ["Table 3761398503 - Field 4085362997 - Property 2879900210", "NoCap", "UdenTekst"],
+  ["Table 3761398503 - Field 3698291261 - Property 2879900210", "Opt Cap", "Valg"],
+  [
+    "Table 3761398503 - Field 3698291261 - Property 62802879",
+    "Draft Cap,Posted Cap",
+    "Kladde,Bogført",
+  ],
+  ["Table 3761398503 - Field 478283073 - Property 2879900210", "St Cap", "Tilstand"],
+  ["Codeunit 2808983798 - NamedType 868134460", "Hello %1", "Hej %1"],
+  ["Codeunit 2808983798 - NamedType 461926420", "Short", "Kort"],
+  ["Enum 114284217 - EnumValue 3592530208 - Property 2879900210", "Low Cap", "Lav"],
+  ["Enum 114284217 - EnumValue 3116416530 - Property 2879900210", "High Cap", "Høj"],
+  // MaxLength 3, translated past it on purpose
+  ["Codeunit 2808983798 - NamedType 1117537996", "Abc", "Abcdef"],
+];
+const CL_XLF = `<?xml version="1.0" encoding="utf-8"?>
+<xliff version="1.2" xmlns="urn:oasis:names:tc:xliff:document:1.2">
+  <file datatype="xml" source-language="en-US" target-language="da-DK" original="CL">
+    <body>
+      <group id="body">
+${CL_DA.map(
+  ([
+    id,
+    source,
+    target,
+  ]) => `        <trans-unit id="${id}" size-unit="char" translate="yes" xml:space="preserve">
+          <source>${source}</source>
+          <target state="translated">${target}</target>
+        </trans-unit>`,
+).join("\n")}
+      </group>
+    </body>
+  </file>
+</xliff>
+`;
+export const CAPTIONS_LANGUAGES: Family = {
+  name: "captions-languages",
+  issue: "",
+  known: [],
+  testPermissions: "Disabled",
+  extraIds: CL_CU.length,
+  translations: { "Translations/CL.da-DK.xlf": CL_XLF },
+  support: `enum 51000 "CL Kind"
+{
+    value(0; Low) { Caption = 'Low Cap'; }
+    value(1; High) { Caption = 'High Cap'; }
+}
+
+table 51000 "CL Row"
+{
+    Caption = 'CL Row Cap';
+    fields
+    {
+        field(1; K; Integer) { Caption = 'Key Cap'; }
+        field(2; Amount; Decimal) { Caption = 'Amount Cap'; }
+        field(3; NoCap; Code[10]) { }
+        field(4; Opt; Option) { OptionMembers = Draft,Posted; OptionCaption = 'Draft Cap,Posted Cap'; Caption = 'Opt Cap'; }
+        field(5; St; Enum "CL Kind") { Caption = 'St Cap'; }
+        field(6; MLField; Text[20]) { CaptionML = ENU = 'ML Field', DAN = 'ML Felt'; }
+    }
+    keys { key(PK; K) { Clustered = true; } }
+}
+
+table 51001 "CL Plain"
+{
+    fields
+    {
+        field(1; K; Integer) { }
+    }
+    keys { key(PK; K) { Clustered = true; } }
+}
+
+${clCu("CL Labels")}
+{
+    var
+        HelloLbl: Label 'Hello %1', Comment = '%1 = a name';
+        LockedLbl: Label 'LOCKED TEXT', Locked = true;
+        ShortLbl: Label 'Short', MaxLength = 10;
+        CutLbl: Label 'Abc', MaxLength = 3;
+
+    procedure Cut(): Text
+    begin
+        exit(CutLbl);
+    end;
+
+    procedure Hello(): Text
+    begin
+        exit(HelloLbl);
+    end;
+
+    procedure Locked(): Text
+    begin
+        exit(LockedLbl);
+    end;
+
+    procedure Short(): Text
+    begin
+        exit(ShortLbl);
+    end;
+}
+`,
+  handles: {},
+  cells: CL_CELLS,
+  // PR-611: 44 of 60 equal (the XLIFF loaded on BC); silent #10063, #10064, #10065 (and #10054's Variant shape);
+  // refusals #10066, #10067, #10068; the two Danish platform-message cells are locale
+  bcMeasured: { ...BC3_LINUX, task: "PR-611" },
+};
+
+/**
+ * PR-612: Code-type semantics and key sort order as a generated BC differential. Every name is invented (`CK`).
+ * The heart is the ORDER a walk gives over a Code primary key whose values look numeric, mixed, zero-padded, spaced,
+ * signed or dotted: FindSet/Next, Ascending(false), FindFirst/FindLast, ranges, Find('<'/'>'), a secondary key on a
+ * Code field, and the same sets in a temporary record. Each cell empties the table first and seeds its own values in a
+ * scrambled insertion order; a walk answers the keys in the order read.
+ */
+const CK_VARS = [
+  'Row: Record "CK Row";',
+  'TempRow: Record "CK Row" temporary;',
+  'H: Codeunit "CK Helper";',
+  "RR: RecordRef;",
+  "C2: Code[2];",
+  "C10: Code[10];",
+  "C20: Code[20];",
+  "C20b: Code[20];",
+  "Kc: Code[10];",
+  "D: Dictionary of [Code[10], Integer];",
+  "T: Text;",
+  "I: Integer;",
+  "Ok: Boolean;",
+];
+const CK_CLEAN = ["Row.DeleteAll();"];
+const ck = (
+  type: string,
+  method: string,
+  setup: string[],
+  answer: string,
+  depends?: Cell["depends"],
+): Cell => dfc(type, method, "", CK_VARS, [...CK_CLEAN, ...setup], answer, depends);
+const ckSeed = (list: string): string => `H.Seed(${al(list)});`;
+/** An error's code and text (the review: the wording alone is platform text). */
+const CK_ERR = "GetLastErrorCode() + '|' + GetLastErrorText()";
+/**
+ * The value sets, each in a scrambled insertion order. The review (BLOCK): the database's collation can decide an
+ * order; `Mixed` avoids `AA` (a Danish collation sorts it as Å), and `Sign`'s hyphen is ignorable in culture compares,
+ * so every Sign cell is `locale`. Space and Dot order the same under string and numeric rules: they probe spaces and
+ * a decimal-parse rule (`9.5` before `10.5` only if parsed), not the numeric rule.
+ */
+const CK_SETS = [
+  ["Numeric", "10,9,100,1,20,2"],
+  ["LeadingZero", "010,10,1,01,001,0"],
+  ["Mixed", "10,A,2,B1,1A,9,AB,1"],
+  ["Space", "1 0,10,1,A B,A,1 1"],
+  ["Big", "12345678901234567890,9,100000000000,99999999999999999999"],
+  ["Sign", "-1,-10,1,-2,0"],
+  ["Dot", "1.10,1.9,10.5,1.5,9.5,10,1"],
+  ["Plus", "+1,1E3,1,10,2"],
+] as const;
+const ckDep = (set: string): Cell["depends"] => (set === "Sign" ? "locale" : undefined);
+const CK_RANGES = [
+  ["SetRange 2 10", "Row.SetRange(K, '2', '10');"],
+  ["SetFilter 2..10", "Row.SetFilter(K, '2..10');"],
+  ["SetFilter 1..20", "Row.SetFilter(K, '1..20');"],
+  ["SetFilter <10", "Row.SetFilter(K, '<10');"],
+  ["SetFilter >9", "Row.SetFilter(K, '>9');"],
+  ["Wildcard 1*", "Row.SetFilter(K, '1*');"],
+  ["SetFilter ..2", "Row.SetFilter(K, '..2');"],
+  ["SetFilter 9|10|2", "Row.SetFilter(K, '9|10|2');"],
+] as const;
+const ckRangeSet = (name: string): string => CK_SETS.find(([n]) => n === name)?.[1] ?? "";
+const ckFind = (set: string, key: string, which: string): Cell =>
+  ck(
+    "Nav",
+    `${set} Find ${which} from ${key}`,
+    [ckSeed(ckRangeSet(set)), `Row.K := ${al(key)};`, `Ok := Row.Find(${al(which)});`],
+    "Format(Ok) + '|' + Row.K",
+  );
+const CK_CELLS: Cell[] = [
+  // --- key order of a Code primary key: a walk ascending and descending, first and last ---
+  ...CK_SETS.flatMap(([name, list]) => [
+    ck("Order", `${name} asc`, [ckSeed(list)], "H.Walk(Row)", ckDep(name)),
+    ck(
+      "Order",
+      `${name} desc`,
+      [ckSeed(list), "Row.Ascending(false);"],
+      "H.Walk(Row)",
+      ckDep(name),
+    ),
+    ck(
+      "Order",
+      `${name} first last`,
+      [ckSeed(list), "Row.FindFirst();", "T := Row.K;", "Row.FindLast();"],
+      "T + '|' + Row.K",
+      ckDep(name),
+    ),
+  ]),
+  // --- the same sets in a temporary record (in memory: the runtime's own comparer, no SQL) ---
+  ...CK_SETS.map(([name, list]) =>
+    ck(
+      "Temp",
+      `${name} asc`,
+      [`H.SeedTemp(TempRow, ${al(list)});`],
+      "H.Walk(TempRow)",
+      ckDep(name),
+    ),
+  ),
+  // the review (S2): the runtime-only twins of the order cells an upstream report would lean on
+  ck(
+    "Temp",
+    "Numeric desc",
+    [`H.SeedTemp(TempRow, ${al(ckRangeSet("Numeric"))});`, "TempRow.Ascending(false);"],
+    "H.Walk(TempRow)",
+  ),
+  ...(
+    [
+      ["Numeric SetRange 2 10", "TempRow.SetRange(K, '2', '10');"],
+      ["Numeric SetFilter 1..20", "TempRow.SetFilter(K, '1..20');"],
+    ] as const
+  ).map(([label, filter]) =>
+    ck(
+      "Temp",
+      label,
+      [`H.SeedTemp(TempRow, ${al(ckRangeSet("Numeric"))});`, filter],
+      "H.Walk(TempRow)",
+    ),
+  ),
+  ck(
+    "Temp",
+    "Numeric Find =< from 3",
+    [
+      `H.SeedTemp(TempRow, ${al(ckRangeSet("Numeric"))});`,
+      "TempRow.K := '3';",
+      "Ok := TempRow.Find('=<');",
+    ],
+    "Format(Ok) + '|' + TempRow.K",
+  ),
+  ck(
+    "Temp",
+    "Numeric Next 2",
+    [
+      `H.SeedTemp(TempRow, ${al(ckRangeSet("Numeric"))});`,
+      "TempRow.FindFirst();",
+      "I := TempRow.Next(2);",
+    ],
+    `${n9("I")} + '|' + TempRow.K`,
+  ),
+  ck(
+    "Temp",
+    "Get 09 with 9 seeded",
+    ["H.SeedTemp(TempRow, '9,10');", "Ok := TempRow.Get('09');"],
+    "Format(Ok)",
+  ),
+  // --- collation controls (the review's BLOCK), on the database and in memory: AA against Å, an ignorable hyphen ---
+  ...(
+    [
+      ["AA", "AA,B,AB"],
+      ["hyphen", "-1,0,1,A-B,AB"],
+    ] as const
+  ).flatMap(([label, list]) => [
+    ck("Collation", `${label} database`, [ckSeed(list)], "H.Walk(Row)", "locale"),
+    ck(
+      "Collation",
+      `${label} temp`,
+      [`H.SeedTemp(TempRow, ${al(list)});`],
+      "H.Walk(TempRow)",
+      "locale",
+    ),
+  ]),
+  // --- ranges on the numeric, zero-padded and mixed sets ---
+  ...(["Numeric", "LeadingZero", "Mixed"] as const).flatMap((set) =>
+    CK_RANGES.map(([label, filter]) =>
+      ck("Range", `${set} ${label}`, [ckSeed(ckRangeSet(set)), filter], "H.Walk(Row)"),
+    ),
+  ),
+  // --- navigation: Next(n), Get then Next, Find from a key that is or is not there ---
+  ck(
+    "Nav",
+    "Numeric Next 2",
+    [ckSeed(ckRangeSet("Numeric")), "Row.FindFirst();", "I := Row.Next(2);"],
+    `${n9("I")} + '|' + Row.K`,
+  ),
+  ck(
+    "Nav",
+    "Numeric Get then Next",
+    [ckSeed(ckRangeSet("Numeric")), "Row.Get('2');", "Row.Next();"],
+    "Row.K",
+  ),
+  ckFind("Numeric", "2", ">"),
+  ckFind("Numeric", "10", "<"),
+  ckFind("Numeric", "3", "=<"),
+  // the review (S3): from 11, not 3 (3 gives 9 under both orders)
+  ckFind("Numeric", "11", "=>"),
+  ckFind("Mixed", "9", ">"),
+  ckFind("Mixed", "A", "<"),
+  // --- a secondary key on a Code field (ties fall back to the primary key) ---
+  ...(
+    [
+      ["ByGrp asc", []],
+      ["ByGrp desc", ["Row.Ascending(false);"]],
+      ["ByGrp SetRange 2 10", ["Row.SetRange(Grp, '2', '10');"]],
+      ["ByGrp SetFilter <9", ["Row.SetFilter(Grp, '<9');"]],
+    ] as const
+  ).map(([label, more]) =>
+    ck(
+      "SecKey",
+      label,
+      ["H.SeedG('R1,R2,R3,R4,R5,R6', '10,9,2,10,1,A');", "Row.SetCurrentKey(Grp);", ...more],
+      "H.WalkG(Row)",
+    ),
+  ),
+  // the review (d): a two-field Code key, numeric-looking values in both fields
+  ...(
+    [
+      ["ByGrpK asc", []],
+      ["ByGrpK desc", ["Row.Ascending(false);"]],
+    ] as const
+  ).map(([label, more]) =>
+    ck(
+      "SecKey",
+      label,
+      ["H.SeedG('9,10,2,1,20', '10,9,10,9,10');", "Row.SetCurrentKey(Grp, K);", ...more],
+      "H.WalkG(Row)",
+    ),
+  ),
+  // --- lowercase reaching a Code key: Get, filters, a FieldRef, Validate ---
+  ck("Lower", "Get", [ckSeed("A,B"), "Ok := Row.Get('a');"], "Format(Ok)"),
+  ck("Lower", "SetRange", [ckSeed("A,AB,B"), "Row.SetRange(K, 'a');"], "H.Walk(Row)"),
+  ck("Lower", "SetFilter star", [ckSeed("A,AB,B"), "Row.SetFilter(K, 'a*');"], "H.Walk(Row)"),
+  ck("Lower", "SetFilter at", [ckSeed("A,AB,B"), "Row.SetFilter(K, '@a*');"], "H.Walk(Row)"),
+  ck(
+    "Lower",
+    "FieldRef",
+    ['RR.Open(Database::"CK Row");', "RR.Init();", "RR.Field(1).Value := 'xy';", "RR.Insert();"],
+    "H.Walk(Row)",
+  ),
+  ck(
+    "Lower",
+    "Validate",
+    ["Row.Init();", "Row.Validate(K, 'qr');", "Row.Insert();"],
+    "H.Walk(Row)",
+  ),
+  // --- assignment: uppercasing, trimming, length ---
+  ck("Assign", "lowercase", ["C10 := 'abc';"], "'[' + C10 + ']'"),
+  ck("Assign", "outer spaces", ["C10 := '  ab  ';"], `'[' + C10 + ']|' + ${n9("StrLen(C10)")}`),
+  ck("Assign", "inner spaces", ["C10 := 'a  b';"], "'[' + C10 + ']'"),
+  ck("Assign", "from Text", ["T := 'xyz ';", "C10 := T;"], "'[' + C10 + ']'"),
+  ck("Assign", "overlong", ["T := 'ABCDEFGHIJK';", "asserterror C10 := T;"], CK_ERR),
+  ck(
+    "Assign",
+    "overlong by trailing spaces",
+    ["T := 'ABCDEFGHIJ  ';", "C10 := T;"],
+    "'[' + C10 + ']'",
+  ),
+  ck(
+    "Assign",
+    "CopyStr to fit",
+    ["C10 := CopyStr('abcdefghijkl', 1, MaxStrLen(C10));"],
+    "'[' + C10 + ']'",
+  ),
+  // --- comparison: Code against Text, and Code against Code ---
+  ck(
+    "Compare",
+    "Code = Text literal",
+    ["C10 := 'abc';"],
+    "Format(C10 = 'abc') + '|' + Format(C10 = 'ABC')",
+  ),
+  ck("Compare", "Code = Text var", ["T := 'abc';", "C10 := 'ABC';"], "Format(C10 = T)"),
+  ...(
+    [
+      ["9 < 10", "9", "10"],
+      ["09 < 9", "09", "9"],
+      ["A < 1", "A", "1"],
+      ["10 < 9A", "10", "9A"],
+    ] as const
+  ).map(([label, a, b]) =>
+    ck("Compare", label, [`C10 := ${al(a)};`, `C20 := ${al(b)};`], "Format(C10 < C20)"),
+  ),
+  ck("Compare", "Code < Text", ["C10 := '9';"], "Format(C10 < '10')"),
+  // the review (a, e, S5): numeric equality, a sign, and two 20-digit values past Int64
+  ck("Compare", "09 = 9", ["C10 := '09';", "C20 := '9';"], "Format(C10 = C20)"),
+  ck("Compare", "+1 < 2", ["C10 := '+1';", "C20 := '2';"], "Format(C10 < C20)"),
+  ck(
+    "Compare",
+    "20 digits",
+    ["C20 := '99999999999999999999';", "C20b := '100000000000';"],
+    "Format(C20 < C20b) + '|' + Format(C20 > C20b)",
+  ),
+  // --- IncStr on Code ---
+  ck("IncStr", "lowercase", ["C10 := 'a9';", "C10 := IncStr(C10);"], "'[' + C10 + ']'"),
+  ck("IncStr", "leading zeros", ["C10 := '0099';", "C10 := IncStr(C10);"], "'[' + C10 + ']'"),
+  ck("IncStr", "overflow", ["C2 := '99';", "asserterror C2 := IncStr(C2);"], CK_ERR),
+  // --- Format and Evaluate ---
+  ck(
+    "FmtEval",
+    "Format",
+    ["C10 := 'ab';"],
+    "Format(C10) + '|' + Format(C10, 0, 9) + '|[' + Format(C10, 5) + ']'",
+  ),
+  ck("FmtEval", "Evaluate", ["Ok := Evaluate(C10, ' ab c ');"], "Format(Ok) + '|[' + C10 + ']'"),
+  ck(
+    "FmtEval",
+    "Evaluate overlong",
+    ["Ok := Evaluate(C2, 'abc');"],
+    "Format(Ok) + '|[' + C2 + ']'",
+  ),
+  // --- Code as a Dictionary key ---
+  ck(
+    "Dict",
+    "ContainsKey",
+    ["D.Add('abc', 1);"],
+    "Format(D.ContainsKey('ABC')) + '|' + Format(D.ContainsKey('abc'))",
+  ),
+  ck("Dict", "Add other case", ["D.Add('abc', 1);", "asserterror D.Add('ABC', 2);"], CK_ERR),
+  ck(
+    "Dict",
+    "Keys order",
+    [
+      "D.Add('10', 1);",
+      "D.Add('9', 2);",
+      "D.Add('2', 3);",
+      "foreach Kc in D.Keys() do T += Kc + ',';",
+    ],
+    "T",
+  ),
+  // --- CASE on Code ---
+  ck(
+    "CaseStmt",
+    "lowercase",
+    [
+      "C10 := 'abc';",
+      "case C10 of 'ABC': T := 'upper'; 'abc': T := 'lower'; else T := 'none'; end;",
+    ],
+    "T",
+  ),
+  ck(
+    "CaseStmt",
+    "range",
+    ["C10 := '10';", "case C10 of '1'..'5': T := 'in'; else T := 'out'; end;"],
+    "T",
+  ),
+  ck(
+    "CaseStmt",
+    "zero-padded",
+    ["C10 := '010';", "case C10 of '10': T := 'ten'; else T := 'other'; end;"],
+    "T",
+  ),
+];
+const CK_CU = ["CK Helper"] as const;
+const ckCu = (name: (typeof CK_CU)[number]): string =>
+  `codeunit ${51000 + 1 + CK_CELLS.length + CK_CU.indexOf(name)} "${name}"`;
+export const CODE_KEYS: Family = {
+  name: "code-keys",
+  issue: "",
+  known: [],
+  testPermissions: "Disabled",
+  extraIds: CK_CU.length,
+  support: `table 51000 "CK Row"
+{
+    fields
+    {
+        field(1; K; Code[20]) { }
+        field(2; N; Integer) { }
+        field(3; Grp; Code[10]) { }
+    }
+    keys
+    {
+        key(PK; K) { Clustered = true; }
+        key(ByGrp; Grp) { }
+        key(ByGrpK; Grp, K) { }
+    }
+}
+
+${ckCu("CK Helper")}
+{
+    procedure Seed(List: Text)
+    var
+        R: Record "CK Row";
+        P: Text;
+        I: Integer;
+    begin
+        foreach P in List.Split(',') do begin
+            I += 1;
+            R.Init();
+            R.K := CopyStr(P, 1, MaxStrLen(R.K));
+            R.N := I;
+            R.Insert();
+        end;
+    end;
+
+    procedure SeedG(List: Text; Grps: Text)
+    var
+        R: Record "CK Row";
+        Ks: List of [Text];
+        Gs: List of [Text];
+        I: Integer;
+    begin
+        Ks := List.Split(',');
+        Gs := Grps.Split(',');
+        for I := 1 to Ks.Count() do begin
+            R.Init();
+            R.K := CopyStr(Ks.Get(I), 1, MaxStrLen(R.K));
+            R.Grp := CopyStr(Gs.Get(I), 1, MaxStrLen(R.Grp));
+            R.N := I;
+            R.Insert();
+        end;
+    end;
+
+    procedure SeedTemp(var R: Record "CK Row" temporary; List: Text)
+    var
+        P: Text;
+        I: Integer;
+    begin
+        foreach P in List.Split(',') do begin
+            I += 1;
+            R.Init();
+            R.K := CopyStr(P, 1, MaxStrLen(R.K));
+            R.N := I;
+            R.Insert();
+        end;
+    end;
+
+    procedure Walk(var R: Record "CK Row"): Text
+    var
+        S: Text;
+    begin
+        if not R.FindSet() then
+            exit('(none)');
+        repeat
+            if S <> '' then
+                S += ',';
+            S += R.K;
+        until R.Next() = 0;
+        exit(S);
+    end;
+
+    procedure WalkG(var R: Record "CK Row"): Text
+    var
+        S: Text;
+    begin
+        if not R.FindSet() then
+            exit('(none)');
+        repeat
+            if S <> '' then
+                S += ',';
+            S += R.Grp + ':' + R.K;
+        until R.Next() = 0;
+        exit(S);
+    end;
+}
+`,
+  handles: {},
+  cells: CK_CELLS,
+  // PR-612: 113 of 115 equal on bc1. Numeric-looking Code keys walk in plain string order on both, through every
+  // FindSet, Next, Find, range, filter and secondary key here. The two differences are temporary records holding a
+  // hyphen (Linux BC orders by character code; al-runner and BC's own database skip the hyphen): locale, not filed
+  bcMeasured: { ...BC1_LINUX, task: "PR-612" },
+};
+
+/**
+ * PR-616: what dates-formulas (PR-86) does not cover. Closing dates and 0D in a Date key, in SetRange and SetFilter
+ * ranges, in Find and FindLast, in GetRangeMax and after a Modify; 0D against 1-1-1753; an invalid day; ISO weeks (option
+ * 3) across a year end. Cells PR-86 already holds were dropped (the Opus review). Every name is invented (`DK`). Other
+ * cells answer keys or Format(x, 0, 9); the two formatting cells are a group of their own (`Fmt`) and use one fixed
+ * picture, never the session's culture.
+ * Each table cell empties the table and seeds the same six rows in a scrambled order: R1 31-12-2024, R2 its closing
+ * date, R3 1-1-2025, R4 0D, R5 30-12-2024, R6 its closing date.
+ */
+const DK_VARS = [
+  'Row: Record "DK Row";',
+  'TempRow: Record "DK Row" temporary;',
+  'H: Codeunit "DK Helper";',
+  "D: Date;",
+  "T: Text;",
+  "Ok: Boolean;",
+];
+const DK_D30 = dt(30, 12, 2024);
+const DK_D31 = dt(31, 12, 2024);
+const DK_C30 = `ClosingDate(${DK_D30})`;
+const DK_C31 = `ClosingDate(${DK_D31})`;
+const DK_SEED = ["Row.DeleteAll();", "H.Seed(Row);"];
+const DK_SEED_TEMP = ["H.Seed(TempRow);"];
+const dk = (type: string, method: string, setup: string[], answer: string): Cell =>
+  dfc(type, method, "", DK_VARS, setup, answer);
+const dkRow = (type: string, method: string, setup: string[], answer = "H.Walk(Row)"): Cell =>
+  dk(type, method, [...DK_SEED, ...setup], answer);
+const dkFind = (label: string, d: string, k: string, which: string): Cell =>
+  dkRow(
+    "Find",
+    label,
+    [
+      "Row.SetCurrentKey(D);",
+      `Row.D := ${d};`,
+      `Row.K := ${al(k)};`,
+      `Ok := Row.Find(${al(which)});`,
+    ],
+    `${n9("Ok")} + '|' + Row.K`,
+  );
+const dkIso = (d: number, m: number, y: number): Cell =>
+  dk(
+    "ISO",
+    `Date2DWY ${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`,
+    [`D := ${dt(d, m, y)};`],
+    `${n9("Date2DWY(D, 1)")} + '|' + ${n9("Date2DWY(D, 2)")} + '|' + ${n9("Date2DWY(D, 3)")}`,
+  );
+const DK_PICTURE = "'<Closing><Year4>-<Month,2>-<Day,2>'";
+const DK_CELLS: Cell[] = [
+  // --- the order of a Date key holding 0D and closing dates ---
+  dkRow("Order", "D asc", ["Row.SetCurrentKey(D);"]),
+  dkRow("Order", "D desc", ["Row.SetCurrentKey(D);", "Row.Ascending(false);"]),
+  dkRow(
+    "Order",
+    "D first last",
+    ["Row.SetCurrentKey(D);", "Row.FindFirst();", "T := Row.K;", "Row.FindLast();"],
+    "T + '|' + Row.K",
+  ),
+  // --- the same in a temporary record (the runtime's own comparer, no SQL) ---
+  dk("Temp", "D asc", [...DK_SEED_TEMP, "TempRow.SetCurrentKey(D);"], "H.Walk(TempRow)"),
+  dk(
+    "Temp",
+    "D desc",
+    [...DK_SEED_TEMP, "TempRow.SetCurrentKey(D);", "TempRow.Ascending(false);"],
+    "H.Walk(TempRow)",
+  ),
+  dk(
+    "Temp",
+    "SetRange 30 to 31",
+    [...DK_SEED_TEMP, `TempRow.SetRange(D, ${DK_D30}, ${DK_D31});`],
+    "H.Walk(TempRow)",
+  ),
+  // --- ranges and filters over the same rows (walked in primary-key order) ---
+  ...(
+    [
+      ["SetRange 31", `Row.SetRange(D, ${DK_D31});`],
+      ["SetRange C31", `Row.SetRange(D, ${DK_C31});`],
+      ["SetRange 31 to C31", `Row.SetRange(D, ${DK_D31}, ${DK_C31});`],
+      ["SetRange 30 to 31", `Row.SetRange(D, ${DK_D30}, ${DK_D31});`],
+      ["SetRange 0D", "Row.SetRange(D, 0D);"],
+      ["SetRange 0D to 30", `Row.SetRange(D, 0D, ${DK_D30});`],
+      ["SetFilter 30..C30", `Row.SetFilter(D, '%1..%2', ${DK_D30}, ${DK_C30});`],
+      ["SetFilter C30..", `Row.SetFilter(D, '%1..', ${DK_C30});`],
+      ["SetFilter ..C30", `Row.SetFilter(D, '..%1', ${DK_C30});`],
+      ["SetFilter ..30", `Row.SetFilter(D, '..%1', ${DK_D30});`],
+      ["SetFilter <>0D", "Row.SetFilter(D, '<>%1', 0D);"],
+      ["SetFilter >31", `Row.SetFilter(D, '>%1', ${DK_D31});`],
+      ["SetFilter <C31", `Row.SetFilter(D, '<%1', ${DK_C31});`],
+      ["SetFilter C30|C31", `Row.SetFilter(D, '%1|%2', ${DK_C30}, ${DK_C31});`],
+    ] as const
+  ).map(([label, filter]) => dkRow("Range", label, [filter])),
+  // --- Find on the Date key, from a key value that is or is not there ---
+  dkFind("=> from 31 blank", DK_D31, "", "=>"),
+  dkFind("< from 31 blank", DK_D31, "", "<"),
+  dkFind("> from 31 R1", DK_D31, "R1", ">"),
+  // the review (d): the last entry up to a date, the period-end pattern
+  dkRow(
+    "Find",
+    "FindLast up to 31",
+    ["Row.SetCurrentKey(D);", `Row.SetFilter(D, '..%1', ${DK_D31});`, "Row.FindLast();"],
+    "Row.K",
+  ),
+  // --- the review (a-c, e-h): more ranges, a write-back and the in-memory twins ---
+  dkRow("Range", "SetRange 0D vs 1753", [
+    "Row.Init();",
+    "Row.K := 'R7';",
+    `Row.D := ${dt(1, 1, 1753)};`,
+    "Row.Insert();",
+    "Row.SetRange(D, 0D);",
+  ]),
+  dkRow("Range", "SetRange reversed", [`Row.SetRange(D, ${DK_D31}, ${DK_D30});`]),
+  dkRow(
+    "Range",
+    "GetRangeMax keeps C",
+    [`Row.SetRange(D, ${DK_D30}, ${DK_C31});`],
+    n9(`Row.GetRangeMax(D) = ${DK_C31}`),
+  ),
+  dkRow("Range", "exclude closing", [`Row.SetFilter(D, '<>%1&<>%2', ${DK_C30}, ${DK_C31});`]),
+  dkRow("Modify", "C to normal", [
+    "Row.Get('R2');",
+    "Row.D := NormalDate(Row.D);",
+    "Row.Modify();",
+    `Row.SetRange(D, ${DK_D31});`,
+  ]),
+  dk(
+    "Temp",
+    "SetFilter ..C30",
+    [...DK_SEED_TEMP, `TempRow.SetFilter(D, '..%1', ${DK_C30});`],
+    "H.Walk(TempRow)",
+  ),
+  dk(
+    "Temp",
+    "SetRange C31",
+    [...DK_SEED_TEMP, `TempRow.SetRange(D, ${DK_C31});`],
+    "H.Walk(TempRow)",
+  ),
+  // --- a compare across a closing date (PR-86's ClosingDate cells hold the rest) ---
+  dk("Compare", "C30 < 31", [], n9(`${DK_C30} < ${DK_D31}`)),
+  // --- an invalid day (PR-86's DMY2Date cells hold the rest); plain, so a value that comes back is kept ---
+  dk("Invalid", "DMY2Date 30 Feb 2024", [`D := ${dt(30, 2, 2024)};`], n9("D")),
+  // the review: D set first, so "left alone" and "reset to 0D" differ
+  dk(
+    "Invalid",
+    "Evaluate 2024-02-30",
+    [`D := ${dt(1, 1, 2020)};`, "Ok := Evaluate(D, '2024-02-30', 9);"],
+    `${n9("Ok")} + '|' + ${n9("D")}`,
+  ),
+  // --- ISO weeks across a year end: day, week and year (option 3) ---
+  dkIso(31, 12, 2020),
+  dkIso(3, 1, 2021),
+  dkIso(4, 1, 2021),
+  dkIso(31, 12, 2018),
+  dkIso(30, 12, 2024),
+  dkIso(31, 12, 2026),
+  dkIso(1, 1, 2027),
+  dk("ISO", "DWY2Date 4 53 2020", ["D := DWY2Date(4, 53, 2020);"], n9("D")),
+  // --- formatting: kept apart, a fixed format only (the review: <Closing>, so the flag shows) ---
+  dk("Fmt", "C31 picture", [], `Format(${DK_C31}, 0, ${DK_PICTURE})`),
+  dk("Fmt", "0D picture", [], `'[' + Format(0D, 0, ${DK_PICTURE}) + ']'`),
+];
+export const DATE_KEYS: Family = {
+  name: "date-keys",
+  issue: "",
+  known: [],
+  testPermissions: "Disabled",
+  extraIds: 1,
+  support: `table 51000 "DK Row"
+{
+    fields
+    {
+        field(1; K; Code[10]) { }
+        field(2; D; Date) { }
+    }
+    keys
+    {
+        key(PK; K) { Clustered = true; }
+        key(ByD; D) { }
+    }
+}
+
+codeunit ${51000 + 1 + DK_CELLS.length} "DK Helper"
+{
+    procedure Seed(var R: Record "DK Row")
+    begin
+        Add(R, 'R3', DMY2Date(1, 1, 2025));
+        Add(R, 'R2', ClosingDate(DMY2Date(31, 12, 2024)));
+        Add(R, 'R4', 0D);
+        Add(R, 'R1', DMY2Date(31, 12, 2024));
+        Add(R, 'R6', ClosingDate(DMY2Date(30, 12, 2024)));
+        Add(R, 'R5', DMY2Date(30, 12, 2024));
+    end;
+
+    local procedure Add(var R: Record "DK Row"; K: Code[10]; D: Date)
+    begin
+        R.Init();
+        R.K := K;
+        R.D := D;
+        R.Insert();
+    end;
+
+    procedure Walk(var R: Record "DK Row"): Text
+    var
+        S: Text;
+    begin
+        if not R.FindSet() then
+            exit('(none)');
+        repeat
+            if S <> '' then
+                S += ',';
+            S += R.K;
+        until R.Next() = 0;
+        exit(S);
+    end;
+}
+`,
+  handles: {},
+  cells: DK_CELLS,
+  // PR-616: 44 of 44 equal on bc1, al-runner edge-39aee3ead. Closing dates and 0D order, filter and Find the same on
+  // both, in the database and in a temporary record; both refuse to store 1-1-1753 in a Date field, with the same text
+  bcMeasured: { ...BC1_LINUX, task: "PR-616" },
+};
+
 export const FAMILIES: Readonly<Record<string, Family>> = {
   [UNTOUCHED_HANDLE.name]: UNTOUCHED_HANDLE,
   [DOTNET_NO_OBJECT.name]: DOTNET_NO_OBJECT,
@@ -17092,6 +20198,18 @@ export const FAMILIES: Readonly<Record<string, Family>> = {
   [C6_REFUSALS.name]: C6_REFUSALS,
   // PR-548: appended (BC-check number 43): the open Collect-scope, join and CountApprox follow-ups, for a per-cell BC differential
   [FOLLOWUPS_1130.name]: FOLLOWUPS_1130,
+  // PR-607: appended (BC-check number 44): the XmlDocument DOM, XPath and namespaces, escaping, XmlPort shapes
+  [XML_DOM.name]: XML_DOM,
+  // PR-609: appended (BC-check number 45): hashing and HMAC, Guid, RecordId and Variant formatting
+  [HASH_GUID_RECORDID.name]: HASH_GUID_RECORDID,
+  // PR-610: appended (BC-check number 46): enums and options, read isolation and locking
+  [ENUMS_OPTIONS.name]: ENUMS_OPTIONS,
+  // PR-611: appended (BC-check number 47): captions, labels and languages, with a da-DK translation file
+  [CAPTIONS_LANGUAGES.name]: CAPTIONS_LANGUAGES,
+  // PR-612: appended (BC-check number 48): Code-type semantics and the sort order of Code keys
+  [CODE_KEYS.name]: CODE_KEYS,
+  // PR-616: appended (BC-check number 49): closing dates and 0D in Date keys and ranges, invalid days, ISO weeks
+  [DATE_KEYS.name]: DATE_KEYS,
 };
 
 /** The first codeunit id; cell i is `BASE + 1 + i`. */
@@ -17404,13 +20522,15 @@ ${globals}${onRun}${tests}${[...handlers, ...readerHandlers, ...(c.procs ?? [])]
         runtime: "17.0",
         ...(f.target !== undefined ? { target: f.target } : {}),
         idRanges: [{ from: BASE_ID, to: BASE_ID + 1 + f.cells.length + (f.extraIds ?? 0) }],
-        features: ["NoImplicitWith"],
+        features:
+          f.translations !== undefined ? ["NoImplicitWith", "TranslationFile"] : ["NoImplicitWith"],
         ...(f.dependencies !== undefined ? { dependencies: f.dependencies } : {}),
       },
       null,
       2,
     )}\n`,
     "src/Cells.al": `// Generated by scripts/refusal-family.ts (PR-01), family ${f.name}: invented, no corpus source text.\n${f.support}\n${units.join("\n")}`,
+    ...(f.translations ?? {}),
   };
 }
 

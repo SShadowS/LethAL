@@ -16,9 +16,11 @@ import type { TestCodeunitShape } from "./isolation-shape";
 import {
   type NestedRecheckResult,
   type NestedRow,
+  RECHECK_BUDGET_CODE,
   type RecheckIdentity,
   type RecheckRunner,
   type RecheckTarget,
+  budgetOrigin,
   codeunitOfQualified,
   nestedSplit,
   qualifiedKillerOf,
@@ -27,6 +29,8 @@ import {
 } from "./withheld-recheck";
 
 export const SHAPED_RECHECK_FAILED_CODE = "shaped-recheck-failed";
+/** PR-622 (R1313): how many unreached shaped survivors the budget warning names before "and N more". */
+export const SHAPED_BUDGET_NAMED_MAX = 20;
 
 /** One main-pass survivor the recheck re-runs, with the shaped codeunits that made it a target. */
 export interface ShapedTarget extends RecheckTarget {
@@ -169,14 +173,19 @@ export async function runShapedRecheck(d: ShapedRecheckDeps): Promise<ShapedRech
     detail: `${targets.length} shaped survivor(s), ${tests.length} test(s) under method: a nested session (its own daemons, baseline and mutant phase)`,
   });
   let hasLeft = false;
-  const left = (phases?: NestedRecheckResult["phases"]) => {
+  const left = (phases?: NestedRecheckResult["phases"], budgetScale?: string) => {
     if (hasLeft) return;
     hasLeft = true;
+    // PR-622 (R1313): the scaled budget and its inputs follow the nested split, as the withheld-kill recheck's do.
+    const detail = [
+      ...(phases !== undefined && phases.length > 0 ? [nestedSplit(phases)] : []),
+      ...(budgetScale !== undefined ? [budgetScale] : []),
+    ].join("; ");
     d.emit({
       type: "phase-left",
       phase: "shaped-recheck",
       elapsedMs: monoNow() - startedMs,
-      ...(phases !== undefined && phases.length > 0 ? { detail: nestedSplit(phases) } : {}),
+      ...(detail !== "" ? { detail } : {}),
     });
   };
   const failed = (why: string): ShapedRecheckSummary => {
@@ -230,8 +239,11 @@ export async function runShapedRecheck(d: ShapedRecheckDeps): Promise<ShapedRech
     byKey.set(k, [...(byKey.get(k) ?? []), r]);
   }
   let killed = 0;
+  // PR-622 (R1313): the targets with NO nested row while the nested budget ran out (a twin is a guess, not counted).
+  const unreached: ShapedTarget[] = [];
   for (const t of targets) {
     const found = byKey.get(recheckSiteKey(t.mutant));
+    if (found === undefined && result.budgetSpent !== undefined) unreached.push(t);
     // Exactly one match: a twin site would make "its" row a guess.
     const row = found !== undefined && found.length === 1 ? found[0] : undefined;
     const kill = shapedKillOf(row);
@@ -252,7 +264,24 @@ export async function runShapedRecheck(d: ShapedRecheckDeps): Promise<ShapedRech
       shapedCodeunits: t.shapedCodeunits,
     });
   }
-  left(result.phases);
+  left(result.phases, result.budgetScale);
+  // PR-622 (R1313): an unreached target stays `survived`, a test gap the recheck never measured. The shaped recheck has
+  // no per-row event for a survivor, so the warning names each one (PR-596's warning code: the caveat covers both).
+  const spent = result.budgetSpent;
+  if (spent !== undefined && unreached.length > 0) {
+    const named = unreached
+      .slice(0, SHAPED_BUDGET_NAMED_MAX)
+      .map(
+        (t) =>
+          `${t.mutant.mutantId} (${t.mutant.operatorName} at ${t.mutant.file} line ${t.mutant.startLine})`,
+      );
+    const more = unreached.length - named.length;
+    d.emit({
+      type: "warning",
+      code: RECHECK_BUDGET_CODE,
+      message: `[lethal] ${RECHECK_BUDGET_CODE}: the shaped-survivor recheck's ${spent.budgetSeconds} s budget (${budgetOrigin(spent)}) ran out ${spent.inBaseline ? "inside its baseline" : "in its mutant phase"}; ${unreached.length} of ${targets.length} shaped survivor(s) have no recheck row, most likely because it never reached them, and stay survived: ${named.join(", ")}${more > 0 ? `, and ${more} more` : ""}. Their verdicts depend on how long this host took, not on the code: raise the budget, or run the recheck on a quieter host (R1313).`,
+    });
+  }
   return finished({
     targets: targets.length,
     killed,

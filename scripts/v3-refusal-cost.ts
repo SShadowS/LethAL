@@ -408,6 +408,107 @@ export const FAMILIES: readonly Family[] = [
     pattern: /SetValue of a text into a Text page variable with a TableRelation/,
   },
   {
+    // PR-596 (PR-572 c8): v3 refuses the mutant, not the test.
+    id: "modify-after-failed-insert",
+    issue: "#8810",
+    label: "a Modify after a failed Insert, on a row version the open transaction wrote or locked",
+    pattern: /Modify after a failed Insert of /,
+  },
+  {
+    // PR-596 (PR-597): SetView of a malformed view; the probe's two texts.
+    id: "setview-malformed",
+    issue: "#9990",
+    label: "SetView of a malformed view (a view field or view condition v3 cannot parse)",
+    pattern: /view (?:field|condition) `/,
+  },
+  {
+    // PR-596 (PR-597): #7854's family, on a system table (40 rows in PR-597's split).
+    id: "permission-denial-2000000095",
+    issue: "#7854",
+    label: "a read permission denial on system table 2000000095",
+    pattern: /a permission denial \(read permission on object type 0 id 2000000095\)/,
+  },
+  {
+    // PR-608 (R1303, xml-dom XPath.ListGetPastEnd): BC raises `Index out of bounds.`
+    id: "xmlnodelist-get-past-end",
+    issue: "#10044",
+    label: "XmlNodeList.Get past the end of the list",
+    pattern: /XmlNodeList\.Get out of range/,
+  },
+  {
+    // PR-608 (R1303, xml-dom Read.StreamUtf8 and StreamUtf16)
+    id: "xml-writeto-outstream-encoding",
+    issue: "#8087",
+    label: "XmlDocument.WriteTo(OutStream) of a document that does not declare encoding utf-8",
+    pattern: /WriteTo\(OutStream\) of a document that does not declare encoding/,
+  },
+  {
+    // PR-608 (R1303, xml-dom Port.ImportNoSource; R1275's shape)
+    id: "xmlport-import-no-source",
+    issue: "#8024",
+    label: "XmlPort import without SetSource (a file dialog is not supported)",
+    pattern: /XmlPort import without SetSource/,
+  },
+  {
+    // PR-609 (hash-guid-recordid Variant.List): BC gives '' for Format(List, 0, 9)
+    id: "format-of-list",
+    issue: "#8086",
+    label: "Format of a List (any standard format)",
+    pattern: /Format of a List \(standard format \d+\) is not pinned yet/,
+  },
+  {
+    // PR-610 (enums-options Option/Enum.FormatString Number): BC gives the ordinal
+    id: "format-number-option-enum",
+    issue: "#10055",
+    label: "Format of an Option or Enum with the format string <Number>",
+    pattern: /format string `<Number>`: code `<Number>` on (?:Option member|Enum value)/,
+  },
+  {
+    // PR-610 (enums-options Option.SetFilterCaption): BC filters by the member the caption names. The text cannot
+    // tell a caption (#10056) from a value that is no member at all (#8197's shape), so both issues are named.
+    id: "setfilter-option-not-member",
+    issue: "#10056 / #8197",
+    label:
+      "SetFilter on an Option field by text that is not a member's name (a caption, #10056; no member, #8197)",
+    pattern: /SetFilter: `[^`]*` is not an option member/,
+  },
+  {
+    // PR-610 (enums-options Option.FieldRefValidateText): BC raises "can't be evaluated into type Option"
+    id: "fieldref-validate-option-text",
+    issue: "#10058",
+    label: "FieldRef.Validate on an Option field with a Text value",
+    pattern: /conversion of Text '[^']*' to Option/,
+  },
+  {
+    // PR-610 (enums-options Iso.LockTableWaitVersion): BC raises "Wait parameter of FALSE is not supported"
+    id: "record-locktable-wait-version",
+    issue: "#10059",
+    label: "Record.LockTable(true, true)",
+    pattern: /Record\.LockTable\(true, true\)/,
+  },
+  {
+    // PR-611 (captions-languages Control.CaptionML, Caption.CaptionML DAN): BC answers the CaptionML text
+    id: "translated-field-caption",
+    issue: "#10066",
+    label: "a field's caption under a translated language (CaptionML beside a translation file)",
+    pattern: /translations are not supported: the caption of field /,
+  },
+  {
+    // PR-611 (captions-languages Enum.FieldRef * DAN): BC answers the translated captions
+    id: "translated-enum-captions",
+    issue: "#10067",
+    label: "an enum's captions read through a FieldRef under a translated language",
+    pattern: /translations are not supported: the captions of enum /,
+  },
+  {
+    // PR-611 (captions-languages Option.Evaluate English caption DAN, member name DAN): BC rejects the source caption
+    // and accepts the member name
+    id: "evaluate-option-translated-caption",
+    issue: "#10068",
+    label: "Evaluate into an Option field whose OptionCaption a translation file changes",
+    pattern: /into an Option field whose OptionCaption a translation file changes/,
+  },
+  {
     id: "testpage",
     issue: "LethAL",
     label: "a TestPage refused in the fenced session",

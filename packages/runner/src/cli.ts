@@ -66,7 +66,8 @@ import { readTargetSource } from "./baseline-snapshot";
 import { bcFetch } from "./bc-fetch";
 import { refuseRetiredBcHost } from "./bc-host";
 import { BC_OPERATION_LIMIT_MS, bcBudgetCapMs } from "./bc-operation-limit";
-import { BcDevMcpBackend } from "./bcdev-backend";
+import { assertBcReachPruneConfig, bcReachPruneFromEnv } from "./bc-reach-prune";
+import { BcDevMcpBackend, DEFAULT_COVERAGE_MODE } from "./bcdev-backend";
 import type { BcDevConfig } from "./bcdev-backend";
 import { renderVersion } from "./build-info";
 import {
@@ -93,8 +94,6 @@ import {
   renderConfirmation,
   sha256Hex,
 } from "./confirm";
-import { HybridBackendNotBcdevError } from "./hybrid-gate";
-import { mergeHybrid, renderHybrid } from "./hybrid-merge";
 import { dependencyCheckWarning, dependencyCodeunitsOf } from "./dependency-codeunits";
 import { DeploymentVerifier } from "./deployment-verifier";
 import { ENV_STATUS_REACHABLE_NO_VENDOR_STATUS, dependencyClosure, runDoctor } from "./doctor";
@@ -118,6 +117,8 @@ import {
 } from "./env-tool-session";
 import type { EnvToolSession } from "./env-tool-session";
 import { loadEquivalenceMarks } from "./equivalence-marks";
+import { HybridBackendNotBcdevError } from "./hybrid-gate";
+import { mergeHybrid, renderHybrid } from "./hybrid-merge";
 import { symbolPackageIdentity } from "./published-test-app";
 import { watchProjectInputs } from "./source-drift";
 import { type CachedPackage, type TextSearchApp, readCachedPackage } from "./text-search-fields";
@@ -207,7 +208,7 @@ import {
   testProjectNestedProblem,
 } from "./verify";
 import { setPackageCacheDirs, walkFiles, walkFilesSync } from "./walk";
-import { type RecheckRunner, recheckSiteKey } from "./withheld-recheck";
+import { type RecheckRunner, recheckSiteKey, scaledRecheckBudget } from "./withheld-recheck";
 
 /**
  * `cli.ts` is argument marshaling only — everything that decides pass/fail
@@ -3701,11 +3702,14 @@ export function v3RecheckOf(a: NestedMethodRunnerDeps): SessionConfig["recheck"]
  * PR-537: PR-144's nested session, shared by the withheld-kill recheck (`dir` "recheck") and the shaped-survivor
  * recheck (`dir` "shaped-recheck"): the main pass's config with isolation `method`, a fresh backend under
  * `<scratchRoot>/<dir>` and an in-memory store, narrowed to the request's sites and tests. It carries neither recheck.
+ * PR-621 (R1299), PR-622 (R1313): both rechecks scale the nested budget with its own baseline time
+ * (`scaledRecheckBudget`).
  */
 export function v3NestedMethodRunner(
   a: NestedMethodRunnerDeps & { readonly dir: string; readonly label: string },
 ): RecheckRunner {
   return async (req) => {
+    let scale = scaledRecheckBudget(req.budgetSeconds, req.targets.length, undefined);
     const methodConfig: LethalConfigFile = {
       ...a.effectiveConfig,
       // PR-256 (rule 2): the recheck is a confirm path; it never carries the stop.
@@ -3796,10 +3800,33 @@ export function v3NestedMethodRunner(
         lines,
         exactSites,
         keepOnlyTests: req.tests,
-        timeBudgetSeconds: req.budgetSeconds,
+        // PR-621 (R1299), PR-622: the recheck starts at the upper bound and is rescaled at each baseline's end.
+        timeBudgetSeconds: scale.seconds,
+        rescaleTimeBudget: (baselineSeconds: number) => {
+          scale = scaledRecheckBudget(req.budgetSeconds, req.targets.length, baselineSeconds);
+          return scale.seconds;
+        },
       });
       const ctx = report.validity.executionContexts.find((c) => c.binarySha256 !== undefined);
+      // PR-596 (R1299): the nested session stopped because its BUDGET ran out. The same `timeBudget` block also carries
+      // a signal's, the memory guard's, the daemon-churn guard's and the tier-slowdown monitor's stops (review M1):
+      // none of those is the budget, and none is helped by raising it, so none sets this.
+      const tb = report.timeBudget;
+      const budgetSpent =
+        tb !== undefined &&
+        tb.stoppedBySignal !== true &&
+        tb.stoppedByMemory === undefined &&
+        tb.stoppedByDaemonChurn === undefined &&
+        tb.stoppedByTierSlowdown === undefined
+          ? {
+              budgetSeconds: tb.budgetSeconds,
+              inBaseline: tb.baselineStopped !== undefined,
+              scale: scale.text,
+            }
+          : undefined;
       return {
+        ...(budgetSpent !== undefined ? { budgetSpent } : {}),
+        budgetScale: scale.text,
         rows: report.mutants,
         baseline: events.flatMap((e) =>
           e.type === "baseline-batch-finished"
@@ -5169,6 +5196,28 @@ export async function runFromCliWithAccept(
     configFile.bcdev?.stopHungSessions === true && configFile.envTool === undefined;
   const parsed: RunCliConfig =
     given.backendKind === "bcdev" && configStop ? { ...given, stopHungSessions: true } : given;
+  // PR-606: the reach prune's knob, refused by name before anything runs (the server-side check is the control's).
+  const bcReachPrune = bcReachPruneFromEnv(process.env);
+  if (bcReachPrune !== undefined) {
+    const g = parsed.groupRuns;
+    assertBcReachPruneConfig({
+      backendKind: parsed.backendKind,
+      // shortcut: hosted = an envTool section; a launch.json Sandbox target is not seen here (none is gated today).
+      hosted: configFile.envTool !== undefined,
+      coverageMode: configFile.bcdev?.coverageMode ?? DEFAULT_COVERAGE_MODE,
+      group:
+        g?.enabled === false
+          ? undefined
+          : {
+              maxMethodsPerCall: g?.maxMethodsPerCall ?? Number.POSITIVE_INFINITY,
+              requestCeilingMs: g?.requestCeilingMs ?? REQUEST_CEILING_MS,
+              stopGraceMs: STOP_GRACE_MS,
+            },
+      resume: parsed.resume !== undefined,
+      hybrid: parsed.hybrid !== undefined,
+      lend: parsed.skipKnownSurvivors,
+    });
+  }
   // R674 (R18's warning, which R654 S3 deleted with the .NET al-runner's branch): a configured
   // `envTool` section is silently unused on a local runner, since `resolveEnvToolSession` returns
   // early for every backend but bcdev. Warned, not refused: a config file is often shared across
@@ -5475,6 +5524,7 @@ export async function runFromCliWithAccept(
                 ? { baselineTimeoutMs: parsed.baselineTimeoutMs }
                 : {}),
               ...(parsed.groupRuns !== undefined ? { groupRuns: parsed.groupRuns } : {}),
+              ...(bcReachPrune !== undefined ? { bcReachPrune } : {}),
               ...(parsed.resume !== undefined ? { resume: parsed.resume } : {}),
               ...(parsed.hybrid !== undefined && hybridInput !== undefined
                 ? {

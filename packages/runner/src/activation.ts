@@ -22,8 +22,9 @@ export interface ActivationConfig {
   readonly tenant?: string;
   // Observed directly against a real BC server (2026-07-18): the OData/web-service pipeline
   // can wedge and stop answering ANY request (even unrelated ones, like a plain entity read)
-  // for an extended period, with no HTTP response ever arriving — `fetch()` has no default
-  // timeout, so every BC client built from this config bounds its call with this many ms
-  // (R506: the headers AND the body) rather than hanging the whole session forever.
+  // for an extended period, with no HTTP response ever arriving, so every BC client built from
+  // this config bounds its call with this many ms (R506: the headers AND the body) rather than
+  // hanging the whole session forever. (Bun's `fetch` does have a hidden default, about 360 s on
+  // 1.4.4; `bcFetch` turns it off for a request that carries its own signal, PR-590.)
   readonly timeoutMs?: number;
 }

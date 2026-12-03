@@ -38,6 +38,14 @@ function formatSeconds(ms: number): string {
   return `${(ms / 1000).toFixed(1)}s`;
 }
 
+/** PR-599: an ETA in whole hours and minutes ("3h 30m", "45m"), rounded to the minute. */
+function formatEta(ms: number): string {
+  const minutes = Math.max(0, Math.round(ms / 60_000));
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return h > 0 ? `${h}h ${m}m` : `${m}m`;
+}
+
 /**
  * `undefined` for an empty sample — there is nothing to report a median OF yet (e.g. the run has
  * only carried/stranded-skipped mutants so far, no freshly scored one to time).
@@ -58,8 +66,10 @@ const MAX_NAMED_FAILURES = 8;
 
 export function createProgressRenderer(
   write: (line: string) => void,
-  opts: { readonly heartbeatMs: number },
+  /** `now`: PR-599's test seam for the monotonic clock (the throttle and the pace read it); default `monoNow`. */
+  opts: { readonly heartbeatMs: number; readonly now?: () => number },
 ): EventSubscriber {
+  const clock = opts.now ?? monoNow;
   // Mutant-progress state — the one throttled line. `mutantsDeployedTotal` is unknown until
   // `mutation-set-generated` arrives (always before the first mutant event in a real run, but
   // this degrades gracefully — just omits the "/total" part — if it somehow isn't).
@@ -68,13 +78,33 @@ export function createProgressRenderer(
   let mutantsDeployedTotal: number | undefined;
   const scoredDurationsMs: number[] = [];
   let lastMutantRenderAt: number | undefined;
+  // PR-599 (R1300): the pace from wall time, not from `durationMs` (which leaves out bcdev's confirmations and v3's
+  // prefetch: a median of 53 s beside a real 167 s a covered mutant). Monotonic, so a suspend is outside it.
+  let coveredPlanned = 0; // summed from `coverage-split`
+  let coveredLive = 0; // decided by calls this session
+  let coveredCarried = 0; // carried by --resume: done, at no cost
+  let mutantsPhaseAt: number | undefined;
+
+  const pacePart = (): string => {
+    if (mutantsPhaseAt === undefined || coveredLive === 0) return "";
+    const elapsedMs = clock() - mutantsPhaseAt;
+    if (elapsedMs <= 0) return "";
+    const perHour = (coveredLive * 3_600_000) / elapsedMs;
+    const done = coveredLive + coveredCarried;
+    // Review 4/5: no `coverage-split` (coverage "none", bcdev client mode), or more decided than it planned (history
+    // candidates it left out, R644): no planned count to show or to finish against, so no "/N" and no ETA.
+    if (done > coveredPlanned) return `, covered ${done} at ${perHour.toFixed(1)}/h`;
+    const left = coveredPlanned - done;
+    const eta = left > 0 ? `, ETA ${formatEta((left / perHour) * 3_600_000)}` : "";
+    return `, covered ${done}/${coveredPlanned} at ${perHour.toFixed(1)}/h${eta}`;
+  };
 
   const renderMutantProgress = (): void => {
     const med = median([...scoredDurationsMs].sort((a, b) => a - b));
     const total = mutantsDeployedTotal !== undefined ? `/${mutantsDeployedTotal}` : "";
     const medianPart = med !== undefined ? `, median ${formatSeconds(med)}` : "";
     const strandedPart = mutantsStranded > 0 ? `, ${mutantsStranded} stranded` : "";
-    write(`mutants: ${mutantsDone}${total}${medianPart}${strandedPart}`);
+    write(`mutants: ${mutantsDone}${total}${medianPart}${pacePart()}${strandedPart}`);
   };
 
   // Shared by mutant-scored/mutant-carried/mutant-skipped-stranded: each is one more of
@@ -85,7 +115,7 @@ export function createProgressRenderer(
   const noteMutantResolved = (durationMs?: number): void => {
     mutantsDone += 1;
     if (durationMs !== undefined) scoredDurationsMs.push(durationMs);
-    const now = monoNow();
+    const now = clock();
     if (lastMutantRenderAt === undefined || now - lastMutantRenderAt >= opts.heartbeatMs) {
       lastMutantRenderAt = now;
       renderMutantProgress();
@@ -95,6 +125,7 @@ export function createProgressRenderer(
   return (event: RunEvent): void => {
     switch (event.type) {
       case "phase-entered": {
+        if (event.phase === "mutants" && mutantsPhaseAt === undefined) mutantsPhaseAt = clock(); // PR-599
         const parts = [`phase: ${event.phase}`];
         if (event.testCount !== undefined) parts.push(`${event.testCount} tests`);
         if (event.batchIndex !== undefined) parts.push(`batch ${event.batchIndex}`);
@@ -154,6 +185,7 @@ export function createProgressRenderer(
       case "coverage-split": {
         // Earns its place: on a real run, 66% no-coverage would have been visible here at batch
         // 1, roughly 15 minutes before the report said so.
+        coveredPlanned += event.coveredCount; // PR-599
         const total = event.coveredCount + event.noCoverageCount;
         const pct = total > 0 ? ((event.noCoverageCount / total) * 100).toFixed(0) : "0";
         write(
@@ -224,18 +256,22 @@ export function createProgressRenderer(
         // R914: a mutant that never ran reports 0 ms; timing it dragged the median to 0.0s. Never ran:
         // `no-coverage`, `known-survivor`, and any verdict recorded with no covering test (an `error`
         // for a failed deploy or an invalid baseline). Count it as resolved, not as timed.
-        noteMutantResolved(
-          event.verdict === "no-coverage" ||
+        {
+          const ran = !(
+            event.verdict === "no-coverage" ||
             event.verdict === "known-survivor" ||
             event.coveringTests.length === 0
-            ? undefined
-            : event.durationMs,
-        );
+          );
+          if (ran) coveredLive += 1; // PR-599: before the render below
+          noteMutantResolved(ran ? event.durationMs : undefined);
+        }
         break;
       case "mutant-carried":
         // No comparable `durationMs` here — deliberately (events.ts: only `priorDurationMs`
         // exists, so a prior run's cost can never be summed into this run's measured median,
-        // even by accident). Counted as resolved; not timed.
+        // even by accident). Counted as resolved; not timed. PR-599: a covered one is done, but no pace.
+        if (event.verdict !== "no-coverage" && event.verdict !== "known-survivor")
+          coveredCarried += 1;
         noteMutantResolved();
         break;
       case "mutant-skipped-stranded":

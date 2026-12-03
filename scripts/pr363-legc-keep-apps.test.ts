@@ -37,7 +37,7 @@ const FULL_APP_SHA256: Readonly<Record<string, string>> = {
   "dates-formulas": "6a65cf96715c3d02047a59d8925690fb35b10d706f19b3ff80289a8d15b9c107",
   "json-text": "0649a0922166627e88adc80ce2e70c32559e55ef02443ae9440b4af0890153eb",
   // PR-516 (R1251): moved on purpose (was 4abcc4bd8b51…): the Page.Run RecordRef cell goes through a Variant, as BC's alc accepts
-  "t10-refusals": "d894936781e223c25c6b3a1fcb5c17a0cc36dcf840378cb2be4ac596459334ab",
+  "t10-refusals": "edb86632363b4fc0486a337b898c85824770d85f67e8986568e07e716daa096e",
   "t12-refusals": "f8e1ace355f5b4e5df749d8a121616203843d4a795ec19e134656b0d4bc7230a",
   "x2-refusals": "91c55ee57dbe697a80591963d8022726e9fe23ce8aafd96f189bb85100c483b9",
   "x3-refusals": "0ef4566f0993242f904d4bf385ef39dc917ae0fa6c41ea369d4a00afa903888c",
@@ -82,6 +82,19 @@ const FULL_APP_SHA256: Readonly<Record<string, string>> = {
   // PR-548: a new family (no earlier output to equal), pinned at its first emit; alc compiled it to 0 errors and 0 warnings on 2026-11-30
   // PR-548 fix round: moved on purpose (was 78dcfbbc7499…): Add resets both key fields after Init, and RefsSet's TableId differs from its RecordId's table
   "followups-1130": "e1338ae70f2ebd7099aa716871c6e6a00fadee3fbe5f67c99a7a5d31da20895f",
+  // PR-607: added with the family (the app al-runner and BC ran on 2026-12-02)
+  // PR-608: 4 cells appended (the app al-runner and BC ran on 2026-12-02, 15:4xZ)
+  "xml-dom": "6ff241d35c0debd42cc0ad498d7673ae95c78dd5398b8c7b7b81c2884dd64730",
+  // PR-609: added with the family (the app al-runner and BC ran on 2026-12-02)
+  "hash-guid-recordid": "e069c9dc30b6163b34abb54375d0067a4339bbf0368cea8ccf127065db19c072",
+  // PR-610: added with the family (the app al-runner and BC ran on 2026-12-02)
+  "enums-options": "1e51cdaa125ec5b121668f8d9c40cc8de0abeb954cd17d79782a86c700edf642",
+  // PR-611: added with the family (the app al-runner and BC ran on 2026-12-02)
+  "captions-languages": "f344ac578bd9a127fc6f3bc54e72f871076c0aea0d4007e9d108c7754d850fa1",
+  // PR-612: added with the family (the app al-runner and BC ran on 2026-12-02)
+  "code-keys": "d71c959a8214e103632d91b1b4982395e2a8a83edda0b788baedf73b6389f78a",
+  // PR-616: added with the family (the app al-runner and BC ran on 2026-12-02)
+  "date-keys": "c9dd7bd214ad42e40193f450912727795a0e05d4f4466f470b0475b0fb66b7ca",
 };
 
 describe("PR-363: emitApp's subset option", () => {
@@ -117,11 +130,11 @@ describe("PR-363: emitApp's subset option", () => {
 
 describe("PR-363: the generator", () => {
   // Red: delete a cell from a family, or edit a selection's state: the selector throws by name.
-  test("every one of the 52 selections names exactly one existing cell; 12 families", () => {
-    expect(KEEP_SELECTIONS).toHaveLength(V3_KEEP_CASES); // 52: the contract checks the manifest against this count
+  test("every one of the 53 selections names exactly one existing cell; 12 families", () => {
+    expect(KEEP_SELECTIONS).toHaveLength(V3_KEEP_CASES); // 53 (PR-619): the contract checks the manifest against this count
     const byFamily = resolveSelections();
     expect(byFamily.size).toBe(V3_KEEP_APP_FAMILIES);
-    expect([...byFamily.values()].reduce((n, v) => n + v.length, 0)).toBe(52);
+    expect([...byFamily.values()].reduce((n, v) => n + v.length, 0)).toBe(53);
   });
 
   test("a missing cell, a missing family and a doubly chosen cell each throw by name", () => {
@@ -145,7 +158,7 @@ describe("PR-363: the generator", () => {
     try {
       const manifest = writeKeepApps(out);
       expect(manifest).toHaveLength(V3_KEEP_APP_FAMILIES);
-      expect(manifest.reduce((n, m) => n + m.cases.length, 0)).toBe(52);
+      expect(manifest.reduce((n, m) => n + m.cases.length, 0)).toBe(53);
       // PR-533: only c6-refusals' app runs with local dependencies (red: drop `keepLocalDeps` or the manifest spread)
       expect(manifest.filter((m) => m.localDeps === true).map((m) => m.family)).toEqual([
         "c6-refusals",
@@ -207,11 +220,30 @@ describe("PR-516 (R1251): the keep apps are AL that BC's alc accepts", () => {
     expect(al).not.toContain('Page.Run(Page::"T10 Page", RR)');
   });
 
-  // Red: re-add either retired selection: its only cells are AL that alc refuses (AL0192, AL0133).
-  test("the two entries no valid AL reaches are not selected", () => {
-    const entries = KEEP_SELECTIONS.map(([e]) => e);
-    expect(entries).not.toContain("keyref-method-never-assigned");
-    expect(entries).not.toContain("xmldocument-readfrom-not-instream");
+  // Red: re-add the retired KeyRef selection: no legal cell reaches its refusal (the legal form answers on al-runner).
+  test("the KeyRef entry no valid AL reaches is not selected", () => {
+    expect(KEEP_SELECTIONS.map(([e]) => e)).not.toContain("keyref-method-never-assigned");
+  });
+
+  // Red: drop the restored selection, or point it at another cell. PR-619 (R1312): BC 28.4 answers this legal cell (false).
+  test("PR-619: the legal ReadFrom cell (an InStream never opened) is the XmlDocument entry's case, under its own id", () => {
+    const f = FAMILIES["t10-refusals"];
+    if (f === undefined) throw new Error("no t10-refusals");
+    const sel = KEEP_SELECTIONS.filter(([e]) => e === "xmldocument-readfrom-not-instream");
+    expect(sel).toEqual([
+      [
+        "xmldocument-readfrom-not-instream",
+        "t10-refusals",
+        "XmlDocument",
+        "ReadFrom",
+        "untouched InStream",
+      ],
+    ]);
+    const i = f.cells.findIndex((c) => c.type === "XmlDocument" && c.method === "ReadFrom");
+    expect(f.cells[i]?.call).toBe("B := XmlDocument.ReadFrom(InS, XD);");
+    expect(f.cells[i]?.vars).toContain("InS: InStream;");
+    const al = emitApp(f, undefined, [i])["src/Cells.al"] ?? "";
+    expect(al).toContain(`codeunit ${BASE_ID + 1 + i} `);
   });
 });
 
@@ -276,8 +308,9 @@ const UNJUDGED: ReadonlyMap<string, string> = new Map([
      httpclient-relative-path evaluate-boolean-global-language-1044
      run-request-page-parameters-no-xml-declaration`,
   ),
-  // PR-516 (R1251): only AL that BC's alc refuses reaches these refusals (AL0192, AL0133), so no keep app may hold one
-  ...word("no-valid-al-cell", "keyref-method-never-assigned xmldocument-readfrom-not-instream"),
+  // PR-516 (R1251): only AL that BC's alc refuses reached these refusals (AL0192). PR-619: the XmlDocument entry has a
+  // legal cell again and is judged by its case; the KeyRef entry's legal form answers on al-runner, so it stays here.
+  ...word("no-valid-al-cell", "keyref-method-never-assigned"),
 ]);
 
 describe("PR-363: every keep entry is judged by a case or pinned with its reason", () => {
@@ -286,16 +319,17 @@ describe("PR-363: every keep entry is judged by a case or pinned with its reason
   const fresh = new Set(KEEP_SELECTIONS.map(([e]) => e));
 
   // Red: add a key to V3_SERVE_SAFE_REFUSALS (or drop a name from UNJUDGED): the three sets no longer cover it.
-  test("SERVE_CASES, the 52 new cases and the pinned map are exactly the keep list, with no overlap", () => {
+  test("SERVE_CASES, the 53 new cases and the pinned map are exactly the keep list, with no overlap", () => {
     const pinned = new Set(UNJUDGED.keys());
     // a name listed twice would collapse in the Map and fall short; PR-365 added 3 RelationFieldNo rows (BaseApp tables);
     // PR-411 the 4 R1205 rows (2 placeholder Pdf reads of BaseApp reports, Evaluate, RunRequestPage); PR-431 removed
-    // PR-408's 2 edge rewordings and PR-419's '1=18' one (now judged by edge-refusals' 4 cases); PR-516 moved 2 retired cases here
-    expect(UNJUDGED.size).toBe(78);
+    // PR-408's 2 edge rewordings and PR-419's '1=18' one (now judged by edge-refusals' 4 cases); PR-516 moved 2 retired cases here;
+    // PR-619 took the XmlDocument one back out (judged by its case again)
+    expect(UNJUDGED.size).toBe(77);
     for (const e of fresh) expect(old.has(e)).toBe(false);
     for (const e of pinned) expect(old.has(e) || fresh.has(e)).toBe(false);
     expect([...old, ...fresh, ...pinned].sort()).toEqual([...all].sort());
-    expect(new Set(KEEP_SELECTIONS.map((s) => s[0])).size).toBe(52);
+    expect(new Set(KEEP_SELECTIONS.map((s) => s[0])).size).toBe(53);
   });
 
   test("the reasons are exactly the spec's categories", () => {

@@ -138,6 +138,30 @@ import {
 } from "./baseline-snapshot";
 import type { BaselineObservation, BaselineSnapshot, TestAppRead } from "./baseline-snapshot";
 import { assertUnderBcOperationLimit, bcBudgetCapMs } from "./bc-operation-limit";
+import {
+  BcReachPruneRefusedError,
+  type BcReachPruneSettings,
+  PRUNE_PLAN,
+  PRUNE_RUN_MARKER,
+  type ShadowMutant,
+  type WalkStep,
+  type WarmOutcome,
+  capEdge,
+  decideShadow,
+  ineligibleBecause,
+  layoutDeviation,
+  pruneRowOf,
+  pruneTestKey,
+} from "./bc-reach-prune";
+import {
+  type LineEvidence,
+  type ReplayBackend,
+  type ReplayVerdict,
+  assertReplayControlVersion,
+  planCalls,
+  replayAnswerOf,
+  replaySequence,
+} from "./bc-warm-evidence";
 import { PublishFailedError } from "./bcdev-backend";
 import {
   MAX_ISOLATION_COMPILES,
@@ -231,6 +255,7 @@ import {
 import {
   type BaselineClassification,
   type EventSubscriber,
+  type MutantCostMs,
   type RunEmitter,
   type RunEvent,
   STREAM_SCHEMA_VERSION,
@@ -2051,6 +2076,12 @@ export interface SessionConfig {
    */
   readonly timeBudgetSeconds?: number;
   /**
+   * PR-621 (R1299): called at each `phase-left` `baseline` with the session's baseline seconds so far; its result
+   * becomes the time budget in seconds from then on. Only the nested sessions of the withheld-kill and (PR-622) the
+   * shaped-survivor rechecks set it (`scaledRecheckBudget`); absent, the budget stays `timeBudgetSeconds`.
+   */
+  readonly rescaleTimeBudget?: (baselineSeconds: number) => number;
+  /**
    * R955, test seam: registers the handler that spends the time budget on SIGTERM or SIGINT and
    * returns its remover (called when the session ends). Defaults to `registerProcessStopSignal`.
    * PR-277: `again` is the second signal's action (abandon the recheck, close the daemons).
@@ -2110,6 +2141,8 @@ export interface SessionConfig {
     readonly maxMethodsPerCall?: number;
     readonly requestCeilingMs?: number;
   };
+  /** PR-606: `LETHAL_BC_REACH_PRUNE` plan or shadow (bc-reach-prune.ts), already refused where it cannot run. */
+  readonly bcReachPrune?: BcReachPruneSettings;
   /**
    * R172 proposal 3: the reader's equivalence rulings, already parsed and validated by the caller.
    *
@@ -3692,6 +3725,17 @@ interface CoveringStep {
   /** R688: a group call BC refused whole with `suite-unresolved ... found 0`. Recorded only: the
    *  generator then runs that chunk's methods one at a time. */
   readonly discoveryRefused?: true;
+  /** PR-606: the planned call (0-based) this step was sent in, when it was sent exactly as planned. */
+  readonly planCall?: number;
+  /** PR-606: the control's `elapsedMs` for the whole call that ran this step (control 1.0.0.34). */
+  readonly callElapsedMs?: number;
+}
+
+/** PR-606: one mutant's planned calls (indexes into its `ordered`), the next to send, and why the walk left them. */
+interface PlanState {
+  readonly calls: readonly (readonly number[])[];
+  next: number;
+  offPlan: string | undefined;
 }
 
 /**
@@ -3807,6 +3851,8 @@ async function* coveringRuns(args: {
   readonly skip: ReadonlySet<number>;
   /** PR-81 (L1): runs just before each test is sent (a held confirm's re-activation). */
   readonly beforeRun?: () => Promise<void>;
+  /** PR-606: the prune's planned calls; followed until the first departure, then today's chunking. */
+  readonly plan?: PlanState;
 }): AsyncGenerator<CoveringStep, void, undefined> {
   const single = async (ref: TestMethodRef): Promise<CoveringStep> => {
     await args.beforeRun?.();
@@ -3827,21 +3873,55 @@ async function* coveringRuns(args: {
     work = [...work.slice(0, cursor), ...work.slice(cursor).filter((ref) => !skipped(ref))];
     const head = work[cursor];
     if (head === undefined) return;
+    // PR-606: the next planned call, when the walk is still on its plan and the tests at the cursor are that call's.
+    const plan = args.plan;
+    let planned = plan?.offPlan === undefined ? plan?.calls[plan.next] : undefined;
+    if (plan !== undefined && plan.offPlan === undefined) {
+      const got = work.slice(cursor, cursor + (planned?.length ?? 0));
+      if (
+        planned === undefined ||
+        got.length !== planned.length ||
+        planned.some((i, k) => {
+          const want = args.ordered[i];
+          const g = got[k];
+          return want === undefined || g === undefined || testKeyOf(want) !== testKeyOf(g);
+        })
+      ) {
+        plan.offPlan = `the tests at the cursor are not planned call ${plan.next + 1}`;
+        planned = undefined;
+      }
+    }
+    const planCall = plan !== undefined && planned !== undefined ? plan.next : undefined;
+    const leave = (why: string) => {
+      if (plan !== undefined && plan.offPlan === undefined) plan.offPlan = why;
+    };
     if (!fits(head)) {
-      yield await single(head);
+      const step = await single(head);
+      if (planCall !== undefined && planned?.length === 1 && plan !== undefined) {
+        plan.next += 1;
+        yield { ...step, planCall };
+      } else {
+        leave(`${head.method} does not fit a call but was planned with others`);
+        yield step;
+      }
       cursor += 1;
       continue;
     }
     const methods: { ref: TestMethodRef; budgetMs: number }[] = [];
     // R516 (M2): each method's budget SOURCE beside the `budgetMs` it is sent, index for index.
     const sources: BudgetSource[] = [];
-    for (let i = cursor; i < work.length && methods.length < group.maxMethodsPerCall; i++) {
+    const limit = planned !== undefined ? planned.length : group.maxMethodsPerCall;
+    for (let i = cursor; i < work.length && methods.length < limit; i++) {
       const ref = work[i];
       if (ref === undefined || !fits(ref)) break;
       const b = args.budgetOf(ref);
       methods.push({ ref, budgetMs: b.ms });
       sources.push(b.source);
     }
+    const onPlan = planCall !== undefined && methods.length === planned?.length;
+    if (planCall !== undefined && !onPlan)
+      leave(`planned call ${planCall + 1} holds a method that does not fit a call`);
+    const tag = onPlan && planCall !== undefined ? { planCall } : {};
     // R516 (M2): the budget method `position` (1-based) was SENT, read from the call itself.
     const sentAt = (position: number) => {
       const m = methods[position - 1];
@@ -3903,6 +3983,7 @@ async function* coveringRuns(args: {
       ) {
         // R688: BC refused the whole chunk because discovery listed no methods for one pair. Run
         // the chunk one method at a time instead; the consumer confirms any single found-0.
+        leave("a call was refused whole for a found-0 (R688)");
         yield {
           ...provenance,
           ref: verdict.ref,
@@ -3919,6 +4000,7 @@ async function* coveringRuns(args: {
         cursor += methods.length;
         continue;
       }
+      // PR-606: the plan is left only if the walk goes on (R577); the cursor check above sees that.
       yield {
         ...provenance,
         ref: verdict.ref,
@@ -3931,6 +4013,7 @@ async function* coveringRuns(args: {
         groupPosition: position,
         chunkPrefix: methods.slice(0, position),
         callSettings,
+        ...tag,
       };
       // R577 (I4): the consumer pulls again after a timeout only when its kill did not reproduce;
       // the walk then goes on after it. Every other call-level ending ends the walk, as before.
@@ -3938,6 +4021,18 @@ async function* coveringRuns(args: {
       cursor += position;
       continue;
     }
+    // PR-606: a planned call that ran whole moves the plan on; a cap leaves it. A failure ends the walk, or (R577) the
+    // walk goes on mid-call, which the cursor check above sees.
+    if (onPlan && plan !== undefined) {
+      if (out.result.endedBy === "complete" && out.result.ranCount === methods.length)
+        plan.next += 1;
+      else if (out.result.endedBy !== "failure")
+        leave(
+          `planned call ${plan.next + 1} ended by ${out.result.endedBy} after ${out.result.ranCount} of ${methods.length}`,
+        );
+    }
+    const elapsed =
+      out.result.elapsedMs !== undefined ? { callElapsedMs: out.result.elapsedMs } : {};
     for (const [i, verdict] of out.result.verdicts.entries()) {
       yield {
         ...provenance,
@@ -3949,6 +4044,8 @@ async function* coveringRuns(args: {
         groupPosition: i + 1,
         chunkPrefix: methods.slice(0, i + 1),
         callSettings,
+        ...tag,
+        ...elapsed,
       };
     }
     // `complete` means every method of THIS call ran (the transport refuses a `complete` with
@@ -3958,6 +4055,246 @@ async function* coveringRuns(args: {
     // the same way: the consumer breaks at a failure, so the walk ends there, except (R577, I4)
     // after a kill that did not reproduce, when the walk goes on after the failed method.
     cursor += out.result.ranCount;
+  }
+}
+
+/** PR-606 (review M1): a warm replay ended in a way that aborts the session, as the same ending would in the walk. */
+export class ReplayAbortError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ReplayAbortError";
+  }
+}
+
+/** PR-606: one batch's reach-prune inputs (`pruneBatchOf`). */
+interface PruneBatch {
+  readonly settings: BcReachPruneSettings;
+  /** Test (`pruneTestKey`) -> its cold baseline lines; absent when the batch has no usable cold row for it. */
+  readonly cold: ReadonlyMap<string, LineEvidence>;
+  /** The deployed artifact's id (random per publish), so no other publish's replay can ever match a key. */
+  readonly buildHash: string;
+  readonly server: string;
+  readonly controlVersion: string;
+  /** Every eligible mutant's `<objectKey>:<bcReachLine>` in the batch: where two replays must agree (review S1). */
+  readonly reachLines: readonly string[];
+  /** This batch's replays, by key: the first replay (also recorded) and, with the double replay, the second. */
+  readonly first: Map<string, ReplayVerdict>;
+  readonly second: Map<string, ReplayVerdict>;
+}
+
+function shadowMutantOf(m: MutantManifestEntry, attribution: string | undefined): ShadowMutant {
+  return {
+    objectType: m.objectType,
+    objectId: m.codeunitId,
+    reachGrain: m.reachGrain,
+    reachLine: m.reachLine,
+    bcReachLine: m.bcReachLine,
+    attribution,
+    stranded: false, // a prune run refuses --resume, so no mutant arrives stranded from an earlier run
+  };
+}
+
+/**
+ * PR-606: the batch's prune inputs, read once, before any mutant call: the control version (1.0.0.34 for `elapsedMs`
+ * and the coverage call, refused by name below it), the cold lines, the eligible reach lines. Says the arming line.
+ */
+async function pruneBatchOf(a: {
+  readonly settings: BcReachPruneSettings;
+  readonly backend: ExecutionBackend;
+  readonly baseline: readonly { readonly ref: TestMethodRef; readonly verdict: TestVerdict }[];
+  readonly lineEvidence: ReadonlySet<TestMethodRef>;
+  readonly mutants: readonly MutantManifestEntry[];
+  readonly coverageAttribution: ReadonlyMap<string, string>;
+  readonly artifactId: string | undefined;
+  readonly server: string;
+  readonly batchIndex: number;
+}): Promise<PruneBatch> {
+  if (a.backend.controlVersion === undefined)
+    throw new BcReachPruneRefusedError(
+      "bc-reach-prune-control-too-old",
+      "this backend cannot read the LethAL Control version",
+    );
+  const controlVersion = await a.backend.controlVersion();
+  assertReplayControlVersion(controlVersion);
+  if (a.artifactId === undefined)
+    throw new Error("pruneBatchOf: the batch has no artifact id — caller-contract violation");
+  const cold = new Map<string, LineEvidence>();
+  for (const b of a.baseline) {
+    const cov = b.verdict.coverage;
+    if (!a.lineEvidence.has(b.ref) || b.verdict.outcome !== "pass" || cov === undefined) continue;
+    // PR-578: an absent field is a fenced row that hit no declared line, i.e. none of the artifact.
+    cold.set(pruneTestKey(b.ref), cov.lineEvidence ?? {});
+  }
+  const reachLines = new Set<string>();
+  for (const m of a.mutants) {
+    const line = m.bcReachLine;
+    if (line === null || line === undefined) continue;
+    if (ineligibleBecause(shadowMutantOf(m, a.coverageAttribution.get(m.mutantId))).length > 0)
+      continue;
+    reachLines.add(`${objectKeyOf(m.objectType, m.codeunitId, "bc reach prune")}:${line}`);
+  }
+  const s = a.settings;
+  console.warn(
+    `[lethal] bc-reach-prune ${s.mode}${s.doubleReplay ? " (double replay)" : ""}: batch ${a.batchIndex + 1} runs every mutant in planned calls (ceiling ${PRUNE_PLAN.requestCeilingMs} ms, grace ${PRUNE_PLAN.stopGraceMs} ms, P ${PRUNE_PLAN.plannedCapMs} ms)${s.mode === "shadow" ? "; each eligible mutant's sequence is replayed unmutated first and its E0/SUFFIX decision recorded; NOTHING is dropped" : "; no replay, no decision"} (PR-606, control ${controlVersion})`,
+  );
+  return {
+    settings: s,
+    cold,
+    buildHash: a.artifactId,
+    server: a.server,
+    controlVersion,
+    reachLines: [...reachLines].sort(),
+    first: new Map(),
+    second: new Map(),
+  };
+}
+
+/**
+ * PR-606 (review B1): the warm replay as a `ReplayBackend` whose calls go through the walk's own fenced path
+ * (`runFencedMany`: assertSafe, lost-ack reconcile, op-seq resync, one retry) and whose non-verdict endings go through
+ * `classifyNonVerdictStep`, which quarantines and latches a stranded or unresolved one exactly as for a covering call:
+ * the session then stops (`assertSafe` throws), never "no evidence" with a replay still running. A retried call gives
+ * no evidence (spec S7).
+ */
+function fencedReplayBackend(a: {
+  readonly backend: ExecutionBackend;
+  readonly safety: SessionSafety;
+  readonly leaseSession: LeaseSession | undefined;
+  readonly emit: RunEmitter;
+  readonly resyncOpSeq: (() => Promise<void>) | undefined;
+  readonly m: MutantManifestEntry;
+  readonly controlVersion: string;
+  readonly quarantineStore: QuarantineStore | undefined;
+  readonly resourceKey: string | undefined;
+  readonly nowIso: () => string;
+  readonly stopHungSessions: boolean | undefined;
+  readonly stop: () => boolean;
+}): ReplayBackend {
+  return {
+    activate: (id) => activateOnce(a.backend, a.safety, id),
+    controlVersion: async () => a.controlVersion,
+    batchWorkDate: () => a.backend.batchWorkDate?.(),
+    replayCall: async (opts) => {
+      if (a.stop()) return { kind: "call", why: "the clock or a signal stopped the run" };
+      const chunk: RunManyOpts = { ...opts, confirmation: true, replayCoverage: true };
+      const out = await runFencedMany(
+        a.backend,
+        a.safety,
+        chunk,
+        a.leaseSession,
+        a.emit,
+        a.resyncOpSeq,
+        a.m.mutantId,
+      );
+      if (out.result.kind === "call") {
+        const { verdict, cause, abortSession, methodIndex } = out.result;
+        const j = Math.min(Math.max(methodIndex, 1), opts.methods.length);
+        const decided = await classifyNonVerdictStep(
+          {
+            lostAck: out.lostAck,
+            retried: out.retried,
+            ...(out.retryAfter !== undefined ? { retryAfter: out.retryAfter } : {}),
+            ...(out.original !== undefined ? { original: out.original } : {}),
+            ref: verdict.ref,
+            verdict,
+            testBudgetMs: opts.methods[j - 1]?.budgetMs ?? 0,
+            testBudgetSource: { kind: "baseline", durationMs: 0 }, // not read by classifyNonVerdictStep
+            groupBudgetMs: opts.requestCeilingMs + opts.stopGraceMs,
+            opKind: "many",
+            ...(cause !== undefined ? { cause } : {}),
+            ...(abortSession !== undefined ? { abortSession } : {}),
+            groupPosition: j,
+            chunkPrefix: opts.methods.slice(0, j),
+            callSettings: {
+              requestCeilingMs: opts.requestCeilingMs,
+              stopGraceMs: opts.stopGraceMs,
+            },
+          },
+          {
+            m: a.m,
+            leaseSession: a.leaseSession,
+            safety: a.safety,
+            quarantineStore: a.quarantineStore,
+            resourceKey: a.resourceKey,
+            nowIso: a.nowIso,
+            what: `the reach prune's warm replay for ${a.m.mutantId}`,
+            ...(a.stopHungSessions !== undefined ? { stopHungSessions: a.stopHungSessions } : {}),
+          },
+        );
+        a.safety.assertSafe(`the warm replay for ${a.m.mutantId}`);
+        // Review M1: an ending that aborts the session in the walk (an identity disagreement, a missing route) aborts
+        // it here too, never "no evidence".
+        if (abortSession !== undefined || decided?.transportError === true)
+          throw new ReplayAbortError(
+            `the reach prune's warm replay for ${a.m.mutantId} ended the session: ${abortSession ?? decided?.failureNote ?? verdict.failureMessage ?? "transport error"}`,
+          );
+        return replayAnswerOf(out.result);
+      }
+      if (out.retried)
+        return { kind: "call", why: `answer lost and retried (${out.retryAfter ?? "?"}): S7` };
+      return replayAnswerOf(out.result);
+    },
+  };
+}
+
+/**
+ * PR-606: the warm replay of one mutant's planned sequence: once, or twice with the double replay. Each replay is
+ * fresh: the store is never read (review S2), only written (the first replay), and each key replays once per batch.
+ * Any throw that does not leave the session unsafe becomes "no evidence" (review S5), so a replay never moves a
+ * verdict; an unsafe session rethrows, as the walk's own calls would.
+ */
+async function pruneReplay(a: {
+  readonly prune: PruneBatch;
+  readonly fenced: ReplayBackend;
+  readonly safety: SessionSafety;
+  readonly store: ResultsStore;
+  readonly runId: number;
+  readonly refs: readonly TestMethodRef[];
+  readonly methods: readonly {
+    readonly key: string;
+    readonly baselineMs: number;
+    readonly budgetMs: number;
+  }[];
+}): Promise<{ readonly warm: WarmOutcome; readonly key: string | undefined; readonly ms: number }> {
+  const started = monoNow();
+  const run = async (cache: Map<string, ReplayVerdict>, record: boolean) =>
+    replaySequence({
+      backend: a.fenced,
+      store: {
+        recordWarmReplay: (r) => {
+          if (record) a.store.recordWarmReplay(r);
+        },
+        findWarmReplay: () => undefined,
+      },
+      cache,
+      runId: a.runId,
+      refs: a.refs,
+      methods: a.methods,
+      settings: PRUNE_PLAN,
+      buildHash: a.prune.buildHash,
+      server: a.prune.server,
+    });
+  try {
+    const first = await run(a.prune.first, true);
+    if (!a.prune.settings.doubleReplay)
+      return {
+        warm: { kind: "one", verdict: first.verdict },
+        key: first.key,
+        ms: monoNow() - started,
+      };
+    const second = await run(a.prune.second, false);
+    return {
+      warm: { kind: "two", first: first.verdict, second: second.verdict },
+      key: first.key,
+      ms: monoNow() - started,
+    };
+  } catch (err) {
+    if (a.safety.isUnsafe || err instanceof ReplayAbortError) throw err;
+    return {
+      warm: { kind: "none", why: `the replay failed: ${messageOf(err)}` },
+      key: undefined,
+      ms: monoNow() - started,
+    };
   }
 }
 
@@ -5948,6 +6285,8 @@ interface BatchScope {
   readonly stopHungSessions?: boolean;
   /** PR-472: `--no-kill-ledger` for this session; see `SessionConfig.killLedger`. */
   readonly killLedgerOff?: boolean;
+  /** PR-606: see `SessionConfig.bcReachPrune`. */
+  readonly bcReachPrune?: BcReachPruneSettings;
   readonly sessionReuse: { warned: boolean; stopWarned?: boolean; wordingWarned?: boolean };
   readonly groupRuns: GroupRunSettings | undefined;
   readonly minMutantBudgetMs: number;
@@ -7883,7 +8222,22 @@ async function scoreBatch(scope: BatchScope, input: ScoreBatchInput): Promise<Sc
     reused !== undefined ? { runId: reused.runId, batchIndex: reused.batchIndex } : undefined;
   // PR-552 (R1278): one warm-replay cache per batch (one deployed build), shared by every lane of it.
   const warmReplayCache = new WarmReplayCache<WarmDecision>(emit);
+  const prune =
+    scope.bcReachPrune === undefined
+      ? undefined
+      : await pruneBatchOf({
+          settings: scope.bcReachPrune,
+          backend,
+          baseline,
+          lineEvidence,
+          mutants: toExecute,
+          coverageAttribution,
+          artifactId: input.artifactId,
+          server: resourceKey ?? "unknown",
+          batchIndex: batchIdx,
+        });
   const mutantLoopArgs = {
+    ...(prune !== undefined ? { prune } : {}),
     safety,
     warmReplayCache,
     ...(leaseSession !== undefined ? { leaseSession } : {}),
@@ -8661,6 +9015,9 @@ async function runSessionBody(
   const runStartWallMs = Date.now();
   let clockSuspends = 0;
   const onChurn: { stop?: (s: DaemonChurnStop) => void } = {};
+  // PR-621 (R1299): the baseline time so far, and the budget `rescaleTimeBudget` resets (set once the budget exists).
+  let baselineMsSoFar = 0;
+  const onBaselineLeft: { rescale?: (baselineSeconds: number) => void } = {};
   // R1227: the `seq` of the last `mutant-scored` event, where a degraded window starts in the stream.
   let lastScoredSeq = 0;
   const emit: RunEmitter = createEmitter([
@@ -8696,6 +9053,12 @@ async function runSessionBody(
     (e) => {
       const s = churn.see(e);
       if (s !== undefined) onChurn.stop?.(s);
+    },
+    (e) => {
+      if (cfg.rescaleTimeBudget === undefined || e.type !== "phase-left" || e.phase !== "baseline")
+        return;
+      baselineMsSoFar += e.elapsedMs;
+      onBaselineLeft.rescale?.(baselineMsSoFar / 1000);
     },
     // PR-252: a suspend is seen at the next event (ponytail: no timer; events are frequent in a run).
     () => {
@@ -9266,6 +9629,15 @@ async function runSessionBody(
   // LEASE refuses a prior that recorded others or none. Not readable leaves it undefined, recorded NULL, and such a
   // resume refuses that too (unknown is not equal).
   const sessionBuild = isBcServer(caps.kind) ? await readSessionBuild(cfg.backend) : {};
+  // PR-606 (review M3): the prune's control check before the baseline, not after it (pruneBatchOf checks again).
+  if (cfg.bcReachPrune !== undefined) {
+    if (sessionBuild.controlVersion === undefined)
+      throw new BcReachPruneRefusedError(
+        "bc-reach-prune-control-too-old",
+        `the LethAL Control version could not be read (${sessionBuild.why ?? "not a BC server"})`,
+      );
+    assertReplayControlVersion(sessionBuild.controlVersion);
+  }
   // Review S3: said NOW, not hours later at --resume: a leased session whose build is unknown cannot be resumed.
   if (cfg.lease !== undefined && sessionBuild.why !== undefined) {
     emit({
@@ -9611,6 +9983,13 @@ async function runSessionBody(
         }
       : undefined,
   );
+  // PR-606 (review S3): a run measured in the prune's planned calls never carries into a run without them (a prune run
+  // refuses any resume itself, in the CLI).
+  if (resolvedResume !== undefined && cfg.store.hasPruneShadow(resolvedResume.runId))
+    throw new BcReachPruneRefusedError(
+      "bc-reach-prune-resume",
+      `run ${resolvedResume.runId} ran under LETHAL_BC_REACH_PRUNE (planned calls), so its verdicts are not carried into this run; drop the resume flag`,
+    );
 
   const runId = cfg.store.createRun({
     ...(resumeInputs !== undefined ? { resumeInputs } : {}), // R886
@@ -9671,6 +10050,16 @@ async function runSessionBody(
       (isBcServer(caps.kind) ? undefined : readAppVersionBestEffort(sourceSnapshot)) ??
       "0.0.0.0",
   });
+  // PR-606 (delta review 1): the run's own marker, written before any mutant and never caught, so the resume refusal
+  // and history's lending filter (hasPruneShadow) hold even when every per-mutant record fails (M2 makes those warnings).
+  if (cfg.bcReachPrune !== undefined)
+    cfg.store.recordPruneShadow({
+      runId,
+      mutantId: "",
+      siteKey: PRUNE_RUN_MARKER,
+      mode: "run",
+      payload: { mode: cfg.bcReachPrune.mode, doubleReplay: cfg.bcReachPrune.doubleReplay },
+    });
   // stream-started: the header event, carrying the run's own id. Emitted HERE, immediately after
   // `createRun()`, because this is the only point in the function with both `runId` and
   // `STREAM_SCHEMA_VERSION` in scope — `runId` does not exist before this line.
@@ -9717,6 +10106,12 @@ async function runSessionBody(
       },
     ),
   );
+  onBaselineLeft.rescale = (baselineSeconds) => {
+    // Review m1: a budget already spent (cut inside this baseline, or out by its end) is not rescaled, so the report,
+    // the note and the warning name the limit that cut it, and the hook's own record (the recheck's formula) agrees.
+    if (cfg.rescaleTimeBudget === undefined || timeBudget.exhausted) return;
+    timeBudget.seconds = cfg.rescaleTimeBudget(baselineSeconds);
+  };
   onChurn.stop = (s) => {
     emit({
       type: "warning",
@@ -10530,6 +10925,7 @@ async function runSessionBody(
       stopHungSessions: cfg.stopHungSessions === true,
       // PR-479: the ledger (R197) and R1174's re-walk are off on bcdev-client: every mutant runs every codeunit.
       killLedgerOff: cfg.killLedger === false || isBcdevClient(caps.kind),
+      ...(cfg.bcReachPrune !== undefined ? { bcReachPrune: cfg.bcReachPrune } : {}),
       // R766 (b): under lanes the baseline runs on lane 0 (its N = 1 baseline), the rest on the owner.
       backend: lane0 !== undefined ? splitBackend(cfg.backend, lane0) : cfg.backend,
       ...(v3Lanes !== undefined
@@ -11486,8 +11882,9 @@ async function runSessionBody(
             .join("; ");
           emit({
             type: "warning",
-            code: "resume-baseline-drift",
-            message: `[lethal] resume-baseline-drift: batch ${batchIdx}: ${tests.length} baseline test(s) graded differently from an earlier run whose verdicts this report carries (${shown}${tests.length > 5 ? "; ..." : ""}): ${mutants.length} mutant(s) may rest on the other grade${coverageUnknown.length > 0 ? `, and ${coverageUnknown.length} red test(s) have no stored green coverage, so their mutants are not listed` : ""}. See resumeBaselineDrift (R1298).`,
+            // PR-599: the owner's name for the warning (q-20261202T095044-19884db2); the caveat keeps its own code.
+            code: "resume-baseline-grade-changed",
+            message: `[lethal] resume-baseline-grade-changed: batch ${batchIdx}: ${tests.length} baseline test(s) graded differently from an earlier run whose verdicts this report carries (${shown}${tests.length > 5 ? "; ..." : ""}): ${mutants.length} mutant(s) may rest on the other grade${coverageUnknown.length > 0 ? `, and ${coverageUnknown.length} red test(s) have no stored green coverage, so their mutants are not listed` : ""}. See resumeBaselineDrift (R1298).`,
           });
         };
         if (greenTests.length === 0) {
@@ -15751,6 +16148,11 @@ interface RunMutantsArgs {
   /** R766 (b): the owner already prefetched the whole batch once, so this call does not. */
   readonly skipPrefetch?: boolean;
   /**
+   * PR-599 (R1300): each mutant's share of the prefetch requests that served it (`chargePrefetch`). The parallel queue
+   * passes its own, filled by the lanes' unit prefetches; absent, this call keeps one for its own window prefetches.
+   */
+  readonly prefetchShareMs?: Map<string, number>;
+  /**
    * PR-552 (R1278): the BATCH's warm-replay cache (one per deployed build, shared by its lanes). Absent: every warm
    * confirmation replays live, as before.
    */
@@ -15831,6 +16233,8 @@ interface RunMutantsArgs {
   readonly baselineReach?: BaselineReach;
   /** PR-298: stages each mutant's raw-reach trace row; absent: nothing is traced. */
   readonly reachTrace?: ReachTrace;
+  /** PR-606: the reach prune's batch inputs, when `LETHAL_BC_REACH_PRUNE` is plan or shadow. */
+  readonly prune?: PruneBatch;
 }
 
 /**
@@ -15846,6 +16250,10 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
   // raises a fast tier's budgets. It only ever raises a budget (`budgetOf` takes the max with the
   // baseline's duration); every kill is still judged against the budget its run was SENT.
   const measuredToday = new Map<string, { readonly ms: number; readonly byMutant: string }>();
+  // PR-599 (R1300): the prefetch share each mutant carries into its `costMs`, timed on the session's clock (monotonic;
+  // the `clockMs` seam in tests).
+  const prefetchShare = args.prefetchShareMs ?? new Map<string, number>();
+  const costNow = args.timeBudget?.now ?? monoNow;
   const bcCapMs = isBcServer(args.backend.capabilities().kind)
     ? bcBudgetCapMs(STOP_GRACE_MS)
     : undefined;
@@ -15941,9 +16349,16 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
   // PR-327 (c), R1174: a survivor whose ledger order crossed test codeunits is walked once more, in the
   // no-ledger order, by yielding the same mutant a second time. `ask` is set by the walk's end, `cur` is
   // live for the second yield only. The second walk's rows replace the first's: it is scored alone.
+  // PR-599 (review 3): `prior` carries the first walk's call costs into the re-walk's `costMs` (its `durationMs` stays
+  // the re-walk's only, as before).
+  type RewalkPrior = { covering: number; warmReplay: number; reproduce: number; confirm: number };
   const rw: {
-    ask?: { readonly id: string; readonly order: TestMethodRef[] } | undefined;
-    cur?: { readonly id: string; readonly order: TestMethodRef[] } | undefined;
+    ask?:
+      | { readonly id: string; readonly order: TestMethodRef[]; readonly prior?: RewalkPrior }
+      | undefined;
+    cur?:
+      | { readonly id: string; readonly order: TestMethodRef[]; readonly prior?: RewalkPrior }
+      | undefined;
   } = {};
   const mutantEntries = function* () {
     for (const e of args.mutants.entries()) {
@@ -15967,13 +16382,16 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
     if (win !== undefined && prefetch !== undefined && rw.cur === undefined) {
       const clock = args.timeBudget;
       const prefetchT0 = performance.now();
-      await prefetch.call(args.backend, prefetchPlans({ ...args, mutants: win }), {
+      const winPlans = prefetchPlans({ ...args, mutants: win });
+      const shareT0 = costNow();
+      await prefetch.call(args.backend, winPlans, {
         // R955: no clamp for a session with no `--time-budget` (its clock is only a signal latch).
         ...(clock !== undefined && Number.isFinite(clock.seconds)
           ? { remainingMs: () => clock.remainingMs() }
           : {}),
         ...(firstWindow ? { batchPlans: prefetchPlans(args) } : {}),
       });
+      chargePrefetch(prefetchShare, winPlans, costNow() - shareT0); // PR-599
       firstWindow = false;
       if (timings !== undefined) {
         timings.window += 1;
@@ -16150,6 +16568,31 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
     // this used to be written to alongside, which nothing ever read.
     let permissionRefusedTest: string | undefined;
     let spent = 0;
+    // PR-599 (R1300): the calls `spent` leaves out, timed where they are made (monotonic: a suspend is outside).
+    const extraMs = { warmReplay: 0, reproduce: 0, confirm: 0 };
+    const timedAs = async <T>(role: keyof typeof extraMs, run: () => Promise<T>): Promise<T> => {
+      const t0 = costNow();
+      try {
+        return await run();
+      } finally {
+        extraMs[role] += costNow() - t0;
+      }
+    };
+    // PR-599: this mutant's `costMs`, the first walk's added on a re-walk (review 3). Review 1: a mutant that got a
+    // prefetch share was answered from that prefetch (al-runner-v3), so its covering rows' time is already inside
+    // `prefetch`: `covering` is 0 there, never counted twice. (A mutant served partly from a prefetch and partly live
+    // loses its live part from `covering`; named, rare.) `durationMs` is unchanged.
+    const costOf = (coveringMs: number): MutantCostMs => {
+      const prefetch = Math.round(prefetchShare.get(m.mutantId) ?? 0);
+      const prior = rw.cur?.id === m.mutantId ? rw.cur.prior : undefined;
+      return {
+        covering: (prefetch > 0 ? 0 : coveringMs) + (prior?.covering ?? 0),
+        warmReplay: Math.round(extraMs.warmReplay + (prior?.warmReplay ?? 0)),
+        reproduce: Math.round(extraMs.reproduce + (prior?.reproduce ?? 0)),
+        confirm: Math.round(extraMs.confirm + (prior?.confirm ?? 0)),
+        prefetch,
+      };
+    };
     const chargedWalls = new Set<string>(); // R963: the calls whose wall is already charged (rows with no own time)
     // Whether any instrumented guard fired during this mutant's runs — see
     // `MutantOutcome.guardObserved`. Left undefined on a backend that never attests.
@@ -16198,6 +16641,52 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
       m.mutantId,
       ordered.map((ref) => ({ ref, budgetMs: budgetOf(ref).ms })),
     );
+    // PR-606: the planned calls for the FULL ordered S (frozen baseline durations), then, in shadow, the warm replay of
+    // that sequence, unmutated, before the mutant's first covering call. The walk follows the plan until it leaves it.
+    let plan: PlanState | undefined;
+    let pruneMethods: { key: string; baselineMs: number; budgetMs: number }[] = [];
+    let pruneWarm: { warm: WarmOutcome; key: string | undefined; ms: number } | undefined;
+    const pruneSteps: WalkStep[] = [];
+    if (args.prune !== undefined) {
+      pruneMethods = ordered.map((ref) => ({
+        key: pruneTestKey(ref),
+        baselineMs: args.baselineDuration.get(testKeyOf(ref)) ?? args.fallbackTimeoutMs,
+        budgetMs: budgetOf(ref).ms,
+      }));
+      plan = { calls: planCalls(pruneMethods, PRUNE_PLAN), next: 0, offPlan: undefined };
+      const shadowM = shadowMutantOf(m, args.coverageAttribution.get(m.mutantId));
+      if (
+        args.prune.settings.mode === "shadow" &&
+        ineligibleBecause(shadowM).length === 0 &&
+        m.bcReachLine !== null &&
+        m.bcReachLine !== undefined
+      ) {
+        pruneWarm = await pruneReplay({
+          prune: args.prune,
+          fenced: fencedReplayBackend({
+            backend: args.backend,
+            safety: args.safety,
+            leaseSession,
+            emit: args.emit,
+            resyncOpSeq,
+            m,
+            controlVersion: args.prune.controlVersion,
+            quarantineStore: args.quarantineStore,
+            resourceKey: args.resourceKey,
+            nowIso: args.nowIso,
+            stopHungSessions: args.stopHungSessions,
+            stop: () => budgetCutsWalk(args.timeBudget),
+          }),
+          safety: args.safety,
+          store: args.store,
+          runId: args.runId,
+          refs: ordered,
+          methods: pruneMethods,
+        });
+        // The replay ran with no mutant active: activate this one again before its first covering call.
+        await activateOnce(args.backend, args.safety, m.mutantId);
+      }
+    }
     // R198: every method a call REPORTED as run with a mapped pass/fail result. A survivor stands
     // only if this equals the covering set (checked after the loop): a chunking bug that skipped a
     // test must not manufacture a survivor. On the sequential path it is trivially complete.
@@ -16301,6 +16790,7 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
       group: args.groupRuns,
       mutantId: m.mutantId,
       skip,
+      ...(plan !== undefined ? { plan } : {}),
       beforeRun: async () => {
         if (!needsReactivate) return;
         needsReactivate = false;
@@ -16377,6 +16867,16 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
             attempted.add(testKeyOf(ref));
             ranRefs.push(ref);
           }
+          if (plan !== undefined)
+            pruneSteps.push({
+              test: pruneTestKey(ref),
+              planCall: step.planCall,
+              sessionId: v.sessionId,
+              retried,
+              ownMs: v.measuredDurationMs,
+              callElapsedMs: step.callElapsedMs,
+              reachedActive: v.reachedActive,
+            });
           if (
             v.outcome === "pass" &&
             v.readerNote !== undefined &&
@@ -16432,15 +16932,17 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
         }
         const reproduce = async (): Promise<ReproDecision | undefined> => {
           if (args.backend.killsMustReproduce !== true) return undefined;
-          const r = await reproduceKill({
-            args,
-            m,
-            step,
-            leaseSession,
-            resyncOpSeq,
-            testResultBuffer,
-            ...(aloneKill ? { alone: true as const } : {}),
-          });
+          const r = await timedAs("reproduce", () =>
+            reproduceKill({
+              args,
+              m,
+              step,
+              leaseSession,
+              resyncOpSeq,
+              testResultBuffer,
+              ...(aloneKill ? { alone: true as const } : {}),
+            }),
+          );
           stepDeactivated = false; // reproduceKill re-activates the mutant first
           return r;
         };
@@ -16518,14 +17020,16 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
             isRunMutantFoundNone(v.failureMessage)
           ) {
             stepDeactivated = true;
-            const d = await confirmFoundNone({
-              args,
-              m,
-              step,
-              leaseSession,
-              resyncOpSeq,
-              testResultBuffer,
-            });
+            const d = await timedAs("confirm", () =>
+              confirmFoundNone({
+                args,
+                m,
+                step,
+                leaseSession,
+                resyncOpSeq,
+                testResultBuffer,
+              }),
+            );
             if (d.kind === "confirmed") {
               skip.add(ref.codeunitId);
               discoveryFailed.push(ref);
@@ -16609,15 +17113,17 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
         if (v.outcome === "timeout") {
           if (step.groupPosition > 1) {
             stepDeactivated = true;
-            const warm = await confirmWarm({
-              args,
-              m,
-              step,
-              leaseSession,
-              resyncOpSeq,
-              testResultBuffer,
-              ...(args.warmReplayCache !== undefined ? { cache: args.warmReplayCache } : {}),
-            });
+            const warm = await timedAs("warmReplay", () =>
+              confirmWarm({
+                args,
+                m,
+                step,
+                leaseSession,
+                resyncOpSeq,
+                testResultBuffer,
+                ...(args.warmReplayCache !== undefined ? { cache: args.warmReplayCache } : {}),
+              }),
+            );
             if (warm.kind === "confirmed") {
               // PR-43: always reproduced here; the warm replay has no unmutated confirm of this
               // test's own time, so the v3-cpu-stop skip (cold site below) cannot apply.
@@ -16651,15 +17157,17 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
           // R206 §2.2: a kill at group position k > 1 was measured WARM. Confirm it by replaying
           // methods 1..k of the SAME call unmutated, in another fresh session.
           stepDeactivated = true;
-          const warm = await confirmWarm({
-            args,
-            m,
-            step,
-            leaseSession,
-            resyncOpSeq,
-            testResultBuffer,
-            ...(args.warmReplayCache !== undefined ? { cache: args.warmReplayCache } : {}),
-          });
+          const warm = await timedAs("warmReplay", () =>
+            confirmWarm({
+              args,
+              m,
+              step,
+              leaseSession,
+              resyncOpSeq,
+              testResultBuffer,
+              ...(args.warmReplayCache !== undefined ? { cache: args.warmReplayCache } : {}),
+            }),
+          );
           if (warm.kind === "confirmed") {
             const repro = await reproduce();
             if (repro?.kind === "error") {
@@ -16721,7 +17229,10 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
             args.backend.sendKillPair !== undefined
           ) {
             args.safety.assertSafe(`sendKillPair(${m.mutantId})`);
-            await args.backend.sendKillPair(m.mutantId, ref);
+            // PR-599 (review 2): the pair request runs the unmutated confirm and the reproduction at once; the reads
+            // after it are near 0 ms, so its wall is charged here, as the confirm's.
+            const sendKillPair = args.backend.sendKillPair.bind(args.backend);
+            await timedAs("confirm", () => sendKillPair(m.mutantId, ref));
           }
           if (aloneKill) {
             // PR-55: one event per alone confirm, so a measured diff can attribute a moved verdict.
@@ -16732,29 +17243,32 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
             });
           }
           stepDeactivated = true;
-          await activateOnce(args.backend, args.safety, null);
           // Layer 5C-B2: `runFenced` here too — the confirm rerun earns the same single fresh
           // attempt after a proven-complete lost ack, so an intermittent unreadable answer during
           // confirmation costs a kill verdict no more than it costs a covering run's.
+          // PR-599: timed with its activation, as the cold confirm's cost (R516).
           const {
             verdict: confirmRaw,
             lostAck: confirmLostAck,
             retried: confirmRetried,
             retryAfter: confirmRetryAfter,
             original: confirmOriginal,
-          } = await runFenced(
-            args.backend,
-            args.safety,
-            ref,
-            {
-              coverage: "none",
-              timeoutMs: confirmMs,
-              ...(aloneKill ? { alone: true as const } : {}),
-            },
-            leaseSession,
-            args.emit,
-            resyncOpSeq,
-          );
+          } = await timedAs("confirm", async () => {
+            await activateOnce(args.backend, args.safety, null);
+            return runFenced(
+              args.backend,
+              args.safety,
+              ref,
+              {
+                coverage: "none",
+                timeoutMs: confirmMs,
+                ...(aloneKill ? { alone: true as const } : {}),
+              },
+              leaseSession,
+              args.emit,
+              resyncOpSeq,
+            );
+          });
           // R658 (D6): our stop's `op-stopped` and `stopped-after-completion` on the confirm are the
           // timeout they are, so they reach `confirm-stopped` below, never a lease branch.
           const confirm = ownStopAsTimeout(confirmRaw);
@@ -17272,8 +17786,58 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
       // only; the unit timing spans both walks.
       const noLedger = orderCoveringTests(covering, m, newKillLedger(), args.memberCountsByTest);
       if (ledgerCrossedCodeunits(ordered, noLedger)) {
-        rw.ask = { id: m.mutantId, order: noLedger };
+        // PR-599 (review 3): the first walk's calls, carried into the re-walk's `costMs`.
+        rw.ask = {
+          id: m.mutantId,
+          order: noLedger,
+          prior: {
+            covering: spent,
+            warmReplay: extraMs.warmReplay,
+            reproduce: extraMs.reproduce,
+            confirm: extraMs.confirm,
+          },
+        };
         continue;
+      }
+    }
+    // PR-606: the prune's record of this mutant's FINAL walk (a R1174 re-walk replaced the first above). Nothing here
+    // touches the verdict, and a failed write (review M2) is said, never thrown: the mutant is still recorded below.
+    if (args.prune !== undefined && plan !== undefined) {
+      const prune = args.prune;
+      try {
+        args.store.recordPruneShadow({
+          runId: args.runId,
+          mutantId: m.mutantId,
+          siteKey: [
+            m.file.replaceAll("\\", "/"),
+            m.startLine,
+            m.operatorName,
+            m.startIndex,
+            m.endIndex,
+          ].join("|"),
+          mode: prune.settings.mode,
+          payload: pruneRowOf({
+            mode: prune.settings.mode,
+            mutant: shadowMutantOf(m, args.coverageAttribution.get(m.mutantId)),
+            cold: (t) => prune.cold.get(t),
+            reachLines: prune.reachLines,
+            walk: rw.cur !== undefined ? 1 : 0,
+            verdict,
+            cause,
+            killer: killingTestRef !== undefined ? pruneTestKey(killingTestRef) : undefined,
+            doubleReplay: prune.settings.doubleReplay,
+            methods: pruneMethods,
+            plan,
+            steps: pruneSteps,
+            replay: pruneWarm,
+          }),
+        });
+      } catch (err) {
+        args.emit({
+          type: "warning",
+          code: "bc-reach-prune-record-failed",
+          message: `[lethal] bc-reach-prune-record-failed: ${m.mutantId}'s prune record was not written (${messageOf(err)}); its verdict is recorded as usual, and the P1-warm scorer will not see it (PR-606)`,
+        });
       }
     }
     if (rw.cur !== undefined && (verdict === "killed" || verdict === "timeout-killed")) {
@@ -17438,6 +18002,8 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
         killingTestRef,
         reproduction,
         stopEvidence,
+        undefined, // acrossRestart: a carried survivor's only
+        costOf(spent),
       );
       // PR-538 (R1273): after the row it marks, so the fold attaches the mark to a row that exists.
       if (aloneRechecked.length > 0) {
@@ -17622,6 +18188,22 @@ function prefetchPlans(
 }
 
 /**
+ * PR-599 (R1300): one prefetch request's wall, shared over the mutants it served by their test-call count (a mutant
+ * with 10 covering tests carries twice the share of one with 5), into `share`. A request that served none charges
+ * nobody.
+ */
+export function chargePrefetch(
+  share: Map<string, number>,
+  plans: readonly { readonly mutantId: string; readonly refs: readonly unknown[] }[],
+  wallMs: number,
+): void {
+  const calls = plans.reduce((n, p) => n + p.refs.length, 0);
+  if (calls === 0) return;
+  for (const p of plans)
+    share.set(p.mutantId, (share.get(p.mutantId) ?? 0) + (wallMs * p.refs.length) / calls);
+}
+
+/**
  * R766 (b): the batch's mutants on N lanes (`--workers N`, al-runner v3 only). The owner prefetches the
  * whole batch once, with the N = 1 grouping; then a pull queue hands out procedure scopes (see
  * `parallel-queue.ts`), each scope's mutants in manifest order on one lane, through the ordinary loop
@@ -17668,6 +18250,9 @@ async function runMutantsParallel(
   },
 ): Promise<void> {
   const { owner, lanes, onMutantFinished, ...rest } = args;
+  // PR-599 (R1300): one map for the call, filled by every lane's unit prefetch, read by each unit's covering loop.
+  const prefetchShareMs = new Map<string, number>();
+  const costNow = args.timeBudget?.now ?? monoNow;
   // PR-99: N > 1 splits the prefetch: no owner-wide window prefetch; each lane prefetches exactly the unit it
   // takes, on its own daemon, then scores it (the batch setup is the owner's, once, below).
   const { prepareBatch, barrierPassed, laneGateMeasured, watchLaneGate } = owner;
@@ -17740,10 +18325,13 @@ async function runMutantsParallel(
         : {}),
     };
     if (!split) {
-      await owner.prefetchMutants?.(prefetchPlans({ ...args, mutants: window }), {
+      const plans = prefetchPlans({ ...args, mutants: window });
+      const t0 = costNow();
+      await owner.prefetchMutants?.(plans, {
         ...prefetchOpts,
         ...(wi === 0 ? { batchPlans: prefetchPlans(args) } : {}),
       });
+      chargePrefetch(prefetchShareMs, plans, costNow() - t0); // PR-599 (review 6)
       // The prefetch itself can use up the budget: no lane runs a live mutant after that.
       if (spent()) break;
     }
@@ -17847,10 +18435,12 @@ async function runMutantsParallel(
                   return;
                 const per = batch.map((u) => prefetchPlans({ ...args, mutants: u }));
                 try {
+                  const t0 = costNow();
                   await backend.prefetchMutants(per.flat(), {
                     ...prefetchOpts,
                     unitSizes: per.map((p) => p.length),
                   });
+                  chargePrefetch(prefetchShareMs, per.flat(), costNow() - t0); // PR-599
                 } catch (err) {
                   commit.fail(batch[0]?.[0]?.mutantId, err);
                   throw err;
@@ -17876,13 +18466,23 @@ async function runMutantsParallel(
           // own daemon. A throw here is before the unit's first `begin`: blame the unit's first mutant
           // (`selfKept` false), not the lane's previous unit (`current()` would name that one).
           try {
-            await backend.prefetchMutants(prefetchPlans({ ...args, mutants: unit }), prefetchOpts);
+            const plans = prefetchPlans({ ...args, mutants: unit });
+            const t0 = costNow();
+            await backend.prefetchMutants(plans, prefetchOpts);
+            chargePrefetch(prefetchShareMs, plans, costNow() - t0); // PR-599
           } catch (err) {
             commit.fail(unit[0]?.mutantId, err);
             throw err;
           }
         }
-        await runMutantsOnBackend({ ...rest, backend, mutants: unit, sink, skipPrefetch: true });
+        await runMutantsOnBackend({
+          ...rest,
+          backend,
+          mutants: unit,
+          sink,
+          skipPrefetch: true,
+          prefetchShareMs,
+        });
       },
     });
     if (widest === undefined || ran.started > widest.started) widest = ran;
@@ -18821,6 +19421,8 @@ export function record(
   // restart, or of a run that carried so). Rides ONLY on `mutant-carried`; the fold derives the
   // `resumed-across-restart` caveat from it, never from a warning code.
   acrossRestart?: boolean,
+  // PR-599 (R1300): every call this mutant cost, by role (`MutantCostMs`). Passed by the covering loop only.
+  costMs?: MutantCostMs,
 ): number {
   const key = identityKeyOf(m);
   // PR-212 §2c (i): no remaining test covers this mutant, and a left-out company-writing test names its object,
@@ -18943,6 +19545,7 @@ export function record(
       verdict,
       batchIndex,
       durationMs,
+      ...(costMs !== undefined ? { costMs } : {}),
       ...(killingTest !== undefined ? { killingTest } : {}),
       ...(failureNote !== undefined ? { failureNote } : {}),
       ...(killingTestFailure !== undefined ? { killingTestFailure } : {}),

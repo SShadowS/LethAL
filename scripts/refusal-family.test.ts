@@ -5,14 +5,18 @@ import { join } from "node:path";
 import {
   BASE_ID,
   BC_UNAVAILABLE_TABLES,
+  CAPTIONS_LANGUAGES,
   CODEUNIT_FAILED,
+  CODE_KEYS,
   type Cell,
   type CellResult,
   DATES_FORMULAS,
+  DATE_KEYS,
   DOTNET_EXCEPTION,
   DOTNET_EXCEPTION_RSA,
   DOTNET_NO_OBJECT,
   EDGE_REFUSALS,
+  ENUMS_OPTIONS,
   ERRORS_TEMP,
   ERRORS_TEMP_2,
   EVENTS_BINDING,
@@ -23,6 +27,7 @@ import {
   FORMAT_REGION,
   type Family,
   GET_URL,
+  HASH_GUID_RECORDID,
   INTERFACES_COLLECTIONS,
   IO_STREAMS,
   IO_STREAMS_2,
@@ -52,6 +57,7 @@ import {
   VALUE_SEMANTICS,
   X2_REFUSALS,
   X3_REFUSALS,
+  XML_DOM,
   Y1_REFUSALS,
   Y2_COLLATION,
   Y2_XML,
@@ -1069,7 +1075,8 @@ describe("PR-74: the t9-refusals family", () => {
 describe("PR-93: the t10-refusals family", () => {
   const f = T10_REFUSALS;
   // each cell's refusal text as al-runner `current` gave it (the cell order is the codeunit order); the RunRequestPage cell
-  // inside a write transaction (R1078) gives no refusal on the plain runner: BC's own transaction error, so it has no text
+  // inside a write transaction (R1078) gives no refusal on the plain runner: BC's own transaction error, so it has no text.
+  // PR-618: the KeyRef pair, GetFilters and KeyIndex keep their value now (AL0192), and al-runner answers them: no text
   const TEXTS: (string | undefined)[] = [
     "CalcDate result outside 0001-9999 (error text not pinned)",
     "DotNet Newtonsoft.Json.JsonTextWriter.WriteEndArray raised the .NET exception Newtonsoft.Json.JsonWriterException: No token to close. Path ''.; the text AL would see is not pinned (ADR-014 section 7)",
@@ -1078,14 +1085,14 @@ describe("PR-93: the t10-refusals family", () => {
     "Evaluate of `<300` into Decimal (form not pinned by the corpus)",
     "FieldRef.EnumValueCount on a FieldRef that was never assigned: ",
     "FieldRef.Value on a FieldRef that was never assigned: ",
-    "KeyRef.FieldCount on a KeyRef that was never assigned",
-    "KeyRef.FieldIndex on a KeyRef that was never assigned",
+    undefined,
+    undefined,
     "Page.Run with RecordRef as the record",
     "Page.Run with an unassigned Variant as the record",
     "RecordRef.FindFirst on a RecordRef that is not open: ",
-    "RecordRef.GetFilters on a RecordRef that is not open: ",
+    undefined,
     "RecordRef.GetTable of Text 'Not a record'",
-    "RecordRef.KeyIndex on a RecordRef that is not open: ",
+    undefined,
     "Report.SaveAs#2 of id 0, which no report declares (error text not pinned)",
     "SetFilter: `GL00000000` is not a BigInteger",
     "SetFilter: `GU00000001` is not a BigInteger",
@@ -1108,12 +1115,18 @@ describe("PR-93: the t10-refusals family", () => {
     expect(new Set(names).size).toBe(names.length);
     const rrp = f.cells.filter((c) => c.method === "RunRequestPage");
     expect(rrp.map((c) => c.setup?.at(-1))).toEqual(["Commit();", "R.Insert();"]);
-    expect(TEXTS.indexOf(undefined)).toBe(
-      f.cells.findIndex((c) => c.state === "in write transaction"),
-    );
+    expect(TEXTS[f.cells.findIndex((c) => c.state === "in write transaction")]).toBeUndefined();
   });
 
-  test("a run that gives the measured texts makes 15 refusal classes, none of them known", () => {
+  // Red: put back any of the four dropped-result statements (alc AL0192) or ReadFrom of an OutStream (AL0133).
+  test("PR-618: every cell is legal AL: no dropped result, no OutStream given to ReadFrom", () => {
+    const calls = f.cells.map((c) => c.call);
+    for (const m of ["KR.FieldCount()", "KR.FieldIndex(1)", "RR.GetFilters()", "RR.KeyIndex(1)"])
+      expect(calls.filter((c) => c.includes(m) && !c.includes(":="))).toEqual([]);
+    expect(calls.filter((c) => c.includes("ReadFrom(OutS"))).toEqual([]);
+  });
+
+  test("a run that gives the measured texts makes the refusal classes, none of them known", () => {
     const rows = f.cells.flatMap((_, i) => {
       const t = TEXTS[i];
       return t === undefined
@@ -1128,11 +1141,14 @@ describe("PR-93: the t10-refusals family", () => {
           ];
     });
     const results = classify(f, rows);
-    expect(results.filter((r) => r.outcome === "refused")).toHaveLength(TEXTS.length - 1);
-    expect(results.filter((r) => r.outcome === "missing")).toHaveLength(1);
+    const answered = TEXTS.filter((t) => t === undefined).length;
+    expect(answered).toBe(5);
+    expect(results.filter((r) => r.outcome === "refused")).toHaveLength(TEXTS.length - answered);
+    expect(results.filter((r) => r.outcome === "missing")).toHaveLength(answered);
     const classes = refusalClasses(f, results);
     expect(classes.every((c) => !c.known)).toBe(true);
-    expect(classes).toHaveLength(15);
+    // 15 before PR-618; the KeyRef class went with its two cells
+    expect(classes).toHaveLength(14);
     expect(classes.find((c) => c.text === "SetFilter")?.cells).toHaveLength(7);
   });
 
@@ -2118,9 +2134,12 @@ describe("PR-417: BC answers measured on Linux BC", () => {
     );
     expect(culture.map((f) => f.name).sort()).toEqual(
       [
+        CAPTIONS_LANGUAGES,
+        CODE_KEYS,
         DATES_FORMULAS,
         FORMAT_EVALUATE,
         FORMAT_REGION,
+        HASH_GUID_RECORDID,
         IO_STREAMS,
         IO_STREAMS_2,
         JSON_TEXT,
@@ -3360,7 +3379,7 @@ describe("PR-524: the events-binding family", () => {
 
   // Red: insert the family before report-items, or drop it from FAMILIES.
   test("last of FAMILIES (place 35, BC-check number 36): its BC-check id", () => {
-    expect(Object.keys(FAMILIES).at(-8)).toBe("events-binding");
+    expect(Object.keys(FAMILIES).at(-14)).toBe("events-binding");
     expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(34);
     expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051036");
   });
@@ -3665,7 +3684,7 @@ describe("PR-524: the interfaces-collections family", () => {
 
   // Red: insert the family before events-binding, or drop it from FAMILIES.
   test("last of FAMILIES (place 36, BC-check number 37): its BC-check id", () => {
-    expect(Object.keys(FAMILIES).at(-7)).toBe("interfaces-collections");
+    expect(Object.keys(FAMILIES).at(-13)).toBe("interfaces-collections");
     expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(35);
     expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051037");
   });
@@ -3818,7 +3837,7 @@ describe("PR-526: the transactions family", () => {
 
   // Red: insert the family before interfaces-collections, or drop it from FAMILIES.
   test("last of FAMILIES (place 38, BC-check number 38): its BC-check id", () => {
-    expect(Object.keys(FAMILIES).at(-6)).toBe("transactions");
+    expect(Object.keys(FAMILIES).at(-12)).toBe("transactions");
     expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(36);
     expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051038");
   });
@@ -4396,7 +4415,7 @@ describe("PR-527: the record-ops family", () => {
 
   // Red: insert the family before transactions, or drop it from FAMILIES.
   test("place 38 of FAMILIES (BC-check number 39): its BC-check id", () => {
-    expect(Object.keys(FAMILIES).at(-5)).toBe("record-ops");
+    expect(Object.keys(FAMILIES).at(-11)).toBe("record-ops");
     expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(37);
     expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051039");
   });
@@ -4829,7 +4848,7 @@ describe("PR-529: the value-semantics family", () => {
 
   // Red: insert the family before record-ops, or drop it from FAMILIES.
   test("last of FAMILIES (place 39, BC-check number 40): its BC-check id", () => {
-    expect(Object.keys(FAMILIES).at(-4)).toBe("value-semantics");
+    expect(Object.keys(FAMILIES).at(-10)).toBe("value-semantics");
     expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(38);
     expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051040");
   });
@@ -5650,7 +5669,7 @@ describe("PR-530: the test-framework family", () => {
 
   // Red: insert the family before value-semantics, or drop it from FAMILIES.
   test("last of FAMILIES (place 40, BC-check number 41): its BC-check id", () => {
-    expect(Object.keys(FAMILIES).at(-3)).toBe("test-framework");
+    expect(Object.keys(FAMILIES).at(-9)).toBe("test-framework");
     expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(39);
     expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051041");
   });
@@ -6546,6 +6565,18 @@ describe("PR-531: pathCells", () => {
       "c6-refusals": [0, "4f53cda18c2b"],
       // PR-548: the three Codeunit.Run cells (Count.CountInRun, CountInRunTwo, CountInRunNone)
       "followups-1130": [3, "251e3c94506e"],
+      // PR-607: no path cell (the empty list's hash)
+      "xml-dom": [0, "4f53cda18c2b"],
+      // PR-609: no path cell (the empty list's hash)
+      "hash-guid-recordid": [0, "4f53cda18c2b"],
+      // PR-610: one path cell, Iso.SelectLatestVersionAfterIsolation (a SelectLatestVersion call)
+      "enums-options": [1, "b8b8f8790828"],
+      // PR-611: no path cell (the empty list's hash)
+      "captions-languages": [0, "4f53cda18c2b"],
+      // PR-612: no path cell (the empty list's hash)
+      "code-keys": [0, "4f53cda18c2b"],
+      // PR-616: no path cell (the empty list's hash)
+      "date-keys": [0, "4f53cda18c2b"],
     });
   });
 
@@ -7167,8 +7198,8 @@ describe("PR-548: the followups-1130 family", () => {
     );
 
   // Red: insert the family before c6-refusals, or drop it from FAMILIES.
-  test("last of FAMILIES (place 42, BC-check number 43): its BC-check id", () => {
-    expect(Object.keys(FAMILIES).at(-1)).toBe("followups-1130");
+  // PR-607: no longer last (xml-dom follows it); its place and id are unchanged
+  test("place 42 of FAMILIES (BC-check number 43): its BC-check id", () => {
     expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(41);
     expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051043");
   });
@@ -7511,5 +7542,511 @@ describe("PR-548: the followups-1130 family", () => {
     expect(readFileSync(join(import.meta.dir, "refusal-family.ts"), "utf8")).toContain(
       "CountApprox may legitimately differ from Count by design on BC",
     );
+  });
+});
+
+describe("PR-607: the xml-dom family", () => {
+  const f = XML_DOM;
+  // PR-608: 4 cells appended (123 -> 127), so the first 123 keep their ids
+  const CELLS = 127;
+  const name = (c: Cell): string => `${c.type}.${c.method}`;
+  const al = (): string => emitApp(f)["src/Cells.al"] ?? "";
+  const byGroup = (g: string): number => f.cells.filter((c) => c.type === g).length;
+
+  // Red: insert the family before followups-1130, or drop it from FAMILIES.
+  // PR-609: no longer last (hash-guid-recordid follows it); its place and id are unchanged
+  test("place 43 of FAMILIES (BC-check number 44): its BC-check id", () => {
+    expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(42);
+    expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051044");
+  });
+
+  // Red: drop a cell, reuse a type/method pair, or move the helper off the id right after the last cell.
+  test("127 cells with distinct names in 8 groups, 1 helper right after them, 1 table and 5 XmlPorts", () => {
+    expect(new Set(f.cells.map(name)).size).toBe(CELLS);
+    check523Ids(f, CELLS, 1);
+    expect(al()).toContain(`codeunit ${BASE_ID + 1 + CELLS} "XD Helper"`);
+    expect([...al().matchAll(/^table (\d+) /gm)].map((m) => m[1])).toEqual(["51000"]);
+    expect([...al().matchAll(/^xmlport (\d+) /gm)].map((m) => m[1]).sort()).toEqual([
+      "51000",
+      "51001",
+      "51002",
+      "51003",
+      "51004",
+    ]);
+    expect({
+      Dom: byGroup("Dom"),
+      Decl: byGroup("Decl"),
+      Read: byGroup("Read"),
+      Opts: byGroup("Opts"),
+      Escape: byGroup("Escape"),
+      XPath: byGroup("XPath"),
+      Ns: byGroup("Ns"),
+      Port: byGroup("Port"),
+    }).toEqual({ Dom: 31, Decl: 7, Read: 17, Opts: 5, Escape: 23, XPath: 13, Ns: 12, Port: 19 });
+    // PR-608: the appended cells are the last four, so PR-607's 123 keep their codeunit ids
+    expect(f.cells.slice(123).map(name)).toEqual([
+      "Read.StreamUtf8Standalone",
+      "Read.StreamNoDeclaration",
+      "Port.ExportPrefixedNamespace",
+      "Port.ImportPrefixedNamespace",
+    ]);
+    expect(f.testPermissions).toBe("Disabled");
+  });
+
+  // Red (review B2): answer a written text raw, so a CR LF against LF difference moves every WriteTo cell.
+  test("no cell answers a written text raw: CR is dropped and LF shown, and Cr and Lf are set first", () => {
+    for (const c of f.cells) {
+      expect({ cell: name(c), raw: c.call === "Error('V:[%1]', S);" }).toEqual({
+        cell: name(c),
+        raw: false,
+      });
+      expect({ cell: name(c), first: c.setup?.slice(0, 4) }).toEqual({
+        cell: name(c),
+        first: ["C := 10;", "Lf := Format(C);", "C := 13;", "Cr := Format(C);"],
+      });
+    }
+  });
+
+  // Red (review B1): read an XmlPort export as text through the stream's default encoding again.
+  test("every XmlPort export but the raw ones is read back as XML, whitespace dropped", () => {
+    const exports = f.cells.filter((c) => c.type === "Port" && /^Export/.test(c.method));
+    expect(exports.length).toBeGreaterThan(5);
+    for (const c of exports) {
+      const s = (c.setup ?? []).join("\n");
+      const raw = /Raw/.test(c.method);
+      expect({
+        cell: name(c),
+        xml:
+          s.includes("XmlDocument.ReadFrom(InS, RO, Doc)") &&
+          s.includes("RO.PreserveWhitespace := false;"),
+        named: s.includes("TB.CreateInStream(InS, TextEncoding::"),
+      }).toEqual({ cell: name(c), xml: !raw && !/RoundTrip/.test(c.method), named: raw });
+    }
+  });
+});
+
+describe("PR-609: the hash-guid-recordid family", () => {
+  const f = HASH_GUID_RECORDID;
+  const CELLS = 125;
+  const name = (c: Cell): string => `${c.type}.${c.method}`;
+  const al = (): string => emitApp(f)["src/Cells.al"] ?? "";
+  const byGroup = (g: string): number => f.cells.filter((c) => c.type === g).length;
+
+  // Red: insert the family before xml-dom, or drop it from FAMILIES.
+  // PR-610: no longer last (enums-options follows it); its place and id are unchanged
+  test("place 44 of FAMILIES (BC-check number 45): its BC-check id", () => {
+    expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(43);
+    expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051045");
+  });
+
+  // Red: drop a cell, reuse a type/method pair, or move a support object off its id.
+  test("125 cells with distinct names in 9 groups, on codeunits 51001-51125; 2 tables and 1 enum", () => {
+    expect(f.cells).toHaveLength(CELLS);
+    expect(new Set(f.cells.map(name)).size).toBe(CELLS);
+    const ids = [...al().matchAll(/^codeunit (\d+) /gm)].map((m) => Number(m[1]));
+    expect(ids).toEqual(Array.from({ length: CELLS }, (_, i) => BASE_ID + 1 + i));
+    expect([...al().matchAll(/^table (\d+) /gm)].map((m) => m[1])).toEqual(["51000", "51001"]);
+    expect([...al().matchAll(/^enum (\d+) /gm)].map((m) => m[1])).toEqual(["51000"]);
+    expect({
+      Hash: byGroup("Hash"),
+      HashBase64: byGroup("HashBase64"),
+      Hmac: byGroup("Hmac"),
+      HmacBase64: byGroup("HmacBase64"),
+      Base64Keyed: byGroup("Base64Keyed"),
+      HashStream: byGroup("HashStream"),
+      Guid: byGroup("Guid"),
+      RecordId: byGroup("RecordId"),
+      Variant: byGroup("Variant"),
+    }).toEqual({
+      Hash: 20,
+      HashBase64: 15,
+      Hmac: 12,
+      HmacBase64: 5,
+      Base64Keyed: 4,
+      HashStream: 6,
+      Guid: 24,
+      RecordId: 19,
+      Variant: 20,
+    });
+    expect(f.testPermissions).toBe("Disabled");
+    expect(f.target).toBeUndefined();
+  });
+
+  // Red (review S2): drop the DeleteAll prefix, so an insert depends on an earlier test's rollback.
+  test("every cell empties both tables first", () => {
+    for (const c of f.cells)
+      expect({ cell: name(c), first: c.setup?.slice(0, 2) }).toEqual({
+        cell: name(c),
+        first: ["Row.DeleteAll();", "Two.DeleteAll();"],
+      });
+  });
+
+  // Red (review BLOCK): build the Variant's DateTime with CreateDateTime again (the session's time zone).
+  test("no cell reads the session's time zone or clock, and only the code-page and Integer-key cells are locale", () => {
+    for (const c of f.cells) {
+      const s = (c.setup ?? []).join("\n");
+      expect({
+        cell: name(c),
+        tz: /CreateDateTime/.test(s) && !/ - CreateDateTime/.test(s),
+      }).toEqual({
+        cell: name(c),
+        tz: false,
+      });
+      expect({ cell: name(c), clock: /CurrentDateTime|Today\(|Time\(\)/.test(s) }).toEqual({
+        cell: name(c),
+        clock: false,
+      });
+    }
+    expect(f.cells.filter((c) => c.depends === "locale").map(name)).toEqual([
+      "HashStream.Windows",
+      "HashStream.MSDos",
+      "RecordId.FormatIntegerKey",
+    ]);
+  });
+});
+
+describe("PR-610: the enums-options family", () => {
+  const f = ENUMS_OPTIONS;
+  const CELLS = 97;
+  const name = (c: Cell): string => `${c.type}.${c.method}`;
+  const al = (): string => emitApp(f)["src/Cells.al"] ?? "";
+  const byGroup = (g: string): number => f.cells.filter((c) => c.type === g).length;
+
+  // Red: insert the family before hash-guid-recordid, or drop it from FAMILIES.
+  // PR-611: no longer last (captions-languages follows it); its place and id are unchanged
+  test("place 45 of FAMILIES (BC-check number 46): its BC-check id", () => {
+    expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(44);
+    expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051046");
+  });
+
+  // Red: drop a cell, reuse a type/method pair, or move a support codeunit off the ids right after the last cell.
+  test("97 cells in 4 groups, 5 support codeunits right after them, 2 enums, 2 enum extensions and 1 table", () => {
+    expect(new Set(f.cells.map(name)).size).toBe(CELLS);
+    check523Ids(f, CELLS, 5);
+    expect(al()).toContain(`codeunit ${BASE_ID + 1 + CELLS + 4} "EO Helper"`);
+    expect([...al().matchAll(/^enum (\d+) /gm)].map((m) => m[1])).toEqual(["51000", "51003"]);
+    expect(
+      [...al().matchAll(/^enumextension (\d+) "[^"]+" extends "([^"]+)"/gm)].map((m) => m[2]),
+    ).toEqual(["EO Status", "Email Recipient Type"]);
+    expect([...al().matchAll(/^table (\d+) /gm)].map((m) => m[1])).toEqual(["51000"]);
+    expect({
+      Enum: byGroup("Enum"),
+      Field: byGroup("Field"),
+      Option: byGroup("Option"),
+      Iso: byGroup("Iso"),
+    }).toEqual({ Enum: 40, Field: 22, Option: 27, Iso: 8 });
+    expect(f.testPermissions).toBe("Disabled");
+  });
+
+  // Red (PR-609's review S2): drop the DeleteAll prefix, so an insert depends on an earlier test's rollback.
+  test("every cell empties the table first", () => {
+    for (const c of f.cells)
+      expect({ cell: name(c), first: c.setup?.[0] }).toEqual({
+        cell: name(c),
+        first: "Row.DeleteAll();",
+      });
+  });
+
+  // Red (review S1): list the second app's enum in full again, so another app's extension of it moves the answer.
+  test("no cell lists the second app's enum in full: only named members are asked for", () => {
+    for (const c of f.cells) {
+      const s = [...(c.setup ?? []), c.call].join("\n");
+      expect({
+        cell: name(c),
+        full:
+          /H\.Join[TI]\(Enum::"Email Recipient Type"/.test(s) ||
+          (/RR\.Field\(6\)/.test(s) && /FR\.OptionMembers\(\) \+ '\|'/.test(s)),
+      }).toEqual({ cell: name(c), full: false });
+    }
+  });
+});
+
+describe("PR-611: the captions-languages family", () => {
+  const f = CAPTIONS_LANGUAGES;
+  const CELLS = 60;
+  const name = (c: Cell): string => `${c.type}.${c.method}`;
+  const app = (): Record<string, string> => emitApp(f);
+  const al = (): string => app()["src/Cells.al"] ?? "";
+  const byGroup = (g: string): number => f.cells.filter((c) => c.type === g).length;
+
+  // Red: insert the family before enums-options, or drop it from FAMILIES.
+  // PR-612: no longer last (code-keys follows it); its place and id are unchanged
+  test("place 46 of FAMILIES (BC-check number 47): its BC-check id", () => {
+    expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(45);
+    expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051047");
+  });
+
+  // Red: drop a cell, reuse a type/method pair, or move a support object off its id.
+  test("60 cells with distinct names in 7 groups, on codeunits 51001-51060; 2 tables, 1 enum, the labels codeunit", () => {
+    expect(f.cells).toHaveLength(CELLS);
+    expect(new Set(f.cells.map(name)).size).toBe(CELLS);
+    const ids = [...al().matchAll(/^codeunit (\d+) /gm)].map((m) => Number(m[1]));
+    expect(ids).toEqual([
+      BASE_ID + 1 + CELLS,
+      ...Array.from({ length: CELLS }, (_, i) => BASE_ID + 1 + i),
+    ]);
+    expect(al()).toContain(`codeunit ${BASE_ID + 1 + CELLS} "CL Labels"`);
+    expect([...al().matchAll(/^table (\d+) /gm)].map((m) => m[1])).toEqual(["51000", "51001"]);
+    expect([...al().matchAll(/^enum (\d+) /gm)].map((m) => m[1])).toEqual(["51000"]);
+    expect(
+      Object.fromEntries(
+        ["Control", "Caption", "Option", "Enum", "Label", "Text", "Lang"].map((g) => [
+          g,
+          byGroup(g),
+        ]),
+      ),
+    ).toEqual({ Control: 2, Caption: 11, Option: 14, Enum: 12, Label: 8, Text: 8, Lang: 5 });
+    expect(f.testPermissions).toBe("Disabled");
+  });
+
+  // Red (review BLOCK): drop the controls, or move them after the cells they guard.
+  test("the two controls come first, under Danish: the XLIFF caption and the CaptionML caption", () => {
+    expect(f.cells.slice(0, 2).map((c) => [name(c), c.setup?.[0]])).toEqual([
+      ["Control.Xliff", "GlobalLanguage(1030);"],
+      ["Control.CaptionML", "GlobalLanguage(1030);"],
+    ]);
+  });
+
+  // Red: drop the language prefix from `cl`, so a cell reads whatever language an earlier test left.
+  test("every cell sets its language first", () => {
+    for (const c of f.cells)
+      expect({
+        cell: name(c),
+        first: /^GlobalLanguage\(10(33|30|31)\);$/.test(c.setup?.[0] ?? ""),
+      }).toEqual({
+        cell: name(c),
+        first: true,
+      });
+  });
+
+  // Red (review S5): mark the untranslated language (1031) locale again, or unmark FieldError DAN.
+  test("only the platform's own language and culture data is locale", () => {
+    expect(f.cells.filter((c) => c.depends === "locale").map(name)).toEqual([
+      "Text.FieldError DAN",
+      "Text.TestField DAN",
+      "Lang.Switch formats",
+      "Lang.WindowsLanguage",
+    ]);
+  });
+
+  // Red: drop the TranslationFile feature, or the emitted file.
+  test("the app carries the da-DK translation (12 units) and the TranslationFile feature", () => {
+    const a = app();
+    expect(JSON.parse(a["app.json"] ?? "{}").features).toEqual([
+      "NoImplicitWith",
+      "TranslationFile",
+    ]);
+    const xlf = a["Translations/CL.da-DK.xlf"] ?? "";
+    expect(xlf).toContain('target-language="da-DK"');
+    expect([...xlf.matchAll(/<trans-unit id="/g)]).toHaveLength(12);
+  });
+
+  // Red: emit the feature for every family (the other direction of the guard above).
+  test("a family without translations keeps its app.json feature list and emits no translation file", () => {
+    const a = emitApp(ENUMS_OPTIONS);
+    expect(JSON.parse(a["app.json"] ?? "{}").features).toEqual(["NoImplicitWith"]);
+    expect(Object.keys(a).sort()).toEqual(["app.json", "src/Cells.al"]);
+  });
+});
+
+describe("PR-612: the code-keys family", () => {
+  const f = CODE_KEYS;
+  const CELLS = 115;
+  const name = (c: Cell): string => `${c.type}.${c.method}`;
+  const al = (): string => emitApp(f)["src/Cells.al"] ?? "";
+  const seeds = (c: Cell): string => (c.setup ?? []).filter((s) => /^H\.Seed/.test(s)).join(" ");
+
+  // Red: insert the family before captions-languages, or drop it from FAMILIES.
+  test("place 47 of FAMILIES (BC-check number 48): its BC-check id", () => {
+    expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(46);
+    expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051048");
+  });
+
+  // Red: drop a cell, reuse a type/method pair, or move a support object off its id.
+  test("115 cells with distinct names in 13 groups, on codeunits 51001-51115; the table and the helper", () => {
+    expect(f.cells).toHaveLength(CELLS);
+    expect(new Set(f.cells.map(name)).size).toBe(CELLS);
+    const ids = [...al().matchAll(/^codeunit (\d+) /gm)].map((m) => Number(m[1]));
+    expect(ids).toEqual([
+      BASE_ID + 1 + CELLS,
+      ...Array.from({ length: CELLS }, (_, i) => BASE_ID + 1 + i),
+    ]);
+    expect(al()).toContain(`codeunit ${BASE_ID + 1 + CELLS} "CK Helper"`);
+    expect([...al().matchAll(/^table (\d+) /gm)].map((m) => m[1])).toEqual(["51000"]);
+    const groups: Record<string, number> = {};
+    for (const c of f.cells) groups[c.type] = (groups[c.type] ?? 0) + 1;
+    expect(groups).toEqual({
+      Order: 24,
+      Temp: 14,
+      Collation: 4,
+      Range: 24,
+      Nav: 8,
+      SecKey: 6,
+      Lower: 6,
+      Assign: 7,
+      Compare: 10,
+      IncStr: 3,
+      FmtEval: 3,
+      Dict: 3,
+      CaseStmt: 3,
+    });
+  });
+
+  // Red: drop CK_CLEAN from `ck`, so a cell walks rows an earlier cell left.
+  test("every cell empties the table first", () => {
+    for (const c of f.cells)
+      expect({ cell: name(c), first: c.setup?.[0] }).toEqual({
+        cell: name(c),
+        first: "Row.DeleteAll();",
+      });
+  });
+
+  // Red (review BLOCK): unmark a signed or collation cell, or mark an all-digit one locale.
+  test("only the signed set and the four collation controls are locale", () => {
+    expect(f.cells.filter((c) => c.depends === "locale").map(name)).toEqual([
+      "Order.Sign asc",
+      "Order.Sign desc",
+      "Order.Sign first last",
+      "Temp.Sign asc",
+      "Collation.AA database",
+      "Collation.AA temp",
+      "Collation.hyphen database",
+      "Collation.hyphen temp",
+    ]);
+  });
+
+  // Red (review BLOCK): put AA back into the mixed set (a Danish collation sorts it as Å).
+  test("only the collation controls seed AA", () => {
+    expect(f.cells.filter((c) => /[',]AA[',]/.test(seeds(c))).map(name)).toEqual([
+      "Collation.AA database",
+      "Collation.AA temp",
+    ]);
+  });
+
+  // Red: seed, walk or filter the database table in a Temp cell (the filing rule's twin must stay in memory).
+  // `\bRow\b` matches `H.Walk(Row)` and `Row.SetRange`, never `TempRow`; the first setup line empties `Row` by design.
+  test("every Temp cell and temp control seeds and walks the temporary record only", () => {
+    for (const c of f.cells.filter((c) => c.type === "Temp" || / temp$/.test(c.method)))
+      expect({
+        cell: name(c),
+        temp:
+          /^H\.SeedTemp\(TempRow, /.test(seeds(c)) &&
+          ![...(c.setup ?? []).slice(1), c.call].some((s) => /\bRow\b/.test(s)),
+      }).toEqual({ cell: name(c), temp: true });
+  });
+});
+
+describe("PR-616: the date-keys family", () => {
+  const f = DATE_KEYS;
+  const CELLS = 44;
+  const name = (c: Cell): string => `${c.type}.${c.method}`;
+  const al = (): string => emitApp(f)["src/Cells.al"] ?? "";
+  const lines = (c: Cell): string[] => [...(c.setup ?? []), c.call];
+  /** Every `Format(...)` call in a line, whole, however deeply nested (balanced parentheses). */
+  const formats = (s: string): string[] => {
+    const out: string[] = [];
+    for (let i = s.indexOf("Format("); i >= 0; i = s.indexOf("Format(", i + 1)) {
+      let depth = 0;
+      for (let j = i + "Format".length; j < s.length; j++) {
+        if (s[j] === "(") depth++;
+        else if (s[j] === ")" && --depth === 0) {
+          out.push(s.slice(i, j + 1));
+          break;
+        }
+      }
+    }
+    return out;
+  };
+
+  // Red: insert the family before code-keys, or drop it from FAMILIES.
+  test("last of FAMILIES (place 48, BC-check number 49): its BC-check id", () => {
+    expect(Object.keys(FAMILIES).at(-1)).toBe("date-keys");
+    expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(47);
+    expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051049");
+  });
+
+  // Red: drop a cell, reuse a type/method pair, or move a support object off its id.
+  test("44 cells with distinct names in 9 groups, on codeunits 51001-51044; the table and the helper", () => {
+    expect(f.cells).toHaveLength(CELLS);
+    expect(new Set(f.cells.map(name)).size).toBe(CELLS);
+    const ids = [...al().matchAll(/^codeunit (\d+) /gm)].map((m) => Number(m[1]));
+    expect(ids).toEqual([
+      BASE_ID + 1 + CELLS,
+      ...Array.from({ length: CELLS }, (_, i) => BASE_ID + 1 + i),
+    ]);
+    expect(al()).toContain(`codeunit ${BASE_ID + 1 + CELLS} "DK Helper"`);
+    expect([...al().matchAll(/^table (\d+) /gm)].map((m) => m[1])).toEqual(["51000"]);
+    const groups: Record<string, number> = {};
+    for (const c of f.cells) groups[c.type] = (groups[c.type] ?? 0) + 1;
+    expect(groups).toEqual({
+      Order: 3,
+      Temp: 5,
+      Range: 18,
+      Modify: 1,
+      Find: 4,
+      Compare: 1,
+      Invalid: 2,
+      ISO: 8,
+      Fmt: 2,
+    });
+  });
+
+  // Red: seed a normal date for R2 or R6, or drop the 0D row.
+  test("the seed holds 0D and two closing dates beside their normal dates", () => {
+    const seed =
+      al().match(/procedure Seed\(var R: Record "DK Row"\)\s+begin([\s\S]*?)end;/)?.[1] ?? "";
+    expect(
+      [...seed.matchAll(/Add\(R, '(R\d)', (.+)\);/g)].map((m) => `${m[1]}=${m[2]}`).sort(),
+    ).toEqual([
+      "R1=DMY2Date(31, 12, 2024)",
+      "R2=ClosingDate(DMY2Date(31, 12, 2024))",
+      "R3=DMY2Date(1, 1, 2025)",
+      "R4=0D",
+      "R5=DMY2Date(30, 12, 2024)",
+      "R6=ClosingDate(DMY2Date(30, 12, 2024))",
+    ]);
+  });
+
+  // Red: drop Row.DeleteAll() or H.Seed(Row) from DK_SEED, or seed Row in a Temp cell.
+  test("a database cell empties and seeds the table first; a Temp cell touches only the temporary record", () => {
+    for (const c of f.cells) {
+      const usesRow = lines(c).some((s) => /\bRow\b/.test(s));
+      const head = (c.setup ?? []).slice(0, 2);
+      const expected =
+        c.type === "Temp"
+          ? { cell: name(c), head: ["H.Seed(TempRow);", head[1]], usesRow: false }
+          : usesRow
+            ? { cell: name(c), head: ["Row.DeleteAll();", "H.Seed(Row);"], usesRow: true }
+            : { cell: name(c), head, usesRow: false };
+      expect<{ cell: string; head: (string | undefined)[]; usesRow: boolean }>({
+        cell: name(c),
+        head,
+        usesRow,
+      }).toEqual(expected);
+    }
+  });
+
+  // Red: answer a compare with Format(b) or a bare Date or Boolean, or use the session's format outside Fmt.
+  test("every answer is text; outside Fmt every Format is format 9, inside it the fixed picture", () => {
+    for (const c of f.cells) {
+      const ok = (x: string): boolean =>
+        x.endsWith(", 0, 9)") ||
+        (c.type === "Fmt" && x.endsWith(", 0, '<Closing><Year4>-<Month,2>-<Day,2>')"));
+      const answer = /^Error\('V:\[%1\]', (.*)\);$/.exec(c.call)?.[1] ?? "";
+      expect({
+        cell: name(c),
+        bad: lines(c)
+          .flatMap(formats)
+          .filter((x) => !ok(x)),
+        text: /^(Format\(|H\.Walk\(|Row\.K$|T \+ '\|' \+ Row\.K$|'\[' \+ Format\()/.test(answer),
+      }).toEqual({ cell: name(c), bad: [], text: true });
+    }
+  });
+
+  // Red: the nested-Format scan misses a bare Format three levels deep (the review found the old regex did).
+  test("the Format scan sees a nested call", () => {
+    expect(formats("Format(NormalDate(ClosingDate(DMY2Date(1, 2, 3))) = D)")).toEqual([
+      "Format(NormalDate(ClosingDate(DMY2Date(1, 2, 3))) = D)",
+    ]);
   });
 });

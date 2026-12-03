@@ -129,6 +129,27 @@ describe("compareRestartBaseline (r5 #6: exact equality)", () => {
     expect(compareRestartBaseline([obs("T1")], [obs("T1", {}, null)])).toContain("one side only");
     expect(compareRestartBaseline([obs("T1", {}, null)], [obs("T1")])).toContain("one side only");
   });
+  test("PR-606: coverage lineEvidence is part of equality (a line added, moved, or the field absent on one side)", () => {
+    const withLines = (lineEvidence?: Record<string, number[]>) => [
+      obs("T1", {}, cov(lineEvidence !== undefined ? { lineEvidence } : {})),
+      obs("T2"),
+    ];
+    expect(
+      compareRestartBaseline(
+        withLines({ "codeunit:5": [3, 4] }),
+        withLines({ "codeunit:5": [4, 3] }),
+      ),
+    ).toBeUndefined();
+    expect(
+      compareRestartBaseline(withLines({ "codeunit:5": [3] }), withLines({ "codeunit:5": [3, 4] })),
+    ).toContain("lineEvidence differs");
+    expect(
+      compareRestartBaseline(withLines({ "codeunit:5": [3] }), withLines({ "codeunit:6": [3] })),
+    ).toContain("lineEvidence differs");
+    expect(compareRestartBaseline(withLines({ "codeunit:5": [3] }), withLines())).toContain(
+      "lineEvidence differs",
+    );
+  });
   test("coverage: a changed entry set differs (a procedure, a line, an overloadIndex)", () => {
     const changed = (entries: CoverageMap["entries"]) => [
       obs("T1", {}, cov({ entries })),

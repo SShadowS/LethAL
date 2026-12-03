@@ -21,7 +21,6 @@ import type {
   TestOutcome,
 } from "./backend";
 import type { ConfirmRecord } from "./confirm";
-import type { HybridRecord } from "./hybrid-run";
 import type { DependencyReportSourceRecord } from "./dependency-report-source";
 import {
   EQUIVALENCE_MARKS_FILENAME,
@@ -30,8 +29,9 @@ import {
   applyEquivalenceMarks,
   refusedMarkLine,
 } from "./equivalence-marks";
-import type { RunEvent } from "./events";
+import type { MutantCostMs, RunEvent } from "./events";
 import { type ExcludedSites, declarativeSitesView, notInstrumentedView } from "./excluded-sites";
+import type { HybridRecord } from "./hybrid-run";
 import type { Interpretation } from "./interpretation";
 import type { IsolationChoiceRow } from "./isolation-auto";
 import type { ChangedSinceSource, LineRange } from "./line-filter";
@@ -176,6 +176,8 @@ export interface SessionOutcome {
    * deploy and baseline overhead, and that separation cannot be recovered from a wall-clock total.
    */
   readonly durationMs?: number;
+  /** PR-599 (R1300): every call this mutant cost, by role (the `mutant-scored` event's `costMs`). */
+  readonly costMs?: MutantCostMs;
   /**
    * Qualified names of the tests this mutant was actually RUN against. Absent when nothing ran it
    * (`no-coverage`, known-survivor skip, a batch-wide failure).
@@ -351,6 +353,7 @@ export type Caveat =
   | "withheld-kills"
   // PR-144: the recheck recovered at least one withheld kill.
   | "isolated-recheck-kills"
+  | "recheck-budget-exhausted"
   // PR-537: the shaped-survivor recheck turned at least one survivor into a kill.
   | "shaped-recheck-kills"
   // PR-538: at least one row's walk re-ran a batch-only failure alone.
@@ -954,6 +957,20 @@ export const CAVEAT_INTERPRETATIONS: Record<Caveat, Interpretation> = {
       "Not a wrong verdict, and not a claim that BC would kill each one: no kill in this report has been run on BC. " +
       "Not a change to any kill or survivor the main pass scored.",
     basis: "R1108",
+  },
+  "recheck-budget-exhausted": {
+    meaning:
+      "A recheck ran out of its own time budget (`alRunnerV3.recheckBudgetSeconds`, scaled with the recheck's " +
+      "baseline time up to twice that) before it scored every target. For the withheld-kill recheck, the ones it " +
+      "never reached stay `error`, and their note says the budget ran out, not that the recheck found nothing. For the " +
+      "shaped-survivor recheck (R1313), they stay `survived`, and the warning names them (up to 20). The " +
+      "`recheck-budget-exhausted` warning gives the count.",
+    entailedNegative:
+      "Those rows are not measured as errors or survivors by the code: on a quieter host, or with a larger budget, " +
+      "the same recheck may recover them as kills (c8 left 36 that c7 recovered). Do not compare them with another " +
+      "run's verdicts as refusal or survivor moves, do not read them as unkillable, and do not read such a survivor " +
+      "as a measured test gap.",
+    basis: "R1299",
   },
   "shaped-recheck-kills": {
     meaning:
@@ -2317,6 +2334,16 @@ export interface SessionReport {
       readonly p95Ms: number;
       readonly maxMs: number;
     };
+    /**
+     * PR-599 (R1300): every call the mutants scored this session cost, summed by role over the `mutants` that carry
+     * `costMs`, with `perMutantMeanMs` the mean of each one's total. `perMutant` above reads only the covering calls,
+     * which on bcdev E-Docs half B were 53% of the mutant phase. Absent when no mutant carries a cost.
+     */
+    readonly costByRoleMs?: MutantCostMs & {
+      readonly mutants: number;
+      readonly totalMs: number;
+      readonly perMutantMeanMs: number;
+    };
   };
   /**
    * Table trigger mutants that took `coverageFilter`'s FALLBACK 2 — "coverage places this
@@ -2994,6 +3021,12 @@ export interface MutantOutcome {
    * confused. See `SessionReport.timings` for why per-mutant cost is worth carrying.
    */
   readonly durationMs: number;
+  /**
+   * PR-599 (R1300): every call this mutant cost this session, by role, in ms of monotonic wall time. `covering` is
+   * `durationMs`; the rest is what `durationMs` leaves out: bcdev's warm replay and reproduction of a kill and its
+   * unmutated confirms, and al-runner-v3's prefetch share. Absent on a carried row and a verdict no call decided.
+   */
+  readonly costMs?: MutantCostMs;
   /**
    * The mutation itself and where it lives — added so a consumer (a human reading a diff, or an
    * agent asked to strengthen a suite) can act on a survivor without re-deriving anything.
@@ -3674,6 +3707,7 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
       // `priorDurationMs` instead, deliberately never from `durationMs`, which is what keeps the
       // aggregate cost computation below correct without a filter.
       durationMs: o.carried === true ? (o.priorDurationMs ?? 0) : (o.durationMs ?? 0),
+      ...(o.carried !== true && o.costMs !== undefined ? { costMs: o.costMs } : {}),
       procedureName: o.mutant.procedureName,
       startIndex: o.mutant.startIndex,
       endIndex: o.mutant.endIndex,
@@ -3844,6 +3878,28 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
     .filter((d) => d > 0)
     .sort((a, b) => a - b);
   const mutantsMs = durations.reduce((n, d) => n + d, 0);
+  // PR-599 (R1300): the calls by role, over the mutants this session scored with a cost.
+  const costed = mutants.flatMap((m) => (m.costMs !== undefined ? [m.costMs] : []));
+  const costByRoleMs =
+    costed.length === 0
+      ? undefined
+      : (() => {
+          const sum = (k: keyof MutantCostMs) => costed.reduce((n, c) => n + c[k], 0);
+          const roles = {
+            covering: sum("covering"),
+            warmReplay: sum("warmReplay"),
+            reproduce: sum("reproduce"),
+            confirm: sum("confirm"),
+            prefetch: sum("prefetch"),
+          };
+          const totalMs = Object.values(roles).reduce((n, v) => n + v, 0);
+          return {
+            ...roles,
+            mutants: costed.length,
+            totalMs,
+            perMutantMeanMs: Math.round(totalMs / costed.length),
+          };
+        })();
   // Survivors grouped by the procedure they live in — the ranking INPUT, not a ranking.
   type MutableGroup = {
     file: string;
@@ -3903,6 +3959,9 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
   if (mutants.some((m) => m.withheldKill !== undefined)) caveats.push("withheld-kills");
   // PR-144 - see CAVEAT_INTERPRETATIONS["isolated-recheck-kills"].
   if (mutants.some((m) => m.isolatedRecheck !== undefined)) caveats.push("isolated-recheck-kills");
+  // PR-596 (R1299): the recheck's own budget ran out with withheld kills it never rechecked.
+  if (events.some((e) => e.type === "warning" && e.code === "recheck-budget-exhausted"))
+    caveats.push("recheck-budget-exhausted");
   // PR-537 - see CAVEAT_INTERPRETATIONS["shaped-recheck-kills"].
   if (mutants.some((m) => m.shapedRecheck !== undefined)) caveats.push("shaped-recheck-kills");
   // PR-538 - see CAVEAT_INTERPRETATIONS["alone-recheck-verdicts"].
@@ -4488,6 +4547,7 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
         p95Ms: percentile(durations, 0.95),
         maxMs: durations.at(-1) ?? 0,
       },
+      ...(costByRoleMs !== undefined ? { costByRoleMs } : {}),
     },
     ...(input.quarantined !== undefined ? { quarantined: input.quarantined } : {}),
     ...(input.timeBudget !== undefined ? { timeBudget: input.timeBudget } : {}),
@@ -5158,6 +5218,15 @@ export function renderConsole(r: SessionReport): string {
     if (t.perMutant.count > 0) {
       lines.push(
         `  per mutant (n=${t.perMutant.count}): mean ${t.perMutant.meanMs}ms, median ${t.perMutant.medianMs}ms, p95 ${t.perMutant.p95Ms}ms, max ${t.perMutant.maxMs}ms`,
+      );
+    }
+    // PR-599 (R1300): what each mutant cost in all, by role; the line above reads only its covering calls.
+    const c = t.costByRoleMs;
+    if (c !== undefined && c.totalMs > 0) {
+      const share = (ms: number) =>
+        `${(ms / 1000).toFixed(0)} s (${((ms / c.totalMs) * 100).toFixed(0)}%)`;
+      lines.push(
+        `  every call, by role (n=${c.mutants}): covering ${share(c.covering)}, warm replay ${share(c.warmReplay)}, reproduction ${share(c.reproduce)}, unmutated confirm ${share(c.confirm)}, prefetch share ${share(c.prefetch)}; mean ${(c.perMutantMeanMs / 1000).toFixed(1)} s a mutant`,
       );
     }
     // R939: each early daemon close costs a new daemon and its warm-up; the reasons say which refusal

@@ -133,6 +133,144 @@ const REL =
   "NotRun: out-of-scope: the value of field 'RelationFieldNo' of platform table 'Field' is not known";
 const OUT = "NotRun: out-of-scope: an OutStream was expected, got an untouched handle";
 
+// PR-596: the three texts PR-572 (c8) and PR-597 found unmapped, each under its upstream issue.
+test("PR-596: Modify after a failed Insert is #8810's family", () => {
+  const id = familyOf(
+    "NotRun: out-of-scope: Modify after a failed Insert of a X1 buffer whose row version came after the open transaction wrote or locked the table, in a shape no test measures",
+  );
+  expect(id).toBe("modify-after-failed-insert");
+  expect(FAMILIES.find((f) => f.id === id)?.issue).toBe("#8810");
+});
+
+test("PR-596: a view field or view condition v3 cannot parse is #9990's family", () => {
+  for (const text of [
+    "NotRun: out-of-scope: view field `NFILTER(o.`",
+    "NotRun: out-of-scope: view condition ``",
+  ]) {
+    const id = familyOf(text);
+    expect(id).toBe("setview-malformed");
+    expect(FAMILIES.find((f) => f.id === id)?.issue).toBe("#9990");
+  }
+});
+
+test("PR-596: the read permission denial on table 2000000095 is #7854's family", () => {
+  const id = familyOf(
+    "NotRun: out-of-scope: a permission denial (read permission on object type 0 id 2000000095) whose error is not pinned yet (on a system table; probe P13 pins Tenant Media only); the test is not run",
+  );
+  expect(id).toBe("permission-denial-2000000095");
+  expect(FAMILIES.find((f) => f.id === id)?.issue).toBe("#7854");
+  // Another table's denial is not this family.
+  expect(
+    familyOf(
+      "NotRun: out-of-scope: a permission denial (read permission on object type 0 id 2000000096) whose error is not pinned yet",
+    ),
+  ).not.toBe("permission-denial-2000000095");
+});
+
+// PR-608 (R1303): xml-dom's three refusal texts, each under its upstream issue. Red: drop a family, or misspell its pattern.
+test("PR-608: xml-dom's refusal texts are #10044's, #8087's and #8024's families", () => {
+  for (const [text, id, issue] of [
+    [
+      "NotRun: out-of-scope: XmlNodeList.Get out of range, result unused (error text not pinned yet)",
+      "xmlnodelist-get-past-end",
+      "#10044",
+    ],
+    [
+      "NotRun: out-of-scope: WriteTo(OutStream) of a document that does not declare encoding utf-8",
+      "xml-writeto-outstream-encoding",
+      "#8087",
+    ],
+    [
+      "NotRun: out-of-scope: XmlPort import without SetSource (a file dialog is not supported)",
+      "xmlport-import-no-source",
+      "#8024",
+    ],
+  ] as const) {
+    expect({ text, id: familyOf(text) }).toEqual({ text, id });
+    expect(FAMILIES.find((f) => f.id === id)?.issue).toBe(issue);
+  }
+  // The XmlPort family is the import with no source only, not any XmlPort text.
+  expect(familyOf("NotRun: out-of-scope: XmlPort export to a file name")).not.toBe(
+    "xmlport-import-no-source",
+  );
+});
+
+// PR-609: Format of a List, in format 0 (#8086's text) and 9 (the family's), is #8086's family. Red: drop the family.
+test("PR-609: Format of a List in any standard format is #8086's family", () => {
+  for (const n of [0, 9]) {
+    const text = `NotRun: out-of-scope: Format of a List (standard format ${n}) is not pinned yet`;
+    expect({ text, id: familyOf(text) }).toEqual({ text, id: "format-of-list" });
+  }
+  expect(FAMILIES.find((f) => f.id === "format-of-list")?.issue).toBe("#8086");
+});
+
+// PR-610: enums-options' four refusal texts, each under its issue. Red: drop a family, or misspell its pattern.
+test("PR-610: enums-options' refusal texts are #10055's, #10056's (and #8197's), #10058's and #10059's families", () => {
+  for (const [text, id, issue] of [
+    [
+      "NotRun: out-of-scope: format string `<Number>`: code `<Number>` on Option member 'Closed Cap'",
+      "format-number-option-enum",
+      "#10055",
+    ],
+    [
+      "NotRun: out-of-scope: format string `<Number>`: code `<Number>` on Enum value 51000",
+      "format-number-option-enum",
+      "#10055",
+    ],
+    [
+      "NotRun: out-of-scope: SetFilter: `Closed Cap` is not an option member",
+      "setfilter-option-not-member",
+      "#10056 / #8197",
+    ],
+    [
+      "NotRun: out-of-scope: conversion of Text 'Closed' to Option",
+      "fieldref-validate-option-text",
+      "#10058",
+    ],
+    [
+      "NotRun: out-of-scope: Record.LockTable(true, true) (only the RecordRef form is pinned)",
+      "record-locktable-wait-version",
+      "#10059",
+    ],
+  ] as const) {
+    expect({ text, id: familyOf(text) }).toEqual({ text, id });
+    expect(FAMILIES.find((f) => f.id === id)?.issue).toBe(issue);
+  }
+  // #8348's Char shape is not the Option and Enum family
+  expect(
+    familyOf("NotRun: out-of-scope: format string `<Number>`: code `<Number>` on Char 'a'"),
+  ).not.toBe("format-number-option-enum");
+});
+
+// PR-611: captions-languages' three refusal texts, each under its issue. Red: drop a family, or misspell its pattern.
+test("PR-611: captions-languages' refusal texts are #10066's, #10067's and #10068's families", () => {
+  for (const [text, id, issue] of [
+    [
+      "NotRun: out-of-scope: translations are not supported: the caption of field MLField of table CL Row under GlobalLanguage 1030 (the app ships a translation file)",
+      "translated-field-caption",
+      "#10066",
+    ],
+    [
+      "NotRun: out-of-scope: translations are not supported: the captions of enum CL Kind under GlobalLanguage 1030 (the app ships a translation file)",
+      "translated-enum-captions",
+      "#10067",
+    ],
+    [
+      "NotRun: out-of-scope: Evaluate of `Posted Cap` into an Option field whose OptionCaption a translation file changes (only a translated caption, or a member name that is its source caption, is pinned)",
+      "evaluate-option-translated-caption",
+      "#10068",
+    ],
+    [
+      "NotRun: out-of-scope: Evaluate of `Posted` into an Option field whose OptionCaption a translation file changes (only a translated caption, or a member name that is its source caption, is pinned)",
+      "evaluate-option-translated-caption",
+      "#10068",
+    ],
+  ] as const) {
+    expect({ text, id: familyOf(text) }).toEqual({ text, id });
+    expect(FAMILIES.find((f) => f.id === id)?.issue).toBe(issue);
+  }
+});
+
 // Red: put the broad untouched-handle pattern before the narrower FieldRef.SetFilter one.
 test("the narrower family wins, a known family needs no NotRun marker, and a plain failure is no refusal", () => {
   expect(

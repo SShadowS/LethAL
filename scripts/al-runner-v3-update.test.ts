@@ -19,7 +19,6 @@ import path, { dirname, join } from "node:path";
 import { V3_GATE_LEGS } from "../packages/runner/itest/al-runner-v3-gate";
 import { V3_CAPABILITY_FACTS } from "../packages/runner/src/al-runner-v3-contract";
 import { checkGated, parseGated } from "../packages/runner/src/al-runner-v3-pin";
-import type { SleepVerdict } from "../packages/runner/src/sleep-log";
 import {
   type GatedBuildEntry,
   type V3BuildPin,
@@ -27,6 +26,7 @@ import {
   handV3Pin,
   v3ReadingsDigest,
 } from "../packages/runner/src/al-runner-v3-pins";
+import type { SleepVerdict } from "../packages/runner/src/sleep-log";
 import {
   type CommitOrder,
   GATED_BUILDS_FILE,
@@ -38,10 +38,10 @@ import {
   type PublishResult,
   ROOT,
   ReaderTestsRedError,
-  V3_GATE_INPUT_FILES,
   type UpdateDeps,
   type UpdateHandlers,
   V3_CDO_DEFAULT,
+  V3_GATE_INPUT_FILES,
   argv0FromCmdline,
   batchingRecordLine,
   candidates,
@@ -74,6 +74,7 @@ import {
   updateExitCode,
   updateOnce,
 } from "./al-runner-v3-update";
+import { sweepReportLines } from "./family-sweep";
 
 // R416's pattern: the update gate's install flow is Linux-only (a symlink for `current`, moved by
 // rename; /proc for "in use"; /work/tools), so its T19 and edge-path tests run on Linux only (the
@@ -674,6 +675,117 @@ linuxOnly("T19: the v3 update gate", () => {
       const inf = edgeOf({ outcome: "infra-fail" });
       await edgeOnce(withRepros(inf.deps, calls, []));
       expect(calls).toEqual([]);
+    });
+  });
+
+  // PR-618: the family sweep, the candidate against current per cell; a report, never a verdict.
+  describe("PR-618: the family sweep runs on each new candidate, as a report", () => {
+    const SUMMARY_HEAD =
+      "family\tjoin\tcells\tequal before\tequal now\tfixed\tregressed\tnewly refused\tnewly answered\tchanged, still wrong\trefusal changed\tno BC answer\tcell changed\terror";
+    const withSweep = <D extends UpdateDeps>(
+      deps: D,
+      calls: string[][],
+      lines: readonly string[] | Error,
+    ): D => ({
+      ...deps,
+      familySweep: async (candidate: string, cur: string, out: string) => {
+        calls.push([candidate, cur, out]);
+        if (lines instanceof Error) throw lines;
+        return lines;
+      },
+    });
+    const REGRESSED = sweepReportLines(
+      `${SUMMARY_HEAD}\na\tj\t2\t2\t1\t0\t1\t0\t0\t0\t0\t0\t0\t`,
+      "family\tid\tcell\tmove\na\t51001\tT M\tregressed",
+      "/out/candidate/moves.tsv",
+    );
+
+    // Red: pass current as the candidate (or the other way round), or drop the call.
+    test("an edge candidate: swept against current's binary, into a new folder under the root, every line logged", async () => {
+      await setup();
+      const cur = join(await current(), "al-runner");
+      const calls: string[][] = [];
+      const { deps, seen } = edgeOf({ outcome: "pass" });
+      expect(
+        await edgeOnce(withSweep(deps, calls, ["family sweep, candidate against the pin: x"])),
+      ).toBe("pass");
+      expect(calls).toHaveLength(1);
+      expect(calls[0]?.[1]).toBe(cur);
+      expect(calls[0]?.[0]).not.toBe(cur);
+      expect(calls[0]?.[2]?.startsWith(join(root, "family-sweep", ""))).toBe(true);
+      expect(seen.logs.some((l) => l.endsWith("family sweep, candidate against the pin: x"))).toBe(
+        true,
+      );
+    });
+
+    // Red: let a regression change the outcome, or swallow the REGRESSION line.
+    test("a regression is logged loudly and the gate's pass stands", async () => {
+      await setup();
+      expect(REGRESSED[1]).toStartWith("REGRESSION (family sweep): 1 cell(s)");
+      const { deps, seen } = edgeOf({ outcome: "pass" });
+      expect(await edgeOnce(withSweep(deps, [], REGRESSED))).toBe("pass");
+      expect(
+        seen.logs.some(
+          (l) => l.includes("REGRESSION (family sweep): 1 cell(s)") && l.includes("a 51001"),
+        ),
+      ).toBe(true);
+    });
+
+    // Red: drop the catch's log line (a failed sweep would pass in silence), or let the throw escape.
+    test("a sweep that throws is a loud FAILED line, and changes no verdict", async () => {
+      await setup();
+      const { deps, seen } = edgeOf({ outcome: "pass" });
+      expect(await edgeOnce(withSweep(deps, [], new Error("sweep died")))).toBe("pass");
+      expect(
+        seen.logs.some((l) => l.includes("FAMILY SWEEP FAILED (not run): Error: sweep died")),
+      ).toBe(true);
+    });
+
+    test("not on --regate (no new build) and not on an infra-fail", async () => {
+      await setup();
+      const calls: string[][] = [];
+      const re = fake({ outcome: "pass", receiptSha: sha("alpha2") });
+      re.deps.versionOf = async () => "alrunner 3.0.0-alpha.2 (91253f2d6)";
+      await updateOnce(withSweep(re.deps, calls, []), { regateAt: REGATE_COMMIT });
+      expect(calls).toEqual([]);
+      await setup();
+      const inf = edgeOf({ outcome: "infra-fail" });
+      await edgeOnce(withSweep(inf.deps, calls, []));
+      expect(calls).toEqual([]);
+    });
+
+    // Red: sweep the candidate first, or without `--baseline <out>/pin`.
+    test("realDeps: the pin is swept first, then the candidate with the pin as its baseline", async () => {
+      const out = join(root, "fs-out");
+      const argvs: string[][] = [];
+      const d = realDeps(root, {
+        run: async (argv) => {
+          argvs.push(argv);
+          const dir = argv[argv.indexOf("--out") + 1] ?? "";
+          await mkdir(dir, { recursive: true });
+          await writeFile(
+            join(dir, "summary.tsv"),
+            `${SUMMARY_HEAD}\na\tj\t1\t1\t1\t0\t0\t0\t0\t0\t0\t0\t0\t\n`,
+          );
+          await writeFile(join(dir, "moves.tsv"), "family\tid\n");
+          return "";
+        },
+      });
+      const lines = (await d.familySweep?.("/cand/al-runner", "/pin/al-runner", out)) ?? [];
+      expect(argvs.map((a) => a.slice(2))).toEqual([
+        ["--out", join(out, "pin"), "--bin", "/pin/al-runner"],
+        [
+          "--out",
+          join(out, "candidate"),
+          "--bin",
+          "/cand/al-runner",
+          "--baseline",
+          join(out, "pin"),
+        ],
+      ]);
+      expect(argvs[0]?.[1]).toEndWith("family-sweep.ts");
+      expect(lines[0]).toContain("1 of 1 families");
+      expect(lines.at(-1)).toMatch(/^family sweep took \d+ s \(pin and candidate\)$/);
     });
   });
 
@@ -2002,7 +2114,9 @@ linuxOnly("R814: the two tracks", () => {
       for (let i = 1; i <= 3; i++) {
         const { deps, seen } = fake({ ...pinnedPass, tags: TAGS, sleep: unknown });
         expect(await updateOnce(deps)).toEqual(["infra-fail"]);
-        const escalated = seen.logs.some((l) => l.includes("VOID gate runs in a row (the suspend log)"));
+        const escalated = seen.logs.some((l) =>
+          l.includes("VOID gate runs in a row (the suspend log)"),
+        );
         expect(escalated, `run ${i}`).toBe(i >= 3);
       }
       expect(await readFile(join(root, "void", `${REL}.count`), "utf8")).toBe("3");

@@ -1,11 +1,11 @@
 /**
- * R589: bring one or more of the BC on Linux servers on server1 (bc1, bc2, bc3 on BC 28.4; bc4 and
- * bc5 on BC 29) to the state the LethAL BC gates need, and check it with `lethal doctor`. `all` means
- * bc1-bc3 only: bc4 and bc5 are always named on their own.
+ * R589: bring one or more of the BC on Linux servers on server1 (bc1, bc2, bc3 on BC 28.4; bc4, bc5
+ * and bc6 on BC 29) to the state the LethAL BC gates need, and check it with `lethal doctor`. `all`
+ * means bc1-bc3 only: bc4, bc5 and bc6 are always named on their own.
  *
- *   bun scripts/bc-linux-setup.ts --server bc1|bc2|bc3|bc4|bc5|all [--lane <lane>] [--dry-run | --predict]
+ *   bun scripts/bc-linux-setup.ts --server bc1|bc2|bc3|bc4|bc5|bc6|all [--lane <lane>] [--dry-run | --predict]
  *                                 [--with-continia] [--accept-build <v>] [--held-lease <token>]
- *   bun scripts/bc-linux-setup.ts --server bc1|bc2|bc3|bc4|bc5|all --write-config-only
+ *   bun scripts/bc-linux-setup.ts --server bc1|bc2|bc3|bc4|bc5|bc6|all --write-config-only
  *
  * `--predict` (R599) runs (a) to (d) under the lease and stops: it may fill the shared symbol cache
  * (a read from the server into the write-once cache, ruling (b)), and it writes no config or launch
@@ -75,6 +75,7 @@ import {
   DEMO_SERVER,
   type Decided,
   HOST,
+  PublishOutcomeUnknownError,
   type ResidentPair,
   SERVERS,
   type ServerName,
@@ -122,10 +123,12 @@ export const EXPECTED_KEYS = ["BC_DEV_USER", "BC_DEV_PASSWORD"] as const;
 // PR-478 (R1170): 1.0.0.31 added the client-run op, the self-marked End and the attestation rows (headless
 // unchanged). PR-479 amendment 8 (R1244): the 1.0.0.32 build pages ReadClientAttestation (10 rows a page;
 // headless unchanged), compiled clean (errors 0, warnings 0). No client-run op is ever opened on bc1-bc3
-// (PR-478 pre-commitment, amendment 6).
+// (PR-478 pre-commitment, amendment 6). PR-590 (PR-585 spec §3.1, §5): 1.0.0.34 adds RunMutantManyWithCoverage
+// (per-method coverage with a sentinel), `elapsedMs` on every RunMany answer and a 960 s RunMany run runway
+// (single calls stay at 600 s); compiled clean (no diagnostics). 1.0.0.33 (bc2 only, step 0) dropped elapsedMs.
 export const CONTROL_APP =
-  "/coord/handoff/PR-479/control/pinned/LethAL_LethAL Control_1.0.0.32.app";
-export const CONTROL_SHA256 = "82750155aca7392d60bb829128e7c7d3c473d7ab676b195f916d552e0cba23c8";
+  "/coord/handoff/PR-590/control/pinned/LethAL_LethAL Control_1.0.0.34.app";
+export const CONTROL_SHA256 = "72ae681bd74b0f924ee1b9bbf8a97f8a39f58c5aabaa8d327e5132d60a5ec1c2";
 /**
  * PR-462: servers kept on another build. bc4 stays on PR-309's 1.0.0.29 (R1138) while lethal-bugs'
  * DOTests pinned series (PR-427) runs there: it records "LethAL Control: 1.0.0.29" as a pin. Remove
@@ -510,7 +513,8 @@ export async function withLease<T>(
     result = { ok: false, error };
   }
   if (timer !== undefined) clearInterval(timer);
-  if (!result.ok && keepOnFailure) {
+  // R1295 (PR-623): a publish with an unknown outcome may still be running on the server (R44): never released then.
+  if (!result.ok && (keepOnFailure || result.error instanceof PublishOutcomeUnknownError)) {
     console.error(
       `  lease KEPT: ${token}\n  release it when the server is known healthy: kraken coord release ${server} ${token}`,
     );
@@ -857,16 +861,16 @@ export interface SetupArgs {
   readonly predict?: boolean;
 }
 
-/** What `--server all` means: the BC 28.4 servers. bc4 and bc5 (BC 29) are never reached by `all`. */
+/** What `--server all` means: the BC 28.4 servers. bc4, bc5 and bc6 (BC 29) are never reached by `all`. */
 export const ALL_SERVERS: readonly ServerName[] = ["bc1", "bc2", "bc3"];
 
 const isServerName = (s: string | undefined): s is ServerName =>
   s !== undefined && Object.hasOwn(SERVERS, s);
 
 const USAGE =
-  "usage: bun scripts/bc-linux-setup.ts --server bc1|bc2|bc3|bc4|bc5|all [--lane <lane>] [--dry-run | --predict] [--with-continia [--accept-build <version>]] [--held-lease <token>]\n" +
-  "       bun scripts/bc-linux-setup.ts --server bc1|bc2|bc3|bc4|bc5|all --write-config-only\n" +
-  "       `all` is bc1, bc2 and bc3 (BC 28.4). bc4 and bc5 (BC 29) are named on their own; --with-continia is bc3 only.";
+  "usage: bun scripts/bc-linux-setup.ts --server bc1|bc2|bc3|bc4|bc5|bc6|all [--lane <lane>] [--dry-run | --predict] [--with-continia [--accept-build <version>]] [--held-lease <token>]\n" +
+  "       bun scripts/bc-linux-setup.ts --server bc1|bc2|bc3|bc4|bc5|bc6|all --write-config-only\n" +
+  "       `all` is bc1, bc2 and bc3 (BC 28.4). bc4, bc5 and bc6 (BC 29) are named on their own; --with-continia is bc3 only.";
 
 export function parseArgs(argv: readonly string[]): SetupArgs {
   let server: string | undefined;
@@ -905,8 +909,8 @@ export function parseArgs(argv: readonly string[]): SetupArgs {
   )
     throw new Error(`--write-config-only takes only --server\n${USAGE}`);
   if (predict && dryRun) throw new Error(`--predict and --dry-run exclude each other\n${USAGE}`);
-  // bc3's Continia stack is 28.x only: bc4 and bc5 (BC 29) take no `--with-continia`.
-  if (withContinia && (server === "bc4" || server === "bc5"))
+  // bc3's Continia stack is 28.x only: bc4, bc5 and bc6 (BC 29) take no `--with-continia`.
+  if (withContinia && (server === "bc4" || server === "bc5" || server === "bc6"))
     throw new Error(`--with-continia is for bc3 only (${server} is BC 29)\n${USAGE}`);
   if (writeConfigOnly && (isServerName(server) || server === "all"))
     return {

@@ -1062,7 +1062,7 @@ describe("PR-595: resume baseline drift", () => {
     expect(s.report.resumeBaselineDrift?.tests).toHaveLength(1);
     expect(s.report.resumeBaselineDrift?.mutants).toEqual(scored);
     expect(s.report.validity.caveats).toContain("resume-baseline-drift");
-    expect(warned(s.events, "resume-baseline-drift")[0]).toContain(
+    expect(warned(s.events, "resume-baseline-grade-changed")[0]).toContain(
       `Sandbox Tests.Pond now not-green, run ${s.first} green`,
     );
     // The link a later resume walks.
@@ -1074,7 +1074,7 @@ describe("PR-595: resume baseline drift", () => {
     expect(s.drift).toEqual([]);
     expect(s.report.resumeBaselineDrift).toBeUndefined();
     expect(s.report.validity.caveats).not.toContain("resume-baseline-drift");
-    expect(warned(s.events, "resume-baseline-drift")).toEqual([]);
+    expect(warned(s.events, "resume-baseline-grade-changed")).toEqual([]);
   });
 
   test("an earlier run that scored the batch but stored no baseline is unknown: in the field and the console, not a warning or caveat", async () => {
@@ -1085,7 +1085,7 @@ describe("PR-595: resume baseline drift", () => {
     expect(s.report.resumeBaselineDrift?.unknownRuns).toEqual([s.first]);
     expect(s.report.validity.caveats).not.toContain("resume-baseline-drift");
     // Review 1/2: a gate pins warning codes; an unknown is said in the report, not as a warning per batch.
-    expect(warned(s.events, "resume-baseline-drift")).toEqual([]);
+    expect(warned(s.events, "resume-baseline-grade-changed")).toEqual([]);
     expect(renderConsole(s.report)).toContain(
       `run(s) ${s.first} stored no baseline to compare (unknown, not unchanged)`,
     );

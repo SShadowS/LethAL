@@ -484,10 +484,13 @@ codeunit 91002 "LC Control State"
         exit(GraceMs() + RenewPeriodMs());
     end;
 
-    /// <summary>PR-309: the largest call bound a run claim's runway adds (600 s).</summary>
+    /// <summary>PR-309: the largest call bound a run claim's runway adds. PR-590 (PR-585 spec §3.1): 960 s, so a
+    /// RunMany call at the 900 s request ceiling plus its stop grace stays inside the runway, and TryRenew answers its
+    /// heartbeats from the fast path for the whole call (600 s ran out about 605 s in, and the locked renew is R1138's
+    /// trigger).</summary>
     local procedure MaxRunBoundMs(): Integer
     begin
-        exit(600000);
+        exit(960000);
     end;
 
     /// <summary>PR-309: one wire value (a ceiling or a grace) clamped to 0..MaxRunBoundMs(), so two of
@@ -502,10 +505,11 @@ codeunit 91002 "LC Control State"
     end;
 
     /// <summary>PR-309: the bound a single RunMutant / RunMutantWithCoverage call claims (its budget is
-    /// not on the wire, so the server takes the cap).</summary>
+    /// not on the wire, so the server takes a fixed bound). PR-590: kept at 600 s, PR-309's value, when the RunMany cap
+    /// rose to 960 s: a single method's call is not a long call, and its runway does not grow.</summary>
     procedure SingleRunBoundMs(): Integer
     begin
-        exit(MaxRunBoundMs());
+        exit(600000);
     end;
 
     /// <summary>PR-309: when a run marker clears, bring the long run runway back to the ordinary one,

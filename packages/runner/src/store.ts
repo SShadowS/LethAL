@@ -767,6 +767,30 @@ CREATE TABLE IF NOT EXISTS installed_bundle_files (
   text_gz BLOB NOT NULL,
   PRIMARY KEY (run_id, batch_index, path)
 );
+-- PR-590 (PR-585 spec r3 §3): one warm replay's outcome per key (replayKey: the ordered tests, the planned calls,
+-- the build hash, the control version and the server), so a resume reuses it only when all five match. outcome is
+-- {"evidence": {test: lineEvidence}} or {"none": reason}. Never PR-552's warm confirmation (MINOR). A whole new
+-- TABLE needs no migrate() step.
+CREATE TABLE IF NOT EXISTS bc_warm_replays (
+  replay_key TEXT PRIMARY KEY,
+  run_id INTEGER NOT NULL,
+  build_hash TEXT NOT NULL,
+  control_version TEXT NOT NULL,
+  server TEXT NOT NULL,
+  outcome TEXT NOT NULL,
+  recorded_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+-- PR-606: the reach prune's shadow or plan record, one per mutant per run (the FINAL walk's, R1174), keyed by the full
+-- site key. payload is JSON (the orchestrator's prune row). Read by scripts/p1-warm-score.ts. A new TABLE needs no
+-- migrate() step.
+CREATE TABLE IF NOT EXISTS bc_prune_shadow (
+  run_id INTEGER NOT NULL,
+  mutant_id TEXT NOT NULL,
+  site_key TEXT NOT NULL,
+  mode TEXT NOT NULL,
+  payload TEXT NOT NULL,
+  PRIMARY KEY (run_id, site_key)
+);
 `;
 
 /**
@@ -777,12 +801,16 @@ CREATE TABLE IF NOT EXISTS installed_bundle_files (
  * PR-578 added `CoverageMap.lineEvidence` WITHOUT a bump: nothing reads it yet, and a bump would stop every in-flight
  * resume from reusing its baseline. So its absence must always read as "no line evidence" (undecided reach), never as
  * "no line was hit"; the first reader that decides anything from it bumps this.
+ * 3: PR-606, that first reader (the reach prune's cold lines). A format-2 snapshot may predate `lineEvidence`, so it
+ * is never reused: every run on this build takes one fresh baseline per batch the first time.
  */
-export const SNAPSHOT_PAYLOAD_FORMAT = 2;
+export const SNAPSHOT_PAYLOAD_FORMAT = 3;
 
 /** The `mutants` rows history may lend: survivors, never a pruned one (PR-303: it never ran a test). */
 const LENDABLE_SURVIVOR =
-  "verdict IN ('survived', 'known-survivor') AND COALESCE(failure_note, '') NOT LIKE 'pruned:%'";
+  "verdict IN ('survived', 'known-survivor') AND COALESCE(failure_note, '') NOT LIKE 'pruned:%'" +
+  // PR-606 (review S3): never from a run measured in the reach prune's planned calls.
+  " AND run_id NOT IN (SELECT run_id FROM bc_prune_shadow)";
 
 export class ResultsStore {
   readonly db: Database;
@@ -2680,6 +2708,69 @@ export class ResultsStore {
     this.db
       .query("INSERT OR IGNORE INTO lost_batches (run_id, batch_index, note) VALUES (?, ?, ?)")
       .run(runId, batchIndex, note);
+  }
+
+  /** PR-590: record one warm replay's outcome under its key. The first record wins (a key is deterministic). */
+  recordWarmReplay(r: {
+    readonly key: string;
+    readonly runId: number;
+    readonly buildHash: string;
+    readonly controlVersion: string;
+    readonly server: string;
+    readonly outcome: string;
+  }): void {
+    JSON.parse(r.outcome); // caller-contract check: never store text a reader cannot parse
+    this.db
+      .query(
+        "INSERT OR IGNORE INTO bc_warm_replays (replay_key, run_id, build_hash, control_version, server, outcome) VALUES (?, ?, ?, ?, ?, ?)",
+      )
+      .run(r.key, r.runId, r.buildHash, r.controlVersion, r.server, r.outcome);
+  }
+
+  /** PR-606: one mutant's prune record. A second record for the same site in one run is a caller bug: it throws. */
+  recordPruneShadow(r: {
+    readonly runId: number;
+    readonly mutantId: string;
+    readonly siteKey: string;
+    readonly mode: string;
+    readonly payload: unknown;
+  }): void {
+    this.db
+      .query(
+        "INSERT INTO bc_prune_shadow (run_id, mutant_id, site_key, mode, payload) VALUES (?, ?, ?, ?, ?)",
+      )
+      .run(r.runId, r.mutantId, r.siteKey, r.mode, JSON.stringify(r.payload));
+  }
+
+  /** PR-606: whether the run ran under the reach prune (it wrote any prune record). */
+  hasPruneShadow(runId: number): boolean {
+    return this.db.query("SELECT 1 FROM bc_prune_shadow WHERE run_id = ? LIMIT 1").get(runId) !== null;
+  }
+
+  /** PR-606: a run's prune records, in insertion order. */
+  listPruneShadow(
+    runId: number,
+  ): { mutantId: string; siteKey: string; mode: string; payload: unknown }[] {
+    return (
+      this.db
+        .query(
+          "SELECT mutant_id, site_key, mode, payload FROM bc_prune_shadow WHERE run_id = ? ORDER BY rowid",
+        )
+        .all(runId) as { mutant_id: string; site_key: string; mode: string; payload: string }[]
+    ).map((r) => ({
+      mutantId: r.mutant_id,
+      siteKey: r.site_key,
+      mode: r.mode,
+      payload: JSON.parse(r.payload) as unknown,
+    }));
+  }
+
+  /** PR-590: a recorded replay's outcome text for `key`, or `undefined` when none was recorded. */
+  findWarmReplay(key: string): string | undefined {
+    const row = this.db
+      .query("SELECT outcome FROM bc_warm_replays WHERE replay_key = ?")
+      .get(key) as { outcome: string } | null;
+    return row?.outcome;
   }
 
   /**

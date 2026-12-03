@@ -81,6 +81,90 @@ describe("R966: the stop line names its cause", () => {
   });
 });
 
+// PR-599 (R1300): the pace comes from wall time on the (seamed) monotonic clock, not from `durationMs`, which on bcdev
+// left out the confirmations (a median of 53 s beside a real 167 s a covered mutant).
+describe("PR-599: the progress line's pace", () => {
+  const scored = (id: string, verdict: string, covering: string[]): RunEventInput =>
+    ({
+      type: "mutant-scored",
+      mutant: mutantFixture(id),
+      verdict,
+      batchIndex: 0,
+      durationMs: covering.length > 0 ? 5_000 : 0, // the covering call alone: never the pace
+      coveringTests: covering,
+    }) as unknown as RunEventInput;
+
+  test("covered mutants an hour and an ETA from elapsed time; carried covered count as done, not as pace", () => {
+    const { out, write } = lines();
+    let t = 0;
+    const r = createProgressRenderer(write, { heartbeatMs: 0, now: () => t });
+    r(ev({ type: "phase-entered", phase: "mutants" }));
+    r(
+      ev({
+        type: "coverage-split",
+        batchIndex: 0,
+        untargetedTriggerCount: 0,
+        coveredCount: 10,
+        noCoverageCount: 2,
+        unplaceableCount: 0,
+        unplaceableMutants: [],
+      }),
+    );
+    r(
+      ev({
+        type: "mutant-carried",
+        mutant: mutantFixture("M1"),
+        verdict: "survived",
+        fromRunId: 1,
+        batchIndex: 0,
+      } as unknown as RunEventInput),
+    );
+    // Two covered mutants decided by calls in 1 h: 2/h; 10 - 2 live - 1 carried = 7 left, so 3 h 30 min.
+    t = 1_800_000;
+    r(ev(scored("M2", "killed", ["T.A"])));
+    t = 3_600_000;
+    r(ev(scored("M3", "survived", ["T.A"])));
+    expect(out.at(-1)).toContain(", covered 3/10 at 2.0/h, ETA 3h 30m");
+  });
+
+  test("a no-coverage mutant is neither pace nor covered; before any covered mutant there is no pace", () => {
+    const { out, write } = lines();
+    let t = 0;
+    const r = createProgressRenderer(write, { heartbeatMs: 0, now: () => t });
+    r(ev({ type: "phase-entered", phase: "mutants" }));
+    t = 60_000;
+    r(ev(scored("M1", "no-coverage", [])));
+    expect(out.at(-1)).not.toContain("covered");
+  });
+
+  // Review 4/5: no coverage-split (coverage "none", bcdev client mode), or more decided than it planned (R644's
+  // history candidates it leaves out): the pace alone, never "/0" or an ETA cut short.
+  test("no planned count, or one overrun: the pace without '/N' and without an ETA", () => {
+    const { out, write } = lines();
+    let t = 0;
+    const r = createProgressRenderer(write, { heartbeatMs: 0, now: () => t });
+    r(ev({ type: "phase-entered", phase: "mutants" }));
+    t = 3_600_000;
+    r(ev(scored("M1", "killed", ["T.A"])));
+    expect(out.at(-1)).toContain(", covered 1 at 1.0/h");
+    expect(out.at(-1)).not.toContain("ETA");
+    r(
+      ev({
+        type: "coverage-split",
+        batchIndex: 0,
+        untargetedTriggerCount: 0,
+        coveredCount: 1,
+        noCoverageCount: 0,
+        unplaceableCount: 0,
+        unplaceableMutants: [],
+      }),
+    );
+    r(ev(scored("M2", "killed", ["T.A"])));
+    expect(out.at(-1)).toContain(", covered 2 at 2.0/h");
+    expect(out.at(-1)).not.toContain("2/1");
+  });
+});
+
 describe("progress renderer", () => {
   test("names the phase on entry", () => {
     const { out, write } = lines();

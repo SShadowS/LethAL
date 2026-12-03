@@ -78,6 +78,11 @@ export class WorkDateGuard {
     }
   }
 
+  /** PR-590: inside a batch's baseline bracket (`baselinePhase(true)`). */
+  inBaselinePhase(): boolean {
+    return this.inBaseline;
+  }
+
   /** The baseline date of the current batch, `undefined` in hub mode or when none is known. */
   batchWorkDate(): string | undefined {
     return this.enabled ? this.baselineDate : undefined;

@@ -40,6 +40,12 @@ import { BCDEV_CLIENT } from "./backend";
 import { isClientFencedMode } from "./backend";
 import { BcAnswerUnreadError, BcRedirectRefusedError, bcFetch, withDeadline } from "./bc-fetch";
 import {
+  type LineEvidence,
+  type ReplayCallAnswer,
+  assertReplayControlVersion,
+  replayAnswerOf,
+} from "./bc-warm-evidence";
+import {
   ClientCoverageError,
   type IdRange,
   parseClientCoverageChunks,
@@ -238,8 +244,8 @@ export interface BcDevConfig {
 }
 
 /**
- * PR-479 review S4: how long the control app lets a client op stay bound: its cap (`MaxRunBoundMs` in ControlState,
- * 600 s). The driver gets ONE total deadline for the op, from the bind to `ran`, of this bound minus 60 s, so the
+ * PR-479 review S4: how long the control app lets a client op stay bound: 600 s, under its cap (`MaxRunBoundMs` in
+ * ControlState, 600 s until 1.0.0.32 and 960 s since PR-590's 1.0.0.33; a client op always sends this 600 s). The driver gets ONE total deadline for the op, from the bind to `ran`, of this bound minus 60 s, so the
  * driver's deadline always fires before the control's.
  */
 const CLIENT_RUN_BOUND_MS = 600_000;
@@ -1590,6 +1596,27 @@ export class BcDevMcpBackend implements ExecutionBackend {
         "BcDevMcpBackend: runMany() is for a MUTANT run; no mutant is pending, and a baseline keeps the single-method call because coverage is per test",
       );
     }
+    // PR-606: a warm replay (PR-590's checks, moved here so the replay goes through the walk's fenced path, review B1).
+    let filter: string | undefined;
+    if (opts.replayCoverage === true) {
+      if (opts.confirmation !== true)
+        throw new Error(
+          "BcDevMcpBackend: runMany({ replayCoverage }) runs unmutated: confirmation: true",
+        );
+      if (this.workDates.inBaselinePhase())
+        throw new Error(
+          "BcDevMcpBackend: a warm replay inside the baseline bracket — a replay runs after the batch's baseline (R1131)",
+        );
+      filter = this.coverageObjectIdFilter;
+      if (filter === undefined)
+        throw new Error(
+          "BcDevMcpBackend: a warm replay needs the artifact's coverage object-id filter (R58)",
+        );
+      if (!this.replayControlChecked) {
+        assertReplayControlVersion(await this.controlVersion());
+        this.replayControlChecked = true;
+      }
+    }
     this.assertPendingDeployed();
     this.attemptSeq += 1;
     const opSeq = this.nextOpSeq;
@@ -1611,6 +1638,7 @@ export class BcDevMcpBackend implements ExecutionBackend {
       // R658 (I5): the warm confirmation's unmutated replay always gets the stop, like any
       // unmutated run; a mutant's group call only with `--stop-hung-sessions`.
       stopHungSessions: this.cfg.stopHungSessions === true || opts.confirmation === true,
+      ...(filter !== undefined ? { coverageObjectIdFilter: filter } : {}),
     });
     if (result.kind !== "verdicts") return { ...result, fencedOp };
     // R1131: every entry's start WorkDate against the batch's baseline. The first refused entry ends the call
@@ -1628,7 +1656,70 @@ export class BcDevMcpBackend implements ExecutionBackend {
         fencedOp,
       };
     }
-    return { ...result, verdicts: checked, fencedOp };
+    const { coverage, ...rest } = result;
+    return {
+      ...rest,
+      verdicts: checked,
+      fencedOp,
+      ...(coverage !== undefined
+        ? { lineEvidence: coverage.map((rows) => this.replayLineEvidence(rows)) }
+        : {}),
+    };
+  }
+
+  /** PR-590: the replay's control-version check passed once for this backend (one server, one control). */
+  private replayControlChecked = false;
+
+  /**
+   * PR-590 step 2 (PR-585 spec r3 §3): ONE planned call of a warm replay. The sequence runs UNMUTATED
+   * (`activate(null)` first; a pending mutant is refused) through `RunMutantManyWithCoverage`, filtered to this
+   * batch's artifact, with the hung-session stop always on (R658). Returns the call's answer in the shape
+   * `replayEvidence` judges: each test's own line evidence by the cold path's rules (`replayLineEvidence`), or no
+   * evidence at all, with its cause, for an answer that is not a verdict set or whose start WorkDate moved. Never a
+   * verdict. Refuses by name a control below 1.0.0.34 (`ReplayControlTooOldError`), before any call, and a call inside
+   * the baseline bracket (its date would become the batch's, review M2).
+   */
+  async replayCall(opts: {
+    readonly methods: readonly { readonly ref: TestMethodRef; readonly budgetMs: number }[];
+    readonly requestCeilingMs: number;
+    readonly stopGraceMs: number;
+  }): Promise<ReplayCallAnswer> {
+    if (this.cfg.clientMode === true) throw new BcdevClientMethodRunError("replayCall");
+    // PR-606: UNFENCED (no reconcile, no resync, no quarantine); the walk replays through `runFencedMany` instead.
+    return replayAnswerOf(
+      await this.runMany({ ...opts, confirmation: true, replayCoverage: true }),
+    );
+  }
+
+  /**
+   * PR-590: a method's rows as line evidence by `buildFencedCoverageMap`'s own rules (PR-578): only declared,
+   * unrefused objects, only lines > 0, keyed by `objectKeyOf`, sorted. An EMPTY result is evidence too (the test
+   * executed none of the artifact), unlike the cold map's absent field.
+   */
+  replayLineEvidence(rows: readonly FencedCoverageRow[]): LineEvidence {
+    const lineMap = this.lineMap;
+    if (lineMap === undefined)
+      throw new Error(
+        "BcDevMcpBackend: no line map — deploy() must run (and succeed) before line evidence",
+      );
+    const evidence = new Map<string, Set<number>>();
+    for (const row of rows) {
+      const objectType = objectTypeName(row.objectType);
+      if (
+        !lineMap.declares(objectType, row.objectId) ||
+        lineMap.isRefused(objectType, row.objectId)
+      )
+        continue;
+      if (row.lineNo <= 0) continue;
+      const k = objectKeyOf(objectType, row.objectId, "fenced line evidence");
+      const set = evidence.get(k) ?? new Set<number>();
+      set.add(row.lineNo);
+      evidence.set(k, set);
+    }
+    const out: Record<string, number[]> = {};
+    for (const k of [...evidence.keys()].sort())
+      out[k] = [...(evidence.get(k) ?? [])].sort((a, b) => a - b);
+    return out;
   }
 
   private clientOpInFlight = false;

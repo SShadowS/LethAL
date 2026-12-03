@@ -68,8 +68,17 @@ export const KEEP_SELECTIONS: readonly KeepSelection[] = [
   ["report-parameters-no-xml-declaration", "t9-refusals", "Report", "SaveAs", "t9"],
   ["boolean-false-to-biginteger", "t9-refusals", "Conversion", "FieldValue", "t9"],
   ["recordref-method-not-open", "t9-refusals", "RecordRef", "Duplicate", "closed"],
-  // t10. PR-516 (R1251) retired keyref-method-never-assigned and xmldocument-readfrom-not-instream: their only cells are
-  // AL that BC's alc refuses (AL0192, AL0133), and no form alc accepts reaches either refusal (spec 2026-11-29-pr516-*).
+  // t10. PR-516 (R1251) retired keyref-method-never-assigned and xmldocument-readfrom-not-instream: their only cells were
+  // AL that BC's alc refuses (AL0192, AL0133) (spec 2026-11-29-pr516-*). PR-619 (R1312): PR-618's legal ReadFrom cell (an
+  // InStream never opened) reaches the XmlDocument entry, and BC answers it (false), so that case is back. The KeyRef
+  // entry stays retired: its legal form answers on al-runner, so nothing reaches it.
+  [
+    "xmldocument-readfrom-not-instream",
+    "t10-refusals",
+    "XmlDocument",
+    "ReadFrom",
+    "untouched InStream",
+  ],
   ["setfilter-unexpected-gt-date-range", "t10-refusals", "Filter", "SetFilterAngle", "t10"],
   ["setfilter-date-text-no-form", "t10-refusals", "Filter", "SetFilterDate", "-1M"],
   ["setfilter-not-a-biginteger", "t10-refusals", "Filter", "SetFilterBigInt", "GL00000000"],

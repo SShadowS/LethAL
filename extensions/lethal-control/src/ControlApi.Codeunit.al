@@ -1138,7 +1138,28 @@ codeunit 91003 "LC Control API"
     /// it can land inside this call; method 1 always starts.
     /// </summary>
     procedure RunMutantMany(TargetAppId: Text; ArtifactId: Text; AttemptId: Text; MutantId: Text; TestMethods: Text; StopAtFirstFailure: Boolean; RequestCeilingMs: Integer; StopGraceMs: Integer; LeaseEpoch: Integer; LeaseToken: Text; ServerGeneration: Text; OpSeq: BigInteger) ResultJson: Text
+    begin
+        ResultJson := RunMutantManyCore(TargetAppId, ArtifactId, AttemptId, MutantId, TestMethods, StopAtFirstFailure, RequestCeilingMs, StopGraceMs, LeaseEpoch, LeaseToken, ServerGeneration, OpSeq, false, '');
+    end;
+
+    /// <summary>
+    /// OData action (PR-590, 1.0.0.33; PR-585 spec §5): `RunMutantMany` with Code Coverage collected PER METHOD. Each
+    /// method entry also carries `coverage` (its own rows, `RunMutantWithCoverage`'s shape, restricted to
+    /// `CoverageObjectIdFilter`), `coverageSentinel` (the "LC Coverage Sentinel" hit inside that method's window; false
+    /// means no recording, and its rows prove nothing), `coverageScannedRows` and `coverageEmittedRows`. A NEW action
+    /// rather than a parameter, so `RunMutantMany`'s OData signature, and every client already calling it, is unchanged.
+    /// An empty filter is refused here, before phase 1 claims anything (R58: unfiltered coverage does not answer in time).
+    /// </summary>
+    procedure RunMutantManyWithCoverage(TargetAppId: Text; ArtifactId: Text; AttemptId: Text; MutantId: Text; TestMethods: Text; StopAtFirstFailure: Boolean; RequestCeilingMs: Integer; StopGraceMs: Integer; LeaseEpoch: Integer; LeaseToken: Text; ServerGeneration: Text; OpSeq: BigInteger; CoverageObjectIdFilter: Text) ResultJson: Text
+    begin
+        if DelChr(CoverageObjectIdFilter, '=', ' ') = '' then
+            Error('RunMutantManyWithCoverage: CoverageObjectIdFilter is empty; an unfiltered per-method coverage call is refused (R58).');
+        ResultJson := RunMutantManyCore(TargetAppId, ArtifactId, AttemptId, MutantId, TestMethods, StopAtFirstFailure, RequestCeilingMs, StopGraceMs, LeaseEpoch, LeaseToken, ServerGeneration, OpSeq, true, CoverageObjectIdFilter);
+    end;
+
+    local procedure RunMutantManyCore(TargetAppId: Text; ArtifactId: Text; AttemptId: Text; MutantId: Text; TestMethods: Text; StopAtFirstFailure: Boolean; RequestCeilingMs: Integer; StopGraceMs: Integer; LeaseEpoch: Integer; LeaseToken: Text; ServerGeneration: Text; OpSeq: BigInteger; WithCoverage: Boolean; CoverageObjectIdFilter: Text) ResultJson: Text
     var
+        CodeCoverageMgt: Codeunit "Code Coverage Mgt.";
         State: Codeunit "LC Control State";
         Runner: Codeunit "LC Run Many";
         Claimed: Boolean;
@@ -1157,6 +1178,11 @@ codeunit 91003 "LC Control API"
     begin
         // R206 §2.1: the session-freshness predicate, read ONCE at the very top (see RunMutant).
         TestRunsBefore := State.TestMethodRunsSoFar();
+        // PR-590 review delta MINOR: also stop app-started coverage BEFORE phase 1, for a pooled session in which an
+        // earlier call's raise skipped every later Stop (TryFinishRun itself raising). A no-op otherwise; a raise
+        // here comes before any claim.
+        if WithCoverage then
+            CodeCoverageMgt.StopApplicationCoverage();
 
         // PHASE 1 — identical to RunMutant's (PR-309: the run bound is the call's ceiling + stop grace).
         State.TryBeginRun(LeaseEpoch, LeaseToken, ServerGeneration, AttemptId, OpSeq, TargetAppId, ArtifactId, MutantId, State.ClampRunBoundMs(RequestCeilingMs) + State.ClampRunBoundMs(StopGraceMs), Claimed, ClaimReason);
@@ -1170,6 +1196,8 @@ codeunit 91003 "LC Control API"
 
         // PHASE 2 — the loop, behind one boundary. A raise anywhere inside is caught here.
         Runner.SetRequest(AttemptId, OpSeq, TestMethods, StopAtFirstFailure, RequestCeilingMs, StopGraceMs);
+        if WithCoverage then
+            Runner.SetCoverage(CoverageObjectIdFilter);
         if Runner.Run() then
             GroupResults := Runner.Results()
         else
@@ -1183,6 +1211,11 @@ codeunit 91003 "LC Control API"
         // PHASE 3 — identical to RunMutant's. A refusal DISCARDS results and runError alike. It
         // runs BEFORE the suite-unresolved answer below, so a refused request never strands the op.
         State.TryFinishRun(LeaseEpoch, LeaseToken, ServerGeneration, AttemptId, OpSeq, TargetAppId, ArtifactId, MutantId, Verified, FinishReason);
+        // PR-590 review S1: a raise inside a method's coverage window skips the loop's Stop, and "Code Coverage Mgt."
+        // is SingleInstance, so the session would keep recording and refuse the next Start ("cannot nest"). Stopped
+        // here on every path, AFTER phase 3 (a raise here can then never strand the op); a no-op when nothing runs.
+        if WithCoverage then
+            CodeCoverageMgt.StopApplicationCoverage();
         if not Verified then
             exit(BuildManyStatus('lease-invalid', TargetAppId, ArtifactId, AttemptId, MutantId, '', '', false, false, FinishReason, -1));
         // R206 §4 item 1: a request that did not resolve to exactly one function line per pair ran
@@ -1695,6 +1728,9 @@ codeunit 91003 "LC Control API"
                     Obj.Add('ranCount', Tok);
                     Group.Get('methods', Tok);
                     Obj.Add('methods', Tok);
+                    // PR-590: carried through, or the client never sees it (found live on bc2 in step 0, 1.0.0.33).
+                    Group.Get('elapsedMs', Tok);
+                    Obj.Add('elapsedMs', Tok);
                 end;
             end;
         Obj.WriteTo(Out);
