@@ -95,6 +95,7 @@ export const SWEEP_JOINS: readonly { readonly family: string; readonly join: str
   { family: "captions-languages", join: "PR-611/joined.tsv" },
   { family: "code-keys", join: "PR-612/joined.tsv" },
   { family: "date-keys", join: "PR-616/joined.tsv" },
+  { family: "record-views", join: "PR-637/joined.tsv" },
 ];
 
 /** The families SWEEP_JOINS does not list (no stored BC answer): named in the summary so a gap is never silent. */
