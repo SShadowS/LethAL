@@ -317,6 +317,9 @@ const UNJUDGED: ReadonlyMap<string, string> = new Map([
   // PR-516 (R1251): only AL that BC's alc refuses reached these refusals (AL0192). PR-619: the XmlDocument entry has a
   // legal cell again and is judged by its case; the KeyRef entry's legal form answers on al-runner, so it stays here.
   ...word("no-valid-al-cell", "keyref-method-never-assigned"),
+  // PR-635 amendment 3: no case of its own; leg C's cascade-manual-binding case (B_BindAgain) is judged under it on an
+  // ADR-083 build, and on `current` no row carries ranAfterRefused, so a case of its own would read nothing there.
+  ...word("no-family-cell-yet", "ran-after"),
 ]);
 
 describe("PR-363: every keep entry is judged by a case or pinned with its reason", () => {
@@ -330,8 +333,8 @@ describe("PR-363: every keep entry is judged by a case or pinned with its reason
     // a name listed twice would collapse in the Map and fall short; PR-365 added 3 RelationFieldNo rows (BaseApp tables);
     // PR-411 the 4 R1205 rows (2 placeholder Pdf reads of BaseApp reports, Evaluate, RunRequestPage); PR-431 removed
     // PR-408's 2 edge rewordings and PR-419's '1=18' one (now judged by edge-refusals' 4 cases); PR-516 moved 2 retired cases here;
-    // PR-619 took the XmlDocument one back out (judged by its case again)
-    expect(UNJUDGED.size).toBe(77);
+    // PR-619 took the XmlDocument one back out (judged by its case again); PR-635 added ran-after
+    expect(UNJUDGED.size).toBe(78);
     for (const e of fresh) expect(old.has(e)).toBe(false);
     for (const e of pinned) expect(old.has(e) || fresh.has(e)).toBe(false);
     expect([...old, ...fresh, ...pinned].sort()).toEqual([...all].sort());
