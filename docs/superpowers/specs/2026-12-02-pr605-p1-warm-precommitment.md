@@ -169,8 +169,9 @@ Full result: `/coord/handoff/PR-613/result.md`.
 - **Criteria 1, 3 and 4 held in every area:** 0 false drops, 0 kills by a dropped test (446 kills, all with a killer),
   and 0 keys whose two replays disagree.
 - **The cause:** one order-dependent E-Documents test (68961
-  `Modern_ModifyCDOFileName_WhenMergeResolvesToNonEmpty_UsesConfiguredFilename`) fails planned call 14 with no
-  mutation. That ends every E-Documents key's replay and deviates every walk. It covers 89% of E-Documents' pairs. The
+  `Modern_ModifyCDOFileName_WhenMergeResolvesToNonEmpty_UsesConfiguredFilename`) fails, with no mutation, the planned
+  call that holds it (call 2, 8, 9, 10 or 14, depending on the key). That ends the replay of every key whose sequence
+  holds it (7 of 11) and deviates every such walk. It covers 89% of E-Documents' pairs. The
   P2 proposal is R1332.
 - **Predictions:** P-a met; P-b met (26 of 26 undecided, none "not reached"); P-c observed but its move list was not
   computed; P-d met (0 caps; deviated keys 53 / 0 / 1); P-e and P-f not run.
