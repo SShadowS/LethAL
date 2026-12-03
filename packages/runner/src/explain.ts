@@ -317,7 +317,7 @@ import { refuseRetiredV2Report } from "./v2-retired";
  * coverage mode `client-fenced` to the modes this build can interpret. PR-537 (v38 still unreleased) adds the caveat
  * value `shaped-recheck-kills`, and PR-538 (still unreleased) `alone-recheck-verdicts`. PR-584 (still unreleased) adds
  * `run-timings-void`, PR-595 (still unreleased) `resume-baseline-drift`, and PR-596 (still unreleased)
- * `recheck-budget-exhausted`.
+ * `recheck-budget-exhausted`. PR-628 (still unreleased) adds the optional `$.survivors[].reachMeasuredInRun`.
  */
 export const EXPLAIN_SCHEMA_VERSION = 38;
 
@@ -482,6 +482,8 @@ export interface ExplainSurvivor {
   /** GH-24: verbatim from the report row, the tests whose run reached this mutant's own
    *  statement. Present exactly when the row has `guardReached`, so `[]` means none reached. */
   readonly reachedBy?: readonly string[];
+  /** R1317: verbatim from the report row: on a carried survivor, the run that measured `reach`. */
+  readonly reachMeasuredInRun?: number;
   /** `EXPLAIN_ATTRIBUTION_INTERPRETATIONS[attribution]`, by reference. */
   readonly interpretation: Interpretation;
   /** `GUARD_EVIDENCE_INTERPRETATIONS[guardEvidence]`, by reference. */
@@ -1238,12 +1240,26 @@ export function assertExplainableReport(value: unknown): SessionReport {
         mutant.carried,
       );
     }
-    // GH-24b: a carried row's reach was not measured in this run, so the writer never gives it a
-    // reach answer; one present came from somewhere else and would be projected as this run's.
-    if (mutant.carried === true && (guardReached !== undefined || reachedBy !== undefined)) {
+    // GH-24b, R1317: a carried row's reach was not measured in this run, so the writer gives it one only
+    // with the run that measured it; one without that would be projected as this run's. And only a
+    // carried row's reach was measured elsewhere.
+    const measuredIn = mutant.reachMeasuredInRun;
+    if (
+      measuredIn !== undefined &&
+      (typeof measuredIn !== "number" || !Number.isInteger(measuredIn) || measuredIn < 1)
+    ) {
+      refuse(`${where} has a reachMeasuredInRun that is not a run id`, measuredIn);
+    }
+    if (mutant.carried === true && guardReached !== undefined && measuredIn === undefined) {
       refuse(
-        `${where} is carried and has guardReached or reachedBy; a carried row's reach was not measured in this run`,
+        `${where} is carried and has guardReached without reachMeasuredInRun; a carried row's reach was not measured in this run`,
         { guardReached, reachedBy },
+      );
+    }
+    if (measuredIn !== undefined && (mutant.carried !== true || guardReached === undefined)) {
+      refuse(
+        `${where} has reachMeasuredInRun but is not a carried row with guardReached; the writer sets it only there`,
+        { carried: mutant.carried, guardReached, reachMeasuredInRun: measuredIn },
       );
     }
     // C02-01: `survivorOf` reads `readerMark.key` and `.reason`. `null` would throw a TypeError
@@ -1508,7 +1524,7 @@ export function survivorEvidenceOf(
   // measured reach is kept; everything else is not decided.
   const reach: SurvivorReach =
     measured === undefined
-      ? m.carried !== true && m.guardReached === true
+      ? m.guardReached === true // R1317: a carried row has it only with the run that measured it
         ? "reached-unnoticed"
         : "not-decided"
       : survivorReachOf(measured, guardEvidence, m.guardReached, m.reachGrain, m.carried === true);
@@ -1543,6 +1559,7 @@ function survivorOf(
     reachInterpretation: keyed(REACH_INTERPRETATIONS, reach, "reach"),
     ...(m.reachGrain !== undefined ? { reachGrain: m.reachGrain } : {}),
     ...(m.reachedBy !== undefined ? { reachedBy: [...m.reachedBy] } : {}),
+    ...(m.reachMeasuredInRun !== undefined ? { reachMeasuredInRun: m.reachMeasuredInRun } : {}),
     // C02-01: copied field by field, never an object spread, so an unexpected extra property on
     // the report row cannot ride through into the output.
     batchIndex: m.batchIndex,

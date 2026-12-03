@@ -788,6 +788,9 @@
               "type": "string"
             }
           },
+          "reachMeasuredInRun": {
+            "type": "number"
+          },
           "carried": {
             "type": "boolean"
           },

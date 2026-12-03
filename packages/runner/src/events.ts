@@ -757,6 +757,10 @@ export type RunEventInput =
       readonly coveringTests: readonly string[];
       readonly coverageAttribution?: CoverageAttribution;
       readonly runner?: RunnerKind;
+      /** R1317: the carried reach (see `MutantOutcome.reachMeasuredInRun`): all three or none. */
+      readonly guardReached?: boolean;
+      readonly reachedBy?: readonly string[];
+      readonly reachMeasuredInRun?: number;
       /**
        * PR-456: this survivor was measured on a database the server has since lost (carried across a
        * restart), or on a run that carried one. The fold derives the caveat `resumed-across-restart`

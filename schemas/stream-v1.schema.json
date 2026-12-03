@@ -2388,6 +2388,18 @@
             "client-services"
           ]
         },
+        "guardReached": {
+          "type": "boolean"
+        },
+        "reachedBy": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "reachMeasuredInRun": {
+          "type": "number"
+        },
         "acrossRestart": {
           "const": true
         },

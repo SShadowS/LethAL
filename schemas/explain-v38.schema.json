@@ -288,6 +288,11 @@
             "items": { "type": "string" },
             "description": "GH-24: the covering tests whose run reached the mutant's own statement. Present exactly when the report row has guardReached, so [] means none reached."
           },
+          "reachMeasuredInRun": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "R1317: on a carried survivor, the run (in the results store) that measured its reach and reachedBy. Present exactly when the report row has it: a carried row with guardReached."
+          },
           "batchIndex": {
             "type": "integer",
             "description": "The batch of THIS run the row was recorded in. Mutant ids restart per batch, so (batchIndex, mutantCode) names a row and mutantCode alone does not. Always written by this build; optional here so an older explain output still validates."

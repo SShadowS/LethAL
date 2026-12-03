@@ -198,6 +198,8 @@ export interface SessionOutcome {
   readonly guardReached?: boolean;
   /** GH-24: see `MutantOutcome.reachedBy`. Present exactly when `guardReached` is. */
   readonly reachedBy?: readonly string[];
+  /** R1317: see `MutantOutcome.reachMeasuredInRun`. */
+  readonly reachMeasuredInRun?: number;
   /** R54: this verdict was CARRIED from a prior run by `--resume`, not measured here — see
    *  `MutantOutcome.carried`. */
   readonly carried?: boolean;
@@ -3159,6 +3161,14 @@ export interface MutantOutcome {
    */
   readonly reachedBy?: readonly string[];
   /**
+   * R1317: on a `carried` row, the run that MEASURED its `guardReached` and `reachedBy` (the first run
+   * of a chain of resumes that scored it, so possibly earlier than the resumed one). Present exactly
+   * on a carried row with `guardReached`; never on a row measured in this run. The verdict and the
+   * reach come from the same row, and a resume across another BC build or LethAL Control carries
+   * neither (R1280).
+   */
+  readonly reachMeasuredInRun?: number;
+  /**
    * R54: this verdict was CARRIED from a prior run by `--resume` rather than measured here.
    *
    * Provenance a consumer needs and cannot derive: the mutant is real and its verdict is real, but
@@ -3305,13 +3315,14 @@ export function survivorReachOf(
   reachGrain: ReachGrain | undefined,
   carried: boolean,
 ): SurvivorReach {
-  // GH-24b: a `--resume`-carried row's reach was not measured in this run, grain or no grain. Without
-  // this arm a carried row with no grain looks archived and the batch-wide signal decides it.
-  if (carried) return "not-decided";
+  // R1317: a carried row has `guardReached` only with the run that measured it (`reachMeasuredInRun`).
   if (guardReached === true) return "reached-unnoticed";
   // R975 review: `line` is execution evidence like `exact` (the baseline ran the statement's line).
   const proven = attribution === "exact" || attribution === "line";
   if (guardReached === false) return proven ? "covered-but-unreached" : "unreached-and-uncovered";
+  // GH-24b: a `--resume`-carried row's reach was not measured in this run, grain or no grain. Without
+  // this arm a carried row with no grain looks archived and the batch-wide signal decides it.
+  if (carried) return "not-decided";
   if (reachGrain !== undefined) return "not-decided";
   if (guardEvidence === "not-observed")
     return proven ? "covered-but-unreached" : "unreached-and-uncovered";
@@ -3723,6 +3734,7 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
       ...(o.guardReached !== undefined ? { guardReached: o.guardReached } : {}),
       ...(o.reachedBy !== undefined ? { reachedBy: o.reachedBy } : {}),
       ...(o.carried === true ? { carried: true } : {}),
+      ...(o.reachMeasuredInRun !== undefined ? { reachMeasuredInRun: o.reachMeasuredInRun } : {}),
       ...(o.mutant.triggerName !== undefined ? { triggerName: o.mutant.triggerName } : {}),
       ...(o.mutant.coverageArmNames !== undefined
         ? { coverageArmNames: o.mutant.coverageArmNames }

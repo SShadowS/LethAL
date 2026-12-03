@@ -995,6 +995,12 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
           ...(e.killReproduced === true ? { killReproduced: true as const } : {}),
           ...(e.reproducedFailure !== undefined ? { reproducedFailure: e.reproducedFailure } : {}),
           ...(e.runner !== undefined ? { runner: e.runner } : {}),
+          // R1317: the carried reach and the run that measured it.
+          ...(e.guardReached !== undefined ? { guardReached: e.guardReached } : {}),
+          ...(e.reachedBy !== undefined ? { reachedBy: e.reachedBy } : {}),
+          ...(e.reachMeasuredInRun !== undefined
+            ? { reachMeasuredInRun: e.reachMeasuredInRun }
+            : {}),
         });
         if (isKill(e.verdict) && e.killPosition !== undefined && e.killPosition > 1) warmKills += 1;
         break;

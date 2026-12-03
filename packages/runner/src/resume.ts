@@ -13,7 +13,7 @@ import {
   serializeKey,
   twinSiteOf,
 } from "./selection";
-import type { MutantVerdict, MutantVerdictRow, RunnerKind } from "./store";
+import type { MutantVerdict, MutantVerdictRow, RunnerKind, StoredReach } from "./store";
 
 /**
  * R47 — resuming an aborted run.
@@ -135,6 +135,8 @@ export interface CarriedVerdict {
   readonly coveringTests?: readonly string[];
   readonly coverageAttribution?: CoverageAttribution;
   readonly unplaceable?: boolean;
+  /** R1317: the prior row's decided reach and the run that measured it (`MutantVerdictRow.reach`). */
+  readonly reach?: StoredReach;
   /** PR-456: the batch of the prior run this row came from. A survivor carried across a restart is
    *  checked against THAT batch's baseline (`assertRestartRowBatch`). */
   readonly batchIndex?: number;
@@ -355,6 +357,7 @@ function carriedOf(row: MutantVerdictRow): CarriedVerdict {
       ? { coverageAttribution: row.coverageAttribution }
       : {}),
     ...(row.unplaceable !== undefined ? { unplaceable: row.unplaceable } : {}),
+    ...(row.reach !== undefined ? { reach: row.reach } : {}),
   };
 }
 
