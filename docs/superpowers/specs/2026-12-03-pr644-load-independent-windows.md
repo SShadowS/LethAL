@@ -172,3 +172,59 @@ figures are reported as one pair and the bound is INCONCLUSIVE; with none, INCON
 - **Equality:** per mutant, verdict and killingTest equal across all four arms (joined on the full site key). Any
   difference is a BLOCK on PR-644, not a speed figure.
 - Over either bound in a clean pair, the design comes back for review (item 5).
+
+## Amendment 4 (2026-12-03, about 23:45Z): the A/B failed; C becomes 75,000, written before the rebuild
+
+**What the A/B found** (`/coord/handoff/PR-644/result.md`; both pairs clean; 826 of 826 mutants equal across the
+four arms in verdict, killing test and covering set):
+- U went over both bounds in both pairs: boundary idle +38.2 and +38.7 points, and mutants-phase wall +10.5% twice.
+- On a quiet host T cut 1 window (no boundary). U always cut 5 windows.
+- **Cause: the unit's cost varies 5-10x between scopes.** On this scope a test method costs about 6.5 ms of
+  estimate (1,494 s over 228,885). On c8's full DO it costs 35.5-75 ms. Section 4 calibrated C on the second, so
+  this scope's count windows each held about 80 s of estimate, not 600 s.
+
+**What a boundary buys** (read from the code at 004fec293):
+- Under the split, all windows run as ONE queue (PR-151: no window barrier). A window number does two jobs:
+  - it feeds the look-ahead bound (`lookAhead.windowOf`, 1 window by default): a lane may not start a unit more than
+    one window ahead;
+  - it feeds the `--time-budget` check (`budgetSpent`).
+- Under a budget, Amendment 1's `WINDOW_TIME_CAP_MS` still closes windows at 600 s of estimate, whatever C is. So a
+  budgeted stop stays bounded under any C.
+- Without a budget, a stop loses at most about one window. On a scope whose whole estimate is under an hour, that is
+  at most the call either way.
+- So a scope this small gains nothing from boundaries. "One window below a count threshold" and a larger C are then
+  the same rule, and no second mechanism is added.
+
+**The new C, replayed per batch** (`/coord/handoff/PR-644/cut-batches.ts`: cut.ts per batch, since a real run cuts
+per call):
+
+| C (test methods a lane) | this scope, 4 lanes (228,885) | c8 full DO run 4, 7 lanes (1,722,157) |
+|---|---|---|
+| 12,000 (built) | 5 | 21 |
+| 57,300 | 1 | 5 |
+| 62,000-75,000 | 1 | 4 |
+| 100,000 (the knob's max) | 1 | 3 |
+
+- **Chosen: `WINDOW_METHOD_CAP` = 75,000.**
+  - This scope gets 1 window, with 31% headroom: its cap is 300,000 against 228,885.
+  - c8's full DO gets 4 windows. Today's time cut gives it about 15 (61,056 s / 4,200 s), so DO has fewer
+    boundaries, each a look-ahead wait.
+  - Still a count, so the window count does not move with load (R1315).
+  - The knob's range (1-100,000) is unchanged.
+- **Cost on DO, stated:** without a budget, a stop on full DO can now lose up to about a quarter of the call, where
+  today's 15 windows bound it near a fifteenth. With a budget, Amendment 1's time cap bounds it as before.
+
+**Rebuild and checks** (section 5's items, unchanged except as here):
+- Only the constant and the tests and comments that name it change. Item 1's determinism tests keep MORE THAN ONE
+  window on each side, using the test-only cap.
+- Item 3's full v3 gate is run on the rebuilt head. The gate legs run one window at workers 1, so their counts are
+  predicted unchanged.
+
+**The next A/B** (the orchestrator's word: quick, this scope only, 2 pairs, in a window the owner names):
+- Amendment 3's plan, scripts and bounds unchanged (at most +3 points idle, at most +5% wall). U is the rebuilt head.
+- **Predicted:** U cuts 1 window of 410 mutants in both arms. Its notice reads `(228885 test methods, cap 75000 a
+  lane)`. Any other count is a miss.
+- T cuts 1 to 3, as Amendment 3 says.
+- Where T also cuts 1, the two arms run the same single window, and both figures are predicted within the bounds.
+- Verdict, killing test and covering set equal per mutant across all four arms, as before.
+- If U is still over a bound in a clean pair, R1315 stays open with its instability documented, and nothing ships.
