@@ -98,7 +98,9 @@ export function createProgressRenderer(
     const perHour = (coveredLive * 3_600_000) / elapsedMs;
     const eachMs = elapsedMs / coveredLive;
     const done = coveredLive + coveredCarried;
-    const measured = `${coveredLive} measured in ${formatEta(elapsedMs)} = ${perHour.toFixed(1)}/h (${formatSeconds(eachMs)} each)`;
+    // Whole minutes are off by up to 30 s: under 10 min that breaks the sum, so seconds there (review minor 1).
+    const elapsed = elapsedMs < 600_000 ? formatSeconds(elapsedMs) : formatEta(elapsedMs);
+    const measured = `${coveredLive} measured in ${elapsed} =${perHour.toFixed(1)}/h (${formatSeconds(eachMs)} each)`;
     // Review 4/5: no `coverage-split` (coverage "none", bcdev client mode), or more decided than it planned (history
     // candidates it left out, R644): no planned count to show or to finish against, so no "/N" and no ETA.
     if (done > coveredPlanned) return `, covered ${done}: ${measured}`;
@@ -111,7 +113,7 @@ export function createProgressRenderer(
     if (resumedFrom === undefined) return "";
     const carried = `resumed run ${resumedFrom}, ${coveredCarried} covered carried`;
     return acrossRestart
-      ? ` this segment (${carried}; after a restart its kills and errors are re-measured, so this count restarts below run ${resumedFrom}'s)`
+      ? ` this segment (${carried}; across a restart: its kills and errors re-run)`
       : ` this segment (${carried})`;
   };
 
@@ -215,7 +217,9 @@ export function createProgressRenderer(
         break;
       }
       case "warning":
-        // PR-626: a restart with no survivor to carry still re-runs the prior kills; this warning says so per batch.
+        // PR-626: the one source for "across a restart": emitted only when THIS resume crossed one (once per batch).
+        // Never a carried row's `acrossRestart`: it is also set when the prior run carried across one, on the same
+        // database, where kills carry (review MAJOR).
         if (event.code === "resume-across-restart") acrossRestart = true;
         write(`WARNING [${event.code}]: ${event.message}`);
         break;
@@ -294,7 +298,6 @@ export function createProgressRenderer(
         // even by accident). Counted as resolved; not timed. PR-599: a covered one is done, but no pace.
         if (event.verdict !== "no-coverage" && event.verdict !== "known-survivor")
           coveredCarried += 1;
-        if (event.acrossRestart === true) acrossRestart = true; // PR-626
         noteMutantResolved();
         break;
       case "resume-resolved":

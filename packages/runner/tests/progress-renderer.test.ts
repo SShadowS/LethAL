@@ -166,6 +166,17 @@ describe("PR-599: the progress line's pace", () => {
     expect(out.at(-1)).toContain(", covered 2: 2 measured in 1h 0m = 2.0/h (1800.0s each)");
     expect(out.at(-1)).not.toContain("2/1");
   });
+
+  // PR-626 review minor 1: under 10 min the elapsed time is in seconds; whole minutes ("1m") would not add up.
+  test("a short elapsed time is printed in seconds, so it adds up", () => {
+    const { out, write } = lines();
+    let t = 0;
+    const r = createProgressRenderer(write, { heartbeatMs: 0, now: () => t });
+    r(ev({ type: "phase-entered", phase: "mutants" }));
+    t = 89_000;
+    for (const id of ["M1", "M2", "M3"]) r(ev(scored(id, "killed", ["T.A"])));
+    expect(out.at(-1)).toContain(", covered 3: 3 measured in 89.0s = 121.3/h (29.7s each)");
+  });
 });
 
 // PR-626 (R1306): a resumed segment's count is its own walk; the line says so, and says why it restarts low after a
@@ -204,17 +215,16 @@ describe("PR-626: the progress line after a --resume", () => {
     expect(out.at(-1)).toBe("mutants: 1 this segment (resumed run 3, 1 covered carried)");
   });
 
-  test("across a restart (a carried row says so): why the count restarts below the earlier run's", () => {
+  // Review MAJOR: a row's acrossRestart is also set on a same-database resume of a run that carried across one.
+  test("a carried row flagged acrossRestart, with no resume-across-restart warning: no restart wording", () => {
     const { out, write } = lines();
     const r = createProgressRenderer(write, { heartbeatMs: 0 });
     r(resolved);
     r(ev(carried("M1", true)));
-    expect(out.at(-1)).toBe(
-      "mutants: 1 this segment (resumed run 3, 1 covered carried; after a restart its kills and errors are re-measured, so this count restarts below run 3's)",
-    );
+    expect(out.at(-1)).toBe("mutants: 1 this segment (resumed run 3, 1 covered carried)");
   });
 
-  test("across a restart with no survivor to carry: the resume-across-restart warning says so", () => {
+  test("across a restart (the resume-across-restart warning): its kills and errors re-run", () => {
     const { out, write } = lines();
     const r = createProgressRenderer(write, { heartbeatMs: 0 });
     r(resolved);
@@ -226,7 +236,9 @@ describe("PR-626: the progress line after a --resume", () => {
         batchIndex: 0,
       } as unknown as RunEventInput),
     );
-    expect(out.at(-1)).toContain("after a restart its kills and errors are re-measured");
+    expect(out.at(-1)).toBe(
+      "mutants: 1 this segment (resumed run 3, 0 covered carried; across a restart: its kills and errors re-run), 1 stranded",
+    );
   });
 });
 
