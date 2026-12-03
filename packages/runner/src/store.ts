@@ -1817,6 +1817,7 @@ export class ResultsStore {
       Array.isArray(by) &&
       by.every((t) => typeof t === "string") &&
       Number.isInteger(p.run) &&
+      (p.run as number) >= 1 &&
       (p.guardReached ? by.length > 0 : by.length === 0)
     ) {
       return { guardReached: p.guardReached, reachedBy: by, run: p.run as number };
@@ -1901,6 +1902,7 @@ export class ResultsStore {
               stop_evidence: null,
               kill_reproduced: null,
               reproduced_failure: null,
+              reach: null,
             };
       return {
         identityOrdinal: r.identity_ordinal ?? 0,
@@ -2736,7 +2738,7 @@ export class ResultsStore {
         // describe a verdict that has just been withdrawn.
         `UPDATE mutants SET verdict = 'error', failure_note = ?, killing_test = NULL,
            killing_test_failure = NULL, kill_position = NULL, stop_evidence = NULL,
-           kill_reproduced = NULL, reproduced_failure = NULL
+           kill_reproduced = NULL, reproduced_failure = NULL, reach = NULL
          WHERE run_id = ? AND batch_index = ? AND verdict NOT IN ${INVALIDATION_KEEPS_SQL}`,
       )
       .run(note, runId, batchIndex);
@@ -2867,7 +2869,7 @@ export class ResultsStore {
         .query(
           `UPDATE mutants SET verdict = 'error', failure_note = ?, killing_test = NULL,
              killing_test_failure = NULL, kill_position = NULL, stop_evidence = NULL,
-             kill_reproduced = NULL, reproduced_failure = NULL
+             kill_reproduced = NULL, reproduced_failure = NULL, reach = NULL
            WHERE run_id = ? AND id > ? AND COALESCE(carried, 0) = 0 AND verdict NOT IN ${INVALIDATION_KEEPS_SQL}`,
         )
         .run(stored.note, runId, stored.afterMutantId);

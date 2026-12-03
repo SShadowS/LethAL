@@ -472,6 +472,7 @@ import type {
   ResumeInputs,
   RunRow,
   RunnerKind,
+  StoredReach,
   TestAppIdentity,
 } from "./store";
 import { TestAppError } from "./test-app-publish";
@@ -12425,15 +12426,16 @@ async function runSessionBody(
               carried.killingTestFailure,
               undefined, // unplaceable
               carried.killPosition,
-              // R1317: the prior row's reach, with the run that measured it. Only for a mutant THIS
-              // run's manifest gives the `"statement"` grain (GH-24: only it has a marker); otherwise
-              // dropped, never guessed. A different build carries nothing at all (R1280).
-              carried.reach !== undefined && m.reachGrain === "statement"
-                ? {
-                    guardReached: carried.reach.guardReached,
-                    reachedBy: carried.reach.reachedBy,
-                    measuredInRun: carried.reach.run,
-                  }
+              // R1317: a SURVIVOR's reach, with the run that measured it, over this run's covering tests
+              // (`carriedReachOf`). Only for a mutant THIS run's manifest gives the `"statement"` grain
+              // (GH-24: only it has a marker); otherwise dropped, never guessed. A kill's reach is
+              // partial and explain never reads it, so it is not carried. Another build carries nothing
+              // at all: R1280 on BC, the runner-build match on al-runner-v3.
+              survivor && carried.reach !== undefined && m.reachGrain === "statement"
+                ? carriedReachOf(
+                    carried.reach,
+                    covering.map((ref) => qualifiedTestName(ref)),
+                  )
                 : undefined,
               undefined, // killingTestRef
               carriedReproduction(carried),
@@ -19305,6 +19307,21 @@ function noGreenBaselineNoteBase(
     : `${NO_GREEN_BASELINE} — ${baseline.length} failed with ${distinct.length} distinct messages; the first was: ${shown}`;
 }
 
+/**
+ * R1317 (review M1): a carried SURVIVOR's reach over THIS run's covering tests. R646 carries a survivor only when
+ * the tests it faced include every test covering it now, and a survivor's `reachedBy` is complete over what it
+ * faced. So `reachedBy` kept to the covering tests, and `guardReached` decided from that, is exactly what this
+ * run's covering set would have shown; a faced test that no longer covers it is never named.
+ */
+export function carriedReachOf(
+  reach: StoredReach,
+  coveringNow: readonly string[],
+): { guardReached: boolean; reachedBy: readonly string[]; measuredInRun: number } {
+  const now = new Set(coveringNow);
+  const reachedBy = reach.reachedBy.filter((t) => now.has(t));
+  return { guardReached: reachedBy.length > 0, reachedBy, measuredInRun: reach.run };
+}
+
 /** R577: `record()`'s `reproduction` argument for a carried verdict: its prior row's, unchanged. */
 function carriedReproduction(
   c: CarriedVerdict,
@@ -19433,6 +19450,11 @@ export function record(
   if (carried === true && reach !== undefined && reach.measuredInRun === undefined) {
     throw new Error(
       "record(): a carried reach requires measuredInRun (the run that measured it) — caller-contract violation",
+    );
+  }
+  if (carried !== true && reach?.measuredInRun !== undefined) {
+    throw new Error(
+      "record(): measuredInRun on a reach measured in this run — caller-contract violation (only a carry names another run)",
     );
   }
   // PR-212 §2c (i): no remaining test covers this mutant, and a left-out company-writing test names its object,

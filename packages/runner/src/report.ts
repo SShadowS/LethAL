@@ -3152,6 +3152,9 @@ export interface MutantOutcome {
    *
    * Absent for `"enclosing"` and `"unplaced"` grain whatever the server said, for a manifest with
    * no grain, when nothing ran the mutant, and on a backend that cannot attest.
+   *
+   * R1317: on a `carried` survivor, the session and artifact are those of run `reachMeasuredInRun`, and
+   * the answer is over THIS run's covering tests (`reachedBy` keeps only those). Absent on a carried kill.
    */
   readonly guardReached?: boolean;
   /**
@@ -3163,9 +3166,9 @@ export interface MutantOutcome {
   /**
    * R1317: on a `carried` row, the run that MEASURED its `guardReached` and `reachedBy` (the first run
    * of a chain of resumes that scored it, so possibly earlier than the resumed one). Present exactly
-   * on a carried row with `guardReached`; never on a row measured in this run. The verdict and the
-   * reach come from the same row, and a resume across another BC build or LethAL Control carries
-   * neither (R1280).
+   * on a carried survivor with `guardReached`; never on a row measured in this run. The verdict and the
+   * reach come from the same row, and a resume on another build carries neither: R1280 (BC build and
+   * LethAL Control) on BC, the runner-build match on al-runner-v3.
    */
   readonly reachMeasuredInRun?: number;
   /**
@@ -3305,8 +3308,9 @@ export type SurvivorReach =
  * this build wrote (it carries `reachGrain`) is `not-decided`: for `enclosing`/`unplaced` grain, a
  * `--resume`-carried row, or a statement run that ended without an answer, the batch-wide guard
  * signal must not decide it either, which is the false "unreached" GH-24 exists to stop. Only an
- * archived row (no grain, not carried) keeps the R116 derivation. A carried row is `not-decided`
- * first, before anything else is read (GH-24b).
+ * archived row (no grain, not carried) keeps the R116 derivation. A carried row is decided only by
+ * the `guardReached` it carried with the run that measured it (R1317, `reachMeasuredInRun`), and is
+ * otherwise `not-decided`, never by the batch-wide signal (GH-24b).
  */
 export function survivorReachOf(
   attribution: CoverageAttribution,
@@ -3369,7 +3373,7 @@ export const REACH_INTERPRETATIONS: Record<SurvivorReach, Interpretation> = {
       "Nothing measured decides whether the mutated statement was reached. Either the mutant has " +
       "no own-statement marker (`reachGrain` is `enclosing` or `unplaced`), or the backend cannot " +
       "attest (al-runner), or its runs ended without an answer (a timeout, a stopped run, a " +
-      "`--resume`-carried row). In a report without `reachGrain`, the guard attestation was not " +
+      "`--resume`-carried row whose reach was not carried). In a report without `reachGrain`, the guard attestation was not " +
       "decisive (`observed` says only that SOME guarded site fired somewhere; `not-measured` says " +
       "no attestation exists).",
     entailedNegative:

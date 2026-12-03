@@ -27,6 +27,7 @@ import type { RunEvent } from "../src/events";
 import { EXPLAIN_SCHEMA_VERSION, explain } from "../src/explain";
 import { ESTIMATE_NOT_A_BOUND, formatEstimate } from "../src/mutant-windows";
 import {
+  carriedReachOf,
   feedAttestation,
   isSeedableCarriedKill,
   resumeGuardMessage,
@@ -8037,6 +8038,22 @@ describe("PR-628: a carried row keeps its measured reach, with the run that meas
     } finally {
       store.close();
     }
+  });
+
+  // Review M1: R646 carries a survivor whose faced tests INCLUDE the covering ones; one faced test that no longer
+  // covers it (red at this baseline) must not be named, nor decide `guardReached`.
+  test("a carried survivor's reach is kept to this run's covering tests", () => {
+    const reach = { guardReached: true, reachedBy: ["T.B"], run: 4 };
+    expect(carriedReachOf(reach, ["T.A"])).toEqual({
+      guardReached: false,
+      reachedBy: [],
+      measuredInRun: 4,
+    });
+    expect(carriedReachOf({ ...reach, reachedBy: ["T.A", "T.B"] }, ["T.A", "T.C"])).toEqual({
+      guardReached: true,
+      reachedBy: ["T.A"],
+      measuredInRun: 4,
+    });
   });
 
   test("a corrupt reach column is refused, never read as no reach", async () => {
