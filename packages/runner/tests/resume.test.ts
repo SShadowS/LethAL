@@ -7788,7 +7788,7 @@ describe("PR-627: coverage-split names the covered mutants the resumed run recor
     const dirs = await makeProject({ secondFile: true });
     const store = new ResultsStore(":memory:");
     const first = await runSession({
-      backend: new CountingBackend("pass", undefined, 2), // batch 1 aborts on its first mutant
+      backend: new CountingBackend("pass", undefined, 2), // aborts from batch 1's deploy: only batch 0 recorded
       store,
       ...dirs,
       selectorIds,
@@ -7834,6 +7834,43 @@ describe("PR-627: coverage-split names the covered mutants the resumed run recor
     // The controls: the sample holds a carry, and a mutant past the first run's frontier.
     expect(carried).toBeGreaterThan(0);
     expect(newScored).toBeGreaterThan(0);
+  });
+
+  // Review MAJOR: a recorded row that does NOT carry (an `error`) is listed and re-run, so it is re-measured.
+  test("a recorded error is listed and re-measured, not counted past the frontier", async () => {
+    const dirs = await makeProject({ secondFile: true });
+    const store = new ResultsStore(":memory:");
+    const first = await runSession({
+      backend: new CountingBackend("pass", 1), // mutant 1 survives; mutant 2's run is cut: a quarantined error
+      store,
+      ...dirs,
+      selectorIds,
+      maxGuardsPerBatch: 1,
+    });
+    expect(first.mutants.map((m) => m.verdict).sort()).toEqual(["error", "survived"]); // the control
+    const events: RunEvent[] = [];
+    await runSession({
+      backend: new CountingBackend("pass"),
+      store,
+      ...dirs,
+      selectorIds,
+      maxGuardsPerBatch: 1,
+      resume: "last",
+      retryStranded: true, // the quarantined error is re-run, not skipped (R53)
+      emit: [(e) => events.push(e)],
+    });
+    const listed = new Set(
+      events.flatMap((e) =>
+        e.type === "coverage-split"
+          ? (e.resumeRecorded ?? []).map((id) => `${e.batchIndex}/${id}`)
+          : [],
+      ),
+    );
+    const scoredListed = events.filter(
+      (e) => e.type === "mutant-scored" && listed.has(`${e.batchIndex}/${e.mutant.mutantId}`),
+    );
+    expect(events.filter((e) => e.type === "mutant-carried")).toHaveLength(1); // the survivor; an error never carries
+    expect(scoredListed).toHaveLength(1); // the error, re-measured
   });
 
   test("no --resume: no list", async () => {

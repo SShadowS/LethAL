@@ -12114,7 +12114,8 @@ async function runSessionBody(
             ...(resumeIndexNow !== undefined
               ? {
                   resumeRecorded: execute
-                    .filter((m) => split.covered.has(m.mutantId) && wasRecorded(resumeIndexNow, m))
+                    // The MERGED coverage (review minor 3): a history candidate not lent is re-run like any other.
+                    .filter((m) => perMutantTests.has(m.mutantId) && wasRecorded(resumeIndexNow, m))
                     .map((m) => m.mutantId)
                     .sort(),
                 }
