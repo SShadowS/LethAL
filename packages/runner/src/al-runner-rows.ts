@@ -68,6 +68,46 @@ export function isV3RefusalText(m: string | undefined): boolean {
 }
 
 /**
+ * PR-635 (R1322, upstream ADR-083 and #10150): a row's `ranAfterRefused` field, read by both row decoders.
+ * `undefined`: no field, the row is unchanged. A string: why the row has the wrong shape. Otherwise the row's new
+ * status, notRun, message and flag. A fail becomes today's withheld kill (`withheldKillOf`, R1108), keyed on the
+ * field's presence; its note is built from the fields, never parsed from the text. A pass is flagged (B1 refuses it).
+ */
+export function ranAfterRefusedRow(
+  status: "pass" | "fail" | "error",
+  message: string | undefined,
+  notRun: unknown,
+  line: unknown,
+):
+  | undefined
+  | string
+  | {
+      readonly status: "pass" | "error";
+      readonly notRun: boolean;
+      readonly message?: string;
+      readonly flagged?: true;
+      readonly ranAfterRefused?: string;
+    } {
+  if (line === undefined) return undefined;
+  if (typeof line !== "string" || line === "") return "ranAfterRefused is not a non-empty string";
+  if (status === "error" || notRun === true)
+    return "ranAfterRefused on an error or notRun row (al-runner writes it on a pass or fail that ran)";
+  if (status === "pass")
+    return { status, notRun: false, ...(message !== undefined ? { message } : {}), flagged: true };
+  // al-runner always appends the line to a failure's message; a fail without one is a contract break.
+  if (message === undefined || message === "") return "a fail with ranAfterRefused and no message";
+  const failure = message.endsWith(`\n${line}`)
+    ? message.slice(0, message.length - line.length - 1)
+    : message;
+  return {
+    status: "error",
+    notRun: true,
+    ranAfterRefused: line,
+    message: `${V3_REFUSAL_PREFIX} ${line}; this failure is not trusted: ${failure}`,
+  };
+}
+
+/**
  * R517: the stop al-runner says it ENFORCED, from a timeout row's whole message
  * (`Test exceeded {N}s timeout.`, built in `TestExecutor.RunOne` from the timeout it used, or
  * R534's OnRun-trigger wording, built from the same timeout), in ms.

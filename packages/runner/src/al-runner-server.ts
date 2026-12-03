@@ -150,6 +150,8 @@ export interface ServerTestLine {
   /** R612: v3's `notRun`, carried only when a boolean (v2's wire never sends it). A present
    *  non-boolean throws in `runTests`: the protocol moved. */
   readonly notRun?: boolean;
+  /** PR-635: v3's raw `ranAfterRefused` (ADR-083), unchecked; leg C judges it through `ranAfterRefusedRow`. */
+  readonly ranAfterRefused?: unknown;
 }
 
 /** One statement's coverage, as `perTestCoverage` reports it. */
@@ -562,6 +564,7 @@ export class AlRunnerServer {
           ...(typeof msg.clock === "string" ? { clock: msg.clock } : {}),
           ...(typeof msg.message === "string" ? { message: msg.message } : {}),
           ...(typeof msg.notRun === "boolean" ? { notRun: msg.notRun } : {}),
+          ...(msg.ranAfterRefused !== undefined ? { ranAfterRefused: msg.ranAfterRefused } : {}),
         });
         continue;
       }

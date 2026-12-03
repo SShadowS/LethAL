@@ -497,6 +497,18 @@ describe("PR-256 rule 3: strict recognition (each condition alone)", () => {
     expect(got({ rows: [row("A", "pass"), skipRow("B", "A")] })).toEqual([[], []]);
     expect(got({ rows: [row("A", "error", TIMEOUT_1S), skipRow("B", "A")] })).toEqual([[], []]);
   });
+  test("PR-635: a trigger that was a raw fail (ranAfterRefused, now a withheld kill) is skipped, never counted", () => {
+    const rewritten = {
+      ...row(
+        "A",
+        "error",
+        "NotRun: out-of-scope: ran after refused test Z (r); this failure is not trusted: x",
+        true,
+      ),
+      ranAfterRefused: "ran after refused test Z (r)",
+    };
+    expect(got({ rows: [rewritten, skipRow("B", "A")] })).toEqual([[1], []]);
+  });
   test("another text: not a skip", () => {
     expect(
       got({

@@ -7,6 +7,7 @@
  * grouping. The request shape and every edge used here are measured (`/coord/handoff/R-635/measure.md`).
  */
 import { SELECTOR_RESOURCE_NAME } from "@lethal/schemata";
+import { ranAfterRefusedRow } from "./al-runner-rows";
 import type { V3Row } from "./al-runner-v3-backend";
 
 /** §2: the echo, a test codeunit in `active/` at the manifest's `selectorIds.controlId`. */
@@ -429,12 +430,14 @@ export interface SentCut {
 const COUNT_KEYS = ["passed", "failed", "errors", "notRun", "total"] as const;
 type Counts = Record<(typeof COUNT_KEYS)[number], number>;
 
+/** al-runner's own counts of the RAW rows: a PR-635 rewritten row (`ranAfterRefused`) was a fail. */
 function countsOf(rows: readonly V3Row[]): Counts {
+  const raw = rows.filter((r) => r.ranAfterRefused === undefined);
   return {
-    passed: rows.filter((r) => r.status === "pass" && !r.notRun).length,
-    failed: rows.filter((r) => r.status === "fail" && !r.notRun).length,
-    errors: rows.filter((r) => r.status === "error").length,
-    notRun: rows.filter((r) => r.notRun).length,
+    passed: raw.filter((r) => r.status === "pass" && !r.notRun).length,
+    failed: rows.length - raw.length + raw.filter((r) => r.status === "fail" && !r.notRun).length,
+    errors: raw.filter((r) => r.status === "error").length,
+    notRun: raw.filter((r) => r.notRun).length,
     total: rows.length,
   };
 }
@@ -471,6 +474,9 @@ export function serveRow(line: Readonly<Record<string, unknown>>, fields = false
   ) {
     return `a test line without v3's row shape: ${JSON.stringify(line).slice(0, 200)}`;
   }
+  const after = ranAfterRefusedRow(status, message, notRun, line.ranAfterRefused);
+  if (typeof after === "string")
+    return `a test line: ${after}: ${JSON.stringify(line).slice(0, 200)}`;
   return {
     codeunit: Number(m[1]),
     method: m[2] ?? "",
@@ -482,6 +488,7 @@ export function serveRow(line: Readonly<Record<string, unknown>>, fields = false
     ...(typeof stackTrace === "string" ? { stackTrace } : {}),
     notRun: notRun === true,
     ...(flagged === true ? { flagged: true as const } : {}),
+    ...after, // PR-635: a fail after a refused step is a withheld kill
   };
 }
 
