@@ -98,9 +98,13 @@ export function isRefusalRow(r: V3Row | undefined): boolean {
   );
 }
 
-/** r9: the exit a call must give for its rows: 1 for any plain fail, else 7 for any notRun, else 0. */
+/**
+ * r9: the exit a call must give for its rows: 1 for any plain fail, else 7 for any notRun, else 0. PR-635: a row
+ * the decoder rewrote from a fail (`ranAfterRefused`) was a plain fail to al-runner.
+ */
 export function impliedExit(rows: readonly V3Row[]): number {
-  if (rows.some((r) => r.status === "fail" && !r.notRun)) return 1;
+  if (rows.some((r) => (r.status === "fail" && !r.notRun) || r.ranAfterRefused !== undefined))
+    return 1;
   return rows.some((r) => r.notRun) ? 7 : 0;
 }
 
@@ -3687,22 +3691,27 @@ export async function runV3ContractProbe(env: V3ProbeEnv): Promise<V3ContractRes
       fact(
         "dependent-fail-after-timeout-is-notrun",
         "contract",
-        cut.exitCode === 7 &&
-          // Review M3: exactly these two rows, so a duplicate row cannot hide behind `rowOf`.
-          cut.rows?.length === 2 &&
+        // Review M3: exactly these two rows, so a duplicate row cannot hide behind `rowOf`.
+        cut.rows?.length === 2 &&
           hd?.notRun === true &&
           hd.message === "Test exceeded 3s timeout." &&
           cc?.notRun === true &&
           cc.status === "error" &&
-          (cc.message ?? "").startsWith(
-            "NotRun: out-of-scope: an earlier test of this codeunit was refused while it ran (HangsDirty: ",
-          ) &&
-          (cc.message ?? "").endsWith("this failure is not trusted: dirty")
+          (cc.message ?? "").endsWith("this failure is not trusted: dirty") &&
+          // Today's shape, or ADR-083's (PR-635 spec §2): a raw fail carrying `ranAfterRefused`, decoded as a
+          // withheld kill, exit 1.
+          ((cut.exitCode === 7 &&
+            cc.ranAfterRefused === undefined &&
+            (cc.message ?? "").startsWith(
+              "NotRun: out-of-scope: an earlier test of this codeunit was refused while it ran (HangsDirty: ",
+            )) ||
+            (cut.exitCode === 1 &&
+              (cc.ranAfterRefused ?? "").startsWith("ran after refused test HangsDirty (")))
           ? "matches"
           : "diverged",
-        'N=3: exit 7, exactly 2 rows, HangsDirty notRun "Test exceeded 3s timeout.", ChecksClean notRun error "...refused while it ran (HangsDirty: ...this failure is not trusted: dirty"',
+        'N=3: exactly 2 rows, HangsDirty notRun "Test exceeded 3s timeout.", ChecksClean notRun error "...this failure is not trusted: dirty"; either exit 7 with "...refused while it ran (HangsDirty: ...", or exit 1 with ranAfterRefused "ran after refused test HangsDirty (..." (PR-635)',
         // Review M2: HangsDirty first, so its divergence shows even when ChecksClean's text is long.
-        `exit ${cut.exitCode}, ${cut.rows?.length ?? "no"} rows, HangsDirty=${JSON.stringify(hd === undefined ? null : { notRun: hd.notRun, message: hd.message })} ChecksClean=${JSON.stringify(cc === undefined ? null : { notRun: cc.notRun, status: cc.status, message: cc.message })}`,
+        `exit ${cut.exitCode}, ${cut.rows?.length ?? "no"} rows, HangsDirty=${JSON.stringify(hd === undefined ? null : { notRun: hd.notRun, message: hd.message })} ChecksClean=${JSON.stringify(cc === undefined ? null : { notRun: cc.notRun, status: cc.status, message: cc.message, ranAfterRefused: cc.ranAfterRefused })}`,
       ),
     );
     // timeout-is-cpu (pre-commitment r14b, R693; fixed counts and r14's calibration both flipped):

@@ -63,7 +63,12 @@ import {
   buildAlRunnerCoverageIndex,
   normalizeFileKey,
 } from "./al-runner-coverage";
-import { V3_TIMEOUT_MESSAGE, isV3RefusalText, verdictFromRunnerTest } from "./al-runner-rows";
+import {
+  V3_TIMEOUT_MESSAGE,
+  isV3RefusalText,
+  ranAfterRefusedRow,
+  verdictFromRunnerTest,
+} from "./al-runner-rows";
 import {
   AlRunnerServer,
   AlRunnerServerRequestError,
@@ -1517,6 +1522,11 @@ export interface V3Row {
   readonly flagged?: true;
   /** R949: set on a row a serve daemon answered: serve rows never carry `flagged`, so it is unknown, not false. */
   readonly flaggedUnknown?: true;
+  /**
+   * PR-635: set ONLY on a raw `fail` that ran after a refused step (`ranAfterRefusedRow`), which the decoder made
+   * a notRun withheld kill. Readers that count al-runner's raw rows (`countsOf`, `impliedExit`) count it a fail.
+   */
+  readonly ranAfterRefused?: string;
 }
 
 /**
@@ -1579,6 +1589,10 @@ export function decodeV3Rows(
         why: `row ${i + 1}'s name "${name}" does not match codeunit ${codeunit} method "${method}"`,
       };
     }
+    const after = ranAfterRefusedRow(status, message, notRun, r.ranAfterRefused);
+    if (typeof after === "string") {
+      return { why: `row ${i + 1} (${name}): ${after}: ${JSON.stringify(t).slice(0, 200)}` };
+    }
     rows.push({
       codeunit,
       method,
@@ -1590,6 +1604,7 @@ export function decodeV3Rows(
       ...(stackTrace !== undefined ? { stackTrace } : {}),
       notRun: notRun === true,
       ...(flagged === true ? { flagged: true as const } : {}),
+      ...after, // PR-635: a fail after a refused step is a withheld kill
     });
   }
   return { rows, ...(seed !== undefined ? { seed } : {}) };

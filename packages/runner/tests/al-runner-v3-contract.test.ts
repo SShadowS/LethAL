@@ -2521,6 +2521,23 @@ describe("§8 the contract probe, continued", () => {
     expect(await depOf(7, [CUT_TIMEOUT, CUT_NOT_TRUSTED, plainFail])).toBe("diverged");
   });
 
+  // PR-635 spec §2: ADR-083's shape, a raw fail carrying ranAfterRefused, which the decoder makes a withheld kill.
+  const ADR083_LINE = "ran after refused test HangsDirty (Test exceeded 3s timeout.); the missing state may cause this";
+  const adr083 = (line: string) => ({
+    ...row(50652, "ChecksClean", "fail", { message: `dirty\n${line}` }),
+    ranAfterRefused: line,
+  });
+
+  test("PR-635 (h): ADR-083's shape at exit 1 matches", async () => {
+    expect(await depOf(1, [CUT_TIMEOUT, adr083(ADR083_LINE)])).toBe("matches");
+  });
+
+  test("PR-635 (i): ADR-083's shape at exit 7, or naming another test, diverges", async () => {
+    expect(await depOf(7, [CUT_TIMEOUT, adr083(ADR083_LINE)])).toBe("diverged");
+    const other = ADR083_LINE.replace("HangsDirty", "Other");
+    expect(await depOf(1, [CUT_TIMEOUT, adr083(other)])).toBe("diverged");
+  });
+
   test("R637 r8 (review M2): the measured text shows HangsDirty first, then ChecksClean", async () => {
     const m = (await probe()).facts.find((f) => f.fact === DEP)?.measured ?? "";
     expect(m.indexOf("HangsDirty=")).toBeGreaterThan(-1);
