@@ -45,4 +45,31 @@ describe("PR-644: the test-only window cap in test methods", () => {
         await cleanRigs();
       }
     });
+
+  // Amendment 2: the config-set cap passes the same checks at construction, not a plain Error mid-run.
+  test("a config cap out of range refuses at construction, by name; one in range is taken", async () => {
+    try {
+      await expect(lanesRig({ lanes: 0, testWindowMethods: 0 })).rejects.toThrow(
+        /^lethal-v3-test-window-cap-refused: LETHAL_V3_TEST_WINDOW_METHODS is "0"/,
+      );
+      const ok = await lanesRig({ lanes: 0, testWindowMethods: 7 });
+      expect(ok.b.testWindowMethods()).toBe(7);
+    } finally {
+      await cleanRigs();
+    }
+  });
+
+  test("the retired seconds knob is refused even when the config sets a cap", async () => {
+    const was = process.env[RETIRED_TEST_WINDOW_CAP_ENV];
+    process.env[RETIRED_TEST_WINDOW_CAP_ENV] = "300";
+    try {
+      await expect(lanesRig({ lanes: 0, testWindowMethods: 7 })).rejects.toThrow(
+        /LETHAL_V3_TEST_WINDOW_CAP_S is set/,
+      );
+    } finally {
+      if (was === undefined) delete process.env[RETIRED_TEST_WINDOW_CAP_ENV];
+      else process.env[RETIRED_TEST_WINDOW_CAP_ENV] = was;
+      await cleanRigs();
+    }
+  });
 });

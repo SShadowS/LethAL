@@ -4063,7 +4063,11 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     this.packEntries = cfg.packEntries ?? readPackEntries(); // refuses a bad value here, at startup
     this.unitOrderKnob = cfg.unitOrder ?? readUnitOrder(); // refuses a bad value here, at startup
     this.lookAheadKnob = cfg.lookAhead ?? readLookAhead(); // refuses a bad value here, at startup
-    this.testWindowMethodsKnob = cfg.testWindowMethods ?? readTestWindowMethods(); // also refuses at startup
+    // PR-644 Amendment 2: a config-set cap passes the env value's checks (range, the retired knob) at startup too.
+    this.testWindowMethodsKnob =
+      cfg.testWindowMethods !== undefined
+        ? readTestWindowMethods(String(cfg.testWindowMethods))
+        : readTestWindowMethods();
     this.baselineBatchingKnobOff = readBaselineBatchingOff();
     if (this.baselineBatchingKnobOff) {
       console.warn(

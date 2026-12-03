@@ -185,6 +185,21 @@ describe("R912 / PR-644: cutWindows by test methods", () => {
     expect(ids(ws)).toEqual([["M1", "U1"], ["M2"], ["M3"]]);
   });
 
+  // PR-644 Amendment 1: under a time budget (and only there) a non-split window also closes at 600 s of estimate.
+  test("under a budget the N = 1 caps also cut by time; without one, time never cuts", () => {
+    const mutants = ["M1", "M2", "M3", "M4"].map(m);
+    const tests = new Map(mutants.map((x) => [x.mutantId, [ref(1, "A")]]));
+    const slow = model({ "1::A": 250_000 }); // 1 test method and 250 s each
+    expect(windowCaps(WINDOW_METHOD_CAP, true).timeMs).toBe(600_000);
+    expect(windowCaps().timeMs).toBeUndefined();
+    expect(splitWindowCaps(3).timeMs).toBeUndefined();
+    expect(ids(cutWindows(mutants, tests, slow, windowCaps(WINDOW_METHOD_CAP, true)))).toEqual([
+      ["M1", "M2"],
+      ["M3", "M4"],
+    ]);
+    expect(ids(cutWindows(mutants, tests, slow, windowCaps()))).toEqual([["M1", "M2", "M3", "M4"]]);
+  });
+
   test("a whole-codeunit call counts the whole codeunit's green tests, once a codeunit, so it cuts sooner", () => {
     const mutants = ["M1", "M2"].map(m);
     const tests = new Map(mutants.map((x) => [x.mutantId, [ref(1, "A"), ref(1, "B")]]));

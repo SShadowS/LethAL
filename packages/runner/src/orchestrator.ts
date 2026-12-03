@@ -16329,7 +16329,11 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
       args.mutants,
       args.perMutantTests,
       costModelOf(args.backend, args.measuredDuration, args.fallbackTimeoutMs),
-      windowCaps(testMethods),
+      // PR-644 Amendment 1: a budget stop discards a whole window here, so under a budget a window is also time-capped.
+      windowCaps(
+        testMethods,
+        Number.isFinite(args.timeBudget?.seconds ?? Number.POSITIVE_INFINITY),
+      ),
     );
     for (const w of windows) windowAt.set(w[0]?.mutantId ?? "", w);
     // Nothing to window (no mutants): the one empty prefetch the whole-batch call made.
@@ -18297,7 +18301,11 @@ async function runMutantsParallel(
   // for every lane. PR-644: caps count test methods, so the cut does not move with load.
   const testMethods = owner.testWindowMethods?.();
   const windowCostModel = costModelOf(owner, args.measuredDuration, args.fallbackTimeoutMs);
-  const caps = split ? splitWindowCaps(lanes.length, testMethods) : windowCaps(testMethods);
+  const budgeted = args.timeBudget !== undefined && Number.isFinite(args.timeBudget.seconds);
+  // PR-644 Amendment 1: without the split, a budget stop discards a whole window, so under a budget it is time-capped.
+  const caps = split
+    ? splitWindowCaps(lanes.length, testMethods)
+    : windowCaps(testMethods, budgeted);
   const windows = cutWindows(args.mutants, args.perMutantTests, windowCostModel, caps);
   if (split) prepareBatch.call(owner, prefetchPlans(args));
   else if (windows.length === 0) await owner.prefetchMutants?.([]);
@@ -18305,8 +18313,7 @@ async function runMutantsParallel(
   const probe: Latch = () => owner.latched?.();
   const asked = lanes.length;
   // PR-241: off under a time budget: R912 clamps each prefetch request's deadline to the time left, so a
-  // stop must lose at most one window's request, never a packed one.
-  const budgeted = args.timeBudget !== undefined && Number.isFinite(args.timeBudget.seconds);
+  // stop must lose at most one window's request (`budgeted`, above), never a packed one.
   const packCap = split && !budgeted ? owner.packEntryCap?.() : undefined;
   const packOn = packCap !== undefined && owner.prefetchEntryCount !== undefined;
   // PR-395 (R1200): the pack notice is said HERE, where the decision is made. It used to be printed by the

@@ -30,7 +30,16 @@ export interface WindowCaps {
   readonly methods: number;
   /** Request entries a window may hold (its codeunits or tests, plus one echo a mutant). */
   readonly entries: number;
+  /** PR-644 Amendment 1: estimated covering-test time a window may hold; set only by `windowCaps` under a budget. */
+  readonly timeMs?: number;
 }
+
+/**
+ * PR-644 Amendment 1: without the split a window's whole prefetch runs before any of it is scored, and a `--time-budget`
+ * stop leaves the whole window out. So under a budget (and only there) a window also closes at this much of the
+ * estimate, bounding what a stop discards. It moves with load, as all windows did before PR-644.
+ */
+export const WINDOW_TIME_CAP_MS = 600_000;
 
 function laneMethodCap(laneMethods: number): number {
   if (
@@ -44,12 +53,20 @@ function laneMethodCap(laneMethods: number): number {
   return laneMethods;
 }
 
-/** PR-644: the caps of a window without the split: one lane's test methods, and `ENTRIES_CHUNK_CAP` request entries. */
+/**
+ * PR-644: the caps of a window without the split: one lane's test methods, `ENTRIES_CHUNK_CAP` request entries, and
+ * (Amendment 1) `WINDOW_TIME_CAP_MS` of the estimate when the run has a time budget.
+ */
 export function windowCaps(
   /** PR-644: TEST-ONLY cap (`LETHAL_V3_TEST_WINDOW_METHODS`); undefined: `WINDOW_METHOD_CAP`. */
   laneMethods: number = WINDOW_METHOD_CAP,
+  budgeted = false,
 ): WindowCaps {
-  return { methods: laneMethodCap(laneMethods), entries: ENTRIES_CHUNK_CAP };
+  return {
+    methods: laneMethodCap(laneMethods),
+    entries: ENTRIES_CHUNK_CAP,
+    ...(budgeted ? { timeMs: WINDOW_TIME_CAP_MS } : {}),
+  };
 }
 
 /**
@@ -156,6 +173,7 @@ export function cutWindows(
   let cur: MutantManifestEntry[] = [];
   let methods = 0;
   let entries = 0;
+  let ms = 0;
   let curCovered = 0;
   for (const m of mutants) {
     const refs = perMutantTests.get(m.mutantId);
@@ -166,17 +184,21 @@ export function cutWindows(
     const c = mutantCost(refs, model, totals, counts);
     if (
       curCovered > 0 &&
-      (methods + c.methods > caps.methods || entries + c.entries > caps.entries)
+      (methods + c.methods > caps.methods ||
+        entries + c.entries > caps.entries ||
+        (caps.timeMs !== undefined && ms + c.ms > caps.timeMs))
     ) {
       windows.push(cur);
       cur = [];
       methods = 0;
       entries = 0;
+      ms = 0;
       curCovered = 0;
     }
     cur.push(m);
     methods += c.methods;
     entries += c.entries;
+    ms += c.ms;
     curCovered += 1;
   }
   if (cur.length > 0) windows.push(cur);

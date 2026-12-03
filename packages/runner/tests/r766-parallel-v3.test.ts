@@ -476,6 +476,25 @@ describe("R766 (b): the pull queue over procedure scopes", () => {
     expect(new Set(stub.activations.map((a) => a.lane)).size).toBe(2);
   });
 
+  // PR-644 Amendment 1: --workers 2 without the split, under a time budget, also cuts at 600 s of estimate (two tests
+  // of 400 s: 800 s a mutant, one to a window); with no budget the same session is one window (test methods only).
+  for (const budget of [undefined, 10_000_000] as const)
+    test(`PR-644: --workers 2, no split, ${budget === undefined ? "no budget: one window" : "a far budget: one mutant a window"}; the table is the same`, async () => {
+      const root = await project();
+      const { procOf, report: one } = await learn(root);
+      const stub = new ParStub({ procOf });
+      stub.baselineMs = 400_000;
+      const par = await session(root, stub, {
+        workers: 2,
+        ...(budget !== undefined ? { timeBudgetSeconds: budget } : {}),
+      });
+      expect(table(par)).toEqual(table(one));
+      const windows = stub.prefetchPlans;
+      expect(windows.flat()).toEqual(one.mutants.map((m) => m.mutantCode));
+      if (budget === undefined) expect(windows).toHaveLength(1);
+      else expect(windows.map((w) => w.length)).toEqual(Array(one.mutants.length).fill(1));
+    });
+
   // PR-644: the test-only cap reaches the N = 1 path too (the prefetch loop of `runMutantsLoop`), so a gate leg can
   // force several windows at workers 1. Unset, the same session is one window.
   for (const cap of [undefined, 4] as const)
