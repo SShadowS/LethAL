@@ -837,7 +837,8 @@ export const V3_BUILD_PINS: readonly V3BuildPin[] = [
   {
     // PR-635 amendment 4 (docs/superpowers/specs/2026-12-03-pr635-ran-after-refused.md §7): upstream MAIN 10dd50ecb
     // (ADR-083, #10150). main-ef9f6a222's readings with ONE change: refusal-cascade's LaterFails now runs after the
-    // refused HttpGetPublic and fails "later", carrying ranAfterRefused (receipt /coord/handoff/PR-635/root-10dd-s3/).
+    // refused HttpGetPublic and fails "later", carrying ranAfterRefused (receipt /coord/handoff/PR-635/root-10dd-s3/),
+    // plus LethAL's own ranAfterHead (amendment 4.2; read /coord/handoff/PR-635/rc-measure-s3/rc.log).
     id: "main-10dd50ecb",
     version: "al-runner 3.0.0-alpha.16+main.20261203 (10dd50ecb)",
     binarySha256: "65b990312dc2c0567c00183d62811d0141b2e0f92d4cb0296a345a79a04a8fc6",
@@ -847,7 +848,7 @@ export const V3_BUILD_PINS: readonly V3BuildPin[] = [
       "refusal-cascade": {
         verdict: "gone",
         measured: pinPattern(
-          `[${ROW(50654, "LaterFails")},"status":"error","durationMs":{n},"message":"NotRun: out-of-scope: ${RAN_AFTER_HTTP}; this failure is not trusted: later","notRun":true,"ranAfterRefused":"${RAN_AFTER_HTTP}"}] exit 1`,
+          `[${ROW(50654, "LaterFails")},"status":"error","durationMs":{n},"message":"NotRun: out-of-scope: ${RAN_AFTER_HTTP}; this failure is not trusted: later","notRun":true,"ranAfterRefused":"${RAN_AFTER_HTTP}","ranAfterHead":"HttpGetPublic"}] exit 1`,
         ),
         bc: "matches",
         issue: `${REPO}/10150`,
