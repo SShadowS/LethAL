@@ -123,6 +123,52 @@ Six arms of one scope (410 covered mutants, one build, one config), green baseli
      above; over either, the design comes back for review;
    - per mutant, verdict and killingTest equal; PR-592's Amendments 2, 3 and 5 apply; window counts per arm
      predicted before either arm runs.
+   - **The arm plan: Amendment 3, below.**
 6. **What changes, listed:** `r912-windows.test.ts`, `pr592-window-cap.test.ts`, r766's lanes-notice tests
    (`toContain` still passes), the status line, `arm.sh`; and the in-flight DO timing pre-commitments whose lane-idle
    or wall figures move once this merges, named before the merge.
+
+## Amendment 3 (2026-12-03, about 12:45Z): the DO A/B arm plan; written before any arm runs
+
+**Window.** The owner's calm window, 2026-12-03 20:00Z to 01:00Z (alsem runs no builds, CDO runs or landings).
+Hard stop at 01:00Z: an arm still running then is stopped and is VOID, not failed; no arm starts after it.
+
+**The arms.**
+- **T (today's time cut):** master at PR-644's merge base, 848984364c0bf65443d5cc8966260ab2fe7f486d.
+- **U (the unit cut):** PR-644's head, 004fec2936743570cb186ab205bc3da31b3bc0de (VERIFY, CI and the full v3 gate
+  passed on it).
+- Otherwise identical, and as PR-592's arms ran: DO from R-942's sources, the three MergeFields files, `--workers 4`,
+  `--profile slim`, `LETHAL_V3_PACK_ENTRIES=256`, cores 0-11, heavy slot `--peak 14` (watchdog 16 GiB), the pinned
+  binary edge a71594324 (sha256 23a9b965...), each arm on a fresh cacheDir in a config that is PR-592's `B6.json`
+  with only `alRunnerV3.cacheDir` changed. No look-ahead or window knob in either arm, and no `--time-budget` (so
+  Amendment 1's time cap does not apply to U).
+- **Scripts:** `/coord/handoff/PR-644/arm.sh` (PR-592's arm.sh with the changes its header lists) and `series.sh`
+  (the order and the hard stop). Log: `/coord/handoff/PR-644/ab-run.log`.
+- **An arm is VOID** when its events name any `LETHAL_V3_*` test knob, when its window notice does not match its
+  build (U: `(... test methods, cap 12000 a lane)`; T: no "test methods"), when the binary or daemon exe check fails,
+  or when its suspend log is not clean.
+
+**Order and load (PR-592's rules, kept).** Interleaved T1, U1, T2, U2. Each arm starts only after load1 has stayed
+under 60 for 10 minutes. A pair is (T1, U1) and (T2, U2); a pair is compared only if, over each arm's mutants phase
+(its own `box.tsv`), its mean load1 is at most 1.5 times its partner's and load1 is over 100 in at most 20% of its
+samples. A failed pair reruns whole if the window allows (T then U). A verdict needs 2 clean pairs; with one, the
+figures are reported as one pair and the bound is INCONCLUSIVE; with none, INCONCLUSIVE (load or time).
+
+**Predicted window counts (from each arm's lanes notice).**
+- **U: 5 windows, sizes 27, 27, 29, 184, 143** (section 4, the same on PR-592's fastest and slowest arms). Another
+  count is reported as a miss of this prediction.
+- **T: a range, since it moves with conditions (R1315's point).** With its own baseline estimate E (the "about X of
+  their covering tests' baseline time" line), between ceil(E / 2,400 s) and ceil(E / 2,400 s) + 2 (600 s x 4 lanes a
+  window; packing leaves part-filled windows). At this scope's estimates so far (33.4 min to 2.1 h) that is 1 to 6;
+  at the 600 s cap PR-592's arms cut 4, 3 and 2.
+
+**What is compared, per clean pair (from each arm's TIMING "lanes over the mutants phase" line).**
+- **Boundary idle share:** the lanes' summed "waiting at window boundaries" seconds over 4 x the mutants phase.
+  **Bound:** U's share at most 3 points above its partner T's.
+- **Mutants-phase wall:** **Bound:** U's at most 5% above T's.
+- **Against each arm's own window count:** both figures are reported with that arm's count, plus boundary idle per
+  boundary (boundary seconds / (windows - 1)), so a T arm that cut fewer windows than U is read as such, not as U
+  idling more per boundary. The bounds above are the verdict; this is the explanation.
+- **Equality:** per mutant, verdict and killingTest equal across all four arms (joined on the full site key). Any
+  difference is a BLOCK on PR-644, not a speed figure.
+- Over either bound in a clean pair, the design comes back for review (item 5).
