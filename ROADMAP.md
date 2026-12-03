@@ -30,7 +30,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 Priority is deliberately not a column: the `order` field sets the ordering inside each section, and
 that ordering is the priority.
 
-**95 of 1277 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
+**96 of 1278 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
 
 ---
 
@@ -1322,6 +1322,7 @@ that ordering is the priority.
 - **R1311** · Regression sweep of every generated family on current (PR-617, scripts/family-sweep.ts): 3,414 to 3,549 of 4,247 cells equal to BC, no regression · [R1311.md](docs/roadmap/R1311.md) · closed 2026-12-02 — measured, no regression, nothing to file
 - **R1312** · Retired keep entry xmldocument-readfrom-not-instream: legal AL reaches it now (PR-618's t10 cell); measure BC and rule whether its leg C case comes back (PR-619) · [R1312.md](docs/roadmap/R1312.md) · done (d60b6aca3)
 - **R1314** · bc-linux-setup's "refuse above-build" for a gate-deployed target names only "a newer app.json version, or the owner": when the resident build is a plain --mint (not instrumented), the gate's own instrumented publish also clears it, and the text does not say so · [R1314.md](docs/roadmap/R1314.md) · open
+- **R1315** · al-runner-v3's split windows are cut by the baseline's measured time, so the window count, and with it how often the look-ahead bound binds and how often the time budget is read, moves with outside load: the same 410 covered mutants gave 4, 3 and 2 windows at baseline estimates of 2.1, 1.7 and 1.3 h · [R1315.md](docs/roadmap/R1315.md) · open
 
 ---
 

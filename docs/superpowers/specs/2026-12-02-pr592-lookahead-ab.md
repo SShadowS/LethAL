@@ -143,3 +143,46 @@ read from B1's two runs. A2 started at 22:07Z; none of its figures were read bef
 - **Cap.** If 3 consecutive pairs fail the load rule, stop and report INCONCLUSIVE (load).
 - Predictions 1, 2', 3', 4' and 5 are read per clean pair; "in each round" means each clean pair.
 
+## Amendment 4 (2026-12-03, about 00:40Z): a pinned window cap; written before any further arm runs
+
+**Why.** A2 split into 2 windows, so by Amendment 1 the A/B was INCONCLUSIVE. B2 was stopped unread. The cause is
+R1315: `cutWindows` cuts windows by the baseline's measured time, so a quiet host (which Amendment 2 asks for) gets
+fewer windows. The same 410 covered mutants gave 4, 3 and 2 windows at estimates of 2.1, 1.7 and 1.3 h.
+
+**Reported, never compared (unpaired):** round 1 (A1r; B1-load-void; B1-load-void-2) and A2. B2-stopped is not read.
+A1r's figures (A1r/figures.md) are reported as a single measurement of PR-591's idle: 40.4% of lane time, 7,088 s
+of it waiting at window boundaries.
+
+**The knob (a new head on lethal/pr-592; arms run only after VERIFY, CI and the v3 gate on it).**
+- `LETHAL_V3_TEST_WINDOW_CAP_S=<60-600>`: the split's window time cap per lane, in seconds, in place of
+  `WINDOW_TIME_CAP_MS`'s 600. The name says it is test-only, and so do the help text and a warning every run that
+  sets it prints ("not for production: PR-592 measurement only"). A value outside 60-600, or not a whole number, is
+  refused by name.
+- **Unset, behaviour is byte-identical:** the same windows and the same notices. A test pins the unset path's
+  windows equal to today's, and it is red-checked (making the unset path use another cap turns it red).
+- The lanes-started notice names it when set (`window cap 300 s a lane (LETHAL_V3_TEST_WINDOW_CAP_S, PR-592)`).
+  arm.sh refuses an arm whose events do not name it.
+
+**Fixed up front.** Every arm sets `LETHAL_V3_TEST_WINDOW_CAP_S=300`: a window holds 300 s x 4 lanes = 1,200 s of
+the cost model. Both arms of a pair set it; only `LETHAL_V3_LOOKAHEAD` differs (A unset, B `off`).
+
+**Predicted window count, per arm,** from that arm's own baseline estimate E (the mutants phase's "about X h"):
+between ceil(E / 1,200 s) and ceil(E / 1,200 s) + 2 (packing leaves part-filled windows). At this scope's
+estimates so far (1.3-2.1 h) that is 4 to 9. An arm under 3 windows is still INCONCLUSIVE (Amendment 1); outside the
+predicted range is reported as a miss of this prediction.
+
+**What is reported (the owner's figure is the last one).** Shorter windows mean more boundaries, so the idle share
+here will read larger than on DO. So:
+- **Per boundary:** for each clean pair, (A's window-boundary wait lane-s minus B's) / A's boundary count (windows
+  minus 1). Report each pair's value and the spread across the clean pairs (both values, and their difference).
+- **Equality:** per mutant, verdict and killingTest equal between A and B in each clean pair (prediction 1). Any
+  difference is a BLOCK on the knob, not a speed figure.
+- **Scaled to DO:** the mean per-boundary saving times DO's own boundary count, **8** (9 windows in c8, PR-591's
+  per-window table), as lane-s and as a share of c8's 149,454 busy lane-s. That is the figure the owner reads; it is
+  labelled an extrapolation from a 3-file scope, not a DO measurement.
+- Predictions 2', 3' and 4' are still read per clean pair; 2''s 15% floor now applies at the 300 s cap.
+
+**Kept:** Amendment 2's start check (load1 under 100 for 10 minutes) and its two load tests, and Amendment 3's
+consecutive pairs, 2 clean pairs, a failed pair rerun whole, and INCONCLUSIVE (load) after 3 failed pairs in a row.
+The pairs are rounds 4 and 5 (A4/B4, A5/B5), each arm on a fresh cacheDir.
+
