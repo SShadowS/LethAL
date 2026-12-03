@@ -90,7 +90,8 @@ the evidence describes the layout the mutant actually runs in. Then:
      evidence. Isolation cannot fix that cause.
 3. **At most 3 re-plans per mutant.** A fourth needed re-plan gives no evidence. This bounds the cost and ends any loop.
 4. If the replay ended for any other reason (not a verdict set, a cap, a readback, a session mismatch, a missing
-   coverage block), the key gives no evidence, as today. Only a non-pass TEST extends `od`.
+   coverage block), the key gives no evidence, as today. Only a non-pass TEST extends `od`, and only from a round in
+   which every call started in a fresh session and no answer was recovered by readback (build review r2, finding 3).
 
 **The cache must keep the answers (review 7a).**
 - This process's caches (`PruneBatch.first`, `.second`) and the store today hold only the verdict.
@@ -154,15 +155,17 @@ isolated layout) with the union decision from the replay of that same layout.
 
 **The stored outcome** (`bc_warm_replays.outcome`), and the cached value (§2), keep every answered call, not only the
 verdict:
-`{ "verdict": {evidence} | {none}, "calls": [ { "n", "kind", "endedBy", "why"?, "tests": [ { "key", "outcome",
-"sessionId", "lines" } ] } ], "odAdded": [tests] }`.
-- `parseVerdict` reads `verdict` only, so the decision path is unchanged.
+`{ "verdict": {evidence} | {none}, "calls": [ { "n", "kind", "endedBy"?, "why"?, "testRunsBefore"?, "tests"?: [ {
+"key", "outcome", "sessionId"?, "replyRecovered"?, "lines"? } ] } ] }` (`serializeRound`/`parseRound`).
+- The stored outcome holds only what the server answered. What the loop did with it is on the shadow row (build
+  review r2, finding 5); nothing that decides reads the store (`pruneReplay` never does).
 - A row with a malformed `calls` throws, as a malformed `evidence` does today (review M5). It never reads as evidence.
 
-**The shadow row** gains:
-- `od`: the set its walk was planned with;
-- `replanRounds`;
-- `replayKeys`: every round's key, so a scorer can join a row to all its replays.
+**The shadow row** gains (as built):
+- `od`: the set its walk was planned with, and `odFoundBy`: for each test in it, the mutant whose replay added it
+  (kept on the batch, so an R1174 re-walk cannot lose it);
+- `replay.replans`, `replay.keys` (every round's key, so a scorer can join a row to all its replays) and
+  `replay.odAdded` (what this mutant's replay added to `od`).
 
 **What the criteria read (review 4).**
 - Criteria 1–3 read ONLY the decision path's pair states: `pairs[].state` on the shadow rows, which come from the
