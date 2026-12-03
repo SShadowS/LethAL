@@ -34,3 +34,19 @@ Written 2026-12-03 by lethal-bugs, before any code. Container-only.
   the measured reach of its `mutant-scored` events written into a copy's rows. The prediction, counted from those
   events: of the 254, **245 read a decided reach** (155 `reached-unnoticed`-side `guardReached: true`, 90 `false`), and
   **9 stay `not-decided`** (their grain is `enclosing`, so no marker exists). 0 verdict moves.
+
+## Amendment 1 (2026-12-03, after the Opus review, before any gate)
+- **Survivors only, over this run's covering tests.** R646 carries a survivor when the tests it faced include every
+  test covering it now, so a faced test can have stopped covering it. The carried `reachedBy` is therefore kept to
+  this run's covering tests, and `guardReached` is decided from that list (a survivor's reach is complete over what
+  it faced, so this is exact). A kill's reach is partial and explain never reads it: it is no longer carried.
+- **Premise corrected: al-runner-v3 does decide reach**, from baseline line coverage (R926). So a resumed v3 report's
+  carried survivors gain the reach too. On v3, "another build carries nothing" is the runner-build match of
+  `--resume` and `--resume-run`, not R1280.
+- **What moves, corrected:** the event, report and store rows above also on a resumed v3 run. Still no gate figure:
+  no committed baseline holds `guardReached` or `reachedBy`. The v3 gate (planned) and `itest:lend` (a real bcdev
+  resume) are the gates that exercise a resume; lend asserts no reach field.
+- **Half B's check, run (offline, on copies):** the store opened with this build, gained the column and read all 5
+  runs unchanged. With each carried survivor's reach set from its measuring segment's events: of the 295 carried
+  survivors, 179 `reached-unnoticed`, 107 `covered-but-unreached`, 9 `not-decided`; the 254 of the prediction split
+  245 decided / 9 not, as predicted. Report verdicts equal; 0 moves.
