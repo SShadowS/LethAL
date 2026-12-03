@@ -30,6 +30,29 @@ A change needs a new dated revision of this file, committed before the leg it af
   id range). The bc6 config has no `selectorIds` section, and the default 79199 is refused outside DO's ranges; the
   first start of leg A stopped there, before any server call. Passed as flags, so the config file is unchanged.
 
+**Revision 4 (2026-12-03, before any further run; PR-613, orchestrator's ruling):**
+- **Why:** leg A's E-Documents run was stopped at 00:45:53Z (rc 7, the signal stop) for the owner's server1 crash
+  test (kraken, owner-approved, from 01:00Z). The cause is that test, not the data. It had scored 157 of 173 covered
+  mutants. A reach-prune run refuses `--resume` (PR-606, S3), so it cannot be picked up.
+- **Leg A's E-Documents = the stopped run (store run 1) plus a top-up run** of the 16 covered mutants it did not
+  score. All 16 are on `CDOeDocumentsDispatcher.Codeunit.al` lines 71–103, so the top-up runs `--only` that file with
+  `--lines CDOeDocumentsDispatcher.Codeunit.al:71-103`. Everything else is leg A's: same config, flags, warm-up, LethAL
+  commit and store (`edocs/store.sqlite`).
+  - A different line filter is a different instrumented tree, so the top-up measures its own baseline (its batch hash
+    differs). Its cold lines come from that baseline.
+  - `--lines` keeps every mutant whose span touches those lines, so the top-up also re-runs some keys run 1 already
+    scored (at least the `empty-block` at line 65, whose block ends at line 74).
+- **The join** (`/coord/handoff/PR-613/score-joined.ts`, `--expect 16`):
+  - Run 1's row stands for every key it scored. The top-up adds only the keys run 1 did not score, and it must add
+    exactly 16.
+  - A key both runs scored is never counted twice. It is listed side by side (verdict, killer, cause, decision) as a
+    determinism check.
+  - Both runs must carry one run marker, shadow with the double replay.
+  - If the join is not clean, the area reruns whole instead.
+- **Reporting:** both runs are reported side by side. The 157 are reported as stopped at 00:45:53Z, rc 7.
+- **Order after kraken's all-clear, under the load rule:** the top-up, then the `subs/A.report.json` stop file is
+  deleted (with a run.log line), then Subscribers and Email.
+
 ## 1. Where and what
 
 - **Server:** `bc6`, BC 29.0.54011.57673 W1, on server1 (lent by the owner for this work on 2026-12-02). It runs under a
