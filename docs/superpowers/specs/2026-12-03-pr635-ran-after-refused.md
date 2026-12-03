@@ -76,6 +76,26 @@ what PR-634's family sweep already pre-committed for main (R1321).
 **`current` (edge-39aee3ead):** it never writes `ranAfterRefused`, so this change moves nothing on it. Every unit test
 and the v3 gate on `current` stay green.
 
+## 2a. Amendment 1 (spec-adversary review, 2026-12-03)
+
+- **F1 (failure after a failure is no longer withheld): measured, not a regression.**
+  - Probe `/coord/handoff/PR-635/f1-probe/` (codeunit 91573): `A_WritesThenFails` inserts a row and errors, then
+    `B_NeedsTheRow` needs that row.
+  - On `current` and on 10dd50ecb, under `--isolation test` and `codeunit`, B is a plain `fail` "b missing" on all
+    four. So the candidate does not reopen it.
+  - The stale-buffer variant (A demoted by `staleBufferGuard`, B a kill) predates this change; it is filed apart.
+- **F2 (stopGroups):** a stop trigger that was a raw fail (`ranAfterRefused`) is recognised in `recognisedStopSkips`,
+  and never counted as a saving (its row is notRun). Test in `pr256-stop-groups.test.ts`.
+- **F5:** a fail with the field and no (or an empty) message is a wrong shape: al-runner always appends the line.
+- **F3, F4, named and measured by the gate, not fixed blind:**
+  - F3: at baseline, such a row reads as a refusal of an unkept kind. Notes say "refused", and PR-250's cut may move
+    to it.
+  - F4: R1019's binding cascade arrives this way, and no keep entry matches it, so the daemon recycles after each
+    one (cost).
+  - The private gate shows whether any leg has such a row. Any move stops the work (§2).
+- **Recheck soundness rests on the nested session using the same decoders.** It does (one backend class). A test
+  run alone that fails after the same refusal is rewritten again, so rule (b) keeps the row `error`.
+
 ## 3. Red checks (both directions)
 
 - Remove the rewrite for `fail` → the unit test "a fail with ranAfterRefused is a withheld kill, never a kill" goes red

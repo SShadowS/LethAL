@@ -2103,7 +2103,8 @@ export function recognisedStopSkips(o: {
     const named = m?.[2]?.toLowerCase();
     if (m === null || named === undefined || Number(m[1]) !== o.codeunit) continue;
     const f = o.rows.slice(0, i).find((x) => x.method.toLowerCase() === named);
-    if (f === undefined || f.status !== "fail") continue;
+    // PR-635: a raw fail the decoder made a withheld kill (`ranAfterRefused`) still fired the stop.
+    if (f === undefined || (f.status !== "fail" && f.ranAfterRefused === undefined)) continue;
     skipped.add(i);
     if (f.notRun || isV3RefusalText(f.message) || V3_TIMEOUT_MESSAGE.test(f.message ?? ""))
       continue;

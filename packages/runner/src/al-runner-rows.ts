@@ -94,8 +94,11 @@ export function ranAfterRefusedRow(
     return "ranAfterRefused on an error or notRun row (al-runner writes it on a pass or fail that ran)";
   if (status === "pass")
     return { status, notRun: false, ...(message !== undefined ? { message } : {}), flagged: true };
-  const m = message ?? "";
-  const failure = m.endsWith(`\n${line}`) ? m.slice(0, m.length - line.length - 1) : m;
+  // al-runner always appends the line to a failure's message; a fail without one is a contract break.
+  if (message === undefined || message === "") return "a fail with ranAfterRefused and no message";
+  const failure = message.endsWith(`\n${line}`)
+    ? message.slice(0, message.length - line.length - 1)
+    : message;
   return {
     status: "error",
     notRun: true,

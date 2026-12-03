@@ -60,6 +60,8 @@ describe("PR-635: ranAfterRefused", () => {
       { status: "fail", notRun: true, message: "x", ranAfterRefused: LINE },
       { status: "fail", message: "x", ranAfterRefused: 3 },
       { status: "fail", message: "x", ranAfterRefused: "" },
+      { status: "fail", ranAfterRefused: LINE },
+      { status: "fail", message: "", ranAfterRefused: LINE },
     ]) {
       const d = decodeV3Rows(JSON.stringify({ tests: [raw(bad)] }), CU);
       expect("why" in d && d.why).toContain("ranAfterRefused");
