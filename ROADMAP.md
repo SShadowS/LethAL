@@ -30,7 +30,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 Priority is deliberately not a column: the `order` field sets the ordering inside each section, and
 that ordering is the priority.
 
-**93 of 1279 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
+**94 of 1280 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
 
 ---
 
@@ -1324,6 +1324,7 @@ that ordering is the priority.
 - **R1314** · bc-linux-setup's "refuse above-build" for a gate-deployed target names only "a newer app.json version, or the owner": when the resident build is a plain --mint (not instrumented), the gate's own instrumented publish also clears it, and the text does not say so · [R1314.md](docs/roadmap/R1314.md) · done (72896d157)
 - **R1315** · al-runner-v3's split windows are cut by the baseline's measured time, so the window count, and with it how often the look-ahead bound binds and how often the time budget is read, moves with outside load: the same 410 covered mutants gave 4, 3 and 2 windows at baseline estimates of 2.1, 1.7 and 1.3 h · [R1315.md](docs/roadmap/R1315.md) · open
 - **R1316** · After a --resume across a lost-database restart, the progress line says the prior run's kills and errors are re-run, but not how many of them are done (n of m), nor how many mutants past the earlier frontier are decided: the renderer cannot tell a re-run row from a new one · [R1316.md](docs/roadmap/R1316.md) · done (ffd18bcfc)
+- **R1317** · A resumed run's carried survivors lose their measured reach: the store keeps no guardReached or reachedBy, so `lethal explain` reads every carried survivor as reach `not-decided`; on DOTests' E-Documents half B, 254 of 295 carried survivors could not be triaged · [R1317.md](docs/roadmap/R1317.md) · open — measured 2026-12-03 (PR-514, lethal-bugs)
 
 ---
 
