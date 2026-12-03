@@ -988,6 +988,41 @@ describe("PR-99: the split prefetch, through a session", () => {
     expect(split.state.watches).toBe(1);
   });
 
+  // PR-592 Amendment 4: the TEST-ONLY window cap reaches the cut. 300 s a lane x 3 lanes = 900 s: 3 mutants a window,
+  // so ceil(n / 3) windows against the production ceil(n / 6) above. Verdicts are unchanged and the notice names it.
+  test("PR-592: a test-only window cap of 300 s a lane cuts ceil(n / 3) windows; the table equals N = 1", async () => {
+    const root = await project();
+    const { procOf, report: one } = await learn(root);
+    const stub = new ParStub({ procOf });
+    stub.baselineMs = 150_000;
+    const notices: string[] = [];
+    Object.assign(stub, {
+      testWindowCapMs: () => 300_000,
+      noteLanes: (m: string) => void notices.push(m),
+    });
+    const split = splitOwner(stub, { barrierAfter: 1 });
+    const par = await session(root, stub, { workers: 3 });
+    expect(table(par)).toEqual(table(one));
+    const n = one.mutants.length;
+    expect(split.state.windows).toHaveLength(Math.ceil(n / 3));
+    expect(notices.join("\n")).toContain(
+      "window cap 300 s a lane (LETHAL_V3_TEST_WINDOW_CAP_S, PR-592; test-only, not for production)",
+    );
+  });
+
+  test("PR-592: with no test-only cap the notice does not name one (the production text is unchanged)", async () => {
+    const root = await project();
+    const { procOf } = await learn(root);
+    const stub = new ParStub({ procOf });
+    stub.baselineMs = 150_000;
+    const notices: string[] = [];
+    Object.assign(stub, { noteLanes: (m: string) => void notices.push(m) });
+    splitOwner(stub, { barrierAfter: 1 });
+    await session(root, stub, { workers: 3 });
+    expect(notices.length).toBeGreaterThan(0);
+    expect(notices.join("\n")).not.toContain("window cap");
+  });
+
   // PR-592 (R1294): the owner's lookAheadWindows reaches the queue. One mutant a window (1,200 s a mutant, a
   // 2 x 600 s cap), so P2's and P3's first mutants sit two or more windows past P1's; P1 is slow.
   for (const windows of [undefined, Number.POSITIVE_INFINITY] as const)
