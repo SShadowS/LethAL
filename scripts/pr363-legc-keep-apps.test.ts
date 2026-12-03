@@ -84,7 +84,8 @@ const FULL_APP_SHA256: Readonly<Record<string, string>> = {
   "followups-1130": "e1338ae70f2ebd7099aa716871c6e6a00fadee3fbe5f67c99a7a5d31da20895f",
   // PR-607: added with the family (the app al-runner and BC ran on 2026-12-02)
   // PR-608: 4 cells appended (the app al-runner and BC ran on 2026-12-02, 15:4xZ)
-  "xml-dom": "6ff241d35c0debd42cc0ad498d7673ae95c78dd5398b8c7b7b81c2884dd64730",
+  // PR-638: 15 NodeXPath cells appended (the app al-runner and BC ran on 2026-12-03)
+  "xml-dom": "d81c9cc56ff8186711c2fa8f52b1448f17a817b368141d3c976ea745aa4e1201",
   // PR-609: added with the family (the app al-runner and BC ran on 2026-12-02)
   "hash-guid-recordid": "e069c9dc30b6163b34abb54375d0067a4339bbf0368cea8ccf127065db19c072",
   // PR-610: added with the family (the app al-runner and BC ran on 2026-12-02)
@@ -97,6 +98,9 @@ const FULL_APP_SHA256: Readonly<Record<string, string>> = {
   "date-keys": "c9dd7bd214ad42e40193f450912727795a0e05d4f4466f470b0475b0fb66b7ca",
   // PR-637: added with the family (the app al-runner and BC ran on 2026-12-03)
   "record-views": "404ce2dfcd502f7eebd0e6d58a62a0a73fa01d836f1ab1aa7513b0aba7d3d542",
+  // PR-638: added with the families (the apps al-runner and BC ran on 2026-12-03)
+  "isolated-storage": "acc55ac76fa6207ae646ecb473efb3f71b8727a5bc619f25a138b54ec06cc937",
+  "array-len": "ade78db41e9bc734a9368e42e167a2fb77357b18556b3058f76f6597efba941a",
 };
 
 describe("PR-363: emitApp's subset option", () => {

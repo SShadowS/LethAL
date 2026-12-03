@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  ARRAY_LEN,
   BASE_ID,
   BC_UNAVAILABLE_TABLES,
   CAPTIONS_LANGUAGES,
@@ -31,6 +32,7 @@ import {
   INTERFACES_COLLECTIONS,
   IO_STREAMS,
   IO_STREAMS_2,
+  ISOLATED_STORAGE,
   JSON_TEXT,
   LANGUAGE_REGION,
   NO_CLIENT,
@@ -3380,7 +3382,7 @@ describe("PR-524: the events-binding family", () => {
 
   // Red: insert the family before report-items, or drop it from FAMILIES.
   test("last of FAMILIES (place 35, BC-check number 36): its BC-check id", () => {
-    expect(Object.keys(FAMILIES).at(-15)).toBe("events-binding");
+    expect(Object.keys(FAMILIES).at(-17)).toBe("events-binding");
     expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(34);
     expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051036");
   });
@@ -3685,7 +3687,7 @@ describe("PR-524: the interfaces-collections family", () => {
 
   // Red: insert the family before events-binding, or drop it from FAMILIES.
   test("last of FAMILIES (place 36, BC-check number 37): its BC-check id", () => {
-    expect(Object.keys(FAMILIES).at(-14)).toBe("interfaces-collections");
+    expect(Object.keys(FAMILIES).at(-16)).toBe("interfaces-collections");
     expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(35);
     expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051037");
   });
@@ -3838,7 +3840,7 @@ describe("PR-526: the transactions family", () => {
 
   // Red: insert the family before interfaces-collections, or drop it from FAMILIES.
   test("last of FAMILIES (place 38, BC-check number 38): its BC-check id", () => {
-    expect(Object.keys(FAMILIES).at(-13)).toBe("transactions");
+    expect(Object.keys(FAMILIES).at(-15)).toBe("transactions");
     expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(36);
     expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051038");
   });
@@ -4416,7 +4418,7 @@ describe("PR-527: the record-ops family", () => {
 
   // Red: insert the family before transactions, or drop it from FAMILIES.
   test("place 38 of FAMILIES (BC-check number 39): its BC-check id", () => {
-    expect(Object.keys(FAMILIES).at(-12)).toBe("record-ops");
+    expect(Object.keys(FAMILIES).at(-14)).toBe("record-ops");
     expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(37);
     expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051039");
   });
@@ -4849,7 +4851,7 @@ describe("PR-529: the value-semantics family", () => {
 
   // Red: insert the family before record-ops, or drop it from FAMILIES.
   test("last of FAMILIES (place 39, BC-check number 40): its BC-check id", () => {
-    expect(Object.keys(FAMILIES).at(-11)).toBe("value-semantics");
+    expect(Object.keys(FAMILIES).at(-13)).toBe("value-semantics");
     expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(38);
     expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051040");
   });
@@ -5670,7 +5672,7 @@ describe("PR-530: the test-framework family", () => {
 
   // Red: insert the family before value-semantics, or drop it from FAMILIES.
   test("last of FAMILIES (place 40, BC-check number 41): its BC-check id", () => {
-    expect(Object.keys(FAMILIES).at(-10)).toBe("test-framework");
+    expect(Object.keys(FAMILIES).at(-12)).toBe("test-framework");
     expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(39);
     expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051041");
   });
@@ -6580,6 +6582,9 @@ describe("PR-531: pathCells", () => {
       "date-keys": [0, "4f53cda18c2b"],
       // PR-637: one path cell, Company.own company (a ChangeCompany call)
       "record-views": [1, "445c49a31c9e"],
+      // PR-638: one path cell, Txn.CodeunitRunRollback (a Codeunit.Run call); array-len none
+      "isolated-storage": [1, "5c43cd9d0adb"],
+      "array-len": [0, "4f53cda18c2b"],
     });
   });
 
@@ -7551,7 +7556,8 @@ describe("PR-548: the followups-1130 family", () => {
 describe("PR-607: the xml-dom family", () => {
   const f = XML_DOM;
   // PR-608: 4 cells appended (123 -> 127), so the first 123 keep their ids
-  const CELLS = 127;
+  // PR-638: 15 NodeXPath cells appended (127 before)
+  const CELLS = 142;
   const name = (c: Cell): string => `${c.type}.${c.method}`;
   const al = (): string => emitApp(f)["src/Cells.al"] ?? "";
   const byGroup = (g: string): number => f.cells.filter((c) => c.type === g).length;
@@ -7564,7 +7570,7 @@ describe("PR-607: the xml-dom family", () => {
   });
 
   // Red: drop a cell, reuse a type/method pair, or move the helper off the id right after the last cell.
-  test("127 cells with distinct names in 8 groups, 1 helper right after them, 1 table and 5 XmlPorts", () => {
+  test("142 cells with distinct names in 9 groups, 1 helper right after them, 1 table and 5 XmlPorts", () => {
     expect(new Set(f.cells.map(name)).size).toBe(CELLS);
     check523Ids(f, CELLS, 1);
     expect(al()).toContain(`codeunit ${BASE_ID + 1 + CELLS} "XD Helper"`);
@@ -7585,14 +7591,27 @@ describe("PR-607: the xml-dom family", () => {
       XPath: byGroup("XPath"),
       Ns: byGroup("Ns"),
       Port: byGroup("Port"),
-    }).toEqual({ Dom: 31, Decl: 7, Read: 17, Opts: 5, Escape: 23, XPath: 13, Ns: 12, Port: 19 });
-    // PR-608: the appended cells are the last four, so PR-607's 123 keep their codeunit ids
-    expect(f.cells.slice(123).map(name)).toEqual([
+      NodeXPath: byGroup("NodeXPath"),
+    }).toEqual({
+      Dom: 31,
+      Decl: 7,
+      Read: 17,
+      Opts: 5,
+      Escape: 23,
+      XPath: 13,
+      Ns: 12,
+      Port: 19,
+      NodeXPath: 15,
+    });
+    // PR-608: the appended cells are the next four, so PR-607's 123 keep their codeunit ids
+    expect(f.cells.slice(123, 127).map(name)).toEqual([
       "Read.StreamUtf8Standalone",
       "Read.StreamNoDeclaration",
       "Port.ExportPrefixedNamespace",
       "Port.ImportPrefixedNamespace",
     ]);
+    // PR-638: then the 15 NodeXPath cells, last, so the 127 keep their ids (and PR-608's BC rows stay joinable)
+    expect(f.cells.slice(127).every((c) => c.type === "NodeXPath")).toBe(true);
     expect(f.testPermissions).toBe("Disabled");
   });
 
@@ -7963,7 +7982,7 @@ describe("PR-616: the date-keys family", () => {
 
   // Red: insert the family before code-keys, or drop it from FAMILIES.
   test("place 48 of FAMILIES (BC-check number 49): its BC-check id", () => {
-    expect(Object.keys(FAMILIES).at(-2)).toBe("date-keys");
+    expect(Object.keys(FAMILIES).at(-4)).toBe("date-keys");
     expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(47);
     expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051049");
   });
@@ -8062,8 +8081,8 @@ describe("PR-637: the record-views family", () => {
   const lines = (c: Cell): string[] => [...(c.setup ?? []), c.call];
 
   // Red: insert the family before date-keys, or drop it from FAMILIES.
-  test("last of FAMILIES (place 49, BC-check number 50): its BC-check id", () => {
-    expect(Object.keys(FAMILIES).at(-1)).toBe("record-views");
+  test("place 49 of FAMILIES (BC-check number 50): its BC-check id", () => {
+    expect(Object.keys(FAMILIES).at(-3)).toBe("record-views");
     expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(48);
     expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051050");
   });
@@ -8139,5 +8158,120 @@ describe("PR-637: the record-views family", () => {
   // Red: drop bcMeasured, or name another task.
   test("measured on BC by PR-637", () => {
     expect(f.bcMeasured?.task).toBe("PR-637");
+  });
+});
+
+describe("PR-638: the isolated-storage family", () => {
+  const f = ISOLATED_STORAGE;
+  const CELLS = 28;
+  const name = (c: Cell): string => `${c.type}.${c.method}`;
+  const al = (): string => emitApp(f)["src/Cells.al"] ?? "";
+  const lines = (c: Cell): string[] => [...(c.setup ?? []), c.call];
+  const RUN = "Txn.CodeunitRunRollback";
+
+  // Red: insert the family before record-views, or drop it from FAMILIES.
+  test("place 50 of FAMILIES (BC-check number 51): its BC-check id", () => {
+    expect(Object.keys(FAMILIES).at(-2)).toBe("isolated-storage");
+    expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(49);
+    expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051051");
+  });
+
+  // Red: drop a cell, or move a support codeunit off its id after the cells.
+  test("28 cells in 5 groups, the helper and the setter right after them, the table, FinalClean last", () => {
+    expect(f.cells).toHaveLength(CELLS);
+    expect(new Set(f.cells.map(name)).size).toBe(CELLS);
+    expect(al()).toContain(`codeunit ${BASE_ID + 1 + CELLS} "IS Helper"`);
+    expect(al()).toContain(`codeunit ${BASE_ID + 2 + CELLS} "IS Setter"`);
+    expect([...al().matchAll(/^table (\d+) /gm)].map((m) => m[1])).toEqual(["51000"]);
+    const groups: Record<string, number> = {};
+    for (const c of f.cells) groups[c.type] = (groups[c.type] ?? 0) + 1;
+    expect(groups).toEqual({ Basic: 10, Scope: 6, Txn: 3, Enc: 8, Zz: 1 });
+    expect(f.cells.map(name).at(-1)).toBe("Zz.FinalClean");
+  });
+
+  // Red: drop the leading or trailing H.Clean() of a cell, or move the trailing one after the Error.
+  test("every cell but the Codeunit.Run one cleans first and last, before its final Error", () => {
+    for (const c of f.cells) {
+      const s = c.setup ?? [];
+      const shape = { c: name(c), first: s[0], last: s.at(-1) };
+      if (name(c) === RUN) expect(shape).toEqual({ c: RUN, first: s[0], last: "H.Clean();" });
+      else expect(shape).toEqual({ c: name(c), first: "H.Clean();", last: "H.Clean();" });
+      expect({ c: name(c), commit: /\bCommit\(/.test(lines(c).join("\n")) }).toEqual({
+        c: name(c),
+        commit: false,
+      });
+    }
+  });
+
+  // Red: add a Delete, Set or table write before Codeunit.Run (BC refuses the Run inside a write transaction).
+  test("the Codeunit.Run cell writes nothing before the Run", () => {
+    const s = f.cells.find((c) => name(c) === RUN)?.setup ?? [];
+    const run = s.findIndex((l) => l.includes("Codeunit.Run("));
+    expect(run).toBeGreaterThan(0);
+    for (const l of s.slice(0, run))
+      expect({
+        l,
+        write: /\.(Set|SetEncrypted|Delete|Insert|Modify|DeleteAll)\(|H\.Clean/.test(l),
+      }).toEqual({
+        l,
+        write: false,
+      });
+  });
+
+  // Red: drop a key from IS_KEYS (Clean), or write a key in a cell that Clean does not know.
+  test("Clean deletes every key a cell or the setter writes, in all four scopes", () => {
+    const helper =
+      al().match(/"IS Helper"[\s\S]*?procedure Clean\(\)\s+begin([\s\S]*?)end;/)?.[1] ?? "";
+    const cleaned = new Set([...helper.matchAll(/CleanKey\('([^']+)'\)/g)].map((m) => m[1]));
+    const written = new Set(
+      [...al().matchAll(/IsolatedStorage\.(?:Set|SetEncrypted)\('([^']+)'/g)].map((m) => m[1]),
+    );
+    expect(written.size).toBeGreaterThan(0);
+    expect([...written].filter((k) => !cleaned.has(k))).toEqual([]);
+    for (const s of ["Module", "Company", "User", "CompanyAndUser"])
+      expect(al()).toContain(`IsolatedStorage.Delete(K, DataScope::${s})`);
+  });
+
+  // Red: drop bcMeasured, or name another task.
+  test("measured on BC by PR-638", () => {
+    expect(f.bcMeasured?.task).toBe("PR-638");
+  });
+});
+
+describe("PR-638: the array-len family", () => {
+  const f = ARRAY_LEN;
+  const name = (c: Cell): string => `${c.type}.${c.method}`;
+
+  // Red: insert the family before isolated-storage, or drop it from FAMILIES.
+  test("last of FAMILIES (place 51, BC-check number 52): its BC-check id", () => {
+    expect(Object.keys(FAMILIES).at(-1)).toBe("array-len");
+    expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(50);
+    expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051052");
+  });
+
+  test("17 cells with distinct names", () => {
+    expect(f.cells).toHaveLength(17);
+    expect(new Set(f.cells.map(name)).size).toBe(17);
+  });
+
+  // Red: answer an out-of-range dimension with BC's error text (the user's language) instead of asserterror.
+  test("an out-of-range dimension answers whether it raised, never the error text", () => {
+    for (const m of ["TwoDimVar3", "TwoDimVar0", "OneDimVar2"]) {
+      const c = f.cells.find((x) => x.method === m);
+      expect({
+        m,
+        assert: c?.setup?.some((l) => l.startsWith("asserterror ")),
+        call: c?.call,
+      }).toEqual({
+        m,
+        assert: true,
+        call: "Error('V:[%1]', 'err');",
+      });
+    }
+  });
+
+  // Red: drop bcMeasured, or name another task.
+  test("measured on BC by PR-638", () => {
+    expect(f.bcMeasured?.task).toBe("PR-638");
   });
 });
