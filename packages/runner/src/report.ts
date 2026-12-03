@@ -2,6 +2,7 @@ import { tier1Operators } from "@lethal/builtin-tier1";
 import { tier2Operators } from "@lethal/builtin-tier2";
 import { CARRIER_KINDS, IDENTITY_SCHEME } from "@lethal/schemata";
 import type { MutantManifestEntry, ReachGrain } from "@lethal/schemata";
+import { RAN_AFTER_HEAD_NOTE } from "./al-runner-rows";
 import { V3_NOT_RUN_SUFFIX } from "./al-runner-v3-backend";
 import { RECHECK_UNEXERCISED, RECHECK_WARNING } from "./al-runner-v3-config";
 import {
@@ -1172,6 +1173,13 @@ export function withheldKillOf(
     const name = tail.slice(p.length);
     const end = name.indexOf(": ");
     if (end > 0) afterTest = name.slice(0, end);
+  }
+  // PR-635 amendment 4: LethAL's own head note on a ran-after row (`withRanAfterHeads`), after the not-run suffix.
+  const h = failureNote.indexOf(` ${RAN_AFTER_HEAD_NOTE}`);
+  if (afterTest === undefined && h >= 0) {
+    const name = failureNote.slice(h + RAN_AFTER_HEAD_NOTE.length + 1);
+    const close = name.indexOf("]");
+    if (close > 0) afterTest = name.slice(0, close);
   }
   return { failure: rest.trim(), ...(afterTest !== undefined ? { afterTest } : {}) };
 }

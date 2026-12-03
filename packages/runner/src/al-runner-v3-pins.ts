@@ -143,6 +143,9 @@ export interface V3BuildPin {
 
 const ROW = (cu: number, method: string) =>
   `{"codeunit":${cu},"method":"${method}","name":"Codeunit${cu}.${method}"`;
+/** PR-635: 10dd50ecb's ranAfterRefused line on leg C's LaterFails, byte for byte. */
+const RAN_AFTER_HTTP =
+  "ran after refused test HttpGetPublic (an outbound HTTP request that a test handler does not answer: the runtime never opens a connection (ADR-027). To run the); the missing state may cause this";
 
 const noFlagUnderASecond = (measured: string): boolean => {
   const m = /; no flag: (\d+) ms$/.exec(measured);
@@ -829,6 +832,29 @@ export const V3_BUILD_PINS: readonly V3BuildPin[] = [
     version: "al-runner 3.0.0-alpha.14+main.20261122 (ef9f6a222)",
     binarySha256: "8d36889656d8152f5c84c17a47a2e22303744622390b717d5d646b04d0c53bfe",
     ...READINGS_8078BCF49,
+    o1: { ...O1_8078BCF49, cdoApps: 18 },
+  },
+  {
+    // PR-635 amendment 4 (docs/superpowers/specs/2026-12-03-pr635-ran-after-refused.md §7): upstream MAIN 10dd50ecb
+    // (ADR-083, #10150). main-ef9f6a222's readings with ONE change: refusal-cascade's LaterFails now runs after the
+    // refused HttpGetPublic and fails "later", carrying ranAfterRefused (receipt /coord/handoff/PR-635/root-10dd-s3/).
+    id: "main-10dd50ecb",
+    version: "al-runner 3.0.0-alpha.16+main.20261203 (10dd50ecb)",
+    binarySha256: "65b990312dc2c0567c00183d62811d0141b2e0f92d4cb0296a345a79a04a8fc6",
+    ...READINGS_8078BCF49,
+    legC: {
+      ...READINGS_8078BCF49.legC,
+      "refusal-cascade": {
+        verdict: "gone",
+        measured: pinPattern(
+          `[${ROW(50654, "LaterFails")},"status":"error","durationMs":{n},"message":"NotRun: out-of-scope: ${RAN_AFTER_HTTP}; this failure is not trusted: later","notRun":true,"ranAfterRefused":"${RAN_AFTER_HTTP}"}] exit 1`,
+        ),
+        bc: "matches",
+        issue: `${REPO}/10150`,
+        evidence:
+          "ADR-083 (#10150): the later test runs and fails with its own text, as on BC; LethAL withholds it (PR-635)",
+      },
+    },
     o1: { ...O1_8078BCF49, cdoApps: 18 },
   },
 ];

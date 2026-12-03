@@ -139,3 +139,83 @@ describe("PR-635: ranAfterRefused", () => {
     ).toBe(false);
   });
 });
+
+describe("PR-635 amendment 4: the withheld kill's head test, from LethAL's own rows", () => {
+  const A0 = {
+    method: "A0",
+    name: `Codeunit${CU}.A0`,
+    status: "error",
+    notRun: true,
+    message: "NotRun: out-of-scope: x",
+  };
+  const fail = (m: string) => ({
+    method: m,
+    name: `Codeunit${CU}.${m}`,
+    status: "fail",
+    message: "f",
+  });
+  const ranAfter = (m: string) => ({
+    method: m,
+    name: `Codeunit${CU}.${m}`,
+    status: "fail",
+    message: `later\n${LINE}`,
+    ranAfterRefused: LINE,
+  });
+  const decode = (rows: readonly Record<string, unknown>[]) => {
+    const d = decodeV3Rows(
+      JSON.stringify({ tests: rows.map((r) => ({ codeunit: CU, ...r })) }),
+      CU,
+    );
+    if ("why" in d) throw new Error(d.why);
+    return d.rows;
+  };
+  const afterTestOf = (rows: readonly Record<string, unknown>[], m: string) => {
+    const r = decode(rows).find((x) => x.method === m);
+    if (r === undefined) throw new Error("no row");
+    const v = v3RowVerdict({ codeunitId: CU, codeunitName: "T", method: m }, r, 3, 5, undefined);
+    return withheldKillOf("error", "runner-refused", v.failureMessage);
+  };
+
+  test("one earlier refused row of the codeunit is the head, read back as afterTest; the failure stays alone", () => {
+    expect(afterTestOf([A0, ranAfter("A1")], "A1")).toEqual({ failure: "later", afterTest: "A0" });
+    // a later ran-after row is not a head either: A2's head is still A0 alone
+    expect(afterTestOf([A0, ranAfter("A1"), ranAfter("A2")], "A2")?.afterTest).toBe("A0");
+  });
+
+  test("no head when two rows were refused, when a plain fail came before, or when none came before", () => {
+    const A0b = { ...A0, method: "A0b", name: `Codeunit${CU}.A0b` };
+    expect(afterTestOf([A0, A0b, ranAfter("A1")], "A1")?.afterTest).toBeUndefined();
+    expect(afterTestOf([A0, fail("F"), ranAfter("A1")], "A1")?.afterTest).toBeUndefined();
+    expect(afterTestOf([ranAfter("A1"), A0], "A1")?.afterTest).toBeUndefined();
+  });
+
+  test("the serve decoder sets the head per entry, in the entry's own row order", () => {
+    const sent = encodeGroups([{ mutantId: "M0001", codeunits: [CU] }], 99);
+    const rowOf = (o: Record<string, unknown>) => ({
+      type: "test",
+      entry: `M0001|${CU}`,
+      codeunit: CU,
+      ...o,
+    });
+    const d = decodeEntriesAnswer(sent, {
+      tests: [
+        {
+          type: "test",
+          entry: "M0001|echo",
+          name: "Codeunit99.Echo",
+          status: "fail",
+          message: "LETHAL-ECHO:M0001:true",
+        },
+        rowOf(A0),
+        rowOf(ranAfter("A1")),
+      ],
+      entrySummaries: [
+        { entry: "M0001|echo", passed: 0, failed: 1, errors: 0, notRun: 0, total: 1 },
+        { entry: `M0001|${CU}`, passed: 0, failed: 1, errors: 1, notRun: 1, total: 2 },
+      ],
+      summary: { passed: 0, failed: 2, errors: 1, notRun: 1, total: 3 },
+    });
+    if ("why" in d) throw new Error(d.why);
+    expect(d.rows.get(`M0001|${CU}`)?.[1]?.ranAfterHead).toBe("A0");
+  });
+});

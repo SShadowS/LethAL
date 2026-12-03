@@ -64,10 +64,12 @@ import {
   normalizeFileKey,
 } from "./al-runner-coverage";
 import {
+  RAN_AFTER_HEAD_NOTE,
   V3_TIMEOUT_MESSAGE,
   isV3RefusalText,
   ranAfterRefusedRow,
   verdictFromRunnerTest,
+  withRanAfterHeads,
 } from "./al-runner-rows";
 import {
   AlRunnerServer,
@@ -1536,6 +1538,8 @@ export interface V3Row {
    * a notRun withheld kill. Readers that count al-runner's raw rows (`countsOf`, `impliedExit`) count it a fail.
    */
   readonly ranAfterRefused?: string;
+  /** PR-635 amendment 4: its head test, from LethAL's own rows (`withRanAfterHeads`), when exactly one is clear. */
+  readonly ranAfterHead?: string;
 }
 
 /**
@@ -1616,7 +1620,7 @@ export function decodeV3Rows(
       ...after, // PR-635: a fail after a refused step is a withheld kill
     });
   }
-  return { rows, ...(seed !== undefined ? { seed } : {}) };
+  return { rows: withRanAfterHeads(rows), ...(seed !== undefined ? { seed } : {}) };
 }
 
 /**
@@ -1714,7 +1718,7 @@ export function v3RowVerdict(
       outcome: "error",
       durationMs: wallMs,
       ...measured,
-      failureMessage: `${row.message ?? "<no message>"} ${V3_NOT_RUN_SUFFIX}${licensePointer(row.message)}${companiesPointer(row.message)}`,
+      failureMessage: `${row.message ?? "<no message>"} ${V3_NOT_RUN_SUFFIX}${licensePointer(row.message)}${companiesPointer(row.message)}${row.ranAfterHead !== undefined ? ` ${RAN_AFTER_HEAD_NOTE}${row.ranAfterHead}]` : ""}`,
       operation: "completed-accepted",
       runnerRow: "runner-refused",
       // R609: what the test reached before v3 refused it (a note only; see the orchestrator).
