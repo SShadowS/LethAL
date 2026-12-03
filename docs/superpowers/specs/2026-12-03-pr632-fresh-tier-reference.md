@@ -1,6 +1,13 @@
 # PR-632 (R1228): a fresh-tier reference for the aged-tier monitor, SHADOW only
 
-Status: r1, pre-commitment. lethal-bugs, 2026-12-03. Evidence: `/coord/handoff/PR-631/proposal.md` (`score.py`).
+Status: **r1 WITHDRAWN 2026-12-03, never built.**
+- The spec-adversary review and PR-632 step 0 refuted its premise (`/coord/handoff/PR-632/premise.md`, `step0.md`):
+  - a tier was cured with no new `databaseId`;
+  - mutant rows carry the population mix;
+  - most slow hours are host-wide (shared by two servers, r = 0.67), so a per-tier detector would ask for useless
+    restarts.
+- Follow-ups: R1319, R1320.
+- r1 was: pre-commitment, lethal-bugs, 2026-12-03. Evidence: `/coord/handoff/PR-631/proposal.md` (`score.py`).
 
 ## 1. Why
 The tier-slowdown monitor (PR-466, r5; `tier-slowdown.ts`) divides each passing mutant row's own duration by the same
