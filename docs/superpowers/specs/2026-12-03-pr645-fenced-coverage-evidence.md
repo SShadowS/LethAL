@@ -24,14 +24,18 @@ test's baseline row. The counts are read where they already exist; nothing new i
 | `refused` | received rows on a declared but refused object (R298) | `refusedRows` |
 | `placed` | declared rows the line map placed in a named member | sum of `memberRows` |
 | `gaps` | declared rows in no known span (R175 naming gaps, including R753's unnamed-member rows) | `gapRows.length` |
-| `procedures` | the test's procedure-level coverage entries (distinct members credited) | `entries` with a `procedure` |
+| `procedures` | the test's procedure-level coverage entries (distinct members credited; two overloads of one name count as two) | `entries` with a `procedure` |
 | `objects` | its object-level entries (rule 2) | `entries` without one |
 
 Reading a miss: `scanned` 0 means BC recorded nothing for the test; `emitted` < `received` or > `received` means rows
 were lost or invented on the wire; `received` > 0 with `declared` 0 means the rows were all on other objects (the
 filter, or the wrong build resident); `declared` > 0 with `procedures` 0 means the line map placed nothing; and
 `procedures` > 0 while no mutant lists the test means attribution dropped it. That last step is already in the store
-(`mutants.covering_tests`), so a query joins the two; the record does not repeat it.
+(`mutants.covering_tests`), so a query joins the two; the record does not repeat it. `declared` can exceed
+`placed` + `gaps`: rows in trigger bodies, on line 0 or in var sections are declared but neither.
+
+A `--resume` that reuses a baseline snapshot (R192) writes the snapshot's own record on the reused rows (found in
+review); a snapshot recorded before PR-645 has none, so those rows read NULL.
 
 ## 3. Scope and size
 
