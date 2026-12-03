@@ -191,3 +191,13 @@ fail "later").
 - RC: no `al-runner-v3-keep-near-miss` (the row is kept), so RC's warning set equals the committed one.
 - The warn-level moves of amendment 2, item 4, stay, and are al-runner's own.
 - Every other leg passes as before. On `current`: no change (no row carries the field).
+
+### 6.1 Amendment 3, review fixes (Opus delta review): each one is narrower, and no prediction moves
+
+- `ran-after` refuses a note that holds a second `NotRun: out-of-scope:` anywhere: `^NotRun: out-of-scope:
+  (?!.*NotRun: out-of-scope:)ran after ...`. A plain fail with that text closes the daemon (R672/R675), so its rewrite
+  must close it too.
+- The per-test baseline fill (one test per request) treats a `ran-after` row like a `cascade` row (R1007): it is
+  never kept from the daemon, because its head test is not in the request. The test re-runs one-shot.
+- Leg C `refusal-cascade` reads gone only when the line names `HttpGetPublic` as the refused head.
+- Leg C accepts `B_BindAgain` under `ran-after` only with R1019's exact "already bound" failure.
