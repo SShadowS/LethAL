@@ -100,7 +100,7 @@ export function createProgressRenderer(
     const done = coveredLive + coveredCarried;
     // Whole minutes are off by up to 30 s: under 10 min that breaks the sum, so seconds there (review minor 1).
     const elapsed = elapsedMs < 600_000 ? formatSeconds(elapsedMs) : formatEta(elapsedMs);
-    const measured = `${coveredLive} measured in ${elapsed} =${perHour.toFixed(1)}/h (${formatSeconds(eachMs)} each)`;
+    const measured = `${coveredLive} measured in ${elapsed} = ${perHour.toFixed(1)}/h (${formatSeconds(eachMs)} each)`;
     // Review 4/5: no `coverage-split` (coverage "none", bcdev client mode), or more decided than it planned (history
     // candidates it left out, R644): no planned count to show or to finish against, so no "/N" and no ETA.
     if (done > coveredPlanned) return `, covered ${done}: ${measured}`;
