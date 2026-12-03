@@ -74,7 +74,11 @@ describe("PR-635: ranAfterRefused", () => {
     const rowOf = (entry: string, o: Record<string, unknown>) => ({ type: "test", entry, ...o });
     const d = decodeEntriesAnswer(sent, {
       tests: [
-        rowOf("M0001|echo", { name: "Codeunit99.Echo", status: "fail", message: "LETHAL-ECHO:M0001:true" }),
+        rowOf("M0001|echo", {
+          name: "Codeunit99.Echo",
+          status: "fail",
+          message: "LETHAL-ECHO:M0001:true",
+        }),
         rowOf(`M0001|${CU}`, {
           name: `Codeunit${CU}.LaterFails`,
           status: "fail",

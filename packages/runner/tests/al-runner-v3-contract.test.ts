@@ -2522,7 +2522,8 @@ describe("§8 the contract probe, continued", () => {
   });
 
   // PR-635 spec §2: ADR-083's shape, a raw fail carrying ranAfterRefused, which the decoder makes a withheld kill.
-  const ADR083_LINE = "ran after refused test HangsDirty (Test exceeded 3s timeout.); the missing state may cause this";
+  const ADR083_LINE =
+    "ran after refused test HangsDirty (Test exceeded 3s timeout.); the missing state may cause this";
   const adr083 = (line: string) => ({
     ...row(50652, "ChecksClean", "fail", { message: `dirty\n${line}` }),
     ranAfterRefused: line,

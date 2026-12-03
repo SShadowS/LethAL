@@ -475,7 +475,8 @@ export function serveRow(line: Readonly<Record<string, unknown>>, fields = false
     return `a test line without v3's row shape: ${JSON.stringify(line).slice(0, 200)}`;
   }
   const after = ranAfterRefusedRow(status, message, notRun, line.ranAfterRefused);
-  if (typeof after === "string") return `a test line: ${after}: ${JSON.stringify(line).slice(0, 200)}`;
+  if (typeof after === "string")
+    return `a test line: ${after}: ${JSON.stringify(line).slice(0, 200)}`;
   return {
     codeunit: Number(m[1]),
     method: m[2] ?? "",
