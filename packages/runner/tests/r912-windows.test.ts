@@ -40,15 +40,15 @@ const scaled = (d: Record<string, number>, f: number) =>
   Object.fromEntries(Object.entries(d).map(([k, v]) => [k, Math.round(v * f)]));
 
 describe("R912 / PR-644: cutWindows by test methods", () => {
-  test("the cut falls at the test-method cap: 5,000-method mutants go two to a 12,000 cap", () => {
-    expect(WINDOW_METHOD_CAP).toBe(12_000);
+  test("the cut falls at the test-method cap: 30,000-method mutants go two to a 75,000 cap", () => {
+    expect(WINDOW_METHOD_CAP).toBe(75_000);
     const mutants = ["M1", "M2", "M3", "M4", "M5"].map(m);
-    // whole codeunit 1 of 5,000 green tests, so 5,000 test methods each
+    // whole codeunit 1 of 30,000 green tests, so 30,000 test methods each
     const tests = new Map(mutants.map((x) => [x.mutantId, [ref(1, "T0")]]));
     const ws = cutWindows(
       mutants,
       tests,
-      model(suite(1, 5_000, 1), () => true),
+      model(suite(1, 30_000, 1), () => true),
       {
         methods: WINDOW_METHOD_CAP,
         entries: Number.POSITIVE_INFINITY,

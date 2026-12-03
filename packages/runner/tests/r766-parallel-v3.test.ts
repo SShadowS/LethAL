@@ -1063,7 +1063,7 @@ describe("PR-99: the split prefetch, through a session", () => {
     await session(root, stub, { workers: 3 });
     const text = notices.join("\n");
     expect(text).toContain(
-      `; 1 window(s) in this call's split (${2 * one.mutants.length} test methods, cap 12000 a lane)`,
+      `; 1 window(s) in this call's split (${2 * one.mutants.length} test methods, cap 75000 a lane)`,
     );
     expect(text).not.toContain("window cap set to");
   });

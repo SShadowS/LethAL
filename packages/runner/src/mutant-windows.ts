@@ -14,10 +14,12 @@ import type { TierSlowdownStop } from "./tier-slowdown";
 /**
  * PR-644 (R1315): a window holds mutants until their covering TEST METHODS would pass this (a lane's worth; under the
  * split, times the lanes). A count, never a clock: the baseline's measured time moved with load (one scope cut 2 to 7
- * windows; the same 410 mutants were 228,885 test methods in every arm). 12,000 is about 600 s of the estimate at 50 ms
- * a test method (c8's baselines: 35.5-75 ms). Spec: docs/superpowers/specs/2026-12-03-pr644-load-independent-windows.md.
+ * windows; the same 410 mutants were 228,885 test methods in every arm). Amendment 4: 75,000, since a test method's
+ * cost varies 5-10x between scopes (about 6.5 ms on that scope, 35.5-75 ms on c8's full DO). At 12,000 that scope cut
+ * 5 windows where the time cut gave 1, at +10.5% wall. 75,000 gives it 1 window and c8's full DO 4, replayed per batch.
+ * Spec: docs/superpowers/specs/2026-12-03-pr644-load-independent-windows.md.
  */
-export const WINDOW_METHOD_CAP = 12_000;
+export const WINDOW_METHOD_CAP = 75_000;
 /**
  * PR-644: the range the test-only knob (`LETHAL_V3_TEST_WINDOW_METHODS`) may set a lane's cap to. Down to 1, so a
  * gate leg on a small fixture (a few test methods a mutant) can force one mutant a window.

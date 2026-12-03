@@ -936,7 +936,7 @@ async function legS1(
     must(s.echoMismatches === 0, `${leg}: ${s.echoMismatches} echo mismatches, pre-committed 0`);
   }
   if (leg === V3_S1E_LEG) {
-    // PR-644 item 3: the unforced leg cuts one window at workers 1 (12,000 test methods a lane).
+    // PR-644 item 3: the unforced leg cuts one window at workers 1 (75,000 test methods a lane).
     const w = b.unitTimings().windows.length;
     console.log(`  ${leg}: ${w} window(s) at workers 1`);
     must(w === 1, `${leg}: ${w} windows at workers 1, pre-committed 1 (PR-644)`);
