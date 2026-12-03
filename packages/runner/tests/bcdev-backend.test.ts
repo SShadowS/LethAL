@@ -4076,6 +4076,108 @@ codeunit 79191 "Second"
     ]);
   });
 
+  // PR-645 (R1330): the per-test coverage record, read off the verdict the backend returns.
+  async function evidenceFor(
+    answer: Record<string, unknown>,
+    extra: ExtraObjects = {},
+  ): Promise<unknown> {
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    const { backend, cleanup } = await deployed(answer, extra);
+    try {
+      const v = await backend.run(ref, { coverage: "fenced", timeoutMs: 1000 });
+      return v.coverageEvidence;
+    } finally {
+      warn.mockRestore();
+      await cleanup();
+    }
+  }
+  const STATS = { coverageRunMs: 900, coverageSerializeMs: 4 };
+
+  test("PR-645: rows only on undeclared objects record received 2, declared 0", async () => {
+    const ev = await evidenceFor({
+      coverage: [
+        { objectType: 5, objectId: 1, lineNo: 40, hits: 3 },
+        { objectType: 1, objectId: 18, lineNo: 100, hits: 1 },
+      ],
+      coverageScannedRows: 9,
+      coverageEmittedRows: 2,
+      ...STATS,
+    });
+    expect(ev).toEqual({
+      scanned: 9,
+      emitted: 2,
+      received: 2,
+      declared: 0,
+      refused: 0,
+      placed: 0,
+      gaps: 0,
+      procedures: 0,
+      objects: 0,
+    });
+  });
+
+  test("PR-645: rows the server emitted but the answer did not carry show as emitted 542, received 0", async () => {
+    const ev = await evidenceFor({
+      coverage: [],
+      coverageScannedRows: 13049,
+      coverageEmittedRows: 542,
+      ...STATS,
+    });
+    expect(ev).toEqual({
+      scanned: 13049,
+      emitted: 542,
+      received: 0,
+      declared: 0,
+      refused: 0,
+      placed: 0,
+      gaps: 0,
+      procedures: 0,
+      objects: 0,
+    });
+  });
+
+  test("PR-645: a mixed answer splits into placed, gap, object-level and undeclared rows; no stats, no scanned/emitted", async () => {
+    // C(4), C(5): two member rows of Alpha (one procedure entry, two placed rows). C(999), C(999): gap
+    // rows (one object-level entry). T(11): a trigger-body row (object-level entry, neither placed nor
+    // a gap). One undeclared row.
+    const ev = await evidenceFor({
+      coverage: [
+        C(4),
+        C(5),
+        C(999),
+        C(999),
+        T(11),
+        { objectType: 5, objectId: 1, lineNo: 40, hits: 1 },
+      ],
+    });
+    expect(ev).toEqual({
+      received: 6,
+      declared: 5,
+      refused: 0,
+      placed: 2,
+      gaps: 2,
+      procedures: 1,
+      objects: 2,
+    });
+  });
+
+  test("PR-645: the dump record carries the same evidence", async () => {
+    const dir = scratch("lethal-dump-ev-");
+    const path = join(dir, "dump.jsonl");
+    const before = process.env.LETHAL_FENCED_COVERAGE_DUMP;
+    process.env.LETHAL_FENCED_COVERAGE_DUMP = path;
+    let ev: unknown;
+    try {
+      ev = await evidenceFor({ coverage: [C(4)] });
+    } finally {
+      if (before === undefined) Reflect.deleteProperty(process.env, "LETHAL_FENCED_COVERAGE_DUMP");
+      else process.env.LETHAL_FENCED_COVERAGE_DUMP = before;
+    }
+    const rec = JSON.parse((await readFile(path, "utf8")).trim()) as { evidence?: unknown };
+    expect(ev).toBeDefined();
+    expect(rec.evidence).toEqual(ev);
+  });
+
   // R753: the "NAMELESS renamed member" source of preproc-instrumentation.test.ts, moved to id 79120,
   // with a named `Solo` added. Lines: the split member 3-10 (both arm names are taken, so it has no
   // coverage name), a blank gap line 11, Pick(T) 12-15, Choose(T) 17-20, Solo 22-24.
@@ -4155,6 +4257,13 @@ codeunit 79191 "Second"
     expect(notes[0]?.[1]).toContain("Codeunit:79120 line(s) 11 fell in no known span");
     // With no named member row, the gap row alone still raises no-procedure-lines.
     expect(codesOf(await notesFor([NS(9), NS(11)], NAMELESS))).toEqual([NO_PROC]);
+  });
+
+  test("PR-645: a row in a nameless split member counts as a gap, beside a real gap and a placed row", async () => {
+    // NS(22): Solo (placed). NS(9): inside the split member with no coverage name (R753). NS(11): the
+    // blank line, a real gap. The spec counts R753's rows in `gaps`.
+    const ev = await evidenceFor({ coverage: [NS(22), NS(9), NS(11)] }, NAMELESS);
+    expect(ev).toMatchObject({ received: 3, declared: 3, placed: 1, gaps: 2, procedures: 1 });
   });
 
   test("R753: attribution is unchanged: namingGaps still holds the object for an unnamed-member row", async () => {
@@ -4590,6 +4699,21 @@ table 50110 "Wrapped T"
       expect(said).toContain(REFUSED);
       expect(said).not.toContain("base-line frame");
       expect(said).not.toContain("NONE of them for an object this artifact declares");
+    } finally {
+      warn.mockRestore();
+      await cleanup();
+    }
+  });
+  test("PR-645: rows on a refused (#if-wrapped) object count as refused, not declared", async () => {
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    const { backend, cleanup } = await deployed([
+      { objectType: 5, objectId: 50103, lineNo: 3, hits: 1 },
+      { objectType: 5, objectId: 50103, lineNo: 7, hits: 1 },
+      { objectType: 5, objectId: 50107, lineNo: 7, hits: 1 },
+    ]);
+    try {
+      const v = await backend.run(ref, { coverage: "fenced", timeoutMs: 1000 });
+      expect(v.coverageEvidence).toMatchObject({ received: 3, refused: 2, declared: 1 });
     } finally {
       warn.mockRestore();
       await cleanup();

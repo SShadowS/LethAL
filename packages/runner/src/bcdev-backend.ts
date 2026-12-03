@@ -27,6 +27,7 @@ import type {
   CoverageMap,
   CoverageMode,
   ExecutionBackend,
+  FencedCoverageEvidence,
   NamingGap,
   PackageUnread,
   PublishedPackageRead,
@@ -2204,13 +2205,23 @@ export class BcDevMcpBackend implements ExecutionBackend {
     // the build, in `finally`. A build that throws (only the no-line-map guard can, here) still
     // leaves its rows, but with `gaps: []`, since the gap rows are filled after the loop.
     const gaps: DumpGap[] = [];
+    // PR-645 (R1330): the per-test counts, stored on the baseline row and added to the dump.
+    const evidence: { value?: FencedCoverageEvidence } = {};
     try {
+      const coverage = this.buildFencedCoverageMap(
+        coverageRows,
+        ref,
+        coverageStats,
+        gaps,
+        evidence,
+      );
       return {
         ...verdict,
-        coverage: this.buildFencedCoverageMap(coverageRows, ref, coverageStats, gaps),
+        coverage,
+        ...(evidence.value !== undefined ? { coverageEvidence: evidence.value } : {}),
       };
     } finally {
-      await dumpFencedCoverage(ref, coverageRows, coverageStats, gaps);
+      await dumpFencedCoverage(ref, coverageRows, coverageStats, gaps, evidence.value);
     }
   }
 
@@ -2246,6 +2257,7 @@ export class BcDevMcpBackend implements ExecutionBackend {
     ref: TestMethodRef,
     stats?: FencedCoverageStats,
     gapsOut?: DumpGap[],
+    evidenceOut?: { value?: FencedCoverageEvidence },
   ): CoverageMap {
     const lineMap = this.lineMap;
     if (lineMap === undefined) {
@@ -2383,6 +2395,19 @@ export class BcDevMcpBackend implements ExecutionBackend {
     const lineEvidence: Record<string, number[]> = {};
     for (const k of [...evidence.keys()].sort())
       lineEvidence[k] = [...(evidence.get(k) ?? [])].sort((a, b) => a - b);
+    if (evidenceOut !== undefined) {
+      const procedures = entries.filter((e) => e.procedure !== undefined).length;
+      evidenceOut.value = {
+        ...(stats !== undefined ? { scanned: stats.scannedRows, emitted: stats.emittedRows } : {}),
+        received: rows.length,
+        declared: declaredRows,
+        refused: refusedRows,
+        placed: [...memberRows.values()].reduce((a, b) => a + b, 0),
+        gaps: gapRows.length,
+        procedures,
+        objects: entries.length - procedures,
+      };
+    }
     return {
       granularity: "procedure",
       entries,
@@ -2766,6 +2791,7 @@ async function dumpFencedCoverage(
   rows: readonly FencedCoverageRow[],
   stats: FencedCoverageStats | undefined,
   gaps: readonly DumpGap[],
+  evidence?: FencedCoverageEvidence,
 ): Promise<void> {
   const path = process.env.LETHAL_FENCED_COVERAGE_DUMP;
   if (path === undefined || path === "") return;
@@ -2774,6 +2800,7 @@ async function dumpFencedCoverage(
   const record = {
     test: `${ref.codeunitName}.${ref.method}`,
     ...(stats !== undefined ? { stats } : {}),
+    ...(evidence !== undefined ? { evidence } : {}),
     rows,
     gaps,
   };

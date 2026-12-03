@@ -125,6 +125,32 @@ export interface CoverageMap {
   readonly lineEvidence?: Readonly<Record<string, readonly number[]>>;
 }
 
+/**
+ * PR-645 (R1330): how one fenced baseline test's coverage rows went from BC to the coverage map, as
+ * counts, so a test credited to nothing says where its rows were lost. Stored on the baseline row
+ * (`test_results.coverage_evidence`); no verdict path reads it.
+ */
+export interface FencedCoverageEvidence {
+  /** Code Coverage rows the control app read (after its object filter); absent: no server stats. */
+  readonly scanned?: number;
+  /** Of those, rows with a hit, which the control app sent; absent: no server stats. */
+  readonly emitted?: number;
+  /** Rows LethAL parsed from the answer. */
+  readonly received: number;
+  /** Received rows on an object the artifact declares and does not refuse. */
+  readonly declared: number;
+  /** Received rows on a declared but refused object (R298). */
+  readonly refused: number;
+  /** Declared rows the line map placed in a named member. */
+  readonly placed: number;
+  /** Declared rows in no known span (R175 naming gaps, R753's unnamed-member rows included). */
+  readonly gaps: number;
+  /** Procedure-level entries in the test's coverage map. */
+  readonly procedures: number;
+  /** Object-level entries in it. */
+  readonly objects: number;
+}
+
 export interface TestVerdict {
   readonly ref: TestMethodRef;
   readonly outcome: TestOutcome;
@@ -213,6 +239,8 @@ export interface TestVerdict {
    */
   readonly discoveryError?: { readonly text: string; readonly frame: string };
   readonly coverage?: CoverageMap;
+  /** PR-645: set only by bcdev on a fenced run that answered with rows; internal, never in a report. */
+  readonly coverageEvidence?: FencedCoverageEvidence;
   /**
    * The dispatch/effect state of this run (spec §7/§11). Absent ⇒ a terminal test outcome
    * (`completed-accepted`). Set on failure paths to distinguish a retry-safe pre-dispatch

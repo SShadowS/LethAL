@@ -3,7 +3,13 @@ import { statSync } from "node:fs";
 import { IDENTITY_SCHEME, coarseIdentityTupleOf } from "@lethal/schemata";
 import { BCDEV_CLIENT } from "./backend";
 import { COVERAGE_MODE_SET } from "./backend";
-import type { CoverageMode, StopEvidence, TestMethodRef, TestOutcome } from "./backend";
+import type {
+  CoverageMode,
+  FencedCoverageEvidence,
+  StopEvidence,
+  TestMethodRef,
+  TestOutcome,
+} from "./backend";
 import type { BaselineObservation, BaselineSnapshot } from "./baseline-snapshot";
 import type { PublishOutcome } from "./deployment-verifier";
 import type { InstalledBundleRows, InstalledBundleWrite } from "./installed-bundle";
@@ -678,7 +684,8 @@ CREATE TABLE IF NOT EXISTS test_results (
   op_kind TEXT,
   session_id INTEGER,
   codeunit_name TEXT,
-  own_duration_ms INTEGER
+  own_duration_ms INTEGER,
+  coverage_evidence TEXT
 );
 CREATE TABLE IF NOT EXISTS publish_outcomes (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1026,6 +1033,9 @@ export class ResultsStore {
       // R963: the test's OWN time; NULL = unknown (and on every older row). `duration_ms` is the
       // CALL's wall clock, shared by every row of a batched call: never read it as a test's time.
       ["test_results", "own_duration_ms INTEGER", trCols],
+      // PR-645 (R1330): a fenced baseline row's coverage counts (JSON `FencedCoverageEvidence`);
+      // NULL on every other row and on older rows. Diagnostic only: nothing in LethAL reads it.
+      ["test_results", "coverage_evidence TEXT", trCols],
       // R360: the instrumented payload digest, and which run pruned the batch's bundle. NULL on an
       // older row, which verify refuses as "recorded before R360", never reads as a value.
       ["batch_artifacts", "payload_sha256 TEXT", baCols],
@@ -2993,12 +3003,14 @@ export class ResultsStore {
     opKind?: "single" | "many",
     sessionId?: number,
     ownDurationMs?: number,
+    coverageEvidence?: FencedCoverageEvidence,
   ): void {
     // R963: `durationMs` is the call's wall clock; `ownDurationMs` the test's own time (NULL = unknown).
+    // PR-645: `coverageEvidence` only on a fenced baseline row (NULL = none recorded).
     this.db
       .query(
-        `INSERT INTO test_results (run_id, mutant_row_id, mutant_code, codeunit_id, codeunit_name, method, outcome, duration_ms, failure_message, op_kind, session_id, own_duration_ms)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO test_results (run_id, mutant_row_id, mutant_code, codeunit_id, codeunit_name, method, outcome, duration_ms, failure_message, op_kind, session_id, own_duration_ms, coverage_evidence)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         runId,
@@ -3013,6 +3025,7 @@ export class ResultsStore {
         opKind ?? null,
         sessionId ?? null,
         ownDurationMs ?? null,
+        coverageEvidence !== undefined ? JSON.stringify(coverageEvidence) : null,
       );
   }
 
