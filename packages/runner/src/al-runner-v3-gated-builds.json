@@ -564,5 +564,46 @@
       "batch-lane-strict-reruns": "matches"
     },
     "dotnetSidecarSha256": "e2f40b1665c8d6e8622b179c1bd5324b25412748e4e9bbb89dcea6fa5866c1a6"
+  },
+  {
+    "id": "main-10dd50ecb",
+    "track": "main",
+    "version": "al-runner 3.0.0-alpha.16+main.20261203 (10dd50ecb)",
+    "binarySha256": "65b990312dc2c0567c00183d62811d0141b2e0f92d4cb0296a345a79a04a8fc6",
+    "readingsFrom": "main-10dd50ecb",
+    "readingsDigest": "45b525b5b6478b4c58cf7f0f52b99704afdb8a07f70b995c4ea8eab617162e9f",
+    "lethalCommit": "2571309a5d462c95b602eb49b14e08f82e6f9491",
+    "gatedAt": "2026-12-03T18:01:27.914Z",
+    "warnFacts": {
+      "serve-keep-reasons": "diverged"
+    },
+    "batchFacts": {
+      "batch-no-cross-singleinstance": "matches",
+      "batch-no-cross-library-global": "matches",
+      "batch-no-cross-row": "matches",
+      "batch-no-cross-subscriber": "matches",
+      "batch-onrun-excluded-no-carry": "matches",
+      "batch-onrun-included-duplicates": "matches",
+      "batch-lane-hint-only": "matches",
+      "batch-lane-strict-reruns": "matches",
+      "batch-sequential-carry": "matches",
+      "stop-groups": "matches",
+      "stop-groups-earlier-killer": "matches",
+      "entry-no-cross-selector-cache": "matches",
+      "entry-no-cross-singleinstance": "matches",
+      "entry-no-cross-test-singleinstance": "matches",
+      "entry-no-cross-codeunit-global": "matches",
+      "entry-no-cross-library-global": "matches",
+      "entry-no-cross-workdate": "matches",
+      "entry-no-cross-globallanguage": "matches",
+      "entry-no-cross-temp-table": "matches",
+      "entry-no-cross-manual-subscriber": "matches",
+      "entry-no-cross-static-subscriber": "matches",
+      "entry-no-cross-rows": "matches",
+      "entry-no-cross-isolatedstorage": "matches",
+      "entry-no-cross-numbersequence": "matches",
+      "entry-no-cross-lasterror": "matches"
+    },
+    "dotnetSidecarSha256": "bb608b0ba577e368514a1ccac8b53ea543ce77f5230403aa084ccc97fb208ded"
   }
 ]
