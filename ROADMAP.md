@@ -30,7 +30,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 Priority is deliberately not a column: the `order` field sets the ordering inside each section, and
 that ordering is the priority.
 
-**95 of 1283 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
+**96 of 1284 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
 
 ---
 
@@ -1328,6 +1328,7 @@ that ordering is the priority.
 - **R1318** · DO's Subscribers area ran about 4x faster per mutant on PR-613 (bc6, c29c686d7) than on PR-427 (bc4, ac413797d), with every verdict equal; the cause is not measured · [R1318.md](docs/roadmap/R1318.md) · closed 2026-12-03 — measured (PR-630): the same tests ran 3-5x slower on bc4 that day; not a LethAL build…
 - **R1319** · BC tests on server1 run 2-8x slower for whole hours on several servers AT ONCE, and CPU pressure does not explain it: two servers' hourly speeds correlate at r = 0.67, and 11 of 21 slow hours were slow on both; memory and IO pressure were never logged · [R1319.md](docs/roadmap/R1319.md) · open — step 1 built 2026-12-03…
 - **R1320** · A per-tier slowdown is visible only against a sibling BC server in the same hour; a shadow comparison across overlapping runs is not built · [R1320.md](docs/roadmap/R1320.md) · open — filed 2026-12-03 (PR-632 step 0); build only if R1319 leaves room for it
+- **R1321** · Upstream al-runner main (d2c635be4, 2026-12-03) fixes 19 family cells and #9990 that `current` (edge-39aee3ead) lacks, with 0 regressions; on DO it gains about 2 Queue mutants (#9990), because #8002 and #7854 are still open; route: the next daily update · [R1321.md](docs/roadmap/R1321.md) · open — measured 2026-12-03 (PR-634, candidate only; `current` and `.gated` untouched); trigger: the next…
 
 ---
 
