@@ -53,6 +53,16 @@ A change needs a new dated revision of this file, committed before the leg it af
 - **Order after kraken's all-clear, under the load rule:** the top-up, then the `subs/A.report.json` stop file is
   deleted (with a run.log line), then Subscribers and Email.
 
+**Revision 5 (2026-12-03, before Subscribers measured anything; PR-613):**
+- **Why:** §2 says the exclusion `CDO Duplicate EDoc Send Tests.Send_WhenUnderlyingJobQueueEntryIsOnHold_StillSendsImmediately`
+  applies "in every area". But that test is an E-Documents test, and outside E-Documents' `--tests-only` it matches
+  nothing. LethAL refuses an exclusion that matches no test. Leg A's first Subscribers start (01:24:12Z) stopped there
+  after 3 s, with no baseline, no mutant and no store run.
+- **Change:** the exclusion is passed only in E-Documents (and its top-up), as PR-427's own areas did: its Subscribers
+  and Email runs had no exclusion.
+- **This moves no figure:** excluding a test the area does not have, and not excluding it, run the same tests.
+- The refused attempt's files are kept as `subs/refused1.A.*`.
+
 ## 1. Where and what
 
 - **Server:** `bc6`, BC 29.0.54011.57673 W1, on server1 (lent by the owner for this work on 2026-12-02). It runs under a
