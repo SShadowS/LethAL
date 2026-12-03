@@ -7,7 +7,7 @@
  * grouping. The request shape and every edge used here are measured (`/coord/handoff/R-635/measure.md`).
  */
 import { SELECTOR_RESOURCE_NAME } from "@lethal/schemata";
-import { ranAfterRefusedRow } from "./al-runner-rows";
+import { ranAfterRefusedRow, withRanAfterHeads } from "./al-runner-rows";
 import type { V3Row } from "./al-runner-v3-backend";
 
 /** §2: the echo, a test codeunit in `active/` at the manifest's `selectorIds.controlId`. */
@@ -545,6 +545,8 @@ export function decodeEntriesAnswer(
     mine.push(r);
     rows.set(id, mine);
   }
+  // PR-635 amendment 4: each entry's ran-after heads, from its own rows in al-runner's order.
+  for (const [id, list] of rows) rows.set(id, withRanAfterHeads(list));
   if (cut !== undefined) return { rows, cut: { entry: cut.entry, test: cut.test } };
   const sums: Counts = { passed: 0, failed: 0, errors: 0, notRun: 0, total: 0 };
   for (const e of sent) {

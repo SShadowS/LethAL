@@ -107,6 +107,43 @@ export function ranAfterRefusedRow(
   };
 }
 
+/** PR-635 amendment 4: LethAL's own note naming a ran-after row's head; `withheldKillOf` reads `afterTest` from it. */
+export const RAN_AFTER_HEAD_NOTE = "[the refused test before it in this run: ";
+
+/**
+ * PR-635 amendment 4: the head of each ran-after row, from LethAL's own rows, never from al-runner's text. `rows` are
+ * ONE entry's (serve) or ONE request's (one-shot), in al-runner's order; both decoders already refuse a row of another
+ * codeunit, so all rows are one codeunit's. The head is the one EARLIER row al-runner itself refused (raw notRun error,
+ * not a timeout, no `ranAfterRefused`). None, two, or any earlier row that ran and did not pass (al-runner may then name
+ * that test) gives no head.
+ */
+export function withRanAfterHeads<
+  T extends {
+    readonly method: string;
+    readonly status: string;
+    readonly notRun: boolean;
+    readonly message?: string;
+    readonly ranAfterRefused?: string;
+  },
+>(rows: readonly T[]): (T & { readonly ranAfterHead?: string })[] {
+  return rows.map((r, i) => {
+    if (r.ranAfterRefused === undefined) return r;
+    const before = rows.slice(0, i);
+    const refused = before.filter(
+      (b) =>
+        b.notRun &&
+        b.status === "error" &&
+        b.ranAfterRefused === undefined &&
+        !V3_TIMEOUT_MESSAGE.test(b.message ?? ""),
+    );
+    const ranNotPassed = before.some((b) => !b.notRun && b.status !== "pass");
+    const [head] = refused;
+    return head !== undefined && refused.length === 1 && !ranNotPassed
+      ? { ...r, ranAfterHead: head.method }
+      : r;
+  });
+}
+
 /**
  * R517: the stop al-runner says it ENFORCED, from a timeout row's whole message
  * (`Test exceeded {N}s timeout.`, built in `TestExecutor.RunOne` from the timeout it used, or
