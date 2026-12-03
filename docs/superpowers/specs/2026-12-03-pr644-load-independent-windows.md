@@ -45,6 +45,20 @@ Six arms of one scope (410 covered mutants, one build, one config), green baseli
 - **No time backstop.** Under the split a window only labels the look-ahead bound, so an oversized window only
   loosens it; without the split the 256-entries cap still bounds it; a mutant over the cap already goes alone. A
   time backstop would bring load back at exactly the windows it is meant to fix.
+- **Amendment 1 (Opus build review, 2026-12-03): one time cap stays, at N = 1 under `--time-budget` only.** Without
+  the split, a window's whole prefetch runs before any of it is scored, and a budget stop leaves the whole window
+  out. A window bounded only by test methods can hold hours of tests on a project with slow tests (200-test
+  codeunits at 2 s a test: a 12,000-method window is about 24,000 s), so a `--time-budget 3600` run would score
+  nothing where today it scores about 8 windows. So when a time budget is set and the call does not split, a window
+  also closes at today's 600 s of estimate (`WINDOW_TIME_CAP_MS`, kept for this). It moves with load, as today, but
+  only on that path, and only to bound what a budget stop discards. Under the split (the budget read at every unit
+  edge) and with no budget, windows are test methods only. The section's "No time backstop" holds everywhere else.
+  Accepted, not covered: a SIGTERM/SIGINT with no budget (R955 spends an infinite budget) also discards the window
+  in flight, which can now be larger at N = 1; it is a user abort and the run stays resumable (`--resume`).
+  Red-checked: dropping the flag at the N = 1 site turns resume.test.ts's two R912 budget tests red; at the
+  non-split parallel site, r766's "--workers 2, no split, a far budget" test.
+- **Amendment 2 (same review):** a config-set test cap (`testWindowMethods`, internal) goes through the same range
+  check and the same retired-knob refusal as the env value, at construction.
 - **PR-592's test-only knob** `LETHAL_V3_TEST_WINDOW_CAP_S` is replaced by `LETHAL_V3_TEST_WINDOW_METHODS` (a whole
   number, range named in its refusal, test-only and marked so in the notice and the status line), and it applies to
   BOTH call sites (the split one and the N=1 one), so a gate leg can force several windows at workers 1. The seconds
