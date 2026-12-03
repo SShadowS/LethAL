@@ -125,6 +125,7 @@
     "roadmap-set.test.ts",
     "simulate-lanes.ts",
     "simulate-lanes.test.ts",
+    "skill-frontmatter.test.ts",
     "verify.ts",
     "verify.test.ts",
     "coord-status.ts",
