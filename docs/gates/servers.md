@@ -311,8 +311,32 @@ pair is one ordinary run of the gate there; add the pair to this table when it p
 
 ### server1 (192.168.2.157), the default host since 2026-11-05
 
-**The current proof for `bc1`-`bc3` is coord PR-479's, on 2026-11-28, under LethAL Control 1.0.0.32 (R1244: the paged
-`ReadClientAttestation`; headless unchanged)** (the table right below).
+**The current proof for `bc1`-`bc3` is coord PR-590's, on 2026-12-02, under LethAL Control 1.0.0.34 (PR-590's
+`RunMutantManyWithCoverage` with per-method coverage, `elapsedMs` on every RunMany answer, the lease runway
+`MaxRunBoundMs` 960000; `RunMutantMany` unchanged)** (the table right below).
+- **Driver:** `/coord/handoff/PR-590/prove-nt.sh`, lane preproc, head f4a95fac6 (branch lethal/pr-590, merged), each
+  server under its own coord lease and in its OWN worktree (`pr590-bc1`, `pr590-bc2`, `pr590-bc3`).
+- **Setup:** `bc-linux-setup.ts --held-lease` published the pinned build (sha256 72ae681b…, `CARRIES-1.0.0.34` beside
+  the logs) and read it back as `already-pinned` at that build (`readback-before.log`, `readback-after.log`) before the
+  first gate and again after the last, along with doctor (clean; its three `--project` checks skipped, as in PR-479's proof).
+- **Gates:** each passed its own comparison with its baseline. A server1 suspend (06:43:48-07:18:59Z) voided `tables` on
+  all three servers, so `tables` was rerun clean on each; the void logs are kept as
+  `tables-VOID-suspend-0643-0718.log`. No other leg overlapped the suspend. Each lease was released healthy (bc1
+  11:09:42Z, bc2 11:39:54Z, bc3 11:41:02Z).
+- **`itest:hang` on `bc1`** still refuses, as on master: it is not in `bc1`'s row.
+- **Later run, same build:** `itest:bcdev-names` on `bc2` passed again on 2026-12-03 (coord PR-623, lane bugs, head
+  a1c599a6a, 48 killed, `/coord/handoff/PR-623/bcdev-names.log`); setup then kept its minted build, doctor clean
+  (`bc2-setup3.log`).
+- **`bc4` and `bc5` stay on 1.0.0.29** (the setup script's per-server pin): their proof rows are unchanged.
+
+| server | gate | LethAL Control | proof (log) |
+|---|---|---|---|
+| `bc1` | setup; `itest:bcdev`, `bcdev-names`, `bcdev-wrapped`, `tables`, `chunked`, `harden`, `lend`, `lease`, `verify`, `testapp`, `agreement`, `verify-scale`, `stale-publish` | 1.0.0.34 | `/coord/handoff/PR-590/prove/bc1/<gate>.log`, `run.log`, `setup.log`, `readback-*.log`, `doctor-*.log` beside them |
+| `bc2` | setup; the same 13, and `itest:hang` | 1.0.0.34 | `/coord/handoff/PR-590/prove/bc2/<gate>.log`, `run.log`, `setup.log`, `readback-*.log`, `doctor-*.log` beside them |
+| `bc3` | setup; the same 13, and `itest:hang` | 1.0.0.34 | `/coord/handoff/PR-590/prove/bc3/<gate>.log`, `run.log`, `setup.log`, `readback-*.log`, `doctor-*.log` beside them |
+
+**The proof before it, coord PR-479's, on 2026-11-28, under LethAL Control 1.0.0.32 (R1244: the paged
+`ReadClientAttestation`; headless unchanged)**, is history (the table right below).
 - **Driver:** `/coord/handoff/PR-479/prove-nt.sh` (PR-478's, with no outer timeout on a gate), lane preproc, head
   799ba73bf (branch lethal/pr-479), each server under its own coord lease and in its OWN worktree (`pr479-bc1`,
   `pr479-bc2`, `pr479-bc3`).
