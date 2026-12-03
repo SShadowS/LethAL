@@ -84,27 +84,49 @@ export function createProgressRenderer(
   let coveredLive = 0; // decided by calls this session
   let coveredCarried = 0; // carried by --resume: done, at no cost
   let mutantsPhaseAt: number | undefined;
+  // PR-626 (R1306): a resumed segment counts only its own walk; across a restart that lost the database the prior
+  // run's kills and errors are re-run (PR-456), so the count starts below the earlier run's. The line says so.
+  let resumedFrom: number | undefined;
+  let acrossRestart = false;
 
+  // PR-626 (R1306): every term of the sum is on the line, so it adds up by reading it (owner, 2026-12-02): measured
+  // count over elapsed time is the rate; one hour over the rate is the time each; left times each is the ETA.
   const pacePart = (): string => {
     if (mutantsPhaseAt === undefined || coveredLive === 0) return "";
     const elapsedMs = clock() - mutantsPhaseAt;
     if (elapsedMs <= 0) return "";
     const perHour = (coveredLive * 3_600_000) / elapsedMs;
+    const eachMs = elapsedMs / coveredLive;
     const done = coveredLive + coveredCarried;
+    // Whole minutes are off by up to 30 s: under 10 min that breaks the sum, so seconds there (review minor 1).
+    const elapsed = elapsedMs < 600_000 ? formatSeconds(elapsedMs) : formatEta(elapsedMs);
+    const measured = `${coveredLive} measured in ${elapsed} = ${perHour.toFixed(1)}/h (${formatSeconds(eachMs)} each)`;
     // Review 4/5: no `coverage-split` (coverage "none", bcdev client mode), or more decided than it planned (history
     // candidates it left out, R644): no planned count to show or to finish against, so no "/N" and no ETA.
-    if (done > coveredPlanned) return `, covered ${done} at ${perHour.toFixed(1)}/h`;
+    if (done > coveredPlanned) return `, covered ${done}: ${measured}`;
     const left = coveredPlanned - done;
-    const eta = left > 0 ? `, ETA ${formatEta((left / perHour) * 3_600_000)}` : "";
-    return `, covered ${done}/${coveredPlanned} at ${perHour.toFixed(1)}/h${eta}`;
+    const eta = left > 0 ? `, ${left} left, ETA ${formatEta(left * eachMs)}` : "";
+    return `, covered ${done}/${coveredPlanned}: ${measured}${eta}`;
+  };
+
+  const resumePart = (): string => {
+    if (resumedFrom === undefined) return "";
+    const carried = `resumed run ${resumedFrom}, ${coveredCarried} covered carried`;
+    return acrossRestart
+      ? ` this segment (${carried}; across a restart: its kills and errors re-run)`
+      : ` this segment (${carried})`;
   };
 
   const renderMutantProgress = (): void => {
     const med = median([...scoredDurationsMs].sort((a, b) => a - b));
     const total = mutantsDeployedTotal !== undefined ? `/${mutantsDeployedTotal}` : "";
-    const medianPart = med !== undefined ? `, median ${formatSeconds(med)}` : "";
+    // PR-626: the median times each mutant's covering calls (`durationMs`); bcdev's confirmations and v3's prefetch are
+    // outside it (R1300), so it is NOT the time each above, and is named apart from it.
+    const medianPart = med !== undefined ? `, median call ${formatSeconds(med)}` : "";
     const strandedPart = mutantsStranded > 0 ? `, ${mutantsStranded} stranded` : "";
-    write(`mutants: ${mutantsDone}${total}${medianPart}${pacePart()}${strandedPart}`);
+    write(
+      `mutants: ${mutantsDone}${total}${resumePart()}${medianPart}${pacePart()}${strandedPart}`,
+    );
   };
 
   // Shared by mutant-scored/mutant-carried/mutant-skipped-stranded: each is one more of
@@ -195,6 +217,10 @@ export function createProgressRenderer(
         break;
       }
       case "warning":
+        // PR-626: the one source for "across a restart": emitted only when THIS resume crossed one (once per batch).
+        // Never a carried row's `acrossRestart`: it is also set when the prior run carried across one, on the same
+        // database, where kills carry (review MAJOR).
+        if (event.code === "resume-across-restart") acrossRestart = true;
         write(`WARNING [${event.code}]: ${event.message}`);
         break;
       case "quarantined":
@@ -274,15 +300,18 @@ export function createProgressRenderer(
           coveredCarried += 1;
         noteMutantResolved();
         break;
+      case "resume-resolved":
+        resumedFrom = event.fromRunId; // PR-626 (R1306): rendered on the mutants line, not on its own
+        break;
       case "mutant-skipped-stranded":
         mutantsStranded += 1;
         noteMutantResolved();
         break;
       // Deliberately not rendered — see task-5-report.md for the full list and why each is a
       // fair omission for a PROGRESS view (not a report): `stream-started`/`run-configured` echo
-      // facts the operator already supplied on the command line; `resume-resolved` restates
-      // `--resume`'s own inputs, and its learned counts arrive anyway via `mutant-carried`/
-      // `mutant-skipped-stranded`, which DO render through the mutant counter above;
+      // facts the operator already supplied on the command line; `resume-resolved` gets no line of
+      // its own (PR-626 only keeps its run id for the mutants line), and its learned counts arrive
+      // via `mutant-carried`/`mutant-skipped-stranded`, which DO render through the mutant counter;
       // `tests-discovered` renders only its PR-197 outbound-HTTP lines (above), never the list;
       // `batch-published`/`batch-invalidated` are compile/deploy plumbing a phase boundary
       // already brackets; `permission-canary` is a one-shot diagnostic whose verdict reaches the
