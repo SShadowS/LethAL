@@ -221,6 +221,14 @@ export function replayAnswerOf(result: RunManyResult): ReplayCallAnswer {
   };
 }
 
+/** R1309: why one call ended a replay: not a verdict set (its cause), or how it ended and its first test that did not pass. */
+function stopCause(a: ReplayCallAnswer): string {
+  if (a.kind !== "verdicts" || a.tests === undefined)
+    return `is not a verdict set${a.why !== undefined ? `: ${a.why}` : ""}`;
+  const bad = a.tests.find((t) => t.outcome !== "pass");
+  return `ended by ${a.endedBy}${bad !== undefined ? `, first test that did not pass: ${bad.key} (${bad.outcome})` : ", every test passed"}`;
+}
+
 export type ReplayVerdict =
   | { readonly evidence: ReadonlyMap<string, LineEvidence> }
   | { readonly none: string };
@@ -236,8 +244,13 @@ export function replayEvidence(
   calls: readonly (readonly number[])[],
   answers: readonly ReplayCallAnswer[],
 ): ReplayVerdict {
-  if (answers.length !== calls.length)
-    return { none: `answered ${answers.length} of ${calls.length} planned calls` };
+  if (answers.length !== calls.length) {
+    const count = `answered ${answers.length} of ${calls.length} planned calls`;
+    const last = answers.at(-1);
+    if (last === undefined || answers.length > calls.length) return { none: count };
+    // R1309 (PR-625): `replaySequence` stops at the call that rules the key out, so that call's cause leads the reason.
+    return { none: `call ${answers.length} ${stopCause(last)}; ${count}` };
+  }
   const evidence = new Map<string, LineEvidence>();
   const sessions = new Set<number>();
   for (const [c, call] of calls.entries()) {

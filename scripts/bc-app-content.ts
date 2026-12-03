@@ -563,9 +563,12 @@ export function decideApp(i: DecideInput): Decision {
   const remedy =
     i.role === "target" && i.mode === "republish"
       ? `publish it at a minted version: --mint ${i.dir}`
-      : i.role === "target"
-        ? "a newer app.json version, or the owner"
-        : "a newer app.json version, or the owner (R605: nothing measured clears the installed-version record)";
+      : i.role === "target" && i.gateDeploys
+        ? // R1314 (PR-625): a plain `--mint` build is not instrumented, so rule 8 does not keep it; a gate's publish is.
+          `run a gate that deploys ${i.dir} once on this server (its instrumented publish mints a later build, which setup then keeps: rule 8, R605 ruling (a)), or a newer app.json version, or the owner`
+        : i.role === "target"
+          ? "a newer app.json version, or the owner"
+          : "a newer app.json version, or the owner (R605: nothing measured clears the installed-version record)";
   return {
     action: "refuse",
     why: "above-build",
