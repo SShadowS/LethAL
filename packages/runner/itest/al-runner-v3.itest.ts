@@ -768,6 +768,76 @@ const S1E_PINS = {
 } as const;
 
 /**
+ * PR-644 (pre-commitment item 2, docs/superpowers/specs/2026-12-03-pr644-load-independent-windows.md): "a window
+ * never changes a verdict", measured. S1E's session again with the TEST-ONLY cap at 1 test method a lane, which
+ * forces one covered mutant a window: at workers 1 (the N = 1 prefetch path) and at workers 2 (the split). Each must
+ * cut 3 or more windows and equal S1E's unforced report per mutant (verdict, killingTest, text). Own scratch each, so
+ * its own warning key (`S1E-W1`, `S1E-W2`).
+ */
+async function s1eWindowInvariance(scratch: string, unforced: SessionReport): Promise<void> {
+  const oracle = join(scratch, "s1e-unforced.report.json");
+  await writeFile(oracle, `${JSON.stringify(unforced, null, 2)}\n`);
+  for (const workers of [1, 2] as const) {
+    const leg = `${V3_S1E_LEG}-W${workers}`;
+    const dir = join(scratch, leg);
+    await mkdir(dir, { recursive: true });
+    const b = new AlRunnerV3Backend(
+      backendCfg({
+        instrumentedDir: join(dir, "backend"),
+        testDir: fixture("sandbox-tests"),
+        packagesDir: join(fixture("sandbox-tests"), ".alpackages"),
+        bcVersion: SANDBOX_BC,
+        selectorObjectId: 79199,
+        transport: "serve-entries",
+        testWindowMethods: 1,
+      }),
+    );
+    // Smoke run 2026-12-03: under the gate's 3 GiB heavy slot the lane gate's "declared peak" rule held lane 1
+    // (LethAL's own 4 GiB alone is over it), a host-dependent warning. As in leg DB, the memory the lane gate reads
+    // is fixed (a 32 GiB limit, 1 GiB used, an 8 GiB declared peak), so both lanes start on every host; the gate's
+    // rules themselves are unit-tested.
+    if (workers === 2) {
+      b.seams.memoryReader = () => ({
+        usedBytes: 2 ** 30,
+        maxBytes: 32 * 2 ** 30,
+        source: "/sys/fs/cgroup/memory.max",
+      });
+      b.seams.classFilePath = () => "s1e-w2-fixed";
+      b.seams.readTextFile = () => "other 0 8";
+    }
+    let splitWindows: number | undefined;
+    let lanesMessage: string | undefined;
+    const r = await session(
+      dir,
+      b,
+      {
+        projectDir: fixture("sandbox-app"),
+        testDir: fixture("sandbox-tests"),
+        selectorIds: { selectorId: 79199, controlId: 79198, tableId: 79197 },
+        workers,
+      },
+      (e) => {
+        if (e.type !== "warning" || e.code !== "al-runner-v3-lanes-started") return;
+        lanesMessage ??= e.message;
+        const m = /; (\d+) window\(s\) in this call's split/.exec(e.message);
+        if (m?.[1] !== undefined) splitWindows = (splitWindows ?? 0) + Number(m[1]);
+      },
+    );
+    if (workers === 2) assertLanesStarted(lanesMessage, 2);
+    const windows = workers === 1 ? b.unitTimings().windows.length : splitWindows;
+    console.log(
+      `  ${leg}: ${windows ?? "no"} window(s) at workers ${workers}, cap 1 test method a lane`,
+    );
+    must(
+      windows !== undefined && windows >= 3,
+      `${leg}: ${windows ?? "no"} windows, pre-committed 3 or more (PR-644)`,
+    );
+    assertCounts(r, leg, 3, 17, 6, 26);
+    await assertPerMutant(r, oracle, `${leg} vs unforced S1E`);
+  }
+}
+
+/**
  * S1 one-shot (`entries` off), S1E (same project and assertions under serve-entries), or DB (R948:
  * S1E with `daemonBaseline` and the memory guard at its default headroom: the same per-mutant table
  * and serve counters, plus the daemon baseline used and cross-checked).
@@ -864,6 +934,13 @@ async function legS1(
       (k, g, v) => `${leg}: ${k} ${g}, pre-committed ${v} (R761, R778)`,
     );
     must(s.echoMismatches === 0, `${leg}: ${s.echoMismatches} echo mismatches, pre-committed 0`);
+  }
+  if (leg === V3_S1E_LEG) {
+    // PR-644 item 3: the unforced leg cuts one window at workers 1 (12,000 test methods a lane).
+    const w = b.unitTimings().windows.length;
+    console.log(`  ${leg}: ${w} window(s) at workers 1`);
+    must(w === 1, `${leg}: ${w} windows at workers 1, pre-committed 1 (PR-644)`);
+    await s1eWindowInvariance(scratch, r);
   }
   if (leg === "DB") {
     // R948: the daemon baseline was USED, not dropped, and its cross-check ran and agreed.

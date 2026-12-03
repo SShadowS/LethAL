@@ -456,6 +456,10 @@ export const GATE_WARNINGS: Readonly<Record<string, readonly string[]>> = {
   // R866: leg ISO's own session runs under --isolate-tests, which says so.
   "al-runner-v3/ISO": ["al-runner-v3-isolate-tests"],
   "al-runner-v3/S1E": [],
+  // PR-644 (pre-committed in docs/superpowers/specs/2026-12-03-pr644-load-independent-windows.md): S1E's forced-window
+  // sub-sessions. At workers 1 nothing new; at workers 2 the split's lanes notice (it carries the window count).
+  "al-runner-v3/S1E-W1": [],
+  "al-runner-v3/S1E-W2": ["al-runner-v3-lanes-started"],
   // R948: leg DB's reader is fixed by the leg (a 32 GiB limit), so its guard line is the one warning.
   "al-runner-v3/DB": ["al-runner-v3-memory-guard"],
   // PR-114a: leg DBM's two sessions (own scratch each, so own key). OBSERVED 2026-11-17 (/coord/handoff/PR-114/gate-dbm.log):

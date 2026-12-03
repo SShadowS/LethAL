@@ -233,7 +233,12 @@ import {
 } from "./baseline-snapshot";
 import { monoNow } from "./clock";
 import { assertManifestObjectsDeclared, readManifestObjectKeys } from "./line-map";
-import { V3_MUTANT_CHURN_CAP_CAUSE, V3_MUTANT_REFUSAL_CLOSE_CAP } from "./mutant-windows";
+import {
+  V3_MUTANT_CHURN_CAP_CAUSE,
+  V3_MUTANT_REFUSAL_CLOSE_CAP,
+  WINDOW_METHOD_CAP_MAX,
+  WINDOW_METHOD_CAP_MIN,
+} from "./mutant-windows";
 import { type SpawnFn, absToolPath, defaultSpawn } from "./publisher";
 import { assertResourceSelectorRuntime, installResourceSelector } from "./resource-selector";
 import type { ResumeInputs } from "./store";
@@ -1177,8 +1182,8 @@ export interface AlRunnerV3Config {
   readonly unitOrder?: "costliest" | "manifest";
   /** PR-592: the split queue's look-ahead in windows (Infinity: no bound). Internal. Unset: `LETHAL_V3_LOOKAHEAD`. */
   readonly lookAhead?: number;
-  /** PR-592 Amendment 4: TEST-ONLY window cap a lane, ms (undefined: production). Internal. Unset: `LETHAL_V3_TEST_WINDOW_CAP_S`. */
-  readonly testWindowCapMs?: number;
+  /** PR-644: TEST-ONLY window cap a lane, in test methods (undefined: production). Internal. Unset: `LETHAL_V3_TEST_WINDOW_METHODS`. */
+  readonly testWindowMethods?: number;
   /**
    * R948: under serve-entries, run the baseline through ONE serve daemon (a `plain()` request per
    * codeunit, with coverage) instead of one al-runner process per codeunit, cross-checked against
@@ -1411,31 +1416,38 @@ export function readLookAhead(raw: string | undefined = process.env[LOOKAHEAD_EN
 }
 
 /**
- * PR-592 Amendment 4 (R1315): TEST-ONLY. `LETHAL_V3_TEST_WINDOW_CAP_S=<60-600>` replaces the split's per-lane window
- * time cap (`WINDOW_TIME_CAP_MS`, 600 s) for a measurement run, so the window count does not move with the baseline's
- * load. Not for production: every run that sets it says so. Unset or empty: no change.
+ * PR-644 (R1315): TEST-ONLY. `LETHAL_V3_TEST_WINDOW_METHODS=<n>` replaces a lane's window cap (`WINDOW_METHOD_CAP`
+ * test methods) for a measurement run or a gate leg that must force several windows; it applies with and without the
+ * split. Not for production: every run that sets it says so. Unset or empty: no change.
  */
-export const TEST_WINDOW_CAP_ENV = "LETHAL_V3_TEST_WINDOW_CAP_S";
+export const TEST_WINDOW_METHODS_ENV = "LETHAL_V3_TEST_WINDOW_METHODS";
+/** PR-592's seconds knob. Windows are cut by test methods since PR-644, so a seconds cap means nothing: refused by name. */
+export const RETIRED_TEST_WINDOW_CAP_ENV = "LETHAL_V3_TEST_WINDOW_CAP_S";
 
 export class AlRunnerV3WindowCapRefusedError extends Error {
-  constructor(value: string) {
+  constructor(name: string, value: string) {
     super(
-      `lethal-v3-test-window-cap-refused: ${TEST_WINDOW_CAP_ENV} is "${value}"; use a whole number of seconds from 60 to 600, or leave it unset (test-only knob, PR-592)`,
+      name === RETIRED_TEST_WINDOW_CAP_ENV
+        ? `lethal-v3-test-window-cap-refused: ${RETIRED_TEST_WINDOW_CAP_ENV} is set ("${value}"), but windows are cut by test methods since PR-644; unset it and use ${TEST_WINDOW_METHODS_ENV} (test-only)`
+        : `lethal-v3-test-window-cap-refused: ${TEST_WINDOW_METHODS_ENV} is "${value}"; use a whole number of test methods from ${WINDOW_METHOD_CAP_MIN} to ${WINDOW_METHOD_CAP_MAX}, or leave it unset (test-only knob, PR-644)`,
     );
     this.name = "AlRunnerV3WindowCapRefusedError";
   }
 }
 
-/** Unset or empty: undefined (the production cap). `60`-`600`: that many seconds a lane, in ms. Anything else throws. */
-export function readTestWindowCap(
-  raw: string | undefined = process.env[TEST_WINDOW_CAP_ENV],
+/** Unset or empty: undefined (the production cap). A whole number in range: that many test methods a lane. Else throws. */
+export function readTestWindowMethods(
+  raw: string | undefined = process.env[TEST_WINDOW_METHODS_ENV],
+  retired: string | undefined = process.env[RETIRED_TEST_WINDOW_CAP_ENV],
 ): number | undefined {
+  if (retired !== undefined && retired !== "")
+    throw new AlRunnerV3WindowCapRefusedError(RETIRED_TEST_WINDOW_CAP_ENV, retired);
   if (raw === undefined || raw === "") return undefined;
-  if (/^[1-9][0-9]{1,2}$/.test(raw)) {
-    const s = Number(raw);
-    if (s >= 60 && s <= 600) return s * 1_000;
+  if (/^[1-9][0-9]*$/.test(raw)) {
+    const n = Number(raw);
+    if (n >= WINDOW_METHOD_CAP_MIN && n <= WINDOW_METHOD_CAP_MAX) return n;
   }
-  throw new AlRunnerV3WindowCapRefusedError(raw);
+  throw new AlRunnerV3WindowCapRefusedError(TEST_WINDOW_METHODS_ENV, raw);
 }
 
 /** PR-235: `LETHAL_V3_BASELINE_BATCHING=off` turns the baseline's batching off for the session (measure-only). */
@@ -3676,7 +3688,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   private readonly unitOrderKnob: "costliest" | "manifest";
   /** PR-592: `LETHAL_V3_LOOKAHEAD` (option or env, read at construction). */
   private readonly lookAheadKnob: number;
-  private readonly testWindowCapKnob: number | undefined;
+  private readonly testWindowMethodsKnob: number | undefined;
   /** PR-281: the manifest-first covered mutant of the batch (from `prepareBatch`); the session-first warm-up's mode comes from it. */
   private batchFirstPlan:
     | { readonly mutantId: string; readonly refs: readonly TestMethodRef[] }
@@ -4051,7 +4063,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     this.packEntries = cfg.packEntries ?? readPackEntries(); // refuses a bad value here, at startup
     this.unitOrderKnob = cfg.unitOrder ?? readUnitOrder(); // refuses a bad value here, at startup
     this.lookAheadKnob = cfg.lookAhead ?? readLookAhead(); // refuses a bad value here, at startup
-    this.testWindowCapKnob = cfg.testWindowCapMs ?? readTestWindowCap(); // also refuses at startup
+    this.testWindowMethodsKnob = cfg.testWindowMethods ?? readTestWindowMethods(); // also refuses at startup
     this.baselineBatchingKnobOff = readBaselineBatchingOff();
     if (this.baselineBatchingKnobOff) {
       console.warn(
@@ -4348,7 +4360,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     if (refusals.length > 0) return { ok: false, details: refusals.join("\n") };
     return {
       ok: true,
-      details: `${reported}; ${v3ContractSummary(this.contract)}${probeNote !== "" ? `; ${probeNote}` : ""}; §6 Sleep rule ${this.sleepRuleRetired ? "retired" : "applies"} (R779); baseline batching: ${this.baselineBatchingWhyOff === undefined ? "allowed" : `off (${this.baselineBatchingWhyOff})`} (PR-114a)${this.baselineBatchingKnobOff ? `; baseline batching turned off by ${BASELINE_BATCHING_ENV}=off (PR-235)` : ""}${process.env[REACH_PRUNE_ENV] === "on" ? `; test codeunits that cannot reach a mutant's site left out by ${REACH_PRUNE_ENV}=on (PR-303)` : ""}${this.unitOrderKnob === "costliest" ? `; procedure scopes handed out costliest first by ${UNIT_ORDER_ENV}=costliest (PR-281)` : ""}${this.lookAheadKnob !== 1 ? `; split look-ahead ${this.lookAheadKnob === Number.POSITIVE_INFINITY ? "unbounded" : `${this.lookAheadKnob} windows`} by ${LOOKAHEAD_ENV} (PR-592)` : ""}${this.testWindowCapKnob !== undefined ? `; split window cap ${this.testWindowCapKnob / 1_000} s a lane by ${TEST_WINDOW_CAP_ENV} (PR-592; test-only, not for production)` : ""}${this.entries ? `; transport serve-entries (R635), secondEcho ${this.cfg.secondEcho !== false}` : ""}${this.cfg.serveFallbackWarmup !== undefined ? `; transport one-shot (the serve-entries default fell back at the warm-up: ${this.cfg.serveFallbackWarmup}; R786)` : ""}`,
+      details: `${reported}; ${v3ContractSummary(this.contract)}${probeNote !== "" ? `; ${probeNote}` : ""}; §6 Sleep rule ${this.sleepRuleRetired ? "retired" : "applies"} (R779); baseline batching: ${this.baselineBatchingWhyOff === undefined ? "allowed" : `off (${this.baselineBatchingWhyOff})`} (PR-114a)${this.baselineBatchingKnobOff ? `; baseline batching turned off by ${BASELINE_BATCHING_ENV}=off (PR-235)` : ""}${process.env[REACH_PRUNE_ENV] === "on" ? `; test codeunits that cannot reach a mutant's site left out by ${REACH_PRUNE_ENV}=on (PR-303)` : ""}${this.unitOrderKnob === "costliest" ? `; procedure scopes handed out costliest first by ${UNIT_ORDER_ENV}=costliest (PR-281)` : ""}${this.lookAheadKnob !== 1 ? `; split look-ahead ${this.lookAheadKnob === Number.POSITIVE_INFINITY ? "unbounded" : `${this.lookAheadKnob} windows`} by ${LOOKAHEAD_ENV} (PR-592)` : ""}${this.testWindowMethodsKnob !== undefined ? `; window cap ${this.testWindowMethodsKnob} test methods a lane by ${TEST_WINDOW_METHODS_ENV} (PR-644; test-only, not for production)` : ""}${this.entries ? `; transport serve-entries (R635), secondEcho ${this.cfg.secondEcho !== false}` : ""}${this.cfg.serveFallbackWarmup !== undefined ? `; transport one-shot (the serve-entries default fell back at the warm-up: ${this.cfg.serveFallbackWarmup}; R786)` : ""}`,
     };
   }
 
@@ -10991,9 +11003,9 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     return this.lookAheadKnob;
   }
 
-  /** PR-592 Amendment 4: TEST-ONLY window cap a lane, ms; undefined keeps `WINDOW_TIME_CAP_MS`. */
-  testWindowCapMs(): number | undefined {
-    return this.testWindowCapKnob;
+  /** PR-644: TEST-ONLY window cap a lane, in test methods; undefined keeps `WINDOW_METHOD_CAP`. */
+  testWindowMethods(): number | undefined {
+    return this.testWindowMethodsKnob;
   }
 
   /** PR-241: the entries `plans` would send, counted as `groupsThatFit` counts them (a group is its codeunits plus its echo). */

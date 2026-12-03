@@ -11,29 +11,61 @@ import type { RunEvent } from "./events";
 import { testKeyOf } from "./selection";
 import type { TierSlowdownStop } from "./tier-slowdown";
 
-/** A window holds mutants until their estimated covering-test time would pass this. */
-export const WINDOW_TIME_CAP_MS = 600_000;
+/**
+ * PR-644 (R1315): a window holds mutants until their covering TEST METHODS would pass this (a lane's worth; under the
+ * split, times the lanes). A count, never a clock: the baseline's measured time moved with load (one scope cut 2 to 7
+ * windows; the same 410 mutants were 228,885 test methods in every arm). 12,000 is about 600 s of the estimate at 50 ms
+ * a test method (c8's baselines: 35.5-75 ms). Spec: docs/superpowers/specs/2026-12-03-pr644-load-independent-windows.md.
+ */
+export const WINDOW_METHOD_CAP = 12_000;
+/**
+ * PR-644: the range the test-only knob (`LETHAL_V3_TEST_WINDOW_METHODS`) may set a lane's cap to. Down to 1, so a
+ * gate leg on a small fixture (a few test methods a mutant) can force one mutant a window.
+ */
+export const WINDOW_METHOD_CAP_MIN = 1;
+export const WINDOW_METHOD_CAP_MAX = 100_000;
+
+export interface WindowCaps {
+  /** Test methods a window may hold (one per test ref; a whole-codeunit ref counts its green baseline tests). */
+  readonly methods: number;
+  /** Request entries a window may hold (its codeunits or tests, plus one echo a mutant). */
+  readonly entries: number;
+}
+
+function laneMethodCap(laneMethods: number): number {
+  if (
+    !Number.isInteger(laneMethods) ||
+    laneMethods < WINDOW_METHOD_CAP_MIN ||
+    laneMethods > WINDOW_METHOD_CAP_MAX
+  )
+    throw new Error(
+      `window caps: a lane's cap must be ${WINDOW_METHOD_CAP_MIN}-${WINDOW_METHOD_CAP_MAX} test methods; got ${laneMethods}`,
+    );
+  return laneMethods;
+}
+
+/** PR-644: the caps of a window without the split: one lane's test methods, and `ENTRIES_CHUNK_CAP` request entries. */
+export function windowCaps(
+  /** PR-644: TEST-ONLY cap (`LETHAL_V3_TEST_WINDOW_METHODS`); undefined: `WINDOW_METHOD_CAP`. */
+  laneMethods: number = WINDOW_METHOD_CAP,
+): WindowCaps {
+  return { methods: laneMethodCap(laneMethods), entries: ENTRIES_CHUNK_CAP };
+}
 
 /**
- * PR-99 r6 (§13): the caps of a window under the split prefetch, N lanes: N times the time. Its N lanes share the
- * window, so it still takes about `WINDOW_TIME_CAP_MS` of wall, and the time budget (checked between windows) is
- * still read about that often.
+ * PR-99 r6 (§13): the caps of a window under the split prefetch, N lanes: N times a lane's test methods, so each lane
+ * still gets about a lane's worth.
  * PR-121 (a): no entries cap. Under the split each lane prefetches only its own unit, chunked per request
  * (`groupsThatFit`), so a window's entries size no request; the cap only let one dense scope fill a window alone
  * while the other lanes waited at its barrier (32.5% of lane time on a DO slice).
  */
 export function splitWindowCaps(
   lanes: number,
-  /** PR-592 Amendment 4: TEST-ONLY cap a lane, ms (`LETHAL_V3_TEST_WINDOW_CAP_S`); undefined: `WINDOW_TIME_CAP_MS`. */
-  laneCapMs: number = WINDOW_TIME_CAP_MS,
-): {
-  readonly timeMs: number;
-  readonly entries: number;
-} {
+  /** PR-644: TEST-ONLY cap a lane (`LETHAL_V3_TEST_WINDOW_METHODS`); undefined: `WINDOW_METHOD_CAP`. */
+  laneMethods: number = WINDOW_METHOD_CAP,
+): WindowCaps {
   if (!Number.isInteger(lanes) || lanes < 1) throw new Error(`splitWindowCaps: lanes ${lanes}`);
-  if (!Number.isInteger(laneCapMs) || laneCapMs < 60_000 || laneCapMs > WINDOW_TIME_CAP_MS)
-    throw new Error(`splitWindowCaps: a lane's cap must be 60,000-600,000 ms; got ${laneCapMs}`);
-  return { timeMs: laneCapMs * lanes, entries: Number.POSITIVE_INFINITY };
+  return { methods: laneMethodCap(laneMethods) * lanes, entries: Number.POSITIVE_INFINITY };
 }
 
 /** The estimate is worth a warning line above this. */
@@ -66,14 +98,32 @@ export function codeunitTotals(baselineDuration: ReadonlyMap<string, number>): M
   return out;
 }
 
-/** One mutant's estimated covering-test time and entry count (its codeunits or tests, plus the echo). */
+/** PR-644: each codeunit's green baseline test count (the keys of the baseline's durations). */
+export function codeunitTestCounts(
+  baselineDuration: ReadonlyMap<string, number>,
+): Map<number, number> {
+  const out = new Map<number, number>();
+  for (const key of baselineDuration.keys()) {
+    const cu = Number(key.slice(0, key.indexOf("::")));
+    out.set(cu, (out.get(cu) ?? 0) + 1);
+  }
+  return out;
+}
+
+/**
+ * One mutant's estimated covering-test time, its request entry count (its codeunits or tests, plus the echo), and
+ * (PR-644) its test methods: one a test ref, a whole-codeunit ref its codeunit's green tests, and never less than 1
+ * a ref (a ref the baseline has no count for still costs 1, so a window always closes).
+ */
 export function mutantCost(
   refs: readonly TestMethodRef[],
   model: CostModel,
   totals: ReadonlyMap<number, number>,
-): { readonly ms: number; readonly entries: number } {
+  counts?: ReadonlyMap<number, number>,
+): { readonly ms: number; readonly entries: number; readonly methods: number } {
   const seen = new Set<string>();
   let ms = 0;
+  let methods = 0;
   for (const r of refs) {
     const whole = model.wholeCodeunit?.(r.codeunitId) === true;
     const key = whole ? `cu:${r.codeunitId}` : testKeyOf(r);
@@ -82,28 +132,29 @@ export function mutantCost(
     ms += whole
       ? (totals.get(r.codeunitId) ?? model.fallbackMs)
       : (model.baselineDuration.get(testKeyOf(r)) ?? model.fallbackMs);
+    methods += whole ? Math.max(1, counts?.get(r.codeunitId) ?? 1) : 1;
   }
-  return { ms, entries: seen.size + 1 };
+  return { ms, entries: seen.size + 1, methods };
 }
 
 /**
  * The batch's mutants cut into windows, in manifest order. A window ends when the next covered
- * mutant would pass the time cap or the entry cap; a mutant over either cap goes alone. An uncovered
- * mutant costs nothing and stays in the window it falls in.
+ * mutant would pass the test-method cap or the entry cap; a mutant over either cap goes alone. An
+ * uncovered mutant costs nothing and stays in the window it falls in.
+ * PR-644 (R1315): cut by test methods, not by the baseline's measured time, so the same coverage cuts the
+ * same windows on any load. The time model still prices the estimate, the budget and the costliest order.
  */
 export function cutWindows(
   mutants: readonly MutantManifestEntry[],
   perMutantTests: ReadonlyMap<string, readonly TestMethodRef[]>,
   model: CostModel,
-  caps: { readonly timeMs: number; readonly entries: number } = {
-    timeMs: WINDOW_TIME_CAP_MS,
-    entries: ENTRIES_CHUNK_CAP,
-  },
+  caps: WindowCaps = windowCaps(),
 ): MutantManifestEntry[][] {
   const totals = codeunitTotals(model.baselineDuration);
+  const counts = codeunitTestCounts(model.baselineDuration);
   const windows: MutantManifestEntry[][] = [];
   let cur: MutantManifestEntry[] = [];
-  let ms = 0;
+  let methods = 0;
   let entries = 0;
   let curCovered = 0;
   for (const m of mutants) {
@@ -112,21 +163,41 @@ export function cutWindows(
       cur.push(m);
       continue;
     }
-    const c = mutantCost(refs, model, totals);
-    if (curCovered > 0 && (ms + c.ms > caps.timeMs || entries + c.entries > caps.entries)) {
+    const c = mutantCost(refs, model, totals, counts);
+    if (
+      curCovered > 0 &&
+      (methods + c.methods > caps.methods || entries + c.entries > caps.entries)
+    ) {
       windows.push(cur);
       cur = [];
-      ms = 0;
+      methods = 0;
       entries = 0;
       curCovered = 0;
     }
     cur.push(m);
-    ms += c.ms;
+    methods += c.methods;
     entries += c.entries;
     curCovered += 1;
   }
   if (cur.length > 0) windows.push(cur);
   return windows;
+}
+
+/** PR-644: the covered mutants' test methods, summed (the figure the window notice prints). */
+export function windowMethodsTotal(
+  mutants: readonly MutantManifestEntry[],
+  perMutantTests: ReadonlyMap<string, readonly TestMethodRef[]>,
+  model: CostModel,
+): number {
+  const totals = codeunitTotals(model.baselineDuration);
+  const counts = codeunitTestCounts(model.baselineDuration);
+  let sum = 0;
+  for (const m of mutants) {
+    const refs = perMutantTests.get(m.mutantId);
+    if (refs !== undefined && refs.length > 0)
+      sum += mutantCost(refs, model, totals, counts).methods;
+  }
+  return sum;
 }
 
 /** The estimate before the mutant phase: covered mutants and their summed covering-test time. */

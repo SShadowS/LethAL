@@ -458,7 +458,8 @@ describe("R766 (b): the pull queue over procedure scopes", () => {
     const store = new ResultsStore(":memory:");
     const stub = new ParStub({ procOf });
     stub.store = store;
-    stub.baselineMs = 150_000; // two tests: 300 s a mutant, so two mutants to a 600 s window
+    // PR-644: two test methods a mutant and a cap of 4: two mutants to a window (time no longer cuts).
+    Object.assign(stub, { testWindowMethods: () => 4 });
     const par = await session(root, stub, { workers: 2, store });
     expect(table(par)).toEqual(table(one));
     const windows = stub.prefetchPlans;
@@ -474,6 +475,25 @@ describe("R766 (b): the pull queue over procedure scopes", () => {
     // Both lanes still worked.
     expect(new Set(stub.activations.map((a) => a.lane)).size).toBe(2);
   });
+
+  // PR-644: the test-only cap reaches the N = 1 path too (the prefetch loop of `runMutantsLoop`), so a gate leg can
+  // force several windows at workers 1. Unset, the same session is one window.
+  for (const cap of [undefined, 4] as const)
+    test(`PR-644: at --workers 1 the test-only cap ${cap === undefined ? "unset cuts one window" : "of 4 cuts two mutants a window"}; the table is the same`, async () => {
+      const root = await project();
+      const { procOf, report: one } = await learn(root);
+      const stub = new ParStub({ procOf });
+      if (cap !== undefined) Object.assign(stub, { testWindowMethods: () => cap });
+      const par = await session(root, stub, { workers: 1 });
+      expect(table(par)).toEqual(table(one));
+      const windows = stub.prefetchPlans;
+      expect(windows.flat()).toEqual(one.mutants.map((m) => m.mutantCode));
+      if (cap === undefined) expect(windows).toHaveLength(1);
+      else {
+        expect(windows.length).toBeGreaterThanOrEqual(3);
+        expect(windows.every((w) => w.length <= 2)).toBe(true);
+      }
+    });
 
   test("each mutant is handed out exactly once: one first activation per mutant, across all lanes", async () => {
     const root = await project();
@@ -972,32 +992,32 @@ describe("PR-99: the split prefetch, through a session", () => {
     expect(sorted(scored)).toEqual(codesOf(procOf, "P2"));
   });
 
-  test("r6 (§13): under the split a window holds N lanes' work (N x 600 s); the table equals N = 1", async () => {
+  test("r6 (§13): under the split a window holds N lanes' work (N x a lane's cap); the table equals N = 1", async () => {
     const root = await project();
     const { procOf, report: one } = await learn(root);
     const stub = new ParStub({ procOf });
-    stub.baselineMs = 150_000; // two tests: 300 s a mutant, so 2 to a 600 s window and 6 to a 3 x 600 s one
+    // PR-644: two test methods a mutant, a lane's cap of 4: 2 mutants a lane, 6 to a 3-lane window.
+    Object.assign(stub, { testWindowMethods: () => 4 });
     const split = splitOwner(stub, { barrierAfter: 1 });
     const par = await session(root, stub, { workers: 3 });
     expect(table(par)).toEqual(table(one));
     const n = one.mutants.length;
     expect(n).toBeGreaterThan(6); // so the two caps give different counts
-    // The window cut still uses the split caps: ceil(n / 6) windows (ceil(n / 2) with the 600 s cap).
+    // The window cut still uses the split caps: ceil(n / 6) windows (ceil(n / 2) with one lane's cap).
     expect(split.state.windows).toHaveLength(Math.ceil(n / 6));
     // PR-151: one queue per batch under the split (no window barrier), so one watch whatever the cap
     expect(split.state.watches).toBe(1);
   });
 
-  // PR-592 Amendment 4: the TEST-ONLY window cap reaches the cut. 300 s a lane x 3 lanes = 900 s: 3 mutants a window,
-  // so ceil(n / 3) windows against the production ceil(n / 6) above. Verdicts are unchanged and the notice names it.
-  test("PR-592: a test-only window cap of 300 s a lane cuts ceil(n / 3) windows; the table equals N = 1", async () => {
+  // PR-644: the TEST-ONLY window cap reaches the cut. 2 test methods a lane x 3 lanes = 6: 3 mutants a window, so
+  // ceil(n / 3) windows. Verdicts are unchanged; the notice names the count, the test methods and the cap.
+  test("PR-644: a test-only window cap of 2 test methods a lane cuts ceil(n / 3) windows; the table equals N = 1", async () => {
     const root = await project();
     const { procOf, report: one } = await learn(root);
     const stub = new ParStub({ procOf });
-    stub.baselineMs = 150_000;
     const notices: string[] = [];
     Object.assign(stub, {
-      testWindowCapMs: () => 300_000,
+      testWindowMethods: () => 2,
       noteLanes: (m: string) => void notices.push(m),
     });
     const split = splitOwner(stub, { barrierAfter: 1 });
@@ -1005,26 +1025,32 @@ describe("PR-99: the split prefetch, through a session", () => {
     expect(table(par)).toEqual(table(one));
     const n = one.mutants.length;
     expect(split.state.windows).toHaveLength(Math.ceil(n / 3));
-    expect(notices.join("\n")).toContain(
-      "window cap 300 s a lane (LETHAL_V3_TEST_WINDOW_CAP_S, PR-592; test-only, not for production)",
+    const text = notices.join("\n");
+    expect(text).toContain(
+      `; ${Math.ceil(n / 3)} window(s) in this call's split (${2 * n} test methods, cap 2 a lane)`,
+    );
+    expect(text).toContain(
+      "window cap set to 2 test methods a lane (LETHAL_V3_TEST_WINDOW_METHODS, PR-644; test-only, not for production)",
     );
   });
 
-  test("PR-592: with no test-only cap the notice does not name one (the production text is unchanged)", async () => {
+  test("PR-644: with no test-only cap the notice names the production cap and no knob", async () => {
     const root = await project();
-    const { procOf } = await learn(root);
+    const { procOf, report: one } = await learn(root);
     const stub = new ParStub({ procOf });
-    stub.baselineMs = 150_000;
     const notices: string[] = [];
     Object.assign(stub, { noteLanes: (m: string) => void notices.push(m) });
     splitOwner(stub, { barrierAfter: 1 });
     await session(root, stub, { workers: 3 });
-    expect(notices.length).toBeGreaterThan(0);
-    expect(notices.join("\n")).not.toContain("window cap");
+    const text = notices.join("\n");
+    expect(text).toContain(
+      `; 1 window(s) in this call's split (${2 * one.mutants.length} test methods, cap 12000 a lane)`,
+    );
+    expect(text).not.toContain("window cap set to");
   });
 
-  // PR-592 (R1294): the owner's lookAheadWindows reaches the queue. One mutant a window (1,200 s a mutant, a
-  // 2 x 600 s cap), so P2's and P3's first mutants sit two or more windows past P1's; P1 is slow.
+  // PR-592 (R1294): the owner's lookAheadWindows reaches the queue. One mutant a window (PR-644: 2 test methods a
+  // mutant, a 2 x 1 cap), so P2's and P3's first mutants sit two or more windows past P1's; P1 is slow.
   for (const windows of [undefined, Number.POSITIVE_INFINITY] as const)
     test(`PR-592: look-ahead ${windows === undefined ? "unset (1): no other unit starts while P1 runs" : "off: another unit starts while P1 still runs"}; the table equals N = 1`, async () => {
       const root = await project();
@@ -1032,7 +1058,7 @@ describe("PR-99: the split prefetch, through a session", () => {
       const p1 = codesOf(procOf, "P1");
       expect(p1.length).toBeGreaterThanOrEqual(2); // so P2 is beyond the bound of 1
       const stub = new ParStub({ procOf, delay: (code) => (procOf.get(code) === "P1" ? 30 : 1) });
-      stub.baselineMs = 600_000;
+      Object.assign(stub, { testWindowMethods: () => 1 });
       const split = splitOwner(stub, { barrierAfter: 1 });
       if (windows !== undefined) Object.assign(stub, { lookAheadWindows: () => windows });
       const notices: string[] = [];
@@ -1042,7 +1068,7 @@ describe("PR-99: the split prefetch, through a session", () => {
       expect(notices).toHaveLength(1);
       if (windows === undefined) expect(notices[0]).not.toContain("look-ahead");
       else
-        expect(notices[0]).toEndWith("; split look-ahead unbounded (LETHAL_V3_LOOKAHEAD, PR-592)");
+        expect(notices[0]).toContain("; split look-ahead unbounded (LETHAL_V3_LOOKAHEAD, PR-592)");
       expect(table(par)).toEqual(table(one));
       expect(split.state.windows).toHaveLength(one.mutants.length); // one mutant a window
       // PR-592 (amendment): the notice states the split's own window count, so an A/B can check the bound could bind.

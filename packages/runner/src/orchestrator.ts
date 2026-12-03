@@ -328,6 +328,8 @@ import {
   formatEstimate,
   mutantCost,
   splitWindowCaps,
+  windowCaps,
+  windowMethodsTotal,
 } from "./mutant-windows";
 import { nestedProjectWarning } from "./nested-project";
 import { checkObjectClashes, dependenciesOf } from "./object-clash";
@@ -16319,10 +16321,15 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
   const prefetch = args.skipPrefetch !== true ? args.backend.prefetchMutants : undefined;
   const windowAt = new Map<string, readonly MutantManifestEntry[]>();
   if (prefetch !== undefined) {
+    // PR-644: the TEST-ONLY window cap reaches the N = 1 path too, so a gate leg can force several windows here.
+    const testMethods = (
+      args.backend as { testWindowMethods?: () => number | undefined }
+    ).testWindowMethods?.();
     const windows = cutWindows(
       args.mutants,
       args.perMutantTests,
       costModelOf(args.backend, args.measuredDuration, args.fallbackTimeoutMs),
+      windowCaps(testMethods),
     );
     for (const w of windows) windowAt.set(w[0]?.mutantId ?? "", w);
     // Nothing to window (no mutants): the one empty prefetch the whole-batch call made.
@@ -18250,8 +18257,8 @@ async function runMutantsParallel(
       unitOrder?: () => "costliest" | "manifest";
       /** PR-592: the split look-ahead in windows (`LETHAL_V3_LOOKAHEAD`; Infinity: no bound); absent: 1. */
       lookAheadWindows?: () => number;
-      /** PR-592 Amendment 4: TEST-ONLY split window cap a lane, ms (`LETHAL_V3_TEST_WINDOW_CAP_S`); undefined: production. */
-      testWindowCapMs?: () => number | undefined;
+      /** PR-644: TEST-ONLY window cap a lane, in test methods (`LETHAL_V3_TEST_WINDOW_METHODS`); undefined: production. */
+      testWindowMethods?: () => number | undefined;
       /** PR-241: the entries a unit's plans would send. */
       prefetchEntryCount?: (
         plans: { mutantId: string; refs: readonly TestMethodRef[] }[],
@@ -18285,16 +18292,13 @@ async function runMutantsParallel(
     laneGateMeasured !== undefined &&
     watchLaneGate !== undefined;
   // R912: window by window: the owner prefetches one window, its lanes score it, then the next.
-  // A stop of the queue (a latch, a thrown stop) ends the call from `runScopeQueue` as before. The
-  // time budget is checked between windows only: a lane's mutant cannot be left out of an ordered commit.
-  // PR-99 r6 (§13): under the split a window holds N lanes' work (`splitWindowCaps`), so it keeps about
-  // 600 s of wall and holds enough units for every lane.
-  const windows = cutWindows(
-    args.mutants,
-    args.perMutantTests,
-    costModelOf(owner, args.measuredDuration, args.fallbackTimeoutMs),
-    ...(split ? [splitWindowCaps(lanes.length, owner.testWindowCapMs?.())] : []),
-  );
+  // A stop of the queue (a latch, a thrown stop) ends the call from `runScopeQueue` as before.
+  // PR-99 r6 (§13): under the split a window holds N lanes' work (`splitWindowCaps`), so it holds enough units
+  // for every lane. PR-644: caps count test methods, so the cut does not move with load.
+  const testMethods = owner.testWindowMethods?.();
+  const windowCostModel = costModelOf(owner, args.measuredDuration, args.fallbackTimeoutMs);
+  const caps = split ? splitWindowCaps(lanes.length, testMethods) : windowCaps(testMethods);
+  const windows = cutWindows(args.mutants, args.perMutantTests, windowCostModel, caps);
   if (split) prepareBatch.call(owner, prefetchPlans(args));
   else if (windows.length === 0) await owner.prefetchMutants?.([]);
   // The latch is shared by every lane: the owner's is the one to read.
@@ -18536,13 +18540,15 @@ async function runMutantsParallel(
         : `; split look-ahead ${look === Number.POSITIVE_INFINITY ? "unbounded" : `${look} windows`} (LETHAL_V3_LOOKAHEAD, PR-592)`;
     // PR-592 (amendment): the split's own window count, so an A/B can tell a run whose bound could bind (3+ windows)
     // from one it never could.
-    const windowNote = split ? `; ${windows.length} window(s) in this call's split` : "";
-    // PR-592 Amendment 4: the TEST-ONLY window cap is named whenever it is set (unset: unchanged text).
-    const capMs = split ? owner.testWindowCapMs?.() : undefined;
+    // PR-644: with the test methods it cut and the cap a lane, so a reader can check the count by hand.
+    const windowNote = split
+      ? `; ${windows.length} window(s) in this call's split (${windowMethodsTotal(args.mutants, args.perMutantTests, windowCostModel)} test methods, cap ${caps.methods / lanes.length} a lane)`
+      : "";
+    // PR-644: the TEST-ONLY window cap is named whenever it is set (unset: unchanged text).
     const capNote =
-      capMs === undefined
+      testMethods === undefined
         ? ""
-        : `; window cap ${capMs / 1_000} s a lane (LETHAL_V3_TEST_WINDOW_CAP_S, PR-592; test-only, not for production)`;
+        : `; window cap set to ${testMethods} test methods a lane (LETHAL_V3_TEST_WINDOW_METHODS, PR-644; test-only, not for production)`;
     owner.noteLanes?.(
       `${lanesNotice(widest.started, asked, cap, widest.reason, widest.warmupMs)}${windowNote}${lookNote}${capNote}`,
     );
