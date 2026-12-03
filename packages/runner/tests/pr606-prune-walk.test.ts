@@ -231,6 +231,7 @@ describe("PR-606: the prune walk", () => {
         budgetMs: 2 * BASELINE_MS,
       })),
       PRUNE_PLAN,
+      new Set(),
     );
     expect(planned.length).toBeGreaterThan(1);
     const names = (calls: readonly (readonly number[])[]) =>
@@ -352,6 +353,146 @@ describe("PR-606: the prune walk", () => {
     // The session latched unsafe and quarantined; it did not record "no evidence" and go on.
     expect(report.quarantined).toBeDefined();
     expect(store.listPruneShadow(1).find((r) => r.mutantId === "M0001")?.mode).not.toBe("shadow");
+    store.close();
+  });
+});
+
+/**
+ * PR-646: an unmutated replay where `key` does not pass at position 2 or later of a call, and passes alone; `late`, if
+ * given, does the same from replay call `late.fromCall` (1-based) on.
+ */
+function failsGrouped(b: PruneStub, key: string, late?: { key: string; fromCall: number }) {
+  let session = 9000;
+  let call = 0;
+  b.replayAnswer = (opts) => {
+    const sessionId = session++;
+    call += 1;
+    const fails = (k: string) =>
+      k === key || (late !== undefined && k === late.key && call >= late.fromCall);
+    const verdicts: TestVerdict[] = opts.methods.map((m, i) => ({
+      ref: m.ref,
+      outcome: i > 0 && fails(m.ref.method) ? "fail" : "pass",
+      durationMs: 5,
+      sessionId,
+      testRunsBefore: 0,
+      attestation: { observedAny: true, identityMismatch: false },
+    }));
+    const failed = verdicts.some((v) => v.outcome !== "pass");
+    return {
+      kind: "verdicts",
+      endedBy: failed ? "failure" : "complete",
+      ranCount: verdicts.length,
+      verdicts,
+      durationMs: verdicts.length * 5,
+      fencedOp: { attemptId: `r${sessionId}`, opSeq: 800 + (sessionId - 9000) },
+      elapsedMs: verdicts.length * 5,
+      lineEvidence: verdicts.map(() => ({ "codeunit:79000": LINES })),
+    };
+  };
+}
+
+describe("PR-646: the walk is planned with the replay's final od", () => {
+  // Baseline layout [[T1,T2],[T3,T4],[T5]] (two per call at P = 30 s); T2 sits at position 2 of its call (review 5b).
+  const isolated = [["T1"], ["T2"], ["T3", "T4"], ["T5"]];
+  test("spec §7 test 6: T2 fails grouped unmutated, joins od, and the mutant's walk sends it alone", async () => {
+    const b = new PruneStub();
+    failsGrouped(b, "T2");
+    const { store } = await session(b, { bcReachPrune: { mode: "shadow", doubleReplay: false } });
+    expect(mutantCalls(b, "M0001")).toEqual(isolated);
+    const p = store.listPruneShadow(1).find((r) => r.mutantId === "M0001")?.payload as {
+      od: string[];
+      calls: number[][];
+      replay: { replans: number; odAdded: string[]; keys: string[] };
+      evidence: string;
+      pairs: { test: string; state: { kind: string; why?: string } }[];
+    };
+    expect(p.od).toEqual(["79100.T2"]);
+    expect(p.calls).toEqual([[0], [1], [2, 3], [4]]);
+    expect(p.replay.replans).toBe(1);
+    expect(p.replay.odAdded).toEqual(["79100.T2"]);
+    expect(p.replay.keys).toHaveLength(2);
+    expect(p.evidence).toBe("evidence");
+    expect(p.pairs.find((x) => x.test === "79100.T2")?.state).toEqual({
+      kind: "undecided",
+      why: "order-dependent: kept",
+    });
+    store.close();
+  });
+
+  test("control: a clean replay leaves od empty and the walk on today's layout", async () => {
+    const b = new PruneStub();
+    const { store } = await session(b, { bcReachPrune: { mode: "shadow", doubleReplay: false } });
+    expect(mutantCalls(b, "M0001")).toEqual([["T1", "T2"], ["T3", "T4"], ["T5"]]);
+    const p = store.listPruneShadow(1).find((r) => r.mutantId === "M0001")?.payload as {
+      od: string[];
+      replay: { replans: number };
+    };
+    expect(p.od).toEqual([]);
+    expect(p.replay.replans).toBe(0);
+    store.close();
+  });
+
+  test("spec §7 test 5: the second replay sends the first's FINAL layout, with no loop", async () => {
+    const b = new PruneStub();
+    failsGrouped(b, "T2");
+    const { store } = await session(b, { bcReachPrune: { mode: "shadow", doubleReplay: true } });
+    const replays = b.manyCalls
+      .filter((c) => c.opts.replayCoverage === true)
+      .map((c) => c.opts.methods.map((m) => m.ref.method));
+    // first replay: round 1 stops at [T1,T2]; round 2 sends the isolated layout; the second replay sends it again
+    expect(replays).toEqual([["T1", "T2"], ...isolated, ...isolated]);
+    const p = store.listPruneShadow(1).find((r) => r.mutantId === "M0001")?.payload as {
+      evidence: string;
+      replay: { doubleDisagrees: string | null };
+    };
+    expect(p.replay.doubleDisagrees).toBeNull();
+    expect(p.evidence).toBe("evidence");
+    store.close();
+  });
+
+  test("review r2 finding 1: a first replay that throws after it grew od records the addition, and the walk is planned with it", async () => {
+    const b = new PruneStub();
+    failsGrouped(b, "T2");
+    const grouped = b.replayAnswer;
+    let call = 0;
+    b.replayAnswer = (opts) => {
+      call += 1;
+      if (call === 2) throw new Error("replay transport broke");
+      if (grouped === undefined) throw new Error("no stub");
+      return grouped(opts);
+    };
+    const { store } = await session(b, { bcReachPrune: { mode: "shadow", doubleReplay: false } });
+    const p = store.listPruneShadow(1).find((r) => r.mutantId === "M0001")?.payload as {
+      od: string[];
+      odFoundBy: Record<string, string | null>;
+      evidence: string;
+      replay: { odAdded: string[] };
+    };
+    expect(p.evidence).toContain("the replay failed");
+    expect(p.od).toEqual(["79100.T2"]);
+    expect(p.replay.odAdded).toEqual(["79100.T2"]);
+    expect(p.odFoundBy).toEqual({ "79100.T2": "M0001" });
+    expect(mutantCalls(b, "M0001")).toEqual(isolated);
+    store.close();
+  });
+
+  test("spec §7 test 5 / review r2 finding 4: a test failing in the SECOND replay makes the two disagree and adds nothing to od", async () => {
+    const b = new PruneStub();
+    // calls 1-5 are the first replay ([T1,T2], then 4 isolated calls); T4 fails grouped from call 6, the second replay
+    failsGrouped(b, "T2", { key: "T4", fromCall: 6 });
+    const { store } = await session(b, { bcReachPrune: { mode: "shadow", doubleReplay: true } });
+    const p = store.listPruneShadow(1).find((r) => r.mutantId === "M0001")?.payload as {
+      od: string[];
+      odFoundBy: Record<string, string | null>;
+      evidence: string;
+      replay: { doubleDisagrees: string | null };
+      pairs: { state: { kind: string } }[];
+    };
+    expect(p.replay.doubleDisagrees).toContain("one replay gave evidence and the other none");
+    expect(p.evidence).not.toBe("evidence");
+    expect(p.od).toEqual(["79100.T2"]);
+    expect(p.odFoundBy).toEqual({ "79100.T2": "M0001" });
+    expect(p.pairs.every((x) => x.state.kind === "undecided")).toBe(true);
     store.close();
   });
 });

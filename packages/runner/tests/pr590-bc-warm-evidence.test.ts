@@ -8,7 +8,7 @@ import {
   type ReplayBackend,
   type ReplayCallAnswer,
   ReplayControlTooOldError,
-  type ReplayVerdict,
+  type ReplayRound,
   assertReplayControlVersion,
   capEdgeWouldStop,
   planCalls,
@@ -71,12 +71,20 @@ describe("replaySequence", () => {
     };
     return { backend, log };
   }
-  const base = { runId: 1, refs, methods, settings, buildHash: "h", server: "bc2" };
+  const base = {
+    runId: 1,
+    refs,
+    methods,
+    settings,
+    od: new Set<string>(),
+    buildHash: "h",
+    server: "bc2",
+  };
 
   test("plans, replays unmutated call by call, records, then reuses from memory and from the store", async () => {
     const store = new ResultsStore(":memory:");
     const { backend, log } = fakeBackend();
-    const cache = new Map<string, ReplayVerdict>();
+    const cache = new Map<string, ReplayRound>();
     const first = await replaySequence({ ...base, backend, store, cache });
     expect(first.reused).toBe(false);
     expect(log).toEqual(["activate null", "call A,B ceiling 900000", "call C ceiling 900000"]);
@@ -102,7 +110,7 @@ describe("replaySequence", () => {
     expect(log).toEqual(["activate null", "call A,B ceiling 900000"]);
     expect("none" in r.verdict ? r.verdict.none : "").toContain("answered 1 of 2");
     const stored = await replaySequence({ ...base, backend, store, cache: new Map() });
-    expect(stored).toEqual({ key: r.key, verdict: r.verdict, reused: "store" });
+    expect(stored).toEqual({ ...r, reused: "store" });
   });
 
   test("a failing test also ends the replay (review N3): no later call is sent", async () => {
@@ -151,14 +159,14 @@ describe("replaySequence", () => {
     store.close();
     const db = new Database(path);
     db.query("UPDATE bc_warm_replays SET outcome = ? WHERE replay_key = ?").run(
-      JSON.stringify({ evidence: { "1.A": { "codeunit:5": ["7"] } } }),
+      JSON.stringify({ verdict: { evidence: { "1.A": { "codeunit:5": ["7"] } } }, calls: [] }),
       r.key,
     );
     db.close();
     const reopened = new ResultsStore(path);
     await expect(
       replaySequence({ ...base, backend, store: reopened, cache: new Map() }),
-    ).rejects.toThrow("neither evidence nor none");
+    ).rejects.toThrow("malformed (evidence of 1.A)");
     reopened.close();
     rmSync(path, { force: true });
   });
@@ -181,45 +189,50 @@ const S: PlanSettings = {
   stopGraceMs: 30_000,
 };
 const m = (key: string, baselineMs: number, budgetMs = 180_000) => ({ key, baselineMs, budgetMs });
+const NO_OD: ReadonlySet<string> = new Set();
 
 describe("planCalls", () => {
   test("joins while the planned elapsed time, the method included, stays at or below P", () => {
-    const calls = planCalls([m("a", 200_000), m("b", 200_000), m("c", 1)], S);
+    const calls = planCalls([m("a", 200_000), m("b", 200_000), m("c", 1)], S, NO_OD);
     expect(calls).toEqual([[0, 1], [2]]);
   });
 
   test("exactly P joins; one ms over splits", () => {
-    expect(planCalls([m("a", 300_000), m("b", 100_000)], S)).toEqual([[0, 1]]);
-    expect(planCalls([m("a", 300_000), m("b", 100_001)], S)).toEqual([[0], [1]]);
+    expect(planCalls([m("a", 300_000), m("b", 100_000)], S, NO_OD)).toEqual([[0, 1]]);
+    expect(planCalls([m("a", 300_000), m("b", 100_001)], S, NO_OD)).toEqual([[0], [1]]);
   });
 
   test("a method longer than P goes alone, and the next starts a new call", () => {
-    expect(planCalls([m("a", 10), m("b", 500_000), m("c", 10)], S)).toEqual([[0], [1], [2]]);
+    expect(planCalls([m("a", 10), m("b", 500_000), m("c", 10)], S, NO_OD)).toEqual([[0], [1], [2]]);
   });
 
   test("overhead scales the plan", () => {
-    const calls = planCalls([m("a", 150_000), m("b", 150_000)], {
-      ...S,
-      overheadFactor: 1.2,
-      perMethodOverheadMs: 25_000,
-    });
+    const calls = planCalls(
+      [m("a", 150_000), m("b", 150_000)],
+      { ...S, overheadFactor: 1.2, perMethodOverheadMs: 25_000 },
+      NO_OD,
+    );
     expect(calls).toEqual([[0], [1]]); // 2 x (180 + 25) s = 410 s > 400 s
   });
 
   test("a method RunMany would not start (budget + grace over the ceiling) starts a new call", () => {
     const tight = { ...S, plannedCapMs: 900_000 };
-    expect(planCalls([m("a", 700_000), m("b", 1, 180_000)], tight)).toEqual([[0], [1]]);
-    expect(planCalls([m("a", 600_000), m("b", 1, 180_000)], tight)).toEqual([[0, 1]]);
+    expect(planCalls([m("a", 700_000), m("b", 1, 180_000)], tight, NO_OD)).toEqual([[0], [1]]);
+    expect(planCalls([m("a", 600_000), m("b", 1, 180_000)], tight, NO_OD)).toEqual([[0, 1]]);
   });
 
   test("PR-606: a method no call can start goes alone; the next method starts a new call", () => {
     const tight = { ...S, plannedCapMs: 900_000 };
     // b's budget + grace (880 + 30 s) is over the 900 s ceiling; c is tiny and would otherwise join b.
-    expect(planCalls([m("a", 1), m("b", 1, 880_000), m("c", 1)], tight)).toEqual([[0], [1], [2]]);
+    expect(planCalls([m("a", 1), m("b", 1, 880_000), m("c", 1)], tight, NO_OD)).toEqual([
+      [0],
+      [1],
+      [2],
+    ]);
   });
 
   test("a key twice is refused; bad or NaN settings are refused (review N2)", () => {
-    expect(() => planCalls([m("a", 1), m("a", 1)], S)).toThrow("appears twice");
+    expect(() => planCalls([m("a", 1), m("a", 1)], S, NO_OD)).toThrow("appears twice");
     for (const over of [
       { overheadFactor: 0.5 },
       { overheadFactor: Number.NaN },
@@ -227,7 +240,7 @@ describe("planCalls", () => {
       { plannedCapMs: 1_000_000 },
       { stopGraceMs: -1 },
     ])
-      expect(() => planCalls([m("a", 1)], { ...S, ...over })).toThrow("bad settings");
+      expect(() => planCalls([m("a", 1)], { ...S, ...over }, NO_OD)).toThrow("bad settings");
   });
 });
 

@@ -70,10 +70,13 @@ export interface PlanSettings {
  * Greedy, deterministic boundaries: a method joins the current call while the call's planned elapsed time, the method
  * included, stays at or below P AND RunMany would start it (its budget plus the grace fits the ceiling from the
  * call's planned elapsed time). A method that fits no call with others goes alone. Returns the calls as index lists.
+ * PR-646 (P2): a method whose key is in `od` (it did not pass in an unmutated replay of this batch) also goes alone, and
+ * the methods after it are packed from a fresh call; with no method of S in `od` the output is today's, call for call.
  */
 export function planCalls(
   methods: readonly PlannedMethod[],
   s: PlanSettings,
+  od: ReadonlySet<string>,
 ): readonly (readonly number[])[] {
   // Written as positive tests so a NaN fails each one.
   const good =
@@ -94,9 +97,10 @@ export function planCalls(
   let current: number[] = [];
   let elapsed = 0;
   for (const [i, m] of methods.entries()) {
+    const alone = od.has(m.key);
     const startsHere =
       current.length === 0 || elapsed + m.budgetMs + s.stopGraceMs <= s.requestCeilingMs;
-    if (current.length > 0 && (elapsed + planned(m) > s.plannedCapMs || !startsHere)) {
+    if (current.length > 0 && (alone || elapsed + planned(m) > s.plannedCapMs || !startsHere)) {
       calls.push(current);
       current = [];
       elapsed = 0;
@@ -105,7 +109,7 @@ export function planCalls(
     elapsed += planned(m);
     // PR-606 (review MINOR): a method no call can start (budget + grace over the ceiling) goes ALONE (spec §3.1), as the
     // walker sends it; without this a short next method would join it, a layout the walker never sends.
-    if (m.budgetMs + s.stopGraceMs > s.requestCeilingMs) {
+    if (alone || m.budgetMs + s.stopGraceMs > s.requestCeilingMs) {
       calls.push(current);
       current = [];
       elapsed = 0;
@@ -133,7 +137,8 @@ export function capEdgeWouldStop(
  * The rules that turn a replay into evidence (`replayEvidence`, `BcDevMcpBackend.replayLineEvidence`). Part of every
  * key: bump it whenever those rules change, so no row recorded under older rules is reused (review M1).
  */
-export const REPLAY_EVIDENCE_FORMAT = 2; // 2: PR-606, an unfittable method ends its planned call
+// 2: PR-606, an unfittable method ends its planned call. 3: PR-646, isolation of `od`, the forced keep, stored answers.
+export const REPLAY_EVIDENCE_FORMAT = 3;
 
 /**
  * The replay key (spec §3, S3): line numbers are only valid in their own build's frame, and a date-dependent branch
@@ -332,29 +337,115 @@ export interface ReplayStore {
   findWarmReplay(key: string): string | undefined;
 }
 
-function serializeVerdict(v: ReplayVerdict): string {
-  return JSON.stringify(
-    "none" in v ? { none: v.none } : { evidence: Object.fromEntries(v.evidence) },
-  );
+/**
+ * PR-646 (spec §2, §4): one replay round as cached and stored: its verdict AND every call it answered, with each test's
+ * outcome, session and lines, so a cache hit can name its non-pass tests and a later scoring is exact.
+ */
+export interface ReplayRound {
+  readonly verdict: ReplayVerdict;
+  readonly answers: readonly ReplayCallAnswer[];
+}
+
+/**
+ * The tests that did not pass in the call that ended a round (`replaySequence` stops at the first such call). Empty
+ * when it ended for any other reason: a call that was not a verdict set, or a cap; or when any call of the round did
+ * not start in a fresh session or had an answer recovered by readback (spec §2 step 4: only a non-pass TEST, in an
+ * otherwise sound round, extends `od`; review r2 finding 3).
+ */
+export function nonPassOf(answers: readonly ReplayCallAnswer[]): readonly string[] {
+  const last = answers.at(-1);
+  if (last === undefined || last.kind !== "verdicts" || last.endedBy === "cap") return [];
+  if (
+    answers.some(
+      (a) => a.testRunsBefore !== 0 || (a.tests ?? []).some((t) => t.replyRecovered === true),
+    )
+  )
+    return [];
+  return (last.tests ?? []).filter((t) => t.outcome !== "pass").map((t) => t.key);
+}
+
+/** The stored outcome (format 3): `{ verdict, calls: [{ n, kind, endedBy?, why?, testRunsBefore?, tests }] }`. */
+export function serializeRound(r: ReplayRound): string {
+  const v = r.verdict;
+  return JSON.stringify({
+    verdict: "none" in v ? { none: v.none } : { evidence: Object.fromEntries(v.evidence) },
+    calls: r.answers.map((a, i) => ({
+      n: i + 1,
+      kind: a.kind,
+      ...(a.endedBy !== undefined ? { endedBy: a.endedBy } : {}),
+      ...(a.why !== undefined ? { why: a.why } : {}),
+      ...(a.testRunsBefore !== undefined ? { testRunsBefore: a.testRunsBefore } : {}),
+      ...(a.tests !== undefined
+        ? {
+            tests: a.tests.map((t) => ({
+              key: t.key,
+              outcome: t.outcome,
+              ...(t.sessionId !== undefined ? { sessionId: t.sessionId } : {}),
+              ...(t.replyRecovered !== undefined ? { replyRecovered: t.replyRecovered } : {}),
+              ...(t.lineEvidence !== undefined ? { lines: t.lineEvidence } : {}),
+            })),
+          }
+        : {}),
+    })),
+  });
 }
 
 /** A stored outcome, checked to the line (review M5): a corrupt row throws, never reads as evidence. */
-function parseVerdict(text: string, key: string): ReplayVerdict {
-  const bad = () =>
-    new Error(`bc_warm_replays row for ${key} is neither evidence nor none: ${text.slice(0, 200)}`);
-  const o = JSON.parse(text) as { none?: unknown; evidence?: unknown };
-  if (typeof o.none === "string") return { none: o.none };
-  const ev = o.evidence;
-  if (typeof ev !== "object" || ev === null || Array.isArray(ev)) throw bad();
-  const evidence = new Map<string, LineEvidence>();
-  for (const [test, perObject] of Object.entries(ev)) {
-    if (typeof perObject !== "object" || perObject === null || Array.isArray(perObject))
-      throw bad();
-    for (const lines of Object.values(perObject))
-      if (!Array.isArray(lines) || !lines.every((n) => Number.isInteger(n) && n > 0)) throw bad();
-    evidence.set(test, perObject as LineEvidence);
+export function parseRound(text: string, key: string): ReplayRound {
+  const bad = (what: string) =>
+    new Error(`bc_warm_replays row for ${key} is malformed (${what}): ${text.slice(0, 200)}`);
+  const isObj = (x: unknown): x is Record<string, unknown> =>
+    typeof x === "object" && x !== null && !Array.isArray(x);
+  const lines = (x: unknown, what: string): LineEvidence => {
+    if (!isObj(x)) throw bad(what);
+    for (const l of Object.values(x))
+      if (!Array.isArray(l) || !l.every((n) => Number.isInteger(n) && n > 0)) throw bad(what);
+    return x as LineEvidence;
+  };
+  const o: unknown = JSON.parse(text);
+  if (!isObj(o) || !isObj(o.verdict) || !Array.isArray(o.calls)) throw bad("not a format-3 round");
+  const v = o.verdict;
+  let verdict: ReplayVerdict;
+  if (typeof v.none === "string") verdict = { none: v.none };
+  else {
+    if (!isObj(v.evidence)) throw bad("neither evidence nor none");
+    const evidence = new Map<string, LineEvidence>();
+    for (const [test, perObject] of Object.entries(v.evidence))
+      evidence.set(test, lines(perObject, `evidence of ${test}`));
+    verdict = { evidence };
   }
-  return { evidence };
+  const ENDS = ["complete", "failure", "cap"];
+  const answers = o.calls.map((c: unknown, i: number): ReplayCallAnswer => {
+    const at = `call ${i + 1}`;
+    if (!isObj(c) || c.n !== i + 1 || (c.kind !== "verdicts" && c.kind !== "call")) throw bad(at);
+    if (c.endedBy !== undefined && !ENDS.includes(c.endedBy as string)) throw bad(`${at} endedBy`);
+    if (c.why !== undefined && typeof c.why !== "string") throw bad(`${at} why`);
+    if (c.testRunsBefore !== undefined && !Number.isInteger(c.testRunsBefore))
+      throw bad(`${at} testRunsBefore`);
+    if (c.tests !== undefined && !Array.isArray(c.tests)) throw bad(`${at} tests`);
+    const tests = (c.tests as unknown[] | undefined)?.map((t) => {
+      if (!isObj(t) || typeof t.key !== "string" || typeof t.outcome !== "string")
+        throw bad(`${at} test`);
+      if (t.sessionId !== undefined && !Number.isInteger(t.sessionId)) throw bad(`${at} sessionId`);
+      if (t.replyRecovered !== undefined && t.replyRecovered !== true)
+        throw bad(`${at} replyRecovered`);
+      return {
+        key: t.key,
+        outcome: t.outcome,
+        ...(t.sessionId !== undefined ? { sessionId: t.sessionId as number } : {}),
+        ...(t.replyRecovered !== undefined ? { replyRecovered: true } : {}),
+        ...(t.lines !== undefined ? { lineEvidence: lines(t.lines, `${at} ${t.key}`) } : {}),
+      };
+    });
+    return {
+      kind: c.kind,
+      ...(c.endedBy !== undefined ? { endedBy: c.endedBy as "complete" | "failure" | "cap" } : {}),
+      ...(c.why !== undefined ? { why: c.why as string } : {}),
+      ...(c.testRunsBefore !== undefined ? { testRunsBefore: c.testRunsBefore as number } : {}),
+      ...(tests !== undefined ? { tests } : {}),
+    };
+  });
+  return { verdict, answers };
 }
 
 /**
@@ -365,19 +456,24 @@ function parseVerdict(text: string, key: string): ReplayVerdict {
 export async function replaySequence(a: {
   readonly backend: ReplayBackend;
   readonly store: ReplayStore;
-  readonly cache: Map<string, ReplayVerdict>;
+  readonly cache: Map<string, ReplayRound>;
   readonly runId: number;
   readonly refs: readonly TestMethodRef[];
   /** Aligned with `refs`. */
   readonly methods: readonly PlannedMethod[];
   readonly settings: PlanSettings;
+  /** PR-646: the tests planned alone (`planCalls`); the caller's snapshot, never grown here. */
+  readonly od: ReadonlySet<string>;
   /** The deployed artifact's hash (the instrumented build's frame). */
   readonly buildHash: string;
   /** The bc server's NAME (bc1-bc3 share one host). */
   readonly server: string;
 }): Promise<{
   readonly key: string;
+  readonly calls: readonly (readonly number[])[];
   readonly verdict: ReplayVerdict;
+  /** The tests that did not pass in the call that ended this round (`nonPassOf`). */
+  readonly nonPass: readonly string[];
   readonly reused: "memory" | "store" | false;
 }> {
   if (a.refs.length !== a.methods.length)
@@ -396,7 +492,7 @@ export async function replaySequence(a: {
     );
   const controlVersion = await a.backend.controlVersion();
   const tests = a.methods.map((m) => m.key);
-  const calls = planCalls(a.methods, a.settings);
+  const calls = planCalls(a.methods, a.settings, a.od);
   const key = replayKey({
     tests,
     calls,
@@ -405,13 +501,20 @@ export async function replaySequence(a: {
     server: a.server,
     workDate,
   });
+  const out = (r: ReplayRound, reused: "memory" | "store" | false) => ({
+    key,
+    calls,
+    verdict: r.verdict,
+    nonPass: nonPassOf(r.answers),
+    reused,
+  });
   const inMemory = a.cache.get(key);
-  if (inMemory !== undefined) return { key, verdict: inMemory, reused: "memory" };
+  if (inMemory !== undefined) return out(inMemory, "memory");
   const stored = a.store.findWarmReplay(key);
   if (stored !== undefined) {
-    const verdict = parseVerdict(stored, key);
-    a.cache.set(key, verdict);
-    return { key, verdict, reused: "store" };
+    const round = parseRound(stored, key);
+    a.cache.set(key, round);
+    return out(round, "store");
   }
   await a.backend.activate(null);
   const answers: ReplayCallAnswer[] = [];
@@ -437,15 +540,61 @@ export async function replaySequence(a: {
     )
       break;
   }
-  const verdict = replayEvidence(tests, calls, answers);
+  const round: ReplayRound = { verdict: replayEvidence(tests, calls, answers), answers };
   a.store.recordWarmReplay({
     key,
     runId: a.runId,
     buildHash: a.buildHash,
     controlVersion,
     server: a.server,
-    outcome: serializeVerdict(verdict),
+    outcome: serializeRound(round),
   });
-  a.cache.set(key, verdict);
-  return { key, verdict, reused: false };
+  a.cache.set(key, round);
+  return out(round, false);
+}
+
+/** PR-646 (spec §2 step 3): the most re-plans one mutant's replay may need; one more gives no evidence. */
+export const MAX_REPLANS = 3;
+
+/**
+ * PR-646 (spec §2): the replay loop. Each round replays S planned with a snapshot of the batch's `od`. A round that
+ * ended at a call whose non-pass tests are ALL outside `od` adds them to the batch's `od` (the only writer of the set:
+ * no flag, config or file reaches it) and re-plans; one that names a test already in `od` (it ran alone in a fresh
+ * session and still did not pass) gives no evidence, as does a fourth re-plan. Returns the final round's layout and
+ * the `od` it was planned with, which the mutant's walk must be planned with too.
+ */
+export async function replayIsolating(
+  a: Omit<Parameters<typeof replaySequence>[0], "od"> & { readonly od: Set<string> },
+): Promise<{
+  readonly key: string;
+  readonly keys: readonly string[];
+  readonly verdict: ReplayVerdict;
+  readonly replans: number;
+  /** The tests this mutant's replay added to the batch's `od`. */
+  readonly odAdded: readonly string[];
+  /** The snapshot the final round was planned with. */
+  readonly od: ReadonlySet<string>;
+}> {
+  const keys: string[] = [];
+  const odAdded: string[] = [];
+  for (let replans = 0; ; replans++) {
+    const od = new Set(a.od);
+    const r = await replaySequence({ ...a, od });
+    keys.push(r.key);
+    const out = (verdict: ReplayVerdict) => ({ key: r.key, keys, verdict, replans, odAdded, od });
+    if (!("none" in r.verdict) || r.nonPass.length === 0) return out(r.verdict);
+    const isolated = r.nonPass.filter((t) => od.has(t));
+    if (isolated.length > 0)
+      return out({
+        none: `${isolated.join(", ")} ran alone in a fresh session and still did not pass (PR-646): ${r.verdict.none}`,
+      });
+    if (replans === MAX_REPLANS)
+      return out({
+        none: `a re-plan past ${MAX_REPLANS} was needed (PR-646): ${r.verdict.none}`,
+      });
+    for (const t of r.nonPass) {
+      a.od.add(t);
+      odAdded.push(t);
+    }
+  }
 }
