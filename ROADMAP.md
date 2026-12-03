@@ -30,7 +30,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 Priority is deliberately not a column: the `order` field sets the ordering inside each section, and
 that ordering is the priority.
 
-**99 of 1289 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
+**99 of 1290 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
 
 ---
 
@@ -1333,6 +1333,7 @@ that ordering is the priority.
 - **R1323** · DO v3 kills whose killing test ran after a test v3 did not run to its end (PR-636): 9.4% of c8's kills (626 of 6,655); over R1282's BC join, 0 is a confirmed false kill (163 kills: 152 BC kills, 11 whose killer BC's headless session cannot run); no frozen gate figure or committed report rests on an unchecked one · [R1323.md](docs/roadmap/R1323.md) · open — measured 2026-12-03 (PR-636, offline); trigger: R1322's design…
 - **R1324** · The next generated family, picked by data (PR-637): a parse census of DO's built-in calls against the families' own calls; the top uncovered group, record-views (views, positions, marks, GetRangeMin of Record and RecordRef), is 43 of 43 equal on BC 28.4 and al-runner current · [R1324.md](docs/roadmap/R1324.md) · done (d0c4b72c9)
 - **R1325** · PR-638: isolated storage (28 cells), ArrayLen (17) and XPath from an XmlNode (15 appended to xml-dom) on BC 28.4 and al-runner current: one silent difference (`..` from an attribute, #10153), one refusal kind (a non-constant ArrayLen dimension, #10152); BC rolls an isolated storage write back like a table row, and so does current · [R1325.md](docs/roadmap/R1325.md) · done (7aa995085)
+- **R1326** · #8002 on DO after upstream's 12-02 fixes (PR-639): main 8ffcb7556 still refuses 419 of 432 tests, the same as `current`, so a pin move gains DO nothing on #8002; the lever is two shapes, a Next followed by a Commit (427 lost kills) and a Next in a second or later test (287, incl. upstream's own C1 cell, #10157) · [R1326.md](docs/roadmap/R1326.md) · done (PR-639)
 - **R1327** · Drop al-runner-v3's per-group echo entries (4-12% of DO's mutants phase) once al-runner ships a per-entry resourcesHash: first a gate-only sidecar-channel fact, then the build behind three conditions, then a DO proof · [R1327.md](docs/roadmap/R1327.md) · open — held: starts when alrunner answers kraken q-20261203T071959-c51632a1 (the field upstream)
 
 ---
