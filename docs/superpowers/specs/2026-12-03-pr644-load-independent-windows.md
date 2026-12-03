@@ -64,11 +64,15 @@ Six arms of one scope (410 covered mutants, one build, one config), green baseli
   today's 600 s cap is applied to, so DO keeps about today's count: C = 600,000 ms / (estimate ms per test method).
 - **Measured, estimate ms per test method:** c8's baselines 35.5 ms (run 4: 61,056 s over 1,722,157 test methods,
   16,695 covered mutants) to 75 ms (run 1: 28,842 s over 384,463); PR-592's arms 8.8 ms (B6) to 32.6 ms (A1r).
-- **Chosen: C = 12,000 test methods a lane** (600 s at 50 ms a test method, inside c8's 35.5-75 ms). On c8's whole
-  set that is 1,722,157 / (12,000 x lanes) windows; on PR-592's scope at 4 lanes, about 228,885 / 48,000, so 5 or 6
-  (the exact count is computed by the new cutter on the arm stores and written here before the build). Over 3, so the
-  look-ahead bound can bind without the test knob.
-- The knob's range: 1,000 to 100,000 test methods a lane.
+- **Chosen: C = 12,000 test methods a lane** (600 s at 50 ms a test method, inside c8's 35.5-75 ms).
+- **Predicted counts** (`/coord/handoff/PR-644/cut.ts`: the new cut replayed on a store, whole-codeunit refs as v3
+  sends them, manifest order taken as mutant-code order):
+  - PR-592's scope, 4 lanes (cap 48,000): **5 windows, sizes 27, 27, 29, 184, 143**, identical on A1r and on B6 (the
+    arms whose estimates differ 3.7x). Over 3, so the look-ahead bound can bind without the test knob.
+  - c8's whole set as one call, 7 lanes (cap 84,000): 21 windows, against about 15 at today's cap (61,056 s of
+    estimate / 4,200 s). Real runs cut per call (batches, resumed segments), so these are upper-level figures.
+- **The knob's range: 1 to 100,000 test methods a lane** (changed from the first draft's 1,000 floor during the build:
+  a sandbox fixture has a few test methods a mutant, so the invariance leg (item 2) needs caps down to 1).
 
 ## 5. Pre-commitment (completed with section 4's figures before the build)
 
