@@ -21,6 +21,8 @@ import { V3_CAPABILITY_FACTS } from "../packages/runner/src/al-runner-v3-contrac
 import { checkGated, parseGated } from "../packages/runner/src/al-runner-v3-pin";
 import {
   type GatedBuildEntry,
+  PRIVATE_PIN_DELTAS,
+  type PrivatePinDelta,
   type V3BuildPin,
   V3_BUILD_PINS,
   handV3Pin,
@@ -3121,6 +3123,75 @@ describe("PR-236: privatePinRefusal", () => {
   });
 });
 
+// PR-635 amendment 5: the real table entry (main-10dd50ecb against main-ef9f6a222), and each condition failing alone.
+describe("PR-635 amendment 5: privatePinRefusal with a pre-committed pin delta", () => {
+  const ID = "main-10dd50ecb";
+  const pin = handV3Pin(ID);
+  const root = handV3Pin("main-ef9f6a222");
+  const entry = PRIVATE_PIN_DELTAS[ID];
+  if (pin === undefined || root === undefined || entry === undefined)
+    throw new Error("pin, root or delta missing");
+  const PINNED =
+    "C: pinned: refusal-cascade = gone (https://github.com/aldevtools/BusinessCentral.AL.Runner/issues/10150)";
+  const refusal = (
+    p: V3BuildPin = pin,
+    d: Partial<{ entry: PrivatePinDelta; ancestor: boolean; receiptLines: string[] }> = {},
+  ) =>
+    privatePinRefusal(ID, p, root, pin.version, pin.binarySha256, {
+      entry,
+      ancestor: true,
+      receiptLines: ["C: pinned: sleep-is-noop = gone (as BC)", PINNED],
+      ...d,
+    });
+
+  test("the s4 receipt's shape: pre-committed, an ancestor, read as pinned, the root otherwise: accepted", () => {
+    expect(refusal()).toBeUndefined();
+  });
+  test("without the delta it is refused as before (the s4 infra-fail text)", () => {
+    expect(privatePinRefusal(ID, pin, root, pin.version, pin.binarySha256)).toBe(
+      `pin ${ID} carries no o1.partnerLoginRefusal`,
+    );
+  });
+  test("a pre-commitment that is not an ancestor of the run's commit: refused", () => {
+    expect(refusal(pin, { ancestor: false })).toMatch(/is not an ancestor of the run's commit/);
+  });
+  test("the listed fact not read as pinned by this receipt (absent, or a pin-mismatch line): refused", () => {
+    expect(refusal(pin, { receiptLines: [] })).toMatch(/refusal-cascade not read as pinned/);
+    expect(
+      refusal(pin, { receiptLines: ["C: pin-mismatch: refusal-cascade: pinned gone, read gone"] }),
+    ).toMatch(/not read as pinned/);
+  });
+  test("an extra reading the entry does not list (legT, or another leg C fact): refused", () => {
+    expect(refusal({ ...pin, legT: { ...pin.legT, total: pin.legT.total + 1 } })).toMatch(
+      /less its pre-committed leg C reading\(s\) refusal-cascade, differ from main-ef9f6a222's/,
+    );
+    const other = pin.legC["refusal-cascade"];
+    if (other === undefined) throw new Error("no refusal-cascade");
+    expect(refusal({ ...pin, legC: { ...pin.legC, "sleep-is-noop": other } })).toMatch(
+      /differ from/,
+    );
+  });
+  test("a delta against another root: refused", () => {
+    expect(refusal(pin, { entry: { ...entry, root: "main-ccd0f823d" } })).toMatch(
+      /delta is against main-ccd0f823d, not main-ef9f6a222/,
+    );
+  });
+  test("PR-236's partner-login pin is still accepted, delta or not", () => {
+    const ROOT = "alpha.12-d4bc8d3a5";
+    const V = "al-runner 3.0.0-alpha.3 (c893e3633)";
+    const S = sha("alpha3");
+    const c = pr236CandidatePin(ROOT, V, S);
+    expect(privatePinRefusal(c.id, c, pr236RootPin(ROOT), V, S)).toBeUndefined();
+    expect(
+      privatePinRefusal(c.id, c, pr236RootPin(ROOT), V, S, {
+        entry,
+        ancestor: false,
+        receiptLines: [],
+      }),
+    ).toBeUndefined();
+  });
+});
+
 // R859: `--refresh-rows`, with fakes. A row is replaced only on its own gate's pass.
 linuxOnly("R859: refreshRows", () => {
   const PIN = "edge-d72d3197d";
@@ -3764,6 +3835,8 @@ linuxOnly("PR-226: privateGateOnce", () => {
       candidateAs?: "file" | "folder";
       /** PR-236: the deps' `handPin` seam (absent: the real pin table). */
       handPin?: (id: string) => V3BuildPin | undefined;
+      /** PR-635 amendment 5: the deps' `privatePinDeltas` seam (absent: the real table). */
+      privatePinDeltas?: Readonly<Record<string, PrivatePinDelta>>;
     } = {},
   ) {
     await setup();
@@ -3788,6 +3861,7 @@ linuxOnly("PR-226: privateGateOnce", () => {
     const deps: UpdateDeps = {
       ...f.deps,
       ...(opt.handPin !== undefined ? { handPin: opt.handPin } : {}),
+      ...(opt.privatePinDeltas !== undefined ? { privatePinDeltas: opt.privatePinDeltas } : {}),
       root: priv,
       gateWorktree: join(priv, "gate-worktree"),
       listReleases: async () => {
@@ -3968,6 +4042,57 @@ linuxOnly("PR-226: privateGateOnce", () => {
     // The shared pin table was never changed.
     expect(V3_BUILD_PINS.some((p) => p.id === candPin.id)).toBe(false);
   });
+
+  // PR-635 amendment 5, end to end: a candidate pin with one pre-committed leg C reading, and the receipt line it needs.
+  for (const [what, lines, ancestor, want] of [
+    ["read as pinned, pre-committed", ["C: pinned: sleep-is-noop = gone (as BC)"], true, "pass"],
+    ["not read as pinned", [], true, "infra-fail"],
+    [
+      "read as pinned, NOT an ancestor",
+      ["C: pinned: sleep-is-noop = gone (as BC)"],
+      false,
+      "infra-fail",
+    ],
+  ] as const) {
+    test(`PR-635: a private pass on a pin with a pre-committed leg C reading, ${what}: ${want}`, async () => {
+      const root12 = pr236RootPin(ROOT_PIN);
+      const { o1: _o1, ...rest } = pr236CandidatePin(
+        ROOT_PIN,
+        "al-runner 3.0.0-alpha.3 (c893e3633)",
+        sha("alpha3"),
+      );
+      const moved = root12.legC["refusal-cascade"];
+      if (moved === undefined) throw new Error("no refusal-cascade on the root");
+      const candPin: V3BuildPin = {
+        ...rest,
+        ...(root12.o1 !== undefined ? { o1: root12.o1 } : {}),
+        legC: { ...root12.legC, "sleep-is-noop": moved },
+      };
+      const w = await world(
+        {
+          pinApplied: candPin.id,
+          pinDigest: v3ReadingsDigest(candPin),
+          lines: [...lines],
+          ancestor: (a, b) => (a === "abc" ? ancestor : b === "origin/master"),
+        },
+        {
+          pinned: true,
+          handPin: pinLookup(candPin),
+          privatePinDeltas: {
+            [candPin.id]: { root: ROOT_PIN, legC: ["sleep-is-noop"], preCommitment: "abc" },
+          },
+        },
+      );
+      const r = await w.run();
+      expect(r.outcome).toBe(want);
+      const log = w.seen.logs.join("\n");
+      if (want === "pass")
+        expect(log).toMatch(
+          /PR-635: the pass applied pr236-cand, .* plus its pre-committed leg C reading\(s\) sleep-is-noop/,
+        );
+      else expect(log).toMatch(/infra-fail: a pass that applied pin pr236-cand/);
+    });
+  }
 
   test("PR-236: a private pass whose candidate pin differs from the root in one other reading is infra-fail, names why, and writes no .gated", async () => {
     const root12 = pr236RootPin(ROOT_PIN);

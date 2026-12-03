@@ -860,6 +860,25 @@ export const V3_BUILD_PINS: readonly V3BuildPin[] = [
   },
 ];
 
+/**
+ * PR-635 amendment 5: a hand pin's pre-committed leg C readings that differ from its root pin. A private gate may pass
+ * on that pin only if `preCommitment` is an ancestor of the run's commit, the run's own receipt reads each fact as
+ * pinned, and the pin less these facts IS the root (`privatePinRefusal`). Outside the pins, so no digest moves.
+ */
+export interface PrivatePinDelta {
+  readonly root: string;
+  readonly legC: readonly string[];
+  readonly preCommitment: string;
+}
+export const PRIVATE_PIN_DELTAS: Readonly<Record<string, PrivatePinDelta>> = {
+  // amendment 4 (fe3be1c46) pre-committed refusal-cascade's reading on 10dd50ecb (4.2 added LethAL's own field)
+  "main-10dd50ecb": {
+    root: "main-ef9f6a222",
+    legC: ["refusal-cascade"],
+    preCommitment: "fe3be1c4626d40a03f1f56e4da27b0f354494b27",
+  },
+};
+
 /** The readings before PR-209 moved leg T's counts: master's own, byte for byte (digest e8ce7f40...). */
 const READINGS_PRE_PR209: Omit<V3BuildPin, "id" | "version" | "binarySha256"> = {
   ...READINGS_8078BCF49,
