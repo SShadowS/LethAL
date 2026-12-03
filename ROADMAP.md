@@ -30,7 +30,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 Priority is deliberately not a column: the `order` field sets the ordering inside each section, and
 that ordering is the priority.
 
-**100 of 1291 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
+**101 of 1292 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
 
 ---
 
@@ -1336,6 +1336,7 @@ that ordering is the priority.
 - **R1326** · #8002 on DO after upstream's 12-02 fixes (PR-639): main 8ffcb7556 still refuses 419 of 432 tests, the same as `current`, so a pin move gains DO nothing on #8002; the lever is two shapes, a Next followed by a Commit (427 lost kills) and a Next in a second or later test (287; on a COMPANY-specific sequence, which no measured cell covers, #10157) · [R1326.md](docs/roadmap/R1326.md) · done (PR-639)
 - **R1327** · Drop al-runner-v3's per-group echo entries (4-12% of DO's mutants phase) once al-runner ships a per-entry resourcesHash: first a gate-only sidecar-channel fact, then the build behind three conditions, then a DO proof · [R1327.md](docs/roadmap/R1327.md) · open — held: alrunner takes the field upstream (draft PR after #10150, answered 2026-12-03); starts when a…
 - **R1328** · On a bcdev fenced run, a test that passes at baseline and (by DOTests' probe) reaches a procedure is not in its mutants' coveringTests, so three survivors never ran against it: either fenced coverage lost the test's rows (an R175-class lost kill) or the test takes another branch in the fenced GuiAllowed=No session · [R1328.md](docs/roadmap/R1328.md) · open — not reproduced in LethAL (PR-643): on bc5 both master and ac413797d credit the preview test and find…
+- **R1329** · A v3 failure that follows an earlier test LethAL demoted from a fail (stale-buffer guard, K1(a)) still scores as a kill, though the earlier test may pass on BC and leave state the later one needs · [R1329.md](docs/roadmap/R1329.md) · open — filed 2026-12-03 (PR-635 spec review, F1); unmeasured on a real project; not a regression of any…
 
 ---
 
