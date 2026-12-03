@@ -430,8 +430,8 @@
   },
   {
     "key": "NotRun: out-of-scope: Company Triggers OnCompanyOpen(Completed) subscriber codeunit <x>.InitCompany before the first test: CurrentClientType in a session without a client (--no-client): what BC does there is not pinned (",
-    "state": "open",
-    "note": "PR-05: still refused on edge-a184cfc79 for 68 test(s) (PR-05 re-run) (was: R-983: not examined)",
+    "state": "fixed",
+    "note": "PR-647: 0 on current main-10dd50ecb (main only, not yet edge or release; R-975 sweep row 8 re-run, the same 82 tests): its 68 tests now refused as ledger key 'the login: which login events BC raises ...' (#8273); #8028 stays open for the TestPage cells (was: PR-05: still refused on edge-a184cfc79 for 68 test(s) (PR-05 re-run) (was: R-983: not examined))",
     "issue": "#8028",
     "repro": "scripts/upstream-repros/u8028-no-client"
   },
@@ -506,8 +506,8 @@
   },
   {
     "key": "NotRun: out-of-scope: CurrentClientType in a session without a client (--no-client): what BC does there is not pinned (probe wanted, docs/probes-needed.md <x>)",
-    "state": "open",
-    "note": "PR-05: still refused on edge-a184cfc79 for 35 test(s) (PR-05 re-run) (was: R-983's stores, a baseline refusal row (R-983 mined error mutants only))",
+    "state": "fixed",
+    "note": "PR-647: 0 on current main-10dd50ecb (main only, not yet edge or release; R-975 sweep row 7 re-run, the same 75 tests): its 35 tests now refused by other no-client keys, joined per test: 30 by the TestPage keys of #8028 ('TestPage.Trap' 13, OpenEdit 1, a page handler that takes a TestPage 16), 4 by 'Notification.Send without a SendNotificationHandler', 1 by a request page key (was: PR-05: still refused on edge-a184cfc79 for 35 test(s) (PR-05 re-run) (was: R-983's stores, a baseline refusal row (R-983 mined error mutants only)))",
     "issue": "#8028",
     "repro": "scripts/upstream-repros/u8028-no-client"
   },
@@ -1453,8 +1453,8 @@
   },
   {
     "key": "NotRun: out-of-scope: OnRegisterAssistedSetup raised to the login subscribers of the apps under test before the first test: CurrentClientType in a session without a client (--no-client): what BC does there is not pinned",
-    "state": "open",
-    "note": "PR-05: still refused on edge-a184cfc79 for 14 test(s) (PR-05 re-run) (was: R-983's stores, a baseline refusal row (R-983 mined error mutants only))",
+    "state": "fixed",
+    "note": "PR-647: 0 on current main-10dd50ecb (main only, not yet edge or release; R-975 sweep row 8 re-run): of its 14 tests, 12 now refused by the TestPage keys of #8028 (TestPage.Trap 9, OpenView 2, OpenEdit 1) and 2 pass (was: PR-05: still refused on edge-a184cfc79 for 14 test(s) (PR-05 re-run) (was: R-983's stores, a baseline refusal row (R-983 mined error mutants only))",
     "issue": "#8028",
     "repro": "scripts/upstream-repros/u8028-no-client"
   },
@@ -1486,14 +1486,14 @@
   {
     "key": "NotRun: out-of-scope: Page.Run with a record or a page name in a session without a client (--no-client): what BC does there is not pinned (probe wanted, docs/probes-needed.md <x>)",
     "state": "open",
-    "note": "PR-05: still refused on edge-a184cfc79 for 2 test(s) (PR-05 re-run); family issue (no-client session behaviour not pinned (page/request page)), this instance not named in it (was: R-983's stores, a baseline refusal row (R-983 mined error mutants only))",
+    "note": "PR-647: 0 on current main-10dd50ecb (row 7 re-run), but not shown fixed: its 2 tests are now refused earlier by #8028's TestPage keys (a page handler that takes a TestPage 1, TestPage.Trap 1). Was: PR-05: still refused on edge-a184cfc79 for 2 test(s) (PR-05 re-run); family issue (no-client session behaviour not pinned (page/request page)), this instance not named in it (was: R-983's stores, a baseline refusal row (R-983 mined error mutants only))",
     "issue": "#8028",
     "repro": "scripts/upstream-repros/u8028-no-client"
   },
   {
     "key": "NotRun: out-of-scope: Page.RunModal with a record or a page name in a session without a client (--no-client): what BC does there is not pinned (probe wanted, docs/probes-needed.md <x>)",
     "state": "open",
-    "note": "PR-05: still refused on edge-a184cfc79 for 1 test(s) (PR-05 re-run); family issue (no-client session behaviour not pinned (page/request page)), this instance not named in it (was: R-983's stores, a baseline refusal row (R-983 mined error mutants only))",
+    "note": "PR-647: 0 on current main-10dd50ecb (row 7 re-run), but not shown fixed: its 1 test is now refused earlier by #8028's TestPage key (a page handler that takes a TestPage). Was: PR-05: still refused on edge-a184cfc79 for 1 test(s) (PR-05 re-run); family issue (no-client session behaviour not pinned (page/request page)), this instance not named in it (was: R-983's stores, a baseline refusal row (R-983 mined error mutants only))",
     "issue": "#8028",
     "repro": "scripts/upstream-repros/u8028-no-client"
   },
@@ -2190,13 +2190,13 @@
     "key": "NotRun: out-of-scope: the ModalPageHandler GeneralJournalBatchesPageHandler, which takes a TestPage or TestRequestPage, in a session without a client (--no-client): BC fails a TestPage open there (al-runner issue N), and",
     "state": "open",
     "issue": "#8028",
-    "note": "PR-131: a TestPage handler under --no-client (PR-65's --no-client runs); al-runner's text cites #8028; 2080 error mutant(s) in non-DO/DC stores (PR-65/bd.new.sqlite=2080)"
+    "note": "PR-647: 26 on current main-10dd50ecb (R-975 sweep row 7 re-run), among them all 19 tests al-runner FAILED there on edge-a184cfc79 (15 with the client-callback Confirm text, 2 Assert.ExpectedError, 2 'UI handlers were not executed'): fewer cells measured, no wrong verdict (a refusal never scores). Was: PR-131: a TestPage handler under --no-client (PR-65's --no-client runs); al-runner's text cites #8028; 2080 error mutant(s) in non-DO/DC stores (PR-65/bd.new.sqlite=2080)"
   },
   {
     "key": "NotRun: out-of-scope: the login: which login events BC raises in a session without a client (--no-client) is not pinned, and this test codeunit can see what the login leaves",
     "state": "open",
     "issue": "#8273",
-    "note": "PR-135: reproduced on edge-4ebfe7913 (an OnAfterLogin subscriber, a test that reads its row; refused under --no-client only, an opt-in: V3_NO_CLIENT_DEFAULT is false). Was: PR-131, 1271 error mutant(s) (PR-65/vat.new.sqlite=1271)"
+    "note": "PR-647: 68 on current main-10dd50ecb (R-975 sweep row 8 re-run): the same 68 tests, joined per test, that ledger key 'Company Triggers OnCompanyOpen(Completed) ... CurrentClientType' (#8028, now fixed) refused on edge-a184cfc79; with that part fixed, this is what holds that project's baseline. Was: PR-135: reproduced on edge-4ebfe7913 (an OnAfterLogin subscriber, a test that reads its row; refused under --no-client only, an opt-in: V3_NO_CLIENT_DEFAULT is false). Was: PR-131, 1271 error mutant(s) (PR-65/vat.new.sqlite=1271)"
   },
   {
     "key": "NotRun: out-of-scope: a stale Audit File Export Line buffer from an Insert older than the last Commit but one, written after the new transaction touched the table",
