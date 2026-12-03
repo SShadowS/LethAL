@@ -248,3 +248,12 @@ codeunit.
   name stays in the name.
 - **`noteReusedBaseline` also accepts a verdict whose suffix is followed by the head note.** So a reused baseline notes
   the same refusals as a fresh one (R678).
+
+### 7.2 Amendment 4: the pin includes LethAL's own `ranAfterHead`
+
+Leg C prints the DECODED row, so on 10dd50ecb `refusal-cascade`'s reading now ends `,"ranAfterHead":"HttpGetPublic"}] exit 1`.
+That field is this amendment's own, not al-runner's.
+- The pin `main-10dd50ecb` takes the reading byte for byte (`/coord/handoff/PR-635/rc-measure-s3/rc.log`).
+- Measured at the branch, legs RC and C alone on 10dd50ecb (`/coord/handoff/PR-635/rc-measure-s3b/rc.log`):
+  - RC passes: 4 recovered, 4 still withheld, as pre-committed.
+  - C passes, with `pinned: refusal-cascade = gone`.
