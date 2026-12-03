@@ -3913,11 +3913,17 @@ export async function runV3ContractProbe(env: V3ProbeEnv): Promise<V3ContractRes
         "defect",
         !pubRefused || rowCount(pub, "LaterFails") === 0
           ? "unmeasurable"
-          : later?.notRun === true
-            ? "defect-present"
-            : later?.status === "fail" && later.message === "later"
+          : // PR-635 amendment 2: ADR-083 RAN it, so the defect is gone; the decoder made the raw fail a withheld kill.
+            later?.ranAfterRefused !== undefined
+            ? later.message ===
+              `${V3_REFUSAL_PREFIX} ${later.ranAfterRefused}; this failure is not trusted: later`
               ? "gone"
-              : "diverged",
+              : "diverged"
+            : later?.notRun === true
+              ? "defect-present"
+              : later?.status === "fail" && later.message === "later"
+                ? "gone"
+                : "diverged",
         "LaterFails (an Error after a refused HttpGetPublic) is notRun",
         rowsText(pub, "LaterFails"),
       ),

@@ -2682,6 +2682,20 @@ describe("R639 (pre-commitment r9): leg C's BC readings", () => {
     );
   });
 
+  test("PR-635 amendment 2: refusal-cascade reads gone on ADR-083's ran-after fail, keyed on the field", async () => {
+    const line = "ran after refused test HttpGetPublic (r); the missing state may cause this";
+    const ran = (failure: string) => ({
+      ...row(50654, "LaterFails", "fail", { message: `${failure}\n${line}` }),
+      ranAfterRefused: line,
+    });
+    expect(verdictOf(await at50654(1, [PUBLIC_REFUSED, ran("later")]), "refusal-cascade")).toBe(
+      "gone",
+    );
+    expect(verdictOf(await at50654(1, [PUBLIC_REFUSED, ran("later!")]), "refusal-cascade")).toBe(
+      "diverged",
+    );
+  });
+
   // R-917: rows keep al-runner's stackTrace since R925; a row fact's measured text must not carry it,
   // or every pinned text (status and message only) stops matching and leg C holds a build that did not move.
   test("a row fact's measured text leaves out the row's stackTrace", async () => {
