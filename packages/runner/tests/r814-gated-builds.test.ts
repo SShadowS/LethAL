@@ -139,9 +139,22 @@ describe("R814: the committed file", () => {
         return p === undefined || v3ReadingsDigest(p) !== e.readingsDigest;
       })
       .map((e) => e.id);
-  /** PR-255: the digest a live row must carry: its pin's own if it reads from main-ccd0f823d, else the new one. */
+  // PR-635 (amendments 4 and 5): main-10dd50ecb's own pin, the root's readings plus refusal-cascade's pre-committed
+  // reading. Its own digest, pinned here like PR-255's.
+  const MAIN_10DD_PIN = "main-10dd50ecb";
+  const MAIN_10DD_DIGEST = "45b525b5b6478b4c58cf7f0f52b99704afdb8a07f70b995c4ea8eab617162e9f";
+  test("PR-635: the main-10dd50ecb pin's digest is the pinned one", () => {
+    const p = handV3Pin(MAIN_10DD_PIN);
+    if (p === undefined) throw new Error("no main-10dd50ecb pin");
+    expect(v3ReadingsDigest(p)).toBe(MAIN_10DD_DIGEST);
+  });
+  /** PR-255: a live row's digest: its pin's own if it reads from main-ccd0f823d (PR-635: or main-10dd50ecb), else the new one. */
   const liveDigest = (e: GatedBuildEntry) =>
-    e.readingsFrom === MAIN_PIN ? MAIN_DIGEST : NEW_DIGEST;
+    e.readingsFrom === MAIN_PIN
+      ? MAIN_DIGEST
+      : e.readingsFrom === MAIN_10DD_PIN
+        ? MAIN_10DD_DIGEST
+        : NEW_DIGEST;
   test("PR-209 amendment 10: live rows sit at the new digest (PR-255: main-ccd0f823d's rows at its own), frozen rows at the old one", () => {
     const rows = gatedBuilds();
     const frozen = rows.filter((e) => handV3Pin(e.readingsFrom)?.frozen !== undefined);
@@ -165,6 +178,25 @@ describe("R814: the committed file", () => {
     expect(badRows([mainRow])).toEqual([]);
     expect(badRows([{ ...mainRow, readingsDigest: NEW_DIGEST }])).toEqual(["main-ccd0f823d"]);
     expect(badRows([{ ...base, readingsDigest: MAIN_DIGEST }])).toEqual([base.id]);
+  });
+  test("PR-635: only main-10dd50ecb's row may carry its digest; any other live row at that digest is refused", () => {
+    const rows = gatedBuilds();
+    const row = rows.find((e) => e.id === MAIN_10DD_PIN);
+    if (row === undefined) throw new Error("no main-10dd50ecb row");
+    expect(liveDigest(row)).toBe(MAIN_10DD_DIGEST);
+    expect(badRows([row])).toEqual([]);
+    expect(badRows([{ ...row, readingsDigest: NEW_DIGEST }])).toEqual([MAIN_10DD_PIN]);
+    // another, unlisted row (reading from the root) at main-10dd50ecb's digest: refused by both checks
+    const base = rows.find(
+      (e) =>
+        handV3Pin(e.readingsFrom)?.frozen === undefined &&
+        e.readingsFrom !== MAIN_10DD_PIN &&
+        e.readingsFrom !== MAIN_PIN,
+    );
+    if (base === undefined) throw new Error("need a root live row");
+    const other = { ...base, readingsDigest: MAIN_10DD_DIGEST };
+    expect(liveDigest(other)).toBe(NEW_DIGEST);
+    expect(badRows([other])).toEqual([base.id]);
   });
   test("PR-209 amendment 10: a frozen row with the new digest fails, and a live row with the old digest fails", () => {
     const rows = gatedBuilds();
