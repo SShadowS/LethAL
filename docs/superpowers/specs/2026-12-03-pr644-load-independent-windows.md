@@ -53,6 +53,10 @@ Six arms of one scope (410 covered mutants, one build, one config), green baseli
   also closes at today's 600 s of estimate (`WINDOW_TIME_CAP_MS`, kept for this). It moves with load, as today, but
   only on that path, and only to bound what a budget stop discards. Under the split (the budget read at every unit
   edge) and with no budget, windows are test methods only. The section's "No time backstop" holds everywhere else.
+  Also, by the same rule (delta review): every nested recheck (withheld-kill, shaped-survivor) runs with a finite
+  budget (`recheckBudgetSeconds`, default 3,600 s), so its non-split windows are time-capped too, whatever the main
+  run's flags; intended, since a recheck's budget stop also discards a window. No v3 gate leg sets a budget; the RC
+  and SR legs' rechecks have millisecond baselines, so they cut no extra window.
   Accepted, not covered: a SIGTERM/SIGINT with no budget (R955 spends an infinite budget) also discards the window
   in flight, which can now be larger at N = 1; it is a user abort and the run stays resumable (`--resume`).
   Red-checked: dropping the flag at the N = 1 site turns resume.test.ts's two R912 budget tests red; at the
