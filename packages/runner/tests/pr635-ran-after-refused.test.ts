@@ -2,7 +2,7 @@
 // (upstream ADR-083, #10150) is a withheld kill in both decoders, never a kill; counts and exit read it as a raw fail.
 import { describe, expect, test } from "bun:test";
 import { decodeV3Rows, v3RowVerdict } from "../src/al-runner-v3-backend";
-import { impliedExit } from "../src/al-runner-v3-contract";
+import { asLiveRow, impliedExit } from "../src/al-runner-v3-contract";
 import { decodeEntriesAnswer, encodeGroups, serveRow } from "../src/al-runner-v3-entries";
 import { withheldKillOf } from "../src/report";
 
@@ -96,5 +96,25 @@ describe("PR-635: ranAfterRefused", () => {
     });
     if ("why" in d) throw new Error(d.why);
     expect(d.rows.get(`M0001|${CU}`)?.[0]?.notRun).toBe(true);
+  });
+
+  test("leg C's serve-keep judge sees the row as a live daemon does (Opus review)", () => {
+    const name = `Codeunit${CU}.LaterFails`;
+    const live = asLiveRow({
+      name,
+      status: "fail",
+      message: `later\n${LINE}`,
+      ranAfterRefused: LINE,
+    });
+    expect(live).toMatchObject({ status: "error", notRun: true });
+    expect(live.message).toBe(`NotRun: out-of-scope: ${LINE}; this failure is not trusted: later`);
+    expect(asLiveRow({ name, status: "fail", message: "later" })).toEqual({
+      name,
+      status: "fail",
+      message: "later",
+    });
+    expect(
+      asLiveRow({ name, status: "error", message: "x", ranAfterRefused: LINE }).status,
+    ).toMatch(/^wrong-shape: /);
   });
 });

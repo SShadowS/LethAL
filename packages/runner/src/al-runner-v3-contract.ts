@@ -22,7 +22,7 @@
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { V3_TIMEOUT_MESSAGE, isV3RefusalText } from "./al-runner-rows";
+import { V3_TIMEOUT_MESSAGE, isV3RefusalText, ranAfterRefusedRow } from "./al-runner-rows";
 import {
   AlRunnerServer,
   AlRunnerServerRequestError,
@@ -1233,6 +1233,25 @@ const PLAIN_FAIL_TEXT: Readonly<Record<string, string>> = {
  * rule's, so a refused row with NO message is unkept too, and every row of the request is checked,
  * not only the judged ones (an unjudged refused row closes a real warm-up just the same).
  */
+/**
+ * PR-635 (Opus review): a serve line as a live run decodes it (`serveRow` applies the same `ranAfterRefusedRow`), so
+ * the keep judgement sees the withheld kill a live daemon sees. A wrong shape reads as a `wrong-shape` status: a move.
+ */
+export const asLiveRow = (t: ServerTestLine): ServerTestLine => {
+  const { ranAfterRefused, ...rest } = t;
+  const status = t.status;
+  if (status !== "pass" && status !== "fail" && status !== "error") return rest;
+  const after = ranAfterRefusedRow(status, t.message, t.notRun, ranAfterRefused);
+  if (after === undefined) return rest;
+  if (typeof after === "string") return { ...rest, status: `wrong-shape: ${after}` };
+  return {
+    ...rest,
+    status: after.status,
+    notRun: after.notRun,
+    ...(after.message !== undefined ? { message: after.message } : {}),
+  };
+};
+
 const unkeptRefusal = (r: ServerTestLine | undefined): boolean =>
   r !== undefined &&
   r.notRun === true &&
@@ -1319,7 +1338,7 @@ async function serveKeepReasons(env: V3ProbeEnv, app: string, root: string): Pro
     );
     rows = (
       await server.runTests({ sourcePaths: [app, tests], testIsolation: "test" }, SERVE_DEADLINE_MS)
-    ).tests;
+    ).tests.map(asLiveRow);
   } catch (err) {
     return fact("serve-keep-reasons", "warn", "unmeasurable", expected, String(err));
   } finally {
@@ -1421,11 +1440,12 @@ async function serveKeepReasons(env: V3ProbeEnv, app: string, root: string): Pro
       continue;
     }
     const names = new Set(app.cases.map((c) => c.name));
-    for (const t of res.tests)
+    const famRows = res.tests.map(asLiveRow);
+    for (const t of famRows)
       if (!names.has(t.name) && unkeptRefusal(t))
         unkept.push(`${app.family} (unjudged): UNKEPT ${t.name}: ${t.message ?? "(no message)"}`);
     for (const c of app.cases) {
-      const r = res.tests.find((t) => t.name === c.name);
+      const r = famRows.find((t) => t.name === c.name);
       if (unkeptRefusal(r)) {
         unkept.push(`${app.family} ${c.entry}: UNKEPT ${c.name}: ${r?.message ?? "(no message)"}`);
         continue;
