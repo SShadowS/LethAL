@@ -86,15 +86,35 @@ describe("R912 / PR-644: cutWindows by test methods", () => {
             : Array.from({ length: (i % 3) + 1 }, (_, j) => ref(1, `T${j}`)),
         ]),
       );
-      const base = { ...suite(1, 3, 40_000), ...suite(2, 5, 70_000), ...suite(3, 2, 250_000) };
+      // Times near the cap (1-3 s a test against a cap of 6), so that scaling them WOULD move a cut made by time
+      // (red-checked: with a time cut of 1 unit a second, the scaled cuts differ). Too-large times put every mutant
+      // alone at every scale and hid exactly that (the first draft of this test passed against the time cut).
+      const base = { ...suite(1, 3, 1_000), ...suite(2, 5, 1_500), ...suite(3, 2, 3_000) };
       const caps = { methods: 6, entries: Number.POSITIVE_INFINITY };
       const at = (f: number) =>
         ids(
           cutWindows(mutants, tests, model(scaled(base, f), whole ? () => true : undefined), caps),
         );
-      expect(at(1).length).toBeGreaterThan(1);
-      expect(at(0.5)).toEqual(at(1));
-      expect(at(3)).toEqual(at(1));
+      // By hand: whole-codeunit costs 3, 5, 2 test methods repeating; per test 1, 2, 3.
+      const expected = whole
+        ? [
+            ["M0"],
+            ["M1"],
+            ["M2", "M3"],
+            ["M4"],
+            ["M5", "M6"],
+            ["M7"],
+            ["M8", "M9"],
+            ["M10"],
+            ["M11"],
+          ]
+        : [
+            ["M0", "M1", "M2"],
+            ["M3", "M4", "M5"],
+            ["M6", "M7", "M8"],
+            ["M9", "M10", "M11"],
+          ];
+      for (const f of [0.5, 1, 3]) expect(at(f)).toEqual(expected);
     });
 
   test("a ref the baseline has no count for still costs 1 test method (never 0)", () => {
