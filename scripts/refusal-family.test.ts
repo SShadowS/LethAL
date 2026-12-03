@@ -7611,7 +7611,7 @@ describe("PR-607: the xml-dom family", () => {
       "Port.ImportPrefixedNamespace",
     ]);
     // PR-638: then the 15 NodeXPath cells, last, so the 127 keep their ids (and PR-608's BC rows stay joinable)
-    expect(f.cells.slice(127).every((c) => c.type === "NodeXPath")).toBe(true);
+    expect(f.cells.slice(127).map((c) => c.type)).toEqual(Array(15).fill("NodeXPath"));
     expect(f.testPermissions).toBe("Disabled");
   });
 
@@ -8201,6 +8201,8 @@ describe("PR-638: the isolated-storage family", () => {
         commit: false,
       });
     }
+    // Red (review): a Commit in the IS Setter would keep its row and key on the shared server
+    expect(/\bCommit\(/.test(f.support ?? "")).toBe(false);
   });
 
   // Red: add a Delete, Set or table write before Codeunit.Run (BC refuses the Run inside a write transaction).

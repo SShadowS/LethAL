@@ -20558,9 +20558,11 @@ codeunit ${51000 + 1 + RV_CELLS.length} "RV Helper"
 };
 
 // --- PR-638: IsolatedStorage (invented identifiers, `IS`) ---
-// al-runner keeps isolated storage outside the rollback (R890); what BC keeps is measured here. So no cell may leave a
-// key behind on a shared server: each one computes its answer into T, then deletes every key it can have written
-// (`H.Clean()`, in all four scopes) BEFORE the final Error. Uninstalling the app with its data removes the rest.
+// Whether BC rolls an isolated storage write back was unmeasured before this (R890 is the between-tests case), so no
+// cell may leave a key behind on a shared server: each one computes its answer into T, then deletes every key it can
+// have written (`H.Clean()`, in all four scopes) BEFORE the final Error. Uninstalling the app with its data removes the
+// rest. Exception: a cell whose body raises (Enc.Len215 on BC, Enc.Len216 on both) never reaches its trailing Clean;
+// it relies on the rollback, which the Txn cells measured on bc1 (BC rolls the write back), and on FinalClean.
 const IS_VARS = [
   'H: Codeunit "IS Helper";',
   'Row: Record "IS Row";',
