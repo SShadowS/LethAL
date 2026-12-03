@@ -201,3 +201,39 @@ fail "later").
   never kept from the daemon, because its head test is not in the request. The test re-runs one-shot.
 - Leg C `refusal-cascade` reads gone only when the line names `HttpGetPublic` as the refused head.
 - Leg C accepts `B_BindAgain` under `ran-after` only with R1019's exact "already bound" failure.
+
+## 7. Amendment 4: the withheld kill names its head test from LethAL's own rows; a hand pin for 10dd50ecb
+
+**What moved:** the private gate from master f825f44c6 on 10dd50ecb (receipt
+`/coord/handoff/PR-635/root-10dd-s3/private/`) held on C and failed on RC. Two reasons:
+- RC: `Sevens M0003 was withheld after no test` and `SevensB M0007 is error after no test`.
+- In s2, RC's warning-set failure came first and hid these lines.
+
+**Measured, RC alone on 10dd50ecb** (`/coord/handoff/PR-635/rc-measure/RC.report.json`):
+- Both verdicts are as pre-committed. M0003 is killed by A1_OneSeven, reproduced, with isolatedRecheck. M0007 is
+  error, with rule (e) naming B2_SeesTheMark.
+- Only `afterTest` is missing. M0007's note is a ran-after note: "ran after refused test B0_RefusedWithUnknownReach (…)".
+- `withheldKillOf` reads `afterTest` only from LethAL's older cascade notes.
+- The row carries no structured field naming the head. Its keys are codeunit, codeunitName, durationMs, message,
+  method, name, ranAfterRefused, stackTrace and status.
+
+**The fix (structure, never al-runner's text):** each decoder works on the rows of ONE entry (serve) or ONE request
+(one-shot), in al-runner's order. For a row it rewrote (`ranAfterRefused`), it looks at the EARLIER rows of the same
+codeunit.
+- The head is the one row al-runner itself refused: raw notRun error, no `ranAfterRefused`.
+- If there is no such row, more than one, or any earlier raw plain FAIL in that codeunit (al-runner may then name the
+  failed test), there is no head, and `afterTest` stays absent, as today.
+- `v3RowVerdict` appends LethAL's own note after the not-run suffix: ` [the refused test before it in this run: <head>]`.
+  `withheldKillOf` reads `afterTest` from that note when no older cascade prefix names one.
+- The failure text and every keep or verdict rule are unchanged: the note comes after the suffix, which ends the failure.
+
+**C:** a hand pin `main-10dd50ecb`, `al-runner 3.0.0-alpha.16+main.20261203 (10dd50ecb)`, sha256
+`65b990312dc2c0567c00183d62811d0141b2e0f92d4cb0296a345a79a04a8fc6`.
+- It is main-ef9f6a222's readings (the pin the candidate was judged on), with ONE change: `refusal-cascade`'s
+  measured pattern becomes the 10dd reading, the error notRun ran-after row of LaterFails with failure "later", exit 1.
+
+**Predicted, private gate on 10dd50ecb from a master that has this:**
+- C: `pinned: refusal-cascade = gone`, so not held for it.
+- C keeps the warn-level moves of amendment 2 item 4, al-runner's own.
+- RC: M0003 and M0007 read after A0 and after B0 (pass).
+- Every other leg as in s3 (25 pass). On `current`: nothing moves, because no row there carries `ranAfterRefused`.
