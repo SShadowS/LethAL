@@ -44,6 +44,7 @@ import {
   READ_TEST,
   RECORD_FILTERS,
   RECORD_OPS,
+  RECORD_VIEWS,
   REFUSAL_FAMILY_BC_VERSION,
   REPORT_ITEMS,
   SET_TEST,
@@ -3379,7 +3380,7 @@ describe("PR-524: the events-binding family", () => {
 
   // Red: insert the family before report-items, or drop it from FAMILIES.
   test("last of FAMILIES (place 35, BC-check number 36): its BC-check id", () => {
-    expect(Object.keys(FAMILIES).at(-14)).toBe("events-binding");
+    expect(Object.keys(FAMILIES).at(-15)).toBe("events-binding");
     expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(34);
     expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051036");
   });
@@ -3684,7 +3685,7 @@ describe("PR-524: the interfaces-collections family", () => {
 
   // Red: insert the family before events-binding, or drop it from FAMILIES.
   test("last of FAMILIES (place 36, BC-check number 37): its BC-check id", () => {
-    expect(Object.keys(FAMILIES).at(-13)).toBe("interfaces-collections");
+    expect(Object.keys(FAMILIES).at(-14)).toBe("interfaces-collections");
     expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(35);
     expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051037");
   });
@@ -3837,7 +3838,7 @@ describe("PR-526: the transactions family", () => {
 
   // Red: insert the family before interfaces-collections, or drop it from FAMILIES.
   test("last of FAMILIES (place 38, BC-check number 38): its BC-check id", () => {
-    expect(Object.keys(FAMILIES).at(-12)).toBe("transactions");
+    expect(Object.keys(FAMILIES).at(-13)).toBe("transactions");
     expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(36);
     expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051038");
   });
@@ -4415,7 +4416,7 @@ describe("PR-527: the record-ops family", () => {
 
   // Red: insert the family before transactions, or drop it from FAMILIES.
   test("place 38 of FAMILIES (BC-check number 39): its BC-check id", () => {
-    expect(Object.keys(FAMILIES).at(-11)).toBe("record-ops");
+    expect(Object.keys(FAMILIES).at(-12)).toBe("record-ops");
     expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(37);
     expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051039");
   });
@@ -4848,7 +4849,7 @@ describe("PR-529: the value-semantics family", () => {
 
   // Red: insert the family before record-ops, or drop it from FAMILIES.
   test("last of FAMILIES (place 39, BC-check number 40): its BC-check id", () => {
-    expect(Object.keys(FAMILIES).at(-10)).toBe("value-semantics");
+    expect(Object.keys(FAMILIES).at(-11)).toBe("value-semantics");
     expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(38);
     expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051040");
   });
@@ -5669,7 +5670,7 @@ describe("PR-530: the test-framework family", () => {
 
   // Red: insert the family before value-semantics, or drop it from FAMILIES.
   test("last of FAMILIES (place 40, BC-check number 41): its BC-check id", () => {
-    expect(Object.keys(FAMILIES).at(-9)).toBe("test-framework");
+    expect(Object.keys(FAMILIES).at(-10)).toBe("test-framework");
     expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(39);
     expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051041");
   });
@@ -6577,6 +6578,8 @@ describe("PR-531: pathCells", () => {
       "code-keys": [0, "4f53cda18c2b"],
       // PR-616: no path cell (the empty list's hash)
       "date-keys": [0, "4f53cda18c2b"],
+      // PR-637: one path cell, Company.own company (a ChangeCompany call)
+      "record-views": [1, "445c49a31c9e"],
     });
   });
 
@@ -7959,8 +7962,8 @@ describe("PR-616: the date-keys family", () => {
   };
 
   // Red: insert the family before code-keys, or drop it from FAMILIES.
-  test("last of FAMILIES (place 48, BC-check number 49): its BC-check id", () => {
-    expect(Object.keys(FAMILIES).at(-1)).toBe("date-keys");
+  test("place 48 of FAMILIES (BC-check number 49): its BC-check id", () => {
+    expect(Object.keys(FAMILIES).at(-2)).toBe("date-keys");
     expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(47);
     expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051049");
   });
@@ -8048,5 +8051,93 @@ describe("PR-616: the date-keys family", () => {
     expect(formats("Format(NormalDate(ClosingDate(DMY2Date(1, 2, 3))) = D)")).toEqual([
       "Format(NormalDate(ClosingDate(DMY2Date(1, 2, 3))) = D)",
     ]);
+  });
+});
+
+describe("PR-637: the record-views family", () => {
+  const f = RECORD_VIEWS;
+  const CELLS = 43;
+  const name = (c: Cell): string => `${c.type}.${c.method}`;
+  const al = (): string => emitApp(f)["src/Cells.al"] ?? "";
+  const lines = (c: Cell): string[] => [...(c.setup ?? []), c.call];
+
+  // Red: insert the family before date-keys, or drop it from FAMILIES.
+  test("last of FAMILIES (place 49, BC-check number 50): its BC-check id", () => {
+    expect(Object.keys(FAMILIES).at(-1)).toBe("record-views");
+    expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(48);
+    expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051050");
+  });
+
+  // Red: drop a cell, reuse a type/method pair, or move a support object off its id.
+  test("43 cells with distinct names in 8 groups, on codeunits 51001-51043; the table and the helper", () => {
+    expect(f.cells).toHaveLength(CELLS);
+    expect(new Set(f.cells.map(name)).size).toBe(CELLS);
+    const ids = [...al().matchAll(/^codeunit (\d+) /gm)].map((m) => Number(m[1]));
+    expect(ids).toEqual([
+      BASE_ID + 1 + CELLS,
+      ...Array.from({ length: CELLS }, (_, i) => BASE_ID + 1 + i),
+    ]);
+    expect(al()).toContain(`codeunit ${BASE_ID + 1 + CELLS} "RV Helper"`);
+    expect([...al().matchAll(/^table (\d+) /gm)].map((m) => m[1])).toEqual(["51000"]);
+    const groups: Record<string, number> = {};
+    for (const c of f.cells) groups[c.type] = (groups[c.type] ?? 0) + 1;
+    expect(groups).toEqual({
+      RRView: 7,
+      RecView: 8,
+      Range: 6,
+      Pos: 6,
+      RRNav: 10,
+      RecNav: 1,
+      Mark: 3,
+      Company: 2,
+    });
+  });
+
+  // Red: drop Row.DeleteAll() or H.Seed() from RV_SEED.
+  test("every cell starts from the same six rows", () => {
+    for (const c of f.cells)
+      expect({ c: name(c), head: lines(c).slice(0, 2) }).toEqual({
+        c: name(c),
+        head: ["Row.DeleteAll();", "H.Seed();"],
+      });
+  });
+
+  // Red: add a Commit, a write through ChangeCompany, or a permission read (the review's BLOCK 3).
+  test("no cell commits, writes in another company, or reads its own permissions", () => {
+    for (const c of f.cells) {
+      const s = lines(c).join("\n");
+      expect({ c: name(c), commit: /\bCommit\(/.test(s) }).toEqual({ c: name(c), commit: false });
+      expect({ c: name(c), perm: /(Read|Write)Permission/.test(s) }).toEqual({
+        c: name(c),
+        perm: false,
+      });
+      if (/ChangeCompany/.test(s))
+        expect({
+          c: name(c),
+          write: /\.(Insert|Modify|Delete|DeleteAll|ModifyAll)\(/.test(
+            s.split("ChangeCompany")[1] ?? "",
+          ),
+        }).toEqual({
+          c: name(c),
+          write: false,
+        });
+    }
+  });
+
+  // Red: re-seed the FindLast cells as before the review (a filter or key whose answer equals the unfiltered one).
+  test("the FindLast cells' filter and key change the answer (the review's BLOCKs 1-2)", () => {
+    const setup = (m: string): string => {
+      const c = f.cells.find((x) => name(x) === `RRNav.${m}`);
+      return c === undefined ? "(no cell)" : lines(c).join("\n");
+    };
+    expect(setup("FindLast filtered")).toContain("WHERE(Grp=CONST(A))");
+    expect(setup("FindLast key desc")).toContain(
+      "SORTING(Grp,N) ORDER(Descending) WHERE(Grp=CONST(B))",
+    );
+  });
+
+  // Red: drop bcMeasured, or name another task.
+  test("measured on BC by PR-637", () => {
+    expect(f.bcMeasured?.task).toBe("PR-637");
   });
 });

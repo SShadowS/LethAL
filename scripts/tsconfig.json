@@ -304,6 +304,8 @@
     "verify-equivalence.test.ts",
     "verify-equivalence.ts",
     "census-hang-capable.ts",
+    "census-builtin-use.ts",
+    "census-builtin-use.test.ts",
     "r668-batch-app-check.ts",
     "sample-declined-hang-capable.ts",
     "r900-probing-probe.ts"

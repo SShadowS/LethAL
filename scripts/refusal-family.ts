@@ -20118,6 +20118,332 @@ codeunit ${51000 + 1 + DK_CELLS.length} "DK Helper"
   bcMeasured: { ...BC1_LINUX, task: "PR-616" },
 };
 
+// --- PR-637: views, positions, marks and ranges of Record and RecordRef (invented identifiers, `RV`) ---
+const RV_VARS = [
+  'Row: Record "RV Row";',
+  'Row2: Record "RV Row";',
+  'H: Codeunit "RV Helper";',
+  "RR: RecordRef;",
+  "RR2: RecordRef;",
+  "G: Guid;",
+  "P: Text;",
+  "Ok: Boolean;",
+];
+/** Every cell starts from the same six rows (K, Grp, N): R1 A 4, R2 B 2, R3 A 6, R4 B 1, R5 A 5, R6 B 3. */
+const RV_SEED = ["Row.DeleteAll();", "H.Seed();"];
+const rv = (type: string, method: string, setup: string[], answer: string): Cell =>
+  dfc(type, method, "", RV_VARS, [...RV_SEED, ...setup], answer);
+const RV_OPEN = 'RR.Open(Database::"RV Row");';
+const RV_CELLS: Cell[] = [
+  // --- RecordRef views: the text GetView gives, and what SetView selects ---
+  rv("RRView", "GetView fresh", [RV_OPEN], "RR.GetView()"),
+  rv(
+    "RRView",
+    "GetView after SetView",
+    [RV_OPEN, "RR.SetView('SORTING(Grp,N) ORDER(Descending) WHERE(N=FILTER(2..4))');"],
+    "RR.GetView() + '|' + RR.GetView(false)",
+  ),
+  rv(
+    "RRView",
+    "SetView walk",
+    [RV_OPEN, "RR.SetView('SORTING(Grp,N) ORDER(Descending) WHERE(N=FILTER(2..4))');"],
+    "H.WalkRR(RR)",
+  ),
+  rv(
+    "RRView",
+    "SetView lowercase",
+    [RV_OPEN, "RR.SetView('sorting(Grp,N) where(Grp=const(B))');"],
+    "H.WalkRR(RR)",
+  ),
+  rv(
+    "RRView",
+    "SetView field numbers",
+    [RV_OPEN, "RR.SetView('SORTING(Field3) WHERE(Field2=FILTER(>3))');"],
+    "H.WalkRR(RR)",
+  ),
+  rv(
+    "RRView",
+    "SetView empty after filter",
+    [RV_OPEN, "RR.SetView('WHERE(Grp=CONST(A))');", "RR.SetView('');"],
+    "H.WalkRR(RR) + '|' + RR.GetView()",
+  ),
+  // --- Record views: the text, and a view carried to another record ---
+  rv("RecView", "GetView fresh", [], "Row.GetView()"),
+  rv(
+    "RecView",
+    "GetView SetRange",
+    ["Row.SetRange(N, 2, 4);"],
+    "Row.GetView() + '|' + Row.GetView(false)",
+  ),
+  rv(
+    "RecView",
+    "GetView key desc filter",
+    ["Row.SetCurrentKey(Grp, N);", "Row.Ascending(false);", "Row.SetFilter(Grp, 'A|B');"],
+    "Row.GetView()",
+  ),
+  rv(
+    "RecView",
+    "round trip",
+    ["Row.SetCurrentKey(Grp, N);", "Row.SetFilter(N, '>2');", "Row2.SetView(Row.GetView());"],
+    "H.Walk(Row2)",
+  ),
+  rv(
+    "RecView",
+    "round trip via RecordRef",
+    ["Row.SetFilter(Grp, 'B');", "RR.GetTable(Row);", "Row2.SetView(RR.GetView());"],
+    "H.Walk(Row2)",
+  ),
+  rv("RecView", "SetView order only", ["Row.SetView('ORDER(Descending)');"], "H.Walk(Row)"),
+  // the review (4): honored gives R1,R5; a literal `*5` gives R1 only
+  rv("RecView", "SetView wildcard", ["Row.SetView('WHERE(K=FILTER(*5|R1))');"], "H.Walk(Row)"),
+  rv(
+    "RecView",
+    "SetView replaces SetRange",
+    // Grp B holds no N >= 4: replaced gives R1,R3,R5; combined gives (none)
+    ["Row.SetRange(Grp, 'B');", "Row.SetView('WHERE(N=FILTER(>=4))');"],
+    "H.Walk(Row) + '|' + Row.GetFilters()",
+  ),
+  // --- GetRangeMin: a range, a filter range, one value, no filter, an open filter, a Code field ---
+  rv("Range", "GetRangeMin SetRange", ["Row.SetRange(N, 2, 5);"], n9("Row.GetRangeMin(N)")),
+  rv(
+    "Range",
+    "GetRangeMin SetFilter range",
+    ["Row.SetFilter(N, '3..7');"],
+    n9("Row.GetRangeMin(N)"),
+  ),
+  rv("Range", "GetRangeMin one value", ["Row.SetRange(N, 4);"], n9("Row.GetRangeMin(N)")),
+  rv("Range", "GetRangeMin no filter", [], n9("Row.GetRangeMin(N)")),
+  rv("Range", "GetRangeMin open filter", ["Row.SetFilter(N, '>3');"], n9("Row.GetRangeMin(N)")),
+  rv("Range", "GetRangeMin Code", ["Row.SetFilter(K, 'R2..R5');"], "Row.GetRangeMin(K)"),
+  // --- RecordRef positions ---
+  rv(
+    "Pos",
+    "GetPosition",
+    [RV_OPEN, "RR.FindFirst();"],
+    "RR.GetPosition() + '|' + RR.GetPosition(false)",
+  ),
+  rv(
+    "Pos",
+    "SetPosition numbers",
+    [RV_OPEN, "RR.SetPosition('Field1=0(R4)');", "Ok := RR.Find('=');"],
+    `${n9("Ok")} + '|' + H.KeyOf(RR)`,
+  ),
+  rv(
+    "Pos",
+    "SetPosition names",
+    [RV_OPEN, "RR.SetPosition('K=CONST(R4)');", "Ok := RR.Find('=');"],
+    `${n9("Ok")} + '|' + H.KeyOf(RR)`,
+  ),
+  rv(
+    "Pos",
+    "round trip",
+    [
+      RV_OPEN,
+      "RR.FindLast();",
+      "P := RR.GetPosition();",
+      'RR2.Open(Database::"RV Row");',
+      "RR2.SetPosition(P);",
+      "Ok := RR2.Find('=');",
+    ],
+    `${n9("Ok")} + '|' + H.KeyOf(RR2)`,
+  ),
+  rv(
+    "Pos",
+    "SetPosition missing key",
+    [RV_OPEN, "RR.SetPosition('Field1=0(R9)');", "Ok := RR.Find('=');"],
+    n9("Ok"),
+  ),
+  // --- RecordRef navigation and metadata ---
+  rv("RRNav", "FindLast", [RV_OPEN, "RR.FindLast();"], "H.KeyOf(RR)"),
+  // the review (BLOCK 1): Grp A, so the filter shows (filtered R5, unfiltered R6)
+  rv(
+    "RRNav",
+    "FindLast filtered",
+    [RV_OPEN, "RR.SetView('WHERE(Grp=CONST(A))');", "RR.FindLast();"],
+    "H.KeyOf(RR)",
+  ),
+  // the review (BLOCK 2): the key shows (Grp,N desc over Grp B ends at R4; primary-key desc at R2)
+  rv(
+    "RRNav",
+    "FindLast key desc",
+    [
+      RV_OPEN,
+      "RR.SetView('SORTING(Grp,N) ORDER(Descending) WHERE(Grp=CONST(B))');",
+      "RR.FindLast();",
+    ],
+    "H.KeyOf(RR)",
+  ),
+  rv("RRNav", "FindLast empty", ["Row.DeleteAll();", RV_OPEN, "Ok := RR.FindLast();"], n9("Ok")),
+  // a smoke cell: it shows only that LockTable does not raise, never what it locks
+  rv("RRNav", "LockTable", [RV_OPEN, "RR.LockTable();", "RR.FindFirst();"], "H.KeyOf(RR)"),
+  rv(
+    "RRNav",
+    "FieldExist",
+    [RV_OPEN],
+    `${n9("RR.FieldExist(1)")} + '|' + ${n9("RR.FieldExist(3)")} + '|' + ${n9("RR.FieldExist(99)")} + '|' + ${n9("RR.FieldExist(0)")}`,
+  ),
+  // the review (6-8): system fields, a position on a secondary key, a view carried by SetTable
+  rv(
+    "RRNav",
+    "FieldExist system fields",
+    [RV_OPEN],
+    `${n9("RR.FieldExist(2000000000)")} + '|' + ${n9("RR.FieldExist(2000000001)")}`,
+  ),
+  rv(
+    "Pos",
+    "GetPosition secondary key",
+    [RV_OPEN, "RR.SetView('SORTING(Grp,N)');", "RR.FindFirst();"],
+    "RR.GetPosition() + '|' + RR.GetPosition(false)",
+  ),
+  rv(
+    "RRView",
+    "SetView then SetTable",
+    [RV_OPEN, "RR.SetView('SORTING(Grp,N) WHERE(Grp=CONST(B))');", "RR.SetTable(Row2);"],
+    "H.Walk(Row2)",
+  ),
+  rv("RRNav", "SystemIdNo", [RV_OPEN], n9("RR.SystemIdNo()")),
+  rv(
+    "RRNav",
+    "GetBySystemId",
+    ["Row.Get('R3');", "G := Row.SystemId;", RV_OPEN, "Ok := RR.GetBySystemId(G);"],
+    `${n9("Ok")} + '|' + H.KeyOf(RR)`,
+  ),
+  rv(
+    "RRNav",
+    "GetBySystemId missing",
+    [RV_OPEN, "Ok := RR.GetBySystemId('{00000000-0000-0000-0000-0000000000AB}');"],
+    n9("Ok"),
+  ),
+  rv(
+    "RecNav",
+    "GetBySystemId",
+    ["Row.Get('R5');", "G := Row.SystemId;", "Ok := Row2.GetBySystemId(G);"],
+    `${n9("Ok")} + '|' + Row2.K`,
+  ),
+  // --- RecordRef marks ---
+  rv(
+    "Mark",
+    "MarkedOnly walk",
+    [
+      RV_OPEN,
+      "RR.SetPosition('Field1=0(R2)');",
+      "RR.Find('=');",
+      "RR.Mark(true);",
+      "RR.SetPosition('Field1=0(R5)');",
+      "RR.Find('=');",
+      "RR.Mark(true);",
+      "RR.MarkedOnly(true);",
+    ],
+    `H.WalkRR(RR) + '|' + ${n9("RR.MarkedOnly()")} + '|' + ${n9("RR.Count()")}`,
+  ),
+  rv(
+    "Mark",
+    "MarkedOnly none marked",
+    [RV_OPEN, "RR.MarkedOnly(true);"],
+    `${n9("RR.Count()")} + '|' + H.WalkRR(RR)`,
+  ),
+  rv(
+    "Mark",
+    "Reset clears marks",
+    [RV_OPEN, "RR.FindFirst();", "RR.Mark(true);", "RR.Reset();", "RR.MarkedOnly(true);"],
+    n9("RR.Count()"),
+  ),
+  // (ReadPermission/WritePermission left out, the review BLOCK 3: under TestPermissions = Disabled BC answers from the
+  // server login's own permissions, so the answer is the server's; it belongs in a permission-denial family)
+  // --- ChangeCompany: reads only, never a write in another company ---
+  rv(
+    "Company",
+    "own company",
+    ["Ok := Row2.ChangeCompany(CompanyName());"],
+    `${n9("Ok")} + '|' + ${n9("Row2.Count()")}`,
+  ),
+  rv("Company", "unknown company", [], n9("Row2.ChangeCompany('RV No Such Company')")),
+];
+export const RECORD_VIEWS: Family = {
+  name: "record-views",
+  issue: "",
+  known: [],
+  testPermissions: "Disabled",
+  extraIds: 1,
+  support: `table 51000 "RV Row"
+{
+    fields
+    {
+        field(1; K; Code[10]) { }
+        field(2; N; Integer) { }
+        field(3; Grp; Code[10]) { }
+    }
+    keys
+    {
+        key(PK; K) { Clustered = true; }
+        key(ByGrp; Grp, N) { }
+    }
+}
+
+codeunit ${51000 + 1 + RV_CELLS.length} "RV Helper"
+{
+    procedure Seed()
+    begin
+        Add('R1', 'A', 4);
+        Add('R2', 'B', 2);
+        Add('R3', 'A', 6);
+        Add('R4', 'B', 1);
+        Add('R5', 'A', 5);
+        Add('R6', 'B', 3);
+    end;
+
+    local procedure Add(K: Code[10]; Grp: Code[10]; N: Integer)
+    var
+        R: Record "RV Row";
+    begin
+        R.Init();
+        R.K := K;
+        R.Grp := Grp;
+        R.N := N;
+        R.Insert();
+    end;
+
+    procedure Walk(var R: Record "RV Row"): Text
+    var
+        S: Text;
+    begin
+        if not R.FindSet() then
+            exit('(none)');
+        repeat
+            if S <> '' then
+                S += ',';
+            S += R.K;
+        until R.Next() = 0;
+        exit(S);
+    end;
+
+    procedure WalkRR(var RR: RecordRef): Text
+    var
+        S: Text;
+    begin
+        if not RR.FindSet() then
+            exit('(none)');
+        repeat
+            if S <> '' then
+                S += ',';
+            S += KeyOf(RR);
+        until RR.Next() = 0;
+        exit(S);
+    end;
+
+    procedure KeyOf(var RR: RecordRef): Text
+    begin
+        exit(Format(RR.Field(1).Value()));
+    end;
+}
+`,
+  handles: {},
+  cells: RV_CELLS,
+  // PR-637: 43 of 43 equal on bc1, al-runner edge-39aee3ead. Views, positions, marks, GetRangeMin (also over `>3` and
+  // with no filter), FieldExist and GetBySystemId give the same answers on both, `GetView(false)`'s `ORDER(1)` included
+  bcMeasured: { ...BC1_LINUX, task: "PR-637" },
+};
+
 export const FAMILIES: Readonly<Record<string, Family>> = {
   [UNTOUCHED_HANDLE.name]: UNTOUCHED_HANDLE,
   [DOTNET_NO_OBJECT.name]: DOTNET_NO_OBJECT,
@@ -20210,6 +20536,9 @@ export const FAMILIES: Readonly<Record<string, Family>> = {
   [CODE_KEYS.name]: CODE_KEYS,
   // PR-616: appended (BC-check number 49): closing dates and 0D in Date keys and ranges, invalid days, ISO weeks
   [DATE_KEYS.name]: DATE_KEYS,
+  // PR-637: appended (BC-check number 50): views, positions, marks and ranges of Record and RecordRef, picked by
+  // `census-builtin-use.ts` as DO's most-reached built-ins no family covered
+  [RECORD_VIEWS.name]: RECORD_VIEWS,
 };
 
 /** The first codeunit id; cell i is `BASE + 1 + i`. */
