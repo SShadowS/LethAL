@@ -98,6 +98,9 @@ export interface SuggestionMember {
   readonly attribution: ExplainAttribution;
   /** Verbatim from the row, when its operator declared one. */
   readonly equivalenceRisk?: string;
+  /** R1317 (PR-629): verbatim from the row: `reach` was measured in this EARLIER run (a carried survivor). Absent
+   *  when this run measured it, or nothing did. */
+  readonly reachMeasuredInRun?: number;
 }
 
 export interface GapSuggestion {
@@ -182,6 +185,9 @@ export function suggest(report: SessionReport, out: ExplainOutput): ExplainSugge
         reach,
         attribution,
         ...(row.equivalenceRisk !== undefined ? { equivalenceRisk: row.equivalenceRisk } : {}),
+        ...(row.reachMeasuredInRun !== undefined
+          ? { reachMeasuredInRun: row.reachMeasuredInRun }
+          : {}),
       };
     });
     const kinds = [...new Set(members.map((m) => m.kind))];

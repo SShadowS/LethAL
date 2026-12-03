@@ -235,6 +235,27 @@ describe("R273: the kind per survivor, from reach and attribution only", () => {
     expect(SUGGESTION_TEXTS["check-the-result"].suggestion).toContain("equivalent mutant");
     expect(SUGGESTION_TEXTS["cover-the-branch"].suggestion).toContain("unreachable");
   });
+
+  // PR-629 (R1317): a suggestion built on an earlier run's reach names that run; one measured here does not.
+  test("a carried survivor's member names the run that measured its reach; a fresh one names none", () => {
+    const base = report([
+      { code: "M0001", gap: "G1", attribution: "exact", guardReached: true },
+      { code: "M0002", gap: "G2", attribution: "exact", guardReached: false },
+    ]);
+    const carried = {
+      ...base,
+      mutants: base.mutants.map((m) =>
+        m.mutantCode === "M0002" ? { ...m, carried: true, reachMeasuredInRun: 3 } : m,
+      ),
+    };
+    const s = suggested(carried);
+    const members = s.gaps.flatMap((g) => g.members);
+    expect(members.map((m) => [m.mutantCode, m.reach, m.reachMeasuredInRun])).toEqual([
+      ["M0001", "reached-unnoticed", undefined],
+      ["M0002", "covered-but-unreached", 3],
+    ]);
+    expect("reachMeasuredInRun" in (members[0] ?? {})).toBe(false);
+  });
 });
 
 describe("R273: the gap kind and its members", () => {
@@ -349,10 +370,17 @@ describe("R273: the section's own pins", () => {
         ],
       }),
     );
-    const r = report([
+    const plain = report([
       ...KINDS_ROWS,
       { code: "M0007", gap: "G2", attribution: "exact", guardReached: true, risk: "R-text" },
     ]);
+    // PR-629: M0007 carried with its measuring run, so the `reachMeasuredInRun` leaf is reached.
+    const r = {
+      ...plain,
+      mutants: plain.mutants.map((m) =>
+        m.mutantCode === "M0007" ? { ...m, carried: true, reachMeasuredInRun: 2 } : m,
+      ),
+    };
     const emitted = [...new Set(paths(suggested(r), "$"))];
     expect(emitted.filter((p) => !declared.has(p))).toEqual([]);
     // And the fixture reaches every declared leaf, so the check above is not vacuous.
