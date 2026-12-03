@@ -237,3 +237,14 @@ codeunit.
 - C keeps the warn-level moves of amendment 2 item 4, al-runner's own.
 - RC: M0003 and M0007 read after A0 and after B0 (pass).
 - Every other leg as in s3 (25 pass). On `current`: nothing moves, because no row there carries `ranAfterRefused`.
+
+### 7.1 Amendment 4, review fixes (Opus): labels and notes only, no prediction moves
+
+- **A timeout row is never a head candidate.** This matches `isNamedRefusalRow`.
+- **Any earlier row that RAN and did not pass blocks the head:** a plain fail, or a runtime error that is not notRun.
+- **The codeunit filter is gone.** Both decoders already refuse a row of another codeunit.
+- **`withheldKillOf` reads the note only AFTER the not-run suffix.** So the test's own text, or al-runner's, cannot
+  forge it. The name ends at the `]` that is followed by the end or by LethAL's next ` [` note, so a `]` inside an AL
+  name stays in the name.
+- **`noteReusedBaseline` also accepts a verdict whose suffix is followed by the head note.** So a reused baseline notes
+  the same refusals as a fresh one (R678).
