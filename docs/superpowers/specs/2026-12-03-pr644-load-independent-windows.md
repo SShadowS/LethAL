@@ -83,8 +83,14 @@ Six arms of one scope (410 covered mutants, one build, one config), green baseli
 3. **The full v3 gate** passes on the final head, with each leg's window count before and after written down here
    first (expected: 1 and 1 at workers 1).
 4. **PR-592's scope.** One predicted window count (section 4), and identical per-mutant covering sets across arms.
-5. **Lane idle must not grow (orchestrator, 2026-12-03).** On one scoped DO set, named before any run, interleaved
-   arms, today's cut against the unit cut, same build and config otherwise:
+5. **Lane idle must not grow (orchestrator, 2026-12-03).** On one scoped DO set, interleaved arms, today's cut
+   against the unit cut, same build and config otherwise. **The set (named 2026-12-03, before any run):** PR-592's
+   scope, run exactly as its `arm.sh` runs it (DO via R-942's sources, `--only` the three MergeFields files
+   CDOMergeTableField.Table.al, CDOMergeTableTopBottom.Table.al, CDOTableFieldArrayMgt.Codeunit.al, `--workers 4`,
+   `--profile slim`, look-ahead knob unset), 410 covered mutants; it holds PR-591's worst straggler unit (CDO Merge
+   Table Field | OnValidate), so boundary idle is present to measure. "Today's cut" is the build with the unit cut
+   switched back by a test-only knob, or master at the merge base, named in the arm plan; run by lethal-code in an
+   owner-named calm window.
    - each arm's TIMING lanes line: boundary idle as a share of lane time (R1294: 23% on PR-151's look-ahead);
    - bound: the unit cut's boundary idle at most 3 points above today's, and its mutants-phase wall at most 5%
      above; over either, the design comes back for review;
