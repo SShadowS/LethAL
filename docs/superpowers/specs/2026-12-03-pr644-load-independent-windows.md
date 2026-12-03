@@ -84,6 +84,11 @@ Six arms of one scope (410 covered mutants, one build, one config), green baseli
    per mutant (verdict and killingTest) with the same leg unforced. It tests the "a window never changes a verdict"
    contract, including the unmeasured premise that a mutant's rows do not depend on its request neighbours
    (`selectedOnlyDecision`, `packCut`).
+   - **As built:** a sub-check of leg S1E (`s1eWindowInvariance`), not a new leg, so no leg list, receipt or update
+     gate changes. S1E's session again at a cap of 1 test method a lane (one covered mutant a window), at workers 1
+     and at workers 2, each in its own scratch: 3 or more windows each, 3 / 17 / 6 over 26 (S1E's counts), per
+     mutant equal to S1E's unforced report. Warning sets, pre-committed: `S1E-W1` none, `S1E-W2`
+     `al-runner-v3-lanes-started` only. And S1E itself: 1 window at workers 1 (item 3).
 3. **The full v3 gate** passes on the final head, with each leg's window count before and after written down here
    first (expected: 1 and 1 at workers 1).
 4. **PR-592's scope.** One predicted window count (section 4), and identical per-mutant covering sets across arms.
