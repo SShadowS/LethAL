@@ -1,0 +1,101 @@
+# PR-644 (R1315): cut al-runner-v3's mutant windows by a load-independent cost
+
+Status: revised after the spec-adversary's review (lethal-code, 2026-12-03). Nothing built. Calibration figures
+(section 4) are filled in before the build; until then this is not a pre-commitment.
+
+## 1. The problem (R1315)
+
+`cutWindows` (mutant-windows.ts) packs mutants into windows until their covering tests' estimated time would pass a
+cap (`WINDOW_TIME_CAP_MS` = 600 s, times the lane count under the split). That time comes from the baseline
+(`measuredDurationOf`), so it moves with load and with the host. The window count moves with it: PR-592's arms cut 2
+to 7 windows for one scope on one build, and its A/B ended INCONCLUSIVE on that.
+
+## 2. The premise, measured (`/coord/handoff/PR-644/units.ts`, on PR-592's arm stores)
+
+Six arms of one scope (410 covered mutants, one build, one config), green baseline rows (`own_duration_ms`):
+
+| arm | estimate printed by the run | the same, recomputed from the store | test methods (the proposed unit) |
+|---|---|---|---|
+| A1r | 2.1 h | 124.3 min | 228,885 |
+| A2 | 1.3 h | 76.9 min | 228,885 |
+| A4 | 1.2 h | 73.0 min | 228,885 |
+| B4 | 1.4 h | 86.6 min | 228,885 |
+| A6 | 48.8 min | 48.8 min | 228,885 |
+| B6 | 33.4 min | 33.4 min | 228,885 |
+
+- The time cost varies 3.7x over one morning's arms; the unit count is one number in every arm (1,742 green tests,
+  109 codeunits; the largest single mutant is 1,742 units).
+- Normalising the time by the run's own median is not possible: the median green test's own time is 0 to 2 ms.
+- **Corrected from the first draft:** its "median per test" column (1,090 / 716 ms etc.) was a median of CALL walls
+  (`test_results.duration_ms` is the call's wall, shared by its rows: store.ts, R963), and its replay script did not
+  reproduce the runs' window counts. Both are withdrawn (`sim-WRONG-call-walls.ts` is kept only as the record).
+
+## 3. The design: a cost in TEST METHODS, not in time
+
+- **Unit, named "test methods"** in code, notice and knob (not "entries": that word already means request entries,
+  `mutantCost().entries`, `ENTRIES_CHUNK_CAP`). A mutant costs one per covering test ref; a whole-codeunit ref
+  (`wholeCodeunit`) costs that codeunit's green baseline tests, each codeunit counted once per mutant. **At least 1
+  per ref**: a ref the baseline has no count for costs 1, never 0 (a zero-cost run would never close a window under
+  the split, whose entries cap is infinite).
+- **Caps.** Under the split: C test methods a lane, times the lane count (`--workers`, not a load reading). Without
+  the split: C, and the existing `ENTRIES_CHUNK_CAP` (256) request entries, both stated.
+- **What stays on time:** the estimate line, the time budget, every per-test budget, the PR-281 costliest order
+  (`mutantCost().ms`), and request chunking (`groupsThatFit`, which reads the daemon's memory). Only window edges
+  become deterministic; requests do not.
+- **No time backstop.** Under the split a window only labels the look-ahead bound, so an oversized window only
+  loosens it; without the split the 256-entries cap still bounds it; a mutant over the cap already goes alone. A
+  time backstop would bring load back at exactly the windows it is meant to fix.
+- **PR-592's test-only knob** `LETHAL_V3_TEST_WINDOW_CAP_S` is replaced by `LETHAL_V3_TEST_WINDOW_METHODS` (a whole
+  number, range named in its refusal, test-only and marked so in the notice and the status line), and it applies to
+  BOTH call sites (the split one and the N=1 one), so a gate leg can force several windows at workers 1. The seconds
+  knob is refused by name if set. `/coord/handoff/PR-592/arm.sh` changes with it.
+- **The window notice** names the unit total and the cap: "N window(s) in this call's split (U test methods, cap C
+  a lane)".
+- **Correction carried to R1315:** the time budget is not read "between windows": under the split it is read at
+  every unit edge (`take()`, `look.budgetSpent()`), at N=1 before every mutant. What does depend on window edges at
+  N=1 under `--time-budget`: which mutants are left out, since a window's whole prefetch runs before any of it is
+  scored.
+
+## 4. Calibration (measured 2026-12-03, `units.ts` on c8's store)
+
+- **Which time to calibrate against.** Not real lane-wall (the reviewer's L): under the split the idle comes from the
+  look-ahead bound at each window (PR-591), so calibrating on lane-wall (about 3x the estimate on c8) would roughly
+  triple DO's window count and its bound points, against item 5's idle bound. Calibrate against the SAME estimate
+  today's 600 s cap is applied to, so DO keeps about today's count: C = 600,000 ms / (estimate ms per test method).
+- **Measured, estimate ms per test method:** c8's baselines 35.5 ms (run 4: 61,056 s over 1,722,157 test methods,
+  16,695 covered mutants) to 75 ms (run 1: 28,842 s over 384,463); PR-592's arms 8.8 ms (B6) to 32.6 ms (A1r).
+- **Chosen: C = 12,000 test methods a lane** (600 s at 50 ms a test method, inside c8's 35.5-75 ms). On c8's whole
+  set that is 1,722,157 / (12,000 x lanes) windows; on PR-592's scope at 4 lanes, about 228,885 / 48,000, so 5 or 6
+  (the exact count is computed by the new cutter on the arm stores and written here before the build). Over 3, so the
+  look-ahead bound can bind without the test knob.
+- The knob's range: 1,000 to 100,000 test methods a lane.
+
+## 5. Pre-commitment (completed with section 4's figures before the build)
+
+1. **Determinism (unit tests).** A fixture cut with every baseline time scaled by 0.5 and by 3 gives equal windows,
+   and MORE THAN ONE window on each side; one whole-codeunit case, one per-test case; the 1-unit floor (a ref with
+   no baseline count costs 1). Each goes red against today's time-based cut; red-checked in each direction.
+2. **Window invariance, live.** Today's gate legs run at workers 1 with one window, so they cannot see this. Added:
+   one serve leg run with the test knob forcing 3 or more windows, at workers 1 and at workers 2 or more, compared
+   per mutant (verdict and killingTest) with the same leg unforced. It tests the "a window never changes a verdict"
+   contract, including the unmeasured premise that a mutant's rows do not depend on its request neighbours
+   (`selectedOnlyDecision`, `packCut`).
+3. **The full v3 gate** passes on the final head, with each leg's window count before and after written down here
+   first (expected: 1 and 1 at workers 1).
+4. **PR-592's scope.** One predicted window count (section 4), and identical per-mutant covering sets across arms.
+5. **Lane idle must not grow (orchestrator, 2026-12-03).** On one scoped DO set, interleaved arms, today's cut
+   against the unit cut, same build and config otherwise. **The set (named 2026-12-03, before any run):** PR-592's
+   scope, run exactly as its `arm.sh` runs it (DO via R-942's sources, `--only` the three MergeFields files
+   CDOMergeTableField.Table.al, CDOMergeTableTopBottom.Table.al, CDOTableFieldArrayMgt.Codeunit.al, `--workers 4`,
+   `--profile slim`, look-ahead knob unset), 410 covered mutants; it holds PR-591's worst straggler unit (CDO Merge
+   Table Field | OnValidate), so boundary idle is present to measure. "Today's cut" is the build with the unit cut
+   switched back by a test-only knob, or master at the merge base, named in the arm plan; run by lethal-code in an
+   owner-named calm window.
+   - each arm's TIMING lanes line: boundary idle as a share of lane time (R1294: 23% on PR-151's look-ahead);
+   - bound: the unit cut's boundary idle at most 3 points above today's, and its mutants-phase wall at most 5%
+     above; over either, the design comes back for review;
+   - per mutant, verdict and killingTest equal; PR-592's Amendments 2, 3 and 5 apply; window counts per arm
+     predicted before either arm runs.
+6. **What changes, listed:** `r912-windows.test.ts`, `pr592-window-cap.test.ts`, r766's lanes-notice tests
+   (`toContain` still passes), the status line, `arm.sh`; and the in-flight DO timing pre-commitments whose lane-idle
+   or wall figures move once this merges, named before the merge.
