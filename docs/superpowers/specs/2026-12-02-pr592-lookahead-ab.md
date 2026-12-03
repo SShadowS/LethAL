@@ -186,3 +186,18 @@ here will read larger than on DO. So:
 consecutive pairs, 2 clean pairs, a failed pair rerun whole, and INCONCLUSIVE (load) after 3 failed pairs in a row.
 The pairs are rounds 4 and 5 (A4/B4, A5/B5), each arm on a fresh cacheDir.
 
+## Amendment 5 (2026-12-03, about 05:25Z): a stricter start check; written before round 5 started
+
+**Why.** Pair 4 failed the 1.5x rule: mean load1 over the mutants phase was 35.3 for A4 and 59.8 for B4 (1.69x). Over
+100: 10.0% and 13.8%. Both arms were otherwise valid: windows A4 4 (predicted 4-6), B4 5 (predicted 5-7), the cap
+named in both. Pair 4 stays failed (1 of 3 in a row), and none of its figures were read. Tonight's load swings
+between about 35 and 60, so a start below 100 does not keep a pair's loads alike.
+
+**The rule.**
+- From round 5 on, an arm starts only after load1 has stayed **under 60 for 10 minutes** (was 100), for both arms of
+  every pair. A held start is logged in run.log.
+- Unchanged: the 1.5x mean ratio and the 20% over-100 test, consecutive pairs, 2 clean pairs, a failed pair rerun
+  whole, and INCONCLUSIVE (load) after 3 failed pairs in a row.
+- Order: round 5 (A5/B5), then pair 4's rerun (A6/B6) if still needed. Long waits are accepted (alsem has priority);
+  INCONCLUSIVE (load) is an honest outcome, to rerun in a calmer window.
+
