@@ -240,6 +240,46 @@ describe("PR-626: the progress line after a --resume", () => {
       "mutants: 1 this segment (resumed run 3, 0 covered carried; across a restart: its kills and errors re-run), 1 stranded",
     );
   });
+
+  // PR-627 (R1316): coverage-split's `resumeRecorded` tells a re-measured mutant from one past the earlier frontier.
+  test("re-measured n of m and past the frontier, keyed by batch (ids are bare per batch)", () => {
+    const { out, write } = lines();
+    const r = createProgressRenderer(write, { heartbeatMs: 0 });
+    const split = (batchIndex: number, coveredCount: number, resumeRecorded: string[]) =>
+      ev({
+        type: "coverage-split",
+        batchIndex,
+        untargetedTriggerCount: 0,
+        coveredCount,
+        noCoverageCount: 0,
+        unplaceableCount: 0,
+        unplaceableMutants: [],
+        resumeRecorded,
+      });
+    const scored = (id: string, batchIndex: number, verdict = "killed") =>
+      ev({
+        type: "mutant-scored",
+        mutant: mutantFixture(id),
+        verdict,
+        batchIndex,
+        durationMs: 1_000,
+        coveringTests: ["T.A"],
+      } as unknown as RunEventInput);
+    r(resolved);
+    r(split(0, 4, ["M1", "M2", "M3"]));
+    r(ev(carried("M1"))); // batch 0, listed: carried, so m = 3 - 1 = 2
+    r(scored("M2", 0, "error")); // listed: re-measured, whatever its verdict now
+    r(scored("M4", 0)); // not listed: past the frontier
+    expect(out.at(-1)).toBe(
+      "mutants: 3 this segment (resumed run 3, 1 covered carried, re-measured 1 of 2, 1 past its frontier), median call 1.0s",
+    );
+    r(split(1, 2, ["M5"]));
+    r(scored("M1", 1)); // M1 again, in batch 1 where it is not listed: new
+    r(scored("M5", 1)); // listed in batch 1: re-measured
+    expect(out.at(-1)).toBe(
+      "mutants: 5 this segment (resumed run 3, 1 covered carried, re-measured 2 of 3, 2 past its frontier), median call 1.0s",
+    );
+  });
 });
 
 describe("progress renderer", () => {

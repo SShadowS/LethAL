@@ -32,10 +32,10 @@ import type {
   V3RequestTimed,
 } from "./backend";
 import type { ConfirmGiven } from "./confirm";
-import type { HybridDecisionRecord, HybridGiven } from "./hybrid-run";
 import type { DependencyReportSourceRecord } from "./dependency-report-source";
 import type { HangRefusedFile, PreprocExcludedFile, RefusedExcludedFile } from "./excluded-sites";
 import type { HttpPolicySummary } from "./http-policy";
+import type { HybridDecisionRecord, HybridGiven } from "./hybrid-run";
 import type { IsolationChoiceRow } from "./isolation-auto";
 import type { ChangedSinceSource, LineRange } from "./line-filter";
 import type { PermissionCanaryResult } from "./permission-canary";
@@ -617,6 +617,12 @@ export type RunEventInput =
        * `batchIndex`: the fold qualifies them as `<batchIndex>/<mutantCode>` (R231).
        */
       readonly unplaceableMutants: readonly string[];
+      /**
+       * PR-627 (R1316): on a `--resume` only, which of this batch's covered mutants (`mutantId`s, sorted, bare codes
+       * valid inside `batchIndex`) the resumed run recorded a row for, whatever its verdict. Each is carried or
+       * re-measured; a covered mutant NOT listed is past the earlier run's frontier. For the progress line only.
+       */
+      readonly resumeRecorded?: readonly string[];
     }
   | {
       /** The once-per-session permission canary's measured verdict — one observation. */

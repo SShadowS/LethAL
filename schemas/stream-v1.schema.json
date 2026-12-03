@@ -1796,6 +1796,12 @@
             "type": "string"
           }
         },
+        "resumeRecorded": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
         "seq": {
           "type": "number"
         },

@@ -88,6 +88,17 @@ export function createProgressRenderer(
   // run's kills and errors are re-run (PR-456), so the count starts below the earlier run's. The line says so.
   let resumedFrom: number | undefined;
   let acrossRestart = false;
+  // PR-627 (R1316): `<batch>/<mutantId>` of every covered mutant the resumed run recorded (`coverage-split`'s
+  // `resumeRecorded`; ids are bare per batch). Carried or re-measured; a covered mutant scored outside it is new.
+  const recorded = new Set<string>();
+  let recordedTracked = false;
+  let recordedCarried = 0;
+  let remeasured = 0;
+  let pastFrontier = 0;
+  const keyOf = (e: {
+    readonly batchIndex: number;
+    readonly mutant: { readonly mutantId: string };
+  }) => `${e.batchIndex}/${e.mutant.mutantId}`;
 
   // PR-626 (R1306): every term of the sum is on the line, so it adds up by reading it (owner, 2026-12-02): measured
   // count over elapsed time is the rate; one hour over the rate is the time each; left times each is the ETA.
@@ -111,7 +122,11 @@ export function createProgressRenderer(
 
   const resumePart = (): string => {
     if (resumedFrom === undefined) return "";
-    const carried = `resumed run ${resumedFrom}, ${coveredCarried} covered carried`;
+    // PR-627 (R1316): m shrinks as a batch's carries land (they precede its runs), so it is final by its first run.
+    const walk = recordedTracked
+      ? `, re-measured ${remeasured} of ${recorded.size - recordedCarried}, ${pastFrontier} past its frontier`
+      : "";
+    const carried = `resumed run ${resumedFrom}, ${coveredCarried} covered carried${walk}`;
     return acrossRestart
       ? ` this segment (${carried}; across a restart: its kills and errors re-run)`
       : ` this segment (${carried})`;
@@ -208,6 +223,10 @@ export function createProgressRenderer(
         // Earns its place: on a real run, 66% no-coverage would have been visible here at batch
         // 1, roughly 15 minutes before the report said so.
         coveredPlanned += event.coveredCount; // PR-599
+        if (event.resumeRecorded !== undefined) {
+          recordedTracked = true; // PR-627
+          for (const id of event.resumeRecorded) recorded.add(`${event.batchIndex}/${id}`);
+        }
         const total = event.coveredCount + event.noCoverageCount;
         const pct = total > 0 ? ((event.noCoverageCount / total) * 100).toFixed(0) : "0";
         write(
@@ -289,6 +308,9 @@ export function createProgressRenderer(
             event.coveringTests.length === 0
           );
           if (ran) coveredLive += 1; // PR-599: before the render below
+          // PR-627: a listed mutant is re-measured whatever its verdict now; an unlisted one that ran is new.
+          if (recorded.has(keyOf(event))) remeasured += 1;
+          else if (ran && recordedTracked) pastFrontier += 1;
           noteMutantResolved(ran ? event.durationMs : undefined);
         }
         break;
@@ -298,6 +320,7 @@ export function createProgressRenderer(
         // even by accident). Counted as resolved; not timed. PR-599: a covered one is done, but no pace.
         if (event.verdict !== "no-coverage" && event.verdict !== "known-survivor")
           coveredCarried += 1;
+        if (recorded.has(keyOf(event))) recordedCarried += 1; // PR-627
         noteMutantResolved();
         break;
       case "resume-resolved":
