@@ -400,6 +400,7 @@ import {
   recordedVerdictOf,
   sessionFingerprint,
   testDiscoveryMarker,
+  wasRecorded,
   wasStranded,
   withoutRefusedTests,
 } from "./resume";
@@ -12100,6 +12101,7 @@ async function runSessionBody(
           // `SessionReport.untargetedTriggerCount` by report-fold.ts rather than a session-level
           // accumulator here — see events.ts's doc comment on why this is the strongest single
           // argument for events over the old end-of-run bag.
+          const resumeIndexNow = resumeState?.index;
           emit({
             type: "coverage-split",
             batchIndex: batchIdx,
@@ -12108,6 +12110,16 @@ async function runSessionBody(
             noCoverageCount: split.uncovered.length,
             unplaceableCount: split.unplaceable.size,
             unplaceableMutants: [...split.unplaceable].sort(),
+            // PR-627 (R1316): the progress line's "re-measured n of m" and "past the frontier".
+            ...(resumeIndexNow !== undefined
+              ? {
+                  resumeRecorded: execute
+                    // The MERGED coverage (review minor 3): a history candidate not lent is re-run like any other.
+                    .filter((m) => perMutantTests.has(m.mutantId) && wasRecorded(resumeIndexNow, m))
+                    .map((m) => m.mutantId)
+                    .sort(),
+                }
+              : {}),
           });
         }
         reportDrift(perMutantTests);

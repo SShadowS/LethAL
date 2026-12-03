@@ -7781,3 +7781,111 @@ describe("PR-561: history lends only on the same BC build and control version", 
     expect(h.warned[0]).toContain("BC build unknown");
   });
 });
+
+// PR-627 (R1316): coverage-split's `resumeRecorded` lists exactly the covered mutants the resumed run recorded.
+describe("PR-627: coverage-split names the covered mutants the resumed run recorded", () => {
+  test("carried and re-measured mutants are listed; one the first run never reached is not", async () => {
+    const dirs = await makeProject({ secondFile: true });
+    const store = new ResultsStore(":memory:");
+    const first = await runSession({
+      backend: new CountingBackend("pass", undefined, 2), // aborts from batch 1's deploy: only batch 0 recorded
+      store,
+      ...dirs,
+      selectorIds,
+      maxGuardsPerBatch: 1,
+    });
+    const events: RunEvent[] = [];
+    await runSession({
+      backend: new CountingBackend("pass"),
+      store,
+      ...dirs,
+      selectorIds,
+      maxGuardsPerBatch: 1,
+      resume: "last",
+      emit: [(e) => events.push(e)],
+    });
+    // Mutant ids are minted per session (and bare per batch), so the first run's rows are matched by site.
+    const site = (file: string, line: number, op: string) => `${file}|${line}|${op}`;
+    const firstSites = new Set(first.mutants.map((m) => site(m.file, m.line, m.operatorName)));
+    const listed = new Set<string>();
+    let splits = 0;
+    for (const e of events)
+      if (e.type === "coverage-split") {
+        splits += 1;
+        expect(e.resumeRecorded).toBeDefined();
+        for (const id of e.resumeRecorded ?? []) listed.add(`${e.batchIndex}/${id}`);
+      }
+    expect(splits).toBeGreaterThan(0);
+    let carried = 0;
+    let newScored = 0;
+    for (const e of events) {
+      if (e.type === "mutant-carried") {
+        carried += 1;
+        expect(listed.has(`${e.batchIndex}/${e.mutant.mutantId}`)).toBe(true);
+      }
+      if (e.type === "mutant-scored" && e.coveringTests.length > 0) {
+        const isListed = listed.has(`${e.batchIndex}/${e.mutant.mutantId}`);
+        expect(isListed).toBe(
+          firstSites.has(site(e.mutant.file, e.mutant.startLine, e.mutant.operatorName)),
+        );
+        if (!isListed) newScored += 1;
+      }
+    }
+    // The controls: the sample holds a carry, and a mutant past the first run's frontier.
+    expect(carried).toBeGreaterThan(0);
+    expect(newScored).toBeGreaterThan(0);
+  });
+
+  // Review MAJOR: a recorded row that does NOT carry (an `error`) is listed and re-run, so it is re-measured.
+  test("a recorded error is listed and re-measured, not counted past the frontier", async () => {
+    const dirs = await makeProject({ secondFile: true });
+    const store = new ResultsStore(":memory:");
+    const first = await runSession({
+      backend: new CountingBackend("pass", 1), // mutant 1 survives; mutant 2's run is cut: a quarantined error
+      store,
+      ...dirs,
+      selectorIds,
+      maxGuardsPerBatch: 1,
+    });
+    expect(first.mutants.map((m) => m.verdict).sort()).toEqual(["error", "survived"]); // the control
+    const events: RunEvent[] = [];
+    await runSession({
+      backend: new CountingBackend("pass"),
+      store,
+      ...dirs,
+      selectorIds,
+      maxGuardsPerBatch: 1,
+      resume: "last",
+      retryStranded: true, // the quarantined error is re-run, not skipped (R53)
+      emit: [(e) => events.push(e)],
+    });
+    const listed = new Set(
+      events.flatMap((e) =>
+        e.type === "coverage-split"
+          ? (e.resumeRecorded ?? []).map((id) => `${e.batchIndex}/${id}`)
+          : [],
+      ),
+    );
+    const scoredListed = events.filter(
+      (e) => e.type === "mutant-scored" && listed.has(`${e.batchIndex}/${e.mutant.mutantId}`),
+    );
+    expect(events.filter((e) => e.type === "mutant-carried")).toHaveLength(1); // the survivor; an error never carries
+    expect(scoredListed).toHaveLength(1); // the error, re-measured
+  });
+
+  test("no --resume: no list", async () => {
+    const dirs = await makeProject();
+    const events: RunEvent[] = [];
+    await runSession({
+      backend: new CountingBackend("pass"),
+      store: new ResultsStore(":memory:"),
+      ...dirs,
+      selectorIds,
+      maxGuardsPerBatch: 1,
+      emit: [(e) => events.push(e)],
+    });
+    const splits = events.filter((e) => e.type === "coverage-split");
+    expect(splits.length).toBeGreaterThan(0);
+    for (const e of splits) expect("resumeRecorded" in e).toBe(false);
+  });
+});

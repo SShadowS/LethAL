@@ -403,6 +403,24 @@ describe("buildResumeIndex in restart mode (r5 #3, D1, D6)", () => {
     expect(idx.carryable.size).toBe(0);
     expect(idx.unreproducedKills).toBe(1);
   });
+  // PR-627 (R1316): the progress line's "re-measured" set holds every recorded key, not only the carryable ones.
+  test("recordedKeys holds every recorded key: an error, an unreproduced kill and an ambiguous key too", () => {
+    const idx = buildResumeIndex(
+      [
+        ...rows,
+        row({ astHash: "u", verdict: "killed", killingTest: "T1" }), // unreproduced: not carryable
+        row({ astHash: "a", verdict: "survived" }),
+        row({ astHash: "a", verdict: "killed", killReproduced: true }), // the same key twice: ambiguous
+        row({ astHash: "m", verdict: "error", memberHash: "mh" }),
+      ],
+      true,
+      true,
+      true,
+    );
+    expect(idx.recordedKeys.size).toBe(9); // s k t n e c u a m
+    expect([...idx.carryable.values()].map((v) => v.verdict)).not.toContain("error");
+    expect(idx.recordedSites.size).toBe(1); // only the row with a member hash has a rule-2 site
+  });
 });
 
 describe("the kill ledger seed counts once (D6, R197)", () => {

@@ -175,6 +175,14 @@ export interface ResumeIndex {
    */
   readonly degradedWindowRows: number;
   /**
+   * PR-627 (R1316): EVERY identity key the resumed run recorded a row for, whatever its verdict and even when ambiguous
+   * or not carryable (an `error`, an unreproduced kill), and rule 2's member site of every row that has one. Only to
+   * tell a re-measured mutant from one past the earlier run's frontier on the progress line (`wasRecorded`); never to
+   * carry.
+   */
+  readonly recordedKeys: ReadonlySet<string>;
+  readonly recordedSites: ReadonlySet<string>;
+  /**
    * R307 section 3 (fail closed): loose tuples of files this run refused under the header rule. A
    * mutant matching one is not carried (`isCarryDisabled`), but a stranded skip still holds. Set by
    * `runSession` after generation; absent means nothing is disabled.
@@ -319,6 +327,12 @@ export function buildResumeIndex(
     unreproducedKills,
     strandedKeys,
     degradedWindowRows,
+    recordedKeys: new Set(seen.keys()),
+    recordedSites: new Set(
+      [...bySite].flatMap(([site, bucket]) =>
+        bucket.flatMap((r) => (r.memberHash !== null ? [memberSiteOf(site, r.memberHash)] : [])),
+      ),
+    ),
   };
 }
 
@@ -374,6 +388,15 @@ export function recordedVerdictOf(index: ResumeIndex, m: MutantManifestEntry): s
   return index.carryableBySite.get(
     memberSiteOf(twinSiteOf(m.file, identityTupleOf(m)), m.memberHash),
   )?.verdict;
+}
+
+/** PR-627 (R1316): whether the resumed run recorded ANY row for `m`, by key or by rule 2's member site. Never a carry. */
+export function wasRecorded(index: ResumeIndex, m: MutantManifestEntry): boolean {
+  if (index.recordedKeys.has(serializeKey(identityKeyOf(m)))) return true;
+  return (
+    m.memberHash !== undefined &&
+    index.recordedSites.has(memberSiteOf(twinSiteOf(m.file, identityTupleOf(m)), m.memberHash))
+  );
 }
 
 export function carriedVerdictFor(
