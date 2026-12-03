@@ -89,13 +89,16 @@ export const SWEEP_JOINS: readonly { readonly family: string; readonly join: str
   { family: "value-semantics", join: "PR-529/value-semantics/joined.tsv" },
   { family: "test-framework", join: "PR-530/test-framework/joined.v3.tsv" },
   { family: "followups-1130", join: "PR-548/followups/joined.tsv" },
-  { family: "xml-dom", join: "PR-608/joined.tsv" },
+  // PR-638: all 142 cells (PR-608's 127 BC rows plus the 15 NodeXPath ones)
+  { family: "xml-dom", join: "PR-638/joined-xml-dom.tsv" },
   { family: "hash-guid-recordid", join: "PR-609/joined.tsv" },
   { family: "enums-options", join: "PR-610/joined.tsv" },
   { family: "captions-languages", join: "PR-611/joined.tsv" },
   { family: "code-keys", join: "PR-612/joined.tsv" },
   { family: "date-keys", join: "PR-616/joined.tsv" },
   { family: "record-views", join: "PR-637/joined.tsv" },
+  { family: "isolated-storage", join: "PR-638/joined-isolated-storage.tsv" },
+  { family: "array-len", join: "PR-638/joined-array-len.tsv" },
 ];
 
 /** The families SWEEP_JOINS does not list (no stored BC answer): named in the summary so a gap is never silent. */

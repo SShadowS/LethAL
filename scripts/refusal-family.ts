@@ -17158,6 +17158,114 @@ const XD_ROWS3: readonly (readonly [string, string])[] = [
   ["A2", "two"],
   ["A3", "three"],
 ];
+/** PR-638: N := the node at `path` of XD_PATHDOC (an XmlNode, the context of the cell's own XPath). */
+const xdAt = (path: string): string[] => [
+  xdRead(XD_PATHDOC),
+  `Ok := Doc.SelectSingleNode(${al(path)}, N);`,
+];
+const XD_ELEM = "N.AsXmlElement().Name()";
+const XD_NODE_CELLS: Cell[] = [
+  xd("NodeXPath", "Relative", [...xdAt("/r/d"), "N.SelectNodes('b', NL);"], n9("NL.Count()")),
+  xd(
+    "NodeXPath",
+    "AbsoluteFromNode",
+    [...xdAt("/r/d"), "N.SelectNodes('//b', NL);"],
+    n9("NL.Count()"),
+  ),
+  // from /r, `.//b` is 3 and a child step `b` would be 2 (the review: from /r/d both are 1)
+  xd("NodeXPath", "DotDescendant", [...xdAt("/r"), "N.SelectNodes('.//b', NL);"], n9("NL.Count()")),
+  xd(
+    "NodeXPath",
+    "ChildPosition",
+    [...xdAt("/r"), "N.SelectNodes('*[position()>1]', NL);"],
+    n9("NL.Count()"),
+  ),
+  xd(
+    "NodeXPath",
+    "Parent",
+    [...xdAt("/r/d/b"), "Ok := N.SelectSingleNode('..', N);"],
+    `${n9("Ok")} + '|' + ${XD_ELEM}`,
+  ),
+  xd(
+    "NodeXPath",
+    "Attribute",
+    [...xdAt("/r/b[2]"), "Ok := N.SelectSingleNode('@id', N);"],
+    `${n9("Ok")} + '|' + ${n9("N.IsXmlAttribute()")} + '|' + N.AsXmlAttribute().Value()`,
+  ),
+  xd(
+    "NodeXPath",
+    "FollowingSibling",
+    [...xdAt("/r/b[1]"), "Ok := N.SelectSingleNode('following-sibling::*[1]', N);"],
+    `${n9("Ok")} + '|' + N.AsXmlElement().InnerText()`,
+  ),
+  xd(
+    "NodeXPath",
+    "FromListItem",
+    [
+      xdRead(XD_PATHDOC),
+      "Doc.SelectNodes('/r/b', NL);",
+      "NL.Get(2, N);",
+      "Ok := N.SelectSingleNode('@id', N);",
+    ],
+    `${n9("Ok")} + '|' + N.AsXmlAttribute().Value()`,
+  ),
+  xd(
+    "NodeXPath",
+    "ParentOfText",
+    [...xdAt("/r/c/text()"), "Ok := N.SelectSingleNode('..', N);"],
+    `${n9("Ok")} + '|' + ${XD_ELEM}`,
+  ),
+  xd(
+    "NodeXPath",
+    "ParentOfAttribute",
+    [
+      ...xdAt("/r/b[1]/@id"),
+      "Ok := N.SelectSingleNode('..', N);",
+      "if N.IsXmlElement() then begin",
+      "    S := N.AsXmlElement().Name();",
+      "    if N.AsXmlElement().Attributes().Get('id', A) then S += '|' + A.Value();",
+      "end;",
+    ],
+    `${n9("Ok")} + '|' + S`,
+  ),
+  xd(
+    "NodeXPath",
+    "NoMatchKeepsNode",
+    [
+      ...xdAt("/r/d"),
+      "Ok := N.SelectSingleNode('zz', N);",
+      "if N.IsXmlElement() then S := N.AsXmlElement().Name();",
+    ],
+    `${n9("Ok")} + '|' + ${n9("N.IsXmlElement()")} + '|' + S`,
+  ),
+  xd("NodeXPath", "Invalid", [...xdAt("/r"), "Ok := N.SelectNodes('b[', NL);"], n9("Ok")),
+  xd(
+    "NodeXPath",
+    "ChainedAsXmlNode",
+    [xdRead(XD_PATHDOC), "Doc.GetRoot(Root);", "Root.AsXmlNode().SelectNodes('b', NL);"],
+    n9("NL.Count()"),
+  ),
+  xd(
+    "NodeXPath",
+    "Namespace",
+    [
+      xdRead(XD_NSDOC),
+      "NS.NameTable(Doc.NameTable());",
+      "NS.AddNamespace('d', 'urn:d');",
+      "Doc.GetRoot(Root);",
+      "N := Root.AsXmlNode();",
+      "N.SelectNodes('d:b', NS, NL);",
+    ],
+    n9("NL.Count()"),
+  ),
+  // XPath 1.0: a bare name never matches an element in the default namespace
+  xd(
+    "NodeXPath",
+    "NamespaceNoManager",
+    [xdRead(XD_NSDOC), "Doc.GetRoot(Root);", "N := Root.AsXmlNode();", "N.SelectNodes('b', NL);"],
+    n9("NL.Count()"),
+  ),
+];
 const XD_CELLS: Cell[] = [
   // the DOM: create and write
   xd("Dom", "EmptyElement", [...XD_NEW, XD_WT], "S"),
@@ -17936,13 +18044,18 @@ const XD_CELLS: Cell[] = [
     ],
     `${n9("Item.Count()")} + '|' + S`,
   ),
+  // PR-638: appended (so every cell above keeps its codeunit id). XPath from an XmlNode as the context, as DO calls
+  // it (PR-637's census: XmlNode.SelectSingleNode/SelectNodes and a chained AsXmlNode had no cell)
+  ...XD_NODE_CELLS,
 ];
 // BASE_ID is declared after FAMILIES, so the literal, as IO_HELPER does
 const XD_HELPER = 51000 + 1 + XD_CELLS.length;
 export const XML_DOM: Family = {
   name: "xml-dom",
   // PR-607 then PR-608: measured on bc1 (Linux BC) 2026-12-02: 120 of 127 equal; no culture cell
-  bcMeasured: { ...BC1_LINUX, task: "PR-608" },
+  // PR-638: 15 NodeXPath cells appended, measured on bc1 2026-12-03 (the 127 keep PR-608's BC rows, same build): 134 of
+  // 142 equal on edge-39aee3ead; PR-608's 7 differences unchanged, and NodeXPath.ParentOfAttribute new (#10153)
+  bcMeasured: { ...BC1_LINUX, task: "PR-638" },
   issue: "",
   known: [],
   testPermissions: "Disabled",
@@ -20444,6 +20557,304 @@ codeunit ${51000 + 1 + RV_CELLS.length} "RV Helper"
   bcMeasured: { ...BC1_LINUX, task: "PR-637" },
 };
 
+// --- PR-638: IsolatedStorage (invented identifiers, `IS`) ---
+// Whether BC rolls an isolated storage write back was unmeasured before this (R890 is the between-tests case), so no
+// cell may leave a key behind on a shared server: each one computes its answer into T, then deletes every key it can
+// have written (`H.Clean()`, in all four scopes) BEFORE the final Error. Uninstalling the app with its data removes the
+// rest. Exception: a cell whose body raises (Enc.Len215 on BC, Enc.Len216 on both) never reaches its trailing Clean;
+// it relies on the rollback, which the Txn cells measured on bc1 (BC rolls the write back), and on FinalClean.
+const IS_VARS = [
+  'H: Codeunit "IS Helper";',
+  'Row: Record "IS Row";',
+  "V: Text;",
+  "T: Text;",
+  "Ok: Boolean;",
+];
+/** A cell: clean, the body (which sets T), clean again, answer T. */
+const isc = (type: string, method: string, body: string[]): Cell =>
+  dfc(type, method, "", IS_VARS, ["H.Clean();", ...body, "H.Clean();"], "T");
+const IS_SCOPES = ["Module", "Company", "User", "CompanyAndUser"];
+/** `Contains(key, scope)` in each of the four scopes, joined by `|`. */
+const isAllScopes = (key: string): string =>
+  `T := ${IS_SCOPES.map((s) => n9(`IsolatedStorage.Contains('${key}', DataScope::${s})`)).join(" + '|' + ")};`;
+const IS_CELLS: Cell[] = [
+  // --- Basic: Set/Get/Contains/Delete in the default scope ---
+  isc("Basic", "SetGet", [
+    "Ok := IsolatedStorage.Set('IS-A', 'v1');",
+    `T := ${n9("Ok")};`,
+    "Ok := IsolatedStorage.Get('IS-A', V);",
+    `T += '|' + ${n9("Ok")} + '|' + V;`,
+  ]),
+  isc("Basic", "GetMissing", [
+    "V := 'keep';",
+    "Ok := IsolatedStorage.Get('IS-B', V);",
+    `T := ${n9("Ok")} + '|' + V;`,
+  ]),
+  isc("Basic", "ContainsCycle", [
+    `T := ${n9("IsolatedStorage.Contains('IS-A')")};`,
+    "IsolatedStorage.Set('IS-A', 'x');",
+    `T += '|' + ${n9("IsolatedStorage.Contains('IS-A')")};`,
+    "IsolatedStorage.Delete('IS-A');",
+    `T += '|' + ${n9("IsolatedStorage.Contains('IS-A')")};`,
+  ]),
+  isc("Basic", "DeleteMissing", [`T := ${n9("IsolatedStorage.Delete('IS-B')")};`]),
+  isc("Basic", "DeleteExisting", [
+    "IsolatedStorage.Set('IS-A', 'x');",
+    `T := ${n9("IsolatedStorage.Delete('IS-A')")} + '|' + ${n9("IsolatedStorage.Contains('IS-A')")};`,
+  ]),
+  isc("Basic", "Overwrite", [
+    "IsolatedStorage.Set('IS-A', 'v1');",
+    "IsolatedStorage.Set('IS-A', 'v2');",
+    "IsolatedStorage.Get('IS-A', V);",
+    "T := V;",
+  ]),
+  isc("Basic", "EmptyValue", [
+    "IsolatedStorage.Set('IS-A', '');",
+    "V := 'keep';",
+    "Ok := IsolatedStorage.Get('IS-A', V);",
+    `T := ${n9("IsolatedStorage.Contains('IS-A')")} + '|' + ${n9("Ok")} + '|[' + V + ']';`,
+  ]),
+  isc("Basic", "LongValue", [
+    "V := PadStr('', 5000, 'y');",
+    "IsolatedStorage.Set('IS-A', V);",
+    "Clear(V);",
+    "IsolatedStorage.Get('IS-A', V);",
+    `T := ${n9("StrLen(V)")} + '|' + CopyStr(V, 4999);`,
+  ]),
+  // the long key is cleaned here only (the review: if BC refused it in Contains, a shared Clean would fail every cell)
+  isc("Basic", "Key200", [
+    "H.CleanKey(H.Long200());",
+    "Ok := IsolatedStorage.Set(H.Long200(), 'x');",
+    `T := ${n9("Ok")} + '|' + ${n9("IsolatedStorage.Contains(H.Long200())")};`,
+    "H.CleanKey(H.Long200());",
+  ]),
+  // data only, never filed: key case may follow the database collation, a server setting (the review)
+  isc("Basic", "KeyCase", [
+    "IsolatedStorage.Set('IS-A', 'up');",
+    "V := '';",
+    "Ok := IsolatedStorage.Get('is-a', V);",
+    `T := ${n9("IsolatedStorage.Contains('is-a')")} + '|' + ${n9("Ok")} + '|' + V;`,
+  ]),
+  // --- Scope: where a key set in one DataScope is visible ---
+  isc("Scope", "DefaultIsModule", ["IsolatedStorage.Set('IS-S', 'm');", isAllScopes("IS-S")]),
+  isc("Scope", "CompanyOnly", [
+    "IsolatedStorage.Set('IS-S', 'c', DataScope::Company);",
+    isAllScopes("IS-S"),
+  ]),
+  isc("Scope", "UserOnly", [
+    "IsolatedStorage.Set('IS-S', 'u', DataScope::User);",
+    isAllScopes("IS-S"),
+  ]),
+  isc("Scope", "CompanyAndUserOnly", [
+    "IsolatedStorage.Set('IS-S', 'cu', DataScope::CompanyAndUser);",
+    isAllScopes("IS-S"),
+  ]),
+  isc("Scope", "SameKeyTwoScopes", [
+    "IsolatedStorage.Set('IS-S', 'm', DataScope::Module);",
+    "IsolatedStorage.Set('IS-S', 'c', DataScope::Company);",
+    "IsolatedStorage.Get('IS-S', DataScope::Module, V);",
+    "T := V;",
+    "IsolatedStorage.Get('IS-S', DataScope::Company, V);",
+    "T += '|' + V;",
+  ]),
+  isc("Scope", "DeleteWrongScope", [
+    "IsolatedStorage.Set('IS-S', 'm');",
+    `T := ${n9("IsolatedStorage.Delete('IS-S', DataScope::Company)")} + '|' + ${n9("IsolatedStorage.Contains('IS-S')")};`,
+  ]),
+  // --- Txn: does a rollback take an isolated storage write with it? A table row is the control ---
+  isc("Txn", "AssertErrorRollback", [
+    "Row.DeleteAll();",
+    "Row.K := 'R1';",
+    "Row.Insert();",
+    "IsolatedStorage.Set('IS-AE', 'x');",
+    "asserterror Error('IS boom');",
+    `T := ${n9("Row.Count()")} + '|' + ${n9("IsolatedStorage.Contains('IS-AE')")};`,
+  ]),
+  isc("Txn", "AssertErrorIsOnly", [
+    "IsolatedStorage.Set('IS-AE', 'x');",
+    "asserterror Error('IS boom');",
+    `T := ${n9("IsolatedStorage.Contains('IS-AE')")};`,
+  ]),
+  // `if Codeunit.Run` needs no write before it in the transaction, so this cell reads first and cleans only after
+  dfc(
+    "Txn",
+    "CodeunitRunRollback",
+    "",
+    IS_VARS,
+    [
+      "if IsolatedStorage.Contains('IS-RB') then T := 'dirty|';",
+      'Ok := Codeunit.Run(Codeunit::"IS Setter");',
+      `T += ${n9("Ok")} + '|' + ${n9("Row.Get('R9')")} + '|' + ${n9("IsolatedStorage.Contains('IS-RB')")};`,
+      "H.Clean();",
+    ],
+    "T",
+  ),
+  // --- Enc: SetEncrypted. Enc.Config reads the server's configuration and is never filed ---
+  isc("Enc", "Config", [
+    `T := ${n9("EncryptionEnabled()")} + '|' + ${n9("EncryptionKeyExists()")};`,
+  ]),
+  isc("Enc", "RoundTrip", [
+    "Ok := IsolatedStorage.SetEncrypted('IS-E', 'secret');",
+    `T := ${n9("Ok")};`,
+    "Ok := IsolatedStorage.Get('IS-E', V);",
+    `T += '|' + ${n9("Ok")} + '|' + V;`,
+  ]),
+  isc("Enc", "Contains", [
+    "IsolatedStorage.SetEncrypted('IS-E', 's');",
+    `T := ${n9("IsolatedStorage.Contains('IS-E')")} + '|' + ${n9("IsolatedStorage.Contains('IS-E', DataScope::Company)")};`,
+  ]),
+  isc("Enc", "Len215", [
+    "Ok := IsolatedStorage.SetEncrypted('IS-E', PadStr('', 215, 'z'));",
+    "IsolatedStorage.Get('IS-E', V);",
+    `T := ${n9("Ok")} + '|' + ${n9("StrLen(V)")};`,
+  ]),
+  isc("Enc", "Len216", [
+    "Ok := IsolatedStorage.SetEncrypted('IS-E', PadStr('', 216, 'z'));",
+    `T := ${n9("Ok")} + '|' + ${n9("IsolatedStorage.Contains('IS-E')")};`,
+  ]),
+  isc("Enc", "ThenPlain", [
+    "IsolatedStorage.SetEncrypted('IS-E', 's');",
+    "IsolatedStorage.Set('IS-E', 'p');",
+    "IsolatedStorage.Get('IS-E', V);",
+    "T := V;",
+  ]),
+  isc("Enc", "Scope", [
+    "IsolatedStorage.SetEncrypted('IS-E', 'c', DataScope::Company);",
+    "IsolatedStorage.Get('IS-E', DataScope::Company, V);",
+    `T := V + '|' + ${n9("IsolatedStorage.Contains('IS-E')")};`,
+  ]),
+  isc("Enc", "Delete", [
+    "IsolatedStorage.SetEncrypted('IS-E', 's');",
+    `T := ${n9("IsolatedStorage.Delete('IS-E')")} + '|' + ${n9("IsolatedStorage.Contains('IS-E')")};`,
+  ]),
+  // the last cell cleans after all the others (the review); run the family in one batch, in id order
+  isc("Zz", "FinalClean", ["T := 'clean';"]),
+];
+const IS_KEYS = ["IS-A", "is-a", "IS-B", "IS-S", "IS-E", "IS-RB", "IS-AE"];
+export const ISOLATED_STORAGE: Family = {
+  name: "isolated-storage",
+  issue: "",
+  known: [],
+  testPermissions: "Disabled",
+  extraIds: 2,
+  support: `table 51000 "IS Row"
+{
+    fields { field(1; K; Code[10]) { } }
+    keys { key(PK; K) { Clustered = true; } }
+}
+
+codeunit ${51000 + 1 + IS_CELLS.length} "IS Helper"
+{
+    procedure Clean()
+    begin
+${IS_KEYS.map((k) => `        CleanKey('${k}');`).join("\n")}
+    end;
+
+    procedure CleanKey(K: Text)
+    begin
+${IS_SCOPES.map((s) => `        if IsolatedStorage.Contains(K, DataScope::${s}) then\n            IsolatedStorage.Delete(K, DataScope::${s});`).join("\n")}
+    end;
+
+    procedure Long200(): Text
+    begin
+        exit(PadStr('IS-L', 200, 'x'));
+    end;
+}
+
+codeunit ${51000 + 2 + IS_CELLS.length} "IS Setter"
+{
+    trigger OnRun()
+    var
+        Row: Record "IS Row";
+    begin
+        Row.K := 'R9';
+        Row.Insert();
+        IsolatedStorage.Set('IS-RB', 'x');
+        Error('IS setter fails');
+    end;
+}
+`,
+  handles: {},
+  cells: IS_CELLS,
+  // PR-638: 27 of 28 equal on bc1, al-runner edge-39aee3ead; Enc.Len215 refused by al-runner (BC: "Unknown error"; data
+  // only, Linux BC). Enc.Config reads true|true, so the other Enc cells stand. Both roll an isolated storage write back
+  // with asserterror and with a failed Codeunit.Run
+  bcMeasured: { ...BC1_LINUX, task: "PR-638" },
+};
+
+// --- PR-638: ArrayLen over one, two and three dimensions, a variable dimension, and array kinds (invented, `AL`) ---
+const AL_VARS = [
+  "A1: array[5] of Integer;",
+  "A2: array[3, 4] of Integer;",
+  "A3: array[2, 3, 4] of Decimal;",
+  "AT: array[7] of Text[10];",
+  "AC: array[6] of Code[10];",
+  "AR: array[4] of Record Integer;",
+  "D: Integer;",
+  "I: Integer;",
+  "J: Integer;",
+  "S: Integer;",
+];
+const alc = (method: string, setup: string[], answer: string, procs?: string[]): Cell => ({
+  ...dfc("ArrayLen", method, "", AL_VARS, setup, answer),
+  ...(procs !== undefined ? { procs } : {}),
+});
+const ARRAY_LEN_CELLS: Cell[] = [
+  alc("One", [], n9("ArrayLen(A1)")),
+  alc("OneDim1", [], n9("ArrayLen(A1, 1)")),
+  alc("TwoNoDim", [], n9("ArrayLen(A2)")),
+  alc("TwoDim1", [], n9("ArrayLen(A2, 1)")),
+  alc("TwoDim2", [], n9("ArrayLen(A2, 2)")),
+  alc("ThreeNoDim", [], n9("ArrayLen(A3)")),
+  alc("ThreeDim2", [], n9("ArrayLen(A3, 2)")),
+  alc("ThreeDim3", [], n9("ArrayLen(A3, 3)")),
+  // a dimension given as a variable: one in range (the review: else "not supported" and "out of range handled wrongly"
+  // cannot be told apart), then three the array lacks (a literal one may be refused at compile time). Those answer
+  // whether it raised, never BC's error text (the user's language)
+  alc("TwoDimVar2", ["D := 2;"], n9("ArrayLen(A2, D)")),
+  alc("TwoDimVar3", ["D := 3;", "asserterror S := ArrayLen(A2, D);"], "'err'"),
+  alc("TwoDimVar0", ["D := 0;", "asserterror S := ArrayLen(A2, D);"], "'err'"),
+  alc("OneDimVar2", ["D := 2;", "asserterror S := ArrayLen(A1, D);"], "'err'"),
+  alc("Text", [], n9("ArrayLen(AT)")),
+  alc("Record", [], n9("ArrayLen(AR)")),
+  alc("VarParam", [], n9("Len(AC)"), [
+    "local procedure Len(var X: array[6] of Code[10]): Integer\n    begin\n        exit(ArrayLen(X));\n    end;",
+  ]),
+  alc(
+    "LoopSum",
+    [
+      "for I := 1 to ArrayLen(A1) do",
+      "    A1[I] := I;",
+      "for I := 1 to ArrayLen(A1) do",
+      "    S += A1[I];",
+    ],
+    n9("S"),
+  ),
+  alc(
+    "NestedLoop",
+    [
+      "for I := 1 to ArrayLen(A2, 1) do",
+      "    for J := 1 to ArrayLen(A2, 2) do",
+      "        A2[I, J] := 1;",
+      "for I := 1 to ArrayLen(A2, 1) do",
+      "    for J := 1 to ArrayLen(A2, 2) do",
+      "        S += A2[I, J];",
+    ],
+    n9("S"),
+  ),
+];
+export const ARRAY_LEN: Family = {
+  name: "array-len",
+  issue: "",
+  known: [],
+  testPermissions: "Disabled",
+  support: "",
+  handles: {},
+  cells: ARRAY_LEN_CELLS,
+  // PR-638: 13 of 17 equal on bc1, al-runner edge-39aee3ead; the 4 with a variable dimension refused by al-runner (#10152)
+  bcMeasured: { ...BC1_LINUX, task: "PR-638" },
+};
+
 export const FAMILIES: Readonly<Record<string, Family>> = {
   [UNTOUCHED_HANDLE.name]: UNTOUCHED_HANDLE,
   [DOTNET_NO_OBJECT.name]: DOTNET_NO_OBJECT,
@@ -20539,6 +20950,9 @@ export const FAMILIES: Readonly<Record<string, Family>> = {
   // PR-637: appended (BC-check number 50): views, positions, marks and ranges of Record and RecordRef, picked by
   // `census-builtin-use.ts` as DO's most-reached built-ins no family covered
   [RECORD_VIEWS.name]: RECORD_VIEWS,
+  // PR-638: appended (BC-check numbers 51 and 52), the next two picks of PR-637's ranking
+  [ISOLATED_STORAGE.name]: ISOLATED_STORAGE,
+  [ARRAY_LEN.name]: ARRAY_LEN,
 };
 
 /** The first codeunit id; cell i is `BASE + 1 + i`. */
