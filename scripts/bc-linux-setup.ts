@@ -75,6 +75,7 @@ import {
   DEMO_SERVER,
   type Decided,
   HOST,
+  PublishOutcomeUnknownError,
   type ResidentPair,
   SERVERS,
   type ServerName,
@@ -512,7 +513,8 @@ export async function withLease<T>(
     result = { ok: false, error };
   }
   if (timer !== undefined) clearInterval(timer);
-  if (!result.ok && keepOnFailure) {
+  // R1295 (PR-623): a publish with an unknown outcome may still be running on the server (R44): never released then.
+  if (!result.ok && (keepOnFailure || result.error instanceof PublishOutcomeUnknownError)) {
     console.error(
       `  lease KEPT: ${token}\n  release it when the server is known healthy: kraken coord release ${server} ${token}`,
     );

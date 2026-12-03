@@ -17,7 +17,13 @@ import type { FetchFn } from "../packages/runner/src/activation.ts";
 import { readAppIdentity } from "../packages/runner/src/published-test-app.ts";
 import { buildFakeAppWithEntries } from "../packages/runner/tests/helpers/fake-app.ts";
 import { CONTROL_SELECTOR_FILENAME } from "../packages/schemata/src/project.ts";
-import { type Conn, DEMO_SERVER, type ServerOps, sha256Of } from "./bc-app-content.ts";
+import {
+  type Conn,
+  DEMO_SERVER,
+  PublishOutcomeUnknownError,
+  type ServerOps,
+  sha256Of,
+} from "./bc-app-content.ts";
 import {
   CONTROL_APP,
   CONTROL_PINS,
@@ -481,6 +487,17 @@ describe("withLease", () => {
       calls.push("body");
     });
     expect(calls).toEqual(["take", "record:tok", "body", "release:tok"]);
+  });
+
+  // R1295 (PR-623): the publish may still be running on the server, so the server is not known healthy.
+  test("keeps the lease when a publish's outcome is unknown, even without keepOnFailure", async () => {
+    const calls: string[] = [];
+    await expect(
+      withLease("bc1", fakeLease(calls), async () => {
+        throw new PublishOutcomeUnknownError("bc1: publishing a.app: outcome unknown (cut)");
+      }),
+    ).rejects.toThrow("outcome unknown");
+    expect(calls).toEqual(["take", "record:tok"]);
   });
 
   test("releases when the body throws", async () => {

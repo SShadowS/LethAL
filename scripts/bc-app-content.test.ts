@@ -11,6 +11,8 @@ import {
   ContentUnknownError,
   type DecideInput,
   type ExtensionRow,
+  PUBLISH_CAP_MS,
+  PublishOutcomeUnknownError,
   type ServerOps,
   actAll,
   appJsonFromManifest,
@@ -50,6 +52,97 @@ describe("publishBytes schema mode", () => {
       "forcesync",
       "synchronize",
     ]);
+  });
+});
+
+// R1295 (PR-623): the publish carries its own cap; a cut publish is read back, never retried, and named unknown.
+describe("publishBytes: an explicit cap and a read-back after a cut", () => {
+  const sent = fakeNamed("Cut", "00000000-0000-0000-0000-00000000c0de", "2.0.0.0");
+  /** A dev endpoint whose publish never answers (until aborted), and whose package read answers `held`. */
+  function hanging(held: Buffer | null | "fails") {
+    const calls: { method: string; signal: boolean }[] = [];
+    const c: Conn = {
+      server: "bc2",
+      authorization: "Basic x",
+      fetch: (async (_u: unknown, init?: RequestInit) => {
+        calls.push({ method: init?.method ?? "GET", signal: init?.signal != null });
+        if (init?.method === "POST")
+          return new Promise<Response>((_, reject) => {
+            init.signal?.addEventListener("abort", () => reject(init.signal?.reason));
+          });
+        if (held === "fails") return new Response("", { status: 500 });
+        return held === null ? new Response("", { status: 404 }) : new Response(held);
+      }) as FetchFn,
+    };
+    return { c, calls };
+  }
+
+  test("a cut publish whose bytes landed: outcome unknown, read back says the bytes sent; one POST only", async () => {
+    const { c, calls } = hanging(sent);
+    const err = await publishBytes(c, "Cut.app", sent, "forcesync", 20).catch((e) => e);
+    expect(err).toBeInstanceOf(PublishOutcomeUnknownError);
+    expect(err.message).toContain("bc2: publishing Cut.app: outcome unknown (");
+    expect(err.message).toContain(
+      "cap 0.02 s); read back says: the server holds Cut 2.0.0.0, the bytes sent.",
+    );
+    expect(err.message).toContain("never retry blind");
+    expect(calls).toEqual([
+      { method: "POST", signal: true },
+      { method: "GET", signal: false },
+    ]);
+  });
+
+  test("a cut publish that did not land: the read-back names the old build, or none", async () => {
+    const old = fakeNamed("Cut", "00000000-0000-0000-0000-00000000c0de", "1.0.0.0");
+    const a = await publishBytes(hanging(old).c, "Cut.app", sent, "forcesync", 20).catch((e) => e);
+    expect(a.message).toContain(
+      "read back says: the server holds Cut 1.0.0.0, not the bytes sent (2.0.0.0 was sent)",
+    );
+    const b = await publishBytes(hanging(null).c, "Cut.app", sent, "forcesync", 20).catch((e) => e);
+    expect(b.message).toContain("read back says: the server holds no Cut");
+  });
+
+  test("a read-back that fails is named, and the error is still outcome unknown", async () => {
+    const err = await publishBytes(hanging("fails").c, "Cut.app", sent, "forcesync", 20).catch(
+      (e) => e,
+    );
+    expect(err).toBeInstanceOf(PublishOutcomeUnknownError);
+    expect(err.message).toContain(
+      'the read-back failed too (bc2: LethAL "Cut": the dev endpoint answered HTTP 500',
+    );
+  });
+
+  test("the default cap is 600 s, and an answered refusal stays a plain failure with no read-back", async () => {
+    expect(PUBLISH_CAP_MS).toBe(600_000);
+    const calls: string[] = [];
+    const c: Conn = {
+      server: "bc1",
+      authorization: "Basic x",
+      fetch: (async (_u: unknown, init?: RequestInit) => {
+        calls.push(init?.method ?? "GET");
+        return new Response("AL1024 refused", { status: 422 });
+      }) as FetchFn,
+    };
+    const err = await publishBytes(c, "a.app", sent).catch((e) => e);
+    expect(err).not.toBeInstanceOf(PublishOutcomeUnknownError);
+    expect(err.message).toBe("bc1: publishing a.app failed (HTTP 422): AL1024 refused");
+    expect(calls).toEqual(["POST"]);
+  });
+
+  test("an answered refusal whose body cannot be read still names its HTTP status, not an unknown outcome", async () => {
+    const body = new ReadableStream({
+      start: (ctl) => ctl.error(new Error("socket closed")),
+    });
+    const c: Conn = {
+      server: "bc1",
+      authorization: "Basic x",
+      fetch: (async () => new Response(body, { status: 500 })) as unknown as FetchFn,
+    };
+    const err = await publishBytes(c, "a.app", sent).catch((e) => e);
+    expect(err).not.toBeInstanceOf(PublishOutcomeUnknownError);
+    expect(err.message).toBe(
+      "bc1: publishing a.app failed (HTTP 500): (the answer's body could not be read: socket closed)",
+    );
   });
 });
 
@@ -598,6 +691,27 @@ describe("decideAll / actAll", () => {
     await expect(actAll(decided, s.ops, () => {})).rejects.toThrow(
       "the target T is a kept minted build 1.0.20747.9; run the target's gate, or bc-republish.ts republish --mint target, then re-run setup",
     );
+  });
+
+  // R1295 (PR-623): the same shape as F6.2, but the publish's outcome is unknown: no remedy (it is an action), type kept.
+  test("an unknown publish outcome is re-thrown as it is: its type kept, no remedy appended", async () => {
+    const minted = buildFakeAppWithEntries({
+      "NavxManifest.xml": `<Package><App Id="${T_ID}" Name="T" Publisher="LethAL" Version="1.0.20747.9" /><Build Timestamp="t" /></Package>`,
+      "src/MutationSelector.Codeunit.al": "x",
+    });
+    const s = fakeServer({ T: { pkg: minted, rows: [row("1.0.20747.9")] } });
+    s.ids.set(T_ID, "T");
+    const unknown = new PublishOutcomeUnknownError("bc3: publishing D: outcome unknown (cut)");
+    s.ops.publish = async () => {
+      throw unknown;
+    };
+    const items: AppItem[] = [
+      { ...item("target", fakeNamed("T", T_ID), "target"), gateDeploys: true },
+      { ...item("tests", fakeNamed("D", D_ID), "dependent"), targetDir: "target" },
+    ];
+    const decided = await decideAll(items, s.ops, "setup", () => {});
+    expect(await actAll(decided, s.ops, () => {}).catch((e) => e)).toBe(unknown);
+    expect(unknown.message).toBe("bc3: publishing D: outcome unknown (cut)");
   });
 
   test("actAll refuses to run at all when anything was refused", async () => {
