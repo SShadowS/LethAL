@@ -149,3 +149,45 @@ leg passed (receipt `/coord/handoff/PR-635/root-10dd-s2/private/`). The orchestr
    - setfilter-boolean-language-words and code-gl-to-biginteger read the same on `current`.
 
 The private gate runs again after items 1-3, from master. A move not named here is a BLOCK, sent to the orchestrator.
+
+## 6. Amendment 3: the keep probe is clean, so there is one keep entry, `ran-after`
+
+**Probe:** `/coord/handoff/PR-635/keep-probe/` (invented AL, `app/src/Probe.al`; driver `drive.ts`; readings
+`readings-10dd.txt`).
+- One serve daemon of 10dd50ecb, `testIsolation: "test"` as LethAL sends, and 11 entries requests in sequence.
+- The detector D_Detect pings a publisher. A binding that is still live bumps a SingleInstance counter, and a carried
+  row shows in a table count.
+
+**Readings:**
+- **Positive control:** Z1 binds a manual subscriber, passes, and never unbinds. Z2, the next test of the same
+  codeunit, reads `bumps=1`. So the detector sees a carried binding.
+- **Item 2, R1019's binding cascade:** A_BindThenFail fails, then B_BindAgain fails "already bound" carrying
+  `ranAfterRefused`, which matches leg C's reading.
+  - The next ENTRY reads `bumps=0 rows=0` in order X,Y and in order Y,X,Y.
+  - The next REQUEST also reads `bumps=0 rows=0`, both times.
+- **Item 3, a kept head refusal:** H0's HTTP refusal, then H1 (inserts a row, fails) and H2 (binds, fails), both
+  carrying `ranAfterRefused`.
+  - The next entry and the next request read `bumps=0 rows=0`, in order H,Y and in order Y,H,Y.
+- One daemon throughout: no request error and no restart. The baseline detector and every later detector read the
+  same.
+
+**The entry:**
+`ran-after: ^NotRun: out-of-scope: ran after (?:refused|failed) test [^ (\r\n]+ \(${SAFE_TAIL}.*$`
+- It matches the note the decoder builds from `ranAfterRefused` (§1).
+- The failed or refused test's name and reason are free text, so they take SAFE_TAIL, as `cascade` does: no timeout
+  or panic word anywhere.
+- The greedy tail is contained as in `cascade`: the head test ran in the SAME request, so its own row is in the same
+  answer and judged by its own rule. An unsafe head closes the daemon anyway.
+- Install, OnRun and setup refusals ("ran after refused install code" and the like) are NOT matched: their daemon
+  still closes.
+
+**Leg C:** the `cascade-manual-binding` case (`B_BindAgain`) is also accepted when kept under `ran-after`, because
+ADR-083 turned that cascade into a ran-after row. The `cascade` case is unchanged (on this build LaterFails is a plain
+fail "later").
+
+**Predicted on 10dd50ecb:**
+- C: `serve-keep-reasons` is no longer unkept, and `cascade-manual-binding` reads kept. `refusal-cascade` reads gone
+  (amendment 2).
+- RC: no `al-runner-v3-keep-near-miss` (the row is kept), so RC's warning set equals the committed one.
+- The warn-level moves of amendment 2, item 4, stay, and are al-runner's own.
+- Every other leg passes as before. On `current`: no change (no row carries the field).
