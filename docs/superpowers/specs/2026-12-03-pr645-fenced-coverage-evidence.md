@@ -35,6 +35,9 @@ filter, or the wrong build resident); `declared` > 0 with `procedures` 0 means t
 
 ## 3. Scope and size
 
+- **Not the client path** (`client-fenced`, bcdev-client): it builds its maps per codeunit from the driver's
+  download (`clientCoverageOf`), with no server stats, and no client run has shown an R1328-type miss. Left out of
+  this item (found during the build); a later item if one does.
 - **Only fenced baseline rows** (bcdev with `coverageMode: "fenced"`): those are the only rows that carry coverage.
   NULL on every other row, on every al-runner row, on a `procedure`/`none` run, and on every older store (added by
   the store's migration, like `own_duration_ms`).
