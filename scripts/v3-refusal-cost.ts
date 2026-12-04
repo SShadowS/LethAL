@@ -41,8 +41,8 @@ export interface Family {
 export const FAMILIES: readonly Family[] = [
   {
     id: "deferred-duplicate-insert",
-    // PR-668: #8267 is closed (not planned) and no open issue covers this shape (#8289 is asserterror exit/break/continue)
-    issue: "#8267",
+    // PR-669: filed as #10317 (#8267 is closed as not planned; #8289 is asserterror exit/break/continue)
+    issue: "#10317",
     label:
       "a duplicate-key Insert still deferred when a test under a non-default TransactionModel ends",
     pattern: /error of a duplicate-key Insert .* is deferred/,
