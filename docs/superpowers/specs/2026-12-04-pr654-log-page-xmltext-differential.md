@@ -89,3 +89,26 @@ The review found 2 BLOCKs and 5 NOTEs. The changes, all made before any run:
 - **NOTE 4: what a Log cell can show.** The test app has no telemetry connection string, so a Log cell can show only
   whether a call shape raises. The tally says "does not raise", never "validated".
 - **NOTE 5:** the controls hold; no change.
+
+## Revision 3 (after a fixture defect on bc2, before the re-run)
+**The first BC run did not measure the Page group.** It ran on bc2, 2026-12-04, with r2's 51 cells. Its data is kept in
+`/coord/handoff/PR-654/bc/` and is not scored. What the Page cells that open the page answered:
+- **Route B:** 16 of the 17 failed with "The field with ID = 2104010090 is not found on the page." `LookupPick` uses
+  only `GoToKey` and `OK`, and it answered.
+- **Route A:** all 17 failed with one and the same refusal, a .NET `NotSupportedException` from a non-GUI session.
+  That is r2's NOTE 1 case.
+
+**The cause, a defect in this family:** the page's fields declared no `ApplicationArea`. On bc2, BC hides such a field
+from a TestPage. al-runner shows it.
+
+The changes, made before the re-run:
+- **The fix:** `K` and `N` now declare `ApplicationArea = All`. A test pins this.
+- **A new control cell, `Pg.NoAppArea`:** a field `M` with no `ApplicationArea`, which its handler reads.
+- **A new cell, `Env.AppAreaSetting`:** it answers `ApplicationArea()`, the session's application areas. Whether BC
+  hides a field like `M` depends on the company's experience setting, which is server and company configuration. This
+  cell records that setting next to the reading.
+- **What is filed for `Pg.NoAppArea`:** a difference is filed upstream only if it does not depend on that setting, or
+  if the repro can name the setting it depends on (the orchestrator's condition).
+- **The family:** 53 cells, Log 17, Pg 19, Env 1, Xt 16. 18 of them open the page.
+- **Route A's Pg refusal:** if route A again refuses all 18 Page cells with one and the same refusal, NOTE 1 holds: the Pg
+  group is compared between al-runner and route B.
