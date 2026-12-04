@@ -269,4 +269,137 @@ codeunit 50112 "Cz Use"
       "(chain).Get",
     ]);
   });
+
+  // R1337: an unqualified record method keys as `Record.M` only where an implicit record is in scope, and an
+  // extension's call to a procedure its base object declares is that procedure, not a built-in.
+  test("the Record fallback needs an implicit record; an extension sees its base object's procedures", () => {
+    const cat = readCatalog({
+      items: [
+        { area: "methods", owner: "System", name: "Sleep" },
+        { area: "methods", owner: "Record", name: "SetRange" },
+        { area: "methods", owner: "Session", name: "CurrentClientType", static: true },
+      ],
+    });
+    const src = `table 50120 "Cz Base"
+{
+    fields { field(1; K; Code[10]) { } }
+    procedure Sleep(D: Integer)
+    begin
+    end;
+    procedure TOwn()
+    begin
+        Rec.Sleep(1);
+    end;
+}
+
+codeunit 50128 "Cz Own"
+{
+    procedure COwn()
+    begin
+        Sleep(1);
+    end;
+    procedure Sleep(D: Integer)
+    begin
+    end;
+}
+
+tableextension 50121 "Cz Base Ext" extends "Cz Base"
+{
+    procedure TExt()
+    begin
+        Sleep(1);
+        SetRange(K, 'A');
+    end;
+}
+
+page 50122 "Cz Card"
+{
+    SourceTable = "Cz Base";
+    procedure Sleep(D: Integer)
+    begin
+    end;
+    procedure PSrc()
+    begin
+        SetRange(K, 'A');
+    end;
+}
+
+pageextension 50123 "Cz Card Ext" extends "Cz Card"
+{
+    procedure PExt()
+    begin
+        Sleep(1);
+        SetRange(K, 'A');
+    end;
+}
+
+page 50124 "Cz Plain Page"
+{
+    procedure PNoSrc()
+    begin
+        SetRange(K, 'A');
+    end;
+}
+
+codeunit 50125 "Cz Plain"
+{
+    trigger OnRun()
+    begin
+        SetRange(K, 'A');
+    end;
+    procedure CPlain()
+    begin
+        SetRange(K, 'A');
+        Sleep(1);
+        if CurrentClientType() = ClientType::Web then;
+    end;
+}
+
+codeunit 50126 "Cz TableNo"
+{
+    TableNo = "Cz Base";
+    trigger OnRun()
+    begin
+        SetRange(K, 'A');
+    end;
+    procedure CNotRun()
+    begin
+        SetRange(K, 'A');
+    end;
+}
+
+report 50127 "Cz Report"
+{
+    dataset
+    {
+        dataitem(Row; "Cz Base")
+        {
+            trigger OnPreDataItem()
+            begin
+                SetRange(K, 'A');
+            end;
+        }
+    }
+}
+`;
+    const files = [{ path: "src/r.al", root: wrapRoot(parseAL(src)) }];
+    const keys = builtinCalls(files, buildSemanticContext(files), cat)
+      .map((c) => `${c.procedure}:${c.key}`)
+      .sort();
+    expect(keys).toEqual(
+      [
+        "TExt:Record.SetRange",
+        "PSrc:Record.SetRange",
+        "PExt:Record.SetRange",
+        "CPlain:System.Sleep",
+        // an unqualified Session static (DO calls `CurrentClientType()` and `BindSubscription(...)` so)
+        "CPlain:Session.CurrentClientType",
+        "OnRun:Record.SetRange",
+        "OnPreDataItem:Record.SetRange",
+        // not keyed: the object's own Sleep (Cz Own, and `Rec.Sleep` in the table), the two extensions' Sleep
+        // (the base object's procedure), SetRange in a page with no
+        // SourceTable, in a plain codeunit, and outside a TableNo codeunit's OnRun
+      ].sort(),
+    );
+  });
 });
