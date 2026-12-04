@@ -2994,6 +2994,11 @@ export interface BcDevConfigSection {
   readonly webClientBaseUrl?: string;
   /** PR-479: the built bcdev-client sidecar (a `.dll` run with dotnet, or an executable). Absent: the build output of `scripts/build-client-driver.ts`. */
   readonly clientDriverPath?: string;
+  /**
+   * PR-653 (R1289): the SQLite file that holds the reach prune's replay evidence between runs, one per project and
+   * server, apart from a run's `--db`. Read only with `LETHAL_BC_REACH_PRUNE_REUSE=1`, which is refused without it.
+   */
+  readonly replayEvidenceStore?: string;
 }
 
 export interface LethalConfigFile {
@@ -3275,6 +3280,14 @@ export function validateBcDevConfig(
   ) {
     throw new Error(
       `lethal.config.json, bcdev section: "clientDriverPath" ${JSON.stringify(raw.clientDriverPath)} is not a non-empty string`,
+    );
+  }
+  if (
+    raw.replayEvidenceStore !== undefined &&
+    (typeof raw.replayEvidenceStore !== "string" || raw.replayEvidenceStore === "")
+  ) {
+    throw new Error(
+      `lethal.config.json, bcdev section: "replayEvidenceStore" ${JSON.stringify(raw.replayEvidenceStore)} is not a non-empty string`,
     );
   }
   return raw as BcDevConfigSection;
@@ -5197,7 +5210,7 @@ export async function runFromCliWithAccept(
   const parsed: RunCliConfig =
     given.backendKind === "bcdev" && configStop ? { ...given, stopHungSessions: true } : given;
   // PR-606: the reach prune's knob, refused by name before anything runs (the server-side check is the control's).
-  const bcReachPrune = bcReachPruneFromEnv(process.env);
+  const bcReachPrune = bcReachPruneFromEnv(process.env, configFile.bcdev?.replayEvidenceStore);
   if (bcReachPrune !== undefined) {
     const g = parsed.groupRuns;
     assertBcReachPruneConfig({

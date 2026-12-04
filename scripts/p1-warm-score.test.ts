@@ -143,6 +143,72 @@ describe("score", () => {
   });
 });
 
+describe("PR-653: the net column and the reuse counts", () => {
+  const step = (test: string, ownMs: number) => ({ test, ownMs });
+  test("skipped test time is the own time of the dropped tests on E0 and SUFFIX rows only", () => {
+    const s = score([
+      row("a", { steps: [step("1.A", 5), step("1.B", 700)], dropped: ["1.B"] }),
+      row("b", { steps: [step("1.A", 5), step("1.B", 300)], dropped: ["1.B"] }),
+      // decision "none" skips nothing, whatever `dropped` says
+      row("c", { decision: "none", steps: [step("1.B", 9_999)], dropped: ["1.B"] }),
+    ]);
+    expect(s.net.skippedMs).toBe(1_000);
+  });
+  /** S4 (a): an audit's own batch record (mode "reuse-audit"), one per key, whether or not a row used the key. */
+  const auditRow = (key: string, auditMs: number): ShadowRow =>
+    ({
+      siteKey: `(reuse-audit)|${key}`,
+      mode: "reuse-audit",
+      payload: { verdict: "", killer: null, key, auditMs },
+    }) as unknown as ShadowRow;
+  const rep = (key: string | null, ms: number, reuse?: { state: string; auditMs?: number }) => ({
+    key,
+    doubleDisagrees: null,
+    ms,
+    ...(reuse !== undefined ? { reuse } : {}),
+  });
+  test("replay time counts once per key, whichever row carries it; audit time comes from the batch records, once per key", () => {
+    const s = score([
+      row("a", { replay: rep("k1", 400, { state: "miss" }) }),
+      row("b", { replay: rep("k1", 0, { state: "miss" }) }), // reused in memory: ~0
+      row("c", { replay: rep("k2", 0, { state: "audit-ok" }) }),
+      row("d", { replay: rep("k2", 0, { state: "audit-ok" }) }),
+      row("e", { replay: rep("k3", 0, { state: "hit" }) }),
+      auditRow("k2", 90),
+      auditRow("k2", 70), // the same key twice (two lanes): once, the larger
+      auditRow("k-unused", 200), // an audit no row used still cost its time
+    ]);
+    expect(s.net.replayMs).toBe(400);
+    expect(s.net.auditMs).toBe(290);
+    expect(s.net.netMs).toBe(0 - 400 - 290);
+    expect(s.net.reuse).toEqual({ "audit-ok": 2, hit: 1, miss: 2 });
+    expect(s.rows).toBe(5); // the audit records are not mutant rows
+  });
+  test("M3: a failed replay (no key) still counts its ms, once per row; a keyed one once per key", () => {
+    const s = score([
+      row("a", { replay: rep(null, 300) }),
+      row("b", { replay: rep(null, 500) }),
+      row("c", { replay: rep("k1", 400) }),
+      row("d", { replay: rep("k1", 0) }),
+    ]);
+    expect(s.net.replayMs).toBe(300 + 500 + 400);
+  });
+  test("M3: a dropped step with no own time throws; it is never counted as 0", () => {
+    for (const noOwn of [{ test: "1.B", ownMs: null }, { test: "1.B" }])
+      expect(() => score([row("a", { steps: [noOwn, step("1.A", 5)], dropped: ["1.B"] })])).toThrow(
+        "1.B has no ownMs",
+      );
+    // A step that is not dropped may lack its own time: it is not part of the skipped sum.
+    expect(
+      score([row("a", { steps: [{ test: "1.A", ownMs: null }, step("1.B", 7)], dropped: ["1.B"] })])
+        .net.skippedMs,
+    ).toBe(7);
+  });
+  test("a leg with no reuse states reports none", () => {
+    expect(score([row("a")]).net.reuse).toEqual({});
+  });
+});
+
 describe("compareLegs", () => {
   test("per site key: verdict and killer; one-leg keys counted apart; no shared key refused", () => {
     const c = compareLegs(

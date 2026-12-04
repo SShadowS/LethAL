@@ -362,18 +362,63 @@ describe("pin 1: no flag, config or file can change od", () => {
     const loop = ev.slice(ev.indexOf("export async function replayIsolating"));
     expect(loop).toContain("a.od.add(t)");
   });
-  test("review r2 finding 4: the batch's od is only copied, or handed to replayIsolating, never aliased", () => {
-    const uses = files.flatMap(({ f, text }) =>
-      [...text.matchAll(/^.*\bprune\.od\b(?!F).*$/gm)].map((m) => `${f}: ${m[0].trim()}`),
+  test("PR-653 (spec §2.2.3): the one other writer is reuseLend's merge of a lent entry's stored od, behind the reuse knob", () => {
+    const others = files.flatMap(({ f, text }) =>
+      [...text.matchAll(/\b(?!od\b)\w*Od\.(add|delete|clear)\(/g)].map((m) => `${f}: ${m[0]}`),
     );
-    const allowed = [/new Set\(\w+\.prune\.od\)/, /replayIsolating\(\{ .*, od: a\.prune\.od \}\)/];
+    expect(others).toEqual(["bc-replay-reuse.ts: batchOd.add("]);
+    const reuse = files.find((x) => x.f === "bc-replay-reuse.ts")?.text ?? "";
+    const lend = reuse.slice(reuse.indexOf("export function reuseLend"));
+    expect(lend.indexOf("batchOd.add(t)")).toBeGreaterThan(lend.indexOf("if (!b.on) return"));
+    expect(lend.indexOf("batchOd.add(t)")).toBeGreaterThan(lend.indexOf("hitUsable("));
+  });
+  test("review r2 finding 4: the batch's od is only copied, or handed to replayIsolating, never aliased", () => {
+    // PR-653 (M5): EVERY `<name>.od` use, so a renamed alias of the batch's set (`prune0.od`) is read too, not only
+    // `prune.od`. Each allowed shape is a copy, a read, or the one hand-over to a function that names itself below.
+    const uses = files.flatMap(({ f, text }) =>
+      [...text.matchAll(/^.*\b\w+\.od\b(?!F).*$/gm)].map((m) => `${f}: ${m[0].trim()}`),
+    );
+    const allowed = [
+      // the batch's set, copied
+      /new Set\(\w+\.prune\.od\)/,
+      // the batch's set handed to replayIsolating (its one writer)
+      /replayIsolating\(\{ .*, od: a\.prune\.od \}\)/,
+      // PR-653: the batch's set handed to the reuse merge (`reuseLend` adds a lent entry's stored od, after its checks)
+      /\? reuseLend\(reuse, reuseKey, pruneMethods, args\.prune\.od\)/,
+      // PR-653: the batch's set handed to reuseBatchStart as `batchOd`: a READ-ONLY ReadonlySet there
+      /^orchestrator\.ts: batchOd: prune0\.od,$/,
+      // replayIsolating's own internals: planning with, copying, and its one writer
+      /planCalls\(a\.methods, a\.settings, a\.od\)/,
+      /const od = new Set\(a\.od\);/,
+      /^bc-warm-evidence\.ts: a\.od\.add\(t\);$/,
+      // a stored entry's od (a plain array): copied, or read by the merge, never the batch's set
+      /\[\.\.\.entry\.payload\.od, \.\.\.a\.batchOd\]/,
+      /for \(const t of lend\.entry\.payload\.od\) batchOd\.add\(t\);/,
+      /od: new Set\(entry\.payload\.od\),/,
+      /pruneOd = new Set\(lent\.entry\.payload\.od\);/,
+      /for \(const t of lent\.entry\.payload\.od\)/,
+      // a mutant's own planning set (not the batch's): copied, read, or taken from a replay's result
+      /od: \[\.\.\.a\.od\]\.sort\(\)/,
+      /const od = \[\.\.\.a\.od\]\.sort\(\);/,
+      /a\.od\.has\(test\)/,
+      /^bc-reach-prune\.ts: od: a\.od,$/,
+      /^orchestrator\.ts: od = first\.od;$/,
+      /pruneOd = replayed\.od;/,
+      /planCalls\(pruneMethods, PRUNE_PLAN, replayed\.od\)/,
+      /od: \[\.\.\.replayed\.od\],/,
+    ];
     expect(uses.length).toBeGreaterThan(0);
     expect(uses.filter((u) => !allowed.some((r) => r.test(u)))).toEqual([]);
+    // Every allowed shape is used (an unused entry is a stale allowance).
+    for (const r of allowed) expect(uses.some((u) => r.test(u))).toBe(true);
+    // The alias the review named is really covered: a `prune0.od` use is in the scanned set.
+    expect(uses.some((u) => /prune0\.od/.test(u))).toBe(true);
   });
   test("the batch's od is born empty, in pruneBatchOf only", () => {
     const births = files.flatMap(({ f, text }) =>
       [...text.matchAll(/\bod: new Set\(([^)]*)\)/g)].map((m) => `${f}: ${m[1]}`),
     );
-    expect(births).toEqual(["orchestrator.ts: "]);
+    // PR-653: a reuse audit replays in its stored layout with a snapshot of the stored od (never the batch's set).
+    expect(births).toEqual(["orchestrator.ts: ", "orchestrator.ts: entry.payload.od"]);
   });
 });

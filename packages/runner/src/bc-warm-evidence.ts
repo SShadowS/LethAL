@@ -468,6 +468,8 @@ export async function replaySequence(a: {
   readonly buildHash: string;
   /** The bc server's NAME (bc1-bc3 share one host). */
   readonly server: string;
+  /** PR-653: a stored layout to replay in, instead of planning one (an audit). Absent: `planCalls`, as before. */
+  readonly calls?: readonly (readonly number[])[];
 }): Promise<{
   readonly key: string;
   readonly calls: readonly (readonly number[])[];
@@ -492,7 +494,7 @@ export async function replaySequence(a: {
     );
   const controlVersion = await a.backend.controlVersion();
   const tests = a.methods.map((m) => m.key);
-  const calls = planCalls(a.methods, a.settings, a.od);
+  const calls = a.calls ?? planCalls(a.methods, a.settings, a.od);
   const key = replayKey({
     tests,
     calls,
