@@ -101,6 +101,8 @@ export const SWEEP_JOINS: readonly { readonly family: string; readonly join: str
   { family: "array-len", join: "PR-638/joined-array-len.tsv" },
   // PR-652: BC route A (LethAL's own per-method path on bc2), the one the result counts
   { family: "notices-write-tx", join: "PR-652/joined-routeA.tsv" },
+  // PR-654: BC route B (bcdev_test_run on bc2): route A's non-GUI session refuses every page, so B measures the Pg group
+  { family: "log-page-xmltext", join: "PR-654/joined-routeB.tsv" },
 ];
 
 /** The families SWEEP_JOINS does not list (no stored BC answer): named in the summary so a gap is never silent. */

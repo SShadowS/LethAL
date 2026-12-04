@@ -35,6 +35,7 @@ import {
   ISOLATED_STORAGE,
   JSON_TEXT,
   LANGUAGE_REGION,
+  LOG_PAGE_XMLTEXT,
   NOTICES_WRITE_TX,
   NO_CLIENT,
   NUMBERS_TEXT,
@@ -6552,6 +6553,8 @@ describe("PR-531: pathCells", () => {
       // PR-652: every Notification cell, Commit and SelectLatestVersion, a used Codeunit.Run result, and the Err cells
       // that call NW Actions (which also holds the Notification action)
       "notices-write-tx": [45, "0db2c574c3a8"],
+      // PR-654: the 18 Page cells that open the page (handlers bound); Pg.GetRecordNoRun is not one
+      "log-page-xmltext": [18, "28174297232c"],
       "io-streams": [0, "4f53cda18c2b"],
       "errors-temp-2": [10, "b76989c775ce"],
       "io-streams-2": [0, "4f53cda18c2b"],
@@ -8344,5 +8347,77 @@ describe("PR-652: the notices-write-tx family", () => {
         });
       expect({ c: name(c), del: /\.Delete\(/.test(ls) }).toEqual({ c: name(c), del: false });
     }
+  });
+});
+
+describe("PR-654: the log-page-xmltext family", () => {
+  const f = LOG_PAGE_XMLTEXT;
+  const name = (c: Cell): string => `${c.type}.${c.method}`;
+
+  // Red: insert the family before notices-write-tx, or drop it from FAMILIES.
+  test("place 53 of FAMILIES (BC-check number 54): its BC-check id", () => {
+    expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(52);
+    expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051054");
+  });
+
+  test("53 cells with distinct names, by group", () => {
+    expect(new Set(f.cells.map(name)).size).toBe(53);
+    const groups: Record<string, number> = {};
+    for (const c of f.cells) groups[c.type] = (groups[c.type] ?? 0) + 1;
+    expect(groups).toEqual({ Log: 17, Pg: 19, Env: 1, Xt: 16 });
+  });
+
+  // Red: drop ApplicationArea from K or N: BC hid them from the TestPage on bc2 (r3), and every Page cell measured nothing.
+  test("every page field but the control M declares an ApplicationArea", () => {
+    const fields = [...f.support.matchAll(/field\((\w+); Rec\.\w+\) \{([^}]*)\}/g)].map((m) => [
+      m[1],
+      (m[2] ?? "").includes("ApplicationArea = All;"),
+    ]);
+    expect(fields).toEqual([
+      ["K", true],
+      ["N", true],
+      ["M", false],
+    ]);
+  });
+
+  // Red: drop ClearLastError() from lxLogCell: route A's one session would hand cell N cell N-1's V:[...] text.
+  test("every Log cell that reads the last error clears it first", () => {
+    const unclear = f.cells
+      .filter((c) => c.type === "Log" && c.call.includes("GetLastErrorText"))
+      .filter((c) => c.setup?.[0] !== "ClearLastError();")
+      .map(name);
+    expect(unclear).toEqual([]);
+  });
+
+  // Red: a handler that writes only the page's value: "never ran" and "opened empty" both answer V:[].
+  test("every Page handler leaves a mark in G before any value", () => {
+    const unmarked = f.cells
+      .filter((c) => c.type === "Pg")
+      .flatMap((c) => (c.handlers ?? []).map((h) => [name(c), h] as const))
+      .filter(([, h]) => !/G := [^;\n]*'[^']+'/.test(h))
+      .map(([n]) => n);
+    expect(unmarked).toEqual([]);
+  });
+
+  // Red: drop H.Seed() from a Page cell: it would read whatever rows another cell or run left.
+  test("every Page cell seeds its rows first", () => {
+    const unseeded = f.cells
+      .filter((c) => c.type === "Pg" && c.setup?.[0] !== "H.Seed();")
+      .map(name);
+    expect(unseeded).toEqual([]);
+  });
+
+  // Red: go back to `asserterror` + a fixed 'err' (a no-raise answers in the server's language), or answer the text.
+  test("the AsXmlText error cells answer whether it raised, through a TryFunction", () => {
+    const tried = f.cells.filter((c) => c.call.includes("TryAsText(N)")).map(name);
+    expect(tried).toEqual(["Xt.AsXmlTextElement", "Xt.AsXmlTextCData"]);
+    for (const c of f.cells.filter((x) => x.type === "Xt"))
+      expect({
+        c: name(c),
+        asserterror: (c.setup ?? []).some((l) => l.startsWith("asserterror")),
+      }).toEqual({
+        c: name(c),
+        asserterror: false,
+      });
   });
 });
