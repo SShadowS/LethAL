@@ -23729,8 +23729,93 @@ describe("C02-06 Task 5.4: runVerify", () => {
     expect(m1?.verdict).toBe("error");
     expect(m1?.invalidBaseline).toEqual(["Sandbox Tests.RedAtBaseline"]);
     expect(m1?.testsRun).toContain("Sandbox Tests.OverBudgetDetected");
+    // PR-650 (e): M0001 RAN against its valid green tests and survived; a survival with a test left out is `error`.
+    expect(m1?.failureNote).toContain("valid green test(s) and survived");
+    expect(m1?.failureNote).toContain("Sandbox Tests.RedAtBaseline (");
+    expect(calls(fx.trace) as unknown[]).toContainEqual({ call: "activate", tag: "b", id: "M0001" });
     expect(m2?.verdict).toBe("killed");
     expect(out.exitCode).toBe(5);
+  });
+
+  /** PR-650: the methods run under an active mutant (single runs and group calls), in call order. */
+  const mutantMethods = (fx: Awaited<ReturnType<typeof verifyFixture>>): string[] => {
+    const tr = calls(fx.trace) as Array<{
+      call: string;
+      id?: string | null;
+      method?: string;
+      methods?: Array<[string, number]>;
+    }>;
+    let active: string | null = null;
+    const out: string[] = [];
+    for (const c of tr) {
+      if (c.call === "activate") active = c.id ?? null;
+      else if (active !== null && c.call === "run" && c.method !== undefined) out.push(c.method);
+      else if (active !== null && c.call === "runMany")
+        out.push(...(c.methods ?? []).map((m) => m[0]));
+    }
+    return out;
+  };
+
+  test("PR-650 (a, b): a stable NEW test's kill stands while a red old test is left out, which never runs under a mutant, and exit is 5", async () => {
+    const fx = await verifyFixture({ withNewTest: true, killerRef: NEWT, unmutated: () => undefined });
+    const out = await fx.verify(["0/M0001"]);
+    const [m1] = out.results;
+    expect(m1?.verdict).toBe("killed");
+    expect(m1?.killingTest).toEqual(NEWT);
+    expect(m1?.killedByNewTest).toBe(true);
+    expect(m1?.invalidBaseline).toEqual(["Sandbox Tests.RedAtBaseline"]);
+    expect(out.newTests.map((t) => [t.test, t.state])).toEqual([
+      ["New Tests.OverBudgetDetected", "stable"],
+    ]);
+    // (b) the left-out test ran at baseline only, never under a mutant (the confirmation included).
+    const under = mutantMethods(fx);
+    expect(under.length).toBeGreaterThan(0);
+    expect(under).not.toContain("RedAtBaseline");
+    expect(out.exitCode).toBe(5);
+  });
+
+  test("PR-650 (d): a kill by an unchanged OLD test while a test is left out is error, not killed", async () => {
+    // Default killer M0001, any covering method (the old OverBudgetDetected kills); RedAtBaseline is red.
+    const fx = await verifyFixture({ unmutated: () => undefined });
+    const out = await fx.verify(["0/M0001"]);
+    const [m1] = out.results;
+    expect(m1?.verdict).toBe("error");
+    expect(m1?.killingTest).toBeUndefined();
+    expect(m1?.failureNote).toContain("is unchanged since the source run");
+    expect(m1?.invalidBaseline).toEqual(["Sandbox Tests.RedAtBaseline"]);
+    expect(out.exitCode).toBe(4);
+  });
+
+  test("PR-650 (g): a survivor whose every method lacks a valid green baseline is error and never activated", async () => {
+    const fx = await verifyFixture({ killer: "M0002", unmutated: () => undefined });
+    fx.store.db
+      .query("UPDATE mutants SET covering_tests = ? WHERE run_id = ? AND mutant_code = ?")
+      .run(JSON.stringify(["Sandbox Tests.RedAtBaseline"]), fx.installed.fromRunId, "M0002");
+    const out = await fx.verify(["0/M0002"]);
+    const [m2] = out.results;
+    expect(m2?.verdict).toBe("error");
+    expect(m2?.failureNote).toContain("invalid baseline: every requested test method needs");
+    expect(m2?.invalidBaseline).toEqual(["Sandbox Tests.RedAtBaseline"]);
+    expect(calls(fx.trace)).not.toContainEqual({ call: "activate", tag: "b", id: "M0002" });
+    expect(out.exitCode).toBe(4);
+  });
+
+  test("PR-650 (h): a non-stable NEW killer with a test left out is R873's error", async () => {
+    const fx = await verifyFixture({
+      withNewTest: true,
+      killerRef: NEWT,
+      // As R873's own test: the new test kills, then fails its unmutated rerun (nth 3); RedAtBaseline is red.
+      unmutated: ({ ref, nth }) =>
+        ref.codeunitId === NEWT.codeunitId && nth >= 3
+          ? { ref, outcome: "fail", durationMs: 5, failureMessage: "flaked" }
+          : undefined,
+    });
+    const out = await fx.verify(["0/M0001"]);
+    const [m1] = out.results;
+    expect(m1?.verdict).toBe("error");
+    expect(m1?.failureNote).toContain("(R873)");
+    expect(m1?.killingTest).toBeUndefined();
+    expect(m1?.invalidBaseline).toEqual(["Sandbox Tests.RedAtBaseline"]);
   });
 
   test("a mutant whose new test is red at baseline is error, although its covering test is green", async () => {
@@ -23748,8 +23833,11 @@ describe("C02-06 Task 5.4: runVerify", () => {
     expect(out.newTests.map((t) => [t.test, t.state, t.failure])).toEqual([
       ["New Tests.OverBudgetDetected", "red", "new-red"],
     ]);
-    // Every new test joins every survivor's request, so a red one makes each of them `error`:
-    // nothing was measured, which decision 7 answers 4, ahead of 5.
+    // PR-650: the red new test is left out and M0001 runs on its old tests, where the fixture's old
+    // OverBudgetDetected kills it; an old-test kill with a test left out is not trusted, so `error`.
+    expect(m1?.failureNote).toContain("is not trusted");
+    expect(m1?.failureNote).toContain("New Tests.OverBudgetDetected");
+    // Every row is `error`, which decision 7 answers 4, ahead of 5.
     expect(out.exitCode).toBe(4);
   });
 
@@ -23907,8 +23995,48 @@ describe("C02-06 Task 5.4: runVerify", () => {
     expect(out.results[0]?.verdict).toBe("error");
     expect(out.results[0]?.invalidBaseline).toEqual(["New Tests.OverBudgetDetected"]);
     expect(out.results[0]?.failureNote).toContain("not fresh");
+    expect(out.results[0]?.failureNote).toContain("is not trusted"); // PR-650: the old-test kill rule's note
     expect(out.newTests.map((t) => t.state)).toEqual(["flaky-unknown"]);
     expect(out.exitCode).toBe(4);
+  });
+
+  test("PR-650 (j): with nothing left out, the calls and the output equal a run with the option off", async () => {
+    const run = async (leaveOut: boolean) => {
+      const fx = await verifyFixture({ withNewTest: true, killerRef: NEWT });
+      const out = await fx.verify(["0/M0001,0/M0002"], {
+        runNamed: async (cfg) => runNamedMutants({ ...cfg, leaveOutInvalidBaseline: leaveOut }),
+      });
+      // Each fixture mints its own random artifact id; nothing else may differ.
+      const callText = JSON.stringify(calls(fx.trace)).replace(/"artifactId":"[0-9a-f]{32}"/g, "");
+      return { callText, results: out.results, exitCode: out.exitCode };
+    };
+    const on = await run(true);
+    expect(on.results.every((r) => r.invalidBaseline === undefined)).toBe(true);
+    expect(on.callText.length).toBeGreaterThan(100);
+    expect(on).toEqual(await run(false));
+  });
+
+  test("PR-650 (f): a pass in a reused session is left out AND not run, so it cannot kill", async () => {
+    // Only the new test kills, and its baseline pass is not fresh. Non-strict's `green` set would keep and run it
+    // (and the row would read killed); the left-out filter does not, so M0001 survives its old tests: error.
+    let id = 0;
+    const fx = await verifyFixture({
+      withNewTest: true,
+      killerRef: NEWT,
+      session: ({ kind, ref }) => {
+        id += 1;
+        return kind === "unmutated" && ref.codeunitId === NEWT.codeunitId
+          ? { sessionId: 1000 + id, testRunsBefore: 2 }
+          : { sessionId: 1000 + id, testRunsBefore: 0 };
+      },
+    });
+    const out = await fx.verify(["0/M0001"]);
+    const [m1] = out.results;
+    expect(m1?.verdict).toBe("error");
+    expect(m1?.killingTest).toBeUndefined();
+    expect(m1?.invalidBaseline).toEqual(["New Tests.OverBudgetDetected"]);
+    expect(m1?.failureNote).toContain("valid green test(s) and survived");
+    expect(m1?.failureNote).toContain("not fresh");
   });
 
   test("a new test whose fresh baseline answers error is infra-error, not red, and its mutant is error (R262)", async () => {
@@ -23922,6 +24050,7 @@ describe("C02-06 Task 5.4: runVerify", () => {
     const out = await fx.verify(["0/M0001"]);
     expect(out.results[0]?.verdict).toBe("error");
     expect(out.results[0]?.invalidBaseline).toEqual(["New Tests.OverBudgetDetected"]);
+    expect(out.results[0]?.failureNote).toContain("is not trusted"); // PR-650: the old-test kill rule's note
     expect(out.newTests.map((t) => [t.state, t.runs[0]?.outcome, t.runs[0]?.fresh])).toEqual([
       ["infra-error", "error", true],
     ]);
@@ -24024,6 +24153,10 @@ describe("C02-06 Task 5.4: runVerify", () => {
     });
     const out = await fx.verify(["0/M0001"]);
     expect(out.newTests.map((t) => [t.state, t.runs[0]?.outcome])).toEqual([["red", "skip"]]);
+    // PR-650: the skipped new test is left out like any red one, and the old-test kill is not trusted.
+    expect(out.results[0]?.verdict).toBe("error");
+    expect(out.results[0]?.invalidBaseline).toEqual(["New Tests.OverBudgetDetected"]);
+    expect(out.results[0]?.failureNote).toContain("is not trusted");
   });
 
   test("verify passes every new test, and only new tests, as rerunOnUnmutated, and always requireEveryMethodGreen", async () => {
@@ -24038,6 +24171,8 @@ describe("C02-06 Task 5.4: runVerify", () => {
     expect(seen).toHaveLength(1);
     const [cfg] = seen;
     expect(cfg?.requireEveryMethodGreen).toBe(true);
+    // PR-650: and always leaves a method without a valid green baseline out, in place of a void.
+    expect(cfg?.leaveOutInvalidBaseline).toBe(true);
     expect(cfg?.rerunOnUnmutated?.map((m) => testKey(m))).toEqual(["79102::OverBudgetDetected"]);
     const all = [
       "79100::OverBudgetDetected",

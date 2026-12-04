@@ -13233,6 +13233,14 @@ export interface NamedMutantsConfig {
    */
   readonly requireEveryMethodGreen?: boolean;
   /**
+   * PR-650 (R1331), with `requireEveryMethodGreen` only (`lethal verify`): a mutant whose methods include some without
+   * a valid green baseline run is NOT made `error`. It runs against exactly the methods `invalidBaselineReason`
+   * accepts (never a non-fresh pass), and the rest are named in its FINAL outcome's `invalidBaseline`. A mutant with
+   * none left is `error`, never activated, as under decision 13. Verify alone decides what such a row's verdict means
+   * (its post-pass keeps only kills by new, stable tests). Off: decision 13 unchanged.
+   */
+  readonly leaveOutInvalidBaseline?: boolean;
+  /**
    * R-236c: tests with a reachable call that may open a TestPage, by `testKeyOf`, each with its
    * reason. Never sent: their baseline and rerun are the synthetic refused `skip`, so they are
    * never green and never run against a mutant. `lethal verify` never plans one; this is the guard.
@@ -13526,6 +13534,10 @@ async function runNamedMutantsBody(
   }
   const outcomes: SessionOutcome[] = [];
   const strict = cfg.requireEveryMethodGreen === true;
+  // PR-650: mutant id -> the methods left out of its run. Only the main selection fills it (a probe sends one method,
+  // so one invalid method leaves it none, and it is `error` as before).
+  const leftOut =
+    strict && cfg.leaveOutInvalidBaseline === true ? new Map<string, LeftOutMethods>() : undefined;
   const baselineTests = baselineTestsOf(named);
   let failing = false; // R-496: an error is already unwinding through the teardown
   let failure: { readonly error: unknown } | undefined; // R508: that error, warned if lost
@@ -13601,7 +13613,7 @@ async function runNamedMutantsBody(
           unreached = applied.unreached;
           notRerun = applied.notRerun;
         }
-        return selectNamed(baseline, named, scope, installed.batchIndex, strict);
+        return selectNamed(baseline, named, scope, installed.batchIndex, strict, leftOut);
       },
     });
     // R259: before the reruns, so decision 11 still reruns each new test after every mutant run.
@@ -13673,7 +13685,21 @@ async function runNamedMutantsBody(
     };
   };
   const byId = new Map(outcomes.map((o) => [o.mutant.mutantId, o]));
-  const answered = named.map(({ mutant }) => byId.get(mutant.mutantId) ?? notRunOf(mutant));
+  const answeredRaw = named.map(({ mutant }) => byId.get(mutant.mutantId) ?? notRunOf(mutant));
+  // PR-650: the left-out methods go on the FINAL outcome (after every invalidation above); the verdict is not touched.
+  const answered =
+    leftOut === undefined || leftOut.size === 0
+      ? answeredRaw
+      : answeredRaw.map((o) => {
+          const l = leftOut.get(o.mutant.mutantId);
+          if (l === undefined) return o;
+          if (o.invalidBaseline !== undefined) {
+            throw new Error(
+              `${who}: ${o.mutant.mutantId} was run with methods left out, but its outcome already names an invalid baseline (a bug)`,
+            );
+          }
+          return { ...o, invalidBaseline: l.refs, invalidBaselineWhy: l.why };
+        });
   // R259: a lost lease or an unattested batch discards the probes' verdicts too.
   const probeOutcomes = probeRuns?.map((p) => p.outcome ?? notRunOf(p.mutant));
   if (probeOutcomes !== undefined) applyBatchInvalidations(probeOutcomes, invalidations);
@@ -13906,6 +13932,12 @@ async function runProbes(
   }
 }
 
+/** PR-650: one mutant's methods left out of its run, and why ("<name> (<why>)", same order). */
+interface LeftOutMethods {
+  readonly refs: readonly TestMethodRef[];
+  readonly why: readonly string[];
+}
+
 /**
  * C02-04b: `select` for named mutants. Only methods green at THIS baseline run against a mutant;
  * a mutant with none is recorded `error` with its own methods' baseline failures. Nothing is
@@ -13918,6 +13950,8 @@ function selectNamed(
   batchIndex: number,
   /** C02-06 decision 13: `requireEveryMethodGreen`. */
   strict: boolean,
+  /** PR-650: `leaveOutInvalidBaseline` (strict only); filled with each run mutant's left-out methods. */
+  leftOut?: Map<string, LeftOutMethods>,
 ): CoveringPlan | undefined {
   const rowByKey = new Map(baseline.map((b) => [testKeyOf(b.ref), b]));
   const green = new Set(
@@ -13931,6 +13965,19 @@ function selectNamed(
         const why = invalidBaselineReason(rowByKey.get(testKeyOf(m))?.verdict);
         return why === undefined ? [] : [{ ref: m, text: `${qualifiedTestName(m)} (${why})` }];
       });
+      // PR-650: run on exactly the methods decision 13 accepts (NOT `green` below, which keeps non-fresh passes).
+      const valid = methods.filter(
+        (m) => invalidBaselineReason(rowByKey.get(testKeyOf(m))?.verdict) === undefined,
+      );
+      if (leftOut !== undefined && invalid.length > 0 && valid.length > 0) {
+        leftOut.set(mutant.mutantId, {
+          refs: invalid.map((i) => i.ref),
+          why: invalid.map((i) => i.text),
+        });
+        mutants.push(mutant);
+        perMutantTests.set(mutant.mutantId, valid);
+        continue;
+      }
       if (invalid.length > 0) {
         record(
           scope.store,

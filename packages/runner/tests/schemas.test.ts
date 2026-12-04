@@ -1927,6 +1927,16 @@ describe("generated JSON Schemas — report and stream (R152)", () => {
         "timings",
         "verifySchemaVersion",
       ],
+      // PR-650: the same seven; v10 only changed what results[].invalidBaseline means.
+      "verify-v10.schema.json": [
+        "counts",
+        "exitCode",
+        "newTests",
+        "ok",
+        "results",
+        "timings",
+        "verifySchemaVersion",
+      ],
     });
   });
 

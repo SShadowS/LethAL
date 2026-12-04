@@ -13,6 +13,11 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 
 ### Changed
 
+- **`lethal verify` leaves out a requested test with no valid green unmutated run, in place of voiding the
+  survivor** (PR-650, R1331). The mutant runs against the remaining tests. A kill by a stable NEW test stands; a kill
+  by an old test and a survival read `error`, naming the tests left out in `invalidBaseline`. Any such row blocks
+  exit `0` (`5`, or `4` when every row is `error`). Before, one red new test made every survivor it reached `error`. Verify schema v10:
+  `invalidBaseline` may now sit on a `killed` row.
 - **`condition-true` and `blank-argument` are default operators; `--profile slim` is the old default set** (PR-209,
   R868, R1136). A default run now holds both, with R868's hang rules. Measured on DO: +12.7% mutants (5,526 on 43,511)
   at 0.91x the per-mutant cost, about +11.5% wall. `swap-workdate-today` stays opt-in. `--profile slim` on `run`
