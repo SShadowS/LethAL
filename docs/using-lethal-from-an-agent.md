@@ -815,7 +815,7 @@ A kill by one of your NEW tests stands (it still has to be `stable`, below). A k
 is `error`: that test passed against the mutant in the source run, so the kill may come from a
 different environment. A survival is `error` too, since a left-out test could have killed it. With
 no valid test left, the row is `error` and the mutant never ran. Any row with an `invalidBaseline`
-blocks exit `0` (it gives `5`). Fix those tests (they must pass unmutated, in a fresh session) and
+blocks exit `0`: it gives `5`, or `4` when every measured row is `error`. Fix those tests (they must pass unmutated, in a fresh session) and
 run verify again. If the test's state is `infra-error`, read both runs before editing it (below).
 
 The results database and the `--progress-out` events record what the run itself saw: for an old-test

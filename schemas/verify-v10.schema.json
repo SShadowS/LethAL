@@ -177,7 +177,7 @@
           },
           "invalidBaseline": {
             "type": "array",
-            "description": "PR-650: requested methods without a valid green unmutated run in a fresh session. They are listed in testsRun but were left out: the mutant ran against the other requested methods. A kill by a new test stands; a kill by an old test, or a survival, is error; with no valid method left it is error and was never run. Any row carrying it blocks exit 0.",
+            "description": "PR-650: requested methods without a valid green unmutated run in a fresh session. They are listed in testsRun but were left out: the mutant ran against the other requested methods. A kill by a new test stands if that test is stable (R873); a kill by an old test, or a survival, is error; with no valid method left it is error and was never run. Any row carrying it blocks exit 0.",
             "items": { "type": "string" }
           },
           "killingTest": {

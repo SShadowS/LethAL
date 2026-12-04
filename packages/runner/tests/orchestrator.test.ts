@@ -23833,8 +23833,11 @@ describe("C02-06 Task 5.4: runVerify", () => {
     expect(out.newTests.map((t) => [t.test, t.state, t.failure])).toEqual([
       ["New Tests.OverBudgetDetected", "red", "new-red"],
     ]);
-    // Every new test joins every survivor's request, so a red one makes each of them `error`:
-    // nothing was measured, which decision 7 answers 4, ahead of 5.
+    // PR-650: the red new test is left out and M0001 runs on its old tests, where the fixture's old
+    // OverBudgetDetected kills it; an old-test kill with a test left out is not trusted, so `error`.
+    expect(m1?.failureNote).toContain("is not trusted");
+    expect(m1?.failureNote).toContain("New Tests.OverBudgetDetected");
+    // Every row is `error`, which decision 7 answers 4, ahead of 5.
     expect(out.exitCode).toBe(4);
   });
 
@@ -23992,8 +23995,25 @@ describe("C02-06 Task 5.4: runVerify", () => {
     expect(out.results[0]?.verdict).toBe("error");
     expect(out.results[0]?.invalidBaseline).toEqual(["New Tests.OverBudgetDetected"]);
     expect(out.results[0]?.failureNote).toContain("not fresh");
+    expect(out.results[0]?.failureNote).toContain("is not trusted"); // PR-650: the old-test kill rule's note
     expect(out.newTests.map((t) => t.state)).toEqual(["flaky-unknown"]);
     expect(out.exitCode).toBe(4);
+  });
+
+  test("PR-650 (j): with nothing left out, the calls and the output equal a run with the option off", async () => {
+    const run = async (leaveOut: boolean) => {
+      const fx = await verifyFixture({ withNewTest: true, killerRef: NEWT });
+      const out = await fx.verify(["0/M0001,0/M0002"], {
+        runNamed: async (cfg) => runNamedMutants({ ...cfg, leaveOutInvalidBaseline: leaveOut }),
+      });
+      // Each fixture mints its own random artifact id; nothing else may differ.
+      const callText = JSON.stringify(calls(fx.trace)).replace(/"artifactId":"[0-9a-f]{32}"/g, "");
+      return { callText, results: out.results, exitCode: out.exitCode };
+    };
+    const on = await run(true);
+    expect(on.results.every((r) => r.invalidBaseline === undefined)).toBe(true);
+    expect(on.callText.length).toBeGreaterThan(100);
+    expect(on).toEqual(await run(false));
   });
 
   test("PR-650 (f): a pass in a reused session is left out AND not run, so it cannot kill", async () => {
@@ -24030,6 +24050,7 @@ describe("C02-06 Task 5.4: runVerify", () => {
     const out = await fx.verify(["0/M0001"]);
     expect(out.results[0]?.verdict).toBe("error");
     expect(out.results[0]?.invalidBaseline).toEqual(["New Tests.OverBudgetDetected"]);
+    expect(out.results[0]?.failureNote).toContain("is not trusted"); // PR-650: the old-test kill rule's note
     expect(out.newTests.map((t) => [t.state, t.runs[0]?.outcome, t.runs[0]?.fresh])).toEqual([
       ["infra-error", "error", true],
     ]);
@@ -24132,6 +24153,10 @@ describe("C02-06 Task 5.4: runVerify", () => {
     });
     const out = await fx.verify(["0/M0001"]);
     expect(out.newTests.map((t) => [t.state, t.runs[0]?.outcome])).toEqual([["red", "skip"]]);
+    // PR-650: the skipped new test is left out like any red one, and the old-test kill is not trusted.
+    expect(out.results[0]?.verdict).toBe("error");
+    expect(out.results[0]?.invalidBaseline).toEqual(["New Tests.OverBudgetDetected"]);
+    expect(out.results[0]?.failureNote).toContain("is not trusted");
   });
 
   test("verify passes every new test, and only new tests, as rerunOnUnmutated, and always requireEveryMethodGreen", async () => {
