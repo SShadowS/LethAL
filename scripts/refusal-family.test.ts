@@ -4,6 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   ARRAY_LEN,
+  ASSUMPTIONS_9625,
+  AS_ROUTE_B_ONLY,
   BASE_ID,
   BC_UNAVAILABLE_TABLES,
   CAPTIONS_LANGUAGES,
@@ -6560,6 +6562,8 @@ describe("PR-531: pathCells", () => {
       "log-page-xmltext": [18, "28174297232c"],
       // PR-655: the two CurrentClientType cells (Env.ClientType, Env.ClientTypeIn)
       "module-env": [2, "495b82d88ce2"],
+      // PR-660: the ten page cells (Px)
+      "assumptions-9625": [10, "eacffc80bcf5"],
       "io-streams": [0, "4f53cda18c2b"],
       "errors-temp-2": [10, "b76989c775ce"],
       "io-streams-2": [0, "4f53cda18c2b"],
@@ -8478,5 +8482,72 @@ describe("PR-655: the module-env family", () => {
   // Red: drop the dependency: Mod.CurDependencies and the Dep cells would read no System Application.
   test("the app declares System Application as its one dependency", () => {
     expect(f.dependencies?.map((d) => d.id)).toEqual(["63ca2fa4-4f03-4f2b-a480-172fef340d3f"]);
+  });
+});
+
+describe("PR-660: the assumptions-9625 family", () => {
+  const f = ASSUMPTIONS_9625;
+  const name = (c: Cell): string => `${c.type}.${c.method}`;
+
+  // Red: insert the family before module-env, or drop it from FAMILIES.
+  test("place 55 of FAMILIES (BC-check number 56): its BC-check id", () => {
+    expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(54);
+    expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051056");
+  });
+
+  // r2: no StartSession group (review BLOCK 1: both BC routes refuse it under Codeunit isolation)
+  test("49 cells with distinct names, by group", () => {
+    expect(new Set(f.cells.map(name)).size).toBe(49);
+    const groups: Record<string, number> = {};
+    for (const c of f.cells) groups[c.type] = (groups[c.type] ?? 0) + 1;
+    expect(groups).toEqual({ Xl: 18, Tf: 20, Px: 10, Ev: 1 });
+  });
+
+  // Red: drop a name from the list, or name a cell that does not exist. The list is the pre-commitment: every Px cell,
+  // and only those, is judged by route B only.
+  test("the route-B-only list names exactly the Px cells", () => {
+    const b: string[] = [...AS_ROUTE_B_ONLY];
+    expect(b).toEqual(f.cells.map(name).filter((n) => n.startsWith("Px.")));
+    expect(b).toHaveLength(10);
+  });
+
+  // Red: drop the leading GlobalLanguage(1033) from a non-Xl cell: route A runs every cell in one session, so it would
+  // run under the last Xl cell's language (review NOTE 3).
+  test("every non-Xl cell starts in English", () => {
+    const off = f.cells
+      .filter((c) => c.type !== "Xl" && c.setup?.[0] !== "GlobalLanguage(1033);")
+      .map(name);
+    expect(off).toEqual([]);
+  });
+
+  // Red: give a translated unit its source as the target, or drop a file: a target equal to its source cannot show
+  // which file answered.
+  test("four translation files; every target but the two empty targets differs from its source", () => {
+    const files = Object.keys(f.translations ?? {}).sort();
+    expect(files).toEqual([
+      "Translations/AS.de-AT.xlf",
+      "Translations/AS.de-DE.xlf",
+      "Translations/AS.nl-BE.xlf",
+      "Translations/AS.nl-NL.xlf",
+    ]);
+    const units = Object.values(f.translations ?? {}).flatMap((x) =>
+      [...x.matchAll(/<source>(.*?)<\/source>\s*<target[^>]*>(.*?)<\/target>/g)].map((m) => [
+        m[1],
+        m[2],
+      ]),
+    );
+    expect(units).toHaveLength(15);
+    expect(units.filter(([s, t]) => s === t)).toEqual([]);
+    expect(units.filter(([, t]) => t === "")).toHaveLength(2);
+  });
+
+  // Red: a separator-anchored action with an Enabled expression: disabled, it never runs, and the anchor cell reads
+  // nothing (the first al-runner run of r1 showed it).
+  test("the separator-anchored actions carry no Enabled expression", () => {
+    for (const a of ["XAfter", "XBefore"]) {
+      const block = new RegExp(`action\\(${a}\\)\\s*\\{[^}]*`).exec(f.support)?.[0] ?? "";
+      expect(block.length).toBeGreaterThan(0);
+      expect(block).not.toContain("Enabled");
+    }
   });
 });

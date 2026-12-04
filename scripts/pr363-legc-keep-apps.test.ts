@@ -107,6 +107,8 @@ const FULL_APP_SHA256: Readonly<Record<string, string>> = {
   "log-page-xmltext": "79c376329854fc6a28a562c27e3d58006db446d8a19b242eaefd262c7400e73a",
   // PR-655: added with the family (the 26-cell app after its Opus review: CurDependencies reads Get only past 0)
   "module-env": "ab1de22574881802b7e0377ed47e30b5b442ec74cd434601d0dea4b648e1ef78",
+  // PR-660: added with the family (49 cells, r2 after its Opus review: no StartSession, English first, more Px and Tf)
+  "assumptions-9625": "391381583aad394706cc4bd7f57aa564febcf8ef3ac6bdea136a03c25a207b34",
 };
 
 describe("PR-363: emitApp's subset option", () => {
