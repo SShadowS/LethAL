@@ -12,9 +12,14 @@
  *   word (`Record "Customer"` -> `Record`, `List of [Text]` -> `List`). `Rec`/`xRec` count as `Record`.
  * - `Name.Method` when the receiver is a bare name that is no variable: a static built-in (`IsolatedStorage.Get`), or an
  *   object-type reference (`Codeunit.Run`).
- * - `System.Name`, `Dialog.Name` or `Record.Name` for an unqualified call (a global function, or a record method on the
- *   implicit `Rec`), unless the enclosing object declares a procedure of that name.
- * - `(chain).Method` when the receiver is itself an expression (its type is not resolved here) and some type has it.
+ * - `System.Name`, `Dialog.Name`, a static `Database.Name` or `Text.Name` (PR-652: `Commit()`, `CopyStr(...)`), or
+ *   `Record.Name` for an unqualified call (a global function, or a record method on the implicit `Rec`), unless the
+ *   enclosing object declares a procedure of that name.
+ * - `Type.Method` too when the receiver is a field or a call (PR-652): a field of a project table (`R.Data`, `Rec.Data`,
+ *   or a bare `Data` inside the table or a tableextension of it) takes the field's type, and `X.M()` takes M's return
+ *   type from the catalog. So one call keys alike however it is spelled.
+ * - `(chain).Method` only when such a receiver's type is not established (a field of a table the project does not
+ *   declare, a `Joker` return) and some type has the method.
  *
  * The same keying runs over every family's emitted app, so "covered" means a family cell makes that very call.
  * With `--report`, each call is weighted by the tests that reach its procedure: the union of `coveringTests` of the
@@ -30,7 +35,10 @@ import {
   buildSemanticContext,
 } from "../packages/engine/src/semantic/context";
 import { resolveVarRef } from "../packages/engine/src/semantic/resolve-var-ref";
-import type { SourceFile } from "../packages/engine/src/semantic/symbol-table";
+import {
+  type SourceFile,
+  enclosingObjectScopeKey,
+} from "../packages/engine/src/semantic/symbol-table";
 import { collectAlFiles } from "./lib/collect-al-files";
 import { FAMILIES, emitApp } from "./refusal-family";
 
@@ -77,18 +85,37 @@ export interface CallSite {
 
 /**
  * The built-in methods by owner type, from al-runner's `docs/language-catalog.json` (items of area `methods`):
- * lowercase owner -> lowercase method -> `Owner.Method` as the catalog spells it.
+ * lowercase owner -> lowercase method -> `Owner.Method` as the catalog spells it, and the type it returns (null when
+ * the catalog names none).
  */
-export type Catalog = ReadonlyMap<string, ReadonlyMap<string, string>>;
+export interface CatalogMethod {
+  readonly key: string;
+  readonly returns: string | null;
+  /** The catalog's `static`: callable on the type name (`Text.CopyStr`), not only on a value. */
+  readonly static: boolean;
+}
+export type Catalog = ReadonlyMap<string, ReadonlyMap<string, CatalogMethod>>;
 
 export function readCatalog(json: {
-  items: readonly { area: string; owner: string; name: string }[];
+  items: readonly {
+    area: string;
+    owner: string;
+    name: string;
+    returns?: string | null;
+    static?: boolean | null;
+  }[];
 }): Catalog {
-  const out = new Map<string, Map<string, string>>();
+  const out = new Map<string, Map<string, CatalogMethod>>();
   for (const i of json.items) {
     if (i.area !== "methods" || i.owner === "") continue;
-    const m = out.get(i.owner.toLowerCase()) ?? new Map<string, string>();
-    m.set(i.name.toLowerCase(), `${i.owner}.${i.name}`);
+    const m = out.get(i.owner.toLowerCase()) ?? new Map<string, CatalogMethod>();
+    // An overload listed twice: static if any listing is.
+    const prev = m.get(i.name.toLowerCase());
+    m.set(i.name.toLowerCase(), {
+      key: `${i.owner}.${i.name}`,
+      returns: i.returns ?? prev?.returns ?? null,
+      static: i.static === true || prev?.static === true,
+    });
     out.set(i.owner.toLowerCase(), m);
   }
   return out;
@@ -117,7 +144,83 @@ export function builtinCalls(
 }
 
 const lookup = (cat: Catalog, owner: string, method: string): string | null =>
-  cat.get(owner.toLowerCase())?.get(method.toLowerCase()) ?? null;
+  cat.get(owner.toLowerCase())?.get(method.toLowerCase())?.key ?? null;
+
+const lookupStatic = (cat: Catalog, owner: string, method: string): string | null => {
+  const m = cat.get(owner.toLowerCase())?.get(method.toLowerCase());
+  return m?.static === true ? m.key : null;
+};
+
+/** A resolved type: its base type, and for a `Record "X"` the table name. */
+interface Typed {
+  readonly base: string;
+  readonly table: string | null;
+}
+
+/** `Joker` is the catalog's "depends on the arguments" return type: not a type the census can key by. */
+function typed(typeText: string): Typed | null {
+  const base = baseType(typeText);
+  if (base.toLowerCase() === "joker") return null;
+  return { base, table: base.toLowerCase() === "record" ? namedObject(typeText) : null };
+}
+
+/** The table behind the implicit `Rec` where `node` stands: its table, or a tableextension's base table. */
+function recTable(node: ALSyntaxNode, ctx: SemanticContext): string | null {
+  const key = enclosingObjectScopeKey(node);
+  if (key === null) return null;
+  const i = key.indexOf(":");
+  const kind = key.slice(0, i);
+  const name = key.slice(i + 1);
+  if (kind === "table") return name;
+  if (kind === "tableextension")
+    return (
+      ctx.symbols.tableExtensions.find((e) => e.name.toLowerCase() === name.toLowerCase())
+        ?.baseObject ?? null
+    );
+  return null;
+}
+
+function fieldType(table: string, member: string, ctx: SemanticContext): Typed | null {
+  const name = strip(member).toLowerCase();
+  const f = ctx.symbols.fieldsOf(table).find((x) => x.name.toLowerCase() === name);
+  return f === undefined ? null : typed(f.typeText);
+}
+
+/**
+ * PR-652: the type of a call's receiver, so one call keys alike however it is spelled (`B.Data`, `Rec.Data` and a
+ * bare `Data` inside the table are all `Blob`). A name: a variable's declared type, `Rec`/`xRec`, or a field of the
+ * implicit `Rec`. `X.F`: field F of X's project table. `X.M()`: M's return type in the catalog. Null when any step
+ * is not established here (a field of a table the project does not declare, a method returning `Joker`).
+ */
+function typeOf(node: ALSyntaxNode, ctx: SemanticContext, cat: Catalog): Typed | null {
+  if (node.kind === ALNodeKind.field_access) {
+    const recv = node.childForFieldName("object");
+    const member = node.childForFieldName("member");
+    if (recv === null || member === null) return null;
+    const t = typeOf(recv, ctx, cat);
+    return t === null || t.table === null ? null : fieldType(t.table, member.text, ctx);
+  }
+  if (node.kind === ALNodeKind.procedure_call) {
+    const callee = node.childForFieldName("function");
+    if (callee === null || callee.kind !== ALNodeKind.field_access) return null;
+    const recv = callee.childForFieldName("object");
+    const member = callee.childForFieldName("member");
+    if (recv === null || member === null) return null;
+    const t = typeOf(recv, ctx, cat);
+    if (t === null) return null;
+    const r = cat.get(t.base.toLowerCase())?.get(strip(member.text).toLowerCase())?.returns;
+    return r === undefined || r === null ? null : typed(r);
+  }
+  const v = resolveVarRef(node, ctx);
+  if (v !== null) return typed(v.typeText);
+  const low = strip(node.text).toLowerCase();
+  const table = recTable(node, ctx);
+  if (low === "rec" || low === "xrec") return { base: "Record", table };
+  const f = table === null ? null : fieldType(table, node.text, ctx);
+  if (f !== null) return f;
+  // A type name used statically (`XmlElement.Create(...)`, `Text.CopyStr(...)`).
+  return cat.has(low) ? { base: strip(node.text), table: null } : null;
+}
 
 /** A built-in call's key, or null for anything the catalog does not name (a project or dependency procedure). */
 function keyOf(call: ALSyntaxNode, ctx: SemanticContext, cat: Catalog): string | null {
@@ -127,28 +230,35 @@ function keyOf(call: ALSyntaxNode, ctx: SemanticContext, cat: Catalog): string |
   const own = (name: string): boolean =>
     object !== null && ctx.symbols.resolveProcedure(object, name) !== null;
   if (callee.kind !== ALNodeKind.field_access) {
-    // A global function (System, Dialog), else a record method on the implicit `Rec` inside a table or page.
+    // A global function (System, Dialog, and since PR-652 the Database and Text statics AL lets a call name
+    // unqualified: `Commit()`, `CopyStr(...)`), else a record method on the implicit `Rec` inside a table or page.
     const name = strip(callee.text);
     if (own(name)) return null;
     return (
-      lookup(cat, "System", name) ?? lookup(cat, "Dialog", name) ?? lookup(cat, "Record", name)
+      lookup(cat, "System", name) ??
+      lookup(cat, "Dialog", name) ??
+      lookupStatic(cat, "Database", name) ??
+      lookupStatic(cat, "Text", name) ??
+      lookup(cat, "Record", name)
     );
   }
   const recv = callee.childForFieldName("object");
   const member = callee.childForFieldName("member");
   if (recv === null || member === null) return null;
   const method = strip(member.text);
-  if (recv.kind === ALNodeKind.procedure_call || recv.kind === ALNodeKind.field_access) {
-    // The receiver is an expression whose type is not resolved here: kept only when SOME type has the method.
+  const chain = recv.kind === ALNodeKind.procedure_call || recv.kind === ALNodeKind.field_access;
+  const r = strip(recv.text);
+  const low = r.toLowerCase();
+  if (!chain && (low === "rec" || low === "xrec"))
+    return own(method) ? null : lookup(cat, "Record", method);
+  const t = typeOf(recv, ctx, cat);
+  if (t !== null) return lookup(cat, t.base, method);
+  if (chain) {
+    // An expression whose type is not established here: kept only when SOME type has the method.
     for (const methods of cat.values())
       if (methods.has(method.toLowerCase())) return `(chain).${method}`;
     return null;
   }
-  const v = resolveVarRef(recv, ctx);
-  if (v !== null) return lookup(cat, baseType(v.typeText), method);
-  const r = strip(recv.text);
-  const low = r.toLowerCase();
-  if (low === "rec" || low === "xrec") return own(method) ? null : lookup(cat, "Record", method);
   // A static built-in (`IsolatedStorage.Get`) or an object-type reference (`Codeunit.Run`).
   return lookup(cat, r, method);
 }
