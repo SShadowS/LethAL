@@ -75,3 +75,33 @@ counts for it, as in PR-654.
 - **Recorded-only cells are never compared.**
 - **Never filed:** Linux-BC culture answers, error text in the server's language, a pair of refusals.
 - A new roadmap item holds the tally.
+
+## Revision 2 (after the Opus review, before any run)
+The review found 1 BLOCK and 8 NOTEs. The changes, all made before any run:
+
+- **BLOCK 1: a Mod cell where the two BC routes disagree.** Both routes run the same app on the same server, so such a
+  difference comes from the route, not from the runtime.
+  - A Mod cell is compared with al-runner only where route A equals route B, or by route B under the fallback above.
+  - A Mod cell whose A and B answers differ moves to the runner-dependent bucket. It is recorded and not filed.
+- **NOTE 2: the Perm cells have no control for a false answer.** The tally says what they show: the answer for this
+  server's user with `TestPermissions = Disabled`. It never says "covered".
+  - `TestPermissions` is set for the whole family, so a contrast cell under `Restrictive` would need a second family.
+    It is not added.
+- **NOTE 3: `Mod.CurDependencies`.** The cell now calls `Get` only when the count is above 0, so a runtime that reports
+  no dependencies still answers its count.
+- **NOTE 4: `Mod.UnknownIdStatement` and `Mod.NullGuid`.** If BC raises an error where al-runner answers, or the other
+  way round, that difference can be filed. The rule that error text in the server's language is never filed applies
+  only to the wording, never to whether an error was raised.
+- **NOTE 5: `Env.ClientType`.** It formats an option value with format 9. A difference there is recorded together with
+  `Env.ClientTypeIn`, which does not use Format. The client type is read from `ClientTypeIn`.
+- **NOTE 6: the test for the app's own Name and Id.** It now looks anywhere in the answer, except where the module is
+  compared with itself (`= MI.Name`, `GetModuleInfo(MI.Id, …)`, `IsNullGuid(MI.Id)`, `MI.Name.EndsWith(`).
+- **NOTE 7 (census): kept as a known limit.** A query column or test page control named like one of its type's methods
+  is typed as that method. Skipping TestPage receivers would instead lose every real `TP.Filter.SetFilter(...)`, which
+  is common. The limit is marked in the code.
+- **NOTE 8 (census): filed as R1337.** These two gaps existed before PR-655:
+  - the Record fallback in an unqualified lookup is not limited to tables and pages;
+  - in an extension object, a procedure of the base object is not resolved.
+- **NOTE 9 (census): `X.M` without parentheses is not itself keyed.** In `Resp.Content.ReadAs(T)`, `Content` is not
+  counted, which is the safe direction. Noted.
+- **The app's hash** is re-pinned for NOTE 3. The cells are unchanged: 26.
