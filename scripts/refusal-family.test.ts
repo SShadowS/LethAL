@@ -6553,8 +6553,8 @@ describe("PR-531: pathCells", () => {
       // PR-652: every Notification cell, Commit and SelectLatestVersion, a used Codeunit.Run result, and the Err cells
       // that call NW Actions (which also holds the Notification action)
       "notices-write-tx": [45, "0db2c574c3a8"],
-      // PR-654: the 17 Page cells that open the page (handlers bound); Pg.GetRecordNoRun is not one
-      "log-page-xmltext": [17, "67184e465c9a"],
+      // PR-654: the 18 Page cells that open the page (handlers bound); Pg.GetRecordNoRun is not one
+      "log-page-xmltext": [18, "28174297232c"],
       "io-streams": [0, "4f53cda18c2b"],
       "errors-temp-2": [10, "b76989c775ce"],
       "io-streams-2": [0, "4f53cda18c2b"],
@@ -8360,11 +8360,24 @@ describe("PR-654: the log-page-xmltext family", () => {
     expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051054");
   });
 
-  test("51 cells with distinct names, by group", () => {
-    expect(new Set(f.cells.map(name)).size).toBe(51);
+  test("53 cells with distinct names, by group", () => {
+    expect(new Set(f.cells.map(name)).size).toBe(53);
     const groups: Record<string, number> = {};
     for (const c of f.cells) groups[c.type] = (groups[c.type] ?? 0) + 1;
-    expect(groups).toEqual({ Log: 17, Pg: 18, Xt: 16 });
+    expect(groups).toEqual({ Log: 17, Pg: 19, Env: 1, Xt: 16 });
+  });
+
+  // Red: drop ApplicationArea from K or N: BC hid them from the TestPage on bc2 (r3), and every Page cell measured nothing.
+  test("every page field but the control M declares an ApplicationArea", () => {
+    const fields = [...f.support.matchAll(/field\((\w+); Rec\.\w+\) \{([^}]*)\}/g)].map((m) => [
+      m[1],
+      (m[2] ?? "").includes("ApplicationArea = All;"),
+    ]);
+    expect(fields).toEqual([
+      ["K", true],
+      ["N", true],
+      ["M", false],
+    ]);
   });
 
   // Red: drop ClearLastError() from lxLogCell: route A's one session would hand cell N cell N-1's V:[...] text.

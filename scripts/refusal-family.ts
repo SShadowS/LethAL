@@ -21544,6 +21544,14 @@ const LX_CELLS: Cell[] = [
       handlers: [lxModal("G := 'h';\n        TP.GoToKey('C');\n        TP.OK().Invoke();")],
     },
   ),
+  // r3: a field with no ApplicationArea. Whether BC hides it depends on the experience setting (Env.AppAreaSetting)
+  lxPg(
+    "NoAppArea",
+    ["Row.SetRange(K, 'B');", "P.SetTableView(Row);", "P.RunModal();"],
+    [lxModal("G := 'h|' + TP.M.Value;")],
+  ),
+  // r3: the session's application areas, recorded next to Pg.NoAppArea (server and company configuration)
+  lxc("Env", "AppAreaSetting", [], "ApplicationArea()"),
   // --- Xt: XmlNode.AsXmlText. Does a write through it change the document? ---
   lxc("Xt", "ReadValue", lxDoc("<a>old</a>"), "N.AsXmlText().Value"),
   lxc(
@@ -21661,8 +21669,10 @@ page 51000 "LX List"
         {
             repeater(Rows)
             {
-                field(K; Rec.K) { }
-                field(N; Rec.N) { }
+                field(K; Rec.K) { ApplicationArea = All; }
+                field(N; Rec.N) { ApplicationArea = All; }
+                // no ApplicationArea: the control cell Pg.NoAppArea (r3); BC may hide it, by the experience setting
+                field(M; Rec.N) { }
             }
         }
     }
