@@ -36,6 +36,9 @@ import {
   JSON_TEXT,
   LANGUAGE_REGION,
   LOG_PAGE_XMLTEXT,
+  ME_RECORDED,
+  ME_RUNNER_DEPENDENT,
+  MODULE_ENV,
   NOTICES_WRITE_TX,
   NO_CLIENT,
   NUMBERS_TEXT,
@@ -6555,6 +6558,8 @@ describe("PR-531: pathCells", () => {
       "notices-write-tx": [45, "0db2c574c3a8"],
       // PR-654: the 18 Page cells that open the page (handlers bound); Pg.GetRecordNoRun is not one
       "log-page-xmltext": [18, "28174297232c"],
+      // PR-655: the two CurrentClientType cells (Env.ClientType, Env.ClientTypeIn)
+      "module-env": [2, "495b82d88ce2"],
       "io-streams": [0, "4f53cda18c2b"],
       "errors-temp-2": [10, "b76989c775ce"],
       "io-streams-2": [0, "4f53cda18c2b"],
@@ -8419,5 +8424,59 @@ describe("PR-654: the log-page-xmltext family", () => {
         c: name(c),
         asserterror: false,
       });
+  });
+});
+
+describe("PR-655: the module-env family", () => {
+  const f = MODULE_ENV;
+  const name = (c: Cell): string => `${c.type}.${c.method}`;
+
+  // Red: insert the family before log-page-xmltext, or drop it from FAMILIES.
+  test("place 54 of FAMILIES (BC-check number 55): its BC-check id", () => {
+    expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(53);
+    expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051055");
+  });
+
+  test("26 cells with distinct names, by group", () => {
+    expect(new Set(f.cells.map(name)).size).toBe(26);
+    const groups: Record<string, number> = {};
+    for (const c of f.cells) groups[c.type] = (groups[c.type] ?? 0) + 1;
+    expect(groups).toEqual({ Mod: 12, Rec: 2, Dep: 2, Perm: 7, Env: 3 });
+  });
+
+  // Red: drop a name from either list, or name a cell that does not exist. The two lists are the pre-commitment:
+  // every Dep, Perm and Env cell is runner-dependent, every Rec cell is recorded only, and no Mod cell is in either.
+  test("the runner-dependent and recorded-only lists name exactly the Dep/Perm/Env and Rec cells", () => {
+    const all = f.cells.map(name);
+    const rd: string[] = [...ME_RUNNER_DEPENDENT];
+    const rec: string[] = [...ME_RECORDED];
+    expect(rd).toEqual(
+      all.filter((n) => n.startsWith("Dep.") || n.startsWith("Perm.") || n.startsWith("Env.")),
+    );
+    expect(rec).toEqual(all.filter((n) => n.startsWith("Rec.")));
+  });
+
+  // Red: answer the module's Name or Id outright: al-runner's build ("Refusal Family …", …051000) and the BC check app
+  // ("LethAL BC Check …", …051055) differ there by construction, so the cell would differ for no runtime reason.
+  test("no Mod cell answers the module's own Name or Id outright", () => {
+    const outright = f.cells
+      .filter((c) => c.type === "Mod")
+      // MI is the app's own module (GetCurrentModuleInfo); MI2 is a lookup's. Anywhere in the answer (review NOTE 6),
+      // except the uses that compare it with itself or ask only a shared fact
+      .filter((c) =>
+        /\bMI\.(Name|Id)\b/.test(
+          c.call.replace(
+            /MI\.Name\.EndsWith\(|= MI\.(Name|Id)\b|IsNullGuid\(MI\.Id\)|GetModuleInfo\(MI\.Id,/g,
+            "",
+          ),
+        ),
+      )
+      .map(name);
+    expect(outright).toEqual([]);
+  });
+
+  // Red: drop the dependency: Mod.CurDependencies and the Dep cells would read no System Application.
+  test("the app declares System Application as its one dependency", () => {
+    expect(f.dependencies?.map((d) => d.id)).toEqual(["63ca2fa4-4f03-4f2b-a480-172fef340d3f"]);
   });
 });

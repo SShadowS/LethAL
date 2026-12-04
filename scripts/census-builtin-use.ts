@@ -146,10 +146,32 @@ export function builtinCalls(
 const lookup = (cat: Catalog, owner: string, method: string): string | null =>
   cat.get(owner.toLowerCase())?.get(method.toLowerCase())?.key ?? null;
 
-const lookupStatic = (cat: Catalog, owner: string, method: string): string | null => {
-  const m = cat.get(owner.toLowerCase())?.get(method.toLowerCase());
-  return m?.static === true ? m.key : null;
-};
+/**
+ * An unqualified call's built-in, unless `node`'s object declares a procedure of that name: a global function (System,
+ * Dialog, and since PR-652 the Database and Text statics AL lets a call name unqualified: `Commit()`,
+ * `CopyStr(...)`), else a record method on the implicit `Rec` inside a table or page.
+ */
+function globalMethod(
+  node: ALSyntaxNode,
+  name: string,
+  ctx: SemanticContext,
+  cat: Catalog,
+): CatalogMethod | null {
+  const { object } = enclosing(node);
+  if (object !== null && ctx.symbols.resolveProcedure(object, name) !== null) return null;
+  const m = (owner: string, onlyStatic: boolean): CatalogMethod | undefined => {
+    const x = cat.get(owner)?.get(name.toLowerCase());
+    return x !== undefined && (!onlyStatic || x.static) ? x : undefined;
+  };
+  return (
+    m("system", false) ??
+    m("dialog", false) ??
+    m("database", true) ??
+    m("text", true) ??
+    m("record", false) ??
+    null
+  );
+}
 
 /** A resolved type: its base type, and for a `Record "X"` the table name. */
 interface Typed {
@@ -163,6 +185,9 @@ function typed(typeText: string): Typed | null {
   if (base.toLowerCase() === "joker") return null;
   return { base, table: base.toLowerCase() === "record" ? namedObject(typeText) : null };
 }
+
+const returnOf = (m: CatalogMethod | undefined): Typed | null =>
+  m === undefined || m.returns === null ? null : typed(m.returns);
 
 /** The table behind the implicit `Rec` where `node` stands: its table, or a tableextension's base table. */
 function recTable(node: ALSyntaxNode, ctx: SemanticContext): string | null {
@@ -198,18 +223,26 @@ function typeOf(node: ALSyntaxNode, ctx: SemanticContext, cat: Catalog): Typed |
     const member = node.childForFieldName("member");
     if (recv === null || member === null) return null;
     const t = typeOf(recv, ctx, cat);
-    return t === null || t.table === null ? null : fieldType(t.table, member.text, ctx);
+    if (t === null) return null;
+    if (t.base.toLowerCase() === "record")
+      return t.table === null ? null : fieldType(t.table, member.text, ctx);
+    // PR-655: a method AL lets a call name without parentheses (`Resp.Content`, `EI.CustomDimensions`).
+    // ponytail: a query column or test page control named like one of its type's methods (`TP.Caption`) is typed as
+    // that method (rare); skipping TestPage would instead lose every real `TP.Filter.SetFilter(...)`.
+    return returnOf(cat.get(t.base.toLowerCase())?.get(strip(member.text).toLowerCase()));
   }
   if (node.kind === ALNodeKind.procedure_call) {
     const callee = node.childForFieldName("function");
-    if (callee === null || callee.kind !== ALNodeKind.field_access) return null;
+    if (callee === null) return null;
+    // PR-655: a global function's return (`LowerCase(T).EndsWith(...)`)
+    if (callee.kind !== ALNodeKind.field_access)
+      return returnOf(globalMethod(node, strip(callee.text), ctx, cat) ?? undefined);
     const recv = callee.childForFieldName("object");
     const member = callee.childForFieldName("member");
     if (recv === null || member === null) return null;
     const t = typeOf(recv, ctx, cat);
     if (t === null) return null;
-    const r = cat.get(t.base.toLowerCase())?.get(strip(member.text).toLowerCase())?.returns;
-    return r === undefined || r === null ? null : typed(r);
+    return returnOf(cat.get(t.base.toLowerCase())?.get(strip(member.text).toLowerCase()));
   }
   const v = resolveVarRef(node, ctx);
   if (v !== null) return typed(v.typeText);
@@ -229,19 +262,8 @@ function keyOf(call: ALSyntaxNode, ctx: SemanticContext, cat: Catalog): string |
   const { object } = enclosing(call);
   const own = (name: string): boolean =>
     object !== null && ctx.symbols.resolveProcedure(object, name) !== null;
-  if (callee.kind !== ALNodeKind.field_access) {
-    // A global function (System, Dialog, and since PR-652 the Database and Text statics AL lets a call name
-    // unqualified: `Commit()`, `CopyStr(...)`), else a record method on the implicit `Rec` inside a table or page.
-    const name = strip(callee.text);
-    if (own(name)) return null;
-    return (
-      lookup(cat, "System", name) ??
-      lookup(cat, "Dialog", name) ??
-      lookupStatic(cat, "Database", name) ??
-      lookupStatic(cat, "Text", name) ??
-      lookup(cat, "Record", name)
-    );
-  }
+  if (callee.kind !== ALNodeKind.field_access)
+    return globalMethod(call, strip(callee.text), ctx, cat)?.key ?? null;
   const recv = callee.childForFieldName("object");
   const member = callee.childForFieldName("member");
   if (recv === null || member === null) return null;

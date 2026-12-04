@@ -103,6 +103,8 @@ export const SWEEP_JOINS: readonly { readonly family: string; readonly join: str
   { family: "notices-write-tx", join: "PR-652/joined-routeA.tsv" },
   // PR-654: BC route B (bcdev_test_run on bc2): route A's non-GUI session refuses every page, so B measures the Pg group
   { family: "log-page-xmltext", join: "PR-654/joined-routeB.tsv" },
+  // PR-655: BC route A, the one the result counts (route B agrees on every Mod cell)
+  { family: "module-env", join: "PR-655/joined-routeA.tsv" },
 ];
 
 /** The families SWEEP_JOINS does not list (no stored BC answer): named in the summary so a gap is never silent. */

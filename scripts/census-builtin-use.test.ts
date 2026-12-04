@@ -213,4 +213,60 @@ codeunit 50112 "Cz Use"
       // an instance method of Text is no global function: not keyed unqualified
     ]);
   });
+
+  // PR-655: the shapes DO's `(chain).X` keys came from. A method AL lets a call name without parentheses
+  // (`Response.Content`, `EI.CustomDimensions`) types its chain by its return, as `X.M()` does; so does a global
+  // function's return (`LowerCase(T).EndsWith`); and a parameter types a chain like a local.
+  test("a chain through a parameterless method, a global function, or a parameter keys by the return type", () => {
+    const cat = readCatalog({
+      items: [
+        { area: "methods", owner: "HttpResponseMessage", name: "Content", returns: "HttpContent" },
+        { area: "methods", owner: "HttpContent", name: "ReadAs", returns: "Boolean" },
+        {
+          area: "methods",
+          owner: "ErrorInfo",
+          name: "CustomDimensions",
+          returns: "Dictionary of [Text, Text]",
+        },
+        { area: "methods", owner: "Dictionary", name: "ContainsKey", returns: "Boolean" },
+        { area: "methods", owner: "Text", name: "LowerCase", returns: "Text", static: true },
+        { area: "methods", owner: "Text", name: "EndsWith", returns: "Boolean" },
+        { area: "methods", owner: "XmlNode", name: "AsXmlElement", returns: "XmlElement" },
+        { area: "methods", owner: "XmlElement", name: "Add", returns: "Boolean" },
+        { area: "methods", owner: "Record", name: "Get", returns: "Boolean" },
+      ],
+    });
+    const src = `codeunit 50114 "Cz Chain"
+{
+    procedure Use(Node: XmlNode; var Other: XmlNode)
+    var
+        Resp: HttpResponseMessage;
+        EI: ErrorInfo;
+        T: Text;
+        X: Record "Cz Elsewhere";
+    begin
+        Resp.Content.ReadAs(T);
+        if EI.CustomDimensions.ContainsKey('a') then;
+        if LowerCase(T).EndsWith('x') then;
+        Node.AsXmlElement().Add('a');
+        Other.AsXmlElement().Add('a');
+        X.Data.Get();
+    end;
+}
+`;
+    const files = [{ path: "src/c.al", root: wrapRoot(parseAL(src)) }];
+    const keys = builtinCalls(files, buildSemanticContext(files), cat).map((c) => c.key);
+    expect(keys).toEqual([
+      "HttpContent.ReadAs",
+      "Dictionary.ContainsKey",
+      "Text.EndsWith",
+      "Text.LowerCase",
+      "XmlElement.Add",
+      "XmlNode.AsXmlElement",
+      "XmlElement.Add",
+      "XmlNode.AsXmlElement",
+      // a field of a table the project does not declare stays unestablished
+      "(chain).Get",
+    ]);
+  });
 });
