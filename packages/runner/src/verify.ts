@@ -1605,7 +1605,7 @@ export function killedByOf(text: string | undefined, testAppName: string): Kille
 export function verifyExitCode(o: {
   readonly quarantined?: string;
   readonly refused?: unknown;
-  readonly results: readonly Pick<VerifyResult, "verdict">[];
+  readonly results: readonly Pick<VerifyResult, "verdict" | "invalidBaseline">[];
   readonly newTests: readonly Pick<NewTestResult, "state">[];
 }): number {
   if (o.quarantined !== undefined) return VERIFY_EXIT.quarantined;
@@ -1616,6 +1616,9 @@ export function verifyExitCode(o: {
   }
   if (
     measured.some((r) => r.verdict !== "killed") ||
+    // PR-650 (R1331): a row that left a requested test out (no valid green unmutated run) never exits 0, so a red
+    // OLD covering test is never silent (decision 13's worry, at the exit code).
+    measured.some((r) => (r.invalidBaseline?.length ?? 0) > 0) ||
     // R-427 (ruling 2): `not-rerun` gated no verdict (it was sent to no survivor), so it does
     // not block exit 0; it never reads as `stable` either.
     o.newTests.some((t) => t.state !== "stable" && t.state !== "not-rerun")
@@ -1623,6 +1626,55 @@ export function verifyExitCode(o: {
     return VERIFY_EXIT.notAllKilled;
   }
   return VERIFY_EXIT.ok;
+}
+
+/**
+ * PR-650 (R1331): what a row run with tests left out may say. `runNamedMutants` (`leaveOutInvalidBaseline`) ran such a
+ * survivor against only its valid green methods and named the rest in `invalidBaseline`. A kill needs no left-out
+ * test, but only a kill by a NEW test (R873 then checks it `stable`) is kept: an unchanged old test that the mutant
+ * survived in the source run "killing" it now, beside red tests, may be the environment. A survival is not
+ * trusted (a left-out test could have killed it). Every other verdict keeps its own note. Pure; reads the final rows.
+ */
+export function leftOutPass(
+  rows: readonly VerifyResult[],
+  /** Each row's left-out methods as "<name> (<why>)", from `runNamedMutants`; absent: the bare names. */
+  whyOf: (mutantCode: string) => readonly string[] | undefined = () => undefined,
+): VerifyResult[] {
+  return rows.map((r): VerifyResult => {
+    const left = r.invalidBaseline ?? [];
+    if (left.length === 0) return r;
+    const list = (whyOf(r.mutantCode) ?? left).join("; ");
+    if (r.verdict === "killed") {
+      if (r.killingTest === undefined) {
+        throw new Error(`verify.ts: ${r.mutantCode} is killed with no killing test (a bug)`);
+      }
+      const name = qualifiedTestName(r.killingTest);
+      if (left.includes(name)) {
+        throw new Error(
+          `verify.ts: ${r.mutantCode} names ${name} as its killer, but that test was left out of its run (a bug)`,
+        );
+      }
+      if (r.killedByNewTest === true) return r;
+      const { killingTest, killedByNewTest, killedBy, killingTestFailure, sameProcedure, ...rest } =
+        r;
+      const note = `the kill by ${name} is not trusted: that test is unchanged since the source run, where the mutant survived it, and ${left.length} requested test(s) had no valid green unmutated run here (${list}), so the environment may differ (PR-650)`;
+      return {
+        ...rest,
+        verdict: "error",
+        failureNote: rest.failureNote !== undefined ? `${note}; ${rest.failureNote}` : note,
+      };
+    }
+    if (r.verdict === "survived") {
+      const valid = (r.testsRun ?? []).filter((t) => !left.includes(t)).length;
+      const note = `ran against the ${valid} valid green test(s) and survived, but ${left.length} requested test(s) were left out for having no valid green unmutated run in a fresh session: ${list}; a left-out test could have killed it (PR-650)`;
+      return {
+        ...r,
+        verdict: "error",
+        failureNote: r.failureNote !== undefined ? `${note}; ${r.failureNote}` : note,
+      };
+    }
+    return r;
+  });
 }
 
 function unmutatedRunOf(r: NamedUnmutatedRun): UnmutatedRun {
@@ -2035,6 +2087,8 @@ export async function runVerify(
         ...(deps.quarantineDir !== undefined ? { quarantineDir: deps.quarantineDir } : {}),
         ...(deps.emit !== undefined ? { emit: deps.emit } : {}),
         requireEveryMethodGreen: true,
+        // PR-650 (R1331): a method with no valid green baseline is left out, not a void; `leftOutPass` reads the rows.
+        leaveOutInvalidBaseline: true,
         rerunOnUnmutated: plan.newTests,
         // R-236c: nothing refused is planned; this is the guard if one ever were.
         testPageRefused: new Map([...plan.testPageRefused].map(([k, v]) => [k, v.reason])),
@@ -2204,9 +2258,15 @@ export async function runVerify(
       };
     });
 
+    // PR-650: rows run with tests left out keep only a kill by a new test. The exit code reads the rows AFTER this
+    // (so a run whose every row is now `error` exits 4) and BEFORE R873's pass below.
+    const leftOutRows = leftOutPass(
+      measuredRows,
+      (code) => outcomeBy.get(code)?.invalidBaselineWhy,
+    );
     // R873: a kill by a new test counts only when that test is `stable`. The exit code reads the
     // rows BEFORE this, so a flaky killer still exits 5 (not "nothing measured").
-    const results = measuredRows.map((r): VerifyResult => {
+    const results = leftOutRows.map((r): VerifyResult => {
       if (r.verdict !== "killed" || r.killedByNewTest !== true || r.killingTest === undefined) {
         return r;
       }
@@ -2226,7 +2286,7 @@ export async function runVerify(
     const quarantined = ran?.quarantined;
     const exitCode = verifyExitCode({
       ...(quarantined !== undefined ? { quarantined } : {}),
-      results: measuredRows,
+      results: leftOutRows,
       newTests,
     });
     return {

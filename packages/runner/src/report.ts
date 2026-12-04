@@ -136,9 +136,12 @@ export interface SessionOutcome {
    * C02-06 decision 13: under `requireEveryMethodGreen`, the requested methods that had no valid
    * green unmutated run, which is why this outcome is `error`. Structured data for `lethal verify`,
    * so it never parses `failureNote`. Internal only, like `killingTestRef`: set only by
-   * `runNamedMutants`, which builds no report.
+   * `runNamedMutants`, which builds no report. PR-650: under `leaveOutInvalidBaseline` the mutant
+   * may instead have RUN against its other methods, and these are the ones left out of that run.
    */
   readonly invalidBaseline?: readonly TestMethodRef[];
+  /** PR-650: each `invalidBaseline` method as "<name> (<why>)", in the same order. Internal, as above. */
+  readonly invalidBaselineWhy?: readonly string[];
   readonly failureNote?: string;
   /** R86 — see `MutantOutcome.killingTestFailure`. */
   readonly killingTestFailure?: string;
