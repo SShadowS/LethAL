@@ -250,3 +250,26 @@ per call):
     predicted within the bound.
 - **The window:** the owner names it; the orchestrator asked for about 3.5 h. 2 pairs take about 3 h 10 min,
     counting the start checks. The hard stop is the window's end, and an arm still running then is VOID.
+
+## Amendment 6 (2026-12-04, about 06:35Z): A/B #2's second pair reruns; written before the window
+
+- **A/B #2's outcome** (2026-12-04, 01:45-05:30Z; `/coord/handoff/PR-644/result.md`): all four arms are valid,
+  each cut 1 window as predicted, and per-mutant results are equal (826 of 826).
+  - Pair 1 (T3, U3) is clean (load ratio 1.16) and inside both bounds: wall +3.8%, boundary idle +0.0 points.
+  - Pair 2 (T4, U4) failed the load rule: mean load1 over the mutants phase was 7.15 against 4.59, a ratio of 1.56,
+    over 1.5. By Amendment 3 this is INCONCLUSIVE.
+  - The orchestrator ruled: rerun pair 2, with no ruling on the load rule after seeing the result.
+- **The rerun:** one pair, run in the order **T5, then U5**, at the same shas as Amendment 5 (T = 0950c0ef0,
+  U = af4b64ee2), with the same `arm.sh` and `series.sh` and every Amendment 3 and 5 rule unchanged.
+  - Window: 2026-12-04 22:00-00:00Z, booked by the owner. Hard stop 00:00Z; an arm still running then is VOID.
+  - One arm took 49-57 min in A/B #2, start check included, so the pair needs about 1 h 55 min.
+- **How the verdict is read:**
+  - (T3, U3) and (T5, U5) are the two pairs. T4 and U4 stay on record but are not compared.
+  - If (T5, U5) is clean, the verdict comes from the two clean pairs by Amendment 3's bounds.
+  - If it is not clean, or an arm is VOID, the result stays INCONCLUSIVE, and the orchestrator decides what next.
+- **Predicted:**
+  - Both arms cut 1 window; U's notice reads `(228885 test methods, cap 75000 a lane)`.
+  - Boundary idle is 0 on both sides, and wall is within +5%.
+  - Per-mutant results equal T3's: 223 killed, 176 survived, 416 no-coverage, 11 errors.
+- **What this can show:** at this scope both arms cut 1 window by construction, so the A/B tests C = 75,000 for HARM
+  here, not for its benefit. The benefit (on full DO, 4 windows against about 15) needs a later DO-scale measurement.
