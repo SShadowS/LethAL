@@ -786,15 +786,27 @@ export async function execWatched(
       `watchdog: backstop, ${why}; sent SIGKILL to this run's bun test process ${proc.pid} through its handle, which stopped the whole run. R622.`,
     );
   };
-  const signal = (pid: number, sig: "SIGTERM" | "SIGKILL"): void => {
+  // R1340: the serial child is verify's own `proc`, signalled and checked through its handle, which cannot reach a
+  // reused pid. Only a parallel worker (a pid read from a heartbeat) needs `isChild`: on Windows that is a blocking
+  // PowerShell call, and a stalled one held this timer past a 25 s file's own end.
+  const signal = (w: { pid: number; serial: boolean }, sig: "SIGTERM" | "SIGKILL"): void => {
     try {
-      process.kill(pid, sig);
+      if (w.serial) proc.kill(sig);
+      else process.kill(w.pid, sig);
     } catch {
       // it ended between the check and the signal; the next check sees that
     }
   };
-  const sent: Array<{ pid: number; ppid: number; who: string; step: "TERM" | "KILL"; at: number }> =
-    [];
+  const alive = (w: { pid: number; ppid: number; serial: boolean }): boolean =>
+    w.serial ? proc.exitCode === null && proc.signalCode === null : isChild(w.pid, w.ppid);
+  const sent: Array<{
+    pid: number;
+    ppid: number;
+    serial: boolean;
+    who: string;
+    step: "TERM" | "KILL";
+    at: number;
+  }> = [];
   const runLimitMs = (opts.runLimitS ?? RUN_LIMIT_S) * 1000;
   const startedAt = Date.now();
   const timer = setInterval(() => {
@@ -821,18 +833,26 @@ export async function execWatched(
       say(
         `watchdog: FAIL, ${file} ran over ${limitS} s in ${who}${serial ? " (a file stuck before its first test is named as the file before it)" : ""}. R622.`,
       );
-      if (!isChild(b.pid, b.ppid)) {
+      if (!serial && !isChild(b.pid, b.ppid)) {
         backstop(`${who} could not be confirmed as a child of this run, so it was not signalled`);
         continue;
       }
-      signal(b.pid, "SIGTERM");
+      const w: (typeof sent)[number] = {
+        pid: b.pid,
+        ppid: b.ppid,
+        serial,
+        who,
+        step: "TERM",
+        at: now,
+      };
+      signal(w, "SIGTERM");
       say(`watchdog: sent SIGTERM to ${who}`);
-      sent.push({ pid: b.pid, ppid: b.ppid, who, step: "TERM", at: now });
+      sent.push(w);
     }
     for (const w of sent) {
-      if (now - w.at < graceMs || !isChild(w.pid, w.ppid)) continue; // waiting, or it ended
+      if (now - w.at < graceMs || !alive(w)) continue; // waiting, or it ended
       if (w.step === "TERM") {
-        signal(w.pid, "SIGKILL");
+        signal(w, "SIGKILL");
         say(`watchdog: ${w.who} outlived SIGTERM by ${graceMs} ms; sent SIGKILL`);
         w.step = "KILL";
         w.at = now;

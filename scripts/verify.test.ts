@@ -731,7 +731,9 @@ describe("R622 the per-file watchdog", () => {
     expect(asked).toEqual([[11], [10], [11], [12]]); // one read per question, for that pid only
   });
 
-  test(
+  // R1340: not on GitHub's Windows runner, where this one cold PowerShell call stalled past 60 s twice (R1129, R1340).
+  // Windows CI runs serial, and the serial watchdog no longer asks the table, so nothing there depends on it.
+  test.skipIf(process.platform === "win32" && process.env.GITHUB_ACTIONS === "true")(
     "parentTable: one real OS read maps a live child to this process and this process elsewhere",
     async () => {
       const child = Bun.spawn([process.execPath, "-e", "setTimeout(() => {}, 30000)"], {
@@ -903,15 +905,24 @@ describe("R622 the per-file watchdog", () => {
   // and a junit with no `spins` row (the serial run was killed before it wrote one), show the
   // watchdog stopped it, however slow the machine. Left alone, the run would end at 25 s with
   // `spins` = pass in junit.
+  // R1340: the serial child is verify's own, signalled through its handle; the descendant check (a blocking
+  // PowerShell call on Windows, which once held the watchdog past SPIN's own end) is never asked. The injected check
+  // counts and REFUSES, so asking it would also send the run to the backstop.
   test(
-    "serial: a file that spins past the limit is stopped by the watchdog, named once",
+    "serial: a file that spins past the limit is stopped through the handle, named once, with no descendant check",
     async () => {
-      const r = await watched({ "ok.test.ts": OK, "spin.test.ts": SPIN }, 1, 2);
+      let asked = 0;
+      const r = await watched({ "ok.test.ts": OK, "spin.test.ts": SPIN }, 1, 2, {
+        isChild: () => {
+          asked += 1;
+          return false;
+        },
+      });
       expect(r.code, r.text).toBe(1);
       expect(failLines(r.text, "spin.test.ts", 2), r.text).toBe(1);
-      expect(r.text).toMatch(
-        /^watchdog: (sent SIGTERM to the bun test process \d+ \(serial\)|backstop, .*bun test process)/m,
-      );
+      expect(r.text).toMatch(/^watchdog: sent SIGTERM to the bun test process \d+ \(serial\)$/m);
+      expect(r.text).not.toContain("watchdog: backstop");
+      expect(asked).toBe(0);
       const spin = parseJunit(r.junit).find((c) => c.file.endsWith("spin.test.ts"));
       expect(spin, r.output).toBeUndefined();
     },
@@ -936,20 +947,8 @@ describe("R622 the per-file watchdog", () => {
     40_000,
   );
 
-  test(
-    "review I-A: a worker that cannot be confirmed as ours stops the whole run through the backstop",
-    async () => {
-      const r = await watched({ "spin.test.ts": SPIN }, 1, 2, { isChild: () => false });
-      expect(r.code, r.text).toBe(1);
-      expect(failLines(r.text, "spin.test.ts", 2), r.text).toBe(1);
-      expect(r.text).toContain("watchdog: backstop");
-      // R1129: no wall-clock bound (this test runs on Windows). The backstop killed the serial run
-      // before bun wrote junit; left alone, the spin would end at 25 s as `spins` = pass.
-      const spin = parseJunit(r.junit).find((c) => c.file.endsWith("spin.test.ts"));
-      expect(spin, r.output).toBeUndefined();
-    },
-    ownTimeout(40_000),
-  );
+  // R1340: the serial "unconfirmed worker" case is gone (serial never asks; the test above). The unconfirmed-worker
+  // backstop is covered by the --parallel=2 test below.
 
   parallelOs(
     "review I-A: --parallel=2, the backstop ends the run though the unconfirmed worker may live on",
