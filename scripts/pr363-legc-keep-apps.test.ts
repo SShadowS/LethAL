@@ -103,6 +103,8 @@ const FULL_APP_SHA256: Readonly<Record<string, string>> = {
   "array-len": "ade78db41e9bc734a9368e42e167a2fb77357b18556b3058f76f6597efba941a",
   // PR-652: added with the family (the 67-cell app al-runner ran on 2026-12-04, after the Opus review)
   "notices-write-tx": "93eda5f678227abd35cc00df068dd5ab9b95c32cf3c94d93aa1c69b670d2cf74",
+  // PR-654: added with the family (the 50-cell app before its Opus review; re-pinned if the review changes it)
+  "log-page-xmltext": "6b1e205e7ffaf92550bd2503eeeefbe886f8cb8ee606e653f625c1b559a789b7",
 };
 
 describe("PR-363: emitApp's subset option", () => {

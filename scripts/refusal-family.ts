@@ -21315,6 +21315,366 @@ codeunit ${51000 + 3 + NW_CELLS.length} "NW Writer Ok"
   bcMeasured: { ...BC2_LINUX, task: "PR-652" },
 };
 
+// --- PR-654: Session.LogMessage, Page.SetTableView and XmlNode.AsXmlText (invented, `LX`), the next groups of the typed
+// census. LogMessage has no output AL can read: its cells answer whether a call shape raised. The Page cells read what
+// a page opened with SetTableView shows through a handler (G); they are UI, so both BC routes measure them. ---
+const LX_VARS = [
+  "D: Dictionary of [Text, Text];",
+  "I: Integer;",
+  'Row: Record "LX Row";',
+  'R2: Record "LX Row";',
+  'TRow: Record "LX Row" temporary;',
+  'P: Page "LX List";',
+  'H: Codeunit "LX Seed";',
+  "Doc: XmlDocument;",
+  "E: XmlElement;",
+  "N: XmlNode;",
+  "XT: XmlText;",
+  "Ro: XmlReadOptions;",
+  "T: Text;",
+];
+const lxc = (
+  type: string,
+  method: string,
+  setup: string[],
+  answer: string,
+  extra: { handlers?: string[]; globals?: string[]; procs?: string[] } = {},
+): Cell => ({
+  // only the variables the cell names (as PR-652's nwc), so a Page declaration does not make every cell a path cell
+  ...dfc(
+    type,
+    method,
+    "",
+    LX_VARS.filter((v) =>
+      new RegExp(`\\b${v.split(":")[0]?.trim() ?? ""}\\b`).test(
+        [...setup, answer, ...(extra.procs ?? [])].join("\n"),
+      ),
+    ),
+    setup,
+    answer,
+  ),
+  ...(extra.handlers !== undefined ? { handlers: extra.handlers } : {}),
+  ...(extra.globals !== undefined ? { globals: extra.globals } : {}),
+  ...(extra.procs !== undefined ? { procs: extra.procs } : {}),
+});
+// --- Log ---
+const lxLog = (args: string): string => `Session.LogMessage(${args});`;
+const LX_STD =
+  "Verbosity::Normal, DataClassification::SystemMetadata, TelemetryScope::ExtensionPublisher";
+const lxLogCell = (method: string, setup: string[]): Cell =>
+  lxc("Log", method, setup, "'ok|' + GetLastErrorText()");
+// --- Pg: what the page shows. G is the visible filter on K, then the keys of the rows in page order ---
+const LX_G = ["G: Text;"];
+const LX_SHOW =
+  "G := TP.Filter.GetFilter(K) + '|';\n        if TP.First() then\n            repeat\n                G += TP.K.Value;\n            until not TP.Next();";
+const lxModal = (body: string): string =>
+  handler("ModalPageHandler", 'OnModal(var TP: TestPage "LX List")', body);
+const lxPage = (body: string): string =>
+  handler("PageHandler", 'OnPage(var TP: TestPage "LX List")', body);
+const lxPg = (method: string, setup: string[], extraHandlers?: string[]): Cell =>
+  lxc("Pg", method, ["H.Seed();", ...setup], "G", {
+    globals: LX_G,
+    handlers: extraHandlers ?? [lxModal(LX_SHOW)],
+  });
+// --- Xt: the first child of <a> ---
+const lxDoc = (xml: string, i = 1): string[] => [
+  `XmlDocument.ReadFrom('${xml}', Doc);`,
+  "Doc.GetRoot(E);",
+  `E.GetChildNodes().Get(${i}, N);`,
+];
+const LX_CELLS: Cell[] = [
+  // --- Log: Session.LogMessage call shapes (answer: ok, and the last error text, which a call must not change) ---
+  lxLogCell("Dict", ["D.Add('a', '1');", lxLog(`'LX0001', 'm', ${LX_STD}, D`)]),
+  lxLogCell("EmptyDict", [lxLog(`'LX0001', 'm', ${LX_STD}, D`)]),
+  lxLogCell("Pair1", [lxLog(`'LX0001', 'm', ${LX_STD}, 'a', '1'`)]),
+  lxLogCell("Pair2", [lxLog(`'LX0001', 'm', ${LX_STD}, 'a', '1', 'b', '2'`)]),
+  lxLogCell("PairSameKey", [lxLog(`'LX0001', 'm', ${LX_STD}, 'a', '1', 'a', '2'`)]),
+  lxLogCell("EmptyEventId", [lxLog(`'', 'm', ${LX_STD}, 'a', '1'`)]),
+  lxLogCell("EventIdSpaces", [lxLog(`'LX 0001 x', 'm', ${LX_STD}, 'a', '1'`)]),
+  lxLogCell("EmptyMessage", [lxLog(`'LX0001', '', ${LX_STD}, 'a', '1'`)]),
+  lxLogCell("LongMessage", [lxLog(`'LX0001', PadStr('', 40000, 'x'), ${LX_STD}, 'a', '1'`)]),
+  lxLogCell("EmptyDimensionName", [lxLog(`'LX0001', 'm', ${LX_STD}, '', '1'`)]),
+  lxLogCell("VerbosityCritical", [
+    lxLog(
+      "'LX0001', 'm', Verbosity::Critical, DataClassification::SystemMetadata, TelemetryScope::ExtensionPublisher, 'a', '1'",
+    ),
+  ]),
+  lxLogCell("VerbosityVerbose", [
+    lxLog(
+      "'LX0001', 'm', Verbosity::Verbose, DataClassification::SystemMetadata, TelemetryScope::ExtensionPublisher, 'a', '1'",
+    ),
+  ]),
+  lxLogCell("CustomerContent", [
+    lxLog(
+      "'LX0001', 'm', Verbosity::Normal, DataClassification::CustomerContent, TelemetryScope::ExtensionPublisher, 'a', '1'",
+    ),
+  ]),
+  lxLogCell("ScopeAll", [
+    lxLog(
+      "'LX0001', 'm', Verbosity::Normal, DataClassification::SystemMetadata, TelemetryScope::All, 'a', '1'",
+    ),
+  ]),
+  lxLogCell("BigDict", [
+    "for I := 1 to 200 do",
+    "    D.Add('k' + Format(I), Format(I));",
+    lxLog(`'LX0001', 'm', ${LX_STD}, D`),
+  ]),
+  lxLogCell("AfterAsserterror", [
+    "asserterror Error('LX before');",
+    lxLog(`'LX0001', 'm', ${LX_STD}, 'a', '1'`),
+  ]),
+  lxc("Log", "InTryFunction", [], "Format(TryLog(), 0, 9)", {
+    procs: [
+      [
+        "[TryFunction]",
+        "    local procedure TryLog()",
+        "    begin",
+        `        ${lxLog(`'LX0001', 'm', ${LX_STD}, 'a', '1'`)}`,
+        "    end;",
+      ].join("\n"),
+    ],
+  }),
+  // --- Pg: Page.SetTableView. Rows A (N 3), B (N 1), C (N 2) ---
+  lxc(
+    "Pg",
+    "GetRecordNoRun",
+    ["H.Seed();", "Row.SetRange(K, 'B');", "P.SetTableView(Row);", "P.GetRecord(R2);"],
+    "'[' + R2.K + ']|' + R2.GetFilters()",
+  ),
+  lxPg("NoSetTableView", ["P.RunModal();"]),
+  lxPg("NoFilter", ["P.SetTableView(Row);", "P.RunModal();"]),
+  lxPg("Range", ["Row.SetRange(K, 'B', 'C');", "P.SetTableView(Row);", "P.RunModal();"]),
+  lxPg("FilterExpr", ["Row.SetFilter(K, '<>B');", "P.SetTableView(Row);", "P.RunModal();"]),
+  lxPg("FilterOnN", ["Row.SetFilter(N, '>1');", "P.SetTableView(Row);", "P.RunModal();"]),
+  lxPg("FilterGroup2", [
+    "Row.FilterGroup(2);",
+    "Row.SetRange(K, 'A');",
+    "Row.FilterGroup(0);",
+    "P.SetTableView(Row);",
+    "P.RunModal();",
+  ]),
+  lxPg("KeyN", ["Row.SetCurrentKey(N);", "P.SetTableView(Row);", "P.RunModal();"]),
+  lxPg("KeyNDescending", [
+    "Row.SetCurrentKey(N);",
+    "Row.Ascending(false);",
+    "P.SetTableView(Row);",
+    "P.RunModal();",
+  ]),
+  lxPg("Twice", [
+    "Row.SetRange(K, 'A');",
+    "P.SetTableView(Row);",
+    "Row.SetRange(K, 'C');",
+    "P.SetTableView(Row);",
+    "P.RunModal();",
+  ]),
+  lxPg("ChangedAfter", [
+    "Row.SetRange(K, 'A');",
+    "P.SetTableView(Row);",
+    "Row.SetRange(K, 'C');",
+    "P.RunModal();",
+  ]),
+  lxPg("Marked", [
+    "Row.Get('A');",
+    "Row.Mark(true);",
+    "Row.Get('C');",
+    "Row.Mark(true);",
+    "Row.MarkedOnly(true);",
+    "P.SetTableView(Row);",
+    "P.RunModal();",
+  ]),
+  lxPg("TemporaryRecord", [
+    "TRow.K := 'Z';",
+    "TRow.Insert();",
+    "TRow.SetRange(K, 'A', 'Z');",
+    "P.SetTableView(TRow);",
+    "P.RunModal();",
+  ]),
+  // the control: the record given to RunModal, not SetTableView
+  lxPg("RunModalRecord", ["Row.SetRange(K, 'B', 'C');", 'Page.RunModal(Page::"LX List", Row);']),
+  lxPg(
+    "RunNonModal",
+    ["Row.SetRange(K, 'B', 'C');", "P.SetTableView(Row);", "P.Run();"],
+    [lxPage(LX_SHOW)],
+  ),
+  // where the page opens: the current row when it opens
+  lxPg(
+    "OpensAt",
+    ["Row.SetRange(K, 'A', 'C');", "Row.FindLast();", "P.SetTableView(Row);", "P.RunModal();"],
+    [lxModal("G := TP.K.Value;")],
+  ),
+  lxPg(
+    "SetRecordAfter",
+    [
+      "Row.SetRange(K, 'A', 'C');",
+      "P.SetTableView(Row);",
+      "Row.Get('C');",
+      "P.SetRecord(Row);",
+      "P.RunModal();",
+    ],
+    [lxModal("G := TP.K.Value;")],
+  ),
+  // LookupMode: the handler picks C; the answer is the action and GetRecord's row
+  lxc(
+    "Pg",
+    "LookupPick",
+    [
+      "H.Seed();",
+      "Row.SetRange(K, 'B', 'C');",
+      "P.SetTableView(Row);",
+      "P.LookupMode(true);",
+      "T := Format(P.RunModal() = Action::LookupOK, 0, 9);",
+      "P.GetRecord(R2);",
+    ],
+    "T + '|' + R2.K + '|' + G",
+    {
+      globals: LX_G,
+      handlers: [lxModal("G := 'h';\n        TP.GoToKey('C');\n        TP.OK().Invoke();")],
+    },
+  ),
+  // --- Xt: XmlNode.AsXmlText. Does a write through it change the document? ---
+  lxc("Xt", "ReadValue", lxDoc("<a>old</a>"), "N.AsXmlText().Value"),
+  lxc(
+    "Xt",
+    "WriteThrough",
+    [...lxDoc("<a>old</a>"), "N.AsXmlText().Value := 'new';"],
+    "E.InnerXml",
+  ),
+  lxc(
+    "Xt",
+    "WriteViaVariable",
+    [...lxDoc("<a>old</a>"), "XT := N.AsXmlText();", "XT.Value := 'new';"],
+    "E.InnerXml",
+  ),
+  lxc(
+    "Xt",
+    "WriteThenNodeRead",
+    [...lxDoc("<a>old</a>"), "N.AsXmlText().Value := 'new';"],
+    "N.AsXmlText().Value + '|' + E.InnerText",
+  ),
+  lxc("Xt", "IsXmlTextText", lxDoc("<a>old</a>"), n9("N.IsXmlText")),
+  lxc("Xt", "IsXmlTextElement", lxDoc("<a><b/></a>"), n9("N.IsXmlText")),
+  // an answer of whether it raised, never BC's error text (the user's language)
+  lxc(
+    "Xt",
+    "AsXmlTextElement",
+    [...lxDoc("<a><b/></a>"), "asserterror XT := N.AsXmlText();"],
+    "'err'",
+  ),
+  lxc(
+    "Xt",
+    "CData",
+    lxDoc("<a><![CDATA[x<y]]></a>"),
+    `${n9("N.IsXmlText")} + '|' + ${n9("N.IsXmlCData")}`,
+  ),
+  lxc(
+    "Xt",
+    "AsXmlTextCData",
+    [...lxDoc("<a><![CDATA[x<y]]></a>"), "asserterror XT := N.AsXmlText();"],
+    "'err'",
+  ),
+  lxc(
+    "Xt",
+    "EscapeOnWrite",
+    [...lxDoc("<a>old</a>"), "N.AsXmlText().Value := 'a<b&c';"],
+    "E.InnerXml",
+  ),
+  lxc("Xt", "EntityRead", lxDoc("<a>x&amp;y</a>"), "N.AsXmlText().Value"),
+  lxc(
+    "Xt",
+    "EmptyWrite",
+    [...lxDoc("<a>old</a>"), "N.AsXmlText().Value := '';"],
+    `E.InnerXml + '|' + ${n9("E.GetChildNodes().Count")}`,
+  ),
+  lxc(
+    "Xt",
+    "MixedSecond",
+    [...lxDoc("<a>x<b/>y</a>", 3), "N.AsXmlText().Value := 'z';"],
+    "E.InnerXml",
+  ),
+  lxc(
+    "Xt",
+    "CreatedText",
+    [
+      "E := XmlElement.Create('a');",
+      "XT := XmlText.Create('t');",
+      "E.Add(XT);",
+      "E.GetChildNodes().Get(1, N);",
+      "N.AsXmlText().Value := 'u';",
+    ],
+    "E.InnerXml + '|' + XT.Value",
+  ),
+  lxc(
+    "Xt",
+    "Whitespace",
+    [
+      "Ro.PreserveWhitespace := true;",
+      "XmlDocument.ReadFrom('<a> <b/></a>', Ro, Doc);",
+      "Doc.GetRoot(E);",
+      "E.GetChildNodes().Get(1, N);",
+    ],
+    `${n9("N.IsXmlText")} + '|' + ${n9("E.GetChildNodes().Count")}`,
+  ),
+];
+export const LOG_PAGE_XMLTEXT: Family = {
+  name: "log-page-xmltext",
+  issue: "",
+  known: [],
+  testPermissions: "Disabled",
+  extraIds: 1,
+  support: `table 51000 "LX Row"
+{
+    fields
+    {
+        field(1; K; Code[10]) { }
+        field(2; N; Integer) { }
+    }
+    keys
+    {
+        key(PK; K) { Clustered = true; }
+        key(ByN; N) { }
+    }
+}
+
+page 51000 "LX List"
+{
+    PageType = List;
+    SourceTable = "LX Row";
+    layout
+    {
+        area(Content)
+        {
+            repeater(Rows)
+            {
+                field(K; Rec.K) { }
+                field(N; Rec.N) { }
+            }
+        }
+    }
+}
+
+codeunit ${51000 + 1 + LX_CELLS.length} "LX Seed"
+{
+    procedure Seed()
+    begin
+        Add('A', 3);
+        Add('B', 1);
+        Add('C', 2);
+    end;
+
+    local procedure Add(K: Code[10]; N: Integer)
+    var
+        Row: Record "LX Row";
+    begin
+        Row.K := K;
+        Row.N := N;
+        if Row.Insert() then;
+    end;
+}
+`,
+  handles: {},
+  cells: LX_CELLS,
+};
+
 export const FAMILIES: Readonly<Record<string, Family>> = {
   [UNTOUCHED_HANDLE.name]: UNTOUCHED_HANDLE,
   [DOTNET_NO_OBJECT.name]: DOTNET_NO_OBJECT,
@@ -21416,6 +21776,9 @@ export const FAMILIES: Readonly<Record<string, Family>> = {
   // PR-652: appended (BC-check number 53): notifications without Send, ErrorInfo actions and call stacks, and
   // IsInWriteTransaction, the top group of the typed census
   [NOTICES_WRITE_TX.name]: NOTICES_WRITE_TX,
+  // PR-654: appended (BC-check number 54): Session.LogMessage, Page.SetTableView and XmlNode.AsXmlText, the typed census's
+  // next groups
+  [LOG_PAGE_XMLTEXT.name]: LOG_PAGE_XMLTEXT,
 };
 
 /** The first codeunit id; cell i is `BASE + 1 + i`. */
