@@ -1386,8 +1386,10 @@ export async function verifyDependencyFingerprint(
  *  R873 did NOT bump: it added no field or value, so the v5/v8 absence rule does not apply. It
  *  narrowed `killed`: a pre-R873 v8 `killed` row may be a kill by a flaky new test, which a reader
  *  can tell from `newTests[].state` (not `stable`); from R873 on such a row reads `error`.
- *  9 since PR-212 added the `excludedTests[].reason` value `company-write` (a value domain grew). v8 is frozen. */
-export const VERIFY_SCHEMA_VERSION = 9;
+ *  9 since PR-212 added the `excludedTests[].reason` value `company-write` (a value domain grew). v8 is frozen.
+ *  10 since PR-650 (R1331) changed what `results[].invalidBaseline` means: those methods are left out and the
+ *  mutant runs on the rest, so a `killed` row may carry it (a field changed meaning). v9 is frozen. */
+export const VERIFY_SCHEMA_VERSION = 10;
 export const VERIFY_VERDICTS = ["killed", "survived", "error", "skipped"] as const;
 export const KILLED_BY = ["assertion", "runtime-error", "other"] as const;
 export const NEW_TEST_STATES = [
@@ -1466,7 +1468,8 @@ export interface VerifyResult {
   /** R-236c: qualified names of requested methods not sent, each with a reachable call that may
    *  open a TestPage. */
   readonly notRun?: readonly string[];
-  /** Decision 13: requested methods without a valid green unmutated run. */
+  /** Decision 13, PR-650: requested methods without a valid green unmutated run in a fresh session. They stay
+   *  in `testsRun` but were left out; the mutant ran on the rest (`leftOutPass` decides the verdict). */
   readonly invalidBaseline?: readonly string[];
   readonly killingTest?: {
     readonly codeunitId: number;
