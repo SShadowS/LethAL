@@ -95,7 +95,122 @@ describe("census-builtin-use: keys built-in calls by parse and the catalog", () 
   });
 
   test("the catalog keeps methods only, keyed case-insensitively", () => {
-    expect(CATALOG.get("record")?.get("getview")).toBe("Record.GetView");
+    expect(CATALOG.get("record")?.get("getview")?.key).toBe("Record.GetView");
     expect(CATALOG.get("record")?.has("caption")).toBe(false);
+  });
+
+  // PR-652: the census twice ranked a call "uncovered" because a family spelled it differently. One call keys by the
+  // receiver's resolved type, however it is spelled; `(chain)` is left only for a type not established here.
+  test("a Blob field's stream call keys as Blob.CreateInStream in every spelling", () => {
+    const cat = readCatalog({
+      items: [
+        { area: "methods", owner: "Blob", name: "CreateInStream" },
+        { area: "methods", owner: "JsonToken", name: "AsObject", returns: "JsonObject" },
+        { area: "methods", owner: "JsonObject", name: "Get", returns: "Boolean" },
+        { area: "methods", owner: "Record", name: "GetRangeMin", returns: "Joker" },
+        { area: "methods", owner: "Integer", name: "ToText", returns: "Text" },
+      ],
+    });
+    const src = `table 50110 "Cz Blob"
+{
+    fields { field(1; K; Code[10]) { } field(2; "Data Blob"; Blob) { } }
+    procedure InTable()
+    var
+        InS: InStream;
+    begin
+        "Data Blob".CreateInStream(InS);
+        Rec."Data Blob".CreateInStream(InS);
+    end;
+}
+
+tableextension 50111 "Cz Blob Ext" extends "Cz Blob"
+{
+    procedure InExt()
+    var
+        InS: InStream;
+    begin
+        "Data Blob".CreateInStream(InS);
+    end;
+}
+
+codeunit 50112 "Cz Use"
+{
+    procedure Use()
+    var
+        B: Record "Cz Blob";
+        X: Record "Cz Elsewhere";
+        T: JsonToken;
+        T2: JsonToken;
+        InS: InStream;
+    begin
+        B."Data Blob".CreateInStream(InS);
+        X.Data.CreateInStream(InS);
+        T.AsObject().Get('a', T2);
+        B.GetRangeMin(K).ToText();
+    end;
+}
+`;
+    const files = [{ path: "src/b.al", root: wrapRoot(parseAL(src)) }];
+    const keys = builtinCalls(files, buildSemanticContext(files), cat).map(
+      (c) => `${c.procedure}:${c.key}`,
+    );
+    expect(keys).toEqual([
+      "InTable:Blob.CreateInStream",
+      "InTable:Blob.CreateInStream",
+      "InExt:Blob.CreateInStream",
+      "Use:Blob.CreateInStream",
+      // a field of a table the project does not declare: its type is not established
+      "Use:(chain).CreateInStream",
+      // a call's return type from the catalog (the outer call is walked first)
+      "Use:JsonObject.Get",
+      "Use:JsonToken.AsObject",
+      // a Joker return is no type to key by
+      "Use:(chain).ToText",
+      "Use:Record.GetRangeMin",
+    ]);
+  });
+
+  test("a static built-in keys alike qualified and unqualified, and a type name types a chain", () => {
+    const cat = readCatalog({
+      items: [
+        { area: "methods", owner: "Text", name: "CopyStr", returns: "Text", static: true },
+        { area: "methods", owner: "Text", name: "Contains", returns: "Boolean", static: false },
+        { area: "methods", owner: "Database", name: "Commit", static: true },
+        {
+          area: "methods",
+          owner: "XmlElement",
+          name: "Create",
+          returns: "XmlElement",
+          static: true,
+        },
+        { area: "methods", owner: "XmlElement", name: "AsXmlNode", returns: "XmlNode" },
+        { area: "methods", owner: "XmlDocument", name: "AsXmlNode", returns: "XmlNode" },
+      ],
+    });
+    const src = `codeunit 50113 "Cz Static"
+{
+    procedure Use()
+    var
+        T: Text;
+        N: XmlNode;
+    begin
+        T := CopyStr('abc', 1, 2);
+        T := Text.CopyStr('abc', 1, 2);
+        Commit();
+        N := XmlElement.Create('a').AsXmlNode();
+        if Contains('x') then;
+    end;
+}
+`;
+    const files = [{ path: "src/s.al", root: wrapRoot(parseAL(src)) }];
+    const keys = builtinCalls(files, buildSemanticContext(files), cat).map((c) => c.key);
+    expect(keys).toEqual([
+      "Text.CopyStr",
+      "Text.CopyStr",
+      "Database.Commit",
+      "XmlElement.AsXmlNode",
+      "XmlElement.Create",
+      // an instance method of Text is no global function: not keyed unqualified
+    ]);
   });
 });

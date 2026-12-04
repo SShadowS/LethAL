@@ -99,6 +99,8 @@ export const SWEEP_JOINS: readonly { readonly family: string; readonly join: str
   { family: "record-views", join: "PR-637/joined.tsv" },
   { family: "isolated-storage", join: "PR-638/joined-isolated-storage.tsv" },
   { family: "array-len", join: "PR-638/joined-array-len.tsv" },
+  // PR-652: BC route A (LethAL's own per-method path on bc2), the one the result counts
+  { family: "notices-write-tx", join: "PR-652/joined-routeA.tsv" },
 ];
 
 /** The families SWEEP_JOINS does not list (no stored BC answer): named in the summary so a gap is never silent. */
