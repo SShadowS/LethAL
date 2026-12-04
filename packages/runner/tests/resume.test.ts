@@ -7197,8 +7197,12 @@ describe("R912: windows and --time-budget", () => {
     expect(n).toBeGreaterThanOrEqual(3);
     expect(all.backend.prefetches).toHaveLength(1);
 
-    const few = await runWith(250_000); // 250 s each: two to a 600 s window
-    const one = await runWith(400_000); // 400 s each: one to a window
+    // PR-644 Amendment 1: windows are time-capped (600 s) only under a time budget at N = 1; a budget far off is one.
+    const far = { timeBudgetSeconds: 10_000_000 };
+    const few = await runWith(250_000, far); // 250 s each: two to a 600 s window
+    const one = await runWith(400_000, far); // 400 s each: one to a window
+    // With no budget the same 400 s mutants share one window: test methods only (PR-644).
+    expect((await runWith(400_000)).backend.prefetches).toHaveLength(1);
     expect(few.backend.prefetches.flat()).toEqual(all.backend.prefetches.flat());
     expect(few.backend.prefetches.every((w) => w.length <= 2)).toBe(true);
     expect(few.backend.prefetches).toHaveLength(Math.ceil(n / 2));

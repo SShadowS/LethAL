@@ -357,6 +357,8 @@ export async function lanesRig(
     afterLaneCopy?: (dir: string) => Promise<void>;
     /** R778: turn the kill-pair batch ON (default off: these tests measure today's per-kill pair). */
     pairBatch?: boolean;
+    /** PR-644: the backend's `testWindowMethods` option (checked like the env value). */
+    testWindowMethods?: number;
     /** PR-241: the pack cap (the backend's `packEntries` option; the env var is not read when set). */
     packEntries?: number;
     /** PR-250: the test codeunit's methods, in order (default A and B). */
@@ -429,6 +431,7 @@ export async function lanesRig(
       coverage: "none",
       transport: "serve-entries",
       ...(o.packEntries !== undefined ? { packEntries: o.packEntries } : {}),
+      ...(o.testWindowMethods !== undefined ? { testWindowMethods: o.testWindowMethods } : {}),
       ...(o.refusedCutTail !== undefined ? { refusedCutTail: o.refusedCutTail } : {}), // PR-347: `false` is passed too
       ...(o.stopGroups !== undefined ? { stopGroups: o.stopGroups } : {}),
       ...(o.loginReplay !== undefined ? { loginReplay: o.loginReplay } : {}),
