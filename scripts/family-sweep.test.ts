@@ -152,8 +152,6 @@ describe("PR-617: SWEEP_JOINS", () => {
       "y2-collation",
       "edge-refusals",
       "c6-refusals",
-      // PR-654: until its BC run's join is stored
-      "log-page-xmltext",
     ]);
   });
 });

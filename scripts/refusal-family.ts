@@ -21642,7 +21642,10 @@ const LX_CELLS: Cell[] = [
 export const LOG_PAGE_XMLTEXT: Family = {
   name: "log-page-xmltext",
   issue: "",
-  known: [],
+  known: [
+    // #8097 (open): GetRecord of a page variable that never ran. BC answers an empty record with no filters (PR-654)
+    "Page.GetRecord of a page that never ran",
+  ],
   testPermissions: "Disabled",
   extraIds: 1,
   support: `table 51000 "LX Row"
@@ -21699,6 +21702,11 @@ codeunit ${51000 + 1 + LX_CELLS.length} "LX Seed"
 `,
   handles: {},
   cells: LX_CELLS,
+  // PR-654: on bc2, bcdev_test_run (route B), al-runner main-10dd50ecb: 50 of 53 equal (Log 17/17, Xt 16/16, Pg 17/17
+  // SetTableView cells). Not equal: GetRecordNoRun (refused, #8097), and NoAppArea and Env.AppAreaSetting, which follow
+  // the session's application areas (route A's session has none and equals al-runner). LethAL's own route (A) refuses
+  // every page (NotSupportedException, a non-GUI session); A equals al-runner on all 34 other cells but GetRecordNoRun
+  bcMeasured: { ...BC2_LINUX, task: "PR-654" },
 };
 
 export const FAMILIES: Readonly<Record<string, Family>> = {
