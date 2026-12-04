@@ -8309,6 +8309,11 @@ describe("PR-652: the notices-write-tx family", () => {
       expect({ n, there: names.has(n) }).toEqual({ n, there: true });
   });
 
+  // Red: drop bcMeasured, or name another task.
+  test("measured on BC by PR-652, on bc2", () => {
+    expect([f.bcMeasured?.task, f.bcMeasured?.server]).toEqual(["PR-652", "bc2"]);
+  });
+
   // Red: unbind the RecallNotificationHandler of a Handled cell. BC treats Recall as UI: only the three named controls
   // measure the unhandled rule, each beside its handled twin.
   test("every Recall cell binds a RecallNotificationHandler, but the three unhandled controls", () => {

@@ -152,8 +152,6 @@ describe("PR-617: SWEEP_JOINS", () => {
       "y2-collation",
       "edge-refusals",
       "c6-refusals",
-      // PR-652: until its BC run's join is stored
-      "notices-write-tx",
     ]);
   });
 });

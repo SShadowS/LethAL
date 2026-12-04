@@ -21310,6 +21310,9 @@ codeunit ${51000 + 3 + NW_CELLS.length} "NW Writer Ok"
 `,
   handles: {},
   cells: NW_CELLS,
+  // PR-652: 67 of 67 equal on bc2 by bcdev_test_run, al-runner main-10dd50ecb; 66 by LethAL's own route, where
+  // Wtx.InTryFunction's text names the runner's frame (`RunTests`, against `RootMethodScope`): runner rendering
+  bcMeasured: { ...BC2_LINUX, task: "PR-652" },
 };
 
 export const FAMILIES: Readonly<Record<string, Family>> = {
