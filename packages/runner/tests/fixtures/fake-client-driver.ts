@@ -96,12 +96,30 @@ if (mode === "die-before-opened") {
 if (mode === "bad-command") fail("bad-command", "webClientBaseUrl", 5);
 if (mode === "stall-open") await Bun.sleep(60_000);
 if (mode === "open-session-error") fail("session-error", "open session: session state InError", 6);
-out("opened", true, { companyParameter: { reflectedProperties: [], via: "url-query" } });
 const found = readSettings();
+const opened = { companyParameter: { reflectedProperties: [], via: "url-query" } };
+if (mode === "stall-after-settings-found") {
+  // R1335: `opened` and `settings-found` in ONE write, so the found values are queued before `opened()` returns and
+  // the 12-step readback budget starts. The session takes a queued line before it looks at its deadline, so the
+  // values are held however slowly this process runs; only the stall below meets the budget. As two writes, a loaded
+  // host could deliver `settings-found` after the 0.6 s budget had expired, and the restore answered "none".
+  console.log(
+    [
+      JSON.stringify({ step: "opened", ok: true, ms: 1, detail: opened }),
+      JSON.stringify({
+        step: "settings-found",
+        ok: true,
+        ms: 1,
+        detail: { coverageSettingsFound: found },
+      }),
+    ].join("\n"),
+  );
+  // The driver then hangs before its readback: the TypeScript side kills it, and must still hold the values.
+  await Bun.sleep(60_000);
+}
+out("opened", true, opened);
 // Round 3b: the found values in their own line, before any set (as the real driver does).
 out("settings-found", true, { coverageSettingsFound: found });
-// The driver then hangs before its readback: the TypeScript side kills it, and must still hold the values.
-if (mode === "stall-after-settings-found") await Bun.sleep(60_000);
 // Restore mode (amendment 4 item 2): set the three values back, read them back, close. No op, no bind.
 if (command.mode === "restore") {
   if (mode === "restore-fails")
