@@ -80,3 +80,48 @@ DO's test codeunits set `TestPermissions = Disabled`, which forces codeunit isol
 - The census tests, with a red check on each keying step.
 - `alc`: 0 errors.
 - The Opus review before BC, then VERIFY, then CI.
+
+## Amendment 1 (2026-12-04, after the Opus review; before any BC run): 67 cells
+The review found two BLOCKs. Both are fixed on branch `lethal/pr-652` (e2618f442).
+
+1. **Recall is UI on BC.** BC's test framework treats Recall like Send, so an unhandled Recall measures the handler
+   rule, not Recall's value.
+   - `Send.RecallUnsent`, `Send.RecallUnsentId` and `Send.SendThenRecall` stay unhandled, as controls of that rule.
+   - Each has a twin that binds a `RecallNotificationHandler`: `RecallUnsentHandled`, `RecallUnsentIdHandled`,
+     `SendThenRecallHandled`. `TwiceRecall` now binds one too.
+   - Each handler marks G. It returns the value Recall would not otherwise be expected to give: true when unsent,
+     false after a Send. That way the answer shows whose value Recall returned.
+   - A test pins that only the three controls go without a handler.
+2. **The runner-dependent bucket is pre-committed by name.** It no longer rests only on routes A and B differing,
+   because route B's runner and isolation are not known in advance.
+   - The nine cells: `Wtx.AtStart`, `AfterCommitOnly`, `AfterInsertCommit`, `AfterCommitInsert`, `AfterRollback`,
+     `AfterRollbackInsert`, `AfterInsertSelectLatest`, `InCodeunitRun`, `InCodeunitRunOk`.
+   - They are listed in `NW_RUNNER_DEPENDENT`, and a test pins the list.
+   - These nine are never filed, whatever BC's two routes answer.
+   - A cell outside the list whose route A and route B answers differ joins the bucket too.
+   - The result records route B's runner, if `bcdev_test_run` reports one. An isolation-disabled leg (runner 130451)
+     is not run: `bcdev_test_run` does not let the caller choose the runner.
+
+**SHOULDs taken:**
+- `Wtx.InCodeunitRunOk`: a target that succeeds, with the return value used.
+- `Wtx.AfterRead`, `AfterLockTableRead` and `AfterUpdLockRead` now answer whether `FindFirst` found a row.
+- The collected stack is checked for a unique procedure name (`NwCollProc`).
+- Handlers leave a mark in G.
+- `Send.HandlerSeesScope` answers the ordinal, not the caption.
+- The BC-check app was re-emitted and re-compiled: `alc` gives 0 errors, with the same six expected warnings.
+
+**Cheap cells added:**
+- `Send.SendReturnTrue` and `Send.SendReturnFalse`: `Ok := N.Send()` under a handler that returns true or false.
+- `Err.NavigationAction`: `ErrorInfo.AddNavigationAction`.
+
+**Pre-committed outcomes:**
+- `Wtx.InTryFunction`: BC's answer is decided by the server's `DisableWriteInsideTryFunctions` setting. A refusal on
+  both sides is a refusal pair and is not filed.
+- `Send.GlobalScope` may be refused by BC at run time (alc's AL0667 says GlobalScope is not supported). If it is, a
+  V-versus-error answer there is a real difference.
+
+**Counts:**
+- Groups: Ntf 15, Act 5, Send 15, Err 6, Stack 4, Wtx 22.
+- The `pathCells` pin is now 45 cells (`0db2c574c3a8`).
+- al-runner `current` (main-10dd50ecb) answered all 67, with no refusal:
+  `/coord/handoff/PR-652/v3.out.txt`.
