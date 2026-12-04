@@ -273,3 +273,28 @@ per call):
   - Per-mutant results equal T3's: 223 killed, 176 survived, 416 no-coverage, 11 errors.
 - **What this can show:** at this scope both arms cut 1 window by construction, so the A/B tests C = 75,000 for HARM
   here, not for its benefit. The benefit (on full DO, 4 windows against about 15) needs a later DO-scale measurement.
+
+## Amendment 7 (2026-12-04, about 14:30Z): a thermal rule for (T5, U5); written before the window
+
+- **Why:** after the 2026-12-04 restarts, server1 reaches 100 C within a minute of modest builds (owner, relayed by
+  kraken). A CPU that slows itself down to cool (throttling) makes an arm slower without any change in load, and
+  Amendment 3's load rule cannot see it.
+- **What the container can read** (checked 2026-12-04 14:20Z):
+  - It CAN read each core's `scaling_cur_freq` (`/sys/devices/system/cpu/cpu*/cpufreq/`) and the thermal zones'
+    `temp`.
+  - It CANNOT read the throttle counters: `cpu0/thermal_throttle/` is empty. They are not used.
+- **What is recorded:** `/coord/handoff/PR-644/thermal.sh` writes `thermal.tsv` every 10 s from 22:00Z to 00:00Z. Each row
+  holds the hottest zone's temperature, the fastest core's clock (`maxMHz`), the mean over all 22 cores, and load1.
+- **The rule:**
+  - For each arm, take the mean of `maxMHz` over the rows inside its mutants phase (the same span as the load rule).
+  - If the higher of the two arm means is more than 1.10 times the lower, the pair is **VOID (thermal)**. It is
+    neither scored nor clean, and the result stays INCONCLUSIVE, as in Amendment 6.
+  - Why `maxMHz` and not the mean over cores: idle cores drop to 400 MHz, so the all-core mean falls with idle time,
+    which is the very thing this A/B measures. Throttling caps the fastest core instead.
+  - If `thermal.tsv` has fewer than 10 rows inside either arm's mutants phase, the rule falls back to the load rule
+    alone, and the result says so.
+- **Reported, not ruled on:** each arm's mean and maximum temperature, and its all-core mean MHz.
+- **Unchanged:**
+  - Amendment 3's load rule and bounds, and Amendment 6's reading of the verdict.
+  - A run that overlaps a suspend in `/coord/host/sleep.jsonl` is VOID (CLAUDE.md).
+  - (T3, U3) ran before this rule and has no thermal record. It keeps its clean status by the load rule.
