@@ -815,11 +815,16 @@ describe("R622 the per-file watchdog", () => {
     const printed: Array<{ line: string; childAlive: boolean | undefined }> = [];
     // Whether the serial child named in a line is still alive when the line is printed: true
     // proves the line came out while the run was still going, not after it ended.
+    // R1340: not asked on Windows. There it is a blocking PowerShell call, made here inside the watchdog's timer
+    // before the SIGTERM, which is the very stall R1340 removed from verify. Only a posix-only test reads it.
     const print = (line: string): void => {
       const pid = /the bun test process (\d+)/.exec(line)?.[1];
       printed.push({
         line,
-        childAlive: pid === undefined ? undefined : isChildOf(Number(pid), process.pid),
+        childAlive:
+          pid === undefined || process.platform === "win32"
+            ? undefined
+            : isChildOf(Number(pid), process.pid),
       });
     };
     try {
@@ -948,7 +953,8 @@ describe("R622 the per-file watchdog", () => {
   );
 
   // R1340: the serial "unconfirmed worker" case is gone (serial never asks; the test above). The unconfirmed-worker
-  // backstop is covered by the --parallel=2 test below.
+  // backstop is covered by the --parallel=2 test below, off Windows only (parallelOs). A local Windows --parallel run's
+  // unconfirmed-worker backstop has no test; Windows CI runs serial and never reaches it.
 
   parallelOs(
     "review I-A: --parallel=2, the backstop ends the run though the unconfirmed worker may live on",
