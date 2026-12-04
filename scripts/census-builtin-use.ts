@@ -30,6 +30,7 @@ import { parseArgs } from "node:util";
 import { ALNodeKind } from "../packages/engine/src/ast/node-kinds";
 import { initParser, parseAL } from "../packages/engine/src/ast/parser";
 import { type ALSyntaxNode, wrapRoot } from "../packages/engine/src/ast/syntax-node";
+import { declarationMembers } from "../packages/engine/src/ast/tree-walks";
 import {
   type SemanticContext,
   buildSemanticContext,
@@ -38,6 +39,7 @@ import { resolveVarRef } from "../packages/engine/src/semantic/resolve-var-ref";
 import {
   type SourceFile,
   enclosingObjectScopeKey,
+  objectScopeKey,
 } from "../packages/engine/src/semantic/symbol-table";
 import { collectAlFiles } from "./lib/collect-al-files";
 import { FAMILIES, emitApp } from "./refusal-family";
@@ -149,7 +151,9 @@ const lookup = (cat: Catalog, owner: string, method: string): string | null =>
 /**
  * An unqualified call's built-in, unless `node`'s object declares a procedure of that name: a global function (System,
  * Dialog, and since PR-652 the Database and Text statics AL lets a call name unqualified: `Commit()`,
- * `CopyStr(...)`), else a record method on the implicit `Rec` inside a table or page.
+ * `CopyStr(...)`; since PR-659 the Session ones: `CurrentClientType()`, `BindSubscription(...)`), else a record method
+ * where an implicit record is in scope (`implicitRecord`).
+ * R1337: in a table or page extension, a procedure its base object declares counts as the object's own.
  */
 function globalMethod(
   node: ALSyntaxNode,
@@ -157,8 +161,7 @@ function globalMethod(
   ctx: SemanticContext,
   cat: Catalog,
 ): CatalogMethod | null {
-  const { object } = enclosing(node);
-  if (object !== null && ctx.symbols.resolveProcedure(object, name) !== null) return null;
+  if (declaresProcedure(node, name, ctx)) return null;
   const m = (owner: string, onlyStatic: boolean): CatalogMethod | undefined => {
     const x = cat.get(owner)?.get(name.toLowerCase());
     return x !== undefined && (!onlyStatic || x.static) ? x : undefined;
@@ -168,9 +171,79 @@ function globalMethod(
     m("dialog", false) ??
     m("database", true) ??
     m("text", true) ??
-    m("record", false) ??
+    m("session", true) ??
+    (implicitRecord(node) ? m("record", false) : undefined) ??
     null
   );
+}
+
+/**
+ * Whether the object around `node` declares a procedure `name`; in a table or page extension, its base object counts
+ * too. R1337: the symbol table keys members by scope key (`codeunit:X`), never by the bare name; asked by the bare
+ * name, as before R1337, it never found the object's own procedure.
+ */
+function declaresProcedure(node: ALSyntaxNode, name: string, ctx: SemanticContext): boolean {
+  const scope = objectScope(node);
+  const base = scope?.childForFieldName("base_object");
+  const baseKind =
+    scope?.rawKind === ALNodeKind.tableextension
+      ? "table"
+      : scope?.rawKind === ALNodeKind.pageextension
+        ? "page"
+        : null;
+  const owners = [
+    enclosingObjectScopeKey(node),
+    base === null || base === undefined || baseKind === null
+      ? null
+      : objectScopeKey(baseKind, strip(base.text)),
+  ];
+  return owners.some(
+    (owner) =>
+      owner !== null &&
+      (ctx.symbols.resolveProcedure(owner, name) !== null ||
+        ctx.symbols.uniqueProcedure(owner, name) !== null),
+  );
+}
+
+/** The innermost object declaration around `node`, extensions included, or null. */
+function objectScope(node: ALSyntaxNode): ALSyntaxNode | null {
+  for (let n: ALSyntaxNode | null = node.parent; n !== null; n = n.parent)
+    if (n.childForFieldName("object_name") !== null) return n;
+  return null;
+}
+
+function hasProperty(objectNode: ALSyntaxNode, name: string): boolean {
+  return declarationMembers(objectNode).some(
+    (m) =>
+      m.kind === ALNodeKind.property &&
+      m.childForFieldName("name")?.text.toLowerCase() === name.toLowerCase(),
+  );
+}
+
+/**
+ * R1337: whether an unqualified record method has a record to bind to where `node` stands: a table or
+ * tableextension, a page with a `SourceTable`, a pageextension, a report dataitem's trigger, or the `OnRun` of a
+ * codeunit with `TableNo`. ponytail: a report request page's `SourceTable` is not read; it is rare.
+ */
+function implicitRecord(node: ALSyntaxNode): boolean {
+  let trigger: string | null = null;
+  for (let p: ALSyntaxNode | null = node.parent; p !== null; p = p.parent) {
+    if (p.kind === ALNodeKind.trigger && trigger === null)
+      trigger = strip(p.childForFieldName("name")?.text ?? "").toLowerCase();
+    switch (p.rawKind) {
+      case "report_dataitem":
+      case ALNodeKind.table:
+      case ALNodeKind.tableextension:
+      case ALNodeKind.pageextension:
+        return true;
+      case ALNodeKind.page:
+        return hasProperty(p, "SourceTable");
+      case ALNodeKind.codeunit:
+        return trigger === "onrun" && hasProperty(p, "TableNo");
+    }
+    if (p.childForFieldName("object_name") !== null) return false;
+  }
+  return false;
 }
 
 /** A resolved type: its base type, and for a `Record "X"` the table name. */
@@ -259,9 +332,7 @@ function typeOf(node: ALSyntaxNode, ctx: SemanticContext, cat: Catalog): Typed |
 function keyOf(call: ALSyntaxNode, ctx: SemanticContext, cat: Catalog): string | null {
   const callee = call.childForFieldName("function");
   if (callee === null) return null;
-  const { object } = enclosing(call);
-  const own = (name: string): boolean =>
-    object !== null && ctx.symbols.resolveProcedure(object, name) !== null;
+  const own = (name: string): boolean => declaresProcedure(call, name, ctx);
   if (callee.kind !== ALNodeKind.field_access)
     return globalMethod(call, strip(callee.text), ctx, cat)?.key ?? null;
   const recv = callee.childForFieldName("object");
