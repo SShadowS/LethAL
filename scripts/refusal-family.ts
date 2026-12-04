@@ -22316,6 +22316,12 @@ codeunit ${asCuId("AS Subscriber")} "AS Subscriber"
 `,
   handles: {},
   cells: AS_CELLS,
+  // PR-660: on bc2, al-runner edge-c15a53a36. Route B: 37 of 49 equal, 4 different, 8 refused by al-runner (BC answers
+  // all 8). Route A equals route B on all 39 Xl, Tf and Ev cells and refuses the 10 Px cells (a TestPage), as
+  // pre-committed. Different: Xl.DeOnlyUnderDeAT and Xl.NlOnlyUnderNlBE (BC reads the unit from the language's other
+  // culture file; al-runner gives the source), Tf.BlankEnumWithBlank (BC stores `Choice=' '`), and
+  // Px.ExtFieldVisibleAfterSet (BC re-evaluates Visible after the action; al-runner keeps false)
+  bcMeasured: { ...BC2_LINUX, task: "PR-660" },
 };
 
 export const FAMILIES: Readonly<Record<string, Family>> = {

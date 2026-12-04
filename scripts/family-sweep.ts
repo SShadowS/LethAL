@@ -105,6 +105,8 @@ export const SWEEP_JOINS: readonly { readonly family: string; readonly join: str
   { family: "log-page-xmltext", join: "PR-654/joined-routeB.tsv" },
   // PR-655: BC route A, the one the result counts (route B agrees on every Mod cell)
   { family: "module-env", join: "PR-655/joined-routeA.tsv" },
+  // PR-660: BC route B, the only route that runs the Px cells; route A equals it on every other cell
+  { family: "assumptions-9625", join: "PR-660/joined-routeB.tsv" },
 ];
 
 /** The families SWEEP_JOINS does not list (no stored BC answer): named in the summary so a gap is never silent. */
