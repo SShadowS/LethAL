@@ -39,7 +39,13 @@ export interface ShadowRow {
     readonly replay?: {
       readonly key: string | null;
       readonly doubleDisagrees: string | null;
+      /** One replay's wall time (ms); PR-653: the same key's rows carry the same figure. */
+      readonly ms?: number;
+      /** PR-653: set only with `LETHAL_BC_REACH_PRUNE_REUSE=1`. */
+      readonly reuse?: { readonly state: string; readonly auditMs?: number };
     } | null;
+    /** The mutant's own walk, per covering test (PR-606); `ownMs` is the test's own server time. */
+    readonly steps?: readonly { readonly test: string; readonly ownMs?: number | null }[];
     readonly pairs?: readonly {
       readonly test: string;
       readonly state: PairState;
@@ -60,7 +66,9 @@ export function score(
   const markers = all.filter((r) => r.mode === "run");
   if (markers.length !== 1)
     throw new Error(`p1-warm-score: the run has ${markers.length} prune run marker(s), not 1`);
-  const rows = all.filter((r) => r.mode !== "run");
+  // PR-653 (S4): the batch records of the reuse audits (mode "reuse-audit") are not mutants either.
+  const auditRows = all.filter((r) => r.mode === "reuse-audit");
+  const rows = all.filter((r) => r.mode !== "run" && r.mode !== "reuse-audit");
   if (rows.length === 0) throw new Error("p1-warm-score: the run has no bc_prune_shadow rows");
   const shadow = rows.filter((r) => r.mode === "shadow");
   if (shadow.length !== rows.length)
@@ -119,7 +127,58 @@ export function score(
   if (pbOut?.every((p) => p.state === "absent"))
     throw new Error("p1-warm-score: P-b joined 0 of its pairs (check the site keys and test keys)");
   const share = decided.length / pairs.length;
+  // PR-653 (spec §2.6): the net column. Skipped test time (own times of the tests an E0 or SUFFIX decision would drop)
+  // against the replay time and the audit time, each counted once per key. Plus how many rows each reuse state has.
+  const skippedMs = eligible
+    .filter((r) => r.payload.decision === "E0" || r.payload.decision === "SUFFIX")
+    .flatMap((r) =>
+      (r.payload.steps ?? []).filter((s) => (r.payload.dropped ?? []).includes(s.test)),
+    )
+    .reduce((n, s) => {
+      // M3: a dropped step with no own time is a join failure, never 0 ms of skipped time.
+      if (s.ownMs === undefined || s.ownMs === null)
+        throw new Error(
+          `p1-warm-score: dropped test ${s.test} has no ownMs, so skipped time is unknown`,
+        );
+      return n + s.ownMs;
+    }, 0);
+  const onceByKey = (pick: (r: ShadowRow) => number | undefined) => {
+    const byKey = new Map<string, number>();
+    let keyless = 0;
+    for (const r of shadow) {
+      const key = r.payload.replay?.key;
+      const v = pick(r);
+      if (v === undefined) continue;
+      // M3: a failed replay has no key; its time is still paid, once per row.
+      if (key == null) keyless += v;
+      // The mutant that paid for a key's replay carries its time; the rows that reused it carry ~0, so take the largest.
+      else byKey.set(key, Math.max(byKey.get(key) ?? 0, v));
+    }
+    return keyless + [...byKey.values()].reduce((n, v) => n + v, 0);
+  };
+  const reuseStates: Record<string, number> = {};
+  for (const r of shadow) {
+    const st = r.payload.replay?.reuse?.state;
+    if (st !== undefined) reuseStates[st] = (reuseStates[st] ?? 0) + 1;
+  }
+  const replayMs = onceByKey((r) => r.payload.replay?.ms);
+  // S4 (a): the audits' own batch records, once per key (a key no row used still cost its audit).
+  const auditByKey = new Map<string, number>();
+  for (const r of auditRows) {
+    const p = r.payload as unknown as { key?: unknown; auditMs?: unknown };
+    if (typeof p.key !== "string" || typeof p.auditMs !== "number")
+      throw new Error(`p1-warm-score: a reuse-audit record (${r.siteKey}) has no key or auditMs`);
+    auditByKey.set(p.key, Math.max(auditByKey.get(p.key) ?? 0, p.auditMs));
+  }
+  const auditMs = [...auditByKey.values()].reduce((n, v) => n + v, 0);
   return {
+    net: {
+      skippedMs,
+      replayMs,
+      auditMs,
+      netMs: skippedMs - replayMs - auditMs,
+      reuse: Object.fromEntries(Object.entries(reuseStates).sort()),
+    },
     rows: shadow.length,
     eligibleMutants: eligible.length,
     pairs: pairs.length,

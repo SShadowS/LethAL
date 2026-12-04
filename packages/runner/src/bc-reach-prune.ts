@@ -24,6 +24,8 @@ export interface BcReachPruneSettings {
   readonly mode: PruneMode;
   /** Shadow only: each key's replay runs twice, both fresh, and the two must agree (spec §3 S7). */
   readonly doubleReplay: boolean;
+  /** PR-653: `LETHAL_BC_REACH_PRUNE_REUSE=1`, with the evidence store's path (config `bcdev.replayEvidenceStore`). Absent: off. */
+  readonly reuse?: { readonly storePath: string };
 }
 
 /** Spec r4a: the prune's fixed ceiling, grace and P; a different value sends the spec back, never a quiet fallback. */
@@ -32,6 +34,9 @@ export const PRUNE_GRACE_MS = 30_000;
 export const PRUNE_P_MS = 30_000;
 /** The site key of a prune run's own marker row (mode "run"), written once before any mutant. */
 export const PRUNE_RUN_MARKER = "(run)";
+/** PR-653 (S4): a batch record (mode below) of one reuse audit's wall time, one per key; not a mutant's row. */
+export const PRUNE_AUDIT_MARKER = "(reuse-audit)";
+export const PRUNE_AUDIT_MODE = "reuse-audit";
 /** Step 0's measured per-method overhead, and factor 1 (spec r4a §3.1). */
 export const PRUNE_PLAN: PlanSettings = {
   plannedCapMs: PRUNE_P_MS,
@@ -52,16 +57,36 @@ export class BcReachPruneRefusedError extends Error {
   }
 }
 
-/** The two knobs from the environment; `undefined` for off. */
+/**
+ * The knobs from the environment; `undefined` for off. PR-653: `replayEvidenceStore` is the config's
+ * `bcdev.replayEvidenceStore`, which `LETHAL_BC_REACH_PRUNE_REUSE=1` needs.
+ */
 export function bcReachPruneFromEnv(
   env: Readonly<Record<string, string | undefined>>,
+  replayEvidenceStore?: string,
 ): BcReachPruneSettings | undefined {
   const raw = env.LETHAL_BC_REACH_PRUNE ?? "";
   const double = env.LETHAL_BC_REACH_PRUNE_DOUBLE_REPLAY ?? "";
+  const reuse = env.LETHAL_BC_REACH_PRUNE_REUSE ?? "";
   if (double !== "" && double !== "1")
     throw new BcReachPruneRefusedError(
       "bc-reach-prune-bad-value",
       `LETHAL_BC_REACH_PRUNE_DOUBLE_REPLAY=${double}; only 1 or unset`,
+    );
+  if (reuse !== "" && reuse !== "1")
+    throw new BcReachPruneRefusedError(
+      "bc-reach-prune-bad-value",
+      `LETHAL_BC_REACH_PRUNE_REUSE=${reuse}; only 1 or unset`,
+    );
+  if (reuse === "1" && raw !== "plan" && raw !== "shadow")
+    throw new BcReachPruneRefusedError(
+      "bc-reach-prune-reuse-needs-prune",
+      "LETHAL_BC_REACH_PRUNE_REUSE=1 needs LETHAL_BC_REACH_PRUNE=shadow or plan",
+    );
+  if (reuse === "1" && (replayEvidenceStore === undefined || replayEvidenceStore === ""))
+    throw new BcReachPruneRefusedError(
+      "bc-reach-prune-reuse-no-store",
+      "LETHAL_BC_REACH_PRUNE_REUSE=1 needs replayEvidenceStore (the path of the evidence file) in the backend section of lethal.config.json",
     );
   if (raw === "" || raw === "off") {
     if (double === "1")
@@ -86,7 +111,13 @@ export function bcReachPruneFromEnv(
       "bc-reach-prune-bad-value",
       "LETHAL_BC_REACH_PRUNE_DOUBLE_REPLAY=1 needs LETHAL_BC_REACH_PRUNE=shadow (plan runs no replay)",
     );
-  return { mode: raw, doubleReplay: double === "1" };
+  return {
+    mode: raw,
+    doubleReplay: double === "1",
+    ...(reuse === "1" && replayEvidenceStore !== undefined
+      ? { reuse: { storePath: replayEvidenceStore } }
+      : {}),
+  };
 }
 
 /** Every refusal that needs no server, each by its own name. Called before any call. */
@@ -189,6 +220,15 @@ export interface PruneReplay {
   readonly replans: number;
   readonly odAdded: readonly string[];
   readonly ms: number;
+  /** PR-653: set only with the reuse knob: what the evidence store did for this key, and the run that recorded a lent entry. */
+  readonly reuse?: {
+    readonly state: string;
+    readonly lendingRun?: number;
+    /** The wall time (ms) of this key's audit before the walk, when it was audited. */
+    readonly auditMs?: number;
+  };
+  /** PR-653: on a lent entry, the lines its two replays were compared on; a pair at any other line is undecided. */
+  readonly checkedLines?: readonly string[];
 }
 
 /**
@@ -262,6 +302,11 @@ export function decideShadow(a: {
    * kept"), so neither E0 nor a SUFFIX can ever drop it, or any test before it.
    */
   readonly od: ReadonlySet<string>;
+  /**
+   * PR-653 (spec §2.3, S6): with lent evidence, the lines (`<objectKey>:<line>`) its replays were compared on. A mutant
+   * at any other line has no evidence: every pair is undecided. Absent: no such limit (today's rows).
+   */
+  readonly checkedLines?: ReadonlySet<string>;
 }): ShadowDecision {
   const ineligible = ineligibleBecause(a.mutant);
   if (ineligible.length > 0)
@@ -274,6 +319,8 @@ export function decideShadow(a: {
     const state = ((): PairState => {
       if (line === null || line === undefined)
         return { kind: "undecided", why: "null-bcReachLine" };
+      if (a.checkedLines !== undefined && !a.checkedLines.has(`${key}:${line}`))
+        return { kind: "undecided", why: "outside the stored evidence's checked lines" };
       if (a.od.has(test)) return { kind: "undecided", why: "order-dependent: kept" };
       if (a.deviated !== undefined) return { kind: "undecided", why: `deviated: ${a.deviated}` };
       if ("none" in a.warm) return { kind: "undecided", why: `no warm evidence: ${a.warm.none}` };
@@ -421,14 +468,25 @@ export function pruneRowOf(a: {
     layoutDeviation: layout ?? null,
     steps: a.steps,
   };
-  if (a.mode === "plan") return base;
+  if (a.mode === "plan")
+    return a.replay?.reuse !== undefined ? { ...base, reuse: a.replay.reuse } : base;
   const warm: WarmOutcome = a.replay?.warm ?? {
     kind: "none",
     why: "no replay (ineligible, or a null bcReachLine)",
   };
   const ev = warmEvidence(warm, a.reachLines);
   const decide = (deviated: string | undefined) =>
-    decideShadow({ mutant: a.mutant, tests, warm: ev, cold: a.cold, deviated, od: a.od });
+    decideShadow({
+      mutant: a.mutant,
+      tests,
+      warm: ev,
+      cold: a.cold,
+      deviated,
+      od: a.od,
+      ...(a.replay?.checkedLines !== undefined
+        ? { checkedLines: new Set(a.replay.checkedLines) }
+        : {}),
+    });
   // Review S2: the decision as if the layout held, kept beside the scored one, so a deviation that came only in calls
   // the acting prune would never send can still be scored for false drops and dropped-test kills.
   const onPlan = decide(undefined);
@@ -464,6 +522,7 @@ export function pruneRowOf(a: {
             replans: a.replay.replans,
             odAdded: a.replay.odAdded,
             ms: Math.round(a.replay.ms),
+            ...(a.replay.reuse !== undefined ? { reuse: a.replay.reuse } : {}),
             kind: a.replay.warm.kind,
             none:
               a.replay.warm.kind === "none"

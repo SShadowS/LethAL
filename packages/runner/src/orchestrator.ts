@@ -141,6 +141,8 @@ import { assertUnderBcOperationLimit, bcBudgetCapMs } from "./bc-operation-limit
 import {
   BcReachPruneRefusedError,
   type BcReachPruneSettings,
+  PRUNE_AUDIT_MARKER,
+  PRUNE_AUDIT_MODE,
   PRUNE_PLAN,
   PRUNE_RUN_MARKER,
   type PruneReplay,
@@ -152,7 +154,22 @@ import {
   layoutDeviation,
   pruneRowOf,
   pruneTestKey,
+  replaysDisagree,
 } from "./bc-reach-prune";
+import {
+  type BatchKeyParts,
+  ReplayEvidenceStore,
+  type ReuseBatch,
+  type ReuseLend,
+  type ReuseSequence,
+  reuseBatchParts,
+  reuseBatchStart,
+  reuseFlush,
+  reuseKeyOf,
+  reuseLend,
+  reuseNote,
+  reuseRowOf,
+} from "./bc-replay-reuse";
 import {
   type LineEvidence,
   type ReplayBackend,
@@ -162,6 +179,7 @@ import {
   replayAnswerOf,
   replayIsolating,
   replaySequence,
+  serializeRound,
 } from "./bc-warm-evidence";
 import { PublishFailedError } from "./bcdev-backend";
 import {
@@ -4090,6 +4108,15 @@ interface PruneBatch {
   readonly od: Set<string>;
   /** PR-646 (spec §5, review r2 finding 2): each test in `od` -> the mutant whose replay added it (a re-walk keeps it). */
   readonly odFoundBy: Map<string, string>;
+  /** PR-653: with the reuse knob and every key part known: the store and the batch-level key parts. Absent: no reuse. */
+  readonly reuseSetup?: {
+    readonly store: ReplayEvidenceStore;
+    readonly parts: BatchKeyParts;
+    /** The run-level flag (`BatchScope.reuseRun`), shared by every batch. */
+    readonly run: { off: boolean };
+  };
+  /** PR-653: the audited, lendable entries; set once by `runMutantsOnBackend` before its first mutant. */
+  reuse?: ReuseBatch;
 }
 
 function shadowMutantOf(m: MutantManifestEntry, attribution: string | undefined): ShadowMutant {
@@ -4118,6 +4145,7 @@ async function pruneBatchOf(a: {
   readonly artifactId: string | undefined;
   readonly server: string;
   readonly batchIndex: number;
+  readonly reuseSetup?: PruneBatch["reuseSetup"];
 }): Promise<PruneBatch> {
   if (a.backend.controlVersion === undefined)
     throw new BcReachPruneRefusedError(
@@ -4158,7 +4186,55 @@ async function pruneBatchOf(a: {
     second: new Map(),
     od: new Set(),
     odFoundBy: new Map(),
+    ...(a.reuseSetup !== undefined ? { reuseSetup: a.reuseSetup } : {}),
   };
+}
+
+/**
+ * PR-653: the reuse knob's batch-level key parts, or a warning that names what is missing and leaves reuse off for this
+ * batch (the store is then neither read nor written). Called only with the knob on.
+ */
+async function reuseSetupOf(
+  scope: BatchScope,
+  input: ScoreBatchInput,
+  settings: BcReachPruneSettings,
+  backend: ExecutionBackend,
+): Promise<PruneBatch["reuseSetup"]> {
+  const reuse = settings.reuse;
+  const snap = input.snapshot;
+  const memo = scope.reuseMemo;
+  const off = (why: string): undefined => {
+    scope.emit({
+      type: "warning",
+      code: "replay-reuse-off",
+      message: `[lethal] replay-reuse-off: LETHAL_BC_REACH_PRUNE_REUSE=1 is set, but ${why}; the evidence store is neither read nor written for batch ${input.batchIndex + 1} (PR-653).`,
+    });
+    return undefined;
+  };
+  const run = scope.reuseRun;
+  if (reuse === undefined || memo === undefined || run === undefined) return undefined;
+  if (snap === undefined) return off("this batch has no snapshot context");
+  const r = await reuseBatchParts({
+    batchDir: snap.batchDir,
+    testDir: snap.testDir,
+    proven: snap.provenTestApp,
+    serverGeneration: snap.serverGeneration,
+    databaseId: snap.databaseId,
+    bcBuild: snap.sessionBuild?.bcBuild,
+    controlVersion: snap.sessionBuild?.controlVersion,
+    server: scope.resourceKey,
+    backendKind: scope.caps.kind,
+    coverageMode: scope.caps.coverage,
+    workDate: backend.batchWorkDate?.(),
+    installedVersions: backend.installedVersions?.bind(backend),
+    readPackage:
+      backend.fetchPublishedAppPackage !== undefined
+        ? publishedPackageReader(backend.fetchPublishedAppPackage.bind(backend))
+        : undefined,
+    memo,
+  });
+  if ("off" in r) return off(r.off);
+  return { store: new ReplayEvidenceStore(reuse.storePath), parts: r.parts, run };
 }
 
 /**
@@ -6321,6 +6397,10 @@ interface BatchScope {
   readonly killLedgerOff?: boolean;
   /** PR-606: see `SessionConfig.bcReachPrune`. */
   readonly bcReachPrune?: BcReachPruneSettings;
+  /** PR-653: with the reuse knob, the run's installed-app fingerprints by closure ids (read once per run, by id). */
+  readonly reuseMemo?: Map<string, Promise<string>>;
+  /** PR-653 (M1): set by an audit mismatch; every later batch of the run lends and audits nothing (it may still seed). */
+  readonly reuseRun?: { off: boolean };
   readonly sessionReuse: { warned: boolean; stopWarned?: boolean; wordingWarned?: boolean };
   readonly groupRuns: GroupRunSettings | undefined;
   readonly minMutantBudgetMs: number;
@@ -6468,6 +6548,8 @@ interface ScoreBatchInput {
     /** R680: the session's `serverGeneration`; with one, only a snapshot of a run on the same
      *  generation is reused (a baseline from before a restart describes data that may be gone). */
     readonly serverGeneration?: string;
+    /** PR-653: the session's `databaseId` (R969), a part of the reuse key; `undefined` without one. */
+    readonly databaseId?: string;
     /** PR-559 (review S1): with a server generation, the session's BC build and control version: a snapshot is
      *  reused only from a run that recorded the same two (a generation survives an in-place upgrade). */
     readonly sessionBuild?: SessionBuild;
@@ -8260,10 +8342,15 @@ async function scoreBatch(scope: BatchScope, input: ScoreBatchInput): Promise<Sc
     reused !== undefined ? { runId: reused.runId, batchIndex: reused.batchIndex } : undefined;
   // PR-552 (R1278): one warm-replay cache per batch (one deployed build), shared by every lane of it.
   const warmReplayCache = new WarmReplayCache<WarmDecision>(emit);
+  const reuseSetup =
+    scope.bcReachPrune?.reuse === undefined
+      ? undefined
+      : await reuseSetupOf(scope, input, scope.bcReachPrune, backend);
   const prune =
     scope.bcReachPrune === undefined
       ? undefined
       : await pruneBatchOf({
+          ...(reuseSetup !== undefined ? { reuseSetup } : {}),
           settings: scope.bcReachPrune,
           backend,
           baseline,
@@ -8316,6 +8403,17 @@ async function scoreBatch(scope: BatchScope, input: ScoreBatchInput): Promise<Sc
     await runMutantsOnBackend({ ...mutantLoopArgs, backend });
   }
   warmReplayCache.finish();
+  // PR-653 (spec §2.3): the queued double-replay entries are written only when this batch ended clean.
+  if (prune?.reuse !== undefined)
+    reuseFlush(
+      prune.reuse,
+      !safety.isUnsafe &&
+        attestation.clean &&
+        !attestation.suspect &&
+        store.degradedWindowOf(runId) === null &&
+        scope.slowdown?.triggered === undefined &&
+        scope.timeBudget?.reached === undefined,
+    );
   emit({ type: "phase-left", phase: "mutants", elapsedMs: monoNow() - mutantsStartedMs });
   // Layer 5C-A Task 8, Task 10 (design §G): per-artifact fail-closed attestation gate. A
   // batch "contributed verdicts" if any mutant it scheduled had >=1 covering test (a batch
@@ -10964,6 +11062,9 @@ async function runSessionBody(
       // PR-479: the ledger (R197) and R1174's re-walk are off on bcdev-client: every mutant runs every codeunit.
       killLedgerOff: cfg.killLedger === false || isBcdevClient(caps.kind),
       ...(cfg.bcReachPrune !== undefined ? { bcReachPrune: cfg.bcReachPrune } : {}),
+      ...(cfg.bcReachPrune?.reuse !== undefined
+        ? { reuseMemo: new Map(), reuseRun: { off: false } }
+        : {}), // PR-653 (M1: `off` is the run-level flag a mismatch sets)
       // R766 (b): under lanes the baseline runs on lane 0 (its N = 1 baseline), the rest on the owner.
       backend: lane0 !== undefined ? splitBackend(cfg.backend, lane0) : cfg.backend,
       ...(v3Lanes !== undefined
@@ -12601,6 +12702,7 @@ async function runSessionBody(
           ...(sessionGeneration !== undefined
             ? { serverGeneration: sessionGeneration, sessionBuild } // PR-559 (review S1)
             : {}),
+          ...(sessionDatabaseId !== undefined ? { databaseId: sessionDatabaseId } : {}), // PR-653
           lendingSession,
         },
         select,
@@ -16430,6 +16532,119 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
       }
     }
   };
+  /** PR-606: a mutant's ordered covering refs as the prune plans them (frozen baseline durations and this run's budgets). */
+  const pruneMethodsOf = (ordered: readonly TestMethodRef[]) =>
+    ordered.map((ref) => ({
+      key: pruneTestKey(ref),
+      baselineMs: args.baselineDuration.get(testKeyOf(ref)) ?? args.fallbackTimeoutMs,
+      budgetMs: budgetOf(ref).ms,
+    }));
+  /** PR-653: whether a mutant's sequence may be replayed or lent (shadow: eligible with a reach line; plan: any). */
+  const reuseEligible = (m: MutantManifestEntry): boolean =>
+    args.prune?.settings.mode === "plan" ||
+    (ineligibleBecause(shadowMutantOf(m, args.coverageAttribution.get(m.mutantId))).length === 0 &&
+      m.bcReachLine !== null &&
+      m.bcReachLine !== undefined);
+  // PR-653 (spec §2.4): before the first mutant, list the batch's sequences, drop the age-capped, and audit a quarter of
+  // the hits as single live replays in their stored layout. With the knob off `reuseSetup` is absent: nothing runs.
+  const prune0 = args.prune;
+  if (prune0?.reuseSetup !== undefined) {
+    const { store: evidence, parts, run: reuseRun } = prune0.reuseSetup;
+    const sequences: ReuseSequence[] = [];
+    const owner = new Map<string, MutantManifestEntry>();
+    for (const m of args.mutants) {
+      const covering = args.perMutantTests.get(m.mutantId);
+      if (covering === undefined || covering.length === 0 || !reuseEligible(m)) continue;
+      const ordered = orderCoveringTests(
+        covering,
+        m,
+        args.killLedgerOff === true ? newKillLedger() : args.killLedger,
+        args.memberCountsByTest,
+      );
+      const methods = pruneMethodsOf(ordered);
+      const key = reuseKeyOf(
+        { parts },
+        methods.map((x) => x.key),
+      );
+      if (owner.has(key)) continue;
+      owner.set(key, m);
+      sequences.push({ refs: ordered, methods });
+    }
+    prune0.reuse = await reuseBatchStart({
+      store: evidence,
+      parts,
+      sequences,
+      batchOd: prune0.od,
+      settings: PRUNE_PLAN,
+      runId: args.runId,
+      now: args.nowIso,
+      runOff: reuseRun.off,
+      warn: (code, message) => args.emit({ type: "warning", code, message }),
+      audit: async (seq, entry) => {
+        const m = owner.get(
+          reuseKeyOf(
+            { parts },
+            seq.methods.map((x) => x.key),
+          ),
+        );
+        if (m === undefined) throw new Error("reuse audit: a sequence with no owner mutant");
+        const cache = new Map<string, ReplayRound>();
+        try {
+          const r = await replaySequence({
+            backend: fencedReplayBackend({
+              backend: args.backend,
+              safety: args.safety,
+              leaseSession,
+              emit: args.emit,
+              resyncOpSeq,
+              m,
+              controlVersion: prune0.controlVersion,
+              quarantineStore: args.quarantineStore,
+              resourceKey: args.resourceKey,
+              nowIso: args.nowIso,
+              stopHungSessions: args.stopHungSessions,
+              stop: () => budgetCutsWalk(args.timeBudget),
+            }),
+            store: { recordWarmReplay: () => {}, findWarmReplay: () => undefined },
+            cache,
+            runId: args.runId,
+            refs: seq.refs,
+            methods: seq.methods,
+            settings: PRUNE_PLAN,
+            od: new Set(entry.payload.od),
+            buildHash: prune0.buildHash,
+            server: prune0.server,
+            calls: entry.payload.calls,
+          });
+          const round = cache.get(r.key);
+          if (round === undefined) throw new Error("the audit replay left no round");
+          return round;
+        } catch (err) {
+          if (args.safety.isUnsafe || err instanceof ReplayAbortError) throw err;
+          return { verdict: { none: `the audit replay failed: ${messageOf(err)}` }, answers: [] };
+        }
+      },
+    });
+    // M1: a mismatch turns reuse off for the rest of the run, every later batch included.
+    if (!prune0.reuse.on) reuseRun.off = true;
+    // S4 (a): each audit's time, once per key, as a batch record the scorer reads (a row may not use that key).
+    for (const [key, auditMs] of prune0.reuse.auditMs)
+      try {
+        args.store.recordPruneShadow({
+          runId: args.runId,
+          mutantId: "",
+          siteKey: `${PRUNE_AUDIT_MARKER}|${key}`,
+          mode: PRUNE_AUDIT_MODE,
+          payload: { key, auditMs },
+        });
+      } catch (err) {
+        args.emit({
+          type: "warning",
+          code: "replay-reuse-audit-unrecorded",
+          message: `[lethal] replay-reuse-audit-unrecorded: the audit time of key ${key} was not recorded: ${messageOf(err)} (PR-653).`,
+        });
+      }
+  }
   mutantLoop: for (const [at, m] of mutantEntries()) {
     if (rw.cur === undefined) flushTiming(); // a re-walk adds to the same unit's timing
     // R766 (b): the queue closed (a latch or a stop elsewhere) or the session latched unsafe: take no more.
@@ -16709,15 +16924,44 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
     let pruneWarm: PruneReplay | undefined;
     let pruneOd: ReadonlySet<string> = new Set();
     const pruneSteps: WalkStep[] = [];
+    // PR-653: a stored layout lent to this mutant's sequence (spec §2.2); it replaces the replay and `planCalls`.
+    let lentCalls: readonly (readonly number[])[] | undefined;
     if (args.prune !== undefined) {
-      pruneMethods = ordered.map((ref) => ({
-        key: pruneTestKey(ref),
-        baselineMs: args.baselineDuration.get(testKeyOf(ref)) ?? args.fallbackTimeoutMs,
-        budgetMs: budgetOf(ref).ms,
-      }));
+      pruneMethods = pruneMethodsOf(ordered);
       pruneOd = new Set(args.prune.od);
       const shadowM = shadowMutantOf(m, args.coverageAttribution.get(m.mutantId));
-      if (
+      const reuse = args.prune.reuse;
+      const reuseKey =
+        reuse !== undefined && reuseEligible(m)
+          ? reuseKeyOf(
+              reuse,
+              pruneMethods.map((x) => x.key),
+            )
+          : undefined;
+      const lent: ReuseLend | undefined =
+        reuse !== undefined && reuseKey !== undefined
+          ? reuseLend(reuse, reuseKey, pruneMethods, args.prune.od)
+          : undefined;
+      if (lent !== undefined && reuse !== undefined && reuseKey !== undefined) {
+        lentCalls = lent.entry.payload.calls;
+        pruneOd = new Set(lent.entry.payload.od);
+        for (const t of lent.entry.payload.od)
+          if (!args.prune.odFoundBy.has(t))
+            args.prune.odFoundBy.set(t, `reuse:run-${lent.entry.recordedRun}`);
+        pruneWarm = {
+          warm:
+            args.prune.settings.mode === "plan"
+              ? { kind: "none", why: "plan mode: no replay" }
+              : { kind: "one", verdict: lent.round.verdict },
+          key: reuseKey,
+          keys: [],
+          replans: 0,
+          odAdded: [],
+          ms: 0,
+          checkedLines: lent.entry.payload.checkedLines,
+          reuse: reuseRowOf(reuse, reuseKey, lent),
+        };
+      } else if (
         args.prune.settings.mode === "shadow" &&
         ineligibleBecause(shadowM).length === 0 &&
         m.bcReachLine !== null &&
@@ -16745,14 +16989,53 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
           refs: ordered,
           methods: pruneMethods,
         });
-        pruneWarm = replayed;
+        pruneWarm =
+          reuse !== undefined && reuseKey !== undefined
+            ? { ...replayed, reuse: reuseRowOf(reuse, reuseKey) }
+            : replayed;
         pruneOd = replayed.od;
         for (const t of replayed.odAdded)
           if (!args.prune.odFoundBy.has(t)) args.prune.odFoundBy.set(t, m.mutantId);
+        // PR-653 (spec §2.3): only an AGREED double replay (both gave evidence, no disagreement) is queued for the store.
+        if (reuse !== undefined && reuseKey !== undefined && replayed.warm.kind === "two") {
+          const { first, second } = replayed.warm;
+          const round = replayed.key !== undefined ? args.prune.first.get(replayed.key) : undefined;
+          if (
+            round !== undefined &&
+            !("none" in first) &&
+            !("none" in second) &&
+            replaysDisagree(first, second, args.prune.reachLines) === undefined
+          )
+            reuseNote(reuse, {
+              tests: pruneMethods.map((x) => x.key),
+              calls: planCalls(pruneMethods, PRUNE_PLAN, replayed.od),
+              od: [...replayed.od],
+              round: serializeRound(round),
+              checkedLines: args.prune.reachLines,
+            });
+        }
         // The replay ran with no mutant active: activate this one again before its first covering call.
         await activateOnce(args.backend, args.safety, m.mutantId);
+      } else if (
+        reuse !== undefined &&
+        reuseKey !== undefined &&
+        args.prune.settings.mode === "plan"
+      ) {
+        pruneWarm = {
+          warm: { kind: "none", why: "plan mode: no replay" },
+          key: reuseKey,
+          keys: [],
+          replans: 0,
+          odAdded: [],
+          ms: 0,
+          reuse: reuseRowOf(reuse, reuseKey),
+        };
       }
-      plan = { calls: planCalls(pruneMethods, PRUNE_PLAN, pruneOd), next: 0, offPlan: undefined };
+      plan = {
+        calls: lentCalls ?? planCalls(pruneMethods, PRUNE_PLAN, pruneOd),
+        next: 0,
+        offPlan: undefined,
+      };
     }
     // R198: every method a call REPORTED as run with a mapped pass/fail result. A survivor stands
     // only if this equals the covering set (checked after the loop): a chunking bug that skipped a

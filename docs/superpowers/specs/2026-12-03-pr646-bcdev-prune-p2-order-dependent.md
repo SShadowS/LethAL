@@ -53,7 +53,14 @@ drops, 0 kills by a dropped test, 0 disagreeing keys.
 
 **Where the set comes from: measured in this run, never typed.**
 - It starts EMPTY for each batch, and grows only from the batch's own unmutated replays, by the loop in §2.
-- No flag, config field or file can add or remove a test.
+- **The invariant,** amended by PR-653 (orchestrator, 2026-12-04): no flag, config or file can change `od`, except the
+  reuse knob's merge of an audited lineage's stored `od`, which can only add.
+  - The merge is `LETHAL_BC_REACH_PRUNE_REUSE`'s, in `2026-12-04-r1289-bcdev-replay-reuse.md` §2.2, condition 3.
+  - It never removes a test. A stored `od` that lacks one of the batch's tests leaves the batch's `od` unchanged, and
+    that sequence is a miss.
+  - A lineage that is stale, or that failed its audit, never reaches the merge.
+  - Adding a test only keeps that test and runs it alone, which is the safe direction (below).
+  - With the knob off, nothing but the §2 loop writes the set. Both pins are tested.
 
 **This departs from the orchestrator's brief, and why.** The brief named a prior run's alone-rechecks or deviated rows
 as the source.
