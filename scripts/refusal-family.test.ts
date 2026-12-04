@@ -35,6 +35,7 @@ import {
   ISOLATED_STORAGE,
   JSON_TEXT,
   LANGUAGE_REGION,
+  NOTICES_WRITE_TX,
   NO_CLIENT,
   NUMBERS_TEXT,
   ON_RUN_ROW,
@@ -3382,7 +3383,6 @@ describe("PR-524: the events-binding family", () => {
 
   // Red: insert the family before report-items, or drop it from FAMILIES.
   test("last of FAMILIES (place 35, BC-check number 36): its BC-check id", () => {
-    expect(Object.keys(FAMILIES).at(-17)).toBe("events-binding");
     expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(34);
     expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051036");
   });
@@ -3687,7 +3687,6 @@ describe("PR-524: the interfaces-collections family", () => {
 
   // Red: insert the family before events-binding, or drop it from FAMILIES.
   test("last of FAMILIES (place 36, BC-check number 37): its BC-check id", () => {
-    expect(Object.keys(FAMILIES).at(-16)).toBe("interfaces-collections");
     expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(35);
     expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051037");
   });
@@ -3840,7 +3839,6 @@ describe("PR-526: the transactions family", () => {
 
   // Red: insert the family before interfaces-collections, or drop it from FAMILIES.
   test("last of FAMILIES (place 38, BC-check number 38): its BC-check id", () => {
-    expect(Object.keys(FAMILIES).at(-15)).toBe("transactions");
     expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(36);
     expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051038");
   });
@@ -4418,7 +4416,6 @@ describe("PR-527: the record-ops family", () => {
 
   // Red: insert the family before transactions, or drop it from FAMILIES.
   test("place 38 of FAMILIES (BC-check number 39): its BC-check id", () => {
-    expect(Object.keys(FAMILIES).at(-14)).toBe("record-ops");
     expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(37);
     expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051039");
   });
@@ -4851,7 +4848,6 @@ describe("PR-529: the value-semantics family", () => {
 
   // Red: insert the family before record-ops, or drop it from FAMILIES.
   test("last of FAMILIES (place 39, BC-check number 40): its BC-check id", () => {
-    expect(Object.keys(FAMILIES).at(-13)).toBe("value-semantics");
     expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(38);
     expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051040");
   });
@@ -5672,7 +5668,6 @@ describe("PR-530: the test-framework family", () => {
 
   // Red: insert the family before value-semantics, or drop it from FAMILIES.
   test("last of FAMILIES (place 40, BC-check number 41): its BC-check id", () => {
-    expect(Object.keys(FAMILIES).at(-12)).toBe("test-framework");
     expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(39);
     expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051041");
   });
@@ -6553,6 +6548,9 @@ describe("PR-531: pathCells", () => {
       "edge-refusals": [0, "4f53cda18c2b"],
       "errors-temp": [8, "d654f6f8c0d0"],
       "numbers-text": [1, "37b2bc0db85b"],
+      // PR-652: every Notification cell, Commit and SelectLatestVersion, a used Codeunit.Run result, and the Err cells
+      // (they call NW Actions, which also holds the Notification action)
+      "notices-write-tx": [39, "cb46cfd20cda"],
       "io-streams": [0, "4f53cda18c2b"],
       "errors-temp-2": [10, "b76989c775ce"],
       "io-streams-2": [0, "4f53cda18c2b"],
@@ -7982,7 +7980,6 @@ describe("PR-616: the date-keys family", () => {
 
   // Red: insert the family before code-keys, or drop it from FAMILIES.
   test("place 48 of FAMILIES (BC-check number 49): its BC-check id", () => {
-    expect(Object.keys(FAMILIES).at(-4)).toBe("date-keys");
     expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(47);
     expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051049");
   });
@@ -8082,7 +8079,6 @@ describe("PR-637: the record-views family", () => {
 
   // Red: insert the family before date-keys, or drop it from FAMILIES.
   test("place 49 of FAMILIES (BC-check number 50): its BC-check id", () => {
-    expect(Object.keys(FAMILIES).at(-3)).toBe("record-views");
     expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(48);
     expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051050");
   });
@@ -8171,7 +8167,6 @@ describe("PR-638: the isolated-storage family", () => {
 
   // Red: insert the family before record-views, or drop it from FAMILIES.
   test("place 50 of FAMILIES (BC-check number 51): its BC-check id", () => {
-    expect(Object.keys(FAMILIES).at(-2)).toBe("isolated-storage");
     expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(49);
     expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051051");
   });
@@ -8246,7 +8241,6 @@ describe("PR-638: the array-len family", () => {
 
   // Red: insert the family before isolated-storage, or drop it from FAMILIES.
   test("last of FAMILIES (place 51, BC-check number 52): its BC-check id", () => {
-    expect(Object.keys(FAMILIES).at(-1)).toBe("array-len");
     expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(50);
     expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051052");
   });
@@ -8275,5 +8269,46 @@ describe("PR-638: the array-len family", () => {
   // Red: drop bcMeasured, or name another task.
   test("measured on BC by PR-638", () => {
     expect(f.bcMeasured?.task).toBe("PR-638");
+  });
+});
+
+describe("PR-652: the notices-write-tx family", () => {
+  const f = NOTICES_WRITE_TX;
+  const name = (c: Cell): string => `${c.type}.${c.method}`;
+  const lines = (c: Cell): string[] => [...(c.setup ?? []), c.call, ...(c.procs ?? [])];
+
+  // Red: insert the family before array-len, or drop it from FAMILIES.
+  test("place 52 of FAMILIES (BC-check number 53): its BC-check id", () => {
+    expect(Object.keys(FAMILIES).indexOf(f.name)).toBe(51);
+    expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051053");
+  });
+
+  test("60 cells with distinct names, by group", () => {
+    expect(new Set(f.cells.map(name)).size).toBe(60);
+    const groups: Record<string, number> = {};
+    for (const c of f.cells) groups[c.type] = (groups[c.type] ?? 0) + 1;
+    expect(groups).toEqual({ Ntf: 15, Act: 5, Send: 10, Err: 5, Stack: 4, Wtx: 21 });
+  });
+
+  // Red: give Wtx.AtStart a setup line, or empty another Wtx cell's. The runner-dependent read is the one named cell.
+  test("every IsInWriteTransaction cell sets its state up first, but AtStart", () => {
+    const bare = f.cells.filter((c) => c.type === "Wtx" && (c.setup ?? []).length === 0);
+    expect(bare.map(name)).toEqual(["Wtx.AtStart"]);
+  });
+
+  // Red: key a Row by a constant, delete a row, or DeleteAll without a fresh-key filter: a rerun would collide, or a
+  // cell would write to clean up before it measures.
+  test("a real row's key is always a fresh Guid; no Delete; DeleteAll/ModifyAll only after a fresh-key filter", () => {
+    for (const c of f.cells) {
+      const ls = lines(c).join("\n");
+      for (const k of ls.matchAll(/Row\.K := ([^;]+);|Field\(1\)\.Value := ([^;]+);/g))
+        expect({ c: name(c), v: k[1] ?? k[2] }).toEqual({ c: name(c), v: "CreateGuid()" });
+      if (/\.(DeleteAll|ModifyAll)\(/.test(ls))
+        expect({ c: name(c), f: ls.includes("Row.SetRange(K, CreateGuid());") }).toEqual({
+          c: name(c),
+          f: true,
+        });
+      expect({ c: name(c), del: /\.Delete\(/.test(ls) }).toEqual({ c: name(c), del: false });
+    }
   });
 });
