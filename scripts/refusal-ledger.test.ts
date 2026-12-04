@@ -3,9 +3,11 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { unsupportedCoverageNote } from "../packages/runner/src/orchestrator";
 import {
   DEFAULT_LEDGER,
   RefusalLedgerError,
+  SESSION_KIND_KEY,
   WITHHELD,
   loadLedger,
   normaliseRefusal,
@@ -151,6 +153,28 @@ describe("normaliseRefusal", () => {
       normaliseRefusal(`${NR}X failed before the first test (behaviour not pinned): Acme`),
     ).toBe(`${NR}X failed before the first test (behaviour not pinned): <message>`);
   });
+  // PR-667 (R1168): PR-665's session-kind note is its own key, built from the real note (so a changed wording goes
+  // red here), with none of its test names kept; the generic note it replaces stays WITHHELD. Red: drop the branch
+  // (it becomes WITHHELD), or key it on the text (the names leak and the two notes below get two keys).
+  test("PR-667: the session-kind note is one fixed key, the generic note stays WITHHELD", () => {
+    const note = (names: string[]) =>
+      unsupportedCoverageNote(names, new Map(), new Map(), new Set(), new Map(), {
+        handlers: new Set(names),
+        backend: "headless",
+        ci: "client",
+      });
+    const one = normaliseRefusal(note(["Acme Tests.PostsInvoice"]));
+    expect(one).toBe(SESSION_KIND_KEY);
+    expect(normaliseRefusal(note(["Other.X", "Other.Y"]))).toBe(one);
+    expect(one).not.toContain("Acme");
+    expect(normaliseRefusal(unsupportedCoverageNote(["Acme Tests.PostsInvoice"], new Map()))).toBe(
+      WITHHELD,
+    );
+    // tallied against the committed ledger: known, by design
+    const ledger = loadLedger(DEFAULT_LEDGER);
+    const rows = tally([{ text: note(["A.B"]), kind: "mutant", where: "a" }], ledger);
+    expect(rows.map((r) => [r.key, r.entry?.state])).toEqual([[SESSION_KIND_KEY, "by-design"]]);
+  });
   test("a key is a fixed point, also when the 220-character cut ends on a space", () => {
     const k = normaliseRefusal(`${NR}${"word ".repeat(80)}`);
     expect(k.length).toBeLessThanOrEqual(220);
@@ -188,7 +212,8 @@ describe("the ledger", () => {
       const known =
         k.startsWith("NotRun: ") ||
         k.startsWith("al-runner-vN transport failure: ") ||
-        k.endsWith(CALLBACK);
+        k.endsWith(CALLBACK) ||
+        k === SESSION_KIND_KEY;
       expect([k, known]).toEqual([k, true]);
     }
   });

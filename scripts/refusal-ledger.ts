@@ -144,6 +144,10 @@ export const WITHHELD = "<not a refusal: the text is withheld; read it in the st
 const CALLBACK = /^(.* attempted to issue a client callback to show an? [A-Za-z ]+?): .*$/;
 // `N` too: a key (digits already `N`) must read as the same shape on the next pass
 const TRANSPORT = /^(al-runner-v(?:\d+|N) transport failure: v(?:\d+|N) exited (?:\d+|N)): .*$/;
+/** PR-667 (R1168): LethAL's own note for a mutant covered only by handler tests that the session kind may have
+ *  failed (PR-665). Not a refusal, so not WITHHELD with them: one fixed key, nothing of the note kept. */
+export const SESSION_KIND_LEAD = "session kind differs from your CI";
+export const SESSION_KIND_KEY = `${SESSION_KIND_LEAD}: <tests and session kinds>`;
 
 /**
  * The cause key. Only three shapes keep their text: an al-runner refusal (`NotRun: ...`), al-runner's
@@ -170,6 +174,7 @@ export function normaliseRefusal(text: string): string {
 
 function normaliseOnce(text: string): string {
   const s = unwrap(text).inner.replace(/\s*\[al-runner v\d+ did not run.*$/, "");
+  if (s.startsWith(`${SESSION_KIND_LEAD}: `)) return SESSION_KIND_KEY;
   let k: string;
   if (CALLBACK.test(s)) k = s.replace(CALLBACK, "$1: <text>");
   else if (TRANSPORT.test(s)) k = s.replace(TRANSPORT, "$1: <stderr>");
