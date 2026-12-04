@@ -105,6 +105,8 @@ const FULL_APP_SHA256: Readonly<Record<string, string>> = {
   "notices-write-tx": "93eda5f678227abd35cc00df068dd5ab9b95c32cf3c94d93aa1c69b670d2cf74",
   // PR-654: added with the family (the 50-cell app before its Opus review; re-pinned if the review changes it)
   "log-page-xmltext": "79c376329854fc6a28a562c27e3d58006db446d8a19b242eaefd262c7400e73a",
+  // PR-655: added with the family (the 26-cell app before its Opus review; re-pinned if the review changes it)
+  "module-env": "50f3050cbd6486d6ac5d0a3000061d86622df6878e2ffc8ce703231210d2cf93",
 };
 
 describe("PR-363: emitApp's subset option", () => {

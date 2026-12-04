@@ -21709,6 +21709,181 @@ codeunit ${51000 + 1 + LX_CELLS.length} "LX Seed"
   bcMeasured: { ...BC2_LINUX, task: "PR-654" },
 };
 
+// --- PR-655: module info, permissions and the session's environment (invented, `ME`), the typed census's next
+// groups. al-runner's build and the BC check app differ in app id and name (`Refusal Family …` against
+// `LethAL BC Check …`), so no cell answers either: a Mod cell answers what both builds share (publisher, version, the
+// one dependency) or compares the module with itself. ---
+const ME_MI = ["MI: ModuleInfo;"];
+const ME_MI2 = ["MI: ModuleInfo;", "MI2: ModuleInfo;"];
+const ME_UNKNOWN = "'{0D6F1E2A-0000-4000-8000-0000000000AB}'";
+const ME_SYSAPP = "'{63CA2FA4-4F03-4F2B-A480-172FEF340D3F}'";
+const mec = (type: string, method: string, vars: string[], setup: string[], answer: string): Cell =>
+  dfc(type, method, "", vars, setup, answer);
+const ME_CELLS: Cell[] = [
+  // --- Mod: the test app's own module ---
+  mec(
+    "Mod",
+    "CurNameEndsWithFamily",
+    ME_MI,
+    ["NavApp.GetCurrentModuleInfo(MI);"],
+    n9("MI.Name.EndsWith('module-env')"),
+  ),
+  mec("Mod", "CurPublisher", ME_MI, ["NavApp.GetCurrentModuleInfo(MI);"], "MI.Publisher"),
+  mec("Mod", "CurAppVersion", ME_MI, ["NavApp.GetCurrentModuleInfo(MI);"], "Format(MI.AppVersion)"),
+  mec(
+    "Mod",
+    "CurVersionParts",
+    ME_MI,
+    ["NavApp.GetCurrentModuleInfo(MI);"],
+    "Format(MI.AppVersion.Major) + '.' + Format(MI.AppVersion.Minor) + '.' + Format(MI.AppVersion.Build) + '.' + Format(MI.AppVersion.Revision)",
+  ),
+  mec(
+    "Mod",
+    "CurVersionCompare",
+    ME_MI,
+    ["NavApp.GetCurrentModuleInfo(MI);"],
+    `${n9("MI.AppVersion > Version.Create(0, 9, 0, 0)")} + '|' + ${n9("MI.AppVersion = Version.Create(1, 0, 0, 0)")}`,
+  ),
+  mec("Mod", "CurIdNotNull", ME_MI, ["NavApp.GetCurrentModuleInfo(MI);"], n9("IsNullGuid(MI.Id)")),
+  mec(
+    "Mod",
+    "ByOwnId",
+    ME_MI2,
+    ["NavApp.GetCurrentModuleInfo(MI);"],
+    `${n9("NavApp.GetModuleInfo(MI.Id, MI2)")} + '|' + ${n9("MI2.Name = MI.Name")} + '|' + ${n9("MI2.Id = MI.Id")}`,
+  ),
+  mec(
+    "Mod",
+    "CurDependencies",
+    [...ME_MI, "D: ModuleDependencyInfo;"],
+    ["NavApp.GetCurrentModuleInfo(MI);", "MI.Dependencies.Get(1, D);"],
+    "Format(MI.Dependencies.Count) + '|' + D.Name + '|' + D.Publisher",
+  ),
+  mec("Mod", "UnknownId", ME_MI2, [], n9(`NavApp.GetModuleInfo(${ME_UNKNOWN}, MI2)`)),
+  // what the info holds after a lookup that found nothing
+  mec(
+    "Mod",
+    "UnknownIdFields",
+    ME_MI2,
+    [`if NavApp.GetModuleInfo(${ME_UNKNOWN}, MI2) then;`],
+    `MI2.Name + '|' + ${n9("IsNullGuid(MI2.Id)")}`,
+  ),
+  // DO's shape: the return not used
+  mec("Mod", "UnknownIdStatement", ME_MI2, [`NavApp.GetModuleInfo(${ME_UNKNOWN}, MI2);`], "'ok'"),
+  mec("Mod", "NullGuid", [...ME_MI2, "G: Guid;"], [], n9("NavApp.GetModuleInfo(G, MI2)")),
+  // --- Rec: recorded, never compared (server-assigned) ---
+  mec("Rec", "DataVersion", ME_MI, ["NavApp.GetCurrentModuleInfo(MI);"], "Format(MI.DataVersion)"),
+  mec(
+    "Rec",
+    "PackageIdNull",
+    ME_MI,
+    ["NavApp.GetCurrentModuleInfo(MI);"],
+    n9("IsNullGuid(MI.PackageId)"),
+  ),
+  // --- Dep: a dependency's module (DO's shape: GetModuleInfo by a dependency's id). Depends on what is installed ---
+  mec(
+    "Dep",
+    "SystemApp",
+    ME_MI2,
+    [],
+    `${n9(`NavApp.GetModuleInfo(${ME_SYSAPP}, MI2)`)} + '|' + MI2.Name + '|' + MI2.Publisher`,
+  ),
+  mec(
+    "Dep",
+    "SystemAppMajor",
+    ME_MI2,
+    [`if NavApp.GetModuleInfo(${ME_SYSAPP}, MI2) then;`],
+    "Format(MI2.AppVersion.Major)",
+  ),
+  // --- Perm: Read/WritePermission (TestPermissions = Disabled) ---
+  mec("Perm", "OwnRead", ['Row: Record "ME Row";'], [], n9("Row.ReadPermission()")),
+  mec("Perm", "OwnWrite", ['Row: Record "ME Row";'], [], n9("Row.WritePermission()")),
+  mec(
+    "Perm",
+    "OwnNoParens",
+    ['Row: Record "ME Row";'],
+    [],
+    `${n9("Row.ReadPermission")} + '|' + ${n9("Row.WritePermission")}`,
+  ),
+  mec("Perm", "TempWrite", ['TRow: Record "ME Row" temporary;'], [], n9("TRow.WritePermission()")),
+  mec(
+    "Perm",
+    "RecRef",
+    ["RR: RecordRef;"],
+    ['RR.Open(Database::"ME Row");'],
+    `${n9("RR.ReadPermission()")} + '|' + ${n9("RR.WritePermission()")}`,
+  ),
+  mec(
+    "Perm",
+    "UserTable",
+    ["U: Record User;"],
+    [],
+    `${n9("U.ReadPermission()")} + '|' + ${n9("U.WritePermission()")}`,
+  ),
+  mec(
+    "Perm",
+    "CompanyTable",
+    ["C: Record Company;"],
+    [],
+    `${n9("C.ReadPermission()")} + '|' + ${n9("C.WritePermission()")}`,
+  ),
+  // --- Env: the session ---
+  mec("Env", "CanCreateTask", [], [], n9("TaskScheduler.CanCreateTask()")),
+  mec("Env", "ClientType", [], [], n9("CurrentClientType()")),
+  mec(
+    "Env",
+    "ClientTypeIn",
+    [],
+    [],
+    `${n9("CurrentClientType() in [ClientType::Background, ClientType::Web]")} + '|' + ${n9("CurrentClientType in [ClientType::Tablet, ClientType::Phone]")}`,
+  ),
+];
+/** Pre-committed (PR-655): cells answered by the server, the session or what is installed. Recorded on both BC routes, never filed unless the answer holds without that setting or the repro names it. */
+export const ME_RUNNER_DEPENDENT = [
+  "Dep.SystemApp",
+  "Dep.SystemAppMajor",
+  "Perm.OwnRead",
+  "Perm.OwnWrite",
+  "Perm.OwnNoParens",
+  "Perm.TempWrite",
+  "Perm.RecRef",
+  "Perm.UserTable",
+  "Perm.CompanyTable",
+  "Env.CanCreateTask",
+  "Env.ClientType",
+  "Env.ClientTypeIn",
+] as const;
+/** Pre-committed (PR-655): server-assigned values, recorded and never compared. */
+export const ME_RECORDED = ["Rec.DataVersion", "Rec.PackageIdNull"] as const;
+export const MODULE_ENV: Family = {
+  name: "module-env",
+  issue: "",
+  known: [],
+  testPermissions: "Disabled",
+  dependencies: [
+    {
+      id: "63ca2fa4-4f03-4f2b-a480-172fef340d3f",
+      name: "System Application",
+      publisher: "Microsoft",
+      version: "28.0.0.0",
+    },
+  ],
+  support: `table 51000 "ME Row"
+{
+    fields
+    {
+        field(1; K; Code[10]) { }
+    }
+    keys
+    {
+        key(PK; K) { Clustered = true; }
+    }
+}
+`,
+  handles: {},
+  cells: ME_CELLS,
+};
+
 export const FAMILIES: Readonly<Record<string, Family>> = {
   [UNTOUCHED_HANDLE.name]: UNTOUCHED_HANDLE,
   [DOTNET_NO_OBJECT.name]: DOTNET_NO_OBJECT,
@@ -21813,6 +21988,9 @@ export const FAMILIES: Readonly<Record<string, Family>> = {
   // PR-654: appended (BC-check number 54): Session.LogMessage, Page.SetTableView and XmlNode.AsXmlText, the typed census's
   // next groups
   [LOG_PAGE_XMLTEXT.name]: LOG_PAGE_XMLTEXT,
+  // PR-655: appended (BC-check number 55): NavApp module info, Read/WritePermission, CanCreateTask and
+  // CurrentClientType, the typed census's next groups
+  [MODULE_ENV.name]: MODULE_ENV,
 };
 
 /** The first codeunit id; cell i is `BASE + 1 + i`. */
