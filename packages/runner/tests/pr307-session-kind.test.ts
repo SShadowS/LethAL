@@ -21,7 +21,7 @@ import {
 } from "../src/cli";
 import { discoverTests } from "../src/discovery";
 import type { RunEvent, RunEventInput } from "../src/events";
-import { type SessionConfig, runSession } from "../src/orchestrator";
+import { type SessionConfig, runSession, unsupportedCoverageNote } from "../src/orchestrator";
 import { buildReport, renderConsole } from "../src/report";
 import type { SessionReport } from "../src/report";
 import type { FoldStatics } from "../src/report-fold";
@@ -879,6 +879,80 @@ describe("PR-307: every path reads the setting from the one config load", () => 
       expect(text).not.toContain("SessionKindUnsetError");
       expect(text).not.toMatch(/\brunSession\(/);
     }
+  });
+});
+
+describe("PR-665 (R1168): the baseline-failing coverage note names a session-kind mismatch", () => {
+  const LEAD = "session kind differs from your CI:";
+  const GENERIC = "unsupported test type:";
+  const mismatch = {
+    handlers: new Set(["K.H"]),
+    backend: "headless" as const,
+    ci: "client" as const,
+  };
+  const note = (names: string[], m?: typeof mismatch) =>
+    unsupportedCoverageNote(names, new Map(), new Map(), new Set(), new Map(), m);
+
+  test("a handler-labelled test, kinds differ: the session-kind note, naming both kinds", () => {
+    const n = note(["K.H"], mismatch);
+    expect(n).toStartWith(
+      `${LEAD} mutant covered by test(s) that bind UI handlers and did not pass at baseline (K.H), and by no test that passed`,
+    );
+    expect(n).toContain("runs tests in a headless session and your CI runs a client session");
+  });
+
+  test("no mismatch given (the kinds agree): the generic note", () => {
+    expect(note(["K.H"])).toStartWith(GENERIC);
+  });
+
+  test("a covering test without the handlers label: the generic note", () => {
+    expect(note(["K.Other"], mismatch)).toStartWith(GENERIC);
+  });
+
+  test("one labelled and one other failing test: the alongside wording", () => {
+    expect(note(["K.H", "K.Other"], mismatch)).toContain(
+      "(K.H), and by test(s) that did not pass for another reason (K.Other)",
+    );
+  });
+
+  test("a v3 refusal keeps its own note first", () => {
+    const n = unsupportedCoverageNote(
+      ["K.H"],
+      new Map(),
+      new Map(),
+      new Set(["K.H"]),
+      new Map(),
+      mismatch,
+    );
+    expect(n).not.toStartWith(LEAD);
+  });
+
+  // End to end: the handler test fails at baseline and is the only test that covers the target.
+  class HandlerFails extends Stub {
+    constructor() {
+      super("bcdev");
+    }
+    override async run(ref: TestMethodRef): Promise<TestVerdict> {
+      const v = await super.run(ref);
+      if (ref.method === "Handled")
+        return {
+          ...v,
+          outcome: "fail",
+          failureMessage: "The following UI handlers were not executed: ConfirmHandler",
+        };
+      return { ...v, coverage: { granularity: "procedure" as const, entries: [] } };
+    }
+  }
+  test("runSession: bcdev with ciSessionKind client names it; with headless, the generic note", async () => {
+    const root = await project({ "Kind.Codeunit.al": HANDLED_TESTS_AL });
+    const notes = async (ci: "client" | "headless") => {
+      const r = await session(root, new HandlerFails(), { ciSessionKind: ci });
+      const ns = r.mutants.map((m) => m.failureNote ?? "");
+      expect(ns.length).toBeGreaterThan(0);
+      return ns;
+    };
+    for (const n of await notes("client")) expect(n).toStartWith(LEAD);
+    for (const n of await notes("headless")) expect(n).toStartWith(GENERIC);
   });
 });
 
