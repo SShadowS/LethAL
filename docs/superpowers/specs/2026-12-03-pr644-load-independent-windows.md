@@ -228,3 +228,25 @@ per call):
 - Where T also cuts 1, the two arms run the same single window, and both figures are predicted within the bounds.
 - Verdict, killing test and covering set equal per mutant across all four arms, as before.
 - If U is still over a bound in a clean pair, R1315 stays open with its instability documented, and nothing ships.
+
+## Amendment 5 (2026-12-04, about 00:15Z): the arms of the next A/B, written before the window
+
+- **U:** PR-644's head af4b64ee290df75137a546cbe440777c119b4016. That is the rebuild 760f2d5b7 (C = 75,000) merged
+  with master 0950c0ef0, a merge the v3 gate needed for `current`'s new pin.
+  - Checked on this head: VERIFY 17,744 pass and 0 fail, CI run 47228604143 green, and the FULL v3 gate passed
+    (TABLES and CDO set; S1E cut 1 window at workers 1).
+- **T:** master at U's merge parent, 0950c0ef05b5c86af662e8c8d790cebdb145b80e. It replaces Amendment 3's 848984364
+  (the orchestrator's word), so the arms differ by PR-644's change alone.
+  - It still lists the pinned binary edge a71594324 in `al-runner-v3-gated-builds.json`. Every arm runs that binary
+    through B6.json's `alRunnerV3.path`, as before.
+- **Everything else is as Amendment 3 says:** the same `arm.sh` and `series.sh`, with only the two shas changed; the
+  order T1, U1, T2, U2; the start check; the VOID rules; the clean-pair load rule; the bounds (at most +3 points of
+  boundary idle, at most +5% wall); and the equality rule. U's notice must read `(... test methods, cap 75000 a lane)`.
+- **Predicted:**
+  - U cuts 1 window of 410 mutants, as Amendment 4 says. Any other count is a miss.
+  - T cuts between ceil(E / 2,400 s) and that + 2, from its own estimate E. At last night's E (24.9-26.3 min) that
+    is 1 to 3.
+  - Where T cuts 1, both arms run the same single window. Boundary idle is then 0 on both sides, and the wall is
+    predicted within the bound.
+- **The window:** the owner names it; the orchestrator asked for about 3.5 h. 2 pairs take about 3 h 10 min,
+    counting the start checks. The hard stop is the window's end, and an arm still running then is VOID.
