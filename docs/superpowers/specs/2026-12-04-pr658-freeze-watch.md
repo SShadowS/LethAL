@@ -98,3 +98,83 @@ it accepted the numbers and the 150 ms threshold on 2026-12-04, about 21:35Z.
 This pre-commitment, then a spec-adversary review, then the build, red checks, VERIFY, an Opus review, CI, and the
 gates: the full v3 gate, plus `itest:bcdev` on one bc server for a run under real BC load. Live and heavy steps wait
 until the orchestrator clears the heavy slot (server1's heat rule, 2026-12-04). Writing only before then.
+
+## Amendment 1 (2026-12-04, about 22:00Z): the spec-adversary's findings; written before any code
+The review found the measurements, the worker plus shared-memory design and the 150 ms threshold sound. It also
+confirmed that every `GATE_WARNINGS` entry stays as committed. Each point below replaces the text above where they
+differ.
+
+1. **A new caveat, `run-froze`** (review finding 1, which also closes finding 5).
+   - The old text said "no new caveat". That was wrong. The `run-timings-void` caveat says "does not mean any verdict
+     is wrong", because a sleep stops the monotonic clock. A freeze does not stop it, so a freeze CAN push a test past
+     its deadline and give a `timeout-killed` verdict the host caused.
+   - The report raises `run-froze` from the `run-froze` warning on **every** host, with or without the server1 log.
+   - Its interpretation says:
+     - the run's timings include freezes of 150 ms or more;
+     - a `timeout-killed` verdict may have been caused by the host, so re-run such a mutant before trusting it;
+     - other verdicts are unaffected.
+   - It never moves a verdict.
+   - The ripple, per CLAUDE.md: `CAVEAT_INTERPRETATIONS`, the caveat counts in `interpretation.test.ts` and
+     `report.test.ts`, the explain caveat list, `bun scripts/generate-schemas.ts` and `schemas.test.ts`.
+   - It adds no `SessionReport` field.
+   - `run-timings-void` keeps its meaning and stays the log rule's caveat.
+2. **"It ran" means it watched the whole run, not "ticks > 0"** (review finding 2).
+   - The worker writes the wall time of its last tick (`Date.now()`) into the shared memory. The main thread sets it to
+     the watch's start time first.
+   - At the end-of-run read, `stale = now - lastTick - 50`.
+   - If the worker has ticked at least once and `stale` is from 150 to 1,000 ms, that counts as one more freeze. This
+     covers a freeze that ends just before the read.
+   - The watch is **blind** (cannot vouch) if any of these holds:
+     - `stale` is over 1,000 ms;
+     - the worker raised an `error` or `close` event at any time;
+     - the `Worker` constructor threw. It is caught, and never fails the run.
+   - Lateness itself is measured with the worker's own `performance.now()`, never `Date.now()`, so a wall-clock step is
+     not a freeze.
+3. **Blind is not a freeze, and short runs are not blind** (review finding 3).
+   - Blind gets its own warning code, **`run-freeze-watch-blind`**, never `run-froze`.
+   - Where the log exists, blind voids timings as "cannot vouch", as an unreadable log does today. It raises no
+     `run-froze` caveat.
+   - A watch whose worker has not ticked yet is blind only if `stale` is over 1,000 ms. A short run therefore is not
+     blind.
+   - `suspendLogWarning` takes a typed input `{ freezes: number; blind: boolean; times: readonly number[] }`, not a bare
+     count.
+   - `runSession` gets a seam for the watch. The PR-584 session tests (`pr584-suspend-log-session.test.ts`) inject a
+     fixed reading, so worker start-up time can never make them flaky. These tests change.
+   - `run-freeze-watch-blind` joins `LOGGED_ONLY` too.
+4. **Pinned build details** (review finding 4):
+   - The first deadline is set inside the worker when it arms its timer, so start-up time never counts as lateness.
+   - Every shared field is a `BigInt64Array` read and written with `Atomics`. The worker writes the times and the
+     largest lateness BEFORE it raises the count. The main thread reads the count first.
+   - The worker is a Blob URL, as in the probe, so `COMPILE_ENTRIES` in `scripts/build-binary.ts` does not change.
+   - `stop()` is pushed into the run's cleanups on the line right after the watch starts.
+5. **DISAGREE is decided by time, not by counts** (review finding 6).
+   - The watch keeps the wall times of its first 64 freezes.
+   - The log's suspend counts as SEEN by the watch only if a recorded freeze lies within 2 s of it, because the log
+     records whole seconds.
+   - A log suspend that neither the clock nor the watch saw at its time still says DISAGREE.
+   - A clean log with a watch freeze says so plainly: "the freeze watch saw N freeze(s) the log does not show". That
+     case is void, as before.
+6. **Scale, stated plainly** (review finding 7). The threshold was measured in a small probe process. A watch inside a
+   DO-scale run (a multi-GB heap, the parser, sqlite, worker pools) is **unmeasured**.
+   - The post-build gates are fixture size, so they test only that scale.
+   - A false freeze there only voids timings, which is the safe direction for verdicts. But it could void A/B windows
+     and bench comparisons.
+   - So, before PR-658 is submitted, one DO-scale run with the built watch must show 0 `run-froze` while its log is
+     clean. The orchestrator picks the window. If no window comes, the result says "DO scale unmeasured", and the
+     orchestrator decides.
+7. **Minor points:**
+   - **A real suspend gives `run-suspended` AND `run-froze`.** The kernel's freeze and resume phases advance the
+     monotonic clock. Both codes are logged-only and both void, so this is expected, not a fault. The `run-froze`
+     message says so when the clock also saw a suspend.
+   - **Leaks:** before the build is reviewed, run a 500-cycle start/stop loop and read RSS once. Also check that the
+     test preload does not break inside the worker.
+   - **The v3 update gate** (`al-runner-v3-update.ts`) keeps voiding from the log alone. Out of scope here; noted for
+     R1336.
+   - **Added tests, each with its red check:**
+     - The main-thread-block test. Red: run the watch on the main thread.
+     - A worker terminated mid-run is blind. Red: drop the `error`/`close` and staleness checks.
+     - A last tick 300 ms old at read time counts one freeze. Red: drop the end-of-run staleness check.
+     - Session wiring: a fake watch reports 2 freezes and the log is clean, giving `run-froze` and `run-timings-void`.
+       Red: pass a clean reading to `emitSuspendLog`.
+     - Blind with a clean log gives `run-freeze-watch-blind` and `run-timings-void`, never `run-froze`.
+     - DISAGREE by time: a freeze 30 s away from the logged suspend still says DISAGREE. Red: compare counts.
