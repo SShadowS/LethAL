@@ -20856,9 +20856,10 @@ export const ARRAY_LEN: Family = {
 };
 
 // --- PR-652: notifications without Send, ErrorInfo actions and call stacks, and Database.IsInWriteTransaction (invented,
-// `NT`). Picked by `census-builtin-use.ts` (typed keys) as DO's most-reached built-ins no family covered. Every
+// `NW`). Picked by `census-builtin-use.ts` (typed keys) as DO's most-reached built-ins no family covered. Every
 // IsInWriteTransaction cell but Wtx.AtStart puts the state it asks about in place first; AtStart reads what the runner
-// left, and is runner-dependent by design. A Row key is always a fresh Guid, so no cell deletes (a write) to clean. ---
+// left. The cells whose answer depends on the runner are pre-committed in NW_RUNNER_DEPENDENT. A Row key is always a
+// fresh Guid, so no cell deletes (a write) to clean. ---
 const NW_VARS = [
   "N: Notification;",
   "N2: Notification;",
@@ -20898,11 +20899,21 @@ const nwc = (
 /** A SendNotificationHandler whose body is `body` (it may set the cell's global G). */
 const nwNotify = (body: string): string =>
   handler("SendNotificationHandler", "OnNotify(var N: Notification): Boolean", body);
+/**
+ * The review: BC's test framework treats Recall as UI too. A bound RecallNotificationHandler sets G and returns `ret`;
+ * the unbound Recall cells measure the handler rule itself.
+ */
+const nwRecall = (ret: boolean): string =>
+  handler(
+    "RecallNotificationHandler",
+    "OnRecall(var N: Notification): Boolean",
+    `G += 'r';\n        exit(${ret});`,
+  );
 const NW_G = ["G: Text;"];
 const NW_COLLECT = (body: string[]): string =>
   [
     "[ErrorBehavior(ErrorBehavior::Collect)]",
-    "    local procedure Collect(): Text",
+    "    local procedure NwCollProc(): Text",
     "    var",
     "        CE: ErrorInfo;",
     "        L: List of [ErrorInfo];",
@@ -20970,16 +20981,40 @@ const NW_CELLS: Cell[] = [
   ),
   nwc("Act", "CodeunitZero", ["N.AddAction('Go', 0, 'OnNote');"], "'ok'"),
   nwc("Act", "EmptyCaption", ["N.AddAction('', Codeunit::\"NW Actions\", 'OnNote');"], "'ok'"),
-  // --- Send: Recall, and what a SendNotificationHandler sees ---
+  // --- Send: Recall, and what a SendNotificationHandler sees. A handled Recall's handler returns the value Recall would
+  // not otherwise be expected to give, so the answer shows whose value Recall returned ---
   nwc("Send", "RecallUnsent", [], n9("N.Recall()")),
+  nwc("Send", "RecallUnsentHandled", [], `${n9("N.Recall()")} + '|' + G`, {
+    globals: NW_G,
+    handlers: [nwRecall(true)],
+  }),
   nwc("Send", "RecallUnsentId", [`N.Id := ${NW_ID};`], n9("N.Recall()")),
+  nwc("Send", "RecallUnsentIdHandled", [`N.Id := ${NW_ID};`], `${n9("N.Recall()")} + '|' + G`, {
+    globals: NW_G,
+    handlers: [nwRecall(true)],
+  }),
   nwc(
     "Send",
     "SendThenRecall",
     [`N.Id := ${NW_ID};`, "N.Message('m');", "N.Send();"],
-    n9("N.Recall()"),
-    { handlers: [nwNotify("")] },
+    `${n9("N.Recall()")} + '|' + G`,
+    { globals: NW_G, handlers: [nwNotify("G := 's';")] },
   ),
+  nwc(
+    "Send",
+    "SendThenRecallHandled",
+    [`N.Id := ${NW_ID};`, "N.Message('m');", "N.Send();"],
+    `${n9("N.Recall()")} + '|' + G`,
+    { globals: NW_G, handlers: [nwNotify("G := 's';"), nwRecall(false)] },
+  ),
+  nwc("Send", "SendReturnTrue", ["N.Message('m');", "Ok := N.Send();"], `${n9("Ok")} + '|' + G`, {
+    globals: NW_G,
+    handlers: [nwNotify("G := 's';\n        exit(true);")],
+  }),
+  nwc("Send", "SendReturnFalse", ["N.Message('m');", "Ok := N.Send();"], `${n9("Ok")} + '|' + G`, {
+    globals: NW_G,
+    handlers: [nwNotify("G := 's';\n        exit(false);")],
+  }),
   nwc("Send", "HandlerSeesData", ["N.SetData('k', 'v');", "N.Message('m');", "N.Send();"], "G", {
     globals: NW_G,
     handlers: [nwNotify("G := N.GetData('k') + '|' + N.Message();")],
@@ -20989,7 +21024,7 @@ const NW_CELLS: Cell[] = [
     "HandlerSeesScope",
     ["N.Scope(NotificationScope::LocalScope);", "N.Message('m');", "N.Send();"],
     "G",
-    { globals: NW_G, handlers: [nwNotify("G := Format(N.Scope());")] },
+    { globals: NW_G, handlers: [nwNotify("G := Format(N.Scope(), 0, 9);")] },
   ),
   nwc(
     "Send",
@@ -21009,8 +21044,8 @@ const NW_CELLS: Cell[] = [
     "Send",
     "HandlerWritesBack",
     ["N.SetData('k', 'a');", "N.Message('m');", "N.Send();"],
-    "N.GetData('k')",
-    { handlers: [nwNotify("N.SetData('k', 'h');")] },
+    "N.GetData('k') + '|' + G",
+    { globals: NW_G, handlers: [nwNotify("N.SetData('k', 'h');\n        G := 's';")] },
   ),
   nwc(
     "Send",
@@ -21023,8 +21058,8 @@ const NW_CELLS: Cell[] = [
     "Send",
     "TwiceRecall",
     [`N.Id := ${NW_ID};`, "N.Message('m');", "N.Send();", "N.Send();"],
-    n9("N.Recall()"),
-    { handlers: [nwNotify("")] },
+    `${n9("N.Recall()")} + '|' + G`,
+    { globals: NW_G, handlers: [nwNotify("G += 's';"), nwRecall(false)] },
   ),
   // --- Err: ErrorInfo.AddAction, then the error raised (the action never runs) ---
   nwc(
@@ -21080,10 +21115,20 @@ const NW_CELLS: Cell[] = [
     ],
     "GetLastErrorText() + '|' + EI.Message",
   ),
+  nwc(
+    "Err",
+    "NavigationAction",
+    [
+      "EI := ErrorInfo.Create('NT boom');",
+      "EI.AddNavigationAction('Open');",
+      "asserterror Error(EI);",
+    ],
+    "GetLastErrorText()",
+  ),
   // --- Stack: ErrorInfo.Callstack. The text is runner rendering; the cells answer only empty or not, and a name ---
   nwc("Stack", "Fresh", [], "'[' + EI.Callstack() + ']'"),
   nwc("Stack", "Created", ["EI := ErrorInfo.Create('NT x');"], "'[' + EI.Callstack() + ']'"),
-  nwc("Stack", "Collected", [], "Collect()", {
+  nwc("Stack", "Collected", [], "NwCollProc()", {
     procs: [
       NW_COLLECT([
         "CE := ErrorInfo.Create('NT c');",
@@ -21091,11 +21136,12 @@ const NW_CELLS: Cell[] = [
         "Error(CE);",
         "L := GetCollectedErrors(true);",
         "L.Get(1, CE);",
-        "R := Format(CE.Callstack() <> '', 0, 9) + '|' + Format(CE.Callstack().Contains('Collect'), 0, 9);",
+        // the procedure's own name, which neither the codeunit name nor the test names contain (the review)
+        "R := Format(CE.Callstack() <> '', 0, 9) + '|' + Format(CE.Callstack().Contains('NwCollProc'), 0, 9);",
       ]),
     ],
   }),
-  nwc("Stack", "CollectedAction", [], "Collect()", {
+  nwc("Stack", "CollectedAction", [], "NwCollProc()", {
     procs: [
       NW_COLLECT([
         "CE := ErrorInfo.Create('NT c');",
@@ -21112,7 +21158,8 @@ const NW_CELLS: Cell[] = [
   nwc("Wtx", "AtStart", [], nwWtx),
   nwc("Wtx", "AfterInsert", nwNewRow, nwWtx),
   nwc("Wtx", "Qualified", nwNewRow, n9("Database.IsInWriteTransaction()")),
-  nwc("Wtx", "AfterRead", ["if Row.FindFirst() then;"], nwWtx),
+  // the read cells answer whether a row was found too: rows other cells committed may be there (the review)
+  nwc("Wtx", "AfterRead", ["Ok := Row.FindFirst();"], `${n9("Ok")} + '|' + ${nwWtx}`),
   nwc("Wtx", "AfterGetMissing", ["if Row.Get(CreateGuid()) then;"], nwWtx),
   nwc(
     "Wtx",
@@ -21121,12 +21168,17 @@ const NW_CELLS: Cell[] = [
     nwWtx,
   ),
   nwc("Wtx", "AfterLockTable", ["Row.LockTable();"], nwWtx),
-  nwc("Wtx", "AfterLockTableRead", ["Row.LockTable();", "if Row.FindFirst() then;"], nwWtx),
+  nwc(
+    "Wtx",
+    "AfterLockTableRead",
+    ["Row.LockTable();", "Ok := Row.FindFirst();"],
+    `${n9("Ok")} + '|' + ${nwWtx}`,
+  ),
   nwc(
     "Wtx",
     "AfterUpdLockRead",
-    ["Row.ReadIsolation := IsolationLevel::UpdLock;", "if Row.FindFirst() then;"],
-    nwWtx,
+    ["Row.ReadIsolation := IsolationLevel::UpdLock;", "Ok := Row.FindFirst();"],
+    `${n9("Ok")} + '|' + ${nwWtx}`,
   ),
   nwc("Wtx", "AfterCommitOnly", ["Commit();"], nwWtx),
   nwc("Wtx", "AfterInsertCommit", [...nwNewRow, "Commit();"], nwWtx),
@@ -21181,13 +21233,35 @@ const NW_CELLS: Cell[] = [
     ['if not Codeunit.Run(Codeunit::"NW Writer") then T := GetLastErrorText();'],
     `T + '|' + ${nwWtx}`,
   ),
+  // the review: a target that succeeds, its return value used (does the successful run commit?)
+  nwc(
+    "Wtx",
+    "InCodeunitRunOk",
+    ['Ok := Codeunit.Run(Codeunit::"NW Writer Ok");'],
+    `${n9("Ok")} + '|' + ${nwWtx}`,
+  ),
 ];
+/**
+ * PR-652, pre-committed (the review): cells whose BC answer depends on the test runner or its isolation, whatever BC's two
+ * routes answer. Never filed, never counted as a difference.
+ */
+export const NW_RUNNER_DEPENDENT = [
+  "Wtx.AtStart",
+  "Wtx.AfterCommitOnly",
+  "Wtx.AfterInsertCommit",
+  "Wtx.AfterCommitInsert",
+  "Wtx.AfterRollback",
+  "Wtx.AfterRollbackInsert",
+  "Wtx.AfterInsertSelectLatest",
+  "Wtx.InCodeunitRun",
+  "Wtx.InCodeunitRunOk",
+] as const;
 export const NOTICES_WRITE_TX: Family = {
   name: "notices-write-tx",
   issue: "",
   known: [],
   testPermissions: "Disabled",
-  extraIds: 2,
+  extraIds: 3,
   support: `table 51000 "NW Row"
 {
     fields
@@ -21219,6 +21293,18 @@ codeunit ${51000 + 2 + NW_CELLS.length} "NW Writer"
         Row.K := CreateGuid();
         Row.Insert();
         Error('W:%1', Format(IsInWriteTransaction(), 0, 9));
+    end;
+}
+
+codeunit ${51000 + 3 + NW_CELLS.length} "NW Writer Ok"
+{
+    trigger OnRun()
+    var
+        Row: Record "NW Row";
+    begin
+        Row.Init();
+        Row.K := CreateGuid();
+        Row.Insert();
     end;
 }
 `,

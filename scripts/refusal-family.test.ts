@@ -38,6 +38,7 @@ import {
   NOTICES_WRITE_TX,
   NO_CLIENT,
   NUMBERS_TEXT,
+  NW_RUNNER_DEPENDENT,
   ON_RUN_ROW,
   type Outcome,
   PERMISSION_DENIAL,
@@ -6549,8 +6550,8 @@ describe("PR-531: pathCells", () => {
       "errors-temp": [8, "d654f6f8c0d0"],
       "numbers-text": [1, "37b2bc0db85b"],
       // PR-652: every Notification cell, Commit and SelectLatestVersion, a used Codeunit.Run result, and the Err cells
-      // (they call NW Actions, which also holds the Notification action)
-      "notices-write-tx": [39, "cb46cfd20cda"],
+      // that call NW Actions (which also holds the Notification action)
+      "notices-write-tx": [45, "0db2c574c3a8"],
       "io-streams": [0, "4f53cda18c2b"],
       "errors-temp-2": [10, "b76989c775ce"],
       "io-streams-2": [0, "4f53cda18c2b"],
@@ -8283,11 +8284,39 @@ describe("PR-652: the notices-write-tx family", () => {
     expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051053");
   });
 
-  test("60 cells with distinct names, by group", () => {
-    expect(new Set(f.cells.map(name)).size).toBe(60);
+  test("67 cells with distinct names, by group", () => {
+    expect(new Set(f.cells.map(name)).size).toBe(67);
     const groups: Record<string, number> = {};
     for (const c of f.cells) groups[c.type] = (groups[c.type] ?? 0) + 1;
-    expect(groups).toEqual({ Ntf: 15, Act: 5, Send: 10, Err: 5, Stack: 4, Wtx: 21 });
+    expect(groups).toEqual({ Ntf: 15, Act: 5, Send: 15, Err: 6, Stack: 4, Wtx: 22 });
+  });
+
+  // Red: drop a name from NW_RUNNER_DEPENDENT, or name a cell that does not exist. The list is the pre-commitment.
+  test("the runner-dependent cells are pre-committed by name", () => {
+    expect([...NW_RUNNER_DEPENDENT]).toEqual([
+      "Wtx.AtStart",
+      "Wtx.AfterCommitOnly",
+      "Wtx.AfterInsertCommit",
+      "Wtx.AfterCommitInsert",
+      "Wtx.AfterRollback",
+      "Wtx.AfterRollbackInsert",
+      "Wtx.AfterInsertSelectLatest",
+      "Wtx.InCodeunitRun",
+      "Wtx.InCodeunitRunOk",
+    ]);
+    const names = new Set(f.cells.map(name));
+    for (const n of NW_RUNNER_DEPENDENT)
+      expect({ n, there: names.has(n) }).toEqual({ n, there: true });
+  });
+
+  // Red: unbind the RecallNotificationHandler of a Handled cell. BC treats Recall as UI: only the three named controls
+  // measure the unhandled rule, each beside its handled twin.
+  test("every Recall cell binds a RecallNotificationHandler, but the three unhandled controls", () => {
+    const unbound = f.cells
+      .filter((c) => lines(c).some((l) => l.includes(".Recall()")))
+      .filter((c) => !(c.handlers ?? []).some((h) => h.includes("[RecallNotificationHandler]")))
+      .map(name);
+    expect(unbound).toEqual(["Send.RecallUnsent", "Send.RecallUnsentId", "Send.SendThenRecall"]);
   });
 
   // Red: give Wtx.AtStart a setup line, or empty another Wtx cell's. The runner-dependent read is the one named cell.
