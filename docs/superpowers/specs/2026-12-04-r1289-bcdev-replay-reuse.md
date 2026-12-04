@@ -1,7 +1,7 @@
 # R1289: reuse the reach prune's replay evidence across runs (spec)
 
-Status: revision 2, a spec only. No build or BC run happens before the orchestrator's ruling. Task id: to be assigned by
-the orchestrator. Author: lethal-preproc.
+Status: revision 2, approved by the orchestrator (2026-12-04) as **PR-653**, with amendment 1 (Q2, §7). Author:
+lethal-preproc.
 Builds on: PR-577 r2 (`2026-12-01-pr577-bcdev-reach-prune.md`), PR-606 (the decision half), PR-646
 (`2026-12-03-pr646-bcdev-prune-p2-order-dependent.md`, P2).
 Evidence: `/coord/handoff/PR-646/result.md` and `next-step-proposal.md`; R1289's section "The net saving".
@@ -84,12 +84,13 @@ at 3 (M1).
    - The generation stays in the key, as in the precedent. It survives an in-place restart (§1), so reuse still pays
      on DO.
    - `databaseId` is kept as well: it is cheap, and it changes when the lease row is created again.
-7. **The tenant's app fingerprint:** a sha256 of the sorted (app id, version) pairs of every installed app, over the
-   test app's dependency closure **plus** every app the run's config names. Its purpose is to catch extensions
-   outside the closure that can change which lines a test reaches (S4).
-   - It is read by id, never by listing every installed app: listing them all hung BC (R433).
-   - How to see co-installed subscribers that the config does not name is §5 Q2's question. Until it is answered,
-     the audit is the only check on them.
+7. **The installed-app fingerprint,** narrowed by amendment 1 (§7): a sha256 of the sorted (app id, installed
+   versions) pairs of the closure's apps, read by id.
+   - The closure is the dependencies of the target and the test app, taken from their `.alpackages` manifests, plus
+     the control app.
+   - It leaves out the target, whose installed version is minted for each publish and which `batchHash` covers, and
+     the test app, which its proven hash covers.
+   - Apps outside the closure are not in the key. That is a stated risk (§7).
 8. `workDate`.
 
 `calls`, `od` and the checked line set are stored as data, not as parts of the key.
@@ -235,10 +236,7 @@ unless it is a double-replay shadow run.
 
 - **Q1, answered (M2):** `hashAlTree` covers the `.al` files only. `app.json` without its version is added. A
   `--lines` or `--only` change is a miss, which is safe.
-- **Q2, to be measured on bc6 under a lease, read-only, by id:** what changes `server_generation` and `databaseId`?
-  - Measured offline so far: an in-place tier restart keeps the generation.
-  - Still to measure: a database setup or restore, and an app publish.
-  - Also: how to fingerprint co-installed subscribers outside the closure without listing every app (R433).
+- **Q2, answered by amendment 1 (§7).**
 - **Q3, answered:** DO's WorkDate is fixed (2026-11-01 in runs on 12-02 and 12-04).
 - **Q4:** a test that depends on time of day, or on another test app's commits, is seen only through the audit. The
   P3-cost pre-commitment states the window that leaves (§2.5).
@@ -249,3 +247,53 @@ unless it is a double-replay shadow run.
 - Reusing across BC builds, control versions, test apps, servers or generations.
 - Tuning the audit share (a quarter) or the age cap (7 days, 3 runs).
 - P3-cost itself, which is pre-committed separately after the ruling.
+
+## 7. Amendment 1 (2026-12-04): Q2, answered
+
+**From the control app's AL (`extensions/lethal-control/src`, read at 5d5ecdc93):**
+- **`Server Generation`** is minted in exactly two places:
+  - by `EnsureLeaseSeeded`, when the single `LC Lease` row is created. `DataPerCompany = false`, so this happens on a
+    database's first control install;
+  - again only by `TryForceResetLease`.
+  - The upgrade trigger calls `EnsureLeaseSeeded`, which exits when the row exists.
+- **`Database Id`** is minted with the row, or once on an install or upgrade when it is blank (R969). Nothing else
+  writes it.
+- So **neither value changes** on any of these:
+  - a tier restart;
+  - a control-app upgrade;
+  - a target or test-app publish, or any other app's publish;
+  - data that tests commit;
+  - a database restored together with its lease row.
+- They are **lineage tokens, not data or app identities.**
+  - A forced lease reset changes the generation, which gives a miss (safe).
+  - A fresh database setup creates a new row, which gives a miss (safe).
+  - Nothing in them tracks apps or data.
+
+**Measured.**
+- Every stored run on bc6 from 2026-12-02 to 2026-12-04 carries the same values: PR-613's E-Documents, Subscribers and
+  Email runs, and PR-646 A2. The generation is 3a7cf10c…, the database id eb62cc4a….
+- The live read on 2026-12-04 at 05:33Z (PR-653, under a lease, doctor healthy before and after) gives the same
+  generation, database id and WorkDate (2026-11-01). Evidence: `/coord/handoff/PR-653/q2-probe.out`.
+- **Reading 15 app ids one at a time** (`fetchInstalledVersions`) took 60 to 149 ms each, about 1.3 s in all. It is
+  safe under R433 and cheap enough to run once per batch.
+- **The target is installed as 30.0.20790.41923,** the instrumented build A2 left behind. LethAL mints a version for
+  each publish, so the target's version must not be part of the fingerprint. It is left out, and `batchHash` covers
+  it. The test app is covered by its proven hash.
+
+**The decision: the fingerprint is narrowed** to the closure (§2.1, part 7).
+- **Co-installed apps outside the closure** cannot be found by id, because we would need to know their ids first.
+  Listing every app to find them is what hung BC (R433).
+  - An app outside the closure can still change what a test reaches, through an event subscriber.
+  - Neither the generation nor the database id moves when such an app is installed or upgraded.
+- **Stated risk:** such a change is invisible to the key. Three things check against it:
+  - **the audit:** a quarter of the hits, before the walk, every run;
+  - **the age cap:** 7 days or 3 runs without a matching audit;
+  - **staleness by lineage:** any mismatch stales every entry from that server and database.
+- An install between two runs that changes reached lines in an unaudited key is reused until that key's next audit, at
+  most 3 runs later.
+- **The P3-cost pre-commitment** must state this window, and must name the servers' co-installed apps as an
+  out-of-band precondition, checked with the owner, as for the single-tenant gate the harness cannot enforce. The
+  harness warns about that gate on every connection (`tenantCountReachable: false`).
+- **Not taken:** a control-app procedure that hashes the installed-app table from AL, server-side. It would close the
+  gap without listing apps over OData. But it is new control-app capability (a version bump, a hang-gate re-run), and
+  it is out of scope here. It is filed as a follow-up if P3-cost shows the window matters.
