@@ -1,5 +1,10 @@
 [
   {
+    "key": "session kind differs from your CI: <tests and session kinds>",
+    "state": "by-design",
+    "note": "PR-667 (R1168): LethAL's own note (PR-665), not an al-runner refusal: the mutant is covered only by tests that bind UI handlers and did not pass at baseline, in a session kind other than ciSessionKind"
+  },
+  {
     "key": "al-runner-vN transport failure: vN exited N: <stderr>",
     "state": "fixed",
     "issue": "#7853",
