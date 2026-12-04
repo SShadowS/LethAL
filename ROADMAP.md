@@ -30,7 +30,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 Priority is deliberately not a column: the `order` field sets the ordering inside each section, and
 that ordering is the priority.
 
-**100 of 1295 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
+**100 of 1296 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
 
 ---
 
@@ -1340,6 +1340,7 @@ that ordering is the priority.
 - **R1329** · A v3 failure that follows an earlier test LethAL demoted from a fail (stale-buffer guard, K1(a)) still scores as a kill, though the earlier test may pass on BC and leave state the later one needs · [R1329.md](docs/roadmap/R1329.md) · blocked…
 - **R1330** · A bcdev fenced run keeps no per-test coverage evidence (rows scanned and emitted per test), so a test whose coverage was lost cannot be told apart afterwards from one BC returned no rows for: R1328's miss runs could not be diagnosed · [R1330.md](docs/roadmap/R1330.md) · done (a348d6632) — PR-645: per-test record in test_results.coverage_evidence; 5 bcdev gates PASS on bc1
 - **R1332** · Design note for the reach prune's P2: a planned call that holds a known order-dependent test must be split up or left out, or one such test leaves a whole area undecided (P1-warm failed criterion 2 this way) · [R1332.md](docs/roadmap/R1332.md) · done (5d5ecdc93) — PR-646 built P2…
+- **R1333** · Notifications, ErrorInfo actions and IsInWriteTransaction as a generated BC differential (family notices-write-tx, PR-652): 67 of 67 cells equal on BC 28.4 (bc2) and al-runner main-10dd50ecb; nothing to file. The census now keys a call by its receiver's type, which found 982 calls it had missed · [R1333.md](docs/roadmap/R1333.md) · done (d1372ac90)
 
 ---
 
