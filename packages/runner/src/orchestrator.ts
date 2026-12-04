@@ -7279,6 +7279,7 @@ async function dispatchUnmutated(
       undefined,
       v.sessionId,
       v.measuredDurationMs,
+      v.coverageEvidence, // PR-645 (R1330): a fenced row's coverage counts; nothing reads them
     );
   // Layer 5C-B1 (design §5/§6/§8): a lease answer must be classified BEFORE the generic
   // `requiresUnsafeLatch` quarantine below, which would otherwise record a durable tier
@@ -7770,6 +7771,9 @@ async function scoreBatch(scope: BatchScope, input: ScoreBatchInput): Promise<Sc
             undefined,
             b.verdict.sessionId,
             b.verdict.measuredDurationMs,
+            // PR-645: the snapshot's own record, since its coverage is reused with it (absent in a
+            // snapshot recorded before PR-645, and for a refused test, which keeps no coverage).
+            b.verdict.coverageEvidence,
           );
         }
         // R678: the reused verdicts stand in for this batch's baseline calls, so the backend
