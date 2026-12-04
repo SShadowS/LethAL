@@ -65,8 +65,27 @@ is measured with replay reuse, before any rule that skips tests. Nothing is skip
 1. **The evidence store field.** The config gains `bcdev.replayEvidenceStore` =
    `/coord/handoff/PR-653/evidence/bc6-do.sqlite`. My lane never reads or edits that config, so someone allowed to adds
    it: the orchestrator or kraken. LethAL refuses the knob by name without it.
-2. **Co-installed apps (amendment 1, the stated risk).** The owner, through kraken, names any apps installed on bc6
-   outside the DO dependency closure. They must not change between run 1 and run 2 of an area.
+2. **Co-installed apps (amendment 1, the stated risk; the unaudited window's precondition).**
+   - **The source.** kraken supplied bc6's full app list, `/coord/handoff/PR-653/bc6-apps.txt` (165 apps), on
+     2026-12-04. Its sha256 is `e83241337159308cc05400495b3ae39bc4d2477dd18240862d72adcc0758d10f`.
+   - **The closure.** DO's fingerprint closure was computed by the build's own `closureAppIds` over the DO apps'
+     `.alpackages` (`/coord/handoff/PR-653/closure.ts`, whose output is `closure.out`). It holds 21 apps:
+     - 7 Continia 30.0.0.0 apps;
+     - 13 Microsoft apps at 29.0.54011.57673;
+     - LethAL Control 1.0.0.34.
+   - The target (`Continia Document Output`, installed as the instrumented 30.0.20790.41923) and the test app are
+     excluded. No Continia app is installed outside the closure.
+   - **Outside the closure and installed: 104 apps**, in
+     `/coord/handoff/PR-653/bc6-outside-closure-installed.txt`. Its sha256 is
+     `420d35af8c8428eef2ff84ae219836988cd78e7be8b5c40082e8c9fe56f16036`. They are:
+     - 89 Microsoft first-party apps from the base image;
+     - 14 LethAL fixture apps;
+     - Test Runner Extension 3.2.0.0.
+   - **These apps are not in the key, so the evidence cannot see a change to them.** That set must be identical
+     before each run 1 and each run 2.
+   - It is checked by a fresh full list from kraken, compared by sha256, before Q1 and after D2. My lane never lists
+     apps unfiltered (R433).
+   - A difference after D2 voids the series. A difference found before a run stops it.
 3. **The build.** It is merged and gated: full v3 gate on the final head, with no suspend overlap.
 4. **The evidence store** is empty or absent before Q1.
 
