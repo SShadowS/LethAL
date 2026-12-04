@@ -143,9 +143,9 @@ import {
   type BcReachPruneSettings,
   PRUNE_PLAN,
   PRUNE_RUN_MARKER,
+  type PruneReplay,
   type ShadowMutant,
   type WalkStep,
-  type WarmOutcome,
   capEdge,
   decideShadow,
   ineligibleBecause,
@@ -156,10 +156,11 @@ import {
 import {
   type LineEvidence,
   type ReplayBackend,
-  type ReplayVerdict,
+  type ReplayRound,
   assertReplayControlVersion,
   planCalls,
   replayAnswerOf,
+  replayIsolating,
   replaySequence,
 } from "./bc-warm-evidence";
 import { PublishFailedError } from "./bcdev-backend";
@@ -4080,8 +4081,15 @@ interface PruneBatch {
   /** Every eligible mutant's `<objectKey>:<bcReachLine>` in the batch: where two replays must agree (review S1). */
   readonly reachLines: readonly string[];
   /** This batch's replays, by key: the first replay (also recorded) and, with the double replay, the second. */
-  readonly first: Map<string, ReplayVerdict>;
-  readonly second: Map<string, ReplayVerdict>;
+  readonly first: Map<string, ReplayRound>;
+  readonly second: Map<string, ReplayRound>;
+  /**
+   * PR-646 (spec §1): the tests that did not pass in an unmutated replay of this batch. Starts empty; its only writer
+   * is `replayIsolating`; no flag, config or file reaches it.
+   */
+  readonly od: Set<string>;
+  /** PR-646 (spec §5, review r2 finding 2): each test in `od` -> the mutant whose replay added it (a re-walk keeps it). */
+  readonly odFoundBy: Map<string, string>;
 }
 
 function shadowMutantOf(m: MutantManifestEntry, attribution: string | undefined): ShadowMutant {
@@ -4148,6 +4156,8 @@ async function pruneBatchOf(a: {
     reachLines: [...reachLines].sort(),
     first: new Map(),
     second: new Map(),
+    od: new Set(),
+    odFoundBy: new Map(),
   };
 }
 
@@ -4257,44 +4267,66 @@ async function pruneReplay(a: {
     readonly baselineMs: number;
     readonly budgetMs: number;
   }[];
-}): Promise<{ readonly warm: WarmOutcome; readonly key: string | undefined; readonly ms: number }> {
+}): Promise<PruneReplay & { readonly od: ReadonlySet<string> }> {
   const started = monoNow();
-  const run = async (cache: Map<string, ReplayVerdict>, record: boolean) =>
-    replaySequence({
-      backend: a.fenced,
-      store: {
-        recordWarmReplay: (r) => {
-          if (record) a.store.recordWarmReplay(r);
-        },
-        findWarmReplay: () => undefined,
+  const base = (cache: Map<string, ReplayRound>, record: boolean) => ({
+    backend: a.fenced,
+    store: {
+      recordWarmReplay: (r: Parameters<ResultsStore["recordWarmReplay"]>[0]) => {
+        if (record) a.store.recordWarmReplay(r);
       },
-      cache,
-      runId: a.runId,
-      refs: a.refs,
-      methods: a.methods,
-      settings: PRUNE_PLAN,
-      buildHash: a.prune.buildHash,
-      server: a.prune.server,
-    });
+      findWarmReplay: () => undefined,
+    },
+    cache,
+    runId: a.runId,
+    refs: a.refs,
+    methods: a.methods,
+    settings: PRUNE_PLAN,
+    buildHash: a.prune.buildHash,
+    server: a.prune.server,
+  });
+  // PR-646 (spec §2): the first replay re-plans while the batch's `od` grows; the second runs the first's final layout
+  // with no loop, and never grows `od`.
+  const start = new Set(a.prune.od);
+  let od: ReadonlySet<string> | undefined;
+  let isolation: { keys: readonly string[]; replans: number; odAdded: readonly string[] } = {
+    keys: [],
+    replans: 0,
+    odAdded: [],
+  };
   try {
-    const first = await run(a.prune.first, true);
+    const first = await replayIsolating({ ...base(a.prune.first, true), od: a.prune.od });
+    od = first.od;
+    isolation = { keys: first.keys, replans: first.replans, odAdded: first.odAdded };
     if (!a.prune.settings.doubleReplay)
       return {
         warm: { kind: "one", verdict: first.verdict },
         key: first.key,
+        ...isolation,
+        od,
         ms: monoNow() - started,
       };
-    const second = await run(a.prune.second, false);
+    const second = await replaySequence({ ...base(a.prune.second, false), od });
     return {
       warm: { kind: "two", first: first.verdict, second: second.verdict },
       key: first.key,
+      ...isolation,
+      od,
       ms: monoNow() - started,
     };
   } catch (err) {
     if (a.safety.isUnsafe || err instanceof ReplayAbortError) throw err;
+    // Review r2 finding 1: a first replay that threw after it grew `od` still names what it added, and the walk is
+    // planned with the batch's `od` as it stands (the no-replay rule), never the copy from before the replay.
+    if (od === undefined) {
+      od = new Set(a.prune.od);
+      isolation = { ...isolation, odAdded: [...od].filter((t) => !start.has(t)) };
+    }
     return {
       warm: { kind: "none", why: `the replay failed: ${messageOf(err)}` },
       key: undefined,
+      ...isolation,
+      od,
       ms: monoNow() - started,
     };
   }
@@ -16668,11 +16700,14 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
       m.mutantId,
       ordered.map((ref) => ({ ref, budgetMs: budgetOf(ref).ms })),
     );
-    // PR-606: the planned calls for the FULL ordered S (frozen baseline durations), then, in shadow, the warm replay of
-    // that sequence, unmutated, before the mutant's first covering call. The walk follows the plan until it leaves it.
+    // PR-606: in shadow, the warm replay of the FULL ordered S (frozen baseline durations), unmutated, before the
+    // mutant's first covering call; then its planned calls. The walk follows the plan until it leaves it. PR-646: the
+    // plan comes AFTER the replay, with the `od` its final round was planned with, so walk and evidence share a layout;
+    // a mutant with no replay is planned with the batch's `od` as it stands (spec §2).
     let plan: PlanState | undefined;
     let pruneMethods: { key: string; baselineMs: number; budgetMs: number }[] = [];
-    let pruneWarm: { warm: WarmOutcome; key: string | undefined; ms: number } | undefined;
+    let pruneWarm: PruneReplay | undefined;
+    let pruneOd: ReadonlySet<string> = new Set();
     const pruneSteps: WalkStep[] = [];
     if (args.prune !== undefined) {
       pruneMethods = ordered.map((ref) => ({
@@ -16680,7 +16715,7 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
         baselineMs: args.baselineDuration.get(testKeyOf(ref)) ?? args.fallbackTimeoutMs,
         budgetMs: budgetOf(ref).ms,
       }));
-      plan = { calls: planCalls(pruneMethods, PRUNE_PLAN), next: 0, offPlan: undefined };
+      pruneOd = new Set(args.prune.od);
       const shadowM = shadowMutantOf(m, args.coverageAttribution.get(m.mutantId));
       if (
         args.prune.settings.mode === "shadow" &&
@@ -16688,7 +16723,7 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
         m.bcReachLine !== null &&
         m.bcReachLine !== undefined
       ) {
-        pruneWarm = await pruneReplay({
+        const replayed = await pruneReplay({
           prune: args.prune,
           fenced: fencedReplayBackend({
             backend: args.backend,
@@ -16710,9 +16745,14 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
           refs: ordered,
           methods: pruneMethods,
         });
+        pruneWarm = replayed;
+        pruneOd = replayed.od;
+        for (const t of replayed.odAdded)
+          if (!args.prune.odFoundBy.has(t)) args.prune.odFoundBy.set(t, m.mutantId);
         // The replay ran with no mutant active: activate this one again before its first covering call.
         await activateOnce(args.backend, args.safety, m.mutantId);
       }
+      plan = { calls: planCalls(pruneMethods, PRUNE_PLAN, pruneOd), next: 0, offPlan: undefined };
     }
     // R198: every method a call REPORTED as run with a mapped pass/fail result. A survivor stands
     // only if this equals the covering set (checked after the loop): a chunking bug that skipped a
@@ -17856,6 +17896,8 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
             methods: pruneMethods,
             plan,
             steps: pruneSteps,
+            od: pruneOd,
+            odFoundBy: prune.odFoundBy,
             replay: pruneWarm,
           }),
         });

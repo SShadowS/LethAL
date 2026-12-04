@@ -181,6 +181,16 @@ export type WarmOutcome =
   | { readonly kind: "one"; readonly verdict: ReplayVerdict }
   | { readonly kind: "two"; readonly first: ReplayVerdict; readonly second: ReplayVerdict };
 
+/** One mutant's replay as its row records it (PR-646: every round's key, the re-plans, and what it added to `od`). */
+export interface PruneReplay {
+  readonly warm: WarmOutcome;
+  readonly key: string | undefined;
+  readonly keys: readonly string[];
+  readonly replans: number;
+  readonly odAdded: readonly string[];
+  readonly ms: number;
+}
+
 /**
  * Review S1: two replays DISAGREE when one gives evidence and the other none, or when any test's hit at any of `lines`
  * (every eligible mutant's `bcReachLine` in the batch, as `<objectKey>:<line>`) differs.
@@ -247,6 +257,11 @@ export function decideShadow(a: {
   readonly cold: (test: string) => LineEvidence | undefined;
   /** Set when this mutant's run left its plan: every pair is undecided. */
   readonly deviated: string | undefined;
+  /**
+   * PR-646 (spec §3): the `od` this mutant's walk was planned with. Each of its tests is undecided ("order-dependent:
+   * kept"), so neither E0 nor a SUFFIX can ever drop it, or any test before it.
+   */
+  readonly od: ReadonlySet<string>;
 }): ShadowDecision {
   const ineligible = ineligibleBecause(a.mutant);
   if (ineligible.length > 0)
@@ -259,6 +274,7 @@ export function decideShadow(a: {
     const state = ((): PairState => {
       if (line === null || line === undefined)
         return { kind: "undecided", why: "null-bcReachLine" };
+      if (a.od.has(test)) return { kind: "undecided", why: "order-dependent: kept" };
       if (a.deviated !== undefined) return { kind: "undecided", why: `deviated: ${a.deviated}` };
       if ("none" in a.warm) return { kind: "undecided", why: `no warm evidence: ${a.warm.none}` };
       const warm = a.warm.evidence.get(test);
@@ -383,13 +399,18 @@ export function pruneRowOf(a: {
     readonly offPlan: string | undefined;
   };
   readonly steps: readonly WalkStep[];
-  readonly replay:
-    | { readonly warm: WarmOutcome; readonly key: string | undefined; readonly ms: number }
-    | undefined;
+  /** PR-646: the `od` the walk was planned with (empty in `plan` mode, which runs no replay). */
+  readonly od: ReadonlySet<string>;
+  /** Each test in the batch's `od` -> the mutant whose replay added it. */
+  readonly odFoundBy: ReadonlyMap<string, string>;
+  readonly replay: PruneReplay | undefined;
 }) {
   const tests = a.methods.map((x) => x.key);
   const layout = layoutDeviation(a.steps);
+  const od = [...a.od].sort();
   const base = {
+    od,
+    odFoundBy: Object.fromEntries(od.map((t) => [t, a.odFoundBy.get(t) ?? null])),
     walk: a.walk,
     verdict: a.verdict,
     cause: a.cause ?? null,
@@ -407,7 +428,7 @@ export function pruneRowOf(a: {
   };
   const ev = warmEvidence(warm, a.reachLines);
   const decide = (deviated: string | undefined) =>
-    decideShadow({ mutant: a.mutant, tests, warm: ev, cold: a.cold, deviated });
+    decideShadow({ mutant: a.mutant, tests, warm: ev, cold: a.cold, deviated, od: a.od });
   // Review S2: the decision as if the layout held, kept beside the scored one, so a deviation that came only in calls
   // the acting prune would never send can still be scored for false drops and dropped-test kills.
   const onPlan = decide(undefined);
@@ -439,6 +460,9 @@ export function pruneRowOf(a: {
         ? null
         : {
             key: a.replay.key ?? null,
+            keys: a.replay.keys,
+            replans: a.replay.replans,
+            odAdded: a.replay.odAdded,
             ms: Math.round(a.replay.ms),
             kind: a.replay.warm.kind,
             none:
