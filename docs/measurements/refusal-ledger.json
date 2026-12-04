@@ -2751,8 +2751,8 @@
   {
     "key": "NotRun: out-of-scope: the test ends while the error of a duplicate-key Insert into table CDO Setup is deferred: whether the test runner raises it at the end of the test is measured only for the default TransactionModel",
     "state": "open",
-    "issue": "#8267",
-    "note": "PR-668: #8267 is closed (not planned, 'answered'). No open issue covers this shape (a test that ends while the error is deferred, under a non-default TransactionModel): #8289, which its last comment names, covers leaving an asserterror body by exit, break or continue. A candidate for a new issue once re-swept. PR-497: seen on e5176a9fd in DOTests' stores (1: (mutant 1)); family deferred-duplicate-insert (v3-refusal-cost.ts, PR-492/493)"
+    "issue": "#10317",
+    "note": "PR-669: filed as #10317 (2026-12-04). #8267 is closed as not planned, and #8289 covers only leaving an asserterror body. BC 28.4 (bc2) PASSES a TransactionModel AutoRollback test that ends with a deferred duplicate-key Insert (2 runs): the held insert rolls back with its error. al-runner edge-c15a53a36 refuses that test with this key. The default model, AutoCommit and None agree with BC. Which TransactionModel the sighted test used is not re-checked (PR-497's DOTests stores). PR-668: #8267 is closed (not planned, 'answered'). PR-497: seen on e5176a9fd in DOTests' stores (1: (mutant 1)); family deferred-duplicate-insert (v3-refusal-cost.ts, PR-492/493)"
   },
   {
     "key": "NotRun: out-of-scope: view condition <x>",
