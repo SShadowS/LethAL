@@ -226,7 +226,9 @@ function typeOf(node: ALSyntaxNode, ctx: SemanticContext, cat: Catalog): Typed |
     if (t === null) return null;
     if (t.base.toLowerCase() === "record")
       return t.table === null ? null : fieldType(t.table, member.text, ctx);
-    // PR-655: a method AL lets a call name without parentheses (`Resp.Content`, `EI.CustomDimensions`)
+    // PR-655: a method AL lets a call name without parentheses (`Resp.Content`, `EI.CustomDimensions`).
+    // ponytail: a query column or test page control named like one of its type's methods (`TP.Caption`) is typed as
+    // that method (rare); skipping TestPage would instead lose every real `TP.Filter.SetFilter(...)`.
     return returnOf(cat.get(t.base.toLowerCase())?.get(strip(member.text).toLowerCase()));
   }
   if (node.kind === ALNodeKind.procedure_call) {

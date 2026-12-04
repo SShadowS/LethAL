@@ -21756,7 +21756,12 @@ const ME_CELLS: Cell[] = [
     "Mod",
     "CurDependencies",
     [...ME_MI, "D: ModuleDependencyInfo;"],
-    ["NavApp.GetCurrentModuleInfo(MI);", "MI.Dependencies.Get(1, D);"],
+    // Get only when there is one, so a runtime that reports none still answers its count (review NOTE 3)
+    [
+      "NavApp.GetCurrentModuleInfo(MI);",
+      "if MI.Dependencies.Count > 0 then",
+      "    MI.Dependencies.Get(1, D);",
+    ],
     "Format(MI.Dependencies.Count) + '|' + D.Name + '|' + D.Publisher",
   ),
   mec("Mod", "UnknownId", ME_MI2, [], n9(`NavApp.GetModuleInfo(${ME_UNKNOWN}, MI2)`)),

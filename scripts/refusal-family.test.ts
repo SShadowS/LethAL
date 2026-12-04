@@ -8459,8 +8459,16 @@ describe("PR-655: the module-env family", () => {
   test("no Mod cell answers the module's own Name or Id outright", () => {
     const outright = f.cells
       .filter((c) => c.type === "Mod")
-      // MI is the app's own module (GetCurrentModuleInfo); MI2 is a lookup's
-      .filter((c) => /V:\[%1\]', (MI\.(Name|Id)\b|Format\(MI\.Id\))/.test(c.call))
+      // MI is the app's own module (GetCurrentModuleInfo); MI2 is a lookup's. Anywhere in the answer (review NOTE 6),
+      // except the uses that compare it with itself or ask only a shared fact
+      .filter((c) =>
+        /\bMI\.(Name|Id)\b/.test(
+          c.call.replace(
+            /MI\.Name\.EndsWith\(|= MI\.(Name|Id)\b|IsNullGuid\(MI\.Id\)|GetModuleInfo\(MI\.Id,/g,
+            "",
+          ),
+        ),
+      )
       .map(name);
     expect(outright).toEqual([]);
   });
