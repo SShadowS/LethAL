@@ -8448,10 +8448,12 @@ describe("PR-655: the module-env family", () => {
   // every Dep, Perm and Env cell is runner-dependent, every Rec cell is recorded only, and no Mod cell is in either.
   test("the runner-dependent and recorded-only lists name exactly the Dep/Perm/Env and Rec cells", () => {
     const all = f.cells.map(name);
-    expect([...ME_RUNNER_DEPENDENT]).toEqual(
+    const rd: string[] = [...ME_RUNNER_DEPENDENT];
+    const rec: string[] = [...ME_RECORDED];
+    expect(rd).toEqual(
       all.filter((n) => n.startsWith("Dep.") || n.startsWith("Perm.") || n.startsWith("Env.")),
     );
-    expect([...ME_RECORDED]).toEqual(all.filter((n) => n.startsWith("Rec.")));
+    expect(rec).toEqual(all.filter((n) => n.startsWith("Rec.")));
   });
 
   // Red: answer the module's Name or Id outright: al-runner's build ("Refusal Family …", …051000) and the BC check app
