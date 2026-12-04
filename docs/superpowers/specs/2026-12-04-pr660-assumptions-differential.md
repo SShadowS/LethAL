@@ -84,3 +84,46 @@ and the owner decides whether it goes up (the rule from #8861/#8862/#8871).
 - **Never filed:** error text in the server's language (its wording only; whether an error is raised counts), a pair
   of refusals, and runner-dependent cells.
 - A new roadmap item holds the tally.
+
+## Revision 2 (after the Opus review, before any BC run)
+The review found 2 BLOCKs and 9 NOTEs. The family is now 49 cells: Xl 18, Tf 20, Px 10, Ev 1.
+
+- **BLOCK 1: group Ss is dropped.** Route A runs each method under the stock runner 130450, whose TestIsolation is
+  Codeunit. `bcdev_test_run` (route B) cannot name a runner either. Both assumptions are stated "under Disabled test
+  isolation", so on BC every Ss cell would raise "Sessions can only be started in tests that are run by a TestRunner
+  that has TestIsolation set to Disabled", the same text al-runner gave. A pair of refusals is never filed.
+  - Measuring StartSession needs a session outside a test runner (a web-service call, as the al-probe skill does). DO
+    reaches none of it, so it is left for a separate probe.
+  - The owner's yes for the Ss commits (q-20261204T103922-d3b8fb7b) is unused. No row is committed by this family.
+- **BLOCK 2** (the in-test cleanup rolled back) falls away with group Ss.
+- **NOTE 1, Px:**
+  - The page opens with `OpenEdit`, because in view mode `Editable()` is false whatever the expression says.
+  - New cells:
+    - `ExtFieldNotBetaVisible`, a control expression with `<>`, should read true at open;
+    - `ExtFieldEditableAfterSet` and `ExtActionEnabledAfterSet`, read after the action that sets the enum;
+    - `DisabledActionInvoke`, an Invoke of a disabled action. In r1, al-runner ran nothing and raised nothing.
+  - `ExtField` sits in a repeater. If BC answers false for `Visible` after the set, that is read as a repeater
+    question (whether Visible is evaluated only at open), not as an enum-in-extension finding.
+- **NOTE 2:** al-runner ran again on the r2 build; the r1 output is not used.
+- **NOTE 3:** GlobalLanguage is session state, and route A runs every cell in one session. So every non-Xl cell sets
+  `GlobalLanguage(1033)` first. A test pins it.
+- **NOTE 4, Xl:**
+  - A unit with an empty target and state `translated` is added. Read with the empty `needs-translation` unit, it
+    separates "empty" from "needs-translation".
+  - The trans-unit ids hash the object's and the label's names, not the app's, so both builds share them. A comment
+    says a rename needs the `.g.xlf` read again.
+  - `DeOnlyUnderDeCH` is refused by al-runner ("translations are not supported"), so it is a BC reading only.
+- **NOTE 5, Tf:**
+  - A CaptionClass area is resolved by subscribers on the server, and BC has Base Application installed whatever the
+    app declares, while al-runner loads only the declared System Application. So `CaptionClassFieldCaptions` reads
+    `FieldCaption` of the three fields; a Tf difference is traced to how each side resolves the area before anything is
+    filed.
+  - The probe also asks for an unresolved numeric area: `CaptionClassNumericUnresolved` (`'99,Shown'`).
+- **NOTE 6:** the count of 18 is #9625's (17 rows plus the one in its comment). The extraction file left out
+  `tablefilter-quoted-blank-kept` only because it had been read on its own; the Tf cells cover it.
+- **NOTE 7:** Ev builds only one of the assumption's two cells: a List page of the subscriber's own app, both Skip
+  flags false. The ListPart of another app with both flags true is not covered.
+- **NOTE 8, the Dependencies apps:** BC's answer comes from the manifest alc 18.1 wrote plus BC 28.4's resolution;
+  al-runner reads `app.json`. A difference is still a fair finding, and an upstream text says where BC's answer comes
+  from. "Base Application only" also shows whether a dependency's own dependencies are listed.
+- **NOTE 9:** the route rule holds as written. Px is judged by route B only; Xl, Tf and Ev by both routes.
