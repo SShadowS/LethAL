@@ -30,7 +30,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 Priority is deliberately not a column: the `order` field sets the ordering inside each section, and
 that ordering is the priority.
 
-**100 of 1299 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
+**101 of 1300 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
 
 ---
 
@@ -1344,6 +1344,7 @@ that ordering is the priority.
 - **R1332** · Design note for the reach prune's P2: a planned call that holds a known order-dependent test must be split up or left out, or one such test leaves a whole area undecided (P1-warm failed criterion 2 this way) · [R1332.md](docs/roadmap/R1332.md) · done (5d5ecdc93) — PR-646 built P2…
 - **R1333** · Notifications, ErrorInfo actions and IsInWriteTransaction as a generated BC differential (family notices-write-tx, PR-652): 67 of 67 cells equal on BC 28.4 (bc2) and al-runner main-10dd50ecb; nothing to file. The census now keys a call by its receiver's type, which found 982 calls it had missed · [R1333.md](docs/roadmap/R1333.md) · done (d1372ac90)
 - **R1334** · Session.LogMessage, Page.SetTableView and XmlNode.AsXmlText as a generated BC differential (family log-page-xmltext, PR-654): 50 of 53 cells equal on BC 28.4 (bc2) and al-runner main-10dd50ecb; nothing new to file · [R1334.md](docs/roadmap/R1334.md) · done (4155f72f3)
+- **R1337** · census-builtin-use: an unqualified call falls back to a Record method outside a table or page, and an extension's call to its base object's procedure is keyed as a built-in · [R1337.md](docs/roadmap/R1337.md) · open
 
 ---
 
