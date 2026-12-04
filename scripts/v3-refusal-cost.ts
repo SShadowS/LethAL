@@ -164,10 +164,19 @@ export const FAMILIES: readonly Family[] = [
     pattern: /untouched handle|never created|never assigned|which no report declares/,
   },
   {
+    // PR-670: split by what each shape emits on edge-c15a53a36. A lone '..' gives "after .." (#8213); '@' in an OR
+    // list or before a range ('A|@', '@..B') gives "after @" (#8928, which carries #8256's shape). 'A..', 'A..|B',
+    // '@' and '@*' run. Repro: /coord/handoff/PR-670/repro (private).
     id: "setfilter-value-expected",
     issue: "#8213",
     label: "SetFilter value expected after `..`",
-    pattern: /SetFilter: value expected after/,
+    pattern: /SetFilter: value expected after \.\./,
+  },
+  {
+    id: "setfilter-at-sign",
+    issue: "#8928",
+    label: "SetFilter value expected after `@` (in an OR list or before a range)",
+    pattern: /SetFilter: value expected after @/,
   },
   {
     // #8219's title names it: "Evaluate of a comparison filter into Decimal"

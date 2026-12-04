@@ -89,6 +89,57 @@ test("PR-499: every ledger cause with a specific issue is costed under it; an um
   ]);
 });
 
+// PR-670 (R1343): the check above reads only PR-499's rows, so a family could cite one issue while its ledger rows
+// cite another and nothing went red (PR-669's red check). This one reads EVERY ledger row that lands in a family naming
+// an issue: the row's issue must share a number with the family's (the #7775 umbrella aside). The mismatches that
+// predate it are pinned by name, so a new one goes red, and a pinned one that is settled must leave this list.
+// The #8213/#8928 SetFilter split was settled by measurement (PR-670), not pinned.
+// Red: re-point a family without its rows, re-point a row without its family, or merge the two SetFilter families.
+test("PR-670: every ledger row in a family that names an issue shares that issue (older mismatches pinned)", () => {
+  const ledger = JSON.parse(
+    readFileSync(
+      join(import.meta.dir, "..", "docs", "measurements", "refusal-ledger.json"),
+      "utf8",
+    ),
+  ) as { key: string; state: string; issue?: string | null }[];
+  const nums = (s: string) => (s.match(/#\d+/g) ?? []).filter((n) => n !== "#7775");
+  const mismatches = ledger.flatMap((e) => {
+    const fam = FAMILIES.find((f) => f.id === familyOf(e.key));
+    if (fam === undefined) return [];
+    const famNums = nums(fam.issue);
+    const rowNums = nums(e.issue ?? "");
+    if (famNums.length === 0 || rowNums.length === 0) return [];
+    return famNums.some((n) => rowNums.includes(n)) ? [] : [`${fam.id} (${fam.issue}) vs ${e.issue}`];
+  });
+  expect(mismatches.length).toBeGreaterThan(0); // the ledger was read and families matched
+  expect(mismatches.sort()).toEqual([
+    "dotnet-registry-member (#7997) vs #7934",
+    "guarded-run-consistent (#9469) vs #7586",
+    "recordref-not-open (#8254) vs #7760",
+    "recordref-not-open (#8254) vs #7819",
+    "recordref-not-open (#8254) vs #7819, #8036",
+    "recordref-not-open (#8254) vs #7819, #8036",
+    "recordref-not-open (#8254) vs #8036 §4",
+    "saveas-error-calcfield (#8486) vs #7760",
+    "saveas-error-calcfield (#8486) vs #8001",
+    "timezone-policy (#9646) vs #8012",
+    "untouched-handle (#7760) vs #7964",
+    "untouched-handle (#7760) vs #7997",
+    "untouched-handle (#7760) vs #7997",
+    "untouched-handle (#7760) vs #7997",
+    "untouched-handle (#7760) vs #7997",
+    "untouched-handle (#7760) vs #7997",
+    "untouched-handle (#7760) vs #7997",
+    "xml-element (#8036) vs #7760",
+    "zip-archive (#7924) vs #8036 §1",
+    "zip-archive (#7924) vs #8036 §1",
+    "zip-archive (#7924) vs #8268",
+  ]);
+  // the split, by text: each SetFilter shape lands in its own family
+  expect(familyOf("NotRun: out-of-scope: SetFilter: value expected after ..")).toBe("setfilter-value-expected");
+  expect(familyOf("NotRun: out-of-scope: SetFilter: value expected after @")).toBe("setfilter-at-sign");
+});
+
 // PR-499: the families read al-runner's raw text too, not only the ledger's normalised key (numbers as N, names <x>).
 test("PR-499: the raw forms of a numbered and a named cause find their family", () => {
   expect(
