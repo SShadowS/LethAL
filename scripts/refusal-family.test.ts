@@ -8360,11 +8360,30 @@ describe("PR-654: the log-page-xmltext family", () => {
     expect(bcCheckApp(f).id).toBe("51000000-0000-4000-8000-000000051054");
   });
 
-  test("50 cells with distinct names, by group", () => {
-    expect(new Set(f.cells.map(name)).size).toBe(50);
+  test("51 cells with distinct names, by group", () => {
+    expect(new Set(f.cells.map(name)).size).toBe(51);
     const groups: Record<string, number> = {};
     for (const c of f.cells) groups[c.type] = (groups[c.type] ?? 0) + 1;
-    expect(groups).toEqual({ Log: 17, Pg: 18, Xt: 15 });
+    expect(groups).toEqual({ Log: 17, Pg: 18, Xt: 16 });
+  });
+
+  // Red: drop ClearLastError() from lxLogCell: route A's one session would hand cell N cell N-1's V:[...] text.
+  test("every Log cell that reads the last error clears it first", () => {
+    const unclear = f.cells
+      .filter((c) => c.type === "Log" && c.call.includes("GetLastErrorText"))
+      .filter((c) => c.setup?.[0] !== "ClearLastError();")
+      .map(name);
+    expect(unclear).toEqual([]);
+  });
+
+  // Red: a handler that writes only the page's value: "never ran" and "opened empty" both answer V:[].
+  test("every Page handler leaves a mark in G before any value", () => {
+    const unmarked = f.cells
+      .filter((c) => c.type === "Pg")
+      .flatMap((c) => (c.handlers ?? []).map((h) => [name(c), h] as const))
+      .filter(([, h]) => !/G := [^;\n]*'[^']+'/.test(h))
+      .map(([n]) => n);
+    expect(unmarked).toEqual([]);
   });
 
   // Red: drop H.Seed() from a Page cell: it would read whatever rows another cell or run left.
@@ -8375,15 +8394,17 @@ describe("PR-654: the log-page-xmltext family", () => {
     expect(unseeded).toEqual([]);
   });
 
-  // Red: answer an Xt error cell with BC's error text (the user's language) instead of 'err'.
-  test("an Xt cell that expects an error answers whether it raised, never the text", () => {
-    for (const c of f.cells.filter((x) =>
-      (x.setup ?? []).some((l) => l.startsWith("asserterror ")),
-    ))
-      if (c.type === "Xt")
-        expect({ c: name(c), call: c.call }).toEqual({
-          c: name(c),
-          call: "Error('V:[%1]', 'err');",
-        });
+  // Red: go back to `asserterror` + a fixed 'err' (a no-raise answers in the server's language), or answer the text.
+  test("the AsXmlText error cells answer whether it raised, through a TryFunction", () => {
+    const tried = f.cells.filter((c) => c.call.includes("TryAsText(N)")).map(name);
+    expect(tried).toEqual(["Xt.AsXmlTextElement", "Xt.AsXmlTextCData"]);
+    for (const c of f.cells.filter((x) => x.type === "Xt"))
+      expect({
+        c: name(c),
+        asserterror: (c.setup ?? []).some((l) => l.startsWith("asserterror")),
+      }).toEqual({
+        c: name(c),
+        asserterror: false,
+      });
   });
 });

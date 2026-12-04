@@ -21361,12 +21361,15 @@ const lxc = (
 const lxLog = (args: string): string => `Session.LogMessage(${args});`;
 const LX_STD =
   "Verbosity::Normal, DataClassification::SystemMetadata, TelemetryScope::ExtensionPublisher";
+// ClearLastError first (review BLOCK 1): route A runs every cell in one session, each ending in Error('V:[...]')
 const lxLogCell = (method: string, setup: string[]): Cell =>
-  lxc("Log", method, setup, "'ok|' + GetLastErrorText()");
+  lxc("Log", method, ["ClearLastError();", ...setup], "'ok|' + GetLastErrorText()");
 // --- Pg: what the page shows. G is the visible filter on K, then the keys of the rows in page order ---
 const LX_G = ["G: Text;"];
 const LX_SHOW =
   "G := TP.Filter.GetFilter(K) + '|';\n        if TP.First() then\n            repeat\n                G += TP.K.Value;\n            until not TP.Next();";
+// the current row; 'h|' marks that the handler ran, so an empty answer never means "opened empty" (review BLOCK 2)
+const LX_AT = "G := 'h|' + TP.K.Value;";
 const lxModal = (body: string): string =>
   handler("ModalPageHandler", 'OnModal(var TP: TestPage "LX List")', body);
 const lxPage = (body: string): string =>
@@ -21377,6 +21380,16 @@ const lxPg = (method: string, setup: string[], extraHandlers?: string[]): Cell =
     handlers: extraHandlers ?? [lxModal(LX_SHOW)],
   });
 // --- Xt: the first child of <a> ---
+const LX_TRY = [
+  "[TryFunction]",
+  "    local procedure TryAsText(Node: XmlNode)",
+  "    var",
+  "        V: XmlText;",
+  "    begin",
+  "        V := Node.AsXmlText();",
+  "    end;",
+].join("\n");
+const LX_TRY_ANSWER = n9("TryAsText(N)");
 const lxDoc = (xml: string, i = 1): string[] => [
   `XmlDocument.ReadFrom('${xml}', Doc);`,
   "Doc.GetRoot(E);",
@@ -21500,7 +21513,7 @@ const LX_CELLS: Cell[] = [
   lxPg(
     "OpensAt",
     ["Row.SetRange(K, 'A', 'C');", "Row.FindLast();", "P.SetTableView(Row);", "P.RunModal();"],
-    [lxModal("G := TP.K.Value;")],
+    [lxModal(LX_AT)],
   ),
   lxPg(
     "SetRecordAfter",
@@ -21511,7 +21524,7 @@ const LX_CELLS: Cell[] = [
       "P.SetRecord(Row);",
       "P.RunModal();",
     ],
-    [lxModal("G := TP.K.Value;")],
+    [lxModal(LX_AT)],
   ),
   // LookupMode: the handler picks C; the answer is the action and GetRecord's row
   lxc(
@@ -21553,25 +21566,17 @@ const LX_CELLS: Cell[] = [
   ),
   lxc("Xt", "IsXmlTextText", lxDoc("<a>old</a>"), n9("N.IsXmlText")),
   lxc("Xt", "IsXmlTextElement", lxDoc("<a><b/></a>"), n9("N.IsXmlText")),
-  // an answer of whether it raised, never BC's error text (the user's language)
-  lxc(
-    "Xt",
-    "AsXmlTextElement",
-    [...lxDoc("<a><b/></a>"), "asserterror XT := N.AsXmlText();"],
-    "'err'",
-  ),
+  // whether it raised, through a TryFunction (review NOTE 2): never BC's error text (the user's language)
+  lxc("Xt", "AsXmlTextElement", lxDoc("<a><b/></a>"), LX_TRY_ANSWER, { procs: [LX_TRY] }),
   lxc(
     "Xt",
     "CData",
     lxDoc("<a><![CDATA[x<y]]></a>"),
     `${n9("N.IsXmlText")} + '|' + ${n9("N.IsXmlCData")}`,
   ),
-  lxc(
-    "Xt",
-    "AsXmlTextCData",
-    [...lxDoc("<a><![CDATA[x<y]]></a>"), "asserterror XT := N.AsXmlText();"],
-    "'err'",
-  ),
+  lxc("Xt", "AsXmlTextCData", lxDoc("<a><![CDATA[x<y]]></a>"), LX_TRY_ANSWER, {
+    procs: [LX_TRY],
+  }),
   lxc(
     "Xt",
     "EscapeOnWrite",
@@ -21609,6 +21614,17 @@ const LX_CELLS: Cell[] = [
     [
       "Ro.PreserveWhitespace := true;",
       "XmlDocument.ReadFrom('<a> <b/></a>', Ro, Doc);",
+      "Doc.GetRoot(E);",
+      "E.GetChildNodes().Get(1, N);",
+    ],
+    `${n9("N.IsXmlText")} + '|' + ${n9("E.GetChildNodes().Count")}`,
+  ),
+  // Whitespace's control (review NOTE 3): the default read options
+  lxc(
+    "Xt",
+    "WhitespaceDefault",
+    [
+      "XmlDocument.ReadFrom('<a> <b/></a>', Doc);",
       "Doc.GetRoot(E);",
       "E.GetChildNodes().Get(1, N);",
     ],
