@@ -41,7 +41,8 @@ export interface Family {
 export const FAMILIES: readonly Family[] = [
   {
     id: "deferred-duplicate-insert",
-    issue: "#8267",
+    // PR-668: #8267 closed (not planned); its last comment points to #8289
+    issue: "#8289",
     label:
       "a duplicate-key Insert still deferred when a test under a non-default TransactionModel ends",
     pattern: /error of a duplicate-key Insert .* is deferred/,
@@ -80,13 +81,15 @@ export const FAMILIES: readonly Family[] = [
   },
   {
     id: "gotokey-descending",
-    issue: "#8172",
+    // PR-668: #8172 closed as a duplicate of #9500
+    issue: "#9500",
     label: "GoToKey on a list opened on the last row of a descending view",
     pattern: /GoToKey on a list/,
   },
   {
     id: "datacaption-no-source",
-    issue: "#8004",
+    // PR-668: #8004 closed as a duplicate of #9508
+    issue: "#9508",
     label: "the caption of a page with DataCaptionExpression and no source table",
     pattern: /DataCaptionExpression and no source table/,
   },
@@ -212,7 +215,8 @@ export const FAMILIES: readonly Family[] = [
   },
   {
     id: "rowversion",
-    issue: "#8993",
+    // PR-668: #8993 closed as a duplicate of #10074
+    issue: "#10074",
     label: "SystemRowVersion of a row the open transaction inserted",
     pattern: /SystemRowVersion/,
   },
@@ -224,7 +228,8 @@ export const FAMILIES: readonly Family[] = [
   },
   {
     id: "parameters-xml",
-    issue: "#7908",
+    // PR-668: #7908 closed as a duplicate of #9502
+    issue: "#9502",
     label: "request-page parameters without the XML declaration form",
     pattern: /parameters string without the XML declaration/,
   },
@@ -336,7 +341,8 @@ export const FAMILIES: readonly Family[] = [
   },
   {
     id: "timezone-policy",
-    issue: "#9480",
+    // PR-668: #9480 closed as a duplicate of #9646
+    issue: "#9646",
     label: "TimeZoneInfo zone data or an undefined date handed to it",
     pattern: /TimeZoneInfo\.\w+: (refused by policy|an undefined Date)/,
   },
