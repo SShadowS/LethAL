@@ -21887,6 +21887,11 @@ export const MODULE_ENV: Family = {
 `,
   handles: {},
   cells: ME_CELLS,
+  // PR-655: on bc2, al-runner main-10dd50ecb, both routes. Route A (LethAL's own) 22 of 26 equal; route B 24 of 26. The
+  // routes agree on every Mod cell. Not equal on both: Mod.CurDependencies (al-runner counts 3, BC 1; near #10062) and
+  // Mod.UnknownIdFields (BC raises a NullReferenceException; filed as #10271). Env.ClientType and Env.ClientTypeIn follow
+  // the session (route A's web-service session answers 13, the test runner and al-runner 3): runner-dependent, recorded
+  bcMeasured: { ...BC2_LINUX, task: "PR-655" },
 };
 
 export const FAMILIES: Readonly<Record<string, Family>> = {
