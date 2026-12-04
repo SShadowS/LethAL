@@ -30,7 +30,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 Priority is deliberately not a column: the `order` field sets the ordering inside each section, and
 that ordering is the priority.
 
-**101 of 1295 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
+**100 of 1296 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
 
 ---
 
@@ -660,7 +660,7 @@ that ordering is the priority.
 - **R1253** · `lethal run --resume` silently truncates an existing --progress-out file: the earlier segment's whole event history is lost without a word · [R1253.md](docs/roadmap/R1253.md) · done (0f635956f) — a refusal by name (ProgressOutResumeError, progress-out-would-truncate) before anything…
 - **R1299** · The withheld-kill recheck can run out of its time budget (alRunnerV3.recheckBudgetSeconds, 3,600 s) under load, and the mutants it never reached stay errors under the note "the recheck scored no row (not reached, or not found once)". The budget is not named, so a verdict depends on host load: c8 lost 36 kills that c7 recovered · [R1299.md](docs/roadmap/R1299.md) · done (bea4d7520)
 - **R1313** · The shaped-survivor recheck (PR-537) keeps a fixed budget (alRunnerV3.recheckBudgetSeconds) and its unreached rows keep the old note: R1299's scaling and PR-596's named shortfall cover the withheld-kill recheck only · [R1313.md](docs/roadmap/R1313.md) · done (16a335bac)
-- **R1331** · lethal verify has no way to leave out a test that is red on the unmutated build, so one red test makes every survivor it is sent to an error: PR-643's half B lost all 7 verdicts to 10 red tests of 272 · [R1331.md](docs/roadmap/R1331.md) · open — filed 2026-12-03 (PR-643); measure how often it happens before building a flag
+- **R1331** · lethal verify has no way to leave out a test that is red on the unmutated build, so one red test makes every survivor it is sent to an error: PR-643's half B lost all 7 verdicts to 10 red tests of 272 · [R1331.md](docs/roadmap/R1331.md) · open — step 1 measured (PR-650); step 2 in build as PR-650…
 
 ## Backends and tooling
 
@@ -1339,7 +1339,8 @@ that ordering is the priority.
 - **R1328** · On a bcdev fenced run, a test that passes at baseline and (by DOTests' probe) reaches a procedure is not in its mutants' coveringTests, so three survivors never ran against it: either fenced coverage lost the test's rows (an R175-class lost kill) or the test takes another branch in the fenced GuiAllowed=No session · [R1328.md](docs/roadmap/R1328.md) · open — not reproduced in 5 fenced runs (bc5 x3, DOTests disp5/disp6); the misses (disp2-4) all ran before a…
 - **R1329** · A v3 failure that follows an earlier test LethAL demoted from a fail (stale-buffer guard, K1(a)) still scores as a kill, though the earlier test may pass on BC and leave state the later one needs · [R1329.md](docs/roadmap/R1329.md) · blocked…
 - **R1330** · A bcdev fenced run keeps no per-test coverage evidence (rows scanned and emitted per test), so a test whose coverage was lost cannot be told apart afterwards from one BC returned no rows for: R1328's miss runs could not be diagnosed · [R1330.md](docs/roadmap/R1330.md) · done (a348d6632) — PR-645: per-test record in test_results.coverage_evidence; 5 bcdev gates PASS on bc1
-- **R1332** · Design note for the reach prune's P2: a planned call that holds a known order-dependent test must be split up or left out, or one such test leaves a whole area undecided (P1-warm failed criterion 2 this way) · [R1332.md](docs/roadmap/R1332.md) · open — design note from PR-613 (2026-12-03); a proposal, not a build
+- **R1332** · Design note for the reach prune's P2: a planned call that holds a known order-dependent test must be split up or left out, or one such test leaves a whole area undecided (P1-warm failed criterion 2 this way) · [R1332.md](docs/roadmap/R1332.md) · done (5d5ecdc93) — PR-646 built P2…
+- **R1333** · Notifications, ErrorInfo actions and IsInWriteTransaction as a generated BC differential (family notices-write-tx, PR-652): 67 of 67 cells equal on BC 28.4 (bc2) and al-runner main-10dd50ecb; nothing to file. The census now keys a call by its receiver's type, which found 982 calls it had missed · [R1333.md](docs/roadmap/R1333.md) · done (d1372ac90)
 
 ---
 

@@ -94,6 +94,7 @@ const M: ShadowMutant = {
   stranded: false,
 };
 const ev = (lines: number[]): LineEvidence => ({ "codeunit:5": lines });
+const NO_OD: ReadonlySet<string> = new Set();
 const warmOf = (o: Record<string, number[]>) => ({
   evidence: new Map(Object.entries(o).map(([k, v]) => [k, ev(v)])),
 });
@@ -108,6 +109,7 @@ describe("decideShadow", () => {
       warm: warmOf({ "1.A": [1], "1.B": [], "1.C": [2] }),
       cold: coldAll,
       deviated: undefined,
+      od: NO_OD,
     });
     expect(d.decision).toBe("E0");
     expect(d.dropped).toEqual(tests);
@@ -119,6 +121,7 @@ describe("decideShadow", () => {
       warm: warmOf({ "1.A": [41], "1.B": [], "1.C": [] }),
       cold: coldAll,
       deviated: undefined,
+      od: NO_OD,
     });
     expect(d.decision).toBe("SUFFIX");
     expect(d.dropped).toEqual(["1.B", "1.C"]);
@@ -131,6 +134,7 @@ describe("decideShadow", () => {
       warm: warmOf({ "1.A": [], "1.B": [], "1.C": [] }),
       cold: (t) => (t === "1.C" ? ev([41]) : ev([])),
       deviated: undefined,
+      od: NO_OD,
     });
     expect(d.decision).toBe("none");
     expect(d.pairs[2]?.state).toEqual({ kind: "reached", by: "cold" });
@@ -143,6 +147,7 @@ describe("decideShadow", () => {
       warm: warmOf({ "1.A": [41] }),
       cold: () => ev([41]),
       deviated: undefined,
+      od: NO_OD,
     });
     expect(d.pairs[0]?.state).toEqual({ kind: "reached", by: "both" });
   });
@@ -153,13 +158,14 @@ describe("decideShadow", () => {
       warm: warmOf({ "1.A": [], "1.B": [], "1.C": [] }),
       cold: (t) => (t === "1.B" ? undefined : ev([])),
       deviated: undefined,
+      od: NO_OD,
     });
     expect(d.pairs[1]?.state).toEqual({ kind: "undecided", why: "no-cold-row" });
     expect(d.decision).toBe("SUFFIX");
     expect(d.dropped).toEqual(["1.C"]);
   });
   test("undecided for every pair: no warm evidence, deviated, null bcReachLine (still ELIGIBLE, review B2)", () => {
-    const base = { tests, cold: coldAll, deviated: undefined };
+    const base = { tests, cold: coldAll, deviated: undefined, od: NO_OD };
     const none = decideShadow({ ...base, mutant: M, warm: { none: "call 1 ended by cap" } });
     expect(none.pairs.every((p) => p.state.kind === "undecided")).toBe(true);
     expect(none.decision).toBe("none");
@@ -187,6 +193,7 @@ describe("decideShadow", () => {
         warm: warmOf({}),
         cold: coldAll,
         deviated: undefined,
+        od: NO_OD,
       }).ineligible;
     expect(why({ reachGrain: "procedure" })).toEqual(["not-statement-grain"]);
     expect(why({ reachLine: undefined })).toEqual(["not-statement-grain"]);
