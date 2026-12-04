@@ -662,7 +662,14 @@ function rig(
         const s = startClientDriver(
           {
             ...cmd,
-            deadlines: { openSeconds: 20, stepSeconds, testSeconds: 20, goSeconds: 20 },
+            // R1335: only the stalled driver gets the short step; any other driver of the same rig (the restore after
+            // `setMode("ok")`) keeps 20 s, so no wall-clock budget but the stall's can expire under load.
+            deadlines: {
+              openSeconds: 20,
+              stepSeconds: currentMode === "stall-after-settings-found" ? stepSeconds : 20,
+              testSeconds: 20,
+              goSeconds: 20,
+            },
           },
           { argv: [process.execPath, FAKE, currentMode, logFile], marginMs: 0 },
         );
