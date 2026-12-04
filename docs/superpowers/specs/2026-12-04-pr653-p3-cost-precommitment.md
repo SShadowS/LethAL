@@ -256,3 +256,23 @@ This replaces amendment 1's values. The evidence store is still empty.
   (sha256 `16f0a429…f8ad386`).
 - The recomputed closure (`closure-2.out`) and the outside set (`bc6-outside-closure-installed-2.txt`, sha256
   `420d35af…16036`) are equal to the pinned ones.
+
+## Amendment 3 (2026-12-04, after a third server1 restart at about 13:01Z; written before any run)
+
+bc6 was wiped again and set up again at 14:04Z by the same steps (`/coord/handoff/PR-653/bc6-setup/run3.out`).
+- The CDO Setup row: the probe read 0, then 1.
+- The doctor passed on every check (`/coord/handoff/PR-657/doctor-after-setup3.log`).
+
+**The lineage of record for Q1** (`q2-after-reboot3.out`, re-read unchanged at 21:30Z in `q2-2130.out`):
+- generation `81859279e1f8410c9d8a7f4d79b1b4bc`;
+- database id `1a583eb42d934fe69118494f1af1be61`;
+- WorkDate 2026-11-01.
+
+This replaces amendment 2's values. Nothing restarted between 14:04Z and 21:30Z. The evidence store is still empty.
+
+**The outside-closure set is unchanged.**
+- kraken's list at 21:33Z, `/coord/handoff/PR-657/bc6-apps-3.txt`, is byte-identical to amendments 1 and 2's lists
+  (sha256 `16f0a429…f8ad386`).
+- The recomputed closure (`closure-3.out`: 21 apps) and the outside set (`bc6-outside-closure-installed-3.txt`,
+  sha256 `420d35af…16036`) equal the pinned ones.
+- The next sha check is against kraken's list at 23:30Z, before Q1.
