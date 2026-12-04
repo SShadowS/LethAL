@@ -101,6 +101,8 @@ const FULL_APP_SHA256: Readonly<Record<string, string>> = {
   // PR-638: added with the families (the apps al-runner and BC ran on 2026-12-03)
   "isolated-storage": "acc55ac76fa6207ae646ecb473efb3f71b8727a5bc619f25a138b54ec06cc937",
   "array-len": "ade78db41e9bc734a9368e42e167a2fb77357b18556b3058f76f6597efba941a",
+  // PR-652: added with the family (the 67-cell app al-runner ran on 2026-12-04, after the Opus review)
+  "notices-write-tx": "93eda5f678227abd35cc00df068dd5ab9b95c32cf3c94d93aa1c69b670d2cf74",
 };
 
 describe("PR-363: emitApp's subset option", () => {
