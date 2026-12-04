@@ -2751,8 +2751,8 @@
   {
     "key": "NotRun: out-of-scope: the test ends while the error of a duplicate-key Insert into table CDO Setup is deferred: whether the test runner raises it at the end of the test is measured only for the default TransactionModel",
     "state": "open",
-    "issue": "#8289",
-    "note": "PR-668: re-pointed from #8267 (closed, not planned; its last comment points to #8289). PR-497: seen on e5176a9fd in DOTests' stores (1: (mutant 1)); family deferred-duplicate-insert (v3-refusal-cost.ts, PR-492/493)"
+    "issue": "#8267",
+    "note": "PR-668: #8267 is closed (not planned, 'answered'). No open issue covers this shape (a test that ends while the error is deferred, under a non-default TransactionModel): #8289, which its last comment names, covers leaving an asserterror body by exit, break or continue. A candidate for a new issue once re-swept. PR-497: seen on e5176a9fd in DOTests' stores (1: (mutant 1)); family deferred-duplicate-insert (v3-refusal-cost.ts, PR-492/493)"
   },
   {
     "key": "NotRun: out-of-scope: view condition <x>",
