@@ -65,3 +65,27 @@ As PR-652:
 - A red check on each new test.
 - `alc`: 0 errors.
 - The Opus review, then VERIFY, then CI.
+
+## Revision 2 (after the Opus review, before any run)
+The review found 2 BLOCKs and 5 NOTEs. The changes, all made before any run:
+
+- **BLOCK 1: the last error from another cell.**
+  - **The problem:** route A runs every cell in one session, and each cell ends in `Error('V:[...]')`. So a Log cell
+    could read the previous cell's error text.
+  - **The change:** every Log cell now calls `ClearLastError()` first. A test pins this.
+- **BLOCK 2: a handler that never ran.**
+  - **The problem:** in `OpensAt` and `SetRecordAfter` the handler wrote only the page's value. So a handler that never
+    ran and a page that opened empty both answered `V:[]`.
+  - **The change:** their handler now writes `'h|'` first. A test pins that every Page handler writes a fixed mark.
+  - **The join rule:** a Page cell answering a bare `V:[]` counts as "not measured" on that side, never as equal.
+- **NOTE 1: if route A refuses every page.**
+  - If route A refuses all 17 path cells with one and the same refusal, the Pg group is compared between al-runner and
+    route B. That one refusal is recorded once, for LethAL.
+  - Otherwise the runner-dependent rule above stands.
+- **NOTE 2: `AsXmlTextElement` and `AsXmlTextCData`.** These now answer `Format(TryAsText(N), 0, 9)`, so a call that
+  does not raise is an answer, not a failure worded in the server's language.
+- **NOTE 3: a control for the whitespace cell.** A new cell, `Xt.WhitespaceDefault`, reads the same XML with the default
+  read options. The family has **51 cells**: Log 17, Pg 18, Xt 16.
+- **NOTE 4: what a Log cell can show.** The test app has no telemetry connection string, so a Log cell can show only
+  whether a call shape raises. The tally says "does not raise", never "validated".
+- **NOTE 5:** the controls hold; no change.
