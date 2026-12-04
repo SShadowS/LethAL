@@ -30,7 +30,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 Priority is deliberately not a column: the `order` field sets the ordering inside each section, and
 that ordering is the priority.
 
-**102 of 1305 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
+**103 of 1306 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
 
 ---
 
@@ -1350,6 +1350,7 @@ that ordering is the priority.
 - **R1340** · R1129's two Windows watchdog tests flaked again after its fix: the one real parentTable OS read timed out at 60 s, and the serial spin file reached its own 25 s end (junit `spins` = pass) before the watchdog stopped it, so the Windows check reddens unrelated changes · [R1340.md](docs/roadmap/R1340.md) · done (2a8061035)
 - **R1341** · Upstream hygiene audit (PR-667, 2026-12-04): the #8028 rule over every al-runner issue we filed and every issue the refusal ledger cites, on current edge-c15a53a36: 0 open issues closable; 1 closed issue (#8152) still cited by current, followed up as #10315; ledger rows citing 7 closed duplicates re-pointed (PR-668); the rest wait on a re-sweep · [R1341.md](docs/roadmap/R1341.md) · open — PR-668 re-pointed the duplicates and filed #10315; left: a targeted re-sweep of 18 BC.History projects…
 - **R1342** · Re-sweep on current the refusal-ledger rows that cite closed al-runner issues or were re-pointed by PR-668/669 (18 BC.History projects plus PR-497's DOTests stores), to decide fixed or still open · [R1342.md](docs/roadmap/R1342.md) · open — HELD for a quiet day…
+- **R1343** · v3-refusal-cost's family-vs-ledger issue check covers only PR-499's families: a costing family can cite a different issue than its ledger rows and no test goes red · [R1343.md](docs/roadmap/R1343.md) · open
 
 ---
 
