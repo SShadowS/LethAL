@@ -129,7 +129,8 @@ count must equal the number of sites it claims. An unclaimed site, or a count th
 | packages/runner/src/orchestrator.ts | const companyWrites = isBcServer(caps.kind) | 1 | same-as-bcdev | the company-write scan runs for both BC kinds |
 | packages/runner/src/orchestrator.ts | isBcdevClient(caps.kind) && companyWrites.length > 0 | 1 | refuse:bcdev-client-refused-client-company-writes | S5: a client run leaves no method out, so company-write methods are refused unless --keep-company-tests (--tests-only still drops whole codeunits) |
 | packages/runner/src/orchestrator.ts | sessionKindSensitiveTests(testModel, tests, !isBcdev(caps.kind)) | 1 | new-arm | S5: a client run takes the TestPage and unreadable-source reasons too; only headless bcdev is handlers-only |
-| packages/runner/src/orchestrator.ts | backendSessionKind: backendSessionKind({ | 1 | new-arm | the event's session kind |
+| packages/runner/src/orchestrator.ts | const backendKind = backendSessionKind({ | 1 | new-arm | the run's session kind, read by the event and by PR-665's note |
+| packages/runner/src/orchestrator.ts | backendSessionKind: backendKind, | 1 | new-arm | the event's session kind |
 | packages/runner/src/orchestrator.ts | bcdev: isBcdev(caps.kind), | 1 | new-arm | headless flag |
 | packages/runner/src/orchestrator.ts | client: isBcdevClient(caps.kind), | 1 | new-arm | the client flag: backendSessionKind says "client" |
 | packages/runner/src/orchestrator.ts | testPageScan: ReadonlyMap<string, string> = isBcServer(caps.kind) | 1 | same-as-bcdev | the TestPage scan runs for both BC kinds |

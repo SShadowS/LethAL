@@ -9653,17 +9653,29 @@ async function runSessionBody(
   // are refused and labelled already.
   // PR-479: a client run takes the TestPage and unreadable-source reasons too (it can open a TestPage); only headless bcdev is H only.
   const sessionKindSensitive = sessionKindSensitiveTests(testModel, tests, !isBcdev(caps.kind));
+  const backendKind = backendSessionKind({
+    bcdev: isBcdev(caps.kind),
+    client: isBcdevClient(caps.kind),
+    noClient: cfg.backend.noClient === true,
+  });
+  // PR-665: the per-mutant note names this when a covering test failed at baseline (unsupportedCoverageNote).
+  const sessionKindMismatch =
+    cfg.ciSessionKind !== undefined && cfg.ciSessionKind !== backendKind
+      ? {
+          handlers: new Set(
+            sessionKindSensitive.filter((s) => s.reasons.includes("handlers")).map((s) => s.test),
+          ),
+          backend: backendKind,
+          ci: cfg.ciSessionKind,
+        }
+      : undefined;
   if (sessionKindSensitive.length > 0) {
     if (cfg.ciSessionKind === undefined)
       throw new SessionKindUnsetError(sessionKindSensitive, cfg.configPath);
     emit({
       type: "tests-session-kind-sensitive",
       tests: sessionKindSensitive,
-      backendSessionKind: backendSessionKind({
-        bcdev: isBcdev(caps.kind),
-        client: isBcdevClient(caps.kind),
-        noClient: cfg.backend.noClient === true,
-      }),
+      backendSessionKind: backendKind,
       ciSessionKind: cfg.ciSessionKind,
     });
   }
@@ -12741,6 +12753,9 @@ async function runSessionBody(
               testPageThisBatch,
               v3RefusedThisBatch,
               httpTextThisBatch,
+              // PR-665: only here. The no-coverage call above runs only when every covering test is v3-refused,
+              // so R609's cause always wins there.
+              sessionKindMismatch,
             ),
           );
         }
@@ -14373,6 +14388,13 @@ export function unsupportedCoverageNote(
   v3RefusedThisBatch: ReadonlySet<string> = new Set(),
   /** R713: tests that failed at baseline with the web-service HTTP text (qualified name to diagnosis). */
   httpTextThisBatch: ReadonlyMap<string, string> = new Map(),
+  /** PR-665 (R1168): set only when the backend's session kind differs from `ciSessionKind`; `handlers` are the
+   *  qualified names of the tests the session-kind label gives the `handlers` reason. */
+  sessionKindMismatch?: {
+    readonly handlers: ReadonlySet<string>;
+    readonly backend: SessionKind;
+    readonly ci: SessionKind;
+  },
 ): string {
   // "Covered by refused tests AND others" and "covered ONLY by refused tests" are different facts;
   // saying "only" in both cases contradicts the list that follows it. Shared by both named causes.
@@ -14458,6 +14480,21 @@ export function unsupportedCoverageNote(
       v3,
       "the test reaches this code (or its object, for a trigger mutant) before v3 refused it; v3 refused it, so the mutant is not measured here, and this is not evidence of a gap in your suite",
       "al-runner v3 refused at baseline",
+    );
+  }
+
+  // PR-665 (R1168): tests bound to UI handlers, run in a session kind other than the CI's. They may pass in the CI.
+  const kindTests =
+    sessionKindMismatch === undefined
+      ? []
+      : qualified.filter((n) => sessionKindMismatch.handlers.has(n));
+  if (sessionKindMismatch !== undefined && kindTests.length > 0) {
+    return describe(
+      "session kind differs from your CI",
+      kindTests,
+      `this backend runs tests in a ${sessionKindMismatch.backend} session and your CI runs a ${sessionKindMismatch.ci} session (ciSessionKind); a test that binds UI handlers can change outcome with the session kind, so these tests may pass in your CI: the mutant is not measured here, and this is not evidence of a gap in your suite`,
+      // keeps "did not pass at baseline": scripts/bc-v3-join.ts classifies baseline errors by that phrase
+      "that bind UI handlers and did not pass at baseline",
     );
   }
 
