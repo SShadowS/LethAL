@@ -30,7 +30,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 Priority is deliberately not a column: the `order` field sets the ordering inside each section, and
 that ordering is the priority.
 
-**100 of 1302 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
+**101 of 1303 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
 
 ---
 
@@ -1347,6 +1347,7 @@ that ordering is the priority.
 - **R1337** · census-builtin-use: an unqualified call falls back to a Record method outside a table or page, and an extension's call to its base object's procedure is keyed as a built-in · [R1337.md](docs/roadmap/R1337.md) · done (d777f8bd0)
 - **R1338** · NavApp module info, permissions and the session as a generated BC differential (family module-env, PR-655): on bc2 the two BC routes agree on every Mod cell; two al-runner differences, filed as #10271 and a comment on #10062 · [R1338.md](docs/roadmap/R1338.md) · done (c0925c525)
 - **R1339** · al-runner's unmeasured assumptions (#9625) and #10062's Dependencies shapes as a generated BC differential (family assumptions-9625, PR-660): four differences on bc2, one filed as #10291 · [R1339.md](docs/roadmap/R1339.md) · done (247d633cb)
+- **R1340** · R1129's two Windows watchdog tests flaked again after its fix: the one real parentTable OS read timed out at 60 s, and the serial spin file reached its own 25 s end (junit `spins` = pass) before the watchdog stopped it, so the Windows check reddens unrelated changes · [R1340.md](docs/roadmap/R1340.md) · open
 
 ---
 
