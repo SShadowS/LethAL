@@ -30,7 +30,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 Priority is deliberately not a column: the `order` field sets the ordering inside each section, and
 that ordering is the priority.
 
-**99 of 1298 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
+**100 of 1299 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
 
 ---
 
@@ -433,6 +433,7 @@ that ordering is the priority.
 - **R1285** · A v3 survivor can rest on a non-covering test refused part-way under mutant-changed state: T0 (covering) changes state under the mutant, X (green at baseline, covers nothing) reads it and is refused part-way, and T passes on v3 on X's leftovers; no note marks it · [R1285.md](docs/roadmap/R1285.md) · done (b33bfd7f2) — PR-570: the refused-reader survivor note is built…
 - **R1290** · BC's Code Coverage does not record a loop statement's own first line, so cold baseline lines miss the reach line of loop mutants that warm runs reach: PR-577's P1 failed on it (194 of 17,417 pairs, 11 DO mutants that E0 would skip, 7 of them kills), and the bcdev prune needs a measured, per-statement-kind evidence line · [R1290.md](docs/roadmap/R1290.md) · open — measured 2026-12-01 (PR-578 P1, bc4, live); probed per kind (PR-578, PR-587, bc2): only a `repeat`…
 - **R1335** · pr479-client-run.test.ts: the stalled-driver restore test failed once in a full VERIFY under load (a wall-clock readback budget of 0.6 s) and passes alone · [R1335.md](docs/roadmap/R1335.md) · done (822440fbb)
+- **R1336** · LethAL's own suspend check cannot see sub-second task freezes from failed suspend attempts; only /coord/host/sleep.jsonl can · [R1336.md](docs/roadmap/R1336.md) · open — measured 2026-12-04 (PR-653's void v3 gate)
 
 ## Product gaps a real project hits
 

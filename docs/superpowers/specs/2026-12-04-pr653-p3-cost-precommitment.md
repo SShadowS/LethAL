@@ -1,0 +1,188 @@
+# PR-653 P3-cost: pre-commitment (shadow, reuse on, two runs per area)
+
+Status: revision 2, written before any run. The delta review's findings are taken too: the lent-key count K, the
+store copy, the audit count, the audit records, the join, the lineage check and the tie order.
+- Revision 1 was reviewed by the spec-adversary on 2026-12-04, and every finding is taken.
+- The orchestrator ruled on 2026-12-04: the Queue subset plus E-Documents; criterion 6 per area; Email report-only,
+  later; B1's fix exactly as proposed; a tier restart within 2 h before each run 1.
+
+LethAL: lethal/pr-653 at ca6b0e082. The merged build is named before the first run. Spec:
+`2026-12-04-r1289-bcdev-replay-reuse.md` r2 + amendment 1. P1/P2 rules carry over except where named:
+`2026-12-02-pr605-p1-warm-precommitment.md`, `2026-12-03-pr646-p2-warm-precommitment.md`.
+
+## 1. What and where
+
+**The goal.** Measure the net saving the acting half would get: skipped test time against replay plus audit time. It
+is measured with replay reuse, before any rule that skips tests. Nothing is skipped here: every run is in shadow mode.
+
+**Two areas, two runs each, run in this order: Q1, Q2, D1, D2.**
+
+| leg | area | scope | covered mutants | prior run |
+|---|---|---|---|---|
+| Q1, Q2 | Queue subset | `--only src/Features/Queue/CDOQueueManagement.Codeunit.al --lines src/Features/Queue/CDOQueueManagement.Codeunit.al:1-300` | 170 in PR-427 queue3 (92 killed, 78 survived); a different build, so ids differ | none with the prune |
+| D1, D2 | E-Documents | A2's scope exactly: `--only` and `--lines` for `src/Features/EDocuments/CDOElectronicDocumentMgt.Codeunit.al:1-269` and `src/Features/EDocuments/CDOeDocumentsDispatcher.Codeunit.al:1-105` | 173 (A2) | PR-646 A2 (bc6, fresh tier) |
+
+- **Shared by every leg:**
+  - **Config:** `/coord/handoff/PR-605/bc6/lethal.config.bc6-do.json`, passed by path and never read by this lane.
+  - **Apps:** `--project /coord/handoff/PR-427/do-app --tests /coord/handoff/PR-427/do-test --backend bcdev`.
+  - **Environment:** `LETHAL_BC_REACH_PRUNE=shadow LETHAL_BC_REACH_PRUNE_DOUBLE_REPLAY=1 LETHAL_BC_REACH_PRUNE_REUSE=1`.
+  - **Flags:** `--request-ceiling-ms 420000 --selector-id 6175468 --control-id 6175467 --table-id 6175466`, plus
+    `--no-kill-ledger --allow-large-run --stop-hung-sessions`.
+  - **Exclusion:** `--exclude-test "CDO Duplicate EDoc Send Tests.Send_WhenUnderlyingJobQueueEntryIsOnHold_StillSendsImmediately"`.
+  - Each leg writes its own results store, `--db <leg dir>/store.sqlite`.
+- **Queue's tests and warm-up:** the `--tests-only` set of PR-427 queue4:
+  - `src/Features/Queue/**`;
+  - `src/Features/EDocuments/CDODuplicateEDocSendGuardTests.Codeunit.al`;
+  - `src/Features/Email/Sending/CDOCombineToOnePDFTests.Codeunit.al`;
+  - `src/Features/Email/Sending/CDOEmailSendTests.Codeunit.al`;
+  - `src/Features/Logging/CDOLogCleanupTests.Codeunit.al`.
+  - **No warm-up**, as in PR-427.
+- **E-Documents' tests and warm-up:**
+  - `--tests-only "src/Features/EDocuments/**"`;
+  - `--bcdev-warm-up "CDO Duplicate EDoc Send Tests.Send_WhenDeliverableEDocQueueEntryExists_SkipsImmediateSend"`, as in A2.
+- **Seeding and lending.** Run 1 of an area seeds the evidence store, and every key is a miss. Run 2 lends from it.
+  - Run 2 starts only after run 1 has ended and passed the seed check (criterion 5a).
+  - Q's entries are already in the store when D1 starts. They cannot match D's sequences, because `batch_hash` differs.
+
+**Server and tier.** bc6, under a lease, with the doctor run before and after each leg.
+- **Before each leg, kraken restarts the tier within 2 h** (R1320: bc6 doubles within 3–4 h). The restart time is
+  recorded.
+- **Before each run 1 the restart is required** (orchestrator), so seeding happens on a fresh tier. The generation
+  and database id are recorded after it; a restart does not change them (amendment 1).
+- The restart before each run 2 keeps both runs at the same tier age. That keeps their ratios comparable.
+- The owner's load rule and the calm windows apply.
+
+**VOID, as in P1/P2:**
+- **Timing VOIDs:** an overlap with any entry in `/coord/host/sleep.jsonl`, including the 0–1 s freeze entries (the
+  orchestrator's ruling of 2026-12-04, R1336); an HTTP 408; or in-flight-unknown with "operation timed out".
+- **Seeding VOIDs (B1):** a run 1 is void for seeding, and is re-run before its run 2, if either:
+  - its tier-slowdown monitor summary says triggered, or
+  - the run ends quarantined (exit 3 / `safety.isUnsafe`).
+- A VOID leg is re-run. A VOID run 1's evidence rows are deleted from the evidence store before the re-run, by the
+  orchestrator or kraken, since the config owner holds the store path.
+
+**Preconditions, all before Q1:**
+1. **The evidence store field.** The config gains `bcdev.replayEvidenceStore` =
+   `/coord/handoff/PR-653/evidence/bc6-do.sqlite`. My lane never reads or edits that config, so someone allowed to adds
+   it: the orchestrator or kraken. LethAL refuses the knob by name without it.
+2. **Co-installed apps (amendment 1, the stated risk).** The owner, through kraken, names any apps installed on bc6
+   outside the DO dependency closure. They must not change between run 1 and run 2 of an area.
+3. **The build.** It is merged and gated: full v3 gate on the final head, with no suspend overlap.
+4. **The evidence store** is empty or absent before Q1.
+
+## 2. Criteria (every leg must pass all that apply; criteria 1–3 read only `pairs[].state`)
+
+1. **0 false drops.**
+2. **At least 80% of pairs decided,** per leg.
+3. **0 kills by a dropped test.**
+4. **0 disagreeing keys in the double replay.**
+   - This covers the keys that leg replayed live: every key in run 1, and only missed keys in run 2.
+   - A lent key has no double replay of its own in run 2. Its agreement is run 1's, which this criterion checked there.
+5. **Reuse happened, and is safe.**
+   - **a. The seed check (run 1, B1).** After run 1, the evidence store holds N rows with that run's `batch_hash`, read
+     from `bc_replay_evidence`. N equals the number of run 1's keys whose double replay agreed, and N > 0. Neither run
+     prints `replay-reuse-off`.
+   - **b. Lending (run 2).**
+     - K is the number of distinct keys with at least one row carrying `replay.reuse.lendingRun`, which only a lent row
+       carries. A row's reuse `state` alone is not used, because every row of an audited key says `audit-ok` even when
+       that key was refused and replayed live (delta review S1).
+     - **K = N.** The build does not record why a lend is refused (`hitUsable`'s reason is dropped), so no refusal can
+       be explained away. Any K < N fails 5b and goes to the orchestrator with the unlent keys. That includes refusals
+       from the stored-layout check or from od growing through merges (R-c).
+     - `ceil(N / 4)` keys reach an audit. Each ends `audit-ok` or `audit-none`. An `audit-none` (spec §2.4 step 5) is
+       reported and allowed, and a later key is audited in its place.
+     - 0 `audit-mismatch`. A mismatch stops the series and goes to the orchestrator with the key, the test and both
+       answers.
+     - The `reuse-audit` records equal the audited keys in number, and no `replay-reuse-audit-unrecorded` warning
+       appears. Otherwise the scorer's `auditMs` would understate the cost.
+   - **The store copy (delta review S2).** Run 2 changes the evidence store: it bumps lends, marks audits and, on a
+     mismatch, stales the lineage.
+     - When run 1 passes 5a, the evidence store file is copied to `<area>-after-run1.sqlite`, by whoever holds the
+       store path.
+     - Before any re-run of run 2, that copy is restored. Then each attempt starts from the same state.
+   - **c. Lineage.** When K = N, run 2 writes no evidence rows, so there is no second set of rows to compare.
+     - The check is carried by the hit itself: a hit's `seq_key` hashes every key part, including `server_generation`,
+       `database_id` and `installed_apps`.
+     - The result names run 1's stored values, and the generation and database id the doctor reads before run 2.
+     - It never reports "agree" from two empty sides.
+   - **d. Nothing moved.** Run 2's verdict and `killingTest` equal run 1's for every mutant, joined on the full site
+     key (file, startLine, operator, start/end index).
+     - What this does not show: in shadow mode a verdict never reads the evidence. Mostly, this checks that the lent
+       layout is run 1's.
+     - Criterion 1 is the independent check on lent evidence. It compares a lent "not reached" with run 2's own
+       `reachedActive`.
+6. **The net, per area. It decides whether the acting spec goes ahead on that area.** Run 2's `net` block must show
+   both:
+   - `netMs > 0`;
+   - reuse doing the work: run 2's `replayMs + auditMs` is at most half of run 1's `replayMs`.
+
+If a leg fails criteria 1–5, the series stops. Q2 failing criterion 6 does not stop the series: D1 and D2 still run,
+and the result says acting does not pay on Queue even with reuse.
+
+## 3. Predictions (reported; only §2 gates)
+
+**The unaudited window (spec §2.5, §7).**
+- Run 2 audits the oldest `ceil(N/4)` keys. Entries are stamped at run 1's batch end, in first-use order, so those are
+  the first keys run 1 used. Ties within one millisecond go to `sha256(runId||seqKey)`.
+- Every other key is lent unaudited in run 2. The result lists them, with the rows that rest on each.
+
+**Queue (no prior prune data):**
+- **Q-a:** about 7 keys. The 170 mutants had 7 distinct covering sets in queue3, of 5, 4, 46, 21, 6, 8 and 5 tests.
+- **Q-b:** od is empty or very small (PR-427's Queue notes name at most 2 tests, once each).
+- **Q-c:** N = 7. Run 2 hits 7 of 7 keys and audits 2.
+- **Q-d:** criterion 6 is not predicted with confidence.
+  - The skipped share, at PR-575's offline 12–14%, is about 600–750 s of roughly 5,200 s of test time (queue run 4:
+    5,189 s over 170).
+  - Run 1's replay cost is unknown. Whether net > 0 is what Q2 measures.
+- **Q-e:** each run takes about 1.5 h, plus run 1's replays.
+
+**E-Documents (A2's figures; the spec's §3, with the audit set made exact by S3):**
+- **D-a:** run 1 repeats A2:
+  - 9 keys, about 3,916 s of replay, and about 1,168 s skipped, a ratio of about 0.30;
+  - netMs < 0 in run 1, which is expected and not a criterion;
+  - N = 9, unless a key's replays disagree (A2: 0 disagreed).
+- **D-b:** run 2 hits 9 of 9 keys and audits 3. Those are A2's first three in first-use order: 584, 278 and 538 s
+  double, or **about 700 s** at the half-double estimate.
+  - The spec's bound of 321–982 s stands if a millisecond tie reorders them.
+    - The flush stamps the 9 entries back to back, so ties are likely.
+    - The tie-break hash uses run 2's run id, which is 1 in a fresh `--db`.
+    - So the exact audit set is computed from the store after D1, and added to the result before D2 starts.
+  - The unaudited keys: six, covering 95 of 167 rows (6 + 14 + 11 + 8 + 46 + 10).
+  - The audited keys cover 72 rows (42 + 2 + 28).
+- **D-c:** run 2's net is about +468 s, a ratio of about 1.67x.
+  - Within the spec's §3 range: +186 to +847 s, 1.19x to 3.64x.
+  - Criterion 6's second part: 700 s ≤ half of 3,916 s = 1,958 s.
+- **D-d:** each run takes about 5.5 h (A2: 111 s per covered mutant on a fresh tier).
+
+**Both areas:**
+- **R-a:** a lent row's layout equals run 1's layout for the same sequence.
+  - Run 1's rows carry a replay key that includes the random artifact id, so they are not joined by `seq_key`.
+  - The join goes from the store's `tests` column to each row's ordered list of covering tests. It is never by run
+    id: every leg's own store numbers its run 1.
+- **R-b:** od in run 2 equals run 1's, through the merge.
+- **R-c (suspected by the review; reported, not gated):** a merge that adds a test to od can make another lent key's
+  stored od lack it. That key then fails the od-superset check and is replayed live mid-run. It would show as K < N,
+  which fails 5b. The result then says whether od grew in run 2.
+- **R-d:** each audit's time is read once per key, from its `reuse-audit` record.
+
+## 4. Cost
+
+- **bc6 time:** about 1.5 + 1.5 + 5.5 + 5.5 h, roughly 14 h.
+- **Restarts and leases:** 4 tier restarts and 4 leases.
+- **Offline:** scoring and one result file.
+- **Email:** report-only and later (orchestrator). Its ratio without reuse is already about 17.6x, so it cannot show
+  what reuse adds.
+
+## 5. Reporting
+
+Per leg, the result reports:
+- the P1 criteria and criteria 4–6 as above;
+- the `net` block (skipped, replay, audit, net) and the reuse-state counts;
+- the seed count N, read from the store;
+- the audited keys, and the unaudited keys with their rows;
+- od, re-plans and deviations;
+- the per-test slope against the restart (R1320);
+- the tier-slowdown monitor summary line;
+- the VOID checks.
+
+It also has one table per area that compares run 1 with run 2 row by row.
