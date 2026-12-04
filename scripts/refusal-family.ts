@@ -21894,6 +21894,436 @@ export const MODULE_ENV: Family = {
   bcMeasured: { ...BC2_LINUX, task: "PR-655" },
 };
 
+// --- PR-660: the al-runner assumptions upstream #9625 lists as waiting for a probe (invented, `AS`), ordered by DO's
+// reach: translation files (Xl), TableFilter storage (Tf), a pageextension's separator anchor and enum control
+// expressions (Px, pages: route B only), a pageextension event's subscription row (Ev). StartSession is not here (spec
+// r2, review BLOCK 1): both BC routes run tests under a runner with Codeunit isolation, which refuses it, so a cell could
+// only record a pair of refusals. ---
+/** Every non-Xl cell starts in English: GlobalLanguage is session state, and route A runs every cell in one session. */
+const asc = (type: string, method: string, vars: string[], setup: string[], answer: string): Cell =>
+  dfc(type, method, "", vars, type === "Xl" ? setup : ["GlobalLanguage(1033);", ...setup], answer);
+const AS_CU = ["AS Labels", "AS Mark", "AS Subscriber"] as const;
+/** The support codeunits sit after the last cell (`extraIds`), as captions-languages' do. */
+const asCuId = (name: (typeof AS_CU)[number]): number =>
+  51000 + 1 + AS_CELL_COUNT + AS_CU.indexOf(name);
+/** Labels: [procedure name, English source]. Each target differs from its source, so a returned target is visible. */
+const AS_LABELS = [
+  ["Both", "Both Src"],
+  ["AtOnly", "AtOnly Src"],
+  ["DeOnly", "DeOnly Src"],
+  ["NlOnly", "NlOnly Src"],
+  ["StTranslated", "St translated Src"],
+  ["StNeedsTranslation", "St needs-translation Src"],
+  ["StNeedsReview", "St needs-review-translation Src"],
+  ["StFinal", "St final Src"],
+  ["StSignedOff", "St signed-off Src"],
+  ["StNew", "St new Src"],
+  ["StNeedsAdaptation", "St needs-adaptation Src"],
+  ["StNone", "St no state Src"],
+  ["StEmpty", "St empty target Src"],
+  ["StEmptyTranslated", "St empty translated Src"],
+] as const;
+type AsLabel = (typeof AS_LABELS)[number][0];
+const xl = (method: string, lang: number, label: AsLabel): Cell =>
+  asc("Xl", method, ['L: Codeunit "AS Labels";'], [`GlobalLanguage(${lang});`], `L.${label}()`);
+/** A TableFilter condition, evaluated into the holder: Evaluate's return, then what Format gives back. */
+const asTf = (method: string, condition: string): Cell =>
+  asc(
+    "Tf",
+    method,
+    ['H: Record "AS Holder";'],
+    [],
+    `${n9(`Evaluate(H.Flt, ${al(`AS Row: ${condition}`)})`)} + '|' + Format(H.Flt)`,
+  );
+/** Page cells: the list page with its extension, opened for edit (in view mode Editable() is false whatever it says). */
+const px = (method: string, setup: string[], answer: string): Cell =>
+  asc(
+    "Px",
+    method,
+    ['TP: TestPage "AS List";', 'M: Codeunit "AS Mark";'],
+    ["M.Reset();", "TP.OpenEdit();", ...setup],
+    answer,
+  );
+const AS_CELLS: Cell[] = [
+  // --- Xl: which translation file answers (xliff-exact-culture-over-sibling) ---
+  xl("BothUnderNlBE", 2067, "Both"),
+  xl("BothUnderNlNL", 1043, "Both"),
+  xl("AtOnlyUnderDeDE", 1031, "AtOnly"),
+  xl("AtOnlyUnderDeAT", 3079, "AtOnly"),
+  xl("DeOnlyUnderDeAT", 3079, "DeOnly"),
+  // de-CH has no file of its own
+  xl("DeOnlyUnderDeCH", 2055, "DeOnly"),
+  xl("NlOnlyUnderNlBE", 2067, "NlOnly"),
+  xl("BothUnderEnglish", 1033, "Both"),
+  // --- Xl: a target's state (xliff-unit-state), all in the nl-NL file ---
+  xl("StateTranslated", 1043, "StTranslated"),
+  xl("StateNeedsTranslation", 1043, "StNeedsTranslation"),
+  xl("StateNeedsReview", 1043, "StNeedsReview"),
+  xl("StateFinal", 1043, "StFinal"),
+  xl("StateSignedOff", 1043, "StSignedOff"),
+  xl("StateNew", 1043, "StNew"),
+  xl("StateNeedsAdaptation", 1043, "StNeedsAdaptation"),
+  xl("StateNone", 1043, "StNone"),
+  xl("StateEmptyTarget", 1043, "StEmpty"),
+  // an empty target with state translated: separates "empty" from "needs-translation" (review NOTE 4)
+  xl("StateEmptyTranslated", 1043, "StEmptyTranslated"),
+  // --- Tf: what a TableFilter field stores (the four tablefilter-* assumptions) ---
+  asTf("BlankEnumWithBlank", "Choice=''"),
+  asTf("BlankEnumNoBlank", "Kind=''"),
+  asTf("BlankOption", "Status=''"),
+  asTf("BlankCode", "Code=''"),
+  asTf("NotBlankCode", "Code=<>''"),
+  asTf("BlankText", "Text Field=''"),
+  asTf("DecAtLeast", "Dec Field=>=40"),
+  asTf("DecAtLeastFraction", "Dec Field=>=40.5"),
+  asTf("DecRange", "Dec Field=40..50"),
+  asTf("DecNotZero", "Dec Field=<>0"),
+  asTf("DecQuoted", "Dec Field='40'"),
+  asTf("TextQuotedComma", 'Text Field="A,B"'),
+  asTf("TextQuoted", 'Text Field="A"'),
+  asTf("CaptionClassByName", "Price Field=>=40"),
+  asTf("CaptionClassByCaption", "Nominal Price=>=40"),
+  asTf("CaptionClassByResolved", "Displayed Price=>=40"),
+  asTf("CaptionClassTextArea", "Area Field=>=1"),
+  // an unresolved numeric area (the probe asks for one)
+  asTf("CaptionClassNumericUnresolved", "Num Area Field=>=1"),
+  asc(
+    "Tf",
+    "CaptionClassFieldTable",
+    ["F: Record Field;"],
+    ['F.Get(Database::"AS Row", 7);'],
+    "F.FieldName + '|' + F.\"Field Caption\"",
+  ),
+  // how each side resolves the areas, so a Tf difference above can be traced to the resolution (review NOTE 5)
+  asc(
+    "Tf",
+    "CaptionClassFieldCaptions",
+    ['R: Record "AS Row";'],
+    [],
+    'R.FieldCaption("Price Field") + \'|\' + R.FieldCaption("Area Field") + \'|\' + R.FieldCaption("Num Area Field")',
+  ),
+  // --- Px: pages, route B only ---
+  px("ActionAfterSeparator", ["TP.XAfter.Invoke();"], "M.Get()"),
+  px("ActionBeforeGroupSeparator", ["TP.XBefore.Invoke();"], "M.Get()"),
+  px("ExtFieldVisible", [], n9("TP.ExtField.Visible()")),
+  px("ExtFieldEditable", [], n9("TP.ExtField.Editable()")),
+  px("ExtActionEnabled", [], n9("TP.XEnum.Enabled()")),
+  // the control: `<>` reads true at open
+  px("ExtFieldNotBetaVisible", [], n9("TP.ExtField2.Visible()")),
+  px("ExtFieldVisibleAfterSet", ["TP.SetBeta.Invoke();"], n9("TP.ExtField.Visible()")),
+  px("ExtFieldEditableAfterSet", ["TP.SetBeta.Invoke();"], n9("TP.ExtField.Editable()")),
+  px("ExtActionEnabledAfterSet", ["TP.SetBeta.Invoke();"], n9("TP.XEnum.Enabled()")),
+  // Invoke of a disabled action (r1: al-runner ran nothing and raised nothing)
+  px("DisabledActionInvoke", ["TP.XEnum.Invoke();"], "M.Get()"),
+  // --- Ev: the subscription row of a pageextension's own event ---
+  asc(
+    "Ev",
+    "PageExtEventRow",
+    ['S: Record "Event Subscription";'],
+    [`S.SetRange("Subscriber Codeunit ID", Codeunit::"AS Subscriber");`, "S.FindFirst();"],
+    `${n9("S.Active")} + '|' + S."Error Information" + '|' + Format(S.Count())`,
+  ),
+];
+const AS_CELL_COUNT = AS_CELLS.length;
+/** PR-660: the page cells, compared by route B only (route A's session refuses pages). */
+export const AS_ROUTE_B_ONLY: readonly string[] = AS_CELLS.filter((c) => c.type === "Px").map(
+  (c) => `${c.type}.${c.method}`,
+);
+/** Translation units: [label, file culture, target, state ('' for none)]. Filled from alc's `.g.xlf` ids (AS_XLF_IDS). */
+const AS_UNITS: readonly (readonly [AsLabel, string, string, string])[] = [
+  ["Both", "nl-NL", "Both NL", "translated"],
+  ["Both", "nl-BE", "Both BE", "translated"],
+  ["AtOnly", "de-AT", "AtOnly AT", "translated"],
+  ["DeOnly", "de-DE", "DeOnly DE", "translated"],
+  ["NlOnly", "nl-NL", "NlOnly NL", "translated"],
+  ["StTranslated", "nl-NL", "St translated NL", "translated"],
+  ["StNeedsTranslation", "nl-NL", "St needs-translation NL", "needs-translation"],
+  ["StNeedsReview", "nl-NL", "St needs-review-translation NL", "needs-review-translation"],
+  ["StFinal", "nl-NL", "St final NL", "final"],
+  ["StSignedOff", "nl-NL", "St signed-off NL", "signed-off"],
+  ["StNew", "nl-NL", "St new NL", "new"],
+  ["StNeedsAdaptation", "nl-NL", "St needs-adaptation NL", "needs-adaptation"],
+  ["StNone", "nl-NL", "St no state NL", ""],
+  ["StEmpty", "nl-NL", "", "needs-translation"],
+  ["StEmptyTranslated", "nl-NL", "", "translated"],
+];
+/**
+ * alc's trans-unit id per label (`Codeunit <hash> - NamedType <hash>`), read from the generated `.g.xlf`. The hashes are of
+ * the codeunit's and the label's names (not the app's), so both builds share them. Renaming `AS Labels` or a label
+ * changes its id: read the `.g.xlf` again, or every Xl cell silently reads its source.
+ */
+const AS_XLF_IDS: Readonly<Record<AsLabel, string>> = {
+  Both: "Codeunit 1265011609 - NamedType 3665281847",
+  AtOnly: "Codeunit 1265011609 - NamedType 906899799",
+  DeOnly: "Codeunit 1265011609 - NamedType 352008851",
+  NlOnly: "Codeunit 1265011609 - NamedType 1257762942",
+  StTranslated: "Codeunit 1265011609 - NamedType 2278512483",
+  StNeedsTranslation: "Codeunit 1265011609 - NamedType 1493976523",
+  StNeedsReview: "Codeunit 1265011609 - NamedType 3779919148",
+  StFinal: "Codeunit 1265011609 - NamedType 2967891849",
+  StSignedOff: "Codeunit 1265011609 - NamedType 102240682",
+  StNew: "Codeunit 1265011609 - NamedType 1575456289",
+  StNeedsAdaptation: "Codeunit 1265011609 - NamedType 3843314513",
+  StNone: "Codeunit 1265011609 - NamedType 3651257771",
+  StEmpty: "Codeunit 1265011609 - NamedType 1223740002",
+  StEmptyTranslated: "Codeunit 1265011609 - NamedType 828084224",
+};
+const asXlf = (culture: string): string => `<?xml version="1.0" encoding="utf-8"?>
+<xliff version="1.2" xmlns="urn:oasis:names:tc:xliff:document:1.2">
+  <file datatype="xml" source-language="en-US" target-language="${culture}" original="AS">
+    <body>
+      <group id="body">
+${AS_UNITS.filter(([, c]) => c === culture)
+  .map(([label, , target, state]) => {
+    const source = AS_LABELS.find(([n]) => n === label)?.[1] ?? label;
+    const st = state === "" ? "" : ` state="${state}"`;
+    return `        <trans-unit id="${AS_XLF_IDS[label]}" size-unit="char" translate="yes" xml:space="preserve">
+          <source>${source}</source>
+          <target${st}>${target}</target>
+        </trans-unit>`;
+  })
+  .join("\n")}
+      </group>
+    </body>
+  </file>
+</xliff>
+`;
+export const ASSUMPTIONS_9625: Family = {
+  name: "assumptions-9625",
+  issue: "9625",
+  known: [],
+  testPermissions: "Disabled",
+  extraIds: AS_CU.length,
+  dependencies: [
+    {
+      id: "63ca2fa4-4f03-4f2b-a480-172fef340d3f",
+      name: "System Application",
+      publisher: "Microsoft",
+      version: "28.0.0.0",
+    },
+  ],
+  translations: Object.fromEntries(
+    ["nl-NL", "nl-BE", "de-DE", "de-AT"].map((c) => [`Translations/AS.${c}.xlf`, asXlf(c)]),
+  ),
+  support: `enum 51000 "AS Choice"
+{
+    Extensible = false;
+    value(0; " ") { }
+    value(1; Marked) { }
+}
+
+enum 51001 "AS Kind"
+{
+    Extensible = false;
+    value(0; First) { }
+    value(1; Second) { }
+}
+
+enum 51002 "AS Mode"
+{
+    Extensible = false;
+    value(0; Alpha) { }
+    value(1; Beta) { }
+}
+
+table 51000 "AS Row"
+{
+    fields
+    {
+        field(1; Code; Code[10]) { }
+        field(2; "Text Field"; Text[30]) { }
+        field(3; Choice; Enum "AS Choice") { }
+        field(4; Kind; Enum "AS Kind") { }
+        field(5; Status; Option) { OptionMembers = " ",Open,Closed; }
+        field(6; "Dec Field"; Decimal) { }
+        field(7; "Price Field"; Decimal) { Caption = 'Nominal Price'; CaptionClass = '3,Displayed Price'; }
+        field(8; "Area Field"; Decimal) { Caption = 'Area Cap'; CaptionClass = 'XYZ,Shown'; }
+        field(9; Mode; Enum "AS Mode") { }
+        field(10; "Num Area Field"; Decimal) { Caption = 'Num Cap'; CaptionClass = '99,Shown'; }
+    }
+    keys
+    {
+        key(PK; Code) { Clustered = true; }
+    }
+}
+
+table 51001 "AS Holder"
+{
+    fields
+    {
+        field(1; Id; Integer) { }
+        field(2; Flt; TableFilter) { }
+    }
+    keys
+    {
+        key(PK; Id) { Clustered = true; }
+    }
+}
+
+page 51000 "AS List"
+{
+    PageType = List;
+    SourceTable = "AS Row";
+    ApplicationArea = All;
+    UsageCategory = None;
+    layout
+    {
+        area(Content)
+        {
+            repeater(Rows)
+            {
+                field(Code; Rec.Code) { ApplicationArea = All; }
+            }
+        }
+    }
+    actions
+    {
+        area(Processing)
+        {
+            action(A1) { ApplicationArea = All; trigger OnAction() begin end; }
+            separator(Sep1) { }
+            action(A2) { ApplicationArea = All; trigger OnAction() begin end; }
+            group(G1)
+            {
+                action(G1A) { ApplicationArea = All; trigger OnAction() begin end; }
+                separator(GSep) { }
+                action(G1B) { ApplicationArea = All; trigger OnAction() begin end; }
+            }
+        }
+    }
+}
+
+pageextension 51000 "AS List Ext" extends "AS List"
+{
+    layout
+    {
+        addlast(Rows)
+        {
+            field(ExtField; Rec."Text Field")
+            {
+                ApplicationArea = All;
+                Visible = ExtDir = ExtE.Mode::Beta;
+                Editable = ExtDir = ExtE.Mode::Beta;
+            }
+            field(ExtField2; Rec."Dec Field")
+            {
+                ApplicationArea = All;
+                Visible = ExtDir <> ExtE.Mode::Beta;
+            }
+        }
+    }
+    actions
+    {
+        addafter(Sep1)
+        {
+            action(XAfter)
+            {
+                ApplicationArea = All;
+                trigger OnAction()
+                var
+                    M: Codeunit "AS Mark";
+                begin
+                    M.SetMark('after');
+                end;
+            }
+        }
+        addbefore(GSep)
+        {
+            action(XBefore)
+            {
+                ApplicationArea = All;
+                trigger OnAction()
+                var
+                    M: Codeunit "AS Mark";
+                begin
+                    M.SetMark('before');
+                end;
+            }
+        }
+        addlast(Processing)
+        {
+            // the enum control expression on an action, apart from the separator anchors (an action it disables never runs)
+            action(XEnum)
+            {
+                ApplicationArea = All;
+                Enabled = ExtDir = ExtE.Mode::Beta;
+                trigger OnAction()
+                var
+                    M: Codeunit "AS Mark";
+                begin
+                    M.SetMark('enum');
+                end;
+            }
+            action(SetBeta)
+            {
+                ApplicationArea = All;
+                trigger OnAction()
+                begin
+                    ExtDir := ExtDir::Beta;
+                    CurrPage.Update(false);
+                end;
+            }
+        }
+    }
+
+    var
+        ExtDir: Enum "AS Mode";
+        ExtE: Record "AS Row";
+
+    [IntegrationEvent(false, false)]
+    procedure OnAsExtEvent()
+    begin
+    end;
+}
+
+codeunit ${asCuId("AS Labels")} "AS Labels"
+{
+    var
+${AS_LABELS.map(([n, s]) => `        L${n}: Label '${s}';`).join("\n")}
+
+${AS_LABELS.map(([n]) => `    procedure ${n}(): Text\n    begin\n        exit(L${n});\n    end;\n`).join("\n")}
+}
+
+codeunit ${asCuId("AS Mark")} "AS Mark"
+{
+    SingleInstance = true;
+    var
+        Mark: Text;
+
+    procedure Reset()
+    begin
+        Mark := 'none';
+    end;
+
+    procedure SetMark(V: Text)
+    begin
+        Mark := V;
+    end;
+
+    procedure Get(): Text
+    begin
+        exit(Mark);
+    end;
+}
+
+codeunit ${asCuId("AS Subscriber")} "AS Subscriber"
+{
+    [EventSubscriber(ObjectType::Page, Page::"AS List", 'OnAsExtEvent', '', false, false)]
+    local procedure OnExt()
+    begin
+    end;
+}
+`,
+  handles: {},
+  cells: AS_CELLS,
+  // PR-660: on bc2, al-runner edge-c15a53a36. Route B: 37 of 49 equal, 4 different, 8 refused by al-runner (BC answers
+  // all 8). Route A equals route B on all 39 Xl, Tf and Ev cells and refuses the 10 Px cells (a TestPage), as
+  // pre-committed. Different: Xl.DeOnlyUnderDeAT and Xl.NlOnlyUnderNlBE (BC reads the unit from the language's other
+  // culture file; al-runner gives the source), Tf.BlankEnumWithBlank (BC stores `Choice=' '`), and
+  // Px.ExtFieldVisibleAfterSet (BC re-evaluates Visible after the action; al-runner keeps false)
+  bcMeasured: { ...BC2_LINUX, task: "PR-660" },
+};
+
 export const FAMILIES: Readonly<Record<string, Family>> = {
   [UNTOUCHED_HANDLE.name]: UNTOUCHED_HANDLE,
   [DOTNET_NO_OBJECT.name]: DOTNET_NO_OBJECT,
@@ -22001,6 +22431,7 @@ export const FAMILIES: Readonly<Record<string, Family>> = {
   // PR-655: appended (BC-check number 55): NavApp module info, Read/WritePermission, CanCreateTask and
   // CurrentClientType, the typed census's next groups
   [MODULE_ENV.name]: MODULE_ENV,
+  [ASSUMPTIONS_9625.name]: ASSUMPTIONS_9625,
 };
 
 /** The first codeunit id; cell i is `BASE + 1 + i`. */
