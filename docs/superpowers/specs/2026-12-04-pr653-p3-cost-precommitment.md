@@ -205,3 +205,34 @@ Per leg, the result reports:
 - the VOID checks.
 
 It also has one table per area that compares run 1 with run 2 row by row.
+
+## Amendment 1 (2026-12-04, after the server1 reboot; written before any run)
+
+The series is filed as PR-657. Q1 starts at 00:00Z on 2026-12-05 (owner: no earlier than 23:00Z; PR-644's A/B holds
+22:00–00:00Z).
+
+**bc6 was wiped by the reboot (tmpfs) and set up again** under a lease, by the kit's steps. The setup logs are in
+`/coord/handoff/PR-653/bc6-setup/`.
+- **Apps:** the control app 1.0.0.34 and the fixtures, then 7 Continia 30.0.0.0 apps, each read back by sha.
+- **DO:** DO 03fe79a6 and its test app at 30.0.0.0.
+- **The CDO Setup row:** the probe read 0 rows, the seed added the row, and the probe read 1. Both helper apps were
+  removed and read back absent by id.
+- **The doctor** passed on every check.
+
+**The new lineage** (Q2 probe, `/coord/handoff/PR-657/q2-after-reboot.out`):
+- generation `7e98ac706ebb485d9a4cbe3d162f6cf8`;
+- database id `6d64a5f248a54465b1218fb088e6b4b4`;
+- WorkDate 2026-11-01, unchanged.
+
+The evidence store holds no rows, so nothing from before the reboot can be lent.
+
+**The outside-closure set is unchanged.**
+- **The source:** kraken's fresh full list, `/coord/handoff/PR-657/bc6-apps.txt`, sha256
+  `16f0a429295092fa479c482e459684a3b55fd2b8a5f459b9a6112f9f8f8ad386`.
+- **The closure:** recomputed by the same script (`/coord/handoff/PR-657/closure.out`), with the same 21 apps.
+- **The outside set:** the same 104 installed apps, with the same sha256 `420d35af…16036`
+  (`/coord/handoff/PR-657/bc6-outside-closure-installed.txt`).
+- **The only difference between the two lists** is the target, now 30.0.0.0 instead of the instrumented
+  30.0.20790.41923. It is excluded from the closure by design.
+
+**The pinned sha256 stands.** It is checked again against kraken's list at 23:30Z before Q1, and once more after D2.
