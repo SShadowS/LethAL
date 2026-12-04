@@ -30,7 +30,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 Priority is deliberately not a column: the `order` field sets the ordering inside each section, and
 that ordering is the priority.
 
-**100 of 1296 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
+**101 of 1298 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
 
 ---
 
@@ -432,6 +432,7 @@ that ordering is the priority.
 - **R1281** · History lending (--skip-known-survivors) is not bound to the BC build or the server generation: survivors measured on one build are skipped as known survivors on another · [R1281.md](docs/roadmap/R1281.md) · done (b58d8f240)
 - **R1285** · A v3 survivor can rest on a non-covering test refused part-way under mutant-changed state: T0 (covering) changes state under the mutant, X (green at baseline, covers nothing) reads it and is refused part-way, and T passes on v3 on X's leftovers; no note marks it · [R1285.md](docs/roadmap/R1285.md) · done (b33bfd7f2) — PR-570: the refused-reader survivor note is built…
 - **R1290** · BC's Code Coverage does not record a loop statement's own first line, so cold baseline lines miss the reach line of loop mutants that warm runs reach: PR-577's P1 failed on it (194 of 17,417 pairs, 11 DO mutants that E0 would skip, 7 of them kills), and the bcdev prune needs a measured, per-statement-kind evidence line · [R1290.md](docs/roadmap/R1290.md) · open — measured 2026-12-01 (PR-578 P1, bc4, live); probed per kind (PR-578, PR-587, bc2): only a `repeat`…
+- **R1335** · pr479-client-run.test.ts: the stalled-driver restore test failed once in a full VERIFY under load (a wall-clock readback budget of 0.6 s) and passes alone · [R1335.md](docs/roadmap/R1335.md) · open
 
 ## Product gaps a real project hits
 
@@ -1341,6 +1342,7 @@ that ordering is the priority.
 - **R1330** · A bcdev fenced run keeps no per-test coverage evidence (rows scanned and emitted per test), so a test whose coverage was lost cannot be told apart afterwards from one BC returned no rows for: R1328's miss runs could not be diagnosed · [R1330.md](docs/roadmap/R1330.md) · done (a348d6632) — PR-645: per-test record in test_results.coverage_evidence; 5 bcdev gates PASS on bc1
 - **R1332** · Design note for the reach prune's P2: a planned call that holds a known order-dependent test must be split up or left out, or one such test leaves a whole area undecided (P1-warm failed criterion 2 this way) · [R1332.md](docs/roadmap/R1332.md) · done (5d5ecdc93) — PR-646 built P2…
 - **R1333** · Notifications, ErrorInfo actions and IsInWriteTransaction as a generated BC differential (family notices-write-tx, PR-652): 67 of 67 cells equal on BC 28.4 (bc2) and al-runner main-10dd50ecb; nothing to file. The census now keys a call by its receiver's type, which found 982 calls it had missed · [R1333.md](docs/roadmap/R1333.md) · done (d1372ac90)
+- **R1334** · Session.LogMessage, Page.SetTableView and XmlNode.AsXmlText as a generated BC differential (family log-page-xmltext, PR-654): 50 of 53 cells equal on BC 28.4 (bc2) and al-runner main-10dd50ecb; nothing new to file · [R1334.md](docs/roadmap/R1334.md) · done (4155f72f3)
 
 ---
 
