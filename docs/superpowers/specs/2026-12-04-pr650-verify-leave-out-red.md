@@ -94,3 +94,22 @@ state the others run in. No `survived` is ever reported with a test left out.
 - No `--exclude-test` flag.
 - No `survived` with tests left out.
 - No change to R384's fail-closed join: a red new test still joins every survivor; it is now left out of each run.
+
+## 5. Amendment 1 (2026-12-04, after the build's review; before VERIFY and the gates)
+
+Three places where §3 did not match the build, all found by the Opus review of the build. No verdict, exit code or
+gate prediction changes.
+
+1. **§3 item 2, the note in four existing tests.** In "a mutant whose new test is red at baseline ...", and in the
+   "testRunsBefore above 0", "infra-error (R262)" and "skipped new test" tests, M0001 is NOT unkilled: once the
+   invalid new test is left out, the fixture's OLD `OverBudgetDetected` kills it. So the row is `error` by the
+   old-test-kill rule (§2, the "is not trusted" note), not by rule 2's survival note as §3 said ("the same").
+   Verdict `error` and exit 4 stand as predicted. Each of the four now checks the "is not trusted" note, and the
+   skipped test also checks its verdict and `invalidBaseline`. The survival rule is exercised by "a mutant whose old
+   covering test is red at baseline ..." and by (e) and (f).
+2. **§3 item 3, "generated".** The verify schemas are hand-written (`schemas/README.md`), and `generate-schemas.ts`
+   has no verify entry. `verify-v10.schema.json` is a hand-written copy of v9 with the new `$id`, `const` 10, the
+   version history line and the changed `invalidBaseline`/`testsRun` text; v1-v9 are byte-identical.
+3. **(j)'s call sequence** is now a test: verify with the option on and off over the same green fixture gives the
+   same backend calls (the random artifact id aside), the same rows and the same exit code. Red check: letting a
+   mutant with nothing invalid take the left-out branch turns it red.
