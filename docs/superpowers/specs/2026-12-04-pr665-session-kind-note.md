@@ -55,3 +55,16 @@ another reason (...)", as for every other named cause.
    - with `ciSessionKind` "client", the mutant's note carries the new lead;
    - with "headless", it carries the generic text.
    - Red if the orchestrator does not pass the label through.
+
+## Amendment 1 (after the build and the Opus review, before any gate)
+1. **The text keeps "did not pass at baseline".** `scripts/bc-v3-join.ts` decides that an error came from the
+   baseline by finding that phrase in the note. Without it, R1168's mutants would leave the join's `baseline` class.
+   So the subject reads "that bind UI handlers and did not pass at baseline". The rest of the text is as above.
+   - The older named causes (permissions, TestPage, HTTP text) also lack the phrase. That gap predates this change,
+     and this change does not touch it.
+2. **Only one call site passes the label:** the `error` site, for a mutant covered only by baseline-failing tests.
+   - The `no-coverage` site runs only when every covering test is one v3 refused. There the v3 cause always comes
+     first, so the new cause could never be reached from it.
+3. **Leg T of the v3 gate runs alone on the final head** (the orchestrator's request). It checks the
+   by-construction claim that no note moves.
+   - The prediction: leg T passes, with the notes and figures it has now.
