@@ -1552,15 +1552,15 @@
   {
     "key": "NotRun: out-of-scope: RecordRef.CopyLinks on a RecordRef that is not open: BC's error text, and whether Get(RecordId) opens the table of the RecordId, are not pinned (docs/probes-needed.md)",
     "state": "open",
-    "note": "PR-39: still seen on edge-5a58a0f16 (2 mutant sighting(s); 0 run now; apps: recordlinkmana) (was: PR-05: not re-run on edge-a184cfc79 (its projects are outside the PR-05 re-run: sources cleaned or not a BC.History sweep project); family issue (unopened RecordRef), this instance not named in it (was: R-983: not examined))",
-    "issue": "#7819, #8036",
+    "note": "PR-39: still seen on edge-5a58a0f16 (2 mutant sighting(s); 0 run now; apps: recordlinkmana) (was: PR-05: not re-run on edge-a184cfc79 (its projects are outside the PR-05 re-run: sources cleaned or not a BC.History sweep project); family issue (unopened RecordRef), this instance not named in it (was: R-983: not examined)); PR-673: #8254 took the unopened-RecordRef family (its maintainer comment of 2026-11-17); an invented CopyLinks cell runs on edge-2dc353892 (one repro run, not a re-run of the refused tests)",
+    "issue": "#7819, #8036, #8254",
     "repro": "scripts/upstream-repros/u7819-refusals"
   },
   {
     "key": "NotRun: out-of-scope: RecordRef.FindSet on a RecordRef that is not open: BC's error text, and whether Get(RecordId) opens the table of the RecordId, are not pinned (docs/probes-needed.md)",
     "state": "fixed",
-    "note": "PR-39: fixed on edge-5a58a0f16: 3 mutant sighting(s) re-run on the same app now run, none shows it (apps: dataarchivetes, recordlinkmana; a re-score of their stored runs can count them) (was: PR-05: not re-run on edge-a184cfc79 (its projects are outside the PR-05 re-run: sources cleaned or not a BC.History sweep project); family issue (unopened RecordRef), this instance not named in it (was: R-983: not examined))",
-    "issue": "#7819, #8036",
+    "note": "PR-39: fixed on edge-5a58a0f16: 3 mutant sighting(s) re-run on the same app now run, none shows it (apps: dataarchivetes, recordlinkmana; a re-score of their stored runs can count them) (was: PR-05: not re-run on edge-a184cfc79 (its projects are outside the PR-05 re-run: sources cleaned or not a BC.History sweep project); family issue (unopened RecordRef), this instance not named in it (was: R-983: not examined)); PR-673: #8254 took the unopened-RecordRef family (its maintainer comment of 2026-11-17)",
+    "issue": "#7819, #8036, #8254",
     "repro": "scripts/upstream-repros/u7819-refusals"
   },
   {
@@ -1579,8 +1579,8 @@
   {
     "key": "NotRun: out-of-scope: RecordRef.ReadPermission on a RecordRef that is not open: BC's error text, and whether Get(RecordId) opens the table of the RecordId, are not pinned (docs/probes-needed.md)",
     "state": "open",
-    "issue": "#8036 §4",
-    "note": "R-983: filed"
+    "issue": "#8036 §4, #8254",
+    "note": "R-983: filed; PR-673: #8254's maintainer comment of 2026-11-28 serves ReadPermission on a not-open RecordRef; u8036-refusals' cell passes on edge-2dc353892 (one repro run, not a re-run of the refused tests)"
   },
   {
     "key": "NotRun: out-of-scope: RegisterTableConnection with a connection string other than @@test@@ (no Dataverse in the runtime)",
@@ -2084,8 +2084,8 @@
   {
     "key": "NotRun: out-of-scope: an error in a SaveAs of report <x>, which has a layout of this kind or an extension (whether SaveAs raises it or answers false is not pinned): <message>",
     "state": "open",
-    "issue": "#7760",
-    "note": "PR-130: named in #7760 and #7964 (an error in a SaveAs of a report with a layout of this kind); 3 DO mutants (dos4 x2). Was: PR-06: NEW on edge-a184cfc79, 1 sighting from error mutants, in the scoring store of project 982-9; withheld in PR-06 until the normaliser masked the raised message (code PR-13, 5fddfb6d); added by PR-10"
+    "issue": "#7760, #8486",
+    "note": "PR-673: #8486 §3 names this text verbatim. PR-130: named in #7760 and #7964 (an error in a SaveAs of a report with a layout of this kind); 3 DO mutants (dos4 x2). Was: PR-06: NEW on edge-a184cfc79, 1 sighting from error mutants, in the scoring store of project 982-9; withheld in PR-06 until the normaliser masked the raised message (code PR-13, 5fddfb6d); added by PR-10"
   },
   {
     "key": "NotRun: out-of-scope: a permission denial (read permission on object type N id N) whose error is not pinned yet (a page control over a FlowField the session cannot read: BC leaves the control off the page); the test is n",
@@ -2141,8 +2141,8 @@
   {
     "key": "NotRun: out-of-scope: RecordRef.FilterGroup on a RecordRef that is not open: BC's error text, and whether Get(RecordId) opens the table of the RecordId, are not pinned (docs/probes-needed.md)",
     "state": "open",
-    "issue": "#7819",
-    "note": "PR-130: named in #7819 (FilterGroupOnUnopenedRecordRef); 1 DO mutant (dos4 x2)"
+    "issue": "#7819, #8254",
+    "note": "PR-130: named in #7819 (FilterGroupOnUnopenedRecordRef); 1 DO mutant (dos4 x2); PR-673: #8254's maintainer comment of 2026-11-28 serves FilterGroup on a not-open RecordRef, but u7819-refusals' cell is still refused on edge-2dc353892"
   },
   {
     "key": "NotRun: out-of-scope: Page.Run with RecordRef as the record",
@@ -2325,8 +2325,8 @@
   {
     "key": "NotRun: out-of-scope: A guarded Codeunit.Run ends a transaction while Consistent(false) marks table G/L Entry (only Commit() is pinned)",
     "state": "open",
-    "issue": "#7586",
-    "note": "PR-131: named in #7586; 4 error mutant(s) in non-DO/DC stores (R-902/vat.sqlite=4)"
+    "issue": "#7586, #9469",
+    "note": "PR-131: named in #7586; 4 error mutant(s) in non-DO/DC stores (R-902/vat.sqlite=4); PR-673: #9469 now lists the G/L Entry test (ERM-Purchase 134328) among its open items"
   },
   {
     "key": "NotRun: out-of-scope: a failing worker of a background task enqueued with ErrorLevel Error or Warning (not pinned)",
@@ -2361,8 +2361,8 @@
   {
     "key": "NotRun: out-of-scope: FieldRef.CalcField of a field that is not a FlowField (not pinned)",
     "state": "open",
-    "issue": "#8001",
-    "note": "PR-131: named in #8001; 4 error mutant(s) in non-DO/DC stores (R-940/blobst.run.sqlite=1, R-962/dataclass.run.sqlite=3)"
+    "issue": "#8001, #8486",
+    "note": "PR-131: named in #8001; 4 error mutant(s) in non-DO/DC stores (R-940/blobst.run.sqlite=1, R-962/dataclass.run.sqlite=3); PR-673: #8486 §1 names this text verbatim; an invented cell is still refused on edge-2dc353892"
   },
   {
     "key": "NotRun: out-of-scope: IsolatedStorage.Get of a missing key into a SecretText as a statement (error text not pinned)",
@@ -2445,8 +2445,8 @@
   {
     "key": "NotRun: out-of-scope: RecordRef.FieldCount on a RecordRef that is not open: BC's error text, and whether Get(RecordId) opens the table of the RecordId, are not pinned (docs/probes-needed.md)",
     "state": "open",
-    "issue": "#7760",
-    "note": "PR-131: named in #7760; 2 error mutant(s) in non-DO/DC stores (R-913/peppol.sqlite=1, R-961/uptags.run.sqlite=1)"
+    "issue": "#7760, #8254",
+    "note": "PR-131: named in #7760; 2 error mutant(s) in non-DO/DC stores (R-913/peppol.sqlite=1, R-961/uptags.run.sqlite=1); PR-673: #8254's maintainer comment of 2026-11-28 serves FieldCount on a not-open RecordRef; an invented cell runs on edge-2dc353892 (one repro run, not a re-run of the refused tests)"
   },
   {
     "key": "NotRun: out-of-scope: DotNet System.Security.Cryptography.XNCertificates.CertificateRequest.CreateSelfSigned raised the .NET exception System.ArgumentException: <message>; the text AL would see is not pinned (ADR-N secti",
