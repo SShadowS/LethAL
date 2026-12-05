@@ -95,6 +95,7 @@ import {
   warnFactReadings,
 } from "../packages/runner/src/al-runner-v3-pin";
 import {
+  ECHO_DROP_FACT,
   FROZEN_V3_PINS,
   type GatedBuildEntry,
   type LegCPin,
@@ -358,8 +359,7 @@ export async function legSidecar(
   tag: string,
   on: { readonly binary: string } | { readonly note: string },
 ): Promise<
-  | { readonly facts: Readonly<Record<string, string>>; readonly policyBlobSha?: string }
-  | undefined
+  { readonly facts: Readonly<Record<string, string>>; readonly policyBlobSha?: string } | undefined
 > {
   if (deps.sidecarFact === undefined) return undefined;
   const unmeasurable = { facts: { [SIDECAR_FACT]: "unmeasurable" } };
@@ -628,6 +628,26 @@ async function receiptBatchFacts(
     };
     if (r.legs?.DBM !== "pass" || r.dbmBatched !== true) return undefined;
     return warnFactReadings(r.batchFacts);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * PR-679 (R1327 step 2): `{ "echo-drop-leg": "matches" }` ONLY when this gate's own leg ED passed (`legs.ED === "pass"`)
+ * AND measured the drop (`edMeasured === true`; a "not applicable" ED also reads `pass`, review S2). Otherwise none, so nothing is ever inherited and no session drops an echo on a build ED never ran on.
+ */
+export async function receiptEchoDropFacts(
+  path: string,
+): Promise<Readonly<Record<string, string>> | undefined> {
+  try {
+    const r = JSON.parse(await readFile(path, "utf8")) as {
+      legs?: { ED?: unknown } | null;
+      edMeasured?: unknown;
+    };
+    return r.legs?.ED === "pass" && r.edMeasured === true
+      ? { [ECHO_DROP_FACT]: "matches" }
+      : undefined;
   } catch {
     return undefined;
   }
@@ -1432,6 +1452,8 @@ export async function gateOne(
     const warnFacts = await receiptWarnFacts(receipt);
     // PR-117: only from a gate whose DBM batched and passed; never inherited, not even by a regate.
     const batchFacts = await receiptBatchFacts(receipt);
+    // PR-679: only from a gate whose leg ED passed; never inherited, not even by a regate.
+    const echoDropFacts = await receiptEchoDropFacts(receipt);
     // R886: a sidecar that fails to build cannot change the outcome. R1016: a candidate's was built before the gate and ran
     // with it; that one is kept. A regate keeps `current`'s, or tries a build when it has none.
     const sidecar =
@@ -1458,6 +1480,7 @@ export async function gateOne(
       ...(batchFacts !== undefined ? { batchFacts } : {}),
       ...(sidecarFacts !== undefined ? { sidecarFacts } : {}),
       ...(sc?.policyBlobSha !== undefined ? { sidecarPolicySha: sc.policyBlobSha } : {}),
+      ...(echoDropFacts !== undefined ? { echoDropFacts } : {}),
       version,
       binarySha256: sha,
       lethalCommit: commit,
@@ -1508,6 +1531,7 @@ export async function gateOne(
           ...(batchFacts !== undefined ? { batchFacts } : {}),
           ...(sidecarFacts !== undefined ? { sidecarFacts } : {}),
           ...(sc?.policyBlobSha !== undefined ? { sidecarPolicySha: sc.policyBlobSha } : {}),
+          ...(echoDropFacts !== undefined ? { echoDropFacts } : {}),
           ...(sidecar.dotnetSidecar !== undefined
             ? { dotnetSidecarSha256: sidecar.dotnetSidecar.sha256 }
             : {}),
@@ -2174,12 +2198,13 @@ export async function refreshRows(
         if (r.id !== id) return r;
         // PR-117 (M-1): the old batchFacts go too; only this gate's own, under the same rule, come back.
         // PR-676: so do the old sidecarFacts. A refresh runs no leg SC, and the row's lethalCommit moves to a probe that
-        // did not take them; R1327 step 2 reads their absence as "not matches".
+        // did not take them; R1327 step 2 reads their absence as "not matches". PR-679: and the old echoDropFacts.
         const {
           warnFacts: _old,
           batchFacts: _oldBatch,
           sidecarFacts: _oldSidecar,
           sidecarPolicySha: _oldPolicy,
+          echoDropFacts: _oldEchoDrop,
           ...rest
         } = r;
         return {
@@ -2456,7 +2481,11 @@ export function realDeps(
         gateWorktree,
       );
       const last = out.trim().split("\n").pop() ?? "";
-      const f = JSON.parse(last) as { verdict?: unknown; measured?: unknown; policyBlobSha?: unknown };
+      const f = JSON.parse(last) as {
+        verdict?: unknown;
+        measured?: unknown;
+        policyBlobSha?: unknown;
+      };
       if (typeof f.verdict !== "string" || typeof f.measured !== "string")
         throw new Error(`leg SC printed no fact: ${last.slice(0, 200)}`);
       return {

@@ -170,6 +170,8 @@ export const V3_GATE_LEGS = [
   "C",
   "S1",
   "S1E",
+  "ED", // PR-679: the group echoes dropped, judged against S1E in the same run
+
   "S3",
   "N1",
   "N1E",
@@ -951,6 +953,9 @@ export function v3GateBackendCfg(
     // would be picked up by default and could turn a refusal into a run. Off, explicitly.
     dotnetSidecar: false,
     isolation: "test", // R890: the gate keeps `--isolation test`, explicitly
+    // PR-679: every frozen figure was measured with the group echoes, and a re-gate of `current` would otherwise drop
+    // them (its record allows it) where a candidate would not. Off on every leg; leg ED alone forces the drop on.
+    echoDrop: "off",
     coverage: "al-runner",
     ...(ctx.candidate ? { candidate: true } : {}),
     ...ctx.transport,
@@ -1103,6 +1108,9 @@ export interface V3GateReceipt {
   readonly batchFacts?: Readonly<Record<string, string>>;
   /** PR-117: DBM ran its baseline batched (2 requests) and passed every check. Absent otherwise. */
   readonly dbmBatched?: true;
+  /** PR-679: leg ED measured the drop (S1E had a serve path, and every ED check passed). Absent otherwise, also
+   *  when ED read "not applicable"; the update script writes `echoDropFacts` only with this AND `legs.ED === "pass"`. */
+  readonly edMeasured?: true;
   /** F8: the BC build of each leg's oracle server, beside v3's `--bc-version`. */
   readonly oracleBcBuild: Readonly<Record<string, string>>;
   readonly writtenAt: string;

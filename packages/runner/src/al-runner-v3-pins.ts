@@ -945,6 +945,8 @@ export interface GatedBuildEntry {
   readonly sidecarFacts?: Readonly<Record<string, string>>;
   /** PR-676: the policy file's blob sha that reading was taken under (`GatedBuild.sidecarPolicySha`). */
   readonly sidecarPolicySha?: string;
+  /** PR-679: leg ED's reading, only from a gate whose ED passed (`GatedBuild.echoDropFacts`). */
+  readonly echoDropFacts?: Readonly<Record<string, string>>;
   /**
    * R886: the sha256 of the .NET sidecar dll built from this build's commit, or why it was not
    * built. A record only: nothing here moves a verdict, and the path is local, so it is not kept
@@ -970,6 +972,7 @@ const GATED_BUILD_KEYS = new Set([
   "batchFacts",
   "sidecarFacts",
   "sidecarPolicySha",
+  "echoDropFacts",
 ]);
 
 /** A digest of what a pin judges and changes, so an edit of a root pin cannot pass unseen. */
@@ -1013,6 +1016,12 @@ function gatedBuildFault(e: Record<string, unknown>): string | undefined {
     (typeof sf !== "object" || sf === null || Object.values(sf).some((v) => typeof v !== "string"))
   )
     return "sidecarFacts must map names to strings";
+  const ef = e.echoDropFacts;
+  if (
+    ef !== undefined &&
+    (typeof ef !== "object" || ef === null || Object.values(ef).some((v) => typeof v !== "string"))
+  )
+    return "echoDropFacts must map names to strings";
   if (
     e.sidecarPolicySha !== undefined &&
     (typeof e.sidecarPolicySha !== "string" || !/^[0-9a-f]{40}$/.test(e.sidecarPolicySha))
@@ -1229,6 +1238,34 @@ export function loginReplayFor(gated: Pick<GatedBuild, "batchFacts"> | undefined
  */
 export function stopGroupsFor(gated: Pick<GatedBuild, "batchFacts"> | undefined): boolean {
   return gated?.batchFacts?.[STOP_GROUPS_FACT] === "matches";
+}
+
+/** PR-679: the fact leg ED writes into a gate record whose ED passed. */
+export const ECHO_DROP_FACT = "echo-drop-leg";
+
+/**
+ * PR-679 (R1327 step 2), condition 1: why this build's own record does NOT let a session drop the group echoes,
+ * or `undefined` when it does. All four must hold: leg C's `entry-no-cross-selector-cache`, leg SC's
+ * `entry-no-cross-sidecar-static`, the policy sha leg SC read it under, and leg ED's own pass. A candidate's
+ * bare record has none of them.
+ */
+export function echoDropOffReason(
+  gated:
+    | Pick<GatedBuild, "batchFacts" | "sidecarFacts" | "sidecarPolicySha" | "echoDropFacts">
+    | undefined,
+): string | undefined {
+  const sel = gated?.batchFacts?.["entry-no-cross-selector-cache"];
+  if (sel !== "matches")
+    return `the build's record reads entry-no-cross-selector-cache ${sel ?? "absent"}, not matches`;
+  const sc = gated?.sidecarFacts?.["entry-no-cross-sidecar-static"];
+  if (sc !== "matches")
+    return `the build's record reads entry-no-cross-sidecar-static ${sc ?? "absent"}, not matches`;
+  if (gated?.sidecarPolicySha === undefined || !/^[0-9a-f]{40}$/.test(gated.sidecarPolicySha))
+    return "the build's record has no sidecarPolicySha";
+  const ed = gated.echoDropFacts?.[ECHO_DROP_FACT];
+  if (ed !== "matches")
+    return `the build's record reads ${ECHO_DROP_FACT} ${ed ?? "absent"}, not matches`;
+  return undefined;
 }
 
 /** R782: does this exact build's pin record #5798 as fixed (version line AND sha256)? */

@@ -80,6 +80,11 @@ export interface GatedBuild {
    * `sidecarFacts` reading was taken under. Step 2 trusts a reading only under the build's own policy. Absent: unknown.
    */
   readonly sidecarPolicySha?: string;
+  /**
+   * PR-679 (R1327 step 2): `{ "echo-drop-leg": "matches" }` only when this build's own gate pass ran leg ED and it
+   * passed. Never inherited: a refresh strips it, a re-gate replaces it. Absent: echoes are never dropped.
+   */
+  readonly echoDropFacts?: Readonly<Record<string, string>>;
   /** R639 M5: a pass of `--edge-rejudge`: the kept folder its binary came from (no tarball). */
   readonly rejudgedFrom?: string;
   /** R814: the hand pin whose readings this build passed on (a mechanical pin). */
@@ -130,6 +135,12 @@ const batchFactsField = (x: unknown): { batchFacts?: Readonly<Record<string, str
 const sidecarFactsField = (x: unknown): { sidecarFacts?: Readonly<Record<string, string>> } => {
   const s = warnFactReadings(x);
   return s !== undefined ? { sidecarFacts: s } : {};
+};
+
+/** PR-679: `{ echoDropFacts }` with only the verdicts of `x`, or `{}` when none are left. */
+const echoDropFactsField = (x: unknown): { echoDropFacts?: Readonly<Record<string, string>> } => {
+  const s = warnFactReadings(x);
+  return s !== undefined ? { echoDropFacts: s } : {};
 };
 
 /** PR-676: `{ sidecarPolicySha }` when `x` is a 40-hex git blob sha, else `{}`. */
@@ -197,6 +208,7 @@ export function parseGated(text: string, where: string): GatedBuild {
     ...(batchFacts !== undefined ? { batchFacts } : {}),
     ...(sidecarFacts !== undefined ? { sidecarFacts } : {}),
     ...sidecarPolicyField(g.sidecarPolicySha),
+    ...echoDropFactsField(g.echoDropFacts),
     ...(typeof g.rejudgedFrom === "string" ? { rejudgedFrom: g.rejudgedFrom } : {}),
     ...(typeof g.readingsFrom === "string" ? { readingsFrom: g.readingsFrom } : {}),
   };
@@ -250,6 +262,7 @@ export async function checkGated(
         ...batchFactsField(listed.batchFacts),
         ...sidecarFactsField(listed.sidecarFacts),
         ...sidecarPolicyField(listed.sidecarPolicySha),
+        ...echoDropFactsField(listed.echoDropFacts),
         readingsFrom: listed.readingsFrom,
         source: "manifest",
       };

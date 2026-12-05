@@ -142,6 +142,20 @@ The legs:
     echo mismatches 0. Warning set `[]`.
   - It is in `V3_GATE_LEGS`, so `current` cannot move to a build whose serve path breaks the default.
   - On a build with no serve path (alpha.2) it reads "not applicable", as N1E does.
+- ED (PR-679, R1327 step 2; pre-commitment `docs/superpowers/specs/2026-12-05-pr679-echo-drop.md`):
+  - What it runs: S1E's session again with the per-group echo entries dropped. The backend's `echoDropRecord` seam
+    forces condition 1 (the build's record), so every candidate measures the drop; every group is then judged by its
+    entries' `resourcesHash`.
+  - Judged against S1E from the same run: per mutant equal (verdict, killingTest, text), 3 / 17 / 6 over 26; no group
+    echo sent; `entriesSent` exactly S1E's less S1E's group echoes; `resourcesHashMismatches`, `hashlessNotRun`, both
+    fallbacks, the three kept-on-an-unmeasured-path counters and `echoMismatches` all 0; pairs, live, bound checks,
+    warm-ups and the pair-batch counters equal to S1E's. Warning set `[]`.
+  - Every other leg runs `echoDrop: "off"`, so no frozen figure depends on the record of the build being gated.
+    `entries-resources-hash-mismatch` is pre-committed at 0 on every leg.
+  - It is in `V3_GATE_LEGS`. Only a pass with ED `pass` and the receipt's `edMeasured: true` (set after ED's last
+    check) writes `echoDropFacts: {"echo-drop-leg": "matches"}` into `.gated` and the ledger row; without it no
+    session drops an echo. A refresh strips it, and a re-gate replaces it.
+  - When S1E reads "not applicable", so does ED, and it writes no fact.
 - N1S (R763; pre-commitment `docs/superpowers/specs/2026-10-25-r763-n1s-precommitment.md`, master b965aa13):
   - What it runs: N1's names fixture with the `Dot.Step` test cut (a scratch copy; the leg fails closed unless exactly
     one test is cut), first one-shot, then serve-entries. The two are compared per mutant: 44 / 0 / 4 over 48 each (R855; was 33 / 0 / 3 over 36).
