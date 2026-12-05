@@ -2621,6 +2621,7 @@ linuxOnly("R814: the two tracks", () => {
           assemblyHash: ASM_HASH,
           assemblyFiles: 2,
           requests: 600,
+          pool: 4,
           facts: ALL_MATCH,
           ...over,
         }),
@@ -2649,6 +2650,7 @@ linuxOnly("R814: the two tracks", () => {
         assemblyHash: ASM_HASH,
         assemblyFiles: 2,
         requests: 600,
+        pool: 4,
       });
       expect(logs.join("\n")).toContain("echo-drop:sidecar+stop diverged");
       // both: both kept
@@ -2911,6 +2913,7 @@ linuxOnly("R814: the two tracks", () => {
             assemblyHash: ASM_HASH,
             assemblyFiles: 2,
             requests: 600,
+            pool: 4,
             facts,
             ...over,
           }),
@@ -2957,6 +2960,8 @@ linuxOnly("R814: the two tracks", () => {
         r.echoDropAssemblyFiles,
         r.echoDropRequests,
       ]).toEqual([dirs, ASM_HASH, 2, 600]);
+      // Red: leave echoDropPool out of echoModeRecordFields (or off the ledger row): the provenance would be lost.
+      expect([g.echoDropPool, r.echoDropPool]).toEqual([4, 4]);
     });
 
     test("a leg EM that throws, or names another sidecar, records nothing and the pass stands", async () => {
@@ -3214,6 +3219,7 @@ linuxOnly("R814: the two tracks", () => {
           echoDropAssemblyHash: sha("old-listing"),
           echoDropAssemblyFiles: 9,
           echoDropRequests: 40,
+          echoDropPool: 9,
         }),
       );
       const { deps } = fake({ outcome: "pass", receiptSha: sha("alpha2") });
@@ -3233,6 +3239,8 @@ linuxOnly("R814: the two tracks", () => {
       expect(g.echoDropAssemblyDirs).toEqual(await asmDirs());
       expect(g.echoDropAssemblyHash).toBe(ASM_HASH);
       expect(g.echoDropRequests).toBe(600);
+      // Red: spread the old .gated's echoDropPool (9) into a re-gate's record instead of this run's.
+      expect(g.echoDropPool).toBe(4);
       // and a re-gate whose leg EM records nothing leaves none of the old ones
       const { deps: d2 } = fake({ outcome: "pass", receiptSha: sha("alpha2") });
       d2.versionOf = async () => "alrunner 3.0.0-alpha.2 (91253f2d6)";
@@ -3246,6 +3254,7 @@ linuxOnly("R814: the two tracks", () => {
       expect(g2.echoDropAssemblyHash).toBeUndefined();
       expect(g2.echoDropAssemblyFiles).toBeUndefined();
       expect(g2.echoDropRequests).toBeUndefined();
+      expect(g2.echoDropPool).toBeUndefined();
     });
   });
 
@@ -4224,6 +4233,7 @@ linuxOnly("R859: refreshRows", () => {
         echoDropAssemblyHash: sha("listing"),
         echoDropAssemblyFiles: 3,
         echoDropRequests: 600,
+        echoDropPool: 4,
         echoDropConfigPath: "/gate/echo-mode.config.json",
         echoDropConfigSha: sha("config"),
       });
@@ -4244,6 +4254,7 @@ linuxOnly("R859: refreshRows", () => {
         "echoDropAssemblyHash",
         "echoDropAssemblyFiles",
         "echoDropRequests",
+        "echoDropPool", // Red: keep echoDropPool in the strip-list destructure
         "echoDropConfigPath", // Red: keep either config field in the strip-list destructure
         "echoDropConfigSha",
       ])

@@ -957,6 +957,8 @@ export interface GatedBuildEntry {
   readonly echoDropAssemblyFiles?: number;
   /** PR-680 (r5b): the requests per daemon leg EM measured, the consumer's depth cap (`GatedBuild.echoDropRequests`). */
   readonly echoDropRequests?: number;
+  /** PR-680: how many measured daemons ran at once (`GatedBuild.echoDropPool`), a positive integer. */
+  readonly echoDropPool?: number;
   /** PR-680: the echo-mode config file's absolute path leg EM read (`GatedBuild.echoDropConfigPath`). */
   readonly echoDropConfigPath?: string;
   /** PR-680: its contents' sha256, or "missing" (`GatedBuild.echoDropConfigSha`). */
@@ -992,6 +994,7 @@ const GATED_BUILD_KEYS = new Set([
   "echoDropAssemblyHash",
   "echoDropAssemblyFiles",
   "echoDropRequests",
+  "echoDropPool",
   "echoDropConfigPath",
   "echoDropConfigSha",
 ]);
@@ -1066,6 +1069,11 @@ function gatedBuildFault(e: Record<string, unknown>): string | undefined {
     if (n !== undefined && (typeof n !== "number" || !Number.isInteger(n) || n < 0))
       return `bad ${k}`;
   }
+  if (
+    e.echoDropPool !== undefined &&
+    (typeof e.echoDropPool !== "number" || !Number.isInteger(e.echoDropPool) || e.echoDropPool < 1)
+  )
+    return "bad echoDropPool";
   if (
     e.echoDropConfigPath !== undefined &&
     (typeof e.echoDropConfigPath !== "string" ||

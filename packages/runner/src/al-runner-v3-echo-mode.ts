@@ -75,6 +75,14 @@ export type EchoRunKind = "N" | "P";
  */
 export const ECHO_MODE_REQUESTS = 600;
 
+/**
+ * How many of the 12 measured daemons run at once (after the warm step, which stays alone and first). Why 4 (ruling
+ * 2026-12-05): a daemon needs 3:39-5:22 for its 600 requests (about 0.4 s each), so 12 in sequence take about 49 minutes.
+ * Each daemon has its OWN cache folder, so they share nothing a verdict depends on. The pool size is recorded as
+ * provenance (`echoDropPool`); the consumer does not read it.
+ */
+export const ECHO_MODE_POOL = 4;
+
 /** The reader codeunit's id and its name as a row names it. */
 export const ECHO_READER_ID = 50820;
 export const ECHO_MODE_CU = `Codeunit${ECHO_READER_ID}`;
@@ -1560,88 +1568,115 @@ export async function runEchoModeProbe(
   const afterWarm = await inspect(warmCache).catch(() => undefined);
   const warm = judgeWarmStep(warmAnswer, warmNonce, ctx, afterWarm);
   const prepare = deps.prepareDaemonCache ?? prepareDaemonCache;
-  const runs: EchoModeRun[] = [];
-  let daemonIndex = 0;
-  if (warm.fault === undefined)
-    for (const replay of [false, true])
-      for (const mode of ENTRY_MODES)
-        for (const run of ["N", "P"] as const) {
-          const reqs: EchoModeRequest[] = [];
-          let daemon: EchoModeDaemon | undefined;
-          let broken: string | undefined;
-          let warmup: EchoModeAnswer = { failed: "no daemon" };
-          // This daemon's OWN cache (`<root>/d<k>`), holding a copy of the warm step's built embedded helper.
-          const daemonCache = join(cacheRoot, `d${daemonIndex}`);
-          daemonIndex += 1;
-          let prepareFault: string | undefined;
-          try {
-            prepareFault = await prepare(warmCache, daemonCache, afterWarm);
-          } catch (err) {
-            prepareFault = `preparing ${daemonCache} threw: ${String(err)}`;
-          }
-          if (prepareFault !== undefined) {
-            runs.push({
-              replay,
-              mode,
-              run,
-              warmup: { failed: "no daemon" },
-              requests: [],
-              prepareFault,
-            });
-            continue;
-          }
-          try {
-            daemon = await start(env.alRunnerPath, replay, {
-              sidecar: deps.sidecar,
-              assemblyDirs: fingerprint.dirs,
-              cache: daemonCache,
-            });
-          } catch (err) {
-            broken = String(err);
-          }
-          try {
-            if (daemon !== undefined && broken === undefined) {
-              warmup = await daemon.ask(echoModeWarmupBody(mode, roots));
-              if ("failed" in warmup) broken = warmup.failed;
-            } else warmup = { failed: broken ?? "no daemon" };
-            for (const step of echoModeRequestPlan(run, requests)) {
-              // Fresh nonces for this request's es entries: never reused across requests, runs or daemons.
-              const made = echoModeBody(
-                mode,
-                step.stop,
-                step.echoed,
-                roots,
-                echoModeResources(run, step.index),
-                ECHO_ES_IDS.map(() => nonce()),
-              );
-              if (daemon === undefined || broken !== undefined) {
-                reqs.push({
-                  ...step,
-                  sent: made.sent,
-                  layout: made.layout,
-                  answer: { failed: broken ?? "no daemon" },
-                });
-                continue;
-              }
-              const answer = await daemon.ask(made.body);
-              // a request that failed may still be running: the daemon answers no more requests.
-              if ("failed" in answer) broken = answer.failed;
-              reqs.push({ ...step, sent: made.sent, layout: made.layout, answer });
-            }
-          } finally {
-            await daemon?.close().catch(() => undefined);
-          }
-          // What this daemon's own folder holds now: the positive proof that the cache setting reached THIS daemon.
-          const daemonState = await inspect(daemonCache).catch(() => undefined);
-          runs.push({
-            replay,
-            mode,
-            run,
-            warmup,
-            requests: reqs,
-            ...(daemonState !== undefined ? { cache: daemonState } : {}),
+  // The 12 measured daemons in their fixed order; daemon k keeps its index whatever order they finish in.
+  const specs: { k: number; replay: boolean; mode: EntryMode; run: EchoRunKind }[] = [];
+  for (const replay of [false, true])
+    for (const mode of ENTRY_MODES)
+      for (const run of ["N", "P"] as const) specs.push({ k: specs.length, replay, mode, run });
+  /** One measured daemon, start to after-check. Never throws: every fault is in the run it returns. */
+  const measure = async (spec: (typeof specs)[number]): Promise<EchoModeRun> => {
+    const { k, replay, mode, run } = spec;
+    const reqs: EchoModeRequest[] = [];
+    let daemon: EchoModeDaemon | undefined;
+    let broken: string | undefined;
+    let warmup: EchoModeAnswer = { failed: "no daemon" };
+    // This daemon's OWN cache (`<root>/d<k>`), holding a copy of the warm step's built embedded helper.
+    const daemonCache = join(cacheRoot, `d${k}`);
+    let prepareFault: string | undefined;
+    try {
+      prepareFault = await prepare(warmCache, daemonCache, afterWarm);
+    } catch (err) {
+      prepareFault = `preparing ${daemonCache} threw: ${String(err)}`;
+    }
+    if (prepareFault !== undefined)
+      return {
+        replay,
+        mode,
+        run,
+        warmup: { failed: "no daemon" },
+        requests: [],
+        prepareFault,
+      };
+    try {
+      daemon = await start(env.alRunnerPath, replay, {
+        sidecar: deps.sidecar,
+        assemblyDirs: fingerprint.dirs,
+        cache: daemonCache,
+      });
+    } catch (err) {
+      broken = String(err);
+    }
+    try {
+      if (daemon !== undefined && broken === undefined) {
+        warmup = await daemon.ask(echoModeWarmupBody(mode, roots));
+        if ("failed" in warmup) broken = warmup.failed;
+      } else warmup = { failed: broken ?? "no daemon" };
+      for (const step of echoModeRequestPlan(run, requests)) {
+        // Fresh nonces for this request's es entries: never reused across requests, runs or daemons.
+        const made = echoModeBody(
+          mode,
+          step.stop,
+          step.echoed,
+          roots,
+          echoModeResources(run, step.index),
+          ECHO_ES_IDS.map(() => nonce()),
+        );
+        if (daemon === undefined || broken !== undefined) {
+          reqs.push({
+            ...step,
+            sent: made.sent,
+            layout: made.layout,
+            answer: { failed: broken ?? "no daemon" },
           });
+          continue;
         }
+        const answer = await daemon.ask(made.body);
+        // a request that failed may still be running: the daemon answers no more requests.
+        if ("failed" in answer) broken = answer.failed;
+        reqs.push({ ...step, sent: made.sent, layout: made.layout, answer });
+      }
+    } finally {
+      await daemon?.close().catch(() => undefined);
+    }
+    // What this daemon's own folder holds now: the positive proof that the cache setting reached THIS daemon.
+    const daemonState = await inspect(daemonCache).catch(() => undefined);
+    return {
+      replay,
+      mode,
+      run,
+      warmup,
+      requests: reqs,
+      ...(daemonState !== undefined ? { cache: daemonState } : {}),
+    };
+  };
+  // A bounded pool (ECHO_MODE_POOL): each daemon has its own cache, so none shares what a verdict depends on. A daemon that
+  // faults is only its own run; the others are still measured and judged. Results go by index, not by finish order.
+  const slots: (EchoModeRun | undefined)[] = specs.map(() => undefined);
+  if (warm.fault === undefined) {
+    let next = 0;
+    const worker = async (): Promise<void> => {
+      for (;;) {
+        const i = next;
+        next += 1;
+        const spec = specs[i];
+        if (spec === undefined) return;
+        try {
+          slots[i] = await measure(spec);
+        } catch (err) {
+          slots[i] = {
+            replay: spec.replay,
+            mode: spec.mode,
+            run: spec.run,
+            warmup: { failed: "no daemon" },
+            requests: [],
+            prepareFault: `the daemon's measurement threw: ${String(err)}`,
+          };
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(ECHO_MODE_POOL, specs.length) }, worker));
+  }
+  const runs: EchoModeRun[] = slots.filter((r): r is EchoModeRun => r !== undefined);
   // Review m3(b): the folders must read the same after the last daemon closed; a change during the run voids both keys.
   let after: AssemblyFingerprint | undefined;
   let afterWhy: string | undefined;
@@ -1678,6 +1713,8 @@ export interface EchoModeFile {
   readonly assemblyFiles: number;
   /** The requests per daemon the facts were measured over. */
   readonly requests: number;
+  /** How many measured daemons ran at once (`ECHO_MODE_POOL`): provenance, recorded, never read by the consumer. */
+  readonly pool: number;
   /** The cache's listing after the last daemon (recorded). */
   readonly cacheListing: readonly string[];
   readonly facts: readonly EchoModeFactEntry[];
@@ -1705,6 +1742,8 @@ export function parseEchoModeFile(text: string): EchoModeFile {
     throw new Error("leg EM output has no assemblyFiles");
   if (!Number.isInteger(o.requests) || (o.requests as number) < 1)
     throw new Error("leg EM output has no requests");
+  if (!Number.isInteger(o.pool) || (o.pool as number) < 1)
+    throw new Error("leg EM output has no pool (a positive integer)");
   if (!Array.isArray(o.facts)) throw new Error("leg EM output has no facts");
   const facts = o.facts.map((x: unknown): EchoModeFactEntry => {
     const f = (x ?? {}) as Record<string, unknown>;
@@ -1738,6 +1777,7 @@ export function parseEchoModeFile(text: string): EchoModeFile {
     assemblyHash: o.assemblyHash,
     assemblyFiles: o.assemblyFiles as number,
     requests: o.requests as number,
+    pool: o.pool as number,
     cacheListing: Array.isArray(o.cacheListing) ? o.cacheListing.map(String) : [],
     facts,
   };

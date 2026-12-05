@@ -427,6 +427,8 @@ export interface EchoModeRecord {
   readonly assemblyHash: string;
   readonly assemblyFiles: number;
   readonly requests: number;
+  /** How many measured daemons ran at once: provenance. */
+  readonly pool: number;
 }
 
 /**
@@ -514,6 +516,7 @@ export async function legEchoMode(
           assemblyHash: out.assemblyHash,
           assemblyFiles: out.assemblyFiles,
           requests: out.requests,
+          pool: out.pool,
         }
       : undefined;
   } catch (err) {
@@ -534,6 +537,7 @@ export function echoModeRecordFields(
   | "echoDropAssemblyHash"
   | "echoDropAssemblyFiles"
   | "echoDropRequests"
+  | "echoDropPool"
 > {
   if (em === undefined) return {};
   return {
@@ -542,6 +546,7 @@ export function echoModeRecordFields(
     echoDropAssemblyHash: em.assemblyHash,
     echoDropAssemblyFiles: em.assemblyFiles,
     echoDropRequests: em.requests,
+    echoDropPool: em.pool,
   };
 }
 
@@ -2418,6 +2423,7 @@ export async function refreshRows(
           echoDropAssemblyHash: _oldEchoHash,
           echoDropAssemblyFiles: _oldEchoFiles,
           echoDropRequests: _oldEchoRequests,
+          echoDropPool: _oldEchoPool,
           echoDropConfigPath: _oldEchoCfgPath,
           echoDropConfigSha: _oldEchoCfgSha,
           ...rest

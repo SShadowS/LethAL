@@ -99,6 +99,8 @@ export interface GatedBuild {
   readonly echoDropAssemblyHash?: string;
   readonly echoDropAssemblyFiles?: number;
   readonly echoDropRequests?: number;
+  /** PR-680: how many measured daemons leg EM ran at once (provenance; the consumer does not read it). */
+  readonly echoDropPool?: number;
   /**
    * PR-680: the gate's echo-mode config file leg EM read: its absolute path and the sha256 of its contents (or the
    * literal "missing"). Written whenever leg EM RAN, whatever its outcome (also with no keys); stripped on a refresh.
@@ -179,6 +181,7 @@ const echoDropAssemblyFields = (
   | "echoDropAssemblyHash"
   | "echoDropAssemblyFiles"
   | "echoDropRequests"
+  | "echoDropPool"
   | "echoDropConfigPath"
   | "echoDropConfigSha"
 > => {
@@ -196,6 +199,7 @@ const echoDropAssemblyFields = (
       : {}),
     ...(count(g.echoDropAssemblyFiles) ? { echoDropAssemblyFiles: g.echoDropAssemblyFiles } : {}),
     ...(count(g.echoDropRequests) ? { echoDropRequests: g.echoDropRequests } : {}),
+    ...(count(g.echoDropPool) && g.echoDropPool >= 1 ? { echoDropPool: g.echoDropPool } : {}),
     ...(typeof g.echoDropConfigPath === "string" && isAbsolute(g.echoDropConfigPath)
       ? { echoDropConfigPath: g.echoDropConfigPath }
       : {}),

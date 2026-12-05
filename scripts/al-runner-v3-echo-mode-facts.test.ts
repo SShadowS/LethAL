@@ -36,6 +36,7 @@ describe("PR-680: the leg EM child script", () => {
     const file = JSON.parse(await readFile(out, "utf8")) as {
       assemblyDirs: string[];
       assemblyFiles: number;
+      pool: number;
       facts: {
         fact: string;
         verdict: string;
@@ -46,6 +47,8 @@ describe("PR-680: the leg EM child script", () => {
     };
     expect(file.assemblyDirs).toEqual([]);
     expect(file.assemblyFiles).toBe(0);
+    // Red: leave `pool` out of the output: the gate's strict parser refuses the file.
+    expect(file.pool).toBe(4);
     expect(file.facts.map((f) => f.fact).sort()).toEqual([
       "echo-drop:sidecar",
       "echo-drop:sidecar+stop",

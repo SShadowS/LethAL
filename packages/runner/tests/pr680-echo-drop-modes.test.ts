@@ -38,6 +38,7 @@ import {
   ECHO_ES_IDS,
   ECHO_ID_MAP,
   ECHO_MODE_CU,
+  ECHO_MODE_POOL,
   ECHO_MODE_REQUESTS,
   ECHO_NAME_FROM,
   ECHO_NAME_TO,
@@ -199,6 +200,9 @@ interface Trace {
   asks: { body: Record<string, unknown> }[][];
   /** "prepare:<daemon cache>" and "start:<cache>" in the order they happened (counters, never time). */
   events: string[];
+  /** Daemons started and not yet closed, and the most there ever were at once. */
+  live: number;
+  maxLive: number;
 }
 type BodyEntry = { id: string; resources: Record<string, string>; stopGroup?: string };
 
@@ -221,10 +225,12 @@ function layoutOf(mode: EntryMode, entries: readonly BodyEntry[]): EchoLayout {
   };
 }
 
-function fakeDaemons(sim: Sim, trace: Trace) {
+function fakeDaemons(sim: Sim, trace: Trace, closeDelay?: (k: number) => number) {
   return async (binary: string, replay: boolean, opts: EchoDaemonOpts): Promise<EchoModeDaemon> => {
     trace.starts.push({ binary, replay, opts });
     trace.events.push(`start:${opts.cache}`);
+    trace.live += 1;
+    trace.maxLive = Math.max(trace.maxLive, trace.live);
     let prevEs: string | undefined;
     let daemonRun: EchoRunKind | undefined;
     let served = 0;
@@ -233,7 +239,12 @@ function fakeDaemons(sim: Sim, trace: Trace) {
     const passed = opts.sidecar !== undefined;
     return {
       close: async () => {
+        const k = Number(/\/d(\d+)$/.exec(opts.cache ?? "")?.[1]);
+        const ms = closeDelay?.(k) ?? 0;
+        if (ms > 0) await new Promise((r) => setTimeout(r, ms));
         trace.closes += 1;
+        trace.live -= 1;
+        trace.events.push(`close:${opts.cache}`);
       },
       ask: async (body): Promise<EchoModeAnswer> => {
         mine.push({ body });
@@ -408,6 +419,10 @@ interface ProbeOpts {
     daemonCache: string,
     warm: EchoCacheState | undefined,
   ) => Promise<string | undefined>;
+  /** Milliseconds daemon k waits inside its close: makes the daemons finish out of their index order. */
+  closeDelay?: (k: number) => number;
+  /** A daemon whose start throws (by index). */
+  startThrows?: (k: number) => boolean;
   fingerprintFails?: boolean;
   /** The fingerprint read after the last daemon: `"changed"` reads another hash, `"throws"` throws. */
   fingerprintAfter?: "changed" | "throws";
@@ -416,14 +431,18 @@ interface ProbeOpts {
 async function probe(o: ProbeOpts = {}) {
   const root = await mkdtemp(join(tmpdir(), "pr680-"));
   roots.push(root);
-  const trace: Trace = { starts: [], closes: 0, asks: [], events: [] };
+  const trace: Trace = { starts: [], closes: 0, asks: [], events: [], live: 0, maxLive: 0 };
   let n = 0;
   let fingerprints = 0;
   const out = await runEchoModeProbe(
     { alRunnerPath: BIN, expectedVersion: "", packagesDir: "/p", bcVersion: "28" },
     root,
     {
-      startDaemon: fakeDaemons(o.sim ?? {}, trace),
+      startDaemon: (binary, replay, opts) => {
+        const k = Number(/\/d(\d+)$/.exec(opts.cache ?? "")?.[1]);
+        if (o.startThrows?.(k) === true) return Promise.reject(new Error(`start ${k} refused`));
+        return fakeDaemons(o.sim ?? {}, trace, o.closeDelay)(binary, replay, opts);
+      },
       sidecar: FAKE_SIDECAR,
       config: o.config ?? CONFIG,
       nonce: o.nonce ?? (() => `NONCE${n++}`),
@@ -445,6 +464,7 @@ async function probe(o: ProbeOpts = {}) {
         return o.prepare?.(warmCache, daemonCache, warm);
       },
       inspectCache: async (path) => {
+        trace.events.push(`inspect:${path}`);
         if (path === `${CACHE}/warm`) return o.cache?.afterWarm ?? GOOD_CACHE;
         const k = Number(/\/d(\d+)$/.exec(path)?.[1]);
         const r = o.cache?.daemon?.(k, path);
@@ -943,6 +963,7 @@ describe("PR-680: evidence, the raw material behind an unmeasurable or diverged 
         assemblyHash: "c".repeat(64),
         assemblyFiles: 1,
         requests: 600,
+        pool: 4,
         facts: ECHO_MODE_FACTS.map((fact) => ({
           fact,
           verdict: "unmeasurable",
@@ -987,6 +1008,18 @@ describe("PR-680: the record's config-file fields", () => {
       expect(() => parse({ echoDropConfigPath: bad })).toThrow("bad echoDropConfigPath");
     for (const bad of ["", "MISSING", "d".repeat(63), "D".repeat(64), 3, null])
       expect(() => parse({ echoDropConfigSha: bad })).toThrow("bad echoDropConfigSha");
+  });
+
+  // Red: skip the echoDropPool check in gatedBuildFault, or accept 0 / a fraction, or leave the key out of GATED_BUILD_KEYS.
+  test("echoDropPool: the entries parser takes a positive integer; the .gated reader drops anything else", () => {
+    expect(() => parse({ echoDropPool: 4 })).not.toThrow();
+    for (const bad of [0, -1, 1.5, "4", null])
+      expect(() => parse({ echoDropPool: bad })).toThrow("bad echoDropPool");
+    const base = { version: "v", binarySha256: "a".repeat(64), lethalCommit: "b".repeat(40) };
+    const read = (pool: unknown) =>
+      parseGated(JSON.stringify({ ...base, echoDropPool: pool }), "x").echoDropPool;
+    expect(read(4)).toBe(4);
+    for (const bad of [0, 1.5, "4", null]) expect(read(bad)).toBeUndefined();
   });
 
   // The .gated READER (parseGated) drops a malformed field, never throws. Red: remove `isAbsolute(...)` from
@@ -1544,12 +1577,12 @@ describe("PR-680 r5b: the helper's identity (es base) and the warm step", () => 
   // Red: start a daemon before its cache was prepared, or ignore the prepare fault.
   test("the warm build is put into each daemon's cache BEFORE it starts; a failed prepare reads that key unmeasurable and starts nothing", async () => {
     const { trace } = await probe();
-    // every measured start is directly preceded by its own prepare
-    const measured = trace.events.filter((e) => /\/d\d+$/.test(e));
-    expect(measured).toHaveLength(24);
+    // every measured start comes after its own prepare (the daemons overlap, so only each one's own order is fixed)
     for (let k = 0; k < 12; k++) {
-      expect(measured[2 * k]).toBe(`prepare:${CACHE}/d${k}`);
-      expect(measured[2 * k + 1]).toBe(`start:${CACHE}/d${k}`);
+      const p = trace.events.indexOf(`prepare:${CACHE}/d${k}`);
+      const s = trace.events.indexOf(`start:${CACHE}/d${k}`);
+      expect(p).toBeGreaterThanOrEqual(0);
+      expect(s).toBeGreaterThan(p);
     }
     const failed = await judged({
       prepare: async (_w, dc) => (dc.endsWith("/d2") ? "copy refused" : undefined),
@@ -1561,6 +1594,81 @@ describe("PR-680 r5b: the helper's identity (es base) and the warm step", () => 
     });
     expect(failed.facts[0]?.evidence).toContain("copy refused");
     expect(failed.trace.starts.some((s) => s.opts.cache.endsWith("/d2"))).toBe(false);
+  });
+
+  // Red: let the pool run more than ECHO_MODE_POOL daemons (or one at a time): the counting fake sees the peak.
+  test("never more than 4 measured daemons live at once, and 4 are reached", async () => {
+    expect(ECHO_MODE_POOL).toBe(4);
+    const r = await probe({ closeDelay: (k) => (11 - k) * 3 });
+    expect(r.trace.maxLive).toBe(ECHO_MODE_POOL);
+    expect(r.trace.live).toBe(0);
+    expect(r.trace.starts).toHaveLength(13); // the warm step and the 12 measured daemons
+  });
+
+  // Red: start a daemon before its own prepare, or run its after-check before its own close (the daemons overlap).
+  test("each daemon: its prepare before its own start, its after-check after its own close", async () => {
+    const { trace } = await probe({ closeDelay: (k) => (11 - k) * 3 });
+    for (let k = 0; k < 12; k++) {
+      const at = (kind: string) => trace.events.indexOf(`${kind}:${CACHE}/d${k}`);
+      expect(at("prepare")).toBeGreaterThanOrEqual(0);
+      expect(at("start")).toBeGreaterThan(at("prepare"));
+      expect(at("close")).toBeGreaterThan(at("start"));
+      expect(at("inspect")).toBeGreaterThan(at("close"));
+    }
+    // the warm step stays alone and first: every measured prepare comes after the warm step's after-check
+    const warmDone = trace.events.indexOf(`inspect:${CACHE}/warm`);
+    expect(warmDone).toBeGreaterThanOrEqual(0);
+    expect(trace.events.findIndex((e) => e.startsWith("prepare:"))).toBeGreaterThan(warmDone);
+  });
+
+  // Red: store a daemon's run by finish order (push) instead of its index: the runs come out in another order and
+  // a verdict that reads run k's cache or carry is read off the wrong daemon.
+  test("results are keyed by daemon index whatever order the daemons finish in", async () => {
+    const sim: Sim = {
+      carry: (i, _e, name) =>
+        i.replay && i.run === "P" && name === "A_Reader1" && i.req === 2 ? "MUT-OTHER" : undefined,
+    };
+    const bad = (k: number) => (k === 5 ? { ...GOOD_CACHE, hasRun: false } : undefined);
+    const inOrder = await judged({ sim, cache: { daemon: bad } });
+    const reversed = await judged({
+      sim,
+      cache: { daemon: bad },
+      closeDelay: (k) => (11 - k) * 3,
+    });
+    // (the evidence text holds nonces, which depend on who asked first: compare fact, verdict and measured)
+    const core = (f: typeof inOrder.facts) => f.map((x) => [x.fact, x.verdict, x.measured]);
+    expect(core(reversed.facts)).toEqual(core(inOrder.facts));
+    expect(verdicts(reversed.facts)["echo-drop:sidecar+stop"]).toBe("diverged");
+    expect(reversed.input.runs.map((r) => `${r.replay ? 1 : 0}${r.mode}${r.run}`)).toEqual(
+      inOrder.input.runs.map((r) => `${r.replay ? 1 : 0}${r.mode}${r.run}`),
+    );
+    // d5's cache fault lands on d5's own run (replay 0, third mode, P), not on whichever daemon finished last
+    expect(reversed.input.runs[5]?.cache?.hasRun).toBe(false);
+    expect(reversed.input.runs.filter((r) => r.cache?.hasRun === false)).toHaveLength(1);
+  });
+
+  // Red: let one daemon's fault (a start that throws) reject the pool, or skip the daemons not yet started.
+  test("a failing daemon leaves every other daemon measured and judged", async () => {
+    const r = await judged({
+      startThrows: (k) => k === 3,
+      closeDelay: (k) => (11 - k) * 2,
+    });
+    // d3 is a P run: only its key is unmeasurable; the N key is judged on its 6 runs
+    expect(verdicts(r.facts)).toEqual({
+      "echo-drop:sidecar": "matches",
+      "echo-drop:sidecar+stop": "unmeasurable",
+    });
+    expect(r.input.runs).toHaveLength(12);
+    expect(r.trace.starts).toHaveLength(12); // the warm step and 11 measured daemons
+    const prep = await judged({
+      prepare: async (_w, dc) => {
+        if (dc.endsWith("/d0")) throw new Error("copy blew up");
+        return undefined;
+      },
+    });
+    expect(verdicts(prep.facts)["echo-drop:sidecar+stop"]).toBe("matches");
+    expect(prep.input.runs).toHaveLength(12);
+    expect(prep.trace.starts).toHaveLength(12);
   });
 
   // Red: skip the sha256 comparison, swallow a failed copy, or copy to another relative path.
@@ -1765,11 +1873,16 @@ describe("PR-680 r5b: the output file", () => {
       assemblyHash: sha,
       assemblyFiles: 2,
       requests: 600,
+      pool: 4,
       cacheListing: [],
       facts: two,
     };
     expect(parseEchoModeFile(JSON.stringify(ok)).facts[0]?.measured).toBe(true);
     expect(parseEchoModeFile(JSON.stringify(ok)).requests).toBe(600);
+    // Red: read `pool` loosely (0, 1.5, "4" or absent would pass): it is provenance the record carries.
+    expect(parseEchoModeFile(JSON.stringify(ok)).pool).toBe(4);
+    for (const pool of [0, -1, 1.5, "4", null, undefined])
+      expect(() => parseEchoModeFile(JSON.stringify({ ...ok, pool }))).toThrow("pool");
     for (const facts of [
       [],
       two.slice(1),

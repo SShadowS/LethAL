@@ -15,6 +15,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import {
+  ECHO_MODE_POOL,
   ECHO_MODE_REQUESTS,
   type EchoModeFile,
   echoModeCarryLine,
@@ -78,6 +79,7 @@ if (import.meta.main) {
         assemblyHash: EMPTY_HASH,
         assemblyFiles: 0,
         requests: ECHO_MODE_REQUESTS,
+        pool: ECHO_MODE_POOL,
         cacheListing: [],
         facts: ECHO_MODE_FACTS.map((fact) => ({
           fact,
@@ -110,6 +112,7 @@ if (import.meta.main) {
         assemblyHash: result.fingerprint?.hash ?? EMPTY_HASH,
         assemblyFiles: result.fingerprint?.files ?? 0,
         requests: result.requests,
+        pool: ECHO_MODE_POOL,
         cacheListing: result.input.cache?.listing ?? [],
         facts,
       };
