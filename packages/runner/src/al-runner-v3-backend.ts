@@ -3735,6 +3735,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     echoDropFacts?: Readonly<Record<string, string>>;
     /** PR-680: forces the record's `echoDropSidecarSha`. */
     echoDropSidecarSha?: string;
+    /** PR-680 (review m2): forces the sha256 of the sidecar file beside the binary (unit tests that do not run `status()`). */
+    besideSidecarSha?: string;
     /** PR-680 (tests only): bends the entries a drop re-encoded without echoes, before the guard compares them. */
     echoDropReencodeTamper?: (entries: readonly SentEntry[]) => readonly SentEntry[];
     /** PR-402: forces the `login-replay` build fact (unit tests that do not run `status()`). */
@@ -4348,6 +4350,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       ).catch((e: unknown) => e as Error);
       if (sidecar instanceof Error) return { ok: false, details: sidecar.message };
       this.sidecarPath = sidecar.path;
+      // PR-680 (review m2): the file `.gated` names beside the binary (hashed in `sessionSidecarSha` when it matters).
+      this.besideSidecarPath = pinnedSidecar(this.cfg.alRunnerPath, gated)?.path;
       // R998: a named sidecar that is not the build's own is used, and says so under a code of its own.
       if (sidecar.warning !== undefined)
         this.notify(
@@ -4568,8 +4572,23 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       this.sidecarShaKnown = sha;
       return sha;
     });
-    return this.sidecarShaMemo;
+    // PR-680 (review m2): with a sidecar passed AND one beside the binary, the beside file (the one `.gated` names) is
+    // hashed once too. A missing file or a failed read leaves it unknown.
+    const beside = this.besideSidecarPath;
+    if (this.sidecarBeside && beside !== undefined && existsSync(beside))
+      this.besideShaMemo ??= sha256OfFile(beside).then(
+        (sha) => {
+          this.besideShaKnown = sha;
+          return sha;
+        },
+        () => undefined,
+      );
+    return Promise.all([this.sidecarShaMemo, this.besideShaMemo]).then(([own]) => own);
   }
+  /** PR-680 (review m2): the sidecar file `.gated` names beside the binary, set by `status()` when the build has one. */
+  private besideSidecarPath: string | undefined;
+  private besideShaMemo: Promise<string | undefined> | undefined;
+  private besideShaKnown: string | undefined;
 
   /**
    * PR-680: may a request that carries the stop (`stop`) or not drop its echoes? Its set is a subset of {sidecar, stop}:
@@ -4599,7 +4618,15 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   private echoSidecarShaMatches(): boolean {
     if (!this.echoSidecarSession()) return true;
     const recordSha = this.seams.echoDropSidecarSha ?? this.echoDropRecordSidecarSha;
-    return this.sidecarShaKnown !== undefined && this.sidecarShaKnown === recordSha;
+    if (this.sidecarShaKnown === undefined || this.sidecarShaKnown !== recordSha) return false;
+    // PR-680 (review m2): a session that passes a sidecar AND has a `dotnet-sidecar/` beside its binary may load either
+    // file (al-runner looks beside its binary whatever the config says). The sets lift only if the beside file, the one
+    // `.gated` names, hashes to the record's sha too; unknown or missing: no lift.
+    if (this.sidecarBeside) {
+      const beside = this.seams.besideSidecarSha ?? this.besideShaKnown;
+      return beside !== undefined && beside === recordSha;
+    }
+    return true;
   }
 
   /** PR-680: the request's own set's key (PR-679's rule for the empty set), and the sidecar sha. */
@@ -4636,6 +4663,9 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   private echoDropLine(): string {
     const why = this.sessionEchoWhy();
     if (why !== undefined) return `echo drop off (${why}) (PR-679)`;
+    // PR-680 (review m4): a session that only auto-loads the sidecar beside its binary names that, not "no measured set".
+    if (this.sidecarPath === undefined && this.sidecarBeside)
+      return "echo drop off (its al-runner binary has a dotnet-sidecar/ beside it, which al-runner loads whatever the config says; only a sidecar passed with --dotnet-sidecar was measured (PR-685, R1327, R1350)) (PR-680)";
     const hasSidecar = this.echoSidecarSession();
     // A request is on the sidecar set exactly when the session has a sidecar; it is on the stop set when it carries the stop.
     const sets: string[] = [];

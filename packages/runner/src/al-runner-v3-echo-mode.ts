@@ -10,7 +10,7 @@
  *
  * The layout is PR-442's in this probe's OWN copy (ids 50810-50829): e1 whole codeunit with resource `MUT-A`, e2 cut through
  * `A_Reader1` with `MUT-B`, in the modes T-flag, T-plain, C-method. Each run has its own fresh daemon, which answers two
- * requests (N), or three (P: two with the stop, then one without). Request 2 and 3 use FRESH resources, and every request is
+ * requests (N), or four (P: stop, stop, no stop, stop). Requests 2 to 4 use FRESH resources, and every request is
  * judged at full strength (PR-442's per-run rule on all 14 channels, and the selector).
  */
 import { randomUUID } from "node:crypto";
@@ -218,14 +218,15 @@ const appJsons = (kind: EchoKind): { target: string; tests: string } => {
 // ---------------------------------------------------------------------------------------------------------------------
 
 /**
- * The resource each entry is sent in request `index` of a daemon (0, 1 or 2). Request 0 is PR-442's (MUT-Z, MUT-A, MUT-B);
- * requests 1 and 2 use FRESH resources, never one an earlier request used (review S2: a swap would let a reader that
- * kept the previous request's value pass by luck). Index 2 exists only in P runs.
+ * The resource each entry is sent in request `index` of a daemon (0 to 3). Request 0 is PR-442's (MUT-Z, MUT-A, MUT-B);
+ * the others use FRESH resources, never one an earlier request used (review S2: a swap would let a reader that kept the
+ * previous request's value pass by luck). Indexes 2 and 3 exist only in P runs.
  */
 export const ECHO_REQUEST_RESOURCES: readonly Readonly<Record<string, string>>[] = [
   { e0: ENTRY_SENT.e0 ?? "", e1: ENTRY_SENT.e1 ?? "", e2: ENTRY_SENT.e2 ?? "" },
   { e0: "MUT-Y", e1: "MUT-C", e2: "MUT-D" },
   { e0: "MUT-X", e1: "MUT-E", e2: "MUT-F" },
+  { e0: "MUT-W", e1: "MUT-G", e2: "MUT-H" },
 ];
 export function echoModeResources(index: number): Readonly<Record<string, string>> {
   const r = ECHO_REQUEST_RESOURCES[index];
@@ -235,7 +236,9 @@ export function echoModeResources(index: number): Readonly<Record<string, string
 
 /**
  * The requests one daemon answers, in order. `stop`: the request carries PR-256's flags. N runs: two requests. P runs:
- * two with the stop, then a THIRD on the same daemon WITHOUT it (N's shape, review S4), judged by N's table.
+ * two with the stop, a THIRD on the same daemon WITHOUT it (N's shape, review S4, judged by N's table), then a FOURTH
+ * with the stop again (review S-new: production's order is stop, held no-stop, stop, and a stopped request that follows
+ * a no-stop one was never measured).
  */
 export function echoModeRequestPlan(run: EchoRunKind): readonly { index: number; stop: boolean }[] {
   return run === "N"
@@ -247,6 +250,7 @@ export function echoModeRequestPlan(run: EchoRunKind): readonly { index: number;
         { index: 0, stop: true },
         { index: 1, stop: true },
         { index: 2, stop: false },
+        { index: 3, stop: true },
       ];
 }
 
@@ -697,10 +701,9 @@ export interface EchoModeDaemon {
   ask(body: Record<string, unknown>): Promise<EchoModeAnswer>;
   close(): Promise<void>;
 }
-/** The sidecar a sidecar-kind daemon is STARTED with (review S1): `--dotnet-sidecar <path>` and one assembly folder. */
+/** The sidecar a sidecar-kind daemon is STARTED with (review S1): `--dotnet-sidecar <path>`, and no assembly folder. */
 export interface EchoSidecar {
   readonly path: string;
-  readonly assemblyDir: string;
 }
 export interface EchoModeDeps {
   /**
@@ -720,8 +723,9 @@ export interface EchoModeDeps {
 
 /**
  * The serve argv of a probe daemon. The sidecar kind passes the sidecar the way production does (the backend's serve
- * start: `--dotnet-sidecar <dll>` then one `--dotnet-assembly-dir <dir>`), never relying on al-runner finding a
- * `dotnet-sidecar/` folder beside its binary. The plain kind passes neither.
+ * start: `--dotnet-sidecar <dll>`, then one `--dotnet-assembly-dir` per configured probing path). The probe has no probing
+ * paths, as a production session with none, so it passes ZERO assembly dirs (review m1). It never relies on al-runner
+ * finding a `dotnet-sidecar/` folder beside its binary. The plain kind passes neither.
  */
 export function echoModeServeArgs(bcVersion: string, sidecar?: EchoSidecar): string[] {
   return [
@@ -730,14 +734,7 @@ export function echoModeServeArgs(bcVersion: string, sidecar?: EchoSidecar): str
     "--no-download",
     "--environment",
     "onprem",
-    ...(sidecar !== undefined
-      ? [
-          "--dotnet-sidecar",
-          resolve(sidecar.path),
-          "--dotnet-assembly-dir",
-          resolve(sidecar.assemblyDir),
-        ]
-      : []),
+    ...(sidecar !== undefined ? ["--dotnet-sidecar", resolve(sidecar.path)] : []),
   ];
 }
 
@@ -820,7 +817,7 @@ async function writeApps(dir: string, kind: EchoKind): Promise<{ app: string; te
 
 /**
  * Every run of the probe: 2 kinds x 2 replay x 3 modes x 2 runs = 24 fresh daemons. An N daemon answers two requests; a P
- * daemon three (two with the stop, then one without), each with FRESH resources (`echoModeRequestPlan`). Then two more
+ * daemon four (stop, stop, no stop, stop), each with FRESH resources (`echoModeRequestPlan`). Then two more
  * plain daemons (login replay off and on) that each run one `es` entry alone. `env`'s binary is the build WITH its sidecar,
  * started with `deps.sidecar` as production does; `plainBinary` is a copy with no sidecar beside it, started with none.
  * Never throws: a run with no answer is `{ failed }`.

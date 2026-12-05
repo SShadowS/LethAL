@@ -29,9 +29,10 @@ The legs:
   mechanically (ids and the name prefix only, pinned by a test). It measures whether every entry's selector reads its own
   resource, and whether any of PR-442's other channels carries, on the two paths PR-679 keeps its echoes on: `echo-drop:sidecar`, `echo-drop:stop` and
   `echo-drop:sidecar+stop` (invented ids 50810-50829; spec `docs/superpowers/specs/2026-12-05-pr680-echo-drop-modes.md`).
-  24 fresh daemons (kind x replay x mode x run). An N daemon answers two requests; a P daemon three (two with the stop,
-  then one without). Requests 2 and 3 use FRESH resources, and every request is judged at full strength. The sidecar
-  kind's daemons are started with `--dotnet-sidecar <dll>` and one `--dotnet-assembly-dir`, as the backend does. Two more
+  24 fresh daemons (kind x replay x mode x run). An N daemon answers two requests; a P daemon four (stop, stop, no
+  stop, stop: production's order with a held request between). Requests 2 to 4 use FRESH resources, and every request is
+  judged at full strength. The sidecar kind's daemons are started with `--dotnet-sidecar <dll>` and no
+  `--dotnet-assembly-dir` (production with no probing paths). Two more
   plain daemons (login replay off and on) each run one `es` entry alone, which must read `REFUSED`. In the sidecar kind
   two `es` entries (own nonce, one .NET call only the sidecar answers) sit first and last, the readers adjacent, each
   judged by its own row; the "between" proof is one request's last `es` then the next request's first. A key is written to `echoDropFacts` (`.gated` and the ledger row) only when its output entry has

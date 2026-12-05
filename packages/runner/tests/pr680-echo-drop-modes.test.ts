@@ -3,7 +3,7 @@
 // docs/superpowers/specs/2026-12-05-pr680-echo-drop-modes.md. Call counters and request bodies only, never time.
 import { afterEach, describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AlRunnerV3EchoDropError } from "../src/al-runner-v3-backend";
@@ -68,7 +68,6 @@ const SIDECAR_BIN = "/fake/sidecar/al-runner";
 const PLAIN_BIN = "/fake/plain/al-runner";
 const FAKE_SIDECAR: EchoSidecar = {
   path: "/fake/sidecar/dotnet-sidecar/AlDotNetSidecar.dll",
-  assemblyDir: "/fake/sidecar/dotnet-sidecar",
 };
 const SKIP_TEXT = `NotRun: out-of-scope: the test ${ECHO_MODE_CU}.A_Reader1 failed before it, and stopAfterFirstFailure (--stop-after-first-failure) so it was not run`;
 
@@ -319,7 +318,7 @@ describe("PR-680: the probe's requests and expected rows", () => {
     // an N daemon answers TWO requests, a P daemon THREE (loop order: replay, mode, then N before P); the last two
     // daemons, the plain es-alone ones, answer one each
     expect(trace.asks.slice(0, 24).map((a) => a.length)).toEqual(
-      Array.from({ length: 24 }, (_, i) => (i % 2 === 0 ? 2 : 3)),
+      Array.from({ length: 24 }, (_, i) => (i % 2 === 0 ? 2 : 4)),
     );
     expect(trace.asks[24]?.length).toBe(1);
     expect(trace.asks[25]?.length).toBe(1);
@@ -335,11 +334,12 @@ describe("PR-680: the probe's requests and expected rows", () => {
       { index: 0, stop: true },
       { index: 1, stop: true },
       { index: 2, stop: false },
+      { index: 3, stop: true },
     ]);
   });
 
-  // Red: send a swap again, or reuse a resource, or give the third request the stop (review S2, S4).
-  test("every request of a daemon gets FRESH resources (never one an earlier request used); the P daemon's third carries no stop", async () => {
+  // Red: send a swap again, or reuse a resource, or give the third request the stop, or drop the fourth (S2, S4, S-new).
+  test("every request of a daemon gets FRESH resources (never one an earlier request used); the P daemon's third carries no stop, its fourth does", async () => {
     const { trace } = await probe();
     const flat = (r: Readonly<Record<string, string>>) => Object.values(r);
     expect(new Set(ECHO_REQUEST_RESOURCES.flatMap(flat)).size).toBe(
@@ -349,7 +349,9 @@ describe("PR-680: the probe's requests and expected rows", () => {
       "MUT-A/MUT-B",
       "MUT-C/MUT-D",
       "MUT-E/MUT-F",
+      "MUT-G/MUT-H",
     ]);
+    expect(ECHO_REQUEST_RESOURCES[3]?.e0).toBe("MUT-W");
     for (const a of trace.asks.slice(0, 24)) {
       const seen = new Set<string>();
       for (const [i, x] of a.entries()) {
@@ -361,10 +363,10 @@ describe("PR-680: the probe's requests and expected rows", () => {
           seen.add(v);
           expect(v).toBe(ECHO_REQUEST_RESOURCES[i]?.[e.id] ?? "?");
         }
-        // requests 0 and 1 of a P daemon carry the stop; its third (and every N request) does not
+        // a P daemon's requests 0, 1 and 3 carry the stop; its third (and every N request) does not
         const hasStop = x.body.stopAfterFirstFailure === true;
-        const isP = a.length === 3;
-        expect(hasStop).toBe(isP && i < 2);
+        const isP = a.length === 4;
+        expect(hasStop).toBe(isP && i !== 2);
         for (const e of entries as { stopGroup?: string }[])
           expect(e.stopGroup !== undefined).toBe(hasStop);
       }
@@ -394,7 +396,7 @@ describe("PR-680: the probe's requests and expected rows", () => {
     expect(trace.sidecars.slice(0, 12).every((s) => s === undefined)).toBe(true);
     expect(trace.sidecars.slice(12, 24).every((s) => s === FAKE_SIDECAR)).toBe(true);
     expect(trace.sidecars.slice(24).every((s) => s === undefined)).toBe(true);
-    // production's argv: `--dotnet-sidecar <dll>` then one `--dotnet-assembly-dir <dir>`, as the backend's serve start does
+    // production's argv with no probing paths (review m1): `--dotnet-sidecar <dll>` and ZERO `--dotnet-assembly-dir`
     const args = echoModeServeArgs("28", FAKE_SIDECAR);
     expect(args.slice(0, 5)).toEqual([
       "--bc-version",
@@ -403,12 +405,8 @@ describe("PR-680: the probe's requests and expected rows", () => {
       "--environment",
       "onprem",
     ]);
-    expect(args.slice(5)).toEqual([
-      "--dotnet-sidecar",
-      FAKE_SIDECAR.path,
-      "--dotnet-assembly-dir",
-      FAKE_SIDECAR.assemblyDir,
-    ]);
+    expect(args.slice(5)).toEqual(["--dotnet-sidecar", FAKE_SIDECAR.path]);
+    expect(args.filter((a) => a === "--dotnet-assembly-dir")).toHaveLength(0);
     expect(echoModeServeArgs("28")).toHaveLength(5);
     expect(echoModeServeArgs("28").join(" ")).not.toContain("dotnet");
     // a real (unfaked) probe with no sidecar to start with is refused, never started on a folder al-runner finds itself
@@ -435,7 +433,7 @@ describe("PR-680: the probe's requests and expected rows", () => {
     const plain = echoModeBody("C-method", "P", ["/r"], 0, "plain");
     expect((plain.body.entries as { id: string }[]).map((e) => e.id)).toEqual(["e0", "e1", "e2"]);
     expect(Object.keys(plain.sent)).toEqual(["e0", "e1", "e2"]);
-    expect(() => echoModeBody("T-flag", "N", ["/r"], 3, "plain")).toThrow(/no request 3/);
+    expect(() => echoModeBody("T-flag", "N", ["/r"], 4, "plain")).toThrow(/no request 4/);
   });
 
   test("every es nonce differs across ALL requests of a probe (a stale AppContext value cannot pass by construction)", async () => {
@@ -447,9 +445,9 @@ describe("PR-680: the probe's requests and expected rows", () => {
           .filter((e) => (ECHO_ES_IDS as readonly string[]).includes(e.id) || e.id === "r0")
           .map((e) => e.resources[ENTRY_RESOURCE]),
       );
-    // sidecar daemons: 6 N x 2 requests x 2 es + 6 P x 3 requests x 2 es, plus the two es-alone requests
-    expect(nonces).toHaveLength(62);
-    expect(new Set(nonces).size).toBe(62);
+    // sidecar daemons: 6 N x 2 requests x 2 es + 6 P x 4 requests x 2 es, plus the two es-alone requests
+    expect(nonces).toHaveLength(74);
+    expect(new Set(nonces).size).toBe(74);
     // and with the real generator, too
     const real = await probe(
       undefined,
@@ -685,6 +683,34 @@ describe("PR-680: the judge", () => {
         [factKey]: "diverged",
       });
     }
+  });
+
+  // Red: drop the fourth request from the plan (review S-new: a STOPPED request after a no-stop one was never measured).
+  test("a carry only in a P daemon's FOURTH request (the stop again, after the no-stop one) reads diverged for the stop keys only", async () => {
+    for (const [factKey, kind] of [
+      ["echo-drop:stop", "plain"],
+      ["echo-drop:sidecar+stop", "sidecar"],
+    ] as const) {
+      const { runs, refused } = await probe({
+        carry: (i, entry) =>
+          i.kind === kind && i.run === "P" && i.req === 3 && entry === "e2" ? "MUT-Q" : undefined,
+      });
+      expect(verdicts(judgeEchoModeFacts(runs, refused))).toEqual({
+        ...MATCH,
+        [factKey]: "diverged",
+      });
+    }
+    // a P run that stops after three requests is unmeasurable, not judged on what it has
+    const { runs, refused } = await probe();
+    const cut = runs.map((r) =>
+      r.kind === "plain" && r.run === "P" && r.mode === "T-flag" && !r.replay
+        ? { ...r, requests: r.requests.slice(0, 3) }
+        : r,
+    );
+    expect(verdicts(judgeEchoModeFacts(cut, refused))).toEqual({
+      ...MATCH,
+      "echo-drop:stop": "unmeasurable",
+    });
   });
 
   // Red: skip the clean-default check on request 2 (review S3).
@@ -1137,9 +1163,76 @@ describe("PR-680: the consumer lifts only the EXACT set's key", () => {
       expect(mutantBodies(r).length).toBeGreaterThanOrEqual(1);
       expect(kept(r)).toBe(true);
       const s = r.b.entriesStats();
-      expect(s.echoDropsPlain + s.echoDropsStop + s.echoDropsSidecar + s.echoDropsSidecarStop).toBe(0);
+      expect(s.echoDropsPlain + s.echoDropsStop + s.echoDropsSidecar + s.echoDropsSidecarStop).toBe(
+        0,
+      );
       expect(s.echoKeptSidecar).toBeGreaterThanOrEqual(1);
     }
+  });
+
+  // Review m4: the status line of a beside-only session names the real reason.
+  // Red: drop the beside-only branch of echoDropLine (it then says "no measured set").
+  test("the status line of a beside-only session names the sidecar beside the binary; a passed-sidecar session does not", async () => {
+    const line = (r: LanesRig) => (r.b as unknown as { echoDropLine(): string }).echoDropLine();
+    const all = {
+      "echo-drop:sidecar": "matches",
+      "echo-drop:sidecar+stop": "matches",
+      "echo-drop:stop": "matches",
+    };
+    const beside = await rig({ sidecarBeside: true, facts: all, sidecarSha: SIDECAR_SHA });
+    expect(line(beside)).toBe(
+      "echo drop off (its al-runner binary has a dotnet-sidecar/ beside it, which al-runner loads whatever the config says; only a sidecar passed with --dotnet-sidecar was measured (PR-685, R1327, R1350)) (PR-680)",
+    );
+    const passed = await ran({ sidecar: true, sidecarSha: SIDECAR_SHA, facts: all });
+    expect(line(passed)).toBe("echo drop on for sidecar, sidecar+stop (PR-679, PR-680)");
+  });
+
+  // Review m2: a passed sidecar AND a dotnet-sidecar/ beside the binary: al-runner may load either.
+  // Red: drop the beside check in echoSidecarShaMatches (the passed sidecar's sha alone then lifts).
+  test("a session with a passed sidecar AND one beside the binary lifts only when the beside file hashes to the record's sha too", async () => {
+    const o = { sidecar: true, sidecarBeside: true, sidecarSha: SIDECAR_SHA } as const;
+    const facts = { "echo-drop:sidecar": "matches" };
+    const other = createHash("sha256").update("another beside sidecar").digest("hex");
+    // both match: lifts, counted under the sidecar set
+    const both = await rig({ ...o, facts });
+    both.b.seams.besideSidecarSha = SIDECAR_SHA;
+    await baseline(both);
+    await prefetch(both, ["M0001", "M0002"]);
+    expect(dropped(both)).toBe(true);
+    expect(both.b.entriesStats().echoDropsSidecar).toBeGreaterThanOrEqual(1);
+    // the beside file differs: keeps, under the sidecar reason
+    const differs = await rig({ ...o, facts });
+    differs.b.seams.besideSidecarSha = other;
+    await baseline(differs);
+    await prefetch(differs, ["M0001", "M0002"]);
+    expect(kept(differs)).toBe(true);
+    expect(differs.b.entriesStats().echoKeptSidecar).toBeGreaterThanOrEqual(1);
+    expect(differs.b.entriesStats().echoKeptStop).toBe(0);
+    // the beside file is unknown (not read, not forced): keeps
+    const unknown = await ran({ ...o, facts });
+    expect(kept(unknown)).toBe(true);
+    expect(unknown.b.entriesStats().echoKeptSidecar).toBeGreaterThanOrEqual(1);
+  });
+
+  test("the beside file is HASHED from the path status() read from .gated: same bytes lift, other bytes and a missing file keep", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "pr680-beside-"));
+    roots.push(dir);
+    const same = join(dir, "same.dll");
+    const diff = join(dir, "diff.dll");
+    await writeFile(same, "not a real dll"); // the rig's passed sidecar has these bytes: SIDECAR_SHA
+    await writeFile(diff, "some other dll");
+    const o = { sidecar: true, sidecarBeside: true, sidecarSha: SIDECAR_SHA } as const;
+    const facts = { "echo-drop:sidecar": "matches" };
+    const run = async (path: string) => {
+      const r = await rig({ ...o, facts });
+      (r.b as unknown as { besideSidecarPath: string }).besideSidecarPath = path;
+      await baseline(r);
+      await prefetch(r, ["M0001", "M0002"]);
+      return r;
+    };
+    expect(dropped(await run(same))).toBe(true);
+    expect(kept(await run(diff))).toBe(true);
+    expect(kept(await run(join(dir, "missing.dll")))).toBe(true);
   });
 
   test("a session with no sidecar still follows PR-679's rule for the empty set, with no keys at all", async () => {
