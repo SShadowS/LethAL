@@ -1362,7 +1362,7 @@ that ordering is the priority.
 - **R1352** · FlowFields as DO writes them as a generated BC differential (family flowfields, PR-687): 67 of 67 cells equal on BC 28.4 (bc1) and al-runner edge-2dc353892; nothing filed · [R1352.md](docs/roadmap/R1352.md) · done (848be5175)
 - **R1353** · Field validation as DO writes it as a generated BC differential (family field-validation, PR-690): 79 of 79 cells equal on BC 28.4 (bc1) and al-runner edge-2dc353892; nothing filed · [R1353.md](docs/roadmap/R1353.md) · done (5a191f514)
 - **R1354** · LETHAL_ALRUNNER_V3_CANDIDATE is read only by the update gate's itest: `lethal run` has no route to measure an ungated al-runner build (an upstream PR's build, a candidate) against a project · [R1354.md](docs/roadmap/R1354.md) · open — filed 2026-12-05 (PR-691)
-- **R1355** · DO's top refusal shapes measured for upstream (PR-691): draft PR 10177 frees 34 of 198 #8002 refusals, TableSeq32's 164 are NumberSequence.Range (BC keeps it); the shared ClearAll store is #9657's item; RelationFieldNo filed as #10396 · [R1355.md](docs/roadmap/R1355.md) · done (PR-691)
+- **R1355** · DO's top refusal shapes measured for upstream (PR-691): draft PR 10177 frees 34 of 198 #8002 refusals, TableSeq32's 164 are NumberSequence.Range (BC keeps it); the shared ClearAll store is #9657's item; RelationFieldNo filed as #10396 · [R1355.md](docs/roadmap/R1355.md) · done (15ee3c7a1, PR-691; follow-up PR-692: corpus probe #1993)
 
 ---
 
