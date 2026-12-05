@@ -208,6 +208,63 @@ describe("suspendLogWarning: the run's warning, cross-checked with LethAL's own 
   });
 });
 
+describe("PR-658: the freeze watch feeds the void rule", () => {
+  const SUSP = judgeSleepWindow(
+    log(beat("07:00:05"), sleep("07:03:00", "07:03:01")),
+    t("07:01:00"),
+    t("07:39:00"),
+    t("07:40:30"),
+  );
+  const watch = (times: number[], blind?: string) => ({ freezes: times.length, blind, times });
+  test("a clean log and a clean watch vouch: run-suspend-log, the watch's count said", () => {
+    const w = suspendLogWarning({ verdict: "clean" }, 0, watch([]));
+    expect(w?.code).toBe(SUSPEND_LOG_CODE);
+    expect(w?.message).toContain("freeze watch saw 0 freeze(s)");
+  });
+  test("a clean log and one freeze: VOID, and the freeze the log does not show is said", () => {
+    const w = suspendLogWarning({ verdict: "clean" }, 0, watch([t("07:10:00")]));
+    expect(w?.code).toBe(TIMINGS_VOID_CODE);
+    expect(w?.message).toContain("the freeze watch saw 1 freeze(s) the log does not show");
+  });
+  test("a clean log and a blind watch: VOID, the watch cannot vouch, and no freeze is claimed", () => {
+    const w = suspendLogWarning({ verdict: "clean" }, 0, watch([], "its worker ended mid-run"));
+    expect(w?.code).toBe(TIMINGS_VOID_CODE);
+    expect(w?.message).toContain("the freeze watch cannot vouch (its worker ended mid-run)");
+    expect(w?.message).not.toContain("freeze(s) the log does not show");
+  });
+  test("DISAGREE by time: a freeze within 2 s of the logged suspend is the watch seeing it", () => {
+    const w = suspendLogWarning(SUSP, 0, watch([t("07:03:02")]));
+    expect(w?.code).toBe(TIMINGS_VOID_CODE);
+    expect(w?.message).not.toContain("DISAGREE");
+  });
+  test("DISAGREE by time: a freeze 30 s away does not count, so the disagreement is said", () => {
+    const w = suspendLogWarning(SUSP, 0, watch([t("07:03:31")]));
+    expect(w?.message).toContain(
+      "they DISAGREE: the log shows a suspend the clock did not see (nor did the freeze watch)",
+    );
+  });
+  const TWO = judgeSleepWindow(
+    log(beat("07:00:05"), sleep("07:03:00", "07:03:01"), sleep("07:20:00", "07:20:01")),
+    t("07:01:00"),
+    t("07:39:00"),
+    t("07:40:30"),
+  );
+  test("review 2: per suspend: one the watch saw does not hide one it missed", () => {
+    const w = suspendLogWarning(TWO, 0, watch([t("07:03:01")]));
+    expect(w?.message).toContain("(nor did the freeze watch): 2026-12-02T07:20:00Z");
+    expect(w?.message).not.toContain("07:03:00Z,");
+  });
+  test("review 1: past the kept times, a suspend after the last kept freeze is not called a disagreement", () => {
+    const dropped = { freezes: 80, blind: undefined, times: [t("07:03:01")] };
+    expect(suspendLogWarning(TWO, 0, dropped)?.message).not.toContain("DISAGREE");
+  });
+  test("review 3: a blind watch is never said to have missed the suspend", () => {
+    const w = suspendLogWarning(SUSP, 0, watch([], "its worker ended mid-run"));
+    expect(w?.message).toContain("the clock did not see (the freeze watch cannot vouch)");
+    expect(w?.message).not.toContain("nor did the freeze watch");
+  });
+});
+
 describe("readSleepVerdict", () => {
   test("no log file means no verdict (undefined), not clean", () => {
     expect(

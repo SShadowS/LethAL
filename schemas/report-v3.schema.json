@@ -88,6 +88,7 @@
               "test-symbols-unverified",
               "project-symlink-skipped",
               "run-timings-void",
+              "run-froze",
               "baseline-test-stopped",
               "al-runner-v3-serve-default-fallback",
               "al-runner-v3-serve-default-fallback-warmup",

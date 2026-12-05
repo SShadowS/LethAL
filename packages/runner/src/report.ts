@@ -350,6 +350,8 @@ export type Caveat =
   | "test-symbols-unverified"
   | "project-symlink-skipped"
   | "run-timings-void"
+  // PR-658 (R1336): the freeze watch saw a task freeze of 150 ms or more during the run.
+  | "run-froze"
   | "baseline-test-stopped"
   | "al-runner-v3-serve-default-fallback"
   | "al-runner-v3-serve-default-fallback-warmup"
@@ -826,13 +828,28 @@ export const CAVEAT_INTERPRETATIONS: Record<Caveat, Interpretation> = {
     meaning:
       "This run MAY have spanned a server1 suspend: the host's suspend log (`/coord/host/sleep.jsonl`, written by the " +
       "sleep hook) shows one, or cannot vouch for the run (a writer gap, a lost start, an unreadable log), or LethAL's own " +
-      "clock saw one. The `run-timings-void` warning says which. By the owner's rule (2026-12-01) every timed reading of " +
-      "this run is VOID: its wall time, per-mutant and per-phase figures, and any speed comparison made from it. Re-run " +
-      "it before quoting a time.",
+      "clock saw one, or its freeze watch saw a task freeze or cannot vouch (PR-658). The `run-timings-void` warning says " +
+      "which. By the owner's rule (2026-12-01) every timed reading of this run is VOID: its wall time, per-mutant and " +
+      "per-phase figures, and any speed comparison made from it. Re-run it before quoting a time.",
     entailedNegative:
-      "Does not mean any verdict is wrong: LethAL's deadlines are monotonic, so a sleep cannot turn a pass into a " +
-      "timeout (PR-264). Does not mean the run was cut short.",
+      "Does not mean any verdict is wrong because of a sleep: LethAL's deadlines are monotonic, so a sleep cannot turn a " +
+      "pass into a timeout (PR-264). A task freeze can: when the run also carries `run-froze`, read that caveat. Does not " +
+      "mean the run was cut short.",
     basis: "R1154",
+  },
+  "run-froze": {
+    meaning:
+      "LethAL's freeze watch (a timer on its own thread, PR-658) fired at least 150 ms late during this run: LethAL's " +
+      "threads were stalled while the monotonic clock kept running, as a failed suspend attempt does (CPU throttling of " +
+      "the process looks the same; the watch cannot tell which). The `run-froze` warning " +
+      "gives the count, the largest freeze and when. Durations and deadlines include the freezes, so a test can run past " +
+      "its deadline because of the host: a `timeout-killed` verdict in this run may come from the host, not the mutant. " +
+      "Re-run those mutants before trusting them. Every timed reading of this run is void too.",
+    entailedNegative:
+      "Does not mean any verdict other than `timeout-killed` is in doubt: a freeze delays a test, it does not change " +
+      "what the test asserts. Does not mean a freeze shorter than about 150 ms did not happen: the watch cannot tell those " +
+      "from load. Never moves a verdict.",
+    basis: "R1336",
   },
   "baseline-test-stopped": {
     meaning:
@@ -4074,6 +4091,8 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
   // PR-584 - see CAVEAT_INTERPRETATIONS["run-timings-void"]. From the warning itself: no field.
   if (events.some((e) => e.type === "warning" && e.code === "run-timings-void"))
     caveats.push("run-timings-void");
+  // PR-658 - see CAVEAT_INTERPRETATIONS["run-froze"]. From the warning itself, on every host: no field.
+  if (events.some((e) => e.type === "warning" && e.code === "run-froze")) caveats.push("run-froze");
   // PR-589 review S3: the run's own suspend-log verdict, so a reader (bench-record) never re-judges a window it can
   // only guess. `void` wins over `clean`; absent when the host had no log (or the report predates PR-589).
   const suspendLog: "clean" | "void" | undefined = events.some(

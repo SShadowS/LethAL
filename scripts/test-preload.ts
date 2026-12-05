@@ -59,6 +59,8 @@ process.env.LETHAL_TEST_FAKE_HOME = fake;
 process.env.LETHAL_HEAVY_CGROUP_DIR = join(fake, "no-cgroup");
 // PR-584: tests never read the host's suspend log under /coord; a missing file reads as "no log on this host".
 process.env.LETHAL_SLEEP_LOG = join(fake, "no-sleep-log.jsonl");
+// PR-658: no freeze-watch worker per runSession in tests (a loaded VERIFY could make it fire); tests inject a reading.
+process.env.LETHAL_FREEZE_WATCH = "off";
 process.env.USERPROFILE = fake;
 process.env.HOME = fake;
 

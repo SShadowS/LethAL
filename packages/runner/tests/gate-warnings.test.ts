@@ -119,6 +119,21 @@ describe("assertGateWarnings", () => {
     ).toThrow(/Extra: \["x"\]\. Missing: \[\]/);
   });
 
+  test("PR-658: run-froze and run-freeze-watch-blind follow the host: logged only, and another new code still fails", () => {
+    const real = console.log;
+    console.log = () => {};
+    try {
+      expect(() =>
+        assertGateWarnings("g", "l", ["a", "run-froze", "run-freeze-watch-blind"], ["a"]),
+      ).not.toThrow();
+      expect(() => assertGateWarnings("g", "l", ["a", "run-froze", "x"], ["a"])).toThrow(
+        /Extra: \["x"\]\. Missing: \[\]/,
+      );
+    } finally {
+      console.log = real;
+    }
+  });
+
   test("PR-294: al-runner-v3-pinned-not-current is logged only, never compared", () => {
     const real = console.log;
     console.log = () => {};

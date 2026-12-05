@@ -2010,6 +2010,8 @@ describe("generated JSON Schemas — report and stream (R152)", () => {
         "project-symlink-skipped",
         // PR-584: added to v38 while it is unreleased, as PR-537 and PR-538 did
         "run-timings-void",
+        // PR-658: added to v38 while it is unreleased
+        "run-froze",
         "baseline-test-stopped",
         "al-runner-v3-serve-default-fallback",
         "al-runner-v3-serve-default-fallback-warmup",

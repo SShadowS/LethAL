@@ -282,6 +282,12 @@ import {
 } from "./events";
 import type { HangRefusedFile, PreprocExcludedFile } from "./excluded-sites";
 import { ActivationFailure } from "./failure-classes";
+import {
+  type FreezeReading,
+  type FreezeWatch,
+  defaultFreezeWatch,
+  freezeWarnings,
+} from "./freeze-watch";
 import { UnfilteredExtensionsQueryError } from "./harness";
 import { homeDir } from "./home";
 import { type HttpPolicySummary, httpPolicyOf } from "./http-policy";
@@ -1938,6 +1944,11 @@ export interface SessionConfig {
    * session reads its own before its first reader.
    */
   readonly source?: ReadonlyMap<string, Buffer>;
+  /**
+   * PR-658 (R1336): starts the run's freeze watch. Absent, `defaultFreezeWatch` (a real worker, or none under
+   * `LETHAL_FREEZE_WATCH=off`). A test seam: tests inject a fixed reading.
+   */
+  readonly freezeWatch?: () => FreezeWatch | undefined;
   readonly testDir: string;
   readonly instrumentedDir: string; // scratch output dir for schemata writes
   /**
@@ -8979,14 +8990,19 @@ async function scoreClientBatch(
  * PR-584: reads the server1 suspend log for the run's window and emits its warning (`suspendLogWarning`). Nothing when
  * the host has no log. A malformed log is said, never thrown: it must not end the run that just measured everything.
  */
-function emitSuspendLog(emit: RunEmitter, startWallMs: number, clockSuspends: number): void {
+function emitSuspendLog(
+  emit: RunEmitter,
+  startWallMs: number,
+  clockSuspends: number,
+  freeze: FreezeReading | undefined,
+): void {
   let verdict: ReturnType<typeof readSleepVerdict> | Error;
   try {
     verdict = readSleepVerdict(startWallMs, Date.now());
   } catch (err) {
     verdict = err instanceof Error ? err : new Error(String(err));
   }
-  const w = suspendLogWarning(verdict, clockSuspends);
+  const w = suspendLogWarning(verdict, clockSuspends, freeze);
   if (w !== undefined) emit({ type: "warning", code: w.code, message: w.message });
 }
 
@@ -9149,6 +9165,9 @@ async function runSessionBody(
   // PR-545: a mutant that ended at its refusal-close cap does not reset it.
   const churn = new DaemonChurnGuard((id) => cfg.backend.mutantChurnCapped?.(id) === true);
   const suspendWatch = createSuspendWatch();
+  // PR-658 (R1336): the freeze watch PR-252's clocks cannot be; stopped in the cleanups, so every exit path ends it.
+  const freezeWatch = (cfg.freezeWatch ?? defaultFreezeWatch)();
+  if (freezeWatch !== undefined) cleanups.push(() => freezeWatch.stop());
   // PR-584: the run's wall-clock start (the suspend log is wall-clock) and how many suspends LethAL's own clock saw.
   const runStartWallMs = Date.now();
   let clockSuspends = 0;
@@ -13076,7 +13095,12 @@ async function runSessionBody(
   // clock (PR-252). Nothing on a host with no log (CI, the test preload). A log showing a suspend raises the
   // `run-timings-void` caveat, as does a log that cannot vouch or a suspend LethAL's own clock saw: the run's timings
   // are VOID, its verdicts are not (deadlines are monotonic, PR-264).
-  emitSuspendLog(emit, runStartWallMs, clockSuspends);
+  // PR-658 (R1336): the freeze watch's reading, its own warnings (on every host), then the log's verdict, which it feeds.
+  const freezeReading = freezeWatch?.stop();
+  if (freezeReading !== undefined)
+    for (const w of freezeWarnings(freezeReading, clockSuspends))
+      emit({ type: "warning", code: w.code, message: w.message });
+  emitSuspendLog(emit, runStartWallMs, clockSuspends, freezeReading);
   const totalMs = monoNow() - sessionStartedMs;
   emit({ type: "session-finished", elapsedMs: totalMs });
   // buildReport(statics, events) (spec 2026-08-05 §A): the closed statics set this run was GIVEN —

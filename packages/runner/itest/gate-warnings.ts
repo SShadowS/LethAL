@@ -85,6 +85,9 @@ export const LOGGED_ONLY: ReadonlySet<string> = new Set([
   // PR-589 (R1293): the tier-slowdown monitor dropped most readings by the suspend log: it follows the host too.
   "tier-slowdown-sleep-dropped",
   "run-timings-void",
+  // PR-658 (R1336): the freeze watch follows the host too: a freeze, or a watch that cannot vouch.
+  "run-froze",
+  "run-freeze-watch-blind",
 ]);
 
 export function assertGateWarnings(
