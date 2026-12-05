@@ -730,7 +730,13 @@ describe("PR-680 r5b: the probe's AL", () => {
     expect(al).toContain('assembly("My.Asm")');
     expect(al).toContain('type("My.Ns.T"; "P680 Probe")');
     expect(al).toContain("Context.BaseDirectory");
-    expect(al).toContain("Env.CurrentDirectory");
+    // the cwd is read with a static call on System.IO.Directory (al-runner refuses Environment.CurrentDirectory)
+    // Red: go back to `Env.CurrentDirectory`, or drop the cwd read altogether.
+    expect(al).toContain('type("System.IO.Directory"; "P680 Directory")');
+    expect(al).toContain('Dir: DotNet "P680 Directory";');
+    expect(al).toContain("exit(ConvertStr(Dir.GetCurrentDirectory(), ' ', '|'));");
+    expect(al).not.toContain("System.Environment");
+    expect(al).not.toContain("CurrentDirectory;");
     expect(al).toContain("GetDotNetType(Probe)");
     expect(al).toContain("A.Location");
   });
@@ -788,6 +794,11 @@ describe("PR-680: evidence, the raw material behind an unmeasurable or diverged 
     expect(out).toBe(`${"x".repeat(EVIDENCE_CAP)}...(cut, 123 chars)`);
     expect(capEvidence("short")).toBe("short");
     expect(capEvidence("x".repeat(EVIDENCE_CAP))).toBe("x".repeat(EVIDENCE_CAP));
+    // Red (gap 1): change the cap's value; the literal is pinned here, not through the imported constant.
+    expect(EVIDENCE_CAP).toBe(4000);
+    expect(capEvidence("x".repeat(4001)).endsWith("...(cut, 1 chars)")).toBe(true);
+    expect(capEvidence("x".repeat(4001))).toHaveLength(4000 + "...(cut, 1 chars)".length);
+    expect(capEvidence("x".repeat(4000))).toHaveLength(4000);
   });
 
   // Red: a refuse() path that passes no evidence (or an empty one).
@@ -813,7 +824,8 @@ describe("PR-680: evidence, the raw material behind an unmeasurable or diverged 
         { cache: { end: { ...GOOD_CACHE, hasRun: false } } },
         "cache listing:",
       ],
-      ["es fault", { sim: { es: () => ({ sidecar: "REFUSED" }) } }, "first raw:"],
+      // Red (gap 2): drop `v.evid.es ??= raw()` (the "(none)" fallback would still contain "first raw:").
+      ["es fault", { sim: { es: () => ({ sidecar: "REFUSED" }) } }, "first raw: N replay=0"],
       ["request failed", { sim: { fail: (i) => i.req === 2 } }, "failed: request-failed: fake"],
       [
         "warm-up failed",
@@ -844,15 +856,28 @@ describe("PR-680: evidence, the raw material behind an unmeasurable or diverged 
     const ooo = judgeEchoModeFacts(reversed).find((f) => f.verdict === "unmeasurable");
     expect(ooo?.evidence).toContain("as built [");
     expect(ooo?.evidence).toContain("vs planned [");
-    // a diverged key keeps the first diverging request's raw rows
+    // Red (gap 3): drop the `r === undefined` evidence in judgeRuns.
+    const noRun = judgeEchoModeFacts({
+      ...planned.input,
+      runs: planned.input.runs.filter((x) => !(x.run === "N" && !x.replay && x.mode === "T-flag")),
+    }).find((f) => f.fact === "echo-drop:sidecar");
+    expect(noRun?.verdict).toBe("unmeasurable");
+    expect(noRun?.evidence).toContain("holds no such run");
+    // a diverged key keeps the FIRST diverging request's raw rows, not a later one's
+    // Red (gap 4): `??=` turned into `=` (the last diverging request wins).
     const carry = await judged({
       sim: {
         carry: (i, _e, name) =>
-          i.run === "N" && name === "A_Reader1" && i.req === 1 ? "MUT-OTHER" : undefined,
+          i.run === "N" && name === "A_Reader1" && i.req === 1
+            ? "MUT-FIRST"
+            : i.run === "N" && name === "A_Reader1" && i.req === 3
+              ? "MUT-SECOND"
+              : undefined,
       },
     });
     const div = carry.facts.find((f) => f.verdict === "diverged");
-    expect(div?.evidence).toContain("MUT-OTHER");
+    expect(div?.evidence).toContain("MUT-FIRST");
+    expect(div?.evidence).not.toContain("MUT-SECOND");
     expect(div?.evidence).toContain("rows: [");
     // a matching key has none
     expect((await judged()).facts.every((f) => f.evidence === undefined)).toBe(true);

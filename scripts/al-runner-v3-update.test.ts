@@ -3097,6 +3097,26 @@ linuxOnly("R814: the two tracks", () => {
         expect(l).not.toContain(long.slice(0, 501));
         expect(l).not.toContain("EVIDENCE-TAIL");
       }
+      // Red (gap 6): log only unmeasurable keys' evidence (a diverged key's rows would never reach the log).
+      const divLog = logsOf();
+      await legEchoMode(
+        divLog.deps(() =>
+          writeOut(out, {
+            facts: [
+              { ...entry("echo-drop:sidecar", "diverged", true), evidence: long },
+              entry("echo-drop:sidecar+stop", "matches", true),
+            ],
+          }),
+        ),
+        "t",
+        on(out),
+      );
+      const divLines = divLog.logs.filter((l) =>
+        l.includes("echo-drop:sidecar evidence: EVIDENCE-HEAD"),
+      );
+      expect(divLines).toHaveLength(1);
+      expect(divLines[0]).toContain(long.slice(0, 500));
+      expect(divLines[0]).not.toContain(long.slice(0, 501));
       // a whole gate whose leg EM carries evidence on one key and records the other: no evidence in either record
       await rm(root, { recursive: true, force: true });
       await setupPinned();

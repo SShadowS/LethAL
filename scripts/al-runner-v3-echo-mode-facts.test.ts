@@ -36,7 +36,13 @@ describe("PR-680: the leg EM child script", () => {
     const file = JSON.parse(await readFile(out, "utf8")) as {
       assemblyDirs: string[];
       assemblyFiles: number;
-      facts: { fact: string; verdict: string; measured: boolean; detail: string }[];
+      facts: {
+        fact: string;
+        verdict: string;
+        measured: boolean;
+        detail: string;
+        evidence?: string;
+      }[];
     };
     expect(file.assemblyDirs).toEqual([]);
     expect(file.assemblyFiles).toBe(0);
@@ -48,6 +54,8 @@ describe("PR-680: the leg EM child script", () => {
       expect(f.verdict).toBe("unmeasurable");
       expect(f.measured).toBe(false);
       expect(f.detail).toContain("no assembly folders configured");
+      // Red (gap 5): drop the evidence from the script's own no-folders branch.
+      expect(f.evidence).toContain("no assembly folders configured");
     }
   });
 
@@ -73,7 +81,7 @@ describe("PR-680: the leg EM child script", () => {
       expect(r.code).toBe(0);
       const file = JSON.parse(await readFile(out, "utf8")) as {
         assemblyDirs: string[];
-        facts: { verdict: string; measured: boolean; detail: string }[];
+        facts: { verdict: string; measured: boolean; detail: string; evidence?: string }[];
       };
       expect(file.assemblyDirs).toEqual([]);
       expect(file.facts).toHaveLength(2);
@@ -81,6 +89,7 @@ describe("PR-680: the leg EM child script", () => {
         expect(f.verdict).toBe("unmeasurable");
         expect(f.measured).toBe(false);
         expect(f.detail).toContain("no assembly folders configured");
+        expect(f.evidence).toContain("no assembly folders configured");
       }
     }
   });

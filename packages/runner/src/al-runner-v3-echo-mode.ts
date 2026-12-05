@@ -220,7 +220,8 @@ export function readersWithDotnetCall(renamed: string = RENAMED_READERS_AL): str
 /**
  * The probe's extra target code: the `es` codeunit (50818) and the `Dn` codeunit (50819). `Proof` reads the entry's resource
  * (a fresh nonce) and makes one .NET call, `System.AppContext.SetData/GetData`; `Base` and `Cwd` read the helper process's own
- * `AppContext.BaseDirectory` and `Environment.CurrentDirectory`. `Dn.Round` is `A_Reader1`'s round trip and `Dn.ProbeAsm`
+ * `AppContext.BaseDirectory` and `Directory.GetCurrentDirectory()` (not `Environment.CurrentDirectory`: al-runner refuses
+ * that member for a registry type, ADR-014 section 1). `Dn.Round` is `A_Reader1`'s round trip and `Dn.ProbeAsm`
  * resolves the configured probe type (a type that must load from the folders) and returns its `Assembly.Location`. A space
  * in a path becomes `|` (a reader value is a run of non-space characters).
  */
@@ -231,7 +232,7 @@ export function probeTargetAl(probe: EchoProbeType): string {
     {
         type("System.AppContext"; "P680 AppContext") { }
         type("System.Object"; "P680 Object") { }
-        type("System.Environment"; "P680 Environment") { }
+        type("System.IO.Directory"; "P680 Directory") { }
         type("System.Type"; "P680 Type") { }
         type("System.Reflection.Assembly"; "P680 Assembly") { }
     }
@@ -263,9 +264,9 @@ codeunit 50818 "P680 Sidecar"
 
     procedure Cwd(): Text
     var
-        Env: DotNet "P680 Environment";
+        Dir: DotNet "P680 Directory";
     begin
-        exit(ConvertStr(Env.CurrentDirectory, ' ', '|'));
+        exit(ConvertStr(Dir.GetCurrentDirectory(), ' ', '|'));
     end;
 
     [TryFunction]
