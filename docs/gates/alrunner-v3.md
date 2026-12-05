@@ -11,6 +11,11 @@ X (d)'s scratch setup is amended by `docs/superpowers/specs/2026-10-21-r586-alru
 (`al-runner-v3-itest-setup-does-not-compile`). A differing verdict, killing test, note set, refusal set or Sleep
 index size in any leg is a BLOCK.
 
+**A binary with a `dotnet-sidecar/` beside it is refused (PR-685, R1017).** al-runner loads that folder whatever the
+config says, so the gate's sidecar-free legs and leg ED would run with a sidecar. `current` has one. Gate a build
+through `scripts/al-runner-v3-update.ts` (it runs a plain copy), or point `LETHAL_ALRUNNER_V3_PATH` at a copy of the
+binary in a folder without `dotnet-sidecar/`.
+
 **The full gate** also sets `LETHAL_ITEST_V3_TABLES=1` (leg T) and `LETHAL_ITEST_V3_CDO=<the CDO checkout at 5f2a71d with its pinned
 `Test/.alpackages`>` (legs D1, D1c). Without them those legs do not run, and since R913 the PASS line says so: `PASS (PARTIAL, not the full
 gate: D1, D1c LETHAL_ITEST_V3_CDO unset; T LETHAL_ITEST_V3_TABLES unset)`. A receipt with that note is not the full gate.
