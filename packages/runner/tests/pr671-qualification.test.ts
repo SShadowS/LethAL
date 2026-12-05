@@ -1,6 +1,7 @@
 /** PR-671 §2: the per-file qualification record and decision. Pure functions plus an in-memory-file store. */
-import { describe, expect, test } from "bun:test";
-import { mkdtempSync } from "node:fs";
+import { Database } from "bun:sqlite";
+import { afterAll, describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -29,7 +30,8 @@ const shadow = (
   decisionC,
   droppedC,
   steps: Object.entries(ownMs).map(([test, o]) => ({ test, ownMs: o })),
-  replay: { key, ms },
+  // The per-artifact warm-replay key differs from the stable reuse key; only the latter may reach the record.
+  replay: { key: `artifact-${key}`, ms, reuse: { state: "miss", key } },
 });
 const sha = (f: string) => `sha-${f}`;
 
@@ -166,8 +168,43 @@ describe("QualificationStore", () => {
     keys: { k1: 400 },
     ...o,
   });
-  const store = () =>
-    new QualificationStore(join(mkdtempSync(join(tmpdir(), "pr671-q-")), "ev.sqlite"));
+  const dirs: string[] = [];
+  afterAll(() => {
+    for (const d of dirs) rmSync(d, { recursive: true, force: true });
+  });
+  const pathOf = () => {
+    const d = mkdtempSync(join(tmpdir(), "pr671-q-"));
+    dirs.push(d);
+    return join(d, "ev.sqlite");
+  };
+  const store = () => new QualificationStore(pathOf());
+  test("an old-format row (per-artifact keys, before reuse keys) reads back stale, is not acted on, and a re-seed replaces it", () => {
+    const path = pathOf();
+    const s = new QualificationStore(path);
+    s.record(lineage, q(), 1, "2026-12-05T00:00:00.000Z");
+    const db = new Database(path);
+    try {
+      db.exec(`UPDATE bc_prune_qualification SET keys = '{"k1":400}'`);
+    } finally {
+      db.close();
+    }
+    const old = s.find(lineage, "a.al");
+    expect(old?.stale).toMatch(/before PR-671's reuse keys/);
+    expect(old?.keys).toEqual({});
+    const d = decideQualification({
+      record: old,
+      sourceSha256: "s1",
+      nowIso: "2026-12-05T01:00:00.000Z",
+      maxAgeMs: REUSE_MAX_AGE_MS,
+      auditShareN: 10,
+      keyCost: () => 0,
+    });
+    expect(d.act).toBe(false);
+    expect(d.act === false ? d.why : "").toMatch(/before PR-671's reuse keys/);
+    s.record(lineage, q(), 2, "2026-12-05T02:00:00.000Z");
+    expect(s.find(lineage, "a.al")?.stale).toBeUndefined();
+    expect(s.find(lineage, "a.al")?.keys).toEqual({ k1: 400 });
+  });
   test("record, find, and a seeding run replaces the record", () => {
     const s = store();
     s.record(lineage, q(), 1, "2026-12-05T00:00:00.000Z");

@@ -821,11 +821,21 @@ export function reuseStateOf(b: ReuseBatch, key: string): ReuseState {
   return b.states.get(key) ?? "miss";
 }
 
+/**
+ * PR-671 §2 rule 3: a key's state before the batch's first mutant, lent or not. An unaudited lent key is "hit" (its
+ * state lives in `lendable`, never in `states`, so `reuseStateOf` alone would call it a miss).
+ */
+export function reuseKeyState(b: ReuseBatch, key: string): ReuseState {
+  return b.lendable.get(key)?.state ?? reuseStateOf(b, key);
+}
+
 /** The `replay.reuse` object of a row: the state, the recording run of a lent entry, and the key's audit time. */
 export function reuseRowOf(b: ReuseBatch, key: string, lend?: ReuseLend) {
   const auditMs = b.auditMs.get(key);
   return {
     state: lend?.state ?? reuseStateOf(b, key),
+    // PR-671 §2: the stable reuse key (no artifact id), which the qualification record charges per run.
+    key,
     ...(lend !== undefined ? { lendingRun: lend.entry.recordedRun } : {}),
     ...(auditMs !== undefined ? { auditMs } : {}),
   };
@@ -867,6 +877,23 @@ export function reuseFlush(b: ReuseBatch, clean: boolean): number {
         n += 1;
   b.pending.clear();
   return n;
+}
+
+/**
+ * PR-671: the `keys` column's format. Rows written before it held per-artifact warm-replay keys, which no later run can
+ * match; such a row reads back with `stale` set and is never acted on (never a silent no-match). A re-seed replaces it.
+ */
+const QUALIFICATION_KEYS_FORMAT = "reuse-key";
+
+function keysOf(text: string): { keys: Record<string, number>; stale?: string } {
+  const v = JSON.parse(text) as { format?: unknown; keys?: unknown };
+  if (v.format === QUALIFICATION_KEYS_FORMAT && typeof v.keys === "object" && v.keys !== null)
+    return { keys: v.keys as Record<string, number> };
+  return {
+    keys: {},
+    stale:
+      "a record written before PR-671's reuse keys (its keys are per-artifact): re-seed the file",
+  };
 }
 
 const QUALIFICATION_SCHEMA = `CREATE TABLE IF NOT EXISTS bc_prune_qualification (
@@ -931,7 +958,7 @@ export class QualificationStore {
           q.e0,
           q.suffixC,
           q.skippedMs,
-          JSON.stringify(q.keys),
+          JSON.stringify({ format: QUALIFICATION_KEYS_FORMAT, keys: q.keys }),
           runId,
           at,
         ),
@@ -964,7 +991,7 @@ export class QualificationStore {
       e0: r.e0,
       suffixC: r.suffix_c,
       skippedMs: r.skipped_ms,
-      keys: JSON.parse(r.keys) as Record<string, number>,
+      ...keysOf(r.keys),
       recordedRun: r.recorded_run,
       recordedAt: r.recorded_at,
       disqualified: r.disqualified ?? undefined,
@@ -987,11 +1014,19 @@ export class QualificationStore {
       db
         .query(
           `INSERT INTO bc_prune_qualification (file, lineage, source_sha256, eligible, e0, suffix_c, skipped_ms, keys,
-             recorded_run, recorded_at, disqualified) VALUES (?,?,?,0,0,0,0,'{}',?,?,?)
+             recorded_run, recorded_at, disqualified) VALUES (?,?,?,0,0,0,0,?,?,?,?)
            ON CONFLICT(file, lineage) DO UPDATE SET source_sha256 = excluded.source_sha256,
              disqualified = excluded.disqualified`,
         )
-        .run(file, lineageOf(lineage), sourceSha256, runId, at, why),
+        .run(
+          file,
+          lineageOf(lineage),
+          sourceSha256,
+          JSON.stringify({ format: QUALIFICATION_KEYS_FORMAT, keys: {} }),
+          runId,
+          at,
+          why,
+        ),
     );
   }
 }

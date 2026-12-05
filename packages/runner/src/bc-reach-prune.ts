@@ -6,8 +6,10 @@
  * - `plan`: each mutant runs in its planned calls at the prune's ceiling and P; no replay, no decision (legs A1, A1′);
  * - `shadow`: `plan`, plus the warm replay per key and the E0/SUFFIX decision per mutant, recorded; NOTHING is dropped,
  *   so every verdict comes from the same calls a `plan` run sends (legs A, A′);
- * - `on`: refused by name until the acting half (drops, audit, attestation) is built.
- * Nothing here changes a verdict.
+ * - `on` (PR-671 step 3a): a file the qualification record admits runs the acting walk (a single replay or lent
+ *   evidence, then the walk stops after c(r)); every other file runs as `plan`. Reachable only through
+ *   `SessionConfig.bcReachPrune`: the environment still refuses it (`bc-reach-prune-on-not-built`) until the audit and
+ *   the mismatch path are built.
  */
 import { type BackendKind, type TestMethodRef, isBcdev } from "./backend";
 import {
@@ -18,7 +20,7 @@ import {
 } from "./bc-warm-evidence";
 import { objectKeyOf } from "./selection";
 
-export type PruneMode = "plan" | "shadow";
+export type PruneMode = "plan" | "shadow" | "on";
 
 export interface BcReachPruneSettings {
   readonly mode: PruneMode;
@@ -117,6 +119,73 @@ export function bcReachPruneFromEnv(
     ...(reuse === "1" && replayEvidenceStore !== undefined
       ? { reuse: { storePath: replayEvidenceStore } }
       : {}),
+  };
+}
+
+/** PR-671 §3 refusals of `on`, by name, before any call: it needs the evidence store (the qualification lives there) and never seeds. */
+export function assertBcReachPruneOn(s: BcReachPruneSettings): void {
+  if (s.mode !== "on") return;
+  if (s.reuse === undefined)
+    throw new BcReachPruneRefusedError(
+      "bc-reach-prune-reuse-no-store",
+      "`on` needs bcdev.replayEvidenceStore: the per-file qualification lives in the evidence store",
+    );
+  if (s.doubleReplay)
+    throw new BcReachPruneRefusedError(
+      "bc-reach-prune-on-double-replay",
+      "`on` never runs the double replay: acting never seeds",
+    );
+}
+
+/**
+ * PR-671 §3 step 4: the first of the acting stop's walk-state checks that fails, by name, or undefined when the walk may
+ * stop at c(r). The plan checks (on plan, at the stop index) come before it; the cap edge is computed only when every
+ * cheaper check holds.
+ */
+export function pruneStopFailure(s: {
+  readonly held: boolean;
+  readonly notReproduced: boolean;
+  readonly refusedPending: boolean;
+  readonly skipped: boolean;
+  readonly aloneQueued: boolean;
+  readonly walkClosed: boolean;
+  readonly survived: boolean;
+  readonly nonPass: boolean;
+  readonly layout: boolean;
+  readonly capEdge: () => boolean;
+}): string | undefined {
+  if (s.held) return "held";
+  if (s.notReproduced) return "kill-not-reproduced";
+  if (s.refusedPending) return "refused-pending";
+  if (s.skipped) return "skipped-codeunit";
+  if (s.aloneQueued) return "alone-queue";
+  if (s.walkClosed) return "walk-closed";
+  if (!s.survived) return "not-survived";
+  // The catch-all: any step that was not a pass means the unpruned walk may still act on it.
+  if (s.nonPass) return "step-not-pass";
+  if (s.layout) return "layout";
+  if (s.capEdge()) return "cap-edge";
+  return undefined;
+}
+
+/**
+ * PR-671 §3 (the attempted-set guard): the tests a survivor must have been attempted against are the full S minus the
+ * skipped codeunits' tests and minus exactly the tests the walk dropped. Anything else missing, or any attempt beyond
+ * what is wanted, is `group-coverage-incomplete` (R198). Keys are `testKeyOf` spellings.
+ */
+export function attemptedSetGap(a: {
+  readonly ordered: readonly string[];
+  readonly skipped: ReadonlySet<string>;
+  readonly pruned: ReadonlySet<string>;
+  readonly attempted: ReadonlySet<string>;
+}): { readonly missing: readonly string[]; readonly wanted: number; readonly incomplete: boolean } {
+  const wanted = new Set(a.ordered.filter((k) => !a.skipped.has(k) && !a.pruned.has(k)));
+  const missing = [...wanted].filter((k) => !a.attempted.has(k));
+  const counted = [...a.attempted].filter((k) => !a.skipped.has(k)).length;
+  return {
+    missing,
+    wanted: wanted.size,
+    incomplete: missing.length > 0 || counted !== wanted.size,
   };
 }
 
@@ -223,6 +292,8 @@ export interface PruneReplay {
   /** PR-653: set only with the reuse knob: what the evidence store did for this key, and the run that recorded a lent entry. */
   readonly reuse?: {
     readonly state: string;
+    /** PR-671: the stable reuse key (PR-653 `reuseKeyOf`), never the per-artifact warm-replay key. */
+    readonly key: string;
     readonly lendingRun?: number;
     /** The wall time (ms) of this key's audit before the walk, when it was audited. */
     readonly auditMs?: number;
@@ -476,11 +547,35 @@ export function pruneRowOf(a: {
   /** Each test in the batch's `od` -> the mutant whose replay added it. */
   readonly odFoundBy: ReadonlyMap<string, string>;
   readonly replay: PruneReplay | undefined;
+  /** PR-671 (`on`): the file's qualification decision, and how the acting walk ended. Absent outside `on`. */
+  readonly acting?: {
+    readonly qualification: {
+      readonly act: boolean;
+      readonly why?: string;
+      readonly netMs?: number;
+    };
+    /** Exactly the tests of the dropped planned calls; empty when the walk did not stop. */
+    readonly prunedTests: readonly string[];
+    /** `suffix N` or `e0`, set only when the walk stopped. */
+    readonly pruned?: string;
+    /** The first check that kept a decided drop from happening. */
+    readonly notStopped?: string;
+  };
 }) {
   const tests = a.methods.map((x) => x.key);
+  const acting =
+    a.acting === undefined
+      ? {}
+      : {
+          qualification: a.acting.qualification,
+          prunedTests: a.acting.prunedTests,
+          pruned: a.acting.pruned ?? null,
+          notStopped: a.acting.notStopped ?? null,
+        };
   const layout = layoutDeviation(a.steps);
   const od = [...a.od].sort();
   const base = {
+    ...acting,
     od,
     odFoundBy: Object.fromEntries(od.map((t) => [t, a.odFoundBy.get(t) ?? null])),
     walk: a.walk,

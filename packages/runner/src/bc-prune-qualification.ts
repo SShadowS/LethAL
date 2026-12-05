@@ -39,7 +39,11 @@ interface ShadowPayload {
   readonly decisionC?: string;
   readonly droppedC?: readonly string[];
   readonly steps?: readonly { readonly test: string; readonly ownMs?: number | null }[];
-  readonly replay?: { readonly key?: string | null; readonly ms?: number } | null;
+  readonly replay?: {
+    readonly ms?: number;
+    /** The stable reuse key; `replay.key` is per artifact (it holds the batch's random id), so it is not used. */
+    readonly reuse?: { readonly key?: string };
+  } | null;
 }
 
 /** The file of a prune row's site key (`file|line|operator|start|end`). */
@@ -80,9 +84,13 @@ export function qualificationsOf(
     if (p.decisionC === "SUFFIX") acc.suffixC++;
     const own = new Map((p.steps ?? []).map((s) => [s.test, s.ownMs ?? 0]));
     for (const t of p.droppedC ?? []) acc.skippedMs += own.get(t) ?? 0;
-    const key = p.replay?.key;
-    if (key !== undefined && key !== null)
-      acc.keys.set(key, Math.max(acc.keys.get(key) ?? 0, p.replay?.ms ?? 0));
+    // A seeding run has reuse on, so every replayed row has its reuse key; a row with a replay but none is refused.
+    if (p.replay !== undefined && p.replay !== null) {
+      const key = p.replay.reuse?.key;
+      if (key === undefined || key === "")
+        throw new Error(`qualification: ${r.siteKey}'s replay has no reuse key`);
+      acc.keys.set(key, Math.max(acc.keys.get(key) ?? 0, p.replay.ms ?? 0));
+    }
   }
   return [...by.entries()].map(([file, a]) => {
     const sha = sourceSha256(file);
@@ -121,6 +129,8 @@ export interface StoredQualification extends FileQualification {
   readonly recordedRun: number;
   readonly recordedAt: string;
   readonly disqualified: string | undefined;
+  /** Set when the row's keys are in an older format that no run can match (named, never a silent no-match). */
+  readonly stale?: string;
 }
 
 export type QualificationDecision =
@@ -144,6 +154,7 @@ export function decideQualification(a: {
   if (r === undefined || r.sourceSha256 !== a.sourceSha256)
     return { act: false, why: "no qualifying shadow run" };
   if (r.disqualified !== undefined) return { act: false, why: `disqualified: ${r.disqualified}` };
+  if (r.stale !== undefined) return { act: false, why: r.stale };
   if (Date.parse(r.recordedAt) < Date.parse(a.nowIso) - a.maxAgeMs)
     return { act: false, why: "the qualifying shadow run is older than the age cap" };
   if (r.e0 + r.suffixC === 0) return { act: false, why: "no E0 or SUFFIX-C row: never acted on" };

@@ -1,0 +1,694 @@
+import { Database } from "bun:sqlite";
+import { afterAll, describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { readFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { CompiledArtifact } from "../src/artifact";
+import type {
+  BackendCapabilities,
+  BackendStatus,
+  ExecutionBackend,
+  RunManyOpts,
+  RunManyResult,
+  RunOpts,
+  TestMethodRef,
+  TestVerdict,
+} from "../src/backend";
+import {
+  type BcReachPruneSettings,
+  attemptedSetGap,
+  pruneStopFailure,
+} from "../src/bc-reach-prune";
+import type { Lease, LeaseApi } from "../src/lease";
+import {
+  type LeaseTimers,
+  type SessionConfig,
+  prunePlanKeyCost,
+  runSession,
+} from "../src/orchestrator";
+import { ResultsStore } from "../src/store";
+import { servesTestApp, testAppJson } from "./helpers/proven-test-app";
+import { scratchDirs } from "./helpers/scratch";
+
+/**
+ * PR-671 step 3a: the acting walk (`on`) through `runSession` on a stateful fake with a lease and a proven test app.
+ * Orders are asserted from call logs, never from timing. The fake is a trimmed copy of pr653-reuse-walk.test.ts's.
+ */
+const scratch = scratchDirs();
+const tmp: string[] = [];
+afterAll(() => {
+  for (const d of tmp) rmSync(d, { recursive: true, force: true });
+});
+
+const TARGET_AL = `codeunit 79000 "Sandbox Logic"
+{
+    procedure IsOverBudget(Amount: Decimal; Budget: Decimal): Boolean
+    begin
+        exit(Amount > Budget);
+    end;
+}
+`;
+const APP_JSON = JSON.stringify({
+  id: "11111111-1111-1111-1111-111111111111",
+  name: "Sandbox Orchestrator Fixture",
+  publisher: "LethAL",
+  version: "1.0.0.0",
+  idRanges: [{ from: 79000, to: 79199 }],
+});
+const FIVE_TESTS_AL = `codeunit 79100 "Sandbox Tests"
+{
+    Subtype = Test;
+
+    [Test]
+    procedure T1() begin end;
+    [Test]
+    procedure T2() begin end;
+    [Test]
+    procedure T3() begin end;
+    [Test]
+    procedure T4() begin end;
+    [Test]
+    procedure T5() begin end;
+}
+`;
+const CAPS: BackendCapabilities = {
+  coverage: "procedure",
+  deploy: "publish",
+  isolation: "session",
+  kind: "bcdev",
+  authoritative: true,
+};
+const selectorIds = { selectorId: 50000, controlId: 50001, tableId: 50002 };
+/** 14 s each: two to a planned call at P = 30 s, so the plan is [[T1,T2],[T3,T4],[T5]]. */
+const BASELINE_MS = 14_000;
+const LINES = Array.from({ length: 80 }, (_, i) => i + 1);
+const GEN = "a".repeat(32);
+
+async function makeProject() {
+  const root = scratch("lethal-acting-walk-");
+  const projectDir = join(root, "app");
+  const testDir = join(root, "tests");
+  const instrumentedDir = join(root, "instr");
+  await Bun.write(join(projectDir, "SandboxLogic.Codeunit.al"), TARGET_AL);
+  await Bun.write(join(projectDir, "app.json"), APP_JSON);
+  await Bun.write(join(testDir, "SandboxTests.Codeunit.al"), FIVE_TESTS_AL);
+  await Bun.write(join(testDir, "app.json"), testAppJson());
+  return { projectDir, testDir, instrumentedDir };
+}
+
+class Stub implements ExecutionBackend {
+  readonly killsMustReproduce = true;
+  activations: Array<string | null> = [];
+  readonly manyCalls: Array<{ opts: RunManyOpts; active: string | null }> = [];
+  runCalls = 0;
+  /** The tests whose unmutated replay reaches the mutant's line; every other test reports no line. */
+  reached: ReadonlySet<string> = new Set(["T1"]);
+  /** A method that fails under this mutant (the call stops at it); `once`: only its first run fails. */
+  failUnder?: { method: string; once?: true };
+  /** A method that times out under the mutant. */
+  timeoutUnder?: string;
+  /** The first mutant call answers `cap` after its first method. */
+  capFirstMutantCall = false;
+  /** A method that fails under the mutant AND in its unmutated cold confirm (not the baseline): unstable, the walk goes on. */
+  flaky?: string;
+  /** A method whose baseline takes 200 s: its budget does not fit a call, so it is planned and sent alone. */
+  slow?: string;
+  private failed = false;
+  private capped = false;
+  private seq = 0;
+  private session = 5000;
+  private readonly served = servesTestApp();
+  fetchPublishedAppPackage = this.served.fetchPublishedAppPackage;
+  microsoftMode = this.served.microsoftMode;
+  async installedVersions(appId: string): Promise<readonly string[]> {
+    return this.served.installedVersions(appId);
+  }
+  setLease(_lease: Lease): void {}
+  capabilities() {
+    return CAPS;
+  }
+  async status(): Promise<BackendStatus> {
+    return { ok: true, details: "stub" };
+  }
+  async deploy(dir: string): Promise<CompiledArtifact> {
+    const appManifest = JSON.parse(await readFile(join(dir, "app.json"), "utf8")) as {
+      id: string;
+      version: string;
+    };
+    const mutantManifest = JSON.parse(
+      await readFile(join(dir, "mutant-manifest.json"), "utf8"),
+    ) as CompiledArtifact["mutantManifest"];
+    await Bun.write(join(dir, "prune-fake.app"), mutantManifest.artifactId);
+    return {
+      artifactId: mutantManifest.artifactId,
+      appId: appManifest.id,
+      appVersion: appManifest.version,
+      appPath: join(dir, "prune-fake.app"),
+      sha256: Bun.SHA256.hash(new TextEncoder().encode(mutantManifest.artifactId), "hex"),
+      mutantManifest,
+      appManifest: appManifest as unknown as Record<string, unknown>,
+    };
+  }
+  async compileCheck(): Promise<void> {}
+  async controlVersion(): Promise<string> {
+    return "1.0.0.34";
+  }
+  batchWorkDate(): string | undefined {
+    return "2026-01-02";
+  }
+  async activate(id: string | null) {
+    this.activations.push(id);
+  }
+  async run(ref: TestMethodRef, opts: RunOpts): Promise<TestVerdict> {
+    const active = this.activations.at(-1) ?? null;
+    this.runCalls += 1;
+    const flakyFails = this.flaky === ref.method && opts.coverage === "none";
+    // A single call under the mutant honours `failUnder` like a grouped one (the slow test is sent alone).
+    const f = this.failUnder;
+    const killed =
+      active === "M0001" &&
+      f !== undefined &&
+      f.method === ref.method &&
+      !(f.once === true && this.failed);
+    if (killed) this.failed = true;
+    const fails = flakyFails || killed;
+    return {
+      ref,
+      outcome: fails ? "fail" : "pass",
+      ...(fails ? { failureMessage: killed ? "planted" : "flaky" } : {}),
+      durationMs: active === null ? (this.slow === ref.method ? 200_000 : BASELINE_MS) : 5,
+      ...(active === null
+        ? {
+            coverage: {
+              granularity: "procedure" as const,
+              entries: [{ objectType: "Codeunit", objectId: 79000, procedure: "IsOverBudget" }],
+            },
+          }
+        : {}),
+      attestation: { observedAny: true, identityMismatch: false },
+      ...(opts.coverage === "none" ? { reachedActive: active !== null } : {}),
+      sessionId: this.session++,
+      testRunsBefore: 0,
+    };
+  }
+  async runMany(opts: RunManyOpts): Promise<RunManyResult> {
+    const active = this.activations.at(-1) ?? null;
+    const replay = opts.replayCoverage === true;
+    this.manyCalls.push({ opts, active });
+    this.seq += 1;
+    const sessionId = this.session++;
+    const underMutant = !replay && opts.confirmation !== true && active === "M0001";
+    const stopAt = (() => {
+      const flaky = opts.methods.findIndex((m) => m.ref.method === this.flaky);
+      if (flaky >= 0 && !replay && (underMutant || opts.confirmation === true)) return flaky;
+      if (!underMutant) return -1;
+      const f = this.failUnder;
+      if (f !== undefined) {
+        const at = opts.methods.findIndex((m) => m.ref.method === f.method);
+        if (at >= 0 && !(f.once === true && this.failed)) {
+          this.failed = true;
+          return at;
+        }
+      }
+      return opts.methods.findIndex((m) => m.ref.method === this.timeoutUnder);
+    })();
+    const ran = stopAt < 0 ? opts.methods : opts.methods.slice(0, stopAt + 1);
+    const verdicts: TestVerdict[] = ran.map((m, i) => ({
+      ref: m.ref,
+      outcome:
+        i === stopAt
+          ? this.timeoutUnder === m.ref.method
+            ? ("timeout" as const)
+            : ("fail" as const)
+          : ("pass" as const),
+      ...(i === stopAt ? { failureMessage: "planted" } : {}),
+      durationMs: 5,
+      measuredDurationMs: 1000,
+      sessionId,
+      testRunsBefore: 0,
+      attestation: { observedAny: true, identityMismatch: false },
+      reachedActive: active !== null,
+    }));
+    const capNow = underMutant && this.capFirstMutantCall && !this.capped && stopAt < 0;
+    if (capNow) this.capped = true;
+    const out = capNow ? verdicts.slice(0, 1) : verdicts;
+    return {
+      kind: "verdicts",
+      endedBy: capNow ? "cap" : stopAt < 0 ? "complete" : "failure",
+      ranCount: out.length,
+      verdicts: out,
+      durationMs: out.length * 5,
+      fencedOp: { attemptId: `p${this.seq}`, opSeq: 700 + this.seq },
+      elapsedMs: out.length * 5,
+      ...(replay
+        ? {
+            lineEvidence: out.map((v) => ({
+              "codeunit:79000": this.reached.has(v.ref.method) ? [...LINES] : [],
+            })),
+          }
+        : {}),
+    };
+  }
+}
+
+class OkLease implements LeaseApi {
+  async acquire(_o: string, _t: number, _n: string, expectedGeneration: string) {
+    return {
+      granted: true as const,
+      lease: {
+        epoch: 3,
+        token: "tok",
+        serverGeneration: expectedGeneration,
+        lastCompletedOpSeq: 7,
+        expiresAt: "2026-07-24T12:00:00.000Z",
+      },
+    };
+  }
+  async renew() {
+    return { renewed: true as const, expiresAt: "2026-07-24T12:00:15.000Z" };
+  }
+  async release() {
+    return { released: true as const };
+  }
+  async beginPublish() {
+    return { begun: true as const };
+  }
+  async endPublish() {
+    return { ended: true as const };
+  }
+  async getOperationStatus() {
+    return { opKind: "none", opAttemptId: "", opSeq: 0, lastCompletedOpSeq: 7, completed: true };
+  }
+  async recoverOp() {
+    return { recovered: true as const };
+  }
+}
+const noTimers: LeaseTimers = { setInterval: () => ({}), clearInterval: () => {} };
+
+const evidencePath = () => {
+  const d = mkdtempSync(join(tmpdir(), "pr671-act-"));
+  tmp.push(d);
+  return join(d, "evidence.sqlite");
+};
+
+async function go(o: {
+  readonly prune?: BcReachPruneSettings;
+  readonly setup?: (b: Stub) => void;
+}) {
+  const backend = new Stub();
+  o.setup?.(backend);
+  const store = new ResultsStore(":memory:");
+  const warnings: { code: string; message: string }[] = [];
+  const cfg: SessionConfig = {
+    backend,
+    store,
+    ...(await makeProject()),
+    selectorIds,
+    groupRuns: { requestCeilingMs: 420_000 },
+    resourceServer: "http://bc6",
+    resourceServerInstance: "BC",
+    quarantineDir: scratch("lethal-acting-quarantine-"),
+    ...(o.prune !== undefined ? { bcReachPrune: o.prune } : {}),
+    lease: {
+      client: new OkLease(),
+      serverGeneration: async () => GEN,
+      databaseId: async () => "db-1",
+      sleep: async () => {},
+      timers: noTimers,
+    },
+    emit: [
+      (e) => {
+        if (e.type === "warning") warnings.push({ code: e.code, message: e.message });
+      },
+    ],
+  };
+  const report = await runSession(cfg);
+  const row = store.listPruneShadow(1).find((r) => r.mutantId === "M0001");
+  return { backend, store, report, warnings, payload: row?.payload as Record<string, unknown> };
+}
+
+const shadowSeed = (path: string): BcReachPruneSettings => ({
+  mode: "shadow",
+  doubleReplay: true,
+  reuse: { storePath: path },
+});
+const on = (path: string): BcReachPruneSettings => ({
+  mode: "on",
+  doubleReplay: false,
+  reuse: { storePath: path },
+});
+
+/** Every call sent while M0001 was active, replays left out, as its method list. */
+const underM1 = (b: Stub) =>
+  b.manyCalls
+    .filter((c) => c.active === "M0001" && c.opts.replayCoverage !== true)
+    .map(
+      (c) =>
+        `${c.opts.confirmation === true ? "confirm " : ""}${c.opts.methods.map((m) => m.ref.method).join(",")}`,
+    );
+const replayCount = (b: Stub) => b.manyCalls.filter((c) => c.opts.replayCoverage === true).length;
+
+/** A path whose store holds a qualification for the fixture file, from a seeding shadow run. */
+async function seeded(): Promise<string> {
+  const path = evidencePath();
+  const r = await go({ prune: shadowSeed(path) });
+  const p = r.payload as { decisionC: string; droppedC: string[] };
+  expect(p.decisionC).toBe("SUFFIX");
+  expect(p.droppedC).toEqual(["79100.T3", "79100.T4", "79100.T5"]);
+  r.store.close();
+  return path;
+}
+
+const FULL_PLAN = ["T1,T2", "T3,T4", "T5"];
+
+describe("PR-671 step 3a: the acting walk", () => {
+  test("(a) a qualified file's clean walk stops after c(r): only the planned calls up to it are sent", async () => {
+    const path = await seeded();
+    const r = await go({ prune: on(path) });
+    expect(underM1(r.backend)).toEqual(["T1,T2"]);
+    const m = r.report.mutants.find((x) => x.mutantCode === "M0001");
+    expect(m?.verdict).toBe("survived");
+    expect(m?.failureNote ?? "").toContain("[bc-reach-pruned: suffix 3]");
+    const p = r.payload as {
+      prunedTests: string[];
+      pruned: string;
+      qualification: { act: boolean };
+      calls: number[][];
+    };
+    expect(p.prunedTests).toEqual(["79100.T3", "79100.T4", "79100.T5"]);
+    expect(p.pruned).toBe("suffix 3");
+    expect(p.qualification.act).toBe(true);
+    // The full plan is recorded: the walker got the full S.
+    expect(p.calls).toEqual([[0, 1], [2, 3], [4]]);
+    // (e) the attempted-set guard did not fire on a correct stop.
+    expect(r.report.mutants.some((x) => x.cause === "group-coverage-incomplete")).toBe(false);
+    r.store.close();
+  });
+
+  test("E0: no test reaches, so the walk sends nothing under the mutant, and the row says e0", async () => {
+    const path = evidencePath();
+    const first = await go({
+      prune: shadowSeed(path),
+      setup: (b) => {
+        b.reached = new Set();
+      },
+    });
+    expect((first.payload as { decisionC: string }).decisionC).toBe("E0");
+    first.store.close();
+    const r = await go({
+      prune: on(path),
+      setup: (b) => {
+        b.reached = new Set();
+      },
+    });
+    expect(underM1(r.backend)).toEqual([]);
+    expect(r.payload.pruned).toBe("e0");
+    expect(r.payload.prunedTests).toHaveLength(5);
+    // TODAY, until §3 step 6 (E0 attestation): an all-E0 batch earns no attested covered run, so §G discards its
+    // verdicts. Every mutant of the batch is `error` with §G's named note (outside the score), it is NOT re-run, and
+    // the run is QUARANTINED (exit 3). Pinned here so step 6 must change it on purpose; `on` stays CLI-refused till then.
+    const rows = r.store.db.query("SELECT verdict, failure_note FROM mutants").all() as {
+      verdict: string;
+      failure_note: string | null;
+    }[];
+    console.log(`[test note] all-E0 batch rows: ${rows.length}`);
+    expect(rows.length).toBeGreaterThan(0);
+    for (const row of rows) {
+      expect(row.verdict).toBe("error");
+      expect(row.failure_note ?? "").toContain("unattested artifact");
+      expect(row.failure_note ?? "").toContain(
+        "verdicts discarded, container quarantined (design §G)",
+      );
+    }
+    expect(r.report.mutants.every((m) => m.verdict === "error")).toBe(true);
+    expect(r.report.quarantined).toBeDefined();
+    expect(r.backend.manyCalls.filter((c) => c.active === "M0001").length).toBe(0); // not re-run
+    r.store.close();
+  });
+
+  const scenarios: [string, (b: Stub) => void, string][] = [
+    [
+      "a kill in c(r)",
+      (b) => {
+        b.failUnder = { method: "T2" };
+      },
+      "killed",
+    ],
+    // The plan walk itself ends in error here; equality with it is what counts.
+    [
+      "a kill at position 1 of c(r)",
+      (b) => {
+        b.failUnder = { method: "T1" };
+      },
+      "any",
+    ],
+    [
+      "a timeout held in c(r)",
+      (b) => {
+        b.timeoutUnder = "T1";
+      },
+      "any",
+    ],
+    [
+      "a kill that does not reproduce (notReproduced)",
+      (b) => {
+        b.failUnder = { method: "T1", once: true };
+      },
+      "any",
+    ],
+    [
+      "a call that ended by cap (off plan)",
+      (b) => {
+        b.capFirstMutantCall = true;
+      },
+      "survived",
+    ],
+  ];
+  for (const [name, setup, want] of scenarios) {
+    test(`(b) ${name}: the calls sent equal the plan walk's, nothing is pruned`, async () => {
+      const path = await seeded();
+      const plan = await go({ prune: { mode: "plan", doubleReplay: false }, setup });
+      const acting = await go({ prune: on(path), setup });
+      expect(underM1(acting.backend)).toEqual(underM1(plan.backend));
+      const pv = plan.report.mutants[0];
+      const av = acting.report.mutants[0];
+      expect(av?.verdict).toBe(pv?.verdict);
+      expect(av?.killingTest).toBe(pv?.killingTest);
+      if (want !== "any") expect(av?.verdict as string | undefined).toBe(want);
+      expect(acting.payload.prunedTests).toEqual([]);
+      expect(acting.payload.pruned).toBeNull();
+      expect(av?.failureNote ?? "").not.toContain("[bc-reach-pruned");
+      plan.store.close();
+      acting.store.close();
+    });
+  }
+
+  test("(b) an unstable failure in c(r) (it fails unmutated too) is not pruned: the walk equals the plan walk", async () => {
+    const path = await seeded();
+    // T2 is c(r)'s last method. The unstable handling itself takes the walk off its plan, so another check than the
+    // catch-all names it; the catch-all is pinned alone by pruneStopFailure's unit tests below.
+    const plan = await go({
+      prune: { mode: "plan", doubleReplay: false },
+      setup: (b) => {
+        b.flaky = "T2";
+      },
+    });
+    const r = await go({
+      prune: on(path),
+      setup: (b) => {
+        b.flaky = "T2";
+      },
+    });
+    expect(underM1(r.backend)).toEqual(underM1(plan.backend));
+    expect(r.report.mutants[0]?.verdict).toBe(plan.report.mutants[0]?.verdict);
+    expect(r.payload.pruned).toBeNull();
+    expect(r.payload.notStopped).not.toBeNull();
+    r.store.close();
+    plan.store.close();
+  });
+
+  test("(b) c(r) sent alone (does not fit a call): a kill that does not reproduce keeps the walk on plan, and the walk-state check refuses the stop", async () => {
+    const slowKill = (b: Stub) => {
+      b.slow = "T1";
+      b.failUnder = { method: "T1", once: true };
+    };
+    const path = evidencePath();
+    const seed = await go({
+      prune: shadowSeed(path),
+      setup: (b) => {
+        b.slow = "T1";
+      },
+    });
+    const sp = seed.payload as { decisionC: string; droppedC: string[] };
+    console.log(`[test note] seed decisionC ${sp.decisionC}, dropped ${sp.droppedC.join(",")}`);
+    expect(sp.decisionC).toBe("SUFFIX");
+    seed.store.close();
+    const plan = await go({ prune: { mode: "plan", doubleReplay: false }, setup: slowKill });
+    const r = await go({ prune: on(path), setup: slowKill });
+    console.log(
+      `[test note] plan ${JSON.stringify(underM1(plan.backend))} single runs ${plan.backend.runCalls}; on notStopped ${String(r.payload.notStopped)}`,
+    );
+    expect(r.payload.notStopped).toBe("kill-not-reproduced");
+    expect(r.payload.pruned).toBeNull();
+    expect(underM1(r.backend)).toEqual(underM1(plan.backend));
+    expect(r.report.mutants[0]?.verdict).toBe(plan.report.mutants[0]?.verdict);
+    r.store.close();
+    plan.store.close();
+  });
+
+  test("(b) a walk that left its plan names the first failing check", async () => {
+    const path = await seeded();
+    const r = await go({
+      prune: on(path),
+      setup: (b) => {
+        b.capFirstMutantCall = true;
+      },
+    });
+    expect(r.payload.notStopped).toBe("off-plan");
+    expect(r.report.mutants[0]?.failureNote ?? "").toContain(
+      "[bc-reach-prune: not stopped, off-plan]",
+    );
+    expect(underM1(r.backend)[0]).toBe("T1,T2");
+    expect(underM1(r.backend).length).toBeGreaterThan(1);
+    r.store.close();
+  });
+
+  test("(c) a file with no qualification record runs exactly the plan walk, with no replay and no drop", async () => {
+    const plan = await go({ prune: { mode: "plan", doubleReplay: false } });
+    expect(underM1(plan.backend)).toEqual(FULL_PLAN);
+    const r = await go({ prune: on(evidencePath()) });
+    expect(underM1(r.backend)).toEqual(FULL_PLAN);
+    expect(replayCount(r.backend)).toBe(0);
+    const q = r.payload.qualification as { act: boolean; why: string };
+    expect(q.act).toBe(false);
+    expect(q.why).toBe("no qualifying shadow run");
+    expect(r.payload.prunedTests).toEqual([]);
+    expect(r.report.mutants[0]?.verdict).toBe(plan.report.mutants[0]?.verdict);
+    r.store.close();
+    plan.store.close();
+  });
+
+  test("(c) a file whose source changed, or whose net is not above 0, runs as plan", async () => {
+    const path = await seeded();
+    const db = new Database(path);
+    // An unknown record key is a miss: it costs half its double-replay time, which outweighs the saving.
+    db.query("UPDATE bc_prune_qualification SET keys = ?").run(
+      JSON.stringify({ format: "reuse-key", keys: { nokey: 1e9 } }),
+    );
+    db.close();
+    const r = await go({ prune: on(path) });
+    expect(underM1(r.backend)).toEqual(FULL_PLAN);
+    expect((r.payload.qualification as { why: string }).why).toContain("expected net");
+    r.store.close();
+    const db2 = new Database(path);
+    db2.query("UPDATE bc_prune_qualification SET source_sha256 = 'other'").run();
+    db2.close();
+    const r2 = await go({ prune: on(path) });
+    expect(underM1(r2.backend)).toEqual(FULL_PLAN);
+    expect((r2.payload.qualification as { why: string }).why).toBe("no qualifying shadow run");
+    r2.store.close();
+  });
+
+  test("keyCost (§2 rule 3): a miss or an audited hit costs half the double-replay time; an unaudited hit costs 0", () => {
+    expect(prunePlanKeyCost("miss", 400)).toBe(200);
+    expect(prunePlanKeyCost("audit-ok", 400)).toBe(200);
+    expect(prunePlanKeyCost("hit", 400)).toBe(0);
+  });
+
+  test("(d) `on` without a store, and `on` with the double replay, are refused by name before any call", async () => {
+    for (const [prune, name] of [
+      [{ mode: "on", doubleReplay: false }, "bc-reach-prune-reuse-no-store"],
+      [
+        { mode: "on", doubleReplay: true, reuse: { storePath: evidencePath() } },
+        "bc-reach-prune-on-double-replay",
+      ],
+    ] as const) {
+      const b = new Stub();
+      const store = new ResultsStore(":memory:");
+      await expect(
+        runSession({
+          backend: b,
+          store,
+          ...(await makeProject()),
+          selectorIds,
+          groupRuns: { requestCeilingMs: 420_000 },
+          bcReachPrune: prune,
+        }),
+      ).rejects.toThrow(name);
+      expect(b.runCalls).toBe(0);
+      expect(b.manyCalls).toEqual([]);
+      expect(b.activations).toEqual([]);
+      store.close();
+    }
+  });
+});
+
+describe("PR-671 step 3a: the attempted-set guard", () => {
+  const ordered = ["1::T1", "1::T2", "1::T3", "1::T4", "1::T5"];
+  const base = { ordered, skipped: new Set<string>() };
+  test("(e) wants the full S minus exactly the pruned tests", () => {
+    const pruned = new Set(["1::T3", "1::T4", "1::T5"]);
+    const ok = attemptedSetGap({ ...base, pruned, attempted: new Set(["1::T1", "1::T2"]) });
+    expect(ok.incomplete).toBe(false);
+    // Wrong in one direction: a kept test was never attempted.
+    expect(attemptedSetGap({ ...base, pruned, attempted: new Set(["1::T1"]) }).missing).toEqual([
+      "1::T2",
+    ]);
+    // Wrong in the other: prunedTests names a test that ran, or omits one that was dropped.
+    expect(
+      attemptedSetGap({
+        ...base,
+        pruned: new Set(["1::T4", "1::T5"]),
+        attempted: new Set(["1::T1", "1::T2"]),
+      }).incomplete,
+    ).toBe(true);
+    expect(
+      attemptedSetGap({ ...base, pruned, attempted: new Set(["1::T1", "1::T2", "1::T3"]) })
+        .incomplete,
+    ).toBe(true);
+  });
+  test("no pruned tests: today's guard", () => {
+    expect(
+      attemptedSetGap({ ...base, pruned: new Set(), attempted: new Set(ordered) }).incomplete,
+    ).toBe(false);
+    expect(
+      attemptedSetGap({ ...base, pruned: new Set(), attempted: new Set(ordered.slice(0, 4)) })
+        .incomplete,
+    ).toBe(true);
+  });
+});
+
+describe("PR-671 §3 step 4: pruneStopFailure, each check alone", () => {
+  const clear = {
+    held: false,
+    notReproduced: false,
+    refusedPending: false,
+    skipped: false,
+    aloneQueued: false,
+    walkClosed: false,
+    survived: true,
+    nonPass: false,
+    layout: false,
+    capEdge: () => false,
+  };
+  test("all clear: the walk may stop", () => {
+    expect(pruneStopFailure(clear)).toBeUndefined();
+  });
+  const cases: [string, Partial<typeof clear>][] = [
+    ["held", { held: true }],
+    ["kill-not-reproduced", { notReproduced: true }],
+    ["refused-pending", { refusedPending: true }],
+    ["skipped-codeunit", { skipped: true }],
+    ["alone-queue", { aloneQueued: true }],
+    ["walk-closed", { walkClosed: true }],
+    ["not-survived", { survived: false }],
+    ["step-not-pass", { nonPass: true }],
+    ["layout", { layout: true }],
+    ["cap-edge", { capEdge: () => true }],
+  ];
+  for (const [name, set] of cases)
+    test(`${name} alone stops nothing and is named`, () => {
+      expect(pruneStopFailure({ ...clear, ...set })).toBe(name);
+    });
+});

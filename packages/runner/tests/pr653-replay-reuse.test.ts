@@ -25,6 +25,7 @@ import {
   reuseBatchStart,
   reuseFlush,
   reuseKeyOf,
+  reuseKeyState,
   reuseLend,
   reuseNote,
   reuseRowOf,
@@ -698,6 +699,10 @@ describe("spec §2.4: the audit, before the walk", () => {
     expect(
       reuseRowOf(batch, key(SEQS[0] ?? []), batch.lendable.get(key(SEQS[0] ?? []))).state,
     ).toBe("hit");
+    // PR-671 §2 rule 3: before any lend, an unaudited lent key is a hit (free), an audited one audit-ok, any other a miss.
+    expect(reuseKeyState(batch, key(SEQS[0] ?? []))).toBe("hit");
+    expect(reuseKeyState(batch, key(SEQS[1] ?? []))).toBe("audit-ok");
+    expect(reuseKeyState(batch, "no-such-key")).toBe("miss");
     // The two audits updated their audit fields; the rest did not.
     expect(store.find(key(SEQS[1] ?? []))?.lastAuditRun).toBe(2);
     expect(store.find(key(SEQS[0] ?? []))?.lastAuditRun).toBe(1);
