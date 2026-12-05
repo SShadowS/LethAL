@@ -2692,10 +2692,10 @@ interface Daemon {
   /** R952: entries requests sent to it through `send()` (warm-up included; not the coverage window's plain ones), for the recycle bound. */
   requests: number;
   /**
-   * PR-680 (r5b): mutant-phase requests sent to it through `sendInFlight`, the warm-up excluded (a fallback re-send counts).
-   * A daemon past the depth leg EM measured keeps its echoes (`echoKeptDepth`).
+   * PR-680 (review S1): the warm-ups sent to it through `sendInFlight`. Its depth is EVERY request its process was sent
+   * (`server.entriesRequests`: the carry walk, the windows and the batch path too) less these (`daemonDepth`).
    */
-  echoServed: number;
+  warmupsSent: number;
   /** PR-680 (r5b): the sha256 of the passed sidecar file, read when THIS daemon started; `undefined`: none passed or unreadable. */
   sidecarShaAtStart?: string | undefined;
   /** R987: the lowest RSS read when one of its requests started: the base its requests' growth is read from. */
@@ -4692,8 +4692,9 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       return "the record has no assembly folders or listing hash";
     const fp = this.assemblyFpKnown;
     if (fp === undefined) return "the session's assembly folders could not be listed";
-    if (JSON.stringify(fp.dirs) !== JSON.stringify([...dirs].sort()))
-      return `the session's assembly folders [${fp.dirs.join(", ")}] are not the record's [${dirs.join(", ")}]`;
+    // PR-680 (m2): the ORDER the folders are passed in is part of what was measured; no sorting here.
+    if (JSON.stringify(fp.dirs) !== JSON.stringify(dirs))
+      return `the session's assembly folders [${fp.dirs.join(", ")}] are not the record's [${dirs.join(", ")}], in that order`;
     if (fp.hash !== hash)
       return "the listing hash of the session's assembly folders is not the record's (a file was added, removed or changed)";
     return undefined;
@@ -4742,8 +4743,16 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     if (daemon.sidecarShaAtStart === undefined || daemon.sidecarShaAtStart !== recordSha)
       return "sidecar";
     const cap = this.echoDepthCap();
-    if (cap === undefined || daemon.echoServed > cap) return "depth";
+    if (cap === undefined || this.daemonDepth(daemon) > cap) return "depth";
     return undefined;
+  }
+
+  /**
+   * PR-680 (review S1): the request about to be sent counts as the daemon's Nth: every request its process was sent
+   * (`runEntries` is counted in one place, the server), less the warm-ups, plus this one.
+   */
+  private daemonDepth(daemon: Daemon): number {
+    return daemon.server.entriesRequests - daemon.warmupsSent + 1;
   }
 
   /**
@@ -4774,8 +4783,12 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       if (this.echoSetLifted(false)) sets.push("sidecar");
       if (this.echoSetLifted(true)) sets.push("sidecar+stop");
     }
-    if (sets.length > 0)
-      return `echo drop on for ${sets.join(", ")}, for the first ${passed ? (this.echoDepthCap() ?? 0) : "any number of"} requests of a daemon (PR-679, PR-680)`;
+    const cap = this.echoDepthCap();
+    // PR-680 (m4): a passed sidecar's record with no depth lifts nothing; the line names that, never "first 0 requests".
+    const noDepth =
+      "the record has no echoDropRequests (the depth leg EM measured), so no daemon may drop its echoes";
+    if (sets.length > 0 && (!passed || cap !== undefined))
+      return `echo drop on for ${sets.join(", ")}, for the first ${passed ? cap : "any number of"} requests of a daemon (PR-679, PR-680)`;
     // PR-680 (r5b): name the check that failed.
     if (!passed)
       return "echo drop off (no set: a session with no helper lifts the empty set only) (PR-680)";
@@ -4783,7 +4796,9 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     const reason = !this.echoSidecarShaMatches()
       ? `the passed sidecar's sha256 (or the file beside the binary) is not the record's ${recordSha ?? "(none)"}`
       : (this.echoAssemblyDiffers() ??
-        "the record has no matching key for the session's set (echo-drop:sidecar, echo-drop:sidecar+stop)");
+        (cap === undefined
+          ? noDepth
+          : "the record has no matching key for the session's set (echo-drop:sidecar, echo-drop:sidecar+stop)"));
     return `echo drop off (${reason}) (PR-680)`;
   }
 
@@ -9861,7 +9876,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       dirty: false,
       stopSeconds,
       requests: 0,
-      echoServed: 0,
+      warmupsSent: 0,
       sidecarShaAtStart,
       ...(cause !== undefined ? { cause } : {}),
     };
@@ -10251,7 +10266,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     // daemon serves `daemonMaxRequests` requests as a daemon warmed at its start did, not one fewer.
     if (!(kind === "warmup" && daemon.proven !== undefined)) daemon.requests += 1;
     // PR-680 (r5b): the depth counter leaves the warm-up out, as leg EM's own count does.
-    if (kind !== "warmup") daemon.echoServed += 1;
+    if (kind === "warmup") daemon.warmupsSent += 1;
     // PR-679 (R1327 step 2), PR-680: the warm-up and a fallback re-send always echo. Every other request is first
     // encoded WITH its echoes and its selectedOnly / through / baseline-red / stop decisions are made on that encoding,
     // exactly as an echoing session makes them. Only then is its set of paths known (the stop it really carries, the

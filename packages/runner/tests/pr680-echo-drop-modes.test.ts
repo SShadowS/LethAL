@@ -3,7 +3,18 @@
 // docs/superpowers/specs/2026-12-05-pr680-echo-drop-modes.md. Call counters and request bodies only, never time.
 import { afterEach, describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, rm, truncate, utimes, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  realpath,
+  rename,
+  rm,
+  stat,
+  symlink,
+  truncate,
+  utimes,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SELECTOR_RESOURCE_NAME } from "@lethal/schemata";
@@ -59,7 +70,7 @@ import {
   runEchoModeProbe,
 } from "../src/al-runner-v3-echo-mode";
 import { encodeGroups, resourcesDigest } from "../src/al-runner-v3-entries";
-import { ECHO_MODE_FACTS, echoModeKeyFor } from "../src/al-runner-v3-pins";
+import { ECHO_MODE_FACTS, echoModeKeyFor, parseGatedBuilds } from "../src/al-runner-v3-pins";
 import {
   A,
   B,
@@ -370,6 +381,8 @@ interface ProbeOpts {
   /** The cache as listed after the warm step, then after the last daemon. */
   cache?: { afterWarm?: EchoCacheState; end?: EchoCacheState };
   fingerprintFails?: boolean;
+  /** The fingerprint read after the last daemon: `"changed"` reads another hash, `"throws"` throws. */
+  fingerprintAfter?: "changed" | "throws";
 }
 
 async function probe(o: ProbeOpts = {}) {
@@ -378,6 +391,7 @@ async function probe(o: ProbeOpts = {}) {
   const trace: Trace = { starts: [], closes: 0, asks: [] };
   let n = 0;
   let listed = 0;
+  let fingerprints = 0;
   const out = await runEchoModeProbe(
     { alRunnerPath: BIN, expectedVersion: "", packagesDir: "/p", bcVersion: "28" },
     root,
@@ -391,7 +405,11 @@ async function probe(o: ProbeOpts = {}) {
       realpath: (p) => p,
       fingerprint: async (dirs) => {
         if (o.fingerprintFails === true) throw new AssemblyFingerprintError("fake");
-        return { dirs: [...dirs].sort(), hash: "b".repeat(64), files: 3 };
+        fingerprints += 1;
+        if (fingerprints > 1 && o.fingerprintAfter === "throws")
+          throw new AssemblyFingerprintError("fake, after");
+        const hash = fingerprints > 1 && o.fingerprintAfter === "changed" ? "c" : "b";
+        return { dirs: [...dirs], hash: hash.repeat(64), files: 3 }; // the order given, as the real one keeps it
       },
       inspectCache: async () => {
         listed += 1;
@@ -480,13 +498,14 @@ describe("PR-680 r5b: the probe's plan, bodies and expected rows", () => {
     }
   });
 
-  test("the daemons: a warm daemon with no sidecar and no folders, then 12 started with the passed sidecar, EVERY folder and the probe's one cache; each closed", async () => {
+  // Red (review S2): start the warm daemon with `assemblyDirs: []` again.
+  test("the daemons: a warm daemon with the folders and NO sidecar, then 12 started with the passed sidecar, EVERY folder and the probe's one cache; each closed", async () => {
     const { trace } = await probe();
     expect(trace.starts).toHaveLength(13);
     expect(trace.closes).toBe(13);
     const [warm, ...rest] = trace.starts;
     expect(warm?.opts.sidecar).toBeUndefined();
-    expect(warm?.opts.assemblyDirs).toEqual([]);
+    expect(warm?.opts.assemblyDirs).toEqual([ASM_DIR]);
     expect(rest).toHaveLength(12);
     for (const s of rest) {
       expect(s.opts.sidecar).toBe(FAKE_SIDECAR);
@@ -504,8 +523,8 @@ describe("PR-680 r5b: the probe's plan, bodies and expected rows", () => {
     }
   });
 
-  // Red: pass two folders as one, drop one, or start the warm daemon with the sidecar.
-  test("the serve argv: --dotnet-sidecar <dll> then one --dotnet-assembly-dir per folder; the warm daemon's has neither", () => {
+  // Red: pass two folders as one, drop one, emit the folders only with a sidecar (review S2), or start the warm daemon with the sidecar.
+  test("the serve argv: --dotnet-sidecar <dll> then one --dotnet-assembly-dir per folder; the warm daemon's has the folders and no sidecar", () => {
     const args = echoModeServeArgs("28", FAKE_SIDECAR, ["/a", "/b c"]);
     expect(args.slice(0, 5)).toEqual([
       "--bc-version",
@@ -522,11 +541,20 @@ describe("PR-680 r5b: the probe's plan, bodies and expected rows", () => {
       "--dotnet-assembly-dir",
       "/b c",
     ]);
-    expect(echoModeServeArgs("28", undefined, ["/a"])).toHaveLength(5);
+    // the warm daemon: the folders, in order, and NO sidecar
+    expect(echoModeServeArgs("28", undefined, ["/a", "/b c"]).slice(5)).toEqual([
+      "--dotnet-assembly-dir",
+      "/a",
+      "--dotnet-assembly-dir",
+      "/b c",
+    ]);
     expect(echoModeServeArgs("28").join(" ")).not.toContain("dotnet");
   });
 
   // Red: build the echoed body by hand (another id shape, a missing echo, the wrong echo codeunit).
+  // LIMIT (review m6): this pins the GROUPS the probe builds against `encodeGroups`. The base fields it passes to the
+  // encoder are hand-built here, not the backend's `requestBase`, so a change to the real request's base fields (for
+  // example a new flag the backend sends on every request) is NOT caught by this test.
   test("the echoed body and the warm-up are the backend's own encoding (encodeGroups)", () => {
     const res = { e0: "MUT-U", e1: "MUT-K", e2: "MUT-L" };
     const made = echoModeBody("T-flag", true, true, ["/a", "/t"], res, ["n1", "n3"]);
@@ -721,6 +749,38 @@ describe("PR-680 r5b: the probe's AL", () => {
   });
 });
 
+describe("PR-680: the record's config-file fields", () => {
+  const row = {
+    id: "edge-x",
+    track: "edge",
+    version: "v",
+    binarySha256: "a".repeat(64),
+    readingsFrom: "p",
+    readingsDigest: "c".repeat(64),
+    lethalCommit: "b".repeat(40),
+    gatedAt: "2026-12-05T00:00:00Z",
+  };
+  const parse = (extra: Record<string, unknown>) =>
+    parseGatedBuilds([{ ...row, ...extra }], new Set(["p"]));
+
+  // Red: leave the two keys out of GATED_BUILD_KEYS (a good record is refused), or skip their checks (a bad one passes).
+  test("the parser reads an absolute path and a 64-hex sha or 'missing', and refuses anything else by name", () => {
+    expect(() =>
+      parse({
+        echoDropConfigPath: "/gate/echo-mode.config.json",
+        echoDropConfigSha: "d".repeat(64),
+      }),
+    ).not.toThrow();
+    expect(() =>
+      parse({ echoDropConfigPath: "/gate/echo-mode.config.json", echoDropConfigSha: "missing" }),
+    ).not.toThrow();
+    for (const bad of ["", "relative/path.json", 3, null])
+      expect(() => parse({ echoDropConfigPath: bad })).toThrow("bad echoDropConfigPath");
+    for (const bad of ["", "MISSING", "d".repeat(63), "D".repeat(64), 3, null])
+      expect(() => parse({ echoDropConfigSha: bad })).toThrow("bad echoDropConfigSha");
+  });
+});
+
 describe("PR-680 r5b: the gate config entry and the folders' fingerprint", () => {
   test("the config entry is strict: absolute folders, a clean assembly and type name; anything else throws", () => {
     const ok = { assemblyDirs: ["/a/b"], probeType: { assembly: "A.B", type: "N.T" } };
@@ -736,8 +796,8 @@ describe("PR-680 r5b: the gate config entry and the folders' fingerprint", () =>
     expect(() => parseEchoModeConfig(undefined)).toThrow();
   });
 
-  // Red: leave mtime out of the line, or sort neither the folders nor the lines.
-  test("the fingerprint sees a file added, removed, resized or rewritten; folders are sorted realpaths; one function", async () => {
+  // Red: leave mtime out of the line, sort the lines no more, or sort the folders again (review m2: the order given is kept).
+  test("the fingerprint sees a file added, removed, resized or rewritten; folders are realpaths in the ORDER GIVEN; one function", async () => {
     const root = await mkdtemp(join(tmpdir(), "pr680-fp-"));
     roots.push(root);
     const a = join(root, "b-dir");
@@ -747,9 +807,11 @@ describe("PR-680 r5b: the gate config entry and the folders' fingerprint", () =>
     await writeFile(join(a, "sub", "x.dll"), "xx");
     await writeFile(join(b, "y.dll"), "yyyy");
     const base = await assemblyFingerprint([a, b]);
-    expect(base.dirs).toEqual([...base.dirs].sort());
+    expect(base.dirs).toEqual([await realpath(a), await realpath(b)]); // b-dir before a-dir: not sorted
     expect(base.files).toBe(2);
-    expect((await assemblyFingerprint([b, a])).hash).toBe(base.hash); // the order given does not matter
+    const swapped = await assemblyFingerprint([b, a]);
+    expect(swapped.dirs).toEqual([await realpath(b), await realpath(a)]); // the order given is kept
+    expect(swapped.hash).toBe(base.hash); // the listing itself does not depend on it
     const hash = async () => (await assemblyFingerprint([a, b])).hash;
     await writeFile(join(b, "z.dll"), "z"); // added
     const added = await hash();
@@ -766,6 +828,43 @@ describe("PR-680 r5b: the gate config entry and the folders' fingerprint", () =>
     await expect(assemblyFingerprint([join(root, "missing")])).rejects.toThrow(
       AssemblyFingerprintError,
     );
+  });
+
+  // Red (review 8b): drop the size from the line (a resize that restores mtime would go unseen) or the relative path
+  // (a rename that keeps size and mtime would go unseen).
+  test("the fingerprint sees a same-mtime resize and a same-size, same-mtime rename", async () => {
+    const root = await mkdtemp(join(tmpdir(), "pr680-fp2-"));
+    roots.push(root);
+    const f = join(root, "x.dll");
+    const when = new Date(2_000_000_000);
+    await writeFile(f, "xx");
+    await utimes(f, when, when);
+    const base = (await assemblyFingerprint([root])).hash;
+    await writeFile(f, "xxxx"); // resized
+    await utimes(f, when, when); // mtime restored
+    const resized = (await assemblyFingerprint([root])).hash;
+    expect(resized).not.toBe(base);
+    await writeFile(f, "xx");
+    await utimes(f, when, when);
+    expect((await assemblyFingerprint([root])).hash).toBe(base); // back to the first bytes: the first hash
+    await rename(f, join(root, "q.dll")); // same size, same mtime, another name
+    expect((await stat(join(root, "q.dll"))).mtimeMs).toBe(when.getTime());
+    expect((await assemblyFingerprint([root])).hash).not.toBe(base);
+  });
+
+  // Review m3(a), the choice made: a symlinked DIRECTORY inside a folder makes the fingerprint THROW (no walk, no cycle guard).
+  // Red: follow it silently (skip it, as a non-file) and the listing would miss what it holds.
+  test("a symlinked subdirectory throws by name; a symlink to a file is followed", async () => {
+    const root = await mkdtemp(join(tmpdir(), "pr680-fp3-"));
+    roots.push(root);
+    const other = await mkdtemp(join(tmpdir(), "pr680-fp3o-"));
+    roots.push(other);
+    await writeFile(join(root, "a.dll"), "aa");
+    await writeFile(join(other, "b.dll"), "bb");
+    await symlink(join(other, "b.dll"), join(root, "b-link.dll"));
+    expect((await assemblyFingerprint([root])).files).toBe(2);
+    await symlink(other, join(root, "sub-link"));
+    await expect(assemblyFingerprint([root])).rejects.toThrow(/symlink to a directory/);
   });
 });
 
@@ -1183,6 +1282,48 @@ describe("PR-680 r5b: the helper's identity (es base and cwd) and the warm step"
     expect(none.facts.every((x) => !x.measured)).toBe(true);
   });
 
+  // Red (review m3b): drop the second fingerprint after the last daemon, or compare no hash.
+  test("folders that change (or cannot be listed) while the probe runs read BOTH keys unmeasurable", async () => {
+    for (const after of ["changed", "throws"] as const) {
+      const r = await judged({ fingerprintAfter: after });
+      expect(verdicts(r.facts)).toEqual(ALL("unmeasurable"));
+      expect(r.facts.every((x) => !x.measured)).toBe(true);
+      expect(r.facts[0]?.detail).toMatch(/after the last daemon|changed during the probe/);
+      expect(r.trace.starts).toHaveLength(13); // the daemons did run; the folders' reading voids them
+    }
+    expect(verdicts((await judged()).facts)).toEqual(MATCH); // an unchanged listing keeps the keys
+  });
+
+  // Red (review m2): sort the folders again in the probe; the daemons get the config's order.
+  test("the probe passes the folders to every daemon in the config's ORDER", async () => {
+    const { trace } = await probe({
+      config: { ...CONFIG, assemblyDirs: ["/fake/zeta", "/fake/alpha"] },
+    });
+    for (const s of trace.starts)
+      expect(s.opts.assemblyDirs).toEqual(["/fake/zeta", "/fake/alpha"]);
+  });
+
+  // Red (review 8a): treat a failed warm-up as "no warm-up needed" and judge the requests that were answered.
+  test("a failed warm-up with answered requests reads unmeasurable, for the key that daemon belongs to", async () => {
+    const r = await probe();
+    for (const run of ["N", "P"] as const) {
+      const input = {
+        ...r.input,
+        runs: r.input.runs.map((x) =>
+          x.run === run && !x.replay && x.mode === "T-flag"
+            ? { ...x, warmup: { failed: "no answer" } }
+            : x,
+        ),
+      };
+      expect(input.runs.some((x) => x.run === run && "failed" in x.warmup)).toBe(true);
+      expect(
+        input.runs.find((x) => x.run === run && "failed" in x.warmup)?.requests.length,
+      ).toBeGreaterThan(0); // the requests WERE answered
+      const key = run === "N" ? "echo-drop:sidecar" : "echo-drop:sidecar+stop";
+      expect(verdicts(judgeEchoModeFacts(input))[key]).toBe("unmeasurable");
+    }
+  });
+
   test("every es nonce differs across ALL requests of a probe (a stale value cannot pass by construction)", async () => {
     const { trace } = await probe();
     const seen = new Set<string>();
@@ -1462,11 +1603,15 @@ describe("PR-680 r5b: the consumer lifts only a PASSED sidecar's EXACT set key",
     const sidecarPath = (r.b as unknown as { sidecarPath: string }).sidecarPath;
     await writeFile(sidecarPath, "a different dll");
     // direct: the daemon-level check on a daemon started after the change
-    const check = (d: { sidecarShaAtStart: string | undefined; echoServed: number }) =>
-      (r.b as unknown as { echoDaemonKeeps(d: unknown): string | undefined }).echoDaemonKeeps(d);
-    expect(check({ sidecarShaAtStart: SIDECAR_SHA, echoServed: 1 })).toBeUndefined();
-    expect(check({ sidecarShaAtStart: OTHER_SHA, echoServed: 1 })).toBe("sidecar");
-    expect(check({ sidecarShaAtStart: undefined, echoServed: 1 })).toBe("sidecar");
+    const check = (d: { sidecarShaAtStart: string | undefined }) =>
+      (r.b as unknown as { echoDaemonKeeps(d: unknown): string | undefined }).echoDaemonKeeps({
+        ...d,
+        warmupsSent: 0,
+        server: { entriesRequests: 0 },
+      });
+    expect(check({ sidecarShaAtStart: SIDECAR_SHA })).toBeUndefined();
+    expect(check({ sidecarShaAtStart: OTHER_SHA })).toBe("sidecar");
+    expect(check({ sidecarShaAtStart: undefined })).toBe("sidecar");
     // end to end: a rig whose file already differs when its first daemon starts
     const late = await rig({ ...withSidecar, facts: { "echo-drop:sidecar": "matches" } });
     await baseline(late);
@@ -1513,6 +1658,63 @@ describe("PR-680 r5b: the consumer lifts only a PASSED sidecar's EXACT set key",
     });
     expect(kept(absent)).toBe(true);
     expect(absent.b.entriesStats().echoKeptDepth).toBeGreaterThanOrEqual(1);
+    // review m4: the status line names the missing depth as the failed check, never "first 0 requests"
+    expect(line(absent)).toContain("no echoDropRequests");
+    expect(line(absent)).not.toContain("first 0");
+  });
+
+  // Review S1. Red: count only the requests `sendInFlight` sends (the old `echoServed`), not every `runEntries` on the daemon.
+  test("requests that do not go through sendInFlight (a carry walk, a window, a batch) count toward the depth", async () => {
+    const r = await rig({ ...withSidecar, facts: { "echo-drop:sidecar": "matches" }, depth: 2 });
+    await baseline(r);
+    await prefetch(r, ["M0001"]); // its first request: depth 1 of 2, dropped
+    expect(dropped(r)).toBe(true);
+    const lane = (r.b as unknown as { lane: { daemons: Map<string, unknown> } }).lane;
+    const daemons = [...lane.daemons.values()] as {
+      baselineStop?: number;
+      server: { runEntries(b: unknown, ms: number): Promise<unknown>; entriesRequests: number };
+    }[];
+    const mine = daemons.filter((d) => d.baselineStop === undefined);
+    expect(mine).toHaveLength(1);
+    const daemon = mine[0];
+    if (daemon === undefined) throw new Error("no mutant daemon");
+    const before = daemon.server.entriesRequests;
+    const body = mutantBodies(r)[0];
+    // two requests that did not come through sendInFlight (as the carry walk does): the daemon is at depth 3 of 2
+    await daemon.server.runEntries(body, 30_000);
+    await daemon.server.runEntries(body, 30_000);
+    expect(daemon.server.entriesRequests).toBe(before + 2);
+    const sent = mutantBodies(r).length;
+    await prefetch(r, ["M0002"]);
+    const later = mutantBodies(r).slice(sent);
+    expect(later.length).toBeGreaterThanOrEqual(1);
+    for (const b of later) expect(echoIds(b).length).toBeGreaterThanOrEqual(1); // keeps its echoes
+    expect(r.b.entriesStats().echoKeptDepth).toBeGreaterThanOrEqual(1);
+  });
+
+  // Review m2. Red: sort the two lists before comparing them.
+  test("the same folders in another ORDER keep their echoes; the record's own order lifts", async () => {
+    const a = await assemblyDir();
+    const b = await assemblyDir();
+    const fp = await assemblyFingerprint([a, b]);
+    const same = await ran({
+      ...withSidecar,
+      facts: BOTH,
+      dirs: [a, b],
+      recordDirs: fp.dirs,
+      recordHash: fp.hash,
+    });
+    expect(dropped(same)).toBe(true);
+    const other = await ran({
+      ...withSidecar,
+      facts: BOTH,
+      dirs: [b, a],
+      recordDirs: fp.dirs,
+      recordHash: fp.hash,
+    });
+    expect(kept(other)).toBe(true);
+    expect(line(other)).toContain("in that order");
+    expect(other.b.entriesStats().echoKeptSidecar).toBeGreaterThanOrEqual(1);
   });
 
   // PR-685: a session that only AUTO-LOADS the dotnet-sidecar/ beside its binary has no measured sha.

@@ -59,7 +59,7 @@
  * To-do (not v1; serve is out of v1): capture `serve`'s full summary for one edit in the CDO
  * 18-dependency workspace, the measurement #5614 lacks (R586's defect table, row 14).
  */
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { existsSync, constants as fsConstants, readFileSync } from "node:fs";
 import {
   access,
@@ -86,7 +86,7 @@ import {
   V3_GATE_LEGS,
   gateOutcome,
 } from "../packages/runner/itest/al-runner-v3-gate";
-import { sortedRealDirs } from "../packages/runner/src/al-runner-v3-assembly-fingerprint";
+import { realDirs } from "../packages/runner/src/al-runner-v3-assembly-fingerprint";
 import { V3_CAPABILITY_FACTS } from "../packages/runner/src/al-runner-v3-contract";
 import {
   type EchoModeConfig,
@@ -257,6 +257,11 @@ export interface UpdateDeps {
    * Missing: leg EM measures nothing, starts no daemon, and records no key. Optional: absent (test rigs) is missing.
    */
   echoModeConfig?(): Promise<EchoModeConfig | undefined>;
+  /**
+   * PR-680 (orchestrator request): the echo-mode config file's PATH and the sha256 of its contents (`"missing"` when the
+   * file is not there), printed in the log on every leg EM, so a reader sees which entry a record was measured under.
+   */
+  echoModeConfigSource?(): Promise<{ readonly path: string; readonly sha256: string }>;
   /**
    * PR-680 (R1327 step 3 prerequisite): leg EM, `scripts/al-runner-v3-echo-mode-facts.ts --bin <binary> --out <outFile>`
    * with one `--assembly-dir` per configured folder and the probe-type flags, under `timeout ECHO_MODE_TIMEOUT_S`. It writes
@@ -445,6 +450,15 @@ export async function legEchoMode(
     | { readonly note: string },
 ): Promise<EchoModeRecord | undefined> {
   if (deps.echoModeFacts === undefined) return undefined;
+  try {
+    const src = await deps.echoModeConfigSource?.();
+    if (src !== undefined)
+      await deps.log(`${deps.now()} ${tag}: leg EM config file ${src.path} sha256 ${src.sha256}`);
+  } catch (err) {
+    await deps.log(
+      `${deps.now()} ${tag}: leg EM config file unreadable: ${String(err).slice(0, 200)}`,
+    );
+  }
   if ("note" in on) {
     await deps.log(`${deps.now()} ${tag}: leg EM not run: no .NET sidecar (${on.note})`);
     return undefined;
@@ -473,7 +487,7 @@ export async function legEchoMode(
       );
       return undefined;
     }
-    const want = await sortedRealDirs(config.assemblyDirs);
+    const want = await realDirs(config.assemblyDirs); // PR-680 (m2): the config's ORDER, each realpath'd
     if (JSON.stringify(out.assemblyDirs) !== JSON.stringify(want)) {
       await deps.log(
         `${deps.now()} ${tag}: LEG EM REFUSED: it measured the assembly folders [${out.assemblyDirs.join(", ")}], not the gate config's [${want.join(", ")}]; nothing recorded`,
@@ -524,6 +538,25 @@ export function echoModeRecordFields(
     echoDropAssemblyFiles: em.assemblyFiles,
     echoDropRequests: em.requests,
   };
+}
+
+/**
+ * PR-680: the record fields that say WHICH echo-mode config file leg EM read: its path and its contents' sha256 (or
+ * "missing"). Written whenever leg EM ran (a sidecar was built and `echoModeFacts` is wired), whatever its outcome,
+ * including the no-config exit and a run that recorded no keys. `{}` when leg EM did not run or the source cannot be read.
+ */
+export async function echoModeSourceFields(
+  deps: Pick<UpdateDeps, "echoModeConfigSource" | "echoModeFacts">,
+  ran: boolean,
+): Promise<Pick<GatedBuild, "echoDropConfigPath" | "echoDropConfigSha">> {
+  if (!ran || deps.echoModeFacts === undefined || deps.echoModeConfigSource === undefined)
+    return {};
+  try {
+    const src = await deps.echoModeConfigSource();
+    return { echoDropConfigPath: src.path, echoDropConfigSha: src.sha256 };
+  } catch {
+    return {};
+  }
 }
 
 /** PR-680: leg ED's key and leg EM's keys, merged explicitly into the record's `echoDropFacts` (`undefined`: none). */
@@ -1639,6 +1672,7 @@ export async function gateOne(
         : { note: sidecar.dotnetSidecarNote ?? "no sidecar was recorded" },
     );
     const echoDropFacts = mergeEchoDropFacts(echoDropEd, em?.facts);
+    const emSource = await echoModeSourceFields(deps, sidecar.dotnetSidecar !== undefined);
     const next: GatedBuild = {
       ...sidecar,
       ...(warnFacts !== undefined ? { warnFacts } : {}),
@@ -1647,6 +1681,7 @@ export async function gateOne(
       ...(sc?.policyBlobSha !== undefined ? { sidecarPolicySha: sc.policyBlobSha } : {}),
       ...(echoDropFacts !== undefined ? { echoDropFacts } : {}),
       ...echoModeRecordFields(em),
+      ...emSource,
       version,
       binarySha256: sha,
       lethalCommit: commit,
@@ -1699,6 +1734,7 @@ export async function gateOne(
           ...(sc?.policyBlobSha !== undefined ? { sidecarPolicySha: sc.policyBlobSha } : {}),
           ...(echoDropFacts !== undefined ? { echoDropFacts } : {}),
           ...echoModeRecordFields(em),
+          ...emSource,
           ...(sidecar.dotnetSidecar !== undefined
             ? { dotnetSidecarSha256: sidecar.dotnetSidecar.sha256 }
             : {}),
@@ -2377,6 +2413,8 @@ export async function refreshRows(
           echoDropAssemblyHash: _oldEchoHash,
           echoDropAssemblyFiles: _oldEchoFiles,
           echoDropRequests: _oldEchoRequests,
+          echoDropConfigPath: _oldEchoCfgPath,
+          echoDropConfigSha: _oldEchoCfgSha,
           ...rest
         } = r;
         return {
@@ -2672,6 +2710,16 @@ export function realDeps(
       const file = join(root, ECHO_MODE_CONFIG_FILE);
       if (!existsSync(file)) return undefined;
       return parseEchoModeConfig(JSON.parse(await readFile(file, "utf8")));
+    },
+    echoModeConfigSource: async () => {
+      const file = join(root, ECHO_MODE_CONFIG_FILE);
+      if (!existsSync(file)) return { path: file, sha256: "missing" };
+      return {
+        path: file,
+        sha256: createHash("sha256")
+          .update(await readFile(file))
+          .digest("hex"),
+      };
     },
     echoModeFacts: async (binary, outFile, config) => {
       await run(

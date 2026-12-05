@@ -3,14 +3,14 @@
  * ONE function, used by leg EM's output (what the probe measured under) AND by the backend (what the session runs under),
  * so the two can never be computed two ways.
  *
- * - `dirs`: the folder paths, each after `realpath`, sorted.
+ * - `dirs`: the folder paths, each after `realpath`, in the order given (not sorted).
  * - `hash`: sha256 of the sorted lines `<folder>\t<relative path>\t<size>\t<mtime in ms>`, one per file, recursive. It sees a
  *   file added, removed, resized or rewritten (mtime). A same-size replacement that keeps its mtime is NOT seen: that is the
  *   hash's limit. The shared .NET framework under the dotnet root is not keyed.
  * - `files`: how many files that is.
  */
 import { createHash } from "node:crypto";
-import { readdir, realpath, stat } from "node:fs/promises";
+import { lstat, readdir, realpath, stat } from "node:fs/promises";
 import { join, relative } from "node:path";
 
 export interface AssemblyFingerprint {
@@ -28,8 +28,11 @@ export class AssemblyFingerprintError extends Error {
   }
 }
 
-/** The folders after `realpath`, sorted. Throws `AssemblyFingerprintError` on a folder that does not resolve. */
-export async function sortedRealDirs(dirs: readonly string[]): Promise<string[]> {
+/**
+ * The folders after `realpath`, IN THE ORDER GIVEN (review m2: the order they are passed to the daemon is part of what was
+ * measured). Throws `AssemblyFingerprintError` on a folder that does not resolve.
+ */
+export async function realDirs(dirs: readonly string[]): Promise<string[]> {
   const out: string[] = [];
   for (const d of dirs) {
     try {
@@ -38,11 +41,15 @@ export async function sortedRealDirs(dirs: readonly string[]): Promise<string[]>
       throw new AssemblyFingerprintError(`the folder ${d} does not resolve: ${String(err)}`);
     }
   }
-  return out.sort();
+  return out;
 }
 
+/**
+ * Review m3(a), the choice made: a symlinked DIRECTORY inside a folder makes the fingerprint THROW (a walk into it would
+ * need cycle guarding, and what it holds is outside the folder's own listing). A symlink to a file is followed, as before.
+ */
 export async function assemblyFingerprint(dirs: readonly string[]): Promise<AssemblyFingerprint> {
-  const real = await sortedRealDirs(dirs);
+  const real = await realDirs(dirs);
   const lines: string[] = [];
   for (const folder of real) {
     let entries: string[];
@@ -55,8 +62,13 @@ export async function assemblyFingerprint(dirs: readonly string[]): Promise<Asse
       const path = join(folder, entry);
       let st: Awaited<ReturnType<typeof stat>>;
       try {
+        if ((await lstat(path)).isSymbolicLink() && (await stat(path)).isDirectory())
+          throw new AssemblyFingerprintError(
+            `${path} is a symlink to a directory; the fingerprint does not walk into one`,
+          );
         st = await stat(path);
       } catch (err) {
+        if (err instanceof AssemblyFingerprintError) throw err;
         throw new AssemblyFingerprintError(`${path} cannot be read: ${String(err)}`);
       }
       if (!st.isFile()) continue;

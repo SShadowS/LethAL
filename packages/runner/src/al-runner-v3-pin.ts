@@ -11,7 +11,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, realpathSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
 import { adoptV3Pin, findGatedBuild, newestGatedRelease } from "./al-runner-v3-pins";
 import { homeDir } from "./home";
 
@@ -99,6 +99,12 @@ export interface GatedBuild {
   readonly echoDropAssemblyHash?: string;
   readonly echoDropAssemblyFiles?: number;
   readonly echoDropRequests?: number;
+  /**
+   * PR-680: the gate's echo-mode config file leg EM read: its absolute path and the sha256 of its contents (or the
+   * literal "missing"). Written whenever leg EM RAN, whatever its outcome (also with no keys); stripped on a refresh.
+   */
+  readonly echoDropConfigPath?: string;
+  readonly echoDropConfigSha?: string;
   /** R639 M5: a pass of `--edge-rejudge`: the kept folder its binary came from (no tarball). */
   readonly rejudgedFrom?: string;
   /** R814: the hand pin whose readings this build passed on (a mechanical pin). */
@@ -161,12 +167,20 @@ const echoDropFactsField = (x: unknown): { echoDropFacts?: Readonly<Record<strin
 const echoDropSidecarShaField = (x: unknown): { echoDropSidecarSha?: string } =>
   typeof x === "string" && /^[0-9a-f]{64}$/.test(x) ? { echoDropSidecarSha: x } : {};
 
+/** PR-680: a config file's recorded sha256: 64 hex, or the literal "missing" (the file was not there). */
+export const ECHO_CONFIG_SHA = /^(?:[0-9a-f]{64}|missing)$/;
+
 /** PR-680 (r5b): the folder list, listing hash, file count and request depth, each only when well formed. */
 const echoDropAssemblyFields = (
   from: object,
 ): Pick<
   GatedBuild,
-  "echoDropAssemblyDirs" | "echoDropAssemblyHash" | "echoDropAssemblyFiles" | "echoDropRequests"
+  | "echoDropAssemblyDirs"
+  | "echoDropAssemblyHash"
+  | "echoDropAssemblyFiles"
+  | "echoDropRequests"
+  | "echoDropConfigPath"
+  | "echoDropConfigSha"
 > => {
   const g = from as Record<string, unknown>;
   const dirs = g.echoDropAssemblyDirs;
@@ -182,6 +196,12 @@ const echoDropAssemblyFields = (
       : {}),
     ...(count(g.echoDropAssemblyFiles) ? { echoDropAssemblyFiles: g.echoDropAssemblyFiles } : {}),
     ...(count(g.echoDropRequests) ? { echoDropRequests: g.echoDropRequests } : {}),
+    ...(typeof g.echoDropConfigPath === "string" && isAbsolute(g.echoDropConfigPath)
+      ? { echoDropConfigPath: g.echoDropConfigPath }
+      : {}),
+    ...(typeof g.echoDropConfigSha === "string" && ECHO_CONFIG_SHA.test(g.echoDropConfigSha)
+      ? { echoDropConfigSha: g.echoDropConfigSha }
+      : {}),
   };
 };
 

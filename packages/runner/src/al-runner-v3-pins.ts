@@ -957,6 +957,10 @@ export interface GatedBuildEntry {
   readonly echoDropAssemblyFiles?: number;
   /** PR-680 (r5b): the requests per daemon leg EM measured, the consumer's depth cap (`GatedBuild.echoDropRequests`). */
   readonly echoDropRequests?: number;
+  /** PR-680: the echo-mode config file's absolute path leg EM read (`GatedBuild.echoDropConfigPath`). */
+  readonly echoDropConfigPath?: string;
+  /** PR-680: its contents' sha256, or "missing" (`GatedBuild.echoDropConfigSha`). */
+  readonly echoDropConfigSha?: string;
   /**
    * R886: the sha256 of the .NET sidecar dll built from this build's commit, or why it was not
    * built. A record only: nothing here moves a verdict, and the path is local, so it is not kept
@@ -988,6 +992,8 @@ const GATED_BUILD_KEYS = new Set([
   "echoDropAssemblyHash",
   "echoDropAssemblyFiles",
   "echoDropRequests",
+  "echoDropConfigPath",
+  "echoDropConfigSha",
 ]);
 
 /** A digest of what a pin judges and changes, so an edit of a root pin cannot pass unseen. */
@@ -1060,6 +1066,18 @@ function gatedBuildFault(e: Record<string, unknown>): string | undefined {
     if (n !== undefined && (typeof n !== "number" || !Number.isInteger(n) || n < 0))
       return `bad ${k}`;
   }
+  if (
+    e.echoDropConfigPath !== undefined &&
+    (typeof e.echoDropConfigPath !== "string" ||
+      !/^(?:\/|[A-Za-z]:[\\/])/.test(e.echoDropConfigPath))
+  )
+    return "bad echoDropConfigPath";
+  if (
+    e.echoDropConfigSha !== undefined &&
+    (typeof e.echoDropConfigSha !== "string" ||
+      !/^(?:[0-9a-f]{64}|missing)$/.test(e.echoDropConfigSha))
+  )
+    return "bad echoDropConfigSha";
   if (
     e.sidecarPolicySha !== undefined &&
     (typeof e.sidecarPolicySha !== "string" || !/^[0-9a-f]{40}$/.test(e.sidecarPolicySha))

@@ -914,6 +914,7 @@ async function legED(scratch: string): Promise<void> {
     "echoKeptStop",
     "echoKeptKeptRefusal",
     "echoKeptSidecar",
+    "echoKeptDepth",
     "echoMismatches",
   ] as const)
     must(s[k] === 0, `ED: ${k} ${s[k]}, pre-committed 0`);

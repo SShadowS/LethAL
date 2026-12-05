@@ -31,6 +31,8 @@ import {
 import type { SleepVerdict } from "../packages/runner/src/sleep-log";
 import {
   type CommitOrder,
+  ECHO_MODE_CONFIG_FILE,
+  ECHO_MODE_TIMEOUT_S,
   GATED_BUILDS_FILE,
   GATE_STEPS,
   GATE_WORKTREE,
@@ -2698,6 +2700,115 @@ linuxOnly("R814: the two tracks", () => {
       ).toBeUndefined();
     });
 
+    // Review m2. Red: sort the config's folders before comparing them with the output's.
+    test("the output's folders must be the config's in the config's ORDER, each realpath'd", async () => {
+      await mkdir(root, { recursive: true });
+      const { realpath } = await import("node:fs/promises");
+      await mkdir(join(root, "zb"), { recursive: true });
+      await mkdir(join(root, "za"), { recursive: true });
+      const zb = await realpath(join(root, "zb"));
+      const za = await realpath(join(root, "za"));
+      const out = join(root, "em.json");
+      const { logs, deps } = logsOf();
+      const cfg = async () => ({
+        assemblyDirs: [join(root, "zb"), join(root, "za")], // zb first: not sorted
+        probeType: { assembly: "Probe.Assembly", type: "Probe.Type" },
+      });
+      const withCfg = (run: () => Promise<void>) =>
+        ({ ...deps(run), echoModeConfig: cfg }) as unknown as UpdateDeps;
+      const ok = await legEchoMode(
+        withCfg(() => writeOut(out, { assemblyDirs: [zb, za] })),
+        "t",
+        on(out),
+      );
+      expect(ok?.assemblyDirs).toEqual([zb, za]);
+      const sorted = await legEchoMode(
+        withCfg(() => writeOut(out, { assemblyDirs: [za, zb] })),
+        "t",
+        on(out),
+      );
+      expect(sorted).toBeUndefined();
+      expect(logs.join("\n")).toContain("LEG EM REFUSED: it measured the assembly folders");
+    });
+
+    // Orchestrator request. Red: log nothing, log only a present file, or log the path without the sha256.
+    test("the log names the echo-mode config file's path and the sha256 of its contents, and says missing when it is not there", async () => {
+      await mkdir(root, { recursive: true });
+      const d = realDeps(root);
+      const file = join(root, ECHO_MODE_CONFIG_FILE);
+      const out = join(root, "em.json");
+      // missing
+      await rm(file, { force: true });
+      expect(await d.echoModeConfigSource?.()).toEqual({ path: file, sha256: "missing" });
+      const miss = logsOf(false);
+      await legEchoMode(
+        {
+          ...miss.deps(async () => {}),
+          ...(d.echoModeConfigSource !== undefined
+            ? { echoModeConfigSource: d.echoModeConfigSource }
+            : {}),
+        } as UpdateDeps,
+        "t",
+        on(out),
+      );
+      expect(miss.logs.join("\n")).toContain(`leg EM config file ${file} sha256 missing`);
+      // present
+      const text = JSON.stringify({
+        assemblyDirs: await asmDirs(),
+        probeType: { assembly: "Probe.Assembly", type: "Probe.Type" },
+      });
+      await writeFile(file, text);
+      const want = createHash("sha256").update(text).digest("hex");
+      expect(await d.echoModeConfigSource?.()).toEqual({ path: file, sha256: want });
+      const there = logsOf(false);
+      await legEchoMode(
+        {
+          ...there.deps(async () => {}),
+          ...(d.echoModeConfigSource !== undefined
+            ? { echoModeConfigSource: d.echoModeConfigSource }
+            : {}),
+        } as UpdateDeps,
+        "t",
+        on(out),
+      );
+      expect(there.logs.join("\n")).toContain(`leg EM config file ${file} sha256 ${want}`);
+    });
+
+    // Review 8c. Red: drop a folder flag, change their order, or leave out the probe type flags.
+    test("realDeps' leg EM child gets one --assembly-dir per folder in the config's order, then the probe type", async () => {
+      await mkdir(root, { recursive: true });
+      const argvs: string[][] = [];
+      const d = realDeps(root, {
+        gateWorktree: join(root, "gw"),
+        run: async (argv: string[]) => {
+          argvs.push(argv);
+          return "";
+        },
+      });
+      await d.echoModeFacts?.("/b/al-runner", "/o/em.json", {
+        assemblyDirs: ["/zz/second", "/aa/first"],
+        probeType: { assembly: "Probe.Assembly", type: "Probe.Ns.Type" },
+      });
+      expect(argvs).toHaveLength(1);
+      const argv = argvs[0] ?? [];
+      expect(argv.slice(0, 3)).toEqual(["timeout", String(ECHO_MODE_TIMEOUT_S), "bun"]);
+      expect(argv.slice(3)).toEqual([
+        join(root, "gw", "scripts", "al-runner-v3-echo-mode-facts.ts"),
+        "--bin",
+        "/b/al-runner",
+        "--out",
+        "/o/em.json",
+        "--assembly-dir",
+        "/zz/second",
+        "--assembly-dir",
+        "/aa/first",
+        "--probe-assembly",
+        "Probe.Assembly",
+        "--probe-type",
+        "Probe.Ns.Type",
+      ]);
+    });
+
     // Red: fall back to zero folders when the entry is missing, or start the child anyway.
     test("a gate with no echo-mode entry (or an empty one) runs nothing: both keys unmeasurable, no daemon, nothing recorded", async () => {
       await mkdir(root, { recursive: true });
@@ -2885,6 +2996,80 @@ linuxOnly("R814: the two tracks", () => {
       const g = await gatedOf(EDGE_DIR);
       expect(g.echoDropSidecarSha).toBeUndefined();
       expect(g.echoDropAssemblyDirs).toBeUndefined();
+    });
+
+    // The config file leg EM read goes into .gated and the row whenever leg EM RAN, whatever its outcome.
+    // Red: write the two fields only when leg EM recorded keys (the throwing run and the no-config run would lose them),
+    // or drop them from the ledger row.
+    test("a leg EM that ran records the config file's path and sha256, present or missing, with or without keys", async () => {
+      const file = join(root, ECHO_MODE_CONFIG_FILE);
+      const want = sha("the-config-text");
+      // present, and leg EM fails: no keys, yet the file it read is named
+      await setupPinned();
+      const f1 = edgeOf(pinnedPass);
+      const present = withEm(f1.deps, {
+        buildSidecar: sidecarBuilt,
+        echoModeConfigSource: async () => ({ path: file, sha256: want }),
+        echoModeFacts: async () => {
+          throw new Error("timeout: exit 124");
+        },
+      });
+      expect(await edgeOnce(present)).toBe("pass");
+      const g1 = await gatedOf(EDGE_DIR);
+      expect(g1.echoDropFacts).toBeUndefined();
+      expect([g1.echoDropConfigPath, g1.echoDropConfigSha]).toEqual([file, want]);
+      const [r1] = await ledger();
+      expect([r1.echoDropConfigPath, r1.echoDropConfigSha]).toEqual([file, want]);
+      // missing: the no-config exit still says what it looked for
+      await rm(root, { recursive: true, force: true });
+      await setupPinned();
+      const f2 = edgeOf(pinnedPass);
+      const missing = {
+        ...f2.deps,
+        buildSidecar: sidecarBuilt,
+        echoModeConfigSource: async () => ({ path: file, sha256: "missing" }),
+        echoModeFacts: async () => {},
+      };
+      expect(await edgeOnce(missing)).toBe("pass");
+      const g2 = await gatedOf(EDGE_DIR);
+      expect([g2.echoDropConfigPath, g2.echoDropConfigSha]).toEqual([file, "missing"]);
+      expect(g2.echoDropSidecarSha).toBeUndefined();
+      const [r2] = await ledger();
+      expect([r2.echoDropConfigPath, r2.echoDropConfigSha]).toEqual([file, "missing"]);
+    });
+
+    // Red: spread the old .gated's two fields into a re-gate's record.
+    test("a --regate replaces the old config path and sha256, and a leg EM that did not run leaves none", async () => {
+      await setup();
+      const gatedFile = join(await current(), ".gated");
+      const old = JSON.parse(await readFile(gatedFile, "utf8"));
+      await writeFile(
+        gatedFile,
+        JSON.stringify({
+          ...old,
+          echoDropConfigPath: "/old/echo-mode.config.json",
+          echoDropConfigSha: sha("old-config"),
+        }),
+      );
+      const file = join(root, ECHO_MODE_CONFIG_FILE);
+      const { deps } = fake({ outcome: "pass", receiptSha: sha("alpha2") });
+      deps.versionOf = async () => "alrunner 3.0.0-alpha.2 (91253f2d6)";
+      const regated = withEm(deps, {
+        buildSidecar: sidecarBuilt,
+        echoModeConfigSource: async () => ({ path: file, sha256: "missing" }),
+        echoModeFacts: realish(ALL_MATCH),
+      });
+      expect(await updateOnce(regated, { regateAt: REGATE_COMMIT })).toEqual(["pass"]);
+      const g = JSON.parse(await readFile(gatedFile, "utf8"));
+      expect([g.echoDropConfigPath, g.echoDropConfigSha]).toEqual([file, "missing"]);
+      const { deps: d2 } = fake({ outcome: "pass", receiptSha: sha("alpha2") });
+      d2.versionOf = async () => "alrunner 3.0.0-alpha.2 (91253f2d6)";
+      expect(
+        await updateOnce({ ...d2, buildSidecar: sidecarBuilt }, { regateAt: REGATE_COMMIT }),
+      ).toEqual(["pass"]);
+      const g2 = JSON.parse(await readFile(gatedFile, "utf8"));
+      expect(g2.echoDropConfigPath).toBeUndefined();
+      expect(g2.echoDropConfigSha).toBeUndefined();
     });
 
     test("with no sidecar built, leg EM does not run", async () => {
@@ -3946,6 +4131,8 @@ linuxOnly("R859: refreshRows", () => {
         echoDropAssemblyHash: sha("listing"),
         echoDropAssemblyFiles: 3,
         echoDropRequests: 600,
+        echoDropConfigPath: "/gate/echo-mode.config.json",
+        echoDropConfigSha: sha("config"),
       });
       let calls = 0;
       const { deps } = mk(p, { legs: { ...legsFor("pass"), ED: "pass" }, edMeasured: true });
@@ -3964,6 +4151,8 @@ linuxOnly("R859: refreshRows", () => {
         "echoDropAssemblyHash",
         "echoDropAssemblyFiles",
         "echoDropRequests",
+        "echoDropConfigPath", // Red: keep either config field in the strip-list destructure
+        "echoDropConfigSha",
       ])
         expect(k in a).toBe(false);
       expect(calls).toBe(0);

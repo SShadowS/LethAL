@@ -1120,13 +1120,9 @@ export function echoModeServeArgs(
     "--no-download",
     "--environment",
     "onprem",
-    ...(sidecar !== undefined
-      ? [
-          "--dotnet-sidecar",
-          resolve(sidecar.path),
-          ...assemblyDirs.flatMap((d) => ["--dotnet-assembly-dir", d]),
-        ]
-      : []),
+    // Review S2: the folders go with or without a sidecar (the warm daemon passes them and NO sidecar).
+    ...(sidecar !== undefined ? ["--dotnet-sidecar", resolve(sidecar.path)] : []),
+    ...assemblyDirs.flatMap((d) => ["--dotnet-assembly-dir", d]),
   ];
 }
 
@@ -1290,12 +1286,12 @@ export async function runEchoModeProbe(
   }
   const roots = [apps.app, apps.tests];
   const inspect = deps.inspectCache ?? inspectCache;
-  // The warm step: the same binary, no sidecar, no folders, the probe's own cache.
+  // The warm step: the same binary, the same folders (review S2: the probe app may need them to compile), NO sidecar, the probe's own cache.
   let warmAnswer: EchoModeAnswer | undefined;
   const warmNonce = nonce();
   let warmDaemon: EchoModeDaemon | undefined;
   try {
-    warmDaemon = await start(env.alRunnerPath, false, { assemblyDirs: [], cache });
+    warmDaemon = await start(env.alRunnerPath, false, { assemblyDirs: fingerprint.dirs, cache });
     warmAnswer = await warmDaemon.ask(echoModeWarmStepBody(roots, warmNonce));
   } catch (err) {
     warmAnswer = { failed: String(err) };
@@ -1356,6 +1352,17 @@ export async function runEchoModeProbe(
           }
           runs.push({ replay, mode, run, warmup, requests: reqs });
         }
+  // Review m3(b): the folders must read the same after the last daemon closed; a change during the run voids both keys.
+  let after: AssemblyFingerprint | undefined;
+  let afterWhy: string | undefined;
+  try {
+    after = await (deps.fingerprint ?? assemblyFingerprint)(dirsIn);
+  } catch (err) {
+    afterWhy = `the assembly folders cannot be fingerprinted after the last daemon: ${String(err).slice(0, 300)}`;
+  }
+  if (after !== undefined && (after.hash !== fingerprint.hash || after.files !== fingerprint.files))
+    afterWhy = `the assembly folders changed during the probe (listing hash ${fingerprint.hash} before, ${after.hash} after)`;
+  if (afterWhy !== undefined) return { ...stub(afterWhy), fingerprint };
   const cacheAfter = await inspect(cache).catch(() => undefined);
   return { input: { runs, warm, cache: cacheAfter, ctx }, fingerprint, requests };
 }
@@ -1369,7 +1376,7 @@ export interface EchoModeFile {
   readonly binarySha256: string;
   /** The sha256 of the passed sidecar file the daemons used. */
   readonly sidecarSha256: string;
-  /** The assembly folders (each after realpath, sorted), their listing hash and file count. */
+  /** The assembly folders (each after realpath, in the order the daemons were given them), their listing hash and file count. */
   readonly assemblyDirs: readonly string[];
   readonly assemblyHash: string;
   readonly assemblyFiles: number;
