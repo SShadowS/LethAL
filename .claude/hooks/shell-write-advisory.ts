@@ -17,8 +17,12 @@
  * scratch directory (PR-401: 82 such lines, e.g. `/coord/handoff/R-984/x1.$w.txt`).
  *
  * Log: `$SHELL_WRITE_ADVISORY_LOG`, else `/coord/logs/shell-write-advisory.tsv`. Tests always set the variable.
+ *
+ * PR-684 (owner q-20261205T173745-af1e0657): a write into a TRACKED tree (`packages`, `scripts`, `docs`, `fixtures`,
+ * `extensions` or `.claude` directly below a directory holding `.git`) is BLOCKED by no-shell-edits.ts, which shares this
+ * module's parser (`shellWrites`), so this hook no longer warns about those: it warns about the rest, as before.
  */
-import { appendFileSync, mkdirSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync } from "node:fs";
 import { dirname, posix } from "node:path";
 
 // Bash commands carry POSIX paths, also under Git Bash on Windows, so targets resolve as POSIX paths on every host.
@@ -27,38 +31,135 @@ const { isAbsolute, resolve } = posix;
 const SCRATCH = [/^\/tmp\/claude-/, /^\/coord\/handoff(\/|$)/];
 const HARMLESS = [/^\/dev\/(null|stdout|stderr|tty)$/, /^\/dev\/fd\//];
 
+/** PR-684: the tracked trees the owner named (q-20261205T173745-af1e0657). */
+export const TRACKED_TREES = ["packages", "scripts", "docs", "fixtures", "extensions", ".claude"];
+
+/**
+ * PR-684: a Windows path (`C:\x` or `C:/x`) in the form Git Bash uses (`/c/x`); any other path unchanged. Claude Code on a
+ * Windows host hands the hook a Windows cwd, while commands carry Git Bash paths.
+ */
+export function posixPath(p: string): string {
+  const m = /^([A-Za-z]):[\\/]([\s\S]*)$/.exec(p);
+  return m === null ? p : `/${(m[1] ?? "").toLowerCase()}/${(m[2] ?? "").replace(/\\/g, "/")}`;
+}
+
+/** PR-684: existsSync for a Git Bash path; on Windows `/c/x` is `c:/x`. */
+function hostExists(p: string): boolean {
+  const win = process.platform === "win32" && /^\/[A-Za-z](\/|$)/.test(p);
+  return existsSync(win ? `${p[1]}:${p.slice(2) || "/"}` : p);
+}
+
+/** PR-684: the tracked tree `path` lies in (one of TRACKED_TREES directly below a directory holding `.git`), else undefined. */
+export function trackedTree(
+  path: string,
+  exists: (p: string) => boolean = hostExists,
+): string | undefined {
+  const parts = path.split("/");
+  for (let k = 1; k < parts.length - 1; k++) {
+    const seg = parts[k] ?? "";
+    if (TRACKED_TREES.includes(seg) && exists(`${parts.slice(0, k).join("/") || ""}/.git`))
+      return seg;
+  }
+  return undefined;
+}
+
 /** The command with quoted text and heredoc bodies blanked (same length), so operators inside them are not seen. */
-function blankQuotesAndHeredocs(command: string): string {
+export function blankQuotesAndHeredocs(command: string): string {
   const out = [...command];
+  const n = command.length;
+  const tags: string[] = [];
+  const blank = (a: number, b: number) => {
+    for (let j = a; j < b && j < n; j++) out[j] = " ";
+  };
+  // A heredoc operator at `at` (not part of a `<<<` here-string): its tag and the operator's length, else undefined.
+  // PR-684: a tag may hold `-` (`<<END-OF`, `<<'EOF-1'`); a quoted tag is everything inside its quotes.
+  const heredocAt = (at: number): { tag: string; len: number } | undefined => {
+    if (command[at] !== "<" || command[at + 1] !== "<" || command[at + 2] === "<") return undefined;
+    if (at > 0 && command[at - 1] === "<") return undefined;
+    const m = /^<<-?[ \t]*(?:'([^'\n]*)'|"([^"\n]*)"|\\?([^\s'"<>;&|()`]+))/.exec(
+      command.slice(at, at + 200),
+    );
+    const tag = m?.[1] ?? m?.[2] ?? m?.[3];
+    return m === null || tag === undefined ? undefined : { tag, len: m[0].length };
+  };
+  // Blank heredoc bodies from `pos` (a line start) up to and including each pending terminator; returns where it stopped.
+  const skipBodies = (start: number): number => {
+    let pos = start;
+    while (tags.length > 0 && pos < n) {
+      const nl = command.indexOf("\n", pos);
+      const lineEnd = nl < 0 ? n : nl;
+      blank(pos, lineEnd);
+      if (command.slice(pos, lineEnd).trim() === tags[0]) tags.shift();
+      pos = nl < 0 ? n : lineEnd + 1;
+    }
+    return pos;
+  };
   let i = 0;
-  const heredocTags: string[] = [];
-  while (i < command.length) {
+  while (i < n) {
     const c = command[i];
-    if (c === "'" || c === '"') {
-      const end = command.indexOf(c, i + 1);
-      const stop = end < 0 ? command.length : end;
-      for (let j = i + 1; j < stop; j++) out[j] = " ";
+    if (c === "\\") {
+      // An escaped character is text (`\>` is not a redirect); a line continuation keeps its newline.
+      if (command[i + 1] !== "\n") blank(i + 1, i + 2);
+      i += 2;
+      continue;
+    }
+    if (c === "'") {
+      const end = command.indexOf("'", i + 1);
+      const stop = end < 0 ? n : end;
+      blank(i + 1, stop);
       i = stop + 1;
       continue;
     }
-    if (c === "<" && command[i + 1] === "<" && command[i + 2] !== "<") {
-      const m = /^<<-?\s*(['"]?)([A-Za-z_][A-Za-z0-9_]*)\1/.exec(command.slice(i));
-      if (m?.[2] !== undefined) heredocTags.push(m[2]);
-    }
-    if (c === "\n" && heredocTags.length > 0) {
-      // Blank lines up to and including each heredoc's terminator.
-      let pos = i + 1;
-      while (heredocTags.length > 0 && pos <= command.length) {
-        const tag = heredocTags[0];
-        const nl = command.indexOf("\n", pos);
-        const lineEnd = nl < 0 ? command.length : nl;
-        const line = command.slice(pos, lineEnd);
-        for (let j = pos; j < lineEnd; j++) out[j] = " ";
-        if (line.trim() === tag) heredocTags.shift();
-        pos = lineEnd + 1;
-        if (nl < 0) break;
+    if (c === '"') {
+      // PR-684: inside "...", a `$( ... )` may hold its own quotes and a heredoc (the `"$(cat <<'EOF' ... EOF)"`
+      // commit message), whose body may hold a lone `"`.
+      let j = i + 1;
+      let depth = 0;
+      while (j < n) {
+        const d = command[j];
+        if (d === "\\") j += 2;
+        else if (d === '"' && depth === 0) break;
+        else if (command.startsWith("$(", j)) {
+          depth++;
+          j += 2;
+        } else if (depth > 0 && d === ")") {
+          depth--;
+          j++;
+        } else if (depth > 0 && (d === "'" || d === '"')) {
+          const end = command.indexOf(d, j + 1);
+          j = end < 0 ? n : end + 1;
+        } else if (depth > 0 && heredocAt(j) !== undefined) {
+          const h = heredocAt(j);
+          if (h !== undefined) tags.push(h.tag);
+          j += h?.len ?? 2;
+        } else if (d === "\n" && tags.length > 0) j = skipBodies(j + 1);
+        else j++;
       }
-      i = pos;
+      const stop = Math.min(j, n);
+      blank(i + 1, stop);
+      i = stop + 1;
+      continue;
+    }
+    // PR-684: arithmetic `$((a>b))` / `((a>b))` and a test `[[ a > b ]]` compare; their `>` is not a redirect.
+    const arith = command.startsWith("$((", i) ? i + 3 : command.startsWith("((", i) ? i + 2 : -1;
+    const isTest =
+      command.startsWith("[[", i) && (i === 0 || /[\s;&|(!]/.test(command[i - 1] ?? ""));
+    if (arith >= 0 || isTest) {
+      const from = arith >= 0 ? arith : i + 2;
+      const end = command.indexOf(arith >= 0 ? "))" : "]]", from);
+      const stop = end < 0 ? n : end;
+      blank(from, stop);
+      i = stop + 2;
+      continue;
+    }
+    const h = heredocAt(i);
+    if (h !== undefined) {
+      tags.push(h.tag);
+      i += h.len;
+      continue;
+    }
+    if (c === "\n" && tags.length > 0) {
+      i = skipBodies(i + 1);
       continue;
     }
     i++;
@@ -66,54 +167,187 @@ function blankQuotesAndHeredocs(command: string): string {
   return out.join("");
 }
 
-/** Read one shell word starting at `at` in the ORIGINAL command (quotes removed). */
-function wordAt(command: string, at: number): string {
+/**
+ * PR-684: a command position (the start of the command or of any line, or after `;`, `&`, `|`, `(`, `{`, `$(`, a
+ * backtick, or find's `-exec`), optionally behind `sudo`, `env`, `command`, `xargs [flags]`, `timeout [flags] N` and the
+ * keywords `then`, `do`, `else`, `time`, `if`, `while`, `until`, `!`, and a directory (`/usr/bin/`). Used before a command
+ * name. (`\x60` is a backtick.)
+ */
+const POSITION = String.raw`(?:^|[;&|(\n{]|\$\(|\x60|[ \t]-exec(?=[ \t]))[ \t]*(?:(?:sudo|env|command|then|do|else|time|if|while|until|!)[ \t]+|xargs(?:[ \t]+-\S+)*[ \t]+|timeout(?:[ \t]+-\S+)*[ \t]+\S+[ \t]+)*(?:[^\s;&|()<>\x60]*\/)?`;
+
+/** Read one shell word starting at `at` in the ORIGINAL command (quotes removed), and where it ends. */
+function wordSpan(command: string, at: number): { word: string; end: number } {
   let i = at;
   while (command[i] === " " || command[i] === "\t") i++;
   let word = "";
   while (i < command.length) {
     const c = command[i] ?? "";
-    if (c === "'" || c === '"') {
+    if (c === "'") {
       const end = command.indexOf(c, i + 1);
       const stop = end < 0 ? command.length : end;
       word += command.slice(i + 1, stop);
       i = stop + 1;
       continue;
     }
+    if (c === '"') {
+      // PR-684: inside "...", a backslash escapes `"`, `\`, `$` and a backtick (`bash -c "echo \"x\" > f"`).
+      let j = i + 1;
+      while (j < command.length && command[j] !== '"') {
+        if (command[j] === "\\" && /["\\$`]/.test(command[j + 1] ?? "")) j++;
+        word += command[j] ?? "";
+        j++;
+      }
+      i = j + 1;
+      continue;
+    }
     if (/[\s;&|()<>`]/.test(c)) break;
     word += c;
     i++;
   }
-  return word;
+  return { word, end: i };
 }
 
+function wordAt(command: string, at: number): string {
+  return wordSpan(command, at).word;
+}
+
+/** The words of the ORIGINAL command between `from` and `to` (quotes removed), each with where it starts. */
+function wordsIn(command: string, from: number, to: number): { word: string; at: number }[] {
+  const out: { word: string; at: number }[] = [];
+  let i = from;
+  while (i < to) {
+    while (i < to && (command[i] === " " || command[i] === "\t")) i++;
+    if (i >= to) break;
+    const { word, end } = wordSpan(command, i);
+    if (end <= i) break;
+    out.push({ word, at: i });
+    i = end;
+  }
+  return out;
+}
+
+/** PR-684: what kind of shell write a target comes from. */
+export type WriteKind = "redirect" | "heredoc" | "tee" | "sed -i" | "perl -i";
+
+/** A write, or ("nested") the body of `bash -c '...'` / `sh -c` / `eval ...`, which is parsed as a command of its own. */
+type Write = { word: string; at: number; kind: WriteKind | "nested" };
+
 /** Every file a command writes by redirect or tee, as written (before expansion), with where it stands in the command. */
-function targetsAt(command: string): { word: string; at: number }[] {
+function targetsAt(command: string): Write[] {
   const seen = blankQuotesAndHeredocs(command);
-  const targets: { word: string; at: number }[] = [];
+  const targets: Write[] = [];
   // Redirects: optional fd or &, then > or >>, not followed by & (an fd duplication) or ( (process substitution).
-  for (const m of seen.matchAll(/(?:^|[^<>&0-9])(?:[0-9]|&)?>>?(?![&(])/g)) {
+  // PR-684: `>|` (write past noclobber) too.
+  for (const m of seen.matchAll(/(?:^|[^<>&0-9])(?:[0-9]|&)?>(?:>|\|)?(?![&(])/g)) {
     const end = (m.index ?? 0) + m[0].length;
     const w = wordAt(command, end);
-    if (w !== "") targets.push({ word: w, at: end });
+    if (w === "") continue;
+    // PR-684: a redirect on a line that opens a heredoc writes the heredoc's body.
+    const lineStart = seen.lastIndexOf("\n", end - 1) + 1;
+    const nl = seen.indexOf("\n", end);
+    const line = seen.slice(lineStart, nl < 0 ? seen.length : nl);
+    targets.push({ word: w, at: end, kind: /(^|[^<])<<(?!<)/.test(line) ? "heredoc" : "redirect" });
   }
-  // tee [-a|-i|--append|...] FILE...
-  for (const m of seen.matchAll(/(?:^|[;&|(\s])tee((?:\s+[^\s;&|)`]+)*)/g)) {
-    const start = (m.index ?? 0) + m[0].length - (m[1] ?? "").length;
-    let i = start;
-    for (const raw of (m[1] ?? "").trim().split(/\s+/)) {
-      const at = command.indexOf(raw, i);
-      i = at < 0 ? i : at + raw.length;
-      if (raw === "" || raw.startsWith("-")) continue;
-      targets.push({ word: wordAt(command, at < 0 ? start : at), at: at < 0 ? start : at });
+  // tee [-a|-i|--append|...] FILE... (PR-684: only at a command position, so `grep -rn tee docs/` is a read; its files
+  // end at the line's end, never on the next line)
+  const tee = new RegExp(`${POSITION}tee(?=[ \\t;&|)\\n]|$)((?:[ \\t]+[^\\s;&|)\`]+)*)`, "g");
+  for (const m of seen.matchAll(tee)) {
+    const end = (m.index ?? 0) + m[0].length;
+    const start = end - (m[1] ?? "").length;
+    for (const { word, at } of wordsIn(command, start, end)) {
+      if (word === "" || word.startsWith("-")) continue;
+      targets.push({ word, at, kind: "tee" });
     }
   }
-  return targets.sort((a, b) => a.at - b.at);
+  // PR-684: a shell's `-c` string and `eval`'s words are commands too; blanking their quotes would hide them.
+  const shell = new RegExp(
+    `${POSITION}(?:bash|sh|zsh|dash|ksh)((?:[ \\t]+-[A-Za-z]+)*)(?=[ \\t])`,
+    "g",
+  );
+  for (const m of seen.matchAll(shell)) {
+    if (!/c/.test((m[1] ?? "").replace(/[^A-Za-z]/g, ""))) continue;
+    const end = (m.index ?? 0) + m[0].length;
+    const body = wordAt(command, end);
+    if (body !== "") targets.push({ word: body, at: end, kind: "nested" });
+  }
+  const evalRe = new RegExp(`${POSITION}eval((?:[ \\t]+[^\\s;&|)\`]+)*)`, "g");
+  for (const m of seen.matchAll(evalRe)) {
+    const end = (m.index ?? 0) + m[0].length;
+    const start = end - (m[1] ?? "").length;
+    const body = wordsIn(command, start, end)
+      .map((w) => w.word)
+      .join(" ");
+    if (body !== "") targets.push({ word: body, at: start, kind: "nested" });
+  }
+  return [...targets, ...inPlaceAt(command)].sort((a, b) => a.at - b.at);
+}
+
+/**
+ * PR-684: the files `sed -i` and `perl -i` edit in place, as written. A command position is the start of the command or of
+ * ANY line (R1348: a newline was missing, so a `sed -i` on a later line, or after a heredoc's terminator, was never seen),
+ * or after `;`, `&`, `|`, `(`, `$(`, a backtick, `xargs`, `sudo`, `env`, optionally behind `then`, `do`, `else`, `time` or
+ * `!`. Quoted text and heredoc bodies are blanked first, so `sed -i` inside them is not seen. An in-place `sed` that names
+ * no file (`xargs sed -i ...`) is one write with an empty word.
+ */
+function inPlaceAt(command: string): Write[] {
+  const seen = blankQuotesAndHeredocs(command);
+  const out: Write[] = [];
+  const invocation = new RegExp(
+    `${POSITION}(sed|perl)(?=[ \\t]|$)((?:[ \\t]+[^\\s;&|)\`]+)*)`,
+    "g",
+  );
+  for (const m of seen.matchAll(invocation)) {
+    const tool = m[1] ?? "";
+    const end = (m.index ?? 0) + m[0].length;
+    const words = wordsIn(command, end - (m[2] ?? "").length, end);
+    let inPlace = false;
+    let script = false;
+    let takeNext = false;
+    let flagsDone = false;
+    const files: { word: string; at: number }[] = [];
+    for (const w of words) {
+      const a = w.word;
+      if (takeNext) {
+        takeNext = false;
+        script = true;
+        continue;
+      }
+      if (!flagsDone && a === "--") {
+        flagsDone = true;
+        continue;
+      }
+      if (!flagsDone && a.startsWith("-") && a !== "-") {
+        if (tool === "sed") {
+          if (a === "--in-place" || a.startsWith("--in-place=")) inPlace = true;
+          else if (/^-[a-zA-Z]*i/.test(a) && !a.startsWith("--")) inPlace = true;
+          if (a === "-e" || a === "-f" || a === "--expression" || a === "--file") takeNext = true;
+          else if (/^-[a-zA-Z]*[ef].+/.test(a) || /^--(expression|file)=/.test(a)) script = true;
+        } else {
+          if (/^-[pnalsw0-9]*i/.test(a)) inPlace = true;
+          if (/^-[a-zA-Z0-9]*[eE]$/.test(a)) takeNext = true;
+          else if (/^-[a-zA-Z0-9]*[eE]./.test(a)) script = true;
+        }
+        continue;
+      }
+      if (!script) {
+        script = true;
+        continue;
+      }
+      files.push(w);
+    }
+    if (!inPlace) continue;
+    const kind: WriteKind = tool === "sed" ? "sed -i" : "perl -i";
+    if (files.length === 0) out.push({ word: "", at: m.index ?? 0, kind });
+    for (const f of files) out.push({ ...f, kind });
+  }
+  return out;
 }
 
 /** Every file a command writes by redirect or tee, as written (before expansion). Exported for the test. */
 export function writeTargets(command: string): string[] {
-  return targetsAt(command).map((t) => t.word);
+  return targetsAt(command)
+    .filter((t) => t.kind !== "sed -i" && t.kind !== "perl -i" && t.kind !== "nested")
+    .map((t) => t.word);
 }
 
 /**
@@ -127,7 +361,7 @@ function cwdAtTargets(
   cwd: string,
   vars: Map<string, string>,
   env: NodeJS.ProcessEnv,
-): { word: string; cwd: string | undefined }[] {
+): (Write & { cwd: string | undefined })[] {
   const seen = blankQuotesAndHeredocs(command);
   type Ev = { at: number; kind: "cd" | "open" | "close"; dir?: string };
   const evs: Ev[] = [];
@@ -140,7 +374,7 @@ function cwdAtTargets(
     else if (seen[i] === ")") evs.push({ at: i, kind: "close" });
   }
   evs.sort((a, b) => a.at - b.at);
-  const out: { word: string; cwd: string | undefined }[] = [];
+  const out: (Write & { cwd: string | undefined })[] = [];
   let cur: string | undefined = cwd;
   const stack: (string | undefined)[] = [];
   let e = 0;
@@ -152,7 +386,8 @@ function cwdAtTargets(
       else if (ev.kind === "close") cur = stack.length > 0 ? stack.pop() : cur;
       else {
         const dir = ev.dir ?? "";
-        if (dir === "" || dir === "~") cur = env.HOME;
+        if (dir === "" || dir === "~")
+          cur = env.HOME === undefined ? undefined : posixPath(env.HOME);
         else if (dir === "-") cur = undefined;
         else if (
           cur === undefined &&
@@ -164,7 +399,7 @@ function cwdAtTargets(
         else cur = resolveTarget(dir, cur ?? "/", vars, env);
       }
     }
-    out.push({ word: t.word, cwd: cur });
+    out.push({ ...t, cwd: cur });
   }
   return out;
 }
@@ -224,7 +459,69 @@ export function resolveTarget(
     );
   if (t.startsWith("~/")) t = `${env.HOME ?? "~"}/${t.slice(2)}`;
   if (/\$/.test(t)) return undefined;
-  return isAbsolute(t) ? resolve(t) : resolve(cwd, t);
+  t = posixPath(t);
+  return isAbsolute(t) ? resolve(t) : resolve(posixPath(cwd), t);
+}
+
+/** PR-684: one file a command writes, where it lands, and on which line of the command (1-based). */
+export type ShellWrite = {
+  kind: WriteKind;
+  /** The target as written. */
+  word: string;
+  /** The absolute path, or undefined when it cannot be resolved (an unknown variable, or after an unknown `cd`). */
+  path: string | undefined;
+  line: number;
+  place: "harmless" | "scratch" | "tracked" | "other";
+  /** For place "tracked": which of TRACKED_TREES. */
+  tree?: string;
+};
+
+/** PR-684: every file a command writes by redirect, heredoc, tee, `sed -i` or `perl -i`, placed. */
+export function shellWrites(
+  command: string,
+  cwdIn: string,
+  env: NodeJS.ProcessEnv = process.env,
+  exists: (p: string) => boolean = hostExists,
+  depth = 0,
+): ShellWrite[] {
+  const cwd = posixPath(cwdIn);
+  const vars = assignments(command);
+  const out: ShellWrite[] = [];
+  const newlines: number[] = [];
+  for (let i = command.indexOf("\n"); i >= 0; i = command.indexOf("\n", i + 1)) newlines.push(i);
+  for (const { word, kind, at: pos, cwd: at } of cwdAtTargets(command, cwd, vars, env)) {
+    let line = 1;
+    while (line - 1 < newlines.length && (newlines[line - 1] ?? 0) < pos) line++;
+    if (kind === "nested") {
+      // PR-684: the body runs in the directory the outer command was in (an unknown one: "/", so nothing is placed).
+      if (depth < 3)
+        for (const w of shellWrites(word, at ?? "/", env, exists, depth + 1))
+          out.push({ ...w, line: line + w.line - 1 });
+      continue;
+    }
+    // A relative target after an unresolvable `cd` cannot be placed: caught as written.
+    const path =
+      word === "" ||
+      (at === undefined && !isAbsolute(word) && !word.startsWith("~/") && !word.startsWith("$"))
+        ? undefined
+        : resolveTarget(word, at ?? "/", vars, env);
+    let place: ShellWrite["place"] = "other";
+    let tree: string | undefined;
+    if (path !== undefined) {
+      if (HARMLESS.some((re) => re.test(path))) place = "harmless";
+      else if (SCRATCH.some((re) => re.test(path))) place = "scratch";
+      else {
+        tree = trackedTree(path, exists);
+        if (tree !== undefined) place = "tracked";
+      }
+    } else if (word !== "") {
+      // PR-401: an unknown variable inside a literal scratch directory is scratch too.
+      const dir = literalDir(word, at, vars, env);
+      if (dir !== undefined && SCRATCH.some((re) => re.test(`${dir}/`))) place = "scratch";
+    }
+    out.push({ kind, word, path, line, place, ...(tree !== undefined ? { tree } : {}) });
+  }
+  return out;
 }
 
 /** The targets the hook warns about (outside scratch, not harmless), each as resolved or as written. Exported for the test. */
@@ -233,27 +530,14 @@ export function caught(
   cwd: string,
   env: NodeJS.ProcessEnv = process.env,
 ): string[] {
-  const vars = assignments(command);
-  const out: string[] = [];
-  for (const { word, cwd: at } of cwdAtTargets(command, cwd, vars, env)) {
-    // A relative target after an unresolvable `cd` cannot be placed: caught as written.
-    const path =
-      at === undefined && !isAbsolute(word) && !word.startsWith("~/") && !word.startsWith("$")
-        ? undefined
-        : resolveTarget(word, at ?? "/", vars, env);
-    if (
-      path !== undefined &&
-      (HARMLESS.some((re) => re.test(path)) || SCRATCH.some((re) => re.test(path)))
+  return shellWrites(command, cwd, env)
+    .filter(
+      (w) =>
+        w.kind !== "sed -i" &&
+        w.kind !== "perl -i" &&
+        (w.place === "other" || w.place === "tracked"),
     )
-      continue;
-    if (path === undefined) {
-      // PR-401: an unknown variable inside a literal scratch directory is scratch too.
-      const dir = literalDir(word, at, vars, env);
-      if (dir !== undefined && SCRATCH.some((re) => re.test(`${dir}/`))) continue;
-    }
-    out.push(path ?? word);
-  }
-  return out;
+    .map((w) => w.path ?? w.word);
 }
 
 if (import.meta.main) {
@@ -268,7 +552,10 @@ if (import.meta.main) {
   const cwd = typeof input.cwd === "string" ? input.cwd : process.cwd();
   let hits: string[] = [];
   try {
-    hits = caught(command, cwd);
+    // PR-684: tracked-tree writes and in-place edits are blocked (and logged) by no-shell-edits.ts, not warned about here.
+    hits = shellWrites(command, cwd)
+      .filter((w) => w.kind !== "sed -i" && w.kind !== "perl -i" && w.place === "other")
+      .map((w) => w.path ?? w.word);
   } catch {
     process.exit(0);
   }

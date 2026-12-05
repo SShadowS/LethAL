@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -99,11 +99,28 @@ describe("shell-write-advisory hook (owner q-20261117T160215-30a6c3a9, PR-122)",
       );
       expect(r.log).toBe("");
     });
+    // PR-684: a directory with no `.git`, so the write is not a tracked-tree one (those are no-shell-edits.ts's to block).
     test("a cd into a repo directory moves a relative write there: caught at the right path", () => {
       expect(
-        runHook("cd /work/lethal-wt/lane-code && printf x > packages/runner/src/test-order.ts")
-          .paths,
-      ).toEqual(["/work/lethal-wt/lane-code/packages/runner/src/test-order.ts"]);
+        runHook("cd /work/no-such-wt-pr684 && printf x > packages/runner/src/test-order.ts").paths,
+      ).toEqual(["/work/no-such-wt-pr684/packages/runner/src/test-order.ts"]);
+    });
+    test("a Windows cwd is read in its Git Bash form (PR-684)", () => {
+      expect(runHook("echo x > out.txt; echo y > C:\\\\w\\\\b.txt", "D:\\w\\x").paths).toEqual([
+        "/d/w/x/out.txt",
+        "/c/w/b.txt",
+      ]);
+    });
+    test("a write into a tracked tree is left to no-shell-edits.ts: not warned about here (PR-684)", () => {
+      const repo = mkdtempSync(join(tmpdir(), "swa-repo-"));
+      writeFileSync(join(repo, ".git"), "gitdir: elsewhere\n");
+      const r = runHook("printf x > scripts/a.ts; printf y > out.txt", repo);
+      // On Windows the hook gets `D:\...` and logs the Git Bash form `/d/...`.
+      const rp = repo.replace(
+        /^([A-Za-z]):[\\/]([\s\S]*)$/,
+        (_a, d: string, rest: string) => `/${d.toLowerCase()}/${rest.replace(/\\/g, "/")}`,
+      );
+      expect(r.paths).toEqual([`${rp}/out.txt`]);
     });
     test("a cd inside a subshell ends at its )", () => {
       expect(runHook("(cd /coord/handoff/PR-1 && a > in.txt); b > out.txt").paths).toEqual([
