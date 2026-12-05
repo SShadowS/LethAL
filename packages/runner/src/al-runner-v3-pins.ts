@@ -947,6 +947,8 @@ export interface GatedBuildEntry {
   readonly sidecarPolicySha?: string;
   /** PR-679: leg ED's reading, only from a gate whose ED passed (`GatedBuild.echoDropFacts`). */
   readonly echoDropFacts?: Readonly<Record<string, string>>;
+  /** PR-680: the sidecar's sha256 the `echo-drop:*` keys were measured under (`GatedBuild.echoDropSidecarSha`). */
+  readonly echoDropSidecarSha?: string;
   /**
    * R886: the sha256 of the .NET sidecar dll built from this build's commit, or why it was not
    * built. A record only: nothing here moves a verdict, and the path is local, so it is not kept
@@ -973,6 +975,7 @@ const GATED_BUILD_KEYS = new Set([
   "sidecarFacts",
   "sidecarPolicySha",
   "echoDropFacts",
+  "echoDropSidecarSha",
 ]);
 
 /** A digest of what a pin judges and changes, so an edit of a root pin cannot pass unseen. */
@@ -1022,6 +1025,11 @@ function gatedBuildFault(e: Record<string, unknown>): string | undefined {
     (typeof ef !== "object" || ef === null || Object.values(ef).some((v) => typeof v !== "string"))
   )
     return "echoDropFacts must map names to strings";
+  if (
+    e.echoDropSidecarSha !== undefined &&
+    (typeof e.echoDropSidecarSha !== "string" || !/^[0-9a-f]{64}$/.test(e.echoDropSidecarSha))
+  )
+    return "bad echoDropSidecarSha";
   if (
     e.sidecarPolicySha !== undefined &&
     (typeof e.sidecarPolicySha !== "string" || !/^[0-9a-f]{40}$/.test(e.sidecarPolicySha))
@@ -1242,6 +1250,29 @@ export function stopGroupsFor(gated: Pick<GatedBuild, "batchFacts"> | undefined)
 
 /** PR-679: the fact leg ED writes into a gate record whose ED passed. */
 export const ECHO_DROP_FACT = "echo-drop-leg";
+
+/**
+ * PR-680: leg EM's three facts, one per set of paths a mutant request can be on beyond PR-679's plain one: the sidecar
+ * (`echo-drop:sidecar`), the stop groups (`echo-drop:stop`), both (`echo-drop:sidecar+stop`). A request drops its echoes
+ * only when the key of its EXACT set reads `matches`; the empty set keeps PR-679's `ECHO_DROP_FACT` rule.
+ */
+export const ECHO_MODE_FACTS = [
+  "echo-drop:sidecar",
+  "echo-drop:stop",
+  "echo-drop:sidecar+stop",
+] as const;
+export type EchoModeFact = (typeof ECHO_MODE_FACTS)[number];
+
+/** PR-680: the key of a request's set, in the order sidecar, stop; `undefined` for the empty set (PR-679's rule). */
+export function echoModeKeyFor(set: {
+  readonly sidecar: boolean;
+  readonly stop: boolean;
+}): EchoModeFact | undefined {
+  if (set.sidecar && set.stop) return "echo-drop:sidecar+stop";
+  if (set.sidecar) return "echo-drop:sidecar";
+  if (set.stop) return "echo-drop:stop";
+  return undefined;
+}
 
 /**
  * PR-679 (R1327 step 2), condition 1: why this build's own record does NOT let a session drop the group echoes,

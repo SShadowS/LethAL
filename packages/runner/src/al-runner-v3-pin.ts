@@ -85,6 +85,11 @@ export interface GatedBuild {
    * passed. Never inherited: a refresh strips it, a re-gate replaces it. Absent: echoes are never dropped.
    */
   readonly echoDropFacts?: Readonly<Record<string, string>>;
+  /**
+   * PR-680: the sha256 of the .NET sidecar file leg EM measured the `echo-drop:*` keys under. A session lifts a set that
+   * names the sidecar only when its own sidecar has this sha256. Written with those keys, stripped with them.
+   */
+  readonly echoDropSidecarSha?: string;
   /** R639 M5: a pass of `--edge-rejudge`: the kept folder its binary came from (no tarball). */
   readonly rejudgedFrom?: string;
   /** R814: the hand pin whose readings this build passed on (a mechanical pin). */
@@ -142,6 +147,10 @@ const echoDropFactsField = (x: unknown): { echoDropFacts?: Readonly<Record<strin
   const s = warnFactReadings(x);
   return s !== undefined ? { echoDropFacts: s } : {};
 };
+
+/** PR-680: `{ echoDropSidecarSha }` when `x` is a 64-hex sha256, else `{}`. */
+const echoDropSidecarShaField = (x: unknown): { echoDropSidecarSha?: string } =>
+  typeof x === "string" && /^[0-9a-f]{64}$/.test(x) ? { echoDropSidecarSha: x } : {};
 
 /** PR-676: `{ sidecarPolicySha }` when `x` is a 40-hex git blob sha, else `{}`. */
 const sidecarPolicyField = (x: unknown): { sidecarPolicySha?: string } =>
@@ -209,6 +218,7 @@ export function parseGated(text: string, where: string): GatedBuild {
     ...(sidecarFacts !== undefined ? { sidecarFacts } : {}),
     ...sidecarPolicyField(g.sidecarPolicySha),
     ...echoDropFactsField(g.echoDropFacts),
+    ...echoDropSidecarShaField(g.echoDropSidecarSha),
     ...(typeof g.rejudgedFrom === "string" ? { rejudgedFrom: g.rejudgedFrom } : {}),
     ...(typeof g.readingsFrom === "string" ? { readingsFrom: g.readingsFrom } : {}),
   };
@@ -263,6 +273,7 @@ export async function checkGated(
         ...sidecarFactsField(listed.sidecarFacts),
         ...sidecarPolicyField(listed.sidecarPolicySha),
         ...echoDropFactsField(listed.echoDropFacts),
+        ...echoDropSidecarShaField(listed.echoDropSidecarSha),
         readingsFrom: listed.readingsFrom,
         source: "manifest",
       };

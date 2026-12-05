@@ -18,6 +18,19 @@ The leg-by-leg tables live in those pre-commitments and are asserted by the ites
 
 The legs:
 
+- PR-680 (R1327 step 3 prerequisite), leg EM: run by the update script on a PASS only (after leg SC, never on a refresh
+  or a private gate, never changing the outcome) as `timeout <ECHO_MODE_TIMEOUT_S> bun scripts/al-runner-v3-echo-mode-facts.ts
+  --bin <binary> --out <file>`, on the build WITH its .NET sidecar beside it. It measures whether every entry's selector
+  reads its own resource on the two paths PR-679 keeps its echoes on: `echo-drop:sidecar`, `echo-drop:stop` and
+  `echo-drop:sidecar+stop` (invented ids 50810-50829; spec `docs/superpowers/specs/2026-12-05-pr680-echo-drop-modes.md`).
+  24 fresh daemons (kind x replay x mode x run), each answering two requests (the second with e1's and e2's resources
+  swapped), plus one plain daemon that runs one `es` entry alone, which must read `REFUSED`. In the sidecar kind three `es`
+  entries (own nonce, one .NET call only the sidecar answers) sit before, between and after the readers, each judged by
+  its own row. A key is written to `echoDropFacts` (`.gated` and the ledger row) only when its output entry has
+  `measured: true` and `matches`, with `echoDropSidecarSha`; a refresh strips both, a re-gate replaces them, and an output
+  naming another binary or sidecar sha256 is refused by name. `diverged` prints `al-runner-v3-echo-mode-carry: <key>`.
+  Leg C, the itest legs and every frozen figure do not move. The smoke run on `current` still has to record each key's
+  reading and the run time, and set `ECHO_MODE_TIMEOUT_S`.
 - R790/R798: the speculative baseline (the baseline's one-shot calls run while alc proves the batch) is OFF by default and opt-in (`LETHAL_V3_SPECULATE_BASELINE=1`). No leg sets it, so every figure below is the sequential path's; the measured wash is in `docs/roadmap/R790.md`.
 - R762: a normal SESSION may replay a cached, fully passing probe (`.probe-cache-<digest>.json` beside `.gated`),
   keyed by the binary sha256, LethAL's probe code, bcVersion, the packages folder, alc, the cache dir and the `.gated`

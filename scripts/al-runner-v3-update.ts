@@ -87,6 +87,7 @@ import {
   gateOutcome,
 } from "../packages/runner/itest/al-runner-v3-gate";
 import { V3_CAPABILITY_FACTS } from "../packages/runner/src/al-runner-v3-contract";
+import { parseEchoModeFile } from "../packages/runner/src/al-runner-v3-echo-mode";
 import {
   type GatedBuild,
   V3_PIN_FROM_ENV,
@@ -246,6 +247,13 @@ export interface UpdateDeps {
     readonly policyBlobSha?: string;
   }>;
   /**
+   * PR-680 (R1327 step 3 prerequisite): leg EM, `scripts/al-runner-v3-echo-mode-facts.ts --bin <binary> --out <outFile>`
+   * under `timeout ECHO_MODE_TIMEOUT_S`. It writes `outFile` and throws when the run fails. GATE-ONLY: `legEchoMode` reads
+   * the file and its keys go into `.gated`'s `echoDropFacts`; it never decides the gate. Optional: absent (test rigs),
+   * nothing is run and nothing is recorded.
+   */
+  echoModeFacts?(binary: string, outFile: string): Promise<void>;
+  /**
    * PR-59: the read-only scan of our open upstream issues whose maintainer comment names a build (`upstream-fixed-scan.ts`),
    * with the regression set's rows on current; returns its lines. Optional: absent (test rigs), nothing is run. Run once per
    * `dailyOnce`, outside the gate lock; it never decides anything.
@@ -383,6 +391,81 @@ export async function legSidecar(
     );
     return unmeasurable;
   }
+}
+
+/**
+ * PR-680: the wall-clock limit of leg EM's child, in seconds. PLACEHOLDER: the smoke run on `current` sets it (the note:
+ * at least 3x the measured time of its 24 daemon starts and 48 probe requests). Until then it is a loose outer bound so a
+ * stuck child cannot hold the gate lock.
+ */
+export const ECHO_MODE_TIMEOUT_S = 900;
+
+/**
+ * PR-680: leg EM. Runs the echo-mode facts on `on.binary` (it has its .NET sidecar beside it) and returns the keys a
+ * record may carry: `{ facts, sidecarSha }`, or `undefined` when nothing is to be written. Never throws and never changes
+ * the gate's outcome. A key is taken ONLY from an output entry with `measured: true` and `matches`. Refused by name (a log
+ * line, no keys): an output file that was not written by this run (the file is deleted first), one that names another
+ * binary's sha256 than the build's, and one whose sidecar sha256 is not the sidecar this pass records.
+ */
+export async function legEchoMode(
+  deps: UpdateDeps,
+  tag: string,
+  on:
+    | {
+        readonly binary: string;
+        readonly binarySha256: string;
+        readonly sidecarSha256: string;
+        readonly outFile: string;
+      }
+    | { readonly note: string },
+): Promise<
+  { readonly facts: Readonly<Record<string, string>>; readonly sidecarSha: string } | undefined
+> {
+  if (deps.echoModeFacts === undefined) return undefined;
+  if ("note" in on) {
+    await deps.log(`${deps.now()} ${tag}: leg EM not run: no .NET sidecar (${on.note})`);
+    return undefined;
+  }
+  try {
+    // The file a stale run left must never be read as this run's.
+    await rm(on.outFile, { force: true });
+    await deps.echoModeFacts(on.binary, on.outFile);
+    const out = parseEchoModeFile(await readFile(on.outFile, "utf8"));
+    if (out.binarySha256 !== on.binarySha256) {
+      await deps.log(
+        `${deps.now()} ${tag}: LEG EM REFUSED: its output names binary sha256 ${out.binarySha256}, not this build's ${on.binarySha256}; nothing recorded`,
+      );
+      return undefined;
+    }
+    if (out.sidecarSha256 !== on.sidecarSha256) {
+      await deps.log(
+        `${deps.now()} ${tag}: LEG EM REFUSED: it measured sidecar sha256 ${out.sidecarSha256}, not the sidecar this pass records (${on.sidecarSha256}); nothing recorded`,
+      );
+      return undefined;
+    }
+    const facts: Record<string, string> = {};
+    for (const f of out.facts) {
+      await deps.log(
+        `${deps.now()} ${tag}: leg EM ${f.fact} ${f.verdict}${f.measured ? "" : " (not measured to its end)"}: ${f.detail.slice(0, 400)}`,
+      );
+      if (f.measured && f.verdict === "matches") facts[f.fact] = "matches";
+    }
+    return Object.keys(facts).length > 0 ? { facts, sidecarSha: on.sidecarSha256 } : undefined;
+  } catch (err) {
+    await deps.log(
+      `${deps.now()} ${tag}: LEG EM FAILED (nothing recorded): ${String(err).slice(0, 300)}`,
+    );
+    return undefined;
+  }
+}
+
+/** PR-680: leg ED's key and leg EM's keys, merged explicitly into the record's `echoDropFacts` (`undefined`: none). */
+export function mergeEchoDropFacts(
+  ed: Readonly<Record<string, string>> | undefined,
+  em: Readonly<Record<string, string>> | undefined,
+): Readonly<Record<string, string>> | undefined {
+  if (ed === undefined && em === undefined) return undefined;
+  return { ...(ed ?? {}), ...(em ?? {}) };
 }
 
 /**
@@ -1453,7 +1536,7 @@ export async function gateOne(
     // PR-117: only from a gate whose DBM batched and passed; never inherited, not even by a regate.
     const batchFacts = await receiptBatchFacts(receipt);
     // PR-679: only from a gate whose leg ED passed; never inherited, not even by a regate.
-    const echoDropFacts = await receiptEchoDropFacts(receipt);
+    const echoDropEd = await receiptEchoDropFacts(receipt);
     // R886: a sidecar that fails to build cannot change the outcome. R1016: a candidate's was built before the gate and ran
     // with it; that one is kept. A regate keeps `current`'s, or tries a build when it has none.
     const sidecar =
@@ -1474,6 +1557,21 @@ export async function gateOne(
         : { note: sidecar.dotnetSidecarNote ?? "no sidecar was recorded" },
     );
     const sidecarFacts = sc?.facts;
+    // PR-680: leg EM after leg SC, on the same binary and sidecar; its keys join leg ED's, with the sidecar sha they were
+    // measured under. Never on a refresh or a private gate (both returned above); never changes the outcome.
+    const em = await legEchoMode(
+      deps,
+      tag,
+      sidecar.dotnetSidecar !== undefined
+        ? {
+            binary: join(dest, "al-runner"),
+            binarySha256: sha,
+            sidecarSha256: sidecar.dotnetSidecar.sha256,
+            outFile: join(work, "echo-mode-facts.json"),
+          }
+        : { note: sidecar.dotnetSidecarNote ?? "no sidecar was recorded" },
+    );
+    const echoDropFacts = mergeEchoDropFacts(echoDropEd, em?.facts);
     const next: GatedBuild = {
       ...sidecar,
       ...(warnFacts !== undefined ? { warnFacts } : {}),
@@ -1481,6 +1579,7 @@ export async function gateOne(
       ...(sidecarFacts !== undefined ? { sidecarFacts } : {}),
       ...(sc?.policyBlobSha !== undefined ? { sidecarPolicySha: sc.policyBlobSha } : {}),
       ...(echoDropFacts !== undefined ? { echoDropFacts } : {}),
+      ...(em !== undefined ? { echoDropSidecarSha: em.sidecarSha } : {}),
       version,
       binarySha256: sha,
       lethalCommit: commit,
@@ -1532,6 +1631,7 @@ export async function gateOne(
           ...(sidecarFacts !== undefined ? { sidecarFacts } : {}),
           ...(sc?.policyBlobSha !== undefined ? { sidecarPolicySha: sc.policyBlobSha } : {}),
           ...(echoDropFacts !== undefined ? { echoDropFacts } : {}),
+          ...(em !== undefined ? { echoDropSidecarSha: em.sidecarSha } : {}),
           ...(sidecar.dotnetSidecar !== undefined
             ? { dotnetSidecarSha256: sidecar.dotnetSidecar.sha256 }
             : {}),
@@ -2205,6 +2305,7 @@ export async function refreshRows(
           sidecarFacts: _oldSidecar,
           sidecarPolicySha: _oldPolicy,
           echoDropFacts: _oldEchoDrop,
+          echoDropSidecarSha: _oldEchoSha,
           ...rest
         } = r;
         return {
@@ -2493,6 +2594,23 @@ export function realDeps(
         measured: f.measured,
         ...(typeof f.policyBlobSha === "string" ? { policyBlobSha: f.policyBlobSha } : {}),
       };
+    },
+    // PR-680: leg EM from the gate worktree, in this process's own slot like leg SC. The child writes `outFile`.
+    echoModeFacts: async (binary, outFile) => {
+      await run(
+        [
+          "timeout",
+          String(ECHO_MODE_TIMEOUT_S),
+          "bun",
+          join(gateWorktree, "scripts", "al-runner-v3-echo-mode-facts.ts"),
+          "--bin",
+          binary,
+          "--out",
+          outFile,
+        ],
+        {},
+        gateWorktree,
+      );
     },
     // PR-59: read-only; our open upstream issues the maintainer reports fixed.
     fixedScan: async () => {

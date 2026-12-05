@@ -165,6 +165,7 @@ import {
   baselineBatchingOffReason,
   carryWalkOffReason,
   echoDropOffReason,
+  echoModeKeyFor,
   loginReplayFor,
   pinnedDefectCoverage,
   serveRowFieldsFor,
@@ -2060,6 +2061,20 @@ export class AlRunnerV3StopGroupsError extends Error {
 }
 
 /**
+ * PR-680: a request that dropped its echoes is not the request the drop was keyed on: its stop flag differs from the set
+ * it was keyed on, or the entries it re-encoded without echoes are not the echoed encoding's own entries. Thrown before a
+ * byte leaves; never absorbed, because a request on the wrong set would run on a path no fact measured. Extends `Error`
+ * directly.
+ */
+export class AlRunnerV3EchoDropError extends Error {
+  readonly code = "al-runner-v3-echo-drop-mismatch";
+  constructor(why: string) {
+    super(`al-runner-v3-echo-drop-mismatch: ${why} (PR-680)`);
+    this.name = "AlRunnerV3EchoDropError";
+  }
+}
+
+/**
  * PR-402 (R1182): `alRunnerV3.loginReplay` is on, but no `login-replay` fact was read for the build. Thrown at a
  * mutant daemon's spawn, so a rig that skips `status()` cannot get `ALRUNNER_LOGIN_REPLAY=1` without the fact.
  * Extends `Error` directly. Never absorbed as a skipped pair or a quiet fallback to one-shot calls.
@@ -2443,6 +2458,14 @@ export interface V3EntriesStats {
   echoKeptKeptRefusal: number;
   echoKeptSidecar: number;
   /**
+   * PR-680: mutant requests that dropped their echoes, by the set of paths they were on: neither (PR-679's rule), the
+   * sidecar, stop groups, both. Counted at the decision and taken back when the request is discarded.
+   */
+  echoDropsPlain: number;
+  echoDropsSidecar: number;
+  echoDropsStop: number;
+  echoDropsSidecarStop: number;
+  /**
    * R651: wall ms per phase, summed over the session. TIMING ONLY: no verdict reads them.
    * `warmupMs` is each daemon's start plus its NONE warm-up request; `prefetchMs` and `liveMs` are
    * those requests alone (a daemon start inside them is `warmupMs`); `windowMs` is the §5 windows
@@ -2544,6 +2567,10 @@ function newLaneStats(): Omit<V3EntriesStats, V3PhaseTimer> {
     echoKeptStop: 0,
     echoKeptKeptRefusal: 0,
     echoKeptSidecar: 0,
+    echoDropsPlain: 0,
+    echoDropsSidecar: 0,
+    echoDropsStop: 0,
+    echoDropsSidecarStop: 0,
     prefetchDropped: 0,
     l4MutantEntries: 0,
     l4WholeTests: 0,
@@ -3696,6 +3723,12 @@ export class AlRunnerV3Backend implements ExecutionBackend {
      * candidate measures the drop, and unit tests. `echoDrop: "off"` still wins.
      */
     echoDropRecord?: boolean;
+    /** PR-680: forces the record's `echoDropFacts` (unit tests that do not run `status()`). */
+    echoDropFacts?: Readonly<Record<string, string>>;
+    /** PR-680: forces the record's `echoDropSidecarSha`. */
+    echoDropSidecarSha?: string;
+    /** PR-680 (tests only): bends the entries a drop re-encoded without echoes, before the guard compares them. */
+    echoDropReencodeTamper?: (entries: readonly SentEntry[]) => readonly SentEntry[];
     /** PR-402: forces the `login-replay` build fact (unit tests that do not run `status()`). */
     loginReplayFact?: boolean;
     /** PR-256 (tests only): bends an entries body after it is built and before the shape guard. */
@@ -4424,6 +4457,11 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     this.carryWalkWhyOff = carryWalkOffReason(this.contract, gatedRecord);
     // PR-679 (R1327 step 2), condition 1: decided once from the build's own record.
     this.echoDropWhyOff = echoDropOffReason(gatedRecord);
+    // PR-680: the record's three mode keys and the sidecar sha they were measured under; the session's own sidecar is
+    // hashed once, here.
+    this.echoDropRecordFacts = gatedRecord?.echoDropFacts;
+    this.echoDropRecordSidecarSha = gatedRecord?.echoDropSidecarSha;
+    await this.sessionSidecarSha();
     // R779: say which §6 behaviour this session runs, once, beside the probe line.
     console.warn(sleepRuleLine(this.sleepRuleRetired, this.contract, reported, binarySha256));
     const covered = pinnedDefectCoverage(this.contract, reported, binarySha256);
@@ -4501,26 +4539,69 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   /** PR-679: condition 1, why the build's record does not let groups drop their echoes; before any `status()`, off. */
   private echoDropWhyOff: string | undefined = "status() has not run";
 
+  /** PR-680: the record's `echoDropFacts` (the three mode keys beside PR-679's), as the last `status()` read them. */
+  private echoDropRecordFacts: Readonly<Record<string, string>> | undefined;
+  /** PR-680: the sha256 of the sidecar leg EM measured the mode keys under. */
+  private echoDropRecordSidecarSha: string | undefined;
+  /** PR-680: this session's own sidecar, hashed once (`sessionSidecarSha`). */
+  private sidecarShaMemo: Promise<string | undefined> | undefined;
+  private sidecarShaKnown: string | undefined;
+
+  /** PR-680: the sha256 of this session's sidecar file, read once per session; `undefined` with no sidecar. */
+  private sessionSidecarSha(): Promise<string | undefined> {
+    const path = this.sidecarPath;
+    if (path === undefined) return Promise.resolve(undefined);
+    this.sidecarShaMemo ??= sha256OfFile(path).then((sha) => {
+      this.sidecarShaKnown = sha;
+      return sha;
+    });
+    return this.sidecarShaMemo;
+  }
+
   /**
-   * PR-679: why no request of this session may drop its group echoes (the setting, the record, a sidecar daemon),
-   * or `undefined` when a mutant request may (`requestEchoes` still decides per request).
+   * PR-680: may a request that carries the stop (`stop`) or not drop its echoes? Its set is a subset of {sidecar, stop}:
+   * `sidecar` when the session runs one. The empty set is PR-679's rule (the session conditions already hold). Another
+   * set needs the key of its EXACT set to read `matches` in the record, and a session with a sidecar needs it to be the
+   * file the keys were measured under (the record's `echoDropSidecarSha`).
+   */
+  private echoSetLifted(stop: boolean): boolean {
+    // The set of a request: `sidecar` exactly when the session's daemons run a sidecar, `stop` when it carries the stop.
+    const hasSidecar = this.sidecarPath !== undefined;
+    if (hasSidecar) {
+      const recordSha = this.seams.echoDropSidecarSha ?? this.echoDropRecordSidecarSha;
+      if (this.sidecarShaKnown === undefined || this.sidecarShaKnown !== recordSha) return false;
+    }
+    const key = echoModeKeyFor({ sidecar: hasSidecar, stop });
+    if (key === undefined) return true;
+    return (this.seams.echoDropFacts ?? this.echoDropRecordFacts)?.[key] === "matches";
+  }
+
+  /**
+   * PR-679: why no request of this session may drop its group echoes (the setting, the record), or `undefined` when a
+   * mutant request may. PR-680: a sidecar no longer blocks the session; it is a set of its own (`echoSetLifted`).
    */
   private sessionEchoWhy(): string | undefined {
     if (this.cfg.echoDrop === "off") return `"alRunnerV3.echoDrop" is "off"`;
-    const record = this.seams.echoDropRecord === true ? undefined : this.echoDropWhyOff;
-    if (record !== undefined) return record;
-    if (this.sidecarPath !== undefined)
-      return "its daemons run the .NET sidecar, which no fact measured the selector cache on (R1327, PR-680)";
-    return undefined;
+    return this.seams.echoDropRecord === true ? undefined : this.echoDropWhyOff;
   }
 
-  /** PR-679: the `status()` line. */
+  /** PR-679, PR-680: the `status()` line, naming the sets of requests that may drop their echoes. */
   private echoDropLine(): string {
-    // review nit: stop groups keep every echo (`sendInFlight`), so the line says so rather than "on"
-    const why =
-      this.sessionEchoWhy() ??
-      (this.cfg.stopGroups === true ? "stop groups (PR-256) keep every group echo" : undefined);
-    return `echo drop ${why === undefined ? "on" : `off (${why})`} (PR-679)`;
+    const why = this.sessionEchoWhy();
+    if (why !== undefined) return `echo drop off (${why}) (PR-679)`;
+    const hasSidecar = this.sidecarPath !== undefined;
+    // A request is on the sidecar set exactly when the session has a sidecar; it is on the stop set when it carries the stop.
+    const sets: string[] = [];
+    if (!hasSidecar) {
+      sets.push("plain");
+      if (this.echoSetLifted(true)) sets.push("stop");
+    } else {
+      if (this.echoSetLifted(false)) sets.push("sidecar");
+      if (this.echoSetLifted(true)) sets.push("sidecar+stop");
+    }
+    return sets.length > 0
+      ? `echo drop on for ${sets.join(", ")} (PR-679, PR-680)`
+      : `echo drop off (${hasSidecar ? "the session's sidecar has no measured set: the record has no key for it, or another sidecar sha256" : "no set"}) (PR-680)`;
   }
 
   /** PR-340 §4: why the carry walk is off, or `undefined` when allowed (the carry gate prints and checks it). */
@@ -9962,22 +10043,15 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     // PR-24 (L2): a restarted daemon's lazy warm-up is not counted toward R952's request bound, so the
     // daemon serves `daemonMaxRequests` requests as a daemon warmed at its start did, not one fewer.
     if (!(kind === "warmup" && daemon.proven !== undefined)) daemon.requests += 1;
-    // PR-679 (R1327 step 2): the warm-up and a fallback re-send always echo; a mutant request drops its group
-    // echoes only when the session may (the setting, the record, no sidecar) and the request is on a path a fact
-    // measured: no stop groups (PR-256), no kept refusal on its daemon (PR-56). Each kept one is counted (PR-680).
+    // PR-679 (R1327 step 2), PR-680: the warm-up and a fallback re-send always echo. Every other request is first
+    // encoded WITH its echoes and its selectedOnly / through / baseline-red / stop decisions are made on that encoding,
+    // exactly as an echoing session makes them. Only then is its set of paths known (the stop it really carries, the
+    // sidecar the session runs), and only then may it drop its echoes: below, once `stop` is decided.
     let echo = true;
-    if (kind !== "warmup" && !echoForced && this.sessionEchoWhy() === undefined) {
-      if (this.cfg.stopGroups === true) lane.stats.echoKeptStop += 1;
-      else if (daemon.keptRefusal !== undefined) lane.stats.echoKeptKeptRefusal += 1;
-      else echo = false;
-    } else if (
-      kind !== "warmup" &&
-      !echoForced &&
-      this.cfg.echoDrop !== "off" &&
-      this.sidecarPath !== undefined &&
-      (this.seams.echoDropRecord === true || this.echoDropWhyOff === undefined)
-    )
-      lane.stats.echoKeptSidecar += 1;
+    const echoMayDrop = kind !== "warmup" && !echoForced && this.sessionEchoWhy() === undefined;
+    // The choices the decision pass ended on, so a drop re-encodes the SAME groups the same way.
+    let finalGroups: readonly EntryGroup[] = groups;
+    let finalWithCut = true;
     const encode = (gs: readonly EntryGroup[], withRefusedCut: boolean) =>
       encodeGroups(
         gs,
@@ -10019,19 +10093,17 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     } else {
       sent = encode(groups, false);
       selectedOnly = decide(sent);
+      finalWithCut = false;
     }
     // PR-102 (H1): a kill pair's `through` cut goes out only in a request sent with `runSelectedOnly`.
     // Without the flag, `excludeTests` only hides rows while v3 still runs the tail (R1094), so a hidden
     // refusal or hang would go unseen. Unflagged, the pair is today's request.
     if (!selectedOnly.flag && groups.some((g) => g.through !== undefined)) {
-      sent = encode(groups.map(withoutThrough), false);
+      finalGroups = groups.map(withoutThrough);
+      sent = encode(finalGroups, false);
       selectedOnly = decide(sent);
+      finalWithCut = false;
     }
-    const tests = sent.reduce(
-      (n, e) =>
-        n + (e.echo || e.call !== undefined ? 1 : (this.testsPerCodeunit.get(e.codeunit) ?? 1)),
-      0,
-    );
     // PR-256 (rules 1, 2): with the flag on, a MUTANT request (prefetch, live, an alone call under a mutant)
     // carries the stop and one group per entry (the entry id: `<mutant>|<codeunit>`, the echo `<mutant>|echo`).
     // Never the warm-up, the baseline phase, a request holding a NONE group (a NONE confirm, a kill pair, the
@@ -10062,6 +10134,46 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     const heldForRed = mutantRequest && this.runsBaselineRed(sent, selectedOnly.flag);
     if (heldForRed) this.stopCounts.heldForRed += 1;
     const stop = mutantRequest && !heldForRed;
+    // PR-680: the request's set of paths is known now: `stop` only when THIS request carries the stop, `sidecar` when the
+    // session's daemons run one. The echoes go only when the EXACT set is lifted (`echoSetLifted`), and never on a daemon
+    // that holds a kept refusal (PR-56: no fact measured the next request on it). A kept one is counted by why.
+    let dropKeyedStop: boolean | undefined;
+    if (echoMayDrop) {
+      await this.sessionSidecarSha();
+      if (!this.echoSetLifted(stop)) {
+        if (stop) lane.stats.echoKeptStop += 1;
+        else lane.stats.echoKeptSidecar += 1;
+      } else if (daemon.keptRefusal !== undefined) lane.stats.echoKeptKeptRefusal += 1;
+      else {
+        const sidecar = this.sidecarPath !== undefined;
+        const counter =
+          sidecar && stop
+            ? "echoDropsSidecarStop"
+            : sidecar
+              ? "echoDropsSidecar"
+              : stop
+                ? "echoDropsStop"
+                : "echoDropsPlain";
+        // The same groups, the same choices, no echo entries; the stop and the selectedOnly decision stand as made.
+        echo = false;
+        const again =
+          this.seams.echoDropReencodeTamper?.(encode(finalGroups, finalWithCut)) ??
+          encode(finalGroups, finalWithCut);
+        const was = sent.filter((e) => !e.echo);
+        if (JSON.stringify(again) !== JSON.stringify(was))
+          throw new AlRunnerV3EchoDropError(
+            `the entries re-encoded without echoes (${again.length}) are not the echoed encoding's own entries (${was.length}); nothing was sent`,
+          );
+        sent = [...again];
+        dropKeyedStop = stop;
+        lane.stats[counter] += 1;
+      }
+    }
+    const tests = sent.reduce(
+      (n, e) =>
+        n + (e.echo || e.call !== undefined ? 1 : (this.testsPerCodeunit.get(e.codeunit) ?? 1)),
+      0,
+    );
     const body: Record<string, unknown> = {
       ...lane.requestBase(alone !== undefined ? { ...mode, runSelectedOnly: true } : mode),
       ...(selectedOnly.flag ? { runSelectedOnly: true } : {}),
@@ -10075,6 +10187,11 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       })),
     };
     this.seams.entriesBodyTamper?.(body);
+    // PR-680: a request that dropped its echoes must still be the request its set was keyed on.
+    if (dropKeyedStop !== undefined && (body.stopAfterFirstFailure === true) !== dropKeyedStop)
+      throw new AlRunnerV3EchoDropError(
+        `the request's final body ${body.stopAfterFirstFailure === true ? "carries" : "does not carry"} stopAfterFirstFailure, but its echoes were dropped under the set keyed on ${dropKeyedStop ? "stop groups" : "no stop"}; nothing was sent`,
+      );
     // PR-256 (rule 6): refused by name before any byte leaves.
     assertStopShape(body as Parameters<typeof assertStopShape>[0]);
     const stopGroups = stop
@@ -10446,6 +10563,10 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         "echoKeptStop",
         "echoKeptKeptRefusal",
         "echoKeptSidecar",
+        "echoDropsPlain",
+        "echoDropsSidecar",
+        "echoDropsStop",
+        "echoDropsSidecarStop",
       ] as const)
         lane.stats[k] = before[k]; // PR-99: the counters of the lane that sent the discarded request
       // PR-99 (§10.1): with lanes `ran` is a latch and `size` is unused: the restore writes neither.
@@ -12198,7 +12319,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     if (this.entries) {
       const s = this.entriesStats();
       console.warn(
-        `[lethal] al-runner-v3 serve-entries (R635): daemons ${s.daemons}, cached:false ${s.cachedFalse}, requests warm-up ${s.warmups} / prefetch ${s.prefetchRequests} / live ${s.liveRequests} / coverage ${s.coverageRequests} / echo ${s.echoRequests}, entries sent ${s.entriesSent}, echo mismatches ${s.echoMismatches}, kill pairs ${s.pairRequests} (fallbacks M cut ${s.pairFallbacks1}, confirm passed ${s.pairFallbacks1Passed} / NONE cut ${s.pairFallbacks2}, confirm passed ${s.pairFallbacks2Passed}; batched pairs: requests ${s.pairBatchRequests}, stored ${s.pairBatchStored}, served ${s.pairBatchServed}, refused ${s.pairBatchRefused} [another codeunit ${this.pairRefusals.otherCodeunit}, not prefetched ${this.pairRefusals.notPrefetched}, not after the kill ${this.pairRefusals.notAfterKill}, cut before the killer ${this.pairRefusals.cutBeforeKiller}]); mutant entries (PR-20) ${s.l4MutantEntries} of ${s.l4WholeTests} test(s), cut after the last covering test ${s.l4Entries}, tests left out ${s.l4Excluded}, widened ${s.l4Widened}, order broken ${s.l4OrderBroken}; cut before a baseline-refused test (PR-250) ${s.refusedCutEntries}; drift after a kept refusal (PR-56) ${s.keptDrifts}; selected-only requests (PR-94) ${s.selectedOnlyRequests}, tests skipped ${s.selectedOnlyTestsSkipped}, refused for a gap ${s.selectedOnlyRefusedGapped}${this.cfg.stopGroups === true ? `; stop-skipped rows (PR-256) ${this.stopCounts.skipped} (not counted as a saving ${this.stopCounts.uncounted}), re-run alone ${this.stopCounts.reruns}, requests without the stop for a baseline-red test ${this.stopCounts.heldForRed}` : ""}; wall ms warm-up ${s.warmupMs} / prefetch ${s.prefetchMs} / live ${s.liveMs} / windows ${s.windowMs} (coverage ${s.coverageMs}, echo ${s.echoMs}) / bound ${s.boundMs} over ${s.boundChecks} checks; ${this.echoDropLine()}: group echoes sent ${s.echoesSent}, resourcesHash mismatches ${s.resourcesHashMismatches}, hashless notRun entries ${s.hashlessNotRun}, re-sent with echoes (cut ${s.echoFallbacksCut}, batch ${s.echoFallbacksBatch}, kept ${s.echoFallbacksKept}), echoes kept on an unmeasured path (stop groups ${s.echoKeptStop}, kept refusal ${s.echoKeptKeptRefusal}, sidecar ${s.echoKeptSidecar}); test-app compile cache (R780) hits ${this.testAppCache.hits} / misses ${this.testAppCache.misses}; ${v3DaemonClosesText(this.daemonCloses())}${this.lanesBuilt ? `; ${this.splitStatsText()}` : ""}.`,
+        `[lethal] al-runner-v3 serve-entries (R635): daemons ${s.daemons}, cached:false ${s.cachedFalse}, requests warm-up ${s.warmups} / prefetch ${s.prefetchRequests} / live ${s.liveRequests} / coverage ${s.coverageRequests} / echo ${s.echoRequests}, entries sent ${s.entriesSent}, echo mismatches ${s.echoMismatches}, kill pairs ${s.pairRequests} (fallbacks M cut ${s.pairFallbacks1}, confirm passed ${s.pairFallbacks1Passed} / NONE cut ${s.pairFallbacks2}, confirm passed ${s.pairFallbacks2Passed}; batched pairs: requests ${s.pairBatchRequests}, stored ${s.pairBatchStored}, served ${s.pairBatchServed}, refused ${s.pairBatchRefused} [another codeunit ${this.pairRefusals.otherCodeunit}, not prefetched ${this.pairRefusals.notPrefetched}, not after the kill ${this.pairRefusals.notAfterKill}, cut before the killer ${this.pairRefusals.cutBeforeKiller}]); mutant entries (PR-20) ${s.l4MutantEntries} of ${s.l4WholeTests} test(s), cut after the last covering test ${s.l4Entries}, tests left out ${s.l4Excluded}, widened ${s.l4Widened}, order broken ${s.l4OrderBroken}; cut before a baseline-refused test (PR-250) ${s.refusedCutEntries}; drift after a kept refusal (PR-56) ${s.keptDrifts}; selected-only requests (PR-94) ${s.selectedOnlyRequests}, tests skipped ${s.selectedOnlyTestsSkipped}, refused for a gap ${s.selectedOnlyRefusedGapped}${this.cfg.stopGroups === true ? `; stop-skipped rows (PR-256) ${this.stopCounts.skipped} (not counted as a saving ${this.stopCounts.uncounted}), re-run alone ${this.stopCounts.reruns}, requests without the stop for a baseline-red test ${this.stopCounts.heldForRed}` : ""}; wall ms warm-up ${s.warmupMs} / prefetch ${s.prefetchMs} / live ${s.liveMs} / windows ${s.windowMs} (coverage ${s.coverageMs}, echo ${s.echoMs}) / bound ${s.boundMs} over ${s.boundChecks} checks; ${this.echoDropLine()}: group echoes sent ${s.echoesSent}, resourcesHash mismatches ${s.resourcesHashMismatches}, hashless notRun entries ${s.hashlessNotRun}, re-sent with echoes (cut ${s.echoFallbacksCut}, batch ${s.echoFallbacksBatch}, kept ${s.echoFallbacksKept}), echoes kept on an unmeasured path (stop groups ${s.echoKeptStop}, kept refusal ${s.echoKeptKeptRefusal}, sidecar ${s.echoKeptSidecar}), requests that dropped their echoes by set (plain ${s.echoDropsPlain}, sidecar ${s.echoDropsSidecar}, stop ${s.echoDropsStop}, sidecar+stop ${s.echoDropsSidecarStop}); test-app compile cache (R780) hits ${this.testAppCache.hits} / misses ${this.testAppCache.misses}; ${v3DaemonClosesText(this.daemonCloses())}${this.lanesBuilt ? `; ${this.splitStatsText()}` : ""}.`,
       );
       // PR-297: the tail alone-call counts (spec section 4(b)); only with the flag on, so no other output moves.
       if (this.cfg.refusedCutTail !== false)
