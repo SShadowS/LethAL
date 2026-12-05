@@ -167,11 +167,22 @@ function wordSpan(command: string, at: number): { word: string; end: number } {
   let word = "";
   while (i < command.length) {
     const c = command[i] ?? "";
-    if (c === "'" || c === '"') {
+    if (c === "'") {
       const end = command.indexOf(c, i + 1);
       const stop = end < 0 ? command.length : end;
       word += command.slice(i + 1, stop);
       i = stop + 1;
+      continue;
+    }
+    if (c === '"') {
+      // PR-684: inside "...", a backslash escapes `"`, `\`, `$` and a backtick (`bash -c "echo \"x\" > f"`).
+      let j = i + 1;
+      while (j < command.length && command[j] !== '"') {
+        if (command[j] === "\\" && /["\\$`]/.test(command[j + 1] ?? "")) j++;
+        word += command[j] ?? "";
+        j++;
+      }
+      i = j + 1;
       continue;
     }
     if (/[\s;&|()<>`]/.test(c)) break;
@@ -203,7 +214,8 @@ function wordsIn(command: string, from: number, to: number): { word: string; at:
 /** PR-684: what kind of shell write a target comes from. */
 export type WriteKind = "redirect" | "heredoc" | "tee" | "sed -i" | "perl -i";
 
-type Write = { word: string; at: number; kind: WriteKind };
+/** A write, or ("nested") the body of `bash -c '...'` / `sh -c` / `eval ...`, which is parsed as a command of its own. */
+type Write = { word: string; at: number; kind: WriteKind | "nested" };
 
 /** Every file a command writes by redirect or tee, as written (before expansion), with where it stands in the command. */
 function targetsAt(command: string): Write[] {
@@ -231,6 +243,26 @@ function targetsAt(command: string): Write[] {
       if (word === "" || word.startsWith("-")) continue;
       targets.push({ word, at, kind: "tee" });
     }
+  }
+  // PR-684: a shell's `-c` string and `eval`'s words are commands too; blanking their quotes would hide them.
+  const shell = new RegExp(
+    `${POSITION}(?:bash|sh|zsh|dash|ksh)((?:[ \\t]+-[A-Za-z]+)*)(?=[ \\t])`,
+    "g",
+  );
+  for (const m of seen.matchAll(shell)) {
+    if (!/c/.test((m[1] ?? "").replace(/[^A-Za-z]/g, ""))) continue;
+    const end = (m.index ?? 0) + m[0].length;
+    const body = wordAt(command, end);
+    if (body !== "") targets.push({ word: body, at: end, kind: "nested" });
+  }
+  const evalRe = new RegExp(`${POSITION}eval((?:[ \\t]+[^\\s;&|)\`]+)*)`, "g");
+  for (const m of seen.matchAll(evalRe)) {
+    const end = (m.index ?? 0) + m[0].length;
+    const start = end - (m[1] ?? "").length;
+    const body = wordsIn(command, start, end)
+      .map((w) => w.word)
+      .join(" ");
+    if (body !== "") targets.push({ word: body, at: start, kind: "nested" });
   }
   return [...targets, ...inPlaceAt(command)].sort((a, b) => a.at - b.at);
 }
@@ -299,7 +331,7 @@ function inPlaceAt(command: string): Write[] {
 /** Every file a command writes by redirect or tee, as written (before expansion). Exported for the test. */
 export function writeTargets(command: string): string[] {
   return targetsAt(command)
-    .filter((t) => t.kind !== "sed -i" && t.kind !== "perl -i")
+    .filter((t) => t.kind !== "sed -i" && t.kind !== "perl -i" && t.kind !== "nested")
     .map((t) => t.word);
 }
 
@@ -433,6 +465,7 @@ export function shellWrites(
   cwd: string,
   env: NodeJS.ProcessEnv = process.env,
   exists: (p: string) => boolean = existsSync,
+  depth = 0,
 ): ShellWrite[] {
   const vars = assignments(command);
   const out: ShellWrite[] = [];
@@ -441,6 +474,13 @@ export function shellWrites(
   for (const { word, kind, at: pos, cwd: at } of cwdAtTargets(command, cwd, vars, env)) {
     let line = 1;
     while (line - 1 < newlines.length && (newlines[line - 1] ?? 0) < pos) line++;
+    if (kind === "nested") {
+      // PR-684: the body runs in the directory the outer command was in (an unknown one: "/", so nothing is placed).
+      if (depth < 3)
+        for (const w of shellWrites(word, at ?? "/", env, exists, depth + 1))
+          out.push({ ...w, line: line + w.line - 1 });
+      continue;
+    }
     // A relative target after an unresolvable `cd` cannot be placed: caught as written.
     const path =
       word === "" ||

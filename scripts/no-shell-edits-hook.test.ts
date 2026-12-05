@@ -220,3 +220,41 @@ describe("writes into a tracked tree are blocked, each kind (PR-684)", () => {
     expect(r.rows.map((x) => [x[2], x[5]])).toEqual([[kind, path]]);
   });
 });
+
+// PR-684 (orchestrator): quoted text is blanked, so a `-c` string or `eval`'s words would hide a write; they are parsed
+// as commands of their own, in the directory the outer command was in.
+describe("bash -c, sh -c and eval bodies (PR-684)", () => {
+  test.each([
+    ["bash -c 'sed -i s/a/b/ notes.txt'", "sed -i", `${REPO}/notes.txt`],
+    [`sh -c "echo x > packages/x.ts"`, "redirect", `${REPO}/packages/x.ts`],
+    [`eval "echo x > docs/e.md"`, "redirect", `${REPO}/docs/e.md`],
+    [
+      `cd ${REPO}/docs && sudo bash -lc 'printf y | tee ../scripts/t.ts'`,
+      "tee",
+      `${REPO}/scripts/t.ts`,
+    ],
+    // An escaped `\"` inside the body: without unescaping, the body would end at `echo \` and the write be missed.
+    [`bash -c "echo \\"a > b\\" > docs/q.md"`, "redirect", `${REPO}/docs/q.md`],
+    [`true\nbash -c 'true\nperl -pi -e s/a/b/ docs/p.md'`, "perl -i", `${REPO}/docs/p.md`],
+  ])("blocks %s", (cmd, kind, path) => {
+    const r = run(cmd, REPO);
+    expect(r.status).toBe(2);
+    expect(r.rows.map((x) => [x[2], x[5]])).toEqual([[kind, path]]);
+  });
+
+  test("a body's line counts from the outer command's line", () => {
+    const r = run(`true\nbash -c 'true\nperl -pi -e s/a/b/ docs/p.md'`, REPO);
+    expect(r.rows.map((x) => x[4])).toEqual(["line 3"]);
+  });
+
+  test.each([
+    "bash -c 'echo hi > /tmp/claude-1000/s/x'",
+    "bash scripts/x.sh > /dev/null",
+    "bash -c 'grep -rn tee docs/'",
+    "echo 'bash -c \"echo x > docs/a.md\"'",
+  ])("not blocked: %s", (cmd) => {
+    const r = run(cmd, REPO);
+    expect(r.status).toBe(0);
+    expect(r.log).toBe("");
+  });
+});
