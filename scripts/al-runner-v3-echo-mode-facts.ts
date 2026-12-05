@@ -61,6 +61,8 @@ if (import.meta.main) {
       },
       root,
       plain,
+      // Started as production starts one: `--dotnet-sidecar <dll>` and one assembly folder (the dll's own).
+      { sidecar: { path: sidecar, assemblyDir: dirname(sidecar) } },
     );
     const facts = judgeEchoModeFacts(runs, refused);
     const file: EchoModeFile = {

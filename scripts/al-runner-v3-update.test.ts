@@ -2829,7 +2829,12 @@ linuxOnly("R814: the two tracks", () => {
       const withEm = {
         ...deps,
         buildSidecar: sidecarBuilt,
-        echoModeFacts: realish([entry("echo-drop:stop", "matches", true)]),
+        // PR-680 review M2: a file names exactly the three facts, so the other two are present but not recorded
+        echoModeFacts: realish([
+          entry("echo-drop:sidecar", "diverged", true),
+          entry("echo-drop:stop", "matches", true),
+          entry("echo-drop:sidecar+stop", "unmeasurable", false),
+        ]),
       };
       expect(await updateOnce(withEm, { regateAt: REGATE_COMMIT })).toEqual(["pass"]);
       const g = JSON.parse(await readFile(gatedFile, "utf8"));

@@ -10,7 +10,8 @@
  *
  * The layout is PR-442's in this probe's OWN copy (ids 50810-50829): e1 whole codeunit with resource `MUT-A`, e2 cut through
  * `A_Reader1` with `MUT-B`, in the modes T-flag, T-plain, C-method. Each run has its own fresh daemon, which answers two
- * requests: the request, then the same request with e1's and e2's resources swapped. Both are judged.
+ * requests (N), or three (P: two with the stop, then one without). Request 2 and 3 use FRESH resources, and every request is
+ * judged at full strength (PR-442's per-run rule on all 14 channels, and the selector).
  */
 import { randomUUID } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
@@ -54,8 +55,12 @@ export const ECHO_REFUSED = "REFUSED";
 export const ECHO_NONE = "NONE";
 /** f(nonce): what an `es` entry's test fails with when the sidecar answered its own resource. */
 export const echoSidecarValue = (nonce: string): string => `SC:${nonce}`;
-/** The ids of the three `es` entries of a sidecar-kind request, in request order. */
-export const ECHO_ES_IDS = ["s1", "s2", "s3"] as const;
+/**
+ * The ids of the two `es` entries of a sidecar-kind request, in request order: s1 first, s3 last, the readers ADJACENT in
+ * between (review B1: an es between two readers is exactly the extra entry an echo is, and would hide the case under test).
+ * The "between" proof is one request's s3 and the next request's s1 on the same daemon.
+ */
+export const ECHO_ES_IDS = ["s1", "s3"] as const;
 /** A fresh nonce for one `es` entry: random, never reused. */
 export const freshEchoNonce = (): string => `N${randomUUID().replaceAll("-", "")}`;
 
@@ -212,27 +217,54 @@ const appJsons = (kind: EchoKind): { target: string; tests: string } => {
 // The requests and the expected rows
 // ---------------------------------------------------------------------------------------------------------------------
 
-/** The resource each entry is sent: the request's, then the SAME request with e1's and e2's resources swapped. */
-export function echoModeResources(swapped: boolean): Readonly<Record<string, string>> {
-  return swapped
-    ? { e0: ENTRY_SENT.e0 ?? "", e1: ENTRY_SENT.e2 ?? "", e2: ENTRY_SENT.e1 ?? "" }
-    : { e0: ENTRY_SENT.e0 ?? "", e1: ENTRY_SENT.e1 ?? "", e2: ENTRY_SENT.e2 ?? "" };
+/**
+ * The resource each entry is sent in request `index` of a daemon (0, 1 or 2). Request 0 is PR-442's (MUT-Z, MUT-A, MUT-B);
+ * requests 1 and 2 use FRESH resources, never one an earlier request used (review S2: a swap would let a reader that
+ * kept the previous request's value pass by luck). Index 2 exists only in P runs.
+ */
+export const ECHO_REQUEST_RESOURCES: readonly Readonly<Record<string, string>>[] = [
+  { e0: ENTRY_SENT.e0 ?? "", e1: ENTRY_SENT.e1 ?? "", e2: ENTRY_SENT.e2 ?? "" },
+  { e0: "MUT-Y", e1: "MUT-C", e2: "MUT-D" },
+  { e0: "MUT-X", e1: "MUT-E", e2: "MUT-F" },
+];
+export function echoModeResources(index: number): Readonly<Record<string, string>> {
+  const r = ECHO_REQUEST_RESOURCES[index];
+  if (r === undefined) throw new Error(`echo-mode probe: no request ${index}`);
+  return r;
+}
+
+/**
+ * The requests one daemon answers, in order. `stop`: the request carries PR-256's flags. N runs: two requests. P runs:
+ * two with the stop, then a THIRD on the same daemon WITHOUT it (N's shape, review S4), judged by N's table.
+ */
+export function echoModeRequestPlan(run: EchoRunKind): readonly { index: number; stop: boolean }[] {
+  return run === "N"
+    ? [
+        { index: 0, stop: false },
+        { index: 1, stop: false },
+      ]
+    : [
+        { index: 0, stop: true },
+        { index: 1, stop: true },
+        { index: 2, stop: false },
+      ];
 }
 
 /**
  * One request body (PR-442's three shapes, in this probe's own code). `run` P adds PR-256's flags: `stopAfterFirstFailure`
  * and one `stopGroup` an entry. Returns the body and the resource text sent for each of its entries.
  *
- * The sidecar kind carries three `es` entries (ids s1, s2, s3), each with its own nonce as its resource: before the first
- * reader entry, between e1 and e2, and after e2 (C-method: before e0, between e1 and e2, after e2). The plain kind sends
- * NONE: a refused .NET row among the readers would give them ADR-083's ran-after shape, so `nonces` on the plain kind, or
- * a sidecar kind without exactly three, is refused here and nothing is built.
+ * The sidecar kind carries two `es` entries (ids s1, s3), each with its own nonce as its resource: s1 before the readers
+ * and s3 after them, the readers ADJACENT (e1, e2; C-method e0, e1, e2). The plain kind sends NONE: a refused .NET row
+ * among the readers would give them ADR-083's ran-after shape, so `nonces` on the plain kind, or a sidecar kind without
+ * exactly two, is refused here and nothing is built. `index`: which request of the daemon (its resources, see
+ * `ECHO_REQUEST_RESOURCES`); `run` is the SHAPE of this request (P: the stop flags), not of the daemon.
  */
 export function echoModeBody(
   mode: EntryMode,
   run: EchoRunKind,
   roots: readonly string[],
-  swapped: boolean,
+  index: number,
   kind: EchoKind,
   nonces: readonly string[] = [],
   cu: string = ECHO_MODE_CU,
@@ -243,7 +275,7 @@ export function echoModeBody(
     throw new Error(
       `echo-mode probe: a sidecar-kind request carries ${ECHO_ES_IDS.length} es entries, got ${nonces.length} nonce(s)`,
     );
-  const res = echoModeResources(swapped);
+  const res = echoModeResources(index);
   const text = (id: string): string =>
     res[id] ?? nonces[ECHO_ES_IDS.findIndex((x) => x === id)] ?? "";
   const es = (id: string) =>
@@ -251,7 +283,7 @@ export function echoModeBody(
   /** Puts the es entries around the reader entries (none for the plain kind). */
   const around = <T>(readers: readonly T[], s: (id: string) => T): T[] => {
     if (kind === "plain") return [...readers];
-    return [s("s1"), ...readers.slice(0, -1), s("s2"), ...readers.slice(-1), s("s3")];
+    return [s("s1"), ...readers, s("s3")];
   };
   const sentOf = (ids: readonly string[]) =>
     Object.fromEntries(
@@ -320,8 +352,8 @@ export type EchoExpectedRow = readonly [entry: string, name: string, kind: EchoR
 /**
  * The rows a request must stream, in order. N is PR-442's shape; P is the stop shape: in T-flag and T-plain `A_Reader1` of
  * e1 fails (the stop), `B_Writer` and `C_Reader2` are skipped, then e2 runs; in C-method the stop fires in e0's first
- * reader and e1 (`B_Writer` alone) passes. The sidecar kind adds one failed `es` row at the three places of its entries
- * (the first, one between e1 and e2, the last); each is its own stop group, so it stops only itself.
+ * reader and e1 (`B_Writer` alone) passes. The sidecar kind adds one failed `es` row first and one last (the readers
+ * adjacent); each is its own stop group, so it stops only itself.
  */
 export function echoModeExpectedRows(
   mode: EntryMode,
@@ -346,15 +378,7 @@ export function echoModeExpectedRows(
           ["e2", "A_Reader1", "fail"],
         ];
   if (kind === "plain") return plain;
-  // e2's rows are the last row; everything before it is e0/e1.
-  const last = plain.slice(-1);
-  return [
-    ["s1", "Proof", "es"],
-    ...plain.slice(0, -1),
-    ["s2", "Proof", "es"],
-    ...last,
-    ["s3", "Proof", "es"],
-  ];
+  return [["s1", "Proof", "es"], ...plain, ["s3", "Proof", "es"]];
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -377,12 +401,15 @@ export type EchoModeAnswer =
   | { readonly failed: string };
 
 export interface EchoModeRequest {
-  readonly swapped: boolean;
+  /** Which request of its daemon this was (0, 1, 2), as `echoModeRequestPlan` built it. */
+  readonly index: number;
+  /** True when it carried the stop flags (P runs, requests 0 and 1). Its rows are judged by the shape it HAD. */
+  readonly stop: boolean;
   /** The resource text LethAL sent for each entry of the request. */
   readonly sent: Readonly<Record<string, string>>;
   readonly answer: EchoModeAnswer;
 }
-/** One run: one fresh daemon, its two requests (the second with swapped resources). */
+/** One run: one fresh daemon and its requests in order (N: 2; P: 2 with the stop, then 1 without, fresh resources each). */
 export interface EchoModeRun {
   readonly kind: EchoKind;
   readonly replay: boolean;
@@ -414,13 +441,19 @@ function judgeRuns(runs: readonly EchoModeRun[], kind: EchoKind, run: EchoRunKin
         v.missing.push(`${label}: no run`);
         continue;
       }
-      if (r.requests.length !== 2) {
-        v.missing.push(`${label}: ${r.requests.length} request(s), not 2`);
+      // Review M1: the requests must be the ones the plan built, in order. A run whose requests are reordered, repeated or
+      // short could pair a request with the wrong state of its daemon, so it is `unmeasurable`, never judged.
+      const plan = echoModeRequestPlan(run);
+      const asBuilt = r.requests.map((q) => `${q.index}${q.stop ? "s" : ""}`).join(",");
+      const planned = plan.map((q) => `${q.index}${q.stop ? "s" : ""}`).join(",");
+      if (asBuilt !== planned) {
+        v.missing.push(
+          `${label}: the requests are [${asBuilt}], not the planned [${planned}] (index, s = with the stop)`,
+        );
         continue;
       }
-      r.requests.forEach((req, i) => {
-        judgeRequest(v, `${label} request ${i + 1}${req.swapped ? " (swapped)" : ""}`, r, req);
-      });
+      for (const req of r.requests)
+        judgeRequest(v, `${label} request ${req.index + 1}${req.stop ? "" : " (no stop)"}`, r, req);
     }
   return v;
 }
@@ -431,7 +464,9 @@ function judgeRequest(v: RunVerdict, label: string, r: EchoModeRun, req: EchoMod
     return;
   }
   const { rows, hashes } = req.answer;
-  const want = echoModeExpectedRows(r.mode, r.kind, r.run);
+  // The rows follow the shape the request HAD: a P run's third request carries no stop and reads N's table.
+  const shape: EchoRunKind = req.stop ? "P" : "N";
+  const want = echoModeExpectedRows(r.mode, r.kind, shape);
   const name = (n: string) => n.replace(`${ECHO_MODE_CU}.`, "").replace(`${ECHO_ES_CU}.`, "");
   const got = rows.map((x) => `${x.entry}:${name(x.name)}=${x.status}${x.notRun ? "/notRun" : ""}`);
   const wanted = want.map(
@@ -487,16 +522,17 @@ function judgeRequest(v: RunVerdict, label: string, r: EchoModeRun, req: EchoMod
     else if (sel !== own || fresh !== own)
       v.carry.push(`${label} ${entry}:${n} selector=${sel} fresh=${fresh}, sent ${own}`);
   }
-  judgeChannels(v, label, rows, want, r.run, req.swapped);
+  judgeChannels(v, label, rows, want, shape);
 }
 
 /**
  * PR-442's other 13 channels, judged as `judgeEntryFacts` does, on the readers' full report: the first reader (`def`), the
  * third non-es row (`ctrl`, the first entry's last reader after the writer; only in N runs, where the writer ran) and the
  * last row (`e2`). A channel carries when e2 reads other than the first reader's value (workdate: when e2 reads the
- * control's WRITTEN value). A missing field is a dead probe. The request-1-only checks need the daemon's state to start
- * clean: the first reader's value is the clean default, and (live channels) the control reads another value. Request 2
- * (swapped) is judged for the carry only, because it starts after request 1's writer ran on the same daemon.
+ * control's WRITTEN value). A missing field is a dead probe. Every request is judged at FULL strength (review S3), the
+ * PR-442 rule per run: the first reader's value is the clean default, and (live channels, shapes with a writer) the
+ * control reads another value. A daemon whose second request starts dirty is therefore a dead probe, not a pass.
+ * `run`: the SHAPE of the request (P has no control: its writer row is skipped).
  */
 function judgeChannels(
   v: RunVerdict,
@@ -504,7 +540,6 @@ function judgeChannels(
   rows: readonly EchoModeRow[],
   want: readonly EchoExpectedRow[],
   run: EchoRunKind,
-  swapped: boolean,
 ): void {
   const readers = rows.filter((_, i) => want[i]?.[2] !== "es");
   const [first, , third] = readers;
@@ -521,7 +556,7 @@ function judgeChannels(
       v.dead.push(`${label}: the readers do not report ${key}`);
       continue;
     }
-    if (!swapped && !isCleanDefault(key, d)) {
+    if (!isCleanDefault(key, d)) {
       v.dead.push(`${label}: the first reader's ${key}=${d} is not the clean default`);
       continue;
     }
@@ -529,7 +564,7 @@ function judgeChannels(
     const written = key === "workdate" ? (c ?? "2031-01-01") : undefined;
     if (written !== undefined ? e === written : e !== d)
       v.carry.push(`${label} ${key}: e2 reads ${e}, the first reader read ${d}`);
-    else if (!swapped && run === "N" && live && c === d)
+    else if (run === "N" && live && c === d)
       v.dead.push(`${label}: the control reads the default ${d} for ${key}`);
   }
 }
@@ -543,6 +578,12 @@ export interface EchoModeFactEntry {
   readonly detail: string;
   /** True only after this key's last check ran. A key written to the record needs it, with `matches`. */
   readonly measured: boolean;
+}
+
+/** The plain daemon's es-alone answers, with login replay off and on (undefined: not run). */
+export interface EchoModeRefused {
+  readonly off: EchoModeAnswer | undefined;
+  readonly on: EchoModeAnswer | undefined;
 }
 
 /** Which runs a key covers. The plain N runs are the control of every key. */
@@ -583,10 +624,10 @@ export function judgeRefusedCheck(
 }
 
 /**
- * The three verdicts. A key `matches` only when, in every run it covers (both replay settings, all three modes, both
- * requests of each daemon): the rows are the expected ones (the stop text on skipped rows); every reader that ran, the
+ * The three verdicts. A key `matches` only when, in every run it covers (both replay settings, all three modes, every
+ * request of each daemon, in the planned order): the rows are the expected ones (the stop text on skipped rows); every reader that ran, the
  * stopping one included, reads `selector = fresh =` its own entry's resource; every entry's `resourcesHash` is the digest of
- * what was sent; in a sidecar run each of the three `es` rows read exactly f(its own nonce), judged by that row alone; the
+ * what was sent; in a sidecar run each of the two `es` rows read exactly f(its own nonce), judged by that row alone; the
  * plain es-alone request read REFUSED; and the plain N control matches.
  * - a broken control or a plain daemon that answered the sidecar call: every key `unmeasurable`, `measured: false`;
  * - a reader that read another entry's value: that key `diverged`;
@@ -594,9 +635,15 @@ export function judgeRefusedCheck(
  */
 export function judgeEchoModeFacts(
   runs: readonly EchoModeRun[],
-  refused: EchoModeAnswer | undefined,
+  refused: EchoModeRefused,
 ): EchoModeFactEntry[] {
-  const refusedCheck = judgeRefusedCheck(refused);
+  // The plain es-alone request runs with login replay off AND on; both must read REFUSED.
+  const [off, on] = [judgeRefusedCheck(refused.off), judgeRefusedCheck(refused.on)];
+  const refusedCheck = !off.ok
+    ? { ok: false as const, why: `replay off: ${off.why}` }
+    : !on.ok
+      ? { ok: false as const, why: `replay on: ${on.why}` }
+      : off;
   const control = judgeRuns(runs, "plain", "N");
   const controlOk =
     control.carry.length === 0 && control.dead.length === 0 && control.missing.length === 0;
@@ -650,16 +697,53 @@ export interface EchoModeDaemon {
   ask(body: Record<string, unknown>): Promise<EchoModeAnswer>;
   close(): Promise<void>;
 }
+/** The sidecar a sidecar-kind daemon is STARTED with (review S1): `--dotnet-sidecar <path>` and one assembly folder. */
+export interface EchoSidecar {
+  readonly path: string;
+  readonly assemblyDir: string;
+}
 export interface EchoModeDeps {
-  /** Starts a daemon of `binary` (login replay as asked). Throws when it never gets ready. Default: the real daemon. */
-  readonly startDaemon?: (binary: string, replay: boolean) => Promise<EchoModeDaemon>;
+  /**
+   * Starts a daemon of `binary` (login replay as asked). Throws when it never gets ready. Default: the real daemon.
+   * `sidecar`: passed for the sidecar kind only, never for the plain kind.
+   */
+  readonly startDaemon?: (
+    binary: string,
+    replay: boolean,
+    sidecar?: EchoSidecar,
+  ) => Promise<EchoModeDaemon>;
+  /** The sidecar the sidecar kind starts with. Required unless `startDaemon` is given (a fake). */
+  readonly sidecar?: EchoSidecar;
   /** A fresh nonce for one es entry. Default: random (`freshEchoNonce`). Tests only. */
   readonly nonce?: () => string;
 }
 
+/**
+ * The serve argv of a probe daemon. The sidecar kind passes the sidecar the way production does (the backend's serve
+ * start: `--dotnet-sidecar <dll>` then one `--dotnet-assembly-dir <dir>`), never relying on al-runner finding a
+ * `dotnet-sidecar/` folder beside its binary. The plain kind passes neither.
+ */
+export function echoModeServeArgs(bcVersion: string, sidecar?: EchoSidecar): string[] {
+  return [
+    "--bc-version",
+    bcVersion,
+    "--no-download",
+    "--environment",
+    "onprem",
+    ...(sidecar !== undefined
+      ? [
+          "--dotnet-sidecar",
+          resolve(sidecar.path),
+          "--dotnet-assembly-dir",
+          resolve(sidecar.assemblyDir),
+        ]
+      : []),
+  ];
+}
+
 function realDaemon(env: V3ProbeEnv, root: string): NonNullable<EchoModeDeps["startDaemon"]> {
   const cache = env.cacheDir !== undefined ? { ALRUNNER_CACHE: resolve(env.cacheDir) } : undefined;
-  return async (binary, replay) => {
+  return async (binary, replay, sidecar) => {
     const spawn: ServerSpawnFn = (argv) =>
       (env.serveSpawn ?? defaultServerSpawn)(argv, {
         cwd: root,
@@ -667,13 +751,12 @@ function realDaemon(env: V3ProbeEnv, root: string): NonNullable<EchoModeDeps["st
       });
     const server = new AlRunnerServer(absToolPath(binary), spawn, [], "serve");
     try {
-      await server.start(REQUEST_DEADLINE_MS, [env.packagesDir], TEST_TIMEOUT_S, [
-        "--bc-version",
-        env.bcVersion,
-        "--no-download",
-        "--environment",
-        "onprem",
-      ]);
+      await server.start(
+        REQUEST_DEADLINE_MS,
+        [env.packagesDir],
+        TEST_TIMEOUT_S,
+        echoModeServeArgs(env.bcVersion, sidecar),
+      );
     } catch (err) {
       await server.close().catch(() => undefined);
       throw err;
@@ -736,17 +819,22 @@ async function writeApps(dir: string, kind: EchoKind): Promise<{ app: string; te
 }
 
 /**
- * Every run of the probe: 2 kinds x 2 replay x 3 modes x 2 runs = 24 fresh daemons, each answering its two requests
- * (the second with e1's and e2's resources swapped), then one more plain daemon that runs one `es` entry alone. `env`'s
- * binary is the build WITH its sidecar beside it; `plainBinary` is a copy with no sidecar beside it. Never throws: a run
- * with no answer is `{ failed }`.
+ * Every run of the probe: 2 kinds x 2 replay x 3 modes x 2 runs = 24 fresh daemons. An N daemon answers two requests; a P
+ * daemon three (two with the stop, then one without), each with FRESH resources (`echoModeRequestPlan`). Then two more
+ * plain daemons (login replay off and on) that each run one `es` entry alone. `env`'s binary is the build WITH its sidecar,
+ * started with `deps.sidecar` as production does; `plainBinary` is a copy with no sidecar beside it, started with none.
+ * Never throws: a run with no answer is `{ failed }`.
  */
 export async function runEchoModeProbe(
   env: V3ProbeEnv,
   root: string,
   plainBinary: string,
   deps: EchoModeDeps = {},
-): Promise<{ readonly runs: EchoModeRun[]; readonly refused: EchoModeAnswer }> {
+): Promise<{ readonly runs: EchoModeRun[]; readonly refused: EchoModeRefused }> {
+  if (deps.startDaemon === undefined && deps.sidecar === undefined)
+    throw new Error(
+      "echo-mode probe: the sidecar kind needs the sidecar to start with (deps.sidecar)",
+    );
   const start = deps.startDaemon ?? realDaemon(env, root);
   const nonce = deps.nonce ?? freshEchoNonce;
   const dir = join(root, "echo-mode");
@@ -766,9 +854,9 @@ export async function runEchoModeProbe(
               replay,
               mode,
               run,
-              requests: [false, true].map((swapped) => ({ swapped, sent: {}, answer: failed })),
+              requests: echoModeRequestPlan(run).map((q) => ({ ...q, sent: {}, answer: failed })),
             });
-    return { runs, refused: failed };
+    return { runs, refused: { off: failed, on: failed } };
   }
   for (const kind of ["plain", "sidecar"] as const) {
     const mine = apps[kind];
@@ -780,29 +868,32 @@ export async function runEchoModeProbe(
           let daemon: EchoModeDaemon | undefined;
           let broken: string | undefined;
           try {
-            daemon = await start(kind === "sidecar" ? env.alRunnerPath : plainBinary, replay);
+            daemon =
+              kind === "sidecar"
+                ? await start(env.alRunnerPath, replay, deps.sidecar)
+                : await start(plainBinary, replay);
           } catch (err) {
             broken = String(err);
           }
           try {
-            for (const swapped of [false, true]) {
-              // Three fresh nonces for this request's es entries: never reused across requests, runs or daemons.
+            for (const { index, stop } of echoModeRequestPlan(run)) {
+              // Fresh nonces for this request's es entries: never reused across requests, runs or daemons.
               const { body, sent } = echoModeBody(
                 mode,
-                run,
+                stop ? "P" : "N",
                 [mine.app, mine.tests],
-                swapped,
+                index,
                 kind,
                 kind === "sidecar" ? ECHO_ES_IDS.map(() => nonce()) : [],
               );
               if (daemon === undefined || broken !== undefined) {
-                requests.push({ swapped, sent, answer: { failed: broken ?? "no daemon" } });
+                requests.push({ index, stop, sent, answer: { failed: broken ?? "no daemon" } });
                 continue;
               }
               const answer = await daemon.ask(body);
               // a request that failed may still be running: the daemon answers no more requests.
               if ("failed" in answer) broken = answer.failed;
-              requests.push({ swapped, sent, answer });
+              requests.push({ index, stop, sent, answer });
             }
           } finally {
             await daemon?.close().catch(() => undefined);
@@ -810,20 +901,27 @@ export async function runEchoModeProbe(
           runs.push({ kind, replay, mode, run, requests });
         }
   }
-  // The plain daemon, on the sidecar kind's apps: one es entry alone must read REFUSED.
+  // The plain daemon, on the sidecar kind's apps: one es entry alone must read REFUSED, with login replay off AND on.
   const side = apps.sidecar;
-  let refused: EchoModeAnswer = { failed: "not run" };
-  if (side !== undefined) {
-    let daemon: EchoModeDaemon | undefined;
-    try {
-      daemon = await start(plainBinary, false);
-      refused = await daemon.ask(echoModeRefusedBody([side.app, side.tests], nonce()));
-    } catch (err) {
-      refused = { failed: String(err) };
-    } finally {
-      await daemon?.close().catch(() => undefined);
+  const refused: { off: EchoModeAnswer; on: EchoModeAnswer } = {
+    off: { failed: "not run" },
+    on: { failed: "not run" },
+  };
+  if (side !== undefined)
+    for (const [replay, slot] of [
+      [false, "off"],
+      [true, "on"],
+    ] as const) {
+      let daemon: EchoModeDaemon | undefined;
+      try {
+        daemon = await start(plainBinary, replay);
+        refused[slot] = await daemon.ask(echoModeRefusedBody([side.app, side.tests], nonce()));
+      } catch (err) {
+        refused[slot] = { failed: String(err) };
+      } finally {
+        await daemon?.close().catch(() => undefined);
+      }
     }
-  }
   return { runs, refused };
 }
 
@@ -862,5 +960,12 @@ export function parseEchoModeFile(text: string): EchoModeFile {
       measured: f.measured === true,
     };
   });
+  // Review M2: exactly the three facts, once each: a missing, repeated or extra entry is a file that cannot be trusted.
+  const names = facts.map((f) => f.fact).sort();
+  const wanted = [...ECHO_MODE_FACTS].sort();
+  if (names.length !== wanted.length || names.some((n, i) => n !== wanted[i]))
+    throw new Error(
+      `leg EM output names [${names.join(", ")}], not exactly the three facts [${wanted.join(", ")}], once each`,
+    );
   return { binarySha256: o.binarySha256, sidecarSha256: o.sidecarSha256, facts };
 }

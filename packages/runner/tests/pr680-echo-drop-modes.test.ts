@@ -23,14 +23,18 @@ import {
   ECHO_NAME_FROM,
   ECHO_NAME_TO,
   ECHO_REFUSED,
+  ECHO_REQUEST_RESOURCES,
   type EchoKind,
   type EchoModeAnswer,
   type EchoModeDaemon,
   type EchoRunKind,
+  type EchoSidecar,
   echoModeBody,
   echoModeCarryLine,
   echoModeExpectedRows,
   echoModeRefusedBody,
+  echoModeRequestPlan,
+  echoModeServeArgs,
   echoSidecarValue,
   judgeEchoModeFacts,
   judgeRefusedCheck,
@@ -62,6 +66,10 @@ afterEach(cleanRigs);
 
 const SIDECAR_BIN = "/fake/sidecar/al-runner";
 const PLAIN_BIN = "/fake/plain/al-runner";
+const FAKE_SIDECAR: EchoSidecar = {
+  path: "/fake/sidecar/dotnet-sidecar/AlDotNetSidecar.dll",
+  assemblyDir: "/fake/sidecar/dotnet-sidecar",
+};
 const SKIP_TEXT = `NotRun: out-of-scope: the test ${ECHO_MODE_CU}.A_Reader1 failed before it, and stopAfterFirstFailure (--stop-after-first-failure) so it was not run`;
 
 interface Info {
@@ -69,7 +77,7 @@ interface Info {
   readonly run: EchoRunKind;
   readonly mode: string;
   readonly replay: boolean;
-  /** 0: the request, 1: the same request with e1 and e2 swapped. */
+  /** Which request of its daemon: 0, 1, and 2 (a P daemon's third, sent WITHOUT the stop). */
   readonly req: number;
 }
 interface Sim {
@@ -94,8 +102,8 @@ interface Sim {
   hash?: (i: Info, entry: string, right: string) => string | undefined;
   /** Rows of the plain N runs replaced (a broken control). */
   breakControl?: boolean;
-  /** What the plain es-alone request answers: default `sidecar=REFUSED`. */
-  refused?: (nonce: string) => EchoModeAnswer;
+  /** What the plain es-alone request answers: default `sidecar=REFUSED`. `replay`: that daemon's login replay. */
+  refused?: (nonce: string, replay: boolean) => EchoModeAnswer;
 }
 
 const DEFAULTS: Record<string, string> = {
@@ -129,6 +137,8 @@ const WRITTEN: Record<string, string> = {
 
 interface Trace {
   starts: string[];
+  /** The sidecar argument each start was given (undefined: none). */
+  sidecars: (EchoSidecar | undefined)[];
   closes: number;
   asks: { binary: string; body: Record<string, unknown> }[][];
 }
@@ -137,8 +147,16 @@ function fakeDaemons(sim: Sim, trace: Trace) {
   const esNonce = (body: Record<string, unknown>, id: string): string =>
     (body.entries as { id: string; resources: Record<string, string> }[]).find((e) => e.id === id)
       ?.resources[ENTRY_RESOURCE] ?? "";
-  return async (binary: string, replay: boolean): Promise<EchoModeDaemon> => {
+  return async (
+    binary: string,
+    replay: boolean,
+    sidecar?: EchoSidecar,
+  ): Promise<EchoModeDaemon> => {
     trace.starts.push(`${binary} replay=${replay ? 1 : 0}`);
+    trace.sidecars.push(sidecar);
+    // the last es value this daemon answered, across its requests (a stale one is what the es judge must refuse)
+    let prevEs: string | undefined;
+    let daemonRun: EchoRunKind | undefined;
     const mine: { binary: string; body: Record<string, unknown> }[] = [];
     trace.asks.push(mine);
     return {
@@ -154,7 +172,7 @@ function fakeDaemons(sim: Sim, trace: Trace) {
         if (entries[0]?.id === "r0") {
           const nonce = esNonce(body, "r0");
           return (
-            sim.refused?.(nonce) ?? {
+            sim.refused?.(nonce, replay) ?? {
               rows: [
                 {
                   entry: "r0",
@@ -169,7 +187,11 @@ function fakeDaemons(sim: Sim, trace: Trace) {
           );
         }
         const kind: EchoKind = binary === SIDECAR_BIN ? "sidecar" : "plain";
-        const run: EchoRunKind = body.stopAfterFirstFailure === true ? "P" : "N";
+        // `shape`: what THIS request carries. `run`: the daemon's run kind, fixed by its first request (a P daemon's
+        // third request has N's shape but is still a P daemon's).
+        const shape: EchoRunKind = body.stopAfterFirstFailure === true ? "P" : "N";
+        daemonRun ??= shape;
+        const run: EchoRunKind = daemonRun;
         const mode =
           body.testIsolation === "codeunit"
             ? "C-method"
@@ -184,11 +206,10 @@ function fakeDaemons(sim: Sim, trace: Trace) {
           notRun: boolean;
           message: string | undefined;
         }[];
-        let prevEs: string | undefined;
         for (const [entry, n, k] of echoModeExpectedRows(
           mode as (typeof ENTRY_MODES)[number],
           kind,
-          run,
+          shape,
         )) {
           const own = esNonce(body, entry);
           if (k === "es") {
@@ -214,7 +235,7 @@ function fakeDaemons(sim: Sim, trace: Trace) {
             // PR-442's readers report every channel: defaults, but the control (the first entry's last reader after
             // the writer, N runs only) reads what the writer set.
             const isCtrl =
-              run === "N" && n === "C_Reader2" && entry === (mode === "C-method" ? "e0" : "e1");
+              shape === "N" && n === "C_Reader2" && entry === (mode === "C-method" ? "e0" : "e1");
             const base: Record<string, string> = {
               ...DEFAULTS,
               ...(isCtrl ? WRITTEN : {}),
@@ -258,13 +279,17 @@ afterEach(async () => {
 async function probe(sim: Sim = {}, nonceFn?: () => string) {
   const root = await mkdtemp(join(tmpdir(), "pr680-"));
   roots.push(root);
-  const trace: Trace = { starts: [], closes: 0, asks: [] };
+  const trace: Trace = { starts: [], sidecars: [], closes: 0, asks: [] };
   let n = 0;
   const out = await runEchoModeProbe(
     { alRunnerPath: SIDECAR_BIN, expectedVersion: "", packagesDir: "/p", bcVersion: "28" },
     root,
     PLAIN_BIN,
-    { startDaemon: fakeDaemons(sim, trace), nonce: nonceFn ?? (() => `NONCE${n++}`) },
+    {
+      startDaemon: fakeDaemons(sim, trace),
+      sidecar: FAKE_SIDECAR,
+      nonce: nonceFn ?? (() => `NONCE${n++}`),
+    },
   );
   return { ...out, trace, root };
 }
@@ -286,40 +311,75 @@ describe("PR-680: the probe's requests and expected rows", () => {
     expect(f.every((x) => x.measured)).toBe(true);
   });
 
-  test("one FRESH daemon per (kind, replay, mode, run): 24 starts and closes, plus the es-alone plain daemon", async () => {
+  test("one FRESH daemon per (kind, replay, mode, run): 24 starts and closes, plus the two es-alone plain daemons", async () => {
     const { trace, runs } = await probe();
     expect(runs).toHaveLength(24);
-    expect(trace.starts).toHaveLength(25);
-    expect(trace.closes).toBe(25);
-    // 12 daemons per kind, each answering exactly TWO requests; the last daemon, the plain es-alone one, answers one
-    expect(trace.asks.slice(0, 24).map((a) => a.length)).toEqual(Array(24).fill(2));
+    expect(trace.starts).toHaveLength(26);
+    expect(trace.closes).toBe(26);
+    // an N daemon answers TWO requests, a P daemon THREE (loop order: replay, mode, then N before P); the last two
+    // daemons, the plain es-alone ones, answer one each
+    expect(trace.asks.slice(0, 24).map((a) => a.length)).toEqual(
+      Array.from({ length: 24 }, (_, i) => (i % 2 === 0 ? 2 : 3)),
+    );
     expect(trace.asks[24]?.length).toBe(1);
+    expect(trace.asks[25]?.length).toBe(1);
     expect(trace.starts.slice(0, 12).every((s) => s.startsWith(PLAIN_BIN))).toBe(true);
     expect(trace.starts.slice(12, 24).every((s) => s.startsWith(SIDECAR_BIN))).toBe(true);
-    expect(trace.starts[24]?.startsWith(PLAIN_BIN)).toBe(true);
-    // each daemon's second request is the same request with e1's and e2's resources swapped
+    // the plain es-alone daemon runs with login replay off, then on
+    expect(trace.starts.slice(24)).toEqual([`${PLAIN_BIN} replay=0`, `${PLAIN_BIN} replay=1`]);
+    expect(echoModeRequestPlan("N")).toEqual([
+      { index: 0, stop: false },
+      { index: 1, stop: false },
+    ]);
+    expect(echoModeRequestPlan("P")).toEqual([
+      { index: 0, stop: true },
+      { index: 1, stop: true },
+      { index: 2, stop: false },
+    ]);
+  });
+
+  // Red: send a swap again, or reuse a resource, or give the third request the stop (review S2, S4).
+  test("every request of a daemon gets FRESH resources (never one an earlier request used); the P daemon's third carries no stop", async () => {
+    const { trace } = await probe();
+    const flat = (r: Readonly<Record<string, string>>) => Object.values(r);
+    expect(new Set(ECHO_REQUEST_RESOURCES.flatMap(flat)).size).toBe(
+      ECHO_REQUEST_RESOURCES.flatMap(flat).length,
+    );
+    expect(ECHO_REQUEST_RESOURCES.map((r) => `${r.e1}/${r.e2}`)).toEqual([
+      "MUT-A/MUT-B",
+      "MUT-C/MUT-D",
+      "MUT-E/MUT-F",
+    ]);
     for (const a of trace.asks.slice(0, 24)) {
-      const [first, second] = a.map(
-        (x) => x.body.entries as { id: string; resources: Record<string, string> }[],
-      );
-      const res = (es: typeof first, id: string) =>
-        es?.find((e) => e.id === id)?.resources[ENTRY_RESOURCE];
-      expect(res(first, "e1")).toBe(ENTRY_SENT.e1);
-      expect(res(second, "e1")).toBe(ENTRY_SENT.e2);
-      expect(res(first, "e2")).toBe(ENTRY_SENT.e2);
-      expect(res(second, "e2")).toBe(ENTRY_SENT.e1);
+      const seen = new Set<string>();
+      for (const [i, x] of a.entries()) {
+        const entries = x.body.entries as { id: string; resources: Record<string, string> }[];
+        const readers = entries.filter((e) => /^e\d$/.test(e.id));
+        for (const e of readers) {
+          const v = e.resources[ENTRY_RESOURCE] ?? "";
+          expect(seen.has(v)).toBe(false);
+          seen.add(v);
+          expect(v).toBe(ECHO_REQUEST_RESOURCES[i]?.[e.id] ?? "?");
+        }
+        // requests 0 and 1 of a P daemon carry the stop; its third (and every N request) does not
+        const hasStop = x.body.stopAfterFirstFailure === true;
+        const isP = a.length === 3;
+        expect(hasStop).toBe(isP && i < 2);
+        for (const e of entries as { stopGroup?: string }[])
+          expect(e.stopGroup !== undefined).toBe(hasStop);
+      }
     }
   });
 
-  test("the plain kind's requests carry no es entry; the sidecar kind's carry three, around the readers, each its own stop group in P", async () => {
+  test("the plain kind's requests carry no es entry; the sidecar kind's carry TWO, first and last with the readers ADJACENT, each its own stop group in P", async () => {
     const { trace } = await probe();
     const ids = (a: { body: Record<string, unknown> }) =>
       (a.body.entries as { id: string }[]).map((e) => e.id);
     for (const a of trace.asks.slice(0, 12).flat())
       expect(ids(a).some((i) => (ECHO_ES_IDS as readonly string[]).includes(i))).toBe(false);
     for (const a of trace.asks.slice(12, 24).flat()) {
-      const got = ids(a).join(",");
-      expect(["s1,e1,s2,e2,s3", "s1,e0,e1,s2,e2,s3"]).toContain(got);
+      // no es between two readers: it would be exactly the extra entry an echo is (review B1)
+      expect(["s1,e1,e2,s3", "s1,e0,e1,e2,s3"]).toContain(ids(a).join(","));
       if (a.body.stopAfterFirstFailure === true)
         for (const e of a.body.entries as { id: string; stopGroup?: string }[])
           expect(e.stopGroup).toBe(e.id);
@@ -329,17 +389,53 @@ describe("PR-680: the probe's requests and expected rows", () => {
     }
   });
 
-  test("a plain-kind request with an es is refused by the builder; so is a sidecar-kind request without three", () => {
-    expect(() => echoModeBody("T-flag", "N", ["/r"], false, "plain", ["n1", "n2", "n3"])).toThrow(
+  test("the sidecar kind's daemons are STARTED with the sidecar; the plain kind's with none (review S1)", async () => {
+    const { trace } = await probe();
+    expect(trace.sidecars.slice(0, 12).every((s) => s === undefined)).toBe(true);
+    expect(trace.sidecars.slice(12, 24).every((s) => s === FAKE_SIDECAR)).toBe(true);
+    expect(trace.sidecars.slice(24).every((s) => s === undefined)).toBe(true);
+    // production's argv: `--dotnet-sidecar <dll>` then one `--dotnet-assembly-dir <dir>`, as the backend's serve start does
+    const args = echoModeServeArgs("28", FAKE_SIDECAR);
+    expect(args.slice(0, 5)).toEqual([
+      "--bc-version",
+      "28",
+      "--no-download",
+      "--environment",
+      "onprem",
+    ]);
+    expect(args.slice(5)).toEqual([
+      "--dotnet-sidecar",
+      FAKE_SIDECAR.path,
+      "--dotnet-assembly-dir",
+      FAKE_SIDECAR.assemblyDir,
+    ]);
+    expect(echoModeServeArgs("28")).toHaveLength(5);
+    expect(echoModeServeArgs("28").join(" ")).not.toContain("dotnet");
+    // a real (unfaked) probe with no sidecar to start with is refused, never started on a folder al-runner finds itself
+    const root = await mkdtemp(join(tmpdir(), "pr680-"));
+    roots.push(root);
+    await expect(
+      runEchoModeProbe(
+        { alRunnerPath: SIDECAR_BIN, expectedVersion: "", packagesDir: "/p", bcVersion: "28" },
+        root,
+        PLAIN_BIN,
+      ),
+    ).rejects.toThrow(/needs the sidecar to start with/);
+  });
+
+  test("a plain-kind request with an es is refused by the builder; so is a sidecar-kind request without two", () => {
+    expect(() => echoModeBody("T-flag", "N", ["/r"], 0, "plain", ["n1", "n2"])).toThrow(
       /plain-kind request must not carry an es entry/,
     );
-    expect(() => echoModeBody("T-flag", "N", ["/r"], false, "sidecar", ["n1", "n2"])).toThrow(
-      /carries 3 es entries/,
+    expect(() => echoModeBody("T-flag", "N", ["/r"], 0, "sidecar", ["n1", "n2", "n3"])).toThrow(
+      /carries 2 es entries/,
     );
-    expect(() => echoModeBody("T-flag", "N", ["/r"], false, "sidecar")).toThrow();
-    const plain = echoModeBody("C-method", "P", ["/r"], false, "plain");
+    expect(() => echoModeBody("T-flag", "N", ["/r"], 0, "sidecar", ["n1"])).toThrow();
+    expect(() => echoModeBody("T-flag", "N", ["/r"], 0, "sidecar")).toThrow();
+    const plain = echoModeBody("C-method", "P", ["/r"], 0, "plain");
     expect((plain.body.entries as { id: string }[]).map((e) => e.id)).toEqual(["e0", "e1", "e2"]);
     expect(Object.keys(plain.sent)).toEqual(["e0", "e1", "e2"]);
+    expect(() => echoModeBody("T-flag", "N", ["/r"], 3, "plain")).toThrow(/no request 3/);
   });
 
   test("every es nonce differs across ALL requests of a probe (a stale AppContext value cannot pass by construction)", async () => {
@@ -351,9 +447,9 @@ describe("PR-680: the probe's requests and expected rows", () => {
           .filter((e) => (ECHO_ES_IDS as readonly string[]).includes(e.id) || e.id === "r0")
           .map((e) => e.resources[ENTRY_RESOURCE]),
       );
-    // 12 sidecar daemons x 2 requests x 3 es, plus the es-alone request
-    expect(nonces).toHaveLength(73);
-    expect(new Set(nonces).size).toBe(73);
+    // sidecar daemons: 6 N x 2 requests x 2 es + 6 P x 3 requests x 2 es, plus the two es-alone requests
+    expect(nonces).toHaveLength(62);
+    expect(new Set(nonces).size).toBe(62);
     // and with the real generator, too
     const real = await probe(
       undefined,
@@ -428,7 +524,7 @@ describe("PR-680: the probe's requests and expected rows", () => {
     }
   });
 
-  test("the expected rows: PR-442's per mode, plus three es rows in the sidecar kind, and the stop shape in P", () => {
+  test("the expected rows: PR-442's per mode, plus two es rows (first and last) in the sidecar kind, and the stop shape in P", () => {
     const show = (m: (typeof ENTRY_MODES)[number], k: EchoKind, r: EchoRunKind) =>
       echoModeExpectedRows(m, k, r)
         .map(([e, n, kk]) => `${e}.${n}=${kk}`)
@@ -437,13 +533,13 @@ describe("PR-680: the probe's requests and expected rows", () => {
       "e1.A_Reader1=fail e1.B_Writer=pass e1.C_Reader2=fail e2.A_Reader1=fail",
     );
     expect(show("T-plain", "sidecar", "N")).toBe(
-      "s1.Proof=es e1.A_Reader1=fail e1.B_Writer=pass e1.C_Reader2=fail s2.Proof=es e2.A_Reader1=fail s3.Proof=es",
+      "s1.Proof=es e1.A_Reader1=fail e1.B_Writer=pass e1.C_Reader2=fail e2.A_Reader1=fail s3.Proof=es",
     );
     expect(show("C-method", "plain", "P")).toBe(
       "e0.A_Reader1=fail e0.B_Writer=skip e0.C_Reader2=skip e1.B_Writer=pass e2.A_Reader1=fail",
     );
     expect(show("C-method", "sidecar", "P")).toBe(
-      "s1.Proof=es e0.A_Reader1=fail e0.B_Writer=skip e0.C_Reader2=skip e1.B_Writer=pass s2.Proof=es e2.A_Reader1=fail s3.Proof=es",
+      "s1.Proof=es e0.A_Reader1=fail e0.B_Writer=skip e0.C_Reader2=skip e1.B_Writer=pass e2.A_Reader1=fail s3.Proof=es",
     );
   });
 });
@@ -556,18 +652,101 @@ describe("PR-680: the judge", () => {
     expect(await run("2031-01-01")).toBe("diverged");
   });
 
-  test("a carry only in the SECOND (swapped) request reads diverged", async () => {
-    const { runs, refused } = await probe({
-      // e1's reader still reads what the first request set: MUT-A, while it was sent MUT-B
-      carry: (i, entry) =>
-        i.kind === "plain" && i.run === "P" && i.req === 1 && entry === "e1"
-          ? ENTRY_SENT.e1
-          : undefined,
+  // Red: judge request 1 only, or give request 2 a swap of request 1's resources (review S2's case).
+  test("request 2's FIRST reader reading request 1's LAST reader's value reads diverged, for the key it covers only", async () => {
+    const first = (mode: string) => (mode === "C-method" ? "e0" : "e1");
+    const lastOfRequest1 = ECHO_REQUEST_RESOURCES[0]?.e2 ?? "";
+    for (const [factKey, kind, run] of KEYS_OF_RUN) {
+      const { runs, refused } = await probe({
+        carry: (i, entry) =>
+          i.kind === kind && i.run === run && i.req === 1 && entry === first(i.mode)
+            ? lastOfRequest1
+            : undefined,
+      });
+      expect(verdicts(judgeEchoModeFacts(runs, refused))).toEqual({
+        ...MATCH,
+        [factKey]: "diverged",
+      });
+    }
+  });
+
+  // Red: judge only the first two requests of a P daemon.
+  test("a carry only in a P daemon's THIRD request (sent without the stop) reads diverged for the stop keys only", async () => {
+    for (const [factKey, kind] of [
+      ["echo-drop:stop", "plain"],
+      ["echo-drop:sidecar+stop", "sidecar"],
+    ] as const) {
+      const { runs, refused } = await probe({
+        carry: (i, entry) =>
+          i.kind === kind && i.run === "P" && i.req === 2 && entry === "e2" ? "MUT-Q" : undefined,
+      });
+      expect(verdicts(judgeEchoModeFacts(runs, refused))).toEqual({
+        ...MATCH,
+        [factKey]: "diverged",
+      });
+    }
+  });
+
+  // Red: skip the clean-default check on request 2 (review S3).
+  test("request 2 is judged at FULL strength: a dirty first reader or a dead control there is a dead probe", async () => {
+    const dirty = await probe({
+      channels: (i, _e, _n, _c, base) =>
+        i.kind === "sidecar" && i.run === "N" && i.req === 1 ? { ...base, global: "5" } : base,
     });
-    expect(verdicts(judgeEchoModeFacts(runs, refused))).toEqual({
+    const f = judgeEchoModeFacts(dirty.runs, dirty.refused);
+    expect(verdicts(f)).toEqual({ ...MATCH, "echo-drop:sidecar": "unmeasurable" });
+    expect(f.find((x) => x.fact === "echo-drop:sidecar")?.detail).toContain(
+      "is not the clean default",
+    );
+    const dead = await probe({
+      channels: (i, _e, _n, isCtrl, base) =>
+        i.kind === "sidecar" && i.run === "N" && i.req === 1 && isCtrl
+          ? { ...base, appSI: "0" }
+          : base,
+    });
+    const g = judgeEchoModeFacts(dead.runs, dead.refused);
+    expect(verdicts(g)).toEqual({ ...MATCH, "echo-drop:sidecar": "unmeasurable" });
+    expect(g.find((x) => x.fact === "echo-drop:sidecar")?.detail).toContain(
+      "the control reads the default 0 for appSI",
+    );
+  });
+
+  // Red: drop the order check in judgeRuns (review M1).
+  test("runs whose requests are out of order, repeated or short are unmeasurable, never judged", async () => {
+    const { runs, refused } = await probe();
+    const only = (
+      pick: (r: (typeof runs)[number]) => boolean,
+      change: (r: (typeof runs)[number]) => (typeof runs)[number],
+    ) => runs.map((r) => (pick(r) ? change(r) : r));
+    const swapped = only(
+      (r) => r.kind === "sidecar" && r.run === "N" && r.mode === "T-flag" && !r.replay,
+      (r) => ({ ...r, requests: [...r.requests].reverse() }),
+    );
+    const f = judgeEchoModeFacts(swapped, refused);
+    expect(verdicts(f)).toEqual({ ...MATCH, "echo-drop:sidecar": "unmeasurable" });
+    expect(f.find((x) => x.fact === "echo-drop:sidecar")?.detail).toContain("not the planned");
+    const short = only(
+      (r) => r.kind === "plain" && r.run === "P" && r.mode === "C-method" && r.replay,
+      (r) => ({ ...r, requests: r.requests.slice(0, 2) }),
+    );
+    expect(verdicts(judgeEchoModeFacts(short, refused))).toEqual({
       ...MATCH,
-      "echo-drop:stop": "diverged",
+      "echo-drop:stop": "unmeasurable",
     });
+    // the third request mislabelled as carrying the stop is not the planned shape either
+    const mislabelled = only(
+      (r) => r.kind === "sidecar" && r.run === "P" && r.mode === "T-plain" && !r.replay,
+      (r) => ({ ...r, requests: r.requests.map((q) => ({ ...q, stop: true })) }),
+    );
+    expect(verdicts(judgeEchoModeFacts(mislabelled, refused))).toEqual({
+      ...MATCH,
+      "echo-drop:sidecar+stop": "unmeasurable",
+    });
+    const repeated = only(
+      (r) => r.kind === "plain" && r.run === "N" && r.mode === "T-flag" && !r.replay,
+      (r) => ({ ...r, requests: r.requests.map((q) => ({ ...q, index: 0 })) }),
+    );
+    expect(verdicts(judgeEchoModeFacts(repeated, refused))).toEqual(ALL("unmeasurable"));
   });
 
   test("a carry in the plain N control breaks the control: every key unmeasurable, none measured", async () => {
@@ -590,7 +769,7 @@ describe("PR-680: the judge", () => {
   // Red: judge an es by any row that carries a sidecar value, or by the readers.
   test("an es that reads another es's nonce is unmeasurable for the sidecar keys; the plain key stands", async () => {
     const { runs, refused } = await probe({
-      es: (i, entry, _n, prev) => (i.kind === "sidecar" && entry === "s2" ? prev : undefined),
+      es: (i, entry, _n, prev) => (i.kind === "sidecar" && entry === "s3" ? prev : undefined),
     });
     const f = judgeEchoModeFacts(runs, refused);
     expect(verdicts(f)).toEqual({
@@ -598,7 +777,21 @@ describe("PR-680: the judge", () => {
       "echo-drop:sidecar": "unmeasurable",
       "echo-drop:sidecar+stop": "unmeasurable",
     });
-    expect(f.find((x) => x.fact === "echo-drop:sidecar")?.detail).toContain("es s2");
+    expect(f.find((x) => x.fact === "echo-drop:sidecar")?.detail).toContain("es s3");
+  });
+
+  // The "between" proof is request N's s3 then request N+1's s1 on the same daemon: a stale value from the earlier
+  // request's last es must not pass for the next request's first es.
+  test("a request's first es reading the previous request's last es value (a stale sidecar value) is unmeasurable", async () => {
+    const { runs, refused } = await probe({
+      es: (i, entry, _n, prev) =>
+        i.kind === "sidecar" && i.req === 1 && entry === "s1" ? prev : undefined,
+    });
+    expect(verdicts(judgeEchoModeFacts(runs, refused))).toEqual({
+      ...MATCH,
+      "echo-drop:sidecar": "unmeasurable",
+      "echo-drop:sidecar+stop": "unmeasurable",
+    });
   });
 
   test("an es that reads NONE or REFUSED (the sidecar not live) is unmeasurable", async () => {
@@ -610,8 +803,8 @@ describe("PR-680: the judge", () => {
     }
   });
 
-  test("one of the three es rows missing is unmeasurable (wrong rows), for the sidecar keys only", async () => {
-    for (const gone of ["s1", "s2", "s3"]) {
+  test("one of the two es rows missing is unmeasurable (wrong rows), for the sidecar keys only", async () => {
+    for (const gone of ["s1", "s3"]) {
       const { runs, refused } = await probe({
         es: (i, entry) => (i.kind === "sidecar" && entry === gone ? "drop" : undefined),
       });
@@ -642,6 +835,44 @@ describe("PR-680: the judge", () => {
     expect(verdicts(f)).toEqual(ALL("unmeasurable"));
     expect(f.some((x) => x.measured)).toBe(false);
     expect(f[0]?.detail).toContain("answered the es .NET call");
+  });
+
+  // Red: judge only the replay-off es-alone answer (the plain es-alone daemon runs with replay off AND on).
+  test("the plain es-alone request must read REFUSED with login replay off AND on", async () => {
+    for (const bad of [false, true]) {
+      const { runs, refused } = await probe({
+        refused: (nonce, replay) =>
+          replay === bad
+            ? {
+                rows: [
+                  {
+                    entry: "r0",
+                    name: `${ECHO_ES_CU}.Proof`,
+                    status: "fail",
+                    notRun: false,
+                    message: `MEASURED sidecar=${echoSidecarValue(nonce)}`,
+                  },
+                ],
+                hashes: {},
+              }
+            : {
+                rows: [
+                  {
+                    entry: "r0",
+                    name: `${ECHO_ES_CU}.Proof`,
+                    status: "fail",
+                    notRun: false,
+                    message: `MEASURED sidecar=${ECHO_REFUSED}`,
+                  },
+                ],
+                hashes: {},
+              },
+      });
+      const f = judgeEchoModeFacts(runs, refused);
+      expect(verdicts(f)).toEqual(ALL("unmeasurable"));
+      expect(f[0]?.detail).toContain(bad ? "replay on" : "replay off");
+      expect(f.some((x) => x.measured)).toBe(false);
+    }
   });
 
   test("the es-alone request: REFUSED passes; no answer, no run, other rows or other text do not", () => {
@@ -699,12 +930,23 @@ describe("PR-680: the judge", () => {
 
   test("the output file's strict parse refuses what it cannot read", () => {
     const sha = "a".repeat(64);
-    const ok = {
-      binarySha256: sha,
-      sidecarSha256: sha,
-      facts: [{ fact: "echo-drop:stop", verdict: "matches", detail: "d", measured: true }],
-    };
+    const one = (fact: string) => ({ fact, verdict: "matches", detail: "d", measured: true });
+    const three = ECHO_MODE_FACTS.map(one);
+    const ok = { binarySha256: sha, sidecarSha256: sha, facts: three };
     expect(parseEchoModeFile(JSON.stringify(ok)).facts[0]?.measured).toBe(true);
+    // Review M2: exactly the three facts, once each
+    expect(() => parseEchoModeFile(JSON.stringify({ ...ok, facts: [] }))).toThrow(
+      /exactly the three/,
+    );
+    expect(() => parseEchoModeFile(JSON.stringify({ ...ok, facts: three.slice(1) }))).toThrow(
+      /exactly the three/,
+    );
+    expect(() => parseEchoModeFile(JSON.stringify({ ...ok, facts: [...three, three[0]] }))).toThrow(
+      /exactly the three/,
+    );
+    expect(() =>
+      parseEchoModeFile(JSON.stringify({ ...ok, facts: [three[0], three[0], three[2]] })),
+    ).toThrow(/exactly the three/);
     expect(() => parseEchoModeFile(JSON.stringify({ ...ok, binarySha256: "x" }))).toThrow();
     expect(() => parseEchoModeFile(JSON.stringify({ ...ok, sidecarSha256: undefined }))).toThrow();
     expect(() => parseEchoModeFile(JSON.stringify({ ...ok, facts: "no" }))).toThrow();
@@ -872,7 +1114,8 @@ describe("PR-680: the consumer lifts only the EXACT set's key", () => {
         expect(kept(r)).toBe(true);
         const s = r.b.entriesStats();
         expect(s.echoDropsSidecar + s.echoDropsSidecarStop).toBe(0);
-        expect(s.echoKeptSidecar + s.echoKeptStop).toBeGreaterThanOrEqual(1);
+        expect(s.echoKeptSidecar).toBeGreaterThanOrEqual(1);
+        expect(s.echoKeptStop).toBe(0);
       }
     }
   });
@@ -888,7 +1131,8 @@ describe("PR-680: the consumer lifts only the EXACT set's key", () => {
     const redA = rowsWith((m, cu) =>
       cu === CU && (m === "NONE" || m === "STATIC") ? [fail("A"), pass("B")] : undefined,
     );
-    const r = await rig({ stop: true, rows: redA, facts: {} });
+    // review S4: in a stop session a request WITHOUT the stop drops only with its own set's key AND the set plus stop's
+    const r = await rig({ stop: true, rows: redA, facts: { "echo-drop:stop": "matches" } });
     await baseline(r);
     await prefetch(r, ["M0001"], [B, C2]);
     const bodies = mutantBodies(r);
@@ -904,6 +1148,67 @@ describe("PR-680: the consumer lifts only the EXACT set's key", () => {
     const green = await ran({ stop: true, facts: {} });
     expect(mutantBodies(green).every((b) => b.stopAfterFirstFailure === true)).toBe(true);
     expect(kept(green)).toBe(true);
+  });
+
+  // Red: drop the `!stop && cfg.stopGroups` companion check in echoSetLifted (review S4).
+  test("in a stop session a request sent WITHOUT the stop drops only when its own set's key AND its set plus stop's both match", async () => {
+    const redA = rowsWith((m, cu) =>
+      cu === CU && (m === "NONE" || m === "STATIC") ? [fail("A"), pass("B")] : undefined,
+    );
+    const noStopBodies = async (o: Parameters<typeof rig>[0]) => {
+      const r = await rig({ stop: true, rows: redA, ...o });
+      await baseline(r);
+      await prefetch(r, ["M0001"], [B, C2]);
+      const bodies = mutantBodies(r);
+      expect(bodies.length).toBeGreaterThanOrEqual(1);
+      expect(bodies.every((b) => b.stopAfterFirstFailure === undefined)).toBe(true);
+      return {
+        r,
+        dropped: bodies.every((b) => echoIds(b).length === 0),
+        kept: bodies.every((b) => echoIds(b).length >= 1),
+      };
+    };
+    // {} (no sidecar): PR-679's rule AND echo-drop:stop
+    const none = await noStopBodies({ facts: {} });
+    expect(none.kept).toBe(true);
+    expect(none.r.b.entriesStats().echoKeptStop).toBeGreaterThanOrEqual(1);
+    expect((await noStopBodies({ facts: { "echo-drop:stop": "matches" } })).dropped).toBe(true);
+    expect((await noStopBodies({ facts: { "echo-drop:stop": "diverged" } })).kept).toBe(true);
+    // {sidecar}: echo-drop:sidecar AND echo-drop:sidecar+stop
+    const side = { sidecar: true, sidecarSha: SIDECAR_SHA };
+    const both = { "echo-drop:sidecar": "matches", "echo-drop:sidecar+stop": "matches" };
+    const yes = await noStopBodies({ ...side, facts: both });
+    expect(yes.dropped).toBe(true);
+    expect(yes.r.b.entriesStats().echoDropsSidecar).toBeGreaterThanOrEqual(1);
+    // each key alone is not enough, and a stop-only key (the empty set's) is not either
+    for (const facts of [
+      { "echo-drop:sidecar": "matches" },
+      { "echo-drop:sidecar+stop": "matches" },
+      { "echo-drop:stop": "matches" },
+    ])
+      expect((await noStopBodies({ ...side, facts })).kept).toBe(true);
+    // and in a session WITHOUT stop groups the own key is enough, as before
+    const r = await ran({
+      sidecar: true,
+      sidecarSha: SIDECAR_SHA,
+      facts: { "echo-drop:sidecar": "matches" },
+    });
+    expect(dropped(r)).toBe(true);
+  });
+
+  // Red: count every not-lifted keep under the request's stop (review M3).
+  test("an echo kept because the session's sidecar sha is not the record's counts under the SIDECAR reason, whatever the stop", async () => {
+    const all = {
+      "echo-drop:sidecar": "matches",
+      "echo-drop:sidecar+stop": "matches",
+      "echo-drop:stop": "matches",
+    };
+    const other = createHash("sha256").update("another sidecar").digest("hex");
+    for (const stop of [false, true]) {
+      const r = await ran({ stop, sidecar: true, sidecarSha: other, facts: all });
+      const s = r.b.entriesStats();
+      expect([stop, s.echoKeptSidecar >= 1, s.echoKeptStop]).toEqual([stop, true, 0]);
+    }
   });
 
   // Red: drop the `daemon.keptRefusal` branch.

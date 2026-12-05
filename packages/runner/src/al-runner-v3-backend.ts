@@ -4565,15 +4565,52 @@ export class AlRunnerV3Backend implements ExecutionBackend {
    * file the keys were measured under (the record's `echoDropSidecarSha`).
    */
   private echoSetLifted(stop: boolean): boolean {
+    if (!this.echoOwnSetLifted(stop)) return false;
+    // PR-680 (review S4): in a session with stop groups on, a request sent WITHOUT the stop (a baseline-red hold, an
+    // alone call) follows requests that carried it on the same daemon. Leg EM measured that third request only after a
+    // stop one, so its own set's key is not enough: the key of its set plus `stop` must read `matches` too.
+    if (!stop && this.cfg.stopGroups === true) return this.echoOwnSetLifted(true);
+    return true;
+  }
+
+  /**
+   * PR-680 (review S1): is this session a SIDECAR session, the `sidecar` member of its sets? Today: exactly when it passes
+   * `--dotnet-sidecar` (`sidecarPath` set).
+   * TODO(PR-685): a `dotnet-sidecar/` folder beside the binary also makes a session a sidecar session
+   * (`sidecarBesideBinary` in backend.ts, PR-685, not merged here). After PR-685 merges, this must answer "`sidecarPath`
+   * set OR a folder beside", and `sessionSidecarSha` must hash the file al-runner would load in that case. Every
+   * sidecar-membership test below goes through this method so the change is made in one place.
+   */
+  private echoSidecarSession(): boolean {
+    return this.sidecarPath !== undefined;
+  }
+
+  /** PR-680: does the session's sidecar (if it has one) have the sha256 leg EM measured the keys under? */
+  private echoSidecarShaMatches(): boolean {
+    if (!this.echoSidecarSession()) return true;
+    const recordSha = this.seams.echoDropSidecarSha ?? this.echoDropRecordSidecarSha;
+    return this.sidecarShaKnown !== undefined && this.sidecarShaKnown === recordSha;
+  }
+
+  /** PR-680: the request's own set's key (PR-679's rule for the empty set), and the sidecar sha. */
+  private echoOwnSetLifted(stop: boolean): boolean {
     // The set of a request: `sidecar` exactly when the session's daemons run a sidecar, `stop` when it carries the stop.
-    const hasSidecar = this.sidecarPath !== undefined;
-    if (hasSidecar) {
-      const recordSha = this.seams.echoDropSidecarSha ?? this.echoDropRecordSidecarSha;
-      if (this.sidecarShaKnown === undefined || this.sidecarShaKnown !== recordSha) return false;
-    }
+    const hasSidecar = this.echoSidecarSession();
+    if (!this.echoSidecarShaMatches()) return false;
     const key = echoModeKeyFor({ sidecar: hasSidecar, stop });
     if (key === undefined) return true;
     return (this.seams.echoDropFacts ?? this.echoDropRecordFacts)?.[key] === "matches";
+  }
+
+  /**
+   * PR-680 (review M3): which reason an echo kept on a not-lifted set is counted under. A sidecar whose sha256 is not the
+   * record's is the SIDECAR's reason, whatever the request's stop; a sidecar request with no stop and no key is too.
+   * Everything else is the stop groups' (the stop's own key, or the companion key a no-stop request needs).
+   */
+  private echoKeptReason(stop: boolean): "sidecar" | "stop" {
+    if (!this.echoSidecarSession()) return "stop";
+    if (!this.echoSidecarShaMatches()) return "sidecar";
+    return !stop && !this.echoOwnSetLifted(false) ? "sidecar" : "stop";
   }
 
   /**
@@ -4589,11 +4626,11 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   private echoDropLine(): string {
     const why = this.sessionEchoWhy();
     if (why !== undefined) return `echo drop off (${why}) (PR-679)`;
-    const hasSidecar = this.sidecarPath !== undefined;
+    const hasSidecar = this.echoSidecarSession();
     // A request is on the sidecar set exactly when the session has a sidecar; it is on the stop set when it carries the stop.
     const sets: string[] = [];
     if (!hasSidecar) {
-      sets.push("plain");
+      if (this.echoSetLifted(false)) sets.push("plain");
       if (this.echoSetLifted(true)) sets.push("stop");
     } else {
       if (this.echoSetLifted(false)) sets.push("sidecar");
@@ -10141,11 +10178,11 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     if (echoMayDrop) {
       await this.sessionSidecarSha();
       if (!this.echoSetLifted(stop)) {
-        if (stop) lane.stats.echoKeptStop += 1;
+        if (this.echoKeptReason(stop) === "stop") lane.stats.echoKeptStop += 1;
         else lane.stats.echoKeptSidecar += 1;
       } else if (daemon.keptRefusal !== undefined) lane.stats.echoKeptKeptRefusal += 1;
       else {
-        const sidecar = this.sidecarPath !== undefined;
+        const sidecar = this.echoSidecarSession();
         const counter =
           sidecar && stop
             ? "echoDropsSidecarStop"
