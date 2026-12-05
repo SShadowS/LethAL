@@ -25,6 +25,7 @@ import {
   EVENTS_BINDING,
   FAMILIES,
   FIELDREF_CONVERT,
+  FLOWFIELDS,
   FOLLOWUPS_1130,
   FORMAT_EVALUATE,
   FORMAT_REGION,
@@ -2150,6 +2151,7 @@ describe("PR-417: BC answers measured on Linux BC", () => {
         DATES_FORMULAS,
         FORMAT_EVALUATE,
         FORMAT_REGION,
+        FLOWFIELDS,
         HASH_GUID_RECORDID,
         IO_STREAMS,
         IO_STREAMS_2,
@@ -6564,6 +6566,7 @@ describe("PR-531: pathCells", () => {
       "module-env": [2, "495b82d88ce2"],
       // PR-660: the ten page cells (Px)
       "assumptions-9625": [10, "eacffc80bcf5"],
+      flowfields: [0, "4f53cda18c2b"],
       "io-streams": [0, "4f53cda18c2b"],
       "errors-temp-2": [10, "b76989c775ce"],
       "io-streams-2": [0, "4f53cda18c2b"],
