@@ -178,3 +178,59 @@ differ.
        Red: pass a clean reading to `emitSuspendLog`.
      - Blind with a clean log gives `run-freeze-watch-blind` and `run-timings-void`, never `run-froze`.
      - DISAGREE by time: a freeze 30 s away from the logged suspend still says DISAGREE. Red: compare counts.
+
+## Amendment 2 (2026-12-05, about 01:00Z): the DO-scale check; written before it runs
+The build is 77b37afaa (branch `lethal/pr-658`).
+- **Gates so far:**
+  - The full v3 gate passed 27 of 27 legs (2026-12-05, 00:04-00:14Z, CPU up to 102 C).
+  - `itest:bcdev` on bc1 passed (00:43Z).
+  - In both, every run's freeze watch saw 0 freezes on a clean suspend log.
+  - Those runs are fixture size. This check covers what they cannot (Amendment 1 point 6): a watch inside a run over
+    the whole DO project, with its heap, the parser, sqlite, 12 al-runner daemons, and hours of exposure.
+
+- **Scope: one full DO run** on the al-runner-v3 backend at 77b37afaa, in a window the orchestrator books.
+  - It uses the command of PR-644's `arm.sh` (`/coord/handoff/PR-644/`): the same project, tests, config, store
+    layout and `--ci-session-kind client`.
+  - The three `--only` lines and `--profile slim` are dropped, so every mutant of DO runs.
+  - Lanes and `--peak` follow the current full-DO practice (3 lanes, `--peak 18`), or what the orchestrator sets for
+    the window under server1's heat rule.
+  - The run is capped by an outer `timeout`, never `--time-budget`. A run its cap stops still writes its report, and
+    the freeze reading is taken on every path that builds a report.
+  - The PR-644 thermal logger (`thermal.sh`) runs beside it and writes `/coord/handoff/PR-658/do-thermal.tsv`.
+  - If the window cannot hold a full run, the orchestrator may choose **one PR-644 arm instead**: the same three
+    files, about 35 min, which parses, instruments and compiles the whole DO project with 12 daemons. Its result must
+    then say "full-DO length and heap not measured".
+
+- **What is read:**
+  - From the run's `--progress-out` events and its report:
+    - the `run-froze` and `run-freeze-watch-blind` warnings;
+    - the `run-suspend-log` / `run-timings-void` message, which states the watch's freeze count, and so proves the
+      watch ran;
+    - the `run-froze` caveat.
+  - The suspend log's own verdict for the run's window.
+
+- **Verdicts:**
+  - **PASS:** the suspend log is clean for the whole run, the message says the watch saw 0 freezes, and there is no
+    `run-froze` and no `run-freeze-watch-blind`.
+  - **FAIL (a false freeze):** the suspend log is clean, but `run-froze` appears.
+    - The result reports, for each freeze time, the load1, cpu PSI and temperature at that moment (`box.tsv`-style
+      sampling and `do-thermal.tsv`).
+    - PR-658 is not submitted as built. The threshold is not changed after seeing the readings without a new
+      pre-commitment; the orchestrator decides what next.
+  - **FAIL (blind):** `run-freeze-watch-blind` on a run that ended normally. That is a bug in the watch: find the
+    cause before submitting.
+  - **VOID:** the suspend log shows a suspend in the window, or cannot vouch for it (CLAUDE.md's rule). Re-run in a
+    later window.
+    - If `run-froze` matches the logged suspends in time, report it as a true positive seen in the wild. It still does
+      not count as the false-positive check.
+  - **NOT MEASURED:** the message has no freeze-watch clause (the watch did not run, for example under
+    `LETHAL_FREEZE_WATCH=off`). Re-run.
+
+- **Reported, not ruled on:**
+  - the run's wall time and the lethal process's peak RSS (`/usr/bin/time -v`);
+  - the mutant counts;
+  - the hottest temperature and the fastest-core clock speed.
+  - Per-mutant verdicts are not part of this check. PR-658 changes no verdict path, and the gates already showed
+    unchanged figures.
+
+- **Submit:** only on PASS, or on a decision by the orchestrator after a FAIL. Until then the submit waits.
