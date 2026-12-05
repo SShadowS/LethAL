@@ -3072,6 +3072,33 @@ linuxOnly("R814: the two tracks", () => {
       expect(g2.echoDropConfigSha).toBeUndefined();
     });
 
+    // Red: drop `!ran ||` in echoModeSourceFields (a gate whose leg EM did not run would still name a config file).
+    test("with no sidecar built and both leg EM deps wired, no config path or sha256 is recorded", async () => {
+      await setupPinned();
+      const f = edgeOf(pinnedPass);
+      let calls = 0;
+      const deps = withEm(f.deps, {
+        buildSidecar: async () => {
+          throw new Error("dotnet publish: exit 1");
+        },
+        echoModeConfigSource: async () => ({
+          path: join(root, ECHO_MODE_CONFIG_FILE),
+          sha256: sha("config"),
+        }),
+        echoModeFacts: async () => {
+          calls++;
+        },
+      });
+      expect(await edgeOnce(deps)).toBe("pass");
+      expect(calls).toBe(0);
+      const g = await gatedOf(EDGE_DIR);
+      expect(g.echoDropConfigPath).toBeUndefined();
+      expect(g.echoDropConfigSha).toBeUndefined();
+      const [r] = await ledger();
+      expect(r.echoDropConfigPath).toBeUndefined();
+      expect(r.echoDropConfigSha).toBeUndefined();
+    });
+
     test("with no sidecar built, leg EM does not run", async () => {
       await setupPinned();
       const f = edgeOf(pinnedPass);

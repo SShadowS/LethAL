@@ -62,6 +62,29 @@ describe("PR-680: the leg EM child script", () => {
     expect(file.facts.every((f) => f.verdict === "unmeasurable" && !f.measured)).toBe(true);
   });
 
+  // Red: drop either probe clause alone from the no-folders condition (a half-configured probe type would start a probe).
+  test("folders with ONLY --probe-assembly, or ONLY --probe-type, are the no-folders branch", async () => {
+    for (const probe of [
+      ["--probe-assembly", "Probe.Assembly"],
+      ["--probe-type", "Probe.Ns.Type"],
+    ]) {
+      const { bin, out } = await fakeBuild();
+      const r = await runChild(["--bin", bin, "--out", out, "--assembly-dir", tmpdir(), ...probe]);
+      expect(r.code).toBe(0);
+      const file = JSON.parse(await readFile(out, "utf8")) as {
+        assemblyDirs: string[];
+        facts: { verdict: string; measured: boolean; detail: string }[];
+      };
+      expect(file.assemblyDirs).toEqual([]);
+      expect(file.facts).toHaveLength(2);
+      for (const f of file.facts) {
+        expect(f.verdict).toBe("unmeasurable");
+        expect(f.measured).toBe(false);
+        expect(f.detail).toContain("no assembly folders configured");
+      }
+    }
+  });
+
   // Red: a missing sidecar beside the binary must not be read as "nothing to measure".
   test("no sidecar beside the binary exits 1 and writes nothing", async () => {
     const root = await mkdtemp(join(tmpdir(), "pr680-facts-"));

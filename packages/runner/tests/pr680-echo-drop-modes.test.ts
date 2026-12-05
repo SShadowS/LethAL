@@ -70,6 +70,7 @@ import {
   runEchoModeProbe,
 } from "../src/al-runner-v3-echo-mode";
 import { encodeGroups, resourcesDigest } from "../src/al-runner-v3-entries";
+import { parseGated } from "../src/al-runner-v3-pin";
 import { ECHO_MODE_FACTS, echoModeKeyFor, parseGatedBuilds } from "../src/al-runner-v3-pins";
 import {
   A,
@@ -778,6 +779,33 @@ describe("PR-680: the record's config-file fields", () => {
       expect(() => parse({ echoDropConfigPath: bad })).toThrow("bad echoDropConfigPath");
     for (const bad of ["", "MISSING", "d".repeat(63), "D".repeat(64), 3, null])
       expect(() => parse({ echoDropConfigSha: bad })).toThrow("bad echoDropConfigSha");
+  });
+
+  // The .gated READER (parseGated) drops a malformed field, never throws. Red: remove `isAbsolute(...)` from
+  // echoDropAssemblyFields, or widen ECHO_CONFIG_SHA (so "none" or a short hex passes).
+  test("the .gated reader drops a relative path and a bad sha256, and keeps a good pair (hex, or 'missing')", () => {
+    const base = {
+      version: "v",
+      binarySha256: "a".repeat(64),
+      lethalCommit: "b".repeat(40),
+    };
+    const read = (extra: Record<string, unknown>) =>
+      parseGated(JSON.stringify({ ...base, ...extra }), "x");
+    const bad = read({ echoDropConfigPath: "relative/echo.json", echoDropConfigSha: "none" });
+    expect(bad.echoDropConfigPath).toBeUndefined();
+    expect(bad.echoDropConfigSha).toBeUndefined();
+    const short = read({ echoDropConfigSha: "d".repeat(63) });
+    expect(short.echoDropConfigSha).toBeUndefined();
+    const hex = read({ echoDropConfigPath: "/gate/echo.json", echoDropConfigSha: "d".repeat(64) });
+    expect([hex.echoDropConfigPath, hex.echoDropConfigSha]).toEqual([
+      "/gate/echo.json",
+      "d".repeat(64),
+    ]);
+    const missing = read({ echoDropConfigPath: "/gate/echo.json", echoDropConfigSha: "missing" });
+    expect([missing.echoDropConfigPath, missing.echoDropConfigSha]).toEqual([
+      "/gate/echo.json",
+      "missing",
+    ]);
   });
 });
 
