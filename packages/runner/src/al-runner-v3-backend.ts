@@ -4137,7 +4137,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     }
     this.cfg = { ...cfg, alRunnerPath: resolveV3Binary(cfg.alRunnerPath) };
     if (typeof cfg.dotnetSidecar === "string") this.sidecarPath = resolve(cfg.dotnetSidecar); // R886
-    this.sidecarBeside = sidecarBesideBinary(cfg.alRunnerPath, this.cfg.alRunnerPath); // PR-685
+    this.configuredAlRunnerPath = cfg.alRunnerPath; // PR-685
+    this.sidecarBesideSeen = sidecarBesideBinary(cfg.alRunnerPath, this.cfg.alRunnerPath);
     this.speculateOn = cfg.speculateBaseline ?? readSpeculateBaseline();
     this.sequentialSamplesEnv = readSequentialSamples();
     this.packEntries = cfg.packEntries ?? readPackEntries(); // refuses a bad value here, at startup
@@ -4626,9 +4627,20 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   /**
    * PR-685: al-runner loads a `dotnet-sidecar/` folder beside its own binary whatever the config says (R1017, which is
    * why the gate runs a plain copy), so a session whose binary has one runs sidecar daemons even when `sidecarPath` is
-   * unset (`dotnetSidecar: false`, a refused pin). Set once at construction, from the resolved binary.
+   * unset (`dotnetSidecar: false`, a refused pin). Read at construction and again on every read until it is seen
+   * (review: R1016 can copy a sidecar into a build folder later, and a restarted daemon would load it); once true, latched.
    */
-  private readonly sidecarBeside: boolean;
+  private sidecarBesideSeen: boolean;
+  private get sidecarBeside(): boolean {
+    if (!this.sidecarBesideSeen)
+      this.sidecarBesideSeen = sidecarBesideBinary(
+        this.configuredAlRunnerPath,
+        this.cfg.alRunnerPath,
+      );
+    return this.sidecarBesideSeen;
+  }
+  /** PR-685: `alRunnerV3.path` as configured, before R950's resolve (read with the resolved path). */
+  private readonly configuredAlRunnerPath: string;
   /** R941/R943: the probing paths, absolute, as the .NET helper's assembly folders (empty when none). */
   private dotnetAssemblyDirs(): string[] {
     return (this.cfg.assemblyProbingPaths ?? []).map((d) => resolve(d));

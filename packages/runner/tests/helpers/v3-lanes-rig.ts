@@ -1,7 +1,7 @@
 // R766 (b): a rig for the lane tests of AlRunnerV3Backend: the fakes of al-runner-v3-entries.test.ts
 // (a scripted `serve` daemon that records each request with the tree and cwd it was started in, a
 // fake one-shot v3, a fake alc), cut down to what the lane tests read. No coverage, no windows.
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { initParser } from "@lethal/engine";
@@ -406,6 +406,10 @@ export async function lanesRig(
     dotnetSidecar?: boolean;
     /** PR-685: the binary sits in a folder with a `dotnet-sidecar/` beside it (al-runner loads it whatever the config says). */
     sidecarBeside?: boolean;
+    /** PR-685 (review): the configured binary is a symlink in a sidecar-free folder, to the binary beside the sidecar. */
+    sidecarBesideViaLink?: boolean;
+    /** PR-685 (review): the binary sits in `<root>/bin` with NO dotnet-sidecar/ (a test may add one later). */
+    binaryInFolder?: boolean;
   } = {},
 ): Promise<LanesRig> {
   const first = o.methods === undefined ? SUITE : o.methods.map(ref);
@@ -458,9 +462,18 @@ export async function lanesRig(
   if (o.dotnetSidecar === true) await writeFile(sidecarDll, "not a real dll");
   // PR-685: a real folder holding the (never run) binary and a dotnet-sidecar/ beside it
   const binDir = join(root, "bin");
-  if (o.sidecarBeside === true) {
+  if (o.sidecarBeside === true || o.sidecarBesideViaLink === true) {
     await mkdir(join(binDir, "dotnet-sidecar"), { recursive: true });
     await writeFile(join(binDir, "al-runner"), "not a real binary");
+  }
+  if (o.binaryInFolder === true) {
+    await mkdir(binDir, { recursive: true });
+    await writeFile(join(binDir, "al-runner"), "not a real binary");
+  }
+  const linkDir = join(root, "link");
+  if (o.sidecarBesideViaLink === true) {
+    await mkdir(linkDir, { recursive: true });
+    await symlink(join(binDir, "al-runner"), join(linkDir, "al-runner"));
   }
   const rows = o.rows ?? allPass;
   const serve = fakeServe({ rows, ...o.serve });
@@ -468,7 +481,12 @@ export async function lanesRig(
   const scratch = join(root, "scratch");
   const b = new AlRunnerV3Backend(
     {
-      alRunnerPath: o.sidecarBeside === true ? join(binDir, "al-runner") : "/fake/al-runner",
+      alRunnerPath:
+        o.sidecarBesideViaLink === true
+          ? join(linkDir, "al-runner")
+          : o.sidecarBeside === true || o.binaryInFolder === true
+            ? join(binDir, "al-runner")
+            : "/fake/al-runner",
       environmentChoice: { value: "saas", source: "config" },
       instrumentedDir: scratch,
       testDir,

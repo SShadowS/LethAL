@@ -67,6 +67,8 @@ async function rig(o: {
   stopGroups?: boolean;
   sidecar?: boolean;
   sidecarBeside?: boolean;
+  sidecarBesideViaLink?: boolean;
+  binaryInFolder?: boolean;
 }): Promise<LanesRig> {
   return lanesRig({
     lanes: 0,
@@ -77,6 +79,8 @@ async function rig(o: {
     ...(o.stopGroups === true ? { stopGroups: true } : {}),
     ...(o.sidecar === true ? { dotnetSidecar: true } : {}),
     ...(o.sidecarBeside === true ? { sidecarBeside: true } : {}),
+    ...(o.sidecarBesideViaLink === true ? { sidecarBesideViaLink: true } : {}),
+    ...(o.binaryInFolder === true ? { binaryInFolder: true } : {}),
     rows: o.rows ?? rowsWith(),
     serve: { ...(o.hash !== undefined ? { hash: o.hash } : {}) },
   });
@@ -344,6 +348,36 @@ describe("PR-679: the paths no fact measured keep their echoes", () => {
     for (const b of bodies) expect(echoIds(b).length).toBeGreaterThanOrEqual(1);
     expect(r.b.entriesStats().echoKeptSidecar).toBeGreaterThanOrEqual(1);
     expect(r.b.entriesStats().echoesSent).toBeGreaterThanOrEqual(1);
+  });
+
+  // PR-685 (review): the configured binary is a symlink in a sidecar-free folder; the resolved binary's folder has the
+  // sidecar. The backend must read the RESOLVED folder (al-runner is spawned from the resolved path).
+  test("6: PR-685: a configured symlink whose target sits beside a dotnet-sidecar/: the echoes are kept", async () => {
+    const r = await rig({ sidecarBesideViaLink: true, hash: GOOD });
+    await baseline(r);
+    await prefetch(r, ["M0001", "M0002"]);
+    const bodies = mutantBodies(r);
+    expect(bodies.length).toBeGreaterThanOrEqual(1);
+    for (const b of bodies) expect(echoIds(b).length).toBeGreaterThanOrEqual(1);
+    expect(r.b.entriesStats().echoKeptSidecar).toBeGreaterThanOrEqual(1);
+  });
+
+  // PR-685 (review): a dotnet-sidecar/ that appears AFTER construction (R1016 can copy one in) is seen by the next
+  // request, and latched.
+  test("6: PR-685: a dotnet-sidecar/ that appears after construction keeps the next request's echoes", async () => {
+    const { mkdir } = await import("node:fs/promises");
+    const { join } = await import("node:path");
+    const r = await rig({ binaryInFolder: true, hash: GOOD });
+    await baseline(r);
+    await prefetch(r, ["M0001"]);
+    const before = mutantBodies(r).length;
+    expect(before).toBeGreaterThanOrEqual(1);
+    for (const b of mutantBodies(r)) expect(echoIds(b)).toEqual([]);
+    await mkdir(join(r.root, "bin", "dotnet-sidecar"), { recursive: true });
+    await prefetch(r, ["M0002"]);
+    const after = mutantBodies(r).slice(before);
+    expect(after.length).toBeGreaterThanOrEqual(1);
+    for (const b of after) expect(echoIds(b).length).toBeGreaterThanOrEqual(1);
   });
 
   // PR-685, the other direction: no dotnet-sidecar/ beside the binary still drops (the guard is the folder).
