@@ -240,6 +240,7 @@ describe("Caveat union", () => {
       "test-symbols-unverified": true,
       "project-symlink-skipped": true,
       "run-timings-void": true,
+      "run-froze": true,
       "baseline-test-stopped": true,
       "al-runner-v3-serve-default-fallback": true,
       "al-runner-v3-serve-default-fallback-warmup": true,
@@ -259,7 +260,7 @@ describe("Caveat union", () => {
       "client-mode-risks": true,
       "client-suite-restore-failed": true,
     };
-    expect(Object.keys(all).length).toBe(49); // PR-537: + shaped-recheck-kills; PR-538: + alone-recheck-verdicts; PR-584: + run-timings-void; PR-595: + resume-baseline-drift; PR-596: + recheck-budget-exhausted
+    expect(Object.keys(all).length).toBe(50); // PR-537: + shaped-recheck-kills; PR-538: + alone-recheck-verdicts; PR-584: + run-timings-void; PR-595: + resume-baseline-drift; PR-596: + recheck-budget-exhausted; PR-658: + run-froze
   });
 });
 
@@ -374,6 +375,13 @@ describe("buildReport: hangCapable travels the site property path (R196)", () =>
     expect(
       buildReport(STATICS, seq([warn("run-suspend-log"), ...base])).validity.caveats,
     ).not.toContain("run-timings-void");
+    // PR-658: only `run-froze` raises its caveat; a blind watch never does (it is not a freeze).
+    expect(buildReport(STATICS, seq([warn("run-froze"), ...base])).validity.caveats).toContain(
+      "run-froze",
+    );
+    expect(
+      buildReport(STATICS, seq([warn("run-freeze-watch-blind"), ...base])).validity.caveats,
+    ).not.toContain("run-froze");
     // PR-596: only the recheck's own budget warning raises its caveat; the recheck's failure warning does not.
     expect(
       buildReport(STATICS, seq([warn("recheck-budget-exhausted"), ...base])).validity.caveats,

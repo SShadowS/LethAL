@@ -1,4 +1,8 @@
 import { readFileSync } from "node:fs";
+import { FREEZE_LATE_MS, type FreezeReading } from "./freeze-watch";
+
+/** PR-658: a freeze within this many ms of a logged suspend's span counts as the watch seeing it (whole-second log). */
+export const FREEZE_MATCH_MS = 2_000;
 
 /**
  * PR-584 (owner rule 2026-12-01, CLAUDE.md): server1 suspends as normal use, and every suspend is logged by the host's
@@ -288,26 +292,65 @@ export const TIMINGS_VOID_CODE = "run-timings-void";
  *   owner's rule voids any timed run that MAY have spanned a suspend (review S1).
  * - Only a clean log with no clock suspend gives `run-suspend-log`.
  * - A disagreement between the log and the clock is said in the message.
+ * PR-658 (R1336): `freeze` is the freeze watch's reading (absent where no watch ran). A freeze, or a watch that cannot
+ * vouch, voids the timings like a clock suspend. A logged suspend counts as SEEN by the watch only when one of its
+ * freezes began within FREEZE_MATCH_MS of it (the log records whole seconds): DISAGREE is decided by time, not counts.
  */
 export function suspendLogWarning(
   verdict: SleepVerdict | undefined | Error,
   clockSuspends: number,
+  freeze?: Pick<FreezeReading, "freezes" | "blind" | "times">,
+  // The freeze watch's reading. `blind` carries the reason, where the spec's Amendment 1 sketched a boolean.
 ): { code: string; message: string } | undefined {
   if (verdict === undefined) return undefined;
-  const clock = `LethAL's own clock saw ${clockSuspends} suspend(s) (PR-252)`;
+  const watch =
+    freeze === undefined
+      ? ""
+      : freeze.blind !== undefined
+        ? `; the freeze watch cannot vouch (${freeze.blind}) (PR-658)`
+        : `; LethAL's freeze watch saw ${freeze.freezes} freeze(s) of ${FREEZE_LATE_MS} ms or more (PR-658)`;
+  const clock = `LethAL's own clock saw ${clockSuspends} suspend(s) (PR-252)${watch}`;
   if (verdict instanceof Error)
     return {
       code: TIMINGS_VOID_CODE,
       message: `[lethal] suspend log: UNREADABLE (${verdict.message}), so it cannot vouch for this run's timings; ${clock}`,
     };
+  // Per logged suspend (review 2): one the watch saw must not hide another it did not. Past FREEZE_TIMES_KEPT the watch
+  // kept no times, so a suspend after the last kept time cannot be judged and is not called a disagreement (review 1).
+  const kept = freeze?.times ?? [];
+  const lastKept = kept[kept.length - 1];
+  const timesDropped = freeze !== undefined && freeze.freezes > kept.length;
+  const unseen =
+    verdict.verdict !== "suspended" || freeze?.blind !== undefined
+      ? verdict.verdict === "suspended"
+        ? verdict.overlaps
+        : []
+      : verdict.overlaps.filter((o) => {
+          const from = Date.parse(o.suspended) - FREEZE_MATCH_MS;
+          const to = Date.parse(o.resumed) + FREEZE_MATCH_MS;
+          if (kept.some((t) => t >= from && t <= to)) return false;
+          return !(timesDropped && lastKept !== undefined && to >= lastKept);
+        });
+  const byWatch =
+    freeze === undefined
+      ? ""
+      : freeze.blind !== undefined
+        ? " (the freeze watch cannot vouch)"
+        : ` (nor did the freeze watch): ${unseen.map((o) => o.suspended).join(", ")}`;
   const disagree =
-    verdict.verdict === "suspended" && clockSuspends === 0
-      ? "; they DISAGREE: the log shows a suspend the clock did not see"
+    verdict.verdict === "suspended" && clockSuspends === 0 && unseen.length > 0
+      ? `; they DISAGREE: the log shows a suspend the clock did not see${byWatch}`
       : verdict.verdict === "clean" && clockSuspends > 0
         ? "; they DISAGREE: the clock saw a suspend the log does not show"
-        : "";
+        : verdict.verdict === "clean" && freeze !== undefined && freeze.freezes > 0
+          ? `; the freeze watch saw ${freeze.freezes} freeze(s) the log does not show`
+          : "";
+  const watchClean = freeze === undefined || (freeze.freezes === 0 && freeze.blind === undefined);
   return {
-    code: verdict.verdict === "clean" && clockSuspends === 0 ? SUSPEND_LOG_CODE : TIMINGS_VOID_CODE,
+    code:
+      verdict.verdict === "clean" && clockSuspends === 0 && watchClean
+        ? SUSPEND_LOG_CODE
+        : TIMINGS_VOID_CODE,
     message: `[lethal] ${describeSleepVerdict(verdict)}; ${clock}${disagree}`,
   };
 }

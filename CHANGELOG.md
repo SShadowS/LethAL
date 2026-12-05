@@ -33,6 +33,14 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 
 ### Added
 
+- **A freeze watch: a run now sees sub-second task freezes that its suspend check cannot** (PR-658, R1336). A timer on
+  its own thread fires every 50 ms. A firing 150 ms or more late counts as a freeze, as a failed suspend attempt
+  causes. The run then warns `run-froze` and the report carries the new `run-froze` caveat, on every host:
+  - durations and deadlines include the freezes, so a `timeout-killed` verdict may come from the host; re-run those
+    mutants before trusting them;
+  - where the server1 suspend log exists, a freeze also voids the timings (`run-timings-void`).
+  A watch that could not watch the whole run warns `run-freeze-watch-blind` and never reads as clean. Freezes under
+  about 150 ms cannot be told from load. Explain schema v38 (unreleased) gains the caveat value.
 - **`--resume` and `--resume-run` carry SURVIVORS across a BC restart that lost the database** (PR-456, R1229). Before,
   R680 refused when the server generation changed. Now, when the generation AND the database id both changed, both runs
   recorded an id and both ran on the SAME server (the same resource key), the resume goes on in restart mode. Every app
