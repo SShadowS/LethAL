@@ -276,3 +276,79 @@ This replaces amendment 2's values. Nothing restarted between 14:04Z and 21:30Z.
 - The recomputed closure (`closure-3.out`: 21 apps) and the outside set (`bc6-outside-closure-installed-3.txt`,
   sha256 `420d35af…16036`) equal the pinned ones.
 - The next sha check is against kraken's list at 23:30Z, before Q1.
+
+## Amendment 4 (2026-12-05, after D1 was VOID for seeding; written before D1m)
+
+**What happened.**
+- Q1 and Q2 ran and passed. Their results are reported in the result, not here.
+- D1 (01:18–05:12Z) ended with its tier-slowdown monitor TRIGGERED: 2.60× at about 03:43Z, 2.4 h after the restart.
+  - So it is VOID for seeding (§1), and the evidence store kept 0 E-Documents rows, as designed.
+  - It is kept as `/coord/handoff/PR-657/D1.void-seed-1/`.
+- bc6 slows about 2–4 h after a restart in three runs (R1320). The orchestrator ruled to split E-Documents by file.
+
+**Per-file figures, measured** from D1 (void) and A2, each store's shadow rows read with the scorer's own skipped and
+replay rules (`/coord/handoff/PR-657/perfile.sh`):
+
+| half | covered rows | rows with E0/SUFFIX | keys | skipped s | replay s (double) | mutant h |
+|---|---|---|---|---|---|---|
+| Mgt (`CDOElectronicDocumentMgt.Codeunit.al:1-269`) | 115 | 33 | 7 | 650 / 1,168 | 1,056 / 2,536 | 1.0 / 2.1 |
+| Dispatcher (`CDOeDocumentsDispatcher.Codeunit.al:1-105`) | 58 | **0** | 2 | **0 / 0** | 948 / 1,380 | 1.7 / 1.8 |
+
+(D1 / A2. No key is shared between the halves.)
+
+**The Dispatcher half is not run** (orchestrator, 2026-12-05).
+- Its net is at most 0 by measurement: 0 skippable pairs in two runs (D1 and A2), both in the joint layout.
+- In every Dispatcher sequence the last test is reached, both warm and cold, and SUFFIX needs not-reached tests after
+  the last other test.
+- The batch's od test comes from a Mgt mutant (M0016), so leaving out the Mgt file would not add a drop either.
+- Not verified: that the planner orders the covering tests the same way in a Dispatcher-only batch.
+- So its criterion 6 cannot pass, with reuse or without.
+- The result records it as a finding for acting: **the reach prune cannot pay on a file whose pairs are never
+  skippable.**
+
+**E-Documents is now the Mgt half only, as legs D1m and D2m.** They replace D1 and D2.
+- **Scope:** `--only` and `--lines` for `src/Features/EDocuments/CDOElectronicDocumentMgt.Codeunit.al:1-269` only.
+  Everything else is §1's E-Documents setting: `--tests-only "src/Features/EDocuments/**"`, A2's warm-up, the
+  exclusion, the ids and the flags.
+- **Restarts:** each leg gets its own kraken restart **within about 15 min before it** (delta review S2), not just
+  within 2 h. That keeps the tier as fresh as possible across the 2–4 h window.
+  - Q1, Q2 and D1 each started 1.5–4 min after their restarts. D1 triggered 2.44 h after its restart.
+- §2's criteria apply unchanged, criterion 6 included, and so do the seeding VOID rules.
+- **A seeding-VOID D1m** (triggered or quarantined) writes no evidence rows. That is the flush gate in code: a batch
+  whose slowdown monitor triggered stores nothing.
+- **A timing-VOID D1m** (a suspend or freeze overlap, an HTTP 408, or a client cut) is found only by `run-leg.sh`
+  after the run. It DOES write its rows (delta review S1).
+  - Before any re-run, §1's deletion applies: the rows with that run's `batch_hash` are deleted from the evidence store
+    and the deletion is checked by count.
+  - Otherwise the re-run's `record()` keeps the VOID run's rows, and its seed check would pass on them.
+- **This overrides §1's automatic re-run for D1m:** a VOID D1m of either kind stops the series for the orchestrator's
+  ruling. Its shadow data is still reported.
+- **The store copy** after a passing D1m is `/coord/handoff/PR-657/Dm-after-run1.sqlite`, with its sha256 next to it.
+  It is restored before any re-run of D2m.
+
+**New predictions** (they replace D-a to D-d; reported, only §2 gates). Every figure is given at D1's speed and A2's.
+- **D1m-a, keys:** 7 keys, so N = 7 if all agree (both runs: 0 disagreeing keys).
+  - The scope narrows from two files to one, so the batch hash and the planned layouts differ from D1's and A2's. The
+    count of 7 is a prediction, not a carry-over.
+- **D1m-b, the run-1 net (not gated):** a ratio of about 0.62 (D1) to 0.46 (A2), so netMs < 0.
+- **D1m-c, time:** about 1.5 h at D1's speed (1.0 h of mutants, about 0.3 h of replay, plus the baseline). At A2's
+  speed, about 3 h.
+  - That puts the trigger risk at A2's speed inside the 2–4 h window.
+  - If D1m triggers, it is VOID for seeding again, and the series stops for a ruling.
+- **D2m-a, audits:** 7 of 7 keys hit, and `ceil(7/4) = 2` are audited: the first two in D1m's first-use order.
+  - In D1 and A2, those two cover 44 of the 111 eligible rows (42 + 2; 4 of the 115 covered rows are not eligible).
+    The other five keys, covering 67 rows (28 + 6 + 14 + 11 + 8), are lent unaudited.
+  - The order is reliable: in Q1 the 6 entries had 6 distinct `recorded_at` values, and Q2 audited exactly the first two.
+  - The exact audit set is computed from the store after D1m (tie-break by `sha256(runId||seqKey)`, with run id 1),
+    and is added to the result before D2m starts.
+- **D2m-b, audit cost:** half of those two keys' double replays: about 130 s at D1's speed (175 + 86, halved) and
+  about 431 s at A2's (584 + 278, halved).
+  - If the audit set differs, the bound is about 64–263 s at D1's speed and 187–561 s at A2's.
+  - Criterion 6 holds across the whole range: the net is at least +387 s, and replay plus audit is at most 561 s, under
+    half of D1m's replay at either speed.
+- **D2m-c, the run-2 net:** criterion 6 passes.
+  - netMs is about +520 s at D1's speed (650 − 130, 5.0×) and about +737 s at A2's (1,168 − 431, 2.7×).
+  - Its second part holds too: replay plus audit is about 130 to 431 s, at most half of D1m's replay (528 to 1,268 s).
+- **D2m-d, time:** under D1m's time, because nothing is replayed live.
+
+**Cost:** about 3–6 h of bc6 in total, against about 11 h for both E-Documents legs in revision 2.
