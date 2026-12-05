@@ -23042,7 +23042,8 @@ ${ffCu("FF Helper")}
 `,
   handles: {},
   cells: FF_CELLS,
-  // PR-687: the planned server (pre-committed; not measured yet). Two cells are `locale` (a collation may decide them)
+  // PR-687: 67 of 67 equal on bc1 (BC 28.4) and al-runner edge-2dc353892, the one error cell (an open-ended Date
+  // FlowFilter under UPPERLIMIT) included. Two cells are `locale` (a collation may decide them): equal, not filed
   bcMeasured: { ...BC1_LINUX, task: "PR-687" },
 };
 
