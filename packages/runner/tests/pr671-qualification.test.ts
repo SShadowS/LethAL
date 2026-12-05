@@ -6,9 +6,11 @@ import { join } from "node:path";
 import {
   type FileQualification,
   type QualificationLineage,
+  type SeedingRun,
   type StoredQualification,
   decideQualification,
   qualificationsOf,
+  seedBatch,
 } from "../src/bc-prune-qualification";
 import { QualificationStore, REUSE_MAX_AGE_MS } from "../src/bc-replay-reuse";
 
@@ -197,5 +199,17 @@ describe("QualificationStore", () => {
     expect(() =>
       store().record({ ...lineage, databaseId: "" }, q(), 1, "2026-12-05T00:00:00.000Z"),
     ).toThrow(/empty lineage part/);
+  });
+
+  test("seedBatch: the first batch sets the lineage; a moved lineage or an unclean batch makes the run unclean", () => {
+    const s: SeedingRun = { lineage: undefined, clean: true };
+    seedBatch(s, lineage, true);
+    seedBatch(s, { ...lineage }, true);
+    expect(s).toEqual({ lineage, clean: true });
+    seedBatch(s, { ...lineage, serverGeneration: "g2" }, true);
+    expect(s.clean).toBe(false);
+    const u: SeedingRun = { lineage: undefined, clean: true };
+    seedBatch(u, lineage, false);
+    expect(u.clean).toBe(false);
   });
 });

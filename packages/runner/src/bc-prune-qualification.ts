@@ -100,6 +100,23 @@ export function qualificationsOf(
   });
 }
 
+/** A target file's source hash, as rule 1 compares it (from the run's source snapshot). */
+export function sourceSha256Of(text: Uint8Array): string {
+  return new Bun.CryptoHasher("sha256").update(text).digest("hex");
+}
+
+/** Spec §2: a seeding run's state. Every batch ANDs its clean flag in; a lineage that moves mid-run makes it unclean. */
+export interface SeedingRun {
+  lineage: QualificationLineage | undefined;
+  clean: boolean;
+}
+
+export function seedBatch(s: SeedingRun, lineage: QualificationLineage, batchClean: boolean): void {
+  if (s.lineage === undefined) s.lineage = lineage;
+  else if (lineageOf(s.lineage) !== lineageOf(lineage)) s.clean = false;
+  if (!batchClean) s.clean = false;
+}
+
 export interface StoredQualification extends FileQualification {
   readonly recordedRun: number;
   readonly recordedAt: string;

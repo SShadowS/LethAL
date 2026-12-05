@@ -157,7 +157,14 @@ import {
   replaysDisagree,
 } from "./bc-reach-prune";
 import {
+  type SeedingRun,
+  qualificationsOf,
+  seedBatch,
+  sourceSha256Of,
+} from "./bc-prune-qualification";
+import {
   type BatchKeyParts,
+  QualificationStore,
   ReplayEvidenceStore,
   type ReuseBatch,
   type ReuseLend,
@@ -6413,7 +6420,7 @@ interface BatchScope {
   /** PR-653: with the reuse knob, the run's installed-app fingerprints by closure ids (read once per run, by id). */
   readonly reuseMemo?: Map<string, Promise<string>>;
   /** PR-653 (M1): set by an audit mismatch; every later batch of the run lends and audits nothing (it may still seed). */
-  readonly reuseRun?: { off: boolean };
+  readonly reuseRun?: { off: boolean; readonly seeding?: SeedingRun };
   readonly sessionReuse: { warned: boolean; stopWarned?: boolean; wordingWarned?: boolean };
   readonly groupRuns: GroupRunSettings | undefined;
   readonly minMutantBudgetMs: number;
@@ -8417,16 +8424,20 @@ async function scoreBatch(scope: BatchScope, input: ScoreBatchInput): Promise<Sc
   }
   warmReplayCache.finish();
   // PR-653 (spec §2.3): the queued double-replay entries are written only when this batch ended clean.
-  if (prune?.reuse !== undefined)
-    reuseFlush(
-      prune.reuse,
-      !safety.isUnsafe &&
-        attestation.clean &&
-        !attestation.suspect &&
-        store.degradedWindowOf(runId) === null &&
-        scope.slowdown?.triggered === undefined &&
-        scope.timeBudget?.reached === undefined,
-    );
+  const batchClean =
+    !safety.isUnsafe &&
+    attestation.clean &&
+    !attestation.suspect &&
+    store.degradedWindowOf(runId) === null &&
+    scope.slowdown?.triggered === undefined &&
+    scope.timeBudget?.reached === undefined;
+  if (prune?.reuse !== undefined) reuseFlush(prune.reuse, batchClean);
+  // PR-671 §2: a seeding run qualifies files only if every batch had its lineage, reuse stayed on and the batch was clean.
+  const seeding = scope.reuseRun?.seeding;
+  if (seeding !== undefined && prune !== undefined) {
+    if (prune.reuseSetup === undefined || prune.reuse === undefined) seeding.clean = false;
+    else seedBatch(seeding, prune.reuseSetup.parts, batchClean && scope.reuseRun?.off !== true);
+  }
   emit({ type: "phase-left", phase: "mutants", elapsedMs: monoNow() - mutantsStartedMs });
   // Layer 5C-A Task 8, Task 10 (design §G): per-artifact fail-closed attestation gate. A
   // batch "contributed verdicts" if any mutant it scheduled had >=1 covering test (a batch
@@ -10235,6 +10246,16 @@ async function runSessionBody(
       mode: "run",
       payload: { mode: cfg.bcReachPrune.mode, doubleReplay: cfg.bcReachPrune.doubleReplay },
     });
+  // PR-653's run-level reuse flag; PR-671 §2: a shadow run with the double replay also SEEDS the qualification.
+  const reuseRun: { off: boolean; readonly seeding?: SeedingRun } | undefined =
+    cfg.bcReachPrune?.reuse === undefined
+      ? undefined
+      : {
+          off: false,
+          ...(cfg.bcReachPrune.mode === "shadow" && cfg.bcReachPrune.doubleReplay
+            ? { seeding: { lineage: undefined, clean: true } }
+            : {}),
+        };
   // stream-started: the header event, carrying the run's own id. Emitted HERE, immediately after
   // `createRun()`, because this is the only point in the function with both `runId` and
   // `STREAM_SCHEMA_VERSION` in scope — `runId` does not exist before this line.
@@ -11101,9 +11122,7 @@ async function runSessionBody(
       // PR-479: the ledger (R197) and R1174's re-walk are off on bcdev-client: every mutant runs every codeunit.
       killLedgerOff: cfg.killLedger === false || isBcdevClient(caps.kind),
       ...(cfg.bcReachPrune !== undefined ? { bcReachPrune: cfg.bcReachPrune } : {}),
-      ...(cfg.bcReachPrune?.reuse !== undefined
-        ? { reuseMemo: new Map(), reuseRun: { off: false } }
-        : {}), // PR-653 (M1: `off` is the run-level flag a mismatch sets)
+      ...(reuseRun !== undefined ? { reuseMemo: new Map(), reuseRun } : {}), // PR-653 (M1: `off` is the run-level flag a mismatch sets)
       // R766 (b): under lanes the baseline runs on lane 0 (its N = 1 baseline), the rest on the owner.
       backend: lane0 !== undefined ? splitBackend(cfg.backend, lane0) : cfg.backend,
       ...(v3Lanes !== undefined
@@ -13107,6 +13126,32 @@ async function runSessionBody(
     for (const w of freezeWarnings(freezeReading, clockSuspends))
       emit({ type: "warning", code: w.code, message: w.message });
   emitSuspendLog(emit, runStartWallMs, clockSuspends, freezeReading);
+  // PR-671 §2: a seeding shadow run that ended clean (every batch clean, not stopped, not quarantined) writes one
+  // qualification row per file of its shadow rows, keyed by the file's source hash from the run's own snapshot.
+  const seeded = reuseRun?.seeding;
+  const storePath = cfg.bcReachPrune?.reuse?.storePath;
+  if (
+    seeded?.clean === true &&
+    seeded.lineage !== undefined &&
+    storePath !== undefined &&
+    reuseRun?.off === false &&
+    !safety.isUnsafe &&
+    timeBudget.reached === undefined &&
+    !timeBudget.signalled &&
+    timeBudget.slowdown === undefined
+  ) {
+    const bySlash = new Map([...sourceSnapshot].map(([k, v]) => [k.replaceAll("\\", "/"), v]));
+    const rows = cfg.store
+      .listPruneShadow(runId)
+      .filter((r) => r.mode === "shadow" && r.mutantId !== "");
+    const quals = qualificationsOf(rows, (file) => {
+      const b = bySlash.get(file);
+      return b === undefined ? undefined : sourceSha256Of(b);
+    });
+    const q = new QualificationStore(storePath);
+    const at = new Date().toISOString();
+    for (const f of quals) q.record(seeded.lineage, f, runId, at);
+  }
   const totalMs = monoNow() - sessionStartedMs;
   emit({ type: "session-finished", elapsedMs: totalMs });
   // buildReport(statics, events) (spec 2026-08-05 §A): the closed statics set this run was GIVEN —

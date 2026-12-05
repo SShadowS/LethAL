@@ -402,6 +402,49 @@ describe("PR-653: the reuse knob through runSession", () => {
     second.store.close();
   });
 
+  test("PR-671 §2: a clean seeding run writes one qualification row per file; a single replay or plan mode writes none", async () => {
+    const qualRows = (path: string) => {
+      if (!existsSync(path)) return [];
+      const db = new Database(path, { readonly: true });
+      try {
+        const t = db
+          .query("SELECT name FROM sqlite_master WHERE name = 'bc_prune_qualification'")
+          .get();
+        return t === null
+          ? []
+          : (db
+              .query(
+                "SELECT file, source_sha256, eligible, recorded_run FROM bc_prune_qualification ORDER BY file",
+              )
+              .all() as {
+              file: string;
+              source_sha256: string;
+              eligible: number;
+              recorded_run: number;
+            }[]);
+      } finally {
+        db.close();
+      }
+    };
+    const sha = (text: string) => new Bun.CryptoHasher("sha256").update(text).digest("hex");
+    const seededPath = evidencePath();
+    const seeded = await go({ reuse: seededPath, two: true });
+    seeded.store.close();
+    const rows = qualRows(seededPath);
+    console.log(`[test note] qualification rows: ${rows.length}`);
+    expect(rows.map((r) => [r.file, r.source_sha256, r.recorded_run])).toEqual([
+      ["OtherLogic.Codeunit.al", sha(SECOND_AL), 1],
+      ["SandboxLogic.Codeunit.al", sha(TARGET_AL), 1],
+    ]);
+    expect(rows.every((r) => r.eligible > 0)).toBe(true);
+    for (const o of [{ single: true as const }, { mode: "plan" as const }]) {
+      const p = evidencePath();
+      const r = await go({ reuse: p, two: true, ...o });
+      r.store.close();
+      expect(qualRows(p)).toEqual([]);
+    }
+  });
+
   test("seeding stores nothing for a single replay, or for two replays that disagree at a reach line", async () => {
     for (const seedRun of [
       { single: true as const },
@@ -515,6 +558,18 @@ describe("PR-653: the reuse knob through runSession", () => {
     const seeded = await go({ reuse: path, two: true });
     expect(new Set(rowsOf(seeded.store).map((r) => r.file)).size).toBe(2); // two batches, both seeded
     seeded.store.close();
+    // PR-671 §2: the mismatch run below is a seeding run too; it turns reuse off, so it must not re-qualify any file.
+    const quals = () => {
+      const db = new Database(path, { readonly: true });
+      try {
+        return db.query("SELECT file, recorded_at FROM bc_prune_qualification ORDER BY file").all();
+      } finally {
+        db.close();
+      }
+    };
+    const qualsBefore = quals();
+    expect(qualsBefore).toHaveLength(2);
+    await Bun.sleep(5); // a re-record would carry a later recorded_at
     // Another run re-seeds the lineage between the first batch's mismatch and the second batch's start: the stale
     // entries become live again. Only the run-level flag keeps the second batch from lending or auditing them.
     const run2 = await go({
@@ -538,6 +593,7 @@ describe("PR-653: the reuse knob through runSession", () => {
     const states = [...byFile.values()].map((s) => [...s].sort().join(","));
     expect(states.sort()).toEqual(["audit-mismatch", "miss"]);
     expect(run2.store.listPruneShadow(1).filter((r) => r.mode === "reuse-audit")).toHaveLength(1);
+    expect(quals()).toEqual(qualsBefore);
     run2.store.close();
   });
 
