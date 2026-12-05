@@ -20,8 +20,9 @@ The legs:
 
 - PR-680 (R1327 step 3 prerequisite), leg EM: run by the update script on a PASS only (after leg SC, never on a refresh
   or a private gate, never changing the outcome) as `timeout <ECHO_MODE_TIMEOUT_S> bun scripts/al-runner-v3-echo-mode-facts.ts
-  --bin <binary> --out <file>`, on the build WITH its .NET sidecar beside it. It measures whether every entry's selector
-  reads its own resource on the two paths PR-679 keeps its echoes on: `echo-drop:sidecar`, `echo-drop:stop` and
+  --bin <binary> --out <file>`, on the build WITH its .NET sidecar beside it. Its readers are PR-442's own AL, renamed
+  mechanically (ids and the name prefix only, pinned by a test). It measures whether every entry's selector reads its own
+  resource, and whether any of PR-442's other channels carries, on the two paths PR-679 keeps its echoes on: `echo-drop:sidecar`, `echo-drop:stop` and
   `echo-drop:sidecar+stop` (invented ids 50810-50829; spec `docs/superpowers/specs/2026-12-05-pr680-echo-drop-modes.md`).
   24 fresh daemons (kind x replay x mode x run), each answering two requests (the second with e1's and e2's resources
   swapped), plus one plain daemon that runs one `es` entry alone, which must read `REFUSED`. In the sidecar kind three `es`
