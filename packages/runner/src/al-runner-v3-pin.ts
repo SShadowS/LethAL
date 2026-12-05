@@ -90,6 +90,15 @@ export interface GatedBuild {
    * names the sidecar only when its own sidecar has this sha256. Written with those keys, stripped with them.
    */
   readonly echoDropSidecarSha?: string;
+  /**
+   * PR-680 (r5b): what leg EM measured the keys under besides the sidecar: the sorted realpath list of the assembly
+   * folders, their listing hash and file count, and the requests per daemon it measured (the consumer's depth cap). All
+   * four are written with the keys and stripped with them; a session whose folders differ keeps its echoes.
+   */
+  readonly echoDropAssemblyDirs?: readonly string[];
+  readonly echoDropAssemblyHash?: string;
+  readonly echoDropAssemblyFiles?: number;
+  readonly echoDropRequests?: number;
   /** R639 M5: a pass of `--edge-rejudge`: the kept folder its binary came from (no tarball). */
   readonly rejudgedFrom?: string;
   /** R814: the hand pin whose readings this build passed on (a mechanical pin). */
@@ -151,6 +160,30 @@ const echoDropFactsField = (x: unknown): { echoDropFacts?: Readonly<Record<strin
 /** PR-680: `{ echoDropSidecarSha }` when `x` is a 64-hex sha256, else `{}`. */
 const echoDropSidecarShaField = (x: unknown): { echoDropSidecarSha?: string } =>
   typeof x === "string" && /^[0-9a-f]{64}$/.test(x) ? { echoDropSidecarSha: x } : {};
+
+/** PR-680 (r5b): the folder list, listing hash, file count and request depth, each only when well formed. */
+const echoDropAssemblyFields = (
+  from: object,
+): Pick<
+  GatedBuild,
+  "echoDropAssemblyDirs" | "echoDropAssemblyHash" | "echoDropAssemblyFiles" | "echoDropRequests"
+> => {
+  const g = from as Record<string, unknown>;
+  const dirs = g.echoDropAssemblyDirs;
+  const count = (x: unknown): x is number => typeof x === "number" && Number.isInteger(x) && x >= 0;
+  return {
+    ...(Array.isArray(dirs) &&
+    dirs.length > 0 &&
+    dirs.every((d) => typeof d === "string" && d !== "")
+      ? { echoDropAssemblyDirs: dirs as string[] }
+      : {}),
+    ...(typeof g.echoDropAssemblyHash === "string" && /^[0-9a-f]{64}$/.test(g.echoDropAssemblyHash)
+      ? { echoDropAssemblyHash: g.echoDropAssemblyHash }
+      : {}),
+    ...(count(g.echoDropAssemblyFiles) ? { echoDropAssemblyFiles: g.echoDropAssemblyFiles } : {}),
+    ...(count(g.echoDropRequests) ? { echoDropRequests: g.echoDropRequests } : {}),
+  };
+};
 
 /** PR-676: `{ sidecarPolicySha }` when `x` is a 40-hex git blob sha, else `{}`. */
 const sidecarPolicyField = (x: unknown): { sidecarPolicySha?: string } =>
@@ -219,6 +252,7 @@ export function parseGated(text: string, where: string): GatedBuild {
     ...sidecarPolicyField(g.sidecarPolicySha),
     ...echoDropFactsField(g.echoDropFacts),
     ...echoDropSidecarShaField(g.echoDropSidecarSha),
+    ...echoDropAssemblyFields(g),
     ...(typeof g.rejudgedFrom === "string" ? { rejudgedFrom: g.rejudgedFrom } : {}),
     ...(typeof g.readingsFrom === "string" ? { readingsFrom: g.readingsFrom } : {}),
   };
@@ -274,6 +308,7 @@ export async function checkGated(
         ...sidecarPolicyField(listed.sidecarPolicySha),
         ...echoDropFactsField(listed.echoDropFacts),
         ...echoDropSidecarShaField(listed.echoDropSidecarSha),
+        ...echoDropAssemblyFields(listed),
         readingsFrom: listed.readingsFrom,
         source: "manifest",
       };

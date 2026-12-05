@@ -83,6 +83,7 @@ import {
   knownNearMissVariant,
   serveDaemonReusable,
 } from "./al-runner-server";
+import { type AssemblyFingerprint, assemblyFingerprint } from "./al-runner-v3-assembly-fingerprint";
 import {
   BASELINE_BATCH_SIZE,
   batchBody,
@@ -2465,6 +2466,8 @@ export interface V3EntriesStats {
   echoKeptStop: number;
   echoKeptKeptRefusal: number;
   echoKeptSidecar: number;
+  /** PR-680 (r5b): kept because the daemon had served more requests than leg EM measured on each daemon (`echoDropRequests`). */
+  echoKeptDepth: number;
   /**
    * PR-680: mutant requests that dropped their echoes, by the set of paths they were on: neither (PR-679's rule), the
    * sidecar, stop groups, both. Counted at the decision and taken back when the request is discarded.
@@ -2575,6 +2578,7 @@ function newLaneStats(): Omit<V3EntriesStats, V3PhaseTimer> {
     echoKeptStop: 0,
     echoKeptKeptRefusal: 0,
     echoKeptSidecar: 0,
+    echoKeptDepth: 0,
     echoDropsPlain: 0,
     echoDropsSidecar: 0,
     echoDropsStop: 0,
@@ -2687,6 +2691,13 @@ interface Daemon {
   baselineStop?: number;
   /** R952: entries requests sent to it through `send()` (warm-up included; not the coverage window's plain ones), for the recycle bound. */
   requests: number;
+  /**
+   * PR-680 (r5b): mutant-phase requests sent to it through `sendInFlight`, the warm-up excluded (a fallback re-send counts).
+   * A daemon past the depth leg EM measured keeps its echoes (`echoKeptDepth`).
+   */
+  echoServed: number;
+  /** PR-680 (r5b): the sha256 of the passed sidecar file, read when THIS daemon started; `undefined`: none passed or unreadable. */
+  sidecarShaAtStart?: string | undefined;
   /** R987: the lowest RSS read when one of its requests started: the base its requests' growth is read from. */
   floorRss?: number;
   /**
@@ -3735,6 +3746,10 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     echoDropFacts?: Readonly<Record<string, string>>;
     /** PR-680: forces the record's `echoDropSidecarSha`. */
     echoDropSidecarSha?: string;
+    /** PR-680 (r5b): forces the record's assembly folder list, listing hash and request depth (tests that do not run `status()`). */
+    echoDropAssemblyDirs?: readonly string[];
+    echoDropAssemblyHash?: string;
+    echoDropRequests?: number;
     /** PR-680 (review m2): forces the sha256 of the sidecar file beside the binary (unit tests that do not run `status()`). */
     besideSidecarSha?: string;
     /** PR-680 (tests only): bends the entries a drop re-encoded without echoes, before the guard compares them. */
@@ -4480,6 +4495,9 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     // hashed once, here.
     this.echoDropRecordFacts = gatedRecord?.echoDropFacts;
     this.echoDropRecordSidecarSha = gatedRecord?.echoDropSidecarSha;
+    this.echoDropRecordAssemblyDirs = gatedRecord?.echoDropAssemblyDirs;
+    this.echoDropRecordAssemblyHash = gatedRecord?.echoDropAssemblyHash;
+    this.echoDropRecordRequests = gatedRecord?.echoDropRequests;
     await this.sessionSidecarSha();
     // R779: say which §6 behaviour this session runs, once, beside the probe line.
     console.warn(sleepRuleLine(this.sleepRuleRetired, this.contract, reported, binarySha256));
@@ -4558,13 +4576,23 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   /** PR-679: condition 1, why the build's record does not let groups drop their echoes; before any `status()`, off. */
   private echoDropWhyOff: string | undefined = "status() has not run";
 
-  /** PR-680: the record's `echoDropFacts` (the three mode keys beside PR-679's), as the last `status()` read them. */
+  /** PR-680: the record's `echoDropFacts` (the two mode keys beside PR-679's), as the last `status()` read them. */
   private echoDropRecordFacts: Readonly<Record<string, string>> | undefined;
   /** PR-680: the sha256 of the sidecar leg EM measured the mode keys under. */
   private echoDropRecordSidecarSha: string | undefined;
+  /** PR-680 (r5b): the assembly folders (sorted realpaths), their listing hash and the request depth leg EM measured. */
+  private echoDropRecordAssemblyDirs: readonly string[] | undefined;
+  private echoDropRecordAssemblyHash: string | undefined;
+  private echoDropRecordRequests: number | undefined;
   /** PR-680: this session's own sidecar, hashed once (`sessionSidecarSha`). */
   private sidecarShaMemo: Promise<string | undefined> | undefined;
   private sidecarShaKnown: string | undefined;
+  /**
+   * PR-680 (r5b): the session's assembly folders, fingerprinted ONCE by the one function leg EM's output uses
+   * (`assemblyFingerprint`). `undefined` after a failed read: the folders then match nothing.
+   */
+  private assemblyFpMemo: Promise<AssemblyFingerprint | undefined> | undefined;
+  private assemblyFpKnown: AssemblyFingerprint | undefined;
 
   /** PR-680: the sha256 of this session's sidecar file, read once per session; `undefined` with no sidecar. */
   private sessionSidecarSha(): Promise<string | undefined> {
@@ -4573,6 +4601,14 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     // sidecar sets never lift and it keeps its echoes (counted under the sidecar reason).
     const path = this.sidecarPath;
     if (path === undefined) return Promise.resolve(undefined);
+    // PR-680 (r5b): the folders are fingerprinted once, here, with the function leg EM's output uses.
+    this.assemblyFpMemo ??= assemblyFingerprint(this.dotnetAssemblyDirs()).then(
+      (fp) => {
+        this.assemblyFpKnown = fp;
+        return fp;
+      },
+      () => undefined,
+    );
     this.sidecarShaMemo ??= sha256OfFile(path).then((sha) => {
       this.sidecarShaKnown = sha;
       return sha;
@@ -4588,7 +4624,9 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         },
         () => undefined,
       );
-    return Promise.all([this.sidecarShaMemo, this.besideShaMemo]).then(([own]) => own);
+    return Promise.all([this.sidecarShaMemo, this.besideShaMemo, this.assemblyFpMemo]).then(
+      ([own]) => own,
+    );
   }
   /** PR-680 (review m2): the sidecar file `.gated` names beside the binary, set by `status()` when the build has one. */
   private besideSidecarPath: string | undefined;
@@ -4596,35 +4634,40 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   private besideShaKnown: string | undefined;
 
   /**
-   * PR-680: may a request that carries the stop (`stop`) or not drop its echoes? Its set is a subset of {sidecar, stop}:
-   * `sidecar` when the session runs one. The empty set is PR-679's rule (the session conditions already hold). Another
-   * set needs the key of its EXACT set to read `matches` in the record, and a session with a sidecar needs it to be the
-   * file the keys were measured under (the record's `echoDropSidecarSha`).
+   * PR-680 (r5b): may a request that carries the stop (`stop`) or not drop its echoes? Its set is `sidecar` only for a
+   * session that PASSES a sidecar (DO's shape): `{sidecar}` or `{sidecar, stop}`, each needing the key of its EXACT set to
+   * read `matches`. Every other session has the set `{}` or `{stop}`, which never lifts (the embedded helper, PR-688), but
+   * for the test and leg-ED session that rules the helper out, where `{}` keeps PR-679's rule.
    */
   private echoSetLifted(stop: boolean): boolean {
     if (!this.echoOwnSetLifted(stop)) return false;
     // PR-680 (review S4): in a session with stop groups on, a request sent WITHOUT the stop (a baseline-red hold, an
-    // alone call) follows requests that carried it on the same daemon. Leg EM measured that third request only after a
-    // stop one, so its own set's key is not enough: the key of its set plus `stop` must read `matches` too.
+    // alone call) follows requests that carried it on the same daemon. Leg EM measured that request only after a stop
+    // one, so its own set's key is not enough: the key of its set plus `stop` must read `matches` too.
     if (!stop && this.cfg.stopGroups === true) return this.echoOwnSetLifted(true);
     return true;
   }
 
   /**
-   * PR-680 (review S1): is this session a SIDECAR session, the `sidecar` member of its sets? When it passes
-   * `--dotnet-sidecar` (`sidecarPath` set), OR its binary has a `dotnet-sidecar/` beside it, which al-runner loads
-   * whatever the config says (PR-685, R1349). Every sidecar-membership test goes through this method.
+   * PR-680 (r5b): is this session's sidecar a PASSED one (`--dotnet-sidecar`)? Only that shape has a sha256 and a measured
+   * folder list. A binary with a `dotnet-sidecar/` beside it that the session does not pass is loaded by al-runner whatever
+   * the config says (PR-685, R1349), and with no sidecar at all al-runner builds its own embedded helper (PR-688, R1351):
+   * neither has a key.
    */
-  private echoSidecarSession(): boolean {
-    // PR-688 (R1351): al-runner builds and starts its embedded .NET helper whenever .NET 8 is reachable, so every
-    // session is a sidecar session unless a test or leg ED rules the helper out. Only a PASSED sidecar has a sha, so a
-    // session without one never lifts and keeps its echoes, counted under the sidecar reason.
-    return this.sidecarPath !== undefined || this.sidecarBeside || this.seams.noEmbeddedHelper !== true;
+  private echoPassedSidecar(): boolean {
+    return this.sidecarPath !== undefined;
   }
 
-  /** PR-680: does the session's sidecar (if it has one) have the sha256 leg EM measured the keys under? */
+  /** PR-680 (r5b): the one session shape with no helper at all: a test or leg ED ruled the embedded helper out. */
+  private echoNoHelperSession(): boolean {
+    return (
+      this.sidecarPath === undefined && !this.sidecarBeside && this.seams.noEmbeddedHelper === true
+    );
+  }
+
+  /** PR-680: does the session's passed sidecar have the sha256 leg EM measured the keys under? */
   private echoSidecarShaMatches(): boolean {
-    if (!this.echoSidecarSession()) return true;
+    if (!this.echoPassedSidecar()) return true;
     const recordSha = this.seams.echoDropSidecarSha ?? this.echoDropRecordSidecarSha;
     if (this.sidecarShaKnown === undefined || this.sidecarShaKnown !== recordSha) return false;
     // PR-680 (review m2): a session that passes a sidecar AND has a `dotnet-sidecar/` beside its binary may load either
@@ -4637,25 +4680,70 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     return true;
   }
 
-  /** PR-680: the request's own set's key (PR-679's rule for the empty set), and the sidecar sha. */
+  /**
+   * PR-680 (r5b): the same folders as the record's? The session's folders (sorted realpaths, fingerprinted once at session
+   * start by the function leg EM's output uses) must equal the record's list, and their listing hash its hash. Returns the
+   * first thing that differs, by name, or `undefined` when both match.
+   */
+  private echoAssemblyDiffers(): string | undefined {
+    const dirs = this.seams.echoDropAssemblyDirs ?? this.echoDropRecordAssemblyDirs;
+    const hash = this.seams.echoDropAssemblyHash ?? this.echoDropRecordAssemblyHash;
+    if (dirs === undefined || hash === undefined)
+      return "the record has no assembly folders or listing hash";
+    const fp = this.assemblyFpKnown;
+    if (fp === undefined) return "the session's assembly folders could not be listed";
+    if (JSON.stringify(fp.dirs) !== JSON.stringify([...dirs].sort()))
+      return `the session's assembly folders [${fp.dirs.join(", ")}] are not the record's [${dirs.join(", ")}]`;
+    if (fp.hash !== hash)
+      return "the listing hash of the session's assembly folders is not the record's (a file was added, removed or changed)";
+    return undefined;
+  }
+
+  /** PR-680 (r5b): the requests per daemon the record measured (the depth cap), or `undefined`. */
+  private echoDepthCap(): number | undefined {
+    return this.seams.echoDropRequests ?? this.echoDropRecordRequests;
+  }
+
+  /**
+   * PR-680: the request's own set's key, the sidecar sha and the folders. A passed sidecar needs its sha, its folders and
+   * the key of its exact set. A no-helper session (test, leg ED) keeps PR-679's rule for `{}` only. Any other session has
+   * no liftable set.
+   */
   private echoOwnSetLifted(stop: boolean): boolean {
-    // The set of a request: `sidecar` exactly when the session's daemons run a sidecar, `stop` when it carries the stop.
-    const hasSidecar = this.echoSidecarSession();
+    if (!this.echoPassedSidecar()) return this.echoNoHelperSession() && !stop;
     if (!this.echoSidecarShaMatches()) return false;
-    const key = echoModeKeyFor({ sidecar: hasSidecar, stop });
-    if (key === undefined) return true;
+    if (this.echoAssemblyDiffers() !== undefined) return false;
+    const key = echoModeKeyFor({ sidecar: true, stop });
+    if (key === undefined) return false;
     return (this.seams.echoDropFacts ?? this.echoDropRecordFacts)?.[key] === "matches";
   }
 
   /**
-   * PR-680 (review M3): which reason an echo kept on a not-lifted set is counted under. A sidecar whose sha256 is not the
-   * record's is the SIDECAR's reason, whatever the request's stop; a sidecar request with no stop and no key is too.
-   * Everything else is the stop groups' (the stop's own key, or the companion key a no-stop request needs).
+   * PR-680 (review M3): which reason an echo kept on a not-lifted set is counted under. A session that passes no sidecar
+   * (the embedded helper, a beside folder) is the SIDECAR's reason, as PR-688 counted it; only a no-helper session's stop
+   * request is the stop's. For a passed sidecar: a sha256 or folders that are not the record's are the SIDECAR's reason,
+   * whatever the request's stop; a request with no stop and no key is too. Everything else is the stop groups' (the stop's
+   * own key, or the companion key a no-stop request needs).
    */
   private echoKeptReason(stop: boolean): "sidecar" | "stop" {
-    if (!this.echoSidecarSession()) return "stop";
-    if (!this.echoSidecarShaMatches()) return "sidecar";
+    if (!this.echoPassedSidecar()) return this.echoNoHelperSession() ? "stop" : "sidecar";
+    if (!this.echoSidecarShaMatches() || this.echoAssemblyDiffers() !== undefined) return "sidecar";
     return !stop && !this.echoOwnSetLifted(false) ? "sidecar" : "stop";
+  }
+
+  /**
+   * PR-680 (r5b): this daemon may drop its echoes only if its passed sidecar still hashes to the record (checked at ITS
+   * start, not once per session) and it has served no more than the requests leg EM measured on each daemon (the warm-up
+   * excluded). Returns what failed, or `undefined`.
+   */
+  private echoDaemonKeeps(daemon: Daemon): "sidecar" | "depth" | undefined {
+    if (!this.echoPassedSidecar()) return undefined;
+    const recordSha = this.seams.echoDropSidecarSha ?? this.echoDropRecordSidecarSha;
+    if (daemon.sidecarShaAtStart === undefined || daemon.sidecarShaAtStart !== recordSha)
+      return "sidecar";
+    const cap = this.echoDepthCap();
+    if (cap === undefined || daemon.echoServed > cap) return "depth";
+    return undefined;
   }
 
   /**
@@ -4677,19 +4765,26 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     // PR-688 (R1351): no sidecar passed, none beside: the embedded helper, which nothing measured.
     if (this.sidecarPath === undefined && this.seams.noEmbeddedHelper !== true)
       return "echo drop off (al-runner builds and starts its own embedded .NET helper whenever .NET 8 is reachable, with no --dotnet-sidecar and no folder beside the binary, and no fact measured the selector cache with it (PR-688, R1351)) (PR-679)";
-    const hasSidecar = this.echoSidecarSession();
-    // A request is on the sidecar set exactly when the session has a sidecar; it is on the stop set when it carries the stop.
+    const passed = this.echoPassedSidecar();
+    // A request is on the sidecar set exactly when the session PASSES a sidecar; it is on the stop set when it carries the stop.
     const sets: string[] = [];
-    if (!hasSidecar) {
+    if (!passed) {
       if (this.echoSetLifted(false)) sets.push("plain");
-      if (this.echoSetLifted(true)) sets.push("stop");
     } else {
       if (this.echoSetLifted(false)) sets.push("sidecar");
       if (this.echoSetLifted(true)) sets.push("sidecar+stop");
     }
-    return sets.length > 0
-      ? `echo drop on for ${sets.join(", ")} (PR-679, PR-680)`
-      : `echo drop off (${hasSidecar ? "the session's sidecar has no measured set: the record has no key for it, or another sidecar sha256" : "no set"}) (PR-680)`;
+    if (sets.length > 0)
+      return `echo drop on for ${sets.join(", ")}, for the first ${passed ? (this.echoDepthCap() ?? 0) : "any number of"} requests of a daemon (PR-679, PR-680)`;
+    // PR-680 (r5b): name the check that failed.
+    if (!passed)
+      return "echo drop off (no set: a session with no helper lifts the empty set only) (PR-680)";
+    const recordSha = this.seams.echoDropSidecarSha ?? this.echoDropRecordSidecarSha;
+    const reason = !this.echoSidecarShaMatches()
+      ? `the passed sidecar's sha256 (or the file beside the binary) is not the record's ${recordSha ?? "(none)"}`
+      : (this.echoAssemblyDiffers() ??
+        "the record has no matching key for the session's set (echo-drop:sidecar, echo-drop:sidecar+stop)");
+    return `echo drop off (${reason}) (PR-680)`;
   }
 
   /** PR-340 §4: why the carry walk is off, or `undefined` when allowed (the carry gate prints and checks it). */
@@ -9756,11 +9851,18 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         : []),
     ]);
     lane.stats.daemons += 1;
+    // PR-680 (r5b): the passed sidecar is re-hashed at EACH daemon start, not once per session.
+    const sidecarShaAtStart =
+      this.sidecarPath === undefined
+        ? undefined
+        : await sha256OfFile(this.sidecarPath).catch(() => undefined);
     const daemon: Daemon = {
       server,
       dirty: false,
       stopSeconds,
       requests: 0,
+      echoServed: 0,
+      sidecarShaAtStart,
       ...(cause !== undefined ? { cause } : {}),
     };
     if (cause !== undefined) lane.startedMutantDaemon = true;
@@ -10148,6 +10250,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     // PR-24 (L2): a restarted daemon's lazy warm-up is not counted toward R952's request bound, so the
     // daemon serves `daemonMaxRequests` requests as a daemon warmed at its start did, not one fewer.
     if (!(kind === "warmup" && daemon.proven !== undefined)) daemon.requests += 1;
+    // PR-680 (r5b): the depth counter leaves the warm-up out, as leg EM's own count does.
+    if (kind !== "warmup") daemon.echoServed += 1;
     // PR-679 (R1327 step 2), PR-680: the warm-up and a fallback re-send always echo. Every other request is first
     // encoded WITH its echoes and its selectedOnly / through / baseline-red / stop decisions are made on that encoding,
     // exactly as an echoing session makes them. Only then is its set of paths known (the stop it really carries, the
@@ -10249,8 +10353,10 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         if (this.echoKeptReason(stop) === "stop") lane.stats.echoKeptStop += 1;
         else lane.stats.echoKeptSidecar += 1;
       } else if (daemon.keptRefusal !== undefined) lane.stats.echoKeptKeptRefusal += 1;
+      else if (this.echoDaemonKeeps(daemon) === "sidecar") lane.stats.echoKeptSidecar += 1;
+      else if (this.echoDaemonKeeps(daemon) === "depth") lane.stats.echoKeptDepth += 1;
       else {
-        const sidecar = this.echoSidecarSession();
+        const sidecar = this.echoPassedSidecar();
         const counter =
           sidecar && stop
             ? "echoDropsSidecarStop"
@@ -10668,6 +10774,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         "echoKeptStop",
         "echoKeptKeptRefusal",
         "echoKeptSidecar",
+        "echoKeptDepth",
         "echoDropsPlain",
         "echoDropsSidecar",
         "echoDropsStop",

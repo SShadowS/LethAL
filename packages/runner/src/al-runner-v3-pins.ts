@@ -949,6 +949,14 @@ export interface GatedBuildEntry {
   readonly echoDropFacts?: Readonly<Record<string, string>>;
   /** PR-680: the sidecar's sha256 the `echo-drop:*` keys were measured under (`GatedBuild.echoDropSidecarSha`). */
   readonly echoDropSidecarSha?: string;
+  /** PR-680 (r5b): the sorted realpath list of the assembly folders leg EM measured under (`GatedBuild.echoDropAssemblyDirs`). */
+  readonly echoDropAssemblyDirs?: readonly string[];
+  /** PR-680 (r5b): the folders' listing hash (`GatedBuild.echoDropAssemblyHash`). */
+  readonly echoDropAssemblyHash?: string;
+  /** PR-680 (r5b): the file count under them (`GatedBuild.echoDropAssemblyFiles`). */
+  readonly echoDropAssemblyFiles?: number;
+  /** PR-680 (r5b): the requests per daemon leg EM measured, the consumer's depth cap (`GatedBuild.echoDropRequests`). */
+  readonly echoDropRequests?: number;
   /**
    * R886: the sha256 of the .NET sidecar dll built from this build's commit, or why it was not
    * built. A record only: nothing here moves a verdict, and the path is local, so it is not kept
@@ -976,6 +984,10 @@ const GATED_BUILD_KEYS = new Set([
   "sidecarPolicySha",
   "echoDropFacts",
   "echoDropSidecarSha",
+  "echoDropAssemblyDirs",
+  "echoDropAssemblyHash",
+  "echoDropAssemblyFiles",
+  "echoDropRequests",
 ]);
 
 /** A digest of what a pin judges and changes, so an edit of a root pin cannot pass unseen. */
@@ -1030,6 +1042,24 @@ function gatedBuildFault(e: Record<string, unknown>): string | undefined {
     (typeof e.echoDropSidecarSha !== "string" || !/^[0-9a-f]{64}$/.test(e.echoDropSidecarSha))
   )
     return "bad echoDropSidecarSha";
+  const dirs = e.echoDropAssemblyDirs;
+  if (
+    dirs !== undefined &&
+    (!Array.isArray(dirs) ||
+      dirs.length === 0 ||
+      dirs.some((d) => typeof d !== "string" || d === ""))
+  )
+    return "bad echoDropAssemblyDirs";
+  if (
+    e.echoDropAssemblyHash !== undefined &&
+    (typeof e.echoDropAssemblyHash !== "string" || !/^[0-9a-f]{64}$/.test(e.echoDropAssemblyHash))
+  )
+    return "bad echoDropAssemblyHash";
+  for (const k of ["echoDropAssemblyFiles", "echoDropRequests"] as const) {
+    const n = e[k];
+    if (n !== undefined && (typeof n !== "number" || !Number.isInteger(n) || n < 0))
+      return `bad ${k}`;
+  }
   if (
     e.sidecarPolicySha !== undefined &&
     (typeof e.sidecarPolicySha !== "string" || !/^[0-9a-f]{40}$/.test(e.sidecarPolicySha))
@@ -1252,25 +1282,21 @@ export function stopGroupsFor(gated: Pick<GatedBuild, "batchFacts"> | undefined)
 export const ECHO_DROP_FACT = "echo-drop-leg";
 
 /**
- * PR-680: leg EM's three facts, one per set of paths a mutant request can be on beyond PR-679's plain one: the sidecar
- * (`echo-drop:sidecar`), the stop groups (`echo-drop:stop`), both (`echo-drop:sidecar+stop`). A request drops its echoes
- * only when the key of its EXACT set reads `matches`; the empty set keeps PR-679's `ECHO_DROP_FACT` rule.
+ * PR-680 (r5b): leg EM's two facts, one per set of paths a mutant request can be on with a PASSED sidecar: the sidecar
+ * (`echo-drop:sidecar`), the sidecar and stop groups (`echo-drop:sidecar+stop`). A request drops its echoes only when the
+ * key of its EXACT set reads `matches`. The sets `{}` and `{stop}` have no key: they never lift (the embedded helper,
+ * PR-688), except `{}` under PR-679's own rule in a leg-ED or test session that rules the helper out.
  */
-export const ECHO_MODE_FACTS = [
-  "echo-drop:sidecar",
-  "echo-drop:stop",
-  "echo-drop:sidecar+stop",
-] as const;
+export const ECHO_MODE_FACTS = ["echo-drop:sidecar", "echo-drop:sidecar+stop"] as const;
 export type EchoModeFact = (typeof ECHO_MODE_FACTS)[number];
 
-/** PR-680: the key of a request's set, in the order sidecar, stop; `undefined` for the empty set (PR-679's rule). */
+/** PR-680: the key of a request's set; `undefined` for a set that has none (`{}` and `{stop}`: never lifted by a key). */
 export function echoModeKeyFor(set: {
   readonly sidecar: boolean;
   readonly stop: boolean;
 }): EchoModeFact | undefined {
   if (set.sidecar && set.stop) return "echo-drop:sidecar+stop";
   if (set.sidecar) return "echo-drop:sidecar";
-  if (set.stop) return "echo-drop:stop";
   return undefined;
 }
 

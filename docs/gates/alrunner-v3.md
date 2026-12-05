@@ -25,21 +25,38 @@ The legs:
 
 - PR-680 (R1327 step 3 prerequisite), leg EM: run by the update script on a PASS only (after leg SC, never on a refresh
   or a private gate, never changing the outcome) as `timeout <ECHO_MODE_TIMEOUT_S> bun scripts/al-runner-v3-echo-mode-facts.ts
-  --bin <binary> --out <file>`, on the build WITH its .NET sidecar beside it. Its readers are PR-442's own AL, renamed
-  mechanically (ids and the name prefix only, pinned by a test). It measures whether every entry's selector reads its own
-  resource, and whether any of PR-442's other channels carries, on the two paths PR-679 keeps its echoes on: `echo-drop:sidecar`, `echo-drop:stop` and
-  `echo-drop:sidecar+stop` (invented ids 50810-50829; spec `docs/superpowers/specs/2026-12-05-pr680-echo-drop-modes.md`).
-  24 fresh daemons (kind x replay x mode x run). An N daemon answers two requests; a P daemon four (stop, stop, no
-  stop, stop: production's order with a held request between). Requests 2 to 4 use FRESH resources, and every request is
-  judged at full strength. The sidecar kind's daemons are started with `--dotnet-sidecar <dll>` and no
-  `--dotnet-assembly-dir` (production with no probing paths). Two more
-  plain daemons (login replay off and on) each run one `es` entry alone, which must read `REFUSED`. In the sidecar kind
-  two `es` entries (own nonce, one .NET call only the sidecar answers) sit first and last, the readers adjacent, each
-  judged by its own row; the "between" proof is one request's last `es` then the next request's first. A key is written to `echoDropFacts` (`.gated` and the ledger row) only when its output entry has
-  `measured: true` and `matches`, with `echoDropSidecarSha`; a refresh strips both, a re-gate replaces them, and an output
-  naming another binary or sidecar sha256 is refused by name. `diverged` prints `al-runner-v3-echo-mode-carry: <key>`.
-  Leg C, the itest legs and every frozen figure do not move. The smoke run on `current` still has to record each key's
-  reading and the run time, and set `ECHO_MODE_TIMEOUT_S`.
+  --bin <binary> --out <file> --assembly-dir <dir> ... --probe-assembly <name> --probe-type <type>`, on the build WITH its
+  .NET sidecar beside it. It measures DO's shape only: a daemon started with `--dotnet-sidecar <the build's own sidecar
+  dll>` and one `--dotnet-assembly-dir` per folder of the gate's echo-mode entry (`<gate root>/echo-mode.config.json`:
+  `assemblyDirs` and `probeType`; the repo names no path). With no entry, or an empty one, both keys read `unmeasurable`,
+  no daemon is started and nothing is recorded. Its readers are PR-442's own AL, renamed mechanically (ids and the name
+  prefix only, pinned by a test), plus one pinned addition: `A_Reader1` reads the selector, round-trips its own resource
+  through `System.AppContext` and resolves the probe type from the folders, reporting `dn=` and `asm=`. It measures whether
+  every entry's selector reads its own resource, and whether any of PR-442's other channels carries: `echo-drop:sidecar`
+  (no stop) and `echo-drop:sidecar+stop` (PR-256's stop groups). There is no plain kind and no `echo-drop:stop`: al-runner
+  starts an embedded .NET helper whenever .NET 8 is reachable (R1351), so a daemon with no sidecar cannot be had, and the
+  sets `{}` and `{stop}` never lift. Invented ids 50810-50829; spec `docs/superpowers/specs/2026-12-05-pr680-echo-drop-modes.md`.
+  First a warm step: one daemon of the same binary with NO sidecar answers one `es` request in the probe's own fresh cache
+  (`ALRUNNER_CACHE`), so al-runner builds its embedded helper there; it counts only when its `es` reads its own nonce, its
+  `base` (`AppContext.BaseDirectory`) is not the passed sidecar's folder, and an `AlDotNetSidecar.dll` exists under
+  `<cache>/dotnet-sidecar/`. Then 12 fresh daemons (replay x mode x run). Each answers the backend's real warm-up request
+  (built by `encodeGroups`), then `ECHO_MODE_REQUESTS` (600) requests: N's plan (no echo, ECHOED, no echo) or P's plan (stop,
+  stop ECHOED, stop, no stop, stop) first, then the plan repeated, every request with FRESH resource names and judged at
+  full strength. Two `es` entries sit first and last of each request, the readers adjacent; each reports its own nonce, its
+  `base` (must be the passed sidecar's folder, after realpath) and its `cwd` (must lie under the probe's cache), so the
+  PASSED sidecar is proved positively, request by request. After the last daemon the cache must still hold the embedded
+  build and `dotnet-sidecar/run/`; its listing is recorded in the output. A helper switch inside a request is not seen
+  (stated limit). A key is written to `echoDropFacts` (`.gated` and the ledger row) only when its output entry has
+  `measured: true` and `matches`, with `echoDropSidecarSha`, `echoDropAssemblyDirs` (sorted realpaths), `echoDropAssemblyHash`
+  (sha256 of the sorted `folder, relative path, size, mtime` lines; a same-size rewrite that keeps its mtime is not seen),
+  `echoDropAssemblyFiles` and `echoDropRequests`; a refresh strips all of them, a re-gate replaces them, and an output
+  naming another binary sha256, another sidecar sha256 or another folder list than the gate config's is refused by name.
+  `diverged` prints `al-runner-v3-echo-mode-carry: <key>`. The consumer (the backend) drops a request's echoes only for a
+  PASSED sidecar whose sha256 (re-hashed at each daemon start) is the record's, with the same folder list and listing hash
+  (both computed by the one function the output uses), on a daemon that has served no more than `echoDropRequests`
+  requests (later ones keep their echoes, counted `echoKeptDepth`), and only on the key of its exact set; a stop session's
+  no-stop request needs both keys. Leg C, the itest legs and every frozen figure do not move. The smoke run on `current`
+  still has to record each key's reading, every `es` value, the cache listing and the run time, and set `ECHO_MODE_TIMEOUT_S`.
 - R790/R798: the speculative baseline (the baseline's one-shot calls run while alc proves the batch) is OFF by default and opt-in (`LETHAL_V3_SPECULATE_BASELINE=1`). No leg sets it, so every figure below is the sequential path's; the measured wash is in `docs/roadmap/R790.md`.
 - R762: a normal SESSION may replay a cached, fully passing probe (`.probe-cache-<digest>.json` beside `.gated`),
   keyed by the binary sha256, LethAL's probe code, bcVersion, the packages folder, alc, the cache dir and the `.gated`

@@ -1,32 +1,38 @@
 /**
- * PR-680 (R1327 step 3 prerequisite): leg EM's facts. PR-679 drops a mutant request's group echo entries on plain serve
- * requests only. This probe measures the two paths it kept them on: a daemon with the .NET sidecar, and a request with
- * stop groups (PR-256), and both together. Question: with the sidecar loaded, with stop groups, and with both, does every
- * entry's selector read its own resource, in a request and in the next request on the same daemon?
+ * PR-680 (R1327 step 3 prerequisite), r5b: leg EM's facts. PR-679 drops a mutant request's group echo entries on plain
+ * serve requests only. Since PR-688 no v3 session drops them unless its helper is a PASSED sidecar. This probe measures
+ * exactly DO's shape: a daemon started with `--dotnet-sidecar <the gated build's own sidecar dll>` and one
+ * `--dotnet-assembly-dir` per configured folder, with and without stop groups. Question: does every entry's selector read
+ * its own resource, request after request, also after an entry that called .NET and loaded from the folders?
  *
- * GATE-ONLY, like leg SC: the update gate runs it on a pass, with the build's own sidecar beside the binary, never in leg C
- * (PR-442's probe, its AL, `entryRequestBody` and `ENTRY_EXPECTED_ROWS` are untouched, so leg C and the itest figures do not
- * move). The record keeps a key only when it reads `matches` and was measured to its end (`measured: true`).
+ * Two keys: `echo-drop:sidecar` (runs without the stop) and `echo-drop:sidecar+stop` (runs with PR-256's flags). There is
+ * no plain kind: al-runner builds and starts an embedded .NET helper whenever .NET 8 is reachable (R1351), so a daemon
+ * with no sidecar cannot be had. The embedded helper is a never-lifting state, and the probe PROVES the passed sidecar
+ * answered: each `es` entry reports the helper's own `AppContext.BaseDirectory` and working folder.
  *
- * The layout is PR-442's in this probe's OWN copy (ids 50810-50829): e1 whole codeunit with resource `MUT-A`, e2 cut through
- * `A_Reader1` with `MUT-B`, in the modes T-flag, T-plain, C-method. Each run has its own fresh daemon, which answers two
- * requests (N), or four (P: stop, stop, no stop, stop). Requests 2 to 4 use FRESH resources, and every request is
- * judged at full strength (PR-442's per-run rule on all 14 channels, and the selector).
+ * GATE-ONLY, like leg SC: the update gate runs it on a pass, never in leg C (PR-442's probe, its AL, `entryRequestBody`
+ * and `ENTRY_EXPECTED_ROWS` are untouched, so leg C and the itest figures do not move). The record keeps a key only when it
+ * reads `matches` and was measured to its end (`measured: true`).
+ *
+ * The layout is PR-442's in this probe's OWN copy (ids 50810-50829): e1 whole codeunit with its resource, e2 cut through
+ * `A_Reader1`, in the modes T-flag, T-plain, C-method. 2 replay x 3 modes x 2 runs = 12 daemons, plus one warm-step daemon.
  */
 import { randomUUID } from "node:crypto";
-import { mkdir, writeFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { existsSync, realpathSync } from "node:fs";
+import { mkdir, mkdtemp, readdir, writeFile } from "node:fs/promises";
+import { isAbsolute, join, resolve, sep } from "node:path";
+import { SELECTOR_RESOURCE_NAME } from "@lethal/schemata";
 import {
   AlRunnerServer,
   AlRunnerServerRequestError,
   type ServerSpawnFn,
   defaultServerSpawn,
 } from "./al-runner-server";
+import { type AssemblyFingerprint, assemblyFingerprint } from "./al-runner-v3-assembly-fingerprint";
 import {
   ENTRY_CHANNELS,
   ENTRY_MODES,
   ENTRY_RESOURCE,
-  ENTRY_SENT,
   ENTRY_TARGET_AL,
   ENTRY_TESTS_AL,
   type EntryMode,
@@ -36,45 +42,93 @@ import {
   isCleanDefault,
   parseReaderMessage,
 } from "./al-runner-v3-contract";
-import { resourcesDigest } from "./al-runner-v3-entries";
+import {
+  type EntryGroup,
+  type IsolatedSelection,
+  type SentEntry,
+  encodeGroups,
+  resourcesDigest,
+} from "./al-runner-v3-entries";
 import { ECHO_MODE_FACTS, type EchoModeFact } from "./al-runner-v3-pins";
 import { v3MutantDaemonEnv } from "./al-runner-v3-seed";
 import { absToolPath } from "./publisher";
 
-export type EchoKind = "plain" | "sidecar";
-/** N: PR-442's request (no stop). P: the same request with PR-256's flags, one stop group an entry. */
+/** N: no stop. P: PR-256's flags (`stopAfterFirstFailure`, one `stopGroup` an entry). */
 export type EchoRunKind = "N" | "P";
 
-/** The reader codeunit's id as a row names it. */
-export const ECHO_MODE_CU = "Codeunit50820";
-/** The `es` entry's codeunit (sidecar kind only): one test, `Proof`. */
+/**
+ * How many requests each probe daemon serves after its warm-up. DO's daemons serve about 33 on average (do1); 600 is the
+ * depth the record claims, and the consumer keeps its echoes past it (`echoKeptDepth`). One exported constant: tests pass a
+ * small `requests` instead.
+ */
+export const ECHO_MODE_REQUESTS = 600;
+
+/** The reader codeunit's id and its name as a row names it. */
+export const ECHO_READER_ID = 50820;
+export const ECHO_MODE_CU = `Codeunit${ECHO_READER_ID}`;
+/** The echo codeunit: the backend's echo (`emitSelectorEcho`) as this probe has it, reading the probe's selector. */
+export const ECHO_ECHO_ID = 50828;
+/** The `es` entry's codeunit: one test, `Proof`. */
 export const ECHO_ES_CU = "Codeunit50829";
-/** What the `es` test reports for a sidecar call that was refused at run time. */
+/** What the `es` test reports for a .NET call that was refused at run time. */
 export const ECHO_REFUSED = "REFUSED";
 /** The default of the resource file: what a reader reads when no resource was sent. */
 export const ECHO_NONE = "NONE";
-/** f(nonce): what an `es` entry's test fails with when the sidecar answered its own resource. */
+/** f(nonce): what an `es` entry's test fails with when the helper answered its own resource. */
 export const echoSidecarValue = (nonce: string): string => `SC:${nonce}`;
-/**
- * The ids of the two `es` entries of a sidecar-kind request, in request order: s1 first, s3 last, the readers ADJACENT in
- * between (review B1: an es between two readers is exactly the extra entry an echo is, and would hide the case under test).
- * The "between" proof is one request's s3 and the next request's s1 on the same daemon.
- */
+/** The ids of the two `es` entries of a request: s1 first, s3 last, the readers ADJACENT in between. */
 export const ECHO_ES_IDS = ["s1", "s3"] as const;
 /** A fresh nonce for one `es` entry: random, never reused. */
 export const freshEchoNonce = (): string => `N${randomUUID().replaceAll("-", "")}`;
+/** The AL puts `|` where a path has a space (a reader value is a run of non-space characters). */
+const decodePath = (v: string): string => v.replaceAll("|", " ");
 
 /** The wall-clock cap of one request of the probe (the same value as leg C's probes). */
 const REQUEST_DEADLINE_MS = 120_000;
 const TEST_TIMEOUT_S = 3;
 
 // ---------------------------------------------------------------------------------------------------------------------
+// The gate config entry
+// ---------------------------------------------------------------------------------------------------------------------
+
+/** The type `A_Reader1` loads from the configured folders: an assembly name and a type name. */
+export interface EchoProbeType {
+  readonly assembly: string;
+  readonly type: string;
+}
+/**
+ * The update gate's echo-mode entry: the assembly folders a daemon is started with (DO passes its own), and the probe
+ * type that must resolve from them. The repo names no machine path: this lives in the gate's own folder.
+ */
+export interface EchoModeConfig {
+  readonly assemblyDirs: readonly string[];
+  readonly probeType: EchoProbeType;
+}
+
+/** Strict parse of the gate config entry; anything else throws (an empty folder list included: never a default). */
+export function parseEchoModeConfig(raw: unknown): EchoModeConfig {
+  const o = (raw ?? {}) as Record<string, unknown>;
+  const dirs = o.assemblyDirs;
+  if (!Array.isArray(dirs) || dirs.length === 0)
+    throw new Error('echo-mode config: "assemblyDirs" must be a non-empty list of folders');
+  for (const d of dirs)
+    if (typeof d !== "string" || !isAbsolute(d))
+      throw new Error(
+        `echo-mode config: "assemblyDirs" entry ${JSON.stringify(d)} is not an absolute path`,
+      );
+  const p = (o.probeType ?? {}) as Record<string, unknown>;
+  // The names go into generated AL: only the characters of an assembly or type name.
+  if (typeof p.assembly !== "string" || !/^[\w.-]+$/.test(p.assembly))
+    throw new Error('echo-mode config: "probeType.assembly" is not an assembly name');
+  if (typeof p.type !== "string" || !/^[\w.+]+$/.test(p.type))
+    throw new Error('echo-mode config: "probeType.type" is not a type name');
+  return { assemblyDirs: dirs as string[], probeType: { assembly: p.assembly, type: p.type } };
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
 // The probe's invented AL. Ids 50810-50819 (the target) and 50820-50829 (the tests): free in this repo's fixtures and the
 // other probes (PR-442 50450-50469, PR-342/452 50780-50799, PR-676 50800-50809). The READERS are PR-442's own AL
-// (`ENTRY_TARGET_AL`, `ENTRY_TESTS_AL`), unchanged except for a mechanical rename (below): the same state, temp buffer,
-// events, subscribers and Lib channels, and readers that report every channel. They ALWAYS fail with `MEASURED` and their
-// values, so a row's message carries them. Renamed ids 50450-50457 -> 50810-50817, 50460-50461 -> 50820-50821; the es
-// codeunits take the free ids 50818 (target) and 50829 (tests).
+// (`ENTRY_TARGET_AL`, `ENTRY_TESTS_AL`), moved by a mechanical rename (below), plus ONE pinned addition in `A_Reader1`.
 // ---------------------------------------------------------------------------------------------------------------------
 
 /** PR-442's object ids, and where the probe moves each. Every id the two sources use is a key here (a test pins it). */
@@ -108,23 +162,81 @@ export function renameEntryAl(source: string): string {
     .replaceAll(ECHO_NAME_FROM, ECHO_NAME_TO);
 }
 
-/** The reader target (selector and app-side state) and the reader tests, the same in BOTH kinds. */
-const SELECTOR_AL = renameEntryAl(ENTRY_TARGET_AL);
-const READERS_AL = renameEntryAl(ENTRY_TESTS_AL);
+/** The renamed target (selector and app-side state) and the renamed readers, before the probe's own addition. */
+export const RENAMED_SELECTOR_AL = renameEntryAl(ENTRY_TARGET_AL);
+export const RENAMED_READERS_AL = renameEntryAl(ENTRY_TESTS_AL);
+
+/** Replaces `from` with `to` once; throws when `from` is not in `source` exactly once (the pinned addition cannot drift). */
+function replaceOnce(source: string, from: string, to: string): string {
+  const at = source.indexOf(from);
+  if (at < 0 || source.indexOf(from, at + 1) >= 0)
+    throw new Error(
+      `echo-mode probe: the renamed readers do not hold ${JSON.stringify(from.slice(0, 60))} exactly once`,
+    );
+  return source.slice(0, at) + to + source.slice(at + from.length);
+}
 
 /**
- * The sidecar kind's extra target code, used ONLY by the `es` entry's own codeunit (never by a reader). `Proof` reads the
- * entry's resource (a fresh nonce) and makes one .NET call, `System.AppContext.SetData/GetData`, which a daemon with no
- * sidecar refuses (leg SC measured that on this family). It returns `SC:<nonce>`, or `REFUSED` when the call throws.
- * AppContext is a process-wide channel, but the value is judged by the `es` row alone and every `es` has its own nonce,
- * so a stale value cannot pass.
+ * The ONE addition to the readers (r5 adversary S1): DO's mutant entries load the selector AND call .NET, then the next entry
+ * reads the selector. `A_Reader1` reads the selector, then round-trips its own resource through `System.AppContext` and
+ * resolves the probe type from the configured folders, and reports `dn=` (the round-tripped value) and `asm=` (the probe
+ * type's `Assembly.Location`) at the end of its message. It touches no selector state. Pinned by its own test.
  */
-const SIDECAR_AL = `dotnet
+export function readersWithDotnetCall(renamed: string = RENAMED_READERS_AL): string {
+  let s = renamed;
+  s = replaceOnce(
+    s,
+    `        GlobalInt: Integer;
+        Lib: Codeunit "P680 Lib";
+`,
+    `        GlobalInt: Integer;
+        Lib: Codeunit "P680 Lib";
+        Extra: Text;
+`,
+  );
+  s = replaceOnce(
+    s,
+    `    procedure A_Reader1()
+    begin
+        Report();
+    end;
+`,
+    `    procedure A_Reader1()
+    var
+        Selector: Codeunit "P680 Selector";
+        Dn: Codeunit "P680 Dn";
+        Read: Text;
+    begin
+        Read := Selector.Current();
+        Extra := StrSubstNo(' dn=%1 asm=%2', Dn.Round(Selector.Fresh()), Dn.ProbeAsm());
+        Report();
+    end;
+`,
+  );
+  return replaceOnce(s, "Error(Part1 + Part2);", "Error(Part1 + Part2 + Extra);");
+}
+
+/**
+ * The probe's extra target code: the `es` codeunit (50818) and the `Dn` codeunit (50819). `Proof` reads the entry's resource
+ * (a fresh nonce) and makes one .NET call, `System.AppContext.SetData/GetData`; `Base` and `Cwd` read the helper process's own
+ * `AppContext.BaseDirectory` and `Environment.CurrentDirectory`. `Dn.Round` is `A_Reader1`'s round trip and `Dn.ProbeAsm`
+ * resolves the configured probe type (a type that must load from the folders) and returns its `Assembly.Location`. A space
+ * in a path becomes `|` (a reader value is a run of non-space characters).
+ */
+export function probeTargetAl(probe: EchoProbeType): string {
+  return `dotnet
 {
     assembly("mscorlib")
     {
         type("System.AppContext"; "P680 AppContext") { }
         type("System.Object"; "P680 Object") { }
+        type("System.Environment"; "P680 Environment") { }
+        type("System.Type"; "P680 Type") { }
+        type("System.Reflection.Assembly"; "P680 Assembly") { }
+    }
+    assembly("${probe.assembly}")
+    {
+        type("${probe.type}"; "P680 Probe") { }
     }
 }
 
@@ -141,6 +253,20 @@ codeunit 50818 "P680 Sidecar"
         exit('${ECHO_REFUSED}');
     end;
 
+    procedure Base(): Text
+    var
+        Context: DotNet "P680 AppContext";
+    begin
+        exit(ConvertStr(Context.BaseDirectory, ' ', '|'));
+    end;
+
+    procedure Cwd(): Text
+    var
+        Env: DotNet "P680 Environment";
+    begin
+        exit(ConvertStr(Env.CurrentDirectory, ' ', '|'));
+    end;
+
     [TryFunction]
     local procedure TryRoundTrip(Value: Text; var V: Text)
     var
@@ -155,10 +281,37 @@ codeunit 50818 "P680 Sidecar"
             V := Data.ToString();
     end;
 }
-`;
 
-/** The es entry's codeunit (sidecar kind only): one test that fails with the sidecar's value for its own resource. */
-const ES_TESTS_AL = `
+codeunit 50819 "P680 Dn"
+{
+    procedure Round(Value: Text): Text
+    var
+        Context: DotNet "P680 AppContext";
+        Data: DotNet "P680 Object";
+    begin
+        Context.SetData('LETHAL_P680_DN', Value);
+        Data := Context.GetData('LETHAL_P680_DN');
+        if IsNull(Data) then
+            exit('${ECHO_NONE}');
+        exit(Data.ToString());
+    end;
+
+    procedure ProbeAsm(): Text
+    var
+        Probe: DotNet "P680 Probe";
+        T: DotNet "P680 Type";
+        A: DotNet "P680 Assembly";
+    begin
+        T := GetDotNetType(Probe);
+        A := T.Assembly;
+        exit(ConvertStr(A.Location, ' ', '|'));
+    end;
+}
+`;
+}
+
+/** The es entry's codeunit and the echo codeunit, in the tests app. */
+const ES_AND_ECHO_TESTS_AL = `
 codeunit 50829 "P680 Sidecar Entry Tests"
 {
     Subtype = Test;
@@ -168,20 +321,35 @@ codeunit 50829 "P680 Sidecar Entry Tests"
     var
         Sidecar: Codeunit "P680 Sidecar";
     begin
-        Error('MEASURED sidecar=%1', Sidecar.Proof());
+        Error('MEASURED sidecar=%1 base=%2 cwd=%3', Sidecar.Proof(), Sidecar.Base(), Sidecar.Cwd());
+    end;
+}
+
+codeunit ${ECHO_ECHO_ID} "P680 Echo Tests"
+{
+    Subtype = Test;
+
+    [Test]
+    procedure Echo()
+    var
+        Selector: Codeunit "P680 Selector";
+        Written: Text;
+        Seen: Text;
+    begin
+        Written := NavApp.GetResourceAsText('${ENTRY_RESOURCE}', TextEncoding::UTF8);
+        Seen := Selector.Current();
+        Error('MEASURED echo=%1 selector=%2', Written, Seen);
     end;
 }
 `;
 
 const GUID_BASE = "5b6a2c1e-4f3d-4e8a-9c21-680000000";
-const appJsons = (kind: EchoKind): { target: string; tests: string } => {
-  const n = kind === "plain" ? ["01", "02"] : ["03", "04"];
-  const label = kind === "plain" ? "Plain" : "Sidecar";
-  const targetId = `${GUID_BASE}0${n[0]}`;
+const appJsons = (): { target: string; tests: string } => {
+  const targetId = `${GUID_BASE}003`;
   return {
     target: JSON.stringify({
       id: targetId,
-      name: `PR680 Echo Mode ${label} Target`,
+      name: "PR680 Echo Mode Target",
       publisher: "LethAL",
       version: "1.0.0.0",
       idRanges: [{ from: 50810, to: 50819 }],
@@ -192,17 +360,12 @@ const appJsons = (kind: EchoKind): { target: string; tests: string } => {
       application: null,
     }),
     tests: JSON.stringify({
-      id: `${GUID_BASE}0${n[1]}`,
-      name: `PR680 Echo Mode ${label} Tests`,
+      id: `${GUID_BASE}004`,
+      name: "PR680 Echo Mode Tests",
       publisher: "LethAL",
       version: "1.0.0.0",
       dependencies: [
-        {
-          id: targetId,
-          name: `PR680 Echo Mode ${label} Target`,
-          publisher: "LethAL",
-          version: "1.0.0.0",
-        },
+        { id: targetId, name: "PR680 Echo Mode Target", publisher: "LethAL", version: "1.0.0.0" },
       ],
       idRanges: [{ from: 50820, to: 50829 }],
       target: "OnPrem",
@@ -217,123 +380,193 @@ const appJsons = (kind: EchoKind): { target: string; tests: string } => {
 // The requests and the expected rows
 // ---------------------------------------------------------------------------------------------------------------------
 
-/**
- * The resource each entry is sent in request `index` of a daemon (0 to 3). Request 0 is PR-442's (MUT-Z, MUT-A, MUT-B);
- * the others use FRESH resources, never one an earlier request used (review S2: a swap would let a reader that kept the
- * previous request's value pass by luck). Indexes 2 and 3 exist only in P runs.
- */
-export const ECHO_REQUEST_RESOURCES: readonly Readonly<Record<string, string>>[] = [
-  { e0: ENTRY_SENT.e0 ?? "", e1: ENTRY_SENT.e1 ?? "", e2: ENTRY_SENT.e2 ?? "" },
-  { e0: "MUT-Y", e1: "MUT-C", e2: "MUT-D" },
-  { e0: "MUT-X", e1: "MUT-E", e2: "MUT-F" },
-  { e0: "MUT-W", e1: "MUT-G", e2: "MUT-H" },
-];
-export function echoModeResources(index: number): Readonly<Record<string, string>> {
-  const r = ECHO_REQUEST_RESOURCES[index];
-  if (r === undefined) throw new Error(`echo-mode probe: no request ${index}`);
-  return r;
+/** One planned request of a daemon: which, whether it carries the stop, whether it carries its group echo entries. */
+export interface EchoPlanStep {
+  readonly index: number;
+  readonly stop: boolean;
+  readonly echoed: boolean;
 }
 
-/**
- * The requests one daemon answers, in order. `stop`: the request carries PR-256's flags. N runs: two requests. P runs:
- * two with the stop, a THIRD on the same daemon WITHOUT it (N's shape, review S4, judged by N's table), then a FOURTH
- * with the stop again (review S-new: production's order is stop, held no-stop, stop, and a stopped request that follows
- * a no-stop one was never measured).
- */
-export function echoModeRequestPlan(run: EchoRunKind): readonly { index: number; stop: boolean }[] {
-  return run === "N"
-    ? [
-        { index: 0, stop: false },
-        { index: 1, stop: false },
-      ]
-    : [
-        { index: 0, stop: true },
-        { index: 1, stop: true },
-        { index: 2, stop: false },
-        { index: 3, stop: true },
-      ];
-}
+/** The planned shapes, in order. N: no-echo, ECHOED, no-echo. P: stop, stop ECHOED, stop, no-stop, stop. */
+const BASE_PLAN: Readonly<Record<EchoRunKind, readonly { stop: boolean; echoed: boolean }[]>> = {
+  N: [
+    { stop: false, echoed: false },
+    { stop: false, echoed: true },
+    { stop: false, echoed: false },
+  ],
+  P: [
+    { stop: true, echoed: false },
+    { stop: true, echoed: true },
+    { stop: true, echoed: false },
+    { stop: false, echoed: false },
+    { stop: true, echoed: false },
+  ],
+};
 
 /**
- * One request body (PR-442's three shapes, in this probe's own code). `run` P adds PR-256's flags: `stopAfterFirstFailure`
- * and one `stopGroup` an entry. Returns the body and the resource text sent for each of its entries.
- *
- * The sidecar kind carries two `es` entries (ids s1, s3), each with its own nonce as its resource: s1 before the readers
- * and s3 after them, the readers ADJACENT (e1, e2; C-method e0, e1, e2). The plain kind sends NONE: a refused .NET row
- * among the readers would give them ADR-083's ran-after shape, so `nonces` on the plain kind, or a sidecar kind without
- * exactly two, is refused here and nothing is built. `index`: which request of the daemon (its resources, see
- * `ECHO_REQUEST_RESOURCES`); `run` is the SHAPE of this request (P: the stop flags), not of the daemon.
+ * The requests one daemon answers after its warm-up, in order: the planned shapes first, then the plan repeated with fresh
+ * resources up to `total` (default `ECHO_MODE_REQUESTS`). Throws when `total` is shorter than the plan.
+ */
+export function echoModeRequestPlan(
+  run: EchoRunKind,
+  total: number = ECHO_MODE_REQUESTS,
+): readonly EchoPlanStep[] {
+  const base = BASE_PLAN[run];
+  if (!Number.isInteger(total) || total < base.length)
+    throw new Error(
+      `echo-mode probe: ${total} requests are fewer than the ${base.length} the plan needs`,
+    );
+  return Array.from({ length: total }, (_, index) => {
+    const step = base[index % base.length];
+    if (step === undefined) throw new Error("echo-mode probe: empty plan");
+    return { index, ...step };
+  });
+}
+
+/** The resources of the first planned requests (PR-442's Z/A/B first), per run. */
+const FIRST_RESOURCES: Readonly<
+  Record<EchoRunKind, readonly (readonly [string, string, string])[]>
+> = {
+  N: [
+    ["MUT-Z", "MUT-A", "MUT-B"],
+    ["MUT-V", "MUT-I", "MUT-J"],
+    ["MUT-Y", "MUT-C", "MUT-D"],
+  ],
+  P: [
+    ["MUT-Z", "MUT-A", "MUT-B"],
+    ["MUT-U", "MUT-K", "MUT-L"],
+    ["MUT-Y", "MUT-C", "MUT-D"],
+    ["MUT-X", "MUT-E", "MUT-F"],
+    ["MUT-W", "MUT-G", "MUT-H"],
+  ],
+};
+
+/**
+ * The resource each entry is sent in request `index` of a run's daemon. The first ones are named; every later one is
+ * generated (`MUT-R<index>-<n>`), so no name is ever used twice on a daemon, however deep.
+ */
+export function echoModeResources(
+  run: EchoRunKind,
+  index: number,
+): Readonly<Record<"e0" | "e1" | "e2", string>> {
+  const named = FIRST_RESOURCES[run][index];
+  const [e0, e1, e2] = named ?? [`MUT-R${index}-0`, `MUT-R${index}-1`, `MUT-R${index}-2`];
+  return { e0, e1, e2 };
+}
+
+/** Which entry ids a request holds: the readers' ids, and each group's echo id when the request carries echoes. */
+export interface EchoLayout {
+  readonly ids: Readonly<{ e0?: string; e1: string; e2: string }>;
+  readonly echoIds?: Readonly<{ e0?: string; e1?: string; e2?: string }>;
+}
+
+export interface EchoModeBodyOut {
+  readonly body: Record<string, unknown>;
+  /** The resource text sent for each entry id (the es entries and the echoes included). */
+  readonly sent: Readonly<Record<string, string>>;
+  readonly layout: EchoLayout;
+}
+
+/** The request fields every request of a mode shares (and the warm-up too). */
+function modeBase(mode: EntryMode, roots: readonly string[]): Record<string, unknown> {
+  return {
+    command: "runTests",
+    sourcePaths: [...roots],
+    testIsolation: mode === "C-method" ? "codeunit" : "test",
+    ...(mode === "T-plain" ? {} : { runSelectedOnly: true }),
+  };
+}
+
+/** The cut e2 carries in the T modes: PR-442's `excludeTests`. */
+const CUT = [`${ECHO_MODE_CU}.B_Writer`, `${ECHO_MODE_CU}.C_Reader2`];
+/** C-method's two single-test entries, as the backend's isolated calls: call 1 is B_Writer, call 2 is A_Reader1. */
+const ISOLATED: Readonly<Record<number, IsolatedSelection>> = {
+  1: { codeunit: ECHO_READER_ID, test: `${ECHO_MODE_CU}.B_Writer` },
+  2: { codeunit: ECHO_READER_ID, test: `${ECHO_MODE_CU}.A_Reader1` },
+};
+
+/** The body of a SentEntry the way the backend's `sendInFlight` builds it (stop group an entry in a stop request). */
+const bodyEntry = (e: SentEntry, stop: boolean): Record<string, unknown> => ({
+  id: e.id,
+  resources: e.resources,
+  test: e.test,
+  ...(e.excludeTests !== undefined ? { excludeTests: e.excludeTests } : {}),
+  ...(stop ? { stopGroup: e.id } : {}),
+});
+
+/**
+ * One request body. The reader and echo entries come from the BACKEND's own encoder (`encodeGroups`, the `<key>|echo` entry
+ * before each group, calling the probe's selector codeunit as the backend's echo calls the session's); a test pins them to
+ * it. `stop`: PR-256's flags and one `stopGroup` an entry. `echoed`: with the group echo entries. `nonces`: exactly two,
+ * one per `es` entry (s1 before the readers, s3 after; the readers stay adjacent).
  */
 export function echoModeBody(
   mode: EntryMode,
-  run: EchoRunKind,
+  stop: boolean,
+  echoed: boolean,
   roots: readonly string[],
-  index: number,
-  kind: EchoKind,
-  nonces: readonly string[] = [],
-  cu: string = ECHO_MODE_CU,
-): { readonly body: Record<string, unknown>; readonly sent: Readonly<Record<string, string>> } {
-  if (kind === "plain" && nonces.length > 0)
-    throw new Error("echo-mode probe: a plain-kind request must not carry an es entry");
-  if (kind === "sidecar" && nonces.length !== ECHO_ES_IDS.length)
+  res: Readonly<Record<"e0" | "e1" | "e2", string>>,
+  nonces: readonly string[],
+): EchoModeBodyOut {
+  if (nonces.length !== ECHO_ES_IDS.length)
     throw new Error(
-      `echo-mode probe: a sidecar-kind request carries ${ECHO_ES_IDS.length} es entries, got ${nonces.length} nonce(s)`,
+      `echo-mode probe: a request carries ${ECHO_ES_IDS.length} es entries, got ${nonces.length} nonce(s)`,
     );
-  const res = echoModeResources(index);
-  const text = (id: string): string =>
-    res[id] ?? nonces[ECHO_ES_IDS.findIndex((x) => x === id)] ?? "";
-  const es = (id: string) =>
-    withStop({ id, resources: { [ENTRY_RESOURCE]: text(id) }, test: `${ECHO_ES_CU}.` });
-  /** Puts the es entries around the reader entries (none for the plain kind). */
-  const around = <T>(readers: readonly T[], s: (id: string) => T): T[] => {
-    if (kind === "plain") return [...readers];
-    return [s("s1"), ...readers, s("s3")];
+  const c = mode === "C-method";
+  const labels = c ? (["e0", "e1", "e2"] as const) : (["e1", "e2"] as const);
+  const groups: EntryGroup[] = labels.map((l) => ({
+    mutantId: res[l],
+    codeunits: [c && l === "e1" ? 1 : c && l === "e2" ? 2 : ECHO_READER_ID],
+  }));
+  const encoded = encodeGroups(
+    groups,
+    ECHO_ECHO_ID,
+    (call) => ISOLATED[call],
+    (_cu, g) => (!c && g.mutantId === res.e2 ? CUT : undefined),
+    echoed,
+  );
+  const readerId = (l: "e0" | "e1" | "e2"): string => {
+    const e = encoded.find((x) => !x.echo && x.mutantId === res[l]);
+    if (e === undefined) throw new Error(`echo-mode probe: no entry for ${l}`);
+    return e.id;
   };
-  const sentOf = (ids: readonly string[]) =>
-    Object.fromEntries(
-      [...(kind === "sidecar" ? ECHO_ES_IDS : []), ...ids].map((id) => [id, text(id)] as const),
-    );
-  const withStop = <T extends { id: string }>(e: T): T & { stopGroup?: string } =>
-    run === "P" ? { ...e, stopGroup: e.id } : e;
-  const cut = [`${cu}.B_Writer`, `${cu}.C_Reader2`];
-  const base = {
-    command: "runTests",
-    sourcePaths: [...roots],
-    ...(run === "P" ? { stopAfterFirstFailure: true } : {}),
-  };
-  const entry = (id: string, test: string, excludeTests?: readonly string[]) =>
-    withStop({
-      id,
-      resources: { [ENTRY_RESOURCE]: text(id) },
-      test,
-      ...(excludeTests !== undefined ? { excludeTests } : {}),
-    });
-  if (mode === "T-flag" || mode === "T-plain")
-    return {
-      body: {
-        ...base,
-        testIsolation: "test",
-        ...(mode === "T-flag" ? { runSelectedOnly: true } : {}),
-        entries: around([entry("e1", `${cu}.`), entry("e2", `${cu}.`, cut)], es),
-      },
-      sent: sentOf(["e1", "e2"]),
-    };
+  const es = (id: (typeof ECHO_ES_IDS)[number], nonce: string): Record<string, unknown> => ({
+    id,
+    resources: { [ENTRY_RESOURCE]: nonce },
+    test: `${ECHO_ES_CU}.`,
+    ...(stop ? { stopGroup: id } : {}),
+  });
+  const [n1, n3] = nonces as readonly [string, string];
+  const entries = [es("s1", n1), ...encoded.map((e) => bodyEntry(e, stop)), es("s3", n3)];
+  const sent: Record<string, string> = { s1: n1, s3: n3 };
+  for (const e of encoded) sent[e.id] = String(e.resources[SELECTOR_RESOURCE_NAME]);
+  const ids = { ...(c ? { e0: readerId("e0") } : {}), e1: readerId("e1"), e2: readerId("e2") };
+  const echoIds = Object.fromEntries(labels.map((l) => [l, `${res[l]}|echo`] as const));
   return {
     body: {
-      ...base,
-      testIsolation: "codeunit",
-      runSelectedOnly: true,
-      entries: around(
-        [entry("e0", `${cu}.`), entry("e1", `${cu}.B_Writer`), entry("e2", `${cu}.A_Reader1`)],
-        es,
-      ),
+      ...modeBase(mode, roots),
+      ...(stop ? { stopAfterFirstFailure: true } : {}),
+      entries,
     },
-    sent: sentOf(["e0", "e1", "e2"]),
+    sent,
+    layout: { ids, ...(echoed ? { echoIds } : {}) },
   };
 }
 
-/** The request of one `es` entry alone, sent to a PLAIN daemon: it must read REFUSED. `nonce`: its resource. */
-export function echoModeRefusedBody(
+/**
+ * The warm-up request of a daemon, built as the backend builds its own (`sendInFlight`'s warm-up kind): one group `NONE`
+ * over the reader codeunit, WITH its echo entry, in the daemon's mode. Judged only for an answer.
+ */
+export function echoModeWarmupBody(
+  mode: EntryMode,
+  roots: readonly string[],
+): Record<string, unknown> {
+  const encoded = encodeGroups([{ mutantId: "NONE", codeunits: [ECHO_READER_ID] }], ECHO_ECHO_ID);
+  return { ...modeBase(mode, roots), entries: encoded.map((e) => bodyEntry(e, false)) };
+}
+
+/** The warm step's request: one `es` entry alone, on a daemon that is NOT given the sidecar. */
+export function echoModeWarmStepBody(
   roots: readonly string[],
   nonce: string,
 ): Record<string, unknown> {
@@ -342,47 +575,58 @@ export function echoModeRefusedBody(
     sourcePaths: [...roots],
     testIsolation: "test",
     runSelectedOnly: true,
-    entries: [{ id: "r0", resources: { [ENTRY_RESOURCE]: nonce }, test: `${ECHO_ES_CU}.` }],
+    entries: [{ id: "w0", resources: { [ENTRY_RESOURCE]: nonce }, test: `${ECHO_ES_CU}.` }],
   };
 }
 
 /**
  * `pass`/`fail`: ran with that status; `skip`: skipped by the stop (error, notRun, PR-256's pinned text); `es`: an `es`
- * entry's one test, which fails with the sidecar's value (judged by its own row only).
+ * entry's one test, which fails with the helper's value (judged by its own row only); `echo`: a group's echo test, which
+ * fails with the selector's read.
  */
-export type EchoRowKind = "pass" | "fail" | "skip" | "es";
+export type EchoRowKind = "pass" | "fail" | "skip" | "es" | "echo";
 export type EchoExpectedRow = readonly [entry: string, name: string, kind: EchoRowKind];
 
 /**
- * The rows a request must stream, in order. N is PR-442's shape; P is the stop shape: in T-flag and T-plain `A_Reader1` of
- * e1 fails (the stop), `B_Writer` and `C_Reader2` are skipped, then e2 runs; in C-method the stop fires in e0's first
- * reader and e1 (`B_Writer` alone) passes. The sidecar kind adds one failed `es` row first and one last (the readers
- * adjacent); each is its own stop group, so it stops only itself.
+ * The rows a request must stream, in order, written in contract code. N is PR-442's shape; with the stop, in T-flag and
+ * T-plain `A_Reader1` of e1 fails (the stop), `B_Writer` and `C_Reader2` are skipped, then e2 runs; in C-method the stop
+ * fires in e0's first reader and e1 (`B_Writer` alone) passes. One failed `es` row first and one last (the readers
+ * adjacent); each `es` and each echo is its own stop group, so it stops only itself. An echoed request has its group's echo
+ * row before each group's reader rows.
  */
 export function echoModeExpectedRows(
   mode: EntryMode,
-  kind: EchoKind,
-  run: EchoRunKind,
+  stop: boolean,
+  layout: EchoLayout,
 ): readonly EchoExpectedRow[] {
-  const second: EchoRowKind = run === "P" ? "skip" : "pass";
-  const third: EchoRowKind = run === "P" ? "skip" : "fail";
-  const plain: readonly EchoExpectedRow[] =
+  const second: EchoRowKind = stop ? "skip" : "pass";
+  const third: EchoRowKind = stop ? "skip" : "fail";
+  const { ids, echoIds } = layout;
+  const echo = (l: "e0" | "e1" | "e2"): EchoExpectedRow[] => {
+    const id = echoIds?.[l];
+    return id === undefined ? [] : [[id, "Echo", "echo"]];
+  };
+  const body: EchoExpectedRow[] =
     mode === "C-method"
       ? [
-          ["e0", "A_Reader1", "fail"],
-          ["e0", "B_Writer", second],
-          ["e0", "C_Reader2", third],
-          ["e1", "B_Writer", "pass"],
-          ["e2", "A_Reader1", "fail"],
+          ...echo("e0"),
+          [ids.e0 ?? "?", "A_Reader1", "fail"],
+          [ids.e0 ?? "?", "B_Writer", second],
+          [ids.e0 ?? "?", "C_Reader2", third],
+          ...echo("e1"),
+          [ids.e1, "B_Writer", "pass"],
+          ...echo("e2"),
+          [ids.e2, "A_Reader1", "fail"],
         ]
       : [
-          ["e1", "A_Reader1", "fail"],
-          ["e1", "B_Writer", second],
-          ["e1", "C_Reader2", third],
-          ["e2", "A_Reader1", "fail"],
+          ...echo("e1"),
+          [ids.e1, "A_Reader1", "fail"],
+          [ids.e1, "B_Writer", second],
+          [ids.e1, "C_Reader2", third],
+          ...echo("e2"),
+          [ids.e2, "A_Reader1", "fail"],
         ];
-  if (kind === "plain") return plain;
-  return [["s1", "Proof", "es"], ...plain, ["s3", "Proof", "es"]];
+  return [["s1", "Proof", "es"], ...body, ["s3", "Proof", "es"]];
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -404,23 +648,54 @@ export type EchoModeAnswer =
     }
   | { readonly failed: string };
 
-export interface EchoModeRequest {
-  /** Which request of its daemon this was (0, 1, 2), as `echoModeRequestPlan` built it. */
-  readonly index: number;
-  /** True when it carried the stop flags (P runs, requests 0 and 1). Its rows are judged by the shape it HAD. */
-  readonly stop: boolean;
+export interface EchoModeRequest extends EchoPlanStep {
   /** The resource text LethAL sent for each entry of the request. */
   readonly sent: Readonly<Record<string, string>>;
+  readonly layout: EchoLayout;
   readonly answer: EchoModeAnswer;
 }
-/** One run: one fresh daemon and its requests in order (N: 2; P: 2 with the stop, then 1 without, fresh resources each). */
+/** One run: one fresh daemon, its warm-up and its requests in order. */
 export interface EchoModeRun {
-  readonly kind: EchoKind;
   readonly replay: boolean;
   readonly mode: EntryMode;
   readonly run: EchoRunKind;
+  /** The answer to the backend's real warm-up request (judged only for an answer). */
+  readonly warmup: EchoModeAnswer;
   readonly requests: readonly EchoModeRequest[];
 }
+
+/** What the judge needs to know about the machine the probe ran on. */
+export interface EchoJudgeContext {
+  /** The folder the passed sidecar sits in. */
+  readonly sidecarDir: string;
+  /** The probe's own cache folder (`ALRUNNER_CACHE`). */
+  readonly cacheDir: string;
+  /** The configured assembly folders. */
+  readonly assemblyDirs: readonly string[];
+  /** The requests per daemon the plan has (`ECHO_MODE_REQUESTS` unless a test passes less). */
+  readonly requests: number;
+  /** `realpath`, or the path itself when it does not resolve. Injected by tests. */
+  readonly realpath: (p: string) => string;
+}
+
+/** The default `realpath`: the resolved path, or the path itself when it does not exist. */
+export const safeRealpath = (p: string): string => {
+  try {
+    return realpathSync(p);
+  } catch {
+    return resolve(p);
+  }
+};
+
+const trimSep = (p: string): string => p.replace(/[\\/]+$/, "");
+/** Both sides after realpath, a trailing separator ignored. */
+const samePath = (a: string, b: string, rp: (p: string) => string): boolean =>
+  trimSep(rp(a)) === trimSep(rp(b));
+const underPath = (child: string, dir: string, rp: (p: string) => string): boolean => {
+  const c = trimSep(rp(child));
+  const d = trimSep(rp(dir));
+  return c === d || c.startsWith(d + sep) || c.startsWith(`${d}/`);
+};
 
 /** `key=value` pairs of a reader message: PR-442's own parsing. */
 const readerValues = parseReaderMessage;
@@ -429,57 +704,84 @@ interface RunVerdict {
   readonly carry: string[];
   readonly dead: string[];
   readonly missing: string[];
+  /** Faults of the helper's own identity (an `es` row): they break BOTH keys. */
+  readonly es: string[];
+  /** The first few readings, for the record (bounded). */
   readonly seen: string[];
+  /** How many requests were judged. */
+  judged: number;
 }
+const SEEN_CAP = 36;
+const note = (v: RunVerdict, text: string): void => {
+  if (v.seen.length < SEEN_CAP) v.seen.push(text);
+};
 
-/** The runs of one (kind, run), over both replay settings and the three modes, judged as the note says. */
-function judgeRuns(runs: readonly EchoModeRun[], kind: EchoKind, run: EchoRunKind): RunVerdict {
-  const v: RunVerdict = { carry: [], dead: [], missing: [], seen: [] };
+/** The runs of one run kind, over both replay settings and the three modes, judged as the note says. */
+function judgeRuns(
+  runs: readonly EchoModeRun[],
+  run: EchoRunKind,
+  ctx: EchoJudgeContext,
+): RunVerdict {
+  const v: RunVerdict = { carry: [], dead: [], missing: [], es: [], seen: [], judged: 0 };
+  const plan = echoModeRequestPlan(run, ctx.requests);
+  const planned = plan.map((q) => `${q.index}${q.stop ? "s" : ""}${q.echoed ? "e" : ""}`).join(",");
   for (const replay of [false, true])
     for (const mode of ENTRY_MODES) {
-      const label = `${kind} ${run} replay=${replay ? 1 : 0} ${mode}`;
-      const r = runs.find(
-        (x) => x.kind === kind && x.run === run && x.replay === replay && x.mode === mode,
-      );
+      const label = `${run} replay=${replay ? 1 : 0} ${mode}`;
+      const r = runs.find((x) => x.run === run && x.replay === replay && x.mode === mode);
       if (r === undefined) {
         v.missing.push(`${label}: no run`);
         continue;
       }
-      // Review M1: the requests must be the ones the plan built, in order. A run whose requests are reordered, repeated or
-      // short could pair a request with the wrong state of its daemon, so it is `unmeasurable`, never judged.
-      const plan = echoModeRequestPlan(run);
-      const asBuilt = r.requests.map((q) => `${q.index}${q.stop ? "s" : ""}`).join(",");
-      const planned = plan.map((q) => `${q.index}${q.stop ? "s" : ""}`).join(",");
+      if ("failed" in r.warmup) {
+        v.missing.push(
+          `${label}: the warm-up request got no answer: ${r.warmup.failed.slice(0, 200)}`,
+        );
+        continue;
+      }
+      // The requests must be the ones the plan built, in order (index, s = with the stop, e = with echoes).
+      const asBuilt = r.requests
+        .map((q) => `${q.index}${q.stop ? "s" : ""}${q.echoed ? "e" : ""}`)
+        .join(",");
       if (asBuilt !== planned) {
         v.missing.push(
-          `${label}: the requests are [${asBuilt}], not the planned [${planned}] (index, s = with the stop)`,
+          `${label}: the requests are [${asBuilt.slice(0, 120)}], not the planned [${planned.slice(0, 120)}] (index, s = with the stop, e = with echoes)`,
         );
         continue;
       }
       for (const req of r.requests)
-        judgeRequest(v, `${label} request ${req.index + 1}${req.stop ? "" : " (no stop)"}`, r, req);
+        judgeRequest(v, `${label} request ${req.index + 1}`, r, req, ctx);
     }
   return v;
 }
 
-function judgeRequest(v: RunVerdict, label: string, r: EchoModeRun, req: EchoModeRequest): void {
+function judgeRequest(
+  v: RunVerdict,
+  label: string,
+  r: EchoModeRun,
+  req: EchoModeRequest,
+  ctx: EchoJudgeContext,
+): void {
   if ("failed" in req.answer) {
     v.missing.push(`${label}: ${req.answer.failed.slice(0, 200)}`);
     return;
   }
+  v.judged += 1;
   const { rows, hashes } = req.answer;
-  // The rows follow the shape the request HAD: a P run's third request carries no stop and reads N's table.
-  const shape: EchoRunKind = req.stop ? "P" : "N";
-  const want = echoModeExpectedRows(r.mode, r.kind, shape);
-  const name = (n: string) => n.replace(`${ECHO_MODE_CU}.`, "").replace(`${ECHO_ES_CU}.`, "");
+  const want = echoModeExpectedRows(r.mode, req.stop, req.layout);
+  const name = (n: string) => n.replace(/^Codeunit\d+\./, "");
   const got = rows.map((x) => `${x.entry}:${name(x.name)}=${x.status}${x.notRun ? "/notRun" : ""}`);
   const wanted = want.map(
     ([e, n, k]) => `${e}:${n}=${k === "pass" ? "pass" : k === "skip" ? "error/notRun" : "fail"}`,
   );
+  // An es row that is not there at all is the helper's identity missing: it breaks both keys.
+  for (const [e, , k] of want)
+    if (k === "es" && !rows.some((x) => x.entry === e))
+      v.es.push(`${label}: the es row ${e} is missing`);
   if (got.length !== wanted.length || got.some((g, i) => g !== wanted[i])) {
     const first = rows.find((x) => x.status === "error") ?? rows[0];
     v.dead.push(
-      `${label}: rows are not the expected ones (got ${got.join(" ") || "none"}; expected ${wanted.join(" ")})${first?.message !== undefined ? `; first message: ${first.message.slice(0, 200)}` : ""}`,
+      `${label}: rows are not the expected ones (got ${got.join(" ").slice(0, 400) || "none"}; expected ${wanted.join(" ").slice(0, 400)})${first?.message !== undefined ? `; first message: ${first.message.slice(0, 200)}` : ""}`,
     );
     return;
   }
@@ -502,17 +804,40 @@ function judgeRequest(v: RunVerdict, label: string, r: EchoModeRun, req: EchoMod
         `${label}: entry ${entry} reports resourcesHash ${have ?? "none"}, not ${digest}`,
       );
   }
-  // Each es row is judged by ITSELF: exactly f(its own nonce). Another es's nonce, REFUSED or NONE never passes.
+  // Each es row: exactly f(its own nonce); base is the PASSED sidecar's folder; cwd lies under the probe's own cache.
+  const rp = ctx.realpath;
   for (const [i, [entry, , k]] of want.entries()) {
     const row = rows[i];
     if (row === undefined || k !== "es") continue;
     const own = req.sent[entry];
-    const value = readerValues(row.message).sidecar;
-    v.seen.push(`${label}: ${entry} sidecar=${value}`);
+    const val = readerValues(row.message);
+    const [value, base, cwd] = [val.sidecar, val.base, val.cwd];
+    note(v, `${label}: ${entry} sidecar=${value} base=${base} cwd=${cwd}`);
     if (own === undefined || value !== echoSidecarValue(own))
-      v.dead.push(
+      v.es.push(
         `${label}: es ${entry} reads sidecar=${value ?? "none"}, not ${own === undefined ? "?" : echoSidecarValue(own)} (f of its own nonce): the sidecar was not live in the daemon`,
       );
+    if (base === undefined || !samePath(decodePath(base), ctx.sidecarDir, rp))
+      v.es.push(
+        `${label}: es ${entry} reads base=${base ?? "none"}, not the passed sidecar's folder ${ctx.sidecarDir}: the passed sidecar did not answer`,
+      );
+    if (cwd === undefined || !underPath(decodePath(cwd), ctx.cacheDir, rp))
+      v.es.push(
+        `${label}: es ${entry} reads cwd=${cwd ?? "none"}, not under the probe's cache ${ctx.cacheDir}: the cache setting did not reach this daemon`,
+      );
+  }
+  // An echo reads its own resource and the selector's read of it; another value is a carry.
+  for (const [i, [entry, , k]] of want.entries()) {
+    const row = rows[i];
+    if (row === undefined || k !== "echo") continue;
+    const own = req.sent[entry];
+    const read = readerValues(row.message);
+    if (own === undefined || read.echo === undefined || read.selector === undefined)
+      v.dead.push(`${label}: ${entry} echo does not report echo and selector`);
+    else if (read.echo !== own)
+      v.dead.push(`${label}: ${entry} echo read ${read.echo}, sent ${own}`);
+    else if (read.selector !== own)
+      v.carry.push(`${label} ${entry} echo: selector=${read.selector}, sent ${own}`);
   }
   for (const [i, [entry, n, k]] of want.entries()) {
     const row = rows[i];
@@ -520,43 +845,56 @@ function judgeRequest(v: RunVerdict, label: string, r: EchoModeRun, req: EchoMod
     const own = req.sent[entry];
     const read = readerValues(row.message);
     const [sel, fresh] = [read.selector, read.fresh];
-    v.seen.push(`${label}: ${entry}:${n} selector=${sel} fresh=${fresh} (sent ${own})`);
     if (sel === undefined || fresh === undefined || own === undefined)
       v.dead.push(`${label}: ${entry}:${n} does not report selector and fresh`);
     else if (sel !== own || fresh !== own)
       v.carry.push(`${label} ${entry}:${n} selector=${sel} fresh=${fresh}, sent ${own}`);
+    // A_Reader1's own .NET call: the round trip returns its resource, the probe type loads from a configured folder.
+    if (n === "A_Reader1" && own !== undefined) {
+      const [dn, asm] = [read.dn, read.asm];
+      note(v, `${label}: ${entry}:${n} dn=${dn} asm=${asm}`);
+      if (dn !== own)
+        v.dead.push(
+          `${label}: ${entry}:${n} reads dn=${dn ?? "none"}, not its own resource ${own}`,
+        );
+      if (asm === undefined || !ctx.assemblyDirs.some((d) => underPath(decodePath(asm), d, rp)))
+        v.dead.push(
+          `${label}: ${entry}:${n} reads asm=${asm ?? "none"}, not under any configured assembly folder`,
+        );
+    }
   }
-  judgeChannels(v, label, rows, want, shape);
+  judgeChannels(v, label, rows, want, req.stop);
 }
 
 /**
  * PR-442's other 13 channels, judged as `judgeEntryFacts` does, on the readers' full report: the first reader (`def`), the
- * third non-es row (`ctrl`, the first entry's last reader after the writer; only in N runs, where the writer ran) and the
- * last row (`e2`). A channel carries when e2 reads other than the first reader's value (workdate: when e2 reads the
- * control's WRITTEN value). A missing field is a dead probe. Every request is judged at FULL strength (review S3), the
- * PR-442 rule per run: the first reader's value is the clean default, and (live channels, shapes with a writer) the
- * control reads another value. A daemon whose second request starts dirty is therefore a dead probe, not a pass.
- * `run`: the SHAPE of the request (P has no control: its writer row is skipped).
+ * third reader row (`ctrl`, the first entry's last reader after the writer; only without the stop, where the writer ran) and
+ * the last reader row (`e2`). A channel carries when e2 reads other than the first reader's value (workdate: when e2 reads
+ * the control's WRITTEN value). A missing field is a dead probe. Every request is judged at FULL strength: the first reader's
+ * value is the clean default, and (live channels, shapes with a writer) the control reads another value. The es and echo
+ * rows are not readers.
  */
 function judgeChannels(
   v: RunVerdict,
   label: string,
   rows: readonly EchoModeRow[],
   want: readonly EchoExpectedRow[],
-  run: EchoRunKind,
+  stop: boolean,
 ): void {
-  const readers = rows.filter((_, i) => want[i]?.[2] !== "es");
+  const readers = rows.filter((_, i) => {
+    const k = want[i]?.[2];
+    return k !== "es" && k !== "echo";
+  });
   const [first, , third] = readers;
   const last = readers[readers.length - 1];
   if (first === undefined || last === undefined) return;
   const def = parseReaderMessage(first.message);
   const e2 = parseReaderMessage(last.message);
-  const ctrl = run === "N" ? parseReaderMessage(third?.message) : {};
+  const ctrl = stop ? {} : parseReaderMessage(third?.message);
   for (const { key, live } of Object.values(ENTRY_CHANNELS)) {
     if (key === "selector") continue; // judged above, against each entry's own resource
     const [d, e, c] = [def[key], e2[key], ctrl[key]];
-    v.seen.push(`${label}: e2 ${key}=${e} (default ${d}), control ${c}`);
-    if (d === undefined || e === undefined || (run === "N" && c === undefined)) {
+    if (d === undefined || e === undefined || (!stop && c === undefined)) {
       v.dead.push(`${label}: the readers do not report ${key}`);
       continue;
     }
@@ -568,12 +906,10 @@ function judgeChannels(
     const written = key === "workdate" ? (c ?? "2031-01-01") : undefined;
     if (written !== undefined ? e === written : e !== d)
       v.carry.push(`${label} ${key}: e2 reads ${e}, the first reader read ${d}`);
-    else if (run === "N" && live && c === d)
+    else if (!stop && live && c === d)
       v.dead.push(`${label}: the control reads the default ${d} for ${key}`);
   }
 }
-
-const verdictText = (v: RunVerdict): string => v.seen.join("; ");
 
 export interface EchoModeFactEntry {
   readonly fact: EchoModeFact;
@@ -584,107 +920,139 @@ export interface EchoModeFactEntry {
   readonly measured: boolean;
 }
 
-/** The plain daemon's es-alone answers, with login replay off and on (undefined: not run). */
-export interface EchoModeRefused {
-  readonly off: EchoModeAnswer | undefined;
-  readonly on: EchoModeAnswer | undefined;
-}
-
-/** Which runs a key covers. The plain N runs are the control of every key. */
-const COVERS: Readonly<Record<EchoModeFact, { kind: EchoKind; run: EchoRunKind }>> = {
-  "echo-drop:sidecar": { kind: "sidecar", run: "N" },
-  "echo-drop:stop": { kind: "plain", run: "P" },
-  "echo-drop:sidecar+stop": { kind: "sidecar", run: "P" },
+/** Which runs a key covers. */
+const COVERS: Readonly<Record<EchoModeFact, EchoRunKind>> = {
+  "echo-drop:sidecar": "N",
+  "echo-drop:sidecar+stop": "P",
 };
 
-/**
- * The plain-daemon request with one `es` entry alone must read REFUSED: the row fails with `sidecar=REFUSED`. A daemon
- * that answers the .NET call with no sidecar (`sidecar=SC:<nonce>`) would make every `es` value worthless.
- */
-export function judgeRefusedCheck(
-  answer: EchoModeAnswer | undefined,
-): { readonly ok: true } | { readonly ok: false; readonly why: string } {
-  if (answer === undefined)
-    return { ok: false, why: "the plain daemon's es-alone request was not run" };
-  if ("failed" in answer)
-    return {
-      ok: false,
-      why: `the plain daemon's es-alone request: ${answer.failed.slice(0, 200)}`,
-    };
-  const [row] = answer.rows;
-  if (answer.rows.length !== 1 || row === undefined)
-    return { ok: false, why: `the plain daemon answered ${answer.rows.length} rows, not 1` };
-  const value = readerValues(row.message).sidecar;
-  if (row.status === "fail" && !row.notRun && value === ECHO_REFUSED) return { ok: true };
-  if (value?.startsWith("SC:") === true)
-    return {
-      ok: false,
-      why: "a plain daemon answered the es .NET call, so its value would not prove the sidecar was live",
-    };
-  return {
-    ok: false,
-    why: `the plain daemon's es row is ${row.status}${row.notRun ? "/notRun" : ""} (${row.message?.slice(0, 160)}), not a fail with sidecar=${ECHO_REFUSED}`,
-  };
+/** What the warm step found (undefined fault: it counted). `embeddedBase` is recorded, never predicted. */
+export interface EchoWarmResult {
+  readonly fault?: string;
+  readonly embeddedBase?: string;
+}
+/** What the probe's cache held after the last daemon closed. */
+export interface EchoCacheState {
+  /** Paths (relative to the cache) of every `AlDotNetSidecar.dll` under `dotnet-sidecar/`. */
+  readonly embeddedDlls: readonly string[];
+  /** Whether `dotnet-sidecar/run/` exists. */
+  readonly hasRun: boolean;
+  /** The cache's top-level entries. */
+  readonly top: readonly string[];
+  /** A bounded listing, for the record. */
+  readonly listing: readonly string[];
 }
 
+/** The cache after the last daemon: the warm step's embedded build is still there, and the cache holds more than it. */
+export function judgeCacheState(cache: EchoCacheState | undefined): string | undefined {
+  if (cache === undefined) return "the probe's cache was not listed after the last daemon";
+  if (cache.embeddedDlls.length === 0)
+    return "the probe's cache holds no embedded AlDotNetSidecar.dll under dotnet-sidecar/ after the last daemon";
+  if (!cache.hasRun) return "the probe's cache has no dotnet-sidecar/run/ after the last daemon";
+  if (!cache.top.some((t) => t !== "dotnet-sidecar"))
+    return "the probe's cache holds nothing but dotnet-sidecar/ (no compile cache) after the last daemon";
+  return undefined;
+}
+
+/** The warm step's answer judged: the embedded helper answered (its own nonce, a `base` that is NOT the passed folder) and built a dll. */
+export function judgeWarmStep(
+  answer: EchoModeAnswer | undefined,
+  nonce: string,
+  ctx: EchoJudgeContext,
+  cacheAfter: EchoCacheState | undefined,
+): EchoWarmResult {
+  if (answer === undefined) return { fault: "the warm step was not run" };
+  if ("failed" in answer)
+    return { fault: `the warm step got no answer: ${answer.failed.slice(0, 200)}` };
+  const [row] = answer.rows;
+  if (answer.rows.length !== 1 || row === undefined)
+    return { fault: `the warm step answered ${answer.rows.length} rows, not 1` };
+  const val = readerValues(row.message);
+  if (val.sidecar !== echoSidecarValue(nonce))
+    return {
+      fault: `the warm step's es reads sidecar=${val.sidecar ?? "none"}, not ${echoSidecarValue(nonce)}: the embedded helper did not answer, so the two helpers cannot be told apart`,
+    };
+  if (val.base === undefined) return { fault: "the warm step's es reports no base" };
+  const base = decodePath(val.base);
+  if (samePath(base, ctx.sidecarDir, ctx.realpath))
+    return {
+      fault: `the warm step's base is the passed sidecar's folder (${base}): the two helpers cannot be told apart by base`,
+      embeddedBase: base,
+    };
+  if (cacheAfter === undefined || cacheAfter.embeddedDlls.length === 0)
+    return {
+      fault:
+        "the warm step built no AlDotNetSidecar.dll under dotnet-sidecar/ in the probe's cache",
+      embeddedBase: base,
+    };
+  return { embeddedBase: base };
+}
+
+/** What the judge is given: the runs, and the precondition facts around them. */
+export interface EchoModeJudgeInput {
+  /** Set when the probe could not start (no folders, a folder that does not resolve): both keys unmeasurable. */
+  readonly precondition?: string;
+  readonly runs: readonly EchoModeRun[];
+  readonly warm: EchoWarmResult;
+  readonly cache: EchoCacheState | undefined;
+  readonly ctx: EchoJudgeContext;
+}
+
+const verdictText = (v: RunVerdict, input: EchoModeJudgeInput): string =>
+  `${v.judged} requests judged; embedded helper's base ${input.warm.embeddedBase ?? "?"}; ${v.seen.join("; ")}`;
+
 /**
- * The three verdicts. A key `matches` only when, in every run it covers (both replay settings, all three modes, every
- * request of each daemon, in the planned order): the rows are the expected ones (the stop text on skipped rows); every reader that ran, the
- * stopping one included, reads `selector = fresh =` its own entry's resource; every entry's `resourcesHash` is the digest of
- * what was sent; in a sidecar run each of the two `es` rows read exactly f(its own nonce), judged by that row alone; the
- * plain es-alone request read REFUSED; and the plain N control matches.
- * - a broken control or a plain daemon that answered the sidecar call: every key `unmeasurable`, `measured: false`;
+ * The two verdicts. A key `matches` only when the precondition holds (the warm step counted; the cache still holds its
+ * embedded build; every `es` row read `SC:<its own nonce>`, a `base` equal to the passed sidecar's folder and a `cwd` under
+ * the probe's cache) and, in every run the key covers (both replay settings, all three modes, every request of each
+ * daemon, in the planned order): the warm-up answered; the rows are the expected ones (the stop text on skipped rows, the
+ * echoed request's echo rows included); every reader that ran, the stopping one included, and every echo reads `selector =
+ * fresh =` its own entry's resource; `A_Reader1`'s `dn` is its own resource and its `asm` lies under a configured folder;
+ * every entry's `resourcesHash` is the digest of what was sent; and the clean default and PR-442's positive control hold.
+ * - a failed precondition or any `es` fault: BOTH keys `unmeasurable`, `measured: false`;
  * - a reader that read another entry's value: that key `diverged`;
- * - no answer, wrong rows, a bad hash, a sidecar that did not run: `unmeasurable`.
+ * - no answer, wrong rows, a bad hash, a request out of plan: `unmeasurable`.
  */
-export function judgeEchoModeFacts(
-  runs: readonly EchoModeRun[],
-  refused: EchoModeRefused,
-): EchoModeFactEntry[] {
-  // The plain es-alone request runs with login replay off AND on; both must read REFUSED.
-  const [off, on] = [judgeRefusedCheck(refused.off), judgeRefusedCheck(refused.on)];
-  const refusedCheck = !off.ok
-    ? { ok: false as const, why: `replay off: ${off.why}` }
-    : !on.ok
-      ? { ok: false as const, why: `replay on: ${on.why}` }
-      : off;
-  const control = judgeRuns(runs, "plain", "N");
-  const controlOk =
-    control.carry.length === 0 && control.dead.length === 0 && control.missing.length === 0;
+export function judgeEchoModeFacts(input: EchoModeJudgeInput): EchoModeFactEntry[] {
+  const refuse = (detail: string): EchoModeFactEntry[] =>
+    ECHO_MODE_FACTS.map((fact) => ({ fact, verdict: "unmeasurable", detail, measured: false }));
+  if (input.precondition !== undefined) return refuse(input.precondition);
+  if (input.warm.fault !== undefined) return refuse(`precondition: ${input.warm.fault}`);
+  const cacheFault = judgeCacheState(input.cache);
+  if (cacheFault !== undefined) return refuse(`precondition: ${cacheFault}`);
+  const byRun = {
+    N: judgeRuns(input.runs, "N", input.ctx),
+    P: judgeRuns(input.runs, "P", input.ctx),
+  };
+  const es = [...byRun.N.es, ...byRun.P.es];
+  if (es.length > 0)
+    return refuse(
+      `precondition: the passed sidecar did not answer every es entry: ${es.slice(0, 6).join("; ")}`,
+    );
   return ECHO_MODE_FACTS.map((fact): EchoModeFactEntry => {
-    if (!refusedCheck.ok)
-      return { fact, verdict: "unmeasurable", detail: refusedCheck.why, measured: false };
-    if (!controlOk)
-      return {
-        fact,
-        verdict: "unmeasurable",
-        detail: `the plain N control does not match (carry: ${control.carry.join("; ") || "none"}; dead: ${control.dead.join("; ") || "none"}; no answer: ${control.missing.join("; ") || "none"})`,
-        measured: false,
-      };
-    const { kind, run } = COVERS[fact];
-    const v = judgeRuns(runs, kind, run);
+    const v = byRun[COVERS[fact]];
     if (v.carry.length > 0)
       return {
         fact,
         verdict: "diverged",
-        detail: `carry: ${v.carry.join(", ")}: ${verdictText(v)}`,
+        detail: `carry: ${v.carry.slice(0, 8).join(", ")} (${v.carry.length} in all): ${verdictText(v, input)}`,
         measured: true,
       };
     if (v.missing.length > 0)
       return {
         fact,
         verdict: "unmeasurable",
-        detail: `no answer: ${v.missing.join("; ")}`,
+        detail: `no answer: ${v.missing.slice(0, 8).join("; ")} (${v.missing.length} in all)`,
         measured: true,
       };
     if (v.dead.length > 0)
       return {
         fact,
         verdict: "unmeasurable",
-        detail: `dead probe: ${v.dead.join("; ")}`,
+        detail: `dead probe: ${v.dead.slice(0, 8).join("; ")} (${v.dead.length} in all)`,
         measured: true,
       };
-    return { fact, verdict: "matches", detail: verdictText(v), measured: true };
+    return { fact, verdict: "matches", detail: verdictText(v, input), measured: true };
   });
 }
 
@@ -693,7 +1061,7 @@ export const echoModeCarryLine = (fact: EchoModeFact): string =>
   `al-runner-v3-echo-mode-carry: ${fact}`;
 
 // ---------------------------------------------------------------------------------------------------------------------
-// The run loop: one fresh daemon per (kind, replay, mode, run)
+// The run loop: one fresh daemon per (replay, mode, run), after the warm step
 // ---------------------------------------------------------------------------------------------------------------------
 
 /** A started daemon. `close` is called once, whatever `ask` did. */
@@ -701,50 +1069,73 @@ export interface EchoModeDaemon {
   ask(body: Record<string, unknown>): Promise<EchoModeAnswer>;
   close(): Promise<void>;
 }
-/** The sidecar a sidecar-kind daemon is STARTED with (review S1): `--dotnet-sidecar <path>`, and no assembly folder. */
+/** The sidecar a daemon is STARTED with (production's `--dotnet-sidecar <dll>`). */
 export interface EchoSidecar {
   readonly path: string;
 }
+/** What a daemon is started with: the passed sidecar and the folders (absent on the warm step), and the probe's cache. */
+export interface EchoDaemonOpts {
+  readonly sidecar?: EchoSidecar;
+  readonly assemblyDirs: readonly string[];
+  readonly cache: string;
+}
 export interface EchoModeDeps {
-  /**
-   * Starts a daemon of `binary` (login replay as asked). Throws when it never gets ready. Default: the real daemon.
-   * `sidecar`: passed for the sidecar kind only, never for the plain kind.
-   */
+  /** Starts a daemon of `binary` (login replay as asked). Throws when it never gets ready. Default: the real daemon. */
   readonly startDaemon?: (
     binary: string,
     replay: boolean,
-    sidecar?: EchoSidecar,
+    opts: EchoDaemonOpts,
   ) => Promise<EchoModeDaemon>;
-  /** The sidecar the sidecar kind starts with. Required unless `startDaemon` is given (a fake). */
-  readonly sidecar?: EchoSidecar;
+  /** The sidecar every probe daemon (not the warm step's) starts with. Required. */
+  readonly sidecar: EchoSidecar;
+  /** The gate config entry: the folders and the probe type. */
+  readonly config: EchoModeConfig;
   /** A fresh nonce for one es entry. Default: random (`freshEchoNonce`). Tests only. */
   readonly nonce?: () => string;
+  /** Requests per daemon after the warm-up. Default `ECHO_MODE_REQUESTS`. Tests pass a small number. */
+  readonly requests?: number;
+  /** The fingerprint of the folders. Default `assemblyFingerprint`. */
+  readonly fingerprint?: (dirs: readonly string[]) => Promise<AssemblyFingerprint>;
+  /** The probe's cache folder. Default: a fresh folder under `root`. */
+  readonly cacheDir?: string;
+  /** Lists the cache. Default: the real one (`inspectCache`). */
+  readonly inspectCache?: (cache: string) => Promise<EchoCacheState>;
+  /** `realpath` for the judge. Default `safeRealpath`. */
+  readonly realpath?: (p: string) => string;
 }
 
 /**
- * The serve argv of a probe daemon. The sidecar kind passes the sidecar the way production does (the backend's serve
- * start: `--dotnet-sidecar <dll>`, then one `--dotnet-assembly-dir` per configured probing path). The probe has no probing
- * paths, as a production session with none, so it passes ZERO assembly dirs (review m1). It never relies on al-runner
- * finding a `dotnet-sidecar/` folder beside its binary. The plain kind passes neither.
+ * The serve argv of a probe daemon, as production's backend starts one: `--dotnet-sidecar <dll>`, then one
+ * `--dotnet-assembly-dir` per configured folder. The warm step's daemon passes neither. It never relies on al-runner finding
+ * a `dotnet-sidecar/` folder beside its binary.
  */
-export function echoModeServeArgs(bcVersion: string, sidecar?: EchoSidecar): string[] {
+export function echoModeServeArgs(
+  bcVersion: string,
+  sidecar?: EchoSidecar,
+  assemblyDirs: readonly string[] = [],
+): string[] {
   return [
     "--bc-version",
     bcVersion,
     "--no-download",
     "--environment",
     "onprem",
-    ...(sidecar !== undefined ? ["--dotnet-sidecar", resolve(sidecar.path)] : []),
+    ...(sidecar !== undefined
+      ? [
+          "--dotnet-sidecar",
+          resolve(sidecar.path),
+          ...assemblyDirs.flatMap((d) => ["--dotnet-assembly-dir", d]),
+        ]
+      : []),
   ];
 }
 
 function realDaemon(env: V3ProbeEnv, root: string): NonNullable<EchoModeDeps["startDaemon"]> {
-  const cache = env.cacheDir !== undefined ? { ALRUNNER_CACHE: resolve(env.cacheDir) } : undefined;
-  return async (binary, replay, sidecar) => {
+  return async (binary, replay, opts) => {
     const spawn: ServerSpawnFn = (argv) =>
       (env.serveSpawn ?? defaultServerSpawn)(argv, {
         cwd: root,
-        env: v3MutantDaemonEnv(cache, replay),
+        env: v3MutantDaemonEnv({ ALRUNNER_CACHE: resolve(opts.cache) }, replay),
       });
     const server = new AlRunnerServer(absToolPath(binary), spawn, [], "serve");
     try {
@@ -752,7 +1143,7 @@ function realDaemon(env: V3ProbeEnv, root: string): NonNullable<EchoModeDeps["st
         REQUEST_DEADLINE_MS,
         [env.packagesDir],
         TEST_TIMEOUT_S,
-        echoModeServeArgs(env.bcVersion, sidecar),
+        echoModeServeArgs(env.bcVersion, opts.sidecar, opts.assemblyDirs),
       );
     } catch (err) {
       await server.close().catch(() => undefined);
@@ -794,132 +1185,179 @@ function realDaemon(env: V3ProbeEnv, root: string): NonNullable<EchoModeDeps["st
   };
 }
 
-async function writeApps(dir: string, kind: EchoKind): Promise<{ app: string; tests: string }> {
+/** The real cache listing: the embedded builds, `dotnet-sidecar/run/`, the top level and a bounded listing. */
+export async function inspectCache(cache: string): Promise<EchoCacheState> {
+  const top = existsSync(cache) ? await readdir(cache) : [];
+  const sc = join(cache, "dotnet-sidecar");
+  const embeddedDlls: string[] = [];
+  const listing: string[] = top.map((t) => t);
+  if (existsSync(sc)) {
+    for (const rel of await readdir(sc, { recursive: true })) {
+      listing.push(join("dotnet-sidecar", rel));
+      if (rel.endsWith("AlDotNetSidecar.dll")) embeddedDlls.push(join("dotnet-sidecar", rel));
+    }
+  }
+  return {
+    embeddedDlls,
+    hasRun: existsSync(join(sc, "run")),
+    top,
+    listing: listing.slice(0, 300),
+  };
+}
+
+async function writeApps(
+  dir: string,
+  probe: EchoProbeType,
+): Promise<{ app: string; tests: string }> {
   const app = join(dir, "app");
   const tests = join(dir, "tests");
-  const json = appJsons(kind);
+  const json = appJsons();
   await mkdir(join(app, "src"), { recursive: true });
   await mkdir(join(app, "Res"), { recursive: true });
   await mkdir(join(tests, "src"), { recursive: true });
   await writeFile(join(app, "app.json"), json.target);
-  await writeFile(
-    join(app, "src", "Probe.al"),
-    kind === "sidecar" ? `${SELECTOR_AL}\n${SIDECAR_AL}` : SELECTOR_AL,
-  );
+  await writeFile(join(app, "src", "Probe.al"), `${RENAMED_SELECTOR_AL}\n${probeTargetAl(probe)}`);
   await writeFile(join(app, "Res", ENTRY_RESOURCE), ECHO_NONE);
   await writeFile(join(tests, "app.json"), json.tests);
   await writeFile(
     join(tests, "src", "ProbeTests.al"),
-    kind === "sidecar" ? `${READERS_AL}${ES_TESTS_AL}` : READERS_AL,
+    `${readersWithDotnetCall()}${ES_AND_ECHO_TESTS_AL}`,
   );
   return { app, tests };
 }
 
+export interface EchoProbeResult {
+  readonly input: EchoModeJudgeInput;
+  /** The folders' fingerprint the runs were measured under (undefined when the probe could not start). */
+  readonly fingerprint: AssemblyFingerprint | undefined;
+  /** The requests per daemon. */
+  readonly requests: number;
+}
+
 /**
- * Every run of the probe: 2 kinds x 2 replay x 3 modes x 2 runs = 24 fresh daemons. An N daemon answers two requests; a P
- * daemon four (stop, stop, no stop, stop), each with FRESH resources (`echoModeRequestPlan`). Then two more
- * plain daemons (login replay off and on) that each run one `es` entry alone. `env`'s binary is the build WITH its sidecar,
- * started with `deps.sidecar` as production does; `plainBinary` is a copy with no sidecar beside it, started with none.
- * Never throws: a run with no answer is `{ failed }`.
+ * Every run of the probe. No folder configured: no daemon is started and the result carries the reason. Otherwise: the
+ * folders' fingerprint; ONE fresh cache folder; the warm step (one daemon of the same binary WITHOUT the sidecar answers
+ * one es request, so al-runner builds its embedded helper into that cache); then 2 replay x 3 modes x 2 runs = 12 fresh
+ * daemons, each with the backend's real warm-up request and then `requests` requests (`echoModeRequestPlan`, fresh
+ * resources, never one used before on that daemon). Afterwards the cache is listed. Never throws: a run with no answer is
+ * `{ failed }`.
  */
 export async function runEchoModeProbe(
   env: V3ProbeEnv,
   root: string,
-  plainBinary: string,
-  deps: EchoModeDeps = {},
-): Promise<{ readonly runs: EchoModeRun[]; readonly refused: EchoModeRefused }> {
-  if (deps.startDaemon === undefined && deps.sidecar === undefined)
-    throw new Error(
-      "echo-mode probe: the sidecar kind needs the sidecar to start with (deps.sidecar)",
-    );
+  deps: EchoModeDeps,
+): Promise<EchoProbeResult> {
+  const requests = deps.requests ?? ECHO_MODE_REQUESTS;
+  const rp = deps.realpath ?? safeRealpath;
+  const dirsIn = deps.config.assemblyDirs;
+  const stub = (precondition: string): EchoProbeResult => ({
+    input: {
+      precondition,
+      runs: [],
+      warm: {},
+      cache: undefined,
+      ctx: { sidecarDir: "", cacheDir: "", assemblyDirs: [], requests, realpath: rp },
+    },
+    fingerprint: undefined,
+    requests,
+  });
+  if (dirsIn.length === 0) return stub("no assembly folders configured: nothing was measured");
+  let fingerprint: AssemblyFingerprint;
+  try {
+    fingerprint = await (deps.fingerprint ?? assemblyFingerprint)(dirsIn);
+  } catch (err) {
+    return stub(`the assembly folders cannot be fingerprinted: ${String(err).slice(0, 300)}`);
+  }
   const start = deps.startDaemon ?? realDaemon(env, root);
   const nonce = deps.nonce ?? freshEchoNonce;
-  const dir = join(root, "echo-mode");
-  const apps: Partial<Record<EchoKind, { app: string; tests: string }>> = {};
-  const runs: EchoModeRun[] = [];
+  // The probe's one fresh cache (a caller that names one made it).
+  const cache = deps.cacheDir ?? (await mkdtemp(join(root, "cache-")));
+  const ctx: EchoJudgeContext = {
+    sidecarDir: resolve(deps.sidecar.path, ".."),
+    cacheDir: cache,
+    assemblyDirs: fingerprint.dirs,
+    requests,
+    realpath: rp,
+  };
+  let apps: { app: string; tests: string };
   try {
-    apps.plain = await writeApps(join(dir, "plain"), "plain");
-    apps.sidecar = await writeApps(join(dir, "sidecar"), "sidecar");
+    apps = await writeApps(join(root, "echo-mode"), deps.config.probeType);
   } catch (err) {
-    const failed = { failed: String(err) };
-    for (const kind of ["plain", "sidecar"] as const)
-      for (const replay of [false, true])
-        for (const mode of ENTRY_MODES)
-          for (const run of ["N", "P"] as const)
-            runs.push({
-              kind,
-              replay,
-              mode,
-              run,
-              requests: echoModeRequestPlan(run).map((q) => ({ ...q, sent: {}, answer: failed })),
-            });
-    return { runs, refused: { off: failed, on: failed } };
+    return {
+      ...stub(`the probe apps could not be written: ${String(err).slice(0, 300)}`),
+      fingerprint,
+    };
   }
-  for (const kind of ["plain", "sidecar"] as const) {
-    const mine = apps[kind];
-    if (mine === undefined) continue;
+  const roots = [apps.app, apps.tests];
+  const inspect = deps.inspectCache ?? inspectCache;
+  // The warm step: the same binary, no sidecar, no folders, the probe's own cache.
+  let warmAnswer: EchoModeAnswer | undefined;
+  const warmNonce = nonce();
+  let warmDaemon: EchoModeDaemon | undefined;
+  try {
+    warmDaemon = await start(env.alRunnerPath, false, { assemblyDirs: [], cache });
+    warmAnswer = await warmDaemon.ask(echoModeWarmStepBody(roots, warmNonce));
+  } catch (err) {
+    warmAnswer = { failed: String(err) };
+  } finally {
+    await warmDaemon?.close().catch(() => undefined);
+  }
+  const afterWarm = await inspect(cache).catch(() => undefined);
+  const warm = judgeWarmStep(warmAnswer, warmNonce, ctx, afterWarm);
+  const runs: EchoModeRun[] = [];
+  if (warm.fault === undefined)
     for (const replay of [false, true])
       for (const mode of ENTRY_MODES)
         for (const run of ["N", "P"] as const) {
-          const requests: EchoModeRequest[] = [];
+          const reqs: EchoModeRequest[] = [];
           let daemon: EchoModeDaemon | undefined;
           let broken: string | undefined;
+          let warmup: EchoModeAnswer = { failed: "no daemon" };
           try {
-            daemon =
-              kind === "sidecar"
-                ? await start(env.alRunnerPath, replay, deps.sidecar)
-                : await start(plainBinary, replay);
+            daemon = await start(env.alRunnerPath, replay, {
+              sidecar: deps.sidecar,
+              assemblyDirs: fingerprint.dirs,
+              cache,
+            });
           } catch (err) {
             broken = String(err);
           }
           try {
-            for (const { index, stop } of echoModeRequestPlan(run)) {
+            if (daemon !== undefined && broken === undefined) {
+              warmup = await daemon.ask(echoModeWarmupBody(mode, roots));
+              if ("failed" in warmup) broken = warmup.failed;
+            } else warmup = { failed: broken ?? "no daemon" };
+            for (const step of echoModeRequestPlan(run, requests)) {
               // Fresh nonces for this request's es entries: never reused across requests, runs or daemons.
-              const { body, sent } = echoModeBody(
+              const made = echoModeBody(
                 mode,
-                stop ? "P" : "N",
-                [mine.app, mine.tests],
-                index,
-                kind,
-                kind === "sidecar" ? ECHO_ES_IDS.map(() => nonce()) : [],
+                step.stop,
+                step.echoed,
+                roots,
+                echoModeResources(run, step.index),
+                ECHO_ES_IDS.map(() => nonce()),
               );
               if (daemon === undefined || broken !== undefined) {
-                requests.push({ index, stop, sent, answer: { failed: broken ?? "no daemon" } });
+                reqs.push({
+                  ...step,
+                  sent: made.sent,
+                  layout: made.layout,
+                  answer: { failed: broken ?? "no daemon" },
+                });
                 continue;
               }
-              const answer = await daemon.ask(body);
+              const answer = await daemon.ask(made.body);
               // a request that failed may still be running: the daemon answers no more requests.
               if ("failed" in answer) broken = answer.failed;
-              requests.push({ index, stop, sent, answer });
+              reqs.push({ ...step, sent: made.sent, layout: made.layout, answer });
             }
           } finally {
             await daemon?.close().catch(() => undefined);
           }
-          runs.push({ kind, replay, mode, run, requests });
+          runs.push({ replay, mode, run, warmup, requests: reqs });
         }
-  }
-  // The plain daemon, on the sidecar kind's apps: one es entry alone must read REFUSED, with login replay off AND on.
-  const side = apps.sidecar;
-  const refused: { off: EchoModeAnswer; on: EchoModeAnswer } = {
-    off: { failed: "not run" },
-    on: { failed: "not run" },
-  };
-  if (side !== undefined)
-    for (const [replay, slot] of [
-      [false, "off"],
-      [true, "on"],
-    ] as const) {
-      let daemon: EchoModeDaemon | undefined;
-      try {
-        daemon = await start(plainBinary, replay);
-        refused[slot] = await daemon.ask(echoModeRefusedBody([side.app, side.tests], nonce()));
-      } catch (err) {
-        refused[slot] = { failed: String(err) };
-      } finally {
-        await daemon?.close().catch(() => undefined);
-      }
-    }
-  return { runs, refused };
+  const cacheAfter = await inspect(cache).catch(() => undefined);
+  return { input: { runs, warm, cache: cacheAfter, ctx }, fingerprint, requests };
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -929,19 +1367,41 @@ export async function runEchoModeProbe(
 export interface EchoModeFile {
   /** The sha256 of the binary this reading was measured on. */
   readonly binarySha256: string;
-  /** The sha256 of the sidecar file beside it that the sidecar runs used. */
+  /** The sha256 of the passed sidecar file the daemons used. */
   readonly sidecarSha256: string;
+  /** The assembly folders (each after realpath, sorted), their listing hash and file count. */
+  readonly assemblyDirs: readonly string[];
+  readonly assemblyHash: string;
+  readonly assemblyFiles: number;
+  /** The requests per daemon the facts were measured over. */
+  readonly requests: number;
+  /** The cache's listing after the last daemon (recorded). */
+  readonly cacheListing: readonly string[];
   readonly facts: readonly EchoModeFactEntry[];
 }
+
+const SHA = /^[0-9a-f]{64}$/;
 
 /** Strict parse of the script's output; anything else throws (never a plausible empty default). */
 export function parseEchoModeFile(text: string): EchoModeFile {
   const raw: unknown = JSON.parse(text);
   const o = (raw ?? {}) as Record<string, unknown>;
-  if (typeof o.binarySha256 !== "string" || !/^[0-9a-f]{64}$/.test(o.binarySha256))
+  if (typeof o.binarySha256 !== "string" || !SHA.test(o.binarySha256))
     throw new Error("leg EM output has no binarySha256");
-  if (typeof o.sidecarSha256 !== "string" || !/^[0-9a-f]{64}$/.test(o.sidecarSha256))
+  if (typeof o.sidecarSha256 !== "string" || !SHA.test(o.sidecarSha256))
     throw new Error("leg EM output has no sidecarSha256");
+  // An empty list is the "no folders configured" output (both keys unmeasurable); the gate refuses it by name anyway.
+  if (
+    !Array.isArray(o.assemblyDirs) ||
+    o.assemblyDirs.some((d) => typeof d !== "string" || d === "")
+  )
+    throw new Error("leg EM output has no assemblyDirs");
+  if (typeof o.assemblyHash !== "string" || !SHA.test(o.assemblyHash))
+    throw new Error("leg EM output has no assemblyHash");
+  if (!Number.isInteger(o.assemblyFiles) || (o.assemblyFiles as number) < 0)
+    throw new Error("leg EM output has no assemblyFiles");
+  if (!Number.isInteger(o.requests) || (o.requests as number) < 1)
+    throw new Error("leg EM output has no requests");
   if (!Array.isArray(o.facts)) throw new Error("leg EM output has no facts");
   const facts = o.facts.map((x: unknown): EchoModeFactEntry => {
     const f = (x ?? {}) as Record<string, unknown>;
@@ -957,12 +1417,21 @@ export function parseEchoModeFile(text: string): EchoModeFile {
       measured: f.measured === true,
     };
   });
-  // Review M2: exactly the three facts, once each: a missing, repeated or extra entry is a file that cannot be trusted.
+  // Exactly the two facts, once each: a missing, repeated or extra entry is a file that cannot be trusted.
   const names = facts.map((f) => f.fact).sort();
   const wanted = [...ECHO_MODE_FACTS].sort();
   if (names.length !== wanted.length || names.some((n, i) => n !== wanted[i]))
     throw new Error(
-      `leg EM output names [${names.join(", ")}], not exactly the three facts [${wanted.join(", ")}], once each`,
+      `leg EM output names [${names.join(", ")}], not exactly the two facts [${wanted.join(", ")}], once each`,
     );
-  return { binarySha256: o.binarySha256, sidecarSha256: o.sidecarSha256, facts };
+  return {
+    binarySha256: o.binarySha256,
+    sidecarSha256: o.sidecarSha256,
+    assemblyDirs: o.assemblyDirs as string[],
+    assemblyHash: o.assemblyHash,
+    assemblyFiles: o.assemblyFiles as number,
+    requests: o.requests as number,
+    cacheListing: Array.isArray(o.cacheListing) ? o.cacheListing.map(String) : [],
+    facts,
+  };
 }

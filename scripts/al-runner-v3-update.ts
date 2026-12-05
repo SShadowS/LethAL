@@ -86,8 +86,13 @@ import {
   V3_GATE_LEGS,
   gateOutcome,
 } from "../packages/runner/itest/al-runner-v3-gate";
+import { sortedRealDirs } from "../packages/runner/src/al-runner-v3-assembly-fingerprint";
 import { V3_CAPABILITY_FACTS } from "../packages/runner/src/al-runner-v3-contract";
-import { parseEchoModeFile } from "../packages/runner/src/al-runner-v3-echo-mode";
+import {
+  type EchoModeConfig,
+  parseEchoModeConfig,
+  parseEchoModeFile,
+} from "../packages/runner/src/al-runner-v3-echo-mode";
 import {
   type GatedBuild,
   V3_PIN_FROM_ENV,
@@ -247,12 +252,18 @@ export interface UpdateDeps {
     readonly policyBlobSha?: string;
   }>;
   /**
-   * PR-680 (R1327 step 3 prerequisite): leg EM, `scripts/al-runner-v3-echo-mode-facts.ts --bin <binary> --out <outFile>`
-   * under `timeout ECHO_MODE_TIMEOUT_S`. It writes `outFile` and throws when the run fails. GATE-ONLY: `legEchoMode` reads
-   * the file and its keys go into `.gated`'s `echoDropFacts`; it never decides the gate. Optional: absent (test rigs),
-   * nothing is run and nothing is recorded.
+   * PR-680 (r5b): the gate config's echo-mode entry (the assembly folders DO's daemons are started with, and the probe
+   * type that must load from them), or `undefined` when the gate has none. Throws on an entry that does not parse.
+   * Missing: leg EM measures nothing, starts no daemon, and records no key. Optional: absent (test rigs) is missing.
    */
-  echoModeFacts?(binary: string, outFile: string): Promise<void>;
+  echoModeConfig?(): Promise<EchoModeConfig | undefined>;
+  /**
+   * PR-680 (R1327 step 3 prerequisite): leg EM, `scripts/al-runner-v3-echo-mode-facts.ts --bin <binary> --out <outFile>`
+   * with one `--assembly-dir` per configured folder and the probe-type flags, under `timeout ECHO_MODE_TIMEOUT_S`. It writes
+   * `outFile` and throws when the run fails. GATE-ONLY: `legEchoMode` reads the file and its keys go into `.gated`'s
+   * `echoDropFacts`; it never decides the gate. Optional: absent (test rigs), nothing is run and nothing is recorded.
+   */
+  echoModeFacts?(binary: string, outFile: string, config: EchoModeConfig): Promise<void>;
   /**
    * PR-59: the read-only scan of our open upstream issues whose maintainer comment names a build (`upstream-fixed-scan.ts`),
    * with the regression set's rows on current; returns its lines. Optional: absent (test rigs), nothing is run. Run once per
@@ -400,12 +411,26 @@ export async function legSidecar(
  */
 export const ECHO_MODE_TIMEOUT_S = 900;
 
+/** PR-680 (r5b): the gate's echo-mode config entry, a file in the gate's own folder (`root`); the repo names no path. */
+export const ECHO_MODE_CONFIG_FILE = "echo-mode.config.json";
+
+/** PR-680 (r5b): what leg EM returns for the record: the keys that matched and what they were measured under. */
+export interface EchoModeRecord {
+  readonly facts: Readonly<Record<string, string>>;
+  readonly sidecarSha: string;
+  readonly assemblyDirs: readonly string[];
+  readonly assemblyHash: string;
+  readonly assemblyFiles: number;
+  readonly requests: number;
+}
+
 /**
- * PR-680: leg EM. Runs the echo-mode facts on `on.binary` (it has its .NET sidecar beside it) and returns the keys a
- * record may carry: `{ facts, sidecarSha }`, or `undefined` when nothing is to be written. Never throws and never changes
- * the gate's outcome. A key is taken ONLY from an output entry with `measured: true` and `matches`. Refused by name (a log
- * line, no keys): an output file that was not written by this run (the file is deleted first), one that names another
- * binary's sha256 than the build's, and one whose sidecar sha256 is not the sidecar this pass records.
+ * PR-680: leg EM. Runs the echo-mode facts on `on.binary` (it has its .NET sidecar beside it) and returns what a record
+ * may carry (`EchoModeRecord`), or `undefined` when nothing is to be written. Never throws and never changes the gate's
+ * outcome. A key is taken ONLY from an output entry with `measured: true` and `matches`. With no echo-mode entry in the gate
+ * config, nothing is run (both keys unmeasurable, no daemon). Refused by name (a log line, no keys): an output file that was
+ * not written by this run (the file is deleted first), one that names another binary's sha256 than the build's, one whose
+ * sidecar sha256 is not the sidecar this pass records, and one whose assembly folder list is not the gate config's.
  */
 export async function legEchoMode(
   deps: UpdateDeps,
@@ -418,18 +443,23 @@ export async function legEchoMode(
         readonly outFile: string;
       }
     | { readonly note: string },
-): Promise<
-  { readonly facts: Readonly<Record<string, string>>; readonly sidecarSha: string } | undefined
-> {
+): Promise<EchoModeRecord | undefined> {
   if (deps.echoModeFacts === undefined) return undefined;
   if ("note" in on) {
     await deps.log(`${deps.now()} ${tag}: leg EM not run: no .NET sidecar (${on.note})`);
     return undefined;
   }
   try {
+    const config = await deps.echoModeConfig?.();
+    if (config === undefined || config.assemblyDirs.length === 0) {
+      await deps.log(
+        `${deps.now()} ${tag}: leg EM not run: no assembly folders configured (the gate's echo-mode entry is missing or empty); echo-drop:sidecar and echo-drop:sidecar+stop are unmeasurable; nothing recorded`,
+      );
+      return undefined;
+    }
     // The file a stale run left must never be read as this run's.
     await rm(on.outFile, { force: true });
-    await deps.echoModeFacts(on.binary, on.outFile);
+    await deps.echoModeFacts(on.binary, on.outFile, config);
     const out = parseEchoModeFile(await readFile(on.outFile, "utf8"));
     if (out.binarySha256 !== on.binarySha256) {
       await deps.log(
@@ -443,6 +473,13 @@ export async function legEchoMode(
       );
       return undefined;
     }
+    const want = await sortedRealDirs(config.assemblyDirs);
+    if (JSON.stringify(out.assemblyDirs) !== JSON.stringify(want)) {
+      await deps.log(
+        `${deps.now()} ${tag}: LEG EM REFUSED: it measured the assembly folders [${out.assemblyDirs.join(", ")}], not the gate config's [${want.join(", ")}]; nothing recorded`,
+      );
+      return undefined;
+    }
     const facts: Record<string, string> = {};
     for (const f of out.facts) {
       await deps.log(
@@ -450,13 +487,43 @@ export async function legEchoMode(
       );
       if (f.measured && f.verdict === "matches") facts[f.fact] = "matches";
     }
-    return Object.keys(facts).length > 0 ? { facts, sidecarSha: on.sidecarSha256 } : undefined;
+    return Object.keys(facts).length > 0
+      ? {
+          facts,
+          sidecarSha: on.sidecarSha256,
+          assemblyDirs: out.assemblyDirs,
+          assemblyHash: out.assemblyHash,
+          assemblyFiles: out.assemblyFiles,
+          requests: out.requests,
+        }
+      : undefined;
   } catch (err) {
     await deps.log(
       `${deps.now()} ${tag}: LEG EM FAILED (nothing recorded): ${String(err).slice(0, 300)}`,
     );
     return undefined;
   }
+}
+
+/** PR-680 (r5b): the record fields leg EM writes with its keys (none when it recorded nothing). */
+export function echoModeRecordFields(
+  em: EchoModeRecord | undefined,
+): Pick<
+  GatedBuild,
+  | "echoDropSidecarSha"
+  | "echoDropAssemblyDirs"
+  | "echoDropAssemblyHash"
+  | "echoDropAssemblyFiles"
+  | "echoDropRequests"
+> {
+  if (em === undefined) return {};
+  return {
+    echoDropSidecarSha: em.sidecarSha,
+    echoDropAssemblyDirs: em.assemblyDirs,
+    echoDropAssemblyHash: em.assemblyHash,
+    echoDropAssemblyFiles: em.assemblyFiles,
+    echoDropRequests: em.requests,
+  };
 }
 
 /** PR-680: leg ED's key and leg EM's keys, merged explicitly into the record's `echoDropFacts` (`undefined`: none). */
@@ -1579,7 +1646,7 @@ export async function gateOne(
       ...(sidecarFacts !== undefined ? { sidecarFacts } : {}),
       ...(sc?.policyBlobSha !== undefined ? { sidecarPolicySha: sc.policyBlobSha } : {}),
       ...(echoDropFacts !== undefined ? { echoDropFacts } : {}),
-      ...(em !== undefined ? { echoDropSidecarSha: em.sidecarSha } : {}),
+      ...echoModeRecordFields(em),
       version,
       binarySha256: sha,
       lethalCommit: commit,
@@ -1631,7 +1698,7 @@ export async function gateOne(
           ...(sidecarFacts !== undefined ? { sidecarFacts } : {}),
           ...(sc?.policyBlobSha !== undefined ? { sidecarPolicySha: sc.policyBlobSha } : {}),
           ...(echoDropFacts !== undefined ? { echoDropFacts } : {}),
-          ...(em !== undefined ? { echoDropSidecarSha: em.sidecarSha } : {}),
+          ...echoModeRecordFields(em),
           ...(sidecar.dotnetSidecar !== undefined
             ? { dotnetSidecarSha256: sidecar.dotnetSidecar.sha256 }
             : {}),
@@ -2306,6 +2373,10 @@ export async function refreshRows(
           sidecarPolicySha: _oldPolicy,
           echoDropFacts: _oldEchoDrop,
           echoDropSidecarSha: _oldEchoSha,
+          echoDropAssemblyDirs: _oldEchoDirs,
+          echoDropAssemblyHash: _oldEchoHash,
+          echoDropAssemblyFiles: _oldEchoFiles,
+          echoDropRequests: _oldEchoRequests,
           ...rest
         } = r;
         return {
@@ -2596,7 +2667,13 @@ export function realDeps(
       };
     },
     // PR-680: leg EM from the gate worktree, in this process's own slot like leg SC. The child writes `outFile`.
-    echoModeFacts: async (binary, outFile) => {
+    // PR-680 (r5b): the gate's echo-mode entry lives in the gate's own folder (`<root>/echo-mode.config.json`), never in the repo.
+    echoModeConfig: async () => {
+      const file = join(root, ECHO_MODE_CONFIG_FILE);
+      if (!existsSync(file)) return undefined;
+      return parseEchoModeConfig(JSON.parse(await readFile(file, "utf8")));
+    },
+    echoModeFacts: async (binary, outFile, config) => {
       await run(
         [
           "timeout",
@@ -2607,6 +2684,11 @@ export function realDeps(
           binary,
           "--out",
           outFile,
+          ...config.assemblyDirs.flatMap((d) => ["--assembly-dir", d]),
+          "--probe-assembly",
+          config.probeType.assembly,
+          "--probe-type",
+          config.probeType.type,
         ],
         {},
         gateWorktree,

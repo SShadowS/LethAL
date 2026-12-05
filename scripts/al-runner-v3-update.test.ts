@@ -2575,20 +2575,31 @@ linuxOnly("R814: the two tracks", () => {
     });
     const ALL_MATCH = [
       entry("echo-drop:sidecar", "matches", true),
-      entry("echo-drop:stop", "matches", true),
       entry("echo-drop:sidecar+stop", "matches", true),
     ];
-    const logsOf = () => {
+    // The gate config's echo-mode entry: one real folder under the test's root (the gate compares realpaths).
+    const ASM_HASH = sha("the-listing");
+    const asmDirs = async (): Promise<string[]> => {
+      const { realpath } = await import("node:fs/promises");
+      await mkdir(join(root, "asm"), { recursive: true });
+      return [await realpath(join(root, "asm"))];
+    };
+    const echoConfig = async () => ({
+      assemblyDirs: await asmDirs(),
+      probeType: { assembly: "Probe.Assembly", type: "Probe.Type" },
+    });
+    const logsOf = (withConfig = true) => {
       const logs: string[] = [];
       return {
         logs,
-        deps: (run: (binary: string, outFile: string) => Promise<void>): UpdateDeps =>
+        deps: (run: (binary: string, outFile: string, c: unknown) => Promise<void>): UpdateDeps =>
           ({
             log: async (s: string) => {
               logs.push(s);
             },
             now: () => "t",
             echoModeFacts: run,
+            ...(withConfig ? { echoModeConfig: echoConfig } : {}),
           }) as unknown as UpdateDeps,
       };
     };
@@ -2598,10 +2609,19 @@ linuxOnly("R814: the two tracks", () => {
       sidecarSha256: SC_SHA,
       outFile,
     });
-    const writeOut = (outFile: string, over: Record<string, unknown> = {}) =>
+    const writeOut = async (outFile: string, over: Record<string, unknown> = {}) =>
       writeFile(
         outFile,
-        JSON.stringify({ binarySha256: BIN_SHA, sidecarSha256: SC_SHA, facts: ALL_MATCH, ...over }),
+        JSON.stringify({
+          binarySha256: BIN_SHA,
+          sidecarSha256: SC_SHA,
+          assemblyDirs: await asmDirs(),
+          assemblyHash: ASM_HASH,
+          assemblyFiles: 2,
+          requests: 600,
+          facts: ALL_MATCH,
+          ...over,
+        }),
       );
 
     test("a key is taken only from an entry with measured: true AND matches", async () => {
@@ -2613,7 +2633,6 @@ linuxOnly("R814: the two tracks", () => {
           writeOut(out, {
             facts: [
               entry("echo-drop:sidecar", "matches", true),
-              entry("echo-drop:stop", "matches", false),
               entry("echo-drop:sidecar+stop", "diverged", true),
             ],
           }),
@@ -2621,9 +2640,16 @@ linuxOnly("R814: the two tracks", () => {
         "t",
         on(out),
       );
-      expect(got).toEqual({ facts: { "echo-drop:sidecar": "matches" }, sidecarSha: SC_SHA });
+      expect(got).toEqual({
+        facts: { "echo-drop:sidecar": "matches" },
+        sidecarSha: SC_SHA,
+        assemblyDirs: await asmDirs(),
+        assemblyHash: ASM_HASH,
+        assemblyFiles: 2,
+        requests: 600,
+      });
       expect(logs.join("\n")).toContain("echo-drop:sidecar+stop diverged");
-      // all three: all kept
+      // both: both kept
       const all = await legEchoMode(
         deps(() => writeOut(out)),
         "t",
@@ -2632,16 +2658,63 @@ linuxOnly("R814: the two tracks", () => {
       expect(Object.keys(all?.facts ?? {}).sort()).toEqual([
         "echo-drop:sidecar",
         "echo-drop:sidecar+stop",
-        "echo-drop:stop",
       ]);
-      // none measured and matching: nothing, not even the sha
+      // not measured to its end: nothing, not even the sha
       expect(
         await legEchoMode(
-          deps(() => writeOut(out, { facts: [entry("echo-drop:stop", "matches", false)] })),
+          deps(() =>
+            writeOut(out, {
+              facts: [
+                entry("echo-drop:sidecar", "matches", false),
+                entry("echo-drop:sidecar+stop", "matches", false),
+              ],
+            }),
+          ),
           "t",
           on(out),
         ),
       ).toBeUndefined();
+    });
+
+    // Red: drop the folder-list compare in legEchoMode.
+    test("an output whose assembly folder list is not the gate config's is refused by name, with no keys", async () => {
+      await mkdir(root, { recursive: true });
+      const out = join(root, "em.json");
+      const { logs, deps } = logsOf();
+      expect(
+        await legEchoMode(
+          deps(() => writeOut(out, { assemblyDirs: ["/some/other/folder"] })),
+          "t",
+          on(out),
+        ),
+      ).toBeUndefined();
+      expect(logs.join("\n")).toContain("LEG EM REFUSED: it measured the assembly folders");
+      expect(
+        await legEchoMode(
+          deps(() => writeOut(out, { assemblyDirs: [] })),
+          "t",
+          on(out),
+        ),
+      ).toBeUndefined();
+    });
+
+    // Red: fall back to zero folders when the entry is missing, or start the child anyway.
+    test("a gate with no echo-mode entry (or an empty one) runs nothing: both keys unmeasurable, no daemon, nothing recorded", async () => {
+      await mkdir(root, { recursive: true });
+      const out = join(root, "em.json");
+      let calls = 0;
+      const run = async () => {
+        calls++;
+      };
+      const { logs, deps } = logsOf(false);
+      expect(await legEchoMode(deps(run), "t", on(out))).toBeUndefined();
+      const withEmpty = {
+        ...deps(run),
+        echoModeConfig: async () => ({ assemblyDirs: [], probeType: { assembly: "A", type: "T" } }),
+      } as unknown as UpdateDeps;
+      expect(await legEchoMode(withEmpty, "t", on(out))).toBeUndefined();
+      expect(calls).toBe(0);
+      expect(logs.join("\n")).toContain("no assembly folders configured");
     });
 
     test("a stale output file is deleted first and never read", async () => {
@@ -2706,7 +2779,7 @@ linuxOnly("R814: the two tracks", () => {
 
     test("mergeEchoDropFacts: ED's key and EM's keys, each alone or together", () => {
       const ed = { "echo-drop-leg": "matches" };
-      const em = { "echo-drop:stop": "matches" };
+      const em = { "echo-drop:sidecar": "matches" };
       expect(mergeEchoDropFacts(undefined, undefined)).toBeUndefined();
       expect(mergeEchoDropFacts(ed, undefined)).toEqual(ed);
       expect(mergeEchoDropFacts(undefined, em)).toEqual(em);
@@ -2723,11 +2796,18 @@ linuxOnly("R814: the two tracks", () => {
           JSON.stringify({
             binarySha256: await h(binary),
             sidecarSha256: await h(join(dirname(binary), "dotnet-sidecar", "AlDotNetSidecar.dll")),
+            assemblyDirs: await asmDirs(),
+            assemblyHash: ASM_HASH,
+            assemblyFiles: 2,
+            requests: 600,
             facts,
             ...over,
           }),
         );
       };
+    /** A gate's deps with the echo-mode entry the gate config would hold. */
+    const withEm = <T extends UpdateDeps>(d: T, extra: Record<string, unknown>): T =>
+      ({ ...d, echoModeConfig: echoConfig, ...extra }) as T;
 
     test("a candidate's pass runs leg EM on its binary and records the keys, ED's key and the sidecar sha in .gated and the row", async () => {
       await setupPinned();
@@ -2736,24 +2816,36 @@ linuxOnly("R814: the two tracks", () => {
         legs: { ...legsFor("pass"), ED: "pass" },
         edMeasured: true,
       });
-      const deps = {
-        ...f.deps,
+      const deps = withEm(f.deps, {
         buildSidecar: sidecarBuilt,
         echoModeFacts: realish(ALL_MATCH),
-      };
+      });
       expect(await edgeOnce(deps)).toBe("pass");
       const want = {
         "echo-drop-leg": "matches",
         "echo-drop:sidecar": "matches",
-        "echo-drop:stop": "matches",
         "echo-drop:sidecar+stop": "matches",
       };
+      const dirs = await asmDirs();
       const g = await gatedOf(EDGE_DIR);
       expect(g.echoDropFacts).toEqual(want);
       expect(g.echoDropSidecarSha).toBe(sha("dll"));
+      // the folders and the depth the keys were measured under go with them (the consumer matches both)
+      expect([
+        g.echoDropAssemblyDirs,
+        g.echoDropAssemblyHash,
+        g.echoDropAssemblyFiles,
+        g.echoDropRequests,
+      ]).toEqual([dirs, ASM_HASH, 2, 600]);
       const [r] = await ledger();
       expect(r.echoDropFacts).toEqual(want);
       expect(r.echoDropSidecarSha).toBe(sha("dll"));
+      expect([
+        r.echoDropAssemblyDirs,
+        r.echoDropAssemblyHash,
+        r.echoDropAssemblyFiles,
+        r.echoDropRequests,
+      ]).toEqual([dirs, ASM_HASH, 2, 600]);
     });
 
     test("a leg EM that throws, or names another sidecar, records nothing and the pass stands", async () => {
@@ -2762,32 +2854,51 @@ linuxOnly("R814: the two tracks", () => {
           throw new Error("timeout: exit 124");
         },
         realish(ALL_MATCH, { sidecarSha256: sha("other") }),
+        realish(ALL_MATCH, { assemblyDirs: ["/not/the/configured/folder"] }),
       ]) {
         await rm(root, { recursive: true, force: true });
         await setupPinned();
         const f = edgeOf(pinnedPass);
-        expect(await edgeOnce({ ...f.deps, buildSidecar: sidecarBuilt, echoModeFacts })).toBe(
+        expect(await edgeOnce(withEm(f.deps, { buildSidecar: sidecarBuilt, echoModeFacts }))).toBe(
           "pass",
         );
         const g = await gatedOf(EDGE_DIR);
         expect(g.echoDropFacts).toBeUndefined();
         expect(g.echoDropSidecarSha).toBeUndefined();
+        expect(g.echoDropAssemblyDirs).toBeUndefined();
       }
+    });
+
+    test("a gate with no echo-mode entry records no echo-drop:* key, and the pass stands", async () => {
+      await setupPinned();
+      const f = edgeOf(pinnedPass);
+      let calls = 0;
+      const deps = {
+        ...f.deps,
+        buildSidecar: sidecarBuilt,
+        echoModeFacts: async () => {
+          calls++;
+        },
+      };
+      expect(await edgeOnce(deps)).toBe("pass");
+      expect(calls).toBe(0);
+      const g = await gatedOf(EDGE_DIR);
+      expect(g.echoDropSidecarSha).toBeUndefined();
+      expect(g.echoDropAssemblyDirs).toBeUndefined();
     });
 
     test("with no sidecar built, leg EM does not run", async () => {
       await setupPinned();
       const f = edgeOf(pinnedPass);
       let calls = 0;
-      const deps = {
-        ...f.deps,
+      const deps = withEm(f.deps, {
         buildSidecar: async () => {
           throw new Error("dotnet publish: exit 1");
         },
         echoModeFacts: async () => {
           calls++;
         },
-      };
+      });
       expect(await edgeOnce(deps)).toBe("pass");
       expect(calls).toBe(0);
       expect((await gatedOf(EDGE_DIR)).echoDropFacts).toBeUndefined();
@@ -2800,13 +2911,12 @@ linuxOnly("R814: the two tracks", () => {
         ...pinnedPass,
         legs: { ...legsFor("pass"), K: "gate-fail" } as Record<string, string>,
       });
-      const deps = {
-        ...f.deps,
+      const deps = withEm(f.deps, {
         buildSidecar: sidecarBuilt,
         echoModeFacts: async () => {
           calls++;
         },
-      };
+      });
       expect(await edgeOnce(deps)).toBe("gate-fail");
       expect(calls).toBe(0);
     });
@@ -2820,26 +2930,31 @@ linuxOnly("R814: the two tracks", () => {
         gatedFile,
         JSON.stringify({
           ...old,
-          echoDropFacts: { "echo-drop:sidecar": "matches", "echo-drop:stop": "matches" },
+          echoDropFacts: { "echo-drop:sidecar": "matches", "echo-drop:sidecar+stop": "matches" },
           echoDropSidecarSha: sha("old-sidecar"),
+          echoDropAssemblyDirs: ["/old/folder"],
+          echoDropAssemblyHash: sha("old-listing"),
+          echoDropAssemblyFiles: 9,
+          echoDropRequests: 40,
         }),
       );
       const { deps } = fake({ outcome: "pass", receiptSha: sha("alpha2") });
       deps.versionOf = async () => "alrunner 3.0.0-alpha.2 (91253f2d6)";
-      const withEm = {
-        ...deps,
+      const regated = withEm(deps, {
         buildSidecar: sidecarBuilt,
-        // PR-680 review M2: a file names exactly the three facts, so the other two are present but not recorded
+        // a file names exactly the two facts: one that did not match is present but not recorded
         echoModeFacts: realish([
           entry("echo-drop:sidecar", "diverged", true),
-          entry("echo-drop:stop", "matches", true),
-          entry("echo-drop:sidecar+stop", "unmeasurable", false),
+          entry("echo-drop:sidecar+stop", "matches", true),
         ]),
-      };
-      expect(await updateOnce(withEm, { regateAt: REGATE_COMMIT })).toEqual(["pass"]);
+      });
+      expect(await updateOnce(regated, { regateAt: REGATE_COMMIT })).toEqual(["pass"]);
       const g = JSON.parse(await readFile(gatedFile, "utf8"));
-      expect(g.echoDropFacts).toEqual({ "echo-drop:stop": "matches" });
+      expect(g.echoDropFacts).toEqual({ "echo-drop:sidecar+stop": "matches" });
       expect(g.echoDropSidecarSha).toBe(sha("dll"));
+      expect(g.echoDropAssemblyDirs).toEqual(await asmDirs());
+      expect(g.echoDropAssemblyHash).toBe(ASM_HASH);
+      expect(g.echoDropRequests).toBe(600);
       // and a re-gate whose leg EM records nothing leaves none of the old ones
       const { deps: d2 } = fake({ outcome: "pass", receiptSha: sha("alpha2") });
       d2.versionOf = async () => "alrunner 3.0.0-alpha.2 (91253f2d6)";
@@ -2849,6 +2964,10 @@ linuxOnly("R814: the two tracks", () => {
       const g2 = JSON.parse(await readFile(gatedFile, "utf8"));
       expect(g2.echoDropFacts).toBeUndefined();
       expect(g2.echoDropSidecarSha).toBeUndefined();
+      expect(g2.echoDropAssemblyDirs).toBeUndefined();
+      expect(g2.echoDropAssemblyHash).toBeUndefined();
+      expect(g2.echoDropAssemblyFiles).toBeUndefined();
+      expect(g2.echoDropRequests).toBeUndefined();
     });
   });
 
@@ -3818,11 +3937,15 @@ linuxOnly("R859: refreshRows", () => {
       expect("echoDropFacts" in a).toBe(false);
     });
 
-    // PR-680. Red: keep echoDropSidecarSha in the strip-list destructure.
-    test("PR-680: drops the old row's echo-drop:* keys and echoDropSidecarSha, and runs no leg EM", async () => {
+    // PR-680. Red: keep echoDropSidecarSha or one of the folder fields in the strip-list destructure.
+    test("PR-680: drops the old row's echo-drop:* keys, echoDropSidecarSha and the folder fields, and runs no leg EM", async () => {
       const p = await world({
-        echoDropFacts: { "echo-drop-leg": "matches", "echo-drop:stop": "matches" },
+        echoDropFacts: { "echo-drop-leg": "matches", "echo-drop:sidecar": "matches" },
         echoDropSidecarSha: sha("sidecar"),
+        echoDropAssemblyDirs: ["/some/folder"],
+        echoDropAssemblyHash: sha("listing"),
+        echoDropAssemblyFiles: 3,
+        echoDropRequests: 600,
       });
       let calls = 0;
       const { deps } = mk(p, { legs: { ...legsFor("pass"), ED: "pass" }, edMeasured: true });
@@ -3836,6 +3959,13 @@ linuxOnly("R859: refreshRows", () => {
       const [a] = JSON.parse(await readFile(p, "utf8"));
       expect("echoDropFacts" in a).toBe(false);
       expect("echoDropSidecarSha" in a).toBe(false);
+      for (const k of [
+        "echoDropAssemblyDirs",
+        "echoDropAssemblyHash",
+        "echoDropAssemblyFiles",
+        "echoDropRequests",
+      ])
+        expect(k in a).toBe(false);
       expect(calls).toBe(0);
     });
   });

@@ -415,6 +415,8 @@ export async function lanesRig(
      * rig sets `seams.noEmbeddedHelper`, so the PR-679/PR-685 tests keep measuring the drop's own path.
      */
     embeddedHelper?: boolean;
+    /** PR-680 (r5b): `alRunnerV3.assemblyProbingPaths`, the folders passed as `--dotnet-assembly-dir` with a passed sidecar. */
+    assemblyDirs?: readonly string[];
   } = {},
 ): Promise<LanesRig> {
   const first = o.methods === undefined ? SUITE : o.methods.map(ref);
@@ -508,6 +510,7 @@ export async function lanesRig(
       ...(o.loginReplay !== undefined ? { loginReplay: o.loginReplay } : {}),
       ...(o.echoDrop !== undefined ? { echoDrop: o.echoDrop } : {}),
       ...(o.dotnetSidecar === true ? { dotnetSidecar: sidecarDll } : {}),
+      ...(o.assemblyDirs !== undefined ? { assemblyProbingPaths: [...o.assemblyDirs] } : {}),
     },
     one.spawn,
     fakeAlc(),
