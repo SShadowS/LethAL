@@ -1784,6 +1784,14 @@ export function v3RowVerdict(
   return verdict;
 }
 
+/**
+ * PR-685: whether al-runner will find a `dotnet-sidecar/` beside its binary (it looks there whatever the config says,
+ * R1017). Both the configured path's folder and the resolved binary's folder are read; either one counts.
+ */
+export function sidecarBesideBinary(configured: string, resolved: string): boolean {
+  return [configured, resolved].some((p) => existsSync(join(dirname(p), "dotnet-sidecar")));
+}
+
 /** R886: the file `alRunnerV3.dotnetSidecar` names, absolute and with its symlinks resolved (R950: once, as the
  *  binary is, so a move of `current` never swaps the sidecar under a running session); refused by name when missing. */
 export function namedSidecar(configured: string): string {
@@ -4162,6 +4170,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     }
     this.cfg = { ...cfg, alRunnerPath: resolveV3Binary(cfg.alRunnerPath) };
     if (typeof cfg.dotnetSidecar === "string") this.sidecarPath = resolve(cfg.dotnetSidecar); // R886
+    this.configuredAlRunnerPath = cfg.alRunnerPath; // PR-685
+    this.sidecarBesideSeen = sidecarBesideBinary(cfg.alRunnerPath, this.cfg.alRunnerPath);
     this.speculateOn = cfg.speculateBaseline ?? readSpeculateBaseline();
     this.sequentialSamplesEnv = readSequentialSamples();
     this.packEntries = cfg.packEntries ?? readPackEntries(); // refuses a bad value here, at startup
@@ -4549,6 +4559,9 @@ export class AlRunnerV3Backend implements ExecutionBackend {
 
   /** PR-680: the sha256 of this session's sidecar file, read once per session; `undefined` with no sidecar. */
   private sessionSidecarSha(): Promise<string | undefined> {
+    // PR-685: only a sidecar PASSED with --dotnet-sidecar is hashed, the shape leg EM measured (production's argv). A
+    // session that only auto-loads the dotnet-sidecar/ beside its binary is a sidecar session with no sha, so its
+    // sidecar sets never lift and it keeps its echoes (counted under the sidecar reason).
     const path = this.sidecarPath;
     if (path === undefined) return Promise.resolve(undefined);
     this.sidecarShaMemo ??= sha256OfFile(path).then((sha) => {
@@ -4574,15 +4587,12 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   }
 
   /**
-   * PR-680 (review S1): is this session a SIDECAR session, the `sidecar` member of its sets? Today: exactly when it passes
-   * `--dotnet-sidecar` (`sidecarPath` set).
-   * TODO(PR-685): a `dotnet-sidecar/` folder beside the binary also makes a session a sidecar session
-   * (`sidecarBesideBinary` in backend.ts, PR-685, not merged here). After PR-685 merges, this must answer "`sidecarPath`
-   * set OR a folder beside", and `sessionSidecarSha` must hash the file al-runner would load in that case. Every
-   * sidecar-membership test below goes through this method so the change is made in one place.
+   * PR-680 (review S1): is this session a SIDECAR session, the `sidecar` member of its sets? When it passes
+   * `--dotnet-sidecar` (`sidecarPath` set), OR its binary has a `dotnet-sidecar/` beside it, which al-runner loads
+   * whatever the config says (PR-685, R1349). Every sidecar-membership test goes through this method.
    */
   private echoSidecarSession(): boolean {
-    return this.sidecarPath !== undefined;
+    return this.sidecarPath !== undefined || this.sidecarBeside;
   }
 
   /** PR-680: does the session's sidecar (if it has one) have the sha256 leg EM measured the keys under? */
@@ -4730,6 +4740,23 @@ export class AlRunnerV3Backend implements ExecutionBackend {
    * its `.gated`.
    */
   private sidecarPath: string | undefined;
+  /**
+   * PR-685: al-runner loads a `dotnet-sidecar/` folder beside its own binary whatever the config says (R1017, which is
+   * why the gate runs a plain copy), so a session whose binary has one runs sidecar daemons even when `sidecarPath` is
+   * unset (`dotnetSidecar: false`, a refused pin). Read at construction and again on every read until it is seen
+   * (review: R1016 can copy a sidecar into a build folder later, and a restarted daemon would load it); once true, latched.
+   */
+  private sidecarBesideSeen: boolean;
+  private get sidecarBeside(): boolean {
+    if (!this.sidecarBesideSeen)
+      this.sidecarBesideSeen = sidecarBesideBinary(
+        this.configuredAlRunnerPath,
+        this.cfg.alRunnerPath,
+      );
+    return this.sidecarBesideSeen;
+  }
+  /** PR-685: `alRunnerV3.path` as configured, before R950's resolve (read with the resolved path). */
+  private readonly configuredAlRunnerPath: string;
   /** R941/R943: the probing paths, absolute, as the .NET helper's assembly folders (empty when none). */
   private dotnetAssemblyDirs(): string[] {
     return (this.cfg.assemblyProbingPaths ?? []).map((d) => resolve(d));

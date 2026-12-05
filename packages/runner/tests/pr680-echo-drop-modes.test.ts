@@ -1002,6 +1002,7 @@ async function rig(o: {
   sidecar?: boolean;
   facts?: Record<string, string>;
   sidecarSha?: string;
+  sidecarBeside?: boolean;
 }): Promise<LanesRig> {
   const r = await lanesRig({
     lanes: 0,
@@ -1010,6 +1011,7 @@ async function rig(o: {
     echoDropRecord: true,
     ...(o.stop === true ? { stopGroups: true } : {}),
     ...(o.sidecar === true ? { dotnetSidecar: true } : {}),
+    ...(o.sidecarBeside === true ? { sidecarBeside: true } : {}),
     rows: o.rows ?? rowsWith(),
     serve: { hash: GOOD },
   });
@@ -1117,6 +1119,26 @@ describe("PR-680: the consumer lifts only the EXACT set's key", () => {
         expect(s.echoKeptSidecar).toBeGreaterThanOrEqual(1);
         expect(s.echoKeptStop).toBe(0);
       }
+    }
+  });
+
+  // PR-685 merged: a session that only AUTO-LOADS the dotnet-sidecar/ beside its binary (no --dotnet-sidecar passed) is
+  // a sidecar session, never the empty set, and has no measured sha: every key and the record's sha cannot lift it.
+  // Red: make echoSidecarSession read sidecarPath only (it drops under PR-679's plain rule), or hash the beside file.
+  test("PR-685: a session that only auto-loads the sidecar beside its binary keeps its echoes, whatever the keys say", async () => {
+    const all = {
+      "echo-drop:sidecar": "matches",
+      "echo-drop:sidecar+stop": "matches",
+      "echo-drop:stop": "matches",
+    };
+    const sha = createHash("sha256").update("the build's sidecar").digest("hex");
+    for (const stop of [false, true]) {
+      const r = await ran({ stop, sidecarBeside: true, facts: all, sidecarSha: sha });
+      expect(mutantBodies(r).length).toBeGreaterThanOrEqual(1);
+      expect(kept(r)).toBe(true);
+      const s = r.b.entriesStats();
+      expect(s.echoDropsPlain + s.echoDropsStop + s.echoDropsSidecar + s.echoDropsSidecarStop).toBe(0);
+      expect(s.echoKeptSidecar).toBeGreaterThanOrEqual(1);
     }
   });
 

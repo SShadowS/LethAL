@@ -2641,8 +2641,14 @@
   {
     "key": "NotRun: out-of-scope: Report.SaveAs as Pdf of report <x>: not measured on BC. Never measured: data items = another tree (measured: one; three top-level; two top-level). Nearest measured rows differ in: data items another",
     "state": "open",
-    "issue": "#9266",
-    "note": "PR-678 (R1342): not sighted under this key on edge-2dc353892 (18 BC.History stores, the DO baseline triage) or in code's full-DO store (edge-c15a53a36); DO's report test is refused there under a newer wording of the same text, for a tree #9266's fix does not cover (a filing candidate, queued after PR-681). PR-497: seen on e5176a9fd in DOTests' stores (5: (mutant 4, test 1)); family saveas-pdf-tree (v3-refusal-cost.ts, PR-492/493)"
+    "issue": "#10378",
+    "note": "PR-683: re-pointed from #9266 (closed; it fixed chains) to #10378 (PR-682: DO's report is a tree that branches below the top; with no rows BC 28.4 raises the empty-report error, and #10378's repro passes on bc2). Its sightings now carry the newer wording, the next row. PR-678 (R1342): not sighted under this key on edge-2dc353892 (18 BC.History stores, the DO baseline triage) or in code's full-DO store (edge-c15a53a36); DO's report test is refused there under a newer wording of the same text, for a tree #9266's fix does not cover. PR-497: seen on e5176a9fd in DOTests' stores (5: (mutant 4, test 1)); family saveas-pdf-tree (v3-refusal-cost.ts, PR-492/493)"
+  },
+  {
+    "key": "NotRun: out-of-scope: Report.SaveAs as Pdf of report <x>: not measured on BC. Never measured: data items = another tree (measured: one; one inside one inside one, the top one breaks as measured; one inside one inside one",
+    "state": "open",
+    "issue": "#10378",
+    "note": "PR-683: the newer wording of the row above (al-runner's measured list now names chains). Seen on main-10dd50ecb (PR-649's DO baseline triage: 1 test) and edge-2dc353892 (PR-678's: 1 test), and in code's full-DO store (do1, edge-c15a53a36: 5, mutant 4 and test 1, PR-497's counts for the row above). PR-682 reduced it to a parent with two child data items and no rows and filed #10378 (BC 28.4 on bc2: the empty-report error; its repro passes there)"
   },
   {
     "key": "NotRun: out-of-scope: an action left another row (another primary key) in Rec with changes to save (not pinned)",
