@@ -347,6 +347,31 @@ export function decideShadow(a: {
   };
 }
 
+/**
+ * PR-671 §1, SUFFIX-C: drop only the decided non-reaching tests in planned calls AFTER c(r), the call of the last test
+ * that is reaching or undecided; a tail inside c(r) shares r's session and is kept. E0 and "none" are unchanged.
+ * Throws when a test of S is in no planned call (a corrupt plan; the shadow writer warns by name).
+ */
+export function suffixByCall(
+  d: ShadowDecision,
+  calls: readonly (readonly number[])[],
+): { readonly decisionC: ShadowDecision["decision"]; readonly droppedC: readonly string[] } {
+  if (d.decision !== "SUFFIX") return { decisionC: d.decision, droppedC: d.dropped };
+  const callOf = new Map<number, number>();
+  for (const [ci, c] of calls.entries()) for (const i of c) callOf.set(i, ci);
+  const r = d.pairs.length - d.dropped.length - 1;
+  const cr = callOf.get(r);
+  if (cr === undefined)
+    throw new Error(`SUFFIX-C: test ${r} (the last kept) is in no planned call`);
+  const droppedC = d.pairs.flatMap((p, i) => {
+    if (i <= r) return [];
+    const c = callOf.get(i);
+    if (c === undefined) throw new Error(`SUFFIX-C: dropped test ${p.test} is in no planned call`);
+    return c > cr ? [p.test] : [];
+  });
+  return { decisionC: droppedC.length > 0 ? "SUFFIX" : "none", droppedC };
+}
+
 /** One covering step of the mutant's own walk, as the shadow needs it. */
 export interface WalkStep {
   readonly test: string;
@@ -542,6 +567,7 @@ export function pruneRowOf(a: {
     ineligible: decision.ineligible,
     decision: decision.decision,
     dropped: decision.dropped,
+    ...suffixByCall(decision, a.plan.calls),
     deviated: deviated ?? null,
     capEdge: edge,
     pairs: decision.pairs.map((p) => ({ test: p.test, state: p.state, own: ownOf(p.test) })),
@@ -553,6 +579,7 @@ export function pruneRowOf(a: {
         : {
             decision: onPlan.decision,
             dropped: onPlan.dropped,
+            ...suffixByCall(onPlan, a.plan.calls),
             pairs: onPlan.pairs.map((p) => ({ test: p.test, state: p.state, own: ownOf(p.test) })),
           },
   };
