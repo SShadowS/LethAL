@@ -1661,6 +1661,28 @@ describe("PR-680 r5b: the helper's identity (es base) and the warm step", () => 
     expect("fault" in missing && missing.fault).toContain("could not be copied");
   });
 
+  // Red: drop the sha256 compare (a bad copy is started), or the listing check (a dotnet-sidecar beside the copy is
+  // auto-loaded and the warm step measures the wrong helper).
+  test("prepareWarmBinary refuses a copy that does not hash like the binary, and a dotnet-sidecar beside the copy", async () => {
+    const root = await mkdtemp(join(tmpdir(), "pr680-wb2-"));
+    roots.push(root);
+    const bin = join(root, "al-runner");
+    await writeFile(bin, "#!/bin/sh\necho hi\n");
+    await chmod(bin, 0o755);
+    const { copyFile: cf } = await import("node:fs/promises");
+    const bad = await prepareWarmBinary(bin, join(root, "wb-bad"), async (_f, to) => {
+      await writeFile(to, "#!/bin/sh\necho other\n");
+    });
+    expect("fault" in bad && bad.fault).toContain("does not hash like the real binary");
+    expect("evidence" in bad && bad.evidence).toContain("sha256");
+    const beside = await prepareWarmBinary(bin, join(root, "wb-beside"), async (f, to) => {
+      await cf(f, to);
+      await mkdir(join(root, "wb-beside", "dotnet-sidecar"), { recursive: true });
+    });
+    expect("fault" in beside && beside.fault).toContain("not just the copy");
+    expect("evidence" in beside && beside.evidence).toContain("dotnet-sidecar");
+  });
+
   test("no assembly folder configured, or a folder that cannot be fingerprinted: both keys unmeasurable and NO daemon is started", async () => {
     const none = await judged({ config: { ...CONFIG, assemblyDirs: [] } });
     expect(verdicts(none.facts)).toEqual(ALL("unmeasurable"));

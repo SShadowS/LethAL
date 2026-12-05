@@ -1060,12 +1060,14 @@ export function judgeDaemonCache(
 export async function prepareWarmBinary(
   binary: string,
   dir: string,
+  /** Injectable only so the tests can make a bad copy or a stray entry; production is `copyFile`. */
+  copy1: (from: string, to: string) => Promise<void> = copyFile,
 ): Promise<{ readonly path: string } | { readonly fault: string; readonly evidence: string }> {
   const copy = join(dir, basename(binary));
   try {
     await rm(dir, { recursive: true, force: true });
     await mkdir(dir, { recursive: true });
-    await copyFile(binary, copy);
+    await copy1(binary, copy);
     await chmod(copy, (await stat(binary)).mode & 0o777);
     const [want, have] = [
       createHash("sha256")
