@@ -122,8 +122,9 @@ export const FAMILIES: readonly Family[] = [
     pattern: /RelationFieldNo/,
   },
   {
+    // PR-683: #9266 (closed) fixed chains; DO's report, a tree that branches below the top, is #10378 (PR-682, BC-measured)
     id: "saveas-pdf-tree",
-    issue: "#9266",
+    issue: "#10378",
     label: "Report.SaveAs as Pdf, data items another tree / one inside one",
     pattern: /SaveAs as Pdf .*(another tree|one inside one)/,
   },
