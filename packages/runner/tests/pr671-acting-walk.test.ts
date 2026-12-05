@@ -122,6 +122,11 @@ class Stub implements ExecutionBackend {
   slow?: string;
   /** Under the mutant, only these tests report reaching its line (absent: every test does). */
   reachUnderMutant?: ReadonlySet<string>;
+  /** The Nth covering call under M0001 (1-based) answers in-flight-unknown: the server may still be running it. */
+  inFlightOnM1Call?: number;
+  /** The Nth covering call under M0001 answers with R198's abortSession (an identity disagreement). */
+  abortOnM1Call?: number;
+  private m1Calls = 0;
   private failed = false;
   private capped = false;
   private seq = 0;
@@ -207,6 +212,29 @@ class Stub implements ExecutionBackend {
     this.seq += 1;
     const sessionId = this.session++;
     const underMutant = !replay && opts.confirmation !== true && active === "M0001";
+    if (underMutant) this.m1Calls += 1;
+    const first = opts.methods[0];
+    if (underMutant && this.m1Calls === this.inFlightOnM1Call && first !== undefined)
+      return {
+        kind: "call",
+        verdict: {
+          ref: first.ref,
+          outcome: "error",
+          durationMs: 0,
+          operation: "in-flight-unknown",
+          failureMessage: "planted: the request was sent and its answer lost",
+        },
+        methodIndex: 1,
+        fencedOp: { attemptId: `p${this.seq}`, opSeq: 700 + this.seq },
+      };
+    if (underMutant && this.m1Calls === this.abortOnM1Call && first !== undefined)
+      return {
+        kind: "call",
+        verdict: { ref: first.ref, outcome: "error", durationMs: 0, failureMessage: "planted" },
+        methodIndex: 1,
+        abortSession: "planted: the call's identity disagrees",
+        fencedOp: { attemptId: `p${this.seq}`, opSeq: 700 + this.seq },
+      };
     const stopAt = (() => {
       const flaky = opts.methods.findIndex((m) => m.ref.method === this.flaky);
       if (flaky >= 0 && !replay && (underMutant || opts.confirmation === true)) return flaky;
@@ -671,6 +699,25 @@ describe("PR-671 step 3a: the acting walk", () => {
       store.close();
     }
   });
+
+  test("(d) `on` with lanes is refused by name before any call (review S3: the audit and stop are per batch)", async () => {
+    const b = new Stub();
+    const store = new ResultsStore(":memory:");
+    await expect(
+      runSession({
+        backend: b,
+        store,
+        ...(await makeProject()),
+        selectorIds,
+        groupRuns: { requestCeilingMs: 420_000 },
+        workers: 2,
+        bcReachPrune: { mode: "on", doubleReplay: false, reuse: { storePath: evidencePath() } },
+      }),
+    ).rejects.toThrow("bc-reach-prune-on-lanes");
+    expect(b.manyCalls).toEqual([]);
+    expect(b.activations).toEqual([]);
+    store.close();
+  });
 });
 
 describe("PR-671 step 3a: the attempted-set guard", () => {
@@ -920,14 +967,23 @@ describe("PR-671 §4 (3c): the audit of a picked pruned survivor is the unpruned
     expect(
       classifyPruneAudit({ ...base, verdict: "error", cause: "transport", steps: [] }),
     ).toEqual({ result: "inconclusive", cause: "transport" });
+    // Review S4: past c(r), a failure without a confirmed kill is a dropped test's: §1's "error read as survived".
+    for (const cause of ["unstable", "kill-not-reproduced", "timeout-unconfirmed"])
+      expect(classifyPruneAudit({ ...base, verdict: "error", cause, steps: [] })).toMatchObject({
+        result: "mismatch",
+        check: "dropped-failed",
+      });
+    for (const cause of ["stranded", "group-run-error", "stop-outcome-unconfirmed"])
+      expect(classifyPruneAudit({ ...base, verdict: "error", cause, steps: [] }).result).toBe(
+        "inconclusive",
+      );
   });
 
-  test("the audit share N is refused outside 1 to 100", () => {
+  test("the audit share N is refused outside 2 to 100 (N = 1 saves nothing, so `on` would silently be `plan`)", () => {
     const s = { mode: "on" as const, doubleReplay: false, reuse: { storePath: "x" } };
-    for (const n of [0, 101, 2.5])
-      expect(() => assertBcReachPruneOn({ ...s, auditN: n })).toThrow(
-        /bc-reach-prune-audit-n|1 to 100/,
-      );
+    for (const n of [0, 1, 101, 2.5])
+      expect(() => assertBcReachPruneOn({ ...s, auditN: n })).toThrow(/bc-reach-prune-audit-n/);
+    expect(() => assertBcReachPruneOn({ ...s, auditN: 2 })).not.toThrow();
     expect(() => assertBcReachPruneOn({ ...s, auditN: 100 })).not.toThrow();
   });
 });
@@ -978,6 +1034,53 @@ describe("PR-671 §4 (3c): the batch-end minimum audit", () => {
     expect(w).toHaveLength(1);
     expect(w[0]?.message).toContain("in batch 0");
     r.store.close();
+  });
+
+  test("review B1: an in-flight-unknown audit call latches the session and quarantines; not one call follows", async () => {
+    const path = await seeded();
+    const r = await go({
+      prune: on(path),
+      setup: (b) => {
+        b.inFlightOnM1Call = 2; // call 1 is the walk's T1,T2; call 2 is the batch-end audit's first call
+      },
+    });
+    const callsAtLatch = r.backend.manyCalls.length;
+    const lastCall = r.backend.manyCalls.at(-1);
+    console.log(
+      `[test note] B1: ${callsAtLatch} calls, last under ${String(lastCall?.active)}, activations after: ${JSON.stringify(r.backend.activations.slice(-2))}, quarantined ${String(r.report.quarantined !== undefined)}`,
+    );
+    // The in-flight call is the last call of the session: no next candidate, no deactivation, nothing.
+    expect(lastCall?.active).toBe("M0001");
+    expect(lastCall?.opts.methods.map((x) => x.ref.method)).toEqual(["T1", "T2"]);
+    expect(r.backend.activations.at(-1)).toBe("M0001");
+    expect(r.report.quarantined).toBeDefined();
+    expect(r.store.listPruneAudits(1).map((a) => (a.result as { result: string }).result)).toEqual([
+      "inconclusive",
+    ]);
+    r.store.close();
+  });
+
+  test("review S1: an audit call that answers abortSession ends the session, after the audit's record", async () => {
+    const path = await seeded();
+    let err: unknown;
+    let store: ResultsStore | undefined;
+    try {
+      await go({
+        prune: on(path),
+        setup: (b) => {
+          b.abortOnM1Call = 2;
+        },
+        storeSetup: (s) => {
+          store = s;
+        },
+      });
+    } catch (e) {
+      err = e;
+    }
+    console.log(`[test note] S1: ${String(err).slice(0, 160)}`);
+    expect(String(err)).toContain("ended the session");
+    expect(store?.listPruneAudits(1).length).toBe(1);
+    store?.close();
   });
 
   test("candidates: per file without a conclusive audit, SUFFIX-C survivors in run order, then E0", () => {

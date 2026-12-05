@@ -40,6 +40,19 @@ export function pruneAuditPicked(siteKey: string, n: number): boolean {
   return Number.parseInt(h.slice(0, 8), 16) % n === 0;
 }
 
+/**
+ * PR-671 §4: the `error` causes that mean a test failed under the mutant without a confirmed kill. Every other cause (a
+ * transport error, a lease or stop answer, a strand, a refusal, a group answer) gives no answer either way.
+ */
+export const AUDIT_FAILURE_CAUSES: ReadonlySet<string> = new Set([
+  "unstable",
+  "warm-prefix-unstable",
+  "timeout-unconfirmed",
+  "warm-timeout-unconfirmed",
+  "kill-not-reproduced",
+  "reused-budget-stale",
+]);
+
 export type PruneAuditResult =
   | { readonly result: "match" }
   | {
@@ -68,6 +81,14 @@ export function classifyPruneAudit(a: {
       ? { result: "mismatch", check: "dropped-failed", test }
       : { result: "inconclusive", cause: `killed by a kept test ${test}` };
   }
+  // A test that FAILED without a confirmed kill. The stop's checks proved every kept step up to c(r) passed, so on an
+  // audited walk such a failure is a dropped test's: §1's "an `error` read as `survived`", the case the audit samples.
+  if (a.verdict === "error" && a.cause !== undefined && AUDIT_FAILURE_CAUSES.has(a.cause))
+    return {
+      result: "mismatch",
+      check: "dropped-failed",
+      test: a.killer ?? `(a dropped test: ${a.cause})`,
+    };
   if (a.verdict !== "survived") return { result: "inconclusive", cause: a.cause ?? a.verdict };
   for (const test of a.dropped) {
     const ran = a.steps.filter((s) => s.test === test);
@@ -223,10 +244,11 @@ export function bcReachPruneFromEnv(
 /** PR-671 §3 refusals of `on`, by name, before any call: it needs the evidence store (the qualification lives there) and never seeds. */
 export function assertBcReachPruneOn(s: BcReachPruneSettings): void {
   if (s.mode !== "on") return;
-  if (s.auditN !== undefined && (!Number.isInteger(s.auditN) || s.auditN < 1 || s.auditN > 100))
+  // N = 1 audits every pruned survivor, so rule 3's saving is 0 and `on` would silently run as `plan`: refused.
+  if (s.auditN !== undefined && (!Number.isInteger(s.auditN) || s.auditN < 2 || s.auditN > 100))
     throw new BcReachPruneRefusedError(
       "bc-reach-prune-audit-n",
-      `the audit share N must be an integer from 1 to 100, got ${s.auditN}`,
+      `the audit share N must be an integer from 2 to 100, got ${s.auditN} (N = 1 saves nothing: use plan)`,
     );
   if (s.reuse === undefined)
     throw new BcReachPruneRefusedError(

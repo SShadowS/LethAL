@@ -9128,6 +9128,12 @@ async function runSessionBody(
 ): Promise<SessionReport> {
   // PR-671 §3: `on`'s own refusals, by name, before any call.
   if (cfg.bcReachPrune !== undefined) assertBcReachPruneOn(cfg.bcReachPrune);
+  // PR-671 §4: the minimum audit and the shared stop flag are per batch; lanes run `runMutantsOnBackend` per unit.
+  if (cfg.bcReachPrune?.mode === "on" && (cfg.workers ?? 1) > 1)
+    throw new BcReachPruneRefusedError(
+      "bc-reach-prune-on-lanes",
+      "`on` runs one lane: its batch-end audit and its stop flag are per batch, not per lane unit",
+    );
   // Constructed once for the whole session and threaded to every activateOnce call site
   // (baseline activation below, and the per-mutant loop in runMutantsOnBackend) — the latch is
   // per-SESSION (spec §8), not per-call, so every activation attempt must consult and be able
@@ -16630,6 +16636,7 @@ async function pruneBatchEndAudits(a: {
   readonly survivors: readonly {
     readonly file: string;
     readonly label: string;
+    readonly m: MutantManifestEntry;
     readonly mutantId: string;
     readonly siteKey: string;
     readonly ordered: readonly TestMethodRef[];
@@ -16637,22 +16644,30 @@ async function pruneBatchEndAudits(a: {
     readonly dropped: readonly string[];
   }[];
   readonly audited: ReadonlySet<string>;
+  /** Why no audit call may be sent now (an unsafe session, a stop, a degraded tier), checked before every call. */
   readonly blocked: () => string | undefined;
+  readonly quarantineStore: QuarantineStore | undefined;
+  readonly resourceKey: string | undefined;
+  readonly nowIso: () => string;
+  readonly stopHungSessions?: boolean;
 }): Promise<void> {
   let activated = false;
+  let stopAudits = false; // a transport error: no further audit in this batch
   for (const [file, candidates] of batchEndAuditCandidates(a.survivors, a.audited)) {
     let conclusive = false;
     const causes: string[] = [];
     for (const c of candidates) {
       const tests: { test: string; outcome: string; reachedActive: boolean | undefined }[] = [];
-      const blocked = a.blocked();
+      const blocked = stopAudits ? "a transport error ended this batch's audits" : a.blocked();
       let result: PruneAuditResult;
+      let abortSession: string | undefined;
       if (blocked !== undefined) result = { result: "inconclusive", cause: blocked };
       else {
         try {
           activated = true;
           await activateOnce(a.backend, a.safety, c.mutantId);
-          let aborted: string | undefined;
+          let noAnswer: string | undefined;
+          let stoppedBy: string | undefined;
           for await (const step of coveringRuns({
             backend: a.backend,
             safety: a.safety,
@@ -16665,19 +16680,46 @@ async function pruneBatchEndAudits(a: {
             mutantId: c.mutantId,
             skip: new Set(),
             plan: { calls: c.calls, next: 0, offPlan: undefined },
+            stopWhen: () => {
+              stoppedBy = a.blocked();
+              return stoppedBy !== undefined;
+            },
           })) {
+            // Review B1: every non-verdict ending goes through the main loop's own branches, side effects included: an
+            // in-flight-unknown, a lease loss or an unconfirmed stop latches the session and quarantines the tier.
+            const nv = await classifyNonVerdictStep(step, {
+              m: c.m,
+              leaseSession: a.leaseSession,
+              safety: a.safety,
+              quarantineStore: a.quarantineStore,
+              resourceKey: a.resourceKey,
+              nowIso: a.nowIso,
+              what: `auditing ${step.ref.method}`,
+              ...(a.stopHungSessions !== undefined ? { stopHungSessions: a.stopHungSessions } : {}),
+            });
             tests.push({
               test: pruneTestKey(step.ref),
-              outcome: step.verdict.outcome,
+              outcome: nv === null ? step.verdict.outcome : "error",
               reachedActive: step.verdict.reachedActive,
             });
-            aborted = step.abortSession;
-            if (step.verdict.outcome !== "pass" || aborted !== undefined) break;
+            if (step.abortSession !== undefined) {
+              abortSession = step.abortSession;
+              noAnswer = `the session stopped: ${step.abortSession}`;
+              break;
+            }
+            if (nv !== null) {
+              noAnswer = nv.failureNote ?? nv.cause ?? `${step.ref.method} gave no verdict`;
+              if (nv.transportError) stopAudits = true;
+              break;
+            }
+            if (step.verdict.outcome !== "pass") break;
           }
           result =
-            aborted !== undefined
-              ? { result: "inconclusive", cause: `the session stopped: ${aborted}` }
-              : classifyBatchEndAudit(c.dropped, tests);
+            noAnswer !== undefined
+              ? { result: "inconclusive", cause: noAnswer }
+              : stoppedBy !== undefined
+                ? { result: "inconclusive", cause: stoppedBy }
+                : classifyBatchEndAudit(c.dropped, tests);
         } catch (err) {
           if (a.safety.isUnsafe) throw err;
           result = { result: "inconclusive", cause: `the audit call failed: ${messageOf(err)}` };
@@ -16692,6 +16734,13 @@ async function pruneBatchEndAudits(a: {
         result: { ...result, dropped: c.dropped },
         tests: tests.map((t) => ({ ...t, reachedActive: t.reachedActive ?? null })),
       });
+      // Latched (B1): no further call of any kind, not even the deactivation; the session's report quarantines.
+      if (a.safety.isUnsafe) return;
+      // Review S1: R198's abortSession stops the session, as it does in the walk, after the audit's record.
+      if (abortSession !== undefined)
+        throw new Error(
+          `the prune audit of ${c.mutantId} ended the session: ${abortSession} (R198, PR-671 §4)`,
+        );
       if (result.result !== "inconclusive") {
         conclusive = true;
         break;
@@ -16838,6 +16887,8 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
     readonly prior?: RewalkPrior;
     /** PR-671: the first walk was pruned (it survived only its kept tests). */
     readonly firstPruned?: true;
+    /** PR-671 §4 (review M2): the first walk was a picked audit; its result, judged before the re-walk replaced it. */
+    readonly firstAudit?: PruneAuditResult & { readonly kind: "walk"; readonly dropped: readonly string[] };
   };
   const rw: { ask?: RewalkAsk | undefined; cur?: RewalkAsk | undefined } = {};
   const mutantEntries = function* () {
@@ -17001,6 +17052,7 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
   const prunedSurvivors: {
     readonly file: string;
     readonly label: string;
+    readonly m: MutantManifestEntry;
     readonly mutantId: string;
     readonly siteKey: string;
     readonly ordered: readonly TestMethodRef[];
@@ -17563,6 +17615,8 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
       const stop = actStop;
       const p = plan;
       if (stop === undefined || p === undefined || rw.cur !== undefined) return false;
+      // §4: an audited walk skipped its stop on purpose; a later step must not name a check that "kept" it.
+      if (pruneAuditWalk !== undefined) return false;
       if (p.offPlan !== undefined) {
         pruneNotStopped ??= "off-plan";
         return false;
@@ -18606,6 +18660,21 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
       // Q6: a kill elsewhere stands, and says which tests did not run against the mutant.
       failureNote = failureNote !== undefined ? `${failureNote} ${blanked}` : blanked;
     }
+    // PR-671 §4: this walk's own audit, when the hash picked it (a re-walk's is carried in `rw.cur.firstAudit`).
+    const walkAudit = () =>
+      pruneAuditWalk === undefined || rw.cur !== undefined
+        ? undefined
+        : {
+            kind: "walk" as const,
+            dropped: pruneAuditWalk.dropped,
+            ...classifyPruneAudit({
+              verdict,
+              cause,
+              killer: killingTestRef !== undefined ? pruneTestKey(killingTestRef) : undefined,
+              dropped: pruneAuditWalk.dropped,
+              steps: pruneSteps,
+            }),
+          };
     // PR-327 (c), R1174: a survivor in a ledger order that put one test codeunit ahead of another is
     // walked once more in the no-ledger order, bcdev only (a session carries state across codeunits).
     // al-runner-v3 never re-walks: every covering codeunit is a fresh entry there (PR-298 O1), so the
@@ -18627,6 +18696,7 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
           id: m.mutantId,
           order: noLedger,
           ...(prunedStop !== undefined ? { firstPruned: true as const } : {}),
+          ...((fa) => (fa !== undefined ? { firstAudit: fa } : {}))(walkAudit()),
           prior: {
             covering: spent,
             warmReplay: extraMs.warmReplay,
@@ -18651,21 +18721,8 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
     if (args.prune !== undefined && plan !== undefined) {
       const prune = args.prune;
       const siteKey = pruneSiteKey;
-      // §4: a re-walk replaced the audited walk's verdict, so only a first walk's audit is judged.
-      const audit =
-        pruneAuditWalk !== undefined && rw.cur === undefined
-          ? {
-              kind: "walk" as const,
-              dropped: pruneAuditWalk.dropped,
-              ...classifyPruneAudit({
-                verdict,
-                cause,
-                killer: killingTestRef !== undefined ? pruneTestKey(killingTestRef) : undefined,
-                dropped: pruneAuditWalk.dropped,
-                steps: pruneSteps,
-              }),
-            }
-          : undefined;
+      // §4: the first walk's audit, judged on the first walk (a re-walk carries it: review M2).
+      const audit = rw.cur !== undefined ? rw.cur.firstAudit : walkAudit();
       if (audit !== undefined && audit.result !== "inconclusive") auditedFiles.add(fileKeyOf(m));
       try {
         const row = {
@@ -18991,6 +19048,7 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
         prunedSurvivors.push({
           file: fileKeyOf(m),
           label: prunedStop.label,
+          m,
           mutantId: m.mutantId,
           siteKey: pruneSiteKey,
           ordered,
@@ -19033,16 +19091,23 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
       batchIndex: args.batchIndex,
       survivors: prunedSurvivors,
       audited: auditedFiles,
+      quarantineStore: args.quarantineStore,
+      resourceKey: args.resourceKey,
+      nowIso: args.nowIso,
+      ...(args.stopHungSessions !== undefined ? { stopHungSessions: args.stopHungSessions } : {}),
       blocked: () =>
         args.safety.isUnsafe
           ? "the session is unsafe"
           : args.timeBudget?.signalled === true
             ? "a stop signal arrived"
-            : args.slowdown?.triggered !== undefined
-              ? "the tier slowdown monitor triggered"
-              : args.store.hasDegradedWindow(args.runId)
-                ? "a degraded window is open"
-                : undefined,
+            : args.timeBudget?.exhausted === true
+              ? "the time budget is spent"
+              : args.slowdown?.triggered !== undefined
+                ? "the tier slowdown monitor triggered"
+                : leaseSession?.degradedWindow !== undefined ||
+                    args.store.hasDegradedWindow(args.runId)
+                  ? "a degraded window is open"
+                  : undefined,
     });
   flushTiming();
   if (timings !== undefined)
