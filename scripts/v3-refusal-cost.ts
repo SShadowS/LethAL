@@ -134,6 +134,14 @@ export const FAMILIES: readonly Family[] = [
     pattern: /decimal overflow/,
   },
   {
+    // PR-678 (R1342): the 4 BC.History tests the GetTable row (#8596) held on e5176a9fd now stop here; #9656 names it
+    // (a Text into a Guid field), not filter-number-field's #9263 (a Code or Text into a number field)
+    id: "filter-text-guid",
+    issue: "#9656",
+    label: "SetRange/SetFilter of Text into a Guid field",
+    pattern: /SetRange or SetFilter of Text .* into a Guid field/,
+  },
+  {
     id: "filter-number-field",
     issue: "#9263",
     label: "SetRange/SetFilter of a non-numeric Code/Text into a number field",

@@ -49,9 +49,10 @@ test("PR-499: every ledger cause with a specific issue is costed under it; an um
       "utf8",
     ),
   ) as { key: string; state: string; issue?: string; note?: string }[];
-  // the causes PR-499 added (its two `fixed` updates carry a "PR-499: gone on ..." note instead)
+  // the causes PR-499 added (its two `fixed` updates carry a "PR-499: gone on ..." note instead), less the three that
+  // PR-678 (R1342) found fixed on edge-2dc353892 (their notes now open with "PR-678 (R1342): N previously refused ...")
   const mine = ledger.filter((e) => /^PR-499: \d+ on the BC\.History re-sweep/.test(e.note ?? ""));
-  expect(mine.length).toBe(92);
+  expect(mine.length).toBe(89);
   expect(FAMILIES.filter((f) => PR499_FAMILIES.has(f.id)).length).toBe(PR499_FAMILIES.size);
   const nums = (s: string) => (s.match(/#\d+/g) ?? []).filter((n) => n !== "#7775");
   const wrong = mine.flatMap((e) => {
@@ -124,6 +125,17 @@ test("PR-670: every ledger row in a family that names an issue shares that issue
       "NotRun: out-of-scope: DotNet new System.IO.Compression.ZipArchive: new System.IO.Compression.ZipArchive has no overload taking N argument(s)",
     ),
   ).toBe("#7997");
+  // PR-678's split: a Text into a Guid field is #9656; a Text into a number field stays #9263
+  expect(
+    issueOf(
+      "NotRun: out-of-scope: SetRange or SetFilter of Text <x> into a Guid field in a shape no cell measures (assumption setrange-other-type-convert)",
+    ),
+  ).toBe("#9656");
+  expect(
+    issueOf(
+      "NotRun: out-of-scope: SetRange or SetFilter of Text <x> into a Integer field in a shape no cell measures",
+    ),
+  ).toBe("#9263");
   expect(
     familyOf(
       "NotRun: out-of-scope: DotNet System.IO.Compression.ZipArchiveEntry.Delete: x has no overload taking N argument(s)",
