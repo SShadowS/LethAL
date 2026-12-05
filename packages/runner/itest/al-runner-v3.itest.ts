@@ -906,6 +906,7 @@ async function legED(scratch: string): Promise<void> {
     "hashlessNotRun",
     "echoFallbacksCut",
     "echoFallbacksBatch",
+    "echoFallbacksKept",
     "echoKeptStop",
     "echoKeptKeptRefusal",
     "echoKeptSidecar",

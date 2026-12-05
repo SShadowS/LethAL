@@ -278,6 +278,7 @@
   "hashlessNotRun": 0,
   "echoFallbacksCut": 0,
   "echoFallbacksBatch": 0,
+  "echoFallbacksKept": 0,
   "echoKeptStop": 0,
   "echoKeptKeptRefusal": 0,
   "echoKeptSidecar": 0,

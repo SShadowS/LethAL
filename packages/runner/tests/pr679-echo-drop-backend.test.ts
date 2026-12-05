@@ -183,7 +183,8 @@ describe("PR-679: a mutant request without its group echoes", () => {
       hash: (entry, correct) => (entry === `M0001|${CU2}` ? undefined : correct),
     });
     await baseline(idle);
-    await prefetch(idle, ["M0001", "M0002"]);
+    // M0001 alone: its kept row is then the request's LAST entry (anything after it takes the `kept` fallback)
+    await prefetch(idle, ["M0001"]);
     const kept = await verdict(idle, "M0001", C2);
     expect(`${kept.runnerRow ?? ""} ${kept.failureMessage ?? ""}`).not.toContain(MISMATCH);
     expect((await verdict(idle, "M0001", A)).outcome).toBe("pass");
@@ -244,6 +245,30 @@ describe("PR-679: a no-echo answer that keeps no verdict is re-sent with its ech
     expect(s.echoFallbacksCut).toBe(0);
     expect(shape(await verdict(refused, "M0001", A))).toEqual(["pass", ""]);
   });
+
+  // PR-680 design review S3: no fact measured an entry AFTER a kept refusal in the same request.
+  // Red: drop the `kept` branch of the fallback in sendInFlight (the first answer then stands without echoes).
+  test("5b: a kept refusal before the last entry is re-sent with echoes on the SAME daemon, armed for PR-56", async () => {
+    const r = await rig({
+      rows: rowsWith((m, cu) =>
+        m === "M0001" && cu === CU ? [notRun("A", KEPT), pass("B")] : undefined,
+      ),
+      hash: GOOD,
+    });
+    await baseline(r);
+    await prefetch(r, ["M0001", "M0002"]);
+    const bodies = mutantBodies(r);
+    expect(bodies).toHaveLength(2);
+    expect(echoIds(bodies[0] ?? {})).toEqual([]);
+    expect(echoIds(bodies[1] ?? {}).length).toBeGreaterThanOrEqual(2);
+    const s = r.b.entriesStats();
+    expect(s.echoFallbacksKept).toBe(1);
+    expect(s.echoFallbacksCut + s.echoFallbacksBatch).toBe(0);
+    // PR-56 keeps the daemon: one daemon, one warm-up (a close would start a second)
+    expect([s.daemons, s.warmups]).toEqual([1, 1]);
+    expect(s.echoesSent).toBe(echoIds(bodies[1] ?? {}).length);
+    expect(shape(await verdict(r, "M0002", A))).toEqual(["pass", ""]);
+  });
 });
 
 describe("PR-679: the paths no fact measured keep their echoes", () => {
@@ -263,6 +288,9 @@ describe("PR-679: the paths no fact measured keep their echoes", () => {
     await baseline(r);
     await prefetch(r, ["M0001"]);
     expect(r.b.entriesStats().echoKeptKeptRefusal).toBe(0);
+    // the kept refusal is on the request's LAST entry: nothing after it, so no fallback.
+    // Red: make the `kept` fallback fire on any kept row (drop `keptAt < sent.length - 1`).
+    expect(r.b.entriesStats().echoFallbacksKept).toBe(0);
     for (const b of mutantBodies(r)) expect(echoIds(b)).toEqual([]);
     const before = mutantBodies(r).length;
     await prefetch(r, ["M0002"]);

@@ -147,8 +147,8 @@ The legs:
     forces condition 1 (the build's record), so every candidate measures the drop; every group is then judged by its
     entries' `resourcesHash`.
   - Judged against S1E from the same run: per mutant equal (verdict, killingTest, text), 3 / 17 / 6 over 26; no group
-    echo sent; `entriesSent` exactly S1E's less S1E's group echoes; `resourcesHashMismatches`, `hashlessNotRun`, both
-    fallbacks, the three kept-on-an-unmeasured-path counters and `echoMismatches` all 0; pairs, live, bound checks,
+    echo sent; `entriesSent` exactly S1E's less S1E's group echoes; `resourcesHashMismatches`, `hashlessNotRun`, the three
+    fallbacks (cut, batch, kept), the three kept-on-an-unmeasured-path counters and `echoMismatches` all 0; pairs, live, bound checks,
     warm-ups and the pair-batch counters equal to S1E's. Warning set `[]`.
   - Every other leg runs `echoDrop: "off"`, so no frozen figure depends on the record of the build being gated.
     `entries-resources-hash-mismatch` is pre-committed at 0 on every leg.
