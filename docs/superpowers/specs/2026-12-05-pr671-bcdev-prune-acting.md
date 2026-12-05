@@ -63,6 +63,11 @@ accepted by the orchestrator before the review):
   audit is barred from the kill ledger, `testCosts` and timing sinks; §6's stale wording; criterion 5 covers XC
   landing in the bucket.
 
+**Revision 8** (2026-12-05, orchestrator's rulings on `/coord/handoff/PR-671/3d-design.md`). §5: a degraded window
+or a batch invalidation beats `prune-unchecked` by a fixed precedence, replacing r5's "first update wins" (that rule
+needed the fold to model each store update's timing per row). §4: a dropped test's fail or timeout is a mismatch with
+no confirmation; mismatches without a confirmed kill are counted as their own figure.
+
 **Revision 7** (2026-12-05, orchestrator's ruling on `/coord/handoff/PR-671/review-r7.md`; r6 was step 0's edit). The
 bc3 probes measured that a pre-existing number sequence's `Next` crosses sessions. The review of a sequence-based XC
 fixture found two verified BLOCKERs: such a kill can never be confirmed (R577), and LethAL, not the fixture, sets the
@@ -363,6 +368,11 @@ audit exists to find, so it is a mismatch, never an exception.
 - **Its cost (MINOR):** with lent evidence, `od` comes from an earlier run. A test that is order-dependent only in
   THIS run's state then shows as a mismatch, stops pruning, and disqualifies its file until the source changes. That
   is the safe direction; it costs time, and the report names the test so the owner can judge it.
+- **No confirmation (r8, orchestrator's ruling on M4):** any `fail` or `timeout` of a dropped test under the mutation is
+  a mismatch, in the walk audit and the batch-end audit alike, with no confirmation call. A mismatch whose failure
+  was NOT a confirmed kill (unconfirmed fail or timeout, `unstable`, `kill-not-reproduced`, `timeout-unconfirmed`)
+  is flagged `unconfirmed` in its audit record, and the audit counts those as their own figure, so a run whose
+  flaky tests disqualify many files is revisited with data.
 
 ## 5. On any disagreement
 
@@ -390,10 +400,12 @@ run, and every sequence replays live. It happens before the batch's first mutant
        batch's teardown and at the run's end, so a row committed after the flag (another lane) is caught too.
      - **The fold** applies the event in a second pass, as it does `batch-invalidated`, to every outcome whose
        `mutant-scored` carried a pruned-survivor marker. A report rebuilt from events gives the same rows.
-     - **Store and fold agree on the CAUSE too** (review r5): in the store the first UPDATE wins, and the prune
-       UPDATE, `invalidateBatch` and `markDegradedWindow` each skip a row that is already `error`. The fold applies the
-       prune pass, the window pass and the invalidation pass in the order of their events' `seq`, and each skips an
-       outcome that is already `error`.
+     - **Store and fold agree on the CAUSE too, by a fixed precedence (r8, replacing r5's "first update wins"):** a
+       degraded window or a batch invalidation beats `prune-unchecked`, whatever the order. The prune UPDATE turns only
+       `survived` rows; `invalidateBatch` and `markDegradedWindow` skip a row already `error` EXCEPT one whose note
+       begins `[prune-unchecked]`. The fold runs the prune pass first; the window and invalidation passes skip a
+       caused error except `prune-unchecked`. Either label is a caused `error` outside the score; the stronger claim
+       is kept.
      - **The cause in the store** is the `failure_note` prefix `[prune-unchecked]` (the store has no cause column). The
        report's cause is `prune-unchecked`, with an entry in `ERROR_CAUSE_INTERPRETATIONS`, a bump of the explain
        contract version (explain.ts requires one for every new cause value), and the caveat's entry in
@@ -533,8 +545,8 @@ advisory" is about gates that judge a user's project. This gate judges LethAL's 
    same mutant code** (keyed on batch, mutant and site key, never on the code alone), and leaves non-pruned rows, a
    re-walked row and a lost or invalidated batch's rows unchanged; a pruned survivor committed after the flag by
    another lane is caught by the teardown or run-end UPDATE and by the fold's second pass; the fold of the events and
-   the store give the same counts AND the same cause, with the prune, window and invalidation passes in either order
-   (each skips a row already `error`); the score and its denominator exclude the bucket; the only rewrite of a
+   the store give the same counts AND the same cause, with the prune, window and invalidation updates in either order
+   (r8: a window or invalidation wins over `prune-unchecked`); the score and its denominator exclude the bucket; the only rewrite of a
    `mutants` row the prune makes is that UPDATE to `error`, and it never writes `test_results`; an inconclusive audit
    is neither a mismatch nor counted, and a missing minimum warns by name; the batch-end audit writes only its audit
    record (no `mutants`, `test_results`, kill-ledger, `testCosts` or timing write) and is skipped on an unsafe or
