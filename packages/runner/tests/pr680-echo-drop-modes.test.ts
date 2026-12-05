@@ -160,6 +160,8 @@ interface Sim {
   fail?: (i: Info) => boolean;
   /** A_Reader1 refused by al-runner's policy (a NotRun row), as the pool smoke saw it. */
   refuse?: (i: Info) => boolean;
+  /** The echo rows of a request report the missing-resource failure (the Echo codeunit is in the wrong app). */
+  echoBroken?: (i: Info) => boolean;
 }
 const REFUSED_TEXT =
   "NotRun: out-of-scope: GetDotNetType of an unassigned DotNet variable declared as Newtonsoft.Json.Linq.JObject (not pinned; docs/probes-needed.md)";
@@ -336,7 +338,10 @@ function fakeDaemons(sim: Sim, trace: Trace, closeDelay?: (k: number) => number)
               name: `Codeunit${ECHO_ECHO_ID}.Echo`,
               status: "fail",
               notRun: false,
-              message: `MEASURED echo=${o?.echo ?? own} selector=${o?.selector ?? own}`,
+              message:
+                sim.echoBroken?.(info) === true
+                  ? "A resource matching 'active-mutant.txt' could not be found in app 'PR680 Echo Mode Tests by LethAL 1.0.0.0'"
+                  : `MEASURED echo=${o?.echo ?? own} selector=${o?.selector ?? own}`,
             });
             continue;
           }
@@ -834,6 +839,29 @@ describe("PR-680 r5b: the probe's AL", () => {
     }
     expect(ids).toContain(String(ECHO_ECHO_ID));
     expect(t).toContain("Extra: Text;");
+  });
+
+  // Red: put the Echo codeunit back in the tests app: its GetResourceAsText finds no resource there (the resource folder
+  // is the TARGET's), every echoed request's echo entry fails and both keys read a dead probe (smoke 3acd66932).
+  test("the Echo codeunit is in the TARGET app next to the selector, with its Test subtype and MEASURED message, and not in the tests app", async () => {
+    const { root } = await probe();
+    const { readFile } = await import("node:fs/promises");
+    const a = await readFile(join(root, "echo-mode", "app", "src", "Probe.al"), "utf8");
+    const t = await readFile(join(root, "echo-mode", "tests", "src", "ProbeTests.al"), "utf8");
+    const head = `codeunit ${ECHO_ECHO_ID} "P680 Echo Tests"`;
+    expect(a).toContain(head);
+    expect(t).not.toContain(head);
+    expect(t).not.toContain("MEASURED echo=");
+    const echo = a.slice(a.indexOf(head));
+    expect(echo).toContain("Subtype = Test;");
+    expect(echo).toContain("NavApp.GetResourceAsText('active-mutant.txt'");
+    expect(echo).toContain("Error('MEASURED echo=%1 selector=%2', Written, Seen);");
+    expect(a).toMatch(/codeunit \d+ "P680 Selector"/);
+    // the target's id ranges allow the echo id
+    const json = JSON.parse(await readFile(join(root, "echo-mode", "app", "app.json"), "utf8")) as {
+      idRanges: { from: number; to: number }[];
+    };
+    expect(json.idRanges.some((r) => r.from <= ECHO_ECHO_ID && ECHO_ECHO_ID <= r.to)).toBe(true);
   });
 });
 
@@ -1712,6 +1740,33 @@ describe("PR-680 r5b: the helper's identity (es base) and the warm step", () => 
     expect(r.trace.closes).toBe(r.trace.starts.length);
     expect(r.trace.live).toBe(0);
     expect(sent(r.trace)).toBeLessThanOrEqual(ECHO_MODE_POOL);
+  });
+
+  // Red: shape-check only the first request (it is never echoed, so a broken echo entry is read 31 minutes later), or
+  // accept an echo row whose message is not MEASURED echo=, or leave daemons running after the stop.
+  test("fail fast: a broken echo row in the first ECHOED request stops the run", async () => {
+    const r = await judged({
+      sim: { echoBroken: (i) => i.echoed },
+      closeDelay: (k) => (11 - k) * 3,
+      requests: 40,
+    });
+    expect(verdicts(r.facts)).toEqual(ALL("unmeasurable"));
+    expect(r.facts[0]?.detail).toContain("dead probe (fail fast)");
+    expect(r.facts[0]?.detail).toContain("echo row");
+    expect(r.facts[0]?.evidence).toContain("could not be found");
+    // the echoed request is the second of a plan: at most 2 requests per daemon already in flight, against 12 x 40
+    expect(sent(r.trace)).toBeLessThanOrEqual(2 * ECHO_MODE_POOL);
+    expect(r.trace.starts.length).toBeLessThanOrEqual(1 + ECHO_MODE_POOL);
+    expect(r.trace.closes).toBe(r.trace.starts.length);
+    expect(r.trace.live).toBe(0);
+  });
+
+  // Red: stop on any echoed request (or on every request) instead of a broken one.
+  test("fail fast: a clean first echoed request stops nothing", async () => {
+    const r = await judged({ sim: { echoBroken: () => false } });
+    expect(verdicts(r.facts)).toEqual(MATCH);
+    expect(r.trace.starts).toHaveLength(13);
+    expect(r.facts[0]?.detail).not.toContain("fail fast");
   });
 
   // Red: skip the check on the first daemon's warm-up (a dead daemon would be measured 12 times).

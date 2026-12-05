@@ -329,21 +329,13 @@ codeunit 50819 "P680 Dn"
 `;
 }
 
-/** The es entry's codeunit and the echo codeunit, in the tests app. */
-const ES_AND_ECHO_TESTS_AL = `
-codeunit 50829 "P680 Sidecar Entry Tests"
-{
-    Subtype = Test;
-
-    [Test]
-    procedure Proof()
-    var
-        Sidecar: Codeunit "P680 Sidecar";
-    begin
-        Error('MEASURED sidecar=%1 base=%2', Sidecar.Proof(), Sidecar.Base());
-    end;
-}
-
+/**
+ * The echo codeunit, in the TARGET app next to the selector, as production writes its own (the backend's `stage()` puts
+ * `emitSelectorEcho` in the instrumented target). It reads the entry's resource, so the resource must belong to the app
+ * that holds it: the resource folder is the TARGET's, and a copy in the tests app finds no such resource (smoke 3acd66932).
+ * Same shape as `emitSelectorEcho` (one test, an error); the message is the probe's `MEASURED echo=%1 selector=%2`.
+ */
+const ECHO_TARGET_AL = `
 codeunit ${ECHO_ECHO_ID} "P680 Echo Tests"
 {
     Subtype = Test;
@@ -362,6 +354,22 @@ codeunit ${ECHO_ECHO_ID} "P680 Echo Tests"
 }
 `;
 
+/** The es entry's codeunit, in the tests app (the echo codeunit is in the target app: `ECHO_TARGET_AL`). */
+const ES_TESTS_AL = `
+codeunit 50829 "P680 Sidecar Entry Tests"
+{
+    Subtype = Test;
+
+    [Test]
+    procedure Proof()
+    var
+        Sidecar: Codeunit "P680 Sidecar";
+    begin
+        Error('MEASURED sidecar=%1 base=%2', Sidecar.Proof(), Sidecar.Base());
+    end;
+}
+`;
+
 const GUID_BASE = "5b6a2c1e-4f3d-4e8a-9c21-680000000";
 const appJsons = (): { target: string; tests: string } => {
   const targetId = `${GUID_BASE}003`;
@@ -371,7 +379,11 @@ const appJsons = (): { target: string; tests: string } => {
       name: "PR680 Echo Mode Target",
       publisher: "LethAL",
       version: "1.0.0.0",
-      idRanges: [{ from: 50810, to: 50819 }],
+      // 50828 is the echo codeunit, which lives in the target next to the selector (as production's does)
+      idRanges: [
+        { from: 50810, to: 50819 },
+        { from: 50828, to: 50828 },
+      ],
       resourceFolders: ["Res"],
       target: "OnPrem",
       runtime: "17.0",
@@ -386,7 +398,10 @@ const appJsons = (): { target: string; tests: string } => {
       dependencies: [
         { id: targetId, name: "PR680 Echo Mode Target", publisher: "LethAL", version: "1.0.0.0" },
       ],
-      idRanges: [{ from: 50820, to: 50829 }],
+      idRanges: [
+        { from: 50820, to: 50827 },
+        { from: 50829, to: 50829 },
+      ],
       target: "OnPrem",
       runtime: "17.0",
       platform: "28.0.0.0",
@@ -855,6 +870,20 @@ function rowShapeFault(label: string, r: EchoModeRun, req: EchoModeRequest): str
   if (got.length === wanted.length && got.every((g, i) => g === wanted[i])) return undefined;
   const first = rows.find((x) => x.status === "error") ?? rows[0];
   return `${label}: rows are not the expected ones (got ${got.join(" ").slice(0, 400) || "none"}; expected ${wanted.join(" ").slice(0, 400)})${first?.message !== undefined ? `; first message: ${first.message.slice(0, 200)}` : ""}`;
+}
+
+/** An echo row whose message is not the probe's `MEASURED echo=...` (the echo test was refused or could not run). */
+function echoRowFault(label: string, r: EchoModeRun, req: EchoModeRequest): string | undefined {
+  if ("failed" in req.answer) return undefined; // rowShapeFault reports it
+  const { rows } = req.answer;
+  const want = echoModeExpectedRows(r.mode, req.stop, req.layout);
+  for (const [i, [entry, , k]] of want.entries()) {
+    if (k !== "echo") continue;
+    const msg = rows[i]?.message ?? "";
+    if (!msg.startsWith("MEASURED echo="))
+      return `${label}: the echo row ${entry} does not report echo and selector (message: ${msg.slice(0, 200) || "none"})`;
+  }
+  return undefined;
 }
 
 function judgeRequest(
@@ -1470,13 +1499,13 @@ async function writeApps(
   await mkdir(join(app, "Res"), { recursive: true });
   await mkdir(join(tests, "src"), { recursive: true });
   await writeFile(join(app, "app.json"), json.target);
-  await writeFile(join(app, "src", "Probe.al"), `${RENAMED_SELECTOR_AL}\n${probeTargetAl(probe)}`);
+  await writeFile(
+    join(app, "src", "Probe.al"),
+    `${RENAMED_SELECTOR_AL}\n${probeTargetAl(probe)}${ECHO_TARGET_AL}`,
+  );
   await writeFile(join(app, "Res", ENTRY_RESOURCE), ECHO_NONE);
   await writeFile(join(tests, "app.json"), json.tests);
-  await writeFile(
-    join(tests, "src", "ProbeTests.al"),
-    `${readersWithDotnetCall()}${ES_AND_ECHO_TESTS_AL}`,
-  );
+  await writeFile(join(tests, "src", "ProbeTests.al"), `${readersWithDotnetCall()}${ES_TESTS_AL}`);
   return { app, tests };
 }
 
@@ -1596,6 +1625,7 @@ export async function runEchoModeProbe(
   let failFast: { detail: string; evidence: string } | undefined;
   let warmupChecked = false;
   let requestChecked = false;
+  let echoChecked = false;
   /** One measured daemon, start to after-check. Never throws: every fault is in the run it returns. */
   const measure = async (spec: (typeof specs)[number]): Promise<EchoModeRun> => {
     const { k, replay, mode, run } = spec;
@@ -1671,12 +1701,19 @@ export async function runEchoModeProbe(
         if ("failed" in answer) broken = answer.failed;
         const sentReq: EchoModeRequest = { ...step, sent: made.sent, layout: made.layout, answer };
         reqs.push(sentReq);
-        if (!requestChecked) {
+        // The first request to complete, and the first ECHOED request to complete, are each shape-checked at once.
+        const firstAny = !requestChecked;
+        const firstEcho = step.echoed && !echoChecked;
+        if (firstAny || firstEcho) {
           requestChecked = true;
+          if (step.echoed) echoChecked = true;
           const probeRun: EchoModeRun = { replay, mode, run, warmup, requests: [] };
           const label = `${run} replay=${replay ? 1 : 0} ${mode} request ${step.index + 1}`;
-          // A refusal is a failed answer or rows that are not the expected ones (a NotRun reader, a wrong status or count).
-          const refused = rowShapeFault(label, probeRun, sentReq);
+          // A refusal is a failed answer or rows that are not the expected ones (a NotRun reader, a wrong status or count),
+          // and, in an echoed request, an echo row that does not report `MEASURED echo=` (its test did not get to run).
+          const refused =
+            rowShapeFault(label, probeRun, sentReq) ??
+            (firstEcho ? echoRowFault(label, probeRun, sentReq) : undefined);
           if (refused !== undefined)
             failFast ??= {
               detail: `dead probe (fail fast): ${refused}`,
