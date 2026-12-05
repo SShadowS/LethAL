@@ -1,6 +1,6 @@
 # PR-671: acting on the bcdev reach prune, with replay reuse (spec)
 
-Status: revision 3, design only. No build and no BC run before the orchestrator's ruling. Author: lethal-preproc.
+Status: revision 5, design only. No build and no BC run before the orchestrator's ruling. Author: lethal-preproc.
 
 **Revision 2** answers the spec-adversary review of revision 1 (`/coord/handoff/PR-671/review-r1.md`). It found no
 false-kill path, and its arithmetic check reproduced §1 and §2 exactly. Every finding is taken:
@@ -25,6 +25,43 @@ path. Every finding is taken:
 - S4, the second attempt had no mechanism: §5 names an update in place with a replacing event;
 - the MINOR items: §6 (the `od` of each leg, the qualified killer key, XC in its own file), §4 (a transport error is
   inconclusive, not a mismatch).
+
+**Revision 4** answers the third delta review (`/coord/handoff/PR-671/review-r3.md`, orchestrator's request). It found
+a BLOCKER that came in with revision 2 and was missed by the second review: the run-end re-run could activate the
+wrong mutant. Every finding is taken:
+- BLOCKER: mutant codes restart in every batch and each batch deploys its own build, so a run-end re-run of an earlier
+  batch's "M0007" runs the deployed batch's M0007, a different site, and can write a FALSE KILL over the earlier row.
+  §5 now re-runs per batch, at that batch's own end, while its build is deployed;
+- SERIOUS: the marker could exist without a mutant row: §3 step 7 moves the marker write into `commitRecord`;
+- SERIOUS: `mutant-rechecked` is not a sound model: §5 names a new replacing event, and what happens to the re-run's
+  test rows and cost feeds;
+- MINOR: §3 step 4 (the single-method call's cursor, the predicate's placement), §4 (a "minimum not met" warning), §6
+  (XC's file must qualify under each leg's N; one lane).
+
+**Revision 5** answers the delta review of revision 4 (`/coord/handoff/PR-671/review-r4.md`) and the orchestrator's
+condition that unchecked pruned survivors never count as survived. The review found a second BLOCKER in the same
+place: a re-run row written in place escapes the degraded-window drop (`markDegradedWindow` keys on the row id, the
+fold on the first `mutant-scored`'s seq), so a timeout-kill measured on a degraded tier would stand. It also found a
+double re-run of the minimum audit and a verdict state the store does not have.
+- **The root cause is shared** (mantra 3): every in-run re-run writes a second verdict into a committed row, and each
+  review found another reader that does not expect that. Revision 5 removes the in-run re-run altogether. On a
+  mismatch, every pruned survivor becomes `error` with cause `prune-unchecked`, through the existing invalidation path
+  (an UPDATE plus a typed event the fold applies in a second pass), and the disqualified files get their unpruned
+  verdicts from a fresh run. §5.
+- §4's batch-end minimum audit becomes evidence only, never a verdict, and never runs on an unsafe or degraded tier.
+- MINOR: one store method for the marker and the row, emitting after it (§3 step 7); a pruned first walk followed by
+  an R1174 re-walk is marked "not a pruned survivor" (§3); the attempt-2 cost and monitor points no longer arise.
+
+**Revision 5, after its own delta review** (`/coord/handoff/PR-671/review-r5.md`: no BLOCKER, no false-kill path;
+accepted by the orchestrator before the review):
+- SERIOUS: only the mismatched file was disqualified, so a "fresh run" of the bucket's other files would prune them
+  again. Every file with a bucket row is now disqualified (§5 step 4), and §6 criterion 4 checks that the follow-up
+  run prunes nothing in any of them.
+- MINOR: store and fold agree on the cause (pass order by `seq`, each pass skips an `error`); the cause's plumbing is
+  named (`[prune-unchecked]` note prefix, `ERROR_CAUSE_INTERPRETATIONS`, the explain contract bump,
+  `CAVEAT_INTERPRETATIONS`); the exit-code order is quarantine > mismatch > all-errors > time budget; the batch-end
+  audit is barred from the kill ledger, `testCosts` and timing sinks; §6's stale wording; criterion 5 covers XC
+  landing in the bucket.
 Roadmap: [[R1289]] (the prune), [[R1346]] (E-Documents P3-cost, held), [[R1320]] (bc6's tier slowdown).
 Builds on, and changes only what is named here:
 - PR-577 r2 (`2026-12-01-pr577-bcdev-reach-prune.md`): the rules, the audit, the composition;
@@ -171,16 +208,20 @@ Per mutant, in its batch (PR-646's loop and PR-653's lending are unchanged up to
 3. **The walker gets the FULL ordered S and its full plan,** exactly as an unpruned (`plan`-layout) walk does. Pruning
    is one extra stop condition, never a different send path (review S1).
 4. **The stop, and where it sits (delta S1).** Inside `coveringRuns`, at the top of its loop, AFTER the plan cursor
-   check (the check that sets `offPlan`). It fires only when `plan.next` is the index of the call after c(r), which
-   only a `complete` c(r) with every method run (`ranCount` equal to the call's methods) produces. The pull model then
-   already places it after R206's warm confirmation and R577's reproduction of anything c(r) answered. It stops and
-   drops the remaining calls only when ALL of these hold at that moment:
+   check (the check that sets `offPlan`), through a predicate the consumer passes in: the walk's state below lives in
+   the consumer, which sets each part while it handles a step, before the next pull. It fires only when `plan.next` is
+   the index of the call after c(r). A `complete` c(r) with every method run produces that; so does the `!fits`
+   branch for a method sent alone, which advances `plan.next` before it yields whatever the outcome (review r3). That
+   second case is safe only through the checks below (`notReproduced` and the every-step-passed catch-all), so a unit
+   test pins it. The pull model places the stop after R206's warm confirmation and R577's reproduction of anything
+   c(r) answered. It stops and drops the remaining calls only when ALL of these hold at that moment:
    - the walk is on its plan (no `offPlan`: no cap, no session partition change, no retry, no hung-session stop), and
      the cap-edge rule (PR-585 r4a §3.1) would not have stopped before the first dropped call;
    - nothing is held: no `held` timeout (PR-51) and no held error;
    - `notReproduced` (R577) and `refusedPending` (R639) are unset;
    - no codeunit was blanked or skipped (R688's `skip` is empty), and no PR-600 capped alone re-run is pending;
-   - PR-538's `aloneQueue` is empty (an unstable kept test waits there to run alone);
+   - PR-538's `aloneQueue` is empty (an unstable kept test waits there to run alone; `feed` drains it before each
+     pull, so the check is redundant today and kept as a guard against a reorder);
    - the run's shared prune stop flag (§5) is unset;
    - the walk is not closed (the PR-108 hang cap) and not killed;
    - **the catch-all:** every step yielded so far was a `pass`. Any other step means the unpruned walk may still act
@@ -195,12 +236,19 @@ Per mutant, in its batch (PR-646's loop and PR-653's lending are unchanged up to
      the report counts them by check.
 6. **E0 attestation (PR-577 r2 §3, S5):** each batch with any E0 mutant first earns one attested covered run, by
    running one mutant unpruned. Its E0 verdicts stand only after that.
-7. **The store** keeps, per pruned mutant: the decision, `prunedTests`, its ordered S and its plan (the calls), so the
-   re-run of §5 can replay exactly that walk.
-   - **In `on` mode this prune marker is written in the SAME transaction as the mutant's row (delta S2).** Today a
-     failed shadow-row write is only warned (`bc-reach-prune-record-failed`) and the mutant row is kept. In `on` mode a
-     failed marker write fails the run loudly, by name: a pruned survivor without its marker would be missing from
-     §5's re-run list.
+7. **The store** keeps, per pruned mutant: the decision, `prunedTests`, its ordered S and its plan (the calls), so §4's
+   batch-end audit can replay exactly that walk, and §5 can find every pruned survivor.
+   - **In `on` mode the prune marker and the mutant's row are written by ONE store method, in one transaction, called
+     from `commitRecord`; `mutant-scored` is emitted only after that method returns** (delta S2; reviews r3, r4).
+     Wrapping today's `record()` would not do: it emits `mutant-scored` inside itself, straight after `recordMutant`.
+     - Today `recordPruneShadow` runs at the end of the covering loop, before the `signalled` break (which drops the
+       mutant unrecorded) and before `sink.finish` (which can drop the commit when another lane stops). Kept there, a
+       marker could exist with no mutant row, or the reverse.
+     - So: no marker without its row, and no row of a pruned survivor without its marker. A failed write of either
+       fails the run loudly, by name.
+   - **The marker's key** is (batch index, mutant id) plus the full site key and the batch's artifact id, because
+     mutant codes restart in every batch (`assignMutantIds`).
+   - **The `mutant-scored` event carries the marker,** so the fold knows which rows are pruned survivors (§5).
 
 **The attempted-set guard (MINOR).** The tests the guard wants are the full S minus `prunedTests`, and `prunedTests`
 must equal the tests of the dropped planned calls, exactly. Any other difference is today's
@@ -208,7 +256,8 @@ must equal the tests of the dropped planned calls, exactly. Any other difference
 
 **R1174 re-walk (MINOR).** The prune stop applies to the FIRST walk only. A re-walk is never pruned. If the first walk
 was pruned and a re-walk kills, its `LEDGER_ORDER_SURVIVED` note says the first walk was PRUNED ("survived its kept
-tests in the kill ledger's order"), not that it ran its full S.
+tests in the kill ledger's order"), not that it ran its full S. Whatever the re-walk ends with, the row was scored by
+an unpruned walk, so its marker says "not a pruned survivor" (review r4), and §5 never moves it to the bucket.
 
 **Carried over from PR-577 r2 §6 without change:** the full S for the attempted-set guard, R1174's crossing check and
 its no-ledger order, `contributed`, and `coveringTests`; `prunedTests` as a separate field; the kill ledger (SUFFIX-C
@@ -241,7 +290,14 @@ kept test passed, E0 included. Every other end is the unpruned walk. So the audi
   its FULL S, mutated, kept calls then dropped calls, from its stored order and plan (review S2).
   - That run is in a later state than the mutant's own walk: other mutants have run since. So it checks the rule in a
     nearby state, not the walk's own one. The report labels these audits "batch-end".
-  - Its verdict is recorded as a second attempt (§5's record rule). A mismatch from it is a mismatch.
+  - **It is EVIDENCE about the rule, never a verdict** (revision 5). Its result goes to the audit record (its own
+    table, with its test rows), never to `mutants` or `test_results`, the slowdown monitor, the run-wide kill ledger
+    (a ledger entry would reorder later mutants' tests), `testCosts`, or any per-test timing or ceiling sink (review
+    r5). It is driven by its own consumer, not the walk's. The mutant's
+    row is not touched: a match leaves the pruned survivor standing; a mismatch takes the mismatch path of §5, which
+    moves that mutant, like every other pruned survivor, to `prune-unchecked`.
+  - **It never runs on an unsafe or degraded tier:** not while `safety.isUnsafe` is set, a degraded window is open, or
+    the batch's slowdown monitor has triggered. Such a minimum audit is inconclusive (below).
 
 **Match** (every one must hold; the verdict recorded is the full S's):
 - every dropped test passed, so the verdict is still `survived`;
@@ -252,6 +308,9 @@ kept test passed, E0 included. Every other end is the unpruned walk. So the audi
 session gives no answer either way. That audit is "inconclusive": the mutant's verdict is the full run's, as always;
 it is not a mismatch and disqualifies nothing; it does not count toward the batch's minimum, so the file's next pruned
 survivor is audited instead; and the report counts inconclusive audits by cause.
+- **If no later pruned survivor exists** (a file with one, like the gate's XC file), the file is unaudited for that
+  batch. That is never silent: the warning `bc-reach-prune-audit-minimum-not-met` names the file and the batch, and
+  the report counts them.
 
 **PR-577 r2's order-dependent exception is withdrawn.** P2 keeps every test of `od` by force, so a dropped test always
 passed in the unmutated replay of this layout. A dropped test that fails under the mutation is exactly the lost kill the
@@ -270,34 +329,58 @@ run, and every sequence replays live. It happens before the batch's first mutant
 1. **Pruning stops for the whole run,** every lane included (one shared flag, PR-577 r2 §5).
 2. **Reuse is off, and the lineage is staled,** as for a reuse-audit mismatch. The evidence cannot be told apart from
    the rule as the cause.
-3. **Every pruned survivor of this run, in every file, is run again unpruned** before the run ends (review S3):
-   - **The list is built at the run's end from the store's prune markers,** after every lane has finished, never at
-     the moment of the mismatch. A mutant decided before the stop flag and committed after it is therefore included.
-   - **Each re-run replays the mutant's STORED ordered S and plan** (§3 step 7), all of its calls, mutated. It never
-     re-orders by the kill ledger as it stands at the run's end, because warm-only kills and `killingTest` depend on
-     the order.
-   - **It runs through the full covering loop:** cold and warm confirmation, R577's reproduction and PR-538's alone
-     re-run, as any walk does. So does §4's batch-end audit.
-   - **The record (delta S4):** the `mutants` table is insert-only today, and a second `mutant-scored` event would make
-     `foldEvents` count the mutant twice. So the re-run's result is written by an update in place of the mutant's row
-     plus a REPLACING event, modelled on `mutant-rechecked`. The pruned attempt is kept on the prune marker. The report
-     shows the final verdict once, and the pruned attempt beside it.
-   - **A re-run cut by the time budget or a signal** leaves the pruned attempt in place, still marked pruned and
-     unchecked.
-   - It still runs in a later state than the mutant's own walk (other mutants have run since). The report says so.
-   - The orchestrator's brief named a full re-run "for the area". This spec widens it to the run: a cross-session cause
-     (data a test committed, a co-installed app) is not known to stay inside one file (mantra 1).
-   - **The cost** is the full S of every pruned survivor: their kept tests again plus every dropped test. That is
-     more than the time pruning saved.
-4. **The file is disqualified** (§2 rule 5) while its source is unchanged.
+3. **No mutant is re-run inside the run. Every pruned survivor of the run, in every batch, becomes `error` with the
+   cause `prune-unchecked`** (revision 5, replacing revisions 2–4's in-run re-run).
+   - **Why:** each in-run re-run design gave a new false-kill path or a silent gap under review: a re-run in a
+     different deployed build (r3's BLOCKER), a re-run row that escaped the degraded-window drop (r4's BLOCKER), a
+     double re-run of the minimum audit, a marker without a row, and a verdict state the store does not have. They share
+     one cause: writing a second verdict into a row that is already committed. LethAL already has a correct way to
+     give these mutants unpruned verdicts: a fresh run of their files, which are now disqualified and so run unpruned
+     (§2 rule 5). The orchestrator's "full re-run" is therefore that fresh run, and this run says so (mantra 1, 3, 13).
+   - **The mechanism is the existing invalidation path,** never an update of one row's verdict:
+     - **A typed event, `prune-audit-mismatch`,** (run id, the mutant, the batch, the dropped test, the failed check) is
+       written when the mismatch is found. It is not the warning.
+     - **The store** turns every row of this run whose prune marker says "pruned survivor" into `error` with cause
+       `prune-unchecked`, in ONE UPDATE in the style of `invalidateBatch`. It runs at the mismatch, and again at every
+       batch's teardown and at the run's end, so a row committed after the flag (another lane) is caught too.
+     - **The fold** applies the event in a second pass, as it does `batch-invalidated`, to every outcome whose
+       `mutant-scored` carried a pruned-survivor marker. A report rebuilt from events gives the same rows.
+     - **Store and fold agree on the CAUSE too** (review r5): in the store the first UPDATE wins, and the prune
+       UPDATE, `invalidateBatch` and `markDegradedWindow` each skip a row that is already `error`. The fold applies the
+       prune pass, the window pass and the invalidation pass in the order of their events' `seq`, and each skips an
+       outcome that is already `error`.
+     - **The cause in the store** is the `failure_note` prefix `[prune-unchecked]` (the store has no cause column). The
+       report's cause is `prune-unchecked`, with an entry in `ERROR_CAUSE_INTERPRETATIONS`, a bump of the explain
+       contract version (explain.ts requires one for every new cause value), and the caveat's entry in
+       `CAVEAT_INTERPRETATIONS` with its counts.
+     - A caused `error` is already outside the score and its denominator, and `applyBatchInvalidations` keeps a caused
+       error, so no row is counted twice.
+   - **This is the orchestrator's "own bucket" condition, met by an existing state** (review r4: the store has no
+     `pruned-unchecked` verdict, so a new one would ripple through every store reader). The summary counts the bucket
+     by its cause, by file, and names it in the caveat.
+   - **No row from a lost or invalidated batch changes;** its `error` stays.
+   - **The mismatched audited mutant itself** ran its full S in its own walk (§4: the audit IS the unpruned walk), so
+     its verdict is an ordinary unpruned one and stays. A batch-end minimum audit's mutant is a pruned survivor, so it
+     joins the bucket.
+   - **The cost** is nothing extra in this run. The fresh run of the disqualified files costs their unpruned time.
+4. **Every file with a row in the bucket, and the mismatched mutant's file, is disqualified** (§2 rule 5) while its
+   source is unchanged (review r5). Disqualifying only the mismatched file would leave the bucket's other files
+   qualified, and a "fresh run" of them would prune the same mutants again. The disqualification is written to
+   `bc_prune_qualification` explicitly; it does not rely on the lineage being staled. Each such file is listed in the
+   report with the scope a fresh run needs (`--only` per file), and that run is unpruned there because the file is
+   disqualified.
 5. **The warning `bc-reach-prune-audit-mismatch`** names the mutant, the dropped test, which of §4's two match checks
-   failed, and how many mutants were re-run.
-6. **The run ends with its own exit code,** which a driver must not read as a pass, after the re-run. Every verdict in
-   the report is then an unpruned one, and the report's caveat says the prune disagreed.
+   failed, and how many rows went to the bucket, by file.
+6. **The run ends with its own exit code,** which a driver must not read as a pass. It is chosen whenever the
+   `prune-audit-mismatch` event exists, whether or not the bucket is empty. Its place in `exitCodeForReport`'s order
+   is: quarantine (3) > prune mismatch > all-errors (4) > time budget (7) (review r5). So the bucket cannot hide the
+   mismatch behind all-errors, and a budget-stopped mismatch run still exits with the mismatch code. The caveat names
+   every one that applies.
+7. **In a run with no mismatch,** a pruned survivor is an ordinary `survived` with its note, as §3 specifies.
 
-**A run stopped before the re-run ends** (a budget, a signal) still exits with the mismatch code. Its pruned rows that
-were not re-run keep their prune marker in the store and the report, and the caveat names how many. With resume
-refused (§3), no later run carries them.
+**A run stopped by a budget or a signal after a mismatch** still exits with the mismatch code. The UPDATE runs at the
+mismatch itself, so every pruned survivor committed by then is already in the bucket. One committed later is caught by
+the next teardown or run-end UPDATE, and the fold's second pass catches it in any report rebuilt from events.
 
 ## 6. The fixture gate (`itest:bcdev-prune`)
 
@@ -328,12 +411,18 @@ REF: a pruned `survived` is then a difference the audit must find.
 - **ON:** `on`, default audit share, scope WITHOUT the XC procedure.
 - **ON-AUDIT:** `on`, scope WITH XC, with an audit share N and site keys chosen so that the hash picks XC's
   mutant(s) and NONE of the pre-committed pruned survivors before XC in run order (delta S3). At N = 1 every survivor
-  would be audited, nothing would be pruned, and the re-run would test nothing. The picks are computed offline from
+  would be audited, nothing would be pruned, and the bucket would always be empty. The picks are computed offline from
   the site keys before the pre-commitment.
 - **ON-MIN:** `on` with `LETHAL_BC_REACH_PRUNE_AUDIT=100`, scope WITH XC, with site keys chosen so the hash picks none
   of XC's file's pruned survivors. It reaches §4's batch-end minimum audit (review S2). Also checked offline.
 - **XC sits alone in its own target file** (delta MINOR), so it is that file's first and only pruned survivor
-  (ON-MIN's minimum pick) while coming late in the run's order (ON-AUDIT's re-run population).
+  (ON-MIN's minimum pick) while coming late in the run's order (so ON-AUDIT's bucket holds the survivors before it).
+- **XC's file must QUALIFY in each leg** (review r3): its net uses (1 − 1/N), and ON-AUDIT's small N cuts it. The
+  pre-commitment states XC's file's expected net under each leg's N, and a leg in which it does not qualify fails by
+  name (criterion 4 needs XC pruned).
+- **Every leg runs with ONE lane** (review r3): "before XC in run order" is fixed only with one lane. §5's bucket
+  covers every batch by one UPDATE, so the legs need no particular batching; a unit test pins two batches with the
+  same mutant code (unit test 5).
 - **`od` in every leg** (delta MINOR): the fixture is built so that no test is order-dependent; each leg prints its
   batch `od`, and the pre-commitment requires it empty in every leg. Otherwise REF (no replay, so no `od`) and ON
   (which isolates `od` tests) would run different layouts.
@@ -349,12 +438,21 @@ check** (mantra 9; an empty-vs-empty match fails):
    figures, and each is above 0.
 4. **ON-AUDIT finds XC:** exactly XC's mutant(s) mismatch, by name.
    - At least the pre-committed number of pruned survivors come BEFORE XC in run order (the fixture places XC late),
-     so the re-run list is not empty.
-   - Then pruning stops; every pruned survivor is re-run from its stored order and plan; every final verdict equals
-     REF's; the file is disqualified; the warning is named; the run exits with the mismatch code.
+     so the bucket cannot be empty.
+   - Then: pruning stops; the `prune-audit-mismatch` event exists; exactly those earlier pruned survivors are `error`
+     with cause `prune-unchecked`, both in the store and in a report folded from the events, and none is counted as
+     survived or in the score's denominator; XC's own verdict (from its full walk) and every non-pruned mutant's equal
+     REF's; XC's file AND every file with a bucket row are disqualified (§5 step 4); the warning is named; the run
+     exits with the mismatch code.
+   - **The store-side check reads the `failure_note` prefix `[prune-unchecked]`,** and its count must equal the fold's
+     count of cause `prune-unchecked`, by file (both above 0).
+   - **A fresh REF-equal check of the bucket:** a follow-up `on` run of the same scope prunes NOTHING in any bucket
+     file or in XC's file, and its verdicts for the bucket's mutants equal REF's (review r5).
    - Any other mismatch is a BLOCK.
-5. **ON-MIN reaches the batch-end audit:** exactly one batch-end audit for XC's file, by name, and its result as
-   pre-committed from step 0's measurement.
+5. **ON-MIN reaches the batch-end audit:** exactly one batch-end audit for XC's file, by name, its result as
+   pre-committed from step 0's measurement, and no `mutants` or `test_results` row and no kill-ledger entry written by
+   it. If that result is a mismatch (XC is built to mismatch): XC itself lands in the bucket, the
+   `prune-audit-mismatch` event exists, and the run exits with the mismatch code (review r5).
 6. **SEED's qualification:** the fixture's files qualify as pre-committed, including one file with 0 skippable rows,
    which must be reported as never acted on.
 
@@ -375,15 +473,26 @@ advisory" is about gates that judge a user's project. This gate judges LethAL's 
    PR-108 closed walk, which sends nothing more in both); a kill before c(r) ends the walk as today; E0's attested
    run comes first; the attempted-set guard reads full S minus `prunedTests`; an unstable last test of c(r), queued
    for PR-538's alone re-run, means no stop; a c(r) that ended by `failure` or `cap` means no stop; a step that was not
-   a `pass` means no stop; a failed prune-marker write in `on` mode fails the run.
+   a `pass` means no stop; a failed prune-marker write in `on` mode fails the run; a single-method `!fits` call whose
+   kill does not reproduce (`notReproduced` set, `plan.next` already advanced) means no stop.
 4. The prune audit: the hash pick applies only to pruned survivors and makes the walker keep pulling; the batch-end
-   minimum re-runs the full S from the stored order and plan; each of the two match checks failing alone; an
+   minimum replays the full S from the stored order and plan, as audit evidence only; each of the two match checks
+   failing alone; an
    unanswered reach is a mismatch.
-5. The mismatch path: the shared stop flag across lanes; the re-run list built from the store at run end, including a
-   mutant committed after the flag; the re-run uses the stored order, not the current ledger; the update in place and
-   the replacing event (the fold counts the mutant once); a budget-cut re-run keeps the pruned attempt; an
-   inconclusive audit is neither a mismatch nor counted; staling; the disqualification; the mismatch exit code after
-   the re-run and after an interrupted one.
+5. The mismatch path: the shared stop flag across lanes; the `prune-audit-mismatch` event; the UPDATE turns exactly
+   the run's pruned-survivor rows into `error` / `prune-unchecked`, in every batch, **including two batches with the
+   same mutant code** (keyed on batch, mutant and site key, never on the code alone), and leaves non-pruned rows, a
+   re-walked row and a lost or invalidated batch's rows unchanged; a pruned survivor committed after the flag by
+   another lane is caught by the teardown or run-end UPDATE and by the fold's second pass; the fold of the events and
+   the store give the same counts AND the same cause, with the prune, window and invalidation passes in either order
+   (each skips a row already `error`); the score and its denominator exclude the bucket; the only rewrite of a
+   `mutants` row the prune makes is that UPDATE to `error`, and it never writes `test_results`; an inconclusive audit
+   is neither a mismatch nor counted, and a missing minimum warns by name; the batch-end audit writes only its audit
+   record (no `mutants`, `test_results`, kill-ledger, `testCosts` or timing write) and is skipped on an unsafe or
+   degraded tier; the marker and the row are written by one store method before `mutant-scored` (a signalled mutant
+   writes neither); staling; every bucket file disqualified, not only the mismatched one; the exit-code order
+   quarantine > mismatch > all-errors > time budget, including a mismatch with an empty bucket, after a signal, and a
+   run the bucket turns all-errors.
 6. R1174: a pruned first walk followed by a re-walk kill carries the qualified note; the re-walk is never pruned.
 7. The refusals of §3.
 8. A source scan: no verdict path reads `bc_prune_qualification`.
@@ -411,8 +520,10 @@ advisory" is about gates that judge a user's project. This gate judges LethAL's 
 
 - Per mutant: `prunedTests`, the decision (E0 or SUFFIX-C), audited or not, and the audit's result.
 - Per run: the qualification table (file, rule, expected net, acted on or why not); rule counts; skipped seconds;
-  audits; any mismatch and the re-run count.
+  audits; any mismatch.
 - A caveat that the cross-session part of residual risk A is SAMPLED at 1 in N.
+- After a mismatch: the `prune-unchecked` rows of §5 step 3 (caused `error`, outside `survived` and the score's
+  denominator), counted by file in the summary, with each file's scope for the fresh run.
 - This is the full SessionReport ripple of CLAUDE.md (events, fold, report, schemas, snapshot, sample reports).
 
 ## 10. Build order (each step with red tests, review, then gates)
