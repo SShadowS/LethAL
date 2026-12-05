@@ -30,7 +30,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 Priority is deliberately not a column: the `order` field sets the ordering inside each section, and
 that ordering is the priority.
 
-**103 of 1308 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
+**104 of 1309 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
 
 ---
 
@@ -1353,6 +1353,7 @@ that ordering is the priority.
 - **R1343** · v3-refusal-cost's family-vs-ledger issue check covers only PR-499's families: a costing family can cite a different issue than its ledger rows and no test goes red · [R1343.md](docs/roadmap/R1343.md) · done (9173fa674) — PR-670: the check reads every ledger row; the SetFilter family is split by measurement…
 - **R1344** · 21 older refusal-ledger rows cite another issue than the v3-refusal-cost family they land in (pinned by PR-670's test); settle each by reading or measuring, then drop it from the pin · [R1344.md](docs/roadmap/R1344.md) · open
 - **R1345** · PR-644's unit cut (C = 75,000 test methods a lane) is proven harmless on a small DO scope, but its benefit on full DO (about 4 windows instead of about 15) has never been measured · [R1345.md](docs/roadmap/R1345.md) · open — needs a DO-scale A/B window (none booked)
+- **R1346** · P3-cost on E-Documents is still unmeasured: the area where replay reuse should turn the reach prune's loss into a gain could not be seeded on bc6 · [R1346.md](docs/roadmap/R1346.md) · held — filed 2026-12-05 (PR-657); run on bc4 when a window allows, after checking that bc4 does not show…
 
 ---
 
