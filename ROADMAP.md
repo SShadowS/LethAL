@@ -30,7 +30,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 Priority is deliberately not a column: the `order` field sets the ordering inside each section, and
 that ordering is the priority.
 
-**106 of 1319 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
+**107 of 1320 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
 
 ---
 
@@ -1364,6 +1364,7 @@ that ordering is the priority.
 - **R1354** · LETHAL_ALRUNNER_V3_CANDIDATE is read only by the update gate's itest: `lethal run` has no route to measure an ungated al-runner build (an upstream PR's build, a candidate) against a project · [R1354.md](docs/roadmap/R1354.md) · open — filed 2026-12-05 (PR-691)
 - **R1355** · DO's top refusal shapes measured for upstream (PR-691): draft PR 10177 frees 34 of 198 #8002 refusals, TableSeq32's 164 are NumberSequence.Range (BC keeps it); the shared ClearAll store is #9657's item; RelationFieldNo filed as #10396 · [R1355.md](docs/roadmap/R1355.md) · done (15ee3c7a1, PR-691; follow-up PR-692: corpus probe #1993)
 - **R1356** · v3-refusal-cost.ts credits a cascade only through LethAL's one-test note; current's al-runner cascade note names every earlier refused test, and the script credits the first family in list order, so a site that waits on two issues is reported under one (on DO: #10396's 40 sites also wait on #9500) · [R1356.md](docs/roadmap/R1356.md) · open — found 2026-12-05 (PR-693)
+- **R1357** · al-runner starts a fresh .NET sidecar for every session that leaves it dirty, and runs `dotnet --list-runtimes` on every request: priced, both small · [R1357.md](docs/roadmap/R1357.md) · open — filed 2026-12-05 (PR-680's smoke); priced small, no upstream ask yet
 
 ---
 
