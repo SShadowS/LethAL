@@ -1,55 +1,87 @@
 #!/usr/bin/env bun
 /**
- * PreToolUse(Bash) hook: refuse in-place edits with `sed` (owner, 2026-11-13).
+ * PreToolUse(Bash) hook: refuse shell edits of files (owner, 2026-11-13; widened by PR-684, owner
+ * q-20261205T173745-af1e0657, 2026-12-05).
  *
  * CLAUDE.md says to edit files with the Edit and Write tools, never with an inline script, because
- * hand-written find-and-replace fails often while the Edit tool checks the match. Sessions and their
- * subagents still reached for `sed -i` (five times in two days on 2026-11-12/13, once on source), so
- * the rule is now enforced here instead of remembered.
+ * hand-written find-and-replace fails often while the Edit tool checks the match. Blocked:
+ * - `sed` with an in-place flag (`-i`, `-i.bak`, `--in-place`, `-ni`, `-Ei`), on any file (2026-11-13);
+ * - a write into a TRACKED tree (`packages`, `scripts`, `docs`, `fixtures`, `extensions` or `.claude`
+ *   directly below a directory holding `.git`) by redirect, heredoc, `tee` or `perl -i` (PR-684).
+ * Each is seen at ANY command position, on any line of the command (R1348: a `sed -i` after a newline
+ * or a heredoc's terminator was missed). Scratch (`/tmp/claude-*`, `/coord/handoff`) and every other
+ * path stay with the advisory hook (shell-write-advisory.ts, whose parser this hook shares).
  *
- * Scope is deliberately narrow: only `sed` with an in-place flag (`-i`, `-i.bak`, `--in-place`, or a
- * combined short flag such as `-ni` / `-Ei`). A read-only `sed -n` and the word "sed" inside text
- * are left alone. Exit 2 blocks the call and shows the reason to Claude. Anything unexpected exits 0:
- * a hook that cannot parse its input must not be able to halt a session.
+ * Every block is logged, one line per write, so a false block can be found: `<ISO time>\t<session>\t<kind>
+ * \t<tree, or the place for an untracked sed -i>\tline <n>\t<path>`. The command's text is never logged.
+ * Log: `$SHELL_WRITE_BLOCK_LOG`, else `/coord/logs/shell-write-block.tsv`. Tests always set the variable.
+ *
+ * Exit 2 blocks the call and shows the reason to Claude. Anything unexpected exits 0: a hook that
+ * cannot parse its input must not be able to halt a session.
  */
+import { appendFileSync, mkdirSync } from "node:fs";
+import { dirname } from "node:path";
+import { type ShellWrite, shellWrites } from "./shell-write-advisory.ts";
 
-/** True when `command` runs `sed` with an in-place flag. Exported for the test. */
+/** The writes this hook blocks. Exported for the test. */
+export function blockedWrites(command: string, cwd: string): ShellWrite[] {
+  return shellWrites(command, cwd).filter((w) => w.kind === "sed -i" || w.place === "tracked");
+}
+
+/** True when `command` runs `sed` with an in-place flag (any line, any file). Exported for the test. */
 export function isInPlaceSed(command: string): boolean {
-  // Each `sed` invocation: the word `sed` at a command position (start, or after a separator/pipe,
-  // optionally behind `sudo`/`xargs`/`env`), then its arguments up to the next separator.
-  const invocation =
-    /(?:^|[;&|(]|\$\(|`|\bxargs\s+|\bsudo\s+|\benv\s+)\s*sed((?:\s+[^\s;&|)`]+)*)/g;
-  for (const m of command.matchAll(invocation)) {
-    const args = (m[1] ?? "").trim().split(/\s+/);
-    for (const a of args) {
-      if (a === "--in-place" || a.startsWith("--in-place=")) return true;
-      if (/^-[a-zA-Z]*i/.test(a) && !a.startsWith("--")) return true;
-    }
-  }
-  return false;
+  return shellWrites(command, "/").some((w) => w.kind === "sed -i");
 }
 
 if (import.meta.main) {
-  let raw = "";
+  let input: { tool_input?: { command?: unknown }; cwd?: unknown; session_id?: unknown } = {};
   try {
-    raw = await Bun.stdin.text();
+    input = JSON.parse(await Bun.stdin.text());
   } catch {
     process.exit(0);
   }
-  let command = "";
+  const command = typeof input.tool_input?.command === "string" ? input.tool_input.command : "";
+  if (command === "") process.exit(0);
+  const cwd = typeof input.cwd === "string" ? input.cwd : process.cwd();
+  let blocks: ShellWrite[] = [];
   try {
-    command = (JSON.parse(raw)?.tool_input?.command ?? "") as string;
+    blocks = blockedWrites(command, cwd);
   } catch {
     process.exit(0);
   }
-  if (command === "" || !isInPlaceSed(command)) process.exit(0);
+  if (blocks.length === 0) process.exit(0);
+  const where = (w: ShellWrite) => w.path ?? (w.word === "" ? "(no file named)" : w.word);
+  const session = typeof input.session_id === "string" ? input.session_id : "-";
+  const log = process.env.SHELL_WRITE_BLOCK_LOG ?? "/coord/logs/shell-write-block.tsv";
+  try {
+    mkdirSync(dirname(log), { recursive: true });
+    const at = new Date().toISOString();
+    appendFileSync(
+      log,
+      blocks
+        .map(
+          (w) =>
+            `${at}\t${session}\t${w.kind}\t${w.tree ?? w.place}\tline ${w.line}\t${where(w).replace(/[\t\n\r]/g, " ")}\n`,
+        )
+        .join(""),
+    );
+  } catch {
+    // logging must never decide the block
+  }
   console.error(
     [
-      "Refusing `sed` with an in-place flag (-i / --in-place) (owner rule, 2026-11-13; CLAUDE.md:",
-      "edit files with the Edit and Write tools, never with an inline script).",
+      "Refusing a shell edit of a file (owner rules: 2026-11-13 for `sed -i`; q-20261205T173745-af1e0657",
+      "for writes into a tracked tree). CLAUDE.md: edit files with the Edit and Write tools, never with an",
+      "inline script.",
+      "",
+      ...blocks.map(
+        (w) =>
+          `  ${w.kind} on line ${w.line} -> ${where(w)}${w.tree ? ` (tracked: ${w.tree})` : ""}`,
+      ),
       "",
       "Use the Edit tool (exact old_string -> new_string) or Write for a whole file.",
-      "A read-only `sed -n` is fine.",
+      "Reading is fine (`sed -n`), and so are writes under /tmp/claude-* and /coord/handoff.",
+      "A wrong block? It is logged (shell-write-block.tsv): say so to the orchestrator.",
     ].join("\n"),
   );
   process.exit(2);
