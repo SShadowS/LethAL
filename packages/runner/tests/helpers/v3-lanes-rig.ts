@@ -404,6 +404,8 @@ export async function lanesRig(
     echoDropRecord?: boolean;
     /** PR-679: `alRunnerV3.dotnetSidecar` names a file the rig writes under its root. */
     dotnetSidecar?: boolean;
+    /** PR-685: the binary sits in a folder with a `dotnet-sidecar/` beside it (al-runner loads it whatever the config says). */
+    sidecarBeside?: boolean;
   } = {},
 ): Promise<LanesRig> {
   const first = o.methods === undefined ? SUITE : o.methods.map(ref);
@@ -454,13 +456,19 @@ export async function lanesRig(
   );
   const sidecarDll = join(root, "Sidecar.dll");
   if (o.dotnetSidecar === true) await writeFile(sidecarDll, "not a real dll");
+  // PR-685: a real folder holding the (never run) binary and a dotnet-sidecar/ beside it
+  const binDir = join(root, "bin");
+  if (o.sidecarBeside === true) {
+    await mkdir(join(binDir, "dotnet-sidecar"), { recursive: true });
+    await writeFile(join(binDir, "al-runner"), "not a real binary");
+  }
   const rows = o.rows ?? allPass;
   const serve = fakeServe({ rows, ...o.serve });
   const one = fakeOneShot(rows);
   const scratch = join(root, "scratch");
   const b = new AlRunnerV3Backend(
     {
-      alRunnerPath: "/fake/al-runner",
+      alRunnerPath: o.sidecarBeside === true ? join(binDir, "al-runner") : "/fake/al-runner",
       environmentChoice: { value: "saas", source: "config" },
       instrumentedDir: scratch,
       testDir,

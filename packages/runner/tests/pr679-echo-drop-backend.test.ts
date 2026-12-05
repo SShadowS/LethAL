@@ -66,6 +66,7 @@ async function rig(o: {
   echoDrop?: "auto" | "off";
   stopGroups?: boolean;
   sidecar?: boolean;
+  sidecarBeside?: boolean;
 }): Promise<LanesRig> {
   return lanesRig({
     lanes: 0,
@@ -75,6 +76,7 @@ async function rig(o: {
     ...(o.echoDrop !== undefined ? { echoDrop: o.echoDrop } : {}),
     ...(o.stopGroups === true ? { stopGroups: true } : {}),
     ...(o.sidecar === true ? { dotnetSidecar: true } : {}),
+    ...(o.sidecarBeside === true ? { sidecarBeside: true } : {}),
     rows: o.rows ?? rowsWith(),
     serve: { ...(o.hash !== undefined ? { hash: o.hash } : {}) },
   });
@@ -329,5 +331,52 @@ describe("PR-679: the paths no fact measured keep their echoes", () => {
     await prefetch(r, ["M0001", "M0002"]);
     for (const b of mutantBodies(r)) expect(echoIds(b).length).toBeGreaterThanOrEqual(1);
     expect(r.b.entriesStats().echoKeptSidecar).toBeGreaterThanOrEqual(1);
+  });
+
+  // PR-685: al-runner loads a dotnet-sidecar/ beside its binary whatever the config says (R1017), so a session with
+  // no sidecar configured, on a binary that has one beside it, is a sidecar session and keeps its echoes.
+  test("6: PR-685: no sidecar configured, but a dotnet-sidecar/ beside the binary: the echoes are kept and counted", async () => {
+    const r = await rig({ sidecarBeside: true, hash: GOOD });
+    await baseline(r);
+    await prefetch(r, ["M0001", "M0002"]);
+    const bodies = mutantBodies(r);
+    expect(bodies.length).toBeGreaterThanOrEqual(1);
+    for (const b of bodies) expect(echoIds(b).length).toBeGreaterThanOrEqual(1);
+    expect(r.b.entriesStats().echoKeptSidecar).toBeGreaterThanOrEqual(1);
+    expect(r.b.entriesStats().echoesSent).toBeGreaterThanOrEqual(1);
+  });
+
+  // PR-685, the other direction: no dotnet-sidecar/ beside the binary still drops (the guard is the folder).
+  test("6: PR-685: no dotnet-sidecar/ beside the binary drops the echoes", async () => {
+    const r = await rig({ hash: GOOD });
+    await baseline(r);
+    await prefetch(r, ["M0001", "M0002"]);
+    const bodies = mutantBodies(r);
+    expect(bodies.length).toBeGreaterThanOrEqual(1);
+    for (const b of bodies) expect(echoIds(b)).toEqual([]);
+    expect(r.b.entriesStats().echoKeptSidecar).toBe(0);
+  });
+});
+
+describe("PR-685: sidecarBesideBinary", () => {
+  test("true when either the configured or the resolved binary's folder has a dotnet-sidecar/, false otherwise", async () => {
+    const { mkdtemp, mkdir, rm } = await import("node:fs/promises");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const { sidecarBesideBinary } = await import("../src/al-runner-v3-backend");
+    const root = await mkdtemp(join(tmpdir(), "pr685-"));
+    try {
+      const withIt = join(root, "a");
+      const without = join(root, "b");
+      await mkdir(join(withIt, "dotnet-sidecar"), { recursive: true });
+      await mkdir(without, { recursive: true });
+      expect(sidecarBesideBinary(join(without, "al-runner"), join(without, "al-runner"))).toBe(
+        false,
+      );
+      expect(sidecarBesideBinary(join(withIt, "al-runner"), join(without, "al-runner"))).toBe(true);
+      expect(sidecarBesideBinary(join(without, "al-runner"), join(withIt, "al-runner"))).toBe(true);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
   });
 });
