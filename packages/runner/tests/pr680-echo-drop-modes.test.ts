@@ -1235,6 +1235,27 @@ describe("PR-680: the consumer lifts only the EXACT set's key", () => {
     expect(kept(await run(join(dir, "missing.dll")))).toBe(true);
   });
 
+  // Red (red-check 5b): hash the beside file when no sidecar is passed. An auto-load-only session must never lift, even
+  // when the file beside its binary has exactly the record's sha and every key matches: leg EM measured a PASSED sidecar.
+  test("an auto-load-only session whose beside file HAS the record's sha still keeps its echoes", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "pr680-beside-only-"));
+    roots.push(dir);
+    const same = join(dir, "same.dll");
+    await writeFile(same, "not a real dll"); // hashes to SIDECAR_SHA
+    const all = {
+      "echo-drop:sidecar": "matches",
+      "echo-drop:sidecar+stop": "matches",
+      "echo-drop:stop": "matches",
+    };
+    const r = await rig({ sidecarBeside: true, sidecarSha: SIDECAR_SHA, facts: all });
+    (r.b as unknown as { besideSidecarPath: string }).besideSidecarPath = same;
+    await baseline(r);
+    await prefetch(r, ["M0001", "M0002"]);
+    expect(mutantBodies(r).length).toBeGreaterThanOrEqual(1);
+    expect(kept(r)).toBe(true);
+    expect(r.b.entriesStats().echoKeptSidecar).toBeGreaterThanOrEqual(1);
+  });
+
   test("a session with no sidecar still follows PR-679's rule for the empty set, with no keys at all", async () => {
     const r = await ran({ facts: {} });
     expect(dropped(r)).toBe(true);
