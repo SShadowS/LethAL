@@ -51,41 +51,114 @@ export function trackedTree(
 /** The command with quoted text and heredoc bodies blanked (same length), so operators inside them are not seen. */
 export function blankQuotesAndHeredocs(command: string): string {
   const out = [...command];
+  const n = command.length;
+  const tags: string[] = [];
+  const blank = (a: number, b: number) => {
+    for (let j = a; j < b && j < n; j++) out[j] = " ";
+  };
+  // A heredoc operator at `at` (not part of a `<<<` here-string): its tag and the operator's length, else undefined.
+  // PR-684: a tag may hold `-` (`<<END-OF`, `<<'EOF-1'`); a quoted tag is everything inside its quotes.
+  const heredocAt = (at: number): { tag: string; len: number } | undefined => {
+    if (command[at] !== "<" || command[at + 1] !== "<" || command[at + 2] === "<") return undefined;
+    if (at > 0 && command[at - 1] === "<") return undefined;
+    const m = /^<<-?[ \t]*(?:'([^'\n]*)'|"([^"\n]*)"|\\?([^\s'"<>;&|()`]+))/.exec(
+      command.slice(at, at + 200),
+    );
+    const tag = m?.[1] ?? m?.[2] ?? m?.[3];
+    return m === null || tag === undefined ? undefined : { tag, len: m[0].length };
+  };
+  // Blank heredoc bodies from `pos` (a line start) up to and including each pending terminator; returns where it stopped.
+  const skipBodies = (start: number): number => {
+    let pos = start;
+    while (tags.length > 0 && pos < n) {
+      const nl = command.indexOf("\n", pos);
+      const lineEnd = nl < 0 ? n : nl;
+      blank(pos, lineEnd);
+      if (command.slice(pos, lineEnd).trim() === tags[0]) tags.shift();
+      pos = nl < 0 ? n : lineEnd + 1;
+    }
+    return pos;
+  };
   let i = 0;
-  const heredocTags: string[] = [];
-  while (i < command.length) {
+  while (i < n) {
     const c = command[i];
-    if (c === "'" || c === '"') {
-      const end = command.indexOf(c, i + 1);
-      const stop = end < 0 ? command.length : end;
-      for (let j = i + 1; j < stop; j++) out[j] = " ";
+    if (c === "\\") {
+      // An escaped character is text (`\>` is not a redirect); a line continuation keeps its newline.
+      if (command[i + 1] !== "\n") blank(i + 1, i + 2);
+      i += 2;
+      continue;
+    }
+    if (c === "'") {
+      const end = command.indexOf("'", i + 1);
+      const stop = end < 0 ? n : end;
+      blank(i + 1, stop);
       i = stop + 1;
       continue;
     }
-    if (c === "<" && command[i + 1] === "<" && command[i + 2] !== "<") {
-      const m = /^<<-?\s*(['"]?)([A-Za-z_][A-Za-z0-9_]*)\1/.exec(command.slice(i));
-      if (m?.[2] !== undefined) heredocTags.push(m[2]);
-    }
-    if (c === "\n" && heredocTags.length > 0) {
-      // Blank lines up to and including each heredoc's terminator.
-      let pos = i + 1;
-      while (heredocTags.length > 0 && pos <= command.length) {
-        const tag = heredocTags[0];
-        const nl = command.indexOf("\n", pos);
-        const lineEnd = nl < 0 ? command.length : nl;
-        const line = command.slice(pos, lineEnd);
-        for (let j = pos; j < lineEnd; j++) out[j] = " ";
-        if (line.trim() === tag) heredocTags.shift();
-        pos = lineEnd + 1;
-        if (nl < 0) break;
+    if (c === '"') {
+      // PR-684: inside "...", a `$( ... )` may hold its own quotes and a heredoc (the `"$(cat <<'EOF' ... EOF)"`
+      // commit message), whose body may hold a lone `"`.
+      let j = i + 1;
+      let depth = 0;
+      while (j < n) {
+        const d = command[j];
+        if (d === "\\") j += 2;
+        else if (d === '"' && depth === 0) break;
+        else if (command.startsWith("$(", j)) {
+          depth++;
+          j += 2;
+        } else if (depth > 0 && d === ")") {
+          depth--;
+          j++;
+        } else if (depth > 0 && (d === "'" || d === '"')) {
+          const end = command.indexOf(d, j + 1);
+          j = end < 0 ? n : end + 1;
+        } else if (depth > 0 && heredocAt(j) !== undefined) {
+          const h = heredocAt(j);
+          if (h !== undefined) tags.push(h.tag);
+          j += h?.len ?? 2;
+        } else if (d === "\n" && tags.length > 0) j = skipBodies(j + 1);
+        else j++;
       }
-      i = pos;
+      const stop = Math.min(j, n);
+      blank(i + 1, stop);
+      i = stop + 1;
+      continue;
+    }
+    // PR-684: arithmetic `$((a>b))` / `((a>b))` and a test `[[ a > b ]]` compare; their `>` is not a redirect.
+    const arith = command.startsWith("$((", i) ? i + 3 : command.startsWith("((", i) ? i + 2 : -1;
+    const isTest =
+      command.startsWith("[[", i) && (i === 0 || /[\s;&|(!]/.test(command[i - 1] ?? ""));
+    if (arith >= 0 || isTest) {
+      const from = arith >= 0 ? arith : i + 2;
+      const end = command.indexOf(arith >= 0 ? "))" : "]]", from);
+      const stop = end < 0 ? n : end;
+      blank(from, stop);
+      i = stop + 2;
+      continue;
+    }
+    const h = heredocAt(i);
+    if (h !== undefined) {
+      tags.push(h.tag);
+      i += h.len;
+      continue;
+    }
+    if (c === "\n" && tags.length > 0) {
+      i = skipBodies(i + 1);
       continue;
     }
     i++;
   }
   return out.join("");
 }
+
+/**
+ * PR-684: a command position (the start of the command or of any line, or after `;`, `&`, `|`, `(`, `{`, `$(`, a
+ * backtick, or find's `-exec`), optionally behind `sudo`, `env`, `command`, `xargs [flags]`, `timeout [flags] N` and the
+ * keywords `then`, `do`, `else`, `time`, `if`, `while`, `until`, `!`, and a directory (`/usr/bin/`). Used before a command
+ * name. (`\x60` is a backtick.)
+ */
+const POSITION = String.raw`(?:^|[;&|(\n{]|\$\(|\x60|[ \t]-exec(?=[ \t]))[ \t]*(?:(?:sudo|env|command|then|do|else|time|if|while|until|!)[ \t]+|xargs(?:[ \t]+-\S+)*[ \t]+|timeout(?:[ \t]+-\S+)*[ \t]+\S+[ \t]+)*(?:[^\s;&|()<>\x60]*\/)?`;
 
 /** Read one shell word starting at `at` in the ORIGINAL command (quotes removed), and where it ends. */
 function wordSpan(command: string, at: number): { word: string; end: number } {
@@ -137,7 +210,8 @@ function targetsAt(command: string): Write[] {
   const seen = blankQuotesAndHeredocs(command);
   const targets: Write[] = [];
   // Redirects: optional fd or &, then > or >>, not followed by & (an fd duplication) or ( (process substitution).
-  for (const m of seen.matchAll(/(?:^|[^<>&0-9])(?:[0-9]|&)?>>?(?![&(])/g)) {
+  // PR-684: `>|` (write past noclobber) too.
+  for (const m of seen.matchAll(/(?:^|[^<>&0-9])(?:[0-9]|&)?>(?:>|\|)?(?![&(])/g)) {
     const end = (m.index ?? 0) + m[0].length;
     const w = wordAt(command, end);
     if (w === "") continue;
@@ -147,8 +221,10 @@ function targetsAt(command: string): Write[] {
     const line = seen.slice(lineStart, nl < 0 ? seen.length : nl);
     targets.push({ word: w, at: end, kind: /(^|[^<])<<(?!<)/.test(line) ? "heredoc" : "redirect" });
   }
-  // tee [-a|-i|--append|...] FILE... (PR-684: its files end at the line's end, never on the next line)
-  for (const m of seen.matchAll(/(?:^|[;&|(\s])tee((?:[ \t]+[^\s;&|)`]+)*)/g)) {
+  // tee [-a|-i|--append|...] FILE... (PR-684: only at a command position, so `grep -rn tee docs/` is a read; its files
+  // end at the line's end, never on the next line)
+  const tee = new RegExp(`${POSITION}tee(?=[ \\t;&|)\\n]|$)((?:[ \\t]+[^\\s;&|)\`]+)*)`, "g");
+  for (const m of seen.matchAll(tee)) {
     const end = (m.index ?? 0) + m[0].length;
     const start = end - (m[1] ?? "").length;
     for (const { word, at } of wordsIn(command, start, end)) {
@@ -169,8 +245,10 @@ function targetsAt(command: string): Write[] {
 function inPlaceAt(command: string): Write[] {
   const seen = blankQuotesAndHeredocs(command);
   const out: Write[] = [];
-  const invocation =
-    /(?:^|[;&|(\n]|\$\(|`|\bxargs[ \t]+|\bsudo[ \t]+|\benv[ \t]+)[ \t]*(?:(?:then|do|else|time|!)[ \t]+)?(sed|perl)(?=[ \t]|$)((?:[ \t]+[^\s;&|)`]+)*)/g;
+  const invocation = new RegExp(
+    `${POSITION}(sed|perl)(?=[ \\t]|$)((?:[ \\t]+[^\\s;&|)\`]+)*)`,
+    "g",
+  );
   for (const m of seen.matchAll(invocation)) {
     const tool = m[1] ?? "";
     const end = (m.index ?? 0) + m[0].length;
@@ -358,8 +436,11 @@ export function shellWrites(
 ): ShellWrite[] {
   const vars = assignments(command);
   const out: ShellWrite[] = [];
+  const newlines: number[] = [];
+  for (let i = command.indexOf("\n"); i >= 0; i = command.indexOf("\n", i + 1)) newlines.push(i);
   for (const { word, kind, at: pos, cwd: at } of cwdAtTargets(command, cwd, vars, env)) {
-    const line = command.slice(0, pos).split("\n").length;
+    let line = 1;
+    while (line - 1 < newlines.length && (newlines[line - 1] ?? 0) < pos) line++;
     // A relative target after an unresolvable `cd` cannot be placed: caught as written.
     const path =
       word === "" ||

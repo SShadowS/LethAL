@@ -91,6 +91,19 @@ describe("sed -i on a later line (R1348, PR-684)", () => {
   ])("still allows %s", (cmd) => {
     expect(runHook(cmd)).toBe(0);
   });
+  // PR-684 review: more places a command starts.
+  test.each([
+    "find . -name '*.ts' | xargs -0 sed -i 's/a/b/'",
+    "find . -name '*.ts' -exec sed -i 's/a/b/' {} \\;",
+    "{ sed -i 's/a/b/' f; }",
+    "timeout 5 sed -i 's/a/b/' f",
+    "/usr/bin/sed -i 's/a/b/' f",
+    "if sed -i 's/a/b/' f; then echo ok; fi",
+    "IFS=, read a b <<< x,y\nsed -i 's/a/b/' f",
+    "cat > /tmp/claude-1000/s/t <<END-OF\nhi\nEND-OF\nsed -i 's/a/b/' f",
+  ])("refuses %s", (cmd) => {
+    expect(runHook(cmd)).toBe(2);
+  });
 });
 
 // PR-684, owner q-20261205T173745-af1e0657: block shell writes into the tracked trees.
@@ -167,5 +180,43 @@ describe("writes into a tracked tree are blocked, each kind (PR-684)", () => {
     ["echo x > $UNKNOWN_PR684/scripts/a.ts", REPO],
   ])("not a tracked-tree write, not blocked: %s", (cmd, cwd) => {
     expect(run(cmd, cwd).status).toBe(0);
+  });
+
+  // PR-684 review: false blocks the first version made, each a read or a comparison, never a write.
+  test.each([
+    ["grep -rn tee .claude/hooks/", REPO],
+    ["git log -S tee -- docs/roadmap/R1.md", REPO],
+    ["echo tee scripts/foo", REPO],
+    ["echo $((a>b))", `${REPO}/scripts`],
+    ["[[ a > b ]] && echo yes", `${REPO}/packages/runner`],
+    ["echo a \\> docs/x.md", REPO],
+    [`git commit -F - <<'EOF'\nsay "hi > docs/x.md\nnot sed -i s/a/b/ docs/y.md\nEOF`, REPO],
+    [`git commit -m "$(cat <<'EOF'\nsay "hi > docs/x.md\nEOF\n)"`, REPO],
+    ["cat <<'EOF-1' > /tmp/claude-1000/s/t\nit is > docs/z.md\nEOF-1", REPO],
+  ])("not a write, not blocked: %s", (cmd, cwd) => {
+    const r = run(cmd, cwd);
+    expect(r.status).toBe(0);
+    expect(r.log).toBe("");
+  });
+
+  // PR-684 review: writes the first version missed.
+  test.each([
+    ["echo x >| docs/a.md", "redirect", `${REPO}/docs/a.md`],
+    ["IFS=, read a b <<< x,y\necho x > docs/y.md", "redirect", `${REPO}/docs/y.md`],
+    [
+      "cat > /tmp/claude-1000/s/t <<END-OF\nhi\nEND-OF\necho x > docs/z.md",
+      "redirect",
+      `${REPO}/docs/z.md`,
+    ],
+    ["ls | sudo tee scripts/t.txt", "tee", `${REPO}/scripts/t.txt`],
+    [
+      "find docs -name a.md | xargs -n1 perl -pi -e 's/a/b/' docs/a.md",
+      "perl -i",
+      `${REPO}/docs/a.md`,
+    ],
+  ])("blocks %s", (cmd, kind, path) => {
+    const r = run(cmd, REPO);
+    expect(r.status).toBe(2);
+    expect(r.rows.map((x) => [x[2], x[5]])).toEqual([[kind, path]]);
   });
 });
