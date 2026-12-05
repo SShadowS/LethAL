@@ -243,7 +243,10 @@ export function readersWithDotnetCall(renamed: string = RENAMED_READERS_AL): str
  * environment (Directory, File, Path.GetFullPath, Environment, AppDomain, Process; AppContext is allowed), so the probe
  * proves that its cache setting reached a daemon by that daemon's OWN cache folder instead (`judgeDaemonCache`).
  * `Dn.Round` is `A_Reader1`'s round trip and `Dn.ProbeAsm`
- * resolves the configured probe type (a type that must load from the folders) and returns its `Assembly.Location`. A space
+ * CONSTRUCTS the configured probe type (a type that must load from the folders) with its no-arg constructor, then reads
+ * `GetType().Assembly.Location` from the instance. It never uses `GetDotNetType`: al-runner refuses that on an unassigned
+ * DotNet variable ("not pinned"). The constructor is the type's short name; a configured type with no public no-arg
+ * constructor is the config's problem (the reader is refused and the run stops fast as a dead probe). A space
  * in a path becomes `|` (a reader value is a run of non-space characters).
  */
 export function probeTargetAl(probe: EchoProbeType): string {
@@ -317,7 +320,8 @@ codeunit 50819 "P680 Dn"
         T: DotNet "P680 Type";
         A: DotNet "P680 Assembly";
     begin
-        T := GetDotNetType(Probe);
+        Probe := Probe.${probe.type.split(".").pop() ?? probe.type}();
+        T := Probe.GetType();
         A := T.Assembly;
         exit(ConvertStr(A.Location, ' ', '|'));
     end;
@@ -762,6 +766,17 @@ const note = (v: RunVerdict, text: string): void => {
   if (v.seen.length < SEEN_CAP) v.seen.push(text);
 };
 
+const newVerdict = (): RunVerdict => ({
+  carry: [],
+  dead: [],
+  missing: [],
+  es: [],
+  cache: [],
+  seen: [],
+  judged: 0,
+  evid: {},
+});
+
 /** The runs of one run kind, over both replay settings and the three modes, judged as the note says. */
 function judgeRuns(
   runs: readonly EchoModeRun[],
@@ -769,16 +784,7 @@ function judgeRuns(
   ctx: EchoJudgeContext,
   warmShas: Readonly<Record<string, string>> | undefined,
 ): RunVerdict {
-  const v: RunVerdict = {
-    carry: [],
-    dead: [],
-    missing: [],
-    es: [],
-    cache: [],
-    seen: [],
-    judged: 0,
-    evid: {},
-  };
+  const v = newVerdict();
   const plan = echoModeRequestPlan(run, ctx.requests);
   const planned = plan.map((q) => `${q.index}${q.stop ? "s" : ""}${q.echoed ? "e" : ""}`).join(",");
   for (const replay of [false, true])
@@ -833,6 +839,24 @@ function judgeRuns(
   return v;
 }
 
+/**
+ * The rows of an answered request against the expected ones (entry, test name, status, notRun): a refusal (a NotRun row
+ * where a reader should have run), a wrong status or a wrong count is a fault text; the expected shape is `undefined`.
+ */
+function rowShapeFault(label: string, r: EchoModeRun, req: EchoModeRequest): string | undefined {
+  if ("failed" in req.answer) return `${label}: ${req.answer.failed.slice(0, 200)}`;
+  const { rows } = req.answer;
+  const want = echoModeExpectedRows(r.mode, req.stop, req.layout);
+  const name = (n: string) => n.replace(/^Codeunit\d+\./, "");
+  const got = rows.map((x) => `${x.entry}:${name(x.name)}=${x.status}${x.notRun ? "/notRun" : ""}`);
+  const wanted = want.map(
+    ([e, n, k]) => `${e}:${n}=${k === "pass" ? "pass" : k === "skip" ? "error/notRun" : "fail"}`,
+  );
+  if (got.length === wanted.length && got.every((g, i) => g === wanted[i])) return undefined;
+  const first = rows.find((x) => x.status === "error") ?? rows[0];
+  return `${label}: rows are not the expected ones (got ${got.join(" ").slice(0, 400) || "none"}; expected ${wanted.join(" ").slice(0, 400)})${first?.message !== undefined ? `; first message: ${first.message.slice(0, 200)}` : ""}`;
+}
+
 function judgeRequest(
   v: RunVerdict,
   label: string,
@@ -847,20 +871,13 @@ function judgeRequest(
   v.judged += 1;
   const { rows, hashes } = req.answer;
   const want = echoModeExpectedRows(r.mode, req.stop, req.layout);
-  const name = (n: string) => n.replace(/^Codeunit\d+\./, "");
-  const got = rows.map((x) => `${x.entry}:${name(x.name)}=${x.status}${x.notRun ? "/notRun" : ""}`);
-  const wanted = want.map(
-    ([e, n, k]) => `${e}:${n}=${k === "pass" ? "pass" : k === "skip" ? "error/notRun" : "fail"}`,
-  );
   // An es row that is not there at all is the helper's identity missing: it breaks both keys.
   for (const [e, , k] of want)
     if (k === "es" && !rows.some((x) => x.entry === e))
       v.es.push(`${label}: the es row ${e} is missing`);
-  if (got.length !== wanted.length || got.some((g, i) => g !== wanted[i])) {
-    const first = rows.find((x) => x.status === "error") ?? rows[0];
-    v.dead.push(
-      `${label}: rows are not the expected ones (got ${got.join(" ").slice(0, 400) || "none"}; expected ${wanted.join(" ").slice(0, 400)})${first?.message !== undefined ? `; first message: ${first.message.slice(0, 200)}` : ""}`,
-    );
+  const shape = rowShapeFault(label, r, req);
+  if (shape !== undefined) {
+    v.dead.push(shape);
     return;
   }
   // A skipped row carries PR-256's pinned text, naming the earlier failed test of its entry.
@@ -1573,6 +1590,12 @@ export async function runEchoModeProbe(
   for (const replay of [false, true])
     for (const mode of ENTRY_MODES)
       for (const run of ["N", "P"] as const) specs.push({ k: specs.length, replay, mode, run });
+  // FAIL FAST (ruling 2026-12-05): the first measured daemon's warm-up to complete, and the first measured request to
+  // complete in ANY daemon, are judged at once. A refusal there means the probe is dead: stop the whole run (every live
+  // daemon closes at its next step, no daemon starts after it) and read both keys unmeasurable. A clean one changes nothing.
+  let failFast: { detail: string; evidence: string } | undefined;
+  let warmupChecked = false;
+  let requestChecked = false;
   /** One measured daemon, start to after-check. Never throws: every fault is in the run it returns. */
   const measure = async (spec: (typeof specs)[number]): Promise<EchoModeRun> => {
     const { k, replay, mode, run } = spec;
@@ -1597,6 +1620,9 @@ export async function runEchoModeProbe(
         requests: [],
         prepareFault,
       };
+    // The run was stopped while this daemon was being prepared: start nothing.
+    if (failFast !== undefined)
+      return { replay, mode, run, warmup: { failed: "run stopped (fail fast)" }, requests: [] };
     try {
       daemon = await start(env.alRunnerPath, replay, {
         sidecar: deps.sidecar,
@@ -1611,7 +1637,17 @@ export async function runEchoModeProbe(
         warmup = await daemon.ask(echoModeWarmupBody(mode, roots));
         if ("failed" in warmup) broken = warmup.failed;
       } else warmup = { failed: broken ?? "no daemon" };
+      // A daemon that started is the one whose warm-up counts (a start that threw is not a warm-up failure).
+      if (daemon !== undefined && !warmupChecked) {
+        warmupChecked = true;
+        if ("failed" in warmup)
+          failFast ??= {
+            detail: `dead probe (fail fast): the first daemon's warm-up failed: ${warmup.failed.slice(0, 200)}`,
+            evidence: `d${k} warm-up ${evidenceOfAnswer(warmup)}`,
+          };
+      }
       for (const step of echoModeRequestPlan(run, requests)) {
+        if (failFast !== undefined) break;
         // Fresh nonces for this request's es entries: never reused across requests, runs or daemons.
         const made = echoModeBody(
           mode,
@@ -1633,7 +1669,20 @@ export async function runEchoModeProbe(
         const answer = await daemon.ask(made.body);
         // a request that failed may still be running: the daemon answers no more requests.
         if ("failed" in answer) broken = answer.failed;
-        reqs.push({ ...step, sent: made.sent, layout: made.layout, answer });
+        const sentReq: EchoModeRequest = { ...step, sent: made.sent, layout: made.layout, answer };
+        reqs.push(sentReq);
+        if (!requestChecked) {
+          requestChecked = true;
+          const probeRun: EchoModeRun = { replay, mode, run, warmup, requests: [] };
+          const label = `${run} replay=${replay ? 1 : 0} ${mode} request ${step.index + 1}`;
+          // A refusal is a failed answer or rows that are not the expected ones (a NotRun reader, a wrong status or count).
+          const refused = rowShapeFault(label, probeRun, sentReq);
+          if (refused !== undefined)
+            failFast ??= {
+              detail: `dead probe (fail fast): ${refused}`,
+              evidence: `d${k} ${label} ${evidenceOfAnswer(answer)}`,
+            };
+        }
       }
     } finally {
       await daemon?.close().catch(() => undefined);
@@ -1659,7 +1708,7 @@ export async function runEchoModeProbe(
         const i = next;
         next += 1;
         const spec = specs[i];
-        if (spec === undefined) return;
+        if (spec === undefined || failFast !== undefined) return;
         try {
           slots[i] = await measure(spec);
         } catch (err) {
@@ -1676,6 +1725,7 @@ export async function runEchoModeProbe(
     };
     await Promise.all(Array.from({ length: Math.min(ECHO_MODE_POOL, specs.length) }, worker));
   }
+  if (failFast !== undefined) return { ...stub(failFast.detail, failFast.evidence), fingerprint };
   const runs: EchoModeRun[] = slots.filter((r): r is EchoModeRun => r !== undefined);
   // Review m3(b): the folders must read the same after the last daemon closed; a change during the run voids both keys.
   let after: AssemblyFingerprint | undefined;

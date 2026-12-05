@@ -158,7 +158,11 @@ interface Sim {
     | undefined;
   /** A request answered with a failure. */
   fail?: (i: Info) => boolean;
+  /** A_Reader1 refused by al-runner's policy (a NotRun row), as the pool smoke saw it. */
+  refuse?: (i: Info) => boolean;
 }
+const REFUSED_TEXT =
+  "NotRun: out-of-scope: GetDotNetType of an unassigned DotNet variable declared as Newtonsoft.Json.Linq.JObject (not pinned; docs/probes-needed.md)";
 
 const DEFAULTS: Record<string, string> = {
   lasterr: "[]",
@@ -337,6 +341,10 @@ function fakeDaemons(sim: Sim, trace: Trace, closeDelay?: (k: number) => number)
             continue;
           }
           const name = `${ECHO_MODE_CU}.${n}`;
+          if (n === "A_Reader1" && k === "fail" && sim.refuse?.(info) === true) {
+            rows.push({ entry, name, status: "error", notRun: true, message: REFUSED_TEXT });
+            continue;
+          }
           if (k === "pass")
             rows.push({ entry, name, status: "pass", notRun: false, message: undefined });
           else if (k === "skip")
@@ -790,8 +798,14 @@ describe("PR-680 r5b: the probe's AL", () => {
     expect(al).toContain('assembly("My.Asm")');
     expect(al).toContain('type("My.Ns.T"; "P680 Probe")');
     expect(al).toContain("Context.BaseDirectory");
-    expect(al).toContain("GetDotNetType(Probe)");
-    expect(al).toContain("A.Location");
+    // Red: go back to GetDotNetType on an unassigned variable (al-runner refuses it: "not pinned"), or drop the
+    // constructor, or read Location off something that was never constructed.
+    expect(al).not.toContain("GetDotNetType");
+    const ctor = al.indexOf("Probe := Probe.T();");
+    expect(ctor).toBeGreaterThan(0);
+    expect(al.indexOf("T := Probe.GetType();")).toBeGreaterThan(ctor);
+    expect(al.indexOf("A := T.Assembly;")).toBeGreaterThan(ctor);
+    expect(al.indexOf("A.Location")).toBeGreaterThan(ctor);
     for (const banned of [
       "Cwd",
       "cwd",
@@ -1645,6 +1659,73 @@ describe("PR-680 r5b: the helper's identity (es base) and the warm step", () => 
     // d5's cache fault lands on d5's own run (replay 0, third mode, P), not on whichever daemon finished last
     expect(reversed.input.runs[5]?.cache?.hasRun).toBe(false);
     expect(reversed.input.runs.filter((r) => r.cache?.hasRun === false)).toHaveLength(1);
+  });
+
+  /** Requests sent to the measured daemons (their warm-ups and the warm step not counted). */
+  const sent = (t: Trace): number =>
+    t.asks.slice(1).reduce((n, a) => n + Math.max(0, a.length - 1), 0);
+
+  // Red: judge nothing until the end (the smoke ran 24 minutes to read a dead probe), or stop only the one daemon, or
+  // leave daemons running or unclosed, or start daemons after the stop.
+  test("fail fast: a refused reader in the first request stops the run, closes every live daemon and starts no more", async () => {
+    const r = await judged({ sim: { refuse: () => true }, requests: 40 });
+    expect(verdicts(r.facts)).toEqual(ALL("unmeasurable"));
+    expect(r.facts.every((f) => !f.measured)).toBe(true);
+    expect(r.facts[0]?.detail).toContain("dead probe (fail fast)");
+    // far fewer than the plan (12 daemons x 40): only the daemons already in flight sent their one request
+    expect(sent(r.trace)).toBeLessThanOrEqual(ECHO_MODE_POOL);
+    expect(r.trace.starts.length).toBeLessThanOrEqual(1 + ECHO_MODE_POOL); // the warm step, then at most the first pool
+    expect(r.trace.closes).toBe(r.trace.starts.length);
+    expect(r.trace.live).toBe(0);
+    // the evidence is the first request's raw rows
+    expect(r.facts[0]?.evidence).toContain('"notRun":true');
+    expect(r.facts[0]?.evidence).toContain("GetDotNetType of an unassigned DotNet variable");
+  });
+
+  // Red: judge every daemon's first request instead of only the first to complete, or stop on any clean request.
+  test("fail fast: a clean first request stops nothing; only the FIRST request to complete is judged", async () => {
+    const clean = await judged();
+    expect(verdicts(clean.facts)).toEqual(MATCH);
+    expect(clean.trace.starts).toHaveLength(13);
+    // a refusal only in the fourth daemon's requests: the first to complete (d0's) was clean, so the run goes on
+    const late = await judged({ sim: { refuse: () => false } });
+    expect(late.trace.starts).toHaveLength(13);
+    const d3 = await judged({
+      sim: { refuse: (i) => i.replay === false && i.run === "P" && i.mode === "C-method" },
+    });
+    expect(d3.trace.starts).toHaveLength(13);
+    // the refusal did land (the P key reads it, judged at the end as before), it just was not the first request done
+    expect(d3.facts.map((f) => f.detail).join(" ")).toContain("rows are not the expected ones");
+    expect(d3.facts.map((f) => f.detail).join(" ")).not.toContain("fail fast");
+  });
+
+  // Red: look for the refusal only in daemon 0, or only after all daemons finish.
+  test("fail fast: under the pool, a refusal in the first request to complete stops all the others", async () => {
+    // d0 (replay 0, N) answers first; its request is refused
+    const r = await judged({
+      sim: { refuse: (i) => i.replay === false && i.run === "N" },
+      closeDelay: (k) => (11 - k) * 3,
+      requests: 40,
+    });
+    expect(r.facts[0]?.detail).toContain("dead probe (fail fast)");
+    expect(r.trace.starts.length).toBeLessThanOrEqual(1 + ECHO_MODE_POOL);
+    expect(r.trace.closes).toBe(r.trace.starts.length);
+    expect(r.trace.live).toBe(0);
+    expect(sent(r.trace)).toBeLessThanOrEqual(ECHO_MODE_POOL);
+  });
+
+  // Red: skip the check on the first daemon's warm-up (a dead daemon would be measured 12 times).
+  test("fail fast: the first daemon's warm-up failing stops the run too", async () => {
+    const r = await judged({
+      sim: { warmup: () => ({ failed: "warm-up refused" }) },
+      requests: 40,
+    });
+    expect(verdicts(r.facts)).toEqual(ALL("unmeasurable"));
+    expect(r.facts[0]?.detail).toContain("dead probe (fail fast)");
+    expect(r.facts[0]?.detail).toContain("warm-up failed");
+    expect(r.facts[0]?.evidence).toContain("warm-up refused");
+    expect(sent(r.trace)).toBe(0);
+    expect(r.trace.closes).toBe(r.trace.starts.length);
   });
 
   // Red: let one daemon's fault (a start that throws) reject the pool, or skip the daemons not yet started.
