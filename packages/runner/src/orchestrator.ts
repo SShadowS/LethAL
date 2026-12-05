@@ -149,11 +149,14 @@ import {
   type ShadowMutant,
   type WalkStep,
   assertBcReachPruneOn,
+  PRUNE_AUDIT_DEFAULT_N,
   attemptedSetGap,
   capEdge,
+  classifyPruneAudit,
   decideShadow,
   ineligibleBecause,
   layoutDeviation,
+  pruneAuditPicked,
   pruneRowOf,
   pruneStopFailure,
   pruneTestKey,
@@ -17182,6 +17185,14 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
       | undefined;
     // Both are set inside `pruneStop` (a closure), so they are typed by assertion: TS would narrow a bare `let` to undefined.
     let pruneNotStopped = undefined as string | undefined; // the first check that kept the decided stop from happening
+    let pruneAuditWalk = undefined as { readonly dropped: readonly string[] } | undefined; // §4: a picked audit
+    const pruneSiteKey = [
+      m.file.replaceAll("\\", "/"),
+      m.startLine,
+      m.operatorName,
+      m.startIndex,
+      m.endIndex,
+    ].join("|");
     let prunedStop = undefined as
       | { readonly dropped: readonly string[]; readonly label: string }
       | undefined;
@@ -17476,6 +17487,11 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
       });
       if (fail !== undefined) {
         pruneNotStopped ??= fail;
+        return false;
+      }
+      // PR-671 §4: a picked pruned survivor is audited by simply not stopping: the walk IS the unpruned walk.
+      if (pruneAuditPicked(pruneSiteKey, args.prune?.settings.auditN ?? PRUNE_AUDIT_DEFAULT_N)) {
+        pruneAuditWalk ??= { dropped: stop.dropped };
         return false;
       }
       prunedStop = { dropped: stop.dropped, label: stop.label };
@@ -18523,13 +18539,22 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
       | undefined;
     if (args.prune !== undefined && plan !== undefined) {
       const prune = args.prune;
-      const siteKey = [
-        m.file.replaceAll("\\", "/"),
-        m.startLine,
-        m.operatorName,
-        m.startIndex,
-        m.endIndex,
-      ].join("|");
+      const siteKey = pruneSiteKey;
+      // §4: a re-walk replaced the audited walk's verdict, so only a first walk's audit is judged.
+      const audit =
+        pruneAuditWalk !== undefined && rw.cur === undefined
+          ? {
+              kind: "walk" as const,
+              dropped: pruneAuditWalk.dropped,
+              ...classifyPruneAudit({
+                verdict,
+                cause,
+                killer: killingTestRef !== undefined ? pruneTestKey(killingTestRef) : undefined,
+                dropped: pruneAuditWalk.dropped,
+                steps: pruneSteps,
+              }),
+            }
+          : undefined;
       try {
         const row = {
           siteKey,
@@ -18554,6 +18579,7 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
                     prunedTests: prunedStop?.dropped ?? [],
                     ...(prunedStop !== undefined ? { pruned: prunedStop.label } : {}),
                     ...(pruneNotStopped !== undefined ? { notStopped: pruneNotStopped } : {}),
+                    ...(audit !== undefined ? { audit } : {}),
                   },
                 }
               : {}),

@@ -28,6 +28,53 @@ export interface BcReachPruneSettings {
   readonly doubleReplay: boolean;
   /** PR-653: `LETHAL_BC_REACH_PRUNE_REUSE=1`, with the evidence store's path (config `bcdev.replayEvidenceStore`). Absent: off. */
   readonly reuse?: { readonly storePath: string };
+  /** PR-671 §4 (`on`): 1 in N pruned survivors is audited (N 1 to 100). Absent: `PRUNE_AUDIT_DEFAULT_N`. */
+  readonly auditN?: number;
+}
+
+export const PRUNE_AUDIT_DEFAULT_N = 10;
+
+/** PR-671 §4: the hash pick. A pruned survivor is audited when the sha256 of its full site key is 0 modulo N. */
+export function pruneAuditPicked(siteKey: string, n: number): boolean {
+  const h = new Bun.CryptoHasher("sha256").update(siteKey).digest("hex");
+  return Number.parseInt(h.slice(0, 8), 16) % n === 0;
+}
+
+export type PruneAuditResult =
+  | { readonly result: "match" }
+  | {
+      readonly result: "mismatch";
+      readonly check: "dropped-failed" | "dropped-reached";
+      readonly test: string;
+    }
+  | { readonly result: "inconclusive"; readonly cause: string };
+
+/**
+ * PR-671 §4: an audited walk (the unpruned walk of a mutant the stop would have pruned), judged on its dropped tests.
+ * Match: the verdict is still `survived` and every dropped test answered "did not reach". A kill by a dropped test, or a
+ * dropped test that reached or gave no reach answer (never read as "did not reach"), is a mismatch. An `error` verdict
+ * gives no answer either way: inconclusive, by cause.
+ */
+export function classifyPruneAudit(a: {
+  readonly verdict: string;
+  readonly cause: string | undefined;
+  readonly killer: string | undefined;
+  readonly dropped: readonly string[];
+  readonly steps: readonly WalkStep[];
+}): PruneAuditResult {
+  if (a.verdict === "killed" || a.verdict === "timeout-killed") {
+    const test = a.killer ?? "(unknown)";
+    return a.dropped.includes(test)
+      ? { result: "mismatch", check: "dropped-failed", test }
+      : { result: "inconclusive", cause: `killed by a kept test ${test}` };
+  }
+  if (a.verdict !== "survived") return { result: "inconclusive", cause: a.cause ?? a.verdict };
+  for (const test of a.dropped) {
+    const ran = a.steps.filter((s) => s.test === test);
+    if (ran.length === 0 || ran.some((s) => s.reachedActive !== false))
+      return { result: "mismatch", check: "dropped-reached", test };
+  }
+  return { result: "match" };
 }
 
 /** Spec r4a: the prune's fixed ceiling, grace and P; a different value sends the spec back, never a quiet fallback. */
@@ -125,6 +172,11 @@ export function bcReachPruneFromEnv(
 /** PR-671 §3 refusals of `on`, by name, before any call: it needs the evidence store (the qualification lives there) and never seeds. */
 export function assertBcReachPruneOn(s: BcReachPruneSettings): void {
   if (s.mode !== "on") return;
+  if (s.auditN !== undefined && (!Number.isInteger(s.auditN) || s.auditN < 1 || s.auditN > 100))
+    throw new BcReachPruneRefusedError(
+      "bc-reach-prune-audit-n",
+      `the audit share N must be an integer from 1 to 100, got ${s.auditN}`,
+    );
   if (s.reuse === undefined)
     throw new BcReachPruneRefusedError(
       "bc-reach-prune-reuse-no-store",
@@ -560,6 +612,11 @@ export function pruneRowOf(a: {
     readonly pruned?: string;
     /** The first check that kept a decided drop from happening. */
     readonly notStopped?: string;
+    /** §4: this walk was a picked audit (the stop was not taken), with its tests that would have been dropped. */
+    readonly audit?: PruneAuditResult & {
+      readonly kind: "walk";
+      readonly dropped: readonly string[];
+    };
   };
 }) {
   const tests = a.methods.map((x) => x.key);
@@ -571,6 +628,7 @@ export function pruneRowOf(a: {
           prunedTests: a.acting.prunedTests,
           pruned: a.acting.pruned ?? null,
           notStopped: a.acting.notStopped ?? null,
+          audit: a.acting.audit ?? null,
         };
   const layout = layoutDeviation(a.steps);
   const od = [...a.od].sort();

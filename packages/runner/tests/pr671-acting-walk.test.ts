@@ -17,7 +17,10 @@ import type {
 } from "../src/backend";
 import {
   type BcReachPruneSettings,
+  type WalkStep,
+  assertBcReachPruneOn,
   attemptedSetGap,
+  classifyPruneAudit,
   pruneStopFailure,
 } from "../src/bc-reach-prune";
 import type { Lease, LeaseApi } from "../src/lease";
@@ -114,6 +117,8 @@ class Stub implements ExecutionBackend {
   flaky?: string;
   /** A method whose baseline takes 200 s: its budget does not fit a call, so it is planned and sent alone. */
   slow?: string;
+  /** Under the mutant, only these tests report reaching its line (absent: every test does). */
+  reachUnderMutant?: ReadonlySet<string>;
   private failed = false;
   private capped = false;
   private seq = 0;
@@ -228,7 +233,9 @@ class Stub implements ExecutionBackend {
       sessionId,
       testRunsBefore: 0,
       attestation: { observedAny: true, identityMismatch: false },
-      reachedActive: active !== null,
+      reachedActive:
+        active !== null &&
+        (this.reachUnderMutant === undefined || this.reachUnderMutant.has(m.ref.method)),
     }));
     const capNow = underMutant && this.capFirstMutantCall && !this.capped && stopAt < 0;
     if (capNow) this.capped = true;
@@ -774,5 +781,118 @@ describe("PR-671 §3 step 7 (3b): the prune marker and the row, one transaction"
     expect(mutantRows(s)).not.toContain("M0001");
     expect(s.listPruneShadow(1).some((x) => x.mutantId === "M0001")).toBe(false);
     s.close();
+  });
+});
+
+describe("PR-671 §4 (3c): the audit of a picked pruned survivor is the unpruned walk", () => {
+  const audited = (path: string): BcReachPruneSettings => ({ ...on(path), auditN: 1 });
+  type Acting = {
+    pruned: unknown;
+    prunedTests: unknown;
+    audit: {
+      kind: string;
+      result: string;
+      check?: string;
+      test?: string;
+      dropped: string[];
+    } | null;
+  };
+
+  test("N = 1, dropped tests pass and do not reach: the full plan is sent, the audit matches, not a pruned survivor", async () => {
+    const path = await seeded();
+    const setup = (b: Stub) => {
+      b.reachUnderMutant = new Set(["T1"]);
+    };
+    const r = await go({ prune: audited(path), setup });
+    const p = r.payload as unknown as Acting;
+    expect(underM1(r.backend)).toEqual(FULL_PLAN);
+    expect(r.report.mutants[0]?.verdict).toBe("survived");
+    expect(p.pruned).toBeNull();
+    expect(p.prunedTests).toEqual([]);
+    expect(p.audit).toEqual({
+      kind: "walk",
+      dropped: ["79100.T3", "79100.T4", "79100.T5"],
+      result: "match",
+    });
+    expect(r.scored.find((e) => e.mutantId === "M0001")?.pruneMarker).toMatchObject({
+      prunedSurvivor: false,
+    });
+    expect(r.report.mutants[0]?.failureNote ?? "").not.toContain("[bc-reach-prune");
+    r.store.close();
+  });
+
+  test("N = 1, a dropped test kills: the kill stands (the audit IS the walk) and the audit is a mismatch", async () => {
+    const path = await seeded();
+    const r = await go({
+      prune: audited(path),
+      setup: (b) => {
+        b.reachUnderMutant = new Set(["T1"]);
+        b.failUnder = { method: "T4" };
+      },
+    });
+    expect(r.report.mutants[0]?.verdict).toBe("killed");
+    expect((r.payload as unknown as Acting).audit).toMatchObject({
+      result: "mismatch",
+      check: "dropped-failed",
+      test: "79100.T4",
+    });
+    r.store.close();
+  });
+
+  test("N = 1, a dropped test reaches the line: mismatch dropped-reached", async () => {
+    const path = await seeded();
+    const r = await go({
+      prune: audited(path),
+      setup: (b) => {
+        b.reachUnderMutant = new Set(["T1", "T5"]);
+      },
+    });
+    expect(r.report.mutants[0]?.verdict).toBe("survived");
+    expect((r.payload as unknown as Acting).audit).toMatchObject({
+      result: "mismatch",
+      check: "dropped-reached",
+      test: "79100.T5",
+    });
+    r.store.close();
+  });
+
+  const step = (test: string, reachedActive: boolean | undefined): WalkStep => ({
+    test,
+    planCall: 1,
+    sessionId: 1,
+    retried: false,
+    ownMs: 1,
+    callElapsedMs: 1,
+    reachedActive,
+  });
+  test("classifyPruneAudit: an unanswered or missing reach is a mismatch, an error is inconclusive by cause", () => {
+    const base = { verdict: "survived", cause: undefined, killer: undefined, dropped: ["a", "b"] };
+    expect(classifyPruneAudit({ ...base, steps: [step("a", false), step("b", false)] })).toEqual({
+      result: "match",
+    });
+    expect(
+      classifyPruneAudit({ ...base, steps: [step("a", false), step("b", undefined)] }),
+    ).toEqual({
+      result: "mismatch",
+      check: "dropped-reached",
+      test: "b",
+    });
+    expect(classifyPruneAudit({ ...base, steps: [step("a", false)] })).toEqual({
+      result: "mismatch",
+      check: "dropped-reached",
+      test: "b",
+    });
+    expect(
+      classifyPruneAudit({ ...base, verdict: "error", cause: "transport", steps: [] }),
+    ).toEqual({ result: "inconclusive", cause: "transport" });
+  });
+
+  test("the audit share N is refused outside 1 to 100", () => {
+    const s = { mode: "on" as const, doubleReplay: false, reuse: { storePath: "x" } };
+    for (const n of [0, 101, 2.5])
+      expect(() => assertBcReachPruneOn({ ...s, auditN: n })).toThrow(
+        /bc-reach-prune-audit-n|1 to 100/,
+      );
+    expect(() => assertBcReachPruneOn({ ...s, auditN: 100 })).not.toThrow();
   });
 });
