@@ -3704,6 +3704,11 @@ export class AlRunnerV3Backend implements ExecutionBackend {
      * candidate measures the drop, and unit tests. `echoDrop: "off"` still wins.
      */
     echoDropRecord?: boolean;
+    /**
+     * PR-688 (R1351): ASSUME no daemon of this session runs al-runner's embedded .NET helper (it stops nothing). Only leg
+     * ED (sandbox-app makes no .NET call, so no reader depends on the helper) and unit tests set it; production never does.
+     */
+    noEmbeddedHelper?: boolean;
     /** PR-402: forces the `login-replay` build fact (unit tests that do not run `status()`). */
     loginReplayFact?: boolean;
     /** PR-256 (tests only): bends an entries body after it is built and before the shape guard. */
@@ -4523,6 +4528,12 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       return "its daemons run the .NET sidecar, which no fact measured the selector cache on (R1327, PR-680)";
     if (this.sidecarBeside)
       return "its al-runner binary has a dotnet-sidecar/ beside it, which al-runner loads whatever the config says, and no fact measured the selector cache with it (PR-685, R1327)";
+    // PR-688 (R1351): measured on current, al-runner carries its .NET helper's source, builds it into its cache with the
+    // first .NET 8 it finds (it finds /opt/dotnet with DOTNET_ROOT unset and no dotnet on PATH) and answers .NET calls,
+    // with no --dotnet-sidecar and no folder beside the binary. So every session's daemons can run a .NET helper, and
+    // the empty-set fact (leg ED, measured with readers that make no .NET call) does not cover them.
+    if (this.seams.noEmbeddedHelper !== true)
+      return "al-runner builds and starts its own embedded .NET helper whenever .NET 8 is reachable, with no --dotnet-sidecar and no folder beside the binary, and no fact measured the selector cache with it (PR-688, R1351)";
     return undefined;
   }
 
@@ -10003,7 +10014,10 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       kind !== "warmup" &&
       !echoForced &&
       this.cfg.echoDrop !== "off" &&
-      (this.sidecarPath !== undefined || this.sidecarBeside) &&
+      // PR-688: the embedded helper makes every session a sidecar session, counted here too
+      (this.sidecarPath !== undefined ||
+        this.sidecarBeside ||
+        this.seams.noEmbeddedHelper !== true) &&
       (this.seams.echoDropRecord === true || this.echoDropWhyOff === undefined)
     )
       lane.stats.echoKeptSidecar += 1;

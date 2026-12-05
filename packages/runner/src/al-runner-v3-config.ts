@@ -61,6 +61,8 @@ export interface AlRunnerV3ConfigSection {
   /**
    * PR-679 (R1327 step 2): `"auto"` (default): a mutant request's groups go without their echo entries when the
    * build's own record allows it (`echoDropOffReason`) and the request is on a measured path; `"off"`: never.
+   * PR-688 (R1351): today `"auto"` drops nothing either: al-runner builds and starts its embedded .NET helper whenever
+   * .NET 8 is reachable, and no fact measured the drop with it, so every session keeps its echoes.
    */
   readonly echoDrop?: "auto" | "off";
   /** R885: may v3 download the CRONUS demo data into `cacheDir`? `false` passes `--no-download`. */

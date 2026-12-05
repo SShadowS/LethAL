@@ -69,6 +69,7 @@ async function rig(o: {
   sidecarBeside?: boolean;
   sidecarBesideViaLink?: boolean;
   binaryInFolder?: boolean;
+  embeddedHelper?: boolean;
 }): Promise<LanesRig> {
   return lanesRig({
     lanes: 0,
@@ -81,6 +82,7 @@ async function rig(o: {
     ...(o.sidecarBeside === true ? { sidecarBeside: true } : {}),
     ...(o.sidecarBesideViaLink === true ? { sidecarBesideViaLink: true } : {}),
     ...(o.binaryInFolder === true ? { binaryInFolder: true } : {}),
+    ...(o.embeddedHelper === true ? { embeddedHelper: true } : {}),
     rows: o.rows ?? rowsWith(),
     serve: { ...(o.hash !== undefined ? { hash: o.hash } : {}) },
   });
@@ -389,6 +391,47 @@ describe("PR-679: the paths no fact measured keep their echoes", () => {
     expect(bodies.length).toBeGreaterThanOrEqual(1);
     for (const b of bodies) expect(echoIds(b)).toEqual([]);
     expect(r.b.entriesStats().echoKeptSidecar).toBe(0);
+  });
+
+  // PR-688 (R1351). Red: drop the embedded-helper reason from sessionEchoWhy. A session with no sidecar configured and
+  // none beside its binary still runs al-runner's embedded .NET helper, so it keeps its echoes even with the record.
+  test("7: PR-688: no sidecar configured and none beside the binary: the embedded helper keeps the echoes, counted", async () => {
+    const r = await rig({ hash: GOOD, embeddedHelper: true });
+    await baseline(r);
+    await prefetch(r, ["M0001", "M0002"]);
+    const bodies = mutantBodies(r);
+    expect(bodies.length).toBeGreaterThanOrEqual(1);
+    for (const b of bodies) expect(echoIds(b).length).toBeGreaterThanOrEqual(1);
+    expect(r.b.entriesStats().echoesSent).toBeGreaterThanOrEqual(1);
+    // Red: drop the `noEmbeddedHelper !== true` term from the echoKeptSidecar count.
+    expect(r.b.entriesStats().echoKeptSidecar).toBeGreaterThanOrEqual(1);
+  });
+
+  // review M3. Red: drop the record conjunct from the echoKeptSidecar count. With no record nothing could drop, so the
+  // embedded helper is not the reason and is not counted.
+  test("7: PR-688: the embedded helper with no record keeps the echoes and counts nothing under echoKeptSidecar", async () => {
+    const r = await rig({ hash: GOOD, embeddedHelper: true, record: false });
+    await baseline(r);
+    await prefetch(r, ["M0001", "M0002"]);
+    for (const b of mutantBodies(r)) expect(echoIds(b).length).toBeGreaterThanOrEqual(1);
+    expect(r.b.entriesStats().echoKeptSidecar).toBe(0);
+  });
+
+  // Red: drop the embedded-helper reason (the status line then reads "on").
+  test("7: PR-688: the status line names the embedded helper", async () => {
+    const r = await rig({ hash: GOOD, embeddedHelper: true });
+    const line = (r.b as unknown as { echoDropLine(): string }).echoDropLine();
+    expect(line).toBe(
+      "echo drop off (al-runner builds and starts its own embedded .NET helper whenever .NET 8 is reachable, with no --dotnet-sidecar and no folder beside the binary, and no fact measured the selector cache with it (PR-688, R1351)) (PR-679)",
+    );
+  });
+
+  // The seam is the only way back to the drop path: "off" and a missing record still win over it.
+  test("7: PR-688: echoDrop off still keeps the echoes with the embedded helper ruled out", async () => {
+    const r = await rig({ hash: GOOD, echoDrop: "off" });
+    await baseline(r);
+    await prefetch(r, ["M0001", "M0002"]);
+    for (const b of mutantBodies(r)) expect(echoIds(b).length).toBeGreaterThanOrEqual(1);
   });
 });
 
