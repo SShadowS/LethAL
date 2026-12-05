@@ -111,6 +111,8 @@ const FULL_APP_SHA256: Readonly<Record<string, string>> = {
   "assumptions-9625": "391381583aad394706cc4bd7f57aa564febcf8ef3ac6bdea136a03c25a207b34",
   // PR-687: added with the family (67 cells, after its Opus review; the app bc1 and edge-2dc353892 ran)
   flowfields: "bee895b03273a4ac0687da86f97c47c30221e5d38f74d72da5f303b0c56392d5",
+  // PR-690: added with the family (79 cells, after its Opus review), before any reading
+  "field-validation": "2d80b493076b82e36c309be0fab87c967c4056ddebbe8daf385cfb5e12fae8cb",
 };
 
 describe("PR-363: emitApp's subset option", () => {

@@ -23047,6 +23047,430 @@ ${ffCu("FF Helper")}
   bcMeasured: { ...BC1_LINUX, task: "PR-687" },
 };
 
+/**
+ * PR-690: field validation as DO writes it, PR-687's second pick by DO weight (Record.Validate: 69 c8 tests, 160 calls;
+ * TestField: 73 and 115; DO's source: 288 Validate calls, 377 OnValidate triggers, 204 TableRelations). Validate against
+ * a plain, a conditional (`where`), an `if`/`else` and an unchecked (`ValidateTableRelation = false`) TableRelation, with
+ * the related row present, missing, blank, lowercase, deleted, or only in a temporary record; NotBlank and
+ * MinValue/MaxValue on Validate against direct assignment and Insert/Modify; TestField on each value type; OnValidate
+ * triggers (a chain, CurrFieldNo, the same value again, Validate with no value, an error inside the trigger); the same
+ * through a FieldRef and on a temporary record. No xRec (#9498), no Evaluate, no formatted text but the one `locale`
+ * cell. Every name is invented (`FV`). Each cell is a plain call whose error, if any, is its answer (no expected
+ * outcome is written into a cell), except the one cell that reads a field after a failing Validate. Every seeded cell
+ * starts with `S.Seed()` (it empties the three tables); every answer leaves through Error(), which rolls the writes back.
+ * The last cell seeds nothing and counts the three tables.
+ */
+const FV_VARS = [
+  'Row: Record "FV Row";',
+  'TempRow: Record "FV Row" temporary;',
+  'Ref: Record "FV Ref";',
+  'TempRef: Record "FV Ref" temporary;',
+  'Keyed: Record "FV Keyed";',
+  'S: Codeunit "FV Helper";',
+  "RR: RecordRef;",
+  "FR: FieldRef;",
+];
+const fv = (
+  type: string,
+  method: string,
+  setup: string[],
+  answer: string,
+  depends?: Cell["depends"],
+): Cell => dfc(type, method, "", FV_VARS, ["S.Seed();", ...setup], answer, depends);
+const FV_REF = `Row."Ref Code" + '|' + Row."Ref Name"`;
+const fvRel = (method: string, field: string, value: string, pre: string[] = []): Cell =>
+  fv("Relation", method, [...pre, `Row.Validate("${field}", ${al(value)});`], `Row."${field}"`);
+const fvFr = (type: string, method: string, field: number, call: string): Cell =>
+  fv(
+    type,
+    method,
+    ['RR.Open(Database::"FV Row");', `FR := RR.Field(${field});`, call],
+    "Format(FR.Value, 0, 9)",
+  );
+const FV_OK = "'ok'";
+const FV_CELLS: Cell[] = [
+  // --- TableRelation: plain, where, if/else, unchecked; present, missing, blank, lowercase, deleted, temporary ---
+  fv("Relation", "present", ["Row.Validate(\"Ref Code\", 'R1');"], FV_REF),
+  fv("Relation", "missing", ["Row.Validate(\"Ref Code\", 'ZZ');"], FV_REF),
+  fv("Relation", "blank", ["Row.Validate(\"Ref Code\", '');"], FV_REF),
+  // the review (5): a Code field upper-cases on assignment, so this measures that, not the lookup
+  fv("Relation", "lowercase", ["Row.Validate(\"Ref Code\", 'r1');"], FV_REF),
+  fv("Relation", "direct missing", ["Row.\"Ref Code\" := 'ZZ';"], FV_REF),
+  fv("Relation", "overlong", ["Row.Validate(\"Ref Code\", 'ABCDEFGHIJKLMNOPQRSTUVWXYZ');"], FV_REF),
+  fvRel("where match", "Ref Open", "R1"),
+  fvRel("where other kind", "Ref Open", "R2"),
+  fvRel("where missing", "Ref Open", "ZZ"),
+  fvRel("unchecked missing", "Ref NoCheck", "ZZ"),
+  fvRel("if Ref, in Ref", "Cond Code", "R1", ["Row.Mode := Row.Mode::Ref;"]),
+  fvRel("if Ref, in Other", "Cond Code", "O1", ["Row.Mode := Row.Mode::Ref;"]),
+  fvRel("else Other, in Other", "Cond Code", "O1", ["Row.Mode := Row.Mode::Other;"]),
+  fvRel("else Other, in Ref", "Cond Code", "R1", ["Row.Mode := Row.Mode::Other;"]),
+  fv(
+    "Relation",
+    "after related Delete",
+    ["Ref.Get('R1');", "Ref.Delete();", "Row.Validate(\"Ref Code\", 'R1');"],
+    FV_REF,
+  ),
+  fv(
+    "Relation",
+    "related only temporary",
+    ["TempRef.Code := 'T9';", "TempRef.Insert();", "Row.Validate(\"Ref Code\", 'T9');"],
+    FV_REF,
+  ),
+  fv(
+    "Relation",
+    "Insert(true) direct missing",
+    ["Row.Id := 1;", "Row.\"Ref Code\" := 'ZZ';", "Row.Insert(true);"],
+    `Row."Ref Code" + '|' + Row.Trace`,
+  ),
+  fv(
+    "Relation",
+    "temp row missing",
+    ["TempRow.Validate(\"Ref Code\", 'ZZ');"],
+    `TempRow."Ref Code" + '|' + TempRow."Ref Name"`,
+  ),
+  fv(
+    "Relation",
+    "temp row present",
+    ["TempRow.Validate(\"Ref Code\", 'R2');"],
+    `TempRow."Ref Code" + '|' + TempRow."Ref Name"`,
+  ),
+  // the review (2): also read Ref Name, which only the field's OnValidate fills
+  ...(
+    [
+      ["FieldRef present", "R1"],
+      ["FieldRef missing", "ZZ"],
+    ] as const
+  ).map(([method, v]) =>
+    fv(
+      "Relation",
+      method,
+      ['RR.Open(Database::"FV Row");', "FR := RR.Field(2);", `FR.Validate(${al(v)});`],
+      "Format(FR.Value, 0, 9) + '|' + Format(RR.Field(17).Value, 0, 9)",
+    ),
+  ),
+  // the review (9-11): a relation filtered by a field of the same record, a FILTER() relation, a non-key relation
+  fvRel("same-record filter, no match", "Ref Same Kind", "R1", ["Row.Kind := Row.Kind::Closed;"]),
+  fvRel("same-record filter, match", "Ref Same Kind", "R2", ["Row.Kind := Row.Kind::Closed;"]),
+  fvRel("FILTER rel no match", "Ref Not Closed", "R2"),
+  fvRel("FILTER rel match", "Ref Not Closed", "R1"),
+  fvRel("non-key relation, match", "Ref By Name", "Ref one"),
+  fvRel("non-key relation, no match", "Ref By Name", "Nope"),
+  { ...fvRel("non-key relation, other case", "Ref By Name", "REF ONE"), depends: "locale" },
+  // --- NotBlank ---
+  fv("NotBlank", "Validate blank", ["Row.Validate(Name, '');"], "'[' + Row.Name + ']'"),
+  fv("NotBlank", "Validate spaces", ["Row.Validate(Name, '  ');"], "'[' + Row.Name + ']'"),
+  fv("NotBlank", "Validate value", ["Row.Validate(Name, 'x');"], "'[' + Row.Name + ']'"),
+  fv("NotBlank", "Insert blank", ["Row.Id := 1;", "Row.Insert();"], n9("Row.Count()")),
+  // the review (1): a NotBlank primary-key field, the path BC is known to enforce
+  fv("NotBlank", "key Insert blank", ["Keyed.Code := '';", "Keyed.Insert();"], n9("Keyed.Count()")),
+  fv(
+    "NotBlank",
+    "key Insert value",
+    ["Keyed.Code := 'K1';", "Keyed.Insert();"],
+    n9("Keyed.Count()"),
+  ),
+  fv(
+    "NotBlank",
+    "Modify to blank",
+    ["Row.Id := 1;", "Row.Name := 'x';", "Row.Insert();", "Row.Name := '';", "Row.Modify();"],
+    "'[' + Row.Name + ']'",
+  ),
+  fvFr("NotBlank", "FieldRef Validate blank", 7, "FR.Validate('');"),
+  // --- MinValue and MaxValue ---
+  fv("MinMax", "Validate -1", ["Row.Validate(Qty, -1);"], n9("Row.Qty")),
+  fv("MinMax", "Validate 0", ["Row.Validate(Qty, 0);"], n9("Row.Qty")),
+  fv("MinMax", "Validate 10", ["Row.Validate(Qty, 10);"], n9("Row.Qty")),
+  fv("MinMax", "Validate 11", ["Row.Validate(Qty, 11);"], n9("Row.Qty")),
+  fv("MinMax", "direct 11", ["Row.Qty := 11;"], n9("Row.Qty")),
+  fv("MinMax", "Insert 11", ["Row.Id := 1;", "Row.Qty := 11;", "Row.Insert();"], n9("Row.Count()")),
+  // the error text names the value in the session's number format
+  fv("MinMax", "Decimal -0.5", ["Row.Validate(Amount, -0.5);"], n9("Row.Amount"), "locale"),
+  fv("MinMax", "Decimal 0", ["Row.Validate(Amount, 0);"], n9("Row.Amount")),
+  fvFr("MinMax", "FieldRef Validate 11", 8, "FR.Validate(11);"),
+  // --- TestField on each value type ---
+  fv("TestField", "Text blank", ["Row.TestField(Name);"], FV_OK),
+  fv("TestField", "Text set", ["Row.Name := 'x';", "Row.TestField(Name);"], FV_OK),
+  fv("TestField", "Text other case", ["Row.Name := 'x';", "Row.TestField(Name, 'X');"], FV_OK),
+  fv("TestField", "Integer 0", ["Row.TestField(Qty);"], FV_OK),
+  fv("TestField", "Integer 3 vs 5", ["Row.Qty := 3;", "Row.TestField(Qty, 5);"], FV_OK),
+  fv("TestField", "Integer 5 vs 5", ["Row.Qty := 5;", "Row.TestField(Qty, 5);"], FV_OK),
+  fv("TestField", "Decimal 0", ["Row.TestField(Amount);"], FV_OK),
+  fv("TestField", "Boolean false", ["Row.TestField(Flag);"], FV_OK),
+  // the review (3): the error text writes the values as Yes/No, words of the session's language
+  fv("TestField", "Boolean false vs true", ["Row.TestField(Flag, true);"], FV_OK, "locale"),
+  fv("TestField", "Boolean true", ["Row.Flag := true;", "Row.TestField(Flag);"], FV_OK),
+  fv(
+    "TestField",
+    "enum first value",
+    ["Row.Kind := Row.Kind::Open;", "Row.TestField(Kind);"],
+    FV_OK,
+  ),
+  fv(
+    "TestField",
+    "enum second value",
+    ["Row.Kind := Row.Kind::Closed;", "Row.TestField(Kind);"],
+    FV_OK,
+  ),
+  fv(
+    "TestField",
+    "enum Open vs Closed",
+    ["Row.Kind := Row.Kind::Open;", "Row.TestField(Kind, Row.Kind::Closed);"],
+    FV_OK,
+  ),
+  // the review (6): the equal path
+  fv(
+    "TestField",
+    "enum Closed vs Closed",
+    ["Row.Kind := Row.Kind::Closed;", "Row.TestField(Kind, Row.Kind::Closed);"],
+    FV_OK,
+  ),
+  fv("TestField", "Option first", ["Row.OptF := Row.OptF::A;", "Row.TestField(OptF);"], FV_OK),
+  fv("TestField", "Option second", ["Row.OptF := Row.OptF::B;", "Row.TestField(OptF);"], FV_OK),
+  fv("TestField", "Date 0D", ["Row.TestField(Day);"], FV_OK),
+  fv("TestField", "Code blank", ['Row.TestField("Ref Code");'], FV_OK),
+  fvFr("TestField", "FieldRef blank", 7, "FR.TestField();"),
+  fvFr("TestField", "FieldRef value", 7, "FR.Value := 'x'; FR.TestField();"),
+  fvFr("TestField", "FieldRef other value", 7, "FR.Value := 'x'; FR.TestField('y');"),
+  // --- OnValidate triggers: a chain, CurrFieldNo, the same value, no value, an error inside ---
+  fv("Trigger", "Validate A", ["Row.Validate(A, 3);"], `Row.Trace + '|' + ${n9("Row.B")}`),
+  fv("Trigger", "direct A", ["Row.A := 3;"], `Row.Trace + '|' + ${n9("Row.B")}`),
+  fv(
+    "Trigger",
+    "Validate A same value",
+    ["Row.A := 3;", "Row.Validate(A, 3);"],
+    `Row.Trace + '|' + ${n9("Row.B")}`,
+  ),
+  fv(
+    "Trigger",
+    "Validate A no value",
+    ["Row.A := 4;", "Row.Validate(A);"],
+    `Row.Trace + '|' + ${n9("Row.B")}`,
+  ),
+  fv(
+    "Trigger",
+    "FieldRef A",
+    ['RR.Open(Database::"FV Row");', "FR := RR.Field(15);", "FR.Validate(3);", "RR.SetTable(Row);"],
+    `Row.Trace + '|' + ${n9("Row.B")}`,
+  ),
+  fv(
+    "Trigger",
+    "error inside keeps value",
+    ["Row.Guarded := 1;", "asserterror Row.Validate(Guarded, 9);"],
+    `${n9("Row.Guarded")} + '|' + GetLastErrorText()`,
+  ),
+  fv("Trigger", "no error inside", ["Row.Validate(Guarded, 3);"], n9("Row.Guarded")),
+  fv("Trigger", "Insert(true)", ["Row.Id := 1;", "Row.Insert(true);"], "'[' + Row.Trace + ']'"),
+  fv("Trigger", "Insert(false)", ["Row.Id := 1;", "Row.Insert(false);"], "'[' + Row.Trace + ']'"),
+  // the review (12): Validate then Modify(true), DO's everyday pattern
+  fv(
+    "Trigger",
+    "Modify(true)",
+    ["Row.Id := 1;", "Row.Insert();", "Row.Validate(Guarded, 2);", "Row.Modify(true);"],
+    "'[' + Row.Trace + ']'",
+  ),
+  fv(
+    "Trigger",
+    "Modify(false)",
+    ["Row.Id := 1;", "Row.Insert();", "Row.Validate(Guarded, 2);", "Row.Modify(false);"],
+    "'[' + Row.Trace + ']'",
+  ),
+  fv(
+    "Trigger",
+    "temp row A",
+    ["TempRow.Validate(A, 2);"],
+    `TempRow.Trace + '|' + ${n9("TempRow.B")}`,
+  ),
+  // --- last: no seed; what the cells before left behind ---
+  dfc(
+    "Leftover",
+    "tables empty",
+    "",
+    FV_VARS,
+    [],
+    `${n9("Row.Count()")} + '|' + ${n9("Ref.Count()")} + '|' + S.OtherCount() + '|' + ${n9("Keyed.Count()")}`,
+  ),
+];
+const FV_CU = ["FV Helper"] as const;
+const fvCu = (name: (typeof FV_CU)[number]): string =>
+  `codeunit ${51000 + 1 + FV_CELLS.length + FV_CU.indexOf(name)} "${name}"`;
+export const FIELD_VALIDATION: Family = {
+  name: "field-validation",
+  issue: "",
+  known: [],
+  testPermissions: "Disabled",
+  extraIds: FV_CU.length,
+  support: `enum 51000 "FV Kind"
+{
+    Extensible = false;
+    value(0; Open) { }
+    value(1; Closed) { }
+    value(2; Held) { }
+}
+
+table 51000 "FV Ref"
+{
+    fields
+    {
+        field(1; Code; Code[20]) { }
+        field(2; Kind; Enum "FV Kind") { }
+        field(3; Name; Text[50]) { }
+    }
+    keys
+    {
+        key(PK; Code) { Clustered = true; }
+    }
+}
+
+table 51002 "FV Other"
+{
+    fields
+    {
+        field(1; Code; Code[20]) { }
+    }
+    keys
+    {
+        key(PK; Code) { Clustered = true; }
+    }
+}
+
+table 51003 "FV Keyed"
+{
+    fields
+    {
+        field(1; Code; Code[20]) { NotBlank = true; }
+    }
+    keys
+    {
+        key(PK; Code) { Clustered = true; }
+    }
+}
+
+table 51001 "FV Row"
+{
+    fields
+    {
+        field(1; Id; Integer) { }
+        field(2; "Ref Code"; Code[20])
+        {
+            TableRelation = "FV Ref";
+            trigger OnValidate()
+            var
+                R: Record "FV Ref";
+            begin
+                if R.Get("Ref Code") then
+                    "Ref Name" := R.Name
+                else
+                    "Ref Name" := '';
+            end;
+        }
+        field(3; "Ref Open"; Code[20]) { TableRelation = "FV Ref" where(Kind = const(Open)); }
+        field(4; "Ref NoCheck"; Code[20])
+        {
+            TableRelation = "FV Ref";
+            ValidateTableRelation = false;
+        }
+        field(5; Mode; Option) { OptionMembers = Ref,Other; }
+        field(6; "Cond Code"; Code[20])
+        {
+            TableRelation = if (Mode = const(Ref)) "FV Ref" else if (Mode = const(Other)) "FV Other";
+        }
+        field(7; Name; Text[30]) { NotBlank = true; }
+        field(8; Qty; Integer)
+        {
+            MinValue = 0;
+            MaxValue = 10;
+        }
+        field(9; Amount; Decimal) { MinValue = 0; }
+        field(10; Flag; Boolean) { }
+        field(11; Kind; Enum "FV Kind") { }
+        field(12; OptF; Option) { OptionMembers = A,B,C; }
+        field(13; Day; Date) { }
+        field(14; Trace; Text[250]) { }
+        field(15; A; Integer)
+        {
+            trigger OnValidate()
+            begin
+                Trace += 'A' + Format(CurrFieldNo) + ';';
+                Validate(B, A * 2);
+            end;
+        }
+        field(16; B; Integer)
+        {
+            trigger OnValidate()
+            begin
+                Trace += 'B' + Format(CurrFieldNo) + ';';
+            end;
+        }
+        field(17; "Ref Name"; Text[50]) { }
+        field(18; Guarded; Integer)
+        {
+            trigger OnValidate()
+            begin
+                if Guarded > 5 then
+                    Error('FV guarded');
+            end;
+        }
+        field(19; "Ref Same Kind"; Code[20]) { TableRelation = "FV Ref" where(Kind = field(Kind)); }
+        field(20; "Ref Not Closed"; Code[20]) { TableRelation = "FV Ref" where(Kind = filter(<> Closed)); }
+        field(21; "Ref By Name"; Text[50]) { TableRelation = "FV Ref".Name; }
+    }
+    keys
+    {
+        key(PK; Id) { Clustered = true; }
+    }
+
+    trigger OnInsert()
+    begin
+        Trace += 'INS;';
+    end;
+
+    trigger OnModify()
+    begin
+        Trace += 'MOD;';
+    end;
+}
+
+${fvCu("FV Helper")}
+{
+    // Ref R1 (Open, "Ref one") and R2 (Closed, "Ref two"); Other O1; no Row.
+    procedure Seed()
+    var
+        Row: Record "FV Row";
+        Ref: Record "FV Ref";
+        Other: Record "FV Other";
+        Keyed: Record "FV Keyed";
+    begin
+        Row.DeleteAll();
+        Ref.DeleteAll();
+        Other.DeleteAll();
+        Keyed.DeleteAll();
+        Ref.Code := 'R1';
+        Ref.Kind := Ref.Kind::Open;
+        Ref.Name := 'Ref one';
+        Ref.Insert();
+        Ref.Code := 'R2';
+        Ref.Kind := Ref.Kind::Closed;
+        Ref.Name := 'Ref two';
+        Ref.Insert();
+        Other.Code := 'O1';
+        Other.Insert();
+    end;
+
+    procedure OtherCount(): Text
+    var
+        Other: Record "FV Other";
+    begin
+        exit(Format(Other.Count(), 0, 9));
+    end;
+}
+`,
+  handles: {},
+  cells: FV_CELLS,
+  // PR-690: the planned server (pre-committed; not measured yet). One cell is `locale` (a number in an error text)
+  bcMeasured: { ...BC1_LINUX, task: "PR-690" },
+};
+
 export const FAMILIES: Readonly<Record<string, Family>> = {
   [UNTOUCHED_HANDLE.name]: UNTOUCHED_HANDLE,
   [DOTNET_NO_OBJECT.name]: DOTNET_NO_OBJECT,
@@ -23158,6 +23582,9 @@ export const FAMILIES: Readonly<Record<string, Family>> = {
   // PR-687: appended (BC-check number 57): FlowFields as DO writes them (lookup, CONST/FILTER/FIELD links, FlowFilters,
   // temporary records), the next pick by DO weight
   [FLOWFIELDS.name]: FLOWFIELDS,
+  // PR-690: appended (BC-check number 58): field validation (TableRelation, NotBlank, MinValue/MaxValue, TestField,
+  // OnValidate triggers), PR-687's second pick by DO weight
+  [FIELD_VALIDATION.name]: FIELD_VALIDATION,
 };
 
 /** The first codeunit id; cell i is `BASE + 1 + i`. */

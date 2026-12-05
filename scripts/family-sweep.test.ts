@@ -152,6 +152,8 @@ describe("PR-617: SWEEP_JOINS", () => {
       "y2-collation",
       "edge-refusals",
       "c6-refusals",
+      // PR-690: until its bc1 join is stored
+      "field-validation",
     ]);
   });
 });
