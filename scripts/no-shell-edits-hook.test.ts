@@ -9,6 +9,14 @@ const HOOK = join(import.meta.dir, "..", ".claude", "hooks", "no-shell-edits.ts"
 // PR-684: a fake checkout (a directory holding `.git`) in the test's temp dir, never under /tmp/claude-* (scratch).
 const REPO = mkdtempSync(join(tmpdir(), "nse-repo-"));
 writeFileSync(join(REPO, ".git"), "gitdir: elsewhere\n");
+// The hook gets the cwd as the host gives it (`D:\a\_temp\...` on Windows CI); commands carry, and the log holds, the Git
+// Bash form (`/d/a/_temp/...`). On Linux both are the same.
+const posix = (p: string) =>
+  p.replace(
+    /^([A-Za-z]):[\\/]([\s\S]*)$/,
+    (_a, d: string, rest: string) => `/${d.toLowerCase()}/${rest.replace(/\\/g, "/")}`,
+  );
+const RP = posix(REPO);
 const NOREPO = mkdtempSync(join(tmpdir(), "nse-norepo-"));
 mkdirSync(join(NOREPO, "scripts"));
 // A checkout INSIDE scratch (a lane's scratch master worktree is one): scratch wins, so a redirect there is not blocked.
@@ -74,11 +82,11 @@ describe("sed -i on a later line (R1348, PR-684)", () => {
   });
   test("after a heredoc's terminator (the pr-606 and pr-679 shape)", () => {
     const r = run(
-      `cat > /tmp/claude-1000/s/t.txt <<EOF\nhi\nEOF\nsed -i.bak 's/a/b/' ${REPO}/scripts/a.test.ts`,
+      `cat > /tmp/claude-1000/s/t.txt <<EOF\nhi\nEOF\nsed -i.bak 's/a/b/' ${RP}/scripts/a.test.ts`,
     );
     expect(r.status).toBe(2);
     expect(r.rows.map((x) => [x[2], x[3], x[4], x[5]])).toEqual([
-      ["sed -i", "scripts", "line 4", `${REPO}/scripts/a.test.ts`],
+      ["sed -i", "scripts", "line 4", `${RP}/scripts/a.test.ts`],
     ]);
   });
   test("behind do", () => {
@@ -109,24 +117,19 @@ describe("sed -i on a later line (R1348, PR-684)", () => {
 // PR-684, owner q-20261205T173745-af1e0657: block shell writes into the tracked trees.
 describe("writes into a tracked tree are blocked, each kind (PR-684)", () => {
   test.each([
-    ["echo x > scripts/a.ts", "redirect", "scripts", `${REPO}/scripts/a.ts`],
-    [`echo x >> ${REPO}/docs/x.md`, "redirect", "docs", `${REPO}/docs/x.md`],
-    ["cat > packages/p/a.ts <<EOF\nbody\nEOF", "heredoc", "packages", `${REPO}/packages/p/a.ts`],
+    ["echo x > scripts/a.ts", "redirect", "scripts", `${RP}/scripts/a.ts`],
+    [`echo x >> ${RP}/docs/x.md`, "redirect", "docs", `${RP}/docs/x.md`],
+    ["cat > packages/p/a.ts <<EOF\nbody\nEOF", "heredoc", "packages", `${RP}/packages/p/a.ts`],
     [
       "cat <<'EOF' > .claude/hooks/x.ts\nbody\nEOF",
       "heredoc",
       ".claude",
-      `${REPO}/.claude/hooks/x.ts`,
+      `${RP}/.claude/hooks/x.ts`,
     ],
-    ["printf a | tee -a fixtures/f/x.al", "tee", "fixtures", `${REPO}/fixtures/f/x.al`],
-    [
-      "perl -pi -e 's/a/b/' extensions/e/x.al",
-      "perl -i",
-      "extensions",
-      `${REPO}/extensions/e/x.al`,
-    ],
-    ["perl -i.bak -pe 's/a/b/' docs/y.md", "perl -i", "docs", `${REPO}/docs/y.md`],
-    ["sed -i 's/a/b/' scripts/a.ts", "sed -i", "scripts", `${REPO}/scripts/a.ts`],
+    ["printf a | tee -a fixtures/f/x.al", "tee", "fixtures", `${RP}/fixtures/f/x.al`],
+    ["perl -pi -e 's/a/b/' extensions/e/x.al", "perl -i", "extensions", `${RP}/extensions/e/x.al`],
+    ["perl -i.bak -pe 's/a/b/' docs/y.md", "perl -i", "docs", `${RP}/docs/y.md`],
+    ["sed -i 's/a/b/' scripts/a.ts", "sed -i", "scripts", `${RP}/scripts/a.ts`],
   ])("blocks %s", (cmd, kind, tree, path) => {
     const r = run(cmd, REPO);
     expect(r.status).toBe(2);
@@ -136,17 +139,17 @@ describe("writes into a tracked tree are blocked, each kind (PR-684)", () => {
   });
 
   test("a redirect on a later line, after a cd", () => {
-    const r = run(`true\ncd ${REPO}\necho x > docs/z.md`);
+    const r = run(`true\ncd ${RP}\necho x > docs/z.md`);
     expect(r.status).toBe(2);
     expect(r.rows.map((x) => [x[2], x[4], x[5]])).toEqual([
-      ["redirect", "line 3", `${REPO}/docs/z.md`],
+      ["redirect", "line 3", `${RP}/docs/z.md`],
     ]);
   });
 
   test("every blocked write is logged, one line each, never the command text", () => {
     const r = run("TOKEN=hunter2 && echo $TOKEN > docs/a.md; echo y | tee scripts/b.ts", REPO);
     expect(r.status).toBe(2);
-    expect(r.rows.map((x) => x[5])).toEqual([`${REPO}/docs/a.md`, `${REPO}/scripts/b.ts`]);
+    expect(r.rows.map((x) => x[5])).toEqual([`${RP}/docs/a.md`, `${RP}/scripts/b.ts`]);
     expect(r.log).not.toContain("hunter2");
     expect(r.log).not.toContain("echo");
     for (const row of r.rows) expect(row).toHaveLength(6);
@@ -187,8 +190,8 @@ describe("writes into a tracked tree are blocked, each kind (PR-684)", () => {
     ["grep -rn tee .claude/hooks/", REPO],
     ["git log -S tee -- docs/roadmap/R1.md", REPO],
     ["echo tee scripts/foo", REPO],
-    ["echo $((a>b))", `${REPO}/scripts`],
-    ["[[ a > b ]] && echo yes", `${REPO}/packages/runner`],
+    ["echo $((a>b))", `${RP}/scripts`],
+    ["[[ a > b ]] && echo yes", `${RP}/packages/runner`],
     ["echo a \\> docs/x.md", REPO],
     [`git commit -F - <<'EOF'\nsay "hi > docs/x.md\nnot sed -i s/a/b/ docs/y.md\nEOF`, REPO],
     [`git commit -m "$(cat <<'EOF'\nsay "hi > docs/x.md\nEOF\n)"`, REPO],
@@ -201,18 +204,18 @@ describe("writes into a tracked tree are blocked, each kind (PR-684)", () => {
 
   // PR-684 review: writes the first version missed.
   test.each([
-    ["echo x >| docs/a.md", "redirect", `${REPO}/docs/a.md`],
-    ["IFS=, read a b <<< x,y\necho x > docs/y.md", "redirect", `${REPO}/docs/y.md`],
+    ["echo x >| docs/a.md", "redirect", `${RP}/docs/a.md`],
+    ["IFS=, read a b <<< x,y\necho x > docs/y.md", "redirect", `${RP}/docs/y.md`],
     [
       "cat > /tmp/claude-1000/s/t <<END-OF\nhi\nEND-OF\necho x > docs/z.md",
       "redirect",
-      `${REPO}/docs/z.md`,
+      `${RP}/docs/z.md`,
     ],
-    ["ls | sudo tee scripts/t.txt", "tee", `${REPO}/scripts/t.txt`],
+    ["ls | sudo tee scripts/t.txt", "tee", `${RP}/scripts/t.txt`],
     [
       "find docs -name a.md | xargs -n1 perl -pi -e 's/a/b/' docs/a.md",
       "perl -i",
-      `${REPO}/docs/a.md`,
+      `${RP}/docs/a.md`,
     ],
   ])("blocks %s", (cmd, kind, path) => {
     const r = run(cmd, REPO);
@@ -225,17 +228,17 @@ describe("writes into a tracked tree are blocked, each kind (PR-684)", () => {
 // as commands of their own, in the directory the outer command was in.
 describe("bash -c, sh -c and eval bodies (PR-684)", () => {
   test.each([
-    ["bash -c 'sed -i s/a/b/ notes.txt'", "sed -i", `${REPO}/notes.txt`],
-    [`sh -c "echo x > packages/x.ts"`, "redirect", `${REPO}/packages/x.ts`],
-    [`eval "echo x > docs/e.md"`, "redirect", `${REPO}/docs/e.md`],
+    ["bash -c 'sed -i s/a/b/ notes.txt'", "sed -i", `${RP}/notes.txt`],
+    [`sh -c "echo x > packages/x.ts"`, "redirect", `${RP}/packages/x.ts`],
+    [`eval "echo x > docs/e.md"`, "redirect", `${RP}/docs/e.md`],
     [
-      `cd ${REPO}/docs && sudo bash -lc 'printf y | tee ../scripts/t.ts'`,
+      `cd ${RP}/docs && sudo bash -lc 'printf y | tee ../scripts/t.ts'`,
       "tee",
-      `${REPO}/scripts/t.ts`,
+      `${RP}/scripts/t.ts`,
     ],
     // An escaped `\"` inside the body: without unescaping, the body would end at `echo \` and the write be missed.
-    [`bash -c "echo \\"a > b\\" > docs/q.md"`, "redirect", `${REPO}/docs/q.md`],
-    [`true\nbash -c 'true\nperl -pi -e s/a/b/ docs/p.md'`, "perl -i", `${REPO}/docs/p.md`],
+    [`bash -c "echo \\"a > b\\" > docs/q.md"`, "redirect", `${RP}/docs/q.md`],
+    [`true\nbash -c 'true\nperl -pi -e s/a/b/ docs/p.md'`, "perl -i", `${RP}/docs/p.md`],
   ])("blocks %s", (cmd, kind, path) => {
     const r = run(cmd, REPO);
     expect(r.status).toBe(2);

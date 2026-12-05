@@ -105,11 +105,22 @@ describe("shell-write-advisory hook (owner q-20261117T160215-30a6c3a9, PR-122)",
         runHook("cd /work/no-such-wt-pr684 && printf x > packages/runner/src/test-order.ts").paths,
       ).toEqual(["/work/no-such-wt-pr684/packages/runner/src/test-order.ts"]);
     });
+    test("a Windows cwd is read in its Git Bash form (PR-684)", () => {
+      expect(runHook("echo x > out.txt; echo y > C:\\\\w\\\\b.txt", "D:\\w\\x").paths).toEqual([
+        "/d/w/x/out.txt",
+        "/c/w/b.txt",
+      ]);
+    });
     test("a write into a tracked tree is left to no-shell-edits.ts: not warned about here (PR-684)", () => {
       const repo = mkdtempSync(join(tmpdir(), "swa-repo-"));
       writeFileSync(join(repo, ".git"), "gitdir: elsewhere\n");
       const r = runHook("printf x > scripts/a.ts; printf y > out.txt", repo);
-      expect(r.paths).toEqual([`${repo}/out.txt`]);
+      // On Windows the hook gets `D:\...` and logs the Git Bash form `/d/...`.
+      const rp = repo.replace(
+        /^([A-Za-z]):[\\/]([\s\S]*)$/,
+        (_a, d: string, rest: string) => `/${d.toLowerCase()}/${rest.replace(/\\/g, "/")}`,
+      );
+      expect(r.paths).toEqual([`${rp}/out.txt`]);
     });
     test("a cd inside a subshell ends at its )", () => {
       expect(runHook("(cd /coord/handoff/PR-1 && a > in.txt); b > out.txt").paths).toEqual([

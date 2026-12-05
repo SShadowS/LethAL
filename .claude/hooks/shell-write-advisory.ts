@@ -34,10 +34,25 @@ const HARMLESS = [/^\/dev\/(null|stdout|stderr|tty)$/, /^\/dev\/fd\//];
 /** PR-684: the tracked trees the owner named (q-20261205T173745-af1e0657). */
 export const TRACKED_TREES = ["packages", "scripts", "docs", "fixtures", "extensions", ".claude"];
 
+/**
+ * PR-684: a Windows path (`C:\x` or `C:/x`) in the form Git Bash uses (`/c/x`); any other path unchanged. Claude Code on a
+ * Windows host hands the hook a Windows cwd, while commands carry Git Bash paths.
+ */
+export function posixPath(p: string): string {
+  const m = /^([A-Za-z]):[\\/]([\s\S]*)$/.exec(p);
+  return m === null ? p : `/${(m[1] ?? "").toLowerCase()}/${(m[2] ?? "").replace(/\\/g, "/")}`;
+}
+
+/** PR-684: existsSync for a Git Bash path; on Windows `/c/x` is `c:/x`. */
+function hostExists(p: string): boolean {
+  const win = process.platform === "win32" && /^\/[A-Za-z](\/|$)/.test(p);
+  return existsSync(win ? `${p[1]}:${p.slice(2) || "/"}` : p);
+}
+
 /** PR-684: the tracked tree `path` lies in (one of TRACKED_TREES directly below a directory holding `.git`), else undefined. */
 export function trackedTree(
   path: string,
-  exists: (p: string) => boolean = existsSync,
+  exists: (p: string) => boolean = hostExists,
 ): string | undefined {
   const parts = path.split("/");
   for (let k = 1; k < parts.length - 1; k++) {
@@ -371,7 +386,8 @@ function cwdAtTargets(
       else if (ev.kind === "close") cur = stack.length > 0 ? stack.pop() : cur;
       else {
         const dir = ev.dir ?? "";
-        if (dir === "" || dir === "~") cur = env.HOME;
+        if (dir === "" || dir === "~")
+          cur = env.HOME === undefined ? undefined : posixPath(env.HOME);
         else if (dir === "-") cur = undefined;
         else if (
           cur === undefined &&
@@ -443,7 +459,8 @@ export function resolveTarget(
     );
   if (t.startsWith("~/")) t = `${env.HOME ?? "~"}/${t.slice(2)}`;
   if (/\$/.test(t)) return undefined;
-  return isAbsolute(t) ? resolve(t) : resolve(cwd, t);
+  t = posixPath(t);
+  return isAbsolute(t) ? resolve(t) : resolve(posixPath(cwd), t);
 }
 
 /** PR-684: one file a command writes, where it lands, and on which line of the command (1-based). */
@@ -462,11 +479,12 @@ export type ShellWrite = {
 /** PR-684: every file a command writes by redirect, heredoc, tee, `sed -i` or `perl -i`, placed. */
 export function shellWrites(
   command: string,
-  cwd: string,
+  cwdIn: string,
   env: NodeJS.ProcessEnv = process.env,
-  exists: (p: string) => boolean = existsSync,
+  exists: (p: string) => boolean = hostExists,
   depth = 0,
 ): ShellWrite[] {
+  const cwd = posixPath(cwdIn);
   const vars = assignments(command);
   const out: ShellWrite[] = [];
   const newlines: number[] = [];
