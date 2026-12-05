@@ -41,6 +41,7 @@ import {
   ECHO_NAME_FROM,
   ECHO_NAME_TO,
   ECHO_READER_ID,
+  EVIDENCE_CAP,
   type EchoCacheState,
   type EchoDaemonOpts,
   type EchoLayout,
@@ -51,6 +52,7 @@ import {
   type EchoRunKind,
   RENAMED_READERS_AL,
   RENAMED_SELECTOR_AL,
+  capEvidence,
   echoModeBody,
   echoModeCarryLine,
   echoModeExpectedRows,
@@ -747,6 +749,137 @@ describe("PR-680 r5b: the probe's AL", () => {
     }
     expect(ids).toContain(String(ECHO_ECHO_ID));
     expect(t).toContain("Extra: Text;");
+  });
+});
+
+describe("PR-680: evidence, the raw material behind an unmeasurable or diverged key", () => {
+  const warmRow = (message: string): EchoModeAnswer => ({
+    rows: [{ entry: "w0", name: `${ECHO_ES_CU}.Proof`, status: "fail", notRun: false, message }],
+    hashes: {},
+  });
+  const evOf = (f: ReturnType<typeof judgeEchoModeFacts>): string[] =>
+    f.map((x) => x.evidence ?? "");
+
+  // Red: build the warm refusal without the answer (the old "sidecar=none" with no way to see what came back).
+  test("(a) a failed warm step stores its failed text", async () => {
+    const r = await judged({
+      sim: { warm: () => ({ failed: "protocol: compile refused AL0185" }) },
+    });
+    expect(verdicts(r.facts)).toEqual(ALL("unmeasurable"));
+    for (const e of evOf(r.facts)) expect(e).toContain("failed: protocol: compile refused AL0185");
+  });
+
+  // Red: store only the verdict text, not the rows the warm step answered.
+  test("(b) a warm step whose rows lack MEASURED stores the rows as the server returned them", async () => {
+    const r = await judged({
+      sim: { warm: () => warmRow("Error: a compile refusal, no MEASURED line") },
+    });
+    expect(verdicts(r.facts)).toEqual(ALL("unmeasurable"));
+    for (const e of evOf(r.facts)) {
+      expect(e).toContain("rows: [");
+      expect(e).toContain("a compile refusal, no MEASURED line");
+      expect(e).toContain('"status":"fail"');
+    }
+  });
+
+  // Red: drop the cut, or the marker (a reader could not tell the text was cut).
+  test("(c) the cap cuts with a visible marker naming how much was cut", () => {
+    const out = capEvidence("x".repeat(EVIDENCE_CAP + 123));
+    expect(out).toBe(`${"x".repeat(EVIDENCE_CAP)}...(cut, 123 chars)`);
+    expect(capEvidence("short")).toBe("short");
+    expect(capEvidence("x".repeat(EVIDENCE_CAP))).toBe("x".repeat(EVIDENCE_CAP));
+  });
+
+  // Red: a refuse() path that passes no evidence (or an empty one).
+  test("(d) every refusal path sets evidence, naming the raw thing it judged", async () => {
+    const cases: [string, ProbeOpts, string][] = [
+      ["no folders", { config: { ...CONFIG, assemblyDirs: [] } }, "config assemblyDirs: []"],
+      ["fingerprint fails", { fingerprintFails: true }, "fingerprint of"],
+      ["folders changed after", { fingerprintAfter: "changed" }, "before:"],
+      ["fingerprint throws after", { fingerprintAfter: "throws" }, "second fingerprint threw"],
+      ["warm failed", { sim: { warm: () => ({ failed: "boom" }) } }, "failed: boom"],
+      [
+        "warm wrong rows",
+        { sim: { warm: () => warmRow("MEASURED sidecar=REFUSED base=/x cwd=/y") } },
+        "REFUSED",
+      ],
+      [
+        "warm built no dll",
+        { cache: { afterWarm: { ...GOOD_CACHE, embeddedDlls: [] } } },
+        "cache after the warm step",
+      ],
+      [
+        "cache after the last daemon",
+        { cache: { end: { ...GOOD_CACHE, hasRun: false } } },
+        "cache listing:",
+      ],
+      ["es fault", { sim: { es: () => ({ sidecar: "REFUSED" }) } }, "first raw:"],
+      ["request failed", { sim: { fail: (i) => i.req === 2 } }, "failed: request-failed: fake"],
+      [
+        "warm-up failed",
+        { sim: { warmup: () => ({ failed: "no answer from warm-up" }) } },
+        "no answer from warm-up",
+      ],
+      ["bad hash (dead probe)", { sim: { hash: () => "f".repeat(64) } }, "rows: ["],
+    ];
+    for (const [name, opts, want] of cases) {
+      const r = await judged(opts);
+      const bad = r.facts.filter((f) => f.verdict === "unmeasurable");
+      expect(bad.length, name).toBeGreaterThan(0);
+      for (const f of bad) {
+        expect(f.evidence, name).toBeDefined();
+        expect(f.evidence ?? "", name).toContain(want);
+      }
+    }
+    // a request out of plan: the as-built and planned summaries
+    const planned = await probe();
+    const reversed = {
+      ...planned.input,
+      runs: planned.input.runs.map((x) =>
+        x.run === "P" && !x.replay && x.mode === "T-flag"
+          ? { ...x, requests: [...x.requests].reverse() }
+          : x,
+      ),
+    };
+    const ooo = judgeEchoModeFacts(reversed).find((f) => f.verdict === "unmeasurable");
+    expect(ooo?.evidence).toContain("as built [");
+    expect(ooo?.evidence).toContain("vs planned [");
+    // a diverged key keeps the first diverging request's raw rows
+    const carry = await judged({
+      sim: {
+        carry: (i, _e, name) =>
+          i.run === "N" && name === "A_Reader1" && i.req === 1 ? "MUT-OTHER" : undefined,
+      },
+    });
+    const div = carry.facts.find((f) => f.verdict === "diverged");
+    expect(div?.evidence).toContain("MUT-OTHER");
+    expect(div?.evidence).toContain("rows: [");
+    // a matching key has none
+    expect((await judged()).facts.every((f) => f.evidence === undefined)).toBe(true);
+  });
+
+  // Red: take any string, or drop the type check.
+  test("(e) the output parser accepts a string evidence and refuses a non-string one", () => {
+    const text = (evidence: unknown) =>
+      JSON.stringify({
+        binarySha256: "a".repeat(64),
+        sidecarSha256: "b".repeat(64),
+        assemblyDirs: ["/x"],
+        assemblyHash: "c".repeat(64),
+        assemblyFiles: 1,
+        requests: 600,
+        facts: ECHO_MODE_FACTS.map((fact) => ({
+          fact,
+          verdict: "unmeasurable",
+          detail: "d",
+          measured: false,
+          ...(evidence === undefined ? {} : { evidence }),
+        })),
+      });
+    expect(parseEchoModeFile(text("raw")).facts[0]?.evidence).toBe("raw");
+    expect(parseEchoModeFile(text(undefined)).facts[0]?.evidence).toBeUndefined();
+    for (const bad of [3, null, { a: 1 }, ["x"]])
+      expect(() => parseEchoModeFile(text(bad))).toThrow("non-string evidence");
   });
 });
 

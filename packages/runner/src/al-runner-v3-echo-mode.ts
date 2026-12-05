@@ -711,6 +711,31 @@ interface RunVerdict {
   readonly seen: string[];
   /** How many requests were judged. */
   judged: number;
+  /** The raw material behind the FIRST entry of each list above (what the failing check read). */
+  readonly evid: { carry?: string; dead?: string; missing?: string; es?: string };
+}
+
+/** The most characters an `evidence` text holds (the marker comes after them). */
+export const EVIDENCE_CAP = 4000;
+
+/** Cut `text` to `EVIDENCE_CAP` with a visible marker naming how much was cut. */
+export function capEvidence(text: string, cap: number = EVIDENCE_CAP): string {
+  return text.length <= cap ? text : `${text.slice(0, cap)}...(cut, ${text.length - cap} chars)`;
+}
+
+/** An answer as the server gave it: the `failed` text, or each row (and the entry hashes) as JSON. */
+export function evidenceOfAnswer(answer: EchoModeAnswer | undefined): string {
+  if (answer === undefined) return "no answer object (the request was not made)";
+  if ("failed" in answer) return `failed: ${answer.failed}`;
+  return `rows: ${JSON.stringify(
+    answer.rows.map((r) => ({
+      entry: r.entry,
+      name: r.name,
+      status: r.status,
+      notRun: r.notRun,
+      message: r.message,
+    })),
+  )}; hashes: ${JSON.stringify(answer.hashes)}`;
 }
 const SEEN_CAP = 36;
 const note = (v: RunVerdict, text: string): void => {
@@ -723,7 +748,7 @@ function judgeRuns(
   run: EchoRunKind,
   ctx: EchoJudgeContext,
 ): RunVerdict {
-  const v: RunVerdict = { carry: [], dead: [], missing: [], es: [], seen: [], judged: 0 };
+  const v: RunVerdict = { carry: [], dead: [], missing: [], es: [], seen: [], judged: 0, evid: {} };
   const plan = echoModeRequestPlan(run, ctx.requests);
   const planned = plan.map((q) => `${q.index}${q.stop ? "s" : ""}${q.echoed ? "e" : ""}`).join(",");
   for (const replay of [false, true])
@@ -732,12 +757,14 @@ function judgeRuns(
       const r = runs.find((x) => x.run === run && x.replay === replay && x.mode === mode);
       if (r === undefined) {
         v.missing.push(`${label}: no run`);
+        v.evid.missing ??= `${label}: the probe's input holds no such run (${runs.length} runs: ${runs.map((x) => `${x.run}${x.replay ? 1 : 0}${x.mode}`).join(",")})`;
         continue;
       }
       if ("failed" in r.warmup) {
         v.missing.push(
           `${label}: the warm-up request got no answer: ${r.warmup.failed.slice(0, 200)}`,
         );
+        v.evid.missing ??= `${label} warm-up ${evidenceOfAnswer(r.warmup)}`;
         continue;
       }
       // The requests must be the ones the plan built, in order (index, s = with the stop, e = with echoes).
@@ -748,10 +775,20 @@ function judgeRuns(
         v.missing.push(
           `${label}: the requests are [${asBuilt.slice(0, 120)}], not the planned [${planned.slice(0, 120)}] (index, s = with the stop, e = with echoes)`,
         );
+        v.evid.missing ??= `${label}: as built [${asBuilt}] vs planned [${planned}]`;
         continue;
       }
-      for (const req of r.requests)
+      for (const req of r.requests) {
+        const before = [v.carry.length, v.dead.length, v.missing.length, v.es.length];
         judgeRequest(v, `${label} request ${req.index + 1}`, r, req, ctx);
+        // The first request that pushed a fault into a list is the raw material for that list.
+        const raw = (): string =>
+          `${label} request ${req.index + 1} ${evidenceOfAnswer(req.answer)}`;
+        if (v.carry.length > (before[0] ?? 0)) v.evid.carry ??= raw();
+        if (v.dead.length > (before[1] ?? 0)) v.evid.dead ??= raw();
+        if (v.missing.length > (before[2] ?? 0)) v.evid.missing ??= raw();
+        if (v.es.length > (before[3] ?? 0)) v.evid.es ??= raw();
+      }
     }
   return v;
 }
@@ -919,6 +956,11 @@ export interface EchoModeFactEntry {
   readonly detail: string;
   /** True only after this key's last check ran. A key written to the record needs it, with `matches`. */
   readonly measured: boolean;
+  /**
+   * Diagnosis, never record: the raw material the failing check read (an `unmeasurable` key), or the first diverging
+   * request's rows (a `diverged` key), capped by `capEvidence`. The update gate prints it and copies none of it.
+   */
+  readonly evidence?: string;
 }
 
 /** Which runs a key covers. */
@@ -931,6 +973,8 @@ const COVERS: Readonly<Record<EchoModeFact, EchoRunKind>> = {
 export interface EchoWarmResult {
   readonly fault?: string;
   readonly embeddedBase?: string;
+  /** The raw answer (and cache listing) the fault was judged from. */
+  readonly evidence?: string;
 }
 /** What the probe's cache held after the last daemon closed. */
 export interface EchoCacheState {
@@ -962,29 +1006,35 @@ export function judgeWarmStep(
   ctx: EchoJudgeContext,
   cacheAfter: EchoCacheState | undefined,
 ): EchoWarmResult {
-  if (answer === undefined) return { fault: "the warm step was not run" };
+  const raw = capEvidence(`warm step ${evidenceOfAnswer(answer)}`);
+  if (answer === undefined) return { fault: "the warm step was not run", evidence: raw };
   if ("failed" in answer)
-    return { fault: `the warm step got no answer: ${answer.failed.slice(0, 200)}` };
+    return { fault: `the warm step got no answer: ${answer.failed.slice(0, 200)}`, evidence: raw };
   const [row] = answer.rows;
   if (answer.rows.length !== 1 || row === undefined)
-    return { fault: `the warm step answered ${answer.rows.length} rows, not 1` };
+    return { fault: `the warm step answered ${answer.rows.length} rows, not 1`, evidence: raw };
   const val = readerValues(row.message);
   if (val.sidecar !== echoSidecarValue(nonce))
     return {
       fault: `the warm step's es reads sidecar=${val.sidecar ?? "none"}, not ${echoSidecarValue(nonce)}: the embedded helper did not answer, so the two helpers cannot be told apart`,
+      evidence: raw,
     };
-  if (val.base === undefined) return { fault: "the warm step's es reports no base" };
+  if (val.base === undefined) return { fault: "the warm step's es reports no base", evidence: raw };
   const base = decodePath(val.base);
   if (samePath(base, ctx.sidecarDir, ctx.realpath))
     return {
       fault: `the warm step's base is the passed sidecar's folder (${base}): the two helpers cannot be told apart by base`,
       embeddedBase: base,
+      evidence: raw,
     };
   if (cacheAfter === undefined || cacheAfter.embeddedDlls.length === 0)
     return {
       fault:
         "the warm step built no AlDotNetSidecar.dll under dotnet-sidecar/ in the probe's cache",
       embeddedBase: base,
+      evidence: capEvidence(
+        `${raw}; cache after the warm step: ${cacheAfter === undefined ? "not listed" : JSON.stringify(cacheAfter.listing)}`,
+      ),
     };
   return { embeddedBase: base };
 }
@@ -993,6 +1043,8 @@ export function judgeWarmStep(
 export interface EchoModeJudgeInput {
   /** Set when the probe could not start (no folders, a folder that does not resolve): both keys unmeasurable. */
   readonly precondition?: string;
+  /** The raw material behind `precondition` (an error text, the folders). Absent: the precondition text itself. */
+  readonly preconditionEvidence?: string;
   readonly runs: readonly EchoModeRun[];
   readonly warm: EchoWarmResult;
   readonly cache: EchoCacheState | undefined;
@@ -1015,12 +1067,25 @@ const verdictText = (v: RunVerdict, input: EchoModeJudgeInput): string =>
  * - no answer, wrong rows, a bad hash, a request out of plan: `unmeasurable`.
  */
 export function judgeEchoModeFacts(input: EchoModeJudgeInput): EchoModeFactEntry[] {
-  const refuse = (detail: string): EchoModeFactEntry[] =>
-    ECHO_MODE_FACTS.map((fact) => ({ fact, verdict: "unmeasurable", detail, measured: false }));
-  if (input.precondition !== undefined) return refuse(input.precondition);
-  if (input.warm.fault !== undefined) return refuse(`precondition: ${input.warm.fault}`);
+  // Every refusal passes the raw thing it judged (review: an unmeasurable key must say what it read).
+  const refuse = (detail: string, evidence: string): EchoModeFactEntry[] =>
+    ECHO_MODE_FACTS.map((fact) => ({
+      fact,
+      verdict: "unmeasurable",
+      detail,
+      measured: false,
+      evidence: capEvidence(evidence),
+    }));
+  if (input.precondition !== undefined)
+    return refuse(input.precondition, input.preconditionEvidence ?? input.precondition);
+  if (input.warm.fault !== undefined)
+    return refuse(`precondition: ${input.warm.fault}`, input.warm.evidence ?? input.warm.fault);
   const cacheFault = judgeCacheState(input.cache);
-  if (cacheFault !== undefined) return refuse(`precondition: ${cacheFault}`);
+  if (cacheFault !== undefined)
+    return refuse(
+      `precondition: ${cacheFault}`,
+      `${cacheFault}; cache listing: ${input.cache === undefined ? "not listed" : JSON.stringify(input.cache)}`,
+    );
   const byRun = {
     N: judgeRuns(input.runs, "N", input.ctx),
     P: judgeRuns(input.runs, "P", input.ctx),
@@ -1029,6 +1094,7 @@ export function judgeEchoModeFacts(input: EchoModeJudgeInput): EchoModeFactEntry
   if (es.length > 0)
     return refuse(
       `precondition: the passed sidecar did not answer every es entry: ${es.slice(0, 6).join("; ")}`,
+      `${es.slice(0, 6).join("; ")}; first raw: ${byRun.N.evid.es ?? byRun.P.evid.es ?? "(none)"}`,
     );
   return ECHO_MODE_FACTS.map((fact): EchoModeFactEntry => {
     const v = byRun[COVERS[fact]];
@@ -1038,6 +1104,7 @@ export function judgeEchoModeFacts(input: EchoModeJudgeInput): EchoModeFactEntry
         verdict: "diverged",
         detail: `carry: ${v.carry.slice(0, 8).join(", ")} (${v.carry.length} in all): ${verdictText(v, input)}`,
         measured: true,
+        evidence: capEvidence(v.evid.carry ?? "(no raw rows kept)"),
       };
     if (v.missing.length > 0)
       return {
@@ -1045,6 +1112,7 @@ export function judgeEchoModeFacts(input: EchoModeJudgeInput): EchoModeFactEntry
         verdict: "unmeasurable",
         detail: `no answer: ${v.missing.slice(0, 8).join("; ")} (${v.missing.length} in all)`,
         measured: true,
+        evidence: capEvidence(v.evid.missing ?? "(no raw material kept)"),
       };
     if (v.dead.length > 0)
       return {
@@ -1052,6 +1120,7 @@ export function judgeEchoModeFacts(input: EchoModeJudgeInput): EchoModeFactEntry
         verdict: "unmeasurable",
         detail: `dead probe: ${v.dead.slice(0, 8).join("; ")} (${v.dead.length} in all)`,
         measured: true,
+        evidence: capEvidence(v.evid.dead ?? "(no raw material kept)"),
       };
     return { fact, verdict: "matches", detail: verdictText(v, input), measured: true };
   });
@@ -1251,9 +1320,10 @@ export async function runEchoModeProbe(
   const requests = deps.requests ?? ECHO_MODE_REQUESTS;
   const rp = deps.realpath ?? safeRealpath;
   const dirsIn = deps.config.assemblyDirs;
-  const stub = (precondition: string): EchoProbeResult => ({
+  const stub = (precondition: string, evidence?: string): EchoProbeResult => ({
     input: {
       precondition,
+      ...(evidence !== undefined ? { preconditionEvidence: evidence } : {}),
       runs: [],
       warm: {},
       cache: undefined,
@@ -1262,12 +1332,19 @@ export async function runEchoModeProbe(
     fingerprint: undefined,
     requests,
   });
-  if (dirsIn.length === 0) return stub("no assembly folders configured: nothing was measured");
+  if (dirsIn.length === 0)
+    return stub(
+      "no assembly folders configured: nothing was measured",
+      `config assemblyDirs: ${JSON.stringify(dirsIn)}`,
+    );
   let fingerprint: AssemblyFingerprint;
   try {
     fingerprint = await (deps.fingerprint ?? assemblyFingerprint)(dirsIn);
   } catch (err) {
-    return stub(`the assembly folders cannot be fingerprinted: ${String(err).slice(0, 300)}`);
+    return stub(
+      `the assembly folders cannot be fingerprinted: ${String(err).slice(0, 300)}`,
+      `fingerprint of ${JSON.stringify(dirsIn)} threw: ${String(err)}`,
+    );
   }
   const start = deps.startDaemon ?? realDaemon(env, root);
   const nonce = deps.nonce ?? freshEchoNonce;
@@ -1285,7 +1362,10 @@ export async function runEchoModeProbe(
     apps = await writeApps(join(root, "echo-mode"), deps.config.probeType);
   } catch (err) {
     return {
-      ...stub(`the probe apps could not be written: ${String(err).slice(0, 300)}`),
+      ...stub(
+        `the probe apps could not be written: ${String(err).slice(0, 300)}`,
+        `writing the probe apps threw: ${String(err)}`,
+      ),
       fingerprint,
     };
   }
@@ -1360,14 +1440,21 @@ export async function runEchoModeProbe(
   // Review m3(b): the folders must read the same after the last daemon closed; a change during the run voids both keys.
   let after: AssemblyFingerprint | undefined;
   let afterWhy: string | undefined;
+  let afterRaw = "";
   try {
     after = await (deps.fingerprint ?? assemblyFingerprint)(dirsIn);
   } catch (err) {
     afterWhy = `the assembly folders cannot be fingerprinted after the last daemon: ${String(err).slice(0, 300)}`;
+    afterRaw = `the second fingerprint threw: ${String(err)}`;
   }
-  if (after !== undefined && (after.hash !== fingerprint.hash || after.files !== fingerprint.files))
+  if (
+    after !== undefined &&
+    (after.hash !== fingerprint.hash || after.files !== fingerprint.files)
+  ) {
     afterWhy = `the assembly folders changed during the probe (listing hash ${fingerprint.hash} before, ${after.hash} after)`;
-  if (afterWhy !== undefined) return { ...stub(afterWhy), fingerprint };
+    afterRaw = `before: ${JSON.stringify(fingerprint)}; after: ${JSON.stringify(after)}`;
+  }
+  if (afterWhy !== undefined) return { ...stub(afterWhy, afterRaw), fingerprint };
   const cacheAfter = await inspect(cache).catch(() => undefined);
   return { input: { runs, warm, cache: cacheAfter, ctx }, fingerprint, requests };
 }
@@ -1422,11 +1509,15 @@ export function parseEchoModeFile(text: string): EchoModeFile {
       throw new Error(`leg EM output names an unknown fact ${String(f.fact)}`);
     if (f.verdict !== "matches" && f.verdict !== "diverged" && f.verdict !== "unmeasurable")
       throw new Error(`leg EM output reads ${fact} ${String(f.verdict)}`);
+    // `evidence` is optional diagnosis; present, it is a string (anything else is a file that cannot be trusted).
+    if (f.evidence !== undefined && typeof f.evidence !== "string")
+      throw new Error(`leg EM output has a non-string evidence for ${fact}`);
     return {
       fact,
       verdict: f.verdict,
       detail: typeof f.detail === "string" ? f.detail : "",
       measured: f.measured === true,
+      ...(typeof f.evidence === "string" ? { evidence: f.evidence } : {}),
     };
   });
   // Exactly the two facts, once each: a missing, repeated or extra entry is a file that cannot be trusted.

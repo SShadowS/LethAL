@@ -84,6 +84,7 @@ if (import.meta.main) {
           verdict: "unmeasurable" as const,
           detail,
           measured: false,
+          evidence: `no assembly folders configured: --assembly-dir ${JSON.stringify(dirs)}, --probe-assembly ${String(values["probe-assembly"])}, --probe-type ${String(values["probe-type"])}`,
         })),
       };
     } else {

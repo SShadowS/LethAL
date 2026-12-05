@@ -3072,6 +3072,52 @@ linuxOnly("R814: the two tracks", () => {
       expect(g2.echoDropConfigSha).toBeUndefined();
     });
 
+    // Red: log nothing of the evidence, log more than its first 500 chars, or copy it into the record or the row.
+    test("the log prints the first 500 chars of each unmeasurable key's evidence; .gated and the ledger row carry none", async () => {
+      const long = `EVIDENCE-HEAD ${"y".repeat(600)} EVIDENCE-TAIL`;
+      const withEvidence = [
+        { ...entry("echo-drop:sidecar", "unmeasurable", false), evidence: long },
+        { ...entry("echo-drop:sidecar+stop", "unmeasurable", false), evidence: long },
+      ];
+      // the leg alone: the log line
+      await mkdir(root, { recursive: true });
+      const out = join(root, "em.json");
+      const { logs, deps } = logsOf();
+      expect(
+        await legEchoMode(
+          deps(() => writeOut(out, { facts: withEvidence })),
+          "t",
+          on(out),
+        ),
+      ).toBeUndefined();
+      const lines = logs.filter((l) => l.includes("evidence: EVIDENCE-HEAD"));
+      expect(lines).toHaveLength(2);
+      for (const l of lines) {
+        expect(l).toContain(long.slice(0, 500));
+        expect(l).not.toContain(long.slice(0, 501));
+        expect(l).not.toContain("EVIDENCE-TAIL");
+      }
+      // a whole gate whose leg EM carries evidence on one key and records the other: no evidence in either record
+      await rm(root, { recursive: true, force: true });
+      await setupPinned();
+      const f = edgeOf(pinnedPass);
+      const gate = withEm(f.deps, {
+        buildSidecar: sidecarBuilt,
+        echoModeFacts: realish([
+          { ...entry("echo-drop:sidecar", "unmeasurable", false), evidence: long },
+          entry("echo-drop:sidecar+stop", "matches", true),
+        ]),
+      });
+      expect(await edgeOnce(gate)).toBe("pass");
+      const g = await gatedOf(EDGE_DIR);
+      expect(g.echoDropFacts).toEqual({ "echo-drop:sidecar+stop": "matches" });
+      expect(JSON.stringify(g)).not.toContain("EVIDENCE-HEAD");
+      expect(JSON.stringify(g)).not.toContain("evidence");
+      const [r] = await ledger();
+      expect(JSON.stringify(r)).not.toContain("EVIDENCE-HEAD");
+      expect(JSON.stringify(r)).not.toContain("evidence");
+    });
+
     // Red: drop `!ran ||` in echoModeSourceFields (a gate whose leg EM did not run would still name a config file).
     test("with no sidecar built and both leg EM deps wired, no config path or sha256 is recorded", async () => {
       await setupPinned();

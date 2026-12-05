@@ -499,6 +499,11 @@ export async function legEchoMode(
       await deps.log(
         `${deps.now()} ${tag}: leg EM ${f.fact} ${f.verdict}${f.measured ? "" : " (not measured to its end)"}: ${f.detail.slice(0, 400)}`,
       );
+      // Diagnosis only: the first 500 chars of an unmeasurable key's raw evidence go to the log, never into the record.
+      if (f.verdict === "unmeasurable" && f.evidence !== undefined)
+        await deps.log(
+          `${deps.now()} ${tag}: leg EM ${f.fact} evidence: ${f.evidence.slice(0, 500)}`,
+        );
       if (f.measured && f.verdict === "matches") facts[f.fact] = "matches";
     }
     return Object.keys(facts).length > 0
