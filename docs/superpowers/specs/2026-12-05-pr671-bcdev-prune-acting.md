@@ -384,17 +384,63 @@ the next teardown or run-end UPDATE, and the fold's second pass catches it in an
 
 ## 6. The fixture gate (`itest:bcdev-prune`)
 
-On `bc1`–`bc3`, one gate per server under a lease, with a scratch evidence store per gate run.
+**On `bc3` only**, under a lease, with a scratch evidence store per gate run: XC commits (below), and committing tests
+are allowed on bc3 and not on bc1 or bc2 (q-20261205T142158-2f74b23c, kraken's yes under the standing BC rule; the
+owner may overrule). Its conditions bind every gate run and the XC probe, and the itest ENFORCES them (review S2):
+1. The committed table lives in the fixture's own scratch app. The itest's named final step uninstalls that app with
+   deleteData and unpublishes it, also after a failed leg.
+2. Never during another gate run on bc3 (the bc3 lease).
+3. Before and after EACH leg, the itest reads bc3's company list and the fixture apps' list (by id) and runs one named
+   plain test (`sandbox-reach-tests`' first REF test); any difference or failure fails the gate by name and stops the
+   remaining legs.
+4. If bc3 breaks the way bc4 did (401 InvalidCredentials, "begin transaction world not called"), or any quarantine,
+   `in-flight-unknown` or unprompted 400 appears: stop the remaining legs, KEEP the lease, file a bc-restart ask
+   (kraken restarts SQL, then BC).
+5. On record: the bc4 incident, PR-200 (`/coord/handoff/PR-200/bc4/result.md`, R1113's likely cause). XC differs from
+   PR-200's T3 shape: it commits rows only, with no Company.Insert or Company.Delete. But PR-200's T1/T2 (companies,
+   no Commit) were fine and T3/T4 (with Commit) broke bc4, T4 on a later run under a mutant: Commit, not Company, is
+   the ingredient the incident points at, so conditions 3 and 4 matter more, not less.
+
+**Step 0's measurement** (bc1, BC 28.4.53241.56590, 2026-12-05; `/coord/handoff/PR-671/step0/result.md`; RunMany with
+nothing active, each kind alone, uncommitted only):
+
+| state a test left | next method, same session | a new session |
+|---|---|---|
+| GlobalLanguage | carried | gone |
+| SingleInstance codeunit value (target app and a dependency) | carried | gone |
+| WorkDate | reset | gone |
+| NumberSequence, IsolatedStorage (Module) | rolled back | gone |
+| table rows (tests app and target app) | rolled back | gone |
+
+So SC is real (language, SingleInstance), and **the only cross-session carrier left is committed data** (whether it
+carries is XC's probe, below). **Every NEW test codeunit of the fixture declares `TestPermissions = Disabled`** (as
+`DataTests` does; `sandbox-reach-tests`' existing codeunits stay as they are, so PR-298's figures hold): without it the test permission
+mock refuses every write, so a fixture write measures nothing (step 0's run 2; a `Permissions` property gave only
+`IndirectInsert`).
 
 **The fixture** extends `sandbox-reach` (PR-298: unreached U, reached R and state-reached S sites, a SingleInstance
 flag) with two planted shapes, in a new procedure each:
 - **SC, the session carry:** a reaching test leaves session state under the mutation, and a NON-reaching test after
   it, IN THE SAME planned call, fails on it. The mutant is killed by the non-reaching test when unpruned.
-- **XC, the cross-session carry:** the same, but the reader is in a LATER planned call, and the state is a kind that
-  survives a session boundary and a test's rollback on BC 28.4.
-  - Which kind does is MEASURED first (build step 0, an `al-probe` on a bc server): number sequences, isolated storage
-    and a server temp file, each written in one session's test and read in a later session.
-  - If only a COMMIT survives, the fixture needs the owner first (data committed in a company on a gate server).
+- **XC, the cross-session carry:** the same, but the reader is in a LATER planned call, and the state is a row the
+  reaching test COMMITS (step 0: nothing uncommitted crosses a session). Its table is the scratch app's own.
+  - **Not yet measured that a commit crosses** (review of this edit, B1): step 0 committed nothing, and each method runs
+    under BC's test isolation (`RunMany`), which rolled uncommitted rows back per method. The XC probe on bc3 answers
+    it BEFORE the fixture is written, through LethAL's mutant path (RunMany with a mutant ACTIVE, repeated the way
+    confirmation and a replay repeat it), not with nothing active.
+  - **If the commit does not cross** (or does not survive a later method's isolation): XC is dropped, ON-AUDIT and
+    ON-MIN are re-pre-committed without it, and the cross-session path is recorded as not reproducible on BC 28.4
+    through LethAL's runner (a measured fact for §1's residual risk, not a sampled one). The orchestrator rules first.
+  - **The row is stamped, so it cannot leak into another mutant's verdict** (B2): a pruned XC leaves its committed row,
+    and an unstamped reader would fail the NEXT mutant's run (a false kill in ON that REF does not have, or the other
+    way round). So the writer UPSERTS one row (never a plain Insert: a writer re-run by a replay, an alone re-run or
+    the audit must not fail on a duplicate key) carrying the active mutant's identity, and the reader fails only when
+    the stamp equals the CURRENT active mutant. OPEN: how fixture source reads that identity (the selector is
+    generated at instrumentation); the XC probe must show a working means, or the orchestrator rules before the build. With nothing active
+    (baseline, cold confirmation) it passes, so a baseline never turns red mid-leg.
+  - **Clean-up and the leak check** (S1): each leg reads and prints the row count and stamp BEFORE its clean-up and
+    compares them with the pre-committed figures, then deletes, commits, and checks 0. The leg-start clean-up only
+    bounds the table.
 - The planner's call boundaries are fixed by the tests' budgets. The fixture's tests are sized so that SC's pair lands
   in one call and XC's in two, and the gate asserts the plan it got.
 
@@ -510,7 +556,7 @@ advisory" is about gates that judge a user's project. This gate judges LethAL's 
 
 ## 8. Acceptance after the build (pre-committed separately)
 
-- The fixture gate of §6 on `bc1`–`bc3`.
+- The fixture gate of §6 on `bc3` (the only server where XC may commit).
 - **A live A/B on DO** per PR-577 r2 §8 (B = `on`, A = `shadow` on the same commit and baseline), on a DO server whose
   tier does not age within a run (R1346 checks bc4 first). Every key's verdict and `killingTest` equal; 0 audit
   mismatches; the pruned counts within the pre-committed band; B's wall time reported per area.
@@ -528,8 +574,9 @@ advisory" is about gates that judge a user's project. This gate judges LethAL's 
 
 ## 10. Build order (each step with red tests, review, then gates)
 
-0. Measure the cross-session state kinds on BC 28.4 (`al-probe`, a leased bc server). Write the fixture (§6), compile
-   it, and record its OFF figures.
+0. DONE 2026-12-05 on bc1: the state kinds (§6's table). Next, on the orchestrator's go: the XC commit probe on bc3
+   under §6's conditions, through the mutant path. If the commit does not cross, the orchestrator rules on dropping XC
+   (§6). Then write the fixture (§6), compile it, and record its OFF figures on bc3.
 1. SUFFIX-C and `decisionC` on shadow rows (shadow only; no verdict changes). Re-score the stores of §1 with the
    built code and compare with `callrule.out`.
 2. The qualification table, written by seeding shadow runs.
