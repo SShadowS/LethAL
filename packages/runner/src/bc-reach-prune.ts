@@ -18,6 +18,7 @@ import {
   type ReplayVerdict,
   capEdgeWouldStop,
 } from "./bc-warm-evidence";
+import type { MutantErrorCause } from "./report";
 import { objectKeyOf } from "./selection";
 
 export type PruneMode = "plan" | "shadow" | "on";
@@ -44,7 +45,7 @@ export function pruneAuditPicked(siteKey: string, n: number): boolean {
  * PR-671 §4: the `error` causes that mean a test failed under the mutant without a confirmed kill. Every other cause (a
  * transport error, a lease or stop answer, a strand, a refusal, a group answer) gives no answer either way.
  */
-export const AUDIT_FAILURE_CAUSES: ReadonlySet<string> = new Set([
+export const AUDIT_FAILURE_CAUSES: ReadonlySet<string> = new Set<MutantErrorCause>([
   "unstable",
   "warm-prefix-unstable",
   "timeout-unconfirmed",

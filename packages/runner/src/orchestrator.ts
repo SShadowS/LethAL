@@ -16721,7 +16721,9 @@ async function pruneBatchEndAudits(a: {
                 ? { result: "inconclusive", cause: stoppedBy }
                 : classifyBatchEndAudit(c.dropped, tests);
         } catch (err) {
-          if (a.safety.isUnsafe) throw err;
+          // Review m1: only an activation that failed without latching is "no answer"; anything else stops the run,
+          // as it does in the walk.
+          if (a.safety.isUnsafe || !(err instanceof ActivationFailure)) throw err;
           result = { result: "inconclusive", cause: `the audit call failed: ${messageOf(err)}` };
         }
       }

@@ -1051,6 +1051,8 @@ describe("PR-671 §4 (3c): the batch-end minimum audit", () => {
     );
     // The in-flight call is the last call of the session: no next candidate, no deactivation, nothing.
     expect(lastCall?.active).toBe("M0001");
+    // Exactly the walk's call and the audit's first; without the fix the file's next candidate (M0002) is audited.
+    expect(underM1(r.backend)).toEqual(["T1,T2", "T1,T2"]);
     expect(lastCall?.opts.methods.map((x) => x.ref.method)).toEqual(["T1", "T2"]);
     expect(r.backend.activations.at(-1)).toBe("M0001");
     expect(r.report.quarantined).toBeDefined();
