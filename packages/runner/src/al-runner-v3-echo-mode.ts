@@ -17,10 +17,10 @@
  * The layout is PR-442's in this probe's OWN copy (ids 50810-50829): e1 whole codeunit with its resource, e2 cut through
  * `A_Reader1`, in the modes T-flag, T-plain, C-method. 2 replay x 3 modes x 2 runs = 12 daemons, plus one warm-step daemon.
  */
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { existsSync, realpathSync } from "node:fs";
-import { mkdir, mkdtemp, readdir, writeFile } from "node:fs/promises";
-import { isAbsolute, join, resolve, sep } from "node:path";
+import { cp, mkdir, mkdtemp, readFile, readdir, writeFile } from "node:fs/promises";
+import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { SELECTOR_RESOURCE_NAME } from "@lethal/schemata";
 import {
   AlRunnerServer,
@@ -219,9 +219,11 @@ export function readersWithDotnetCall(renamed: string = RENAMED_READERS_AL): str
 
 /**
  * The probe's extra target code: the `es` codeunit (50818) and the `Dn` codeunit (50819). `Proof` reads the entry's resource
- * (a fresh nonce) and makes one .NET call, `System.AppContext.SetData/GetData`; `Base` and `Cwd` read the helper process's own
- * `AppContext.BaseDirectory` and `Directory.GetCurrentDirectory()` (not `Environment.CurrentDirectory`: al-runner refuses
- * that member for a registry type, ADR-014 section 1). `Dn.Round` is `A_Reader1`'s round trip and `Dn.ProbeAsm`
+ * (a fresh nonce) and makes one .NET call, `System.AppContext.SetData/GetData`; `Base` reads the helper process's own
+ * `AppContext.BaseDirectory`. There is NO cwd read: al-runner's policy refuses every AL route to the cwd or the
+ * environment (Directory, File, Path.GetFullPath, Environment, AppDomain, Process; AppContext is allowed), so the probe
+ * proves that its cache setting reached a daemon by that daemon's OWN cache folder instead (`judgeDaemonCache`).
+ * `Dn.Round` is `A_Reader1`'s round trip and `Dn.ProbeAsm`
  * resolves the configured probe type (a type that must load from the folders) and returns its `Assembly.Location`. A space
  * in a path becomes `|` (a reader value is a run of non-space characters).
  */
@@ -232,7 +234,6 @@ export function probeTargetAl(probe: EchoProbeType): string {
     {
         type("System.AppContext"; "P680 AppContext") { }
         type("System.Object"; "P680 Object") { }
-        type("System.IO.Directory"; "P680 Directory") { }
         type("System.Type"; "P680 Type") { }
         type("System.Reflection.Assembly"; "P680 Assembly") { }
     }
@@ -260,13 +261,6 @@ codeunit 50818 "P680 Sidecar"
         Context: DotNet "P680 AppContext";
     begin
         exit(ConvertStr(Context.BaseDirectory, ' ', '|'));
-    end;
-
-    procedure Cwd(): Text
-    var
-        Dir: DotNet "P680 Directory";
-    begin
-        exit(ConvertStr(Dir.GetCurrentDirectory(), ' ', '|'));
     end;
 
     [TryFunction]
@@ -323,7 +317,7 @@ codeunit 50829 "P680 Sidecar Entry Tests"
     var
         Sidecar: Codeunit "P680 Sidecar";
     begin
-        Error('MEASURED sidecar=%1 base=%2 cwd=%3', Sidecar.Proof(), Sidecar.Base(), Sidecar.Cwd());
+        Error('MEASURED sidecar=%1 base=%2', Sidecar.Proof(), Sidecar.Base());
     end;
 }
 
@@ -664,6 +658,10 @@ export interface EchoModeRun {
   /** The answer to the backend's real warm-up request (judged only for an answer). */
   readonly warmup: EchoModeAnswer;
   readonly requests: readonly EchoModeRequest[];
+  /** What this daemon's OWN cache folder held after it closed (undefined: it could not be listed). */
+  readonly cache?: EchoCacheState;
+  /** Set when the warm build could not be put into this daemon's cache (or did not match): the daemon never started. */
+  readonly prepareFault?: string;
 }
 
 /** What the judge needs to know about the machine the probe ran on. */
@@ -708,12 +706,14 @@ interface RunVerdict {
   readonly missing: string[];
   /** Faults of the helper's own identity (an `es` row): they break BOTH keys. */
   readonly es: string[];
+  /** A daemon's own cache folder lacked the copied build, `run/` or a compile cache entry (or the copy failed). */
+  readonly cache: string[];
   /** The first few readings, for the record (bounded). */
   readonly seen: string[];
   /** How many requests were judged. */
   judged: number;
   /** The raw material behind the FIRST entry of each list above (what the failing check read). */
-  readonly evid: { carry?: string; dead?: string; missing?: string; es?: string };
+  readonly evid: { carry?: string; dead?: string; missing?: string; es?: string; cache?: string };
 }
 
 /** The most characters an `evidence` text holds (the marker comes after them). */
@@ -748,8 +748,18 @@ function judgeRuns(
   runs: readonly EchoModeRun[],
   run: EchoRunKind,
   ctx: EchoJudgeContext,
+  warmShas: Readonly<Record<string, string>> | undefined,
 ): RunVerdict {
-  const v: RunVerdict = { carry: [], dead: [], missing: [], es: [], seen: [], judged: 0, evid: {} };
+  const v: RunVerdict = {
+    carry: [],
+    dead: [],
+    missing: [],
+    es: [],
+    cache: [],
+    seen: [],
+    judged: 0,
+    evid: {},
+  };
   const plan = echoModeRequestPlan(run, ctx.requests);
   const planned = plan.map((q) => `${q.index}${q.stop ? "s" : ""}${q.echoed ? "e" : ""}`).join(",");
   for (const replay of [false, true])
@@ -761,6 +771,16 @@ function judgeRuns(
         v.evid.missing ??= `${label}: the probe's input holds no such run (${runs.length} runs: ${runs.map((x) => `${x.run}${x.replay ? 1 : 0}${x.mode}`).join(",")})`;
         continue;
       }
+      // The daemon's own cache folder: the copy that was put there, then what it holds after the daemon closed.
+      const cacheFault =
+        r.prepareFault !== undefined
+          ? `the warm build could not be put into its cache: ${r.prepareFault}`
+          : judgeDaemonCache(r.cache, warmShas);
+      if (cacheFault !== undefined) {
+        v.cache.push(`${label}: ${cacheFault}`);
+        v.evid.cache ??= `${label}: ${cacheFault}; its own cache listing: ${r.cache === undefined ? "not listed" : JSON.stringify(r.cache.listing)}`;
+      }
+      if (r.prepareFault !== undefined) continue; // no daemon ran: nothing else to judge
       if ("failed" in r.warmup) {
         v.missing.push(
           `${label}: the warm-up request got no answer: ${r.warmup.failed.slice(0, 200)}`,
@@ -843,15 +863,15 @@ function judgeRequest(
         `${label}: entry ${entry} reports resourcesHash ${have ?? "none"}, not ${digest}`,
       );
   }
-  // Each es row: exactly f(its own nonce); base is the PASSED sidecar's folder; cwd lies under the probe's own cache.
+  // Each es row: exactly f(its own nonce); base is the PASSED sidecar's folder.
   const rp = ctx.realpath;
   for (const [i, [entry, , k]] of want.entries()) {
     const row = rows[i];
     if (row === undefined || k !== "es") continue;
     const own = req.sent[entry];
     const val = readerValues(row.message);
-    const [value, base, cwd] = [val.sidecar, val.base, val.cwd];
-    note(v, `${label}: ${entry} sidecar=${value} base=${base} cwd=${cwd}`);
+    const [value, base] = [val.sidecar, val.base];
+    note(v, `${label}: ${entry} sidecar=${value} base=${base}`);
     if (own === undefined || value !== echoSidecarValue(own))
       v.es.push(
         `${label}: es ${entry} reads sidecar=${value ?? "none"}, not ${own === undefined ? "?" : echoSidecarValue(own)} (f of its own nonce): the sidecar was not live in the daemon`,
@@ -860,10 +880,8 @@ function judgeRequest(
       v.es.push(
         `${label}: es ${entry} reads base=${base ?? "none"}, not the passed sidecar's folder ${ctx.sidecarDir}: the passed sidecar did not answer`,
       );
-    if (cwd === undefined || !underPath(decodePath(cwd), ctx.cacheDir, rp))
-      v.es.push(
-        `${label}: es ${entry} reads cwd=${cwd ?? "none"}, not under the probe's cache ${ctx.cacheDir}: the cache setting did not reach this daemon`,
-      );
+    // No cwd check: al-runner's policy refuses every AL route to the cwd. That the cache setting reached THIS daemon is
+    // proved by its own cache folder after it closes (`judgeDaemonCache`).
   }
   // An echo reads its own resource and the selector's read of it; another value is a carry.
   for (const [i, [entry, , k]] of want.entries()) {
@@ -974,6 +992,8 @@ const COVERS: Readonly<Record<EchoModeFact, EchoRunKind>> = {
 export interface EchoWarmResult {
   readonly fault?: string;
   readonly embeddedBase?: string;
+  /** sha256 of each embedded dll the warm step built (by its path in the cache): what every daemon's copy must equal. */
+  readonly embeddedShas?: Readonly<Record<string, string>>;
   /** The raw answer (and cache listing) the fault was judged from. */
   readonly evidence?: string;
 }
@@ -983,20 +1003,70 @@ export interface EchoCacheState {
   readonly embeddedDlls: readonly string[];
   /** Whether `dotnet-sidecar/run/` exists. */
   readonly hasRun: boolean;
+  /** sha256 of each of those dlls, by the same relative path. */
+  readonly embeddedShas?: Readonly<Record<string, string>>;
   /** The cache's top-level entries. */
   readonly top: readonly string[];
   /** A bounded listing, for the record. */
   readonly listing: readonly string[];
 }
 
-/** The cache after the last daemon: the warm step's embedded build is still there, and the cache holds more than it. */
-export function judgeCacheState(cache: EchoCacheState | undefined): string | undefined {
-  if (cache === undefined) return "the probe's cache was not listed after the last daemon";
-  if (cache.embeddedDlls.length === 0)
-    return "the probe's cache holds no embedded AlDotNetSidecar.dll under dotnet-sidecar/ after the last daemon";
-  if (!cache.hasRun) return "the probe's cache has no dotnet-sidecar/run/ after the last daemon";
+/**
+ * One measured daemon's OWN cache folder after it closed. This is the positive proof that the cache setting reached THAT
+ * daemon (the AL cannot read the cwd, so nothing else can show it). It must hold: a compile cache entry, `dotnet-sidecar/run/`,
+ * and every embedded build the warm step made, still present with the same sha256 (the copy the probe put there).
+ * LIMIT: production shares one cache across a session's daemons; the probe gives each daemon its own, seeded with a copy of
+ * the warm build, because al-runner's policy refuses every AL route to the cwd. The echo question is asked inside one
+ * daemon (orchestrator ruling 2026-12-05). Returns the first thing missing, or `undefined`.
+ */
+export function judgeDaemonCache(
+  cache: EchoCacheState | undefined,
+  warmShas: Readonly<Record<string, string>> | undefined,
+): string | undefined {
+  if (cache === undefined) return "the daemon's own cache folder was not listed after it closed";
   if (!cache.top.some((t) => t !== "dotnet-sidecar"))
-    return "the probe's cache holds nothing but dotnet-sidecar/ (no compile cache) after the last daemon";
+    return "the daemon's own cache holds no compile cache entry (nothing but dotnet-sidecar/)";
+  if (!cache.hasRun) return "the daemon's own cache has no dotnet-sidecar/run/";
+  const want = Object.entries(warmShas ?? {});
+  if (want.length === 0) return "the warm step recorded no embedded build to compare with";
+  for (const [rel, sha] of want) {
+    const have = cache.embeddedShas?.[rel];
+    if (have === undefined)
+      return `the daemon's own cache no longer holds the copied embedded build ${rel}`;
+    if (have !== sha)
+      return `the daemon's own cache holds ${rel} with sha256 ${have}, not the warm build's ${sha}`;
+  }
+  return undefined;
+}
+
+/**
+ * Before a measured daemon starts: copy the warm step's built embedded helper folder(s) (`dotnet-sidecar/<key>/`, the
+ * folder holding each `AlDotNetSidecar.dll`) into the daemon's own cache at the same relative path, and check each copied
+ * dll hashes to the warm build's. Returns the fault text, or `undefined`. Never throws for a bad copy.
+ */
+export async function prepareDaemonCache(
+  warmCache: string,
+  daemonCache: string,
+  warmState: EchoCacheState | undefined,
+): Promise<string | undefined> {
+  const shas = warmState?.embeddedShas;
+  if (warmState === undefined || shas === undefined || warmState.embeddedDlls.length === 0)
+    return "the warm step's cache holds no embedded build to copy";
+  try {
+    await mkdir(daemonCache, { recursive: true });
+    for (const rel of warmState.embeddedDlls) {
+      const folder = dirname(rel);
+      await cp(join(warmCache, folder), join(daemonCache, folder), { recursive: true });
+      const want = shas[rel];
+      const have = createHash("sha256")
+        .update(await readFile(join(daemonCache, rel)))
+        .digest("hex");
+      if (want === undefined || have !== want)
+        return `the copied ${rel} hashes to ${have}, not the warm build's ${want ?? "(none)"}`;
+    }
+  } catch (err) {
+    return `copying the warm build into ${daemonCache} failed: ${String(err)}`;
+  }
   return undefined;
 }
 
@@ -1037,7 +1107,10 @@ export function judgeWarmStep(
         `${raw}; cache after the warm step: ${cacheAfter === undefined ? "not listed" : JSON.stringify(cacheAfter.listing)}`,
       ),
     };
-  return { embeddedBase: base };
+  return {
+    embeddedBase: base,
+    ...(cacheAfter.embeddedShas ? { embeddedShas: cacheAfter.embeddedShas } : {}),
+  };
 }
 
 /** What the judge is given: the runs, and the precondition facts around them. */
@@ -1056,9 +1129,8 @@ const verdictText = (v: RunVerdict, input: EchoModeJudgeInput): string =>
   `${v.judged} requests judged; embedded helper's base ${input.warm.embeddedBase ?? "?"}; ${v.seen.join("; ")}`;
 
 /**
- * The two verdicts. A key `matches` only when the precondition holds (the warm step counted; the cache still holds its
- * embedded build; every `es` row read `SC:<its own nonce>`, a `base` equal to the passed sidecar's folder and a `cwd` under
- * the probe's cache) and, in every run the key covers (both replay settings, all three modes, every request of each
+ * The two verdicts. A key `matches` only when the precondition holds (the warm step counted; every `es` row read
+ * `SC:<its own nonce>` and a `base` equal to the passed sidecar's folder) and, in every run the key covers (both replay settings, all three modes, every request of each
  * daemon, in the planned order): the warm-up answered; the rows are the expected ones (the stop text on skipped rows, the
  * echoed request's echo rows included); every reader that ran, the stopping one included, and every echo reads `selector =
  * fresh =` its own entry's resource; `A_Reader1`'s `dn` is its own resource and its `asm` lies under a configured folder;
@@ -1081,15 +1153,9 @@ export function judgeEchoModeFacts(input: EchoModeJudgeInput): EchoModeFactEntry
     return refuse(input.precondition, input.preconditionEvidence ?? input.precondition);
   if (input.warm.fault !== undefined)
     return refuse(`precondition: ${input.warm.fault}`, input.warm.evidence ?? input.warm.fault);
-  const cacheFault = judgeCacheState(input.cache);
-  if (cacheFault !== undefined)
-    return refuse(
-      `precondition: ${cacheFault}`,
-      `${cacheFault}; cache listing: ${input.cache === undefined ? "not listed" : JSON.stringify(input.cache)}`,
-    );
   const byRun = {
-    N: judgeRuns(input.runs, "N", input.ctx),
-    P: judgeRuns(input.runs, "P", input.ctx),
+    N: judgeRuns(input.runs, "N", input.ctx, input.warm.embeddedShas),
+    P: judgeRuns(input.runs, "P", input.ctx, input.warm.embeddedShas),
   };
   const es = [...byRun.N.es, ...byRun.P.es];
   if (es.length > 0)
@@ -1114,6 +1180,14 @@ export function judgeEchoModeFacts(input: EchoModeJudgeInput): EchoModeFactEntry
         detail: `no answer: ${v.missing.slice(0, 8).join("; ")} (${v.missing.length} in all)`,
         measured: true,
         evidence: capEvidence(v.evid.missing ?? "(no raw material kept)"),
+      };
+    if (v.cache.length > 0)
+      return {
+        fact,
+        verdict: "unmeasurable",
+        detail: `daemon cache: ${v.cache.slice(0, 4).join("; ")} (${v.cache.length} in all)`,
+        measured: true,
+        evidence: capEvidence(v.evid.cache ?? "(no raw material kept)"),
       };
     if (v.dead.length > 0)
       return {
@@ -1167,8 +1241,17 @@ export interface EchoModeDeps {
   readonly requests?: number;
   /** The fingerprint of the folders. Default `assemblyFingerprint`. */
   readonly fingerprint?: (dirs: readonly string[]) => Promise<AssemblyFingerprint>;
-  /** The probe's cache folder. Default: a fresh folder under `root`. */
+  /** The probe's cache ROOT (`warm/` and `d<k>/` go under it). Default: a fresh folder under `root`. */
   readonly cacheDir?: string;
+  /**
+   * Before each measured daemon starts: put the warm step's built embedded helper into the daemon's own cache folder and
+   * check the copy. Returns the fault text, or `undefined`. Default `prepareDaemonCache`. Tests only.
+   */
+  readonly prepareDaemonCache?: (
+    warmCache: string,
+    daemonCache: string,
+    warmState: EchoCacheState | undefined,
+  ) => Promise<string | undefined>;
   /** Lists the cache. Default: the real one (`inspectCache`). */
   readonly inspectCache?: (cache: string) => Promise<EchoCacheState>;
   /** `realpath` for the judge. Default `safeRealpath`. */
@@ -1199,6 +1282,7 @@ export function echoModeServeArgs(
 
 function realDaemon(env: V3ProbeEnv, root: string): NonNullable<EchoModeDeps["startDaemon"]> {
   return async (binary, replay, opts) => {
+    await mkdir(opts.cache, { recursive: true });
     const spawn: ServerSpawnFn = (argv) =>
       (env.serveSpawn ?? defaultServerSpawn)(argv, {
         cwd: root,
@@ -1257,19 +1341,27 @@ export async function inspectCache(cache: string): Promise<EchoCacheState> {
   const top = existsSync(cache) ? await readdir(cache) : [];
   const sc = join(cache, "dotnet-sidecar");
   const embeddedDlls: string[] = [];
+  const embeddedShas: Record<string, string> = {};
   const listing: string[] = top.map((t) => t);
   if (existsSync(sc)) {
     // R631's one walker: files only; a link is never descended, and is listed as itself.
     const walked = await walkFiles(sc, { links: "skip" });
     for (const rel of walked.files) {
       listing.push(join("dotnet-sidecar", rel));
-      if (rel.endsWith("AlDotNetSidecar.dll")) embeddedDlls.push(join("dotnet-sidecar", rel));
+      if (rel.endsWith("AlDotNetSidecar.dll")) {
+        const at = join("dotnet-sidecar", rel);
+        embeddedDlls.push(at);
+        embeddedShas[at] = createHash("sha256")
+          .update(await readFile(join(cache, at)))
+          .digest("hex");
+      }
     }
     for (const rel of walked.skippedLinks)
       listing.push(`${join("dotnet-sidecar", rel)} (link, not walked)`);
   }
   return {
     embeddedDlls,
+    embeddedShas,
     hasRun: existsSync(join(sc, "run")),
     top,
     listing: listing.slice(0, 300),
@@ -1307,11 +1399,15 @@ export interface EchoProbeResult {
 
 /**
  * Every run of the probe. No folder configured: no daemon is started and the result carries the reason. Otherwise: the
- * folders' fingerprint; ONE fresh cache folder; the warm step (one daemon of the same binary WITHOUT the sidecar answers
- * one es request, so al-runner builds its embedded helper into that cache); then 2 replay x 3 modes x 2 runs = 12 fresh
- * daemons, each with the backend's real warm-up request and then `requests` requests (`echoModeRequestPlan`, fresh
- * resources, never one used before on that daemon). Afterwards the cache is listed. Never throws: a run with no answer is
- * `{ failed }`.
+ * folders' fingerprint; a cache ROOT; the warm step (one daemon of the same binary WITHOUT the sidecar answers one es
+ * request, so al-runner builds its embedded helper into `<root>/warm`); then 2 replay x 3 modes x 2 runs = 12 fresh
+ * daemons, each with its OWN cache `<root>/d<k>` that already holds a copy of the warm build (copied and sha-checked
+ * before it starts), the backend's real warm-up request and then `requests` requests (`echoModeRequestPlan`, fresh
+ * resources, never one used before on that daemon). After each daemon closes, its own folder is listed. Never throws: a
+ * run with no answer is `{ failed }`.
+ * LIMIT: production shares ONE cache across a session's daemons; the probe gives each daemon its own, because al-runner's
+ * policy refuses every AL route to the cwd, so only a per-daemon folder can show the cache setting reached that daemon.
+ * The echo question is asked inside one daemon (orchestrator ruling 2026-12-05).
  */
 export async function runEchoModeProbe(
   env: V3ProbeEnv,
@@ -1349,11 +1445,12 @@ export async function runEchoModeProbe(
   }
   const start = deps.startDaemon ?? realDaemon(env, root);
   const nonce = deps.nonce ?? freshEchoNonce;
-  // The probe's one fresh cache (a caller that names one made it).
-  const cache = deps.cacheDir ?? (await mkdtemp(join(root, "cache-")));
+  // The probe's cache ROOT (a caller that names one made it): `warm/` for the warm step, `d<k>/` for measured daemon k.
+  const cacheRoot = deps.cacheDir ?? (await mkdtemp(join(root, "cache-")));
+  const warmCache = join(cacheRoot, "warm");
   const ctx: EchoJudgeContext = {
     sidecarDir: resolve(deps.sidecar.path, ".."),
-    cacheDir: cache,
+    cacheDir: cacheRoot,
     assemblyDirs: fingerprint.dirs,
     requests,
     realpath: rp,
@@ -1377,16 +1474,21 @@ export async function runEchoModeProbe(
   const warmNonce = nonce();
   let warmDaemon: EchoModeDaemon | undefined;
   try {
-    warmDaemon = await start(env.alRunnerPath, false, { assemblyDirs: fingerprint.dirs, cache });
+    warmDaemon = await start(env.alRunnerPath, false, {
+      assemblyDirs: fingerprint.dirs,
+      cache: warmCache,
+    });
     warmAnswer = await warmDaemon.ask(echoModeWarmStepBody(roots, warmNonce));
   } catch (err) {
     warmAnswer = { failed: String(err) };
   } finally {
     await warmDaemon?.close().catch(() => undefined);
   }
-  const afterWarm = await inspect(cache).catch(() => undefined);
+  const afterWarm = await inspect(warmCache).catch(() => undefined);
   const warm = judgeWarmStep(warmAnswer, warmNonce, ctx, afterWarm);
+  const prepare = deps.prepareDaemonCache ?? prepareDaemonCache;
   const runs: EchoModeRun[] = [];
+  let daemonIndex = 0;
   if (warm.fault === undefined)
     for (const replay of [false, true])
       for (const mode of ENTRY_MODES)
@@ -1395,11 +1497,31 @@ export async function runEchoModeProbe(
           let daemon: EchoModeDaemon | undefined;
           let broken: string | undefined;
           let warmup: EchoModeAnswer = { failed: "no daemon" };
+          // This daemon's OWN cache (`<root>/d<k>`), holding a copy of the warm step's built embedded helper.
+          const daemonCache = join(cacheRoot, `d${daemonIndex}`);
+          daemonIndex += 1;
+          let prepareFault: string | undefined;
+          try {
+            prepareFault = await prepare(warmCache, daemonCache, afterWarm);
+          } catch (err) {
+            prepareFault = `preparing ${daemonCache} threw: ${String(err)}`;
+          }
+          if (prepareFault !== undefined) {
+            runs.push({
+              replay,
+              mode,
+              run,
+              warmup: { failed: "no daemon" },
+              requests: [],
+              prepareFault,
+            });
+            continue;
+          }
           try {
             daemon = await start(env.alRunnerPath, replay, {
               sidecar: deps.sidecar,
               assemblyDirs: fingerprint.dirs,
-              cache,
+              cache: daemonCache,
             });
           } catch (err) {
             broken = String(err);
@@ -1436,7 +1558,16 @@ export async function runEchoModeProbe(
           } finally {
             await daemon?.close().catch(() => undefined);
           }
-          runs.push({ replay, mode, run, warmup, requests: reqs });
+          // What this daemon's own folder holds now: the positive proof that the cache setting reached THIS daemon.
+          const daemonState = await inspect(daemonCache).catch(() => undefined);
+          runs.push({
+            replay,
+            mode,
+            run,
+            warmup,
+            requests: reqs,
+            ...(daemonState !== undefined ? { cache: daemonState } : {}),
+          });
         }
   // Review m3(b): the folders must read the same after the last daemon closed; a change during the run voids both keys.
   let after: AssemblyFingerprint | undefined;
@@ -1456,8 +1587,7 @@ export async function runEchoModeProbe(
     afterRaw = `before: ${JSON.stringify(fingerprint)}; after: ${JSON.stringify(after)}`;
   }
   if (afterWhy !== undefined) return { ...stub(afterWhy, afterRaw), fingerprint };
-  const cacheAfter = await inspect(cache).catch(() => undefined);
-  return { input: { runs, warm, cache: cacheAfter, ctx }, fingerprint, requests };
+  return { input: { runs, warm, cache: afterWarm, ctx }, fingerprint, requests };
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

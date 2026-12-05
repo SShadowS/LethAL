@@ -43,10 +43,14 @@ The legs:
   (built by `encodeGroups`), then `ECHO_MODE_REQUESTS` (600) requests: N's plan (no echo, ECHOED, no echo) or P's plan (stop,
   stop ECHOED, stop, no stop, stop) first, then the plan repeated, every request with FRESH resource names and judged at
   full strength. Two `es` entries sit first and last of each request, the readers adjacent; each reports its own nonce, its
-  `base` (must be the passed sidecar's folder, after realpath) and its `cwd` (must lie under the probe's cache), so the
-  PASSED sidecar is proved positively, request by request. After the last daemon the cache must still hold the embedded
-  build and `dotnet-sidecar/run/`; its listing is recorded in the output. A helper switch inside a request is not seen
-  (stated limit). A key is written to `echoDropFacts` (`.gated` and the ledger row) only when its output entry has
+  `base` (must be the passed sidecar's folder, after realpath), so the PASSED sidecar is proved positively, request by
+  request. There is no cwd read: al-runner's policy refuses every AL route to the cwd (Directory, File, Path, Environment,
+  AppDomain, Process). Instead the warm cache is `<root>/warm` and each measured daemon k has its OWN cache `<root>/d<k>`,
+  seeded before it starts with a copy of the warm build (sha256 checked), and after it closes that folder must hold a
+  compile cache entry, `dotnet-sidecar/run/` and the copied build with the same sha256, which shows the cache setting
+  reached THAT daemon (a miss or failed copy reads that daemon's key unmeasurable, with the folder's listing as evidence).
+  Stated limit: production shares one cache across a session's daemons; the probe gives each its own; the echo question is
+  asked inside one daemon (owner ruling 2026-12-05). A helper switch inside a request is not seen (stated limit). A key is written to `echoDropFacts` (`.gated` and the ledger row) only when its output entry has
   `measured: true` and `matches`, with `echoDropSidecarSha`, `echoDropAssemblyDirs` (sorted realpaths), `echoDropAssemblyHash`
   (sha256 of the sorted `folder, relative path, size, mtime` lines; a same-size rewrite that keeps its mtime is not seen),
   `echoDropAssemblyFiles` and `echoDropRequests`; a refresh strips all of them, a re-gate replaces them, and an output

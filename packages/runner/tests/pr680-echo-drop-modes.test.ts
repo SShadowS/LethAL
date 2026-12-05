@@ -62,10 +62,11 @@ import {
   echoModeWarmStepBody,
   echoModeWarmupBody,
   echoSidecarValue,
-  judgeCacheState,
+  judgeDaemonCache,
   judgeEchoModeFacts,
   parseEchoModeConfig,
   parseEchoModeFile,
+  prepareDaemonCache,
   probeTargetAl,
   readersWithDotnetCall,
   renameEntryAl,
@@ -133,7 +134,7 @@ interface Sim {
     entry: string,
     nonce: string,
     prev: string | undefined,
-  ) => { sidecar?: string; base?: string; cwd?: string } | "drop" | undefined;
+  ) => { sidecar?: string; base?: string } | "drop" | undefined;
   /** What A_Reader1 reports as dn and asm instead of the right values. */
   dotnet?: (i: Info, entry: string, own: string) => { dn?: string; asm?: string } | undefined;
   /** Replaces what a reader reports (`<omit>` as a value leaves that field out). */
@@ -194,6 +195,8 @@ interface Trace {
   starts: Start[];
   closes: number;
   asks: { body: Record<string, unknown> }[][];
+  /** "prepare:<daemon cache>" and "start:<cache>" in the order they happened (counters, never time). */
+  events: string[];
 }
 type BodyEntry = { id: string; resources: Record<string, string>; stopGroup?: string };
 
@@ -219,6 +222,7 @@ function layoutOf(mode: EntryMode, entries: readonly BodyEntry[]): EchoLayout {
 function fakeDaemons(sim: Sim, trace: Trace) {
   return async (binary: string, replay: boolean, opts: EchoDaemonOpts): Promise<EchoModeDaemon> => {
     trace.starts.push({ binary, replay, opts });
+    trace.events.push(`start:${opts.cache}`);
     let prevEs: string | undefined;
     let daemonRun: EchoRunKind | undefined;
     let served = 0;
@@ -248,7 +252,7 @@ function fakeDaemons(sim: Sim, trace: Trace) {
                   name: `${ECHO_ES_CU}.Proof`,
                   status: "fail",
                   notRun: false,
-                  message: `MEASURED sidecar=${echoSidecarValue(nonce)} base=${EMBEDDED_BASE} cwd=${CACHE}/dotnet-sidecar/run/w`,
+                  message: `MEASURED sidecar=${echoSidecarValue(nonce)} base=${EMBEDDED_BASE}`,
                 },
               ],
               hashes,
@@ -299,13 +303,12 @@ function fakeDaemons(sim: Sim, trace: Trace) {
             if (v === "drop") continue;
             const sidecar = v?.sidecar ?? echoSidecarValue(own);
             const base = v?.base ?? (passed ? SIDECAR_DIR : EMBEDDED_BASE);
-            const cwd = v?.cwd ?? `${CACHE}/dotnet-sidecar/run/${entry}`;
             rows.push({
               entry,
               name: `${ECHO_ES_CU}.${n}`,
               status: "fail",
               notRun: false,
-              message: `MEASURED sidecar=${sidecar} base=${base} cwd=${cwd}`,
+              message: `MEASURED sidecar=${sidecar} base=${base}`,
             });
             continue;
           }
@@ -369,8 +372,11 @@ function fakeDaemons(sim: Sim, trace: Trace) {
   };
 }
 
+const EMBEDDED_DLL = "dotnet-sidecar/embedded-key/AlDotNetSidecar.dll";
+const EMBEDDED_SHA = "a".repeat(64);
 const GOOD_CACHE: EchoCacheState = {
-  embeddedDlls: ["dotnet-sidecar/embedded-key/AlDotNetSidecar.dll"],
+  embeddedDlls: [EMBEDDED_DLL],
+  embeddedShas: { [EMBEDDED_DLL]: EMBEDDED_SHA },
   hasRun: true,
   top: ["dotnet-sidecar", "compile"],
   listing: ["dotnet-sidecar", "compile"],
@@ -381,8 +387,20 @@ interface ProbeOpts {
   nonce?: () => string;
   requests?: number;
   config?: EchoModeConfig;
-  /** The cache as listed after the warm step, then after the last daemon. */
-  cache?: { afterWarm?: EchoCacheState; end?: EchoCacheState };
+  /**
+   * The warm cache as listed after the warm step, and each measured daemon's own cache as listed after it closed
+   * (`daemon(k, path)`: undefined means the good one; `null` means it could not be listed).
+   */
+  cache?: {
+    afterWarm?: EchoCacheState;
+    daemon?: (k: number, path: string) => EchoCacheState | null | undefined;
+  };
+  /** The step that puts the warm build into a daemon's own cache: its fault text, or undefined. Default: none. */
+  prepare?: (
+    warmCache: string,
+    daemonCache: string,
+    warm: EchoCacheState | undefined,
+  ) => Promise<string | undefined>;
   fingerprintFails?: boolean;
   /** The fingerprint read after the last daemon: `"changed"` reads another hash, `"throws"` throws. */
   fingerprintAfter?: "changed" | "throws";
@@ -391,9 +409,8 @@ interface ProbeOpts {
 async function probe(o: ProbeOpts = {}) {
   const root = await mkdtemp(join(tmpdir(), "pr680-"));
   roots.push(root);
-  const trace: Trace = { starts: [], closes: 0, asks: [] };
+  const trace: Trace = { starts: [], closes: 0, asks: [], events: [] };
   let n = 0;
-  let listed = 0;
   let fingerprints = 0;
   const out = await runEchoModeProbe(
     { alRunnerPath: BIN, expectedVersion: "", packagesDir: "/p", bcVersion: "28" },
@@ -414,9 +431,16 @@ async function probe(o: ProbeOpts = {}) {
         const hash = fingerprints > 1 && o.fingerprintAfter === "changed" ? "c" : "b";
         return { dirs: [...dirs], hash: hash.repeat(64), files: 3 }; // the order given, as the real one keeps it
       },
-      inspectCache: async () => {
-        listed += 1;
-        return (listed === 1 ? o.cache?.afterWarm : o.cache?.end) ?? GOOD_CACHE;
+      prepareDaemonCache: async (warmCache, daemonCache, warm) => {
+        trace.events.push(`prepare:${daemonCache}`);
+        return o.prepare?.(warmCache, daemonCache, warm);
+      },
+      inspectCache: async (path) => {
+        if (path === `${CACHE}/warm`) return o.cache?.afterWarm ?? GOOD_CACHE;
+        const k = Number(/\/d(\d+)$/.exec(path)?.[1]);
+        const r = o.cache?.daemon?.(k, path);
+        if (r === null) throw new Error("not listed");
+        return r ?? GOOD_CACHE;
       },
     },
   );
@@ -514,8 +538,13 @@ describe("PR-680 r5b: the probe's plan, bodies and expected rows", () => {
       expect(s.opts.sidecar).toBe(FAKE_SIDECAR);
       expect(s.opts.assemblyDirs).toEqual([ASM_DIR]);
     }
-    // ONE cache for the whole probe
-    expect(new Set(trace.starts.map((s) => s.opts.cache))).toEqual(new Set([CACHE]));
+    // Red: give the daemons one shared cache again, or name them by anything but their index.
+    // The warm step has `<root>/warm`; measured daemon k has its OWN `<root>/d<k>`, in loop order.
+    expect(warm?.opts.cache).toBe(`${CACHE}/warm`);
+    expect(rest.map((s) => s.opts.cache)).toEqual(
+      Array.from({ length: 12 }, (_, k) => `${CACHE}/d${k}`),
+    );
+    expect(new Set(trace.starts.map((s) => s.opts.cache)).size).toBe(13);
     // the loop order: replay, mode, then N before P; each (replay, mode, run) once
     expect(rest.map((s) => (s.replay ? 1 : 0)).join("")).toBe("000000111111");
     expect(trace.asks[0]).toHaveLength(1); // the warm step: one request
@@ -725,20 +754,27 @@ describe("PR-680 r5b: the probe's AL", () => {
     expect(() => readersWithDotnetCall("codeunit 1 x { }")).toThrow(/exactly once/);
   });
 
-  test("the extra target AL names the configured probe type and reads base, cwd and the probe's assembly", () => {
+  // Red: put a cwd read back into the AL (al-runner's policy refuses Directory, Environment, File, Path, AppDomain and
+  // Process: the NotRun row would make every es row, and so both keys, unmeasurable).
+  test("the extra target AL names the configured probe type and reads base and the probe's assembly, and has NO cwd read", () => {
     const al = probeTargetAl({ assembly: "My.Asm", type: "My.Ns.T" });
     expect(al).toContain('assembly("My.Asm")');
     expect(al).toContain('type("My.Ns.T"; "P680 Probe")');
     expect(al).toContain("Context.BaseDirectory");
-    // the cwd is read with a static call on System.IO.Directory (al-runner refuses Environment.CurrentDirectory)
-    // Red: go back to `Env.CurrentDirectory`, or drop the cwd read altogether.
-    expect(al).toContain('type("System.IO.Directory"; "P680 Directory")');
-    expect(al).toContain('Dir: DotNet "P680 Directory";');
-    expect(al).toContain("exit(ConvertStr(Dir.GetCurrentDirectory(), ' ', '|'));");
-    expect(al).not.toContain("System.Environment");
-    expect(al).not.toContain("CurrentDirectory;");
     expect(al).toContain("GetDotNetType(Probe)");
     expect(al).toContain("A.Location");
+    for (const banned of [
+      "Cwd",
+      "cwd",
+      "Directory",
+      "Environment",
+      "CurrentDirectory",
+      "GetCurrentDirectory",
+      "AppDomain",
+      "Process",
+      "System.IO",
+    ])
+      expect(al.replaceAll("Context.BaseDirectory", ""), banned).not.toContain(banned);
   });
 
   test("the written apps use unique object ids, all in 50810-50829", async () => {
@@ -820,9 +856,14 @@ describe("PR-680: evidence, the raw material behind an unmeasurable or diverged 
         "cache after the warm step",
       ],
       [
-        "cache after the last daemon",
-        { cache: { end: { ...GOOD_CACHE, hasRun: false } } },
-        "cache listing:",
+        "a daemon's own cache lacks run/",
+        { cache: { daemon: (k) => (k === 0 ? { ...GOOD_CACHE, hasRun: false } : undefined) } },
+        "its own cache listing",
+      ],
+      [
+        "the warm build could not be put into a daemon's cache",
+        { prepare: async () => "copy refused" },
+        "copy refused",
       ],
       // Red (gap 2): drop `v.evid.es ??= raw()` (the "(none)" fallback would still contain "first raw:").
       ["es fault", { sim: { es: () => ({ sidecar: "REFUSED" }) } }, "first raw: N replay=0"],
@@ -1368,9 +1409,9 @@ describe("PR-680 r5b: the judge", () => {
   });
 });
 
-describe("PR-680 r5b: the helper's identity (es base and cwd) and the warm step", () => {
+describe("PR-680 r5b: the helper's identity (es base) and the warm step", () => {
   // Red: judge an es only for its nonce.
-  test("an es row missing, another es's nonce, a base that is not the passed folder, or a cwd outside the probe's cache reads unmeasurable for BOTH keys", async () => {
+  test("an es row missing, another es's nonce, or a base that is not the passed folder reads unmeasurable for BOTH keys", async () => {
     const cases: Sim[] = [
       { es: (i, e) => (i.run === "N" && i.req === 1 && e === "s3" ? "drop" : undefined) },
       {
@@ -1380,7 +1421,6 @@ describe("PR-680 r5b: the helper's identity (es base and cwd) and the warm step"
       { es: (i) => (i.run === "N" && i.req === 3 ? { sidecar: "REFUSED" } : undefined) },
       { es: (i) => (i.run === "P" && i.req === 3 ? { base: EMBEDDED_BASE } : undefined) },
       { es: (i) => (i.run === "N" && i.req === 0 ? { base: "/fake/other-folder" } : undefined) },
-      { es: (i) => (i.run === "P" && i.req === 1 ? { cwd: "/somewhere/else" } : undefined) },
     ];
     for (const sim of cases) {
       const f = (await judged({ sim })).facts;
@@ -1455,18 +1495,107 @@ describe("PR-680 r5b: the helper's identity (es base and cwd) and the warm step"
     expect(failed.trace.starts).toHaveLength(1);
   });
 
-  // Red: judge only that a dll exists, once, right after the warm step.
-  test("a cache listing after the last daemon without the embedded build, dotnet-sidecar/run/ or a compile cache reads unmeasurable", async () => {
-    for (const end of [
-      { ...GOOD_CACHE, embeddedDlls: [] },
-      { ...GOOD_CACHE, hasRun: false },
-      { ...GOOD_CACHE, top: ["dotnet-sidecar"] },
-    ]) {
-      const f = (await judged({ cache: { end } })).facts;
-      expect(verdicts(f)).toEqual(ALL("unmeasurable"));
+  // Red: judge only the warm cache (once), or only one of the three pieces, or one daemon's folder for every key.
+  test("a daemon's OWN cache missing its compile cache, run/ or the copied build reads THAT key unmeasurable, never the other", async () => {
+    const pieces: [string, EchoCacheState | null][] = [
+      ["no compile cache", { ...GOOD_CACHE, top: ["dotnet-sidecar"] }],
+      ["no run/", { ...GOOD_CACHE, hasRun: false }],
+      ["no copied build", { ...GOOD_CACHE, embeddedDlls: [], embeddedShas: {} }],
+      ["another sha256", { ...GOOD_CACHE, embeddedShas: { [EMBEDDED_DLL]: "b".repeat(64) } }],
+      ["not listed", null],
+    ];
+    // daemon 0 is an N run (key echo-drop:sidecar), daemon 1 a P run (key echo-drop:sidecar+stop)
+    for (const [name, bad] of pieces) {
+      const n = await judged({ cache: { daemon: (k) => (k === 0 ? bad : undefined) } });
+      expect(verdicts(n.facts), name).toEqual({
+        "echo-drop:sidecar": "unmeasurable",
+        "echo-drop:sidecar+stop": "matches",
+      });
+      expect(n.facts[0]?.evidence, name).toContain("its own cache listing");
+      const p = await judged({ cache: { daemon: (k) => (k === 1 ? bad : undefined) } });
+      expect(verdicts(p.facts), name).toEqual({
+        "echo-drop:sidecar": "matches",
+        "echo-drop:sidecar+stop": "unmeasurable",
+      });
     }
-    expect(judgeCacheState(GOOD_CACHE)).toBeUndefined();
-    expect(judgeCacheState(undefined)).toContain("not listed");
+    expect(judgeDaemonCache(GOOD_CACHE, GOOD_CACHE.embeddedShas)).toBeUndefined();
+    expect(judgeDaemonCache(undefined, GOOD_CACHE.embeddedShas)).toContain("not listed");
+    expect(judgeDaemonCache(GOOD_CACHE, undefined)).toContain("no embedded build");
+  });
+
+  // Red: let the judge keep reading cwd (the AL has none: every es row would read cwd=none and fail).
+  test("an es row with no cwd at all is judged on its nonce and base alone", async () => {
+    const r = await judged();
+    expect(verdicts(r.facts)).toEqual(MATCH);
+    for (const a of r.trace.asks)
+      for (const q of a) expect(JSON.stringify(q.body)).not.toContain("cwd");
+    expect(r.facts[0]?.detail).not.toContain("cwd=");
+  });
+
+  // Red: start a daemon before its cache was prepared, or ignore the prepare fault.
+  test("the warm build is put into each daemon's cache BEFORE it starts; a failed prepare reads that key unmeasurable and starts nothing", async () => {
+    const { trace } = await probe();
+    // every measured start is directly preceded by its own prepare
+    const measured = trace.events.filter((e) => /\/d\d+$/.test(e));
+    expect(measured).toHaveLength(24);
+    for (let k = 0; k < 12; k++) {
+      expect(measured[2 * k]).toBe(`prepare:${CACHE}/d${k}`);
+      expect(measured[2 * k + 1]).toBe(`start:${CACHE}/d${k}`);
+    }
+    const failed = await judged({
+      prepare: async (_w, dc) => (dc.endsWith("/d2") ? "copy refused" : undefined),
+    });
+    // d2 is the third run: replay 0, second mode, N: only the N key
+    expect(verdicts(failed.facts)).toEqual({
+      "echo-drop:sidecar": "unmeasurable",
+      "echo-drop:sidecar+stop": "matches",
+    });
+    expect(failed.facts[0]?.evidence).toContain("copy refused");
+    expect(failed.trace.starts.some((s) => s.opts.cache.endsWith("/d2"))).toBe(false);
+  });
+
+  // Red: skip the sha256 comparison, swallow a failed copy, or copy to another relative path.
+  test("prepareDaemonCache copies the build folder to the same relative path and refuses a sha256 mismatch, a failed copy or no build", async () => {
+    const root = await mkdtemp(join(tmpdir(), "pr680-prep-"));
+    roots.push(root);
+    const warm = join(root, "warm");
+    const rel = join("dotnet-sidecar", "key1", "AlDotNetSidecar.dll");
+    await mkdir(join(warm, "dotnet-sidecar", "key1"), { recursive: true });
+    await writeFile(join(warm, rel), "built helper bytes");
+    await writeFile(join(warm, "dotnet-sidecar", "key1", "Other.dll"), "next to it");
+    const sha = createHash("sha256").update("built helper bytes").digest("hex");
+    const state: EchoCacheState = {
+      embeddedDlls: [rel],
+      embeddedShas: { [rel]: sha },
+      hasRun: false,
+      top: ["dotnet-sidecar"],
+      listing: [],
+    };
+    const d0 = join(root, "d0");
+    expect(await prepareDaemonCache(warm, d0, state)).toBeUndefined();
+    const { readFile } = await import("node:fs/promises");
+    expect(await readFile(join(d0, rel), "utf8")).toBe("built helper bytes");
+    expect(await readFile(join(d0, "dotnet-sidecar", "key1", "Other.dll"), "utf8")).toBe(
+      "next to it",
+    );
+    // the warm build's recorded sha256 is not what is on disk
+    const wrong = { ...state, embeddedShas: { [rel]: "b".repeat(64) } };
+    expect(await prepareDaemonCache(warm, join(root, "d1"), wrong)).toContain("hashes to");
+    // a build that is not in the warm cache: the copy fails
+    const gone = {
+      ...state,
+      embeddedDlls: [join("dotnet-sidecar", "nokey", "AlDotNetSidecar.dll")],
+    };
+    expect(await prepareDaemonCache(warm, join(root, "d2"), gone)).toContain(
+      "copying the warm build",
+    );
+    // nothing to copy
+    expect(await prepareDaemonCache(warm, join(root, "d3"), undefined)).toContain(
+      "no embedded build",
+    );
+    expect(
+      await prepareDaemonCache(warm, join(root, "d4"), { ...state, embeddedDlls: [] }),
+    ).toContain("no embedded build");
   });
 
   test("no assembly folder configured, or a folder that cannot be fingerprinted: both keys unmeasurable and NO daemon is started", async () => {
