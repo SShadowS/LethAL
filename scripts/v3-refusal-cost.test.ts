@@ -258,6 +258,26 @@ test("PR-596: the read permission denial on table 2000000095 is #7854's family",
   ).not.toBe("permission-denial-2000000095");
 });
 
+// PR-691: RelationFieldNo is #10396 (follow-up of the closed #8592); the shared ClearAll store is #9657. Red: keep
+// #8592 on relationfieldno, or drop the ClearAll family (its text then falls to unmapped).
+test("PR-691: RelationFieldNo is #10396's family and the shared ClearAll store #9657's", () => {
+  for (const [text, id, issue] of [
+    [
+      "NotRun: out-of-scope: the value of field 'RelationFieldNo' of platform table 'Field' is not known for field 'F' of table 'T', a TableRelation without a field of a shape not measured",
+      "relationfieldno",
+      "#10396",
+    ],
+    [
+      'NotRun: out-of-scope: ClearAll of a global codeunit variable whose instance another variable shares, in a shape the corpus does not pin: store "S" (owner "O"): an instance shared and never called held by a plain codeunit is not measured for a global kinds store',
+      "clearall-shared-store",
+      "#9657",
+    ],
+  ] as const) {
+    expect(familyOf(text)).toBe(id);
+    expect(FAMILIES.find((f) => f.id === id)?.issue).toBe(issue);
+  }
+});
+
 // PR-608 (R1303): xml-dom's three refusal texts, each under its upstream issue. Red: drop a family, or misspell its pattern.
 test("PR-608: xml-dom's refusal texts are #10044's, #8087's and #8024's families", () => {
   for (const [text, id, issue] of [
@@ -486,7 +506,7 @@ test("the ranking sums over the runs; a run without BC shows dashes for the join
   );
   const md = render([a, b]);
   const rows = md.split("\n").filter((l) => /^\| \d+ \|/.test(l));
-  expect(rows[0]).toContain("#8592");
+  expect(rows[0]).toContain("#10396");
   expect(rows[1]).toContain("#8002");
   expect(rows[0]).toContain("| 0 / 1 / 0 / - / - |");
 });

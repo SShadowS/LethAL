@@ -116,10 +116,19 @@ export const FAMILIES: readonly Family[] = [
     pattern: /changed (number sequence|IsolatedStorage key)/,
   },
   {
+    // PR-691: #8592 is closed; DO's three Base Application fields (source tables keyed off the probes' keys) are #10396
     id: "relationfieldno",
-    issue: "#8592",
+    issue: "#10396",
     label: "Field.RelationFieldNo of a TableRelation without a field, unmeasured shape",
     pattern: /RelationFieldNo/,
+  },
+  {
+    // PR-691 (U1): a plain owner's store shared through a by-value Interface parameter and never called, as System
+    // Application's Rest Client Impl. Initialize() does; the open item of #9657 (BC 28.4 reading posted there)
+    id: "clearall-shared-store",
+    issue: "#9657",
+    label: "ClearAll of a global codeunit store another variable shares, unmeasured shape",
+    pattern: /ClearAll of a global codeunit variable whose instance another variable shares/,
   },
   {
     // PR-683: #9266 (closed) fixed chains; DO's report, a tree that branches below the top, is #10378 (PR-682, BC-measured)
