@@ -150,7 +150,9 @@ The legs:
 - ED (PR-679, R1327 step 2; pre-commitment `docs/superpowers/specs/2026-12-05-pr679-echo-drop.md`):
   - What it runs: S1E's session again with the per-group echo entries dropped. The backend's `echoDropRecord` seam
     forces condition 1 (the build's record), so every candidate measures the drop; every group is then judged by its
-    entries' `resourcesHash`.
+    entries' `resourcesHash`. It also sets `noEmbeddedHelper` (PR-688, R1351): sandbox-app makes no .NET call, so ED
+    still measures the drop's own path, while no production session drops an echo (al-runner builds and starts its
+    embedded .NET helper whenever .NET 8 is reachable, and no fact measured the drop with it).
   - Judged against S1E from the same run: per mutant equal (verdict, killingTest, text), 3 / 17 / 6 over 26; no group
     echo sent; `entriesSent` exactly S1E's less S1E's group echoes; `resourcesHashMismatches`, `hashlessNotRun`, the three
     fallbacks (cut, batch, kept), the three kept-on-an-unmeasured-path counters and `echoMismatches` all 0; pairs, live, bound checks,
