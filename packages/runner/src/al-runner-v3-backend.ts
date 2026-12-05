@@ -1783,6 +1783,14 @@ export function v3RowVerdict(
   return verdict;
 }
 
+/**
+ * PR-685: whether al-runner will find a `dotnet-sidecar/` beside its binary (it looks there whatever the config says,
+ * R1017). Both the configured path's folder and the resolved binary's folder are read; either one counts.
+ */
+export function sidecarBesideBinary(configured: string, resolved: string): boolean {
+  return [configured, resolved].some((p) => existsSync(join(dirname(p), "dotnet-sidecar")));
+}
+
 /** R886: the file `alRunnerV3.dotnetSidecar` names, absolute and with its symlinks resolved (R950: once, as the
  *  binary is, so a move of `current` never swaps the sidecar under a running session); refused by name when missing. */
 export function namedSidecar(configured: string): string {
@@ -4129,6 +4137,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     }
     this.cfg = { ...cfg, alRunnerPath: resolveV3Binary(cfg.alRunnerPath) };
     if (typeof cfg.dotnetSidecar === "string") this.sidecarPath = resolve(cfg.dotnetSidecar); // R886
+    this.configuredAlRunnerPath = cfg.alRunnerPath; // PR-685
+    this.sidecarBesideSeen = sidecarBesideBinary(cfg.alRunnerPath, this.cfg.alRunnerPath);
     this.speculateOn = cfg.speculateBaseline ?? readSpeculateBaseline();
     this.sequentialSamplesEnv = readSequentialSamples();
     this.packEntries = cfg.packEntries ?? readPackEntries(); // refuses a bad value here, at startup
@@ -4511,6 +4521,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     if (record !== undefined) return record;
     if (this.sidecarPath !== undefined)
       return "its daemons run the .NET sidecar, which no fact measured the selector cache on (R1327, PR-680)";
+    if (this.sidecarBeside)
+      return "its al-runner binary has a dotnet-sidecar/ beside it, which al-runner loads whatever the config says, and no fact measured the selector cache with it (PR-685, R1327)";
     return undefined;
   }
 
@@ -4612,6 +4624,23 @@ export class AlRunnerV3Backend implements ExecutionBackend {
    * its `.gated`.
    */
   private sidecarPath: string | undefined;
+  /**
+   * PR-685: al-runner loads a `dotnet-sidecar/` folder beside its own binary whatever the config says (R1017, which is
+   * why the gate runs a plain copy), so a session whose binary has one runs sidecar daemons even when `sidecarPath` is
+   * unset (`dotnetSidecar: false`, a refused pin). Read at construction and again on every read until it is seen
+   * (review: R1016 can copy a sidecar into a build folder later, and a restarted daemon would load it); once true, latched.
+   */
+  private sidecarBesideSeen: boolean;
+  private get sidecarBeside(): boolean {
+    if (!this.sidecarBesideSeen)
+      this.sidecarBesideSeen = sidecarBesideBinary(
+        this.configuredAlRunnerPath,
+        this.cfg.alRunnerPath,
+      );
+    return this.sidecarBesideSeen;
+  }
+  /** PR-685: `alRunnerV3.path` as configured, before R950's resolve (read with the resolved path). */
+  private readonly configuredAlRunnerPath: string;
   /** R941/R943: the probing paths, absolute, as the .NET helper's assembly folders (empty when none). */
   private dotnetAssemblyDirs(): string[] {
     return (this.cfg.assemblyProbingPaths ?? []).map((d) => resolve(d));
@@ -9974,7 +10003,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       kind !== "warmup" &&
       !echoForced &&
       this.cfg.echoDrop !== "off" &&
-      this.sidecarPath !== undefined &&
+      (this.sidecarPath !== undefined || this.sidecarBeside) &&
       (this.seams.echoDropRecord === true || this.echoDropWhyOff === undefined)
     )
       lane.stats.echoKeptSidecar += 1;

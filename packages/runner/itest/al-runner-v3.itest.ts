@@ -62,6 +62,7 @@ import {
   V3_REFUSED_NEARBY_TAG,
   V3_REFUSED_READER_TAG,
   V3_STATE_NOTE_TAG,
+  sidecarBesideBinary,
 } from "../src/al-runner-v3-backend";
 import { MEMORY_HEADROOM_GB_DEFAULT, baselineSampleIds } from "../src/al-runner-v3-baseline-check";
 import { AL_RUNNER_V3_NOT_AUTHORITATIVE } from "../src/al-runner-v3-config";
@@ -3358,6 +3359,12 @@ async function main(): Promise<void> {
     process.env.LETHAL_V3_GATE_RECEIPT,
   );
   if (observeRefused !== undefined) throw new Error(observeRefused);
+  // PR-685 (R1017): the gate measures a binary with no dotnet-sidecar/ beside it, which al-runner would load whatever the
+  // config says; the update script gates a plain copy. Refused by name, before any leg, rather than measured with a sidecar.
+  if (sidecarBesideBinary(BIN, BIN))
+    throw new Error(
+      `al-runner-v3 itest: ${BIN} has a dotnet-sidecar/ beside it, which al-runner loads whatever the config says (R1017), so the gate's sidecar-free legs and leg ED would run with a sidecar (PR-685). Gate it through scripts/al-runner-v3-update.ts (it runs a plain copy), or point LETHAL_ALRUNNER_V3_PATH at a copy of the binary in a folder without dotnet-sidecar/.`,
+    );
   // PR-88: the pins switch is validated and refused beside a receipt before any leg runs.
   const pinsRefused = observePinsWithReceiptRefusal();
   if (pinsRefused !== undefined) throw new Error(pinsRefused);
