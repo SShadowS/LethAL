@@ -110,6 +110,7 @@ import {
   parseGatedBuilds,
   v3ReadingsDigest,
 } from "../packages/runner/src/al-runner-v3-pins";
+import { SIDECAR_FACT } from "../packages/runner/src/al-runner-v3-sidecar-fact";
 import {
   type SleepVerdict,
   describeSleepVerdict,
@@ -234,6 +235,16 @@ export interface UpdateDeps {
    */
   familySweep?(candidate: string, current: string, out: string): Promise<readonly string[]>;
   /**
+   * PR-676 (R1327 step 1): leg SC, `scripts/al-runner-v3-sidecar-fact.ts` on `binary`, which has its .NET sidecar beside
+   * it; returns the fact's verdict and measured text. GATE-ONLY: its reading goes into `.gated`'s `sidecarFacts` and
+   * never decides the gate. Optional: absent (test rigs), nothing is run and nothing is recorded.
+   */
+  sidecarFact?(binary: string): Promise<{
+    readonly verdict: string;
+    readonly measured: string;
+    readonly policyBlobSha?: string;
+  }>;
+  /**
    * PR-59: the read-only scan of our open upstream issues whose maintainer comment names a build (`upstream-fixed-scan.ts`),
    * with the regression set's rows on current; returns its lines. Optional: absent (test rigs), nothing is run. Run once per
    * `dailyOnce`, outside the gate lock; it never decides anything.
@@ -331,6 +342,46 @@ export async function stageWithSidecar(
     const note = `sidecar not staged: ${String(err)}`.slice(0, 400);
     await deps.log(`${deps.now()} ${version}: ${note} (the build still gates)`);
     return { binary, dir, fields: { dotnetSidecarNote: note } };
+  }
+}
+
+/**
+ * PR-676 (R1327 step 1): leg SC. The sidecar-channel fact on `on.binary` (it has its .NET sidecar beside it), as
+ * `{ [SIDECAR_FACT]: verdict }` for `.gated`'s `sidecarFacts`. With no sidecar (`on.note`), a run that throws, or an answer
+ * that is not a verdict, the reading is `unmeasurable` (never `matches`), with a log line saying why. `undefined` only when
+ * the deps have no `sidecarFact` (test rigs): nothing is recorded. Never throws; never changes the gate's outcome.
+ * `policyBlobSha`: the al-runner policy file the reading was taken under (review: step 2 compares it with the build's),
+ * only with a verdict the run gave.
+ */
+export async function legSidecar(
+  deps: UpdateDeps,
+  tag: string,
+  on: { readonly binary: string } | { readonly note: string },
+): Promise<
+  | { readonly facts: Readonly<Record<string, string>>; readonly policyBlobSha?: string }
+  | undefined
+> {
+  if (deps.sidecarFact === undefined) return undefined;
+  const unmeasurable = { facts: { [SIDECAR_FACT]: "unmeasurable" } };
+  if ("note" in on) {
+    await deps.log(`${deps.now()} ${tag}: leg SC unmeasurable: no .NET sidecar (${on.note})`);
+    return unmeasurable;
+  }
+  try {
+    const f = await deps.sidecarFact(on.binary);
+    await deps.log(`${deps.now()} ${tag}: leg SC ${SIDECAR_FACT} ${f.verdict}: ${f.measured}`);
+    if (f.verdict !== "matches" && f.verdict !== "diverged" && f.verdict !== "unmeasurable")
+      return unmeasurable;
+    const sha = f.policyBlobSha;
+    return {
+      facts: { [SIDECAR_FACT]: f.verdict },
+      ...(sha !== undefined && /^[0-9a-f]{40}$/.test(sha) ? { policyBlobSha: sha } : {}),
+    };
+  } catch (err) {
+    await deps.log(
+      `${deps.now()} ${tag}: LEG SC FAILED (recorded unmeasurable): ${String(err).slice(0, 300)}`,
+    );
+    return unmeasurable;
   }
 }
 
@@ -1389,10 +1440,24 @@ export async function gateOne(
         : staged !== undefined && dirName !== undefined
           ? await keepStagedSidecar(deps, staged, dest, version)
           : await sidecarFields(deps, dest, version);
+    // PR-676 (R1327 step 1): leg SC on a pass, never on a refresh or a private gate (both returned above). It measures the
+    // binary in `dest` with the sidecar this pass records beside it: a candidate's kept staged sidecar (R1016), or on a
+    // re-gate `current`'s own, or the one just built for it. The gate itself stays sidecar-less (R1017); this reading
+    // never changes the outcome.
+    const sc = await legSidecar(
+      deps,
+      tag,
+      sidecar.dotnetSidecar !== undefined
+        ? { binary: join(dest, "al-runner") }
+        : { note: sidecar.dotnetSidecarNote ?? "no sidecar was recorded" },
+    );
+    const sidecarFacts = sc?.facts;
     const next: GatedBuild = {
       ...sidecar,
       ...(warnFacts !== undefined ? { warnFacts } : {}),
       ...(batchFacts !== undefined ? { batchFacts } : {}),
+      ...(sidecarFacts !== undefined ? { sidecarFacts } : {}),
+      ...(sc?.policyBlobSha !== undefined ? { sidecarPolicySha: sc.policyBlobSha } : {}),
       version,
       binarySha256: sha,
       lethalCommit: commit,
@@ -1441,6 +1506,8 @@ export async function gateOne(
           gatedAt: next.gatedAt ?? deps.now(),
           ...(warnFacts !== undefined ? { warnFacts } : {}),
           ...(batchFacts !== undefined ? { batchFacts } : {}),
+          ...(sidecarFacts !== undefined ? { sidecarFacts } : {}),
+          ...(sc?.policyBlobSha !== undefined ? { sidecarPolicySha: sc.policyBlobSha } : {}),
           ...(sidecar.dotnetSidecar !== undefined
             ? { dotnetSidecarSha256: sidecar.dotnetSidecar.sha256 }
             : {}),
@@ -2106,7 +2173,15 @@ export async function refreshRows(
       const next = fresh.map((r) => {
         if (r.id !== id) return r;
         // PR-117 (M-1): the old batchFacts go too; only this gate's own, under the same rule, come back.
-        const { warnFacts: _old, batchFacts: _oldBatch, ...rest } = r;
+        // PR-676: so do the old sidecarFacts. A refresh runs no leg SC, and the row's lethalCommit moves to a probe that
+        // did not take them; R1327 step 2 reads their absence as "not matches".
+        const {
+          warnFacts: _old,
+          batchFacts: _oldBatch,
+          sidecarFacts: _oldSidecar,
+          sidecarPolicySha: _oldPolicy,
+          ...rest
+        } = r;
         return {
           ...rest,
           readingsDigest: v3ReadingsDigest(pin),
@@ -2363,6 +2438,32 @@ export function realDeps(
         ),
         `family sweep took ${Math.round((Date.now() - started) / 1000)} s (pin and candidate)`,
       ];
+    },
+    // PR-676: leg SC from the gate worktree, at the commit just gated (its probe, and its filled `.alpackages`), in this
+    // process's own slot like the sweep. The script prints one JSON line last.
+    sidecarFact: async (binary) => {
+      // Review: an outer bound, so a stuck child cannot hold the gate lock (the smoke runs took about 2 minutes).
+      const out = await run(
+        [
+          "timeout",
+          "1800",
+          "bun",
+          join(gateWorktree, "scripts", "al-runner-v3-sidecar-fact.ts"),
+          "--bin",
+          binary,
+        ],
+        {},
+        gateWorktree,
+      );
+      const last = out.trim().split("\n").pop() ?? "";
+      const f = JSON.parse(last) as { verdict?: unknown; measured?: unknown; policyBlobSha?: unknown };
+      if (typeof f.verdict !== "string" || typeof f.measured !== "string")
+        throw new Error(`leg SC printed no fact: ${last.slice(0, 200)}`);
+      return {
+        verdict: f.verdict,
+        measured: f.measured,
+        ...(typeof f.policyBlobSha === "string" ? { policyBlobSha: f.policyBlobSha } : {}),
+      };
     },
     // PR-59: read-only; our open upstream issues the maintainer reports fixed.
     fixedScan: async () => {

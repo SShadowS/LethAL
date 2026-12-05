@@ -941,6 +941,10 @@ export interface GatedBuildEntry {
   readonly warnFacts?: Readonly<Record<string, string>>;
   /** PR-117: leg C's capability readings, only from a gate whose DBM batched and passed. */
   readonly batchFacts?: Readonly<Record<string, string>>;
+  /** PR-676: leg SC's readings, run on the build WITH its .NET sidecar (`GatedBuild.sidecarFacts`). */
+  readonly sidecarFacts?: Readonly<Record<string, string>>;
+  /** PR-676: the policy file's blob sha that reading was taken under (`GatedBuild.sidecarPolicySha`). */
+  readonly sidecarPolicySha?: string;
   /**
    * R886: the sha256 of the .NET sidecar dll built from this build's commit, or why it was not
    * built. A record only: nothing here moves a verdict, and the path is local, so it is not kept
@@ -964,6 +968,8 @@ const GATED_BUILD_KEYS = new Set([
   "gatedAt",
   "warnFacts",
   "batchFacts",
+  "sidecarFacts",
+  "sidecarPolicySha",
 ]);
 
 /** A digest of what a pin judges and changes, so an edit of a root pin cannot pass unseen. */
@@ -1001,6 +1007,17 @@ function gatedBuildFault(e: Record<string, unknown>): string | undefined {
     (typeof bf !== "object" || bf === null || Object.values(bf).some((v) => typeof v !== "string"))
   )
     return "batchFacts must map names to strings";
+  const sf = e.sidecarFacts;
+  if (
+    sf !== undefined &&
+    (typeof sf !== "object" || sf === null || Object.values(sf).some((v) => typeof v !== "string"))
+  )
+    return "sidecarFacts must map names to strings";
+  if (
+    e.sidecarPolicySha !== undefined &&
+    (typeof e.sidecarPolicySha !== "string" || !/^[0-9a-f]{40}$/.test(e.sidecarPolicySha))
+  )
+    return "bad sidecarPolicySha";
   if (
     e.dotnetSidecarSha256 !== undefined &&
     (typeof e.dotnetSidecarSha256 !== "string" || !/^[0-9a-f]{64}$/.test(e.dotnetSidecarSha256))
