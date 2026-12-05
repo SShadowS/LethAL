@@ -19,10 +19,12 @@ const posix = (p: string) =>
 const RP = posix(REPO);
 const NOREPO = mkdtempSync(join(tmpdir(), "nse-norepo-"));
 mkdirSync(join(NOREPO, "scripts"));
-// A checkout INSIDE scratch (a lane's scratch master worktree is one): scratch wins, so a redirect there is not blocked.
-const SCRATCH_REPO = mkdtempSync("/tmp/claude-pr684-test-");
-writeFileSync(join(SCRATCH_REPO, ".git"), "gitdir: elsewhere\n");
-afterAll(() => rmSync(SCRATCH_REPO, { recursive: true, force: true }));
+// A checkout INSIDE scratch (a lane's scratch master worktree is one) is made by its own test, under /tmp/claude-*: a
+// path Windows CI does not have (there `/tmp` is not a directory; made at load, it failed the whole file, PR-684).
+let scratchRepo: string | undefined;
+afterAll(() => {
+  if (scratchRepo !== undefined) rmSync(scratchRepo, { recursive: true, force: true });
+});
 
 /** Runs the hook; the block log goes to a fresh temp dir, never under /coord. */
 function run(command: string, cwd = "/work/lethal-wt/some-worktree") {
@@ -166,12 +168,17 @@ describe("writes into a tracked tree are blocked, each kind (PR-684)", () => {
     expect(r.log).toBe("");
   });
 
-  test("a checkout inside scratch is scratch: a redirect into its scripts/ is not blocked, an in-place sed still is", () => {
-    expect(run("echo x > scripts/a.ts", SCRATCH_REPO).status).toBe(0);
-    const r = run("sed -i 's/a/b/' scripts/a.ts", SCRATCH_REPO);
-    expect(r.status).toBe(2);
-    expect(r.rows.map((x) => [x[2], x[3]])).toEqual([["sed -i", "scratch"]]);
-  });
+  test.skipIf(process.platform === "win32")(
+    "a checkout inside scratch is scratch: a redirect into its scripts/ is not blocked, an in-place sed still is",
+    () => {
+      scratchRepo = mkdtempSync("/tmp/claude-pr684-test-");
+      writeFileSync(join(scratchRepo, ".git"), "gitdir: elsewhere\n");
+      expect(run("echo x > scripts/a.ts", scratchRepo).status).toBe(0);
+      const r = run("sed -i 's/a/b/' scripts/a.ts", scratchRepo);
+      expect(r.status).toBe(2);
+      expect(r.rows.map((x) => [x[2], x[3]])).toEqual([["sed -i", "scratch"]]);
+    },
+  );
 
   test.each([
     ["echo x > out.txt", REPO],
