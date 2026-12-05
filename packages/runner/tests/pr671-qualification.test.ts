@@ -6,11 +6,11 @@ import { join } from "node:path";
 import {
   type FileQualification,
   type QualificationLineage,
-  QualificationStore,
   type StoredQualification,
   decideQualification,
   qualificationsOf,
 } from "../src/bc-prune-qualification";
+import { QualificationStore, REUSE_MAX_AGE_MS } from "../src/bc-replay-reuse";
 
 const row = (file: string, line: number, payload: unknown) => ({
   siteKey: `${file}|${line}|op|0|1`,
@@ -91,6 +91,7 @@ describe("decideQualification (spec §2 rules 1-5)", () => {
   const base = {
     sourceSha256: "s1",
     nowIso: now,
+    maxAgeMs: REUSE_MAX_AGE_MS,
     auditShareN: 10,
     keyCost: (_k: string, ms: number) => ms / 2,
   };
@@ -122,7 +123,7 @@ describe("decideQualification (spec §2 rules 1-5)", () => {
       ...base,
       record: rec({ recordedAt: "2026-11-27T11:59:59.000Z" }),
     });
-    expect(d).toEqual({ act: false, why: "the qualifying shadow run is older than 7 days" });
+    expect(d).toEqual({ act: false, why: "the qualifying shadow run is older than the age cap" });
   });
   test("rule 5: a disqualified file is not acted on", () => {
     expect(

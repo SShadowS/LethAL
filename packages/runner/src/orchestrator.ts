@@ -9800,6 +9800,12 @@ async function runSessionBody(
   const sessionBuild = isBcServer(caps.kind) ? await readSessionBuild(cfg.backend) : {};
   // PR-606 (review M3): the prune's control check before the baseline, not after it (pruneBatchOf checks again).
   if (cfg.bcReachPrune !== undefined) {
+    // PR-671 §1: the prune's safety premise is R577 (a kill must reproduce in its own call); without it, refuse.
+    if (cfg.backend.killsMustReproduce !== true)
+      throw new BcReachPruneRefusedError(
+        "bc-reach-prune-kills-must-reproduce",
+        "the backend does not require a kill to reproduce (R577); SUFFIX-C's safety rests on it",
+      );
     if (sessionBuild.controlVersion === undefined)
       throw new BcReachPruneRefusedError(
         "bc-reach-prune-control-too-old",

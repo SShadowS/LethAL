@@ -91,6 +91,8 @@ const LINES = Array.from({ length: 80 }, (_, i) => i + 1);
 
 class PruneStub implements ExecutionBackend {
   readonly runnerBuild = v3RunnerBuild;
+  /** As bcdev (R582); PR-671 refuses the prune without it. */
+  killsMustReproduce = true;
   activations: Array<string | null> = [];
   /** One entry per backend call, in order. */
   readonly log: string[] = [];
@@ -293,6 +295,18 @@ describe("PR-606: the prune walk", () => {
     expect(b.runCalls).toBe(0);
     expect(b.manyCalls).toEqual([]);
     expect(b.log.filter((l) => !l.startsWith("activate"))).toEqual([]);
+    store.close();
+  });
+
+  test("PR-671 §1: a backend without R577's kill reproduction is refused by name before the baseline", async () => {
+    const b = new PruneStub();
+    b.killsMustReproduce = false;
+    const store = new ResultsStore(":memory:");
+    await expect(
+      session(b, { bcReachPrune: { mode: "shadow", doubleReplay: false } }, store),
+    ).rejects.toThrow("bc-reach-prune-kills-must-reproduce");
+    expect(b.runCalls).toBe(0);
+    expect(b.manyCalls).toEqual([]);
     store.close();
   });
 

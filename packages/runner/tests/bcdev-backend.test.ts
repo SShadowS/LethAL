@@ -762,6 +762,7 @@ codeunit 70000 "Some Codeunit"
 });
 
 describe("BcDevMcpBackend.run", () => {
+  // PR-671 §1 rests on this, and the prune refuses a backend without it.
   test("R582: bcdev declares the kill-reproduction rule (R577)", () => {
     expect(makeBackend(() => ({})).killsMustReproduce).toBe(true);
   });

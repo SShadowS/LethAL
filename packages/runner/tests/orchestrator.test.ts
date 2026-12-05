@@ -24975,6 +24975,7 @@ describe("R577: a kill must reproduce under the mutant", () => {
     expect(await groupCalls(true, true)).toBe((await groupCalls(false, true)) + 1);
   });
 
+  // PR-671 §1 rests on this: a kill's re-run replays only its own call's prefix, never an earlier call.
   test("U7 (R582 F2): chunked at 2, a warm kill's re-run replays its CHUNK's prefix, read back through itest:chunked's own fold", async () => {
     // Cold ledger, so the order is by name: chunks [T1, T2], [T3, T4], [T5]. M0001 dies at T4,
     // chunk position 2: replay and re-run must both be [T3, T4], never `ordered`'s four.

@@ -99,6 +99,8 @@ async function makeProject(two = false) {
 }
 
 class Stub implements ExecutionBackend {
+  /** As bcdev (R582); PR-671 refuses the prune without it. */
+  readonly killsMustReproduce = true;
   activations: Array<string | null> = [];
   readonly log: string[] = [];
   readonly manyCalls: Array<{ opts: RunManyOpts; active: string | null }> = [];

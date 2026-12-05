@@ -2,13 +2,9 @@
  * PR-671 §2 (spec 2026-12-05-pr671-bcdev-prune-acting.md): which target files the acting prune acts on. A COST gate,
  * never a safety gate. A seeding shadow run (double replay, not triggered, not quarantined) writes one row per file to
  * `bc_prune_qualification` in the PR-653 evidence store; the decision before a batch reads it. Nothing here decides a
- * verdict.
+ * verdict. Pure: this module never opens the evidence store (spec §4 test 9's guard). The store's table code is
+ * `QualificationStore`, beside the PR-653 store itself, and the orchestrator's reuse glue feeds the record in.
  */
-import { Database } from "bun:sqlite";
-import { mkdirSync } from "node:fs";
-import { dirname } from "node:path";
-import { REUSE_MAX_AGE_MS } from "./bc-replay-reuse";
-import { STORE_BUSY_TIMEOUT_MS } from "./store";
 
 /** The lineage: every PR-653 §2.1 key part that is not per sequence and not per batch. */
 export interface QualificationLineage {
@@ -122,6 +118,8 @@ export function decideQualification(a: {
   readonly record: StoredQualification | undefined;
   readonly sourceSha256: string;
   readonly nowIso: string;
+  /** Rule 4's age cap: the glue passes PR-653's `REUSE_MAX_AGE_MS` (7 days). */
+  readonly maxAgeMs: number;
   readonly auditShareN: number;
   readonly keyCost: (key: string, doubleReplayMs: number) => number;
 }): QualificationDecision {
@@ -129,8 +127,8 @@ export function decideQualification(a: {
   if (r === undefined || r.sourceSha256 !== a.sourceSha256)
     return { act: false, why: "no qualifying shadow run" };
   if (r.disqualified !== undefined) return { act: false, why: `disqualified: ${r.disqualified}` };
-  if (Date.parse(r.recordedAt) < Date.parse(a.nowIso) - REUSE_MAX_AGE_MS)
-    return { act: false, why: "the qualifying shadow run is older than 7 days" };
+  if (Date.parse(r.recordedAt) < Date.parse(a.nowIso) - a.maxAgeMs)
+    return { act: false, why: "the qualifying shadow run is older than the age cap" };
   if (r.e0 + r.suffixC === 0) return { act: false, why: "no E0 or SUFFIX-C row: never acted on" };
   if (!Number.isInteger(a.auditShareN) || a.auditShareN < 1)
     throw new Error(`qualification: audit share N must be an integer >= 1, got ${a.auditShareN}`);
@@ -141,21 +139,6 @@ export function decideQualification(a: {
     ? { act: true, netMs }
     : { act: false, why: `expected net ${Math.round(netMs)} ms <= 0`, netMs };
 }
-
-const SCHEMA = `CREATE TABLE IF NOT EXISTS bc_prune_qualification (
-  file TEXT NOT NULL,
-  lineage TEXT NOT NULL,
-  source_sha256 TEXT NOT NULL,
-  eligible INTEGER NOT NULL,
-  e0 INTEGER NOT NULL,
-  suffix_c INTEGER NOT NULL,
-  skipped_ms REAL NOT NULL,
-  keys TEXT NOT NULL,
-  recorded_run INTEGER NOT NULL,
-  recorded_at TEXT NOT NULL,
-  disqualified TEXT,
-  PRIMARY KEY (file, lineage)
-)`;
 
 /** The lineage as one text, every part required (an empty part throws: never a plausible default). */
 export function lineageOf(l: QualificationLineage): string {
@@ -175,112 +158,4 @@ export function lineageOf(l: QualificationLineage): string {
   if (parts.some((p) => p === ""))
     throw new Error(`qualification: an empty lineage part in ${JSON.stringify(l)}`);
   return JSON.stringify(parts);
-}
-
-/** The table, in the PR-653 evidence store's file. Each call opens and closes it. */
-export class QualificationStore {
-  constructor(readonly path: string) {
-    if (path === "") throw new Error("QualificationStore: an empty path");
-  }
-
-  private with<T>(f: (db: Database) => T): T {
-    if (this.path !== ":memory:") mkdirSync(dirname(this.path), { recursive: true });
-    const db = new Database(this.path);
-    try {
-      db.exec(`PRAGMA busy_timeout = ${STORE_BUSY_TIMEOUT_MS};`);
-      db.exec(SCHEMA);
-      return f(db);
-    } finally {
-      db.close();
-    }
-  }
-
-  /**
-   * A seeding run's rows replace the file's record on this lineage, except a disqualified one whose source is
-   * unchanged (rule 5: only a source change lifts it).
-   */
-  record(lineage: QualificationLineage, q: FileQualification, runId: number, at: string): void {
-    const lin = lineageOf(lineage);
-    this.with((db) =>
-      db
-        .query(
-          `INSERT INTO bc_prune_qualification (file, lineage, source_sha256, eligible, e0, suffix_c, skipped_ms, keys,
-             recorded_run, recorded_at, disqualified) VALUES (?,?,?,?,?,?,?,?,?,?,NULL)
-           ON CONFLICT(file, lineage) DO UPDATE SET source_sha256 = excluded.source_sha256,
-             eligible = excluded.eligible, e0 = excluded.e0, suffix_c = excluded.suffix_c,
-             skipped_ms = excluded.skipped_ms, keys = excluded.keys, recorded_run = excluded.recorded_run,
-             recorded_at = excluded.recorded_at, disqualified = NULL
-           WHERE disqualified IS NULL OR source_sha256 <> excluded.source_sha256`,
-        )
-        .run(
-          q.file,
-          lin,
-          q.sourceSha256,
-          q.eligible,
-          q.e0,
-          q.suffixC,
-          q.skippedMs,
-          JSON.stringify(q.keys),
-          runId,
-          at,
-        ),
-    );
-  }
-
-  find(lineage: QualificationLineage, file: string): StoredQualification | undefined {
-    const r = this.with(
-      (db) =>
-        db
-          .query("SELECT * FROM bc_prune_qualification WHERE file = ? AND lineage = ?")
-          .get(file, lineageOf(lineage)) as {
-          file: string;
-          source_sha256: string;
-          eligible: number;
-          e0: number;
-          suffix_c: number;
-          skipped_ms: number;
-          keys: string;
-          recorded_run: number;
-          recorded_at: string;
-          disqualified: string | null;
-        } | null,
-    );
-    if (r === null) return undefined;
-    return {
-      file: r.file,
-      sourceSha256: r.source_sha256,
-      eligible: r.eligible,
-      e0: r.e0,
-      suffixC: r.suffix_c,
-      skippedMs: r.skipped_ms,
-      keys: JSON.parse(r.keys) as Record<string, number>,
-      recordedRun: r.recorded_run,
-      recordedAt: r.recorded_at,
-      disqualified: r.disqualified ?? undefined,
-    };
-  }
-
-  /**
-   * Spec §5 step 4: a file is disqualified while its source is unchanged. Written explicitly (never through lineage
-   * staling); a file with no row yet gets one, so a later seeding run with the same source cannot qualify it.
-   */
-  disqualify(
-    lineage: QualificationLineage,
-    file: string,
-    sourceSha256: string,
-    why: string,
-    runId: number,
-    at: string,
-  ): void {
-    this.with((db) =>
-      db
-        .query(
-          `INSERT INTO bc_prune_qualification (file, lineage, source_sha256, eligible, e0, suffix_c, skipped_ms, keys,
-             recorded_run, recorded_at, disqualified) VALUES (?,?,?,0,0,0,0,'{}',?,?,?)
-           ON CONFLICT(file, lineage) DO UPDATE SET source_sha256 = excluded.source_sha256,
-             disqualified = excluded.disqualified`,
-        )
-        .run(file, lineageOf(lineage), sourceSha256, runId, at, why),
-    );
-  }
 }
