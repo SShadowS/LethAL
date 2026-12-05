@@ -3739,6 +3739,11 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     besideSidecarSha?: string;
     /** PR-680 (tests only): bends the entries a drop re-encoded without echoes, before the guard compares them. */
     echoDropReencodeTamper?: (entries: readonly SentEntry[]) => readonly SentEntry[];
+    /**
+     * PR-688 (R1351): ASSUME no daemon of this session runs al-runner's embedded .NET helper (it stops nothing). Only leg
+     * ED (sandbox-app makes no .NET call, so no reader depends on the helper) and unit tests set it; production never does.
+     */
+    noEmbeddedHelper?: boolean;
     /** PR-402: forces the `login-replay` build fact (unit tests that do not run `status()`). */
     loginReplayFact?: boolean;
     /** PR-256 (tests only): bends an entries body after it is built and before the shape guard. */
@@ -4611,7 +4616,10 @@ export class AlRunnerV3Backend implements ExecutionBackend {
    * whatever the config says (PR-685, R1349). Every sidecar-membership test goes through this method.
    */
   private echoSidecarSession(): boolean {
-    return this.sidecarPath !== undefined || this.sidecarBeside;
+    // PR-688 (R1351): al-runner builds and starts its embedded .NET helper whenever .NET 8 is reachable, so every
+    // session is a sidecar session unless a test or leg ED rules the helper out. Only a PASSED sidecar has a sha, so a
+    // session without one never lifts and keeps its echoes, counted under the sidecar reason.
+    return this.sidecarPath !== undefined || this.sidecarBeside || this.seams.noEmbeddedHelper !== true;
   }
 
   /** PR-680: does the session's sidecar (if it has one) have the sha256 leg EM measured the keys under? */
@@ -4666,6 +4674,9 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     // PR-680 (review m4): a session that only auto-loads the sidecar beside its binary names that, not "no measured set".
     if (this.sidecarPath === undefined && this.sidecarBeside)
       return "echo drop off (its al-runner binary has a dotnet-sidecar/ beside it, which al-runner loads whatever the config says; only a sidecar passed with --dotnet-sidecar was measured (PR-685, R1327, R1350)) (PR-680)";
+    // PR-688 (R1351): no sidecar passed, none beside: the embedded helper, which nothing measured.
+    if (this.sidecarPath === undefined && this.seams.noEmbeddedHelper !== true)
+      return "echo drop off (al-runner builds and starts its own embedded .NET helper whenever .NET 8 is reachable, with no --dotnet-sidecar and no folder beside the binary, and no fact measured the selector cache with it (PR-688, R1351)) (PR-679)";
     const hasSidecar = this.echoSidecarSession();
     // A request is on the sidecar set exactly when the session has a sidecar; it is on the stop set when it carries the stop.
     const sets: string[] = [];

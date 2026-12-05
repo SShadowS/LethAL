@@ -410,6 +410,11 @@ export async function lanesRig(
     sidecarBesideViaLink?: boolean;
     /** PR-685 (review): the binary sits in `<root>/bin` with NO dotnet-sidecar/ (a test may add one later). */
     binaryInFolder?: boolean;
+    /**
+     * PR-688: the daemons may start al-runner's embedded .NET helper, as every production session's may. Default: the
+     * rig sets `seams.noEmbeddedHelper`, so the PR-679/PR-685 tests keep measuring the drop's own path.
+     */
+    embeddedHelper?: boolean;
   } = {},
 ): Promise<LanesRig> {
   const first = o.methods === undefined ? SUITE : o.methods.map(ref);
@@ -512,6 +517,7 @@ export async function lanesRig(
   b.setNotify((code, message) => notices.push(`${code}: ${message}`));
   b.seams.sleepRuleRetired = true;
   if (o.echoDropRecord === true) b.seams.echoDropRecord = true;
+  if (o.embeddedHelper !== true) b.seams.noEmbeddedHelper = true;
   if (o.stopGroupsFact !== undefined || o.stopGroups === true)
     b.seams.stopGroupsFact = o.stopGroupsFact ?? true;
   if (o.loginReplayFact !== undefined || o.loginReplay === true)
