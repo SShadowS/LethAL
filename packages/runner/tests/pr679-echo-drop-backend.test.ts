@@ -269,6 +269,29 @@ describe("PR-679: a no-echo answer that keeps no verdict is re-sent with its ech
     expect(s.echoesSent).toBe(echoIds(bodies[1] ?? {}).length);
     expect(shape(await verdict(r, "M0002", A))).toEqual(["pass", ""]);
   });
+
+  // Orchestrator: the arming is a safety step, so it is pinned. A covers neither mutant here (refs B and C), so A's row
+  // runs BEFORE each mutant's first covering test: a change from baseline there is PR-56 drift. The re-send is checked
+  // for drift only when its daemon was armed with the first answer's kept refusal BEFORE the re-send went out.
+  // Red: delete `if (fallback === "kept") daemon.keptRefusal = ...` in sendInFlight (keptDrifts stays 0).
+  test("5c: the re-send runs on a daemon armed with the kept refusal, so PR-56's drift guard checks it", async () => {
+    const r = await rig({
+      rows: rowsWith((m, cu) =>
+        m === "M0001" && cu === CU
+          ? [notRun("A", KEPT), pass("B")]
+          : m === "M0002" && cu === CU
+            ? [fail("A"), pass("B")]
+            : undefined,
+      ),
+      hash: GOOD,
+    });
+    await baseline(r);
+    const plans = ["M0001", "M0002"].map((mutantId) => ({ mutantId, refs: [B, C2] }));
+    await r.b.prefetchMutants(plans, { batchPlans: plans });
+    const s = r.b.entriesStats();
+    expect(s.echoFallbacksKept).toBe(1);
+    expect(s.keptDrifts).toBeGreaterThanOrEqual(1);
+  });
 });
 
 describe("PR-679: the paths no fact measured keep their echoes", () => {

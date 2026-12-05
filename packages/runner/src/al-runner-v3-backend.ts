@@ -10498,7 +10498,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
           );
         }
         // The codeunit is now in neverFlag, so `sendInFlight` strips any pair cut (PR-102, H1).
-        return this.requestOne(lane, groups, phase, mode, groupCount, alone);
+        // PR-679: a re-send of an echoed fallback keeps its echoes (its fallback must not come back).
+        return this.requestOne(lane, groups, phase, mode, groupCount, alone, echoForced);
       }
     }
     // PR-56: the request after a kept refusal must not differ from the baseline where it cannot. On
@@ -10528,8 +10529,17 @@ export class AlRunnerV3Backend implements ExecutionBackend {
             test: drift.test,
           },
         );
-        // PR-102 (H1): as the scan-gap re-send, no pair cut
-        return this.requestOne(lane, groups.map(withoutThrough), phase, mode, groupCount, alone);
+        // PR-102 (H1): as the scan-gap re-send, no pair cut. PR-679: an echoed fallback's re-run keeps its echoes;
+        // without them it would take the `kept` fallback again and drift again, without end (test 5c found it).
+        return this.requestOne(
+          lane,
+          groups.map(withoutThrough),
+          phase,
+          mode,
+          groupCount,
+          alone,
+          echoForced,
+        );
       }
     }
     daemon.keptRefusal = this.firstKeptRefusal(sent, rows);
