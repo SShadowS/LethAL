@@ -36,8 +36,9 @@ The legs:
   (no stop) and `echo-drop:sidecar+stop` (PR-256's stop groups). There is no plain kind and no `echo-drop:stop`: al-runner
   starts an embedded .NET helper whenever .NET 8 is reachable (R1351), so a daemon with no sidecar cannot be had, and the
   sets `{}` and `{stop}` never lift. Invented ids 50810-50829; spec `docs/superpowers/specs/2026-12-05-pr680-echo-drop-modes.md`.
-  First a warm step: one daemon of the same binary with NO sidecar answers one `es` request in the probe's own fresh cache
-  (`ALRUNNER_CACHE`), so al-runner builds its embedded helper there; it counts only when its `es` reads its own nonce, its
+  First a warm step: one daemon of a COPY of the binary (in `<root>/warm-bin/`, sha256 checked equal to the real binary's,
+  nothing beside it: al-runner loads a `dotnet-sidecar/` beside its binary with no flag, PR-685) with NO sidecar answers one
+  `es` request in the probe's own fresh cache (`ALRUNNER_CACHE`), so al-runner builds its embedded helper there; it counts only when its `es` reads its own nonce, its
   `base` (`AppContext.BaseDirectory`) is not the passed sidecar's folder, and an `AlDotNetSidecar.dll` exists under
   `<cache>/dotnet-sidecar/`. Then 12 fresh daemons (replay x mode x run). Each answers the backend's real warm-up request
   (built by `encodeGroups`), then `ECHO_MODE_REQUESTS` (600) requests: N's plan (no echo, ECHOED, no echo) or P's plan (stop,

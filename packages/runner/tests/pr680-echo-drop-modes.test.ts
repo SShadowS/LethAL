@@ -4,6 +4,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import {
+  chmod,
   mkdir,
   mkdtemp,
   realpath,
@@ -67,6 +68,7 @@ import {
   parseEchoModeConfig,
   parseEchoModeFile,
   prepareDaemonCache,
+  prepareWarmBinary,
   probeTargetAl,
   readersWithDotnetCall,
   renameEntryAl,
@@ -395,6 +397,11 @@ interface ProbeOpts {
     afterWarm?: EchoCacheState;
     daemon?: (k: number, path: string) => EchoCacheState | null | undefined;
   };
+  /** The warm step's binary copy: its path, or a fault. Default: `<dir>/al-runner`. */
+  warmBin?: (
+    binary: string,
+    dir: string,
+  ) => Promise<{ path: string } | { fault: string; evidence: string }>;
   /** The step that puts the warm build into a daemon's own cache: its fault text, or undefined. Default: none. */
   prepare?: (
     warmCache: string,
@@ -431,6 +438,8 @@ async function probe(o: ProbeOpts = {}) {
         const hash = fingerprints > 1 && o.fingerprintAfter === "changed" ? "c" : "b";
         return { dirs: [...dirs], hash: hash.repeat(64), files: 3 }; // the order given, as the real one keeps it
       },
+      prepareWarmBinary: async (binary, dir) =>
+        o.warmBin?.(binary, dir) ?? { path: join(dir, "al-runner") },
       prepareDaemonCache: async (warmCache, daemonCache, warm) => {
         trace.events.push(`prepare:${daemonCache}`);
         return o.prepare?.(warmCache, daemonCache, warm);
@@ -1596,6 +1605,60 @@ describe("PR-680 r5b: the helper's identity (es base) and the warm step", () => 
     expect(
       await prepareDaemonCache(warm, join(root, "d4"), { ...state, embeddedDlls: [] }),
     ).toContain("no embedded build");
+  });
+
+  // Red: start the warm daemon from the real binary again (its dotnet-sidecar/ beside it is auto-loaded, PR-685), or
+  // start a measured daemon from the copy.
+  test("the warm daemon starts from the binary COPY, the 12 measured daemons from the real binary", async () => {
+    const { trace, root } = await probe();
+    expect(trace.starts[0]?.binary).toBe(join(root, "warm-bin", "al-runner"));
+    expect(trace.starts[0]?.binary).not.toBe(BIN);
+    for (const s of trace.starts.slice(1)) expect(s.binary).toBe(BIN);
+    expect(trace.starts).toHaveLength(13);
+  });
+
+  // Red: ignore a sha256 mismatch or a stray entry beside the copy (both keys must read unmeasurable, no daemon started).
+  test("a binary copy that does not hash like the real one, or has anything beside it, refuses both keys and starts nothing", async () => {
+    for (const [fault, evidence] of [
+      [
+        "the warm step's binary copy does not hash like the real binary",
+        "real X sha256 a; copy Y sha256 b",
+      ],
+      [
+        "the warm step's binary folder holds al-runner, dotnet-sidecar, not just the copy",
+        'listing of D: ["al-runner","dotnet-sidecar"]',
+      ],
+    ] as const) {
+      const r = await judged({ warmBin: async () => ({ fault, evidence }) });
+      expect(verdicts(r.facts)).toEqual(ALL("unmeasurable"));
+      expect(r.facts.every((f) => !f.measured)).toBe(true);
+      expect(r.facts[0]?.evidence).toContain(evidence);
+      expect(r.trace.starts).toHaveLength(0);
+    }
+  });
+
+  // Red: skip the sha256 compare, the stray-entry check, or the exec bit (a copy that cannot run).
+  test("prepareWarmBinary copies into a folder of its own with the exec bit, and refuses a failed copy", async () => {
+    const root = await mkdtemp(join(tmpdir(), "pr680-wb-"));
+    roots.push(root);
+    const real = join(root, "real");
+    await mkdir(join(real, "dotnet-sidecar"), { recursive: true });
+    await writeFile(join(real, "al-runner"), "#!/bin/sh\necho hi\n");
+    await chmod(join(real, "al-runner"), 0o755);
+    await writeFile(join(real, "dotnet-sidecar", "AlDotNetSidecar.dll"), "beside");
+    const dir = join(root, "warm-bin");
+    // a stale entry in the folder from an earlier run is removed, never read as "beside"
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, "stale"), "x");
+    const got = await prepareWarmBinary(join(real, "al-runner"), dir);
+    expect("path" in got && got.path).toBe(join(dir, "al-runner"));
+    const { readdir, readFile } = await import("node:fs/promises");
+    expect(await readdir(dir)).toEqual(["al-runner"]); // nothing beside it: no dotnet-sidecar, no stale entry
+    expect(await readFile(join(dir, "al-runner"), "utf8")).toBe("#!/bin/sh\necho hi\n");
+    expect(((await stat(join(dir, "al-runner"))).mode & 0o111) !== 0).toBe(true); // exec bit kept
+    // the real binary is missing: the copy fails and says so
+    const missing = await prepareWarmBinary(join(root, "nowhere", "al-runner"), join(root, "wb2"));
+    expect("fault" in missing && missing.fault).toContain("could not be copied");
   });
 
   test("no assembly folder configured, or a folder that cannot be fingerprinted: both keys unmeasurable and NO daemon is started", async () => {

@@ -19,8 +19,19 @@
  */
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, realpathSync } from "node:fs";
-import { cp, mkdir, mkdtemp, readFile, readdir, writeFile } from "node:fs/promises";
-import { dirname, isAbsolute, join, resolve, sep } from "node:path";
+import {
+  chmod,
+  copyFile,
+  cp,
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises";
+import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { SELECTOR_RESOURCE_NAME } from "@lethal/schemata";
 import {
   AlRunnerServer,
@@ -1040,6 +1051,51 @@ export function judgeDaemonCache(
 }
 
 /**
+ * The warm step's binary: a COPY of `binary` (exec bit kept) in `dir`, a folder of its own. Why: al-runner loads a
+ * `dotnet-sidecar/` folder BESIDE its binary with no flag (PR-685), so the real binary, which has one, answers the warm
+ * step with that helper and never builds its embedded one (R1351's diagnostics used this same copy shape). The copy must
+ * hash like the real binary, and `dir` must hold that copy and NOTHING else (no `dotnet-sidecar`). The 12 measured
+ * daemons keep production's shape: the real binary, its beside folder, `--dotnet-sidecar`.
+ */
+export async function prepareWarmBinary(
+  binary: string,
+  dir: string,
+): Promise<{ readonly path: string } | { readonly fault: string; readonly evidence: string }> {
+  const copy = join(dir, basename(binary));
+  try {
+    await rm(dir, { recursive: true, force: true });
+    await mkdir(dir, { recursive: true });
+    await copyFile(binary, copy);
+    await chmod(copy, (await stat(binary)).mode & 0o777);
+    const [want, have] = [
+      createHash("sha256")
+        .update(await readFile(binary))
+        .digest("hex"),
+      createHash("sha256")
+        .update(await readFile(copy))
+        .digest("hex"),
+    ];
+    if (want !== have)
+      return {
+        fault: "the warm step's binary copy does not hash like the real binary",
+        evidence: `real ${binary} sha256 ${want}; copy ${copy} sha256 ${have}`,
+      };
+    const listing = (await readdir(dir)).sort();
+    if (listing.length !== 1 || listing[0] !== basename(binary))
+      return {
+        fault: `the warm step's binary folder holds ${listing.join(", ")}, not just the copy`,
+        evidence: `listing of ${dir}: ${JSON.stringify(listing)}`,
+      };
+    return { path: copy };
+  } catch (err) {
+    return {
+      fault: `the warm step's binary could not be copied: ${String(err).slice(0, 200)}`,
+      evidence: `copying ${binary} into ${dir} threw: ${String(err)}`,
+    };
+  }
+}
+
+/**
  * Before a measured daemon starts: copy the warm step's built embedded helper folder(s) (`dotnet-sidecar/<key>/`, the
  * folder holding each `AlDotNetSidecar.dll`) into the daemon's own cache at the same relative path, and check each copied
  * dll hashes to the warm build's. Returns the fault text, or `undefined`. Never throws for a bad copy.
@@ -1243,6 +1299,14 @@ export interface EchoModeDeps {
   readonly fingerprint?: (dirs: readonly string[]) => Promise<AssemblyFingerprint>;
   /** The probe's cache ROOT (`warm/` and `d<k>/` go under it). Default: a fresh folder under `root`. */
   readonly cacheDir?: string;
+  /**
+   * Before the warm daemon starts: a COPY of the binary in a folder of its own with nothing beside it (see
+   * `prepareWarmBinary`). Default `prepareWarmBinary`. Tests only.
+   */
+  readonly prepareWarmBinary?: (
+    binary: string,
+    dir: string,
+  ) => Promise<{ readonly path: string } | { readonly fault: string; readonly evidence: string }>;
   /**
    * Before each measured daemon starts: put the warm step's built embedded helper into the daemon's own cache folder and
    * check the copy. Returns the fault text, or `undefined`. Default `prepareDaemonCache`. Tests only.
@@ -1469,12 +1533,19 @@ export async function runEchoModeProbe(
   }
   const roots = [apps.app, apps.tests];
   const inspect = deps.inspectCache ?? inspectCache;
-  // The warm step: the same binary, the same folders (review S2: the probe app may need them to compile), NO sidecar, the probe's own cache.
+  // The warm step runs a COPY of the binary in a folder of its own: the real binary has a `dotnet-sidecar/` beside it, and
+  // al-runner loads that without any flag (PR-685), so the embedded helper would never be built (smoke, c75f4f4bb).
+  const warmBin = await (deps.prepareWarmBinary ?? prepareWarmBinary)(
+    env.alRunnerPath,
+    join(root, "warm-bin"),
+  );
+  if ("fault" in warmBin) return { ...stub(warmBin.fault, warmBin.evidence), fingerprint };
+  // The warm step: the copy, the same folders (review S2: the probe app may need them to compile), NO sidecar, its own cache.
   let warmAnswer: EchoModeAnswer | undefined;
   const warmNonce = nonce();
   let warmDaemon: EchoModeDaemon | undefined;
   try {
-    warmDaemon = await start(env.alRunnerPath, false, {
+    warmDaemon = await start(warmBin.path, false, {
       assemblyDirs: fingerprint.dirs,
       cache: warmCache,
     });
