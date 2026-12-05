@@ -10,8 +10,9 @@
  * - `files`: how many files that is.
  */
 import { createHash } from "node:crypto";
-import { lstat, readdir, realpath, stat } from "node:fs/promises";
-import { join, relative } from "node:path";
+import { realpath, stat } from "node:fs/promises";
+import { join } from "node:path";
+import { ProjectSymlinkRefusedError, type WalkResult, walkFiles } from "./walk";
 
 export interface AssemblyFingerprint {
   readonly dirs: readonly string[];
@@ -46,33 +47,35 @@ export async function realDirs(dirs: readonly string[]): Promise<string[]> {
 
 /**
  * Review m3(a), the choice made: a symlinked DIRECTORY inside a folder makes the fingerprint THROW (a walk into it would
- * need cycle guarding, and what it holds is outside the folder's own listing). A symlink to a file is followed, as before.
+ * need cycle guarding, and what it holds is outside the folder's own listing). A symlink to a file is followed, as before;
+ * a dangling link throws too. The walk is R631's one walker (`walkFiles`, `"yield-files"`: it refuses a linked folder).
  */
 export async function assemblyFingerprint(dirs: readonly string[]): Promise<AssemblyFingerprint> {
   const real = await realDirs(dirs);
   const lines: string[] = [];
   for (const folder of real) {
-    let entries: string[];
+    let walked: WalkResult;
     try {
-      entries = await readdir(folder, { recursive: true });
+      walked = await walkFiles(folder, { links: "yield-files" });
     } catch (err) {
+      if (err instanceof ProjectSymlinkRefusedError)
+        throw new AssemblyFingerprintError(
+          `${folder} holds a symlink to a directory; the fingerprint does not walk into one: ${err.message}`,
+        );
       throw new AssemblyFingerprintError(`the folder ${folder} cannot be listed: ${String(err)}`);
     }
-    for (const entry of entries) {
-      const path = join(folder, entry);
+    const [dangling] = walked.skippedLinks;
+    if (dangling !== undefined)
+      throw new AssemblyFingerprintError(`${join(folder, dangling)} is a link that cannot be read`);
+    for (const rel of walked.files) {
+      const path = join(folder, rel);
       let st: Awaited<ReturnType<typeof stat>>;
       try {
-        if ((await lstat(path)).isSymbolicLink() && (await stat(path)).isDirectory())
-          throw new AssemblyFingerprintError(
-            `${path} is a symlink to a directory; the fingerprint does not walk into one`,
-          );
         st = await stat(path);
       } catch (err) {
-        if (err instanceof AssemblyFingerprintError) throw err;
         throw new AssemblyFingerprintError(`${path} cannot be read: ${String(err)}`);
       }
-      if (!st.isFile()) continue;
-      lines.push(`${folder}\t${relative(folder, path)}\t${st.size}\t${Math.floor(st.mtimeMs)}`);
+      lines.push(`${folder}\t${rel}\t${st.size}\t${Math.floor(st.mtimeMs)}`);
     }
   }
   lines.sort();

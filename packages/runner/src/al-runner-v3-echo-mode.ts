@@ -52,6 +52,7 @@ import {
 import { ECHO_MODE_FACTS, type EchoModeFact } from "./al-runner-v3-pins";
 import { v3MutantDaemonEnv } from "./al-runner-v3-seed";
 import { absToolPath } from "./publisher";
+import { walkFiles } from "./walk";
 
 /** N: no stop. P: PR-256's flags (`stopAfterFirstFailure`, one `stopGroup` an entry). */
 export type EchoRunKind = "N" | "P";
@@ -1188,10 +1189,14 @@ export async function inspectCache(cache: string): Promise<EchoCacheState> {
   const embeddedDlls: string[] = [];
   const listing: string[] = top.map((t) => t);
   if (existsSync(sc)) {
-    for (const rel of await readdir(sc, { recursive: true })) {
+    // R631's one walker: files only; a link is never descended, and is listed as itself.
+    const walked = await walkFiles(sc, { links: "skip" });
+    for (const rel of walked.files) {
       listing.push(join("dotnet-sidecar", rel));
       if (rel.endsWith("AlDotNetSidecar.dll")) embeddedDlls.push(join("dotnet-sidecar", rel));
     }
+    for (const rel of walked.skippedLinks)
+      listing.push(`${join("dotnet-sidecar", rel)} (link, not walked)`);
   }
   return {
     embeddedDlls,

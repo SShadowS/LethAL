@@ -894,6 +894,18 @@ describe("PR-680 r5b: the gate config entry and the folders' fingerprint", () =>
     await symlink(other, join(root, "sub-link"));
     await expect(assemblyFingerprint([root])).rejects.toThrow(/symlink to a directory/);
   });
+
+  // The walk is R631's walker, which SKIPS a dangling link; the fingerprint must refuse it, never hash around it.
+  // Red: drop the `skippedLinks` check and the dangling link is silently left out of the hash.
+  test("a dangling link in a folder throws by name", async () => {
+    const root = await mkdtemp(join(tmpdir(), "pr680-fp4-"));
+    roots.push(root);
+    await writeFile(join(root, "a.dll"), "aa");
+    await symlink(join(root, "gone.dll"), join(root, "dangling.dll"));
+    await expect(assemblyFingerprint([root])).rejects.toThrow(
+      /dangling\.dll is a link that cannot be read/,
+    );
+  });
 });
 
 describe("PR-680 r5b: the judge", () => {
