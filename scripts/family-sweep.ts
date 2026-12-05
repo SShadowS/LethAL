@@ -109,6 +109,8 @@ export const SWEEP_JOINS: readonly { readonly family: string; readonly join: str
   { family: "assumptions-9625", join: "PR-660/joined-routeB.tsv" },
   // PR-687: bcdev_test_run on bc1 (67 of 67 equal)
   { family: "flowfields", join: "PR-687/joined.tsv" },
+  // PR-690: bcdev_test_run on bc1 (79 of 79 equal)
+  { family: "field-validation", join: "PR-690/joined.tsv" },
 ];
 
 /** The families SWEEP_JOINS does not list (no stored BC answer): named in the summary so a gap is never silent. */

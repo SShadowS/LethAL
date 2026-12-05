@@ -23467,7 +23467,8 @@ ${fvCu("FV Helper")}
 `,
   handles: {},
   cells: FV_CELLS,
-  // PR-690: the planned server (pre-committed; not measured yet). One cell is `locale` (a number in an error text)
+  // PR-690: 79 of 79 equal on bc1 (BC 28.4) and al-runner edge-2dc353892. Three cells are `locale` (a Decimal, Yes/No
+  // in a TestField text, a non-key relation's case): equal, recorded as Linux BC data, not filed
   bcMeasured: { ...BC1_LINUX, task: "PR-690" },
 };
 
