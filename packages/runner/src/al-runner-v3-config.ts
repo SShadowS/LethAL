@@ -21,7 +21,8 @@
  *     "companies": "<optional>",                              // PR-282; passed as --companies on every al-runner call that runs tests (one-shot and serve), in al-runner's syntax: names, comma separated, the session company first, or `all` (needs test data). No default: absent passes nothing, and al-runner refuses "FindSet on the Company table" because it does not know the database's companies. In the fingerprint and the report.
  *     "refusedCutTail": false,                                // PR-297; ON by default since PR-347, only false turns it off (a resume across the change is refused by name). On: runs each green test after a baseline-refusal cut (PR-250) alone under a mutant, if it passed alone once at the end of the baseline, instead of scoring it error. Every such kill carries a note. In the fingerprint, the report and the lending build.
  *     "stopGroups": false,                                    // PR-256, OFF by default; true sends each mutant request with stopAfterFirstFailure and one stopGroup per entry, so a group's tests after its first failure do not run. Needs the build fact stop-groups (refused by name without it). In the fingerprint, the report and the lending build.
- *     "loginReplay": false,                                   // PR-402 (R1182), OFF by default; true sets ALRUNNER_LOGIN_REPLAY=1 on MUTANT-RUN serve daemons only (baseline, probe, one-shot and fact calls keep =0). Needs the build fact login-replay (refused by name without it). In the fingerprint and the lending build. Experimental.
+ *     "echoDrop": "auto",                                     // PR-679 (R1327 step 2); "auto" (default): mutant request groups go without their echo entries when the build's own gate record allows it (leg C, leg SC, the policy sha, leg ED) and the request is not on an unmeasured path (stop groups, a kept refusal, the .NET sidecar); "off": always echo (the gate's legs)
+ *     "loginReplay": false,                                  // PR-402 (R1182), OFF by default; true sets ALRUNNER_LOGIN_REPLAY=1 on MUTANT-RUN serve daemons only (baseline, probe, one-shot and fact calls keep =0). Needs the build fact login-replay (refused by name without it). In the fingerprint and the lending build. Experimental.
  *     "dotnetSidecar": "<optional AlDotNetSidecar.dll>"      // R886; passed as --dotnet-sidecar. Absent: the pinned build's own sidecar, when its .gated names one; false: none (gates)
  *     "recheckWithheldKills": true,                          // PR-144, ON by default (PR-182); false opts out and saves about 10% of a run with many withheld rows (nothing when there are none). After the main pass, re-run the withheld-kill rows under method isolation. A row the recheck does not recover stays `error`: unmeasured, never a kill. Evidence (PR-170): 42 of 58 recovered kills confirmed on BC, 0 false, 16 unmeasurable (9 TestPage-only killers, 7 killers red at BC's baseline). Warning: kills recovered this way are not measured against BC; they may be false where an earlier test that al-runner refused would have set state on BC.
  *     "recheckBudgetSeconds": 3600,                          // PR-144; the recheck's own time budget (the main pass's --time-budget does not cover it); PR-621: the withheld-kill recheck scales it with its baseline, up to 2x
@@ -57,6 +58,11 @@ export interface AlRunnerV3ConfigSection {
   readonly transportSource: "default" | "explicit";
   /** R635 §5: the echo before the coverage request (default on; serve-entries only). */
   readonly secondEcho: boolean;
+  /**
+   * PR-679 (R1327 step 2): `"auto"` (default): a mutant request's groups go without their echo entries when the
+   * build's own record allows it (`echoDropOffReason`) and the request is on a measured path; `"off"`: never.
+   */
+  readonly echoDrop?: "auto" | "off";
   /** R885: may v3 download the CRONUS demo data into `cacheDir`? `false` passes `--no-download`. */
   readonly downloadDemoData: boolean;
   /** R907: `--no-client` for every al-runner call (serve: the `noClient` request field). */
@@ -180,6 +186,7 @@ const KEYS = [
   "companies",
   "refusedCutTail",
   "stopGroups",
+  "echoDrop",
   "loginReplay",
   "environment",
   "isolation",
@@ -362,6 +369,11 @@ export function validateAlRunnerV3Config(
       `al-runner-v3-config-refused: "alRunnerV3.secondEcho" must be a boolean, got ${JSON.stringify(r.secondEcho)} (R635).`,
     );
   }
+  if (r.echoDrop !== undefined && r.echoDrop !== "auto" && r.echoDrop !== "off") {
+    throw new Error(
+      `al-runner-v3-config-refused: "alRunnerV3.echoDrop" must be "auto" or "off", got ${JSON.stringify(r.echoDrop)} (PR-679).`,
+    );
+  }
   if (r.downloadDemoData !== undefined && typeof r.downloadDemoData !== "boolean") {
     throw new Error(
       `al-runner-v3-config-refused: "alRunnerV3.downloadDemoData" must be a boolean, got ${JSON.stringify(r.downloadDemoData)} (R885).`,
@@ -446,6 +458,7 @@ export function validateAlRunnerV3Config(
     ...(typeof r.companies === "string" ? { companies: r.companies } : {}), // PR-282
     ...(typeof r.refusedCutTail === "boolean" ? { refusedCutTail: r.refusedCutTail } : {}), // PR-297
     ...(typeof r.stopGroups === "boolean" ? { stopGroups: r.stopGroups } : {}), // PR-256
+    ...(r.echoDrop === "auto" || r.echoDrop === "off" ? { echoDrop: r.echoDrop } : {}), // PR-679
     ...(typeof r.loginReplay === "boolean" ? { loginReplay: r.loginReplay } : {}), // PR-402
     ...(typeof r.daemonStderrDir === "string"
       ? { daemonStderrDir: resolve(r.daemonStderrDir) }

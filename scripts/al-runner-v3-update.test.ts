@@ -70,6 +70,7 @@ import {
   publishToMaster,
   readReceipt,
   realDeps,
+  receiptEchoDropFacts,
   refreshRows,
   runToLog,
   staleCause,
@@ -155,6 +156,7 @@ function fake(o: {
   /** PR-117: the receipt's leg C capability readings and whether DBM batched (the update script reads both with `legs.DBM`). */
   batchFacts?: Record<string, string>;
   dbmBatched?: boolean;
+  edMeasured?: boolean;
   heavy?: number;
   free?: number;
   /** R952: the memory rule's answer for the gate; "no-limit" answers undefined (no cgroup limit). Absent: no such dep. */
@@ -255,6 +257,7 @@ function fake(o: {
           ...(o.warnFacts !== undefined ? { warnFacts: o.warnFacts } : {}),
           ...(o.batchFacts !== undefined ? { batchFacts: o.batchFacts } : {}),
           ...(o.dbmBatched === true ? { dbmBatched: true } : {}),
+          ...(o.edMeasured === true ? { edMeasured: true } : {}),
           ...(o.pinApplied !== undefined
             ? { pinApplied: o.pinApplied, pinDigest: o.pinDigest ?? digestOfPin(o.pinApplied) }
             : {}),
@@ -2457,6 +2460,106 @@ linuxOnly("R814: the two tracks", () => {
     expect(calls).toBe(0);
   });
 
+  // PR-679 (R1327 step 2): leg ED. The fact comes from this gate's own receipt and nowhere else.
+  // Red: drop the echoDropFacts write in gateOne (a pass records none), or make receiptEchoDropFacts always answer.
+  describe("PR-679: leg ED's fact echo-drop-leg", () => {
+    const ED_FACT = { "echo-drop-leg": "matches" };
+    const receiptFile = async (legs: unknown, extra: object = { edMeasured: true }) => {
+      await mkdir(root, { recursive: true });
+      const p = join(root, "ed-receipt.json");
+      await writeFile(p, JSON.stringify({ legs, ...extra }));
+      return p;
+    };
+
+    test("a candidate's pass whose receipt has legs.ED pass records the fact in .gated and the row", async () => {
+      await setupPinned();
+      const f = edgeOf({
+        ...pinnedPass,
+        legs: { ...legsFor("pass"), ED: "pass" },
+        edMeasured: true,
+      });
+      expect(await edgeOnce(f.deps)).toBe("pass");
+      expect((await gatedOf(EDGE_DIR)).echoDropFacts).toEqual(ED_FACT);
+      const [r] = await ledger();
+      expect(r.echoDropFacts).toEqual(ED_FACT);
+    });
+
+    test("an ED that did not pass, or no ED leg, records none (and the gate is no pass)", async () => {
+      for (const ed of ["gate-fail", "held", "skipped", undefined] as const) {
+        await rm(root, { recursive: true, force: true });
+        await setupPinned();
+        const { ED: _ed, ...rest } = legsFor("pass");
+        const legs = ed === undefined ? rest : { ...rest, ED: ed };
+        const f = edgeOf({ ...pinnedPass, legs });
+        const out = await edgeOnce(f.deps);
+        expect(out).not.toBe("pass");
+        expect(await current()).toBe(join(root, ALPHA2_DIR));
+        expect(await ledger()).toEqual([]);
+      }
+    });
+
+    test("receiptEchoDropFacts: only legs.ED === pass answers; anything else, an unreadable receipt included, answers none", async () => {
+      expect(await receiptEchoDropFacts(await receiptFile({ ED: "pass" }))).toEqual(ED_FACT);
+      for (const legs of [{ ED: "gate-fail" }, { ED: "held" }, { ED: true }, {}, null, undefined])
+        expect(await receiptEchoDropFacts(await receiptFile(legs))).toBeUndefined();
+      expect(await receiptEchoDropFacts(join(root, "no-such-receipt.json"))).toBeUndefined();
+    });
+
+    // Review S2. Red: drop `&& r.edMeasured === true` in receiptEchoDropFacts.
+    test("a 'not applicable' ED (legs.ED pass, no edMeasured) records none, and the pass still passes", async () => {
+      await setupPinned();
+      for (const extra of [{}, { edMeasured: false }, { edMeasured: "true" }, { edMeasured: null }])
+        expect(
+          await receiptEchoDropFacts(await receiptFile({ ED: "pass" }, extra)),
+        ).toBeUndefined();
+      const f = edgeOf({ ...pinnedPass, legs: { ...legsFor("pass"), ED: "pass" } });
+      expect(await edgeOnce(f.deps)).toBe("pass");
+      expect((await gatedOf(EDGE_DIR)).echoDropFacts).toBeUndefined();
+      const [r] = await ledger();
+      expect(r.echoDropFacts).toBeUndefined();
+    });
+
+    // Red: spread the old .gated's echoDropFacts into the new record.
+    test("a --regate never inherits the old .gated's echoDropFacts: it records this gate's reading only", async () => {
+      await setup();
+      const gatedFile = join(await current(), ".gated");
+      const old = JSON.parse(await readFile(gatedFile, "utf8"));
+      await writeFile(
+        gatedFile,
+        JSON.stringify({
+          ...old,
+          echoDropFacts: { "echo-drop-leg": "unmeasurable", "stale-fact": "matches" },
+        }),
+      );
+      const { deps } = fake({
+        outcome: "pass",
+        receiptSha: sha("alpha2"),
+        legs: { ...legsFor("pass"), ED: "pass" },
+        edMeasured: true,
+      });
+      deps.versionOf = async () => "alrunner 3.0.0-alpha.2 (91253f2d6)";
+      expect(await updateOnce(deps, { regateAt: REGATE_COMMIT })).toEqual(["pass"]);
+      const g = JSON.parse(await readFile(gatedFile, "utf8"));
+      expect(g.echoDropFacts).toEqual(ED_FACT);
+    });
+
+    test("a --regate whose gate did not pass ED does not move the record", async () => {
+      await setup();
+      const gatedFile = join(await current(), ".gated");
+      const old = JSON.parse(await readFile(gatedFile, "utf8"));
+      await writeFile(gatedFile, JSON.stringify({ ...old, echoDropFacts: ED_FACT }));
+      const { ED: _ed, ...rest } = legsFor("pass");
+      const { deps } = fake({ outcome: "pass", receiptSha: sha("alpha2"), legs: rest });
+      deps.versionOf = async () => "alrunner 3.0.0-alpha.2 (91253f2d6)";
+      const out = await updateOnce(deps, { regateAt: REGATE_COMMIT });
+      const g = JSON.parse(await readFile(gatedFile, "utf8"));
+      // no ED pass is no pass: the record is not moved (and so not carried over under a new commit)
+      expect(out[0]).not.toBe("pass");
+      expect(g.lethalCommit).toBe(old.lethalCommit);
+      expect(g.echoDropFacts).toEqual(ED_FACT);
+    });
+  });
+
   test("R886: no buildSidecar dep, no sidecar fields at all", async () => {
     await setupPinned();
     expect(await edgeOnce(edgeOf(pinnedPass).deps)).toBe("pass");
@@ -3411,6 +3514,17 @@ linuxOnly("R859: refreshRows", () => {
     const [a] = JSON.parse(await readFile(p, "utf8"));
     expect("sidecarFacts" in a).toBe(false);
     expect(calls).toBe(0);
+  });
+
+  // PR-679. Red: keep echoDropFacts in refreshRows' strip-list destructure (the old reading would survive under a new lethalCommit).
+  describe("PR-679: a refresh", () => {
+    test("drops the old row's echoDropFacts, even when its receipt passes ED, and runs no leg ED", async () => {
+      const p = await world({ echoDropFacts: { "echo-drop-leg": "matches" } });
+      const { deps } = mk(p, { legs: { ...legsFor("pass"), ED: "pass" }, edMeasured: true });
+      expect(await refreshRows(deps, ["edge-aaaaaaaaa"])).toEqual(["pass"]);
+      const [a] = JSON.parse(await readFile(p, "utf8"));
+      expect("echoDropFacts" in a).toBe(false);
+    });
   });
 
   test("PR-117 (M-1): a refresh drops the old row's batchFacts when its receipt does not qualify, and writes this gate's when it does", async () => {

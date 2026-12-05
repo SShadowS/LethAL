@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { initParser } from "@lethal/engine";
 import type { ServerProcessHandle, ServerSpawnFn } from "../../src/al-runner-server";
 import { AlRunnerV3Backend, type V3LaneView } from "../../src/al-runner-v3-backend";
+import { resourcesDigest } from "../../src/al-runner-v3-entries";
 import type { ArtifactIo } from "../../src/artifact";
 import type { RunOpts, TestMethodRef } from "../../src/backend";
 import type { SpawnFn } from "../../src/publisher";
@@ -24,6 +25,13 @@ export const MUTANT_IDS = ["M0001", "M0002", "M0003", "M0004", "M0005", "M0006"]
 export const ref = (method: string): TestMethodRef => ({
   codeunitId: CU,
   codeunitName: `Tests${CU}`,
+  method,
+});
+/** PR-679: the second test codeunit's id, and its test refs. */
+export const CU2 = CU + 1;
+export const ref2 = (method: string): TestMethodRef => ({
+  codeunitId: CU2,
+  codeunitName: `Tests${CU2}`,
   method,
 });
 export const A = ref("A");
@@ -135,6 +143,11 @@ export interface ServeCtl {
    * gives). With `runSelectedOnly` they do not run; without it they run hidden (`Req.hiddenRan`).
    */
   honorExcludes?: boolean;
+  /**
+   * PR-679: put `resourcesHash` on each entry summary. `correct` is the digest of the entry's own resources
+   * (al-runner's recipe); return it, a wrong text, or `undefined` to leave the field out. Absent: no field.
+   */
+  hash?: (entry: string, correct: string, request: number) => string | undefined;
 }
 
 function fakeServe(ctl: ServeCtl) {
@@ -261,7 +274,17 @@ function fakeServe(ctl: ServeCtl) {
                   });
             const shown = rs.map((r) => stopped(e.stopGroup, cu, r)); // PR-256
             for (const r of shown) lines.push(testLine(cu, r, String(e.id)));
-            per.push({ type: "entrySummary", entry: e.id, ...count(shown) });
+            const hash = ctl.hash?.(
+              String(e.id),
+              resourcesDigest(e.resources as Record<string, string>),
+              n,
+            );
+            per.push({
+              type: "entrySummary",
+              entry: e.id,
+              ...count(shown),
+              ...(hash !== undefined ? { resourcesHash: hash } : {}),
+            });
           }
           lines.push(...per);
           const cached = [...selected].every((c) => compiled.has(c));
@@ -373,9 +396,19 @@ export async function lanesRig(
     loginReplay?: boolean;
     /** PR-402: the `login-replay` build fact (the seam; default: present when `loginReplay` is true). */
     loginReplayFact?: boolean;
+    /** PR-679: add a second test codeunit (`CU2`, one test `C`) to the suite. */
+    secondCu?: boolean;
+    /** PR-679: `alRunnerV3.echoDrop`. */
+    echoDrop?: "auto" | "off";
+    /** PR-679: the echo-drop record seam (`seams.echoDropRecord`). */
+    echoDropRecord?: boolean;
+    /** PR-679: `alRunnerV3.dotnetSidecar` names a file the rig writes under its root. */
+    dotnetSidecar?: boolean;
   } = {},
 ): Promise<LanesRig> {
-  const suite = o.methods === undefined ? SUITE : o.methods.map(ref);
+  const first = o.methods === undefined ? SUITE : o.methods.map(ref);
+  // PR-679: a second test codeunit (method C), so a group can hold two codeunit entries
+  const suite = o.secondCu === true ? [...first, ref2("C")] : first;
   await initParser();
   const root = await mkdtemp(join(tmpdir(), "lethal-v3lanes-"));
   rigRoots.push(root);
@@ -406,7 +439,12 @@ export async function lanesRig(
     join(testDir, "app.json"),
     JSON.stringify({ id: "ff7935bb-9fe2-4f7a-adf3-aa7132a41fe7", name: "Tests" }),
   );
-  await writeFile(join(testDir, `Tests${CU}.Codeunit.al`), testAlOf(suite.map((t) => t.method)));
+  await writeFile(join(testDir, `Tests${CU}.Codeunit.al`), testAlOf(first.map((t) => t.method)));
+  if (o.secondCu === true)
+    await writeFile(
+      join(testDir, `Tests${CU2}.Codeunit.al`),
+      testAlOf(["C"]).replace(`codeunit ${CU} `, `codeunit ${CU2} `),
+    );
   const NS = 'xmlns="http://schemas.microsoft.com/navx/2015/manifest"';
   await writeFile(
     join(deps, "Microsoft_System.app"),
@@ -414,6 +452,8 @@ export async function lanesRig(
       "NavxManifest.xml": `<?xml version="1.0" encoding="utf-8"?><Package ${NS}><App Id="8874ed3a-0643-4247-9ced-7a7002f7135d" Name="X" Publisher="LethAL" Version="1.0.0.0" /></Package>`,
     }),
   );
+  const sidecarDll = join(root, "Sidecar.dll");
+  if (o.dotnetSidecar === true) await writeFile(sidecarDll, "not a real dll");
   const rows = o.rows ?? allPass;
   const serve = fakeServe({ rows, ...o.serve });
   const one = fakeOneShot(rows);
@@ -435,6 +475,8 @@ export async function lanesRig(
       ...(o.refusedCutTail !== undefined ? { refusedCutTail: o.refusedCutTail } : {}), // PR-347: `false` is passed too
       ...(o.stopGroups !== undefined ? { stopGroups: o.stopGroups } : {}),
       ...(o.loginReplay !== undefined ? { loginReplay: o.loginReplay } : {}),
+      ...(o.echoDrop !== undefined ? { echoDrop: o.echoDrop } : {}),
+      ...(o.dotnetSidecar === true ? { dotnetSidecar: sidecarDll } : {}),
     },
     one.spawn,
     fakeAlc(),
@@ -443,6 +485,7 @@ export async function lanesRig(
   const notices: string[] = [];
   b.setNotify((code, message) => notices.push(`${code}: ${message}`));
   b.seams.sleepRuleRetired = true;
+  if (o.echoDropRecord === true) b.seams.echoDropRecord = true;
   if (o.stopGroupsFact !== undefined || o.stopGroups === true)
     b.seams.stopGroupsFact = o.stopGroupsFact ?? true;
   if (o.loginReplayFact !== undefined || o.loginReplay === true)

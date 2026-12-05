@@ -456,6 +456,8 @@ export const GATE_WARNINGS: Readonly<Record<string, readonly string[]>> = {
   // R866: leg ISO's own session runs under --isolate-tests, which says so.
   "al-runner-v3/ISO": ["al-runner-v3-isolate-tests"],
   "al-runner-v3/S1E": [],
+  // PR-679 (pre-committed in docs/superpowers/specs/2026-12-05-pr679-echo-drop.md): ED's set equals S1E's.
+  "al-runner-v3/ED": [],
   // PR-644 (pre-committed in docs/superpowers/specs/2026-12-03-pr644-load-independent-windows.md): S1E's forced-window
   // sub-sessions. At workers 1 nothing new; at workers 2 the split's lanes notice (it carries the window count).
   "al-runner-v3/S1E-W1": [],

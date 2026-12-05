@@ -4314,6 +4314,7 @@ async function buildAlRunnerV3Backend(
       transport: c.transport,
       transportSource: c.transportSource,
       ...(c.transport === "serve-entries" ? { secondEcho: c.secondEcho } : {}),
+      ...(c.echoDrop !== undefined ? { echoDrop: c.echoDrop } : {}), // PR-679
     },
     deps.spawn,
     undefined,

@@ -463,6 +463,14 @@ const UNKNOWN_ENTRIES_FIELD = 'the request was refused: "unknown field `entries`
 export const V3_S1E_LEG = "S1E";
 
 /**
+ * PR-679 (R1327 step 2): S1E's session again with the group echoes dropped (condition 1 forced through the backend's
+ * `echoDropRecord` seam, so every candidate measures it), judged against S1E's report and counters from the same run
+ * (pre-commitment: docs/superpowers/specs/2026-12-05-pr679-echo-drop.md). In `V3_GATE_LEGS`: only a pass writes the
+ * record's `echoDropFacts`, without which no session drops an echo.
+ */
+export const V3_ED_LEG = "ED";
+
+/**
  * R948: S1E with the baseline through one serve daemon (`daemonBaseline`) and the memory guard on at
  * its default headroom, per mutant equal to the same frozen table S1E reads (`bcdev.baseline.json`),
  * the same serve counters, and the daemon baseline asserted USED (not dropped) with its cross-check
@@ -1193,6 +1201,7 @@ export function v3DefaultLegs(o: { readonly cdo: boolean; readonly tables: boole
     "C",
     "S1",
     V3_S1E_LEG,
+    V3_ED_LEG, // PR-679: after S1E, whose report and counters it is judged against
     V3_DB_LEG, // R948: not in V3_GATE_LEGS, as ISO is not
     V3_DBI_LEG, // R948: the per-test path, likewise
     V3_DBM_LEG, // PR-114a: the daemon baseline over several codeunits; likewise
