@@ -884,8 +884,8 @@ async function legED(scratch: string): Promise<void> {
     }),
   );
   b.seams.echoDropRecord = true;
-  // PR-688 (R1351): sandbox-app makes no .NET call, so al-runner never builds or starts its embedded helper here; ED
-  // measures the drop's own path, which production now never takes (every session keeps its echoes).
+  // PR-688 (R1351): sandbox-app makes no .NET call, so no reader depends on al-runner's embedded helper; ED measures the
+  // drop's own path, which production now never takes (every session keeps its echoes).
   b.seams.noEmbeddedHelper = true;
   const r = await session(scratch, b, {
     projectDir: fixture("sandbox-app"),

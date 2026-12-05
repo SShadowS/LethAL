@@ -3705,8 +3705,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
      */
     echoDropRecord?: boolean;
     /**
-     * PR-688 (R1351): the session's daemons never start al-runner's embedded .NET helper. Only leg ED (sandbox-app makes
-     * no .NET call, so the helper is never built or started) and unit tests set it; production never does.
+     * PR-688 (R1351): ASSUME no daemon of this session runs al-runner's embedded .NET helper (it stops nothing). Only leg
+     * ED (sandbox-app makes no .NET call, so no reader depends on the helper) and unit tests set it; production never does.
      */
     noEmbeddedHelper?: boolean;
     /** PR-402: forces the `login-replay` build fact (unit tests that do not run `status()`). */

@@ -407,6 +407,16 @@ describe("PR-679: the paths no fact measured keep their echoes", () => {
     expect(r.b.entriesStats().echoKeptSidecar).toBeGreaterThanOrEqual(1);
   });
 
+  // review M3. Red: drop the record conjunct from the echoKeptSidecar count. With no record nothing could drop, so the
+  // embedded helper is not the reason and is not counted.
+  test("7: PR-688: the embedded helper with no record keeps the echoes and counts nothing under echoKeptSidecar", async () => {
+    const r = await rig({ hash: GOOD, embeddedHelper: true, record: false });
+    await baseline(r);
+    await prefetch(r, ["M0001", "M0002"]);
+    for (const b of mutantBodies(r)) expect(echoIds(b).length).toBeGreaterThanOrEqual(1);
+    expect(r.b.entriesStats().echoKeptSidecar).toBe(0);
+  });
+
   // Red: drop the embedded-helper reason (the status line then reads "on").
   test("7: PR-688: the status line names the embedded helper", async () => {
     const r = await rig({ hash: GOOD, embeddedHelper: true });
