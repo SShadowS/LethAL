@@ -113,6 +113,22 @@ test("PR-670: every ledger row in a family that names an issue shares that issue
   expect(compared).toBeGreaterThan(200); // the ledger was read and families matched (not empty-vs-empty)
   expect(mismatches).toEqual([]);
   // PR-673's splits, by text: each shape lands in the family of the issue that carries it
+  const issueOf = (t: string) => FAMILIES.find((f) => f.id === familyOf(t))?.issue;
+  expect(
+    issueOf(
+      "NotRun: out-of-scope: FieldRef.Value on a FieldRef that was never assigned: what BC does",
+    ),
+  ).toBe("#7760");
+  expect(
+    issueOf(
+      "NotRun: out-of-scope: DotNet new System.IO.Compression.ZipArchive: new System.IO.Compression.ZipArchive has no overload taking N argument(s)",
+    ),
+  ).toBe("#7997");
+  expect(
+    familyOf(
+      "NotRun: out-of-scope: DotNet System.IO.Compression.ZipArchiveEntry.Delete: x has no overload taking N argument(s)",
+    ),
+  ).toBe("zip-archive");
   expect(
     familyOf(
       "NotRun: out-of-scope: DotNet new System.IO.BinaryReader: an AL library value (an untouched handle) passed to .NET",

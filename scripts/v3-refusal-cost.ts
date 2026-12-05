@@ -146,11 +146,12 @@ export const FAMILIES: readonly Family[] = [
     pattern: /conversion of Integer -?\d+ to Date/,
   },
   {
-    // PR-673: FieldRef.Value joins it (its row cites #7964; an invented Value cell runs on edge-2dc353892)
+    // PR-673: #7964 names SetRange and SetFilter. Other never-assigned FieldRef members (Value, Class) are #7760's:
+    // "FieldRef on a field that was never assigned" is still open there
     id: "fieldref-unassigned-setfilter",
     issue: "#7964",
-    label: "FieldRef.SetFilter or FieldRef.Value on an unassigned FieldRef",
-    pattern: /FieldRef\.(SetFilter|Value) on a FieldRef that was never assigned/,
+    label: "FieldRef.SetFilter or FieldRef.SetRange on an unassigned FieldRef",
+    pattern: /FieldRef\.(SetFilter|SetRange) on a FieldRef that was never assigned/,
   },
   {
     id: "fieldref-enumvaluecount",
@@ -221,16 +222,16 @@ export const FAMILIES: readonly Family[] = [
     id: "zip-archive",
     issue: "#7924",
     label: ".NET ZipArchive exceptions and writes over an AL stream",
-    // PR-673: a ZipArchive member on no object is dotnet-null-instance's text (#8036), and "has no overload" is
-    // zip-archive-no-overload's (#8268); both are still given on edge-2dc353892 by invented cells
+    // PR-673: a ZipArchive member on no object is dotnet-null-instance's text (#8036), and the new ZipArchive
+    // "has no overload" is zip-archive-no-overload's; both are still given on edge-2dc353892 by invented cells
     pattern:
-      /ZipArchive(?!.*(is an instance member and the variable holds no object|has no overload taking))/,
+      /^(?!.*is an instance member and the variable holds no object)(?!.*new System\.IO\.Compression\.ZipArchive has no overload taking).*ZipArchive/,
   },
   {
-    // PR-673: #8268 is closed (completed), yet an invented `new ZipArchive(MemoryStream, <unassigned mode>, true)`
-    // still gives this on edge-2dc353892
+    // PR-673: the open #7997 quotes this text for new ZipArchive. #8268 (the unassigned value-type argument) is closed,
+    // yet an invented `new ZipArchive(MemoryStream, <unassigned mode>, true)` still gives it on edge-2dc353892
     id: "zip-archive-no-overload",
-    issue: "#8268",
+    issue: "#7997",
     label: "new ZipArchive with an unassigned value-type argument (no overload)",
     pattern: /new System\.IO\.Compression\.ZipArchive has no overload taking/,
   },
@@ -263,7 +264,7 @@ export const FAMILIES: readonly Family[] = [
   },
   {
     // PR-673: #7760 carries the open shape (AddFirst, u7760-addfirst still refused on edge-2dc353892); #8036's
-    // XmlElement shapes run since 847b1fa5a
+    // XmlElement shapes (SetAttribute) run on edge-2dc353892
     id: "xml-element",
     issue: "#7760",
     label: "an unassigned XmlElement",

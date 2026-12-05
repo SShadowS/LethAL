@@ -1233,8 +1233,8 @@
   {
     "key": "NotRun: out-of-scope: FieldRef.Value on a FieldRef that was never assigned: what BC does (an error, or a no-op) is not pinned (docs/probes-needed.md)",
     "state": "open",
-    "note": "PR-05: seen on edge-a184cfc79 (R-993 stores); family issue (unassigned FieldRef/RecordRef/Variant use), this instance not named in it (was: R-983's stores, a baseline refusal row (R-983 mined error mutants only))",
-    "issue": "#7964"
+    "note": "PR-05: seen on edge-a184cfc79 (R-993 stores); family issue (unassigned FieldRef/RecordRef/Variant use), this instance not named in it (was: R-983's stores, a baseline refusal row (R-983 mined error mutants only)); PR-673: #7964 names only SetRange and SetFilter, and #7760 keeps 'FieldRef on a field that was never assigned' open; an invented Value cell runs on edge-2dc353892 (one repro run, not a re-run of the refused tests)",
+    "issue": "#7964, #7760"
   },
   {
     "key": "NotRun: out-of-scope: File.CreateOutStream on a file that is not open (error text not pinned)",
@@ -3124,8 +3124,8 @@
   {
     "key": "NotRun: out-of-scope: DotNet new System.IO.Compression.ZipArchive: new System.IO.Compression.ZipArchive has no overload taking N argument(s) of the given types (Bridge, null, Boolean, UTFNEncodingSealed)",
     "state": "open",
-    "issue": "#8268",
-    "note": "PR-499: 2 on the BC.History re-sweep (edge e5176a9fd); same family as ledger key 'DotNet new ...XNCertificates.CertificateRequest: new ... has no overload taking N argument(s)' (#8268)"
+    "issue": "#8268, #7997",
+    "note": "PR-499: 2 on the BC.History re-sweep (edge e5176a9fd); same family as ledger key 'DotNet new ...XNCertificates.CertificateRequest: new ... has no overload taking N argument(s)' (#8268); PR-673: the open #7997 quotes this text for new ZipArchive; #8268 is closed, yet an invented cell still gives it on edge-2dc353892"
   },
   {
     "key": "NotRun: out-of-scope: GetBySystemId of Upgrade Tags while the error of an Insert into it is deferred (a duplicate key, or a value its SQL column cannot hold): whether the read raises it is not pinned (docs/probes-needed.",
