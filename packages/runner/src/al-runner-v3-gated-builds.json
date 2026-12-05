@@ -149,6 +149,47 @@
     }
   },
   {
+    "id": "edge-2dc353892",
+    "track": "edge",
+    "version": "al-runner 3.0.0-alpha.17+edge.20261205 (2dc353892)",
+    "binarySha256": "963cc502036e11c0e0e30b237a6e8e6ec02ea3a4ae38a74de6fd1c200645b631",
+    "readingsFrom": "main-10dd50ecb",
+    "readingsDigest": "45b525b5b6478b4c58cf7f0f52b99704afdb8a07f70b995c4ea8eab617162e9f",
+    "lethalCommit": "125af9ed981f89c43c4d7b8fe9a15047682a87fc",
+    "gatedAt": "2026-12-05T09:28:26.166Z",
+    "warnFacts": {
+      "serve-keep-reasons": "diverged"
+    },
+    "batchFacts": {
+      "batch-no-cross-singleinstance": "matches",
+      "batch-no-cross-library-global": "matches",
+      "batch-no-cross-row": "matches",
+      "batch-no-cross-subscriber": "matches",
+      "batch-onrun-excluded-no-carry": "matches",
+      "batch-onrun-included-duplicates": "matches",
+      "batch-lane-hint-only": "matches",
+      "batch-lane-strict-reruns": "matches",
+      "batch-sequential-carry": "matches",
+      "stop-groups": "matches",
+      "stop-groups-earlier-killer": "matches",
+      "entry-no-cross-selector-cache": "matches",
+      "entry-no-cross-singleinstance": "matches",
+      "entry-no-cross-test-singleinstance": "matches",
+      "entry-no-cross-codeunit-global": "matches",
+      "entry-no-cross-library-global": "matches",
+      "entry-no-cross-workdate": "matches",
+      "entry-no-cross-globallanguage": "matches",
+      "entry-no-cross-temp-table": "matches",
+      "entry-no-cross-manual-subscriber": "matches",
+      "entry-no-cross-static-subscriber": "matches",
+      "entry-no-cross-rows": "matches",
+      "entry-no-cross-isolatedstorage": "matches",
+      "entry-no-cross-numbersequence": "matches",
+      "entry-no-cross-lasterror": "matches"
+    },
+    "dotnetSidecarSha256": "391b042e7d17f30f811265b3fa21e4105ad77e95d8fb73e4c53dad4ac4ecdf3c"
+  },
+  {
     "id": "edge-3096bf68f",
     "track": "edge",
     "version": "al-runner 3.0.0-alpha.13+edge.20261110 (3096bf68f)",
