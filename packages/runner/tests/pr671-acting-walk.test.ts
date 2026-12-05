@@ -295,11 +295,14 @@ const evidencePath = () => {
 async function go(o: {
   readonly prune?: BcReachPruneSettings;
   readonly setup?: (b: Stub) => void;
+  readonly storeSetup?: (s: ResultsStore) => void;
 }) {
   const backend = new Stub();
   o.setup?.(backend);
   const store = new ResultsStore(":memory:");
+  o.storeSetup?.(store);
   const warnings: { code: string; message: string }[] = [];
+  const scored: { mutantId: string; pruneMarker: unknown }[] = [];
   const cfg: SessionConfig = {
     backend,
     store,
@@ -320,12 +323,21 @@ async function go(o: {
     emit: [
       (e) => {
         if (e.type === "warning") warnings.push({ code: e.code, message: e.message });
+        if (e.type === "mutant-scored")
+          scored.push({ mutantId: e.mutant.mutantId, pruneMarker: e.pruneMarker });
       },
     ],
   };
   const report = await runSession(cfg);
   const row = store.listPruneShadow(1).find((r) => r.mutantId === "M0001");
-  return { backend, store, report, warnings, payload: row?.payload as Record<string, unknown> };
+  return {
+    backend,
+    store,
+    report,
+    warnings,
+    scored,
+    payload: row?.payload as Record<string, unknown>,
+  };
 }
 
 const shadowSeed = (path: string): BcReachPruneSettings => ({
@@ -691,4 +703,76 @@ describe("PR-671 §3 step 4: pruneStopFailure, each check alone", () => {
     test(`${name} alone stops nothing and is named`, () => {
       expect(pruneStopFailure({ ...clear, ...set })).toBe(name);
     });
+});
+
+describe("PR-671 §3 step 7 (3b): the prune marker and the row, one transaction", () => {
+  const mutantRows = (s: ResultsStore) =>
+    (s.db.query("SELECT mutant_code FROM mutants").all() as { mutant_code: string }[]).map(
+      (r) => r.mutant_code,
+    );
+
+  test("a pruned survivor: its record carries the marker, and mutant-scored carries the same marker", async () => {
+    const path = await seeded();
+    const r = await go({ prune: on(path) });
+    const marker = (r.payload as { marker?: Record<string, unknown> }).marker;
+    expect(marker).toMatchObject({ batchIndex: 0, mutantId: "M0001", prunedSurvivor: true });
+    expect(String(marker?.siteKey)).toMatch(/\|/);
+    expect(String(marker?.artifactId)).toMatch(/^[0-9a-f]{32}$/);
+    expect(r.scored.find((e) => e.mutantId === "M0001")?.pruneMarker).toEqual(marker);
+    r.store.close();
+  });
+
+  test("a kill in c(r): the marker says not a pruned survivor", async () => {
+    const path = await seeded();
+    const r = await go({
+      prune: on(path),
+      setup: (b) => {
+        b.failUnder = { method: "T2" };
+      },
+    });
+    expect(r.report.mutants[0]?.verdict).toBe("killed");
+    expect(r.scored.find((e) => e.mutantId === "M0001")?.pruneMarker).toMatchObject({
+      prunedSurvivor: false,
+    });
+    r.store.close();
+  });
+
+  test("plan and shadow runs carry no marker (their write path is unchanged)", async () => {
+    const r = await go({ prune: { mode: "plan", doubleReplay: false } });
+    expect(r.scored.length).toBeGreaterThan(0);
+    expect(r.scored.every((e) => e.pruneMarker === undefined)).toBe(true);
+    expect(r.payload).toBeDefined();
+    r.store.close();
+  });
+
+  test("a failed prune write: neither the row nor mutant-scored exists, and the run fails by name", async () => {
+    const path = await seeded();
+    let thrown: unknown;
+    let store: ResultsStore | undefined;
+    try {
+      await go({
+        prune: on(path),
+        storeSetup: (s) => {
+          store = s;
+          const real = s.recordPruneShadow.bind(s);
+          s.recordPruneShadow = (row) => {
+            if (row.mutantId === "M0001") throw new Error("disk full (planted)");
+            real(row);
+          };
+        },
+      });
+    } catch (err) {
+      thrown = err;
+    }
+    const s = store;
+    if (s === undefined) throw new Error("store not set up");
+    const report = thrown === undefined ? "no throw" : String(thrown);
+    console.log(
+      `[test note] failed write: ${report.slice(0, 200)}; rows ${JSON.stringify(mutantRows(s))}`,
+    );
+    expect(report).toContain("bc-reach-prune-record-failed");
+    expect(mutantRows(s)).not.toContain("M0001");
+    expect(s.listPruneShadow(1).some((x) => x.mutantId === "M0001")).toBe(false);
+    s.close();
+  });
 });

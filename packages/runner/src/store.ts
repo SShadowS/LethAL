@@ -2800,6 +2800,28 @@ export class ResultsStore {
       .run(r.runId, r.mutantId, r.siteKey, r.mode, JSON.stringify(r.payload));
   }
 
+  /**
+   * PR-671 §3 step 7: the mutant's row and its prune record (with the marker in its payload) in ONE transaction: no
+   * marker without its row, and no row without its marker. A failure of either rolls both back and throws.
+   */
+  recordMutantWithPrune(
+    runId: number,
+    row: MutantRow,
+    prune: { readonly siteKey: string; readonly mode: string; readonly payload: object },
+  ): number {
+    try {
+      return this.db.transaction((): number => {
+        const id = this.recordMutant(runId, row);
+        this.recordPruneShadow({ runId, mutantId: row.mutantCode, ...prune });
+        return id;
+      })();
+    } catch (err) {
+      throw new Error(
+        `bc-reach-prune-record-failed: ${row.mutantCode}'s row and prune record were not written (${err instanceof Error ? err.message : String(err)}); in \`on\` mode the run stops (PR-671 §3 step 7)`,
+      );
+    }
+  }
+
   /** PR-606: whether the run ran under the reach prune (it wrote any prune record). */
   hasPruneShadow(runId: number): boolean {
     return (

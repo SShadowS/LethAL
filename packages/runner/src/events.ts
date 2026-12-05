@@ -53,6 +53,18 @@ import type { CarryHidden, MutantVerdict, RunnerKind } from "./store";
 export const STREAM_SCHEMA_VERSION = 1;
 
 /**
+ * PR-671 §3 step 7: a mutant's prune marker. Keyed by (batch, mutant id) plus the full site key and the batch's artifact
+ * id, because mutant codes restart in every batch.
+ */
+export interface PruneMarker {
+  readonly batchIndex: number;
+  readonly mutantId: string;
+  readonly siteKey: string;
+  readonly artifactId: string;
+  readonly prunedSurvivor: boolean;
+}
+
+/**
  * PR-599 (R1300): one mutant's calls by role, ms of monotonic wall time. bcdev's confirmations were 47% of a half-B
  * mutant phase and missing from `durationMs`; v3's prefetch is most of a lane's time and was missing too.
  */
@@ -648,6 +660,12 @@ export type RunEventInput =
        * prefetch requests that served it (by test-call count). Absent on a verdict no call decided.
        */
       readonly costMs?: MutantCostMs;
+      /**
+       * PR-671 §3 step 7: in `on` mode, the prune marker written in the same store transaction as this mutant's row
+       * (emitted only after it). `prunedSurvivor` is true only for a first walk that stopped at c(r) and survived; the
+       * fold reads it to find the rows a prune-audit mismatch moves to `prune-unchecked` (§5).
+       */
+      readonly pruneMarker?: PruneMarker;
       readonly killingTest?: string;
       readonly failureNote?: string;
       /**

@@ -291,6 +291,7 @@ import {
   type BaselineClassification,
   type EventSubscriber,
   type MutantCostMs,
+  type PruneMarker,
   type RunEmitter,
   type RunEvent,
   STREAM_SCHEMA_VERSION,
@@ -511,6 +512,7 @@ import {
 import type { ResultsStore } from "./store";
 import type {
   CarryHidden,
+  MutantRow,
   MutantVerdict,
   ResumeInputs,
   RunRow,
@@ -18515,19 +18517,22 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
       failureNote = appendNote(failureNote, `[bc-reach-pruned: ${prunedStop.label}]`);
     else if (pruneNotStopped !== undefined && verdict !== "killed" && verdict !== "timeout-killed")
       failureNote = appendNote(failureNote, `[bc-reach-prune: not stopped, ${pruneNotStopped}]`);
+    // PR-671 §3 step 7: in `on` mode the record goes with the mutant's row, in one transaction inside `commitRecord`.
+    let pruneWrite:
+      | { siteKey: string; mode: string; payload: object; marker: PruneMarker }
+      | undefined;
     if (args.prune !== undefined && plan !== undefined) {
       const prune = args.prune;
+      const siteKey = [
+        m.file.replaceAll("\\", "/"),
+        m.startLine,
+        m.operatorName,
+        m.startIndex,
+        m.endIndex,
+      ].join("|");
       try {
-        args.store.recordPruneShadow({
-          runId: args.runId,
-          mutantId: m.mutantId,
-          siteKey: [
-            m.file.replaceAll("\\", "/"),
-            m.startLine,
-            m.operatorName,
-            m.startIndex,
-            m.endIndex,
-          ].join("|"),
+        const row = {
+          siteKey,
           mode: prune.settings.mode,
           payload: pruneRowOf({
             // `on` outside an acting walk has the plan row's shape.
@@ -18567,8 +18572,26 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
             odFoundBy: prune.odFoundBy,
             replay: pruneWarm,
           }),
-        });
+        };
+        if (prune.settings.mode === "on")
+          pruneWrite = {
+            ...row,
+            marker: {
+              batchIndex: args.batchIndex,
+              mutantId: m.mutantId,
+              siteKey,
+              artifactId: prune.buildHash,
+              // A re-walk's row is scored by an unpruned walk (review r4); `record` also requires `survived`.
+              prunedSurvivor: prunedStop !== undefined && rw.cur === undefined,
+            },
+          };
+        else args.store.recordPruneShadow({ runId: args.runId, mutantId: m.mutantId, ...row });
       } catch (err) {
+        // `on`: never a pruned survivor without its marker, so a failed record fails the run, by name.
+        if (prune.settings.mode === "on")
+          throw new Error(
+            `bc-reach-prune-record-failed: ${m.mutantId}'s prune record could not be built (${messageOf(err)}); in \`on\` mode the run stops (PR-671 §3 step 7)`,
+          );
         args.emit({
           type: "warning",
           code: "bc-reach-prune-record-failed",
@@ -18740,6 +18763,7 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
         stopEvidence,
         undefined, // acrossRestart: a carried survivor's only
         costOf(spent),
+        pruneWrite,
       );
       // PR-538 (R1273): after the row it marks, so the fold attaches the mark to a row that exists.
       if (aloneRechecked.length > 0) {
@@ -20182,6 +20206,14 @@ export function record(
   acrossRestart?: boolean,
   // PR-599 (R1300): every call this mutant cost, by role (`MutantCostMs`). Passed by the covering loop only.
   costMs?: MutantCostMs,
+  // PR-671 §3 step 7 (`on` mode): the prune record, written with the row in one transaction; its marker rides on
+  // `mutant-scored`, emitted after. `prunedSurvivor` holds only if the verdict recorded here is still `survived`.
+  prune?: {
+    readonly siteKey: string;
+    readonly mode: string;
+    readonly payload: object;
+    readonly marker: PruneMarker;
+  },
 ): number {
   const key = identityKeyOf(m);
   // R1317: a carried reach was measured by an earlier run, never this one, so it must name that run.
@@ -20223,7 +20255,11 @@ export function record(
             : {}),
         }
       : {};
-  const mutantRowId = store.recordMutant(runId, {
+  const pruneMarker: PruneMarker | undefined =
+    prune === undefined
+      ? undefined
+      : { ...prune.marker, prunedSurvivor: prune.marker.prunedSurvivor && verdict === "survived" };
+  const row: MutantRow = {
     mutantCode: m.mutantId,
     astHash: key.astHash,
     codeunitName: key.codeunitName,
@@ -20261,7 +20297,15 @@ export function record(
           },
         }
       : {}),
-  });
+  };
+  const mutantRowId =
+    prune === undefined || pruneMarker === undefined
+      ? store.recordMutant(runId, row)
+      : store.recordMutantWithPrune(runId, row, {
+          siteKey: prune.siteKey,
+          mode: prune.mode,
+          payload: { ...prune.payload, marker: pruneMarker },
+        });
   // R1317: a carried reach names the run that measured it; a fresh one was measured here.
   const carriedReach =
     carried === true && reach?.measuredInRun !== undefined
@@ -20336,6 +20380,7 @@ export function record(
       batchIndex,
       durationMs,
       ...(costMs !== undefined ? { costMs } : {}),
+      ...(pruneMarker !== undefined ? { pruneMarker } : {}),
       ...(killingTest !== undefined ? { killingTest } : {}),
       ...(failureNote !== undefined ? { failureNote } : {}),
       ...(killingTestFailure !== undefined ? { killingTestFailure } : {}),

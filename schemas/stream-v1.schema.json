@@ -2062,6 +2062,34 @@
             }
           }
         },
+        "pruneMarker": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "batchIndex",
+            "mutantId",
+            "siteKey",
+            "artifactId",
+            "prunedSurvivor"
+          ],
+          "properties": {
+            "batchIndex": {
+              "type": "number"
+            },
+            "mutantId": {
+              "type": "string"
+            },
+            "siteKey": {
+              "type": "string"
+            },
+            "artifactId": {
+              "type": "string"
+            },
+            "prunedSurvivor": {
+              "type": "boolean"
+            }
+          }
+        },
         "killingTest": {
           "type": "string"
         },
