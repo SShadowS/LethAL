@@ -109,6 +109,8 @@ const FULL_APP_SHA256: Readonly<Record<string, string>> = {
   "module-env": "ab1de22574881802b7e0377ed47e30b5b442ec74cd434601d0dea4b648e1ef78",
   // PR-660: added with the family (49 cells, r2 after its Opus review: no StartSession, English first, more Px and Tf)
   "assumptions-9625": "391381583aad394706cc4bd7f57aa564febcf8ef3ac6bdea136a03c25a207b34",
+  // PR-687: added with the family (67 cells, after its Opus review; the app bc1 and edge-2dc353892 ran)
+  flowfields: "bee895b03273a4ac0687da86f97c47c30221e5d38f74d72da5f303b0c56392d5",
 };
 
 describe("PR-363: emitApp's subset option", () => {
