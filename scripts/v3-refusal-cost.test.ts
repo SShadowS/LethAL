@@ -79,23 +79,18 @@ test("PR-499: every ledger cause with a specific issue is costed under it; an um
       ? [id]
       : [];
   });
-  expect(older.sort()).toEqual([
-    "unpinned-error-text",
-    "untouched-handle",
-    "untouched-handle",
-    "untouched-handle",
-    "zip-archive",
-    "zip-archive",
-  ]);
+  // PR-673 settled the untouched-handle and zip-archive ones by splitting those families by text
+  expect(older.sort()).toEqual(["unpinned-error-text"]);
 });
 
 // PR-670 (R1343): the check above reads only PR-499's rows, so a family could cite one issue while its ledger rows
 // cite another and nothing went red (PR-669's red check). This one reads EVERY ledger row that lands in a family naming
-// an issue: the row's issue must share a number with the family's (the #7775 umbrella aside). The mismatches that
-// predate it are pinned by name, so a new one goes red, and a pinned one that is settled must leave this list.
-// The #8213/#8928 SetFilter split was settled by measurement (PR-670), not pinned.
-// Red: re-point a family without its rows, re-point a row without its family, or merge the two SetFilter families.
-test("PR-670: every ledger row in a family that names an issue shares that issue (older mismatches pinned)", () => {
+// an issue: the row's issue must share a number with the family's (the #7775 umbrella aside).
+// The #8213/#8928 SetFilter split was settled by measurement (PR-670). PR-673 (R1344) settled the 21 older mismatches
+// one by one on edge-2dc353892: families split by text, and rows re-pointed where the issue now carrying the shape says
+// so. None is pinned any more.
+// Red: re-point a family without its rows, re-point a row without its family, or merge two split families.
+test("PR-670: every ledger row in a family that names an issue shares that issue", () => {
   const ledger = JSON.parse(
     readFileSync(
       join(import.meta.dir, "..", "docs", "measurements", "refusal-ledger.json"),
@@ -103,41 +98,74 @@ test("PR-670: every ledger row in a family that names an issue shares that issue
     ),
   ) as { key: string; state: string; issue?: string | null }[];
   const nums = (s: string) => (s.match(/#\d+/g) ?? []).filter((n) => n !== "#7775");
+  let compared = 0;
   const mismatches = ledger.flatMap((e) => {
     const fam = FAMILIES.find((f) => f.id === familyOf(e.key));
     if (fam === undefined) return [];
     const famNums = nums(fam.issue);
     const rowNums = nums(e.issue ?? "");
     if (famNums.length === 0 || rowNums.length === 0) return [];
-    return famNums.some((n) => rowNums.includes(n)) ? [] : [`${fam.id} (${fam.issue}) vs ${e.issue}`];
+    compared++;
+    return famNums.some((n) => rowNums.includes(n))
+      ? []
+      : [`${fam.id} (${fam.issue}) vs ${e.issue}`];
   });
-  expect(mismatches.length).toBeGreaterThan(0); // the ledger was read and families matched
-  expect(mismatches.sort()).toEqual([
-    "dotnet-registry-member (#7997) vs #7934",
-    "guarded-run-consistent (#9469) vs #7586",
-    "recordref-not-open (#8254) vs #7760",
-    "recordref-not-open (#8254) vs #7819",
-    "recordref-not-open (#8254) vs #7819, #8036",
-    "recordref-not-open (#8254) vs #7819, #8036",
-    "recordref-not-open (#8254) vs #8036 §4",
-    "saveas-error-calcfield (#8486) vs #7760",
-    "saveas-error-calcfield (#8486) vs #8001",
-    "timezone-policy (#9646) vs #8012",
-    "untouched-handle (#7760) vs #7964",
-    "untouched-handle (#7760) vs #7997",
-    "untouched-handle (#7760) vs #7997",
-    "untouched-handle (#7760) vs #7997",
-    "untouched-handle (#7760) vs #7997",
-    "untouched-handle (#7760) vs #7997",
-    "untouched-handle (#7760) vs #7997",
-    "xml-element (#8036) vs #7760",
-    "zip-archive (#7924) vs #8036 §1",
-    "zip-archive (#7924) vs #8036 §1",
-    "zip-archive (#7924) vs #8268",
-  ]);
+  expect(compared).toBeGreaterThan(200); // the ledger was read and families matched (not empty-vs-empty)
+  expect(mismatches).toEqual([]);
+  // PR-673's splits, by text: each shape lands in the family of the issue that carries it
+  const issueOf = (t: string) => FAMILIES.find((f) => f.id === familyOf(t))?.issue;
+  expect(
+    issueOf(
+      "NotRun: out-of-scope: FieldRef.Value on a FieldRef that was never assigned: what BC does",
+    ),
+  ).toBe("#7760");
+  expect(
+    issueOf(
+      "NotRun: out-of-scope: DotNet new System.IO.Compression.ZipArchive: new System.IO.Compression.ZipArchive has no overload taking N argument(s)",
+    ),
+  ).toBe("#7997");
+  expect(
+    familyOf(
+      "NotRun: out-of-scope: DotNet System.IO.Compression.ZipArchiveEntry.Delete: x has no overload taking N argument(s)",
+    ),
+  ).toBe("zip-archive");
+  expect(
+    familyOf(
+      "NotRun: out-of-scope: DotNet new System.IO.BinaryReader: an AL library value (an untouched handle) passed to .NET",
+    ),
+  ).toBe("dotnet-untouched-handle-arg");
+  expect(
+    familyOf(
+      "NotRun: out-of-scope: DotNet System.IO.Compression.ZipArchiveEntry.Open: <x> is an instance member and the variable holds no object",
+    ),
+  ).toBe("dotnet-null-instance");
+  expect(
+    familyOf(
+      "NotRun: out-of-scope: DotNet System.IO.Compression.ZipArchive.CreateEntry raised the .NET exception System.ArgumentException: <message>",
+    ),
+  ).toBe("zip-archive");
+  expect(
+    familyOf(
+      "NotRun: out-of-scope: DotNet System.TimeZoneInfo.Local: refused by policy: member <x>",
+    ),
+  ).toBe("timezone-policy");
+  expect(
+    familyOf(
+      "NotRun: out-of-scope: DotNet System.TimeZoneInfo.GetUtcOffset: an undefined Date or DateTime passed to .NET",
+    ),
+  ).toBe("timezone-undefined-date");
+  expect(
+    familyOf(
+      "NotRun: out-of-scope: DotNet Microsoft.Dynamics.Nav.Service.CopilotApi.AL.ALCopilotFunctions.GptTokenCount: a member the runtime does not implement for a registry type",
+    ),
+  ).toBe("dotnet-registry-gpttokencount");
   // the split, by text: each SetFilter shape lands in its own family
-  expect(familyOf("NotRun: out-of-scope: SetFilter: value expected after ..")).toBe("setfilter-value-expected");
-  expect(familyOf("NotRun: out-of-scope: SetFilter: value expected after @")).toBe("setfilter-at-sign");
+  expect(familyOf("NotRun: out-of-scope: SetFilter: value expected after ..")).toBe(
+    "setfilter-value-expected",
+  );
+  expect(familyOf("NotRun: out-of-scope: SetFilter: value expected after @")).toBe(
+    "setfilter-at-sign",
+  );
 });
 
 // PR-499: the families read al-runner's raw text too, not only the ledger's normalised key (numbers as N, names <x>).

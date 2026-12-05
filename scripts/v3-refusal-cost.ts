@@ -146,16 +146,25 @@ export const FAMILIES: readonly Family[] = [
     pattern: /conversion of Integer -?\d+ to Date/,
   },
   {
+    // PR-673: #7964 names SetRange and SetFilter. Other never-assigned FieldRef members (Value, Class) are #7760's:
+    // "FieldRef on a field that was never assigned" is still open there
     id: "fieldref-unassigned-setfilter",
     issue: "#7964",
-    label: "FieldRef.SetFilter on an unassigned FieldRef",
-    pattern: /FieldRef\.SetFilter on a FieldRef that was never assigned/,
+    label: "FieldRef.SetFilter or FieldRef.SetRange on an unassigned FieldRef",
+    pattern: /FieldRef\.(SetFilter|SetRange) on a FieldRef that was never assigned/,
   },
   {
     id: "fieldref-enumvaluecount",
     issue: "#8255",
     label: "FieldRef.EnumValueCount on an unassigned FieldRef",
     pattern: /FieldRef\.EnumValueCount/,
+  },
+  {
+    // PR-673: #7997 names this text; invented BinaryReader and ZipArchive cells still give it on edge-2dc353892
+    id: "dotnet-untouched-handle-arg",
+    issue: "#7997",
+    label: "an untouched AL stream handle passed to a .NET call",
+    pattern: /an AL library value \(an untouched handle\) passed to \.NET/,
   },
   {
     id: "untouched-handle",
@@ -213,7 +222,18 @@ export const FAMILIES: readonly Family[] = [
     id: "zip-archive",
     issue: "#7924",
     label: ".NET ZipArchive exceptions and writes over an AL stream",
-    pattern: /ZipArchive/,
+    // PR-673: a ZipArchive member on no object is dotnet-null-instance's text (#8036), and the new ZipArchive
+    // "has no overload" is zip-archive-no-overload's; both are still given on edge-2dc353892 by invented cells
+    pattern:
+      /^(?!.*is an instance member and the variable holds no object)(?!.*new System\.IO\.Compression\.ZipArchive has no overload taking).*ZipArchive/,
+  },
+  {
+    // PR-673: the open #7997 quotes this text for new ZipArchive. #8268 (the unassigned value-type argument) is closed,
+    // yet an invented `new ZipArchive(MemoryStream, <unassigned mode>, true)` still gives it on edge-2dc353892
+    id: "zip-archive-no-overload",
+    issue: "#7997",
+    label: "new ZipArchive with an unassigned value-type argument (no overload)",
+    pattern: /new System\.IO\.Compression\.ZipArchive has no overload taking/,
   },
   {
     id: "saveas-error-calcfield",
@@ -243,8 +263,10 @@ export const FAMILIES: readonly Family[] = [
     pattern: /parameters string without the XML declaration/,
   },
   {
+    // PR-673: #7760 carries the open shape (AddFirst, u7760-addfirst still refused on edge-2dc353892); #8036's
+    // XmlElement shapes (SetAttribute) run on edge-2dc353892
     id: "xml-element",
-    issue: "#8036",
+    issue: "#7760",
     label: "an unassigned XmlElement",
     pattern: /unassigned XmlElement/,
   },
@@ -349,11 +371,18 @@ export const FAMILIES: readonly Family[] = [
     pattern: /a Worksheet with DataCaptionExpression/,
   },
   {
+    // PR-673: split by text. "refused by policy" is #8012's step 1 (u8012-timezone-dst still gives it on
+    // edge-2dc353892); the undefined date is #9646's (PR-668: #9480 closed as its duplicate)
     id: "timezone-policy",
-    // PR-668: #9480 closed as a duplicate of #9646
+    issue: "#8012",
+    label: "TimeZoneInfo zone data refused by policy",
+    pattern: /TimeZoneInfo\.\w+: refused by policy/,
+  },
+  {
+    id: "timezone-undefined-date",
     issue: "#9646",
-    label: "TimeZoneInfo zone data or an undefined date handed to it",
-    pattern: /TimeZoneInfo\.\w+: (refused by policy|an undefined Date)/,
+    label: "an undefined date handed to TimeZoneInfo",
+    pattern: /TimeZoneInfo\.\w+: an undefined Date/,
   },
   {
     id: "dotnet-exception-text",
@@ -366,6 +395,13 @@ export const FAMILIES: readonly Family[] = [
     issue: "#8036",
     label: "a DotNet instance member on a variable that holds no object",
     pattern: /is an instance member and the variable holds no object|on an unassigned DotNet value/,
+  },
+  {
+    // PR-673: #7934 §4 names GptTokenCount; u7934-refusals' C04 is still refused on edge-2dc353892
+    id: "dotnet-registry-gpttokencount",
+    issue: "#7934",
+    label: "Copilot GptTokenCount, a registry-type member the runtime does not implement",
+    pattern: /GptTokenCount: a member the runtime does not implement for a registry type/,
   },
   {
     id: "dotnet-registry-member",
