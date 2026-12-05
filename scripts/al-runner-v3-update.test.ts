@@ -526,6 +526,64 @@ linuxOnly("T19: the v3 update gate", () => {
       expect("batchFacts" in g).toBe(false);
     });
 
+    // PR-676. Red: inherit the old .gated's sidecarFacts or sidecarPolicySha, or run leg SC on a current with no sidecar.
+    test("PR-676: a --regate of a current with no sidecar records leg SC unmeasurable, never the old reading", async () => {
+      await setup();
+      const gatedFile = join(await current(), ".gated");
+      const old = JSON.parse(await readFile(gatedFile, "utf8"));
+      await writeFile(
+        gatedFile,
+        JSON.stringify({
+          ...old,
+          sidecarFacts: { "entry-no-cross-sidecar-static": "matches" },
+          sidecarPolicySha: "a".repeat(40),
+        }),
+      );
+      const { deps, seen } = fake({ outcome: "pass", receiptSha: sha("alpha2") });
+      deps.versionOf = async () => "alrunner 3.0.0-alpha.2 (91253f2d6)";
+      let calls = 0;
+      const withSc = {
+        ...deps,
+        sidecarFact: async () => {
+          calls++;
+          return { verdict: "matches", measured: "" };
+        },
+      };
+      expect(await updateOnce(withSc, { regateAt: REGATE_COMMIT })).toEqual(["pass"]);
+      const g = JSON.parse(await readFile(gatedFile, "utf8"));
+      expect(g.sidecarFacts).toEqual({ "entry-no-cross-sidecar-static": "unmeasurable" });
+      expect("sidecarPolicySha" in g).toBe(false);
+      expect(calls).toBe(0);
+      expect(seen.logs.join("\n")).toContain(
+        "leg SC unmeasurable: no .NET sidecar (no sidecar was recorded)",
+      );
+    });
+
+    // Review nit: leg SC ran before the re-gate built `current` a sidecar, so it read "no sidecar" every time.
+    // Red: run legSidecar before `sidecarFields` (calls stays 0).
+    test("PR-676: a --regate that builds current a sidecar runs leg SC on current WITH it", async () => {
+      await setup();
+      const { deps } = fake({ outcome: "pass", receiptSha: sha("alpha2") });
+      deps.versionOf = async () => "alrunner 3.0.0-alpha.2 (91253f2d6)";
+      const ran: string[] = [];
+      const withSc = {
+        ...deps,
+        buildSidecar: async (_c: string, out: string) => {
+          await writeFile(join(out, "AlDotNetSidecar.dll"), "dll");
+          return join(out, "AlDotNetSidecar.dll");
+        },
+        sidecarFact: async (binary: string) => {
+          if (existsSync(join(dirname(binary), "dotnet-sidecar", "AlDotNetSidecar.dll")))
+            ran.push(binary);
+          return { verdict: "matches", measured: "" };
+        },
+      };
+      expect(await updateOnce(withSc, { regateAt: REGATE_COMMIT })).toEqual(["pass"]);
+      expect(ran).toEqual([join(await current(), "al-runner")]);
+      const g = JSON.parse(await readFile(join(await current(), ".gated"), "utf8"));
+      expect(g.sidecarFacts).toEqual({ "entry-no-cross-sidecar-static": "matches" });
+    });
+
     test("a --regate whose receipt qualifies writes this gate's batchFacts", async () => {
       await setup();
       const { deps } = fake({
@@ -2307,6 +2365,98 @@ linuxOnly("R814: the two tracks", () => {
     expect(existsSync(join(root, EDGE_DIR, "dotnet-sidecar"))).toBe(false);
   });
 
+  // PR-676 (R1327 step 1): leg SC. Red: drop the legSidecar call in gateOne (nothing is recorded), or run it on the
+  // sidecar-free gate binary (`ran` sees no sidecar beside it).
+  const POLICY_SHA = "21bf09015b108bbdcf6dba89b1a365a56ad7b32d";
+  const sidecarBuilt = async (_c: string, out: string) => {
+    await writeFile(join(out, "AlDotNetSidecar.dll"), "dll");
+    return join(out, "AlDotNetSidecar.dll");
+  };
+  test("PR-676: a candidate's pass runs leg SC on its staged copy WITH its sidecar and records it in .gated and the row", async () => {
+    await setupPinned();
+    const f = edgeOf(pinnedPass);
+    const ran: boolean[] = [];
+    const deps = {
+      ...f.deps,
+      buildSidecar: sidecarBuilt,
+      sidecarFact: async (binary: string) => {
+        ran.push(existsSync(join(dirname(binary), "dotnet-sidecar", "AlDotNetSidecar.dll")));
+        return { verdict: "matches", measured: "policy.txt blob abc", policyBlobSha: POLICY_SHA };
+      },
+    };
+    expect(await edgeOnce(deps)).toBe("pass");
+    expect(ran).toEqual([true]);
+    const g = await gatedOf(EDGE_DIR);
+    expect(g.sidecarFacts).toEqual({ "entry-no-cross-sidecar-static": "matches" });
+    expect(g.sidecarPolicySha).toBe(POLICY_SHA);
+    const [r] = await ledger();
+    expect(r.sidecarFacts).toEqual({ "entry-no-cross-sidecar-static": "matches" });
+    expect(r.sidecarPolicySha).toBe(POLICY_SHA);
+    expect(f.seen.logs.join("\n")).toContain(
+      "leg SC entry-no-cross-sidecar-static matches: policy.txt blob abc",
+    );
+  });
+
+  // Red: let a missing sidecar fall through to sidecarFact on the plain binary (it would read the sidecar-less build).
+  test("PR-676: no sidecar staged: leg SC records unmeasurable without running", async () => {
+    await setupPinned();
+    const f = edgeOf(pinnedPass);
+    let calls = 0;
+    const deps = {
+      ...f.deps,
+      buildSidecar: async () => {
+        throw new Error("dotnet publish: exit 1");
+      },
+      sidecarFact: async () => {
+        calls++;
+        return { verdict: "matches", measured: "" };
+      },
+    };
+    expect(await edgeOnce(deps)).toBe("pass");
+    expect(calls).toBe(0);
+    expect((await gatedOf(EDGE_DIR)).sidecarFacts).toEqual({
+      "entry-no-cross-sidecar-static": "unmeasurable",
+    });
+    expect(f.seen.logs.join("\n")).toContain("leg SC unmeasurable: no .NET sidecar");
+  });
+
+  // Red: let the throw escape legSidecar (the pass becomes an error), or record the answer as given.
+  test("PR-676: a leg SC that throws or answers no verdict records unmeasurable; the pass stands", async () => {
+    for (const sidecarFact of [
+      async () => {
+        throw new Error("bun: exit 1");
+      },
+      async () => ({ verdict: "maybe", measured: "" }),
+    ]) {
+      await rm(root, { recursive: true, force: true });
+      await setupPinned();
+      const f = edgeOf(pinnedPass);
+      expect(await edgeOnce({ ...f.deps, buildSidecar: sidecarBuilt, sidecarFact })).toBe("pass");
+      expect(await current()).toBe(join(root, EDGE_DIR));
+      expect((await gatedOf(EDGE_DIR)).sidecarFacts).toEqual({
+        "entry-no-cross-sidecar-static": "unmeasurable",
+      });
+    }
+  });
+
+  // Red: run leg SC before the outcome check (it would run, and log, on a failed gate).
+  test("PR-676: a gate that does not pass runs no leg SC", async () => {
+    await setupPinned();
+    const legs = { ...legsFor("pass"), K: "gate-fail" } as Record<string, string>;
+    let calls = 0;
+    const f = edgeOf({ ...pinnedPass, legs });
+    const deps = {
+      ...f.deps,
+      buildSidecar: sidecarBuilt,
+      sidecarFact: async () => {
+        calls++;
+        return { verdict: "matches", measured: "" };
+      },
+    };
+    expect(await edgeOnce(deps)).toBe("gate-fail");
+    expect(calls).toBe(0);
+  });
+
   test("R886: no buildSidecar dep, no sidecar fields at all", async () => {
     await setupPinned();
     expect(await edgeOnce(edgeOf(pinnedPass).deps)).toBe("pass");
@@ -3243,6 +3393,24 @@ linuxOnly("R859: refreshRows", () => {
     expect(log).toMatch(/infra-fail: a pass that applied pin pr236-cand, not edge-d72d3197d$/m);
     expect(log).not.toMatch(/PR-236/);
     expect(await readFile(p, "utf8")).toBe(before);
+  });
+
+  // Red: keep sidecarFacts in refreshRows' strip-list destructure (the old reading would survive under a new lethalCommit).
+  test("PR-676: a refresh drops the old row's sidecarFacts and runs no leg SC", async () => {
+    const p = await world({ sidecarFacts: { "entry-no-cross-sidecar-static": "matches" } });
+    let calls = 0;
+    const { deps } = mk(p);
+    const withSc = {
+      ...deps,
+      sidecarFact: async () => {
+        calls++;
+        return { verdict: "matches", measured: "" };
+      },
+    };
+    expect(await refreshRows(withSc, ["edge-aaaaaaaaa"])).toEqual(["pass"]);
+    const [a] = JSON.parse(await readFile(p, "utf8"));
+    expect("sidecarFacts" in a).toBe(false);
+    expect(calls).toBe(0);
   });
 
   test("PR-117 (M-1): a refresh drops the old row's batchFacts when its receipt does not qualify, and writes this gate's when it does", async () => {
