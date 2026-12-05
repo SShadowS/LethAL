@@ -150,8 +150,11 @@ import {
   type WalkStep,
   assertBcReachPruneOn,
   PRUNE_AUDIT_DEFAULT_N,
+  type PruneAuditResult,
   attemptedSetGap,
+  batchEndAuditCandidates,
   capEdge,
+  classifyBatchEndAudit,
   classifyPruneAudit,
   decideShadow,
   ineligibleBecause,
@@ -4173,9 +4176,6 @@ const fileKeyOf = (m: MutantManifestEntry): string => m.file.replaceAll("\\", "/
 export function prunePlanKeyCost(state: string, doubleReplayMs: number): number {
   return state === "hit" ? 0 : doubleReplayMs / 2;
 }
-
-/** The audit share N of §4 until the audit's own knob lands. */
-const PRUNE_AUDIT_SHARE_N = 10;
 
 function shadowMutantOf(m: MutantManifestEntry, attribution: string | undefined): ShadowMutant {
   return {
@@ -16609,6 +16609,106 @@ interface RunMutantsArgs {
 }
 
 /**
+ * PR-671 §4 "at least one per acting file per batch": at the batch's end, a file whose pruned survivors had no conclusive
+ * walk audit re-runs one of them (SUFFIX-C first, then E0) over its FULL S, mutated, kept calls then dropped calls, from
+ * its stored order and plan. Its own consumer: the result is evidence about the rule, never a verdict, so it goes only to
+ * `bc_prune_audit` (never `mutants`, `test_results`, the slowdown monitor, the kill ledger or any timing sink). Never on
+ * an unsafe or degraded tier (`blocked`): that audit is inconclusive. An inconclusive audit moves on to the file's next
+ * pruned survivor; with none left, `bc-reach-prune-audit-minimum-not-met` names the file and the batch.
+ */
+async function pruneBatchEndAudits(a: {
+  readonly backend: ExecutionBackend;
+  readonly safety: SessionSafety;
+  readonly budgetOf: (ref: TestMethodRef) => TestBudget;
+  readonly leaseSession: LeaseSession | undefined;
+  readonly emit: RunEmitter;
+  readonly resyncOpSeq: (() => Promise<void>) | undefined;
+  readonly group: GroupRunSettings | undefined;
+  readonly store: ResultsStore;
+  readonly runId: number;
+  readonly batchIndex: number;
+  readonly survivors: readonly {
+    readonly file: string;
+    readonly label: string;
+    readonly mutantId: string;
+    readonly siteKey: string;
+    readonly ordered: readonly TestMethodRef[];
+    readonly calls: readonly (readonly number[])[];
+    readonly dropped: readonly string[];
+  }[];
+  readonly audited: ReadonlySet<string>;
+  readonly blocked: () => string | undefined;
+}): Promise<void> {
+  let activated = false;
+  for (const [file, candidates] of batchEndAuditCandidates(a.survivors, a.audited)) {
+    let conclusive = false;
+    const causes: string[] = [];
+    for (const c of candidates) {
+      const tests: { test: string; outcome: string; reachedActive: boolean | undefined }[] = [];
+      const blocked = a.blocked();
+      let result: PruneAuditResult;
+      if (blocked !== undefined) result = { result: "inconclusive", cause: blocked };
+      else {
+        try {
+          activated = true;
+          await activateOnce(a.backend, a.safety, c.mutantId);
+          let aborted: string | undefined;
+          for await (const step of coveringRuns({
+            backend: a.backend,
+            safety: a.safety,
+            ordered: c.ordered,
+            budgetOf: a.budgetOf,
+            leaseSession: a.leaseSession,
+            emit: a.emit,
+            resyncOpSeq: a.resyncOpSeq,
+            group: a.group,
+            mutantId: c.mutantId,
+            skip: new Set(),
+            plan: { calls: c.calls, next: 0, offPlan: undefined },
+          })) {
+            tests.push({
+              test: pruneTestKey(step.ref),
+              outcome: step.verdict.outcome,
+              reachedActive: step.verdict.reachedActive,
+            });
+            aborted = step.abortSession;
+            if (step.verdict.outcome !== "pass" || aborted !== undefined) break;
+          }
+          result =
+            aborted !== undefined
+              ? { result: "inconclusive", cause: `the session stopped: ${aborted}` }
+              : classifyBatchEndAudit(c.dropped, tests);
+        } catch (err) {
+          if (a.safety.isUnsafe) throw err;
+          result = { result: "inconclusive", cause: `the audit call failed: ${messageOf(err)}` };
+        }
+      }
+      a.store.recordPruneAudit({
+        runId: a.runId,
+        batchIndex: a.batchIndex,
+        mutantId: c.mutantId,
+        siteKey: c.siteKey,
+        kind: "batch-end",
+        result: { ...result, dropped: c.dropped },
+        tests: tests.map((t) => ({ ...t, reachedActive: t.reachedActive ?? null })),
+      });
+      if (result.result !== "inconclusive") {
+        conclusive = true;
+        break;
+      }
+      causes.push(`${c.mutantId}: ${result.cause}`);
+    }
+    if (!conclusive)
+      a.emit({
+        type: "warning",
+        code: "bc-reach-prune-audit-minimum-not-met",
+        message: `[lethal] bc-reach-prune-audit-minimum-not-met: ${file} in batch ${a.batchIndex} has pruned survivors but no conclusive audit (${causes.join("; ")}) (PR-671 §4)`,
+      });
+  }
+  if (activated && !a.safety.isUnsafe) await activateOnce(a.backend, a.safety, null);
+}
+
+/**
  * The per-mutant kill-detection loop, run on `cfg.backend` over every mutant of the batch.
  */
 async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
@@ -16890,13 +16990,24 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
           sourceSha256: sourceSha256Of(bytes),
           nowIso: args.nowIso(),
           maxAgeMs: REUSE_MAX_AGE_MS,
-          auditShareN: PRUNE_AUDIT_SHARE_N,
+          auditShareN: prune0.settings.auditN ?? PRUNE_AUDIT_DEFAULT_N,
           keyCost: (key, ms) => prunePlanKeyCost(reuseKeyState(reuse, key), ms),
         });
       }
       prune0.qualification.set(file, d);
     }
   }
+  // PR-671 §4: this batch's pruned survivors (first walks, committed), and the files with a conclusive walk audit.
+  const prunedSurvivors: {
+    readonly file: string;
+    readonly label: string;
+    readonly mutantId: string;
+    readonly siteKey: string;
+    readonly ordered: readonly TestMethodRef[];
+    readonly calls: readonly (readonly number[])[];
+    readonly dropped: readonly string[];
+  }[] = [];
+  const auditedFiles = new Set<string>();
   mutantLoop: for (const [at, m] of mutantEntries()) {
     if (rw.cur === undefined) flushTiming(); // a re-walk adds to the same unit's timing
     // R766 (b): the queue closed (a latch or a stop elsewhere) or the session latched unsafe: take no more.
@@ -18555,6 +18666,7 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
               }),
             }
           : undefined;
+      if (audit !== undefined && audit.result !== "inconclusive") auditedFiles.add(fileKeyOf(m));
       try {
         const row = {
           siteKey,
@@ -18869,6 +18981,22 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
     // (another lane's stop), and then there is neither a row nor a warning for this mutant.
     const commitAndWarn = (): void => {
       commitRecord();
+      // PR-671 §4: a committed pruned survivor is a batch-end audit candidate for its file.
+      if (
+        pruneWrite?.marker.prunedSurvivor === true &&
+        verdict === "survived" &&
+        prunedStop !== undefined &&
+        plan !== undefined
+      )
+        prunedSurvivors.push({
+          file: fileKeyOf(m),
+          label: prunedStop.label,
+          mutantId: m.mutantId,
+          siteKey: pruneSiteKey,
+          ordered,
+          calls: plan.calls,
+          dropped: prunedStop.dropped,
+        });
       if (capK !== undefined) {
         args.emit({
           type: "warning",
@@ -18891,6 +19019,31 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
       break;
     }
   }
+  if (prunedSurvivors.length > 0)
+    await pruneBatchEndAudits({
+      backend: args.backend,
+      safety: args.safety,
+      budgetOf,
+      leaseSession,
+      emit: args.emit,
+      resyncOpSeq,
+      group: args.groupRuns,
+      store: args.store,
+      runId: args.runId,
+      batchIndex: args.batchIndex,
+      survivors: prunedSurvivors,
+      audited: auditedFiles,
+      blocked: () =>
+        args.safety.isUnsafe
+          ? "the session is unsafe"
+          : args.timeBudget?.signalled === true
+            ? "a stop signal arrived"
+            : args.slowdown?.triggered !== undefined
+              ? "the tier slowdown monitor triggered"
+              : args.store.hasDegradedWindow(args.runId)
+                ? "a degraded window is open"
+                : undefined,
+    });
   flushTiming();
   if (timings !== undefined)
     args.backend.noteUnitTimings?.({

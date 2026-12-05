@@ -20,7 +20,10 @@ import {
   type WalkStep,
   assertBcReachPruneOn,
   attemptedSetGap,
+  batchEndAuditCandidates,
+  classifyBatchEndAudit,
   classifyPruneAudit,
+  pruneAuditPicked,
   pruneStopFailure,
 } from "../src/bc-reach-prune";
 import type { Lease, LeaseApi } from "../src/lease";
@@ -375,17 +378,41 @@ async function seeded(): Promise<string> {
   const p = r.payload as { decisionC: string; droppedC: string[] };
   expect(p.decisionC).toBe("SUFFIX");
   expect(p.droppedC).toEqual(["79100.T3", "79100.T4", "79100.T5"]);
+  m1SiteKey = r.store.listPruneShadow(1).find((x) => x.mutantId === "M0001")?.siteKey;
   r.store.close();
   return path;
 }
+/** M0001's full site key, set by `seeded`. */
+let m1SiteKey: string | undefined;
+/** The smallest audit share N >= 2 whose hash picks M0001 (N = 1 makes rule 3's saving 0, so nothing qualifies). */
+const auditNPickingM1 = (): number => {
+  const key = m1SiteKey;
+  if (key === undefined) throw new Error("seeded() first");
+  for (let n = 2; n <= 100; n++) if (pruneAuditPicked(key, n)) return n;
+  throw new Error("no N in 2..100 picks M0001");
+};
 
 const FULL_PLAN = ["T1,T2", "T3,T4", "T5"];
 
 describe("PR-671 step 3a: the acting walk", () => {
   test("(a) a qualified file's clean walk stops after c(r): only the planned calls up to it are sent", async () => {
     const path = await seeded();
-    const r = await go({ prune: on(path) });
-    expect(underM1(r.backend)).toEqual(["T1,T2"]);
+    const r = await go({
+      prune: on(path),
+      setup: (b) => {
+        b.reachUnderMutant = new Set(["T1"]);
+      },
+    });
+    // The walk sends T1,T2 and stops. Then, at the batch's end, M0001 (the file's first pruned SUFFIX-C survivor; the
+    // hash at N = 10 picked none) is audited over its full plan (§4's minimum), as evidence only.
+    expect(underM1(r.backend)).toEqual(["T1,T2", ...FULL_PLAN]);
+    const audits = r.store.listPruneAudits(1);
+    expect(audits).toHaveLength(1);
+    expect(audits[0]).toMatchObject({
+      mutantId: "M0001",
+      kind: "batch-end",
+      result: { result: "match" },
+    });
     const m = r.report.mutants.find((x) => x.mutantCode === "M0001");
     expect(m?.verdict).toBe("survived");
     expect(m?.failureNote ?? "").toContain("[bc-reach-pruned: suffix 3]");
@@ -421,7 +448,11 @@ describe("PR-671 step 3a: the acting walk", () => {
         b.reached = new Set();
       },
     });
-    expect(underM1(r.backend)).toEqual([]);
+    // The walk sends nothing under M0001; the only calls are §4's batch-end audit of it (evidence, never a verdict).
+    expect(underM1(r.backend)).toEqual(FULL_PLAN);
+    expect(r.store.listPruneAudits(1).map((a) => [a.mutantId, a.kind])).toEqual([
+      ["M0001", "batch-end"],
+    ]);
     expect(r.payload.pruned).toBe("e0");
     expect(r.payload.prunedTests).toHaveLength(5);
     // TODAY, until §3 step 6 (E0 attestation): an all-E0 batch earns no attested covered run, so §G discards its
@@ -442,7 +473,6 @@ describe("PR-671 step 3a: the acting walk", () => {
     }
     expect(r.report.mutants.every((m) => m.verdict === "error")).toBe(true);
     expect(r.report.quarantined).toBeDefined();
-    expect(r.backend.manyCalls.filter((c) => c.active === "M0001").length).toBe(0); // not re-run
     r.store.close();
   });
 
@@ -785,7 +815,10 @@ describe("PR-671 §3 step 7 (3b): the prune marker and the row, one transaction"
 });
 
 describe("PR-671 §4 (3c): the audit of a picked pruned survivor is the unpruned walk", () => {
-  const audited = (path: string): BcReachPruneSettings => ({ ...on(path), auditN: 1 });
+  const audited = (path: string): BcReachPruneSettings => ({
+    ...on(path),
+    auditN: auditNPickingM1(),
+  });
   type Acting = {
     pruned: unknown;
     prunedTests: unknown;
@@ -798,7 +831,7 @@ describe("PR-671 §4 (3c): the audit of a picked pruned survivor is the unpruned
     } | null;
   };
 
-  test("N = 1, dropped tests pass and do not reach: the full plan is sent, the audit matches, not a pruned survivor", async () => {
+  test("the hash picks M0001; dropped tests pass and do not reach: the full plan is sent, the audit matches, not a pruned survivor", async () => {
     const path = await seeded();
     const setup = (b: Stub) => {
       b.reachUnderMutant = new Set(["T1"]);
@@ -806,6 +839,8 @@ describe("PR-671 §4 (3c): the audit of a picked pruned survivor is the unpruned
     const r = await go({ prune: audited(path), setup });
     const p = r.payload as unknown as Acting;
     expect(underM1(r.backend)).toEqual(FULL_PLAN);
+    // The walk audit was conclusive for the file, so no batch-end audit runs for it.
+    expect(r.store.listPruneAudits(1)).toEqual([]);
     expect(r.report.mutants[0]?.verdict).toBe("survived");
     expect(p.pruned).toBeNull();
     expect(p.prunedTests).toEqual([]);
@@ -821,7 +856,7 @@ describe("PR-671 §4 (3c): the audit of a picked pruned survivor is the unpruned
     r.store.close();
   });
 
-  test("N = 1, a dropped test kills: the kill stands (the audit IS the walk) and the audit is a mismatch", async () => {
+  test("the hash picks M0001; a dropped test kills: the kill stands (the audit IS the walk) and the audit is a mismatch", async () => {
     const path = await seeded();
     const r = await go({
       prune: audited(path),
@@ -839,7 +874,7 @@ describe("PR-671 §4 (3c): the audit of a picked pruned survivor is the unpruned
     r.store.close();
   });
 
-  test("N = 1, a dropped test reaches the line: mismatch dropped-reached", async () => {
+  test("the hash picks M0001; a dropped test reaches the line: mismatch dropped-reached", async () => {
     const path = await seeded();
     const r = await go({
       prune: audited(path),
@@ -894,5 +929,87 @@ describe("PR-671 §4 (3c): the audit of a picked pruned survivor is the unpruned
         /bc-reach-prune-audit-n|1 to 100/,
       );
     expect(() => assertBcReachPruneOn({ ...s, auditN: 100 })).not.toThrow();
+  });
+});
+
+describe("PR-671 §4 (3c): the batch-end minimum audit", () => {
+  const m1Tests = (s: ResultsStore) =>
+    (
+      s.db
+        .query("SELECT method FROM test_results WHERE mutant_code = 'M0001' ORDER BY id")
+        .all() as { method: string }[]
+    ).map((r) => r.method);
+
+  test("a dropped test that reaches in the batch-end re-run: recorded as a mismatch, and the row is NOT touched", async () => {
+    const path = await seeded();
+    const r = await go({ prune: on(path) }); // the default stub: every test reaches under the mutant
+    const audits = r.store.listPruneAudits(1);
+    expect(audits).toHaveLength(1);
+    expect(audits[0]).toMatchObject({
+      mutantId: "M0001",
+      kind: "batch-end",
+      result: { result: "mismatch", check: "dropped-reached", test: "79100.T3" },
+    });
+    expect((audits[0]?.tests as unknown[]).length).toBe(5);
+    // Evidence only: M0001 stays a pruned survivor, and its test rows are the walk's two, not the audit's five.
+    expect(r.report.mutants.find((x) => x.mutantCode === "M0001")?.verdict).toBe("survived");
+    expect(r.payload.pruned).toBe("suffix 3");
+    expect(m1Tests(r.store)).toEqual(["T1", "T2"]);
+    r.store.close();
+  });
+
+  test("a degraded tier: no audit call is sent, each candidate is inconclusive, and the minimum-not-met warning names the file", async () => {
+    const path = await seeded();
+    const r = await go({
+      prune: on(path),
+      storeSetup: (s) => {
+        s.hasDegradedWindow = () => true;
+      },
+    });
+    expect(underM1(r.backend)).toEqual(["T1,T2"]);
+    const audits = r.store.listPruneAudits(1);
+    expect(audits.length).toBeGreaterThan(0);
+    for (const a of audits)
+      expect(a.result).toMatchObject({
+        result: "inconclusive",
+        cause: "a degraded window is open",
+      });
+    const w = r.warnings.filter((x) => x.code === "bc-reach-prune-audit-minimum-not-met");
+    expect(w).toHaveLength(1);
+    expect(w[0]?.message).toContain("in batch 0");
+    r.store.close();
+  });
+
+  test("candidates: per file without a conclusive audit, SUFFIX-C survivors in run order, then E0", () => {
+    const s = [
+      { file: "a.al", label: "e0", id: 1 },
+      { file: "a.al", label: "suffix 2", id: 2 },
+      { file: "b.al", label: "suffix 1", id: 3 },
+      { file: "a.al", label: "suffix 1", id: 4 },
+      { file: "c.al", label: "e0", id: 5 },
+    ];
+    const by = batchEndAuditCandidates(s, new Set(["b.al"]));
+    expect([...by.keys()]).toEqual(["a.al", "c.al"]);
+    expect(by.get("a.al")?.map((x) => x.id)).toEqual([2, 4, 1]);
+  });
+
+  test("classifyBatchEndAudit: a dropped failure is a mismatch; a kept failure or a non-verdict outcome is inconclusive", () => {
+    const pass = (test: string) => ({ test, outcome: "pass", reachedActive: false });
+    expect(classifyBatchEndAudit(["c"], [pass("a"), pass("c")])).toEqual({ result: "match" });
+    expect(
+      classifyBatchEndAudit(
+        ["c"],
+        [pass("a"), { test: "c", outcome: "timeout", reachedActive: true }],
+      ),
+    ).toEqual({ result: "mismatch", check: "dropped-failed", test: "c" });
+    expect(
+      classifyBatchEndAudit(["c"], [{ test: "a", outcome: "fail", reachedActive: true }]).result,
+    ).toBe("inconclusive");
+    expect(
+      classifyBatchEndAudit(
+        ["c"],
+        [pass("a"), { test: "c", outcome: "error", reachedActive: undefined }],
+      ),
+    ).toEqual({ result: "inconclusive", cause: "c ended error" });
   });
 });

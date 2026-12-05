@@ -60,7 +60,7 @@ export function classifyPruneAudit(a: {
   readonly cause: string | undefined;
   readonly killer: string | undefined;
   readonly dropped: readonly string[];
-  readonly steps: readonly WalkStep[];
+  readonly steps: readonly Pick<WalkStep, "test" | "reachedActive">[];
 }): PruneAuditResult {
   if (a.verdict === "killed" || a.verdict === "timeout-killed") {
     const test = a.killer ?? "(unknown)";
@@ -75,6 +75,57 @@ export function classifyPruneAudit(a: {
       return { result: "mismatch", check: "dropped-reached", test };
   }
   return { result: "match" };
+}
+
+/**
+ * PR-671 §4 "at least one per acting file per batch": for each file with a pruned survivor and no conclusive audit this
+ * batch, its candidates in the order they are tried: SUFFIX-C survivors in run order, then E0 ones. An inconclusive
+ * audit moves on to the next.
+ */
+export function batchEndAuditCandidates<
+  T extends { readonly file: string; readonly label: string },
+>(survivors: readonly T[], audited: ReadonlySet<string>): Map<string, T[]> {
+  const by = new Map<string, T[]>();
+  for (const s of survivors) {
+    if (audited.has(s.file)) continue;
+    by.set(s.file, [...(by.get(s.file) ?? []), s]);
+  }
+  for (const [file, list] of by)
+    by.set(file, [
+      ...list.filter((s) => s.label !== "e0"),
+      ...list.filter((s) => s.label === "e0"),
+    ]);
+  return by;
+}
+
+/**
+ * PR-671 §4: a batch-end audit's re-run of the full S, mutated, judged step by step. It stops at the first test that did
+ * not pass: a dropped test that failed or timed out is a mismatch; a kept test that did not pass (a later state than the
+ * walk's own) and any other outcome (transport error, refusal, strand) give no answer: inconclusive.
+ */
+export function classifyBatchEndAudit(
+  dropped: readonly string[],
+  steps: readonly {
+    readonly test: string;
+    readonly outcome: string;
+    readonly reachedActive: boolean | undefined;
+  }[],
+): PruneAuditResult {
+  const bad = steps.find((s) => s.outcome !== "pass");
+  if (bad !== undefined) {
+    if (bad.outcome === "fail" || bad.outcome === "timeout")
+      return dropped.includes(bad.test)
+        ? { result: "mismatch", check: "dropped-failed", test: bad.test }
+        : { result: "inconclusive", cause: `kept test ${bad.test} did not pass (${bad.outcome})` };
+    return { result: "inconclusive", cause: `${bad.test} ended ${bad.outcome}` };
+  }
+  return classifyPruneAudit({
+    verdict: "survived",
+    cause: undefined,
+    killer: undefined,
+    dropped,
+    steps,
+  });
 }
 
 /** Spec r4a: the prune's fixed ceiling, grace and P; a different value sends the spec back, never a quiet fallback. */

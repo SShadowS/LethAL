@@ -810,6 +810,16 @@ CREATE TABLE IF NOT EXISTS bc_prune_shadow (
   payload TEXT NOT NULL,
   PRIMARY KEY (run_id, site_key)
 );
+-- PR-671 §4: a batch-end prune audit (evidence about the rule, never a verdict): its result and its test rows, JSON.
+CREATE TABLE IF NOT EXISTS bc_prune_audit (
+  run_id INTEGER NOT NULL,
+  batch_index INTEGER NOT NULL,
+  mutant_id TEXT NOT NULL,
+  site_key TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  result TEXT NOT NULL,
+  tests TEXT NOT NULL
+);
 `;
 
 /**
@@ -2798,6 +2808,70 @@ export class ResultsStore {
         "INSERT INTO bc_prune_shadow (run_id, mutant_id, site_key, mode, payload) VALUES (?, ?, ?, ?, ?)",
       )
       .run(r.runId, r.mutantId, r.siteKey, r.mode, JSON.stringify(r.payload));
+  }
+
+  /** PR-671 §4: one batch-end prune audit. Never touches `mutants` or `test_results`. */
+  recordPruneAudit(r: {
+    readonly runId: number;
+    readonly batchIndex: number;
+    readonly mutantId: string;
+    readonly siteKey: string;
+    readonly kind: string;
+    readonly result: object;
+    readonly tests: readonly object[];
+  }): void {
+    this.db
+      .query(
+        "INSERT INTO bc_prune_audit (run_id, batch_index, mutant_id, site_key, kind, result, tests) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      )
+      .run(
+        r.runId,
+        r.batchIndex,
+        r.mutantId,
+        r.siteKey,
+        r.kind,
+        JSON.stringify(r.result),
+        JSON.stringify(r.tests),
+      );
+  }
+
+  /** PR-671 §4: a run's batch-end prune audits, in insertion order. */
+  listPruneAudits(runId: number): {
+    batchIndex: number;
+    mutantId: string;
+    siteKey: string;
+    kind: string;
+    result: unknown;
+    tests: unknown;
+  }[] {
+    return (
+      this.db
+        .query(
+          "SELECT batch_index, mutant_id, site_key, kind, result, tests FROM bc_prune_audit WHERE run_id = ? ORDER BY rowid",
+        )
+        .all(runId) as {
+        batch_index: number;
+        mutant_id: string;
+        site_key: string;
+        kind: string;
+        result: string;
+        tests: string;
+      }[]
+    ).map((r) => ({
+      batchIndex: r.batch_index,
+      mutantId: r.mutant_id,
+      siteKey: r.site_key,
+      kind: r.kind,
+      result: JSON.parse(r.result) as unknown,
+      tests: JSON.parse(r.tests) as unknown,
+    }));
+  }
+
+  /** PR-671 §4: whether the run has a degraded window open (R1227): no batch-end prune audit runs then. */
+  hasDegradedWindow(runId: number): boolean {
+    return (
+      this.db.query("SELECT 1 FROM degraded_windows WHERE run_id = ? LIMIT 1").get(runId) !== null
+    );
   }
 
   /**
