@@ -282,7 +282,7 @@
   {
     "key": "NotRun: out-of-scope: an earlier test of this codeunit was refused while it ran (<test>: did not run (<refusal>",
     "state": "unexamined",
-    "note": "PR-497: 18 sightings on e5176a9fd (DOTests). A cascade key masks the earlier test's refusal, so it stands for every cause's cascade and one fixed cause cannot make it fixed; a cascade is costed by its earlier test's own family (v3-refusal-cost.ts, PR-492) (was: PR-05: 1 previously refused test(s) run on edge-a184cfc79 (PR-05 re-run), none still refused for it (0 now another refusal, 0 not reached); R-983: not examined)",
+    "note": "PR-678 (R1342): stays unexamined; its 2 tests in BC.History row 44 now cascade from another earlier refusal (NavUserAccountHelper), so they are still not run. PR-497: 18 sightings on e5176a9fd (DOTests). A cascade key masks the earlier test's refusal, so it stands for every cause's cascade and one fixed cause cannot make it fixed; a cascade is costed by its earlier test's own family (v3-refusal-cost.ts, PR-492) (was: PR-05: 1 previously refused test(s) run on edge-a184cfc79 (PR-05 re-run), none still refused for it (0 now another refusal, 0 not reached); R-983: not examined)",
     "issue": "#7609, #7924"
   },
   {
@@ -337,7 +337,7 @@
     "key": "NotRun: out-of-scope: an earlier test of this codeunit, <test>, changed number sequence <x> that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured (only a new NumberSequence.In",
     "state": "open",
     "repro": "/coord/handoff/PR-389",
-    "note": "PR-678 (R1342): still refused on edge-2dc353892 for 338 of 338 previously refused test(s) (BC.History rows 87: 4, 47: 87, 53: 12, 55: 37; the DO baseline triage: 198). PR-389: open, not fixed. It is al-runner's deliberate narrowed rule (crates/al-testrun isolation.rs after_test): under TestIsolation = Function a later test that touches a pre-existing sequence an earlier test advanced is refused; other tests run. Seen on current main-bf3a3e863 and on edge (both carry the closing commits; PR-142's repros pass because their later tests do not reuse the sequence). y3 refused 180 tests with it, c3 198: not a regression. BC 29 on bc4 (bcdev's runner): a pre-existing sequence is never rolled back across tests or calls (C took 1, D took 2; alone: 3, then 4); a Function-isolation runner could not be measured (BC refuses nested test runners). LethAL's lever is DO's isolation, ruled by R1102 (stays test). BC answers sent to alrunner (was: PR-142: fixed in current (edge-4ebfe7913 contains both closing commits): #8002's and #6638's repros run every later test after a test that advanced an existing number sequence, with and without --isolation test (/coord/handoff/PR-142/repros/8002/, 6638/) (was: PR-05: seen on edge-a184cfc79 (R-993 stores) (was: R-983's stores, a baseline refusal row (R-983 mined error mutants only)))). PR-668 (2026-12-04): #6638 dropped from the issue field. It is closed, and its repro passes on edge-c15a53a36; this row is #8002's shape. A Function-isolation reading now exists: BC 28.4 (bc2, RequiredTestIsolation = Function, with a guard row showing the per-test rollback) keeps a pre-existing sequence's Next in a later test of the same codeunit (101), and in a later codeunit too (filed as #10315). On edge-c15a53a36, --isolation test runs that same-codeunit reader and gives 101. PR-499's BC.History stores (projects 47, 53, 55, 87) are not re-run.",
+    "note": "PR-678 (R1342): still refused on edge-2dc353892 for 338 of 338 previously refused test(s) (BC.History rows 87: 4, 47: 87, 53: 12, 55: 37; the DO baseline triage: 198). PR-389: open, not fixed. It is al-runner's deliberate narrowed rule (crates/al-testrun isolation.rs after_test): under TestIsolation = Function a later test that touches a pre-existing sequence an earlier test advanced is refused; other tests run. Seen on current main-bf3a3e863 and on edge (both carry the closing commits; PR-142's repros pass because their later tests do not reuse the sequence). y3 refused 180 tests with it, c3 198: not a regression. BC 29 on bc4 (bcdev's runner): a pre-existing sequence is never rolled back across tests or calls (C took 1, D took 2; alone: 3, then 4); a Function-isolation runner could not be measured (BC refuses nested test runners). LethAL's lever is DO's isolation, ruled by R1102 (stays test). BC answers sent to alrunner (was: PR-142: fixed in current (edge-4ebfe7913 contains both closing commits): #8002's and #6638's repros run every later test after a test that advanced an existing number sequence, with and without --isolation test (/coord/handoff/PR-142/repros/8002/, 6638/) (was: PR-05: seen on edge-a184cfc79 (R-993 stores) (was: R-983's stores, a baseline refusal row (R-983 mined error mutants only)))). PR-668 (2026-12-04): #6638 dropped from the issue field. It is closed, and its repro passes on edge-c15a53a36; this row is #8002's shape. A Function-isolation reading now exists: BC 28.4 (bc2, RequiredTestIsolation = Function, with a guard row showing the per-test rollback) keeps a pre-existing sequence's Next in a later test of the same codeunit (101), and in a later codeunit too (filed as #10315). On edge-c15a53a36, --isolation test runs that same-codeunit reader and gives 101. (Was: PR-499's BC.History stores (projects 47, 53, 55, 87) are not re-run; PR-678 re-ran them.)",
     "issue": "#8002"
   },
   {
@@ -1348,14 +1348,14 @@
   {
     "key": "NotRun: out-of-scope: install routine codeunit <x>.OnInstallAppPerCompany could not run: ReadFromYaml of a carriage return or a blank line in a nested, list or flow form (not pinned)",
     "state": "open",
-    "note": "PR-28: reduced: the AI Test Toolkit datasets the Copilot test apps' install reads use CRLF on every line; an invented CRLF document is still refused on edge-5a58a0f16; 451 standing sightings (10 stores); comment 6897716294 (was: PR-05: seen on edge-a184cfc79 (R-993 stores))",
+    "note": "PR-678 (R1342): not decided; none of the stores the sweep re-ran meets it (the datasets are the Copilot test apps', which are not among them). PR-28: reduced: the AI Test Toolkit datasets the Copilot test apps' install reads use CRLF on every line; an invented CRLF document is still refused on edge-5a58a0f16; 451 standing sightings (10 stores); comment 6897716294 (was: PR-05: seen on edge-a184cfc79 (R-993 stores))",
     "issue": "#8013, #8027",
     "repro": "scripts/upstream-repros/u8013-yaml-shapes"
   },
   {
     "key": "NotRun: out-of-scope: install routine codeunit <x>.OnInstallAppPerCompany could not run: ReadFromYaml of a line that is not <x> (the YAML form is not pinned)",
     "state": "open",
-    "note": "PR-28: on edge-5a58a0f16 the same datasets now meet 'a mapping item in a list at another indent than 4' (a list at its key's indent) and 'a number other than null and a whole number' (decimal values), both reduced; 2,384 standing sightings in 4 stores (older builds); comment 6897716294 (was: PR-05: not observed on edge-a184cfc79: its 4 test(s) stop earlier)",
+    "note": "PR-678 (R1342): not decided; none of the stores the sweep re-ran meets it (the datasets are the Copilot test apps', which are not among them). PR-28: on edge-5a58a0f16 the same datasets now meet 'a mapping item in a list at another indent than 4' (a list at its key's indent) and 'a number other than null and a whole number' (decimal values), both reduced; 2,384 standing sightings in 4 stores (older builds); comment 6897716294 (was: PR-05: not observed on edge-a184cfc79: its 4 test(s) stop earlier)",
     "issue": "#8013, #8027",
     "repro": "scripts/upstream-repros/u8013-yaml-shapes"
   },
@@ -1961,7 +1961,7 @@
     "key": "NotRun: out-of-scope: SetFilter: value expected after @",
     "state": "open",
     "issue": "#8928",
-    "note": "PR-668: re-pointed from #8256, closed as a duplicate of #8928. PR-130: reproduced on edge-4ebfe7913 by an invented app: 'A|@' and '@..B' refuse while '@', '@*', '@ ' and '@%1' run; 2 DO mutants (dos4 x2). Was: PR-06: NEW on edge-a184cfc79, 1 sighting(s) from error mutants, in the scoring store of project 11"
+    "note": "PR-678 (R1342): not decided; not sighted in any store the sweep re-ran (18 BC.History stores, the DO baseline triage, code's full-DO store), and its 2 DO mutants are not re-run. PR-668: re-pointed from #8256, closed as a duplicate of #8928. PR-130: reproduced on edge-4ebfe7913 by an invented app: 'A|@' and '@..B' refuse while '@', '@*', '@ ' and '@%1' run; 2 DO mutants (dos4 x2). Was: PR-06: NEW on edge-a184cfc79, 1 sighting(s) from error mutants, in the scoring store of project 11"
   },
   {
     "key": "NotRun: out-of-scope: SetFilter: value expected after ..",
@@ -2642,7 +2642,7 @@
     "key": "NotRun: out-of-scope: Report.SaveAs as Pdf of report <x>: not measured on BC. Never measured: data items = another tree (measured: one; three top-level; two top-level). Nearest measured rows differ in: data items another",
     "state": "open",
     "issue": "#9266",
-    "note": "PR-497: seen on e5176a9fd in DOTests' stores (5: (mutant 4, test 1)); family saveas-pdf-tree (v3-refusal-cost.ts, PR-492/493)"
+    "note": "PR-678 (R1342): not sighted under this key on edge-2dc353892 (18 BC.History stores, the DO baseline triage) or in code's full-DO store (edge-c15a53a36); DO's report test is refused there under a newer wording of the same text, for a tree #9266's fix does not cover (a filing candidate, queued after PR-681). PR-497: seen on e5176a9fd in DOTests' stores (5: (mutant 4, test 1)); family saveas-pdf-tree (v3-refusal-cost.ts, PR-492/493)"
   },
   {
     "key": "NotRun: out-of-scope: an action left another row (another primary key) in Rec with changes to save (not pinned)",
@@ -2849,7 +2849,7 @@
     "key": "NotRun: out-of-scope: RecordRef.GetTable of a record: a record handed by value whose view the probe did not measure (a filter in filter group N or in a group other than -N, N, N and N, the caller standing in a group othe",
     "state": "fixed",
     "issue": "#8596",
-    "note": "PR-678 (R1342): 81 previously refused test(s) run on edge-2dc353892 (BC.History re-sweep, rows 1 and 102), none still refused for it (4 now another refusal, Text into a Guid field #9656; 0 not reached); 0 sightings in any of the 18 stores or the DO stores (was: PR-499: 83 on the BC.History re-sweep (edge e5176a9fd); same family as ledger key 'Record.SetFilter(): a record handed by value whose view the probe did not measure')"
+    "note": "PR-678 (R1342): 81 previously refused test(s) run on edge-2dc353892 (BC.History re-sweep, rows 1 and 102; PR-499's stores hold 81 sightings of this key, 69 and 12, not the 83 its note said, a count this sweep could not reproduce from them), none still refused for it (4 now another refusal, Text into a Guid field #9656; 0 not reached); 0 sightings in any of the 18 stores or the DO stores (was: PR-499: 83 on the BC.History re-sweep (edge e5176a9fd); same family as ledger key 'Record.SetFilter(): a record handed by value whose view the probe did not measure')"
   },
   {
     "key": "NotRun: out-of-scope: Database.CurrentTransactionType after a test method of the codeunit that did not run to its end and could set it (the type it left is not known)",
