@@ -410,11 +410,11 @@ export async function legSidecar(
 }
 
 /**
- * PR-680: the wall-clock limit of leg EM's child, in seconds. PLACEHOLDER: the smoke run on `current` sets it (the note:
- * at least 3x the measured time of its 24 daemon starts and 48 probe requests). Until then it is a loose outer bound so a
- * stuck child cannot hold the gate lock.
+ * PR-680: the wall-clock limit of leg EM's child, in seconds: a safety bound, not the expected time. Measured on `current`
+ * (edge-2dc353892, 2026-12-05, pool of 4, 600 requests per daemon): about 31 min for the warm step and 12 daemons (three
+ * pool rounds of 9-11 min). 3x that, rounded up (orchestrator ruling 2026-12-05).
  */
-export const ECHO_MODE_TIMEOUT_S = 900;
+export const ECHO_MODE_TIMEOUT_S = 5700;
 
 /** PR-680 (r5b): the gate's echo-mode config entry, a file in the gate's own folder (`root`); the repo names no path. */
 export const ECHO_MODE_CONFIG_FILE = "echo-mode.config.json";

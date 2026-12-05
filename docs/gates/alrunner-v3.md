@@ -55,7 +55,10 @@ The legs:
   `measured: true` and `matches`, with `echoDropSidecarSha`, `echoDropAssemblyDirs` (sorted realpaths), `echoDropAssemblyHash`
   (sha256 of the sorted `folder, relative path, size, mtime` lines; a same-size rewrite that keeps its mtime is not seen),
   `echoDropAssemblyFiles`, `echoDropRequests` and `echoDropPool` (the 12 measured daemons run 4 at a time, each in its own cache,
-  because 12 in sequence take about 49 minutes; the pool size is provenance, the consumer does not read it); a refresh strips all of them, a re-gate replaces them, and an output
+  because 12 in sequence take about 49 minutes; the pool size is provenance, the consumer does not read it). **Leg EM's
+  time:** about 31 min on `current` (edge-2dc353892, 2026-12-05: warm step 12 s, then three pool rounds of 9-11 min), so
+  the update gate's PASS takes that much longer; its child's limit, `ECHO_MODE_TIMEOUT_S`, is 5700 s (3x, a safety bound).
+  A refresh strips all of them, a re-gate replaces them, and an output
   naming another binary sha256, another sidecar sha256 or another folder list than the gate config's is refused by name.
   `diverged` prints `al-runner-v3-echo-mode-carry: <key>`. The consumer (the backend) drops a request's echoes only for a
   PASSED sidecar whose sha256 (re-hashed at each daemon start) is the record's, with the same folder list and listing hash
