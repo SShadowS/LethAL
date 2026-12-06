@@ -53,13 +53,14 @@
 #
 # PR-720 (heat rule): before any admission, `bun scripts/heat-rule.ts admit` waits until acpitz reads below 90 C three
 # times in a row, 10 s apart (the rule's figures live in heat-rule.ts only), logging each wait on stderr. A plain caller
-# still hot after its bounded wait exits 75 like any refusal; a --wait caller stays queued and tries again. No sensor:
-# exit 2. LETHAL_HEAT_WAIT_SKIP=1 skips the wait under GitHub Actions only.
+# still hot after its bounded wait exits 75 like any refusal; a --wait caller stays queued and tries again. No sensor,
+# or the check failing any other way: exit 2. A SIGTERM ends a heat wait at once. LETHAL_HEAT_WAIT_SKIP=1 skips the
+# wait under GitHub Actions only.
 #
 # Exit code: the command's; 75 when all slots are held, the guard refused, a waiter queues or the box stays hot (retry
-# later); 2 for a bad class, a bad lock folder, a flock failure or no heat sensor (retrying never helps).
+# later); 2 for a bad class, a bad lock folder, a flock failure or a failed heat check (retrying never helps).
 # Do NOT wrap corpus-snapshot.ts or v3-timing.ts in this: they take their own slot, so the job
-# would hold two (and they do not queue).
+# would hold two (and they do not queue). They also take it WITHOUT the heat wait (PR-720 does not reach them).
 # PR-73: a running job's declared peak can be LOWERED (never raised, never under its measured tree plus a
 # margin) by its holder: `bun scripts/heavy-slot-lower.ts <slot> <holder pid> <GiB>`. Never edit a lock file by hand.
 set -u
@@ -122,11 +123,14 @@ job_slot=""
 job_cmd=""
 sampler=""
 peakfile=""
+heat_pid=""
 cleanup() {
   local rc=$?
   # Only this shell: a forked copy of it (the sampler's, signalled before it becomes bun) must neither
   # write a line nor remove this job's class file and ticket.
   [ "$BASHPID" = "$$" ] || return 0
+  # PR-720: a heat wait this shell was stopped in ends with it.
+  [ -n "$heat_pid" ] && kill "$heat_pid" 2>/dev/null
   if [ -n "$job_started" ]; then
     # SIGKILL, never SIGTERM: a SIGTERM that reaches bun while it starts can be lost (the sampler, which
     # ends only when this shell does, and this shell, waiting for it, would wait for each other). It
@@ -219,19 +223,31 @@ try_once() {
   return 75
 }
 
-# PR-720: the heat rule, then the slot. 75: still hot (not a refusal: a --wait ticket is not marked refused); 2: no sensor.
-heat_then_try() {
-  "${BUN:-bun}" "$(dirname "$0")/heat-rule.ts" admit
+# PR-720: the heat rule. Returns 0 (cool) or 75 (still hot after its bounded wait); anything else (no sensor, a bad
+# setting, a crash) exits 2, never a code a caller would read as the command's own or as "retry". It runs in the
+# background and is waited on, so a SIGTERM to this shell ends a heat wait at once (bash runs a trap only after a
+# FOREGROUND child exits) and `cleanup` stops the check.
+heat_admit() {
+  "${BUN:-bun}" "$(dirname "$0")/heat-rule.ts" admit &
+  heat_pid=$!
+  wait "$heat_pid"
   local h=$?
-  [ "$h" -eq 0 ] || { [ "$h" -eq 75 ] && return 75; exit 2; }
+  heat_pid=""
+  [ "$h" -eq 0 ] && return 0
+  [ "$h" -eq 75 ] && return 75
+  [ "$h" -eq 2 ] || echo "heavy-slot: the heat check failed (exit $h); not admitting (PR-720)" >&2
+  exit 2
+}
+
+# PR-720: the heat rule, then the slot. 75: still hot (not a refusal: a --wait ticket is not marked refused).
+heat_then_try() {
+  heat_admit || return 75
   try_once "$@"
 }
 
 if [ "$wait" -eq 0 ]; then
   # Heat first, then the queue check: a ticket taken while this caller waited on heat is not overtaken.
-  "${BUN:-bun}" "$(dirname "$0")/heat-rule.ts" admit
-  h=$?
-  [ "$h" -eq 0 ] || exit "$h"
+  heat_admit || exit 75
   if [ -n "$(head_ticket)" ]; then
     echo "heavy-slot: a --wait job queues for a slot ($qdir); not overtaking it" >&2
     exit 75

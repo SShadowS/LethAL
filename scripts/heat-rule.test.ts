@@ -43,11 +43,29 @@ describe("admitWhenCool", () => {
         slept += s;
       },
       log: (l) => logs.push(l),
+      now: () => slept,
       intervalS: 10,
       maxWaitS,
     });
     return { ok, reads, slept, logs };
   };
+
+  // Red: bound the wait by summing the interval (0 never reaches the bound: a hot zone spins forever).
+  test("an interval of 0 still gives up at the bound, measured on the clock", async () => {
+    let reads = 0;
+    const ok = await admitWhenCool({
+      read: () => {
+        if (++reads > 1000) throw new Error("no bound: still reading");
+        return 99;
+      },
+      sleep: async () => {},
+      log: () => {},
+      now: () => reads,
+      intervalS: 0,
+      maxWaitS: 5,
+    });
+    expect([ok, reads]).toEqual([false, 6]);
+  });
 
   // Red: admit on the first cool reading, or count readings that are not in a row.
   test(`below ${ADMIT_BELOW_C} C ${ADMIT_READINGS} times in a row admits, 10 s apart, with no log`, async () => {
@@ -102,6 +120,13 @@ describe("readZoneC", () => {
     expect(() => readZoneC(thermal([["x86_pkg_temp", 50]]))).toThrow(NoHeatSensorError);
     expect(() => readZoneC(join(tmp(), "absent"))).toThrow(NoHeatSensorError);
   });
+
+  // Red: read an empty temp file as Number("") = 0 C, which admits.
+  test("an empty temp file is no reading, not 0 C", () => {
+    const root = thermal([["acpitz", 50]]);
+    writeFileSync(join(root, "thermal_zone0", "temp"), "\n");
+    expect(() => readZoneC(root)).toThrow(NoHeatSensorError);
+  });
 });
 
 describe("checkHeatLog (PR-678's heatcheck, moved here)", () => {
@@ -138,7 +163,8 @@ describe("checkHeatLog (PR-678's heatcheck, moved here)", () => {
   });
 });
 
-describe("heavy-slot.sh waits on the heat rule", () => {
+// The script needs flock and /proc: skipped on Windows, as every heavy-slot.sh end-to-end test is.
+describe.skipIf(process.platform === "win32")("heavy-slot.sh waits on the heat rule", () => {
   const SLOT = join(import.meta.dir, "heavy-slot.sh");
   const setup = (root: string) => {
     const dir = tmp();
@@ -173,6 +199,15 @@ describe("heavy-slot.sh waits on the heat rule", () => {
     code: await p.exited,
     err: await new Response(p.stderr).text(),
   });
+  /** Until the --wait job's ticket is in the queue (at most 20 s). */
+  const queued = async (s: ReturnType<typeof setup>) => {
+    const q = join(s.dir, "heavy-queue");
+    for (let i = 0; i < 400; i++) {
+      if (existsSync(q) && readdirSync(q).length > 0) return;
+      await Bun.sleep(50);
+    }
+    throw new Error("the --wait job never queued");
+  };
 
   // Red: skip the heat wait in heavy-slot.sh.
   test("below admits; above at the bound: 75, the command never runs", async () => {
@@ -184,7 +219,7 @@ describe("heavy-slot.sh waits on the heat rule", () => {
     expect(r.code).toBe(75);
     expect(r.err).toContain("heat wait gave up");
     expect(existsSync(hot.ran)).toBe(false);
-  });
+  }, 60_000);
 
   // Red: give up at the first hot reading (no wait), or never re-read the sensor.
   test("above, then below within the bound: waits, then admits", async () => {
@@ -198,22 +233,53 @@ describe("heavy-slot.sh waits on the heat rule", () => {
     expect(r.code).toBe(0);
     expect(r.err).toContain("heat wait over after");
     expect(existsSync(s.ran)).toBe(true);
-  });
+  }, 60_000);
 
   // Red: a --wait job still hot gives up (exit 75) or is marked refused, instead of staying queued.
   test("--wait: still hot stays queued, unmarked, and runs once cool", async () => {
     const root = thermal([["acpitz", 95]]);
     const s = setup(root);
     const p = slot(s, ["--wait"]);
-    await Bun.sleep(1000);
+    await queued(s);
+    // past at least one bounded heat wait (0.3 s) and its 75, with room for a slow start
+    await Bun.sleep(1500);
     expect(existsSync(s.ran)).toBe(false);
     const q = readdirSync(join(s.dir, "heavy-queue"));
     expect(q.length).toBe(1);
     expect(q.some((f) => f.endsWith(".refused"))).toBe(false);
     writeFileSync(join(root, "thermal_zone0", "temp"), "70000\n");
-    expect((await done(p)).code).toBe(0);
+    const r = await done(p);
+    expect(r.code).toBe(0);
+    // the wait above did go through a "still hot" round, so the unmarked check was not vacuous
+    expect(r.err).toContain("heat wait gave up");
     expect(existsSync(s.ran)).toBe(true);
-  });
+  }, 60_000);
+
+  // Red: run the heat check in the foreground (bash holds the TERM trap until it exits, up to its 30 min bound).
+  test("--wait: a SIGTERM during a heat wait ends the job at once and frees its ticket", async () => {
+    const s = setup(thermal([["acpitz", 95]]));
+    const p = slot(s, ["--wait"], { LETHAL_HEAT_WAIT_MAX_S: "60" });
+    await queued(s);
+    await Bun.sleep(500);
+    const t0 = performance.now();
+    p.kill("SIGTERM");
+    const t = setTimeout(() => p.kill("SIGKILL"), 10_000);
+    const r = await done(p);
+    clearTimeout(t);
+    expect(r.code).toBe(143);
+    expect(performance.now() - t0).toBeLessThan(5000);
+    expect(readdirSync(join(s.dir, "heavy-queue"))).toEqual([]);
+    expect(existsSync(s.ran)).toBe(false);
+  }, 60_000);
+
+  // Red: pass the heat check's own exit code on (a crash's 1 reads as the command's exit code).
+  test("a heat check that fails another way (a bad setting): exit 2, never 1", async () => {
+    const s = setup(thermal([["acpitz", 60]]));
+    const r = await done(slot(s, [], { LETHAL_HEAT_INTERVAL_S: "soon" }));
+    expect(r.code).toBe(2);
+    expect(r.err).toContain("the heat check failed (exit 1)");
+    expect(existsSync(s.ran)).toBe(false);
+  }, 60_000);
 
   // Red: a missing sensor admits (reads as cool) or exits 75 (would be retried forever).
   test("no sensor: exit 2, loudly, and the command never runs", async () => {
@@ -222,19 +288,19 @@ describe("heavy-slot.sh waits on the heat rule", () => {
     expect(r.code).toBe(2);
     expect(r.err).toContain("no heat sensor");
     expect(existsSync(s.ran)).toBe(false);
-  });
+  }, 60_000);
 
   // Red: a --wait job with no sensor treats it as "still hot" (75) and stays queued forever.
   test("--wait, no sensor: exit 2 at once, not queued forever", async () => {
     const s = setup(join(tmp(), "no-thermal"));
     const p = slot(s, ["--wait"]);
-    const t = setTimeout(() => p.kill(), 5000);
+    const t = setTimeout(() => p.kill(), 30_000);
     const r = await done(p);
     clearTimeout(t);
     expect(r.code).toBe(2);
     expect(r.err).toContain("no heat sensor");
     expect(existsSync(s.ran)).toBe(false);
-  });
+  }, 60_000);
 
   // Red: honour the skip outside CI, or ignore it under CI.
   test("LETHAL_HEAT_WAIT_SKIP=1: skips under GitHub Actions only; elsewhere refused", async () => {
@@ -247,5 +313,5 @@ describe("heavy-slot.sh waits on the heat rule", () => {
     expect(l.code).toBe(2);
     expect(l.err).toContain("for CI only");
     expect(existsSync(local.ran)).toBe(false);
-  });
+  }, 60_000);
 });

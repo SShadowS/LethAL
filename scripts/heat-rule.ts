@@ -47,8 +47,10 @@ export function readZoneC(root: string, type: string = HEAT_ZONE): number {
       continue;
     }
     if (t !== type) continue;
-    const milli = Number(readFileSync(join(root, z, "temp"), "utf8").trim());
-    if (!Number.isFinite(milli))
+    const raw = readFileSync(join(root, z, "temp"), "utf8").trim();
+    const milli = Number(raw);
+    // An empty file is not 0 C (Number("") is 0, which would read as cool and admit).
+    if (raw === "" || !Number.isFinite(milli))
       throw new NoHeatSensorError(`${join(root, z, "temp")} does not read as a number`);
     return milli / 1000;
   }
@@ -59,6 +61,8 @@ export interface AdmitOpts {
   readonly read: () => number;
   readonly sleep: (s: number) => Promise<void>;
   readonly log: (line: string) => void;
+  /** Seconds on a monotonic clock. The bound is measured on it, so an interval of 0 still ends. */
+  readonly now: () => number;
   readonly intervalS: number;
   readonly maxWaitS: number;
 }
@@ -66,9 +70,10 @@ export interface AdmitOpts {
 /** Waits for ADMIT_READINGS cool readings in a row. `true`: admit; `false`: still hot after `maxWaitS`. */
 export async function admitWhenCool(o: AdmitOpts): Promise<boolean> {
   let cool = 0;
-  let waited = 0;
   let hot = false;
+  const start = o.now();
   for (;;) {
+    const waited = Math.round((o.now() - start) * 10) / 10;
     const c = o.read();
     if (c < ADMIT_BELOW_C) cool++;
     else {
@@ -88,7 +93,6 @@ export async function admitWhenCool(o: AdmitOpts): Promise<boolean> {
       return false;
     }
     await o.sleep(o.intervalS);
-    waited += o.intervalS;
   }
 }
 
@@ -171,6 +175,7 @@ async function main(): Promise<number> {
       read: () => readZoneC(root),
       sleep: (s) => new Promise((r) => setTimeout(r, s * 1000)),
       log: (l) => console.error(l),
+      now: () => performance.now() / 1000,
       intervalS: seconds("LETHAL_HEAT_INTERVAL_S", READING_INTERVAL_S),
       maxWaitS: seconds("LETHAL_HEAT_WAIT_MAX_S", ADMIT_MAX_WAIT_S),
     });
