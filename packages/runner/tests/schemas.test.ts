@@ -2034,6 +2034,7 @@ describe("generated JSON Schemas — report and stream (R152)", () => {
         "client-suite-restore-failed",
         // PR-671: added to v38 while it is unreleased
         "prune-audit-mismatch",
+        "bc-reach-prune-sampled",
       ],
       "#/properties/survivorSelection/properties/rankedBy": ["report-order", "actionability"],
       "#/properties/survivors/items/properties/attribution": [

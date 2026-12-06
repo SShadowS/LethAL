@@ -18,6 +18,7 @@ import {
   type ReplayVerdict,
   capEdgeWouldStop,
 } from "./bc-warm-evidence";
+import type { PruneAuditReport } from "./events";
 import type { MutantErrorCause } from "./report";
 import { objectKeyOf } from "./selection";
 
@@ -77,6 +78,22 @@ export type PruneAuditResult =
       readonly unconfirmed?: true;
     }
   | { readonly result: "inconclusive"; readonly cause: string };
+
+/** PR-671 §9: an audit result as the report (and its `prune-audit` event) shows it. */
+export function pruneAuditReport(
+  kind: "walk" | "batch-end",
+  r: PruneAuditResult,
+): PruneAuditReport {
+  if (r.result === "match") return { kind, result: "match" };
+  if (r.result === "inconclusive") return { kind, result: "inconclusive", cause: r.cause };
+  return {
+    kind,
+    result: "mismatch",
+    check: r.check,
+    test: r.test,
+    ...(r.unconfirmed === true ? { unconfirmed: true as const } : {}),
+  };
+}
 
 /**
  * PR-671 §4: an audited walk (the unpruned walk of a mutant the stop would have pruned), judged on its dropped tests.

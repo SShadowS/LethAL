@@ -30,7 +30,7 @@ import {
   applyEquivalenceMarks,
   refusedMarkLine,
 } from "./equivalence-marks";
-import type { MutantCostMs, RunEvent } from "./events";
+import type { MutantCostMs, MutantPrune, PruneAuditReport, RunEvent } from "./events";
 import { type ExcludedSites, declarativeSitesView, notInstrumentedView } from "./excluded-sites";
 import type { HybridRecord } from "./hybrid-run";
 import type { Interpretation } from "./interpretation";
@@ -44,7 +44,7 @@ import {
   PLATFORM_KILL_MECHANISM_EXPLANATIONS,
   failureTextMechanisms,
 } from "./platform-artifact-kills";
-import { type FoldStatics, foldEvents } from "./report-fold";
+import { type FoldStatics, type FoldedReport, foldEvents } from "./report-fold";
 import { RESTRICTIVE_DEFAULT_DIAGNOSIS } from "./restrictive-default";
 import type { CoverageAttribution } from "./selection";
 import { identityKeyOf, isCarryDisabled, memberGroupNameOf, serializeKey } from "./selection";
@@ -182,6 +182,8 @@ export interface SessionOutcome {
   readonly durationMs?: number;
   /** PR-599 (R1300): every call this mutant cost, by role (the `mutant-scored` event's `costMs`). */
   readonly costMs?: MutantCostMs;
+  /** PR-671 §9: the mutant's prune (`mutant-scored`'s `prune`, plus its batch-end audit). */
+  readonly prune?: MutantPrune;
   /**
    * Qualified names of the tests this mutant was actually RUN against. Absent when nothing ran it
    * (`no-coverage`, known-survivor skip, a batch-wide failure).
@@ -381,7 +383,9 @@ export type Caveat =
   // PR-511 (amendment 4 item 2): the coverage settings could not be put back after the run. From the warning itself.
   | "client-suite-restore-failed"
   // PR-671 §5: a prune audit disagreed this run (from the `prune-audit-mismatch` event, bucket empty or not).
-  | "prune-audit-mismatch";
+  | "prune-audit-mismatch"
+  // PR-671 §9: some walk stopped at c(r), so its survivor rests on a sampled audit (residual risk A).
+  | "bc-reach-prune-sampled";
 
 /**
  * R403 phase C: one test the arm filter dealt with, as `SessionReport.excludedTests` lists it.
@@ -1156,6 +1160,19 @@ export const CAVEAT_INTERPRETATIONS: Record<Caveat, Interpretation> = {
       "test. Not a claim that the prune lost a kill in every file, only that this run cannot vouch for it.",
     basis: "R1289",
   },
+  "bc-reach-prune-sampled": {
+    meaning:
+      "The bcdev reach prune (`on`) stopped some mutants' walks after the last test that reaches them: the dropped " +
+      "tests were not run under those mutants (`prune.prunedTests`). Their replay showed those tests never reach the " +
+      "mutated line, so in one session they cannot see the mutation. What the replay cannot rule out is checked only " +
+      "by a sample of audits (1 in N, plus each file's batch-end audit): a test whose outcome or path depends on " +
+      "state another session left behind, and an `error` that would have read as `survived`. `bcReachPrune` gives " +
+      "the audits and their results (PR-671 §1, §4).",
+    entailedNegative:
+      "Not a claim that any pruned survivor would have been killed. Not a claim about kills, or about mutants whose " +
+      "walk did not stop: every covering test ran for those.",
+    basis: "R1289",
+  },
 };
 
 /**
@@ -1892,6 +1909,43 @@ export interface SurvivorGroup {
   readonly survivorCodes: readonly string[];
 }
 
+/** PR-671 §9: a run's prune summary (`on` mode). */
+export interface BcReachPruneSummary {
+  /** Spec §2's decision per batch and file: `act`, its expected net (ms), or why not (the file then runs as `plan`). */
+  readonly qualification: readonly {
+    readonly batchIndex: number;
+    readonly file: string;
+    readonly act: boolean;
+    readonly netMs?: number;
+    readonly why?: string;
+  }[];
+  /** Mutants with a decided drop, by rule; how many walks stopped; the checks that kept a decided stop from happening. */
+  readonly counts: {
+    readonly e0: number;
+    readonly suffixC: number;
+    readonly stopped: number;
+    readonly notStoppedByCheck: Readonly<Record<string, number>>;
+  };
+  /** The baseline time of every test the stopped walks did not run (the skipped time). */
+  readonly prunedMs: number;
+  /**
+   * R1289 item 6: per batch (index as a string), the E0 walks run unpruned because no covered run had attested the
+   * batch yet (§3 step 6, r9). A batch whose E0 walks all ran unpruned bought nothing from the prune. Only nonzero rows.
+   */
+  readonly e0UnattestedByBatch: Readonly<Record<string, number>>;
+  /** §4's audits, from every result: `match`, `mismatch` (with spec r8's unconfirmed ones), `inconclusive`. */
+  readonly audits: {
+    readonly walk: number;
+    readonly batchEnd: number;
+    readonly match: number;
+    readonly mismatch: number;
+    readonly unconfirmedMismatch: number;
+    readonly inconclusive: number;
+  };
+  /** §5: after a mismatch, the `prune-unchecked` rows by file; re-run each file to check them. Absent without any. */
+  readonly pruneUncheckedByFile?: Readonly<Record<string, number>>;
+}
+
 export interface SessionReport {
   readonly schemaVersion: number;
   /**
@@ -2095,6 +2149,11 @@ export interface SessionReport {
    * Raises the `narrowed` caveat.
    */
   readonly hybrid?: HybridRecord;
+  /**
+   * PR-671 §9: the bcdev reach prune in `on` mode (EXPERIMENTAL). Absent on every other run, `shadow` and `plan`
+   * included. Each mutant's own part is `MutantResult.prune`.
+   */
+  readonly bcReachPrune?: BcReachPruneSummary;
   /**
    * R45: the `--tests-only` narrowing, if any. Absent means the whole suite ran at baseline. See
    * `CAVEAT_INTERPRETATIONS["tests-narrowed"]` for what this means to a reader.
@@ -3089,6 +3148,11 @@ export interface MutantOutcome {
    */
   readonly costMs?: MutantCostMs;
   /**
+   * PR-671 §9 (`on` mode): the decided drop, whether the walk stopped, what it did not run, the check that kept it
+   * going, and its audit. Absent on every other run, and for a mutant with no decided drop and no audit.
+   */
+  readonly prune?: MutantPrune;
+  /**
    * The mutation itself and where it lives — added so a consumer (a human reading a diff, or an
    * agent asked to strengthen a suite) can act on a survivor without re-deriving anything.
    *
@@ -3717,6 +3781,52 @@ function daemonClosesOf(events: readonly RunEvent[]): Record<string, number> | u
   return Object.keys(out).length > 0 ? out : undefined;
 }
 
+/** PR-671 §9: the run's prune summary, from the fold's prune events and each mutant's `prune`; absent outside `on`. */
+export function bcReachPruneSummaryOf(
+  folded: FoldedReport["prune"],
+  mutants: readonly MutantOutcome[],
+): BcReachPruneSummary | undefined {
+  const pruned = mutants.filter((m) => m.prune !== undefined);
+  if (folded === undefined && pruned.length === 0) return undefined;
+  const bump = (r: Record<string, number>, k: string) => {
+    r[k] = (r[k] ?? 0) + 1;
+  };
+  const notStoppedByCheck: Record<string, number> = {};
+  const e0UnattestedByBatch: Record<string, number> = {};
+  let prunedMs = 0;
+  for (const m of pruned) {
+    const p = m.prune;
+    if (p === undefined) continue;
+    prunedMs += p.prunedMs ?? 0;
+    if (p.notStopped !== undefined) bump(notStoppedByCheck, p.notStopped);
+    if (p.notStopped === "e0-unattested") bump(e0UnattestedByBatch, String(m.batchIndex));
+  }
+  const audits = folded?.audits ?? [];
+  const uncheckedByFile: Record<string, number> = {};
+  for (const m of mutants) if (m.cause === "prune-unchecked") bump(uncheckedByFile, m.file);
+  return {
+    qualification: folded?.qualification ?? [],
+    counts: {
+      e0: pruned.filter((m) => m.prune?.decision === "E0").length,
+      suffixC: pruned.filter((m) => m.prune?.decision === "SUFFIX-C").length,
+      stopped: pruned.filter((m) => m.prune?.stopped === true).length,
+      notStoppedByCheck,
+    },
+    prunedMs,
+    e0UnattestedByBatch,
+    audits: {
+      walk: audits.filter((a) => a.kind === "walk").length,
+      batchEnd: audits.filter((a) => a.kind === "batch-end").length,
+      match: audits.filter((a) => a.result === "match").length,
+      mismatch: audits.filter((a) => a.result === "mismatch").length,
+      unconfirmedMismatch: audits.filter((a) => a.result === "mismatch" && a.unconfirmed === true)
+        .length,
+      inconclusive: audits.filter((a) => a.result === "inconclusive").length,
+    },
+    ...(Object.keys(uncheckedByFile).length > 0 ? { pruneUncheckedByFile: uncheckedByFile } : {}),
+  };
+}
+
 export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): SessionReport {
   const input = foldEvents(statics, events);
   const daemonCloses = daemonClosesOf(events);
@@ -3782,6 +3892,7 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
       // aggregate cost computation below correct without a filter.
       durationMs: o.carried === true ? (o.priorDurationMs ?? 0) : (o.durationMs ?? 0),
       ...(o.carried !== true && o.costMs !== undefined ? { costMs: o.costMs } : {}),
+      ...(o.carried !== true && o.prune !== undefined ? { prune: o.prune } : {}),
       procedureName: o.mutant.procedureName,
       startIndex: o.mutant.startIndex,
       endIndex: o.mutant.endIndex,
@@ -4123,6 +4234,9 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
   if (events.some((e) => e.type === "warning" && e.code === "run-froze")) caveats.push("run-froze");
   // PR-671 §5 - see CAVEAT_INTERPRETATIONS["prune-audit-mismatch"]. From the event, even when nothing was bucketed.
   if (events.some((e) => e.type === "prune-audit-mismatch")) caveats.push("prune-audit-mismatch");
+  // PR-671 §9 - see CAVEAT_INTERPRETATIONS["bc-reach-prune-sampled"].
+  if (events.some((e) => e.type === "mutant-scored" && e.prune?.stopped === true))
+    caveats.push("bc-reach-prune-sampled");
   // PR-589 review S3: the run's own suspend-log verdict, so a reader (bench-record) never re-judges a window it can
   // only guess. `void` wins over `clean`; absent when the host had no log (or the report predates PR-589).
   const suspendLog: "clean" | "void" | undefined = events.some(
@@ -4610,6 +4724,9 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
     ...(input.lines !== undefined ? { lines: input.lines } : {}),
     ...(input.confirm !== undefined ? { confirm: input.confirm } : {}),
     ...(input.hybrid !== undefined ? { hybrid: input.hybrid } : {}),
+    ...((s) => (s !== undefined ? { bcReachPrune: s } : {}))(
+      bcReachPruneSummaryOf(input.prune, mutants),
+    ),
     ...(input.testsOnly !== undefined ? { testsOnly: input.testsOnly } : {}),
     ...(input.staleTestApp !== undefined ? { staleTestApp: input.staleTestApp } : {}),
     ...(input.resumedFrom !== undefined ? { resumedFrom: input.resumedFrom } : {}),
@@ -4859,6 +4976,14 @@ export function renderConsole(r: SessionReport): string {
   if ((r.warmKills ?? 0) > 0) {
     lines.push(
       `warm kills: ${r.warmKills} of ${r.counts.killed + r.counts.timeoutKilled} were measured at group position > 1 (a session earlier tests had run in) and confirmed by replaying that prefix unmutated — see validity.caveats "session-warm"`,
+    );
+  }
+  // PR-671 §9: how many survivors stand on a pruned walk, and what audited them.
+  const p = r.bcReachPrune;
+  if (p !== undefined) {
+    const unattested = Object.values(p.e0UnattestedByBatch).reduce((s, n) => s + n, 0);
+    lines.push(
+      `bc reach prune (on): ${p.counts.stopped} walk(s) stopped early (E0 ${p.counts.e0}, SUFFIX-C ${p.counts.suffixC} decided), ${(p.prunedMs / 1000).toFixed(1)} s of baseline test time not run; audits ${p.audits.match} match, ${p.audits.mismatch} mismatch (${p.audits.unconfirmedMismatch} unconfirmed), ${p.audits.inconclusive} inconclusive${unattested > 0 ? `; ${unattested} E0 walk(s) ran unpruned for lack of attestation` : ""}${p.pruneUncheckedByFile !== undefined ? `; prune-unchecked rows in ${Object.keys(p.pruneUncheckedByFile).length} file(s): re-run them` : ""} (bcReachPrune; validity.caveats "bc-reach-prune-sampled")`,
     );
   }
   // R5: the score above is computed ONLY over instrumented sites — say so explicitly, right next

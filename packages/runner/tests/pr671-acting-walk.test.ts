@@ -1,6 +1,6 @@
 import { Database } from "bun:sqlite";
 import { afterAll, describe, expect, spyOn, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -37,7 +37,9 @@ import {
   prunePlanKeyCost,
   runSession,
 } from "../src/orchestrator";
+import { REPORT_SCHEMA_VERSION, type SessionReport } from "../src/report";
 import { ResultsStore } from "../src/store";
+import { type Schema, conformsTo } from "./helpers/json-schema-subset";
 import { servesTestApp, testAppJson } from "./helpers/proven-test-app";
 import { scratchDirs } from "./helpers/scratch";
 
@@ -1283,5 +1285,209 @@ describe("PR-671 §4 (3c): the batch-end minimum audit", () => {
         [pass("a"), { test: "c", outcome: "error", reachedActive: undefined }],
       ),
     ).toEqual({ result: "inconclusive", cause: "c ended error" });
+  });
+});
+
+describe("PR-671 step 4 (§9): the report's prune fields", () => {
+  const SCHEMAS = join(import.meta.dir, "../../../schemas");
+  const reportSchema = JSON.parse(
+    readFileSync(join(SCHEMAS, `report-v${REPORT_SCHEMA_VERSION}.schema.json`), "utf8"),
+  ) as Schema;
+  const streamSchema = JSON.parse(
+    readFileSync(join(SCHEMAS, "stream-v1.schema.json"), "utf8"),
+  ) as Schema;
+  type Run = Awaited<ReturnType<typeof go>>;
+  /** Ruling 2(b): no committed sample carries these fields, so each `on` report here is checked against the schemas. */
+  const validates = (r: Run) => {
+    expect(conformsTo(reportSchema, JSON.parse(JSON.stringify(r.report)))).toEqual([]);
+    for (const e of r.events.filter(
+      (x) => x.type.startsWith("prune-") || x.type === "mutant-scored",
+    ))
+      expect(conformsTo(streamSchema, JSON.parse(JSON.stringify(e)))).toEqual([]);
+  };
+  const prunes = (r: Run): unknown[] =>
+    r.report.mutants.map((m) => [m.mutantCode, m.verdict, m.prune]);
+  const QUAL = [
+    { batchIndex: 0, file: "SandboxLogic.Codeunit.al", act: true, netMs: expect.any(Number) },
+  ];
+  const SUFFIX = {
+    decision: "SUFFIX-C",
+    stopped: true,
+    prunedTests: ["79100.T3", "79100.T4", "79100.T5"],
+    prunedMs: 3 * BASELINE_MS,
+  };
+  const audits = (o: Partial<NonNullable<SessionReport["bcReachPrune"]>["audits"]>) => ({
+    walk: 0,
+    batchEnd: 0,
+    match: 0,
+    mismatch: 0,
+    unconfirmedMismatch: 0,
+    inconclusive: 0,
+    ...o,
+  });
+
+  test("SUFFIX-C with a matching batch-end audit: three stopped walks, 126 s not run, the sampled caveat", async () => {
+    const r = await go({
+      prune: on(await seeded()),
+      setup: (b) => {
+        b.reachUnderMutant = new Set(["T1"]);
+      },
+    });
+    expect(r.report.bcReachPrune).toEqual({
+      qualification: QUAL,
+      counts: { e0: 0, suffixC: 3, stopped: 3, notStoppedByCheck: {} },
+      prunedMs: 9 * BASELINE_MS,
+      e0UnattestedByBatch: {},
+      audits: audits({ batchEnd: 1, match: 1 }),
+    });
+    expect(prunes(r)).toEqual([
+      ["M0001", "survived", { ...SUFFIX, audit: { kind: "batch-end", result: "match" } }],
+      ["M0002", "survived", SUFFIX],
+      ["M0003", "survived", SUFFIX],
+    ]);
+    expect(r.report.validity.caveats).toContain("bc-reach-prune-sampled");
+    validates(r);
+    r.store.close();
+  });
+
+  test("a batch-end mismatch, confirmed and unconfirmed: counted apart, and the bucket by file", async () => {
+    for (const [failUnder, audit, unconfirmed] of [
+      [undefined, { check: "dropped-reached", test: "79100.T3" }, 0],
+      ["T4", { check: "dropped-failed", test: "79100.T4", unconfirmed: true }, 1],
+    ] as const) {
+      const r = await go({
+        prune: on(await seeded()),
+        setup: (b) => {
+          if (failUnder !== undefined) {
+            b.reachUnderMutant = new Set(["T1"]);
+            b.failUnder = { method: failUnder };
+          }
+        },
+      });
+      expect(r.report.bcReachPrune?.audits).toEqual(
+        audits({ batchEnd: 1, mismatch: 1, unconfirmedMismatch: unconfirmed }),
+      );
+      expect(r.report.bcReachPrune?.pruneUncheckedByFile).toEqual({
+        "SandboxLogic.Codeunit.al": 3,
+      });
+      // The bucketed rows keep their prune: what was dropped is why they are unchecked.
+      expect(prunes(r)).toEqual([
+        [
+          "M0001",
+          "error",
+          { ...SUFFIX, audit: { kind: "batch-end", result: "mismatch", ...audit } },
+        ],
+        ["M0002", "error", SUFFIX],
+        ["M0003", "error", SUFFIX],
+      ]);
+      validates(r);
+      r.store.close();
+    }
+  });
+
+  test("a walk audit: counted from its event, on the mutant's prune; nothing stopped, so no sampled caveat", async () => {
+    const r = await go({
+      prune: { ...on(await seeded()), auditN: auditNPickingM1() },
+      setup: (b) => {
+        b.reachUnderMutant = new Set(["T1", "T5"]);
+      },
+    });
+    expect(r.report.bcReachPrune?.audits).toEqual(audits({ walk: 1, mismatch: 1 }));
+    expect(r.report.bcReachPrune?.counts).toEqual({
+      e0: 0,
+      suffixC: 1,
+      stopped: 0,
+      notStoppedByCheck: {},
+    });
+    // After the mismatch the later mutants' file no longer acts: no decision, no prune.
+    expect(prunes(r)).toEqual([
+      [
+        "M0001",
+        "survived",
+        {
+          decision: "SUFFIX-C",
+          stopped: false,
+          audit: { kind: "walk", result: "mismatch", check: "dropped-reached", test: "79100.T5" },
+        },
+      ],
+      ["M0002", "survived", undefined],
+      ["M0003", "survived", undefined],
+    ]);
+    expect(r.report.validity.caveats).not.toContain("bc-reach-prune-sampled");
+    validates(r);
+    r.store.close();
+  });
+
+  test("R1289 item 6: the E0 walks run unpruned for lack of attestation, per batch, quarantined batch included", async () => {
+    for (const noAttest of [false, true]) {
+      const path = evidencePath();
+      const seed = await go({
+        prune: shadowSeed(path),
+        setup: (b) => {
+          b.reached = new Set();
+        },
+      });
+      seed.store.close();
+      const r = await go({
+        prune: on(path),
+        setup: (b) => {
+          b.reached = new Set();
+          b.reachUnderMutant = new Set();
+          b.noAttest = noAttest;
+        },
+      });
+      const unattested = noAttest ? 3 : 1;
+      expect(r.report.bcReachPrune?.e0UnattestedByBatch).toEqual({ "0": unattested });
+      expect(r.report.bcReachPrune?.counts).toEqual({
+        e0: 3,
+        suffixC: 0,
+        stopped: 3 - unattested,
+        notStoppedByCheck: { "e0-unattested": unattested },
+      });
+      expect(r.report.quarantined !== undefined).toBe(noAttest);
+      validates(r);
+      r.store.close();
+    }
+  });
+
+  test("ruling 2(a): a plan, shadow or prune-off run's report has neither field, no prune event, no prune caveat", async () => {
+    for (const prune of [
+      { mode: "plan", doubleReplay: false } as const,
+      shadowSeed(evidencePath()),
+      undefined,
+    ]) {
+      const r = await go(prune !== undefined ? { prune } : {});
+      expect(r.report.bcReachPrune).toBeUndefined();
+      expect(r.report.mutants.some((m) => m.prune !== undefined)).toBe(false);
+      expect(r.events.filter((e) => e.type.startsWith("prune-"))).toEqual([]);
+      expect(r.events.some((e) => e.type === "mutant-scored" && e.prune !== undefined)).toBe(false);
+      expect(r.report.validity.caveats.filter((c) => c.includes("prune"))).toEqual([]);
+      r.store.close();
+    }
+  });
+
+  test("ruling 2(b): the schemas refuse a malformed prune field (so the checks above can fail)", async () => {
+    const r = await go({
+      prune: on(await seeded()),
+      setup: (b) => {
+        b.reachUnderMutant = new Set(["T1"]);
+      },
+    });
+    const doc = JSON.parse(JSON.stringify(r.report)) as Record<string, unknown> & {
+      mutants: Record<string, unknown>[];
+      bcReachPrune: Record<string, unknown>;
+    };
+    r.store.close();
+    expect(
+      conformsTo(reportSchema, { ...doc, bcReachPrune: { ...doc.bcReachPrune, surprise: 1 } })
+        .length,
+    ).toBeGreaterThan(0);
+    const [m0, ...rest] = doc.mutants;
+    expect(
+      conformsTo(reportSchema, {
+        ...doc,
+        mutants: [{ ...m0, prune: { ...(m0?.prune as object), decision: "SUFFIX" } }, ...rest],
+      }).length,
+    ).toBeGreaterThan(0);
   });
 });

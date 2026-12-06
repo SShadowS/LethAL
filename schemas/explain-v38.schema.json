@@ -162,7 +162,8 @@
               "client-no-coverage",
               "client-mode-risks",
               "client-suite-restore-failed",
-              "prune-audit-mismatch"
+              "prune-audit-mismatch",
+              "bc-reach-prune-sampled"
             ]
           },
           "interpretation": { "$ref": "#/$defs/interpretation" }

@@ -64,6 +64,33 @@ export interface PruneMarker {
   readonly prunedSurvivor: boolean;
 }
 
+/** PR-671 §9: an audit of a pruned mutant (§4), as the report shows it. `inconclusive` is evidence of nothing. */
+export interface PruneAuditReport {
+  readonly kind: "walk" | "batch-end";
+  readonly result: "match" | "mismatch" | "inconclusive";
+  readonly check?: "dropped-failed" | "dropped-reached";
+  readonly test?: string;
+  /** Spec r8: a mismatch from a dropped test's failure that was not a confirmed kill. */
+  readonly unconfirmed?: true;
+  readonly cause?: string;
+}
+
+/**
+ * PR-671 §9: one mutant's prune in `on` mode, present when its file acted and its first walk had a decided drop.
+ * A R1174 re-walk is an unpruned walk with no decision of its own: its mutant carries only the first walk's audit.
+ */
+export interface MutantPrune {
+  readonly decision?: "E0" | "SUFFIX-C";
+  /** The walk stopped at c(r): `prunedTests` were not run, and `prunedMs` is their baseline time. */
+  readonly stopped: boolean;
+  readonly prunedTests?: readonly string[];
+  readonly prunedMs?: number;
+  /** The check that kept a decided stop from happening (`e0-unattested`, `held`, ...). */
+  readonly notStopped?: string;
+  /** The walk's own audit (a picked mutant; §4). A batch-end audit arrives later as `prune-audit`. */
+  readonly audit?: PruneAuditReport;
+}
+
 /**
  * PR-599 (R1300): one mutant's calls by role, ms of monotonic wall time. bcdev's confirmations were 47% of a half-B
  * mutant phase and missing from `durationMs`; v3's prefetch is most of a lane's time and was missing too.
@@ -448,6 +475,30 @@ export type RunEventInput =
     }
   | {
       /**
+       * PR-671 §9: one batch's qualification decisions (§2), once per batch before its first mutant, `on` mode only.
+       * A file that does not act runs as `plan`; `why` says why.
+       */
+      readonly type: "prune-qualification";
+      readonly batchIndex: number;
+      readonly files: readonly {
+        readonly file: string;
+        readonly act: boolean;
+        readonly netMs?: number;
+        readonly why?: string;
+      }[];
+    }
+  | {
+      /**
+       * PR-671 §9: one audit's result (§4), walk or batch-end, `match` and `inconclusive` included. The report counts
+       * audits from these only. A mismatch also has its `prune-audit-mismatch` (which drives §5).
+       */
+      readonly type: "prune-audit";
+      readonly mutantId: string;
+      readonly batchIndex: number;
+      readonly audit: PruneAuditReport;
+    }
+  | {
+      /**
        * R1227: the BC tier stopped answering lease renews. Every `mutant-scored` event with a `seq`
        * greater than `afterSeq` (the last one seen when the first failed renew began) is read as an
        * `error` carrying `reason`, in the fold's second pass, as `batch-invalidated` is.
@@ -681,6 +732,8 @@ export type RunEventInput =
        * fold reads it to find the rows a prune-audit mismatch moves to `prune-unchecked` (§5).
        */
       readonly pruneMarker?: PruneMarker;
+      /** PR-671 §9: this mutant's prune (`on` mode; see `MutantPrune`). */
+      readonly prune?: MutantPrune;
       readonly killingTest?: string;
       readonly failureNote?: string;
       /**

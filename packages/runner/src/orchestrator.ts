@@ -162,6 +162,7 @@ import {
   layoutDeviation,
   pruneAuditPicked,
   pruneRowOf,
+  pruneAuditReport,
   pruneStopFailure,
   pruneTestKey,
   replaysDisagree,
@@ -298,6 +299,8 @@ import {
   type BaselineClassification,
   type EventSubscriber,
   type MutantCostMs,
+  type MutantPrune,
+  type PruneAuditReport,
   type PruneMarker,
   type RunEmitter,
   type RunEvent,
@@ -16745,6 +16748,12 @@ async function pruneBatchEndAudits(a: {
         result: { ...result, dropped: c.dropped },
         tests: tests.map((t) => ({ ...t, reachedActive: t.reachedActive ?? null })),
       });
+      a.emit({
+        type: "prune-audit",
+        mutantId: c.mutantId,
+        batchIndex: a.batchIndex,
+        audit: pruneAuditReport("batch-end", result),
+      });
       // Latched (B1): no further call of any kind, not even the deactivation; the session's report quarantines.
       if (a.safety.isUnsafe) return;
       // Review S1: R198's abortSession stops the session, as it does in the walk, after the audit's record.
@@ -17069,6 +17078,17 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
   if (prune0 !== undefined && pruneRun?.pruneMismatch !== undefined)
     for (const f of prune0.qualification.keys())
       prune0.qualification.set(f, { act: false, why: NO_PRUNE_AFTER_MISMATCH });
+  // §9: the batch's decisions as they stand before its first mutant (a mismatch later in the batch is its own event).
+  if (prune0?.settings.mode === "on" && prune0.qualification.size > 0)
+    args.emit({
+      type: "prune-qualification",
+      batchIndex: args.batchIndex,
+      files: [...prune0.qualification].map(([file, d]) =>
+        d.act
+          ? { file, act: true, netMs: d.netMs }
+          : { file, act: false, why: d.why, ...(d.netMs !== undefined ? { netMs: d.netMs } : {}) },
+      ),
+    });
   // The bucket UPDATE (only after the flag), and every file it touched, plus `alsoFile`, disqualified. Returns the rows.
   const settlePruneUnchecked = (alsoFile?: string): string[] => {
     const note = pruneRun?.pruneMismatch;
@@ -17449,6 +17469,7 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
     // Both are set inside `pruneStop` (a closure), so they are typed by assertion: TS would narrow a bare `let` to undefined.
     let pruneNotStopped = undefined as string | undefined; // the first check that kept the decided stop from happening
     let pruneAuditWalk = undefined as { readonly dropped: readonly string[] } | undefined; // §4: a picked audit
+    let pruneDecision: "E0" | "SUFFIX-C" | undefined; // §9: the first walk's decided drop, for the report
     const pruneSiteKey = [
       m.file.replaceAll("\\", "/"),
       m.startLine,
@@ -17595,6 +17616,7 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
         });
         const c = suffixByCall(dec, planned.calls);
         if (c.droppedC.length > 0) {
+          pruneDecision = c.decisionC === "E0" ? "E0" : "SUFFIX-C";
           // E0 stops before the first call; SUFFIX-C after the call of the last kept test r.
           const r = dec.pairs.length - dec.dropped.length - 1;
           const stopNext =
@@ -18823,7 +18845,7 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
       failureNote = appendNote(failureNote, `[bc-reach-prune: not stopped, ${pruneNotStopped}]`);
     // PR-671 §3 step 7: in `on` mode the record goes with the mutant's row, in one transaction inside `commitRecord`.
     let pruneWrite:
-      | { siteKey: string; mode: string; payload: object; marker: PruneMarker }
+      | { siteKey: string; mode: string; payload: object; marker: PruneMarker; report?: MutantPrune }
       | undefined;
     // PR-671 §5: this walk's audit disagreed; the mismatch path runs once its row is committed.
     let walkMismatch: Extract<PruneAuditResult, { result: "mismatch" }> | undefined;
@@ -18878,9 +18900,29 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
             replay: pruneWarm,
           }),
         };
+        // §9: the report's view of this mutant's prune; absent when the walk had no decided drop and no audit.
+        const dropped = new Set(prunedStop?.dropped ?? []);
+        const report: MutantPrune | undefined =
+          pruneDecision === undefined && audit === undefined
+            ? undefined
+            : {
+                ...(pruneDecision !== undefined ? { decision: pruneDecision } : {}),
+                stopped: prunedStop !== undefined,
+                ...(prunedStop !== undefined
+                  ? {
+                      prunedTests: prunedStop.dropped,
+                      prunedMs: pruneMethods
+                        .filter((x) => dropped.has(x.key))
+                        .reduce((s, x) => s + x.baselineMs, 0),
+                    }
+                  : {}),
+                ...(pruneNotStopped !== undefined ? { notStopped: pruneNotStopped } : {}),
+                ...(audit !== undefined ? { audit: pruneAuditReport("walk", audit) } : {}),
+              };
         if (prune.settings.mode === "on")
           pruneWrite = {
             ...row,
+            ...(report !== undefined ? { report } : {}),
             marker: {
               batchIndex: args.batchIndex,
               mutantId: m.mutantId,
@@ -19148,6 +19190,15 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
     // (another lane's stop), and then there is neither a row nor a warning for this mutant.
     const commitAndWarn = (): void => {
       commitRecord();
+      // §9: the walk audit, counted by the report from this event (once per mutant: a re-walk carries the first's).
+      const walked = pruneWrite?.report?.audit;
+      if (walked !== undefined)
+        args.emit({
+          type: "prune-audit",
+          mutantId: m.mutantId,
+          batchIndex: args.batchIndex,
+          audit: walked,
+        });
       if (walkMismatch !== undefined) onPruneMismatch(m, "walk", walkMismatch);
       // PR-671 §4: a committed pruned survivor is a batch-end audit candidate for its file.
       if (
@@ -20575,6 +20626,8 @@ export function record(
     readonly mode: string;
     readonly payload: object;
     readonly marker: PruneMarker;
+    /** PR-671 §9: the mutant's prune as the report shows it (rides on `mutant-scored`). */
+    readonly report?: MutantPrune;
   },
 ): number {
   const key = identityKeyOf(m);
@@ -20743,6 +20796,7 @@ export function record(
       durationMs,
       ...(costMs !== undefined ? { costMs } : {}),
       ...(pruneMarker !== undefined ? { pruneMarker } : {}),
+      ...(prune?.report !== undefined ? { prune: prune.report } : {}),
       ...(killingTest !== undefined ? { killingTest } : {}),
       ...(failureNote !== undefined ? { failureNote } : {}),
       ...(killingTestFailure !== undefined ? { killingTestFailure } : {}),
