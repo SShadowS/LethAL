@@ -1133,6 +1133,84 @@ async function legDBI(scratch: string, version: string): Promise<void> {
     "DBI: no daemon answer was taken and none was skipped by name",
   );
   must(b.baselineDaemon, "DBI: the backend does not report a daemon baseline");
+  await legDBIW(scratch);
+}
+
+/**
+ * PR-707 (R1190, spec r3 outcome 3): DBI-W, run inside leg DBI after it passes. `sandbox-optin` and `-tests` (4 test
+ * codeunits of one test each, so 4 groups: sandbox-tests' one codeunit would never reach a second daemon) under
+ * `--isolate-tests` with the daemon baseline, twice: at workers 1 (one daemon) and at workers 2 (the per-test fill
+ * spread over two lanes' daemons). Self-relative, as DBM: per mutant the two agree; the fill answered on 1 and on 2
+ * daemons; the daemon-baseline facts agree less the counted-apart lane samples. The lane gates read fixed memory (a
+ * 32 GiB limit, 1 GiB used, a 64 GiB declared peak), so lane 1 is admitted on every host; the admission rules are
+ * unit-tested. Own scratch per session, so its own warning key (`dbiw-1`, `dbiw-2`).
+ */
+async function legDBIW(scratch: string): Promise<void> {
+  const deps = await microsoftDeps(scratch);
+  const run = async (workers: 1 | 2) => {
+    const dir = join(scratch, `dbiw-${workers}`);
+    await mkdir(dir, { recursive: true });
+    const b = new AlRunnerV3Backend(
+      backendCfg({
+        instrumentedDir: join(dir, "backend"),
+        testDir: fixture("sandbox-optin-tests"),
+        packagesDir: deps,
+        bcVersion: SANDBOX_BC,
+        selectorObjectId: DBM_IDS.selectorId,
+        transport: "serve-entries",
+        isolateTests: true,
+        daemonBaseline: true,
+        memoryHeadroomGb: MEMORY_HEADROOM_GB_DEFAULT,
+      }),
+    );
+    b.seams.memoryReader = () => ({
+      usedBytes: 2 ** 30,
+      maxBytes: 32 * 2 ** 30,
+      source: "/sys/fs/cgroup/memory.max",
+    });
+    b.seams.classFilePath = () => "dbi-w-fixed";
+    b.seams.readTextFile = () => "other 0 64";
+    const r = await session(dir, b, {
+      projectDir: fixture("sandbox-optin"),
+      testDir: fixture("sandbox-optin-tests"),
+      selectorIds: DBM_IDS,
+      workers,
+    });
+    const d = b.daemonBaselineReport();
+    console.log(`  DBI-W (workers ${workers}): daemon baseline ${JSON.stringify(d)}`);
+    must(
+      d.dropped === undefined,
+      `DBI-W ${workers}: the daemon baseline was dropped: ${d.dropped}`,
+    );
+    must(
+      d.perTestDaemons === workers,
+      `DBI-W ${workers}: ${d.perTestDaemons} daemon(s) answered the fill, pre-committed ${workers}`,
+    );
+    return { r, d };
+  };
+  const one = await run(1);
+  const two = await run(2);
+  must(one.d.perTestRequests === 4, `DBI-W: ${one.d.perTestRequests} per-test requests, not 4`);
+  must(one.d.served > 0, "DBI-W: the one-daemon fill served no daemon answer");
+  const oracle = join(scratch, "dbiw-1.report.json");
+  await writeFile(oracle, `${JSON.stringify(one.r, null, 2)}\n`);
+  await assertPerMutant(two.r, oracle, "DBI-W: workers 2 vs workers 1");
+  const same = (what: string, a: unknown, want: unknown) =>
+    must(
+      JSON.stringify(a) === JSON.stringify(want),
+      `DBI-W: ${what} ${JSON.stringify(a)} at workers 2, ${JSON.stringify(want)} at workers 1`,
+    );
+  const d = two.d;
+  const dd = one.d;
+  same("perTestRequests", d.perTestRequests, dd.perTestRequests);
+  same("sampledPerTest", d.sampledPerTest, dd.sampledPerTest);
+  same("compared less lane samples", d.compared - d.laneSampleCompares, dd.compared);
+  // A lane sample's answer is its fresh process's, so it is not a served daemon answer.
+  same("served plus lane samples", d.served + d.laneSampleCompares, dd.served);
+  same("skippedTooSlow", d.skippedTooSlow, dd.skippedTooSlow);
+  same("skippedError", d.skippedError, dd.skippedError);
+  same("skippedOther", d.skippedOther, dd.skippedOther);
+  same("sampledSkipped", d.sampledSkipped, dd.sampledSkipped);
 }
 
 /**

@@ -253,6 +253,21 @@ The legs:
     Selector ids 77249/77248/77247 lie inside the target's id range (outside it alc rejects the app and all mutants read `error`).
     First live reading: 15 killed / 3 survived / 104 no-coverage over 122, identical in both sessions; daemon baseline 4 requests for 4 codeunits, 2 sampled.
   - It is a default leg, outside `V3_GATE_LEGS`, as DB and DBI are.
+- DBI-W (PR-707, R1190; pre-commitment `docs/superpowers/specs/2026-11-25-pr434-per-test-baseline-spread.md` r3,
+  outcome 3): two sessions inside leg DBI, run after DBI passes.
+  - What it runs: `fixtures/sandbox-optin` and `-tests` (4 test codeunits of one test each, so 4 codeunit groups;
+    DBI's `sandbox-tests` has one, which never reaches a second daemon) under `--isolate-tests` with the daemon
+    baseline, at `workers` 1 and at `workers` 2. At workers 2 the per-test baseline fill is spread over lane 0's and
+    lane 1's daemons, and every daemon reads lane 0's tree. The lane gates' memory is fixed (1 GiB used of 32 GiB, a
+    64 GiB declared peak), so lane 1 is admitted on every host.
+  - Asserts, self-relative as DBM: per mutant the two sessions agree. Neither drops its daemon baseline. The fill was
+    answered by 1 daemon, then by 2 (`perTestDaemons` counts the daemons that answered). At workers 1: 4 per-test
+    requests and at least one served answer.
+  - Also asserted: `perTestRequests`, `sampledPerTest`, every skip list and `sampledSkipped` agree. `compared` less
+    `laneSampleCompares` agrees, and so does `served` plus `laneSampleCompares` (a lane sample is answered by its
+    fresh process).
+  - Warning sets (`GATE_WARNINGS`, keys `dbiw-1` and `dbiw-2`): dbm-daemon's plus `al-runner-v3-isolate-tests`, and
+    at workers 2 also `al-runner-v3-lanes-started`. Pre-committed, not yet observed live.
 - O1 (R784; pre-commitment `docs/superpowers/specs/2026-10-25-r784-order-probe-leg-precommitment.md`, master 6aa7700c):
   - What it runs: ONE `al-runner serve` daemon takes five requests, each entry one codeunit of
     `fixtures/sandbox-order-tests` (Writer sets, Reader reports): `[R]`, `[W,R]`, `[R,W]`, `[W1,R1,W2,R2,R3]`, then a
