@@ -6,9 +6,10 @@ import { afterAll, describe, expect, it } from "bun:test";
  * statement form raises the stub text (R1121's screen); Word and Excel render. Each procedure below holds
  * one shape and one ordinary mutation site (`X := X + 1`); every mutant in it must carry the tag, or none.
  * Directions: a used save tags (by `Report::`, by id, by a Report variable, a legacy `RDLCLayout`, a
- * reportextension's RDLC layout, a report outside the project, an id known only at run time); a statement
- * form, a single-statement slot, a project report with no RDLC layout, `SaveAsXml`, and a procedure with
- * no save do not; and an operator's own tag is never replaced.
+ * reportextension's RDLC layout by name, by id, `#if`-wrapped or namespace-qualified, a report outside the
+ * project, an id known only at run time, a statement form inside a `[TryFunction]`); a statement form, a
+ * single-statement slot, a project report with no RDLC layout (by name, quoted, in another case, by id),
+ * `SaveAsXml`, and a procedure with no save do not; and an operator's own tag is never replaced.
  */
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -26,7 +27,7 @@ writeFileSync(
     name: "R1359",
     publisher: "LethAL",
     version: "1.0.0.0",
-    idRanges: [{ from: 50490, to: 50499 }],
+    idRanges: [{ from: 50490, to: 50519 }],
     runtime: "13.0",
   }),
 );
@@ -59,15 +60,35 @@ writeFileSync(
       "    DefaultRenderingLayout = L;\n",
     ),
     report(50493, "LG", "", "    RDLCLayout = 'lg.rdlc';\n"),
+    // Review findings 1 and 2: a quoted name, and three extension shapes (by id, `#if`-wrapped, namespaced).
+    ...[
+      [50496, '"Word Inv"'],
+      [50497, "WN"],
+      [50498, "WI"],
+      [50499, "WQ"],
+    ].map(([id, name]) =>
+      report(
+        Number(id),
+        String(name),
+        "    rendering { layout(L) { Type = Word; LayoutFile = 'w.docx'; } }\n",
+        "    DefaultRenderingLayout = L;\n",
+      ),
+    ),
   ].join("\n"),
 );
-writeFileSync(
-  join(dir, "src", "WxExt.al"),
-  `reportextension 50494 WxExt extends WX
+const rdlcExt = (head: string): string => `${head}
 {
-    rendering { layout(R) { Type = RDLC; LayoutFile = 'wxext.rdlc'; } }
+    rendering { layout(R) { Type = RDLC; LayoutFile = 'ext.rdlc'; } }
 }
-`,
+`;
+writeFileSync(
+  join(dir, "src", "Exts.al"),
+  [
+    rdlcExt("reportextension 50494 WxExt extends WX"),
+    rdlcExt("reportextension 50500 WnExt extends 50497"),
+    `#if CLEAN\n${rdlcExt("reportextension 50501 WiExt extends WI")}#endif\n`,
+    rdlcExt("reportextension 50502 WqExt extends MyNs.WQ"),
+  ].join("\n"),
 );
 const saveArgs = "'', ReportFormat::Pdf, O, Rr";
 const procs: Readonly<Record<string, string>> = {
@@ -78,6 +99,13 @@ const procs: Readonly<Record<string, string>> = {
   UsedExtendedWord: `Ok := Report.SaveAs(Report::WX, ${saveArgs});`,
   UsedOutside: `Ok := Report.SaveAs(Report::"Sales Invoice", ${saveArgs});`,
   UsedRuntimeId: `Ok := Report.SaveAs(Id, ${saveArgs});`,
+  ExtById: `Ok := Report.SaveAs(Report::WN, ${saveArgs});`,
+  ExtWrapped: `Ok := Report.SaveAs(Report::WI, ${saveArgs});`,
+  ExtNamespaced: `Ok := Report.SaveAs(Report::WQ, ${saveArgs});`,
+  UsedQuotedWord: `Ok := Report.SaveAs(Report::"Word Inv", ${saveArgs});`,
+  UsedWordOtherCase: `Ok := Report.SaveAs(Report::wd, ${saveArgs});`,
+  UsedWordQuotedRef: `Ok := Report.SaveAs(Report::"WD", ${saveArgs});`,
+  IdWord: `Ok := Report.SaveAs(50491, ${saveArgs});`,
   StatementRdlc: `Report.SaveAs(Report::RD, ${saveArgs});`,
   SlotRdlc: `if Ok then Report.SaveAs(Report::RD, ${saveArgs});`,
   UsedWord: `Ok := Report.SaveAs(Report::WD, ${saveArgs});`,
@@ -106,6 +134,20 @@ ${Object.entries(procs)
         Ok := Report.SaveAs(Report::RD, ${saveArgs});
     end;
 
+    [TryFunction]
+    procedure TryStatement()
+    begin
+        X := X + 1;
+        Report.SaveAs(Report::RD, ${saveArgs});
+    end;
+
+    [TryFunction]
+    procedure TryStatementWord()
+    begin
+        X := X + 1;
+        Report.SaveAs(Report::WD, ${saveArgs});
+    end;
+
     var
         X: Integer;
         Id: Integer;
@@ -126,7 +168,7 @@ describe("R1359: linux-report-save through generateMutationSet", () => {
       const ops = set.files.find((f) => f.path.endsWith("Ops.Codeunit.al"));
       if (ops === undefined) throw new Error("Ops.Codeunit.al not instrumented");
       tagsByProc = new Map();
-      for (const name of [...Object.keys(procs), "OwnTag"]) {
+      for (const name of [...Object.keys(procs), "OwnTag", "TryStatement", "TryStatementWord"]) {
         const start = ops.source.indexOf(`procedure ${name}()`);
         if (start < 0) throw new Error(`no procedure ${name}`);
         const end = ops.source.indexOf("end;", start);
@@ -153,12 +195,28 @@ describe("R1359: linux-report-save through generateMutationSet", () => {
     "UsedExtendedWord",
     "UsedOutside",
     "UsedRuntimeId",
+    "ExtById",
+    "ExtWrapped",
+    "ExtNamespaced",
+    "TryStatement",
   ])
     it(`${proc}: every mutant in the procedure is tagged`, async () => {
       expect(await kinds(proc)).toEqual(["linux-report-save"]);
     });
 
-  for (const proc of ["StatementRdlc", "SlotRdlc", "UsedWord", "VarWord", "UsedXml", "NoSave"])
+  for (const proc of [
+    "StatementRdlc",
+    "SlotRdlc",
+    "UsedWord",
+    "VarWord",
+    "UsedXml",
+    "NoSave",
+    "UsedQuotedWord",
+    "UsedWordOtherCase",
+    "UsedWordQuotedRef",
+    "IdWord",
+    "TryStatementWord",
+  ])
     it(`${proc}: no mutant in the procedure is tagged`, async () => {
       expect(await kinds(proc)).toEqual(["-"]);
     });

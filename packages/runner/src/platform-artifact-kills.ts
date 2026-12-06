@@ -173,7 +173,7 @@ export const PLATFORM_KILL_MECHANISM_EXPLANATIONS: Record<PlatformKillMechanism,
     "exists. Treat it as a prompt to read the kill, not as a verdict on it.",
   "linux-report-save":
     "the mutated procedure saves a report and uses the result (`Ok := Report.SaveAs(...)`, or " +
-    "`if Report.SaveAs(...) then`). On BC for Linux an RDLC layout cannot be rendered, and that " +
+    "`if Report.SaveAs(...) then`), or saves one inside a `[TryFunction]`. On BC for Linux an RDLC layout cannot be rendered, and that " +
     "form returns false with an empty document and raises nothing (measured on BC 28.4 for Linux; " +
     'Word and Excel layouts render). The suite then sees "the save failed" where BC for Windows ' +
     "saves the document, and the killing failure need not mention it, so R1121's failure-text " +

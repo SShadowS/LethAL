@@ -12,14 +12,16 @@
  *
  * WHAT IS TAGGED: a mutant (any operator, one whose operator set no tag of its own) inside a procedure
  * or trigger that holds a `SaveAs`, `SaveAsPdf`, `SaveAsWord`, `SaveAsExcel` or `SaveAsHtml` call on
- * `Report` or on a `Report` variable, in an expression position (assigned, tested, passed, exited).
+ * `Report` or on a `Report` variable, in an expression position (assigned, tested, passed, exited), or
+ * in any position inside a `[TryFunction]` (which catches the statement form's error; not measured).
  * Only `SaveAs` was measured; the others render a layout the same way. `SaveAsXml` writes the dataset
  * and renders nothing. The tag is DROPPED only when the saved report resolves (by `Report::X`, an id,
  * or the variable's declared type) to a report in this project that declares no RDLC layout, and no
  * reportextension in this project adds one. Anything else keeps it: a report outside the project, an id
  * computed at run time, a project without its file list.
  *
- * WHAT IT CANNOT SEE: a mutant elsewhere whose path reaches the save (a caller of the saving procedure);
+ * WHAT IT CANNOT SEE: a mutant elsewhere whose path reaches the save (a caller of the saving procedure,
+ * or a statement-form save whose error a CALLER catches, by a TryFunction or `if Codeunit.Run(...)`);
  * a save in a dependency; an RDLC layout chosen at run time (report layout selection, a custom layout);
  * a `Report` variable the semantic layer cannot resolve. A mutant whose operator already tagged it
  * keeps that operator's tag alone, so it is listed under one mechanism, not both.
@@ -101,29 +103,81 @@ function declaresRdlc(obj: ALSyntaxNode): boolean {
   return found;
 }
 
-/** True only when `written` is a report in this project with no RDLC layout, its extensions included. */
-function rdlcFree(written: string, ctx: SemanticContext): boolean {
-  const report = ctx.symbols.resolveObject({ kind: "report", idOrName: written });
-  if (report === null || ctx.files === undefined) return false;
-  if (declaresRdlc(report.node)) return false;
-  const name = normalizeAlName(report.name);
-  for (const f of ctx.files) {
-    for (const ext of f.root.namedChildren) {
-      if (ext.kind !== ALNodeKind.reportextension) continue;
-      const base = ext.childForFieldName("base_object")?.text ?? "";
-      if (normalizeAlName(base) === name && declaresRdlc(ext)) return false;
-    }
-  }
-  return true;
+/** An object reference as AL compares it: an id as written, else the LAST dotted segment (a namespace
+ *  dropped), unquoted and lower-cased. Dropping the namespace can only match MORE objects, which keeps
+ *  the tag (the safe side). */
+function refKey(text: string): string {
+  const t = text.trim();
+  if (/^\d+$/.test(t)) return t;
+  const segments = t.match(/"[^"]*"|[^."\s]+/g) ?? [t];
+  return normalizeAlName(segments[segments.length - 1] ?? t);
 }
 
-/** Does `member` hold a used report save whose report can render an RDLC layout? */
+/** Every report and reportextension declaration in the project, wherever it sits (inside a
+ *  `#if`-wrapped object too). One walk per context. */
+const declarationCache = new WeakMap<SemanticContext, ALSyntaxNode[]>();
+function declarationsOf(ctx: SemanticContext, kind: ALNodeKind): ALSyntaxNode[] {
+  let all = declarationCache.get(ctx);
+  if (all === undefined) {
+    const found: ALSyntaxNode[] = [];
+    for (const f of ctx.files ?? [])
+      visit(f.root, (n) => {
+        if (n.kind === ALNodeKind.report || n.kind === ALNodeKind.reportextension) found.push(n);
+      });
+    declarationCache.set(ctx, found);
+    all = found;
+  }
+  return all.filter((n) => n.kind === kind);
+}
+
+/**
+ * True only when `written` names a report in this project, every report it can name has no RDLC layout,
+ * and no reportextension here whose base can be that report adds one (a base by id, by name, quoted or
+ * namespace-qualified, in a `#if` arm or not). No file list: false.
+ */
+function rdlcFree(written: string, ctx: SemanticContext): boolean {
+  if (ctx.files === undefined) return false;
+  const key = refKey(written);
+  const reports = declarationsOf(ctx, ALNodeKind.report).filter(
+    (r) =>
+      refKey(r.childForFieldName("object_id")?.text ?? "") === key ||
+      refKey(r.childForFieldName("object_name")?.text ?? "") === key,
+  );
+  if (reports.length === 0 || reports.some(declaresRdlc)) return false;
+  const keys = new Set(
+    reports.flatMap((r) => [
+      refKey(r.childForFieldName("object_id")?.text ?? ""),
+      refKey(r.childForFieldName("object_name")?.text ?? ""),
+    ]),
+  );
+  return !declarationsOf(ctx, ALNodeKind.reportextension).some(
+    (ext) =>
+      keys.has(refKey(ext.childForFieldName("base_object")?.text ?? "")) && declaresRdlc(ext),
+  );
+}
+
+/** `member` carries `[TryFunction]`: an error raised in it is caught, so even the statement form of a
+ *  save fails silently there. */
+function isTryFunction(member: ALSyntaxNode): boolean {
+  const siblings = member.parent?.namedChildren ?? [];
+  let i = siblings.findIndex((s) => s.startIndex === member.startIndex) - 1;
+  for (; i >= 0; i--) {
+    const s = siblings[i];
+    if (s === undefined || s.rawKind !== "attribute_item") break;
+    const name = s.childForFieldName("attribute")?.childForFieldName("name")?.text ?? "";
+    if (normalizeAlName(name) === "tryfunction") return true;
+  }
+  return false;
+}
+
+/** Does `member` hold a silently failing report save whose report can render an RDLC layout? */
 function holdsSilentFalseSave(member: ALSyntaxNode, ctx: SemanticContext): boolean {
+  const tryFunction = isTryFunction(member);
   let found = false;
   visit(member, (n) => {
     if (found || armOfNode(ctx, n) === "inactive") return;
     const written = savedReport(n, ctx);
-    if (written === undefined || isStatementSlot(n)) return;
+    if (written === undefined || (isStatementSlot(n) && !tryFunction)) return;
     if (written === null || !rdlcFree(written, ctx)) found = true;
   });
   return found;

@@ -275,7 +275,8 @@ report fails with "RDLC report rendering is not implemented on Linux BC".
   - Word layouts (saved as Word or PDF) and Excel layouts render in both forms.
 
   So code that tests the result sees "the save failed", and the test's failure text need not say why. LethAL keeps such a kill and
-  lists it under mechanism `linux-report-save` when the mutant sits in the procedure or trigger that holds the save. The tag is
+  lists it under mechanism `linux-report-save` when the mutant sits in the procedure or trigger that holds the save (a
+  statement-form save counts too inside a `[TryFunction]`, which catches its error). The tag is
   dropped only when the saved report is in the project and has no RDLC layout. It cannot see a mutant in a caller of that
   procedure, or a layout chosen at run time. Survivors on such a path are not listed (R1363).
 - **To score these mutants honestly**, use BC for Windows, or tests that do not render the report.
