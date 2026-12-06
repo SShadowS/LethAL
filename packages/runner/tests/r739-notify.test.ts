@@ -269,6 +269,8 @@ describe("R739 B: the real backends restart their once-per-backend notices for e
 
   test("v3: setNotify resets the .NET helper flag", () => {
     const backend = new AlRunnerV3Backend({
+      // PR-685: the constructor reads the binary's folder for a dotnet-sidecar/, so the config names a binary
+      alRunnerPath: "/fake/al-runner",
       environmentChoice: { value: "saas", source: "config" },
       alcPath: "/fake/alc",
       packagesDir: "/fake/deps",

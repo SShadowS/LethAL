@@ -40,6 +40,75 @@ export function emitSelectorEcho(objectId: number): string {
 /** The only echo message that vouches for override `m` (exact match, §6). */
 export const echoMessage = (m: string): string => `LETHAL-ECHO:${m}:true`;
 
+/**
+ * R1327 step 2 (PR-679): al-runner's `entrySummary.resourcesHash` recipe (tool-protocol.md, `entries`, at
+ * 2dc353892): SHA-256, lowercase hex, over the (name, text) pairs sorted by the UTF-8 bytes of the name then
+ * of the text, each written as u64-LE name length, name, u64-LE text length, text.
+ */
+export function resourcesDigest(resources: Readonly<Record<string, string>>): string {
+  const enc = new TextEncoder();
+  const cmp = (a: Uint8Array, b: Uint8Array): number => Buffer.compare(a, b);
+  const pairs = Object.entries(resources)
+    .map(([n, t]) => [enc.encode(n), enc.encode(t)] as const)
+    .sort((a, b) => cmp(a[0], b[0]) || cmp(a[1], b[1]));
+  const h = new Bun.CryptoHasher("sha256");
+  const len = (n: number): Uint8Array => {
+    const b = new Uint8Array(8);
+    new DataView(b.buffer).setBigUint64(0, BigInt(n), true);
+    return b;
+  };
+  for (const [n, t] of pairs) {
+    h.update(len(n.length));
+    h.update(n);
+    h.update(len(t.length));
+    h.update(t);
+  }
+  return h.digest("hex");
+}
+
+/** PR-679: the code of a group a no-echo request cannot vouch for by `resourcesHash`. */
+export const RESOURCES_HASH_MISMATCH = "entries-resources-hash-mismatch";
+
+/**
+ * PR-679, condition 2: judges one group sent WITHOUT its echo by every entry's `resourcesHash` (two passes:
+ * the caller keeps none of the group's rows before this answers). `summaryOf(id)` is the entry's summary
+ * (undefined: none); `rowsOf(e)` its rows.
+ * - a wrong or empty hash, or a missing one on an entry with a row that ran: `{ why }`, the group refuses;
+ * - a missing hash on an entry whose every row is `notRun` (al-runner gives none to an entry none of whose
+ *   tests ran): listed in `hashlessNotRun`; it cannot kill, and its rows go to today's refusal handling.
+ */
+export function groupHashVerdict(
+  group: readonly SentEntry[],
+  summaryOf: (id: string) => Readonly<Record<string, unknown>> | undefined,
+  rowsOf: (e: SentEntry) => readonly V3Row[],
+): { readonly why: string } | { readonly hashlessNotRun: readonly string[] } {
+  const hashless: string[] = [];
+  for (const e of group) {
+    if (e.echo)
+      return {
+        why: `${RESOURCES_HASH_MISMATCH}: entry ${e.id} is an echo in a group judged by resourcesHash (R1327)`,
+      };
+    const want = resourcesDigest(e.resources);
+    const got = summaryOf(e.id)?.resourcesHash;
+    if (got === undefined || got === null) {
+      const rows = rowsOf(e);
+      if (rows.length > 0 && rows.every((r) => r.notRun === true)) {
+        hashless.push(e.id);
+        continue;
+      }
+      return {
+        why: `${RESOURCES_HASH_MISMATCH}: ${e.mutantId}'s entry ${e.id} reports no resourcesHash, not ${want} (R1327)`,
+      };
+    }
+    if (got !== want) {
+      return {
+        why: `${RESOURCES_HASH_MISMATCH}: ${e.mutantId}'s entry ${e.id} reports resourcesHash ${JSON.stringify(got)}, not ${want} (R1327)`,
+      };
+    }
+  }
+  return { hashlessNotRun: hashless };
+}
+
 /** 256 is LethAL's cap per request, not upstream's. */
 export const ENTRIES_CHUNK_CAP = 256;
 
@@ -61,7 +130,8 @@ export const ENTRIES_UNMEASURED_CAP = 16;
  * request stays within `ENTRIES_CHUNK_CAP` entries, `ENTRIES_UNMEASURED_CAP` entries of unmeasured
  * calls, and `ENTRIES_REQUEST_BUDGET_BYTES` of measured cost; the first group is always taken (a
  * larger one goes alone, as in `chunkGroups`). An echo entry is LethAL's own codeunit: counted as an
- * entry, never as a cost.
+ * entry, never as a cost. PR-679 (review S4): counted even when the request drops its echoes, so the
+ * fallback re-send with echoes never passes the cap.
  */
 export function groupsThatFit(
   groups: readonly EntryGroup[],
@@ -205,20 +275,23 @@ export function encodeGroups(
   echoCodeunit: number,
   isolated?: (call: number) => IsolatedSelection | undefined,
   excluded?: (codeunit: number, group: EntryGroup) => readonly string[] | undefined,
+  /** PR-679: false sends no echo entry; every group is then judged by `resourcesHash` (`groupHashVerdict`). */
+  echo = true,
 ): SentEntry[] {
   const out: SentEntry[] = [];
   for (const g of groups) {
     const resources = { [SELECTOR_RESOURCE_NAME]: g.mutantId };
     const key = g.key ?? g.mutantId;
-    out.push({
-      id: `${key}|echo`,
-      mutantId: g.mutantId,
-      key,
-      codeunit: echoCodeunit,
-      echo: true,
-      resources,
-      test: `Codeunit${echoCodeunit}.`,
-    });
+    if (echo)
+      out.push({
+        id: `${key}|echo`,
+        mutantId: g.mutantId,
+        key,
+        codeunit: echoCodeunit,
+        echo: true,
+        resources,
+        test: `Codeunit${echoCodeunit}.`,
+      });
     for (const cu of g.codeunits) {
       const one = isolated?.(cu);
       if (one !== undefined) {
@@ -248,7 +321,7 @@ export function encodeGroups(
       });
     }
   }
-  assertEntriesWellFormed(out, `Codeunit${echoCodeunit}.`);
+  assertEntriesWellFormed(out, `Codeunit${echoCodeunit}.`, echo);
   return out;
 }
 
@@ -334,9 +407,14 @@ export function selectedOnlyDecision(
  * §3: throws unless every entry has a string `test` (#5702 ignores an array), a list
  * `excludeTests` if any, a unique id (#5703), an id prefix (the group key, R778) that is its override
  * text or that text, `#` and a suffix, one override per key, and every key exactly one echo entry
- * (`test` = `echoTest`), first in its one contiguous group (review r1 item 2).
+ * (`test` = `echoTest`), first in its one contiguous group (review r1 item 2). PR-679: with `echo` false,
+ * no entry may be an echo, and each key is still one contiguous group.
  */
-export function assertEntriesWellFormed(entries: readonly object[], echoTest: string): void {
+export function assertEntriesWellFormed(
+  entries: readonly object[],
+  echoTest: string,
+  echo = true,
+): void {
   const ids = new Set<string>();
   const closed = new Set<string>();
   const overrideOf = new Map<string, string>();
@@ -368,6 +446,11 @@ export function assertEntriesWellFormed(entries: readonly object[], echoTest: st
     }
     overrideOf.set(prefix, override);
     const isEcho = e.test === echoTest;
+    if (!echo && isEcho) {
+      throw new AlRunnerV3EntriesEncodeError(
+        `${prefix} has an echo entry in a request sent without echoes`,
+      );
+    }
     if (prefix !== current) {
       if (current !== undefined) closed.add(current);
       if (closed.has(prefix)) {
@@ -375,7 +458,7 @@ export function assertEntriesWellFormed(entries: readonly object[], echoTest: st
           `${prefix} has entries in two groups of one request`,
         );
       }
-      if (!isEcho) {
+      if (echo && !isEcho) {
         throw new AlRunnerV3EntriesEncodeError(
           `${prefix}'s group does not start with its echo entry`,
         );

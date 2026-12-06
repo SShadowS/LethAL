@@ -1,12 +1,13 @@
 // R766 (b): a rig for the lane tests of AlRunnerV3Backend: the fakes of al-runner-v3-entries.test.ts
 // (a scripted `serve` daemon that records each request with the tree and cwd it was started in, a
 // fake one-shot v3, a fake alc), cut down to what the lane tests read. No coverage, no windows.
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { initParser } from "@lethal/engine";
 import type { ServerProcessHandle, ServerSpawnFn } from "../../src/al-runner-server";
 import { AlRunnerV3Backend, type V3LaneView } from "../../src/al-runner-v3-backend";
+import { resourcesDigest } from "../../src/al-runner-v3-entries";
 import type { ArtifactIo } from "../../src/artifact";
 import type { RunOpts, TestMethodRef } from "../../src/backend";
 import type { SpawnFn } from "../../src/publisher";
@@ -24,6 +25,13 @@ export const MUTANT_IDS = ["M0001", "M0002", "M0003", "M0004", "M0005", "M0006"]
 export const ref = (method: string): TestMethodRef => ({
   codeunitId: CU,
   codeunitName: `Tests${CU}`,
+  method,
+});
+/** PR-679: the second test codeunit's id, and its test refs. */
+export const CU2 = CU + 1;
+export const ref2 = (method: string): TestMethodRef => ({
+  codeunitId: CU2,
+  codeunitName: `Tests${CU2}`,
   method,
 });
 export const A = ref("A");
@@ -135,6 +143,11 @@ export interface ServeCtl {
    * gives). With `runSelectedOnly` they do not run; without it they run hidden (`Req.hiddenRan`).
    */
   honorExcludes?: boolean;
+  /**
+   * PR-679: put `resourcesHash` on each entry summary. `correct` is the digest of the entry's own resources
+   * (al-runner's recipe); return it, a wrong text, or `undefined` to leave the field out. Absent: no field.
+   */
+  hash?: (entry: string, correct: string, request: number) => string | undefined;
 }
 
 function fakeServe(ctl: ServeCtl) {
@@ -261,7 +274,17 @@ function fakeServe(ctl: ServeCtl) {
                   });
             const shown = rs.map((r) => stopped(e.stopGroup, cu, r)); // PR-256
             for (const r of shown) lines.push(testLine(cu, r, String(e.id)));
-            per.push({ type: "entrySummary", entry: e.id, ...count(shown) });
+            const hash = ctl.hash?.(
+              String(e.id),
+              resourcesDigest(e.resources as Record<string, string>),
+              n,
+            );
+            per.push({
+              type: "entrySummary",
+              entry: e.id,
+              ...count(shown),
+              ...(hash !== undefined ? { resourcesHash: hash } : {}),
+            });
           }
           lines.push(...per);
           const cached = [...selected].every((c) => compiled.has(c));
@@ -373,9 +396,32 @@ export async function lanesRig(
     loginReplay?: boolean;
     /** PR-402: the `login-replay` build fact (the seam; default: present when `loginReplay` is true). */
     loginReplayFact?: boolean;
+    /** PR-679: add a second test codeunit (`CU2`, one test `C`) to the suite. */
+    secondCu?: boolean;
+    /** PR-679: `alRunnerV3.echoDrop`. */
+    echoDrop?: "auto" | "off";
+    /** PR-679: the echo-drop record seam (`seams.echoDropRecord`). */
+    echoDropRecord?: boolean;
+    /** PR-679: `alRunnerV3.dotnetSidecar` names a file the rig writes under its root. */
+    dotnetSidecar?: boolean;
+    /** PR-685: the binary sits in a folder with a `dotnet-sidecar/` beside it (al-runner loads it whatever the config says). */
+    sidecarBeside?: boolean;
+    /** PR-685 (review): the configured binary is a symlink in a sidecar-free folder, to the binary beside the sidecar. */
+    sidecarBesideViaLink?: boolean;
+    /** PR-685 (review): the binary sits in `<root>/bin` with NO dotnet-sidecar/ (a test may add one later). */
+    binaryInFolder?: boolean;
+    /**
+     * PR-688: the daemons may start al-runner's embedded .NET helper, as every production session's may. Default: the
+     * rig sets `seams.noEmbeddedHelper`, so the PR-679/PR-685 tests keep measuring the drop's own path.
+     */
+    embeddedHelper?: boolean;
+    /** PR-680 (r5b): `alRunnerV3.assemblyProbingPaths`, the folders passed as `--dotnet-assembly-dir` with a passed sidecar. */
+    assemblyDirs?: readonly string[];
   } = {},
 ): Promise<LanesRig> {
-  const suite = o.methods === undefined ? SUITE : o.methods.map(ref);
+  const first = o.methods === undefined ? SUITE : o.methods.map(ref);
+  // PR-679: a second test codeunit (method C), so a group can hold two codeunit entries
+  const suite = o.secondCu === true ? [...first, ref2("C")] : first;
   await initParser();
   const root = await mkdtemp(join(tmpdir(), "lethal-v3lanes-"));
   rigRoots.push(root);
@@ -406,7 +452,12 @@ export async function lanesRig(
     join(testDir, "app.json"),
     JSON.stringify({ id: "ff7935bb-9fe2-4f7a-adf3-aa7132a41fe7", name: "Tests" }),
   );
-  await writeFile(join(testDir, `Tests${CU}.Codeunit.al`), testAlOf(suite.map((t) => t.method)));
+  await writeFile(join(testDir, `Tests${CU}.Codeunit.al`), testAlOf(first.map((t) => t.method)));
+  if (o.secondCu === true)
+    await writeFile(
+      join(testDir, `Tests${CU2}.Codeunit.al`),
+      testAlOf(["C"]).replace(`codeunit ${CU} `, `codeunit ${CU2} `),
+    );
   const NS = 'xmlns="http://schemas.microsoft.com/navx/2015/manifest"';
   await writeFile(
     join(deps, "Microsoft_System.app"),
@@ -414,13 +465,35 @@ export async function lanesRig(
       "NavxManifest.xml": `<?xml version="1.0" encoding="utf-8"?><Package ${NS}><App Id="8874ed3a-0643-4247-9ced-7a7002f7135d" Name="X" Publisher="LethAL" Version="1.0.0.0" /></Package>`,
     }),
   );
+  const sidecarDll = join(root, "Sidecar.dll");
+  if (o.dotnetSidecar === true) await writeFile(sidecarDll, "not a real dll");
+  // PR-685: a real folder holding the (never run) binary and a dotnet-sidecar/ beside it
+  const binDir = join(root, "bin");
+  if (o.sidecarBeside === true || o.sidecarBesideViaLink === true) {
+    await mkdir(join(binDir, "dotnet-sidecar"), { recursive: true });
+    await writeFile(join(binDir, "al-runner"), "not a real binary");
+  }
+  if (o.binaryInFolder === true) {
+    await mkdir(binDir, { recursive: true });
+    await writeFile(join(binDir, "al-runner"), "not a real binary");
+  }
+  const linkDir = join(root, "link");
+  if (o.sidecarBesideViaLink === true) {
+    await mkdir(linkDir, { recursive: true });
+    await symlink(join(binDir, "al-runner"), join(linkDir, "al-runner"));
+  }
   const rows = o.rows ?? allPass;
   const serve = fakeServe({ rows, ...o.serve });
   const one = fakeOneShot(rows);
   const scratch = join(root, "scratch");
   const b = new AlRunnerV3Backend(
     {
-      alRunnerPath: "/fake/al-runner",
+      alRunnerPath:
+        o.sidecarBesideViaLink === true
+          ? join(linkDir, "al-runner")
+          : o.sidecarBeside === true || o.binaryInFolder === true
+            ? join(binDir, "al-runner")
+            : "/fake/al-runner",
       environmentChoice: { value: "saas", source: "config" },
       instrumentedDir: scratch,
       testDir,
@@ -435,6 +508,9 @@ export async function lanesRig(
       ...(o.refusedCutTail !== undefined ? { refusedCutTail: o.refusedCutTail } : {}), // PR-347: `false` is passed too
       ...(o.stopGroups !== undefined ? { stopGroups: o.stopGroups } : {}),
       ...(o.loginReplay !== undefined ? { loginReplay: o.loginReplay } : {}),
+      ...(o.echoDrop !== undefined ? { echoDrop: o.echoDrop } : {}),
+      ...(o.dotnetSidecar === true ? { dotnetSidecar: sidecarDll } : {}),
+      ...(o.assemblyDirs !== undefined ? { assemblyProbingPaths: [...o.assemblyDirs] } : {}),
     },
     one.spawn,
     fakeAlc(),
@@ -443,6 +519,8 @@ export async function lanesRig(
   const notices: string[] = [];
   b.setNotify((code, message) => notices.push(`${code}: ${message}`));
   b.seams.sleepRuleRetired = true;
+  if (o.echoDropRecord === true) b.seams.echoDropRecord = true;
+  if (o.embeddedHelper !== true) b.seams.noEmbeddedHelper = true;
   if (o.stopGroupsFact !== undefined || o.stopGroups === true)
     b.seams.stopGroupsFact = o.stopGroupsFact ?? true;
   if (o.loginReplayFact !== undefined || o.loginReplay === true)

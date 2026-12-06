@@ -11,6 +11,11 @@ X (d)'s scratch setup is amended by `docs/superpowers/specs/2026-10-21-r586-alru
 (`al-runner-v3-itest-setup-does-not-compile`). A differing verdict, killing test, note set, refusal set or Sleep
 index size in any leg is a BLOCK.
 
+**A binary with a `dotnet-sidecar/` beside it is refused (PR-685, R1017).** al-runner loads that folder whatever the
+config says, so the gate's sidecar-free legs and leg ED would run with a sidecar. `current` has one. Gate a build
+through `scripts/al-runner-v3-update.ts` (it runs a plain copy), or point `LETHAL_ALRUNNER_V3_PATH` at a copy of the
+binary in a folder without `dotnet-sidecar/`.
+
 **The full gate** also sets `LETHAL_ITEST_V3_TABLES=1` (leg T) and `LETHAL_ITEST_V3_CDO=<the CDO checkout at 5f2a71d with its pinned
 `Test/.alpackages`>` (legs D1, D1c). Without them those legs do not run, and since R913 the PASS line says so: `PASS (PARTIAL, not the full
 gate: D1, D1c LETHAL_ITEST_V3_CDO unset; T LETHAL_ITEST_V3_TABLES unset)`. A receipt with that note is not the full gate.
@@ -18,6 +23,54 @@ The leg-by-leg tables live in those pre-commitments and are asserted by the ites
 
 The legs:
 
+- PR-680 (R1327 step 3 prerequisite), leg EM: run by the update script on a PASS only (after leg SC, never on a refresh
+  or a private gate, never changing the outcome) as `timeout <ECHO_MODE_TIMEOUT_S> bun scripts/al-runner-v3-echo-mode-facts.ts
+  --bin <binary> --out <file> --assembly-dir <dir> ... --probe-assembly <name> --probe-type <type>`, on the build WITH its
+  .NET sidecar beside it. It measures DO's shape only: a daemon started with `--dotnet-sidecar <the build's own sidecar
+  dll>` and one `--dotnet-assembly-dir` per folder of the gate's echo-mode entry (`<gate root>/echo-mode.config.json`:
+  `assemblyDirs` and `probeType`; the repo names no path). With no entry, or an empty one, both keys read `unmeasurable`,
+  no daemon is started and nothing is recorded. Its readers are PR-442's own AL, renamed mechanically (ids and the name
+  prefix only, pinned by a test), plus one pinned addition: `A_Reader1` reads the selector, round-trips its own resource
+  through `System.AppContext` and resolves the probe type from the folders, reporting `dn=` and `asm=`. It measures whether
+  every entry's selector reads its own resource, and whether any of PR-442's other channels carries: `echo-drop:sidecar`
+  (no stop) and `echo-drop:sidecar+stop` (PR-256's stop groups). There is no plain kind and no `echo-drop:stop`: al-runner
+  starts an embedded .NET helper whenever .NET 8 is reachable (R1351), so a daemon with no sidecar cannot be had, and the
+  sets `{}` and `{stop}` never lift. Invented ids 50810-50829; spec `docs/superpowers/specs/2026-12-05-pr680-echo-drop-modes.md`.
+  First a warm step: one daemon of a COPY of the binary (in `<root>/warm-bin/`, sha256 checked equal to the real binary's,
+  nothing beside it: al-runner loads a `dotnet-sidecar/` beside its binary with no flag, PR-685) with NO sidecar answers one
+  `es` request in the probe's own fresh cache (`ALRUNNER_CACHE`), so al-runner builds its embedded helper there; it counts only when its `es` reads its own nonce, its
+  `base` (`AppContext.BaseDirectory`) is not the passed sidecar's folder, and an `AlDotNetSidecar.dll` exists under
+  `<cache>/dotnet-sidecar/`. Then 12 fresh daemons (replay x mode x run). Each answers the backend's real warm-up request
+  (built by `encodeGroups`), then `ECHO_MODE_REQUESTS` (600) requests: N's plan (no echo, ECHOED, no echo) or P's plan (stop,
+  stop ECHOED, stop, no stop, stop) first, then the plan repeated, every request with FRESH resource names and judged at
+  full strength. One daemon per run, in the production-default cell (`LONG_NO_ECHO_CELL`: login replay off, T-flag),
+  sends no echo after its first plan cycle, so the sample holds the long echo-free run production sends once the drop is
+  on. The probe's echo codeunit lives in its target app next to the selector, as production's does; the first measured
+  request and the first ECHOED request are judged at once (fail fast). Two `es` entries sit first and last of each request, the readers adjacent; each reports its own nonce, its
+  `base` (must be the passed sidecar's folder, after realpath), so the PASSED sidecar is proved positively, request by
+  request. There is no cwd read: al-runner's policy refuses every AL route to the cwd (Directory, File, Path, Environment,
+  AppDomain, Process). Instead the warm cache is `<root>/warm` and each measured daemon k has its OWN cache `<root>/d<k>`,
+  seeded before it starts with a copy of the warm build (sha256 checked), and after it closes that folder must hold a
+  compile cache entry, `dotnet-sidecar/run/` and the copied build with the same sha256, which shows the cache setting
+  reached THAT daemon (a miss or failed copy reads that daemon's key unmeasurable, with the folder's listing as evidence).
+  Stated limit: production shares one cache across a session's daemons; the probe gives each its own; the echo question is
+  asked inside one daemon (owner ruling 2026-12-05). A helper switch inside a request is not seen (stated limit). A key is written to `echoDropFacts` (`.gated` and the ledger row) only when its output entry has
+  `measured: true` and `matches`, with `echoDropSidecarSha`, `echoDropAssemblyDirs` (realpaths in config order; `.gated`
+  ONLY, since the committed ledger row keeps no machine path (R886) and carries `echoDropAssemblyDirsSha`, their
+  newline-joined sha256, instead; a record with no folder list keeps its echoes), `echoDropAssemblyHash`
+  (sha256 of the sorted `folder, relative path, size, mtime` lines; a same-size rewrite that keeps its mtime is not seen),
+  `echoDropAssemblyFiles`, `echoDropRequests` and `echoDropPool` (the 12 measured daemons run 4 at a time, each in its own cache,
+  because 12 in sequence take about 49 minutes; the pool size is provenance, the consumer does not read it). **Leg EM's
+  time:** about 31 min on `current` (edge-2dc353892, 2026-12-05: warm step 12 s, then three pool rounds of 9-11 min), so
+  the update gate's PASS takes that much longer; its child's limit, `ECHO_MODE_TIMEOUT_S`, is 5700 s (3x, a safety bound).
+  A refresh strips all of them, a re-gate replaces them, and an output
+  naming another binary sha256, another sidecar sha256 or another folder list than the gate config's is refused by name.
+  `diverged` prints `al-runner-v3-echo-mode-carry: <key>`. The consumer (the backend) drops a request's echoes only for a
+  PASSED sidecar whose sha256 (re-hashed at each daemon start) is the record's, with the same folder list and listing hash
+  (both computed by the one function the output uses), on a daemon that has served no more than `echoDropRequests`
+  requests (later ones keep their echoes, counted `echoKeptDepth`), and only on the key of its exact set; a stop session's
+  no-stop request needs both keys. Leg C, the itest legs and every frozen figure do not move. The smoke run on `current`
+  still has to record each key's reading, every `es` value, the cache listing and the run time, and set `ECHO_MODE_TIMEOUT_S`.
 - R790/R798: the speculative baseline (the baseline's one-shot calls run while alc proves the batch) is OFF by default and opt-in (`LETHAL_V3_SPECULATE_BASELINE=1`). No leg sets it, so every figure below is the sequential path's; the measured wash is in `docs/roadmap/R790.md`.
 - R762: a normal SESSION may replay a cached, fully passing probe (`.probe-cache-<digest>.json` beside `.gated`),
   keyed by the binary sha256, LethAL's probe code, bcVersion, the packages folder, alc, the cache dir and the `.gated`
@@ -142,6 +195,22 @@ The legs:
     echo mismatches 0. Warning set `[]`.
   - It is in `V3_GATE_LEGS`, so `current` cannot move to a build whose serve path breaks the default.
   - On a build with no serve path (alpha.2) it reads "not applicable", as N1E does.
+- ED (PR-679, R1327 step 2; pre-commitment `docs/superpowers/specs/2026-12-05-pr679-echo-drop.md`):
+  - What it runs: S1E's session again with the per-group echo entries dropped. The backend's `echoDropRecord` seam
+    forces condition 1 (the build's record), so every candidate measures the drop; every group is then judged by its
+    entries' `resourcesHash`. It also sets `noEmbeddedHelper` (PR-688, R1351): sandbox-app makes no .NET call, so ED
+    still measures the drop's own path, while no production session drops an echo (al-runner builds and starts its
+    embedded .NET helper whenever .NET 8 is reachable, and no fact measured the drop with it).
+  - Judged against S1E from the same run: per mutant equal (verdict, killingTest, text), 3 / 17 / 6 over 26; no group
+    echo sent; `entriesSent` exactly S1E's less S1E's group echoes; `resourcesHashMismatches`, `hashlessNotRun`, the three
+    fallbacks (cut, batch, kept), the three kept-on-an-unmeasured-path counters and `echoMismatches` all 0; pairs, live, bound checks,
+    warm-ups and the pair-batch counters equal to S1E's. Warning set `[]`.
+  - Every other leg runs `echoDrop: "off"`, so no frozen figure depends on the record of the build being gated.
+    `entries-resources-hash-mismatch` is pre-committed at 0 on every leg.
+  - It is in `V3_GATE_LEGS`. Only a pass with ED `pass` and the receipt's `edMeasured: true` (set after ED's last
+    check) writes `echoDropFacts: {"echo-drop-leg": "matches"}` into `.gated` and the ledger row; without it no
+    session drops an echo. A refresh strips it, and a re-gate replaces it.
+  - When S1E reads "not applicable", so does ED, and it writes no fact.
 - N1S (R763; pre-commitment `docs/superpowers/specs/2026-10-25-r763-n1s-precommitment.md`, master b965aa13):
   - What it runs: N1's names fixture with the `Dot.Step` test cut (a scratch copy; the leg fails closed unless exactly
     one test is cut), first one-shot, then serve-entries. The two are compared per mutant: 44 / 0 / 4 over 48 each (R855; was 33 / 0 / 3 over 36).

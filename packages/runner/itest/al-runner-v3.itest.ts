@@ -62,6 +62,7 @@ import {
   V3_REFUSED_NEARBY_TAG,
   V3_REFUSED_READER_TAG,
   V3_STATE_NOTE_TAG,
+  sidecarBesideBinary,
 } from "../src/al-runner-v3-backend";
 import { MEMORY_HEADROOM_GB_DEFAULT, baselineSampleIds } from "../src/al-runner-v3-baseline-check";
 import { AL_RUNNER_V3_NOT_AUTHORITATIVE } from "../src/al-runner-v3-config";
@@ -75,6 +76,7 @@ import {
   runV3ContractProbe,
   v3DefectWarnings,
 } from "../src/al-runner-v3-contract";
+import { RESOURCES_HASH_MISMATCH } from "../src/al-runner-v3-entries";
 import {
   AL_RUNNER_V3_DEFAULT_PATH,
   AlRunnerV3UngatedBuildError,
@@ -169,6 +171,7 @@ import {
   V3_DBI_LEG,
   V3_DBM_LEG,
   V3_DB_LEG,
+  V3_ED_LEG,
   V3_ISO_LEG,
   V3_K_CANDIDATE_SKIP,
   V3_K_LEG,
@@ -498,6 +501,13 @@ async function session(
       } else checkGateWarnings("al-runner-v3", leg, gateWarnings);
     },
   });
+  // PR-679 (pre-commitment item 4): the new refusal code is pre-committed at 0 on every leg, ED included, so no
+  // leg can take one in quietly; nor any of its counters.
+  const es = backend.entriesStats();
+  must(
+    !JSON.stringify(r).includes(RESOURCES_HASH_MISMATCH) && es.resourcesHashMismatches === 0,
+    `${leg}: ${es.resourcesHashMismatches} ${RESOURCES_HASH_MISMATCH} group(s), pre-committed 0 (PR-679)`,
+  );
   if (CONTROL_DIR !== undefined) {
     const control = join(CONTROL_DIR, `${leg}.report.json`);
     must(
@@ -643,6 +653,9 @@ let legCBatchFacts: Record<string, string> | undefined;
 
 /** PR-117: set only when DBM passed with its batched pre-committed figure (2 requests). */
 let dbmBatched = false;
+
+/** PR-679: set only when leg ED measured the drop and every check passed (never on "not applicable"). */
+let edMeasured = false;
 
 /** Returns the warn lines (R612 `serve-keep-reasons`) of a passing leg, for the receipt. */
 async function legC(scratch: string): Promise<readonly string[]> {
@@ -837,6 +850,88 @@ async function s1eWindowInvariance(scratch: string, unforced: SessionReport): Pr
   }
 }
 
+/** PR-679: S1E's report (a file, for `assertPerMutant`) and counters, for leg ED; set only by a passing S1E. */
+let s1eForEd:
+  | { readonly oracle: string; readonly stats: ReturnType<AlRunnerV3Backend["entriesStats"]> }
+  | undefined;
+/** PR-679: S1E read "not applicable" (a build with no serve-entries path); ED is then not applicable either. */
+let s1eNoServe = false;
+
+/**
+ * PR-679 (R1327 step 2), leg ED, pre-committed in docs/superpowers/specs/2026-12-05-pr679-echo-drop.md: S1E's session
+ * with condition 1 forced (`echoDropRecord`), so the group echoes are dropped and every group is judged by
+ * `resourcesHash`. In the same run as S1E: per mutant equal to S1E (verdict, killingTest, text), no group echo sent,
+ * `entriesSent` exactly S1E's less S1E's group echoes, no hash refusal, no hashless entry, no fallback, no echo kept on
+ * an unmeasured path, every other serve counter equal to S1E's, and S1E's warning set (`[]`).
+ */
+async function legED(scratch: string): Promise<void> {
+  const base = s1eForEd;
+  if (s1eNoServe) {
+    console.log("  ED: not applicable: this build has no serve-entries path");
+    return;
+  }
+  if (base === undefined)
+    throw new LegFailure("ED: S1E did not pass in this run, and ED is judged against it");
+  const b = new AlRunnerV3Backend(
+    backendCfg({
+      instrumentedDir: join(scratch, "backend"),
+      testDir: fixture("sandbox-tests"),
+      packagesDir: join(fixture("sandbox-tests"), ".alpackages"),
+      bcVersion: SANDBOX_BC,
+      selectorObjectId: 79199,
+      transport: "serve-entries",
+      echoDrop: "auto",
+    }),
+  );
+  b.seams.echoDropRecord = true;
+  // PR-688 (R1351): sandbox-app makes no .NET call, so no reader depends on al-runner's embedded helper; ED measures the
+  // drop's own path, which production now never takes (every session keeps its echoes).
+  b.seams.noEmbeddedHelper = true;
+  const r = await session(scratch, b, {
+    projectDir: fixture("sandbox-app"),
+    testDir: fixture("sandbox-tests"),
+    selectorIds: { selectorId: 79199, controlId: 79198, tableId: 79197 },
+  });
+  assertCounts(r, V3_ED_LEG, 3, 17, 6, 26);
+  await assertPerMutant(r, base.oracle, "ED vs S1E");
+  const s = b.entriesStats();
+  const e = base.stats;
+  console.log(
+    `  ED: serve counters ${JSON.stringify({ entriesSent: s.entriesSent, echoesSent: s.echoesSent, s1eEntriesSent: e.entriesSent, s1eEchoesSent: e.echoesSent })}`,
+  );
+  must(e.echoesSent > 0, `ED: S1E sent ${e.echoesSent} group echoes, so ED measures nothing`);
+  must(s.echoesSent === 0, `ED: ${s.echoesSent} group echoes sent, pre-committed 0`);
+  must(
+    s.entriesSent === e.entriesSent - e.echoesSent,
+    `ED: entriesSent ${s.entriesSent}, pre-committed S1E's ${e.entriesSent} less its ${e.echoesSent} group echoes`,
+  );
+  for (const k of [
+    "resourcesHashMismatches",
+    "hashlessNotRun",
+    "echoFallbacksCut",
+    "echoFallbacksBatch",
+    "echoFallbacksKept",
+    "echoKeptStop",
+    "echoKeptKeptRefusal",
+    "echoKeptSidecar",
+    "echoKeptDepth",
+    "echoMismatches",
+  ] as const)
+    must(s[k] === 0, `ED: ${k} ${s[k]}, pre-committed 0`);
+  for (const k of [
+    "pairRequests",
+    "liveRequests",
+    "boundChecks",
+    "warmups",
+    "pairBatchRequests",
+    "pairBatchStored",
+    "pairBatchServed",
+    "pairBatchRefused",
+  ] as const)
+    must(s[k] === e[k], `ED: ${k} ${s[k]}, pre-committed S1E's ${e[k]}`);
+  edMeasured = true; // PR-679: only here, after every check; a "not applicable" ED never sets it
+}
+
 /**
  * S1 one-shot (`entries` off), S1E (same project and assertions under serve-entries), or DB (R948:
  * S1E with `daemonBaseline` and the memory guard at its default headroom: the same per-mutant table
@@ -883,6 +978,7 @@ async function legS1(
     // A build with no serve path refuses `entries` by name: not applicable, as N1E reads it.
     if (serve && !isGateWarningsError(e) && isNoServeRefusal(version, String(e))) {
       console.log(`  ${leg}: not applicable: this build has no serve-entries path`);
+      if (leg === V3_S1E_LEG) s1eNoServe = true; // PR-679: and so is ED
       return;
     }
     throw e;
@@ -936,6 +1032,10 @@ async function legS1(
     must(s.echoMismatches === 0, `${leg}: ${s.echoMismatches} echo mismatches, pre-committed 0`);
   }
   if (leg === V3_S1E_LEG) {
+    // PR-679: leg ED is judged against this report and these counters, from the same run.
+    const oracle = join(scratch, "s1e-for-ed.report.json");
+    await writeFile(oracle, `${JSON.stringify(r, null, 2)}\n`);
+    s1eForEd = { oracle, stats: b.entriesStats() };
     // PR-644 item 3: the unforced leg cuts one window at workers 1 (75,000 test methods a lane).
     const w = b.unitTimings().windows.length;
     console.log(`  ${leg}: ${w} window(s) at workers 1`);
@@ -2403,6 +2503,7 @@ async function legK(scratch: string): Promise<void> {
           downloadDemoData: false,
           dotnetSidecar: false, // R886: and with no sidecar, as backendCfg above
           isolation: "test", // R890
+          echoDrop: "off", // PR-679: with the group echoes, as backendCfg above
         },
       },
       join(scratch, "cli-scratch"),
@@ -3262,6 +3363,12 @@ async function main(): Promise<void> {
     process.env.LETHAL_V3_GATE_RECEIPT,
   );
   if (observeRefused !== undefined) throw new Error(observeRefused);
+  // PR-685 (R1017): the gate measures a binary with no dotnet-sidecar/ beside it, which al-runner would load whatever the
+  // config says; the update script gates a plain copy. Refused by name, before any leg, rather than measured with a sidecar.
+  if (sidecarBesideBinary(BIN, BIN))
+    throw new Error(
+      `al-runner-v3 itest: ${BIN} has a dotnet-sidecar/ beside it, which al-runner loads whatever the config says (R1017), so the gate's sidecar-free legs and leg ED would run with a sidecar (PR-685). Gate it through scripts/al-runner-v3-update.ts (it runs a plain copy), or point LETHAL_ALRUNNER_V3_PATH at a copy of the binary in a folder without dotnet-sidecar/.`,
+    );
   // PR-88: the pins switch is validated and refused beside a receipt before any leg runs.
   const pinsRefused = observePinsWithReceiptRefusal();
   if (pinsRefused !== undefined) throw new Error(pinsRefused);
@@ -3374,6 +3481,7 @@ async function main(): Promise<void> {
         if (leg === "C") lines.push(...(await legC(scratch)).map((l) => `C: ${l}`));
         else if (leg === "S1") await legS1(scratch);
         else if (leg === V3_S1E_LEG) await legS1(scratch, V3_S1E_LEG, version);
+        else if (leg === V3_ED_LEG) await legED(scratch);
         else if (leg === V3_DB_LEG) await legS1(scratch, V3_DB_LEG, version);
         else if (leg === V3_DBI_LEG) await legDBI(scratch, version);
         else if (leg === V3_DBM_LEG) await legDBM(scratch, version);
@@ -3614,6 +3722,7 @@ async function main(): Promise<void> {
       ...(legCWarnFacts !== undefined ? { warnFacts: legCWarnFacts } : {}),
       ...(legCBatchFacts !== undefined ? { batchFacts: legCBatchFacts } : {}),
       ...(dbmBatched ? { dbmBatched: true } : {}),
+      ...(edMeasured ? { edMeasured: true } : {}),
       ...(PIN !== undefined ? { pinApplied: PIN.id, pinDigest: v3ReadingsDigest(PIN) } : {}),
       oracleBcBuild: ORACLE_BC_BUILD,
       writtenAt: new Date().toISOString(),

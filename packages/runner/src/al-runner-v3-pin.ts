@@ -11,7 +11,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, realpathSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
 import { adoptV3Pin, findGatedBuild, newestGatedRelease } from "./al-runner-v3-pins";
 import { homeDir } from "./home";
 
@@ -69,6 +69,49 @@ export interface GatedBuild {
   /** PR-117: leg C's capability readings, written only by a gate whose DBM batched and passed.
    *  The build's own record of whether baseline batching is allowed (`baselineBatchingOffReason`). */
   readonly batchFacts?: Readonly<Record<string, string>>;
+  /**
+   * PR-676 (R1327 step 1): the gate-only facts run on this build WITH its .NET sidecar (leg SC, outside leg C), by name.
+   * Written by a candidate's pass or a re-gate of `current`; never inherited. Absent: not measured, which R1327 step 2
+   * must read as "not matches". Never changes how a build gates.
+   */
+  readonly sidecarFacts?: Readonly<Record<string, string>>;
+  /**
+   * PR-676: the git blob sha of al-runner's `.NET` policy file (`crates/al-vm/src/dotnet/policy.txt`) that the
+   * `sidecarFacts` reading was taken under. Step 2 trusts a reading only under the build's own policy. Absent: unknown.
+   */
+  readonly sidecarPolicySha?: string;
+  /**
+   * PR-679 (R1327 step 2): `{ "echo-drop-leg": "matches" }` only when this build's own gate pass ran leg ED and it
+   * passed. Never inherited: a refresh strips it, a re-gate replaces it. Absent: echoes are never dropped.
+   */
+  readonly echoDropFacts?: Readonly<Record<string, string>>;
+  /**
+   * PR-680: the sha256 of the .NET sidecar file leg EM measured the `echo-drop:*` keys under. A session lifts a set that
+   * names the sidecar only when its own sidecar has this sha256. Written with those keys, stripped with them.
+   */
+  readonly echoDropSidecarSha?: string;
+  /**
+   * PR-680 (r5b): what leg EM measured the keys under besides the sidecar: the sorted realpath list of the assembly
+   * folders, their listing hash and file count, and the requests per daemon it measured (the consumer's depth cap). All
+   * four are written with the keys and stripped with them; a session whose folders differ keeps its echoes.
+   */
+  readonly echoDropAssemblyDirs?: readonly string[];
+  readonly echoDropAssemblyHash?: string;
+  /**
+   * PR-680 (S1): sha256 of the ordered realpath list above, one per line joined with "\n". `.gated` carries the list
+   * (a local file); the committed ledger row carries only this sha, never a machine path.
+   */
+  readonly echoDropAssemblyDirsSha?: string;
+  readonly echoDropAssemblyFiles?: number;
+  readonly echoDropRequests?: number;
+  /** PR-680: how many measured daemons leg EM ran at once (provenance; the consumer does not read it). */
+  readonly echoDropPool?: number;
+  /**
+   * PR-680: the gate's echo-mode config file leg EM read: its absolute path and the sha256 of its contents (or the
+   * literal "missing"). Written whenever leg EM RAN, whatever its outcome (also with no keys); stripped on a refresh.
+   */
+  readonly echoDropConfigPath?: string;
+  readonly echoDropConfigSha?: string;
   /** R639 M5: a pass of `--edge-rejudge`: the kept folder its binary came from (no tarball). */
   readonly rejudgedFrom?: string;
   /** R814: the hand pin whose readings this build passed on (a mechanical pin). */
@@ -115,6 +158,71 @@ const batchFactsField = (x: unknown): { batchFacts?: Readonly<Record<string, str
   return b !== undefined ? { batchFacts: b } : {};
 };
 
+/** PR-676: `{ sidecarFacts }` with only the verdicts of `x`, or `{}` when none are left. */
+const sidecarFactsField = (x: unknown): { sidecarFacts?: Readonly<Record<string, string>> } => {
+  const s = warnFactReadings(x);
+  return s !== undefined ? { sidecarFacts: s } : {};
+};
+
+/** PR-679: `{ echoDropFacts }` with only the verdicts of `x`, or `{}` when none are left. */
+const echoDropFactsField = (x: unknown): { echoDropFacts?: Readonly<Record<string, string>> } => {
+  const s = warnFactReadings(x);
+  return s !== undefined ? { echoDropFacts: s } : {};
+};
+
+/** PR-680: `{ echoDropSidecarSha }` when `x` is a 64-hex sha256, else `{}`. */
+const echoDropSidecarShaField = (x: unknown): { echoDropSidecarSha?: string } =>
+  typeof x === "string" && /^[0-9a-f]{64}$/.test(x) ? { echoDropSidecarSha: x } : {};
+
+/** PR-680: a config file's recorded sha256: 64 hex, or the literal "missing" (the file was not there). */
+export const ECHO_CONFIG_SHA = /^(?:[0-9a-f]{64}|missing)$/;
+
+/** PR-680 (r5b): the folder list, listing hash, file count and request depth, each only when well formed. */
+const echoDropAssemblyFields = (
+  from: object,
+): Pick<
+  GatedBuild,
+  | "echoDropAssemblyDirs"
+  | "echoDropAssemblyHash"
+  | "echoDropAssemblyDirsSha"
+  | "echoDropAssemblyFiles"
+  | "echoDropRequests"
+  | "echoDropPool"
+  | "echoDropConfigPath"
+  | "echoDropConfigSha"
+> => {
+  const g = from as Record<string, unknown>;
+  const dirs = g.echoDropAssemblyDirs;
+  const count = (x: unknown): x is number => typeof x === "number" && Number.isInteger(x) && x >= 0;
+  return {
+    ...(Array.isArray(dirs) &&
+    dirs.length > 0 &&
+    dirs.every((d) => typeof d === "string" && d !== "")
+      ? { echoDropAssemblyDirs: dirs as string[] }
+      : {}),
+    ...(typeof g.echoDropAssemblyHash === "string" && /^[0-9a-f]{64}$/.test(g.echoDropAssemblyHash)
+      ? { echoDropAssemblyHash: g.echoDropAssemblyHash }
+      : {}),
+    ...(typeof g.echoDropAssemblyDirsSha === "string" &&
+    /^[0-9a-f]{64}$/.test(g.echoDropAssemblyDirsSha)
+      ? { echoDropAssemblyDirsSha: g.echoDropAssemblyDirsSha }
+      : {}),
+    ...(count(g.echoDropAssemblyFiles) ? { echoDropAssemblyFiles: g.echoDropAssemblyFiles } : {}),
+    ...(count(g.echoDropRequests) ? { echoDropRequests: g.echoDropRequests } : {}),
+    ...(count(g.echoDropPool) && g.echoDropPool >= 1 ? { echoDropPool: g.echoDropPool } : {}),
+    ...(typeof g.echoDropConfigPath === "string" && isAbsolute(g.echoDropConfigPath)
+      ? { echoDropConfigPath: g.echoDropConfigPath }
+      : {}),
+    ...(typeof g.echoDropConfigSha === "string" && ECHO_CONFIG_SHA.test(g.echoDropConfigSha)
+      ? { echoDropConfigSha: g.echoDropConfigSha }
+      : {}),
+  };
+};
+
+/** PR-676: `{ sidecarPolicySha }` when `x` is a 40-hex git blob sha, else `{}`. */
+const sidecarPolicyField = (x: unknown): { sidecarPolicySha?: string } =>
+  typeof x === "string" && /^[0-9a-f]{40}$/.test(x) ? { sidecarPolicySha: x } : {};
+
 /** The binary is not a gated build. Extends `Error` directly. */
 export class AlRunnerV3UngatedBuildError extends Error {
   constructor(detail: string) {
@@ -144,6 +252,7 @@ export function parseGated(text: string, where: string): GatedBuild {
   }
   const warnFacts = warnFactReadings(g.warnFacts);
   const batchFacts = warnFactReadings(g.batchFacts);
+  const sidecarFacts = warnFactReadings(g.sidecarFacts);
   const sc = g.dotnetSidecar as Record<string, unknown> | undefined;
   if (
     g.dotnetSidecar !== undefined &&
@@ -173,6 +282,11 @@ export function parseGated(text: string, where: string): GatedBuild {
     ...(typeof g.gatedAt === "string" ? { gatedAt: g.gatedAt } : {}),
     ...(warnFacts !== undefined ? { warnFacts } : {}),
     ...(batchFacts !== undefined ? { batchFacts } : {}),
+    ...(sidecarFacts !== undefined ? { sidecarFacts } : {}),
+    ...sidecarPolicyField(g.sidecarPolicySha),
+    ...echoDropFactsField(g.echoDropFacts),
+    ...echoDropSidecarShaField(g.echoDropSidecarSha),
+    ...echoDropAssemblyFields(g),
     ...(typeof g.rejudgedFrom === "string" ? { rejudgedFrom: g.rejudgedFrom } : {}),
     ...(typeof g.readingsFrom === "string" ? { readingsFrom: g.readingsFrom } : {}),
   };
@@ -224,6 +338,11 @@ export async function checkGated(
         gatedAt: listed.gatedAt,
         ...(listed.warnFacts !== undefined ? { warnFacts: listed.warnFacts } : {}),
         ...batchFactsField(listed.batchFacts),
+        ...sidecarFactsField(listed.sidecarFacts),
+        ...sidecarPolicyField(listed.sidecarPolicySha),
+        ...echoDropFactsField(listed.echoDropFacts),
+        ...echoDropSidecarShaField(listed.echoDropSidecarSha),
+        ...echoDropAssemblyFields(listed),
         readingsFrom: listed.readingsFrom,
         source: "manifest",
       };

@@ -2828,7 +2828,7 @@ export const V3_ENTRY_FACTS = [
 ] as const;
 
 /** The reader message's `key=value` key of each fact, and whether its positive control is live. */
-const ENTRY_CHANNELS: Readonly<
+export const ENTRY_CHANNELS: Readonly<
   Record<(typeof V3_ENTRY_FACTS)[number], { readonly key: string; readonly live: boolean }>
 > = {
   "entry-no-cross-selector-cache": { key: "selector", live: true },
@@ -2857,7 +2857,7 @@ export const ENTRY_DEAD_PREFIX = "dead probe:";
  * (ids 50460-50469: a test-side SingleInstance and the test codeunit 50460). Test order: A_Reader1, B_Writer, C_Reader2.
  * Readers ALWAYS fail with `MEASURED` and every channel's value (`key=value` pairs the judge parses).
  */
-const ENTRY_TARGET_AL = `codeunit 50450 "P442 Selector"
+export const ENTRY_TARGET_AL = `codeunit 50450 "P442 Selector"
 {
     SingleInstance = true;
 
@@ -3033,7 +3033,7 @@ codeunit 50457 "P442 Stores"
 }
 `;
 
-const ENTRY_TESTS_AL = `codeunit 50461 "P442 Test SI"
+export const ENTRY_TESTS_AL = `codeunit 50461 "P442 Test SI"
 {
     SingleInstance = true;
 
@@ -3159,9 +3159,13 @@ export type EntryMode = "T-flag" | "T-plain" | "C-method";
 export const ENTRY_MODES: readonly EntryMode[] = ["T-flag", "T-plain", "C-method"];
 
 const ENTRY_CU = "Codeunit50460";
-const ENTRY_RESOURCE = "active-mutant.txt";
+export const ENTRY_RESOURCE = "active-mutant.txt";
 /** The resource LethAL sends each entry. */
-const ENTRY_SENT: Readonly<Record<string, string>> = { e0: "MUT-Z", e1: "MUT-A", e2: "MUT-B" };
+export const ENTRY_SENT: Readonly<Record<string, string>> = {
+  e0: "MUT-Z",
+  e1: "MUT-A",
+  e2: "MUT-B",
+};
 
 /** The rows a request must stream, in order: `[entry, method, status]`. */
 const ENTRY_EXPECTED_ROWS: Readonly<
@@ -3192,13 +3196,14 @@ const ENTRY_EXPECTED_ROWS: Readonly<
 export function entryRequestBody(
   mode: EntryMode,
   roots: readonly string[],
+  cu: string = ENTRY_CU,
 ): Record<string, unknown> {
   const res = (id: string) => ({ [ENTRY_RESOURCE]: ENTRY_SENT[id] });
-  const cut = [`${ENTRY_CU}.B_Writer`, `${ENTRY_CU}.C_Reader2`];
+  const cut = [`${cu}.B_Writer`, `${cu}.C_Reader2`];
   const base = { command: "runTests", sourcePaths: [...roots] };
   const tEntries = [
-    { id: "e1", resources: res("e1"), test: `${ENTRY_CU}.` },
-    { id: "e2", resources: res("e2"), test: `${ENTRY_CU}.`, excludeTests: cut },
+    { id: "e1", resources: res("e1"), test: `${cu}.` },
+    { id: "e2", resources: res("e2"), test: `${cu}.`, excludeTests: cut },
   ];
   if (mode === "T-flag")
     return { ...base, testIsolation: "test", runSelectedOnly: true, entries: tEntries };
@@ -3208,9 +3213,9 @@ export function entryRequestBody(
     testIsolation: "codeunit",
     runSelectedOnly: true,
     entries: [
-      { id: "e0", resources: res("e0"), test: `${ENTRY_CU}.` },
-      { id: "e1", resources: res("e1"), test: `${ENTRY_CU}.B_Writer` },
-      { id: "e2", resources: res("e2"), test: `${ENTRY_CU}.A_Reader1` },
+      { id: "e0", resources: res("e0"), test: `${cu}.` },
+      { id: "e1", resources: res("e1"), test: `${cu}.B_Writer` },
+      { id: "e2", resources: res("e2"), test: `${cu}.A_Reader1` },
     ],
   };
 }
@@ -3229,7 +3234,7 @@ export interface EntryRun {
 }
 
 /** `key=value` pairs of a reader message; a value is `[...]` or a run of non-space characters. */
-function parseReaderMessage(m: string | undefined): Record<string, string> {
+export function parseReaderMessage(m: string | undefined): Record<string, string> {
   const out: Record<string, string> = {};
   for (const x of (m ?? "").matchAll(/(\w+)=(\[[^\]]*\]|\S+)/g)) {
     const [, k, v] = x;
@@ -3238,7 +3243,7 @@ function parseReaderMessage(m: string | undefined): Record<string, string> {
   return out;
 }
 
-interface EntryReading {
+export interface EntryReading {
   readonly problem?: string;
   readonly def: Record<string, string>;
   readonly ctrl: Record<string, string>;
@@ -3246,10 +3251,17 @@ interface EntryReading {
   readonly ctrlEntry: string;
 }
 
-/** One run's rows against the expected ones (count, entry ids, names, statuses, order); the three readers' values. */
-function readEntryRun(mode: EntryMode, rows: readonly EntryRow[]): EntryReading {
+/**
+ * One run's rows against the expected ones (count, entry ids, names, statuses, order); the three readers' values.
+ * `cu`: the probe's test codeunit (PR-676's sidecar fact uses its own, with the same three methods).
+ */
+export function readEntryRun(
+  mode: EntryMode,
+  rows: readonly EntryRow[],
+  cu: string = ENTRY_CU,
+): EntryReading {
   const want = ENTRY_EXPECTED_ROWS[mode];
-  const got = rows.map((r) => `${r.entry}:${r.name.replace(`${ENTRY_CU}.`, "")}=${r.status}`);
+  const got = rows.map((r) => `${r.entry}:${r.name.replace(`${cu}.`, "")}=${r.status}`);
   const wanted = want.map(([e, n, s]) => `${e}:${n}=${s}`);
   const empty = { def: {}, ctrl: {}, e2: {}, ctrlEntry: "" };
   if (got.length !== wanted.length || got.some((g, i) => g !== wanted[i]))
@@ -3269,7 +3281,7 @@ function readEntryRun(mode: EntryMode, rows: readonly EntryRow[]): EntryReading 
 }
 
 /** The first reader's literal default of a channel: a dirty state before the probe must not read as "clean". */
-function isCleanDefault(key: string, v: string): boolean {
+export function isCleanDefault(key: string, v: string): boolean {
   if (key === "lasterr") return v === "[]";
   if (key === "language") return v === "1033";
   if (key === "workdate") return v !== "2031-01-01";
@@ -3360,23 +3372,56 @@ export function judgeEntryFacts(runs: readonly EntryRun[]): V3Fact[] {
 
 /** PR-442: the entry facts, on two serve daemons (login replay off, on), each on the three modes. The apps are written under `root` (the probe's scratch folder, also the daemons' cwd). */
 async function entryFacts(env: V3ProbeEnv, root: string): Promise<V3Fact[]> {
-  const dir = join(root, "entry-no-cross");
+  const { runs } = await runEntryProbe(env, root, "entry-no-cross", ENTRY_CU, {
+    targetAppJson: ENTRY_TARGET_APP_JSON,
+    targetAl: ENTRY_TARGET_AL,
+    testsAppJson: ENTRY_TESTS_APP_JSON,
+    testsAl: ENTRY_TESTS_AL,
+  });
+  return judgeEntryFacts(runs);
+}
+
+/** The two apps of an entry probe: a target with the `active-mutant.txt` resource folder, and its tests. */
+export interface EntryProbeApps {
+  readonly targetAppJson: string;
+  readonly targetAl: string;
+  readonly testsAppJson: string;
+  readonly testsAl: string;
+}
+
+/**
+ * PR-442's run loop, shared with PR-676's sidecar fact: the apps written under `<root>/<dirName>`, then two serve daemons
+ * (login replay off, on), each on the three modes, with the request bodies of `entryRequestBody(mode, roots, cu)`. Never
+ * throws: a run with no answer is `{ failed }`. `summaries`: each answered run's entry summaries, in run order.
+ */
+export async function runEntryProbe(
+  env: V3ProbeEnv,
+  root: string,
+  dirName: string,
+  cu: string,
+  apps: EntryProbeApps,
+): Promise<{
+  readonly runs: EntryRun[];
+  readonly summaries: (readonly Record<string, unknown>[])[];
+}> {
+  const dir = join(root, dirName);
   const app = join(dir, "app");
   const tests = join(dir, "tests");
   const runs: EntryRun[] = [];
+  const summaries: (readonly Record<string, unknown>[])[] = [];
   try {
     await mkdir(join(app, "src"), { recursive: true });
     await mkdir(join(app, "Res"), { recursive: true });
     await mkdir(join(tests, "src"), { recursive: true });
-    await writeFile(join(app, "app.json"), ENTRY_TARGET_APP_JSON);
-    await writeFile(join(app, "src", "Probe.al"), ENTRY_TARGET_AL);
+    await writeFile(join(app, "app.json"), apps.targetAppJson);
+    await writeFile(join(app, "src", "Probe.al"), apps.targetAl);
     await writeFile(join(app, "Res", ENTRY_RESOURCE), "NONE");
-    await writeFile(join(tests, "app.json"), ENTRY_TESTS_APP_JSON);
-    await writeFile(join(tests, "src", "ProbeTests.al"), ENTRY_TESTS_AL);
+    await writeFile(join(tests, "app.json"), apps.testsAppJson);
+    await writeFile(join(tests, "src", "ProbeTests.al"), apps.testsAl);
   } catch (err) {
     for (const replay of [false, true])
       for (const mode of ENTRY_MODES) runs.push({ replay, mode, answer: { failed: String(err) } });
-    return judgeEntryFacts(runs);
+    return { runs, summaries };
   }
   const cache = env.cacheDir !== undefined ? { ALRUNNER_CACHE: resolve(env.cacheDir) } : undefined;
   for (const replay of [false, true]) {
@@ -3406,9 +3451,10 @@ async function entryFacts(env: V3ProbeEnv, root: string): Promise<V3Fact[]> {
         }
         try {
           const a = await server.runEntries(
-            entryRequestBody(mode, [app, tests]),
+            entryRequestBody(mode, [app, tests], cu),
             env.serveDeadlineMs ?? SERVE_DEADLINE_MS,
           );
+          summaries.push(a.entrySummaries);
           runs.push({
             replay,
             mode,
@@ -3431,7 +3477,7 @@ async function entryFacts(env: V3ProbeEnv, root: string): Promise<V3Fact[]> {
       await server.close();
     }
   }
-  return judgeEntryFacts(runs);
+  return { runs, summaries };
 }
 
 /** The probe. Never throws for a v3 answer; a fact it could not read is `unmeasurable`. */

@@ -6,6 +6,7 @@ import { join } from "node:path";
 import type { SessionReport } from "../packages/runner/src/report";
 import {
   FAMILIES,
+  alCascadeTests,
   baselineRefusals,
   costOf,
   familyOf,
@@ -49,9 +50,10 @@ test("PR-499: every ledger cause with a specific issue is costed under it; an um
       "utf8",
     ),
   ) as { key: string; state: string; issue?: string; note?: string }[];
-  // the causes PR-499 added (its two `fixed` updates carry a "PR-499: gone on ..." note instead)
+  // the causes PR-499 added (its two `fixed` updates carry a "PR-499: gone on ..." note instead), less the three that
+  // PR-678 (R1342) found fixed on edge-2dc353892 (their notes now open with "PR-678 (R1342): N previously refused ...")
   const mine = ledger.filter((e) => /^PR-499: \d+ on the BC\.History re-sweep/.test(e.note ?? ""));
-  expect(mine.length).toBe(92);
+  expect(mine.length).toBe(89);
   expect(FAMILIES.filter((f) => PR499_FAMILIES.has(f.id)).length).toBe(PR499_FAMILIES.size);
   const nums = (s: string) => (s.match(/#\d+/g) ?? []).filter((n) => n !== "#7775");
   const wrong = mine.flatMap((e) => {
@@ -124,6 +126,17 @@ test("PR-670: every ledger row in a family that names an issue shares that issue
       "NotRun: out-of-scope: DotNet new System.IO.Compression.ZipArchive: new System.IO.Compression.ZipArchive has no overload taking N argument(s)",
     ),
   ).toBe("#7997");
+  // PR-678's split: a Text into a Guid field is #9656; a Text into a number field stays #9263
+  expect(
+    issueOf(
+      "NotRun: out-of-scope: SetRange or SetFilter of Text <x> into a Guid field in a shape no cell measures (assumption setrange-other-type-convert)",
+    ),
+  ).toBe("#9656");
+  expect(
+    issueOf(
+      "NotRun: out-of-scope: SetRange or SetFilter of Text <x> into a Integer field in a shape no cell measures",
+    ),
+  ).toBe("#9263");
   expect(
     familyOf(
       "NotRun: out-of-scope: DotNet System.IO.Compression.ZipArchiveEntry.Delete: x has no overload taking N argument(s)",
@@ -244,6 +257,26 @@ test("PR-596: the read permission denial on table 2000000095 is #7854's family",
       "NotRun: out-of-scope: a permission denial (read permission on object type 0 id 2000000096) whose error is not pinned yet",
     ),
   ).not.toBe("permission-denial-2000000095");
+});
+
+// PR-691: RelationFieldNo is #10396 (follow-up of the closed #8592); the shared ClearAll store is #9657. Red: keep
+// #8592 on relationfieldno, or drop the ClearAll family (its text then falls to unmapped).
+test("PR-691: RelationFieldNo is #10396's family and the shared ClearAll store #9657's", () => {
+  for (const [text, id, issue] of [
+    [
+      "NotRun: out-of-scope: the value of field 'RelationFieldNo' of platform table 'Field' is not known for field 'F' of table 'T', a TableRelation without a field of a shape not measured",
+      "relationfieldno",
+      "#10396",
+    ],
+    [
+      'NotRun: out-of-scope: ClearAll of a global codeunit variable whose instance another variable shares, in a shape the corpus does not pin: store "S" (owner "O"): an instance shared and never called held by a plain codeunit is not measured for a global kinds store',
+      "clearall-shared-store",
+      "#9657",
+    ],
+  ] as const) {
+    expect(familyOf(text)).toBe(id);
+    expect(FAMILIES.find((f) => f.id === id)?.issue).toBe(issue);
+  }
 });
 
 // PR-608 (R1303): xml-dom's three refusal texts, each under its upstream issue. Red: drop a family, or misspell its pattern.
@@ -392,6 +425,7 @@ test("a BC kill is lost only when v3 did not kill it (survived, error or no-cove
     testsRefused: 1,
     errorMutants: 0,
     cascadeErrors: 0,
+    cascadeShared: 0,
     killsLost: 2,
     reachedOnlyByRefused: 2,
   });
@@ -399,6 +433,7 @@ test("a BC kill is lost only when v3 did not kill it (survived, error or no-cove
     testsRefused: 1,
     errorMutants: 1,
     cascadeErrors: 0,
+    cascadeShared: 0,
     killsLost: 0,
     reachedOnlyByRefused: 1,
   });
@@ -443,6 +478,37 @@ test("a cascade error is credited to the earlier refused test's own family, not 
   expect(familyOf(OUT)).toBe("untouched-handle");
 });
 
+// Red (R1356): read al-runner's multi-test cascade note as one quote: familyOf takes the first family in list order, so
+// relationfieldno gets nothing and nothing is shared. Red too: drop the shared count's `size > 1` guard (the single-test
+// note's family then counts as shared).
+test("al-runner's cascade note credits every family it names, and counts the shared ones", () => {
+  const refused = new Map([["UI Tests.U_PickField", REL]]);
+  const two =
+    "NotRun: out-of-scope: ran after refused test U_PickField (the value of field 'RelationFieldNo' of platform table 'Field' is not kn), refused test U_PickDoc (GoToKey on a list that opened on the last row of its descending view, with more rows above the rows it holds than a wind); the missing state may cause this; this failure is not trusted: Assert.IsTrue failed. RelationFieldNo";
+  const one =
+    "NotRun: out-of-scope: ran after refused test U_PickDoc (GoToKey on a list that opened on the last row of its descending view, with more rows above the rows it holds than a wind); the missing state may cause this";
+  const odd =
+    "NotRun: out-of-scope: ran after refused test U_Odd (a shape no family names), refused test U_PickField (the value of field 'RelationFieldNo' of p); the missing state may cause this";
+  const c = costOf(
+    "run",
+    report([
+      { line: 1, verdict: "error", failureNote: two },
+      { line: 2, verdict: "error", failureNote: one },
+      { line: 3, verdict: "error", failureNote: odd },
+    ]),
+    refused,
+  );
+  expect(c.families.relationfieldno?.cascadeErrors).toBe(2);
+  expect(c.families.relationfieldno?.cascadeShared).toBe(2);
+  expect(c.families["gotokey-descending"]?.cascadeErrors).toBe(2);
+  expect(c.families["gotokey-descending"]?.cascadeShared).toBe(1);
+  // a reason no family names stays listed as an unmapped text, not dropped
+  const unmapped = Object.entries(c.families).filter(([id]) => id.startsWith("unmapped:"));
+  expect(unmapped.map(([, f]) => f.cascadeErrors)).toEqual([1]);
+  expect(render([c])).toContain("2 (2 shared)");
+  expect(alCascadeTests(two).map((t) => t.method)).toEqual(["U_PickField", "U_PickDoc"]);
+});
+
 // Red: print the unmapped text itself, or number U by first appearance instead of sorted order.
 test("the shared file withholds unmapped texts; the private list numbers them in sorted order, quotes normalised", () => {
   const v3 = report([
@@ -474,7 +540,7 @@ test("the ranking sums over the runs; a run without BC shows dashes for the join
   );
   const md = render([a, b]);
   const rows = md.split("\n").filter((l) => /^\| \d+ \|/.test(l));
-  expect(rows[0]).toContain("#8592");
+  expect(rows[0]).toContain("#10396");
   expect(rows[1]).toContain("#8002");
   expect(rows[0]).toContain("| 0 / 1 / 0 / - / - |");
 });

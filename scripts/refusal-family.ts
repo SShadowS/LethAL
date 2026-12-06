@@ -22324,6 +22324,1154 @@ codeunit ${asCuId("AS Subscriber")} "AS Subscriber"
   bcMeasured: { ...BC2_LINUX, task: "PR-660" },
 };
 
+/**
+ * PR-687: FlowFields as DO writes them, the next pick by DO weight (Record.CalcFields: 331 c8 tests). record-filters (PR-83)
+ * holds sum/count/exist/max/min over one key link and a Date FlowFilter; this family holds what DO uses and no family does:
+ * lookup FlowFields (first of many, none, each value type, a name lookup by a non-key field), CONST() on an enum, an Option
+ * and a Boolean, FILTER() on an enum, FIELD() on a non-key field and on two fields, a Text field linked to a Code field,
+ * FIELD() on enum and Code FlowFilters and on UPPERLIMIT() of a Date FlowFilter, exist, stale and fresh reads,
+ * SetAutoCalcFields, a filter on a FlowField, and temporary records on either side of the formula. Every name is invented
+ * (`FF`). Every seeded cell starts with `S.Seed()`, which empties the three tables and seeds the same rows; every answer
+ * leaves through Error(), which rolls the test's writes back (no Commit anywhere). The last cell seeds nothing and counts
+ * the three tables, so a write that outlived its cell is seen.
+ */
+const FF_VARS = [
+  'Head: Record "FF Head";',
+  'Head2: Record "FF Head";',
+  'TempHead: Record "FF Head" temporary;',
+  'Line: Record "FF Line";',
+  'TempLine: Record "FF Line" temporary;',
+  'Mid: Record "FF Mid";',
+  'S: Codeunit "FF Helper";',
+  "RR: RecordRef;",
+  "FR: FieldRef;",
+  "T: Text;",
+];
+const FF_SEED = ["S.Seed();"];
+const ff = (type: string, method: string, setup: string[], answer: string): Cell =>
+  dfc(type, method, "", FF_VARS, [...FF_SEED, ...setup], answer);
+/** Get one head, CalcFields one FlowField, answer it (an enum by its ordinal). */
+const ffCalc = (type: string, field: string, head: string, isEnum = false): Cell =>
+  ff(
+    type,
+    `${field} ${head === "" ? "blank" : head}`,
+    [`Head.Get(${al(head)});`, `Head.CalcFields("${field}");`],
+    n9(isEnum ? `Head."${field}".AsInteger()` : `Head."${field}"`),
+  );
+const FF_CELLS: Cell[] = [
+  // --- lookup: first of many, one, none; every value type; a name lookup through a non-key field ---
+  ffCalc("Lookup", "Lookup Desc", "H1"),
+  ffCalc("Lookup", "Lookup Desc", "H2"),
+  ffCalc("Lookup", "Lookup Desc", "H3"),
+  ffCalc("Lookup", "Lookup Desc", ""),
+  ffCalc("Lookup", "Lookup Closed Desc", "H1"),
+  ffCalc("Lookup", "Lookup Amount", "H1"),
+  ffCalc("Lookup", "Lookup Date", "H1"),
+  ffCalc("Lookup", "Lookup Kind", "H1", true),
+  ffCalc("Lookup", "Lookup Flag", "H1"),
+  // the review (3): Held's Flag is true, so a lookup ignoring the CONST also reads true; Closed's is false
+  ffCalc("Lookup", "Lookup Closed Flag", "H1"),
+  ffCalc("Lookup", "Lookup Opt", "H1"),
+  // the review (4): G2, not G1 (the first Mid row), so ignoring the link shows
+  ffCalc("Lookup", "Group Name", "H2"),
+  ffCalc("Lookup", "Group Name", "H4"),
+  // the review: a child-to-parent lookup, and its blank key
+  ff(
+    "Lookup",
+    "Line Head Grp H2",
+    ["Line.Get('H2', 10);", 'Line.CalcFields("Head Grp");'],
+    'Line."Head Grp"',
+  ),
+  ff(
+    "Lookup",
+    "Line Head Grp blank",
+    ["Line.Get('', 10);", 'Line.CalcFields("Head Grp");'],
+    'Line."Head Grp"',
+  ),
+  // the review: SetLoadFields leaving out the field the formula links on
+  ff(
+    "Lookup",
+    "Group Name SetLoadFields",
+    ["Head.SetLoadFields(Code);", "Head.Get('H2');", 'Head.CalcFields("Group Name");'],
+    'Head."Group Name"',
+  ),
+  // --- count: CONST() on an enum, a Boolean and an Option; FIELD() on a non-key field, on two fields; FILTER() ---
+  ffCalc("Count", "Count Open", "H1"),
+  ffCalc("Count", "Count Open", "H2"),
+  ffCalc("Count", "Count Flag", "H1"),
+  ffCalc("Count", "Count Opt B", "H1"),
+  ffCalc("Count", "Count Grp", "H1"),
+  ffCalc("Count", "Count Grp", "H4"),
+  ffCalc("Count", "Count Head Grp", "H1"),
+  ffCalc("Count", "Count Open Held", "H1"),
+  ffCalc("Count", "Count Not Closed", "H1"),
+  // the review (5): a Text field against the Code key holding `h1` and `H1`: the collation may decide
+  { ...ffCalc("Count", "Count Text", "H1"), depends: "locale" },
+  // the review: FILTER(<>'') on a Code field
+  ffCalc("Count", "Count Grp Set", "H1"),
+  ffCalc("Count", "Count Lines", ""),
+  ffCalc("Count", "Count Lines", "H3"),
+  // --- FIELD() on a FlowFilter: an enum, UPPERLIMIT() of a Date, a Code ---
+  ff(
+    "FlowFilter",
+    "Kind Filter Closed",
+    [
+      "Head.Get('H1');",
+      'Head.SetRange("Kind Filter", Head."Kind Filter"::Closed);',
+      'Head.CalcFields("Count Kind Filter");',
+    ],
+    n9('Head."Count Kind Filter"'),
+  ),
+  ff(
+    "FlowFilter",
+    "Kind Filter unset",
+    ["Head.Get('H1');", 'Head.CalcFields("Count Kind Filter");'],
+    n9('Head."Count Kind Filter"'),
+  ),
+  ff(
+    "FlowFilter",
+    "Kind Filter Open|Held",
+    [
+      "Head.Get('H1');",
+      // the review (5): the values as arguments, not enum names parsed from text
+      'Head.SetFilter("Kind Filter", \'%1|%2\', Head."Kind Filter"::Open, Head."Kind Filter"::Held);',
+      'Head.CalcFields("Count Kind Filter");',
+    ],
+    n9('Head."Count Kind Filter"'),
+  ),
+  // the review: a FlowFilter filters no rows; every head is walked with its count
+  ff(
+    "FlowFilter",
+    "Kind Filter walks all",
+    [
+      'Head.SetRange("Kind Filter", Head."Kind Filter"::Closed);',
+      'Head.SetAutoCalcFields("Count Kind Filter");',
+    ],
+    "S.WalkKind(Head)",
+  ),
+  ff(
+    "FlowFilter",
+    "Up To range",
+    [
+      "Head.Get('H1');",
+      // the review (1): 10..20 January, so UPPERLIMIT (..20) and a plain range (10..20) differ
+      `Head.SetRange("Date Filter", ${dt(10, 1, 2025)}, ${dt(20, 1, 2025)});`,
+      'Head.CalcFields("Count Up To");',
+    ],
+    n9('Head."Count Up To"'),
+  ),
+  ff(
+    "FlowFilter",
+    "Up To single",
+    [
+      "Head.Get('H1');",
+      `Head.SetRange("Date Filter", ${dt(20, 1, 2025)});`,
+      'Head.CalcFields("Count Up To");',
+    ],
+    n9('Head."Count Up To"'),
+  ),
+  ff(
+    "FlowFilter",
+    "Up To unset",
+    ["Head.Get('H1');", 'Head.CalcFields("Count Up To");'],
+    n9('Head."Count Up To"'),
+  ),
+  ff(
+    "FlowFilter",
+    "Up To open end",
+    [
+      "Head.Get('H1');",
+      `Head.SetFilter("Date Filter", '%1..', ${dt(10, 1, 2025)});`,
+      'Head.CalcFields("Count Up To");',
+    ],
+    n9('Head."Count Up To"'),
+  ),
+  ff(
+    "FlowFilter",
+    "Grp Filter G*",
+    [
+      "Head.Get('H1');",
+      "Head.SetFilter(\"Grp Filter\", 'G*');",
+      'Head.CalcFields("Count Grp Filter");',
+    ],
+    n9('Head."Count Grp Filter"'),
+  ),
+  // the review (5): lowercase text against Code values: the collation may decide
+  {
+    ...ff(
+      "FlowFilter",
+      "Grp Filter lowercase",
+      [
+        "Head.Get('H1');",
+        "Head.SetFilter(\"Grp Filter\", 'g1');",
+        'Head.CalcFields("Count Grp Filter");',
+      ],
+      n9('Head."Count Grp Filter"'),
+    ),
+    depends: "locale",
+  },
+  // --- exist ---
+  ffCalc("Exist", "Exist Held", "H1"),
+  ffCalc("Exist", "Exist Held", "H2"),
+  // the review (2): H2's one line has Flag false (true); and a CONST(true) on it (false)
+  ffCalc("Exist", "Exist Flag False", "H2"),
+  ffCalc("Exist", "Exist Flag True", "H2"),
+  // --- reads: stale and fresh values, several fields at once, auto-calculation, a filter on a FlowField ---
+  ff(
+    "Read",
+    "CalcFields after line Modify",
+    [
+      "Head.Get('H1');",
+      'Head.CalcFields("Count Open");',
+      'T := Format(Head."Count Open", 0, 9);',
+      "Line.Get('H1', 20);",
+      "Line.Kind := Line.Kind::Open;",
+      "Line.Modify();",
+      'Head.CalcFields("Count Open");',
+    ],
+    `T + '|' + ${n9('Head."Count Open"')}`,
+  ),
+  ff(
+    "Read",
+    "stale without CalcFields",
+    [
+      "Head.Get('H1');",
+      'Head.CalcFields("Count Open");',
+      "Line.Get('H1', 20);",
+      "Line.Kind := Line.Kind::Open;",
+      "Line.Modify();",
+    ],
+    n9('Head."Count Open"'),
+  ),
+  ff(
+    "Read",
+    "lookup after line Modify",
+    [
+      "Head.Get('H1');",
+      'Head.CalcFields("Lookup Desc");',
+      "Line.Get('H1', 10);",
+      "Line.Desc := 'changed';",
+      "Line.Modify();",
+      'Head.CalcFields("Lookup Desc");',
+    ],
+    'Head."Lookup Desc"',
+  ),
+  ff(
+    "Read",
+    "lookup after first line Delete",
+    ["Line.Get('H1', 10);", "Line.Delete();", "Head.Get('H1');", 'Head.CalcFields("Lookup Desc");'],
+    'Head."Lookup Desc"',
+  ),
+  ff(
+    "Read",
+    "Get without CalcFields",
+    ["Head.Get('H1');"],
+    `Head."Lookup Desc" + '|' + ${n9('Head."Count Open"')}`,
+  ),
+  ff(
+    "Read",
+    "CalcFields three at once",
+    ["Head.Get('H1');", 'Head.CalcFields("Lookup Desc", "Count Flag", "Exist Held");'],
+    `Head."Lookup Desc" + '|' + ${n9('Head."Count Flag"')} + '|' + ${n9('Head."Exist Held"')}`,
+  ),
+  ff(
+    "Read",
+    "SetAutoCalcFields FindSet",
+    ['Head.SetAutoCalcFields("Count Open", "Lookup Desc");'],
+    "S.WalkCalc(Head)",
+  ),
+  ff(
+    "Read",
+    "SetAutoCalcFields then Get",
+    ['Head.SetAutoCalcFields("Count Flag");', "Head.Get('H1');"],
+    n9('Head."Count Flag"'),
+  ),
+  ff("Read", "SetRange on count", ['Head.SetRange("Count Open", 1);'], "S.WalkKeys(Head)"),
+  ff(
+    "Read",
+    "SetFilter on lookup",
+    ["Head.SetFilter(\"Lookup Desc\", 'f*|o*');"],
+    "S.WalkKeys(Head)",
+  ),
+  ff("Read", "SetRange on exist", ['Head.SetRange("Exist Held", false);'], "S.WalkKeys(Head)"),
+  ff(
+    "Read",
+    "FieldRef CalcField",
+    [
+      "Head.Get('H1');",
+      "RR.GetTable(Head);",
+      'FR := RR.Field(Head.FieldNo("Lookup Desc"));',
+      "FR.CalcField();",
+    ],
+    "Format(FR.Value, 0, 9)",
+  ),
+  ff(
+    "Read",
+    "TransferFields carries",
+    ["Head.Get('H1');", 'Head.CalcFields("Count Open");', "Head2.TransferFields(Head);"],
+    n9('Head2."Count Open"'),
+  ),
+  ff(
+    "Read",
+    "Copy carries",
+    ["Head.Get('H1');", 'Head.CalcFields("Lookup Desc");', "Head2.Copy(Head);"],
+    'Head2."Lookup Desc"',
+  ),
+  // --- temporary records on either side of the formula ---
+  ff(
+    "Temp",
+    "temp head count",
+    ["TempHead.Code := 'H1';", "TempHead.Insert();", 'TempHead.CalcFields("Count Open");'],
+    n9('TempHead."Count Open"'),
+  ),
+  ff(
+    "Temp",
+    "temp head lookup",
+    ["TempHead.Code := 'H1';", "TempHead.Insert();", 'TempHead.CalcFields("Lookup Desc");'],
+    'TempHead."Lookup Desc"',
+  ),
+  ff(
+    "Temp",
+    "temp head not inserted",
+    ["TempHead.Code := 'H1';", 'TempHead.CalcFields("Count Lines");'],
+    n9('TempHead."Count Lines"'),
+  ),
+  ff(
+    "Temp",
+    "real head temp lines",
+    [
+      "TempLine.\"Head Code\" := 'H3';",
+      'TempLine."Line No" := 10;',
+      "TempLine.Kind := TempLine.Kind::Open;",
+      "TempLine.Insert();",
+      "Head.Get('H3');",
+      'Head.CalcFields("Count Open");',
+    ],
+    `${n9('Head."Count Open"')} + '|' + ${n9("TempLine.Count()")}`,
+  ),
+  ff(
+    "Temp",
+    "temp head temp lines",
+    [
+      "TempLine.\"Head Code\" := 'H9';",
+      'TempLine."Line No" := 10;',
+      "TempLine.Kind := TempLine.Kind::Open;",
+      "TempLine.Insert();",
+      "TempHead.Code := 'H9';",
+      "TempHead.Insert();",
+      'TempHead.CalcFields("Count Open");',
+    ],
+    n9('TempHead."Count Open"'),
+  ),
+  ff(
+    "Temp",
+    "temp head SetAutoCalcFields",
+    [
+      "TempHead.Code := 'H2';",
+      "TempHead.Insert();",
+      "TempHead.Code := 'H1';",
+      "TempHead.Insert();",
+      'TempHead.SetAutoCalcFields("Count Open", "Lookup Desc");',
+    ],
+    "S.WalkCalcTemp(TempHead)",
+  ),
+  ff(
+    "Temp",
+    "temp head SetRange on count",
+    [
+      "TempHead.Code := 'H1';",
+      "TempHead.Insert();",
+      "TempHead.Code := 'H2';",
+      "TempHead.Insert();",
+      'TempHead.SetRange("Count Open", 1);',
+    ],
+    "S.WalkKeysTemp(TempHead)",
+  ),
+  ff(
+    "Temp",
+    "temp head assigned value",
+    [
+      "TempHead.Code := 'H1';",
+      'TempHead."Count Open" := 5;',
+      "TempHead.Insert();",
+      "TempHead.Get('H1');",
+      'T := Format(TempHead."Count Open", 0, 9);',
+      'TempHead.CalcFields("Count Open");',
+    ],
+    `T + '|' + ${n9('TempHead."Count Open"')}`,
+  ),
+  ff(
+    "Temp",
+    "temp head TransferFields from real",
+    [
+      "Head.Get('H1');",
+      'Head.CalcFields("Count Open");',
+      "TempHead.TransferFields(Head);",
+      "TempHead.Insert();",
+      "TempHead.Get('H1');",
+    ],
+    n9('TempHead."Count Open"'),
+  ),
+  // --- last: no seed; what the cells before left behind ---
+  dfc(
+    "Leftover",
+    "tables empty",
+    "",
+    FF_VARS,
+    [],
+    `${n9("Head.Count()")} + '|' + ${n9("Line.Count()")} + '|' + ${n9("Mid.Count()")}`,
+  ),
+];
+const FF_CU = ["FF Helper"] as const;
+const ffCu = (name: (typeof FF_CU)[number]): string =>
+  `codeunit ${51000 + 1 + FF_CELLS.length + FF_CU.indexOf(name)} "${name}"`;
+export const FLOWFIELDS: Family = {
+  name: "flowfields",
+  issue: "",
+  known: [],
+  testPermissions: "Disabled",
+  extraIds: FF_CU.length,
+  support: `enum 51000 "FF Kind"
+{
+    Extensible = false;
+    value(0; Open) { }
+    value(1; Closed) { }
+    value(2; Held) { }
+}
+
+table 51000 "FF Head"
+{
+    fields
+    {
+        field(1; Code; Code[20]) { }
+        field(2; Grp; Code[20]) { }
+        field(3; "Date Filter"; Date) { FieldClass = FlowFilter; }
+        field(4; "Kind Filter"; Enum "FF Kind") { FieldClass = FlowFilter; }
+        field(5; "Grp Filter"; Code[20]) { FieldClass = FlowFilter; }
+        field(20; "Lookup Desc"; Text[50])
+        {
+            FieldClass = FlowField;
+            CalcFormula = lookup("FF Line".Desc where("Head Code" = field(Code)));
+        }
+        field(21; "Lookup Closed Desc"; Text[50])
+        {
+            FieldClass = FlowField;
+            CalcFormula = lookup("FF Line".Desc where("Head Code" = field(Code), Kind = const(Closed)));
+        }
+        field(22; "Lookup Amount"; Decimal)
+        {
+            FieldClass = FlowField;
+            CalcFormula = lookup("FF Line".Amount where("Head Code" = field(Code)));
+        }
+        field(23; "Lookup Date"; Date)
+        {
+            FieldClass = FlowField;
+            CalcFormula = lookup("FF Line"."Line Date" where("Head Code" = field(Code), Kind = const(Held)));
+        }
+        field(24; "Lookup Kind"; Enum "FF Kind")
+        {
+            FieldClass = FlowField;
+            CalcFormula = lookup("FF Line".Kind where("Head Code" = field(Code), Flag = const(false)));
+        }
+        field(25; "Lookup Flag"; Boolean)
+        {
+            FieldClass = FlowField;
+            CalcFormula = lookup("FF Line".Flag where("Head Code" = field(Code), Kind = const(Held)));
+        }
+        field(28; "Lookup Closed Flag"; Boolean)
+        {
+            FieldClass = FlowField;
+            CalcFormula = lookup("FF Line".Flag where("Head Code" = field(Code), Kind = const(Closed)));
+        }
+        field(39; "Count Grp Set"; Integer)
+        {
+            FieldClass = FlowField;
+            CalcFormula = count("FF Line" where("Head Code" = field(Code), Grp = filter(<> '')));
+        }
+        field(52; "Exist Flag True"; Boolean)
+        {
+            FieldClass = FlowField;
+            CalcFormula = exist("FF Line" where("Head Code" = field(Code), Flag = const(true)));
+        }
+        field(26; "Lookup Opt"; Option)
+        {
+            OptionMembers = A,B,C;
+            FieldClass = FlowField;
+            CalcFormula = lookup("FF Line".Opt where("Head Code" = field(Code), Kind = const(Closed)));
+        }
+        field(27; "Group Name"; Text[50])
+        {
+            FieldClass = FlowField;
+            CalcFormula = lookup("FF Mid".Name where(Code = field(Grp)));
+        }
+        field(30; "Count Open"; Integer)
+        {
+            FieldClass = FlowField;
+            CalcFormula = count("FF Line" where("Head Code" = field(Code), Kind = const(Open)));
+        }
+        field(31; "Count Flag"; Integer)
+        {
+            FieldClass = FlowField;
+            CalcFormula = count("FF Line" where("Head Code" = field(Code), Flag = const(true)));
+        }
+        field(32; "Count Opt B"; Integer)
+        {
+            FieldClass = FlowField;
+            CalcFormula = count("FF Line" where("Head Code" = field(Code), Opt = const(B)));
+        }
+        field(33; "Count Grp"; Integer)
+        {
+            FieldClass = FlowField;
+            CalcFormula = count("FF Line" where(Grp = field(Grp)));
+        }
+        field(34; "Count Head Grp"; Integer)
+        {
+            FieldClass = FlowField;
+            CalcFormula = count("FF Line" where("Head Code" = field(Code), Grp = field(Grp)));
+        }
+        field(35; "Count Open Held"; Integer)
+        {
+            FieldClass = FlowField;
+            CalcFormula = count("FF Line" where("Head Code" = field(Code), Kind = filter(Open | Held)));
+        }
+        field(36; "Count Not Closed"; Integer)
+        {
+            FieldClass = FlowField;
+            CalcFormula = count("FF Line" where("Head Code" = field(Code), Kind = filter(<> Closed)));
+        }
+        field(37; "Count Text"; Integer)
+        {
+            FieldClass = FlowField;
+            CalcFormula = count("FF Line" where("Head Text" = field(Code)));
+        }
+        field(38; "Count Lines"; Integer)
+        {
+            FieldClass = FlowField;
+            CalcFormula = count("FF Line" where("Head Code" = field(Code)));
+        }
+        field(40; "Count Kind Filter"; Integer)
+        {
+            FieldClass = FlowField;
+            CalcFormula = count("FF Line" where("Head Code" = field(Code), Kind = field("Kind Filter")));
+        }
+        field(41; "Count Up To"; Integer)
+        {
+            FieldClass = FlowField;
+            CalcFormula = count("FF Line" where("Head Code" = field(Code), "Line Date" = field(upperlimit("Date Filter"))));
+        }
+        field(42; "Count Grp Filter"; Integer)
+        {
+            FieldClass = FlowField;
+            CalcFormula = count("FF Line" where(Grp = field("Grp Filter")));
+        }
+        field(50; "Exist Held"; Boolean)
+        {
+            FieldClass = FlowField;
+            CalcFormula = exist("FF Line" where("Head Code" = field(Code), Kind = const(Held)));
+        }
+        field(51; "Exist Flag False"; Boolean)
+        {
+            FieldClass = FlowField;
+            CalcFormula = exist("FF Line" where("Head Code" = field(Code), Flag = const(false)));
+        }
+    }
+    keys
+    {
+        key(PK; Code) { Clustered = true; }
+    }
+}
+
+table 51001 "FF Line"
+{
+    fields
+    {
+        field(1; "Head Code"; Code[20]) { }
+        field(2; "Line No"; Integer) { }
+        field(3; Grp; Code[20]) { }
+        field(4; Kind; Enum "FF Kind") { }
+        field(5; Opt; Option) { OptionMembers = A,B,C; }
+        field(6; Flag; Boolean) { }
+        field(7; Desc; Text[50]) { }
+        field(8; Amount; Decimal) { }
+        field(9; "Line Date"; Date) { }
+        field(10; "Head Text"; Text[20]) { }
+        field(20; "Head Grp"; Code[20])
+        {
+            FieldClass = FlowField;
+            CalcFormula = lookup("FF Head".Grp where(Code = field("Head Code")));
+        }
+    }
+    keys
+    {
+        key(PK; "Head Code", "Line No") { Clustered = true; }
+    }
+}
+
+table 51002 "FF Mid"
+{
+    fields
+    {
+        field(1; Code; Code[20]) { }
+        field(2; Name; Text[50]) { }
+    }
+    keys
+    {
+        key(PK; Code) { Clustered = true; }
+    }
+}
+
+${ffCu("FF Helper")}
+{
+    // Heads H1 (G1), H2 (G2), H3 (G1, no lines), H4 (no group, no lines) and a blank code (G2). Lines: H1 has three
+    // (Open, Closed, Held), H2 one (Closed), the blank head one (Open). Mid names G1 and G2.
+    procedure Seed()
+    var
+        H: Record "FF Head";
+        L: Record "FF Line";
+        M: Record "FF Mid";
+    begin
+        H.DeleteAll();
+        L.DeleteAll();
+        M.DeleteAll();
+        AddHead('H1', 'G1');
+        AddHead('H2', 'G2');
+        AddHead('H3', 'G1');
+        AddHead('H4', '');
+        AddHead('', 'G2');
+        AddLine('H1', 10, 'G1', 0, 0, true, 'first', 1.5, DMY2Date(1, 1, 2025), 'h1');
+        AddLine('H1', 20, 'G2', 1, 1, false, 'second', 2.25, DMY2Date(15, 1, 2025), 'H1');
+        AddLine('H1', 30, '', 2, 1, true, 'third', -4, DMY2Date(31, 1, 2025), 'x');
+        AddLine('H2', 10, 'G1', 1, 2, false, 'only', 7, DMY2Date(1, 2, 2025), 'h2');
+        AddLine('', 10, 'G2', 0, 0, false, 'blank head', 3, DMY2Date(1, 1, 2025), '');
+        M.Code := 'G1';
+        M.Name := 'Group one';
+        M.Insert();
+        M.Code := 'G2';
+        M.Name := 'Group two';
+        M.Insert();
+    end;
+
+    local procedure AddHead(K: Code[20]; G: Code[20])
+    var
+        H: Record "FF Head";
+    begin
+        H.Init();
+        H.Code := K;
+        H.Grp := G;
+        H.Insert();
+    end;
+
+    local procedure AddLine(K: Code[20]; N: Integer; G: Code[20]; KindNo: Integer; OptNo: Integer; F: Boolean; D: Text[50]; A: Decimal; LD: Date; HT: Text[20])
+    var
+        L: Record "FF Line";
+    begin
+        L.Init();
+        L."Head Code" := K;
+        L."Line No" := N;
+        L.Grp := G;
+        L.Kind := Enum::"FF Kind".FromInteger(KindNo);
+        L.Opt := OptNo;
+        L.Flag := F;
+        L.Desc := D;
+        L.Amount := A;
+        L."Line Date" := LD;
+        L."Head Text" := HT;
+        L.Insert();
+    end;
+
+    procedure WalkKeys(var H: Record "FF Head"): Text
+    var
+        S: Text;
+    begin
+        if not H.FindSet() then
+            exit('(none)');
+        repeat
+            S += '[' + H.Code + ']';
+        until H.Next() = 0;
+        exit(S);
+    end;
+
+    procedure WalkKeysTemp(var H: Record "FF Head" temporary): Text
+    var
+        S: Text;
+    begin
+        if not H.FindSet() then
+            exit('(none)');
+        repeat
+            S += '[' + H.Code + ']';
+        until H.Next() = 0;
+        exit(S);
+    end;
+
+    procedure WalkCalc(var H: Record "FF Head"): Text
+    var
+        S: Text;
+    begin
+        if not H.FindSet() then
+            exit('(none)');
+        repeat
+            S += '[' + H.Code + '=' + Format(H."Count Open", 0, 9) + ',' + H."Lookup Desc" + ']';
+        until H.Next() = 0;
+        exit(S);
+    end;
+
+    procedure WalkKind(var H: Record "FF Head"): Text
+    var
+        S: Text;
+    begin
+        if not H.FindSet() then
+            exit('(none)');
+        repeat
+            S += '[' + H.Code + '=' + Format(H."Count Kind Filter", 0, 9) + ']';
+        until H.Next() = 0;
+        exit(S);
+    end;
+
+    procedure WalkCalcTemp(var H: Record "FF Head" temporary): Text
+    var
+        S: Text;
+    begin
+        if not H.FindSet() then
+            exit('(none)');
+        repeat
+            S += '[' + H.Code + '=' + Format(H."Count Open", 0, 9) + ',' + H."Lookup Desc" + ']';
+        until H.Next() = 0;
+        exit(S);
+    end;
+}
+`,
+  handles: {},
+  cells: FF_CELLS,
+  // PR-687: 67 of 67 equal on bc1 (BC 28.4) and al-runner edge-2dc353892, the one error cell (an open-ended Date
+  // FlowFilter under UPPERLIMIT) included. Two cells are `locale` (a collation may decide them): equal, not filed
+  bcMeasured: { ...BC1_LINUX, task: "PR-687" },
+};
+
+/**
+ * PR-690: field validation as DO writes it, PR-687's second pick by DO weight (Record.Validate: 69 c8 tests, 160 calls;
+ * TestField: 73 and 115; DO's source: 288 Validate calls, 377 OnValidate triggers, 204 TableRelations). Validate against
+ * a plain, a conditional (`where`), an `if`/`else` and an unchecked (`ValidateTableRelation = false`) TableRelation, with
+ * the related row present, missing, blank, lowercase, deleted, or only in a temporary record; NotBlank and
+ * MinValue/MaxValue on Validate against direct assignment and Insert/Modify; TestField on each value type; OnValidate
+ * triggers (a chain, CurrFieldNo, the same value again, Validate with no value, an error inside the trigger); the same
+ * through a FieldRef and on a temporary record. No xRec (#9498), no Evaluate, no formatted text but the one `locale`
+ * cell. Every name is invented (`FV`). Each cell is a plain call whose error, if any, is its answer (no expected
+ * outcome is written into a cell), except the one cell that reads a field after a failing Validate. Every seeded cell
+ * starts with `S.Seed()` (it empties the three tables); every answer leaves through Error(), which rolls the writes back.
+ * The last cell seeds nothing and counts the three tables.
+ */
+const FV_VARS = [
+  'Row: Record "FV Row";',
+  'TempRow: Record "FV Row" temporary;',
+  'Ref: Record "FV Ref";',
+  'TempRef: Record "FV Ref" temporary;',
+  'Keyed: Record "FV Keyed";',
+  'S: Codeunit "FV Helper";',
+  "RR: RecordRef;",
+  "FR: FieldRef;",
+];
+const fv = (
+  type: string,
+  method: string,
+  setup: string[],
+  answer: string,
+  depends?: Cell["depends"],
+): Cell => dfc(type, method, "", FV_VARS, ["S.Seed();", ...setup], answer, depends);
+const FV_REF = `Row."Ref Code" + '|' + Row."Ref Name"`;
+const fvRel = (method: string, field: string, value: string, pre: string[] = []): Cell =>
+  fv("Relation", method, [...pre, `Row.Validate("${field}", ${al(value)});`], `Row."${field}"`);
+const fvFr = (type: string, method: string, field: number, call: string): Cell =>
+  fv(
+    type,
+    method,
+    ['RR.Open(Database::"FV Row");', `FR := RR.Field(${field});`, call],
+    "Format(FR.Value, 0, 9)",
+  );
+const FV_OK = "'ok'";
+const FV_CELLS: Cell[] = [
+  // --- TableRelation: plain, where, if/else, unchecked; present, missing, blank, lowercase, deleted, temporary ---
+  fv("Relation", "present", ["Row.Validate(\"Ref Code\", 'R1');"], FV_REF),
+  fv("Relation", "missing", ["Row.Validate(\"Ref Code\", 'ZZ');"], FV_REF),
+  fv("Relation", "blank", ["Row.Validate(\"Ref Code\", '');"], FV_REF),
+  // the review (5): a Code field upper-cases on assignment, so this measures that, not the lookup
+  fv("Relation", "lowercase", ["Row.Validate(\"Ref Code\", 'r1');"], FV_REF),
+  fv("Relation", "direct missing", ["Row.\"Ref Code\" := 'ZZ';"], FV_REF),
+  fv("Relation", "overlong", ["Row.Validate(\"Ref Code\", 'ABCDEFGHIJKLMNOPQRSTUVWXYZ');"], FV_REF),
+  fvRel("where match", "Ref Open", "R1"),
+  fvRel("where other kind", "Ref Open", "R2"),
+  fvRel("where missing", "Ref Open", "ZZ"),
+  fvRel("unchecked missing", "Ref NoCheck", "ZZ"),
+  fvRel("if Ref, in Ref", "Cond Code", "R1", ["Row.Mode := Row.Mode::Ref;"]),
+  fvRel("if Ref, in Other", "Cond Code", "O1", ["Row.Mode := Row.Mode::Ref;"]),
+  fvRel("else Other, in Other", "Cond Code", "O1", ["Row.Mode := Row.Mode::Other;"]),
+  fvRel("else Other, in Ref", "Cond Code", "R1", ["Row.Mode := Row.Mode::Other;"]),
+  fv(
+    "Relation",
+    "after related Delete",
+    ["Ref.Get('R1');", "Ref.Delete();", "Row.Validate(\"Ref Code\", 'R1');"],
+    FV_REF,
+  ),
+  fv(
+    "Relation",
+    "related only temporary",
+    ["TempRef.Code := 'T9';", "TempRef.Insert();", "Row.Validate(\"Ref Code\", 'T9');"],
+    FV_REF,
+  ),
+  fv(
+    "Relation",
+    "Insert(true) direct missing",
+    ["Row.Id := 1;", "Row.\"Ref Code\" := 'ZZ';", "Row.Insert(true);"],
+    `Row."Ref Code" + '|' + Row.Trace`,
+  ),
+  fv(
+    "Relation",
+    "temp row missing",
+    ["TempRow.Validate(\"Ref Code\", 'ZZ');"],
+    `TempRow."Ref Code" + '|' + TempRow."Ref Name"`,
+  ),
+  fv(
+    "Relation",
+    "temp row present",
+    ["TempRow.Validate(\"Ref Code\", 'R2');"],
+    `TempRow."Ref Code" + '|' + TempRow."Ref Name"`,
+  ),
+  // the review (2): also read Ref Name, which only the field's OnValidate fills
+  ...(
+    [
+      ["FieldRef present", "R1"],
+      ["FieldRef missing", "ZZ"],
+    ] as const
+  ).map(([method, v]) =>
+    fv(
+      "Relation",
+      method,
+      ['RR.Open(Database::"FV Row");', "FR := RR.Field(2);", `FR.Validate(${al(v)});`],
+      "Format(FR.Value, 0, 9) + '|' + Format(RR.Field(17).Value, 0, 9)",
+    ),
+  ),
+  // the review (9-11): a relation filtered by a field of the same record, a FILTER() relation, a non-key relation
+  fvRel("same-record filter, no match", "Ref Same Kind", "R1", ["Row.Kind := Row.Kind::Closed;"]),
+  fvRel("same-record filter, match", "Ref Same Kind", "R2", ["Row.Kind := Row.Kind::Closed;"]),
+  fvRel("FILTER rel no match", "Ref Not Closed", "R2"),
+  fvRel("FILTER rel match", "Ref Not Closed", "R1"),
+  fvRel("non-key relation, match", "Ref By Name", "Ref one"),
+  fvRel("non-key relation, no match", "Ref By Name", "Nope"),
+  { ...fvRel("non-key relation, other case", "Ref By Name", "REF ONE"), depends: "locale" },
+  // --- NotBlank ---
+  fv("NotBlank", "Validate blank", ["Row.Validate(Name, '');"], "'[' + Row.Name + ']'"),
+  fv("NotBlank", "Validate spaces", ["Row.Validate(Name, '  ');"], "'[' + Row.Name + ']'"),
+  fv("NotBlank", "Validate value", ["Row.Validate(Name, 'x');"], "'[' + Row.Name + ']'"),
+  fv("NotBlank", "Insert blank", ["Row.Id := 1;", "Row.Insert();"], n9("Row.Count()")),
+  // the review (1): a NotBlank primary-key field, the path BC is known to enforce
+  fv("NotBlank", "key Insert blank", ["Keyed.Code := '';", "Keyed.Insert();"], n9("Keyed.Count()")),
+  fv(
+    "NotBlank",
+    "key Insert value",
+    ["Keyed.Code := 'K1';", "Keyed.Insert();"],
+    n9("Keyed.Count()"),
+  ),
+  fv(
+    "NotBlank",
+    "Modify to blank",
+    ["Row.Id := 1;", "Row.Name := 'x';", "Row.Insert();", "Row.Name := '';", "Row.Modify();"],
+    "'[' + Row.Name + ']'",
+  ),
+  fvFr("NotBlank", "FieldRef Validate blank", 7, "FR.Validate('');"),
+  // --- MinValue and MaxValue ---
+  fv("MinMax", "Validate -1", ["Row.Validate(Qty, -1);"], n9("Row.Qty")),
+  fv("MinMax", "Validate 0", ["Row.Validate(Qty, 0);"], n9("Row.Qty")),
+  fv("MinMax", "Validate 10", ["Row.Validate(Qty, 10);"], n9("Row.Qty")),
+  fv("MinMax", "Validate 11", ["Row.Validate(Qty, 11);"], n9("Row.Qty")),
+  fv("MinMax", "direct 11", ["Row.Qty := 11;"], n9("Row.Qty")),
+  fv("MinMax", "Insert 11", ["Row.Id := 1;", "Row.Qty := 11;", "Row.Insert();"], n9("Row.Count()")),
+  // the error text names the value in the session's number format
+  fv("MinMax", "Decimal -0.5", ["Row.Validate(Amount, -0.5);"], n9("Row.Amount"), "locale"),
+  fv("MinMax", "Decimal 0", ["Row.Validate(Amount, 0);"], n9("Row.Amount")),
+  fvFr("MinMax", "FieldRef Validate 11", 8, "FR.Validate(11);"),
+  // --- TestField on each value type ---
+  fv("TestField", "Text blank", ["Row.TestField(Name);"], FV_OK),
+  fv("TestField", "Text set", ["Row.Name := 'x';", "Row.TestField(Name);"], FV_OK),
+  fv("TestField", "Text other case", ["Row.Name := 'x';", "Row.TestField(Name, 'X');"], FV_OK),
+  fv("TestField", "Integer 0", ["Row.TestField(Qty);"], FV_OK),
+  fv("TestField", "Integer 3 vs 5", ["Row.Qty := 3;", "Row.TestField(Qty, 5);"], FV_OK),
+  fv("TestField", "Integer 5 vs 5", ["Row.Qty := 5;", "Row.TestField(Qty, 5);"], FV_OK),
+  fv("TestField", "Decimal 0", ["Row.TestField(Amount);"], FV_OK),
+  fv("TestField", "Boolean false", ["Row.TestField(Flag);"], FV_OK),
+  // the review (3): the error text writes the values as Yes/No, words of the session's language
+  fv("TestField", "Boolean false vs true", ["Row.TestField(Flag, true);"], FV_OK, "locale"),
+  fv("TestField", "Boolean true", ["Row.Flag := true;", "Row.TestField(Flag);"], FV_OK),
+  fv(
+    "TestField",
+    "enum first value",
+    ["Row.Kind := Row.Kind::Open;", "Row.TestField(Kind);"],
+    FV_OK,
+  ),
+  fv(
+    "TestField",
+    "enum second value",
+    ["Row.Kind := Row.Kind::Closed;", "Row.TestField(Kind);"],
+    FV_OK,
+  ),
+  fv(
+    "TestField",
+    "enum Open vs Closed",
+    ["Row.Kind := Row.Kind::Open;", "Row.TestField(Kind, Row.Kind::Closed);"],
+    FV_OK,
+  ),
+  // the review (6): the equal path
+  fv(
+    "TestField",
+    "enum Closed vs Closed",
+    ["Row.Kind := Row.Kind::Closed;", "Row.TestField(Kind, Row.Kind::Closed);"],
+    FV_OK,
+  ),
+  fv("TestField", "Option first", ["Row.OptF := Row.OptF::A;", "Row.TestField(OptF);"], FV_OK),
+  fv("TestField", "Option second", ["Row.OptF := Row.OptF::B;", "Row.TestField(OptF);"], FV_OK),
+  fv("TestField", "Date 0D", ["Row.TestField(Day);"], FV_OK),
+  fv("TestField", "Code blank", ['Row.TestField("Ref Code");'], FV_OK),
+  fvFr("TestField", "FieldRef blank", 7, "FR.TestField();"),
+  fvFr("TestField", "FieldRef value", 7, "FR.Value := 'x'; FR.TestField();"),
+  fvFr("TestField", "FieldRef other value", 7, "FR.Value := 'x'; FR.TestField('y');"),
+  // --- OnValidate triggers: a chain, CurrFieldNo, the same value, no value, an error inside ---
+  fv("Trigger", "Validate A", ["Row.Validate(A, 3);"], `Row.Trace + '|' + ${n9("Row.B")}`),
+  fv("Trigger", "direct A", ["Row.A := 3;"], `Row.Trace + '|' + ${n9("Row.B")}`),
+  fv(
+    "Trigger",
+    "Validate A same value",
+    ["Row.A := 3;", "Row.Validate(A, 3);"],
+    `Row.Trace + '|' + ${n9("Row.B")}`,
+  ),
+  fv(
+    "Trigger",
+    "Validate A no value",
+    ["Row.A := 4;", "Row.Validate(A);"],
+    `Row.Trace + '|' + ${n9("Row.B")}`,
+  ),
+  fv(
+    "Trigger",
+    "FieldRef A",
+    ['RR.Open(Database::"FV Row");', "FR := RR.Field(15);", "FR.Validate(3);", "RR.SetTable(Row);"],
+    `Row.Trace + '|' + ${n9("Row.B")}`,
+  ),
+  fv(
+    "Trigger",
+    "error inside keeps value",
+    ["Row.Guarded := 1;", "asserterror Row.Validate(Guarded, 9);"],
+    `${n9("Row.Guarded")} + '|' + GetLastErrorText()`,
+  ),
+  fv("Trigger", "no error inside", ["Row.Validate(Guarded, 3);"], n9("Row.Guarded")),
+  fv("Trigger", "Insert(true)", ["Row.Id := 1;", "Row.Insert(true);"], "'[' + Row.Trace + ']'"),
+  fv("Trigger", "Insert(false)", ["Row.Id := 1;", "Row.Insert(false);"], "'[' + Row.Trace + ']'"),
+  // the review (12): Validate then Modify(true), DO's everyday pattern
+  fv(
+    "Trigger",
+    "Modify(true)",
+    ["Row.Id := 1;", "Row.Insert();", "Row.Validate(Guarded, 2);", "Row.Modify(true);"],
+    "'[' + Row.Trace + ']'",
+  ),
+  fv(
+    "Trigger",
+    "Modify(false)",
+    ["Row.Id := 1;", "Row.Insert();", "Row.Validate(Guarded, 2);", "Row.Modify(false);"],
+    "'[' + Row.Trace + ']'",
+  ),
+  fv(
+    "Trigger",
+    "temp row A",
+    ["TempRow.Validate(A, 2);"],
+    `TempRow.Trace + '|' + ${n9("TempRow.B")}`,
+  ),
+  // --- last: no seed; what the cells before left behind ---
+  dfc(
+    "Leftover",
+    "tables empty",
+    "",
+    FV_VARS,
+    [],
+    `${n9("Row.Count()")} + '|' + ${n9("Ref.Count()")} + '|' + S.OtherCount() + '|' + ${n9("Keyed.Count()")}`,
+  ),
+];
+const FV_CU = ["FV Helper"] as const;
+const fvCu = (name: (typeof FV_CU)[number]): string =>
+  `codeunit ${51000 + 1 + FV_CELLS.length + FV_CU.indexOf(name)} "${name}"`;
+export const FIELD_VALIDATION: Family = {
+  name: "field-validation",
+  issue: "",
+  known: [],
+  testPermissions: "Disabled",
+  extraIds: FV_CU.length,
+  support: `enum 51000 "FV Kind"
+{
+    Extensible = false;
+    value(0; Open) { }
+    value(1; Closed) { }
+    value(2; Held) { }
+}
+
+table 51000 "FV Ref"
+{
+    fields
+    {
+        field(1; Code; Code[20]) { }
+        field(2; Kind; Enum "FV Kind") { }
+        field(3; Name; Text[50]) { }
+    }
+    keys
+    {
+        key(PK; Code) { Clustered = true; }
+    }
+}
+
+table 51002 "FV Other"
+{
+    fields
+    {
+        field(1; Code; Code[20]) { }
+    }
+    keys
+    {
+        key(PK; Code) { Clustered = true; }
+    }
+}
+
+table 51003 "FV Keyed"
+{
+    fields
+    {
+        field(1; Code; Code[20]) { NotBlank = true; }
+    }
+    keys
+    {
+        key(PK; Code) { Clustered = true; }
+    }
+}
+
+table 51001 "FV Row"
+{
+    fields
+    {
+        field(1; Id; Integer) { }
+        field(2; "Ref Code"; Code[20])
+        {
+            TableRelation = "FV Ref";
+            trigger OnValidate()
+            var
+                R: Record "FV Ref";
+            begin
+                if R.Get("Ref Code") then
+                    "Ref Name" := R.Name
+                else
+                    "Ref Name" := '';
+            end;
+        }
+        field(3; "Ref Open"; Code[20]) { TableRelation = "FV Ref" where(Kind = const(Open)); }
+        field(4; "Ref NoCheck"; Code[20])
+        {
+            TableRelation = "FV Ref";
+            ValidateTableRelation = false;
+        }
+        field(5; Mode; Option) { OptionMembers = Ref,Other; }
+        field(6; "Cond Code"; Code[20])
+        {
+            TableRelation = if (Mode = const(Ref)) "FV Ref" else if (Mode = const(Other)) "FV Other";
+        }
+        field(7; Name; Text[30]) { NotBlank = true; }
+        field(8; Qty; Integer)
+        {
+            MinValue = 0;
+            MaxValue = 10;
+        }
+        field(9; Amount; Decimal) { MinValue = 0; }
+        field(10; Flag; Boolean) { }
+        field(11; Kind; Enum "FV Kind") { }
+        field(12; OptF; Option) { OptionMembers = A,B,C; }
+        field(13; Day; Date) { }
+        field(14; Trace; Text[250]) { }
+        field(15; A; Integer)
+        {
+            trigger OnValidate()
+            begin
+                Trace += 'A' + Format(CurrFieldNo) + ';';
+                Validate(B, A * 2);
+            end;
+        }
+        field(16; B; Integer)
+        {
+            trigger OnValidate()
+            begin
+                Trace += 'B' + Format(CurrFieldNo) + ';';
+            end;
+        }
+        field(17; "Ref Name"; Text[50]) { }
+        field(18; Guarded; Integer)
+        {
+            trigger OnValidate()
+            begin
+                if Guarded > 5 then
+                    Error('FV guarded');
+            end;
+        }
+        field(19; "Ref Same Kind"; Code[20]) { TableRelation = "FV Ref" where(Kind = field(Kind)); }
+        field(20; "Ref Not Closed"; Code[20]) { TableRelation = "FV Ref" where(Kind = filter(<> Closed)); }
+        field(21; "Ref By Name"; Text[50]) { TableRelation = "FV Ref".Name; }
+    }
+    keys
+    {
+        key(PK; Id) { Clustered = true; }
+    }
+
+    trigger OnInsert()
+    begin
+        Trace += 'INS;';
+    end;
+
+    trigger OnModify()
+    begin
+        Trace += 'MOD;';
+    end;
+}
+
+${fvCu("FV Helper")}
+{
+    // Ref R1 (Open, "Ref one") and R2 (Closed, "Ref two"); Other O1; no Row.
+    procedure Seed()
+    var
+        Row: Record "FV Row";
+        Ref: Record "FV Ref";
+        Other: Record "FV Other";
+        Keyed: Record "FV Keyed";
+    begin
+        Row.DeleteAll();
+        Ref.DeleteAll();
+        Other.DeleteAll();
+        Keyed.DeleteAll();
+        Ref.Code := 'R1';
+        Ref.Kind := Ref.Kind::Open;
+        Ref.Name := 'Ref one';
+        Ref.Insert();
+        Ref.Code := 'R2';
+        Ref.Kind := Ref.Kind::Closed;
+        Ref.Name := 'Ref two';
+        Ref.Insert();
+        Other.Code := 'O1';
+        Other.Insert();
+    end;
+
+    procedure OtherCount(): Text
+    var
+        Other: Record "FV Other";
+    begin
+        exit(Format(Other.Count(), 0, 9));
+    end;
+}
+`,
+  handles: {},
+  cells: FV_CELLS,
+  // PR-690: 79 of 79 equal on bc1 (BC 28.4) and al-runner edge-2dc353892. Three cells are `locale` (a Decimal, Yes/No
+  // in a TestField text, a non-key relation's case): equal, recorded as Linux BC data, not filed
+  bcMeasured: { ...BC1_LINUX, task: "PR-690" },
+};
+
 export const FAMILIES: Readonly<Record<string, Family>> = {
   [UNTOUCHED_HANDLE.name]: UNTOUCHED_HANDLE,
   [DOTNET_NO_OBJECT.name]: DOTNET_NO_OBJECT,
@@ -22432,6 +23580,12 @@ export const FAMILIES: Readonly<Record<string, Family>> = {
   // CurrentClientType, the typed census's next groups
   [MODULE_ENV.name]: MODULE_ENV,
   [ASSUMPTIONS_9625.name]: ASSUMPTIONS_9625,
+  // PR-687: appended (BC-check number 57): FlowFields as DO writes them (lookup, CONST/FILTER/FIELD links, FlowFilters,
+  // temporary records), the next pick by DO weight
+  [FLOWFIELDS.name]: FLOWFIELDS,
+  // PR-690: appended (BC-check number 58): field validation (TableRelation, NotBlank, MinValue/MaxValue, TestField,
+  // OnValidate triggers), PR-687's second pick by DO weight
+  [FIELD_VALIDATION.name]: FIELD_VALIDATION,
 };
 
 /** The first codeunit id; cell i is `BASE + 1 + i`. */

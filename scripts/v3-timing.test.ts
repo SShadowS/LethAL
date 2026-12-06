@@ -52,6 +52,15 @@ describe("R774 v3-timing", () => {
     expect(parseServeStats("phase: mutants done in 1.1s")).toBeUndefined();
   });
 
+  test("PR-679: the line with its echo-drop part after the bound checks still reads every figure", () => {
+    const withEchoDrop = SERVE.replace(
+      " over 57 checks.",
+      " over 57 checks; echo drop on (PR-679): group echoes sent 0, resourcesHash mismatches 0, hashless notRun entries 0, re-sent with echoes (cut 0, batch 0), echoes kept on an unmeasured path (stop groups 0, kept refusal 0, sidecar 0), requests that dropped their echoes by set (plain 0, sidecar 0, stop 0, sidecar+stop 0); test-app compile cache (R780) hits 1 / misses 0.",
+    );
+    expect(parseServeStats(withEchoDrop)).toEqual(parseServeStats(SERVE));
+    expect(parseServeStats(withEchoDrop)?.pairRequests).toBe(40);
+  });
+
   test("parseProbe: cache, fresh, and no line", () => {
     expect(
       parseProbe("[lethal] al-runner-v3 contract probe from cache (key 0a1b) (R762)").kind,

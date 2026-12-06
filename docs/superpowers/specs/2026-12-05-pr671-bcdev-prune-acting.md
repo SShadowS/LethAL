@@ -1,6 +1,6 @@
 # PR-671: acting on the bcdev reach prune, with replay reuse (spec)
 
-Status: revision 5, design only. No build and no BC run before the orchestrator's ruling. Author: lethal-preproc.
+Status: revision 7. Build in progress (branch lethal/pr-671). Author: lethal-preproc.
 
 **Revision 2** answers the spec-adversary review of revision 1 (`/coord/handoff/PR-671/review-r1.md`). It found no
 false-kill path, and its arithmetic check reproduced §1 and §2 exactly. Every finding is taken:
@@ -62,6 +62,25 @@ accepted by the orchestrator before the review):
   `CAVEAT_INTERPRETATIONS`); the exit-code order is quarantine > mismatch > all-errors > time budget; the batch-end
   audit is barred from the kill ledger, `testCosts` and timing sinks; §6's stale wording; criterion 5 covers XC
   landing in the bucket.
+
+**Revision 9** (2026-12-06, orchestrator's ruling on step 6). §3 step 6: the E0 attestation is a rule, not a pick (it
+replaces PR-577 r2 S5's "first mutant with a decided reaching test, else the first E0 one").
+
+**Revision 8** (2026-12-05, orchestrator's rulings on `/coord/handoff/PR-671/3d-design.md`). §5: a degraded window
+or a batch invalidation beats `prune-unchecked` by a fixed precedence, replacing r5's "first update wins" (that rule
+needed the fold to model each store update's timing per row). §4: a dropped test's fail or timeout is a mismatch with
+no confirmation; mismatches without a confirmed kill are counted as their own figure.
+
+**Revision 7** (2026-12-05, orchestrator's ruling on `/coord/handoff/PR-671/review-r7.md`; r6 was step 0's edit). The
+bc3 probes measured that a pre-existing number sequence's `Next` crosses sessions. The review of a sequence-based XC
+fixture found two verified BLOCKERs: such a kill can never be confirmed (R577), and LethAL, not the fixture, sets the
+covering order. Following the first: R577 means SUFFIX-C cannot drop a reproduced kill through the cross-session path
+either. So: §1 states that premise with its guards (a refusal without `killsMustReproduce`, the R582 pin, a
+planned-layout pin of the own-call reproduction) and the measured remainder (0 of 1,612); XC is dropped from §6, whose
+audit legs pre-commit 0 mismatches; the bc3 sequence pattern (q-20261205T144403-b09f77b6) is not needed after r7; the
+gate's first proof is on bc1. r7's own delta review (`review-r7.md`, part 2: no BLOCKER, no false-kill path) narrowed
+"cannot" to exclude value-dependent tests (§1, §9), corrected §6's reason for dropping XC, and asked for the
+planned-layout pin (built, red-checked).
 Roadmap: [[R1289]] (the prune), [[R1346]] (E-Documents P3-cost, held), [[R1320]] (bc6's tier slowdown).
 Builds on, and changes only what is named here:
 - PR-577 r2 (`2026-12-01-pr577-bcdev-reach-prune.md`): the rules, the audit, the composition;
@@ -108,13 +127,47 @@ Counts, file paths and test names only; no DO source.
 **The state that carries it**, and where:
 - **Session state** (SingleInstance codeunits, other in-session state) lives only inside one call: every planned call
   starts a fresh session (PR-646 §3).
-- **Cross-session state** (data a test commits, number sequences, isolated storage, server files) lives longer.
+- **Cross-session state** lives longer. **MEASURED on BC 28.4 through LethAL's RunMany** (step 0 on bc1, the XC probe
+  and P1/P2 on bc3, 2026-12-05; `/coord/handoff/PR-671/step0/result.md`, `/coord/handoff/PR-671/xcprobe/result.md`):
+  the per-method test isolation rolls back rows, isolated storage and a sequence the test creates (bc1, nothing
+  committed), and a test's own `Commit()` (bc3); rows, with and without a commit, are rolled back even under
+  `RequiredTestIsolation = Disabled` (bc3, P2: LethAL's runner does not honour the opt-out; only rows were measured
+  so). It does NOT roll back `NumberSequence.Next` on a sequence that existed before the test: that advance reaches a
+  later session, another mutant's run and a run with nothing active (as al-runner issue #10315 recorded through the
+  dev endpoint). So state DOES cross sessions, through number sequences (No. Series numbering in real suites, R1326).
+- **Why that cannot cost a kill (the premise, r7).** On bcdev a failure is `killed` only if it passes R577
+  (`killsMustReproduce`, set on bcdev since R582): the unmutated confirmation must PASS, and a re-run UNDER the mutant
+  in the kill's own context (alone at position 1, or its own call's prefix replayed at k > 1) must FAIL again. A test
+  SUFFIX-C drops sits in a call after c(r), so its own call holds no reaching test: in neither re-run does the mutated
+  code execute. A failure it owes to state the mutation carried from an EARLIER call therefore either reproduces
+  unmutated (`unstable`) or does not reproduce under the mutant (`kill-not-reproduced`). So SUFFIX-C cannot drop a
+  reproduced kill, **except through a test whose outcome or path depends on the VALUE of cross-session state**
+  (review r7b MINOR 1, from code, not measured). Two shapes: (a) the test's outcome flips with the value (say, a No.
+  Series number's parity), so the mutant's extra step makes it fail, its own step makes the confirm pass, and the
+  reproduction fails again: REF scores `killed`; (b) the test's PATH depends on the value, so "not reached", read from
+  unmutated runs, no longer holds in REF, and its reproduction does run mutated code. Both under-report (a kill read as
+  a survivor, never a false kill); the 1-in-N audit samples them, and §8's DO A/B would show them as verdict
+  differences.
+  - **Guarded by name:** the prune refuses a backend without `killsMustReproduce` before the baseline
+    (`bc-reach-prune-kills-must-reproduce`); `bcdev-backend.test.ts` "R582: bcdev declares the kill-reproduction
+    rule" pins bcdev's flag; `pr606-prune-walk.test.ts` "PR-671 §1 premise" pins, on the PLANNED layout the prune
+    uses, that a kill at k = 2 of planned call 2 is confirmed and reproduced on call 2's prefix only (U7 pins the
+    chunked path). A change to any fails by name and re-opens this premise.
+  - **The state measurements re-open only the size of the remaining effect** (next bullet): a change to the control
+    app's runner, or a BC build that honours the opt-out, means re-running the probes.
+- **What a cross-session carry CAN still do:** besides the value-dependent shapes above, REF scores the mutant
+  `unstable` or `kill-not-reproduced` (an `error`), and a pruned walk, having dropped the failing test, scores it
+  `survived`. Not a lost kill, but one more survivor where REF had an error. **Measured: 0 of 1,612 eligible shadow rows** (1,745 rows in all) over the 7 shadow stores of
+  `callrule.out` (below) had a REF cause `unstable` or `kill-not-reproduced`, and no mutant's failure note names either. The
+  1-in-N audit (§4) samples it.
 
 **The rule, SUFFIX-C.** Let r be the last test in S that is reaching or undecided, and c(r) its planned call. Drop only
 the decided non-reaching tests in calls AFTER c(r). Tests after r in c(r) itself are kept.
 - So no dropped test ever shares a session with a test that ran the mutated code. That closes the session path of
   residual risk A by construction, not by sampling.
-- Only the cross-session path stays. It is sampled by the audit (§4), as before.
+- The cross-session path cannot cost a reproduced kill either (the premise above), except through a value-dependent
+  test; that, and an error read as a survivor, is sampled by the audit (§4), at 1 in N. Not seen on measured DO areas: the shadow legs P1, A2 and P3
+  found 0 dropped kills over DO's measured pairs (7,286 on E-Documents Mgt alone).
 - E0 is unchanged: no test reaches, so no mutated state exists to carry.
 - A note `[bc-reach-pruned: suffix N]` names the dropped count, as PR-577 r2 specified.
 
@@ -234,8 +287,14 @@ Per mutant, in its batch (PR-646's loop and PR-653's lending are unchanged up to
      mutant ran nothing (E0). Those are the only verdicts pruning can produce.
    - A stop that did not happen because a check failed gets the note `[bc-reach-prune: not stopped, <check>]`, and
      the report counts them by check.
-6. **E0 attestation (PR-577 r2 §3, S5):** each batch with any E0 mutant first earns one attested covered run, by
-   running one mutant unpruned. Its E0 verdicts stand only after that.
+6. **E0 attestation (PR-577 r2 §3, S5; r9):** an E0 stop sends no covered call, so it stands only once the batch's §G
+   ledger is clean (some covered run of the batch attested the deployed binary). Until then an E0 mutant's walk runs
+   unpruned, noted `[bc-reach-prune: not stopped, e0-unattested]`, and its covered calls earn the attestation. A
+   SUFFIX-C walk sends its kept calls, which attest by themselves. No pick and no look-ahead.
+   - **The bound (r9):** at most one unpruned E0 walk per batch whose unpruned walk attests. The case is an E0 mutant
+     that comes before the batch's first SUFFIX-C walk (S5 would have waited for that walk). If the unpruned walk does
+     not attest, the next E0 mutant runs unpruned too: safe (nothing is dropped), and §G judges the batch as without
+     the prune. Pinned by the all-E0 test: of two E0 mutants before any SUFFIX walk, the second stops.
 7. **The store** keeps, per pruned mutant: the decision, `prunedTests`, its ordered S and its plan (the calls), so §4's
    batch-end audit can replay exactly that walk, and §5 can find every pruned survivor.
    - **In `on` mode the prune marker and the mutant's row are written by ONE store method, in one transaction, called
@@ -308,7 +367,7 @@ kept test passed, E0 included. Every other end is the unpruned walk. So the audi
 session gives no answer either way. That audit is "inconclusive": the mutant's verdict is the full run's, as always;
 it is not a mismatch and disqualifies nothing; it does not count toward the batch's minimum, so the file's next pruned
 survivor is audited instead; and the report counts inconclusive audits by cause.
-- **If no later pruned survivor exists** (a file with one, like the gate's XC file), the file is unaudited for that
+- **If no later pruned survivor exists** (a file with one, like ON-MIN's named file), the file is unaudited for that
   batch. That is never silent: the warning `bc-reach-prune-audit-minimum-not-met` names the file and the batch, and
   the report counts them.
 
@@ -318,6 +377,11 @@ audit exists to find, so it is a mismatch, never an exception.
 - **Its cost (MINOR):** with lent evidence, `od` comes from an earlier run. A test that is order-dependent only in
   THIS run's state then shows as a mismatch, stops pruning, and disqualifies its file until the source changes. That
   is the safe direction; it costs time, and the report names the test so the owner can judge it.
+- **No confirmation (r8, orchestrator's ruling on M4):** any `fail` or `timeout` of a dropped test under the mutation is
+  a mismatch, in the walk audit and the batch-end audit alike, with no confirmation call. A mismatch whose failure
+  was NOT a confirmed kill (unconfirmed fail or timeout, `unstable`, `kill-not-reproduced`, `timeout-unconfirmed`)
+  is flagged `unconfirmed` in its audit record, and the audit counts those as their own figure, so a run whose
+  flaky tests disqualify many files is revisited with data.
 
 ## 5. On any disagreement
 
@@ -345,10 +409,12 @@ run, and every sequence replays live. It happens before the batch's first mutant
        batch's teardown and at the run's end, so a row committed after the flag (another lane) is caught too.
      - **The fold** applies the event in a second pass, as it does `batch-invalidated`, to every outcome whose
        `mutant-scored` carried a pruned-survivor marker. A report rebuilt from events gives the same rows.
-     - **Store and fold agree on the CAUSE too** (review r5): in the store the first UPDATE wins, and the prune
-       UPDATE, `invalidateBatch` and `markDegradedWindow` each skip a row that is already `error`. The fold applies the
-       prune pass, the window pass and the invalidation pass in the order of their events' `seq`, and each skips an
-       outcome that is already `error`.
+     - **Store and fold agree on the CAUSE too, by a fixed precedence (r8, replacing r5's "first update wins"):** a
+       degraded window or a batch invalidation beats `prune-unchecked`, whatever the order. The prune UPDATE turns only
+       `survived` rows; `invalidateBatch` and `markDegradedWindow` skip a row already `error` EXCEPT one whose note
+       begins `[prune-unchecked]`. The fold runs the prune pass first; the window and invalidation passes skip a
+       caused error except `prune-unchecked`. Either label is a caused `error` outside the score; the stronger claim
+       is kept.
      - **The cause in the store** is the `failure_note` prefix `[prune-unchecked]` (the store has no cause column). The
        report's cause is `prune-unchecked`, with an entry in `ERROR_CAUSE_INTERPRETATIONS`, a bump of the explain
        contract version (explain.ts requires one for every new cause value), and the caveat's entry in
@@ -384,45 +450,61 @@ the next teardown or run-end UPDATE, and the fold's second pass catches it in an
 
 ## 6. The fixture gate (`itest:bcdev-prune`)
 
-On `bc1`–`bc3`, one gate per server under a lease, with a scratch evidence store per gate run.
+**On a leased BC server like every BC gate**, with a scratch evidence store per gate run. A new gate is proven nowhere
+until its frozen figures are recorded (R332) and reproduced on a named server: **its first proof is on `bc1`** (it
+carries the `itest:bcdev` family this gate extends, and step 0 measured there; bc3 was re-provisioned on 2026-12-05
+and needs its gates re-proved first). The landing adds `itest:bcdev-prune` to bc1's row of docs/gates/servers.md's
+proof table, with its log; any other server needs its own proof before it runs there. Since r7 the fixture writes no company data: it plants no cross-session carry (below), so it needs
+no scratch number sequence and no clean-up app. **The bc3 standing pattern, q-20261205T144403-b09f77b6** (kraken's yes
+for a sequence-writing gate on bc3 only), **is not needed after r7**; the probes' approvals (q-20261205T142158-2f74b23c,
+q-20261205T143902-f8117128) stay on record for step 0's evidence. If a later revision plants a sequence again, it needs
+that pattern's steps (a start check for leftovers, clean-up on every exit path, an Exists proof) and a fresh look at
+its scope.
+
+**Step 0's measurement** (bc1, BC 28.4.53241.56590, 2026-12-05; `/coord/handoff/PR-671/step0/result.md`; RunMany with
+nothing active, each kind alone, uncommitted only):
+
+| state a test left | next method, same session | a new session |
+|---|---|---|
+| GlobalLanguage | carried | gone |
+| SingleInstance codeunit value (target app and a dependency) | carried | gone |
+| WorkDate | reset | gone |
+| NumberSequence, IsolatedStorage (Module) | rolled back | gone |
+| table rows (tests app and target app) | rolled back | gone |
+| (bc3) a row the test COMMITS, with a mutant active | rolled back | gone |
+| (bc3) rows, with and without a commit, under `RequiredTestIsolation = Disabled` | rolled back | gone |
+| (bc3) `NumberSequence.Next` on a sequence that existed before the test | **carried** | **carried** (also into another mutant's run, and with nothing active) |
+
+So SC is real (language, SingleInstance), and the cross-session carrier is a pre-existing number sequence (§1, which
+explains why it cannot cost a kill). **Every NEW test codeunit of the fixture declares `TestPermissions = Disabled`** (as
+`DataTests` does; `sandbox-reach-tests`' existing codeunits stay as they are, so PR-298's figures hold): without it the test permission
+mock refuses every write, so a fixture write measures nothing (step 0's run 2; a `Permissions` property gave only
+`IndirectInsert`).
 
 **The fixture** extends `sandbox-reach` (PR-298: unreached U, reached R and state-reached S sites, a SingleInstance
-flag) with two planted shapes, in a new procedure each:
+flag) with one planted shape, in a new procedure:
 - **SC, the session carry:** a reaching test leaves session state under the mutation, and a NON-reaching test after
   it, IN THE SAME planned call, fails on it. The mutant is killed by the non-reaching test when unpruned.
-- **XC, the cross-session carry:** the same, but the reader is in a LATER planned call, and the state is a kind that
-  survives a session boundary and a test's rollback on BC 28.4.
-  - Which kind does is MEASURED first (build step 0, an `al-probe` on a bc server): number sequences, isolated storage
-    and a server temp file, each written in one session's test and read in a later session.
-  - If only a COMMIT survives, the fixture needs the owner first (data committed in a company on a gate server).
 - The planner's call boundaries are fixed by the tests' budgets. The fixture's tests are sized so that SC's pair lands
-  in one call and XC's in two, and the gate asserts the plan it got.
+  in one call, and the gate asserts the plan it got.
 
-**XC's reference verdict is MEASURED, not assumed (review S4).** The cold confirmation (the reader alone, unmutated)
-and R206's replay of the reader's own call prefix may both read the state the mutated writer left behind, and fail
-too. Then the reference verdict is an `error` (unstable), not `killed`. Step 0's probe runs XC's shape through a `plan`
-walk and the pre-commitment takes its verdict from there. The gate needs only that XC's verdict is NOT `survived` in
-REF: a pruned `survived` is then a difference the audit must find.
+**No cross-session fixture (r7; review r7 B1/B2).** A planted carry would give an `error`-vs-`survived` difference the
+audit could find, but it cannot be planted reliably: LethAL, not the fixture, sets the covering order, so a leftover
+step reaches other mutants' walks and baselines (r7 B2), and a value-dependent planted test would need a company-level
+sequence on the server. So the audit legs pre-commit 0 mismatches, and **live detection of a mismatch is pinned by
+unit tests only** (4 and 5 below); no live gate shows the audit finding one on BC.
 
-**The legs** (each fresh, the same LethAL commit):
+**The legs** (each fresh, the same LethAL commit, ONE lane):
 - **REF:** `plan`, the planned layout with no replay and no drop. The reference (review S4): it has ON's layout, so
   criterion 1 compares the prune alone. Prune-off (today's chunking) is not a reference.
 - **SEED:** `shadow` with the double replay, seeding the scratch store and the qualification.
-- **ON:** `on`, default audit share, scope WITHOUT the XC procedure.
-- **ON-AUDIT:** `on`, scope WITH XC, with an audit share N and site keys chosen so that the hash picks XC's
-  mutant(s) and NONE of the pre-committed pruned survivors before XC in run order (delta S3). At N = 1 every survivor
-  would be audited, nothing would be pruned, and the bucket would always be empty. The picks are computed offline from
-  the site keys before the pre-commitment.
-- **ON-MIN:** `on` with `LETHAL_BC_REACH_PRUNE_AUDIT=100`, scope WITH XC, with site keys chosen so the hash picks none
-  of XC's file's pruned survivors. It reaches §4's batch-end minimum audit (review S2). Also checked offline.
-- **XC sits alone in its own target file** (delta MINOR), so it is that file's first and only pruned survivor
-  (ON-MIN's minimum pick) while coming late in the run's order (so ON-AUDIT's bucket holds the survivors before it).
-- **XC's file must QUALIFY in each leg** (review r3): its net uses (1 − 1/N), and ON-AUDIT's small N cuts it. The
-  pre-commitment states XC's file's expected net under each leg's N, and a leg in which it does not qualify fails by
-  name (criterion 4 needs XC pruned).
-- **Every leg runs with ONE lane** (review r3): "before XC in run order" is fixed only with one lane. §5's bucket
-  covers every batch by one UPDATE, so the legs need no particular batching; a unit test pins two batches with the
-  same mutant code (unit test 5).
+- **ON:** `on`, default audit share.
+- **ON-AUDIT:** `on`, with an audit share N and site keys chosen offline so that the hash picks at least the
+  pre-committed number of pruned survivors (not all of them: at N = 1 nothing would be pruned). The fixture's files
+  must still QUALIFY under that N (review r3): the pre-commitment states each file's expected net under each leg's N,
+  and a leg in which a file does not qualify fails by name.
+- **ON-MIN:** `on` with `LETHAL_BC_REACH_PRUNE_AUDIT=100`, with site keys chosen offline so the hash picks none of one
+  named file's pruned survivors. It reaches §4's batch-end minimum audit for that file (review S2).
 - **`od` in every leg** (delta MINOR): the fixture is built so that no test is order-dependent; each leg prints its
   batch `od`, and the pre-commitment requires it empty in every leg. Otherwise REF (no replay, so no `od`) and ON
   (which isolates `od` tests) would run different layouts.
@@ -436,23 +518,11 @@ check** (mantra 9; an empty-vs-empty match fails):
      SUFFIX-C with a non-empty dropped tail, and SC's mutant among them, KILLED in ON by its same-call reader.
 3. **ON pruned what was predicted:** its E0 and SUFFIX-C counts and its pruned survivors equal the pre-committed
    figures, and each is above 0.
-4. **ON-AUDIT finds XC:** exactly XC's mutant(s) mismatch, by name.
-   - At least the pre-committed number of pruned survivors come BEFORE XC in run order (the fixture places XC late),
-     so the bucket cannot be empty.
-   - Then: pruning stops; the `prune-audit-mismatch` event exists; exactly those earlier pruned survivors are `error`
-     with cause `prune-unchecked`, both in the store and in a report folded from the events, and none is counted as
-     survived or in the score's denominator; XC's own verdict (from its full walk) and every non-pruned mutant's equal
-     REF's; XC's file AND every file with a bucket row are disqualified (§5 step 4); the warning is named; the run
-     exits with the mismatch code.
-   - **The store-side check reads the `failure_note` prefix `[prune-unchecked]`,** and its count must equal the fold's
-     count of cause `prune-unchecked`, by file (both above 0).
-   - **A fresh REF-equal check of the bucket:** a follow-up `on` run of the same scope prunes NOTHING in any bucket
-     file or in XC's file, and its verdicts for the bucket's mutants equal REF's (review r5).
-   - Any other mismatch is a BLOCK.
-5. **ON-MIN reaches the batch-end audit:** exactly one batch-end audit for XC's file, by name, its result as
-   pre-committed from step 0's measurement, and no `mutants` or `test_results` row and no kill-ledger entry written by
-   it. If that result is a mismatch (XC is built to mismatch): XC itself lands in the bucket, the
-   `prune-audit-mismatch` event exists, and the run exits with the mismatch code (review r5).
+4. **ON-AUDIT audits and matches:** at least the pre-committed number of pruned survivors are audited, by name, and
+   0 mismatch: no `prune-audit-mismatch` event, no cause `prune-unchecked`, no disqualified file; every verdict equals
+   REF's. Any mismatch is a BLOCK.
+5. **ON-MIN reaches the batch-end audit:** exactly one batch-end audit for the named file, by name, matching, and no
+   `mutants` or `test_results` row and no kill-ledger entry written by it.
 6. **SEED's qualification:** the fixture's files qualify as pre-committed, including one file with 0 skippable rows,
    which must be reported as never acted on.
 
@@ -481,11 +551,12 @@ advisory" is about gates that judge a user's project. This gate judges LethAL's 
    unanswered reach is a mismatch.
 5. The mismatch path: the shared stop flag across lanes; the `prune-audit-mismatch` event; the UPDATE turns exactly
    the run's pruned-survivor rows into `error` / `prune-unchecked`, in every batch, **including two batches with the
-   same mutant code** (keyed on batch, mutant and site key, never on the code alone), and leaves non-pruned rows, a
+   same mutant code** (keyed on batch and mutant code, never on the code alone; r8: a `mutants` row has no site key, and the batch and
+   the code identify one row of a run), and leaves non-pruned rows, a
    re-walked row and a lost or invalidated batch's rows unchanged; a pruned survivor committed after the flag by
    another lane is caught by the teardown or run-end UPDATE and by the fold's second pass; the fold of the events and
-   the store give the same counts AND the same cause, with the prune, window and invalidation passes in either order
-   (each skips a row already `error`); the score and its denominator exclude the bucket; the only rewrite of a
+   the store give the same counts AND the same cause, with the prune, window and invalidation updates in either order
+   (r8: a window or invalidation wins over `prune-unchecked`); the score and its denominator exclude the bucket; the only rewrite of a
    `mutants` row the prune makes is that UPDATE to `error`, and it never writes `test_results`; an inconclusive audit
    is neither a mismatch nor counted, and a missing minimum warns by name; the batch-end audit writes only its audit
    record (no `mutants`, `test_results`, kill-ledger, `testCosts` or timing write) and is skipped on an unsafe or
@@ -494,7 +565,8 @@ advisory" is about gates that judge a user's project. This gate judges LethAL's 
    quarantine > mismatch > all-errors > time budget, including a mismatch with an empty bucket, after a signal, and a
    run the bucket turns all-errors.
 6. R1174: a pruned first walk followed by a re-walk kill carries the qualified note; the re-walk is never pruned.
-7. The refusals of §3.
+7. The refusals of §3, and `bc-reach-prune-kills-must-reproduce` (§1) for `shadow` (built) and `on` (with step 3),
+   checked again where the batch's prune is built (`pruneBatchOf`), beside its control-version check.
 8. A source scan: no verdict path reads `bc_prune_qualification`.
 
 ## 7. Carried over unchanged
@@ -510,7 +582,7 @@ advisory" is about gates that judge a user's project. This gate judges LethAL's 
 
 ## 8. Acceptance after the build (pre-committed separately)
 
-- The fixture gate of §6 on `bc1`–`bc3`.
+- The fixture gate of §6, on a leased server proven for it.
 - **A live A/B on DO** per PR-577 r2 §8 (B = `on`, A = `shadow` on the same commit and baseline), on a DO server whose
   tier does not age within a run (R1346 checks bc4 first). Every key's verdict and `killingTest` equal; 0 audit
   mismatches; the pruned counts within the pre-committed band; B's wall time reported per area.
@@ -521,15 +593,17 @@ advisory" is about gates that judge a user's project. This gate judges LethAL's 
 - Per mutant: `prunedTests`, the decision (E0 or SUFFIX-C), audited or not, and the audit's result.
 - Per run: the qualification table (file, rule, expected net, acted on or why not); rule counts; skipped seconds;
   audits; any mismatch.
-- A caveat that the cross-session part of residual risk A is SAMPLED at 1 in N.
+- A caveat that the cross-session remainder of residual risk A is SAMPLED at 1 in N: a test whose outcome or path
+  depends on the value of cross-session state, and an `error` read as `survived` (§1).
 - After a mismatch: the `prune-unchecked` rows of §5 step 3 (caused `error`, outside `survived` and the score's
   denominator), counted by file in the summary, with each file's scope for the fresh run.
 - This is the full SessionReport ripple of CLAUDE.md (events, fold, report, schemas, snapshot, sample reports).
 
 ## 10. Build order (each step with red tests, review, then gates)
 
-0. Measure the cross-session state kinds on BC 28.4 (`al-probe`, a leased bc server). Write the fixture (§6), compile
-   it, and record its OFF figures.
+0. DONE 2026-12-05: the state kinds on bc1, and on bc3 the commit, opt-out and sequence probes (§6's table); r7's
+   premise (§1) replaces a cross-session fixture, and the prune's refusal without `killsMustReproduce` is built
+   (branch lethal/pr-671).
 1. SUFFIX-C and `decisionC` on shadow rows (shadow only; no verdict changes). Re-score the stores of §1 with the
    built code and compare with `callrule.out`.
 2. The qualification table, written by seeding shadow runs.
