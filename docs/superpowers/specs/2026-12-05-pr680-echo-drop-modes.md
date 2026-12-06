@@ -132,8 +132,12 @@ resource `MUT-A`, e2 cut through `A_Reader1` with `MUT-B`, in the three modes T-
   - **Time** (measured 2026-12-05 on `current`, edge-2dc353892): about 31 min (warm step 12 s, three pool rounds of
     9-11 min). `ECHO_MODE_TIMEOUT_S` = 5700 s, 3x, a safety bound (ruling 2026-12-05: the pool stays 4, heat is the
     binding limit).
-  - **Fail fast** (ruling 2026-12-05, after a 24-min run whose every request held the same refused reader): the first
-    measured request to complete (or the first daemon's warm-up) is judged at once; a refused or misshapen reader row
+  - **The echo codeunit lives in the probe's TARGET app**, next to its selector, as production's `emitSelectorEcho` is
+    written into the instrumented target (ruling 2026-12-06: the 31-min smoke of 2026-12-05 found that a tests-app copy
+    cannot read `active-mutant.txt`, so every echoed request's echo row failed).
+  - **Fail fast** (ruling 2026-12-05, after a 24-min run whose every request held the same refused reader; widened
+    2026-12-06): the first measured request to complete (or the first daemon's warm-up), and the first ECHOED request
+    to complete, are judged at once; a refused or misshapen reader row, or an echo row that is not `MEASURED echo=`,
     stops the whole run, closes every live daemon and reads both keys `unmeasurable` ("dead probe (fail fast)"), with
     that request's raw rows as evidence. Before each of the 12 daemons starts, that build
     (`dotnet-sidecar/<key>/`) is copied into the daemon's own folder at the same path, and the copied dll's sha256 must
@@ -215,8 +219,16 @@ In `sendInFlight`, after PR-679's condition 1 (the record) holds:
   other than `matches` stops at the orchestrator. **What the smoke run may set** (orchestrator, 2026-12-05): the
   timeout and the row SHAPE only (names, counts, which rows exist); never what counts as `matches`. Rows that disagree
   with this design are a finding for the orchestrator, never a table to update.
+- **The smoke reading** (2026-12-06, `current` = edge-2dc353892, PR-680 at b426d06e7, pool 4;
+  `/coord/handoff/PR-680/smoke-r5b9/`): `echo-drop:sidecar` **matches** and `echo-drop:sidecar+stop` **matches**,
+  3600 requests judged each. Every `es` read its own nonce with `base` = the passed `<bin>/dotnet-sidecar/`; the warm
+  step's embedded `base` was its own cache folder (`warm/dotnet-sidecar/a8916e04c73e268a/`); `A_Reader1` read its own
+  mutant (`dn`) and loaded the probe type from the configured folder; every daemon's cache passed its after-check.
+  29:09 wall, no fail fast, peak 0.95 GiB, acpitz >= 100 C in 15% of readings (max 101). The run before it (r5b8, 31:02)
+  read both keys `unmeasurable` from the echo-codeunit placement above.
 - **`itest:alrunner-v3`:** no figure moves.
-- **Red checks, each direction:** a carry (the probe's selector made to cache across entries) reads `diverged` per key;
+- **Red checks, each direction:** an echo codeunit outside the target app, and a broken echo row in the first echoed
+  request that does not stop the run, each go red; a carry (the probe's selector made to cache across entries) reads `diverged` per key;
   a carry only in a P daemon's last request reads `diverged` for `sidecar+stop` only; a carry only across the reader
   that called .NET (e2 after `A_Reader1`'s round trip) reads `diverged`; a carry only after the echoed request reads
   `diverged`; an `es` row missing, an `es` value that is another `es`'s nonce, or an `es` whose `base` is not the passed
