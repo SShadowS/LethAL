@@ -139,33 +139,59 @@ import {
 import type { BaselineObservation, BaselineSnapshot, TestAppRead } from "./baseline-snapshot";
 import { assertUnderBcOperationLimit, bcBudgetCapMs } from "./bc-operation-limit";
 import {
+  type QualificationDecision,
+  type SeedingRun,
+  decideQualification,
+  qualificationsOf,
+  seedBatch,
+  sourceSha256Of,
+} from "./bc-prune-qualification";
+import {
   BcReachPruneRefusedError,
   type BcReachPruneSettings,
+  PRUNE_AUDIT_DEFAULT_N,
   PRUNE_AUDIT_MARKER,
   PRUNE_AUDIT_MODE,
   PRUNE_PLAN,
   PRUNE_RUN_MARKER,
+  type PruneAuditResult,
   type PruneReplay,
   type ShadowMutant,
   type WalkStep,
+  assertBcReachPruneConfig,
+  assertBcReachPruneOn,
+  attemptedSetGap,
+  batchEndAuditCandidates,
   capEdge,
+  classifyBatchEndAudit,
+  classifyPruneAudit,
   decideShadow,
   ineligibleBecause,
   layoutDeviation,
+  pruneAuditPicked,
+  pruneAuditReport,
   pruneRowOf,
+  pruneStopFailure,
   pruneTestKey,
+  pruneUncheckedNote,
   replaysDisagree,
+  suffixByCall,
+  warmEvidence,
 } from "./bc-reach-prune";
 import {
   type BatchKeyParts,
+  QualificationStore,
+  REUSE_MAX_AGE_MS,
   ReplayEvidenceStore,
   type ReuseBatch,
   type ReuseLend,
   type ReuseSequence,
+  planRunLend,
   reuseBatchParts,
   reuseBatchStart,
   reuseFlush,
   reuseKeyOf,
+  reuseKeyState,
   reuseLend,
   reuseNote,
   reuseRowOf,
@@ -275,6 +301,9 @@ import {
   type BaselineClassification,
   type EventSubscriber,
   type MutantCostMs,
+  type MutantPrune,
+  type PruneAuditReport,
+  type PruneMarker,
   type RunEmitter,
   type RunEvent,
   STREAM_SCHEMA_VERSION,
@@ -496,6 +525,7 @@ import {
 import type { ResultsStore } from "./store";
 import type {
   CarryHidden,
+  MutantRow,
   MutantVerdict,
   ResumeInputs,
   RunRow,
@@ -3890,6 +3920,11 @@ async function* coveringRuns(args: {
   readonly beforeRun?: () => Promise<void>;
   /** PR-606: the prune's planned calls; followed until the first departure, then today's chunking. */
   readonly plan?: PlanState;
+  /**
+   * PR-671 §3 step 4 (`on`): asked at the top of each round, AFTER the plan cursor check. True drops every call not yet
+   * sent. The consumer sets each part of its answer while it handles a step, before the next pull.
+   */
+  readonly stopWhen?: () => boolean;
 }): AsyncGenerator<CoveringStep, void, undefined> {
   const single = async (ref: TestMethodRef): Promise<CoveringStep> => {
     await args.beforeRun?.();
@@ -3928,6 +3963,7 @@ async function* coveringRuns(args: {
         planned = undefined;
       }
     }
+    if (args.stopWhen?.() === true) return;
     const planCall = plan !== undefined && planned !== undefined ? plan.next : undefined;
     const leave = (why: string) => {
       if (plan !== undefined && plan.offPlan === undefined) plan.offPlan = why;
@@ -4122,6 +4158,11 @@ interface PruneBatch {
    * is `replayIsolating`; no flag, config or file reaches it.
    */
   readonly od: Set<string>;
+  /**
+   * R1289 item 3: the `od` a `plan` run of this batch would have. No replay grows it; every mutant merges the entry a
+   * `plan` run would lend it (`planRunLend`). Under `on`, a file that does not act plans and lends with it.
+   */
+  readonly planOd: Set<string>;
   /** PR-646 (spec §5, review r2 finding 2): each test in `od` -> the mutant whose replay added it (a re-walk keeps it). */
   readonly odFoundBy: Map<string, string>;
   /** PR-653: with the reuse knob and every key part known: the store and the batch-level key parts. Absent: no reuse. */
@@ -4129,10 +4170,26 @@ interface PruneBatch {
     readonly store: ReplayEvidenceStore;
     readonly parts: BatchKeyParts;
     /** The run-level flag (`BatchScope.reuseRun`), shared by every batch. */
-    readonly run: { off: boolean };
+    /** `pruneMismatch`: PR-671 §5's run-wide stop flag, holding the FIRST mismatch's bucket note. */
+    readonly run: { off: boolean; pruneMismatch?: string };
   };
   /** PR-653: the audited, lendable entries; set once by `runMutantsOnBackend` before its first mutant. */
   reuse?: ReuseBatch;
+  /** PR-671 (`on`): the target files' source text (keys with `/`), for the qualification's sha256. */
+  readonly sources?: ReadonlyMap<string, Uint8Array>;
+  /** PR-671 (`on`): each file's qualification decision, filled once before the batch's first mutant. */
+  readonly qualification: Map<string, QualificationDecision>;
+}
+
+/** The site key's file spelling (`/` separators), as the qualification record and the source map use it. */
+const fileKeyOf = (m: MutantManifestEntry): string => m.file.replaceAll("\\", "/");
+
+/**
+ * PR-671 §2 rule 3: what one record key costs this run. A hit this run does not audit is free; a miss, or a hit it
+ * audits (state "audit-ok"), costs one live replay, half the key's double-replay time.
+ */
+export function prunePlanKeyCost(state: string, doubleReplayMs: number): number {
+  return state === "hit" ? 0 : doubleReplayMs / 2;
 }
 
 function shadowMutantOf(m: MutantManifestEntry, attribution: string | undefined): ShadowMutant {
@@ -4162,6 +4219,7 @@ async function pruneBatchOf(a: {
   readonly server: string;
   readonly batchIndex: number;
   readonly reuseSetup?: PruneBatch["reuseSetup"];
+  readonly sources?: ReadonlyMap<string, Uint8Array>;
 }): Promise<PruneBatch> {
   if (a.backend.controlVersion === undefined)
     throw new BcReachPruneRefusedError(
@@ -4189,9 +4247,13 @@ async function pruneBatchOf(a: {
   }
   const s = a.settings;
   console.warn(
-    `[lethal] bc-reach-prune ${s.mode}${s.doubleReplay ? " (double replay)" : ""}: batch ${a.batchIndex + 1} runs every mutant in planned calls (ceiling ${PRUNE_PLAN.requestCeilingMs} ms, grace ${PRUNE_PLAN.stopGraceMs} ms, P ${PRUNE_PLAN.plannedCapMs} ms)${s.mode === "shadow" ? "; each eligible mutant's sequence is replayed unmutated first and its E0/SUFFIX decision recorded; NOTHING is dropped" : "; no replay, no decision"} (PR-606, control ${controlVersion})`,
+    `[lethal] bc-reach-prune ${s.mode}${s.doubleReplay ? " (double replay)" : ""}: batch ${a.batchIndex + 1} runs every mutant in planned calls (ceiling ${PRUNE_PLAN.requestCeilingMs} ms, grace ${PRUNE_PLAN.stopGraceMs} ms, P ${PRUNE_PLAN.plannedCapMs} ms)${s.mode === "shadow" ? "; each eligible mutant's sequence is replayed unmutated first and its E0/SUFFIX decision recorded; NOTHING is dropped" : s.mode === "on" ? "; a qualified file's mutants stop after the last test that reaches them (the rest of their planned calls are NOT run); every other file runs as plan" : "; no replay, no decision"} (PR-606, control ${controlVersion})`,
   );
   return {
+    qualification: new Map(),
+    ...(a.sources !== undefined
+      ? { sources: new Map([...a.sources].map(([k, v]) => [k.replaceAll("\\", "/"), v])) }
+      : {}),
     settings: s,
     cold,
     buildHash: a.artifactId,
@@ -4201,6 +4263,7 @@ async function pruneBatchOf(a: {
     first: new Map(),
     second: new Map(),
     od: new Set(),
+    planOd: new Set(),
     odFoundBy: new Map(),
     ...(a.reuseSetup !== undefined ? { reuseSetup: a.reuseSetup } : {}),
   };
@@ -6413,10 +6476,12 @@ interface BatchScope {
   readonly killLedgerOff?: boolean;
   /** PR-606: see `SessionConfig.bcReachPrune`. */
   readonly bcReachPrune?: BcReachPruneSettings;
+  /** PR-671: with `on`, the run's target source (the qualification compares each file's sha256). */
+  readonly sourceFiles?: ReadonlyMap<string, Uint8Array>;
   /** PR-653: with the reuse knob, the run's installed-app fingerprints by closure ids (read once per run, by id). */
   readonly reuseMemo?: Map<string, Promise<string>>;
   /** PR-653 (M1): set by an audit mismatch; every later batch of the run lends and audits nothing (it may still seed). */
-  readonly reuseRun?: { off: boolean };
+  readonly reuseRun?: { off: boolean; pruneMismatch?: string; readonly seeding?: SeedingRun };
   readonly sessionReuse: { warned: boolean; stopWarned?: boolean; wordingWarned?: boolean };
   readonly groupRuns: GroupRunSettings | undefined;
   readonly minMutantBudgetMs: number;
@@ -8378,6 +8443,7 @@ async function scoreBatch(scope: BatchScope, input: ScoreBatchInput): Promise<Sc
       ? undefined
       : await pruneBatchOf({
           ...(reuseSetup !== undefined ? { reuseSetup } : {}),
+          ...(scope.sourceFiles !== undefined ? { sources: scope.sourceFiles } : {}),
           settings: scope.bcReachPrune,
           backend,
           baseline,
@@ -8431,16 +8497,20 @@ async function scoreBatch(scope: BatchScope, input: ScoreBatchInput): Promise<Sc
   }
   warmReplayCache.finish();
   // PR-653 (spec §2.3): the queued double-replay entries are written only when this batch ended clean.
-  if (prune?.reuse !== undefined)
-    reuseFlush(
-      prune.reuse,
-      !safety.isUnsafe &&
-        attestation.clean &&
-        !attestation.suspect &&
-        store.degradedWindowOf(runId) === null &&
-        scope.slowdown?.triggered === undefined &&
-        scope.timeBudget?.reached === undefined,
-    );
+  const batchClean =
+    !safety.isUnsafe &&
+    attestation.clean &&
+    !attestation.suspect &&
+    store.degradedWindowOf(runId) === null &&
+    scope.slowdown?.triggered === undefined &&
+    scope.timeBudget?.reached === undefined;
+  if (prune?.reuse !== undefined) reuseFlush(prune.reuse, batchClean);
+  // PR-671 §2: a seeding run qualifies files only if every batch had its lineage, reuse stayed on and the batch was clean.
+  const seeding = scope.reuseRun?.seeding;
+  if (seeding !== undefined && prune !== undefined) {
+    if (prune.reuseSetup === undefined || prune.reuse === undefined) seeding.clean = false;
+    else seedBatch(seeding, prune.reuseSetup.parts, batchClean && scope.reuseRun?.off !== true);
+  }
   emit({ type: "phase-left", phase: "mutants", elapsedMs: monoNow() - mutantsStartedMs });
   // Layer 5C-A Task 8, Task 10 (design §G): per-artifact fail-closed attestation gate. A
   // batch "contributed verdicts" if any mutant it scheduled had >=1 covering test (a batch
@@ -9083,6 +9153,36 @@ async function runSessionBody(
   cfg: SessionConfig,
   cleanups: Array<() => void>,
 ): Promise<SessionReport> {
+  // PR-671 §3: `on`'s own refusals, by name, before any call.
+  if (cfg.bcReachPrune !== undefined) {
+    assertBcReachPruneOn(cfg.bcReachPrune);
+    // R1289 item 4: the CLI's server-free refusals hold for every caller, not only the CLI (the same function).
+    const caps0 = cfg.backend.capabilities();
+    const g = cfg.groupRuns;
+    assertBcReachPruneConfig({
+      backendKind: caps0.kind,
+      // shortcut: the session has no hosted marker (the CLI refuses an envTool section); add one if a hosted caller appears.
+      hosted: false,
+      coverageMode: caps0.coverage,
+      group:
+        g?.enabled === false
+          ? undefined
+          : {
+              maxMethodsPerCall: g?.maxMethodsPerCall ?? Number.POSITIVE_INFINITY,
+              requestCeilingMs: g?.requestCeilingMs ?? REQUEST_CEILING_MS,
+              stopGraceMs: STOP_GRACE_MS,
+            },
+      resume: cfg.resume !== undefined,
+      hybrid: cfg.hybrid !== undefined,
+      lend: cfg.skipKnownSurvivors === true,
+    });
+  }
+  // PR-671 §4: the minimum audit and the shared stop flag are per batch; lanes run `runMutantsOnBackend` per unit.
+  if (cfg.bcReachPrune?.mode === "on" && (cfg.workers ?? 1) > 1)
+    throw new BcReachPruneRefusedError(
+      "bc-reach-prune-on-lanes",
+      "`on` runs one lane: its batch-end audit and its stop flag are per batch, not per lane unit",
+    );
   // Constructed once for the whole session and threaded to every activateOnce call site
   // (baseline activation below, and the per-mutant loop in runMutantsOnBackend) — the latch is
   // per-SESSION (spec §8), not per-call, so every activation attempt must consult and be able
@@ -9814,6 +9914,12 @@ async function runSessionBody(
   const sessionBuild = isBcServer(caps.kind) ? await readSessionBuild(cfg.backend) : {};
   // PR-606 (review M3): the prune's control check before the baseline, not after it (pruneBatchOf checks again).
   if (cfg.bcReachPrune !== undefined) {
+    // PR-671 §1: the prune's safety premise is R577 (a kill must reproduce in its own call); without it, refuse.
+    if (cfg.backend.killsMustReproduce !== true)
+      throw new BcReachPruneRefusedError(
+        "bc-reach-prune-kills-must-reproduce",
+        "the backend does not require a kill to reproduce (R577); SUFFIX-C's safety rests on it",
+      );
     if (sessionBuild.controlVersion === undefined)
       throw new BcReachPruneRefusedError(
         "bc-reach-prune-control-too-old",
@@ -10243,6 +10349,18 @@ async function runSessionBody(
       mode: "run",
       payload: { mode: cfg.bcReachPrune.mode, doubleReplay: cfg.bcReachPrune.doubleReplay },
     });
+  // PR-653's run-level reuse flag; PR-671 §2: a shadow run with the double replay also SEEDS the qualification.
+  const reuseRun:
+    | { off: boolean; pruneMismatch?: string; readonly seeding?: SeedingRun }
+    | undefined =
+    cfg.bcReachPrune?.reuse === undefined
+      ? undefined
+      : {
+          off: false,
+          ...(cfg.bcReachPrune.mode === "shadow" && cfg.bcReachPrune.doubleReplay
+            ? { seeding: { lineage: undefined, clean: true } }
+            : {}),
+        };
   // stream-started: the header event, carrying the run's own id. Emitted HERE, immediately after
   // `createRun()`, because this is the only point in the function with both `runId` and
   // `STREAM_SCHEMA_VERSION` in scope — `runId` does not exist before this line.
@@ -11109,9 +11227,8 @@ async function runSessionBody(
       // PR-479: the ledger (R197) and R1174's re-walk are off on bcdev-client: every mutant runs every codeunit.
       killLedgerOff: cfg.killLedger === false || isBcdevClient(caps.kind),
       ...(cfg.bcReachPrune !== undefined ? { bcReachPrune: cfg.bcReachPrune } : {}),
-      ...(cfg.bcReachPrune?.reuse !== undefined
-        ? { reuseMemo: new Map(), reuseRun: { off: false } }
-        : {}), // PR-653 (M1: `off` is the run-level flag a mismatch sets)
+      ...(cfg.bcReachPrune?.mode === "on" ? { sourceFiles: sourceSnapshot } : {}),
+      ...(reuseRun !== undefined ? { reuseMemo: new Map(), reuseRun } : {}), // PR-653 (M1: `off` is the run-level flag a mismatch sets)
       // R766 (b): under lanes the baseline runs on lane 0 (its N = 1 baseline), the rest on the owner.
       backend: lane0 !== undefined ? splitBackend(cfg.backend, lane0) : cfg.backend,
       ...(v3Lanes !== undefined
@@ -13115,6 +13232,32 @@ async function runSessionBody(
     for (const w of freezeWarnings(freezeReading, clockSuspends))
       emit({ type: "warning", code: w.code, message: w.message });
   emitSuspendLog(emit, runStartWallMs, clockSuspends, freezeReading);
+  // PR-671 §2: a seeding shadow run that ended clean (every batch clean, not stopped, not quarantined) writes one
+  // qualification row per file of its shadow rows, keyed by the file's source hash from the run's own snapshot.
+  const seeded = reuseRun?.seeding;
+  const storePath = cfg.bcReachPrune?.reuse?.storePath;
+  if (
+    seeded?.clean === true &&
+    seeded.lineage !== undefined &&
+    storePath !== undefined &&
+    reuseRun?.off === false &&
+    !safety.isUnsafe &&
+    timeBudget.reached === undefined &&
+    !timeBudget.signalled &&
+    timeBudget.slowdown === undefined
+  ) {
+    const bySlash = new Map([...sourceSnapshot].map(([k, v]) => [k.replaceAll("\\", "/"), v]));
+    const rows = cfg.store
+      .listPruneShadow(runId)
+      .filter((r) => r.mode === "shadow" && r.mutantId !== "");
+    const quals = qualificationsOf(rows, (file) => {
+      const b = bySlash.get(file);
+      return b === undefined ? undefined : sourceSha256Of(b);
+    });
+    const q = new QualificationStore(storePath);
+    const at = new Date().toISOString();
+    for (const f of quals) q.record(seeded.lineage, f, runId, at);
+  }
   const totalMs = monoNow() - sessionStartedMs;
   emit({ type: "session-finished", elapsedMs: totalMs });
   // buildReport(statics, events) (spec 2026-08-05 §A): the closed statics set this run was GIVEN —
@@ -16523,6 +16666,166 @@ interface RunMutantsArgs {
 }
 
 /**
+ * PR-671 §4 "at least one per acting file per batch": at the batch's end, a file whose pruned survivors had no conclusive
+ * walk audit re-runs one of them (SUFFIX-C first, then E0) over its FULL S, mutated, kept calls then dropped calls, from
+ * its stored order and plan. Its own consumer: the result is evidence about the rule, never a verdict, so it goes only to
+ * `bc_prune_audit` (never `mutants`, `test_results`, the slowdown monitor, the kill ledger or any timing sink). Never on
+ * an unsafe or degraded tier (`blocked`): that audit is inconclusive. An inconclusive audit moves on to the file's next
+ * pruned survivor; with none left, `bc-reach-prune-audit-minimum-not-met` names the file and the batch.
+ */
+async function pruneBatchEndAudits(a: {
+  readonly backend: ExecutionBackend;
+  readonly safety: SessionSafety;
+  readonly budgetOf: (ref: TestMethodRef) => TestBudget;
+  readonly leaseSession: LeaseSession | undefined;
+  readonly emit: RunEmitter;
+  readonly resyncOpSeq: (() => Promise<void>) | undefined;
+  readonly group: GroupRunSettings | undefined;
+  readonly store: ResultsStore;
+  readonly runId: number;
+  readonly batchIndex: number;
+  readonly survivors: readonly {
+    readonly file: string;
+    readonly label: string;
+    readonly m: MutantManifestEntry;
+    readonly mutantId: string;
+    readonly siteKey: string;
+    readonly ordered: readonly TestMethodRef[];
+    readonly calls: readonly (readonly number[])[];
+    readonly dropped: readonly string[];
+  }[];
+  readonly audited: ReadonlySet<string>;
+  /** Why no audit call may be sent now (an unsafe session, a stop, a degraded tier), checked before every call. */
+  readonly blocked: () => string | undefined;
+  readonly quarantineStore: QuarantineStore | undefined;
+  readonly resourceKey: string | undefined;
+  readonly nowIso: () => string;
+  readonly stopHungSessions?: boolean;
+  /** PR-671 §5: a mismatch, after its record; the audits stop there (every pruned survivor is unchecked now). */
+  readonly onMismatch: (
+    mutantId: string,
+    r: Extract<PruneAuditResult, { result: "mismatch" }>,
+  ) => void;
+}): Promise<void> {
+  let activated = false;
+  let stopAudits = false; // a transport error: no further audit in this batch
+  files: for (const [file, candidates] of batchEndAuditCandidates(a.survivors, a.audited)) {
+    let conclusive = false;
+    const causes: string[] = [];
+    for (const c of candidates) {
+      const tests: { test: string; outcome: string; reachedActive: boolean | undefined }[] = [];
+      const blocked = stopAudits ? "a transport error ended this batch's audits" : a.blocked();
+      let result: PruneAuditResult;
+      let abortSession: string | undefined;
+      if (blocked !== undefined) result = { result: "inconclusive", cause: blocked };
+      else {
+        try {
+          activated = true;
+          await activateOnce(a.backend, a.safety, c.mutantId);
+          let noAnswer: string | undefined;
+          let stoppedBy: string | undefined;
+          for await (const step of coveringRuns({
+            backend: a.backend,
+            safety: a.safety,
+            ordered: c.ordered,
+            budgetOf: a.budgetOf,
+            leaseSession: a.leaseSession,
+            emit: a.emit,
+            resyncOpSeq: a.resyncOpSeq,
+            group: a.group,
+            mutantId: c.mutantId,
+            skip: new Set(),
+            plan: { calls: c.calls, next: 0, offPlan: undefined },
+            stopWhen: () => {
+              stoppedBy = a.blocked();
+              return stoppedBy !== undefined;
+            },
+          })) {
+            // Review B1: every non-verdict ending goes through the main loop's own branches, side effects included: an
+            // in-flight-unknown, a lease loss or an unconfirmed stop latches the session and quarantines the tier.
+            const nv = await classifyNonVerdictStep(step, {
+              m: c.m,
+              leaseSession: a.leaseSession,
+              safety: a.safety,
+              quarantineStore: a.quarantineStore,
+              resourceKey: a.resourceKey,
+              nowIso: a.nowIso,
+              what: `auditing ${step.ref.method}`,
+              ...(a.stopHungSessions !== undefined ? { stopHungSessions: a.stopHungSessions } : {}),
+            });
+            tests.push({
+              test: pruneTestKey(step.ref),
+              outcome: nv === null ? step.verdict.outcome : "error",
+              reachedActive: step.verdict.reachedActive,
+            });
+            if (step.abortSession !== undefined) {
+              abortSession = step.abortSession;
+              noAnswer = `the session stopped: ${step.abortSession}`;
+              break;
+            }
+            if (nv !== null) {
+              noAnswer = nv.failureNote ?? nv.cause ?? `${step.ref.method} gave no verdict`;
+              if (nv.transportError) stopAudits = true;
+              break;
+            }
+            if (step.verdict.outcome !== "pass") break;
+          }
+          result =
+            noAnswer !== undefined
+              ? { result: "inconclusive", cause: noAnswer }
+              : stoppedBy !== undefined
+                ? { result: "inconclusive", cause: stoppedBy }
+                : classifyBatchEndAudit(c.dropped, tests);
+        } catch (err) {
+          // Review m1: only an activation that failed without latching is "no answer"; anything else stops the run,
+          // as it does in the walk.
+          if (a.safety.isUnsafe || !(err instanceof ActivationFailure)) throw err;
+          result = { result: "inconclusive", cause: `the audit call failed: ${messageOf(err)}` };
+        }
+      }
+      a.store.recordPruneAudit({
+        runId: a.runId,
+        batchIndex: a.batchIndex,
+        mutantId: c.mutantId,
+        siteKey: c.siteKey,
+        kind: "batch-end",
+        result: { ...result, dropped: c.dropped },
+        tests: tests.map((t) => ({ ...t, reachedActive: t.reachedActive ?? null })),
+      });
+      a.emit({
+        type: "prune-audit",
+        mutantId: c.mutantId,
+        batchIndex: a.batchIndex,
+        audit: pruneAuditReport("batch-end", result),
+      });
+      // Latched (B1): no further call of any kind, not even the deactivation; the session's report quarantines.
+      if (a.safety.isUnsafe) return;
+      // Review S1: R198's abortSession stops the session, as it does in the walk, after the audit's record.
+      if (abortSession !== undefined)
+        throw new Error(
+          `the prune audit of ${c.mutantId} ended the session: ${abortSession} (R198, PR-671 §4)`,
+        );
+      if (result.result === "mismatch") {
+        a.onMismatch(c.mutantId, result);
+        break files;
+      }
+      if (result.result !== "inconclusive") {
+        conclusive = true;
+        break;
+      }
+      causes.push(`${c.mutantId}: ${result.cause}`);
+    }
+    if (!conclusive)
+      a.emit({
+        type: "warning",
+        code: "bc-reach-prune-audit-minimum-not-met",
+        message: `[lethal] bc-reach-prune-audit-minimum-not-met: ${file} in batch ${a.batchIndex} has pruned survivors but no conclusive audit (${causes.join("; ")}) (PR-671 §4)`,
+      });
+  }
+  if (activated && !a.safety.isUnsafe) await activateOnce(a.backend, a.safety, null);
+}
+
+/**
  * The per-mutant kill-detection loop, run on `cfg.backend` over every mutant of the batch.
  */
 async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
@@ -16646,14 +16949,22 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
   // PR-599 (review 3): `prior` carries the first walk's call costs into the re-walk's `costMs` (its `durationMs` stays
   // the re-walk's only, as before).
   type RewalkPrior = { covering: number; warmReplay: number; reproduce: number; confirm: number };
-  const rw: {
-    ask?:
-      | { readonly id: string; readonly order: TestMethodRef[]; readonly prior?: RewalkPrior }
-      | undefined;
-    cur?:
-      | { readonly id: string; readonly order: TestMethodRef[]; readonly prior?: RewalkPrior }
-      | undefined;
-  } = {};
+  type RewalkAsk = {
+    readonly id: string;
+    readonly order: TestMethodRef[];
+    readonly prior?: RewalkPrior;
+    /** PR-671: the first walk was pruned (it survived only its kept tests). */
+    readonly firstPruned?: true;
+    /** PR-671 §4 (review M2): the first walk was a picked audit; its result, judged before the re-walk replaced it. */
+    readonly firstAudit?: PruneAuditResult & {
+      readonly kind: "walk";
+      readonly dropped: readonly string[];
+    };
+    /** PR-671 §9 (step 4 review S1): the first walk's decided drop and the check that kept it, for the report. */
+    readonly firstDecision?: "E0" | "SUFFIX-C";
+    readonly firstNotStopped?: string;
+  };
+  const rw: { ask?: RewalkAsk | undefined; cur?: RewalkAsk | undefined } = {};
   const mutantEntries = function* () {
     for (const e of args.mutants.entries()) {
       yield e;
@@ -16672,12 +16983,13 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
       baselineMs: args.baselineDuration.get(testKeyOf(ref)) ?? args.fallbackTimeoutMs,
       budgetMs: budgetOf(ref).ms,
     }));
-  /** PR-653: whether a mutant's sequence may be replayed or lent (shadow: eligible with a reach line; plan: any). */
+  /** PR-653: whether a mutant's sequence may be replayed or lent (shadow: eligible with a reach line; plan and `on`: any). */
+  const shadowEligible = (m: MutantManifestEntry): boolean =>
+    ineligibleBecause(shadowMutantOf(m, args.coverageAttribution.get(m.mutantId))).length === 0 &&
+    m.bcReachLine !== null &&
+    m.bcReachLine !== undefined;
   const reuseEligible = (m: MutantManifestEntry): boolean =>
-    args.prune?.settings.mode === "plan" ||
-    (ineligibleBecause(shadowMutantOf(m, args.coverageAttribution.get(m.mutantId))).length === 0 &&
-      m.bcReachLine !== null &&
-      m.bcReachLine !== undefined);
+    args.prune?.settings.mode === "plan" || args.prune?.settings.mode === "on" || shadowEligible(m);
   // PR-653 (spec §2.4): before the first mutant, list the batch's sequences, drop the age-capped, and audit a quarter of
   // the hits as single live replays in their stored layout. With the knob off `reuseSetup` is absent: nothing runs.
   const prune0 = args.prune;
@@ -16778,6 +17090,156 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
         });
       }
   }
+  // PR-671 §2 "the decision", once per file before the batch's first mutant. A file that does not qualify runs as `plan`.
+  // cost(key) is `prunePlanKeyCost` of the key's reuse state in this batch (a key the batch does not know is a miss).
+  if (prune0?.settings.mode === "on") {
+    const storePath = prune0.settings.reuse?.storePath;
+    if (storePath === undefined) throw new Error("bc-reach-prune on: no evidence store path");
+    const qstore = new QualificationStore(storePath);
+    const parts = prune0.reuseSetup?.parts;
+    const reuse = prune0.reuse;
+    for (const m of args.mutants) {
+      const file = fileKeyOf(m);
+      if (args.perMutantTests.get(m.mutantId) === undefined || prune0.qualification.has(file))
+        continue;
+      const no = (why: string): QualificationDecision => ({ act: false, why });
+      const bytes = prune0.sources?.get(file);
+      let d: QualificationDecision;
+      if (parts === undefined || reuse === undefined) d = no("no reuse lineage for this batch");
+      else if (!reuse.on)
+        d = no("a reuse audit disagreed: the evidence store is not trusted this run");
+      else if (bytes === undefined) d = no("no source text for the file");
+      else {
+        d = decideQualification({
+          record: qstore.find(parts, file),
+          sourceSha256: sourceSha256Of(bytes),
+          nowIso: args.nowIso(),
+          maxAgeMs: REUSE_MAX_AGE_MS,
+          auditShareN: prune0.settings.auditN ?? PRUNE_AUDIT_DEFAULT_N,
+          keyCost: (key, ms) => prunePlanKeyCost(reuseKeyState(reuse, key), ms),
+        });
+      }
+      prune0.qualification.set(file, d);
+    }
+  }
+  // PR-671 §5: the run-wide flag lives on `reuseRun`, the one object every batch shares (`on` runs one lane).
+  const pruneRun = prune0?.reuseSetup?.run;
+  const NO_PRUNE_AFTER_MISMATCH = "a prune audit disagreed this run";
+  if (prune0 !== undefined && pruneRun?.pruneMismatch !== undefined)
+    for (const f of prune0.qualification.keys())
+      prune0.qualification.set(f, { act: false, why: NO_PRUNE_AFTER_MISMATCH });
+  // §9: the batch's decisions as they stand before its first mutant (a mismatch later in the batch is its own event).
+  if (prune0?.settings.mode === "on" && prune0.qualification.size > 0)
+    args.emit({
+      type: "prune-qualification",
+      batchIndex: args.batchIndex,
+      files: [...prune0.qualification].map(([file, d]) =>
+        d.act
+          ? { file, act: true, netMs: d.netMs }
+          : { file, act: false, why: d.why, ...(d.netMs !== undefined ? { netMs: d.netMs } : {}) },
+      ),
+    });
+  // The bucket UPDATE (only after the flag), and every file it touched, plus `alsoFile`, disqualified. Returns the rows.
+  const settlePruneUnchecked = (alsoFile?: string): string[] => {
+    const note = pruneRun?.pruneMismatch;
+    if (note === undefined || prune0 === undefined) return [];
+    const rows = args.store
+      .markPruneUnchecked(args.runId, note)
+      .map((f) => f.replaceAll("\\", "/"));
+    const storePath = prune0.settings.reuse?.storePath;
+    const parts = prune0.reuseSetup?.parts;
+    if (storePath === undefined || parts === undefined)
+      throw new Error(
+        "bc-reach-prune: a prune-audit mismatch with no evidence store — caller-contract violation",
+      );
+    const qstore = new QualificationStore(storePath);
+    // Review 3d S2: one file's failure does not skip the rest; every failure is named, then thrown.
+    const failed: string[] = [];
+    for (const file of new Set([...rows, ...(alsoFile !== undefined ? [alsoFile] : [])])) {
+      const bytes = prune0.sources?.get(file);
+      try {
+        if (bytes === undefined) throw new Error("no source text for the file");
+        qstore.disqualify(parts, file, sourceSha256Of(bytes), note, args.runId, args.nowIso());
+      } catch (err) {
+        failed.push(`${file}: ${messageOf(err)}`);
+      }
+    }
+    if (failed.length > 0)
+      throw new Error(
+        `bc-reach-prune: ${failed.length} file(s) could not be disqualified after a prune-audit mismatch (${failed.join("; ")}); a later run could prune them again (PR-671 §5)`,
+      );
+    return rows;
+  };
+  const onPruneMismatch = (
+    m: MutantManifestEntry,
+    kind: "walk" | "batch-end",
+    r: Extract<PruneAuditResult, { result: "mismatch" }>,
+  ): void => {
+    const setup = prune0?.reuseSetup;
+    if (prune0 === undefined || setup === undefined)
+      throw new Error(
+        "bc-reach-prune: a prune-audit mismatch with no reuse lineage — caller-contract violation",
+      );
+    const ev = { mutantId: m.mutantId, kind, check: r.check, test: r.test };
+    // Review 3d S2: in-memory state first (cannot fail), then the event (a failing write cannot hide it), then the
+    // bucket and the disqualification, and the evidence store's staling last.
+    const first = setup.run.pruneMismatch === undefined;
+    if (first) {
+      setup.run.pruneMismatch = pruneUncheckedNote(ev);
+      setup.run.off = true;
+      // Review 3d S1: reuse off in THIS batch too (`reuseLend` reads only `on`), as PR-653's own mismatch does.
+      if (prune0.reuse !== undefined) prune0.reuse.on = false;
+      for (const f of prune0.qualification.keys())
+        prune0.qualification.set(f, { act: false, why: NO_PRUNE_AFTER_MISMATCH });
+    }
+    args.emit({
+      type: "prune-audit-mismatch",
+      ...ev,
+      batchIndex: args.batchIndex,
+      ...(r.unconfirmed === true ? { unconfirmed: true as const } : {}),
+    });
+    let rows: string[] = [];
+    let settleError: unknown;
+    try {
+      rows = settlePruneUnchecked(fileKeyOf(m));
+    } catch (err) {
+      settleError = err;
+    }
+    if (first)
+      try {
+        setup.store.staleLineage(
+          setup.parts.server,
+          setup.parts.serverGeneration,
+          setup.parts.databaseId,
+        );
+      } catch (err) {
+        args.emit({
+          type: "warning",
+          code: "replay-reuse-stale-failed",
+          message: `[lethal] replay-reuse-stale-failed: the evidence lineage could not be marked stale after a prune-audit mismatch (${messageOf(err)}); this run lends nothing more, but a later run may lend from it (PR-671 §5)`,
+        });
+      }
+    if (settleError !== undefined) throw settleError;
+    const byFile = new Map<string, number>();
+    for (const f of rows) byFile.set(f, (byFile.get(f) ?? 0) + 1);
+    args.emit({
+      type: "warning",
+      code: "bc-reach-prune-audit-mismatch",
+      message: `[lethal] bc-reach-prune-audit-mismatch: the ${kind} audit of ${m.mutantId} found dropped test ${r.test} ${r.check === "dropped-failed" ? "failing" : "reaching the mutated line"}${r.unconfirmed === true ? " (unconfirmed: not a confirmed kill, possibly a flaky test)" : ""}. Pruning stopped for the run, replay reuse is off and its lineage stale; ${rows.length} pruned survivor(s) are now error / prune-unchecked${byFile.size > 0 ? ` (${[...byFile].map(([f, n]) => `${f}: ${n}`).join(", ")})` : ""}, and their files and ${fileKeyOf(m)} are disqualified. Re-run them (PR-671 §5).`,
+    });
+  };
+  // PR-671 §4: this batch's pruned survivors (first walks, committed), and the files with a conclusive walk audit.
+  const prunedSurvivors: {
+    readonly file: string;
+    readonly label: string;
+    readonly m: MutantManifestEntry;
+    readonly mutantId: string;
+    readonly siteKey: string;
+    readonly ordered: readonly TestMethodRef[];
+    readonly calls: readonly (readonly number[])[];
+    readonly dropped: readonly string[];
+  }[] = [];
+  const auditedFiles = new Set<string>();
   mutantLoop: for (const [at, m] of mutantEntries()) {
     if (rw.cur === undefined) flushTiming(); // a re-walk adds to the same unit's timing
     // R766 (b): the queue closed (a latch or a stop elsewhere) or the session latched unsafe: take no more.
@@ -17053,6 +17515,32 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
     // plan comes AFTER the replay, with the `od` its final round was planned with, so walk and evidence share a layout;
     // a mutant with no replay is planned with the batch's `od` as it stands (spec §2).
     let plan: PlanState | undefined;
+    // PR-671 (`on`): this mutant's file qualification; the acting walk runs only for a qualified file's FIRST walk (a
+    // R1174 re-walk is never pruned). Anything else in `on` runs as `plan`.
+    const pruneQual =
+      args.prune?.settings.mode === "on" ? args.prune.qualification.get(fileKeyOf(m)) : undefined;
+    const acting = pruneQual?.act === true && rw.cur === undefined;
+    // Whether this mutant runs the shadow's replay-and-decide path (`shadow`, or an acting mutant in `on`).
+    const decides = args.prune?.settings.mode === "shadow" || acting;
+    // The decided drop, set below for an acting mutant: where the stop sits and what it drops.
+    let actStop:
+      | { readonly stopNext: number; readonly dropped: readonly string[]; readonly label: string }
+      | undefined;
+    // Both are set inside `pruneStop` (a closure), so they are typed by assertion: TS would narrow a bare `let` to undefined.
+    let pruneNotStopped = undefined as string | undefined; // the first check that kept the decided stop from happening
+    let pruneAuditWalk = undefined as { readonly dropped: readonly string[] } | undefined; // §4: a picked audit
+    let pruneDecision: "E0" | "SUFFIX-C" | undefined; // §9: the first walk's decided drop, for the report
+    const pruneSiteKey = [
+      m.file.replaceAll("\\", "/"),
+      m.startLine,
+      m.operatorName,
+      m.startIndex,
+      m.endIndex,
+    ].join("|");
+    let prunedStop = undefined as
+      | { readonly dropped: readonly string[]; readonly label: string }
+      | undefined;
+    let pruneNonPass = false; // some step of this walk was not a `pass`
     let pruneMethods: { key: string; baselineMs: number; budgetMs: number }[] = [];
     let pruneWarm: PruneReplay | undefined;
     let pruneOd: ReadonlySet<string> = new Set();
@@ -17062,6 +17550,13 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
     if (args.prune !== undefined) {
       pruneMethods = pruneMethodsOf(ordered);
       pruneOd = new Set(args.prune.od);
+      // R1289 item 3: every walk that does not decide (a file that does not act, and an R1174 re-walk, review finding
+      // 2) walks as a `plan` run would: planned with, and lent against, the `od` a `plan` run has (`planOd`), never one
+      // an acting file's replay grew. In `plan` mode the two sets are equal. After a §5 mismatch turns reuse off, the
+      // run lends no more while a `plan` run would, so from then on this is no longer exact (review finding 3).
+      const asPlan = !decides;
+      if (asPlan) pruneOd = new Set(args.prune.planOd);
+      const judge = asPlan ? args.prune.planOd : undefined;
       const shadowM = shadowMutantOf(m, args.coverageAttribution.get(m.mutantId));
       const reuse = args.prune.reuse;
       const reuseKey =
@@ -17071,10 +17566,17 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
               pruneMethods.map((x) => x.key),
             )
           : undefined;
+      // Judged before either merge, as a `plan` run judges this mutant's lend.
+      const planLent =
+        reuse !== undefined && reuseKey !== undefined
+          ? planRunLend(reuse, reuseKey, pruneMethods, args.prune.planOd)
+          : undefined;
       const lent: ReuseLend | undefined =
         reuse !== undefined && reuseKey !== undefined
-          ? reuseLend(reuse, reuseKey, pruneMethods, args.prune.od)
+          ? reuseLend(reuse, reuseKey, pruneMethods, args.prune.od, judge)
           : undefined;
+      if (planLent !== undefined)
+        for (const t of planLent.entry.payload.od) args.prune.planOd.add(t);
       if (lent !== undefined && reuse !== undefined && reuseKey !== undefined) {
         lentCalls = lent.entry.payload.calls;
         pruneOd = new Set(lent.entry.payload.od);
@@ -17082,10 +17584,9 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
           if (!args.prune.odFoundBy.has(t))
             args.prune.odFoundBy.set(t, `reuse:run-${lent.entry.recordedRun}`);
         pruneWarm = {
-          warm:
-            args.prune.settings.mode === "plan"
-              ? { kind: "none", why: "plan mode: no replay" }
-              : { kind: "one", verdict: lent.round.verdict },
+          warm: !decides
+            ? { kind: "none", why: "plan mode: no replay" }
+            : { kind: "one", verdict: lent.round.verdict },
           key: reuseKey,
           keys: [],
           replans: 0,
@@ -17095,7 +17596,7 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
           reuse: reuseRowOf(reuse, reuseKey, lent),
         };
       } else if (
-        args.prune.settings.mode === "shadow" &&
+        decides &&
         ineligibleBecause(shadowM).length === 0 &&
         m.bcReachLine !== null &&
         m.bcReachLine !== undefined
@@ -17149,11 +17650,7 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
         }
         // The replay ran with no mutant active: activate this one again before its first covering call.
         await activateOnce(args.backend, args.safety, m.mutantId);
-      } else if (
-        reuse !== undefined &&
-        reuseKey !== undefined &&
-        args.prune.settings.mode === "plan"
-      ) {
+      } else if (reuse !== undefined && reuseKey !== undefined && !decides) {
         pruneWarm = {
           warm: { kind: "none", why: "plan mode: no replay" },
           key: reuseKey,
@@ -17164,11 +17661,56 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
           reuse: reuseRowOf(reuse, reuseKey),
         };
       }
-      plan = {
+      const planned: PlanState = {
         calls: lentCalls ?? planCalls(pruneMethods, PRUNE_PLAN, pruneOd),
         next: 0,
         offPlan: undefined,
       };
+      plan = planned;
+      // PR-671 §3 steps 2-3: decide from the evidence with SUFFIX-C; the walker still gets the FULL S and full plan.
+      if (acting) {
+        const pb = args.prune;
+        const tests = pruneMethods.map((x) => x.key);
+        const dec = decideShadow({
+          mutant: shadowM,
+          tests,
+          warm: warmEvidence(
+            pruneWarm?.warm ?? {
+              kind: "none",
+              why: "no replay (ineligible, or a null bcReachLine)",
+            },
+            pb.reachLines,
+          ),
+          cold: (t) => pb.cold.get(t),
+          deviated: undefined,
+          od: pruneOd,
+          ...(pruneWarm?.checkedLines !== undefined
+            ? { checkedLines: new Set(pruneWarm.checkedLines) }
+            : {}),
+        });
+        const c = suffixByCall(dec, planned.calls);
+        if (c.droppedC.length > 0) {
+          pruneDecision = c.decisionC === "E0" ? "E0" : "SUFFIX-C";
+          // E0 stops before the first call; SUFFIX-C after the call of the last kept test r.
+          const r = dec.pairs.length - dec.dropped.length - 1;
+          const stopNext =
+            c.decisionC === "E0" ? 0 : planned.calls.findIndex((call) => call.includes(r)) + 1;
+          const tail = planned.calls.slice(stopNext).flatMap((call) =>
+            call.flatMap((i) => {
+              const t = tests[i];
+              return t === undefined ? [] : [t];
+            }),
+          );
+          const label = c.decisionC === "E0" ? "e0" : `suffix ${c.droppedC.length}`;
+          if (
+            tail.length === c.droppedC.length &&
+            c.droppedC.every((t) => tail.includes(t)) &&
+            (c.decisionC === "E0" || stopNext > 0)
+          )
+            actStop = { stopNext, dropped: c.droppedC, label };
+          else pruneNotStopped = "the dropped tests are not whole planned calls";
+        }
+      }
     }
     // R198: every method a call REPORTED as run with a mapped pass/fail result. A survivor stands
     // only if this equals the covering set (checked after the loop): a chunking bug that skipped a
@@ -17262,6 +17804,67 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
     // call, a fresh session) before the next batched chunk; `aloneRechecked` names each one queued, for the row's mark.
     const aloneQueue: TestMethodRef[] = [];
     const aloneRechecked: string[] = [];
+    // PR-671 §3 step 4: the walker asks this before each round. It is true (the walk drops every call not yet sent)
+    // only at the stop point, with every check holding; the first failing check is named for the row's note. A walk
+    // that fails one simply goes on, so it IS the unpruned walk.
+    const pruneStop = (): boolean => {
+      const stop = actStop;
+      const p = plan;
+      if (stop === undefined || p === undefined || rw.cur !== undefined) return false;
+      // §4: an audited walk skipped its stop on purpose; a later step must not name a check that "kept" it.
+      if (pruneAuditWalk !== undefined) return false;
+      if (p.offPlan !== undefined) {
+        pruneNotStopped ??= "off-plan";
+        return false;
+      }
+      if (p.next !== stop.stopNext) return false;
+      // PR-671 §3 step 6 (PR-577 r2 S5): an E0 stop sends no covered call, so it stands only once the batch has an
+      // attested covered run (§G). Before that, the E0 mutant runs unpruned and earns it; a SUFFIX-C walk sends its
+      // kept calls, which attest by themselves.
+      if (stop.label === "e0" && !args.attestation.clean) {
+        pruneNotStopped ??= "e0-unattested";
+        return false;
+      }
+      const fail = pruneStopFailure({
+        held: held !== undefined || heldErr !== undefined,
+        notReproduced: notReproduced !== undefined,
+        refusedPending: refusedPending !== undefined,
+        skipped: skip.size > 0,
+        aloneQueued: aloneQueue.length > 0,
+        walkClosed,
+        survived: verdict === "survived",
+        nonPass: pruneNonPass,
+        layout: layoutDeviation(pruneSteps) !== undefined,
+        capEdge: () => {
+          const budget = new Map(pruneMethods.map((x) => [x.key, x.budgetMs]));
+          const edge = capEdge({
+            decision: {
+              eligible: true,
+              ineligible: [],
+              pairs: [],
+              decision: stop.label === "e0" ? "E0" : "SUFFIX",
+              dropped: stop.dropped,
+            },
+            tests: pruneMethods.map((x) => x.key),
+            calls: p.calls,
+            steps: pruneSteps,
+            budgetMs: (t) => budget.get(t) ?? Number.POSITIVE_INFINITY,
+          });
+          return edge === "fires" || edge === "unobservable";
+        },
+      });
+      if (fail !== undefined) {
+        pruneNotStopped ??= fail;
+        return false;
+      }
+      // PR-671 §4: a picked pruned survivor is audited by simply not stopping: the walk IS the unpruned walk.
+      if (pruneAuditPicked(pruneSiteKey, args.prune?.settings.auditN ?? PRUNE_AUDIT_DEFAULT_N)) {
+        pruneAuditWalk ??= { dropped: stop.dropped };
+        return false;
+      }
+      prunedStop = { dropped: stop.dropped, label: stop.label };
+      return true;
+    };
     const walkerArgs = {
       backend: args.backend,
       safety: args.safety,
@@ -17274,6 +17877,7 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
       mutantId: m.mutantId,
       skip,
       ...(plan !== undefined ? { plan } : {}),
+      ...(actStop !== undefined ? { stopWhen: pruneStop } : {}),
       beforeRun: async () => {
         if (!needsReactivate) return;
         needsReactivate = false;
@@ -17350,6 +17954,7 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
             attempted.add(testKeyOf(ref));
             ranRefs.push(ref);
           }
+          if (v.outcome !== "pass") pruneNonPass = true;
           if (plan !== undefined)
             pruneSteps.push({
               test: pruneTestKey(ref),
@@ -18235,24 +18840,44 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
       const skippedKeys = new Set(
         ordered.filter((ref) => skip.has(ref.codeunitId)).map((ref) => testKeyOf(ref)),
       );
-      const wanted = new Set(
-        ordered.map((ref) => testKeyOf(ref)).filter((k) => !skippedKeys.has(k)),
-      );
-      const missing = [...wanted].filter((k) => !attempted.has(k));
-      const counted = [...attempted].filter((k) => !skippedKeys.has(k)).length;
-      if (missing.length > 0 || counted !== wanted.size) {
+      // PR-671 §3: a pruned survivor is wanted against the full S minus exactly the tests its walk dropped.
+      const prunedSet = new Set(prunedStop?.dropped ?? []);
+      const gap = attemptedSetGap({
+        ordered: ordered.map((ref) => testKeyOf(ref)),
+        skipped: skippedKeys,
+        pruned: new Set(
+          ordered.filter((ref) => prunedSet.has(pruneTestKey(ref))).map((ref) => testKeyOf(ref)),
+        ),
+        attempted,
+      });
+      if (gap.incomplete) {
         verdict = "error";
         cause = "group-coverage-incomplete";
-        failureNote = `group-coverage-incomplete: every call answered and every returned method passed, but ${missing.length} of ${wanted.size} covering test(s) were never attempted (${missing.slice(0, 5).join(", ")}${missing.length > 5 ? ", …" : ""}) — not a survivor (R198)`;
+        failureNote = `group-coverage-incomplete: every call answered and every returned method passed, but ${gap.missing.length} of ${gap.wanted} covering test(s) were never attempted (${gap.missing.slice(0, 5).join(", ")}${gap.missing.length > 5 ? ", …" : ""}) — not a survivor (R198)`;
       } else if (blanked !== undefined) {
         verdict = "error";
         cause = "test-discovery-failed";
-        failureNote = `test-discovery-failed: ${blanked}; ${wanted.size > 0 ? `the other ${wanted.size} covering test(s) ran and none killed it` : "no other test covers it"}, so this is not a survivor (R688)`;
+        failureNote = `test-discovery-failed: ${blanked}; ${gap.wanted > 0 ? `the other ${gap.wanted} covering test(s) ran and none killed it` : "no other test covers it"}, so this is not a survivor (R688)`;
       }
     } else if (blanked !== undefined && (verdict === "killed" || verdict === "timeout-killed")) {
       // Q6: a kill elsewhere stands, and says which tests did not run against the mutant.
       failureNote = failureNote !== undefined ? `${failureNote} ${blanked}` : blanked;
     }
+    // PR-671 §4: this walk's own audit, when the hash picked it (a re-walk's is carried in `rw.cur.firstAudit`).
+    const walkAudit = () =>
+      pruneAuditWalk === undefined || rw.cur !== undefined
+        ? undefined
+        : {
+            kind: "walk" as const,
+            dropped: pruneAuditWalk.dropped,
+            ...classifyPruneAudit({
+              verdict,
+              cause,
+              killer: killingTestRef !== undefined ? pruneTestKey(killingTestRef) : undefined,
+              dropped: pruneAuditWalk.dropped,
+              steps: pruneSteps,
+            }),
+          };
     // PR-327 (c), R1174: a survivor in a ledger order that put one test codeunit ahead of another is
     // walked once more in the no-ledger order, bcdev only (a session carries state across codeunits).
     // al-runner-v3 never re-walks: every covering codeunit is a fresh entry there (PR-298 O1), so the
@@ -18273,6 +18898,10 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
         rw.ask = {
           id: m.mutantId,
           order: noLedger,
+          ...(prunedStop !== undefined ? { firstPruned: true as const } : {}),
+          ...((fa) => (fa !== undefined ? { firstAudit: fa } : {}))(walkAudit()),
+          ...(pruneDecision !== undefined ? { firstDecision: pruneDecision } : {}),
+          ...(pruneNotStopped !== undefined ? { firstNotStopped: pruneNotStopped } : {}),
           prior: {
             covering: spent,
             warmReplay: extraMs.warmReplay,
@@ -18285,22 +18914,58 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
     }
     // PR-606: the prune's record of this mutant's FINAL walk (a R1174 re-walk replaced the first above). Nothing here
     // touches the verdict, and a failed write (review M2) is said, never thrown: the mutant is still recorded below.
+    // PR-671 §3 step 5: a stop is named; a decided stop that a failed check prevented is named too (not on a kill).
+    if (prunedStop !== undefined && verdict === "survived")
+      failureNote = appendNote(failureNote, `[bc-reach-pruned: ${prunedStop.label}]`);
+    else if (pruneNotStopped !== undefined && verdict !== "killed" && verdict !== "timeout-killed")
+      failureNote = appendNote(failureNote, `[bc-reach-prune: not stopped, ${pruneNotStopped}]`);
+    // PR-671 §3 step 7: in `on` mode the record goes with the mutant's row, in one transaction inside `commitRecord`.
+    let pruneWrite:
+      | {
+          siteKey: string;
+          mode: string;
+          payload: object;
+          marker: PruneMarker;
+          report?: MutantPrune;
+        }
+      | undefined;
+    // PR-671 §5: this walk's audit disagreed; the mismatch path runs once its row is committed.
+    let walkMismatch: Extract<PruneAuditResult, { result: "mismatch" }> | undefined;
     if (args.prune !== undefined && plan !== undefined) {
       const prune = args.prune;
+      const siteKey = pruneSiteKey;
+      // §4: the first walk's audit, judged on the first walk (a re-walk carries it: review M2).
+      const audit = rw.cur !== undefined ? rw.cur.firstAudit : walkAudit();
+      if (audit !== undefined && audit.result !== "inconclusive") auditedFiles.add(fileKeyOf(m));
+      if (audit?.result === "mismatch") walkMismatch = audit;
       try {
-        args.store.recordPruneShadow({
-          runId: args.runId,
-          mutantId: m.mutantId,
-          siteKey: [
-            m.file.replaceAll("\\", "/"),
-            m.startLine,
-            m.operatorName,
-            m.startIndex,
-            m.endIndex,
-          ].join("|"),
+        const row = {
+          siteKey,
           mode: prune.settings.mode,
           payload: pruneRowOf({
-            mode: prune.settings.mode,
+            // `on` outside an acting walk has the plan row's shape.
+            mode: prune.settings.mode === "on" && !acting ? "plan" : prune.settings.mode,
+            ...(prune.settings.mode === "on"
+              ? {
+                  acting: {
+                    qualification:
+                      pruneQual === undefined
+                        ? { act: false, why: "file not decided" }
+                        : pruneQual.act
+                          ? { act: true, netMs: pruneQual.netMs }
+                          : {
+                              act: false,
+                              why: pruneQual.why,
+                              ...(pruneQual.netMs !== undefined ? { netMs: pruneQual.netMs } : {}),
+                            },
+                    // The stop is a fact of the walk: kept even when a later guard turns the verdict to error.
+                    prunedTests: prunedStop?.dropped ?? [],
+                    ...(prunedStop !== undefined ? { pruned: prunedStop.label } : {}),
+                    ...(pruneNotStopped !== undefined ? { notStopped: pruneNotStopped } : {}),
+                    ...(audit !== undefined ? { audit } : {}),
+                  },
+                }
+              : {}),
             mutant: shadowMutantOf(m, args.coverageAttribution.get(m.mutantId)),
             cold: (t) => prune.cold.get(t),
             reachLines: prune.reachLines,
@@ -18316,8 +18981,53 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
             odFoundBy: prune.odFoundBy,
             replay: pruneWarm,
           }),
-        });
+        };
+        // §9: the report's view of this mutant's prune; absent when the walk had no decided drop and no audit.
+        const dropped = new Set(prunedStop?.dropped ?? []);
+        // Review S1: a re-walk (unpruned, so never stopped) reports the first walk's decision and its check.
+        const decision = rw.cur !== undefined ? rw.cur.firstDecision : pruneDecision;
+        const notStopped = rw.cur !== undefined ? rw.cur.firstNotStopped : pruneNotStopped;
+        const report: MutantPrune | undefined =
+          decision === undefined && audit === undefined
+            ? undefined
+            : {
+                ...(decision !== undefined ? { decision } : {}),
+                stopped: prunedStop !== undefined,
+                ...(rw.cur?.firstPruned === true ? { rewalked: true as const } : {}), // R1362
+                ...(prunedStop !== undefined
+                  ? {
+                      prunedTests: prunedStop.dropped,
+                      prunedMs: pruneMethods
+                        .filter((x) => dropped.has(x.key))
+                        .reduce((s, x) => s + x.baselineMs, 0),
+                    }
+                  : {}),
+                // Review M5: as the row's note, never on a kill (a kill needs no stop to explain it).
+                ...(notStopped !== undefined && verdict !== "killed" && verdict !== "timeout-killed"
+                  ? { notStopped }
+                  : {}),
+                ...(audit !== undefined ? { audit: pruneAuditReport("walk", audit) } : {}),
+              };
+        if (prune.settings.mode === "on")
+          pruneWrite = {
+            ...row,
+            ...(report !== undefined ? { report } : {}),
+            marker: {
+              batchIndex: args.batchIndex,
+              mutantId: m.mutantId,
+              siteKey,
+              artifactId: prune.buildHash,
+              // A re-walk's row is scored by an unpruned walk (review r4); `record` also requires `survived`.
+              prunedSurvivor: prunedStop !== undefined && rw.cur === undefined,
+            },
+          };
+        else args.store.recordPruneShadow({ runId: args.runId, mutantId: m.mutantId, ...row });
       } catch (err) {
+        // `on`: never a pruned survivor without its marker, so a failed record fails the run, by name.
+        if (prune.settings.mode === "on")
+          throw new Error(
+            `bc-reach-prune-record-failed: ${m.mutantId}'s prune record could not be built (${messageOf(err)}); in \`on\` mode the run stops (PR-671 §3 step 7)`,
+          );
         args.emit({
           type: "warning",
           code: "bc-reach-prune-record-failed",
@@ -18328,7 +19038,7 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
     if (rw.cur !== undefined && (verdict === "killed" || verdict === "timeout-killed")) {
       failureNote = appendNote(
         failureNote,
-        `${LEDGER_ORDER_SURVIVED} survived in the kill ledger's order; killed in the no-ledger order (R1174)`,
+        `${LEDGER_ORDER_SURVIVED} ${rw.cur.firstPruned === true ? "survived its kept tests (the first walk was PRUNED)" : "survived"} in the kill ledger's order; killed in the no-ledger order (R1174)`,
       );
     }
     // PR-340: a survivor that would get the PR-327 (a) label is first walked in al-runner's sequential
@@ -18489,6 +19199,7 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
         stopEvidence,
         undefined, // acrossRestart: a carried survivor's only
         costOf(spent),
+        pruneWrite,
       );
       // PR-538 (R1273): after the row it marks, so the fold attaches the mark to a row that exists.
       if (aloneRechecked.length > 0) {
@@ -18568,6 +19279,33 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
     // (another lane's stop), and then there is neither a row nor a warning for this mutant.
     const commitAndWarn = (): void => {
       commitRecord();
+      // §9: the walk audit, counted by the report from this event (once per mutant: a re-walk carries the first's).
+      const walked = pruneWrite?.report?.audit;
+      if (walked !== undefined)
+        args.emit({
+          type: "prune-audit",
+          mutantId: m.mutantId,
+          batchIndex: args.batchIndex,
+          audit: walked,
+        });
+      if (walkMismatch !== undefined) onPruneMismatch(m, "walk", walkMismatch);
+      // PR-671 §4: a committed pruned survivor is a batch-end audit candidate for its file.
+      if (
+        pruneWrite?.marker.prunedSurvivor === true &&
+        verdict === "survived" &&
+        prunedStop !== undefined &&
+        plan !== undefined
+      )
+        prunedSurvivors.push({
+          file: fileKeyOf(m),
+          label: prunedStop.label,
+          m,
+          mutantId: m.mutantId,
+          siteKey: pruneSiteKey,
+          ordered,
+          calls: plan.calls,
+          dropped: prunedStop.dropped,
+        });
       if (capK !== undefined) {
         args.emit({
           type: "warning",
@@ -18590,6 +19328,45 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
       break;
     }
   }
+  if (prunedSurvivors.length > 0 && pruneRun?.pruneMismatch === undefined)
+    await pruneBatchEndAudits({
+      onMismatch: (mutantId, r) => {
+        const s = prunedSurvivors.find((x) => x.mutantId === mutantId);
+        if (s === undefined) throw new Error(`prune audit: ${mutantId} is not a pruned survivor`);
+        onPruneMismatch(s.m, "batch-end", r);
+      },
+      backend: args.backend,
+      safety: args.safety,
+      budgetOf,
+      leaseSession,
+      emit: args.emit,
+      resyncOpSeq,
+      group: args.groupRuns,
+      store: args.store,
+      runId: args.runId,
+      batchIndex: args.batchIndex,
+      survivors: prunedSurvivors,
+      audited: auditedFiles,
+      quarantineStore: args.quarantineStore,
+      resourceKey: args.resourceKey,
+      nowIso: args.nowIso,
+      ...(args.stopHungSessions !== undefined ? { stopHungSessions: args.stopHungSessions } : {}),
+      blocked: () =>
+        args.safety.isUnsafe
+          ? "the session is unsafe"
+          : args.timeBudget?.signalled === true
+            ? "a stop signal arrived"
+            : args.timeBudget?.exhausted === true
+              ? "the time budget is spent"
+              : args.slowdown?.triggered !== undefined
+                ? "the tier slowdown monitor triggered"
+                : leaseSession?.degradedWindow !== undefined ||
+                    args.store.hasDegradedWindow(args.runId)
+                  ? "a degraded window is open"
+                  : undefined,
+    });
+  // PR-671 §5: the batch's teardown pass of the bucket (a single lane: the last batch's is the run's end).
+  settlePruneUnchecked();
   flushTiming();
   if (timings !== undefined)
     args.backend.noteUnitTimings?.({
@@ -19931,6 +20708,16 @@ export function record(
   acrossRestart?: boolean,
   // PR-599 (R1300): every call this mutant cost, by role (`MutantCostMs`). Passed by the covering loop only.
   costMs?: MutantCostMs,
+  // PR-671 §3 step 7 (`on` mode): the prune record, written with the row in one transaction; its marker rides on
+  // `mutant-scored`, emitted after. `prunedSurvivor` holds only if the verdict recorded here is still `survived`.
+  prune?: {
+    readonly siteKey: string;
+    readonly mode: string;
+    readonly payload: object;
+    readonly marker: PruneMarker;
+    /** PR-671 §9: the mutant's prune as the report shows it (rides on `mutant-scored`). */
+    readonly report?: MutantPrune;
+  },
 ): number {
   const key = identityKeyOf(m);
   // R1317: a carried reach was measured by an earlier run, never this one, so it must name that run.
@@ -19972,7 +20759,11 @@ export function record(
             : {}),
         }
       : {};
-  const mutantRowId = store.recordMutant(runId, {
+  const pruneMarker: PruneMarker | undefined =
+    prune === undefined
+      ? undefined
+      : { ...prune.marker, prunedSurvivor: prune.marker.prunedSurvivor && verdict === "survived" };
+  const row: MutantRow = {
     mutantCode: m.mutantId,
     astHash: key.astHash,
     codeunitName: key.codeunitName,
@@ -20010,7 +20801,15 @@ export function record(
           },
         }
       : {}),
-  });
+  };
+  const mutantRowId =
+    prune === undefined || pruneMarker === undefined
+      ? store.recordMutant(runId, row)
+      : store.recordMutantWithPrune(runId, row, {
+          siteKey: prune.siteKey,
+          mode: prune.mode,
+          payload: { ...prune.payload, marker: pruneMarker },
+        });
   // R1317: a carried reach names the run that measured it; a fresh one was measured here.
   const carriedReach =
     carried === true && reach?.measuredInRun !== undefined
@@ -20085,6 +20884,8 @@ export function record(
       batchIndex,
       durationMs,
       ...(costMs !== undefined ? { costMs } : {}),
+      ...(pruneMarker !== undefined ? { pruneMarker } : {}),
+      ...(prune?.report !== undefined ? { prune: prune.report } : {}),
       ...(killingTest !== undefined ? { killingTest } : {}),
       ...(failureNote !== undefined ? { failureNote } : {}),
       ...(killingTestFailure !== undefined ? { killingTestFailure } : {}),

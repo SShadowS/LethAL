@@ -349,9 +349,11 @@ describe("pin 1: no flag, config or file can change od", () => {
   // The set's only writer is replayIsolating, fed only by replay answers; the batch's set is born empty. A source scan,
   // because "no input reaches it" is a property of every input path at once.
   const src = join(import.meta.dir, "..", "src");
+  // Sorted: readdir's order is the filesystem's (Linux CI listed orchestrator.ts before bc-replay-reuse.ts).
   const files = readdirSync(src, { recursive: true })
     .map(String)
     .filter((f) => f.endsWith(".ts"))
+    .sort()
     .map((f) => ({ f, text: readFileSync(join(src, f), "utf8") }));
   test("exactly one writer: replayIsolating's a.od.add(t)", () => {
     const writers = files.flatMap(({ f, text }) =>
@@ -366,11 +368,16 @@ describe("pin 1: no flag, config or file can change od", () => {
     const others = files.flatMap(({ f, text }) =>
       [...text.matchAll(/\b(?!od\b)\w*Od\.(add|delete|clear)\(/g)].map((m) => `${f}: ${m[0]}`),
     );
-    expect(others).toEqual(["bc-replay-reuse.ts: batchOd.add("]);
+    // R1289 item 3: plus the plan-run `od` (`planOd`, not the batch's `od`), grown only from `planRunLend`'s entry.
+    expect(others).toEqual(["bc-replay-reuse.ts: batchOd.add(", "orchestrator.ts: planOd.add("]);
     const reuse = files.find((x) => x.f === "bc-replay-reuse.ts")?.text ?? "";
     const lend = reuse.slice(reuse.indexOf("export function reuseLend"));
     expect(lend.indexOf("batchOd.add(t)")).toBeGreaterThan(lend.indexOf("if (!b.on) return"));
     expect(lend.indexOf("batchOd.add(t)")).toBeGreaterThan(lend.indexOf("hitUsable("));
+    const orch = files.find((x) => x.f === "orchestrator.ts")?.text ?? "";
+    expect(orch).toMatch(
+      /if \(planLent !== undefined\)\s+for \(const t of planLent\.entry\.payload\.od\) args\.prune\.planOd\.add\(t\);/,
+    );
   });
   test("review r2 finding 4: the batch's od is only copied, or handed to replayIsolating, never aliased", () => {
     // PR-653 (M5): EVERY `<name>.od` use, so a renamed alias of the batch's set (`prune0.od`) is read too, not only
@@ -384,7 +391,8 @@ describe("pin 1: no flag, config or file can change od", () => {
       // the batch's set handed to replayIsolating (its one writer)
       /replayIsolating\(\{ .*, od: a\.prune\.od \}\)/,
       // PR-653: the batch's set handed to the reuse merge (`reuseLend` adds a lent entry's stored od, after its checks)
-      /\? reuseLend\(reuse, reuseKey, pruneMethods, args\.prune\.od\)/,
+      // (R1289 item 3: `judge`, the plan-run `od` a walk planned as `plan` is judged against, or undefined)
+      /\? reuseLend\(reuse, reuseKey, pruneMethods, args\.prune\.od(, judge)?\)/,
       // PR-653: the batch's set handed to reuseBatchStart as `batchOd`: a READ-ONLY ReadonlySet there
       /^orchestrator\.ts: batchOd: prune0\.od,$/,
       // replayIsolating's own internals: planning with, copying, and its one writer
@@ -397,6 +405,7 @@ describe("pin 1: no flag, config or file can change od", () => {
       /od: new Set\(entry\.payload\.od\),/,
       /pruneOd = new Set\(lent\.entry\.payload\.od\);/,
       /for \(const t of lent\.entry\.payload\.od\)/,
+      /for \(const t of planLent\.entry\.payload\.od\) args\.prune\.planOd\.add\(t\);/,
       // a mutant's own planning set (not the batch's): copied, read, or taken from a replay's result
       /od: \[\.\.\.a\.od\]\.sort\(\)/,
       /const od = \[\.\.\.a\.od\]\.sort\(\);/,

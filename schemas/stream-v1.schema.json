@@ -1252,6 +1252,174 @@
       "additionalProperties": false,
       "required": [
         "type",
+        "mutantId",
+        "batchIndex",
+        "kind",
+        "check",
+        "test",
+        "seq"
+      ],
+      "properties": {
+        "type": {
+          "const": "prune-audit-mismatch"
+        },
+        "mutantId": {
+          "type": "string"
+        },
+        "batchIndex": {
+          "type": "number"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "walk",
+            "batch-end"
+          ]
+        },
+        "check": {
+          "type": "string",
+          "enum": [
+            "dropped-failed",
+            "dropped-reached"
+          ]
+        },
+        "test": {
+          "type": "string"
+        },
+        "unconfirmed": {
+          "const": true
+        },
+        "seq": {
+          "type": "number"
+        },
+        "atMs": {
+          "type": "number"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "batchIndex",
+        "files",
+        "seq"
+      ],
+      "properties": {
+        "type": {
+          "const": "prune-qualification"
+        },
+        "batchIndex": {
+          "type": "number"
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "file",
+              "act"
+            ],
+            "properties": {
+              "file": {
+                "type": "string"
+              },
+              "act": {
+                "type": "boolean"
+              },
+              "netMs": {
+                "type": "number"
+              },
+              "why": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "seq": {
+          "type": "number"
+        },
+        "atMs": {
+          "type": "number"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "mutantId",
+        "batchIndex",
+        "audit",
+        "seq"
+      ],
+      "properties": {
+        "type": {
+          "const": "prune-audit"
+        },
+        "mutantId": {
+          "type": "string"
+        },
+        "batchIndex": {
+          "type": "number"
+        },
+        "audit": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "result"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "walk",
+                "batch-end"
+              ]
+            },
+            "result": {
+              "type": "string",
+              "enum": [
+                "match",
+                "mismatch",
+                "inconclusive"
+              ]
+            },
+            "check": {
+              "type": "string",
+              "enum": [
+                "dropped-failed",
+                "dropped-reached"
+              ]
+            },
+            "test": {
+              "type": "string"
+            },
+            "unconfirmed": {
+              "const": true
+            },
+            "cause": {
+              "type": "string"
+            }
+          }
+        },
+        "seq": {
+          "type": "number"
+        },
+        "atMs": {
+          "type": "number"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
         "afterSeq",
         "reason",
         "seq"
@@ -2062,6 +2230,109 @@
             }
           }
         },
+        "pruneMarker": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "batchIndex",
+            "mutantId",
+            "siteKey",
+            "artifactId",
+            "prunedSurvivor"
+          ],
+          "properties": {
+            "batchIndex": {
+              "type": "number"
+            },
+            "mutantId": {
+              "type": "string"
+            },
+            "siteKey": {
+              "type": "string"
+            },
+            "artifactId": {
+              "type": "string"
+            },
+            "prunedSurvivor": {
+              "type": "boolean"
+            }
+          }
+        },
+        "prune": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "stopped"
+          ],
+          "properties": {
+            "decision": {
+              "type": "string",
+              "enum": [
+                "E0",
+                "SUFFIX-C"
+              ]
+            },
+            "stopped": {
+              "type": "boolean"
+            },
+            "rewalked": {
+              "const": true
+            },
+            "prunedTests": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "prunedMs": {
+              "type": "number"
+            },
+            "notStopped": {
+              "type": "string"
+            },
+            "audit": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "kind",
+                "result"
+              ],
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "walk",
+                    "batch-end"
+                  ]
+                },
+                "result": {
+                  "type": "string",
+                  "enum": [
+                    "match",
+                    "mismatch",
+                    "inconclusive"
+                  ]
+                },
+                "check": {
+                  "type": "string",
+                  "enum": [
+                    "dropped-failed",
+                    "dropped-reached"
+                  ]
+                },
+                "test": {
+                  "type": "string"
+                },
+                "unconfirmed": {
+                  "const": true
+                },
+                "cause": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
         "killingTest": {
           "type": "string"
         },
@@ -2096,7 +2367,8 @@
             "left-out-test-reach",
             "client-kill-unreached",
             "client-activation-unknown",
-            "client-run-failed"
+            "client-run-failed",
+            "prune-unchecked"
           ]
         },
         "killingTestFailure": {

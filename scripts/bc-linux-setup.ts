@@ -162,7 +162,7 @@ const HEARTBEAT_MS = 60_000;
 /**
  * The fixtures whose config directory a BC gate reads (`itestConfigPath(<dir>)` in
  * packages/runner/itest), with the pair each one needs published. `sandbox-app` also serves
- * `itest:bcdev-names`, `-wrapped`, `:verify`, `:lease`, `:stale-publish` and `:testapp`;
+ * `itest:bcdev-names`, `-wrapped`, `-prune`, `:verify`, `:lease`, `:stale-publish` and `:testapp`;
  * `sandbox-data` serves `:tables`, `:chunked` and `:verify-scale`; `sandbox-harden` also serves
  * `:verify-agreement`. What each gate needs PUBLISHED is `PUBLISH_PLAN`, which is longer.
  */
@@ -212,6 +212,8 @@ export interface PublishStep {
  * - `sandbox-wrapped` with `/define:WRAPDEF` for `itest:bcdev-wrapped` (fixtures/README.md: the
  *   tests app must be compiled against the WRAPDEF build, or the run refuses `StaleTestAppError`).
  * - `sandbox-names` for `itest:bcdev-names`.
+ * - NOT `sandbox-prune` for `itest:bcdev-prune`: its pair is published by hand, once, until it has a symbol tar
+ *   (R1364; docs/gates/bcdev-prune.md).
  * `itest:chunked` and `:verify-scale` use the `sandbox-data` pair, `:verify`, `:lease`,
  * `:stale-publish` and `:testapp` the `sandbox-app` pair, `:agreement` the `sandbox-harden` pair.
  */

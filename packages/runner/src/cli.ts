@@ -1592,6 +1592,7 @@ EXIT CODES
   ${TIME_BUDGET_EXIT_CODE} time budget reached (--time-budget; the report is partial, run --resume to continue)
   ${NO_MUTABLE_LINES_EXIT_CODE} no mutable lines (--lines or --changed-since kept no mutation site; nothing ran, no report is written)
   ${SURVIVORS_ON_CHANGED_LINES_EXIT_CODE} survivors on the changed lines (--fail-on-survivors; a survivor that al-runner-v3 caveats is listed apart and does not count; 3, 4 and 7 win)
+  ${PRUNE_AUDIT_MISMATCH_EXIT_CODE} prune audit mismatch (bcdev reach prune "on": pruned survivors are unchecked errors; 3 wins)
 
 A score is only as good as its caveats: read \`validity\` in the JSON report before quoting
 \`mutationScore\`. A survivor is a lead, not a proven test-suite gap.`;
@@ -5788,6 +5789,13 @@ export const NO_MUTABLE_LINES_EXIT_CODE = 8;
  */
 export const SURVIVORS_ON_CHANGED_LINES_EXIT_CODE = 9;
 
+/**
+ * PR-671 §5. A bcdev reach-prune audit disagreed (`validity.caveats` carries `prune-audit-mismatch`): every pruned
+ * survivor is `error` / `prune-unchecked`, so the survivor list is not complete. Quarantine (3) wins; it wins over
+ * nothing scored (4), the time budget (7) and survivors (9). Only with `bcReachPrune` mode `on`.
+ */
+export const PRUNE_AUDIT_MISMATCH_EXIT_CODE = 10;
+
 /** The exit code a top-level error earns: 8 for the line-filter refusal, else 1. */
 export function exitCodeForError(err: unknown): number {
   return err instanceof NoMutableLinesError ? NO_MUTABLE_LINES_EXIT_CODE : 1;
@@ -7677,6 +7685,8 @@ export function exitCodeForReport(
   accept?: AcceptResult,
 ): number {
   if (report.quarantined !== undefined) return QUARANTINED_EXIT_CODE;
+  if (report.validity.caveats.includes("prune-audit-mismatch"))
+    return PRUNE_AUDIT_MISMATCH_EXIT_CODE;
   if (report.validity.caveats.includes("all-errors")) return NOTHING_SCORED_EXIT_CODE;
   if (report.validity.caveats.includes("time-budget-reached")) return TIME_BUDGET_EXIT_CODE;
   if (failOnSurvivors && (changedLineSurvivors(report, accept)?.counted.length ?? 0) > 0) {

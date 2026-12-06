@@ -308,6 +308,12 @@ const RULES: readonly Rule[] = [
     legs: ["bcdev", "alrunner-v3"],
     why: "read by the bcdev-names and bcdev-wrapped variants and by the v3 gate",
   },
+  // PR-671 step 5: `itest:bcdev-prune` is not in LEGS either, so its pair selects `bcdev` the same way.
+  {
+    test: startsWith("fixtures/sandbox-prune/", "fixtures/sandbox-prune-tests/"),
+    legs: ["bcdev"],
+    why: "read by the bcdev-prune variant (the reach prune acting)",
+  },
   {
     test: startsWith(
       "fixtures/sandbox-carry/",

@@ -2032,6 +2032,9 @@ describe("generated JSON Schemas — report and stream (R152)", () => {
         "client-no-coverage",
         "client-mode-risks",
         "client-suite-restore-failed",
+        // PR-671: added to v38 while it is unreleased
+        "prune-audit-mismatch",
+        "bc-reach-prune-sampled",
       ],
       "#/properties/survivorSelection/properties/rankedBy": ["report-order", "actionability"],
       "#/properties/survivors/items/properties/attribution": [
@@ -2091,6 +2094,8 @@ describe("generated JSON Schemas — report and stream (R152)", () => {
         "client-kill-unreached",
         "client-activation-unknown",
         "client-run-failed",
+        // PR-671: added to v38 while it is unreleased
+        "prune-unchecked",
       ],
       "#/properties/toolConditions/items/properties/condition": [
         "quarantined",

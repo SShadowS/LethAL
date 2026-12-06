@@ -29,12 +29,11 @@ describe("bcReachPruneFromEnv", () => {
       }),
     ).toEqual({ mode: "shadow", doubleReplay: true });
   });
-  test("on, any other value, and a stray double replay are refused by name", () => {
+  test("any other value, and a stray double replay, are refused by name", () => {
     const refused = (env: Record<string, string>, reason: string) => {
       expect(() => bcReachPruneFromEnv(env)).toThrow(BcReachPruneRefusedError);
       expect(() => bcReachPruneFromEnv(env)).toThrow(reason);
     };
-    refused({ LETHAL_BC_REACH_PRUNE: "on" }, "bc-reach-prune-on-not-built");
     refused({ LETHAL_BC_REACH_PRUNE: "yes" }, "bc-reach-prune-bad-value");
     refused({ LETHAL_BC_REACH_PRUNE_DOUBLE_REPLAY: "1" }, "bc-reach-prune-bad-value");
     refused(
@@ -45,6 +44,45 @@ describe("bcReachPruneFromEnv", () => {
       { LETHAL_BC_REACH_PRUNE: "shadow", LETHAL_BC_REACH_PRUNE_DOUBLE_REPLAY: "2" },
       "bc-reach-prune-bad-value",
     );
+  });
+  test("PR-671: on is read with the evidence store and the audit share; each misuse refused by name", () => {
+    const store = "/scratch/evidence.sqlite";
+    expect(bcReachPruneFromEnv({ LETHAL_BC_REACH_PRUNE: "on" }, store)).toEqual({
+      mode: "on",
+      doubleReplay: false,
+      reuse: { storePath: store },
+    });
+    expect(
+      bcReachPruneFromEnv(
+        {
+          LETHAL_BC_REACH_PRUNE: "on",
+          LETHAL_BC_REACH_PRUNE_AUDIT: "100",
+          LETHAL_BC_REACH_PRUNE_REUSE: "1",
+        },
+        store,
+      ),
+    ).toEqual({ mode: "on", doubleReplay: false, reuse: { storePath: store }, auditN: 100 });
+    // null = no store given (an undefined argument would take the default)
+    const refused = (env: Record<string, string>, reason: string, s: string | null = store) => {
+      expect(() => bcReachPruneFromEnv(env, s ?? undefined)).toThrow(BcReachPruneRefusedError);
+      expect(() => bcReachPruneFromEnv(env, s ?? undefined)).toThrow(reason);
+    };
+    refused({ LETHAL_BC_REACH_PRUNE: "on" }, "bc-reach-prune-reuse-no-store", null);
+    refused({ LETHAL_BC_REACH_PRUNE: "on" }, "bc-reach-prune-reuse-no-store", "");
+    refused(
+      { LETHAL_BC_REACH_PRUNE: "on", LETHAL_BC_REACH_PRUNE_DOUBLE_REPLAY: "1" },
+      "bc-reach-prune-on-double-replay",
+    );
+    for (const n of ["1", "101", "0", "ten", "2.5", "-3", " 10"])
+      refused(
+        { LETHAL_BC_REACH_PRUNE: "on", LETHAL_BC_REACH_PRUNE_AUDIT: n },
+        "bc-reach-prune-audit-n",
+      );
+    refused(
+      { LETHAL_BC_REACH_PRUNE: "plan", LETHAL_BC_REACH_PRUNE_AUDIT: "10" },
+      "bc-reach-prune-bad-value",
+    );
+    refused({ LETHAL_BC_REACH_PRUNE_AUDIT: "10" }, "bc-reach-prune-bad-value");
   });
 });
 

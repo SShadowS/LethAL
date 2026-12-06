@@ -106,7 +106,9 @@
               "kill-ledger-off",
               "client-no-coverage",
               "client-mode-risks",
-              "client-suite-restore-failed"
+              "client-suite-restore-failed",
+              "prune-audit-mismatch",
+              "bc-reach-prune-sampled"
             ]
           }
         },
@@ -592,7 +594,8 @@
               "left-out-test-reach",
               "client-kill-unreached",
               "client-activation-unknown",
-              "client-run-failed"
+              "client-run-failed",
+              "prune-unchecked"
             ]
           },
           "withheldKill": {
@@ -693,6 +696,81 @@
               },
               "prefetch": {
                 "type": "number"
+              }
+            }
+          },
+          "prune": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "stopped"
+            ],
+            "properties": {
+              "decision": {
+                "type": "string",
+                "enum": [
+                  "E0",
+                  "SUFFIX-C"
+                ]
+              },
+              "stopped": {
+                "type": "boolean"
+              },
+              "rewalked": {
+                "const": true
+              },
+              "prunedTests": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "prunedMs": {
+                "type": "number"
+              },
+              "notStopped": {
+                "type": "string"
+              },
+              "audit": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "kind",
+                  "result"
+                ],
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "walk",
+                      "batch-end"
+                    ]
+                  },
+                  "result": {
+                    "type": "string",
+                    "enum": [
+                      "match",
+                      "mismatch",
+                      "inconclusive"
+                    ]
+                  },
+                  "check": {
+                    "type": "string",
+                    "enum": [
+                      "dropped-failed",
+                      "dropped-reached"
+                    ]
+                  },
+                  "test": {
+                    "type": "string"
+                  },
+                  "unconfirmed": {
+                    "const": true
+                  },
+                  "cause": {
+                    "type": "string"
+                  }
+                }
               }
             }
           },
@@ -1254,6 +1332,126 @@
                 "type": "number"
               }
             }
+          }
+        }
+      }
+    },
+    "bcReachPrune": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "qualification",
+        "counts",
+        "prunedMs",
+        "e0UnattestedByBatch",
+        "audits"
+      ],
+      "properties": {
+        "qualification": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "batchIndex",
+              "file",
+              "act"
+            ],
+            "properties": {
+              "batchIndex": {
+                "type": "number"
+              },
+              "file": {
+                "type": "string"
+              },
+              "act": {
+                "type": "boolean"
+              },
+              "netMs": {
+                "type": "number"
+              },
+              "why": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "counts": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "e0",
+            "suffixC",
+            "stopped",
+            "rewalked",
+            "notStoppedByCheck"
+          ],
+          "properties": {
+            "e0": {
+              "type": "number"
+            },
+            "suffixC": {
+              "type": "number"
+            },
+            "stopped": {
+              "type": "number"
+            },
+            "rewalked": {
+              "type": "number"
+            },
+            "notStoppedByCheck": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "number"
+              }
+            }
+          }
+        },
+        "prunedMs": {
+          "type": "number"
+        },
+        "e0UnattestedByBatch": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "number"
+          }
+        },
+        "audits": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "walk",
+            "batchEnd",
+            "match",
+            "mismatch",
+            "unconfirmedMismatch",
+            "inconclusive"
+          ],
+          "properties": {
+            "walk": {
+              "type": "number"
+            },
+            "batchEnd": {
+              "type": "number"
+            },
+            "match": {
+              "type": "number"
+            },
+            "mismatch": {
+              "type": "number"
+            },
+            "unconfirmedMismatch": {
+              "type": "number"
+            },
+            "inconclusive": {
+              "type": "number"
+            }
+          }
+        },
+        "pruneUncheckedByFile": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "number"
           }
         }
       }

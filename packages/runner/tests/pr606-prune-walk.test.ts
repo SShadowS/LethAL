@@ -62,7 +62,7 @@ const FIVE_TESTS_AL = `codeunit 79100 "Sandbox Tests"
 }
 `;
 const CAPS_NST: BackendCapabilities = {
-  coverage: "procedure",
+  coverage: "fenced", // R1289 item 4: the session refuses the prune under any other mode, as the CLI does
   deploy: "publish",
   isolation: "session",
   kind: "bcdev",
@@ -91,6 +91,8 @@ const LINES = Array.from({ length: 80 }, (_, i) => i + 1);
 
 class PruneStub implements ExecutionBackend {
   readonly runnerBuild = v3RunnerBuild;
+  /** As bcdev (R582); PR-671 refuses the prune without it. */
+  killsMustReproduce = true;
   activations: Array<string | null> = [];
   /** One entry per backend call, in order. */
   readonly log: string[] = [];
@@ -98,6 +100,8 @@ class PruneStub implements ExecutionBackend {
   controlVersionValue = "1.0.0.34";
   /** Shadow only: how a replay call is answered; default is a clean verdict set. */
   replayAnswer?: (opts: RunManyOpts) => RunManyResult;
+  /** A method that fails in a non-replay call while this mutant is active (PR-671's own-call pin). */
+  failUnder?: { mutant: string; method: string };
   private seq = 0;
   private session = 5000;
   capabilities() {
@@ -171,9 +175,16 @@ class PruneStub implements ExecutionBackend {
     if (replay && this.replayAnswer !== undefined) return this.replayAnswer(opts);
     this.seq += 1;
     const sessionId = this.session++;
-    const verdicts: TestVerdict[] = opts.methods.map((m) => ({
+    const f = this.failUnder;
+    const failsAt = opts.methods.findIndex(
+      (m) => !replay && f !== undefined && active === f.mutant && m.ref.method === f.method,
+    );
+    // RunMany stops a call at its first failing method.
+    const ran = failsAt < 0 ? opts.methods : opts.methods.slice(0, failsAt + 1);
+    const verdicts: TestVerdict[] = ran.map((m, i) => ({
       ref: m.ref,
-      outcome: "pass",
+      outcome: i === failsAt ? ("fail" as const) : ("pass" as const),
+      ...(i === failsAt ? { failureMessage: "planted" } : {}),
       durationMs: 5,
       sessionId,
       testRunsBefore: 0,
@@ -182,7 +193,7 @@ class PruneStub implements ExecutionBackend {
     }));
     return {
       kind: "verdicts",
-      endedBy: "complete",
+      endedBy: failsAt < 0 ? "complete" : "failure",
       ranCount: verdicts.length,
       verdicts,
       durationMs: verdicts.length * 5,
@@ -249,6 +260,44 @@ describe("PR-606: the prune walk", () => {
     store.close();
   });
 
+  test("PR-671 §1 premise: a kill at k = 2 of PLANNED call 2 is confirmed and reproduced on call 2's prefix only, never an earlier call", async () => {
+    const planned = planCalls(
+      ["T1", "T2", "T3", "T4", "T5"].map((t) => ({
+        key: `79100.${t}`,
+        baselineMs: BASELINE_MS,
+        budgetMs: 2 * BASELINE_MS,
+      })),
+      PRUNE_PLAN,
+      new Set(),
+    );
+    const call2 = (planned[1] ?? []).map((i) => `T${i + 1}`);
+    expect(call2.length).toBeGreaterThanOrEqual(2);
+    const prefix = call2.slice(0, 2);
+    const b = new PruneStub();
+    b.failUnder = { mutant: "M0001", method: prefix[1] ?? "" };
+    const { report, store } = await session(b, {
+      bcReachPrune: { mode: "plan", doubleReplay: false },
+    });
+    const k = report.mutants.find((m) => m.mutantCode === "M0001");
+    expect(k?.verdict).toBe("killed");
+    expect(k?.killPosition).toBe(2);
+    expect(k?.killReproduced).toBe(true);
+    // Every call from the killing call on: the kill itself, the unmutated confirm, the reproduction under the mutant.
+    const killAt = b.manyCalls.findIndex(
+      (c) => c.active === "M0001" && c.opts.methods.some((m) => m.ref.method === prefix[1]),
+    );
+    const after = b.manyCalls
+      .slice(killAt)
+      .filter((c) => c.active === "M0001" || c.active === null)
+      .map((c) => ({ active: c.active, methods: c.opts.methods.map((m) => m.ref.method) }));
+    expect(after.length).toBeGreaterThanOrEqual(3);
+    expect(after.slice(1, 3)).toEqual([
+      { active: null, methods: prefix },
+      { active: "M0001", methods: prefix },
+    ]);
+    store.close();
+  });
+
   test("off: today's chunking (one call with every method), and no prune row", async () => {
     const b = new PruneStub();
     const { store } = await session(b);
@@ -293,6 +342,18 @@ describe("PR-606: the prune walk", () => {
     expect(b.runCalls).toBe(0);
     expect(b.manyCalls).toEqual([]);
     expect(b.log.filter((l) => !l.startsWith("activate"))).toEqual([]);
+    store.close();
+  });
+
+  test("PR-671 §1: a backend without R577's kill reproduction is refused by name before the baseline", async () => {
+    const b = new PruneStub();
+    b.killsMustReproduce = false;
+    const store = new ResultsStore(":memory:");
+    await expect(
+      session(b, { bcReachPrune: { mode: "shadow", doubleReplay: false } }, store),
+    ).rejects.toThrow("bc-reach-prune-kills-must-reproduce");
+    expect(b.runCalls).toBe(0);
+    expect(b.manyCalls).toEqual([]);
     store.close();
   });
 

@@ -12,6 +12,7 @@ import {
   FLAG_OWNERS,
   NOTHING_SCORED_EXIT_CODE,
   NO_MUTABLE_LINES_EXIT_CODE,
+  PRUNE_AUDIT_MISMATCH_EXIT_CODE,
   QUARANTINED_EXIT_CODE,
   RUN_FLAGS,
   SURVIVORS_ON_CHANGED_LINES_EXIT_CODE,
@@ -511,8 +512,21 @@ describe("C02-07: the documents' commands and tables are the code's", () => {
         String(TIME_BUDGET_EXIT_CODE),
         String(NO_MUTABLE_LINES_EXIT_CODE),
         String(SURVIVORS_ON_CHANGED_LINES_EXIT_CODE),
+        String(PRUNE_AUDIT_MISMATCH_EXIT_CODE),
       ].sort(),
     );
+    // PR-671 §5: a prune mismatch beats nothing-scored and the time budget; quarantine beats it.
+    expect(
+      exitCodeForReport({
+        validity: { caveats: ["all-errors", "time-budget-reached", "prune-audit-mismatch"] },
+      }),
+    ).toBe(PRUNE_AUDIT_MISMATCH_EXIT_CODE);
+    expect(
+      exitCodeForReport({
+        quarantined: { reason: "x" } as never,
+        validity: { caveats: ["prune-audit-mismatch"] },
+      }),
+    ).toBe(QUARANTINED_EXIT_CODE);
     // R912: a budget stop is partial, so it must not read as a pass; the two stronger claims win.
     expect(
       flowed(
@@ -1555,7 +1569,7 @@ describe("C02-07: README and --help state the contract's exit codes and rules", 
   test("help lists every promised exit code, in the right block", () => {
     const help = helpText("0.0.0");
     const footer = help.split("EXIT CODES")[1] ?? "";
-    const runCodes = [...footer.matchAll(/(?:^|\s)(\d)\s/g)].map((m) => Number(m[1]));
+    const runCodes = [...footer.matchAll(/(?:^|\s)(\d{1,2})\s/g)].map((m) => Number(m[1]));
     expect(new Set(runCodes)).toEqual(
       new Set([
         0,
@@ -1565,6 +1579,7 @@ describe("C02-07: README and --help state the contract's exit codes and rules", 
         TIME_BUDGET_EXIT_CODE,
         NO_MUTABLE_LINES_EXIT_CODE,
         SURVIVORS_ON_CHANGED_LINES_EXIT_CODE,
+        PRUNE_AUDIT_MISMATCH_EXIT_CODE,
       ]),
     );
     const lines = help.split("\n");

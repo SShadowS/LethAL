@@ -318,6 +318,7 @@ function exitsThreeOnRecord(sf: ts.SourceFile): boolean {
 const WRITING_GATES: Record<string, Readonly<Record<string, string>>> = {
   "bcdev.itest.ts": { BASELINE_PATH: "bcdev.baseline.json" },
   "bcdev-names.itest.ts": { BASELINE_PATH: "bcdev.names.baseline.json" },
+  "bcdev-prune.itest.ts": { BASELINE_PATH: "bcdev.prune.baseline.json" },
   "bcdev-wrapped.itest.ts": { BASELINE_PATH: "bcdev.wrapped.baseline.json" },
   "envtool.itest.ts": { BASELINE_PATH: "envtool.baseline.json" },
   "harden.itest.ts": { BASELINE_PATH: "harden.baseline.json" },

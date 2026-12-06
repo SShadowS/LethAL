@@ -23,6 +23,7 @@ import {
   serializeKey,
   twinSiteOf,
 } from "./selection";
+import { PRUNE_UNCHECKED_NOTE_PREFIX } from "./bc-reach-prune";
 import { TIER_SLOWDOWN_REASON_PREFIX } from "./tier-slowdown";
 import { RETIRED_V2_BACKEND, v2RetiredRun } from "./v2-retired";
 import { commonWorkDate } from "./workdate-guard";
@@ -607,6 +608,8 @@ function parseTestNarrowing(value: string | null, runId: number): TestNarrowing 
 
 /** Verdicts `invalidateBatch` leaves as they are (and so does the R513 read-time rewrite). */
 const INVALIDATION_KEEPS_SQL = "('error', 'known-survivor')";
+/** PR-671 spec r8: a lost batch or a degraded window overwrites a `[prune-unchecked]` error (the stronger claim). */
+const INVALIDATION_SKIPS_SQL = `(verdict IN ${INVALIDATION_KEEPS_SQL} AND COALESCE(instr(failure_note, '${PRUNE_UNCHECKED_NOTE_PREFIX}'), 0) <> 1)`;
 /** R1227: a row recorded after the run's degraded window began (`degraded_windows`). `m` is the
  *  mutants alias. */
 const IN_DEGRADED_WINDOW_SQL =
@@ -809,6 +812,16 @@ CREATE TABLE IF NOT EXISTS bc_prune_shadow (
   mode TEXT NOT NULL,
   payload TEXT NOT NULL,
   PRIMARY KEY (run_id, site_key)
+);
+-- PR-671 §4: a batch-end prune audit (evidence about the rule, never a verdict): its result and its test rows, JSON.
+CREATE TABLE IF NOT EXISTS bc_prune_audit (
+  run_id INTEGER NOT NULL,
+  batch_index INTEGER NOT NULL,
+  mutant_id TEXT NOT NULL,
+  site_key TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  result TEXT NOT NULL,
+  tests TEXT NOT NULL
 );
 `;
 
@@ -2749,7 +2762,7 @@ export class ResultsStore {
         `UPDATE mutants SET verdict = 'error', failure_note = ?, killing_test = NULL,
            killing_test_failure = NULL, kill_position = NULL, stop_evidence = NULL,
            kill_reproduced = NULL, reproduced_failure = NULL, reach = NULL
-         WHERE run_id = ? AND batch_index = ? AND verdict NOT IN ${INVALIDATION_KEEPS_SQL}`,
+         WHERE run_id = ? AND batch_index = ? AND NOT ${INVALIDATION_SKIPS_SQL}`,
       )
       .run(note, runId, batchIndex);
     const r = this.db.query("SELECT changes() AS n").get() as { n: number };
@@ -2798,6 +2811,117 @@ export class ResultsStore {
         "INSERT INTO bc_prune_shadow (run_id, mutant_id, site_key, mode, payload) VALUES (?, ?, ?, ?, ?)",
       )
       .run(r.runId, r.mutantId, r.siteKey, r.mode, JSON.stringify(r.payload));
+  }
+
+  /** PR-671 §4: one batch-end prune audit. Never touches `mutants` or `test_results`. */
+  recordPruneAudit(r: {
+    readonly runId: number;
+    readonly batchIndex: number;
+    readonly mutantId: string;
+    readonly siteKey: string;
+    readonly kind: string;
+    readonly result: object;
+    readonly tests: readonly object[];
+  }): void {
+    this.db
+      .query(
+        "INSERT INTO bc_prune_audit (run_id, batch_index, mutant_id, site_key, kind, result, tests) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      )
+      .run(
+        r.runId,
+        r.batchIndex,
+        r.mutantId,
+        r.siteKey,
+        r.kind,
+        JSON.stringify(r.result),
+        JSON.stringify(r.tests),
+      );
+  }
+
+  /** PR-671 §4: a run's batch-end prune audits, in insertion order. */
+  listPruneAudits(runId: number): {
+    batchIndex: number;
+    mutantId: string;
+    siteKey: string;
+    kind: string;
+    result: unknown;
+    tests: unknown;
+  }[] {
+    return (
+      this.db
+        .query(
+          "SELECT batch_index, mutant_id, site_key, kind, result, tests FROM bc_prune_audit WHERE run_id = ? ORDER BY rowid",
+        )
+        .all(runId) as {
+        batch_index: number;
+        mutant_id: string;
+        site_key: string;
+        kind: string;
+        result: string;
+        tests: string;
+      }[]
+    ).map((r) => ({
+      batchIndex: r.batch_index,
+      mutantId: r.mutant_id,
+      siteKey: r.site_key,
+      kind: r.kind,
+      result: JSON.parse(r.result) as unknown,
+      tests: JSON.parse(r.tests) as unknown,
+    }));
+  }
+
+  /** PR-671 §4: whether the run has a degraded window open (R1227): no batch-end prune audit runs then. */
+  hasDegradedWindow(runId: number): boolean {
+    return (
+      this.db.query("SELECT 1 FROM degraded_windows WHERE run_id = ? LIMIT 1").get(runId) !== null
+    );
+  }
+
+  /**
+   * PR-671 §3 step 7: the mutant's row and its prune record (with the marker in its payload) in ONE transaction: no
+   * marker without its row, and no row without its marker. A failure of either rolls both back and throws.
+   */
+  recordMutantWithPrune(
+    runId: number,
+    row: MutantRow,
+    prune: { readonly siteKey: string; readonly mode: string; readonly payload: object },
+  ): number {
+    try {
+      return this.db.transaction((): number => {
+        const id = this.recordMutant(runId, row);
+        this.recordPruneShadow({ runId, mutantId: row.mutantCode, ...prune });
+        return id;
+      })();
+    } catch (err) {
+      throw new Error(
+        `bc-reach-prune-record-failed: ${row.mutantCode}'s row and prune record were not written (${err instanceof Error ? err.message : String(err)}); in \`on\` mode the run stops (PR-671 §3 step 7)`,
+      );
+    }
+  }
+
+  /**
+   * PR-671 §5: after a prune-audit mismatch, every `survived` row of the run whose prune record's marker says "pruned
+   * survivor" (joined on mutant code AND batch) becomes `error` with `PRUNE_UNCHECKED_NOTE_PREFIX`, in one UPDATE. Any
+   * other row (a kill, an error, a re-walk, a non-pruned survivor) is untouched. Run again at each batch's teardown and
+   * at run end. Returns the files of the rows it changed (one entry per row).
+   */
+  markPruneUnchecked(runId: number, note: string): string[] {
+    if (!note.startsWith(PRUNE_UNCHECKED_NOTE_PREFIX))
+      throw new Error(`markPruneUnchecked: the note must begin ${PRUNE_UNCHECKED_NOTE_PREFIX}`);
+    return (
+      this.db
+        .query(
+          `UPDATE mutants AS m SET verdict = 'error', failure_note = ?, killing_test = NULL,
+             killing_test_failure = NULL, kill_position = NULL, stop_evidence = NULL,
+             kill_reproduced = NULL, reproduced_failure = NULL, reach = NULL
+           WHERE m.run_id = ? AND m.verdict = 'survived' AND EXISTS (SELECT 1 FROM bc_prune_shadow p
+             WHERE p.run_id = m.run_id AND p.mutant_id = m.mutant_code
+               AND json_extract(p.payload, '$.marker.prunedSurvivor') = 1
+               AND json_extract(p.payload, '$.marker.batchIndex') = m.batch_index)
+           RETURNING file`,
+        )
+        .all(note, runId) as { file: string }[]
+    ).map((r) => r.file);
   }
 
   /** PR-606: whether the run ran under the reach prune (it wrote any prune record). */
@@ -2880,7 +3004,7 @@ export class ResultsStore {
           `UPDATE mutants SET verdict = 'error', failure_note = ?, killing_test = NULL,
              killing_test_failure = NULL, kill_position = NULL, stop_evidence = NULL,
              kill_reproduced = NULL, reproduced_failure = NULL, reach = NULL
-           WHERE run_id = ? AND id > ? AND COALESCE(carried, 0) = 0 AND verdict NOT IN ${INVALIDATION_KEEPS_SQL}`,
+           WHERE run_id = ? AND id > ? AND COALESCE(carried, 0) = 0 AND NOT ${INVALIDATION_SKIPS_SQL}`,
         )
         .run(stored.note, runId, stored.afterMutantId);
       return stored;

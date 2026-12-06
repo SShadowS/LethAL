@@ -15,6 +15,12 @@ import { IDENTITY_SCHEME } from "@lethal/schemata";
 import type { TestMethodRef } from "./backend";
 import { hashAlTree } from "./baseline-snapshot";
 import {
+  type FileQualification,
+  type QualificationLineage,
+  type StoredQualification,
+  lineageOf,
+} from "./bc-prune-qualification";
+import {
   type LineEvidence,
   type PlanSettings,
   type PlannedMethod,
@@ -791,17 +797,20 @@ export async function reuseBatchStart(a: {
 /**
  * Spec §2.2: the stored layout for this sequence, or why it is a miss. A usable hit merges the stored `od` into
  * `batchOd` (so later sequences plan those tests alone too) and counts one lending run for an unaudited entry.
+ * `judgeOd` (R1289 item 3): the set the hit is judged against, when not `batchOd`; a walk that plans as a `plan` run
+ * passes the `od` a `plan` run has, so it lends exactly when a `plan` run would.
  */
 export function reuseLend(
   b: ReuseBatch,
   key: string,
   methods: readonly PlannedMethod[],
   batchOd: Set<string>,
+  judgeOd: ReadonlySet<string> = batchOd,
 ): ReuseLend | undefined {
   if (!b.on) return undefined;
   const lend = b.lendable.get(key);
   if (lend === undefined) return undefined;
-  if (!hitUsable(lend.entry, methods, b.settings, batchOd).usable) return undefined;
+  if (!hitUsable(lend.entry, methods, b.settings, judgeOd).usable) return undefined;
   for (const t of lend.entry.payload.od) batchOd.add(t);
   if (lend.state === "hit" && !b.lent.has(key)) {
     b.lent.add(key);
@@ -810,9 +819,33 @@ export function reuseLend(
   return lend;
 }
 
+/**
+ * R1289 item 3: the entry a `plan` run would lend for this sequence, judged as `reuseLend` judges, against the `od` a
+ * `plan` run has. Reads only: no merge, no lend counted (the caller merges into its plan-run `od`).
+ */
+export function planRunLend(
+  b: ReuseBatch,
+  key: string,
+  methods: readonly PlannedMethod[],
+  planOd: ReadonlySet<string>,
+): ReuseLend | undefined {
+  if (!b.on) return undefined;
+  const lend = b.lendable.get(key);
+  if (lend === undefined) return undefined;
+  return hitUsable(lend.entry, methods, b.settings, planOd).usable ? lend : undefined;
+}
+
 /** What the row says for a sequence that was not lent. */
 export function reuseStateOf(b: ReuseBatch, key: string): ReuseState {
   return b.states.get(key) ?? "miss";
+}
+
+/**
+ * PR-671 §2 rule 3: a key's state before the batch's first mutant, lent or not. An unaudited lent key is "hit" (its
+ * state lives in `lendable`, never in `states`, so `reuseStateOf` alone would call it a miss).
+ */
+export function reuseKeyState(b: ReuseBatch, key: string): ReuseState {
+  return b.lendable.get(key)?.state ?? reuseStateOf(b, key);
 }
 
 /** The `replay.reuse` object of a row: the state, the recording run of a lent entry, and the key's audit time. */
@@ -820,6 +853,8 @@ export function reuseRowOf(b: ReuseBatch, key: string, lend?: ReuseLend) {
   const auditMs = b.auditMs.get(key);
   return {
     state: lend?.state ?? reuseStateOf(b, key),
+    // PR-671 §2: the stable reuse key (no artifact id), which the qualification record charges per run.
+    key,
     ...(lend !== undefined ? { lendingRun: lend.entry.recordedRun } : {}),
     ...(auditMs !== undefined ? { auditMs } : {}),
   };
@@ -861,4 +896,156 @@ export function reuseFlush(b: ReuseBatch, clean: boolean): number {
         n += 1;
   b.pending.clear();
   return n;
+}
+
+/**
+ * PR-671: the `keys` column's format. Rows written before it held per-artifact warm-replay keys, which no later run can
+ * match; such a row reads back with `stale` set and is never acted on (never a silent no-match). A re-seed replaces it.
+ */
+const QUALIFICATION_KEYS_FORMAT = "reuse-key";
+
+function keysOf(text: string): { keys: Record<string, number>; stale?: string } {
+  const v = JSON.parse(text) as { format?: unknown; keys?: unknown };
+  if (v.format === QUALIFICATION_KEYS_FORMAT && typeof v.keys === "object" && v.keys !== null)
+    return { keys: v.keys as Record<string, number> };
+  return {
+    keys: {},
+    stale:
+      "a record written before PR-671's reuse keys (its keys are per-artifact): re-seed the file",
+  };
+}
+
+const QUALIFICATION_SCHEMA = `CREATE TABLE IF NOT EXISTS bc_prune_qualification (
+  file TEXT NOT NULL,
+  lineage TEXT NOT NULL,
+  source_sha256 TEXT NOT NULL,
+  eligible INTEGER NOT NULL,
+  e0 INTEGER NOT NULL,
+  suffix_c INTEGER NOT NULL,
+  skipped_ms REAL NOT NULL,
+  keys TEXT NOT NULL,
+  recorded_run INTEGER NOT NULL,
+  recorded_at TEXT NOT NULL,
+  disqualified TEXT,
+  PRIMARY KEY (file, lineage)
+)`;
+
+/**
+ * PR-671 §2: the per-file qualification table, in the evidence store's file. It lives HERE, beside the store, so the
+ * pure decision module (`bc-prune-qualification.ts`) never opens the store (spec §4 test 9). It holds aggregate costs
+ * per file only, never a per-mutant verdict. Each call opens and closes the file.
+ */
+export class QualificationStore {
+  constructor(readonly path: string) {
+    if (path === "") throw new Error("QualificationStore: an empty path");
+  }
+
+  private with<T>(f: (db: Database) => T): T {
+    if (this.path !== ":memory:") mkdirSync(dirname(this.path), { recursive: true });
+    const db = new Database(this.path);
+    try {
+      db.exec(`PRAGMA busy_timeout = ${STORE_BUSY_TIMEOUT_MS};`);
+      db.exec(QUALIFICATION_SCHEMA);
+      return f(db);
+    } finally {
+      db.close();
+    }
+  }
+
+  /**
+   * A seeding run's rows replace the file's record on this lineage, except a disqualified one whose source is
+   * unchanged (rule 5: only a source change lifts it).
+   */
+  record(lineage: QualificationLineage, q: FileQualification, runId: number, at: string): void {
+    const lin = lineageOf(lineage);
+    this.with((db) =>
+      db
+        .query(
+          `INSERT INTO bc_prune_qualification (file, lineage, source_sha256, eligible, e0, suffix_c, skipped_ms, keys,
+             recorded_run, recorded_at, disqualified) VALUES (?,?,?,?,?,?,?,?,?,?,NULL)
+           ON CONFLICT(file, lineage) DO UPDATE SET source_sha256 = excluded.source_sha256,
+             eligible = excluded.eligible, e0 = excluded.e0, suffix_c = excluded.suffix_c,
+             skipped_ms = excluded.skipped_ms, keys = excluded.keys, recorded_run = excluded.recorded_run,
+             recorded_at = excluded.recorded_at, disqualified = NULL
+           WHERE disqualified IS NULL OR source_sha256 <> excluded.source_sha256`,
+        )
+        .run(
+          q.file,
+          lin,
+          q.sourceSha256,
+          q.eligible,
+          q.e0,
+          q.suffixC,
+          q.skippedMs,
+          JSON.stringify({ format: QUALIFICATION_KEYS_FORMAT, keys: q.keys }),
+          runId,
+          at,
+        ),
+    );
+  }
+
+  find(lineage: QualificationLineage, file: string): StoredQualification | undefined {
+    const r = this.with(
+      (db) =>
+        db
+          .query("SELECT * FROM bc_prune_qualification WHERE file = ? AND lineage = ?")
+          .get(file, lineageOf(lineage)) as {
+          file: string;
+          source_sha256: string;
+          eligible: number;
+          e0: number;
+          suffix_c: number;
+          skipped_ms: number;
+          keys: string;
+          recorded_run: number;
+          recorded_at: string;
+          disqualified: string | null;
+        } | null,
+    );
+    if (r === null) return undefined;
+    return {
+      file: r.file,
+      sourceSha256: r.source_sha256,
+      eligible: r.eligible,
+      e0: r.e0,
+      suffixC: r.suffix_c,
+      skippedMs: r.skipped_ms,
+      ...keysOf(r.keys),
+      recordedRun: r.recorded_run,
+      recordedAt: r.recorded_at,
+      disqualified: r.disqualified ?? undefined,
+    };
+  }
+
+  /**
+   * Spec §5 step 4: a file is disqualified while its source is unchanged. Written explicitly (never through lineage
+   * staling); a file with no row yet gets one, so a later seeding run with the same source cannot qualify it.
+   */
+  disqualify(
+    lineage: QualificationLineage,
+    file: string,
+    sourceSha256: string,
+    why: string,
+    runId: number,
+    at: string,
+  ): void {
+    this.with((db) =>
+      db
+        .query(
+          `INSERT INTO bc_prune_qualification (file, lineage, source_sha256, eligible, e0, suffix_c, skipped_ms, keys,
+             recorded_run, recorded_at, disqualified) VALUES (?,?,?,0,0,0,0,?,?,?,?)
+           ON CONFLICT(file, lineage) DO UPDATE SET source_sha256 = excluded.source_sha256,
+             disqualified = excluded.disqualified`,
+        )
+        .run(
+          file,
+          lineageOf(lineage),
+          sourceSha256,
+          JSON.stringify({ format: QUALIFICATION_KEYS_FORMAT, keys: {} }),
+          runId,
+          at,
+          why,
+        ),
+    );
+  }
 }

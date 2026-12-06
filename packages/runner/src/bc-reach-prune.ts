@@ -6,8 +6,9 @@
  * - `plan`: each mutant runs in its planned calls at the prune's ceiling and P; no replay, no decision (legs A1, A1′);
  * - `shadow`: `plan`, plus the warm replay per key and the E0/SUFFIX decision per mutant, recorded; NOTHING is dropped,
  *   so every verdict comes from the same calls a `plan` run sends (legs A, A′);
- * - `on`: refused by name until the acting half (drops, audit, attestation) is built.
- * Nothing here changes a verdict.
+ * - `on` (PR-671 step 3a): a file the qualification record admits runs the acting walk (a single replay or lent
+ *   evidence, then the walk stops after c(r)); every other file runs as `plan`. `LETHAL_BC_REACH_PRUNE_AUDIT` sets its
+ *   audit share N (default 10); it always reads the evidence store, so it needs `bcdev.replayEvidenceStore`.
  */
 import { type BackendKind, type TestMethodRef, isBcdev } from "./backend";
 import {
@@ -16,9 +17,24 @@ import {
   type ReplayVerdict,
   capEdgeWouldStop,
 } from "./bc-warm-evidence";
+import type { PruneAuditReport } from "./events";
+import type { MutantErrorCause } from "./report";
 import { objectKeyOf } from "./selection";
 
-export type PruneMode = "plan" | "shadow";
+export type PruneMode = "plan" | "shadow" | "on";
+
+/** PR-671 §5: the `failure_note` prefix of a pruned survivor a prune-audit mismatch left unchecked (no cause column). */
+export const PRUNE_UNCHECKED_NOTE_PREFIX = "[prune-unchecked]";
+
+/** PR-671 §5: the note of every bucketed row, from the run's FIRST mismatch; the store and the fold both write it. */
+export function pruneUncheckedNote(e: {
+  readonly mutantId: string;
+  readonly kind: string;
+  readonly check: string;
+  readonly test: string;
+}): string {
+  return `${PRUNE_UNCHECKED_NOTE_PREFIX} a prune audit disagreed this run (${e.kind} audit of ${e.mutantId}: ${e.check}, dropped test ${e.test}), so no pruned survivor of the run is trusted; its file is disqualified, so a fresh run runs every covering test (PR-671 §5).`;
+}
 
 export interface BcReachPruneSettings {
   readonly mode: PruneMode;
@@ -26,6 +42,144 @@ export interface BcReachPruneSettings {
   readonly doubleReplay: boolean;
   /** PR-653: `LETHAL_BC_REACH_PRUNE_REUSE=1`, with the evidence store's path (config `bcdev.replayEvidenceStore`). Absent: off. */
   readonly reuse?: { readonly storePath: string };
+  /** PR-671 §4 (`on`): 1 in N pruned survivors is audited (N 1 to 100). Absent: `PRUNE_AUDIT_DEFAULT_N`. */
+  readonly auditN?: number;
+}
+
+export const PRUNE_AUDIT_DEFAULT_N = 10;
+
+/** PR-671 §4: the hash pick. A pruned survivor is audited when the sha256 of its full site key is 0 modulo N. */
+export function pruneAuditPicked(siteKey: string, n: number): boolean {
+  const h = new Bun.CryptoHasher("sha256").update(siteKey).digest("hex");
+  return Number.parseInt(h.slice(0, 8), 16) % n === 0;
+}
+
+/**
+ * PR-671 §4: the `error` causes that mean a test failed under the mutant without a confirmed kill. Every other cause (a
+ * transport error, a lease or stop answer, a strand, a refusal, a group answer) gives no answer either way.
+ */
+export const AUDIT_FAILURE_CAUSES: ReadonlySet<string> = new Set<MutantErrorCause>([
+  "unstable",
+  "warm-prefix-unstable",
+  "timeout-unconfirmed",
+  "warm-timeout-unconfirmed",
+  "kill-not-reproduced",
+  "reused-budget-stale",
+]);
+
+export type PruneAuditResult =
+  | { readonly result: "match" }
+  | {
+      readonly result: "mismatch";
+      readonly check: "dropped-failed" | "dropped-reached";
+      readonly test: string;
+      /** Spec r8: the dropped test's failure was not a confirmed kill (counted on its own, to read flakes by). */
+      readonly unconfirmed?: true;
+    }
+  | { readonly result: "inconclusive"; readonly cause: string };
+
+/** PR-671 §9: an audit result as the report (and its `prune-audit` event) shows it. */
+export function pruneAuditReport(
+  kind: "walk" | "batch-end",
+  r: PruneAuditResult,
+): PruneAuditReport {
+  if (r.result === "match") return { kind, result: "match" };
+  if (r.result === "inconclusive") return { kind, result: "inconclusive", cause: r.cause };
+  return {
+    kind,
+    result: "mismatch",
+    check: r.check,
+    test: r.test,
+    ...(r.unconfirmed === true ? { unconfirmed: true as const } : {}),
+  };
+}
+
+/**
+ * PR-671 §4: an audited walk (the unpruned walk of a mutant the stop would have pruned), judged on its dropped tests.
+ * Match: the verdict is still `survived` and every dropped test answered "did not reach". A kill by a dropped test, or a
+ * dropped test that reached or gave no reach answer (never read as "did not reach"), is a mismatch. An `error` verdict
+ * gives no answer either way: inconclusive, by cause.
+ */
+export function classifyPruneAudit(a: {
+  readonly verdict: string;
+  readonly cause: string | undefined;
+  readonly killer: string | undefined;
+  readonly dropped: readonly string[];
+  readonly steps: readonly Pick<WalkStep, "test" | "reachedActive">[];
+}): PruneAuditResult {
+  if (a.verdict === "killed" || a.verdict === "timeout-killed") {
+    const test = a.killer ?? "(unknown)";
+    return a.dropped.includes(test)
+      ? { result: "mismatch", check: "dropped-failed", test }
+      : { result: "inconclusive", cause: `killed by a kept test ${test}` };
+  }
+  // A test that FAILED without a confirmed kill. The stop's checks proved every kept step up to c(r) passed, so on an
+  // audited walk such a failure is a dropped test's: §1's "an `error` read as `survived`", the case the audit samples.
+  if (a.verdict === "error" && a.cause !== undefined && AUDIT_FAILURE_CAUSES.has(a.cause))
+    return {
+      result: "mismatch",
+      check: "dropped-failed",
+      test: a.killer ?? `(a dropped test: ${a.cause})`,
+      unconfirmed: true,
+    };
+  if (a.verdict !== "survived") return { result: "inconclusive", cause: a.cause ?? a.verdict };
+  for (const test of a.dropped) {
+    const ran = a.steps.filter((s) => s.test === test);
+    if (ran.length === 0 || ran.some((s) => s.reachedActive !== false))
+      return { result: "mismatch", check: "dropped-reached", test };
+  }
+  return { result: "match" };
+}
+
+/**
+ * PR-671 §4 "at least one per acting file per batch": for each file with a pruned survivor and no conclusive audit this
+ * batch, its candidates in the order they are tried: SUFFIX-C survivors in run order, then E0 ones. An inconclusive
+ * audit moves on to the next.
+ */
+export function batchEndAuditCandidates<
+  T extends { readonly file: string; readonly label: string },
+>(survivors: readonly T[], audited: ReadonlySet<string>): Map<string, T[]> {
+  const by = new Map<string, T[]>();
+  for (const s of survivors) {
+    if (audited.has(s.file)) continue;
+    by.set(s.file, [...(by.get(s.file) ?? []), s]);
+  }
+  for (const [file, list] of by)
+    by.set(file, [
+      ...list.filter((s) => s.label !== "e0"),
+      ...list.filter((s) => s.label === "e0"),
+    ]);
+  return by;
+}
+
+/**
+ * PR-671 §4: a batch-end audit's re-run of the full S, mutated, judged step by step. It stops at the first test that did
+ * not pass: a dropped test that failed or timed out is a mismatch; a kept test that did not pass (a later state than the
+ * walk's own) and any other outcome (transport error, refusal, strand) give no answer: inconclusive.
+ */
+export function classifyBatchEndAudit(
+  dropped: readonly string[],
+  steps: readonly {
+    readonly test: string;
+    readonly outcome: string;
+    readonly reachedActive: boolean | undefined;
+  }[],
+): PruneAuditResult {
+  const bad = steps.find((s) => s.outcome !== "pass");
+  if (bad !== undefined) {
+    if (bad.outcome === "fail" || bad.outcome === "timeout")
+      return dropped.includes(bad.test)
+        ? { result: "mismatch", check: "dropped-failed", test: bad.test, unconfirmed: true }
+        : { result: "inconclusive", cause: `kept test ${bad.test} did not pass (${bad.outcome})` };
+    return { result: "inconclusive", cause: `${bad.test} ended ${bad.outcome}` };
+  }
+  return classifyPruneAudit({
+    verdict: "survived",
+    cause: undefined,
+    killer: undefined,
+    dropped,
+    steps,
+  });
 }
 
 /** Spec r4a: the prune's fixed ceiling, grace and P; a different value sends the spec back, never a quiet fallback. */
@@ -78,10 +232,22 @@ export function bcReachPruneFromEnv(
       "bc-reach-prune-bad-value",
       `LETHAL_BC_REACH_PRUNE_REUSE=${reuse}; only 1 or unset`,
     );
-  if (reuse === "1" && raw !== "plan" && raw !== "shadow")
+  const auditN = env.LETHAL_BC_REACH_PRUNE_AUDIT ?? "";
+  // PR-671 §4: the audit share N is `on`'s alone; its range (2 to 100) is `assertBcReachPruneOn`'s, below.
+  if (auditN !== "" && raw !== "on")
+    throw new BcReachPruneRefusedError(
+      "bc-reach-prune-bad-value",
+      `LETHAL_BC_REACH_PRUNE_AUDIT=${auditN} needs LETHAL_BC_REACH_PRUNE=on`,
+    );
+  if (auditN !== "" && !/^[0-9]+$/.test(auditN))
+    throw new BcReachPruneRefusedError(
+      "bc-reach-prune-audit-n",
+      `LETHAL_BC_REACH_PRUNE_AUDIT=${auditN}; a whole number from 2 to 100`,
+    );
+  if (reuse === "1" && raw !== "plan" && raw !== "shadow" && raw !== "on")
     throw new BcReachPruneRefusedError(
       "bc-reach-prune-reuse-needs-prune",
-      "LETHAL_BC_REACH_PRUNE_REUSE=1 needs LETHAL_BC_REACH_PRUNE=shadow or plan",
+      "LETHAL_BC_REACH_PRUNE_REUSE=1 needs LETHAL_BC_REACH_PRUNE=shadow, plan or on",
     );
   if (reuse === "1" && (replayEvidenceStore === undefined || replayEvidenceStore === ""))
     throw new BcReachPruneRefusedError(
@@ -96,15 +262,26 @@ export function bcReachPruneFromEnv(
       );
     return undefined;
   }
-  if (raw === "on")
-    throw new BcReachPruneRefusedError(
-      "bc-reach-prune-on-not-built",
-      "`on` drops tests, and its audit and attestation are not built yet; use `shadow` or `plan`",
-    );
+  // PR-671 §2: `on` reads its qualification from the evidence store, so it always uses it (REUSE=1 is implied).
+  if (raw === "on") {
+    if (replayEvidenceStore === undefined || replayEvidenceStore === "")
+      throw new BcReachPruneRefusedError(
+        "bc-reach-prune-reuse-no-store",
+        "LETHAL_BC_REACH_PRUNE=on needs replayEvidenceStore (the path of the evidence file) in the backend section of lethal.config.json: the qualification lives there",
+      );
+    const s: BcReachPruneSettings = {
+      mode: "on",
+      doubleReplay: double === "1",
+      reuse: { storePath: replayEvidenceStore },
+      ...(auditN !== "" ? { auditN: Number(auditN) } : {}),
+    };
+    assertBcReachPruneOn(s); // a double replay, and N out of 2 to 100, by name
+    return s;
+  }
   if (raw !== "plan" && raw !== "shadow")
     throw new BcReachPruneRefusedError(
       "bc-reach-prune-bad-value",
-      `LETHAL_BC_REACH_PRUNE=${raw}; one of off, plan, shadow`,
+      `LETHAL_BC_REACH_PRUNE=${raw}; one of off, plan, shadow, on`,
     );
   if (double === "1" && raw !== "shadow")
     throw new BcReachPruneRefusedError(
@@ -117,6 +294,79 @@ export function bcReachPruneFromEnv(
     ...(reuse === "1" && replayEvidenceStore !== undefined
       ? { reuse: { storePath: replayEvidenceStore } }
       : {}),
+  };
+}
+
+/** PR-671 §3 refusals of `on`, by name, before any call: it needs the evidence store (the qualification lives there) and never seeds. */
+export function assertBcReachPruneOn(s: BcReachPruneSettings): void {
+  if (s.mode !== "on") return;
+  // N = 1 audits every pruned survivor, so rule 3's saving is 0 and `on` would silently run as `plan`: refused.
+  if (s.auditN !== undefined && (!Number.isInteger(s.auditN) || s.auditN < 2 || s.auditN > 100))
+    throw new BcReachPruneRefusedError(
+      "bc-reach-prune-audit-n",
+      `the audit share N must be an integer from 2 to 100, got ${s.auditN} (N = 1 saves nothing: use plan)`,
+    );
+  if (s.reuse === undefined)
+    throw new BcReachPruneRefusedError(
+      "bc-reach-prune-reuse-no-store",
+      "`on` needs bcdev.replayEvidenceStore: the per-file qualification lives in the evidence store",
+    );
+  if (s.doubleReplay)
+    throw new BcReachPruneRefusedError(
+      "bc-reach-prune-on-double-replay",
+      "`on` never runs the double replay: acting never seeds",
+    );
+}
+
+/**
+ * PR-671 §3 step 4: the first of the acting stop's walk-state checks that fails, by name, or undefined when the walk may
+ * stop at c(r). The plan checks (on plan, at the stop index) come before it; the cap edge is computed only when every
+ * cheaper check holds.
+ */
+export function pruneStopFailure(s: {
+  readonly held: boolean;
+  readonly notReproduced: boolean;
+  readonly refusedPending: boolean;
+  readonly skipped: boolean;
+  readonly aloneQueued: boolean;
+  readonly walkClosed: boolean;
+  readonly survived: boolean;
+  readonly nonPass: boolean;
+  readonly layout: boolean;
+  readonly capEdge: () => boolean;
+}): string | undefined {
+  if (s.held) return "held";
+  if (s.notReproduced) return "kill-not-reproduced";
+  if (s.refusedPending) return "refused-pending";
+  if (s.skipped) return "skipped-codeunit";
+  if (s.aloneQueued) return "alone-queue";
+  if (s.walkClosed) return "walk-closed";
+  if (!s.survived) return "not-survived";
+  // The catch-all: any step that was not a pass means the unpruned walk may still act on it.
+  if (s.nonPass) return "step-not-pass";
+  if (s.layout) return "layout";
+  if (s.capEdge()) return "cap-edge";
+  return undefined;
+}
+
+/**
+ * PR-671 §3 (the attempted-set guard): the tests a survivor must have been attempted against are the full S minus the
+ * skipped codeunits' tests and minus exactly the tests the walk dropped. Anything else missing, or any attempt beyond
+ * what is wanted, is `group-coverage-incomplete` (R198). Keys are `testKeyOf` spellings.
+ */
+export function attemptedSetGap(a: {
+  readonly ordered: readonly string[];
+  readonly skipped: ReadonlySet<string>;
+  readonly pruned: ReadonlySet<string>;
+  readonly attempted: ReadonlySet<string>;
+}): { readonly missing: readonly string[]; readonly wanted: number; readonly incomplete: boolean } {
+  const wanted = new Set(a.ordered.filter((k) => !a.skipped.has(k) && !a.pruned.has(k)));
+  const missing = [...wanted].filter((k) => !a.attempted.has(k));
+  const counted = [...a.attempted].filter((k) => !a.skipped.has(k)).length;
+  return {
+    missing,
+    wanted: wanted.size,
+    incomplete: missing.length > 0 || counted !== wanted.size,
   };
 }
 
@@ -223,6 +473,8 @@ export interface PruneReplay {
   /** PR-653: set only with the reuse knob: what the evidence store did for this key, and the run that recorded a lent entry. */
   readonly reuse?: {
     readonly state: string;
+    /** PR-671: the stable reuse key (PR-653 `reuseKeyOf`), never the per-artifact warm-replay key. */
+    readonly key: string;
     readonly lendingRun?: number;
     /** The wall time (ms) of this key's audit before the walk, when it was audited. */
     readonly auditMs?: number;
@@ -347,6 +599,31 @@ export function decideShadow(a: {
   };
 }
 
+/**
+ * PR-671 §1, SUFFIX-C: drop only the decided non-reaching tests in planned calls AFTER c(r), the call of the last test
+ * that is reaching or undecided; a tail inside c(r) shares r's session and is kept. E0 and "none" are unchanged.
+ * Throws when a test of S is in no planned call (a corrupt plan; the shadow writer warns by name).
+ */
+export function suffixByCall(
+  d: ShadowDecision,
+  calls: readonly (readonly number[])[],
+): { readonly decisionC: ShadowDecision["decision"]; readonly droppedC: readonly string[] } {
+  if (d.decision !== "SUFFIX") return { decisionC: d.decision, droppedC: d.dropped };
+  const callOf = new Map<number, number>();
+  for (const [ci, c] of calls.entries()) for (const i of c) callOf.set(i, ci);
+  const r = d.pairs.length - d.dropped.length - 1;
+  const cr = callOf.get(r);
+  if (cr === undefined)
+    throw new Error(`SUFFIX-C: test ${r} (the last kept) is in no planned call`);
+  const droppedC = d.pairs.flatMap((p, i) => {
+    if (i <= r) return [];
+    const c = callOf.get(i);
+    if (c === undefined) throw new Error(`SUFFIX-C: dropped test ${p.test} is in no planned call`);
+    return c > cr ? [p.test] : [];
+  });
+  return { decisionC: droppedC.length > 0 ? "SUFFIX" : "none", droppedC };
+}
+
 /** One covering step of the mutant's own walk, as the shadow needs it. */
 export interface WalkStep {
   readonly test: string;
@@ -451,11 +728,41 @@ export function pruneRowOf(a: {
   /** Each test in the batch's `od` -> the mutant whose replay added it. */
   readonly odFoundBy: ReadonlyMap<string, string>;
   readonly replay: PruneReplay | undefined;
+  /** PR-671 (`on`): the file's qualification decision, and how the acting walk ended. Absent outside `on`. */
+  readonly acting?: {
+    readonly qualification: {
+      readonly act: boolean;
+      readonly why?: string;
+      readonly netMs?: number;
+    };
+    /** Exactly the tests of the dropped planned calls; empty when the walk did not stop. */
+    readonly prunedTests: readonly string[];
+    /** `suffix N` or `e0`, set only when the walk stopped. */
+    readonly pruned?: string;
+    /** The first check that kept a decided drop from happening. */
+    readonly notStopped?: string;
+    /** §4: this walk was a picked audit (the stop was not taken), with its tests that would have been dropped. */
+    readonly audit?: PruneAuditResult & {
+      readonly kind: "walk";
+      readonly dropped: readonly string[];
+    };
+  };
 }) {
   const tests = a.methods.map((x) => x.key);
+  const acting =
+    a.acting === undefined
+      ? {}
+      : {
+          qualification: a.acting.qualification,
+          prunedTests: a.acting.prunedTests,
+          pruned: a.acting.pruned ?? null,
+          notStopped: a.acting.notStopped ?? null,
+          audit: a.acting.audit ?? null,
+        };
   const layout = layoutDeviation(a.steps);
   const od = [...a.od].sort();
   const base = {
+    ...acting,
     od,
     odFoundBy: Object.fromEntries(od.map((t) => [t, a.odFoundBy.get(t) ?? null])),
     walk: a.walk,
@@ -542,6 +849,7 @@ export function pruneRowOf(a: {
     ineligible: decision.ineligible,
     decision: decision.decision,
     dropped: decision.dropped,
+    ...suffixByCall(decision, a.plan.calls),
     deviated: deviated ?? null,
     capEdge: edge,
     pairs: decision.pairs.map((p) => ({ test: p.test, state: p.state, own: ownOf(p.test) })),
@@ -553,6 +861,7 @@ export function pruneRowOf(a: {
         : {
             decision: onPlan.decision,
             dropped: onPlan.dropped,
+            ...suffixByCall(onPlan, a.plan.calls),
             pairs: onPlan.pairs.map((p) => ({ test: p.test, state: p.state, own: ownOf(p.test) })),
           },
   };
