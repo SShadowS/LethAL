@@ -331,6 +331,11 @@ export function isShutdownAnswer(outcome: ReadLineOutcome): boolean {
 
 export class AlRunnerServer {
   private proc: ServerProcessHandle | undefined;
+  /**
+   * PR-680 (review S1): how many `runEntries` requests this process was sent (the mutant requests, the carry walk, the
+   * coverage and echo windows, the batch path, the warm-ups). The echo-drop depth cap reads it, less the warm-ups.
+   */
+  entriesRequests = 0;
   /** R952: the running child's pid (undefined before `start` or in a fake without one). */
   get pid(): number | undefined {
     return this.proc?.pid;
@@ -598,6 +603,7 @@ export class AlRunnerServer {
      */
     stopAtTimeout = false,
   ): Promise<EntriesAnswer> {
+    this.entriesRequests += 1; // PR-680: every request this daemon is sent, whoever sends it (counted in ONE place)
     const proc = this.proc;
     const stdout = this.stdout;
     if (proc === undefined || stdout === undefined) {

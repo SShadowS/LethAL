@@ -197,6 +197,8 @@
     "al-runner-v3-update.ts",
     "al-runner-v3-sidecar-fact.ts",
     "al-runner-v3-sidecar-fact.test.ts",
+    "al-runner-v3-echo-mode-facts.ts",
+    "al-runner-v3-echo-mode-facts.test.ts",
     "upstream-fixed-scan.test.ts",
     "upstream-fixed-scan.ts",
     "upstream-repros.test.ts",

@@ -2828,7 +2828,7 @@ export const V3_ENTRY_FACTS = [
 ] as const;
 
 /** The reader message's `key=value` key of each fact, and whether its positive control is live. */
-const ENTRY_CHANNELS: Readonly<
+export const ENTRY_CHANNELS: Readonly<
   Record<(typeof V3_ENTRY_FACTS)[number], { readonly key: string; readonly live: boolean }>
 > = {
   "entry-no-cross-selector-cache": { key: "selector", live: true },
@@ -2857,7 +2857,7 @@ export const ENTRY_DEAD_PREFIX = "dead probe:";
  * (ids 50460-50469: a test-side SingleInstance and the test codeunit 50460). Test order: A_Reader1, B_Writer, C_Reader2.
  * Readers ALWAYS fail with `MEASURED` and every channel's value (`key=value` pairs the judge parses).
  */
-const ENTRY_TARGET_AL = `codeunit 50450 "P442 Selector"
+export const ENTRY_TARGET_AL = `codeunit 50450 "P442 Selector"
 {
     SingleInstance = true;
 
@@ -3033,7 +3033,7 @@ codeunit 50457 "P442 Stores"
 }
 `;
 
-const ENTRY_TESTS_AL = `codeunit 50461 "P442 Test SI"
+export const ENTRY_TESTS_AL = `codeunit 50461 "P442 Test SI"
 {
     SingleInstance = true;
 
@@ -3234,7 +3234,7 @@ export interface EntryRun {
 }
 
 /** `key=value` pairs of a reader message; a value is `[...]` or a run of non-space characters. */
-function parseReaderMessage(m: string | undefined): Record<string, string> {
+export function parseReaderMessage(m: string | undefined): Record<string, string> {
   const out: Record<string, string> = {};
   for (const x of (m ?? "").matchAll(/(\w+)=(\[[^\]]*\]|\S+)/g)) {
     const [, k, v] = x;
@@ -3281,7 +3281,7 @@ export function readEntryRun(
 }
 
 /** The first reader's literal default of a channel: a dirty state before the probe must not read as "clean". */
-function isCleanDefault(key: string, v: string): boolean {
+export function isCleanDefault(key: string, v: string): boolean {
   if (key === "lasterr") return v === "[]";
   if (key === "language") return v === "1033";
   if (key === "workdate") return v !== "2031-01-01";
