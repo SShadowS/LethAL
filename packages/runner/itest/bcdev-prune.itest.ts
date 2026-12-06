@@ -119,8 +119,8 @@ const GATE = "bcdev-prune";
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CONNECTION_DIR = join(HERE, "..", "..", "..", "fixtures", "sandbox-app");
 const CONFIG_LOCAL_PATH = itestConfigPath(CONNECTION_DIR);
-if (REPLAY_ROOT === undefined) printItestTarget(CONFIG_LOCAL_PATH);
-else console.log(`[itest replay] ${REPLAY_ROOT}: no server is called`);
+printItestTarget(CONFIG_LOCAL_PATH);
+if (REPLAY_ROOT !== undefined) console.log(`[itest replay] ${REPLAY_ROOT}: no server is called`);
 const LAUNCH_LOCAL_PATH = itestLaunchPath(CONNECTION_DIR);
 const BASELINE_PATH = join(HERE, "bcdev.prune.baseline.json");
 
