@@ -118,6 +118,8 @@ class Stub implements ExecutionBackend {
   failUnder?: { method: string; once?: true };
   /** A method that times out under the mutant. */
   timeoutUnder?: string;
+  /** Every answer says it observed nothing of the selector (§G: the batch never attests). */
+  noAttest = false;
   /** The first mutant call answers `cap` after its first method. */
   capFirstMutantCall = false;
   /** A method that fails under the mutant AND in its unmutated cold confirm (not the baseline): unstable, the walk goes on. */
@@ -203,7 +205,7 @@ class Stub implements ExecutionBackend {
             },
           }
         : {}),
-      attestation: { observedAny: true, identityMismatch: false },
+      attestation: { observedAny: !this.noAttest, identityMismatch: false },
       ...(opts.coverage === "none" ? { reachedActive: active !== null } : {}),
       sessionId: this.session++,
       testRunsBefore: 0,
@@ -267,7 +269,7 @@ class Stub implements ExecutionBackend {
       measuredDurationMs: 1000,
       sessionId,
       testRunsBefore: 0,
-      attestation: { observedAny: true, identityMismatch: false },
+      attestation: { observedAny: !this.noAttest, identityMismatch: false },
       reachedActive:
         active !== null &&
         (this.reachUnderMutant === undefined || this.reachUnderMutant.has(m.ref.method)),
@@ -467,7 +469,7 @@ describe("PR-671 step 3a: the acting walk", () => {
     r.store.close();
   });
 
-  test("E0 (§3 step 6): the batch's first E0 mutant runs unpruned to earn the attested run; later E0 mutants stop", async () => {
+  test("E0 (§3 step 6, r9 bound): of two E0 mutants before any SUFFIX walk, the first runs unpruned and attests; the second stops", async () => {
     const path = evidencePath();
     const first = await go({
       prune: shadowSeed(path),
@@ -498,6 +500,9 @@ describe("PR-671 step 3a: the acting walk", () => {
       ["M0003", "e0", null],
     ]);
     expect(underM1(r.backend)).toEqual(FULL_PLAN);
+    expect(r.report.mutants[0]?.failureNote ?? "").toContain(
+      "[bc-reach-prune: not stopped, e0-unattested]",
+    );
     // M0002's three calls are §4's batch-end audit of it (evidence); M0003 sends nothing.
     expect(r.store.listPruneAudits(1).map((a) => [a.mutantId, a.kind])).toEqual([
       ["M0002", "batch-end"],
@@ -506,6 +511,44 @@ describe("PR-671 step 3a: the acting walk", () => {
     // Before step 6 §G discarded this batch's verdicts and quarantined the tier (result.md, 2026-12-05).
     expect(r.report.quarantined).toBeUndefined();
     expect(r.report.mutants.map((m) => m.verdict)).toEqual(["survived", "survived", "survived"]);
+    r.store.close();
+  });
+
+  test("E0 (§3 step 6): an unpruned E0 walk that does not attest leaves the next E0 mutant unpruned too", async () => {
+    const path = evidencePath();
+    const first = await go({
+      prune: shadowSeed(path),
+      setup: (b) => {
+        b.reached = new Set();
+      },
+    });
+    first.store.close();
+    const r = await go({
+      prune: on(path),
+      setup: (b) => {
+        b.reached = new Set();
+        b.reachUnderMutant = new Set();
+        b.noAttest = true;
+      },
+    });
+    const rows = r.store
+      .listPruneShadow(1)
+      .filter((x) => /^M000/.test(x.mutantId))
+      .map((x) => {
+        const p = x.payload as { pruned?: string; notStopped?: string };
+        return [x.mutantId, p.pruned ?? null, p.notStopped ?? null];
+      });
+    // The bound "at most one" holds only for an unpruned walk that attests: here none does, so every E0 mutant runs its
+    // full plan (nothing dropped) and §G judges the batch exactly as without the prune (spec r9).
+    expect(rows).toEqual([
+      ["M0001", null, "e0-unattested"],
+      ["M0002", null, "e0-unattested"],
+      ["M0003", null, "e0-unattested"],
+    ]);
+    for (const id of ["M0001", "M0002", "M0003"])
+      expect(r.backend.manyCalls.filter((c) => c.active === id)).toHaveLength(3);
+    expect(r.report.quarantined).toBeDefined();
+    expect(r.report.mutants.map((m) => m.verdict)).toEqual(["error", "error", "error"]);
     r.store.close();
   });
 
