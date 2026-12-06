@@ -17,6 +17,7 @@ import {
 import { tmpdir } from "node:os";
 import path, { dirname, join, relative, resolve } from "node:path";
 import { V3_GATE_LEGS } from "../packages/runner/itest/al-runner-v3-gate";
+import { assemblyFingerprint } from "../packages/runner/src/al-runner-v3-assembly-fingerprint";
 import { V3_CAPABILITY_FACTS } from "../packages/runner/src/al-runner-v3-contract";
 import { type GatedBuild, checkGated, parseGated } from "../packages/runner/src/al-runner-v3-pin";
 import {
@@ -3220,9 +3221,15 @@ linuxOnly("R814: the two tracks", () => {
       const gatedFile = join(await current(), ".gated");
       const file = join(root, ECHO_MODE_CONFIG_FILE);
       let calls = 0;
+      // the folders' real fingerprint, as the real leg EM records it (the carry compares it: PR-718 review #1)
+      await writeFile(join((await asmDirs())[0] ?? "", "A.dll"), "a");
+      const fp = await assemblyFingerprint(await asmDirs());
       const counted = async (binary: string, outFile: string) => {
         calls++;
-        await realish(ALL_MATCH)(binary, outFile);
+        await realish(ALL_MATCH, { assemblyHash: fp.hash, assemblyFiles: fp.files })(
+          binary,
+          outFile,
+        );
       };
       const regate = async (code: string) => {
         const { deps, seen } = fake({ outcome: "pass", receiptSha: sha("alpha2") });
@@ -3253,12 +3260,21 @@ linuxOnly("R814: the two tracks", () => {
       expect(calls).toBe(2);
       expect(third.logs).not.toContain("leg EM carried");
       expect(third.g.echoDropCodeSha).toBe(sha("code-2"));
+      // new DLL bytes at the same folder path, same size, later mtime: EM runs again
+      const dll = join((await asmDirs())[0] ?? "", "A.dll");
+      await writeFile(dll, "b");
+      const { utimes } = await import("node:fs/promises");
+      await utimes(dll, new Date(), new Date(Date.now() + 60_000));
+      await regate(sha("code-2"));
+      expect(calls).toBe(3);
     });
 
     // R1371: each carry-key input, one at a time. Red: drop any one compare in carryEchoMode.
     test("carryEchoMode carries only when every input equals the record's", async () => {
       resetEmNotMeasured();
       const dirs = await asmDirs();
+      await writeFile(join(dirs[0] ?? "", "A.dll"), "a");
+      const fp = await assemblyFingerprint(dirs);
       const base = {
         binarySha256: sha("bin"),
         echoDropFacts: { "echo-drop-leg": "matches", "echo-drop:sidecar": "matches" },
@@ -3267,8 +3283,8 @@ linuxOnly("R814: the two tracks", () => {
         echoDropCodeSha: sha("code"),
         echoDropAssemblyDirs: dirs,
         echoDropAssemblyDirsSha: assemblyDirsSha(dirs),
-        echoDropAssemblyHash: ASM_HASH,
-        echoDropAssemblyFiles: 2,
+        echoDropAssemblyHash: fp.hash,
+        echoDropAssemblyFiles: fp.files,
         echoDropRequests: 600,
         echoDropPool: 4,
         gatedAt: "g",
@@ -3307,6 +3323,13 @@ linuxOnly("R814: the two tracks", () => {
           { ...d, echoModeConfigSource: async () => ({ path: "/x", sha256: "missing" }) },
         ],
         ["folders", { ...base, echoDropAssemblyDirsSha: other } as GatedBuild, on, d],
+        ["folder contents", { ...base, echoDropAssemblyHash: other } as GatedBuild, on, d],
+        [
+          "folder file count",
+          { ...base, echoDropAssemblyFiles: fp.files + 1 } as GatedBuild,
+          on,
+          d,
+        ],
         [
           "no EM key",
           { ...base, echoDropFacts: { "echo-drop-leg": "matches" } } as unknown as GatedBuild,
@@ -3324,35 +3347,60 @@ linuxOnly("R814: the two tracks", () => {
         expect([what, await carryEchoMode(dd, "t", g, o)]).toEqual([what, undefined]);
     });
 
-    // R1371: what the code sha covers. Red: leave a file out of the hash loop.
-    test("emCodeSha moves when any EM code file changes, and not otherwise", async () => {
-      const repo = await mkdtemp(join(tmpdir(), "lethal-r1371-code-"));
-      try {
+    // R1371: what the code sha covers. Red: leave a file out of the hash loop, hash only one of the two checkouts, or
+    // leave out the worktree's fact list (PR-718 review #2).
+    test("emCodeSha moves when any EM code file changes in the worktree OR this checkout, or the worktree's fact list does", async () => {
+      const made: string[] = [];
+      const checkout = async (facts?: readonly string[]) => {
+        const repo = await mkdtemp(join(tmpdir(), "lethal-r1371-code-"));
+        made.push(repo);
         for (const f of EM_CODE_FILES) {
           await mkdir(dirname(join(repo, f)), { recursive: true });
           await writeFile(join(repo, f), `// ${f}\n`);
         }
-        const a = await emCodeSha(repo);
-        expect(await emCodeSha(repo)).toBe(a);
-        for (const f of EM_CODE_FILES) {
-          await writeFile(join(repo, f), `// ${f} changed\n`);
-          expect([f, await emCodeSha(repo)]).not.toEqual([f, a]);
-          await writeFile(join(repo, f), `// ${f}\n`);
+        if (facts !== undefined) {
+          const pins = join(repo, "packages/runner/src/al-runner-v3-pins.ts");
+          await mkdir(dirname(pins), { recursive: true });
+          await writeFile(pins, `export const ECHO_MODE_FACTS = ${JSON.stringify(facts)};\n`);
         }
-        expect(await emCodeSha(repo)).toBe(a);
+        return repo;
+      };
+      try {
+        const two = ["echo-drop:sidecar", "echo-drop:sidecar+stop"];
+        const wt = await checkout(two);
+        const self = await checkout();
+        const a = await emCodeSha(wt, self);
+        expect(await emCodeSha(wt, self)).toBe(a);
+        for (const root of [wt, self])
+          for (const f of EM_CODE_FILES) {
+            await writeFile(join(root, f), `// ${f} changed\n`);
+            expect([root, f, await emCodeSha(wt, self)]).not.toEqual([root, f, a]);
+            await writeFile(join(root, f), `// ${f}\n`);
+          }
+        expect(await emCodeSha(wt, self)).toBe(a);
+        // the same files, another fact list in the worktree (a fresh folder: an imported module is cached by path)
+        expect(await emCodeSha(await checkout(two), self)).toBe(a);
+        expect(await emCodeSha(await checkout(["echo-drop:sidecar"]), self)).not.toBe(a);
+        // a worktree whose pins export no fact list: refused, so the carry (which catches) runs EM
+        const none = await checkout();
+        await writeFile(
+          join(none, "packages/runner/src/al-runner-v3-pins.ts"),
+          "export const X = 1;\n",
+        );
+        await expect(emCodeSha(none, self)).rejects.toThrow("exports no ECHO_MODE_FACTS");
       } finally {
-        await rm(repo, { recursive: true, force: true });
+        for (const d of made) await rm(d, { recursive: true, force: true });
       }
     });
 
-    // R1371: the file list keeps up with EM's imports. Red: add a repo import to either EM file without listing it.
-    test("every repo import of the two EM files is in EM_CODE_FILES or EM_CODE_EXEMPT", async () => {
+    // R1371: the file list keeps up with EM's imports, followed import by import (PR-718 review #3). Red: add a repo
+    // import to a listed file without listing it, or check only the two EM files' own imports.
+    test("every repo import of every EM code file is in EM_CODE_FILES or EM_CODE_EXEMPT", async () => {
       const repo = dirname(import.meta.dir);
       const listed = new Set([...EM_CODE_FILES, ...Object.keys(EM_CODE_EXEMPT)]);
-      for (const f of [
-        "scripts/al-runner-v3-echo-mode-facts.ts",
-        "packages/runner/src/al-runner-v3-echo-mode.ts",
-      ]) {
+      // the walk's reach: al-runner-rows.ts is imported only by listed files, never by the two EM files themselves
+      expect(EM_CODE_FILES).toContain("packages/runner/src/al-runner-rows.ts");
+      for (const f of EM_CODE_FILES) {
         const src = await readFile(join(repo, f), "utf8");
         for (const m of src.matchAll(/from "([^"]+)"/g)) {
           const spec = m[1] ?? "";

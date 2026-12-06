@@ -86,7 +86,10 @@ import {
   V3_GATE_LEGS,
   gateOutcome,
 } from "../packages/runner/itest/al-runner-v3-gate";
-import { realDirs } from "../packages/runner/src/al-runner-v3-assembly-fingerprint";
+import {
+  assemblyFingerprint,
+  realDirs,
+} from "../packages/runner/src/al-runner-v3-assembly-fingerprint";
 import { V3_CAPABILITY_FACTS } from "../packages/runner/src/al-runner-v3-contract";
 import {
   type EchoModeConfig,
@@ -462,9 +465,9 @@ export function resetEmNotMeasured(): void {
 
 /**
  * R1371 (PR-718, orchestrator's ruling): the repo files whose code decides what leg EM measures: its facts script, the
- * echo-mode module, and the repo modules the two import that shape the daemon and its requests. `emCodeSha` hashes them,
- * with `legEchoMode`'s own source and the fact list. A test pins that every repo import of the two EM files is here or
- * in `EM_CODE_EXEMPT`.
+ * echo-mode module, and the repo modules they import, followed import by import, that shape the daemon, its requests and
+ * how its rows are read. `emCodeSha` hashes them, with `legEchoMode`'s own source and the fact list. A test pins that
+ * every repo import of every file here is here too or in `EM_CODE_EXEMPT` (the walk stops at an exempt file).
  */
 export const EM_CODE_FILES: readonly string[] = [
   "scripts/al-runner-v3-echo-mode-facts.ts",
@@ -475,6 +478,9 @@ export const EM_CODE_FILES: readonly string[] = [
   "packages/runner/src/al-runner-v3-entries.ts",
   "packages/runner/src/al-runner-v3-seed.ts",
   "scripts/al-runner-v3-sidecar-fact.ts",
+  "packages/runner/src/al-runner-v3-sidecar-fact.ts",
+  // the refusal and timeout texts the daemon and the entries module read rows by (PR-718 review #3)
+  "packages/runner/src/al-runner-rows.ts",
 ];
 
 /**
@@ -482,24 +488,50 @@ export const EM_CODE_FILES: readonly string[] = [
  * value (`ECHO_MODE_FACTS`), not by its file, which holds every pin and changes daily.
  */
 export const EM_CODE_EXEMPT: Readonly<Record<string, string>> = {
-  "packages/runner/src/al-runner-v3-pins.ts": "only ECHO_MODE_FACTS is read; hashed by value",
+  "packages/runner/src/al-runner-v3-pins.ts":
+    "only ECHO_MODE_FACTS is read; hashed by value, from this process AND the gate worktree",
   "packages/runner/src/al-runner-v3-pin.ts": "only sha256OfFile (a file hash)",
-  "packages/runner/src/publisher.ts": "only absToolPath (a path helper)",
+  "packages/runner/src/publisher.ts": "only absToolPath and the spawn seam (process helpers)",
   "packages/runner/src/walk.ts": "only walkFiles (a directory walk)",
+  "packages/runner/src/clock.ts": "only monoNow (a clock)",
+  "packages/runner/src/home.ts": "only homeDir (a path)",
+  "packages/runner/src/backend.ts": "types only",
+  "packages/runner/src/al-runner-v3-backend.ts":
+    "contract.ts takes decodeV3Rows and the dependency-stop readers from it (the refusal prefix is al-runner-rows.ts's, hashed); the file changes most days, so hashing it would end every carry (orchestrator to rule)",
+  "packages/runner/src/al-runner-v3-probe.ts":
+    "the leg-C contract probe's AL; leg EM does not call it",
+  "packages/runner/src/al-runner-v3-texts.ts":
+    "BC texts for leg C's facts; leg EM does not read them",
+  "packages/runner/src/artifact.ts": "the leg-C probe's compile; leg EM does not call it",
   "@lethal/schemata": "only SELECTOR_RESOURCE_NAME, a constant hashed by value",
 };
 
-/** R1371: sha256 of EM's code in `repo`: each file's path and bytes, `legEchoMode`'s source, and the hashed values. */
-export async function emCodeSha(repo: string): Promise<string> {
+/**
+ * R1371: sha256 of EM's code: each file's path and bytes in the gate worktree `repo` (where the facts script runs) AND
+ * in this process's own checkout (where `legEchoMode`, the output parser and the folder checks run; PR-718 review #2),
+ * `legEchoMode`'s source, and the fact list from both (the worktree's is the one its facts script emits).
+ */
+export async function emCodeSha(
+  repo: string,
+  self: string = dirname(import.meta.dir),
+): Promise<string> {
   const h = createHash("sha256");
-  for (const f of EM_CODE_FILES)
-    h.update(f)
-      .update("\0")
-      .update(await readFile(join(repo, f)))
-      .update("\0");
+  for (const root of [repo, self])
+    for (const f of EM_CODE_FILES)
+      h.update(f)
+        .update("\0")
+        .update(await readFile(join(root, f)))
+        .update("\0");
+  const worktreePins: { readonly ECHO_MODE_FACTS?: unknown } = await import(
+    join(repo, "packages/runner/src/al-runner-v3-pins.ts")
+  );
+  if (worktreePins.ECHO_MODE_FACTS === undefined)
+    throw new Error(`the gate worktree ${repo} exports no ECHO_MODE_FACTS`);
   h.update(legEchoMode.toString())
     .update("\0")
     .update(JSON.stringify(ECHO_MODE_FACTS))
+    .update("\0")
+    .update(JSON.stringify(worktreePins.ECHO_MODE_FACTS))
     .update("\0")
     .update(SELECTOR_RESOURCE_NAME);
   return h.digest("hex");
@@ -508,7 +540,7 @@ export async function emCodeSha(repo: string): Promise<string> {
 /**
  * R1371 (PR-718): leg EM's carry. When the record being re-gated (`gated`) carries EM keys measured under exactly this
  * pass's inputs (the binary sha256, the sidecar sha256, the config file's sha256, the ordered realpath'd folders' sha,
- * and EM's code sha), its keys and provenance are carried and no daemon starts. Any input differing, missing or
+ * the folders' fingerprint (hash and file count), and EM's code sha), its keys and provenance are carried and no daemon starts. Any input differing, missing or
  * unreadable: `undefined`, and leg EM runs. Never throws.
  */
 export async function carryEchoMode(
@@ -530,6 +562,9 @@ export async function carryEchoMode(
     const config = await deps.echoModeConfig?.();
     if (src === undefined || src.sha256 === "missing" || config === undefined) return undefined;
     const dirs = gated.echoDropAssemblyDirs;
+    // The folders' CONTENTS as well as their paths (PR-718 review #1): the fingerprint leg EM records, so new DLLs at
+    // the same path re-run EM. A folder that cannot be listed throws, and the catch below runs EM.
+    const now = await assemblyFingerprint(config.assemblyDirs);
     if (
       Object.keys(keys).length === 0 ||
       gated.binarySha256 !== on.binarySha256 ||
@@ -537,9 +572,9 @@ export async function carryEchoMode(
       gated.echoDropConfigSha !== src.sha256 ||
       gated.echoDropCodeSha !== on.codeSha ||
       dirs === undefined ||
-      gated.echoDropAssemblyDirsSha !== assemblyDirsSha(await realDirs(config.assemblyDirs)) ||
-      gated.echoDropAssemblyHash === undefined ||
-      gated.echoDropAssemblyFiles === undefined ||
+      gated.echoDropAssemblyDirsSha !== assemblyDirsSha(now.dirs) ||
+      gated.echoDropAssemblyHash !== now.hash ||
+      gated.echoDropAssemblyFiles !== now.files ||
       gated.echoDropRequests === undefined ||
       gated.echoDropPool === undefined
     )
@@ -552,8 +587,8 @@ export async function carryEchoMode(
       facts: keys,
       sidecarSha: on.sidecarSha256,
       assemblyDirs: dirs,
-      assemblyHash: gated.echoDropAssemblyHash,
-      assemblyFiles: gated.echoDropAssemblyFiles,
+      assemblyHash: now.hash,
+      assemblyFiles: now.files,
       requests: gated.echoDropRequests,
       pool: gated.echoDropPool,
     };
