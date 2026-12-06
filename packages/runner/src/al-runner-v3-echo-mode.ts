@@ -140,7 +140,11 @@ export function parseEchoModeConfig(raw: unknown): EchoModeConfig {
   // The names go into generated AL: only the characters of an assembly or type name.
   if (typeof p.assembly !== "string" || !/^[\w.-]+$/.test(p.assembly))
     throw new Error('echo-mode config: "probeType.assembly" is not an assembly name');
-  if (typeof p.type !== "string" || !/^[\w.+]+$/.test(p.type))
+  if (typeof p.type === "string" && p.type.includes("+"))
+    throw new Error(
+      `echo-mode config: "probeType.type" ${JSON.stringify(p.type)} names a nested type ('+'): the probe constructs the type with its last dotted name, which is not valid AL for a nested type. Name a top-level type with a public no-arg constructor`,
+    );
+  if (typeof p.type !== "string" || !/^[\w.]+$/.test(p.type))
     throw new Error('echo-mode config: "probeType.type" is not a type name');
   return { assemblyDirs: dirs as string[], probeType: { assembly: p.assembly, type: p.type } };
 }
@@ -444,6 +448,11 @@ const BASE_PLAN: Readonly<Record<EchoRunKind, readonly { stop: boolean; echoed: 
 export function echoModeRequestPlan(
   run: EchoRunKind,
   total: number = ECHO_MODE_REQUESTS,
+  /**
+   * `longNoEcho` (review M4): the first plan cycle is unchanged (so request 2 is still ECHOED), then NO request carries an
+   * echo for the rest of the daemon's requests (stop and no-stop shapes of P are kept).
+   */
+  opts: { readonly longNoEcho?: boolean } = {},
 ): readonly EchoPlanStep[] {
   const base = BASE_PLAN[run];
   if (!Number.isInteger(total) || total < base.length)
@@ -453,8 +462,31 @@ export function echoModeRequestPlan(
   return Array.from({ length: total }, (_, index) => {
     const step = base[index % base.length];
     if (step === undefined) throw new Error("echo-mode probe: empty plan");
-    return { index, ...step };
+    return {
+      index,
+      ...step,
+      ...(opts.longNoEcho === true && index >= base.length ? { echoed: false } : {}),
+    };
   });
+}
+
+/**
+ * Review M4 (orchestrator ruling): ONE cell of the 12, the production default (login replay off, `runSelectedOnly` with
+ * test isolation `test`), runs its daemons (N and P) with a plan whose echo is asked once, at request 2, and never again for
+ * the rest of the daemon's requests: production drops its echoes for ~600 requests, which the repeating plan never
+ * measured. Every other cell keeps the repeating plan.
+ */
+export const LONG_NO_ECHO_CELL = { replay: false, mode: "T-flag" } as const;
+
+/** The plan of the daemon of cell (`replay`, `mode`) and run kind `run`: the ONE function the probe and the judge both use. */
+export function echoModePlanFor(
+  run: EchoRunKind,
+  replay: boolean,
+  mode: EntryMode,
+  total: number = ECHO_MODE_REQUESTS,
+): readonly EchoPlanStep[] {
+  const long = replay === LONG_NO_ECHO_CELL.replay && mode === LONG_NO_ECHO_CELL.mode;
+  return echoModeRequestPlan(run, total, { longNoEcho: long });
 }
 
 /** The resources of the first planned requests (PR-442's Z/A/B first), per run. */
@@ -800,11 +832,13 @@ function judgeRuns(
   warmShas: Readonly<Record<string, string>> | undefined,
 ): RunVerdict {
   const v = newVerdict();
-  const plan = echoModeRequestPlan(run, ctx.requests);
-  const planned = plan.map((q) => `${q.index}${q.stop ? "s" : ""}${q.echoed ? "e" : ""}`).join(",");
   for (const replay of [false, true])
     for (const mode of ENTRY_MODES) {
       const label = `${run} replay=${replay ? 1 : 0} ${mode}`;
+      // each daemon is judged against ITS OWN plan (the long no-echo cell has another one)
+      const planned = echoModePlanFor(run, replay, mode, ctx.requests)
+        .map((q) => `${q.index}${q.stop ? "s" : ""}${q.echoed ? "e" : ""}`)
+        .join(",");
       const r = runs.find((x) => x.run === run && x.replay === replay && x.mode === mode);
       if (r === undefined) {
         v.missing.push(`${label}: no run`);
@@ -1676,7 +1710,7 @@ export async function runEchoModeProbe(
             evidence: `d${k} warm-up ${evidenceOfAnswer(warmup)}`,
           };
       }
-      for (const step of echoModeRequestPlan(run, requests)) {
+      for (const step of echoModePlanFor(run, replay, mode, requests)) {
         if (failFast !== undefined) break;
         // Fresh nonces for this request's es entries: never reused across requests, runs or daemons.
         const made = echoModeBody(

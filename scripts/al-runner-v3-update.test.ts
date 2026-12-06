@@ -2954,12 +2954,31 @@ linuxOnly("R814: the two tracks", () => {
       const [r] = await ledger();
       expect(r.echoDropFacts).toEqual(want);
       expect(r.echoDropSidecarSha).toBe(sha("dll"));
-      expect([
-        r.echoDropAssemblyDirs,
-        r.echoDropAssemblyHash,
-        r.echoDropAssemblyFiles,
-        r.echoDropRequests,
-      ]).toEqual([dirs, ASM_HASH, 2, 600]);
+      expect([r.echoDropAssemblyHash, r.echoDropAssemblyFiles, r.echoDropRequests]).toEqual([
+        ASM_HASH,
+        2,
+        600,
+      ]);
+      // S1. Red: spread the path fields (echoModeRecordFields, emSource) into the ledger row again: a machine path is
+      // committed to a public repo. The row keeps the list only as its sha.
+      expect(r.echoDropAssemblyDirs).toBeUndefined();
+      expect(r.echoDropConfigPath).toBeUndefined();
+      const strings: string[] = [];
+      const walk = (v: unknown): void => {
+        if (typeof v === "string") strings.push(v);
+        else if (Array.isArray(v)) for (const x of v) walk(x);
+        else if (v !== null && typeof v === "object") for (const x of Object.values(v)) walk(x);
+      };
+      walk(r);
+      expect(strings.length).toBeGreaterThan(5);
+      for (const s of strings) {
+        expect(s.startsWith("/"), s).toBe(false);
+        expect(/^[A-Za-z]:[\\/]/.test(s), s).toBe(false);
+      }
+      // Red: leave the sha out of the row, or hash the list another way (one per line, joined with "\n").
+      const listSha = createHash("sha256").update(dirs.join("\n")).digest("hex");
+      expect(r.echoDropAssemblyDirsSha).toBe(listSha);
+      expect(g.echoDropAssemblyDirsSha).toBe(listSha);
       // Red: leave echoDropPool out of echoModeRecordFields (or off the ledger row): the provenance would be lost.
       expect([g.echoDropPool, r.echoDropPool]).toEqual([4, 4]);
     });
@@ -3024,7 +3043,9 @@ linuxOnly("R814: the two tracks", () => {
       expect(g1.echoDropFacts).toBeUndefined();
       expect([g1.echoDropConfigPath, g1.echoDropConfigSha]).toEqual([file, want]);
       const [r1] = await ledger();
-      expect([r1.echoDropConfigPath, r1.echoDropConfigSha]).toEqual([file, want]);
+      // S1: the committed row names no path, only the sha (the path stays in .gated)
+      expect(r1.echoDropConfigPath).toBeUndefined();
+      expect(r1.echoDropConfigSha).toBe(want);
       // missing: the no-config exit still says what it looked for
       await rm(root, { recursive: true, force: true });
       await setupPinned();
@@ -3040,7 +3061,9 @@ linuxOnly("R814: the two tracks", () => {
       expect([g2.echoDropConfigPath, g2.echoDropConfigSha]).toEqual([file, "missing"]);
       expect(g2.echoDropSidecarSha).toBeUndefined();
       const [r2] = await ledger();
-      expect([r2.echoDropConfigPath, r2.echoDropConfigSha]).toEqual([file, "missing"]);
+      // S1: the committed row names no path, only the sha
+      expect(r2.echoDropConfigPath).toBeUndefined();
+      expect(r2.echoDropConfigSha).toBe("missing");
     });
 
     // Red: spread the old .gated's two fields into a re-gate's record.
@@ -4229,12 +4252,11 @@ linuxOnly("R859: refreshRows", () => {
       const p = await world({
         echoDropFacts: { "echo-drop-leg": "matches", "echo-drop:sidecar": "matches" },
         echoDropSidecarSha: sha("sidecar"),
-        echoDropAssemblyDirs: ["/some/folder"],
+        echoDropAssemblyDirsSha: sha("dirs"),
         echoDropAssemblyHash: sha("listing"),
         echoDropAssemblyFiles: 3,
         echoDropRequests: 600,
         echoDropPool: 4,
-        echoDropConfigPath: "/gate/echo-mode.config.json",
         echoDropConfigSha: sha("config"),
       });
       let calls = 0;
@@ -4250,13 +4272,12 @@ linuxOnly("R859: refreshRows", () => {
       expect("echoDropFacts" in a).toBe(false);
       expect("echoDropSidecarSha" in a).toBe(false);
       for (const k of [
-        "echoDropAssemblyDirs",
+        "echoDropAssemblyDirsSha", // Red: keep the dirs sha in the strip-list destructure
         "echoDropAssemblyHash",
         "echoDropAssemblyFiles",
         "echoDropRequests",
         "echoDropPool", // Red: keep echoDropPool in the strip-list destructure
-        "echoDropConfigPath", // Red: keep either config field in the strip-list destructure
-        "echoDropConfigSha",
+        "echoDropConfigSha", // Red: keep the config sha in the strip-list destructure
       ])
         expect(k in a).toBe(false);
       expect(calls).toBe(0);

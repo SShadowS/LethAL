@@ -527,13 +527,21 @@ export async function legEchoMode(
   }
 }
 
-/** PR-680 (r5b): the record fields leg EM writes with its keys (none when it recorded nothing). */
+/** PR-680 (S1): sha256 of the ordered realpath list, one per line joined with "\n" (what the ledger keeps instead of it). */
+export const assemblyDirsSha = (dirs: readonly string[]): string =>
+  createHash("sha256").update(dirs.join("\n")).digest("hex");
+
+/**
+ * PR-680 (r5b): the record fields leg EM writes with its keys (none when it recorded nothing). For `.gated`: it carries the
+ * folder list (a local path) AND its sha. The committed ledger row takes `echoModeLedgerFields` instead.
+ */
 export function echoModeRecordFields(
   em: EchoModeRecord | undefined,
 ): Pick<
   GatedBuild,
   | "echoDropSidecarSha"
   | "echoDropAssemblyDirs"
+  | "echoDropAssemblyDirsSha"
   | "echoDropAssemblyHash"
   | "echoDropAssemblyFiles"
   | "echoDropRequests"
@@ -543,11 +551,20 @@ export function echoModeRecordFields(
   return {
     echoDropSidecarSha: em.sidecarSha,
     echoDropAssemblyDirs: em.assemblyDirs,
+    echoDropAssemblyDirsSha: assemblyDirsSha(em.assemblyDirs),
     echoDropAssemblyHash: em.assemblyHash,
     echoDropAssemblyFiles: em.assemblyFiles,
     echoDropRequests: em.requests,
     echoDropPool: em.pool,
   };
+}
+
+/** PR-680 (S1): the same fields for the COMMITTED ledger row: no machine path, the folder list as its sha. */
+export function echoModeLedgerFields(
+  em: EchoModeRecord | undefined,
+): Omit<ReturnType<typeof echoModeRecordFields>, "echoDropAssemblyDirs"> {
+  const { echoDropAssemblyDirs: _dirs, ...rest } = echoModeRecordFields(em);
+  return rest;
 }
 
 /**
@@ -1743,8 +1760,11 @@ export async function gateOne(
           ...(sidecarFacts !== undefined ? { sidecarFacts } : {}),
           ...(sc?.policyBlobSha !== undefined ? { sidecarPolicySha: sc.policyBlobSha } : {}),
           ...(echoDropFacts !== undefined ? { echoDropFacts } : {}),
-          ...echoModeRecordFields(em),
-          ...emSource,
+          // S1: the committed row never carries a machine path (the folder list, the config file's path): shas only.
+          ...echoModeLedgerFields(em),
+          ...(emSource.echoDropConfigSha !== undefined
+            ? { echoDropConfigSha: emSource.echoDropConfigSha }
+            : {}),
           ...(sidecar.dotnetSidecar !== undefined
             ? { dotnetSidecarSha256: sidecar.dotnetSidecar.sha256 }
             : {}),
@@ -2419,12 +2439,11 @@ export async function refreshRows(
           sidecarPolicySha: _oldPolicy,
           echoDropFacts: _oldEchoDrop,
           echoDropSidecarSha: _oldEchoSha,
-          echoDropAssemblyDirs: _oldEchoDirs,
+          echoDropAssemblyDirsSha: _oldEchoDirsSha,
           echoDropAssemblyHash: _oldEchoHash,
           echoDropAssemblyFiles: _oldEchoFiles,
           echoDropRequests: _oldEchoRequests,
           echoDropPool: _oldEchoPool,
-          echoDropConfigPath: _oldEchoCfgPath,
           echoDropConfigSha: _oldEchoCfgSha,
           ...rest
         } = r;

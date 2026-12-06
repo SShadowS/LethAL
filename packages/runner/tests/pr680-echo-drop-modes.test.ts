@@ -52,12 +52,14 @@ import {
   type EchoModeDaemon,
   type EchoModeJudgeInput,
   type EchoRunKind,
+  LONG_NO_ECHO_CELL,
   RENAMED_READERS_AL,
   RENAMED_SELECTOR_AL,
   capEvidence,
   echoModeBody,
   echoModeCarryLine,
   echoModeExpectedRows,
+  echoModePlanFor,
   echoModeRequestPlan,
   echoModeResources,
   echoModeServeArgs,
@@ -160,6 +162,8 @@ interface Sim {
   fail?: (i: Info) => boolean;
   /** A_Reader1 refused by al-runner's policy (a NotRun row), as the pool smoke saw it. */
   refuse?: (i: Info) => boolean;
+  /** An echo row answered where the request asked for none. */
+  extraEcho?: (i: Info) => boolean;
   /** The echo rows of a request report the missing-resource failure (the Echo codeunit is in the wrong app). */
   echoBroken?: (i: Info) => boolean;
 }
@@ -384,6 +388,14 @@ function fakeDaemons(sim: Sim, trace: Trace, closeDelay?: (k: number) => number)
             });
           }
         }
+        if (sim.extraEcho?.(info) === true)
+          rows.push({
+            entry: "extra|echo",
+            name: `Codeunit${ECHO_ECHO_ID}.Echo`,
+            status: "fail",
+            notRun: false,
+            message: "MEASURED echo=x selector=x",
+          });
         return {
           rows,
           hashes: Object.fromEntries(
@@ -528,6 +540,35 @@ describe("PR-680 r5b: the probe's plan, bodies and expected rows", () => {
     expect(shape("N", 7)).toEqual(["--", "-E", "--", "--", "-E", "--", "--"]);
     expect(shape("P", 7)).toEqual(["s-", "sE", "s-", "--", "s-", "s-", "sE"]);
     expect(() => echoModeRequestPlan("P", 4)).toThrow(/fewer than the 5/);
+  });
+
+  // Review M4. Red: leave the repeating plan in the production-default cell (its echoes are never measured past request 2),
+  // or drop P's stop cycle there, or reshape another cell too.
+  test("the production-default cell (replay 0, T-flag) asks one echo, at request 2, in 600 requests; P keeps its stop cycle; other cells are unchanged", () => {
+    expect(LONG_NO_ECHO_CELL).toEqual({ replay: false, mode: "T-flag" });
+    for (const run of ["N", "P"] as const) {
+      const long = echoModePlanFor(run, false, "T-flag");
+      expect(long).toHaveLength(600);
+      expect(long.filter((q) => q.echoed).map((q) => q.index)).toEqual([1]);
+      // the first cycle is the base plan, unchanged
+      const cycle = run === "N" ? 3 : 5;
+      expect(long.slice(0, cycle)).toEqual(echoModeRequestPlan(run, 600).slice(0, cycle));
+    }
+    // P: every request still carries the stop except the base cycle's no-stop one, repeating every 5
+    const p = echoModePlanFor("P", false, "T-flag");
+    expect(p.map((q) => q.stop)).toEqual(echoModeRequestPlan("P", 600).map((q) => q.stop));
+    expect(p.some((q) => !q.stop)).toBe(true);
+    // every other cell is the repeating plan (many echoed requests)
+    for (const [replay, mode] of [
+      [true, "T-flag"],
+      [false, "T-plain"],
+      [false, "C-method"],
+      [true, "T-plain"],
+      [true, "C-method"],
+    ] as const)
+      for (const run of ["N", "P"] as const)
+        expect(echoModePlanFor(run, replay, mode)).toEqual(echoModeRequestPlan(run, 600));
+    expect(echoModeRequestPlan("N", 600).filter((q) => q.echoed).length).toBe(200);
   });
 
   // Red: generate resources from a table of fixed size, or reuse a name once the first plan is used up.
@@ -1035,21 +1076,30 @@ describe("PR-680: the record's config-file fields", () => {
   const parse = (extra: Record<string, unknown>) =>
     parseGatedBuilds([{ ...row, ...extra }], new Set(["p"]));
 
-  // Red: leave the two keys out of GATED_BUILD_KEYS (a good record is refused), or skip their checks (a bad one passes).
-  test("the parser reads an absolute path and a 64-hex sha or 'missing', and refuses anything else by name", () => {
-    expect(() =>
-      parse({
-        echoDropConfigPath: "/gate/echo-mode.config.json",
-        echoDropConfigSha: "d".repeat(64),
-      }),
-    ).not.toThrow();
-    expect(() =>
-      parse({ echoDropConfigPath: "/gate/echo-mode.config.json", echoDropConfigSha: "missing" }),
-    ).not.toThrow();
-    for (const bad of ["", "relative/path.json", 3, null])
-      expect(() => parse({ echoDropConfigPath: bad })).toThrow("bad echoDropConfigPath");
+  // Red: leave the key out of GATED_BUILD_KEYS (a good record is refused), or skip its check (a bad one passes).
+  test("the ledger parser reads a 64-hex config sha or 'missing' and the dirs sha, and refuses anything else by name", () => {
+    expect(() => parse({ echoDropConfigSha: "d".repeat(64) })).not.toThrow();
+    expect(() => parse({ echoDropConfigSha: "missing" })).not.toThrow();
+    expect(() => parse({ echoDropAssemblyDirsSha: "e".repeat(64) })).not.toThrow();
     for (const bad of ["", "MISSING", "d".repeat(63), "D".repeat(64), 3, null])
       expect(() => parse({ echoDropConfigSha: bad })).toThrow("bad echoDropConfigSha");
+    for (const bad of ["", "missing", "e".repeat(63), "E".repeat(64), 3, null])
+      expect(() => parse({ echoDropAssemblyDirsSha: bad })).toThrow("bad echoDropAssemblyDirsSha");
+  });
+
+  // S1. Red: allow the two path keys in the ledger again (GATED_BUILD_KEYS / the LEDGER_PATH_KEYS refusal): a machine path
+  // would be committed to a public repo.
+  test("a ledger entry carrying echoDropAssemblyDirs or echoDropConfigPath is refused by name", () => {
+    expect(() => parse({ echoDropAssemblyDirs: ["/some/folder"] })).toThrow(
+      /echoDropAssemblyDirs.*machine path/,
+    );
+    expect(() => parse({ echoDropConfigPath: "/gate/echo-mode.config.json" })).toThrow(
+      /echoDropConfigPath.*machine path/,
+    );
+    // even a well-formed one, and even next to the sha that should replace it
+    expect(() =>
+      parse({ echoDropAssemblyDirs: ["/a"], echoDropAssemblyDirsSha: "e".repeat(64) }),
+    ).toThrow(/machine path/);
   });
 
   // Red: skip the echoDropPool check in gatedBuildFault, or accept 0 / a fraction, or leave the key out of GATED_BUILD_KEYS.
@@ -1105,6 +1155,18 @@ describe("PR-680 r5b: the gate config entry and the folders' fingerprint", () =>
       /type name/,
     );
     expect(() => parseEchoModeConfig(undefined)).toThrow();
+  });
+
+  // Review M5. Red: allow '+' in the type name again: a nested type builds `Probe.<last part>()`, invalid AL.
+  test("a nested probe type ('+') is refused at config parse with a named error", () => {
+    const ok = { assemblyDirs: ["/a/b"], probeType: { assembly: "A.B", type: "N.T" } };
+    expect(() =>
+      parseEchoModeConfig({ ...ok, probeType: { assembly: "A.B", type: "N.Outer+Inner" } }),
+    ).toThrow(/nested type/);
+    expect(() =>
+      parseEchoModeConfig({ ...ok, probeType: { assembly: "A.B", type: "N.Outer+Inner" } }),
+    ).toThrow(/probeType\.type/);
+    expect(parseEchoModeConfig(ok).probeType.type).toBe("N.T");
   });
 
   // Red: leave mtime out of the line, sort the lines no more, or sort the folders again (review m2: the order given is kept).
@@ -1783,6 +1845,52 @@ describe("PR-680 r5b: the helper's identity (es base) and the warm step", () => 
     expect(r.trace.closes).toBe(r.trace.starts.length);
   });
 
+  // Review M4. Red: judge the long cell against the repeating plan (a clean run would read unmeasurable), or probe it with it.
+  test("a clean run: the long no-echo cell sends one echo only, and both keys still match", async () => {
+    const r = await judged({ requests: 12 });
+    expect(verdicts(r.facts)).toEqual(MATCH);
+    const long = r.input.runs.filter(
+      (x) => x.replay === LONG_NO_ECHO_CELL.replay && x.mode === LONG_NO_ECHO_CELL.mode,
+    );
+    expect(long).toHaveLength(2); // N and P
+    for (const run of long)
+      expect(run.requests.filter((q) => q.echoed).map((q) => q.index)).toEqual([1]);
+    // another cell still repeats its echoes
+    const other = r.input.runs.find((x) => x.replay && x.mode === "T-flag" && x.run === "N");
+    expect(other?.requests.filter((q) => q.echoed).length).toBeGreaterThan(1);
+  });
+
+  // Red: skip the row-shape check, or take an echo row where the plan asked for none as fine.
+  test("a long-cell daemon that answers an echo where none was planned reads unmeasurable", async () => {
+    const r = await judged({
+      requests: 12,
+      sim: {
+        extraEcho: (i) => !i.replay && i.mode === "T-flag" && i.run === "N" && i.req === 7,
+      },
+    });
+    expect(verdicts(r.facts)).toEqual({
+      "echo-drop:sidecar": "unmeasurable",
+      "echo-drop:sidecar+stop": "matches",
+    });
+    expect(r.facts[0]?.detail).toContain("rows are not the expected ones");
+  });
+
+  // Red: judge every daemon against one shared plan, or accept any order of echoed steps.
+  test("a mis-shaped plan (an echoed step in the long run) reads unmeasurable", async () => {
+    const r = await probe({ requests: 12 });
+    const runs = r.input.runs.map((x) =>
+      x.replay === LONG_NO_ECHO_CELL.replay && x.mode === LONG_NO_ECHO_CELL.mode && x.run === "P"
+        ? { ...x, requests: x.requests.map((q) => (q.index === 8 ? { ...q, echoed: true } : q)) }
+        : x,
+    );
+    const f = judgeEchoModeFacts({ ...r.input, runs });
+    expect(verdicts(f)).toEqual({
+      "echo-drop:sidecar": "matches",
+      "echo-drop:sidecar+stop": "unmeasurable",
+    });
+    expect(f[1]?.detail).toContain("not the planned");
+  });
+
   // Red: let one daemon's fault (a start that throws) reject the pool, or skip the daemons not yet started.
   test("a failing daemon leaves every other daemon measured and judged", async () => {
     const r = await judged({
@@ -2351,6 +2459,115 @@ describe("PR-680 r5b: the consumer lifts only a PASSED sidecar's EXACT set key",
     expect(later.length).toBeGreaterThanOrEqual(1);
     for (const b of later) expect(echoIds(b).length).toBeGreaterThanOrEqual(1); // keeps its echoes
     expect(r.b.entriesStats().echoKeptDepth).toBeGreaterThanOrEqual(1);
+  });
+
+  // Review M2. Red: subtract EVERY warm-up (the old `entriesRequests - warmupsSent`): a lazy mid-life warm-up is a request the
+  // measured daemons did not have, so it must count, and the daemon reaches the cap one request sooner.
+  test("only a daemon's FIRST warm-up is left out of its depth: a mid-life warm-up counts", async () => {
+    const r = await rig({ ...withSidecar, facts: { "echo-drop:sidecar": "matches" }, depth: 4 });
+    const depthOf = (d: unknown): number =>
+      (r.b as unknown as { daemonDepth(d: unknown): number }).daemonDepth(d);
+    const keeps = (d: unknown): string | undefined =>
+      (r.b as unknown as { echoDaemonKeeps(d: unknown): string | undefined }).echoDaemonKeeps(d);
+    const mk = (warmupsSent: number) => ({
+      warmupsSent,
+      sidecarShaAtStart: SIDECAR_SHA,
+      server: { entriesRequests: 5 },
+    });
+    expect(depthOf(mk(0))).toBe(6);
+    expect(depthOf(mk(1))).toBe(5); // the start warm-up is left out
+    expect(depthOf(mk(2))).toBe(5); // a second one counts: it was 4 before the fix
+    expect(keeps(mk(1))).toBe("depth");
+    // 4 requests and a mid-life warm-up: 5th request at depth 5 > cap 4 (the first warm-up alone would leave depth 4)
+    const four = (w: number) => ({ ...mk(w), server: { entriesRequests: 4 } });
+    expect(keeps(four(1))).toBeUndefined(); // depth 4 of 4
+    expect(keeps(four(2))).toBeUndefined(); // 5 requests incl. two warm-ups: depth 4 of 4, the second warm-up counts once
+    expect(keeps({ ...four(2), server: { entriesRequests: 5 } })).toBe("depth");
+  });
+
+  // Review M1. Red: bump warmupsSent at the top of sendInFlight again: a warm-up that throws before runEntries lowers the depth.
+  test("a warm-up refused before runEntries does not lower the depth; the request past the measured depth keeps its echoes", async () => {
+    const r = await rig({ ...withSidecar, facts: { "echo-drop:sidecar": "matches" }, depth: 2 });
+    await baseline(r);
+    await prefetch(r, ["M0001"]); // request 1 of 2: dropped
+    const b = r.b as unknown as {
+      lane: { daemons: Map<string, unknown>; daemonFor(m: unknown): unknown };
+      checkBound(l: unknown): Promise<void>;
+      suitePerCodeunit: Map<number, unknown>;
+      sendInFlight(...a: unknown[]): Promise<unknown>;
+    };
+    const daemons = [...b.lane.daemons.values()] as {
+      baselineStop?: number;
+      warmupsSent: number;
+      server: { entriesRequests: number };
+    }[];
+    const daemon = daemons.find((d) => d.baselineStop === undefined);
+    if (daemon === undefined) throw new Error("no mutant daemon");
+    const mode = { testIsolation: "test", runSelectedOnly: false };
+    const before = { warm: daemon.warmupsSent, runs: daemon.server.entriesRequests };
+    const real = b.checkBound;
+    let refused = 0;
+    b.checkBound = async () => {
+      refused += 1;
+      throw new Error("refused before runEntries");
+    };
+    const cu = [...b.suitePerCodeunit.keys()][0];
+    try {
+      await b
+        .sendInFlight(b.lane, [{ mutantId: "NONE", codeunits: [cu] }], "warmup", mode)
+        .catch(() => undefined);
+    } finally {
+      b.checkBound = real;
+    }
+    // the warm-up really got as far as the bound check (not refused earlier for another reason)
+    expect(refused).toBe(1);
+    // nothing reached the process, so neither count moved
+    expect(daemon.server.entriesRequests).toBe(before.runs);
+    expect(daemon.warmupsSent).toBe(before.warm);
+  });
+
+  // Review M3. Red: hash the sidecar after server.start (the old order): a file replaced in between is hashed but not run.
+  test("the passed sidecar is hashed BEFORE each daemon is spawned (call order, no timing)", async () => {
+    const r = await rig({ ...withSidecar, facts: { "echo-drop:sidecar": "matches" } });
+    const events: string[] = [];
+    const b = r.b as unknown as {
+      hashSidecarFile(p: string): Promise<string>;
+      serverSpawn: (...a: unknown[]) => unknown;
+    };
+    const realHash = b.hashSidecarFile.bind(r.b);
+    const realSpawn = b.serverSpawn.bind(r.b);
+    b.hashSidecarFile = async (p) => {
+      events.push("hash");
+      return realHash(p);
+    };
+    b.serverSpawn = (...a) => {
+      events.push("spawn");
+      return realSpawn(...a);
+    };
+    await baseline(r);
+    await prefetch(r, ["M0001"]);
+    const spawns = events.filter((e) => e === "spawn").length;
+    expect(spawns).toBeGreaterThanOrEqual(1);
+    expect(events.filter((e) => e === "hash")).toHaveLength(spawns);
+    for (let i = 0; i < events.length; i++)
+      if (events[i] === "spawn") expect(events[i - 1]).toBe("hash");
+  });
+
+  // S1. Red: treat a missing dir list as "no restriction": a ledger-only record (keys, sha and listing hash, no paths)
+  // would then drop echoes on any folders at all.
+  test("a record with keys but NO dir list keeps its echoes", async () => {
+    const r = await rig({ ...withSidecar, facts: BOTH });
+    // the record as the ledger holds it: no folder list (only its sha), no seam standing in for one
+    const seams = (r.b as unknown as { seams: Record<string, unknown> }).seams;
+    seams.echoDropAssemblyDirs = undefined;
+    (r.b as unknown as { echoDropRecordAssemblyDirs: unknown }).echoDropRecordAssemblyDirs =
+      undefined;
+    await baseline(r);
+    await prefetch(r, ["M0001", "M0002"]);
+    expect(mutantBodies(r).length).toBeGreaterThanOrEqual(1);
+    expect(kept(r)).toBe(true);
+    expect(line(r)).toContain("no assembly folders");
+    expect(r.b.entriesStats().echoKeptSidecar).toBeGreaterThanOrEqual(1);
   });
 
   // Review m2. Red: sort the two lists before comparing them.

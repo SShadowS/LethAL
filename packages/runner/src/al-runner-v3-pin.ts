@@ -97,6 +97,11 @@ export interface GatedBuild {
    */
   readonly echoDropAssemblyDirs?: readonly string[];
   readonly echoDropAssemblyHash?: string;
+  /**
+   * PR-680 (S1): sha256 of the ordered realpath list above, one per line joined with "\n". `.gated` carries the list
+   * (a local file); the committed ledger row carries only this sha, never a machine path.
+   */
+  readonly echoDropAssemblyDirsSha?: string;
   readonly echoDropAssemblyFiles?: number;
   readonly echoDropRequests?: number;
   /** PR-680: how many measured daemons leg EM ran at once (provenance; the consumer does not read it). */
@@ -179,6 +184,7 @@ const echoDropAssemblyFields = (
   GatedBuild,
   | "echoDropAssemblyDirs"
   | "echoDropAssemblyHash"
+  | "echoDropAssemblyDirsSha"
   | "echoDropAssemblyFiles"
   | "echoDropRequests"
   | "echoDropPool"
@@ -196,6 +202,10 @@ const echoDropAssemblyFields = (
       : {}),
     ...(typeof g.echoDropAssemblyHash === "string" && /^[0-9a-f]{64}$/.test(g.echoDropAssemblyHash)
       ? { echoDropAssemblyHash: g.echoDropAssemblyHash }
+      : {}),
+    ...(typeof g.echoDropAssemblyDirsSha === "string" &&
+    /^[0-9a-f]{64}$/.test(g.echoDropAssemblyDirsSha)
+      ? { echoDropAssemblyDirsSha: g.echoDropAssemblyDirsSha }
       : {}),
     ...(count(g.echoDropAssemblyFiles) ? { echoDropAssemblyFiles: g.echoDropAssemblyFiles } : {}),
     ...(count(g.echoDropRequests) ? { echoDropRequests: g.echoDropRequests } : {}),

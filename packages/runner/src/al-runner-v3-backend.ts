@@ -2692,8 +2692,9 @@ interface Daemon {
   /** R952: entries requests sent to it through `send()` (warm-up included; not the coverage window's plain ones), for the recycle bound. */
   requests: number;
   /**
-   * PR-680 (review S1): the warm-ups sent to it through `sendInFlight`. Its depth is EVERY request its process was sent
-   * (`server.entriesRequests`: the carry walk, the windows and the batch path too) less these (`daemonDepth`).
+   * PR-680 (review S1, M1, M2): the warm-ups that reached `runEntries` through `sendInFlight`. Its depth is EVERY request
+   * its process was sent (`server.entriesRequests`: the carry walk, the windows and the batch path too) less its FIRST
+   * warm-up (`daemonDepth`); later warm-ups count.
    */
   warmupsSent: number;
   /** PR-680 (r5b): the sha256 of the passed sidecar file, read when THIS daemon started; `undefined`: none passed or unreadable. */
@@ -4752,7 +4753,9 @@ export class AlRunnerV3Backend implements ExecutionBackend {
    * (`runEntries` is counted in one place, the server), less the warm-ups, plus this one.
    */
   private daemonDepth(daemon: Daemon): number {
-    return daemon.server.entriesRequests - daemon.warmupsSent + 1;
+    // Review M2: leg EM measured ONE warm-up, at the start of each daemon. Only the daemon's FIRST warm-up is left out;
+    // a later (lazy, mid-life) warm-up is a request the measured daemons did not have, so it counts.
+    return daemon.server.entriesRequests - Math.min(daemon.warmupsSent, 1) + 1;
   }
 
   /**
@@ -9831,6 +9834,11 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   /** R952 review r1: set when a fresh daemon was already over the size bound. */
   private rssBoundOff = false;
 
+  /** The sha256 of the passed sidecar file (its own method so a test can count it against the spawn). */
+  private hashSidecarFile(path: string): Promise<string> {
+    return sha256OfFile(path);
+  }
+
   /** A started `serve` daemon, set as `lane`'s for `mode` (no request sent yet). */
   private async spawnDaemon(
     lane: Lane,
@@ -9848,6 +9856,12 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       "serve",
       daemonStderrFileFor(this.cfg.daemonStderrDir, lane.index),
     );
+    // PR-680 (r5b, review M3): the passed sidecar is hashed BEFORE the daemon is spawned, so a file replaced between the
+    // hash and the spawn is hashed as the old bytes and refused later, never hashed as bytes the daemon did not run.
+    const sidecarShaAtStart =
+      this.sidecarPath === undefined
+        ? undefined
+        : await this.hashSidecarFile(this.sidecarPath).catch(() => undefined);
     await server.start(SERVE_READY_MS, [resolve(this.cfg.packagesDir)], stopSeconds, [
       "--bc-version",
       this.cfg.bcVersion,
@@ -9866,11 +9880,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         : []),
     ]);
     lane.stats.daemons += 1;
-    // PR-680 (r5b): the passed sidecar is re-hashed at EACH daemon start, not once per session.
-    const sidecarShaAtStart =
-      this.sidecarPath === undefined
-        ? undefined
-        : await sha256OfFile(this.sidecarPath).catch(() => undefined);
+    // PR-680 (r5b): the passed sidecar is re-hashed at EACH daemon start (above, before the spawn), not once per session.
     const daemon: Daemon = {
       server,
       dirty: false,
@@ -10265,8 +10275,6 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     // PR-24 (L2): a restarted daemon's lazy warm-up is not counted toward R952's request bound, so the
     // daemon serves `daemonMaxRequests` requests as a daemon warmed at its start did, not one fewer.
     if (!(kind === "warmup" && daemon.proven !== undefined)) daemon.requests += 1;
-    // PR-680 (r5b): the depth counter leaves the warm-up out, as leg EM's own count does.
-    if (kind === "warmup") daemon.warmupsSent += 1;
     // PR-679 (R1327 step 2), PR-680: the warm-up and a fallback re-send always echo. Every other request is first
     // encoded WITH its echoes and its selectedOnly / through / baseline-red / stop decisions are made on that encoding,
     // exactly as an echoing session makes them. Only then is its set of paths known (the stop it really carries, the
@@ -10479,6 +10487,9 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       void this.closeLane(lane, "stop-signal");
     }, STOP_SIGNAL_POLL_MS);
     try {
+      // PR-680 (r5b, review M1): a warm-up counts only when it really reaches `runEntries` (a refusal before this line is
+      // not a request the process was sent, so it must not lower the depth).
+      if (kind === "warmup") daemon.warmupsSent += 1;
       // R895: prefetch and live requests stop at a streamed timeout row; the warm-up never does. Only
       // on a build that retires the §6 Sleep rule: the coverage window compares a whole-codeunit run
       // with the call's rows, which a cut call does not have, so where §6 applies nothing is cut.

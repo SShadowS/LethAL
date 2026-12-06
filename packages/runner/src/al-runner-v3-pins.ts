@@ -949,8 +949,11 @@ export interface GatedBuildEntry {
   readonly echoDropFacts?: Readonly<Record<string, string>>;
   /** PR-680: the sidecar's sha256 the `echo-drop:*` keys were measured under (`GatedBuild.echoDropSidecarSha`). */
   readonly echoDropSidecarSha?: string;
-  /** PR-680 (r5b): the sorted realpath list of the assembly folders leg EM measured under (`GatedBuild.echoDropAssemblyDirs`). */
-  readonly echoDropAssemblyDirs?: readonly string[];
+  /**
+   * PR-680 (S1): sha256 of the ordered realpath list of the assembly folders leg EM measured under (one per line, joined
+   * with "\n"; `GatedBuild.echoDropAssemblyDirsSha`). The list itself is a machine path and lives in `.gated` only.
+   */
+  readonly echoDropAssemblyDirsSha?: string;
   /** PR-680 (r5b): the folders' listing hash (`GatedBuild.echoDropAssemblyHash`). */
   readonly echoDropAssemblyHash?: string;
   /** PR-680 (r5b): the file count under them (`GatedBuild.echoDropAssemblyFiles`). */
@@ -959,8 +962,6 @@ export interface GatedBuildEntry {
   readonly echoDropRequests?: number;
   /** PR-680: how many measured daemons ran at once (`GatedBuild.echoDropPool`), a positive integer. */
   readonly echoDropPool?: number;
-  /** PR-680: the echo-mode config file's absolute path leg EM read (`GatedBuild.echoDropConfigPath`). */
-  readonly echoDropConfigPath?: string;
   /** PR-680: its contents' sha256, or "missing" (`GatedBuild.echoDropConfigSha`). */
   readonly echoDropConfigSha?: string;
   /**
@@ -990,14 +991,16 @@ const GATED_BUILD_KEYS = new Set([
   "sidecarPolicySha",
   "echoDropFacts",
   "echoDropSidecarSha",
-  "echoDropAssemblyDirs",
+  "echoDropAssemblyDirsSha",
   "echoDropAssemblyHash",
   "echoDropAssemblyFiles",
   "echoDropRequests",
   "echoDropPool",
-  "echoDropConfigPath",
   "echoDropConfigSha",
 ]);
+
+/** PR-680 (S1): machine paths `.gated` keeps and the committed ledger must never carry. */
+const LEDGER_PATH_KEYS = ["echoDropAssemblyDirs", "echoDropConfigPath"] as const;
 
 /** A digest of what a pin judges and changes, so an edit of a root pin cannot pass unseen. */
 export function v3ReadingsDigest(pin: V3BuildPin): string {
@@ -1010,6 +1013,9 @@ export function v3ReadingsDigest(pin: V3BuildPin): string {
 
 /** The fault in one raw entry, or undefined. */
 function gatedBuildFault(e: Record<string, unknown>): string | undefined {
+  for (const k of LEDGER_PATH_KEYS)
+    if (k in e)
+      return `"${k}" is a machine path: the committed ledger keeps its sha (echoDropAssemblyDirsSha, echoDropConfigSha), never the path`;
   for (const k of Object.keys(e)) if (!GATED_BUILD_KEYS.has(k)) return `unknown key "${k}"`;
   for (const k of ["id", "version", "readingsFrom", "gatedAt"])
     if (typeof e[k] !== "string" || e[k] === "") return `no ${k}`;
@@ -1051,14 +1057,12 @@ function gatedBuildFault(e: Record<string, unknown>): string | undefined {
     (typeof e.echoDropSidecarSha !== "string" || !/^[0-9a-f]{64}$/.test(e.echoDropSidecarSha))
   )
     return "bad echoDropSidecarSha";
-  const dirs = e.echoDropAssemblyDirs;
   if (
-    dirs !== undefined &&
-    (!Array.isArray(dirs) ||
-      dirs.length === 0 ||
-      dirs.some((d) => typeof d !== "string" || d === ""))
+    e.echoDropAssemblyDirsSha !== undefined &&
+    (typeof e.echoDropAssemblyDirsSha !== "string" ||
+      !/^[0-9a-f]{64}$/.test(e.echoDropAssemblyDirsSha))
   )
-    return "bad echoDropAssemblyDirs";
+    return "bad echoDropAssemblyDirsSha";
   if (
     e.echoDropAssemblyHash !== undefined &&
     (typeof e.echoDropAssemblyHash !== "string" || !/^[0-9a-f]{64}$/.test(e.echoDropAssemblyHash))
@@ -1074,12 +1078,6 @@ function gatedBuildFault(e: Record<string, unknown>): string | undefined {
     (typeof e.echoDropPool !== "number" || !Number.isInteger(e.echoDropPool) || e.echoDropPool < 1)
   )
     return "bad echoDropPool";
-  if (
-    e.echoDropConfigPath !== undefined &&
-    (typeof e.echoDropConfigPath !== "string" ||
-      !/^(?:\/|[A-Za-z]:[\\/])/.test(e.echoDropConfigPath))
-  )
-    return "bad echoDropConfigPath";
   if (
     e.echoDropConfigSha !== undefined &&
     (typeof e.echoDropConfigSha !== "string" ||
