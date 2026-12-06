@@ -15,10 +15,10 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import path, { dirname, join } from "node:path";
+import path, { dirname, join, relative, resolve } from "node:path";
 import { V3_GATE_LEGS } from "../packages/runner/itest/al-runner-v3-gate";
 import { V3_CAPABILITY_FACTS } from "../packages/runner/src/al-runner-v3-contract";
-import { checkGated, parseGated } from "../packages/runner/src/al-runner-v3-pin";
+import { type GatedBuild, checkGated, parseGated } from "../packages/runner/src/al-runner-v3-pin";
 import {
   type GatedBuildEntry,
   PRIVATE_PIN_DELTAS,
@@ -33,6 +33,8 @@ import {
   type CommitOrder,
   ECHO_MODE_CONFIG_FILE,
   ECHO_MODE_TIMEOUT_S,
+  EM_CODE_EXEMPT,
+  EM_CODE_FILES,
   GATED_BUILDS_FILE,
   GATE_STEPS,
   GATE_WORKTREE,
@@ -50,6 +52,7 @@ import {
   assemblyDirsSha,
   batchingRecordLine,
   candidates,
+  carryEchoMode,
   checkPrivateRoot,
   copyCacheTree,
   countHeavyJobs,
@@ -57,6 +60,7 @@ import {
   dispatchUpdate,
   edgeOnce,
   edgeRejudge,
+  emCodeSha,
   emFinalSuffix,
   emNotMeasuredOf,
   expectedSha,
@@ -3199,6 +3203,158 @@ linuxOnly("R814: the two tracks", () => {
       const g2 = JSON.parse(await readFile(gatedFile, "utf8"));
       expect(g2.echoDropConfigPath).toBeUndefined();
       expect(g2.echoDropConfigSha).toBeUndefined();
+    });
+
+    // R1371 (PR-718): the carry rule. Red: never carry (the second regate starts a daemon), carry without comparing EM's
+    // code sha (the third regate keeps the old keys with no daemon), or write no echoDropCodeSha (nothing ever carries).
+    test("a --regate with the same binary, sidecar, config, folders and EM code carries EM's keys with no daemon; new EM code re-runs it", async () => {
+      await setup();
+      const gatedFile = join(await current(), ".gated");
+      const file = join(root, ECHO_MODE_CONFIG_FILE);
+      let calls = 0;
+      const counted = async (binary: string, outFile: string) => {
+        calls++;
+        await realish(ALL_MATCH)(binary, outFile);
+      };
+      const regate = async (code: string) => {
+        const { deps, seen } = fake({ outcome: "pass", receiptSha: sha("alpha2") });
+        deps.versionOf = async () => "alrunner 3.0.0-alpha.2 (91253f2d6)";
+        const d = withEm(deps, {
+          buildSidecar: sidecarBuilt,
+          echoModeConfigSource: async () => ({ path: file, sha256: sha("the-config") }),
+          echoModeFacts: counted,
+          emCodeSha: async () => code,
+        });
+        expect(await updateOnce(d, { regateAt: REGATE_COMMIT })).toEqual(["pass"]);
+        return { g: JSON.parse(await readFile(gatedFile, "utf8")), logs: seen.logs.join("\n") };
+      };
+      const keys = { "echo-drop:sidecar": "matches", "echo-drop:sidecar+stop": "matches" };
+      const first = await regate(sha("code-1"));
+      expect(calls).toBe(1);
+      expect(first.g.echoDropFacts).toMatchObject(keys);
+      expect(first.g.echoDropCodeSha).toBe(sha("code-1"));
+      const second = await regate(sha("code-1"));
+      expect(calls).toBe(1);
+      expect(second.logs).toContain("leg EM carried from the record gated at");
+      expect(second.g.echoDropFacts).toMatchObject(keys);
+      expect(second.g.echoDropSidecarSha).toBe(first.g.echoDropSidecarSha);
+      expect(second.g.echoDropAssemblyDirsSha).toBe(first.g.echoDropAssemblyDirsSha);
+      expect(second.g.echoDropCodeSha).toBe(sha("code-1"));
+      expect(second.g.echoModeStatus).toBeUndefined();
+      const third = await regate(sha("code-2"));
+      expect(calls).toBe(2);
+      expect(third.logs).not.toContain("leg EM carried");
+      expect(third.g.echoDropCodeSha).toBe(sha("code-2"));
+    });
+
+    // R1371: each carry-key input, one at a time. Red: drop any one compare in carryEchoMode.
+    test("carryEchoMode carries only when every input equals the record's", async () => {
+      resetEmNotMeasured();
+      const dirs = await asmDirs();
+      const base = {
+        binarySha256: sha("bin"),
+        echoDropFacts: { "echo-drop-leg": "matches", "echo-drop:sidecar": "matches" },
+        echoDropSidecarSha: sha("sc"),
+        echoDropConfigSha: sha("cfg"),
+        echoDropCodeSha: sha("code"),
+        echoDropAssemblyDirs: dirs,
+        echoDropAssemblyDirsSha: assemblyDirsSha(dirs),
+        echoDropAssemblyHash: ASM_HASH,
+        echoDropAssemblyFiles: 2,
+        echoDropRequests: 600,
+        echoDropPool: 4,
+        gatedAt: "g",
+      } as unknown as GatedBuild;
+      const { deps } = logsOf();
+      const d = {
+        ...deps(async () => {}),
+        echoModeConfigSource: async () => ({ path: "/x", sha256: sha("cfg") }),
+      } as UpdateDeps;
+      const on = { binarySha256: sha("bin"), sidecarSha256: sha("sc"), codeSha: sha("code") };
+      const got = await carryEchoMode(d, "t", base, on);
+      // only EM's own keys are carried (ED's key is leg ED's, measured fresh every pass)
+      expect(got?.facts).toEqual({ "echo-drop:sidecar": "matches" });
+      expect(got?.requests).toBe(600);
+      const other = sha("other");
+      const differs: [
+        string,
+        GatedBuild,
+        typeof on | (Omit<typeof on, "codeSha"> & { codeSha: undefined }),
+        UpdateDeps,
+      ][] = [
+        ["binary", base, { ...on, binarySha256: other }, d],
+        ["sidecar", base, { ...on, sidecarSha256: other }, d],
+        ["code", base, { ...on, codeSha: other }, d],
+        ["code unknown", base, { ...on, codeSha: undefined }, d],
+        [
+          "config",
+          base,
+          on,
+          { ...d, echoModeConfigSource: async () => ({ path: "/x", sha256: other }) },
+        ],
+        [
+          "config missing",
+          base,
+          on,
+          { ...d, echoModeConfigSource: async () => ({ path: "/x", sha256: "missing" }) },
+        ],
+        ["folders", { ...base, echoDropAssemblyDirsSha: other } as GatedBuild, on, d],
+        [
+          "no EM key",
+          { ...base, echoDropFacts: { "echo-drop-leg": "matches" } } as unknown as GatedBuild,
+          on,
+          d,
+        ],
+        [
+          "no code sha recorded",
+          { ...base, echoDropCodeSha: undefined } as unknown as GatedBuild,
+          on,
+          d,
+        ],
+      ];
+      for (const [what, g, o, dd] of differs)
+        expect([what, await carryEchoMode(dd, "t", g, o)]).toEqual([what, undefined]);
+    });
+
+    // R1371: what the code sha covers. Red: leave a file out of the hash loop.
+    test("emCodeSha moves when any EM code file changes, and not otherwise", async () => {
+      const repo = await mkdtemp(join(tmpdir(), "lethal-r1371-code-"));
+      try {
+        for (const f of EM_CODE_FILES) {
+          await mkdir(dirname(join(repo, f)), { recursive: true });
+          await writeFile(join(repo, f), `// ${f}\n`);
+        }
+        const a = await emCodeSha(repo);
+        expect(await emCodeSha(repo)).toBe(a);
+        for (const f of EM_CODE_FILES) {
+          await writeFile(join(repo, f), `// ${f} changed\n`);
+          expect([f, await emCodeSha(repo)]).not.toEqual([f, a]);
+          await writeFile(join(repo, f), `// ${f}\n`);
+        }
+        expect(await emCodeSha(repo)).toBe(a);
+      } finally {
+        await rm(repo, { recursive: true, force: true });
+      }
+    });
+
+    // R1371: the file list keeps up with EM's imports. Red: add a repo import to either EM file without listing it.
+    test("every repo import of the two EM files is in EM_CODE_FILES or EM_CODE_EXEMPT", async () => {
+      const repo = dirname(import.meta.dir);
+      const listed = new Set([...EM_CODE_FILES, ...Object.keys(EM_CODE_EXEMPT)]);
+      for (const f of [
+        "scripts/al-runner-v3-echo-mode-facts.ts",
+        "packages/runner/src/al-runner-v3-echo-mode.ts",
+      ]) {
+        const src = await readFile(join(repo, f), "utf8");
+        for (const m of src.matchAll(/from "([^"]+)"/g)) {
+          const spec = m[1] ?? "";
+          if (spec.startsWith("node:")) continue;
+          const target = spec.startsWith(".")
+            ? relative(repo, resolve(dirname(join(repo, f)), spec)).replace(/(\.ts)?$/, ".ts")
+            : spec;
+          expect([f, spec, listed.has(target)]).toEqual([f, spec, true]);
+        }
+      }
     });
 
     // Red: log nothing of the evidence, log more than its first 500 chars, or copy it into the record or the row.

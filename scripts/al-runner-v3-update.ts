@@ -102,6 +102,7 @@ import {
 } from "../packages/runner/src/al-runner-v3-pin";
 import {
   ECHO_DROP_FACT,
+  ECHO_MODE_FACTS,
   FROZEN_V3_PINS,
   type GatedBuildEntry,
   type LegCPin,
@@ -123,6 +124,7 @@ import {
   describeSleepVerdict,
   readSleepVerdict,
 } from "../packages/runner/src/sleep-log.ts";
+import { SELECTOR_RESOURCE_NAME } from "../packages/schemata/src/selector";
 import {
   type Proc,
   READER,
@@ -269,6 +271,11 @@ export interface UpdateDeps {
    * `echoDropFacts`; it never decides the gate. Optional: absent (test rigs), nothing is run and nothing is recorded.
    */
   echoModeFacts?(binary: string, outFile: string, config: EchoModeConfig): Promise<void>;
+  /**
+   * R1371 (PR-718): `emCodeSha` over the gate worktree, the code leg EM runs (`EM_CODE_FILES`). One input of the carry
+   * key: a LethAL change to how EM measures re-runs it on the same binary. Optional: absent, leg EM never carries.
+   */
+  emCodeSha?(): Promise<string>;
   /**
    * PR-59: the read-only scan of our open upstream issues whose maintainer comment names a build (`upstream-fixed-scan.ts`),
    * with the regression set's rows on current; returns its lines. Optional: absent (test rigs), nothing is run. Run once per
@@ -451,6 +458,108 @@ export function emFinalSuffix(): string {
 /** R1371: test seam: forget every note (each test starts clean). */
 export function resetEmNotMeasured(): void {
   emNotMeasured.clear();
+}
+
+/**
+ * R1371 (PR-718, orchestrator's ruling): the repo files whose code decides what leg EM measures: its facts script, the
+ * echo-mode module, and the repo modules the two import that shape the daemon and its requests. `emCodeSha` hashes them,
+ * with `legEchoMode`'s own source and the fact list. A test pins that every repo import of the two EM files is here or
+ * in `EM_CODE_EXEMPT`.
+ */
+export const EM_CODE_FILES: readonly string[] = [
+  "scripts/al-runner-v3-echo-mode-facts.ts",
+  "packages/runner/src/al-runner-v3-echo-mode.ts",
+  "packages/runner/src/al-runner-server.ts",
+  "packages/runner/src/al-runner-v3-assembly-fingerprint.ts",
+  "packages/runner/src/al-runner-v3-contract.ts",
+  "packages/runner/src/al-runner-v3-entries.ts",
+  "packages/runner/src/al-runner-v3-seed.ts",
+  "scripts/al-runner-v3-sidecar-fact.ts",
+];
+
+/**
+ * R1371: repo imports of the EM files left out of `EM_CODE_FILES`, each with why. The fact list itself is hashed by
+ * value (`ECHO_MODE_FACTS`), not by its file, which holds every pin and changes daily.
+ */
+export const EM_CODE_EXEMPT: Readonly<Record<string, string>> = {
+  "packages/runner/src/al-runner-v3-pins.ts": "only ECHO_MODE_FACTS is read; hashed by value",
+  "packages/runner/src/al-runner-v3-pin.ts": "only sha256OfFile (a file hash)",
+  "packages/runner/src/publisher.ts": "only absToolPath (a path helper)",
+  "packages/runner/src/walk.ts": "only walkFiles (a directory walk)",
+  "@lethal/schemata": "only SELECTOR_RESOURCE_NAME, a constant hashed by value",
+};
+
+/** R1371: sha256 of EM's code in `repo`: each file's path and bytes, `legEchoMode`'s source, and the hashed values. */
+export async function emCodeSha(repo: string): Promise<string> {
+  const h = createHash("sha256");
+  for (const f of EM_CODE_FILES)
+    h.update(f)
+      .update("\0")
+      .update(await readFile(join(repo, f)))
+      .update("\0");
+  h.update(legEchoMode.toString())
+    .update("\0")
+    .update(JSON.stringify(ECHO_MODE_FACTS))
+    .update("\0")
+    .update(SELECTOR_RESOURCE_NAME);
+  return h.digest("hex");
+}
+
+/**
+ * R1371 (PR-718): leg EM's carry. When the record being re-gated (`gated`) carries EM keys measured under exactly this
+ * pass's inputs (the binary sha256, the sidecar sha256, the config file's sha256, the ordered realpath'd folders' sha,
+ * and EM's code sha), its keys and provenance are carried and no daemon starts. Any input differing, missing or
+ * unreadable: `undefined`, and leg EM runs. Never throws.
+ */
+export async function carryEchoMode(
+  deps: UpdateDeps,
+  tag: string,
+  gated: GatedBuild,
+  on: {
+    readonly binarySha256: string;
+    readonly sidecarSha256: string;
+    readonly codeSha: string | undefined;
+  },
+): Promise<EchoModeRecord | undefined> {
+  try {
+    if (deps.echoModeFacts === undefined || on.codeSha === undefined) return undefined;
+    const keys = Object.fromEntries(
+      Object.entries(gated.echoDropFacts ?? {}).filter(([k]) => k.startsWith("echo-drop:")),
+    );
+    const src = await deps.echoModeConfigSource?.();
+    const config = await deps.echoModeConfig?.();
+    if (src === undefined || src.sha256 === "missing" || config === undefined) return undefined;
+    const dirs = gated.echoDropAssemblyDirs;
+    if (
+      Object.keys(keys).length === 0 ||
+      gated.binarySha256 !== on.binarySha256 ||
+      gated.echoDropSidecarSha !== on.sidecarSha256 ||
+      gated.echoDropConfigSha !== src.sha256 ||
+      gated.echoDropCodeSha !== on.codeSha ||
+      dirs === undefined ||
+      gated.echoDropAssemblyDirsSha !== assemblyDirsSha(await realDirs(config.assemblyDirs)) ||
+      gated.echoDropAssemblyHash === undefined ||
+      gated.echoDropAssemblyFiles === undefined ||
+      gated.echoDropRequests === undefined ||
+      gated.echoDropPool === undefined
+    )
+      return undefined;
+    emNotMeasured.delete(tag);
+    await deps.log(
+      `${deps.now()} ${tag}: leg EM carried from the record gated at ${gated.gatedAt ?? "(no time)"}: the same binary, sidecar, config, folders and EM code; no daemon (R1371)`,
+    );
+    return {
+      facts: keys,
+      sidecarSha: on.sidecarSha256,
+      assemblyDirs: dirs,
+      assemblyHash: gated.echoDropAssemblyHash,
+      assemblyFiles: gated.echoDropAssemblyFiles,
+      requests: gated.echoDropRequests,
+      pool: gated.echoDropPool,
+    };
+  } catch {
+    return undefined;
+  }
 }
 
 /**
@@ -1713,18 +1822,30 @@ export async function gateOne(
     const sidecarFacts = sc?.facts;
     // PR-680: leg EM after leg SC, on the same binary and sidecar; its keys join leg ED's, with the sidecar sha they were
     // measured under. Never on a refresh or a private gate (both returned above); never changes the outcome.
-    const em = await legEchoMode(
-      deps,
-      tag,
+    // R1371: carried instead, when the record being re-gated measured EM under exactly these inputs and this EM code.
+    const emCode = await deps.emCodeSha?.().catch(() => undefined);
+    const carried =
       sidecar.dotnetSidecar !== undefined
-        ? {
-            binary: join(dest, "al-runner"),
+        ? await carryEchoMode(deps, tag, gated, {
             binarySha256: sha,
             sidecarSha256: sidecar.dotnetSidecar.sha256,
-            outFile: join(work, "echo-mode-facts.json"),
-          }
-        : { note: sidecar.dotnetSidecarNote ?? "no sidecar was recorded" },
-    );
+            codeSha: emCode,
+          })
+        : undefined;
+    const em =
+      carried ??
+      (await legEchoMode(
+        deps,
+        tag,
+        sidecar.dotnetSidecar !== undefined
+          ? {
+              binary: join(dest, "al-runner"),
+              binarySha256: sha,
+              sidecarSha256: sidecar.dotnetSidecar.sha256,
+              outFile: join(work, "echo-mode-facts.json"),
+            }
+          : { note: sidecar.dotnetSidecarNote ?? "no sidecar was recorded" },
+      ));
     const echoDropFacts = mergeEchoDropFacts(echoDropEd, em?.facts);
     const emSource = await echoModeSourceFields(deps, sidecar.dotnetSidecar !== undefined);
     // R1371: a pass whose leg EM measured nothing says so in its record, its pass line and the script's final line.
@@ -1740,6 +1861,8 @@ export async function gateOne(
       ...echoModeRecordFields(em),
       ...emSource,
       ...(emWhy !== undefined ? { echoModeStatus: emWhy } : {}),
+      // R1371: the EM code the keys were measured (or carried) under: the carry key's code input.
+      ...(em !== undefined && emCode !== undefined ? { echoDropCodeSha: emCode } : {}),
       version,
       binarySha256: sha,
       lethalCommit: commit,
@@ -2772,6 +2895,8 @@ export function realDeps(
       };
     },
     // PR-680: leg EM from the gate worktree, in this process's own slot like leg SC. The child writes `outFile`.
+    // R1371: the EM code the child runs is the gate worktree's (and `legEchoMode` is this process's own).
+    emCodeSha: async () => emCodeSha(gateWorktree),
     // PR-680 (r5b): the gate's echo-mode entry lives in the gate's own folder (`<root>/echo-mode.config.json`), never in the repo.
     echoModeConfig: async () => {
       const file = join(root, ECHO_MODE_CONFIG_FILE);
