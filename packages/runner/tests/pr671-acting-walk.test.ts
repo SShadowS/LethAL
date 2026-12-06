@@ -966,6 +966,17 @@ describe("PR-671 §4 (3c): the audit of a picked pruned survivor is the unpruned
       check: "dropped-reached",
       test: "79100.T5",
     });
+    // 3d review S1: after the mismatch the batch's own reuse is off. M0002 and M0003 share M0001's stored key (no kill
+    // reorders them), audited at batch start: their rows still name it, but nothing is LENT (no `lendingRun`).
+    const later = r.store
+      .listPruneShadow(1)
+      .filter((x) => x.mutantId === "M0002" || x.mutantId === "M0003")
+      .map((x) => (x.payload as { reuse?: { state?: string; lendingRun?: number } }).reuse);
+    expect(later).toHaveLength(2);
+    for (const u of later) {
+      expect(u?.state).toBe("audit-ok");
+      expect(u?.lendingRun).toBeUndefined();
+    }
     r.store.close();
   });
 
