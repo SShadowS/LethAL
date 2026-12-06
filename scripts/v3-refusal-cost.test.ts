@@ -6,6 +6,7 @@ import { join } from "node:path";
 import type { SessionReport } from "../packages/runner/src/report";
 import {
   FAMILIES,
+  alCascadeTests,
   baselineRefusals,
   costOf,
   familyOf,
@@ -424,6 +425,7 @@ test("a BC kill is lost only when v3 did not kill it (survived, error or no-cove
     testsRefused: 1,
     errorMutants: 0,
     cascadeErrors: 0,
+    cascadeShared: 0,
     killsLost: 2,
     reachedOnlyByRefused: 2,
   });
@@ -431,6 +433,7 @@ test("a BC kill is lost only when v3 did not kill it (survived, error or no-cove
     testsRefused: 1,
     errorMutants: 1,
     cascadeErrors: 0,
+    cascadeShared: 0,
     killsLost: 0,
     reachedOnlyByRefused: 1,
   });
@@ -473,6 +476,37 @@ test("a cascade error is credited to the earlier refused test's own family, not 
       lone.families["reach-cascade"]?.cascadeErrors,
   ).toBe(1);
   expect(familyOf(OUT)).toBe("untouched-handle");
+});
+
+// Red (R1356): read al-runner's multi-test cascade note as one quote: familyOf takes the first family in list order, so
+// relationfieldno gets nothing and nothing is shared. Red too: drop the shared count's `size > 1` guard (the single-test
+// note's family then counts as shared).
+test("al-runner's cascade note credits every family it names, and counts the shared ones", () => {
+  const refused = new Map([["UI Tests.U_PickField", REL]]);
+  const two =
+    "NotRun: out-of-scope: ran after refused test U_PickField (the value of field 'RelationFieldNo' of platform table 'Field' is not kn), refused test U_PickDoc (GoToKey on a list that opened on the last row of its descending view, with more rows above the rows it holds than a wind); the missing state may cause this; this failure is not trusted: Assert.IsTrue failed. RelationFieldNo";
+  const one =
+    "NotRun: out-of-scope: ran after refused test U_PickDoc (GoToKey on a list that opened on the last row of its descending view, with more rows above the rows it holds than a wind); the missing state may cause this";
+  const odd =
+    "NotRun: out-of-scope: ran after refused test U_Odd (a shape no family names), refused test U_PickField (the value of field 'RelationFieldNo' of p); the missing state may cause this";
+  const c = costOf(
+    "run",
+    report([
+      { line: 1, verdict: "error", failureNote: two },
+      { line: 2, verdict: "error", failureNote: one },
+      { line: 3, verdict: "error", failureNote: odd },
+    ]),
+    refused,
+  );
+  expect(c.families.relationfieldno?.cascadeErrors).toBe(2);
+  expect(c.families.relationfieldno?.cascadeShared).toBe(2);
+  expect(c.families["gotokey-descending"]?.cascadeErrors).toBe(2);
+  expect(c.families["gotokey-descending"]?.cascadeShared).toBe(1);
+  // a reason no family names stays listed as an unmapped text, not dropped
+  const unmapped = Object.entries(c.families).filter(([id]) => id.startsWith("unmapped:"));
+  expect(unmapped.map(([, f]) => f.cascadeErrors)).toEqual([1]);
+  expect(render([c])).toContain("2 (2 shared)");
+  expect(alCascadeTests(two).map((t) => t.method)).toEqual(["U_PickField", "U_PickDoc"]);
 });
 
 // Red: print the unmapped text itself, or number U by first appearance instead of sorted order.
