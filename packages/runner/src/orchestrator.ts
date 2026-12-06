@@ -139,20 +139,27 @@ import {
 import type { BaselineObservation, BaselineSnapshot, TestAppRead } from "./baseline-snapshot";
 import { assertUnderBcOperationLimit, bcBudgetCapMs } from "./bc-operation-limit";
 import {
+  type QualificationDecision,
+  type SeedingRun,
+  decideQualification,
+  qualificationsOf,
+  seedBatch,
+  sourceSha256Of,
+} from "./bc-prune-qualification";
+import {
   BcReachPruneRefusedError,
   type BcReachPruneSettings,
+  PRUNE_AUDIT_DEFAULT_N,
   PRUNE_AUDIT_MARKER,
   PRUNE_AUDIT_MODE,
   PRUNE_PLAN,
   PRUNE_RUN_MARKER,
+  type PruneAuditResult,
   type PruneReplay,
   type ShadowMutant,
   type WalkStep,
   assertBcReachPruneConfig,
   assertBcReachPruneOn,
-  PRUNE_AUDIT_DEFAULT_N,
-  pruneUncheckedNote,
-  type PruneAuditResult,
   attemptedSetGap,
   batchEndAuditCandidates,
   capEdge,
@@ -162,22 +169,15 @@ import {
   ineligibleBecause,
   layoutDeviation,
   pruneAuditPicked,
-  pruneRowOf,
   pruneAuditReport,
+  pruneRowOf,
   pruneStopFailure,
   pruneTestKey,
+  pruneUncheckedNote,
   replaysDisagree,
   suffixByCall,
   warmEvidence,
 } from "./bc-reach-prune";
-import {
-  type QualificationDecision,
-  type SeedingRun,
-  decideQualification,
-  qualificationsOf,
-  seedBatch,
-  sourceSha256Of,
-} from "./bc-prune-qualification";
 import {
   type BatchKeyParts,
   QualificationStore,
@@ -190,10 +190,10 @@ import {
   reuseBatchStart,
   reuseFlush,
   reuseKeyOf,
+  reuseKeyState,
   reuseLend,
   reuseNote,
   reuseRowOf,
-  reuseKeyState,
 } from "./bc-replay-reuse";
 import {
   type LineEvidence,
@@ -16935,7 +16935,10 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
     /** PR-671: the first walk was pruned (it survived only its kept tests). */
     readonly firstPruned?: true;
     /** PR-671 §4 (review M2): the first walk was a picked audit; its result, judged before the re-walk replaced it. */
-    readonly firstAudit?: PruneAuditResult & { readonly kind: "walk"; readonly dropped: readonly string[] };
+    readonly firstAudit?: PruneAuditResult & {
+      readonly kind: "walk";
+      readonly dropped: readonly string[];
+    };
     /** PR-671 §9 (step 4 review S1): the first walk's decided drop and the check that kept it, for the report. */
     readonly firstDecision?: "E0" | "SUFFIX-C";
     readonly firstNotStopped?: string;
@@ -17119,11 +17122,15 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
   const settlePruneUnchecked = (alsoFile?: string): string[] => {
     const note = pruneRun?.pruneMismatch;
     if (note === undefined || prune0 === undefined) return [];
-    const rows = args.store.markPruneUnchecked(args.runId, note).map((f) => f.replaceAll("\\", "/"));
+    const rows = args.store
+      .markPruneUnchecked(args.runId, note)
+      .map((f) => f.replaceAll("\\", "/"));
     const storePath = prune0.settings.reuse?.storePath;
     const parts = prune0.reuseSetup?.parts;
     if (storePath === undefined || parts === undefined)
-      throw new Error("bc-reach-prune: a prune-audit mismatch with no evidence store — caller-contract violation");
+      throw new Error(
+        "bc-reach-prune: a prune-audit mismatch with no evidence store — caller-contract violation",
+      );
     const qstore = new QualificationStore(storePath);
     // Review 3d S2: one file's failure does not skip the rest; every failure is named, then thrown.
     const failed: string[] = [];
@@ -17149,7 +17156,9 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
   ): void => {
     const setup = prune0?.reuseSetup;
     if (prune0 === undefined || setup === undefined)
-      throw new Error("bc-reach-prune: a prune-audit mismatch with no reuse lineage — caller-contract violation");
+      throw new Error(
+        "bc-reach-prune: a prune-audit mismatch with no reuse lineage — caller-contract violation",
+      );
     const ev = { mutantId: m.mutantId, kind, check: r.check, test: r.test };
     // Review 3d S2: in-memory state first (cannot fail), then the event (a failing write cannot hide it), then the
     // bucket and the disqualification, and the evidence store's staling last.
@@ -17177,7 +17186,11 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
     }
     if (first)
       try {
-        setup.store.staleLineage(setup.parts.server, setup.parts.serverGeneration, setup.parts.databaseId);
+        setup.store.staleLineage(
+          setup.parts.server,
+          setup.parts.serverGeneration,
+          setup.parts.databaseId,
+        );
       } catch (err) {
         args.emit({
           type: "warning",
@@ -18873,7 +18886,13 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
       failureNote = appendNote(failureNote, `[bc-reach-prune: not stopped, ${pruneNotStopped}]`);
     // PR-671 §3 step 7: in `on` mode the record goes with the mutant's row, in one transaction inside `commitRecord`.
     let pruneWrite:
-      | { siteKey: string; mode: string; payload: object; marker: PruneMarker; report?: MutantPrune }
+      | {
+          siteKey: string;
+          mode: string;
+          payload: object;
+          marker: PruneMarker;
+          report?: MutantPrune;
+        }
       | undefined;
     // PR-671 §5: this walk's audit disagreed; the mismatch path runs once its row is committed.
     let walkMismatch: Extract<PruneAuditResult, { result: "mismatch" }> | undefined;
