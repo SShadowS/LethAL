@@ -11,18 +11,33 @@ X (d)'s scratch setup is amended by `docs/superpowers/specs/2026-10-21-r586-alru
 (`al-runner-v3-itest-setup-does-not-compile`). A differing verdict, killing test, note set, refusal set or Sleep
 index size in any leg is a BLOCK.
 
-**A binary with a `dotnet-sidecar/` beside it is refused (PR-685, R1017).** al-runner loads that folder whatever the
-config says, so the gate's sidecar-free legs and leg ED would run with a sidecar. `current` has one. Gate a build
-through `scripts/al-runner-v3-update.ts` (it runs a plain copy), or point `LETHAL_ALRUNNER_V3_PATH` at a copy of the
-binary in a folder without `dotnet-sidecar/` AND set `LETHAL_ALRUNNER_V3_GATED_FROM` to the build folder it was copied from
-(R1360). A copy has no `.gated` of its own, and copying one is not the route: the itest and every session read the source
+**A binary with a `dotnet-sidecar/` beside it is never measured as it is (PR-685, R1017).** al-runner loads that
+folder whatever the config says, so the gate's sidecar-free legs and leg ED would run with a sidecar. `current` has one.
+
+**The bare command works on `current` (R1369).** With `LETHAL_ALRUNNER_V3_PATH` unset, and the binary in a build folder
+directly under `/work/tools/al-runner-v3` with a `.gated`, the itest makes a plain copy itself before any leg:
+- It copies `al-runner` into a fresh temp folder and checks the bytes are equal.
+- It sets both variables below in its own process (the processes it starts inherit them; nothing outside the run sees
+  them), and prints one line naming the copy and the folder.
+- It deletes the folder when the process exits, and on SIGINT or SIGTERM when nothing else handles the signal. During a
+  session, LethAL's own graceful stop (R955) handles the signal, and the exit after it deletes the folder. A SIGKILL
+  (an OOM kill, say) leaves the folder in the temp directory.
+
+Anything else with a sidecar beside it is refused by name before any leg, and the refusal prints the exact command, with
+the folder filled in. That covers a `LETHAL_ALRUNNER_V3_PATH` that names it (a path you set is never replaced), a folder
+not directly under the root, and a folder with no `.gated`.
+
+**The route underneath (R1360), for any other build:** gate it through `scripts/al-runner-v3-update.ts` (it runs a plain
+copy), or point `LETHAL_ALRUNNER_V3_PATH` at a copy of the binary in a folder without `dotnet-sidecar/` AND set
+`LETHAL_ALRUNNER_V3_GATED_FROM` to the build folder it was copied from. A copy has no `.gated` of its own, and copying one is not the route: the itest and every session read the source
 folder's `.gated` in place, and only when that folder resolves to a build directly under `/work/tools/al-runner-v3`, the
 copy's sha256 equals that folder's `al-runner`, and the `.gated` names it. A folder elsewhere, a different binary, a
 `.gated` naming another sha256 or version, a missing folder, or one with no `al-runner` or no `.gated` is refused by name
 (`al-runner-v3-ungated-build`), never passed to the gate manifest. The variable applies to every session in the process
 (`lethal run` and `doctor` too), so unset it after the run. Two things this route does not change: a record run is
 still refused (R849: the copy is not `current`), and a session warns that the pinned sidecar is missing (the copy has
-none beside it, which is the point), as on the update script's plain copy. For `current`:
+none beside it, which is the point), as on the update script's plain copy. By hand, for `current` (what the itest
+now does itself):
 
 ```bash
 d=$(mktemp -d) && cp /work/tools/al-runner-v3/current/al-runner "$d/" &&

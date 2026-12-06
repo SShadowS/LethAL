@@ -81,6 +81,7 @@ import {
 import { RESOURCES_HASH_MISMATCH } from "../src/al-runner-v3-entries";
 import {
   AL_RUNNER_V3_DEFAULT_PATH,
+  AL_RUNNER_V3_ROOT,
   AlRunnerV3UngatedBuildError,
   checkGated,
   resolveV3Binary,
@@ -256,6 +257,7 @@ import {
 import { writeReportThenCheck } from "./leg-report";
 import { compareMutants, keyOf, normalizeForComparison } from "./mutant-equality";
 import { assertSymbolBuild, printSymbolTable } from "./symbol-fixture";
+import { adoptPlan, planPlainCopy } from "./v3-plain-copy";
 import {
   ARMS_REFUSAL,
   WRAPPED_PROJECT_DIR,
@@ -290,8 +292,10 @@ const RECHECK_BASELINE_PATH = join(HERE, "al-runner-v3.recheck.baseline.json");
 // PR-347: leg TC (the refused-cut tail), TC-on's table, recorded once under R332 by the owner of the live gate.
 const TAILCUT_BASELINE_PATH = join(HERE, "al-runner-v3.tailcut.baseline.json");
 const SHAPED_BASELINE_PATH = join(HERE, "al-runner-v3.shaped.baseline.json");
-// R814: resolved once, so `current` moving during a gate cannot swap the binary under it.
-const BIN = resolveV3Binary(process.env.LETHAL_ALRUNNER_V3_PATH ?? AL_RUNNER_V3_DEFAULT_PATH);
+// R814: resolved once, so `current` moving during a gate cannot swap the binary under it. R1369: `main` replaces it,
+// before any leg, by its own plain copy when the build has a dotnet-sidecar/ beside it (`planPlainCopy`).
+const BIN_CONFIGURED = process.env.LETHAL_ALRUNNER_V3_PATH ?? AL_RUNNER_V3_DEFAULT_PATH;
+let BIN = resolveV3Binary(BIN_CONFIGURED);
 const CANDIDATE = process.env.LETHAL_ALRUNNER_V3_CANDIDATE === "1";
 /** R586c: run K on a candidate build too (the CLI-built backend gets the test-only seam). */
 const K_ON_CANDIDATE = v3KOnCandidate(process.env);
@@ -3444,11 +3448,17 @@ async function main(): Promise<void> {
   );
   if (observeRefused !== undefined) throw new Error(observeRefused);
   // PR-685 (R1017): the gate measures a binary with no dotnet-sidecar/ beside it, which al-runner would load whatever the
-  // config says; the update script gates a plain copy. Refused by name, before any leg, rather than measured with a sidecar.
-  if (sidecarBesideBinary(BIN, BIN))
-    throw new Error(
-      `al-runner-v3 itest: ${BIN} has a dotnet-sidecar/ beside it, which al-runner loads whatever the config says (R1017), so the gate's sidecar-free legs and leg ED would run with a sidecar (PR-685). Gate it through scripts/al-runner-v3-update.ts (it runs a plain copy), or point LETHAL_ALRUNNER_V3_PATH at a copy of the binary in a folder without dotnet-sidecar/ and set LETHAL_ALRUNNER_V3_GATED_FROM to the build folder it was copied from (R1360: its .gated is read in place; the bytes must be identical).`,
-    );
+  // config says. R1369: a gated build under the root (`current`) is gated through the itest's own plain copy, by
+  // R1360's route; anything else with a sidecar beside it is refused by name, with the command to run, before any leg.
+  const plan = planPlainCopy({
+    bin: BIN,
+    pathSet: process.env.LETHAL_ALRUNNER_V3_PATH !== undefined,
+    sidecarBeside: sidecarBesideBinary(BIN_CONFIGURED, BIN),
+    root: AL_RUNNER_V3_ROOT,
+  });
+  // R1369: the binary every leg runs (the copy, on a copy plan) and both variables, set before any leg; a refusal
+  // throws here. `adoptPlan` is unit-tested, and this line is the one place BIN takes its value from it.
+  BIN = adoptPlan(plan, process.env).bin;
   // PR-88: the pins switch is validated and refused beside a receipt before any leg runs.
   const pinsRefused = observePinsWithReceiptRefusal();
   if (pinsRefused !== undefined) throw new Error(pinsRefused);
