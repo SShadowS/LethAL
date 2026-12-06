@@ -79,7 +79,7 @@ function storeNotes(c: Case): Row[] {
   return out;
 }
 
-function reportNotes(c: Case): Row[] {
+function reportNotes(c: Omit<Case, "windowFirst">): Row[] {
   const outcomes = ROWS.map((r) => {
     const unchecked = c.unchecked === true && r.code === "M0002";
     return {

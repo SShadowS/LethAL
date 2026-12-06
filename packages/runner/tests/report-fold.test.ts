@@ -1425,8 +1425,10 @@ describe("foldEvents — degraded-window (R1227)", () => {
       expect(note(f, "M0003")).toBe("lease-renew-unanswered: w");
       expect(f.outcomes.map((o) => o.verdict)).toEqual(["error", "error", "error"]);
     }
-    expect(lostFirst.counts).toEqual(windowFirst.counts);
-    expect(lostFirst.mutationScore).toBe(windowFirst.mutationScore);
+    // The score is built from these verdicts (report.ts): equal per mutant, so no score moves either.
+    const verdicts = (f: ReturnType<typeof run>) =>
+      f.outcomes.map((o) => [o.mutant.mutantId, o.verdict]);
+    expect(verdicts(lostFirst)).toEqual(verdicts(windowFirst));
     // The window adds only its own rows: the lost batch reads as it does with no window at all.
     expect(note(lostOnly, "M0002")).toBe("lease lost: b0");
   });
