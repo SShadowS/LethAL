@@ -334,7 +334,7 @@ pair is one ordinary run of the gate there; add the pair to this table when it p
 | `bc1` | setup; `itest:bcdev`, `bcdev-names`, `bcdev-wrapped`, `tables`, `chunked`, `harden`, `lend`, `lease`, `verify`, `testapp`, `agreement`, `verify-scale`, `stale-publish` | 1.0.0.34 | `/coord/handoff/PR-590/prove/bc1/<gate>.log`, `run.log`, `setup.log`, `readback-*.log`, `doctor-*.log` beside them |
 | `bc2` | setup; the same 13, and `itest:hang` | 1.0.0.34 | `/coord/handoff/PR-590/prove/bc2/<gate>.log`, `run.log`, `setup.log`, `readback-*.log`, `doctor-*.log` beside them |
 | `bc3` | setup; the same 13, and `itest:hang` | 1.0.0.34 | `/coord/handoff/PR-590/prove/bc3/<gate>.log`, `run.log`, `setup.log`, `readback-*.log`, `doctor-*.log` beside them |
-| `bc1` | `itest:bcdev-prune` (PR-671 step 5): **pending: bc1**, not proven on any server; run it nowhere until its first proof lands here | - | pending |
+| `bc1` | `itest:bcdev-prune` (PR-671 step 5): proven on bc1 only, 2026-12-06: recorded 06:10:10 to 07:08:43Z, confirmed (PASS) 07:09:57 to 08:09:33Z on fc1d03d7f; its fixture pair is published by hand (R1364); prove it on bc2 or bc3 before running it there | 1.0.0.34 | `/coord/handoff/PR-671/prove/bc1/bcdev-prune.record.log`, `bcdev-prune.confirm.log`, and the four stopped attempts beside them |
 
 **The proof before it, coord PR-479's, on 2026-11-28, under LethAL Control 1.0.0.32 (R1244: the paged
 `ReadClientAttestation`; headless unchanged)**, is history (the table right below).

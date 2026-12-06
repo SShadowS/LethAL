@@ -8,8 +8,8 @@ would be refused by alc, AL0297). Spec: `docs/superpowers/specs/2026-12-05-pr671
 Pre-commitment (hand-derived, committed before any run): `docs/superpowers/specs/2026-12-06-pr671-step5-bcdev-prune-precommit.md`
 (master aa1bcd0a3, then its §6 amendments after an al-runner-v3 cross-check and an Opus review).
 
-**Not proven on any server yet.** Its first proof is on `bc1` (spec §6): record `bcdev.prune.baseline.json` once by
-R332's procedure, re-run to confirm a pass, and add the gate to bc1's row of servers.md with its log.
+**Proven on `bc1` only** (2026-12-06): recorded by R332's procedure, then confirmed by a passing re-run on fc1d03d7f
+(servers.md's proof table holds the logs). Prove it on another server before running it there.
 
 ## The legs
 
