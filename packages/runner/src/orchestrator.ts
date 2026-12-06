@@ -17529,6 +17529,16 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
     if (args.prune !== undefined) {
       pruneMethods = pruneMethodsOf(ordered);
       pruneOd = new Set(args.prune.od);
+      // R1289 item 3: a file that does not act plans as a `plan` run would: with the `od` tests a reuse lend added
+      // (`odFoundBy` "reuse:..."), never those an acting file's replay added. In `plan` mode this keeps every test.
+      // shortcut: a test a replay added before a lend also carried it stays out, and a lend is still judged against
+      // the full `od`; both need a replay and a lend of one test in one batch. Upgrade if a gate shows one.
+      if (!decides && pruneQual?.act !== true) {
+        const foundBy = args.prune.odFoundBy;
+        pruneOd = new Set(
+          [...pruneOd].filter((t) => foundBy.get(t)?.startsWith("reuse:") === true),
+        );
+      }
       const shadowM = shadowMutantOf(m, args.coverageAttribution.get(m.mutantId));
       const reuse = args.prune.reuse;
       const reuseKey =
