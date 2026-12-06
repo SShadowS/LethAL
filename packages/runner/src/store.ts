@@ -2913,7 +2913,7 @@ export class ResultsStore {
         .query(
           `UPDATE mutants AS m SET verdict = 'error', failure_note = ?, killing_test = NULL,
              killing_test_failure = NULL, kill_position = NULL, stop_evidence = NULL,
-             kill_reproduced = NULL, reproduced_failure = NULL
+             kill_reproduced = NULL, reproduced_failure = NULL, reach = NULL
            WHERE m.run_id = ? AND m.verdict = 'survived' AND EXISTS (SELECT 1 FROM bc_prune_shadow p
              WHERE p.run_id = m.run_id AND p.mutant_id = m.mutant_code
                AND json_extract(p.payload, '$.marker.prunedSurvivor') = 1

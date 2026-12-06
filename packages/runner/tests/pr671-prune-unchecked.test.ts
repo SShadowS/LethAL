@@ -136,10 +136,10 @@ describe("PR-671 §5: the fold's pass", () => {
     const c = out("M0003", 0, "killed");
     const pruned = new WeakSet([a, c]);
     const none = [a, b, c];
-    applyPruneUnchecked(none, pruned, undefined);
+    applyPruneUnchecked(none, pruned, undefined, new WeakMap());
     expect(none.map((o) => o.verdict)).toEqual(["survived", "survived", "killed"]);
     const xs = [a, b, c];
-    applyPruneUnchecked(xs, pruned, NOTE);
+    applyPruneUnchecked(xs, pruned, NOTE, new WeakMap());
     expect(xs.map((o) => [o.verdict, o.cause])).toEqual([
       ["error", "prune-unchecked"],
       ["survived", undefined],
@@ -152,7 +152,7 @@ describe("PR-671 §5: the fold's pass", () => {
     const a = out("M0001", 0, "survived");
     const s = out("M0004", 0, "error", "stranded");
     const xs = [a, s];
-    applyPruneUnchecked(xs, new WeakSet([a]), NOTE);
+    applyPruneUnchecked(xs, new WeakSet([a]), NOTE, new WeakMap());
     applyBatchInvalidations(xs, [{ batchIndex: 0, reason: "unattested" }]);
     expect(xs.map((o) => [o.cause, o.failureNote])).toEqual([
       [undefined, "unattested"],
@@ -160,11 +160,10 @@ describe("PR-671 §5: the fold's pass", () => {
     ]);
     const b = out("M0001", 0, "survived");
     const ys = [b];
+    // Review 3d B1: the map as the fold fills it (keyed by the scored object), nothing patched by hand.
     const seq = new WeakMap<SessionOutcome, number>([[b, 5]]);
-    applyPruneUnchecked(ys, new WeakSet([b]), NOTE);
-    const marked = ys[0];
-    if (marked === undefined) throw new Error("no outcome");
-    seq.set(marked, 5);
+    applyPruneUnchecked(ys, new WeakSet([b]), NOTE, seq);
+    expect(ys[0]?.cause).toBe("prune-unchecked");
     applyDegradedWindows(ys, seq, [{ afterSeq: 1, reason: "tier degraded" }]);
     expect(ys[0]?.failureNote).toBe("tier degraded");
     expect(ys[0]?.cause).toBeUndefined();

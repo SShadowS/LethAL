@@ -1,5 +1,5 @@
 import { Database } from "bun:sqlite";
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, spyOn, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -27,6 +27,7 @@ import {
   pruneAuditPicked,
   pruneStopFailure,
 } from "../src/bc-reach-prune";
+import { ReplayEvidenceStore } from "../src/bc-replay-reuse";
 import { PRUNE_AUDIT_MISMATCH_EXIT_CODE, exitCodeForReport } from "../src/cli";
 import type { RunEvent } from "../src/events";
 import type { Lease, LeaseApi } from "../src/lease";
@@ -1052,12 +1053,20 @@ describe("PR-671 §4 (3c): the batch-end minimum audit", () => {
     expect(m1?.cause).toBe("prune-unchecked");
     expect(m1?.failureNote).toBe(row.failure_note);
     // Store and report agree on every row's verdict.
+    // Store and report agree on every row's verdict, and on the bucket's note (review 3d M6).
     const stored = r.store.db
-      .query("SELECT mutant_code AS code, verdict FROM mutants ORDER BY mutant_code")
-      .all() as { code: string; verdict: string }[];
+      .query(
+        "SELECT mutant_code AS code, verdict, failure_note AS note FROM mutants ORDER BY mutant_code",
+      )
+      .all() as { code: string; verdict: string; note: string | null }[];
     expect(
       r.report.mutants.map((x) => ({ code: x.mutantCode, verdict: x.verdict as string })),
-    ).toEqual(stored);
+    ).toEqual(stored.map((x) => ({ code: x.code, verdict: x.verdict })));
+    for (const s of stored.filter((x) => x.note?.startsWith(PRUNE_UNCHECKED_NOTE_PREFIX) === true))
+      expect(r.report.mutants.find((x) => x.mutantCode === s.code)).toMatchObject({
+        cause: "prune-unchecked",
+        failureNote: s.note,
+      });
     // One typed event, the warning, the caveat, the exit code.
     expect(r.events.filter((e) => e.type === "prune-audit-mismatch")).toEqual([
       expect.objectContaining({ mutantId: "M0001", kind: "batch-end", check: "dropped-reached" }),
@@ -1074,6 +1083,27 @@ describe("PR-671 §4 (3c): the batch-end minimum audit", () => {
     expect(dq.map((x) => x.file)).toEqual([String(m1?.file).replaceAll("\\", "/")]);
     expect(dq[0]?.disqualified).toBe(row.failure_note);
     r.store.close();
+  });
+
+  test("3d review S2: the evidence store cannot be staled: the event, the bucket and the disqualification still happen, and a warning names it", async () => {
+    const path = await seeded();
+    const spy = spyOn(ReplayEvidenceStore.prototype, "staleLineage").mockImplementation(() => {
+      throw new Error("planted: database is locked");
+    });
+    try {
+      const r = await go({ prune: on(path) });
+      expect(r.events.filter((e) => e.type === "prune-audit-mismatch")).toHaveLength(1);
+      expect(r.report.mutants.find((x) => x.mutantCode === "M0001")?.cause).toBe("prune-unchecked");
+      const row = r.store.db
+        .query("SELECT verdict FROM mutants WHERE mutant_code = 'M0001'")
+        .get() as { verdict: string };
+      expect(row.verdict).toBe("error");
+      expect(r.warnings.map((w) => w.code)).toContain("replay-reuse-stale-failed");
+      expect(r.warnings.map((w) => w.code)).toContain("bc-reach-prune-audit-mismatch");
+      r.store.close();
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   test("3d: with no mismatch, a pruned survivor stays `survived`, and nothing is disqualified", async () => {

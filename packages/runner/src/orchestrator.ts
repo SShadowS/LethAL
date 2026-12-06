@@ -17079,12 +17079,21 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
     if (storePath === undefined || parts === undefined)
       throw new Error("bc-reach-prune: a prune-audit mismatch with no evidence store — caller-contract violation");
     const qstore = new QualificationStore(storePath);
+    // Review 3d S2: one file's failure does not skip the rest; every failure is named, then thrown.
+    const failed: string[] = [];
     for (const file of new Set([...rows, ...(alsoFile !== undefined ? [alsoFile] : [])])) {
       const bytes = prune0.sources?.get(file);
-      if (bytes === undefined)
-        throw new Error(`bc-reach-prune: no source text for ${file}, so it cannot be disqualified (PR-671 §5)`);
-      qstore.disqualify(parts, file, sourceSha256Of(bytes), note, args.runId, args.nowIso());
+      try {
+        if (bytes === undefined) throw new Error("no source text for the file");
+        qstore.disqualify(parts, file, sourceSha256Of(bytes), note, args.runId, args.nowIso());
+      } catch (err) {
+        failed.push(`${file}: ${messageOf(err)}`);
+      }
     }
+    if (failed.length > 0)
+      throw new Error(
+        `bc-reach-prune: ${failed.length} file(s) could not be disqualified after a prune-audit mismatch (${failed.join("; ")}); a later run could prune them again (PR-671 §5)`,
+      );
     return rows;
   };
   const onPruneMismatch = (
@@ -17096,10 +17105,14 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
     if (prune0 === undefined || setup === undefined)
       throw new Error("bc-reach-prune: a prune-audit mismatch with no reuse lineage — caller-contract violation");
     const ev = { mutantId: m.mutantId, kind, check: r.check, test: r.test };
-    if (setup.run.pruneMismatch === undefined) {
+    // Review 3d S2: in-memory state first (cannot fail), then the event (a failing write cannot hide it), then the
+    // bucket and the disqualification, and the evidence store's staling last.
+    const first = setup.run.pruneMismatch === undefined;
+    if (first) {
       setup.run.pruneMismatch = pruneUncheckedNote(ev);
       setup.run.off = true;
-      setup.store.staleLineage(setup.parts.server, setup.parts.serverGeneration, setup.parts.databaseId);
+      // Review 3d S1: reuse off in THIS batch too (`reuseLend` reads only `on`), as PR-653's own mismatch does.
+      if (prune0.reuse !== undefined) prune0.reuse.on = false;
       for (const f of prune0.qualification.keys())
         prune0.qualification.set(f, { act: false, why: NO_PRUNE_AFTER_MISMATCH });
     }
@@ -17109,7 +17122,24 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
       batchIndex: args.batchIndex,
       ...(r.unconfirmed === true ? { unconfirmed: true as const } : {}),
     });
-    const rows = settlePruneUnchecked(fileKeyOf(m));
+    let rows: string[] = [];
+    let settleError: unknown;
+    try {
+      rows = settlePruneUnchecked(fileKeyOf(m));
+    } catch (err) {
+      settleError = err;
+    }
+    if (first)
+      try {
+        setup.store.staleLineage(setup.parts.server, setup.parts.serverGeneration, setup.parts.databaseId);
+      } catch (err) {
+        args.emit({
+          type: "warning",
+          code: "replay-reuse-stale-failed",
+          message: `[lethal] replay-reuse-stale-failed: the evidence lineage could not be marked stale after a prune-audit mismatch (${messageOf(err)}); this run lends nothing more, but a later run may lend from it (PR-671 §5)`,
+        });
+      }
+    if (settleError !== undefined) throw settleError;
     const byFile = new Map<string, number>();
     for (const f of rows) byFile.set(f, (byFile.get(f) ?? 0) + 1);
     args.emit({

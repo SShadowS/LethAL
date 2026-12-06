@@ -366,18 +366,23 @@ export function applyPruneUnchecked(
   outcomes: SessionOutcome[],
   pruned: WeakSet<SessionOutcome>,
   note: string | undefined,
+  scoredSeq: WeakMap<SessionOutcome, number>,
 ): void {
   if (note === undefined) return;
   for (let i = 0; i < outcomes.length; i++) {
     const o = outcomes[i];
     if (o === undefined || !pruned.has(o) || o.verdict !== "survived") continue;
-    outcomes[i] = {
+    const next: SessionOutcome = {
       mutant: o.mutant,
       verdict: "error",
       batchIndex: o.batchIndex,
       failureNote: note,
       cause: "prune-unchecked",
     };
+    // Review 3d B1: the window pass finds its rows by this map, so the new object keeps the old one's seq.
+    const seq = scoredSeq.get(o);
+    if (seq !== undefined) scoredSeq.set(next, seq);
+    outcomes[i] = next;
   }
 }
 
@@ -1296,7 +1301,7 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
 
   // See `applyBatchInvalidations`'s doc comment for the rule and why order-independence depends
   // on applying it in a second pass, after full accumulation.
-  applyPruneUnchecked(outcomes, prunedSurvivors, pruneUnchecked); // first: the two below override it (spec r8)
+  applyPruneUnchecked(outcomes, prunedSurvivors, pruneUnchecked, scoredSeq); // first: the two below override it (spec r8)
   applyBatchInvalidations(outcomes, invalidations);
   applyDegradedWindows(outcomes, scoredSeq, degradedWindows);
 
