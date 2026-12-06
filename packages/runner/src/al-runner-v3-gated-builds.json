@@ -395,6 +395,55 @@
     }
   },
   {
+    "id": "edge-89cbe18ae",
+    "track": "edge",
+    "version": "al-runner 3.0.0-alpha.17+edge.20261205 (89cbe18ae)",
+    "binarySha256": "0fc2dca395b35a90ac1bac8d9f2327b40ce3f39fb124a7ca35fcdb114f9ba665",
+    "readingsFrom": "main-10dd50ecb",
+    "readingsDigest": "45b525b5b6478b4c58cf7f0f52b99704afdb8a07f70b995c4ea8eab617162e9f",
+    "lethalCommit": "47c39d0c5b4eb0597a8a7eedd9cd2436703d7f5a",
+    "gatedAt": "2026-12-06T08:27:34.292Z",
+    "warnFacts": {
+      "serve-keep-reasons": "diverged"
+    },
+    "batchFacts": {
+      "batch-no-cross-singleinstance": "matches",
+      "batch-no-cross-library-global": "matches",
+      "batch-no-cross-row": "matches",
+      "batch-no-cross-subscriber": "matches",
+      "batch-onrun-excluded-no-carry": "matches",
+      "batch-onrun-included-duplicates": "matches",
+      "batch-lane-hint-only": "matches",
+      "batch-lane-strict-reruns": "matches",
+      "batch-sequential-carry": "matches",
+      "stop-groups": "matches",
+      "stop-groups-earlier-killer": "matches",
+      "entry-no-cross-selector-cache": "matches",
+      "entry-no-cross-singleinstance": "matches",
+      "entry-no-cross-test-singleinstance": "matches",
+      "entry-no-cross-codeunit-global": "matches",
+      "entry-no-cross-library-global": "matches",
+      "entry-no-cross-workdate": "matches",
+      "entry-no-cross-globallanguage": "matches",
+      "entry-no-cross-temp-table": "matches",
+      "entry-no-cross-manual-subscriber": "matches",
+      "entry-no-cross-static-subscriber": "matches",
+      "entry-no-cross-rows": "matches",
+      "entry-no-cross-isolatedstorage": "matches",
+      "entry-no-cross-numbersequence": "matches",
+      "entry-no-cross-lasterror": "matches"
+    },
+    "sidecarFacts": {
+      "entry-no-cross-sidecar-static": "matches"
+    },
+    "sidecarPolicySha": "21bf09015b108bbdcf6dba89b1a365a56ad7b32d",
+    "echoDropFacts": {
+      "echo-drop-leg": "matches"
+    },
+    "echoDropConfigSha": "missing",
+    "dotnetSidecarSha256": "16b98bbb0f83559037c2c10d30898678ad307efa08852d87848a006e7a889f65"
+  },
+  {
     "id": "edge-9597b4a01",
     "track": "edge",
     "version": "al-runner 3.0.0-alpha.13+edge.20261109 (9597b4a01)",

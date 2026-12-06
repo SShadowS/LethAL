@@ -3116,8 +3116,9 @@ export interface MutantOutcome {
    */
   readonly aloneRecheck?: AloneRecheckMark;
   /**
-   * R72: a syntactic property of this mutant's SITE saying the platform is known to refuse the
-   * mutated program here, so a kill can be BC rather than an assertion. Carried verbatim from
+   * R72: a syntactic property of this mutant's SITE (or, for `linux-report-save`, R1359, of its
+   * procedure) saying the platform can refuse or silently fail the mutated program here, so a kill
+   * can be BC rather than an assertion. Carried verbatim from
    * `MutantManifestEntry.platformKillMechanism`; see `PLATFORM_KILL_MECHANISM_EXPLANATIONS`
    * (platform-artifact-kills.ts) for what each value means and `SessionReport.platformArtifactKills`
    * for the session-level screen built over it.

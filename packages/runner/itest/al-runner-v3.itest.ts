@@ -15,6 +15,8 @@
  * Environment:
  * - `LETHAL_ALRUNNER_V3_PATH`: the binary (default `/work/tools/al-runner-v3/current/al-runner`).
  * - `LETHAL_ALRUNNER_V3_CANDIDATE=1`: the update gate's ungated candidate (relaxes the `.gated` check).
+ * - `LETHAL_ALRUNNER_V3_GATED_FROM`: for a plain copy of a gated build (no `.gated` beside it), the build
+ *   folder it was copied from; that folder's `.gated` is read in place when the bytes match (R1360).
  * - `LETHAL_ALRUNNER_V3_CACHE`: `ALRUNNER_CACHE` (default `/work/tools/al-runtime-rs/cache`, the
  *   cache every R586 measurement used, so the gate runs on the artifacts the pre-commitment
  *   measured; lane ruling 2026-10-21. `/work/tools/al-runner-v3/cache` is unused).
@@ -79,6 +81,7 @@ import {
 import { RESOURCES_HASH_MISMATCH } from "../src/al-runner-v3-entries";
 import {
   AL_RUNNER_V3_DEFAULT_PATH,
+  AL_RUNNER_V3_ROOT,
   AlRunnerV3UngatedBuildError,
   checkGated,
   resolveV3Binary,
@@ -254,6 +257,7 @@ import {
 import { writeReportThenCheck } from "./leg-report";
 import { compareMutants, keyOf, normalizeForComparison } from "./mutant-equality";
 import { assertSymbolBuild, printSymbolTable } from "./symbol-fixture";
+import { adoptPlan, planPlainCopy } from "./v3-plain-copy";
 import {
   ARMS_REFUSAL,
   WRAPPED_PROJECT_DIR,
@@ -288,8 +292,10 @@ const RECHECK_BASELINE_PATH = join(HERE, "al-runner-v3.recheck.baseline.json");
 // PR-347: leg TC (the refused-cut tail), TC-on's table, recorded once under R332 by the owner of the live gate.
 const TAILCUT_BASELINE_PATH = join(HERE, "al-runner-v3.tailcut.baseline.json");
 const SHAPED_BASELINE_PATH = join(HERE, "al-runner-v3.shaped.baseline.json");
-// R814: resolved once, so `current` moving during a gate cannot swap the binary under it.
-const BIN = resolveV3Binary(process.env.LETHAL_ALRUNNER_V3_PATH ?? AL_RUNNER_V3_DEFAULT_PATH);
+// R814: resolved once, so `current` moving during a gate cannot swap the binary under it. R1369: `main` replaces it,
+// before any leg, by its own plain copy when the build has a dotnet-sidecar/ beside it (`planPlainCopy`).
+const BIN_CONFIGURED = process.env.LETHAL_ALRUNNER_V3_PATH ?? AL_RUNNER_V3_DEFAULT_PATH;
+let BIN = resolveV3Binary(BIN_CONFIGURED);
 const CANDIDATE = process.env.LETHAL_ALRUNNER_V3_CANDIDATE === "1";
 /** R586c: run K on a candidate build too (the CLI-built backend gets the test-only seam). */
 const K_ON_CANDIDATE = v3KOnCandidate(process.env);
@@ -1131,6 +1137,84 @@ async function legDBI(scratch: string, version: string): Promise<void> {
     "DBI: no daemon answer was taken and none was skipped by name",
   );
   must(b.baselineDaemon, "DBI: the backend does not report a daemon baseline");
+  await legDBIW(scratch);
+}
+
+/**
+ * PR-707 (R1190, spec r3 outcome 3): DBI-W, run inside leg DBI after it passes. `sandbox-optin` and `-tests` (4 test
+ * codeunits of one test each, so 4 groups: sandbox-tests' one codeunit would never reach a second daemon) under
+ * `--isolate-tests` with the daemon baseline, twice: at workers 1 (one daemon) and at workers 2 (the per-test fill
+ * spread over two lanes' daemons). Self-relative, as DBM: per mutant the two agree; the fill answered on 1 and on 2
+ * daemons; the daemon-baseline facts agree less the counted-apart lane samples. The lane gates read fixed memory (a
+ * 32 GiB limit, 1 GiB used, a 64 GiB declared peak), so lane 1 is admitted on every host; the admission rules are
+ * unit-tested. Own scratch per session, so its own warning key (`dbiw-1`, `dbiw-2`).
+ */
+async function legDBIW(scratch: string): Promise<void> {
+  const deps = await microsoftDeps(scratch);
+  const run = async (workers: 1 | 2) => {
+    const dir = join(scratch, `dbiw-${workers}`);
+    await mkdir(dir, { recursive: true });
+    const b = new AlRunnerV3Backend(
+      backendCfg({
+        instrumentedDir: join(dir, "backend"),
+        testDir: fixture("sandbox-optin-tests"),
+        packagesDir: deps,
+        bcVersion: SANDBOX_BC,
+        selectorObjectId: DBM_IDS.selectorId,
+        transport: "serve-entries",
+        isolateTests: true,
+        daemonBaseline: true,
+        memoryHeadroomGb: MEMORY_HEADROOM_GB_DEFAULT,
+      }),
+    );
+    b.seams.memoryReader = () => ({
+      usedBytes: 2 ** 30,
+      maxBytes: 32 * 2 ** 30,
+      source: "/sys/fs/cgroup/memory.max",
+    });
+    b.seams.classFilePath = () => "dbi-w-fixed";
+    b.seams.readTextFile = () => "other 0 64";
+    const r = await session(dir, b, {
+      projectDir: fixture("sandbox-optin"),
+      testDir: fixture("sandbox-optin-tests"),
+      selectorIds: DBM_IDS,
+      workers,
+    });
+    const d = b.daemonBaselineReport();
+    console.log(`  DBI-W (workers ${workers}): daemon baseline ${JSON.stringify(d)}`);
+    must(
+      d.dropped === undefined,
+      `DBI-W ${workers}: the daemon baseline was dropped: ${d.dropped}`,
+    );
+    must(
+      d.perTestDaemons === workers,
+      `DBI-W ${workers}: ${d.perTestDaemons} daemon(s) answered the fill, pre-committed ${workers}`,
+    );
+    return { r, d };
+  };
+  const one = await run(1);
+  const two = await run(2);
+  must(one.d.perTestRequests === 4, `DBI-W: ${one.d.perTestRequests} per-test requests, not 4`);
+  must(one.d.served > 0, "DBI-W: the one-daemon fill served no daemon answer");
+  const oracle = join(scratch, "dbiw-1.report.json");
+  await writeFile(oracle, `${JSON.stringify(one.r, null, 2)}\n`);
+  await assertPerMutant(two.r, oracle, "DBI-W: workers 2 vs workers 1");
+  const same = (what: string, a: unknown, want: unknown) =>
+    must(
+      JSON.stringify(a) === JSON.stringify(want),
+      `DBI-W: ${what} ${JSON.stringify(a)} at workers 2, ${JSON.stringify(want)} at workers 1`,
+    );
+  const d = two.d;
+  const dd = one.d;
+  same("perTestRequests", d.perTestRequests, dd.perTestRequests);
+  same("sampledPerTest", d.sampledPerTest, dd.sampledPerTest);
+  same("compared less lane samples", d.compared - d.laneSampleCompares, dd.compared);
+  // A lane sample's answer is its fresh process's, so it is not a served daemon answer.
+  same("served plus lane samples", d.served + d.laneSampleCompares, dd.served);
+  same("skippedTooSlow", d.skippedTooSlow, dd.skippedTooSlow);
+  same("skippedError", d.skippedError, dd.skippedError);
+  same("skippedOther", d.skippedOther, dd.skippedOther);
+  same("sampledSkipped", d.sampledSkipped, dd.sampledSkipped);
 }
 
 /**
@@ -3364,11 +3448,17 @@ async function main(): Promise<void> {
   );
   if (observeRefused !== undefined) throw new Error(observeRefused);
   // PR-685 (R1017): the gate measures a binary with no dotnet-sidecar/ beside it, which al-runner would load whatever the
-  // config says; the update script gates a plain copy. Refused by name, before any leg, rather than measured with a sidecar.
-  if (sidecarBesideBinary(BIN, BIN))
-    throw new Error(
-      `al-runner-v3 itest: ${BIN} has a dotnet-sidecar/ beside it, which al-runner loads whatever the config says (R1017), so the gate's sidecar-free legs and leg ED would run with a sidecar (PR-685). Gate it through scripts/al-runner-v3-update.ts (it runs a plain copy), or point LETHAL_ALRUNNER_V3_PATH at a copy of the binary in a folder without dotnet-sidecar/.`,
-    );
+  // config says. R1369: a gated build under the root (`current`) is gated through the itest's own plain copy, by
+  // R1360's route; anything else with a sidecar beside it is refused by name, with the command to run, before any leg.
+  const plan = planPlainCopy({
+    bin: BIN,
+    pathSet: process.env.LETHAL_ALRUNNER_V3_PATH !== undefined,
+    sidecarBeside: sidecarBesideBinary(BIN_CONFIGURED, BIN),
+    root: AL_RUNNER_V3_ROOT,
+  });
+  // R1369: the binary every leg runs (the copy, on a copy plan) and both variables, set before any leg; a refusal
+  // throws here. `adoptPlan` is unit-tested, and this line is the one place BIN takes its value from it.
+  BIN = adoptPlan(plan, process.env).bin;
   // PR-88: the pins switch is validated and refused beside a receipt before any leg runs.
   const pinsRefused = observePinsWithReceiptRefusal();
   if (pinsRefused !== undefined) throw new Error(pinsRefused);

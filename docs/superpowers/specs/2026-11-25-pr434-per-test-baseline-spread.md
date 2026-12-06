@@ -8,6 +8,85 @@ saves at least 5% of the recheck. No verdict may move. Evidence: `/coord/handoff
 direct false-kill path. This r2 replaces r1's "The change" and outcomes. Each finding is answered under its number
 (A1-A14) in §"Answers to the review".
 
+**r3 (PR-707, lethal-code, 2026-12-06: the build).** PR-706's fill check measured the fill single-core (0.92 cores per
+busy second; `/coord/handoff/PR-706/result.md`), so R1190 was unparked. Re-read against master a5ec880fb; the code had
+not moved under r2. Where the build differs from r2, or r2 was silent:
+- **The one-lane fill changes too.** One code path serves every lane count: the workers send every request first,
+  then the pass judges in queue order. So with one lane (no lanes, or the knob `1`), the cross-check one-shots also
+  run after the last request instead of between requests. Verdicts and stored answers do not move. Two costs, both
+  accepted:
+  - A drop is now seen only after every request was sent (A7's run-ahead applies to one lane too). m1, c5 and
+    PR-706's fill had no drop.
+  - A sample's one-shot now runs after any later request. If the tree changes under a later request, the sample's
+    one-shot meets R652's refusal first. The run still refuses by name, so it is no less safe.
+- **Lane samples (change 8, made exact).** With more than one daemon, EVERY lane, lane 0 included, needs a clean
+  compare of its own. A lane's sample is its first usable answer (not skipped, not a plan sample) after its cold
+  first answer, or that first answer when it is the lane's only one. A one-shot that is skipped tries the lane's next
+  answer, up to 3 tries (`PERTEST_LANE_SAMPLE_TRIES`). Only a lane with a daemon answer KEPT unchecked is required: a
+  lane whose answers were all skipped serves nothing. A lane still unchecked drops the daemon baseline by name
+  (`pertest-lane-unsampled:<k>`). Its compares are counted in `laneSampleCompares`, apart from the plan's: the clean
+  count against `BASELINE_MIN_CLEAN_SAMPLES` leaves them out.
+- **Admission (change 3, made exact).** The reading is the RssAnon of lane 0's baseline daemon (the highest seen),
+  through the same reader `decideLanes` uses for its own subtraction. No reading: nothing joins. It is passed to
+  `decideLanes` as a parameter and never becomes the session's peak, and the decision's side fields (`laneParts`,
+  `laneLimit`) are restored, so the mutant phase's lane notice does not move. One lane may join per group boundary, and
+  also right after lane 0's first answer.
+- **In flight (change 4, made exact).** When a spread is possible (more than one lane, knob unset), a worker marks its
+  lane busy from before its daemon starts until the request ends. A single-lane session keeps today's markings (a close
+  event's `phase` then stays `idle`).
+- **A1 has no unit test.** The outcomes are local to the fill; non-sample outcomes are stored through `keptAnswer`,
+  which code review checks. Outcome 6's first item is withdrawn.
+- **DBI-W runs inside leg DBI**, after DBI passes, not as a new leg: the leg lists (and their pinned tests) stay.
+  - The Opus review found DBI's own fixture useless for it: `sandbox-tests` has ONE test codeunit, so one group, and
+    lane 1 is admitted but never sends a request. Every assertion would hold with the spread broken.
+  - So DBI-W is self-relative, as DBM is. `sandbox-optin` and `-tests` have 4 test codeunits of one test each, so 4
+    groups. They run under `--isolate-tests` with the daemon baseline, twice: at workers 1 and at workers 2.
+  - The two runs must agree per mutant. The fill must be answered by 1 daemon, then by 2. The facts must agree, less
+    the counted-apart lane samples.
+  - Warning keys `dbiw-1` and `dbiw-2`: dbm-daemon's set plus `al-runner-v3-isolate-tests`, and at workers 2 also
+    `al-runner-v3-lanes-started`. Pre-committed, not yet observed.
+- **`perTestDaemons` counts the daemons that ANSWERED** (review finding 1). A lane admitted after the last group was
+  taken sends nothing and is not counted. The receipt says "<answered> of <started> daemons answered".
+- **Lane-sample skips are kept apart** in `laneSampleSkipped`, never in `sampledSkipped`, which R1007 reads as the
+  plan's skips. `laneSampleCompares` is counted in the lane check itself, so a drop's compare is counted too.
+- **A6 holds only in part (review finding 2).** A throw on one lane halts every worker, so positions before it that
+  were not yet sent become a gap. The pass then throws that error there, where the sequential loop would have gone on
+  to judge those positions, and could have dropped at one of them. The session then fails by name instead of falling
+  back to one-shot: louder, never a wrong verdict.
+- **Stated limits (review finding 6):**
+  - A plan sample's outcome is stored raw, as it is today, so the compare sees what the daemon sent. That is at most
+    the sample cap's worth of raw coverage, unlike r2 change 5's wording.
+  - A9 is per lane, not per daemon. After a refusal closes a lane's daemon and it restarts, the lane's one clean
+    compare vouches for both daemons. That is the guarantee one lane had before.
+  - When the fill stops (a spent budget, a signal, the memory guard), the A9 check is skipped, as the clean minimum
+    already is. A lane's unchecked answers from before the stop are then stored, as one lane's were before.
+- **Two hardening fixes from the review.** The `tree` overrides are cleared before any close can throw, and each lane
+  closes even if another's close throws (finding 3). A joined lane reads the memory stop before each request of a
+  group (finding 4). Neither has a unit test.
+- **Outcome 1 is replaced** (the orchestrator's PR-707 task). The per-mutant equality is DBI-W on the fixture
+  (outcome 3). On DO, the price check: PR-706's fill run again on the PR head (m1's shape, stopped at the fill line,
+  through the queue, heavy-slot peak 20 so lanes are admitted). It passes when the fill's wall is at most 50% of
+  PR-706's 2,150.6 s, the daemon baseline is not dropped, the receipt shows more than one daemon, and the fill's skip
+  lists equal PR-706's by name (`tooSlow` may only grow, under load, each named). A miss is reported, not hidden.
+  - **And the answers must equal (orchestrator, 2026-12-06).** The run must go on to its `baseline-batch-finished`
+    event, as PR-706's did. That event's verdicts are compared with PR-706's test by test, by name: the same 678 names,
+    and the same `outcome` and `classification` for each (PR-706: 664 pass, 4 fail, 10 error). Any difference FAILS
+    the price check, however fast the fill was.
+  - The run's store too: its `test_results` rows (PR-706: 679 baseline rows, one per test, 665 pass, 4 fail, 10 error,
+    14 with a failure text; one test more than the event names) are compared by codeunit and method: the same tests,
+    and the same `outcome` and `failure_message`. A difference fails the check and is listed by name.
+  - The store's extra row is the call SIGTERM ended (R1367: the store keeps a row R955 drops). On each side, the store
+    row of the call the stop ended (the last row, the one the event does not name) is left out, by name.
+  - **The price run's own stop.** It is stopped the same way, so it writes such a row too, unless no call is in
+    flight when the signal comes. Its driver therefore sends SIGTERM only after the fill line AND after the store holds
+    at least 700 baseline rows, so the run's `testsRun` covers PR-706's 678 names (the queue order is the same). The
+    comparison is then over PR-706's 678 names. The run's stop-cut row, if any (its highest-id baseline row that its
+    event does not name), is named in the result and left out. Fewer than 678 compared names is a failed check, not a
+    smaller comparison.
+  - The fill's other answers (1,979 requests in all) are kept by neither run: no baseline snapshot was stored (0 rows)
+    and PR-706's cache was removed. That limit is accepted (orchestrator, 2026-12-06); leg DBI-W's per-mutant equality
+    covers the semantics.
+
 ## What was measured
 - **c5's recheck** (`/coord/handoff/PR-422/c5`, 2,120.8 s): generate 23.9 s, deploy 47.3 s, baseline 757.3 s,
   mutants 1,278.0 s. For the whole nested baseline, the process tree held one al-runner (about 3.3 GiB, against about

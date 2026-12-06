@@ -11,10 +11,39 @@ X (d)'s scratch setup is amended by `docs/superpowers/specs/2026-10-21-r586-alru
 (`al-runner-v3-itest-setup-does-not-compile`). A differing verdict, killing test, note set, refusal set or Sleep
 index size in any leg is a BLOCK.
 
-**A binary with a `dotnet-sidecar/` beside it is refused (PR-685, R1017).** al-runner loads that folder whatever the
-config says, so the gate's sidecar-free legs and leg ED would run with a sidecar. `current` has one. Gate a build
-through `scripts/al-runner-v3-update.ts` (it runs a plain copy), or point `LETHAL_ALRUNNER_V3_PATH` at a copy of the
-binary in a folder without `dotnet-sidecar/`.
+**A binary with a `dotnet-sidecar/` beside it is never measured as it is (PR-685, R1017).** al-runner loads that
+folder whatever the config says, so the gate's sidecar-free legs and leg ED would run with a sidecar. `current` has one.
+
+**The bare command works on `current` (R1369).** With `LETHAL_ALRUNNER_V3_PATH` unset, and the binary in a build folder
+directly under `/work/tools/al-runner-v3` with a `.gated`, the itest makes a plain copy itself before any leg:
+- It copies `al-runner` into a fresh temp folder and checks the bytes are equal.
+- It sets both variables below in its own process (the processes it starts inherit them; nothing outside the run sees
+  them), and prints one line naming the copy and the folder.
+- It deletes the folder when the process exits, and on SIGINT or SIGTERM when nothing else handles the signal. During a
+  session, LethAL's own graceful stop (R955) handles the signal, and the exit after it deletes the folder. A SIGKILL
+  (an OOM kill, say) leaves the folder in the temp directory.
+
+Anything else with a sidecar beside it is refused by name before any leg, and the refusal prints the exact command, with
+the folder filled in. That covers a `LETHAL_ALRUNNER_V3_PATH` that names it (a path you set is never replaced), a folder
+not directly under the root, and a folder with no `.gated`.
+
+**The route underneath (R1360), for any other build:** gate it through `scripts/al-runner-v3-update.ts` (it runs a plain
+copy), or point `LETHAL_ALRUNNER_V3_PATH` at a copy of the binary in a folder without `dotnet-sidecar/` AND set
+`LETHAL_ALRUNNER_V3_GATED_FROM` to the build folder it was copied from. A copy has no `.gated` of its own, and copying one is not the route: the itest and every session read the source
+folder's `.gated` in place, and only when that folder resolves to a build directly under `/work/tools/al-runner-v3`, the
+copy's sha256 equals that folder's `al-runner`, and the `.gated` names it. A folder elsewhere, a different binary, a
+`.gated` naming another sha256 or version, a missing folder, or one with no `al-runner` or no `.gated` is refused by name
+(`al-runner-v3-ungated-build`), never passed to the gate manifest. The variable applies to every session in the process
+(`lethal run` and `doctor` too), so unset it after the run. Two things this route does not change: a record run is
+still refused (R849: the copy is not `current`), and a session warns that the pinned sidecar is missing (the copy has
+none beside it, which is the point), as on the update script's plain copy. By hand, for `current` (what the itest
+now does itself):
+
+```bash
+d=$(mktemp -d) && cp /work/tools/al-runner-v3/current/al-runner "$d/" &&
+  LETHAL_ALRUNNER_V3_PATH="$d/al-runner" LETHAL_ALRUNNER_V3_GATED_FROM=$(readlink -f /work/tools/al-runner-v3/current) \
+  LETHAL_ITEST_ALRUNNER_V3=1 bun run itest:alrunner-v3; rm -rf "$d"
+```
 
 **The full gate** also sets `LETHAL_ITEST_V3_TABLES=1` (leg T) and `LETHAL_ITEST_V3_CDO=<the CDO checkout at 5f2a71d with its pinned
 `Test/.alpackages`>` (legs D1, D1c). Without them those legs do not run, and since R913 the PASS line says so: `PASS (PARTIAL, not the full
@@ -239,6 +268,21 @@ The legs:
     Selector ids 77249/77248/77247 lie inside the target's id range (outside it alc rejects the app and all mutants read `error`).
     First live reading: 15 killed / 3 survived / 104 no-coverage over 122, identical in both sessions; daemon baseline 4 requests for 4 codeunits, 2 sampled.
   - It is a default leg, outside `V3_GATE_LEGS`, as DB and DBI are.
+- DBI-W (PR-707, R1190; pre-commitment `docs/superpowers/specs/2026-11-25-pr434-per-test-baseline-spread.md` r3,
+  outcome 3): two sessions inside leg DBI, run after DBI passes.
+  - What it runs: `fixtures/sandbox-optin` and `-tests` (4 test codeunits of one test each, so 4 codeunit groups;
+    DBI's `sandbox-tests` has one, which never reaches a second daemon) under `--isolate-tests` with the daemon
+    baseline, at `workers` 1 and at `workers` 2. At workers 2 the per-test baseline fill is spread over lane 0's and
+    lane 1's daemons, and every daemon reads lane 0's tree. The lane gates' memory is fixed (1 GiB used of 32 GiB, a
+    64 GiB declared peak), so lane 1 is admitted on every host.
+  - Asserts, self-relative as DBM: per mutant the two sessions agree. Neither drops its daemon baseline. The fill was
+    answered by 1 daemon, then by 2 (`perTestDaemons` counts the daemons that answered). At workers 1: 4 per-test
+    requests and at least one served answer.
+  - Also asserted: `perTestRequests`, `sampledPerTest`, every skip list and `sampledSkipped` agree. `compared` less
+    `laneSampleCompares` agrees, and so does `served` plus `laneSampleCompares` (a lane sample is answered by its
+    fresh process).
+  - Warning sets (`GATE_WARNINGS`, keys `dbiw-1` and `dbiw-2`): dbm-daemon's plus `al-runner-v3-isolate-tests`, and
+    at workers 2 also `al-runner-v3-lanes-started`. Pre-committed, not yet observed live.
 - O1 (R784; pre-commitment `docs/superpowers/specs/2026-10-25-r784-order-probe-leg-precommitment.md`, master 6aa7700c):
   - What it runs: ONE `al-runner serve` daemon takes five requests, each entry one codeunit of
     `fixtures/sandbox-order-tests` (Writer sets, Reader reports): `[R]`, `[W,R]`, `[R,W]`, `[W1,R1,W2,R2,R3]`, then a

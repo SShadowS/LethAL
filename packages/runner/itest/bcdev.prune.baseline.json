@@ -1,0 +1,925 @@
+{
+  "identityScheme": 48,
+  "entries": [
+    {
+      "key": "0056986027d9f32df08726e99248dcca8c6dd04b09da7ab6385e73d180bd711b|Prune Logic|Score|lethal.remove-assignment|1",
+      "verdict": "survived",
+      "killingTest": null,
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "key": "078c11e3a107eff67473c8b7f37b475ee4863c68fa0a514746b482a6a88e4505|Prune Logic|Tally|lethal.empty-block|1",
+      "verdict": "killed",
+      "killingTest": "T03TallyKind1",
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "1fcfa01809556d07889fa075b5defcc9a3efa91856e23076c4a9ac5a8acbd48e"
+    },
+    {
+      "key": "097a8c817d4d4efccd6da75c779bd5c23be8f879c7e946ea7a23abbfcbeac011|Prune Logic|Big|lethal.shift-integer|1",
+      "verdict": "survived",
+      "killingTest": null,
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "4b227777d4dd1fc61c6f884f48641d02b4d121d3fd328cb08b5531fcacdabf8a"
+    },
+    {
+      "key": "0a3f3a3f70d6dcaf27c55626f79192d09868466b9f236af079669780360895a6|Prune Logic|LateMix|lethal.empty-block|1",
+      "verdict": "killed",
+      "killingTest": "T07LateMixArmed",
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "1fcfa01809556d07889fa075b5defcc9a3efa91856e23076c4a9ac5a8acbd48e"
+    },
+    {
+      "key": "0b2cbc6383eedc0c491fc776c5f3d811196ea87e212a775ddcd96dd886761bc4|Prune Logic|Clamp|lethal.remove-assignment|1",
+      "verdict": "killed",
+      "killingTest": "T04ClampPositive",
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "key": "0b2cbc6383eedc0c491fc776c5f3d811196ea87e212a775ddcd96dd886761bc4|Prune Logic|Late|lethal.remove-assignment|1",
+      "verdict": "killed",
+      "killingTest": "T06LateArmed",
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "key": "0b2cbc6383eedc0c491fc776c5f3d811196ea87e212a775ddcd96dd886761bc4|Prune Logic|Score|lethal.remove-assignment|1",
+      "verdict": "survived",
+      "killingTest": null,
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "key": "0b9cfce3aacc55d23894ae0540a9c89afec829210b2e9afbd1bda965166f9de8|Prune Logic|Big|lethal.remove-assignment|1",
+      "verdict": "survived",
+      "killingTest": null,
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "key": "0f7ad21acc4c315d56710f8c45c9aeb0119c2b481b57d35a3a63520f84ae3439|Prune Logic|Clamp|lethal.empty-block|1",
+      "verdict": "killed",
+      "killingTest": "T04ClampPositive",
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "1fcfa01809556d07889fa075b5defcc9a3efa91856e23076c4a9ac5a8acbd48e"
+    },
+    {
+      "key": "0fbb1536126e19e985c7d7bc9f55b7bf7b3a8bbdf5bdbce81c7e10c0a856f184|Prune Logic|Big|lethal.empty-block|1",
+      "verdict": "killed",
+      "killingTest": "T02BigMode1",
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "1fcfa01809556d07889fa075b5defcc9a3efa91856e23076c4a9ac5a8acbd48e"
+    },
+    {
+      "key": "10f5a71709d07dd4f13a580469acb353dbeb0a4177d1730c362bace2a5fc19e9|Prune Logic|Score|lethal.empty-block|1",
+      "verdict": "survived",
+      "killingTest": null,
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "1fcfa01809556d07889fa075b5defcc9a3efa91856e23076c4a9ac5a8acbd48e"
+    },
+    {
+      "key": "1c7f31c8ee6e40da96b0888e7c02e8a3484f8cf46ecf000ca6650d3453cfa251|Prune Logic|Score|lethal.delete-additive-right|1",
+      "verdict": "killed",
+      "killingTest": "T01ScoreMode1",
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "6e7d50e84f4731ef74187cf8cfa2672184eed8866b0b0074a772f4a64e0f4ba2"
+    },
+    {
+      "key": "1c7f31c8ee6e40da96b0888e7c02e8a3484f8cf46ecf000ca6650d3453cfa251|Prune Logic|Score|lethal.swap-additive|1",
+      "verdict": "killed",
+      "killingTest": "T01ScoreMode1",
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "3005dd0a2edaa1c7cfca36e8917f5a78d2715545b0d24f1eaa77b11679f6b3a5"
+    },
+    {
+      "key": "2161f4ae3010b65ad43bf63a171eb700e1f710ccc75cc68d11f0eb5767a4ea29|Prune Logic|Tally|lethal.remove-assignment|1",
+      "verdict": "survived",
+      "killingTest": null,
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "key": "2bccde2ed94496faf78ab6211cfb3038bb415d1354bbc053ab301cbaf360b71b|Prune Logic|Tally|lethal.remove-assignment|1",
+      "verdict": "killed",
+      "killingTest": "T03TallyKind1",
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "key": "303c20c8a7197ef0666195609ad7fc482ddce0cc85f13933de2871978ab8f32a|Prune Logic|Late|lethal.empty-block|1",
+      "verdict": "killed",
+      "killingTest": "T06LateArmed",
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "1fcfa01809556d07889fa075b5defcc9a3efa91856e23076c4a9ac5a8acbd48e"
+    },
+    {
+      "key": "37276285a29d8c4a38baf6d602a495db9e97d227b9b18c9b00901b65b1d5e2ab|Prune Logic|LateMix|lethal.remove-assignment|1",
+      "verdict": "killed",
+      "killingTest": "T07LateMixArmed",
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "key": "389f2485244e88065056f7dd9f19b1bf21b559723e50eecde0a00a2ea300c327|Prune Logic|Score|lethal.empty-block|1",
+      "verdict": "killed",
+      "killingTest": "T01ScoreMode1",
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "1fcfa01809556d07889fa075b5defcc9a3efa91856e23076c4a9ac5a8acbd48e"
+    },
+    {
+      "key": "3afe126943d733d84261089f652d03e2b42d9729c2767b04ca266801482eb69a|Prune State|Arm|lethal.empty-block|1",
+      "verdict": "killed",
+      "killingTest": "T05ArmState",
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "1fcfa01809556d07889fa075b5defcc9a3efa91856e23076c4a9ac5a8acbd48e"
+    },
+    {
+      "key": "3b5ce28720a7956b8ce907d8e85387a6eef8b484068800470a4fe0d8b342423c|Prune Logic|Late|lethal.condition-true|1",
+      "verdict": "survived",
+      "killingTest": null,
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b"
+    },
+    {
+      "key": "3b5ce28720a7956b8ce907d8e85387a6eef8b484068800470a4fe0d8b342423c|Prune Logic|Late|lethal.negate-guard|1",
+      "verdict": "killed",
+      "killingTest": "T06LateArmed",
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "b5da4f891fa5abc2983f2f3c40d9c546f1136b92fea9e7e889b1117ed9b685ca"
+    },
+    {
+      "key": "3b5ce28720a7956b8ce907d8e85387a6eef8b484068800470a4fe0d8b342423c|Prune Logic|LateMix|lethal.condition-true|1",
+      "verdict": "survived",
+      "killingTest": null,
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b"
+    },
+    {
+      "key": "3b5ce28720a7956b8ce907d8e85387a6eef8b484068800470a4fe0d8b342423c|Prune Logic|LateMix|lethal.negate-guard|1",
+      "verdict": "killed",
+      "killingTest": "T07LateMixArmed",
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "b5da4f891fa5abc2983f2f3c40d9c546f1136b92fea9e7e889b1117ed9b685ca"
+    },
+    {
+      "key": "3b7ce6c1b7872a0646aa66758bb87a4d48f36c01778a11912c286ada80397e3c|Prune Stamp|Stamp|lethal.void-method-call|1",
+      "verdict": "survived",
+      "killingTest": null,
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "key": "3e56d1a75570856e5985335cee4f28a69ea9c23036e310220f283d800c6204ff|Prune Logic|Score|lethal.delete-additive-right|1",
+      "verdict": "survived",
+      "killingTest": null,
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "6e7d50e84f4731ef74187cf8cfa2672184eed8866b0b0074a772f4a64e0f4ba2"
+    },
+    {
+      "key": "3e56d1a75570856e5985335cee4f28a69ea9c23036e310220f283d800c6204ff|Prune Logic|Score|lethal.swap-additive|1",
+      "verdict": "survived",
+      "killingTest": null,
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "62f693e16f73cbedc6b01088f6acabc147e33a0541dff41f37dd910f72780b3b"
+    },
+    {
+      "key": "3e9dffe8564e708340e0107a205d7fdc3898c55753f8c6b6985eb759695eaf4f|Prune Logic|Big|lethal.empty-block|1",
+      "verdict": "killed",
+      "killingTest": "T02BigMode1",
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "1fcfa01809556d07889fa075b5defcc9a3efa91856e23076c4a9ac5a8acbd48e"
+    },
+    {
+      "key": "40277aa121cd95030531672f906db4dc1f238ef3179b8c58d7815e6a8fe957f5|Prune Carry|Read|lethal.return-value|1",
+      "verdict": "survived",
+      "killingTest": null,
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "513f58774a41965262e45053648c2e188744d13f4cc62a5ba918e95be6d410b8"
+    },
+    {
+      "key": "40277aa121cd95030531672f906db4dc1f238ef3179b8c58d7815e6a8fe957f5|Prune Logic|Big|lethal.return-value|1",
+      "verdict": "killed",
+      "killingTest": "T02BigMode1",
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "ece71cf481dd017dab0294557a3d37cce555ed1d34309e3d55c9e4721f7e2a0e"
+    },
+    {
+      "key": "40277aa121cd95030531672f906db4dc1f238ef3179b8c58d7815e6a8fe957f5|Prune Logic|Clamp|lethal.return-value|1",
+      "verdict": "killed",
+      "killingTest": "T04ClampPositive",
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "513f58774a41965262e45053648c2e188744d13f4cc62a5ba918e95be6d410b8"
+    },
+    {
+      "key": "40277aa121cd95030531672f906db4dc1f238ef3179b8c58d7815e6a8fe957f5|Prune Logic|Late|lethal.return-value|1",
+      "verdict": "killed",
+      "killingTest": "T06LateArmed",
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "513f58774a41965262e45053648c2e188744d13f4cc62a5ba918e95be6d410b8"
+    },
+    {
+      "key": "40277aa121cd95030531672f906db4dc1f238ef3179b8c58d7815e6a8fe957f5|Prune Logic|LateMix|lethal.return-value|1",
+      "verdict": "killed",
+      "killingTest": "T07LateMixArmed",
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "513f58774a41965262e45053648c2e188744d13f4cc62a5ba918e95be6d410b8"
+    },
+    {
+      "key": "40277aa121cd95030531672f906db4dc1f238ef3179b8c58d7815e6a8fe957f5|Prune Logic|Score|lethal.return-value|1",
+      "verdict": "killed",
+      "killingTest": "T01ScoreMode1",
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "513f58774a41965262e45053648c2e188744d13f4cc62a5ba918e95be6d410b8"
+    },
+    {
+      "key": "40277aa121cd95030531672f906db4dc1f238ef3179b8c58d7815e6a8fe957f5|Prune Logic|Tally|lethal.return-value|1",
+      "verdict": "killed",
+      "killingTest": "T03TallyKind1",
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "513f58774a41965262e45053648c2e188744d13f4cc62a5ba918e95be6d410b8"
+    },
+    {
+      "key": "40277aa121cd95030531672f906db4dc1f238ef3179b8c58d7815e6a8fe957f5|Prune State|IsArmed|lethal.return-value|1",
+      "verdict": "killed",
+      "killingTest": "T05ArmState",
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "604388e76ba93e6b2555a620d56410d956c9cd8bdc9cb8268ec89076f27efda4"
+    },
+    {
+      "key": "40bd529559a7866c39a33594c23c212bd9753b38b27f3695c3f8012cd8562df5|Prune Logic|Score|lethal.shift-integer|1",
+      "verdict": "survived",
+      "killingTest": null,
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "4e07408562bedb8b60ce05c1decfe3ad16b72230967de01f640b7e4729b49fce"
+    },
+    {
+      "key": "40bd529559a7866c39a33594c23c212bd9753b38b27f3695c3f8012cd8562df5|Prune Stamp|Stamp|lethal.shift-integer|1",
+      "verdict": "survived",
+      "killingTest": null,
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "4e07408562bedb8b60ce05c1decfe3ad16b72230967de01f640b7e4729b49fce"
+    },
+    {
+      "key": "4192a0359c6fb09ba266c2d2b2b6ff9c3652258887f42700977a20adec3389d8|Prune Logic|Big|lethal.empty-block|1",
+      "verdict": "survived",
+      "killingTest": null,
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "1fcfa01809556d07889fa075b5defcc9a3efa91856e23076c4a9ac5a8acbd48e"
+    },
+    {
+      "key": "54e2105f76ff260b86e66f3ae97dd99a0f4253a98fecb733a986453b96086731|Prune Logic|Tally|lethal.delete-additive-right|1",
+      "verdict": "survived",
+      "killingTest": null,
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "c9b3c38247f744e17dd26fda097d6a9ba9332586b6bdaa038bf8f313a863f2b8"
+    },
+    {
+      "key": "54e2105f76ff260b86e66f3ae97dd99a0f4253a98fecb733a986453b96086731|Prune Logic|Tally|lethal.swap-additive|1",
+      "verdict": "survived",
+      "killingTest": null,
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "9e0e5d353ca1c87a0d0558afcea039e6a1aef977676c275e645b57fa64e4ed8d"
+    },
+    {
+      "key": "59c62e3b261662441ff4e46b0e98214002f52182ae842db8491642c9b58cdad3|Prune Logic|Score|lethal.remove-assignment|1",
+      "verdict": "killed",
+      "killingTest": "T01ScoreMode1",
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "key": "5e08aef6efdb2a90899a3918d5e276e28c4fa1ea30bbb0af8797390b7afe74e5|Prune Stamp|Stamp|lethal.void-method-call|1",
+      "verdict": "survived",
+      "killingTest": null,
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "key": "5ed7baf281d1ae1c461cae16090742e8766ba7cf85034cded94a4124ce16e60d|Prune Logic|Score|lethal.empty-block|1",
+      "verdict": "killed",
+      "killingTest": "T01ScoreMode1",
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "1fcfa01809556d07889fa075b5defcc9a3efa91856e23076c4a9ac5a8acbd48e"
+    },
+    {
+      "key": "637aa2af14e55ecf9861ea851a23f1ede61feeb72f8de7759d4fe738d201f242|Prune State|Arm|lethal.flip-boolean-literal|1",
+      "verdict": "killed",
+      "killingTest": "T05ArmState",
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "fcbcf165908dd18a9e49f7ff27810176db8e9f63b4352213741664245224f8aa"
+    },
+    {
+      "key": "64b1986b208d2247d6f0021a5674342b30654826c94834acb591079f92b35966|Prune Stamp|Stamp|lethal.remove-assignment|1",
+      "verdict": "killed",
+      "killingTest": "P2Read",
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "key": "66a124db6286c4f560d0ce54787b517d4949eacf8def3ee67e0bbe0ff083ae61|Prune Logic|Late|lethal.empty-block|1",
+      "verdict": "killed",
+      "killingTest": "T06LateArmed",
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "1fcfa01809556d07889fa075b5defcc9a3efa91856e23076c4a9ac5a8acbd48e"
+    },
+    {
+      "key": "66dd10a4d427edbce89bd60437cdc4eaa98eb7fecf1439edcafef88c79d5df49|Prune Logic|Big|lethal.negate-conditional|1",
+      "verdict": "killed",
+      "killingTest": "T02BigMode1",
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "b6004499e7ffaec3c242a2d9729459f2898c1352cebf2c6d150aaabb2603a3c5"
+    },
+    {
+      "key": "66dd10a4d427edbce89bd60437cdc4eaa98eb7fecf1439edcafef88c79d5df49|Prune Logic|Score|lethal.negate-conditional|1",
+      "verdict": "killed",
+      "killingTest": "T01ScoreMode1",
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "b6004499e7ffaec3c242a2d9729459f2898c1352cebf2c6d150aaabb2603a3c5"
+    },
+    {
+      "key": "66dd10a4d427edbce89bd60437cdc4eaa98eb7fecf1439edcafef88c79d5df49|Prune Stamp|Stamp|lethal.condition-true|1",
+      "verdict": "survived",
+      "killingTest": null,
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b"
+    },
+    {
+      "key": "66dd10a4d427edbce89bd60437cdc4eaa98eb7fecf1439edcafef88c79d5df49|Prune Stamp|Stamp|lethal.negate-conditional|1",
+      "verdict": "survived",
+      "killingTest": null,
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "b6004499e7ffaec3c242a2d9729459f2898c1352cebf2c6d150aaabb2603a3c5"
+    },
+    {
+      "key": "68807988b56909e3568b38e2441cfed9a27441ece816cf15fd358ffb9231098e|Prune Stamp|Stamp|lethal.shift-integer|1",
+      "verdict": "survived",
+      "killingTest": null,
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "2c624232cdd221771294dfbb310aca000a0df6ac8b66b696d90ef06fdefb64a3"
+    },
+    {
+      "key": "68eef1763bb45ee8e7516190d3e31bfb031e144e8ca640198681ce5da363f62f|Prune Stamp|Stamp|lethal.blank-argument|1",
+      "verdict": "survived",
+      "killingTest": null,
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57e9"
+    },
+    {
+      "key": "6aa2e358f4e9585d8eb52dde0e7af42126bd0938eeb197081a91bb9f3a26760a|Prune Stamp|Stamp|lethal.empty-block|1",
+      "verdict": "survived",
+      "killingTest": null,
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "1fcfa01809556d07889fa075b5defcc9a3efa91856e23076c4a9ac5a8acbd48e"
+    },
+    {
+      "key": "78d263bdf45458172865b270cf8c37ce220abae7feec90e4dd915b0eabc69b89|Prune Logic|LateMix|lethal.delete-additive-left|1",
+      "verdict": "killed",
+      "killingTest": "T07LateMixArmed",
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "8ce86a6ae65d3692e7305e2c58ac62eebd97d3d943e093f577da25c36988246b"
+    },
+    {
+      "key": "78d263bdf45458172865b270cf8c37ce220abae7feec90e4dd915b0eabc69b89|Prune Logic|LateMix|lethal.delete-additive-right|1",
+      "verdict": "killed",
+      "killingTest": "T07LateMixArmed",
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "6e7d50e84f4731ef74187cf8cfa2672184eed8866b0b0074a772f4a64e0f4ba2"
+    },
+    {
+      "key": "78d263bdf45458172865b270cf8c37ce220abae7feec90e4dd915b0eabc69b89|Prune Logic|LateMix|lethal.swap-additive|1",
+      "verdict": "killed",
+      "killingTest": "T07LateMixArmed",
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "9991543c4697201af776c9faa8c54e9d1b632f625e63c26a0fb75b4b63ba079d"
+    },
+    {
+      "key": "78d263bdf45458172865b270cf8c37ce220abae7feec90e4dd915b0eabc69b89|Prune Logic|Tally|lethal.delete-additive-left|1",
+      "verdict": "survived",
+      "killingTest": null,
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "8ce86a6ae65d3692e7305e2c58ac62eebd97d3d943e093f577da25c36988246b"
+    },
+    {
+      "key": "78d263bdf45458172865b270cf8c37ce220abae7feec90e4dd915b0eabc69b89|Prune Logic|Tally|lethal.delete-additive-right|1",
+      "verdict": "killed",
+      "killingTest": "T03TallyKind1",
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "c9b3c38247f744e17dd26fda097d6a9ba9332586b6bdaa038bf8f313a863f2b8"
+    },
+    {
+      "key": "78d263bdf45458172865b270cf8c37ce220abae7feec90e4dd915b0eabc69b89|Prune Logic|Tally|lethal.delete-additive-right|1|1",
+      "verdict": "survived",
+      "killingTest": null,
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "c9b3c38247f744e17dd26fda097d6a9ba9332586b6bdaa038bf8f313a863f2b8"
+    },
+    {
+      "key": "78d263bdf45458172865b270cf8c37ce220abae7feec90e4dd915b0eabc69b89|Prune Logic|Tally|lethal.swap-additive|1",
+      "verdict": "killed",
+      "killingTest": "T03TallyKind1",
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "0c37982a07d218f554b7443e6ebd0a357f5daaee26fe0ed416826fd879f37d6f"
+    },
+    {
+      "key": "78d263bdf45458172865b270cf8c37ce220abae7feec90e4dd915b0eabc69b89|Prune Logic|Tally|lethal.swap-additive|1|1",
+      "verdict": "survived",
+      "killingTest": null,
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "e1f5989a636456a63d5e8f2490a23d472785b7ed989f57e55e55ea9a4a1ad683"
+    },
+    {
+      "key": "7a134a6d8667b6eac3782d5b346b11e031d56cc12d444e71b6893d7b34bf397b|Prune Logic|Tally|lethal.empty-block|1",
+      "verdict": "survived",
+      "killingTest": null,
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "1fcfa01809556d07889fa075b5defcc9a3efa91856e23076c4a9ac5a8acbd48e"
+    },
+    {
+      "key": "7b5887f1e890752bf8945f1c1173b9d1f3eba13794951eafea141f3006c040a1|Prune Logic|Clamp|lethal.delete-additive-right|1",
+      "verdict": "killed",
+      "killingTest": "T04ClampPositive",
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "6e7d50e84f4731ef74187cf8cfa2672184eed8866b0b0074a772f4a64e0f4ba2"
+    },
+    {
+      "key": "7b5887f1e890752bf8945f1c1173b9d1f3eba13794951eafea141f3006c040a1|Prune Logic|Clamp|lethal.swap-additive|1",
+      "verdict": "killed",
+      "killingTest": "T04ClampPositive",
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "f9f8a33e938716c0439cc2412c18606ecb335fec09a433522d3c58e3a36f84b1"
+    },
+    {
+      "key": "7b5887f1e890752bf8945f1c1173b9d1f3eba13794951eafea141f3006c040a1|Prune Stamp|Stamp|lethal.delete-additive-right|1",
+      "verdict": "survived",
+      "killingTest": null,
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "de5a6f78116eca62d7fc5ce159d23ae6b889b365a1739ad2cf36f925a140d0cc"
+    },
+    {
+      "key": "7b5887f1e890752bf8945f1c1173b9d1f3eba13794951eafea141f3006c040a1|Prune Stamp|Stamp|lethal.swap-additive|1",
+      "verdict": "survived",
+      "killingTest": null,
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "3c875b5f5a891f955fa26e3285be302f9c9b5d1e15d6a1b01fa54f8fe800555e"
+    },
+    {
+      "key": "8037f4fe0779cc1f3fea01b2c23fc93c6270188c71e99326f772d656a0f32981|Prune Logic|Clamp|lethal.remove-assignment|1",
+      "verdict": "killed",
+      "killingTest": "T04ClampPositive",
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "key": "8037f4fe0779cc1f3fea01b2c23fc93c6270188c71e99326f772d656a0f32981|Prune Stamp|Stamp|lethal.remove-assignment|1",
+      "verdict": "survived",
+      "killingTest": null,
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "key": "804da4c10258c211401bf4ab84c6db51d8ef7c6cb5abba510d265372d749eba4|Prune Logic|Big|lethal.remove-assignment|1",
+      "verdict": "survived",
+      "killingTest": null,
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "key": "8345b9607ead0b71097f35b80858e9bb718841b6567ce678f0c47672e55a1cdb|Prune Logic|Score|lethal.remove-assignment|1",
+      "verdict": "killed",
+      "killingTest": "T01ScoreMode1",
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "key": "8583acc40cc80e309acbaf5a850f8d3a4650081a028c3ac82513d45786430b5b|Prune Logic|LateMix|lethal.remove-assignment|1",
+      "verdict": "killed",
+      "killingTest": "T07LateMixArmed",
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "key": "8583acc40cc80e309acbaf5a850f8d3a4650081a028c3ac82513d45786430b5b|Prune Logic|Tally|lethal.remove-assignment|1",
+      "verdict": "killed",
+      "killingTest": "T03TallyKind1",
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "key": "8583acc40cc80e309acbaf5a850f8d3a4650081a028c3ac82513d45786430b5b|Prune Logic|Tally|lethal.remove-assignment|1|1",
+      "verdict": "survived",
+      "killingTest": null,
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "key": "85a4985526d5c67cbc35b03dca6296c7bdc4a205867760bd4d07e3282b28db37|Prune Logic|Score|lethal.remove-assignment|1",
+      "verdict": "survived",
+      "killingTest": null,
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "key": "88a3cf926855ab0c1247fd603c943aa26d6a9362ed3a126fc307febeb24bbc1a|Prune Logic|Big|lethal.empty-block|1",
+      "verdict": "survived",
+      "killingTest": null,
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "1fcfa01809556d07889fa075b5defcc9a3efa91856e23076c4a9ac5a8acbd48e"
+    },
+    {
+      "key": "913a88ab7e91159e8c02664179b896d06466ce66859d0721cd40832d7f87de0f|Prune Stamp|Stamp|lethal.empty-block|1",
+      "verdict": "survived",
+      "killingTest": null,
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "1fcfa01809556d07889fa075b5defcc9a3efa91856e23076c4a9ac5a8acbd48e"
+    },
+    {
+      "key": "9223e82ad7544c25083f5b08316d3c99343c1fd6ff40da16b8d09c55a9a1a837|Prune Logic|Clamp|lethal.condition-true|1",
+      "verdict": "survived",
+      "killingTest": null,
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b"
+    },
+    {
+      "key": "9223e82ad7544c25083f5b08316d3c99343c1fd6ff40da16b8d09c55a9a1a837|Prune Logic|Clamp|lethal.conditional-boundary|1",
+      "verdict": "survived",
+      "killingTest": null,
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "5a1935e7b657f7a576c9183d83baaa7db89d0bbeedf3b78c65e329fd351f6ebe"
+    },
+    {
+      "key": "96a5c4a3dae1c16b50645f77e18a1b9c47df450e8105b7f75d691cc8e5933a04|Prune Logic|Big|lethal.condition-true|1",
+      "verdict": "killed",
+      "killingTest": "T02BigMode1",
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b"
+    },
+    {
+      "key": "96a5c4a3dae1c16b50645f77e18a1b9c47df450e8105b7f75d691cc8e5933a04|Prune Logic|Big|lethal.negate-conditional|1",
+      "verdict": "killed",
+      "killingTest": "T02BigMode1",
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "bf2fb9cb1e24f04a0d7bea69ddf1133fe54ac9fd1df35ec4df7d8bf571fc2a00"
+    },
+    {
+      "key": "9791edda9ee5977f39cb58933fea5e43192757df272dbd3e149665eca45fa84d|Prune Carry|Put|lethal.empty-block|1",
+      "verdict": "survived",
+      "killingTest": null,
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "1fcfa01809556d07889fa075b5defcc9a3efa91856e23076c4a9ac5a8acbd48e"
+    },
+    {
+      "key": "a4f432064d9530352896504af093dab0f4603be3d0b6964a566cac8381c8e72d|Prune Logic|Clamp|lethal.empty-block|1",
+      "verdict": "killed",
+      "killingTest": "T04ClampPositive",
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "1fcfa01809556d07889fa075b5defcc9a3efa91856e23076c4a9ac5a8acbd48e"
+    },
+    {
+      "key": "af7b5c2290e9732b01391e7faaee39113344f86e7361c6502667a0c309cb7373|Prune Logic|Tally|lethal.empty-block|1",
+      "verdict": "survived",
+      "killingTest": null,
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "1fcfa01809556d07889fa075b5defcc9a3efa91856e23076c4a9ac5a8acbd48e"
+    },
+    {
+      "key": "b33128a504176dc0c15bc9455809ffd0e6e8894eb35f3a120fc8417d1212d82c|Prune Carry|Put|lethal.remove-assignment|1",
+      "verdict": "survived",
+      "killingTest": null,
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "key": "b33128a504176dc0c15bc9455809ffd0e6e8894eb35f3a120fc8417d1212d82c|Prune Logic|Clamp|lethal.remove-assignment|1",
+      "verdict": "killed",
+      "killingTest": "T04ClampPositive",
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "key": "ba313d6fdbc3283a56e6a1edc914d1263266d1fd2f3f483465b1a86ea2ea0397|Prune State|Arm|lethal.remove-assignment|1",
+      "verdict": "killed",
+      "killingTest": "T05ArmState",
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "key": "bdd253c3659d2ca43d95b5ee220a8f9db9d5c1087c4394777e85a3ee36d56a73|Prune Logic|Late|lethal.remove-assignment|1",
+      "verdict": "killed",
+      "killingTest": "T06LateArmed",
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "key": "bfde8a9e5399719cb19619ee057c24eedd9306fcf2d76c657c6b4a4378b24f00|Prune Logic|Big|lethal.shift-integer|1",
+      "verdict": "killed",
+      "killingTest": "T02BigMode1",
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "d4735e3a265e16eee03f59718b9b5d03019c07d8b6c51f90da3a666eec13ab35"
+    },
+    {
+      "key": "bfde8a9e5399719cb19619ee057c24eedd9306fcf2d76c657c6b4a4378b24f00|Prune Logic|Score|lethal.shift-integer|1",
+      "verdict": "killed",
+      "killingTest": "T01ScoreMode1",
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "d4735e3a265e16eee03f59718b9b5d03019c07d8b6c51f90da3a666eec13ab35"
+    },
+    {
+      "key": "bfde8a9e5399719cb19619ee057c24eedd9306fcf2d76c657c6b4a4378b24f00|Prune Stamp|Stamp|lethal.shift-integer|1",
+      "verdict": "survived",
+      "killingTest": null,
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "d4735e3a265e16eee03f59718b9b5d03019c07d8b6c51f90da3a666eec13ab35"
+    },
+    {
+      "key": "bfe04289ecc7363e711604e6ab27d675986b4862ad9b76520e6b8004a52bfeda|Prune Logic|Tally|lethal.delete-additive-right|1",
+      "verdict": "survived",
+      "killingTest": null,
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "c9b3c38247f744e17dd26fda097d6a9ba9332586b6bdaa038bf8f313a863f2b8"
+    },
+    {
+      "key": "bfe04289ecc7363e711604e6ab27d675986b4862ad9b76520e6b8004a52bfeda|Prune Logic|Tally|lethal.swap-additive|1",
+      "verdict": "survived",
+      "killingTest": null,
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "c4f0d268e5661034cd0a50cc6abab7fe355b63e8b70095705aaa2336e06da964"
+    },
+    {
+      "key": "c00073ef5f7b55d3038bccedea6cbff51c58ead1285c9ea78ebfc34b5c0456c7|Prune Logic|Tally|lethal.remove-assignment|1",
+      "verdict": "survived",
+      "killingTest": null,
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "key": "c3724fa6c9b5405561b00941da26dd3e8667a24f8c513962121d7826e3916948|Prune Logic|LateMix|lethal.empty-block|1",
+      "verdict": "killed",
+      "killingTest": "T07LateMixArmed",
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "1fcfa01809556d07889fa075b5defcc9a3efa91856e23076c4a9ac5a8acbd48e"
+    },
+    {
+      "key": "c8a13fc03fee1b531fee9ecf46e4432b15f0347152f97858273b85027f1e41fd|Prune Logic|Late|lethal.delete-additive-right|1",
+      "verdict": "killed",
+      "killingTest": "T06LateArmed",
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "8ce86a6ae65d3692e7305e2c58ac62eebd97d3d943e093f577da25c36988246b"
+    },
+    {
+      "key": "c8a13fc03fee1b531fee9ecf46e4432b15f0347152f97858273b85027f1e41fd|Prune Logic|Late|lethal.swap-additive|1",
+      "verdict": "killed",
+      "killingTest": "T06LateArmed",
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "bc72f3535ba662703167b61f1b4fc06490c3de8810bd6af8be06fc5dfe92c143"
+    },
+    {
+      "key": "ceb255a7a42b53917374ac80a4e166cd791b9dfae315015f9f57ea20146aaf47|Prune Logic|Big|lethal.conditional-boundary|1",
+      "verdict": "survived",
+      "killingTest": null,
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "bf72ae8e9913c79be877e6a026e51e0bf4fe1bfa6754501148b3fdc47889f89f"
+    },
+    {
+      "key": "d0cebc69272ba0d51ba7dac3954dc14fab242caaf1c8caa927bc090f41f02bb4|Prune Logic|Big|lethal.remove-assignment|1",
+      "verdict": "killed",
+      "killingTest": "T02BigMode1",
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "key": "d36581a980ee091d62faf54b2a4512ee7cb1db33aea2a4f417a5edde7ef9d79f|Prune Carry|Read|lethal.empty-block|1",
+      "verdict": "survived",
+      "killingTest": null,
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "1fcfa01809556d07889fa075b5defcc9a3efa91856e23076c4a9ac5a8acbd48e"
+    },
+    {
+      "key": "d36581a980ee091d62faf54b2a4512ee7cb1db33aea2a4f417a5edde7ef9d79f|Prune State|IsArmed|lethal.empty-block|1",
+      "verdict": "killed",
+      "killingTest": "T05ArmState",
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "1fcfa01809556d07889fa075b5defcc9a3efa91856e23076c4a9ac5a8acbd48e"
+    },
+    {
+      "key": "e06848f2c5e321cc71256bb0c894a0346625e09b40fd0854fc847151880a7a8b|Prune Logic|Score|lethal.condition-true|1",
+      "verdict": "killed",
+      "killingTest": "T01ScoreMode1",
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b"
+    },
+    {
+      "key": "e06848f2c5e321cc71256bb0c894a0346625e09b40fd0854fc847151880a7a8b|Prune Logic|Score|lethal.negate-conditional|1",
+      "verdict": "killed",
+      "killingTest": "T01ScoreMode1",
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "53f62991dae87eb9140da1816ac266dc351a932cd7522728cdf20ae7be5b52d0"
+    },
+    {
+      "key": "e06848f2c5e321cc71256bb0c894a0346625e09b40fd0854fc847151880a7a8b|Prune Stamp|Stamp|lethal.condition-true|1",
+      "verdict": "killed",
+      "killingTest": "P2Read",
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b"
+    },
+    {
+      "key": "e06848f2c5e321cc71256bb0c894a0346625e09b40fd0854fc847151880a7a8b|Prune Stamp|Stamp|lethal.negate-conditional|1",
+      "verdict": "killed",
+      "killingTest": "P2Read",
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "53f62991dae87eb9140da1816ac266dc351a932cd7522728cdf20ae7be5b52d0"
+    },
+    {
+      "key": "e136cfbba6aa76cadf76fd4271b30bdf4ff2b1aab79575207cc73cac9aac8cf8|Prune Logic|Score|lethal.delete-additive-right|1",
+      "verdict": "survived",
+      "killingTest": null,
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "6e7d50e84f4731ef74187cf8cfa2672184eed8866b0b0074a772f4a64e0f4ba2"
+    },
+    {
+      "key": "e136cfbba6aa76cadf76fd4271b30bdf4ff2b1aab79575207cc73cac9aac8cf8|Prune Logic|Score|lethal.swap-additive|1",
+      "verdict": "survived",
+      "killingTest": null,
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "86422de6ee51dd994df452c00d1c358d211d9cfe31c66e89478e9feede7dd366"
+    },
+    {
+      "key": "ed3e1a74ab397ba754121fb2a726bc4d0a1bb00ebfadfe453203a193c97b4ff4|Prune Logic|Score|lethal.empty-block|1",
+      "verdict": "survived",
+      "killingTest": null,
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "1fcfa01809556d07889fa075b5defcc9a3efa91856e23076c4a9ac5a8acbd48e"
+    },
+    {
+      "key": "eef6d8e81fd4fed479dc4d361b5659773e7bc7701c4979e492d5698229e30863|Prune Logic|LateMix|lethal.delete-additive-right|1",
+      "verdict": "killed",
+      "killingTest": "T07LateMixArmed",
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "8ce86a6ae65d3692e7305e2c58ac62eebd97d3d943e093f577da25c36988246b"
+    },
+    {
+      "key": "eef6d8e81fd4fed479dc4d361b5659773e7bc7701c4979e492d5698229e30863|Prune Logic|LateMix|lethal.swap-additive|1",
+      "verdict": "killed",
+      "killingTest": "T07LateMixArmed",
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "743f44404e85ed8b7e34c85f549c585c30bcf30f27dd2fef8996232b233a3234"
+    },
+    {
+      "key": "f48256d2232900b052c4f5d1051d47aa0ecd6ffd925bd33c5a526b4c44333cca|Prune Logic|Big|lethal.conditional-boundary|1",
+      "verdict": "killed",
+      "killingTest": "T02BigMode1",
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "3f5f83b8d8c65510ab00dec0525a9476e4bf942ceecc395b66e31f40934e4da3"
+    },
+    {
+      "key": "f4beabebeef15d9c8d7973ebe8611e4fefb61bd43b4803177eb3d1459621ad7e|Prune Logic|Tally|lethal.empty-block|1",
+      "verdict": "killed",
+      "killingTest": "T03TallyKind1",
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "1fcfa01809556d07889fa075b5defcc9a3efa91856e23076c4a9ac5a8acbd48e"
+    },
+    {
+      "key": "fc15ec3036dca5e21a2e79675b48f28e5815811f32dff4eb3426e0ff803575bb|Prune Logic|Big|lethal.conditional-boundary|1",
+      "verdict": "survived",
+      "killingTest": null,
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "2c30dcae17df3463c3cb5e537b4b2e4f9abe14a6d7fe54a541659792f1048711"
+    },
+    {
+      "key": "fc15ec3036dca5e21a2e79675b48f28e5815811f32dff4eb3426e0ff803575bb|Prune Logic|Tally|lethal.condition-true|1",
+      "verdict": "killed",
+      "killingTest": "T03TallyKind1",
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b"
+    },
+    {
+      "key": "fc15ec3036dca5e21a2e79675b48f28e5815811f32dff4eb3426e0ff803575bb|Prune Logic|Tally|lethal.conditional-boundary|1",
+      "verdict": "survived",
+      "killingTest": null,
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "5f21f310a465ecb99daec9b2569a5a3974115aff831bbdabdda76311cb48aff5"
+    },
+    {
+      "key": "fe5140d0e54399a6c31e316d1d28527fa4acf1b07d3064743620210faf12fda0|Prune Stamp|Stamp|lethal.empty-block|1",
+      "verdict": "survived",
+      "killingTest": null,
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "1fcfa01809556d07889fa075b5defcc9a3efa91856e23076c4a9ac5a8acbd48e"
+    }
+  ]
+}

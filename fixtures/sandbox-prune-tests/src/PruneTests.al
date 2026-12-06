@@ -8,6 +8,9 @@ codeunit 75150 "Prune Tests"
     // SC: each P test covers Stamp and one Carry procedure, so the covering order ties on members and falls to the
     // name: P1..P4. P3 and P4 sleep 16 s each, so the planned calls are [P1, P2, P3], [P4] (P = 30 s; P3 + P4 >= 32 s):
     // a mutant only P1 reaches keeps call 1 and drops call 2 (SUFFIX-C), and P2Read, in call 1, reads what P1 left.
+    // T01-T03 sleep 1 s after asserting: they cover Prune Logic's 25 E0 rows, so its qualification net (25 s skipped)
+    // stays above any reuse-audit charge whichever keys the audit picks (spec section 2; the picks are not knowable
+    // offline). A failing assert ends the test before the sleep.
 
     [Test]
     procedure T01ScoreMode1()
@@ -16,6 +19,7 @@ codeunit 75150 "Prune Tests"
     begin
         if Logic.Score(1, 5) <> 15 then
             Error('Score(1,5) = %1, expected 15', Logic.Score(1, 5));
+        Sleep(1000);
     end;
 
     [Test]
@@ -27,6 +31,7 @@ codeunit 75150 "Prune Tests"
             Error('Big(1,11) expected true');
         if Logic.Big(1, 10) then
             Error('Big(1,10) expected false');
+        Sleep(1000);
     end;
 
     [Test]
@@ -36,6 +41,7 @@ codeunit 75150 "Prune Tests"
     begin
         if Logic.Tally(1, 4) <> 12 then
             Error('Tally(1,4) = %1, expected 12', Logic.Tally(1, 4));
+        Sleep(1000);
     end;
 
     [Test]
@@ -94,10 +100,11 @@ codeunit 75150 "Prune Tests"
         Stamp: Codeunit "Prune Stamp";
         Carry: Codeunit "Prune Carry";
     begin
-        // Never reaches SC's line. Unmutated it reads 0 (alone) or 7 (after P1); 8 only under SC's 7 -> 8 mutant.
+        // Never reaches SC's lines. Unmutated it reads 0 (alone) or 8 (after P1); anything else only under a mutant of
+        // the Mode = 1 body, and only when P1 ran before it in the same call.
         Stamp.Stamp(0);
-        if Carry.Read() = 8 then
-            Error('Carry = 8 after Stamp');
+        if (Carry.Read() <> 0) and (Carry.Read() <> 8) then
+            Error('Carry = %1 after Stamp', Carry.Read());
     end;
 
     [Test]

@@ -19,6 +19,8 @@ export const AL_RUNNER_V3_ROOT = "/work/tools/al-runner-v3";
 export const AL_RUNNER_V3_DEFAULT_PATH = `${AL_RUNNER_V3_ROOT}/current/al-runner`;
 /** R814: the hand pin a candidate is judged by; read only in candidate mode. */
 export const V3_PIN_FROM_ENV = "LETHAL_V3_PIN_FROM";
+/** R1360: the gated build folder a plain copy (no `.gated` beside it) was copied from; see `checkGated`. */
+export const V3_GATED_FROM_ENV = "LETHAL_ALRUNNER_V3_GATED_FROM";
 
 /** PR-294: the resolved target of the `current` link, or `undefined` when no link resolves. */
 export function currentV3Build(linkPath: string = AL_RUNNER_V3_DEFAULT_PATH): string | undefined {
@@ -305,6 +307,15 @@ export async function sha256OfFile(path: string): Promise<string> {
  * read and the measured sha256 is returned with an empty `lethalCommit`; `LETHAL_V3_PIN_FROM` then
  * names the hand pin it is judged by. R814: with no `.gated`, the manifest's release entry for this
  * exact binary stands in for one. A `.gated` that exists always decides.
+ *
+ * R1360: `gatedFrom` (else `LETHAL_ALRUNNER_V3_GATED_FROM`) names the gated build folder a plain copy
+ * was copied from, so the itest can gate `current` through a copy with no `dotnet-sidecar/` beside it
+ * (PR-685). Read only when the copy has no `.gated` of its own, and before the manifest. That folder's
+ * `.gated` is read IN PLACE, never copied: one source of truth. It stands in only when the folder's
+ * `al-runner` has the copy's sha256 AND its `.gated` names that sha256 and version, and only for a
+ * folder that resolves to a build directly under `AL_RUNNER_V3_ROOT` (LethAL's own gated builds), so
+ * the env never vouches for a hand-made folder. Anything else is refused by name, never passed to the
+ * manifest.
  */
 export async function checkGated(
   alRunnerPath: string,
@@ -312,6 +323,10 @@ export async function checkGated(
   opts: {
     readonly candidate?: boolean;
     readonly pinFrom?: string;
+    /** R1360: the gated build folder this binary was copied from (else `V3_GATED_FROM_ENV`). */
+    readonly gatedFrom?: string;
+    /** Tests: the root a `gatedFrom` folder must sit directly under (`AL_RUNNER_V3_ROOT`). */
+    readonly gatedRoot?: string;
     /** Tests: the manifest lookup. */
     readonly findBuild?: typeof findGatedBuild;
   } = {},
@@ -329,6 +344,16 @@ export async function checkGated(
   try {
     text = await readFile(where, "utf8");
   } catch {
+    const from = opts.gatedFrom ?? process.env[V3_GATED_FROM_ENV];
+    if (from !== undefined && from !== "") {
+      const { text: sourceText, where: source } = await gatedOfSource(
+        alRunnerPath,
+        sha,
+        from,
+        opts.gatedRoot ?? AL_RUNNER_V3_ROOT,
+      );
+      return acceptGated(alRunnerPath, version, sha, sourceText, source);
+    }
     const listed = (opts.findBuild ?? findGatedBuild)(version, sha);
     if (listed?.track === "release")
       return {
@@ -347,9 +372,57 @@ export async function checkGated(
         source: "manifest",
       };
     throw new AlRunnerV3UngatedBuildError(
-      `${alRunnerPath} is "${version}" (sha256 ${sha}), which is not a gated build: it has no ${where} and the gate manifest does not list it; only a gated build runs. ${v3InstallHint()}`,
+      `${alRunnerPath} is "${version}" (sha256 ${sha}), which is not a gated build: it has no ${where} and the gate manifest does not list it; only a gated build runs. A byte-identical copy of a gated build can name the folder it was copied from in ${V3_GATED_FROM_ENV}. ${v3InstallHint()}`,
     );
   }
+  return acceptGated(alRunnerPath, version, sha, text, where);
+}
+
+/**
+ * R1360: `from`'s `.gated` text and path, when `from` is a build folder of LethAL's own (resolved, a
+ * direct child of `root`, so the env cannot vouch for a hand-made folder) holding the build
+ * `alRunnerPath` is a byte-identical copy of. Every read uses the resolved folder, so a `current` that
+ * moves meanwhile can only make `acceptGated` refuse.
+ */
+async function gatedOfSource(
+  alRunnerPath: string,
+  sha: string,
+  from: string,
+  root: string,
+): Promise<{ readonly text: string; readonly where: string }> {
+  const refuse = (why: string): never => {
+    throw new AlRunnerV3UngatedBuildError(
+      `${alRunnerPath} has no .gated beside it, and ${V3_GATED_FROM_ENV}=${from} ${why}. Unset ${V3_GATED_FROM_ENV} unless this binary is a copy of that build (R1360)`,
+    );
+  };
+  if (!existsSync(from)) return refuse("does not exist");
+  const folder = realpathSync(from);
+  const rootReal = existsSync(root) ? realpathSync(root) : root;
+  if (dirname(folder) !== rootReal)
+    return refuse(`resolves to ${folder}, which is not a build folder directly under ${rootReal}`);
+  const sourceBin = join(folder, "al-runner");
+  if (!existsSync(sourceBin)) return refuse(`has no al-runner (${sourceBin})`);
+  const sourceSha = await sha256OfFile(sourceBin);
+  if (sourceSha !== sha)
+    return refuse(
+      `holds a different binary: its al-runner has sha256 ${sourceSha}, the copy ${sha}`,
+    );
+  const where = join(folder, ".gated");
+  try {
+    return { text: await readFile(where, "utf8"), where };
+  } catch {
+    return refuse(`has no .gated (${where})`);
+  }
+}
+
+/** The `.gated` at `where` pins exactly this binary: its sha256 and its version line. */
+function acceptGated(
+  alRunnerPath: string,
+  version: string,
+  sha: string,
+  text: string,
+  where: string,
+): GatedBuild {
   const gated = parseGated(text, where);
   if (gated.binarySha256 !== sha) {
     throw new AlRunnerV3UngatedBuildError(

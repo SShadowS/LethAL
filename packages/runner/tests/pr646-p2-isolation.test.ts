@@ -349,9 +349,11 @@ describe("pin 1: no flag, config or file can change od", () => {
   // The set's only writer is replayIsolating, fed only by replay answers; the batch's set is born empty. A source scan,
   // because "no input reaches it" is a property of every input path at once.
   const src = join(import.meta.dir, "..", "src");
+  // Sorted: readdir's order is the filesystem's (Linux CI listed orchestrator.ts before bc-replay-reuse.ts).
   const files = readdirSync(src, { recursive: true })
     .map(String)
     .filter((f) => f.endsWith(".ts"))
+    .sort()
     .map((f) => ({ f, text: readFileSync(join(src, f), "utf8") }));
   test("exactly one writer: replayIsolating's a.od.add(t)", () => {
     const writers = files.flatMap(({ f, text }) =>

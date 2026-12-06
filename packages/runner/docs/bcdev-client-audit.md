@@ -198,7 +198,7 @@ count must equal the number of sites it claims. An unclaimed site, or a count th
 | packages/runner/itest/baseline-guard.ts | ?? "bcdev" | 2 | same-as-bcdev | a stage or report with no backend field is read as a headless one |
 | packages/runner/itest/baseline-guard.ts | frozen !== BCDEV_CLIENT && ran !== BCDEV_CLIENT | 1 | refuse:bcdev-client-never-mixed | a stage frozen on one side of the client line is never compared with a report from the other |
 | packages/runner/itest/baseline-guard.ts | bcdev-client-never-mixed: ${what} | 1 | refuse:bcdev-client-never-mixed | the refusal text |
-| scripts/agentflow/gate-table.ts | legs: [ | 6 | unreachable | gate leg names |
+| scripts/agentflow/gate-table.ts | legs: [ | 7 | unreachable | gate leg names |
 | scripts/agentflow/gate-table.ts | "bcdev", | 3 | unreachable | gate leg names |
 | scripts/bc-v3-join.ts | import { BCDEV_CLIENT } | 1 | new-arm | import |
 | scripts/bc-v3-join.ts | r.backend === BCDEV_CLIENT | 1 | refuse:bc-v3-join-client | a client report is refused on either side |

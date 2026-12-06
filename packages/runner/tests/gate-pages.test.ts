@@ -9,6 +9,7 @@ import {
   ENVTOOL_FIGURES,
   HANG_FIGURES,
   LEND_FIGURES,
+  PRUNE_FIGURES,
   TABLES_FIGURES,
 } from "../itest/gate-expected";
 import { EXPECTED as HARDEN_EXPECTED } from "../itest/harden-expected";
@@ -43,6 +44,7 @@ const CONSTANTS: Record<string, unknown> = {
   CHUNKED_FIGURES,
   HANG_FIGURES,
   LEND_FIGURES,
+  PRUNE_FIGURES,
 };
 
 /** Baselines with an exported pre-committed table: its verdict counts must match the page too.
@@ -226,6 +228,7 @@ const ITEST_FIGURES: Record<string, string> = {
   "chunked.itest.ts": "CHUNKED_FIGURES",
   "hang.itest.ts": "HANG_FIGURES",
   "lend.itest.ts": "LEND_FIGURES",
+  "bcdev-prune.itest.ts": "PRUNE_FIGURES",
 };
 
 /** A figure an itest restates as a literal instead of reading it from gate-expected.ts. */
