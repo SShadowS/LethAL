@@ -1369,6 +1369,7 @@ that ordering is the priority.
 - **R1357** · al-runner starts a fresh .NET sidecar for every session that leaves it dirty, and runs `dotnet --list-runtimes` on every request: priced, both small · [R1357.md](docs/roadmap/R1357.md) · open — filed 2026-12-05 (PR-680's smoke); priced small, no upstream ask yet
 - **R1359** · On BC for Linux, a report SaveAs whose result is used answers false with no error and writes 0 bytes; R1121's linux-rdlc-stub screen keys only on the stub's error text, so a kill or a survival that goes through that silent false is not flagged as a platform artifact · [R1359.md](docs/roadmap/R1359.md) · open — found 2026-12-06 (PR-697)
 - **R1361** · orchestrator.ts is over biome's 1 MiB file limit on lethal/pr-671, so biome skips it: the format hook and a by-file check do nothing there, silently in the hook · [R1361.md](docs/roadmap/R1361.md) · open — filed 2026-12-06 (PR-671 step 4); measured on the branch
+- **R1360** · itest:alrunner-v3 cannot gate `current` by its documented route: the plain copy PR-685 asks for is refused as an ungated build · [R1360.md](docs/roadmap/R1360.md) · open — filed 2026-12-06 (PR-680's gate run)
 
 ---
 
