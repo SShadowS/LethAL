@@ -30,7 +30,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 Priority is deliberately not a column: the `order` field sets the ordering inside each section, and
 that ordering is the priority.
 
-**110 of 1325 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
+**111 of 1326 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
 
 ---
 
@@ -665,6 +665,7 @@ that ordering is the priority.
 - **R1299** · The withheld-kill recheck can run out of its time budget (alRunnerV3.recheckBudgetSeconds, 3,600 s) under load, and the mutants it never reached stay errors under the note "the recheck scored no row (not reached, or not found once)". The budget is not named, so a verdict depends on host load: c8 lost 36 kills that c7 recovered · [R1299.md](docs/roadmap/R1299.md) · done (bea4d7520)
 - **R1313** · The shaped-survivor recheck (PR-537) keeps a fixed budget (alRunnerV3.recheckBudgetSeconds) and its unreached rows keep the old note: R1299's scaling and PR-596's named shortfall cover the withheld-kill recheck only · [R1313.md](docs/roadmap/R1313.md) · done (16a335bac)
 - **R1331** · lethal verify has no way to leave out a test that is red on the unmutated build, so one red test makes every survivor it is sent to an error: PR-643's half B lost all 7 verdicts to 10 red tests of 272 · [R1331.md](docs/roadmap/R1331.md) · done (1e5dac48a)
+- **R1363** · On BC for Linux, a survivor, or a kill by a mutant OUTSIDE the saving procedure, that goes through a report save's silent false (R1359) is not listed: the per-test baseline join and a survivor listing need a new recorded field · [R1363.md](docs/roadmap/R1363.md) · open — filed 2026-12-06 (PR-702); waits for its trigger
 
 ## Backends and tooling
 
