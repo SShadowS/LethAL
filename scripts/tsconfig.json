@@ -67,6 +67,7 @@
     "ci-templates.test.ts",
     "build-native-parser-clang.test.ts",
     "biome-touched-hook.test.ts",
+    "biome-max-size.test.ts",
     "fetch-alc.ts",
     "fetch-alc.test.ts",
     "fetch-ms-symbols.ts",

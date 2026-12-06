@@ -1,5 +1,4 @@
 import { Database } from "bun:sqlite";
-import { clock } from "../src/clock";
 import { describe, expect, spyOn, test } from "bun:test";
 import { createHash } from "node:crypto";
 import {
@@ -60,6 +59,7 @@ import {
 } from "../src/baseline-snapshot";
 import { PublishFailedError } from "../src/bcdev-backend";
 import { type RunCliConfig, afterLeaseAcquiredFor, runFromCli, withEnvTeardown } from "../src/cli";
+import { clock } from "../src/clock";
 import { DeploymentVerifier, decidePublishOutcome } from "../src/deployment-verifier";
 // R-496 review: namespace import so T7f can craft two fingerprints that share a 16-hex prefix.
 import * as digestInputsModule from "../src/digest-inputs";
@@ -116,6 +116,7 @@ import {
   targetOf,
 } from "../src/digest-inputs";
 import { discoverTests } from "../src/discovery";
+import { BASE_APPLICATION_ID } from "../src/hybrid-gate";
 // Namespace import purely so the two-batch test can `spyOn` `planArtifacts` — Bun's ESM
 // implementation makes that reach `runSession`'s own intra-module call site, which is the only way
 // to drive more than one batch while `planArtifacts` still collapses everything into one artifact.
@@ -149,7 +150,6 @@ import type {
   NamedMutantsConfig,
   SessionConfig,
 } from "../src/orchestrator";
-import { BASE_APPLICATION_ID } from "../src/hybrid-gate";
 import { recordPublishOutcome } from "../src/publish-ceiling";
 import { QuarantineStore } from "../src/quarantine-store";
 import type { QuarantineRecord } from "../src/quarantine-store";
@@ -204,9 +204,9 @@ import {
 import { characterize, recording, traceEvents } from "./helpers/characterize";
 import type { Trace } from "./helpers/characterize";
 import { buildFakeAppWithEntries } from "./helpers/fake-app";
-import { sameContentOtherBytes } from "./helpers/navx-package";
 import { legacyBuildReport } from "./helpers/legacy-report";
 import { fakeMicrosoftMode } from "./helpers/microsoft-mode";
+import { sameContentOtherBytes } from "./helpers/navx-package";
 import {
   TEST_APP,
   r932PkgA,
@@ -4136,9 +4136,15 @@ describe("PR-36 (R1048, #8160): the session scan labels tests BC would refuse un
     await Bun.write(join(dirs.projectDir, "SandboxLogic.Codeunit.al"), TWO_PROC_AL);
     await Bun.write(
       join(dirs.testDir, "app.json"),
-      JSON.stringify({ ...JSON.parse(testAppJson()), ...(withMock ? { dependencies: [MOCK_DEP] } : {}) }),
+      JSON.stringify({
+        ...JSON.parse(testAppJson()),
+        ...(withMock ? { dependencies: [MOCK_DEP] } : {}),
+      }),
     );
-    const backend = new QualificationBackend(() => ({ outcome: "pass" as const, procedure: "IsOverBudget" }));
+    const backend = new QualificationBackend(() => ({
+      outcome: "pass" as const,
+      procedure: "IsOverBudget",
+    }));
     Object.assign(backend, { capabilities: () => caps });
     if (caps.authoritative) Object.assign(backend, servesTestApp());
     return runSession({ backend, store: new ResultsStore(":memory:"), ...dirs, selectorIds });
@@ -4292,7 +4298,10 @@ describe("R-236c: a test with a reachable call that may open a TestPage is refus
   });
 
   // PR-387 test 9: a row whose body never ran gets `notRun: true` on the event; a red test's `error` does not.
-  const baselineRowFor = async (answer: Partial<TestVerdict>, caps: BackendCapabilities = FENCED) => {
+  const baselineRowFor = async (
+    answer: Partial<TestVerdict>,
+    caps: BackendCapabilities = FENCED,
+  ) => {
     const dirs = await makeProject(PAGE_TEST_AL.replace("Card.OpenView();", ""));
     await Bun.write(join(dirs.projectDir, "SandboxLogic.Codeunit.al"), TWO_PROC_AL);
     await Bun.write(join(dirs.testDir, "app.json"), testAppJson());
@@ -9806,7 +9815,11 @@ describe("runSession — Task 12 quarantine on in-flight-unknown deadline", () =
 
   test("PR-301: with --stop-hung-sessions ON, an overrun does not tell the user to turn it on (revert: the setting check)", async () => {
     const reason = await strandReason(
-      { outcome: "deadline-exceeded", durationMs: 999_999_999, failureMessage: "RunMutant failed: HTTP 408" },
+      {
+        outcome: "deadline-exceeded",
+        durationMs: 999_999_999,
+        failureMessage: "RunMutant failed: HTTP 408",
+      },
       true,
     );
     expect(reason).toContain("raise the floor with --mutant-timeout-ms");
@@ -10446,7 +10459,8 @@ function leaseBackend(overrides: Partial<ExecutionBackend> = {}): ExecutionBacke
         authoritative: true,
       }),
       // PR-559 (R1280): a BC server answers its build and its control version; a resume binds both.
-      installedVersions: async (id: string) => (id === BASE_APPLICATION_ID ? ["28.4.53241.53758"] : []),
+      installedVersions: async (id: string) =>
+        id === BASE_APPLICATION_ID ? ["28.4.53241.53758"] : [],
       controlVersion: async () => "1.0.0.32",
       ...overrides,
     }),
@@ -11470,7 +11484,9 @@ describe("runSession — Layer 5C-B1 Task 8: publish fence + op-gated release (d
       });
       test("another control version refuses", async () => {
         const first = await priorRun();
-        first.store.db.run("UPDATE runs SET control_version = '1.0.0.31' WHERE id = ?", [first.runId]);
+        first.store.db.run("UPDATE runs SET control_version = '1.0.0.31' WHERE id = ?", [
+          first.runId,
+        ]);
         const r = await resume(first, B1);
         expect(r.outcome).toBeInstanceOf(ResumeBcBuildChangedError);
         r.store.close();
@@ -11498,13 +11514,25 @@ describe("runSession — Layer 5C-B1 Task 8: publish fence + op-gated release (d
       test("assertSameBcBuild: no lease (undefined) compares nothing; each field must be known and equal", () => {
         const row = { id: 1, bcBuild: "b", controlVersion: "c" };
         expect(() => assertSameBcBuild(row, "--resume", undefined)).not.toThrow();
-        expect(() => assertSameBcBuild({ ...row, bcBuild: null }, "--resume", undefined)).not.toThrow();
-        expect(() => assertSameBcBuild(row, "--resume", { bcBuild: "b", controlVersion: "c" })).not.toThrow();
-        for (const now of [{ bcBuild: "b2", controlVersion: "c" }, { bcBuild: "b", controlVersion: "c2" }, { bcBuild: "b" }, {}]) {
+        expect(() =>
+          assertSameBcBuild({ ...row, bcBuild: null }, "--resume", undefined),
+        ).not.toThrow();
+        expect(() =>
+          assertSameBcBuild(row, "--resume", { bcBuild: "b", controlVersion: "c" }),
+        ).not.toThrow();
+        for (const now of [
+          { bcBuild: "b2", controlVersion: "c" },
+          { bcBuild: "b", controlVersion: "c2" },
+          { bcBuild: "b" },
+          {},
+        ]) {
           expect(() => assertSameBcBuild(row, "--resume", now)).toThrow(ResumeBcBuildChangedError);
         }
         expect(() =>
-          assertSameBcBuild({ ...row, controlVersion: null }, "--resume", { bcBuild: "b", controlVersion: "c" }),
+          assertSameBcBuild({ ...row, controlVersion: null }, "--resume", {
+            bcBuild: "b",
+            controlVersion: "c",
+          }),
         ).toThrow(ResumeBcBuildChangedError);
       });
       test("readSessionBuild: exactly one installed version; a failed or missing read is unknown", async () => {
@@ -11886,7 +11914,9 @@ describe("runSession — Layer 5C-B1 Task 8: publish fence + op-gated release (d
           expect(said[0]).toContain(`${G1} -> ${G2}`);
           expect(said[0]).toContain(`${D1} -> ${D2}`);
           // the lone covering test is the prior killer: it is seeded, once
-          expect(said[0]).toContain("1 prior kill(s) are re-run, 1 with the prior killer tried first");
+          expect(said[0]).toContain(
+            "1 prior kill(s) are re-run, 1 with the prior killer tried first",
+          );
           // no baseline is reused in restart mode (allowReuse is off)
           expect(r.reuseWarning).toEqual([]);
           expect(r.leaseResetWarning).toEqual([]);
@@ -11988,7 +12018,9 @@ describe("runSession — Layer 5C-B1 Task 8: publish fence + op-gated release (d
             "INSERT INTO degraded_windows (run_id, after_mutant_id, after_snapshot_id, note) VALUES (?, 0, 1000000, ?)",
             [p.first.runId, SLOWDOWN],
           );
-          expect(rowsOf(p.first.store, p.first.runId).some((x) => x.verdict === "survived")).toBe(true);
+          expect(rowsOf(p.first.store, p.first.runId).some((x) => x.verdict === "survived")).toBe(
+            true,
+          );
           const r = await restart(p);
           expect(r.outcome).not.toBeInstanceOf(Error);
           expect(rowsOf(r.store, r.runId).filter((x) => x.carried === 1)).toEqual([]);
@@ -12015,9 +12047,10 @@ describe("runSession — Layer 5C-B1 Task 8: publish fence + op-gated release (d
 
         test("a survivor whose batch hashes to another snapshot fails loudly, and carries nothing (batch gate)", async () => {
           const p = await priorRestart();
-          p.first.store.db.run("UPDATE mutants SET batch_index = 5 WHERE run_id = ? AND verdict = 'survived'", [
-            p.first.runId,
-          ]);
+          p.first.store.db.run(
+            "UPDATE mutants SET batch_index = 5 WHERE run_id = ? AND verdict = 'survived'",
+            [p.first.runId],
+          );
           const r = await restart(p);
           expect(r.outcome).toBeInstanceOf(RestartBatchGateError);
           expect((r.outcome as Error).message).toContain("no batch snapshot");
@@ -12643,7 +12676,12 @@ describe("runSession — Layer 5C-B1 Task 8: publish fence + op-gated release (d
       // a rebuilt one with fresh bytes per read): unproven, so no drift check, and one warning.
       // Revert: let `provenWithoutHook` prove a source-less package (then (a) and (c) fail).
       const sourceLessN = (n: number) =>
-        testPkg({ version: "1.0.0.2", body: BODY_B, source: false, extra: { "stamp.txt": `${n}` } });
+        testPkg({
+          version: "1.0.0.2",
+          body: BODY_B,
+          source: false,
+          extra: { "stamp.txt": `${n}` },
+        });
       const extraBatchProject = async () => {
         const d = await makeProject(BODY_B);
         await Bun.write(
@@ -12668,7 +12706,9 @@ describe("runSession — Layer 5C-B1 Task 8: publish fence + op-gated release (d
         expect(r.identityWarning).toHaveLength(1);
         expect(r.identityWarning[0]).toContain("R932");
         expect(r.identityWarning[0]).toContain("No drift check");
-        expect(r.identityWarning[0]).toContain("build the test app so its .app includes its source");
+        expect(r.identityWarning[0]).toContain(
+          "build the test app so its .app includes its source",
+        );
         expect(r.identityWarning[0]).toContain("--resume refuses this run");
         // A later session cannot resume it: the run recorded no identity.
         const resumed = await envRun({
@@ -17720,7 +17760,13 @@ describe("runSession — Layer 5C-B2: a proven-complete lost ack earns one fresh
       run: async (ref) => {
         if (activeMutant === "M0002") {
           m2Ran = true;
-          return { ref, outcome: "fail" as const, durationMs: 1, failureMessage: "x", attestation: ATTESTED };
+          return {
+            ref,
+            outcome: "fail" as const,
+            durationMs: 1,
+            failureMessage: "x",
+            attestation: ATTESTED,
+          };
         }
         // The confirmation (no mutant, after M0002's kill) starts on another date.
         if (m2Ran && activeMutant === null) {
@@ -19206,7 +19252,9 @@ describe("R198: grouped covering runs", () => {
       /^BcOperationLimitError: lethal-bc-operation-limit: --request-ceiling-ms 420001 keeps one call open up to 450001 ms/,
     );
     expect(await refused({ floor: 420_000 })).toBe("ran");
-    expect(await refused({ floor: 420_001 })).toMatch(/lethal-bc-operation-limit: --mutant-timeout-ms 420001 /);
+    expect(await refused({ floor: 420_001 })).toMatch(
+      /lethal-bc-operation-limit: --mutant-timeout-ms 420001 /,
+    );
     expect(await refused({ baseline: 420_000 })).toBe("ran");
     expect(await refused({ baseline: 420_001 })).toMatch(
       /lethal-bc-operation-limit: --baseline-timeout-ms 420001 /,
@@ -19216,9 +19264,11 @@ describe("R198: grouped covering runs", () => {
   test("R1296: the same settings run on a local runner (no BC limit applies)", async () => {
     const dirs = await makeProject(FIVE_TESTS_AL);
     const store = new ResultsStore(":memory:");
-    const local = new StubBackend({ ...CAPS_NST, kind: "al-runner-v3", authoritative: false }, script, [
-      "IsOverBudget",
-    ]);
+    const local = new StubBackend(
+      { ...CAPS_NST, kind: "al-runner-v3", authoritative: false },
+      script,
+      ["IsOverBudget"],
+    );
     const report = await runSession({
       backend: local,
       store,
@@ -19304,9 +19354,11 @@ describe("R198: grouped covering runs", () => {
   // PR-599 (review 8): a position-1 timeout takes the cold unmutated confirm (R516); its calls are charged as confirm.
   test("PR-599: a position-1 timeout's cold confirm is charged as confirm", async () => {
     let t = 0;
-    const backend = new GroupStubBackend(CAPS_NST, (mutant) => (mutant === "M0001" ? "timeout" : "pass"), [
-      "IsOverBudget",
-    ]);
+    const backend = new GroupStubBackend(
+      CAPS_NST,
+      (mutant) => (mutant === "M0001" ? "timeout" : "pass"),
+      ["IsOverBudget"],
+    );
     backend.manyOverride = (_call, _opts, composed) => {
       t += 100;
       return composed;
@@ -19367,7 +19419,11 @@ describe("R198: grouped covering runs", () => {
     expect(c?.warmReplay).toBeGreaterThanOrEqual(2_000);
     expect(c?.mutants).toBe(report.mutants.filter((m) => m.costMs !== undefined).length);
     expect(c?.totalMs).toBe(
-      (c?.covering ?? 0) + (c?.warmReplay ?? 0) + (c?.reproduce ?? 0) + (c?.confirm ?? 0) + (c?.prefetch ?? 0),
+      (c?.covering ?? 0) +
+        (c?.warmReplay ?? 0) +
+        (c?.reproduce ?? 0) +
+        (c?.confirm ?? 0) +
+        (c?.prefetch ?? 0),
     );
   });
 
@@ -21247,11 +21303,9 @@ describe("GH-24: per-mutant reach", () => {
   });
 
   test("R926: coverage mode none leaves reach undecided", async () => {
-    const backend = new StubBackend(
-      { ...CAPS_NST_WORKERS, coverage: "none" },
-      () => "pass",
-      ["IsOverBudget"],
-    );
+    const backend = new StubBackend({ ...CAPS_NST_WORKERS, coverage: "none" }, () => "pass", [
+      "IsOverBudget",
+    ]);
     backend.lineCoverageFor = () => [REACH_LINE];
     const { scored } = await runReach(backend);
     for (const e of scored) expect(reachOf(e)).toEqual({});
@@ -23732,7 +23786,11 @@ describe("C02-06 Task 5.4: runVerify", () => {
     // PR-650 (e): M0001 RAN against its valid green tests and survived; a survival with a test left out is `error`.
     expect(m1?.failureNote).toContain("valid green test(s) and survived");
     expect(m1?.failureNote).toContain("Sandbox Tests.RedAtBaseline (");
-    expect(calls(fx.trace) as unknown[]).toContainEqual({ call: "activate", tag: "b", id: "M0001" });
+    expect(calls(fx.trace) as unknown[]).toContainEqual({
+      call: "activate",
+      tag: "b",
+      id: "M0001",
+    });
     expect(m2?.verdict).toBe("killed");
     expect(out.exitCode).toBe(5);
   });
@@ -23757,7 +23815,11 @@ describe("C02-06 Task 5.4: runVerify", () => {
   };
 
   test("PR-650 (a, b): a stable NEW test's kill stands while a red old test is left out, which never runs under a mutant, and exit is 5", async () => {
-    const fx = await verifyFixture({ withNewTest: true, killerRef: NEWT, unmutated: () => undefined });
+    const fx = await verifyFixture({
+      withNewTest: true,
+      killerRef: NEWT,
+      unmutated: () => undefined,
+    });
     const out = await fx.verify(["0/M0001"]);
     const [m1] = out.results;
     expect(m1?.verdict).toBe("killed");
@@ -26617,8 +26679,7 @@ describe("PR-315: stop-hung-sessions-off warning", () => {
         : Object.assign(Object.create(base), { stopsHungSessions: () => stops })
     ) as ExecutionBackend;
     await runNamedMutants({ ...fx.cfg, backend, emit: [(e) => events.push(e)] });
-    return events.filter((e) => e.type === "warning" && e.code === "stop-hung-sessions-off")
-      .length;
+    return events.filter((e) => e.type === "warning" && e.code === "stop-hung-sessions-off").length;
   }
 
   test("runNamedMutants: emitted once on bcdev with the stop off", async () => {
