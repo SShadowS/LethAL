@@ -63,6 +63,9 @@ accepted by the orchestrator before the review):
   audit is barred from the kill ledger, `testCosts` and timing sinks; §6's stale wording; criterion 5 covers XC
   landing in the bucket.
 
+**Revision 9** (2026-12-06, orchestrator's ruling on step 6). §3 step 6: the E0 attestation is a rule, not a pick (it
+replaces PR-577 r2 S5's "first mutant with a decided reaching test, else the first E0 one").
+
 **Revision 8** (2026-12-05, orchestrator's rulings on `/coord/handoff/PR-671/3d-design.md`). §5: a degraded window
 or a batch invalidation beats `prune-unchecked` by a fixed precedence, replacing r5's "first update wins" (that rule
 needed the fold to model each store update's timing per row). §4: a dropped test's fail or timeout is a mismatch with
@@ -284,8 +287,14 @@ Per mutant, in its batch (PR-646's loop and PR-653's lending are unchanged up to
      mutant ran nothing (E0). Those are the only verdicts pruning can produce.
    - A stop that did not happen because a check failed gets the note `[bc-reach-prune: not stopped, <check>]`, and
      the report counts them by check.
-6. **E0 attestation (PR-577 r2 §3, S5):** each batch with any E0 mutant first earns one attested covered run, by
-   running one mutant unpruned. Its E0 verdicts stand only after that.
+6. **E0 attestation (PR-577 r2 §3, S5; r9):** an E0 stop sends no covered call, so it stands only once the batch's §G
+   ledger is clean (some covered run of the batch attested the deployed binary). Until then an E0 mutant's walk runs
+   unpruned, noted `[bc-reach-prune: not stopped, e0-unattested]`, and its covered calls earn the attestation. A
+   SUFFIX-C walk sends its kept calls, which attest by themselves. No pick and no look-ahead.
+   - **The bound (r9):** at most one unpruned E0 walk per batch whose unpruned walk attests. The case is an E0 mutant
+     that comes before the batch's first SUFFIX-C walk (S5 would have waited for that walk). If the unpruned walk does
+     not attest, the next E0 mutant runs unpruned too: safe (nothing is dropped), and §G judges the batch as without
+     the prune. Pinned by the all-E0 test: of two E0 mutants before any SUFFIX walk, the second stops.
 7. **The store** keeps, per pruned mutant: the decision, `prunedTests`, its ordered S and its plan (the calls), so §4's
    batch-end audit can replay exactly that walk, and §5 can find every pruned survivor.
    - **In `on` mode the prune marker and the mutant's row are written by ONE store method, in one transaction, called
