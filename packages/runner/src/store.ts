@@ -2753,8 +2753,11 @@ export class ResultsStore {
    * was never run against this binary at all, so its attestation says nothing about it.
    *
    * R1358: except a row the degraded window rewrote (`WINDOW_NOTED_SQL`): the lost batch's note wins over the
-   * window's whichever ran first, as in the report (`applyDegradedWindows` skips an invalidated batch) and in
-   * `mutantVerdicts`' `lost_note`. `markDegradedWindow` already skips a row this rewrote (it is `error`).
+   * window's whichever ran first, as in the report (`applyDegradedWindows` skips an invalidated batch).
+   * `markDegradedWindow` already skips a row this rewrote (it is `error`). Not covered: `mutantVerdicts`' `lost_note`
+   * applies only to a row not already `error`, so a row the window rewrote after the loss, in a run that stopped
+   * before teardown's `invalidateBatch`, reads the window's note on `--resume`. The note only: both are `error`, and
+   * the row is run again.
    *
    * Returns the number of rows changed, so a caller can state what it corrected.
    *

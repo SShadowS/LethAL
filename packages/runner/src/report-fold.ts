@@ -474,8 +474,8 @@ interface DegradedWindow {
  *
  * R1358: an outcome of an invalidated batch is left as `applyBatchInvalidations` made it: the lost batch's note
  * wins over the window's, as in the store (`invalidateBatch` overwrites a window-noted row; `markDegradedWindow`
- * skips an `error`) and in `mutantVerdicts`' `lost_note`. It is the narrower, more specific claim (this batch, this
- * cause), and both are `error`, so no verdict or score moves.
+ * skips an `error`). It is the narrower, more specific claim (this batch, this cause), and both are `error`, so no
+ * verdict or score moves. (A stopped run's `--resume` read can still show the window's note: see `invalidateBatch`.)
  */
 export function applyDegradedWindows(
   outcomes: SessionOutcome[],
