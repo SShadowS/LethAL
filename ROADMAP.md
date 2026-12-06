@@ -30,7 +30,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 Priority is deliberately not a column: the `order` field sets the ordering inside each section, and
 that ordering is the priority.
 
-**113 of 1332 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
+**114 of 1333 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
 
 ---
 
@@ -1375,6 +1375,7 @@ that ordering is the priority.
 - **R1361** · orchestrator.ts is over biome's 1 MiB file limit on lethal/pr-671, so biome skips it: the format hook and a by-file check do nothing there, silently in the hook · [R1361.md](docs/roadmap/R1361.md) · done (e73b2577f)
 - **R1360** · itest:alrunner-v3 cannot gate `current` by its documented route: the plain copy PR-685 asks for is refused as an ungated build · [R1360.md](docs/roadmap/R1360.md) · done (599383ce7)
 - **R1364** · fixtures/sandbox-prune and sandbox-prune-tests (PR-671's itest:bcdev-prune pair) are in no fixture-symbol tar: compile:fixtures skips them until the next tar rebuild · [R1364.md](docs/roadmap/R1364.md) · open — the pair is built by hand (alc 18.1.43.24897) on lethal/pr-671; trigger: the next fixture-symbol tar…
+- **R1370** · BC gates delete their scratch root even when they fail, so a failed live run leaves nothing to replay offline · [R1370.md](docs/roadmap/R1370.md) · open — filed 2026-12-06 (PR-671 step 5, the orchestrator's ruling); fixed for itest:bcdev-prune only
 - **R1366** · al-runner writes a Modify after a failed Insert that BC rejects with DB:RecordChanged (assumption failed-insert-after-table-write; a test expecting the error fails, and a failed row carries no flag, R1368): a copied buffer whose key was moved onto a row the transaction inserted before another row · [R1366.md](docs/roadmap/R1366.md) · open
 - **R1369** · itest:alrunner-v3's bare command is refused on `current` (its dotnet-sidecar/), and CLAUDE.md gives the bare command: the itest should make R1360's plain copy itself · [R1369.md](docs/roadmap/R1369.md) · open — filed 2026-12-06 (PR-707); build after PR-707 and R1367 (orchestrator)
 

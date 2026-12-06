@@ -256,3 +256,11 @@ The table was committed as aa1bcd0a3, then cross-checked with al-runner-v3 (`/co
    **The first live step** (condition 1): publish the hand build, then read the served tests package back once under
    the lease and compare its identity with the pin before the five legs run; the pin was computed from the local
    `.app`, never measured on a server.
+7. **(bc1's first two record attempts, 2026-12-06; both stopped after REF, no baseline written) Two rulings.**
+   - Condition 1 compares the PACKAGE identity: the run records it as `<pin>|closed-world:<tag>`
+     (`guardedTestAppHash`, a fact about the app's dependents). A confirmed tag (`public`, `public+internal`) is
+     admitted; a pending or revoked tag, or any other package, is refused (87f47cffe). The served tests app read
+     back after publishing was byte-identical to the hand build (sha256 `aa991829…2f4b14`).
+   - R577: all five legs are held to 2 killer rows per kill, R582's figure (the kill and its single reproduction;
+     SEED's double replay runs unmutated). In an `on` leg a pruned-test leak would add a row, so the figure catches
+     one too (c025ee3b6).
