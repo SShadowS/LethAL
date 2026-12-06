@@ -1,190 +1,271 @@
-# PR-680 design note and pre-commitment: the echo drop with the sidecar and with stop groups
+# PR-680 design note and pre-commitment: the echo drop with a passed sidecar, with and without stop groups
 
-Status: r4 (coord PR-680, lethal-code, claimed 2026-12-05), before the build. r4 follows the third spec-adversary pass
-on r3 (B1, S1-S3, one minor); r3 followed the second pass on r2 (B1, S1-S3, three minors; answers at the end). r2 followed the first pass on r1 (S1-S5, M1-M4). Related: R1327,
-PR-679 (`2026-12-05-pr679-echo-drop.md`, merged 210d9fc86), PR-442 (`2026-11-25-pr442-entry-no-cross-facts.md`),
-PR-676 (`2026-12-05-pr676-sidecar-channel-fact.md`), PR-342 (`2026-11-22-pr342-stop-groups-fact.md`), PR-56
-(`2026-11-16-pr56-keep-clean-classes-drift-guard.md`).
+Status: r5b (coord PR-680, lethal-code, claimed 2026-12-05), before the rebuild. r5b answers the spec-adversary pass on
+r5 (B1 the assembly dirs, B2 a positive helper identity and a warm cache, S1 a .NET call inside a reader, S2 warm-up
+and an echoed request; orchestrator rulings 2026-12-05). r5 follows the smoke run of the r4 build
+on `current` and R1351 (al-runner builds and starts an embedded .NET helper whenever .NET 8 is reachable; PR-688 made
+every session keep its echoes). Orchestrator rulings, 2026-12-05: measure the shape production really has; scope r5 to
+the PASSED sidecar (DO's shape), keep the stop keys; a passed-sidecar daemon must not also build or run the embedded
+helper, as a precondition. r4 and its reviews are summarised at the end. Related: R1327, R1351, PR-679
+(`2026-12-05-pr679-echo-drop.md`), PR-688, PR-442 (`2026-11-25-pr442-entry-no-cross-facts.md`), PR-676
+(`2026-12-05-pr676-sidecar-channel-fact.md`), PR-342 (`2026-11-22-pr342-stop-groups-fact.md`), PR-56.
 
 ## Why
-PR-679 drops a mutant request's group echoes only on the path leg C's `entry-no-cross-selector-cache` measured: plain
-serve requests, no sidecar, no stop groups, no kept refusal on the daemon. It keeps them on three paths, each counted:
-stop groups (`echoKeptStop`), a daemon holding a kept refusal (`echoKeptKeptRefusal`), a sidecar daemon
-(`echoKeptSidecar`). Every DO run has the sidecar, so DO drops no echoes until a sidecar path is measured. R1327 step 3
-waits for this.
+Since PR-688 no v3 session drops its group echoes: every daemon may run al-runner's embedded .NET helper, and no fact
+measured the selector with it. R1327 step 3 (the saving on DO) needs DO's sessions to drop them. DO passes its sidecar
+with `--dotnet-sidecar`. So r5 measures exactly that shape.
 
-## Scope (r3): the sidecar and stop groups; kept refusals stay as they are
-- **Kept refusals are out of scope** (second review B1). After a kept refusal, the request that matters is the NEXT
-  request on that daemon; measuring it needs one fact per refusal class, and DO's kept refusals are mostly `dotnet-*`.
-  PR-679's `kept` fallback already re-sends with echoes any request with a kept refusal before its last entry. So a
-  daemon holding any kept refusal keeps its next request's echoes, as PR-679 does today. A later PR may measure classes
-  one by one.
-- **What that leaves on DO (orchestrator's sizing question), measured on do1** (PR-658's full DO run at 77b37afaa,
-  stopped for heat; `/coord/handoff/PR-658/do1/stderr.txt`, the session's serve-entries summary): mutant-phase requests
-  727 prefetch + 2,579 live = 3,306; requests sent to a daemon that already held a kept refusal ("requestOne-armed
-  requests") 417 = 125 + 111 + 181 over its three lanes, **12.6%**. So with the three keys reading `matches`, about
-  87% of DO's mutant-phase requests may drop their echoes, and kept refusals keep them on the other 12.6%. That is a
-  partial run (stopped), echoes on; step 3's A/B re-reads the share on its own run.
-- **The question:** with the sidecar loaded, with stop groups, and with both, does every entry's selector read its own
-  resource? The hash proves al-runner RECEIVED the resources; only a fact proves the selector READ them.
+## What r4's smoke run and R1351 showed (the premise)
+- r4's "plain" kind (a binary copy with no sidecar flag and no `dotnet-sidecar/` beside it) answered the `es` .NET call:
+  al-runner built its embedded helper into the cache (`dotnet publish`) and ran it, even with `DOTNET_ROOT` unset and no
+  dotnet on PATH. A helper-free daemon cannot be had in this container, so the plain kind and its `REFUSED` check go.
+- The embedded helper's local build is not deterministic (three builds of one binary, three sha256s, one size), and a
+  cache may hold a helper built by an older binary under the same folder key (R1351, a lead for lethal-bugs). So the
+  embedded helper cannot be keyed by a sha recorded elsewhere. It stays a never-lifting state, like "no helper".
+- A passed sidecar is a fixed file with a stable sha256. It can be keyed.
 
-## Three keys, each a measured set (first review S2)
-A request is on a set of paths, a subset of {`sidecar`, `stop`}. It drops its echoes only when its EXACT set has its own
-key `matches`: `echo-drop:sidecar`, `echo-drop:stop`, `echo-drop:sidecar+stop`. The empty set is PR-679's
-(`echo-drop-leg`). A missing key keeps that set's echoes.
+## Scope (r5)
+- **Two keys:** `echo-drop:sidecar` and `echo-drop:sidecar+stop`. A request drops its echoes only when its EXACT set has
+  its key `matches`. The sets `{}` and `{stop}` never lift (PR-688: the embedded helper); `echo-drop:stop` is gone.
+- **Kept refusals stay out of scope** (r3, second review B1): a daemon holding one keeps its next request's echoes,
+  PR-679's `kept` fallback unchanged. On do1 that is 12.6% of DO's mutant-phase requests (417 of 3,306; PR-658's do1
+  run, `/coord/handoff/PR-658/do1/stderr.txt`); about 87% may drop with both keys `matches`.
+- **Only the first requests of a daemon are covered, and the consumer enforces it** (r5 adversary S2; second pass S-a):
+  DO's daemons serve about 33 requests each ON AVERAGE (do1: 105 daemons, 139 warm-ups, 727 prefetch and 2,579 live
+  requests), but the mean hides many short-lived restarts: per request, its position on its own daemon
+  (`serve-request-sized.daemonRequest`, do1's events, 3,198 mutant-phase requests) has p50 171, p90 428, p95 472, p99
+  516, max 534, and 83.6% of requests come after position 40. do1 was a stopped, partial run, so a full run's
+  long-lived daemons may go deeper: the probe depth is 600 (orchestrator, 2026-12-05), and the consumer's cap keeps
+  anything past it safe. If the smoke run puts leg EM over about 20 minutes, the timing goes to the orchestrator before
+  any cheaper shape. Each probe daemon serves one warm-up and then `ECHO_MODE_REQUESTS` = 600 requests (the planned shapes
+  first, then the plan repeated with fresh resources to 600). The record holds that count (`echoDropRequests`), and the
+  consumer drops a request's echoes only while its daemon has served no more than that many requests (warm-up
+  excluded); a later request on the same daemon keeps its echoes, counted as `echoKeptDepth`. A carry that needs more
+  requests than the record's count therefore cannot reach a dropped request.
+- **The question:** on a daemon started with a passed sidecar and DO's assembly folders, with and without stop groups,
+  does every entry's selector read its own resource, request after request, also after an entry that called .NET? The hash proves al-runner RECEIVED the resources; only a fact proves
+  the selector READ them.
 
 ## The probe
-PR-442's layout in this PR's OWN copy (its own invented apps in a free id range the builder names; readers that always
-fail with every value; PR-442's shared AL, `entryRequestBody` and `ENTRY_EXPECTED_ROWS` are NOT edited, so leg C does
-not move): e1 whole codeunit with resource `MUT-A`, e2 cut through `A_Reader1` with `MUT-B`, in the three modes T-flag,
-T-plain, C-method. **One daemon per (kind, replay, mode, run)** (second review S3): `runEntryProbe` gains a hook that
-starts and closes daemons per run, not only a body hook.
-- **Daemon kinds:** `plain` (no sidecar) and `sidecar` (the gated build's own sidecar beside the binary, as leg SC runs).
-- **Runs**, each on its own fresh daemon, replay off and on, three modes:
-  - **N (no stop):** PR-442's request. On the `sidecar` kind it measures `echo-drop:sidecar`. On the `plain` kind it is
-    leg C's own path, run as the probe's control (it must match, or the probe is broken).
-  - **P (stop):** the same request with PR-256's flags (`stopAfterFirstFailure`, one `stopGroup` an entry). The `plain`
-    kind measures `echo-drop:stop`; the `sidecar` kind measures `echo-drop:sidecar+stop`.
-  - **Several requests a daemon** (third review S2: DO's daemons serve many requests in a row, and a fresh daemon per
-    run alone would no longer see a selector carried from one request to the next, which PR-442's shared daemon saw
-    without saying so): each run sends its request, then the same request again with FRESH resources never used before on
-    that daemon (code review S2: a swap gave request 2's first reader the value request 1's last reader had, which masks a
-    carry across the boundary). Request 1: `MUT-Z`/`MUT-A`/`MUT-B`; request 2: `MUT-Y`/`MUT-C`/`MUT-D`. Every request is
-    judged at full strength: the rows, the clean default on its first reader and the control (code review S3).
-  - **P daemons answer a third request WITHOUT the stop** (code review S4), N's body shape, fresh resources
-    (`MUT-X`/`MUT-E`/`MUT-F`), judged by N's table: a stop session also sends requests without the stop (the hold for a
-    baseline-red test, a NONE confirm or kill pair, a `noStop` re-run) on daemons that served stopped requests. **Then a
-    fourth request WITH the stop** (delta review), fresh resources (`MUT-W`/`MUT-G`/`MUT-H`), judged by P's table: in
-    production a stopped request also follows a no-stop one on the same daemon.
-- **The sidecar is live in the daemon, before, between and after the readers** (second review S1; third review B1;
-  orchestrator 2026-12-05). **The proof's wording, changed in r4:** the probe proves the sidecar is LIVE IN THAT DAEMON
-  at three points of each request; it does not claim the sidecar ran inside a reader's own codeunit run. That is the
-  property that matters: whether the selector reads its own resource on a sidecar daemon. An al-runner test row carries
-  no value on a pass (the `test` line has `message` only on a failure), and a value carried into the readers through a
-  process-wide .NET channel would share a medium with the carry under test, so the proof is its own entry:
-  - **The `es` entry:** its own codeunit (one test) in its own object range, with its own resource holding a FRESH NONCE
-    per `es` (never reused across entries, requests or daemons). Its test reads that resource with
-    `NavApp.GetResourceAsText`, makes one .NET call only the sidecar answers, and FAILS with
-    `MEASURED sidecar=<f(own resource)>`. It touches no selector, `GlobalInt` or SingleInstance state of the readers.
-  - **Where:** in every sidecar-kind request, two `es` entries: `s1` before the first reader entry and `s3` after the
-    last (C-method: `s1`, e0, e1, e2, `s3`). The readers stay ADJACENT (code review B1, orchestrator: an `es` between e1
-    and e2 is exactly the extra entry an echo is, so it hid the case under test). "Between" is proven across the request
-    boundary on the same daemon: request N's `s3`, then request N+1's `s1`. In P runs each `es` is its own `stopGroup`,
-    so its failure stops only itself.
-  - **The sidecar daemon is started as production starts it** (code review S1): `--dotnet-sidecar <the build's own
-    sidecar>`, and no `--dotnet-assembly-dir` (production with no `assemblyProbingPaths`; delta review m1), never
-    relying on al-runner finding the folder beside its binary. The plain kind runs a copy with no sidecar beside it.
-    The probe's binary keeps its own sidecar beside it, so the sidecar kind is the "passed AND beside" shape; a session
-    lifts its sidecar sets only when the passed file AND the file beside its binary both hash to the record's sha
-    (delta review m2).
-  - **Judged by its own row only:** each `es` row must be the one failed row of its entry, with exactly `f(its own
-    nonce)`; no other row is read for it. A stale value cannot pass by construction, because no other entry's nonce
-    equals its own.
-  - **The readers' codeunits are PR-442's, unchanged, in both kinds**; the expected rows are PR-442's per mode plus the
-    `es` rows (sidecar kind) and the stop shape (P runs).
-  - The **plain kind sends no `es` in its reader requests**: a refused row in the request would give the readers
-    ADR-083's ran-after shape and dirty the daemon (third review B1).
-  - **The two kinds differ, proven separately:** one plain-daemon request with one `es` alone, with replay off and
-    with replay on (each on its own daemon), must read `REFUSED`. If a plain daemon answers the call, the probe is
-    `unmeasurable`.
-- **Per-mode expected rows for the stop shape** (first review S4), fixed in this PR's contract code: in T-flag and
-  T-plain, `A_Reader1` fails (the stop), `B_Writer` and `C_Reader2` are
-  skipped with the stop text, then e2 runs; in C-method the stop fires in e0's first reader and e1 (`B_Writer` alone)
-  passes.
+PR-442's readers in this PR's own copy (ids 50810-50829, names `P680`, a mechanical rename pinned by a test; PR-442's
+shared AL, `entryRequestBody` and `ENTRY_EXPECTED_ROWS` are not edited, so leg C does not move): e1 whole codeunit with
+resource `MUT-A`, e2 cut through `A_Reader1` with `MUT-B`, in the three modes T-flag, T-plain, C-method.
+- **One added call in the readers** (r5 adversary S1): DO's mutant entries load the selector AND call .NET, then the next
+  entry reads the selector. In this PR's copy, `A_Reader1` does one `System.AppContext` SetData/GetData round trip AFTER
+  it reads the selector, and then one call into the gate config's probe type, a type that resolves from the configured
+  assembly folders (second pass S-b: DO's entries load types from that folder, so the probe must too). It reports both
+  in its message: `dn=<the round-tripped value>` (it must equal its own entry's resource, second pass minor 1) and
+  `asm=<the probe type's Assembly.Location>` (it must lie under one of the configured folders). It touches no selector
+  state. So e2's read follows an entry that called .NET and loaded from the folders, in all three modes, with and
+  without the stop. Pinned by its own test, beside the rename pin.
+- **One kind: `passed`, started as DO starts it** (r5 adversary B1): `--dotnet-sidecar <the gated build's own sidecar
+  dll>` and one `--dotnet-assembly-dir <dir>` per entry of the gate config's echo-mode assembly folders (a new gate
+  config entry; on this machine it names DO's folder, `/coord/cache/bc28-service-windows`; the repo names no path). The
+  same entry names the PROBE TYPE (assembly name and type name) that `A_Reader1` loads from those folders; the probe
+  compiles with the folders as its assembly probing paths. A missing probe type is the same as a missing entry. The
+  binary is the gated build itself (its own `dotnet-sidecar/` stays beside it, so this is the "passed AND beside"
+  shape; see the consumer). **If the entry is missing or empty, the probe does not run and both keys read
+  `unmeasurable`; it never falls back to zero folders.**
+- **The folders' fingerprint:** the exact list of folder paths IN THE GATE CONFIG'S ORDER (each after `realpath`; code
+  review m2: a type present in two folders loads from the first, and production passes them in config order), plus a
+  listing hash: the
+  sha256 of the sorted lines `<folder path>\t<relative path>\t<size>\t<mtime in ms>` of every file under each folder,
+  recursive. It sees a file added, removed, resized or rewritten (mtime); a same-size replacement that keeps its mtime
+  is not seen (second pass minor 2; stating it, as it is the hash's limit). The shared .NET framework under the dotnet
+  root is not keyed. The output records the path list, the hash and the file count.
+- **Daemons:** one fresh daemon per (replay off/on, mode, run N/P): 2 x 3 x 2 = **12 daemons**, plus the warm
+  step's one daemon (below): 13 in all.
+- **Each daemon first answers the backend's real warm-up request** (r5 adversary S2), built by the same code the
+  backend uses, judged only for an answer (it carries its own echoes as in production).
+- **Runs**, each on its own daemon, with FRESH resources per request, never used before on that daemon:
+  - **N (no stop):** three requests: `MUT-Z`/`MUT-A`/`MUT-B` without echoes; then the same layout WITH its group echo
+    entries, as the backend encodes them (`MUT-V`/`MUT-I`/`MUT-J`), judged by its own expected rows; then
+    `MUT-Y`/`MUT-C`/`MUT-D` without echoes. Measures `echo-drop:sidecar`.
+  - **P (stop):** PR-256's flags (`stopAfterFirstFailure`, one `stopGroup` an entry). Five requests: stop; stop WITH its
+    group echoes (`MUT-U`/`MUT-K`/`MUT-L`); stop; one WITHOUT the stop in N's shape (`MUT-X`/`MUT-E`/`MUT-F`, code
+    review S4); one WITH the stop (`MUT-W`/`MUT-G`/`MUT-H`, delta review). Measures `echo-drop:sidecar+stop`; the
+    no-stop request is judged by N's table and is part of what the stop-session rule below needs.
+  - The echoed request's expected rows (its echo entries' rows included) are written in this PR's contract code before
+    the smoke run; the smoke run may only confirm their shape.
+  - **The warm-up and the echoed request are built by the backend's own encoder** (second pass minor 4): `encodeGroups`
+    in `al-runner-v3-entries.ts` (the `<key>|echo` entry before each group, calling the probe's selector codeunit as the
+    backend's echo calls the session's), pinned by a test that compares the probe's body with the backend's encoding of
+    the same groups.
+  - Every request is judged at full strength: the rows, the selector on every reader that ran (the stopping one
+    included), the 13 channels, the clean default on its first reader, the control, the hashes (code review S3).
+- **The sidecar is live in the daemon at both ends of every request.** Two `es` entries per request: `s1` before the
+  first reader entry and `s3` after the last (C-method: `s1`, e0, e1, e2, `s3`); the readers stay adjacent (code review
+  B1). "Between" requests is request N's `s3` then request N+1's `s1` on the same daemon. Each `es` has its own codeunit
+  (id 50829, the proof in 50818), its own resource holding a FRESH NONCE (never reused across entries, requests or
+  daemons), reads it with `NavApp.GetResourceAsText`, round-trips it through `System.AppContext` SetData/GetData, reads
+  `System.AppContext.BaseDirectory` (the helper process's own folder), and FAILS with
+  `MEASURED sidecar=SC:<its own nonce> base=<BaseDirectory>`. It is judged by its own row only. In P runs each `es` is
+  its own `stopGroup`. (No `cwd`: al-runner's .NET policy refuses every AL route to the working folder or the
+  environment: `System.Environment` and `System.IO.Directory` were refused by the smoke runs of 2026-12-05, and
+  `Path.GetFullPath`, `System.AppDomain` and `Diagnostics.Process` are denied in its `policy.txt` too. The per-daemon
+  cache below replaces it.)
+- **Precondition: the PASSED sidecar answered, positively** (r5 adversary B2; orchestrator 2026-12-05: if the embedded
+  helper answers, no key may read `matches`):
+  - every `es` row's `base` must equal the passed sidecar's folder (both sides after `realpath`, trailing separator
+    ignored; second pass minor 3). The embedded helper runs from its build under `<cache>/dotnet-sidecar/<key>/`, so it
+    cannot pass this;
+  - **a cache per daemon, proved positively** (second pass S-c; orchestrator ruling 2026-12-05, after the smoke showed
+    no AL can read the cwd): the warm step runs on `<root>/warm/`, and each of the 12 daemons on its OWN
+    `<root>/d<k>/`. After each daemon closes, its own folder must hold a compile cache, `dotnet-sidecar/run/` (the helper's
+    run folder) and the copied embedded build (below, same sha256); a daemon whose folder lacks any of them reads its key
+    `unmeasurable`, with that folder's listing as evidence. A daemon that ignored `ALRUNNER_CACHE` leaves its folder empty.
+    **Named limit:** production shares ONE cache across a session's daemons; the probe gives each daemon its own. The echo
+    question is about state inside one daemon across its requests, so the answer is judged unaffected (ruling 2026-12-05),
+    but a leak between daemons through a shared cache is not measured;
+  - **a warm cache:** the probe creates fresh cache directories of its own (`ALRUNNER_CACHE`). Before the 12 daemons, one
+    daemon of the same binary, started WITHOUT `--dotnet-sidecar` from a COPY of the binary in a folder of its own
+    (`<root>/warm-bin/`, the copy's sha256 equal to the binary's, nothing beside it; else both keys read
+    `unmeasurable`), answers one request with one `es` entry, so al-runner builds its embedded helper INTO
+    `<root>/warm/`. (The smoke of 2026-12-05 showed why the copy: the real binary, started with no flag, loads the
+    `dotnet-sidecar/` beside it (PR-685), so nothing is built; R1351's diagnostics used the same copy shape. Ruling
+    2026-12-05: the 12 measured daemons keep production's shape, the real binary with its beside folder and
+    `--dotnet-sidecar`.)
+  - **A pool of 4** (`ECHO_MODE_POOL`, ruling 2026-12-05): the 12 measured daemons run at most 4 at a time, after the
+    warm step. In sequence they took about 49 min (3:39-5:22 per daemon of 600 requests on `current`); each has its own
+    cache, so parallel daemons share nothing a verdict depends on. The pool size is recorded (`pool` in the output,
+    `echoDropPool` in `.gated` and the ledger row) as provenance; the consumer does not read it.
+  - **Time** (measured 2026-12-05 on `current`, edge-2dc353892): about 31 min (warm step 12 s, three pool rounds of
+    9-11 min). `ECHO_MODE_TIMEOUT_S` = 5700 s, 3x, a safety bound (ruling 2026-12-05: the pool stays 4, heat is the
+    binding limit).
+  - **The echo codeunit lives in the probe's TARGET app**, next to its selector, as production's `emitSelectorEcho` is
+    written into the instrumented target (ruling 2026-12-06: the 31-min smoke of 2026-12-05 found that a tests-app copy
+    cannot read `active-mutant.txt`, so every echoed request's echo row failed).
+  - **Fail fast** (ruling 2026-12-05, after a 24-min run whose every request held the same refused reader; widened
+    2026-12-06): the first measured request to complete (or the first daemon's warm-up), and the first ECHOED request
+    to complete, are judged at once; a refused or misshapen reader row, or an echo row that is not `MEASURED echo=`,
+    stops the whole run, closes every live daemon and reads both keys `unmeasurable` ("dead probe (fail fast)"), with
+    that request's raw rows as evidence. Before each of the 12 daemons starts, that build
+    (`dotnet-sidecar/<key>/`) is copied into the daemon's own folder at the same path, and the copied dll's sha256 must
+    equal the warm build's, else both keys read `unmeasurable` (B2, orchestrator 2026-12-05: every passed daemon starts on
+    a cache that already holds a built embedded helper). The warm step counts only when its `es` reads
+    `SC:<its own nonce>` with a `base` that is NOT the passed sidecar's folder, and an `AlDotNetSidecar.dll` exists under
+    `<cache>/dotnet-sidecar/` afterwards; else both keys read `unmeasurable` (the warm step did not happen, or the two
+    helpers cannot be told apart by `base`). Where exactly the embedded helper's `base` points is recorded, not
+    predicted. The 12 daemons then run on a cache that holds an embedded build, the shape a DO cache can have;
+  - the listings are recorded in the output's evidence when a check fails.
+  - **A helper switch inside a request is not seen** (second pass minor 5): `base` is read at both ends of
+    every request and `A_Reader1`'s `dn` in the middle, so a switch between requests, or before the middle, reads
+    `unmeasurable`; a switch after `A_Reader1` and back before `s3` would not. Stated as a limit.
+  Any `es` failing these reads `unmeasurable` for BOTH keys.
+- **Per-mode expected rows for the stop shape** (first review S4), in this PR's contract code: in T-flag and T-plain,
+  `A_Reader1` fails (the stop), `B_Writer` and `C_Reader2` are skipped with the stop text, then e2 runs; in C-method
+  the stop fires in e0's first reader and e1 (`B_Writer` alone) passes. Plus the `es` rows.
 
 ## The judge, per key
-`matches` only when, in every run the key covers (both replay settings, all three modes):
+`matches` only when the precondition holds, and in every run the key covers (both replay settings, all three modes,
+every request of each daemon, in the planned order: index and stop):
 - the rows are exactly the expected ones (count, `entry`, names, order, the stop text on skipped rows);
-- every reader that ran, the stopping one included (it is the kill in production), reads `selector = fresh =` its own
-  entry's resource;
-- every entry has a `resourcesHash` equal to LethAL's digest of what was sent;
-- in a sidecar run, each of the request's two `es` rows read exactly `f(its own nonce)`, judged by that row only; both
-  plain `es`-alone requests read `REFUSED`;
-- every request of the run holds all of the above, and the requests are exactly the planned ones, in order (index,
-  stop or not); anything else is `unmeasurable`;
-- the plain N run matches (the control).
-`diverged` prints `al-runner-v3-echo-mode-carry: <key>`; `unmeasurable` on no answer, wrong rows, a sidecar that did
-not run, or a failed control.
+- every reader that ran, the stopping one included, reads `selector = fresh =` its own entry's resource;
+- every entry's `resourcesHash` equals LethAL's digest of what was sent;
+- both `es` rows read exactly `SC:<their own nonce>` and `base=<the passed sidecar's folder>`, each judged by its own
+  row only;
+- the warm-up of each daemon answered; the echoed request's rows (echo entries included) are exactly its expected rows;
+- the clean default on each request's first reader, and PR-442's positive control.
+`diverged` prints `al-runner-v3-echo-mode-carry: <key>`; `unmeasurable` on no answer, wrong rows, an `es` row missing
+or wrong, the precondition failing, a request out of plan, or a failed control. The output must hold exactly the two
+facts, once each, each with `measured: true` only after its last check.
+- There is no sidecar-free control run any more (none can exist here, R1351). The control is PR-442's in-entry positive
+  control in every request, plus the clean default.
 
 ## Where it runs: leg EM in the update gate (decided, orchestrator 2026-12-05)
-Like leg SC: the sidecar kind needs the gated build's own sidecar, and the gate's legs stay sidecar-free (R1017). Only
-on a pass, after leg SC; never on a refresh or a private gate; it never changes the outcome.
-- `timeout <T> bun <gate worktree>/scripts/al-runner-v3-echo-mode-facts.ts --bin <binary> --out <file>`. Daemon starts:
-  2 kinds x 2 replay x 3 modes x 2 runs = 24, plus two `es`-alone plain daemons (replay off, on): 26 daemons; N daemons
-  answer 2 requests and P daemons 3. The output must hold exactly the three facts, once each. `<T>` is
-  set from the smoke runs' measured time, at least 3x it.
-- The update script deletes `<file>` before the run. The output names the binary's sha256 and the sidecar's sha256 it
-  measured; the script refuses an output whose binary sha is not the build's, and **refuses by name** (a log line, no
-  keys written) when the measured sidecar sha is not the sidecar the pass records (second review, minor).
-- **The record (decided):** each key is written into `echoDropFacts` (`.gated` and the ledger row) ONLY when its output
-  entry has `measured: true` (set after that key's last check) and `matches`; the sidecar sha as `echoDropSidecarSha`.
-  A failed leg EM writes nothing. Never inherited: a refresh strips both; a re-gate replaces them.
-  `receiptEchoDropFacts` merges ED's key and leg EM's keys explicitly.
+Only on a pass, after leg SC; never on a refresh or a private gate; it never changes the outcome.
+- `timeout <T> bun <gate worktree>/scripts/al-runner-v3-echo-mode-facts.ts --bin <binary> --out <file>
+  --assembly-dir <dir> ...` (one per gate config entry): the warm step, then 12 daemons, each a warm-up and then
+  `ECHO_MODE_REQUESTS` (600) requests. `<T>` (`ECHO_MODE_TIMEOUT_S`) is set from the smoke run's measured time, at least 3x it. With no
+  `--assembly-dir` the script writes both keys `unmeasurable` ("no assembly folders configured") and starts no daemon.
+- The update script deletes `<file>` before the run. The output names the binary's sha256, the passed sidecar's
+  sha256, the assembly folders' ordered path list, listing hash and file count, and the cache listing; the script
+  refuses an output whose binary sha is not the build's, and refuses by name (a log line, no keys written) when the
+  sidecar sha is not the sidecar the pass records, or when the folders' path list is not the gate config's.
+- **The record:** each key is written into `echoDropFacts` (`.gated` and the ledger row) only when its output entry has
+  `measured: true` and `matches`; with them `echoDropSidecarSha`, `echoDropAssemblyDirs` (the ordered realpath list),
+  `echoDropAssemblyHash`, `echoDropAssemblyFiles` (the file count) and `echoDropRequests` (the requests per daemon
+  measured, the consumer's cap). A failed leg EM writes nothing. Never inherited:
+  a refresh strips them all; a re-gate replaces them. `receiptEchoDropFacts` merges ED's key and leg EM's keys.
 - Leg C, the itest legs and their frozen figures do not move; `v3ReadingsDigest` unchanged.
 
 ## The consumer (the backend)
-In `sendInFlight`, after PR-679's condition 1 (four fields) holds:
-- **The request's set is computed from the request as sent** (second review, minor): `stop` only when THIS request
-  carries `stopAfterFirstFailure`, `sidecar` only when the session runs a sidecar whose sha256 equals
-  `echoDropSidecarSha` (first review S5). Today `sendInFlight` fixes `echo` before `encode`, and the baseline-red hold
-  and `selectedOnly` are read from `sent` after it, so the order is circular (third review S3). The build: encode WITH
-  echoes and decide the stop exactly as today; read the set from that body's `stopAfterFirstFailure`; when the set's key
-  allows, re-encode the same groups WITHOUT echoes, never re-deciding the stop; throw if the final body's stop flag
-  differs from the set it was keyed on. Red test: a stop session's request held for a baseline-red test sends no stop
-  and is keyed on its real set.
-- A daemon holding a kept refusal keeps the echoes (unchanged, `echoKeptKeptRefusal`).
-- The request drops its echoes only when `echoDropFacts["echo-drop:<set>"] === "matches"` (the empty set: PR-679's
-  rule). **In a session with stop groups, a request sent WITHOUT the stop** also needs the key of its set plus `stop`
-  (`{}` needs PR-679's rule AND `echo-drop:stop`; `{sidecar}` needs `echo-drop:sidecar` AND `echo-drop:sidecar+stop`),
-  because it runs on a daemon that served stopped requests, the history P's third request measures (code review S4).
-  Condition 2 and PR-679's three fallbacks (cut, batch, kept) hold on every path.
-- **A sidecar session** is one whose daemons load a sidecar: `dotnetSidecar` set, OR a `dotnet-sidecar/` beside the
-  binary (PR-685, R1349). Only a sidecar PASSED with `--dotnet-sidecar` (production's argv, the shape leg EM measured)
-  is hashed; a session that only auto-loads the folder beside its binary has no sha, so its sidecar sets never lift and
-  it keeps its echoes. A sidecar session whose sha is not the record's keeps its echoes, counted under the sidecar
-  reason (code review M3).
-- The `echoKept*` counters keep counting what still keeps its echoes; the summary line names the set of each drop.
+In `sendInFlight`, after PR-679's condition 1 (the record) holds:
+- **The request's set is read from the body as sent** (third review S3): encode WITH echoes and decide the stop exactly
+  as today; read `stop` from that body's `stopAfterFirstFailure`; when the set's key allows, re-encode the same groups
+  WITHOUT echoes, never re-deciding the stop; throw `AlRunnerV3EchoDropError` if the final body's stop differs.
+- **`sidecar` is in the set only for a session that PASSES a sidecar** (`dotnetSidecar` set) whose sha256 equals
+  `echoDropSidecarSha`, AND, when a `dotnet-sidecar/` is beside the binary, whose beside file (the one `.gated` names)
+  hashes to it too (delta review m2). Any other session (no sidecar passed: the embedded helper; or another sha) has no
+  liftable set and keeps its echoes, under PR-688's reason or the sidecar reason, counted in `echoKeptSidecar`.
+- **The assembly folders must be the measured ones** (r5 adversary B1): the session's `dotnetAssemblyDirs()`, each after `realpath`, in its own order,
+  must equal `echoDropAssemblyDirs` exactly, and their listing hash, computed by the same function once at session
+  start, must equal `echoDropAssemblyHash`. Any difference (another folder, none, a changed file) means no lift, counted
+  under the sidecar reason, and the status line names which of the two differed.
+- **The passed sidecar is re-hashed at each daemon start** (r5 adversary, minor), not once per session; a daemon whose
+  sidecar no longer hashes to the record keeps its echoes.
+- The request drops its echoes only when `echoDropFacts["echo-drop:<set>"] === "matches"`. **In a stop session, a
+  request sent WITHOUT the stop** needs `echo-drop:sidecar` AND `echo-drop:sidecar+stop` (it runs on a daemon that served
+  stopped requests: P's third request), code review S4.
+- A daemon holding a kept refusal keeps the echoes (`echoKeptKeptRefusal`). Condition 2 and PR-679's three fallbacks
+  (cut, batch, kept) hold on every path.
+- PR-688's embedded-helper reason stays for every session that passes no sidecar; `seams.noEmbeddedHelper` stays
+  test- and leg-ED-only.
 
 ## Pre-commitment
-- **On `current` after this lands:** the three keys `matches` (on `current` every session is a sidecar session,
-  because its binary has `dotnet-sidecar/` beside it: only `echo-drop:sidecar` and `echo-drop:sidecar+stop` can lift
-  there, and only for a session that passes the build's own sidecar; delta review m3); the gate's outcome, legs, frozen figures, warning sets
-  and receipt fields unchanged. Before this is final, the probe is smoke-run once by hand on `current` (in a slot from
-  the orchestrator) and each key's reading, every `es` value and the run time are recorded here. A reading other
-  than `matches` stops at the orchestrator; nothing is re-run until it matches. **What the smoke run may set**
-  (orchestrator, 2026-12-05): the timeout, and the row SHAPE only (names, counts, which rows exist). It never sets what
-  counts as `matches`: the carry and clean judgement is this design's, written before the run. Rows that disagree with
-  the design's expectation are a finding for the orchestrator, never a table to update.
+- **On `current` after this lands:** both keys `matches`; the gate's outcome, legs, frozen figures, warning sets and
+  receipt fields unchanged. Before this is final, the probe is smoke-run once by hand on `current` (in a slot from the
+  orchestrator): each key's reading, every `es` value, the cache listing and the run time are recorded here. A reading
+  other than `matches` stops at the orchestrator. **What the smoke run may set** (orchestrator, 2026-12-05): the
+  timeout and the row SHAPE only (names, counts, which rows exist); never what counts as `matches`. Rows that disagree
+  with this design are a finding for the orchestrator, never a table to update.
+- **The smoke reading** (2026-12-06, `current` = edge-2dc353892, PR-680 at b426d06e7, pool 4;
+  `/coord/handoff/PR-680/smoke-r5b9/`): `echo-drop:sidecar` **matches** and `echo-drop:sidecar+stop` **matches**,
+  3600 requests judged each. Every `es` read its own nonce with `base` = the passed `<bin>/dotnet-sidecar/`; the warm
+  step's embedded `base` was its own cache folder (`warm/dotnet-sidecar/a8916e04c73e268a/`); `A_Reader1` read its own
+  mutant (`dn`) and loaded the probe type from the configured folder; every daemon's cache passed its after-check.
+  29:09 wall, no fail fast, peak 0.95 GiB, acpitz >= 100 C in 15% of readings (max 101). The run before it (r5b8, 31:02)
+  read both keys `unmeasurable` from the echo-codeunit placement above.
 - **`itest:alrunner-v3`:** no figure moves.
-- **Red checks, each direction:** a carry (the probe's selector made to cache across entries) reads `diverged` per key; a
-  sidecar that did not run (no sidecar file, an `es` row missing, or an `es` value that is another `es`'s nonce) reads
-  `unmeasurable`; a plain daemon answering the `es` call reads `unmeasurable`; a broken control reads `unmeasurable`; a carry from the first request to
-  the second (swapped resources) reads `diverged`; the consumer drops only on the exact set's key (a subset or superset key does not lift); a stop
-  session's request sent without the stop uses its real set; a kept-refusal daemon keeps its echoes; another sidecar sha
-  keeps its echoes; a stale output file, another binary's output, or another sidecar's output is refused.
+- **Red checks, each direction:** an echo codeunit outside the target app, and a broken echo row in the first echoed
+  request that does not stop the run, each go red; a carry (the probe's selector made to cache across entries) reads `diverged` per key;
+  a carry only in a P daemon's last request reads `diverged` for `sidecar+stop` only; a carry only across the reader
+  that called .NET (e2 after `A_Reader1`'s round trip) reads `diverged`; a carry only after the echoed request reads
+  `diverged`; an `es` row missing, an `es` value that is another `es`'s nonce, or an `es` whose `base` is not the passed
+  sidecar's folder reads `unmeasurable` for BOTH keys; a warm step that built nothing, or whose `base` equals the passed
+  folder, reads `unmeasurable`; a cache listing without the compile cache or `dotnet-sidecar/run/` reads
+  `unmeasurable`; no assembly folder configured reads `unmeasurable` and starts no daemon; a broken control, a missing
+  warm-up answer or a request out of plan reads `unmeasurable`; the consumer drops only on the exact set's key; a session
+  with no passed sidecar never lifts; other assembly folders, none, or a changed file in them keep the echoes; a daemon
+  whose passed sidecar no longer hashes to the record keeps its echoes; a stop session's request sent without the stop
+  uses its real set and needs both keys; another sidecar sha (passed or beside) keeps its echoes; a kept-refusal daemon
+  keeps its echoes; a stale output file, another binary's output, another sidecar's output or another folder list's
+  output is refused.
 
-## Answers to the reviews
-- Code review (Opus, at ae62b3630; hard brief: break each r4 answer): A1, A2, A4 held. **B1**, the middle `es` was an
-  echo's own shape between the readers: removed (orchestrator), readers adjacent, "between" across requests. **S1**,
-  the probe's sidecar was found, not passed, and production keyed a found sidecar as none: production argv in the probe;
-  the found sidecar is PR-685 (R1349, merged first). **S2**, the swap masked a carry across requests: fresh resources.
-  **S3**, request 2 was judged for carry only: full strength. **S4**, a stop session's no-stop requests: P's third
-  request and the consumer rule. Minors: plan order (M1), exactly three facts (M2), the kept reason (M3), REFUSED on
-  both replays.
-- Third pass (r3 -> r4): **B1**, a refused .NET row in the plain kind changed the stop and control shape: the plain
-  kind runs PR-442's apps unchanged, and a separate plain request proves `A0_Sidecar` is refused there. **S1**, C-method
-  entries cannot run the sidecar test: a per-mode table of which entries carry the value, in this PR's own contract
-  code; `A0_Sidecar` touches no selector state. **S2**, fresh daemons lost the cross-request carry: two requests a daemon,
-  resources swapped, both judged. **S3**, the echo is decided before the stop: encode with echoes, read the set from the
-  body, re-encode without, throw on a mismatch. Minor: a sort-first name (later moot). **After the build started**
-  (orchestrator): the in-codeunit `A0_Sidecar` (whose value reached the readers through AppContext, a channel the probe
-  tests) became three `es` entries per sidecar request, each with its own nonce and judged by its own row only; the
-  proof now reads "the sidecar is live in that daemon before, between and after the readers".
-- Second pass: **B1**, the `kept-http` sets were credited to a path no run measured: dropped (scope above). **S1**, the
-  sidecar never ran in T-mode stop runs: `Z_Sidecar` runs first and its value is required in every sidecar run. **S2**,
-  the kept-fallback lift: gone with B1. **S3**, daemon life: one daemon per (kind, replay, mode, run), a start/close
-  hook. Minors: the set comes from the request as sent; a sidecar sha mismatch is refused by name; the budget is set
-  from the smoke runs (24 daemon starts).
-- First pass: S1 (kept class) and S3 (entries after a kept refusal in one request) are now PR-679's `kept` fallback and
-  out of scope; S2 path sets: kept; S4 stop judge: kept, per-mode table; S5 sidecar sha: kept; M1 sidecar before e2:
-  replaced by `Z_Sidecar` first; M2 plumbing: kept; M3: one daemon per run; M4: the hash rule states the real stop shape.
+## Answers to the reviews (r1 to r5, kept short)
+- r5 spec-adversary (2026-12-05; orchestrator rulings): **B1**, DO passes `--dotnet-assembly-dir
+  /coord/cache/bc28-service-windows` (do1's stderr) and the probe passed none: a gate config entry names the folders,
+  the record keys their ordered realpaths (code review m2, orchestrator: order decides which assembly loads) and a listing hash (and file count), the consumer matches both, no entry means
+  `unmeasurable`. **B2**, "nothing built" proved an absence in a cold cache: each `es` reports the helper's
+  `BaseDirectory`, which must be the passed sidecar's folder; a warm step builds the embedded helper into the probe's
+  cache first; the cache is judged positively. **S1**, no reader called .NET: `A_Reader1` round-trips AppContext after
+  its read, pinned by its own test. **S2**, daemons serve about 33 requests in DO: a real warm-up first, one echoed
+  request in each run, and the coverage limit stated in the scope. Minors: `--no-download` was already passed; the
+  passed sidecar is re-hashed at each daemon start.
+- r5b second pass (2026-12-05), no blocker: **S-a**, the consumer dropped echoes past the measured depth: 600 requests
+  per daemon (first 40, raised after do1's depth figures), recorded, and a consumer cap (`echoKeptDepth`). **S-b**, the folders were keyed but never loaded from:
+  `A_Reader1` loads the gate config's probe type from them and reports its `Assembly.Location`. **S-c**, the cache
+  listing passed on the warm step alone: each daemon runs on its own cache folder, which must hold its compile cache,
+  `dotnet-sidecar/run/` and the copied warm build after it closes (the AL `cwd` read of r5b was refused by al-runner's
+  policy; ruling 2026-12-05). Minors:
+  `A_Reader1` reports `dn`; the listing hash adds mtime and states its limit; `realpath` on both sides of `base`; the
+  warm-up and echoed bodies come from `encodeGroups`, pinned; a helper switch inside a request is a stated limit.
+- r4 smoke run (2026-12-05): all three keys `unmeasurable`, because the plain daemon answered the `es` call. The
+  diagnostic found R1351. r5 drops the plain kind, the `es`-alone `REFUSED` check and `echo-drop:stop`.
+- Delta review (r4 build): a fourth stopped P request; zero assembly dirs; a beside sidecar must also match; the
+  beside-only status reason; the auto-load-only session never lifts (red check 5b). All carried into r5.
+- Code review (r4 build): B1 the middle `es` hid the echo shape (removed, readers adjacent); S1 production argv; S2
+  fresh resources; S3 full strength per request; S4 P's no-stop request and the stop-session rule; minors: plan order,
+  exact fact count, kept reason.
+- Earlier passes (r1 to r3): kept refusals out of scope (B1); one daemon per run (S3); several requests a daemon (S2);
+  the echo decided from the body as sent (S3); the stop judge's per-mode table (S4); the sidecar sha (S5).

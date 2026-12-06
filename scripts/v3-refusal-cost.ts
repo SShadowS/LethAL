@@ -116,10 +116,19 @@ export const FAMILIES: readonly Family[] = [
     pattern: /changed (number sequence|IsolatedStorage key)/,
   },
   {
+    // PR-691: #8592 is closed; DO's three Base Application fields (source tables keyed off the probes' keys) are #10396
     id: "relationfieldno",
-    issue: "#8592",
+    issue: "#10396",
     label: "Field.RelationFieldNo of a TableRelation without a field, unmeasured shape",
     pattern: /RelationFieldNo/,
+  },
+  {
+    // PR-691 (U1): a plain owner's store shared through a by-value Interface parameter and never called, as System
+    // Application's Rest Client Impl. Initialize() does; the open item of #9657 (BC 28.4 reading posted there)
+    id: "clearall-shared-store",
+    issue: "#9657",
+    label: "ClearAll of a global codeunit store another variable shares, unmeasured shape",
+    pattern: /ClearAll of a global codeunit variable whose instance another variable shares/,
   },
   {
     // PR-683: #9266 (closed) fixed chains; DO's report, a tree that branches below the top, is #10378 (PR-682, BC-measured)
@@ -600,6 +609,8 @@ export interface FamilyCost {
   testsRefused: number;
   errorMutants: number;
   cascadeErrors: number;
+  /** of cascadeErrors, those whose note names another family too: fixing this family alone does not free them */
+  cascadeShared: number;
   killsLost: number;
   reachedOnlyByRefused: number;
 }
@@ -607,11 +618,29 @@ const ZERO: FamilyCost = {
   testsRefused: 0,
   errorMutants: 0,
   cascadeErrors: 0,
+  cascadeShared: 0,
   killsLost: 0,
   reachedOnlyByRefused: 0,
 };
 /** LethAL's cascade note: an earlier test of the codeunit, named by method, was refused while it ran. */
 const CASCADE = /an earlier test of this codeunit was refused while it ran \(([^:()]+): /;
+/** al-runner's cascade note names EACH earlier refused test: `ran after refused test A (<reason>), refused test B (<reason>); ...` */
+const AL_CASCADE = /ran after refused test /;
+/** The note's earlier tests as `{ method, reason }`; the reason is the text after `<method> (`, cut at the next test or the note's tail. */
+export function alCascadeTests(note: string): { method: string; reason: string }[] {
+  const at = note.search(AL_CASCADE);
+  if (at < 0) return [];
+  const list = note.slice(at).split("; the missing state may cause this")[0] ?? "";
+  return list
+    .split(/(?:^ran after|,) refused test /)
+    .slice(1)
+    .map((seg) => {
+      const open = seg.indexOf(" (");
+      return open < 0
+        ? { method: seg.trim(), reason: "" }
+        : { method: seg.slice(0, open), reason: seg.slice(open + 2) };
+    });
+}
 export interface RunCost {
   readonly name: string;
   readonly v3Mutants: number;
@@ -674,6 +703,20 @@ export function costOf(
     v3Verdict.set(siteKey(m), scoredVerdict(m.verdict));
     if (m.verdict !== "error") continue;
     const note = m.failureNote ?? "";
+    const earlier = alCascadeTests(note);
+    if (earlier.length > 0) {
+      // credit every earlier test's family; a reason that maps to no family stays an unmapped text, listed
+      const fams = new Set<string>();
+      for (const e of earlier) {
+        const f = cascadeFamily(e.method) ?? familyOf(`NotRun: ${e.reason}`);
+        if (f !== null) fams.add(f);
+      }
+      for (const f of fams) {
+        of(f).cascadeErrors++;
+        if (fams.size > 1) of(f).cascadeShared++;
+      }
+      continue;
+    }
     const cascade = CASCADE.exec(note);
     if (cascade?.[1] !== undefined) {
       // credit the earlier test's own refusal; fall back to the note's quote only when that test is not resolvable
@@ -724,6 +767,7 @@ export function render(runs: readonly RunCost[]): string {
           testsRefused: t.testsRefused + c.testsRefused,
           errorMutants: t.errorMutants + c.errorMutants,
           cascadeErrors: t.cascadeErrors + (c.cascadeErrors ?? 0),
+          cascadeShared: t.cascadeShared + (c.cascadeShared ?? 0),
           killsLost: t.killsLost + c.killsLost,
           reachedOnlyByRefused: t.reachedOnlyByRefused + c.reachedOnlyByRefused,
         };
@@ -762,7 +806,8 @@ export function render(runs: readonly RunCost[]): string {
     "- **tests**: tests refused at v3's baseline;",
     "- **errors**: mutants v3 ends as `error` because of this family's refusal of the mutant itself;",
     "- **cascade**: mutants v3 ends as `error` because an earlier test of the codeunit was refused while it ran,",
-    "  credited to that earlier test's own family;",
+    "  credited to that earlier test's own family; when al-runner's note names several earlier tests, every family",
+    "  they name is credited, and `(n shared)` counts those a fix of this family alone does not free;",
     "- **kills lost**: BC kills whose killing test v3 refused while v3 did not kill the mutant (joined runs only);",
     "- **only-refused**: mutants BC reaches only through tests v3 refused (joined runs only; a mutant reached by",
     "  two families' tests counts in both).",
@@ -783,7 +828,8 @@ export function render(runs: readonly RunCost[]): string {
         const c = r.families[id];
         if (c === undefined) return "";
         const bc = r.joined > 0 ? ` / ${c.killsLost} / ${c.reachedOnlyByRefused}` : " / - / -";
-        return `${c.testsRefused} / ${c.errorMutants} / ${c.cascadeErrors ?? 0}${bc}`;
+        const shared = (c.cascadeShared ?? 0) > 0 ? ` (${c.cascadeShared} shared)` : "";
+        return `${c.testsRefused} / ${c.errorMutants} / ${c.cascadeErrors ?? 0}${shared}${bc}`;
       });
       return `| ${i + 1} | ${l.issue} | ${l.label} | ${cells.join(" | ")} |`;
     }),
