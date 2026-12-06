@@ -3101,7 +3101,15 @@ linuxOnly("R814: the two tracks", () => {
         on(out),
       );
       await legEchoMode(
-        deps(() => writeOut(out, { facts: [entry("echo-drop:sidecar", "diverged", true)] })),
+        // both facts (the parser refuses a missing one), neither measured as matching
+        deps(() =>
+          writeOut(out, {
+            facts: [
+              entry("echo-drop:sidecar", "diverged", true),
+              entry("echo-drop:sidecar+stop", "matches", false),
+            ],
+          }),
+        ),
         "d",
         on(out),
       );
