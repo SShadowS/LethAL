@@ -7395,9 +7395,15 @@ async function dispatchUnmutated(
       scope.emit,
     ),
   );
+  // R955/R1367: a stop signal reaches the whole process group, so a call it arrived in may be a killed
+  // al-runner, not a test result, and the baseline callers drop it on this same flag. Its row is not
+  // written either, so the store matches the batch's verdicts. On a call that returns normally, no
+  // await lies between this read and the caller's, so a signal handled after it finds the call kept
+  // in both. Only the row is skipped: the lease and strand checks below still run (a cut call can be a
+  // strand). `runNamedMutants` has no time budget, so its reruns never skip.
   // Baseline test results are not tied to any mutant: mutant_row_id stays NULL. R206: the
   // session id rides along as data (the store's liveness check counts baseline rows too).
-  if (record)
+  if (record && scope.timeBudget?.signalled !== true)
     store.recordTestResult(
       runId,
       null,
@@ -7601,7 +7607,8 @@ async function chooseIsolationAuto(
     }
     const { verdict, stop } = await dispatchUnmutated(scope, b.ref);
     // R955: a call a stop signal ended may be a killed al-runner, not a result: dropped, so it never
-    // feeds the choice.
+    // feeds the choice. R1367: `dispatchUnmutated` read the same flag before the row, with no await
+    // between its read and this one on a kept call, so the store holds no row for a dropped call.
     if (scope.timeBudget?.signalled === true) {
       scope.timeBudget.reach(mutantCount, batchIdx + 1, {
         testsRun: baseline.length,
@@ -7944,6 +7951,8 @@ async function scoreBatch(scope: BatchScope, input: ScoreBatchInput): Promise<Sc
       const { verdict: v, stop } = await dispatchUnmutated(scope, ref);
       // R955: a stop signal reaches the whole process group, so a call that ended while it arrived
       // may be a killed al-runner, not a test result: its row is dropped, never kept as a red test.
+      // R1367: `dispatchUnmutated` read the same flag before the store row, with no await between
+      // that read and this one on a kept call, so the store holds no row for a dropped call.
       if (scope.timeBudget?.signalled === true) {
         scope.timeBudget.reach(input.mutantCount ?? 0, batchIdx + 1, {
           testsRun: baseline.length,
