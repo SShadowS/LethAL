@@ -122,14 +122,24 @@ const OTHER_AL = `codeunit 79001 "Sandbox Other"
     end;
 }
 `;
+/** R1289 item 3 gap (a): a third target file, run between the two (file order: Logic, Middle, Other). */
+const MIDDLE_AL = `codeunit 79002 "Sandbox Middle"
+{
+    procedure IsEqualBudget(Amount: Decimal; Budget: Decimal): Boolean
+    begin
+        exit(Amount = Budget);
+    end;
+}
+`;
 
-async function makeProject(testsAl = FIVE_TESTS_AL, other = false) {
+async function makeProject(testsAl = FIVE_TESTS_AL, other = false, middle = false) {
   const root = scratch("lethal-acting-walk-");
   const projectDir = join(root, "app");
   const testDir = join(root, "tests");
   const instrumentedDir = join(root, "instr");
   await Bun.write(join(projectDir, "SandboxLogic.Codeunit.al"), TARGET_AL);
   if (other) await Bun.write(join(projectDir, "SandboxOther.Codeunit.al"), OTHER_AL);
+  if (middle) await Bun.write(join(projectDir, "SandboxMiddle.Codeunit.al"), MIDDLE_AL);
   await Bun.write(join(projectDir, "app.json"), APP_JSON);
   await Bun.write(join(testDir, "SandboxTests.Codeunit.al"), testsAl);
   await Bun.write(join(testDir, "app.json"), testAppJson());
@@ -162,9 +172,11 @@ class Stub implements ExecutionBackend {
   /** The Nth covering call under M0001 answers with R198's abortSession (an identity disagreement). */
   abortOnM1Call?: number;
   /** A method that fails in an unmutated replay when it is not first in its call (PR-646: it joins the batch's `od`). */
-  failsGroupedInReplay?: string;
+  failsGroupedInReplay?: string | ReadonlySet<string>;
   /** The tests whose baseline covers the second target (79001); absent: every test does. */
   otherCoveredBy?: ReadonlySet<string>;
+  /** The tests whose baseline covers the third target (79002); absent: every test does. */
+  middleCoveredBy?: ReadonlySet<string>;
   private m1Calls = 0;
   private failed = false;
   private capped = false;
@@ -240,6 +252,9 @@ class Stub implements ExecutionBackend {
                 ...(this.otherCoveredBy === undefined || this.otherCoveredBy.has(ref.method)
                   ? [{ objectType: "Codeunit", objectId: 79001, procedure: "IsUnderBudget" }]
                   : []),
+                ...(this.middleCoveredBy === undefined || this.middleCoveredBy.has(ref.method)
+                  ? [{ objectType: "Codeunit", objectId: 79002, procedure: "IsEqualBudget" }]
+                  : []),
               ],
             },
           }
@@ -282,7 +297,9 @@ class Stub implements ExecutionBackend {
       };
     const stopAt = (() => {
       if (replay) {
-        const grouped = opts.methods.findIndex((m) => m.ref.method === this.failsGroupedInReplay);
+        const k = this.failsGroupedInReplay;
+        const fails = typeof k === "string" ? new Set([k]) : (k ?? new Set<string>());
+        const grouped = opts.methods.findIndex((m, i) => i > 0 && fails.has(m.ref.method));
         if (grouped > 0) return grouped;
       }
       const flaky = opts.methods.findIndex((m) => m.ref.method === this.flaky);
@@ -333,6 +350,7 @@ class Stub implements ExecutionBackend {
             lineEvidence: out.map((v) => ({
               "codeunit:79000": this.reached.has(v.ref.method) ? [...LINES] : [],
               "codeunit:79001": this.reached.has(v.ref.method) ? [...LINES] : [],
+              "codeunit:79002": this.reached.has(v.ref.method) ? [...LINES] : [],
             })),
           }
         : {}),
@@ -386,6 +404,7 @@ async function go(o: {
   readonly storeSetup?: (s: ResultsStore) => void;
   readonly testsAl?: string;
   readonly other?: true;
+  readonly middle?: true;
 }) {
   const backend = new Stub();
   o.setup?.(backend);
@@ -397,7 +416,7 @@ async function go(o: {
   const cfg: SessionConfig = {
     backend,
     store,
-    ...(await makeProject(o.testsAl, o.other === true)),
+    ...(await makeProject(o.testsAl, o.other === true, o.middle === true)),
     selectorIds,
     groupRuns: { requestCeilingMs: 420_000 },
     resourceServer: "http://bc6",
@@ -453,6 +472,21 @@ const underM1 = (b: Stub) =>
         `${c.opts.confirmation === true ? "confirm " : ""}${c.opts.methods.map((m) => m.ref.method).join(",")}`,
     );
 const replayCount = (b: Stub) => b.manyCalls.filter((c) => c.opts.replayCoverage === true).length;
+
+/** R1289 item 3: each mutant of one file, in run order, as its walk's calls (replays and confirms left out). */
+const fileWalks = (x: { report: SessionReport; backend: Stub }, file: string) =>
+  x.report.mutants
+    .filter((m) => m.file === file)
+    .map((m) =>
+      x.backend.manyCalls
+        .filter(
+          (c) =>
+            c.active === m.mutantCode &&
+            c.opts.replayCoverage !== true &&
+            c.opts.confirmation !== true,
+        )
+        .map((c) => c.opts.methods.map((t) => t.ref.method).join(",")),
+    );
 
 /** A path whose store holds a qualification for the fixture file, from a seeding shadow run. */
 async function seeded(): Promise<string> {
@@ -868,6 +902,129 @@ describe("PR-671 step 3a: the acting walk", () => {
     };
     expect(q.qualification.act).toBe(true);
     expect(q.replay.reuse?.lendingRun).toBe(1); // lent from the seed run (set only on a lend)
+    r.store.close();
+    p.store.close();
+  });
+
+  /**
+   * R1289 item 3, gaps (a) and (b): seed a three- or two-file store, edit it, then run `on` and a real `plan` run on a
+   * copy of the same store, with the same backend setup. Each target file's coverage picks its own reuse key.
+   */
+  async function onAndPlan(o: {
+    readonly middle: boolean;
+    readonly seed: (b: Stub) => void;
+    readonly edit: (db: Database) => void;
+    readonly run: (b: Stub) => void;
+  }) {
+    const path = evidencePath();
+    const cover = (b: Stub) => {
+      b.otherCoveredBy = new Set(["T1", "T2", "T3", "T4"]);
+      if (o.middle) b.middleCoveredBy = new Set(["T1", "T2", "T4"]);
+    };
+    const extra = { other: true as const, ...(o.middle ? { middle: true as const } : {}) };
+    const seed = await go({
+      prune: shadowSeed(path),
+      ...extra,
+      setup: (b) => {
+        cover(b);
+        o.seed(b);
+      },
+    });
+    seed.store.close();
+    const db = new Database(path);
+    o.edit(db);
+    db.close();
+    const planPath = `${path}.plan`;
+    copyFileSync(path, planPath);
+    const setup = (b: Stub) => {
+      cover(b);
+      b.reachUnderMutant = new Set(["T1"]);
+      o.run(b);
+    };
+    const on1 = await go({ prune: on(path), ...extra, setup });
+    const plan = await go({
+      prune: { mode: "plan", doubleReplay: false, reuse: { storePath: planPath } },
+      ...extra,
+      setup,
+    });
+    return { on: on1, plan };
+  }
+  const payloadOf = (x: Awaited<ReturnType<typeof go>>, id: string) =>
+    x.store.listPruneShadow(1).find((r) => r.mutantId === id)?.payload as {
+      od: string[];
+      qualification: { act: boolean };
+      replay?: { reuse?: { lendingRun?: number }; odAdded?: string[] };
+    };
+  /** Sets the stored od of the matching entries, and lays out their n tests one per call (fits; isolates every test). */
+  const storeOd = (db: Database, where: string, od: readonly string[], n: number) => {
+    const calls = JSON.stringify(Array.from({ length: n }, (_, i) => [i]));
+    const changed = db
+      .query(
+        `UPDATE bc_replay_evidence SET payload = json_set(payload, '$.od', json(?), '$.calls', json(?)) WHERE ${where}`,
+      )
+      .run(JSON.stringify(od), calls).changes;
+    expect(changed).toBe(1);
+  };
+  const codesOf = (x: Awaited<ReturnType<typeof go>>, file: string) =>
+    x.report.mutants.filter((m) => m.file === file).map((m) => m.mutantCode);
+
+  test("R1289 item 3 gap (a): a test an acting replay added BEFORE a lend carried it is in the plan-run od", async () => {
+    // A (Logic, T1-T5) acts and misses, so it replays live and adds T2. C (Middle, T1,T2,T4) then lends an entry that
+    // carries T2 too. B (Other, T1-T4) does not act and misses: a plan run isolates T2 for it (from C's lend alone).
+    const { on: r, plan: p } = await onAndPlan({
+      middle: true,
+      seed: () => {},
+      edit: (db) => {
+        db.query("DELETE FROM bc_replay_evidence WHERE tests LIKE '%T5%'").run(); // A misses
+        db.query("DELETE FROM bc_replay_evidence WHERE tests LIKE '%T3%'").run(); // B misses
+        storeOd(db, "tests NOT LIKE '%T3%'", ["79100.T2"], 3); // C's entry
+        db.query("DELETE FROM bc_prune_qualification WHERE file LIKE '%SandboxOther%'").run();
+      },
+      // A's live layout here is [[T5,T3],[T1,T2],[T4]]: T2 fails second in its call.
+      run: (b) => {
+        b.failsGroupedInReplay = "T2";
+      },
+    });
+    const [a1] = codesOf(r, "SandboxLogic.Codeunit.al");
+    const [c1] = codesOf(r, "SandboxMiddle.Codeunit.al");
+    // The order the gap needs: A's live replay added T2 first, then C's lend carried it.
+    expect(payloadOf(r, a1 ?? "").qualification.act).toBe(true);
+    expect(payloadOf(r, a1 ?? "").replay?.odAdded).toEqual(["79100.T2"]);
+    expect(payloadOf(r, c1 ?? "").replay?.reuse?.lendingRun).toBe(1);
+    const b = fileWalks(r, "SandboxOther.Codeunit.al");
+    expect(b.length).toBeGreaterThan(0);
+    // B's order is T3,T1,T2,T4: T2 alone splits [T3,T1],[T2],[T4] (a lend-free od gives [T3,T1],[T2,T4]).
+    expect(b[0]).toEqual(["T3,T1", "T2", "T4"]);
+    expect(b).toEqual(fileWalks(p, "SandboxOther.Codeunit.al"));
+    r.store.close();
+    p.store.close();
+  });
+
+  test("R1289 item 3 gap (b): a lend a plan run takes is taken, though the acting replays grew od past its stored od", async () => {
+    // B's (Other, T1-T4) stored entry: od [T1], every test in its own call. In the run, A (T1-T5) misses and its live
+    // replay adds T3, which B's stored od lacks: judged against that od the lend is refused; a plan run (no replay,
+    // so no T3) takes it. A's live layout here is [[T5,T1],[T2,T3],[T4]]: T3 fails second in its call.
+    const { on: r, plan: p } = await onAndPlan({
+      middle: false,
+      seed: () => {},
+      edit: (db) => {
+        db.query("DELETE FROM bc_replay_evidence WHERE tests LIKE '%T5%'").run(); // A misses
+        storeOd(db, "tests NOT LIKE '%T5%'", ["79100.T1"], 4); // B's entry
+        db.query("DELETE FROM bc_prune_qualification WHERE file LIKE '%SandboxOther%'").run();
+      },
+      run: (b) => {
+        b.failsGroupedInReplay = "T3";
+      },
+    });
+    const [a1] = codesOf(r, "SandboxLogic.Codeunit.al");
+    const [b1] = codesOf(r, "SandboxOther.Codeunit.al");
+    expect(payloadOf(r, a1 ?? "").replay?.odAdded).toEqual(["79100.T3"]);
+    expect(payloadOf(r, b1 ?? "").qualification.act).toBe(false);
+    const b = fileWalks(r, "SandboxOther.Codeunit.al");
+    expect(b.length).toBeGreaterThan(0);
+    // Lent: the stored layout, one test per call (a refused lend would plan T1 alone and group the rest).
+    expect(b[0]?.map((c) => c.split(",").length)).toEqual([1, 1, 1, 1]);
+    expect(b).toEqual(fileWalks(p, "SandboxOther.Codeunit.al"));
     r.store.close();
     p.store.close();
   });

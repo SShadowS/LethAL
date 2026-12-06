@@ -797,23 +797,42 @@ export async function reuseBatchStart(a: {
 /**
  * Spec §2.2: the stored layout for this sequence, or why it is a miss. A usable hit merges the stored `od` into
  * `batchOd` (so later sequences plan those tests alone too) and counts one lending run for an unaudited entry.
+ * `judgeOd` (R1289 item 3): the set the hit is judged against, when not `batchOd`; a walk that plans as a `plan` run
+ * passes the `od` a `plan` run has, so it lends exactly when a `plan` run would.
  */
 export function reuseLend(
   b: ReuseBatch,
   key: string,
   methods: readonly PlannedMethod[],
   batchOd: Set<string>,
+  judgeOd: ReadonlySet<string> = batchOd,
 ): ReuseLend | undefined {
   if (!b.on) return undefined;
   const lend = b.lendable.get(key);
   if (lend === undefined) return undefined;
-  if (!hitUsable(lend.entry, methods, b.settings, batchOd).usable) return undefined;
+  if (!hitUsable(lend.entry, methods, b.settings, judgeOd).usable) return undefined;
   for (const t of lend.entry.payload.od) batchOd.add(t);
   if (lend.state === "hit" && !b.lent.has(key)) {
     b.lent.add(key);
     b.store.bumpLends(key);
   }
   return lend;
+}
+
+/**
+ * R1289 item 3: the entry a `plan` run would lend for this sequence, judged as `reuseLend` judges, against the `od` a
+ * `plan` run has. Reads only: no merge, no lend counted (the caller merges into its plan-run `od`).
+ */
+export function planRunLend(
+  b: ReuseBatch,
+  key: string,
+  methods: readonly PlannedMethod[],
+  planOd: ReadonlySet<string>,
+): ReuseLend | undefined {
+  if (!b.on) return undefined;
+  const lend = b.lendable.get(key);
+  if (lend === undefined) return undefined;
+  return hitUsable(lend.entry, methods, b.settings, planOd).usable ? lend : undefined;
 }
 
 /** What the row says for a sequence that was not lent. */

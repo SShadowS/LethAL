@@ -186,6 +186,7 @@ import {
   type ReuseBatch,
   type ReuseLend,
   type ReuseSequence,
+  planRunLend,
   reuseBatchParts,
   reuseBatchStart,
   reuseFlush,
@@ -4154,6 +4155,11 @@ interface PruneBatch {
    * is `replayIsolating`; no flag, config or file reaches it.
    */
   readonly od: Set<string>;
+  /**
+   * R1289 item 3: the `od` a `plan` run of this batch would have. No replay grows it; every mutant merges the entry a
+   * `plan` run would lend it (`planRunLend`). Under `on`, a file that does not act plans and lends with it.
+   */
+  readonly planOd: Set<string>;
   /** PR-646 (spec §5, review r2 finding 2): each test in `od` -> the mutant whose replay added it (a re-walk keeps it). */
   readonly odFoundBy: Map<string, string>;
   /** PR-653: with the reuse knob and every key part known: the store and the batch-level key parts. Absent: no reuse. */
@@ -4254,6 +4260,7 @@ async function pruneBatchOf(a: {
     first: new Map(),
     second: new Map(),
     od: new Set(),
+    planOd: new Set(),
     odFoundBy: new Map(),
     ...(a.reuseSetup !== undefined ? { reuseSetup: a.reuseSetup } : {}),
   };
@@ -17529,16 +17536,11 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
     if (args.prune !== undefined) {
       pruneMethods = pruneMethodsOf(ordered);
       pruneOd = new Set(args.prune.od);
-      // R1289 item 3: a file that does not act plans as a `plan` run would: with the `od` tests a reuse lend added
-      // (`odFoundBy` "reuse:..."), never those an acting file's replay added. In `plan` mode this keeps every test.
-      // shortcut: a test a replay added before a lend also carried it stays out, and a lend is still judged against
-      // the full `od`; both need a replay and a lend of one test in one batch. Upgrade if a gate shows one.
-      if (!decides && pruneQual?.act !== true) {
-        const foundBy = args.prune.odFoundBy;
-        pruneOd = new Set(
-          [...pruneOd].filter((t) => foundBy.get(t)?.startsWith("reuse:") === true),
-        );
-      }
+      // R1289 item 3: a file that does not act walks as a `plan` run would: planned with, and lent against, the `od`
+      // a `plan` run has (`planOd`), never one an acting file's replay grew. In `plan` mode the two sets are equal.
+      const asPlan = !decides && pruneQual?.act !== true;
+      if (asPlan) pruneOd = new Set(args.prune.planOd);
+      const judge = asPlan ? args.prune.planOd : undefined;
       const shadowM = shadowMutantOf(m, args.coverageAttribution.get(m.mutantId));
       const reuse = args.prune.reuse;
       const reuseKey =
@@ -17548,10 +17550,17 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
               pruneMethods.map((x) => x.key),
             )
           : undefined;
+      // Judged before either merge, as a `plan` run judges this mutant's lend.
+      const planLent =
+        reuse !== undefined && reuseKey !== undefined
+          ? planRunLend(reuse, reuseKey, pruneMethods, args.prune.planOd)
+          : undefined;
       const lent: ReuseLend | undefined =
         reuse !== undefined && reuseKey !== undefined
-          ? reuseLend(reuse, reuseKey, pruneMethods, args.prune.od)
+          ? reuseLend(reuse, reuseKey, pruneMethods, args.prune.od, judge)
           : undefined;
+      if (planLent !== undefined)
+        for (const t of planLent.entry.payload.od) args.prune.planOd.add(t);
       if (lent !== undefined && reuse !== undefined && reuseKey !== undefined) {
         lentCalls = lent.entry.payload.calls;
         pruneOd = new Set(lent.entry.payload.od);
