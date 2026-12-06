@@ -1,0 +1,28 @@
+{
+  "id": "5b91dcec-8406-4920-ab80-c4393f5c806e",
+  "name": "LethAL Sandbox Prune",
+  "publisher": "LethAL",
+  "version": "1.0.0.0",
+  "brief": "LethAL PR-671 fixture: the itest:bcdev-prune target (reach prune, acting).",
+  "description": "sandbox-reach's unreached (U), reached (R) and state-reached (S) shapes, plus SC, a session carry a non-reaching test reads in the same call. No test depends on another. Not for production use, see fixtures/README.md.",
+  "privacyStatement": "",
+  "EULA": "",
+  "help": "",
+  "url": "",
+  "logo": "",
+  "dependencies": [],
+  "screenshots": [],
+  "idRanges": [
+    {
+      "from": 75100,
+      "to": 75149
+    }
+  ],
+  "resourceExposurePolicy": {
+    "allowDebugging": true,
+    "allowDownloadingSource": true,
+    "includeSourceInSymbolFile": true
+  },
+  "runtime": "17.0",
+  "features": []
+}

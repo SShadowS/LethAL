@@ -374,6 +374,32 @@ describe("R670: symbolTarDrift", () => {
       "fixtures/t-tests: in no fixture-symbol tar; compile:fixtures would SKIP it (R1128)",
     ]);
   });
+  // R1364: the sandbox-prune pair is exempt by name until the next tar rebuild, and the exemption expires by name.
+  const prune: FixtureApp[] = [
+    ...apps,
+    {
+      dir: "fixtures/sandbox-prune",
+      name: "LethAL Sandbox Prune",
+      version: "1.0.0.0",
+      lethalDeps: [],
+    },
+    { dir: "fixtures/sandbox-prune-other", name: "P Other", version: "1.0.0.0", lethalDeps: [] },
+  ];
+  test("R1364: an exempt project with no folder is not drift; an unlisted one beside it still is", () => {
+    expect(symbolTarDrift(ms("LethAL_T_1.0.0.5.app"), prune)).toEqual([
+      "fixtures/sandbox-prune-other: in no fixture-symbol tar; compile:fixtures would SKIP it (R1128)",
+    ]);
+  });
+  test("R1364: an exempt project the tar has a folder for is drift, naming its exemption", () => {
+    const withPrune = [
+      ...ms("LethAL_T_1.0.0.5.app"),
+      "fixtures/sandbox-prune/.alpackages/System.app",
+    ];
+    expect(symbolTarDrift(withPrune, prune)).toEqual([
+      "fixtures/sandbox-prune: now in the tar; remove its exemption (R1364)",
+      "fixtures/sandbox-prune-other: in no fixture-symbol tar; compile:fixtures would SKIP it (R1128)",
+    ]);
+  });
   test("a project outside fixtures/ with no folder is not this guard's (examples are optional)", () => {
     const ex: FixtureApp[] = [
       ...apps,

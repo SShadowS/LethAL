@@ -1,0 +1,35 @@
+{
+  "id": "ccca9dff-198a-457f-8737-4e324d5ec57e",
+  "name": "LethAL Sandbox Prune Tests",
+  "publisher": "LethAL",
+  "version": "1.0.0.0",
+  "brief": "LethAL PR-671 fixture: tests for fixtures/sandbox-prune.",
+  "description": "One test codeunit. Every test passes alone and in any order (no order-dependent test). Asserts via Error(), no Library Assert. Not for production use, see fixtures/README.md.",
+  "privacyStatement": "",
+  "EULA": "",
+  "help": "",
+  "url": "",
+  "logo": "",
+  "dependencies": [
+    {
+      "id": "5b91dcec-8406-4920-ab80-c4393f5c806e",
+      "name": "LethAL Sandbox Prune",
+      "publisher": "LethAL",
+      "version": "1.0.0.0"
+    }
+  ],
+  "screenshots": [],
+  "idRanges": [
+    {
+      "from": 75150,
+      "to": 75199
+    }
+  ],
+  "resourceExposurePolicy": {
+    "allowDebugging": true,
+    "allowDownloadingSource": true,
+    "includeSourceInSymbolFile": true
+  },
+  "runtime": "17.0",
+  "features": []
+}

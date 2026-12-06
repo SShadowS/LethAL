@@ -79,6 +79,18 @@ export interface FixtureApp {
   readonly lethalDeps: readonly string[];
 }
 
+/**
+ * R1364: fixtures built by hand that no tar holds yet, exempt from R1128's "in no tar" drift until the next tar
+ * rebuild, and by name only. The risk R1128 guards (a fresh worktree skips the project, so a gate measures a stale
+ * build) is closed for these meanwhile: LethAL publishes the target itself on every run, and `itest:bcdev-prune`
+ * refuses a published tests app whose package identity is not its recorded hand build's. Once the tar has a folder
+ * for either, the exemption is drift itself, so it cannot outlive the rebuild.
+ */
+const NOT_YET_IN_TAR: ReadonlyMap<string, string> = new Map([
+  ["fixtures/sandbox-prune", "R1364"],
+  ["fixtures/sandbox-prune-tests", "R1364"],
+]);
+
 const LETHAL_COPY = /^LethAL_(.+)_(\d+\.\d+\.\d+\.\d+)\.app$/;
 const OTHER_SYMBOL = /^(Microsoft_[^/]+\.app|System\.app|lethal-control\.app)$/;
 
@@ -98,10 +110,13 @@ export function symbolTarDrift(members: readonly string[], apps: readonly Fixtur
   for (const app of apps) {
     const prefix = `${app.dir}/.alpackages/`;
     const files = members.filter((m) => m.startsWith(prefix)).map((m) => m.slice(prefix.length));
+    const pending = NOT_YET_IN_TAR.get(app.dir);
+    if (pending !== undefined && files.length > 0)
+      out.push(`${app.dir}: now in the tar; remove its exemption (${pending})`);
     if (files.length === 0) {
       // R1128 (PR-483): a fixtures/* project with no member is in no tar, so compile:fixtures would SKIP it on every
       // fresh worktree (R56's trap). It was skipped silently here before.
-      if (app.dir.startsWith("fixtures/"))
+      if (app.dir.startsWith("fixtures/") && pending === undefined)
         out.push(`${app.dir}: in no fixture-symbol tar; compile:fixtures would SKIP it (R1128)`);
       continue;
     }
