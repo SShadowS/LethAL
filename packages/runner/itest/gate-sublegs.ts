@@ -9,6 +9,9 @@ export const HARDEN_SUBLEGS: readonly string[] = ["base-suite", "answer-key"];
 
 export const CHUNKED_SUBLEGS: readonly string[] = ["unbounded", "chunked-2"];
 
+/** PR-671 step 5: `itest:bcdev-prune`'s five legs, in run order. */
+export const PRUNE_SUBLEGS: readonly string[] = ["ref", "seed", "on", "on-audit", "on-min"];
+
 export const HANG_SUBLEGS: readonly string[] = [
   "stop-hung-sessions-on",
   "stop-hung-sessions-single",

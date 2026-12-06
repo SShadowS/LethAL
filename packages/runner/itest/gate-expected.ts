@@ -284,6 +284,41 @@ export const LEND_MUTANTS = {
 export type LendCode = keyof typeof LEND_MUTANTS;
 
 /**
+ * PR-671 step 5 `itest:bcdev-prune`: the hand pre-commitment's figures
+ * (docs/superpowers/specs/2026-12-06-pr671-step5-bcdev-prune-precommit.md §3 and §6, committed before any run). The
+ * per-mutant table is `PRUNE_TABLE` (prune-fixture.ts); tests/pr671-prune-fixture.test.ts pins it to these counts.
+ */
+export const PRUNE_FIGURES = {
+  mutants: 115,
+  killed: 63,
+  survived: 52,
+  decisions: { e0: 27, suffixC: 8, ineligible: 2 },
+  /** Condition 1: the hand build of `sandbox-prune-tests` (alc 18.1.43.24897), `appContentIdentity`. */
+  testAppIdentity: "package:c2:23954e953b4f71276504fc29f09e3c7986be44ad4deea0424eaee3378a2a90cc",
+  /** SEED's qualification rows per file (amendment 1: Logic's two `case` blocks are ineligible). */
+  seed: {
+    "src/PruneCarry.al": { eligible: 4, e0: 0, suffixC: 0 },
+    "src/PruneLogic.al": { eligible: 87, e0: 25, suffixC: 0 },
+    "src/PruneStamp.al": { eligible: 17, e0: 2, suffixC: 8 },
+    "src/PruneState.al": { eligible: 5, e0: 0, suffixC: 0 },
+  },
+  acting: ["src/PruneLogic.al", "src/PruneStamp.al"],
+  neverActed: ["src/PruneCarry.al", "src/PruneState.al"],
+  /** Criterion 2: REF kills whose ON decision is SUFFIX-C with a dropped tail (SC's mutant). */
+  criterion2: ["M0099"],
+  legs: {
+    on: { auditN: 10, stopped: 31, walkAudits: ["M0020", "M0039", "M0056"], batchEnd: ["M0098"] },
+    onAudit: {
+      auditN: 5,
+      stopped: 29,
+      walkAudits: ["M0020", "M0039", "M0056", "M0104", "M0105"],
+      batchEnd: [] as string[],
+    },
+    onMin: { auditN: 100, stopped: 34, walkAudits: [] as string[], batchEnd: ["M0015", "M0098"] },
+  },
+} as const;
+
+/**
  * R618 `itest:lend`: the pre-committed figures of each leg (plan r2 §6). Per-mutant expectations
  * are `LEND_MUTANTS` plus the role sets below; these are the counts and call totals.
  */
@@ -396,6 +431,13 @@ export const GATE_WARNINGS: Readonly<Record<string, readonly string[]>> = {
   "chunked/chunked": withStopOff(["only-narrowed-run"]),
   "harden/a": withStopOff(HARDEN_DEPENDENTS),
   "harden/b": withStopOff(HARDEN_DEPENDENTS),
+  // PR-671 step 5 (pre-commitment §6 amendment 5): every leg builds its backend in the itest without the stop, and
+  // nothing else warns: no `bc-reach-prune-audit-minimum-not-met` (each acting file is audited), no mismatch.
+  "bcdev-prune/ref": withStopOff([]),
+  "bcdev-prune/seed": withStopOff([]),
+  "bcdev-prune/on": withStopOff([]),
+  "bcdev-prune/on-audit": withStopOff([]),
+  "bcdev-prune/on-min": withStopOff([]),
   "lend/L0": withStopOff([]),
   "lend/L1": withStopOff([]),
   "lend/N0": withStopOff([]),

@@ -364,6 +364,12 @@ export const GATE_BASELINES: Readonly<Record<string, string>> = {
     "bcdev.wrapped.baseline.json",
     "itest:bcdev-wrapped",
   ),
+  // PR-671 step 5: REF's rows, recorded once on bc1 after the hand pre-commitment (aa1bcd0a3 plus its §6).
+  "bcdev.prune.baseline.json": gateHow(
+    "LETHAL_ITEST_BCDEV_PRUNE=1",
+    "bcdev.prune.baseline.json",
+    "itest:bcdev-prune",
+  ),
   "envtool.baseline.json": gateHow(
     "LETHAL_ITEST_ENVTOOL=1",
     "envtool.baseline.json",
@@ -484,8 +490,11 @@ export const GATE_BASELINES: Readonly<Record<string, string>> = {
  * PR-537's `al-runner-v3.shaped.baseline.json` (leg SR) waited here and was recorded once on 2026-11-29 by the R849
  * route, equal per mutant to `expected/al-runner-v3.shaped.baseline.json` (4 killed, all by `B_ValueIsRight`, as its
  * pre-commitment's amendment 1 predicted); the list is empty again.
+ * PR-671 step 5's `bcdev.prune.baseline.json` (`itest:bcdev-prune`'s REF leg) waits here for its one-time record on
+ * bc1, after the hand pre-commitment (docs/superpowers/specs/2026-12-06-pr671-step5-bcdev-prune-precommit.md: 63
+ * killed, 52 survived) and its Opus review; it leaves the list in the commit that records it.
  */
-export const PENDING_FIRST_RECORD: readonly string[] = [];
+export const PENDING_FIRST_RECORD: readonly string[] = ["bcdev.prune.baseline.json"];
 
 /** R332: thrown after a gate record run wrote its baseline. The gate exits 3: never a pass. */
 export class BaselineRecordedError extends Error {
