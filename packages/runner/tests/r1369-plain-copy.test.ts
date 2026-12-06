@@ -1,6 +1,7 @@
 // R1369: the v3 gate makes R1360's plain copy itself for a gated build with a dotnet-sidecar/ beside it, and refuses
 // anything else with a sidecar beside it, printing the exact command. Temp folders stand in for the al-runner root.
 import { afterEach, describe, expect, test } from "bun:test";
+import { EventEmitter } from "node:events";
 import {
   existsSync,
   mkdirSync,
@@ -13,7 +14,63 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { makePlainCopy, planPlainCopy } from "../itest/v3-plain-copy";
+import {
+  type ExitSource,
+  makePlainCopy,
+  planPlainCopy,
+  removeOnExit,
+} from "../itest/v3-plain-copy";
+
+/** A fake process: real listeners on an EventEmitter; `kill` is recorded, never sent. */
+function fakeProcess(): ExitSource & { readonly bus: EventEmitter; readonly killed: string[] } {
+  const bus = new EventEmitter();
+  const killed: string[] = [];
+  return {
+    bus,
+    killed,
+    pid: 4242,
+    once: (e, l) => bus.once(e, l),
+    on: (e, l) => bus.on(e, l),
+    removeListener: (e, l) => bus.removeListener(e, l),
+    listenerCount: (e) => bus.listenerCount(e),
+    kill: (pid, sig) => killed.push(`${pid} ${sig}`),
+  };
+}
+
+describe("R1369: removeOnExit", () => {
+  // Red: register only "exit".
+  for (const sig of ["SIGINT", "SIGTERM"] as const)
+    test(`${sig} with no other listener: the copy is removed, the listeners are gone, and ${sig} is raised again`, () => {
+      const p = fakeProcess();
+      let removed = 0;
+      removeOnExit(() => removed++, p);
+      p.bus.emit(sig);
+      expect(removed).toBe(1);
+      expect(p.killed).toEqual([`4242 ${sig}`]);
+      expect([p.bus.listenerCount("SIGINT"), p.bus.listenerCount("SIGTERM")]).toEqual([0, 0]);
+    });
+
+  // Red: drop the `listenerCount(sig) > 1` check (it would delete the binary under a session still stopping).
+  test("a signal another listener handles (R955's graceful stop): nothing removed or raised; the exit removes it", () => {
+    const p = fakeProcess();
+    let removed = 0;
+    p.bus.on("SIGTERM", () => {});
+    removeOnExit(() => removed++, p);
+    p.bus.emit("SIGTERM");
+    expect([removed, p.killed.length]).toEqual([0, 0]);
+    p.bus.emit("exit");
+    expect(removed).toBe(1);
+  });
+
+  test("a normal exit removes the copy once", () => {
+    const p = fakeProcess();
+    let removed = 0;
+    removeOnExit(() => removed++, p);
+    p.bus.emit("exit");
+    p.bus.emit("exit");
+    expect(removed).toBe(1);
+  });
+});
 
 const made: string[] = [];
 afterEach(() => {

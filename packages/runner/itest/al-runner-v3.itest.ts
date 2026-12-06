@@ -258,7 +258,7 @@ import {
 import { writeReportThenCheck } from "./leg-report";
 import { compareMutants, keyOf, normalizeForComparison } from "./mutant-equality";
 import { assertSymbolBuild, printSymbolTable } from "./symbol-fixture";
-import { makePlainCopy, planPlainCopy } from "./v3-plain-copy";
+import { makePlainCopy, planPlainCopy, removeOnExit } from "./v3-plain-copy";
 import {
   ARMS_REFUSAL,
   WRAPPED_PROJECT_DIR,
@@ -3460,7 +3460,7 @@ async function main(): Promise<void> {
   if (plan.kind === "refuse") throw new Error(plan.message);
   if (plan.kind === "copy") {
     const copy = makePlainCopy(plan.source);
-    process.on("exit", copy.remove);
+    removeOnExit(copy.remove); // a normal exit, SIGINT or SIGTERM
     // Every session in this process reads both (R1360); set before any leg, and only in this process.
     process.env.LETHAL_ALRUNNER_V3_PATH = copy.bin;
     process.env[V3_GATED_FROM_ENV] = plan.gatedFrom;

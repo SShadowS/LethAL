@@ -72,3 +72,35 @@ export function makePlainCopy(
     throw e;
   }
 }
+
+/** The part of `process` `removeOnExit` uses (a test passes a fake). */
+export interface ExitSource {
+  readonly pid: number;
+  once(event: "exit", listener: () => void): unknown;
+  on(event: NodeJS.Signals, listener: () => void): unknown;
+  removeListener(event: "exit" | NodeJS.Signals, listener: () => void): unknown;
+  listenerCount(event: NodeJS.Signals): number;
+  kill(pid: number, signal: NodeJS.Signals): unknown;
+}
+
+/**
+ * Runs `remove` when the process ends: on a normal exit, and on SIGINT or SIGTERM. With no listener, those signals
+ * end the process without an `exit` event, so the copy would stay behind. A listener changes the default, though:
+ * while one is registered the signal no longer ends the process. So on a signal this listener acts only when it is
+ * the ONLY listener for it: it removes the copy, takes itself off and raises the signal again, so the process still
+ * ends as it would have. When another listener is there (R955's graceful stop of a running session), it does nothing,
+ * and that stop ends in a normal exit, which removes the copy; the binary is never deleted under a session still
+ * stopping.
+ */
+export function removeOnExit(remove: () => void, proc: ExitSource = process): void {
+  const signals: readonly NodeJS.Signals[] = ["SIGINT", "SIGTERM"];
+  const onSignal = (sig: NodeJS.Signals) => () => {
+    if (proc.listenerCount(sig) > 1) return;
+    remove();
+    for (const [s, l] of handlers) proc.removeListener(s, l);
+    proc.kill(proc.pid, sig);
+  };
+  const handlers = signals.map((s) => [s, onSignal(s)] as const);
+  proc.once("exit", remove);
+  for (const [s, l] of handlers) proc.on(s, l);
+}
