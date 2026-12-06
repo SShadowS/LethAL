@@ -77,12 +77,18 @@ export interface PruneAuditReport {
 
 /**
  * PR-671 §9: one mutant's prune in `on` mode, present when its file acted and its first walk had a decided drop.
- * A R1174 re-walk is an unpruned walk with no decision of its own: its mutant carries only the first walk's audit.
+ * An R1174 re-walk is an unpruned walk with no decision of its own: its mutant carries the first walk's decision,
+ * not-stopped check and audit, and the scored walk (the re-walk) never stopped.
  */
 export interface MutantPrune {
   readonly decision?: "E0" | "SUFFIX-C";
-  /** The walk stopped at c(r): `prunedTests` were not run, and `prunedMs` is their baseline time. */
+  /** The scored walk stopped at c(r): `prunedTests` were not run, and `prunedMs` is their baseline time. */
   readonly stopped: boolean;
+  /**
+   * R1362: the first walk stopped at c(r), and an R1174 re-walk then ran every covering test (the scored walk). The
+   * prune saved nothing for this mutant, and its first walk was an extra cost. Absent otherwise.
+   */
+  readonly rewalked?: true;
   readonly prunedTests?: readonly string[];
   readonly prunedMs?: number;
   /** The check that kept a decided stop from happening (`e0-unattested`, `held`, ...). */

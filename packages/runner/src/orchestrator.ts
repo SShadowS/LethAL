@@ -18916,6 +18916,7 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
             : {
                 ...(decision !== undefined ? { decision } : {}),
                 stopped: prunedStop !== undefined,
+                ...(rw.cur?.firstPruned === true ? { rewalked: true as const } : {}), // R1362
                 ...(prunedStop !== undefined
                   ? {
                       prunedTests: prunedStop.dropped,

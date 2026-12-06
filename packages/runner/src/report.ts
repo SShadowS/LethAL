@@ -1925,6 +1925,8 @@ export interface BcReachPruneSummary {
     readonly e0: number;
     readonly suffixC: number;
     readonly stopped: number;
+    /** R1362: walks that stopped, then were re-walked in full (R1174): the prune saved nothing for these. */
+    readonly rewalked: number;
     readonly notStoppedByCheck: Readonly<Record<string, number>>;
   };
   /** The baseline time of every test the stopped walks did not run (the skipped time). */
@@ -3812,6 +3814,7 @@ export function bcReachPruneSummaryOf(
       e0: pruned.filter((m) => m.prune?.decision === "E0").length,
       suffixC: pruned.filter((m) => m.prune?.decision === "SUFFIX-C").length,
       stopped: pruned.filter((m) => m.prune?.stopped === true).length,
+      rewalked: pruned.filter((m) => m.prune?.rewalked === true).length,
       notStoppedByCheck,
     },
     prunedMs,
@@ -4986,7 +4989,7 @@ export function renderConsole(r: SessionReport): string {
   if (p !== undefined) {
     const unattested = Object.values(p.e0UnattestedByBatch).reduce((s, n) => s + n, 0);
     lines.push(
-      `bc reach prune (on): ${p.counts.stopped} walk(s) stopped early (E0 ${p.counts.e0}, SUFFIX-C ${p.counts.suffixC} decided), ${(p.prunedMs / 1000).toFixed(1)} s of baseline test time not run; audits ${p.audits.match} match, ${p.audits.mismatch} mismatch (${p.audits.unconfirmedMismatch} unconfirmed), ${p.audits.inconclusive} inconclusive${unattested > 0 ? `; ${unattested} E0 walk(s) ran unpruned for lack of attestation` : ""}${p.pruneUncheckedByFile !== undefined ? `; prune-unchecked rows in ${Object.keys(p.pruneUncheckedByFile).length} file(s): re-run them` : ""} (bcReachPrune; validity.caveats "bc-reach-prune-sampled")`,
+      `bc reach prune (on): ${p.counts.stopped} walk(s) stopped early (E0 ${p.counts.e0}, SUFFIX-C ${p.counts.suffixC} decided)${p.counts.rewalked > 0 ? `, ${p.counts.rewalked} more stopped but were re-walked in full (R1174)` : ""}, ${(p.prunedMs / 1000).toFixed(1)} s of baseline test time not run; audits ${p.audits.match} match, ${p.audits.mismatch} mismatch (${p.audits.unconfirmedMismatch} unconfirmed), ${p.audits.inconclusive} inconclusive${unattested > 0 ? `; ${unattested} E0 walk(s) ran unpruned for lack of attestation` : ""}${p.pruneUncheckedByFile !== undefined ? `; prune-unchecked rows in ${Object.keys(p.pruneUncheckedByFile).length} file(s): re-run them` : ""} (bcReachPrune; validity.caveats "bc-reach-prune-sampled")`,
     );
   }
   // R5: the score above is computed ONLY over instrumented sites — say so explicitly, right next

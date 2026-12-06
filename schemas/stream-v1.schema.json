@@ -2275,6 +2275,9 @@
             "stopped": {
               "type": "boolean"
             },
+            "rewalked": {
+              "const": true
+            },
             "prunedTests": {
               "type": "array",
               "items": {

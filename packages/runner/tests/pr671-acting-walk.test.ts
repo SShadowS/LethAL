@@ -1352,7 +1352,7 @@ describe("PR-671 step 4 (§9): the report's prune fields", () => {
     });
     expect(r.report.bcReachPrune).toEqual({
       qualification: QUAL,
-      counts: { e0: 0, suffixC: 3, stopped: 3, notStoppedByCheck: {} },
+      counts: { e0: 0, suffixC: 3, stopped: 3, rewalked: 0, notStoppedByCheck: {} },
       prunedMs: 9 * BASELINE_MS,
       e0UnattestedByBatch: {},
       audits: audits({ batchEnd: 1, match: 1 }),
@@ -1416,6 +1416,7 @@ describe("PR-671 step 4 (§9): the report's prune fields", () => {
       e0: 0,
       suffixC: 1,
       stopped: 0,
+      rewalked: 0,
       notStoppedByCheck: {},
     });
     // After the mismatch the later mutants' file no longer acts: no decision, no prune.
@@ -1461,6 +1462,7 @@ describe("PR-671 step 4 (§9): the report's prune fields", () => {
         e0: 3,
         suffixC: 0,
         stopped: 3 - unattested,
+        rewalked: 0,
         notStoppedByCheck: { "e0-unattested": unattested },
       });
       expect(r.report.quarantined !== undefined).toBe(noAttest);
@@ -1499,14 +1501,16 @@ describe("PR-671 step 4 (§9): the report's prune fields", () => {
           .slice(-3)
           .map((c) => c.opts.methods.map((x) => x.ref.method).join(",")),
       ).toEqual(["T4,T5", "T1,T2", "T3"]);
-      // Attested: the first walk stopped at E0 (no call), the re-walk ran all. Unattested: both ran all.
+      // Attested: the first walk stopped at E0 (no call), the re-walk ran all: `rewalked` (R1362). Unattested: the first
+      // walk never stopped (it ran all too), so no saving was lost and there is no flag.
       const later = noAttest
         ? { decision: "E0", stopped: false, notStopped: "e0-unattested" }
-        : { decision: "E0", stopped: false };
+        : { decision: "E0", stopped: false, rewalked: true };
       expect(r.report.mutants.slice(1).map((m): unknown => m.prune)).toEqual([later, later]);
       // Review M5: M0001 was killed by T1; as in its row's note, a kill carries no not-stopped check.
       expect(r.report.mutants[0]?.prune).toEqual({ decision: "E0", stopped: false });
       expect(r.report.bcReachPrune?.counts.e0).toBe(3);
+      expect(r.report.bcReachPrune?.counts.rewalked).toBe(noAttest ? 0 : 2);
       expect(r.report.bcReachPrune?.e0UnattestedByBatch).toEqual(noAttest ? { "0": 2 } : {});
       validates(r);
       r.store.close();

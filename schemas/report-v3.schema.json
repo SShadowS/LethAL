@@ -716,6 +716,9 @@
               "stopped": {
                 "type": "boolean"
               },
+              "rewalked": {
+                "const": true
+              },
               "prunedTests": {
                 "type": "array",
                 "items": {
@@ -1380,6 +1383,7 @@
             "e0",
             "suffixC",
             "stopped",
+            "rewalked",
             "notStoppedByCheck"
           ],
           "properties": {
@@ -1390,6 +1394,9 @@
               "type": "number"
             },
             "stopped": {
+              "type": "number"
+            },
+            "rewalked": {
               "type": "number"
             },
             "notStoppedByCheck": {
