@@ -947,6 +947,23 @@ export interface GatedBuildEntry {
   readonly sidecarPolicySha?: string;
   /** PR-679: leg ED's reading, only from a gate whose ED passed (`GatedBuild.echoDropFacts`). */
   readonly echoDropFacts?: Readonly<Record<string, string>>;
+  /** PR-680: the sidecar's sha256 the `echo-drop:*` keys were measured under (`GatedBuild.echoDropSidecarSha`). */
+  readonly echoDropSidecarSha?: string;
+  /**
+   * PR-680 (S1): sha256 of the ordered realpath list of the assembly folders leg EM measured under (one per line, joined
+   * with "\n"; `GatedBuild.echoDropAssemblyDirsSha`). The list itself is a machine path and lives in `.gated` only.
+   */
+  readonly echoDropAssemblyDirsSha?: string;
+  /** PR-680 (r5b): the folders' listing hash (`GatedBuild.echoDropAssemblyHash`). */
+  readonly echoDropAssemblyHash?: string;
+  /** PR-680 (r5b): the file count under them (`GatedBuild.echoDropAssemblyFiles`). */
+  readonly echoDropAssemblyFiles?: number;
+  /** PR-680 (r5b): the requests per daemon leg EM measured, the consumer's depth cap (`GatedBuild.echoDropRequests`). */
+  readonly echoDropRequests?: number;
+  /** PR-680: how many measured daemons ran at once (`GatedBuild.echoDropPool`), a positive integer. */
+  readonly echoDropPool?: number;
+  /** PR-680: its contents' sha256, or "missing" (`GatedBuild.echoDropConfigSha`). */
+  readonly echoDropConfigSha?: string;
   /**
    * R886: the sha256 of the .NET sidecar dll built from this build's commit, or why it was not
    * built. A record only: nothing here moves a verdict, and the path is local, so it is not kept
@@ -973,7 +990,17 @@ const GATED_BUILD_KEYS = new Set([
   "sidecarFacts",
   "sidecarPolicySha",
   "echoDropFacts",
+  "echoDropSidecarSha",
+  "echoDropAssemblyDirsSha",
+  "echoDropAssemblyHash",
+  "echoDropAssemblyFiles",
+  "echoDropRequests",
+  "echoDropPool",
+  "echoDropConfigSha",
 ]);
+
+/** PR-680 (S1): machine paths `.gated` keeps and the committed ledger must never carry. */
+const LEDGER_PATH_KEYS = ["echoDropAssemblyDirs", "echoDropConfigPath"] as const;
 
 /** A digest of what a pin judges and changes, so an edit of a root pin cannot pass unseen. */
 export function v3ReadingsDigest(pin: V3BuildPin): string {
@@ -986,6 +1013,9 @@ export function v3ReadingsDigest(pin: V3BuildPin): string {
 
 /** The fault in one raw entry, or undefined. */
 function gatedBuildFault(e: Record<string, unknown>): string | undefined {
+  for (const k of LEDGER_PATH_KEYS)
+    if (k in e)
+      return `"${k}" is a machine path: the committed ledger keeps its sha (echoDropAssemblyDirsSha, echoDropConfigSha), never the path`;
   for (const k of Object.keys(e)) if (!GATED_BUILD_KEYS.has(k)) return `unknown key "${k}"`;
   for (const k of ["id", "version", "readingsFrom", "gatedAt"])
     if (typeof e[k] !== "string" || e[k] === "") return `no ${k}`;
@@ -1022,6 +1052,38 @@ function gatedBuildFault(e: Record<string, unknown>): string | undefined {
     (typeof ef !== "object" || ef === null || Object.values(ef).some((v) => typeof v !== "string"))
   )
     return "echoDropFacts must map names to strings";
+  if (
+    e.echoDropSidecarSha !== undefined &&
+    (typeof e.echoDropSidecarSha !== "string" || !/^[0-9a-f]{64}$/.test(e.echoDropSidecarSha))
+  )
+    return "bad echoDropSidecarSha";
+  if (
+    e.echoDropAssemblyDirsSha !== undefined &&
+    (typeof e.echoDropAssemblyDirsSha !== "string" ||
+      !/^[0-9a-f]{64}$/.test(e.echoDropAssemblyDirsSha))
+  )
+    return "bad echoDropAssemblyDirsSha";
+  if (
+    e.echoDropAssemblyHash !== undefined &&
+    (typeof e.echoDropAssemblyHash !== "string" || !/^[0-9a-f]{64}$/.test(e.echoDropAssemblyHash))
+  )
+    return "bad echoDropAssemblyHash";
+  for (const k of ["echoDropAssemblyFiles", "echoDropRequests"] as const) {
+    const n = e[k];
+    if (n !== undefined && (typeof n !== "number" || !Number.isInteger(n) || n < 0))
+      return `bad ${k}`;
+  }
+  if (
+    e.echoDropPool !== undefined &&
+    (typeof e.echoDropPool !== "number" || !Number.isInteger(e.echoDropPool) || e.echoDropPool < 1)
+  )
+    return "bad echoDropPool";
+  if (
+    e.echoDropConfigSha !== undefined &&
+    (typeof e.echoDropConfigSha !== "string" ||
+      !/^(?:[0-9a-f]{64}|missing)$/.test(e.echoDropConfigSha))
+  )
+    return "bad echoDropConfigSha";
   if (
     e.sidecarPolicySha !== undefined &&
     (typeof e.sidecarPolicySha !== "string" || !/^[0-9a-f]{40}$/.test(e.sidecarPolicySha))
@@ -1242,6 +1304,25 @@ export function stopGroupsFor(gated: Pick<GatedBuild, "batchFacts"> | undefined)
 
 /** PR-679: the fact leg ED writes into a gate record whose ED passed. */
 export const ECHO_DROP_FACT = "echo-drop-leg";
+
+/**
+ * PR-680 (r5b): leg EM's two facts, one per set of paths a mutant request can be on with a PASSED sidecar: the sidecar
+ * (`echo-drop:sidecar`), the sidecar and stop groups (`echo-drop:sidecar+stop`). A request drops its echoes only when the
+ * key of its EXACT set reads `matches`. The sets `{}` and `{stop}` have no key: they never lift (the embedded helper,
+ * PR-688), except `{}` under PR-679's own rule in a leg-ED or test session that rules the helper out.
+ */
+export const ECHO_MODE_FACTS = ["echo-drop:sidecar", "echo-drop:sidecar+stop"] as const;
+export type EchoModeFact = (typeof ECHO_MODE_FACTS)[number];
+
+/** PR-680: the key of a request's set; `undefined` for a set that has none (`{}` and `{stop}`: never lifted by a key). */
+export function echoModeKeyFor(set: {
+  readonly sidecar: boolean;
+  readonly stop: boolean;
+}): EchoModeFact | undefined {
+  if (set.sidecar && set.stop) return "echo-drop:sidecar+stop";
+  if (set.sidecar) return "echo-drop:sidecar";
+  return undefined;
+}
 
 /**
  * PR-679 (R1327 step 2), condition 1: why this build's own record does NOT let a session drop the group echoes,
