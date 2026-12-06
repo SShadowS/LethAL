@@ -30,7 +30,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 Priority is deliberately not a column: the `order` field sets the ordering inside each section, and
 that ordering is the priority.
 
-**108 of 1322 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
+**109 of 1323 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
 
 ---
 
@@ -1367,6 +1367,7 @@ that ordering is the priority.
 - **R1356** · v3-refusal-cost.ts credits a cascade only through LethAL's one-test note; current's al-runner cascade note names every earlier refused test, and the script credits the first family in list order, so a site that waits on two issues is reported under one (on DO: #10396's 40 sites also wait on #9500) · [R1356.md](docs/roadmap/R1356.md) · done (dfd5efdf0)
 - **R1357** · al-runner starts a fresh .NET sidecar for every session that leaves it dirty, and runs `dotnet --list-runtimes` on every request: priced, both small · [R1357.md](docs/roadmap/R1357.md) · open — filed 2026-12-05 (PR-680's smoke); priced small, no upstream ask yet
 - **R1359** · On BC for Linux, a report SaveAs whose result is used answers false with no error and writes 0 bytes; R1121's linux-rdlc-stub screen keys only on the stub's error text, so a kill or a survival that goes through that silent false is not flagged as a platform artifact · [R1359.md](docs/roadmap/R1359.md) · open — found 2026-12-06 (PR-697)
+- **R1361** · orchestrator.ts is over biome's 1 MiB file limit on lethal/pr-671, so biome skips it: the format hook and a by-file check do nothing there, silently in the hook · [R1361.md](docs/roadmap/R1361.md) · open — filed 2026-12-06 (PR-671 step 4); measured on the branch
 
 ---
 
