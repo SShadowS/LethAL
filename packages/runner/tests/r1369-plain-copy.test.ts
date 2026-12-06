@@ -75,33 +75,38 @@ describe("R1369: removeOnExit", () => {
   // Review: the fake cannot show that Bun ends the process when the last listener re-raises the signal. A real
   // Bun child: it registers removeOnExit on a folder, sends itself SIGTERM, and would print ALIVE after 3 s if it
   // lived on. Red: take out the re-raise (the child then outlives the signal).
-  test("under Bun, a re-raised SIGTERM ends the process and the folder is gone", async () => {
-    const dir = realpathSync(mkdtempSync(join(tmpdir(), "lethal-r1369-probe-")));
-    const gone = join(dir, "copy");
-    mkdirSync(gone);
-    const script = join(dir, "probe.ts");
-    const helper = join(import.meta.dir, "../itest/v3-plain-copy.ts");
-    await Bun.write(
-      script,
-      `import { rmSync } from "node:fs";
+  // Not on Windows: it has no POSIX signals (CI's Windows runner ends the child with an exit code, signalCode null),
+  // and the v3 gate this serves refuses to run there.
+  test.skipIf(process.platform === "win32")(
+    "under Bun, a re-raised SIGTERM ends the process and the folder is gone",
+    async () => {
+      const dir = realpathSync(mkdtempSync(join(tmpdir(), "lethal-r1369-probe-")));
+      const gone = join(dir, "copy");
+      mkdirSync(gone);
+      const script = join(dir, "probe.ts");
+      const helper = join(import.meta.dir, "../itest/v3-plain-copy.ts");
+      await Bun.write(
+        script,
+        `import { rmSync } from "node:fs";
 import { removeOnExit } from ${JSON.stringify(helper)};
 removeOnExit(() => rmSync(${JSON.stringify(gone)}, { recursive: true, force: true }));
 setTimeout(() => { console.log("ALIVE"); process.exit(0); }, 3000);
 process.kill(process.pid, "SIGTERM");
 `,
-    );
-    try {
-      const child = Bun.spawn([process.execPath, script], { stdout: "pipe", stderr: "pipe" });
-      const code = await child.exited;
-      const out = await new Response(child.stdout).text();
-      expect(out).not.toContain("ALIVE");
-      expect(child.signalCode).toBe("SIGTERM");
-      expect(code).not.toBe(0);
-      expect(existsSync(gone)).toBe(false);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
+      );
+      try {
+        const child = Bun.spawn([process.execPath, script], { stdout: "pipe", stderr: "pipe" });
+        const code = await child.exited;
+        const out = await new Response(child.stdout).text();
+        expect(out).not.toContain("ALIVE");
+        expect(child.signalCode).toBe("SIGTERM");
+        expect(code).not.toBe(0);
+        expect(existsSync(gone)).toBe(false);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
 });
 
 const made: string[] = [];
