@@ -1,0 +1,74 @@
+/**
+ * R1369: the v3 gate's own plain copy of a gated build that has a `dotnet-sidecar/` beside it.
+ *
+ * al-runner loads a `dotnet-sidecar/` beside its binary whatever the config says (R1017), so the gate refuses such a
+ * binary (PR-685). `current` has one, so the bare `bun run itest:alrunner-v3` was refused, and the working route (a
+ * plain copy plus `LETHAL_ALRUNNER_V3_GATED_FROM`, R1360) was written only on the gate's page. With
+ * `LETHAL_ALRUNNER_V3_PATH` unset and the binary in a build folder directly under the al-runner root with a `.gated`,
+ * the itest now makes that copy itself. Every R1360 check still runs in each session's `checkGated` (folder under the
+ * root, equal sha256, a `.gated` naming the binary); this module only adds a byte compare of its own copy.
+ * Anything else with a sidecar beside it is refused, and the refusal prints the exact command to run.
+ */
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, dirname, join } from "node:path";
+
+export type PlainCopyPlan =
+  /** No sidecar beside the binary: run it as it is. */
+  | { readonly kind: "as-is"; readonly bin: string }
+  /** A gated build under the root with a sidecar beside it: copy `source`, then gate the copy via `gatedFrom`. */
+  | { readonly kind: "copy"; readonly source: string; readonly gatedFrom: string }
+  /** A sidecar beside a binary this module may not copy: the message names the command to run. */
+  | { readonly kind: "refuse"; readonly message: string };
+
+/**
+ * What the gate should run. `bin`: the binary, resolved (`resolveV3Binary`). `pathSet`: whether
+ * `LETHAL_ALRUNNER_V3_PATH` was set (a set path is the caller's choice, so it is never replaced by a copy).
+ * `sidecarBeside`: PR-685's check on it. `root`: the al-runner root (`AL_RUNNER_V3_ROOT`).
+ */
+export function planPlainCopy(o: {
+  readonly bin: string;
+  readonly pathSet: boolean;
+  readonly sidecarBeside: boolean;
+  readonly root: string;
+}): PlainCopyPlan {
+  if (!o.sidecarBeside) return { kind: "as-is", bin: o.bin };
+  const folder = dirname(o.bin);
+  const rootReal = existsSync(o.root) ? realpathSync(o.root) : o.root;
+  const gated = existsSync(join(folder, ".gated"));
+  if (!o.pathSet && dirname(folder) === rootReal && gated)
+    return { kind: "copy", source: o.bin, gatedFrom: folder };
+  const why = o.pathSet
+    ? "LETHAL_ALRUNNER_V3_PATH names it, so the itest does not replace it with a copy"
+    : dirname(folder) !== rootReal
+      ? `its folder ${folder} is not a build folder directly under ${rootReal}`
+      : `its folder ${folder} has no .gated`;
+  return {
+    kind: "refuse",
+    message: `al-runner-v3 itest: ${o.bin} has a dotnet-sidecar/ beside it, which al-runner loads whatever the config says (R1017), so the gate's sidecar-free legs and leg ED would run with a sidecar (PR-685). The itest makes a plain copy itself only with LETHAL_ALRUNNER_V3_PATH unset and a gated build folder directly under ${rootReal} (R1369); here ${why}. Gate a build through scripts/al-runner-v3-update.ts (it runs a plain copy), or run: d=$(mktemp -d) && cp ${o.bin} "$d/" && LETHAL_ALRUNNER_V3_PATH="$d/${basename(o.bin)}" LETHAL_ALRUNNER_V3_GATED_FROM=${folder} LETHAL_ITEST_ALRUNNER_V3=1 bun run itest:alrunner-v3; rm -rf "$d" (R1360: the folder's .gated is read in place, so the bytes must be identical and the folder must be a gated build directly under ${rootReal}).`,
+  };
+}
+
+/**
+ * Copies `source` into a fresh temp folder of its own (no `dotnet-sidecar/` in it) and checks the bytes are equal.
+ * Returns the copy and a `remove` that deletes the folder; the folder is removed here when the check fails.
+ */
+export function makePlainCopy(
+  source: string,
+  tmp: string = tmpdir(),
+): { readonly bin: string; readonly dir: string; readonly remove: () => void } {
+  const dir = mkdtempSync(join(tmp, "lethal-v3-plain-copy-"));
+  const remove = () => rmSync(dir, { recursive: true, force: true });
+  try {
+    const bin = join(dir, basename(source));
+    copyFileSync(source, bin);
+    if (!readFileSync(bin).equals(readFileSync(source)))
+      throw new Error(
+        `al-runner-v3 itest: the plain copy ${bin} of ${source} is not byte-identical (R1369)`,
+      );
+    return { bin, dir, remove };
+  } catch (e) {
+    remove();
+    throw e;
+  }
+}

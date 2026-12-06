@@ -1,0 +1,126 @@
+// R1369: the v3 gate makes R1360's plain copy itself for a gated build with a dotnet-sidecar/ beside it, and refuses
+// anything else with a sidecar beside it, printing the exact command. Temp folders stand in for the al-runner root.
+import { afterEach, describe, expect, test } from "bun:test";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { makePlainCopy, planPlainCopy } from "../itest/v3-plain-copy";
+
+const made: string[] = [];
+afterEach(() => {
+  for (const d of made.splice(0)) rmSync(d, { recursive: true, force: true });
+});
+const temp = (): string => {
+  const d = realpathSync(mkdtempSync(join(tmpdir(), "lethal-r1369-")));
+  made.push(d);
+  return d;
+};
+
+/** A root with one build folder: `al-runner`, optionally `.gated` and `dotnet-sidecar/`. */
+function build(o: { readonly gated: boolean; readonly sidecar: boolean }) {
+  const root = temp();
+  const folder = join(root, "edge-abc");
+  mkdirSync(folder);
+  const bin = join(folder, "al-runner");
+  writeFileSync(bin, "BINARY BYTES");
+  if (o.gated) writeFileSync(join(folder, ".gated"), "version\nsha\n");
+  if (o.sidecar) mkdirSync(join(folder, "dotnet-sidecar"));
+  return { root, folder, bin };
+}
+
+describe("R1369: planPlainCopy", () => {
+  // Red: copy whenever a sidecar is beside the binary.
+  test("no sidecar beside the binary: run it as it is", () => {
+    const b = build({ gated: true, sidecar: false });
+    expect(
+      planPlainCopy({ bin: b.bin, pathSet: false, sidecarBeside: false, root: b.root }),
+    ).toEqual({
+      kind: "as-is",
+      bin: b.bin,
+    });
+  });
+
+  // Red: refuse a gated build under the root (the old behaviour).
+  test("a gated build directly under the root, path unset: copy it, gated from its folder", () => {
+    const b = build({ gated: true, sidecar: true });
+    expect(
+      planPlainCopy({ bin: b.bin, pathSet: false, sidecarBeside: true, root: b.root }),
+    ).toEqual({
+      kind: "copy",
+      source: b.bin,
+      gatedFrom: b.folder,
+    });
+  });
+
+  // Red: drop the `!pathSet` condition.
+  test("LETHAL_ALRUNNER_V3_PATH set: never replaced by a copy; refused with the exact command", () => {
+    const b = build({ gated: true, sidecar: true });
+    const p = planPlainCopy({ bin: b.bin, pathSet: true, sidecarBeside: true, root: b.root });
+    if (p.kind !== "refuse") throw new Error(`expected a refusal, got ${p.kind}`);
+    expect(p.message).toContain("LETHAL_ALRUNNER_V3_PATH names it");
+    expect(p.message).toContain(`cp ${b.bin} "$d/"`);
+    expect(p.message).toContain(`LETHAL_ALRUNNER_V3_GATED_FROM=${b.folder} `);
+  });
+
+  // Red: drop the root condition.
+  test("a folder not directly under the root: refused by name", () => {
+    const b = build({ gated: true, sidecar: true });
+    const other = temp();
+    const p = planPlainCopy({ bin: b.bin, pathSet: false, sidecarBeside: true, root: other });
+    if (p.kind !== "refuse") throw new Error(`expected a refusal, got ${p.kind}`);
+    expect(p.message).toContain(
+      `its folder ${b.folder} is not a build folder directly under ${other}`,
+    );
+  });
+
+  // Red: drop the `.gated` condition.
+  test("a build folder with no .gated: refused by name", () => {
+    const b = build({ gated: false, sidecar: true });
+    const p = planPlainCopy({ bin: b.bin, pathSet: false, sidecarBeside: true, root: b.root });
+    if (p.kind !== "refuse") throw new Error(`expected a refusal, got ${p.kind}`);
+    expect(p.message).toContain(`its folder ${b.folder} has no .gated`);
+  });
+});
+
+describe("R1369: makePlainCopy", () => {
+  test("the copy is byte-identical, alone in a folder with no dotnet-sidecar/, and remove deletes it", () => {
+    const b = build({ gated: true, sidecar: true });
+    const tmp = temp();
+    const c = makePlainCopy(b.bin, tmp);
+    expect(readFileSync(c.bin).equals(readFileSync(b.bin))).toBe(true);
+    expect(readdirSync(c.dir)).toEqual(["al-runner"]);
+    c.remove();
+    expect(existsSync(c.dir)).toBe(false);
+  });
+
+  // Red: drop the catch's remove.
+  test("a copy that fails leaves no folder behind", () => {
+    const tmp = temp();
+    expect(() => makePlainCopy(join(tmp, "missing", "al-runner"), tmp)).toThrow();
+    expect(readdirSync(tmp)).toEqual([]);
+  });
+});
+
+describe("R1369: the itest uses the plan", () => {
+  // Red: restore the old refusal.
+  test("the itest plans the copy before any leg and no longer refuses every sidecar outright", () => {
+    const src = readFileSync(join(import.meta.dir, "../itest/al-runner-v3.itest.ts"), "utf8");
+    expect(src).toContain("planPlainCopy({");
+    expect(src).not.toContain("if (sidecarBesideBinary(BIN, BIN))");
+    const main = src.indexOf("async function main(): Promise<void> {");
+    const plan = src.indexOf("planPlainCopy({", main);
+    const firstVersion = src.indexOf('execFileSync(BIN, ["--version"]', main);
+    expect(main).toBeGreaterThan(0);
+    expect(plan).toBeGreaterThan(main);
+    expect(plan).toBeLessThan(firstVersion);
+  });
+});
