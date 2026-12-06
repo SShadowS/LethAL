@@ -467,7 +467,8 @@ export function resetEmNotMeasured(): void {
  * R1371 (PR-718, orchestrator's ruling): the repo files whose code decides what leg EM measures: its facts script, the
  * echo-mode module, and the repo modules they import, followed import by import, that shape the daemon, its requests and
  * how its rows are read. `emCodeSha` hashes them, with `legEchoMode`'s own source and the fact list. A test pins that
- * every repo import of every file here is here too or in `EM_CODE_EXEMPT` (the walk stops at an exempt file).
+ * every repo import of every file here is here too or in `EM_CODE_EXEMPT` (the walk stops at an exempt file, and does
+ * not follow `EM_CODE_UNWALKED`).
  */
 export const EM_CODE_FILES: readonly string[] = [
   "scripts/al-runner-v3-echo-mode-facts.ts",
@@ -481,7 +482,20 @@ export const EM_CODE_FILES: readonly string[] = [
   "packages/runner/src/al-runner-v3-sidecar-fact.ts",
   // the refusal and timeout texts the daemon and the entries module read rows by (PR-718 review #3)
   "packages/runner/src/al-runner-rows.ts",
+  // contract.ts reads rows with its decodeV3Rows and dependency-stop readers. Orchestrator's ruling (PR-718, option b):
+  // hashed whole, because a stale carry would be silent. The cost: it changes most days, so a regate after any change
+  // to it runs EM again (about 30 min); a new binary runs EM anyway.
+  "packages/runner/src/al-runner-v3-backend.ts",
 ];
+
+/**
+ * R1371: listed files whose imports the import test does not follow: the backend imports most of the runner, which
+ * is not EM's code. Each with why.
+ */
+export const EM_CODE_UNWALKED: Readonly<Record<string, string>> = {
+  "packages/runner/src/al-runner-v3-backend.ts":
+    "hashed for the row decoder it lends contract.ts; its own imports are the whole runner",
+};
 
 /**
  * R1371: repo imports of the EM files left out of `EM_CODE_FILES`, each with why. The fact list itself is hashed by
@@ -496,8 +510,6 @@ export const EM_CODE_EXEMPT: Readonly<Record<string, string>> = {
   "packages/runner/src/clock.ts": "only monoNow (a clock)",
   "packages/runner/src/home.ts": "only homeDir (a path)",
   "packages/runner/src/backend.ts": "types only",
-  "packages/runner/src/al-runner-v3-backend.ts":
-    "contract.ts takes decodeV3Rows and the dependency-stop readers from it (the refusal prefix is al-runner-rows.ts's, hashed); the file changes most days, so hashing it would end every carry (orchestrator to rule)",
   "packages/runner/src/al-runner-v3-probe.ts":
     "the leg-C contract probe's AL; leg EM does not call it",
   "packages/runner/src/al-runner-v3-texts.ts":

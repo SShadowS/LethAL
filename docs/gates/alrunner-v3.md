@@ -68,7 +68,9 @@ The legs:
     record gated at ...`; no daemon starts. Any input that differs, or is missing, runs leg EM again (about 30 min).
     `echoDropCodeSha` hashes `EM_CODE_FILES` (in the update script) in both the gate worktree and the update script's
     own checkout, with the fact list from both. A test pins that every repo import of every listed file is listed too,
-    or exempted by name with a reason.
+    or exempted by name with a reason. `al-runner-v3-backend.ts` is listed (its row decoder shapes what EM reads; a
+    stale carry would be silent). Its cost: that file changes most days, so a regate after any change to it runs leg EM
+    again, about 30 min. A new binary runs EM anyway.
   - Making the entry on a fresh gate root: write `<gate root>/echo-mode.config.json` as
     `{"assemblyDirs": ["<folder>"], "probeType": {"assembly": "Newtonsoft.Json", "type": "Newtonsoft.Json.Linq.JObject"}}`.
     `<folder>` is the absolute path of a folder holding the BC service tier's .NET assemblies (`Newtonsoft.Json.dll`
