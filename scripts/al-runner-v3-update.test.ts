@@ -31,7 +31,6 @@ import {
 import type { SleepVerdict } from "../packages/runner/src/sleep-log";
 import {
   type CommitOrder,
-  assemblyDirsSha,
   ECHO_MODE_CONFIG_FILE,
   ECHO_MODE_TIMEOUT_S,
   GATED_BUILDS_FILE,
@@ -48,6 +47,7 @@ import {
   V3_CDO_DEFAULT,
   V3_GATE_INPUT_FILES,
   argv0FromCmdline,
+  assemblyDirsSha,
   batchingRecordLine,
   candidates,
   checkPrivateRoot,
