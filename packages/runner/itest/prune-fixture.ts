@@ -1351,6 +1351,28 @@ export function siteKeyOf(m: {
   return `${m.file.replaceAll("\\", "/")}|${m.line}|${m.operatorName}|${m.startIndex}|${m.endIndex}`;
 }
 
+/**
+ * The gate's lease, as the CLI wires it (`leaseSessionFor`): the generation and the database id come from the SAME
+ * harness read. Reuse (PR-653) keys on the database id, so a lease without the reader leaves SEED seeding nothing
+ * (bc1, 2026-12-06: `replay-reuse-off`, "the database id is not known").
+ */
+export function pruneLease<C>(
+  client: C,
+  verifier: {
+    verify(): Promise<{ readonly serverGeneration: string; readonly databaseId: string }>;
+  },
+) {
+  let last: { readonly serverGeneration: string; readonly databaseId: string } | undefined;
+  return {
+    client,
+    serverGeneration: async () => {
+      last = await verifier.verify();
+      return last.serverGeneration;
+    },
+    databaseId: async () => (last ?? (await verifier.verify())).databaseId,
+  };
+}
+
 export class PruneTestAppRefusedError extends Error {}
 
 /**
@@ -1438,6 +1460,15 @@ export function layoutProblems(rows: readonly ShadowRowRead[]): string[] {
  * stopped mutant is a REF survivor here, so the pairs are expected to be 0 and the population is
  * `suffixCKillPopulation`'s.
  */
+/**
+ * An `on` row's dropped tests. `pruneRowOf` spreads the acting fields at the payload's top level (bc1, 2026-12-06: the
+ * gate read `payload.acting.prunedTests`, found none on every row, and criterion 2 failed as "checked nothing").
+ */
+export function prunedTestsOf(payload: unknown): readonly string[] {
+  const t = (payload as { prunedTests?: unknown } | null)?.prunedTests;
+  return Array.isArray(t) ? t.filter((x): x is string => typeof x === "string") : [];
+}
+
 export function prunedKillers(
   onRows: readonly ShadowRowRead[],
   refKiller: ReadonlyMap<string, string>,
@@ -1446,8 +1477,9 @@ export function prunedKillers(
   let pruned = 0;
   let pairs = 0;
   for (const r of mutantPruneRows(onRows)) {
-    const tests = (r.payload as { acting?: { prunedTests?: unknown } } | null)?.acting?.prunedTests;
-    if (!Array.isArray(tests) || tests.length === 0) continue;
+    const raw = (r.payload as { prunedTests?: unknown } | null)?.prunedTests;
+    const tests: readonly unknown[] = Array.isArray(raw) ? raw : [];
+    if (tests.length === 0) continue;
     pruned += tests.length;
     const foreign = tests.filter((t) => typeof t !== "string" || !t.startsWith(pruneKey("")));
     if (foreign.length > 0)

@@ -47,7 +47,7 @@ import { BcDevMcpBackend } from "../src/bcdev-backend";
 import { devPortOf, odataUrlsOf, validateBcDevConfig } from "../src/cli";
 import { DeploymentVerifier } from "../src/deployment-verifier";
 import { formatFailure } from "../src/format-failure";
-import { type HarnessDetails, HarnessVerifier } from "../src/harness";
+import { HarnessVerifier } from "../src/harness";
 import { LeaseClient } from "../src/lease";
 import { runSession } from "../src/orchestrator";
 import { ContainerDeployer, defaultAlToolPaths, defaultDeployerIo } from "../src/publisher";
@@ -90,7 +90,9 @@ import {
   layoutProblems,
   leakedDropped,
   mutantPruneRows,
+  pruneLease,
   prunedKillers,
+  prunedTestsOf,
   siteKeyOf,
   suffixCKillPopulation,
 } from "./prune-fixture";
@@ -201,7 +203,6 @@ async function runLeg(
     ...(bcdev.tenant !== undefined ? { tenant: bcdev.tenant } : {}),
   };
   const harnessVerifier = new HarnessVerifier(odataCfg);
-  let last: HarnessDetails | undefined;
   const backend = new BcDevMcpBackend(
     {
       mcpCommand: bcdev.mcpCommand,
@@ -241,16 +242,7 @@ async function runLeg(
       selectorIds: PRUNE_SELECTOR_IDS,
       groupRuns: { requestCeilingMs: PRUNE_CEILING_MS },
       bcReachPrune: settings,
-      // As the CLI wires it (`leaseSessionFor`): reuse (PR-653) keys on the database id, and a lease without the
-      // reader leaves SEED seeding nothing (bc1, 2026-12-06: `replay-reuse-off`, "the database id is not known").
-      lease: {
-        client: new LeaseClient(odataCfg),
-        serverGeneration: async () => {
-          last = await harnessVerifier.verify();
-          return last.serverGeneration;
-        },
-        databaseId: async () => (last ?? (await harnessVerifier.verify())).databaseId,
-      },
+      lease: pruneLease(new LeaseClient(odataCfg), harnessVerifier),
       resourceServer: bcdev.server,
       resourceServerInstance: bcdev.serverInstance,
       quarantineDir: join(scratch, "quarantine"),
@@ -471,12 +463,10 @@ function assertOnLeg(r: LegResult, leg: "on" | "on-audit" | "on-min"): void {
     // The audit's own record: its full S ran and every test passed, so "match" is not a match on nothing.
     const audit = r.batchEndAudits.find((a) => a.siteKey === row?.siteKey);
     assert.deepEqual(batchEndProblems(code, audit?.tests), [], `${leg}: ${code}'s batch-end audit`);
-    const dropped = (
-      mutantPruneRows(r.shadow).find((x) => x.siteKey === row?.siteKey)?.payload as {
-        acting?: { prunedTests?: string[] };
-      }
-    )?.acting?.prunedTests;
-    assert.ok(dropped !== undefined && dropped.length > 0, `${leg}: ${code} has no dropped tests`);
+    const dropped = prunedTestsOf(
+      mutantPruneRows(r.shadow).find((x) => x.siteKey === row?.siteKey)?.payload,
+    );
+    assert.ok(dropped.length > 0, `${leg}: ${code} has no dropped tests`);
     // shortcut: rows the audit might write with a NULL mutant_code are not seen; the unit tests pin that it writes none.
     const leaked = leakedDropped(dropped, r.testMethods.get(code) ?? []);
     assert.deepEqual(

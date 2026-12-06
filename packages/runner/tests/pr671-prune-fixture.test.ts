@@ -18,12 +18,15 @@ import {
   leakedDropped,
   mutantPruneRows,
   pruneKey,
+  pruneLease,
   prunedKillers,
+  prunedTestsOf,
   suffixCKillPopulation,
 } from "../itest/prune-fixture";
 import { appContentIdentity } from "../src/baseline-snapshot";
-import { pruneTestKey } from "../src/bc-reach-prune";
+import { pruneRowOf, pruneTestKey } from "../src/bc-reach-prune";
 import { PENDING_SUFFIX, REVOKED_SUFFIX, guardedTestAppHash } from "../src/closed-world";
+import type { LeaseSessionConfig } from "../src/orchestrator";
 import { testKeyOf } from "../src/selection";
 import { entriesOf, navxPackage } from "./helpers/navx-package";
 
@@ -100,11 +103,12 @@ describe("the gate's test keys are the prune's own", () => {
 describe("criterion 2's population (review MINOR 2)", () => {
   const killedKey = keyOf("M0099");
   // M0099's ON row as the orchestrator writes it: a decided SUFFIX-C whose walk ended at its kill in call 1, so the
-  // stop never happened and `acting.prunedTests` is empty while `droppedC` names the dropped call.
+  // stop never happened and `prunedTests` is empty while `droppedC` names the dropped call.
   const killedInCr = row(killedKey, {
     decisionC: "SUFFIX",
     droppedC: [K("P4Fill")],
-    acting: { prunedTests: [], pruned: null },
+    prunedTests: [],
+    pruned: null,
   });
 
   test("a SUFFIX-C kill whose walk never reached the stop is in the population", () => {
@@ -113,8 +117,8 @@ describe("criterion 2's population (review MINOR 2)", () => {
 
   test("rows that are not a decided SUFFIX-C with a dropped tail, or not a REF kill, are not", () => {
     const rows = [
-      row("a", { decisionC: "E0", droppedC: [K("T01ScoreMode1")], acting: { prunedTests: [] } }),
-      row("b", { decisionC: "SUFFIX", droppedC: [], acting: { prunedTests: [] } }),
+      row("a", { decisionC: "E0", droppedC: [K("T01ScoreMode1")], prunedTests: [] }),
+      row("b", { decisionC: "SUFFIX", droppedC: [], prunedTests: [] }),
       row("c", { decisionC: "none", droppedC: [] }),
       row("d", { decisionC: "SUFFIX", droppedC: [K("P4Fill")] }),
       row("e", null),
@@ -122,17 +126,53 @@ describe("criterion 2's population (review MINOR 2)", () => {
     expect(suffixCKillPopulation(rows, new Set(["a", "b", "c", "e"]))).toEqual([]);
   });
 
+  // bc1, 2026-12-06: the gate read `payload.acting.prunedTests`, which no row has. This row is the orchestrator's own
+  // writer's output (`pruneRowOf` with `acting`, as the `on` path passes it), never a hand-typed shape.
+  const realRow = (prunedTests: string[]) =>
+    pruneRowOf({
+      mode: "plan",
+      mutant: {
+        objectType: "Codeunit",
+        objectId: 75148,
+        reachGrain: undefined,
+        reachLine: undefined,
+        bcReachLine: undefined,
+        attribution: undefined,
+        stranded: false,
+      },
+      cold: () => undefined,
+      reachLines: [],
+      walk: 0,
+      verdict: "survived",
+      cause: undefined,
+      killer: undefined,
+      doubleReplay: false,
+      methods: ["P1Stamp", "P2Read", "P3Fill", "P4Fill"].map((m) => ({
+        key: K(m),
+        budgetMs: 1000,
+      })),
+      plan: { calls: [[0, 1, 2], [3]], offPlan: undefined },
+      steps: [],
+      od: new Set(),
+      odFoundBy: new Map(),
+      replay: undefined,
+      acting: { qualification: { act: true, netMs: 1 }, prunedTests, pruned: "suffix 1" },
+    });
+
+  test("the pruned tests are read where the orchestrator's writer puts them", () => {
+    expect(prunedTestsOf(realRow([K("P4Fill")]))).toEqual([K("P4Fill")]);
+    expect(prunedKillers([row(keyOf("M0098"), realRow([K("P4Fill")]))], new Map()).pruned).toBe(1);
+    expect(prunedTestsOf(realRow([]))).toEqual([]);
+  });
+
   test("a pruned REF killer is caught, and the pairs compared are counted", () => {
-    const stopped = row(keyOf("M0098"), { acting: { prunedTests: [K("P4Fill")] } });
+    const stopped = row(keyOf("M0098"), { prunedTests: [K("P4Fill")] });
     const none = prunedKillers([stopped], new Map());
     expect(none).toEqual({ problems: [], pruned: 1, pairs: 0 });
     const hit = prunedKillers([stopped], new Map([[keyOf("M0098"), "P4Fill"]]));
     expect(hit.pairs).toBe(1);
     expect(hit.problems.join()).toContain("REF killer P4Fill was pruned");
-    const foreign = prunedKillers(
-      [row("x", { acting: { prunedTests: ["75150::P4Fill"] } })],
-      new Map(),
-    );
+    const foreign = prunedKillers([row("x", { prunedTests: ["75150::P4Fill"] })], new Map());
     expect(foreign.problems.join()).toContain("outside the codeunit");
   });
 });
@@ -223,5 +263,23 @@ describe("the hand table agrees with the pre-committed figures", () => {
         (r) => r.code,
       ),
     ).toEqual([...PRUNE_FIGURES.criterion2]);
+  });
+});
+
+describe("the gate's lease reads the database id (bc1 record rerun 3)", () => {
+  test("generation and database id come from one harness read, as the CLI's lease does", async () => {
+    let reads = 0;
+    const verifier = {
+      verify: async () => {
+        reads++;
+        return { serverGeneration: `g${reads}`, databaseId: `db${reads}` };
+      },
+    };
+    // Typed as the session's own lease, so a lease without the reader is what the session would get.
+    const lease: LeaseSessionConfig = pruneLease({} as LeaseSessionConfig["client"], verifier);
+    expect(lease.databaseId).toBeDefined();
+    expect(await lease.serverGeneration()).toBe("g1");
+    expect(await lease.databaseId?.()).toBe("db1");
+    expect(reads).toBe(1);
   });
 });
