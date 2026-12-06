@@ -16,6 +16,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   type ExitSource,
+  adoptPlan,
   makePlainCopy,
   planPlainCopy,
   removeOnExit,
@@ -69,6 +70,37 @@ describe("R1369: removeOnExit", () => {
     p.bus.emit("exit");
     p.bus.emit("exit");
     expect(removed).toBe(1);
+  });
+
+  // Review: the fake cannot show that Bun ends the process when the last listener re-raises the signal. A real
+  // Bun child: it registers removeOnExit on a folder, sends itself SIGTERM, and would print ALIVE after 3 s if it
+  // lived on. Red: take out the re-raise (the child then outlives the signal).
+  test("under Bun, a re-raised SIGTERM ends the process and the folder is gone", async () => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), "lethal-r1369-probe-")));
+    const gone = join(dir, "copy");
+    mkdirSync(gone);
+    const script = join(dir, "probe.ts");
+    const helper = join(import.meta.dir, "../itest/v3-plain-copy.ts");
+    await Bun.write(
+      script,
+      `import { rmSync } from "node:fs";
+import { removeOnExit } from ${JSON.stringify(helper)};
+removeOnExit(() => rmSync(${JSON.stringify(gone)}, { recursive: true, force: true }));
+setTimeout(() => { console.log("ALIVE"); process.exit(0); }, 3000);
+process.kill(process.pid, "SIGTERM");
+`,
+    );
+    try {
+      const child = Bun.spawn([process.execPath, script], { stdout: "pipe", stderr: "pipe" });
+      const code = await child.exited;
+      const out = await new Response(child.stdout).text();
+      expect(out).not.toContain("ALIVE");
+      expect(child.signalCode).toBe("SIGTERM");
+      expect(code).not.toBe(0);
+      expect(existsSync(gone)).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 
@@ -139,6 +171,13 @@ describe("R1369: planPlainCopy", () => {
     );
   });
 
+  test("LETHAL_ALRUNNER_V3_PATH set and no sidecar beside it: run it as it is", () => {
+    const b = build({ gated: true, sidecar: false });
+    expect(
+      planPlainCopy({ bin: b.bin, pathSet: true, sidecarBeside: false, root: b.root }),
+    ).toEqual({ kind: "as-is", bin: b.bin });
+  });
+
   // Red: drop the `.gated` condition.
   test("a build folder with no .gated: refused by name", () => {
     const b = build({ gated: false, sidecar: true });
@@ -167,6 +206,45 @@ describe("R1369: makePlainCopy", () => {
   });
 });
 
+describe("R1369: adoptPlan", () => {
+  // Review finding: without these, deleting the switch to the copy (BIN or either variable) left every test green.
+  // Red: drop either env write, or return the source instead of the copy.
+  test("a copy plan: the copy is the binary, both variables name it and its source folder, removal registered", () => {
+    const env: Record<string, string | undefined> = {};
+    const registered: (() => void)[] = [];
+    const remove = () => {};
+    const got = adoptPlan(
+      { kind: "copy", source: "/root/edge-abc/al-runner", gatedFrom: "/root/edge-abc" },
+      env,
+      () => ({ bin: "/tmp/copy-1/al-runner", remove }),
+      (r) => registered.push(r),
+    );
+    expect(got).toEqual({ bin: "/tmp/copy-1/al-runner" });
+    expect(env).toEqual({
+      LETHAL_ALRUNNER_V3_PATH: "/tmp/copy-1/al-runner",
+      LETHAL_ALRUNNER_V3_GATED_FROM: "/root/edge-abc",
+    });
+    expect(registered).toEqual([remove]);
+  });
+
+  test("an as-is plan: the binary as it is, nothing copied, no variable set", () => {
+    const env: Record<string, string | undefined> = {};
+    const got = adoptPlan({ kind: "as-is", bin: "/x/al-runner" }, env, () => {
+      throw new Error("no copy expected");
+    });
+    expect(got).toEqual({ bin: "/x/al-runner" });
+    expect(env).toEqual({});
+  });
+
+  test("a refusal throws its message, before any copy", () => {
+    expect(() =>
+      adoptPlan({ kind: "refuse", message: "refused: run this" }, {}, () => {
+        throw new Error("no copy expected");
+      }),
+    ).toThrow("refused: run this");
+  });
+});
+
 describe("R1369: the itest uses the plan", () => {
   // Red: restore the old refusal.
   test("the itest plans the copy before any leg and no longer refuses every sidecar outright", () => {
@@ -179,5 +257,9 @@ describe("R1369: the itest uses the plan", () => {
     expect(main).toBeGreaterThan(0);
     expect(plan).toBeGreaterThan(main);
     expect(plan).toBeLessThan(firstVersion);
+    // Red: drop the assignment (the legs would run the original, sidecar and all, while the log names a copy).
+    const adopt = src.indexOf("BIN = adoptPlan(plan, process.env).bin;", main);
+    expect(adopt).toBeGreaterThan(plan);
+    expect(adopt).toBeLessThan(firstVersion);
   });
 });

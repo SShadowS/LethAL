@@ -73,6 +73,31 @@ export function makePlainCopy(
   }
 }
 
+/**
+ * Acts on a plan that is not a refusal, and returns the binary every leg must run. On a copy plan it makes the copy,
+ * registers its removal (`removeOnExit`), and sets `LETHAL_ALRUNNER_V3_PATH` to the copy and
+ * `LETHAL_ALRUNNER_V3_GATED_FROM` to the source folder in `env`. Every session in the itest's process reads both
+ * (R1360), and the processes it starts inherit them. On an as-is plan it changes nothing. A refusal throws its
+ * message. `copy` and `onExit`: test seams.
+ */
+export function adoptPlan(
+  plan: PlainCopyPlan,
+  env: Record<string, string | undefined>,
+  copy: (source: string) => { readonly bin: string; readonly remove: () => void } = makePlainCopy,
+  onExit: (remove: () => void) => void = removeOnExit,
+): { readonly bin: string } {
+  if (plan.kind === "refuse") throw new Error(plan.message);
+  if (plan.kind === "as-is") return { bin: plan.bin };
+  const c = copy(plan.source);
+  onExit(c.remove);
+  env.LETHAL_ALRUNNER_V3_PATH = c.bin;
+  env.LETHAL_ALRUNNER_V3_GATED_FROM = plan.gatedFrom;
+  console.log(
+    `al-runner-v3 itest: ${plan.source} has a dotnet-sidecar/ beside it; gating a plain copy (R1369): ${c.bin}, LETHAL_ALRUNNER_V3_GATED_FROM=${plan.gatedFrom}`,
+  );
+  return { bin: c.bin };
+}
+
 /** The part of `process` `removeOnExit` uses (a test passes a fake). */
 export interface ExitSource {
   readonly pid: number;

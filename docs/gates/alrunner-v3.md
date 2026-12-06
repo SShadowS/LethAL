@@ -17,8 +17,11 @@ folder whatever the config says, so the gate's sidecar-free legs and leg ED woul
 **The bare command works on `current` (R1369).** With `LETHAL_ALRUNNER_V3_PATH` unset, and the binary in a build folder
 directly under `/work/tools/al-runner-v3` with a `.gated`, the itest makes a plain copy itself before any leg:
 - It copies `al-runner` into a fresh temp folder and checks the bytes are equal.
-- It sets both variables below for its own process only, and prints one line naming the copy and the folder.
-- It deletes the folder when the process exits.
+- It sets both variables below in its own process (the processes it starts inherit them; nothing outside the run sees
+  them), and prints one line naming the copy and the folder.
+- It deletes the folder when the process exits, and on SIGINT or SIGTERM when nothing else handles the signal. During a
+  session, LethAL's own graceful stop (R955) handles the signal, and the exit after it deletes the folder. A SIGKILL
+  (an OOM kill, say) leaves the folder in the temp directory.
 
 Anything else with a sidecar beside it is refused by name before any leg, and the refusal prints the exact command, with
 the folder filled in. That covers a `LETHAL_ALRUNNER_V3_PATH` that names it (a path you set is never replaced), a folder

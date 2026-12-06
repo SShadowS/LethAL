@@ -83,7 +83,6 @@ import {
   AL_RUNNER_V3_DEFAULT_PATH,
   AL_RUNNER_V3_ROOT,
   AlRunnerV3UngatedBuildError,
-  V3_GATED_FROM_ENV,
   checkGated,
   resolveV3Binary,
   sha256OfFile,
@@ -258,7 +257,7 @@ import {
 import { writeReportThenCheck } from "./leg-report";
 import { compareMutants, keyOf, normalizeForComparison } from "./mutant-equality";
 import { assertSymbolBuild, printSymbolTable } from "./symbol-fixture";
-import { makePlainCopy, planPlainCopy, removeOnExit } from "./v3-plain-copy";
+import { adoptPlan, planPlainCopy } from "./v3-plain-copy";
 import {
   ARMS_REFUSAL,
   WRAPPED_PROJECT_DIR,
@@ -3457,18 +3456,9 @@ async function main(): Promise<void> {
     sidecarBeside: sidecarBesideBinary(BIN_CONFIGURED, BIN),
     root: AL_RUNNER_V3_ROOT,
   });
-  if (plan.kind === "refuse") throw new Error(plan.message);
-  if (plan.kind === "copy") {
-    const copy = makePlainCopy(plan.source);
-    removeOnExit(copy.remove); // a normal exit, SIGINT or SIGTERM
-    // Every session in this process reads both (R1360); set before any leg, and only in this process.
-    process.env.LETHAL_ALRUNNER_V3_PATH = copy.bin;
-    process.env[V3_GATED_FROM_ENV] = plan.gatedFrom;
-    BIN = copy.bin;
-    console.log(
-      `al-runner-v3 itest: ${plan.source} has a dotnet-sidecar/ beside it; gating a plain copy (R1369): ${copy.bin}, ${V3_GATED_FROM_ENV}=${plan.gatedFrom}`,
-    );
-  }
+  // R1369: the binary every leg runs (the copy, on a copy plan) and both variables, set before any leg; a refusal
+  // throws here. `adoptPlan` is unit-tested, and this line is the one place BIN takes its value from it.
+  BIN = adoptPlan(plan, process.env).bin;
   // PR-88: the pins switch is validated and refused beside a receipt before any leg runs.
   const pinsRefused = observePinsWithReceiptRefusal();
   if (pinsRefused !== undefined) throw new Error(pinsRefused);
