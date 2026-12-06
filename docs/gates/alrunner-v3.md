@@ -16,9 +16,13 @@ config says, so the gate's sidecar-free legs and leg ED would run with a sidecar
 through `scripts/al-runner-v3-update.ts` (it runs a plain copy), or point `LETHAL_ALRUNNER_V3_PATH` at a copy of the
 binary in a folder without `dotnet-sidecar/` AND set `LETHAL_ALRUNNER_V3_GATED_FROM` to the build folder it was copied from
 (R1360). A copy has no `.gated` of its own, and copying one is not the route: the itest and every session read the source
-folder's `.gated` in place, and only when the copy's sha256 equals that folder's `al-runner` and the `.gated` names it.
-A different binary, a `.gated` naming another sha256 or version, a missing folder, or one with no `al-runner` or no
-`.gated` is refused by name (`al-runner-v3-ungated-build`), never passed to the gate manifest. For `current`:
+folder's `.gated` in place, and only when that folder resolves to a build directly under `/work/tools/al-runner-v3`, the
+copy's sha256 equals that folder's `al-runner`, and the `.gated` names it. A folder elsewhere, a different binary, a
+`.gated` naming another sha256 or version, a missing folder, or one with no `al-runner` or no `.gated` is refused by name
+(`al-runner-v3-ungated-build`), never passed to the gate manifest. The variable applies to every session in the process
+(`lethal run` and `doctor` too), so unset it after the run. Two things this route does not change: a record run is
+still refused (R849: the copy is not `current`), and a session warns that the pinned sidecar is missing (the copy has
+none beside it, which is the point), as on the update script's plain copy. For `current`:
 
 ```bash
 d=$(mktemp -d) && cp /work/tools/al-runner-v3/current/al-runner "$d/" &&
