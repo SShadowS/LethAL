@@ -201,6 +201,63 @@ describe("R955: a SIGTERM or SIGINT spends the same budget", () => {
     });
   });
 
+  /** R1367: the store's baseline rows (mutant_row_id NULL), by method, in the order written. */
+  const baselineRowMethods = (store: ResultsStore): string[] =>
+    (
+      store.db
+        .query("SELECT method FROM test_results WHERE mutant_row_id IS NULL ORDER BY id")
+        .all() as { method: string }[]
+    ).map((r) => r.method);
+
+  // R1367 (red: write the row whatever the signal): the store kept the dropped call's row.
+  test("R1367: a call the signal arrives in leaves no store row: the rows equal the batch's verdicts", async () => {
+    await inProject(async (root) => {
+      const b = new SlowBaseline();
+      const { r, register } = rig();
+      b.onCall = (n) => {
+        if (n === 2) r.stop();
+      };
+      const { report, store } = await session(root, b, undefined, register);
+      expect(report.timeBudget?.baselineStopped).toEqual({ testsRun: 1, testsTotal: 4 });
+      expect(baselineRowMethods(store)).toEqual(["A1"]);
+    });
+  });
+
+  // R1367, the orchestrator's case: a signal handled after the backend's call has its answer but
+  // before the row is written. In this code the only such point is before the dispatch resumes: no
+  // await lies between its resumption and the write, so no signal handler can run there. Here the
+  // fake's answer is built and a microtask queued in the call fires before the dispatch resumes. To
+  // the dispatch this is the same as a signal during the call (review: it proves no more than the
+  // test above); it pins the outcome: the call counts as cut, so no row and no verdict.
+  test("R1367: a signal handled once the backend has its answer, before the dispatch resumes, drops both", async () => {
+    await inProject(async (root) => {
+      const b = new SlowBaseline();
+      const { r, register } = rig();
+      b.onCall = (n) => {
+        if (n === 2) queueMicrotask(() => r.stop());
+      };
+      const { report, store } = await session(root, b, undefined, register);
+      expect(b.calls).toBe(2);
+      expect(report.timeBudget?.baselineStopped).toEqual({ testsRun: 1, testsTotal: 4 });
+      expect(baselineRowMethods(store)).toEqual(["A1"]);
+    });
+  });
+
+  // R1367: a signal that comes after a call was written and kept (here, in the next call) keeps that
+  // call in both the store and the verdicts: the fix drops only the call the signal was seen in.
+  test("R1367: the call before the one the signal arrives in keeps its row and its verdict", async () => {
+    await inProject(async (root) => {
+      const b = new SlowBaseline();
+      const { r, register } = rig();
+      b.onCall = (n) => {
+        if (n === 3) r.stop();
+      };
+      const { report, store } = await session(root, b, undefined, register);
+      expect(report.timeBudget?.baselineStopped).toEqual({ testsRun: 2, testsTotal: 4 });
+      expect(baselineRowMethods(store)).toEqual(["A1", "A2"]);
+    });
+  });
+
   test("the same error row with no signal is a normal red baseline test, and the snapshot is written", async () => {
     await inProject(async (root) => {
       const b = new SlowBaseline();
