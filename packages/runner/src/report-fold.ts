@@ -430,16 +430,22 @@ export function applyPruneUnchecked(
   }
 }
 
+/**
+ * Every outcome of an invalidated batch (a lost lease, an unattested artifact) becomes `error` with the
+ * invalidation's reason, under `keepsOver`. R1358: the replaced outcome keeps its seq, so the window pass after
+ * this one still finds it, and skips it on purpose (the lost batch wins), rather than missing it by accident.
+ */
 export function applyBatchInvalidations(
   outcomes: SessionOutcome[],
   invalidations: readonly BatchInvalidation[],
+  scoredSeq?: WeakMap<SessionOutcome, number>,
 ): void {
   for (const inv of invalidations) {
     for (let i = 0; i < outcomes.length; i++) {
       const o = outcomes[i];
       if (o === undefined || o.batchIndex !== inv.batchIndex) continue;
       if (keepsOver(o)) continue;
-      outcomes[i] = {
+      const next: SessionOutcome = {
         mutant: o.mutant,
         verdict: "error",
         batchIndex: o.batchIndex,
@@ -447,6 +453,9 @@ export function applyBatchInvalidations(
         // PR-671 §9: how the walk ran is a fact of the walk (R1289 item 6 counts an all-unattested batch's E0 walks).
         ...(o.prune !== undefined ? { prune: o.prune } : {}),
       };
+      const seq = scoredSeq?.get(o);
+      if (seq !== undefined) scoredSeq?.set(next, seq);
+      outcomes[i] = next;
     }
   }
 }
@@ -462,12 +471,19 @@ interface DegradedWindow {
  * error that already has a cause, and a known survivor, are kept. A kill scored before the window
  * stays a kill. The EARLIER window wins, like the store's (PR-466): the smallest `afterSeq`; on a tie the
  * renew note (one not beginning `TIER_SLOWDOWN_REASON_PREFIX`) wins, else the first.
+ *
+ * R1358: an outcome of an invalidated batch is left as `applyBatchInvalidations` made it: the lost batch's note
+ * wins over the window's, as in the store (`invalidateBatch` overwrites a window-noted row; `markDegradedWindow`
+ * skips an `error`) and in `mutantVerdicts`' `lost_note`. It is the narrower, more specific claim (this batch, this
+ * cause), and both are `error`, so no verdict or score moves.
  */
 export function applyDegradedWindows(
   outcomes: SessionOutcome[],
   scoredSeq: WeakMap<SessionOutcome, number>,
   windows: readonly DegradedWindow[],
+  invalidations: readonly BatchInvalidation[] = [],
 ): void {
+  const invalidated = new Set(invalidations.map((v) => v.batchIndex));
   let w: DegradedWindow | undefined;
   for (const c of windows) {
     if (
@@ -486,7 +502,7 @@ export function applyDegradedWindows(
     if (o === undefined) continue;
     const seq = scoredSeq.get(o);
     if (seq === undefined || seq <= w.afterSeq) continue;
-    if (keepsOver(o)) continue;
+    if (keepsOver(o) || invalidated.has(o.batchIndex)) continue;
     outcomes[i] = {
       mutant: o.mutant,
       verdict: "error",
@@ -1364,8 +1380,8 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
   // on applying it in a second pass, after full accumulation.
   attachBatchEndAudits(outcomes, pruneAudits, scoredSeq, prunedSurvivors);
   applyPruneUnchecked(outcomes, prunedSurvivors, pruneUnchecked, scoredSeq); // first: the two below override it (spec r8)
-  applyBatchInvalidations(outcomes, invalidations);
-  applyDegradedWindows(outcomes, scoredSeq, degradedWindows);
+  applyBatchInvalidations(outcomes, invalidations, scoredSeq);
+  applyDegradedWindows(outcomes, scoredSeq, degradedWindows, invalidations); // R1358: the lost batch wins
 
   // The final sort — `orchestrator.ts` used to sort its in-memory `outcomes[]` before handing it to
   // `buildReport`; that array is gone, so this is where determinism now lives. Events arrive in
