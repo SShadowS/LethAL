@@ -2014,7 +2014,9 @@ describe("PR-680 r5b: the helper's identity (es base) and the warm step", () => 
     const { readdir, readFile } = await import("node:fs/promises");
     expect(await readdir(dir)).toEqual(["al-runner"]); // nothing beside it: no dotnet-sidecar, no stale entry
     expect(await readFile(join(dir, "al-runner"), "utf8")).toBe("#!/bin/sh\necho hi\n");
-    expect(((await stat(join(dir, "al-runner"))).mode & 0o111) !== 0).toBe(true); // exec bit kept
+    // exec bit kept (Windows has no POSIX exec bit, as in fetch-alc.test.ts; v3 refuses on Windows anyway)
+    if (process.platform !== "win32")
+      expect(((await stat(join(dir, "al-runner"))).mode & 0o111) !== 0).toBe(true);
     // the real binary is missing: the copy fails and says so
     const missing = await prepareWarmBinary(join(root, "nowhere", "al-runner"), join(root, "wb2"));
     expect("fault" in missing && missing.fault).toContain("could not be copied");
