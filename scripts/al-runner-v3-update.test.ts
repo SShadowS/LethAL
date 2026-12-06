@@ -36,6 +36,7 @@ import {
   ECHO_MODE_TIMEOUT_S,
   EM_CODE_EXEMPT,
   EM_CODE_FILES,
+  EM_CODE_UNWALKED,
   GATED_BUILDS_FILE,
   GATE_STEPS,
   GATE_WORKTREE,
@@ -3400,7 +3401,13 @@ linuxOnly("R814: the two tracks", () => {
       const listed = new Set([...EM_CODE_FILES, ...Object.keys(EM_CODE_EXEMPT)]);
       // the walk's reach: al-runner-rows.ts is imported only by listed files, never by the two EM files themselves
       expect(EM_CODE_FILES).toContain("packages/runner/src/al-runner-rows.ts");
+      // the ruling (option b): the backend is hashed, and only it goes unwalked; an unwalked file must be hashed
+      expect(EM_CODE_FILES).toContain("packages/runner/src/al-runner-v3-backend.ts");
+      expect(Object.keys(EM_CODE_UNWALKED)).toEqual([
+        "packages/runner/src/al-runner-v3-backend.ts",
+      ]);
       for (const f of EM_CODE_FILES) {
+        if (f in EM_CODE_UNWALKED) continue;
         const src = await readFile(join(repo, f), "utf8");
         for (const m of src.matchAll(/from "([^"]+)"/g)) {
           const spec = m[1] ?? "";
