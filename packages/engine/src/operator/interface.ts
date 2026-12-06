@@ -77,7 +77,16 @@ export type PlatformKillMechanism =
   /** R281 — see the type's comment above. */
   | "run-trigger-skipped-delete"
   /** R-452 — see the type's comment above. */
-  | "run-trigger-skipped-modify";
+  | "run-trigger-skipped-modify"
+  /**
+   * R1359 — not an operator's tag: the runner sets it on ANY operator's mutant (one with no tag of
+   * its own) whose procedure or trigger holds a report save whose Boolean result is used
+   * (`Ok := Report.SaveAs(...)`), unless the saved report resolves to one in this project with no
+   * RDLC layout. Measured on BC for Linux (bc1, PR-702): that form returns false with an empty
+   * stream and raises nothing for an RDLC layout; Word and Excel layouts render. See
+   * `packages/runner/src/linux-report-save.ts`.
+   */
+  | "linux-report-save";
 
 /**
  * R196: which rule decided this site can make a loop run forever.

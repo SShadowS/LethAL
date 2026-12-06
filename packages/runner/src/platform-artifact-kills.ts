@@ -171,4 +171,15 @@ export const PLATFORM_KILL_MECHANISM_EXPLANATIONS: Record<PlatformKillMechanism,
     "base-app record. SCOPE: it reads only this project. A subscriber or `tableextension` trigger " +
     "in another app (the test app, say) is not read, so finding none here is not proof that none " +
     "exists. Treat it as a prompt to read the kill, not as a verdict on it.",
+  "linux-report-save":
+    "the mutated procedure saves a report and uses the result (`Ok := Report.SaveAs(...)`, or " +
+    "`if Report.SaveAs(...) then`). On BC for Linux an RDLC layout cannot be rendered, and that " +
+    "form returns false with an empty document and raises nothing (measured on BC 28.4 for Linux; " +
+    'Word and Excel layouts render). The suite then sees "the save failed" where BC for Windows ' +
+    "saves the document, and the killing failure need not mention it, so R1121's failure-text " +
+    "screen (`linux-rdlc-stub`) cannot list it. Kept unless the saved report is one in this " +
+    "project with no RDLC layout and no reportextension here adds one, so a report from another " +
+    "app, or one picked at run time, keeps it. It does not see a mutant in a CALLER of the saving " +
+    "procedure, nor a layout chosen at run time. Survivors are not listed. On BC for Windows this " +
+    "tag means nothing. Treat it as a prompt to read the kill, not as a verdict on it.",
 };
