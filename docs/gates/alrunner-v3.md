@@ -43,7 +43,10 @@ The legs:
   `<cache>/dotnet-sidecar/`. Then 12 fresh daemons (replay x mode x run). Each answers the backend's real warm-up request
   (built by `encodeGroups`), then `ECHO_MODE_REQUESTS` (600) requests: N's plan (no echo, ECHOED, no echo) or P's plan (stop,
   stop ECHOED, stop, no stop, stop) first, then the plan repeated, every request with FRESH resource names and judged at
-  full strength. Two `es` entries sit first and last of each request, the readers adjacent; each reports its own nonce, its
+  full strength. One daemon per run, in the production-default cell (`LONG_NO_ECHO_CELL`: login replay off, T-flag),
+  sends no echo after its first plan cycle, so the sample holds the long echo-free run production sends once the drop is
+  on. The probe's echo codeunit lives in its target app next to the selector, as production's does; the first measured
+  request and the first ECHOED request are judged at once (fail fast). Two `es` entries sit first and last of each request, the readers adjacent; each reports its own nonce, its
   `base` (must be the passed sidecar's folder, after realpath), so the PASSED sidecar is proved positively, request by
   request. There is no cwd read: al-runner's policy refuses every AL route to the cwd (Directory, File, Path, Environment,
   AppDomain, Process). Instead the warm cache is `<root>/warm` and each measured daemon k has its OWN cache `<root>/d<k>`,
@@ -52,7 +55,9 @@ The legs:
   reached THAT daemon (a miss or failed copy reads that daemon's key unmeasurable, with the folder's listing as evidence).
   Stated limit: production shares one cache across a session's daemons; the probe gives each its own; the echo question is
   asked inside one daemon (owner ruling 2026-12-05). A helper switch inside a request is not seen (stated limit). A key is written to `echoDropFacts` (`.gated` and the ledger row) only when its output entry has
-  `measured: true` and `matches`, with `echoDropSidecarSha`, `echoDropAssemblyDirs` (sorted realpaths), `echoDropAssemblyHash`
+  `measured: true` and `matches`, with `echoDropSidecarSha`, `echoDropAssemblyDirs` (realpaths in config order; `.gated`
+  ONLY, since the committed ledger row keeps no machine path (R886) and carries `echoDropAssemblyDirsSha`, their
+  newline-joined sha256, instead; a record with no folder list keeps its echoes), `echoDropAssemblyHash`
   (sha256 of the sorted `folder, relative path, size, mtime` lines; a same-size rewrite that keeps its mtime is not seen),
   `echoDropAssemblyFiles`, `echoDropRequests` and `echoDropPool` (the 12 measured daemons run 4 at a time, each in its own cache,
   because 12 in sequence take about 49 minutes; the pool size is provenance, the consumer does not read it). **Leg EM's

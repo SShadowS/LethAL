@@ -31,6 +31,7 @@ import {
 import type { SleepVerdict } from "../packages/runner/src/sleep-log";
 import {
   type CommitOrder,
+  assemblyDirsSha,
   ECHO_MODE_CONFIG_FILE,
   ECHO_MODE_TIMEOUT_S,
   GATED_BUILDS_FILE,
@@ -2981,6 +2982,14 @@ linuxOnly("R814: the two tracks", () => {
       expect(g.echoDropAssemblyDirsSha).toBe(listSha);
       // Red: leave echoDropPool out of echoModeRecordFields (or off the ledger row): the provenance would be lost.
       expect([g.echoDropPool, r.echoDropPool]).toEqual([4, 4]);
+    });
+
+    test("the folder-list sha keeps the config ORDER and joins with a newline (several folders)", () => {
+      // Red: sort the list before hashing, or join with "," (one folder cannot tell either apart).
+      const dirs = ["/z/later", "/a/first"];
+      expect(assemblyDirsSha(dirs)).toBe(sha("/z/later\n/a/first"));
+      expect(assemblyDirsSha(dirs)).not.toBe(assemblyDirsSha(["/a/first", "/z/later"]));
+      expect(assemblyDirsSha(dirs)).not.toBe(sha("/z/later,/a/first"));
     });
 
     test("a leg EM that throws, or names another sidecar, records nothing and the pass stands", async () => {
