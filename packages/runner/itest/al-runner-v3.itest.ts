@@ -15,6 +15,8 @@
  * Environment:
  * - `LETHAL_ALRUNNER_V3_PATH`: the binary (default `/work/tools/al-runner-v3/current/al-runner`).
  * - `LETHAL_ALRUNNER_V3_CANDIDATE=1`: the update gate's ungated candidate (relaxes the `.gated` check).
+ * - `LETHAL_ALRUNNER_V3_GATED_FROM`: for a plain copy of a gated build (no `.gated` beside it), the build
+ *   folder it was copied from; that folder's `.gated` is read in place when the bytes match (R1360).
  * - `LETHAL_ALRUNNER_V3_CACHE`: `ALRUNNER_CACHE` (default `/work/tools/al-runtime-rs/cache`, the
  *   cache every R586 measurement used, so the gate runs on the artifacts the pre-commitment
  *   measured; lane ruling 2026-10-21. `/work/tools/al-runner-v3/cache` is unused).
@@ -3367,7 +3369,7 @@ async function main(): Promise<void> {
   // config says; the update script gates a plain copy. Refused by name, before any leg, rather than measured with a sidecar.
   if (sidecarBesideBinary(BIN, BIN))
     throw new Error(
-      `al-runner-v3 itest: ${BIN} has a dotnet-sidecar/ beside it, which al-runner loads whatever the config says (R1017), so the gate's sidecar-free legs and leg ED would run with a sidecar (PR-685). Gate it through scripts/al-runner-v3-update.ts (it runs a plain copy), or point LETHAL_ALRUNNER_V3_PATH at a copy of the binary in a folder without dotnet-sidecar/.`,
+      `al-runner-v3 itest: ${BIN} has a dotnet-sidecar/ beside it, which al-runner loads whatever the config says (R1017), so the gate's sidecar-free legs and leg ED would run with a sidecar (PR-685). Gate it through scripts/al-runner-v3-update.ts (it runs a plain copy), or point LETHAL_ALRUNNER_V3_PATH at a copy of the binary in a folder without dotnet-sidecar/ and set LETHAL_ALRUNNER_V3_GATED_FROM to the build folder it was copied from (R1360: its .gated is read in place; the bytes must be identical).`,
     );
   // PR-88: the pins switch is validated and refused beside a receipt before any leg runs.
   const pinsRefused = observePinsWithReceiptRefusal();

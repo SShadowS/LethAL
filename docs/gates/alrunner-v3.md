@@ -14,7 +14,17 @@ index size in any leg is a BLOCK.
 **A binary with a `dotnet-sidecar/` beside it is refused (PR-685, R1017).** al-runner loads that folder whatever the
 config says, so the gate's sidecar-free legs and leg ED would run with a sidecar. `current` has one. Gate a build
 through `scripts/al-runner-v3-update.ts` (it runs a plain copy), or point `LETHAL_ALRUNNER_V3_PATH` at a copy of the
-binary in a folder without `dotnet-sidecar/`.
+binary in a folder without `dotnet-sidecar/` AND set `LETHAL_ALRUNNER_V3_GATED_FROM` to the build folder it was copied from
+(R1360). A copy has no `.gated` of its own, and copying one is not the route: the itest and every session read the source
+folder's `.gated` in place, and only when the copy's sha256 equals that folder's `al-runner` and the `.gated` names it.
+A different binary, a `.gated` naming another sha256 or version, a missing folder, or one with no `al-runner` or no
+`.gated` is refused by name (`al-runner-v3-ungated-build`), never passed to the gate manifest. For `current`:
+
+```bash
+d=$(mktemp -d) && cp /work/tools/al-runner-v3/current/al-runner "$d/" &&
+  LETHAL_ALRUNNER_V3_PATH="$d/al-runner" LETHAL_ALRUNNER_V3_GATED_FROM=$(readlink -f /work/tools/al-runner-v3/current) \
+  LETHAL_ITEST_ALRUNNER_V3=1 bun run itest:alrunner-v3; rm -rf "$d"
+```
 
 **The full gate** also sets `LETHAL_ITEST_V3_TABLES=1` (leg T) and `LETHAL_ITEST_V3_CDO=<the CDO checkout at 5f2a71d with its pinned
 `Test/.alpackages`>` (legs D1, D1c). Without them those legs do not run, and since R913 the PASS line says so: `PASS (PARTIAL, not the full
