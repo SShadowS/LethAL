@@ -542,7 +542,8 @@ advisory" is about gates that judge a user's project. This gate judges LethAL's 
    unanswered reach is a mismatch.
 5. The mismatch path: the shared stop flag across lanes; the `prune-audit-mismatch` event; the UPDATE turns exactly
    the run's pruned-survivor rows into `error` / `prune-unchecked`, in every batch, **including two batches with the
-   same mutant code** (keyed on batch, mutant and site key, never on the code alone), and leaves non-pruned rows, a
+   same mutant code** (keyed on batch and mutant code, never on the code alone; r8: a `mutants` row has no site key, and the batch and
+   the code identify one row of a run), and leaves non-pruned rows, a
    re-walked row and a lost or invalidated batch's rows unchanged; a pruned survivor committed after the flag by
    another lane is caught by the teardown or run-end UPDATE and by the fold's second pass; the fold of the events and
    the store give the same counts AND the same cause, with the prune, window and invalidation updates in either order

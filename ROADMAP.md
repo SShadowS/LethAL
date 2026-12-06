@@ -30,7 +30,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 Priority is deliberately not a column: the `order` field sets the ordering inside each section, and
 that ordering is the priority.
 
-**106 of 1320 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
+**107 of 1321 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
 
 ---
 
@@ -434,6 +434,7 @@ that ordering is the priority.
 - **R1290** · BC's Code Coverage does not record a loop statement's own first line, so cold baseline lines miss the reach line of loop mutants that warm runs reach: PR-577's P1 failed on it (194 of 17,417 pairs, 11 DO mutants that E0 would skip, 7 of them kills), and the bcdev prune needs a measured, per-statement-kind evidence line · [R1290.md](docs/roadmap/R1290.md) · open — measured 2026-12-01 (PR-578 P1, bc4, live); probed per kind (PR-578, PR-587, bc2): only a `repeat`…
 - **R1335** · pr479-client-run.test.ts: the stalled-driver restore test failed once in a full VERIFY under load (a wall-clock readback budget of 0.6 s) and passes alone · [R1335.md](docs/roadmap/R1335.md) · done (822440fbb)
 - **R1336** · LethAL's own suspend check cannot see sub-second task freezes from failed suspend attempts; only /coord/host/sleep.jsonl can · [R1336.md](docs/roadmap/R1336.md) · done (77b37afaa)
+- **R1358** · A lost batch and a degraded window over the same row: the report always shows the lost batch, the store keeps whichever update ran first · [R1358.md](docs/roadmap/R1358.md) · open — filed 2026-12-06 (PR-671 step 3d review); found by reading, not measured
 
 ## Product gaps a real project hits
 
