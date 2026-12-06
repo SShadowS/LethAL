@@ -1,0 +1,187 @@
+// PR-720: kraken's heat rule (2026-12-05) in ONE place. heavy-slot.sh waits on it before it admits a job (`admit`),
+// and a heat watcher beside a long run checks its thermal.sh log with it (`check`, PR-678's heatcheck.ts moved here).
+//
+//   bun scripts/heat-rule.ts admit              -> 0 admit, 75 still hot after the bounded wait (retry later), 2 no sensor
+//   bun scripts/heat-rule.ts check <heat.tsv>   -> 0 ok, 3 rule (a), 4 rule (b); one line on stdout saying why
+//
+// `admit` waits until the acpitz zone reads below ADMIT_BELOW_C on ADMIT_READINGS readings in a row, READING_INTERVAL_S
+// apart (as the lanes did by hand). It logs each wait on stderr. A missing sensor fails loudly (exit 2), never passes.
+// The wait is skipped only by LETHAL_HEAT_WAIT_SKIP=1 under GitHub Actions (CI has no acpitz); anywhere else that
+// variable is refused (exit 2).
+// Test seams (the test preload sets them; nothing else should): LETHAL_THERMAL_ROOT (default /sys/class/thermal),
+// LETHAL_HEAT_INTERVAL_S, LETHAL_HEAT_WAIT_MAX_S.
+import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+
+/** The zone the rule reads, by its `type` (its number differs between hosts). */
+export const HEAT_ZONE = "acpitz";
+/** Admission: below this many C ... */
+export const ADMIT_BELOW_C = 90;
+/** ... on this many readings in a row ... */
+export const ADMIT_READINGS = 3;
+/** ... this many seconds apart (thermal.sh logs at the same pace). */
+export const READING_INTERVAL_S = 10;
+/** The longest `admit` waits before it gives up with 75 (the caller retries; a --wait caller stays queued). */
+export const ADMIT_MAX_WAIT_S = 1800;
+/** Rule (a): this share of the last RULE_A_WINDOW_S of acpitz readings at RULE_A_HOT_C or above stops a run. */
+export const RULE_A_HOT_C = 100;
+export const RULE_A_SHARE = 0.6;
+export const RULE_A_WINDOW_S = 600;
+/** A full window is this many readings: count against at least that, so a run's first minute cannot trip (a). */
+export const RULE_A_MIN_READINGS = 60;
+/** Rule (b): two readings in a row this close to a zone's critical trip stop a run. */
+export const RULE_B_MARGIN_C = 1;
+
+export class NoHeatSensorError extends Error {}
+
+/** The acpitz zone's temperature in C under `root`; throws NoHeatSensorError when there is no readable zone. */
+export function readZoneC(root: string, type: string = HEAT_ZONE): number {
+  const zones = existsSync(root)
+    ? readdirSync(root).filter((z) => z.startsWith("thermal_zone"))
+    : [];
+  for (const z of zones) {
+    let t: string;
+    try {
+      t = readFileSync(join(root, z, "type"), "utf8").trim();
+    } catch {
+      continue;
+    }
+    if (t !== type) continue;
+    const milli = Number(readFileSync(join(root, z, "temp"), "utf8").trim());
+    if (!Number.isFinite(milli))
+      throw new NoHeatSensorError(`${join(root, z, "temp")} does not read as a number`);
+    return milli / 1000;
+  }
+  throw new NoHeatSensorError(`no thermal zone of type ${type} under ${root}`);
+}
+
+export interface AdmitOpts {
+  readonly read: () => number;
+  readonly sleep: (s: number) => Promise<void>;
+  readonly log: (line: string) => void;
+  readonly intervalS: number;
+  readonly maxWaitS: number;
+}
+
+/** Waits for ADMIT_READINGS cool readings in a row. `true`: admit; `false`: still hot after `maxWaitS`. */
+export async function admitWhenCool(o: AdmitOpts): Promise<boolean> {
+  let cool = 0;
+  let waited = 0;
+  let hot = false;
+  for (;;) {
+    const c = o.read();
+    if (c < ADMIT_BELOW_C) cool++;
+    else {
+      cool = 0;
+      if (!hot)
+        o.log(`heavy-slot: heat wait: ${HEAT_ZONE} ${c} C, not below ${ADMIT_BELOW_C} C (PR-720)`);
+      hot = true;
+    }
+    if (cool >= ADMIT_READINGS) {
+      if (hot) o.log(`heavy-slot: heat wait over after ${waited} s: ${HEAT_ZONE} ${c} C`);
+      return true;
+    }
+    if (waited >= o.maxWaitS) {
+      o.log(
+        `heavy-slot: heat wait gave up after ${waited} s: ${HEAT_ZONE} ${c} C, not below ${ADMIT_BELOW_C} C ${ADMIT_READINGS} times in a row (retry later)`,
+      );
+      return false;
+    }
+    await o.sleep(o.intervalS);
+    waited += o.intervalS;
+  }
+}
+
+/** PR-678's heatcheck: the rules over a thermal.sh log and its `.trips` file. */
+export function checkHeatLog(tsv: string): { readonly code: 0 | 3 | 4; readonly why: string } {
+  if (!existsSync(tsv)) return { code: 0, why: "ok: no heat log yet" };
+  const rows = readFileSync(tsv, "utf8")
+    .trim()
+    .split("\n")
+    .map((l) => l.split("\t"));
+  const head = rows[0] ?? [];
+  const data = rows.slice(1).filter((r) => r.length === head.length && r[0] !== "epoch");
+  const col = (name: string) => head.indexOf(name);
+  const trips = new Map<string, number>();
+  if (existsSync(`${tsv}.trips`)) {
+    for (const l of readFileSync(`${tsv}.trips`, "utf8").trim().split("\n")) {
+      const [, type, crit] = l.split("\t");
+      if (type !== undefined && crit !== undefined) trips.set(type, Number(crit));
+    }
+  }
+  const last = data.at(-1);
+  if (last === undefined) return { code: 0, why: "ok: no readings yet" };
+  const prev = data.at(-2);
+  if (prev !== undefined) {
+    for (const [type, crit] of trips) {
+      const i = col(`crit_${type}C`);
+      if (i < 0) continue;
+      const a = Number(prev[i]);
+      const b = Number(last[i]);
+      if (a >= crit - RULE_B_MARGIN_C && b >= crit - RULE_B_MARGIN_C)
+        return { code: 4, why: `STOP (b): ${type} ${a} then ${b} C, trip ${crit} C` };
+    }
+  }
+  const ai = col(`${HEAT_ZONE}C`);
+  const now = Number(last[0]);
+  const win = data.filter((r) => Number(r[0]) > now - RULE_A_WINDOW_S).map((r) => Number(r[ai]));
+  const hot = win.filter((c) => c >= RULE_A_HOT_C).length;
+  const denom = Math.max(win.length, RULE_A_MIN_READINGS);
+  if (ai >= 0 && hot / denom >= RULE_A_SHARE)
+    return {
+      code: 3,
+      why: `STOP (a): ${HEAT_ZONE} >= ${RULE_A_HOT_C} C in ${hot} of ${win.length} readings of the last 10 min (counted against ${denom})`,
+    };
+  return {
+    code: 0,
+    why: `ok: ${HEAT_ZONE} ${last[ai]} C; ${hot} of ${win.length} hot readings in 10 min`,
+  };
+}
+
+function seconds(name: string, dflt: number): number {
+  const v = process.env[name];
+  if (v === undefined || v === "") return dflt;
+  const n = Number(v);
+  if (!Number.isFinite(n) || n < 0) throw new Error(`${name}=${v} is not a number of seconds`);
+  return n;
+}
+
+async function main(): Promise<number> {
+  const [cmd, arg] = process.argv.slice(2);
+  if (cmd === "check") {
+    if (arg === undefined) throw new Error("usage: bun scripts/heat-rule.ts check <heat.tsv>");
+    const r = checkHeatLog(arg);
+    console.log(r.why);
+    return r.code;
+  }
+  if (cmd !== "admit") throw new Error("usage: bun scripts/heat-rule.ts admit | check <heat.tsv>");
+  if (process.env.LETHAL_HEAT_WAIT_SKIP === "1") {
+    if (process.env.GITHUB_ACTIONS === "true") {
+      console.error("heavy-slot: heat wait skipped (LETHAL_HEAT_WAIT_SKIP under GitHub Actions)");
+      return 0;
+    }
+    console.error(
+      "heavy-slot: LETHAL_HEAT_WAIT_SKIP is for CI only (GITHUB_ACTIONS is not true); not admitting",
+    );
+    return 2;
+  }
+  const root = process.env.LETHAL_THERMAL_ROOT || "/sys/class/thermal";
+  try {
+    const ok = await admitWhenCool({
+      read: () => readZoneC(root),
+      sleep: (s) => new Promise((r) => setTimeout(r, s * 1000)),
+      log: (l) => console.error(l),
+      intervalS: seconds("LETHAL_HEAT_INTERVAL_S", READING_INTERVAL_S),
+      maxWaitS: seconds("LETHAL_HEAT_WAIT_MAX_S", ADMIT_MAX_WAIT_S),
+    });
+    return ok ? 0 : 75;
+  } catch (e) {
+    if (e instanceof NoHeatSensorError) {
+      console.error(`heavy-slot: no heat sensor, not admitting (PR-720): ${e.message}`);
+      return 2;
+    }
+    throw e;
+  }
+}
+
+if (import.meta.main) process.exit(await main());
