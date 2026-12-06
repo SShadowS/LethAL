@@ -17722,6 +17722,13 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
         return false;
       }
       if (p.next !== stop.stopNext) return false;
+      // PR-671 §3 step 6 (PR-577 r2 S5): an E0 stop sends no covered call, so it stands only once the batch has an
+      // attested covered run (§G). Before that, the E0 mutant runs unpruned and earns it; a SUFFIX-C walk sends its
+      // kept calls, which attest by themselves.
+      if (stop.label === "e0" && !args.attestation.clean) {
+        pruneNotStopped ??= "e0-unattested";
+        return false;
+      }
       const fail = pruneStopFailure({
         held: held !== undefined || heldErr !== undefined,
         notReproduced: notReproduced !== undefined,

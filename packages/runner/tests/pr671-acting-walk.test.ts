@@ -467,7 +467,7 @@ describe("PR-671 step 3a: the acting walk", () => {
     r.store.close();
   });
 
-  test("E0: no test reaches, so the walk sends nothing under the mutant, and the row says e0", async () => {
+  test("E0 (§3 step 6): the batch's first E0 mutant runs unpruned to earn the attested run; later E0 mutants stop", async () => {
     const path = evidencePath();
     const first = await go({
       prune: shadowSeed(path),
@@ -481,33 +481,31 @@ describe("PR-671 step 3a: the acting walk", () => {
       prune: on(path),
       setup: (b) => {
         b.reached = new Set();
+        b.reachUnderMutant = new Set(); // no test reaches under the mutant either: the batch-end audit matches
       },
     });
-    // The walk sends nothing under M0001; the only calls are §4's batch-end audit of it (evidence, never a verdict).
-    expect(underM1(r.backend)).toEqual(FULL_PLAN);
-    expect(r.store.listPruneAudits(1).map((a) => [a.mutantId, a.kind])).toEqual([
-      ["M0001", "batch-end"],
+    const rows = r.store
+      .listPruneShadow(1)
+      .filter((x) => /^M000/.test(x.mutantId))
+      .map((x) => {
+        const p = x.payload as { pruned?: string; notStopped?: string };
+        return [x.mutantId, p.pruned ?? null, p.notStopped ?? null];
+      });
+    // §3 step 6: the batch's first E0 mutant runs unpruned (named), and earns §G's attested run; the later ones stop.
+    expect(rows).toEqual([
+      ["M0001", null, "e0-unattested"],
+      ["M0002", "e0", null],
+      ["M0003", "e0", null],
     ]);
-    expect(r.payload.pruned).toBe("e0");
-    expect(r.payload.prunedTests).toHaveLength(5);
-    // TODAY, until §3 step 6 (E0 attestation): an all-E0 batch earns no attested covered run, so §G discards its
-    // verdicts. Every mutant of the batch is `error` with §G's named note (outside the score), it is NOT re-run, and
-    // the run is QUARANTINED (exit 3). Pinned here so step 6 must change it on purpose; `on` stays CLI-refused till then.
-    const rows = r.store.db.query("SELECT verdict, failure_note FROM mutants").all() as {
-      verdict: string;
-      failure_note: string | null;
-    }[];
-    console.log(`[test note] all-E0 batch rows: ${rows.length}`);
-    expect(rows.length).toBeGreaterThan(0);
-    for (const row of rows) {
-      expect(row.verdict).toBe("error");
-      expect(row.failure_note ?? "").toContain("unattested artifact");
-      expect(row.failure_note ?? "").toContain(
-        "verdicts discarded, container quarantined (design §G)",
-      );
-    }
-    expect(r.report.mutants.every((m) => m.verdict === "error")).toBe(true);
-    expect(r.report.quarantined).toBeDefined();
+    expect(underM1(r.backend)).toEqual(FULL_PLAN);
+    // M0002's three calls are §4's batch-end audit of it (evidence); M0003 sends nothing.
+    expect(r.store.listPruneAudits(1).map((a) => [a.mutantId, a.kind])).toEqual([
+      ["M0002", "batch-end"],
+    ]);
+    expect(r.backend.manyCalls.filter((c) => c.active === "M0003")).toEqual([]);
+    // Before step 6 §G discarded this batch's verdicts and quarantined the tier (result.md, 2026-12-05).
+    expect(r.report.quarantined).toBeUndefined();
+    expect(r.report.mutants.map((m) => m.verdict)).toEqual(["survived", "survived", "survived"]);
     r.store.close();
   });
 
