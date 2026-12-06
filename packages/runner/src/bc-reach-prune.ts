@@ -7,9 +7,8 @@
  * - `shadow`: `plan`, plus the warm replay per key and the E0/SUFFIX decision per mutant, recorded; NOTHING is dropped,
  *   so every verdict comes from the same calls a `plan` run sends (legs A, A′);
  * - `on` (PR-671 step 3a): a file the qualification record admits runs the acting walk (a single replay or lent
- *   evidence, then the walk stops after c(r)); every other file runs as `plan`. Reachable only through
- *   `SessionConfig.bcReachPrune`: the environment still refuses it (`bc-reach-prune-on-not-built`) until the audit and
- *   the mismatch path are built.
+ *   evidence, then the walk stops after c(r)); every other file runs as `plan`. `LETHAL_BC_REACH_PRUNE_AUDIT` sets its
+ *   audit share N (default 10); it always reads the evidence store, so it needs `bcdev.replayEvidenceStore`.
  */
 import { type BackendKind, type TestMethodRef, isBcdev } from "./backend";
 import {
@@ -233,10 +232,22 @@ export function bcReachPruneFromEnv(
       "bc-reach-prune-bad-value",
       `LETHAL_BC_REACH_PRUNE_REUSE=${reuse}; only 1 or unset`,
     );
-  if (reuse === "1" && raw !== "plan" && raw !== "shadow")
+  const auditN = env.LETHAL_BC_REACH_PRUNE_AUDIT ?? "";
+  // PR-671 §4: the audit share N is `on`'s alone; its range (2 to 100) is `assertBcReachPruneOn`'s, below.
+  if (auditN !== "" && raw !== "on")
+    throw new BcReachPruneRefusedError(
+      "bc-reach-prune-bad-value",
+      `LETHAL_BC_REACH_PRUNE_AUDIT=${auditN} needs LETHAL_BC_REACH_PRUNE=on`,
+    );
+  if (auditN !== "" && !/^[0-9]+$/.test(auditN))
+    throw new BcReachPruneRefusedError(
+      "bc-reach-prune-audit-n",
+      `LETHAL_BC_REACH_PRUNE_AUDIT=${auditN}; a whole number from 2 to 100`,
+    );
+  if (reuse === "1" && raw !== "plan" && raw !== "shadow" && raw !== "on")
     throw new BcReachPruneRefusedError(
       "bc-reach-prune-reuse-needs-prune",
-      "LETHAL_BC_REACH_PRUNE_REUSE=1 needs LETHAL_BC_REACH_PRUNE=shadow or plan",
+      "LETHAL_BC_REACH_PRUNE_REUSE=1 needs LETHAL_BC_REACH_PRUNE=shadow, plan or on",
     );
   if (reuse === "1" && (replayEvidenceStore === undefined || replayEvidenceStore === ""))
     throw new BcReachPruneRefusedError(
@@ -251,15 +262,26 @@ export function bcReachPruneFromEnv(
       );
     return undefined;
   }
-  if (raw === "on")
-    throw new BcReachPruneRefusedError(
-      "bc-reach-prune-on-not-built",
-      "`on` drops tests, and its audit and attestation are not built yet; use `shadow` or `plan`",
-    );
+  // PR-671 §2: `on` reads its qualification from the evidence store, so it always uses it (REUSE=1 is implied).
+  if (raw === "on") {
+    if (replayEvidenceStore === undefined || replayEvidenceStore === "")
+      throw new BcReachPruneRefusedError(
+        "bc-reach-prune-reuse-no-store",
+        "LETHAL_BC_REACH_PRUNE=on needs replayEvidenceStore (the path of the evidence file) in the backend section of lethal.config.json: the qualification lives there",
+      );
+    const s: BcReachPruneSettings = {
+      mode: "on",
+      doubleReplay: double === "1",
+      reuse: { storePath: replayEvidenceStore },
+      ...(auditN !== "" ? { auditN: Number(auditN) } : {}),
+    };
+    assertBcReachPruneOn(s); // a double replay, and N out of 2 to 100, by name
+    return s;
+  }
   if (raw !== "plan" && raw !== "shadow")
     throw new BcReachPruneRefusedError(
       "bc-reach-prune-bad-value",
-      `LETHAL_BC_REACH_PRUNE=${raw}; one of off, plan, shadow`,
+      `LETHAL_BC_REACH_PRUNE=${raw}; one of off, plan, shadow, on`,
     );
   if (double === "1" && raw !== "shadow")
     throw new BcReachPruneRefusedError(
