@@ -62,6 +62,11 @@ The legs:
   - R1371: such a pass is not a full pass, and it says so. A leg EM that measured nothing (skipped, refused, failed, or
     no key matched) writes `echoModeStatus` into `.gated`, a line `<tag>: EM: <why>: not a full pass`, `; EM: <why>` on
     the pass line, and `; EM: <why> on <tag>` on the script's final line.
+  - R1371 carry: a re-gate whose record already holds EM keys measured under the same five inputs (binary sha256,
+    sidecar sha256, config file sha256, realpath'd folders' sha, and `echoDropCodeSha`, the sha of EM's own code,
+    `EM_CODE_FILES` in the update script) copies those keys and logs `leg EM carried from the record gated at ...`; no
+    daemon starts. Any input that differs, or is missing, runs leg EM again (about 30 min). A test pins that every repo
+    import of the two EM files is listed in `EM_CODE_FILES` or exempted by name.
   - Making the entry on a fresh gate root: write `<gate root>/echo-mode.config.json` as
     `{"assemblyDirs": ["<folder>"], "probeType": {"assembly": "Newtonsoft.Json", "type": "Newtonsoft.Json.Linq.JObject"}}`.
     `<folder>` is the absolute path of a folder holding the BC service tier's .NET assemblies (`Newtonsoft.Json.dll`
