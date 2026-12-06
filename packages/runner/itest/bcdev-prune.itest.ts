@@ -41,8 +41,6 @@ import { ArtifactCompiler, defaultArtifactIo } from "../src/artifact";
 import {
   type BcReachPruneSettings,
   PRUNE_CEILING_MS,
-  PRUNE_GRACE_MS,
-  assertBcReachPruneConfig,
   bcReachPruneFromEnv,
 } from "../src/bc-reach-prune";
 import { BcDevMcpBackend } from "../src/bcdev-backend";
@@ -79,15 +77,20 @@ import {
 } from "./gate-warnings";
 import { assertKillsReproduced, latestRunId } from "./kill-reproduction";
 import {
+  NEVER_ACTED_WHY,
   PRUNE_PROJECT_DIR,
   PRUNE_SELECTOR_IDS,
   PRUNE_TABLE,
-  PRUNE_TEST_CODEUNIT,
   PRUNE_TEST_DIR,
   type PruneLegTag,
   type PruneRow,
   type ShadowRowRead,
   assertPruneTestApp,
+  batchEndProblems,
+  layoutProblems,
+  leakedDropped,
+  mutantPruneRows,
+  prunedKillers,
   siteKeyOf,
   suffixCKillPopulation,
 } from "./prune-fixture";
@@ -124,13 +127,16 @@ interface LegResult {
   /** Each mutant by its full site key. */
   readonly byKey: ReadonlyMap<string, Mutant>;
   readonly shadow: readonly ShadowRowRead[];
-  readonly batchEndAudits: readonly { mutantId: string; siteKey: string }[];
+  readonly batchEndAudits: readonly { mutantId: string; siteKey: string; tests: unknown }[];
   /** `test_results` methods per mutant code (criterion 5). */
   readonly testMethods: ReadonlyMap<string, readonly string[]>;
   readonly mutantRows: number;
 }
 
-/** The leg's prune settings, through the CLI's own parser and refusals (so the gate runs what `lethal run` would). */
+/**
+ * The leg's prune settings, through the CLI's own env parser (`bcReachPruneFromEnv`, its refusals included). The
+ * config refusals (`assertBcReachPruneConfig`) run inside `runSession` on the session's own config.
+ */
 function settingsFor(leg: LegName, evidence: string | undefined): BcReachPruneSettings {
   const env: Record<string, string> =
     leg === "ref"
@@ -151,19 +157,6 @@ function settingsFor(leg: LegName, evidence: string | undefined): BcReachPruneSe
   const s = bcReachPruneFromEnv(env, evidence);
   if (s === undefined)
     throw new Error(`${GATE}/${leg}: no prune settings from ${JSON.stringify(env)}`);
-  assertBcReachPruneConfig({
-    backendKind: "bcdev",
-    hosted: false,
-    coverageMode: "fenced",
-    group: {
-      maxMethodsPerCall: Number.POSITIVE_INFINITY,
-      requestCeilingMs: PRUNE_CEILING_MS,
-      stopGraceMs: PRUNE_GRACE_MS,
-    },
-    resume: false,
-    hybrid: false,
-    lend: false,
-  });
   return s;
 }
 
@@ -325,29 +318,10 @@ function assertTable(r: LegResult): void {
   assertLayout(r);
 }
 
-/** Every leg: the batch `od` is empty, and SC's pair shares M0099's first planned call. */
+/** Every leg: one prune row per table mutant, the batch `od` empty, SC's pair in M0099's first planned call. */
 function assertLayout(r: LegResult): void {
-  assert.equal(r.shadow.length, PRUNE_FIGURES.mutants, `${r.leg}: prune rows (one per mutant)`);
-  // §6's `od` rule: every test passes alone and in any order, so no row names an order-dependent test.
-  const od = r.shadow.flatMap((s) => {
-    const p = s.payload as { od?: unknown };
-    return Array.isArray(p.od) && p.od.length > 0 ? [`${s.siteKey}: ${JSON.stringify(p.od)}`] : [];
-  });
-  assert.deepEqual(od, [], `${r.leg}: the batch od must be empty`);
-  // SC's precondition: P1 (the stamper) and P2 (the reader) share M0099's first call; P4 is in a later one.
-  const sc = r.shadow.find(
-    (s) => s.siteKey === PRUNE_TABLE.find((x) => x.code === "M0099")?.siteKey,
-  );
-  assert.ok(sc !== undefined, `${r.leg}: no prune row for M0099`);
-  const p = sc.payload as { tests?: string[]; calls?: number[][] };
-  const callOf = (name: string) =>
-    (p.calls ?? []).findIndex((c) =>
-      c.some((i) => p.tests?.[i] === `${PRUNE_TEST_CODEUNIT}::${name}`),
-    );
-  assert.ok(
-    callOf("P1Stamp") === 0 && callOf("P2Read") === 0 && callOf("P4Fill") > 0,
-    `${r.leg}: M0099's plan is not [P1, P2, ...], [... P4]: ${JSON.stringify(p)}`,
-  );
+  const problems = layoutProblems(r.shadow);
+  assert.deepEqual(problems, [], `${r.leg}: layout`);
 }
 
 /** Criterion 1: an `on` leg equals REF per mutant. */
@@ -383,27 +357,18 @@ function assertNoDroppedKills(on: LegResult, ref: LegResult): void {
     .map((c) => PRUNE_TABLE.find((r) => r.code === c)?.siteKey ?? c)
     .sort();
   assert.deepEqual(population, want, `${on.leg}: criterion 2's population (decisionC/droppedC)`);
-  let pruned = 0;
-  for (const s of on.shadow) {
-    const tests = (s.payload as { acting?: { prunedTests?: unknown } }).acting?.prunedTests;
-    if (!Array.isArray(tests)) continue;
-    for (const t of tests) {
-      pruned++;
-      assert.ok(
-        typeof t === "string" && t.startsWith(`${PRUNE_TEST_CODEUNIT}::`),
-        `${on.leg}: pruned test ${String(t)} is not in the one test codeunit; the qualified join below would be empty`,
-      );
-    }
-    const killer = ref.byKey.get(s.siteKey)?.killingTest;
-    if (killer !== undefined)
-      assert.ok(
-        !tests.includes(`${PRUNE_TEST_CODEUNIT}::${killer}`),
-        `${on.leg}: ${s.siteKey}'s REF killer ${killer} was pruned`,
-      );
-  }
+  const refKiller = new Map(
+    [...ref.byKey].flatMap(([k, m]) =>
+      m.killingTest !== undefined ? [[k, m.killingTest] as const] : [],
+    ),
+  );
+  const { problems, pruned, pairs } = prunedKillers(on.shadow, refKiller);
+  assert.deepEqual(problems, [], `${on.leg}: criterion 2, pruned tests`);
   assert.ok(pruned > 0, `${on.leg}: no pruned test at all; criterion 2 checked nothing`);
+  // `pairs` is 0 here by design (every stopped mutant is a REF survivor): the population above carries the risk.
   console.log(
-    `  [${on.leg}] criterion 2: population ${population.length}, ${pruned} pruned tests, 0 dropped kills`,
+    `  [${on.leg}] criterion 2: population ${population.length} (${population.join(", ")}), ${pruned} pruned tests, ` +
+      `${pairs} (pruned walk, REF killer) pairs compared, 0 dropped kills`,
   );
 }
 
@@ -478,6 +443,9 @@ function assertOnLeg(r: LegResult, leg: "on" | "on-audit" | "on-min"): void {
     ...PRUNE_FIGURES.neverActed.map((file) => [file, false] as const),
   ]);
   assert.deepEqual(acts, want, `${leg}: which files act`);
+  // Rule 2 only: a file off for any other reason (no shadow run, stale, disqualified) is not "never acted on".
+  for (const q of s.qualification.filter((x) => !x.act))
+    assert.equal(q.why, NEVER_ACTED_WHY, `${leg}: ${q.file} is off for another reason`);
   // Criterion 5 (and the same no-write rule wherever a batch-end audit runs): the audit is evidence only.
   assert.deepEqual(
     r.batchEndAudits
@@ -493,20 +461,28 @@ function assertOnLeg(r: LegResult, leg: "on" | "on-audit" | "on-min"): void {
   );
   for (const code of f.batchEnd) {
     const row = PRUNE_TABLE.find((x) => x.code === code);
+    // The audit's own record: its full S ran and every test passed, so "match" is not a match on nothing.
+    const audit = r.batchEndAudits.find((a) => a.siteKey === row?.siteKey);
+    assert.deepEqual(batchEndProblems(code, audit?.tests), [], `${leg}: ${code}'s batch-end audit`);
     const dropped = (
-      r.shadow.find((x) => x.siteKey === row?.siteKey)?.payload as {
+      mutantPruneRows(r.shadow).find((x) => x.siteKey === row?.siteKey)?.payload as {
         acting?: { prunedTests?: string[] };
       }
     )?.acting?.prunedTests;
     assert.ok(dropped !== undefined && dropped.length > 0, `${leg}: ${code} has no dropped tests`);
-    const ran = r.testMethods.get(code) ?? [];
-    const leaked = dropped.filter((t) => ran.some((m) => t.endsWith(`::${m}`)));
+    // shortcut: rows the audit might write with a NULL mutant_code are not seen; the unit tests pin that it writes none.
+    const leaked = leakedDropped(dropped, r.testMethods.get(code) ?? []);
     assert.deepEqual(
       leaked,
       [],
       `${leg}: ${code}'s batch-end audit wrote test rows for dropped tests`,
     );
   }
+  // Amendment 3: each pruned survivor's site key, so A1's key form is visible in the log.
+  const stopped = r.report.mutants
+    .filter((m) => m.prune?.stopped === true)
+    .map((m) => `${m.mutantCode} ${siteKeyOf(m)}`);
+  console.log(`  [${leg}] stopped: ${stopped.join("; ")}`);
   console.log(
     `  [${leg}] E0 ${s.counts.e0}, SUFFIX-C ${s.counts.suffixC}, stopped ${s.counts.stopped}, ` +
       `walk audits ${s.audits.walk}, batch-end ${s.audits.batchEnd}, not stopped ${JSON.stringify(s.counts.notStoppedByCheck)}`,

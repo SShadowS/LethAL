@@ -1,5 +1,7 @@
 /**
- * PR-671 step 5: the two guards `itest:bcdev-prune` rests on, pinned without a server.
+ * PR-671 step 5: the predicates `itest:bcdev-prune` rests on, pinned without a server. Besides the two below, the
+ * layout, criterion 2's killer join and criterion 5's checks (gate review B1, B2, M1, M2, MINOR 2), on rows whose test
+ * keys come from the orchestrator's own `pruneTestKey`.
  * - Condition 1 (orchestrator, 2026-12-06): the gate admits only the pinned hand-built tests app. A changed test body
  *   is refused; a recompile of the recorded source is admitted.
  * - Review MINOR 2: criterion 2's population is read from `decisionC`/`droppedC`, never from `prunedTests`, which is
@@ -11,9 +13,17 @@ import {
   PRUNE_TABLE,
   PruneTestAppRefusedError,
   assertPruneTestApp,
+  batchEndProblems,
+  layoutProblems,
+  leakedDropped,
+  mutantPruneRows,
+  pruneKey,
+  prunedKillers,
   suffixCKillPopulation,
 } from "../itest/prune-fixture";
 import { appContentIdentity } from "../src/baseline-snapshot";
+import { pruneTestKey } from "../src/bc-reach-prune";
+import { testKeyOf } from "../src/selection";
 import { entriesOf, navxPackage } from "./helpers/navx-package";
 
 const BODY = `codeunit 50100 "Invented Tests"\n{\n    [Test]\n    procedure ReadsEight()\n    begin\n        if 8 <> 8 then Error('x');\n    end;\n}\n`;
@@ -58,18 +68,28 @@ describe("condition 1: the gate measures only the pinned tests app", () => {
   });
 });
 
+// Every key below is built by the orchestrator's own `pruneTestKey` (review B1: the gate once spelled them `75150::X`).
+const ref = (method: string) => ({ codeunitId: 75150, codeunitName: "Prune Tests", method });
+const K = (method: string) => pruneTestKey(ref(method));
+const row = (siteKey: string, payload: unknown, mutantId = "M") => ({ mutantId, siteKey, payload });
+const keyOf = (code: string) => PRUNE_TABLE.find((r) => r.code === code)?.siteKey ?? code;
+
+describe("the gate's test keys are the prune's own", () => {
+  test("pruneKey is pruneTestKey for the fixture's one codeunit", () => {
+    expect(pruneKey("P4Fill")).toBe(K("P4Fill"));
+    expect(pruneKey("P4Fill")).not.toBe(testKeyOf(ref("P4Fill")));
+  });
+});
+
 describe("criterion 2's population (review MINOR 2)", () => {
-  const killedKey = "src/PruneStamp.al|13|lethal.remove-assignment|463|469";
+  const killedKey = keyOf("M0099");
   // M0099's ON row as the orchestrator writes it: a decided SUFFIX-C whose walk ended at its kill in call 1, so the
   // stop never happened and `acting.prunedTests` is empty while `droppedC` names the dropped call.
-  const killedInCr = {
-    siteKey: killedKey,
-    payload: {
-      decisionC: "SUFFIX",
-      droppedC: ["75150::P4Fill"],
-      acting: { prunedTests: [], pruned: null },
-    },
-  };
+  const killedInCr = row(killedKey, {
+    decisionC: "SUFFIX",
+    droppedC: [K("P4Fill")],
+    acting: { prunedTests: [], pruned: null },
+  });
 
   test("a SUFFIX-C kill whose walk never reached the stop is in the population", () => {
     expect(suffixCKillPopulation([killedInCr], new Set([killedKey]))).toEqual([killedKey]);
@@ -77,20 +97,81 @@ describe("criterion 2's population (review MINOR 2)", () => {
 
   test("rows that are not a decided SUFFIX-C with a dropped tail, or not a REF kill, are not", () => {
     const rows = [
-      {
-        siteKey: "a",
-        payload: {
-          decisionC: "E0",
-          droppedC: ["75150::T01ScoreMode1"],
-          acting: { prunedTests: [] },
-        },
-      },
-      { siteKey: "b", payload: { decisionC: "SUFFIX", droppedC: [], acting: { prunedTests: [] } } },
-      { siteKey: "c", payload: { decisionC: "none", droppedC: [] } },
-      { siteKey: "d", payload: { decisionC: "SUFFIX", droppedC: ["75150::P4Fill"] } },
-      { siteKey: "e", payload: null },
+      row("a", { decisionC: "E0", droppedC: [K("T01ScoreMode1")], acting: { prunedTests: [] } }),
+      row("b", { decisionC: "SUFFIX", droppedC: [], acting: { prunedTests: [] } }),
+      row("c", { decisionC: "none", droppedC: [] }),
+      row("d", { decisionC: "SUFFIX", droppedC: [K("P4Fill")] }),
+      row("e", null),
     ];
     expect(suffixCKillPopulation(rows, new Set(["a", "b", "c", "e"]))).toEqual([]);
+  });
+
+  test("a pruned REF killer is caught, and the pairs compared are counted", () => {
+    const stopped = row(keyOf("M0098"), { acting: { prunedTests: [K("P4Fill")] } });
+    const none = prunedKillers([stopped], new Map());
+    expect(none).toEqual({ problems: [], pruned: 1, pairs: 0 });
+    const hit = prunedKillers([stopped], new Map([[keyOf("M0098"), "P4Fill"]]));
+    expect(hit.pairs).toBe(1);
+    expect(hit.problems.join()).toContain("REF killer P4Fill was pruned");
+    const foreign = prunedKillers(
+      [row("x", { acting: { prunedTests: ["75150::P4Fill"] } })],
+      new Map(),
+    );
+    expect(foreign.problems.join()).toContain("outside the codeunit");
+  });
+});
+
+describe("every leg's layout (review B2)", () => {
+  // A plan row for every table mutant; M0099's carries the planned calls [P1,P2,P3],[P4].
+  const sc = {
+    tests: ["P1Stamp", "P2Read", "P3Fill", "P4Fill"].map(K),
+    calls: [[0, 1, 2], [3]],
+    od: [],
+  };
+  const rows = PRUNE_TABLE.map((r) => row(r.siteKey, r.code === "M0099" ? sc : { od: [] }, r.code));
+  const markers = [
+    row("(run)", { mode: "on", doubleReplay: false }, ""),
+    row("(reuse-audit)|k1", { key: "k1", auditMs: 31000 }, ""),
+  ];
+
+  test("the run and reuse-audit marker rows are not counted as mutants", () => {
+    expect(mutantPruneRows([...markers, ...rows])).toHaveLength(PRUNE_FIGURES.mutants);
+    expect(layoutProblems([...markers, ...rows])).toEqual([]);
+  });
+
+  test("a missing row, an od entry or another plan is a problem", () => {
+    expect(layoutProblems(rows.slice(1)).join()).toContain("prune rows: 114");
+    const od = rows.map((r) =>
+      r.mutantId === "M0001" ? row(r.siteKey, { od: [K("P1Stamp")] }, "M0001") : r,
+    );
+    expect(layoutProblems(od).join()).toContain("od");
+    const split = rows.map((r) =>
+      r.mutantId === "M0099" ? row(r.siteKey, { ...sc, calls: [[0], [1, 2], [3]] }, "M0099") : r,
+    );
+    expect(layoutProblems(split).join()).toContain("M0099's plan");
+    const spelled = rows.map((r) =>
+      r.mutantId === "M0099"
+        ? row(r.siteKey, { ...sc, tests: sc.tests.map((t) => t.replace(".", "::")) }, "M0099")
+        : r,
+    );
+    expect(layoutProblems(spelled).join()).toContain("M0099's plan");
+  });
+});
+
+describe("criterion 5: the batch-end audit (review M1 and MINOR 2)", () => {
+  test("a dropped test written under the audited mutant's code is a leak", () => {
+    expect(leakedDropped([K("P4Fill")], ["P1Stamp", "P2Read", "P3Fill"])).toEqual([]);
+    expect(leakedDropped([K("P4Fill")], ["P1Stamp", "P4Fill"])).toEqual([K("P4Fill")]);
+  });
+
+  test("the audit must have run its full S, every test passing", () => {
+    const tests = (o: string) =>
+      ["P1Stamp", "P2Read", "P3Fill", "P4Fill"].map((m) => ({ test: K(m), outcome: o }));
+    expect(batchEndProblems("M0098", tests("pass"))).toEqual([]);
+    expect(batchEndProblems("M0098", tests("pass").slice(0, 3)).join()).toContain("not its full S");
+    expect(batchEndProblems("M0098", tests("fail")).join()).toContain("not passing");
+    expect(batchEndProblems("M0098", []).join()).toContain("not its full S");
+    expect(batchEndProblems("M0015", [{ test: K("T01ScoreMode1"), outcome: "pass" }])).toEqual([]);
   });
 });
 

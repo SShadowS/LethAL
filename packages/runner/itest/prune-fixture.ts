@@ -5,17 +5,19 @@
  * master aa1bcd0a3 plus its §6 amendments), copied row for row by a script that parsed the committed doc. It was
  * written BEFORE any run of any leg; it is never edited toward a live run without a new pre-commitment.
  *
- * Kept out of the itest so its two guards (the test-app pin and criterion 2's population) are unit-tested
- * (tests/pr671-prune-fixture.test.ts) without a server.
+ * Kept out of the itest so its predicates (the test-app pin, criterion 2's population and killer join, the layout,
+ * criterion 5's audit checks) are unit-tested (tests/pr671-prune-fixture.test.ts) without a server, on rows keyed by
+ * the orchestrator's own `pruneTestKey`.
  */
 import { join } from "node:path";
+import { pruneTestKey } from "../src/bc-reach-prune";
 
 const FIXTURES = join(import.meta.dir, "..", "..", "..", "fixtures");
 export const PRUNE_PROJECT_DIR = join(FIXTURES, "sandbox-prune");
 export const PRUNE_TEST_DIR = join(FIXTURES, "sandbox-prune-tests");
 /** Inside the target's id range 75100-75149: the default 79199 would be refused by alc (AL0297). */
 export const PRUNE_SELECTOR_IDS = { selectorId: 75149, controlId: 75148, tableId: 75147 };
-/** The fixture's one test codeunit: a bare `killingTest` qualifies to `75150::<name>` (no other codeunit to confuse). */
+/** The fixture's one test codeunit: a bare `killingTest` qualifies to `pruneKey(<name>)` (no other codeunit to confuse). */
 export const PRUNE_TEST_CODEUNIT = 75150;
 
 /** What an `on` leg does with a mutant (§5's last three columns). */
@@ -1373,11 +1375,117 @@ export function assertPruneTestApp(
     );
 }
 
+/**
+ * A test of the fixture in the prune's own key form (`pruneTestKey`: `75150.P1Stamp`), the form of every test in a
+ * prune row (`tests`, `droppedC`, `acting.prunedTests`) and a batch-end audit's `tests`. Built by the real function,
+ * so the gate's joins cannot drift from the orchestrator's spelling (review B1).
+ */
+export const pruneKey = (method: string): string =>
+  pruneTestKey({ codeunitId: PRUNE_TEST_CODEUNIT, codeunitName: "Prune Tests", method });
+
 /** One `bc_prune_shadow` row as the gate reads it (the payload is the orchestrator's prune row, JSON). */
 export interface ShadowRowRead {
+  readonly mutantId: string;
   readonly siteKey: string;
   readonly payload: unknown;
 }
+
+/**
+ * The per-mutant rows only (review B2): a run also writes its `(run)` marker and, in `on`, one `(reuse-audit)|<key>`
+ * row per audited reuse key, all with an empty `mutantId`; the orchestrator's own seeding filter drops them the same way.
+ */
+export function mutantPruneRows(rows: readonly ShadowRowRead[]): ShadowRowRead[] {
+  return rows.filter((r) => r.mutantId !== "");
+}
+
+/**
+ * Every leg's layout (pre-commitment amendment 5, spec §6): exactly one prune row per table mutant, by site key; no row
+ * names an order-dependent test (`od` empty); and SC's pair shares M0099's first planned call while P4 is in a later
+ * one. Returns the problems, empty when it holds.
+ */
+export function layoutProblems(rows: readonly ShadowRowRead[]): string[] {
+  const out: string[] = [];
+  const mine = mutantPruneRows(rows);
+  const keys = mine.map((r) => r.siteKey).sort();
+  const want = PRUNE_TABLE.map((r) => r.siteKey).sort();
+  if (JSON.stringify(keys) !== JSON.stringify(want))
+    out.push(`prune rows: ${keys.length} by site key, not the table's ${want.length}`);
+  for (const r of mine) {
+    const od = (r.payload as { od?: unknown } | null)?.od;
+    if (Array.isArray(od) && od.length > 0) out.push(`${r.siteKey}: od ${JSON.stringify(od)}`);
+  }
+  const sc = mine.find((r) => r.siteKey === PRUNE_TABLE.find((x) => x.code === "M0099")?.siteKey);
+  const p = (sc?.payload ?? {}) as { tests?: unknown; calls?: unknown };
+  const tests = Array.isArray(p.tests) ? p.tests : [];
+  const calls = Array.isArray(p.calls) ? (p.calls as unknown[]) : [];
+  const callOf = (m: string) =>
+    calls.findIndex((c) => Array.isArray(c) && c.some((i) => tests[i as number] === pruneKey(m)));
+  if (!(callOf("P1Stamp") === 0 && callOf("P2Read") === 0 && callOf("P4Fill") > 0))
+    out.push(`M0099's plan is not [P1, P2, ...], [... P4]: ${JSON.stringify(p)}`);
+  return out;
+}
+
+/**
+ * Criterion 2's second half: no REF killer is among an `on` row's `prunedTests`. Returns the problems and how many
+ * (pruned walk, REF killer) pairs were compared, so a 0 is printed and never read as a result (review M2): every
+ * stopped mutant is a REF survivor here, so the pairs are expected to be 0 and the population is
+ * `suffixCKillPopulation`'s.
+ */
+export function prunedKillers(
+  onRows: readonly ShadowRowRead[],
+  refKiller: ReadonlyMap<string, string>,
+): { readonly problems: string[]; readonly pruned: number; readonly pairs: number } {
+  const problems: string[] = [];
+  let pruned = 0;
+  let pairs = 0;
+  for (const r of mutantPruneRows(onRows)) {
+    const tests = (r.payload as { acting?: { prunedTests?: unknown } } | null)?.acting?.prunedTests;
+    if (!Array.isArray(tests) || tests.length === 0) continue;
+    pruned += tests.length;
+    const foreign = tests.filter((t) => typeof t !== "string" || !t.startsWith(pruneKey("")));
+    if (foreign.length > 0)
+      problems.push(`${r.siteKey}: pruned tests outside the codeunit ${JSON.stringify(foreign)}`);
+    const killer = refKiller.get(r.siteKey);
+    if (killer === undefined) continue;
+    pairs++;
+    if (tests.includes(pruneKey(killer)))
+      problems.push(`${r.siteKey}: its REF killer ${killer} was pruned`);
+  }
+  return { problems, pruned, pairs };
+}
+
+/**
+ * Criterion 5's tripwire: the `test_results` methods written under a batch-end-audited mutant's code must not include
+ * any of its dropped tests (the audit is evidence only). `ran` holds bare method names, as `test_results.method` does.
+ */
+export function leakedDropped(dropped: readonly string[], ran: readonly string[]): string[] {
+  return dropped.filter((t) => ran.some((m) => pruneKey(m) === t));
+}
+
+/** Each batch-end audit's full S, as the hand table orders it (§5): every test must pass under the mutant. */
+export const BATCH_END_S: Readonly<Record<string, readonly string[]>> = {
+  M0015: ["T01ScoreMode1"],
+  M0098: ["P1Stamp", "P2Read", "P3Fill", "P4Fill"],
+};
+
+/** A batch-end audit row's tests must be its mutant's full S, every one a pass (review MINOR 2: "match" on nothing). */
+export function batchEndProblems(code: string, tests: unknown): string[] {
+  const want = BATCH_END_S[code];
+  if (want === undefined) return [`${code}: no expected S for a batch-end audit`];
+  const got = Array.isArray(tests) ? (tests as { test?: unknown; outcome?: unknown }[]) : [];
+  const ran = got.map((t) => String(t.test)).sort();
+  const out: string[] = [];
+  if (JSON.stringify(ran) !== JSON.stringify(want.map(pruneKey).sort()))
+    out.push(`${code}: the audit ran ${JSON.stringify(ran)}, not its full S`);
+  const notPass = got
+    .filter((t) => t.outcome !== "pass")
+    .map((t) => `${String(t.test)}=${String(t.outcome)}`);
+  if (notPass.length > 0) out.push(`${code}: audit tests not passing: ${notPass.join(", ")}`);
+  return out;
+}
+
+/** Rule 2's reason, word for word (bc-prune-qualification.ts): the only `act: false` criterion 6 accepts. */
+export const NEVER_ACTED_WHY = "no E0 or SUFFIX-C row: never acted on";
 
 /**
  * Criterion 2's population (review MINOR 2): REF kills whose ON row decided SUFFIX-C with a non-empty dropped tail.
