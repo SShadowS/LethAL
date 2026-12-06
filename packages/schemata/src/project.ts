@@ -587,7 +587,8 @@ export interface MutantManifestEntry {
   /**
    * R72 — carried verbatim from `MutationSpec.platformKillMechanism` (engine). A syntactic property
    * of the SITE saying that if this mutant dies, the platform rather than the suite is the likely
-   * cause. Present only where an operator recognised one; absent is not a claim of the opposite.
+   * cause. Present only where an operator recognised one, or (R1359, `linux-report-save`) the runner
+   * tagged the mutant's procedure; absent is not a claim of the opposite.
    *
    * Typed as a bare `string` here rather than as the engine's union, deliberately: a manifest is
    * read back off disk from runs this build did not produce, and a value written by an older or

@@ -339,6 +339,7 @@ import {
   fileHoldsWrappedObject,
   wrappedRuleFor,
 } from "./line-map";
+import { linuxReportSaveTagger } from "./linux-report-save";
 import {
   type CostModel,
   DaemonChurnGuard,
@@ -1477,6 +1478,8 @@ export async function generateMutationSet(
     let caseLabelCollisionsHere = 0;
     const hangRefusedHere = new Map<string, number>();
     const carrierFile = canCarryMutationSelectorVar(root);
+    // R1359: per file, since it caches members by start offset.
+    const tagReportSave = linuxReportSaveTagger(ctx);
     visit(root, (node) => {
       for (const op of walkedOperators) {
         const targeted = op.targets(node, ctx);
@@ -1528,7 +1531,7 @@ export async function generateMutationSet(
               // whole batch. Counted and named below, never a silent shrink.
               caseLabelCollisionsHere++;
             } else if (validation.ok) {
-              specs.push(spec);
+              specs.push(tagReportSave(spec));
             } else {
               warn(
                 "mutation-spec-rejected",

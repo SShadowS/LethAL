@@ -261,12 +261,24 @@ is republished. `lethal run` refuses at that point with `UpgradeNotRestoredError
    the old target build, after a strip with dependents ("a newer version ... was already installed"), and the same dependent build
    ("A duplicate package ID is detected") unless it was unpublished first.
 
-### BC for Linux cannot render RDLC reports (R908, R1121)
+### BC for Linux cannot render RDLC reports (R908, R1121, R1359)
 Every server here runs BC for Linux. Its startup hook stubs out the Windows Reporting Service, so any test that renders an RDLC
 report fails with "RDLC report rendering is not implemented on Linux BC".
 - **At baseline**, such a test is red and is left out (R908).
 - **Under a mutant**, a test that newly reaches a render fails on the stub, not on an assertion. LethAL keeps the kill and lists it
   under `platformArtifactKills`, mechanism `linux-rdlc-stub` (R1121), so a reader can discount it.
+- **A save whose result is used fails silently (R1359).** Measured on `bc1` (BC 28.4, 2026-12-06), for a report with an RDLC
+  layout:
+  - `Ok := Report.SaveAs(...)` returns false and writes 0 bytes. It raises nothing. `GetLastErrorText` then holds the stub text,
+    and `GetLastErrorCode` is `Report`.
+  - The statement form, `Report.SaveAs(...);`, raises the stub text.
+  - Word layouts (saved as Word or PDF) and Excel layouts render in both forms.
+
+  So code that tests the result sees "the save failed", and the test's failure text need not say why. LethAL keeps such a kill and
+  lists it under mechanism `linux-report-save` when the mutant sits in the procedure or trigger that holds the save (a
+  statement-form save counts too inside a `[TryFunction]`, which catches its error). The tag is
+  dropped only when the saved report is in the project and has no RDLC layout. It cannot see a mutant in a caller of that
+  procedure, or a layout chosen at run time. Survivors on such a path are not listed (R1363).
 - **To score these mutants honestly**, use BC for Windows, or tests that do not render the report.
 
 ## How a gate reads a server
