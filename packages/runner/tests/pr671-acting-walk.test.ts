@@ -17,6 +17,7 @@ import type {
 } from "../src/backend";
 import {
   type BcReachPruneSettings,
+  PRUNE_UNCHECKED_NOTE_PREFIX,
   type WalkStep,
   assertBcReachPruneOn,
   attemptedSetGap,
@@ -26,6 +27,8 @@ import {
   pruneAuditPicked,
   pruneStopFailure,
 } from "../src/bc-reach-prune";
+import { PRUNE_AUDIT_MISMATCH_EXIT_CODE, exitCodeForReport } from "../src/cli";
+import type { RunEvent } from "../src/events";
 import type { Lease, LeaseApi } from "../src/lease";
 import {
   type LeaseTimers,
@@ -341,6 +344,7 @@ async function go(o: {
   o.storeSetup?.(store);
   const warnings: { code: string; message: string }[] = [];
   const scored: { mutantId: string; pruneMarker: unknown }[] = [];
+  const events: RunEvent[] = [];
   const cfg: SessionConfig = {
     backend,
     store,
@@ -360,6 +364,7 @@ async function go(o: {
     },
     emit: [
       (e) => {
+        events.push(e);
         if (e.type === "warning") warnings.push({ code: e.code, message: e.message });
         if (e.type === "mutant-scored")
           scored.push({ mutantId: e.mutant.mutantId, pruneMarker: e.pruneMarker });
@@ -374,6 +379,7 @@ async function go(o: {
     report,
     warnings,
     scored,
+    events,
     payload: row?.payload as Record<string, unknown>,
   };
 }
@@ -918,6 +924,30 @@ describe("PR-671 §4 (3c): the audit of a picked pruned survivor is the unpruned
       check: "dropped-failed",
       test: "79100.T4",
     });
+    // 3d: the mismatch path. A confirmed kill: the event is not unconfirmed. The kill itself is not bucketed.
+    expect(r.events.filter((e) => e.type === "prune-audit-mismatch")).toEqual([
+      expect.objectContaining({ mutantId: "M0001", kind: "walk", check: "dropped-failed" }),
+    ]);
+    expect(r.events.some((e) => e.type === "prune-audit-mismatch" && e.unconfirmed === true)).toBe(
+      false,
+    );
+    expect(exitCodeForReport(r.report)).toBe(PRUNE_AUDIT_MISMATCH_EXIT_CODE);
+    // The run-wide stop: every later mutant of the batch runs as plan, named, and no batch-end audit is sent.
+    const later = r.store.listPruneShadow(1).filter((x) => /^M000[2-9]$/.test(x.mutantId));
+    expect(later.length).toBeGreaterThan(0);
+    for (const x of later)
+      expect((x.payload as { qualification?: unknown }).qualification).toEqual({
+        act: false,
+        why: "a prune audit disagreed this run",
+      });
+    expect(r.store.listPruneAudits(1)).toEqual([]);
+    // The killed mutant's own file is disqualified too (`alsoFile`), although no row of it was bucketed.
+    const q = new Database(path, { readonly: true });
+    const dq = q
+      .query("SELECT COUNT(*) AS n FROM bc_prune_qualification WHERE disqualified IS NOT NULL")
+      .get() as { n: number };
+    q.close();
+    expect(dq.n).toBe(1);
     r.store.close();
   });
 
@@ -972,6 +1002,7 @@ describe("PR-671 §4 (3c): the audit of a picked pruned survivor is the unpruned
       expect(classifyPruneAudit({ ...base, verdict: "error", cause, steps: [] })).toMatchObject({
         result: "mismatch",
         check: "dropped-failed",
+        unconfirmed: true, // spec r8: counted on its own
       });
     for (const cause of ["stranded", "group-run-error", "stop-outcome-unconfirmed"])
       expect(classifyPruneAudit({ ...base, verdict: "error", cause, steps: [] }).result).toBe(
@@ -996,7 +1027,7 @@ describe("PR-671 §4 (3c): the batch-end minimum audit", () => {
         .all() as { method: string }[]
     ).map((r) => r.method);
 
-  test("a dropped test that reaches in the batch-end re-run: recorded as a mismatch, and the row is NOT touched", async () => {
+  test("3d: a batch-end mismatch buckets every pruned survivor (store AND report), disqualifies, warns, exits 10", async () => {
     const path = await seeded();
     const r = await go({ prune: on(path) }); // the default stub: every test reaches under the mutant
     const audits = r.store.listPruneAudits(1);
@@ -1007,10 +1038,64 @@ describe("PR-671 §4 (3c): the batch-end minimum audit", () => {
       result: { result: "mismatch", check: "dropped-reached", test: "79100.T3" },
     });
     expect((audits[0]?.tests as unknown[]).length).toBe(5);
-    // Evidence only: M0001 stays a pruned survivor, and its test rows are the walk's two, not the audit's five.
-    expect(r.report.mutants.find((x) => x.mutantCode === "M0001")?.verdict).toBe("survived");
-    expect(r.payload.pruned).toBe("suffix 3");
+    // The audit's own calls write no test rows: M0001's are the walk's two, and its prune record keeps the stop.
     expect(m1Tests(r.store)).toEqual(["T1", "T2"]);
+    expect(r.payload.pruned).toBe("suffix 3");
+    // §5: the bucket, in the store (by note) and in the report built from the events (by cause).
+    const row = r.store.db
+      .query("SELECT verdict, failure_note FROM mutants WHERE mutant_code = 'M0001'")
+      .get() as { verdict: string; failure_note: string };
+    expect(row.verdict).toBe("error");
+    expect(row.failure_note.startsWith(PRUNE_UNCHECKED_NOTE_PREFIX)).toBe(true);
+    const m1 = r.report.mutants.find((x) => x.mutantCode === "M0001");
+    expect(m1?.verdict).toBe("error");
+    expect(m1?.cause).toBe("prune-unchecked");
+    expect(m1?.failureNote).toBe(row.failure_note);
+    // Store and report agree on every row's verdict.
+    const stored = r.store.db
+      .query("SELECT mutant_code AS code, verdict FROM mutants ORDER BY mutant_code")
+      .all() as { code: string; verdict: string }[];
+    expect(
+      r.report.mutants.map((x) => ({ code: x.mutantCode, verdict: x.verdict as string })),
+    ).toEqual(stored);
+    // One typed event, the warning, the caveat, the exit code.
+    expect(r.events.filter((e) => e.type === "prune-audit-mismatch")).toEqual([
+      expect.objectContaining({ mutantId: "M0001", kind: "batch-end", check: "dropped-reached" }),
+    ]);
+    expect(r.warnings.filter((w) => w.code === "bc-reach-prune-audit-mismatch")).toHaveLength(1);
+    expect(r.report.validity.caveats).toContain("prune-audit-mismatch");
+    expect(exitCodeForReport(r.report)).toBe(PRUNE_AUDIT_MISMATCH_EXIT_CODE);
+    // The file is disqualified in the evidence store, with the bucket's note.
+    const q = new Database(path, { readonly: true });
+    const dq = q
+      .query("SELECT file, disqualified FROM bc_prune_qualification WHERE disqualified IS NOT NULL")
+      .all() as { file: string; disqualified: string }[];
+    q.close();
+    expect(dq.map((x) => x.file)).toEqual([String(m1?.file).replaceAll("\\", "/")]);
+    expect(dq[0]?.disqualified).toBe(row.failure_note);
+    r.store.close();
+  });
+
+  test("3d: with no mismatch, a pruned survivor stays `survived`, and nothing is disqualified", async () => {
+    const path = await seeded();
+    const r = await go({
+      prune: on(path),
+      setup: (b) => {
+        b.reachUnderMutant = new Set(["T1"]);
+      },
+    });
+    expect(r.store.listPruneAudits(1).map((a) => (a.result as { result: string }).result)).toEqual([
+      "match",
+    ]);
+    expect(r.report.mutants.find((x) => x.mutantCode === "M0001")?.verdict).toBe("survived");
+    expect(r.events.some((e) => e.type === "prune-audit-mismatch")).toBe(false);
+    expect(r.report.validity.caveats).not.toContain("prune-audit-mismatch");
+    const q = new Database(path, { readonly: true });
+    const n = q
+      .query("SELECT COUNT(*) AS n FROM bc_prune_qualification WHERE disqualified IS NOT NULL")
+      .get() as { n: number };
+    q.close();
+    expect(n.n).toBe(0);
     r.store.close();
   });
 
@@ -1106,7 +1191,7 @@ describe("PR-671 §4 (3c): the batch-end minimum audit", () => {
         ["c"],
         [pass("a"), { test: "c", outcome: "timeout", reachedActive: true }],
       ),
-    ).toEqual({ result: "mismatch", check: "dropped-failed", test: "c" });
+    ).toEqual({ result: "mismatch", check: "dropped-failed", test: "c", unconfirmed: true });
     expect(
       classifyBatchEndAudit(["c"], [{ test: "a", outcome: "fail", reachedActive: true }]).result,
     ).toBe("inconclusive");

@@ -23,6 +23,7 @@ import {
   serializeKey,
   twinSiteOf,
 } from "./selection";
+import { PRUNE_UNCHECKED_NOTE_PREFIX } from "./bc-reach-prune";
 import { TIER_SLOWDOWN_REASON_PREFIX } from "./tier-slowdown";
 import { RETIRED_V2_BACKEND, v2RetiredRun } from "./v2-retired";
 import { commonWorkDate } from "./workdate-guard";
@@ -607,6 +608,8 @@ function parseTestNarrowing(value: string | null, runId: number): TestNarrowing 
 
 /** Verdicts `invalidateBatch` leaves as they are (and so does the R513 read-time rewrite). */
 const INVALIDATION_KEEPS_SQL = "('error', 'known-survivor')";
+/** PR-671 spec r8: a lost batch or a degraded window overwrites a `[prune-unchecked]` error (the stronger claim). */
+const INVALIDATION_SKIPS_SQL = `(verdict IN ${INVALIDATION_KEEPS_SQL} AND COALESCE(instr(failure_note, '${PRUNE_UNCHECKED_NOTE_PREFIX}'), 0) <> 1)`;
 /** R1227: a row recorded after the run's degraded window began (`degraded_windows`). `m` is the
  *  mutants alias. */
 const IN_DEGRADED_WINDOW_SQL =
@@ -2759,7 +2762,7 @@ export class ResultsStore {
         `UPDATE mutants SET verdict = 'error', failure_note = ?, killing_test = NULL,
            killing_test_failure = NULL, kill_position = NULL, stop_evidence = NULL,
            kill_reproduced = NULL, reproduced_failure = NULL, reach = NULL
-         WHERE run_id = ? AND batch_index = ? AND verdict NOT IN ${INVALIDATION_KEEPS_SQL}`,
+         WHERE run_id = ? AND batch_index = ? AND NOT ${INVALIDATION_SKIPS_SQL}`,
       )
       .run(note, runId, batchIndex);
     const r = this.db.query("SELECT changes() AS n").get() as { n: number };
@@ -2896,6 +2899,31 @@ export class ResultsStore {
     }
   }
 
+  /**
+   * PR-671 §5: after a prune-audit mismatch, every `survived` row of the run whose prune record's marker says "pruned
+   * survivor" (joined on mutant code AND batch) becomes `error` with `PRUNE_UNCHECKED_NOTE_PREFIX`, in one UPDATE. Any
+   * other row (a kill, an error, a re-walk, a non-pruned survivor) is untouched. Run again at each batch's teardown and
+   * at run end. Returns the files of the rows it changed (one entry per row).
+   */
+  markPruneUnchecked(runId: number, note: string): string[] {
+    if (!note.startsWith(PRUNE_UNCHECKED_NOTE_PREFIX))
+      throw new Error(`markPruneUnchecked: the note must begin ${PRUNE_UNCHECKED_NOTE_PREFIX}`);
+    return (
+      this.db
+        .query(
+          `UPDATE mutants AS m SET verdict = 'error', failure_note = ?, killing_test = NULL,
+             killing_test_failure = NULL, kill_position = NULL, stop_evidence = NULL,
+             kill_reproduced = NULL, reproduced_failure = NULL
+           WHERE m.run_id = ? AND m.verdict = 'survived' AND EXISTS (SELECT 1 FROM bc_prune_shadow p
+             WHERE p.run_id = m.run_id AND p.mutant_id = m.mutant_code
+               AND json_extract(p.payload, '$.marker.prunedSurvivor') = 1
+               AND json_extract(p.payload, '$.marker.batchIndex') = m.batch_index)
+           RETURNING file`,
+        )
+        .all(note, runId) as { file: string }[]
+    ).map((r) => r.file);
+  }
+
   /** PR-606: whether the run ran under the reach prune (it wrote any prune record). */
   hasPruneShadow(runId: number): boolean {
     return (
@@ -2976,7 +3004,7 @@ export class ResultsStore {
           `UPDATE mutants SET verdict = 'error', failure_note = ?, killing_test = NULL,
              killing_test_failure = NULL, kill_position = NULL, stop_evidence = NULL,
              kill_reproduced = NULL, reproduced_failure = NULL, reach = NULL
-           WHERE run_id = ? AND id > ? AND COALESCE(carried, 0) = 0 AND verdict NOT IN ${INVALIDATION_KEEPS_SQL}`,
+           WHERE run_id = ? AND id > ? AND COALESCE(carried, 0) = 0 AND NOT ${INVALIDATION_SKIPS_SQL}`,
         )
         .run(stored.note, runId, stored.afterMutantId);
       return stored;

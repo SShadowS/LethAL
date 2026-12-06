@@ -379,7 +379,9 @@ export type Caveat =
   // PR-511: every report of a bcdev-client run, coverage on or off: the mode's open risks.
   | "client-mode-risks"
   // PR-511 (amendment 4 item 2): the coverage settings could not be put back after the run. From the warning itself.
-  | "client-suite-restore-failed";
+  | "client-suite-restore-failed"
+  // PR-671 §5: a prune audit disagreed this run (from the `prune-audit-mismatch` event, bucket empty or not).
+  | "prune-audit-mismatch";
 
 /**
  * R403 phase C: one test the arm filter dealt with, as `SessionReport.excludedTests` lists it.
@@ -1141,6 +1143,19 @@ export const CAVEAT_INTERPRETATIONS: Record<Caveat, Interpretation> = {
       "user's coverage settings on that server were not restored.",
     basis: "R1170",
   },
+  "prune-audit-mismatch": {
+    meaning:
+      "A bcdev reach-prune audit disagreed with the prune this run: a dropped test failed under a mutation or reached " +
+      "its line. Pruning stopped for the rest of the run, replay reuse went off and its evidence was marked stale, " +
+      "every pruned survivor of the run is `error` / `prune-unchecked` (outside the score), and the files involved " +
+      "are disqualified from pruning until their source changes. The `bc-reach-prune-audit-mismatch` warning names " +
+      "the mutant, the dropped test and the check; one marked unconfirmed was a failure that was never a confirmed " +
+      "kill (possibly a flaky test). Re-run the affected files (PR-671 §5).",
+    entailedNegative:
+      "Not a claim that any reported kill or non-pruned survivor is wrong: those were measured with every covering " +
+      "test. Not a claim that the prune lost a kill in every file, only that this run cannot vouch for it.",
+    basis: "R1289",
+  },
 };
 
 /**
@@ -1263,7 +1278,9 @@ export type MutantErrorCause =
   // PR-479 (479a): ActivateForClient gave no usable answer; the op may be active, and the lane is quarantined.
   | "client-activation-unknown"
   // PR-479 (479a): a bcdev-client op failed one of its named row checks (the note names the check).
-  | "client-run-failed";
+  | "client-run-failed"
+  // PR-671 §5: a pruned survivor of a run in which a prune audit disagreed; not re-run in the run.
+  | "prune-unchecked";
 
 /**
  * What each `MutantErrorCause` MEANS for a reader, and — because both are facts about LethAL's OWN
@@ -1626,6 +1643,17 @@ export const ERROR_CAUSE_INTERPRETATIONS: Record<MutantErrorCause, Interpretatio
     entailedNegative:
       "Not `killed` and not `survived`: a run whose rows fail a check proves nothing about the mutant.",
     basis: "R1170",
+  },
+  "prune-unchecked": {
+    meaning:
+      "The mutant survived the tests the bcdev reach prune kept, but a prune audit of this run disagreed with the " +
+      "prune (a dropped test failed under a mutation, or reached its line), so no pruned survivor of the run is " +
+      "trusted. It was not re-run inside the run: its file is disqualified from pruning, so a fresh run of that file " +
+      "runs every covering test (PR-671 §5).",
+    entailedNegative:
+      "Not `survived` and not `killed`: a dropped test may kill it, or may not. Not a claim that this mutant's own " +
+      "prune was wrong; only one audit disagreed. Outside `mutationScore` and its denominator.",
+    basis: "R1289",
   },
 };
 
@@ -4093,6 +4121,8 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
     caveats.push("run-timings-void");
   // PR-658 - see CAVEAT_INTERPRETATIONS["run-froze"]. From the warning itself, on every host: no field.
   if (events.some((e) => e.type === "warning" && e.code === "run-froze")) caveats.push("run-froze");
+  // PR-671 §5 - see CAVEAT_INTERPRETATIONS["prune-audit-mismatch"]. From the event, even when nothing was bucketed.
+  if (events.some((e) => e.type === "prune-audit-mismatch")) caveats.push("prune-audit-mismatch");
   // PR-589 review S3: the run's own suspend-log verdict, so a reader (bench-record) never re-judges a window it can
   // only guess. `void` wins over `clean`; absent when the host had no log (or the report predates PR-589).
   const suspendLog: "clean" | "void" | undefined = events.some(
@@ -4686,6 +4716,7 @@ function errorBreakdown(r: SessionReport): string {
     "client-kill-unreached",
     "client-activation-unknown",
     "client-run-failed",
+    "prune-unchecked",
   ];
   const parts: string[] = [];
   for (const cause of named) {

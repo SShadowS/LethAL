@@ -106,7 +106,8 @@
               "kill-ledger-off",
               "client-no-coverage",
               "client-mode-risks",
-              "client-suite-restore-failed"
+              "client-suite-restore-failed",
+              "prune-audit-mismatch"
             ]
           }
         },
@@ -592,7 +593,8 @@
               "left-out-test-reach",
               "client-kill-unreached",
               "client-activation-unknown",
-              "client-run-failed"
+              "client-run-failed",
+              "prune-unchecked"
             ]
           },
           "withheldKill": {

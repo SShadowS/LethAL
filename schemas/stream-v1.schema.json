@@ -1252,6 +1252,56 @@
       "additionalProperties": false,
       "required": [
         "type",
+        "mutantId",
+        "batchIndex",
+        "kind",
+        "check",
+        "test",
+        "seq"
+      ],
+      "properties": {
+        "type": {
+          "const": "prune-audit-mismatch"
+        },
+        "mutantId": {
+          "type": "string"
+        },
+        "batchIndex": {
+          "type": "number"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "walk",
+            "batch-end"
+          ]
+        },
+        "check": {
+          "type": "string",
+          "enum": [
+            "dropped-failed",
+            "dropped-reached"
+          ]
+        },
+        "test": {
+          "type": "string"
+        },
+        "unconfirmed": {
+          "const": true
+        },
+        "seq": {
+          "type": "number"
+        },
+        "atMs": {
+          "type": "number"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
         "afterSeq",
         "reason",
         "seq"
@@ -2124,7 +2174,8 @@
             "left-out-test-reach",
             "client-kill-unreached",
             "client-activation-unknown",
-            "client-run-failed"
+            "client-run-failed",
+            "prune-unchecked"
           ]
         },
         "killingTestFailure": {

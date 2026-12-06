@@ -23,6 +23,19 @@ import { objectKeyOf } from "./selection";
 
 export type PruneMode = "plan" | "shadow" | "on";
 
+/** PR-671 §5: the `failure_note` prefix of a pruned survivor a prune-audit mismatch left unchecked (no cause column). */
+export const PRUNE_UNCHECKED_NOTE_PREFIX = "[prune-unchecked]";
+
+/** PR-671 §5: the note of every bucketed row, from the run's FIRST mismatch; the store and the fold both write it. */
+export function pruneUncheckedNote(e: {
+  readonly mutantId: string;
+  readonly kind: string;
+  readonly check: string;
+  readonly test: string;
+}): string {
+  return `${PRUNE_UNCHECKED_NOTE_PREFIX} a prune audit disagreed this run (${e.kind} audit of ${e.mutantId}: ${e.check}, dropped test ${e.test}), so no pruned survivor of the run is trusted; its file is disqualified, so a fresh run runs every covering test (PR-671 §5).`;
+}
+
 export interface BcReachPruneSettings {
   readonly mode: PruneMode;
   /** Shadow only: each key's replay runs twice, both fresh, and the two must agree (spec §3 S7). */
@@ -60,6 +73,8 @@ export type PruneAuditResult =
       readonly result: "mismatch";
       readonly check: "dropped-failed" | "dropped-reached";
       readonly test: string;
+      /** Spec r8: the dropped test's failure was not a confirmed kill (counted on its own, to read flakes by). */
+      readonly unconfirmed?: true;
     }
   | { readonly result: "inconclusive"; readonly cause: string };
 
@@ -89,6 +104,7 @@ export function classifyPruneAudit(a: {
       result: "mismatch",
       check: "dropped-failed",
       test: a.killer ?? `(a dropped test: ${a.cause})`,
+      unconfirmed: true,
     };
   if (a.verdict !== "survived") return { result: "inconclusive", cause: a.cause ?? a.verdict };
   for (const test of a.dropped) {
@@ -137,7 +153,7 @@ export function classifyBatchEndAudit(
   if (bad !== undefined) {
     if (bad.outcome === "fail" || bad.outcome === "timeout")
       return dropped.includes(bad.test)
-        ? { result: "mismatch", check: "dropped-failed", test: bad.test }
+        ? { result: "mismatch", check: "dropped-failed", test: bad.test, unconfirmed: true }
         : { result: "inconclusive", cause: `kept test ${bad.test} did not pass (${bad.outcome})` };
     return { result: "inconclusive", cause: `${bad.test} ended ${bad.outcome}` };
   }

@@ -385,6 +385,7 @@ The `instead` column is guidance.
 | `7` | **Time budget reached.** `--time-budget` ran out; the report is partial, so run with `--resume` to continue (with a new `--progress-out` path: a resume refuses a file that already holds events, R1253). |
 | `8` | **No mutable lines.** `--lines` or `--changed-since` kept no mutation site; nothing ran and no report is written (`--dry-run` exits `8` too). A CI can treat it as a pass. Lines whose sites LethAL refused (hang-capable, an undecided `#if`) exit `1`, not `8`. With `--operator` or `--exclude-operator` an earlier check can exit `1` first. |
 | `9` | **Survivors on the changed lines.** Only with `--fail-on-survivors`, which is refused (exit `1`) without `--lines` or `--changed-since`. Survivors that al-runner-v3 caveats are listed apart and do not count. Advisory by default. |
+| `10` | **Prune audit mismatch.** Only with the bcdev reach prune in mode `on`: an audit found a dropped test that failed under a mutation or reached its line, so every pruned survivor is an `error` (`prune-unchecked`) and the survivor list is not complete (`validity.caveats` carries `prune-audit-mismatch`). Quarantine (`3`) wins over it; it wins over `4`, `7` and `9`. |
 
 `4` is returned when `validity.caveats` carries `all-errors`. When a run is both quarantined and
 scored nothing, `3` wins. `7` is returned when `validity.caveats` carries `time-budget-reached`; the

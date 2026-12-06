@@ -1,7 +1,7 @@
 import { compareCodeUnits } from "@lethal/schemata";
 import { type BackendCapabilities, type TestMethodRef, isBcServer } from "./backend";
+import { pruneUncheckedNote } from "./bc-reach-prune";
 import type { ConfirmGiven, ConfirmRecord } from "./confirm";
-import type { HybridBatchDecision, HybridGiven, HybridRecord } from "./hybrid-run";
 import type { DependencyReportSourceRecord } from "./dependency-report-source";
 import type { EquivalenceMark } from "./equivalence-marks";
 import type { RunEvent } from "./events";
@@ -12,6 +12,7 @@ import {
   type RefusedExcludedFile,
   buildExcludedSites,
 } from "./excluded-sites";
+import type { HybridBatchDecision, HybridGiven, HybridRecord } from "./hybrid-run";
 import type { IsolationChoiceRow } from "./isolation-auto";
 import type { ChangedSinceSource, LineRange } from "./line-filter";
 import { isBcdevNotRunBaselineRow, isNotRunBaselineRow } from "./not-run-survivors";
@@ -352,6 +353,34 @@ interface BatchInvalidation {
 // in emission order after full accumulation (rather than inline, mid-loop) is what makes this
 // correct regardless of whether a `batch-invalidated` event happens to arrive before or after the
 // mutant events it invalidates: see `foldEvents`'s doc comment for the order-independence note.
+/** What an invalidation or a degraded window leaves: a caused error (but `prune-unchecked`, spec r8), a known survivor. */
+const keepsOver = (o: SessionOutcome): boolean =>
+  (o.cause !== undefined && o.cause !== "prune-unchecked") || o.verdict === "known-survivor";
+
+/**
+ * PR-671 §5: after a `prune-audit-mismatch`, every outcome a `mutant-scored` with `pruneMarker.prunedSurvivor` made, and
+ * still `survived`, is `error` / `prune-unchecked` with the FIRST mismatch's note (the store's `markPruneUnchecked`).
+ * Runs BEFORE the invalidation and window passes, which override it (spec r8), so event order does not matter.
+ */
+export function applyPruneUnchecked(
+  outcomes: SessionOutcome[],
+  pruned: WeakSet<SessionOutcome>,
+  note: string | undefined,
+): void {
+  if (note === undefined) return;
+  for (let i = 0; i < outcomes.length; i++) {
+    const o = outcomes[i];
+    if (o === undefined || !pruned.has(o) || o.verdict !== "survived") continue;
+    outcomes[i] = {
+      mutant: o.mutant,
+      verdict: "error",
+      batchIndex: o.batchIndex,
+      failureNote: note,
+      cause: "prune-unchecked",
+    };
+  }
+}
+
 export function applyBatchInvalidations(
   outcomes: SessionOutcome[],
   invalidations: readonly BatchInvalidation[],
@@ -360,7 +389,7 @@ export function applyBatchInvalidations(
     for (let i = 0; i < outcomes.length; i++) {
       const o = outcomes[i];
       if (o === undefined || o.batchIndex !== inv.batchIndex) continue;
-      if (o.cause !== undefined || o.verdict === "known-survivor") continue;
+      if (keepsOver(o)) continue;
       outcomes[i] = {
         mutant: o.mutant,
         verdict: "error",
@@ -406,7 +435,7 @@ export function applyDegradedWindows(
     if (o === undefined) continue;
     const seq = scoredSeq.get(o);
     if (seq === undefined || seq <= w.afterSeq) continue;
-    if (o.cause !== undefined || o.verdict === "known-survivor") continue;
+    if (keepsOver(o)) continue;
     outcomes[i] = {
       mutant: o.mutant,
       verdict: "error",
@@ -652,6 +681,8 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
   const invalidations: BatchInvalidation[] = [];
   const degradedWindows: DegradedWindow[] = [];
   const scoredSeq = new WeakMap<SessionOutcome, number>();
+  const prunedSurvivors = new WeakSet<SessionOutcome>(); // PR-671 §5
+  let pruneUnchecked: string | undefined;
   let carriedCount = 0;
   let carriedAcrossRestartCount = 0;
   let strandedSkipCount = 0;
@@ -954,7 +985,10 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
           ...(e.runner !== undefined ? { runner: e.runner } : {}),
         });
         // R1227: which stream position scored it, for `degraded-window`.
-        for (const pushed of outcomes.slice(-1)) scoredSeq.set(pushed, e.seq);
+        for (const pushed of outcomes.slice(-1)) {
+          scoredSeq.set(pushed, e.seq);
+          if (e.pruneMarker?.prunedSurvivor === true) prunedSurvivors.add(pushed);
+        }
         // R206: a warm kill is a kill whose position is KNOWN and greater than 1; a kill without a
         // position is never counted (it predates the field), so this cannot read a default.
         if (isKill(e.verdict) && e.killPosition !== undefined && e.killPosition > 1) warmKills += 1;
@@ -1015,6 +1049,9 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
         break;
       case "batch-invalidated":
         invalidations.push({ batchIndex: e.batchIndex, reason: e.reason });
+        break;
+      case "prune-audit-mismatch":
+        pruneUnchecked ??= pruneUncheckedNote(e);
         break;
       case "degraded-window":
         degradedWindows.push({ afterSeq: e.afterSeq, reason: e.reason });
@@ -1259,6 +1296,7 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
 
   // See `applyBatchInvalidations`'s doc comment for the rule and why order-independence depends
   // on applying it in a second pass, after full accumulation.
+  applyPruneUnchecked(outcomes, prunedSurvivors, pruneUnchecked); // first: the two below override it (spec r8)
   applyBatchInvalidations(outcomes, invalidations);
   applyDegradedWindows(outcomes, scoredSeq, degradedWindows);
 

@@ -433,6 +433,21 @@ export type RunEventInput =
   | { readonly type: "batch-invalidated"; readonly batchIndex: number; readonly reason: string }
   | {
       /**
+       * PR-671 §5: a prune audit disagreed. The fold's second pass reads every outcome whose `mutant-scored` carried
+       * `pruneMarker.prunedSurvivor` and is still `survived` as `error` / `prune-unchecked`; a batch invalidation or a
+       * degraded window wins over it (spec r8). Not the warning (`bc-reach-prune-audit-mismatch`).
+       */
+      readonly type: "prune-audit-mismatch";
+      readonly mutantId: string;
+      readonly batchIndex: number;
+      readonly kind: "walk" | "batch-end";
+      readonly check: "dropped-failed" | "dropped-reached";
+      readonly test: string;
+      /** Spec r8: the dropped test's failure was not a confirmed kill. */
+      readonly unconfirmed?: true;
+    }
+  | {
+      /**
        * R1227: the BC tier stopped answering lease renews. Every `mutant-scored` event with a `seq`
        * greater than `afterSeq` (the last one seen when the first failed renew began) is read as an
        * `error` carrying `reason`, in the fold's second pass, as `batch-invalidated` is.

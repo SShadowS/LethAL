@@ -161,7 +161,8 @@
               "resumed-across-restart",
               "client-no-coverage",
               "client-mode-risks",
-              "client-suite-restore-failed"
+              "client-suite-restore-failed",
+              "prune-audit-mismatch"
             ]
           },
           "interpretation": { "$ref": "#/$defs/interpretation" }
@@ -416,7 +417,8 @@
               "left-out-test-reach",
               "client-kill-unreached",
               "client-activation-unknown",
-              "client-run-failed"
+              "client-run-failed",
+              "prune-unchecked"
             ],
             "description": "Present only when the report recorded a structural cause. Absent means the row's only account is `failureNote`."
           },

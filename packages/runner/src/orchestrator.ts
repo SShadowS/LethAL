@@ -150,6 +150,7 @@ import {
   type WalkStep,
   assertBcReachPruneOn,
   PRUNE_AUDIT_DEFAULT_N,
+  pruneUncheckedNote,
   type PruneAuditResult,
   attemptedSetGap,
   batchEndAuditCandidates,
@@ -4156,7 +4157,8 @@ interface PruneBatch {
     readonly store: ReplayEvidenceStore;
     readonly parts: BatchKeyParts;
     /** The run-level flag (`BatchScope.reuseRun`), shared by every batch. */
-    readonly run: { off: boolean };
+    /** `pruneMismatch`: PR-671 §5's run-wide stop flag, holding the FIRST mismatch's bucket note. */
+    readonly run: { off: boolean; pruneMismatch?: string };
   };
   /** PR-653: the audited, lendable entries; set once by `runMutantsOnBackend` before its first mutant. */
   reuse?: ReuseBatch;
@@ -6465,7 +6467,7 @@ interface BatchScope {
   /** PR-653: with the reuse knob, the run's installed-app fingerprints by closure ids (read once per run, by id). */
   readonly reuseMemo?: Map<string, Promise<string>>;
   /** PR-653 (M1): set by an audit mismatch; every later batch of the run lends and audits nothing (it may still seed). */
-  readonly reuseRun?: { off: boolean; readonly seeding?: SeedingRun };
+  readonly reuseRun?: { off: boolean; pruneMismatch?: string; readonly seeding?: SeedingRun };
   readonly sessionReuse: { warned: boolean; stopWarned?: boolean; wordingWarned?: boolean };
   readonly groupRuns: GroupRunSettings | undefined;
   readonly minMutantBudgetMs: number;
@@ -10301,7 +10303,9 @@ async function runSessionBody(
       payload: { mode: cfg.bcReachPrune.mode, doubleReplay: cfg.bcReachPrune.doubleReplay },
     });
   // PR-653's run-level reuse flag; PR-671 §2: a shadow run with the double replay also SEEDS the qualification.
-  const reuseRun: { off: boolean; readonly seeding?: SeedingRun } | undefined =
+  const reuseRun:
+    | { off: boolean; pruneMismatch?: string; readonly seeding?: SeedingRun }
+    | undefined =
     cfg.bcReachPrune?.reuse === undefined
       ? undefined
       : {
@@ -16650,10 +16654,15 @@ async function pruneBatchEndAudits(a: {
   readonly resourceKey: string | undefined;
   readonly nowIso: () => string;
   readonly stopHungSessions?: boolean;
+  /** PR-671 §5: a mismatch, after its record; the audits stop there (every pruned survivor is unchecked now). */
+  readonly onMismatch: (
+    mutantId: string,
+    r: Extract<PruneAuditResult, { result: "mismatch" }>,
+  ) => void;
 }): Promise<void> {
   let activated = false;
   let stopAudits = false; // a transport error: no further audit in this batch
-  for (const [file, candidates] of batchEndAuditCandidates(a.survivors, a.audited)) {
+  files: for (const [file, candidates] of batchEndAuditCandidates(a.survivors, a.audited)) {
     let conclusive = false;
     const causes: string[] = [];
     for (const c of candidates) {
@@ -16743,6 +16752,10 @@ async function pruneBatchEndAudits(a: {
         throw new Error(
           `the prune audit of ${c.mutantId} ended the session: ${abortSession} (R198, PR-671 §4)`,
         );
+      if (result.result === "mismatch") {
+        a.onMismatch(c.mutantId, result);
+        break files;
+      }
       if (result.result !== "inconclusive") {
         conclusive = true;
         break;
@@ -17050,6 +17063,61 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
       prune0.qualification.set(file, d);
     }
   }
+  // PR-671 §5: the run-wide flag lives on `reuseRun`, the one object every batch shares (`on` runs one lane).
+  const pruneRun = prune0?.reuseSetup?.run;
+  const NO_PRUNE_AFTER_MISMATCH = "a prune audit disagreed this run";
+  if (prune0 !== undefined && pruneRun?.pruneMismatch !== undefined)
+    for (const f of prune0.qualification.keys())
+      prune0.qualification.set(f, { act: false, why: NO_PRUNE_AFTER_MISMATCH });
+  // The bucket UPDATE (only after the flag), and every file it touched, plus `alsoFile`, disqualified. Returns the rows.
+  const settlePruneUnchecked = (alsoFile?: string): string[] => {
+    const note = pruneRun?.pruneMismatch;
+    if (note === undefined || prune0 === undefined) return [];
+    const rows = args.store.markPruneUnchecked(args.runId, note).map((f) => f.replaceAll("\\", "/"));
+    const storePath = prune0.settings.reuse?.storePath;
+    const parts = prune0.reuseSetup?.parts;
+    if (storePath === undefined || parts === undefined)
+      throw new Error("bc-reach-prune: a prune-audit mismatch with no evidence store — caller-contract violation");
+    const qstore = new QualificationStore(storePath);
+    for (const file of new Set([...rows, ...(alsoFile !== undefined ? [alsoFile] : [])])) {
+      const bytes = prune0.sources?.get(file);
+      if (bytes === undefined)
+        throw new Error(`bc-reach-prune: no source text for ${file}, so it cannot be disqualified (PR-671 §5)`);
+      qstore.disqualify(parts, file, sourceSha256Of(bytes), note, args.runId, args.nowIso());
+    }
+    return rows;
+  };
+  const onPruneMismatch = (
+    m: MutantManifestEntry,
+    kind: "walk" | "batch-end",
+    r: Extract<PruneAuditResult, { result: "mismatch" }>,
+  ): void => {
+    const setup = prune0?.reuseSetup;
+    if (prune0 === undefined || setup === undefined)
+      throw new Error("bc-reach-prune: a prune-audit mismatch with no reuse lineage — caller-contract violation");
+    const ev = { mutantId: m.mutantId, kind, check: r.check, test: r.test };
+    if (setup.run.pruneMismatch === undefined) {
+      setup.run.pruneMismatch = pruneUncheckedNote(ev);
+      setup.run.off = true;
+      setup.store.staleLineage(setup.parts.server, setup.parts.serverGeneration, setup.parts.databaseId);
+      for (const f of prune0.qualification.keys())
+        prune0.qualification.set(f, { act: false, why: NO_PRUNE_AFTER_MISMATCH });
+    }
+    args.emit({
+      type: "prune-audit-mismatch",
+      ...ev,
+      batchIndex: args.batchIndex,
+      ...(r.unconfirmed === true ? { unconfirmed: true as const } : {}),
+    });
+    const rows = settlePruneUnchecked(fileKeyOf(m));
+    const byFile = new Map<string, number>();
+    for (const f of rows) byFile.set(f, (byFile.get(f) ?? 0) + 1);
+    args.emit({
+      type: "warning",
+      code: "bc-reach-prune-audit-mismatch",
+      message: `[lethal] bc-reach-prune-audit-mismatch: the ${kind} audit of ${m.mutantId} found dropped test ${r.test} ${r.check === "dropped-failed" ? "failing" : "reaching the mutated line"}${r.unconfirmed === true ? " (unconfirmed: not a confirmed kill, possibly a flaky test)" : ""}. Pruning stopped for the run, replay reuse is off and its lineage stale; ${rows.length} pruned survivor(s) are now error / prune-unchecked${byFile.size > 0 ? ` (${[...byFile].map(([f, n]) => `${f}: ${n}`).join(", ")})` : ""}, and their files and ${fileKeyOf(m)} are disqualified. Re-run them (PR-671 §5).`,
+    });
+  };
   // PR-671 §4: this batch's pruned survivors (first walks, committed), and the files with a conclusive walk audit.
   const prunedSurvivors: {
     readonly file: string;
@@ -18720,12 +18788,15 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
     let pruneWrite:
       | { siteKey: string; mode: string; payload: object; marker: PruneMarker }
       | undefined;
+    // PR-671 §5: this walk's audit disagreed; the mismatch path runs once its row is committed.
+    let walkMismatch: Extract<PruneAuditResult, { result: "mismatch" }> | undefined;
     if (args.prune !== undefined && plan !== undefined) {
       const prune = args.prune;
       const siteKey = pruneSiteKey;
       // §4: the first walk's audit, judged on the first walk (a re-walk carries it: review M2).
       const audit = rw.cur !== undefined ? rw.cur.firstAudit : walkAudit();
       if (audit !== undefined && audit.result !== "inconclusive") auditedFiles.add(fileKeyOf(m));
+      if (audit?.result === "mismatch") walkMismatch = audit;
       try {
         const row = {
           siteKey,
@@ -19040,6 +19111,7 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
     // (another lane's stop), and then there is neither a row nor a warning for this mutant.
     const commitAndWarn = (): void => {
       commitRecord();
+      if (walkMismatch !== undefined) onPruneMismatch(m, "walk", walkMismatch);
       // PR-671 §4: a committed pruned survivor is a batch-end audit candidate for its file.
       if (
         pruneWrite?.marker.prunedSurvivor === true &&
@@ -19079,8 +19151,13 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
       break;
     }
   }
-  if (prunedSurvivors.length > 0)
+  if (prunedSurvivors.length > 0 && pruneRun?.pruneMismatch === undefined)
     await pruneBatchEndAudits({
+      onMismatch: (mutantId, r) => {
+        const s = prunedSurvivors.find((x) => x.mutantId === mutantId);
+        if (s === undefined) throw new Error(`prune audit: ${mutantId} is not a pruned survivor`);
+        onPruneMismatch(s.m, "batch-end", r);
+      },
       backend: args.backend,
       safety: args.safety,
       budgetOf,
@@ -19111,6 +19188,8 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
                   ? "a degraded window is open"
                   : undefined,
     });
+  // PR-671 §5: the batch's teardown pass of the bucket (a single lane: the last batch's is the run's end).
+  settlePruneUnchecked();
   flushTiming();
   if (timings !== undefined)
     args.backend.noteUnitTimings?.({

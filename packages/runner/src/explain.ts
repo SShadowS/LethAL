@@ -318,7 +318,8 @@ import { refuseRetiredV2Report } from "./v2-retired";
  * value `shaped-recheck-kills`, and PR-538 (still unreleased) `alone-recheck-verdicts`. PR-584 (still unreleased) adds
  * `run-timings-void`, PR-595 (still unreleased) `resume-baseline-drift`, and PR-596 (still unreleased)
  * `recheck-budget-exhausted`. PR-628 (still unreleased) adds the optional `$.survivors[].reachMeasuredInRun`, and PR-629 (still unreleased) the
- * same leaf on `--suggest`'s members. PR-658 (still unreleased) adds the caveat value `run-froze`.
+ * same leaf on `--suggest`'s members. PR-658 (still unreleased) adds the caveat value `run-froze`. PR-671 (still
+ * unreleased) adds the caveat value `prune-audit-mismatch` and the cause `prune-unchecked`.
  */
 export const EXPLAIN_SCHEMA_VERSION = 38;
 
