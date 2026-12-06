@@ -43,6 +43,7 @@ import {
   AlRunnerV3DependencySkippedError,
   AlRunnerV3IsolateTestsWithAutoRefusedError,
   AlRunnerV3NoTestRanError,
+  AlRunnerV3PerTestLanesKnobRefusedError,
   AlRunnerV3RowMissingError,
   AlRunnerV3ServeFallbackWarmupError,
   AlRunnerV3ServeStopUnsetError,
@@ -52,6 +53,7 @@ import {
   COST_READINGS_KEPT,
   ISOLATED_BASELINE_PROCESSES,
   MEMORY_WATCH_OVER_TICKS,
+  PERTEST_LANES_ENV,
   SPECULATE_BASELINE_ENV,
   UniformRefusalWatch,
   type V3KeptDrift,
@@ -8962,6 +8964,270 @@ describe("R948 C: the memory guard", () => {
     await r.b.activate(null);
     await expect(r.b.run(ref("A"), OPTS)).rejects.toThrow(/al-runner-v3-memory-bound/);
     expect(r.one.calls).toHaveLength(1);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// PR-707 (R1190, spec r2): the per-test fill spread over the lanes' daemons. Groups: [A, B] (CU),
+// [E, F] (CU_SP), [D] (CU3); the plan samples positions 1 (B) and 4 (D). Lane 1 joins after A's
+// answer and takes [E, F] (the memory gate's turns are in order), so lane 1's own sample is F.
+// ---------------------------------------------------------------------------------------------
+const CU_SP = 79107;
+SUITE_METHODS[CU_SP] = ["E", "F"];
+const SUITE_SP = [ref("A"), ref("B"), ref("E", CU_SP), ref("F", CU_SP), ref("D", CU3)];
+/** Admission open: no cgroup, ample free memory, 1 GiB per daemon. */
+const SPREAD_SEAMS: AlRunnerV3Backend["seams"] = {
+  memoryReader: () => undefined,
+  availableBytes: () => 1000 * GIB,
+  anonReader: () => GIB,
+};
+const spreadRig = (o: RigOpts = {}) =>
+  dbRig({
+    suite: SUITE_SP,
+    lanes: 2,
+    ...o,
+    extra: { isolateTests: true, ...(o.extra ?? {}) },
+    seams: { ...SPREAD_SEAMS, ...(o.seams ?? {}) },
+  });
+/** As the orchestrator under lanes: the owner's bracket, lane 0's view for the calls (R766 (b)). */
+async function spreadBaseline(r: Rig): Promise<TestVerdict[]> {
+  const v0 = r.views[0];
+  if (v0 === undefined) throw new Error("no lane 0 view");
+  r.b.baselinePhase(true);
+  try {
+    await v0.activate(null);
+    const out: TestVerdict[] = [];
+    for (const x of SUITE_SP) out.push(await v0.run(x, OPTS));
+    return out;
+  } finally {
+    await r.b.baselinePhase(false);
+  }
+}
+const laneOf = (r: Rig, q: Req) => /daemon-(\d+)$/.exec(r.serve.cwds[q.daemon] ?? "")?.[1];
+async function withEnv<T>(v: string | undefined, f: () => Promise<T>): Promise<T> {
+  const was = process.env[PERTEST_LANES_ENV];
+  if (v === undefined) delete process.env[PERTEST_LANES_ENV];
+  else process.env[PERTEST_LANES_ENV] = v;
+  try {
+    return await f();
+  } finally {
+    if (was === undefined) delete process.env[PERTEST_LANES_ENV];
+    else process.env[PERTEST_LANES_ENV] = was;
+  }
+}
+async function quietly<T>(f: () => Promise<T>): Promise<{ out: T; warned: string[] }> {
+  const warned: string[] = [];
+  const was = console.warn;
+  console.warn = (...a: unknown[]) => {
+    warned.push(a.map(String).join(" "));
+  };
+  try {
+    return { out: await f(), warned };
+  } finally {
+    console.warn = was;
+  }
+}
+
+describe("PR-707: the per-test fill spread over the lanes", () => {
+  // Red: requestBase without `tree` (A3); one queue per test, not per group; a lane that never joins.
+  test("lane 1 joins, reads lane 0's tree, keeps a codeunit's tests together in order, is sampled on its own; verdicts equal the one-lane fill's", async () => {
+    const log: string[] = [];
+    const seen: [string, string][] = [];
+    const { out: spread, warned } = await quietly(async () => {
+      const r = await spreadRig({ notify: (c, m) => seen.push([c, m]) });
+      const push = r.one.calls.push.bind(r.one.calls);
+      r.one.calls.push = (...x) => {
+        log.push("one-shot");
+        return push(...x);
+      };
+      const close = r.serve.closes.push.bind(r.serve.closes);
+      r.serve.closes.push = (...x) => {
+        for (const c of x) log.push(`close ${laneOf(r, { daemon: c.daemon } as Req)}`);
+        return close(...x);
+      };
+      return { r, v: await spreadBaseline(r) };
+    });
+    const one = await withEnv("1", async () => {
+      const r = await spreadRig();
+      return { r, v: await spreadBaseline(r) };
+    });
+    const r = spread.r;
+    expect(dropNotice(seen)).toHaveLength(0);
+    // Change 2: lane 1's first group is CU_SP's two tests, in order; each codeunit on one lane, in
+    // order. (Which lane takes the last group, D, is a race either way.)
+    const byLane = (lane: string) =>
+      r.serve.requests.filter((q) => laneOf(r, q) === lane).map((q) => q.ids[0]);
+    expect(byLane("1").slice(0, 2)).toEqual([
+      `plain:Codeunit${CU_SP}.E`,
+      `plain:Codeunit${CU_SP}.F`,
+    ]);
+    expect(byLane("0").slice(0, 2)).toEqual([`plain:Codeunit${CU}.A`, `plain:Codeunit${CU}.B`]);
+    expect(r.serve.requests).toHaveLength(SUITE_SP.length);
+    // Change 1 (A3): every request names lane 0's tree, never lane 1's own copy.
+    const trees = new Set(r.serve.requests.map((q) => (q.body.sourcePaths as string[])[0]));
+    expect(trees.size).toBe(1);
+    expect([...trees][0]).not.toContain("active.1");
+    // Change 8 (A9): F is lane 1's sample, compared apart from the plan's (B, D).
+    expect(r.b.daemonBaselineReport()).toMatchObject({
+      dropped: undefined,
+      perTestDaemons: 2,
+      laneSampleCompares: 1,
+      sampledPerTest: one.r.b.daemonBaselineReport().sampledPerTest,
+    });
+    expect(r.b.daemonBaselineReport().compared - 1).toBe(one.r.b.daemonBaselineReport().compared);
+    expect(one.r.b.daemonBaselineReport()).toMatchObject({
+      perTestDaemons: 1,
+      laneSampleCompares: 0,
+    });
+    expect(new Set(one.r.serve.requests.map((q) => laneOf(one.r, q)))).toEqual(new Set(["0"]));
+    // Equality: every verdict (outcome and row) as the one-lane fill's; call ids and durations differ by
+    // nature, and F is answered by its fresh process here (lane 1's sample).
+    expect(spread.v.map(outcome)).toEqual(one.v.map(outcome));
+    // Change 9 (A12): lane 1's daemon closed before the pass's first one-shot.
+    expect(log.indexOf("close 1")).toBeGreaterThanOrEqual(0);
+    expect(log.indexOf("close 1")).toBeLessThan(log.indexOf("one-shot"));
+    // Change 12: the receipt names the daemons.
+    const line = warned.find((w) => w.includes("per-test baseline fill (PR-434)"));
+    expect(line).toContain("2 daemons, by codeunit");
+    expect(line).toContain("0 lane(s) not admitted; 1 lane sample(s), 1 compared");
+  });
+
+  // Red: admit regardless of `decideLanes` (A2).
+  test("the lane decision says no: no lane joins, and the fill finishes on lane 0 alone", async () => {
+    const { out: r, warned } = await quietly(async () => {
+      const r = await spreadRig({ seams: { availableBytes: () => 0 } });
+      expect((await spreadBaseline(r)).map((v) => v.outcome)).toEqual(SUITE_SP.map(() => "pass"));
+      return r;
+    });
+    expect(new Set(r.serve.requests.map((q) => laneOf(r, q)))).toEqual(new Set(["0"]));
+    expect(r.serve.requests).toHaveLength(SUITE_SP.length);
+    expect(r.b.daemonBaselineReport()).toMatchObject({ dropped: undefined, perTestDaemons: 1 });
+    expect(warned.find((w) => w.includes("per-test baseline fill (PR-434)"))).toContain(
+      "one daemon, in sequence",
+    );
+  });
+
+  // Red: drop the `!lane0Answered` and `rssPeak <= 0` guards (A8): lane 1 then joins before any answer.
+  test("no lane joins before lane 0's first answer", async () => {
+    const order: string[] = [];
+    const box: { r?: Rig } = {};
+    const r = await spreadRig({
+      serve: {
+        stderr: (q) => {
+          if (box.r !== undefined) order.push(`ask ${laneOf(box.r, q)}`);
+          return undefined;
+        },
+        delayMs: (_q, n) => (n === 0 ? 20 : 0),
+        answer: (q) => {
+          if (box.r !== undefined) order.push(`answer ${laneOf(box.r, q)}`);
+          return undefined;
+        },
+      },
+    });
+    box.r = r;
+    await quietly(() => spreadBaseline(r));
+    expect(order.slice(0, 2)).toEqual(["ask 0", "answer 0"]);
+    expect(order).toContain("ask 1");
+  });
+
+  // Red: close every baseline daemon in `closeBaselineDaemons`, in flight or not (A4).
+  test("the memory gate's close never closes a lane with a request in flight", async () => {
+    const box: { r?: Rig } = {};
+    const r = await spreadRig({
+      serve: {
+        stderr: (q) => {
+          const rr = box.r;
+          if (rr !== undefined && laneOf(rr, q) === "1")
+            void (
+              rr.b as unknown as { closeBaselineDaemons(): Promise<void> }
+            ).closeBaselineDaemons();
+          return undefined;
+        },
+        delayMs: (q) => (box.r !== undefined && laneOf(box.r, q) === "1" ? 10 : 0),
+      },
+    });
+    box.r = r;
+    await quietly(() => spreadBaseline(r));
+    expect(r.b.daemonBaselineReport().skippedError).toEqual([]);
+    expect(r.b.daemonBaselineReport().dropped).toBeUndefined();
+  });
+
+  // Red: drop the unsampled-lane check (A9).
+  test("a lane with a kept answer and no clean compare of its own drops the daemon baseline by name", async () => {
+    const seen: [string, string][] = [];
+    // Lane 1's sample (F) has no clean one-shot (a spawn error, which skips it); E stays kept unchecked.
+    const r = await spreadRig({
+      notify: (c, m) => seen.push([c, m]),
+      oneShotRows: (m, cu, d, n) => {
+        if (cu === CU_SP) throw new Error("spawn failed");
+        return allPass(m, cu, d, n);
+      },
+    });
+    await quietly(() => spreadBaseline(r).catch(() => undefined));
+    expect(dropNotice(seen)).toHaveLength(1);
+    expect(r.b.daemonBaselineReport().droppedDetail).toEqual(["pertest-lane-unsampled:1"]);
+  });
+
+  // Red: replace the gap throw by a stop (A5).
+  test("a position with no stored answer and no stop throws by name", async () => {
+    let flips = 0;
+    const box: { r?: Rig } = {};
+    // Signalled once, right after the first request (that answer is dropped); never again.
+    const r = await dbRig({
+      suite: SUITE_SP,
+      extra: { isolateTests: true },
+      stopHandle: {
+        spent: () => false,
+        signalled: () => (box.r?.serve.requests.length ?? 0) === 1 && flips++ === 0,
+        stopForMemory: () => {},
+      },
+    });
+    box.r = r;
+    r.b.baselinePhase(true);
+    await r.b.activate(null);
+    await expect(quietly(() => r.b.run(ref("A"), OPTS))).rejects.toThrow(
+      /al-runner-v3-pertest-fill-gap/,
+    );
+  });
+
+  // Red: throw the first stored throw before the pass (A6): the drop at B (position 1) must win.
+  test("a throw at a later position loses to a drop at an earlier one", async () => {
+    const seen: [string, string][] = [];
+    // B's daemon answer leaks (the plan's sample at position 1: a drop); E's request reports a skipped
+    // dependency (R590), which throws at position 2 and halts the fill. One-shots are not touched by it.
+    const leakB: RowsFn = (m, cu, d, n) =>
+      allPass(m, cu, d, n).map((x) =>
+        d >= 0 && x.method === "B" ? { ...x, status: "fail" as const, message: "leaked" } : x,
+      );
+    const skip =
+      "dependency skipped: dependency `D` by X (00000000-0000-0000-0000-000000000001) version 1.0.0.0 or higher was not found";
+    const r = await withEnv("1", () =>
+      dbRig({
+        suite: SUITE_SP,
+        extra: { isolateTests: true },
+        serve: {
+          rows: leakB,
+          stderr: (q) => (q.ids[0] === `plain:Codeunit${CU_SP}.E` ? skip : undefined),
+        },
+        notify: (c, m) => seen.push([c, m]),
+      }),
+    );
+    r.b.baselinePhase(true);
+    await r.b.activate(null);
+    // The drop wins: the call runs one-shot and passes; the later throw is never reached.
+    expect((await quietly(() => r.b.run(ref("A"), OPTS))).out.outcome).toBe("pass");
+    expect(dropNotice(seen)).toHaveLength(1);
+    expect(r.serve.requests.map((q) => q.ids[0])).not.toContain(`plain:Codeunit${CU_SP}.F`);
+  });
+
+  // Red: read the knob as anything but `1`; accept any value.
+  test("the knob: 1 keeps the fill on lane 0; any other value is refused by name at construction", async () => {
+    const r = await withEnv("1", () => spreadRig());
+    await quietly(() => spreadBaseline(r));
+    expect(new Set(r.serve.requests.map((q) => laneOf(r, q)))).toEqual(new Set(["0"]));
+    await expect(withEnv("2", () => spreadRig())).rejects.toThrow(
+      AlRunnerV3PerTestLanesKnobRefusedError,
+    );
   });
 });
 

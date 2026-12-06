@@ -476,6 +476,13 @@ export const GATE_WARNINGS: Readonly<Record<string, readonly string[]>> = {
     "al-runner-v3-memory-guard",
     "al-runner-v3-serve-flagged-unknown",
   ],
+  // PR-707 (spec r3 outcome 3): DBI's session at workers 2: DBI's set plus the lanes notice of its mutant phase.
+  "al-runner-v3/DBI-W": [
+    "al-runner-v3-isolate-tests",
+    "al-runner-v3-lanes-started",
+    "al-runner-v3-memory-guard",
+    "al-runner-v3-serve-flagged-unknown",
+  ],
   "al-runner-v3/N1S": [],
   // R782: N1E now completes on a #5798-fixed build; its set is empty (precommitment addendum 5587b588,
   // docs/superpowers/specs/2026-10-25-r782-serve-row-fields-precommitment-addendum-1.md).

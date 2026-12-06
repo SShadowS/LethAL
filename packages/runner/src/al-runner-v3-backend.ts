@@ -1515,6 +1515,27 @@ function readBaselineBatchingOff(): boolean {
   throw new AlRunnerV3BaselineBatchingKnobRefusedError(v);
 }
 
+/** PR-707 (R1190): `1` keeps the per-test baseline fill on lane 0 alone; unset or empty spreads it over the lanes. */
+export const PERTEST_LANES_ENV = "LETHAL_V3_PERTEST_LANES";
+/** PR-707 (A9): one-shot tries per lane for its own sample; a lane still unsampled then drops the daemon baseline. */
+const PERTEST_LANE_SAMPLE_TRIES = 3;
+
+export class AlRunnerV3PerTestLanesKnobRefusedError extends Error {
+  constructor(value: string) {
+    super(
+      `al-runner-v3-pertest-lanes-knob-refused: ${PERTEST_LANES_ENV} is "${value}"; use 1 to keep the per-test baseline fill on one daemon, or leave it unset`,
+    );
+    this.name = "AlRunnerV3PerTestLanesKnobRefusedError";
+  }
+}
+
+function readPerTestOneLane(): boolean {
+  const v = process.env[PERTEST_LANES_ENV];
+  if (v === undefined || v === "") return false;
+  if (v === "1") return true;
+  throw new AlRunnerV3PerTestLanesKnobRefusedError(v);
+}
+
 /** What `crossCheckSample` returns (R951). */
 type CrossCheckResult =
   | { readonly kind: "compared"; readonly shot: BaselineAnswer }
@@ -3085,6 +3106,11 @@ class Lane {
   deployedDir: string | undefined;
   /** I-1: `deployedDir` under `realpath`, the form the Sleep index and the argv both use. */
   realActive: string | undefined;
+  /**
+   * PR-707 (R1190): while set, the tree this lane's requests read in place of its own: lane 0's, during the
+   * spread per-test fill, so coverage paths are the same whichever daemon answered.
+   */
+  tree: string | undefined;
   /** R785: the LATEST single daemon start plus warm-up of this lane, in ms; 0 before the first. */
   lastWarmupMs = 0;
   /** R785: how many daemons this lane has started (a restart changes it). */
@@ -3157,7 +3183,10 @@ class Lane {
   requestBase(mode: RequestMode): Record<string, unknown> {
     return {
       command: "runTests",
-      sourcePaths: [this.realActive ?? resolve(this.activeDir()), this.where.testSource()],
+      sourcePaths: [
+        this.tree ?? this.realActive ?? resolve(this.activeDir()),
+        this.where.testSource(),
+      ],
       testIsolation: mode.testIsolation,
       ...(mode.runSelectedOnly ? { runSelectedOnly: true } : {}),
       ...(this.where.noClient() ? { noClient: true } : {}),
@@ -3613,6 +3642,9 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     samplesOverlapped: 0,
     samplesSequential: 0,
     sampleMemoryAtStart: undefined as number | undefined,
+    /** PR-707: the daemons (lanes) the per-test fill ran on, and its extra per-lane samples compared (apart from `compared`'s plan). */
+    perTestDaemons: 0,
+    laneSampleCompares: 0,
   };
 
   /**
@@ -3830,6 +3862,10 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     | undefined;
   /** PR-235: `LETHAL_V3_BASELINE_BATCHING=off`, read at construction; batching never runs when true. */
   readonly baselineBatchingKnobOff: boolean;
+  /** PR-707 (R1190): `LETHAL_V3_PERTEST_LANES=1`: the per-test fill runs on lane 0 alone, as before the spread. */
+  private readonly perTestOneLane: boolean;
+  /** PR-707: true while the per-test fill runs on more than one lane (the memory gate then never closes a busy lane). */
+  private perTestSpread = false;
   private memoryHoldNoticed = false;
   private fitNoticed = false;
   /**
@@ -4206,6 +4242,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         ? readTestWindowMethods(String(cfg.testWindowMethods))
         : readTestWindowMethods();
     this.baselineBatchingKnobOff = readBaselineBatchingOff();
+    this.perTestOneLane = readPerTestOneLane(); // refuses a bad value here, at startup
     if (this.baselineBatchingKnobOff) {
       console.warn(
         `[lethal] al-runner-v3: ${BASELINE_BATCHING_ENV}=off: the baseline never batches, and this session neither reuses nor records a baseline snapshot (PR-235).`,
@@ -5364,8 +5401,10 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   }
 
   private async closeBaselineDaemons(): Promise<void> {
+    // PR-707 (A4): while the per-test fill is spread, a lane with a request in flight is not closed under it.
     for (const l of this.laneList)
-      if (l.hasBaselineDaemon()) await this.closeLane(l, "baseline-end");
+      if (l.hasBaselineDaemon() && (!this.perTestSpread || l.inFlight === undefined))
+        await this.closeLane(l, "baseline-end");
   }
 
   /** R948: see `ExecutionBackend.useStopHandle`. */
@@ -6905,11 +6944,15 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         const kept = this.keptAnswer(r.shot);
         answers.set(key, kept);
         shots.set(key, kept);
+        cleanLanes.add(laneOfKey.get(key) ?? lane.index); // PR-707 (A9)
         return "ok";
       }
       answers.delete(key); // skipped: its daemon answer is unproven and never served (R6)
       return replace(nameOf(ref), pos);
     };
+    // PR-707 (A9): with more than one lane, the lanes with a clean compare, and which lane answered each key.
+    const cleanLanes = new Set<number>();
+    const laneOfKey = new Map<number, number>();
     // R951 (R5): as the whole-codeunit fill's replacement (forward, the last one backward).
     const replace = async (skipped: string, pos: number): Promise<Step> => {
       const forward = plan.next(pos, () => true);
@@ -6933,38 +6976,212 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       pending.delete(key);
     };
     let stopped = false;
+    // PR-707 (R1190, spec r2): the requests run first, on lane 0's daemon and on every lane admitted beside it,
+    // by codeunit group (never split, in queue order); the pass below then walks `refs` in queue order over the
+    // stored outcomes with the sequential rules. One lane (`LETHAL_V3_PERTEST_LANES=1`, or a session without
+    // lanes) is today's fill, its one-shot samples moved after its requests.
+    type Outcome =
+      | {
+          readonly lane: number;
+          /** Its place among its lane's answers (0: the lane's first, after a cold start). */
+          readonly nth: number;
+          readonly failed: boolean;
+          /** The kept form (`keptAnswer`, A1), except a plan sample's, compared as the daemon sent it. */
+          readonly got: BaselineAnswer | undefined;
+        }
+      | { readonly threw: unknown };
+    const outcomes = new Map<number, Outcome>();
+    const others = this.perTestOneLane ? [] : this.laneList.filter((l) => l !== lane);
+    const tree = lane.realActive ?? resolve(lane.activeDir()); // change 1: every lane reads lane 0's tree
+    const groups: number[][] = [];
+    for (const [i, ref] of refs.entries()) {
+      const last = groups[groups.length - 1];
+      const head = last?.[0] === undefined ? undefined : refs[last[0]];
+      if (last !== undefined && head?.codeunitId === ref.codeunitId) last.push(i);
+      else groups.push([i]);
+    }
+    let nextGroup = 0;
+    let halt = false; // a stop or a throw: no worker starts another request
+    let firstThrow: { readonly pos: number; readonly e: unknown } | undefined;
+    const answeredBy = new Map<number, number>(); // lane index -> answers stored
+    const joined: Lane[] = [];
+    let lane0Answered = false;
+    let rssPeak = 0;
+    let laneSamples = 0;
+    let laneCompared = 0;
+    const laneTries = new Map<number, number>();
+    const keptBy = new Set<number>(); // lanes with a daemon answer kept unchecked
+    const running: Promise<void>[] = [];
+    const send = async (l: Lane, i: number, hold: boolean): Promise<boolean> => {
+      const ref = refs[i];
+      if (ref === undefined || halt) return false;
+      const key = this.callId(ref);
+      // The mode is the call's own (`modeOfCall`): codeunit isolation under `method`, test
+      // isolation under `--isolate-tests`; both with `runSelectedOnly`.
+      const mode = this.modeOfCall(key);
+      if (this.stopHandle?.spent() === true) {
+        halt = true;
+        return false; // R955
+      }
+      if (hold && !(await this.memoryGate(true))) {
+        halt = true;
+        return false; // R948
+      }
+      let got: BaselineAnswer | undefined;
+      let failed = false;
+      const requestStarted = monoNow();
+      spent.requests += 1;
+      const prev = l.inFlight;
+      if (others.length > 0) l.inFlight = "baseline"; // A4: busy from before its daemon starts
+      try {
+        await this.checkBound(lane); // R652, on lane 0's tree, which every lane reads (inside the try: a throw still releases the hold)
+        got = await this.baselineRequest(l, mode, key, stopSeconds, coverage);
+      } catch (err) {
+        if (!(err instanceof AlRunnerServerRequestError)) {
+          // A6: thrown by the pass when it reaches this position, so an earlier drop or stop wins.
+          outcomes.set(i, { threw: err });
+          if (firstThrow === undefined || i < firstThrow.pos) firstThrow = { pos: i, e: err };
+          halt = true;
+          return false;
+        }
+        failed = true;
+      } finally {
+        l.inFlight = prev;
+        if (hold) this.memoryRelease();
+        spent.requestMs += monoNow() - requestStarted;
+      }
+      if (this.stopHandle?.signalled() === true) {
+        halt = true;
+        return false; // R955: that call is dropped
+      }
+      const nth = answeredBy.get(l.index) ?? 0;
+      answeredBy.set(l.index, nth + 1);
+      laneOfKey.set(key, l.index);
+      const kept = got === undefined || plan.has(key) ? got : this.keptAnswer(got);
+      outcomes.set(i, { lane: l.index, nth, failed, got: kept });
+      return true;
+    };
+    // Change 3 (A2, A8): after lane 0's first answer, at each group boundary, the next lane joins only when
+    // PR-98's lane decision admits one more lane at lane 0's measured daemon RSS. A no is asked again later.
+    const tryJoin = (): void => {
+      const next = others[joined.length];
+      if (!lane0Answered || halt || next === undefined) return;
+      const rss = lane
+        .daemonPids()
+        .reduce((s, pid) => s + (this.seams.anonReader ?? readProcessRssAnonBytes)(pid), 0);
+      rssPeak = Math.max(rssPeak, rss);
+      if (rssPeak <= 0) return; // no reading: no lane joins
+      const keepParts = this.laneParts; // the mutant phase's lane notice is not this decision's
+      const keepLimit = this.laneLimit;
+      const v = this.decideLanes(this.lanesCharged(next.index), {
+        bytes: rssPeak,
+        source: "per-test fill lane 0 daemon",
+      });
+      this.laneParts = keepParts;
+      this.laneLimit = keepLimit;
+      if (!v.ok) return;
+      joined.push(next);
+      next.tree = tree;
+      this.perTestSpread = true;
+      running.push(worker(next));
+    };
+    const worker = async (l: Lane): Promise<void> => {
+      const own = l === lane;
+      for (;;) {
+        if (halt) return;
+        tryJoin();
+        // A joined lane takes a group only while the guard admits it, without a hold (change 3).
+        if (!own && !(await this.memoryGate(false))) {
+          halt = true;
+          return;
+        }
+        const g = groups[nextGroup];
+        if (g === undefined) return;
+        nextGroup += 1;
+        for (const i of g) {
+          if (!(await send(l, i, own))) return;
+          if (own && !lane0Answered) {
+            lane0Answered = true;
+            tryJoin();
+          }
+        }
+      }
+    };
+    // A lane sample (A9): a usable answer of a lane with no clean compare yet, past its cold first answer.
+    const laneCheck = async (key: number, daemon: BaselineAnswer, l: number): Promise<Step> => {
+      const ref = refOf.get(key);
+      const one = this.isolated(key);
+      if (ref === undefined || one === undefined) return "ok";
+      laneTries.set(l, (laneTries.get(l) ?? 0) + 1);
+      laneSamples += 1;
+      const before = this.baselineStats.compared;
+      const sampleStarted = monoNow();
+      spent.samples += 1;
+      const r = await this.crossCheckSample(lane, stopSeconds, coverage, {
+        key,
+        name: nameOf(ref),
+        id: ref.codeunitId,
+        subject: `${nameOf(ref)} (lane ${l}'s sample)`,
+        what: "per-test baseline",
+        daemon,
+        only: { ref, test: one.test },
+      }).finally(() => {
+        spent.sampleMs += monoNow() - sampleStarted;
+        laneCompared += this.baselineStats.compared - before;
+      });
+      if (r.kind === "stop") return "stop";
+      if (r.kind === "dropped") {
+        this.dropDaemonBaseline(r.why, r.detail, shots);
+        return "dropped";
+      }
+      if (r.kind === "compared") {
+        const kept = this.keptAnswer(r.shot);
+        answers.set(key, kept);
+        shots.set(key, kept);
+        cleanLanes.add(l);
+      }
+      return "ok"; // skipped: the daemon answer is not kept (R6), and the lane is tried again
+    };
     try {
+      let rejected: { readonly e: unknown } | undefined;
+      try {
+        running.push(worker(lane));
+        for (let n = 0; n !== running.length; ) {
+          n = running.length;
+          for (const r of await Promise.allSettled(running.slice()))
+            if (r.status === "rejected" && rejected === undefined) rejected = { e: r.reason };
+        }
+      } finally {
+        // Change 9 (A12, R866): every joined lane's daemon closes before the pass's one-shots run.
+        this.perTestSpread = false;
+        for (const l of joined) {
+          l.tree = undefined;
+          await this.closeLane(l, "baseline-end");
+        }
+      }
+      // Only the memory guard's own error (no stop handle) rejects a worker; it stays immediate (A6).
+      if (rejected !== undefined) throw rejected.e;
+      this.baselineStats.perTestDaemons = 1 + joined.length;
+      const multi = joined.length > 0;
       for (const [i, ref] of refs.entries()) {
         const key = this.callId(ref);
-        // The mode is the call's own (`modeOfCall`): codeunit isolation under `method`, test
-        // isolation under `--isolate-tests`; both with `runSelectedOnly`.
-        const mode = this.modeOfCall(key);
-        if (this.stopHandle?.spent() === true) {
-          stopped = true;
-          break; // R955
+        const o = outcomes.get(i);
+        if (o === undefined) {
+          if (
+            this.stopHandle?.spent() === true ||
+            this.stopHandle?.signalled() === true ||
+            this.memoryStopped
+          ) {
+            stopped = true;
+            break; // R955, R948: as the sequential loop's stop
+          }
+          if (firstThrow !== undefined) throw firstThrow.e; // the throw that halted the workers
+          throw new Error(
+            `al-runner-v3-pertest-fill-gap: the per-test baseline fill stored no answer for ${nameOf(ref)} (position ${i + 1} of ${refs.length}) and no stop explains it (PR-707)`,
+          );
         }
-        if (!(await this.memoryGate(true))) {
-          stopped = true;
-          break; // R948
-        }
-        let got: BaselineAnswer | undefined;
-        let failed = false;
-        const requestStarted = monoNow();
-        spent.requests += 1;
-        try {
-          await this.checkBound(lane); // R652 (inside the try: a throw still releases the hold)
-          got = await this.baselineRequest(lane, mode, key, stopSeconds, coverage);
-        } catch (err) {
-          if (!(err instanceof AlRunnerServerRequestError)) throw err;
-          failed = true;
-        } finally {
-          this.memoryRelease();
-          spent.requestMs += monoNow() - requestStarted;
-        }
-        if (this.stopHandle?.signalled() === true) {
-          stopped = true;
-          break; // R955: that call is dropped
-        }
+        if ("threw" in o) throw o.threw;
+        const { got, failed } = o;
         const [row] = got?.rows ?? [];
         const name = nameOf(ref);
         const isSample = plan.has(key);
@@ -7012,10 +7229,27 @@ export class AlRunnerV3Backend implements ExecutionBackend {
           }
           continue;
         }
-        answers.set(key, this.keptAnswer(got));
+        const tries = laneTries.get(o.lane) ?? 0;
+        if (
+          multi &&
+          !cleanLanes.has(o.lane) &&
+          tries < PERTEST_LANE_SAMPLE_TRIES &&
+          (o.nth > 0 || answeredBy.get(o.lane) === 1)
+        ) {
+          const r = await laneCheck(key, got, o.lane);
+          if (r === "dropped") return;
+          if (r === "stop") {
+            stopped = true;
+            break;
+          }
+          continue;
+        }
+        answers.set(key, got); // stored in its kept form
+        keptBy.add(o.lane);
       }
+      this.baselineStats.laneSampleCompares += laneCompared;
       const required = Math.min(BASELINE_MIN_CLEAN_SAMPLES, planned.length);
-      const clean = this.baselineStats.compared - comparedBefore;
+      const clean = this.baselineStats.compared - comparedBefore - laneCompared; // lane samples apart
       if (!stopped && clean < required) {
         this.dropDaemonBaseline(
           this.tooFewCleanWhy(clean, required, skippedBefore),
@@ -7024,12 +7258,28 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         );
         return;
       }
+      // A9: with more than one lane, every lane with a daemon answer kept needs a clean compare of its own.
+      const unsampled = multi
+        ? [lane, ...joined].filter((l) => keptBy.has(l.index) && !cleanLanes.has(l.index))
+        : [];
+      if (!stopped && unsampled.length > 0) {
+        this.dropDaemonBaseline(
+          `the per-test baseline fill's daemon(s) of lane(s) ${unsampled.map((l) => l.index).join(", ")} answered, but no answer of theirs was cross-checked clean`,
+          unsampled.map((l) => `pertest-lane-unsampled:${l.index}`),
+          shots,
+        );
+        return;
+      }
       for (const [k, v] of answers) this.daemonBaseline.set(k, v);
     } finally {
       // Printed before the close, so a close that throws does not lose it; the wall leaves the close out.
       const s = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
+      const how =
+        joined.length === 0
+          ? "one daemon, in sequence"
+          : `${1 + joined.length} daemons, by codeunit (requests summed over them); ${others.length - joined.length} lane(s) not admitted; ${laneSamples} lane sample(s), ${laneCompared} compared`;
       console.warn(
-        `[lethal] al-runner-v3 per-test baseline fill (PR-434): wall ${s(monoNow() - fillStarted)}; daemon requests ${spent.requests} (${s(spent.requestMs)}); cross-check one-shots ${spent.samples} (${s(spent.sampleMs)}, in place); one daemon, in sequence.`,
+        `[lethal] al-runner-v3 per-test baseline fill (PR-434): wall ${s(monoNow() - fillStarted)}; daemon requests ${spent.requests} (${s(spent.requestMs)}); cross-check one-shots ${spent.samples} (${s(spent.sampleMs)}, in place); ${how}.`,
       );
       await this.closeLane(lane, "baseline-end");
     }
@@ -7202,9 +7452,15 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     readonly samplesSequential: number;
     /** PR-119: `memory.current` at the fill's start, or undefined (no guard, or unreadable). */
     readonly sampleMemoryAtStart: number | undefined;
+    /** PR-707: the daemons the per-test fill ran on (0: no per-test fill). */
+    readonly perTestDaemons: number;
+    /** PR-707: per-lane samples compared beyond the plan's; `compared` includes them. */
+    readonly laneSampleCompares: number;
   } {
     const s = this.baselineStats;
     return {
+      perTestDaemons: s.perTestDaemons,
+      laneSampleCompares: s.laneSampleCompares,
       samplesOverlapped: s.samplesOverlapped,
       samplesSequential: s.samplesSequential,
       sampleMemoryAtStart: s.sampleMemoryAtStart,
@@ -7672,13 +7928,16 @@ export class AlRunnerV3Backend implements ExecutionBackend {
    * of the heavy-slot job (re-read each time). Elsewhere: charged lanes + 10 GB under `os.freemem()`.
    * Limits (stated): the .NET sidecar is in neither term; R948's guard is the backstop between groups.
    */
-  private decideLanes(charged: number): {
+  private decideLanes(
+    charged: number,
+    /** PR-707: the per-test fill's own reading (lane 0's baseline daemon), not the session's peak. */
+    peak: { readonly bytes: number; readonly source: string } | undefined = this.peakReading,
+  ): {
     readonly ok: boolean;
     readonly rule: "unmeasured" | "cgroup" | "declared peak" | "free memory";
     readonly detail: string;
   } {
     const gib = (n: number) => (n / 2 ** 30).toFixed(1);
-    const peak = this.peakReading;
     const modes = Math.max(
       1,
       new Set([...this.union].map((id) => modeKey(this.modeOfCall(id)))).size,

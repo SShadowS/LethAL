@@ -253,6 +253,17 @@ The legs:
     Selector ids 77249/77248/77247 lie inside the target's id range (outside it alc rejects the app and all mutants read `error`).
     First live reading: 15 killed / 3 survived / 104 no-coverage over 122, identical in both sessions; daemon baseline 4 requests for 4 codeunits, 2 sampled.
   - It is a default leg, outside `V3_GATE_LEGS`, as DB and DBI are.
+- DBI-W (PR-707, R1190; pre-commitment `docs/superpowers/specs/2026-11-25-pr434-per-test-baseline-spread.md` r3,
+  outcome 3): a second session inside leg DBI, run after DBI passes.
+  - What it runs: DBI's session at `workers` 2, so the per-test baseline fill is spread over lane 0's and lane 1's
+    daemons (every daemon reads lane 0's tree). The lane gates' memory is fixed (1 GiB used of 32 GiB, a 64 GiB
+    declared peak), so lane 1 is admitted on every host.
+  - Asserts: counts 3 / 17 / 6 over 26 and per mutant equal to DBI's report; the daemon baseline is not dropped; the
+    fill ran on 2 daemons (`perTestDaemons`); `perTestRequests`, `sampledPerTest`, every skip list and
+    `sampledSkipped` equal DBI's; `compared` less `laneSampleCompares` equals DBI's `compared`, and `served` plus
+    `laneSampleCompares` equals DBI's `served` (a lane sample is answered by its fresh process).
+  - Warning set (`GATE_WARNINGS`, key `DBI-W`): DBI's plus `al-runner-v3-lanes-started` (its mutant phase runs on two
+    lanes). Pre-committed, not yet observed live.
 - O1 (R784; pre-commitment `docs/superpowers/specs/2026-10-25-r784-order-probe-leg-precommitment.md`, master 6aa7700c):
   - What it runs: ONE `al-runner serve` daemon takes five requests, each entry one codeunit of
     `fixtures/sandbox-order-tests` (Writer sets, Reader reports): `[R]`, `[W,R]`, `[R,W]`, `[W1,R1,W2,R2,R3]`, then a

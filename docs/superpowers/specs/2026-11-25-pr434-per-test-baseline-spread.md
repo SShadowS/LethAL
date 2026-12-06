@@ -8,6 +8,42 @@ saves at least 5% of the recheck. No verdict may move. Evidence: `/coord/handoff
 direct false-kill path. This r2 replaces r1's "The change" and outcomes. Each finding is answered under its number
 (A1-A14) in §"Answers to the review".
 
+**r3 (PR-707, lethal-code, 2026-12-06: the build).** PR-706's fill check measured the fill single-core (0.92 cores per
+busy second; `/coord/handoff/PR-706/result.md`), so R1190 was unparked. Re-read against master a5ec880fb; the code had
+not moved under r2. Where the build differs from r2, or r2 was silent:
+- **The one-lane fill changes too.** One code path serves every lane count: the workers send every request first,
+  then the pass judges in queue order. So with one lane (no lanes, or the knob `1`), the cross-check one-shots also
+  run after the last request instead of between requests. Verdicts and stored answers do not move. Two costs, both
+  accepted:
+  - A drop is now seen only after every request was sent (A7's run-ahead applies to one lane too). m1, c5 and
+    PR-706's fill had no drop.
+  - A sample's one-shot now runs after any later request. If the tree changes under a later request, the sample's
+    one-shot meets R652's refusal first. The run still refuses by name, so it is no less safe.
+- **Lane samples (change 8, made exact).** With more than one daemon, EVERY lane, lane 0 included, needs a clean
+  compare of its own. A lane's sample is its first usable answer (not skipped, not a plan sample) after its cold
+  first answer, or that first answer when it is the lane's only one. A one-shot that is skipped tries the lane's next
+  answer, up to 3 tries (`PERTEST_LANE_SAMPLE_TRIES`). Only a lane with a daemon answer KEPT unchecked is required: a
+  lane whose answers were all skipped serves nothing. A lane still unchecked drops the daemon baseline by name
+  (`pertest-lane-unsampled:<k>`). Its compares are counted in `laneSampleCompares`, apart from the plan's: the clean
+  count against `BASELINE_MIN_CLEAN_SAMPLES` leaves them out.
+- **Admission (change 3, made exact).** The reading is the RssAnon of lane 0's baseline daemon (the highest seen),
+  through the same reader `decideLanes` uses for its own subtraction. No reading: nothing joins. It is passed to
+  `decideLanes` as a parameter and never becomes the session's peak, and the decision's side fields (`laneParts`,
+  `laneLimit`) are restored, so the mutant phase's lane notice does not move. One lane may join per group boundary, and
+  also right after lane 0's first answer.
+- **In flight (change 4, made exact).** When a spread is possible (more than one lane, knob unset), a worker marks its
+  lane busy from before its daemon starts until the request ends. A single-lane session keeps today's markings (a close
+  event's `phase` then stays `idle`).
+- **A1 has no unit test.** The outcomes are local to the fill; non-sample outcomes are stored through `keptAnswer`,
+  which code review checks. Outcome 6's first item is withdrawn.
+- **DBI-W is a second session inside leg DBI**, run after DBI passes, not a new leg: the leg lists (and their pinned
+  tests) stay. Its warning set: DBI's plus `al-runner-v3-lanes-started`, as S1E-W2's.
+- **Outcome 1 is replaced** (the orchestrator's PR-707 task). The per-mutant equality is DBI-W on the fixture
+  (outcome 3). On DO, the price check: PR-706's fill run again on the PR head (m1's shape, stopped at the fill line,
+  through the queue, heavy-slot peak 20 so lanes are admitted). It passes when the fill's wall is at most 50% of
+  PR-706's 2,150.6 s, the daemon baseline is not dropped, the receipt shows more than one daemon, and the fill's skip
+  lists equal PR-706's by name (`tooSlow` may only grow, under load, each named). A miss is reported, not hidden.
+
 ## What was measured
 - **c5's recheck** (`/coord/handoff/PR-422/c5`, 2,120.8 s): generate 23.9 s, deploy 47.3 s, baseline 757.3 s,
   mutants 1,278.0 s. For the whole nested baseline, the process tree held one al-runner (about 3.3 GiB, against about

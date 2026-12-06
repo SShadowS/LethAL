@@ -1133,6 +1133,72 @@ async function legDBI(scratch: string, version: string): Promise<void> {
     "DBI: no daemon answer was taken and none was skipped by name",
   );
   must(b.baselineDaemon, "DBI: the backend does not report a daemon baseline");
+  await legDBIW(scratch, r, d);
+}
+
+/**
+ * PR-707 (R1190, spec r3 outcome 3): DBI-W = DBI's session at workers 2, so the per-test fill is spread over two
+ * lanes' daemons. The memory the lane gates read is fixed (a 32 GiB limit, 1 GiB used, a 64 GiB declared peak), so
+ * lane 1 is admitted on every host; the admission rules themselves are unit-tested. Per mutant equal to DBI's report;
+ * the daemon-baseline facts equal DBI's less the counted-apart lane samples; the fill ran on 2 daemons. Own scratch,
+ * so its own warning key (`DBI-W`).
+ */
+async function legDBIW(
+  scratch: string,
+  dbi: SessionReport,
+  dd: ReturnType<AlRunnerV3Backend["daemonBaselineReport"]>,
+): Promise<void> {
+  const leg = "DBI-W";
+  const dir = join(scratch, leg);
+  await mkdir(dir, { recursive: true });
+  const oracle = join(scratch, "dbi.report.json");
+  await writeFile(oracle, `${JSON.stringify(dbi, null, 2)}\n`);
+  const b = new AlRunnerV3Backend(
+    backendCfg({
+      instrumentedDir: join(dir, "backend"),
+      testDir: fixture("sandbox-tests"),
+      packagesDir: join(fixture("sandbox-tests"), ".alpackages"),
+      bcVersion: SANDBOX_BC,
+      selectorObjectId: 79199,
+      transport: "serve-entries",
+      isolateTests: true,
+      daemonBaseline: true,
+      memoryHeadroomGb: MEMORY_HEADROOM_GB_DEFAULT,
+    }),
+  );
+  b.seams.memoryReader = () => ({
+    usedBytes: 2 ** 30,
+    maxBytes: 32 * 2 ** 30,
+    source: "/sys/fs/cgroup/memory.max",
+  });
+  b.seams.classFilePath = () => "dbi-w-fixed";
+  b.seams.readTextFile = () => "other 0 64";
+  const r = await session(dir, b, {
+    projectDir: fixture("sandbox-app"),
+    testDir: fixture("sandbox-tests"),
+    selectorIds: { selectorId: 79199, controlId: 79198, tableId: 79197 },
+    workers: 2,
+  });
+  assertCounts(r, leg, 3, 17, 6, 26);
+  await assertPerMutant(r, oracle, `${leg} vs DBI`);
+  const d = b.daemonBaselineReport();
+  console.log(`  ${leg}: daemon baseline ${JSON.stringify(d)}`);
+  must(d.dropped === undefined, `${leg}: the daemon baseline was dropped: ${d.dropped}`);
+  must(d.perTestDaemons === 2, `${leg}: the fill ran on ${d.perTestDaemons} daemon(s), not 2`);
+  const same = (what: string, a: unknown, want: unknown) =>
+    must(
+      JSON.stringify(a) === JSON.stringify(want),
+      `${leg}: ${what} ${JSON.stringify(a)}, DBI's ${JSON.stringify(want)}`,
+    );
+  same("perTestRequests", d.perTestRequests, dd.perTestRequests);
+  same("sampledPerTest", d.sampledPerTest, dd.sampledPerTest);
+  same("compared less lane samples", d.compared - d.laneSampleCompares, dd.compared);
+  // A lane sample's answer is its fresh process's, so it is not a served daemon answer.
+  same("served plus lane samples", d.served + d.laneSampleCompares, dd.served);
+  same("skippedTooSlow", d.skippedTooSlow, dd.skippedTooSlow);
+  same("skippedError", d.skippedError, dd.skippedError);
+  same("skippedOther", d.skippedOther, dd.skippedOther);
+  same("sampledSkipped", d.sampledSkipped, dd.sampledSkipped);
 }
 
 /**
