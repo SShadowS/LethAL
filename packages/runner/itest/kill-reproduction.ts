@@ -45,6 +45,13 @@ export const REPRODUCTION_EXPECTED: Readonly<Record<string, ReproductionFigures>
   "bcdev-names": { killerRowsPerKill: 2 },
   "bcdev-wrapped/fenced": { killerRowsPerKill: 2 },
   "bcdev-wrapped/hub": { killerRowsPerKill: 2 },
+  // PR-671 step 5, PREDICTED as R582's: a prune leg reproduces a kill as plan does, and SEED's double replay runs
+  // the sequence UNMUTATED, so it writes no mutated killer row.
+  "bcdev-prune/ref": { killerRowsPerKill: 2 },
+  "bcdev-prune/seed": { killerRowsPerKill: 2 },
+  "bcdev-prune/on": { killerRowsPerKill: 2 },
+  "bcdev-prune/on-audit": { killerRowsPerKill: 2 },
+  "bcdev-prune/on-min": { killerRowsPerKill: 2 },
   tables: { killerRowsPerKill: 2 },
   "chunked/control": { killerRowsPerKill: 2 },
   "chunked/chunked": { killerRowsPerKill: 2 },

@@ -201,7 +201,8 @@ describe("R577: the gate's kill-reproduction check", () => {
     );
     // Since R582, 20 BC legs (pre-committed, 39eaf536), envtool's included. R654 S3 removed the
     // retired itest:alrunner's 20 legs. R-658 adds hang/baseline (pre-committed, 00d508c4).
-    expect(Object.keys(REPRODUCTION_EXPECTED)).toHaveLength(21);
+    // PR-671 step 5 adds itest:bcdev-prune's five legs (predicted as R582's).
+    expect(Object.keys(REPRODUCTION_EXPECTED)).toHaveLength(26);
     const blanks = Object.entries(REPRODUCTION_EXPECTED)
       .filter(([, f]) => Object.values(f).some((v) => v === null))
       .map(([leg]) => leg);
@@ -214,6 +215,7 @@ describe("R577: the gate's kill-reproduction check", () => {
       "hang/baseline",
       "chunked/chunked",
       "envtool",
+      ...["ref", "seed", "on", "on-audit", "on-min"].map((l) => `bcdev-prune/${l}`),
     ]) {
       expect(REPRODUCTION_EXPECTED[leg]).toEqual({ killerRowsPerKill: 2 });
     }
