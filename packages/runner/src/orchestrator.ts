@@ -7397,10 +7397,12 @@ async function dispatchUnmutated(
   );
   // R955/R1367: a stop signal reaches the whole process group, so a call it arrived in may be a killed
   // al-runner, not a test result, and the baseline callers drop it on this same flag. Its row is not
-  // written either, so the store matches the batch's verdicts. On a call that returns normally, no
-  // await lies between this read and the caller's, so a signal handled after it finds the call kept
-  // in both. Only the row is skipped: the lease and strand checks below still run (a cut call can be a
-  // strand). `runNamedMutants` has no time budget, so its reruns never skip.
+  // written either, so `scoreBatch`'s baseline rows match its verdicts. On a call that returns
+  // normally, no await lies between this read and the caller's, so a signal handled after it finds the
+  // call kept in both. Not covered: a signal handled during the lease or strand awaits below leaves a
+  // row for a call the caller then drops, as a stop answer's row always was. Only the row is skipped
+  // here: those checks still run (a cut call can be a strand). `runNamedMutants` has no time budget,
+  // so its reruns never skip.
   // Baseline test results are not tied to any mutant: mutant_row_id stays NULL. R206: the
   // session id rides along as data (the store's liveness check counts baseline rows too).
   if (record && scope.timeBudget?.signalled !== true)
@@ -7607,8 +7609,8 @@ async function chooseIsolationAuto(
     }
     const { verdict, stop } = await dispatchUnmutated(scope, b.ref);
     // R955: a call a stop signal ended may be a killed al-runner, not a result: dropped, so it never
-    // feeds the choice. R1367: `dispatchUnmutated` read the same flag before the row, with no await
-    // between its read and this one on a kept call, so the store holds no row for a dropped call.
+    // feeds the choice. R1367: `dispatchUnmutated` read the same flag before the row, so a call cut
+    // here has no row (this caller's earlier `method` rows stay, as they always did).
     if (scope.timeBudget?.signalled === true) {
       scope.timeBudget.reach(mutantCount, batchIdx + 1, {
         testsRun: baseline.length,
@@ -7951,8 +7953,8 @@ async function scoreBatch(scope: BatchScope, input: ScoreBatchInput): Promise<Sc
       const { verdict: v, stop } = await dispatchUnmutated(scope, ref);
       // R955: a stop signal reaches the whole process group, so a call that ended while it arrived
       // may be a killed al-runner, not a test result: its row is dropped, never kept as a red test.
-      // R1367: `dispatchUnmutated` read the same flag before the store row, with no await between
-      // that read and this one on a kept call, so the store holds no row for a dropped call.
+      // R1367: `dispatchUnmutated` read the same flag before the store row, so a call dropped here has
+      // no row, unless it was already a stop answer (a lease or strand) when the signal came.
       if (scope.timeBudget?.signalled === true) {
         scope.timeBudget.reach(input.mutantCount ?? 0, batchIdx + 1, {
           testsRun: baseline.length,

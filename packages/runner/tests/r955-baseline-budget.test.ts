@@ -223,10 +223,13 @@ describe("R955: a SIGTERM or SIGINT spends the same budget", () => {
     });
   });
 
-  // R1367, the orchestrator's case: the backend has answered, and the signal is handled before the row
-  // is written (a microtask queued in the call runs before the dispatch resumes). Pinned: the call
-  // counts as cut, so no row and no verdict, the same as a signal during the call.
-  test("R1367: a signal handled after the backend answered but before the row is written drops both", async () => {
+  // R1367, the orchestrator's case: a signal handled after the backend's call has its answer but
+  // before the row is written. In this code the only such point is before the dispatch resumes: no
+  // await lies between its resumption and the write, so no signal handler can run there. Here the
+  // fake's answer is built and a microtask queued in the call fires before the dispatch resumes. To
+  // the dispatch this is the same as a signal during the call (review: it proves no more than the
+  // test above); it pins the outcome: the call counts as cut, so no row and no verdict.
+  test("R1367: a signal handled once the backend has its answer, before the dispatch resumes, drops both", async () => {
     await inProject(async (root) => {
       const b = new SlowBaseline();
       const { r, register } = rig();
