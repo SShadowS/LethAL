@@ -23,6 +23,7 @@ import {
 } from "../itest/prune-fixture";
 import { appContentIdentity } from "../src/baseline-snapshot";
 import { pruneTestKey } from "../src/bc-reach-prune";
+import { PENDING_SUFFIX, REVOKED_SUFFIX, guardedTestAppHash } from "../src/closed-world";
 import { testKeyOf } from "../src/selection";
 import { entriesOf, navxPackage } from "./helpers/navx-package";
 
@@ -44,6 +45,21 @@ describe("condition 1: the gate measures only the pinned tests app", () => {
     expect(() =>
       assertPruneTestApp({ testAppHash: recompiled, testAppProven: true }, pinned, "REF"),
     ).not.toThrow();
+  });
+
+  // bc1's first REF (2026-12-06) recorded `<pinned>|closed-world:public+internal` and the gate refused its own build.
+  test("the run's confirmed closed-world tag is admitted; pending, revoked or another package's tag is not", () => {
+    const ok = (testAppHash: string) => () =>
+      assertPruneTestApp({ testAppHash, testAppProven: true }, pinned, "REF");
+    expect(ok(guardedTestAppHash(pinned, { public: true, internal: true }))).not.toThrow();
+    expect(ok(guardedTestAppHash(pinned, { public: true, internal: false }))).not.toThrow();
+    const both = guardedTestAppHash(pinned, { public: true, internal: true });
+    expect(ok(`${both}${PENDING_SUFFIX}`)).toThrow(PruneTestAppRefusedError);
+    expect(ok(`${pinned}${REVOKED_SUFFIX}`)).toThrow(PruneTestAppRefusedError);
+    const changed = identityOf(BODY.replace("8 <> 8", "8 <> 9"), "2026-12-06T03:59:12.0000000Z", 1);
+    expect(ok(guardedTestAppHash(changed, { public: true, internal: true }))).toThrow(
+      PruneTestAppRefusedError,
+    );
   });
 
   test("a tests app with a changed test body is refused by name", () => {

@@ -1369,7 +1369,14 @@ export function assertPruneTestApp(
     throw new PruneTestAppRefusedError(
       `${leg}: the run did not prove which tests app it measured (testAppProven ${run.testAppProven}); the gate measures only the pinned build ${pinned}`,
     );
-  if (run.testAppHash !== pinned)
+  // A closed-world run records the identity with the guard's CONFIRMED tag (`guardedTestAppHash`): a fact about the
+  // app's dependents, not its content. A pending or revoked tag is not a confirmed identity and is refused.
+  const confirmed = [
+    pinned,
+    `${pinned}|closed-world:public`,
+    `${pinned}|closed-world:public+internal`,
+  ];
+  if (!confirmed.includes(run.testAppHash))
     throw new PruneTestAppRefusedError(
       `${leg}: the published tests app is ${run.testAppHash}, not the pinned hand build ${pinned} (docs/gates/bcdev-prune.md). Publish the recorded build, or pre-commit a new one`,
     );
