@@ -286,6 +286,7 @@ describe("R-936: test-only paths and gate-read fixtures", () => {
     expect(legOfItest("hang.itest.ts")).toBe("hang");
     expect(legOfItest("al-runner-v3.itest.ts")).toBe("alrunner-v3");
     expect(legOfItest("bcdev-names.itest.ts")).toBe("bcdev");
+    expect(legOfItest("bcdev-prune.itest.ts")).toBe("bcdev");
     expect(legOfItest("verify-agreement.itest.ts")).toBe("agreement");
   });
 

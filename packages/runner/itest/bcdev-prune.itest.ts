@@ -33,7 +33,8 @@ import { Database } from "bun:sqlite";
  * app must already be published there (docs/gates/bcdev-prune.md says how). LethAL publishes the target itself.
  */
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
+import { closeSync, existsSync, openSync, writeSync } from "node:fs";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -50,6 +51,7 @@ import { formatFailure } from "../src/format-failure";
 import { HarnessVerifier } from "../src/harness";
 import { LeaseClient } from "../src/lease";
 import { runSession } from "../src/orchestrator";
+import { createNdjsonSink } from "../src/progress-ndjson";
 import { ContainerDeployer, defaultAlToolPaths, defaultDeployerIo } from "../src/publisher";
 import type { SessionReport } from "../src/report";
 import { RunMutantTransport } from "../src/run-mutant-transport";
@@ -67,6 +69,7 @@ import { PRUNE_FIGURES } from "./gate-expected";
 import { emitFailed, emitPassed, emitSkipped } from "./gate-receipt";
 import { PRUNE_SUBLEGS } from "./gate-sublegs";
 import {
+  type WarningCollector,
   checkGateWarnings,
   collectWarnings,
   finishGate,
@@ -97,7 +100,14 @@ import {
   suffixCKillPopulation,
 } from "./prune-fixture";
 
-if (!process.env.LETHAL_ITEST_BCDEV_PRUNE) {
+/**
+ * Replay (R1370): `LETHAL_ITEST_BCDEV_PRUNE_REPLAY=<root>` runs every check on a root a failed live run kept, with no
+ * server, no baseline write and no receipt. Each live leg checks only what it saved to disk, so a replay runs the same
+ * checks on the same inputs.
+ */
+const REPLAY_ROOT = process.env.LETHAL_ITEST_BCDEV_PRUNE_REPLAY;
+
+if (!process.env.LETHAL_ITEST_BCDEV_PRUNE && REPLAY_ROOT === undefined) {
   console.log(
     "skipped (set LETHAL_ITEST_BCDEV_PRUNE=1 and populate sandbox-app's gitignored launch.local.json / lethal.config.local.json)",
   );
@@ -109,7 +119,8 @@ const GATE = "bcdev-prune";
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CONNECTION_DIR = join(HERE, "..", "..", "..", "fixtures", "sandbox-app");
 const CONFIG_LOCAL_PATH = itestConfigPath(CONNECTION_DIR);
-printItestTarget(CONFIG_LOCAL_PATH);
+if (REPLAY_ROOT === undefined) printItestTarget(CONFIG_LOCAL_PATH);
+else console.log(`[itest replay] ${REPLAY_ROOT}: no server is called`);
 const LAUNCH_LOCAL_PATH = itestLaunchPath(CONNECTION_DIR);
 const BASELINE_PATH = join(HERE, "bcdev.prune.baseline.json");
 
@@ -230,10 +241,17 @@ async function runLeg(
   );
   // A scratch results store per leg: no leg reads another's history.
   const store = new ResultsStore(join(scratch, "lethal.sqlite"));
+  const warnings = collectWarnings();
+  // R1370: the leg's events go to disk as they happen, so a failed run keeps them.
+  const eventsFd = openSync(join(scratch, EVENTS_FILE), "w");
+  const saveWarnings = () =>
+    writeFile(
+      join(scratch, WARNINGS_FILE),
+      `${JSON.stringify({ codes: warnings.codes(), examples: warnings.examples() }, null, 2)}\n`,
+    );
   try {
-    const warnings = collectWarnings();
     const report = await runSession({
-      emit: [warnings.subscriber],
+      emit: [warnings.subscriber, createNdjsonSink((chunk) => writeSync(eventsFd, chunk))],
       backend,
       store,
       projectDir: PRUNE_PROJECT_DIR,
@@ -246,10 +264,45 @@ async function runLeg(
       resourceServer: bcdev.server,
       resourceServerInstance: bcdev.serverInstance,
       quarantineDir: join(scratch, "quarantine"),
-    }).catch((e: unknown) => {
+    }).catch(async (e: unknown) => {
+      await saveWarnings();
       settleThrown(GATE, leg, warnings);
       throw e;
     });
+    await writeFile(join(scratch, REPORT_FILE), `${JSON.stringify(report, null, 2)}\n`);
+    await saveWarnings();
+  } finally {
+    closeSync(eventsFd);
+    store.close();
+    await backend.close();
+  }
+  return readLeg(scratch, leg);
+}
+
+const REPORT_FILE = "report.json";
+const EVENTS_FILE = "events.ndjson";
+const WARNINGS_FILE = "warnings.json";
+
+/**
+ * A leg's checks that need its store and the session's output, run on what the leg SAVED (R1370): live, right after
+ * the session; in replay, on a kept root. Both read the same files, so a replay reproduces the live checks.
+ */
+async function readLeg(scratch: string, leg: LegName): Promise<LegResult> {
+  const reportPath = join(scratch, REPORT_FILE);
+  if (!existsSync(reportPath))
+    throw new Error(`${GATE}/${leg}: ${reportPath} is missing; the leg's session never finished`);
+  const report = JSON.parse(await readFile(reportPath, "utf8")) as SessionReport;
+  const saved = JSON.parse(await readFile(join(scratch, WARNINGS_FILE), "utf8")) as {
+    codes: string[];
+    examples: Record<string, string>;
+  };
+  const warnings: WarningCollector = {
+    subscriber: () => {},
+    codes: () => saved.codes,
+    examples: () => saved.examples,
+  };
+  const store = new ResultsStore(join(scratch, "lethal.sqlite"));
+  try {
     const runId = latestRunId(store); // a scratch store (R1241)
     // Condition 1, first: a leg against another tests app measured nothing this gate pre-committed.
     assertPruneTestApp(store.getRun(runId), PRUNE_FIGURES.testAppIdentity, `${GATE}/${leg}`);
@@ -282,7 +335,6 @@ async function runLeg(
     };
   } finally {
     store.close();
-    await backend.close();
   }
 }
 
@@ -527,33 +579,49 @@ function copyEvidence(seed: string, dest: string): void {
 
 async function main(): Promise<void> {
   preflightObserve();
-  preflightGateBaseline(BASELINE_PATH, "bcdev prune itest");
-  const root = await mkdtemp(join(tmpdir(), "lethal-bcdev-prune-"));
+  if (REPLAY_ROOT === undefined) preflightGateBaseline(BASELINE_PATH, "bcdev prune itest");
+  const root = REPLAY_ROOT ?? (await mkdtemp(join(tmpdir(), "lethal-bcdev-prune-")));
+  // Live: run the leg, then check what it saved. Replay: check what a kept root holds.
+  const leg = (name: LegName, evidence: string | undefined) =>
+    REPLAY_ROOT === undefined
+      ? runLeg(join(root, name), name, evidence)
+      : readLeg(join(root, name), name);
+  let passed = false;
   try {
     console.log(`${GATE}: leg 1 of 5, REF (plan)`);
-    const ref = await runLeg(join(root, "ref"), "ref", undefined);
+    const ref = await leg("ref", undefined);
     assertTable(ref);
 
     console.log(`${GATE}: leg 2 of 5, SEED (shadow, double replay)`);
     const seedEvidence = join(root, "seed-evidence.sqlite");
-    const seed = await runLeg(join(root, "seed"), "seed", seedEvidence);
+    const seed = await leg("seed", seedEvidence);
     assertTable(seed);
     assertSeedQualification(seedEvidence);
 
-    for (const leg of ["on", "on-audit", "on-min"] as const) {
-      console.log(`${GATE}: ${leg} (on, N = ${PRUNE_FIGURES.legs[TAG[leg]].auditN})`);
-      const evidence = join(root, `${leg}-evidence.sqlite`);
-      copyEvidence(seedEvidence, evidence);
-      const on = await runLeg(join(root, leg), leg, evidence);
+    for (const name of ["on", "on-audit", "on-min"] as const) {
+      console.log(`${GATE}: ${name} (on, N = ${PRUNE_FIGURES.legs[TAG[name]].auditN})`);
+      const evidence = join(root, `${name}-evidence.sqlite`);
+      if (REPLAY_ROOT === undefined) copyEvidence(seedEvidence, evidence);
+      const on = await leg(name, evidence);
       assertEqualsRef(on, ref);
       assertLayout(on);
       assertNoDroppedKills(on, ref);
-      assertOnLeg(on, leg);
+      assertOnLeg(on, name);
     }
 
+    if (REPLAY_ROOT !== undefined) {
+      console.log(`${GATE} replay: every check passed on ${REPLAY_ROOT} (no baseline, no receipt)`);
+      return;
+    }
     await assertGateBaseline(ref.report, BASELINE_PATH, "bcdev prune itest");
+    passed = true;
   } finally {
-    await rm(root, { recursive: true, force: true });
+    // R1370: a failed live run keeps its root, so every check can be replayed on its real output.
+    if (passed) await rm(root, { recursive: true, force: true });
+    else if (REPLAY_ROOT === undefined)
+      console.error(
+        `${GATE}: kept ${root} for replay: LETHAL_ITEST_BCDEV_PRUNE_REPLAY=${root} bun run itest:bcdev-prune`,
+      );
   }
   console.log(gateEndLine("bcdev prune"));
   await finishGate(() =>
@@ -563,6 +631,7 @@ async function main(): Promise<void> {
 
 main().catch(async (err: unknown) => {
   console.error(formatFailure(err));
+  if (REPLAY_ROOT !== undefined) process.exit(1); // a replay writes no receipt
   await emitFailed(GATE, err instanceof Error ? err.message : String(err));
   process.exit(err instanceof BaselineRecordedError ? 3 : nonPassExit(err, 1));
 });

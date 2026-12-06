@@ -45,6 +45,16 @@ The hand build (2026-12-06, `lethal/pr-671` 6200cc370):
 The pair is in no symbol tar yet (R1364), so the server needs it published by hand, once, over the dev endpoint: the
 plain target first, then the tests app. A changed fixture needs a new build, a new pin and a new pre-commitment.
 
+## A failed run, replayed (R1370)
+
+Each leg saves its report (`report.json`), its events (`events.ndjson`) and its gate warnings (`warnings.json`) beside
+its store, then checks only what it saved. A run that fails keeps its scratch root and prints it. To run every check
+again on that root, with no server, no baseline write and no receipt:
+
+    LETHAL_ITEST_BCDEV_PRUNE_REPLAY=<root> bun run itest:bcdev-prune
+
+A pass removes the root.
+
 ## Frozen figures
 
 ```json gate-figures
@@ -65,5 +75,14 @@ plain target first, then the tests app. A changed fixture needs a new build, a n
 }
 ```
 
-Pre-committed, not yet recorded: REF reads 63 killed and 52 survived over 115 mutants, as the hand table says, and
-every `on` leg reads the same per mutant.
+Recorded once on `bc1`, 2026-12-06 (record run 06:10:10 to 07:08:43Z, `lethal/pr-671` 930dccc36): REF read 63 killed
+and 52 survived over 115 mutants, equal per mutant to the hand table, and every `on` leg read the same per mutant.
+The legs' prune figures, all as pre-committed:
+
+| leg | pruned tests | stopped | E0 | SUFFIX-C | walk audits | batch-end audits |
+|---|---|---|---|---|---|---|
+| ON (N = 10) | 37 | 31 | 27 | 8 | 3 | 1 (M0098) |
+| ON-AUDIT (N = 5) | 35 | 29 | 27 | 8 | 5 | 0 |
+| ON-MIN (N = 100) | 40 | 34 | 27 | 8 | 0 | 2 (M0015, M0098) |
+
+Four record attempts stopped before it, each on a gate-side misread of a real row, none in the prune (R1370).
