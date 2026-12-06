@@ -432,6 +432,28 @@ export interface EchoModeRecord {
 }
 
 /**
+ * R1371 (PR-718): every leg EM that was wired but did not run to a measurement in this process, by gate tag: its reason
+ * (`skipped (...)`, `refused (...)` or `failed (...)`). The gate's pass line, its `.gated` record and the script's final
+ * line read it, so a skipped EM never reads as a full pass. Leg EM's own log lines are unchanged.
+ */
+const emNotMeasured = new Map<string, string>();
+
+/** R1371: why leg EM did not measure on `tag` in this process, or `undefined` (it measured, or never ran). */
+export function emNotMeasuredOf(tag: string): string | undefined {
+  return emNotMeasured.get(tag);
+}
+
+/** R1371: the final line's suffix: `; EM: skipped (...) on <tag>` per gate, or "" when every EM measured. */
+export function emFinalSuffix(): string {
+  return [...emNotMeasured].map(([tag, why]) => `; EM: ${why} on ${tag}`).join("");
+}
+
+/** R1371: test seam: forget every note (each test starts clean). */
+export function resetEmNotMeasured(): void {
+  emNotMeasured.clear();
+}
+
+/**
  * PR-680: leg EM. Runs the echo-mode facts on `on.binary` (it has its .NET sidecar beside it) and returns what a record
  * may carry (`EchoModeRecord`), or `undefined` when nothing is to be written. Never throws and never changes the gate's
  * outcome. A key is taken ONLY from an output entry with `measured: true` and `matches`. With no echo-mode entry in the gate
@@ -452,6 +474,11 @@ export async function legEchoMode(
     | { readonly note: string },
 ): Promise<EchoModeRecord | undefined> {
   if (deps.echoModeFacts === undefined) return undefined;
+  emNotMeasured.delete(tag);
+  const not = (why: string): undefined => {
+    emNotMeasured.set(tag, why);
+    return undefined;
+  };
   try {
     const src = await deps.echoModeConfigSource?.();
     if (src !== undefined)
@@ -463,7 +490,7 @@ export async function legEchoMode(
   }
   if ("note" in on) {
     await deps.log(`${deps.now()} ${tag}: leg EM not run: no .NET sidecar (${on.note})`);
-    return undefined;
+    return not("skipped (no .NET sidecar)");
   }
   try {
     const config = await deps.echoModeConfig?.();
@@ -471,7 +498,7 @@ export async function legEchoMode(
       await deps.log(
         `${deps.now()} ${tag}: leg EM not run: no assembly folders configured (the gate's echo-mode entry is missing or empty); echo-drop:sidecar and echo-drop:sidecar+stop are unmeasurable; nothing recorded`,
       );
-      return undefined;
+      return not(`skipped (no echo-mode config: ${ECHO_MODE_CONFIG_FILE} is missing or empty)`);
     }
     // The file a stale run left must never be read as this run's.
     await rm(on.outFile, { force: true });
@@ -481,20 +508,20 @@ export async function legEchoMode(
       await deps.log(
         `${deps.now()} ${tag}: LEG EM REFUSED: its output names binary sha256 ${out.binarySha256}, not this build's ${on.binarySha256}; nothing recorded`,
       );
-      return undefined;
+      return not("refused (its output names another binary)");
     }
     if (out.sidecarSha256 !== on.sidecarSha256) {
       await deps.log(
         `${deps.now()} ${tag}: LEG EM REFUSED: it measured sidecar sha256 ${out.sidecarSha256}, not the sidecar this pass records (${on.sidecarSha256}); nothing recorded`,
       );
-      return undefined;
+      return not("refused (it measured another sidecar)");
     }
     const want = await realDirs(config.assemblyDirs); // PR-680 (m2): the config's ORDER, each realpath'd
     if (JSON.stringify(out.assemblyDirs) !== JSON.stringify(want)) {
       await deps.log(
         `${deps.now()} ${tag}: LEG EM REFUSED: it measured the assembly folders [${out.assemblyDirs.join(", ")}], not the gate config's [${want.join(", ")}]; nothing recorded`,
       );
-      return undefined;
+      return not("refused (it measured other assembly folders)");
     }
     const facts: Record<string, string> = {};
     for (const f of out.facts) {
@@ -518,12 +545,12 @@ export async function legEchoMode(
           requests: out.requests,
           pool: out.pool,
         }
-      : undefined;
+      : not("ran, but no key was measured as matching (nothing recorded)");
   } catch (err) {
     await deps.log(
       `${deps.now()} ${tag}: LEG EM FAILED (nothing recorded): ${String(err).slice(0, 300)}`,
     );
-    return undefined;
+    return not("failed (nothing recorded)");
   }
 }
 
@@ -1700,6 +1727,9 @@ export async function gateOne(
     );
     const echoDropFacts = mergeEchoDropFacts(echoDropEd, em?.facts);
     const emSource = await echoModeSourceFields(deps, sidecar.dotnetSidecar !== undefined);
+    // R1371: a pass whose leg EM measured nothing says so in its record, its pass line and the script's final line.
+    const emWhy = emNotMeasuredOf(tag);
+    const emPass = emWhy !== undefined ? `; EM: ${emWhy}` : "";
     const next: GatedBuild = {
       ...sidecar,
       ...(warnFacts !== undefined ? { warnFacts } : {}),
@@ -1709,6 +1739,7 @@ export async function gateOne(
       ...(echoDropFacts !== undefined ? { echoDropFacts } : {}),
       ...echoModeRecordFields(em),
       ...emSource,
+      ...(emWhy !== undefined ? { echoModeStatus: emWhy } : {}),
       version,
       binarySha256: sha,
       lethalCommit: commit,
@@ -1733,6 +1764,10 @@ export async function gateOne(
       gatedAt: deps.now(),
     };
     await writeFile(join(dest, ".gated"), `${JSON.stringify(next, null, 2)}\n`);
+    if (emWhy !== undefined)
+      await deps.log(
+        `${deps.now()} ${tag}: EM: ${emWhy}: not a full pass (no echo-drop:sidecar keys recorded; R1371)`,
+      );
     // PR-117: on every pass, whether the record just written lets a session batch.
     const pinForSleep = pinApplied !== undefined ? pinOf(pinApplied) : findV3Pin(version, sha);
     await deps.log(
@@ -1779,17 +1814,19 @@ export async function gateOne(
         );
       }
       if (!movesCurrent) {
-        await deps.log(`${deps.now()} ${tag}: passed; current stays`);
+        await deps.log(`${deps.now()} ${tag}: passed; current stays${emPass}`);
         return "pass";
       }
       if (await deps.inUse()) {
-        await deps.log(`${deps.now()} ${tag}: passed; deferred: in use (current not moved)`);
+        await deps.log(
+          `${deps.now()} ${tag}: passed; deferred: in use (current not moved)${emPass}`,
+        );
         return "pass";
       }
       const tmp = join(root, `current.${randomUUID()}`);
       await symlink(dest, tmp);
       await rename(tmp, join(root, "current"));
-      await deps.log(`${deps.now()} ${tag}: current -> ${dest} (a line for R586)`);
+      await deps.log(`${deps.now()} ${tag}: current -> ${dest} (a line for R586)${emPass}`);
     }
     return "pass";
   } finally {
@@ -3511,27 +3548,30 @@ if (import.meta.main) {
       process.exitCode = out.length === ids.length && out.every((o) => o === "pass") ? 0 : 2;
     },
     edge: async () => {
-      console.log(`al-runner-v3-update --edge: ${await edgeOnce(realEdgeDeps())}`);
+      // R1371: every final line that can follow a leg EM names an EM that measured nothing.
+      console.log(
+        `al-runner-v3-update --edge: ${await edgeOnce(realEdgeDeps())}${emFinalSuffix()}`,
+      );
     },
     edgeRejudge: async (sha) => {
       const out = await edgeRejudge(realEdgeDeps(), sha);
-      console.log(`al-runner-v3-update --edge-rejudge: ${out}`);
+      console.log(`al-runner-v3-update --edge-rejudge: ${out}${emFinalSuffix()}`);
       process.exitCode = updateExitCode(true, [out]);
     },
     main: async (binary) => {
       const out = await mainOnce(realDeps(), resolve(binary));
-      console.log(`al-runner-v3-update --main: ${out}`);
+      console.log(`al-runner-v3-update --main: ${out}${emFinalSuffix()}`);
       process.exitCode = out === "pass" ? 0 : 2;
     },
     regate: async (regateAt) => {
       const out = await updateOnce(realDeps(), { regateAt });
-      console.log(`al-runner-v3-update: ${out.join(", ")}`);
+      console.log(`al-runner-v3-update: ${out.join(", ")}${emFinalSuffix()}`);
       process.exitCode = updateExitCode(true, out);
     },
     daily: async () => {
       const r = await dailyOnce(realEdgeDeps());
       console.log(
-        `al-runner-v3-update: edge ${r.edge}; releases ${r.releases.join(", ") || "no candidate"}`,
+        `al-runner-v3-update: edge ${r.edge}; releases ${r.releases.join(", ") || "no candidate"}${emFinalSuffix()}`,
       );
     },
     privateGate: async (root, candidate) => {

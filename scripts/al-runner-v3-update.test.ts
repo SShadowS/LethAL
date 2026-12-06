@@ -57,6 +57,8 @@ import {
   dispatchUpdate,
   edgeOnce,
   edgeRejudge,
+  emFinalSuffix,
+  emNotMeasuredOf,
   expectedSha,
   gateInputsMovedIn,
   gateOne,
@@ -77,6 +79,7 @@ import {
   realDeps,
   receiptEchoDropFacts,
   refreshRows,
+  resetEmNotMeasured,
   runToLog,
   staleCause,
   updateExitCode,
@@ -3029,6 +3032,95 @@ linuxOnly("R814: the two tracks", () => {
       const g = await gatedOf(EDGE_DIR);
       expect(g.echoDropSidecarSha).toBeUndefined();
       expect(g.echoDropAssemblyDirs).toBeUndefined();
+    });
+
+    // R1371 (PR-718): a skipped EM may not read as a full pass. Red: drop `not(...)` on the no-config exit (nothing
+    // noted), drop the status from the record, the not-a-full-pass line or the pass line's suffix, or the final suffix.
+    test("a skipped leg EM shows in the record, a line of its own, the pass line and the final line", async () => {
+      resetEmNotMeasured();
+      await setupPinned();
+      const f = edgeOf(pinnedPass);
+      const deps = { ...f.deps, buildSidecar: sidecarBuilt, echoModeFacts: async () => {} };
+      expect(await edgeOnce(deps)).toBe("pass");
+      const why = `skipped (no echo-mode config: ${ECHO_MODE_CONFIG_FILE} is missing or empty)`;
+      const tag = [...f.seen.logs.join("\n").matchAll(/ (\S+): EM: /g)].map((m) => m[1])[0];
+      expect(tag).toBeDefined();
+      expect(emNotMeasuredOf(tag ?? "")).toBe(why);
+      expect((await gatedOf(EDGE_DIR)).echoModeStatus).toBe(why);
+      const logs = f.seen.logs.join("\n");
+      expect(logs).toContain(`EM: ${why}: not a full pass`);
+      expect(logs).toMatch(
+        new RegExp(`current -> .*\\(a line for R586\\); EM: ${why.replace(/[()]/g, "\\$&")}`),
+      );
+      expect(emFinalSuffix()).toBe(`; EM: ${why} on ${tag}`);
+      resetEmNotMeasured();
+    });
+
+    // R1371: the other direction. Red: note every leg EM, or keep an earlier note for a tag whose EM then measured.
+    test("a leg EM that records keys leaves no status, no suffix and no not-a-full-pass line", async () => {
+      resetEmNotMeasured();
+      await setupPinned();
+      const f = edgeOf({
+        ...pinnedPass,
+        legs: { ...legsFor("pass"), ED: "pass" },
+        edMeasured: true,
+      });
+      const deps = withEm(f.deps, {
+        buildSidecar: sidecarBuilt,
+        echoModeFacts: realish(ALL_MATCH),
+      });
+      expect(await edgeOnce(deps)).toBe("pass");
+      expect((await gatedOf(EDGE_DIR)).echoModeStatus).toBeUndefined();
+      expect(f.seen.logs.join("\n")).not.toContain("not a full pass");
+      expect(emFinalSuffix()).toBe("");
+    });
+
+    // R1371: each kind of shortfall is named. Red: note any of them as a skip of another kind, or not at all.
+    test("leg EM names why it measured nothing: no sidecar, refused, failed, no matching key", async () => {
+      resetEmNotMeasured();
+      const { deps } = logsOf();
+      const out = join(root, "em.json");
+      await mkdir(root, { recursive: true });
+      await legEchoMode(
+        deps(async () => {}),
+        "a",
+        { note: "n" },
+      );
+      await legEchoMode(
+        deps(() => writeOut(out, { binarySha256: sha("other") })),
+        "b",
+        on(out),
+      );
+      await legEchoMode(
+        deps(async () => undefined),
+        "c",
+        on(out),
+      );
+      await legEchoMode(
+        deps(() => writeOut(out, { facts: [entry("echo-drop:sidecar", "diverged", true)] })),
+        "d",
+        on(out),
+      );
+      await legEchoMode(
+        deps(() => writeOut(out)),
+        "e",
+        on(out),
+      );
+      expect(["a", "b", "c", "d", "e"].map(emNotMeasuredOf)).toEqual([
+        "skipped (no .NET sidecar)",
+        "refused (its output names another binary)",
+        "failed (nothing recorded)",
+        "ran, but no key was measured as matching (nothing recorded)",
+        undefined,
+      ]);
+      // a later EM on the same tag that measures clears the earlier note
+      await legEchoMode(
+        deps(() => writeOut(out)),
+        "a",
+        on(out),
+      );
+      expect(emNotMeasuredOf("a")).toBeUndefined();
+      resetEmNotMeasured();
     });
 
     // The config file leg EM read goes into .gated and the row whenever leg EM RAN, whatever its outcome.
