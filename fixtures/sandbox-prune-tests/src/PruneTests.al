@@ -6,8 +6,8 @@ codeunit 75150 "Prune Tests"
     // Every test passes alone and in any order (spec section 6: an empty od in every leg). T06 and T07 arm the flag
     // themselves, unlike sandbox-reach's.
     // SC: each P test covers Stamp and one Carry procedure, so the covering order ties on members and falls to the
-    // name: P1..P5. P3-P5 sleep 20 s each, so the planned calls are [P1, P2, P3], [P4], [P5] (P = 30 s): a mutant
-    // only P1 reaches keeps call 1 and drops calls 2 and 3 (SUFFIX-C), and P2Read, in call 1, reads what P1 left.
+    // name: P1..P4. P3 and P4 sleep 16 s each, so the planned calls are [P1, P2, P3], [P4] (P = 30 s; P3 + P4 >= 32 s):
+    // a mutant only P1 reaches keeps call 1 and drops call 2 (SUFFIX-C), and P2Read, in call 1, reads what P1 left.
 
     [Test]
     procedure T01ScoreMode1()
@@ -112,12 +112,6 @@ codeunit 75150 "Prune Tests"
         Fill();
     end;
 
-    [Test]
-    procedure P5Fill()
-    begin
-        Fill();
-    end;
-
     local procedure Fill()
     var
         Stamp: Codeunit "Prune Stamp";
@@ -126,6 +120,6 @@ codeunit 75150 "Prune Tests"
         Stamp.Stamp(0);
         if Carry.Read() = -1 then
             Error('unreachable');
-        Sleep(20000);
+        Sleep(16000);
     end;
 }
