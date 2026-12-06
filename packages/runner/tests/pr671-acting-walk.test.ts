@@ -177,6 +177,8 @@ class Stub implements ExecutionBackend {
   otherCoveredBy?: ReadonlySet<string>;
   /** The tests whose baseline covers the third target (79002); absent: every test does. */
   middleCoveredBy?: ReadonlySet<string>;
+  /** R1289 item 7: no unmutated replay reaches the third target's lines (its mutants decide E0). */
+  middleUnreached = false;
   private m1Calls = 0;
   private failed = false;
   private capped = false;
@@ -350,7 +352,8 @@ class Stub implements ExecutionBackend {
             lineEvidence: out.map((v) => ({
               "codeunit:79000": this.reached.has(v.ref.method) ? [...LINES] : [],
               "codeunit:79001": this.reached.has(v.ref.method) ? [...LINES] : [],
-              "codeunit:79002": this.reached.has(v.ref.method) ? [...LINES] : [],
+              "codeunit:79002":
+                !this.middleUnreached && this.reached.has(v.ref.method) ? [...LINES] : [],
             })),
           }
         : {}),
@@ -1027,6 +1030,45 @@ describe("PR-671 step 3a: the acting walk", () => {
     expect(b).toEqual(fileWalks(p, "SandboxOther.Codeunit.al"));
     r.store.close();
     p.store.close();
+  });
+
+  test("R1289 item 7: in a mixed batch, a SUFFIX-C walk attests first, so a later E0 mutant stops at e0", async () => {
+    // A (Logic) is reached by T1: its walks decide SUFFIX-C and attest. C (Middle) is reached by nothing: E0, after them.
+    const both = (b: Stub) => {
+      b.middleUnreached = true;
+    };
+    const path = evidencePath();
+    (await go({ prune: shadowSeed(path), middle: true, setup: both })).store.close();
+    const r = await go({
+      prune: on(path),
+      middle: true,
+      setup: (b) => {
+        both(b);
+        b.reachUnderMutant = new Set(["T1"]);
+      },
+    });
+    const byFile = (f: string) => r.report.mutants.filter((m) => m.file === f);
+    const a = byFile("SandboxLogic.Codeunit.al");
+    const c = byFile("SandboxMiddle.Codeunit.al");
+    expect(a.length).toBeGreaterThan(0);
+    expect(c.length).toBeGreaterThan(0);
+    // The population: A's walks are SUFFIX-C and stopped (so the batch attests before C).
+    expect(a.every((m) => m.prune?.decision === "SUFFIX-C" && m.prune.stopped)).toBe(true);
+    // Every E0 mutant after them stops before any call: no e0-unattested, no covering call under it (but the one §4's
+    // batch-end minimum audits, which re-runs its full S after the batch).
+    for (const m of c) {
+      expect(m.prune).toMatchObject({ decision: "E0", stopped: true });
+      expect(m.prune?.notStopped).toBeUndefined();
+      if (m.prune?.audit === undefined)
+        expect(
+          r.backend.manyCalls.filter(
+            (x) => x.active === m.mutantCode && x.opts.replayCoverage !== true,
+          ),
+        ).toEqual([]);
+    }
+    expect(c.filter((m) => m.prune?.audit?.kind === "batch-end")).toHaveLength(1);
+    expect(r.report.bcReachPrune?.e0UnattestedByBatch).toEqual({});
+    r.store.close();
   });
 
   test("R1289 item 3 (review finding 1): an ACTING file's lend refused against od still grows the plan-run od, as a plan run's lend does", async () => {
