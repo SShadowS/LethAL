@@ -13,8 +13,10 @@ hand, alc 18.1.43.24897, no warnings; in no symbol tar until R1364's trigger).
   ONE batch, ids M0001-M0115 in file order (Carry, Logic, Stamp, State), then start offset, then operator name. The
   site key is `file|startLine|operator|startIndex|endIndex`, as `orchestrator.ts` builds `pruneSiteKey`.
 - **Reach:** each mutant's reach statement and BC reach statement from the same planner run (`reachLine`,
-  `bcReachLine`). Every one is decided except M0043 and M0055 (`case` branch blocks, no reach line): undecided, which
-  counts as reaching, so never pruned. Which tests run that statement unmutated is read from the AL by hand.
+  `bcReachLine`). Every one is decided except M0043 and M0055 (`case` branch blocks, grain `enclosing`, no reach
+  line): **ineligible** (`ineligibleBecause`: `not-statement-grain`; amendment 1), so never decided and never pruned,
+  and left out of the qualification's eligible rows. Which tests run that statement unmutated is read from the AL by
+  hand.
 - **Covering sets S:** procedure grain, from which target procedures each test calls (by hand). **Order**
   (`orderCoveringTests`): kills in the mutant's procedure (most first), then fewest members covered, then the name.
   Every P test covers 2 members (`Stamp` and one `Carry` procedure); T05 covers 2 and T06, T07 cover 3.
@@ -50,7 +52,7 @@ table; **batch `od` empty** (every test passes alone and in any order). Criterio
 
 - **REF (`plan`):** the table's verdicts; no replay, no decision.
 - **SEED (`shadow`, double replay, scratch store):** the same verdicts (a shadow walk is unpruned). Qualification rows
-  written: Logic 89 eligible, 25 E0, 0 SUFFIX-C; Stamp 17, 2, 8; Carry 4, 0, 0; State 5, 0, 0.
+  written: Logic 87 eligible (amendment 1: M0043 and M0055 are ineligible), 25 E0, 0 SUFFIX-C; Stamp 17, 2, 8; Carry 4, 0, 0; State 5, 0, 0.
 - **Qualification in every `on` leg:** Logic and Stamp act; Carry and State are **never acted on** (rule 2: 0 rows
   with E0 or SUFFIX-C; criterion 6's population, two files). Why Logic's and Stamp's nets are positive whatever the
   reuse audit picks: Logic skips 25 E0 rows of about 1 s each (T01-T03 sleep 1 s), times (1 - 1/N), at least 20 s at
@@ -137,7 +139,7 @@ file does not act; "full": the decision prunes nothing; "stopped": a pruned surv
 | M0040 | `src/PruneLogic.al\|33\|lethal.conditional-boundary\|979\|984` | X < 0 => X <= 0 | T02; [T02] | none | E0 | survived | - | stopped | stopped | stopped |
 | M0041 | `src/PruneLogic.al\|35\|lethal.return-value\|1007\|1018` | exit(IsBig) => exit(not (IsBig)) | T02; [T02] | all | none | killed | T02BigMode1 (1) | full | full | full |
 | M0042 | `src/PruneLogic.al\|41\|lethal.empty-block\|1122\|1578` | begin case Kind of 1: begin To => begin end | T03; [T03] | all | none | killed | T03TallyKind1 (1) | full | full | full |
-| M0043 | `src/PruneLogic.al\|44\|lethal.empty-block\|1180\|1395` | begin Total := Total + N; if N => begin end | T03; [T03] | undecided | none | killed | T03TallyKind1 (1) | full | full | full |
+| M0043 | `src/PruneLogic.al\|44\|lethal.empty-block\|1180\|1395` | begin Total := Total + N; if N => begin end | T03; [T03] | enclosing grain | ineligible | killed | T03TallyKind1 (1) | full | full | full |
 | M0044 | `src/PruneLogic.al\|45\|lethal.remove-assignment\|1206\|1224` | Total := Total + N => (del) | T03; [T03] | all | none | killed | T03TallyKind1 (1) | full | full | full |
 | M0045 | `src/PruneLogic.al\|45\|lethal.delete-additive-left\|1215\|1224` | Total + N => N | T03; [T03] | all | none | survived | - | full | full | full |
 | M0046 | `src/PruneLogic.al\|45\|lethal.delete-additive-right\|1215\|1224` | Total + N => Total | T03; [T03] | all | none | killed | T03TallyKind1 (1) | full | full | full |
@@ -149,7 +151,7 @@ file does not act; "full": the decision prunes nothing; "stopped": a pruned surv
 | M0052 | `src/PruneLogic.al\|47\|lethal.delete-additive-right\|1299\|1309` | Total - 50 => Total | T03; [T03] | none | E0 | survived | - | stopped | stopped | stopped |
 | M0053 | `src/PruneLogic.al\|47\|lethal.swap-additive\|1299\|1309` | Total - 50 => Total + 50 | T03; [T03] | none | E0 | survived | - | stopped | stopped | stopped |
 | M0054 | `src/PruneLogic.al\|49\|lethal.remove-assignment\|1356\|1374` | Total := Total * 3 => (del) | T03; [T03] | all | none | killed | T03TallyKind1 (1) | full | full | full |
-| M0055 | `src/PruneLogic.al\|52\|lethal.empty-block\|1428\|1535` | begin Total := Total - N; Tota => begin end | T03; [T03] | undecided | none | survived | - | full | full | full |
+| M0055 | `src/PruneLogic.al\|52\|lethal.empty-block\|1428\|1535` | begin Total := Total - N; Tota => begin end | T03; [T03] | enclosing grain | ineligible | survived | - | full | full | full |
 | M0056 | `src/PruneLogic.al\|53\|lethal.remove-assignment\|1454\|1472` | Total := Total - N => (del) | T03; [T03] | none | E0 | survived | - | audited (walk), full | audited (walk), full | stopped |
 | M0057 | `src/PruneLogic.al\|53\|lethal.delete-additive-right\|1463\|1472` | Total - N => Total | T03; [T03] | none | E0 | survived | - | stopped | stopped | stopped |
 | M0058 | `src/PruneLogic.al\|53\|lethal.swap-additive\|1463\|1472` | Total - N => Total + N | T03; [T03] | none | E0 | survived | - | stopped | stopped | stopped |
@@ -211,4 +213,46 @@ file does not act; "full": the decision prunes nothing; "stopped": a pruned surv
 | M0114 | `src/PruneState.al\|14\|lethal.empty-block\|192\|226` | begin exit(Armed); end => begin end | T05,T06,T07; [T05,T06,T07] | all | none | killed | T05ArmState (1) | plan walk | plan walk | plan walk |
 | M0115 | `src/PruneState.al\|15\|lethal.return-value\|206\|217` | exit(Armed) => exit(not (Armed)) | T05,T06,T07; [T05,T06,T07] | all | none | killed | T05ArmState (1) | plan walk | plan walk | plan walk |
 
-Totals: 63 killed, 52 survived; decisions E0 27, SUFFIX-C 8, none 80 (78 decided reaching plus 2 undecided).
+Totals: 63 killed, 52 survived; decisions E0 27, SUFFIX-C 8, none 78, ineligible 2 (amendment 1).
+
+## 6. Amendments after the Opus review (before any run; the hand table's verdicts, killers and positions unchanged)
+
+The table was committed as aa1bcd0a3, then cross-checked with al-runner-v3 (`/coord/handoff/PR-671/5-v3-crosscheck.md`:
+4 verdict and 1 position disagreement, all from v3's execution model; the table kept them) and reviewed by Opus
+(read-only). No run of any leg has happened.
+
+1. **(review MAJOR 1) M0043 and M0055 are `ineligible`, not undecided.** Their grain is `enclosing`, so the planner
+   gives them no reach line, and `ineligibleBecause` (bc-reach-prune.ts) returns `not-statement-grain`; the
+   qualification (`bc-prune-qualification.ts`) counts eligible rows only. Moves: their decision `none` to
+   `ineligible`; SEED's Logic row 89 to 87 eligible; the totals' `none` 80 to 78 plus 2 ineligible. No verdict moves.
+2. **(review MINOR 2) Which field each check reads.** Criterion 2's population is read from the ON row's SUFFIX-C
+   decision and its dropped tail (`decisionC`, `droppedC`), never from `prunedTests`: M0099's walk ends at its kill
+   in call 1 before any stop, so its `prunedTests` is empty, and a population built from it would be 0 (an
+   empty-vs-empty pass). "0 dropped kills" is shown by M0099 killed by P2Read at position 2 in ON as in REF.
+3. **(review MINOR 3) The gate's setup.** It passes `--selector-id 75149 --control-id 75148 --table-id 75147` (the
+   default 79199 is outside the target's id range, AL0297). As built (amendment 6), it passes them to the session
+   itself and reads `sandbox-app`'s connection, as `itest:bcdev-names` does (the target has no dependency), so the
+   setup script is unchanged. It prints each pruned survivor's site key, and asserts every mutant's key and code
+   against the table, so A1 is checked live.
+4. **(review MINOR 4) Cost.** The Stamp sequence [P2,P1,P3,P4] exists only after M0099's kill, so batch start never
+   lists it and it is a reuse miss in every `on` leg: M0100 pays one live replay (about 32 s), and the qualification
+   charges it. Stamp's net stays positive (about 176 s x 0.8 - 64 s at N = 5). About 30 s more per `on` leg.
+5. **(gate build, before any run) What the gate also asserts, pre-committed here.** Each leg's warning codes are
+   exactly `stop-hung-sessions-off` (the legs build their backend without the stop, as `itest:bcdev-names` does;
+   nothing else warns: no audit minimum missed, no mismatch). Every leg writes one prune row per mutant (115), and
+   each `on` leg's `e0UnattestedByBatch` is empty (A3) and its `rewalked` 0. Each `on` leg starts from its own copy
+   of SEED's evidence store. Each leg's proven test-app identity is the hand build's,
+   `package:c2:23954e953b4f71276504fc29f09e3c7986be44ad4deea0424eaee3378a2a90cc` (condition 1; alc 18.1.43.24897;
+   recorded on docs/gates/bcdev-prune.md with both apps' sha256).
+6. **(gate code review, a7fe800bd; before any run) Fixes and what they add.** The review found the gate would fail a
+   correct REF: it spelled test keys `75150::X`, but every prune row uses `pruneTestKey` (`75150.X`), and it counted the
+   run's `(run)` and `(reuse-audit)` marker rows as mutants. Both fixed, with the criterion 5 leak check that the same
+   spelling made pass on nothing; each fix red-checked. Added, pre-committed here: the two batch-end audits' own
+   records ran their full S, every test passing (M0015: T01ScoreMode1; M0098: P1Stamp to P4Fill); the never-acted
+   files are off for rule 2's reason exactly ("no E0 or SUFFIX-C row: never acted on"); criterion 2's (pruned walk,
+   REF killer) pairs are printed, and are 0 by design (every stopped mutant is a REF survivor; the population is
+   M0099's). The kill-ledger half of criterion 5 is covered by criterion 1: both batch-end audits match, so neither
+   can record a kill, and a ledger entry would move later Stamp mutants' order and positions against REF.
+   **The first live step** (condition 1): publish the hand build, then read the served tests package back once under
+   the lease and compare its identity with the pin before the five legs run; the pin was computed from the local
+   `.app`, never measured on a server.
