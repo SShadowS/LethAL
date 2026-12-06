@@ -30,7 +30,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 Priority is deliberately not a column: the `order` field sets the ordering inside each section, and
 that ordering is the priority.
 
-**113 of 1330 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
+**114 of 1331 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
 
 ---
 
@@ -438,6 +438,7 @@ that ordering is the priority.
 - **R1362** · Under bc-reach-prune on, an R1174 re-walk runs a pruned survivor's dropped tests anyway: on a many-codeunit suite (DO) the prune may save little; the on A/B must measure it · [R1362.md](docs/roadmap/R1362.md) · open — filed 2026-12-06 (PR-671 step 4 review); measured offline on a two-codeunit fixture, not yet on DO…
 - **R1365** · Three note-only gaps between the store and the report remain after R1358: a batch invalidated twice, a causeless error, and the tier-slowdown banner's window count · [R1365.md](docs/roadmap/R1365.md) · open — filed 2026-12-06 (PR-705's Opus review); found by reading, not measured; no verdict or score at stake
 - **R1367** · A baseline call that a stop signal ends is dropped from the session (R955) but its row stays in the store: test_results keeps one baseline row more than the batch's verdicts · [R1367.md](docs/roadmap/R1367.md) · open — filed 2026-12-06 (PR-707, from PR-706's fill run); measured on one run; no verdict or score at stake
+- **R1368** · On al-runner, a test that FAILS through an unprobed assumption carries no flag (al-runner flags passes only), so a kill that rests on a wrong assumption is scored as a sound kill with nothing to mark it · [R1368.md](docs/roadmap/R1368.md) · open
 
 ## Product gaps a real project hits
 
@@ -1374,7 +1375,7 @@ that ordering is the priority.
 - **R1361** · orchestrator.ts is over biome's 1 MiB file limit on lethal/pr-671, so biome skips it: the format hook and a by-file check do nothing there, silently in the hook · [R1361.md](docs/roadmap/R1361.md) · done (e73b2577f)
 - **R1360** · itest:alrunner-v3 cannot gate `current` by its documented route: the plain copy PR-685 asks for is refused as an ungated build · [R1360.md](docs/roadmap/R1360.md) · done (599383ce7)
 - **R1364** · fixtures/sandbox-prune and sandbox-prune-tests (PR-671's itest:bcdev-prune pair) are in no fixture-symbol tar: compile:fixtures skips them until the next tar rebuild · [R1364.md](docs/roadmap/R1364.md) · open — the pair is built by hand (alc 18.1.43.24897) on lethal/pr-671; trigger: the next fixture-symbol tar…
-- **R1366** · al-runner writes a Modify after a failed Insert that BC rejects with DB:RecordChanged, and does not flag it: a copied buffer whose key was moved onto a row the transaction inserted before another row · [R1366.md](docs/roadmap/R1366.md) · open
+- **R1366** · al-runner writes a Modify after a failed Insert that BC rejects with DB:RecordChanged (assumption failed-insert-after-table-write; a test expecting the error fails, and a failed row carries no flag, R1368): a copied buffer whose key was moved onto a row the transaction inserted before another row · [R1366.md](docs/roadmap/R1366.md) · open
 
 ---
 
