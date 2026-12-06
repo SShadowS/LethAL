@@ -1133,63 +1133,75 @@ async function legDBI(scratch: string, version: string): Promise<void> {
     "DBI: no daemon answer was taken and none was skipped by name",
   );
   must(b.baselineDaemon, "DBI: the backend does not report a daemon baseline");
-  await legDBIW(scratch, r, d);
+  await legDBIW(scratch);
 }
 
 /**
- * PR-707 (R1190, spec r3 outcome 3): DBI-W = DBI's session at workers 2, so the per-test fill is spread over two
- * lanes' daemons. The memory the lane gates read is fixed (a 32 GiB limit, 1 GiB used, a 64 GiB declared peak), so
- * lane 1 is admitted on every host; the admission rules themselves are unit-tested. Per mutant equal to DBI's report;
- * the daemon-baseline facts equal DBI's less the counted-apart lane samples; the fill ran on 2 daemons. Own scratch,
- * so its own warning key (`DBI-W`).
+ * PR-707 (R1190, spec r3 outcome 3): DBI-W, run inside leg DBI after it passes. `sandbox-optin` and `-tests` (4 test
+ * codeunits of one test each, so 4 groups: sandbox-tests' one codeunit would never reach a second daemon) under
+ * `--isolate-tests` with the daemon baseline, twice: at workers 1 (one daemon) and at workers 2 (the per-test fill
+ * spread over two lanes' daemons). Self-relative, as DBM: per mutant the two agree; the fill answered on 1 and on 2
+ * daemons; the daemon-baseline facts agree less the counted-apart lane samples. The lane gates read fixed memory (a
+ * 32 GiB limit, 1 GiB used, a 64 GiB declared peak), so lane 1 is admitted on every host; the admission rules are
+ * unit-tested. Own scratch per session, so its own warning key (`dbiw-1`, `dbiw-2`).
  */
-async function legDBIW(
-  scratch: string,
-  dbi: SessionReport,
-  dd: ReturnType<AlRunnerV3Backend["daemonBaselineReport"]>,
-): Promise<void> {
-  const leg = "DBI-W";
-  const dir = join(scratch, leg);
-  await mkdir(dir, { recursive: true });
-  const oracle = join(scratch, "dbi.report.json");
-  await writeFile(oracle, `${JSON.stringify(dbi, null, 2)}\n`);
-  const b = new AlRunnerV3Backend(
-    backendCfg({
-      instrumentedDir: join(dir, "backend"),
-      testDir: fixture("sandbox-tests"),
-      packagesDir: join(fixture("sandbox-tests"), ".alpackages"),
-      bcVersion: SANDBOX_BC,
-      selectorObjectId: 79199,
-      transport: "serve-entries",
-      isolateTests: true,
-      daemonBaseline: true,
-      memoryHeadroomGb: MEMORY_HEADROOM_GB_DEFAULT,
-    }),
-  );
-  b.seams.memoryReader = () => ({
-    usedBytes: 2 ** 30,
-    maxBytes: 32 * 2 ** 30,
-    source: "/sys/fs/cgroup/memory.max",
-  });
-  b.seams.classFilePath = () => "dbi-w-fixed";
-  b.seams.readTextFile = () => "other 0 64";
-  const r = await session(dir, b, {
-    projectDir: fixture("sandbox-app"),
-    testDir: fixture("sandbox-tests"),
-    selectorIds: { selectorId: 79199, controlId: 79198, tableId: 79197 },
-    workers: 2,
-  });
-  assertCounts(r, leg, 3, 17, 6, 26);
-  await assertPerMutant(r, oracle, `${leg} vs DBI`);
-  const d = b.daemonBaselineReport();
-  console.log(`  ${leg}: daemon baseline ${JSON.stringify(d)}`);
-  must(d.dropped === undefined, `${leg}: the daemon baseline was dropped: ${d.dropped}`);
-  must(d.perTestDaemons === 2, `${leg}: the fill ran on ${d.perTestDaemons} daemon(s), not 2`);
+async function legDBIW(scratch: string): Promise<void> {
+  const deps = await microsoftDeps(scratch);
+  const run = async (workers: 1 | 2) => {
+    const dir = join(scratch, `dbiw-${workers}`);
+    await mkdir(dir, { recursive: true });
+    const b = new AlRunnerV3Backend(
+      backendCfg({
+        instrumentedDir: join(dir, "backend"),
+        testDir: fixture("sandbox-optin-tests"),
+        packagesDir: deps,
+        bcVersion: SANDBOX_BC,
+        selectorObjectId: DBM_IDS.selectorId,
+        transport: "serve-entries",
+        isolateTests: true,
+        daemonBaseline: true,
+        memoryHeadroomGb: MEMORY_HEADROOM_GB_DEFAULT,
+      }),
+    );
+    b.seams.memoryReader = () => ({
+      usedBytes: 2 ** 30,
+      maxBytes: 32 * 2 ** 30,
+      source: "/sys/fs/cgroup/memory.max",
+    });
+    b.seams.classFilePath = () => "dbi-w-fixed";
+    b.seams.readTextFile = () => "other 0 64";
+    const r = await session(dir, b, {
+      projectDir: fixture("sandbox-optin"),
+      testDir: fixture("sandbox-optin-tests"),
+      selectorIds: DBM_IDS,
+      workers,
+    });
+    const d = b.daemonBaselineReport();
+    console.log(`  DBI-W (workers ${workers}): daemon baseline ${JSON.stringify(d)}`);
+    must(
+      d.dropped === undefined,
+      `DBI-W ${workers}: the daemon baseline was dropped: ${d.dropped}`,
+    );
+    must(
+      d.perTestDaemons === workers,
+      `DBI-W ${workers}: ${d.perTestDaemons} daemon(s) answered the fill, pre-committed ${workers}`,
+    );
+    return { r, d };
+  };
+  const one = await run(1);
+  const two = await run(2);
+  must(one.d.perTestRequests === 4, `DBI-W: ${one.d.perTestRequests} per-test requests, not 4`);
+  must(one.d.served > 0, "DBI-W: the one-daemon fill served no daemon answer");
+  const oracle = join(scratch, "dbiw-1.report.json");
+  await writeFile(oracle, `${JSON.stringify(one.r, null, 2)}\n`);
+  await assertPerMutant(two.r, oracle, "DBI-W: workers 2 vs workers 1");
   const same = (what: string, a: unknown, want: unknown) =>
     must(
       JSON.stringify(a) === JSON.stringify(want),
-      `${leg}: ${what} ${JSON.stringify(a)}, DBI's ${JSON.stringify(want)}`,
+      `DBI-W: ${what} ${JSON.stringify(a)} at workers 2, ${JSON.stringify(want)} at workers 1`,
     );
+  const d = two.d;
+  const dd = one.d;
   same("perTestRequests", d.perTestRequests, dd.perTestRequests);
   same("sampledPerTest", d.sampledPerTest, dd.sampledPerTest);
   same("compared less lane samples", d.compared - d.laneSampleCompares, dd.compared);

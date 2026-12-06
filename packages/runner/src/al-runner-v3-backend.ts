@@ -3645,6 +3645,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     /** PR-707: the daemons (lanes) the per-test fill ran on, and its extra per-lane samples compared (apart from `compared`'s plan). */
     perTestDaemons: 0,
     laneSampleCompares: 0,
+    /** PR-707: lane samples whose one-shot was skipped, kept out of `sampledSkipped` (R1007 reads the plan's). */
+    laneSampleSkipped: [] as string[],
   };
 
   /**
@@ -7015,6 +7017,10 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     const send = async (l: Lane, i: number, hold: boolean): Promise<boolean> => {
       const ref = refs[i];
       if (ref === undefined || halt) return false;
+      if (this.memoryStopped) {
+        halt = true; // a joined lane takes no hold, so it reads R970's stop here, between the requests of a group
+        return false;
+      }
       const key = this.callId(ref);
       // The mode is the call's own (`modeOfCall`): codeunit isolation under `method`, test
       // isolation under `--isolate-tests`; both with `runSelectedOnly`.
@@ -7114,7 +7120,9 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       if (ref === undefined || one === undefined) return "ok";
       laneTries.set(l, (laneTries.get(l) ?? 0) + 1);
       laneSamples += 1;
-      const before = this.baselineStats.compared;
+      const s = this.baselineStats;
+      const before = s.compared;
+      const skippedAt = s.sampledSkipped.length;
       const sampleStarted = monoNow();
       spent.samples += 1;
       const r = await this.crossCheckSample(lane, stopSeconds, coverage, {
@@ -7127,7 +7135,10 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         only: { ref, test: one.test },
       }).finally(() => {
         spent.sampleMs += monoNow() - sampleStarted;
-        laneCompared += this.baselineStats.compared - before;
+        // Counted apart from the plan's samples, a drop included: its compare and its skip (R1007 reads the plan's).
+        laneCompared += s.compared - before;
+        s.laneSampleCompares += s.compared - before;
+        s.laneSampleSkipped.push(...s.sampledSkipped.splice(skippedAt));
       });
       if (r.kind === "stop") return "stop";
       if (r.kind === "dropped") {
@@ -7154,14 +7165,23 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       } finally {
         // Change 9 (A12, R866): every joined lane's daemon closes before the pass's one-shots run.
         this.perTestSpread = false;
+        // Every override is cleared before any close can throw, so none outlives the fill; each lane is closed
+        // even when another's close throws (the first error is thrown after).
+        for (const l of joined) l.tree = undefined;
+        let closeError: { readonly e: unknown } | undefined;
         for (const l of joined) {
-          l.tree = undefined;
-          await this.closeLane(l, "baseline-end");
+          try {
+            await this.closeLane(l, "baseline-end");
+          } catch (e) {
+            closeError ??= { e };
+          }
         }
+        if (closeError !== undefined) throw closeError.e;
       }
       // Only the memory guard's own error (no stop handle) rejects a worker; it stays immediate (A6).
       if (rejected !== undefined) throw rejected.e;
-      this.baselineStats.perTestDaemons = 1 + joined.length;
+      // The daemons that ANSWERED (a lane admitted after the last group was taken sends nothing).
+      this.baselineStats.perTestDaemons = answeredBy.size;
       const multi = joined.length > 0;
       for (const [i, ref] of refs.entries()) {
         const key = this.callId(ref);
@@ -7247,7 +7267,6 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         answers.set(key, got); // stored in its kept form
         keptBy.add(o.lane);
       }
-      this.baselineStats.laneSampleCompares += laneCompared;
       const required = Math.min(BASELINE_MIN_CLEAN_SAMPLES, planned.length);
       const clean = this.baselineStats.compared - comparedBefore - laneCompared; // lane samples apart
       if (!stopped && clean < required) {
@@ -7277,7 +7296,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       const how =
         joined.length === 0
           ? "one daemon, in sequence"
-          : `${1 + joined.length} daemons, by codeunit (requests summed over them); ${others.length - joined.length} lane(s) not admitted; ${laneSamples} lane sample(s), ${laneCompared} compared`;
+          : `${answeredBy.size} of ${1 + joined.length} daemons answered, by codeunit (requests summed over them); ${others.length - joined.length} lane(s) not admitted; ${laneSamples} lane sample(s), ${laneCompared} compared`;
       console.warn(
         `[lethal] al-runner-v3 per-test baseline fill (PR-434): wall ${s(monoNow() - fillStarted)}; daemon requests ${spent.requests} (${s(spent.requestMs)}); cross-check one-shots ${spent.samples} (${s(spent.sampleMs)}, in place); ${how}.`,
       );
@@ -7456,11 +7475,14 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     readonly perTestDaemons: number;
     /** PR-707: per-lane samples compared beyond the plan's; `compared` includes them. */
     readonly laneSampleCompares: number;
+    /** PR-707: per-lane samples whose one-shot was skipped (not in `sampledSkipped`). */
+    readonly laneSampleSkipped: readonly string[];
   } {
     const s = this.baselineStats;
     return {
       perTestDaemons: s.perTestDaemons,
       laneSampleCompares: s.laneSampleCompares,
+      laneSampleSkipped: [...s.laneSampleSkipped],
       samplesOverlapped: s.samplesOverlapped,
       samplesSequential: s.samplesSequential,
       sampleMemoryAtStart: s.sampleMemoryAtStart,

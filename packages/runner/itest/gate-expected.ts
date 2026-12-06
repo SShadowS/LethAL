@@ -476,8 +476,14 @@ export const GATE_WARNINGS: Readonly<Record<string, readonly string[]>> = {
     "al-runner-v3-memory-guard",
     "al-runner-v3-serve-flagged-unknown",
   ],
-  // PR-707 (spec r3 outcome 3): DBI's session at workers 2: DBI's set plus the lanes notice of its mutant phase.
-  "al-runner-v3/DBI-W": [
+  // PR-707 (spec r3 outcome 3): DBI-W's two sessions over sandbox-optin under --isolate-tests with the daemon baseline,
+  // pre-committed, not yet observed: dbm-daemon's set plus the isolate-tests line; at workers 2 also the lanes notice.
+  "al-runner-v3/dbiw-1": [
+    "al-runner-v3-isolate-tests",
+    "al-runner-v3-memory-guard",
+    "al-runner-v3-serve-flagged-unknown",
+  ],
+  "al-runner-v3/dbiw-2": [
     "al-runner-v3-isolate-tests",
     "al-runner-v3-lanes-started",
     "al-runner-v3-memory-guard",

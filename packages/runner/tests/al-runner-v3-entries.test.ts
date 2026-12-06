@@ -9088,7 +9088,7 @@ describe("PR-707: the per-test fill spread over the lanes", () => {
     expect(log.indexOf("close 1")).toBeLessThan(log.indexOf("one-shot"));
     // Change 12: the receipt names the daemons.
     const line = warned.find((w) => w.includes("per-test baseline fill (PR-434)"));
-    expect(line).toContain("2 daemons, by codeunit");
+    expect(line).toContain("2 of 2 daemons answered, by codeunit");
     expect(line).toContain("0 lane(s) not admitted; 1 lane sample(s), 1 compared");
   });
 
@@ -9166,6 +9166,82 @@ describe("PR-707: the per-test fill spread over the lanes", () => {
     await quietly(() => spreadBaseline(r).catch(() => undefined));
     expect(dropNotice(seen)).toHaveLength(1);
     expect(r.b.daemonBaselineReport().droppedDetail).toEqual(["pertest-lane-unsampled:1"]);
+    // Review 5 (red: leave a lane sample's skip in `sampledSkipped`): the lane sample's skip is counted apart from
+    // the plan's, which R1007 reads.
+    expect(r.b.daemonBaselineReport().laneSampleSkipped).toEqual([`Tests${CU_SP}.F (spawn-error)`]);
+    expect(r.b.daemonBaselineReport().sampledSkipped).toEqual([]);
+  });
+
+  // Review 1 (red: count the joined lanes, not the answering ones): one codeunit is one group, so lane 1 joins after
+  // A's answer, finds no group left and sends nothing; the fill answered on ONE daemon and says so.
+  test("a lane admitted after the last group was taken is not counted as a daemon that answered", async () => {
+    const { out: r, warned } = await quietly(async () => {
+      const r = await dbRig({
+        suite: SUITE1,
+        lanes: 2,
+        extra: { isolateTests: true },
+        seams: SPREAD_SEAMS,
+      });
+      const v0 = r.views[0];
+      if (v0 === undefined) throw new Error("no lane 0 view");
+      r.b.baselinePhase(true);
+      try {
+        await v0.activate(null);
+        for (const x of SUITE1) await v0.run(x, OPTS);
+      } finally {
+        await r.b.baselinePhase(false);
+      }
+      return r;
+    });
+    expect(new Set(r.serve.requests.map((q) => laneOf(r, q)))).toEqual(new Set(["0"]));
+    expect(r.b.daemonBaselineReport()).toMatchObject({ dropped: undefined, perTestDaemons: 1 });
+    expect(warned.find((w) => w.includes("per-test baseline fill (PR-434)"))).toContain(
+      "1 of 2 daemons answered",
+    );
+  });
+
+  // Review 4 (red: drop the `memoryStopped` check in `send`): lane 1 takes no hold, so without it the rest of its
+  // group goes out after the memory guard stopped the session.
+  test("a joined lane reads the memory stop between the requests of its group", async () => {
+    const box: { r?: Rig } = {};
+    const r = await spreadRig({
+      serve: {
+        stderr: (q) => {
+          // R970's watch stopping the session while E (lane 1's first request) runs.
+          if (box.r !== undefined && q.ids[0] === `plain:Codeunit${CU_SP}.E`)
+            (box.r.b as unknown as { memoryStopped: boolean }).memoryStopped = true;
+          return undefined;
+        },
+      },
+    });
+    box.r = r;
+    await quietly(() => spreadBaseline(r).catch(() => undefined));
+    const asked = r.serve.requests.map((q) => q.ids[0]);
+    expect(asked).toContain(`plain:Codeunit${CU_SP}.E`);
+    expect(asked).not.toContain(`plain:Codeunit${CU_SP}.F`);
+  });
+
+  // Review 3 (red: clear each lane's `tree` in the close loop): lane 1's close throws, and lane 2 must still not keep
+  // lane 0's tree into the mutant phase.
+  test("no lane keeps its tree override when another lane's close throws", async () => {
+    const r = await spreadRig({ lanes: 3 });
+    const inner = r.b as unknown as {
+      closeLane(l: { index: number }, why: string): Promise<void>;
+      laneList: { index: number; tree: string | undefined }[];
+    };
+    const close = inner.closeLane.bind(r.b);
+    let thrown = 0;
+    inner.closeLane = async (l, why) => {
+      if (l.index === 1 && thrown++ === 0) throw new Error("close failed");
+      return close(l, why);
+    };
+    const { warned } = await quietly(() => spreadBaseline(r).catch(() => undefined));
+    expect(thrown).toBeGreaterThan(0);
+    // Both lanes joined (so lane 2's override was set): the receipt counts 3 started daemons.
+    expect(warned.find((w) => w.includes("per-test baseline fill (PR-434)"))).toContain(
+      "of 3 daemons answered",
+    );
+    expect(inner.laneList.map((l) => l.tree)).toEqual([undefined, undefined, undefined]);
   });
 
   // Red: replace the gap throw by a stop (A5).
