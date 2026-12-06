@@ -47,7 +47,7 @@ import { BcDevMcpBackend } from "../src/bcdev-backend";
 import { devPortOf, odataUrlsOf, validateBcDevConfig } from "../src/cli";
 import { DeploymentVerifier } from "../src/deployment-verifier";
 import { formatFailure } from "../src/format-failure";
-import { HarnessVerifier } from "../src/harness";
+import { type HarnessDetails, HarnessVerifier } from "../src/harness";
 import { LeaseClient } from "../src/lease";
 import { runSession } from "../src/orchestrator";
 import { ContainerDeployer, defaultAlToolPaths, defaultDeployerIo } from "../src/publisher";
@@ -201,6 +201,7 @@ async function runLeg(
     ...(bcdev.tenant !== undefined ? { tenant: bcdev.tenant } : {}),
   };
   const harnessVerifier = new HarnessVerifier(odataCfg);
+  let last: HarnessDetails | undefined;
   const backend = new BcDevMcpBackend(
     {
       mcpCommand: bcdev.mcpCommand,
@@ -240,9 +241,15 @@ async function runLeg(
       selectorIds: PRUNE_SELECTOR_IDS,
       groupRuns: { requestCeilingMs: PRUNE_CEILING_MS },
       bcReachPrune: settings,
+      // As the CLI wires it (`leaseSessionFor`): reuse (PR-653) keys on the database id, and a lease without the
+      // reader leaves SEED seeding nothing (bc1, 2026-12-06: `replay-reuse-off`, "the database id is not known").
       lease: {
         client: new LeaseClient(odataCfg),
-        serverGeneration: async () => (await harnessVerifier.verify()).serverGeneration,
+        serverGeneration: async () => {
+          last = await harnessVerifier.verify();
+          return last.serverGeneration;
+        },
+        databaseId: async () => (last ?? (await harnessVerifier.verify())).databaseId,
       },
       resourceServer: bcdev.server,
       resourceServerInstance: bcdev.serverInstance,
