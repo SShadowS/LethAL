@@ -97,14 +97,30 @@ const BASELINE_MS = 14_000;
 const LINES = Array.from({ length: 80 }, (_, i) => i + 1);
 const GEN = "a".repeat(32);
 
-async function makeProject() {
+/** The same five tests in two codeunits (T4, T5 in the second): a kill by T5 makes later walks cross codeunits (R1174). */
+const SPLIT_TESTS_AL = `${FIVE_TESTS_AL.replace(
+  / {4}\[Test\]\n {4}procedure T4\(\) begin end;\n {4}\[Test\]\n {4}procedure T5\(\) begin end;\n/,
+  "",
+)}
+codeunit 79101 "Sandbox Tests Two"
+{
+    Subtype = Test;
+
+    [Test]
+    procedure T4() begin end;
+    [Test]
+    procedure T5() begin end;
+}
+`;
+
+async function makeProject(testsAl = FIVE_TESTS_AL) {
   const root = scratch("lethal-acting-walk-");
   const projectDir = join(root, "app");
   const testDir = join(root, "tests");
   const instrumentedDir = join(root, "instr");
   await Bun.write(join(projectDir, "SandboxLogic.Codeunit.al"), TARGET_AL);
   await Bun.write(join(projectDir, "app.json"), APP_JSON);
-  await Bun.write(join(testDir, "SandboxTests.Codeunit.al"), FIVE_TESTS_AL);
+  await Bun.write(join(testDir, "SandboxTests.Codeunit.al"), testsAl);
   await Bun.write(join(testDir, "app.json"), testAppJson());
   return { projectDir, testDir, instrumentedDir };
 }
@@ -342,6 +358,7 @@ async function go(o: {
   readonly prune?: BcReachPruneSettings;
   readonly setup?: (b: Stub) => void;
   readonly storeSetup?: (s: ResultsStore) => void;
+  readonly testsAl?: string;
 }) {
   const backend = new Stub();
   o.setup?.(backend);
@@ -353,7 +370,7 @@ async function go(o: {
   const cfg: SessionConfig = {
     backend,
     store,
-    ...(await makeProject()),
+    ...(await makeProject(o.testsAl)),
     selectorIds,
     groupRuns: { requestCeilingMs: 420_000 },
     resourceServer: "http://bc6",
@@ -1370,6 +1387,8 @@ describe("PR-671 step 4 (§9): the report's prune fields", () => {
       expect(r.report.bcReachPrune?.pruneUncheckedByFile).toEqual({
         "SandboxLogic.Codeunit.al": 3,
       });
+      // Review M1: every pruned survivor is bucketed, so none rests on a sampled audit.
+      expect(r.report.validity.caveats).not.toContain("bc-reach-prune-sampled");
       // The bucketed rows keep their prune: what was dropped is why they are unchecked.
       expect(prunes(r)).toEqual([
         [
@@ -1445,6 +1464,50 @@ describe("PR-671 step 4 (§9): the report's prune fields", () => {
         notStoppedByCheck: { "e0-unattested": unattested },
       });
       expect(r.report.quarantined !== undefined).toBe(noAttest);
+      validates(r);
+      r.store.close();
+    }
+  });
+
+  test("review S1: a re-walked E0 mutant keeps its first walk's decision and its not-stopped check", async () => {
+    // Tests in two codeunits; M0001 is killed by T1, so the ledger puts T1 (codeunit 1) ahead of T4/T5 (codeunit 2)
+    // for M0002 and M0003: a survivor of that order is walked once more in the no-ledger order (R1174), unpruned.
+    for (const noAttest of [false, true]) {
+      const path = evidencePath();
+      const seed = await go({
+        prune: shadowSeed(path),
+        testsAl: SPLIT_TESTS_AL,
+        setup: (b) => {
+          b.reached = new Set();
+        },
+      });
+      seed.store.close();
+      const r = await go({
+        prune: on(path),
+        testsAl: SPLIT_TESTS_AL,
+        setup: (b) => {
+          b.reached = new Set();
+          b.reachUnderMutant = new Set();
+          b.failUnder = { method: "T1" };
+          b.noAttest = noAttest;
+        },
+      });
+      // The re-walk ran: M0002's last calls are the full no-ledger order.
+      expect(
+        r.backend.manyCalls
+          .filter((c) => c.active === "M0002" && c.opts.replayCoverage !== true)
+          .slice(-3)
+          .map((c) => c.opts.methods.map((x) => x.ref.method).join(",")),
+      ).toEqual(["T4,T5", "T1,T2", "T3"]);
+      // Attested: the first walk stopped at E0 (no call), the re-walk ran all. Unattested: both ran all.
+      const later = noAttest
+        ? { decision: "E0", stopped: false, notStopped: "e0-unattested" }
+        : { decision: "E0", stopped: false };
+      expect(r.report.mutants.slice(1).map((m): unknown => m.prune)).toEqual([later, later]);
+      // Review M5: M0001 was killed by T1; as in its row's note, a kill carries no not-stopped check.
+      expect(r.report.mutants[0]?.prune).toEqual({ decision: "E0", stopped: false });
+      expect(r.report.bcReachPrune?.counts.e0).toBe(3);
+      expect(r.report.bcReachPrune?.e0UnattestedByBatch).toEqual(noAttest ? { "0": 2 } : {});
       validates(r);
       r.store.close();
     }

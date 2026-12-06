@@ -371,11 +371,6 @@ const keepsOver = (o: SessionOutcome): boolean =>
   (o.cause !== undefined && o.cause !== "prune-unchecked") || o.verdict === "known-survivor";
 
 /**
- * PR-671 §5: after a `prune-audit-mismatch`, every outcome a `mutant-scored` with `pruneMarker.prunedSurvivor` made, and
- * still `survived`, is `error` / `prune-unchecked` with the FIRST mismatch's note (the store's `markPruneUnchecked`).
- * Runs BEFORE the invalidation and window passes, which override it (spec r8), so event order does not matter.
- */
-/**
  * PR-671 §9: a batch-end audit (a `prune-audit` after its mutant's `mutant-scored`) joins its outcome's `prune`, keyed
  * by (batch, mutant code). The replaced outcome keeps its seq and its pruned-survivor mark (the passes below read both).
  */
@@ -405,6 +400,11 @@ export function attachBatchEndAudits(
   }
 }
 
+/**
+ * PR-671 §5: after a `prune-audit-mismatch`, every outcome a `mutant-scored` with `pruneMarker.prunedSurvivor` made, and
+ * still `survived`, is `error` / `prune-unchecked` with the FIRST mismatch's note (the store's `markPruneUnchecked`).
+ * Runs BEFORE the invalidation and window passes, which override it (spec r8), so event order does not matter.
+ */
 export function applyPruneUnchecked(
   outcomes: SessionOutcome[],
   pruned: WeakSet<SessionOutcome>,

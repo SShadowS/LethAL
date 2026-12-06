@@ -1162,15 +1162,16 @@ export const CAVEAT_INTERPRETATIONS: Record<Caveat, Interpretation> = {
   },
   "bc-reach-prune-sampled": {
     meaning:
-      "The bcdev reach prune (`on`) stopped some mutants' walks after the last test that reaches them: the dropped " +
-      "tests were not run under those mutants (`prune.prunedTests`). Their replay showed those tests never reach the " +
-      "mutated line, so in one session they cannot see the mutation. What the replay cannot rule out is checked only " +
-      "by a sample of audits (1 in N, plus each file's batch-end audit): a test whose outcome or path depends on " +
-      "state another session left behind, and an `error` that would have read as `survived`. `bcReachPrune` gives " +
-      "the audits and their results (PR-671 §1, §4).",
+      "Some survivors come from walks the bcdev reach prune (`on`) stopped after the last test that reaches them: the " +
+      "dropped tests were not run under those mutants (`prune.prunedTests`). An unmutated replay (this run's, or a " +
+      "stored one lent to it) showed those tests never reach the mutated line, so in one session they cannot see the " +
+      "mutation. What the replay cannot rule out is checked only by a sample of audits (1 in N, plus at most one " +
+      "batch-end audit per file and batch, when it can run): a test whose outcome or path depends on state another " +
+      "session left behind, and an `error` that would have read as `survived`. `bcReachPrune` gives the audits and " +
+      "their results (PR-671 §1, §4).",
     entailedNegative:
       "Not a claim that any pruned survivor would have been killed. Not a claim about kills, or about mutants whose " +
-      "walk did not stop: every covering test ran for those.",
+      "walk did not stop: the prune dropped no test for those.",
     basis: "R1289",
   },
 };
@@ -2151,7 +2152,8 @@ export interface SessionReport {
   readonly hybrid?: HybridRecord;
   /**
    * PR-671 §9: the bcdev reach prune in `on` mode (EXPERIMENTAL). Absent on every other run, `shadow` and `plan`
-   * included. Each mutant's own part is `MutantResult.prune`.
+   * included, and on an `on` run in which no file was decided (no mutant with covering tests). Each mutant's own part
+   * is `MutantResult.prune`.
    */
   readonly bcReachPrune?: BcReachPruneSummary;
   /**
@@ -4234,8 +4236,9 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
   if (events.some((e) => e.type === "warning" && e.code === "run-froze")) caveats.push("run-froze");
   // PR-671 §5 - see CAVEAT_INTERPRETATIONS["prune-audit-mismatch"]. From the event, even when nothing was bucketed.
   if (events.some((e) => e.type === "prune-audit-mismatch")) caveats.push("prune-audit-mismatch");
-  // PR-671 §9 - see CAVEAT_INTERPRETATIONS["bc-reach-prune-sampled"].
-  if (events.some((e) => e.type === "mutant-scored" && e.prune?.stopped === true))
+  // PR-671 §9 - see CAVEAT_INTERPRETATIONS["bc-reach-prune-sampled"]. Review M1: only when a pruned SURVIVOR is left
+  // in the report (an error row, a bucketed one included, rests on no audit).
+  if (mutants.some((m) => m.verdict === "survived" && m.prune?.stopped === true))
     caveats.push("bc-reach-prune-sampled");
   // PR-589 review S3: the run's own suspend-log verdict, so a reader (bench-record) never re-judges a window it can
   // only guess. `void` wins over `clean`; absent when the host had no log (or the report predates PR-589).

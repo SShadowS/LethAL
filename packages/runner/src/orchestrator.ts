@@ -16913,6 +16913,9 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
     readonly firstPruned?: true;
     /** PR-671 §4 (review M2): the first walk was a picked audit; its result, judged before the re-walk replaced it. */
     readonly firstAudit?: PruneAuditResult & { readonly kind: "walk"; readonly dropped: readonly string[] };
+    /** PR-671 §9 (step 4 review S1): the first walk's decided drop and the check that kept it, for the report. */
+    readonly firstDecision?: "E0" | "SUFFIX-C";
+    readonly firstNotStopped?: string;
   };
   const rw: { ask?: RewalkAsk | undefined; cur?: RewalkAsk | undefined } = {};
   const mutantEntries = function* () {
@@ -18826,6 +18829,8 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
           order: noLedger,
           ...(prunedStop !== undefined ? { firstPruned: true as const } : {}),
           ...((fa) => (fa !== undefined ? { firstAudit: fa } : {}))(walkAudit()),
+          ...(pruneDecision !== undefined ? { firstDecision: pruneDecision } : {}),
+          ...(pruneNotStopped !== undefined ? { firstNotStopped: pruneNotStopped } : {}),
           prior: {
             covering: spent,
             warmReplay: extraMs.warmReplay,
@@ -18902,11 +18907,14 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
         };
         // §9: the report's view of this mutant's prune; absent when the walk had no decided drop and no audit.
         const dropped = new Set(prunedStop?.dropped ?? []);
+        // Review S1: a re-walk (unpruned, so never stopped) reports the first walk's decision and its check.
+        const decision = rw.cur !== undefined ? rw.cur.firstDecision : pruneDecision;
+        const notStopped = rw.cur !== undefined ? rw.cur.firstNotStopped : pruneNotStopped;
         const report: MutantPrune | undefined =
-          pruneDecision === undefined && audit === undefined
+          decision === undefined && audit === undefined
             ? undefined
             : {
-                ...(pruneDecision !== undefined ? { decision: pruneDecision } : {}),
+                ...(decision !== undefined ? { decision } : {}),
                 stopped: prunedStop !== undefined,
                 ...(prunedStop !== undefined
                   ? {
@@ -18916,7 +18924,10 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
                         .reduce((s, x) => s + x.baselineMs, 0),
                     }
                   : {}),
-                ...(pruneNotStopped !== undefined ? { notStopped: pruneNotStopped } : {}),
+                // Review M5: as the row's note, never on a kill (a kill needs no stop to explain it).
+                ...(notStopped !== undefined && verdict !== "killed" && verdict !== "timeout-killed"
+                  ? { notStopped }
+                  : {}),
                 ...(audit !== undefined ? { audit: pruneAuditReport("walk", audit) } : {}),
               };
         if (prune.settings.mode === "on")
