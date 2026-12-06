@@ -1,6 +1,6 @@
 # PR-671: acting on the bcdev reach prune, with replay reuse (spec)
 
-Status: revision 7. Build in progress (branch lethal/pr-671). Author: lethal-preproc.
+Status: revision 10. Build in progress (branch lethal/pr-671). Author: lethal-preproc.
 
 **Revision 2** answers the spec-adversary review of revision 1 (`/coord/handoff/PR-671/review-r1.md`). It found no
 false-kill path, and its arithmetic check reproduced §1 and §2 exactly. Every finding is taken:
@@ -62,6 +62,14 @@ accepted by the orchestrator before the review):
   `CAVEAT_INTERPRETATIONS`); the exit-code order is quarantine > mismatch > all-errors > time budget; the batch-end
   audit is barred from the kill ledger, `testCosts` and timing sinks; §6's stale wording; criterion 5 covers XC
   landing in the bucket.
+
+**Revision 10** (2026-12-06, orchestrator's ruling on step 5's fixture). §6: the fixture is a NEW pair,
+`sandbox-prune` and `sandbox-prune-tests`, that copies `sandbox-reach`'s U, R and S shapes and adds SC, rather than an
+extension of `sandbox-reach`: that fixture's tests project pins its target, 1.0.0.0, in the fixture-symbols tar (R670),
+so new target objects would need a re-pinned tar. The new pair is in no tar yet, so `compile:fixtures` skips it. Four
+conditions: the gate itself refuses a stale or broken test app (R56's guard, red-checked); the gate page records the
+hand `alc` build (version and sha256); a roadmap item names the next tar rebuild as the moment the pair joins
+`compile:fixtures`; and the pre-commitment states bc1's server proof (servers.md) before the figures count.
 
 **Revision 9** (2026-12-06, orchestrator's ruling on step 6). §3 step 6: the E0 attestation is a rule, not a pick (it
 replaces PR-577 r2 S5's "first mutant with a decided reaching test, else the first E0 one").
@@ -477,12 +485,12 @@ nothing active, each kind alone, uncommitted only):
 
 So SC is real (language, SingleInstance), and the cross-session carrier is a pre-existing number sequence (§1, which
 explains why it cannot cost a kill). **Every NEW test codeunit of the fixture declares `TestPermissions = Disabled`** (as
-`DataTests` does; `sandbox-reach-tests`' existing codeunits stay as they are, so PR-298's figures hold): without it the test permission
+`DataTests` does; r10: every codeunit of `sandbox-prune-tests` is new, and `sandbox-reach` is untouched): without it the test permission
 mock refuses every write, so a fixture write measures nothing (step 0's run 2; a `Permissions` property gave only
 `IndirectInsert`).
 
-**The fixture** extends `sandbox-reach` (PR-298: unreached U, reached R and state-reached S sites, a SingleInstance
-flag) with one planted shape, in a new procedure:
+**The fixture** (r10) is a new pair, `sandbox-prune` and `sandbox-prune-tests`, with `sandbox-reach`'s shapes (PR-298:
+unreached U, reached R and state-reached S sites, a SingleInstance flag) and one planted shape, in a new procedure:
 - **SC, the session carry:** a reaching test leaves session state under the mutation, and a NON-reaching test after
   it, IN THE SAME planned call, fails on it. The mutant is killed by the non-reaching test when unpruned.
 - The planner's call boundaries are fixed by the tests' budgets. The fixture's tests are sized so that SC's pair lands
