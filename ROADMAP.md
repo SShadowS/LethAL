@@ -30,7 +30,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 Priority is deliberately not a column: the `order` field sets the ordering inside each section, and
 that ordering is the priority.
 
-**111 of 1328 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
+**112 of 1329 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
 
 ---
 
@@ -1373,6 +1373,7 @@ that ordering is the priority.
 - **R1361** · orchestrator.ts is over biome's 1 MiB file limit on lethal/pr-671, so biome skips it: the format hook and a by-file check do nothing there, silently in the hook · [R1361.md](docs/roadmap/R1361.md) · done (e73b2577f)
 - **R1360** · itest:alrunner-v3 cannot gate `current` by its documented route: the plain copy PR-685 asks for is refused as an ungated build · [R1360.md](docs/roadmap/R1360.md) · done (599383ce7)
 - **R1364** · fixtures/sandbox-prune and sandbox-prune-tests (PR-671's itest:bcdev-prune pair) are in no fixture-symbol tar: compile:fixtures skips them until the next tar rebuild · [R1364.md](docs/roadmap/R1364.md) · open — the pair is built by hand (alc 18.1.43.24897) on lethal/pr-671; trigger: the next fixture-symbol tar…
+- **R1366** · al-runner writes a Modify after a failed Insert that BC rejects with DB:RecordChanged, and does not flag it: a copied buffer whose key was moved onto a row the transaction inserted before another row · [R1366.md](docs/roadmap/R1366.md) · open
 
 ---
 
