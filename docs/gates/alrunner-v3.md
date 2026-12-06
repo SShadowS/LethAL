@@ -58,7 +58,16 @@ The legs:
   .NET sidecar beside it. It measures DO's shape only: a daemon started with `--dotnet-sidecar <the build's own sidecar
   dll>` and one `--dotnet-assembly-dir` per folder of the gate's echo-mode entry (`<gate root>/echo-mode.config.json`:
   `assemblyDirs` and `probeType`; the repo names no path). With no entry, or an empty one, both keys read `unmeasurable`,
-  no daemon is started and nothing is recorded. Its readers are PR-442's own AL, renamed mechanically (ids and the name
+  no daemon is started and nothing is recorded.
+  - R1371: such a pass is not a full pass, and it says so. A leg EM that measured nothing (skipped, refused, failed, or
+    no key matched) writes `echoModeStatus` into `.gated`, a line `<tag>: EM: <why>: not a full pass`, `; EM: <why>` on
+    the pass line, and `; EM: <why> on <tag>` on the script's final line.
+  - Making the entry on a fresh gate root: write `<gate root>/echo-mode.config.json` as
+    `{"assemblyDirs": ["<folder>"], "probeType": {"assembly": "Newtonsoft.Json", "type": "Newtonsoft.Json.Linq.JObject"}}`.
+    `<folder>` is the absolute path of a folder holding the BC service tier's .NET assemblies (`Newtonsoft.Json.dll`
+    among them). On server1 it is the folder DO's run configs name in `assemblyProbingPaths`, and PR-680's smoke
+    measured both keys `matches` with it (2026-12-06, edge-2dc353892). The type must be top-level, with a public no-arg
+    constructor (`parseEchoModeConfig` refuses anything else). Its readers are PR-442's own AL, renamed mechanically (ids and the name
   prefix only, pinned by a test), plus one pinned addition: `A_Reader1` reads the selector, round-trips its own resource
   through `System.AppContext` and resolves the probe type from the folders, reporting `dn=` and `asm=`. It measures whether
   every entry's selector reads its own resource, and whether any of PR-442's other channels carries: `echo-drop:sidecar`
