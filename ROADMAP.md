@@ -30,7 +30,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 Priority is deliberately not a column: the `order` field sets the ordering inside each section, and
 that ordering is the priority.
 
-**114 of 1332 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
+**113 of 1332 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
 
 ---
 
@@ -437,7 +437,7 @@ that ordering is the priority.
 - **R1358** · A lost batch and a degraded window over the same row: the report always shows the lost batch, the store keeps whichever update ran first · [R1358.md](docs/roadmap/R1358.md) · open — filed 2026-12-06 (PR-671 step 3d review); found by reading, not measured
 - **R1362** · Under bc-reach-prune on, an R1174 re-walk runs a pruned survivor's dropped tests anyway: on a many-codeunit suite (DO) the prune may save little; the on A/B must measure it · [R1362.md](docs/roadmap/R1362.md) · open — filed 2026-12-06 (PR-671 step 4 review); measured offline on a two-codeunit fixture, not yet on DO…
 - **R1365** · Three note-only gaps between the store and the report remain after R1358: a batch invalidated twice, a causeless error, and the tier-slowdown banner's window count · [R1365.md](docs/roadmap/R1365.md) · open — filed 2026-12-06 (PR-705's Opus review); found by reading, not measured; no verdict or score at stake
-- **R1367** · A baseline call that a stop signal ends is dropped from the session (R955) but its row stays in the store: test_results keeps one baseline row more than the batch's verdicts · [R1367.md](docs/roadmap/R1367.md) · open — filed 2026-12-06 (PR-707, from PR-706's fill run); measured on one run; no verdict or score at stake
+- **R1367** · A baseline call that a stop signal ends is dropped from the session (R955) but its row stays in the store: test_results keeps one baseline row more than the batch's verdicts · [R1367.md](docs/roadmap/R1367.md) · done (b0d62c444): PR-710; a baseline call the stop signal cut writes no store row; known remainder: a signal…
 - **R1368** · On al-runner, a test that FAILS through an unprobed assumption carries no flag (al-runner flags passes only), so a kill that rests on a wrong assumption is scored as a sound kill with nothing to mark it · [R1368.md](docs/roadmap/R1368.md) · open
 
 ## Product gaps a real project hits
