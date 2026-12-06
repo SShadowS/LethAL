@@ -17,7 +17,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { SELECTOR_RESOURCE_NAME } from "@lethal/schemata";
 import {
   AssemblyFingerprintError,
@@ -106,11 +106,18 @@ afterEach(async () => {
 // ---------------------------------------------------------------------------------------------------------------------
 
 const BIN = "/fake/sidecar/al-runner";
-const SIDECAR_DIR = "/fake/sidecar/dotnet-sidecar";
-const FAKE_SIDECAR = { path: `${SIDECAR_DIR}/AlDotNetSidecar.dll` };
-const CACHE = "/fake/cache";
-const ASM_DIR = "/fake/asm";
-const EMBEDDED_BASE = `${CACHE}/dotnet-sidecar/embedded-key`;
+// Platform-neutral fake paths: `resolve` gives "/fake/..." on Linux and "D:\fake\..." on Windows, and the probe builds its
+// own paths with path.join / path.resolve, so every expectation below is built the same way (never a "/" literal).
+const SIDECAR_DIR = resolve("/fake/sidecar/dotnet-sidecar");
+const FAKE_SIDECAR = { path: join(SIDECAR_DIR, "AlDotNetSidecar.dll") };
+const CACHE = resolve("/fake/cache");
+const ASM_DIR = resolve("/fake/asm");
+const EMBEDDED_BASE = join(CACHE, "dotnet-sidecar", "embedded-key");
+/** The probe's cache folders: `<root>/warm` and `<root>/d<k>`, as path.join builds them. */
+const WARM_CACHE = join(CACHE, "warm");
+const DAEMON_CACHE = (k: number): string => join(CACHE, `d${k}`);
+/** The daemon index a cache path ends with (either separator). */
+const DAEMON_OF = /[\\/]d(\d+)$/;
 const CONFIG: EchoModeConfig = {
   assemblyDirs: [ASM_DIR],
   probeType: { assembly: "Probe.Assembly", type: "Probe.Ns.Type" },
@@ -249,7 +256,7 @@ function fakeDaemons(sim: Sim, trace: Trace, closeDelay?: (k: number) => number)
     const passed = opts.sidecar !== undefined;
     return {
       close: async () => {
-        const k = Number(/\/d(\d+)$/.exec(opts.cache ?? "")?.[1]);
+        const k = Number(DAEMON_OF.exec(opts.cache ?? "")?.[1]);
         const ms = closeDelay?.(k) ?? 0;
         if (ms > 0) await new Promise((r) => setTimeout(r, ms));
         trace.closes += 1;
@@ -374,7 +381,7 @@ function fakeDaemons(sim: Sim, trace: Trace, closeDelay?: (k: number) => number)
             const dot = n === "A_Reader1" ? sim.dotnet?.(info, entry, own) : undefined;
             const extra =
               n === "A_Reader1"
-                ? ` dn=${dot?.dn ?? own} asm=${dot?.asm ?? `${ASM_DIR}/Probe.dll`}`
+                ? ` dn=${dot?.dn ?? own} asm=${dot?.asm ?? join(ASM_DIR, "Probe.dll")}`
                 : "";
             rows.push({
               entry,
@@ -464,7 +471,7 @@ async function probe(o: ProbeOpts = {}) {
     root,
     {
       startDaemon: (binary, replay, opts) => {
-        const k = Number(/\/d(\d+)$/.exec(opts.cache ?? "")?.[1]);
+        const k = Number(DAEMON_OF.exec(opts.cache ?? "")?.[1]);
         if (o.startThrows?.(k) === true) return Promise.reject(new Error(`start ${k} refused`));
         return fakeDaemons(o.sim ?? {}, trace, o.closeDelay)(binary, replay, opts);
       },
@@ -490,8 +497,8 @@ async function probe(o: ProbeOpts = {}) {
       },
       inspectCache: async (path) => {
         trace.events.push(`inspect:${path}`);
-        if (path === `${CACHE}/warm`) return o.cache?.afterWarm ?? GOOD_CACHE;
-        const k = Number(/\/d(\d+)$/.exec(path)?.[1]);
+        if (path === WARM_CACHE) return o.cache?.afterWarm ?? GOOD_CACHE;
+        const k = Number(DAEMON_OF.exec(path)?.[1]);
         const r = o.cache?.daemon?.(k, path);
         if (r === null) throw new Error("not listed");
         return r ?? GOOD_CACHE;
@@ -623,9 +630,9 @@ describe("PR-680 r5b: the probe's plan, bodies and expected rows", () => {
     }
     // Red: give the daemons one shared cache again, or name them by anything but their index.
     // The warm step has `<root>/warm`; measured daemon k has its OWN `<root>/d<k>`, in loop order.
-    expect(warm?.opts.cache).toBe(`${CACHE}/warm`);
+    expect(warm?.opts.cache).toBe(WARM_CACHE);
     expect(rest.map((s) => s.opts.cache)).toEqual(
-      Array.from({ length: 12 }, (_, k) => `${CACHE}/d${k}`),
+      Array.from({ length: 12 }, (_, k) => DAEMON_CACHE(k)),
     );
     expect(new Set(trace.starts.map((s) => s.opts.cache)).size).toBe(13);
     // the loop order: replay, mode, then N before P; each (replay, mode, run) once
@@ -1683,13 +1690,13 @@ describe("PR-680 r5b: the helper's identity (es base) and the warm step", () => 
     const { trace } = await probe();
     // every measured start comes after its own prepare (the daemons overlap, so only each one's own order is fixed)
     for (let k = 0; k < 12; k++) {
-      const p = trace.events.indexOf(`prepare:${CACHE}/d${k}`);
-      const s = trace.events.indexOf(`start:${CACHE}/d${k}`);
+      const p = trace.events.indexOf(`prepare:${DAEMON_CACHE(k)}`);
+      const s = trace.events.indexOf(`start:${DAEMON_CACHE(k)}`);
       expect(p).toBeGreaterThanOrEqual(0);
       expect(s).toBeGreaterThan(p);
     }
     const failed = await judged({
-      prepare: async (_w, dc) => (dc.endsWith("/d2") ? "copy refused" : undefined),
+      prepare: async (_w, dc) => (DAEMON_OF.exec(dc)?.[1] === "2" ? "copy refused" : undefined),
     });
     // d2 is the third run: replay 0, second mode, N: only the N key
     expect(verdicts(failed.facts)).toEqual({
@@ -1697,7 +1704,7 @@ describe("PR-680 r5b: the helper's identity (es base) and the warm step", () => 
       "echo-drop:sidecar+stop": "matches",
     });
     expect(failed.facts[0]?.evidence).toContain("copy refused");
-    expect(failed.trace.starts.some((s) => s.opts.cache.endsWith("/d2"))).toBe(false);
+    expect(failed.trace.starts.some((s) => DAEMON_OF.exec(s.opts.cache)?.[1] === "2")).toBe(false);
   });
 
   // Red: let the pool run more than ECHO_MODE_POOL daemons (or one at a time): the counting fake sees the peak.
@@ -1713,14 +1720,14 @@ describe("PR-680 r5b: the helper's identity (es base) and the warm step", () => 
   test("each daemon: its prepare before its own start, its after-check after its own close", async () => {
     const { trace } = await probe({ closeDelay: (k) => (11 - k) * 3 });
     for (let k = 0; k < 12; k++) {
-      const at = (kind: string) => trace.events.indexOf(`${kind}:${CACHE}/d${k}`);
+      const at = (kind: string) => trace.events.indexOf(`${kind}:${DAEMON_CACHE(k)}`);
       expect(at("prepare")).toBeGreaterThanOrEqual(0);
       expect(at("start")).toBeGreaterThan(at("prepare"));
       expect(at("close")).toBeGreaterThan(at("start"));
       expect(at("inspect")).toBeGreaterThan(at("close"));
     }
     // the warm step stays alone and first: every measured prepare comes after the warm step's after-check
-    const warmDone = trace.events.indexOf(`inspect:${CACHE}/warm`);
+    const warmDone = trace.events.indexOf(`inspect:${WARM_CACHE}`);
     expect(warmDone).toBeGreaterThanOrEqual(0);
     expect(trace.events.findIndex((e) => e.startsWith("prepare:"))).toBeGreaterThan(warmDone);
   });
@@ -1906,7 +1913,7 @@ describe("PR-680 r5b: the helper's identity (es base) and the warm step", () => 
     expect(r.trace.starts).toHaveLength(12); // the warm step and 11 measured daemons
     const prep = await judged({
       prepare: async (_w, dc) => {
-        if (dc.endsWith("/d0")) throw new Error("copy blew up");
+        if (DAEMON_OF.exec(dc)?.[1] === "0") throw new Error("copy blew up");
         return undefined;
       },
     });
