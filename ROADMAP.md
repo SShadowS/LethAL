@@ -30,7 +30,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 Priority is deliberately not a column: the `order` field sets the ordering inside each section, and
 that ordering is the priority.
 
-**109 of 1323 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
+**110 of 1324 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
 
 ---
 
@@ -435,6 +435,7 @@ that ordering is the priority.
 - **R1335** · pr479-client-run.test.ts: the stalled-driver restore test failed once in a full VERIFY under load (a wall-clock readback budget of 0.6 s) and passes alone · [R1335.md](docs/roadmap/R1335.md) · done (822440fbb)
 - **R1336** · LethAL's own suspend check cannot see sub-second task freezes from failed suspend attempts; only /coord/host/sleep.jsonl can · [R1336.md](docs/roadmap/R1336.md) · done (77b37afaa)
 - **R1358** · A lost batch and a degraded window over the same row: the report always shows the lost batch, the store keeps whichever update ran first · [R1358.md](docs/roadmap/R1358.md) · open — filed 2026-12-06 (PR-671 step 3d review); found by reading, not measured
+- **R1362** · Under bc-reach-prune on, an R1174 re-walk runs a pruned survivor's dropped tests anyway: on a many-codeunit suite (DO) the prune may save little; the on A/B must measure it · [R1362.md](docs/roadmap/R1362.md) · open — filed 2026-12-06 (PR-671 step 4 review); measured offline on a two-codeunit fixture, not yet on DO
 
 ## Product gaps a real project hits
 
