@@ -17536,9 +17536,11 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
     if (args.prune !== undefined) {
       pruneMethods = pruneMethodsOf(ordered);
       pruneOd = new Set(args.prune.od);
-      // R1289 item 3: a file that does not act walks as a `plan` run would: planned with, and lent against, the `od`
-      // a `plan` run has (`planOd`), never one an acting file's replay grew. In `plan` mode the two sets are equal.
-      const asPlan = !decides && pruneQual?.act !== true;
+      // R1289 item 3: every walk that does not decide (a file that does not act, and an R1174 re-walk, review finding
+      // 2) walks as a `plan` run would: planned with, and lent against, the `od` a `plan` run has (`planOd`), never one
+      // an acting file's replay grew. In `plan` mode the two sets are equal. After a §5 mismatch turns reuse off, the
+      // run lends no more while a `plan` run would, so from then on this is no longer exact (review finding 3).
+      const asPlan = !decides;
       if (asPlan) pruneOd = new Set(args.prune.planOd);
       const judge = asPlan ? args.prune.planOd : undefined;
       const shadowM = shadowMutantOf(m, args.coverageAttribution.get(m.mutantId));

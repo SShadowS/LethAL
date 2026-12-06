@@ -1029,6 +1029,43 @@ describe("PR-671 step 3a: the acting walk", () => {
     p.store.close();
   });
 
+  test("R1289 item 3 (review finding 1): an ACTING file's lend refused against od still grows the plan-run od, as a plan run's lend does", async () => {
+    // A (Logic, T1-T5) acts and misses: its live replay adds T2. C (Middle, T1,T2,T4) ALSO acts; its stored entry
+    // holds od [T4] but not T2, so against `od` its lend is refused (it replays live); a plan run takes it and holds T4.
+    // B (Other, T1-T4) does not act and misses: a plan run sends T4 alone, so B must too.
+    const { on: r, plan: p } = await onAndPlan({
+      middle: true,
+      seed: () => {},
+      edit: (db) => {
+        db.query("DELETE FROM bc_replay_evidence WHERE tests LIKE '%T5%'").run(); // A misses
+        db.query("DELETE FROM bc_replay_evidence WHERE tests LIKE '%T3%'").run(); // B misses
+        storeOd(db, "tests NOT LIKE '%T3%'", ["79100.T4"], 3); // C's entry: T4, not T2
+        db.query("DELETE FROM bc_prune_qualification WHERE file LIKE '%SandboxOther%'").run();
+      },
+      run: (b) => {
+        b.failsGroupedInReplay = "T2";
+      },
+    });
+    const [a1] = codesOf(r, "SandboxLogic.Codeunit.al");
+    const [c1] = codesOf(r, "SandboxMiddle.Codeunit.al");
+    expect(payloadOf(r, a1 ?? "").replay?.odAdded).toEqual(["79100.T2"]);
+    // C acts and its lend was refused against od (no lendingRun); the plan run's C was lent.
+    expect(payloadOf(r, c1 ?? "").qualification.act).toBe(true);
+    expect(payloadOf(r, c1 ?? "").replay?.reuse?.lendingRun).toBeUndefined();
+    // (a plan-mode row carries no replay object: the walk shows the lend, C's stored layout, one test per call)
+    expect(fileWalks(p, "SandboxMiddle.Codeunit.al")[0]?.map((c) => c.split(",").length)).toEqual([
+      1, 1, 1,
+    ]);
+    const b = fileWalks(r, "SandboxOther.Codeunit.al");
+    expect(b.length).toBeGreaterThan(0);
+    // B's order is T3,T1,T2,T4, two 14 s tests to a call: T4 alone gives [T3,T1],[T2],[T4]; without C's would-be
+    // lend in the plan-run od, [T3,T1],[T2,T4].
+    expect(b[0]).toEqual(["T3,T1", "T2", "T4"]);
+    expect(b).toEqual(fileWalks(p, "SandboxOther.Codeunit.al"));
+    r.store.close();
+    p.store.close();
+  });
+
   test("keyCost (§2 rule 3): a miss or an audited hit costs half the double-replay time; an unaudited hit costs 0", () => {
     expect(prunePlanKeyCost("miss", 400)).toBe(200);
     expect(prunePlanKeyCost("audit-ok", 400)).toBe(200);
@@ -1845,6 +1882,51 @@ describe("PR-671 step 4 (§9): the report's prune fields", () => {
       validates(r);
       r.store.close();
     }
+  });
+
+  test("R1289 item 3 (review finding 2): an R1174 re-walk of an acting file's mutant is planned as a plan run's re-walk", async () => {
+    const path = evidencePath();
+    const seed = await go({
+      prune: shadowSeed(path),
+      testsAl: SPLIT_TESTS_AL,
+      setup: (b) => {
+        b.reached = new Set();
+      },
+    });
+    seed.store.close();
+    const db = new Database(path);
+    db.query("DELETE FROM bc_replay_evidence").run(); // every first walk misses: it replays live
+    db.close();
+    const setup = (b: Stub) => {
+      b.reached = new Set();
+      b.reachUnderMutant = new Set();
+      b.failUnder = { method: "T1" };
+      // The replays send [T4,T5],[T1,T2],[T3] or [T1,T2],[T3,T4],[T5]: T2 fails second in its call, so it joins od.
+      b.failsGroupedInReplay = "T2";
+    };
+    const r = await go({ prune: on(path), testsAl: SPLIT_TESTS_AL, setup });
+    const p = await go({
+      prune: { mode: "plan", doubleReplay: false },
+      testsAl: SPLIT_TESTS_AL,
+      setup,
+    });
+    // The risk is present: the acting replays put T2 in the batch's od.
+    const odOf = (id: string) =>
+      (r.store.listPruneShadow(1).find((x) => x.mutantId === id)?.payload as { od: string[] }).od;
+    expect(odOf("M0001")).toContain("79100.T2"); // M0001's acting walk (M0002's row records its re-walk's)
+    const reWalk = (x: Awaited<ReturnType<typeof go>>) =>
+      x.backend.manyCalls
+        .filter(
+          (c) =>
+            c.active === "M0002" && c.opts.replayCoverage !== true && c.opts.confirmation !== true,
+        )
+        .slice(-3)
+        .map((c) => c.opts.methods.map((t) => t.ref.method).join(","));
+    // Planned with the plan-run od (empty), not the batch's od ({T2} would split [T1],[T2]).
+    expect(reWalk(p)).toEqual(["T4,T5", "T1,T2", "T3"]);
+    expect(reWalk(r)).toEqual(reWalk(p));
+    r.store.close();
+    p.store.close();
   });
 
   test("ruling 2(a): a plan, shadow or prune-off run's report has neither field, no prune event, no prune caveat", async () => {
