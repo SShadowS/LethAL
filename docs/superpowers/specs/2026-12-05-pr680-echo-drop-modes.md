@@ -128,10 +128,20 @@ resource `MUT-A`, e2 cut through `A_Reader1` with `MUT-B`, in the three modes T-
   - **A pool of 4** (`ECHO_MODE_POOL`, ruling 2026-12-05): the 12 measured daemons run at most 4 at a time, after the
     warm step. In sequence they took about 49 min (3:39-5:22 per daemon of 600 requests on `current`); each has its own
     cache, so parallel daemons share nothing a verdict depends on. The pool size is recorded (`pool` in the output,
-    `echoDropPool` in `.gated` and the ledger row) as provenance; the consumer does not read it.
+    `echoDropPool` in `.gated` and the ledger row) as provenance; the consumer does not read it. A probe type naming a
+    nested type (`+`) is refused at config parse (review M5).
   - **Time** (measured 2026-12-05 on `current`, edge-2dc353892): about 31 min (warm step 12 s, three pool rounds of
     9-11 min). `ECHO_MODE_TIMEOUT_S` = 5700 s, 3x, a safety bound (ruling 2026-12-05: the pool stays 4, heat is the
     binding limit).
+  - **The long echo-free run** (review M4, ruling 2026-12-06: the sample must contain production's shape). One daemon per
+    key, the production-default cell `LONG_NO_ECHO_CELL` = login replay OFF (`loginReplay` is off by default) and mode
+    T-flag (`testIsolation: "test"` with `runSelectedOnly`, as LethAL's serve requests), keeps its first plan cycle (so
+    request 2 is ECHOED) and then sends NO echo for the rest of its 600 requests; P's daemon keeps its stop / no-stop
+    cycle. Every other daemon keeps its plan. The judge checks each daemon against its own plan
+    (`echoModePlanFor`). What this costs: in that one cell, no echoed request after request 2; the other five cells keep
+    them, and deep echoed requests are what a drop removes.
+  - **Depth** (review M1, M2): a warm-up counts only once it reaches `runEntries`, and only a daemon's first warm-up is
+    left out of its depth. The passed sidecar is hashed before its daemon is spawned (M3).
   - **The echo codeunit lives in the probe's TARGET app**, next to its selector, as production's `emitSelectorEcho` is
     written into the instrumented target (ruling 2026-12-06: the 31-min smoke of 2026-12-05 found that a tests-app copy
     cannot read `active-mutant.txt`, so every echoed request's echo row failed).
@@ -185,7 +195,11 @@ Only on a pass, after leg SC; never on a refresh or a private gate; it never cha
 - **The record:** each key is written into `echoDropFacts` (`.gated` and the ledger row) only when its output entry has
   `measured: true` and `matches`; with them `echoDropSidecarSha`, `echoDropAssemblyDirs` (the ordered realpath list),
   `echoDropAssemblyHash`, `echoDropAssemblyFiles` (the file count) and `echoDropRequests` (the requests per daemon
-  measured, the consumer's cap). A failed leg EM writes nothing. Never inherited:
+  measured, the consumer's cap). **Machine paths stay in `.gated`** (review S1, ruling 2026-12-06; R886: the
+  committed ledger keeps no local path): `echoDropAssemblyDirs` and `echoDropConfigPath` are written to `.gated` only;
+  the ledger row carries `echoDropAssemblyDirsSha` (sha256 of the ordered list joined with "\n") and the config's sha
+  instead, and a ledger entry carrying either path is refused by name. A record with keys but no folder list keeps its
+  echoes. A failed leg EM writes nothing. Never inherited:
   a refresh strips them all; a re-gate replaces them. `receiptEchoDropFacts` merges ED's key and leg EM's keys.
 - Leg C, the itest legs and their frozen figures do not move; `v3ReadingsDigest` unchanged.
 
@@ -225,7 +239,10 @@ In `sendInFlight`, after PR-679's condition 1 (the record) holds:
   step's embedded `base` was its own cache folder (`warm/dotnet-sidecar/a8916e04c73e268a/`); `A_Reader1` read its own
   mutant (`dn`) and loaded the probe type from the configured folder; every daemon's cache passed its after-check.
   29:09 wall, no fail fast, peak 0.95 GiB, acpitz >= 100 C in 15% of readings (max 101). The run before it (r5b8, 31:02)
-  read both keys `unmeasurable` from the echo-codeunit placement above.
+  read both keys `unmeasurable` from the echo-codeunit placement above. After the review fixes (the long no-echo cell
+  among them), the re-smoke (2026-12-06, PR-680 at 6a889a7f2, `/coord/handoff/PR-680/smoke-r5b10/`) read both keys
+  **matches** again, 3600 requests each, 25:47 wall, no fail fast, peak 1.03 GiB, acpitz >= 100 C in 15% of readings
+  (max 101).
 - **`itest:alrunner-v3`:** no figure moves.
 - **Red checks, each direction:** an echo codeunit outside the target app, and a broken echo row in the first echoed
   request that does not stop the run, each go red; a carry (the probe's selector made to cache across entries) reads `diverged` per key;
