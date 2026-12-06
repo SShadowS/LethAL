@@ -388,6 +388,26 @@
       "sha256": "fdf65fc9279f63b6d63b5f0eb7a92b93c8e3d795f32e3e17296dfb77cabb27af",
       "mutants": 7
     },
+    "fixtures/sandbox-prune-tests/src/PruneTests.al": {
+      "sha256": "27e329fa597d099efff5f8433e305a01b56a07f6dec9f57c6a3b59ac56d7c459",
+      "mutants": 65
+    },
+    "fixtures/sandbox-prune/src/PruneCarry.al": {
+      "sha256": "af1b2633c40b19e0038915b6a483555be63d61eb87ab58bf49f6fc2d34033bd5",
+      "mutants": 4
+    },
+    "fixtures/sandbox-prune/src/PruneLogic.al": {
+      "sha256": "a7cc692e36724bea38b16e5e2f8562aa2289e493553253b093867013042530cb",
+      "mutants": 89
+    },
+    "fixtures/sandbox-prune/src/PruneStamp.al": {
+      "sha256": "d70fc20d634276c28de32f69f3366eee8d45ab25a3859fb1c72ac156e877782a",
+      "mutants": 17
+    },
+    "fixtures/sandbox-prune/src/PruneState.al": {
+      "sha256": "028df68654ada7d33d4e3aeb259cbdef0da2a0ca2a2c3f5f459ac35fbe763a83",
+      "mutants": 5
+    },
     "fixtures/sandbox-reach-tests/src/ReachTests.al": {
       "sha256": "e259625f39dd96e32e2e45af90d1102b00ce9e455bacc4a81a3b85177527862d",
       "mutants": 37
