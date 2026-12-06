@@ -30,7 +30,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 Priority is deliberately not a column: the `order` field sets the ordering inside each section, and
 that ordering is the priority.
 
-**116 of 1336 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
+**118 of 1338 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
 
 ---
 
@@ -439,6 +439,7 @@ that ordering is the priority.
 - **R1365** · Three note-only gaps between the store and the report remain after R1358: a batch invalidated twice, a causeless error, and the tier-slowdown banner's window count · [R1365.md](docs/roadmap/R1365.md) · open — filed 2026-12-06 (PR-705's Opus review); found by reading, not measured; no verdict or score at stake
 - **R1367** · A baseline call that a stop signal ends is dropped from the session (R955) but its row stays in the store: test_results keeps one baseline row more than the batch's verdicts · [R1367.md](docs/roadmap/R1367.md) · done (b0d62c444): PR-710; a baseline call the stop signal cut writes no store row; known remainder: a signal…
 - **R1368** · On al-runner, a test that FAILS through an unprobed assumption carries no flag (al-runner flags passes only), so a kill that rests on a wrong assumption is scored as a sound kill with nothing to mark it · [R1368.md](docs/roadmap/R1368.md) · open
+- **R1374** · Two invalidations of the same batch keep different notes: the store keeps the first, the report keeps the last · [R1374.md](docs/roadmap/R1374.md) · open — note only; no verdict or score moves
 
 ## Product gaps a real project hits
 
@@ -1381,6 +1382,7 @@ that ordering is the priority.
 - **R1369** · itest:alrunner-v3's bare command is refused on `current` (its dotnet-sidecar/), and CLAUDE.md gives the bare command: the itest should make R1360's plain copy itself · [R1369.md](docs/roadmap/R1369.md) · done (47c39d0c5): PR-712; the v3 itest makes R1360's plain copy itself, so the bare command works on current
 - **R1371** · The update gate's leg EM is skipped without a trace in the outcome: no echo-mode config on the gate machine, so PR-680's two echo-drop keys are never recorded, and the receipt still reads a plain pass · [R1371.md](docs/roadmap/R1371.md) · open — filed 2026-12-06 (lethal-bugs, after the daily update); ruled 2026-12-06 (orchestrator): make the skip…
 - **R1373** · The recheck's nested session runs unpacked on al-runner-v3 only because cli.ts gives it an internal time budget, which PR-241's rule reads as a user's --time-budget: a DO speed candidate · [R1373.md](docs/roadmap/R1373.md) · open — nothing to build yet; U1's recheck wall still to add
+- **R1375** · corpus-snapshot.ts and v3-timing.ts take heavy slots directly, so PR-720's heat wait in heavy-slot.sh does not reach them · [R1375.md](docs/roadmap/R1375.md) · open
 
 ---
 
