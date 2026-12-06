@@ -224,6 +224,18 @@ describe("heavy-slot.sh waits on the heat rule", () => {
     expect(existsSync(s.ran)).toBe(false);
   });
 
+  // Red: a --wait job with no sensor treats it as "still hot" (75) and stays queued forever.
+  test("--wait, no sensor: exit 2 at once, not queued forever", async () => {
+    const s = setup(join(tmp(), "no-thermal"));
+    const p = slot(s, ["--wait"]);
+    const t = setTimeout(() => p.kill(), 5000);
+    const r = await done(p);
+    clearTimeout(t);
+    expect(r.code).toBe(2);
+    expect(r.err).toContain("no heat sensor");
+    expect(existsSync(s.ran)).toBe(false);
+  });
+
   // Red: honour the skip outside CI, or ignore it under CI.
   test("LETHAL_HEAT_WAIT_SKIP=1: skips under GitHub Actions only; elsewhere refused", async () => {
     const ci = setup(join(tmp(), "no-thermal"));
