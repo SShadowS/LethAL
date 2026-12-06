@@ -614,12 +614,13 @@ const INVALIDATION_SKIPS_SQL = `(verdict IN ${INVALIDATION_KEEPS_SQL} AND COALES
  *  mutants alias. */
 const IN_DEGRADED_WINDOW_SQL =
   "EXISTS (SELECT 1 FROM degraded_windows w WHERE w.run_id = m.run_id AND m.id > w.after_mutant_id AND COALESCE(m.carried, 0) = 0)";
-/** R513: a row of a lost batch (R1227: or of a degraded window) reads as `invalidateBatch` would
- *  have rewritten it. `m` is the mutants alias. */
-/** R1358: a row the degraded window rewrote (in the window, carrying the window's note). A lost batch overwrites it,
- *  as the report's fold and `mutantVerdicts`' `lost_note` do. `m` is the mutants alias. */
+/** R1358: a row the degraded window rewrote (in the window, carrying the window's note; `markDegradedWindow` keeps
+ *  every such row on the current note). A lost batch overwrites it, as the report's fold does. `m` is the mutants
+ *  alias. */
 const WINDOW_NOTED_SQL =
   "EXISTS (SELECT 1 FROM degraded_windows w WHERE w.run_id = m.run_id AND m.id > w.after_mutant_id AND COALESCE(m.carried, 0) = 0 AND m.failure_note = w.note)";
+/** R513: a row of a lost batch (R1227: or of a degraded window) reads as `invalidateBatch` would
+ *  have rewritten it. `m` is the mutants alias. */
 const EFFECTIVE_VERDICT_SQL = `CASE WHEN m.verdict NOT IN ${INVALIDATION_KEEPS_SQL} AND (EXISTS (SELECT 1 FROM lost_batches l WHERE l.run_id = m.run_id AND l.batch_index = m.batch_index) OR ${IN_DEGRADED_WINDOW_SQL}) THEN 'error' ELSE m.verdict END`;
 
 const SCHEMA = `
@@ -3007,6 +3008,14 @@ export class ResultsStore {
           "INSERT OR REPLACE INTO degraded_windows (run_id, after_mutant_id, after_snapshot_id, note) VALUES (?, ?, ?, ?)",
         )
         .run(runId, stored.afterMutantId, stored.afterSnapshotId, stored.note);
+      // R1358: a changed note re-notes the rows the old window wrote, so every window row carries the current note
+      // (the report's one window reason), and `WINDOW_NOTED_SQL` finds each of them for a later lost batch.
+      if (old !== null && old.note !== stored.note)
+        this.db
+          .query(
+            "UPDATE mutants SET failure_note = ? WHERE run_id = ? AND id > ? AND COALESCE(carried, 0) = 0 AND verdict = 'error' AND failure_note = ?",
+          )
+          .run(stored.note, runId, old.after_mutant_id, old.note);
       this.db
         .query(
           `UPDATE mutants SET verdict = 'error', failure_note = ?, killing_test = NULL,

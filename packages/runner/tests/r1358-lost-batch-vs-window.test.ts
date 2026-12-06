@@ -3,23 +3,38 @@
 // Both are `error`, so no verdict moves.
 import { describe, expect, test } from "bun:test";
 import { IDENTITY_SCHEME } from "@lethal/schemata";
+import { PRUNE_UNCHECKED_NOTE_PREFIX } from "../src/bc-reach-prune";
 import type { SessionOutcome } from "../src/report";
 import { applyBatchInvalidations, applyDegradedWindows } from "../src/report-fold";
 import { ResultsStore } from "../src/store";
+import { TIER_SLOWDOWN_REASON_PREFIX } from "../src/tier-slowdown";
 
-const LOST = "lease lost: batch 0";
+const LOST = "lease lost: batch";
 const WINDOW = "lease-renew-unanswered: window";
+const TIER = `${TIER_SLOWDOWN_REASON_PREFIX} the tier slowed`;
+const UNCHECKED = `${PRUNE_UNCHECKED_NOTE_PREFIX} M0002`;
 
-/** id 1 M0001 batch 0 survived (before the window); id 2 M0002 batch 0 survived; id 3 M0003 batch 1 killed;
- *  id 4 M0004 batch 0 error `stranded` (a caused error). The window begins after id 1. */
+/** Row ids 1..5 in this order. The window(s) begin after a row id; a report outcome's seq is its row id. */
 const ROWS = [
-  { code: "M0001", batchIndex: 0, verdict: "survived" },
+  { code: "M0001", batchIndex: 0, verdict: "survived" }, // before every window below
   { code: "M0002", batchIndex: 0, verdict: "survived" },
   { code: "M0003", batchIndex: 1, verdict: "killed" },
-  { code: "M0004", batchIndex: 0, verdict: "error", note: "stranded" },
+  { code: "M0004", batchIndex: 0, verdict: "error", note: "stranded", cause: "stranded" }, // a caused error
+  { code: "M0005", batchIndex: 1, verdict: "known-survivor" },
 ] as const;
 
-function storeNotes(windowFirst: boolean): { verdict: string; note: string | null }[] {
+interface Case {
+  /** Each window as the store receives it, in call order: [afterMutantId, note]. */
+  readonly windows: readonly (readonly [number, string])[];
+  readonly lostBatch: number;
+  readonly windowFirst: boolean;
+  /** M0002 starts as a `[prune-unchecked]` error (PR-671 spec r8: both updates override it). */
+  readonly unchecked?: boolean;
+}
+
+type Row = { verdict: string; note: string | null };
+
+function storeNotes(c: Case): Row[] {
   const store = new ResultsStore(":memory:");
   const runId = store.createRun({
     testScope: [],
@@ -33,7 +48,8 @@ function storeNotes(windowFirst: boolean): { verdict: string; note: string | nul
     backend: "bcdev",
     appVersion: "1",
   });
-  for (const r of ROWS)
+  for (const r of ROWS) {
+    const unchecked = c.unchecked === true && r.code === "M0002";
     store.recordMutant(runId, {
       mutantCode: r.code,
       astHash: `h-${r.code}`,
@@ -43,63 +59,106 @@ function storeNotes(windowFirst: boolean): { verdict: string; note: string | nul
       operatorMajor: 1,
       file: "src\\Sample.Codeunit.al",
       line: 12,
-      verdict: r.verdict as "survived",
+      verdict: (unchecked ? "error" : r.verdict) as "survived",
       durationMs: 40,
       batchIndex: r.batchIndex,
-      ...("note" in r ? { failureNote: r.note } : {}),
+      ...(unchecked ? { failureNote: UNCHECKED } : "note" in r ? { failureNote: r.note } : {}),
     });
+  }
   const lose = () => {
-    store.markBatchLost(runId, 0, LOST);
-    store.invalidateBatch(runId, 0, LOST);
+    store.markBatchLost(runId, c.lostBatch, LOST);
+    store.invalidateBatch(runId, c.lostBatch, LOST);
   };
-  if (!windowFirst) lose();
-  store.markDegradedWindow(runId, 1, 0, WINDOW);
-  if (windowFirst) lose();
+  if (!c.windowFirst) lose();
+  for (const [after, note] of c.windows) store.markDegradedWindow(runId, after, 0, note);
+  if (c.windowFirst) lose();
   const out = store.db
     .query("SELECT verdict, failure_note AS note FROM mutants WHERE run_id = ? ORDER BY id")
-    .all(runId) as { verdict: string; note: string | null }[];
+    .all(runId) as Row[];
   store.close();
   return out;
 }
 
-function reportNotes(): { verdict: string; note: string | null }[] {
-  const outcomes = ROWS.map(
-    (r) =>
-      ({
-        mutant: { mutantId: r.code },
-        verdict: r.verdict,
-        batchIndex: r.batchIndex,
-        ...("note" in r ? { failureNote: r.note, cause: "stranded" } : {}),
-      }) as unknown as SessionOutcome,
-  );
+function reportNotes(c: Case): Row[] {
+  const outcomes = ROWS.map((r) => {
+    const unchecked = c.unchecked === true && r.code === "M0002";
+    return {
+      mutant: { mutantId: r.code },
+      verdict: unchecked ? "error" : r.verdict,
+      batchIndex: r.batchIndex,
+      ...(unchecked
+        ? { failureNote: UNCHECKED, cause: "prune-unchecked" }
+        : "note" in r
+          ? { failureNote: r.note, cause: r.cause }
+          : {}),
+    } as unknown as SessionOutcome;
+  });
   const seq = new WeakMap(outcomes.map((o, i) => [o, i + 1] as const));
-  const invalidations = [{ batchIndex: 0, reason: LOST }];
-  // As `foldEvents` runs them: the event order never reaches these passes.
+  const invalidations = [{ batchIndex: c.lostBatch, reason: LOST }];
+  // As `foldEvents` runs them, after every event is read: the event order never reaches these passes.
   applyBatchInvalidations(outcomes, invalidations, seq);
-  applyDegradedWindows(outcomes, seq, [{ afterSeq: 1, reason: WINDOW }], invalidations);
+  applyDegradedWindows(
+    outcomes,
+    seq,
+    c.windows.map(([afterSeq, reason]) => ({ afterSeq, reason })),
+    invalidations,
+  );
   return outcomes.map((o) => ({ verdict: o.verdict, note: o.failureNote ?? null }));
 }
 
+const both = (c: Omit<Case, "windowFirst">) => [
+  storeNotes({ ...c, windowFirst: true }),
+  storeNotes({ ...c, windowFirst: false }),
+];
+
 describe("R1358: the lost batch's note wins over the window's, the same in the store and the report", () => {
-  const expected = [
-    { verdict: "error", note: LOST },
-    { verdict: "error", note: LOST },
-    { verdict: "error", note: WINDOW },
-    { verdict: "error", note: "stranded" },
-  ];
-
-  test("the window first, then the lost batch: the store overwrites the window's note", () => {
-    expect(storeNotes(true)).toEqual(expected);
+  test("one window, lost batch 0: the store equals the report in either order, for every row kind", () => {
+    const c = { windows: [[1, WINDOW]] as const, lostBatch: 0 };
+    const expected = [
+      { verdict: "error", note: LOST }, // before the window: the lost batch alone
+      { verdict: "error", note: LOST }, // in both: the lost batch wins
+      { verdict: "error", note: WINDOW }, // the window alone
+      { verdict: "error", note: "stranded" }, // a caused error keeps its own note
+      { verdict: "known-survivor", note: null },
+    ];
+    expect(reportNotes(c)).toEqual(expected);
+    for (const s of both(c)) expect(s).toEqual(expected);
   });
 
-  test("the lost batch first, then the window: the store keeps the lost batch's note", () => {
-    expect(storeNotes(false)).toEqual(expected);
+  test("a [prune-unchecked] row in both: the lost batch's note, in either order (spec r8 holds)", () => {
+    const c = { windows: [[1, WINDOW]] as const, lostBatch: 0, unchecked: true };
+    expect(reportNotes(c)[1]).toEqual({ verdict: "error", note: LOST });
+    for (const s of both(c)) expect(s).toEqual(reportNotes(c));
   });
 
-  test("the report's passes give the same notes, and the same verdicts, as the store in either order", () => {
-    expect(reportNotes()).toEqual(expected);
-    expect(reportNotes()).toEqual(storeNotes(true));
-    expect(reportNotes()).toEqual(storeNotes(false));
+  test("an earlier window takes over the note: the old window's rows follow it, and a later lost batch finds them", () => {
+    // A renew window after row 2 (row 3 gets its note), then a tier stop after row 1: the earlier one wins (B1).
+    const windows = [
+      [2, WINDOW],
+      [1, TIER],
+    ] as const;
+    expect(storeNotes({ windows, lostBatch: 1, windowFirst: true })).toEqual(
+      reportNotes({ windows, lostBatch: 1 }),
+    );
+    expect(reportNotes({ windows, lostBatch: 1 })[2]).toEqual({ verdict: "error", note: LOST });
+    // With no lost batch over them, every window row reads the one current note, as in the report.
+    expect(storeNotes({ windows, lostBatch: 9, windowFirst: true })).toEqual(
+      reportNotes({ windows, lostBatch: 9 }),
+    );
+    expect(reportNotes({ windows, lostBatch: 9 })[2]).toEqual({ verdict: "error", note: TIER });
+  });
+
+  test("a tie: the renew note replaces the tier note on the rows already written", () => {
+    const windows = [
+      [1, TIER],
+      [1, WINDOW],
+    ] as const;
+    for (const lostBatch of [1, 9]) {
+      expect(storeNotes({ windows, lostBatch, windowFirst: true })).toEqual(
+        reportNotes({ windows, lostBatch }),
+      );
+    }
+    expect(reportNotes({ windows, lostBatch: 9 })[1]).toEqual({ verdict: "error", note: WINDOW });
   });
 
   test("the report's window pass still finds the replaced outcome by its seq (it skips it on purpose)", () => {

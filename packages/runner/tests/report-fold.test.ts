@@ -1418,14 +1418,15 @@ describe("foldEvents — degraded-window (R1227)", () => {
     const note = (f: ReturnType<typeof run>, id: string) =>
       f.outcomes.find((o) => o.mutant.mutantId === id)?.failureNote;
     const lostOnly = run([lost]);
-    for (const f of [run([window, lost]), run([lost, window])]) {
+    const [windowFirst, lostFirst] = [run([window, lost]), run([lost, window])];
+    for (const f of [windowFirst, lostFirst]) {
       expect(note(f, "M0001")).toBe("lease lost: b0");
       expect(note(f, "M0002")).toBe("lease lost: b0");
       expect(note(f, "M0003")).toBe("lease-renew-unanswered: w");
       expect(f.outcomes.map((o) => o.verdict)).toEqual(["error", "error", "error"]);
-      expect(f.counts).toEqual(run([window, lost]).counts);
-      expect(f.mutationScore).toBe(run([window, lost]).mutationScore);
     }
+    expect(lostFirst.counts).toEqual(windowFirst.counts);
+    expect(lostFirst.mutationScore).toBe(windowFirst.mutationScore);
     // The window adds only its own rows: the lost batch reads as it does with no window at all.
     expect(note(lostOnly, "M0002")).toBe("lease lost: b0");
   });
