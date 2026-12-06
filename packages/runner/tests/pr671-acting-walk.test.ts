@@ -85,7 +85,7 @@ const FIVE_TESTS_AL = `codeunit 79100 "Sandbox Tests"
 }
 `;
 const CAPS: BackendCapabilities = {
-  coverage: "procedure",
+  coverage: "fenced", // R1289 item 4: the session refuses the prune under any other mode, as the CLI does
   deploy: "publish",
   isolation: "session",
   kind: "bcdev",
@@ -162,8 +162,9 @@ class Stub implements ExecutionBackend {
     return this.served.installedVersions(appId);
   }
   setLease(_lease: Lease): void {}
+  caps: BackendCapabilities = CAPS;
   capabilities() {
-    return CAPS;
+    return this.caps;
   }
   async status(): Promise<BackendStatus> {
     return { ok: true, details: "stub" };
@@ -784,6 +785,41 @@ describe("PR-671 step 3a: the acting walk", () => {
     expect(b.manyCalls).toEqual([]);
     expect(b.activations).toEqual([]);
     store.close();
+  });
+
+  test("R1289 item 4: the session itself refuses the CLI's server-free cases, by name, before any call", async () => {
+    const prune = { mode: "plan", doubleReplay: false } as const;
+    for (const [name, caps, extra] of [
+      ["bc-reach-prune-coverage-mode", { ...CAPS, coverage: "procedure" }, {}],
+      ["bc-reach-prune-no-group-runs", CAPS, { groupRuns: { enabled: false } }],
+      [
+        "bc-reach-prune-max-methods",
+        CAPS,
+        { groupRuns: { requestCeilingMs: 420_000, maxMethodsPerCall: 2 } },
+      ],
+      ["bc-reach-prune-ceiling", CAPS, { groupRuns: {} }],
+      ["bc-reach-prune-lend", CAPS, { skipKnownSurvivors: true }],
+      ["bc-reach-prune-resume", CAPS, { resume: "last" }],
+    ] as const) {
+      const b = new Stub();
+      b.caps = caps;
+      const store = new ResultsStore(":memory:");
+      await expect(
+        runSession({
+          backend: b,
+          store,
+          ...(await makeProject()),
+          selectorIds,
+          groupRuns: { requestCeilingMs: 420_000 },
+          ...extra,
+          bcReachPrune: prune,
+        }),
+      ).rejects.toThrow(name);
+      expect(b.runCalls).toBe(0);
+      expect(b.manyCalls).toEqual([]);
+      expect(b.activations).toEqual([]);
+      store.close();
+    }
   });
 });
 

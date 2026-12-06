@@ -65,7 +65,7 @@ const FIVE_TESTS_AL = `codeunit 79100 "Sandbox Tests"
 }
 `;
 const CAPS: BackendCapabilities = {
-  coverage: "procedure",
+  coverage: "fenced", // R1289 item 4: the session refuses the prune under any other mode, as the CLI does
   deploy: "publish",
   isolation: "session",
   kind: "bcdev",

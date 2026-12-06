@@ -148,6 +148,7 @@ import {
   type PruneReplay,
   type ShadowMutant,
   type WalkStep,
+  assertBcReachPruneConfig,
   assertBcReachPruneOn,
   PRUNE_AUDIT_DEFAULT_N,
   pruneUncheckedNote,
@@ -9132,7 +9133,29 @@ async function runSessionBody(
   cleanups: Array<() => void>,
 ): Promise<SessionReport> {
   // PR-671 §3: `on`'s own refusals, by name, before any call.
-  if (cfg.bcReachPrune !== undefined) assertBcReachPruneOn(cfg.bcReachPrune);
+  if (cfg.bcReachPrune !== undefined) {
+    assertBcReachPruneOn(cfg.bcReachPrune);
+    // R1289 item 4: the CLI's server-free refusals hold for every caller, not only the CLI (the same function).
+    const caps0 = cfg.backend.capabilities();
+    const g = cfg.groupRuns;
+    assertBcReachPruneConfig({
+      backendKind: caps0.kind,
+      // shortcut: the session has no hosted marker (the CLI refuses an envTool section); add one if a hosted caller appears.
+      hosted: false,
+      coverageMode: caps0.coverage,
+      group:
+        g?.enabled === false
+          ? undefined
+          : {
+              maxMethodsPerCall: g?.maxMethodsPerCall ?? Number.POSITIVE_INFINITY,
+              requestCeilingMs: g?.requestCeilingMs ?? REQUEST_CEILING_MS,
+              stopGraceMs: STOP_GRACE_MS,
+            },
+      resume: cfg.resume !== undefined,
+      hybrid: cfg.hybrid !== undefined,
+      lend: cfg.skipKnownSurvivors === true,
+    });
+  }
   // PR-671 §4: the minimum audit and the shared stop flag are per batch; lanes run `runMutantsOnBackend` per unit.
   if (cfg.bcReachPrune?.mode === "on" && (cfg.workers ?? 1) > 1)
     throw new BcReachPruneRefusedError(
