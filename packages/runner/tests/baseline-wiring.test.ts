@@ -497,11 +497,13 @@ describe("R332 wiring: real call sites, not text", () => {
     expect(calls(mainOf(sf), sf, "emitPassed", R).map(leg)).toEqual(['"envtool"']);
     const failed = calls(sf, sf, "emitFailed", R);
     expect(failed.map(leg)).toEqual(['"envtool"']);
-    // The catch handler prints (console.error) before its first await, the emitFailed.
+    // The catch handler prints (console.error) before its first await, the emitFailed. R1370: a
+    // replay's `process.exit(1)` (no receipt) may sit between them; it awaits nothing.
     const handler = failed[0]?.parent?.parent?.parent;
     const stmts = handler !== undefined && ts.isBlock(handler) ? [...handler.statements] : [];
     expect(stmts[0]?.getText(sf).startsWith("console.error(")).toBe(true);
-    expect(stmts[1]?.getText(sf).startsWith("await emitFailed(")).toBe(true);
+    const firstAwait = stmts.find((s) => s.getText(sf).includes("await "));
+    expect(firstAwait?.getText(sf).startsWith("await emitFailed(")).toBe(true);
   });
 
   test("each reader: BASELINE_PATH and a startup preflightReadOnlyBaseline", () => {
