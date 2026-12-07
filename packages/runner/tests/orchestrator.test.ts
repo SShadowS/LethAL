@@ -15747,6 +15747,129 @@ describe("R507: a refused unfiltered extensions query on the lease path ends the
   });
 });
 
+// R1374 (PR-728): a lost lease and an unattested gate over the same batch. In every order the store and the report
+// give each row the same note, the one that came first in time; the lost batch's event is sent once.
+describe("runSession — R1374: one note per row in the store and the report, lost lease and unattested gate", () => {
+  const LOST = "lease-lost: this batch's artifact";
+  const UNATTESTED = "unattested artifact:";
+  const COVERAGE = {
+    granularity: "procedure" as const,
+    entries: [
+      { objectType: "Codeunit", objectId: 79000, procedure: "IsOverBudget" },
+      { objectType: "Codeunit", objectId: 79000, procedure: "IsUnderBudget" },
+      { objectType: "Codeunit", objectId: 79000, procedure: "IsEqualBudget" },
+    ],
+  };
+
+  /** Every row's stored note against the report's, by mutant code. */
+  function notes(store: ResultsStore, report: SessionReport) {
+    const stored = store.db
+      .query("SELECT mutant_code AS code, verdict, failure_note AS note FROM mutants ORDER BY mutant_code")
+      .all() as Array<{ code: string; verdict: string; note: string | null }>;
+    const reported = report.mutants
+      .map((m) => ({ code: m.mutantCode, verdict: m.verdict, note: m.failureNote ?? null }))
+      .sort((a, b) => a.code.localeCompare(b.code));
+    return { stored, reported };
+  }
+  const invalidations = (events: readonly RunEvent[]) =>
+    events.flatMap((e) => (e.type === "batch-invalidated" ? [e.reason] : []));
+
+  /**
+   * One batch on a lease; the baseline covers every mutant; every mutant's run passes. `attests` sets the per-mutant
+   * attestation (false: the gate fires at the batch's end). `loseAt` decides when the lease is lost: at M0002's run
+   * (before the gate), when the gate's event is seen (after it), or never.
+   */
+  async function session(attests: boolean, loseAt: "M0002" | "after-gate" | "never") {
+    const client = new FakeLeaseClient();
+    client.renewQueue = [{ renewed: false }];
+    const timers = new FakeTimers();
+    const { lease } = leaseCfg(client, { timers });
+    let active: string | null = null;
+    let fired = false;
+    const backend = leaseBackend({
+      activate: async (id) => {
+        active = id;
+      },
+      run: async (ref, opts) => {
+        if (opts.coverage === "procedure") return { ref, outcome: "pass", durationMs: 1, coverage: COVERAGE };
+        if (loseAt === "M0002" && active === "M0002" && !fired) {
+          fired = true;
+          await timers.fire();
+        }
+        return {
+          ref,
+          outcome: "pass",
+          durationMs: 1,
+          attestation: { observedAny: attests, identityMismatch: false },
+        };
+      },
+    });
+    const store = new ResultsStore(":memory:");
+    const events: RunEvent[] = [];
+    let lossDone: Promise<void> | undefined;
+    const report = await runSessionForTest(backend, {
+      quarantineDir: freshTmpDir(),
+      lease,
+      store,
+      emit: [
+        (e) => {
+          events.push(e);
+          if (loseAt === "after-gate" && !fired && e.type === "batch-invalidated") {
+            fired = true;
+            lossDone = timers.fire();
+          }
+        },
+      ],
+    });
+    await lossDone;
+    const out = { ...notes(store, report), events: invalidations(events), fired };
+    store.close();
+    return out;
+  }
+
+  const every = (rows: ReadonlyArray<{ note: string | null }>, prefix: string) =>
+    rows.length > 0 && rows.every((r) => r.note?.startsWith(prefix) === true);
+
+  test("lost, then the gate: every row has the lost note in the store and the report; one lost event, first", async () => {
+    const r = await session(false, "M0002");
+    expect(r.fired).toBe(true);
+    expect(r.events.map((x) => (x.startsWith(LOST) ? "LOST" : x.startsWith(UNATTESTED) ? "UNATTESTED" : x))).toEqual([
+      "LOST",
+      "UNATTESTED",
+    ]);
+    expect(r.stored.map((x) => x.code)).toContain("M0001"); // non-vacuous: scored before the loss
+    expect(every(r.stored, LOST)).toBe(true);
+    expect(r.reported).toEqual(r.stored);
+  });
+
+  test("the gate, then lost: every row keeps the gate's note in the store and the report", async () => {
+    const r = await session(false, "after-gate");
+    expect(r.fired).toBe(true);
+    expect(r.events.map((x) => (x.startsWith(LOST) ? "LOST" : x.startsWith(UNATTESTED) ? "UNATTESTED" : x))).toEqual([
+      "UNATTESTED",
+      "LOST",
+    ]);
+    expect(every(r.stored, UNATTESTED)).toBe(true);
+    expect(r.reported).toEqual(r.stored);
+  });
+
+  test("lost only: the lost note in both, and the lost event is sent once (not again at teardown)", async () => {
+    const r = await session(true, "M0002");
+    expect(r.fired).toBe(true);
+    expect(r.events.filter((x) => x.startsWith(LOST))).toHaveLength(1);
+    expect(r.events.filter((x) => x.startsWith(UNATTESTED))).toHaveLength(0);
+    expect(every(r.stored, LOST)).toBe(true);
+    expect(r.reported).toEqual(r.stored);
+  });
+
+  test("unattested only: the gate's note in both, no lost event", async () => {
+    const r = await session(false, "never");
+    expect(r.events.map((x) => (x.startsWith(UNATTESTED) ? "UNATTESTED" : x))).toEqual(["UNATTESTED"]);
+    expect(every(r.stored, UNATTESTED)).toBe(true);
+    expect(r.reported).toEqual(r.stored);
+  });
+});
+
 describe("runSession — Layer 5C-B1 Task 8: lease-lost invalidation + dispatch guards (design §6)", () => {
   /** M0001 runs clean and attests cleanly (so design §G's fail-closed attestation gate is NOT
    *  what invalidates it); M0002's covering run returns the caller-supplied lease verdict. */
