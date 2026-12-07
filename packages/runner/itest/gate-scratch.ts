@@ -157,16 +157,17 @@ export function replayRootsOf(
   count: number,
   gate: string,
   env: NodeJS.ProcessEnv = process.env,
+  sep: string = delimiter,
 ): readonly string[] {
   // Observe mode prints warning codes instead of checking them, and only finishGate (live) turns that into exit 3.
   if (observeRequested(env))
     throw new Error(
       `${gate} replay: refuses ${OBSERVE_WARNINGS_ENV}: a replay must check the warning sets`,
     );
-  const roots = value.split(delimiter).filter((r) => r !== "");
+  const roots = value.split(sep).filter((r) => r !== "");
   if (roots.length !== count)
     throw new Error(
-      `${gate} replay: expected ${count} kept root(s), "${delimiter}"-separated, got ${roots.length} in "${value}"`,
+      `${gate} replay: expected ${count} kept root(s), "${sep}"-separated, got ${roots.length} in "${value}"`,
     );
   for (const r of roots)
     if (!existsSync(r)) throw new Error(`${gate} replay: kept root ${r} does not exist`);

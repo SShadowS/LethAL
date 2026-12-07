@@ -44,11 +44,9 @@ describe("R1372: replayRootsOf and liveSkips", () => {
     expect(() => replayRootsOf(`${a}${delimiter}${gone}`, 2, "g")).toThrow(
       `g replay: kept root ${gone} does not exist`,
     );
-    // A Windows-shaped root splits only on the delimiter: "C:" stays inside its root.
-    expect(() => replayRootsOf("C:\\kept\\a;C:\\kept\\b", 2, "g")).toThrow(
-      delimiter === ";"
-        ? "g replay: kept root C:\\kept\\a does not exist"
-        : "expected 2 kept root(s)",
+    // Windows' delimiter ";": a root's own "C:" stays inside it, so two roots split into exactly two.
+    expect(() => replayRootsOf("C:\\kept\\a;C:\\kept\\b", 2, "g", {}, ";")).toThrow(
+      "g replay: kept root C:\\kept\\a does not exist",
     );
   });
 
