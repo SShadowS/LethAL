@@ -11,6 +11,7 @@ import type {
   TestOutcome,
 } from "./backend";
 import type { BaselineObservation, BaselineSnapshot } from "./baseline-snapshot";
+import { PRUNE_UNCHECKED_NOTE_PREFIX } from "./bc-reach-prune";
 import type { PublishOutcome } from "./deployment-verifier";
 import type { InstalledBundleRows, InstalledBundleWrite } from "./installed-bundle";
 import { normalizeRelPath } from "./line-filter";
@@ -23,7 +24,6 @@ import {
   serializeKey,
   twinSiteOf,
 } from "./selection";
-import { PRUNE_UNCHECKED_NOTE_PREFIX } from "./bc-reach-prune";
 import { TIER_SLOWDOWN_REASON_PREFIX } from "./tier-slowdown";
 import { RETIRED_V2_BACKEND, v2RetiredRun } from "./v2-retired";
 import { commonWorkDate } from "./workdate-guard";
@@ -614,6 +614,11 @@ const INVALIDATION_SKIPS_SQL = `(verdict IN ${INVALIDATION_KEEPS_SQL} AND COALES
  *  mutants alias. */
 const IN_DEGRADED_WINDOW_SQL =
   "EXISTS (SELECT 1 FROM degraded_windows w WHERE w.run_id = m.run_id AND m.id > w.after_mutant_id AND COALESCE(m.carried, 0) = 0)";
+/** R1358: a row the degraded window rewrote (in the window, carrying the window's note; `markDegradedWindow` keeps
+ *  every such row on the current note). A lost batch overwrites it, as the report's fold does. `m` is the mutants
+ *  alias. */
+const WINDOW_NOTED_SQL =
+  "EXISTS (SELECT 1 FROM degraded_windows w WHERE w.run_id = m.run_id AND m.id > w.after_mutant_id AND COALESCE(m.carried, 0) = 0 AND m.failure_note = w.note)";
 /** R513: a row of a lost batch (R1227: or of a degraded window) reads as `invalidateBatch` would
  *  have rewritten it. `m` is the mutants alias. */
 const EFFECTIVE_VERDICT_SQL = `CASE WHEN m.verdict NOT IN ${INVALIDATION_KEEPS_SQL} AND (EXISTS (SELECT 1 FROM lost_batches l WHERE l.run_id = m.run_id AND l.batch_index = m.batch_index) OR ${IN_DEGRADED_WINDOW_SQL}) THEN 'error' ELSE m.verdict END`;
@@ -2747,6 +2752,13 @@ export class ResultsStore {
    * classified error carries a more specific diagnosis than this generic note, and a known survivor
    * was never run against this binary at all, so its attestation says nothing about it.
    *
+   * R1358: except a row the degraded window rewrote (`WINDOW_NOTED_SQL`): the lost batch's note wins over the
+   * window's whichever ran first, as in the report (`applyDegradedWindows` skips an invalidated batch).
+   * `markDegradedWindow` already skips a row this rewrote (it is `error`). Not covered: `mutantVerdicts`' `lost_note`
+   * applies only to a row not already `error`, so a row the window rewrote after the loss, in a run that stopped
+   * before teardown's `invalidateBatch`, reads the window's note on `--resume`. The note only: both are `error`, and
+   * the row is run again.
+   *
    * Returns the number of rows changed, so a caller can state what it corrected.
    *
    * It leaves the batch's baseline snapshot alone. R512: a snapshot an unattested answer was
@@ -2759,10 +2771,10 @@ export class ResultsStore {
         // R86: `killing_test_failure` is cleared alongside `killing_test` for the same reason —
         // this row is no longer a kill, so a leftover account of "why the test went red" would
         // describe a verdict that has just been withdrawn.
-        `UPDATE mutants SET verdict = 'error', failure_note = ?, killing_test = NULL,
+        `UPDATE mutants AS m SET verdict = 'error', failure_note = ?, killing_test = NULL,
            killing_test_failure = NULL, kill_position = NULL, stop_evidence = NULL,
            kill_reproduced = NULL, reproduced_failure = NULL, reach = NULL
-         WHERE run_id = ? AND batch_index = ? AND NOT ${INVALIDATION_SKIPS_SQL}`,
+         WHERE m.run_id = ? AND m.batch_index = ? AND NOT (${INVALIDATION_SKIPS_SQL} AND NOT ${WINDOW_NOTED_SQL})`,
       )
       .run(note, runId, batchIndex);
     const r = this.db.query("SELECT changes() AS n").get() as { n: number };
@@ -2999,6 +3011,14 @@ export class ResultsStore {
           "INSERT OR REPLACE INTO degraded_windows (run_id, after_mutant_id, after_snapshot_id, note) VALUES (?, ?, ?, ?)",
         )
         .run(runId, stored.afterMutantId, stored.afterSnapshotId, stored.note);
+      // R1358: a changed note re-notes the rows the old window wrote, so every window row carries the current note
+      // (the report's one window reason), and `WINDOW_NOTED_SQL` finds each of them for a later lost batch.
+      if (old !== null && old.note !== stored.note)
+        this.db
+          .query(
+            "UPDATE mutants SET failure_note = ? WHERE run_id = ? AND id > ? AND COALESCE(carried, 0) = 0 AND verdict = 'error' AND failure_note = ?",
+          )
+          .run(stored.note, runId, old.after_mutant_id, old.note);
       this.db
         .query(
           `UPDATE mutants SET verdict = 'error', failure_note = ?, killing_test = NULL,

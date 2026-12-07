@@ -1394,6 +1394,45 @@ describe("foldEvents — degraded-window (R1227)", () => {
     }
   });
 
+  test("R1358: a lost batch's note beats the window's, whichever event comes first; no verdict or score moves", () => {
+    const inBatch = (id: string, verdict: "killed" | "survived", batchIndex: number) =>
+      ({ ...scored(id, verdict), batchIndex }) as const;
+    const window = {
+      type: "degraded-window",
+      afterSeq: 3,
+      reason: "lease-renew-unanswered: w",
+    } as const;
+    const lost = { type: "batch-invalidated", batchIndex: 0, reason: "lease lost: b0" } as const;
+    const run = (tail: readonly RunEventInput[]) =>
+      foldEvents(
+        STATICS,
+        seq([
+          ...head,
+          inBatch("M0001", "killed", 0), // seq 3: before the window
+          inBatch("M0002", "survived", 0), // in the window and in the lost batch
+          inBatch("M0003", "killed", 1), // in the window only
+          ...tail,
+          { type: "session-finished", elapsedMs: 10 },
+        ]),
+      );
+    const note = (f: ReturnType<typeof run>, id: string) =>
+      f.outcomes.find((o) => o.mutant.mutantId === id)?.failureNote;
+    const lostOnly = run([lost]);
+    const [windowFirst, lostFirst] = [run([window, lost]), run([lost, window])];
+    for (const f of [windowFirst, lostFirst]) {
+      expect(note(f, "M0001")).toBe("lease lost: b0");
+      expect(note(f, "M0002")).toBe("lease lost: b0");
+      expect(note(f, "M0003")).toBe("lease-renew-unanswered: w");
+      expect(f.outcomes.map((o) => o.verdict)).toEqual(["error", "error", "error"]);
+    }
+    // The score is built from these verdicts (report.ts): equal per mutant, so no score moves either.
+    const verdicts = (f: ReturnType<typeof run>) =>
+      f.outcomes.map((o) => [o.mutant.mutantId, o.verdict]);
+    expect(verdicts(lostFirst)).toEqual(verdicts(windowFirst));
+    // The window adds only its own rows: the lost batch reads as it does with no window at all.
+    expect(note(lostOnly, "M0002")).toBe("lease lost: b0");
+  });
+
   test("no window event: nothing is rewritten", () => {
     const events = seq([
       ...head,
