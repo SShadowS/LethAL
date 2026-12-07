@@ -585,6 +585,10 @@ async function readLeg(scratchRoot: string, mode: LegMode): Promise<LegChecks> {
   if (!existsSync(storePath)) throw new Error(`hang/${mode}: ${storePath} is missing`);
   const store = new ResultsStore(storePath);
   try {
+    // Each leg has its own fresh store, so its one run is the leg's run; refuse anything else rather than read MAX(id).
+    const runs = (store.db.query("SELECT COUNT(*) AS n FROM runs").get() as { n: number }).n;
+    if (runs !== 1)
+      throw new Error(`hang/${mode} replay: ${storePath} holds ${runs} runs, expected exactly 1`);
     return {
       ...legStoreReads(store, mode, report),
       report,

@@ -68,6 +68,7 @@ import {
   liveSkips,
   readSavedLeg,
   replayRootsOf,
+  savedRunId,
 } from "./gate-scratch";
 import {
   checkGateWarnings,
@@ -1966,10 +1967,8 @@ async function replay(value: string): Promise<void> {
     await gateChecks(
       async (which) => {
         const root = which === "first" ? rootA : rootB;
-        const { runId } = JSON.parse(await readFile(join(root, "leg", OWN_RUN_FILE), "utf8")) as {
-          runId: number;
-        };
-        return readLeg(root, which, store, () => runId);
+        // Read only when readLeg asks, after its warnings check: a run that failed there wrote no own-run.json.
+        return readLeg(root, which, store, () => savedRunId(join(root, "leg")));
       },
       async () =>
         skips.skip(

@@ -4,7 +4,7 @@
  */
 import { Database } from "bun:sqlite";
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -19,6 +19,7 @@ import {
   readSavedLeg,
   replayRootsOf,
   saveStoreCopy,
+  savedRunId,
 } from "../itest/gate-scratch";
 import type { SessionReport } from "../src/report";
 
@@ -41,6 +42,21 @@ describe("R1372: replayRootsOf and liveSkips", () => {
     expect(() => replayRootsOf(`${a}:${b}/gone`, 2, "g")).toThrow(
       `g replay: kept root ${b}/gone does not exist`,
     );
+  });
+
+  test("replayRootsOf refuses observe mode: a replay never reaches finishGate, so observe would exit 0 unchecked", async () => {
+    const a = await scratch();
+    expect(replayRootsOf(a, 1, "g", {})).toEqual([a]);
+    expect(() => replayRootsOf(a, 1, "g", { LETHAL_ITEST_OBSERVE_WARNINGS: "1" })).toThrow(
+      "g replay: refuses LETHAL_ITEST_OBSERVE_WARNINGS",
+    );
+  });
+
+  test("savedRunId reads a leg's own-run.json, and names a missing one", async () => {
+    const d = await scratch();
+    expect(() => savedRunId(d)).toThrow(`replay: ${join(d, "own-run.json")} is missing`);
+    writeFileSync(join(d, "own-run.json"), `${JSON.stringify({ runId: 7 })}\n`);
+    expect(savedRunId(d)).toBe(7);
   });
 
   test("a replay that skipped a live check ends PARTIAL, naming it, never as a pass", () => {

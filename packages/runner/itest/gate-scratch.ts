@@ -14,14 +14,14 @@
  * hand.
  */
 import { Database } from "bun:sqlite";
-import { closeSync, existsSync, openSync, writeSync } from "node:fs";
+import { closeSync, existsSync, openSync, readFileSync, writeSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { EventSubscriber, RunEvent } from "../src/events";
 import { createNdjsonSink } from "../src/progress-ndjson";
 import type { SessionReport } from "../src/report";
-import type { WarningCollector } from "./gate-warnings";
+import { OBSERVE_WARNINGS_ENV, type WarningCollector, observeRequested } from "./gate-warnings";
 
 export const REPORT_FILE = "report.json";
 export const EVENTS_FILE = "events.ndjson";
@@ -151,7 +151,17 @@ export async function readSavedEvents(dir: string, what: string): Promise<RunEve
  * R1372: a replay's kept roots, from `LETHAL_ITEST_<GATE>_REPLAY`. A gate with more than one root names them all,
  * `:`-separated, in the order its kept-root line printed them. Refuses a wrong count or a missing directory by name.
  */
-export function replayRootsOf(value: string, count: number, gate: string): readonly string[] {
+export function replayRootsOf(
+  value: string,
+  count: number,
+  gate: string,
+  env: NodeJS.ProcessEnv = process.env,
+): readonly string[] {
+  // Observe mode prints warning codes instead of checking them, and only finishGate (live) turns that into exit 3.
+  if (observeRequested(env))
+    throw new Error(
+      `${gate} replay: refuses ${OBSERVE_WARNINGS_ENV}: a replay must check the warning sets`,
+    );
   const roots = value.split(":").filter((r) => r !== "");
   if (roots.length !== count)
     throw new Error(
@@ -160,6 +170,14 @@ export function replayRootsOf(value: string, count: number, gate: string): reado
   for (const r of roots)
     if (!existsSync(r)) throw new Error(`${gate} replay: kept root ${r} does not exist`);
   return roots;
+}
+
+/** R1372: the run id a live leg saved in `<legDir>/own-run.json`. Refuses a missing file by name. */
+export function savedRunId(legDir: string): number {
+  const path = join(legDir, "own-run.json");
+  if (!existsSync(path))
+    throw new Error(`replay: ${path} is missing; the live leg failed before it saved its run id`);
+  return (JSON.parse(readFileSync(path, "utf8")) as { runId: number }).runId;
 }
 
 /**
