@@ -130,9 +130,9 @@ import { emitFailed, emitPassed, emitSkipped } from "./gate-receipt";
 import {
   finishGateRoot,
   gateRoot,
+  keepStoreCopy,
   legRecorder,
   readSavedLeg,
-  saveStoreCopy,
 } from "./gate-scratch";
 import {
   type WarningCollector,
@@ -502,13 +502,8 @@ async function main(): Promise<void> {
   } finally {
     // R1370: a failed run keeps a copy of the shared store, taken while this gate still holds it.
     const legDir = join(scratch, LEG_DIR);
-    if (!passed && existsSync(join(legDir, OWN_RUN_FILE))) {
-      try {
-        saveStoreCopy(FIXTURE_STORE, join(legDir, "lethal.sqlite"));
-      } catch (e) {
-        console.error(`envtool: could not copy ${FIXTURE_STORE} into the kept root: ${String(e)}`);
-      }
-    }
+    if (!passed && existsSync(join(legDir, OWN_RUN_FILE)))
+      keepStoreCopy(FIXTURE_STORE, join(legDir, "lethal.sqlite"), "envtool");
     hold.release();
     await finishGateRoot(
       scratch,

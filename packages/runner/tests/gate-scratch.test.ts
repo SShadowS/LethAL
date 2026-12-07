@@ -12,6 +12,7 @@ import {
   EVENTS_FILE,
   finishGateRoot,
   gateRoot,
+  keepStoreCopy,
   legRecorder,
   readSavedLeg,
   saveStoreCopy,
@@ -109,5 +110,16 @@ describe("saveStoreCopy", () => {
     const copy = new Database(dest, { readonly: true });
     expect((copy.query("SELECT COUNT(*) AS n FROM t").get() as { n: number }).n).toBe(5);
     copy.close();
+  });
+
+  test("keepStoreCopy reports a failed copy by name and never throws (the gate's own failure stays the one shown)", async () => {
+    const dir = await scratch();
+    const lines: string[] = [];
+    const missing = join(dir, "no-such.sqlite");
+    expect(() =>
+      keepStoreCopy(missing, join(dir, "copy.sqlite"), "g", (l) => lines.push(l)),
+    ).not.toThrow();
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toStartWith(`g: could not copy ${missing} into the kept root: `);
   });
 });

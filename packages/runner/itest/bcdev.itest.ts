@@ -19,8 +19,7 @@
  * See fixtures/README.md for the expected shape of both files.
  */
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ActivationConfig } from "../src/activation";
@@ -50,6 +49,7 @@ import {
 import { holdFixtureStore, openFixtureStore } from "./fixture-store";
 import { BCDEV_FIGURES } from "./gate-expected";
 import { emitFailed, emitPassed, emitSkipped } from "./gate-receipt";
+import { finishGateRoot, gateRoot, keepStoreCopy, legRecorder } from "./gate-scratch";
 import {
   checkGateWarnings,
   collectWarnings,
@@ -271,10 +271,12 @@ async function runOnce(scratchRoot: string, leg: "first" | "second"): Promise<Ru
   // R1241: the fixture's store is SHARED by every gate in this worktree: hold it, and read only this session's run.
   const fixture = openFixtureStore(join(PROJECT_DIR, "lethal.sqlite"));
   const store = fixture.store;
+  // R1370: what the leg checks lands in its root, so a failed run keeps it (read by hand).
+  const rec = await legRecorder(join(scratchRoot, "leg"));
   try {
     const warnings = collectWarnings();
     const report = await runSession({
-      emit: [warnings.subscriber],
+      emit: [warnings.subscriber, rec.subscriber],
       backend,
       store,
       projectDir: PROJECT_DIR,
@@ -298,17 +300,22 @@ async function runOnce(scratchRoot: string, leg: "first" | "second"): Promise<Ru
       // (observed live). The code path under test is identical either way — the store is
       // constructed from this path and nothing else — so do not "simplify" this back out.
       quarantineDir: join(scratchRoot, "quarantine"),
-    }).catch((e: unknown) => {
+    }).catch(async (e: unknown) => {
+      await rec.saveWarnings(warnings);
       settleThrown("bcdev", leg, warnings);
       throw e;
     });
+    await rec.saveReport(report);
+    await rec.saveWarnings(warnings);
     checkGateWarnings("bcdev", leg, warnings);
     const runId = fixture.ownRunId();
+    await writeFile(join(scratchRoot, "leg", "own-run.json"), `${JSON.stringify({ runId })}\n`);
     const sessionLiveness = store.sessionIdLiveness(runId);
     // R582: the fixture's store is persistent, so the run id scopes the killer rows.
     const repro = killReproductionFailures("bcdev", report, store, runId);
     return { report, odataCfg, instrumentedDir, sessionLiveness, repro };
   } finally {
+    rec.close();
     fixture.close();
     // Without this the spawned bc-dev MCP child keeps the event loop alive and
     // this script never exits, even on a fully successful run.
@@ -725,8 +732,9 @@ async function main(): Promise<void> {
 
   // R1241: hold the fixture's shared store for BOTH legs, before either deploys.
   const hold = holdFixtureStore(join(PROJECT_DIR, "lethal.sqlite"));
-  const scratchA = await mkdtemp(join(tmpdir(), "lethal-itest-bcdev-a-"));
-  const scratchB = await mkdtemp(join(tmpdir(), "lethal-itest-bcdev-b-"));
+  const scratchA = await gateRoot("itest-bcdev-a");
+  const scratchB = await gateRoot("itest-bcdev-b");
+  let passed = false;
   try {
     const first = await runOnce(scratchA, "first");
     assertVerdictTable(first.report);
@@ -754,10 +762,14 @@ async function main(): Promise<void> {
     // Gate = the frozen per-mutant table above PLUS the protocol invariants (spec §11). Runs
     // against the artifact scratchB just deployed, before the scratch dirs are cleaned up.
     await runProtocolInvariantProbes(second);
+    passed = true;
   } finally {
+    // R1370: a failed run keeps a copy of the shared store (both legs' runs), taken while this gate still holds it.
+    if (!passed)
+      keepStoreCopy(join(PROJECT_DIR, "lethal.sqlite"), join(scratchA, "store-copy.sqlite"), "bcdev");
     hold.release();
-    await rm(scratchA, { recursive: true, force: true });
-    await rm(scratchB, { recursive: true, force: true });
+    await finishGateRoot(scratchA, passed, "bcdev");
+    await finishGateRoot(scratchB, passed, "bcdev");
   }
 
   console.log(gateEndLine("bcdev"));

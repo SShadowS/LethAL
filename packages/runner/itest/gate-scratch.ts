@@ -95,6 +95,23 @@ export function saveStoreCopy(storePath: string, dest: string): void {
   }
 }
 
+/**
+ * On a failure: copies a store that lives outside the root into `dest`. A copy that fails is reported and never thrown,
+ * so it cannot hide the failure that kept the root. Call it while the gate still holds the store.
+ */
+export function keepStoreCopy(
+  storePath: string,
+  dest: string,
+  gate: string,
+  log: (line: string) => void = (line) => console.error(line),
+): void {
+  try {
+    saveStoreCopy(storePath, dest);
+  } catch (e) {
+    log(`${gate}: could not copy ${storePath} into the kept root: ${String(e)}`);
+  }
+}
+
 /** A saved leg, read back for replay. Throws by name when the leg never saved its report (its session never ended). */
 export async function readSavedLeg(
   dir: string,
