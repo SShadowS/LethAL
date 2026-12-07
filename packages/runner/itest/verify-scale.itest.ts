@@ -21,6 +21,12 @@
  *   8. print and write every number;
  *   9. in a finally once 3 began: restore the committed tests app, checked by a fresh read-back;
  *      a restore that did not prove itself KEEPS the scratch dir (its run stores name the artifact).
+ *
+ * NO REPLAY (R1372, the orchestrator's ruling 2026-12-07). A failed run keeps its root (R1370: each full run's report
+ * and events, the stores, the scratch suite) for reading by hand, but there is no `LETHAL_ITEST_VERIFY_SCALE_REPLAY`.
+ * This is a measurement gate: every figure it exists for (verify's wall times, the scaling points, the library
+ * timeline, the restore's read-back) is taken live, and only two report-diff blocks (steps 3 and 7) could be re-run
+ * from disk. A replay of those would read as far more than it proves.
  */
 import assert from "node:assert/strict";
 import { cp, mkdir, mkdtemp, readFile, readdir, writeFile } from "node:fs/promises";
