@@ -519,6 +519,7 @@ main().catch(async (err: unknown) => {
   // R332: print the reason before any await, so an operator sees it on the console even when
   // the following receipt write is slow or the process is killed before it finishes.
   console.error(formatFailure(err));
-  if (REPLAY_ROOT !== undefined) process.exit(1); // a replay writes no receipt  await emitFailed("envtool", err instanceof Error ? err.message : String(err));
+  if (REPLAY_ROOT !== undefined) process.exit(1); // a replay writes no receipt
+  await emitFailed("envtool", err instanceof Error ? err.message : String(err));
   process.exit(err instanceof BaselineRecordedError ? 3 : nonPassExit(err, 1));
 });

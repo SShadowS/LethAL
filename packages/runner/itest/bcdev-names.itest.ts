@@ -211,7 +211,8 @@ async function readLeg(scratchRoot: string): Promise<SessionReport> {
 async function main(): Promise<void> {
   preflightObserve();
   if (REPLAY_ROOT === undefined) preflightGateBaseline(BASELINE_PATH, "bcdev names itest");
-  const root = REPLAY_ROOT ?? (await gateRoot("bcdev-names"));  let passed = false;
+  const root = REPLAY_ROOT ?? (await gateRoot("bcdev-names"));
+  let passed = false;
   try {
     const fenced =
       REPLAY_ROOT === undefined
