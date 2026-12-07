@@ -83,6 +83,8 @@ interface Pinned {
   readonly replay?: readonly string[];
   /** For a gate without `live`: how many live steps `replay` skips by name after `gateChecks`. */
   readonly trailingSkips?: number;
+  /** The calls in `readLeg`, where a gate whose leg is read back keeps its warnings and repro checks, in order. */
+  readonly readLeg?: readonly string[];
 }
 
 const GATES: Record<string, Pinned> = {
@@ -102,6 +104,13 @@ const GATES: Record<string, Pinned> = {
       "liveChecks",
     ],
     live: ["runProtocolInvariantProbes"],
+    readLeg: [
+      "readSavedLeg",
+      "checkGateWarnings",
+      "runIdOf",
+      "sessionIdLiveness",
+      "killReproductionFailures",
+    ],
   },
   "tables.itest.ts": {
     checks: [
@@ -129,6 +138,15 @@ const GATES: Record<string, Pinned> = {
       "shape",
     ],
     live: ["runReachBaselineProbes", "assertReachControl", "assertReachControl"],
+    // all = the GH-24 reach-control rows, read by run id.
+    readLeg: [
+      "readSavedLeg",
+      "checkGateWarnings",
+      "runIdOf",
+      "sessionIdLiveness",
+      "all",
+      "killReproductionFailures",
+    ],
   },
   "hang.itest.ts": {
     checks: [
@@ -319,6 +337,7 @@ const GATES: Record<string, Pinned> = {
     ],
     // scratchSuite, spies, readBack, quarantine, lease; verify reads verify-out.json (a bare function name).
     replay: ["skip", "skip", "skip", "skip", "skip"],
+    readLeg: ["readSavedLeg", "assertKillsReproduced", "runIdOf", "checkGateWarnings"],
   },
 };
 
@@ -334,6 +353,12 @@ describe("R1372: each partly-replayable gate checks in one pinned order, live an
     test(`${file}: gateChecks' calls, in order`, () => {
       expect(callsIn(fn(sf, "gateChecks"))).toEqual([...pinned.checks]);
     });
+
+    const { readLeg: pinnedReadLeg } = pinned;
+    if (pinnedReadLeg !== undefined)
+      test(`${file}: readLeg's calls (warnings, run id, repro), in order`, () => {
+        expect(callsIn(fn(sf, "readLeg"))).toEqual([...pinnedReadLeg]);
+      });
 
     const { live: pinnedLive } = pinned;
     if (pinnedLive !== undefined) {
