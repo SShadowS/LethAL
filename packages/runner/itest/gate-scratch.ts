@@ -7,6 +7,8 @@
  *   (`report.json`) and its gate warnings (`warnings.json`). `saveStoreCopy` copies a store that lives outside the
  *   root (a fixture's persistent store) into the leg's directory.
  * - `readSavedLeg` reads a saved leg back, for a gate's replay (`LETHAL_ITEST_<GATE>_REPLAY=<root>`).
+ * - R1372: `replayRootsOf` reads a replay's kept roots; `liveSkips` names the live checks a partly-replayable gate's
+ *   replay leaves out, and ends it as PARTIAL, never a pass.
  *
  * The guard `tests/gate-scratch-guard.test.ts` parses every BC itest and refuses one that makes or removes its root by
  * hand.
@@ -128,5 +130,40 @@ export async function readSavedLeg(
   return {
     report,
     warnings: { subscriber: () => {}, codes: () => saved.codes, examples: () => saved.examples },
+  };
+}
+
+/**
+ * R1372: a replay's kept roots, from `LETHAL_ITEST_<GATE>_REPLAY`. A gate with more than one root names them all,
+ * `:`-separated, in the order its kept-root line printed them. Refuses a wrong count or a missing directory by name.
+ */
+export function replayRootsOf(value: string, count: number, gate: string): readonly string[] {
+  const roots = value.split(":").filter((r) => r !== "");
+  if (roots.length !== count)
+    throw new Error(
+      `${gate} replay: expected ${count} kept root(s), ":"-separated, got ${roots.length} in "${value}"`,
+    );
+  for (const r of roots)
+    if (!existsSync(r)) throw new Error(`${gate} replay: kept root ${r} does not exist`);
+  return roots;
+}
+
+/**
+ * R1372: the live checks a replay cannot run, named as it reaches them. `done` is the replay's last line: it says the
+ * offline checks passed and names every live check left out, so a replay never reads as a full pass.
+ */
+export function liveSkips(gate: string, log: (line: string) => void = (line) => console.log(line)) {
+  const skipped: string[] = [];
+  return {
+    skip(name: string): void {
+      skipped.push(name);
+      log(`${gate} replay: SKIPPED live check: ${name}`);
+    },
+    done(roots: readonly string[]): void {
+      log(
+        `${gate} replay: PARTIAL, not a pass: every offline check passed on ${roots.join(", ")}; ` +
+          `${skipped.length} live check(s) not run: ${skipped.length > 0 ? skipped.join("; ") : "none"} (no receipt)`,
+      );
+    },
   };
 }
