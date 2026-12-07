@@ -11,9 +11,11 @@
  * frozen 3 / 12 / 4 and its baseline cannot move with this one.
  *
  * Skips cleanly (exit 0) when LETHAL_ITEST_BCDEV is unset.
+ *
+ * Replay (R1370): a failed live run keeps its root; `LETHAL_ITEST_BCDEV_WRAPPED_REPLAY=<root>` runs both legs' checks
+ * on what they saved (each leg's console.warn capture included), with no server, no baseline and no receipt.
  */
-import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ArtifactCompiler, defaultArtifactIo } from "../src/artifact";
@@ -39,6 +41,7 @@ import {
   readFixtureConfig,
 } from "./config-path";
 import { emitFailed, emitPassed, emitSkipped } from "./gate-receipt";
+import { finishGateRoot, gateRoot, legRecorder, readSavedLeg } from "./gate-scratch";
 import {
   checkGateWarnings,
   collectWarnings,
@@ -60,7 +63,9 @@ import {
   printWrappedTable,
 } from "./wrapped-fixture";
 
-if (!process.env.LETHAL_ITEST_BCDEV) {
+const REPLAY_ROOT = process.env.LETHAL_ITEST_BCDEV_WRAPPED_REPLAY;
+
+if (!process.env.LETHAL_ITEST_BCDEV && REPLAY_ROOT === undefined) {
   console.log(
     "skipped (set LETHAL_ITEST_BCDEV=1 and populate sandbox-app's gitignored launch.local.json / lethal.config.local.json)",
   );
@@ -74,6 +79,11 @@ const CONFIG_LOCAL_PATH = itestConfigPath(CONNECTION_DIR);
 printItestTarget(CONFIG_LOCAL_PATH);
 const LAUNCH_LOCAL_PATH = itestLaunchPath(CONNECTION_DIR);
 const BASELINE_PATH = join(HERE, "bcdev.wrapped.baseline.json");
+/** A leg's console.warn capture and warning messages, which `assertBcWrappedRun` reads (R1370). */
+const WARN_CAPTURE_FILE = "warn-capture.json";
+if (REPLAY_ROOT !== undefined) console.log(`[itest replay] ${REPLAY_ROOT}: no server is called`);
+
+type LegName = "fenced" | "hub";
 
 interface LaunchLocalConfig {
   readonly configurations: ReadonlyArray<{
@@ -170,12 +180,15 @@ async function runLeg(
     original(...args);
   };
   const store = new ResultsStore(join(scratchRoot, "lethal.sqlite"));
+  const leg: LegName = coverageMode === "fenced" ? "fenced" : "hub";
+  // R1370: the leg's events go to disk as they happen, so a failed run keeps them.
+  const rec = await legRecorder(scratchRoot);
   try {
     const collected = collectWarnings();
     const report = await runSession({
       // R739: a refusal sentence is now a warning EVENT, not a console line, so the "no 789xx
       // object refused" check is fed from every warning message of the events too.
-      emit: [collected.subscriber, keepWarningMessages(warnings)],
+      emit: [collected.subscriber, keepWarningMessages(warnings), rec.subscriber],
       backend,
       store,
       projectDir: WRAPPED_PROJECT_DIR,
@@ -191,34 +204,62 @@ async function runLeg(
       resourceServerInstance: bcdev.serverInstance,
       // A scratch quarantine dir, never the real store (see bcdev.itest.ts).
       quarantineDir: join(scratchRoot, "quarantine"),
-    }).catch((e: unknown) => {
-      settleThrown("bcdev-wrapped", coverageMode === "fenced" ? "fenced" : "hub", collected);
+    }).catch(async (e: unknown) => {
+      await rec.saveWarnings(collected);
+      settleThrown("bcdev-wrapped", leg, collected);
       throw e;
     });
+    await rec.saveReport(report);
+    await rec.saveWarnings(collected);
+  } finally {
+    console.warn = original;
+    await writeFile(join(scratchRoot, WARN_CAPTURE_FILE), `${JSON.stringify(warnings, null, 2)}\n`);
+    rec.close();
+    store.close();
+    await backend.close();
+  }
+  return readLeg(scratchRoot, leg);
+}
+
+/** A leg's checks, on what it SAVED (R1370): live right after the session, or on a kept root in replay. */
+async function readLeg(
+  scratchRoot: string,
+  leg: LegName,
+): Promise<{ report: SessionReport; warnings: string[] }> {
+  const { report, warnings: collected } = await readSavedLeg(scratchRoot, `bcdev-wrapped/${leg}`);
+  const warnings = JSON.parse(
+    await readFile(join(scratchRoot, WARN_CAPTURE_FILE), "utf8"),
+  ) as string[];
+  const store = new ResultsStore(join(scratchRoot, "lethal.sqlite"));
+  try {
     // R582: every kill was re-run under the mutant, by marker and by its 2 killer rows.
     assertKillsReproduced(
-      `bcdev-wrapped/${coverageMode === "fenced" ? "fenced" : "hub"}`,
+      `bcdev-wrapped/${leg}`,
       report,
       store,
       latestRunId(store), // a scratch store (R1241)
     );
-    checkGateWarnings("bcdev-wrapped", coverageMode === "fenced" ? "fenced" : "hub", collected);
+    checkGateWarnings("bcdev-wrapped", leg, collected);
     return { report, warnings };
   } finally {
-    console.warn = original;
     store.close();
-    await backend.close();
   }
 }
 
 async function main(): Promise<void> {
   preflightObserve();
-  preflightGateBaseline(BASELINE_PATH, "bcdev wrapped itest");
-  const root = await mkdtemp(join(tmpdir(), "lethal-bcdev-wrapped-"));
+  if (REPLAY_ROOT === undefined) preflightGateBaseline(BASELINE_PATH, "bcdev wrapped itest");
+  const root = REPLAY_ROOT ?? (await gateRoot("bcdev-wrapped"));
+  // Live: run the leg, then check what it saved. Replay: check what a kept root holds.
+  const leg = (name: LegName, coverageMode: "fenced" | "procedure") =>
+    REPLAY_ROOT === undefined
+      ? runLeg(join(root, name), coverageMode)
+      : readLeg(join(root, name), name);
+  let passed = false;
   try {
-    const fenced = await runLeg(join(root, "fenced"), "fenced");
+    const fenced = await leg("fenced", "fenced");
     printWrappedTable(fenced.report, "fenced");
-    const hub = await runLeg(join(root, "hub"), "procedure");
+    const hub = await leg("hub", "procedure");
     printWrappedTable(hub.report, "hub");
     const problems: string[] = [];
     for (const [leg, r] of [
@@ -241,9 +282,23 @@ async function main(): Promise<void> {
     console.log(
       `  wrapped legs (bcdev): fenced killed=${c.killed} survived=${c.survived} noCoverage=${c.noCoverage}, hub identical`,
     );
+    if (REPLAY_ROOT !== undefined) {
+      console.log(
+        `bcdev-wrapped replay: every check passed on ${REPLAY_ROOT} (no baseline, no receipt)`,
+      );
+      return;
+    }
     await assertGateBaseline(fenced.report, BASELINE_PATH, "bcdev wrapped itest");
+    passed = true;
   } finally {
-    await rm(root, { recursive: true, force: true });
+    // A replay's root is a kept one: never removed, never re-announced.
+    if (REPLAY_ROOT === undefined)
+      await finishGateRoot(
+        root,
+        passed,
+        "bcdev-wrapped",
+        `LETHAL_ITEST_BCDEV_WRAPPED_REPLAY=${root} bun run itest:bcdev-wrapped`,
+      );
   }
   console.log(gateEndLine("bcdev wrapped"));
   await finishGate(() =>
@@ -253,6 +308,7 @@ async function main(): Promise<void> {
 
 main().catch(async (err: unknown) => {
   console.error(formatFailure(err));
+  if (REPLAY_ROOT !== undefined) process.exit(1); // a replay writes no receipt
   await emitFailed("bcdev-wrapped", err instanceof Error ? err.message : String(err));
   process.exit(err instanceof BaselineRecordedError ? 3 : nonPassExit(err, 1));
 });
