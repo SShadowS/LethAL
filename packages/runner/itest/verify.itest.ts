@@ -27,6 +27,7 @@
  */
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
+import { writeFileSync } from "node:fs";
 import { cp, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { hostname } from "node:os";
 import { dirname, join } from "node:path";
@@ -58,7 +59,14 @@ import {
   readFixtureConfig,
 } from "./config-path";
 import { emitFailed, emitPassed, emitSkipped } from "./gate-receipt";
-import { finishGateRoot, gateRoot, legRecorder } from "./gate-scratch";
+import {
+  finishGateRoot,
+  gateRoot,
+  legRecorder,
+  liveSkips,
+  readSavedLeg,
+  replayRootsOf,
+} from "./gate-scratch";
 import {
   type WarningCollector,
   checkGateWarnings,
@@ -76,7 +84,15 @@ import { diffMutants, keyOf, normalizeForComparison } from "./mutant-equality";
 import { LOG_THEN_GAP, OVER_BUDGET_GAP, PREDICTED_GAPS } from "./verify-gaps";
 import { assertReachFields } from "./verify-reach-fields";
 
-if (!process.env.LETHAL_ITEST_VERIFY) {
+/**
+ * Replay (R1372): `LETHAL_ITEST_VERIFY_REPLAY=<root>` (the root a failed run kept) runs step 1's checks (the full
+ * run, explain's gaps and blocks) on what step 1 saved, through the same `gateChecks` as a live run. Steps 2-6 drive
+ * `verifyFromCli` against the server: skipped by name, and the replay ends PARTIAL, never a pass. No server, no
+ * receipt.
+ */
+const REPLAY = process.env.LETHAL_ITEST_VERIFY_REPLAY;
+
+if (!process.env.LETHAL_ITEST_VERIFY && REPLAY === undefined) {
   console.log(
     "skipped (set LETHAL_ITEST_VERIFY=1 and populate the gitignored launch.local.json / " +
       "lethal.config.local.json fixture files to run against a live dev server)",
@@ -172,9 +188,175 @@ LeaseClient.prototype.acquire = function (
   return realAcquire.apply(this, args);
 };
 
+const OWN_RUN_FILE = "own-run.json";
+
+/**
+ * Step 1, the gate's offline checks, in order (R1372): ONE sequence for a live run and a replay. It reads step 1's
+ * saved report and warnings, and `store` (step 1's run, by the id `runIdOf` gives), then `storeChecked` closes the
+ * store (live: before verify opens the same file). It returns what the live steps 2-6 use.
+ * `tests/r1372-replay-order.test.ts` pins this order.
+ */
+async function gateChecks(
+  scratch: string,
+  store: ResultsStore,
+  runIdOf: () => number,
+  storeChecked: () => void,
+) {
+  const { report, warnings } = await readSavedLeg(join(scratch, "leg"), "verify/run");
+  // R582: every kill of the full run was re-run under the mutant (verify's own kills in step 3
+  // are not evidenced: `VerifyResult` carries no marker).
+  assertKillsReproduced("verify", report, store, runIdOf());
+  checkGateWarnings("verify", "run", warnings);
+  storeChecked();
+  assert.equal(report.quarantined, undefined, "step 1: the full run must not quarantine");
+  const committed = (await readGateBaseline(BASELINE_PATH)).entries;
+  const diffs = diffMutants(committed, normalizeForComparison(report));
+  assert.equal(
+    diffs.length,
+    0,
+    `step 1: per-mutant difference from ${BASELINE_PATH}:\n${diffs.join("\n")}`,
+  );
+  const lastArtifact = report.artifacts?.at(-1);
+  if (lastArtifact === undefined) throw new Error("step 1: the report carries no artifacts[]");
+  const fullRunMs = report.timings.totalMs;
+
+  const pick = (suffix: string, verdict: string): string => {
+    const rows = committed.filter((b) => b.key.includes(suffix));
+    const [row] = rows;
+    assert.ok(row !== undefined && rows.length === 1, `step 1: one baseline row for ${suffix}`);
+    assert.equal(row.verdict, verdict, `step 1: ${suffix} is frozen ${verdict}`);
+    const hits = report.mutants.filter((m) => keyOf(m) === row.key);
+    const [hit] = hits;
+    assert.ok(hit !== undefined && hits.length === 1, `step 1: one report mutant for ${suffix}`);
+    assert.equal(
+      hit.batchIndex,
+      lastArtifact.batchIndex,
+      `step 1: ${suffix} is in the installed batch`,
+    );
+    return `${hit.batchIndex}/${hit.mutantCode}`;
+  };
+  const clampId = pick(CLAMP_KEY, "survived");
+  const logAuditId = pick(LOGAUDIT_KEY, "survived");
+  const killId = pick(KILL_KEY, "killed");
+
+  // ---- 1 (C02-09). explain's gaps and no-coverage block, by identity key.
+  const keyById = new Map(report.mutants.map((m) => [`${m.batchIndex}/${m.mutantCode}`, keyOf(m)]));
+  const keysOf = (step: string, batchIndex: number, codes: readonly string[]): string[] =>
+    codes
+      .map((c) => {
+        const k = keyById.get(`${batchIndex}/${c}`);
+        assert.ok(k !== undefined, `${step}: ${batchIndex}/${c} is a mutant of the report`);
+        return k;
+      })
+      .sort();
+  const explained = explain(report);
+  const gaps = explained.gaps;
+  const blocks = explained.noCoverageBlocks;
+  assert.ok(gaps !== undefined && blocks !== undefined, "step 1: explain lists gaps and blocks");
+  assert.equal(gaps.length, 4, `step 1: exactly 4 gaps (${JSON.stringify(gaps)})`);
+  let memberTotal = 0;
+  for (const p of PREDICTED_GAPS) {
+    const hits: readonly ExplainGap[] = gaps.filter((x) => x.gapId === p.gapId);
+    const [g] = hits;
+    assert.ok(g !== undefined && hits.length === 1, `step 1: one gap ${p.gapId} (${p.name})`);
+    assert.deepEqual(
+      keysOf("step 1", g.batchIndex, g.members),
+      [...p.keys].sort(),
+      `step 1: ${p.name} members`,
+    );
+    assert.equal(g.survived, p.keys.length, `step 1: ${p.name} survived`);
+    assert.deepEqual([g.killed, g.noCoverage, g.other], [0, 0, 0], `step 1: ${p.name} counts`);
+    assert.equal(g.unobservedBlock, true, `step 1: ${p.name} unobservedBlock`);
+    assert.equal(g.artifactId, lastArtifact.artifactId, `step 1: ${p.name} artifactId`);
+    memberTotal += g.members.length;
+  }
+  // PR-209 amendment 8: 14 -> 17 (the three default-on survivors join CLAMP, APPLY and LOG_BODY).
+  assert.equal(memberTotal, 17, "step 1: 17 gap members in total");
+  assert.equal(memberTotal, report.counts.survived, "step 1: every survivor is in a gap");
+  assert.equal(blocks.length, 1, `step 1: exactly 1 no-coverage block (${JSON.stringify(blocks)})`);
+  const [block] = blocks;
+  assert.ok(block !== undefined);
+  assert.equal(block.procedureName, "DiscountedPrice", "step 1: the no-coverage block");
+  assert.deepEqual(
+    keysOf("step 1", block.batchIndex, block.members),
+    [...PREDICTED_NO_COVERAGE_KEYS].sort(),
+    "step 1: DiscountedPrice no-coverage members",
+  );
+  const overBudget = report.mutants.filter((m) => m.procedureName === "IsOverBudget");
+  assert.equal(overBudget.length, 3, "step 1: three IsOverBudget rows");
+  assert.ok(
+    overBudget.every((m) => m.verdict === "killed"),
+    "step 1: IsOverBudget rows all killed",
+  );
+  assert.deepEqual(
+    [...new Set(overBudget.map((m) => m.gapId))],
+    [OVER_BUDGET_GAP_ID],
+    "step 1: IsOverBudget's rows carry one gap id",
+  );
+  const overBudgetGapId = overBudget[0]?.gapId;
+  assert.ok(overBudgetGapId !== undefined, "step 1: the IsOverBudget gap id, read off its rows");
+  assert.ok(
+    !gaps.some((g) => g.gapId === OVER_BUDGET_GAP_ID) &&
+      !blocks.some((b) => b.procedureName === "IsOverBudget"),
+    "step 1: IsOverBudget is in neither list",
+  );
+  const thenGap = gaps.find((g) => g.gapId === LOG_THEN_GAP.gapId);
+  const thenArtifact = thenGap?.artifactId;
+  assert.ok(
+    thenGap !== undefined && thenArtifact !== undefined,
+    "step 1: the then-block gap names its artifact",
+  );
+  console.log(
+    `step 1 PASS (C02-09): explain lists 4 gaps (${gaps.map((g) => `${g.gapId}:${g.members.length}`).join(", ")}), 17 members, all unobservedBlock, all on artifact ${lastArtifact.artifactId}; 1 no-coverage block of 6; IsOverBudget ${OVER_BUDGET_GAP_ID} in neither`,
+  );
+  console.log(
+    `step 1 PASS: runSession ${report.counts.killed} killed / ${report.counts.survived} survived / ${report.counts.noCoverage} no-coverage, per mutant equal to bcdev.baseline.json; artifact ${lastArtifact.artifactId} (batch ${lastArtifact.batchIndex}), totalMs ${fullRunMs}; ClampPercent ${clampId}, LogAudit ${logAuditId}, IsOverBudget ${killId}`,
+  );
+  return {
+    lastArtifact,
+    fullRunMs,
+    clampId,
+    logAuditId,
+    killId,
+    keyById,
+    block,
+    overBudgetGapId,
+    thenGap,
+    thenArtifact,
+  };
+}
+
+/** R1372: step 1 on a kept root (`LETHAL_ITEST_VERIFY_REPLAY=<root>`); steps 2-6 skipped by name. */
+async function replay(value: string): Promise<void> {
+  const [root] = replayRootsOf(value, 1, "verify");
+  if (root === undefined) throw new Error("verify replay: one root");
+  const { runId } = JSON.parse(await readFile(join(root, "leg", OWN_RUN_FILE), "utf8")) as {
+    runId: number;
+  };
+  const store = new ResultsStore(join(root, "verify.sqlite"));
+  const skips = liveSkips("verify");
+  try {
+    await gateChecks(
+      root,
+      store,
+      () => runId,
+      () => {},
+    );
+  } finally {
+    store.close();
+  }
+  skips.skip("step 2 (the scratch test project; it feeds only step 3)");
+  skips.skip("step 3 (verify with the new test: verifyFromCli, the read-back, the lease)");
+  skips.skip("step 4 (the restore, its reach pins, and 4b's verify by gap id)");
+  skips.skip("step 5 (refusals from verifyFromCli: exit 6, no lease acquire)");
+  skips.skip("step 6 (the wall-time ratio, from step 3's timing)");
+  skips.done([root]);
+}
+
 async function main(): Promise<void> {
   preflightObserve();
   preflightReadOnlyBaseline(BASELINE_PATH, "verify itest");
+  if (REPLAY !== undefined) return replay(REPLAY);
   const alpackages = join(TEST_DIR, ".alpackages");
   const symbols = await readdir(alpackages).catch(() => [] as string[]);
   if (!symbols.some((n) => n.toLowerCase().endsWith(".app"))) {
@@ -289,122 +471,32 @@ async function main(): Promise<void> {
     rec.close();
     await rec.saveReport(report);
     await rec.saveWarnings(warnings);
-    // R582: every kill of the full run was re-run under the mutant (verify's own kills in step 3
-    // are not evidenced: `VerifyResult` carries no marker).
-    assertKillsReproduced("verify", report, store, latestRunId(store)); // a scratch store (R1241)
-    checkGateWarnings("verify", "run", warnings);
-    // Closed before verify opens the same file through the CLI path.
-    store.close();
-    store = undefined;
-    assert.equal(report.quarantined, undefined, "step 1: the full run must not quarantine");
-    const committed = (await readGateBaseline(BASELINE_PATH)).entries;
-    const diffs = diffMutants(committed, normalizeForComparison(report));
-    assert.equal(
-      diffs.length,
-      0,
-      `step 1: per-mutant difference from ${BASELINE_PATH}:\n${diffs.join("\n")}`,
-    );
-    const lastArtifact = report.artifacts?.at(-1);
-    if (lastArtifact === undefined) throw new Error("step 1: the report carries no artifacts[]");
-    const fullRunMs = report.timings.totalMs;
-
-    const pick = (suffix: string, verdict: string): string => {
-      const rows = committed.filter((b) => b.key.includes(suffix));
-      const [row] = rows;
-      assert.ok(row !== undefined && rows.length === 1, `step 1: one baseline row for ${suffix}`);
-      assert.equal(row.verdict, verdict, `step 1: ${suffix} is frozen ${verdict}`);
-      const hits = report.mutants.filter((m) => keyOf(m) === row.key);
-      const [hit] = hits;
-      assert.ok(hit !== undefined && hits.length === 1, `step 1: one report mutant for ${suffix}`);
-      assert.equal(
-        hit.batchIndex,
-        lastArtifact.batchIndex,
-        `step 1: ${suffix} is in the installed batch`,
-      );
-      return `${hit.batchIndex}/${hit.mutantCode}`;
-    };
-    const clampId = pick(CLAMP_KEY, "survived");
-    const logAuditId = pick(LOGAUDIT_KEY, "survived");
-    const killId = pick(KILL_KEY, "killed");
-
-    // ---- 1 (C02-09). explain's gaps and no-coverage block, by identity key.
-    const keyById = new Map(
-      report.mutants.map((m) => [`${m.batchIndex}/${m.mutantCode}`, keyOf(m)]),
-    );
-    const keysOf = (step: string, batchIndex: number, codes: readonly string[]): string[] =>
-      codes
-        .map((c) => {
-          const k = keyById.get(`${batchIndex}/${c}`);
-          assert.ok(k !== undefined, `${step}: ${batchIndex}/${c} is a mutant of the report`);
-          return k;
-        })
-        .sort();
-    const explained = explain(report);
-    const gaps = explained.gaps;
-    const blocks = explained.noCoverageBlocks;
-    assert.ok(gaps !== undefined && blocks !== undefined, "step 1: explain lists gaps and blocks");
-    assert.equal(gaps.length, 4, `step 1: exactly 4 gaps (${JSON.stringify(gaps)})`);
-    let memberTotal = 0;
-    for (const p of PREDICTED_GAPS) {
-      const hits: readonly ExplainGap[] = gaps.filter((x) => x.gapId === p.gapId);
-      const [g] = hits;
-      assert.ok(g !== undefined && hits.length === 1, `step 1: one gap ${p.gapId} (${p.name})`);
-      assert.deepEqual(
-        keysOf("step 1", g.batchIndex, g.members),
-        [...p.keys].sort(),
-        `step 1: ${p.name} members`,
-      );
-      assert.equal(g.survived, p.keys.length, `step 1: ${p.name} survived`);
-      assert.deepEqual([g.killed, g.noCoverage, g.other], [0, 0, 0], `step 1: ${p.name} counts`);
-      assert.equal(g.unobservedBlock, true, `step 1: ${p.name} unobservedBlock`);
-      assert.equal(g.artifactId, lastArtifact.artifactId, `step 1: ${p.name} artifactId`);
-      memberTotal += g.members.length;
-    }
-    // PR-209 amendment 8: 14 -> 17 (the three default-on survivors join CLAMP, APPLY and LOG_BODY).
-    assert.equal(memberTotal, 17, "step 1: 17 gap members in total");
-    assert.equal(memberTotal, report.counts.survived, "step 1: every survivor is in a gap");
-    assert.equal(
-      blocks.length,
-      1,
-      `step 1: exactly 1 no-coverage block (${JSON.stringify(blocks)})`,
-    );
-    const [block] = blocks;
-    assert.ok(block !== undefined);
-    assert.equal(block.procedureName, "DiscountedPrice", "step 1: the no-coverage block");
-    assert.deepEqual(
-      keysOf("step 1", block.batchIndex, block.members),
-      [...PREDICTED_NO_COVERAGE_KEYS].sort(),
-      "step 1: DiscountedPrice no-coverage members",
-    );
-    const overBudget = report.mutants.filter((m) => m.procedureName === "IsOverBudget");
-    assert.equal(overBudget.length, 3, "step 1: three IsOverBudget rows");
-    assert.ok(
-      overBudget.every((m) => m.verdict === "killed"),
-      "step 1: IsOverBudget rows all killed",
-    );
-    assert.deepEqual(
-      [...new Set(overBudget.map((m) => m.gapId))],
-      [OVER_BUDGET_GAP_ID],
-      "step 1: IsOverBudget's rows carry one gap id",
-    );
-    const overBudgetGapId = overBudget[0]?.gapId;
-    assert.ok(overBudgetGapId !== undefined, "step 1: the IsOverBudget gap id, read off its rows");
-    assert.ok(
-      !gaps.some((g) => g.gapId === OVER_BUDGET_GAP_ID) &&
-        !blocks.some((b) => b.procedureName === "IsOverBudget"),
-      "step 1: IsOverBudget is in neither list",
-    );
-    const thenGap = gaps.find((g) => g.gapId === LOG_THEN_GAP.gapId);
-    const thenArtifact = thenGap?.artifactId;
-    assert.ok(
-      thenGap !== undefined && thenArtifact !== undefined,
-      "step 1: the then-block gap names its artifact",
-    );
-    console.log(
-      `step 1 PASS (C02-09): explain lists 4 gaps (${gaps.map((g) => `${g.gapId}:${g.members.length}`).join(", ")}), 17 members, all unobservedBlock, all on artifact ${lastArtifact.artifactId}; 1 no-coverage block of 6; IsOverBudget ${OVER_BUDGET_GAP_ID} in neither`,
-    );
-    console.log(
-      `step 1 PASS: runSession ${report.counts.killed} killed / ${report.counts.survived} survived / ${report.counts.noCoverage} no-coverage, per mutant equal to bcdev.baseline.json; artifact ${lastArtifact.artifactId} (batch ${lastArtifact.batchIndex}), totalMs ${fullRunMs}; ClampPercent ${clampId}, LogAudit ${logAuditId}, IsOverBudget ${killId}`,
+    const liveStore = store;
+    const {
+      lastArtifact,
+      fullRunMs,
+      clampId,
+      logAuditId,
+      killId,
+      keyById,
+      block,
+      overBudgetGapId,
+      thenGap,
+      thenArtifact,
+    } = await gateChecks(
+      scratch,
+      liveStore,
+      () => {
+        // A scratch store (R1241): step 1's run is the latest here; steps 3-5 add runs, so it is saved for a replay.
+        const runId = latestRunId(liveStore);
+        writeFileSync(join(scratch, "leg", OWN_RUN_FILE), `${JSON.stringify({ runId })}\n`);
+        return runId;
+      },
+      () => {
+        // Closed before verify opens the same file through the CLI path.
+        liveStore.close();
+        store = undefined;
+      },
     );
 
     // ---- 2. A scratch copy of the test project with ONE added test. app.json unchanged.
@@ -823,7 +915,12 @@ async function main(): Promise<void> {
     rec.close();
     store?.close();
     await backend.close();
-    await finishGateRoot(scratch, passed, "verify").catch(() => {});
+    await finishGateRoot(
+      scratch,
+      passed,
+      "verify",
+      `LETHAL_ITEST_VERIFY_REPLAY=${scratch} bun run itest:verify`,
+    ).catch(() => {});
   }
 
   console.log(gateEndLine("verify"));
@@ -836,6 +933,7 @@ main().catch(async (err: unknown) => {
   // R332: print the reason before any await, so an operator sees it on the console even when
   // the following receipt write is slow or the process is killed before it finishes.
   console.error(formatFailure(err));
+  if (REPLAY !== undefined) process.exit(1); // a replay writes no receipt
   await emitFailed("verify", err instanceof Error ? err.message : String(err));
   process.exit(nonPassExit(err, 1));
 });

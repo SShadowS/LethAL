@@ -7,19 +7,21 @@
  *   (`report.json`) and its gate warnings (`warnings.json`). `saveStoreCopy` copies a store that lives outside the
  *   root (a fixture's persistent store) into the leg's directory.
  * - `readSavedLeg` reads a saved leg back, for a gate's replay (`LETHAL_ITEST_<GATE>_REPLAY=<root>`).
+ * - R1372: `replayRootsOf` reads a replay's kept roots; `liveSkips` names the live checks a partly-replayable gate's
+ *   replay leaves out, and ends it as PARTIAL, never a pass.
  *
  * The guard `tests/gate-scratch-guard.test.ts` parses every BC itest and refuses one that makes or removes its root by
  * hand.
  */
 import { Database } from "bun:sqlite";
-import { closeSync, existsSync, openSync, writeSync } from "node:fs";
+import { closeSync, existsSync, openSync, readFileSync, writeSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import type { EventSubscriber } from "../src/events";
+import { delimiter, join } from "node:path";
+import type { EventSubscriber, RunEvent } from "../src/events";
 import { createNdjsonSink } from "../src/progress-ndjson";
 import type { SessionReport } from "../src/report";
-import type { WarningCollector } from "./gate-warnings";
+import { OBSERVE_WARNINGS_ENV, type WarningCollector, observeRequested } from "./gate-warnings";
 
 export const REPORT_FILE = "report.json";
 export const EVENTS_FILE = "events.ndjson";
@@ -128,5 +130,74 @@ export async function readSavedLeg(
   return {
     report,
     warnings: { subscriber: () => {}, codes: () => saved.codes, examples: () => saved.examples },
+  };
+}
+
+/**
+ * R1372: a saved leg's events, in the order they were emitted, without the sink's header line. For a gate whose checks
+ * read arrays its own subscriber built: a replay feeds these to the same subscriber.
+ */
+export async function readSavedEvents(dir: string, what: string): Promise<RunEvent[]> {
+  const path = join(dir, EVENTS_FILE);
+  if (!existsSync(path)) throw new Error(`${what}: ${path} is missing`);
+  return (await readFile(path, "utf8"))
+    .split("\n")
+    .filter((line) => line.trim() !== "")
+    .map((line) => JSON.parse(line) as RunEvent | { ndjsonHeader: true })
+    .filter((e): e is RunEvent => !("ndjsonHeader" in e));
+}
+
+/**
+ * R1372: a replay's kept roots, from `LETHAL_ITEST_<GATE>_REPLAY`. A gate with more than one root names them all,
+ * separated by `path.delimiter` (`:`, or `;` on Windows, where a drive letter holds a `:`), in the order its kept-root
+ * line printed them. Refuses a wrong count or a missing directory by name.
+ */
+export function replayRootsOf(
+  value: string,
+  count: number,
+  gate: string,
+  env: NodeJS.ProcessEnv = process.env,
+  sep: string = delimiter,
+): readonly string[] {
+  // Observe mode prints warning codes instead of checking them, and only finishGate (live) turns that into exit 3.
+  if (observeRequested(env))
+    throw new Error(
+      `${gate} replay: refuses ${OBSERVE_WARNINGS_ENV}: a replay must check the warning sets`,
+    );
+  const roots = value.split(sep).filter((r) => r !== "");
+  if (roots.length !== count)
+    throw new Error(
+      `${gate} replay: expected ${count} kept root(s), "${sep}"-separated, got ${roots.length} in "${value}"`,
+    );
+  for (const r of roots)
+    if (!existsSync(r)) throw new Error(`${gate} replay: kept root ${r} does not exist`);
+  return roots;
+}
+
+/** R1372: the run id a live leg saved in `<legDir>/own-run.json`. Refuses a missing file by name. */
+export function savedRunId(legDir: string): number {
+  const path = join(legDir, "own-run.json");
+  if (!existsSync(path))
+    throw new Error(`replay: ${path} is missing; the live leg failed before it saved its run id`);
+  return (JSON.parse(readFileSync(path, "utf8")) as { runId: number }).runId;
+}
+
+/**
+ * R1372: the live checks a replay cannot run, named as it reaches them. `done` is the replay's last line: it says the
+ * offline checks passed and names every live check left out, so a replay never reads as a full pass.
+ */
+export function liveSkips(gate: string, log: (line: string) => void = (line) => console.log(line)) {
+  const skipped: string[] = [];
+  return {
+    skip(name: string): void {
+      skipped.push(name);
+      log(`${gate} replay: SKIPPED live check: ${name}`);
+    },
+    done(roots: readonly string[]): void {
+      log(
+        `${gate} replay: PARTIAL, not a pass: every offline check passed on ${roots.join(", ")}; ` +
+          `${skipped.length} live check(s) not run: ${skipped.length > 0 ? skipped.join("; ") : "none"} (no receipt)`,
+      );
+    },
   };
 }

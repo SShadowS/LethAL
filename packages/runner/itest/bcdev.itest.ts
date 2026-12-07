@@ -19,8 +19,9 @@
  * See fixtures/README.md for the expected shape of both files.
  */
 import assert from "node:assert/strict";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { existsSync, writeFileSync } from "node:fs";
+import { mkdir, readFile } from "node:fs/promises";
+import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ActivationConfig } from "../src/activation";
 import { ArtifactCompiler, defaultArtifactIo } from "../src/artifact";
@@ -36,8 +37,13 @@ import { generateMutationSet, runSession } from "../src/orchestrator";
 import { ContainerDeployer, defaultAlToolPaths, defaultDeployerIo } from "../src/publisher";
 import type { SessionReport } from "../src/report";
 import { RunMutantTransport } from "../src/run-mutant-transport";
-import type { ResultsStore } from "../src/store";
-import { BaselineRecordedError, assertGateBaseline, preflightGateBaseline } from "./baseline-guard";
+import { ResultsStore } from "../src/store";
+import {
+  BaselineRecordedError,
+  assertGateBaseline,
+  preflightGateBaseline,
+  recordRequested,
+} from "./baseline-guard";
 import {
   assertLaunchMatchesConfig,
   itestConfigName,
@@ -49,7 +55,16 @@ import {
 import { holdFixtureStore, openFixtureStore } from "./fixture-store";
 import { BCDEV_FIGURES } from "./gate-expected";
 import { emitFailed, emitPassed, emitSkipped } from "./gate-receipt";
-import { finishGateRoot, gateRoot, keepStoreCopy, legRecorder } from "./gate-scratch";
+import {
+  finishGateRoot,
+  gateRoot,
+  keepStoreCopy,
+  legRecorder,
+  liveSkips,
+  readSavedLeg,
+  replayRootsOf,
+  savedRunId,
+} from "./gate-scratch";
 import {
   checkGateWarnings,
   collectWarnings,
@@ -63,7 +78,15 @@ import { killReproductionFailures } from "./kill-reproduction";
 import { acquireProbeLease, odataReadRegisteredArtifact } from "./probe-lease";
 import { assertDirectTransportReach, assertReachEvidence } from "./reach-evidence";
 
-if (!process.env.LETHAL_ITEST_BCDEV) {
+/**
+ * Replay (R1372): `LETHAL_ITEST_BCDEV_REPLAY=<rootA>:<rootB>` (the two roots a failed run kept) runs every OFFLINE
+ * check on what the legs saved and the kept store copy, through the same `gateChecks` sequence as a live run. The
+ * live checks (the protocol-invariant probes) are skipped by name, and the replay ends PARTIAL, never a pass. No
+ * server, no receipt, and it refuses record mode.
+ */
+const REPLAY = process.env.LETHAL_ITEST_BCDEV_REPLAY;
+
+if (!process.env.LETHAL_ITEST_BCDEV && REPLAY === undefined) {
   console.log(
     "skipped (set LETHAL_ITEST_BCDEV=1 and populate the gitignored launch.local.json / " +
       "lethal.config.local.json fixture files to run against a live dev server)",
@@ -179,14 +202,40 @@ async function readJson<T>(path: string, what: string): Promise<T> {
   return JSON.parse(text) as T;
 }
 
-interface RunOnceResult {
+/** What a leg's offline checks read (R1372): the same live and in replay. */
+interface LegChecks {
   readonly report: SessionReport;
-  readonly odataCfg: ActivationConfig;
   /** R206: `ResultsStore.sessionIdLiveness` for this run, read before the store closes. */
   readonly sessionLiveness: ReturnType<ResultsStore["sessionIdLiveness"]>;
-  readonly instrumentedDir: string;
   /** R582: `killReproductionFailures` for this run, read before the store closes. */
   readonly repro: readonly string[];
+}
+
+interface RunOnceResult extends LegChecks {
+  readonly odataCfg: ActivationConfig;
+  readonly instrumentedDir: string;
+}
+
+const OWN_RUN_FILE = "own-run.json";
+const STORE_COPY = "store-copy.sqlite";
+
+/**
+ * A leg's offline checks on what it SAVED (R1372): live right after the session (the fixture's store), or in replay
+ * (the kept store copy). `runIdOf` is read after the warnings check, as before R1372.
+ */
+async function readLeg(
+  legDir: string,
+  leg: "first" | "second",
+  store: ResultsStore,
+  runIdOf: () => number,
+): Promise<LegChecks> {
+  const { report, warnings } = await readSavedLeg(legDir, `bcdev/${leg}`);
+  checkGateWarnings("bcdev", leg, warnings);
+  const runId = runIdOf();
+  const sessionLiveness = store.sessionIdLiveness(runId);
+  // R582: the fixture's store is persistent, so the run id scopes the killer rows.
+  const repro = killReproductionFailures("bcdev", report, store, runId);
+  return { report, sessionLiveness, repro };
 }
 
 async function runOnce(scratchRoot: string, leg: "first" | "second"): Promise<RunOnceResult> {
@@ -307,13 +356,12 @@ async function runOnce(scratchRoot: string, leg: "first" | "second"): Promise<Ru
     });
     await rec.saveReport(report);
     await rec.saveWarnings(warnings);
-    checkGateWarnings("bcdev", leg, warnings);
-    const runId = fixture.ownRunId();
-    await writeFile(join(scratchRoot, "leg", "own-run.json"), `${JSON.stringify({ runId })}\n`);
-    const sessionLiveness = store.sessionIdLiveness(runId);
-    // R582: the fixture's store is persistent, so the run id scopes the killer rows.
-    const repro = killReproductionFailures("bcdev", report, store, runId);
-    return { report, odataCfg, instrumentedDir, sessionLiveness, repro };
+    const checks = await readLeg(join(scratchRoot, "leg"), leg, store, () => {
+      const runId = fixture.ownRunId();
+      writeFileSync(join(scratchRoot, "leg", OWN_RUN_FILE), `${JSON.stringify({ runId })}\n`);
+      return runId;
+    });
+    return { ...checks, odataCfg, instrumentedDir };
   } finally {
     rec.close();
     fixture.close();
@@ -719,8 +767,76 @@ function assertVerdictTable(report: SessionReport): void {
   assertReachEvidence(report);
 }
 
+/**
+ * The gate's checks, in order (R1372): ONE sequence for a live run and a replay. `leg` runs (live) or reads back
+ * (replay) a leg; `liveChecks` is the protocol-invariant probes live, and names them as skipped in replay.
+ * `tests/r1372-replay-order.test.ts` pins this order.
+ */
+async function gateChecks<L extends LegChecks>(
+  leg: (which: "first" | "second") => Promise<L>,
+  liveChecks: (second: L) => Promise<void>,
+): Promise<void> {
+  const first = await leg("first");
+  assertVerdictTable(first.report);
+  assertSessionLiveness(first.report, first.sessionLiveness, 0);
+  // Per-mutant regression guard against the committed baseline — in addition to the aggregate
+  // verdict counts assertVerdictTable already checked. A per-mutant difference fails the
+  // itest even when killed/survived/no-coverage totals still match (Task 15, design spec §14).
+  await assertGateBaseline(first.report, BASELINE_PATH, "bcdev itest");
+  assert.deepEqual(first.repro, [], first.repro.join("; "));
+
+  const second = await leg("second");
+  assertVerdictTable(second.report);
+  assert.deepEqual(second.repro, [], second.repro.join("; "));
+
+  const shape = (r: SessionReport) =>
+    [...r.mutants]
+      .map((m) => ({ mutantCode: m.mutantCode, verdict: m.verdict, killingTest: m.killingTest }))
+      .sort((a, b) => a.mutantCode.localeCompare(b.mutantCode));
+  assert.deepEqual(
+    shape(first.report),
+    shape(second.report),
+    "two consecutive runs must be 100% verdict-identical (determinism exit criterion)",
+  );
+
+  // Gate = the frozen per-mutant table above PLUS the protocol invariants (spec §11). Runs
+  // against the artifact scratchB just deployed, before the scratch dirs are cleaned up.
+  await liveChecks(second);
+}
+
+/** R1372: the offline checks on two kept roots and their store copy. No server, no receipt. */
+async function replay(value: string): Promise<void> {
+  const [rootA, rootB] = replayRootsOf(value, 2, "bcdev");
+  if (rootA === undefined || rootB === undefined) throw new Error("bcdev replay: two roots");
+  const storePath = join(rootA, STORE_COPY);
+  if (!existsSync(storePath))
+    throw new Error(`bcdev replay: ${storePath} is missing; the failed run kept no store copy`);
+  const store = new ResultsStore(storePath);
+  const skips = liveSkips("bcdev");
+  try {
+    await gateChecks(
+      async (which) => {
+        const legDir = join(which === "first" ? rootA : rootB, "leg");
+        // Read only when readLeg asks, after its warnings check: a run that failed there wrote no own-run.json.
+        return readLeg(legDir, which, store, () => savedRunId(legDir));
+      },
+      async () =>
+        skips.skip(
+          "the protocol-invariant probes (spec §11: registered artifact, RunMutant, probe lease)",
+        ),
+    );
+  } finally {
+    store.close();
+  }
+  skips.done([rootA, rootB]);
+}
+
 async function main(): Promise<void> {
   preflightObserve();
+  if (REPLAY !== undefined && recordRequested(BASELINE_PATH))
+    throw new Error(
+      "bcdev replay: a replay never records a baseline; unset LETHAL_ITEST_RECORD_BASELINE",
+    );
   preflightGateBaseline(BASELINE_PATH, "bcdev itest");
   const { files } = await generateMutationSet(join(PROJECT_DIR, "src"));
   const total = files.reduce((n, f) => n + f.specs.length, 0);
@@ -729,6 +845,7 @@ async function main(): Promise<void> {
     EXPECTED.totalMutantSites,
     `expected ${EXPECTED.totalMutantSites} mutant sites across the fixture, generated ${total}`,
   );
+  if (REPLAY !== undefined) return replay(REPLAY);
 
   // R1241: hold the fixture's shared store for BOTH legs, before either deploys.
   const hold = holdFixtureStore(join(PROJECT_DIR, "lethal.sqlite"));
@@ -736,44 +853,19 @@ async function main(): Promise<void> {
   const scratchB = await gateRoot("itest-bcdev-b");
   let passed = false;
   try {
-    const first = await runOnce(scratchA, "first");
-    assertVerdictTable(first.report);
-    assertSessionLiveness(first.report, first.sessionLiveness, 0);
-    // Per-mutant regression guard against the committed baseline — in addition to the aggregate
-    // verdict counts assertVerdictTable already checked. A per-mutant difference fails the
-    // itest even when killed/survived/no-coverage totals still match (Task 15, design spec §14).
-    await assertGateBaseline(first.report, BASELINE_PATH, "bcdev itest");
-    assert.deepEqual(first.repro, [], first.repro.join("; "));
-
-    const second = await runOnce(scratchB, "second");
-    assertVerdictTable(second.report);
-    assert.deepEqual(second.repro, [], second.repro.join("; "));
-
-    const shape = (r: SessionReport) =>
-      [...r.mutants]
-        .map((m) => ({ mutantCode: m.mutantCode, verdict: m.verdict, killingTest: m.killingTest }))
-        .sort((a, b) => a.mutantCode.localeCompare(b.mutantCode));
-    assert.deepEqual(
-      shape(first.report),
-      shape(second.report),
-      "two consecutive runs must be 100% verdict-identical (determinism exit criterion)",
+    await gateChecks(
+      (which) => runOnce(which === "first" ? scratchA : scratchB, which),
+      (second) => runProtocolInvariantProbes(second),
     );
-
-    // Gate = the frozen per-mutant table above PLUS the protocol invariants (spec §11). Runs
-    // against the artifact scratchB just deployed, before the scratch dirs are cleaned up.
-    await runProtocolInvariantProbes(second);
     passed = true;
   } finally {
     // R1370: a failed run keeps a copy of the shared store (both legs' runs), taken while this gate still holds it.
     if (!passed)
-      keepStoreCopy(
-        join(PROJECT_DIR, "lethal.sqlite"),
-        join(scratchA, "store-copy.sqlite"),
-        "bcdev",
-      );
+      keepStoreCopy(join(PROJECT_DIR, "lethal.sqlite"), join(scratchA, STORE_COPY), "bcdev");
     hold.release();
-    await finishGateRoot(scratchA, passed, "bcdev");
-    await finishGateRoot(scratchB, passed, "bcdev");
+    const replayCmd = `LETHAL_ITEST_BCDEV_REPLAY=${scratchA}${delimiter}${scratchB} bun run itest:bcdev`;
+    await finishGateRoot(scratchA, passed, "bcdev", replayCmd);
+    await finishGateRoot(scratchB, passed, "bcdev", replayCmd);
   }
 
   console.log(gateEndLine("bcdev"));
@@ -786,6 +878,7 @@ main().catch(async (err: unknown) => {
   // R332: print the reason before any await, so an operator sees it on the console even when
   // the following receipt write is slow or the process is killed before it finishes.
   console.error(formatFailure(err));
+  if (REPLAY !== undefined) process.exit(1); // a replay writes no receipt
   await emitFailed("bcdev", err instanceof Error ? err.message : String(err));
   process.exit(err instanceof BaselineRecordedError ? 3 : nonPassExit(err, 1));
 });

@@ -232,6 +232,30 @@ function mainOf(sf: ts.SourceFile): ts.FunctionDeclaration {
   return m;
 }
 
+/**
+ * R1372: main(), plus the file's top-level `gateChecks` when main() calls it. The live run and the
+ * offline replay share one gateChecks, so a gate's baseline check may sit there and not in main().
+ */
+function mainAndGateChecks(sf: ts.SourceFile): ts.Node[] {
+  const main = mainOf(sf);
+  let called = false;
+  const visit = (n: ts.Node): void => {
+    if (
+      ts.isCallExpression(n) &&
+      ts.isIdentifier(n.expression) &&
+      n.expression.text === "gateChecks"
+    )
+      called = true;
+    ts.forEachChild(n, visit);
+  };
+  visit(main);
+  const checks = sf.statements.find(
+    (s): s is ts.FunctionDeclaration =>
+      ts.isFunctionDeclaration(s) && s.name?.text === "gateChecks" && s.body !== undefined,
+  );
+  return called && checks !== undefined ? [main, checks] : [main];
+}
+
 /** True when `sf` imports `fn`, unaliased, by name from `from`. */
 function importsFrom(sf: ts.SourceFile, fn: string, from: string): boolean {
   return sf.statements.some((s) => {
@@ -418,7 +442,7 @@ describe("R332 wiring: real call sites, not text", () => {
       const pre = head.flatMap((s) => calls(s, sf, "preflightGateBaseline"));
       const writerFile = file === "harden.itest.ts" ? "harden-expected.ts" : file;
       const wsf = parse(join(ITEST, writerFile));
-      const root = file === "harden.itest.ts" ? wsf : mainOf(wsf);
+      const roots = file === "harden.itest.ts" ? [wsf] : mainAndGateChecks(wsf);
       for (const [constant, name] of Object.entries(baselines)) {
         expect({ file, name: baselineName(sf, constant) }).toEqual({ file, name });
         expect({
@@ -426,9 +450,9 @@ describe("R332 wiring: real call sites, not text", () => {
           constant,
           preflight: pre.some((c) => c.arguments[0]?.getText(sf) === constant),
         }).toEqual({ file, constant, preflight: true });
-        const asserted = calls(root, wsf, "assertGateBaseline").some((c) =>
-          [constant, "baselinePath"].includes(c.arguments[1]?.getText(wsf) ?? ""),
-        );
+        const asserted = roots
+          .flatMap((r) => calls(r, wsf, "assertGateBaseline"))
+          .some((c) => [constant, "baselinePath"].includes(c.arguments[1]?.getText(wsf) ?? ""));
         expect({ file, constant, asserted }).toEqual({ file, constant, asserted: true });
       }
       expect({ file, exit3: exitsThreeOnRecord(sf) }).toEqual({ file, exit3: true });

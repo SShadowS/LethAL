@@ -4,18 +4,22 @@
  */
 import { Database } from "bun:sqlite";
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import {
   EVENTS_FILE,
   finishGateRoot,
   gateRoot,
   keepStoreCopy,
   legRecorder,
+  liveSkips,
+  readSavedEvents,
   readSavedLeg,
+  replayRootsOf,
   saveStoreCopy,
+  savedRunId,
 } from "../itest/gate-scratch";
 import type { SessionReport } from "../src/report";
 
@@ -28,6 +32,51 @@ const scratch = async () => {
   made.push(d);
   return d;
 };
+
+describe("R1372: replayRootsOf and liveSkips", () => {
+  test("replayRootsOf returns the kept roots in order, and refuses a wrong count or a missing root by name", async () => {
+    const a = await scratch();
+    const b = await scratch();
+    // path.delimiter: a Windows root (D:\...) holds a ":" itself, so ":" cannot separate roots there.
+    expect(replayRootsOf(`${a}${delimiter}${b}`, 2, "g")).toEqual([a, b]);
+    expect(() => replayRootsOf(a, 2, "g")).toThrow("g replay: expected 2 kept root(s)");
+    const gone = join(b, "gone");
+    expect(() => replayRootsOf(`${a}${delimiter}${gone}`, 2, "g")).toThrow(
+      `g replay: kept root ${gone} does not exist`,
+    );
+    // Windows' delimiter ";": a root's own "C:" stays inside it, so two roots split into exactly two.
+    expect(() => replayRootsOf("C:\\kept\\a;C:\\kept\\b", 2, "g", {}, ";")).toThrow(
+      "g replay: kept root C:\\kept\\a does not exist",
+    );
+  });
+
+  test("replayRootsOf refuses observe mode: a replay never reaches finishGate, so observe would exit 0 unchecked", async () => {
+    const a = await scratch();
+    expect(replayRootsOf(a, 1, "g", {})).toEqual([a]);
+    expect(() => replayRootsOf(a, 1, "g", { LETHAL_ITEST_OBSERVE_WARNINGS: "1" })).toThrow(
+      "g replay: refuses LETHAL_ITEST_OBSERVE_WARNINGS",
+    );
+  });
+
+  test("savedRunId reads a leg's own-run.json, and names a missing one", async () => {
+    const d = await scratch();
+    expect(() => savedRunId(d)).toThrow(`replay: ${join(d, "own-run.json")} is missing`);
+    writeFileSync(join(d, "own-run.json"), `${JSON.stringify({ runId: 7 })}\n`);
+    expect(savedRunId(d)).toBe(7);
+  });
+
+  test("a replay that skipped a live check ends PARTIAL, naming it, never as a pass", () => {
+    const lines: string[] = [];
+    const s = liveSkips("g", (l) => lines.push(l));
+    s.skip("the probes");
+    s.done(["/r"]);
+    expect(lines).toEqual([
+      "g replay: SKIPPED live check: the probes",
+      "g replay: PARTIAL, not a pass: every offline check passed on /r; 1 live check(s) not run: the probes (no receipt)",
+    ]);
+    expect(lines.join("\n")).not.toMatch(/\bPASS\b|passed\.$/);
+  });
+});
 
 describe("finishGateRoot", () => {
   test("a pass removes the root and prints nothing", async () => {
@@ -63,6 +112,10 @@ describe("legRecorder and readSavedLeg", () => {
     const dir = join(await scratch(), "leg");
     const rec = await legRecorder(dir);
     rec.subscriber({ type: "warning", code: "a", message: "first a" } as never);
+    // R1372: read back in order, without the sink's header line.
+    expect(await readSavedEvents(dir, "t")).toEqual([
+      { type: "warning", code: "a", message: "first a" } as never,
+    ]);
     // Written before close: a killed run keeps the events it emitted.
     const lines = readFileSync(join(dir, EVENTS_FILE), "utf8").trim().split("\n");
     expect(lines).toHaveLength(2); // the header, then the event

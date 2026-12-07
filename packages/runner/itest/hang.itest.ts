@@ -67,7 +67,12 @@ import type { QuarantineRecord } from "../src/quarantine-store";
 import type { SessionReport } from "../src/report";
 import { RunMutantTransport } from "../src/run-mutant-transport";
 import { ResultsStore } from "../src/store";
-import { BaselineRecordedError, assertGateBaseline, preflightGateBaseline } from "./baseline-guard";
+import {
+  BaselineRecordedError,
+  assertGateBaseline,
+  preflightGateBaseline,
+  recordRequested,
+} from "./baseline-guard";
 import {
   itestConfigName,
   itestConfigPath,
@@ -76,7 +81,15 @@ import {
 } from "./config-path";
 import { HANG_FIGURES } from "./gate-expected";
 import { emitFailed, emitPassed, emitSkipped } from "./gate-receipt";
-import { finishGateRoot, gateRoot, legRecorder } from "./gate-scratch";
+import {
+  finishGateRoot,
+  gateRoot,
+  legRecorder,
+  liveSkips,
+  readSavedEvents,
+  readSavedLeg,
+  replayRootsOf,
+} from "./gate-scratch";
 import { HANG_SUBLEGS } from "./gate-sublegs";
 import {
   checkGateWarnings,
@@ -114,7 +127,16 @@ import {
 } from "./hang-stop-rows";
 import { killReproductionFailures, latestRunId } from "./kill-reproduction";
 
-if (!process.env.LETHAL_ITEST_HANG) {
+/**
+ * Replay (R1372): `LETHAL_ITEST_HANG_REPLAY=<root>` (the root a failed run kept) runs every OFFLINE check of the four
+ * legs on their saved reports, events, warnings, per-leg stores and quarantine dirs, through the same `gateChecks`
+ * sequence as a live run. The BASELINE leg's live assertions (18, the probe; 20, the wall-time bound) are skipped by
+ * name, and the replay ends PARTIAL, never a pass. No server, no STOP marker, no teardown, no receipt; it refuses
+ * record mode.
+ */
+const REPLAY = process.env.LETHAL_ITEST_HANG_REPLAY;
+
+if (!process.env.LETHAL_ITEST_HANG && REPLAY === undefined) {
   console.log(
     "skipped (set LETHAL_ITEST_HANG=1, populate the gitignored " +
       "fixtures/sandbox-hang/lethal.config.local.json, and publish " +
@@ -192,6 +214,12 @@ function stopOnLeftoverQuarantine(scratchRoot: string | undefined): void {
 }
 
 async function crashed(kind: string, err: unknown): Promise<void> {
+  if (REPLAY !== undefined) {
+    // R1372: a replay never fires a STOP, copies evidence or writes a receipt.
+    console.error(`hang replay: ${kind}`);
+    console.error(formatFailure(err));
+    process.exit(1);
+  }
   if (legState === "armed") fireStop(`${kind} while the BASELINE leg was armed`);
   else stopOnLeftoverQuarantine(scratchRootForEvidence);
   console.error(`hang itest: ${kind}`);
@@ -385,7 +413,7 @@ const EXPECTED_COLD_CONFIRMS_SINGLE = HANG_FIGURES.coldConfirmsSingle;
  * one such row, for the killing test, outcome `pass`, inside half the budget (R53's margin). On the
  * ON leg the position-2 timeout (line 145) has none.
  */
-function assertColdConfirms(label: string, leg: LegResult, expected: number): void {
+function assertColdConfirms(label: string, leg: LegChecks, expected: number): void {
   const { report, testRows } = leg;
   const coldConfirmsOf = (m: SessionReport["mutants"][number]) => {
     const stopped = testRows.find((r) => r.mutant_code === m.mutantCode && r.outcome === "timeout");
@@ -464,7 +492,13 @@ async function readJson<T>(path: string, what: string): Promise<T> {
   return JSON.parse(text) as T;
 }
 
-interface LegResult {
+/** A live leg: its offline reads plus the connection its live checks and teardown use. */
+interface LegResult extends LegChecks {
+  readonly odataCfg: ActivationConfig;
+}
+
+/** What a leg's offline checks read (R1372): the same live and in replay. */
+interface LegChecks {
   readonly report: SessionReport;
   /**
    * `test_results` rows for this run, so the gate can assert BC's own words, not just a verdict.
@@ -478,7 +512,6 @@ interface LegResult {
   readonly quarantinedEvents: number;
   /** R-658: this run's `baseline_snapshots` rows (assertion 12; the ON leg's positive control). */
   readonly baselineSnapshotRows: number;
-  readonly odataCfg: ActivationConfig;
   readonly quarantineDir: string;
   /** R206: `ResultsStore.sessionIdLiveness` for this run, read before the store closes. */
   readonly sessionLiveness: ReturnType<ResultsStore["sessionIdLiveness"]>;
@@ -501,6 +534,74 @@ interface LegResult {
  * `--operator conditional-boundary`.
  */
 type LegMode = (typeof LEG_MODES)[number];
+
+/**
+ * The arrays a leg's checks read, built from its events (R1372): live by `runSession`'s `emit`, in replay from the
+ * saved `events.ndjson`, through the same subscriber.
+ */
+function legEventArrays() {
+  const warnings: WarningDiagnostic[] = [];
+  const baselineVerdicts: BaselineVerdictEvent[] = [];
+  let quarantinedEvents = 0;
+  const collect: EventSubscriber = (event: RunEvent) => {
+    if (event.type === "warning") warnings.push({ code: event.code, message: event.message });
+    if (event.type === "quarantined") quarantinedEvents += 1;
+    if (event.type === "baseline-batch-finished") {
+      for (const v of event.verdicts) {
+        baselineVerdicts.push({
+          name: v.name,
+          outcome: v.outcome,
+          classification: v.classification,
+        });
+      }
+    }
+  };
+  return { collect, warnings, baselineVerdicts, quarantinedEvents: () => quarantinedEvents };
+}
+
+/** A leg's store reads (R1372): live right after the session, or in replay on the kept per-leg store. */
+function legStoreReads(store: ResultsStore, mode: LegMode, report: SessionReport) {
+  const testRows = store.db
+    .query(
+      "SELECT mutant_code, mutant_row_id, codeunit_name, method, outcome, duration_ms, failure_message, op_kind FROM test_results ORDER BY id",
+    )
+    .all() as HangTestRow[];
+  const runId = latestRunId(store);
+  const sessionLiveness = store.sessionIdLiveness(runId);
+  const repro = killReproductionFailures(`hang/${mode}`, report, store, runId);
+  const snap = store.db
+    .query("SELECT COUNT(*) AS n FROM baseline_snapshots WHERE run_id = ?")
+    .get(runId) as { n: number };
+  return { testRows, sessionLiveness, repro, baselineSnapshotRows: snap.n };
+}
+
+/** Replay (R1372): a leg read back from a kept root: its report, warnings, events and its own store. */
+async function readLeg(scratchRoot: string, mode: LegMode): Promise<LegChecks> {
+  const legDir = join(scratchRoot, `leg-${mode}`);
+  const { report, warnings: gateWarnings } = await readSavedLeg(legDir, `hang/${mode}`);
+  const collected = legEventArrays();
+  for (const e of await readSavedEvents(legDir, `hang/${mode}`)) collected.collect(e);
+  const storePath = join(scratchRoot, `hang-${mode}.sqlite`);
+  if (!existsSync(storePath)) throw new Error(`hang/${mode}: ${storePath} is missing`);
+  const store = new ResultsStore(storePath);
+  try {
+    // Each leg has its own fresh store, so its one run is the leg's run; refuse anything else rather than read MAX(id).
+    const runs = (store.db.query("SELECT COUNT(*) AS n FROM runs").get() as { n: number }).n;
+    if (runs !== 1)
+      throw new Error(`hang/${mode} replay: ${storePath} holds ${runs} runs, expected exactly 1`);
+    return {
+      ...legStoreReads(store, mode, report),
+      report,
+      baselineVerdicts: collected.baselineVerdicts,
+      quarantinedEvents: collected.quarantinedEvents(),
+      quarantineDir: join(scratchRoot, `quarantine-${mode}`),
+      warnings: collected.warnings,
+      gateWarnings,
+    };
+  } finally {
+    store.close();
+  }
+}
 
 async function runLeg(scratchRoot: string, mode: LegMode): Promise<LegResult> {
   const stopHungSessions = mode === "on" || mode === "single";
@@ -567,23 +668,9 @@ async function runLeg(scratchRoot: string, mode: LegMode): Promise<LegResult> {
   // it by hand. Same reasoning as bcdev.itest.ts, load-bearing here rather than defensive.
   const quarantineDir = join(scratchRoot, `quarantine-${mode}`);
   const store = new ResultsStore(join(scratchRoot, `hang-${mode}.sqlite`));
-  const warnings: WarningDiagnostic[] = [];
   const gateWarnings = collectWarnings();
-  const baselineVerdicts: BaselineVerdictEvent[] = [];
-  let quarantinedEvents = 0;
-  const collect: EventSubscriber = (event: RunEvent) => {
-    if (event.type === "warning") warnings.push({ code: event.code, message: event.message });
-    if (event.type === "quarantined") quarantinedEvents += 1;
-    if (event.type === "baseline-batch-finished") {
-      for (const v of event.verdicts) {
-        baselineVerdicts.push({
-          name: v.name,
-          outcome: v.outcome,
-          classification: v.classification,
-        });
-      }
-    }
-  };
+  const collected = legEventArrays();
+  const collect = collected.collect;
   // R1370: the leg's events (which every array above is built from), its report and warnings land
   // in the root as they happen, so a failed run keeps them (read by hand).
   const rec = await legRecorder(join(scratchRoot, `leg-${mode}`));
@@ -626,29 +713,15 @@ async function runLeg(scratchRoot: string, mode: LegMode): Promise<LegResult> {
     const report = await runSession(sessionCfg);
     await rec.saveReport(report);
     await rec.saveWarnings(gateWarnings);
-    const testRows = store.db
-      .query(
-        "SELECT mutant_code, mutant_row_id, codeunit_name, method, outcome, duration_ms, failure_message, op_kind FROM test_results ORDER BY id",
-      )
-      .all() as HangTestRow[];
-    const runId = latestRunId(store);
-    const sessionLiveness = store.sessionIdLiveness(runId);
-    const repro = killReproductionFailures(`hang/${mode}`, report, store, runId);
-    const snap = store.db
-      .query("SELECT COUNT(*) AS n FROM baseline_snapshots WHERE run_id = ?")
-      .get(runId) as { n: number };
     return {
+      ...legStoreReads(store, mode, report),
       report,
-      testRows,
-      baselineVerdicts,
-      quarantinedEvents,
-      baselineSnapshotRows: snap.n,
+      baselineVerdicts: collected.baselineVerdicts,
+      quarantinedEvents: collected.quarantinedEvents(),
       odataCfg,
       quarantineDir,
-      sessionLiveness,
-      warnings,
+      warnings: collected.warnings,
       gateWarnings,
-      repro,
     };
   } catch (e) {
     await rec.saveWarnings(gateWarnings).catch(() => {});
@@ -701,7 +774,7 @@ async function readQuarantineRecords(dir: string): Promise<readonly QuarantineDi
  * a leg failed is gone by the time anyone reads the gate's output (see
  * `docs/measurements/2026-09-27-r289-hang-rootcause.md`).
  */
-async function printLegFailureDiagnostics(label: string, leg: LegResult): Promise<void> {
+async function printLegFailureDiagnostics(label: string, leg: LegChecks): Promise<void> {
   const errorMutants = leg.report.mutants
     .filter((m) => m.verdict === "error")
     .map((m) => ({
@@ -754,7 +827,7 @@ function assertHangRefusedRow(label: string, report: SessionReport): void {
   );
 }
 
-function assertOnLeg(leg: LegResult): void {
+function assertOnLeg(leg: LegChecks): void {
   const { report, testRows } = leg;
   dump("stop-hung-sessions ON", report);
   // PR-209: print the figures asserted later, BEFORE any assertion, so one record run shows them all. Print only.
@@ -953,14 +1026,18 @@ function assertOnLeg(leg: LegResult): void {
 }
 
 /** R-658 §3 D-C: a quarantine in ON or SINGLE is a STOP, checked before the leg's assertions. */
-async function stopOnQuarantine(label: string, leg: LegResult): Promise<void> {
+async function stopOnQuarantine(
+  label: string,
+  leg: LegChecks,
+  stop: (reason: string) => void,
+): Promise<void> {
   const reasons = quarantineStopReasons(label, {
     report: leg.report,
     quarantinedEvents: leg.quarantinedEvents,
     quarantineRecords: (await readQuarantineRecords(leg.quarantineDir)).length,
   });
   if (reasons.length === 0) return;
-  fireStop(`D-C quarantine: ${reasons.join("; ")}`);
+  stop(`D-C quarantine: ${reasons.join("; ")}`);
   await printLegFailureDiagnostics(label, leg);
   throw new HangStopError(reasons.join("; "));
 }
@@ -984,7 +1061,7 @@ async function probeAcquire(
   return { granted: true, released: rel.released };
 }
 
-function dumpBaselineLeg(leg: LegResult): void {
+function dumpBaselineLeg(leg: LegChecks): void {
   dump("BASELINE (--baseline-timeout-ms 10000)", leg.report);
   const r = leg.report;
   // §4 "recorded, not asserted".
@@ -999,7 +1076,7 @@ function dumpBaselineLeg(leg: LegResult): void {
 }
 
 /** R582: every `timeout-killed` mutant was stopped twice by BC, the first run and the re-run. */
-function assertTwoStops(label: string, leg: LegResult): void {
+function assertTwoStops(label: string, leg: LegChecks): void {
   const failures = leg.report.mutants
     .filter((m) => m.verdict === "timeout-killed")
     .flatMap((m) => stopRowFailures(label, m, leg.testRows, BUDGET_MS, STOP_GRACE_MS, STOP_FORM));
@@ -1022,7 +1099,7 @@ function assertTwoStops(label: string, leg: LegResult): void {
  * longer applies to it. Never a baseline value. `main()` then checks the per-mutant
  * baseline.
  */
-function assertSingleLeg(leg: LegResult): void {
+function assertSingleLeg(leg: LegChecks): void {
   const { report, testRows } = leg;
   dump("stop-hung-sessions SINGLE (--no-group-runs)", report);
   assertHangRefusedRow("SINGLE", report);
@@ -1092,7 +1169,7 @@ function assertSingleLeg(leg: LegResult): void {
   assert.deepEqual(leg.repro, [], leg.repro.join("; "));
 }
 
-function assertOffLeg(leg: LegResult): void {
+function assertOffLeg(leg: LegChecks): void {
   const { report, testRows } = leg;
   dump("stop-hung-sessions OFF", report);
   assertHangRefusedRow("OFF", report);
@@ -1167,85 +1244,153 @@ async function teardown(odataCfg: ActivationConfig): Promise<void> {
   }
 }
 
+/** The live steps inside the check sequence (R1372); a replay makes each a no-op or a by-name skip. */
+interface HangLive<L> {
+  /** The STOP marker (§5). Live: `fireStop`. Replay: nothing; the thrown error is the result. */
+  readonly stop: (reason: string) => void;
+  /** Live: keep the leg's connection for the teardown. */
+  readonly onLeg: (leg: L) => void;
+  readonly baselineStarted: () => void;
+  /** Live: assertion 18's probe and assertion 20's elapsed time. Replay: both skipped by name. */
+  readonly baselineProbe: (
+    baseline: L,
+  ) => Promise<
+    | { readonly probe: { granted: boolean; released: boolean }; readonly elapsedMs: number }
+    | undefined
+  >;
+  readonly baselinePassed: () => void;
+}
+
+/**
+ * The gate's checks, in order (R1372): ONE sequence for a live run and a replay. `leg` runs (live) or reads back
+ * (replay) a leg. `tests/r1372-replay-order.test.ts` pins this order and the live hooks.
+ */
+async function gateChecks<L extends LegChecks>(
+  leg: (mode: LegMode) => Promise<L>,
+  live: HangLive<L>,
+): Promise<void> {
+  // ON first: it leaves the tier clean, so a failure here is not confounded by the OFF leg's
+  // deliberate quarantine.
+  const on = await leg("on");
+  live.onLeg(on);
+  await stopOnQuarantine("stop-hung-sessions ON", on, live.stop);
+  try {
+    assertOnLeg(on);
+  } catch (err) {
+    await printLegFailureDiagnostics("stop-hung-sessions ON", on);
+    throw err;
+  }
+  checkGateWarnings("hang", "on", on.gateWarnings);
+
+  // R-204b: the single path, second, because it too leaves the tier clean.
+  const single = await leg("single");
+  live.onLeg(single);
+  await stopOnQuarantine("stop-hung-sessions SINGLE", single, live.stop);
+  try {
+    assertSingleLeg(single);
+  } catch (err) {
+    await printLegFailureDiagnostics("stop-hung-sessions SINGLE", single);
+    throw err;
+  }
+  await assertGateBaseline(single.report, SINGLE_BASELINE_PATH, "hang itest SINGLE leg");
+  checkGateWarnings("hang", "single", single.gateWarnings);
+
+  // R-658: the BASELINE leg, third. `runLeg` checks assertion 19 and then arms the marker; from
+  // there every failure and every throw is a STOP (D1).
+  live.baselineStarted();
+  const baseline = await leg("baseline");
+  live.onLeg(baseline);
+  const measured = await live.baselineProbe(baseline);
+  const failures = baselineLegFailures({
+    stopForm: STOP_FORM,
+    report: baseline.report,
+    testRows: baseline.testRows,
+    baselineVerdicts: baseline.baselineVerdicts,
+    quarantinedEvents: baseline.quarantinedEvents,
+    quarantineRecords: (await readQuarantineRecords(baseline.quarantineDir)).length,
+    warnings: baseline.warnings,
+    baselineSnapshotRows: baseline.baselineSnapshotRows,
+    repro: baseline.repro,
+    sessionLiveness: baseline.sessionLiveness,
+    ...(measured !== undefined ? { probe: measured.probe, elapsedMs: measured.elapsedMs } : {}),
+  });
+  // The marker is written before any log line of a STOP (§5), so the judgement comes first.
+  if (failures.length > 0) live.stop(`BASELINE leg: ${failures.join("; ")}`);
+  dumpBaselineLeg(baseline);
+  if (measured !== undefined)
+    console.log(
+      `  [BASELINE] probe granted=${measured.probe.granted} released=${measured.probe.released}; leg ${measured.elapsedMs} ms`,
+    );
+  if (failures.length > 0) {
+    await printLegFailureDiagnostics("BASELINE", baseline);
+    throw new HangStopError(failures.join("; "));
+  }
+  live.baselinePassed();
+  // R736: after check 11, the dump and the diagnostics, so none of them is cut off.
+  checkGateWarnings("hang", "baseline", baseline.gateWarnings);
+
+  const off = await leg("off");
+  live.onLeg(off);
+  try {
+    assertOffLeg(off);
+  } catch (err) {
+    await printLegFailureDiagnostics("stop-hung-sessions OFF", off);
+    throw err;
+  }
+  checkGateWarnings("hang", "off", off.gateWarnings);
+}
+
+/**
+ * R1372: every offline check on a kept root (`LETHAL_ITEST_HANG_REPLAY=<root>`): no server, no STOP marker, no
+ * evidence copy, no teardown, no receipt. Assertions 18 and 20 of the BASELINE leg are skipped by name.
+ */
+async function replay(value: string): Promise<void> {
+  const [root] = replayRootsOf(value, 1, "hang");
+  if (root === undefined) throw new Error("hang replay: one root");
+  const skips = liveSkips("hang");
+  await gateChecks((mode) => readLeg(root, mode), {
+    stop: () => {},
+    onLeg: () => {},
+    baselineStarted: () => {},
+    baselineProbe: async () => {
+      skips.skip("BASELINE assertion 18 (probeAcquire: a lease acquire and release)");
+      skips.skip("BASELINE assertion 20 (the leg's wall-time bound, measured live)");
+      return undefined;
+    },
+    baselinePassed: () => {},
+  });
+  skips.done([root]);
+}
+
 async function main(): Promise<void> {
   preflightObserve();
+  if (REPLAY !== undefined && recordRequested(SINGLE_BASELINE_PATH))
+    throw new Error(
+      "hang replay: a replay never records a baseline; unset LETHAL_ITEST_RECORD_BASELINE",
+    );
   // R332: refuse in seconds, before any live work, when the SINGLE leg's baseline is missing.
   preflightGateBaseline(SINGLE_BASELINE_PATH, "hang itest SINGLE leg");
+  if (REPLAY !== undefined) return replay(REPLAY);
   const scratchRoot = await gateRoot("hang-itest");
   scratchRootForEvidence = scratchRoot;
   let odataCfg: ActivationConfig | undefined;
   let passed = false;
+  let started = 0;
   try {
-    // ON first: it leaves the tier clean, so a failure here is not confounded by the OFF leg's
-    // deliberate quarantine.
-    const on = await runLeg(scratchRoot, "on");
-    odataCfg = on.odataCfg;
-    await stopOnQuarantine("stop-hung-sessions ON", on);
-    try {
-      assertOnLeg(on);
-    } catch (err) {
-      await printLegFailureDiagnostics("stop-hung-sessions ON", on);
-      throw err;
-    }
-    checkGateWarnings("hang", "on", on.gateWarnings);
-
-    // R-204b: the single path, second, because it too leaves the tier clean.
-    const single = await runLeg(scratchRoot, "single");
-    odataCfg = single.odataCfg;
-    await stopOnQuarantine("stop-hung-sessions SINGLE", single);
-    try {
-      assertSingleLeg(single);
-    } catch (err) {
-      await printLegFailureDiagnostics("stop-hung-sessions SINGLE", single);
-      throw err;
-    }
-    await assertGateBaseline(single.report, SINGLE_BASELINE_PATH, "hang itest SINGLE leg");
-    checkGateWarnings("hang", "single", single.gateWarnings);
-
-    // R-658: the BASELINE leg, third. `runLeg` checks assertion 19 and then arms the marker; from
-    // there every failure and every throw is a STOP (D1).
-    const started = Date.now();
-    const baseline = await runLeg(scratchRoot, "baseline");
-    odataCfg = baseline.odataCfg;
-    const probe = await probeAcquire(baseline.odataCfg);
-    const elapsedMs = Date.now() - started;
-    const failures = baselineLegFailures({
-      stopForm: STOP_FORM,
-      report: baseline.report,
-      testRows: baseline.testRows,
-      baselineVerdicts: baseline.baselineVerdicts,
-      quarantinedEvents: baseline.quarantinedEvents,
-      quarantineRecords: (await readQuarantineRecords(baseline.quarantineDir)).length,
-      warnings: baseline.warnings,
-      baselineSnapshotRows: baseline.baselineSnapshotRows,
-      repro: baseline.repro,
-      sessionLiveness: baseline.sessionLiveness,
-      probe,
-      elapsedMs,
+    await gateChecks((mode) => runLeg(scratchRoot, mode), {
+      stop: (reason) => fireStop(reason),
+      onLeg: (leg) => {
+        odataCfg = leg.odataCfg;
+      },
+      baselineStarted: () => {
+        started = Date.now();
+      },
+      baselineProbe: async (baseline) => {
+        const probe = await probeAcquire(baseline.odataCfg);
+        return { probe, elapsedMs: Date.now() - started };
+      },
+      baselinePassed: () => setLegState("passed"),
     });
-    // The marker is written before any log line of a STOP (§5), so the judgement comes first.
-    if (failures.length > 0) fireStop(`BASELINE leg: ${failures.join("; ")}`);
-    dumpBaselineLeg(baseline);
-    console.log(
-      `  [BASELINE] probe granted=${probe.granted} released=${probe.released}; leg ${elapsedMs} ms`,
-    );
-    if (failures.length > 0) {
-      await printLegFailureDiagnostics("BASELINE", baseline);
-      throw new HangStopError(failures.join("; "));
-    }
-    setLegState("passed");
-    // R736: after check 11, the dump and the diagnostics, so none of them is cut off.
-    checkGateWarnings("hang", "baseline", baseline.gateWarnings);
-
-    const off = await runLeg(scratchRoot, "off");
-    odataCfg = off.odataCfg;
-    try {
-      assertOffLeg(off);
-    } catch (err) {
-      await printLegFailureDiagnostics("stop-hung-sessions OFF", off);
-      throw err;
-    }
-    checkGateWarnings("hang", "off", off.gateWarnings);
     passed = true;
 
     console.log(gateEndLine("hang"));
@@ -1273,7 +1418,12 @@ async function main(): Promise<void> {
     } else if (odataCfg !== undefined) {
       await teardown(odataCfg);
     }
-    await finishGateRoot(scratchRoot, passed, "hang");
+    await finishGateRoot(
+      scratchRoot,
+      passed,
+      "hang",
+      `LETHAL_ITEST_HANG_REPLAY=${scratchRoot} bun run itest:hang`,
+    );
   }
 }
 
@@ -1285,6 +1435,7 @@ try {
   // R346: print the reason before any await, as R332 does, so a kill during the receipt write
   // cannot hide it.
   console.error(formatFailure(err));
+  if (REPLAY !== undefined) process.exit(1); // a replay writes no receipt and is never a STOP
   const msg = err instanceof Error ? err.message : String(err);
   await emitFailed("hang", stopReason !== undefined ? `STOP (exit 5): ${stopReason}` : msg);
   // R-658: a STOP exits 5. R332: a record run wrote the SINGLE leg's baseline and is never a pass.
