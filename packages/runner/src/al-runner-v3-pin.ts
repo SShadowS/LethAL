@@ -114,6 +114,17 @@ export interface GatedBuild {
    */
   readonly echoDropConfigPath?: string;
   readonly echoDropConfigSha?: string;
+  /**
+   * R1371: why leg EM measured nothing on the pass that wrote this record (`skipped (...)`, `refused (...)`,
+   * `failed (...)`, or `ran, but no key ...`). Absent: EM recorded keys, or was not wired. Informational: nothing reads
+   * it to decide; it says a pass without EM's keys was not a full pass.
+   */
+  readonly echoModeStatus?: string;
+  /**
+   * R1371: sha256 of the LethAL code leg EM ran (`emCodeSha` in scripts/al-runner-v3-update.ts), written with EM's keys.
+   * One input of EM's carry key: a re-gate carries the keys only when it matches. Absent: the keys never carry.
+   */
+  readonly echoDropCodeSha?: string;
   /** R639 M5: a pass of `--edge-rejudge`: the kept folder its binary came from (no tarball). */
   readonly rejudgedFrom?: string;
   /** R814: the hand pin whose readings this build passed on (a mechanical pin). */
@@ -289,6 +300,12 @@ export function parseGated(text: string, where: string): GatedBuild {
     ...echoDropFactsField(g.echoDropFacts),
     ...echoDropSidecarShaField(g.echoDropSidecarSha),
     ...echoDropAssemblyFields(g),
+    ...(typeof g.echoModeStatus === "string" && g.echoModeStatus !== ""
+      ? { echoModeStatus: g.echoModeStatus }
+      : {}),
+    ...(typeof g.echoDropCodeSha === "string" && /^[0-9a-f]{64}$/.test(g.echoDropCodeSha)
+      ? { echoDropCodeSha: g.echoDropCodeSha }
+      : {}),
     ...(typeof g.rejudgedFrom === "string" ? { rejudgedFrom: g.rejudgedFrom } : {}),
     ...(typeof g.readingsFrom === "string" ? { readingsFrom: g.readingsFrom } : {}),
   };
