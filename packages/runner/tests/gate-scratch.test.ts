@@ -37,7 +37,7 @@ describe("R1372: replayRootsOf and liveSkips", () => {
     const a = await scratch();
     const b = await scratch();
     expect(replayRootsOf(`${a}:${b}`, 2, "g")).toEqual([a, b]);
-    expect(() => replayRootsOf(a, 2, "g")).toThrow(`g replay: expected 2 kept root(s)`);
+    expect(() => replayRootsOf(a, 2, "g")).toThrow("g replay: expected 2 kept root(s)");
     expect(() => replayRootsOf(`${a}:${b}/gone`, 2, "g")).toThrow(
       `g replay: kept root ${b}/gone does not exist`,
     );

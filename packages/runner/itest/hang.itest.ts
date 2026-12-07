@@ -1251,7 +1251,8 @@ interface HangLive<L> {
   readonly baselineProbe: (
     baseline: L,
   ) => Promise<
-    { readonly probe: { granted: boolean; released: boolean }; readonly elapsedMs: number } | undefined
+    | { readonly probe: { granted: boolean; released: boolean }; readonly elapsedMs: number }
+    | undefined
   >;
   readonly baselinePassed: () => void;
 }
@@ -1360,7 +1361,9 @@ async function replay(value: string): Promise<void> {
 async function main(): Promise<void> {
   preflightObserve();
   if (REPLAY !== undefined && recordRequested(SINGLE_BASELINE_PATH))
-    throw new Error("hang replay: a replay never records a baseline; unset LETHAL_ITEST_RECORD_BASELINE");
+    throw new Error(
+      "hang replay: a replay never records a baseline; unset LETHAL_ITEST_RECORD_BASELINE",
+    );
   // R332: refuse in seconds, before any live work, when the SINGLE leg's baseline is missing.
   preflightGateBaseline(SINGLE_BASELINE_PATH, "hang itest SINGLE leg");
   if (REPLAY !== undefined) return replay(REPLAY);

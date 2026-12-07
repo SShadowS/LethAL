@@ -37,7 +37,7 @@ import { generateMutationSet, runSession } from "../src/orchestrator";
 import { ContainerDeployer, defaultAlToolPaths, defaultDeployerIo } from "../src/publisher";
 import type { SessionReport } from "../src/report";
 import { RunMutantTransport } from "../src/run-mutant-transport";
-import type { ResultsStore } from "../src/store";
+import { ResultsStore } from "../src/store";
 import {
   BaselineRecordedError,
   assertGateBaseline,
@@ -821,7 +821,10 @@ async function replay(value: string): Promise<void> {
         };
         return readLeg(legDir, which, store, () => runId);
       },
-      async () => skips.skip("the protocol-invariant probes (spec §11: registered artifact, RunMutant, probe lease)"),
+      async () =>
+        skips.skip(
+          "the protocol-invariant probes (spec §11: registered artifact, RunMutant, probe lease)",
+        ),
     );
   } finally {
     store.close();
@@ -832,7 +835,9 @@ async function replay(value: string): Promise<void> {
 async function main(): Promise<void> {
   preflightObserve();
   if (REPLAY !== undefined && recordRequested(BASELINE_PATH))
-    throw new Error("bcdev replay: a replay never records a baseline; unset LETHAL_ITEST_RECORD_BASELINE");
+    throw new Error(
+      "bcdev replay: a replay never records a baseline; unset LETHAL_ITEST_RECORD_BASELINE",
+    );
   preflightGateBaseline(BASELINE_PATH, "bcdev itest");
   const { files } = await generateMutationSet(join(PROJECT_DIR, "src"));
   const total = files.reduce((n, f) => n + f.specs.length, 0);

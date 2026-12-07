@@ -240,9 +240,7 @@ async function gateChecks(
   const killId = pick(KILL_KEY, "killed");
 
   // ---- 1 (C02-09). explain's gaps and no-coverage block, by identity key.
-  const keyById = new Map(
-    report.mutants.map((m) => [`${m.batchIndex}/${m.mutantCode}`, keyOf(m)]),
-  );
+  const keyById = new Map(report.mutants.map((m) => [`${m.batchIndex}/${m.mutantCode}`, keyOf(m)]));
   const keysOf = (step: string, batchIndex: number, codes: readonly string[]): string[] =>
     codes
       .map((c) => {

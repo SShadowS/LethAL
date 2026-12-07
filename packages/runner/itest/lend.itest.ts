@@ -527,404 +527,404 @@ async function gateChecks(
   store: ResultsStore,
   live: LendLive,
 ): Promise<void> {
-    // ---- L0: fill. Run A, no flag.
-    const l0 = await live.session("L0");
-    printTable("L0", l0.report);
-    assert.equal(l0.report.baselineGreen, true, "L0: the baseline must be green");
-    assertCounts("L0", l0.report, LEND_FIGURES.fresh);
-    assertFrozen("L0", baseline, l0.report);
-    assertCodes("L0", l0.events, []);
-    const A = l0.runId;
-    const aRow = store.getRun(A);
-    assert.ok(aRow?.testAppProven, "L0: run A must record a proven test app");
-    // R969 (PR-04): RL carries across a lease reset only on this id.
-    const DB = aRow.databaseId ?? "";
-    assert.ok(DB !== "", "L0: run A must record a database id (LethAL Control 1.0.0.26)");
-    const G = aRow.serverGeneration ?? "";
-    assert.ok(G !== "", "L0: run A must record a server generation");
-    // R1280 (PR-559): every seed copies A's build, so each resumedFrom below names it; L0's report records it too.
-    const BUILT = { bcBuild: aRow.bcBuild ?? "", controlVersion: aRow.controlVersion ?? "" };
-    assert.ok(
-      BUILT.bcBuild !== "" && BUILT.controlVersion !== "",
-      "L0: run A must record its BC build and control version",
+  // ---- L0: fill. Run A, no flag.
+  const l0 = await live.session("L0");
+  printTable("L0", l0.report);
+  assert.equal(l0.report.baselineGreen, true, "L0: the baseline must be green");
+  assertCounts("L0", l0.report, LEND_FIGURES.fresh);
+  assertFrozen("L0", baseline, l0.report);
+  assertCodes("L0", l0.events, []);
+  const A = l0.runId;
+  const aRow = store.getRun(A);
+  assert.ok(aRow?.testAppProven, "L0: run A must record a proven test app");
+  // R969 (PR-04): RL carries across a lease reset only on this id.
+  const DB = aRow.databaseId ?? "";
+  assert.ok(DB !== "", "L0: run A must record a database id (LethAL Control 1.0.0.26)");
+  const G = aRow.serverGeneration ?? "";
+  assert.ok(G !== "", "L0: run A must record a server generation");
+  // R1280 (PR-559): every seed copies A's build, so each resumedFrom below names it; L0's report records it too.
+  const BUILT = { bcBuild: aRow.bcBuild ?? "", controlVersion: aRow.controlVersion ?? "" };
+  assert.ok(
+    BUILT.bcBuild !== "" && BUILT.controlVersion !== "",
+    "L0: run A must record its BC build and control version",
+  );
+  assert.equal(l0.report.bcBuild, BUILT.bcBuild, "L0: the report's bcBuild is run A's");
+  assert.equal(
+    l0.report.controlVersion,
+    BUILT.controlVersion,
+    "L0: the report's controlVersion is run A's",
+  );
+  const H = aRow.testAppHash ?? "";
+  const D = aRow.testAppDeps ?? "";
+  // I5: the R389 legs mean something only on a closed-world run.
+  if (!H.includes(CLOSED_WORLD) || H.endsWith(PENDING_SUFFIX) || H.endsWith(REVOKED_SUFFIX)) {
+    throw new Error(
+      `L0: run ${A}'s test-app hash is ${H}, not a confirmed "${CLOSED_WORLD}" identity. The control app answered open-world (or the run was not confirmed), so no seed's pending or revoked suffix would be what refuses it: the R389 legs would test hash inequality only. Refusing (R618 I5).`,
     );
-    assert.equal(l0.report.bcBuild, BUILT.bcBuild, "L0: the report's bcBuild is run A's");
-    assert.equal(
-      l0.report.controlVersion,
-      BUILT.controlVersion,
-      "L0: the report's controlVersion is run A's",
-    );
-    const H = aRow.testAppHash ?? "";
-    const D = aRow.testAppDeps ?? "";
-    // I5: the R389 legs mean something only on a closed-world run.
-    if (!H.includes(CLOSED_WORLD) || H.endsWith(PENDING_SUFFIX) || H.endsWith(REVOKED_SUFFIX)) {
-      throw new Error(
-        `L0: run ${A}'s test-app hash is ${H}, not a confirmed "${CLOSED_WORLD}" identity. The control app answered open-world (or the run was not confirmed), so no seed's pending or revoked suffix would be what refuses it: the R389 legs would test hash inequality only. Refusing (R618 I5).`,
-      );
-    }
-    const snaps = store.db
-      .query("SELECT test_app_hash AS h FROM baseline_snapshots WHERE run_id = ?")
-      .all(A) as Array<{ h: string }>;
-    assert.deepEqual(snaps, [{ h: H }], "L0: run A must hold exactly one snapshot, unsuffixed");
-    const l0Ran = ranHere(l0.events);
-    assert.ok(
-      l0Ran > 0,
-      "L0: a re-run baseline must report per-test durations, or B1's evidence is vacuous",
-    );
-    const identity = { hash: H, deps: D };
+  }
+  const snaps = store.db
+    .query("SELECT test_app_hash AS h FROM baseline_snapshots WHERE run_id = ?")
+    .all(A) as Array<{ h: string }>;
+  assert.deepEqual(snaps, [{ h: H }], "L0: run A must hold exactly one snapshot, unsuffixed");
+  const l0Ran = ranHere(l0.events);
+  assert.ok(
+    l0Ran > 0,
+    "L0: a re-run baseline must report per-test durations, or B1's evidence is vacuous",
+  );
+  const identity = { hash: H, deps: D };
 
-    // ---- L1: history. Run B with --skip-known-survivors; the latest finished run is A.
-    const l1 = await live.session("L1", { skipKnownSurvivors: true });
-    assertHistoryLent("L1", baseline, l1.report);
-    assertCodes("L1", l1.events, []);
-    assertIdentity("L1", store, l1.runId, identity);
-    const B = l1.runId;
+  // ---- L1: history. Run B with --skip-known-survivors; the latest finished run is A.
+  const l1 = await live.session("L1", { skipKnownSurvivors: true });
+  assertHistoryLent("L1", baseline, l1.report);
+  assertCodes("L1", l1.events, []);
+  assertIdentity("L1", store, l1.runId, identity);
+  const B = l1.runId;
 
-    // ---- R1: --resume-run of an UNFINISHED full clone. R621: its batch holds 5 stored
-    // no-coverage rows, so it is not carried whole: it deploys, reuses B's snapshot, re-derives
-    // the 5 and carries the other 17 (pre-commitment 2026-10-22-r585-lend-precommitment.md).
-    const full = live.seed("full", A);
-    const r1 = await live.session("R1", { resume: full });
-    printTable("R1", r1.report);
-    assertCodes("R1", r1.events, ["resume-reusing-run", "resume-baseline-reused"]);
-    assert.ok(
-      message(r1.events, "resume-reusing-run").includes(
-        `reusing run ${full} — ${LEND_FIGURES.resumeWhole.carryable} mutant verdict(s) may be carried`,
-      ),
-      "R1: resume-reusing-run must name the clone and 22 carryable",
-    );
-    assert.ok(
-      message(r1.events, "resume-baseline-reused").includes(`same as run ${B}'s batch 0,`),
-      `R1: the reused snapshot must be run B's (${B})`,
-    );
-    assert.equal(ranHere(r1.events), 0, "R1: a reused baseline runs no unmutated test here");
-    assert.equal(r1.report.groupedCalls, LEND_FIGURES.resumeWhole.groupedCalls, "R1: groupedCalls");
-    assert.equal(
-      (r1.report.artifacts ?? []).length,
-      1,
-      "R1: a batch holding a stored no-coverage is deployed once (R621), not carried whole",
-    );
-    assert.deepEqual(
-      carriedKeys(r1.report),
-      carriedInPartBatch(ALL),
-      "R1: every mutant but the 5 no-coverage carried, by key (no-coverage re-derived, R621)",
-    );
-    assertFrozen("R1", baseline, r1.report);
-    assert.deepEqual(
-      r1.report.resumedFrom,
-      {
-        runId: full,
-        carriedMutants: LEND_FIGURES.resumeWhole.carried,
-        skippedStranded: 0,
-        ...BUILT,
-      },
-      "R1: resumedFrom",
-    );
-    assertIdentity("R1", store, r1.runId, identity);
+  // ---- R1: --resume-run of an UNFINISHED full clone. R621: its batch holds 5 stored
+  // no-coverage rows, so it is not carried whole: it deploys, reuses B's snapshot, re-derives
+  // the 5 and carries the other 17 (pre-commitment 2026-10-22-r585-lend-precommitment.md).
+  const full = live.seed("full", A);
+  const r1 = await live.session("R1", { resume: full });
+  printTable("R1", r1.report);
+  assertCodes("R1", r1.events, ["resume-reusing-run", "resume-baseline-reused"]);
+  assert.ok(
+    message(r1.events, "resume-reusing-run").includes(
+      `reusing run ${full} — ${LEND_FIGURES.resumeWhole.carryable} mutant verdict(s) may be carried`,
+    ),
+    "R1: resume-reusing-run must name the clone and 22 carryable",
+  );
+  assert.ok(
+    message(r1.events, "resume-baseline-reused").includes(`same as run ${B}'s batch 0,`),
+    `R1: the reused snapshot must be run B's (${B})`,
+  );
+  assert.equal(ranHere(r1.events), 0, "R1: a reused baseline runs no unmutated test here");
+  assert.equal(r1.report.groupedCalls, LEND_FIGURES.resumeWhole.groupedCalls, "R1: groupedCalls");
+  assert.equal(
+    (r1.report.artifacts ?? []).length,
+    1,
+    "R1: a batch holding a stored no-coverage is deployed once (R621), not carried whole",
+  );
+  assert.deepEqual(
+    carriedKeys(r1.report),
+    carriedInPartBatch(ALL),
+    "R1: every mutant but the 5 no-coverage carried, by key (no-coverage re-derived, R621)",
+  );
+  assertFrozen("R1", baseline, r1.report);
+  assert.deepEqual(
+    r1.report.resumedFrom,
+    {
+      runId: full,
+      carriedMutants: LEND_FIGURES.resumeWhole.carried,
+      skippedStranded: 0,
+      ...BUILT,
+    },
+    "R1: resumedFrom",
+  );
+  assertIdentity("R1", store, r1.runId, identity);
 
-    // ---- R2 seeds: four snapshot owners R389's identity handling must skip, then K, newest.
-    live.seed("SP1", A, { rows: false, hashSuffix: PENDING_SUFFIX, snapshot: "run" });
-    live.seed("SP2", A, { rows: false, hashSuffix: PENDING_SUFFIX, snapshot: "source" });
-    live.seed("SP3", A, { rows: false, snapshot: "source", revoke: true });
-    live.seed("SP4", A, { rows: false, hashSuffix: REVOKED_SUFFIX, snapshot: "source" });
-    const sentinelKey = keyOfCode(LEND_FIGURES.sentinel.code);
-    const K = live.seed("K", A, {
-      keepKeys: new Set([...KEPT, ...keySet(LEND_FIGURES.keptAsError)]),
-      errorKeys: keySet(LEND_FIGURES.keptAsError),
-      permuteCodes: true,
-      sentinel: { key: sentinelKey, durationMs: LEND_FIGURES.sentinel.durationMs },
-    });
+  // ---- R2 seeds: four snapshot owners R389's identity handling must skip, then K, newest.
+  live.seed("SP1", A, { rows: false, hashSuffix: PENDING_SUFFIX, snapshot: "run" });
+  live.seed("SP2", A, { rows: false, hashSuffix: PENDING_SUFFIX, snapshot: "source" });
+  live.seed("SP3", A, { rows: false, snapshot: "source", revoke: true });
+  live.seed("SP4", A, { rows: false, hashSuffix: REVOKED_SUFFIX, snapshot: "source" });
+  const sentinelKey = keyOfCode(LEND_FIGURES.sentinel.code);
+  const K = live.seed("K", A, {
+    keepKeys: new Set([...KEPT, ...keySet(LEND_FIGURES.keptAsError)]),
+    errorKeys: keySet(LEND_FIGURES.keptAsError),
+    permuteCodes: true,
+    sentinel: { key: sentinelKey, durationMs: LEND_FIGURES.sentinel.durationMs },
+  });
 
-    // ---- R2: --resume (last) resolves to K; the snapshot of B (the newest real owner) is reused.
-    const r2 = await live.session("R2", { resume: "last" });
-    printTable("R2", r2.report);
-    assertCodes("R2", r2.events, ["resume-reusing-run", "resume-baseline-reused"]);
-    const reusing = message(r2.events, "resume-reusing-run");
-    assert.ok(
+  // ---- R2: --resume (last) resolves to K; the snapshot of B (the newest real owner) is reused.
+  const r2 = await live.session("R2", { resume: "last" });
+  printTable("R2", r2.report);
+  assertCodes("R2", r2.events, ["resume-reusing-run", "resume-baseline-reused"]);
+  const reusing = message(r2.events, "resume-reusing-run");
+  assert.ok(
+    reusing.includes(
+      `reusing run ${K} — ${LEND_FIGURES.resumeSnapshot.carryable} mutant verdict(s) may be carried`,
+    ) &&
       reusing.includes(
-        `reusing run ${K} — ${LEND_FIGURES.resumeSnapshot.carryable} mutant verdict(s) may be carried`,
+        ` ${LEND_FIGURES.resumeSnapshot.nonCarryableRows} prior 'error' verdict(s) will be re-executed.`,
+      ),
+    `R2: resume-reusing-run must name K (${K}), 9 carryable and 1 error row; got ${reusing}`,
+  );
+  assert.ok(
+    message(r2.events, "resume-baseline-reused").includes(`same as run ${B}'s batch 0,`),
+    `R2: the reused snapshot must be run B's (${B}), not a seeded one`,
+  );
+  assert.equal(ranHere(r2.events), 0, "R2: a reused baseline runs no unmutated test here (B1)");
+  assert.deepEqual(
+    carriedKeys(r2.report),
+    carriedInPartBatch(KEPT),
+    "R2: exactly KEPT minus its no-coverage rows carried, by key (no-coverage re-derived in a partly carried batch)",
+  );
+  assertFrozen("R2", baseline, r2.report);
+  assert.equal(
+    r2.report.groupedCalls,
+    LEND_FIGURES.resumeSnapshot.groupedCalls,
+    "R2: groupedCalls",
+  );
+  assert.deepEqual(
+    r2.report.resumedFrom,
+    {
+      runId: K,
+      carriedMutants: LEND_FIGURES.resumeSnapshot.carried,
+      skippedStranded: 0,
+      ...BUILT,
+    },
+    "R2: resumedFrom",
+  );
+  const sentinelRow = r2.report.mutants.find((m) => keyOf(m) === sentinelKey);
+  const carriedEvent = r2.events.find(
+    (e) =>
+      e.type === "mutant-carried" &&
+      sentinelRow !== undefined &&
+      e.mutant.mutantId === sentinelRow.mutantCode &&
+      e.batchIndex === sentinelRow.batchIndex,
+  );
+  assert.ok(
+    carriedEvent?.type === "mutant-carried" &&
+      carriedEvent.fromRunId === K &&
+      carriedEvent.priorDurationMs === LEND_FIGURES.sentinel.durationMs,
+    `R2: the sentinel row must be carried from K by key, with priorDurationMs ${LEND_FIGURES.sentinel.durationMs} (I2)`,
+  );
+  assertIdentity("R2", store, r2.runId, identity);
+
+  // ---- R3: the snapshot site's step 1. SV3 is the newest snapshot owner and a v3 run.
+  const SV3 = live.seed("SV3", A, {
+    rows: false,
+    backend: "al-runner-v3",
+    runnerBuild: SEED_BUILD,
+    coverageMode: "fenced",
+    snapshot: "source",
+  });
+  const K2 = live.seed("K2", A, {
+    keepKeys: new Set([...ALL].filter((k) => !keySet(LEND_FIGURES.r3Rerun).has(k))),
+  });
+  const r3 = await live.session("R3", { resume: K2 });
+  printTable("R3", r3.report);
+  assertCodes("R3", r3.events, ["resume-reusing-run", "snapshot-backend-build-changed"]);
+  assert.equal(
+    message(r3.events, "snapshot-backend-build-changed"),
+    `[lethal] run ${SV3}'s batch 0 baseline snapshot is not reused: run ${SV3} ran on al-runner-v3 and this session runs bcdev; a verdict is lent only within al-runner-v3 (R586). Batch 0's baseline is re-run.`,
+    "R3: the snapshot refusal, exactly (M3)",
+  );
+  assert.equal(ranHere(r3.events), l0Ran, "R3: the baseline re-ran here, as L0's did (B1)");
+  assert.deepEqual(
+    carriedKeys(r3.report),
+    carriedInPartBatch(new Set([...ALL].filter((k) => !keySet(LEND_FIGURES.r3Rerun).has(k)))),
+    "R3: all but M0026 and the no-coverage rows carried, by key (partly carried batch)",
+  );
+  assertFrozen("R3", baseline, r3.report);
+  assert.equal(
+    r3.report.groupedCalls,
+    LEND_FIGURES.resumeRefusedSnapshot.groupedCalls,
+    "R3: groupedCalls",
+  );
+  assert.deepEqual(
+    r3.report.resumedFrom,
+    {
+      runId: K2,
+      carriedMutants: LEND_FIGURES.resumeRefusedSnapshot.carried,
+      skippedStranded: 0,
+      ...BUILT,
+    },
+    "R3: resumedFrom",
+  );
+  assertIdentity("R3", store, r3.runId, identity);
+
+  // ---- N0: control. A finished clone, no override, lends exactly as A did.
+  live.seed("N0", A, { finished: true });
+  const n0 = await live.session("N0", { skipKnownSurvivors: true });
+  assertHistoryLent("N0", baseline, n0.report);
+  assertCodes("N0", n0.events, []);
+  assertIdentity("N0", store, n0.runId, identity);
+
+  // ---- N1: a finished v3 clone, one field changed, lends nothing.
+  const v3 = live.seed("v3", A, {
+    finished: true,
+    backend: "al-runner-v3",
+    runnerBuild: SEED_BUILD,
+  });
+  const n1 = await live.session("N1", { skipKnownSurvivors: true });
+  assertNothingLent("N1", baseline, n1.report);
+  assertCodes("N1", n1.events, ["history-backend-build-changed"]);
+  assert.equal(
+    message(n1.events, "history-backend-build-changed"),
+    `[lethal] --skip-known-survivors: run ${v3} ran on al-runner-v3 and this session runs bcdev; a verdict is lent only within al-runner-v3 (R586), so no survivor from it is skipped: every mutant is executed.`,
+    "N1: the history refusal, exactly (M3)",
+  );
+  assertIdentity("N1", store, n1.runId, identity);
+
+  // ---- N5: a finished clone, then revoked (R389), lends nothing.
+  const revoked = live.seed("revoked", A, { finished: true, revoke: true });
+  const n5 = await live.session("N5", { skipKnownSurvivors: true });
+  assertNothingLent("N5", baseline, n5.report);
+  assertCodes("N5", n5.events, ["history-test-app-changed"]);
+  const n5Message = message(n5.events, "history-test-app-changed");
+  assert.ok(
+    n5Message.includes(
+      `the latest finished run, run ${revoked}, was measured against test app ${H}${REVOKED_SUFFIX},`,
+    ),
+    `N5: the refusal must name run ${revoked} and ${H}${REVOKED_SUFFIX}; got ${n5Message}`,
+  );
+  assertIdentity("N5", store, n5.runId, identity);
+
+  // ---- Refusals before createRun and the lease.
+  const KV = live.seed("KV", A, { backend: "al-runner-v3", runnerBuild: SEED_BUILD });
+  assertRefused(
+    "RN3",
+    await live.refused("RN3", { resume: KV }),
+    `--resume-run ${KV} ran on backend al-runner-v3, but this session uses bcdev — verdicts are not interchangeable across backends`,
+  );
+  // R601 RN1d: a crashed run's state whose closed answer is NOT this session's (the tag
+  // swapped). `--resume` must pick KPd (KV is another backend), and the test-app check before
+  // the lease must refuse it in R601's words.
+  const swapped = H.endsWith(`${CLOSED_WORLD}+internal`)
+    ? H.slice(0, -"+internal".length)
+    : `${H}+internal`;
+  const KPd = live.seed("KPd", A, { testAppHash: swapped, hashSuffix: PENDING_SUFFIX });
+  assertRefused(
+    "RN1d",
+    await live.refused("RN1d", { resume: "last" }),
+    `--resume: run ${KPd} was measured against test app ${swapped}${PENDING_SUFFIX}, and this session's test app is ${H}. Run ${KPd} ended before its post-execution closed-world check, so its closed-world answer was never confirmed. Such a run is resumed only by a session on the same server whose test app and closed-world answer, asked now, are the same, and this session's differ.`,
+    "none of its verdicts is carried (R247, R495, R601)",
+  );
+  const KR = live.seed("KR", A, { revoke: true });
+  assertRefused(
+    "RN2",
+    await live.refused("RN2", { resume: KR }),
+    `--resume-run ${KR}: run ${KR} was measured against test app ${H}${REVOKED_SUFFIX}`,
+    "none of its verdicts is carried (R247, R495)",
+  );
+  // R618 ruling 2: a finished run is not resumable.
+  assertRefused(
+    "RN4",
+    await live.refused("RN4", { resume: A }),
+    `--resume-run ${A}: run ${A} already finished; nothing to resume.`,
+  );
+
+  // ---- RP (R601): a crashed closed-world run's state (K's partial shape, `H|pending`, on A's
+  // server), the newest unfinished run. `--resume` picks KP, this session's guard gives the same
+  // closed answer, it carries, executes the rest, and its own re-ask after execution confirms
+  // its run. KP itself stays pending.
+  const KP = live.seed("KP", A, {
+    keepKeys: new Set([...KEPT, ...keySet(LEND_FIGURES.keptAsError)]),
+    errorKeys: keySet(LEND_FIGURES.keptAsError),
+    permuteCodes: true,
+    sentinel: { key: sentinelKey, durationMs: LEND_FIGURES.sentinel.durationMs },
+    hashSuffix: PENDING_SUFFIX,
+  });
+  const rp = await live.session("RP", { resume: "last" });
+  printTable("RP", rp.report);
+  assertCodes("RP", rp.events, ["resume-reusing-run", "resume-baseline-reused"]);
+  const rpReusing = message(rp.events, "resume-reusing-run");
+  assert.ok(
+    rpReusing.includes(
+      `reusing run ${KP} — ${LEND_FIGURES.resumeSnapshot.carryable} mutant verdict(s) may be carried`,
+    ) &&
+      rpReusing.includes(
+        ` ${LEND_FIGURES.resumeSnapshot.nonCarryableRows} prior 'error' verdict(s) will be re-executed.`,
       ) &&
-        reusing.includes(
-          ` ${LEND_FIGURES.resumeSnapshot.nonCarryableRows} prior 'error' verdict(s) will be re-executed.`,
-        ),
-      `R2: resume-reusing-run must name K (${K}), 9 carryable and 1 error row; got ${reusing}`,
-    );
-    assert.ok(
-      message(r2.events, "resume-baseline-reused").includes(`same as run ${B}'s batch 0,`),
-      `R2: the reused snapshot must be run B's (${B}), not a seeded one`,
-    );
-    assert.equal(ranHere(r2.events), 0, "R2: a reused baseline runs no unmutated test here (B1)");
-    assert.deepEqual(
-      carriedKeys(r2.report),
-      carriedInPartBatch(KEPT),
-      "R2: exactly KEPT minus its no-coverage rows carried, by key (no-coverage re-derived in a partly carried batch)",
-    );
-    assertFrozen("R2", baseline, r2.report);
-    assert.equal(
-      r2.report.groupedCalls,
-      LEND_FIGURES.resumeSnapshot.groupedCalls,
-      "R2: groupedCalls",
-    );
-    assert.deepEqual(
-      r2.report.resumedFrom,
-      {
-        runId: K,
-        carriedMutants: LEND_FIGURES.resumeSnapshot.carried,
-        skippedStranded: 0,
-        ...BUILT,
-      },
-      "R2: resumedFrom",
-    );
-    const sentinelRow = r2.report.mutants.find((m) => keyOf(m) === sentinelKey);
-    const carriedEvent = r2.events.find(
+      rpReusing.includes(
+        ` Run ${KP} ended before its post-execution closed-world check (R389); this session's guard gave the same closed answer now, and this run's own check after execution will confirm or revoke everything it carries; if this run also ends early, it stays pending like the run it resumed (R601).`,
+      ),
+    `RP: resume-reusing-run must pick KP (${KP}), name 9 carryable and 1 error row, and say R601's clause; got ${rpReusing}`,
+  );
+  assert.ok(
+    message(rp.events, "resume-baseline-reused").includes(`same as run ${n5.runId}'s batch 0,`),
+    `RP: the reused snapshot must be N5's run's (${n5.runId}), the newest confirmed owner`,
+  );
+  assert.equal(ranHere(rp.events), 0, "RP: a reused baseline runs no unmutated test here (M-E)");
+  assert.deepEqual(
+    carriedKeys(rp.report),
+    carriedInPartBatch(KEPT),
+    "RP: exactly KEPT minus its no-coverage rows carried, by key",
+  );
+  assertFrozen("RP", baseline, rp.report);
+  assert.equal(
+    rp.report.groupedCalls,
+    LEND_FIGURES.resumeSnapshot.groupedCalls,
+    "RP: groupedCalls",
+  );
+  assert.deepEqual(
+    rp.report.resumedFrom,
+    {
+      runId: KP,
+      carriedMutants: LEND_FIGURES.resumeSnapshot.carried,
+      skippedStranded: 0,
+      ...BUILT,
+    },
+    "RP: resumedFrom",
+  );
+  const rpSentinel = rp.report.mutants.find((m) => keyOf(m) === sentinelKey);
+  assert.ok(
+    rp.events.some(
       (e) =>
         e.type === "mutant-carried" &&
-        sentinelRow !== undefined &&
-        e.mutant.mutantId === sentinelRow.mutantCode &&
-        e.batchIndex === sentinelRow.batchIndex,
-    );
-    assert.ok(
-      carriedEvent?.type === "mutant-carried" &&
-        carriedEvent.fromRunId === K &&
-        carriedEvent.priorDurationMs === LEND_FIGURES.sentinel.durationMs,
-      `R2: the sentinel row must be carried from K by key, with priorDurationMs ${LEND_FIGURES.sentinel.durationMs} (I2)`,
-    );
-    assertIdentity("R2", store, r2.runId, identity);
+        rpSentinel !== undefined &&
+        e.mutant.mutantId === rpSentinel.mutantCode &&
+        e.batchIndex === rpSentinel.batchIndex &&
+        e.fromRunId === KP &&
+        e.priorDurationMs === LEND_FIGURES.sentinel.durationMs,
+    ),
+    `RP: the sentinel row must be carried from KP by key, with priorDurationMs ${LEND_FIGURES.sentinel.durationMs}`,
+  );
+  // The resumed run's own live re-ask confirmed it: exactly H, never H|pending.
+  assertIdentity("RP", store, rp.runId, identity);
+  assert.equal(
+    store.getRun(KP)?.testAppHash,
+    `${H}${PENDING_SUFFIX}`,
+    "RP: KP itself is never rewritten",
+  );
 
-    // ---- R3: the snapshot site's step 1. SV3 is the newest snapshot owner and a v3 run.
-    const SV3 = live.seed("SV3", A, {
-      rows: false,
-      backend: "al-runner-v3",
-      runnerBuild: SEED_BUILD,
-      coverageMode: "fenced",
-      snapshot: "source",
-    });
-    const K2 = live.seed("K2", A, {
-      keepKeys: new Set([...ALL].filter((k) => !keySet(LEND_FIGURES.r3Rerun).has(k))),
-    });
-    const r3 = await live.session("R3", { resume: K2 });
-    printTable("R3", r3.report);
-    assertCodes("R3", r3.events, ["resume-reusing-run", "snapshot-backend-build-changed"]);
-    assert.equal(
-      message(r3.events, "snapshot-backend-build-changed"),
-      `[lethal] run ${SV3}'s batch 0 baseline snapshot is not reused: run ${SV3} ran on al-runner-v3 and this session runs bcdev; a verdict is lent only within al-runner-v3 (R586). Batch 0's baseline is re-run.`,
-      "R3: the snapshot refusal, exactly (M3)",
-    );
-    assert.equal(ranHere(r3.events), l0Ran, "R3: the baseline re-ran here, as L0's did (B1)");
-    assert.deepEqual(
-      carriedKeys(r3.report),
-      carriedInPartBatch(new Set([...ALL].filter((k) => !keySet(LEND_FIGURES.r3Rerun).has(k)))),
-      "R3: all but M0026 and the no-coverage rows carried, by key (partly carried batch)",
-    );
-    assertFrozen("R3", baseline, r3.report);
-    assert.equal(
-      r3.report.groupedCalls,
-      LEND_FIGURES.resumeRefusedSnapshot.groupedCalls,
-      "R3: groupedCalls",
-    );
-    assert.deepEqual(
-      r3.report.resumedFrom,
-      {
-        runId: K2,
-        carriedMutants: LEND_FIGURES.resumeRefusedSnapshot.carried,
-        skippedStranded: 0,
-        ...BUILT,
-      },
-      "R3: resumedFrom",
-    );
-    assertIdentity("R3", store, r3.runId, identity);
-
-    // ---- N0: control. A finished clone, no override, lends exactly as A did.
-    live.seed("N0", A, { finished: true });
-    const n0 = await live.session("N0", { skipKnownSurvivors: true });
-    assertHistoryLent("N0", baseline, n0.report);
-    assertCodes("N0", n0.events, []);
-    assertIdentity("N0", store, n0.runId, identity);
-
-    // ---- N1: a finished v3 clone, one field changed, lends nothing.
-    const v3 = live.seed("v3", A, {
-      finished: true,
-      backend: "al-runner-v3",
-      runnerBuild: SEED_BUILD,
-    });
-    const n1 = await live.session("N1", { skipKnownSurvivors: true });
-    assertNothingLent("N1", baseline, n1.report);
-    assertCodes("N1", n1.events, ["history-backend-build-changed"]);
-    assert.equal(
-      message(n1.events, "history-backend-build-changed"),
-      `[lethal] --skip-known-survivors: run ${v3} ran on al-runner-v3 and this session runs bcdev; a verdict is lent only within al-runner-v3 (R586), so no survivor from it is skipped: every mutant is executed.`,
-      "N1: the history refusal, exactly (M3)",
-    );
-    assertIdentity("N1", store, n1.runId, identity);
-
-    // ---- N5: a finished clone, then revoked (R389), lends nothing.
-    const revoked = live.seed("revoked", A, { finished: true, revoke: true });
-    const n5 = await live.session("N5", { skipKnownSurvivors: true });
-    assertNothingLent("N5", baseline, n5.report);
-    assertCodes("N5", n5.events, ["history-test-app-changed"]);
-    const n5Message = message(n5.events, "history-test-app-changed");
-    assert.ok(
-      n5Message.includes(
-        `the latest finished run, run ${revoked}, was measured against test app ${H}${REVOKED_SUFFIX},`,
-      ),
-      `N5: the refusal must name run ${revoked} and ${H}${REVOKED_SUFFIX}; got ${n5Message}`,
-    );
-    assertIdentity("N5", store, n5.runId, identity);
-
-    // ---- Refusals before createRun and the lease.
-    const KV = live.seed("KV", A, { backend: "al-runner-v3", runnerBuild: SEED_BUILD });
-    assertRefused(
-      "RN3",
-      await live.refused("RN3", { resume: KV }),
-      `--resume-run ${KV} ran on backend al-runner-v3, but this session uses bcdev — verdicts are not interchangeable across backends`,
-    );
-    // R601 RN1d: a crashed run's state whose closed answer is NOT this session's (the tag
-    // swapped). `--resume` must pick KPd (KV is another backend), and the test-app check before
-    // the lease must refuse it in R601's words.
-    const swapped = H.endsWith(`${CLOSED_WORLD}+internal`)
-      ? H.slice(0, -"+internal".length)
-      : `${H}+internal`;
-    const KPd = live.seed("KPd", A, { testAppHash: swapped, hashSuffix: PENDING_SUFFIX });
-    assertRefused(
-      "RN1d",
-      await live.refused("RN1d", { resume: "last" }),
-      `--resume: run ${KPd} was measured against test app ${swapped}${PENDING_SUFFIX}, and this session's test app is ${H}. Run ${KPd} ended before its post-execution closed-world check, so its closed-world answer was never confirmed. Such a run is resumed only by a session on the same server whose test app and closed-world answer, asked now, are the same, and this session's differ.`,
-      "none of its verdicts is carried (R247, R495, R601)",
-    );
-    const KR = live.seed("KR", A, { revoke: true });
-    assertRefused(
-      "RN2",
-      await live.refused("RN2", { resume: KR }),
-      `--resume-run ${KR}: run ${KR} was measured against test app ${H}${REVOKED_SUFFIX}`,
-      "none of its verdicts is carried (R247, R495)",
-    );
-    // R618 ruling 2: a finished run is not resumable.
-    assertRefused(
-      "RN4",
-      await live.refused("RN4", { resume: A }),
-      `--resume-run ${A}: run ${A} already finished; nothing to resume.`,
-    );
-
-    // ---- RP (R601): a crashed closed-world run's state (K's partial shape, `H|pending`, on A's
-    // server), the newest unfinished run. `--resume` picks KP, this session's guard gives the same
-    // closed answer, it carries, executes the rest, and its own re-ask after execution confirms
-    // its run. KP itself stays pending.
-    const KP = live.seed("KP", A, {
-      keepKeys: new Set([...KEPT, ...keySet(LEND_FIGURES.keptAsError)]),
-      errorKeys: keySet(LEND_FIGURES.keptAsError),
-      permuteCodes: true,
-      sentinel: { key: sentinelKey, durationMs: LEND_FIGURES.sentinel.durationMs },
-      hashSuffix: PENDING_SUFFIX,
-    });
-    const rp = await live.session("RP", { resume: "last" });
-    printTable("RP", rp.report);
-    assertCodes("RP", rp.events, ["resume-reusing-run", "resume-baseline-reused"]);
-    const rpReusing = message(rp.events, "resume-reusing-run");
-    assert.ok(
-      rpReusing.includes(
-        `reusing run ${KP} — ${LEND_FIGURES.resumeSnapshot.carryable} mutant verdict(s) may be carried`,
-      ) &&
-        rpReusing.includes(
-          ` ${LEND_FIGURES.resumeSnapshot.nonCarryableRows} prior 'error' verdict(s) will be re-executed.`,
-        ) &&
-        rpReusing.includes(
-          ` Run ${KP} ended before its post-execution closed-world check (R389); this session's guard gave the same closed answer now, and this run's own check after execution will confirm or revoke everything it carries; if this run also ends early, it stays pending like the run it resumed (R601).`,
-        ),
-      `RP: resume-reusing-run must pick KP (${KP}), name 9 carryable and 1 error row, and say R601's clause; got ${rpReusing}`,
-    );
-    assert.ok(
-      message(rp.events, "resume-baseline-reused").includes(`same as run ${n5.runId}'s batch 0,`),
-      `RP: the reused snapshot must be N5's run's (${n5.runId}), the newest confirmed owner`,
-    );
-    assert.equal(ranHere(rp.events), 0, "RP: a reused baseline runs no unmutated test here (M-E)");
-    assert.deepEqual(
-      carriedKeys(rp.report),
-      carriedInPartBatch(KEPT),
-      "RP: exactly KEPT minus its no-coverage rows carried, by key",
-    );
-    assertFrozen("RP", baseline, rp.report);
-    assert.equal(
-      rp.report.groupedCalls,
-      LEND_FIGURES.resumeSnapshot.groupedCalls,
-      "RP: groupedCalls",
-    );
-    assert.deepEqual(
-      rp.report.resumedFrom,
-      {
-        runId: KP,
-        carriedMutants: LEND_FIGURES.resumeSnapshot.carried,
-        skippedStranded: 0,
-        ...BUILT,
-      },
-      "RP: resumedFrom",
-    );
-    const rpSentinel = rp.report.mutants.find((m) => keyOf(m) === sentinelKey);
-    assert.ok(
-      rp.events.some(
-        (e) =>
-          e.type === "mutant-carried" &&
-          rpSentinel !== undefined &&
-          e.mutant.mutantId === rpSentinel.mutantCode &&
-          e.batchIndex === rpSentinel.batchIndex &&
-          e.fromRunId === KP &&
-          e.priorDurationMs === LEND_FIGURES.sentinel.durationMs,
-      ),
-      `RP: the sentinel row must be carried from KP by key, with priorDurationMs ${LEND_FIGURES.sentinel.durationMs}`,
-    );
-    // The resumed run's own live re-ask confirmed it: exactly H, never H|pending.
-    assertIdentity("RP", store, rp.runId, identity);
-    assert.equal(
-      store.getRun(KP)?.testAppHash,
-      `${H}${PENDING_SUFFIX}`,
-      "RP: KP itself is never rewritten",
-    );
-
-    // ---- RL (R969, pre-commitment 2026-11-14-r969-lend-leg-precommitment.md): a lease reset with no
-    // restart, then --resume-run of a full clone of A. The database survived, so its id is unchanged
-    // and the clone's verdicts are carried across the new generation. LAST: the reset changes the
-    // generation every earlier leg's snapshot reuse is keyed on.
-    const LR = live.seed("LR", A);
-    assert.equal(store.getRun(LR)?.databaseId, DB, "RL: the seed must copy A's database id (R680)");
-    const NEW = await live.reset(G);
-    const rl = await live.session("RL", { resume: LR });
-    printTable("RL", rl.report);
-    assertCodes("RL", rl.events, ["resume-across-lease-reset", "resume-reusing-run"]);
-    assert.ok(
-      message(rl.events, "resume-across-lease-reset").includes(
-        `carrying run ${LR}'s verdicts across a lease reset: database id ${DB} unchanged, server generation ${G} -> ${NEW}`,
-      ),
-      `RL: resume-across-lease-reset must name LR (${LR}), the database id and both generations`,
-    );
-    assert.ok(
-      message(rl.events, "resume-reusing-run").includes(
-        `reusing run ${LR} — ${LEND_FIGURES.resumeWhole.carryable} mutant verdict(s) may be carried`,
-      ),
-      "RL: resume-reusing-run must name the clone and 22 carryable",
-    );
-    assert.ok(
-      ranHere(rl.events) > 0,
-      "RL: no snapshot under the new generation: the baseline ran here",
-    );
-    assert.equal(
-      (rl.report.artifacts ?? []).length,
-      1,
-      "RL: a batch holding a stored no-coverage is deployed once (R621)",
-    );
-    assert.deepEqual(
-      carriedKeys(rl.report),
-      carriedInPartBatch(ALL),
-      "RL: every mutant but the 5 no-coverage carried, by key",
-    );
-    assertFrozen("RL", baseline, rl.report);
-    assert.deepEqual(
-      rl.report.resumedFrom,
-      { runId: LR, carriedMutants: LEND_FIGURES.resumeWhole.carried, skippedStranded: 0, ...BUILT },
-      "RL: resumedFrom",
-    );
-    const rlRow = store.getRun(rl.runId);
-    assert.equal(rlRow?.databaseId, DB, "RL: its run row records A's database id");
-    assert.equal(rlRow?.serverGeneration, NEW, "RL: its run row records the new generation");
-    console.log(`  RL: groupedCalls=${rl.report.groupedCalls} (printed, not predicted)`);
+  // ---- RL (R969, pre-commitment 2026-11-14-r969-lend-leg-precommitment.md): a lease reset with no
+  // restart, then --resume-run of a full clone of A. The database survived, so its id is unchanged
+  // and the clone's verdicts are carried across the new generation. LAST: the reset changes the
+  // generation every earlier leg's snapshot reuse is keyed on.
+  const LR = live.seed("LR", A);
+  assert.equal(store.getRun(LR)?.databaseId, DB, "RL: the seed must copy A's database id (R680)");
+  const NEW = await live.reset(G);
+  const rl = await live.session("RL", { resume: LR });
+  printTable("RL", rl.report);
+  assertCodes("RL", rl.events, ["resume-across-lease-reset", "resume-reusing-run"]);
+  assert.ok(
+    message(rl.events, "resume-across-lease-reset").includes(
+      `carrying run ${LR}'s verdicts across a lease reset: database id ${DB} unchanged, server generation ${G} -> ${NEW}`,
+    ),
+    `RL: resume-across-lease-reset must name LR (${LR}), the database id and both generations`,
+  );
+  assert.ok(
+    message(rl.events, "resume-reusing-run").includes(
+      `reusing run ${LR} — ${LEND_FIGURES.resumeWhole.carryable} mutant verdict(s) may be carried`,
+    ),
+    "RL: resume-reusing-run must name the clone and 22 carryable",
+  );
+  assert.ok(
+    ranHere(rl.events) > 0,
+    "RL: no snapshot under the new generation: the baseline ran here",
+  );
+  assert.equal(
+    (rl.report.artifacts ?? []).length,
+    1,
+    "RL: a batch holding a stored no-coverage is deployed once (R621)",
+  );
+  assert.deepEqual(
+    carriedKeys(rl.report),
+    carriedInPartBatch(ALL),
+    "RL: every mutant but the 5 no-coverage carried, by key",
+  );
+  assertFrozen("RL", baseline, rl.report);
+  assert.deepEqual(
+    rl.report.resumedFrom,
+    { runId: LR, carriedMutants: LEND_FIGURES.resumeWhole.carried, skippedStranded: 0, ...BUILT },
+    "RL: resumedFrom",
+  );
+  const rlRow = store.getRun(rl.runId);
+  assert.equal(rlRow?.databaseId, DB, "RL: its run row records A's database id");
+  assert.equal(rlRow?.serverGeneration, NEW, "RL: its run row records the new generation");
+  console.log(`  RL: groupedCalls=${rl.report.groupedCalls} (printed, not predicted)`);
 }
 
 /**
@@ -945,7 +945,9 @@ async function replay(value: string, baseline: GateBaseline): Promise<void> {
       seed: (name) => saved.read<number>(`seed:${name}`),
       refused: async (label) => saved.read<Refusal>(`refused:${label}`),
       reset: async () => {
-        skips.skip("RL: the force reset's outcome, old generation and new generation (a live reset)");
+        skips.skip(
+          "RL: the force reset's outcome, old generation and new generation (a live reset)",
+        );
         const reset = saved.read<ForceResetLeaseResult>("reset");
         return reset.outcome === "reset" ? reset.newGeneration : "";
       },
@@ -992,7 +994,12 @@ async function main(): Promise<void> {
     passed = true;
   } finally {
     store.close();
-    await finishGateRoot(root, passed, "lend", `LETHAL_ITEST_LEND_REPLAY=${root} bun run itest:lend`);
+    await finishGateRoot(
+      root,
+      passed,
+      "lend",
+      `LETHAL_ITEST_LEND_REPLAY=${root} bun run itest:lend`,
+    );
   }
   console.log(gateEndLine("lend"));
   await finishGate(() =>

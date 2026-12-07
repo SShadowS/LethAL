@@ -42,7 +42,7 @@ import { generateMutationSet, runSession } from "../src/orchestrator";
 import { ContainerDeployer, defaultAlToolPaths, defaultDeployerIo } from "../src/publisher";
 import { type SessionReport, mutantRef } from "../src/report";
 import { RunMutantTransport } from "../src/run-mutant-transport";
-import type { ResultsStore } from "../src/store";
+import { ResultsStore } from "../src/store";
 import {
   BaselineRecordedError,
   assertGateBaseline,
@@ -1966,9 +1966,9 @@ async function replay(value: string): Promise<void> {
     await gateChecks(
       async (which) => {
         const root = which === "first" ? rootA : rootB;
-        const { runId } = JSON.parse(
-          await readFile(join(root, "leg", OWN_RUN_FILE), "utf8"),
-        ) as { runId: number };
+        const { runId } = JSON.parse(await readFile(join(root, "leg", OWN_RUN_FILE), "utf8")) as {
+          runId: number;
+        };
         return readLeg(root, which, store, () => runId);
       },
       async () =>
@@ -1985,7 +1985,9 @@ async function replay(value: string): Promise<void> {
 async function main(): Promise<void> {
   preflightObserve();
   if (REPLAY !== undefined && recordRequested(BASELINE_PATH))
-    throw new Error("tables replay: a replay never records a baseline; unset LETHAL_ITEST_RECORD_BASELINE");
+    throw new Error(
+      "tables replay: a replay never records a baseline; unset LETHAL_ITEST_RECORD_BASELINE",
+    );
   preflightGateBaseline(BASELINE_PATH, "tables itest");
   // PROJECT_DIR, not `<PROJECT_DIR>/src` — `runSession` generates from `cfg.projectDir`, so
   // scanning anything else would let this header describe a different file set than the run

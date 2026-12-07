@@ -175,15 +175,22 @@ describe("R-658 baselineLegFailures", () => {
   });
 
   test("R1372: a replay (no probe, no elapsed time) judges 1-17 only; a live run still judges 18 and 20", () => {
-    const { probe: _p, elapsedMs: _e, ...replay } = {
+    const {
+      probe: _p,
+      elapsedMs: _e,
+      ...replay
+    } = {
       ...good(),
       probe: { granted: false, released: false },
       elapsedMs: 300_000,
     };
     expect(baselineLegFailures(replay)).toEqual([]);
     expect(
-      baselineLegFailures({ ...replay, probe: { granted: false, released: true }, elapsedMs: 300_000 })
-        .map((f) => f.slice(0, 3)),
+      baselineLegFailures({
+        ...replay,
+        probe: { granted: false, released: true },
+        elapsedMs: 300_000,
+      }).map((f) => f.slice(0, 3)),
     ).toEqual(["A18", "A20"]);
     // An offline failure is still judged in replay.
     expect(baselineLegFailures({ ...replay, repro: ["M1 not reproduced"] })).toEqual([

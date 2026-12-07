@@ -267,11 +267,7 @@ interface AgreementLive {
   /** Step 2: writes the scratch suite, checks its tests, returns their count (replay: undefined). */
   readonly scratchSuite: (dir: string) => Promise<number | undefined>;
   /** Step 3's verify. Live it first reads the quarantine and spy counts, then saves `verify-out.json`. */
-  readonly verify: (
-    artifactId: string,
-    survivors: string[],
-    testDir: string,
-  ) => Promise<VerifyRun>;
+  readonly verify: (artifactId: string, survivors: string[], testDir: string) => Promise<VerifyRun>;
   /** Step 3: exactly one test-app publish, and the lease spy saw verify's acquire. */
   readonly spies: () => void;
   /** Step 3: the published test app's fresh read-back equals verify's `testApp.sha256`. */
