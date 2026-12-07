@@ -245,7 +245,7 @@ async function session(
       emit: [(e) => events.push(e), warnings.subscriber, rec.subscriber],
       ...extra,
     }).catch(async (e: unknown) => {
-      await rec.saveWarnings(warnings);
+      await rec.saveWarnings(warnings).catch(() => {}); // the session's error wins
       settleThrown("lend", label, warnings);
       throw e;
     });

@@ -47,6 +47,7 @@
  */
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
 import { mkdir, readFile, readdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -218,7 +219,7 @@ async function crashed(kind: string, err: unknown): Promise<void> {
     console.error(`  receipt write failed: ${formatFailure(receiptErr)}`);
   }
   // R1370: process.exit skips main's finally, so say here that the root is kept.
-  if (scratchRootForEvidence !== undefined)
+  if (scratchRootForEvidence !== undefined && existsSync(scratchRootForEvidence))
     await finishGateRoot(scratchRootForEvidence, false, "hang");
   process.exit(stopReason !== undefined ? 5 : 1);
 }

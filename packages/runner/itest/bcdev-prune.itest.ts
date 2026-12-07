@@ -257,7 +257,7 @@ async function runLeg(
       resourceServerInstance: bcdev.serverInstance,
       quarantineDir: join(scratch, "quarantine"),
     }).catch(async (e: unknown) => {
-      await rec.saveWarnings(warnings);
+      await rec.saveWarnings(warnings).catch(() => {}); // the session's error wins
       settleThrown(GATE, leg, warnings);
       throw e;
     });

@@ -312,7 +312,7 @@ async function runLeg(scratchRoot: string, maxMethodsPerCall?: number): Promise<
       resourceServerInstance: bcdev.serverInstance,
       quarantineDir: join(scratchRoot, "quarantine"),
     }).catch(async (e: unknown) => {
-      await rec.saveWarnings(warnings);
+      await rec.saveWarnings(warnings).catch(() => {}); // the session's error wins
       settleThrown("chunked", leg, warnings);
       throw e;
     });

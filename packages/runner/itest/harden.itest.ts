@@ -204,7 +204,7 @@ async function runLeg(
       // A SCRATCH quarantine dir, never the real ~/.lethal store (see bcdev.itest.ts).
       quarantineDir: join(scratchRoot, `quarantine-${leg}`),
     }).catch(async (e: unknown) => {
-      await rec.saveWarnings(warnings);
+      await rec.saveWarnings(warnings).catch(() => {}); // the session's error wins
       settleThrown("harden", leg, warnings);
       throw e;
     });

@@ -337,7 +337,7 @@ async function main(): Promise<void> {
         // A SCRATCH quarantine dir, never the real ~/.lethal store (see bcdev.itest.ts).
         quarantineDir: join(scratch, `quarantine-${leg}`),
       }).catch(async (e: unknown) => {
-        await rec.saveWarnings(warnings);
+        await rec.saveWarnings(warnings).catch(() => {}); // the session's error wins
         settleThrown("agreement", leg, warnings);
         throw e;
       });

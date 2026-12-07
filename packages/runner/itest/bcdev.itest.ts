@@ -301,7 +301,7 @@ async function runOnce(scratchRoot: string, leg: "first" | "second"): Promise<Ru
       // constructed from this path and nothing else — so do not "simplify" this back out.
       quarantineDir: join(scratchRoot, "quarantine"),
     }).catch(async (e: unknown) => {
-      await rec.saveWarnings(warnings);
+      await rec.saveWarnings(warnings).catch(() => {}); // the session's error wins
       settleThrown("bcdev", leg, warnings);
       throw e;
     });

@@ -180,7 +180,7 @@ async function runFenced(scratchRoot: string): Promise<SessionReport> {
       // A scratch quarantine dir, never the real store (see bcdev.itest.ts).
       quarantineDir: join(scratchRoot, "quarantine"),
     }).catch(async (e: unknown) => {
-      await rec.saveWarnings(warnings);
+      await rec.saveWarnings(warnings).catch(() => {}); // the session's error wins
       settleThrown("bcdev-names", "fenced", warnings);
       throw e;
     });

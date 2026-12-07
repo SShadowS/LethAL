@@ -282,7 +282,7 @@ async function main(): Promise<void> {
       // A SCRATCH quarantine dir for the full run, for the reason bcdev.itest.ts gives.
       quarantineDir: join(scratch, "quarantine"),
     }).catch(async (e: unknown) => {
-      await rec.saveWarnings(warnings);
+      await rec.saveWarnings(warnings).catch(() => {}); // the session's error wins
       settleThrown("verify", "run", warnings);
       throw e;
     });

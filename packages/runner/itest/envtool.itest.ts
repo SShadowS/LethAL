@@ -308,7 +308,7 @@ async function runOnce(scratchRoot: string): Promise<SessionReport> {
         ...afterLeaseAcquiredFor(envSession),
         quarantineDir: join(scratchRoot, "quarantine"),
       }).catch(async (e: unknown) => {
-        await rec.saveWarnings(warnings);
+        await rec.saveWarnings(warnings).catch(() => {}); // the session's error wins
         settleThrown("envtool", "run", warnings);
         throw e;
       });

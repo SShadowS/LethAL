@@ -205,7 +205,11 @@ async function runLeg(
       // A scratch quarantine dir, never the real store (see bcdev.itest.ts).
       quarantineDir: join(scratchRoot, "quarantine"),
     }).catch(async (e: unknown) => {
-      await rec.saveWarnings(collected);
+      await rec.saveWarnings(collected).catch(() => {}); // the session's error wins
+      await writeFile(
+        join(scratchRoot, WARN_CAPTURE_FILE),
+        `${JSON.stringify(warnings, null, 2)}\n`,
+      ).catch(() => {});
       settleThrown("bcdev-wrapped", leg, collected);
       throw e;
     });
@@ -213,11 +217,12 @@ async function runLeg(
     await rec.saveWarnings(collected);
   } finally {
     console.warn = original;
-    await writeFile(join(scratchRoot, WARN_CAPTURE_FILE), `${JSON.stringify(warnings, null, 2)}\n`);
     rec.close();
     store.close();
     await backend.close();
   }
+  // After the closes, so a failed write can never skip them (a failed session saved it in its catch).
+  await writeFile(join(scratchRoot, WARN_CAPTURE_FILE), `${JSON.stringify(warnings, null, 2)}\n`);
   return readLeg(scratchRoot, leg);
 }
 

@@ -54,7 +54,13 @@ export function scratchProblems(file: string, text: string): string[] {
   for (const c of calls) {
     const name = calleeName(c);
     const first = c.arguments[0];
-    if (name === "mkdtemp" && first !== undefined && mentionsTmpdir(first))
+    if (
+      name === "finishGateRoot" &&
+      c.arguments[1] !== undefined &&
+      c.arguments[1].kind === ts.SyntaxKind.TrueKeyword
+    )
+      problems.push(`${file}: finishGateRoot with a literal true removes the root on every run`);
+    if ((name === "mkdtemp" || name === "mkdtempSync") && first !== undefined && mentionsTmpdir(first))
       problems.push(`${file}: a root made by hand with mkdtemp under tmpdir()`);
     if (
       (name === "rm" || name === "rmSync") &&
@@ -122,11 +128,20 @@ describe("the guard turns red on each way of getting it wrong", () => {
   });
 
   test("a root made by hand under tmpdir() is refused", () => {
-    const byHand = `const root = await mkdtemp(join(tmpdir(), "lethal-g-"));\nawait finishGateRoot(root, true, "g");`;
+    const byHand = `const root = await mkdtemp(join(tmpdir(), "lethal-g-"));\nawait finishGateRoot(root, passed, "g");`;
     expect(scratchProblems("g.itest.ts", byHand)).toEqual([
       "g.itest.ts: no root from gateRoot(...)",
       "g.itest.ts: a root made by hand with mkdtemp under tmpdir()",
     ]);
+  });
+
+  test("finishGateRoot with a literal true, and mkdtempSync under tmpdir(), are refused", () => {
+    expect(
+      scratchProblems("g.itest.ts", `const root = await gateRoot("g");\nawait finishGateRoot(root, true, "g");`),
+    ).toEqual(["g.itest.ts: finishGateRoot with a literal true removes the root on every run"]);
+    expect(
+      scratchProblems("g.itest.ts", `${good}\nconst t = mkdtempSync(join(tmpdir(), "x-"));`),
+    ).toEqual(["g.itest.ts: a root made by hand with mkdtemp under tmpdir()"]);
   });
 
   test("a root that never reaches finishGateRoot is refused", () => {

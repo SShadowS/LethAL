@@ -883,7 +883,7 @@ async function runOnce(scratchRoot: string, leg: "first" | "second"): Promise<Ru
       // operator deletes it by hand (observed live). Same reasoning as bcdev.itest.ts.
       quarantineDir: join(scratchRoot, "quarantine"),
     }).catch(async (e: unknown) => {
-      await rec.saveWarnings(warnings);
+      await rec.saveWarnings(warnings).catch(() => {}); // the session's error wins
       settleThrown("tables", leg, warnings);
       throw e;
     });

@@ -277,7 +277,7 @@ async function main(): Promise<void> {
       selectorIds: SELECTOR_IDS,
       ...shared,
     }).catch(async (e: unknown) => {
-      await rec.saveWarnings(warnings);
+      await rec.saveWarnings(warnings).catch(() => {}); // the session's error wins
       settleThrown("testapp", "run", warnings);
       throw e;
     });
