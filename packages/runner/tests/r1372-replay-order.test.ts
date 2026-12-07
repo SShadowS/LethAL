@@ -58,7 +58,10 @@ function liveArgs(scope: ts.Node): ts.Expression[] {
 
 interface Pinned {
   readonly checks: readonly string[];
+  /** The calls in main's live argument (a callback, or an object of named hooks), in source order. */
   readonly live: readonly string[];
+  /** The calls in replay's live argument: only skips (default one). */
+  readonly replay?: readonly string[];
 }
 
 const GATES: Record<string, Pinned> = {
@@ -106,6 +109,42 @@ const GATES: Record<string, Pinned> = {
     ],
     live: ["runReachBaselineProbes", "assertReachControl", "assertReachControl"],
   },
+  "hang.itest.ts": {
+    checks: [
+      "leg",
+      "onLeg",
+      "stopOnQuarantine",
+      "assertOnLeg",
+      "printLegFailureDiagnostics",
+      "checkGateWarnings",
+      "leg",
+      "onLeg",
+      "stopOnQuarantine",
+      "assertSingleLeg",
+      "printLegFailureDiagnostics",
+      "assertGateBaseline",
+      "checkGateWarnings",
+      "baselineStarted",
+      "leg",
+      "onLeg",
+      "baselineProbe",
+      "baselineLegFailures",
+      "readQuarantineRecords",
+      "stop",
+      "dumpBaselineLeg",
+      "printLegFailureDiagnostics",
+      "baselinePassed",
+      "checkGateWarnings",
+      "leg",
+      "onLeg",
+      "assertOffLeg",
+      "printLegFailureDiagnostics",
+      "checkGateWarnings",
+    ],
+    // stop = the STOP marker; baselineStarted and baselineProbe time the leg to the probe's release.
+    live: ["fireStop", "now", "probeAcquire", "now", "setLegState"],
+    replay: ["skip", "skip"],
+  },
 };
 
 describe("R1372: each partly-replayable gate checks in one pinned order, live and in replay", () => {
@@ -132,7 +171,7 @@ describe("R1372: each partly-replayable gate checks in one pinned order, live an
       const args = liveArgs(fn(sf, "replay"));
       expect(args).toHaveLength(1);
       const [skip] = args;
-      expect(skip === undefined ? [] : callsIn(skip)).toEqual(["skip"]);
+      expect(skip === undefined ? [] : callsIn(skip)).toEqual([...(pinned.replay ?? ["skip"])]);
     });
   }
 });

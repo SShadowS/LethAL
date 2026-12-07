@@ -84,10 +84,13 @@ export interface BaselineLegInput {
     readonly singleRows: number;
     readonly singleDistinct: number;
   };
-  /** Assertion 18: what the control app answered the probe acquire and its release. */
-  readonly probe: { readonly granted: boolean; readonly released: boolean };
-  /** Assertion 20: compile to probe release. */
-  readonly elapsedMs: number;
+  /**
+   * Assertion 18: what the control app answered the probe acquire and its release. Live only: a replay (R1372) has no
+   * probe, so it leaves this out and assertion 18 is not judged (the replay names it as skipped).
+   */
+  readonly probe?: { readonly granted: boolean; readonly released: boolean };
+  /** Assertion 20: compile to probe release. Live only, as `probe`. */
+  readonly elapsedMs?: number;
 }
 
 /**
@@ -264,10 +267,12 @@ export function baselineLegFailures(i: BaselineLegInput): string[] {
     );
   }
 
-  // 18 and 20.
-  if (!i.probe.granted) fail(18, "the probe acquire was refused");
-  if (!i.probe.released) fail(18, "the probe release was refused");
-  if (!(i.elapsedMs < BASELINE_LEG_WALL_BOUND_MS)) {
+  // 18 and 20: the live ones, last, so a live run's failure list is unchanged (R1372).
+  if (i.probe !== undefined) {
+    if (!i.probe.granted) fail(18, "the probe acquire was refused");
+    if (!i.probe.released) fail(18, "the probe release was refused");
+  }
+  if (i.elapsedMs !== undefined && !(i.elapsedMs < BASELINE_LEG_WALL_BOUND_MS)) {
     fail(20, `the leg took ${i.elapsedMs} ms, not under ${BASELINE_LEG_WALL_BOUND_MS}`);
   }
   return out;

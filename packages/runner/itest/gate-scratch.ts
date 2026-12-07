@@ -18,7 +18,7 @@ import { closeSync, existsSync, openSync, writeSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { EventSubscriber } from "../src/events";
+import type { EventSubscriber, RunEvent } from "../src/events";
 import { createNdjsonSink } from "../src/progress-ndjson";
 import type { SessionReport } from "../src/report";
 import type { WarningCollector } from "./gate-warnings";
@@ -131,6 +131,20 @@ export async function readSavedLeg(
     report,
     warnings: { subscriber: () => {}, codes: () => saved.codes, examples: () => saved.examples },
   };
+}
+
+/**
+ * R1372: a saved leg's events, in the order they were emitted, without the sink's header line. For a gate whose checks
+ * read arrays its own subscriber built: a replay feeds these to the same subscriber.
+ */
+export async function readSavedEvents(dir: string, what: string): Promise<RunEvent[]> {
+  const path = join(dir, EVENTS_FILE);
+  if (!existsSync(path)) throw new Error(`${what}: ${path} is missing`);
+  return (await readFile(path, "utf8"))
+    .split("\n")
+    .filter((line) => line.trim() !== "")
+    .map((line) => JSON.parse(line) as RunEvent | { ndjsonHeader: true })
+    .filter((e): e is RunEvent => !("ndjsonHeader" in e));
 }
 
 /**

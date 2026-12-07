@@ -15,6 +15,7 @@ import {
   keepStoreCopy,
   legRecorder,
   liveSkips,
+  readSavedEvents,
   readSavedLeg,
   replayRootsOf,
   saveStoreCopy,
@@ -89,6 +90,10 @@ describe("legRecorder and readSavedLeg", () => {
     const dir = join(await scratch(), "leg");
     const rec = await legRecorder(dir);
     rec.subscriber({ type: "warning", code: "a", message: "first a" } as never);
+    // R1372: read back in order, without the sink's header line.
+    expect(await readSavedEvents(dir, "t")).toEqual([
+      { type: "warning", code: "a", message: "first a" } as never,
+    ]);
     // Written before close: a killed run keeps the events it emitted.
     const lines = readFileSync(join(dir, EVENTS_FILE), "utf8").trim().split("\n");
     expect(lines).toHaveLength(2); // the header, then the event
