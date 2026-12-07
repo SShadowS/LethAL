@@ -19552,7 +19552,7 @@ async function runMutantsParallel(
     if (packOn) {
       console.warn(`[lethal] al-runner-v3 pack-entries ${askedCap} (PR-241 A/B; experimental)`);
     } else if (budgeted && args.timeBudget?.internal === true) {
-      // PR-725 (R1373): the nested recheck's budget is its own; the user passed no --time-budget.
+      // PR-725 (R1373): a nested recheck's budget is its own (`rescaleTimeBudget`), never the user's --time-budget.
       console.warn(
         `[lethal] al-runner-v3 pack-entries ${askedCap}: off under the recheck's own time budget (PR-621; a budget stop must lose at most one unit's request)`,
       );
