@@ -20,7 +20,19 @@ const calleeName = (c: ts.CallExpression): string | undefined =>
       : undefined;
 
 /** Callee names under `n`, in source order. Array and string plumbing is left out: it decides no check. */
-const PLUMBING = new Set(["map", "filter", "sort", "join", "localeCompare", "stringify", "log"]);
+const PLUMBING = new Set([
+  "map",
+  "filter",
+  "sort",
+  "join",
+  "localeCompare",
+  "stringify",
+  "log",
+  "includes",
+  "slice",
+  "get",
+  "query",
+]);
 function callsIn(n: ts.Node): string[] {
   const out: string[] = [];
   const walk = (x: ts.Node): void => {
@@ -58,10 +70,15 @@ function liveArgs(scope: ts.Node): ts.Expression[] {
 
 interface Pinned {
   readonly checks: readonly string[];
-  /** The calls in main's live argument (a callback, or an object of named hooks), in source order. */
-  readonly live: readonly string[];
+  /**
+   * The calls in main's live argument (a callback, or an object of named hooks), in source order. Absent for a gate
+   * whose live steps all come AFTER `gateChecks` returns (they stay inline in main, unchanged): see `trailingSkips`.
+   */
+  readonly live?: readonly string[];
   /** The calls in replay's live argument: only skips (default one). */
   readonly replay?: readonly string[];
+  /** For a gate without `live`: how many live steps `replay` skips by name after `gateChecks`. */
+  readonly trailingSkips?: number;
 }
 
 const GATES: Record<string, Pinned> = {
@@ -145,6 +162,31 @@ const GATES: Record<string, Pinned> = {
     live: ["fireStop", "now", "probeAcquire", "now", "setLegState"],
     replay: ["skip", "skip"],
   },
+  "test-app-publish.itest.ts": {
+    // Steps 1-3; steps 4-7 (alc compile, named runs, publish, restore) stay inline in main after it.
+    checks: [
+      "readSavedLeg",
+      "runIdOf",
+      "assertKillsReproduced",
+      "checkGateWarnings",
+      "equal",
+      "readGateBaseline",
+      "diffMutants",
+      "normalizeForComparison",
+      "equal",
+      "loadInstalledArtifact",
+      "ok",
+      "equal",
+      "keyOf",
+      "ok",
+      "equal",
+      "ok",
+      "pick",
+      "pick",
+      "ok",
+    ],
+    trailingSkips: 4,
+  },
 };
 
 describe("R1372: each partly-replayable gate checks in one pinned order, live and in replay", () => {
@@ -160,18 +202,28 @@ describe("R1372: each partly-replayable gate checks in one pinned order, live an
       expect(callsIn(fn(sf, "gateChecks"))).toEqual([...pinned.checks]);
     });
 
-    test(`${file}: the live run passes exactly its live checks`, () => {
-      const args = liveArgs(fn(sf, "main"));
-      expect(args).toHaveLength(1);
-      const [live] = args;
-      expect(live === undefined ? [] : callsIn(live)).toEqual([...pinned.live]);
-    });
+    const { live: pinnedLive } = pinned;
+    if (pinnedLive !== undefined) {
+      test(`${file}: the live run passes exactly its live checks`, () => {
+        const args = liveArgs(fn(sf, "main"));
+        expect(args).toHaveLength(1);
+        const [live] = args;
+        expect(live === undefined ? [] : callsIn(live)).toEqual([...pinnedLive]);
+      });
 
-    test(`${file}: the replay's live callback only skips, by name`, () => {
-      const args = liveArgs(fn(sf, "replay"));
-      expect(args).toHaveLength(1);
-      const [skip] = args;
-      expect(skip === undefined ? [] : callsIn(skip)).toEqual([...(pinned.replay ?? ["skip"])]);
-    });
+      test(`${file}: the replay's live callback only skips, by name`, () => {
+        const args = liveArgs(fn(sf, "replay"));
+        expect(args).toHaveLength(1);
+        const [skip] = args;
+        expect(skip === undefined ? [] : callsIn(skip)).toEqual([...(pinned.replay ?? ["skip"])]);
+      });
+    } else {
+      test(`${file}: the replay skips each live step by name, and main runs gateChecks once`, () => {
+        expect(callsIn(fn(sf, "replay")).filter((c) => c === "skip")).toHaveLength(
+          pinned.trailingSkips ?? -1,
+        );
+        expect(callsIn(fn(sf, "main")).filter((c) => c === "gateChecks")).toHaveLength(1);
+      });
+    }
   }
 });
