@@ -287,6 +287,39 @@ const GATES: Record<string, Pinned> = {
     // Reads of the saved leg and ids.json; the force reset's checks skipped by name.
     replay: ["readLeg", "read", "read", "skip", "read"],
   },
+  "verify-agreement.itest.ts": {
+    // biome-ignore format: grouped by step reads better than one call per line
+    checks: [
+      // step 1 (A)
+      "leg", "equal", "equal", "readGateBaseline", "diffMutants", "normalizeForComparison", "equal",
+      "assertSingleBatch", "assertHardenVerdicts", "assertHardenMarks", "equal", "equal", "deepEqual",
+      "plantedRow", "mutantAt", "equal", "equal", "keyOf", "ok", "set", "idOf",
+      // step 2, then step 3 with its named live hooks where the live checks sat
+      "scratchSuite", "readJson", "verify", "parse", "equal", "equal", "equal", "equal", "equal", "spies",
+      "deepEqual", "equal", "equal", "ok", "equal", "equal", "readBack", "startsWith", "deepEqual", "equal",
+      "equal", "equal", "ok", "equal", "equal", "ok", "equal", "ok", "equal", "equal", "ok", "idOf", "ok",
+      "rowOf", "equal", "deepEqual", "equal", "equal", "ok", "rowOf", "ok", "deepEqual", "deepEqual", "rowOf",
+      "equal", "equal", "equal", "equal", "deepEqual", "quarantine", "lease", "assertReachFields",
+      "fromEntries", "ok", "idOf", "idOf", "checkGateWarnings",
+      // step 4 (B)
+      "leg", "assertFreshFullRun", "equal", "equal", "equal", "equal", "equal", "siteOf", "siteOf", "ok", "has",
+      "mutantAt", "equal", "describeRow", "equal", "equal", "describeRow", "equal", "describeRow", "equal",
+      "describeRow", "assertHardenMarks", "mutantAt", "plantedRow", "plantedRow", "plantedRow", "ok", "flatMap",
+      "mutantRef", "deepEqual",
+      // steps 5 and 6
+      "compareVerifyToFullRun", "compareVerifyToFullRun", "indexOf", "toFixed", "toFixed", "equal", "deepEqual",
+      "ok", "equal", "idOf", "startsWith", "equal", "ok", "equal", "equal", "idOf", "ok",
+    ],
+    // biome-ignore format: the hooks' calls, in source order
+    live: [
+      "writeScratchSuite", "deepEqual", "quarantineRecords", "defaultQuarantineDir", "verifyFromCli", "runVerify",
+      "push", "write", "codes", "examples", "writeFileSync", "equal", "ok", "connect", "fetchPublishedAppPackage",
+      "ok", "equal", "hashPackage", "close", "quarantineRecords", "defaultQuarantineDir", "deepEqual", "verify",
+      "acquire", "hostname", "randomUUID", "ok", "release",
+    ],
+    // scratchSuite, spies, readBack, quarantine, lease; verify reads verify-out.json (a bare function name).
+    replay: ["skip", "skip", "skip", "skip", "skip"],
+  },
 };
 
 describe("R1372: each partly-replayable gate checks in one pinned order, live and in replay", () => {
