@@ -51,10 +51,16 @@
 # ticket (an older script's), no memory.max, or a held slot with no fresh RSS reading: nothing passes. A real try is
 # logged as `pass` or `pass-refuse`; a dry check logs nothing.
 #
-# Exit code: the command's; 75 when all slots are held, the guard refused or a waiter queues (retry
-# later); 2 for a bad class, a bad lock folder or a flock failure (retrying never helps).
+# PR-720 (heat rule): before any admission, `bun scripts/heat-rule.ts admit` waits until acpitz reads below 90 C three
+# times in a row, 10 s apart (the rule's figures live in heat-rule.ts only), logging each wait on stderr. A plain caller
+# still hot after its bounded wait exits 75 like any refusal; a --wait caller stays queued and tries again. No sensor,
+# or the check failing any other way: exit 2. A SIGTERM ends a heat wait at once. LETHAL_HEAT_WAIT_SKIP=1 skips the
+# wait under GitHub Actions only.
+#
+# Exit code: the command's; 75 when all slots are held, the guard refused, a waiter queues or the box stays hot (retry
+# later); 2 for a bad class, a bad lock folder, a flock failure or a failed heat check (retrying never helps).
 # Do NOT wrap corpus-snapshot.ts or v3-timing.ts in this: they take their own slot, so the job
-# would hold two (and they do not queue).
+# would hold two (and they do not queue). They also take it WITHOUT the heat wait (PR-720 does not reach them).
 # PR-73: a running job's declared peak can be LOWERED (never raised, never under its measured tree plus a
 # margin) by its holder: `bun scripts/heavy-slot-lower.ts <slot> <holder pid> <GiB>`. Never edit a lock file by hand.
 set -u
@@ -117,11 +123,14 @@ job_slot=""
 job_cmd=""
 sampler=""
 peakfile=""
+heat_pid=""
 cleanup() {
   local rc=$?
   # Only this shell: a forked copy of it (the sampler's, signalled before it becomes bun) must neither
   # write a line nor remove this job's class file and ticket.
   [ "$BASHPID" = "$$" ] || return 0
+  # PR-720: a heat wait this shell was stopped in ends with it.
+  [ -n "$heat_pid" ] && kill "$heat_pid" 2>/dev/null
   if [ -n "$job_started" ]; then
     # SIGKILL, never SIGTERM: a SIGTERM that reaches bun while it starts can be lost (the sampler, which
     # ends only when this shell does, and this shell, waiting for it, would wait for each other). It
@@ -214,7 +223,31 @@ try_once() {
   return 75
 }
 
+# PR-720: the heat rule. Returns 0 (cool) or 75 (still hot after its bounded wait); anything else (no sensor, a bad
+# setting, a crash) exits 2, never a code a caller would read as the command's own or as "retry". It runs in the
+# background and is waited on, so a SIGTERM to this shell ends a heat wait at once (bash runs a trap only after a
+# FOREGROUND child exits) and `cleanup` stops the check.
+heat_admit() {
+  "${BUN:-bun}" "$(dirname "$0")/heat-rule.ts" admit &
+  heat_pid=$!
+  wait "$heat_pid"
+  local h=$?
+  heat_pid=""
+  [ "$h" -eq 0 ] && return 0
+  [ "$h" -eq 75 ] && return 75
+  [ "$h" -eq 2 ] || echo "heavy-slot: the heat check failed (exit $h); not admitting (PR-720)" >&2
+  exit 2
+}
+
+# PR-720: the heat rule, then the slot. 75: still hot (not a refusal: a --wait ticket is not marked refused).
+heat_then_try() {
+  heat_admit || return 75
+  try_once "$@"
+}
+
 if [ "$wait" -eq 0 ]; then
+  # Heat first, then the queue check: a ticket taken while this caller waited on heat is not overtaken.
+  heat_admit || exit 75
   if [ -n "$(head_ticket)" ]; then
     echo "heavy-slot: a --wait job queues for a slot ($qdir); not overtaking it" >&2
     exit 75
@@ -249,7 +282,7 @@ while :; do
   # A refused waiter retries out of turn, except past a STARVED head (R991): that head waits for the held
   # slots to drain, and a refused small job admitted by the R992 allowance would keep them from draining.
   if [ "$h" = "$ticket" ] || { [ -e "$qdir/$ticket.refused" ] && ! [ -e "$qdir/$h.refused" ]; }; then
-    try_once "$@"
+    heat_then_try "$@"
     # R991: the marker keeps the FIRST refusal's time (its age is how long this ticket was passed over).
     [ $? -eq 76 ] && { [ -e "$qdir/$ticket.refused" ] || : >"$qdir/$ticket.refused"; }
   elif [ -n "$h" ] && [ -e "$qdir/$h.refused" ]; then
@@ -264,7 +297,7 @@ while :; do
     flock "$dir/heavy-guard.lock" "${BUN:-bun}" "$(dirname "$0")/heavy-slot-guard.ts" "$dir" 0 "$cls" "$peak" 2>/dev/null
     d=$?
     case "$d" in
-    0) try_once "$@" ;;
+    0) heat_then_try "$@" ;;
     75) ;; # it would delay the head (or memory refuses): wait, silently
     2) echo "heavy-slot: this job can never fit (the guard's dry check)" >&2; exit 2 ;;
     *) echo "heavy-slot: the guard's dry pass check failed (exit $d); not passing" >&2 ;;
