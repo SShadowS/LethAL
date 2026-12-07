@@ -1,0 +1,138 @@
+/**
+ * R1372 (PR-723): a partly-replayable gate runs ONE check sequence, `gateChecks`, both live and in replay. This pins,
+ * by parse (the TypeScript AST), never by a line grep:
+ * - the calls inside `gateChecks`, in source order: the live run's checks keep their order (byte-identical live run);
+ * - the live path (`main`) passes the gate's live checks as `gateChecks`' last argument, and only those;
+ * - the replay path (`replay`) passes a callback that only skips, by name: it calls no server.
+ */
+import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import ts from "@typescript/typescript6";
+
+const ITEST = join(import.meta.dir, "..", "itest");
+
+const calleeName = (c: ts.CallExpression): string | undefined =>
+  ts.isIdentifier(c.expression)
+    ? c.expression.text
+    : ts.isPropertyAccessExpression(c.expression)
+      ? c.expression.name.text
+      : undefined;
+
+/** Callee names under `n`, in source order. Array and string plumbing is left out: it decides no check. */
+const PLUMBING = new Set(["map", "filter", "sort", "join", "localeCompare", "stringify", "log"]);
+function callsIn(n: ts.Node): string[] {
+  const out: string[] = [];
+  const walk = (x: ts.Node): void => {
+    if (ts.isCallExpression(x)) {
+      const name = calleeName(x);
+      if (name !== undefined && !PLUMBING.has(name)) out.push(name);
+    }
+    ts.forEachChild(x, walk);
+  };
+  walk(n);
+  return out;
+}
+
+function fn(sf: ts.SourceFile, name: string): ts.FunctionDeclaration {
+  const found = sf.statements.find(
+    (s): s is ts.FunctionDeclaration => ts.isFunctionDeclaration(s) && s.name?.text === name,
+  );
+  if (found === undefined) throw new Error(`${sf.fileName}: no function ${name}`);
+  return found;
+}
+
+/** The last argument of every `gateChecks(...)` call inside `scope`. */
+function liveArgs(scope: ts.Node): ts.Expression[] {
+  const out: ts.Expression[] = [];
+  const walk = (x: ts.Node): void => {
+    if (ts.isCallExpression(x) && calleeName(x) === "gateChecks") {
+      const last = x.arguments[x.arguments.length - 1];
+      if (last !== undefined) out.push(last);
+    }
+    ts.forEachChild(x, walk);
+  };
+  walk(scope);
+  return out;
+}
+
+interface Pinned {
+  readonly checks: readonly string[];
+  readonly live: readonly string[];
+}
+
+const GATES: Record<string, Pinned> = {
+  "bcdev.itest.ts": {
+    checks: [
+      "leg",
+      "assertVerdictTable",
+      "assertSessionLiveness",
+      "assertGateBaseline",
+      "deepEqual",
+      "leg",
+      "assertVerdictTable",
+      "deepEqual",
+      "deepEqual",
+      "shape",
+      "shape",
+      "liveChecks",
+    ],
+    live: ["runProtocolInvariantProbes"],
+  },
+  "tables.itest.ts": {
+    checks: [
+      "leg",
+      "assertVerdictTable",
+      "assertSessionLiveness",
+      "assertTriggerKillAndSurvive",
+      "readDeployedManifests",
+      "assertTrioTextEvidence",
+      "assertFilterLiteralEvidence",
+      "assertArmOracle",
+      "assertGateBaseline",
+      "deepEqual",
+      "leg",
+      "assertVerdictTable",
+      "deepEqual",
+      "assertTriggerKillAndSurvive",
+      "readDeployedManifests",
+      "assertTrioTextEvidence",
+      "assertFilterLiteralEvidence",
+      "assertArmOracle",
+      "liveChecks",
+      "deepEqual",
+      "shape",
+      "shape",
+    ],
+    live: ["runReachBaselineProbes", "assertReachControl", "assertReachControl"],
+  },
+};
+
+describe("R1372: each partly-replayable gate checks in one pinned order, live and in replay", () => {
+  for (const [file, pinned] of Object.entries(GATES)) {
+    const sf = ts.createSourceFile(
+      file,
+      readFileSync(join(ITEST, file), "utf8"),
+      ts.ScriptTarget.Latest,
+      true,
+    );
+
+    test(`${file}: gateChecks' calls, in order`, () => {
+      expect(callsIn(fn(sf, "gateChecks"))).toEqual([...pinned.checks]);
+    });
+
+    test(`${file}: the live run passes exactly its live checks`, () => {
+      const args = liveArgs(fn(sf, "main"));
+      expect(args).toHaveLength(1);
+      const [live] = args;
+      expect(live === undefined ? [] : callsIn(live)).toEqual([...pinned.live]);
+    });
+
+    test(`${file}: the replay's live callback only skips, by name`, () => {
+      const args = liveArgs(fn(sf, "replay"));
+      expect(args).toHaveLength(1);
+      const [skip] = args;
+      expect(skip === undefined ? [] : callsIn(skip)).toEqual(["skip"]);
+    });
+  }
+});

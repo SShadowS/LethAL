@@ -14,7 +14,9 @@ import {
   gateRoot,
   keepStoreCopy,
   legRecorder,
+  liveSkips,
   readSavedLeg,
+  replayRootsOf,
   saveStoreCopy,
 } from "../itest/gate-scratch";
 import type { SessionReport } from "../src/report";
@@ -28,6 +30,30 @@ const scratch = async () => {
   made.push(d);
   return d;
 };
+
+describe("R1372: replayRootsOf and liveSkips", () => {
+  test("replayRootsOf returns the kept roots in order, and refuses a wrong count or a missing root by name", async () => {
+    const a = await scratch();
+    const b = await scratch();
+    expect(replayRootsOf(`${a}:${b}`, 2, "g")).toEqual([a, b]);
+    expect(() => replayRootsOf(a, 2, "g")).toThrow(`g replay: expected 2 kept root(s)`);
+    expect(() => replayRootsOf(`${a}:${b}/gone`, 2, "g")).toThrow(
+      `g replay: kept root ${b}/gone does not exist`,
+    );
+  });
+
+  test("a replay that skipped a live check ends PARTIAL, naming it, never as a pass", () => {
+    const lines: string[] = [];
+    const s = liveSkips("g", (l) => lines.push(l));
+    s.skip("the probes");
+    s.done(["/r"]);
+    expect(lines).toEqual([
+      "g replay: SKIPPED live check: the probes",
+      "g replay: PARTIAL, not a pass: every offline check passed on /r; 1 live check(s) not run: the probes (no receipt)",
+    ]);
+    expect(lines.join("\n")).not.toMatch(/\bPASS\b|passed\.$/);
+  });
+});
 
 describe("finishGateRoot", () => {
   test("a pass removes the root and prints nothing", async () => {
