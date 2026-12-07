@@ -30,17 +30,23 @@
  * resume sites and the snapshot site's R557 check (the al-runner / al-runner-v3 legs and unit
  * tests), another `runner_build` (only v3 compares builds), and `carry-refused-renumbered`.
  *
- * Skips cleanly (exit 0) when LETHAL_ITEST_LEND is unset.
+ * Replay (R1372): `LETHAL_ITEST_LEND_REPLAY=<root>` (the root a failed run kept) runs every OFFLINE check through the
+ * same `gateChecks` sequence as a live run, on the legs' saved reports and events, the ids the run saved as it made
+ * them (`ids.json`, each leg's `own-run.json`) and the kept `lethal.sqlite`. It seeds nothing and runs no session; the
+ * force reset's own checks are skipped by name, and it ends PARTIAL, never a pass, with no receipt.
+ *
+ * Skips cleanly (exit 0) when LETHAL_ITEST_LEND and LETHAL_ITEST_LEND_REPLAY are unset.
  */
 import assert from "node:assert/strict";
-import { mkdir, readFile } from "node:fs/promises";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { IDENTITY_SCHEME } from "@lethal/schemata";
 import { ArtifactCompiler, defaultArtifactIo } from "../src/artifact";
 import { BcDevMcpBackend } from "../src/bcdev-backend";
 import { devPortOf, odataUrlsOf, performForceResetLease, validateBcDevConfig } from "../src/cli";
-import type { LethalConfigFile } from "../src/cli";
+import type { ForceResetLeaseResult, LethalConfigFile } from "../src/cli";
 import { DeploymentVerifier } from "../src/deployment-verifier";
 import type { RunEvent } from "../src/events";
 import { formatFailure } from "../src/format-failure";
@@ -64,7 +70,15 @@ import {
 } from "./config-path";
 import { LEND_FIGURES, LEND_MUTANTS, type LendCode } from "./gate-expected";
 import { emitFailed, emitPassed, emitSkipped } from "./gate-receipt";
-import { finishGateRoot, gateRoot, legRecorder } from "./gate-scratch";
+import {
+  finishGateRoot,
+  gateRoot,
+  legRecorder,
+  liveSkips,
+  readSavedEvents,
+  readSavedLeg,
+  replayRootsOf,
+} from "./gate-scratch";
 import {
   checkGateWarnings,
   collectWarnings,
@@ -74,11 +88,13 @@ import {
   preflightObserve,
   settleThrown,
 } from "./gate-warnings";
-import { PENDING_SUFFIX, REVOKED_SUFFIX, seedRunFrom } from "./lend-seed";
+import { PENDING_SUFFIX, REVOKED_SUFFIX, type SeedOverrides, seedRunFrom } from "./lend-seed";
 import { compareMutants, keyOf, normalizeForComparison } from "./mutant-equality";
 import type { NormalizedMutant } from "./mutant-equality";
 
-if (!process.env.LETHAL_ITEST_LEND) {
+const REPLAY = process.env.LETHAL_ITEST_LEND_REPLAY;
+
+if (!process.env.LETHAL_ITEST_LEND && REPLAY === undefined) {
   console.log(
     "skipped (set LETHAL_ITEST_LEND=1 and LETHAL_ITEST_CONFIG to a sandbox-app config; see docs/gates/lend.md)",
   );
@@ -142,6 +158,71 @@ interface Leg {
   readonly events: readonly RunEvent[];
   /** The run row this session created. */
   readonly runId: number;
+}
+
+type LegExtra = Partial<Pick<SessionConfig, "resume" | "skipKnownSurvivors">>;
+
+/** What a refused leg left: the error text (absent when it did not throw) and MAX(runs.id) around it. */
+interface Refusal {
+  readonly message?: string;
+  readonly before: number;
+  readonly after: number;
+}
+
+/** R1372: each leg's run id, in `leg-<label>/`, saved before its warnings are checked. */
+const OWN_RUN_FILE = "own-run.json";
+/** R1372: the seed ids, refusals and reset output the checks read, in the root, saved as they are made. */
+const SAVED_FILE = "ids.json";
+const SUBLEGS = [
+  "L0",
+  "L1",
+  "R1",
+  "R2",
+  "R3",
+  "N0",
+  "N1",
+  "N5",
+  "RN3",
+  "RN1d",
+  "RN2",
+  "RN4",
+  "RP",
+  "RL",
+] as const;
+
+/** R1372: `root/ids.json`, written whole on every `put`; `read` refuses a key the run never saved, by name. */
+function savedValues(root: string) {
+  const path = join(root, SAVED_FILE);
+  const values: Record<string, unknown> = existsSync(path)
+    ? (JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>)
+    : {};
+  return {
+    put<T>(key: string, value: T): T {
+      values[key] = value;
+      writeFileSync(path, `${JSON.stringify(values, null, 2)}\n`);
+      return value;
+    },
+    read<T>(key: string): T {
+      if (!(key in values))
+        throw new Error(`lend replay: ${path} has no "${key}"; the failed run never reached it`);
+      return values[key] as T;
+    },
+  };
+}
+
+/**
+ * The live steps inside the check sequence (R1372). Live, each runs and saves what the checks read; in replay each
+ * reads it back, and the force reset's own checks are skipped by name.
+ */
+interface LendLive {
+  /** Live: the leg's session. Replay: its saved report, events and run id (its gate warnings checked again). */
+  readonly session: (label: string, extra?: LegExtra) => Promise<Leg>;
+  /** Live: `seedRunFrom`, its id saved under `name`. Replay: the saved id. */
+  readonly seed: (name: string, from: number, opts?: SeedOverrides) => number;
+  /** Live: a session expected to be refused, captured. Replay: the saved capture. */
+  readonly refused: (label: string, extra: LegExtra) => Promise<Refusal>;
+  /** Live: the force reset and its checks against run A's generation `g`. Returns the new generation. */
+  readonly reset: (g: string) => Promise<string>;
 }
 
 /** The gate's connection: the fixture config, its paired launch entry, and the OData config. */
@@ -251,16 +332,43 @@ async function session(
     });
     await rec.saveReport(report);
     await rec.saveWarnings(warnings);
+    const runId = maxRunId(store);
+    await writeFile(join(root, `leg-${label}`, OWN_RUN_FILE), `${JSON.stringify({ runId })}\n`);
     checkGateWarnings("lend", label, warnings);
-    return { report, events, runId: maxRunId(store) };
+    return { report, events, runId };
   } finally {
     rec.close();
     await backend.close();
   }
 }
 
+/** R1372: a saved leg read back for replay, its gate warnings checked as the live session checked them. */
+async function readLeg(root: string, label: string): Promise<Leg> {
+  const dir = join(root, `leg-${label}`);
+  const what = `lend replay ${label}`;
+  const { report, warnings } = await readSavedLeg(dir, what);
+  const events = await readSavedEvents(dir, what);
+  const ownRun = join(dir, OWN_RUN_FILE);
+  if (!existsSync(ownRun)) throw new Error(`${what}: ${ownRun} is missing`);
+  const { runId } = JSON.parse(await readFile(ownRun, "utf8")) as { runId: number };
+  checkGateWarnings("lend", label, warnings);
+  return { report, events, runId };
+}
+
 function maxRunId(store: ResultsStore): number {
   return (store.db.query("SELECT MAX(id) AS id FROM runs").get() as { id: number }).id;
+}
+
+/** Live: runs a session expected to be refused, with MAX(runs.id) before and after it. */
+async function refusalOf(store: ResultsStore, run: () => Promise<Leg>): Promise<Refusal> {
+  const before = maxRunId(store);
+  let message: string | undefined;
+  try {
+    await run();
+  } catch (err) {
+    message = err instanceof Error ? err.message : String(err);
+  }
+  return { ...(message !== undefined ? { message } : {}), before, after: maxRunId(store) };
 }
 
 function printTable(leg: string, r: SessionReport): void {
@@ -395,40 +503,32 @@ function assertNothingLent(leg: string, baseline: GateBaseline, r: SessionReport
 }
 
 /** A refusal before the lease: the exact head and tail, and no run row created. */
-async function assertRefused(
-  leg: string,
-  store: ResultsStore,
-  run: () => Promise<Leg>,
-  head: string,
-  tail?: string,
-): Promise<void> {
-  const before = maxRunId(store);
-  let message: string | undefined;
-  try {
-    await run();
-  } catch (err) {
-    message = err instanceof Error ? err.message : String(err);
-  }
+function assertRefused(leg: string, refusal: Refusal, head: string, tail?: string): void {
+  const { message } = refusal;
   console.log(`  ${leg}: refused: ${message ?? "(did not throw)"}`);
   assert.ok(message !== undefined, `${leg}: the session must be refused`);
   assert.ok(message.startsWith(head), `${leg}: the refusal must start ${JSON.stringify(head)}`);
   if (tail !== undefined) {
     assert.ok(message.includes(tail), `${leg}: the refusal must contain ${JSON.stringify(tail)}`);
   }
-  assert.equal(maxRunId(store), before, `${leg}: no run row may be created before the refusal`);
+  assert.equal(
+    refusal.after,
+    refusal.before,
+    `${leg}: no run row may be created before the refusal`,
+  );
 }
 
-async function main(): Promise<void> {
-  preflightObserve();
-  preflightReadOnlyBaseline(BASELINE_PATH, "lend itest");
-  const baseline = await readGateBaseline(BASELINE_PATH);
-  const root = await gateRoot("lend");
-  const store = new ResultsStore(join(root, "lethal.sqlite"));
-  const sublegs: string[] = [];
-  let passed = false;
-  try {
+/**
+ * The gate's checks, in order (R1372): ONE sequence for a live run and a replay. `live` runs (live) or reads back
+ * (replay) each leg, seed, refusal and the reset. `tests/r1372-replay-order.test.ts` pins this order and the hooks.
+ */
+async function gateChecks(
+  baseline: GateBaseline,
+  store: ResultsStore,
+  live: LendLive,
+): Promise<void> {
     // ---- L0: fill. Run A, no flag.
-    const l0 = await session(store, root, "L0");
+    const l0 = await live.session("L0");
     printTable("L0", l0.report);
     assert.equal(l0.report.baselineGreen, true, "L0: the baseline must be green");
     assertCounts("L0", l0.report, LEND_FIGURES.fresh);
@@ -472,21 +572,19 @@ async function main(): Promise<void> {
       "L0: a re-run baseline must report per-test durations, or B1's evidence is vacuous",
     );
     const identity = { hash: H, deps: D };
-    sublegs.push("L0");
 
     // ---- L1: history. Run B with --skip-known-survivors; the latest finished run is A.
-    const l1 = await session(store, root, "L1", { skipKnownSurvivors: true });
+    const l1 = await live.session("L1", { skipKnownSurvivors: true });
     assertHistoryLent("L1", baseline, l1.report);
     assertCodes("L1", l1.events, []);
     assertIdentity("L1", store, l1.runId, identity);
     const B = l1.runId;
-    sublegs.push("L1");
 
     // ---- R1: --resume-run of an UNFINISHED full clone. R621: its batch holds 5 stored
     // no-coverage rows, so it is not carried whole: it deploys, reuses B's snapshot, re-derives
     // the 5 and carries the other 17 (pre-commitment 2026-10-22-r585-lend-precommitment.md).
-    const full = seedRunFrom(store, A);
-    const r1 = await session(store, root, "R1", { resume: full });
+    const full = live.seed("full", A);
+    const r1 = await live.session("R1", { resume: full });
     printTable("R1", r1.report);
     assertCodes("R1", r1.events, ["resume-reusing-run", "resume-baseline-reused"]);
     assert.ok(
@@ -523,15 +621,14 @@ async function main(): Promise<void> {
       "R1: resumedFrom",
     );
     assertIdentity("R1", store, r1.runId, identity);
-    sublegs.push("R1");
 
     // ---- R2 seeds: four snapshot owners R389's identity handling must skip, then K, newest.
-    seedRunFrom(store, A, { rows: false, hashSuffix: PENDING_SUFFIX, snapshot: "run" }); // SP1
-    seedRunFrom(store, A, { rows: false, hashSuffix: PENDING_SUFFIX, snapshot: "source" }); // SP2
-    seedRunFrom(store, A, { rows: false, snapshot: "source", revoke: true }); // SP3
-    seedRunFrom(store, A, { rows: false, hashSuffix: REVOKED_SUFFIX, snapshot: "source" }); // SP4
+    live.seed("SP1", A, { rows: false, hashSuffix: PENDING_SUFFIX, snapshot: "run" });
+    live.seed("SP2", A, { rows: false, hashSuffix: PENDING_SUFFIX, snapshot: "source" });
+    live.seed("SP3", A, { rows: false, snapshot: "source", revoke: true });
+    live.seed("SP4", A, { rows: false, hashSuffix: REVOKED_SUFFIX, snapshot: "source" });
     const sentinelKey = keyOfCode(LEND_FIGURES.sentinel.code);
-    const K = seedRunFrom(store, A, {
+    const K = live.seed("K", A, {
       keepKeys: new Set([...KEPT, ...keySet(LEND_FIGURES.keptAsError)]),
       errorKeys: keySet(LEND_FIGURES.keptAsError),
       permuteCodes: true,
@@ -539,7 +636,7 @@ async function main(): Promise<void> {
     });
 
     // ---- R2: --resume (last) resolves to K; the snapshot of B (the newest real owner) is reused.
-    const r2 = await session(store, root, "R2", { resume: "last" });
+    const r2 = await live.session("R2", { resume: "last" });
     printTable("R2", r2.report);
     assertCodes("R2", r2.events, ["resume-reusing-run", "resume-baseline-reused"]);
     const reusing = message(r2.events, "resume-reusing-run");
@@ -593,20 +690,19 @@ async function main(): Promise<void> {
       `R2: the sentinel row must be carried from K by key, with priorDurationMs ${LEND_FIGURES.sentinel.durationMs} (I2)`,
     );
     assertIdentity("R2", store, r2.runId, identity);
-    sublegs.push("R2");
 
     // ---- R3: the snapshot site's step 1. SV3 is the newest snapshot owner and a v3 run.
-    const SV3 = seedRunFrom(store, A, {
+    const SV3 = live.seed("SV3", A, {
       rows: false,
       backend: "al-runner-v3",
       runnerBuild: SEED_BUILD,
       coverageMode: "fenced",
       snapshot: "source",
     });
-    const K2 = seedRunFrom(store, A, {
+    const K2 = live.seed("K2", A, {
       keepKeys: new Set([...ALL].filter((k) => !keySet(LEND_FIGURES.r3Rerun).has(k))),
     });
-    const r3 = await session(store, root, "R3", { resume: K2 });
+    const r3 = await live.session("R3", { resume: K2 });
     printTable("R3", r3.report);
     assertCodes("R3", r3.events, ["resume-reusing-run", "snapshot-backend-build-changed"]);
     assert.equal(
@@ -637,23 +733,21 @@ async function main(): Promise<void> {
       "R3: resumedFrom",
     );
     assertIdentity("R3", store, r3.runId, identity);
-    sublegs.push("R3");
 
     // ---- N0: control. A finished clone, no override, lends exactly as A did.
-    seedRunFrom(store, A, { finished: true });
-    const n0 = await session(store, root, "N0", { skipKnownSurvivors: true });
+    live.seed("N0", A, { finished: true });
+    const n0 = await live.session("N0", { skipKnownSurvivors: true });
     assertHistoryLent("N0", baseline, n0.report);
     assertCodes("N0", n0.events, []);
     assertIdentity("N0", store, n0.runId, identity);
-    sublegs.push("N0");
 
     // ---- N1: a finished v3 clone, one field changed, lends nothing.
-    const v3 = seedRunFrom(store, A, {
+    const v3 = live.seed("v3", A, {
       finished: true,
       backend: "al-runner-v3",
       runnerBuild: SEED_BUILD,
     });
-    const n1 = await session(store, root, "N1", { skipKnownSurvivors: true });
+    const n1 = await live.session("N1", { skipKnownSurvivors: true });
     assertNothingLent("N1", baseline, n1.report);
     assertCodes("N1", n1.events, ["history-backend-build-changed"]);
     assert.equal(
@@ -662,11 +756,10 @@ async function main(): Promise<void> {
       "N1: the history refusal, exactly (M3)",
     );
     assertIdentity("N1", store, n1.runId, identity);
-    sublegs.push("N1");
 
     // ---- N5: a finished clone, then revoked (R389), lends nothing.
-    const revoked = seedRunFrom(store, A, { finished: true, revoke: true });
-    const n5 = await session(store, root, "N5", { skipKnownSurvivors: true });
+    const revoked = live.seed("revoked", A, { finished: true, revoke: true });
+    const n5 = await live.session("N5", { skipKnownSurvivors: true });
     assertNothingLent("N5", baseline, n5.report);
     assertCodes("N5", n5.events, ["history-test-app-changed"]);
     const n5Message = message(n5.events, "history-test-app-changed");
@@ -677,62 +770,53 @@ async function main(): Promise<void> {
       `N5: the refusal must name run ${revoked} and ${H}${REVOKED_SUFFIX}; got ${n5Message}`,
     );
     assertIdentity("N5", store, n5.runId, identity);
-    sublegs.push("N5");
 
     // ---- Refusals before createRun and the lease.
-    const KV = seedRunFrom(store, A, { backend: "al-runner-v3", runnerBuild: SEED_BUILD });
-    await assertRefused(
+    const KV = live.seed("KV", A, { backend: "al-runner-v3", runnerBuild: SEED_BUILD });
+    assertRefused(
       "RN3",
-      store,
-      () => session(store, root, "RN3", { resume: KV }),
+      await live.refused("RN3", { resume: KV }),
       `--resume-run ${KV} ran on backend al-runner-v3, but this session uses bcdev — verdicts are not interchangeable across backends`,
     );
-    sublegs.push("RN3");
     // R601 RN1d: a crashed run's state whose closed answer is NOT this session's (the tag
     // swapped). `--resume` must pick KPd (KV is another backend), and the test-app check before
     // the lease must refuse it in R601's words.
     const swapped = H.endsWith(`${CLOSED_WORLD}+internal`)
       ? H.slice(0, -"+internal".length)
       : `${H}+internal`;
-    const KPd = seedRunFrom(store, A, { testAppHash: swapped, hashSuffix: PENDING_SUFFIX });
-    await assertRefused(
+    const KPd = live.seed("KPd", A, { testAppHash: swapped, hashSuffix: PENDING_SUFFIX });
+    assertRefused(
       "RN1d",
-      store,
-      () => session(store, root, "RN1d", { resume: "last" }),
+      await live.refused("RN1d", { resume: "last" }),
       `--resume: run ${KPd} was measured against test app ${swapped}${PENDING_SUFFIX}, and this session's test app is ${H}. Run ${KPd} ended before its post-execution closed-world check, so its closed-world answer was never confirmed. Such a run is resumed only by a session on the same server whose test app and closed-world answer, asked now, are the same, and this session's differ.`,
       "none of its verdicts is carried (R247, R495, R601)",
     );
-    sublegs.push("RN1d");
-    const KR = seedRunFrom(store, A, { revoke: true });
-    await assertRefused(
+    const KR = live.seed("KR", A, { revoke: true });
+    assertRefused(
       "RN2",
-      store,
-      () => session(store, root, "RN2", { resume: KR }),
+      await live.refused("RN2", { resume: KR }),
       `--resume-run ${KR}: run ${KR} was measured against test app ${H}${REVOKED_SUFFIX}`,
       "none of its verdicts is carried (R247, R495)",
     );
-    sublegs.push("RN2");
     // R618 ruling 2: a finished run is not resumable.
-    await assertRefused(
+    assertRefused(
       "RN4",
-      store,
-      () => session(store, root, "RN4", { resume: A }),
+      await live.refused("RN4", { resume: A }),
       `--resume-run ${A}: run ${A} already finished; nothing to resume.`,
     );
-    sublegs.push("RN4");
 
     // ---- RP (R601): a crashed closed-world run's state (K's partial shape, `H|pending`, on A's
     // server), the newest unfinished run. `--resume` picks KP, this session's guard gives the same
     // closed answer, it carries, executes the rest, and its own re-ask after execution confirms
     // its run. KP itself stays pending.
-    const KP = seedRunFrom(store, A, {
+    const KP = live.seed("KP", A, {
       keepKeys: new Set([...KEPT, ...keySet(LEND_FIGURES.keptAsError)]),
       errorKeys: keySet(LEND_FIGURES.keptAsError),
       permuteCodes: true,
       sentinel: { key: sentinelKey, durationMs: LEND_FIGURES.sentinel.durationMs },
       hashSuffix: PENDING_SUFFIX,
     });
-    const rp = await session(store, root, "RP", { resume: "last" });
+    const rp = await live.session("RP", { resume: "last" });
     printTable("RP", rp.report);
     assertCodes("RP", rp.events, ["resume-reusing-run", "resume-baseline-reused"]);
     const rpReusing = message(rp.events, "resume-reusing-run");
@@ -794,24 +878,15 @@ async function main(): Promise<void> {
       `${H}${PENDING_SUFFIX}`,
       "RP: KP itself is never rewritten",
     );
-    sublegs.push("RP");
 
     // ---- RL (R969, pre-commitment 2026-11-14-r969-lend-leg-precommitment.md): a lease reset with no
     // restart, then --resume-run of a full clone of A. The database survived, so its id is unchanged
     // and the clone's verdicts are carried across the new generation. LAST: the reset changes the
     // generation every earlier leg's snapshot reuse is keyed on.
-    const LR = seedRunFrom(store, A);
+    const LR = live.seed("LR", A);
     assert.equal(store.getRun(LR)?.databaseId, DB, "RL: the seed must copy A's database id (R680)");
-    const reset = await performForceResetLease((await connection()).odataCfg);
-    console.log(`  RL: force-reset-lease: ${JSON.stringify(reset)}`);
-    assert.equal(reset.outcome, "reset", "RL: force-reset-lease must reset");
-    assert.equal(reset.oldGeneration, G, "RL: the reset's old generation must be run A's");
-    assert.ok(
-      reset.outcome === "reset" && reset.newGeneration !== G,
-      "RL: the reset must mint a new generation",
-    );
-    const NEW = reset.outcome === "reset" ? reset.newGeneration : "";
-    const rl = await session(store, root, "RL", { resume: LR });
+    const NEW = await live.reset(G);
+    const rl = await live.session("RL", { resume: LR });
     printTable("RL", rl.report);
     assertCodes("RL", rl.events, ["resume-across-lease-reset", "resume-reusing-run"]);
     assert.ok(
@@ -850,18 +925,84 @@ async function main(): Promise<void> {
     assert.equal(rlRow?.databaseId, DB, "RL: its run row records A's database id");
     assert.equal(rlRow?.serverGeneration, NEW, "RL: its run row records the new generation");
     console.log(`  RL: groupedCalls=${rl.report.groupedCalls} (printed, not predicted)`);
-    sublegs.push("RL");
+}
+
+/**
+ * R1372: every offline check on a kept root (`LETHAL_ITEST_LEND_REPLAY=<root>`): no server, no seed, no session, no
+ * receipt. The force reset's own checks are skipped by name; RL's later checks compare against its saved output.
+ */
+async function replay(value: string, baseline: GateBaseline): Promise<void> {
+  const [root] = replayRootsOf(value, 1, "lend");
+  if (root === undefined) throw new Error("lend replay: one root");
+  const storePath = join(root, "lethal.sqlite");
+  if (!existsSync(storePath)) throw new Error(`lend replay: ${storePath} is missing`);
+  const store = new ResultsStore(storePath);
+  const saved = savedValues(root);
+  const skips = liveSkips("lend");
+  try {
+    await gateChecks(baseline, store, {
+      session: (label) => readLeg(root, label),
+      seed: (name) => saved.read<number>(`seed:${name}`),
+      refused: async (label) => saved.read<Refusal>(`refused:${label}`),
+      reset: async () => {
+        skips.skip("RL: the force reset's outcome, old generation and new generation (a live reset)");
+        const reset = saved.read<ForceResetLeaseResult>("reset");
+        return reset.outcome === "reset" ? reset.newGeneration : "";
+      },
+    });
+  } finally {
+    store.close();
+  }
+  skips.done([root]);
+}
+
+async function main(): Promise<void> {
+  preflightObserve();
+  preflightReadOnlyBaseline(BASELINE_PATH, "lend itest");
+  const baseline = await readGateBaseline(BASELINE_PATH);
+  if (REPLAY !== undefined) return replay(REPLAY, baseline);
+  const root = await gateRoot("lend");
+  const store = new ResultsStore(join(root, "lethal.sqlite"));
+  const saved = savedValues(root);
+  let passed = false;
+  try {
+    await gateChecks(baseline, store, {
+      session: (label, extra) => session(store, root, label, extra),
+      seed: (name, from, opts) => saved.put(`seed:${name}`, seedRunFrom(store, from, opts)),
+      refused: async (label, extra) =>
+        saved.put(
+          `refused:${label}`,
+          await refusalOf(store, () => session(store, root, label, extra)),
+        ),
+      reset: async (G) => {
+        const reset = saved.put(
+          "reset",
+          await performForceResetLease((await connection()).odataCfg),
+        );
+        console.log(`  RL: force-reset-lease: ${JSON.stringify(reset)}`);
+        assert.equal(reset.outcome, "reset", "RL: force-reset-lease must reset");
+        assert.equal(reset.oldGeneration, G, "RL: the reset's old generation must be run A's");
+        assert.ok(
+          reset.outcome === "reset" && reset.newGeneration !== G,
+          "RL: the reset must mint a new generation",
+        );
+        return reset.outcome === "reset" ? reset.newGeneration : "";
+      },
+    });
     passed = true;
   } finally {
     store.close();
-    await finishGateRoot(root, passed, "lend");
+    await finishGateRoot(root, passed, "lend", `LETHAL_ITEST_LEND_REPLAY=${root} bun run itest:lend`);
   }
   console.log(gateEndLine("lend"));
-  await finishGate(() => emitPassed("lend", { sublegs, artifacts: { reported: false } }));
+  await finishGate(() =>
+    emitPassed("lend", { sublegs: [...SUBLEGS], artifacts: { reported: false } }),
+  );
 }
 
 main().catch(async (err: unknown) => {
   console.error(formatFailure(err));
+  if (REPLAY !== undefined) process.exit(1); // a replay writes no receipt
   await emitFailed("lend", err instanceof Error ? err.message : String(err));
   process.exit(nonPassExit(err, 1));
 });
