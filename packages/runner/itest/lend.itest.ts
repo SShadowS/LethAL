@@ -33,8 +33,7 @@
  * Skips cleanly (exit 0) when LETHAL_ITEST_LEND is unset.
  */
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { IDENTITY_SCHEME } from "@lethal/schemata";
@@ -65,6 +64,7 @@ import {
 } from "./config-path";
 import { LEND_FIGURES, LEND_MUTANTS, type LendCode } from "./gate-expected";
 import { emitFailed, emitPassed, emitSkipped } from "./gate-receipt";
+import { finishGateRoot, gateRoot, legRecorder } from "./gate-scratch";
 import {
   checkGateWarnings,
   collectWarnings,
@@ -219,6 +219,8 @@ async function session(
   // R969 (PR-04): the generation and the database id from ONE HarnessInfo read, as the CLI wires them.
   let last: Awaited<ReturnType<HarnessVerifier["verify"]>> | undefined;
   console.log(`  ${label}: ${JSON.stringify(extra)}`);
+  // R1370: what the leg checks lands in the root, so a failed run keeps it (read by hand).
+  const rec = await legRecorder(join(root, `leg-${label}`));
   try {
     const warnings = collectWarnings();
     const report = await runSession({
@@ -240,15 +242,19 @@ async function session(
       resourceServerInstance: bcdev.serverInstance,
       // A scratch quarantine dir, never the real store (see bcdev.itest.ts).
       quarantineDir: join(root, "quarantine"),
-      emit: [(e) => events.push(e), warnings.subscriber],
+      emit: [(e) => events.push(e), warnings.subscriber, rec.subscriber],
       ...extra,
-    }).catch((e: unknown) => {
+    }).catch(async (e: unknown) => {
+      await rec.saveWarnings(warnings).catch(() => {}); // the session's error wins
       settleThrown("lend", label, warnings);
       throw e;
     });
+    await rec.saveReport(report);
+    await rec.saveWarnings(warnings);
     checkGateWarnings("lend", label, warnings);
     return { report, events, runId: maxRunId(store) };
   } finally {
+    rec.close();
     await backend.close();
   }
 }
@@ -416,9 +422,10 @@ async function main(): Promise<void> {
   preflightObserve();
   preflightReadOnlyBaseline(BASELINE_PATH, "lend itest");
   const baseline = await readGateBaseline(BASELINE_PATH);
-  const root = await mkdtemp(join(tmpdir(), "lethal-lend-"));
+  const root = await gateRoot("lend");
   const store = new ResultsStore(join(root, "lethal.sqlite"));
   const sublegs: string[] = [];
+  let passed = false;
   try {
     // ---- L0: fill. Run A, no flag.
     const l0 = await session(store, root, "L0");
@@ -844,9 +851,10 @@ async function main(): Promise<void> {
     assert.equal(rlRow?.serverGeneration, NEW, "RL: its run row records the new generation");
     console.log(`  RL: groupedCalls=${rl.report.groupedCalls} (printed, not predicted)`);
     sublegs.push("RL");
+    passed = true;
   } finally {
     store.close();
-    await rm(root, { recursive: true, force: true });
+    await finishGateRoot(root, passed, "lend");
   }
   console.log(gateEndLine("lend"));
   await finishGate(() => emitPassed("lend", { sublegs, artifacts: { reported: false } }));

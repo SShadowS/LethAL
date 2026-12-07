@@ -533,12 +533,13 @@ describe("finishScratch", () => {
 });
 
 describe("verify-scale.itest.ts wiring (the driver is not run offline)", () => {
-  test("step 9 goes through restoreResident with the real scan, and the finally through finishScratch", async () => {
+  test("step 9 goes through restoreResident with the real scan; the finally keeps a failed restore's scratch through finishScratch, and ends every other run through finishGateRoot (R1370)", async () => {
     const src = await readFile(join(import.meta.dir, "verify-scale.itest.ts"), "utf8");
     expect(src).toContain("await restoreResident({");
     expect(src).toContain("scan: scanTestPageTests,");
     expect(src).toContain("restoreFailed = true;");
-    expect(src).toContain("await finishScratch(scratch, restoreFailed, {");
+    expect(src).toContain("if (restoreFailed)\n      await finishScratch(scratch, true, {");
+    expect(src).toContain('else await finishGateRoot(scratch, passed, "verify-scale")');
     // No second path around the rule or the discovery.
     expect(src).not.toMatch(/rm\(scratch/);
     expect(src).not.toMatch(/codeunitId:/);

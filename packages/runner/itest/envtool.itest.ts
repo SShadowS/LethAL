@@ -105,8 +105,7 @@ import assert from "node:assert/strict";
  * item).
  */
 import { existsSync } from "node:fs";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { readFile, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { BcDevMcpBackend } from "../src/bcdev-backend";
@@ -122,12 +121,15 @@ import type { LethalConfigFile, RunCliConfig } from "../src/cli";
 import { formatFailure } from "../src/format-failure";
 import { generateMutationSet, runSession } from "../src/orchestrator";
 import type { SessionReport } from "../src/report";
+import { ResultsStore } from "../src/store";
 import { BaselineRecordedError, assertGateBaseline, preflightGateBaseline } from "./baseline-guard";
 import { readFixtureConfig } from "./config-path";
 import { holdFixtureStore, openFixtureStore } from "./fixture-store";
 import { ENVTOOL_FIGURES } from "./gate-expected";
 import { emitFailed, emitPassed, emitSkipped } from "./gate-receipt";
+import { finishGateRoot, gateRoot, keepStoreCopy, legRecorder, readSavedLeg } from "./gate-scratch";
 import {
+  type WarningCollector,
   checkGateWarnings,
   collectWarnings,
   finishGate,
@@ -139,7 +141,13 @@ import {
 import { assertKillsReproduced } from "./kill-reproduction";
 import { assertReachEvidence } from "./reach-evidence";
 
-if (!process.env.LETHAL_ITEST_ENVTOOL) {
+/**
+ * Replay (R1370): a failed live run keeps its root, with a copy of the fixture's shared store and the session's own run
+ * id. `LETHAL_ITEST_ENVTOOL_REPLAY=<root>` runs the checks on them, with no environment, no baseline and no receipt.
+ */
+const REPLAY_ROOT = process.env.LETHAL_ITEST_ENVTOOL_REPLAY;
+
+if (!process.env.LETHAL_ITEST_ENVTOOL && REPLAY_ROOT === undefined) {
   console.log(
     "skipped (set LETHAL_ITEST_ENVTOOL=1 and populate the gitignored " +
       "fixtures/sandbox-app/lethal.config.envtool.json to run against a real environment)",
@@ -157,6 +165,11 @@ const CONFIG_PATH = join(PROJECT_DIR, "lethal.config.envtool.json");
 // startup, and it is recorded only with LETHAL_ITEST_RECORD_BASELINE=envtool.baseline.json, never
 // over an existing file, in a run that exits 3.
 const BASELINE_PATH = join(HERE, "envtool.baseline.json");
+const FIXTURE_STORE = join(PROJECT_DIR, "lethal.sqlite");
+/** The leg's saved files under the root; its store copy is `lethal.sqlite` there, its run id `own-run.json`. */
+const LEG_DIR = "run";
+const OWN_RUN_FILE = "own-run.json";
+if (REPLAY_ROOT !== undefined) console.log(`[itest replay] ${REPLAY_ROOT}: no server is called`);
 
 // See Task 8 Step 4's doc comment above — unexercised by this commit's own verification.
 const KEEP_ENV = process.env.LETHAL_ITEST_ENVTOOL_KEEP_ENV === "1";
@@ -261,12 +274,15 @@ async function runOnce(scratchRoot: string): Promise<SessionReport> {
     // Persistent, NOT `:memory:` — historical run data (priorSurvivorKeys) is a supported
     // workflow, matching bcdev.itest.ts.
     // R1241: the fixture's store is SHARED by every gate in this worktree: hold it, and read only this session's run.
-    const fixture = openFixtureStore(join(PROJECT_DIR, "lethal.sqlite"));
+    const fixture = openFixtureStore(FIXTURE_STORE);
     const store = fixture.store;
+    const legDir = join(scratchRoot, LEG_DIR);
+    // R1370: the leg's events go to disk as they happen, so a failed run keeps them.
+    const rec = await legRecorder(legDir);
     try {
       const warnings = collectWarnings();
       const report = await runSession({
-        emit: [warnings.subscriber],
+        emit: [warnings.subscriber, rec.subscriber],
         backend,
         store,
         projectDir: PROJECT_DIR,
@@ -285,23 +301,60 @@ async function runOnce(scratchRoot: string): Promise<SessionReport> {
         // 2026-08-12 when the gate environment had to be recreated.
         ...afterLeaseAcquiredFor(envSession),
         quarantineDir: join(scratchRoot, "quarantine"),
-      }).catch((e: unknown) => {
+      }).catch(async (e: unknown) => {
+        await rec.saveWarnings(warnings).catch(() => {}); // the session's error wins
         settleThrown("envtool", "run", warnings);
         throw e;
       });
-      // R582 (UNMEASURED until the owner runs this gate): every kill was re-run under the
-      // mutant. The fixture's store is persistent; the check reads only this run's rows. A re-run
-      // on a hosted environment can score `session-reused`, the fail-safe direction.
-      assertKillsReproduced("envtool", report, store, fixture.ownRunId());
-      checkGateWarnings("envtool", "run", warnings);
-      return report;
+      await rec.saveReport(report);
+      await rec.saveWarnings(warnings);
+      const runId = fixture.ownRunId();
+      await writeFile(join(legDir, OWN_RUN_FILE), `${JSON.stringify({ runId })}\n`);
+      const saved = await readSavedLeg(legDir, "envtool/run");
+      return checkLeg(saved.report, saved.warnings, store, runId);
     } finally {
+      rec.close();
       fixture.close();
       // Without this the spawned bc-dev MCP child keeps the event loop alive and this script
       // never exits, even on a fully successful run.
       if (backend instanceof BcDevMcpBackend) await backend.close();
     }
   });
+}
+
+/**
+ * The leg's checks on what it saved (R1370). Live, `store` is the fixture's shared store and `runId` this session's run;
+ * in replay, both come from the kept root (`readLeg`).
+ */
+function checkLeg(
+  report: SessionReport,
+  warnings: WarningCollector,
+  store: ResultsStore,
+  runId: number,
+): SessionReport {
+  // R582 (UNMEASURED until the owner runs this gate): every kill was re-run under the
+  // mutant. The fixture's store is persistent; the check reads only this run's rows. A re-run
+  // on a hosted environment can score `session-reused`, the fail-safe direction.
+  assertKillsReproduced("envtool", report, store, runId);
+  checkGateWarnings("envtool", "run", warnings);
+  return report;
+}
+
+/** Replay: the leg's checks on a kept root's saved files, its store copy and its run id. */
+async function readLeg(legDir: string): Promise<SessionReport> {
+  const { report, warnings } = await readSavedLeg(legDir, "envtool/run");
+  const storePath = join(legDir, "lethal.sqlite");
+  if (!existsSync(storePath))
+    throw new Error(`envtool/run: ${storePath} is missing; the failed run kept no store copy`);
+  const { runId } = JSON.parse(await readFile(join(legDir, OWN_RUN_FILE), "utf8")) as {
+    runId: number;
+  };
+  const store = new ResultsStore(storePath);
+  try {
+    return checkLeg(report, warnings, store, runId);
+  } finally {
+    store.close();
+  }
 }
 
 function assertVerdictTable(report: SessionReport): void {
@@ -411,8 +464,10 @@ function refuseSelfRecordWhileUnverified(): void {
 
 async function main(): Promise<void> {
   preflightObserve();
-  refuseSelfRecordWhileUnverified();
-  preflightGateBaseline(BASELINE_PATH, "envtool itest");
+  if (REPLAY_ROOT === undefined) {
+    refuseSelfRecordWhileUnverified();
+    preflightGateBaseline(BASELINE_PATH, "envtool itest");
+  }
   const { files } = await generateMutationSet(join(PROJECT_DIR, "src"));
   const total = files.reduce((n, f) => n + f.specs.length, 0);
   assert.equal(
@@ -421,17 +476,37 @@ async function main(): Promise<void> {
     `expected ${EXPECTED.totalMutantSites} mutant sites across the fixture, generated ${total}`,
   );
 
+  if (REPLAY_ROOT !== undefined) {
+    assertVerdictTable(await readLeg(join(REPLAY_ROOT, LEG_DIR)));
+    console.log(`envtool replay: every check passed on ${REPLAY_ROOT} (no baseline, no receipt)`);
+    return;
+  }
+
   // R1241: hold the fixture's shared store before the environment tool provisions anything.
-  const hold = holdFixtureStore(join(PROJECT_DIR, "lethal.sqlite"));
-  const scratch = await mkdtemp(join(tmpdir(), "lethal-itest-envtool-"));
+  const hold = holdFixtureStore(FIXTURE_STORE);
+  // Its name is the session's runId (`runOnce`): the same `lethal-itest-envtool-XXXXXX` as before R1370.
+  const scratch = await gateRoot("itest-envtool");
+  let passed = false;
   try {
     const report = await runOnce(scratch);
     assertVerdictTable(report);
     // Per-mutant regression guard against the committed baseline, keyed on semantic identity.
     await assertGateBaseline(report, BASELINE_PATH, "envtool itest");
+    passed = true;
   } finally {
+    // R1370: a failed run keeps a copy of the shared store, taken while this gate still holds it.
+    const legDir = join(scratch, LEG_DIR);
+    if (!passed && existsSync(join(legDir, OWN_RUN_FILE)))
+      keepStoreCopy(FIXTURE_STORE, join(legDir, "lethal.sqlite"), "envtool");
     hold.release();
-    await rm(scratch, { recursive: true, force: true });
+    await finishGateRoot(
+      scratch,
+      passed,
+      "envtool",
+      existsSync(join(legDir, OWN_RUN_FILE))
+        ? `LETHAL_ITEST_ENVTOOL_REPLAY=${scratch} bun run itest:envtool`
+        : undefined,
+    );
   }
 
   console.log(gateEndLine("envtool"));
@@ -444,6 +519,7 @@ main().catch(async (err: unknown) => {
   // R332: print the reason before any await, so an operator sees it on the console even when
   // the following receipt write is slow or the process is killed before it finishes.
   console.error(formatFailure(err));
+  if (REPLAY_ROOT !== undefined) process.exit(1); // a replay writes no receipt
   await emitFailed("envtool", err instanceof Error ? err.message : String(err));
   process.exit(err instanceof BaselineRecordedError ? 3 : nonPassExit(err, 1));
 });

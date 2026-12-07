@@ -138,8 +138,8 @@
  */
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
-import { hostname, tmpdir } from "node:os";
+import { readFile } from "node:fs/promises";
+import { hostname } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ActivationConfig } from "../src/activation";
@@ -163,6 +163,7 @@ import {
   readFixtureConfig,
 } from "./config-path";
 import { emitFailed, emitPassed, emitSkipped } from "./gate-receipt";
+import { finishGateRoot, gateRoot } from "./gate-scratch";
 
 if (!process.env.LETHAL_ITEST_BCDEV) {
   console.log(
@@ -1481,7 +1482,8 @@ async function main(): Promise<void> {
   // A SCRATCH quarantine dir, deliberately separate from defaultQuarantineDir() (~/.lethal/quarantine
   // — the REAL directory a live `lethal run` session durably writes to). P8/P10 must never touch
   // that real store: doing so could fabricate or clear a genuine operator-facing quarantine record.
-  const quarantineScratchDir = await mkdtemp(join(tmpdir(), "lethal-itest-lease-quarantine-"));
+  const quarantineScratchDir = await gateRoot("itest-lease-quarantine");
+  let passed = false;
   const quarantineStore = new QuarantineStore(quarantineScratchDir);
   const resourceKey = quarantineResourceKey({
     server: bcdev.server,
@@ -1527,10 +1529,12 @@ async function main(): Promise<void> {
     console.log("\n=== Z: final free-lease verification ===");
     await verifyLeaseIsFree(cfg);
 
+    passed = true;
     console.log("\nlease itest: PASS (P1-P10, P9B)");
     await emitPassed("lease", { sublegs: ["P1-P10", "P9B"], artifacts: { reported: false } });
   } finally {
-    await rm(quarantineScratchDir, { recursive: true, force: true }).catch(() => {});
+    // R1370: a failed run keeps its scratch quarantine records (no session, so nothing else to save).
+    await finishGateRoot(quarantineScratchDir, passed, "lease").catch(() => {});
   }
 }
 

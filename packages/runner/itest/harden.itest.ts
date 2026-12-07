@@ -17,9 +17,11 @@
  *   fixtures/sandbox-harden/lethal.config.local.json
  * and both test apps must be published to that container (R56: publishing a test app is the
  * user's own workflow).
+ *
+ * Replay (R1370): a failed live run keeps its root; `LETHAL_ITEST_HARDEN_REPLAY=<root>` runs both legs' checks on what
+ * they saved, with no server, no baseline read or write and no receipt.
  */
-import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ArtifactCompiler, defaultArtifactIo } from "../src/artifact";
@@ -48,6 +50,7 @@ import {
   readFixtureConfig,
 } from "./config-path";
 import { emitFailed, emitPassed, emitSkipped } from "./gate-receipt";
+import { finishGateRoot, gateRoot, legRecorder, readSavedLeg } from "./gate-scratch";
 import { HARDEN_SUBLEGS } from "./gate-sublegs";
 import {
   checkGateWarnings,
@@ -68,7 +71,9 @@ import {
 } from "./harden-expected";
 import { assertKillsReproduced, latestRunId } from "./kill-reproduction";
 
-if (!process.env.LETHAL_ITEST_HARDEN) {
+const REPLAY_ROOT = process.env.LETHAL_ITEST_HARDEN_REPLAY;
+
+if (!process.env.LETHAL_ITEST_HARDEN && REPLAY_ROOT === undefined) {
   console.log(
     "skipped (set LETHAL_ITEST_HARDEN=1, populate the gitignored " +
       "fixtures/sandbox-harden/lethal.config.local.json, and publish " +
@@ -90,6 +95,7 @@ const BASELINE_PATH = join(HERE, "harden.baseline.json");
 const SELECTOR_IDS = { selectorId: 79547, controlId: 79548, tableId: 79549 };
 /** Microsoft's Base Application: its installed version is the BC build this gate ran against. */
 const BASE_APPLICATION_ID = "437dbf0e-84ff-417a-965d-ed2bb9650972";
+if (REPLAY_ROOT !== undefined) console.log(`[itest replay] ${REPLAY_ROOT}: no server is called`);
 
 async function readJson<T>(path: string, what: string): Promise<T> {
   let text: string;
@@ -170,6 +176,8 @@ async function runLeg(
   );
 
   const store = new ResultsStore(join(scratchRoot, `harden-${leg}.sqlite`));
+  // R1370: the leg's events go to disk as they happen, so a failed run keeps them.
+  const rec = await legRecorder(join(scratchRoot, `leg-${leg}`));
   try {
     if (leg === "a") {
       // Printed first, as the other gates do: which control app and BC build this ran against.
@@ -179,7 +187,7 @@ async function runLeg(
     }
     const warnings = collectWarnings();
     const report = await runSession({
-      emit: [warnings.subscriber],
+      emit: [warnings.subscriber, rec.subscriber],
       backend,
       store,
       projectDir: PROJECT_DIR,
@@ -195,18 +203,33 @@ async function runLeg(
       resourceServerInstance: bcdev.serverInstance,
       // A SCRATCH quarantine dir, never the real ~/.lethal store (see bcdev.itest.ts).
       quarantineDir: join(scratchRoot, `quarantine-${leg}`),
-    }).catch((e: unknown) => {
+    }).catch(async (e: unknown) => {
+      await rec.saveWarnings(warnings).catch(() => {}); // the session's error wins
       settleThrown("harden", leg, warnings);
       throw e;
     });
+    await rec.saveReport(report);
+    await rec.saveWarnings(warnings);
+  } finally {
+    rec.close();
+    store.close();
+    // Without this the spawned bc-dev MCP child keeps the event loop alive.
+    await backend.close();
+  }
+  return readLeg(scratchRoot, leg);
+}
+
+/** A leg's checks, on what it SAVED (R1370): live right after the session, or on a kept root in replay. */
+async function readLeg(scratchRoot: string, leg: "a" | "b"): Promise<SessionReport> {
+  const { report, warnings } = await readSavedLeg(join(scratchRoot, `leg-${leg}`), `harden/${leg}`);
+  const store = new ResultsStore(join(scratchRoot, `harden-${leg}.sqlite`));
+  try {
     // R582: every kill was re-run under the mutant, by marker and by its 2 killer rows.
     assertKillsReproduced(`harden/${leg === "a" ? "A" : "B"}`, report, store, latestRunId(store)); // scratch (R1241)
     checkGateWarnings("harden", leg, warnings);
     return report;
   } finally {
     store.close();
-    // Without this the spawned bc-dev MCP child keeps the event loop alive.
-    await backend.close();
   }
 }
 
@@ -232,10 +255,14 @@ function assertBaselineGreen(label: string, report: SessionReport): void {
 
 async function main(): Promise<void> {
   preflightObserve();
-  preflightGateBaseline(BASELINE_PATH, "harden itest");
-  const scratchRoot = await mkdtemp(join(tmpdir(), "lethal-harden-itest-"));
+  if (REPLAY_ROOT === undefined) preflightGateBaseline(BASELINE_PATH, "harden itest");
+  const scratchRoot = REPLAY_ROOT ?? (await gateRoot("harden-itest"));
+  // Live: run the leg, then check what it saved. Replay: check what a kept root holds.
+  const leg = (name: "a" | "b", testDir: string) =>
+    REPLAY_ROOT === undefined ? runLeg(scratchRoot, name, testDir) : readLeg(scratchRoot, name);
+  let passed = false;
   try {
-    const a = await runLeg(scratchRoot, "a", TESTS_DIR);
+    const a = await leg("a", TESTS_DIR);
     dump("leg A, sandbox-harden-tests", a);
     assertBaselineGreen("leg A", a);
     // Batch first: the table checks match S5 and the marks by mutantCode, which restarts per batch.
@@ -244,20 +271,24 @@ async function main(): Promise<void> {
     assertHardenMarks(a);
     // Compare early so a mismatch names a mutant before leg B. In record mode the file is absent
     // (preflight) and is written only after leg B, by recordAfterBothLegs.
+    const legB = async () => {
+      const b = await leg("b", ANSWERS_DIR);
+      dump("leg B, sandbox-harden-answers", b);
+      assertBaselineGreen("leg B", b);
+      assertSingleBatch(b);
+      assertHardenAnswers(b);
+      assertHardenMarks(b);
+    };
+    if (REPLAY_ROOT !== undefined) {
+      // A replay never reads or records the baseline: leg B's checks run on their own.
+      await legB();
+      console.log(`harden replay: every check passed on ${REPLAY_ROOT} (no baseline, no receipt)`);
+      return;
+    }
     if (!recordRequested(BASELINE_PATH)) await assertGateBaseline(a, BASELINE_PATH, "harden itest");
 
-    await recordAfterBothLegs(
-      a,
-      async () => {
-        const b = await runLeg(scratchRoot, "b", ANSWERS_DIR);
-        dump("leg B, sandbox-harden-answers", b);
-        assertBaselineGreen("leg B", b);
-        assertSingleBatch(b);
-        assertHardenAnswers(b);
-        assertHardenMarks(b);
-      },
-      BASELINE_PATH,
-    );
+    await recordAfterBothLegs(a, legB, BASELINE_PATH);
+    passed = true;
 
     console.log(gateEndLine("harden"));
     await finishGate(() =>
@@ -267,7 +298,14 @@ async function main(): Promise<void> {
       }),
     );
   } finally {
-    await rm(scratchRoot, { recursive: true, force: true });
+    // A replay's root is a kept one: never removed, never re-announced.
+    if (REPLAY_ROOT === undefined)
+      await finishGateRoot(
+        scratchRoot,
+        passed,
+        "harden",
+        `LETHAL_ITEST_HARDEN_REPLAY=${scratchRoot} bun run itest:harden`,
+      );
   }
 }
 
@@ -277,6 +315,7 @@ try {
   // R332: print the reason before any await, so an operator sees it on the console even when
   // the following receipt write is slow or the process is killed before it finishes.
   console.error(formatFailure(err));
+  if (REPLAY_ROOT !== undefined) process.exit(1); // a replay writes no receipt
   await emitFailed("harden", err instanceof Error ? err.message : String(err));
   process.exit(err instanceof BaselineRecordedError ? 3 : nonPassExit(err, 1));
 }
