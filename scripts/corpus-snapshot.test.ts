@@ -1007,6 +1007,23 @@ describe("B5 the heavy-job guard", () => {
       });
     },
   );
+  posix(
+    "R1375: slotted ends with the heat code (75 hot, 2 no sensor) and runs nothing",
+    async () => {
+      for (const [c, want] of [
+        [95, 75],
+        [undefined, 2],
+      ] as const) {
+        const dir = join(fresh("locks"), "lock-dir");
+        await withLockDir(dir, () =>
+          withHeat(c, () => {
+            expect(slotted("cdo", ["snapshot", "cdo", "--master"], undefined, () => {})).toBe(want);
+            expect(existsSync(dir)).toBe(false);
+          }),
+        );
+      }
+    },
+  );
   // R724 both throw sites, called in-process: a spawned `snapshot cdo --master` reads the real
   // do-lethal corpus (`git rev-parse HEAD`) and the cache BEFORE it reaches the guard, so a spawn
   // cannot be kept off a real corpus. These two take only a temp lock dir.
