@@ -1015,12 +1015,22 @@ describe("B5 the heavy-job guard", () => {
         [undefined, 2],
       ] as const) {
         const dir = join(fresh("locks"), "lock-dir");
-        await withLockDir(dir, () =>
-          withHeat(c, () => {
-            expect(slotted("cdo", ["snapshot", "cdo", "--master"], undefined, () => {})).toBe(want);
-            expect(existsSync(dir)).toBe(false);
-          }),
-        );
+        // Were the heat check ever bypassed, slotted would spawn corpus-snapshot for real: its argv is a flag the
+        // strict CLI refuses before any read, and its dump cache is a temp folder, so that child touches no corpus
+        // and nothing under /coord.
+        const oldCache = process.env.LETHAL_DUMP_CACHE;
+        process.env.LETHAL_DUMP_CACHE = join(fresh("cache"), "dumps");
+        try {
+          await withLockDir(dir, () =>
+            withHeat(c, () => {
+              expect(slotted("cdo", ["--r1375-no-such-flag"], undefined, () => {})).toBe(want);
+              expect(existsSync(dir)).toBe(false);
+            }),
+          );
+        } finally {
+          if (oldCache === undefined) Reflect.deleteProperty(process.env, "LETHAL_DUMP_CACHE");
+          else process.env.LETHAL_DUMP_CACHE = oldCache;
+        }
       }
     },
   );
