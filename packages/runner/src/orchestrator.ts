@@ -4827,14 +4827,18 @@ export class LeaseSession {
     // Latch BEFORE `onLost`: no new work may start while its store write runs.
     this.d.safety.latchUnsafe(`lease-lost: ${detail}`);
     if (!first) return;
-    // The emitter never throws (`createEmitter` isolates its subscribers), so the heartbeat still fails closed.
-    this.d.emit({
-      type: "batch-invalidated",
-      batchIndex: this.currentBatchIndex,
-      reason: lostBatchNote(this.d.safety),
-    });
-    this.#lostEventSent = true;
-    this.d.onLost(this.currentBatchIndex);
+    // `createEmitter` isolates its subscribers, so this emit does not throw; `finally` keeps `onLost`'s store write
+    // even if an emitter ever did (the teardown then sends the event, `lostEventSent` being false).
+    try {
+      this.d.emit({
+        type: "batch-invalidated",
+        batchIndex: this.currentBatchIndex,
+        reason: lostBatchNote(this.d.safety),
+      });
+      this.#lostEventSent = true;
+    } finally {
+      this.d.onLost(this.currentBatchIndex);
+    }
   }
 
   #lostEventSent = false;
