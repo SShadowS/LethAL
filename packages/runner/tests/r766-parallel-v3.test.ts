@@ -1278,6 +1278,7 @@ describe("PR-241: packing consecutive units, through a session on 2 lanes", () =
   // PR-395 (R1200): the notice says what the orchestrator decided, not only that a cap is set.
   const ON_LINE = "pack-entries 1000 (PR-241 A/B; experimental)";
   const OFF_LINE = "pack-entries 1000: off under --time-budget";
+  const RECHECK_LINE = "pack-entries 1000: off under the recheck's own time budget";
   const notices = async (packEntries: number | undefined, extra: Partial<SessionConfig>) => {
     const root = await project();
     const { procOf } = await learn(root);
@@ -1299,6 +1300,15 @@ describe("PR-241: packing consecutive units, through a session on 2 lanes", () =
   test("PR-395: a cap under a time budget says packing is off under --time-budget, never on", async () => {
     const lines = await notices(1000, { timeBudgetSeconds: 3600 });
     expect(lines.some((s) => s.includes(OFF_LINE))).toBe(true);
+    expect(lines.some((s) => s.includes(ON_LINE))).toBe(false);
+    expect(lines.some((s) => s.includes(RECHECK_LINE))).toBe(false);
+  });
+
+  // PR-725 (R1373): the nested recheck's budget is its own (`rescaleTimeBudget`): never blame a --time-budget.
+  test("PR-725: a cap under the recheck's own budget says so, never --time-budget", async () => {
+    const lines = await notices(1000, { timeBudgetSeconds: 3600, rescaleTimeBudget: () => 3600 });
+    expect(lines.some((s) => s.includes(RECHECK_LINE))).toBe(true);
+    expect(lines.some((s) => s.includes(OFF_LINE))).toBe(false);
     expect(lines.some((s) => s.includes(ON_LINE))).toBe(false);
   });
 
