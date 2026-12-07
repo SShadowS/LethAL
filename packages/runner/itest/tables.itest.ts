@@ -24,8 +24,7 @@
  * server. See fixtures/README.md for the expected shape.
  */
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, readdir, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { MutantManifest, MutantManifestEntry } from "@lethal/schemata";
@@ -55,6 +54,7 @@ import {
 import { holdFixtureStore, openFixtureStore } from "./fixture-store";
 import { TABLES_FIGURES } from "./gate-expected";
 import { emitFailed, emitPassed, emitSkipped } from "./gate-receipt";
+import { finishGateRoot, gateRoot, keepStoreCopy, legRecorder } from "./gate-scratch";
 import {
   checkGateWarnings,
   collectWarnings,
@@ -857,10 +857,12 @@ async function runOnce(scratchRoot: string, leg: "first" | "second"): Promise<Ru
   // R1241: the fixture's store is SHARED by every gate in this worktree: hold it, and read only this session's run.
   const fixture = openFixtureStore(join(PROJECT_DIR, "lethal.sqlite"));
   const store = fixture.store;
+  // R1370: what the leg checks lands in its root, so a failed run keeps it (read by hand).
+  const rec = await legRecorder(join(scratchRoot, "leg"));
   try {
     const warnings = collectWarnings();
     const report = await runSession({
-      emit: [warnings.subscriber],
+      emit: [warnings.subscriber, rec.subscriber],
       backend,
       store,
       projectDir: PROJECT_DIR,
@@ -880,12 +882,16 @@ async function runOnce(scratchRoot: string, leg: "first" | "second"): Promise<Ru
       // failure landing in the real ~/.lethal store poisons every later gate run until an
       // operator deletes it by hand (observed live). Same reasoning as bcdev.itest.ts.
       quarantineDir: join(scratchRoot, "quarantine"),
-    }).catch((e: unknown) => {
+    }).catch(async (e: unknown) => {
+      await rec.saveWarnings(warnings);
       settleThrown("tables", leg, warnings);
       throw e;
     });
+    await rec.saveReport(report);
+    await rec.saveWarnings(warnings);
     checkGateWarnings("tables", leg, warnings);
     const runId = fixture.ownRunId();
+    await writeFile(join(scratchRoot, "leg", "own-run.json"), `${JSON.stringify({ runId })}\n`);
     const sessionLiveness = store.sessionIdLiveness(runId);
     // GH-24: the report keeps only the tests that REACHED, so the order both control tests ran in,
     // and whether they shared one grouped call, is read from the store's rows (insertion order is
@@ -902,6 +908,7 @@ async function runOnce(scratchRoot: string, leg: "first" | "second"): Promise<Ru
     const repro = killReproductionFailures("tables", report, store, runId);
     return { report, odataCfg, sessionLiveness, reachControlRuns, repro };
   } finally {
+    rec.close();
     fixture.close();
     // Without this the spawned bc-dev MCP child keeps the event loop alive and this script never
     // exits, even on a fully successful run.
@@ -1846,8 +1853,9 @@ async function main(): Promise<void> {
   // per-mutant baseline mismatch instead of an explicit determinism failure.
   // R1241: hold the fixture's shared store for BOTH legs, before either deploys.
   const hold = holdFixtureStore(join(PROJECT_DIR, "lethal.sqlite"));
-  const scratchA = await mkdtemp(join(tmpdir(), "lethal-itest-tables-a-"));
-  const scratchB = await mkdtemp(join(tmpdir(), "lethal-itest-tables-b-"));
+  const scratchA = await gateRoot("itest-tables-a");
+  const scratchB = await gateRoot("itest-tables-b");
+  let passed = false;
   try {
     const first = await runOnce(scratchA, "first");
     // PR-209: print the figures asserted later, BEFORE any assertion, so one record run shows them all. Print only.
@@ -1913,10 +1921,14 @@ async function main(): Promise<void> {
         "cross-run nondeterminism here must surface as an explicit determinism failure, not a " +
         "confusing per-mutant baseline mismatch",
     );
+    passed = true;
   } finally {
+    // R1370: a failed run keeps a copy of the shared store (both legs' runs), taken while this gate still holds it.
+    if (!passed)
+      keepStoreCopy(join(PROJECT_DIR, "lethal.sqlite"), join(scratchA, "store-copy.sqlite"), "tables");
     hold.release();
-    await rm(scratchA, { recursive: true, force: true });
-    await rm(scratchB, { recursive: true, force: true });
+    await finishGateRoot(scratchA, passed, "tables");
+    await finishGateRoot(scratchB, passed, "tables");
   }
 
   console.log(gateEndLine("tables"));
