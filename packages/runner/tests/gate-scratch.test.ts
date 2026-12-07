@@ -7,7 +7,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import {
   EVENTS_FILE,
   finishGateRoot,
@@ -37,10 +37,18 @@ describe("R1372: replayRootsOf and liveSkips", () => {
   test("replayRootsOf returns the kept roots in order, and refuses a wrong count or a missing root by name", async () => {
     const a = await scratch();
     const b = await scratch();
-    expect(replayRootsOf(`${a}:${b}`, 2, "g")).toEqual([a, b]);
+    // path.delimiter: a Windows root (D:\...) holds a ":" itself, so ":" cannot separate roots there.
+    expect(replayRootsOf(`${a}${delimiter}${b}`, 2, "g")).toEqual([a, b]);
     expect(() => replayRootsOf(a, 2, "g")).toThrow("g replay: expected 2 kept root(s)");
-    expect(() => replayRootsOf(`${a}:${b}/gone`, 2, "g")).toThrow(
-      `g replay: kept root ${b}/gone does not exist`,
+    const gone = join(b, "gone");
+    expect(() => replayRootsOf(`${a}${delimiter}${gone}`, 2, "g")).toThrow(
+      `g replay: kept root ${gone} does not exist`,
+    );
+    // A Windows-shaped root splits only on the delimiter: "C:" stays inside its root.
+    expect(() => replayRootsOf("C:\\kept\\a;C:\\kept\\b", 2, "g")).toThrow(
+      delimiter === ";"
+        ? "g replay: kept root C:\\kept\\a does not exist"
+        : "expected 2 kept root(s)",
     );
   });
 

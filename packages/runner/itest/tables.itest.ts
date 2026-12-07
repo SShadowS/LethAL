@@ -26,7 +26,7 @@
 import assert from "node:assert/strict";
 import { existsSync, writeFileSync } from "node:fs";
 import { mkdir, readFile, readdir } from "node:fs/promises";
-import { basename, dirname, join } from "node:path";
+import { basename, delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { MutantManifest, MutantManifestEntry } from "@lethal/schemata";
 import type { ActivationConfig } from "../src/activation";
@@ -2026,7 +2026,7 @@ async function main(): Promise<void> {
     if (!passed)
       keepStoreCopy(join(PROJECT_DIR, "lethal.sqlite"), join(scratchA, STORE_COPY), "tables");
     hold.release();
-    const replayCmd = `LETHAL_ITEST_TABLES_REPLAY=${scratchA}:${scratchB} bun run itest:tables`;
+    const replayCmd = `LETHAL_ITEST_TABLES_REPLAY=${scratchA}${delimiter}${scratchB} bun run itest:tables`;
     await finishGateRoot(scratchA, passed, "tables", replayCmd);
     await finishGateRoot(scratchB, passed, "tables", replayCmd);
   }

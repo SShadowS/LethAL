@@ -21,7 +21,7 @@
 import assert from "node:assert/strict";
 import { existsSync, writeFileSync } from "node:fs";
 import { mkdir, readFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ActivationConfig } from "../src/activation";
 import { ArtifactCompiler, defaultArtifactIo } from "../src/artifact";
@@ -863,7 +863,7 @@ async function main(): Promise<void> {
     if (!passed)
       keepStoreCopy(join(PROJECT_DIR, "lethal.sqlite"), join(scratchA, STORE_COPY), "bcdev");
     hold.release();
-    const replayCmd = `LETHAL_ITEST_BCDEV_REPLAY=${scratchA}:${scratchB} bun run itest:bcdev`;
+    const replayCmd = `LETHAL_ITEST_BCDEV_REPLAY=${scratchA}${delimiter}${scratchB} bun run itest:bcdev`;
     await finishGateRoot(scratchA, passed, "bcdev", replayCmd);
     await finishGateRoot(scratchB, passed, "bcdev", replayCmd);
   }

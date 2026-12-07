@@ -17,7 +17,7 @@ import { Database } from "bun:sqlite";
 import { closeSync, existsSync, openSync, readFileSync, writeSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import type { EventSubscriber, RunEvent } from "../src/events";
 import { createNdjsonSink } from "../src/progress-ndjson";
 import type { SessionReport } from "../src/report";
@@ -149,7 +149,8 @@ export async function readSavedEvents(dir: string, what: string): Promise<RunEve
 
 /**
  * R1372: a replay's kept roots, from `LETHAL_ITEST_<GATE>_REPLAY`. A gate with more than one root names them all,
- * `:`-separated, in the order its kept-root line printed them. Refuses a wrong count or a missing directory by name.
+ * separated by `path.delimiter` (`:`, or `;` on Windows, where a drive letter holds a `:`), in the order its kept-root
+ * line printed them. Refuses a wrong count or a missing directory by name.
  */
 export function replayRootsOf(
   value: string,
@@ -162,10 +163,10 @@ export function replayRootsOf(
     throw new Error(
       `${gate} replay: refuses ${OBSERVE_WARNINGS_ENV}: a replay must check the warning sets`,
     );
-  const roots = value.split(":").filter((r) => r !== "");
+  const roots = value.split(delimiter).filter((r) => r !== "");
   if (roots.length !== count)
     throw new Error(
-      `${gate} replay: expected ${count} kept root(s), ":"-separated, got ${roots.length} in "${value}"`,
+      `${gate} replay: expected ${count} kept root(s), "${delimiter}"-separated, got ${roots.length} in "${value}"`,
     );
   for (const r of roots)
     if (!existsSync(r)) throw new Error(`${gate} replay: kept root ${r} does not exist`);
