@@ -26,7 +26,10 @@ const unwrapAwait = (e: ts.Expression): ts.Expression =>
     ? unwrapAwait(e.expression)
     : ts.isParenthesizedExpression(e)
       ? unwrapAwait(e.expression)
-      : e;
+      : // A replayable gate's `REPLAY_ROOT ?? (await gateRoot(...))`: the live root is the right side.
+        ts.isBinaryExpression(e) && e.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken
+        ? unwrapAwait(e.right)
+        : e;
 
 const mentionsTmpdir = (n: ts.Node): boolean =>
   (ts.isCallExpression(n) && calleeName(n) === "tmpdir") ||
@@ -98,6 +101,14 @@ describe("the guard turns red on each way of getting it wrong", () => {
 
   test("a gate that follows the rules has no problem", () => {
     expect(scratchProblems("g.itest.ts", good)).toEqual([]);
+  });
+
+  test("a replayable gate's `REPLAY ?? gateRoot(...)` root counts, and is still held to the rules", () => {
+    const replay = `const root = REPLAY_ROOT ?? (await gateRoot("g"));\ntry { run(root); } finally { if (REPLAY_ROOT === undefined) await finishGateRoot(root, passed, "g", "cmd"); }`;
+    expect(scratchProblems("g.itest.ts", replay)).toEqual([]);
+    expect(scratchProblems("g.itest.ts", `${replay}\nawait rm(root, { recursive: true });`)).toEqual([
+      "g.itest.ts: removes its root root by hand",
+    ]);
   });
 
   test("removing the root by hand is refused (the orchestrator's red check)", () => {
