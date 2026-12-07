@@ -24,8 +24,8 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, readdir, rm } from "node:fs/promises";
-import { hostname, tmpdir } from "node:os";
+import { mkdir, mkdtemp, readFile, readdir } from "node:fs/promises";
+import { hostname } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { IDENTITY_SCHEME } from "@lethal/schemata";
@@ -67,6 +67,7 @@ import {
   readFixtureConfig,
 } from "./config-path";
 import { emitFailed, emitPassed, emitSkipped } from "./gate-receipt";
+import { finishGateRoot, gateRoot, legRecorder } from "./gate-scratch";
 import {
   type WarningCollector,
   checkGateWarnings,
@@ -257,7 +258,8 @@ async function main(): Promise<void> {
     throw new Error("could not locate alc.exe/altool.exe under the AL Language extension install");
   }
 
-  const scratch = await mkdtemp(join(tmpdir(), "lethal-itest-agreement-"));
+  const scratch = await gateRoot("itest-agreement");
+  let passed = false;
   const outputDir = join(scratch, "publish");
   await mkdir(outputDir, { recursive: true });
   const odataCfg = {
@@ -316,10 +318,12 @@ async function main(): Promise<void> {
   const fullRun = async (leg: "a" | "b", dbPath: string, testDir: string) => {
     const backend = connect();
     const store = new ResultsStore(dbPath);
+    // R1370: what the leg checks lands in the root, so a failed run keeps it (read by hand).
+    const rec = await legRecorder(join(scratch, `leg-${leg}`));
     try {
       const warnings = collectWarnings();
       const report = await runSession({
-        emit: [warnings.subscriber],
+        emit: [warnings.subscriber, rec.subscriber],
         backend,
         store,
         projectDir: PROJECT_DIR,
@@ -332,10 +336,13 @@ async function main(): Promise<void> {
         resourceServerInstance: bcdev.serverInstance,
         // A SCRATCH quarantine dir, never the real ~/.lethal store (see bcdev.itest.ts).
         quarantineDir: join(scratch, `quarantine-${leg}`),
-      }).catch((e: unknown) => {
+      }).catch(async (e: unknown) => {
+        await rec.saveWarnings(warnings);
         settleThrown("agreement", leg, warnings);
         throw e;
       });
+      await rec.saveReport(report);
+      await rec.saveWarnings(warnings);
       // R582: every kill was re-run under the mutant (verify's own kills are not evidenced:
       // `VerifyResult` carries no marker).
       assertKillsReproduced(
@@ -347,6 +354,7 @@ async function main(): Promise<void> {
       checkGateWarnings("agreement", leg, warnings);
       return report;
     } finally {
+      rec.close();
       store.close();
       await backend.close();
     }
@@ -805,8 +813,9 @@ async function main(): Promise<void> {
         ].join("\n"),
       );
     }
+    passed = true;
   } finally {
-    await rm(scratch, { recursive: true, force: true }).catch(() => {});
+    await finishGateRoot(scratch, passed, "verify-agreement").catch(() => {});
   }
 
   /**
