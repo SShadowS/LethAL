@@ -55,10 +55,12 @@
  *
  * Connection details come from the gitignored `fixtures/sandbox-data/lethal.config.local.json`,
  * the same file `itest:tables` reads, and the fixture's test app must already be published there.
+ *
+ * Replay (R1370): a failed live run keeps its root; `LETHAL_ITEST_CHUNKED_REPLAY=<root>` runs every check on what the
+ * two legs saved, with no server and no receipt.
  */
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ActivationConfig } from "../src/activation";
@@ -91,6 +93,7 @@ import {
 } from "./config-path";
 import { CHUNKED_FIGURES, TABLES_FIGURES } from "./gate-expected";
 import { emitFailed, emitPassed, emitSkipped } from "./gate-receipt";
+import { finishGateRoot, gateRoot, legRecorder, readSavedLeg } from "./gate-scratch";
 import { CHUNKED_SUBLEGS } from "./gate-sublegs";
 import {
   checkGateWarnings,
@@ -104,7 +107,9 @@ import {
 import { killReproductionFailures, latestRunId } from "./kill-reproduction";
 import { assertReachEvidence, assertReachIdenticalAcrossLegs } from "./reach-evidence";
 
-if (!process.env.LETHAL_ITEST_CHUNKED) {
+const REPLAY_ROOT = process.env.LETHAL_ITEST_CHUNKED_REPLAY;
+
+if (!process.env.LETHAL_ITEST_CHUNKED && REPLAY_ROOT === undefined) {
   console.log("chunked itest: skipped (set LETHAL_ITEST_CHUNKED=1 to run against a live server)");
   const challenged = await emitSkipped("chunked", "the leg's env var is unset");
   process.exit(challenged ? 1 : 0);
@@ -118,6 +123,7 @@ const CONFIG_LOCAL_PATH = itestConfigPath(PROJECT_DIR);
 printItestTarget(CONFIG_LOCAL_PATH);
 const LAUNCH_LOCAL_PATH = itestLaunchPath(PROJECT_DIR);
 const SELECTOR_IDS = { selectorId: 79399, controlId: 79398, tableId: 79397 };
+if (REPLAY_ROOT !== undefined) console.log(`[itest replay] ${REPLAY_ROOT}: no server is called`);
 
 /** The slice: the only file in this fixture whose kills reach ordered position 5. */
 const ONLY = ["src/DataMain.Table.al"];
@@ -283,10 +289,13 @@ async function runLeg(scratchRoot: string, maxMethodsPerCall?: number): Promise<
   // A SCRATCH store, not the fixture's own lethal.sqlite: this gate runs a NARROWED slice twice
   // and must not disturb `itest:tables`' resume history in fixtures/sandbox-data/lethal.sqlite.
   const store = new ResultsStore(join(scratchRoot, "chunked.sqlite"));
+  const leg = maxMethodsPerCall === undefined ? "control" : "chunked";
+  // R1370: the leg's events go to disk as they happen, so a failed run keeps them.
+  const rec = await legRecorder(scratchRoot);
   try {
     const warnings = collectWarnings();
     const report = await runSession({
-      emit: [warnings.subscriber],
+      emit: [warnings.subscriber, rec.subscriber],
       backend,
       store,
       projectDir: PROJECT_DIR,
@@ -302,12 +311,27 @@ async function runLeg(scratchRoot: string, maxMethodsPerCall?: number): Promise<
       resourceServer: bcdev.server,
       resourceServerInstance: bcdev.serverInstance,
       quarantineDir: join(scratchRoot, "quarantine"),
-    }).catch((e: unknown) => {
-      settleThrown("chunked", maxMethodsPerCall === undefined ? "control" : "chunked", warnings);
+    }).catch(async (e: unknown) => {
+      await rec.saveWarnings(warnings).catch(() => {}); // the session's error wins
+      settleThrown("chunked", leg, warnings);
       throw e;
     });
-    checkGateWarnings("chunked", maxMethodsPerCall === undefined ? "control" : "chunked", warnings);
+    await rec.saveReport(report);
+    await rec.saveWarnings(warnings);
+  } finally {
+    rec.close();
+    store.close();
+    await backend.close();
+  }
+  return readLeg(scratchRoot, leg);
+}
 
+/** A leg's checks and store reads, on what it SAVED (R1370): live right after the session, or on a kept root. */
+async function readLeg(scratchRoot: string, leg: "control" | "chunked"): Promise<LegResult> {
+  const { report, warnings } = await readSavedLeg(scratchRoot, `chunked/${leg}`);
+  checkGateWarnings("chunked", leg, warnings);
+  const store = new ResultsStore(join(scratchRoot, "chunked.sqlite"));
+  try {
     const runId = latestRunId(store);
     const codeOf = new Map<number, string>();
     for (const r of store.db
@@ -323,16 +347,10 @@ async function runLeg(scratchRoot: string, maxMethodsPerCall?: number): Promise<
       .all(runId) as ChunkedRow[];
     // R582: the re-runs under the mutant are folded apart from the covering calls.
     const fold = foldChunkedRows(rows, codeOf);
-    const repro = killReproductionFailures(
-      maxMethodsPerCall === undefined ? "chunked/control" : "chunked/chunked",
-      report,
-      store,
-      runId,
-    );
+    const repro = killReproductionFailures(`chunked/${leg}`, report, store, runId);
     return { report, ...fold, repro };
   } finally {
     store.close();
-    await backend.close();
   }
 }
 
@@ -385,14 +403,21 @@ function dump(leg: string, r: SessionReport): void {
 
 async function main(): Promise<void> {
   preflightObserve();
-  const scratch = await mkdtemp(join(tmpdir(), "lethal-itest-chunked-"));
+  const scratch = REPLAY_ROOT ?? (await gateRoot("itest-chunked"));
+  let passed = false;
   try {
     console.log("chunked itest: leg 1 of 2 — unbounded (the control)");
-    const control = await runLeg(join(scratch, "control"));
+    const control =
+      REPLAY_ROOT === undefined
+        ? await runLeg(join(scratch, "control"))
+        : await readLeg(join(scratch, "control"), "control");
     dump("unbounded", control.report);
 
     console.log(`chunked itest: leg 2 of 2 — --max-methods-per-call ${CHUNK}`);
-    const chunked = await runLeg(join(scratch, "chunked"), CHUNK);
+    const chunked =
+      REPLAY_ROOT === undefined
+        ? await runLeg(join(scratch, "chunked"), CHUNK)
+        : await readLeg(join(scratch, "chunked"), "chunked");
     dump(`chunked ${CHUNK}`, chunked.report);
 
     // 1. The control's own numbers, so a change in the FIXTURE is caught here rather than being
@@ -551,6 +576,11 @@ async function main(): Promise<void> {
       4,
       `control: M0019's replay ran ${controlReplay.length} method(s), expected 4 (its killer is at ORDERED position 4 when nothing is chunked). If this is 2, the two legs are not actually running different chunkings and the gate proves nothing`,
     );
+    passed = true;
+    if (REPLAY_ROOT !== undefined) {
+      console.log(`chunked replay: every check passed on ${REPLAY_ROOT} (no receipt)`);
+      return;
+    }
 
     console.log(gateEndLine("chunked"));
     await finishGate(() =>
@@ -560,7 +590,14 @@ async function main(): Promise<void> {
       }),
     );
   } finally {
-    await rm(scratch, { recursive: true, force: true });
+    // A replay's root is a kept one: never removed, never re-announced.
+    if (REPLAY_ROOT === undefined)
+      await finishGateRoot(
+        scratch,
+        passed,
+        "chunked",
+        `LETHAL_ITEST_CHUNKED_REPLAY=${scratch} bun run itest:chunked`,
+      );
   }
 }
 
@@ -568,6 +605,7 @@ main().catch(async (err) => {
   // R346: print the reason before any await, as R332 does, so a kill during the receipt write
   // cannot hide it.
   console.error(formatFailure(err));
+  if (REPLAY_ROOT !== undefined) process.exit(1); // a replay writes no receipt
   await emitFailed("chunked", err instanceof Error ? err.message : String(err));
   process.exit(nonPassExit(err, 1));
 });

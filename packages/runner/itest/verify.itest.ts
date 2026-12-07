@@ -27,8 +27,8 @@
  */
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
-import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
-import { hostname, tmpdir } from "node:os";
+import { cp, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
+import { hostname } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ArtifactCompiler, defaultArtifactIo } from "../src/artifact";
@@ -58,6 +58,7 @@ import {
   readFixtureConfig,
 } from "./config-path";
 import { emitFailed, emitPassed, emitSkipped } from "./gate-receipt";
+import { finishGateRoot, gateRoot, legRecorder } from "./gate-scratch";
 import {
   type WarningCollector,
   checkGateWarnings,
@@ -199,7 +200,8 @@ async function main(): Promise<void> {
     );
   }
 
-  const scratch = await mkdtemp(join(tmpdir(), "lethal-itest-verify-"));
+  const scratch = await gateRoot("itest-verify");
+  let passed = false;
   const outputDir = join(scratch, "publish");
   await mkdir(outputDir, { recursive: true });
   const compiler = new ArtifactCompiler(
@@ -252,6 +254,8 @@ async function main(): Promise<void> {
   );
   const dbPath = join(scratch, "verify.sqlite");
   let store: ResultsStore | undefined = new ResultsStore(dbPath);
+  // R1370: what step 1's session checks lands in the root, so a failed run keeps it (read by hand).
+  const rec = await legRecorder(join(scratch, "leg"));
 
   try {
     // Printed first, as the other gates do: which control app and BC build this ran against.
@@ -262,7 +266,7 @@ async function main(): Promise<void> {
     // ---- 1. The gate-equivalent run: leaves a guarded build installed with a trusted record.
     const warnings = collectWarnings();
     const report = await runSession({
-      emit: [warnings.subscriber],
+      emit: [warnings.subscriber, rec.subscriber],
       backend,
       store,
       projectDir: PROJECT_DIR,
@@ -277,10 +281,14 @@ async function main(): Promise<void> {
       resourceServerInstance: bcdev.serverInstance,
       // A SCRATCH quarantine dir for the full run, for the reason bcdev.itest.ts gives.
       quarantineDir: join(scratch, "quarantine"),
-    }).catch((e: unknown) => {
+    }).catch(async (e: unknown) => {
+      await rec.saveWarnings(warnings).catch(() => {}); // the session's error wins
       settleThrown("verify", "run", warnings);
       throw e;
     });
+    rec.close();
+    await rec.saveReport(report);
+    await rec.saveWarnings(warnings);
     // R582: every kill of the full run was re-run under the mutant (verify's own kills in step 3
     // are not evidenced: `VerifyResult` carries no marker).
     assertKillsReproduced("verify", report, store, latestRunId(store)); // a scratch store (R1241)
@@ -810,10 +818,12 @@ async function main(): Promise<void> {
     console.log(
       `step 6: wall-time ratio verify/full run = ${verifyMs} / ${fullRunMs} ms = ${(verifyMs / fullRunMs).toFixed(3)} (recorded, not gated)`,
     );
+    passed = true;
   } finally {
+    rec.close();
     store?.close();
     await backend.close();
-    await rm(scratch, { recursive: true, force: true }).catch(() => {});
+    await finishGateRoot(scratch, passed, "verify").catch(() => {});
   }
 
   console.log(gateEndLine("verify"));

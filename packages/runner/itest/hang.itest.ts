@@ -47,8 +47,8 @@
  */
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { mkdir, mkdtemp, readFile, readdir, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { existsSync } from "node:fs";
+import { mkdir, readFile, readdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ActivationConfig } from "../src/activation";
@@ -76,6 +76,7 @@ import {
 } from "./config-path";
 import { HANG_FIGURES } from "./gate-expected";
 import { emitFailed, emitPassed, emitSkipped } from "./gate-receipt";
+import { finishGateRoot, gateRoot, legRecorder } from "./gate-scratch";
 import { HANG_SUBLEGS } from "./gate-sublegs";
 import {
   checkGateWarnings,
@@ -217,6 +218,9 @@ async function crashed(kind: string, err: unknown): Promise<void> {
   } catch (receiptErr) {
     console.error(`  receipt write failed: ${formatFailure(receiptErr)}`);
   }
+  // R1370: process.exit skips main's finally, so say here that the root is kept.
+  if (scratchRootForEvidence !== undefined && existsSync(scratchRootForEvidence))
+    await finishGateRoot(scratchRootForEvidence, false, "hang");
   process.exit(stopReason !== undefined ? 5 : 1);
 }
 process.on("uncaughtException", (err) => void crashed("uncaught exception", err));
@@ -580,6 +584,9 @@ async function runLeg(scratchRoot: string, mode: LegMode): Promise<LegResult> {
       }
     }
   };
+  // R1370: the leg's events (which every array above is built from), its report and warnings land
+  // in the root as they happen, so a failed run keeps them (read by hand).
+  const rec = await legRecorder(join(scratchRoot, `leg-${mode}`));
   const sessionCfg = {
     backend,
     store,
@@ -606,7 +613,7 @@ async function runLeg(scratchRoot: string, mode: LegMode): Promise<LegResult> {
     resourceServer: bcdev.server,
     resourceServerInstance: bcdev.serverInstance,
     quarantineDir,
-    emit: [collect, gateWarnings.subscriber],
+    emit: [collect, gateWarnings.subscriber, rec.subscriber],
   };
   try {
     if (mode === "baseline") {
@@ -617,6 +624,8 @@ async function runLeg(scratchRoot: string, mode: LegMode): Promise<LegResult> {
       setLegState("armed");
     }
     const report = await runSession(sessionCfg);
+    await rec.saveReport(report);
+    await rec.saveWarnings(gateWarnings);
     const testRows = store.db
       .query(
         "SELECT mutant_code, mutant_row_id, codeunit_name, method, outcome, duration_ms, failure_message, op_kind FROM test_results ORDER BY id",
@@ -642,10 +651,12 @@ async function runLeg(scratchRoot: string, mode: LegMode): Promise<LegResult> {
       repro,
     };
   } catch (e) {
+    await rec.saveWarnings(gateWarnings).catch(() => {});
     // R736 rule: the run's own error wins; its codes are printed, never asserted.
     settleThrown("hang", mode, gateWarnings);
     throw e;
   } finally {
+    rec.close();
     store.close();
     // Without this the spawned bc-dev MCP child keeps the event loop alive and the script hangs —
     // which would be a particularly poor failure mode for the hang gate.
@@ -1160,9 +1171,10 @@ async function main(): Promise<void> {
   preflightObserve();
   // R332: refuse in seconds, before any live work, when the SINGLE leg's baseline is missing.
   preflightGateBaseline(SINGLE_BASELINE_PATH, "hang itest SINGLE leg");
-  const scratchRoot = await mkdtemp(join(tmpdir(), "lethal-hang-itest-"));
+  const scratchRoot = await gateRoot("hang-itest");
   scratchRootForEvidence = scratchRoot;
   let odataCfg: ActivationConfig | undefined;
+  let passed = false;
   try {
     // ON first: it leaves the tier clean, so a failure here is not confounded by the OFF leg's
     // deliberate quarantine.
@@ -1234,6 +1246,7 @@ async function main(): Promise<void> {
       throw err;
     }
     checkGateWarnings("hang", "off", off.gateWarnings);
+    passed = true;
 
     console.log(gateEndLine("hang"));
     await finishGate(() =>
@@ -1260,7 +1273,7 @@ async function main(): Promise<void> {
     } else if (odataCfg !== undefined) {
       await teardown(odataCfg);
     }
-    await rm(scratchRoot, { recursive: true, force: true });
+    await finishGateRoot(scratchRoot, passed, "hang");
   }
 }
 

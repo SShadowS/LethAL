@@ -57,6 +57,15 @@ process.env.LETHAL_TEST_FAKE_HOME = fake;
 // R952: the heavy-slot memory rule reads this folder, not /sys/fs/cgroup. A folder that does not
 // exist reads as "no cgroup": the rule is off unless a test writes its own readings and points here.
 process.env.LETHAL_HEAVY_CGROUP_DIR = join(fake, "no-cgroup");
+// PR-720: heavy-slot.sh's heat wait reads a fake, cool acpitz zone, never the host's (CI has none), and takes its
+// readings with no pause. A test of the wait itself points LETHAL_THERMAL_ROOT at its own zone.
+const thermal = join(fake, "thermal");
+mkdirSync(join(thermal, "thermal_zone0"), { recursive: true });
+writeFileSync(join(thermal, "thermal_zone0", "type"), "acpitz\n");
+writeFileSync(join(thermal, "thermal_zone0", "temp"), "40000\n");
+process.env.LETHAL_THERMAL_ROOT = thermal;
+process.env.LETHAL_HEAT_INTERVAL_S = "0";
+Reflect.deleteProperty(process.env, "LETHAL_HEAT_WAIT_SKIP");
 // PR-584: tests never read the host's suspend log under /coord; a missing file reads as "no log on this host".
 process.env.LETHAL_SLEEP_LOG = join(fake, "no-sleep-log.jsonl");
 // PR-658: no freeze-watch worker per runSession in tests (a loaded VERIFY could make it fire); tests inject a reading.

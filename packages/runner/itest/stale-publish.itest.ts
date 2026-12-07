@@ -37,17 +37,8 @@
  */
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import {
-  access,
-  copyFile,
-  mkdir,
-  mkdtemp,
-  readFile,
-  readdir,
-  rm,
-  writeFile,
-} from "node:fs/promises";
-import { hostname, tmpdir } from "node:os";
+import { access, copyFile, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { hostname } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { InstrumentedFile, MutantManifest, SelectorConfig } from "@lethal/schemata";
@@ -77,6 +68,7 @@ import {
   readFixtureConfig,
 } from "./config-path";
 import { emitFailed, emitPassed, emitSkipped } from "./gate-receipt";
+import { finishGateRoot, gateRoot } from "./gate-scratch";
 
 if (!process.env.LETHAL_ITEST_BCDEV) {
   console.log(
@@ -686,7 +678,8 @@ async function main(): Promise<void> {
     );
   }
 
-  const scratchRoot = await mkdtemp(join(tmpdir(), "lethal-itest-stale-publish-"));
+  const scratchRoot = await gateRoot("itest-stale-publish");
+  let passed = false;
   const outputDir = join(scratchRoot, "publish");
   await mkdir(outputDir, { recursive: true });
 
@@ -769,13 +762,15 @@ async function main(): Promise<void> {
   try {
     await probeA(ctx);
     await probeB(ctx);
+    passed = true;
     console.log("\nstale-publish itest: PASS (Probe A + Probe B)");
     await emitPassed("stale-publish", {
       sublegs: ["probe-a", "probe-b"],
       artifacts: { reported: false },
     });
   } finally {
-    await rm(scratchRoot, { recursive: true, force: true }).catch(() => {});
+    // R1370: a failed run keeps its compiled artifacts (no session, so nothing else to save).
+    await finishGateRoot(scratchRoot, passed, "stale-publish").catch(() => {});
   }
 }
 

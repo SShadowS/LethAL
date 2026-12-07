@@ -16,6 +16,10 @@ on:
   pull_request:
   workflow_dispatch:
 
+# PR-720: CI has no acpitz sensor, so heavy-slot.sh's heat wait is skipped here (honoured only under GitHub Actions).
+env:
+  LETHAL_HEAT_WAIT_SKIP: "1"
+
 jobs:
   check:
     # The Windows unit job. The BC containers LethAL drives are Windows, and so was every
