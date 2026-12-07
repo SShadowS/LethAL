@@ -23,8 +23,8 @@
  */
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
-import { hostname, tmpdir } from "node:os";
+import { cp, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
+import { hostname } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { IDENTITY_SCHEME } from "@lethal/schemata";
@@ -61,6 +61,7 @@ import {
   readFixtureConfig,
 } from "./config-path";
 import { emitFailed, emitPassed, emitSkipped } from "./gate-receipt";
+import { finishGateRoot, gateRoot, legRecorder } from "./gate-scratch";
 import {
   type WarningCollector,
   checkGateWarnings,
@@ -188,7 +189,8 @@ async function main(): Promise<void> {
   }
   const testAppVersion = await expectedTestAppVersion(TEST_DIR);
 
-  const scratch = await mkdtemp(join(tmpdir(), "lethal-itest-testapp-"));
+  const scratch = await gateRoot("itest-testapp");
+  let passed = false;
   const outputDir = join(scratch, "publish");
   await mkdir(outputDir, { recursive: true });
   const compiler = new ArtifactCompiler(
@@ -254,6 +256,8 @@ async function main(): Promise<void> {
   };
   const instrumentedDir = join(scratch, "instrumented");
   const store = new ResultsStore(join(scratch, "testapp.sqlite"));
+  // R1370: what step 1's session checks lands in the root, so a failed run keeps it (read by hand).
+  const rec = await legRecorder(join(scratch, "leg"));
 
   try {
     // Printed first, as the other gates do: which control app and BC build this ran against.
@@ -264,7 +268,7 @@ async function main(): Promise<void> {
     // ---- 1. The gate-equivalent run: leaves a guarded build installed with a trusted record.
     const warnings = collectWarnings();
     const report = await runSession({
-      emit: [warnings.subscriber],
+      emit: [warnings.subscriber, rec.subscriber],
       backend,
       store,
       projectDir: PROJECT_DIR,
@@ -272,10 +276,14 @@ async function main(): Promise<void> {
       instrumentedDir,
       selectorIds: SELECTOR_IDS,
       ...shared,
-    }).catch((e: unknown) => {
+    }).catch(async (e: unknown) => {
+      await rec.saveWarnings(warnings);
       settleThrown("testapp", "run", warnings);
       throw e;
     });
+    rec.close();
+    await rec.saveReport(report);
+    await rec.saveWarnings(warnings);
     // R582: every kill of the full run was re-run under the mutant.
     assertKillsReproduced("testapp", report, store, latestRunId(store)); // a scratch store (R1241)
     checkGateWarnings("testapp", "run", warnings);
@@ -573,10 +581,12 @@ async function main(): Promise<void> {
         ].join("\n"),
       );
     }
+    passed = true;
   } finally {
+    rec.close();
     store.close();
     await backend.close();
-    await rm(scratch, { recursive: true, force: true }).catch(() => {});
+    await finishGateRoot(scratch, passed, "testapp").catch(() => {});
   }
 
   console.log(gateEndLine("testapp"));
