@@ -15767,7 +15767,7 @@ describe("runSession — R1374: one note per row in the store and the report, lo
       .query("SELECT mutant_code AS code, verdict, failure_note AS note FROM mutants ORDER BY mutant_code")
       .all() as Array<{ code: string; verdict: string; note: string | null }>;
     const reported = report.mutants
-      .map((m) => ({ code: m.mutantCode, verdict: m.verdict, note: m.failureNote ?? null }))
+      .map((m) => ({ code: m.mutantCode, verdict: String(m.verdict), note: m.failureNote ?? null }))
       .sort((a, b) => a.code.localeCompare(b.code));
     return { stored, reported };
   }
