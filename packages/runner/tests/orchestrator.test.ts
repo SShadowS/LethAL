@@ -15838,6 +15838,7 @@ describe("runSession — R1374: one note per row in the store and the report, lo
       "UNATTESTED",
     ]);
     expect(r.stored.map((x) => x.code)).toContain("M0001"); // non-vacuous: scored before the loss
+    expect(r.stored.map((x) => x.code)).toContain("M0002"); // and one recorded after it (the gate's lost note)
     expect(every(r.stored, LOST)).toBe(true);
     expect(r.reported).toEqual(r.stored);
   });
