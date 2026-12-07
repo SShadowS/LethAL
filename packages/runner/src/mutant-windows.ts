@@ -340,6 +340,8 @@ export class TimeBudget {
     private readonly startMs: number,
     /** PR-599: public, so a mutant's call costs are timed on the same (seamed) monotonic clock. */
     readonly now: () => number,
+    /** PR-725 (R1373): the budget is the recheck's own (`rescaleTimeBudget`), not a user's `--time-budget`. */
+    readonly internal = false,
   ) {}
   /** R955: set by `stop()` (a SIGTERM or SIGINT); the budget is then spent, whatever the clock says. */
   signalled = false;

@@ -10390,6 +10390,7 @@ async function runSessionBody(
     cfg.timeBudgetSeconds ?? Number.POSITIVE_INFINITY,
     clockMs(),
     clockMs,
+    cfg.rescaleTimeBudget !== undefined, // PR-725: only the nested recheck sets it
   );
   // PR-277 (R1158, amendment 1): the first signal spends the budget and stops a recheck in progress gracefully (its
   // nested budget); the second aborts it and closes the daemons, so nothing the report waits on can hang.
@@ -19550,6 +19551,11 @@ async function runMutantsParallel(
   if (askedCap !== undefined) {
     if (packOn) {
       console.warn(`[lethal] al-runner-v3 pack-entries ${askedCap} (PR-241 A/B; experimental)`);
+    } else if (budgeted && args.timeBudget?.internal === true) {
+      // PR-725 (R1373): a nested recheck's budget is its own (`rescaleTimeBudget`), never the user's --time-budget.
+      console.warn(
+        `[lethal] al-runner-v3 pack-entries ${askedCap}: off under the recheck's own time budget (PR-621; a budget stop must lose at most one unit's request)`,
+      );
     } else if (budgeted) {
       console.warn(
         `[lethal] al-runner-v3 pack-entries ${askedCap}: off under --time-budget (PR-241: a budget clamps each prefetch deadline, so packed requests are not sent; run without --time-budget to pack)`,
