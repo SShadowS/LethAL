@@ -1925,7 +1925,11 @@ async function main(): Promise<void> {
   } finally {
     // R1370: a failed run keeps a copy of the shared store (both legs' runs), taken while this gate still holds it.
     if (!passed)
-      keepStoreCopy(join(PROJECT_DIR, "lethal.sqlite"), join(scratchA, "store-copy.sqlite"), "tables");
+      keepStoreCopy(
+        join(PROJECT_DIR, "lethal.sqlite"),
+        join(scratchA, "store-copy.sqlite"),
+        "tables",
+      );
     hold.release();
     await finishGateRoot(scratchA, passed, "tables");
     await finishGateRoot(scratchB, passed, "tables");

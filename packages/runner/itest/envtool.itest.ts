@@ -127,13 +127,7 @@ import { readFixtureConfig } from "./config-path";
 import { holdFixtureStore, openFixtureStore } from "./fixture-store";
 import { ENVTOOL_FIGURES } from "./gate-expected";
 import { emitFailed, emitPassed, emitSkipped } from "./gate-receipt";
-import {
-  finishGateRoot,
-  gateRoot,
-  keepStoreCopy,
-  legRecorder,
-  readSavedLeg,
-} from "./gate-scratch";
+import { finishGateRoot, gateRoot, keepStoreCopy, legRecorder, readSavedLeg } from "./gate-scratch";
 import {
   type WarningCollector,
   checkGateWarnings,

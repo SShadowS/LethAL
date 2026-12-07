@@ -211,8 +211,7 @@ async function readLeg(scratchRoot: string): Promise<SessionReport> {
 async function main(): Promise<void> {
   preflightObserve();
   if (REPLAY_ROOT === undefined) preflightGateBaseline(BASELINE_PATH, "bcdev names itest");
-  const root = REPLAY_ROOT ?? (await gateRoot("bcdev-names"));
-  let passed = false;
+  const root = REPLAY_ROOT ?? (await gateRoot("bcdev-names"));  let passed = false;
   try {
     const fenced =
       REPLAY_ROOT === undefined
@@ -225,7 +224,9 @@ async function main(): Promise<void> {
       `  names leg (bcdev): fenced killed=${c.killed} survived=${c.survived} noCoverage=${c.noCoverage}`,
     );
     if (REPLAY_ROOT !== undefined) {
-      console.log(`bcdev-names replay: every check passed on ${REPLAY_ROOT} (no baseline, no receipt)`);
+      console.log(
+        `bcdev-names replay: every check passed on ${REPLAY_ROOT} (no baseline, no receipt)`,
+      );
       return;
     }
     await assertGateBaseline(fenced, BASELINE_PATH, "bcdev names itest");

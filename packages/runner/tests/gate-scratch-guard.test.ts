@@ -35,8 +35,8 @@ const mentionsTmpdir = (n: ts.Node): boolean =>
   (ts.isCallExpression(n) && calleeName(n) === "tmpdir") ||
   (ts.forEachChild(n, (c) => mentionsTmpdir(c) || undefined) ?? false);
 
-/** The problems in one itest's source, `[]` when it follows the rules. Exported shape for the red-check tests below. */
-export function scratchProblems(file: string, text: string): string[] {
+/** The problems in one itest's source, `[]` when it follows the rules; the red-check tests below call it directly. */
+function scratchProblems(file: string, text: string): string[] {
   const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
   const roots = new Set<string>();
   const calls: ts.CallExpression[] = [];
@@ -60,7 +60,11 @@ export function scratchProblems(file: string, text: string): string[] {
       c.arguments[1].kind === ts.SyntaxKind.TrueKeyword
     )
       problems.push(`${file}: finishGateRoot with a literal true removes the root on every run`);
-    if ((name === "mkdtemp" || name === "mkdtempSync") && first !== undefined && mentionsTmpdir(first))
+    if (
+      (name === "mkdtemp" || name === "mkdtempSync") &&
+      first !== undefined &&
+      mentionsTmpdir(first)
+    )
       problems.push(`${file}: a root made by hand with mkdtemp under tmpdir()`);
     if (
       (name === "rm" || name === "rmSync") &&
@@ -112,9 +116,9 @@ describe("the guard turns red on each way of getting it wrong", () => {
   test("a replayable gate's `REPLAY ?? gateRoot(...)` root counts, and is still held to the rules", () => {
     const replay = `const root = REPLAY_ROOT ?? (await gateRoot("g"));\ntry { run(root); } finally { if (REPLAY_ROOT === undefined) await finishGateRoot(root, passed, "g", "cmd"); }`;
     expect(scratchProblems("g.itest.ts", replay)).toEqual([]);
-    expect(scratchProblems("g.itest.ts", `${replay}\nawait rm(root, { recursive: true });`)).toEqual([
-      "g.itest.ts: removes its root root by hand",
-    ]);
+    expect(
+      scratchProblems("g.itest.ts", `${replay}\nawait rm(root, { recursive: true });`),
+    ).toEqual(["g.itest.ts: removes its root root by hand"]);
   });
 
   test("removing the root by hand is refused (the orchestrator's red check)", () => {
@@ -137,7 +141,10 @@ describe("the guard turns red on each way of getting it wrong", () => {
 
   test("finishGateRoot with a literal true, and mkdtempSync under tmpdir(), are refused", () => {
     expect(
-      scratchProblems("g.itest.ts", `const root = await gateRoot("g");\nawait finishGateRoot(root, true, "g");`),
+      scratchProblems(
+        "g.itest.ts",
+        `const root = await gateRoot("g");\nawait finishGateRoot(root, true, "g");`,
+      ),
     ).toEqual(["g.itest.ts: finishGateRoot with a literal true removes the root on every run"]);
     expect(
       scratchProblems("g.itest.ts", `${good}\nconst t = mkdtempSync(join(tmpdir(), "x-"));`),

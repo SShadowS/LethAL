@@ -90,7 +90,7 @@ describe("legRecorder and readSavedLeg", () => {
   test("a leg whose session never saved its report is refused by name, never read as empty", async () => {
     const dir = join(await scratch(), "leg");
     await expect(readSavedLeg(dir, "t/ref")).rejects.toThrow(
-      "t/ref: " + join(dir, "report.json") + " is missing; the leg's session never finished",
+      `t/ref: ${join(dir, "report.json")} is missing; the leg's session never finished`,
     );
   });
 });
