@@ -243,6 +243,50 @@ const GATES: Record<string, Pinned> = {
     ],
     trailingSkips: 5,
   },
+  "lend.itest.ts": {
+    // biome-ignore format: one gate leg per line reads better than one call per line
+    checks: [
+      "session", "printTable", "equal", "assertCounts", "assertFrozen", "assertCodes", "getRun", "ok", "ok", "ok",
+      "ok", "equal", "equal", "endsWith", "endsWith", "all", "deepEqual", "ranHere", "ok",
+      "session", "assertHistoryLent", "assertCodes", "assertIdentity",
+      "seed", "session", "printTable", "assertCodes", "ok", "message", "ok", "message", "equal", "ranHere", "equal",
+      "equal", "deepEqual", "carriedKeys", "carriedInPartBatch", "assertFrozen", "deepEqual", "assertIdentity",
+      "seed", "seed", "seed", "seed", "keyOfCode", "seed", "keySet", "keySet",
+      "session", "printTable", "assertCodes", "message", "ok", "ok", "message", "equal", "ranHere", "deepEqual",
+      "carriedKeys", "carriedInPartBatch", "assertFrozen", "equal", "deepEqual", "keyOf", "ok", "assertIdentity",
+      "seed", "seed", "has", "keySet", "session", "printTable", "assertCodes", "equal", "message", "equal", "ranHere",
+      "deepEqual", "carriedKeys", "carriedInPartBatch", "has", "keySet", "assertFrozen", "equal", "deepEqual",
+      "assertIdentity",
+      "seed", "session", "assertHistoryLent", "assertCodes", "assertIdentity",
+      "seed", "session", "assertNothingLent", "assertCodes", "equal", "message", "assertIdentity",
+      "seed", "session", "assertNothingLent", "assertCodes", "message", "ok", "assertIdentity",
+      "seed", "assertRefused", "refused", "endsWith", "seed", "assertRefused", "refused", "seed", "assertRefused",
+      "refused", "assertRefused", "refused",
+      "seed", "keySet", "keySet", "session", "printTable", "assertCodes", "message", "ok", "ok", "message", "equal",
+      "ranHere", "deepEqual", "carriedKeys", "carriedInPartBatch", "assertFrozen", "equal", "deepEqual", "keyOf", "ok",
+      "assertIdentity", "equal", "getRun",
+      "seed", "equal", "getRun", "reset", "session", "printTable", "assertCodes", "ok", "message", "ok", "message", "ok",
+      "ranHere", "equal", "deepEqual", "carriedKeys", "carriedInPartBatch", "assertFrozen", "deepEqual", "getRun",
+      "equal", "equal",
+    ],
+    // session runs a leg; seed, refused and reset save the ids and outputs a replay reads; reset's own checks.
+    live: [
+      "session",
+      "put",
+      "seedRunFrom",
+      "put",
+      "refusalOf",
+      "session",
+      "put",
+      "performForceResetLease",
+      "connection",
+      "equal",
+      "equal",
+      "ok",
+    ],
+    // Reads of the saved leg and ids.json; the force reset's checks skipped by name.
+    replay: ["readLeg", "read", "read", "skip", "read"],
+  },
 };
 
 describe("R1372: each partly-replayable gate checks in one pinned order, live and in replay", () => {
