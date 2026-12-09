@@ -161,6 +161,7 @@
     "refusal-ledger.ts",
     "refusal-ledger.test.ts",
     "r1250-gate-symbols.test.ts",
+    "r1381-update-slot.test.ts",
     "bc-linux-setup.ts",
     "bc-linux-setup.test.ts",
     "build-fixture-symbols-tar.test.ts",
