@@ -1814,6 +1814,20 @@ export function sidecarBesideBinary(configured: string, resolved: string): boole
   return [configured, resolved].some((p) => existsSync(join(dirname(p), "dotnet-sidecar")));
 }
 
+/**
+ * R1350: the sidecar file al-runner will load, by its own lookup (crates/al-testrun/src/dotnet.rs `find_sidecar`,
+ * read at 0419267d4): the passed one (`--dotnet-sidecar`; its env variable is stripped by `mergeChildEnv`), else
+ * `dotnet-sidecar/AlDotNetSidecar.dll` beside its resolved binary (`current_exe`), else `undefined`. Its last step, a
+ * cache built from the copy inside the binary, is not keyed: its source moves only with the binary (whose sha is keyed),
+ * but the build also depends on the installed .NET SDK and `XDG_CACHE_HOME`, which no key reads. `--resume`'s
+ * inputs and the L5 baseline key both hash this file, so a sidecar rebuilt beside an unchanged binary moves them.
+ */
+export function loadedSidecar(passed: string | undefined, binary: string): string | undefined {
+  if (passed !== undefined) return passed;
+  const beside = join(dirname(binary), "dotnet-sidecar", "AlDotNetSidecar.dll");
+  return existsSync(beside) ? beside : undefined;
+}
+
 /** R886: the file `alRunnerV3.dotnetSidecar` names, absolute and with its symlinks resolved (R950: once, as the
  *  binary is, so a move of `current` never swaps the sidecar under a running session); refused by name when missing. */
 export function namedSidecar(configured: string): string {
@@ -4948,6 +4962,11 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       );
     return this.sidecarBesideSeen;
   }
+  /** R1350: the sha256 of the sidecar al-runner will load (`loadedSidecar`), or `undefined` for none. */
+  private async loadedSidecarSha(): Promise<string | undefined> {
+    const p = loadedSidecar(this.sidecarPath, this.cfg.alRunnerPath);
+    return p === undefined ? undefined : await sha256OfFile(p);
+  }
   /** PR-685: `alRunnerV3.path` as configured, before R950's resolve (read with the resolved path). */
   private readonly configuredAlRunnerPath: string;
   /** R941/R943: the probing paths, absolute, as the .NET helper's assembly folders (empty when none). */
@@ -4956,13 +4975,14 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   }
 
   /**
-   * R886: the settings a `--resume` must find unchanged: the sidecar this session passes (its
-   * dll's sha256, or "none") and R885's demo-data switch. Call after `status()`, which resolves
+   * R886: the settings a `--resume` must find unchanged: the sidecar al-runner will load (R1350:
+   * `loadedSidecar`, the passed one or the one beside the binary; its dll's sha256, or "none") and
+   * R885's demo-data switch. Call after `status()`, which resolves
    * the pinned default sidecar.
    */
   async resumeInputs(): Promise<ResumeInputs> {
     return {
-      dotnetSidecar: this.sidecarPath === undefined ? "none" : await sha256OfFile(this.sidecarPath),
+      dotnetSidecar: (await this.loadedSidecarSha()) ?? "none",
       downloadDemoData: !this.noDownload(),
     };
   }
@@ -9702,7 +9722,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       v: 1,
       rows: [...this.baselineRows.entries()].map(([k, rows]) => [k, rows]),
       seed: this.observedSeed ?? null,
-      sidecarSha256: this.sidecarPath === undefined ? null : await sha256OfFile(this.sidecarPath),
+      sidecarSha256: (await this.loadedSidecarSha()) ?? null,
     };
   }
 
@@ -9747,7 +9767,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     const foreign = [...stored.keys()].find((id) => !this.suitePerCodeunit.has(id));
     if (foreign !== undefined)
       return `the suite (codeunit ${foreign} has stored rows but is not in this session's suite)`;
-    const sidecar = this.sidecarPath === undefined ? null : await sha256OfFile(this.sidecarPath);
+    const sidecar = (await this.loadedSidecarSha()) ?? null;
     if (sidecar !== s.sidecarSha256) return "the .NET sidecar (its content hash)";
     const mask = await this.mintedVersionMask(lane);
     const masked = (rows: readonly V3Row[]) =>

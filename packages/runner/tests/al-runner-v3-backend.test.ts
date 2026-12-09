@@ -1656,6 +1656,29 @@ describe("R885: demo data, on the one-shot path", () => {
     expect((await mk({ dotnetSidecar: false }).resumeInputs()).dotnetSidecar).toBe("none");
   });
 
+  // Red: key resumeInputs on the passed sidecar only (the pre-R1350 `this.sidecarPath`): "none" every time.
+  test("R1350: resumeInputs keys the sidecar beside the binary, which al-runner loads whatever the config says", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "r1350-"));
+    await mkdir(join(dir, "dotnet-sidecar"));
+    const dll = join(dir, "dotnet-sidecar", "AlDotNetSidecar.dll");
+    await writeFile(dll, "v1");
+    const sha = (s: string) => createHash("sha256").update(s).digest("hex");
+    const l = await layout();
+    const key = async () =>
+      (
+        await backendOf(l, fakeV3(allPass).spawn, fakeAlc().io, {
+          alRunnerPath: join(dir, "al-runner"),
+          dotnetSidecar: false,
+        }).resumeInputs()
+      ).dotnetSidecar;
+    expect(await key()).toBe(sha("v1"));
+    // unchanged: the same key, so --resume passes
+    expect(await key()).toBe(sha("v1"));
+    // rebuilt beside an unchanged binary: the key moves, so --resume refuses
+    await writeFile(dll, "v2");
+    expect(await key()).toBe(sha("v2"));
+  });
+
   test("R886: the default is the pinned build's own sidecar, used only while the file keeps its recorded sha256", async () => {
     const dir = await mkdtemp(join(tmpdir(), "r886-pin-"));
     const dll = join(dir, "dotnet-sidecar", "AlDotNetSidecar.dll");

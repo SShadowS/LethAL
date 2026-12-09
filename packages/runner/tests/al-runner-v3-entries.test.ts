@@ -3,6 +3,7 @@
 // docs/superpowers/plans/2026-10-22-r635-v3-serve-entries.md (r3) §9, tests 1-13 and 16-21; the
 // orchestrator's seams (tests 14, 15) are in orchestrator.test.ts. Call counters, no wall clock.
 import { afterEach, beforeAll, describe, expect, spyOn, test } from "bun:test";
+import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, mkdtempSync, readFileSync, readdirSync } from "node:fs";
 import {
   appendFile,
@@ -11696,6 +11697,34 @@ describe("PR-21 (L5): re-check of a reused serve baseline", () => {
     const r1 = await firstOf(allPass);
     const { why } = await recheck(r1, allPass, (s) => ({ ...s, sidecarSha256: "abc" }));
     expect(why).toStartWith("the .NET sidecar");
+  });
+
+  // Red: key baselineState and the re-check on the passed sidecar only (the pre-R1350 `this.sidecarPath`): null both
+  // times, and the rebuilt sidecar is reused.
+  test("R1350: a sidecar rebuilt beside an unchanged binary refuses the reuse; an unchanged one reuses", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "r1350-"));
+    await mkdir(join(dir, "dotnet-sidecar"));
+    const dll = join(dir, "dotnet-sidecar", "AlDotNetSidecar.dll");
+    await writeFile(dll, "v1");
+    const at = { alRunnerPath: join(dir, "al-runner") };
+    const r1 = await named({ serve: { rows: allPass, coverage: plainCoverage }, extra: at });
+    const verdicts = await baseline(r1.b, SUITE1);
+    const stored = new Map(
+      verdicts.map((v) => [
+        `codeunit${v.ref.codeunitId}.${v.ref.method}`.toLowerCase(),
+        JSON.stringify(v.coverage ?? null),
+      ]),
+    );
+    const state = JSON.parse(JSON.stringify(await r1.b.baselineState())) as Record<string, unknown>;
+    expect(state.sidecarSha256).toBe(createHash("sha256").update("v1").digest("hex"));
+    const again = async () => {
+      const r2 = await named({ serve: { rows: allPass, coverage: plainCoverage }, extra: at });
+      r2.b.baselinePhase(true);
+      return r2.b.recheckReusedBaseline(state, stored, 1000);
+    };
+    expect(await again()).toBeUndefined();
+    await writeFile(dll, "v2");
+    expect(await again()).toStartWith("the .NET sidecar");
   });
 
   test("6: a stored coverage map that differs refuses by name", async () => {
