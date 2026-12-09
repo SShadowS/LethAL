@@ -2847,6 +2847,14 @@ export interface SessionReport {
       /** PR-589 (R1293): readings the suspend log left out before the stop (suspended / unvouched), each when > 0. */
       readonly droppedSuspended?: number;
       readonly droppedSleepUnknown?: number;
+      /**
+       * R1365: the rows inside the window (scored after `afterSeq`) that read `error`, whatever their note: a lost
+       * batch's, a cause-less error's own, or the window's. The fold counts them by the same rule that rewrites them
+       * (`inDegradedWindow` in report-fold.ts). The banner's "N row(s) in the window" and NOTHING SCORED read it.
+       * Optional only so a v3 report written before it still validates (v3 is edited in place); the fold always
+       * sets it (its own type requires it).
+       */
+      readonly rowsInWindow?: number;
     };
     /**
      * PR-277: the stop came after the main pass had scored every mutant (during the withheld-kill recheck, or just
@@ -5511,9 +5519,12 @@ export function renderConsole(r: SessionReport): string {
     if (slow !== undefined) {
       // PR-466 (R1228): a spent budget, not a quarantine. N1/N2: nothing here speaks for rows BEFORE the window
       // (the ratios rose for hours before the stop in the measurements); kill confirmation guards those.
-      const inWindow = r.mutants.filter(
-        (m) => m.failureNote?.startsWith(TIER_SLOWDOWN_REASON_PREFIX) === true,
-      ).length;
+      // R1365: counted by the window, not by the note (a lost batch's or a cause-less error's own note hid rows). A
+      // report written before the field keeps the note count it was shown with then.
+      const inWindow =
+        slow.rowsInWindow ??
+        r.mutants.filter((m) => m.failureNote?.startsWith(TIER_SLOWDOWN_REASON_PREFIX) === true)
+          .length;
       lines.push(
         `STOPPED BY THE TIER-SLOWDOWN STOP (a first cut, R1228): passing tests ran at ${slow.median.toFixed(1)}× their baseline own duration (the median of the last ${slow.rows} passing rows over ${Math.round(slow.spanMs / 60_000)} min, host CPU pressure ${slow.psi.toFixed(1)}%), so the session stopped scheduling. Mutant rows after row ${slow.afterMutantId} (events after ${slow.afterSeq}) are in this report as error: ${inWindow} row(s) in the window. Continue with --resume, which re-runs them. This says nothing about verdicts before the window.`,
         `${r.timeBudget.unscheduledCount} mutant(s) of the batch it stopped in were left out of this report, apart from those ${inWindow} row(s), and ${r.timeBudget.batchesNotStarted} later batch(es) never started (their mutants are not counted): none of them are survivors, and none are in the score.`,
