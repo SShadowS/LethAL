@@ -192,7 +192,13 @@ async function main(): Promise<number> {
     console.log(r.why);
     return r.code;
   }
-  if (cmd !== "admit") throw new Error("usage: bun scripts/heat-rule.ts admit | check <heat.tsv>");
+  // R1380: heavy-slot reads whether the job-count cap is in force from here, so the cap has one source.
+  if (cmd === "cap") {
+    console.log(heavyJobsMax() ?? "off");
+    return 0;
+  }
+  if (cmd !== "admit")
+    throw new Error("usage: bun scripts/heat-rule.ts admit | cap | check <heat.tsv>");
   if (process.env.LETHAL_HEAT_WAIT_SKIP === "1") {
     if (process.env.GITHUB_ACTIONS === "true") {
       console.error("heavy-slot: heat wait skipped (LETHAL_HEAT_WAIT_SKIP under GitHub Actions)");
