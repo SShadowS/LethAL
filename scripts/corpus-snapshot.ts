@@ -74,6 +74,7 @@ import { dirname, join, relative } from "node:path";
 import { parseArgs as parseCli } from "node:util";
 import { isEnumeratedAl } from "../packages/runner/src/line-filter.ts";
 import { walkFilesSync } from "../packages/runner/src/walk.ts";
+import { heatCapVerdict } from "./heat-rule.ts";
 import {
   DEFAULT_PEAK_GIB,
   type SlotClass,
@@ -896,6 +897,12 @@ export function guardInSlot(
   writeFileSync(join(dir, `heavy.${mine}`), `${process.pid}\n`);
   writeSlotClass(dir, mine, baseApp ? "baseapp" : "other");
   const held = SLOTS.filter((s) => s !== mine && slotHeld(dir, s));
+  // R1378: the heat rule's job-count cap, as heavy-slot.sh's guard applies it (a retry, like a memory refusal).
+  const cap = heatCapVerdict(held);
+  if (cap.refuse) {
+    print(cap.message);
+    throw new RefusedError(cap.message, true);
+  }
   const slots = held.map((s) => readSlot(dir, s));
   const pids = held
     .map((s) => Number(readFileSync(join(dir, `heavy.${s}`), "utf8").trim()))

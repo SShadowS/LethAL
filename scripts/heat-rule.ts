@@ -9,7 +9,9 @@
 // The wait is skipped only by LETHAL_HEAT_WAIT_SKIP=1 under GitHub Actions (CI has no acpitz); anywhere else that
 // variable is refused (exit 2).
 // Test seams (the test preload sets them; nothing else should): LETHAL_THERMAL_ROOT (default /sys/class/thermal),
-// LETHAL_HEAT_INTERVAL_S, LETHAL_HEAT_WAIT_MAX_S.
+// LETHAL_HEAT_INTERVAL_S, LETHAL_HEAT_WAIT_MAX_S, LETHAL_HEAVY_JOBS_MAX.
+// R1378: the rule's job-count cap (`HEAVY_JOBS_MAX`) lives here too; heavy-slot's guard and corpus-snapshot's in-slot
+// guard apply it.
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
@@ -31,6 +33,38 @@ export const RULE_A_WINDOW_S = 600;
 export const RULE_A_MIN_READINGS = 60;
 /** Rule (b): two readings in a row this close to a zone's critical trip stop a run. */
 export const RULE_B_MARGIN_C = 1;
+/**
+ * R1378: while the heat rule is in force, at most this many heavy jobs hold a slot at once (kraken, 2026-12-04: server1
+ * reaches 100 C at about four busy cores). It overrides R960's "memory only" while it stands; set it to undefined when
+ * the rule is lifted. Read through `heavyJobsMax`.
+ */
+export const HEAVY_JOBS_MAX: number | undefined = 1;
+
+/** `HEAVY_JOBS_MAX`, or the test seam LETHAL_HEAVY_JOBS_MAX ("off" = no cap; the test preload sets it, nothing else should). */
+export function heavyJobsMax(env: NodeJS.ProcessEnv = process.env): number | undefined {
+  const v = env.LETHAL_HEAVY_JOBS_MAX;
+  if (v === undefined || v === "") return HEAVY_JOBS_MAX;
+  if (v === "off") return undefined;
+  const n = Number(v);
+  if (!Number.isInteger(n) || n < 1)
+    throw new Error(`LETHAL_HEAVY_JOBS_MAX=${v} is not off or a count above 0`);
+  return n;
+}
+
+/**
+ * R1378: the count cap over the OTHER slots held now. A slot is held only while its flock is (`slotHeld`), and a dead
+ * holder's flock is gone, so a stale lock file never counts.
+ */
+export function heatCapVerdict(
+  held: readonly number[],
+  max: number | undefined = heavyJobsMax(),
+): { readonly refuse: boolean; readonly message: string } {
+  if (max === undefined || held.length < max) return { refuse: false, message: "" };
+  return {
+    refuse: true,
+    message: `heavy-slot: heat rule: at most ${max} heavy job(s) at a time, and ${held.map((s) => `heavy.${s}`).join(", ")} ${held.length === 1 ? "is" : "are"} held; waiting (R1378)`,
+  };
+}
 
 export class NoHeatSensorError extends Error {}
 
