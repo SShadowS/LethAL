@@ -3701,13 +3701,14 @@ export const IN_SLOT_ENV = "LETHAL_V3_UPDATE_IN_SLOT";
  * R1381: every mode but `--pin-digests` (no gate) runs inside its own heavy slot, so heavy-slot's guard and the heat
  * rule's one-job cap see the whole run (2026-12-09: the daily update's 46-minute v3 legs held no slot). Outside one it
  * re-runs itself under heavy-slot.sh; a re-run that still finds no slot of its own refuses by name, never loops.
+ * `inOwnSlot` is asked only for a gate mode: it reads `ps`, which `--pin-digests` must not need (Windows has none).
  */
 export function updateSlotPlan(
   mode: UpdateMode["mode"],
-  inOwnSlot: boolean,
+  inOwnSlot: () => boolean,
   reRun: boolean,
 ): "run" | "re-run" | "refuse" {
-  if (mode === "pin-digests" || inOwnSlot) return "run";
+  if (mode === "pin-digests" || inOwnSlot()) return "run";
   return reRun ? "refuse" : "re-run";
 }
 
@@ -3719,7 +3720,7 @@ export function updateSlotPlan(
 export function slotArgv(script: string, args: readonly string[], bun: string): string[] {
   return [
     "setsid",
-    join(dirname(script), "heavy-slot.sh"),
+    `${dirname(script)}/heavy-slot.sh`, // `/`, not `join`: a POSIX command line on every host
     "--wait",
     "--peak",
     "gate",
@@ -3732,10 +3733,12 @@ export function slotArgv(script: string, args: readonly string[], bun: string): 
 
 if (import.meta.main) {
   const argv = process.argv.slice(2);
-  const ps = Bun.spawnSync(["ps", "-eo", "pid,ppid,pgid,args"], { stdout: "pipe" });
   const plan = updateSlotPlan(
     parseUpdateArgs(argv).mode,
-    ownSlotOf(lockDir(), process.pid, ps.stdout.toString()) !== undefined,
+    () => {
+      const ps = Bun.spawnSync(["ps", "-eo", "pid,ppid,pgid,args"], { stdout: "pipe" });
+      return ownSlotOf(lockDir(), process.pid, ps.stdout.toString()) !== undefined;
+    },
     process.env[IN_SLOT_ENV] === "1",
   );
   if (plan === "refuse") {
