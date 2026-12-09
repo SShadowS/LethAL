@@ -5403,8 +5403,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   /**
    * PR-715: up to `ENTRIES_UNMEASURED_CAP` stability runs in ONE request on ONE throwaway daemon: each test a
    * single-test entry (PR-344's shape: a `packId` each), activation NONE, in the mode its alone run uses. Returns a
-   * result only for a test whose own entry answered: `false` for the entry a timeout cut, else "its one row is a
-   * pass". A test missing from the map (after a cut, no row of its own, a thrown request) is run alone by the
+   * result only for a test whose own entry has a row of its own: "its one row is a pass". A test missing from the map (after a cut, no row of its own, a thrown request) is run alone by the
    * caller, as before. The PR-715 probe measured no state carried between such entries.
    */
   private async tailStabilityPack(
@@ -5437,7 +5436,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       this.tailStabilityPacks += 1;
       await this.spawnDaemon(lane, mode, s);
       try {
-        const { sent, rows, cut } = await this.send(
+        const { sent, rows } = await this.send(
           lane,
           [{ mutantId: SELECTOR_RESOURCE_NONE, codeunits: ids }],
           "live",
@@ -5448,10 +5447,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         refs.forEach((ref, i) => {
           const entry = sent.find((e) => !e.echo && e.call === ids[i]);
           if (entry === undefined) return;
-          if (cut?.entry === entry.id) {
-            out.set(refKey(ref), false); // its own timeout, as its alone run would read it
-            return;
-          }
+          // A timeout's own row (R895's cut) is not a pass: unstable, as its alone run reads it. The entries after
+          // a cut have no rows and run alone.
           const mine = (rows.get(entry.id) ?? []).filter(
             (r) =>
               r.codeunit === ref.codeunitId && r.method.toLowerCase() === ref.method.toLowerCase(),
