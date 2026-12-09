@@ -15764,7 +15764,9 @@ describe("runSession — R1374: one note per row in the store and the report, lo
   /** Every row's stored note against the report's, by mutant code. */
   function notes(store: ResultsStore, report: SessionReport) {
     const stored = store.db
-      .query("SELECT mutant_code AS code, verdict, failure_note AS note FROM mutants ORDER BY mutant_code")
+      .query(
+        "SELECT mutant_code AS code, verdict, failure_note AS note FROM mutants ORDER BY mutant_code",
+      )
       .all() as Array<{ code: string; verdict: string; note: string | null }>;
     const reported = report.mutants
       .map((m) => ({ code: m.mutantCode, verdict: String(m.verdict), note: m.failureNote ?? null }))
@@ -15791,7 +15793,8 @@ describe("runSession — R1374: one note per row in the store and the report, lo
         active = id;
       },
       run: async (ref, opts) => {
-        if (opts.coverage === "procedure") return { ref, outcome: "pass", durationMs: 1, coverage: COVERAGE };
+        if (opts.coverage === "procedure")
+          return { ref, outcome: "pass", durationMs: 1, coverage: COVERAGE };
         if (loseAt === "M0002" && active === "M0002" && !fired) {
           fired = true;
           await timers.fire();
@@ -15833,10 +15836,11 @@ describe("runSession — R1374: one note per row in the store and the report, lo
   test("lost, then the gate: every row has the lost note in the store and the report; one lost event, first", async () => {
     const r = await session(false, "M0002");
     expect(r.fired).toBe(true);
-    expect(r.events.map((x) => (x.startsWith(LOST) ? "LOST" : x.startsWith(UNATTESTED) ? "UNATTESTED" : x))).toEqual([
-      "LOST",
-      "UNATTESTED",
-    ]);
+    expect(
+      r.events.map((x) =>
+        x.startsWith(LOST) ? "LOST" : x.startsWith(UNATTESTED) ? "UNATTESTED" : x,
+      ),
+    ).toEqual(["LOST", "UNATTESTED"]);
     expect(r.stored.map((x) => x.code)).toContain("M0001"); // non-vacuous: scored before the loss
     expect(r.stored.map((x) => x.code)).toContain("M0002"); // and one recorded after it (the gate's lost note)
     expect(every(r.stored, LOST)).toBe(true);
@@ -15846,10 +15850,11 @@ describe("runSession — R1374: one note per row in the store and the report, lo
   test("the gate, then lost: every row keeps the gate's note in the store and the report", async () => {
     const r = await session(false, "after-gate");
     expect(r.fired).toBe(true);
-    expect(r.events.map((x) => (x.startsWith(LOST) ? "LOST" : x.startsWith(UNATTESTED) ? "UNATTESTED" : x))).toEqual([
-      "UNATTESTED",
-      "LOST",
-    ]);
+    expect(
+      r.events.map((x) =>
+        x.startsWith(LOST) ? "LOST" : x.startsWith(UNATTESTED) ? "UNATTESTED" : x,
+      ),
+    ).toEqual(["UNATTESTED", "LOST"]);
     expect(every(r.stored, UNATTESTED)).toBe(true);
     expect(r.reported).toEqual(r.stored);
   });
@@ -15865,7 +15870,9 @@ describe("runSession — R1374: one note per row in the store and the report, lo
 
   test("unattested only: the gate's note in both, no lost event", async () => {
     const r = await session(false, "never");
-    expect(r.events.map((x) => (x.startsWith(UNATTESTED) ? "UNATTESTED" : x))).toEqual(["UNATTESTED"]);
+    expect(r.events.map((x) => (x.startsWith(UNATTESTED) ? "UNATTESTED" : x))).toEqual([
+      "UNATTESTED",
+    ]);
     expect(every(r.stored, UNATTESTED)).toBe(true);
     expect(r.reported).toEqual(r.stored);
   });
