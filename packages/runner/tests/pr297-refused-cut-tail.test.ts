@@ -447,20 +447,25 @@ const aloneNone = (r: LanesRig) =>
 
 describe("PR-297 delta review fixes", () => {
   test("S-a (PR-715): the stop is checked before EACH stability request, a pack or an alone run: once it fires, no more daemons, the rest unstable", async () => {
-    // C plus 16: a pack of the first 16, then the 17th would run alone (a chunk of one)
-    const extra = Array.from({ length: 16 }, (_, i) => `T${String(i + 1).padStart(2, "0")}`);
-    const x = await tailRig({ flag: true, extraTails: extra });
-    // the stop fires as soon as the first stability request was sent
-    x.r.b.useStopHandle({
-      spent: () => aloneNone(x.r).length >= 1,
-      signalled: () => false,
-      stopForMemory() {},
-    });
-    await baseline(x.r, x.state);
-    expect(aloneNone(x.r)).toHaveLength(1);
-    expect(x.r.b.refusedCutTailStats()).toMatchObject({ stability: 0, stabilityPacks: 1 });
-    expect(tailNotices(x.r)[0]).toContain(`stable: C, ${extra.slice(0, 15).join(", ")};`); // the pack's 16 passed
-    expect(tailNotices(x.r)[0]).toContain(`unstable: ${extra[15]} (first error: the stop fired`);
+    // C plus 17: a pack of the first 16, then a second pack of 2; and C plus 16: a pack, then the 17th alone
+    for (const n of [17, 16]) {
+      const extra = Array.from({ length: n }, (_, i) => `T${String(i + 1).padStart(2, "0")}`);
+      const x = await tailRig({ flag: true, extraTails: extra });
+      // the stop fires as soon as the first stability request was sent
+      x.r.b.useStopHandle({
+        spent: () => aloneNone(x.r).length >= 1,
+        signalled: () => false,
+        stopForMemory() {},
+      });
+      await baseline(x.r, x.state);
+      expect(aloneNone(x.r)).toHaveLength(1);
+      expect(x.r.b.refusedCutTailStats()).toMatchObject({ stability: 0, stabilityPacks: 1 });
+      // the first pack's 16 passed
+      expect(tailNotices(x.r)[0]).toContain(`stable: C, ${extra.slice(0, 15).join(", ")};`);
+      expect(tailNotices(x.r)[0]).toContain(
+        `unstable: ${extra.slice(15).join(", ")} (first error: the stop fired`,
+      );
+    }
   });
 
   /** PR-715: the stability requests (NONE, one test per entry), each as its list of tests. */
