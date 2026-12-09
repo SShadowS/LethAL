@@ -958,6 +958,82 @@ describe("B5 the heavy-job guard", () => {
     const dir = fresh("locks");
     expect(trySlots(dir, () => ["sh", "-c", "exit 75"])).toEqual({ slot: 1, code: 75 });
   });
+  // R1375: the heat rule (heat-rule.ts admit) runs before any slot is touched. A fake acpitz zone at `c` C (none when
+  // undefined). A hot zone gets LETHAL_HEAT_WAIT_MAX_S=0, which ends its wait at once; a cool one keeps the default
+  // bound (a 0 bound would end before the third cool reading).
+  const withHeat = (c: number | undefined, f: () => void): void => {
+    const root = fresh("thermal");
+    if (c !== undefined) {
+      mkdirSync(join(root, "thermal_zone0"), { recursive: true });
+      writeFileSync(join(root, "thermal_zone0", "type"), "acpitz\n");
+      writeFileSync(join(root, "thermal_zone0", "temp"), `${c * 1000}\n`);
+    }
+    const oldRoot = process.env.LETHAL_THERMAL_ROOT;
+    process.env.LETHAL_THERMAL_ROOT = root;
+    if (c !== undefined && c >= 90) process.env.LETHAL_HEAT_WAIT_MAX_S = "0";
+    try {
+      f();
+    } finally {
+      if (oldRoot === undefined) Reflect.deleteProperty(process.env, "LETHAL_THERMAL_ROOT");
+      else process.env.LETHAL_THERMAL_ROOT = oldRoot;
+      Reflect.deleteProperty(process.env, "LETHAL_HEAT_WAIT_MAX_S");
+    }
+  };
+  posix(
+    "R1375: a hot zone takes no slot (75, retry); no sensor takes none (2); a cool zone admits",
+    () => {
+      for (const [c, want] of [
+        [95, { heat: 75 }],
+        [undefined, { heat: 2 }],
+      ] as const)
+        withHeat(c, () => {
+          const base = fresh("locks");
+          const dir = join(base, "lock-dir");
+          const ran = join(base, "ran");
+          expect(trySlots(dir, () => ["touch", ran])).toEqual(want);
+          expect({ lockDirMade: existsSync(dir), ran: existsSync(ran) }).toEqual({
+            lockDirMade: false,
+            ran: false,
+          });
+        });
+      withHeat(40, () => {
+        const base = fresh("locks");
+        const ran = join(base, "ran");
+        expect(trySlots(join(base, "lock-dir"), () => ["touch", ran])).toEqual({
+          slot: 1,
+          code: 0,
+        });
+        expect(existsSync(ran)).toBe(true);
+      });
+    },
+  );
+  posix(
+    "R1375: slotted ends with the heat code (75 hot, 2 no sensor) and runs nothing",
+    async () => {
+      for (const [c, want] of [
+        [95, 75],
+        [undefined, 2],
+      ] as const) {
+        const dir = join(fresh("locks"), "lock-dir");
+        // Were the heat check ever bypassed, slotted would spawn corpus-snapshot for real: its argv is a flag the
+        // strict CLI refuses before any read, and its dump cache is a temp folder, so that child touches no corpus
+        // and nothing under /coord.
+        const oldCache = process.env.LETHAL_DUMP_CACHE;
+        process.env.LETHAL_DUMP_CACHE = join(fresh("cache"), "dumps");
+        try {
+          await withLockDir(dir, () =>
+            withHeat(c, () => {
+              expect(slotted("cdo", ["--r1375-no-such-flag"], undefined, () => {})).toBe(want);
+              expect(existsSync(dir)).toBe(false);
+            }),
+          );
+        } finally {
+          if (oldCache === undefined) Reflect.deleteProperty(process.env, "LETHAL_DUMP_CACHE");
+          else process.env.LETHAL_DUMP_CACHE = oldCache;
+        }
+      }
+    },
+  );
   // R724 both throw sites, called in-process: a spawned `snapshot cdo --master` reads the real
   // do-lethal corpus (`git rev-parse HEAD`) and the cache BEFORE it reaches the guard, so a spawn
   // cannot be kept off a real corpus. These two take only a temp lock dir.
