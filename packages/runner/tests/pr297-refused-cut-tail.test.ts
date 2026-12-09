@@ -494,6 +494,15 @@ describe("PR-297 delta review fixes", () => {
     const [alone] = aloneNone(one.r);
     expect(alone?.tests).toEqual([t("C")]);
     expect(pack?.selectedOnly).toBe(alone?.selectedOnly);
+    // the request mode's isolation, as each body sends it
+    const isolation = (r: LanesRig, q: Req | undefined) =>
+      (
+        JSON.parse(r.serve.bodies[q === undefined ? -1 : r.serve.requests.indexOf(q)] ?? "{}") as {
+          testIsolation?: string;
+        }
+      ).testIsolation;
+    expect(isolation(x.r, pack)).toBeDefined();
+    expect(isolation(x.r, pack)).toBe(isolation(one.r, alone));
     expect(one.r.b.refusedCutTailStats()).toMatchObject({ stability: 1, stabilityPacks: 0 });
   });
 
