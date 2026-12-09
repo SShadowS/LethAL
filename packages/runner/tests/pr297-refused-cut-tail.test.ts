@@ -3,6 +3,7 @@
 // `error`, if it passed alone once at the end of the baseline phase. The lane rig (a scripted serve daemon that
 // leaves out an entry's `excludeTests`, as v3 does); call counters on the requests only, never time.
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { type V3Row, readStabilityPack } from "../src/al-runner-v3-backend";
 import { validateAlRunnerV3Config } from "../src/al-runner-v3-config";
 import type { TestVerdict } from "../src/backend";
 import { v3SectionPassThrough } from "../src/cli";
@@ -605,6 +606,30 @@ describe("PR-297 delta review fixes", () => {
     expect(pack).toEqual([t("C"), t("D"), t("E")]);
     expect(rest).toEqual([[t("E")]]);
     expect(tailNotices(x.r)[0]).toContain("stable: C, E; unstable: D (PR-297)");
+  });
+
+  test("PR-715 P10: a cut in an entry whose own row is a pass reads UNSTABLE, and nothing after it is read", () => {
+    const row = (method: string, status: V3Row["status"], notRun = false, message?: string) =>
+      ({
+        codeunit: CU,
+        method,
+        name: `Codeunit${CU}.${method}`,
+        status,
+        notRun,
+        ...(message !== undefined ? { message } : {}),
+      }) as V3Row;
+    const [D, E] = [ref("D"), ref("E")];
+    const out = readStabilityPack([C, D, E], [1, 2, 3], {
+      sent: [1, 2, 3].map((call) => ({ id: `e${call}`, echo: false, call })),
+      rows: new Map([
+        ["e1", [row("C", "pass")]],
+        // D's own row passed, then ANOTHER test of its entry timed out: the answer was cut there (R895)
+        ["e2", [row("D", "pass"), row("X", "error", true, TIMEOUT_1S)]],
+        ["e3", [row("E", "pass")]],
+      ]),
+      cut: { entry: "e2", test: `Codeunit${CU}.X` },
+    });
+    expect([...out.values()]).toEqual([true, false]); // C stable, D unstable as its alone run reads a cut; E alone
   });
 
   test("PR-715 P6: at most 16 entries a request; a remainder of one runs alone", async () => {

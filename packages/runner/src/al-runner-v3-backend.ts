@@ -2069,6 +2069,52 @@ interface SendAnswer {
 }
 
 /**
+ * PR-715: read a stability pack's answer, entry by entry in order: `refs[i]` went as call id `ids[i]`. A test is
+ * stable when its own entry's one row of its own is a pass. Reading STOPS at the first entry that is cut (read
+ * unstable, as the alone run reads any cut), has no row of its own, holds a kept safe refusal, or leaves the
+ * daemon untrusted (`serveDaemonReusable`), as PR-344's packTail does: every test after it is absent from the
+ * map, and the caller runs it alone on a fresh daemon.
+ */
+export function readStabilityPack(
+  refs: readonly TestMethodRef[],
+  ids: readonly number[],
+  answer: {
+    readonly sent: readonly Pick<SentEntry, "id" | "echo" | "call">[];
+    readonly rows: ReadonlyMap<string, readonly V3Row[]>;
+    readonly cut?: SentCut;
+  },
+): Map<string, boolean> {
+  const out = new Map<string, boolean>();
+  for (const [i, ref] of refs.entries()) {
+    const entry = answer.sent.find((e) => !e.echo && e.call === ids[i]);
+    if (entry === undefined) break;
+    if (answer.cut?.entry === entry.id) {
+      out.set(refKey(ref), false);
+      break;
+    }
+    const got = answer.rows.get(entry.id) ?? [];
+    const mine = got.filter(
+      (r) => r.codeunit === ref.codeunitId && r.method.toLowerCase() === ref.method.toLowerCase(),
+    );
+    if (mine.length === 0) break;
+    const only = mine[0];
+    out.set(
+      refKey(ref),
+      mine.length === 1 && only !== undefined && only.status === "pass" && !only.notRun,
+    );
+    const kept = got.some(
+      (x) =>
+        x.notRun &&
+        x.status === "error" &&
+        x.message !== undefined &&
+        Object.values(V3_SERVE_SAFE_REFUSALS).some((re) => re.test(x.message ?? "")),
+    );
+    if (kept || !serveDaemonReusable(serveLines(got), "v3")) break;
+  }
+  return out;
+}
+
+/**
  * PR-256: upstream's text for a row its stop skipped (PR-257, measured on #8564): the named test
  * `Codeunit<n>.<Method>` failed earlier in the row's group. Matched from the start; any other text is not a skip.
  */
@@ -5448,46 +5494,18 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       this.tailStabilityPacks += 1;
       await this.spawnDaemon(lane, mode, s);
       try {
-        const { sent, rows, cut } = await this.send(
-          lane,
-          [{ mutantId: SELECTOR_RESOURCE_NONE, codeunits: ids }],
-          "live",
-          mode,
-          1,
-          { calls, first },
+        return readStabilityPack(
+          refs,
+          ids,
+          await this.send(
+            lane,
+            [{ mutantId: SELECTOR_RESOURCE_NONE, codeunits: ids }],
+            "live",
+            mode,
+            1,
+            { calls, first },
+          ),
         );
-        // Read entries in order and STOP at the first one that leaves the runtime untrusted, as PR-344's packTail
-        // does: every entry after it is left out of `out` and runs alone on a fresh daemon (review finding 1).
-        for (const [i, ref] of refs.entries()) {
-          const entry = sent.find((e) => !e.echo && e.call === ids[i]);
-          if (entry === undefined) break;
-          // A cut in this entry: unstable, as the alone run reads any cut (`tailStabilityRun`); nothing after it.
-          if (cut?.entry === entry.id) {
-            out.set(refKey(ref), false);
-            break;
-          }
-          const got = rows.get(entry.id) ?? [];
-          const mine = got.filter(
-            (r) =>
-              r.codeunit === ref.codeunitId && r.method.toLowerCase() === ref.method.toLowerCase(),
-          );
-          if (mine.length === 0) break; // no row of its own: it and the rest run alone
-          const only = mine[0];
-          out.set(
-            refKey(ref),
-            mine.length === 1 && only !== undefined && only.status === "pass" && !only.notRun,
-          );
-          // A row v3 says leaves the daemon untrusted, or a kept safe refusal (PR-344's S-3): this entry keeps its
-          // own reading; no later entry is read.
-          const kept = got.some(
-            (x) =>
-              x.notRun &&
-              x.status === "error" &&
-              x.message !== undefined &&
-              Object.values(V3_SERVE_SAFE_REFUSALS).some((re) => re.test(x.message ?? "")),
-          );
-          if (kept || !serveDaemonReusable(serveLines(got), "v3")) break;
-        }
       } finally {
         await this.closeLane(lane, "probe");
       }
