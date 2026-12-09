@@ -30,7 +30,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 Priority is deliberately not a column: the `order` field sets the ordering inside each section, and
 that ordering is the priority.
 
-**116 of 1343 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
+**114 of 1343 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
 
 ---
 
@@ -1385,8 +1385,8 @@ that ordering is the priority.
 - **R1373** · The recheck's nested session runs unpacked on al-runner-v3 only because cli.ts gives it an internal time budget, which PR-241's rule reads as a user's --time-budget: a DO speed candidate · [R1373.md](docs/roadmap/R1373.md) · closed 2026-12-07 — speed half: best case about 10 s of about 1,734 s…
 - **R1375** · corpus-snapshot.ts and v3-timing.ts take heavy slots directly, so PR-720's heat wait in heavy-slot.sh does not reach them · [R1375.md](docs/roadmap/R1375.md) · done (6776f5cfc)
 - **R1377** · A PR-707 per-test daemon-baseline test fails its assertion only under CPU load (no drop notice where one is expected), so the test or the lane-spread code depends on timing · [R1377.md](docs/roadmap/R1377.md) · done (afcea1375)
-- **R1378** · heavy-slot.sh has no job-count cap, so the one-heavy-job heat rule is only a convention: three heavy jobs ran at once and acpitz read 101 C · [R1378.md](docs/roadmap/R1378.md) · open
-- **R1379** · In a fresh worktree with no node_modules, heavy-slot.sh fails its heat check with exit 2 (read as no sensor), not with a message that says bun install is missing · [R1379.md](docs/roadmap/R1379.md) · open
+- **R1378** · heavy-slot.sh has no job-count cap, so the one-heavy-job heat rule is only a convention: three heavy jobs ran at once and acpitz read 101 C · [R1378.md](docs/roadmap/R1378.md) · done (8a353aff1)
+- **R1379** · In a fresh worktree with no node_modules, heavy-slot.sh fails its heat check with exit 2 (read as no sensor), not with a message that says bun install is missing · [R1379.md](docs/roadmap/R1379.md) · done (8a353aff1)
 - **R1380** · Under the heat rule's one-job cap, a heavy-slot waiter with a .refused marker can take the FIFO head's turn, and two callers can refuse each other while their polls stay in step · [R1380.md](docs/roadmap/R1380.md) · open
 
 ---
