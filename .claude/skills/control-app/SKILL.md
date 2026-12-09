@@ -32,15 +32,15 @@ an action breaks nothing.
 
 ## 1. Compile
 
-`alc` lives under the AL VS Code extension. Output goes next to the previous versioned builds, which
-are kept as a record:
+`alc` lives under the AL VS Code extension; `LETHAL_ALC_DIR` names its directory (the `al-compile`
+skill shows how to find it without the variable). Run from the repo root. Output goes next to the
+previous versioned builds, which are kept as a record:
 
 ```bash
-ALC=$(ls ~/.vscode/extensions/ms-dynamics-smb.al-*/bin/win32/alc.exe ~/.vscode/extensions/ms-dynamics-smb.al-*/bin/alc.exe 2>/dev/null | sort | tail -1)
-VER=$(python -c "import json,io;print(json.load(io.open('extensions/lethal-control/app.json',encoding='utf-8-sig'))['version'])")
-"$ALC" "/project:U:/Git/LethAL/extensions/lethal-control" \
-       "/packagecachepath:U:/Git/LethAL/extensions/lethal-control/.alpackages" \
-       "/out:U:/Git/LethAL/extensions/lethal-control/LethAL_LethAL Control_${VER}.app"
+ALC="$LETHAL_ALC_DIR/alc"
+P=extensions/lethal-control
+VER=$(jq -r .version "$P/app.json")
+"$ALC" "/project:$P" "/packagecachepath:$P/.alpackages" "/out:$P/LethAL_LethAL Control_${VER}.app"
 ```
 
 A clean compile prints only the start/end lines. Any diagnostic is a stop — do not publish a build
@@ -63,9 +63,11 @@ fixtures target *different* containers, and a gate against the one you forgot wi
 grep -h '"server"' fixtures/*/lethal.config.local.json
 ```
 
-Today that is `Cronus28` (every fixture). Publish to it. The BC on Linux servers `bc1`, `bc2` and
-`bc3` (R589) get the control app from `bun scripts/bc-linux-setup.ts --server <name>`, not from
-this procedure: they have no BcContainerHelper, and the script publishes over the dev endpoint.
+The gate servers are the BC on Linux servers `bc1`, `bc2` and `bc3` (R589). Cronus28 is parked:
+publish nothing there. The bc servers get the control app from
+`bun scripts/bc-linux-setup.ts --server <name>`, not from this procedure: they have no
+BcContainerHelper, and the script publishes over the dev endpoint. The PowerShell steps below are for
+a Windows BC container on the host only.
 **Cronus284 is CentralGauge's, not LethAL's**: never publish to it.
 
 **Inside the kraken container:** the compile steps above work there (Linux `alc` through
@@ -90,11 +92,11 @@ with "tenant already uses a different version of it with the same app ID".
 Cheapest proof is the gate itself refusing to refuse:
 
 ```bash
-LETHAL_ITEST_BCDEV=1 bun run itest:bcdev
+LETHAL_ITEST_BCDEV=1 LETHAL_ITEST_CONFIG=lethal.config.bcN.json bun run itest:bcdev
 ```
 
-Expect **3 killed / 10 survived / 3 no-coverage**, twice. If it still reports the old version, the
-publish went to the wrong container or the wrong context.
+Expect the frozen figures on `docs/gates/bcdev.md` (do not copy them here). If it still reports the
+old version, the publish went to the wrong server or the wrong context.
 
 ## Rebuilding a container that came back EMPTY
 
@@ -145,13 +147,8 @@ prompting, and never echo them.
 If the apps were already published globally, unpublish DEPENDENTS FIRST and then their targets
 (`UnPublish-BcContainerApp -unInstall -force`), then republish both through the dev endpoint.
 
-**3. Which apps, and where.** Read the containers from the configs, never from memory. As of
-2026-08-19 (container names updated 2026-10-03; Cronus284 left LethAL 2026-10-21 and is
-CentralGauge's; `bc1`-`bc3` are set up by `scripts/bc-linux-setup.ts`):
-
-| container | apps |
-| --- | --- |
-| Cronus28 | `sandbox-app`, `sandbox-tests`, `gift-card`, `gift-card-tests`, `sandbox-probes`, `sandbox-hang`, `sandbox-hang-tests` |
+**3. Which apps, and where.** Read the servers from the configs, never from memory
+(`bc1`-`bc3` are set up by `scripts/bc-linux-setup.ts`).
 
 `sandbox-probes` and the `sandbox-hang` pair are the two easy to forget, and each fails a DIFFERENT
 gate in a way that does not name the missing app. Without `sandbox-probes`, `itest:bcdev`'s verdicts
@@ -163,14 +160,14 @@ ZzFailsIfMarkerPresent, found 0"*. Without the hang pair, `itest:hang` refuses w
 Storage`, `Permissions Mock`) must be installed Global. They were already present on a fresh
 container; check rather than assume, because R132's twin pair depends on `Library Assert`.
 
-**5. Verify all four gates**, not just the one you were working on:
-`itest:bcdev` 3/10/3 plus its invariant probes, `itest:tables` at its frozen figures, `itest:hang`
-PASS, and `campaign compare` on the demo.
+**5. Verify the gates the server is proven for** (the proof table in `docs/gates/servers.md`), not
+just the one you were working on, each at the frozen figures on its page under `docs/gates/`.
 
 ## Notes
 
-- Publishing to a container is **outward-facing**: confirm before doing it unless the user has
-  already said to build and publish.
+- Publishing to a Windows BC container on the host is **outward-facing**: it needs the owner's yes.
+  A publish over the dev endpoint to a `bcN` server you hold a lease on is covered by the owner's
+  standing yes.
 - Removal (rare) needs `UnPublish-BcContainerApp` under the Windows Docker context, naming
   `-publisher` AND `-version` once two versions exist.
 - **`-unInstall -force` UNINSTALLS EVERY DEPENDENT APP, silently, and the gate that follows blames
