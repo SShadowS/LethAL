@@ -1,13 +1,57 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
   type RunTiming,
   buildTimingMarkdown,
   parseProbe,
   parseServeStats,
   percentile,
+  slotAttempt,
   summarizeEvents,
   summarizeProcs,
 } from "./v3-timing.ts";
+
+describe("R1375 v3-timing waits for heat before it takes a heavy slot", () => {
+  const tmp = mkdtempSync(join(tmpdir(), "v3-timing-heat-"));
+  afterAll(() => rmSync(tmp, { recursive: true, force: true }));
+  let seq = 0;
+  // A fake acpitz zone at `c` C (none when undefined). A hot zone gets LETHAL_HEAT_WAIT_MAX_S=0, which ends its wait at
+  // once; a cool one keeps the default bound (a 0 bound would end before the third cool reading).
+  const attempt = (c: number | undefined) => {
+    const base = join(tmp, `case-${seq++}`);
+    const root = join(base, "thermal");
+    mkdirSync(root, { recursive: true });
+    if (c !== undefined) {
+      mkdirSync(join(root, "thermal_zone0"));
+      writeFileSync(join(root, "thermal_zone0", "type"), "acpitz\n");
+      writeFileSync(join(root, "thermal_zone0", "temp"), `${c * 1000}\n`);
+    }
+    const oldRoot = process.env.LETHAL_THERMAL_ROOT;
+    process.env.LETHAL_THERMAL_ROOT = root;
+    if (c !== undefined && c >= 90) process.env.LETHAL_HEAT_WAIT_MAX_S = "0";
+    try {
+      const lockDir = join(base, "locks");
+      const ran = join(base, "ran");
+      const r = slotAttempt(lockDir, () => ["touch", ran]);
+      return { r, slotTaken: existsSync(lockDir), ran: existsSync(ran) };
+    } finally {
+      if (oldRoot === undefined) Reflect.deleteProperty(process.env, "LETHAL_THERMAL_ROOT");
+      else process.env.LETHAL_THERMAL_ROOT = oldRoot;
+      Reflect.deleteProperty(process.env, "LETHAL_HEAT_WAIT_MAX_S");
+    }
+  };
+  const posix = test.skipIf(process.platform === "win32");
+  posix(
+    "a hot zone keeps the slot untaken and waits; no sensor ends with 2; a cool zone admits",
+    () => {
+      expect(attempt(95)).toEqual({ r: "wait", slotTaken: false, ran: false });
+      expect(attempt(undefined)).toEqual({ r: 2, slotTaken: false, ran: false });
+      expect(attempt(40)).toEqual({ r: 0, slotTaken: true, ran: true });
+    },
+  );
+});
 
 // The line `AlRunnerV3Backend.close()` prints, with D1-like figures.
 const SERVE =

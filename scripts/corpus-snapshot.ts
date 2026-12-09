@@ -827,14 +827,36 @@ export function unslottedPeaks(
 export const SLOT_BUSY = 111;
 
 /**
+ * R1375: the heat rule, through the entry heavy-slot.sh uses (`bun scripts/heat-rule.ts admit`), so the threshold and
+ * readings live in heat-rule.ts only. 0: cool; 75: still hot after its bounded wait (retry later); 2: no sensor, or the
+ * check itself failed (never read as "retry").
+ */
+export function heatAdmit(): 0 | 75 | 2 {
+  const r = Bun.spawnSync([process.execPath, join(REPO_ROOT, "scripts", "heat-rule.ts"), "admit"], {
+    stdout: "inherit",
+    stderr: "inherit",
+  });
+  if (r.exitCode === 0) return 0;
+  if (r.exitCode === 75) return 75;
+  if (r.exitCode !== 2)
+    console.error(
+      `heavy-job guard: the heat check failed (exit ${r.exitCode}); not taking a slot (R1375)`,
+    );
+  return 2;
+}
+
+/**
  * N3: run `cmd(n)` under `flock -n -E 111 <lockDir>/heavy.<n>`, slot 1 to 6 in order. Returns the
  * slot and the command's exit code, or null when every slot is held (each returned 111).
+ * R1375: first the heat rule (`heatAdmit`); when it says no, `{ heat }` and no slot is touched.
  */
 export function trySlots(
   lockDir: string,
   cmd: (slot: number) => string[],
   inherit = false,
-): { slot: number; code: number } | null {
+): { slot: number; code: number } | { heat: 75 | 2 } | null {
+  const heat = heatAdmit();
+  if (heat !== 0) return { heat };
   mkdirSync(lockDir, { recursive: true });
   for (const slot of SLOTS) {
     const r = Bun.spawnSync(
@@ -1048,6 +1070,7 @@ export function slotted(
       `heavy-job guard: all ${SLOTS.length} heavy slots held (${lockDir()}/heavy.1 .. heavy.${SLOTS.length})`,
       true,
     );
+  if ("heat" in r) return r.heat;
   return r.code;
 }
 

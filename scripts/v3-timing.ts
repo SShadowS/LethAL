@@ -523,21 +523,34 @@ async function runOne(s: Subject, rep: number, out: string, scratch: string): Pr
 }
 
 /**
+ * One try for a heavy slot (R1375): `trySlots` runs the heat rule first. The exit code to end with, or "wait": every slot
+ * held, the in-slot guard said retry (HEAVY_GUARD_EXIT), or still hot (75). No heat sensor ends with 2, never a wait.
+ */
+export function slotAttempt(lockDir: string, cmd: (slot: number) => string[]): number | "wait" {
+  const r = trySlots(lockDir, cmd, true);
+  if (r === null) return "wait";
+  if ("heat" in r) return r.heat === 75 ? "wait" : 2;
+  return r.code === HEAVY_GUARD_EXIT ? "wait" : r.code;
+}
+
+/**
  * Runs this script again under `flock` on the first free heavy slot (corpus-snapshot's `trySlots`).
  * Waits while none is free, under 10 GB is available, or the in-slot guard exits HEAVY_GUARD_EXIT.
  */
 async function underHeavySlot(argv: readonly string[]): Promise<never> {
   for (;;) {
     if (availGb() >= 10) {
-      const r = trySlots(
-        LOCKS,
-        (slot) => ["env", `V3_TIMING_SLOT=${slot}`, process.execPath, import.meta.path, ...argv],
-        true,
-      );
-      if (r !== null && r.code !== HEAVY_GUARD_EXIT) process.exit(r.code);
+      const r = slotAttempt(LOCKS, (slot) => [
+        "env",
+        `V3_TIMING_SLOT=${slot}`,
+        process.execPath,
+        import.meta.path,
+        ...argv,
+      ]);
+      if (r !== "wait") process.exit(r);
     }
     console.error(
-      "v3-timing: no free heavy slot, under 10 GB available, or the heavy-job cap reached; waiting 30 s",
+      "v3-timing: no free heavy slot, under 10 GB available, still hot, or the heavy-job cap reached; waiting 30 s",
     );
     await Bun.sleep(30_000);
   }

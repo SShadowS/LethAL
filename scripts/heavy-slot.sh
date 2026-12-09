@@ -60,7 +60,8 @@
 # Exit code: the command's; 75 when all slots are held, the guard refused, a waiter queues or the box stays hot (retry
 # later); 2 for a bad class, a bad lock folder, a flock failure or a failed heat check (retrying never helps).
 # Do NOT wrap corpus-snapshot.ts or v3-timing.ts in this: they take their own slot, so the job
-# would hold two (and they do not queue). They also take it WITHOUT the heat wait (PR-720 does not reach them).
+# would hold two (and they do not queue). Since R1375 they run the same heat check (`heat-rule.ts admit`, in
+# corpus-snapshot's `trySlots`) before they take it.
 # PR-73: a running job's declared peak can be LOWERED (never raised, never under its measured tree plus a
 # margin) by its holder: `bun scripts/heavy-slot-lower.ts <slot> <holder pid> <GiB>`. Never edit a lock file by hand.
 set -u
