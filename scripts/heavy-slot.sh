@@ -61,6 +61,9 @@
 # other slot is held (a live flock; a dead holder's is gone). The guard refuses with 77; that reads as "all held", so a
 # --wait ticket keeps its FIFO place and is not marked refused. Memory admission is unchanged after it.
 # R1379: a worktree with no node_modules is refused by name (exit 2: "run bun install in this worktree first").
+# R1380: the slot pick and the guard are one step under heavy-guard.lock, so two callers cannot refuse each other;
+# and while the cap is in force (`heat-rule.ts cap` is not `off`) the queue is plain FIFO: no out-of-turn retry of a
+# .refused waiter (R991) and no pass of a starved head (R1259).
 #
 # Exit code: the command's; 75 when all slots are held, the cap holds, the guard refused, a waiter queues or the box
 # stays hot (retry later); 2 for a bad class, a bad lock folder, a flock failure, a missing bun install, a guard that
@@ -128,6 +131,11 @@ qdir="$dir/heavy-queue"
 mkdir -p "$qdir" || exit 2
 poll="${LETHAL_HEAVY_POLL_S:-5}"
 starve="${LETHAL_HEAVY_STARVE_S:-900}"
+# R1380: under the heat rule's job-count cap the queue is plain FIFO. Any admission out of turn (a .refused waiter's
+# retry, R991; a pass of a starved head, R1259) then delays the head, so neither happens. `off` keeps both.
+fifo_only=0
+cap="$("${BUN:-bun}" "$(dirname "$0")/heat-rule.ts" cap)" || exit 2
+[ "$cap" = off ] || fifo_only=1
 ticket=""
 class=""
 # R992: the admitted job, for its line in <lock dir>/heavy-peaks.tsv (written by `cleanup`, so a job this
@@ -181,7 +189,7 @@ head_ticket() {
       rm -f "$qdir/$f" "$qdir/$f.refused"
       continue
     fi
-    if [ -e "$qdir/$f.refused" ]; then
+    if [ "$fifo_only" = 0 ] && [ -e "$qdir/$f.refused" ]; then
       # a young refusal lets later work pass; an old one holds the head (R991)
       [ $((now - $(stat -c %Y "$qdir/$f.refused" 2>/dev/null || echo "$now"))) -ge "$starve" ] || continue
     fi
@@ -194,6 +202,12 @@ head_ticket() {
 # 76 (the guard refused).
 try_once() {
   local n rc g
+  # R1380: the slot pick and the guard are ONE step. This shell holds heavy-guard.lock (fd 7) from before it takes a
+  # slot until the guard's verdict, so a guard never counts a rival's slot taken but not yet judged (two callers
+  # holding a slot each while the other's guard ran could both be refused by the cap, and stay in step). Released
+  # before the sampler and the job start, so neither inherits it.
+  exec 7>>"$dir/heavy-guard.lock" || exit 2
+  flock 7 || exit 2
   for n in 1 2 3 4 5 6; do # R960: SLOTS in corpus-snapshot.ts
     # >> not >: > would wipe the pid a corpus-snapshot holder keeps in the lock file.
     exec 9>>"$dir/heavy.$n" || exit 2
@@ -208,9 +222,11 @@ try_once() {
     echo "$$" >"$dir/heavy.$n" # the guard trusts a holder it can name by pid
     echo "$cls $$ $peak" >"$class"
     # R992: one guard at a time (a lock beside the slots): two small jobs deciding together would each
-    # see the other's class file before it carries ` small`, and both be admitted past the limit.
-    flock "$dir/heavy-guard.lock" "${BUN:-bun}" "$(dirname "$0")/heavy-slot-guard.ts" "$dir" "$n" "$cls" "$peak"
+    # see the other's class file before it carries ` small`, and both be admitted past the limit. Held on fd 7 since
+    # before the pick (R1380), so the guard runs without its own `flock`.
+    "${BUN:-bun}" "$(dirname "$0")/heavy-slot-guard.ts" "$dir" "$n" "$cls" "$peak"
     g=$?
+    exec 7>&-
     unset LETHAL_HEAVY_PASS # R1259: for the guard only, never the job's
     if [ "$g" -eq 0 ]; then
       [ -n "$ticket" ] && rm -f "$qdir/$ticket" "$qdir/$ticket.refused"
@@ -239,6 +255,7 @@ try_once() {
     [ "$g" -eq 2 ] || echo "heavy-slot: the guard failed (exit $g); not admitting" >&2
     exit 2
   done
+  exec 7>&-
   return 75
 }
 
@@ -302,11 +319,11 @@ while :; do
   h="$(head_ticket)"
   # A refused waiter retries out of turn, except past a STARVED head (R991): that head waits for the held
   # slots to drain, and a refused small job admitted by the R992 allowance would keep them from draining.
-  if [ "$h" = "$ticket" ] || { [ -e "$qdir/$ticket.refused" ] && ! [ -e "$qdir/$h.refused" ]; }; then
+  if [ "$h" = "$ticket" ] || { [ "$fifo_only" = 0 ] && [ -e "$qdir/$ticket.refused" ] && ! [ -e "$qdir/$h.refused" ]; }; then
     heat_then_try "$@"
     # R991: the marker keeps the FIRST refusal's time (its age is how long this ticket was passed over).
     [ $? -eq 76 ] && { [ -e "$qdir/$ticket.refused" ] || : >"$qdir/$ticket.refused"; }
-  elif [ -n "$h" ] && [ -e "$qdir/$h.refused" ]; then
+  elif [ "$fifo_only" = 0 ] && [ -n "$h" ] && [ -e "$qdir/$h.refused" ]; then
     # R1259 (PR-522): a STARVED head. Try only to pass it without delaying it: the guard admits this job only when the
     # passers still held, plus this job, plus the head, plus the reserve fit under memory.max. A refusal here marks
     # nothing, so it starts no starvation clock of this ticket's own.
