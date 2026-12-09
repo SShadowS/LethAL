@@ -339,6 +339,8 @@ export interface FoldedReport {
       readonly afterSeq: number;
       readonly droppedSuspended?: number;
       readonly droppedSleepUnknown?: number;
+      /** R1365: `rowsInTierWindow`, set by the fold after its passes. */
+      readonly rowsInWindow: number;
     };
     readonly afterMainPass?: true;
   };
@@ -480,6 +482,28 @@ interface DegradedWindow {
 }
 
 /**
+ * R1365: whether an outcome scored at `seq` (its `mutant-scored` event's) is inside a degraded window starting after
+ * `afterSeq`. The ONE membership rule: `applyDegradedWindows` rewrites by it, and `rowsInTierWindow` counts by it.
+ */
+export const inDegradedWindow = (seq: number | undefined, afterSeq: number): boolean =>
+  seq !== undefined && seq > afterSeq;
+
+/**
+ * R1365: the tier-slowdown banner's "N row(s) in the window": the outcomes inside the window that read `error`, by
+ * `inDegradedWindow`, whatever their note (a lost batch's, a cause-less error's own, or the window's). Counting by the
+ * note undercounted both. A known survivor in the window is not error and is not counted.
+ */
+export function rowsInTierWindow(
+  outcomes: readonly SessionOutcome[],
+  scoredSeq: WeakMap<SessionOutcome, number>,
+  afterSeq: number,
+): number {
+  return outcomes.filter(
+    (o) => o.verdict === "error" && inDegradedWindow(scoredSeq.get(o), afterSeq),
+  ).length;
+}
+
+/**
  * R1227: every outcome a `mutant-scored` event with a `seq` after the window's `afterSeq` made
  * becomes an `error` carrying the window's reason, under the rule `applyBatchInvalidations` has: an
  * error that already has a cause, and a known survivor, are kept. A kill scored before the window
@@ -515,15 +539,18 @@ export function applyDegradedWindows(
     const o = outcomes[i];
     if (o === undefined) continue;
     const seq = scoredSeq.get(o);
-    if (seq === undefined || seq <= w.afterSeq) continue;
+    if (!inDegradedWindow(seq, w.afterSeq)) continue;
     if (keepsOver(o) || invalidated.has(o.batchIndex)) continue;
-    outcomes[i] = {
+    const next: SessionOutcome = {
       mutant: o.mutant,
       verdict: "error",
       batchIndex: o.batchIndex,
       ...noteAfter(o, w.reason), // R1376: a cause-less error keeps its own note, as in the store
       ...(o.prune !== undefined ? { prune: o.prune } : {}), // PR-671 §9: a fact of the walk
     };
+    // R1365: the replaced outcome keeps its seq, as `applyBatchInvalidations`' does, so `rowsInTierWindow` finds it.
+    if (seq !== undefined) scoredSeq.set(next, seq);
+    outcomes[i] = next;
   }
 }
 
@@ -1396,6 +1423,23 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
   applyPruneUnchecked(outcomes, prunedSurvivors, pruneUnchecked, scoredSeq); // first: the two below override it (spec r8)
   applyBatchInvalidations(outcomes, invalidations, scoredSeq);
   applyDegradedWindows(outcomes, scoredSeq, degradedWindows, invalidations); // R1358: the lost batch wins
+  // R1365: counted here, by the window's own rule, while every outcome still maps to its seq.
+  const tierSlow = timeBudget?.stoppedByTierSlowdown;
+  const timeBudgetOut = (() => {
+    if (timeBudget === undefined) return undefined;
+    const { stoppedByTierSlowdown: _event, ...rest } = timeBudget;
+    return {
+      ...rest,
+      ...(tierSlow !== undefined
+        ? {
+            stoppedByTierSlowdown: {
+              ...tierSlow,
+              rowsInWindow: rowsInTierWindow(outcomes, scoredSeq, tierSlow.afterSeq),
+            },
+          }
+        : {}),
+    };
+  })();
 
   // The final sort — `orchestrator.ts` used to sort its in-memory `outcomes[]` before handing it to
   // `buildReport`; that array is gone, so this is where determinism now lives. Events arrive in
@@ -1575,7 +1619,7 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
       .map((m) => mutantRef(m.batchIndex, m.mutantCode)),
     artifacts: [...artifactsByBatch.values()].sort((a, b) => a.batchIndex - b.batchIndex),
     ...(quarantinedReason !== undefined ? { quarantined: { reason: quarantinedReason } } : {}),
-    ...(timeBudget !== undefined ? { timeBudget } : {}),
+    ...(timeBudgetOut !== undefined ? { timeBudget: timeBudgetOut } : {}),
     ...(tierSlowdownWouldStop !== undefined ? { tierSlowdownWouldStop } : {}),
     ...(permissionCanary !== undefined ? { permissionCanary } : {}),
     ...(isolationRows !== undefined

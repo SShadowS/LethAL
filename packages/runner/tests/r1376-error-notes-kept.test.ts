@@ -1,11 +1,15 @@
 // R1376 (PR-728): an invalidation or a degraded window keeps every error's own note, in the report as in the store
 // (`INVALIDATION_SKIPS_SQL`): a stranded skip (whose note `wasStranded` reads), and an error with no `cause`. And the
-// tier-slowdown stop's "N row(s) in the window" count (`report.ts`, rows whose note starts with the tier prefix) is
-// pinned at the store's figure: a cause-less error after the window is not counted in it.
+// tier-slowdown stop's "N row(s) in the window" count is the window's (R1365: `rowsInTierWindow`, by seq), the same as
+// the store's window membership, not the rows carrying the tier note.
 import { describe, expect, test } from "bun:test";
 import { IDENTITY_SCHEME } from "@lethal/schemata";
 import type { SessionOutcome } from "../src/report";
-import { applyBatchInvalidations, applyDegradedWindows } from "../src/report-fold";
+import {
+  applyBatchInvalidations,
+  applyDegradedWindows,
+  rowsInTierWindow,
+} from "../src/report-fold";
 import { STRANDED_SKIP_NOTE } from "../src/resume";
 import { ResultsStore } from "../src/store";
 import { TIER_SLOWDOWN_REASON_PREFIX } from "../src/tier-slowdown";
@@ -92,15 +96,25 @@ describe("R1376: an invalidation keeps every error's own note, in the report as 
     expect(storeNotes((s, id) => s.invalidateBatch(id, 0, LOST))).toEqual(expected);
   });
 
-  test("a tier-slowdown window after row 1: the count of rows with the tier note is 1 (M0004), as in the store", () => {
+  // R1365 (PR-733), pre-committed move: this count was 1, by the tier NOTE (only M0004 carries it). The banner now
+  // counts by the window, so it is 3 (M0002, M0003, M0004: every error after row 1), the same as the store's own
+  // window membership.
+  test("a tier-slowdown window after row 1: the notes match the store's, and the window holds 3 rows in both", () => {
     const { xs, seq } = outcomes();
     applyDegradedWindows(xs, seq, [{ afterSeq: 1, reason: TIER }], []);
-    const stored = storeNotes((s, id) => s.markDegradedWindow(id, 1, 0, TIER));
+    let storeCount = -1;
+    const stored = storeNotes((s, id) => {
+      s.markDegradedWindow(id, 1, 0, TIER);
+      storeCount = s
+        .mutantVerdicts(id)
+        .filter((v) => v.verdict === "error" && v.inDegradedWindow === true).length;
+    });
     expect(rows(xs)).toEqual(stored);
-    // `report.ts`'s "N row(s) in the window": rows whose note starts with the tier prefix.
-    const inWindow = (rs: readonly Row[]) =>
-      rs.filter((r) => r.note?.startsWith(TIER_SLOWDOWN_REASON_PREFIX) === true).length;
-    expect(inWindow(rows(xs))).toBe(1);
-    expect(inWindow(stored)).toBe(1);
+    // Only M0004 carries the tier note: the old count, which undercounted.
+    expect(
+      rows(xs).filter((r) => r.note?.startsWith(TIER_SLOWDOWN_REASON_PREFIX) === true),
+    ).toHaveLength(1);
+    expect(rowsInTierWindow(xs, seq, 1)).toBe(3);
+    expect(storeCount).toBe(3);
   });
 });

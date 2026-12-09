@@ -2547,6 +2547,9 @@
             },
             "droppedSleepUnknown": {
               "type": "number"
+            },
+            "rowsInWindow": {
+              "type": "number"
             }
           }
         },
