@@ -66,6 +66,9 @@ writeFileSync(join(thermal, "thermal_zone0", "temp"), "40000\n");
 process.env.LETHAL_THERMAL_ROOT = thermal;
 process.env.LETHAL_HEAT_INTERVAL_S = "0";
 Reflect.deleteProperty(process.env, "LETHAL_HEAT_WAIT_SKIP");
+// R1378: the heat rule's one-job cap is off in tests (many hold several fake slots at once to test memory admission);
+// a test of the cap sets LETHAL_HEAVY_JOBS_MAX itself.
+process.env.LETHAL_HEAVY_JOBS_MAX = "off";
 // PR-584: tests never read the host's suspend log under /coord; a missing file reads as "no log on this host".
 process.env.LETHAL_SLEEP_LOG = join(fake, "no-sleep-log.jsonl");
 // PR-658: no freeze-watch worker per runSession in tests (a loaded VERIFY could make it fire); tests inject a reading.

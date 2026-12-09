@@ -10,7 +10,8 @@
  * count or class cap applies then; the slot files (`SLOTS`) remain only as a file-count ceiling set
  * high enough not to bind. With no cgroup limit to read (a host without cgroup v2), the old count
  * verdict (`heavyVerdict`: held slots, their classes, the `ps` scan) decides, as before R953.
- * Prints the verdict it used; exits 75 (HEAVY_GUARD_EXIT) to refuse, 0 to go.
+ * Prints the verdict it used; exits 75 (HEAVY_GUARD_EXIT) to refuse, 0 to go, 77 (HEAT_CAP_EXIT) when the heat rule's
+ * job-count cap (R1378, heat-rule.ts) refuses: another slot is held.
  * Test seams: LETHAL_HEAVY_PS_FILE names a file holding `ps -eo pid,ppid,pgid,args` output;
  * LETHAL_HEAVY_CGROUP_DIR names a folder holding `memory.current`, `memory.max` (and `memory.stat`)
  * in place of /sys/fs/cgroup.
@@ -25,6 +26,7 @@ import {
   slotHeld,
   unslottedPeaks,
 } from "./corpus-snapshot.ts";
+import { heatCapVerdict } from "./heat-rule.ts";
 import {
   DEFAULT_PEAK_GIB,
   EVENTS_LEDGER,
@@ -39,6 +41,9 @@ import {
   readSlot,
   readSlotRssGiB,
 } from "./heavy-slot-class.ts";
+
+/** R1378: the heat rule's cap refused; heavy-slot.sh reads it as "all held" (FIFO kept), never as a memory refusal. */
+export const HEAT_CAP_EXIT = 77;
 
 /** The pid the slot's lock file names (heavy-slot.sh writes its own; the guard runs under `flock`). */
 function holderPid(dir: string, slot: number): string {
@@ -212,6 +217,13 @@ if (import.meta.main) {
           return { ...v, seq };
         })();
   if (p !== undefined) console.error(p.message);
+  // R1378: the heat rule's job-count cap, before any admission (a job that can never fit still fails by name below).
+  const cap = heatCapVerdict(held);
+  if (cap.refuse && m.never !== true) {
+    console.error(cap.message);
+    if (!dry) logEvent(dir, "heat-cap", mine, cls, peak, sample, heldPeaks);
+    process.exit(dry ? HEAVY_GUARD_EXIT : HEAT_CAP_EXIT);
+  }
   if (dry)
     process.exit(m.never === true ? 2 : m.refuse || p?.refuse === true ? HEAVY_GUARD_EXIT : 0);
   // A pass refused: no memory event, no small mark, no small-admit line (it is not an admission).

@@ -3,14 +3,19 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { RefusedError, guardInSlot, slotHeld } from "./corpus-snapshot";
 import {
   ADMIT_BELOW_C,
   ADMIT_READINGS,
+  HEAVY_JOBS_MAX,
   NoHeatSensorError,
   admitWhenCool,
   checkHeatLog,
+  heatCapVerdict,
+  heavyJobsMax,
   readZoneC,
 } from "./heat-rule";
+import { otherHeavy } from "./v3-timing";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -100,6 +105,98 @@ describe("admitWhenCool", () => {
     expect(r.slept).toBe(30);
     expect(r.logs.at(-1)).toContain("heat wait gave up after 30 s");
   });
+});
+
+describe("R1378: the heat rule's job-count cap", () => {
+  test("HEAVY_JOBS_MAX is 1 while the rule stands; the seam reads off, a count, or nothing (the constant)", () => {
+    expect(HEAVY_JOBS_MAX).toBe(1);
+    expect(heavyJobsMax({})).toBe(1);
+    expect(heavyJobsMax({ LETHAL_HEAVY_JOBS_MAX: "off" })).toBeUndefined();
+    expect(heavyJobsMax({ LETHAL_HEAVY_JOBS_MAX: "2" })).toBe(2);
+    expect(() => heavyJobsMax({ LETHAL_HEAVY_JOBS_MAX: "0" })).toThrow(/not off or a count/);
+  });
+  // Red: `<=` for `<` (one held job then admits a second), or ignore `max`.
+  test("refuses only when the held slots reach the cap, and names them; no cap admits", () => {
+    expect(heatCapVerdict([], 1).refuse).toBe(false);
+    const v = heatCapVerdict([3], 1);
+    expect(v.refuse).toBe(true);
+    expect(v.message).toContain("heavy.3 is held");
+    expect(heatCapVerdict([3], 2).refuse).toBe(false);
+    expect(heatCapVerdict([1, 2, 3], undefined).refuse).toBe(false);
+  });
+
+  // Red: drop the cap from corpus-snapshot's guardInSlot (its slotted jobs would stack beside a heavy-slot job).
+  test.skipIf(process.platform === "win32")(
+    "corpus-snapshot's in-slot guard refuses (a retry) while another slot's flock is held",
+    async () => {
+      const dir = tmp();
+      writeFileSync(join(dir, "heavy.2"), "");
+      const lock = Bun.spawn(["flock", join(dir, "heavy.2"), "sleep", "30"]);
+      try {
+        for (let i = 0; i < 100 && !slotHeld(dir, 2); i++) await Bun.sleep(50);
+        expect(slotHeld(dir, 2)).toBe(true);
+        const was = { d: process.env.LETHAL_HEAVY_LOCK_DIR, m: process.env.LETHAL_HEAVY_JOBS_MAX };
+        process.env.LETHAL_HEAVY_LOCK_DIR = dir;
+        process.env.LETHAL_HEAVY_JOBS_MAX = "1";
+        try {
+          const lines: string[] = [];
+          let err: unknown;
+          try {
+            guardInSlot(
+              1,
+              false,
+              (l) => lines.push(l),
+              () => "PID PPID PGID COMMAND\n",
+            );
+          } catch (e) {
+            err = e;
+          }
+          expect(err).toBeInstanceOf(RefusedError);
+          expect((err as RefusedError).transient).toBe(true);
+          expect(lines.join("\n")).toContain("heavy.2 is held");
+        } finally {
+          for (const [k, v] of [
+            ["LETHAL_HEAVY_LOCK_DIR", was.d],
+            ["LETHAL_HEAVY_JOBS_MAX", was.m],
+          ] as const) {
+            if (v === undefined) Reflect.deleteProperty(process.env, k);
+            else process.env[k] = v;
+          }
+        }
+      } finally {
+        lock.kill();
+        await lock.exited;
+      }
+    },
+    60_000,
+  );
+
+  // Review (red: drop heatCapVerdict from v3-timing's otherHeavy; it would run beside a heavy-slot job).
+  test.skipIf(process.platform === "win32")(
+    "v3-timing's in-slot check names the cap while another slot's flock is held; off, it does not",
+    async () => {
+      const dir = tmp();
+      writeFileSync(join(dir, "heavy.2"), "");
+      const lock = Bun.spawn(["flock", join(dir, "heavy.2"), "sleep", "30"]);
+      const was = process.env.LETHAL_HEAVY_JOBS_MAX;
+      try {
+        for (let i = 0; i < 100 && !slotHeld(dir, 2); i++) await Bun.sleep(50);
+        expect(slotHeld(dir, 2)).toBe(true);
+        process.env.LETHAL_HEAVY_JOBS_MAX = "1";
+        const g = otherHeavy(dir, 1);
+        expect(g.refuse).toBe(true);
+        expect(g.cap).toContain("heavy.2 is held");
+        process.env.LETHAL_HEAVY_JOBS_MAX = "off";
+        expect(otherHeavy(dir, 1).cap).toBeUndefined();
+      } finally {
+        if (was === undefined) Reflect.deleteProperty(process.env, "LETHAL_HEAVY_JOBS_MAX");
+        else process.env.LETHAL_HEAVY_JOBS_MAX = was;
+        lock.kill();
+        await lock.exited;
+      }
+    },
+    60_000,
+  );
 });
 
 describe("readZoneC", () => {
@@ -299,6 +396,93 @@ describe.skipIf(process.platform === "win32")("heavy-slot.sh waits on the heat r
     clearTimeout(t);
     expect(r.code).toBe(2);
     expect(r.err).toContain("no heat sensor");
+    expect(existsSync(s.ran)).toBe(false);
+  }, 60_000);
+
+  /** R1378: a job holding a slot (the production cap) until `<dir>/go` exists; resolves once it runs. */
+  const holder = async (s: ReturnType<typeof setup>) => {
+    const p = Bun.spawn(
+      [
+        "bash",
+        SLOT,
+        "other",
+        "bash",
+        "-c",
+        `touch "${s.dir}/held"; while [ ! -e "${s.dir}/go" ]; do sleep 0.05; done`,
+      ],
+      { env: { ...s.env, LETHAL_HEAVY_JOBS_MAX: "" }, stdout: "pipe", stderr: "pipe" },
+    );
+    for (let i = 0; i < 400 && !existsSync(join(s.dir, "held")); i++) await Bun.sleep(50);
+    if (!existsSync(join(s.dir, "held"))) {
+      release(s, p);
+      throw new Error("the holder never ran");
+    }
+    return p;
+  };
+  /** Ends the holder (its loop sees `go`) and any waiter, so a failing test leaves no process behind. */
+  const release = (s: ReturnType<typeof setup>, ...ps: { kill(): void }[]) => {
+    writeFileSync(join(s.dir, "go"), "");
+    for (const p of ps) p.kill();
+  };
+
+  // R1378. Red: drop the cap from the guard (the second job is admitted beside the first), read the guard's 77 as a
+  // refusal (the ticket is marked refused and loses its FIFO place), or lift HEAVY_JOBS_MAX by mistake. Both jobs run
+  // with the seam EMPTY, i.e. the production default, so the preload's "off" cannot hide a lifted cap.
+  test("the production cap: a second --wait job queues, unmarked, while a first holds a slot, and runs when it exits", async () => {
+    const s = setup(thermal([["acpitz", 60]]));
+    const first = await holder(s);
+    const p = slot(s, ["--wait"], { LETHAL_HEAVY_JOBS_MAX: "" });
+    try {
+      await queued(s);
+      await Bun.sleep(1500);
+      expect(existsSync(s.ran)).toBe(false);
+      const q = readdirSync(join(s.dir, "heavy-queue"));
+      expect(q.length).toBe(1);
+      expect(q.some((f) => f.endsWith(".refused"))).toBe(false);
+      writeFileSync(join(s.dir, "go"), "");
+      expect(await first.exited).toBe(0);
+      // A waiter never admitted (a cap that counts a gone holder) must fail here, not hang past the finally.
+      const t = setTimeout(() => p.kill(), 30_000);
+      const r = await done(p);
+      clearTimeout(t);
+      expect(r.code).toBe(0);
+      expect(r.err).toContain("heat rule: at most 1 heavy job(s) at a time, and heavy.1 is held");
+      expect(existsSync(s.ran)).toBe(true);
+    } finally {
+      // A red run fails above with both jobs alive: end them, or they poll forever (orphans after the test).
+      release(s, first, p);
+    }
+  }, 60_000);
+
+  // R1378. Red: count a slot by its lock file, not its live flock (a dead holder's file would block every job). The
+  // dead files sit in heavy.2 and heavy.3: the job takes heavy.1 (the first free slot) and never counts its own, so a
+  // dead file there would prove nothing.
+  test("heat cap 1: a dead holder's lock file does not block", async () => {
+    const s = setup(thermal([["acpitz", 60]]));
+    for (const n of [2, 3]) {
+      writeFileSync(join(s.dir, `heavy.${n}`), "999999999\n");
+      writeFileSync(join(s.dir, `heavy.${n}.class`), "other 999999999 8\n");
+    }
+    const r = await done(slot(s, [], { LETHAL_HEAVY_JOBS_MAX: "1" }));
+    expect(r.code).toBe(0);
+    expect(existsSync(s.ran)).toBe(true);
+  }, 60_000);
+
+  // R1379. Red: drop the node_modules check (the guard crashes and the caller sees a bare exit 2).
+  test("a worktree with no node_modules: refused by name, exit 2, the command never runs", async () => {
+    const s = setup(thermal([["acpitz", 60]]));
+    const bare = tmp();
+    mkdirSync(join(bare, "scripts"));
+    writeFileSync(join(bare, "scripts", "heavy-slot.sh"), await Bun.file(SLOT).text());
+    const p = Bun.spawn(["bash", join(bare, "scripts", "heavy-slot.sh"), "other", "touch", s.ran], {
+      env: s.env,
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    const r = await done(p);
+    expect(r.code).toBe(2);
+    expect(r.err).toContain("run bun install in this worktree first");
+    expect(r.err).not.toContain("no heat sensor");
     expect(existsSync(s.ran)).toBe(false);
   }, 60_000);
 

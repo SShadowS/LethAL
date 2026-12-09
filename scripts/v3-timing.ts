@@ -63,6 +63,7 @@ import {
   slotHeld,
   trySlots,
 } from "./corpus-snapshot.ts";
+import { heatCapVerdict } from "./heat-rule.ts";
 import { readSlotClass, writeSlotClass } from "./heavy-slot-class.ts";
 
 export interface LoadSample {
@@ -325,16 +326,27 @@ function availGb(): number {
   return m === null ? 0 : Number(m[1]) / 1024 / 1024;
 }
 
-/** corpus-snapshot's count: other held slots plus runner/corpus jobs in no slot (ours excluded). */
-function otherHeavy(): { n: number; refuse: boolean } {
-  const held = SLOTS.filter((s) => s !== MY_SLOT && slotHeld(LOCKS, s));
+/**
+ * corpus-snapshot's count: other held slots plus runner/corpus jobs in no slot (ours excluded). R1378: the heat rule's
+ * job-count cap refuses too (`cap` holds its line), as heavy-slot's guard and corpus-snapshot's in-slot guard do.
+ */
+export function otherHeavy(
+  locks: string = LOCKS,
+  mine: number = MY_SLOT,
+): { n: number; refuse: boolean; cap: string | undefined } {
+  const held = SLOTS.filter((s) => s !== mine && slotHeld(locks, s));
   const pids = held
-    .map((s) => Number(readFileSync(join(LOCKS, `heavy.${s}`), "utf8").trim()))
+    .map((s) => Number(readFileSync(join(locks, `heavy.${s}`), "utf8").trim()))
     .filter((p) => !Number.isNaN(p));
   const ps = spawnSync("ps", ["-eo", "pid,ppid,pgid,args"], { encoding: "utf8" }).stdout;
-  const classes = held.map((s) => readSlotClass(LOCKS, s));
+  const classes = held.map((s) => readSlotClass(locks, s));
   const v = heavyVerdict(parsePs(ps), process.pid, pids, held.length, false, classes);
-  return { n: held.length + v.foreign.length, refuse: v.refuse };
+  const c = heatCapVerdict(held);
+  return {
+    n: held.length + v.foreign.length,
+    refuse: v.refuse || c.refuse,
+    cap: c.refuse ? c.message : undefined,
+  };
 }
 
 function sampleLoad(): LoadSample {
@@ -588,6 +600,7 @@ async function main(argv: readonly string[]): Promise<void> {
     writeSlotClass(LOCKS, MY_SLOT, "other"); // R905: v3 timing is not BaseApp-class
     const g = otherHeavy();
     if (g.refuse) {
+      if (g.cap !== undefined) console.error(g.cap);
       console.error(`v3-timing: ${g.n} other heavy job(s), at the cap; giving the slot back`);
       process.exit(HEAVY_GUARD_EXIT);
     }

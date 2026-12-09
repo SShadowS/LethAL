@@ -57,8 +57,14 @@
 # or the check failing any other way: exit 2. A SIGTERM ends a heat wait at once. LETHAL_HEAT_WAIT_SKIP=1 skips the
 # wait under GitHub Actions only.
 #
-# Exit code: the command's; 75 when all slots are held, the guard refused, a waiter queues or the box stays hot (retry
-# later); 2 for a bad class, a bad lock folder, a flock failure or a failed heat check (retrying never helps).
+# R1378: while the heat rule stands, its job-count cap (HEAVY_JOBS_MAX in heat-rule.ts, 1) admits a job only when no
+# other slot is held (a live flock; a dead holder's is gone). The guard refuses with 77; that reads as "all held", so a
+# --wait ticket keeps its FIFO place and is not marked refused. Memory admission is unchanged after it.
+# R1379: a worktree with no node_modules is refused by name (exit 2: "run bun install in this worktree first").
+#
+# Exit code: the command's; 75 when all slots are held, the cap holds, the guard refused, a waiter queues or the box
+# stays hot (retry later); 2 for a bad class, a bad lock folder, a flock failure, a missing bun install, a guard that
+# crashed or a failed heat check (retrying never helps).
 # Do NOT wrap corpus-snapshot.ts or v3-timing.ts in this: they take their own slot, so the job
 # would hold two (and they do not queue). Since R1375 they run the same heat check (`heat-rule.ts admit`, in
 # corpus-snapshot's `trySlots`) before they take it.
@@ -105,6 +111,13 @@ case "$1" in --wait | --peak)
   exit 2
   ;;
 esac
+# R1379: the guard loads the repo's packages, so in a worktree with no bun install it crashed and this script exited 2
+# with no word on why (read as a failed heat check). Refuse by name instead.
+root="$(cd "$(dirname "$0")/.." && pwd)"
+if ! [ -d "$root/node_modules" ]; then
+  echo "heavy-slot: no node_modules in $root: run bun install in this worktree first (R1379)" >&2
+  exit 2
+fi
 dir="${LETHAL_HEAVY_LOCK_DIR:-/coord/locks}"
 mkdir -p "$dir" || exit 2
 # R1077: an advisory, never a refusal, when the declared peak is over 2x what the same shape of command measured in
@@ -125,6 +138,7 @@ job_cmd=""
 sampler=""
 peakfile=""
 heat_pid=""
+capped=0 # R1378: set when the heat rule's cap refused this try
 cleanup() {
   local rc=$?
   # Only this shell: a forked copy of it (the sampler's, signalled before it becomes bun) must neither
@@ -218,7 +232,11 @@ try_once() {
     rm -f "$class" # refused: the slot is released and the command does not run
     class=""
     exec 9>&-
+    # R1378: the heat rule's cap (another slot is held) is "all held", so a --wait ticket keeps its place in the queue.
+    [ "$g" -eq 77 ] && { capped=1; return 75; }
     [ "$g" -eq 75 ] && return 76
+    # R1379: a guard that crashed (exit 1) says so; exit 2 is the guard's own "never fits", already named above.
+    [ "$g" -eq 2 ] || echo "heavy-slot: the guard failed (exit $g); not admitting" >&2
     exit 2
   done
   return 75
@@ -256,6 +274,8 @@ if [ "$wait" -eq 0 ]; then
   try_once "$@"
   if [ $? -eq 76 ]; then
     echo "heavy-slot: the guard refused (its verdict is above)" >&2
+  elif [ "$capped" = 1 ]; then
+    echo "heavy-slot: the heat rule's one-job cap holds (its line is above)" >&2
   else
     echo "heavy-slot: all heavy slots held ($dir/heavy.1 .. heavy.6)" >&2
   fi
