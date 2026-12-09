@@ -46,8 +46,10 @@ async function tailRig(
     stab?: Stab;
     cBaseline?: "pass" | "fail";
     methods?: string[];
-    /** More green tail tests after C (they always pass). */
+    /** More green tail tests after C (they pass, except in the stability pass as `extraStab` says). */
     extraTails?: string[];
+    /** PR-715: what an extra tail test answers in the stability pass (packed or alone); absent: pass. */
+    extraStab?: Record<string, Stab>;
   } = {
     flag: true,
   },
@@ -100,7 +102,15 @@ async function tailRig(
         { method: "R", status: "error", notRun: true, message: UNLISTED },
       ];
       if (c !== undefined) rows.push(c);
-      for (const t of o.extraTails ?? []) rows.push({ method: t, status: "pass" });
+      for (const t of o.extraTails ?? []) {
+        const s = m === "NONE" && state.phase === "stability" ? o.extraStab?.[t] : undefined;
+        if (s === "missing") continue;
+        if (s === "fail") rows.push({ method: t, status: "fail", message: "alone fail" });
+        // a timeout row as v3 streams it (notRun), so the client cuts the answer there (R895)
+        else if (s === "timeout")
+          rows.push({ method: t, status: "error", notRun: true, message: TIMEOUT_1S });
+        else rows.push({ method: t, status: "pass" });
+      }
       return rows;
     },
   });
@@ -436,8 +446,10 @@ const aloneNone = (r: LanesRig) =>
   r.serve.requests.filter((q) => q.mutants[0] === "NONE" && !q.tests[0]?.endsWith("."));
 
 describe("PR-297 delta review fixes", () => {
-  test("S-a: the stop is checked before EACH stability run: once it fires, no more daemons, the rest unstable", async () => {
-    const x = await tailRig({ flag: true, extraTails: ["D", "E"] });
+  test("S-a (PR-715): the stop is checked before EACH stability request, a pack or an alone run: once it fires, no more daemons, the rest unstable", async () => {
+    // C plus 16: a pack of the first 16, then the 17th would run alone (a chunk of one)
+    const extra = Array.from({ length: 16 }, (_, i) => `T${String(i + 1).padStart(2, "0")}`);
+    const x = await tailRig({ flag: true, extraTails: extra });
     // the stop fires as soon as the first stability request was sent
     x.r.b.useStopHandle({
       spent: () => aloneNone(x.r).length >= 1,
@@ -446,9 +458,106 @@ describe("PR-297 delta review fixes", () => {
     });
     await baseline(x.r, x.state);
     expect(aloneNone(x.r)).toHaveLength(1);
-    expect(x.r.b.refusedCutTailStats().stability).toBe(1);
-    expect(tailNotices(x.r)[0]).toContain("stable: C;"); // C ran first and passed
-    expect(tailNotices(x.r)[0]).toContain("unstable: D, E");
+    expect(x.r.b.refusedCutTailStats()).toMatchObject({ stability: 0, stabilityPacks: 1 });
+    expect(tailNotices(x.r)[0]).toContain(`stable: C, ${extra.slice(0, 15).join(", ")};`); // the pack's 16 passed
+    expect(tailNotices(x.r)[0]).toContain(`unstable: ${extra[15]} (first error: the stop fired`);
+  });
+
+  /** PR-715: the stability requests (NONE, one test per entry), each as its list of tests. */
+  const stabilityRequests = (r: LanesRig) => aloneNone(r).map((q) => q.tests);
+  const t = (m: string) => `Codeunit${CU}.${m}`;
+
+  test("PR-715 P1: the green tail tests go as ONE request, one test per entry, NONE, in the mode of the alone run; all stable", async () => {
+    const x = await tailRig({ flag: true, extraTails: ["D", "E"] });
+    await baseline(x.r, x.state);
+    expect(stabilityRequests(x.r)).toEqual([[t("C"), t("D"), t("E")]]);
+    const [pack] = aloneNone(x.r);
+    expect(pack?.mutants).toEqual(["NONE", "NONE", "NONE"]);
+    // its own counter: PR-344's `packs`, which the v3 gate's TC leg pins, does not move
+    expect(x.r.b.refusedCutTailStats()).toMatchObject({
+      stability: 0,
+      stabilityPacks: 1,
+      packs: 0,
+    });
+    expect(tailNotices(x.r)[0]).toContain("stable: C, D, E; unstable: none (PR-297)");
+    // the mode: as the one-test alone stability run sends it
+    const one = await tailRig({ flag: true });
+    await baseline(one.r, one.state);
+    const [alone] = aloneNone(one.r);
+    expect(alone?.tests).toEqual([t("C")]);
+    expect(pack?.selectedOnly).toBe(alone?.selectedOnly);
+    expect(one.r.b.refusedCutTailStats()).toMatchObject({ stability: 1, stabilityPacks: 0 });
+  });
+
+  test("PR-715 P2: one entry failing marks only that test; nothing runs alone", async () => {
+    const x = await tailRig({ flag: true, extraTails: ["D", "E"], extraStab: { D: "fail" } });
+    await baseline(x.r, x.state);
+    expect(stabilityRequests(x.r)).toEqual([[t("C"), t("D"), t("E")]]);
+    expect(tailNotices(x.r)[0]).toContain("stable: C, E; unstable: D (PR-297)");
+    expect(x.r.b.refusedCutTailStats().stability).toBe(0);
+  });
+
+  test("PR-715 P3: an entry with no row of its own runs alone, as before (and stays unstable when it has none alone)", async () => {
+    const x = await tailRig({ flag: true, extraTails: ["D", "E"], extraStab: { E: "missing" } });
+    await baseline(x.r, x.state);
+    expect(stabilityRequests(x.r)).toEqual([[t("C"), t("D"), t("E")], [t("E")]]);
+    expect(x.r.b.refusedCutTailStats()).toMatchObject({ stability: 1, stabilityPacks: 1 });
+    expect(tailNotices(x.r)[0]).toContain("stable: C, D; unstable: E");
+  });
+
+  test("PR-715 P4: a thrown pack request sends every test of the pack alone, and the notice names the pack's error", async () => {
+    const x = await tailRig({ flag: true, extraTails: ["D", "E"] });
+    x.r.b.baselinePhase(true);
+    await x.r.b.activate(null);
+    for (const s of x.r.suite) await x.r.b.run(s, OPTS);
+    x.state.phase = "stability";
+    const real = (x.r.b as unknown as { send: (...a: unknown[]) => Promise<unknown> }).send.bind(
+      x.r.b,
+    );
+    let first = true;
+    const stub = spyOn(
+      x.r.b as unknown as { send: (...a: unknown[]) => Promise<unknown> },
+      "send",
+    ).mockImplementation(async (...a: unknown[]) => {
+      if (first) {
+        first = false;
+        throw new TypeError("boom pack");
+      }
+      return real(...a);
+    });
+    try {
+      await x.r.b.baselinePhase(false, true);
+    } finally {
+      stub.mockRestore();
+      x.state.phase = "mutants";
+    }
+    expect(stabilityRequests(x.r)).toEqual([[t("C")], [t("D")], [t("E")]]);
+    expect(x.r.b.refusedCutTailStats()).toMatchObject({ stability: 3, stabilityPacks: 1 });
+    expect(tailNotices(x.r)[0]).toContain("stable: C, D, E; unstable: none");
+    expect(tailNotices(x.r)[0]).toContain(
+      "a stability pack failed, its tests ran alone: boom pack",
+    );
+  });
+
+  test("PR-715 P5: a timeout in entry k: k is unstable from its own row; the entries before keep their result; the rest run alone", async () => {
+    const x = await tailRig({ flag: true, extraTails: ["D", "E"], extraStab: { D: "timeout" } });
+    await baseline(x.r, x.state);
+    const [pack, ...rest] = stabilityRequests(x.r);
+    expect(pack).toEqual([t("C"), t("D"), t("E")]);
+    expect(rest).toEqual([[t("E")]]);
+    expect(tailNotices(x.r)[0]).toContain("stable: C, E; unstable: D (PR-297)");
+  });
+
+  test("PR-715 P6: at most 16 entries a request; a remainder of one runs alone", async () => {
+    const extra = Array.from({ length: 17 }, (_, i) => `T${String(i + 1).padStart(2, "0")}`);
+    const x = await tailRig({ flag: true, extraTails: extra }); // C plus 17: 16 + 2
+    await baseline(x.r, x.state);
+    expect(stabilityRequests(x.r).map((q) => q.length)).toEqual([16, 2]);
+    const y = await tailRig({ flag: true, extraTails: extra.slice(0, 16) }); // C plus 16: 16 + 1 alone
+    await baseline(y.r, y.state);
+    expect(stabilityRequests(y.r).map((q) => q.length)).toEqual([16, 1]);
+    expect(y.r.b.refusedCutTailStats()).toMatchObject({ stability: 1, stabilityPacks: 1 });
+    expect(tailNotices(y.r)[0]).toContain("unstable: none");
   });
 
   test("S-b: an error that escapes the pass is caught by the outer guard: notice, all tail tests unstable, no rethrow", async () => {
