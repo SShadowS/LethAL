@@ -112,6 +112,63 @@
     "dotnetSidecarSha256": "b1549ce2d9c27744cf4fb48a3c8e3b13fc15a872fe5b20c9297e92cb0e62d929"
   },
   {
+    "id": "edge-0419267d4",
+    "track": "edge",
+    "version": "al-runner 3.0.0-alpha.17+edge.20261209 (0419267d4)",
+    "binarySha256": "1cce39e519733565233c4f223b2eaee1e09c1c534429c3aecf8c58134f254025",
+    "readingsFrom": "main-10dd50ecb",
+    "readingsDigest": "45b525b5b6478b4c58cf7f0f52b99704afdb8a07f70b995c4ea8eab617162e9f",
+    "lethalCommit": "e2fde1f183d8d5fa8583549e81eeee77d8a7b9ee",
+    "gatedAt": "2026-12-09T18:48:08.202Z",
+    "warnFacts": {
+      "serve-keep-reasons": "diverged"
+    },
+    "batchFacts": {
+      "batch-no-cross-singleinstance": "matches",
+      "batch-no-cross-library-global": "matches",
+      "batch-no-cross-row": "matches",
+      "batch-no-cross-subscriber": "matches",
+      "batch-onrun-excluded-no-carry": "matches",
+      "batch-onrun-included-duplicates": "matches",
+      "batch-lane-hint-only": "matches",
+      "batch-lane-strict-reruns": "matches",
+      "batch-sequential-carry": "matches",
+      "stop-groups": "matches",
+      "stop-groups-earlier-killer": "matches",
+      "entry-no-cross-selector-cache": "matches",
+      "entry-no-cross-singleinstance": "matches",
+      "entry-no-cross-test-singleinstance": "matches",
+      "entry-no-cross-codeunit-global": "matches",
+      "entry-no-cross-library-global": "matches",
+      "entry-no-cross-workdate": "matches",
+      "entry-no-cross-globallanguage": "matches",
+      "entry-no-cross-temp-table": "matches",
+      "entry-no-cross-manual-subscriber": "matches",
+      "entry-no-cross-static-subscriber": "matches",
+      "entry-no-cross-rows": "matches",
+      "entry-no-cross-isolatedstorage": "matches",
+      "entry-no-cross-numbersequence": "matches",
+      "entry-no-cross-lasterror": "matches"
+    },
+    "sidecarFacts": {
+      "entry-no-cross-sidecar-static": "matches"
+    },
+    "sidecarPolicySha": "9d128d78537010c26061ec2a186a131f4af98e56",
+    "echoDropFacts": {
+      "echo-drop-leg": "matches",
+      "echo-drop:sidecar": "matches",
+      "echo-drop:sidecar+stop": "matches"
+    },
+    "echoDropSidecarSha": "257b3324e8de191bf61181cdf828276b00df5c4d9e0be3ef9e7552f4b2371c08",
+    "echoDropAssemblyDirsSha": "25661207aa1c7bbe2ff1f11015bc265d5f55c02c8d26d2324a9e426944fb44b9",
+    "echoDropAssemblyHash": "fede51670ddbef3e0b7a84089e1a02bb86829633c3344a58526d415e12d50f13",
+    "echoDropAssemblyFiles": 1178,
+    "echoDropRequests": 600,
+    "echoDropPool": 4,
+    "echoDropConfigSha": "b6c6b719b2f1078d7d0a5cd5dfba9a49280ae53d39a8a763e7f9f779ae8b45d1",
+    "dotnetSidecarSha256": "257b3324e8de191bf61181cdf828276b00df5c4d9e0be3ef9e7552f4b2371c08"
+  },
+  {
     "id": "edge-05d692e5e",
     "track": "edge",
     "version": "al-runner 3.0.0-alpha.13+edge.20261109 (05d692e5e)",

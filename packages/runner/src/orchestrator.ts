@@ -4815,6 +4815,10 @@ export class LeaseSession {
    * batch was in flight. R508: on the first loss, `onLost` then invalidates that batch's stored
    * verdicts at once, and the session's `finally` does it again for any verdict recorded after
    * this note. Idempotent — the FIRST loss wins, like the latch itself.
+   *
+   * R1374 (PR-728): the report's `batch-invalidated` is sent HERE, at the loss, before `onLost` writes the store, so
+   * the events reach the report in the order the store took the notes (an unattested gate later in the batch comes
+   * after). The teardown does not send it again (`lostEventSent`).
    */
   noteLeaseLost(detail: string): void {
     const first = this.#lostBatchIndex === undefined;
@@ -4822,7 +4826,25 @@ export class LeaseSession {
     this.stop(); // no renew after a loss, and no dangling timer
     // Latch BEFORE `onLost`: no new work may start while its store write runs.
     this.d.safety.latchUnsafe(`lease-lost: ${detail}`);
-    if (first) this.d.onLost(this.currentBatchIndex);
+    if (!first) return;
+    // `createEmitter` isolates its subscribers, so this emit does not throw; `finally` keeps `onLost`'s store write
+    // even if an emitter ever did (the teardown then sends the event, `lostEventSent` being false).
+    try {
+      this.d.emit({
+        type: "batch-invalidated",
+        batchIndex: this.currentBatchIndex,
+        reason: lostBatchNote(this.d.safety),
+      });
+      this.#lostEventSent = true;
+    } finally {
+      this.d.onLost(this.currentBatchIndex);
+    }
+  }
+
+  #lostEventSent = false;
+  /** R1374 (PR-728): `noteLeaseLost` already sent the lost batch's `batch-invalidated`. */
+  get lostEventSent(): boolean {
+    return this.#lostEventSent;
   }
 
   /** The server accepts only `lastCompletedOpSeq + 1` (design §5), and this client's publish ops
@@ -7315,6 +7337,8 @@ export function correctStoreAtEnd(
  * A failed write throws `LostBatchNotStoredError`; the errors it would replace (`late`, the
  * teardown's late refusal, and `earlier`, the error the session was already failing with) are
  * warned first so neither is lost.
+ *
+ * R1374 (PR-728): the event is sent here only when `noteLeaseLost` did not already send it at the loss.
  */
 function invalidateLostBatch(
   store: ResultsStore,
@@ -7328,7 +7352,9 @@ function invalidateLostBatch(
   const lost = leaseSession?.lostBatchIndex;
   if (lost === undefined) return;
   const note = lostBatchNote(safety);
-  emit({ type: "batch-invalidated", batchIndex: lost, reason: note });
+  if (leaseSession?.lostEventSent !== true) {
+    emit({ type: "batch-invalidated", batchIndex: lost, reason: note });
+  }
   try {
     store.markBatchLost(runId, lost, note); // R513: a second chance if `onLost`'s insert failed
     store.invalidateBatch(runId, lost, note);
@@ -8572,7 +8598,10 @@ function gateUnattestedBatch(
     // `finished_at IS NULL` — the exact set the fold's own (in-memory-only) correction above
     // relies on `priorSurvivorKeys` filtering OUT. Without this, resuming a quarantined run
     // would resurrect the false survivors the gate exists to destroy.
-    store.invalidateBatch(runId, batchIdx, note);
+    // R1374 (PR-728): a batch whose lease was already lost keeps the lost note, which came first (in the store at
+    // `onLost`, in the report by `noteLeaseLost`'s event), so a row recorded after the loss gets that note too.
+    const lostFirst = scope.leaseSession?.lostBatchIndex === batchIdx;
+    store.invalidateBatch(runId, batchIdx, lostFirst ? lostBatchNote(safety) : note);
     safety.latchUnsafe(note);
   }
 }
