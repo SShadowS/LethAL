@@ -46,20 +46,23 @@ and says nothing at all about whether a restart happened.
 ### 1. Identify the tier
 
 The refusal names it as `<server>|<instance>`, e.g.
-`https://demoportaldev.continiaonline.com|a8f54c93-641a-4eb5-ac16-461e21a7bada`. For a container
+`https://envtool.example.test|00000000-0000-4000-8000-000000000001` (invented). For a container
 the instance is the BC instance name; for an environment-tool environment it is the environment id.
 
 ### 2. Recycle
 
-**Inside the kraken container this step is host-only: ask the owner.** A container restart needs
-BcContainerHelper and the Windows Docker context, and the envtool (`continia.exe`) runs on the host
-only. Ask the owner to recycle, then carry on from step 3.
+**Inside the kraken container this step is host-only.** A server restart and the envtool
+(`continia.exe`) are out of reach there: ask through kraken, then carry on from step 3.
 
-Container:
+```bash
+kraken coord ask "<server> restart: <why>" --from <you> --to owner --kind bc-restart --target <server> --task <id>
+```
+
+On the Windows host, a BC container (the gate servers are `bc1`-`bc3`; Cronus28 is parked):
 
 ```bash
 docker context use desktop-windows
-Restart-BcContainer -containerName Cronus28       # PowerShell tool
+Restart-BcContainer -containerName <name>       # PowerShell tool
 ```
 
 Environment tool:

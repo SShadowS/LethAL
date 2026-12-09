@@ -1,12 +1,12 @@
 ---
 name: live-gate
-description: Run the LethAL live integration gate against the Cronus BC container — the frozen per-mutant tables through both backends. Use when validating a layer end-to-end on live infra, or when the user says "run the live gate" / "run the itests live". Publishes to a live BC container, so it is user-invoked only.
+description: Run the LethAL live integration gate against a BC on Linux server (bc1-bc3) — the frozen per-mutant tables through both backends. Use when validating a layer end-to-end on live infra, or when the user says "run the live gate" / "run the itests live". Publishes to a live BC container, so it is user-invoked only.
 disable-model-invocation: true
 ---
 
 # Live gate
 
-The authority for LethAL correctness (unit tests are structurally blind to AL that can't compile / real BC behavior). Runs the env-gated integration itests foreground and checks the frozen per-mutant tables. A differing verdict = BLOCKED (a real regression), never "close enough".
+The authority for LethAL correctness (unit tests are structurally blind to AL that can't compile / real BC behavior). Runs the env-gated integration itests in the background and checks the frozen per-mutant tables. A differing verdict = BLOCKED (a real regression), never "close enough".
 
 ## Prerequisite: harness + publish order (bcdev path)
 The instrumented target depends on the `LethAL Control` extension and every RunMutant routes through it. Publish order to the server (one of the BC on Linux servers `bc1`-`bc3`, which `scripts/bc-linux-setup.ts` prepares; Cronus28 is parked, and Cronus284 is CentralGauge's, never LethAL's):
@@ -23,7 +23,8 @@ bun scripts/gate-worktree-setup.ts --server bc1 --alpackages-from <checkout with
 ```
 It writes the configs and launch files (`--write-config-only`), (server mode only) copies `*.app` into the three `.alpackages` the BC itests require (`sandbox-tests`, `sandbox-data-tests`, `sandbox-harden-tests`) plus the symbols marker, and copies none with `--v3-only` (the v3 gate extracts its own; extra folders change legs N1, WR and others), builds the native parser when it is missing or stale, and then checks each item, exiting 1 on the first one missing. It never leases, publishes or calls a server.
 
-## Run (foreground — do NOT poll/background)
+## Run (in the background; wait for its exit notice, never poll)
+A foreground call stops at 600 s, and `itest:hang` takes 20-25 min.
 ```bash
 LETHAL_ITEST_BCDEV=1 LETHAL_ITEST_CONFIG=lethal.config.bc1.json bun run itest:bcdev
 ```
@@ -36,11 +37,10 @@ Run it from the repo checkout, under a coord lease on the server (`kraken coord 
 LETHAL_ITEST_ALRUNNER_V3=1 LETHAL_ITEST_V3_CDO=/work/lethal-wt/cdo-r396 LETHAL_ITEST_V3_TABLES=1 bun run itest:alrunner-v3
 ```
 
-Without `LETHAL_ITEST_V3_CDO` the D legs (D1, D1c) do not run, and without `LETHAL_ITEST_V3_TABLES=1` leg T does not run. Both make the gate a corpus job, so count it toward the container's heavy-job limit. The binary defaults to the pinned build (`/work/tools/al-runner-v3/current/al-runner`); `LETHAL_ALRUNNER_V3_PATH` overrides it.
+Without `LETHAL_ITEST_V3_CDO` the D legs (D1, D1c) do not run, and without `LETHAL_ITEST_V3_TABLES=1` leg T does not run. Both make the gate a corpus job, so start it through `scripts/heavy-slot.sh --peak gate` (memory admission). The binary defaults to the pinned build (`/work/tools/al-runner-v3/current/al-runner`); `LETHAL_ALRUNNER_V3_PATH` overrides it.
 
 **Check the al-runner build before trusting a verdict from this leg.** The backend refuses a build that its `.gated` file does not name (`AlRunnerV3UngatedBuildError`), so the pin moves only through `bun scripts/al-runner-v3-update.ts`, never by hand. If a leg differs after the pin moved, that is a TOOL change first, not a code regression: see `docs/gates/alrunner-v3.md` §"The pin and the update gate" and `docs/measurements/README.md` §"al-runner v3" before touching anything.
-Connection details come from the gitignored `fixtures/sandbox-app/.vscode/launch.local.json` + `fixtures/sandbox-app/lethal.config.local.json` (Cronus28, sshadows/1234, company `CRONUS Danmark A/S`, tenant default).
-Cronus28 is parked: on `bc1`-`bc3` the connection details come from the gitignored fixture configs that `bun scripts/bc-linux-setup.ts --server bcN` writes.
+Connection details: on `bc1`-`bc3` they come from the gitignored fixture configs that `bun scripts/bc-linux-setup.ts --server bcN` writes.
 
 ## Expected (frozen — BLOCKED on any difference)
 The frozen figures, per gate and per leg, are on the gate pages: `docs/gates/bcdev.md`, `docs/gates/alrunner-v3.md`, and the rest listed in `docs/gates/README.md` (`docs/gates/alrunner.md` is the retired .NET gate's page, kept as history). `packages/runner/tests/gate-pages.test.ts` keeps those pages equal to the committed baselines, so do not copy figures into this skill. On top of the figures:

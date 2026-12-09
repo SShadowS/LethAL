@@ -75,9 +75,7 @@ a bump without an entry reddens before a tag exists.
 ### 4. Local gate
 
 ```bash
-bun run typecheck
-rm -rf packages/*/dist        # AFTER typecheck, BEFORE the tests
-bun test
+bun scripts/verify.ts         # typecheck, dist clean, then the suite (CI=true); never a bare `bun test`
 bun run compile:fixtures      # if any .al under fixtures/ or examples/ changed
 ```
 

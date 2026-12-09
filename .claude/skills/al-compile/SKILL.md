@@ -23,7 +23,7 @@ else
 fi
 PROJ="${1:-extensions/lethal-control}"
 CACHE="$PROJ/.alpackages"
-OUT="$PROJ/.al-compile-check.app"
+OUT="$(mktemp -d)/al-compile-check.app"   # a scratch dir, never inside the project
 "$ALC" "/project:$PROJ" "/packagecachepath:$CACHE" "/out:$OUT"; echo "EXIT=$?"
 rm -f "$OUT"
 ```
