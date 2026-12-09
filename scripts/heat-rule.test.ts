@@ -1,6 +1,14 @@
 // PR-720: heavy-slot.sh waits on the heat rule before it admits a job. Every case reads a fake acpitz zone.
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { RefusedError, guardInSlot, slotHeld } from "./corpus-snapshot";
@@ -485,6 +493,116 @@ describe.skipIf(process.platform === "win32")("heavy-slot.sh waits on the heat r
     expect(r.err).not.toContain("no heat sensor");
     expect(existsSync(s.ran)).toBe(false);
   }, 60_000);
+
+  /** Waits (at most 20 s) until the queue holds `n` tickets; returns them, oldest first. */
+  const tickets = async (s: ReturnType<typeof setup>, n: number) => {
+    const q = join(s.dir, "heavy-queue");
+    for (let i = 0; i < 400; i++) {
+      const t = existsSync(q) ? readdirSync(q).filter((f) => !f.endsWith(".refused")) : [];
+      if (t.length >= n) return t.sort();
+      await Bun.sleep(50);
+    }
+    throw new Error(`the queue never held ${n} ticket(s)`);
+  };
+  /** A heavy-slot job under the production cap that appends `name` to `<dir>/order`. */
+  const appender = (s: ReturnType<typeof setup>, name: string, extra: Record<string, string>) =>
+    Bun.spawn(["bash", SLOT, "--wait", "other", "bash", "-c", `echo ${name} >> "${s.dir}/order"`], {
+      env: { ...s.env, LETHAL_HEAVY_JOBS_MAX: "", ...extra },
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+
+  // R1380 (overtaking). Red: keep R991's out-of-turn retry under the cap: B, refused once and polling every 0.05 s,
+  // takes the freed slot before the head A (polling every 2 s) looks again.
+  test("under the cap the queue is plain FIFO: a .refused waiter does not take the head's turn", async () => {
+    const s = setup(thermal([["acpitz", 60]]));
+    const first = await holder(s);
+    const a = appender(s, "A", { LETHAL_HEAVY_POLL_S: "2" });
+    const all: { kill(): void }[] = [first, a];
+    try {
+      await tickets(s, 1);
+      const b = appender(s, "B", { LETHAL_HEAVY_POLL_S: "0.05" });
+      all.push(b);
+      const [, tb] = await tickets(s, 2);
+      writeFileSync(join(s.dir, "heavy-queue", `${tb}.refused`), "");
+      await Bun.sleep(500);
+      writeFileSync(join(s.dir, "go"), "");
+      expect(await first.exited).toBe(0);
+      const t = setTimeout(() => release(s, ...all), 30_000);
+      expect(await a.exited).toBe(0);
+      expect(await b.exited).toBe(0);
+      clearTimeout(t);
+      expect(await Bun.file(join(s.dir, "order")).text()).toBe("A\nB\n");
+    } finally {
+      release(s, ...all);
+    }
+  }, 60_000);
+
+  // R1380 (refusing each other). A copy of the script whose guard sleeps 1 s before the real one. Caller 1 starts
+  // alone; caller 2 starts while caller 1's guard sleeps. Red: take the slot before heavy-guard.lock (the old order):
+  // caller 2 then holds heavy.2 while caller 1's guard looks, and caller 1, alone when it started, is refused.
+  test("the slot pick and the guard are one step: a rival still waiting for its guard is never counted", async () => {
+    const s = setup(thermal([["acpitz", 60]]));
+    const copy = tmp();
+    mkdirSync(join(copy, "scripts"));
+    symlinkSync(join(import.meta.dir, "..", "node_modules"), join(copy, "node_modules"));
+    for (const f of ["heavy-slot.sh", "heat-rule.ts", "heavy-slot-advice.ts", "heavy-slot-peak.ts"])
+      writeFileSync(join(copy, "scripts", f), await Bun.file(join(import.meta.dir, f)).text());
+    const real = join(import.meta.dir, "heavy-slot-guard.ts");
+    writeFileSync(
+      join(copy, "scripts", "heavy-slot-guard.ts"),
+      [
+        `import { writeFileSync } from "node:fs";`,
+        `writeFileSync(${JSON.stringify(join(s.dir, "guard-started"))}, "");`,
+        "await Bun.sleep(1000);",
+        `const p = Bun.spawnSync([process.execPath, ${JSON.stringify(real)}, ...process.argv.slice(2)], { stdio: ["inherit", "inherit", "inherit"] });`,
+        "process.exit(p.exitCode ?? 1);",
+      ].join("\n"),
+    );
+    const caller = (name: string, hold: boolean) =>
+      Bun.spawn(
+        [
+          "bash",
+          join(copy, "scripts", "heavy-slot.sh"),
+          "other",
+          "bash",
+          "-c",
+          `touch "${s.dir}/${name}"${hold ? `; while [ ! -e "${s.dir}/go" ]; do sleep 0.05; done` : ""}`,
+        ],
+        { env: { ...s.env, LETHAL_HEAVY_JOBS_MAX: "" }, stdout: "pipe", stderr: "pipe" },
+      );
+    const one = caller("one", true);
+    let two: ReturnType<typeof caller> | undefined;
+    try {
+      for (let i = 0; i < 400 && !existsSync(join(s.dir, "guard-started")); i++)
+        await Bun.sleep(25);
+      two = caller("two", false);
+      const t = setTimeout(() => release(s, one, ...(two ? [two] : [])), 30_000);
+      const r2 = await done(two);
+      clearTimeout(t);
+      expect(existsSync(join(s.dir, "one"))).toBe(true);
+      expect(r2.code).toBe(75);
+      expect(r2.err).toContain("heavy.1 is held");
+      expect(existsSync(join(s.dir, "two"))).toBe(false);
+      writeFileSync(join(s.dir, "go"), "");
+      expect(await one.exited).toBe(0);
+    } finally {
+      release(s, one, ...(two ? [two] : []));
+    }
+  }, 60_000);
+
+  // R1380: heavy-slot reads the cap from here. Red: print the constant whatever the seam says.
+  test("heat-rule.ts cap prints the count, or off", () => {
+    const cap = (v: string) =>
+      Bun.spawnSync([process.execPath, join(import.meta.dir, "heat-rule.ts"), "cap"], {
+        env: { ...process.env, LETHAL_HEAVY_JOBS_MAX: v },
+      })
+        .stdout.toString()
+        .trim();
+    expect(cap("")).toBe(String(HEAVY_JOBS_MAX));
+    expect(cap("off")).toBe("off");
+    expect(cap("3")).toBe("3");
+  });
 
   // Red: honour the skip outside CI, or ignore it under CI.
   test("LETHAL_HEAT_WAIT_SKIP=1: skips under GitHub Actions only; elsewhere refused", async () => {

@@ -2176,14 +2176,11 @@ export function countHeavyJobs(
 /**
  * PR-60: the gate's memory verdict from the same inputs the heavy-slot guard uses (`heldInputs`:
  * held slots, unslotted heavy processes, R992's small count), so R992's small-job allowance applies
- * to the gate too. Undefined when the cgroup names no limit. The gate holds no slot, so it marks none;
+ * to the gate too. Undefined when the cgroup names no limit. Outside a slot the gate marks none, and
  * an admission by the allowance goes to the small-admits ledger under the name `al-runner-v3-update`.
  * Seams: `readSample`, `psText`, `appendLedger` (tests stub them; none may touch /coord).
- * Accepted ceiling: the update holds no heavy slot, so while its gate runs it is not counted toward
- * R992's two-small-job cap, and a third small job may be admitted. That is bounded at about the
- * update's 2 GiB peak above the declared sum, once a day, and each job still passed used + peak +
- * reserve. A marker that counts the update would close this if wanted.
- * PR-226: a private gate DOES run inside its own slot; `opts.ownSlot` then leaves that slot out (see `ownSlotOf`).
+ * PR-226, R1381: every gate path runs inside its own slot (`updateSlotPlan`), so heavy-slot's guard and the heat
+ * rule's cap count it; `opts.ownSlot` then leaves that slot out (see `ownSlotOf`).
  */
 export function gateMemoryVerdict(
   dir: string,
@@ -2827,8 +2824,6 @@ export function realDeps(
     readonly gateWorktree?: string;
     /** Tests: replaces the command runner (default: `runToLog`), so no real command runs. */
     readonly run?: (argv: string[], env?: Record<string, string>, cwd?: string) => Promise<string>;
-    /** PR-226: this process runs inside its own heavy slot, which the memory rule must not count. */
-    readonly ownSlot?: boolean;
   } = {},
 ): UpdateDeps {
   const run =
@@ -3080,7 +3075,8 @@ export function realDeps(
             }).stdout.toString(),
           appendLedger: appendSmallAdmit,
         },
-        { ownSlot: opts.ownSlot === true },
+        // R1381: every gate path runs in its own slot (`updateSlotPlan`), which the memory rule must not count.
+        { ownSlot: true },
       ),
     // PR-60: `free -g` reads the HOST, not the container. `skippedForTheDay` calls this only when
     // `gateMemory` is undefined, i.e. the cgroup names no limit; under a limit the cgroup decides.
@@ -3564,8 +3560,8 @@ export async function privateGateOnce(
 
 /** PR-226: a private gate's real side effects: its own worktree, and a log under `<root>/private/`, never the daily logs. */
 export function privateRealDeps(root: string): UpdateDeps {
-  // `ownSlot`: it runs under `scripts/heavy-slot.sh`, so the memory rule must not count its own slot (S4).
-  const base = realDeps(root, { gateWorktree: join(root, "gate-worktree"), ownSlot: true });
+  // It runs under `scripts/heavy-slot.sh`, so the memory rule does not count its own slot (S4; `realDeps`).
+  const base = realDeps(root, { gateWorktree: join(root, "gate-worktree") });
   const log = join(root, "private", "update.log");
   return {
     ...base,
@@ -3698,8 +3694,61 @@ export async function dispatchUpdate(argv: readonly string[], h: UpdateHandlers)
   }
 }
 
+/** R1381: set on the copy of the update that heavy-slot.sh runs, so that copy never re-runs itself. */
+export const IN_SLOT_ENV = "LETHAL_V3_UPDATE_IN_SLOT";
+
+/**
+ * R1381: every mode but `--pin-digests` (no gate) runs inside its own heavy slot, so heavy-slot's guard and the heat
+ * rule's one-job cap see the whole run (2026-12-09: the daily update's 46-minute v3 legs held no slot). Outside one it
+ * re-runs itself under heavy-slot.sh; a re-run that still finds no slot of its own refuses by name, never loops.
+ */
+export function updateSlotPlan(
+  mode: UpdateMode["mode"],
+  inOwnSlot: boolean,
+  reRun: boolean,
+): "run" | "re-run" | "refuse" {
+  if (mode === "pin-digests" || inOwnSlot) return "run";
+  return reRun ? "refuse" : "re-run";
+}
+
+/** R1381: the re-run's command line. The update spawns no heavy-slot job of its own, so holding one cannot deadlock it. */
+export function slotArgv(script: string, args: readonly string[], bun: string): string[] {
+  return [
+    join(dirname(script), "heavy-slot.sh"),
+    "--wait",
+    "--peak",
+    "gate",
+    "other",
+    bun,
+    script,
+    ...args,
+  ];
+}
+
 if (import.meta.main) {
-  await dispatchUpdate(process.argv.slice(2), {
+  const argv = process.argv.slice(2);
+  const ps = Bun.spawnSync(["ps", "-eo", "pid,ppid,pgid,args"], { stdout: "pipe" });
+  const plan = updateSlotPlan(
+    parseUpdateArgs(argv).mode,
+    ownSlotOf(lockDir(), process.pid, ps.stdout.toString()) !== undefined,
+    process.env[IN_SLOT_ENV] === "1",
+  );
+  if (plan === "refuse") {
+    console.error(
+      `al-runner-v3-update: run by heavy-slot.sh (${IN_SLOT_ENV}=1) but no heavy slot of its own found in ${lockDir()}; not running (R1381)`,
+    );
+    process.exit(2);
+  }
+  if (plan === "re-run") {
+    const child = Bun.spawn(slotArgv(import.meta.path, argv, process.execPath), {
+      stdio: ["inherit", "inherit", "inherit"],
+      env: { ...process.env, [IN_SLOT_ENV]: "1" },
+    });
+    for (const sig of ["SIGTERM", "SIGINT", "SIGHUP"] as const)
+      process.on(sig, () => child.kill(sig));
+    process.exit(await child.exited);
+  }
+  await dispatchUpdate(argv, {
     pinDigests: async () => {
       console.log(JSON.stringify(pinDigests()));
     },
