@@ -366,9 +366,23 @@ interface BatchInvalidation {
 // in emission order after full accumulation (rather than inline, mid-loop) is what makes this
 // correct regardless of whether a `batch-invalidated` event happens to arrive before or after the
 // mutant events it invalidates: see `foldEvents`'s doc comment for the order-independence note.
-/** What an invalidation or a degraded window leaves: a caused error (but `prune-unchecked`, spec r8), a known survivor. */
+/** What an invalidation or a degraded window leaves whole: a caused error (but `prune-unchecked`, spec r8), a known survivor. */
 const keepsOver = (o: SessionOutcome): boolean =>
   (o.cause !== undefined && o.cause !== "prune-unchecked") || o.verdict === "known-survivor";
+
+/**
+ * R1374/R1376 (PR-728): the note an invalidation or a degraded window gives an outcome it rewrites. The store leaves
+ * every `error` but a `prune-unchecked` one on its own note (`INVALIDATION_SKIPS_SQL`, used by `invalidateBatch` and
+ * `markDegradedWindow`), so a CAUSE-LESS error keeps its own note here too: a stranded skip (whose note `wasStranded`
+ * reads), a backend's own error text, and an earlier invalidation's rewrite (so the first invalidation's note wins).
+ * Only the note is kept: the outcome is still rebuilt as before, so no other field (time, runner, tests) moves.
+ */
+const noteAfter = (o: SessionOutcome, reason: string): { failureNote?: string } =>
+  o.verdict === "error" && o.cause === undefined
+    ? o.failureNote !== undefined
+      ? { failureNote: o.failureNote }
+      : {}
+    : { failureNote: reason };
 
 /**
  * PR-671 §9: a batch-end audit (a `prune-audit` after its mutant's `mutant-scored`) joins its outcome's `prune`, keyed
@@ -449,7 +463,7 @@ export function applyBatchInvalidations(
         mutant: o.mutant,
         verdict: "error",
         batchIndex: o.batchIndex,
-        failureNote: inv.reason,
+        ...noteAfter(o, inv.reason), // R1374/R1376: a cause-less error keeps its own note, as in the store
         // PR-671 §9: how the walk ran is a fact of the walk (R1289 item 6 counts an all-unattested batch's E0 walks).
         ...(o.prune !== undefined ? { prune: o.prune } : {}),
       };
@@ -507,7 +521,7 @@ export function applyDegradedWindows(
       mutant: o.mutant,
       verdict: "error",
       batchIndex: o.batchIndex,
-      failureNote: w.reason,
+      ...noteAfter(o, w.reason), // R1376: a cause-less error keeps its own note, as in the store
       ...(o.prune !== undefined ? { prune: o.prune } : {}), // PR-671 §9: a fact of the walk
     };
   }
