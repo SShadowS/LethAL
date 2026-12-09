@@ -32,7 +32,10 @@ const [A, B, R, C] = ["A", "B", "R", "C"].map(ref) as [
 const NOTE = `refused-cut tail: Tests${CU}.C measured alone, after a baseline refusal cut (PR-297)`;
 
 /** What C answers in the stability run (NONE, alone, at the end of the baseline phase). */
-type Stab = "pass" | "fail" | "refused" | "timeout" | "missing" | "eof";
+type Stab = "pass" | "fail" | "refused" | "timeout" | "missing" | "eof" | "untrusted" | "kept";
+/** A safe refusal the daemon keeps (V3_SERVE_SAFE_REFUSALS.http). */
+const KEPT_HTTP =
+  "NotRun: out-of-scope: an outbound HTTP request with no [HttpClientHandler] bound to the test: the runtime never opens a connection (ADR-027)";
 type State = { phase: "baseline" | "stability" | "mutants"; cBaseline: "pass" | "fail" };
 
 /**
@@ -112,6 +115,10 @@ async function tailRig(
         // a timeout row as v3 streams it (notRun), so the client cuts the answer there (R895)
         else if (s === "timeout")
           rows.push({ method: t, status: "error", notRun: true, message: TIMEOUT_1S });
+        // an error v3 does not keep: the daemon's state is not trusted after it (serveDaemonReusable)
+        else if (s === "untrusted") rows.push({ method: t, status: "error", message: "boom row" });
+        else if (s === "kept")
+          rows.push({ method: t, status: "error", notRun: true, message: KEPT_HTTP });
         else rows.push({ method: t, status: "pass" });
       }
       return rows;
@@ -575,6 +582,24 @@ describe("PR-297 delta review fixes", () => {
 
   test("PR-715 P5: a timeout in entry k: k is unstable from its own row; the entries before keep their result; the rest run alone", async () => {
     const x = await tailRig({ flag: true, extraTails: ["D", "E"], extraStab: { D: "timeout" } });
+    await baseline(x.r, x.state);
+    const [pack, ...rest] = stabilityRequests(x.r);
+    expect(pack).toEqual([t("C"), t("D"), t("E")]);
+    expect(rest).toEqual([[t("E")]]);
+    expect(tailNotices(x.r)[0]).toContain("stable: C, E; unstable: D (PR-297)");
+  });
+
+  test("PR-715 P8: an entry that leaves the daemon untrusted is unstable, and every later entry runs alone", async () => {
+    const x = await tailRig({ flag: true, extraTails: ["D", "E"], extraStab: { D: "untrusted" } });
+    await baseline(x.r, x.state);
+    const [pack, ...rest] = stabilityRequests(x.r);
+    expect(pack).toEqual([t("C"), t("D"), t("E")]);
+    expect(rest).toEqual([[t("E")]]); // E's pass in the pack ran on an untrusted runtime: not read
+    expect(tailNotices(x.r)[0]).toContain("stable: C, E; unstable: D (PR-297)");
+  });
+
+  test("PR-715 P9: a kept safe refusal in an entry stops the reading too (PR-344's S-3)", async () => {
+    const x = await tailRig({ flag: true, extraTails: ["D", "E"], extraStab: { D: "kept" } });
     await baseline(x.r, x.state);
     const [pack, ...rest] = stabilityRequests(x.r);
     expect(pack).toEqual([t("C"), t("D"), t("E")]);

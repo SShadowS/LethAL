@@ -5410,9 +5410,13 @@ export class AlRunnerV3Backend implements ExecutionBackend {
 
   /**
    * PR-715: up to `ENTRIES_UNMEASURED_CAP` stability runs in ONE request on ONE throwaway daemon: each test a
-   * single-test entry (PR-344's shape: a `packId` each), activation NONE, in the mode its alone run uses. Returns a
-   * result only for a test whose own entry has a row of its own: "its one row is a pass". A test missing from the map (after a cut, no row of its own, a thrown request) is run alone by the
-   * caller, as before. The PR-715 probe measured no state carried between such entries.
+   * single-test entry (PR-344's shape: a `packId` each), activation NONE, in the mode its alone run uses. Entries
+   * are read in order: "its one row is a pass", and a cut in its own entry is unstable. Reading STOPS after an entry
+   * with no row of its own, a cut, a kept safe refusal or a row that leaves the daemon untrusted
+   * (`serveDaemonReusable`). Every test not in the map (after such a stop, or a thrown request) is run alone by
+   * the caller, as before. The PR-715 probe measured no state carried between clean entries.
+   * The stop and budget are checked per pack, not per test: a pack that is already sent runs to its end (at most
+   * 16 tests), and its answers are used (review nit 3, accepted).
    */
   private async tailStabilityPack(
     lane: Lane,
@@ -5444,7 +5448,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       this.tailStabilityPacks += 1;
       await this.spawnDaemon(lane, mode, s);
       try {
-        const { sent, rows } = await this.send(
+        const { sent, rows, cut } = await this.send(
           lane,
           [{ mutantId: SELECTOR_RESOURCE_NONE, codeunits: ids }],
           "live",
@@ -5452,22 +5456,38 @@ export class AlRunnerV3Backend implements ExecutionBackend {
           1,
           { calls, first },
         );
-        refs.forEach((ref, i) => {
+        // Read entries in order and STOP at the first one that leaves the runtime untrusted, as PR-344's packTail
+        // does: every entry after it is left out of `out` and runs alone on a fresh daemon (review finding 1).
+        for (const [i, ref] of refs.entries()) {
           const entry = sent.find((e) => !e.echo && e.call === ids[i]);
-          if (entry === undefined) return;
-          // A timeout's own row (R895's cut) is not a pass: unstable, as its alone run reads it. The entries after
-          // a cut have no rows and run alone.
-          const mine = (rows.get(entry.id) ?? []).filter(
+          if (entry === undefined) break;
+          // A cut in this entry: unstable, as the alone run reads any cut (`tailStabilityRun`); nothing after it.
+          if (cut?.entry === entry.id) {
+            out.set(refKey(ref), false);
+            break;
+          }
+          const got = rows.get(entry.id) ?? [];
+          const mine = got.filter(
             (r) =>
               r.codeunit === ref.codeunitId && r.method.toLowerCase() === ref.method.toLowerCase(),
           );
-          if (mine.length === 0) return; // no row of its own: run alone
+          if (mine.length === 0) break; // no row of its own: it and the rest run alone
           const only = mine[0];
           out.set(
             refKey(ref),
             mine.length === 1 && only !== undefined && only.status === "pass" && !only.notRun,
           );
-        });
+          // A row v3 says leaves the daemon untrusted, or a kept safe refusal (PR-344's S-3): this entry keeps its
+          // own reading; no later entry is read.
+          const kept = got.some(
+            (x) =>
+              x.notRun &&
+              x.status === "error" &&
+              x.message !== undefined &&
+              Object.values(V3_SERVE_SAFE_REFUSALS).some((re) => re.test(x.message ?? "")),
+          );
+          if (kept || !serveDaemonReusable(serveLines(got), "v3")) break;
+        }
       } finally {
         await this.closeLane(lane, "probe");
       }
