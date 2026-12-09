@@ -30,7 +30,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 Priority is deliberately not a column: the `order` field sets the ordering inside each section, and
 that ordering is the priority.
 
-**117 of 1342 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
+**115 of 1342 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
 
 ---
 
@@ -439,8 +439,8 @@ that ordering is the priority.
 - **R1365** · Three note-only gaps between the store and the report remain after R1358: a batch invalidated twice, a causeless error, and the tier-slowdown banner's window count · [R1365.md](docs/roadmap/R1365.md) · open — filed 2026-12-06 (PR-705's Opus review); found by reading, not measured; no verdict or score at stake
 - **R1367** · A baseline call that a stop signal ends is dropped from the session (R955) but its row stays in the store: test_results keeps one baseline row more than the batch's verdicts · [R1367.md](docs/roadmap/R1367.md) · done (b0d62c444): PR-710; a baseline call the stop signal cut writes no store row; known remainder: a signal…
 - **R1368** · On al-runner, a test that FAILS through an unprobed assumption carries no flag (al-runner flags passes only), so a kill that rests on a wrong assumption is scored as a sound kill with nothing to mark it · [R1368.md](docs/roadmap/R1368.md) · open
-- **R1374** · A batch that is both lost and unattested keeps different notes in the store and the report, and can hold two notes in the store · [R1374.md](docs/roadmap/R1374.md) · open — note only; no verdict or score moves; the fix needs a planned PR with a live proof
-- **R1376** · A stranded-skip row keeps its note in the store but takes an invalidation's note in the report, so a --resume and the report disagree · [R1376.md](docs/roadmap/R1376.md) · open — note only in the report; the store is right
+- **R1374** · A batch that is both lost and unattested keeps different notes in the store and the report, and can hold two notes in the store · [R1374.md](docs/roadmap/R1374.md) · done (8bded6fed): PR-728; the lost event is sent at the loss, teardown does not resend it, the gate writes…
+- **R1376** · A stranded-skip row keeps its note in the store but takes an invalidation's note in the report, so a --resume and the report disagree · [R1376.md](docs/roadmap/R1376.md) · done (8bded6fed): PR-728; the report keeps a cause-less error's own note (noteAfter), as the store does
 
 ## Product gaps a real project hits
 
