@@ -467,6 +467,8 @@ interface ServeScript {
   stderrLate?: (req: Req, n: number) => string | undefined;
   /** R987: real milliseconds a request waits, after `stderr`, before it answers. */
   delayMs?: (req: Req, n: number) => number;
+  /** R1377: a promise the request waits on, after `delayMs`, before it answers (an order, not a time). */
+  hold?: (req: Req, n: number) => Promise<void> | undefined;
   /** PR-88: daemons whose server has no pid any more (as after a cut answer, R895). The test adds to it. */
   pidGone?: Set<number>;
   /** PR-115: a plain request with no `test` is a batch; it answers these codeunits less the `excludeTests` ones (default: every `Tests<cu>.Codeunit.al` in the test dir). */
@@ -540,6 +542,7 @@ function fakeServe(script: ServeScript = {}) {
           // R987: a request that takes this long (real time) before it answers.
           const delay = script.delayMs?.(req, n) ?? 0;
           if (delay > 0) await Bun.sleep(delay);
+          await script.hold?.(req, n);
           const cuOf = (t: unknown) => Number(/^Codeunit(\d+)\./.exec(String(t))?.[1]);
           // R857: as measured on edge 6bb821b98: `test` selects by text, so `Codeunit1.Alpha` also
           // picks `AlphaTwo`; `excludeTests` takes names out. `Codeunit1.` picks every test.
@@ -9152,24 +9155,63 @@ describe("PR-707: the per-test fill spread over the lanes", () => {
     expect(r.b.daemonBaselineReport().dropped).toBeUndefined();
   });
 
-  // Red: drop the unsampled-lane check (A9).
-  test("a lane with a kept answer and no clean compare of its own drops the daemon baseline by name", async () => {
+  /**
+   * R1377: D (the last group, a plan sample) goes to lane `on`. The other lane's request (lane 1's F, or lane 0's B)
+   * waits until D's request arrives on `on`, so the group order is fixed whatever the machine's load.
+   */
+  function dOn(on: "0" | "1", box: { r?: Rig }): NonNullable<ServeScript["hold"]> {
+    let arrived = (): void => {};
+    const dIn = new Promise<void>((res) => {
+      arrived = res;
+    });
+    const wait = on === "0" ? `plain:Codeunit${CU_SP}.F` : `plain:Codeunit${CU}.B`;
+    return (q) => {
+      const r = box.r;
+      if (r === undefined) return undefined;
+      const lane = laneOf(r, q);
+      if (q.ids[0] === `plain:Codeunit${CU3}.D` && lane === on) arrived();
+      return q.ids[0] === wait && lane !== on ? dIn : undefined;
+    };
+  }
+  /** Lane 1's sample (F) has no clean one-shot (a spawn error, which skips it); E stays kept unchecked. */
+  async function unsampledRig(on: "0" | "1") {
     const seen: [string, string][] = [];
-    // Lane 1's sample (F) has no clean one-shot (a spawn error, which skips it); E stays kept unchecked.
+    const box: { r?: Rig } = {};
     const r = await spreadRig({
       notify: (c, m) => seen.push([c, m]),
+      serve: { hold: dOn(on, box) },
       oneShotRows: (m, cu, d, n) => {
         if (cu === CU_SP) throw new Error("spawn failed");
         return allPass(m, cu, d, n);
       },
     });
+    box.r = r;
     await quietly(() => spreadBaseline(r).catch(() => undefined));
+    const lanes = r.serve.requests.map((q) => [q.ids[0], laneOf(r, q)]);
+    return { r, seen, lanes };
+  }
+
+  // Red: drop the unsampled-lane check (A9). R1377: D is held to lane 0 (red: `dOn("1")`); under load lane 1 could
+  // take D, and D's clean compare then samples lane 1 (the next test), so there was no drop to see.
+  test("a lane with a kept answer and no clean compare of its own drops the daemon baseline by name", async () => {
+    const { r, seen, lanes } = await unsampledRig("0");
+    expect(lanes).toContainEqual([`plain:Codeunit${CU3}.D`, "0"]);
     expect(dropNotice(seen)).toHaveLength(1);
     expect(r.b.daemonBaselineReport().droppedDetail).toEqual(["pertest-lane-unsampled:1"]);
     // Review 5 (red: leave a lane sample's skip in `sampledSkipped`): the lane sample's skip is counted apart from
     // the plan's, which R1007 reads.
     expect(r.b.daemonBaselineReport().laneSampleSkipped).toEqual([`Tests${CU_SP}.F (spawn-error)`]);
     expect(r.b.daemonBaselineReport().sampledSkipped).toEqual([]);
+  });
+
+  // R1377: the order the flake saw under load, made on purpose. Lane 1 answers D, the plan's sample, and D compares
+  // clean, so lane 1 HAS a clean compare of its own (A9 is met) and the daemon baseline is rightly kept.
+  test("a lane whose plan sample compares clean is sampled: its failed lane sample drops nothing", async () => {
+    const { r, seen, lanes } = await unsampledRig("1");
+    expect(lanes).toContainEqual([`plain:Codeunit${CU3}.D`, "1"]);
+    expect(dropNotice(seen)).toHaveLength(0);
+    expect(r.b.daemonBaselineReport()).toMatchObject({ dropped: undefined, droppedDetail: [] });
+    expect(r.b.daemonBaselineReport().laneSampleSkipped).toEqual([`Tests${CU_SP}.F (spawn-error)`]);
   });
 
   // Review 1 (red: count the joined lanes, not the answering ones): one codeunit is one group, so lane 1 joins after
