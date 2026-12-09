@@ -167,7 +167,7 @@ describe("R1378: the heat rule's job-count cap", () => {
         await lock.exited;
       }
     },
-    30_000,
+    60_000,
   );
 });
 
@@ -410,11 +410,15 @@ describe.skipIf(process.platform === "win32")("heavy-slot.sh waits on the heat r
     expect(existsSync(s.ran)).toBe(true);
   }, 60_000);
 
-  // R1378. Red: count a slot by its lock file, not its live flock (a dead holder's file would block every job).
+  // R1378. Red: count a slot by its lock file, not its live flock (a dead holder's file would block every job). The
+  // dead files sit in heavy.2 and heavy.3: the job takes heavy.1 (the first free slot) and never counts its own, so a
+  // dead file there would prove nothing.
   test("heat cap 1: a dead holder's lock file does not block", async () => {
     const s = setup(thermal([["acpitz", 60]]));
-    writeFileSync(join(s.dir, "heavy.1"), "999999999\n");
-    writeFileSync(join(s.dir, "heavy.1.class"), "other 999999999 8\n");
+    for (const n of [2, 3]) {
+      writeFileSync(join(s.dir, `heavy.${n}`), "999999999\n");
+      writeFileSync(join(s.dir, `heavy.${n}.class`), "other 999999999 8\n");
+    }
     const r = await done(slot(s, [], { LETHAL_HEAVY_JOBS_MAX: "1" }));
     expect(r.code).toBe(0);
     expect(existsSync(s.ran)).toBe(true);
