@@ -371,7 +371,7 @@ describe.skipIf(process.platform === "win32")("heavy-slot.sh waits on the heat r
     expect(existsSync(s.ran)).toBe(false);
   }, 60_000);
 
-  /** R1378: a job holding a slot (cap 1) until `<dir>/go` exists; resolves once it runs. */
+  /** R1378: a job holding a slot (the production cap) until `<dir>/go` exists; resolves once it runs. */
   const holder = async (s: ReturnType<typeof setup>) => {
     const p = Bun.spawn(
       [
@@ -382,19 +382,20 @@ describe.skipIf(process.platform === "win32")("heavy-slot.sh waits on the heat r
         "-c",
         `touch "${s.dir}/held"; while [ ! -e "${s.dir}/go" ]; do sleep 0.05; done`,
       ],
-      { env: { ...s.env, LETHAL_HEAVY_JOBS_MAX: "1" }, stdout: "pipe", stderr: "pipe" },
+      { env: { ...s.env, LETHAL_HEAVY_JOBS_MAX: "" }, stdout: "pipe", stderr: "pipe" },
     );
     for (let i = 0; i < 400 && !existsSync(join(s.dir, "held")); i++) await Bun.sleep(50);
     if (!existsSync(join(s.dir, "held"))) throw new Error("the holder never ran");
     return p;
   };
 
-  // R1378. Red: drop the cap from the guard (the second job is admitted beside the first), or read the guard's 77 as a
-  // refusal (the ticket is marked refused and loses its FIFO place).
-  test("heat cap 1: a second --wait job queues, unmarked, while a first holds a slot, and runs when it exits", async () => {
+  // R1378. Red: drop the cap from the guard (the second job is admitted beside the first), read the guard's 77 as a
+  // refusal (the ticket is marked refused and loses its FIFO place), or lift HEAVY_JOBS_MAX by mistake. Both jobs run
+  // with the seam EMPTY, i.e. the production default, so the preload's "off" cannot hide a lifted cap.
+  test("the production cap: a second --wait job queues, unmarked, while a first holds a slot, and runs when it exits", async () => {
     const s = setup(thermal([["acpitz", 60]]));
     const first = await holder(s);
-    const p = slot(s, ["--wait"], { LETHAL_HEAVY_JOBS_MAX: "1" });
+    const p = slot(s, ["--wait"], { LETHAL_HEAVY_JOBS_MAX: "" });
     await queued(s);
     await Bun.sleep(1500);
     expect(existsSync(s.ran)).toBe(false);
