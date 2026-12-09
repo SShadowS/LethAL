@@ -16,13 +16,16 @@ describe("R1350: ALRT_DOTNET_SIDECAR never reaches an al-runner child", () => {
   test("an ambient value is removed, and the rest of the environment is kept", () => {
     const saved = process.env[V3_DOTNET_SIDECAR_ENV];
     process.env[V3_DOTNET_SIDECAR_ENV] = "/elsewhere/AlDotNetSidecar.dll";
+    // A name of our own, not PATH: on Windows the copied key is "Path", and the plain object is case-sensitive.
+    process.env.R1350_AMBIENT_KEPT = "kept";
     try {
       const m = mergeChildEnv(v3ChildEnv());
       expect(Object.hasOwn(m, V3_DOTNET_SIDECAR_ENV)).toBe(false);
-      expect(m.PATH).toBe(process.env.PATH ?? "");
+      expect(m.R1350_AMBIENT_KEPT).toBe("kept");
     } finally {
       if (saved === undefined) Reflect.deleteProperty(process.env, V3_DOTNET_SIDECAR_ENV);
       else process.env[V3_DOTNET_SIDECAR_ENV] = saved;
+      Reflect.deleteProperty(process.env, "R1350_AMBIENT_KEPT");
     }
   });
 });
