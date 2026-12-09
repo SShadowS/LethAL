@@ -50,6 +50,8 @@ async function tailRig(
     extraTails?: string[];
     /** PR-715: what an extra tail test answers in the stability pass (packed or alone); absent: pass. */
     extraStab?: Record<string, Stab>;
+    /** PR-715: `--isolate-tests`. */
+    isolateTests?: boolean;
   } = {
     flag: true,
   },
@@ -86,6 +88,7 @@ async function tailRig(
     lanes: 0,
     methods: o.methods ?? ["A", "B", "R", "C", ...(o.extraTails ?? [])],
     ...(o.flag !== undefined ? { refusedCutTail: o.flag } : {}),
+    ...(o.isolateTests !== undefined ? { isolateTests: o.isolateTests } : {}),
     serve: {
       honorExcludes: true,
       eofAt: (_n, req) => stab === "eof" && isStabilityRun(req.mutants[0] ?? "", req),
@@ -492,6 +495,14 @@ describe("PR-297 delta review fixes", () => {
     expect(alone?.tests).toEqual([t("C")]);
     expect(pack?.selectedOnly).toBe(alone?.selectedOnly);
     expect(one.r.b.refusedCutTailStats()).toMatchObject({ stability: 1, stabilityPacks: 0 });
+  });
+
+  test("PR-715 P7: under --isolate-tests there is no PR-250 cut, so no stability pass: a pack only ever meets a codeunit-mode cut, whose alone run has the same mode (P1)", async () => {
+    const x = await tailRig({ flag: true, extraTails: ["D", "E"], isolateTests: true });
+    await baseline(x.r, x.state);
+    expect(stabilityRequests(x.r).filter((q) => q.length > 1)).toEqual([]);
+    expect(x.r.b.refusedCutTailStats()).toMatchObject({ stability: 0, stabilityPacks: 0 });
+    expect(tailNotices(x.r).filter((n) => n.includes("measured alone at the end"))).toEqual([]);
   });
 
   test("PR-715 P2: one entry failing marks only that test; nothing runs alone", async () => {

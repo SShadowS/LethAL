@@ -388,6 +388,8 @@ export async function lanesRig(
     methods?: readonly string[];
     /** PR-297: `alRunnerV3.refusedCutTail`. */
     refusedCutTail?: boolean;
+    /** PR-715: `--isolate-tests` (each test its own call id). */
+    isolateTests?: boolean;
     /** PR-256: `alRunnerV3.stopGroups` (true, false or absent). */
     stopGroups?: boolean;
     /** PR-256: the `stop-groups` build fact (the seam; default: present when `stopGroups` is true). */
@@ -506,6 +508,7 @@ export async function lanesRig(
       ...(o.packEntries !== undefined ? { packEntries: o.packEntries } : {}),
       ...(o.testWindowMethods !== undefined ? { testWindowMethods: o.testWindowMethods } : {}),
       ...(o.refusedCutTail !== undefined ? { refusedCutTail: o.refusedCutTail } : {}), // PR-347: `false` is passed too
+      ...(o.isolateTests !== undefined ? { isolateTests: o.isolateTests } : {}),
       ...(o.stopGroups !== undefined ? { stopGroups: o.stopGroups } : {}),
       ...(o.loginReplay !== undefined ? { loginReplay: o.loginReplay } : {}),
       ...(o.echoDrop !== undefined ? { echoDrop: o.echoDrop } : {}),
