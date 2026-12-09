@@ -3711,9 +3711,14 @@ export function updateSlotPlan(
   return reRun ? "refuse" : "re-run";
 }
 
-/** R1381: the re-run's command line. The update spawns no heavy-slot job of its own, so holding one cannot deadlock it. */
+/**
+ * R1381: the re-run's command line. The update spawns no heavy-slot job of its own, so holding one cannot deadlock it.
+ * `setsid`: heavy-slot.sh in a process group of its own, so a signal to this update reaches the whole group. Sent to
+ * heavy-slot.sh alone, its TERM trap would wait for the foreground job, the inner update, to end (up to the gate's run).
+ */
 export function slotArgv(script: string, args: readonly string[], bun: string): string[] {
   return [
+    "setsid",
     join(dirname(script), "heavy-slot.sh"),
     "--wait",
     "--peak",
@@ -3745,7 +3750,7 @@ if (import.meta.main) {
       env: { ...process.env, [IN_SLOT_ENV]: "1" },
     });
     for (const sig of ["SIGTERM", "SIGINT", "SIGHUP"] as const)
-      process.on(sig, () => child.kill(sig));
+      process.on(sig, () => process.kill(-child.pid, sig));
     process.exit(await child.exited);
   }
   await dispatchUpdate(argv, {

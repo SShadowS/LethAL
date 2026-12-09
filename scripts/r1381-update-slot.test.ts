@@ -29,9 +29,12 @@ describe("R1381: the update's slot plan", () => {
     expect(updateSlotPlan("pin-digests", false, true)).toBe("run");
   });
 
-  // Red: a re-run that does not queue (no --wait: a busy day exits 75 and skips the gate) or declares another class/peak.
-  test("the re-run waits its turn as a gate job, with the same arguments", () => {
+  // Red: a re-run that does not queue (no --wait: a busy day exits 75 and skips the gate), declares another class/peak,
+  // or shares this process's group (a kill by pid then waits for the whole gate: heavy-slot's trap runs only after its
+  // foreground job ends).
+  test("the re-run waits its turn as a gate job, in a process group of its own, with the same arguments", () => {
     expect(slotArgv("/r/scripts/al-runner-v3-update.ts", ["--edge"], "/bin/bun")).toEqual([
+      "setsid",
       "/r/scripts/heavy-slot.sh",
       "--wait",
       "--peak",

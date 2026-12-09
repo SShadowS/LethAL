@@ -538,9 +538,10 @@ describe.skipIf(process.platform === "win32")("heavy-slot.sh waits on the heat r
     }
   }, 60_000);
 
-  // R1380 (refusing each other). A copy of the script whose guard sleeps 1 s before the real one. Caller 1 starts
-  // alone; caller 2 starts while caller 1's guard sleeps. Red: take the slot before heavy-guard.lock (the old order):
-  // caller 2 then holds heavy.2 while caller 1's guard looks, and caller 1, alone when it started, is refused.
+  // R1380 (refusing each other). A copy of the script whose FIRST guard waits, before the real one, until caller 2 is
+  // blocked on heavy-guard.lock (a `->` waiter in /proc/locks: an order, not a time). Caller 1 starts alone; caller 2
+  // starts while caller 1's guard waits. Red: take the slot before heavy-guard.lock (the old order): caller 2 then
+  // holds heavy.2 before it blocks, and caller 1, alone when it started, is refused.
   test("the slot pick and the guard are one step: a rival still waiting for its guard is never counted", async () => {
     const s = setup(thermal([["acpitz", 60]]));
     const copy = tmp();
@@ -552,9 +553,14 @@ describe.skipIf(process.platform === "win32")("heavy-slot.sh waits on the heat r
     writeFileSync(
       join(copy, "scripts", "heavy-slot-guard.ts"),
       [
-        `import { writeFileSync } from "node:fs";`,
-        `writeFileSync(${JSON.stringify(join(s.dir, "guard-started"))}, "");`,
-        "await Bun.sleep(1000);",
+        `import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";`,
+        `const mark = ${JSON.stringify(join(s.dir, "guard-started"))};`,
+        "if (!existsSync(mark)) {",
+        `  const ino = statSync(${JSON.stringify(join(s.dir, "heavy-guard.lock"))}).ino;`,
+        `  writeFileSync(mark, "");`,
+        '  const blocked = () => readFileSync("/proc/locks", "utf8").split("\\n").some((l) => l.includes("->") && l.includes(`:${ino} `));',
+        "  for (let i = 0; i < 400 && !blocked(); i++) await Bun.sleep(50);",
+        "}",
         `const p = Bun.spawnSync([process.execPath, ${JSON.stringify(real)}, ...process.argv.slice(2)], { stdio: ["inherit", "inherit", "inherit"] });`,
         "process.exit(p.exitCode ?? 1);",
       ].join("\n"),
