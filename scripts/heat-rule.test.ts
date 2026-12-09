@@ -15,6 +15,7 @@ import {
   heavyJobsMax,
   readZoneC,
 } from "./heat-rule";
+import { otherHeavy } from "./v3-timing";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -163,6 +164,33 @@ describe("R1378: the heat rule's job-count cap", () => {
           }
         }
       } finally {
+        lock.kill();
+        await lock.exited;
+      }
+    },
+    60_000,
+  );
+
+  // Review (red: drop heatCapVerdict from v3-timing's otherHeavy; it would run beside a heavy-slot job).
+  test.skipIf(process.platform === "win32")(
+    "v3-timing's in-slot check names the cap while another slot's flock is held; off, it does not",
+    async () => {
+      const dir = tmp();
+      writeFileSync(join(dir, "heavy.2"), "");
+      const lock = Bun.spawn(["flock", join(dir, "heavy.2"), "sleep", "30"]);
+      const was = process.env.LETHAL_HEAVY_JOBS_MAX;
+      try {
+        for (let i = 0; i < 100 && !slotHeld(dir, 2); i++) await Bun.sleep(50);
+        expect(slotHeld(dir, 2)).toBe(true);
+        process.env.LETHAL_HEAVY_JOBS_MAX = "1";
+        const g = otherHeavy(dir, 1);
+        expect(g.refuse).toBe(true);
+        expect(g.cap).toContain("heavy.2 is held");
+        process.env.LETHAL_HEAVY_JOBS_MAX = "off";
+        expect(otherHeavy(dir, 1).cap).toBeUndefined();
+      } finally {
+        if (was === undefined) Reflect.deleteProperty(process.env, "LETHAL_HEAVY_JOBS_MAX");
+        else process.env.LETHAL_HEAVY_JOBS_MAX = was;
         lock.kill();
         await lock.exited;
       }
@@ -385,8 +413,16 @@ describe.skipIf(process.platform === "win32")("heavy-slot.sh waits on the heat r
       { env: { ...s.env, LETHAL_HEAVY_JOBS_MAX: "" }, stdout: "pipe", stderr: "pipe" },
     );
     for (let i = 0; i < 400 && !existsSync(join(s.dir, "held")); i++) await Bun.sleep(50);
-    if (!existsSync(join(s.dir, "held"))) throw new Error("the holder never ran");
+    if (!existsSync(join(s.dir, "held"))) {
+      release(s, p);
+      throw new Error("the holder never ran");
+    }
     return p;
+  };
+  /** Ends the holder (its loop sees `go`) and any waiter, so a failing test leaves no process behind. */
+  const release = (s: ReturnType<typeof setup>, ...ps: { kill(): void }[]) => {
+    writeFileSync(join(s.dir, "go"), "");
+    for (const p of ps) p.kill();
   };
 
   // R1378. Red: drop the cap from the guard (the second job is admitted beside the first), read the guard's 77 as a
@@ -396,18 +432,26 @@ describe.skipIf(process.platform === "win32")("heavy-slot.sh waits on the heat r
     const s = setup(thermal([["acpitz", 60]]));
     const first = await holder(s);
     const p = slot(s, ["--wait"], { LETHAL_HEAVY_JOBS_MAX: "" });
-    await queued(s);
-    await Bun.sleep(1500);
-    expect(existsSync(s.ran)).toBe(false);
-    const q = readdirSync(join(s.dir, "heavy-queue"));
-    expect(q.length).toBe(1);
-    expect(q.some((f) => f.endsWith(".refused"))).toBe(false);
-    writeFileSync(join(s.dir, "go"), "");
-    expect(await first.exited).toBe(0);
-    const r = await done(p);
-    expect(r.code).toBe(0);
-    expect(r.err).toContain("heat rule: at most 1 heavy job(s) at a time, and heavy.1 is held");
-    expect(existsSync(s.ran)).toBe(true);
+    try {
+      await queued(s);
+      await Bun.sleep(1500);
+      expect(existsSync(s.ran)).toBe(false);
+      const q = readdirSync(join(s.dir, "heavy-queue"));
+      expect(q.length).toBe(1);
+      expect(q.some((f) => f.endsWith(".refused"))).toBe(false);
+      writeFileSync(join(s.dir, "go"), "");
+      expect(await first.exited).toBe(0);
+      // A waiter never admitted (a cap that counts a gone holder) must fail here, not hang past the finally.
+      const t = setTimeout(() => p.kill(), 30_000);
+      const r = await done(p);
+      clearTimeout(t);
+      expect(r.code).toBe(0);
+      expect(r.err).toContain("heat rule: at most 1 heavy job(s) at a time, and heavy.1 is held");
+      expect(existsSync(s.ran)).toBe(true);
+    } finally {
+      // A red run fails above with both jobs alive: end them, or they poll forever (orphans after the test).
+      release(s, first, p);
+    }
   }, 60_000);
 
   // R1378. Red: count a slot by its lock file, not its live flock (a dead holder's file would block every job). The

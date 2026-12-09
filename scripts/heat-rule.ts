@@ -10,8 +10,8 @@
 // variable is refused (exit 2).
 // Test seams (the test preload sets them; nothing else should): LETHAL_THERMAL_ROOT (default /sys/class/thermal),
 // LETHAL_HEAT_INTERVAL_S, LETHAL_HEAT_WAIT_MAX_S, LETHAL_HEAVY_JOBS_MAX.
-// R1378: the rule's job-count cap (`HEAVY_JOBS_MAX`) lives here too; heavy-slot's guard and corpus-snapshot's in-slot
-// guard apply it.
+// R1378: the rule's job-count cap (`HEAVY_JOBS_MAX`) lives here too; heavy-slot's guard, corpus-snapshot's in-slot
+// guard and v3-timing's in-slot check (`otherHeavy`) apply it.
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
