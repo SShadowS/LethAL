@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { loadedSidecar } from "../src/al-runner-v3-backend";
 import { resolveV3Binary } from "../src/al-runner-v3-pin";
 import { V3_DOTNET_SIDECAR_ENV, mergeChildEnv, v3ChildEnv } from "../src/al-runner-v3-seed";
+import { resumeInputsChange } from "../src/orchestrator";
 
 describe("R1350: ALRT_DOTNET_SIDECAR never reaches an al-runner child", () => {
   // Red: remove the R1350 delete in mergeChildEnv.
@@ -38,6 +39,30 @@ describe("R1350: loadedSidecar follows al-runner's lookup", () => {
     await writeFile(dll, "v1");
     expect(loadedSidecar(undefined, bin)).toBe(dll);
     expect(loadedSidecar("/passed/AlDotNetSidecar.dll", bin)).toBe("/passed/AlDotNetSidecar.dll");
+  });
+});
+
+describe("R1350: --resume's refusal explains an old none key", () => {
+  const SHA = "a".repeat(64);
+  const row = (dotnetSidecar: string) => ({
+    resumeInputs: { dotnetSidecar, downloadDemoData: false },
+  });
+  // Red: drop the R1350 clause in resumeInputsChange.
+  test("an old none key gets the explanation", () => {
+    const why = resumeInputsChange(row("none"), { dotnetSidecar: SHA, downloadDemoData: false });
+    expect(why).toStartWith(`dotnetSidecar changed from none to ${SHA}`);
+    expect(why).toContain("a run recorded before R1350 keyed that as none");
+  });
+  // Red: add the clause for every change.
+  test("any other change does not", () => {
+    const other = "b".repeat(64);
+    const changes = [
+      resumeInputsChange(row(other), { dotnetSidecar: SHA, downloadDemoData: false }),
+      resumeInputsChange(row(SHA), { dotnetSidecar: "none", downloadDemoData: false }),
+      resumeInputsChange(row("none"), { dotnetSidecar: "none", downloadDemoData: true }),
+    ];
+    expect(changes.every((w) => w !== undefined && !w.includes("R1350"))).toBe(true);
+    expect(changes[0]).toBe(`dotnetSidecar changed from ${other} to ${SHA}`);
   });
 });
 

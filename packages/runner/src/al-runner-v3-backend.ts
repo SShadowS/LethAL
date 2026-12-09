@@ -1818,7 +1818,8 @@ export function sidecarBesideBinary(configured: string, resolved: string): boole
  * R1350: the sidecar file al-runner will load, by its own lookup (crates/al-testrun/src/dotnet.rs `find_sidecar`,
  * read at 0419267d4): the passed one (`--dotnet-sidecar`; its env variable is stripped by `mergeChildEnv`), else
  * `dotnet-sidecar/AlDotNetSidecar.dll` beside its resolved binary (`current_exe`), else `undefined`. Its last step, a
- * cache built from the copy inside the binary, changes only with the binary, whose sha is keyed already. `--resume`'s
+ * cache built from the copy inside the binary, is not keyed: its source moves only with the binary (whose sha is keyed),
+ * but the build also depends on the installed .NET SDK and `XDG_CACHE_HOME`, which no key reads. `--resume`'s
  * inputs and the L5 baseline key both hash this file, so a sidecar rebuilt beside an unchanged binary moves them.
  */
 export function loadedSidecar(passed: string | undefined, binary: string): string | undefined {
@@ -4974,8 +4975,9 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   }
 
   /**
-   * R886: the settings a `--resume` must find unchanged: the sidecar this session passes (its
-   * dll's sha256, or "none") and R885's demo-data switch. Call after `status()`, which resolves
+   * R886: the settings a `--resume` must find unchanged: the sidecar al-runner will load (R1350:
+   * `loadedSidecar`, the passed one or the one beside the binary; its dll's sha256, or "none") and
+   * R885's demo-data switch. Call after `status()`, which resolves
    * the pinned default sidecar.
    */
   async resumeInputs(): Promise<ResumeInputs> {
