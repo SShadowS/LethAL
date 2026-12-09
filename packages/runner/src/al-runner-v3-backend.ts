@@ -5351,6 +5351,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     this.tailStable = new Map();
     const stopped = () =>
       this.stopHandle?.spent() === true || this.stopHandle?.signalled() === true;
+    let answered = 0;
     for (const cu of [...this.baselineRows.keys()].sort((a, b) => a - b)) {
       const cut = this.refusedCut(cu);
       if (cut === undefined) continue;
@@ -5373,6 +5374,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         if (chunk.length < 2 || stopped()) break; // a chunk of one goes alone; the stop is said per test below
         for (const [k, v] of await this.tailStabilityPack(lane, chunk, packError)) packed.set(k, v);
       }
+      answered += packed.size;
       for (const row of green) {
         const ref = refOf(row.method);
         const own = ref === undefined ? undefined : packed.get(refKey(ref));
@@ -5398,6 +5400,12 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         `[lethal] al-runner-v3-refused-cut-tail: codeunit ${cu}: tail tests measured alone at the end of the baseline (${green.length} green of ${cut.names.length} cut): stable: ${list(green.filter((r) => stable.has(r.method.toLowerCase())).map((r) => r.method))}; unstable: ${list(unstable)}${firstError.text !== undefined ? ` (first error: ${firstError.text.slice(0, 200)})` : ""}${packError.text !== undefined ? ` (a stability pack failed, its tests ran alone: ${packError.text.slice(0, 200)})` : ""} (PR-297)`,
       );
     }
+    // PR-715: the pass's own figures, for the A/B. Only when a pack was sent, so a session without one prints as before.
+    if (this.tailStabilityPacks > 0)
+      this.notify(
+        "al-runner-v3-refused-cut-tail",
+        `[lethal] al-runner-v3-refused-cut-tail: stability pass: packs sent ${this.tailStabilityPacks}, tests answered by a pack ${answered}, tests run alone ${this.tailAloneCalls.stability} (PR-715)`,
+      );
   }
 
   /**

@@ -488,6 +488,10 @@ describe("PR-297 delta review fixes", () => {
       packs: 0,
     });
     expect(tailNotices(x.r)[0]).toContain("stable: C, D, E; unstable: none (PR-297)");
+    // the pass's own figures, for the A/B (only when a pack was sent)
+    expect(tailNotices(x.r)[1]).toContain(
+      "stability pass: packs sent 1, tests answered by a pack 3, tests run alone 0 (PR-715)",
+    );
     // the mode: as the one-test alone stability run sends it
     const one = await tailRig({ flag: true });
     await baseline(one.r, one.state);
@@ -504,6 +508,8 @@ describe("PR-297 delta review fixes", () => {
     expect(isolation(x.r, pack)).toBeDefined();
     expect(isolation(x.r, pack)).toBe(isolation(one.r, alone));
     expect(one.r.b.refusedCutTailStats()).toMatchObject({ stability: 1, stabilityPacks: 0 });
+    // no pack sent: no PR-715 figures line, the notices as before
+    expect(tailNotices(one.r).filter((n) => n.includes("(PR-715)"))).toEqual([]);
   });
 
   test("PR-715 P7: under --isolate-tests there is no PR-250 cut, so no stability pass: a pack only ever meets a codeunit-mode cut, whose alone run has the same mode (P1)", async () => {
@@ -528,6 +534,9 @@ describe("PR-297 delta review fixes", () => {
     expect(stabilityRequests(x.r)).toEqual([[t("C"), t("D"), t("E")], [t("E")]]);
     expect(x.r.b.refusedCutTailStats()).toMatchObject({ stability: 1, stabilityPacks: 1 });
     expect(tailNotices(x.r)[0]).toContain("stable: C, D; unstable: E");
+    expect(tailNotices(x.r)[1]).toContain(
+      "stability pass: packs sent 1, tests answered by a pack 2, tests run alone 1 (PR-715)",
+    );
   });
 
   test("PR-715 P4: a thrown pack request sends every test of the pack alone, and the notice names the pack's error", async () => {
