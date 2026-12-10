@@ -5356,14 +5356,15 @@ describe("R786: the serve-entries DEFAULT falls back on a warm-up row R612 refus
   /**
    * R1004: the warm-up leaves out a test whose baseline row is a refusal the daemon cannot keep, so
    * R786 now applies to a refused test the warm-up has to keep: one whose name starts another test's
-   * name (v3 matches `excludeTests` by prefix, so leaving out `B` would also drop the green `BB`).
+   * name (v3 matches `excludeTests` by prefix, so leaving out `B` would also drop the green `BB`). PR-741: `BB` runs
+   * before `B`, so the warm-up's tail cut (which would take a later `BB` with `B`) cannot leave `B` out either.
    */
   const SUITE_BB = [ref("A"), ref("B"), ref("BB")];
   const bbRows =
     (message: string): RowsFn =>
     (m, cu, d, n) =>
       (cu === CU
-        ? ["A", "B", "BB"].map((method) => ({ method, status: "pass" as const }))
+        ? ["A", "BB", "B"].map((method) => ({ method, status: "pass" as const }))
         : allPass(m, cu, d, n)
       ).map((x) =>
         m === "NONE" && x.method === "B"
@@ -5419,6 +5420,8 @@ describe("R786: the serve-entries DEFAULT falls back on a warm-up row R612 refus
       );
     const r = asDefault(await rig({ serve: { rows: mixed } }));
     await baseline(r.b, SUITE1);
+    // PR-741: flagged, the warm-up's tail cut (from A) would leave B out too; unflagged it sends R1004's cut (A only).
+    (r.b as unknown as { neverFlag: Set<number> }).neverFlag.add(CU);
     const err = await prefetch(r);
     expect(err).toBeInstanceOf(AlRunnerV3EntriesRefusedError);
     expect(String(err)).toContain(`Codeunit${CU}.B`);
@@ -5651,6 +5654,42 @@ describe("R1004: the warm-up leaves out the tests the baseline refused by name",
     expect(r.serve.closes).toEqual([]);
   });
 
+  // PR-741, PR-94: flagged, v3's shallow scan can miss a kept test. The warm-up then re-sends unflagged (R1004's cut)
+  // and never flags that codeunit again, as a mutant request does. Red (no check): the missing row reads as
+  // warmup-disagrees and the session stops.
+  test("PR-741: a flagged warm-up that misses a kept test re-sends unflagged, never stops", async () => {
+    const SUITE_ABC = [ref("A"), ref("B"), ref("C")];
+    const flaggedMissesA: RowsFn = (m, cu, d, n, seen, ex) => {
+      if (cu !== CU) return allPass(m, cu, d, n, seen, ex);
+      const tail = (ex ?? []).some((x) => x.toLowerCase() === `codeunit${CU}.c`);
+      return ["A", "B", "C"]
+        .filter((method) => !(tail && method === "A"))
+        .map((method) =>
+          method === "B"
+            ? { method, status: "error" as const, notRun: true, message: REFUSAL }
+            : { method, status: "pass" as const },
+        );
+    };
+    const r = asSource(
+      await rig({ suite: SUITE_ABC, serve: { rows: flaggedMissesA } }),
+      "explicit",
+    );
+    await baseline(r.b, SUITE_ABC);
+    const seen: string[] = [];
+    r.b.setNotify((c) => seen.push(c));
+    const out = await r.b.prefetchMutants(plans(["M0001"], [ref("A")])).catch((e: unknown) => e);
+    expect(out).not.toBeInstanceOf(Error);
+    const warmups = r.serve.requests.filter((q) => q.ids.every((i) => i.startsWith("NONE|")));
+    expect(warmups.map((q) => q.body.runSelectedOnly)).toEqual([true, undefined]);
+    const cuOf = (q: (typeof warmups)[number] | undefined) =>
+      (q?.body.entries as Record<string, unknown>[]).find(
+        (e) => String(e.test) === `Codeunit${CU}.`,
+      )?.excludeTests;
+    expect(cuOf(warmups[0])).toEqual([`Codeunit${CU}.B`, `Codeunit${CU}.C`]);
+    expect(cuOf(warmups[1])).toEqual([`Codeunit${CU}.B`]);
+    expect(seen).toContain("al-runner-v3-selected-only-scan-gap");
+  });
+
   test("a refusal the daemon keeps (R945: Company FindSet) is not left out: the warm-up still runs it", async () => {
     const KEPT =
       "NotRun: out-of-scope: FindSet on the Company table: the database may hold companies this runtime does not know (ADR-046 decision 4a)";
@@ -5668,11 +5707,12 @@ describe("R1004: the warm-up leaves out the tests the baseline refused by name",
     expect(warmupEntry(r)?.excludeTests).toBeUndefined();
   });
 
+  // PR-741: BB runs BEFORE B, so neither R1004's cut nor the tail cut can leave B out (a later BB is cut with it).
   test("a refused test whose name starts another test's name stays in (v3 excludes by prefix)", async () => {
     const SUITE_BB = [ref("A"), ref("B"), ref("BB")];
     const bb: RowsFn = (m, cu, d, n) =>
       (cu === CU
-        ? ["A", "B", "BB"].map((method) => ({ method, status: "pass" as const }))
+        ? ["A", "BB", "B"].map((method) => ({ method, status: "pass" as const }))
         : allPass(m, cu, d, n)
       ).map((x) =>
         m === "NONE" && x.method === "B"
@@ -5696,11 +5736,12 @@ describe("R1004: the warm-up leaves out the tests the baseline refused by name",
 
   test("a left-out test whose row comes back anyway is a disagreement, never a silent pass", async () => {
     // A daemon that ignores excludeTests: B's refused row returns, and the baseline (without B) disagrees.
+    // PR-741: the cut is still recorded as sent; only the daemon's copy of the body loses it.
     const r = asSource(await rig({ serve: { rows: bRefused } }), "default");
     await baseline(r.b, SUITE1);
-    const realSend = (r.b as unknown as { send: (...a: unknown[]) => unknown }).send.bind(r.b);
-    (r.b as unknown as { send: (...a: unknown[]) => unknown }).send = (...a: unknown[]) =>
-      realSend(...a.slice(0, 6));
+    r.b.seams.entriesBodyTamper = (body) => {
+      for (const e of body.entries as Record<string, unknown>[]) delete e.excludeTests;
+    };
     const err = await r.b.prefetchMutants(plans(["M0001"])).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(AlRunnerV3EntriesRefusedError);
     expect(String(err)).toContain("al-runner-v3-entries-warmup-disagrees");
@@ -11019,7 +11060,8 @@ describe("PR-94: runSelectedOnly on prefix-cut requests", () => {
     expect(sstats(r).selectedOnlyRequests).toBe(2);
   });
 
-  test("the baseline and warm-up requests are never flagged, even when they leave a suffix out (R998)", async () => {
+  // PR-741 (R1388): the warm-up is flagged now, with a mutant entry's cut; the baseline still never is.
+  test("the baseline request is never flagged; the warm-up is, when it leaves a suffix out (R998, PR-741)", async () => {
     const bAlways: RowsFn = (m, cu, d, n) =>
       allPass(m, cu, d, n).map((x) =>
         x.method === "B" ? { ...x, status: "error" as const, notRun: true, message: REFUSAL } : x,
@@ -11028,11 +11070,11 @@ describe("PR-94: runSelectedOnly on prefix-cut requests", () => {
     await baseline(r.b, SUITE1);
     await r.b.prefetchMutants(plans(["M0001", "M0002"], [ref("A")]));
     const first = r.serve.requests[0];
-    // the warm-up leaves B out (a suffix) and still carries no flag; red when `send` flags warm-ups
+    // the warm-up leaves B out (a suffix) and carries the flag, as a mutant entry with that cut does
     expect(
       (first?.body.entries as Record<string, unknown>[]).some((e) => e.excludeTests !== undefined),
     ).toBe(true);
-    expect(first?.body.runSelectedOnly).toBeUndefined();
+    expect(first?.body.runSelectedOnly).toBe(true);
     // the mutant requests are R998-only suffix cuts and are flagged
     expect(r.serve.requests.slice(1).every((q) => q.body.runSelectedOnly === true)).toBe(true);
   });
