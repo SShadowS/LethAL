@@ -26,7 +26,7 @@ import {
 } from "./bc-app-content.ts";
 import {
   CONTROL_APP,
-  CONTROL_PINS,
+  CONTROL_PIN_BUILDS,
   CONTROL_SHA256,
   DEMO_CONTROL,
   GATE_FIXTURES,
@@ -127,22 +127,18 @@ describe("continiaDependencyProblems", () => {
     expect(() => parseArgs(["--server", "bc7"])).toThrow(/usage/);
   });
 
-  // PR-462/PR-478/PR-479/PR-590: bc4 stays on PR-309's 1.0.0.29 while DOTests' pinned series runs; the rest get
-  // CONTROL_APP (1.0.0.34 since PR-590).
-  test("PR-590: bc4 keeps its own control pin (1.0.0.29); bc1-bc3 get CONTROL_APP (1.0.0.34)", () => {
+  // PR-738 (R1386): no server is pinned. Every run gets CONTROL_APP (1.0.0.34 since PR-590) unless it names an older
+  // build with --control-pin; `pr309` is PR-309's 1.0.0.29, DOTests' pinned series (PR-427).
+  test("PR-738: the default is CONTROL_APP (1.0.0.34); the one named pin, pr309, is 1.0.0.29", () => {
     expect(CONTROL_APP).toContain("1.0.0.34");
-    expect(controlFor("bc4")).toEqual({
+    expect(controlFor(undefined)).toEqual({ path: CONTROL_APP, sha256: CONTROL_SHA256 });
+    expect(controlFor("pr309")).toEqual({
       path: "/coord/handoff/PR-309/control/LethAL_LethAL Control_1.0.0.29.app",
       sha256: "545efbeaad6d050ea768a257d20a7612c22cd17c3d25567b0b7ab4d5726df578",
     });
-    for (const s of ["bc1", "bc2", "bc3"] as const) {
-      expect(controlFor(s)).toEqual({ path: CONTROL_APP, sha256: CONTROL_SHA256 });
-    }
-    // bc5 carries the same pinned series' second halves, so it is pinned with bc4.
-    expect(controlFor("bc5")).toEqual(controlFor("bc4"));
-    expect(Object.keys(CONTROL_PINS)).toEqual(["bc4", "bc5"]);
-    // PR-605: bc6 (BC 29, lent for P1-warm) carries no pin, so it gets CONTROL_APP like bc1-bc3.
-    expect(controlFor("bc6")).toEqual({ path: CONTROL_APP, sha256: CONTROL_SHA256 });
+    expect(Object.keys(CONTROL_PIN_BUILDS)).toEqual(["pr309"]);
+    // The version control-pin-check.ts compares is the one the file name carries.
+    expect(CONTROL_PIN_BUILDS.pr309.path).toContain(`_${CONTROL_PIN_BUILDS.pr309.version}.app`);
     // The pin's sha is the one checked: these bytes pass against their own pin and not the default.
     const bytes = Buffer.from("not a real app");
     const pin = { path: "/x/c.app", sha256: sha256Of(bytes) };
@@ -150,23 +146,38 @@ describe("continiaDependencyProblems", () => {
     expect(() => pinnedControl(pin.path, () => bytes)).toThrow(/refusing to publish it/);
   });
 
-  test("PR-462: the real deps, bc-republish's control and bc-demo all read the server's own pin", () => {
-    // The real setup publishes controlBytesFor's bytes (no wrapper that could drop the server).
+  test("PR-462/PR-738: the real deps, bc-republish's control and bc-demo read the build controlFor names", () => {
+    // The real setup publishes controlBytesFor's bytes (no wrapper that could drop the pin).
     expect(REAL_DEPS.controlBytes).toBe(controlBytesFor);
     const asked: string[] = [];
     const read = (p: string) => {
       asked.push(p);
       return Buffer.from("not the pinned build");
     };
-    expect(() => controlBytesFor("bc4", read)).toThrow(/refusing to publish it/);
-    expect(() => controlBytesFor("bc2", read)).toThrow(/refusing to publish it/);
-    expect(asked).toEqual([controlFor("bc4").path, CONTROL_APP]);
-    // bc-republish's `control` goes through the same function, never CONTROL_APP directly.
+    expect(() => controlBytesFor("pr309", read)).toThrow(/refusing to publish it/);
+    expect(() => controlBytesFor(undefined, read)).toThrow(/refusing to publish it/);
+    expect(asked).toEqual([controlFor("pr309").path, CONTROL_APP]);
+    // bc-republish's `control` goes through the same function with no pin, never CONTROL_APP directly.
     const republish = readFileSync(join(import.meta.dir, "bc-republish.ts"), "utf8");
-    expect(republish).toContain("controlBytesFor(args.server)");
+    expect(republish).toContain("controlBytesFor(undefined)");
     expect(republish).not.toMatch(/\bCONTROL_APP\b|\bCONTROL_SHA256\b/);
-    // bc-demo stays on the same 1.0.0.29 build as bc4.
-    expect(DEMO_CONTROL).toEqual(controlFor("bc4"));
+    // bc-demo stays on the pr309 build.
+    expect(DEMO_CONTROL).toEqual(controlFor("pr309"));
+  });
+
+  test("PR-738: --control-pin takes a known pin only, in both modes", () => {
+    expect(parseArgs(["--server", "bc4"]).controlPin).toBeUndefined();
+    expect(parseArgs(["--server", "bc4", "--control-pin", "pr309"])).toMatchObject({
+      servers: ["bc4"],
+      controlPin: "pr309",
+    });
+    expect(
+      parseArgs(["--server", "bc5", "--write-config-only", "--control-pin", "pr309"]),
+    ).toMatchObject({ writeConfigOnly: true, controlPin: "pr309" });
+    expect(() => parseArgs(["--server", "bc4", "--control-pin", "pr590"])).toThrow(
+      /--control-pin takes one of pr309; got "pr590"/,
+    );
+    expect(() => parseArgs(["--server", "bc4", "--control-pin"])).toThrow(/--control-pin takes/);
   });
 
   test("`all` is bc1, bc2 and bc3 only, in both modes, and the usage says so", () => {
@@ -1070,7 +1081,7 @@ describe("--write-config-only: configs from the secret file, no server call, no 
       continiaReads: 0,
       doctor: 0,
       take: 0,
-      controlServers: [] as string[],
+      controlPins: [] as (string | undefined)[],
     };
     const local = new Map<string, Buffer>();
     const resident = new Map<string, { pkg: Buffer; version: string }>();
@@ -1128,8 +1139,8 @@ describe("--write-config-only: configs from the secret file, no server call, no 
         release: async () => {},
       }),
       downloadSymbol: async () => appPkg("System", "sys", "28.4.1.1", "Microsoft"),
-      controlBytes: (server) => {
-        calls.controlServers.push(server);
+      controlBytes: (pin) => {
+        calls.controlPins.push(pin);
         return appPkg("LethAL Control", "lethal-control-id", "1.0.0.23");
       },
       compile: async (_c, step) =>
@@ -1200,28 +1211,33 @@ describe("--write-config-only: configs from the secret file, no server call, no 
     if (found.chosen !== undefined) chmodSync(found.chosen.dir, 0o755);
   });
 
-  test("PR-462: the run asks for THIS server's control build (bc4 keeps its own pin)", async () => {
-    for (const server of ["bc4", "bc2"] as const) {
+  test("PR-738: the run asks for the current build on every server, and for the pin only when named", async () => {
+    for (const [argv, want] of [
+      [["--server", "bc4"], undefined],
+      [["--server", "bc5"], undefined],
+      [["--server", "bc2"], undefined],
+      [["--server", "bc4", "--control-pin", "pr309"], "pr309"],
+    ] as const) {
       const f = fleet(false);
       const h = harness(GOOD, f.over);
-      expect(await h.go(["--server", server, "--lane", "bugs", "--predict"])).toBe(0);
-      expect(f.calls.controlServers).toEqual([server]);
+      expect(await h.go([...argv, "--lane", "bugs", "--predict"])).toBe(0);
+      expect(f.calls.controlPins).toEqual([want]);
     }
   });
 
-  test("PR-462: each server's written config names its own control symbol (bc4: 1.0.0.29)", async () => {
-    for (const server of ["bc4", "bc2"] as const) {
+  test("PR-738: the written config names the control symbol of the build published", async () => {
+    for (const [argv, want] of [
+      [["--server", "bc4"], undefined],
+      [["--server", "bc4", "--control-pin", "pr309"], "pr309"],
+    ] as const) {
       const h = harness(GOOD);
-      await h.go(["--server", server, "--write-config-only"]);
+      await h.go([...argv, "--write-config-only"]);
       const cfg = JSON.parse(
-        readFileSync(
-          join(h.repo, "fixtures", "sandbox-app", `lethal.config.${server}.json`),
-          "utf8",
-        ),
+        readFileSync(join(h.repo, "fixtures", "sandbox-app", "lethal.config.bc4.json"), "utf8"),
       ) as { bcdev: { controlSymbolPath: string } };
-      expect(cfg.bcdev.controlSymbolPath).toBe(controlFor(server).path);
+      expect(cfg.bcdev.controlSymbolPath).toBe(controlFor(want).path);
     }
-    expect(controlFor("bc4").path).not.toBe(controlFor("bc2").path);
+    expect(controlFor("pr309").path).not.toBe(controlFor(undefined).path);
   });
 
   test("--predict --with-continia reads the Continia state and publishes nothing", async () => {
