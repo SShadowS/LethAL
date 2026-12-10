@@ -1,0 +1,97 @@
+# PR-736 pre-commitment: R1327 step 3, the echo drop proved on DO (scoped A/B, echoes kept vs dropped)
+
+Lane preproc, 2026-12-10. Written and committed BEFORE any arm runs. Coord PR-736; step 1 (read only) was sent to the
+orchestrator before this.
+
+## The question
+On `current` (edge-0419267d4), whose `.gated` reads `matches` for `echo-drop-leg`, `echo-drop:sidecar` and
+`echo-drop:sidecar+stop`, does a DO session that drops its group echoes:
+- keep every mutant's verdict and killing test (the safety claim R1327 rests on), and
+- send fewer entries (the saving), priced by entries and by the run's `instructions:u`, not by wall time?
+
+## Step 1 (read only, 2026-12-10, master 668f662a3): the drop is live for DO's shape
+- `echoDropOffReason` on current's `.gated` (computed by the code's own function): none, so the session may drop.
+- DO's configs set no `alRunnerV3.dotnetSidecar`, so `status()` passes the pinned build's own
+  `dotnet-sidecar/AlDotNetSidecar.dll` (sha256 257b3324..., equal to `.gated`'s `echoDropSidecarSha`) with
+  `--dotnet-sidecar`: the measured "sidecar" set, not the embedded helper (R1351).
+- DO passes `assemblyProbingPaths: ["/coord/cache/bc28-service-windows"]`, the record's list in the same order; its
+  `assemblyFingerprint` hash (fede5167...) equals the record's.
+- DO sets no stop groups, so only `echo-drop:sidecar` is needed. The record's depth cap is 600 requests per daemon;
+  PR-717's full DO runs averaged about 45 requests per daemon.
+- **Measured, not only read (the orchestrator's check):** `/coord/handoff/hunt-2026-12-08/m13065-v3` ran DO on the
+  same pinned build folder with the same config shape (`dotnetSidecar` unset, the same `assemblyProbingPaths`,
+  `ciSessionKind: "client"`). Its end notice reads "echo drop on for sidecar, sidecar+stop, for the first 600 requests
+  of a daemon", with every one of its 65 live requests dropped under the sidecar set (`sidecar 65`) and 0 group echoes
+  sent. Its scope was other DO files (Email templates, Queue); the sidecar set is decided per session by the config,
+  not by the files. The MergeFields scope sends mutant requests: PR-644's arm T5 sent 64 prefetch and 906 live.
+
+## What the build adds (PR-736, no behaviour change)
+- Counters `groupsSent` and `groupRequests`, counted where `echoesSent` is (every request but the warm-up), so groups per
+  request is reported on both arms (PR-679 S4: a no-echo request is still sized as if it carried its echoes).
+- The serve-entries end notice prints them and `echoKeptDepth` (counted before, never printed).
+
+## The arms
+- **E** (echoes kept): `alRunnerV3.echoDrop: "off"`. **D** (echoes dropped): `alRunnerV3.echoDrop: "auto"` (the
+  default, written explicitly).
+- Order: **E1, D1, E2, D2**, one at a time, each through `scripts/heavy-slot.sh --wait` (the heat wait applies).
+- The SAME everything else:
+  - LethAL: PR-736's head, in one detached worktree, clean.
+  - al-runner: the build FOLDER, pinned by path, not `current` (the daily update can move `current` between arms):
+    `/work/tools/al-runner-v3/edge-0419267d4-0419267d4/al-runner`, sha256
+    `1cce39e519733565233c4f223b2eaee1e09c1c534429c3aecf8c58134f254025`, version line
+    `al-runner 3.0.0-alpha.17+edge.20261209 (0419267d4)`, checked before and after each arm.
+  - Config: PR-717's DO arm shape (`assemblyProbingPaths` as above, `ciSessionKind: "client"`, no `dotnetSidecar`),
+    with only `alRunnerV3.path` (the pinned folder), `alRunnerV3.cacheDir` (per arm, fresh) and `alRunnerV3.echoDrop`
+    set. The two arms' configs differ in `echoDrop` and `cacheDir` only (checked by `jq` diff before each arm).
+  - Scope: PR-644's scoped DO A/B, the same three files (826 mutants there, about 30 min of mutants phase per arm):
+    `--only src/Features/MergeFields/CDOMergeTableField.Table.al`,
+    `--only src/Features/MergeFields/CDOMergeTableTopBottom.Table.al`,
+    `--only src/Features/MergeFields/CDOTableFieldArrayMgt.Codeunit.al`.
+    Why not PR-715's: its A/B stops at `baseline-batch-finished`, which sends no mutant request, so it never drops.
+  - Run flags: PR-644's (`--ci-session-kind client --allow-large-run --workers 4 --profile slim`, fresh `--db`,
+    `--out`, `--progress-out`), and the triage step before it, as PR-644's arm ran it.
+  - Environment: every `LETHAL_*` variable unset except `LETHAL_ALC_DIR` and `LETHAL_COORD_ROOT`.
+- **instructions:u.** The run command (not the triage) is wrapped whole in
+  `perf stat -e instructions:u -x, -o <arm>/perf.csv --`, which follows every child (the daemons, alc). This CPU
+  reports two counters (`cpu_atom/instructions/u`, `cpu_core/instructions/u`); the arm's figure is their sum.
+  **One perf at a time:** an arm starts only when no other `perf` process runs (`pgrep -x perf` empty); the arms
+  themselves never overlap.
+
+## PASS (all of these, per pair and over both pairs)
+1. **Per-mutant equality, D vs E, on the full site key** (file, line, operator, startIndex, endIndex, astHash; PR-644's
+   `ab-equal.sh` method, from each arm's report and store): the same mutant set, and equal `verdict` and
+   `killing_test` for every mutant. **Any difference is a BLOCK**, by mutant name, investigated before anything else; a
+   re-run never replaces a differing arm. `covering_tests` differences are reported (they are not the drop's claim).
+2. **The drop happened, and only on D.**
+   - D: `echoDropsSidecar` > 0, and `echoKeptSidecar` = 0 (the passed-sidecar premise of step 1 holds on DO).
+   - E: `echoDropsSidecar` = 0, and its status line names `"alRunnerV3.echoDrop" is "off"`.
+   - Either failing: the arm is VOID (the premise or the knob did not hold), not scored, and reported.
+3. **Fewer entries on D**, in each pair: `entriesSent(D) < entriesSent(E)`.
+   - Prediction: the drop removes one echo entry per group, so
+     `entriesSent(E) - entriesSent(D) ≈ echoesSent(E) - echoesSent(D)`, less the entries of the no-echo answers
+     re-sent with their echoes (`echoFallbacks*`). Reported with the difference from the prediction.
+
+## Reported (not PASS criteria)
+- **The saving, primary:** `(entriesSent(E) - entriesSent(D)) / entriesSent(E)` per pair, and the same per mutant
+  request, from each arm's end notice. **Prior:** 4-12%, R1327's estimate of the echoes' share of DO's mutants phase
+  (PR-640). Judged against it: inside is as expected; below 4% or above 12% is reported with its cause (for example a
+  scope whose groups carry more or fewer codeunit entries than DO's average), not scored as a failure.
+- **instructions:u:** `D / E` per pair (both counters summed). Expected below 1. Reported with the arms' mutant-phase
+  request counts, since the baseline (equal work on both arms) is inside each figure.
+- **Groups per request** (`groupsSent / groupRequests`) on both arms (PR-679 S4). Expected about equal (sizing is
+  unchanged); a lower D figure would be the S4 cost showing.
+- `echoKeptDepth`, `echoKeptKeptRefusal`, `echoFallbacksCut/Batch/Kept`, `resourcesHashMismatches`,
+  `hashlessNotRun` on D; daemons and requests on both arms.
+- Wall time of each arm's mutants phase, for the record only: no quiet window was asked for, and nothing is scored on
+  it.
+
+## VOID (not scored; re-run that arm after fixing the cause)
+- A suspend in `/coord/host/sleep.jsonl` overlapping an arm.
+- A wrong version line or binary sha (before or after), a config diff beyond `echoDrop` and `cacheDir`, a `LETHAL_*`
+  variable set, a dirty worktree.
+- The run exits other than normally, or the arm's mutant count differs from its pair's.
+- Rule 2 above failing.
+
+## After
+- PASS: result.md with the per-pair table, and the scaled full-DO run filed as the next roadmap item.
+- BLOCK: stop, report the differing mutants by name, keep every artefact.
