@@ -64,6 +64,9 @@ export function v3UnpinnedEnv(
   };
 }
 
+/** R1350: al-runner's own sidecar variable (its lookup's first step, beside `--dotnet-sidecar`). */
+export const V3_DOTNET_SIDECAR_ENV = "ALRT_DOTNET_SIDECAR";
+
 /** The child's full environment: the parent's, then `extra` on top; an `undefined` value removes the name. */
 export function mergeChildEnv(
   extra: Readonly<Record<string, string | undefined>>,
@@ -75,6 +78,9 @@ export function mergeChildEnv(
   // PR-360: likewise every ambient ALRUNNER_LOGIN_REPLAY* (the variable, `_CHECK`, any later one) unless `extra` sets it.
   for (const k of Object.keys(process.env))
     if (k.startsWith(V3_LOGIN_REPLAY_ENV) && !Object.hasOwn(extra, k)) delete out[k];
+  // R1350: an ambient sidecar outranks the one beside the binary, which LethAL's resume and baseline keys hash; the
+  // config is the only source, so it is removed always (LethAL passes a sidecar with `--dotnet-sidecar`, never this).
+  delete out[V3_DOTNET_SIDECAR_ENV];
   for (const k of Object.keys(out)) if (out[k] === undefined) delete out[k];
   return out as Record<string, string>;
 }

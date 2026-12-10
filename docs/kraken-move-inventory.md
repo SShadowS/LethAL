@@ -19,7 +19,6 @@ Classified from plan 3, Appendix B (2026-10-03), plus files added on the branch 
 |---|---|---|
 | CLAUDE.md | operational | project instructions; Task 11 (needs owner approval) |
 | .claude/commands/coord-join.md | operational | Task 11 |
-| .claude/agents/al-compiler.md | operational | Task 11 |
 | .claude/skills/al-compile/SKILL.md | operational | Task 11 |
 | .claude/skills/control-app/SKILL.md | operational | host-only (BC container publish); Task 11 |
 | .claude/skills/live-gate/SKILL.md | operational | Task 11 |

@@ -30,10 +30,16 @@ export function currentV3Build(linkPath: string = AL_RUNNER_V3_DEFAULT_PATH): st
 /**
  * R814: `current` moves daily, so a session resolves it once, at its start: the binary measured is
  * the binary run, and the report names the right build. A path that does not resolve stays as it is.
+ * R1350: a bare command name (no folder) is looked up on PATH first, as the spawn would find it; read as a
+ * path it would name the working folder's file, and "beside the binary" would read the working folder.
  */
-export function resolveV3Binary(path: string): string {
+export function resolveV3Binary(
+  path: string,
+  which: (name: string) => string | null = Bun.which,
+): string {
+  const bare = !path.includes("/") && !path.includes("\\");
   try {
-    return realpathSync(path);
+    return realpathSync(bare ? (which(path) ?? path) : path);
   } catch {
     return path;
   }

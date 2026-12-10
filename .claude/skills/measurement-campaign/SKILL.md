@@ -184,8 +184,9 @@ differ. A stage frozen before R252 records no mode: it still compares, but never
 "identical"; the result says "coverage mode UNVERIFIED" (console and JSON) until the stage is
 re-frozen.
 
-Stage 3 red-checks because **R86 is open: `failure_note` is NULL for every killed mutant, so no kill
-records why it died** — a false kill and a real one are indistinguishable in the record. Commit its
+Stage 3 red-checks because **a kill's failure text is recorded (R86) and `assertionScreen` counts
+kills no assertion produced (R121), but no rule classifies a false kill** — a false kill and a real
+one can still look alike in the record. Commit its
 reading rule before the consumer starts: **confusion is a hard finding, success is weak evidence.**
 A stage 3 can prove the report is illegible; it cannot prove it is legible, and the write-up must say
 which of those it got. If the consumer is an agent, `fixtures/do-campaign/` holds the workspace

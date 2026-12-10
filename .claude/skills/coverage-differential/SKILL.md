@@ -7,7 +7,7 @@ description: Run the two-mode differential gate for any change to coverage colle
 
 ## Why the ordinary gates cannot do this
 
-All four frozen gates have GREEN baselines. A change to how coverage is COLLECTED or ATTRIBUTED is
+The frozen gates' baselines are green (apart from `itest:tables`' one named, expected failure). A change to how coverage is COLLECTED or ATTRIBUTED is
 a no-op for them: every test passes either way, so every mutant is scored either way, and the
 verdict tables match whatever the attribution did. R55's first candidate fix looked verified for
 exactly this reason. So did R58's client half, whose unit suite was fully green while the real call

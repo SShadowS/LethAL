@@ -19852,7 +19852,13 @@ export function resumeInputsChange(
     return `it did not record its al-runner-v3 settings (dotnetSidecar, downloadDemoData); this session uses dotnetSidecar ${now.dotnetSidecar}, downloadDemoData ${now.downloadDemoData}`;
   const changed: string[] = [];
   if (was.dotnetSidecar !== now.dotnetSidecar)
-    changed.push(`dotnetSidecar changed from ${was.dotnetSidecar} to ${now.dotnetSidecar}`);
+    changed.push(
+      `dotnetSidecar changed from ${was.dotnetSidecar} to ${now.dotnetSidecar}${
+        was.dotnetSidecar === "none"
+          ? " (possibly with no change on your side: al-runner loads the dotnet-sidecar/ beside its binary even when none is passed, and a run recorded before R1350 keyed that as none)"
+          : ""
+      }`,
+    );
   if (was.downloadDemoData !== now.downloadDemoData)
     changed.push(
       `downloadDemoData changed from ${was.downloadDemoData} to ${now.downloadDemoData}`,

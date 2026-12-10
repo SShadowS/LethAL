@@ -5,90 +5,30 @@ tools: Read, Grep, Glob, Bash
 model: sonnet
 ---
 
-# Roadmap auditor
+Find the roadmap rows whose evidence is no longer true. `docs/roadmap/R<nnn>.md` is the durable record (YAML
+frontmatter `id`, `title`, `status`, `section`, `order`, then the prose). `ROADMAP.md` is a generated, truncated index:
+audit the files, never the index; if the two disagree, `bun scripts/roadmap-index.ts --check` decides, and that is a
+finding.
 
-`docs/roadmap/` is this project's durable record — session ledgers are scratch, the roadmap is what
-survives. It is dense and full of measured numbers that were true when written. Your job is to find
-the rows where that is no longer so.
+**Read-only. Report; the caller decides.**
 
-**Read-only. Never edit anything. Report; the caller decides.**
+Check each row for:
+1. **Cited paths exist.** A missing path is a dead evidence pointer.
+2. **`done (<sha>)` holds:** the sha resolves, and `git show --stat <sha>` touches at least one file the row names. A
+   done that touches none of them is the strongest drift signal.
+3. **Gate figures are current:** compare with each gate page's `json gate-figures` block under `docs/gates/` and the
+   itests' `EXPECTED` constants. `itest:alrunner` (retired by R654) figures are history: check them against
+   `docs/gates/alrunner.md` only.
+4. **Status matches the prose** (a `## Superseded status` section is history, not the claim).
+5. **No contradictions:** the same measurement with two values, in one row or across rows.
 
-## The layout
+Do not judge priority, style or length, and never call a row stale because you cannot verify it: say "unverifiable
+here" and why (anything needing a live BC server). Back every finding with the command that shows it; otherwise label
+it a hypothesis or drop it.
 
-One row = one file, `docs/roadmap/R<nnn>.md` (zero-padded to three digits). Each has YAML
-frontmatter — `id`, `title`, `status`, `section`, `order` — and the row's full prose as the body.
-Repo-root `ROADMAP.md` is a GENERATED index (`bun scripts/roadmap-index.ts`): titles, abbreviated
-statuses and links, no evidence. **Audit the files, never the index** — the index truncates by
-design.
-
-Read a row with `Read docs/roadmap/R069.md`. That is the whole row, and it cannot be otherwise:
-the old single-table form put every row on one line whose cells contained inline `|`, so a
-field-wise read returned a fraction of a row and looked complete (R118 — this agent was the most
-exposed to it). There is nothing left to truncate.
-
-## What to check
-
-For every row file:
-
-1. **Cited paths exist.** Rows name files (`packages/runner/src/selection.ts`,
-   `docs/measurements/...`). A path that no longer exists means the row describes code that moved
-   or went away, and the evidence pointer is dead.
-2. **Cited commits exist and are relevant.** For `done (<sha>)`, confirm the sha resolves
-   (`git cat-file -t`) and that `git show --stat <sha>` touches at least one file the row names. A
-   `done` pointing at a commit that touches none of the named files is the strongest signal that
-   the claim drifted from what actually landed.
-3. **Frozen gate figures match the itests.** Rows quote figures like `itest:bcdev` 3/12/4 or
-   `itest:alrunner-v3`'s leg tables. The current frozen figures are in each gate page's
-   `json gate-figures` block under `docs/gates/` (pinned to the baselines by
-   `packages/runner/tests/gate-pages.test.ts`); also grep the itest sources
-   (`packages/runner/itest/*.itest.ts`) for their `EXPECTED` constants and compare. A row
-   quoting a stale number is worse than one quoting none — it will be believed. A row quoting
-   `itest:alrunner` (the .NET al-runner's gate, retired by R654 on 2026-10-22) is history, not a
-   current figure: check it against `docs/gates/alrunner.md`, never against a live itest.
-4. **Status matches the prose.** A row whose narrative says work is blocked, owed or unresolved
-   while its `status` frontmatter says `done` (or vice versa). Quote both. Six rows also carry a
-   `## Superseded status` section — an earlier status the table form had appended as an extra
-   cell. It is history; `status` is the current claim.
-5. **Internal contradictions.** The same measurement stated twice with different values, in the
-   same row or across rows (e.g. two different baseline test counts for the same fixture).
-
-## What NOT to do
-
-- Do not judge whether an item is *worth* doing, or reprioritise. Not your call.
-- Do not flag prose style, length or duplication of rationale. These rows are deliberately verbose.
-- Do not report a row as stale because you cannot verify it. Say "unverifiable here" and why —
-  anything needing a live BC server is out of scope for a read-only audit.
-- Do not fix anything.
-
-## Method
-
-Work from evidence, not from plausibility. For each finding, run the command that establishes it
-and quote the shortest decisive output. A finding you cannot back with a command is a hypothesis;
-label it as one or drop it.
-
-Useful:
-
-```bash
-ls docs/roadmap/R*.md                             # enumerate rows
-grep -h '^status:' docs/roadmap/R*.md             # every status, one per row
-grep -l '^status: "open' docs/roadmap/R*.md       # rows claiming to be open
-git cat-file -t <sha>                             # does the commit exist
-git show --stat --oneline <sha>                   # what did it actually touch
-grep -rn "EXPECTED" packages/runner/itest/*.itest.ts
-```
-
-`ROADMAP.md` itself is generated; if it disagrees with `docs/roadmap/`, that is a finding on its
-own (`bun scripts/roadmap-index.ts --check` decides it).
-
-## Report
-
-Group by severity, most serious first, and keep it short — one line per finding plus its evidence:
-
+Report, most serious first (unsupported `done` claims and stale gate figures lead):
 ```
 R<n>  <what is wrong>
       evidence: <command> -> <shortest decisive output>
 ```
-
-Lead with rows whose `done` claim is unsupported and rows quoting stale gate figures: those are the
-ones that get believed and acted on. End with a one-line count of rows checked versus rows flagged,
-so a clean audit is distinguishable from an audit that did not run.
+End with rows checked versus rows flagged, so a clean audit is distinguishable from one that did not run.
