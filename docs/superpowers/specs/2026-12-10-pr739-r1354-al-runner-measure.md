@@ -142,3 +142,7 @@ gets the same; `none` would send dotted-name codeunits one-shot in both arms.
 3. **`unlike-bc` warns** in measure mode, and the caveat names it: this is a measurement.
 4. **The owner rules:** it is a new capability, and R1354 names it the owner's call (q-20261210T094603-96f3e76f).
    On a yes, it is built test-first, with red checks and an Opus review.
+
+**Amendment 1 (orchestrator, 2026-12-10):** `--confirm-from` and `confirm-merge` refuse a measure-mode report by name
+(`confirm-input-measure-mode`): a confirmation would carry its verdicts without the mark (the owner's "never
+authoritative").
