@@ -30,7 +30,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 Priority is deliberately not a column: the `order` field sets the ordering inside each section, and
 that ordering is the priority.
 
-**115 of 1347 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
+**115 of 1348 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
 
 ---
 
@@ -1366,7 +1366,7 @@ that ordering is the priority.
 - **R1347** · PR-658's freeze watch has no full-length DO run yet, and the DO-check heat stop cannot see server1's 5-minute heat cycle · [R1347.md](docs/roadmap/R1347.md) · held — filed 2026-12-05 (PR-658); waits on the owner's cooling check for server1
 - **R1348** · The no-shell-edits hook misses an in-place sed that starts any line after the first of a command (two tracked test files edited past it) · [R1348.md](docs/roadmap/R1348.md) · done (a0eb49432)
 - **R1349** · PR-679's echo drop keyed a session sidecar-free when its daemons auto-load the dotnet-sidecar/ beside the binary · [R1349.md](docs/roadmap/R1349.md) · done (97448aad5)
-- **R1350** · A sidecar loaded from beside the binary is keyed "none" in --resume's inputs and the L5 baseline reuse · [R1350.md](docs/roadmap/R1350.md) · open — filed 2026-12-05 (PR-685's code review)
+- **R1350** · A sidecar loaded from beside the binary is keyed "none" in --resume's inputs and the L5 baseline reuse · [R1350.md](docs/roadmap/R1350.md) · open — filed 2026-12-05 (PR-685's code review); the keys and the bare name done (2a38cdb3e, PR-735); open…
 - **R1351** · al-runner builds and starts its embedded .NET helper with no sidecar flag or folder: a "sidecar-free" copy is not sidecar-free · [R1351.md](docs/roadmap/R1351.md) · open — filed 2026-12-05 (PR-680's smoke run); the echo-drop exposure closed by PR-688
 - **R1352** · FlowFields as DO writes them as a generated BC differential (family flowfields, PR-687): 67 of 67 cells equal on BC 28.4 (bc1) and al-runner edge-2dc353892; nothing filed · [R1352.md](docs/roadmap/R1352.md) · done (848be5175)
 - **R1353** · Field validation as DO writes it as a generated BC differential (family field-validation, PR-690): 79 of 79 cells equal on BC 28.4 (bc1) and al-runner edge-2dc353892; nothing filed · [R1353.md](docs/roadmap/R1353.md) · done (5a191f514)
@@ -1382,7 +1382,7 @@ that ordering is the priority.
 - **R1372** · Eight BC gates mix offline checks with live-server checks after their sessions, so a kept failed run can be read but not replayed · [R1372.md](docs/roadmap/R1372.md) · done (69d54174a)
 - **R1366** · al-runner writes a Modify after a failed Insert that BC rejects with DB:RecordChanged (assumption failed-insert-after-table-write; a test expecting the error fails, and a failed row carries no flag, R1368): a copied buffer whose key was moved onto a row the transaction inserted before another row · [R1366.md](docs/roadmap/R1366.md) · open
 - **R1369** · itest:alrunner-v3's bare command is refused on `current` (its dotnet-sidecar/), and CLAUDE.md gives the bare command: the itest should make R1360's plain copy itself · [R1369.md](docs/roadmap/R1369.md) · done (47c39d0c5): PR-712; the v3 itest makes R1360's plain copy itself, so the bare command works on current
-- **R1371** · The update gate's leg EM is skipped without a trace in the outcome: no echo-mode config on the gate machine, so PR-680's two echo-drop keys are never recorded, and the receipt still reads a plain pass · [R1371.md](docs/roadmap/R1371.md) · open — filed 2026-12-06 (lethal-bugs, after the daily update); ruled 2026-12-06 (orchestrator): make the skip…
+- **R1371** · The update gate's leg EM is skipped without a trace in the outcome: no echo-mode config on the gate machine, so PR-680's two echo-drop keys are never recorded, and the receipt still reads a plain pass · [R1371.md](docs/roadmap/R1371.md) · done (9d0f9b7b0)
 - **R1373** · The recheck's nested session runs unpacked on al-runner-v3 only because cli.ts gives it an internal time budget, which PR-241's rule reads as a user's --time-budget: a DO speed candidate · [R1373.md](docs/roadmap/R1373.md) · closed 2026-12-07 — speed half: best case about 10 s of about 1,734 s…
 - **R1375** · corpus-snapshot.ts and v3-timing.ts take heavy slots directly, so PR-720's heat wait in heavy-slot.sh does not reach them · [R1375.md](docs/roadmap/R1375.md) · done (6776f5cfc)
 - **R1377** · A PR-707 per-test daemon-baseline test fails its assertion only under CPU load (no drop notice where one is expected), so the test or the lane-spread code depends on timing · [R1377.md](docs/roadmap/R1377.md) · done (afcea1375)
@@ -1392,6 +1392,7 @@ that ordering is the priority.
 - **R1381** · The al-runner update gate ran its v3 legs holding no heavy slot, so heavy-slot's guard and the heat rule's one-job cap could not see a 46-minute gate · [R1381.md](docs/roadmap/R1381.md) · done (6561912ea)
 - **R1382** · The al-probe skill documents the schema-ghost cure for Windows BC containers only; none is documented for the bc1-bc3 Linux servers · [R1382.md](docs/roadmap/R1382.md) · open
 - **R1383** · The al-probe skill points at a `bc-measure` skill that is not installed · [R1383.md](docs/roadmap/R1383.md) · open
+- **R1385** · The "pinned sidecar not used" / ".NET types are refused" warning is false when that file sits beside the binary: al-runner loads it anyway · [R1385.md](docs/roadmap/R1385.md) · open — filed 2026-12-09 (PR-735's Opus review); found by reading, not measured; no verdict or score at stake…
 
 ---
 
