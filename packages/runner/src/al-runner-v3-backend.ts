@@ -10470,20 +10470,35 @@ export class AlRunnerV3Backend implements ExecutionBackend {
 
   /**
    * PR-741 (R1388): the warm-up's cut, flagged, is the one a mutant entry of `cu` sends: R998's left-out tail and
-   * PR-250's cut from the first baseline-refused test on (`mutantLeftOutNames`), when it leaves out every test R1004's
-   * cut does (`leftOutNames`). R1004's cut leaves out a MID test, and on edge-0419267d4 that turned 4 other rows, one of
-   * them BEFORE it, into number-sequence refusals, so the warm-up disagreed with a baseline that ran it (R1387).
-   * Measured on 3 builds × 3 rounds (/coord/handoff/PR-741/full): no tail cut changed a row on any build.
-   * Otherwise R1004's cut, as before PR-741: when the tail does not hold it (the first refused test cannot be left out,
-   * #8059), and in an unflagged request (`withRefusedCut` false: a never-flagged codeunit, a baseline/discovery
-   * mismatch), where no tail cut goes out and the refused test would run on the daemon the warm-up proves.
+   * PR-250's cut from the first baseline-refused test on (`mutantLeftOutNames`). R1004's cut (`leftOutNames`) leaves out
+   * a MID test, and on edge-0419267d4 that turned 4 other rows, one of them BEFORE it, into number-sequence refusals, so
+   * the warm-up disagreed with a baseline that ran it (R1387). Measured on 3 builds × 3 rounds
+   * (/coord/handoff/PR-741/full): no tail cut changed a row on any build.
+   *
+   * The tail is taken only when it hides nothing the warm-up acts on (review B1): it leaves out every test R1004's cut
+   * does; every other test it leaves out has a baseline row the daemon keeps (`serveDaemonReusable`: never a timeout or
+   * an unkept refusal, which R612 and R786 must still see); and at least one test of `cu` still runs (never empty
+   * against empty). Otherwise, and in an unflagged request (`withRefusedCut` false: a never-flagged codeunit, a
+   * baseline/discovery mismatch, where no tail cut goes out), R1004's cut, as before PR-741: R1388's hazard stays
+   * there. A mid cut makes the request gapped, so the whole request goes out unflagged: R1004's request.
    */
   private readonly warmupExcluded: ExcludedFn = (cu, _group, withRefusedCut) => {
     const r1004 = this.leftOutNames(cu);
     if (!withRefusedCut) return r1004;
     const tail = this.mutantLeftOutNames(cu, true);
-    const held = new Set((tail ?? []).map((n) => n.toLowerCase()));
-    return (r1004 ?? []).every((n) => held.has(n.toLowerCase())) ? tail : r1004;
+    if (tail === undefined) return r1004;
+    const rows = this.baselineRows.get(cu) ?? [];
+    const order = rows.map((r) => r.method.toLowerCase());
+    const byTail = effectiveExclusion(cu, order, tail);
+    const byR1004 = effectiveExclusion(cu, order, r1004);
+    const safe =
+      byTail.some((gone) => !gone) &&
+      rows.every((r, i) =>
+        byR1004[i] === true
+          ? byTail[i] === true // R1004 leaves it out: so must the tail
+          : byTail[i] !== true || serveDaemonReusable(serveLines([r]), "v3"),
+      );
+    return safe ? tail : r1004;
   };
 
   /**
@@ -10528,6 +10543,10 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         `[lethal] al-runner-v3-selected-only-scan-gap: with runSelectedOnly, the warm-up's entry for codeunit ${cu} gave no row for ${[...new Set(miss)].join(", ")}, tests LethAL knows. al-runner's test scan is shallow and missed them. The answer was discarded, the warm-up re-sent without the flag, and this codeunit is never flagged again this session (PR-94, PR-741)`,
       );
     }
+    // Review m1: the re-send is a second warm-up request (its own bound check), so R652's `boundChecks = warmups + ...`
+    // still holds. R960's first-warm-up fallback (`warmups === 1`) then no longer fires for it: a batch refusal of the
+    // re-send fails by name.
+    lane.stats.warmups += 1;
     return send();
   }
 

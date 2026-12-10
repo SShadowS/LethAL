@@ -5356,15 +5356,15 @@ describe("R786: the serve-entries DEFAULT falls back on a warm-up row R612 refus
   /**
    * R1004: the warm-up leaves out a test whose baseline row is a refusal the daemon cannot keep, so
    * R786 now applies to a refused test the warm-up has to keep: one whose name starts another test's
-   * name (v3 matches `excludeTests` by prefix, so leaving out `B` would also drop the green `BB`). PR-741: `BB` runs
-   * before `B`, so the warm-up's tail cut (which would take a later `BB` with `B`) cannot leave `B` out either.
+   * name (v3 matches `excludeTests` by prefix, so leaving out `B` would also drop the green `BB`). PR-741: the warm-up's
+   * tail cut (`B` with `BB`) would hide `B`'s unkept row, which R1004's cut keeps, so the warm-up sends R1004's request.
    */
   const SUITE_BB = [ref("A"), ref("B"), ref("BB")];
   const bbRows =
     (message: string): RowsFn =>
     (m, cu, d, n) =>
       (cu === CU
-        ? ["A", "BB", "B"].map((method) => ({ method, status: "pass" as const }))
+        ? ["A", "B", "BB"].map((method) => ({ method, status: "pass" as const }))
         : allPass(m, cu, d, n)
       ).map((x) =>
         m === "NONE" && x.method === "B"
@@ -5420,8 +5420,7 @@ describe("R786: the serve-entries DEFAULT falls back on a warm-up row R612 refus
       );
     const r = asDefault(await rig({ serve: { rows: mixed } }));
     await baseline(r.b, SUITE1);
-    // PR-741: flagged, the warm-up's tail cut (from A) would leave B out too; unflagged it sends R1004's cut (A only).
-    (r.b as unknown as { neverFlag: Set<number> }).neverFlag.add(CU);
+    // PR-741 (review B1): the tail cut (from A) would hide B's timeout row, so the warm-up sends R1004's cut (A only).
     const err = await prefetch(r);
     expect(err).toBeInstanceOf(AlRunnerV3EntriesRefusedError);
     expect(String(err)).toContain(`Codeunit${CU}.B`);
@@ -5688,6 +5687,28 @@ describe("R1004: the warm-up leaves out the tests the baseline refused by name",
     expect(cuOf(warmups[0])).toEqual([`Codeunit${CU}.B`, `Codeunit${CU}.C`]);
     expect(cuOf(warmups[1])).toEqual([`Codeunit${CU}.B`]);
     expect(seen).toContain("al-runner-v3-selected-only-scan-gap");
+    expect(r.serve.daemons).toHaveLength(1); // re-sent on the daemon it proves
+    expect(r.serve.closes).toEqual([]);
+  });
+
+  // PR-741 (review: never empty against empty): with the refused test FIRST, the tail cut would leave nothing of the
+  // codeunit to compare, so the warm-up keeps R1004's cut (gapped, so unflagged). Red (no such check): the whole
+  // codeunit is cut, flagged.
+  test("PR-741: a tail cut that would leave no test of the codeunit is not taken", async () => {
+    const SUITE_ABC = [ref("A"), ref("B"), ref("C")];
+    const aFirst: RowsFn = (m, cu, d, n, seen, ex) =>
+      cu !== CU
+        ? allPass(m, cu, d, n, seen, ex)
+        : ["A", "B", "C"].map((method) =>
+            method === "A"
+              ? { method, status: "error" as const, notRun: true, message: REFUSAL }
+              : { method, status: "pass" as const },
+          );
+    const r = asSource(await rig({ suite: SUITE_ABC, serve: { rows: aFirst } }), "explicit");
+    await baseline(r.b, SUITE_ABC);
+    await r.b.prefetchMutants(plans(["M0001"], [ref("B")])).catch(() => {});
+    expect(warmupEntry(r)?.excludeTests).toEqual([`Codeunit${CU}.A`]);
+    expect(r.serve.requests[0]?.body.runSelectedOnly).toBeUndefined();
   });
 
   test("a refusal the daemon keeps (R945: Company FindSet) is not left out: the warm-up still runs it", async () => {
@@ -5707,12 +5728,12 @@ describe("R1004: the warm-up leaves out the tests the baseline refused by name",
     expect(warmupEntry(r)?.excludeTests).toBeUndefined();
   });
 
-  // PR-741: BB runs BEFORE B, so neither R1004's cut nor the tail cut can leave B out (a later BB is cut with it).
+  // PR-741 (review B1): the tail cut (B with BB) would hide B's unkept row, which R1004's cut keeps: R1004's request.
   test("a refused test whose name starts another test's name stays in (v3 excludes by prefix)", async () => {
     const SUITE_BB = [ref("A"), ref("B"), ref("BB")];
     const bb: RowsFn = (m, cu, d, n) =>
       (cu === CU
-        ? ["A", "BB", "B"].map((method) => ({ method, status: "pass" as const }))
+        ? ["A", "B", "BB"].map((method) => ({ method, status: "pass" as const }))
         : allPass(m, cu, d, n)
       ).map((x) =>
         m === "NONE" && x.method === "B"
