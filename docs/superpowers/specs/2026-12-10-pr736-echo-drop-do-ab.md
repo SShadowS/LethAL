@@ -91,6 +91,14 @@ On `current` (edge-0419267d4), whose `.gated` reads `matches` for `echo-drop-leg
   variable set, a dirty worktree.
 - The run exits other than normally, or the arm's mutant count differs from its pair's.
 - Rule 2 above failing.
+- **A warmup-disagrees stop** (amendment 1, 2026-12-10, before any arm): the session stops with
+  `al-runner-v3-entries-warmup-disagrees`. Measured by lethal-bugs on this build (0419267d4) for DO runs that reach
+  codeunit 68874 (a `TableSeq5065` number sequence); a71594324 does not stop. The build stays 0419267d4, the only one
+  whose record carries the echo-drop keys. The MergeFields scope DOES reach 68874: in PR-644's arm T5, 125 of its
+  mutants-phase requests carried codeunit 68874 entries (`serve-request-sized` events after the mutants
+  `phase-entered`), and the 2026-12-08 run on this build stopped there. So before the arms run, the scope is replaced by
+  one that reaches no 68874 entry in its mutants phase (named in amendment 2, with its evidence), or the A/B waits for a
+  build that does not stop.
 
 ## After
 - PASS: result.md with the per-pair table, and the scaled full-DO run filed as the next roadmap item.
