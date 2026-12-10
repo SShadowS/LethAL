@@ -277,6 +277,8 @@ type RowsFn = (
   n: number,
   /** R778: how many codeunit entries (not echoes) of this override the request had before this one. */
   seen?: number,
+  /** PR-741: the entry's `excludeTests` (absent for a batch or a whole entry), so a cut can change other rows. */
+  excludeTests?: readonly string[],
 ) => FakeRow[];
 type CoverageFn = (
   mutant: string,
@@ -557,11 +559,11 @@ function fakeServe(script: ServeScript = {}) {
               );
             });
           const seenBy = new Map<string, number>();
-          const rowsOf = (m: string, cu: number): FakeRow[] => {
+          const rowsOf = (m: string, cu: number, ex?: unknown): FakeRow[] => {
             if (cu !== ECHO) {
               const seen = seenBy.get(m) ?? 0;
               seenBy.set(m, seen + 1);
-              return rows(m, cu, daemon, n, seen);
+              return rows(m, cu, daemon, n, seen, Array.isArray(ex) ? ex.map(String) : undefined);
             }
             const e = echo(m, daemon, n);
             return e === "none" ? [] : Array.isArray(e) ? e : [e];
@@ -597,7 +599,7 @@ function fakeServe(script: ServeScript = {}) {
             for (const e of entries) {
               const m = String((e.resources as Record<string, string>)["active-mutant.txt"]);
               const cu = cuOf(e.test);
-              const rs = picked(cu, e.test, e.excludeTests, rowsOf(m, cu));
+              const rs = picked(cu, e.test, e.excludeTests, rowsOf(m, cu, e.excludeTests));
               for (const r of rs) lines.push(testLine(cu, r, String(e.id)));
               per.push({ type: "entrySummary", entry: e.id, ...count(rs) });
             }
@@ -5554,7 +5556,8 @@ describe("R1004: the warm-up leaves out the tests the baseline refused by name",
 
   // R998 (review 2-3) left a refused test with a test after it IN the mutant entries; PR-250 (option 2) cuts
   // the mutant entries before it instead: it and every later test are left out, so no test after it runs from
-  // other state. The warm-up (which only compares) still leaves out B alone.
+  // other state. PR-741 (R1388): the warm-up sends the same cut, flagged (no longer B alone: a mid cut changed
+  // other rows on edge-0419267d4).
   test("R998, PR-250: a refused test in the middle of its codeunit is cut from the mutant entries with every test after it", async () => {
     const SUITE_ABC = [ref("A"), ref("B"), ref("C")];
     const bMid: RowsFn = (m, cu, d, n) =>
@@ -5567,7 +5570,8 @@ describe("R1004: the warm-up leaves out the tests the baseline refused by name",
     const r = asSource(await rig({ suite: SUITE_ABC, serve: { rows: bMid } }), "default");
     await baseline(r.b, SUITE_ABC);
     await r.b.prefetchMutants(plans(["M0001"], [ref("A"), ref("C")])).catch(() => {});
-    expect(warmupEntry(r)?.excludeTests).toEqual([`Codeunit${CU}.B`]);
+    expect(warmupEntry(r)?.excludeTests).toEqual([`Codeunit${CU}.B`, `Codeunit${CU}.C`]);
+    expect(r.serve.requests[0]?.body.runSelectedOnly).toBe(true);
     const mutantEntries = r.serve.requests
       .slice(1)
       .flatMap((q) => (q.body.entries as Record<string, unknown>[] | undefined) ?? [])
@@ -5578,10 +5582,10 @@ describe("R1004: the warm-up leaves out the tests the baseline refused by name",
     );
   });
 
-  // PR-24 (L2): a restarted daemon's lazy warm-up leaves out what the whole-union warm-up does
-  // (`leftOutNames`), not what a mutant entry does (`mutantLeftOutNames`): with B refused in the middle,
-  // the two differ, and the warm-up must not run B (it would dirty the daemon it proves).
-  test("PR-24: a restarted daemon's lazy warm-up leaves out the warm-up's tests, not the mutant entries'", async () => {
+  // PR-24 (L2): a restarted daemon's lazy warm-up leaves out what the whole-union warm-up does, and must not
+  // run B (it would dirty the daemon it proves). PR-741: both send the mutant entries' cut, B and every test
+  // after it, flagged.
+  test("PR-24: a restarted daemon's lazy warm-up leaves out the warm-up's tests, flagged", async () => {
     const SUITE_ABC = [ref("A"), ref("B"), ref("C")];
     const bMid: RowsFn = (m, cu, d, n) =>
       (cu === CU
@@ -5604,8 +5608,47 @@ describe("R1004: the warm-up leaves out the tests the baseline refused by name",
     for (const q of lazy) {
       const entries = (q.body.entries as Record<string, unknown>[] | undefined) ?? [];
       const cuEntry = entries.find((e) => String(e.test) === `Codeunit${CU}.`);
-      expect(cuEntry?.excludeTests).toEqual([`Codeunit${CU}.B`]);
+      expect(cuEntry?.excludeTests).toEqual([`Codeunit${CU}.B`, `Codeunit${CU}.C`]);
+      expect(q.body.runSelectedOnly).toBe(true);
     }
+  });
+
+  // PR-741 (R1388, R1387's cause): on edge-0419267d4 leaving out ONE mid test (R1004's warm-up cut) turned other
+  // rows, one BEFORE it, into number-sequence refusals, so the warm-up disagreed with its uncut baseline and the
+  // session stopped. A tail cut changed no row on any build (/coord/handoff/PR-741/full). The fake: cutting B alone
+  // flips A; cutting B with every test after it changes nothing.
+  // Red (the warm-up's old mid cut): warmup-disagrees. Red (the cut unflagged): B runs, the warm-up is dirty.
+  // Red (the expected rows without the entry's own cut): C and D are expected, so the warm-up disagrees.
+  test("PR-741: the warm-up sends the tail cut, flagged, so a cut that flips an earlier row stops nothing", async () => {
+    const SUITE_ABCD = [ref("A"), ref("B"), ref("C"), ref("D")];
+    const SEQ =
+      "NotRun: out-of-scope: an earlier test of this codeunit changed number sequence 'S'";
+    const midCutFlipsA: RowsFn = (m, cu, d, n, seen, ex) => {
+      if (cu !== CU) return allPass(m, cu, d, n, seen, ex);
+      const cut = new Set((ex ?? []).map((x) => x.toLowerCase()));
+      const mid = cut.has(`codeunit${CU}.b`) && !cut.has(`codeunit${CU}.c`);
+      return ["A", "B", "C", "D"].map((method) =>
+        method === "B"
+          ? { method, status: "error" as const, notRun: true, message: REFUSAL }
+          : method === "A" && mid
+            ? { method, status: "error" as const, notRun: true, message: SEQ }
+            : { method, status: "pass" as const },
+      );
+    };
+    const r = asSource(await rig({ suite: SUITE_ABCD, serve: { rows: midCutFlipsA } }), "explicit");
+    await baseline(r.b, SUITE_ABCD);
+    const out = await r.b
+      .prefetchMutants(plans(["M0001"], [ref("A"), ref("C")]))
+      .catch((e: unknown) => e);
+    expect(String(out)).not.toContain("warmup");
+    expect(out).not.toBeInstanceOf(Error);
+    expect(warmupEntry(r)?.excludeTests).toEqual([
+      `Codeunit${CU}.B`,
+      `Codeunit${CU}.C`,
+      `Codeunit${CU}.D`,
+    ]);
+    expect(r.serve.requests[0]?.body.runSelectedOnly).toBe(true);
+    expect(r.serve.closes).toEqual([]);
   });
 
   test("a refusal the daemon keeps (R945: Company FindSet) is not left out: the warm-up still runs it", async () => {

@@ -30,7 +30,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 Priority is deliberately not a column: the `order` field sets the ordering inside each section, and
 that ordering is the priority.
 
-**117 of 1352 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
+**118 of 1353 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
 
 ---
 
@@ -1397,6 +1397,7 @@ that ordering is the priority.
 - **R1386** · bc4 and bc5 stay pinned to LethAL Control 1.0.0.29 for a paused series, though a restart wipes them, and the reach prune needs 1.0.0.34; any other DO work there is blocked · [R1386.md](docs/roadmap/R1386.md) · done (f3d0b68f1): option (a), --control-pin pr309 plus scripts/control-pin-check.ts (PR-738)
 - **R1388** · LethAL assumes that cutting a test from an al-runner-v3 entry (`excludeTests`) never changes the other tests' rows; on edge-0419267d4 it does, and the warm-up check stops the session on it (R1387's cause) · [R1388.md](docs/roadmap/R1388.md) · open
 - **R1389** · Serve-safe refusal entries match the WHOLE refusal text, so any upstream rewording of a kept refusal fails the al-runner v3 gate (edge 529ff818c, 2026-12-10); key them by a stable part instead · [R1389.md](docs/roadmap/R1389.md) · open
+- **R1390** · The mutant verdict paths rest on "a tail cut of an al-runner-v3 entry changes no earlier row", which PR-741 measured on 3 builds but nothing guards on a new build: add a leg C fact to the v3 update gate · [R1390.md](docs/roadmap/R1390.md) · open
 
 ---
 

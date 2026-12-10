@@ -10124,7 +10124,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
             mode,
             undefined,
             undefined,
-            (cu) => this.leftOutNames(cu),
+            this.warmupExcluded,
           );
           this.judgeWarmup(sent, rows);
         });
@@ -10329,8 +10329,9 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     // codeunit starts with its name; otherwise it stays, as before this change. A refused row not left
     // out (or a row of a left-out test that comes back anyway) still refuses or falls back as before.
     // R998: mutant entries leave the same tests out (`leftOutNames`).
+    // PR-741 (R1388): the cut is a mutant entry's (`warmupExcluded`), never R1004's mid cut.
     const warm = union.filter((id) => this.warmable(id));
-    const leftOut = (cu: number) => this.leftOutNames(cu);
+    const leftOut = this.warmupExcluded;
     const daemon = await this.spawnDaemon(lane, mode, s, lane.takeCause(modeKey(mode)), true);
     try {
       lane.stats.warmups += 1;
@@ -10484,12 +10485,27 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     this.passBarrier(); // a daemon the lane already held was warmed and judged when it started
   }
 
-  /** R1004: the baseline rows a warm-up entry is compared with, without the tests the warm-up left out. */
+  /**
+   * PR-741 (R1388): the warm-up's cut is the one a mutant entry of `cu` sends: R998's left-out tail and PR-250's cut
+   * from the first baseline-refused test on (`mutantLeftOutNames`), which goes out only flagged (`runSelectedOnly`,
+   * `sendInFlight`). Never R1004's MID cut (`leftOutNames`): on edge-0419267d4 leaving out one mid test turned 4 other
+   * rows, one of them BEFORE it, into number-sequence refusals, so the warm-up disagreed with a baseline that ran it
+   * (R1387). Measured on 3 builds × 3 rounds (/coord/handoff/PR-741/full): no tail cut changed a row on any build.
+   */
+  private readonly warmupExcluded: ExcludedFn = (cu, _group, withRefusedCut) =>
+    this.mutantLeftOutNames(cu, withRefusedCut);
+
+  /** R1004: the baseline rows a warm-up entry is compared with, without the tests its request left out (PR-741: the
+   *  entry's own `excludeTests`, by v3's prefix rule). */
   private warmupExpected(e: SentEntry): readonly V3Row[] {
     const rows = this.baselineRows.get(callOf(e)) ?? [];
     if (e.call !== undefined) return rows;
-    const out = new Set(this.leftOutRows(e.codeunit).map((r) => r.method.toLowerCase()));
-    return rows.filter((r) => !out.has(r.method.toLowerCase()));
+    const gone = effectiveExclusion(
+      e.codeunit,
+      rows.map((r) => r.method.toLowerCase()),
+      e.excludeTests,
+    );
+    return rows.filter((_r, i) => gone[i] !== true);
   }
 
   /**
@@ -10645,9 +10661,10 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       );
     // PR-94: a prefetch or live request whose entries are all whole or a prefix cut sends
     // `runSelectedOnly`, so the excluded tail does not run. Never in `requestBase` (the baseline and the
-    // coverage windows can leave a gap), and an alone or isolated request keeps its own flag.
+    // coverage windows can leave a gap), and an alone or isolated request keeps its own flag. PR-741: the warm-up
+    // too, so its cut (`warmupExcluded`, a mutant entry's) goes out as a mutant entry's does.
     const decide = (es: readonly SentEntry[]) =>
-      kind !== "warmup" && alone === undefined && !mode.runSelectedOnly
+      alone === undefined && !mode.runSelectedOnly
         ? selectedOnlyDecision(
             es,
             (cu) => ({
