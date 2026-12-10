@@ -145,4 +145,5 @@ gets the same; `none` would send dotted-name codeunits one-shot in both arms.
 
 **Amendment 1 (orchestrator, 2026-12-10):** `--confirm-from` and `confirm-merge` refuse a measure-mode report by name
 (`confirm-input-measure-mode`): a confirmation would carry its verdicts without the mark (the owner's "never
-authoritative").
+authoritative"). Found by the same readers sweep: `--hybrid-from` and `hybrid-merge` refuse one too
+(`hybrid-input-measure-mode`), rather than leaning only on the `v3Settings` key never matching a proven one.
