@@ -99,6 +99,15 @@ export class HybridInputNotV3Error extends Error {
     this.name = "HybridInputNotV3Error";
   }
 }
+/** PR-739: a measurement of an al-runner build never feeds the hybrid gate (its verdicts would be trusted unmarked). */
+export class HybridInputMeasureModeError extends Error {
+  constructor(measure: string) {
+    super(
+      `hybrid-input-measure-mode: --hybrid-from's report is a measure-mode run (--al-runner-measure ${measure}), a measurement of an al-runner build; the hybrid gate never trusts its verdicts (PR-739).`,
+    );
+    this.name = "HybridInputMeasureModeError";
+  }
+}
 export class HybridBackendNotBcdevError extends Error {
   constructor(backend: string) {
     super(

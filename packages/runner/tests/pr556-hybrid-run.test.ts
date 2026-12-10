@@ -21,11 +21,13 @@ import {
   BASE_APPLICATION_ID,
   HybridBackendNotBcdevError,
   HybridFactNotRecordedError,
+  HybridInputMeasureModeError,
   HybridPublishedTestSourceMismatchError,
   HybridUnprovenConfigurationError,
   configurationKey,
 } from "../src/hybrid-gate";
 import { HybridMergeError, mergeHybrid, renderHybrid } from "../src/hybrid-merge";
+import { planHybrid } from "../src/hybrid-run";
 import { keyOf } from "../src/mutant-key";
 import { runSession } from "../src/orchestrator";
 import type { SessionConfig } from "../src/orchestrator";
@@ -413,6 +415,24 @@ describe("PR-556: lethal hybrid-merge", () => {
     expect(a.audit.failed).toBe(false);
     expect(a.audit.survived.rate).toBeNull(); // nothing drawn: "not audited", never "0 disagreements"
     expect(renderHybrid(a)[0]).toContain("NON-AUTHORITATIVE");
+  });
+
+  // PR-739: a measure-mode v3 report is refused by --hybrid-from's plan, and so by hybrid-merge (which plans again).
+  test("PR-739: --hybrid-from and hybrid-merge refuse a measure-mode v3 report", async () => {
+    const { v3Text, bc } = await pair(firstErrorThenSurvivors, 0);
+    const measured = JSON.stringify({ ...JSON.parse(v3Text), alRunnerMeasure: "none" });
+    const h = {
+      inputPath: "v3.json",
+      input: JSON.parse(measured),
+      inputSha256: "x",
+      audit: 0,
+      seed: "s",
+    };
+    const opts = { confirm: false, skipKnownSurvivors: false, exactSites: false };
+    expect(() => planHybrid(h, opts)).toThrow(HybridInputMeasureModeError);
+    expect(() => planHybrid({ ...h, input: JSON.parse(v3Text) }, opts)).not.toThrow();
+    // The recorded input sha is the original file's, so only the measure mark can refuse.
+    expect(() => merge(measured, bc, sha256Hex(v3Text))).toThrow(HybridInputMeasureModeError);
   });
 
   test("refusals: another v3 file, a tampered decision, a missing BC row, a partial or non-hybrid BC report", async () => {

@@ -23,6 +23,7 @@ import {
   ConfirmEmptySetError,
   ConfirmExactSitesError,
   ConfirmFlagsMismatchError,
+  ConfirmInputMeasureModeError,
   ConfirmInputNotReportError,
   ConfirmInputNotV3Error,
   ConfirmInputPartialError,
@@ -428,6 +429,13 @@ describe("selection: planConfirm", () => {
   test("refuses: the input's run was not al-runner-v3", () => {
     expect(() => plan({ ...report, backend: "bcdev" } as SessionReport)).toThrow(
       ConfirmInputNotV3Error,
+    );
+  });
+
+  // PR-739: --confirm-from never confirms a measurement of an al-runner build (it would lose the mark).
+  test("refuses: the input is a measure-mode run", () => {
+    expect(() => plan({ ...report, alRunnerMeasure: "none" } as SessionReport)).toThrow(
+      ConfirmInputMeasureModeError,
     );
   });
 
@@ -1292,6 +1300,14 @@ describe("mergeConfirmation: every join refusal is made by name", () => {
     expect(() => merge({ ...p, v3: { nope: 1 } as unknown as SessionReport })).toThrow(
       ConfirmInputNotReportError,
     );
+  });
+
+  // PR-739: confirm-merge never merges a measurement of an al-runner build.
+  test("v3.json is a measure-mode run", () => {
+    const p = ok();
+    expect(() =>
+      merge({ ...p, v3: { ...p.v3, alRunnerMeasure: "pin:x" } as SessionReport }),
+    ).toThrow(ConfirmInputMeasureModeError);
   });
 
   test("the two runs differ in scope or source (the same checks the confirm run makes)", () => {

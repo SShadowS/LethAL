@@ -422,8 +422,16 @@ export async function runCampaignAnchors(args: CampaignAnchorsArgs): Promise<num
   announceChecked(c, paths);
 
   // PR-479: anchors are pre-committed against a headless run's coverage; a bcdev-client report has none.
-  const ran = (JSON.parse(await readFile(args.reportPath, "utf8")) as { backend?: unknown })
-    .backend;
+  const read = JSON.parse(await readFile(args.reportPath, "utf8")) as {
+    backend?: unknown;
+    alRunnerMeasure?: unknown;
+  };
+  // PR-739: no gate accepts a measurement of an al-runner build.
+  if (read.alRunnerMeasure !== undefined)
+    throw new Error(
+      `campaign anchors: ${args.reportPath} is a measure-mode run (--al-runner-measure ${String(read.alRunnerMeasure)}); a measurement of an al-runner build is never checked against a stage's anchors (PR-739).`,
+    );
+  const ran = read.backend;
   if (typeof ran === "string" && isBcdevClient(ran as BackendKind)) {
     throw new ClientNeverMixedError(
       "campaign anchors",
@@ -603,6 +611,11 @@ export async function compareCampaignStage(args: CampaignArgsBase): Promise<Camp
   const report = JSON.parse(await readFile(args.reportPath, "utf8")) as SessionReport;
   // R654 F3: a report of the retired .NET al-runner is refused by name.
   refuseRetiredV2Report(report, args.reportPath);
+  // PR-739: a measurement of an al-runner build is never compared with a stage.
+  if (report.alRunnerMeasure !== undefined)
+    throw new Error(
+      `campaign compare: ${args.reportPath} is a measure-mode run (--al-runner-measure ${report.alRunnerMeasure}); a measurement of an al-runner build is never compared with a stage (PR-739).`,
+    );
   const reportMode: unknown = report.coverageMode;
   if (reportMode !== undefined && !isCoverageMode(reportMode)) {
     throw new Error(

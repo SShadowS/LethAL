@@ -86,6 +86,15 @@ export class ConfirmInputNotV3Error extends Error {
     this.name = "ConfirmInputNotV3Error";
   }
 }
+/** PR-739: a measurement of an al-runner build is never confirmed; the confirmation would lose the mark. */
+export class ConfirmInputMeasureModeError extends Error {
+  constructor(measure: string) {
+    super(
+      `confirm-input-measure-mode: the input report is a measure-mode run (--al-runner-measure ${measure}), a measurement of an al-runner build. It is never confirmed: a confirmation would carry its verdicts without the mark (PR-739).`,
+    );
+    this.name = "ConfirmInputMeasureModeError";
+  }
+}
 export class ConfirmInputPartialError extends Error {
   constructor(why: string) {
     super(
@@ -273,10 +282,11 @@ export function partialReason(r: SessionReport): string | undefined {
   return undefined;
 }
 
-/** The v3 report `--confirm-from` reads: a SessionReport, from al-runner-v3, finished. */
+/** The v3 report `--confirm-from` and `confirm-merge` read: a SessionReport, from al-runner-v3, finished, not measure mode. */
 export function assertConfirmInput(v: unknown): SessionReport {
   const r = asSessionReport(v);
   if (r.backend !== "al-runner-v3") throw new ConfirmInputNotV3Error(r.backend);
+  if (r.alRunnerMeasure !== undefined) throw new ConfirmInputMeasureModeError(r.alRunnerMeasure);
   const why = partialReason(r);
   if (why !== undefined) throw new ConfirmInputPartialError(why);
   return r;

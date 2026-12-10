@@ -37,6 +37,19 @@ export class ReportDiffRefusal extends Error {
   }
 }
 
+/**
+ * PR-739 (spec §3.4): why `a` and `b` are not comparable because their `--al-runner-measure` values
+ * differ (a measure-mode run against a normal one, or two facts values), or `undefined` when they agree.
+ */
+export function measureMismatch(a: SessionReport, b: SessionReport): string | undefined {
+  const ma = a.alRunnerMeasure;
+  const mb = b.alRunnerMeasure;
+  if (ma === mb) return undefined;
+  const say = (m: string | undefined) =>
+    m === undefined ? "a normal run" : `--al-runner-measure ${m}`;
+  return `the reports ran under different al-runner measure modes (${say(ma)} vs ${say(mb)}); compare a measure-mode run only with one under the same value (PR-739)`;
+}
+
 /** `a` as "before", `b` as "after". Hashes compare row by row only when both reports record the
  *  same identity scheme (R556, see `compareMutants`). */
 export function compareReports(a: SessionReport, b: SessionReport): MutantComparison {
@@ -217,6 +230,8 @@ if (import.meta.main) {
   try {
     const a = loadReport(pa);
     const b = loadReport(pb);
+    const mixed = measureMismatch(a, b);
+    if (mixed !== undefined) throw new Error(mixed);
     if (byLine) {
       const c = compareByLine(a, b, subset);
       console.log(formatLineDiff(c, a.mutants.length, b.mutants.length, subset));

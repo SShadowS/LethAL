@@ -168,11 +168,13 @@ import {
   echoDropOffReason,
   echoModeKeyFor,
   loginReplayFor,
+  ownV3Pin,
   pinnedDefectCoverage,
   serveRowFieldsFor,
   sleepRuleLine,
   sleepRuleRetiredFor,
   stopGroupsFor,
+  type V3MeasureFacts,
 } from "./al-runner-v3-pins";
 import {
   FRESH_PROBE_ENV,
@@ -1093,6 +1095,12 @@ export interface AlRunnerV3Config {
   /** §12: the update gate's run of an ungated CANDIDATE build; only the `.gated` check is relaxed. */
   readonly candidate?: boolean;
   /**
+   * PR-739 (R1354): `--al-runner-measure <facts>`: measure any build, gated or not. The bare record
+   * (no gate-only facts), the pin only from `facts`, `timeout-is-cpu` never acted on, and every mark
+   * (capabilities, lending tag, fingerprint, caveat). Never authoritative.
+   */
+  readonly measure?: V3MeasureFacts;
+  /**
    * PR-294: the resolved path of the `current` build, or `undefined` when no `current` link
    * resolves. A test seam; production reads the real link.
    */
@@ -1687,6 +1695,17 @@ export function staleBufferGuard(v: TestVerdict): TestVerdict {
     operation: "completed-accepted",
     runnerRow: "runner-test-error",
   };
+}
+
+/**
+ * PR-739 (spec §3.2, review M1): `cpuStop` rests on the gate-only fact `timeout-is-cpu`, which nothing
+ * measured for a measure-mode build. Without it the orchestrator reproduces every timed-out kill
+ * instead of skipping on the row's own clock claim (`cpuStopSkip`).
+ */
+export function withoutUntrustedCpuStop(v: TestVerdict, measure: boolean): TestVerdict {
+  if (!measure || v.cpuStop !== true) return v;
+  const { cpuStop: _untrusted, ...rest } = v;
+  return rest;
 }
 
 /**
@@ -3341,6 +3360,14 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   }
   /** PR-256: the build fact `stop-groups`, read in `status()` from the build's gate record (`stopGroupsFor`). */
   private stopGroupsFact = false;
+  /** PR-739: see `ExecutionBackend.alRunnerMeasure`. */
+  get alRunnerMeasure(): V3MeasureFacts | undefined {
+    return this.cfg.measure;
+  }
+  /** PR-739: the bare record (no gate facts): the update gate's candidate, or measure mode. */
+  private get bareRecord(): boolean {
+    return this.cfg.candidate === true || this.cfg.measure !== undefined;
+  }
   /** PR-402: see `ExecutionBackend.loginReplay`. */
   get loginReplay(): boolean {
     return this.cfg.loginReplay === true;
@@ -4337,6 +4364,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       isolation: "session",
       // Until the verdict-changing defects are measured gone (plan §7): #5611 is still present.
       authoritative: false,
+      ...(this.cfg.measure !== undefined ? { alRunnerMeasure: this.cfg.measure } : {}), // PR-739
     };
   }
 
@@ -4395,15 +4423,28 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     try {
       const gated = await checkGated(this.cfg.alRunnerPath, reported, {
         ...(this.cfg.candidate === true ? { candidate: true } : {}),
+        ...(this.cfg.measure !== undefined ? { measure: this.cfg.measure } : {}),
       });
       this.build = { version: reported, binarySha256: gated.binarySha256 };
       // R834: say once which binary this session runs (not a report field).
       if (!this.announced) {
         this.announced = true;
         console.warn(`[lethal] al-runner: ${this.cfg.alRunnerPath} (${reported})`);
+        if (this.cfg.measure !== undefined) {
+          console.warn(
+            `[lethal] al-runner-v3-measure: MEASURE MODE (--al-runner-measure ${this.cfg.measure}): this build is measured, not gated; facts only the update gate measures are not taken from any record, timeout-is-cpu is not trusted (every timed-out kill is reproduced), and an unlike-bc defect warns instead of refusing. Never authoritative; no gate, baseline or freeze accepts this run (PR-739).`,
+          );
+          // Review m3: a build's own pin is not used in measure mode; say so when it has one.
+          const own = ownV3Pin(reported, gated.binarySha256);
+          if (own !== undefined)
+            this.notify(
+              "al-runner-v3-measure-own-pin-ignored",
+              `[lethal] al-runner-v3-measure-own-pin-ignored: this build has its own pin "${own.id}", which measure mode does not use; it reads only the pin --al-runner-measure names (${this.cfg.measure}) (PR-739).`,
+            );
+        }
       }
       // PR-294: a session on a gated build that is not `current` says so, once per session.
-      if (!this.pinnedNotCurrentWarned && this.cfg.candidate !== true) {
+      if (!this.pinnedNotCurrentWarned && !this.bareRecord) {
         this.pinnedNotCurrentWarned = true;
         const current = (this.cfg.currentBuildPath ?? currentV3Build)();
         if (current !== undefined && current !== this.cfg.alRunnerPath) {
@@ -4438,11 +4479,13 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         );
       // M1: a session trusts leg C's gate-only facts from this record instead of re-measuring them.
       gateRecord =
-        this.cfg.candidate === true
-          ? "this update gate's own leg C (a candidate build)"
-          : gated.source === "manifest"
-            ? `the gated release's leg C (gate manifest, lethalCommit ${gated.lethalCommit})`
-            : `the gated build's leg C (.gated lethalCommit ${gated.lethalCommit})`;
+        this.cfg.measure !== undefined
+          ? "no gate (measure mode, PR-739): not measured for this build; timeout-is-cpu is not acted on"
+          : this.cfg.candidate === true
+            ? "this update gate's own leg C (a candidate build)"
+            : gated.source === "manifest"
+              ? `the gated release's leg C (gate manifest, lethalCommit ${gated.lethalCommit})`
+              : `the gated build's leg C (.gated lethalCommit ${gated.lethalCommit})`;
     } catch (err) {
       if (err instanceof AlRunnerV3UngatedBuildError) return { ok: false, details: err.message };
       throw err;
@@ -4465,10 +4508,13 @@ export class AlRunnerV3Backend implements ExecutionBackend {
           ...(gatedWarnFacts !== undefined ? { gatedWarnFacts } : {}),
           spawn: this.spawn,
         });
-      if (this.cfg.candidate === true) {
-        // The update gate's candidate is never read from or written to the cache.
+      if (this.bareRecord) {
+        // The update gate's candidate (and PR-739's measure mode) is never read from or written to the cache.
         this.contract = await run();
-        probeNote = "probe ran fresh (candidate build)";
+        probeNote =
+          this.cfg.measure !== undefined
+            ? "probe ran fresh (measure mode)"
+            : "probe ran fresh (candidate build)";
       } else {
         const forced = this.cfg.freshProbe === true || process.env[FRESH_PROBE_ENV] === "1";
         const key = await this.probeKey(reported, binarySha256, gateRecord);
@@ -4511,7 +4557,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       console.warn(`[lethal] al-runner-v3 contract ${probeNote} (R762)`);
     }
     // R639 r9 §2: `unlike-bc` refuses a normal session; a candidate (update-gate) session warns.
-    const kind = { candidate: this.cfg.candidate === true };
+    // PR-739 (ruling 3): a measure-mode session warns too; the caveat names it.
+    const kind = { candidate: this.bareRecord };
     // R719: a fact the running build's pin already covers (exact fact and outcome) is not warned
     // about; the session prints one pin line instead, so a pinned build is never fully silent.
     this.sleepRuleRetired = sleepRuleRetiredFor(this.contract, reported, binarySha256);
@@ -8770,7 +8817,10 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         `al-runner-v3: coverage is on and v3's --coverage-json gave no per-test coverage for ${row.name} (${call.coverage.kind === "unavailable" ? call.coverage.why : "no single per-test entry"}); refusing rather than reading it as "covered nothing" (R586 §6)`,
       );
     }
-    const rowVerdict = v3RowVerdict(ref, row, call.stopSeconds, call.wallMs, coverage, call.callId);
+    const rowVerdict = withoutUntrustedCpuStop(
+      v3RowVerdict(ref, row, call.stopSeconds, call.wallMs, coverage, call.callId),
+      this.cfg.measure !== undefined,
+    );
     if (lane.lastActivated === null) return rowVerdict;
     // PR-396: under a mutant only (a baseline row above is left as it is).
     const guarded = staleBufferGuard(rowVerdict);

@@ -10131,6 +10131,9 @@ async function runSessionBody(
     ...(cfg.backend.companies !== undefined ? { v3Companies: cfg.backend.companies } : {}), // PR-282
     ...(cfg.backend.stopGroups === true ? { v3StopGroups: true } : {}), // PR-256
     ...(cfg.backend.loginReplay === true ? { v3LoginReplay: true } : {}), // PR-402
+    ...(cfg.backend.alRunnerMeasure !== undefined
+      ? { v3Measure: cfg.backend.alRunnerMeasure }
+      : {}), // PR-739
     ...(cfg.only !== undefined ? { only: cfg.only } : {}),
     // R221: in the fingerprint for exactly the reason `only` is. Two runs with different
     // exclusions deployed different mutant sets, and a resume that carried verdicts across an
@@ -10226,6 +10229,10 @@ async function runSessionBody(
             : {}),
           ...(fingerprintBase.v3StopGroups === true ? { v3StopGroups: true } : {}),
           ...(fingerprintBase.v3LoginReplay === true ? { v3LoginReplay: true } : {}),
+          // PR-739 (review M4): a measure-mode report never matches a proven hybrid configuration.
+          ...(fingerprintBase.v3Measure !== undefined
+            ? { v3Measure: fingerprintBase.v3Measure }
+            : {}),
           ...(cutTailOn ? { v3RefusedCutTail: true } : {}),
           ...(reachPrune ? { v3ReachPrune: true } : {}),
           ...(!carryWalk ? { v3CarryWalkOff: true } : {}),
@@ -19890,7 +19897,13 @@ export function lendingRunnerBuild(
   refusedCutTailAs?: boolean,
 ): string {
   const cutTail = refusedCutTailAs ?? backend.refusedCutTail === true;
-  return `${v3Build.version} ${v3Build.binarySha256}${backend.isolatesTests === true ? " isolate-tests" : ""}${backend.noClient === true ? " no-client" : ""}${backend.skipAfterTimeoutSupported === true ? " skip-after-timeout" : ""}${backend.methodIsolation === true ? " isolation-method" : ""}${baselineSourceTag(backend)}${backend.environmentChoice?.value !== undefined ? ` environment-${backend.environmentChoice.value}` : ""}${backend.license !== undefined ? ` license-${backend.license.sha256.slice(0, 8)}` : ""}${backend.companies !== undefined ? ` companies-${createHash("sha256").update(backend.companies).digest("hex").slice(0, 8)}` : ""}${cutTail ? " refused-cut-tail" : ""}${backend.stopGroups === true ? " stop-groups" : ""}${backend.loginReplay === true ? " login-replay" : ""}${backend.isolationAuto === true ? ISOLATION_AUTO_BUILD_TAG : ""}`;
+  // PR-739 (review m1): ` measure-<facts>` right after the sha, so no verdict, snapshot or ledger row
+  // crosses between a measure-mode run and a normal one, or between two facts values.
+  const measure =
+    backend.alRunnerMeasure !== undefined
+      ? ` measure-${backend.alRunnerMeasure.replace(":", "-")}`
+      : "";
+  return `${v3Build.version} ${v3Build.binarySha256}${measure}${backend.isolatesTests === true ? " isolate-tests" : ""}${backend.noClient === true ? " no-client" : ""}${backend.skipAfterTimeoutSupported === true ? " skip-after-timeout" : ""}${backend.methodIsolation === true ? " isolation-method" : ""}${baselineSourceTag(backend)}${backend.environmentChoice?.value !== undefined ? ` environment-${backend.environmentChoice.value}` : ""}${backend.license !== undefined ? ` license-${backend.license.sha256.slice(0, 8)}` : ""}${backend.companies !== undefined ? ` companies-${createHash("sha256").update(backend.companies).digest("hex").slice(0, 8)}` : ""}${cutTail ? " refused-cut-tail" : ""}${backend.stopGroups === true ? " stop-groups" : ""}${backend.loginReplay === true ? " login-replay" : ""}${backend.isolationAuto === true ? ISOLATION_AUTO_BUILD_TAG : ""}`;
 }
 
 /**

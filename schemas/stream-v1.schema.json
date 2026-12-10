@@ -94,6 +94,9 @@
             },
             "authoritative": {
               "type": "boolean"
+            },
+            "alRunnerMeasure": {
+              "type": "string"
             }
           }
         },
