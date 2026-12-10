@@ -758,6 +758,9 @@ nothing about them changes.
 
 ### bc4 proof table (2026-11-22, LethAL Control 1.0.0.29; the earlier proofs are kept below it)
 
+**Since PR-738 (R1386, 2026-12-10)** setup publishes the current control (1.0.0.34) to `bc4` and `bc5` unless a run names
+`--control-pin pr309`. This proof is under 1.0.0.29; a gate run on `bc4` under 1.0.0.34 needs a new proof first.
+
 **Under 1.0.0.29 (coord PR-309):**
 - **The build:** branch lethal/pr309 at 49a635ec, in its own worktree (bc4's BC 29 symbols must not overwrite a 28.4
   worktree's).
