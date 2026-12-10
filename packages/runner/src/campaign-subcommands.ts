@@ -603,6 +603,11 @@ export async function compareCampaignStage(args: CampaignArgsBase): Promise<Camp
   const report = JSON.parse(await readFile(args.reportPath, "utf8")) as SessionReport;
   // R654 F3: a report of the retired .NET al-runner is refused by name.
   refuseRetiredV2Report(report, args.reportPath);
+  // PR-739: a measurement of an al-runner build is never compared with a stage.
+  if (report.alRunnerMeasure !== undefined)
+    throw new Error(
+      `campaign compare: ${args.reportPath} is a measure-mode run (--al-runner-measure ${report.alRunnerMeasure}); a measurement of an al-runner build is never compared with a stage (PR-739).`,
+    );
   const reportMode: unknown = report.coverageMode;
   if (reportMode !== undefined && !isCoverageMode(reportMode)) {
     throw new Error(

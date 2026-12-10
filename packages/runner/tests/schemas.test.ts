@@ -2016,6 +2016,8 @@ describe("generated JSON Schemas — report and stream (R152)", () => {
         "al-runner-v3-serve-default-fallback",
         "al-runner-v3-serve-default-fallback-warmup",
         "al-runner-v3-coverage-off",
+        // PR-739: added to v38 while it is unreleased
+        "al-runner-v3-measure-mode",
         "time-budget-reached",
         "nondebuggable-no-coverage",
         "withheld-kills",

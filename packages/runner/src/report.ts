@@ -358,6 +358,7 @@ export type Caveat =
   | "al-runner-v3-serve-default-fallback"
   | "al-runner-v3-serve-default-fallback-warmup"
   | "al-runner-v3-coverage-off"
+  | "al-runner-v3-measure-mode"
   | "time-budget-reached"
   | "nondebuggable-no-coverage"
   | "withheld-kills"
@@ -915,6 +916,20 @@ export const CAVEAT_INTERPRETATIONS: Record<Caveat, Interpretation> = {
       "Not a statement that any one survivor is unreached: this run cannot tell. Not a wrong kill: a " +
       "killed mutant was killed by a test that ran.",
     basis: "R907",
+  },
+  "al-runner-v3-measure-mode": {
+    meaning:
+      "This run MEASURED an al-runner build (`--al-runner-measure`, named in the report's " +
+      "`alRunnerMeasure`): the build may never have passed the update gate. Facts only the gate measures " +
+      "were not taken from any record: the build's own pin was not used (only the pin `alRunnerMeasure` " +
+      "names), batching, echo drop, stop groups and login replay were off unless this session's own probe " +
+      "allowed them, timeout-is-cpu was not trusted (every timed-out kill was reproduced), the Assert half " +
+      "of message-has-no-type-prefix was not measured, and an `unlike-bc` defect warned instead of " +
+      "refusing. Compare it only with another run under the same `alRunnerMeasure` value.",
+    entailedNegative:
+      "Not a verdict on the project and never authoritative: no gate, baseline, freeze, hybrid or resume " +
+      "of a normal run accepts it. Not a statement that the build is wrong.",
+    basis: "PR-739 (R1354)",
   },
   "time-budget-reached": {
     meaning:
@@ -2000,6 +2015,11 @@ export interface SessionReport {
    * the `al-runner-v3-coverage-off` caveat; absent when coverage is on or was configured off.
    */
   readonly coverageOffFiles?: readonly string[];
+  /**
+   * PR-739 (R1354): the `--al-runner-measure` facts value (`none` or `pin:<id>`) when this run measured
+   * an al-runner build. Present only then, with the `al-runner-v3-measure-mode` caveat.
+   */
+  readonly alRunnerMeasure?: string;
   readonly baselineGreen: boolean;
   readonly batches: number;
   readonly counts: {
@@ -4284,6 +4304,8 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
     caveats.push("al-runner-v3-serve-default-fallback-warmup");
   // R907 - see CAVEAT_INTERPRETATIONS["al-runner-v3-coverage-off"].
   if ((input.caps.coverageOffFiles ?? []).length > 0) caveats.push("al-runner-v3-coverage-off");
+  // PR-739 - see CAVEAT_INTERPRETATIONS["al-runner-v3-measure-mode"].
+  if (input.caps.alRunnerMeasure !== undefined) caveats.push("al-runner-v3-measure-mode");
   // PR-381 (R1197) - see CAVEAT_INTERPRETATIONS["survivors-beside-unrun-tests"]. After the coverage-off
   // push above: the count's hint part reads it.
   // The field is filled for al-runner-v3 and bcdev (PR-387); the fold picks each backend's own list.
@@ -4674,6 +4696,9 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
     ...(input.caps.coverageOffFiles !== undefined
       ? { coverageOffFiles: input.caps.coverageOffFiles }
       : {}),
+    ...(input.caps.alRunnerMeasure !== undefined
+      ? { alRunnerMeasure: input.caps.alRunnerMeasure }
+      : {}), // PR-739
     baselineGreen: input.baselineGreen,
     batches: input.batches,
     counts,
@@ -4900,6 +4925,11 @@ export function renderConsole(r: SessionReport): string {
   const lines: string[] = [];
   if (!r.authoritative) {
     lines.push(`[backend: ${r.backend} — mock runtime, indicative]`);
+  }
+  if (r.alRunnerMeasure !== undefined) {
+    lines.push(
+      `[MEASURE MODE (--al-runner-measure ${r.alRunnerMeasure}): a measurement of this al-runner build, not a gated run; compare only with the same value (PR-739)]`,
+    );
   }
   if (r.validity.executionContexts.some((c) => c.isolateTests === true)) {
     lines.push("[--isolate-tests: every test ran alone; not comparable with a default run]");
