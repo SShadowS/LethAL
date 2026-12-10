@@ -97,6 +97,10 @@ describe("PR-533: c6's mutant-phase refusal families", () => {
       "another publisher id",
       FLAGS(" with the Skip flags true, true").replace("2000000005", "2000000004"),
     ],
+    [
+      "another event",
+      FLAGS(" with the Skip flags true, true").replace("event getprintername", "event getfilename"),
+    ],
   ])("an unmeasured flag clause still closes: %s", (_name, line) => {
     expect(keeps(P + line)).toBe(false);
   });
