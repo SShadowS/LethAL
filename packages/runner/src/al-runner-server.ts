@@ -935,6 +935,9 @@ const PR56_SLOTS: Readonly<Record<string, string>> = {
   OBJNAME: '[^"\\r\\n]{1,30}',
   // PR-533: a report column name (DO's is 24 characters; the longest plus the house margin, an identifier class).
   COLUMN: "[A-Za-z][A-Za-z0-9_]{0,59}",
+  // PR-737 (spec 2026-12-10-pr737-byid-skip-flags.md): edge 529ff818c names the by-id subscriber's Skip flags. Optional
+  // (older builds have no clause), and only the two pairs measured kept = fresh on 529ff818c (/coord/handoff/PR-737/).
+  BYIDFLAGS: "(?: with the Skip flags (?:true, true|false, false))?",
 };
 /** PR-56: an anchored entry from a text (after "NotRun: out-of-scope: ") with `%SLOT%` placeholders. */
 const pr56Entry = (template: string): RegExp =>
@@ -1406,9 +1409,10 @@ const PR56_KEPT: ReadonlyArray<readonly [string, string]> = [
   // baseline batch decoder and the odd-row check read them as kept, as for every other kept row. Each kept by its leg C cell (family `c6-refusals`), a CLEAN
   // census class and its kept-vs-fresh DO check (/coord/handoff/PR-533/keepcheck/). Pinned by `pr533-c6-keep-families.test.ts`.
   // The by-id refusal is raised before any subscriber runs; bindings do not cross requests (PR-14).
+  // PR-737: one row, so leg C's cell is judged by its own name; the flag clause is `%BYIDFLAGS%`.
   [
     "event-bound-by-id-getprintername",
-    'event getprintername: codeunit "%OBJNAME%".%IDENT% subscribes to its publisher by the id 2000000005; that BC binds it as it binds the name is measured for other publisher kinds and events only (al-runner issue 8470)',
+    'event getprintername: codeunit "%OBJNAME%".%IDENT% subscribes to its publisher by the id 2000000005%BYIDFLAGS%; that BC binds it as it binds the name is measured for other publisher kinds and events only (al-runner issue 8470)',
   ],
   // Raised as an error whose text is unpinned when the run reads no emit version (upstream #9714): the request's
   // transaction is rolled back; the text carries no state and covers any missing object from any caller.
