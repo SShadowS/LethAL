@@ -924,7 +924,7 @@ export function parseArgs(argv: readonly string[]): SetupArgs {
     writeConfigOnly &&
     (dryRun || predict || withContinia || heldLease !== undefined || lane !== undefined)
   )
-    throw new Error(`--write-config-only takes only --server\n${USAGE}`);
+    throw new Error(`--write-config-only takes only --server (and --control-pin)\n${USAGE}`);
   if (predict && dryRun) throw new Error(`--predict and --dry-run exclude each other\n${USAGE}`);
   // bc3's Continia stack is 28.x only: bc4, bc5 and bc6 (BC 29) take no `--with-continia`.
   if (withContinia && (server === "bc4" || server === "bc5" || server === "bc6"))

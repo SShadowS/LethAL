@@ -339,7 +339,8 @@ pair is one ordinary run of the gate there; add the pair to this table when it p
 - **Later run, same build:** `itest:bcdev-names` on `bc2` passed again on 2026-12-03 (coord PR-623, lane bugs, head
   a1c599a6a, 48 killed, `/coord/handoff/PR-623/bcdev-names.log`); setup then kept its minted build, doctor clean
   (`bc2-setup3.log`).
-- **`bc4` and `bc5` stay on 1.0.0.29** (the setup script's per-server pin): their proof rows are unchanged.
+- **`bc4` and `bc5` stayed on 1.0.0.29** (the setup script's per-server pin, until PR-738): their proof rows are
+  unchanged. Since PR-738 setup publishes 1.0.0.34 there unless a run names `--control-pin pr309`.
 
 | server | gate | LethAL Control | proof (log) |
 |---|---|---|---|
