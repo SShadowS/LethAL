@@ -100,6 +100,27 @@ On `current` (edge-0419267d4), whose `.gated` reads `matches` for `echo-drop-leg
   one that reaches no 68874 entry in its mutants phase (named in amendment 2, with its evidence), or the A/B waits for a
   build that does not stop.
 
+## Amendment 2 (2026-12-10, before any arm): the scope, replacing MergeFields
+Today's daily update left `current` at 0419267d4 (edge 529ff818c failed leg C), so the build stays and the scope moves.
+- **The scope** (replaces the three `--only` lines under "The arms"; every other flag is unchanged, `--profile slim`
+  included):
+  `--only src/Features/MergeFields/CDOTableFieldArrayMgt.Codeunit.al`,
+  `--only src/Features/HandledState/CDOHandledFieldsManagement.Codeunit.al`,
+  `--only src/Foundation/CDOStringFunctions.Codeunit.al`.
+  In PR-717's full DO run T1: 329 + 245 + 143 = 717 mutants, 223 + 170 + 107 = 500 killed.
+- **How it was chosen:** per-mutant `coveringTests` in T1's report. A run pulls a test codeunit into its baseline
+  through its files' covering tests. None of these three files' mutants is covered by a test of
+  `CDO Aut Stat Bal Check Tests` (codeunit 68874). Cross-check: the 2026-12-08 run that stopped on this build had four
+  files; three had 0 such mutants and `CDODocumentTemplateLine.Table.al` had 104. Among DO files with 0, these three
+  have the most kills, and together they are close to MergeFields' size.
+- **Coverage is a prediction; the proof is a run.** Before the arms get a go: smoke E on this FULL three-file scope
+  (`--profile slim`, no triage) completes with no stop, and smoke D on the same scope completes with
+  `echoDropsSidecar` > 0 in its end notice. Either failing: report, no arms.
+- **The prior is loose here.** The 4-12% came from DO's whole mutants phase, not from these files, so the measured saving
+  is judged against it loosely: a figure outside it is reported with its cause and is not a finding on its own.
+- The per-pair mutant count is this scope's, not PR-644's 826; "the arm's mutant count differs from its pair's" (VOID)
+  is unchanged.
+
 ## After
 - PASS: result.md with the per-pair table, and the scaled full-DO run filed as the next roadmap item.
 - BLOCK: stop, report the differing mutants by name, keep every artefact.
