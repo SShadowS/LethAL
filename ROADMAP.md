@@ -30,7 +30,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 Priority is deliberately not a column: the `order` field sets the ordering inside each section, and
 that ordering is the priority.
 
-**116 of 1349 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
+**117 of 1350 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
 
 ---
 
@@ -1394,6 +1394,7 @@ that ordering is the priority.
 - **R1383** · The al-probe skill points at a `bc-measure` skill that is not installed · [R1383.md](docs/roadmap/R1383.md) · open
 - **R1385** · The "pinned sidecar not used" / ".NET types are refused" warning is false when that file sits beside the binary: al-runner loads it anyway · [R1385.md](docs/roadmap/R1385.md) · open — filed 2026-12-09 (PR-735's Opus review); found by reading, not measured; no verdict or score at stake…
 - **R1387** · On `current` edge-0419267d4, a DO al-runner-v3 run stops on `al-runner-v3-entries-warmup-disagrees` (codeunit 68874), where the same run on edge-a71594324 passes: this blocks DO speed work on current · [R1387.md](docs/roadmap/R1387.md) · open
+- **R1386** · bc4 and bc5 stay pinned to LethAL Control 1.0.0.29 for a paused series, though a restart wipes them, and the reach prune needs 1.0.0.34; any other DO work there is blocked · [R1386.md](docs/roadmap/R1386.md) · open — filed 2026-12-10 (R1362's A/B setup on bc4); measured: setup published 1.0.0.29 to a wiped bc4
 
 ---
 
