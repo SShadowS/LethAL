@@ -72,6 +72,39 @@ describe("PR-533: c6's mutant-phase refusal families", () => {
     expect(keeps(P + MISSING, false)).toBe(false);
   });
 
+  // PR-737 (spec 2026-12-10-pr737-byid-skip-flags.md): edge 529ff818c's wording names the Skip flags.
+  const FLAGS = (clause: string) =>
+    BY_ID("C6 Printer Subscriber", "OnAfterFindPrinter").replace(
+      "2000000005;",
+      `2000000005${clause};`,
+    );
+  // Red: drop the slot, or one of the two pairs.
+  test.each([
+    ["true, true (DO, measured)", FLAGS(" with the Skip flags true, true")],
+    ["false, false (leg C, measured)", FLAGS(" with the Skip flags false, false")],
+  ])("kept by the same entry: %s", (_name, line) => {
+    expect(keeps(P + line)).toBe(true);
+    expect(homes(line).map(([name]) => name)).toEqual(["event-bound-by-id-getprintername"]);
+  });
+  // Red: widen the slot (any flag word, any case, the clause repeated or elsewhere).
+  test.each([
+    ["true, false", FLAGS(" with the Skip flags true, false")],
+    ["false, true", FLAGS(" with the Skip flags false, true")],
+    ["upper case", FLAGS(" with the Skip flags TRUE, TRUE")],
+    ["no comma", FLAGS(" with the Skip flags true true")],
+    ["the clause twice", FLAGS(" with the Skip flags true, true with the Skip flags true, true")],
+    [
+      "another publisher id",
+      FLAGS(" with the Skip flags true, true").replace("2000000005", "2000000004"),
+    ],
+    [
+      "another event",
+      FLAGS(" with the Skip flags true, true").replace("event getprintername", "event getfilename"),
+    ],
+  ])("an unmeasured flag clause still closes: %s", (_name, line) => {
+    expect(keeps(P + line)).toBe(false);
+  });
+
   test("a request keeps the daemon only when every refusal in it is kept", () => {
     const rows = [
       { name: "C.X1", status: "error", notRun: true, message: P + CAPTION("Twice") },
