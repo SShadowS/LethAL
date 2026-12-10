@@ -30,7 +30,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 Priority is deliberately not a column: the `order` field sets the ordering inside each section, and
 that ordering is the priority.
 
-**115 of 1348 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
+**116 of 1349 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
 
 ---
 
@@ -1393,6 +1393,7 @@ that ordering is the priority.
 - **R1382** · The al-probe skill documents the schema-ghost cure for Windows BC containers only; none is documented for the bc1-bc3 Linux servers · [R1382.md](docs/roadmap/R1382.md) · open
 - **R1383** · The al-probe skill points at a `bc-measure` skill that is not installed · [R1383.md](docs/roadmap/R1383.md) · open
 - **R1385** · The "pinned sidecar not used" / ".NET types are refused" warning is false when that file sits beside the binary: al-runner loads it anyway · [R1385.md](docs/roadmap/R1385.md) · open — filed 2026-12-09 (PR-735's Opus review); found by reading, not measured; no verdict or score at stake…
+- **R1387** · On `current` edge-0419267d4, a DO al-runner-v3 run stops on `al-runner-v3-entries-warmup-disagrees` (codeunit 68874), where the same run on edge-a71594324 passes: this blocks DO speed work on current · [R1387.md](docs/roadmap/R1387.md) · open
 
 ---
 
