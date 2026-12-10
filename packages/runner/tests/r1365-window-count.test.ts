@@ -183,6 +183,64 @@ describe("R1365: the tier-slowdown window count, by the window", () => {
     expect(renderConsole(r)).toContain("NOTHING SCORED");
   });
 
+  // R1384 case 1. Red (window count === row count): 4 of 6, so no NOTHING SCORED though every row is an error (exit 4).
+  test("R1384: an earlier window makes every row an error beyond the tier count: NOTHING SCORED", () => {
+    const events = mixed();
+    const renew: RunEvent = {
+      type: "degraded-window",
+      afterSeq: 4,
+      reason: "lease renew failed",
+      seq: events.length + 1,
+    } as RunEvent;
+    const r = buildReport(STATICS, [...events.slice(0, -1), renew, ...events.slice(-1)]);
+    expect(r.mutants.every((m) => m.verdict === "error")).toBe(true);
+    expect(r.validity.caveats).toContain("all-errors");
+    expect(r.timeBudget?.stoppedByTierSlowdown?.rowsInWindow).toBe(4);
+    expect(renderConsole(r)).toContain(
+      "NOTHING SCORED: every mutant in this report is an error (4 in the slowdown window, the rest before it or carried",
+    );
+  });
+
+  // R1384 case 2. Red (window count === row count): a carried error has no seq here, so 2 of 3.
+  test("R1384: a carried error row is outside the window count: NOTHING SCORED", () => {
+    const carried = {
+      type: "mutant-carried",
+      mutant: mutant("M0001"),
+      verdict: "error",
+      fromRunId: 1,
+      batchIndex: 0,
+      priorDurationMs: 50,
+      coveringTests: ["T.A"],
+      failureNote: BACKEND,
+    } as RunEventInput;
+    const r = buildReport(
+      STATICS,
+      seq([
+        ...HEAD,
+        carried,
+        scored("M0003", "killed", 1),
+        scored("M0006", "survived", 1),
+        ...tail(5),
+      ]),
+    );
+    expect(rows(r)).toEqual([
+      ["M0001", "error", BACKEND],
+      ["M0003", "error", TIER],
+      ["M0006", "error", TIER],
+    ]);
+    expect(r.timeBudget?.stoppedByTierSlowdown?.rowsInWindow).toBe(2);
+    expect(renderConsole(r)).toContain(
+      "NOTHING SCORED: every mutant in this report is an error (2 in",
+    );
+  });
+
+  // A row that scored keeps the line away whatever the window holds (the mixed run above, and this one).
+  test("R1384: one killed row before the window: no NOTHING SCORED", () => {
+    const r = buildReport(STATICS, mixed());
+    expect(r.validity.caveats).not.toContain("all-errors");
+    expect(renderConsole(r)).not.toContain("NOTHING SCORED");
+  });
+
   // Red (read the field without a fallback): "undefined row(s)". A v3 report written before R1365 has no field.
   test("a report written before the field keeps the note count it was shown with", () => {
     const r = buildReport(STATICS, mixed());
