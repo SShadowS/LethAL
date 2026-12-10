@@ -166,7 +166,7 @@ count must equal the number of sites it claims. An unclaimed site, or a count th
 | packages/runner/src/cli.ts | isBcdevClient(parseBackendKind(values.backend)) | 1 | refuse:bcdev-client-refused-dry-run | a dry run previews a headless build |
 | packages/runner/src/cli.ts | isBcServer(backendArg) && workers > 1 | 1 | refuse:workers | the server's active-mutant record is single |
 | packages/runner/src/cli.ts | isLocalRunner(backendArg) | 2 | same-as-bcdev | keep-env and allow-expiring-env |
-| packages/runner/src/cli.ts | backendArg !== "al-runner-v3" | 1 | same-as-bcdev | --isolate-tests is v3 only; a client run refuses |
+| packages/runner/src/cli.ts | backendArg !== "al-runner-v3" | 2 | same-as-bcdev | --isolate-tests and (PR-739) --al-runner-measure are v3 only; a client run refuses |
 | packages/runner/src/cli.ts | !isBcdev(backendArg) | 1 | refuse:ConfirmBackendNotBcdevError | --confirm-from needs headless bcdev |
 | packages/runner/src/cli.ts | if (backendArg === "al-runner-v3") { | 1 | same-as-bcdev | v3 platform check |
 | packages/runner/src/cli.ts | "bcdev" section | 12 | unreachable | config error texts |

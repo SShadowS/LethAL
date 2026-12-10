@@ -527,6 +527,11 @@ export interface BackendCapabilities {
   readonly deploy: "publish" | "none";
   readonly isolation: "session" | "full-reset";
   readonly authoritative: boolean;
+  /**
+   * PR-739 (R1354), al-runner-v3 only: the `--al-runner-measure` facts value (`none` or
+   * `pin:<id>`) when this run MEASURES a build instead of running a gated one. Absent otherwise.
+   */
+  readonly alRunnerMeasure?: string;
 }
 
 export interface BackendStatus {
@@ -815,6 +820,8 @@ export interface ExecutionBackend {
   readonly stopGroups?: boolean | undefined;
   /** PR-402 (R1182), al-runner-v3 only: `alRunnerV3.loginReplay` is ON (`ALRUNNER_LOGIN_REPLAY=1` on mutant daemons). In the fingerprint and the lending build. Absent counts as off. */
   readonly loginReplay?: boolean | undefined;
+  /** PR-739, al-runner-v3 only: see `BackendCapabilities.alRunnerMeasure`. In the fingerprint and the lending build. */
+  readonly alRunnerMeasure?: string | undefined;
   /**
    * R907: one-shot mutant calls pass `--skip-after-timeout` (the build lists it). Absent counts as false.
    */

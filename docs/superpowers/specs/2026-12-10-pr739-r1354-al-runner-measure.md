@@ -1,7 +1,13 @@
 # R1354: a measured route for `lethal run` on an ungated al-runner build (spec, draft 2)
 
-**Status: DRAFT, waiting for the owner** (q-20261210T094603-96f3e76f). It is a new capability, so no code until the
-owner's yes. The orchestrator's rulings on §7 are recorded there.
+**Status: APPROVED by the owner, 2026-12-10** (q-20261210T094603-96f3e76f): "build it as specified ... a measure-only
+route. It is never authoritative, it carries the caveat, no gate, baseline or freeze accepts it, and current is
+untouched." The orchestrator's rulings on §7 are recorded there.
+
+**Built as (PR-739), where it differs in form from the text below:** leg K keeps its existing `candidate` seam
+unchanged (the internal `gate` value of §3.5 is that seam, so leg K's path is untouched); the CLI refuses `gate` by
+name. The own-pin notice (§3.3, m3) is a warning, `al-runner-v3-measure-own-pin-ignored`, not a report field. The
+report field is `alRunnerMeasure` (the facts value as text), from the backend's capabilities, like `coverageOffFiles`.
 
 Lane code, coord PR-739, 2026-12-10. Source references are origin/master 20dea415b.
 - Draft 1 was reviewed by a spec-adversary: 2 blockers, 5 majors and 6 minors, all taken in below. Each change is
@@ -136,3 +142,8 @@ gets the same; `none` would send dotted-name codeunits one-shot in both arms.
 3. **`unlike-bc` warns** in measure mode, and the caveat names it: this is a measurement.
 4. **The owner rules:** it is a new capability, and R1354 names it the owner's call (q-20261210T094603-96f3e76f).
    On a yes, it is built test-first, with red checks and an Opus review.
+
+**Amendment 1 (orchestrator, 2026-12-10):** `--confirm-from` and `confirm-merge` refuse a measure-mode report by name
+(`confirm-input-measure-mode`): a confirmation would carry its verdicts without the mark (the owner's "never
+authoritative"). Found by the same readers sweep: `--hybrid-from` and `hybrid-merge` refuse one too
+(`hybrid-input-measure-mode`), rather than leaning only on the `v3Settings` key never matching a proven one.

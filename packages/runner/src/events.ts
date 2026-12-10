@@ -135,6 +135,8 @@ export interface StreamCapabilities {
   readonly deploy: BackendCapabilities["deploy"];
   readonly isolation: BackendCapabilities["isolation"];
   readonly authoritative: boolean;
+  /** PR-739: see `BackendCapabilities.alRunnerMeasure`. */
+  readonly alRunnerMeasure?: string;
 }
 const _streamCapsCover = (c: BackendCapabilities): StreamCapabilities => c;
 void _streamCapsCover;

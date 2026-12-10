@@ -187,6 +187,12 @@ no-coverage. Such a report carries the caveat `al-runner-v3-coverage-off` and na
 `coverageOffFiles` (R907). Do not quote a score from it. Its gate is `itest:alrunner-v3`
 ([docs/gates/alrunner-v3.md](gates/alrunner-v3.md)).
 
+`--al-runner-measure <facts>` (PR-739, R1354) runs `al-runner-v3` on a build that may not have passed the update
+gate, to measure that build. `<facts>` is `none` or `pin:<hand pin id>`, with no default. Such a report carries the
+caveat `al-runner-v3-measure-mode` and the field `alRunnerMeasure`. It is never authoritative, and no gate,
+baseline, freeze, campaign, hybrid or resume of a normal run accepts it. Compare two builds only under the same
+`<facts>`, and first check that the reference build shows its normal-run result under that value (the spec's §4).
+
 An `al-runner-v3` config needs ONLY the `alRunnerV3` section (`packagesDir`, `bcVersion` as four
 numbers, and `environment`: `"onprem"` or `"saas"`, the server the target runs on; if you leave it out
 LethAL reads `environmentType` from the target's `.vscode/launch.json`, and if neither names one the run

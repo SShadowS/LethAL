@@ -50,7 +50,8 @@ import {
   describeV3Environment,
   readLaunchEnvironment,
 } from "./al-runner-v3-environment";
-import { checkGated, resolveV3Binary, v3InstallHint } from "./al-runner-v3-pin";
+import { checkGated, resolveV3Binary, V3_PIN_FROM_ENV, v3InstallHint } from "./al-runner-v3-pin";
+import { type V3MeasureFacts, v3MeasurePinProblem } from "./al-runner-v3-pins";
 import { v3ChildEnv } from "./al-runner-v3-seed";
 import { readSystemRuntime } from "./app-package";
 import { compareAppVersions, nextAbove } from "./app-version";
@@ -482,6 +483,8 @@ export const DRY_RUN_REFUSED = [
   "experimental-client-mode",
   "tier-slowdown-stop",
   "fresh-probe",
+  // PR-739: a dry run runs no al-runner build, so there is nothing to measure.
+  "al-runner-measure",
   "isolate-tests",
   "fail-on-survivors",
   "confirm-from",
@@ -700,6 +703,8 @@ export interface RunCliConfig {
   readonly tierSlowdownStop?: true;
   /** R762: `--fresh-probe`, al-runner-v3 only: run the contract probe instead of replaying a cached pass. */
   readonly freshProbe?: boolean;
+  /** PR-739 (R1354): `--al-runner-measure <facts>`, al-runner-v3 only: measure any build; see `parseAlRunnerMeasure`. */
+  readonly alRunnerMeasure?: V3MeasureFacts;
   /**
    * R866: `--workers <n>` given with `--isolate-tests`: how many baseline processes run at a time.
    * Kept apart from `workers`, whose default of 1 cannot tell "not given" from `--workers 1`.
@@ -1337,6 +1342,13 @@ RUN — cost and recovery
                              cached pass for the same build, packages and alc (R762). Same as
                              LETHAL_V3_FRESH_PROBE=1. A failed or forced probe is never cached
                              (env LETHAL_V3_SPECULATE_BASELINE=1: run the baseline while alc proves the batch, R790; off by default)
+  --al-runner-measure <facts>
+                             al-runner-v3 only: MEASURE the build alRunnerV3.path names, gated or
+                             not (R1354, PR-739). <facts> is required: none (no pin) or pin:<id> (a
+                             live hand pin's readings). Never authoritative: the report carries
+                             the al-runner-v3-measure-mode caveat, and no gate, baseline, freeze,
+                             hybrid or resume of a normal run accepts it. Compare two builds only
+                             under the same <facts>. Refused with LETHAL_V3_PIN_FROM set
   --isolate-tests            al-runner-v3 only, off by default: run every test alone, so nothing
                              an earlier test of its codeunit left reaches it. Slower: one process
                              per test at the baseline, four at a time, or --workers <n> at a time,
@@ -1694,6 +1706,8 @@ export const RUN_FLAGS = {
   "allow-large-run": { type: "boolean", default: false },
   // R762: see `RunCliConfig.freshProbe`.
   "fresh-probe": { type: "boolean", default: false },
+  // PR-739: see `RunCliConfig.alRunnerMeasure`.
+  "al-runner-measure": { type: "string" },
   // R857: see `RunCliConfig.isolateTests`.
   "isolate-tests": { type: "boolean", default: false },
   // Task 6 (event-stream refactor): see `RunCliConfig.progressOutPath`.
@@ -1779,6 +1793,7 @@ const RUN_ONLY_FLAGS = [
   "ci-session-kind",
   "allow-large-run",
   "fresh-probe",
+  "al-runner-measure",
   "isolate-tests",
   "progress-out",
   "fail-on-survivors",
@@ -2746,6 +2761,10 @@ export function parseCliConfig(argv: readonly string[]): CliConfig {
       `--allow-expiring-env applies to the bcdev backend's environment tool; ${backendArg} has no environment`,
     );
   }
+  const alRunnerMeasure =
+    values["al-runner-measure"] === undefined
+      ? undefined
+      : parseAlRunnerMeasure(values["al-runner-measure"], backendArg, process.env);
   // R857: BC's own paths differ from a lone test too, so the flag would promise what it cannot do.
   if (values["isolate-tests"] === true && backendArg !== "al-runner-v3") {
     throw new Error(
@@ -2866,6 +2885,7 @@ export function parseCliConfig(argv: readonly string[]): CliConfig {
     ...(values["keep-company-tests"] === true ? { keepCompanyTests: true } : {}),
     ...(ciSessionKindFlag !== undefined ? { ciSessionKind: ciSessionKindFlag } : {}),
     ...(values["fresh-probe"] === true ? { freshProbe: true } : {}),
+    ...(alRunnerMeasure !== undefined ? { alRunnerMeasure } : {}),
     ...(values["isolate-tests"] === true ? { isolateTests: true } : {}),
     ...(values["fail-on-survivors"] === true ? { failOnSurvivors: true as const } : {}),
     ...(hybridFrom !== undefined && hybridAuditRaw !== undefined
@@ -4034,6 +4054,37 @@ export async function resolveEnvToolSession(
 }
 
 /**
+ * PR-739 (R1354, spec §3.1): `--al-runner-measure <facts>`. `<facts>` is `none` or `pin:<id>` (a live
+ * hand pin), with no default. `gate` is the update gate's own leg K mode and is never accepted here.
+ * Refused off al-runner-v3, and with `LETHAL_V3_PIN_FROM` set (review M5: it would pick a pin the
+ * report does not name).
+ */
+export function parseAlRunnerMeasure(
+  raw: string,
+  backendArg: string,
+  env: Readonly<Record<string, string | undefined>>,
+): V3MeasureFacts {
+  if (backendArg !== "al-runner-v3")
+    throw new Error(
+      `--al-runner-measure applies to al-runner-v3 only; ${backendArg} runs no al-runner build (PR-739)`,
+    );
+  const from = env[V3_PIN_FROM_ENV];
+  if (from !== undefined && from !== "")
+    throw new Error(
+      `--al-runner-measure refuses ${V3_PIN_FROM_ENV} (set to "${from}"): measure mode reads only the pin its facts value names. Unset it, or pass --al-runner-measure pin:${from} (PR-739)`,
+    );
+  if (raw === "none") return "none";
+  if (raw.startsWith("pin:") && raw.length > "pin:".length) {
+    const problem = v3MeasurePinProblem(raw.slice("pin:".length));
+    if (problem !== undefined) throw new Error(problem);
+    return raw as `pin:${string}`;
+  }
+  throw new Error(
+    `--al-runner-measure takes none or pin:<hand pin id>; got "${raw}"${raw === "gate" ? " (gate is the update gate's own mode, never a user's)" : ""} (PR-739)`,
+  );
+}
+
+/**
  * C02-06: what `buildBackend`, `leaseSessionFor` and `resourceIdentityFor` read of the parsed
  * command. `lethal verify` has no `RunCliConfig`; it passes these four instead of faking one.
  */
@@ -4044,7 +4095,12 @@ export type BackendInputs = Pick<
   Partial<
     Pick<
       RunCliConfig,
-      "freshProbe" | "isolateTests" | "baselineProcesses" | "experimentalClientMode"
+      | "freshProbe"
+      | "isolateTests"
+      | "baselineProcesses"
+      | "experimentalClientMode"
+      // PR-739 (review m2): in `parsed`, so the R786 fallback rebuild keeps the mode.
+      | "alRunnerMeasure"
     >
   > &
   // R505: the run's own output files, which the source-drift watch must not count.
@@ -4290,6 +4346,7 @@ async function buildAlRunnerV3Backend(
       ...(coverageOffFiles.length > 0 ? { coverageOffFiles } : {}),
       sourceProjectDir: parsed.projectDir,
       ...(deps.candidate === true ? { candidate: true } : {}),
+      ...(parsed.alRunnerMeasure !== undefined ? { measure: parsed.alRunnerMeasure } : {}),
       ...(deps.serveFallbackWarmup !== undefined
         ? { serveFallbackWarmup: deps.serveFallbackWarmup }
         : {}),

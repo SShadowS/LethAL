@@ -943,6 +943,27 @@ describe("lethal campaign freeze | anchors | compare", () => {
     TEST_TIMEOUT_MS,
   );
 
+  // PR-739: a measure-mode report is never compared with a stage or checked against its anchors (the
+  // other direction is every passing compare and anchors test).
+  test(
+    "PR-739: compare and anchors refuse a measure-mode report by name",
+    async () => {
+      const measured = join(dirname(reportPath), "report-measure.json");
+      await writeFile(measured, JSON.stringify({ ...TWO_MUTANTS, alRunnerMeasure: "none" }));
+      await expect(
+        compareCampaignStage({ manifestPath, stage: "stage-cmp", reportPath: measured }),
+      ).rejects.toThrow(
+        `campaign compare: ${measured} is a measure-mode run (--al-runner-measure none)`,
+      );
+      await expect(
+        runCampaignAnchors({ manifestPath, stage: "stage-ok", reportPath: measured }),
+      ).rejects.toThrow(
+        `campaign anchors: ${measured} is a measure-mode run (--al-runner-measure none)`,
+      );
+    },
+    TEST_TIMEOUT_MS,
+  );
+
   // ---- compare ------------------------------------------------------------------------------
 
   test(

@@ -234,4 +234,21 @@ describe("report-diff CLI exit codes", () => {
     expect(refused.exitCode).toBe(2);
     expect(refused.stdout.toString()).not.toContain("IDENTICAL");
   });
+
+  // PR-739 (spec §3.4): a measure-mode run is compared only with one under the same value.
+  test("2 refused: a measure-mode report against a normal one, or another facts value", () => {
+    const normal = write("normal.json", { mutants: [m("h1", "killed")] });
+    const none = write("none.json", { mutants: [m("h1", "killed")], alRunnerMeasure: "none" });
+    const pin = write("pin.json", { mutants: [m("h1", "killed")], alRunnerMeasure: "pin:x" });
+    for (const [a, b] of [
+      [none, normal],
+      [normal, none],
+      [none, pin],
+    ] as const) {
+      const r = run(a, b);
+      expect(r.exitCode).toBe(2);
+      expect(r.stderr.toString()).toContain("different al-runner measure modes");
+    }
+    expect(run(none, none).exitCode).toBe(0);
+  });
 });

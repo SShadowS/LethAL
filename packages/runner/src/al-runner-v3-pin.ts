@@ -3,8 +3,10 @@
  * F6): the pin. Each gated v3 build lives in `/work/tools/al-runner-v3/<version>-<commit>/` with
  * the binary named `al-runner` and a `.gated` file beside it; `current` points at the gated build.
  * The backend runs a binary only when its `.gated` names exactly its `--version` line and sha256
- * (`al-runner-v3-ungated-build` otherwise). The update gate runs a CANDIDATE, which has no `.gated`
- * yet, with `LETHAL_ALRUNNER_V3_CANDIDATE=1`; only that check is relaxed.
+ * (`al-runner-v3-ungated-build` otherwise). The update gate's leg K runs a CANDIDATE, which has no
+ * `.gated` yet, through the CLI's `alRunnerCandidate` seam (the itest sets it from
+ * `LETHAL_ALRUNNER_V3_CANDIDATE=1`; `checkGated` reads only its `candidate` option). PR-739: a user
+ * measures any build with `lethal run --al-runner-measure` (the `measure` option), never authoritative.
  * R814: a user has no `.gated`. A binary with none passes when the shipped gate manifest lists that
  * exact release (version line AND sha256); anything else is refused with the install command.
  */
@@ -12,7 +14,14 @@ import { createHash } from "node:crypto";
 import { existsSync, realpathSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { dirname, isAbsolute, join } from "node:path";
-import { adoptV3Pin, findGatedBuild, newestGatedRelease } from "./al-runner-v3-pins";
+import {
+  adoptV3Pin,
+  findGatedBuild,
+  measurePinOf,
+  newestGatedRelease,
+  setV3MeasurePin,
+  type V3MeasureFacts,
+} from "./al-runner-v3-pins";
 import { homeDir } from "./home";
 
 export const AL_RUNNER_V3_ROOT = "/work/tools/al-runner-v3";
@@ -345,6 +354,8 @@ export async function checkGated(
   version: string,
   opts: {
     readonly candidate?: boolean;
+    /** PR-739: `--al-runner-measure`'s facts value; see `setV3MeasurePin`. */
+    readonly measure?: V3MeasureFacts;
     readonly pinFrom?: string;
     /** R1360: the gated build folder this binary was copied from (else `V3_GATED_FROM_ENV`). */
     readonly gatedFrom?: string;
@@ -357,6 +368,15 @@ export async function checkGated(
   if (!existsSync(alRunnerPath))
     throw new AlRunnerV3UngatedBuildError(`${alRunnerPath} does not exist. ${v3InstallHint()}`);
   const sha = await sha256OfFile(alRunnerPath);
+  // PR-739: measure mode (`--al-runner-measure`) takes the bare record like a candidate, and its pin
+  // comes ONLY from the facts value: never `LETHAL_V3_PIN_FROM`, never the build's own pin (spec §3.2).
+  // Any other session of these bytes clears a measure pin left in this process.
+  const pin = opts.measure === undefined ? undefined : measurePinOf(opts.measure);
+  setV3MeasurePin(version, sha, {
+    on: opts.measure !== undefined,
+    ...(pin !== undefined ? { pin } : {}),
+  });
+  if (opts.measure !== undefined) return { version, binarySha256: sha, lethalCommit: "" };
   if (opts.candidate === true) {
     const from = opts.pinFrom ?? process.env[V3_PIN_FROM_ENV];
     if (from !== undefined && from !== "") adoptV3Pin(version, sha, from);
