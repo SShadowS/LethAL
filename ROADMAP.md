@@ -30,7 +30,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 Priority is deliberately not a column: the `order` field sets the ordering inside each section, and
 that ordering is the priority.
 
-**118 of 1355 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
+**119 of 1356 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
 
 ---
 
@@ -1346,7 +1346,7 @@ that ordering is the priority.
 - **R1324** · The next generated family, picked by data (PR-637): a parse census of DO's built-in calls against the families' own calls; the top uncovered group, record-views (views, positions, marks, GetRangeMin of Record and RecordRef), is 43 of 43 equal on BC 28.4 and al-runner current · [R1324.md](docs/roadmap/R1324.md) · done (d0c4b72c9)
 - **R1325** · PR-638: isolated storage (28 cells), ArrayLen (17) and XPath from an XmlNode (15 appended to xml-dom) on BC 28.4 and al-runner current: one silent difference (`..` from an attribute, #10153), one refusal kind (a non-constant ArrayLen dimension, #10152); BC rolls an isolated storage write back like a table row, and so does current · [R1325.md](docs/roadmap/R1325.md) · done (7aa995085)
 - **R1326** · #8002 on DO after upstream's 12-02 fixes (PR-639): main 8ffcb7556 still refuses 419 of 432 tests, the same as `current`, so a pin move gains DO nothing on #8002; the lever is two shapes, a Next followed by a Commit (427 lost kills) and a Next in a second or later test (287; on a COMPANY-specific sequence, which no measured cell covers, #10157) · [R1326.md](docs/roadmap/R1326.md) · done (PR-639)
-- **R1327** · Drop al-runner-v3's per-group echo entries (4-12% of DO's mutants phase) once al-runner ships a per-entry resourcesHash: first a gate-only sidecar-channel fact, then the build behind three conditions, then a DO proof · [R1327.md](docs/roadmap/R1327.md) · open — held: alrunner takes the field upstream (draft PR after #10150, answered 2026-12-03); starts when a…
+- **R1327** · Drop al-runner-v3's per-group echo entries (4-12% of DO's mutants phase) once al-runner ships a per-entry resourcesHash: first a gate-only sidecar-channel fact, then the build behind three conditions, then a DO proof · [R1327.md](docs/roadmap/R1327.md) · step 3 done (fb290addd, PR-736): entries -18.6% on a scoped DO A/B, CPU not priced; full-DO scale is R1393
 - **R1328** · On a bcdev fenced run, a test that passes at baseline and (by DOTests' probe) reaches a procedure is not in its mutants' coveringTests, so three survivors never ran against it: either fenced coverage lost the test's rows (an R175-class lost kill) or the test takes another branch in the fenced GuiAllowed=No session · [R1328.md](docs/roadmap/R1328.md) · open — not reproduced in 5 fenced runs (bc5 x3, DOTests disp5/disp6); the misses (disp2-4) all ran before a…
 - **R1329** · A v3 failure that follows an earlier test LethAL demoted from a fail (stale-buffer guard, K1(a)) still scores as a kill, though the earlier test may pass on BC and leave state the later one needs · [R1329.md](docs/roadmap/R1329.md) · blocked…
 - **R1330** · A bcdev fenced run keeps no per-test coverage evidence (rows scanned and emitted per test), so a test whose coverage was lost cannot be told apart afterwards from one BC returned no rows for: R1328's miss runs could not be diagnosed · [R1330.md](docs/roadmap/R1330.md) · done (a348d6632) — PR-645: per-test record in test_results.coverage_evidence; 5 bcdev gates PASS on bc1
@@ -1400,6 +1400,7 @@ that ordering is the priority.
 - **R1390** · The mutant verdict paths rest on "a tail cut of an al-runner-v3 entry changes no earlier row", which PR-741 measured on 3 builds but nothing guards on a new build: add a leg C fact to the v3 update gate · [R1390.md](docs/roadmap/R1390.md) · open
 - **R1391** · Where the al-runner-v3 warm-up does not take PR-741's tail cut, it still sends R1004's MID cut, with R1388's hazard and no notice · [R1391.md](docs/roadmap/R1391.md) · open
 - **R1392** · `scripts/heavy-slot.sh` prints no time when it admits a job, so a timed run's real start has to be dug out of file birth times · [R1392.md](docs/roadmap/R1392.md) · open
+- **R1393** · Scale R1327's echo drop to a full DO run: price the entries and wall-time saving over DO's whole mutants phase, interleaved and load-named, not by whole-run instructions · [R1393.md](docs/roadmap/R1393.md) · open
 
 ---
 
