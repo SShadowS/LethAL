@@ -30,7 +30,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 Priority is deliberately not a column: the `order` field sets the ordering inside each section, and
 that ordering is the priority.
 
-**117 of 1352 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
+**116 of 1352 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
 
 ---
 
@@ -441,7 +441,7 @@ that ordering is the priority.
 - **R1368** · On al-runner, a test that FAILS through an unprobed assumption carries no flag (al-runner flags passes only), so a kill that rests on a wrong assumption is scored as a sound kill with nothing to mark it · [R1368.md](docs/roadmap/R1368.md) · open
 - **R1374** · A batch that is both lost and unattested keeps different notes in the store and the report, and can hold two notes in the store · [R1374.md](docs/roadmap/R1374.md) · done (8bded6fed): PR-728; the lost event is sent at the loss, teardown does not resend it, the gate writes…
 - **R1376** · A stranded-skip row keeps its note in the store but takes an invalidation's note in the report, so a --resume and the report disagree · [R1376.md](docs/roadmap/R1376.md) · done (8bded6fed): PR-728; the report keeps a cause-less error's own note (noteAfter), as the store does
-- **R1384** · The tier-slowdown banner can omit its NOTHING SCORED line while the run exits 4 (an earlier window, or carried rows) · [R1384.md](docs/roadmap/R1384.md) · open — filed 2026-12-09 (PR-733's Opus review); found by reading, not measured; the exit code is right, only…
+- **R1384** · The tier-slowdown banner can omit its NOTHING SCORED line while the run exits 4 (an earlier window, or carried rows) · [R1384.md](docs/roadmap/R1384.md) · done (10e3d4ed8)
 
 ## Product gaps a real project hits
 
