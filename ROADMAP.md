@@ -30,7 +30,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 Priority is deliberately not a column: the `order` field sets the ordering inside each section, and
 that ordering is the priority.
 
-**116 of 1350 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
+**115 of 1350 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
 
 ---
 
@@ -1370,7 +1370,7 @@ that ordering is the priority.
 - **R1351** · al-runner builds and starts its embedded .NET helper with no sidecar flag or folder: a "sidecar-free" copy is not sidecar-free · [R1351.md](docs/roadmap/R1351.md) · open — filed 2026-12-05 (PR-680's smoke run); the echo-drop exposure closed by PR-688
 - **R1352** · FlowFields as DO writes them as a generated BC differential (family flowfields, PR-687): 67 of 67 cells equal on BC 28.4 (bc1) and al-runner edge-2dc353892; nothing filed · [R1352.md](docs/roadmap/R1352.md) · done (848be5175)
 - **R1353** · Field validation as DO writes it as a generated BC differential (family field-validation, PR-690): 79 of 79 cells equal on BC 28.4 (bc1) and al-runner edge-2dc353892; nothing filed · [R1353.md](docs/roadmap/R1353.md) · done (5a191f514)
-- **R1354** · LETHAL_ALRUNNER_V3_CANDIDATE is read only by the update gate's itest: `lethal run` has no route to measure an ungated al-runner build (an upstream PR's build, a candidate) against a project · [R1354.md](docs/roadmap/R1354.md) · open — filed 2026-12-05 (PR-691); spec drafted 2026-12-10…
+- **R1354** · LETHAL_ALRUNNER_V3_CANDIDATE is read only by the update gate's itest: `lethal run` has no route to measure an ungated al-runner build (an upstream PR's build, a candidate) against a project · [R1354.md](docs/roadmap/R1354.md) · done (32f73ea51)
 - **R1355** · DO's top refusal shapes measured for upstream (PR-691): draft PR 10177 frees 34 of 198 #8002 refusals; TableSeq32's 164 are Commit() before Next (corrected by PR-716: not Range), which BC keeps; the shared ClearAll store is #9657's item; RelationFieldNo filed as #10396 · [R1355.md](docs/roadmap/R1355.md) · done (15ee3c7a1, PR-691; follow-up PR-692: corpus probe #1993)
 - **R1356** · v3-refusal-cost.ts credits a cascade only through LethAL's one-test note; current's al-runner cascade note names every earlier refused test, and the script credits the first family in list order, so a site that waits on two issues is reported under one (on DO: #10396's 40 sites also wait on #9500) · [R1356.md](docs/roadmap/R1356.md) · done (dfd5efdf0)
 - **R1357** · al-runner starts a fresh .NET sidecar for every session that leaves it dirty, and runs `dotnet --list-runtimes` on every request: priced, both small · [R1357.md](docs/roadmap/R1357.md) · open — filed 2026-12-05 (PR-680's smoke); priced small, no upstream ask yet

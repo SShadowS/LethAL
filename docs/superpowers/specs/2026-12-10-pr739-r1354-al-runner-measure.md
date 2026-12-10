@@ -1,6 +1,6 @@
 # R1354: a measured route for `lethal run` on an ungated al-runner build (spec, draft 2)
 
-**Status: APPROVED by the owner, 2026-12-10** (q-20261210T094603-96f3e76f): "build it as specified ... a measure-only
+**Status: LANDED as 32f73ea51 (PR-739, R1354 done). APPROVED by the owner, 2026-12-10** (q-20261210T094603-96f3e76f): "build it as specified ... a measure-only
 route. It is never authoritative, it carries the caveat, no gate, baseline or freeze accepts it, and current is
 untouched." The orchestrator's rulings on §7 are recorded there.
 
