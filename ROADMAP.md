@@ -1399,6 +1399,7 @@ that ordering is the priority.
 - **R1389** · Serve-safe refusal entries match the WHOLE refusal text, so any upstream rewording of a kept refusal fails the al-runner v3 gate (edge 529ff818c, 2026-12-10); key them by a stable part instead · [R1389.md](docs/roadmap/R1389.md) · open
 - **R1390** · The mutant verdict paths rest on "a tail cut of an al-runner-v3 entry changes no earlier row", which PR-741 measured on 3 builds but nothing guards on a new build: add a leg C fact to the v3 update gate · [R1390.md](docs/roadmap/R1390.md) · open
 - **R1391** · Where the al-runner-v3 warm-up does not take PR-741's tail cut, it still sends R1004's MID cut, with R1388's hazard and no notice · [R1391.md](docs/roadmap/R1391.md) · open
+- **R1392** · `scripts/heavy-slot.sh` prints no time when it admits a job, so a timed run's real start has to be dug out of file birth times · [R1392.md](docs/roadmap/R1392.md) · open
 
 ---
 
