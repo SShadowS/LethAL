@@ -74,7 +74,10 @@ describe("PR-533: c6's mutant-phase refusal families", () => {
 
   // PR-737 (spec 2026-12-10-pr737-byid-skip-flags.md): edge 529ff818c's wording names the Skip flags.
   const FLAGS = (clause: string) =>
-    BY_ID("C6 Printer Subscriber", "OnAfterFindPrinter").replace("2000000005;", `2000000005${clause};`);
+    BY_ID("C6 Printer Subscriber", "OnAfterFindPrinter").replace(
+      "2000000005;",
+      `2000000005${clause};`,
+    );
   // Red: drop the slot, or one of the two pairs.
   test.each([
     ["true, true (DO, measured)", FLAGS(" with the Skip flags true, true")],
