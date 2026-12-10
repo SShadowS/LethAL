@@ -4,8 +4,11 @@
  * means bc1-bc3 only: bc4, bc5 and bc6 are always named on their own.
  *
  *   bun scripts/bc-linux-setup.ts --server bc1|bc2|bc3|bc4|bc5|bc6|all [--lane <lane>] [--dry-run | --predict]
- *                                 [--with-continia] [--accept-build <v>] [--held-lease <token>]
- *   bun scripts/bc-linux-setup.ts --server bc1|bc2|bc3|bc4|bc5|bc6|all --write-config-only
+ *                                 [--with-continia] [--accept-build <v>] [--held-lease <token>] [--control-pin pr309]
+ *   bun scripts/bc-linux-setup.ts --server bc1|bc2|bc3|bc4|bc5|bc6|all --write-config-only [--control-pin pr309]
+ *
+ * Every server gets the current LethAL Control (`CONTROL_APP`); `--control-pin` names an older build instead
+ * (`CONTROL_PIN_BUILDS`, PR-738).
  *
  * `--predict` (R599) runs (a) to (d) under the lease and stops: it may fill the shared symbol cache
  * (a read from the server into the write-once cache, ruling (b)), and it writes no config or launch
@@ -130,25 +133,26 @@ export const CONTROL_APP =
   "/coord/handoff/PR-590/control/pinned/LethAL_LethAL Control_1.0.0.34.app";
 export const CONTROL_SHA256 = "72ae681bd74b0f924ee1b9bbf8a97f8a39f58c5aabaa8d327e5132d60a5ec1c2";
 /**
- * PR-462: servers kept on another build. bc4 stays on PR-309's 1.0.0.29 (R1138) while lethal-bugs'
- * DOTests pinned series (PR-427) runs there: it records "LethAL Control: 1.0.0.29" as a pin. Remove
- * the entry when that series ends, in the change that publishes CONTROL_APP to bc4 (R1170's trigger).
- * bc5 (2026-11-27) carries the same series' second half of each file, so it is pinned with bc4 and moves with it.
+ * PR-738 (R1386): older control builds a run opts into BY NAME with `--control-pin <name>`. Every server gets
+ * CONTROL_APP otherwise. Until PR-738, bc4 and bc5 were pinned to `pr309` per server (PR-462), and a wiped server got
+ * the old build back from setup, blocking newer work there (the reach prune needs 1.0.0.34).
+ * - `pr309`: PR-309's 1.0.0.29. lethal-bugs' DOTests series (PR-427) records it as a pin. Its drivers check it with
+ *   `control-pin-check.ts --want pr309` before each run, so the series never runs on another build silently.
  */
-const PR309_CONTROL = {
-  path: "/coord/handoff/PR-309/control/LethAL_LethAL Control_1.0.0.29.app",
-  sha256: "545efbeaad6d050ea768a257d20a7612c22cd17c3d25567b0b7ab4d5726df578",
+export const CONTROL_PIN_BUILDS = {
+  pr309: {
+    path: "/coord/handoff/PR-309/control/LethAL_LethAL Control_1.0.0.29.app",
+    sha256: "545efbeaad6d050ea768a257d20a7612c22cd17c3d25567b0b7ab4d5726df578",
+    version: "1.0.0.29",
+  },
 } as const;
-export const CONTROL_PINS: Partial<
-  Record<ServerName, { readonly path: string; readonly sha256: string }>
-> = {
-  bc4: PR309_CONTROL,
-  bc5: PR309_CONTROL,
-};
+export type ControlPin = keyof typeof CONTROL_PIN_BUILDS;
+export const isControlPin = (s: string | undefined): s is ControlPin =>
+  s !== undefined && Object.hasOwn(CONTROL_PIN_BUILDS, s);
 /**
  * PR-462: bc-demo (the owner's demo server, `bc-demo-setup.ts`, kraken and laptop mode) stays on
  * PR-309's 1.0.0.29 too: 1.0.0.30 to 1.0.0.32 add nothing without a client session, and moving it would make the
- * owner's laptop mode refuse until a new build is copied there. Move it with bc4.
+ * owner's laptop mode refuse until a new build is copied there. It is the `pr309` build.
  */
 export const DEMO_CONTROL: { readonly path: string; readonly sha256: string } = {
   path: "/coord/handoff/PR-309/control/LethAL_LethAL Control_1.0.0.29.app",
@@ -861,6 +865,8 @@ export interface SetupArgs {
   readonly writeConfigOnly?: boolean;
   /** R599: decide every app and print it, under the lease; publish nothing, write no config. */
   readonly predict?: boolean;
+  /** PR-738: publish (and name in the configs) this older control build instead of CONTROL_APP. */
+  readonly controlPin?: ControlPin;
 }
 
 /** What `--server all` means: the BC 28.4 servers. bc4, bc5 and bc6 (BC 29) are never reached by `all`. */
@@ -870,9 +876,10 @@ const isServerName = (s: string | undefined): s is ServerName =>
   s !== undefined && Object.hasOwn(SERVERS, s);
 
 const USAGE =
-  "usage: bun scripts/bc-linux-setup.ts --server bc1|bc2|bc3|bc4|bc5|bc6|all [--lane <lane>] [--dry-run | --predict] [--with-continia [--accept-build <version>]] [--held-lease <token>]\n" +
-  "       bun scripts/bc-linux-setup.ts --server bc1|bc2|bc3|bc4|bc5|bc6|all --write-config-only\n" +
-  "       `all` is bc1, bc2 and bc3 (BC 28.4). bc4, bc5 and bc6 (BC 29) are named on their own; --with-continia is bc3 only.";
+  "usage: bun scripts/bc-linux-setup.ts --server bc1|bc2|bc3|bc4|bc5|bc6|all [--lane <lane>] [--dry-run | --predict] [--with-continia [--accept-build <version>]] [--held-lease <token>] [--control-pin pr309]\n" +
+  "       bun scripts/bc-linux-setup.ts --server bc1|bc2|bc3|bc4|bc5|bc6|all --write-config-only [--control-pin pr309]\n" +
+  "       `all` is bc1, bc2 and bc3 (BC 28.4). bc4, bc5 and bc6 (BC 29) are named on their own; --with-continia is bc3 only.\n" +
+  "       --control-pin publishes that older LethAL Control build instead of the current one (PR-738).";
 
 export function parseArgs(argv: readonly string[]): SetupArgs {
   let server: string | undefined;
@@ -883,6 +890,7 @@ export function parseArgs(argv: readonly string[]): SetupArgs {
   let acceptBuild: string | undefined;
   let writeConfigOnly = false;
   let predict = false;
+  let controlPin: ControlPin | undefined;
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--dry-run") dryRun = true;
@@ -901,6 +909,13 @@ export function parseArgs(argv: readonly string[]): SetupArgs {
       acceptBuild = argv[++i];
       if (acceptBuild === undefined || !/^\d+\.\d+\.\d+\.\d+$/.test(acceptBuild))
         throw new Error(USAGE);
+    } else if (a === "--control-pin") {
+      const p = argv[++i];
+      if (!isControlPin(p))
+        throw new Error(
+          `--control-pin takes one of ${Object.keys(CONTROL_PIN_BUILDS).join(", ")}; got ${JSON.stringify(p)}`,
+        );
+      controlPin = p;
     } else throw new Error(`unknown argument ${JSON.stringify(a)}`);
   }
   if (acceptBuild !== undefined && !withContinia) throw new Error(USAGE);
@@ -909,7 +924,7 @@ export function parseArgs(argv: readonly string[]): SetupArgs {
     writeConfigOnly &&
     (dryRun || predict || withContinia || heldLease !== undefined || lane !== undefined)
   )
-    throw new Error(`--write-config-only takes only --server\n${USAGE}`);
+    throw new Error(`--write-config-only takes only --server (and --control-pin)\n${USAGE}`);
   if (predict && dryRun) throw new Error(`--predict and --dry-run exclude each other\n${USAGE}`);
   // bc3's Continia stack is 28.x only: bc4, bc5 and bc6 (BC 29) take no `--with-continia`.
   if (withContinia && (server === "bc4" || server === "bc5" || server === "bc6"))
@@ -920,6 +935,7 @@ export function parseArgs(argv: readonly string[]): SetupArgs {
       dryRun,
       withContinia,
       writeConfigOnly,
+      ...(controlPin !== undefined ? { controlPin } : {}),
     };
   const rest = {
     dryRun,
@@ -928,6 +944,7 @@ export function parseArgs(argv: readonly string[]): SetupArgs {
     ...(heldLease !== undefined ? { heldLease } : {}),
     ...(acceptBuild !== undefined ? { acceptBuild } : {}),
     ...(predict ? { predict } : {}),
+    ...(controlPin !== undefined ? { controlPin } : {}),
   };
   if (isServerName(server)) return { servers: [server], ...rest };
   // One token leases one server.
@@ -1190,8 +1207,8 @@ export interface RunDeps {
   readonly serverOps: (c: Conn) => ServerOps;
   readonly continiaOps: (c: Conn) => ContiniaOps;
   readonly continiaFiles: () => { readonly bytes: Buffer }[];
-  /** The pinned LethAL Control build for this server (`controlFor`), sha256-checked. */
-  readonly controlBytes: (server: ServerName) => Buffer;
+  /** The LethAL Control build `controlFor(pin)` names, sha256-checked. */
+  readonly controlBytes: (pin: ControlPin | undefined) => Buffer;
   /** Compiles one `PUBLISH_PLAN` step; publishes nothing. */
   readonly compile: (
     c: Conn,
@@ -1223,18 +1240,23 @@ export function pinnedControl(
   return control;
 }
 
-/** PR-462: the control build a server gets: its entry in `CONTROL_PINS`, else `CONTROL_APP`. */
-export function controlFor(server: ServerName): { readonly path: string; readonly sha256: string } {
-  return CONTROL_PINS[server] ?? { path: CONTROL_APP, sha256: CONTROL_SHA256 };
+/** PR-738: the control build a run publishes: the named pin's, else `CONTROL_APP`. */
+export function controlFor(pin: ControlPin | undefined): {
+  readonly path: string;
+  readonly sha256: string;
+} {
+  if (pin === undefined) return { path: CONTROL_APP, sha256: CONTROL_SHA256 };
+  const { path, sha256 } = CONTROL_PIN_BUILDS[pin];
+  return { path, sha256 };
 }
 
-/** PR-462: this server's pinned control bytes, sha256-checked (setup and `bc-republish control`). */
+/** PR-462/PR-738: the control bytes `controlFor` names, sha256-checked (setup and `bc-republish control`). */
 export function controlBytesFor(
-  server: ServerName,
+  pin: ControlPin | undefined,
   read: (p: string) => Buffer = (p) => readFileSync(p),
 ): Buffer {
-  const pin = controlFor(server);
-  return pinnedControl(pin.path, read, pin.sha256);
+  const build = controlFor(pin);
+  return pinnedControl(build.path, read, build.sha256);
 }
 
 /** `root` holds the step's app dirs: `fixtures/` for the gates, `examples/` for R663's demo. */
@@ -1311,10 +1333,11 @@ function writeServerConfigs(
   login: BcLogin,
   packageCachePath: string,
   summary: string[],
+  pin: ControlPin | undefined,
 ): void {
   const paths: ConfigPaths = {
     mcpCommand: deps.mcpCommand(),
-    controlSymbolPath: controlFor(server).path,
+    controlSymbolPath: controlFor(pin).path,
     packageCachePath,
   };
   for (const { fixture, path, launch } of configTargets(deps.repo, server)) {
@@ -1345,7 +1368,7 @@ export function writeConfigOnly(args: SetupArgs, deps: RunDeps, summary: string[
     );
     for (const u of found.unverified) summary.push(`  unverified ${u}`);
     const cache = found.chosen?.dir ?? join(deps.cacheRoot, server, UNFILLED);
-    writeServerConfigs(deps, server, login, cache, summary);
+    writeServerConfigs(deps, server, login, cache, summary, args.controlPin);
     if (found.chosen === undefined) {
       ready = false;
       summary.push(`  symbol cache empty for ${server}: run setup --server ${server} once`);
@@ -1381,12 +1404,12 @@ async function setupServer(
   if (dryRun) {
     for (const { path, launch } of configs) summary.push(`  would write ${path}, ${launch}`);
     summary.push(
-      `  would ${args.heldLease !== undefined ? "use the held lease on" : "lease"} ${server}${args.heldLease !== undefined ? "" : ` in lane ${lane}`}, fill or reuse ${join(deps.cacheRoot, server, "<build>-<hash8>")}, publish LethAL Control,${args.withContinia ? " check P1 and publish the 5 Continia apps," : ""} then ${PUBLISH_PLAN.map((s) => s.target).join(", ")} with their dependents, run doctor`,
+      `  would ${args.heldLease !== undefined ? "use the held lease on" : "lease"} ${server}${args.heldLease !== undefined ? "" : ` in lane ${lane}`}, fill or reuse ${join(deps.cacheRoot, server, "<build>-<hash8>")}, publish LethAL Control (${args.controlPin === undefined ? "current" : `pin ${args.controlPin}, ${CONTROL_PIN_BUILDS[args.controlPin].version}`}),${args.withContinia ? " check P1 and publish the 5 Continia apps," : ""} then ${PUBLISH_PLAN.map((s) => s.target).join(", ")} with their dependents, run doctor`,
     );
     return true;
   }
 
-  const control = deps.controlBytes(server);
+  const control = deps.controlBytes(args.controlPin);
   const conn = deps.connect(server, login);
   const log = (s: string) => summary.push(s);
   return await withLease(server, deps.lease(lane, args.heldLease), async () => {
@@ -1401,7 +1424,8 @@ async function setupServer(
     summary.push(
       `  symbols   ${cache.dir} (${cache.outcome === "filled" ? "downloaded and sealed" : "already complete, verified"}; ${cache.downloads} download${cache.downloads === 1 ? "" : "s"})`,
     );
-    if (args.predict !== true) writeServerConfigs(deps, server, login, cache.dir, summary);
+    if (args.predict !== true)
+      writeServerConfigs(deps, server, login, cache.dir, summary, args.controlPin);
 
     // DECIDE every app (M4): compile all, read what the server holds, print each decision.
     const items: AppItem[] = [

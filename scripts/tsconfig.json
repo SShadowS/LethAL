@@ -76,6 +76,8 @@
     "census-swap-call-arguments.ts",
     "census-tier3-candidates.ts",
     "compile-fixtures.ts",
+    "control-pin-check.ts",
+    "control-pin-check.test.ts",
     "control-version-drift.test.ts",
     "lib/grammar-crosscheck.ts",
     "lib/member-key.ts",

@@ -155,8 +155,11 @@ without `databaseId`, or an answer that ran a method without `workDate`, is a pl
 From 1.0.0.30 (R1170, PR-462) "LC Mutation Active" carries a `Generation` counter that every tuple write bumps, and a
 session that runs no op itself (a future client session) reloads the active tuple when it moves. A session inside its own
 op, or after its phase 3, never reloads, so the headless path is unchanged; the wire surface is unchanged, and the minimum
-stays 1.0.0.29. `bc4` stays on 1.0.0.29 (the setup script's per-server pin, also read by `bc-republish.ts control`) while
-lethal-bugs' DOTests series runs there, and so does `bc-demo` (`DEMO_CONTROL`, so the owner's laptop mode needs no new build).
+stays 1.0.0.29. `bc-demo` stays on 1.0.0.29 (`DEMO_CONTROL`, so the owner's laptop mode needs no new build).
+**Since PR-738 (R1386) no server is pinned:** `bc-linux-setup.ts` and `bc-republish.ts control` publish the current build
+everywhere, `bc4` and `bc5` included. lethal-bugs' DOTests series opts into 1.0.0.29 with
+`bc-linux-setup.ts --control-pin pr309`, and its drivers run `control-pin-check.ts --server bcN --want pr309` before each
+run, which refuses any other build.
 From 1.0.0.31 (R1170, PR-478) the control app carries the control-app half of a client-session backend. The headless path is
 unchanged, and so is the minimum (1.0.0.29). It adds:
 - a `client-run` op kind, which the stops refuse;
@@ -170,4 +173,4 @@ and the answer is `{read, total, from, rows}`. A client run needs 1.0.0.32 (`CLI
 path and its minimum (1.0.0.29) are unchanged.
 
 No `client-run` op is ever opened on `bc1`-`bc5`: an op bound from an OData session could never be ended there (the PR-478
-pre-commitment, amendment 6). `bc4`, `bc5` and `bc-demo` stay on 1.0.0.29.
+pre-commitment, amendment 6). `bc-demo` stays on 1.0.0.29; `bc4` and `bc5` get it only through `--control-pin pr309`.

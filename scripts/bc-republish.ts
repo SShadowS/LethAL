@@ -30,8 +30,8 @@
  * and a dependent was added to the plan and cycled); (3) the refusal before publishing is the
  * decision table (it was a version check over a removal plan).
  *
- * `control` publishes the server's pinned LethAL Control build (`controlFor(server)` in
- * bc-linux-setup.ts, sha256-checked; PR-462) over the dev endpoint as an UPGRADE: it never removes
+ * `control` publishes the current LethAL Control build (`controlFor(undefined)` in bc-linux-setup.ts,
+ * sha256-checked; PR-462, PR-738: no server is pinned) over the dev endpoint as an UPGRADE: it never removes
  * anything, so the control app is never absent. It refuses when the server holds a higher version,
  * or the same version with other contents, and reads back version and sha256 after publishing.
  *
@@ -463,8 +463,9 @@ async function republish(args: Args): Promise<void> {
 }
 
 async function control(args: Args): Promise<void> {
-  // PR-462: this server's pin (bc4 keeps 1.0.0.29), sha256-checked; a mismatch is refused.
-  const bytes = controlBytesFor(args.server);
+  // PR-738: the current build on every server (an older pin goes through bc-linux-setup --control-pin),
+  // sha256-checked; a mismatch is refused.
+  const bytes = controlBytesFor(undefined);
   const sha = sha256Of(bytes);
   const local = readAppIdentity(bytes);
   const c = connFor(args.server);
