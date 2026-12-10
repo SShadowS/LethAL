@@ -56,3 +56,12 @@ The DO sample's green tail tests were all stable alone in c7 (62 of 62). So the 
 stable tests stable and saves the time. It cannot show the risky direction, a test unstable alone that would pass
 packed (a false "stable" lets a flaky test run alone under mutants). That direction rests on the probe (no carried
 state on six channels), PR-344's measurements, and unit test 2. This limit is stated in the result.
+
+## Amendment 1 (2026-12-10, before any arm ran)
+- **"(one lane for the baseline)" under Arms is wrong for these builds.** Read it as: `--workers 8`, as PR-717's arms.
+- **Why:** since PR-707 (cfbe726a5) the baseline's per-test fill spreads over every lane admitted beside lane 0, unless
+  `LETHAL_V3_PERTEST_LANES=1`. PR-707 is in both arms (S 2a38cdb3e, P d7e29be83) and was not in PR-717's builds, which is
+  why PR-717's T3 events show every baseline request on lane 0. The tail stability pass itself is unchanged by this:
+  it runs after the fill, as in PR-717.
+- **Effect:** S and P run the same baseline, so the comparison holds. The baseline's wall is not comparable with PR-717's
+  arms, and the control (the baseline wall before the pass) compares S with P only.
