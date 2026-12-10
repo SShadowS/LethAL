@@ -10117,15 +10117,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         await lane.timed("warmupMs", async () => {
           lane.stats.warmups += 1;
           lane.stats.lazyProofs += 1; // PR-99: a floor of the split prefetch's proof
-          const { sent, rows } = await this.send(
-            lane,
-            [{ mutantId: SELECTOR_RESOURCE_NONE, codeunits: warm }],
-            "warmup",
-            mode,
-            undefined,
-            undefined,
-            (cu) => this.leftOutNames(cu),
-          );
+          const { sent, rows } = await this.sendWarmup(lane, warm, mode);
           this.judgeWarmup(sent, rows);
         });
       } catch (err) {
@@ -10329,20 +10321,12 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     // codeunit starts with its name; otherwise it stays, as before this change. A refused row not left
     // out (or a row of a left-out test that comes back anyway) still refuses or falls back as before.
     // R998: mutant entries leave the same tests out (`leftOutNames`).
+    // PR-741 (R1388): flagged, the cut is a mutant entry's tail (`warmupExcluded`), not R1004's mid cut.
     const warm = union.filter((id) => this.warmable(id));
-    const leftOut = (cu: number) => this.leftOutNames(cu);
     const daemon = await this.spawnDaemon(lane, mode, s, lane.takeCause(modeKey(mode)), true);
     try {
       lane.stats.warmups += 1;
-      const { sent, rows } = await this.send(
-        lane,
-        [{ mutantId: SELECTOR_RESOURCE_NONE, codeunits: warm }],
-        "warmup",
-        mode,
-        undefined,
-        undefined,
-        leftOut,
-      ).catch((err: unknown) => {
+      const { sent, rows } = await this.sendWarmup(lane, warm, mode).catch((err: unknown) => {
         // R960: on the DEFAULT transport a whole-request refusal falls back to one-shot, as a
         // named row does (R786). An explicit transport keeps failing by name. Only at the
         // session's FIRST warm-up (review a): a later daemon (another mode, a restart) would
@@ -10484,12 +10468,99 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     this.passBarrier(); // a daemon the lane already held was warmed and judged when it started
   }
 
-  /** R1004: the baseline rows a warm-up entry is compared with, without the tests the warm-up left out. */
+  /**
+   * PR-741 (R1388): the warm-up's cut, flagged, is the one a mutant entry of `cu` sends: R998's left-out tail and
+   * PR-250's cut from the first baseline-refused test on (`mutantLeftOutNames`). R1004's cut (`leftOutNames`) leaves out
+   * a MID test, and on edge-0419267d4 that turned 4 other rows, one of them BEFORE it, into number-sequence refusals, so
+   * the warm-up disagreed with a baseline that ran it (R1387). Measured on 3 builds × 3 rounds
+   * (/coord/handoff/PR-741/full): no tail cut changed a row on any build.
+   *
+   * The tail is taken only when it hides nothing the warm-up acts on (review B1): it leaves out every test R1004's cut
+   * does; every other test it leaves out has a baseline row the daemon keeps (`serveDaemonReusable`: never a timeout or
+   * an unkept refusal, which R612 and R786 must still see); and at least one test of `cu` still runs (never empty
+   * against empty). Otherwise, and in an unflagged request (`withRefusedCut` false: a never-flagged codeunit, a
+   * baseline/discovery mismatch, where no tail cut goes out), R1004's cut, as before PR-741: R1388's hazard stays
+   * there. A mid cut makes the request gapped, so the whole request goes out unflagged: R1004's request.
+   */
+  private readonly warmupExcluded: ExcludedFn = (cu, _group, withRefusedCut) => {
+    const r1004 = this.leftOutNames(cu);
+    if (!withRefusedCut) return r1004;
+    const tail = this.mutantLeftOutNames(cu, true);
+    if (tail === undefined) return r1004;
+    const rows = this.baselineRows.get(cu) ?? [];
+    const order = rows.map((r) => r.method.toLowerCase());
+    const byTail = effectiveExclusion(cu, order, tail);
+    const byR1004 = effectiveExclusion(cu, order, r1004);
+    const safe =
+      byTail.some((gone) => !gone) &&
+      rows.every((r, i) =>
+        byR1004[i] === true
+          ? byTail[i] === true // R1004 leaves it out: so must the tail
+          : byTail[i] !== true || serveDaemonReusable(serveLines([r]), "v3"),
+      );
+    return safe ? tail : r1004;
+  };
+
+  /**
+   * PR-741: send a warm-up of `codeunits` (NONE) with `warmupExcluded`. A flagged warm-up gets `requestOne`'s PR-94
+   * check: v3's test scan is shallow, so under `runSelectedOnly` a test LethAL knows can be missed, which
+   * `judgeWarmup` would read as a disagreement. On a miss the answer is discarded, the codeunit is never flagged again
+   * (`al-runner-v3-selected-only-scan-gap`), and the warm-up is re-sent unflagged: R1004's request.
+   */
+  private async sendWarmup(
+    lane: Lane,
+    codeunits: readonly number[],
+    mode: RequestMode,
+  ): Promise<SendAnswer> {
+    const send = () =>
+      this.send(
+        lane,
+        [{ mutantId: SELECTOR_RESOURCE_NONE, codeunits }],
+        "warmup",
+        mode,
+        undefined,
+        undefined,
+        this.warmupExcluded,
+      );
+    const answer = await send();
+    if (!answer.selectedOnly) return answer;
+    const gaps = new Map<number, string[]>();
+    for (const e of answer.sent) {
+      if (e.echo || e.call !== undefined) continue;
+      const miss = missingKeptTests(
+        e.codeunit,
+        this.baselineOrder(e.codeunit),
+        e.excludeTests,
+        (answer.rows.get(e.id) ?? []).map((r) => r.method),
+      );
+      if (miss.length > 0) gaps.set(e.codeunit, miss);
+    }
+    if (gaps.size === 0) return answer;
+    for (const [cu, miss] of gaps) {
+      this.neverFlag.add(cu);
+      this.notify(
+        "al-runner-v3-selected-only-scan-gap",
+        `[lethal] al-runner-v3-selected-only-scan-gap: with runSelectedOnly, the warm-up's entry for codeunit ${cu} gave no row for ${[...new Set(miss)].join(", ")}, tests LethAL knows. al-runner's test scan is shallow and missed them. The answer was discarded, the warm-up re-sent without the flag, and this codeunit is never flagged again this session (PR-94, PR-741)`,
+      );
+    }
+    // Review m1: the re-send is a second warm-up request (its own bound check), so R652's `boundChecks = warmups + ...`
+    // still holds. R960's first-warm-up fallback (`warmups === 1`) then no longer fires for it: a batch refusal of the
+    // re-send fails by name.
+    lane.stats.warmups += 1;
+    return send();
+  }
+
+  /** R1004: the baseline rows a warm-up entry is compared with, without the tests its request left out (PR-741: the
+   *  entry's own `excludeTests`, by v3's prefix rule). */
   private warmupExpected(e: SentEntry): readonly V3Row[] {
     const rows = this.baselineRows.get(callOf(e)) ?? [];
     if (e.call !== undefined) return rows;
-    const out = new Set(this.leftOutRows(e.codeunit).map((r) => r.method.toLowerCase()));
-    return rows.filter((r) => !out.has(r.method.toLowerCase()));
+    const gone = effectiveExclusion(
+      e.codeunit,
+      rows.map((r) => r.method.toLowerCase()),
+      e.excludeTests,
+    );
+    return rows.filter((_r, i) => gone[i] !== true);
   }
 
   /**
@@ -10645,9 +10716,10 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       );
     // PR-94: a prefetch or live request whose entries are all whole or a prefix cut sends
     // `runSelectedOnly`, so the excluded tail does not run. Never in `requestBase` (the baseline and the
-    // coverage windows can leave a gap), and an alone or isolated request keeps its own flag.
+    // coverage windows can leave a gap), and an alone or isolated request keeps its own flag. PR-741: the warm-up
+    // too, so its cut (`warmupExcluded`, a mutant entry's) goes out as a mutant entry's does.
     const decide = (es: readonly SentEntry[]) =>
-      kind !== "warmup" && alone === undefined && !mode.runSelectedOnly
+      alone === undefined && !mode.runSelectedOnly
         ? selectedOnlyDecision(
             es,
             (cu) => ({
