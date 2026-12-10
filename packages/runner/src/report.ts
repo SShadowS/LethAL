@@ -5529,10 +5529,13 @@ export function renderConsole(r: SessionReport): string {
         `STOPPED BY THE TIER-SLOWDOWN STOP (a first cut, R1228): passing tests ran at ${slow.median.toFixed(1)}× their baseline own duration (the median of the last ${slow.rows} passing rows over ${Math.round(slow.spanMs / 60_000)} min, host CPU pressure ${slow.psi.toFixed(1)}%), so the session stopped scheduling. Mutant rows after row ${slow.afterMutantId} (events after ${slow.afterSeq}) are in this report as error: ${inWindow} row(s) in the window. Continue with --resume, which re-runs them. This says nothing about verdicts before the window.`,
         `${r.timeBudget.unscheduledCount} mutant(s) of the batch it stopped in were left out of this report, apart from those ${inWindow} row(s), and ${r.timeBudget.batchesNotStarted} later batch(es) never started (their mutants are not counted): none of them are survivors, and none are in the score.`,
       );
-      // NIT 5: a window that starts at the first mutant leaves a report of errors only: "nothing scored" (exit 4) wins.
-      if (inWindow > 0 && inWindow === r.mutants.length) {
+      // NIT 5: a report of errors only: "nothing scored" (exit 4) wins. R1384: decided by `all-errors` (the exit code's
+      // own test), not by the window count: an earlier window or carried error rows are errors outside the count.
+      if (inWindow > 0 && r.validity.caveats.includes("all-errors")) {
         lines.push(
-          "NOTHING SCORED: every mutant in this report is in the slowdown window, so all of them read as error and the run measured nothing before it (exit code 4, not the time-budget one). Continue with --resume.",
+          inWindow === r.mutants.length
+            ? "NOTHING SCORED: every mutant in this report is in the slowdown window, so all of them read as error and the run measured nothing before it (exit code 4, not the time-budget one). Continue with --resume."
+            : `NOTHING SCORED: every mutant in this report is an error (${inWindow} in the slowdown window, the rest before it or carried from an earlier run), so the run measured nothing (exit code 4, not the time-budget one). Continue with --resume.`,
         );
       }
     } else if (churn !== undefined) {
