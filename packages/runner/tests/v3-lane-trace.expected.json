@@ -287,6 +287,8 @@
     "echoDropsSidecar": 0,
     "echoDropsStop": 0,
     "echoDropsSidecarStop": 0,
+    "groupsSent": 20,
+    "groupRequests": 10,
     "secondEchoMismatches": 0,
     "prefetchDropped": 0,
     "l4MutantEntries": 8,
