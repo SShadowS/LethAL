@@ -3057,7 +3057,11 @@ describe("L1 (build review r1): a deadline is deadline-exceeded, never a kill; p
 describe("the CLI threads the option through (wiring)", () => {
   // M9: v3 is refused off Linux, so the Windows CI job asserts that refusal instead.
   const LINUX = process.platform === "linux";
-  const build = async (extra: Record<string, unknown>, alFiles: Record<string, string> = {}) => {
+  const build = async (
+    extra: Record<string, unknown>,
+    alFiles: Record<string, string> = {},
+    parsedExtra: Record<string, unknown> = {},
+  ) => {
     const dir = await mkdtemp(join(tmpdir(), "lethal-v3e-cli-"));
     roots.push(dir);
     for (const [name, text] of Object.entries(alFiles)) await writeFile(join(dir, name), text);
@@ -3085,6 +3089,7 @@ describe("the CLI threads the option through (wiring)", () => {
         workers: 1,
         keepEnv: false,
         allowExpiringEnv: false,
+        ...parsedExtra,
       } as Parameters<typeof buildBackend>[0],
       {
         alRunnerV3: {
@@ -3102,6 +3107,16 @@ describe("the CLI threads the option through (wiring)", () => {
       { selectorId: SELECTOR_ID, controlId: ECHO, tableId: 79197 },
     );
   };
+  // PR-739 (review M4): the parsed facts value reaches the backend, its capabilities (the report's
+  // source) and its lending getter; absent without the flag.
+  test.skipIf(!LINUX)("--al-runner-measure reaches the backend and its capabilities", async () => {
+    const measured = await build({}, {}, { alRunnerMeasure: "none" });
+    expect(measured.capabilities().alRunnerMeasure).toBe("none");
+    expect(measured.alRunnerMeasure).toBe("none");
+    const normal = await build({});
+    expect("alRunnerMeasure" in normal.capabilities()).toBe(false);
+    expect(normal.alRunnerMeasure).toBeUndefined();
+  });
   test("no transport builds a backend that is one-shot until the session decides (R761); transport serve-entries builds serve-entries", async () => {
     if (!LINUX) {
       await expect(build({})).rejects.toThrow(/al-runner-v3-(windows|platform)-unsupported/);

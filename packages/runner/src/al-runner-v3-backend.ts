@@ -4511,7 +4511,10 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       if (this.bareRecord) {
         // The update gate's candidate (and PR-739's measure mode) is never read from or written to the cache.
         this.contract = await run();
-        probeNote = "probe ran fresh (candidate build)";
+        probeNote =
+          this.cfg.measure !== undefined
+            ? "probe ran fresh (measure mode)"
+            : "probe ran fresh (candidate build)";
       } else {
         const forced = this.cfg.freshProbe === true || process.env[FRESH_PROBE_ENV] === "1";
         const key = await this.probeKey(reported, binarySha256, gateRecord);

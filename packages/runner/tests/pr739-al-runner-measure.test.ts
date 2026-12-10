@@ -20,12 +20,16 @@ import type { TestVerdict } from "../src/backend";
 import { parseAlRunnerMeasure, parseCliConfig } from "../src/cli";
 import { lendingRunnerBuild } from "../src/orchestrator";
 import { sessionFingerprint } from "../src/resume";
+import { cleanRigs, lanesRig, OPTS, type RowsFn, ref, TIMEOUT_1S } from "./helpers/v3-lanes-rig";
 
 const LIVE = "edge-dcdf9e821";
 const FROZEN = "edge-d72d3197d-frozen-pre-pr209";
 const own = V3_BUILD_PINS.find((p) => p.id === "alpha.5-07342060e");
 
-afterEach(() => resetAdoptedV3Pins());
+afterEach(async () => {
+  resetAdoptedV3Pins();
+  await cleanRigs();
+});
 
 describe("PR-739: --al-runner-measure parses only none or pin:<live hand pin>", () => {
   const v3 = "al-runner-v3";
@@ -102,6 +106,12 @@ describe("PR-739 (review B1): in measure mode the pin comes only from the facts 
       const g = await checkGated(p, "v", { measure: "none" });
       expect(g).toEqual({ version: "v", binarySha256: await sha256OfFile(p), lethalCommit: "" });
       expect(findV3Pin("v", g.binarySha256)).toBeUndefined();
+      // Review minor: the measure entry hides an adopted pin, so clear it (a normal check of these bytes)
+      // and read again: had measure mode adopted the env's pin, it would answer now.
+      await expect(checkGated(p, "v", { findBuild: () => undefined })).rejects.toThrow(
+        "al-runner-v3-ungated-build",
+      );
+      expect(findV3Pin("v", g.binarySha256)).toBeUndefined();
       await checkGated(p, "v", { measure: `pin:${LIVE}` });
       expect(findV3Pin("v", g.binarySha256)?.id).toBe(LIVE);
     });
@@ -128,6 +138,34 @@ describe("PR-739 (review M1): measure mode never trusts a cpu-clock stop", () =>
     expect(withoutUntrustedCpuStop(v, true)).not.toHaveProperty("cpuStop");
     expect(withoutUntrustedCpuStop(v, true).outcome).toBe("timeout");
     expect(withoutUntrustedCpuStop(v, false)).toBe(v);
+  });
+
+  // Review M4: the backend's own verdict, so removing the call site's measure argument goes red.
+  test("a cpu-clock stop row reaches the orchestrator without cpuStop only in measure mode", async () => {
+    const rows: RowsFn = () => [
+      { method: "A", status: "error", notRun: true, message: TIMEOUT_1S, clock: "cpu" },
+      { method: "B", status: "pass" },
+    ];
+    const verdictOf = async (measure: boolean) => {
+      const r = await lanesRig({
+        lanes: 0,
+        rows,
+        mutants: ["M0001"],
+        ...(measure ? { measure: "none" as const } : {}),
+      });
+      r.b.baselinePhase(true);
+      try {
+        await r.b.activate(null);
+        return await r.b.run(ref("A"), OPTS);
+      } finally {
+        await r.b.baselinePhase(false, true);
+      }
+    };
+    const normal = await verdictOf(false);
+    expect([normal.outcome, normal.cpuStop]).toEqual(["timeout", true]);
+    const measured = await verdictOf(true);
+    expect(measured.outcome).toBe("timeout");
+    expect(measured).not.toHaveProperty("cpuStop");
   });
 });
 

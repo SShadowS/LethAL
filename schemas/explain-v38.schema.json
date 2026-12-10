@@ -148,6 +148,7 @@
               "al-runner-v3-serve-default-fallback",
               "al-runner-v3-serve-default-fallback-warmup",
               "al-runner-v3-coverage-off",
+              "al-runner-v3-measure-mode",
               "time-budget-reached",
               "nondebuggable-no-coverage",
               "withheld-kills",

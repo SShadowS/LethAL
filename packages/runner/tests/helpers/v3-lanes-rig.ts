@@ -68,6 +68,8 @@ export interface FakeRow {
   status: "pass" | "fail" | "error";
   message?: string;
   notRun?: boolean;
+  /** PR-739: the row's `clock` (PR-43: `cpu` with a stop makes a `cpuStop`). Absent: none sent. */
+  clock?: string;
 }
 const stopMsOf = (message: string | undefined): number => {
   const m = /^Test exceeded (\d+)s timeout\./.exec(message ?? "");
@@ -242,6 +244,7 @@ function fakeServe(ctl: ServeCtl) {
             durationMs: stopMsOf(r.message),
             ...(r.message !== undefined ? { message: r.message } : {}),
             ...(r.notRun === true ? { notRun: true } : {}),
+            ...(r.clock !== undefined ? { clock: r.clock } : {}),
             entry,
           });
           const selected = new Set(entries.map((e) => cuOf(e.test)));
@@ -323,6 +326,8 @@ function fakeOneShot(rows: RowsFn) {
       // PR-250: a refusal's text and notRun, as v3 writes them
       ...(r.message !== undefined ? { message: r.message } : {}),
       ...(r.notRun === true ? { notRun: true } : {}),
+      // PR-739: the clock and the stop's duration, as v3 writes a CPU stop
+      ...(r.clock !== undefined ? { clock: r.clock, durationMs: stopMsOf(r.message) } : {}),
     }));
     return { exitCode: 0, stdout: JSON.stringify({ tests }), stderr: "" };
   };
@@ -417,6 +422,8 @@ export async function lanesRig(
     embeddedHelper?: boolean;
     /** PR-680 (r5b): `alRunnerV3.assemblyProbingPaths`, the folders passed as `--dotnet-assembly-dir` with a passed sidecar. */
     assemblyDirs?: readonly string[];
+    /** PR-739: `--al-runner-measure`'s facts value (the backend's `measure`). */
+    measure?: "none" | `pin:${string}`;
   } = {},
 ): Promise<LanesRig> {
   const first = o.methods === undefined ? SUITE : o.methods.map(ref);
@@ -511,6 +518,7 @@ export async function lanesRig(
       ...(o.echoDrop !== undefined ? { echoDrop: o.echoDrop } : {}),
       ...(o.dotnetSidecar === true ? { dotnetSidecar: sidecarDll } : {}),
       ...(o.assemblyDirs !== undefined ? { assemblyProbingPaths: [...o.assemblyDirs] } : {}),
+      ...(o.measure !== undefined ? { measure: o.measure } : {}),
     },
     one.spawn,
     fakeAlc(),

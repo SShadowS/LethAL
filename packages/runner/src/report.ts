@@ -929,7 +929,7 @@ export const CAVEAT_INTERPRETATIONS: Record<Caveat, Interpretation> = {
     entailedNegative:
       "Not a verdict on the project and never authoritative: no gate, baseline, freeze, hybrid or resume " +
       "of a normal run accepts it. Not a statement that the build is wrong.",
-    basis: "PR-739 (R1354)",
+    basis: "R1354",
   },
   "time-budget-reached": {
     meaning:

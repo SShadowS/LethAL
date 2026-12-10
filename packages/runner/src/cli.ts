@@ -483,6 +483,8 @@ export const DRY_RUN_REFUSED = [
   "experimental-client-mode",
   "tier-slowdown-stop",
   "fresh-probe",
+  // PR-739: a dry run runs no al-runner build, so there is nothing to measure.
+  "al-runner-measure",
   "isolate-tests",
   "fail-on-survivors",
   "confirm-from",
@@ -1347,7 +1349,7 @@ RUN — cost and recovery
                              the al-runner-v3-measure-mode caveat, and no gate, baseline, freeze,
                              hybrid or resume of a normal run accepts it. Compare two builds only
                              under the same <facts>. Refused with LETHAL_V3_PIN_FROM set
-  --isolate-tests           al-runner-v3 only, off by default: run every test alone, so nothing
+  --isolate-tests            al-runner-v3 only, off by default: run every test alone, so nothing
                              an earlier test of its codeunit left reaches it. Slower: one process
                              per test at the baseline, four at a time, or --workers <n> at a time,
                              so allow memory for that many. Needs the serve-entries transport. A run with it and a run without
