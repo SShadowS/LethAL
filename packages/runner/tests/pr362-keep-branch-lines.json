@@ -620,6 +620,26 @@
       "branch": "evaluate-decimal-comparison #1 >1000",
       "line": "NotRun: out-of-scope: Evaluate of `>1000` into Decimal (form not pinned by the corpus)",
       "from": "PR-421/probe/run.json"
+    },
+    {
+      "branch": "event-bound-by-id-getprintername #1 ∅",
+      "line": "NotRun: out-of-scope: event getprintername: codeunit \"C6 Printer Subscriber\".OnAfterFindPrinter subscribes to its publisher by the id 2000000005; that BC binds it as it binds the name is measured for other publisher kinds and events only (al-runner issue 8470)",
+      "from": "PR-533/legc-lines.ndjson"
+    },
+    {
+      "branch": "event-bound-by-id-getprintername #1  with the Skip flags (?:true, true|false, false)",
+      "line": "NotRun: out-of-scope: event getprintername: codeunit \"BF Printer Subscriber\".OnAfterFindPrinter subscribes to its publisher by the id 2000000005 with the Skip flags false, false; that BC binds it as it binds the name is measured for other publisher kinds and events only (al-runner issue 8470)",
+      "from": "PR-737/byid-tt/ff.raw.json"
+    },
+    {
+      "branch": "event-bound-by-id-getprintername #2 false, false",
+      "line": "NotRun: out-of-scope: event getprintername: codeunit \"BF Printer Subscriber\".OnAfterFindPrinter subscribes to its publisher by the id 2000000005 with the Skip flags false, false; that BC binds it as it binds the name is measured for other publisher kinds and events only (al-runner issue 8470)",
+      "from": "PR-737/byid-tt/ff.raw.json"
+    },
+    {
+      "branch": "event-bound-by-id-getprintername #2 true, true",
+      "line": "NotRun: out-of-scope: event getprintername: codeunit \"BT Printer Subscriber\".OnAfterFindPrinter subscribes to its publisher by the id 2000000005 with the Skip flags true, true; that BC binds it as it binds the name is measured for other publisher kinds and events only (al-runner issue 8470)",
+      "from": "PR-737/byid-tt/tt.raw.json"
     }
   ]
 }
