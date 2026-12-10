@@ -149,6 +149,18 @@ describe("PR-679: a mutant request without its group echoes", () => {
     expect(verdicts[0]).toEqual(["fail", ""]);
   });
 
+  // Red: count groupsSent only where the echoes go (the echoing arm), or not at all.
+  test("PR-736: the groups sent and their requests are counted on both arms alike; an echoing session sends one echo per group", async () => {
+    const echoing = (await session({ record: true, echoDrop: "off" })).r.b.entriesStats();
+    const dropping = (await session({ record: true })).r.b.entriesStats();
+    expect(echoing.groupRequests).toBeGreaterThanOrEqual(2);
+    expect(echoing.groupsSent).toBeGreaterThanOrEqual(echoing.groupRequests);
+    expect(echoing.groupsSent).toBe(echoing.echoesSent);
+    expect(dropping.echoesSent).toBe(0);
+    expect(dropping.groupsSent).toBe(echoing.groupsSent);
+    expect(dropping.groupRequests).toBe(echoing.groupRequests);
+  });
+
   test("2: a wrong hash on the LAST entry of a 2-codeunit group refuses every entry of that group, the other group stands", async () => {
     // The refusal is spent by the first read of the group (the daemon closes and the rest is measured live), so
     // each entry's call is read first in a session of its own: A (before the bad entry) and C (the bad one).
