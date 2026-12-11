@@ -34,6 +34,8 @@ interface BenchRecord {
   readonly note?: string;
   readonly git: { readonly commit: string; readonly dirty: boolean };
   readonly backend: string;
+  /** PR-739 (R1354): a measure-mode run's `--al-runner-measure` value, so no speed claim reads its row unmarked. */
+  readonly alRunnerMeasure?: string;
   readonly authoritative: boolean;
   readonly envKind?: string;
   readonly envId?: string;
@@ -167,6 +169,7 @@ if (command === "add") {
       dirty: (await sh(["git", "status", "--porcelain"])) !== "",
     },
     backend: report.backend,
+    ...(report.alRunnerMeasure !== undefined ? { alRunnerMeasure: report.alRunnerMeasure } : {}),
     authoritative: report.authoritative,
     ...(values["env-kind"] !== undefined ? { envKind: values["env-kind"] } : {}),
     ...(values["env-id"] !== undefined ? { envId: values["env-id"] } : {}),

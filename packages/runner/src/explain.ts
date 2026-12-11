@@ -320,6 +320,7 @@ import { refuseRetiredV2Report } from "./v2-retired";
  * `recheck-budget-exhausted`. PR-628 (still unreleased) adds the optional `$.survivors[].reachMeasuredInRun`, and PR-629 (still unreleased) the
  * same leaf on `--suggest`'s members. PR-658 (still unreleased) adds the caveat value `run-froze`. PR-671 (still
  * unreleased) adds the caveat values `prune-audit-mismatch` and `bc-reach-prune-sampled`, and the cause `prune-unchecked`.
+ * PR-739 (still unreleased) adds the caveat value `al-runner-v3-measure-mode`.
  */
 export const EXPLAIN_SCHEMA_VERSION = 38;
 

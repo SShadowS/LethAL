@@ -11,6 +11,7 @@ import { asSessionReport, partialReason, scopeOfReport } from "./confirm";
 import {
   type AuditRates,
   type HybridGateReason,
+  HybridInputMeasureModeError,
   type HybridRunFacts,
   type HybridSource,
   auditRates,
@@ -91,6 +92,9 @@ export function planHybrid(
     );
   }
   const report = asSessionReport(h.input);
+  // PR-739: --hybrid-from and hybrid-merge (which plans again) both refuse a measure-mode report here.
+  if (report.alRunnerMeasure !== undefined)
+    throw new HybridInputMeasureModeError(report.alRunnerMeasure);
   const rows = new Map<string, MutantOutcome>();
   const dup = new Set<string>();
   for (const m of report.mutants) {

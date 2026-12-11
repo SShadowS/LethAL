@@ -245,6 +245,7 @@ describe("Caveat union", () => {
       "al-runner-v3-serve-default-fallback": true,
       "al-runner-v3-serve-default-fallback-warmup": true,
       "al-runner-v3-coverage-off": true,
+      "al-runner-v3-measure-mode": true,
       "time-budget-reached": true,
       "nondebuggable-no-coverage": true,
       "withheld-kills": true,
@@ -262,7 +263,7 @@ describe("Caveat union", () => {
       "prune-audit-mismatch": true,
       "bc-reach-prune-sampled": true,
     };
-    expect(Object.keys(all).length).toBe(52); // PR-537: + shaped-recheck-kills; PR-538: + alone-recheck-verdicts; PR-584: + run-timings-void; PR-595: + resume-baseline-drift; PR-596: + recheck-budget-exhausted; PR-658: + run-froze; PR-671: + prune-audit-mismatch, + bc-reach-prune-sampled
+    expect(Object.keys(all).length).toBe(53); // PR-537: + shaped-recheck-kills; PR-538: + alone-recheck-verdicts; PR-584: + run-timings-void; PR-595: + resume-baseline-drift; PR-596: + recheck-budget-exhausted; PR-658: + run-froze; PR-671: + prune-audit-mismatch, + bc-reach-prune-sampled; PR-739: + al-runner-v3-measure-mode
   });
 });
 
@@ -609,6 +610,24 @@ describe("buildReport: hangCapable travels the site property path (R196)", () =>
       expect(r.validity.caveats).not.toContain(code);
       expect("coverageOffFiles" in r).toBe(false);
       expect(renderConsole(r)).not.toContain("COVERAGE OFF");
+    });
+
+    // PR-739: a measure-mode run carries the field, the caveat and the banner; a normal run none of them.
+    test("PR-739: --al-runner-measure marks the report, its caveats and the console", () => {
+      const measured = buildReport(
+        { ...STATICS, caps: { ...STATICS.caps, kind: "al-runner-v3", alRunnerMeasure: "pin:x" } },
+        base,
+      );
+      expect(measured.alRunnerMeasure).toBe("pin:x");
+      expect(measured.validity.caveats).toContain("al-runner-v3-measure-mode");
+      expect(renderConsole(measured)).toContain("[MEASURE MODE (--al-runner-measure pin:x)");
+      const normal = buildReport(
+        { ...STATICS, caps: { ...STATICS.caps, kind: "al-runner-v3" } },
+        base,
+      );
+      expect("alRunnerMeasure" in normal).toBe(false);
+      expect(normal.validity.caveats).not.toContain("al-runner-v3-measure-mode");
+      expect(renderConsole(normal)).not.toContain("MEASURE MODE");
     });
   });
 

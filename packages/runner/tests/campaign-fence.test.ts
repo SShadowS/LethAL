@@ -204,6 +204,12 @@ const CASES: readonly ProbeCase[] = [
     event: bash("lethal run --project . --only a --tests-only b --retry-stranded"),
   },
   {
+    id: "23b",
+    name: "Bash --al-runner-measure (PR-739: a build measurement is never a campaign run)",
+    expect: "deny",
+    event: bash("lethal run --project . --only a --tests-only b --al-runner-measure none"),
+  },
+  {
     id: "24",
     name: "generic backstop: dangerous flag in an unknown MCP tool's argv",
     expect: "deny",

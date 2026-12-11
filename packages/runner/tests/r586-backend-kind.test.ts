@@ -134,6 +134,8 @@ const CLASSIFIED: Readonly<Record<string, Readonly<Record<string, string>>>> = {
     'if (raw !== "bcdev" && raw !== "al-runner-v3" && raw !== "bcdev-client") {': "config",
     'if (backendArg === "al-runner-v3") {': "v3",
     'if (values["isolate-tests"] === true && backendArg !== "al-runner-v3") {': "v3",
+    // PR-739: --al-runner-measure is refused off v3
+    'if (backendArg !== "al-runner-v3")': "v3",
     'instrumentedDir: join(scratchDir, "al-runner-v3"),': "path-name",
     'if (parsed.backendKind === "al-runner-v3") {': "v3",
     // PR-212: the dry run's company-writes line is for BC backends only

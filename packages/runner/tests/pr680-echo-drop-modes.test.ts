@@ -1,7 +1,7 @@
 // PR-680 (R1327 step 3 prerequisite), r5b: the echo-mode probe's judge and run loop (fake daemons that answer from the
 // expected row tables), the folders' fingerprint, and the backend's consumer (the lane rig's fake serve daemon). Spec:
 // docs/superpowers/specs/2026-12-05-pr680-echo-drop-modes.md. Call counters and request bodies only, never time.
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { createHash } from "node:crypto";
 import {
   chmod,
@@ -2439,6 +2439,28 @@ describe("PR-680 r5b: the consumer lifts only a PASSED sidecar's EXACT set key",
     // review m4: the status line names the missing depth as the failed check, never "first 0 requests"
     expect(line(absent)).toContain("no echoDropRequests");
     expect(line(absent)).not.toContain("first 0");
+  });
+
+  // Red: leave echoKeptDepth, or the groups, out of the serve-entries end notice.
+  test("PR-736: the end notice prints the depth-kept requests and the groups sent", async () => {
+    const r = await rig({ ...withSidecar, facts: { "echo-drop:sidecar": "matches" }, depth: 1 });
+    await baseline(r);
+    await prefetch(r, ["M0001"]);
+    await prefetch(r, ["M0002"]);
+    const s = r.b.entriesStats();
+    expect(s.echoKeptDepth).toBeGreaterThanOrEqual(1);
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    let notice: string | undefined;
+    try {
+      await r.b.close();
+      notice = warn.mock.calls
+        .map((c) => String(c[0]))
+        .find((l) => l.includes("serve-entries (R635)"));
+    } finally {
+      warn.mockRestore();
+    }
+    expect(notice).toContain(`sidecar ${s.echoKeptSidecar}, daemon depth ${s.echoKeptDepth})`);
+    expect(notice).toContain(`entry groups sent ${s.groupsSent} in ${s.groupRequests} request(s)`);
   });
 
   // Review S1. Red: count only the requests `sendInFlight` sends (the old `echoServed`), not every `runEntries` on the daemon.

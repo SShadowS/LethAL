@@ -358,6 +358,7 @@ export type Caveat =
   | "al-runner-v3-serve-default-fallback"
   | "al-runner-v3-serve-default-fallback-warmup"
   | "al-runner-v3-coverage-off"
+  | "al-runner-v3-measure-mode"
   | "time-budget-reached"
   | "nondebuggable-no-coverage"
   | "withheld-kills"
@@ -915,6 +916,20 @@ export const CAVEAT_INTERPRETATIONS: Record<Caveat, Interpretation> = {
       "Not a statement that any one survivor is unreached: this run cannot tell. Not a wrong kill: a " +
       "killed mutant was killed by a test that ran.",
     basis: "R907",
+  },
+  "al-runner-v3-measure-mode": {
+    meaning:
+      "This run MEASURED an al-runner build (`--al-runner-measure`, named in the report's " +
+      "`alRunnerMeasure`): the build may never have passed the update gate. Facts only the gate measures " +
+      "were not taken from any record: the build's own pin was not used (only the pin `alRunnerMeasure` " +
+      "names), batching, echo drop, stop groups and login replay were off unless this session's own probe " +
+      "allowed them, timeout-is-cpu was not trusted (every timed-out kill was reproduced), the Assert half " +
+      "of message-has-no-type-prefix was not measured, and an `unlike-bc` defect warned instead of " +
+      "refusing. Compare it only with another run under the same `alRunnerMeasure` value.",
+    entailedNegative:
+      "Not a verdict on the project and never authoritative: no gate, baseline, freeze, hybrid or resume " +
+      "of a normal run accepts it. Not a statement that the build is wrong.",
+    basis: "R1354",
   },
   "time-budget-reached": {
     meaning:
@@ -2000,6 +2015,11 @@ export interface SessionReport {
    * the `al-runner-v3-coverage-off` caveat; absent when coverage is on or was configured off.
    */
   readonly coverageOffFiles?: readonly string[];
+  /**
+   * PR-739 (R1354): the `--al-runner-measure` facts value (`none` or `pin:<id>`) when this run measured
+   * an al-runner build. Present only then, with the `al-runner-v3-measure-mode` caveat.
+   */
+  readonly alRunnerMeasure?: string;
   readonly baselineGreen: boolean;
   readonly batches: number;
   readonly counts: {
@@ -4284,6 +4304,8 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
     caveats.push("al-runner-v3-serve-default-fallback-warmup");
   // R907 - see CAVEAT_INTERPRETATIONS["al-runner-v3-coverage-off"].
   if ((input.caps.coverageOffFiles ?? []).length > 0) caveats.push("al-runner-v3-coverage-off");
+  // PR-739 - see CAVEAT_INTERPRETATIONS["al-runner-v3-measure-mode"].
+  if (input.caps.alRunnerMeasure !== undefined) caveats.push("al-runner-v3-measure-mode");
   // PR-381 (R1197) - see CAVEAT_INTERPRETATIONS["survivors-beside-unrun-tests"]. After the coverage-off
   // push above: the count's hint part reads it.
   // The field is filled for al-runner-v3 and bcdev (PR-387); the fold picks each backend's own list.
@@ -4674,6 +4696,9 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
     ...(input.caps.coverageOffFiles !== undefined
       ? { coverageOffFiles: input.caps.coverageOffFiles }
       : {}),
+    ...(input.caps.alRunnerMeasure !== undefined
+      ? { alRunnerMeasure: input.caps.alRunnerMeasure }
+      : {}), // PR-739
     baselineGreen: input.baselineGreen,
     batches: input.batches,
     counts,
@@ -4900,6 +4925,11 @@ export function renderConsole(r: SessionReport): string {
   const lines: string[] = [];
   if (!r.authoritative) {
     lines.push(`[backend: ${r.backend} — mock runtime, indicative]`);
+  }
+  if (r.alRunnerMeasure !== undefined) {
+    lines.push(
+      `[MEASURE MODE (--al-runner-measure ${r.alRunnerMeasure}): a measurement of this al-runner build, not a gated run; compare only with the same value (PR-739)]`,
+    );
   }
   if (r.validity.executionContexts.some((c) => c.isolateTests === true)) {
     lines.push("[--isolate-tests: every test ran alone; not comparable with a default run]");
@@ -5529,10 +5559,13 @@ export function renderConsole(r: SessionReport): string {
         `STOPPED BY THE TIER-SLOWDOWN STOP (a first cut, R1228): passing tests ran at ${slow.median.toFixed(1)}× their baseline own duration (the median of the last ${slow.rows} passing rows over ${Math.round(slow.spanMs / 60_000)} min, host CPU pressure ${slow.psi.toFixed(1)}%), so the session stopped scheduling. Mutant rows after row ${slow.afterMutantId} (events after ${slow.afterSeq}) are in this report as error: ${inWindow} row(s) in the window. Continue with --resume, which re-runs them. This says nothing about verdicts before the window.`,
         `${r.timeBudget.unscheduledCount} mutant(s) of the batch it stopped in were left out of this report, apart from those ${inWindow} row(s), and ${r.timeBudget.batchesNotStarted} later batch(es) never started (their mutants are not counted): none of them are survivors, and none are in the score.`,
       );
-      // NIT 5: a window that starts at the first mutant leaves a report of errors only: "nothing scored" (exit 4) wins.
-      if (inWindow > 0 && inWindow === r.mutants.length) {
+      // NIT 5: a report of errors only: "nothing scored" (exit 4) wins. R1384: decided by `all-errors` (the exit code's
+      // own test), not by the window count: an earlier window or carried error rows are errors outside the count.
+      if (inWindow > 0 && r.validity.caveats.includes("all-errors")) {
         lines.push(
-          "NOTHING SCORED: every mutant in this report is in the slowdown window, so all of them read as error and the run measured nothing before it (exit code 4, not the time-budget one). Continue with --resume.",
+          inWindow === r.mutants.length
+            ? "NOTHING SCORED: every mutant in this report is in the slowdown window, so all of them read as error and the run measured nothing before it (exit code 4, not the time-budget one). Continue with --resume."
+            : `NOTHING SCORED: every mutant in this report is an error (${inWindow} in the slowdown window, the rest before it or carried from an earlier run), so the run measured nothing (exit code 4, not the time-budget one). Continue with --resume.`,
         );
       }
     } else if (churn !== undefined) {

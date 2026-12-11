@@ -168,11 +168,13 @@ import {
   echoDropOffReason,
   echoModeKeyFor,
   loginReplayFor,
+  ownV3Pin,
   pinnedDefectCoverage,
   serveRowFieldsFor,
   sleepRuleLine,
   sleepRuleRetiredFor,
   stopGroupsFor,
+  type V3MeasureFacts,
 } from "./al-runner-v3-pins";
 import {
   FRESH_PROBE_ENV,
@@ -1093,6 +1095,12 @@ export interface AlRunnerV3Config {
   /** §12: the update gate's run of an ungated CANDIDATE build; only the `.gated` check is relaxed. */
   readonly candidate?: boolean;
   /**
+   * PR-739 (R1354): `--al-runner-measure <facts>`: measure any build, gated or not. The bare record
+   * (no gate-only facts), the pin only from `facts`, `timeout-is-cpu` never acted on, and every mark
+   * (capabilities, lending tag, fingerprint, caveat). Never authoritative.
+   */
+  readonly measure?: V3MeasureFacts;
+  /**
    * PR-294: the resolved path of the `current` build, or `undefined` when no `current` link
    * resolves. A test seam; production reads the real link.
    */
@@ -1687,6 +1695,17 @@ export function staleBufferGuard(v: TestVerdict): TestVerdict {
     operation: "completed-accepted",
     runnerRow: "runner-test-error",
   };
+}
+
+/**
+ * PR-739 (spec §3.2, review M1): `cpuStop` rests on the gate-only fact `timeout-is-cpu`, which nothing
+ * measured for a measure-mode build. Without it the orchestrator reproduces every timed-out kill
+ * instead of skipping on the row's own clock claim (`cpuStopSkip`).
+ */
+export function withoutUntrustedCpuStop(v: TestVerdict, measure: boolean): TestVerdict {
+  if (!measure || v.cpuStop !== true) return v;
+  const { cpuStop: _untrusted, ...rest } = v;
+  return rest;
 }
 
 /**
@@ -2534,6 +2553,13 @@ export interface V3EntriesStats {
   entriesSent: number;
   /** PR-679: the group echo entries `encodeGroups` sent (not the warm-up's: `warmups`; not the plain-request echoes). */
   echoesSent: number;
+  /**
+   * PR-736 (R1327 step 3): the entry groups the requests that `echoesSent` counts carried (every request but the
+   * warm-up), and those requests. Groups per request is their ratio, on an echoing and a no-echo session alike (PR-679
+   * S4: a no-echo request is still sized as if it carried its echoes). An echoing session sends one echo per group.
+   */
+  groupsSent: number;
+  groupRequests: number;
   /** PR-679: groups sent without their echo that `resourcesHash` refused (`entries-resources-hash-mismatch`). */
   resourcesHashMismatches: number;
   /** PR-679: entries without a `resourcesHash` whose every row was `notRun` (left to today's refusal handling). */
@@ -2664,6 +2690,8 @@ function newLaneStats(): Omit<V3EntriesStats, V3PhaseTimer> {
     echoDropsSidecar: 0,
     echoDropsStop: 0,
     echoDropsSidecarStop: 0,
+    groupsSent: 0,
+    groupRequests: 0,
     prefetchDropped: 0,
     l4MutantEntries: 0,
     l4WholeTests: 0,
@@ -3387,6 +3415,14 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   }
   /** PR-256: the build fact `stop-groups`, read in `status()` from the build's gate record (`stopGroupsFor`). */
   private stopGroupsFact = false;
+  /** PR-739: see `ExecutionBackend.alRunnerMeasure`. */
+  get alRunnerMeasure(): V3MeasureFacts | undefined {
+    return this.cfg.measure;
+  }
+  /** PR-739: the bare record (no gate facts): the update gate's candidate, or measure mode. */
+  private get bareRecord(): boolean {
+    return this.cfg.candidate === true || this.cfg.measure !== undefined;
+  }
   /** PR-402: see `ExecutionBackend.loginReplay`. */
   get loginReplay(): boolean {
     return this.cfg.loginReplay === true;
@@ -4385,6 +4421,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       isolation: "session",
       // Until the verdict-changing defects are measured gone (plan §7): #5611 is still present.
       authoritative: false,
+      ...(this.cfg.measure !== undefined ? { alRunnerMeasure: this.cfg.measure } : {}), // PR-739
     };
   }
 
@@ -4443,15 +4480,28 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     try {
       const gated = await checkGated(this.cfg.alRunnerPath, reported, {
         ...(this.cfg.candidate === true ? { candidate: true } : {}),
+        ...(this.cfg.measure !== undefined ? { measure: this.cfg.measure } : {}),
       });
       this.build = { version: reported, binarySha256: gated.binarySha256 };
       // R834: say once which binary this session runs (not a report field).
       if (!this.announced) {
         this.announced = true;
         console.warn(`[lethal] al-runner: ${this.cfg.alRunnerPath} (${reported})`);
+        if (this.cfg.measure !== undefined) {
+          console.warn(
+            `[lethal] al-runner-v3-measure: MEASURE MODE (--al-runner-measure ${this.cfg.measure}): this build is measured, not gated; facts only the update gate measures are not taken from any record, timeout-is-cpu is not trusted (every timed-out kill is reproduced), and an unlike-bc defect warns instead of refusing. Never authoritative; no gate, baseline or freeze accepts this run (PR-739).`,
+          );
+          // Review m3: a build's own pin is not used in measure mode; say so when it has one.
+          const own = ownV3Pin(reported, gated.binarySha256);
+          if (own !== undefined)
+            this.notify(
+              "al-runner-v3-measure-own-pin-ignored",
+              `[lethal] al-runner-v3-measure-own-pin-ignored: this build has its own pin "${own.id}", which measure mode does not use; it reads only the pin --al-runner-measure names (${this.cfg.measure}) (PR-739).`,
+            );
+        }
       }
       // PR-294: a session on a gated build that is not `current` says so, once per session.
-      if (!this.pinnedNotCurrentWarned && this.cfg.candidate !== true) {
+      if (!this.pinnedNotCurrentWarned && !this.bareRecord) {
         this.pinnedNotCurrentWarned = true;
         const current = (this.cfg.currentBuildPath ?? currentV3Build)();
         if (current !== undefined && current !== this.cfg.alRunnerPath) {
@@ -4486,11 +4536,13 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         );
       // M1: a session trusts leg C's gate-only facts from this record instead of re-measuring them.
       gateRecord =
-        this.cfg.candidate === true
-          ? "this update gate's own leg C (a candidate build)"
-          : gated.source === "manifest"
-            ? `the gated release's leg C (gate manifest, lethalCommit ${gated.lethalCommit})`
-            : `the gated build's leg C (.gated lethalCommit ${gated.lethalCommit})`;
+        this.cfg.measure !== undefined
+          ? "no gate (measure mode, PR-739): not measured for this build; timeout-is-cpu is not acted on"
+          : this.cfg.candidate === true
+            ? "this update gate's own leg C (a candidate build)"
+            : gated.source === "manifest"
+              ? `the gated release's leg C (gate manifest, lethalCommit ${gated.lethalCommit})`
+              : `the gated build's leg C (.gated lethalCommit ${gated.lethalCommit})`;
     } catch (err) {
       if (err instanceof AlRunnerV3UngatedBuildError) return { ok: false, details: err.message };
       throw err;
@@ -4513,10 +4565,13 @@ export class AlRunnerV3Backend implements ExecutionBackend {
           ...(gatedWarnFacts !== undefined ? { gatedWarnFacts } : {}),
           spawn: this.spawn,
         });
-      if (this.cfg.candidate === true) {
-        // The update gate's candidate is never read from or written to the cache.
+      if (this.bareRecord) {
+        // The update gate's candidate (and PR-739's measure mode) is never read from or written to the cache.
         this.contract = await run();
-        probeNote = "probe ran fresh (candidate build)";
+        probeNote =
+          this.cfg.measure !== undefined
+            ? "probe ran fresh (measure mode)"
+            : "probe ran fresh (candidate build)";
       } else {
         const forced = this.cfg.freshProbe === true || process.env[FRESH_PROBE_ENV] === "1";
         const key = await this.probeKey(reported, binarySha256, gateRecord);
@@ -4559,7 +4614,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       console.warn(`[lethal] al-runner-v3 contract ${probeNote} (R762)`);
     }
     // R639 r9 §2: `unlike-bc` refuses a normal session; a candidate (update-gate) session warns.
-    const kind = { candidate: this.cfg.candidate === true };
+    // PR-739 (ruling 3): a measure-mode session warns too; the caveat names it.
+    const kind = { candidate: this.bareRecord };
     // R719: a fact the running build's pin already covers (exact fact and outcome) is not warned
     // about; the session prints one pin line instead, so a pinned build is never fully silent.
     this.sleepRuleRetired = sleepRuleRetiredFor(this.contract, reported, binarySha256);
@@ -8909,7 +8965,10 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         `al-runner-v3: coverage is on and v3's --coverage-json gave no per-test coverage for ${row.name} (${call.coverage.kind === "unavailable" ? call.coverage.why : "no single per-test entry"}); refusing rather than reading it as "covered nothing" (R586 §6)`,
       );
     }
-    const rowVerdict = v3RowVerdict(ref, row, call.stopSeconds, call.wallMs, coverage, call.callId);
+    const rowVerdict = withoutUntrustedCpuStop(
+      v3RowVerdict(ref, row, call.stopSeconds, call.wallMs, coverage, call.callId),
+      this.cfg.measure !== undefined,
+    );
     if (lane.lastActivated === null) return rowVerdict;
     // PR-396: under a mutant only (a baseline row above is left as it is).
     const guarded = staleBufferGuard(rowVerdict);
@@ -10206,15 +10265,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         await lane.timed("warmupMs", async () => {
           lane.stats.warmups += 1;
           lane.stats.lazyProofs += 1; // PR-99: a floor of the split prefetch's proof
-          const { sent, rows } = await this.send(
-            lane,
-            [{ mutantId: SELECTOR_RESOURCE_NONE, codeunits: warm }],
-            "warmup",
-            mode,
-            undefined,
-            undefined,
-            (cu) => this.leftOutNames(cu),
-          );
+          const { sent, rows } = await this.sendWarmup(lane, warm, mode);
           this.judgeWarmup(sent, rows);
         });
       } catch (err) {
@@ -10418,20 +10469,12 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     // codeunit starts with its name; otherwise it stays, as before this change. A refused row not left
     // out (or a row of a left-out test that comes back anyway) still refuses or falls back as before.
     // R998: mutant entries leave the same tests out (`leftOutNames`).
+    // PR-741 (R1388): flagged, the cut is a mutant entry's tail (`warmupExcluded`), not R1004's mid cut.
     const warm = union.filter((id) => this.warmable(id));
-    const leftOut = (cu: number) => this.leftOutNames(cu);
     const daemon = await this.spawnDaemon(lane, mode, s, lane.takeCause(modeKey(mode)), true);
     try {
       lane.stats.warmups += 1;
-      const { sent, rows } = await this.send(
-        lane,
-        [{ mutantId: SELECTOR_RESOURCE_NONE, codeunits: warm }],
-        "warmup",
-        mode,
-        undefined,
-        undefined,
-        leftOut,
-      ).catch((err: unknown) => {
+      const { sent, rows } = await this.sendWarmup(lane, warm, mode).catch((err: unknown) => {
         // R960: on the DEFAULT transport a whole-request refusal falls back to one-shot, as a
         // named row does (R786). An explicit transport keeps failing by name. Only at the
         // session's FIRST warm-up (review a): a later daemon (another mode, a restart) would
@@ -10573,12 +10616,99 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     this.passBarrier(); // a daemon the lane already held was warmed and judged when it started
   }
 
-  /** R1004: the baseline rows a warm-up entry is compared with, without the tests the warm-up left out. */
+  /**
+   * PR-741 (R1388): the warm-up's cut, flagged, is the one a mutant entry of `cu` sends: R998's left-out tail and
+   * PR-250's cut from the first baseline-refused test on (`mutantLeftOutNames`). R1004's cut (`leftOutNames`) leaves out
+   * a MID test, and on edge-0419267d4 that turned 4 other rows, one of them BEFORE it, into number-sequence refusals, so
+   * the warm-up disagreed with a baseline that ran it (R1387). Measured on 3 builds × 3 rounds
+   * (/coord/handoff/PR-741/full): no tail cut changed a row on any build.
+   *
+   * The tail is taken only when it hides nothing the warm-up acts on (review B1): it leaves out every test R1004's cut
+   * does; every other test it leaves out has a baseline row the daemon keeps (`serveDaemonReusable`: never a timeout or
+   * an unkept refusal, which R612 and R786 must still see); and at least one test of `cu` still runs (never empty
+   * against empty). Otherwise, and in an unflagged request (`withRefusedCut` false: a never-flagged codeunit, a
+   * baseline/discovery mismatch, where no tail cut goes out), R1004's cut, as before PR-741: R1388's hazard stays
+   * there. A mid cut makes the request gapped, so the whole request goes out unflagged: R1004's request.
+   */
+  private readonly warmupExcluded: ExcludedFn = (cu, _group, withRefusedCut) => {
+    const r1004 = this.leftOutNames(cu);
+    if (!withRefusedCut) return r1004;
+    const tail = this.mutantLeftOutNames(cu, true);
+    if (tail === undefined) return r1004;
+    const rows = this.baselineRows.get(cu) ?? [];
+    const order = rows.map((r) => r.method.toLowerCase());
+    const byTail = effectiveExclusion(cu, order, tail);
+    const byR1004 = effectiveExclusion(cu, order, r1004);
+    const safe =
+      byTail.some((gone) => !gone) &&
+      rows.every((r, i) =>
+        byR1004[i] === true
+          ? byTail[i] === true // R1004 leaves it out: so must the tail
+          : byTail[i] !== true || serveDaemonReusable(serveLines([r]), "v3"),
+      );
+    return safe ? tail : r1004;
+  };
+
+  /**
+   * PR-741: send a warm-up of `codeunits` (NONE) with `warmupExcluded`. A flagged warm-up gets `requestOne`'s PR-94
+   * check: v3's test scan is shallow, so under `runSelectedOnly` a test LethAL knows can be missed, which
+   * `judgeWarmup` would read as a disagreement. On a miss the answer is discarded, the codeunit is never flagged again
+   * (`al-runner-v3-selected-only-scan-gap`), and the warm-up is re-sent unflagged: R1004's request.
+   */
+  private async sendWarmup(
+    lane: Lane,
+    codeunits: readonly number[],
+    mode: RequestMode,
+  ): Promise<SendAnswer> {
+    const send = () =>
+      this.send(
+        lane,
+        [{ mutantId: SELECTOR_RESOURCE_NONE, codeunits }],
+        "warmup",
+        mode,
+        undefined,
+        undefined,
+        this.warmupExcluded,
+      );
+    const answer = await send();
+    if (!answer.selectedOnly) return answer;
+    const gaps = new Map<number, string[]>();
+    for (const e of answer.sent) {
+      if (e.echo || e.call !== undefined) continue;
+      const miss = missingKeptTests(
+        e.codeunit,
+        this.baselineOrder(e.codeunit),
+        e.excludeTests,
+        (answer.rows.get(e.id) ?? []).map((r) => r.method),
+      );
+      if (miss.length > 0) gaps.set(e.codeunit, miss);
+    }
+    if (gaps.size === 0) return answer;
+    for (const [cu, miss] of gaps) {
+      this.neverFlag.add(cu);
+      this.notify(
+        "al-runner-v3-selected-only-scan-gap",
+        `[lethal] al-runner-v3-selected-only-scan-gap: with runSelectedOnly, the warm-up's entry for codeunit ${cu} gave no row for ${[...new Set(miss)].join(", ")}, tests LethAL knows. al-runner's test scan is shallow and missed them. The answer was discarded, the warm-up re-sent without the flag, and this codeunit is never flagged again this session (PR-94, PR-741)`,
+      );
+    }
+    // Review m1: the re-send is a second warm-up request (its own bound check), so R652's `boundChecks = warmups + ...`
+    // still holds. R960's first-warm-up fallback (`warmups === 1`) then no longer fires for it: a batch refusal of the
+    // re-send fails by name.
+    lane.stats.warmups += 1;
+    return send();
+  }
+
+  /** R1004: the baseline rows a warm-up entry is compared with, without the tests its request left out (PR-741: the
+   *  entry's own `excludeTests`, by v3's prefix rule). */
   private warmupExpected(e: SentEntry): readonly V3Row[] {
     const rows = this.baselineRows.get(callOf(e)) ?? [];
     if (e.call !== undefined) return rows;
-    const out = new Set(this.leftOutRows(e.codeunit).map((r) => r.method.toLowerCase()));
-    return rows.filter((r) => !out.has(r.method.toLowerCase()));
+    const gone = effectiveExclusion(
+      e.codeunit,
+      rows.map((r) => r.method.toLowerCase()),
+      e.excludeTests,
+    );
+    return rows.filter((_r, i) => gone[i] !== true);
   }
 
   /**
@@ -10734,9 +10864,10 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       );
     // PR-94: a prefetch or live request whose entries are all whole or a prefix cut sends
     // `runSelectedOnly`, so the excluded tail does not run. Never in `requestBase` (the baseline and the
-    // coverage windows can leave a gap), and an alone or isolated request keeps its own flag.
+    // coverage windows can leave a gap), and an alone or isolated request keeps its own flag. PR-741: the warm-up
+    // too, so its cut (`warmupExcluded`, a mutant entry's) goes out as a mutant entry's does.
     const decide = (es: readonly SentEntry[]) =>
-      kind !== "warmup" && alone === undefined && !mode.runSelectedOnly
+      alone === undefined && !mode.runSelectedOnly
         ? selectedOnlyDecision(
             es,
             (cu) => ({
@@ -10880,7 +11011,11 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     // liveRequests + coverageRequests` holds whatever fails (a daemon start, a request). Build
     // review L3: a send the check refuses sends no entries.
     lane.stats.entriesSent += sent.length;
-    if (kind !== "warmup") lane.stats.echoesSent += sent.filter((e) => e.echo).length; // PR-679
+    if (kind !== "warmup") {
+      lane.stats.echoesSent += sent.filter((e) => e.echo).length; // PR-679
+      lane.stats.groupsSent += finalGroups.length; // PR-736
+      lane.stats.groupRequests += 1;
+    }
     if (kind === "prefetch") lane.stats.prefetchRequests += 1;
     else if (kind === "live") lane.stats.liveRequests += 1;
     if (selectedOnly.flag) {
@@ -11245,6 +11380,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         "echoDropsSidecar",
         "echoDropsStop",
         "echoDropsSidecarStop",
+        "groupsSent",
+        "groupRequests",
       ] as const)
         lane.stats[k] = before[k]; // PR-99: the counters of the lane that sent the discarded request
       // PR-99 (§10.1): with lanes `ran` is a latch and `size` is unused: the restore writes neither.
@@ -12997,7 +13134,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     if (this.entries) {
       const s = this.entriesStats();
       console.warn(
-        `[lethal] al-runner-v3 serve-entries (R635): daemons ${s.daemons}, cached:false ${s.cachedFalse}, requests warm-up ${s.warmups} / prefetch ${s.prefetchRequests} / live ${s.liveRequests} / coverage ${s.coverageRequests} / echo ${s.echoRequests}, entries sent ${s.entriesSent}, echo mismatches ${s.echoMismatches}, kill pairs ${s.pairRequests} (fallbacks M cut ${s.pairFallbacks1}, confirm passed ${s.pairFallbacks1Passed} / NONE cut ${s.pairFallbacks2}, confirm passed ${s.pairFallbacks2Passed}; batched pairs: requests ${s.pairBatchRequests}, stored ${s.pairBatchStored}, served ${s.pairBatchServed}, refused ${s.pairBatchRefused} [another codeunit ${this.pairRefusals.otherCodeunit}, not prefetched ${this.pairRefusals.notPrefetched}, not after the kill ${this.pairRefusals.notAfterKill}, cut before the killer ${this.pairRefusals.cutBeforeKiller}]); mutant entries (PR-20) ${s.l4MutantEntries} of ${s.l4WholeTests} test(s), cut after the last covering test ${s.l4Entries}, tests left out ${s.l4Excluded}, widened ${s.l4Widened}, order broken ${s.l4OrderBroken}; cut before a baseline-refused test (PR-250) ${s.refusedCutEntries}; drift after a kept refusal (PR-56) ${s.keptDrifts}; selected-only requests (PR-94) ${s.selectedOnlyRequests}, tests skipped ${s.selectedOnlyTestsSkipped}, refused for a gap ${s.selectedOnlyRefusedGapped}${this.cfg.stopGroups === true ? `; stop-skipped rows (PR-256) ${this.stopCounts.skipped} (not counted as a saving ${this.stopCounts.uncounted}), re-run alone ${this.stopCounts.reruns}, requests without the stop for a baseline-red test ${this.stopCounts.heldForRed}` : ""}; wall ms warm-up ${s.warmupMs} / prefetch ${s.prefetchMs} / live ${s.liveMs} / windows ${s.windowMs} (coverage ${s.coverageMs}, echo ${s.echoMs}) / bound ${s.boundMs} over ${s.boundChecks} checks; ${this.echoDropLine()}: group echoes sent ${s.echoesSent}, resourcesHash mismatches ${s.resourcesHashMismatches}, hashless notRun entries ${s.hashlessNotRun}, re-sent with echoes (cut ${s.echoFallbacksCut}, batch ${s.echoFallbacksBatch}, kept ${s.echoFallbacksKept}), echoes kept on an unmeasured path (stop groups ${s.echoKeptStop}, kept refusal ${s.echoKeptKeptRefusal}, sidecar ${s.echoKeptSidecar}), requests that dropped their echoes by set (plain ${s.echoDropsPlain}, sidecar ${s.echoDropsSidecar}, stop ${s.echoDropsStop}, sidecar+stop ${s.echoDropsSidecarStop}); test-app compile cache (R780) hits ${this.testAppCache.hits} / misses ${this.testAppCache.misses}; ${v3DaemonClosesText(this.daemonCloses())}${this.lanesBuilt ? `; ${this.splitStatsText()}` : ""}.`,
+        `[lethal] al-runner-v3 serve-entries (R635): daemons ${s.daemons}, cached:false ${s.cachedFalse}, requests warm-up ${s.warmups} / prefetch ${s.prefetchRequests} / live ${s.liveRequests} / coverage ${s.coverageRequests} / echo ${s.echoRequests}, entries sent ${s.entriesSent}, echo mismatches ${s.echoMismatches}, kill pairs ${s.pairRequests} (fallbacks M cut ${s.pairFallbacks1}, confirm passed ${s.pairFallbacks1Passed} / NONE cut ${s.pairFallbacks2}, confirm passed ${s.pairFallbacks2Passed}; batched pairs: requests ${s.pairBatchRequests}, stored ${s.pairBatchStored}, served ${s.pairBatchServed}, refused ${s.pairBatchRefused} [another codeunit ${this.pairRefusals.otherCodeunit}, not prefetched ${this.pairRefusals.notPrefetched}, not after the kill ${this.pairRefusals.notAfterKill}, cut before the killer ${this.pairRefusals.cutBeforeKiller}]); mutant entries (PR-20) ${s.l4MutantEntries} of ${s.l4WholeTests} test(s), cut after the last covering test ${s.l4Entries}, tests left out ${s.l4Excluded}, widened ${s.l4Widened}, order broken ${s.l4OrderBroken}; cut before a baseline-refused test (PR-250) ${s.refusedCutEntries}; drift after a kept refusal (PR-56) ${s.keptDrifts}; selected-only requests (PR-94) ${s.selectedOnlyRequests}, tests skipped ${s.selectedOnlyTestsSkipped}, refused for a gap ${s.selectedOnlyRefusedGapped}${this.cfg.stopGroups === true ? `; stop-skipped rows (PR-256) ${this.stopCounts.skipped} (not counted as a saving ${this.stopCounts.uncounted}), re-run alone ${this.stopCounts.reruns}, requests without the stop for a baseline-red test ${this.stopCounts.heldForRed}` : ""}; wall ms warm-up ${s.warmupMs} / prefetch ${s.prefetchMs} / live ${s.liveMs} / windows ${s.windowMs} (coverage ${s.coverageMs}, echo ${s.echoMs}) / bound ${s.boundMs} over ${s.boundChecks} checks; ${this.echoDropLine()}: group echoes sent ${s.echoesSent}, entry groups sent ${s.groupsSent} in ${s.groupRequests} request(s) (PR-736), resourcesHash mismatches ${s.resourcesHashMismatches}, hashless notRun entries ${s.hashlessNotRun}, re-sent with echoes (cut ${s.echoFallbacksCut}, batch ${s.echoFallbacksBatch}, kept ${s.echoFallbacksKept}), echoes kept on an unmeasured path (stop groups ${s.echoKeptStop}, kept refusal ${s.echoKeptKeptRefusal}, sidecar ${s.echoKeptSidecar}, daemon depth ${s.echoKeptDepth}), requests that dropped their echoes by set (plain ${s.echoDropsPlain}, sidecar ${s.echoDropsSidecar}, stop ${s.echoDropsStop}, sidecar+stop ${s.echoDropsSidecarStop}); test-app compile cache (R780) hits ${this.testAppCache.hits} / misses ${this.testAppCache.misses}; ${v3DaemonClosesText(this.daemonCloses())}${this.lanesBuilt ? `; ${this.splitStatsText()}` : ""}.`,
       );
       // PR-297: the tail alone-call counts (spec section 4(b)); only with the flag on, so no other output moves.
       if (this.cfg.refusedCutTail !== false)
