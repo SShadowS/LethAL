@@ -1,7 +1,7 @@
 # PR-750 (R1390): a tail cut changes no earlier row: measure it, then guard it in the gate
 
-Status: r2, lane code, 2026-12-13. r1 had one adversarial review (findings F1 to F8, all taken; changes at the end). r2 is not reviewed.
-No code before the orchestrator accepts it.
+Status: r3, lane code, 2026-12-13. r1 and r2 each had an adversarial review; all findings are taken (changes at the end).
+No arm runs and no code is written before r3's changes read clean.
 
 ## Terms
 - **Entry:** one mutant and one test codeunit in an al-runner-v3 `serve` request. **Uncut:** the codeunit's whole test list runs.
@@ -19,13 +19,15 @@ sent with a tail cut. That is right only while the cut changes no row of the tes
 |---|---|---|---|
 | pass | refused | `error`, unless another test kills | the walk holds it; a verdict is lost, not wrong |
 | fail | refused | `error` instead of a kill | the same; lost, not wrong |
-| pass | fail | **false kill** | only a confirm that carries the SAME cut, and only if the change also happens under NONE |
+| pass or refused | fail | **false kill** | a full kill pair, and only if the change also happens under NONE or goes away with the pair's shorter cut |
 | fail or refused | pass | **false survivor** | **nothing** |
 
-Why the third row is not safe: only a kill pair sends its confirm with a cut (`cutAfterKiller`). Every other confirm runs uncut, because
-`cutAfter` has no covering set for NONE, while the kill and its reproduction keep the cut. Those confirms are: a pair in an unflagged request, the
-re-run after a kept-refusal drift, every timeout kill, and a pair that gave no NONE answer. There the confirm passes, the
-kill reproduces, and it is scored.
+Why the third row is not safe. The rule: it is caught only when the confirm and the reproduction both ran with the same cut. A full kill pair
+does that: both stop after the killer (`cutAfterKiller`). A change made by the longer cut alone then does not reproduce, and one that also happens
+under NONE fails the confirm. Every live confirm breaks the rule: it runs without PR-20's cut, because `cutAfter` has no covering
+set for NONE, while a live reproduction keeps the kill's cut. So does every live reproduction after a pair's confirm (a pair that gave a NONE answer but no
+mutant answer). There the confirm can pass and the kill reproduce, and it is scored. Examples of live confirms: a pair whose cut was stripped (unflagged, or the
+re-run after a kept-refusal drift), a timeout kill, a pair that was not sent or gave no NONE answer. T1 and the DO proof counted 0 half-answered pairs.
 
 ## What is known
 - **Measured (PR-741, R1388):** one codeunit, no mutant, 3 builds. The mid cut changed 4 rows on 0419267d4. Two tail cuts changed
@@ -70,12 +72,14 @@ Prediction: 0 rows differ.
 | PR-717 T1 (a71594324, all of DO) | 9,747 | 7,336 | 4,998 | 39,899 |
 
 No covering test was missing from the baseline order in either run. The counts are estimates by PR-20's rule alone: cuts made only by R998 or PR-250
-are missed, and a tail that has to stay in because of a name clash (#8059) is counted. The harness takes each cut from LethAL's own code, so the
-exact numbers come from it. "Risk codeunit": the test codeunit's own source names a number sequence, a single-instance codeunit, a bound subscriber,
+are missed, and a tail that has to stay in because of a name clash (#8059) is counted. The harness applies both rules (after the last covering
+test, or before the first refusal the daemon does not keep) to its own baseline on `current`, leaves name clashes aside, and prints the exact numbers. "Risk codeunit": the test codeunit's own source names a number sequence, a single-instance codeunit, a bound subscriber,
 isolated storage or `Random`. State reached through other code is missed.
 - **d1, survivors: all 123** of the DO proof, every cut pair, uncut against cut. A finding is a covering row that passes with the cut and
   fails or is refused uncut.
-- **d1k, kills:** all 217 kills of the same run. The killing test's row, uncut under the mutant, must still fail. A finding is one that passes.
+- **d1k, kills:** the kills of the same run (217 in all) whose killing test ran inside a cut entry. Kills measured alone are left out and counted. The cut version must
+  first show the stored fail; if not, the kill is listed apart. A finding is a kill whose killing test fails with the cut and gives anything but a fail uncut.
+  The time of every uncut run is recorded.
 - **d2, survivors: 600 of T1's 7,336**, a seeded random draw: 400 of the 4,998 in a risk codeunit, 200 of the other 2,338. It needs an
   instrumented app of all of DO. T1's verdicts come from another build, so a survivor whose cut version does not pass on
   `current` is listed apart and replaced by the next one drawn.
@@ -91,12 +95,13 @@ isolated storage or `Random`. State reached through other code is missed.
 It is measured on every new build, and a build that breaks the assumption **fails the gate**.
 
 **The app:** its own scratch folder and a free id range. An install codeunit inserts the number sequence and takes one number, so the sequence exists before
-the test codeunit starts; inserted in its OnRun, al-runner's rule would not apply. The test codeunit has a global counter `N`.
-1. `A_TakesNumber`: reads the sequence into a global, commits, takes a number, raises `N`; passes.
+the test codeunit starts; inserted in its OnRun, al-runner's rule would not apply. The test codeunit has two globals: a counter `N`, and `DRan`, which only `D` sets.
+1. `A_TakesNumber`: reads the sequence into a global, takes a number, raises `N`; passes. **No commit:** with one, al-runner serves the
+   sequence to the next test only, and `C` would be refused.
 2. `B_ReadsNumber`: reads the sequence, checks it moved by one, raises `N`; passes.
 3. `C_FailsWithState`: only READS the sequence, and fails with that value and `N` in its text.
-4. `D_Refused`: raises `N`, then does something al-runner refuses by name. It never touches the sequence.
-5. `E_ShowsCount`: fails with `N` in its text. It never touches the sequence, or a mid cut would refuse it before it could show `N`.
+4. `D_Refused`: sets `DRan`, then does something al-runner refuses by name. It never touches the sequence.
+5. `E_ShowsCount`: fails with `N` and `DRan` in its text. It never touches the sequence, or a mid cut would refuse it before it could show them.
 
 `C` covers both wrong directions: a cut that hides a failure turns its row green, and a changed state changes its text.
 
@@ -108,12 +113,14 @@ uncut; tail cut of `E` alone, flagged (it keeps the refused `D`); tail cut from 
 |---|---|---|
 | `matches` | in all four tail cuts: every kept test has one row equal to its uncut row (status and full text), and every excluded test has NO row | pass |
 | `diverged` | any of that is false; the line names the request, the test and both rows | **gate-fail** |
-| `unmeasurable` | a daemon or a request gave no answer, or the uncut answer does not have five rows | infra-fail |
+| `unmeasurable` | a daemon or a request gave no answer, or the uncut answer does not have five rows, or uncut `A` does not pass, or uncut `E` is not a plain fail with its own text | infra-fail |
 
-- **No uncut row has a required status.** A build like a71594324, which refuses sequence reads with or without a cut, keeps the assumption and must pass.
+- **`A` and `E` must give their status,** or a codeunit refused as a whole would equal itself in every request and read `matches`. Neither reads a
+  sequence an earlier test changed.
+- **`B`, `C` and `D` have no required status.** A build like a71594324, which refuses such reads with or without a cut, keeps the assumption and must pass.
 - When the uncut rows are not pass, pass, fail, refused, fail, the line adds `fixture no longer exercises the prefix rule`. It does not fail the gate,
   but the fact is weaker there, so whoever moves `current` files it.
-- The mid cut never decides the reading. The line prints whether rows before it moved, and from `E`'s `N` whether an excluded test still ran. That
+- The mid cut never decides the reading. The line prints whether rows before it moved, and from `E`'s `DRan` whether an excluded test still ran. That
   would have shown R1094 going stale.
 - The fact is gate-only: a session does not measure it and does not read it.
 - **What it cannot see:** other shapes that al-runner judges over the whole set of tests. Read in source: the BC 29 test-handler
@@ -124,7 +131,7 @@ uncut; tail cut of `E` alone, flagged (it keeps the refused `D`); tail cut from 
 and the fact counts (53 today) move in the same commit.
 
 **Tests and red checks:** the judge is a pure function over the six answers. Cases: each reading; a row that moves pass to refused, fail to pass,
-refused to pass; a changed text; a kept row missing; an excluded test that comes back; and the a71594324 shape, which must pass. Each
+refused to pass; a changed text; a kept row missing; an excluded test that comes back; five refused rows, which must be `unmeasurable`; and the a71594324 shape, which must pass. Each
 check is removed once to see its test go red.
 
 ## Also in this task
@@ -140,8 +147,9 @@ R1094 and R1388 are corrected in the docs push after PR-844.
 ## What it would cost to close the false-kill direction in LethAL (not built here)
 Read from the code, nothing measured.
 
-**Option 1: every confirm carries the kill's cut.** A live confirm (`liveCall` under NONE) gets the `excludeTests` of the kill's own call, which
-that call already records (`CallRows.excluded`). `sendInFlight` must also stop dropping the cut from an unflagged confirm, and so must the
+**Option 1: every confirm carries the kill's cut.** A live confirm (`liveCall` under NONE) gets the `excludeTests` of the kill's own call. That call records
+them (`CallRows.excluded`), but the record is dropped when the mutant is switched off, before the confirm goes out. So it must be saved first; built without that, the
+confirm would go out uncut and say nothing. A live reproduction after a pair's confirm must take the pair's cut too. `sendInFlight` must also stop dropping the cut from an unflagged confirm, and so must the
 re-run after a kept-refusal drift.
 - Cost in a run: no extra request, and fewer tests run. Cost to build: small, in the backend only, plus tests for each confirm path.
 - Condition: on a build without al-runner 10618714b an unflagged cut only hides the rows of tests that still run, so a hidden refusal or hang would
@@ -150,11 +158,12 @@ re-run after a kept-refusal drift.
 - **It does not close the direction for good.** It catches a cut that breaks the test with no mutant active. A change that appears only under the mutant still
   passes the confirm and reproduces.
 
-**Option 2: the kill's reproduction runs UNCUT.** The kill counts only if the killing test also fails uncut under the mutant. With an uncut confirm, that
-is the baseline's own condition, so it closes the direction whatever al-runner does, except where an uncut run is not possible.
-- Cost in a run: the codeunit's tail runs once more per kill (T1 had 6,329 reproduced kills), and PR-102's saving on that entry is lost.
-- Not possible in a codeunit with a baseline refusal the daemon does not keep: the uncut run would close the daemon each time. Those kills keep the cut.
-- d1k makes exactly these runs, so it also measures the price per kill.
+**Option 2: the kill's confirm and reproduction both run UNCUT.** The kill counts only if the killing test passes uncut under NONE and fails uncut under the
+mutant. That is the baseline's own condition, so it closes the direction whatever al-runner does, with the two exceptions below.
+- Cost in a run: the codeunit's tail runs twice more per kill (T1 had 6,329 reproduced kills), because a pair cuts both entries today. PR-102's saving is lost on both.
+- Exception 1: a codeunit with a baseline refusal the daemon does not keep. An uncut run would close the daemon each time, so those kills keep the cut.
+- Exception 2: a kill measured alone. It is confirmed and reproduced alone.
+- d1k measures the mutant half per kill. The NONE half is the uncut baseline of the same codeunit, which the harness also times.
 
 Recommendation: decide after d1k. With zero findings and the gate fact in place, option 1 is the cheap extra guard. Option 2 is worth its price only if
 d1k or d1 finds something. Neither option touches the false-survivor direction.
@@ -174,3 +183,8 @@ F1: the pass-to-fail row is a false kill, not "caught"; kills are sampled (d1k);
 and counted. F3: the daemon rules, and differences that do not repeat are kept. F4: an excluded test must have no row, and one tail cut keeps the
 refused test. F5: the install codeunit, read-only `C`, counters in a global, the BC version. F6: no required status. F7: the third comment, and the `through`
 strip. F8: the wording of the counts and rates.
+
+## Changes from the review of r2 (r3)
+R1: `A` and `E` have a required status, so a dead fixture cannot read `matches`. R2: no commit in `A`. R3: the confirm paths are stated as a rule. R4: kills measured
+alone are out of d1k, the cut version must show the stored fail, and any uncut row but a fail is a finding; refused-to-fail added to the table. R5: `DRan`. R6: option 1
+must save the kill's cut. R7: option 2 costs two uncut runs, and alone kills are an exception.
