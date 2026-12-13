@@ -1409,7 +1409,7 @@ that ordering is the priority.
 - **R1397** · server1's suspend log now holds `boot` and `shutdown` lines, which `sleep-log.ts` rejects: the whole log reads as unreadable, and every run's timings are marked void · [R1397.md](docs/roadmap/R1397.md) · tracked: PR-845
 - **R1398** · The heat rule's limits are out of date (admit below 90 C, stop at 60% of 10 min at 100 C): the heavy slot hardly admits, and the stop and the cores are not part of the slot · [R1398.md](docs/roadmap/R1398.md) · tracked: PR-844
 - **R1401** · scripts/p1-warm-score.ts overstates the reach prune's saving: it counts every dropped test, but since PR-671 the acting mode drops only whole planned calls; PR-657's Queue net of +43.6 s is about +3.6 s by that rule · [R1401.md](docs/roadmap/R1401.md) · tracked: PR-848
-- **R1403** · For which suite shapes does bcdev's kill ledger cost more than it saves? Real runs: E-Mail 7% cheaper without it, Subscribers dearer, E-Documents' kills 4.46x dearer with its survivors never priced; an offline replay overstates the gain · [R1403.md](docs/roadmap/R1403.md) · tracked: PR-850
+- **R1403** · For which suite shapes does bcdev's kill ledger cost more than it saves? On E-Mail the recorded real pair (R1235) and an offline replay differ, and a double count in the real pair's figures is being checked · [R1403.md](docs/roadmap/R1403.md) · tracked: PR-850
 
 ---
 
