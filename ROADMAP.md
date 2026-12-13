@@ -30,7 +30,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 Priority is deliberately not a column: the `order` field sets the ordering inside each section, and
 that ordering is the priority.
 
-**104 of 1368 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
+**103 of 1369 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
 
 ---
 
@@ -444,6 +444,7 @@ that ordering is the priority.
 - **R1384** · The tier-slowdown banner can omit its NOTHING SCORED line while the run exits 4 (an earlier window, or carried rows) · [R1384.md](docs/roadmap/R1384.md) · done (10e3d4ed8)
 - **R1400** · Replay evidence and the prune's qualification are stored when the tier-slowdown monitor read nothing: 'not triggered' is taken as 'not slowed', so a slowed BC tier's data can be lent to later runs · [R1400.md](docs/roadmap/R1400.md) · tracked: PR-847
 - **R1402** · The reach prune's `on` mode has never run on Document Output: no run shows that its verdicts equal an unpruned run's there · [R1402.md](docs/roadmap/R1402.md) · tracked: PR-849
+- **R1406** · On al-runner v3, survivors that rest on a test run ALONE (after a baseline refusal cut its codeunit) are checked against BC in one DO codeunit only: 9 of its 41 judgeable ones were false · [R1406.md](docs/roadmap/R1406.md) · tracked: PR-853
 
 ## Product gaps a real project hits
 
@@ -1404,11 +1405,11 @@ that ordering is the priority.
 - **R1391** · Where the al-runner-v3 warm-up does not take PR-741's tail cut, it still sends R1004's MID cut, with R1388's hazard and no notice · [R1391.md](docs/roadmap/R1391.md) · tracked: PR-781
 - **R1392** · `scripts/heavy-slot.sh` prints no time when it admits a job, so a timed run's real start has to be dug out of file birth times · [R1392.md](docs/roadmap/R1392.md) · tracked: PR-840
 - **R1393** · Scale R1327's echo drop to a full DO run: price the entries and wall-time saving over DO's whole mutants phase, interleaved and load-named, not by whole-run instructions · [R1393.md](docs/roadmap/R1393.md) · tracked: PR-782
-- **R1394** · The timed A/B arm scripts' start check waits for low load only, never for heat, so a hot idle box passes it and the heat rule cuts the arm minutes later · [R1394.md](docs/roadmap/R1394.md) · tracked: PR-841
+- **R1394** · The timed A/B arm scripts' start check waits for low load only, never for heat, so a hot idle box passes it and the heat rule cuts the arm minutes later · [R1394.md](docs/roadmap/R1394.md) · closed 2026-12-13 — the heat rule in the slot (PR-844, R1398) covers the start check
 - **R1396** · `scripts/heat-rule.test.ts` "above, then below within the bound" races the wall clock: on a loaded box heavy-slot.sh reads the cooled sensor first, never waits, and the test fails · [R1396.md](docs/roadmap/R1396.md) · done (4a83a7e58)
 - **R1399** · Leg C's `entry-no-cross-rows` and `entry-no-cross-isolatedstorage` compare nothing: PR-442's writer ends with an `asserterror`, which rolls back the row and the isolated storage it just wrote · [R1399.md](docs/roadmap/R1399.md) · tracked: PR-846
 - **R1397** · server1's suspend log now holds `boot` and `shutdown` lines, which `sleep-log.ts` rejects: the whole log reads as unreadable, and every run's timings are marked void · [R1397.md](docs/roadmap/R1397.md) · done (659498aa9)
-- **R1398** · The heat rule's limits are out of date (admit below 90 C, stop at 60% of 10 min at 100 C): the heavy slot hardly admits, and the stop and the cores are not part of the slot · [R1398.md](docs/roadmap/R1398.md) · tracked: PR-844
+- **R1398** · The heat rule's limits are out of date (admit below 90 C, stop at 60% of 10 min at 100 C): the heavy slot hardly admits, and the stop and the cores are not part of the slot · [R1398.md](docs/roadmap/R1398.md) · done (9e93ddb41)
 - **R1405** · On bcdev, killingTest and killPosition can change with the server's speed alone: same tests, same order, same first failing test, but a slow server cuts a walk into more calls and the confirmation replays only the last one (15 of 115 re-run kills on DO) · [R1405.md](docs/roadmap/R1405.md) · closed 2026-12-13 — a measured limit, no fix planned (orchestrator's ruling). No verdict moved in the 115…
 - **R1401** · scripts/p1-warm-score.ts overstates the reach prune's saving: it counts every dropped test, but since PR-671 the acting mode drops only whole planned calls; PR-657's Queue net of +43.6 s is about +3.6 s by that rule · [R1401.md](docs/roadmap/R1401.md) · tracked: PR-848
 - **R1403** · For which suite shapes does bcdev's kill ledger cost more than it saves? On E-Mail a run without it cost 0.69 of one with it (one real pair, and a replay agrees); on Subscribers the replay says the ledger wins · [R1403.md](docs/roadmap/R1403.md) · tracked: PR-850
