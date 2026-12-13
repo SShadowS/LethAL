@@ -14,11 +14,23 @@ export const FREEZE_MATCH_MS = 2_000;
  *   one of suspend, hibernate, hybrid-sleep, suspend-then-hibernate. A null start (a reboot mid-sleep lost it) is
  *   unknown from the previous line up to `resumed`;
  * - a heartbeat `{"alive":ISO}` on 5-minute wall-clock marks, landing 0-10 s past each mark; none while suspended. A gap
- *   over 310 s that no suspend line covers means the writer was down: unknown, never "no suspend".
+ *   over 310 s that no suspend line covers means the writer was down: unknown, never "no suspend";
+ * - PR-845 (R1397; kraken, q-20261213T182907-f4c689ed): `{"shutdown":ISO,"clean":true,"boot_id":ID}` at a clean stop,
+ *   and `{"boot":ISO,"boot_id":ID}` when the host has started (the first boot line has no `boot_id`). The host was down
+ *   from the shutdown line to the boot, or, with no shutdown since the boot before (a crash, a heat power-off), from the
+ *   last line before the boot; the span starts one line earlier still, because that last line may be the new boot's own
+ *   heartbeat (kraken, q-20261213T184701-46511100). `boot_id` is not read.
+ * File order is not time order: on a resume the heartbeat can be written BEFORE the event's own line (server1, 2026-12-09
+ * 07:18:00Z, and twice more), and its time can be a second or two before the event's. So the spans below go by time
+ * (only an unknown line, which has no time, takes its neighbours from file order).
  *
  * The rule this module exists for: the log can only say "clean" for a window it COVERS. Anything it cannot see (before
- * its first line, a writer gap, a lost start, after its last line by more than one beat) is `unknown`, and a line of an
- * unknown shape is an error, never skipped. Empty-vs-empty is this project's signature bug.
+ * its first line, a writer gap, a lost start, the gap before a boot, after its last line by more than one beat) is
+ * `unknown`. A line of an unknown type (a key set not listed here, or a shutdown that is not `clean: true`) is never
+ * skipped: it makes the time between its neighbour lines `unknown`, from one line earlier in time, because the line
+ * before it may be a resume's heartbeat. The verdict names the line and the type. It does not void the rest of the file
+ * (kraken's rule, PR-845). A line that is not a JSON object, or a known key set with a bad time, kind or seconds, is an
+ * error. Empty-vs-empty is this project's signature bug.
  *
  * Two limits of the format, not of this code (review M3, M4):
  * - A suspend that ended just before the check, whose resume line the hook has not written yet, reads clean. The hook
@@ -41,6 +53,13 @@ export type SleepEntry =
       readonly suspendedMs?: number;
       readonly resumedMs: number;
       readonly kind: string;
+    }
+  /** PR-845: a span the log cannot vouch for, and why: the host was down before a boot, or a line of an unknown type. */
+  | {
+      readonly type: "void";
+      readonly fromMs: number;
+      readonly toMs: number;
+      readonly what: string;
     };
 
 /** A suspend that overlaps the judged window. */
@@ -72,9 +91,22 @@ function isoMs(v: unknown, what: string, line: number): number {
   return Date.parse(v);
 }
 
-/** Parses the whole log. Any line that is not exactly one of the two shapes throws; a blank line is allowed. */
+/**
+ * Parses the whole log. A line that is not a JSON object, or a known type with a bad value, throws; a line of an unknown
+ * type becomes a `void` span around it, and so does the time the host was down before a boot (PR-845, `downSpans`); a
+ * blank line is allowed.
+ */
 export function parseSleepLog(text: string): SleepEntry[] {
   const out: SleepEntry[] = [];
+  const times: number[] = [];
+  const shutdowns: number[] = [];
+  const boots: number[] = [];
+  const unknown: { what: string; fromMs: number; afterMs: number; toMs: number }[] = [];
+  const timed = (ms: number) => {
+    // The first timed line after an unknown one is its next neighbour.
+    for (const u of unknown) if (u.toMs === Number.POSITIVE_INFINITY) u.toMs = ms;
+    times.push(ms);
+  };
   text.split(/\r?\n/).forEach((raw, i) => {
     const line = i + 1;
     if (raw.trim() === "") return;
@@ -89,7 +121,23 @@ export function parseSleepLog(text: string): SleepEntry[] {
     const r = o as Record<string, unknown>;
     const keys = Object.keys(r).sort().join(",");
     if (keys === "alive") {
-      out.push({ type: "alive", atMs: isoMs(r.alive, "alive", line) });
+      const atMs = isoMs(r.alive, "alive", line);
+      timed(atMs);
+      out.push({ type: "alive", atMs });
+      return;
+    }
+    if (keys === "boot_id,clean,shutdown" && r.clean === true) {
+      const atMs = isoMs(r.shutdown, "shutdown", line);
+      timed(atMs);
+      shutdowns.push(atMs);
+      out.push({ type: "alive", atMs }); // the host was up until here
+      return;
+    }
+    if (keys === "boot" || keys === "boot,boot_id") {
+      const atMs = isoMs(r.boot, "boot", line);
+      timed(atMs);
+      boots.push(atMs);
+      out.push({ type: "alive", atMs });
       return;
     }
     if (keys === "kind,resumed,seconds,suspended") {
@@ -103,6 +151,7 @@ export function parseSleepLog(text: string): SleepEntry[] {
           throw new SleepLogShapeError(
             `sleep log line ${line}: a lost start (suspended null) must have seconds null`,
           );
+        timed(resumedMs);
         out.push({ type: "suspend", resumedMs, kind: r.kind });
         return;
       }
@@ -113,15 +162,75 @@ export function parseSleepLog(text: string): SleepEntry[] {
         );
       if (suspendedMs > resumedMs)
         throw new SleepLogShapeError(`sleep log line ${line}: suspended is after resumed`);
+      timed(resumedMs);
       out.push({ type: "suspend", suspendedMs, resumedMs, kind: r.kind });
       return;
     }
-    throw new SleepLogShapeError(`sleep log line ${line}: unknown shape (keys ${keys || "none"})`);
+    const afterMs = times[times.length - 1] ?? Number.NEGATIVE_INFINITY;
+    unknown.push({
+      what: `sleep log line ${line} has an unknown type (keys ${keys || "none"})`,
+      // Only the lines written before this one: a later line can carry an earlier time (a resume's event line).
+      fromMs: lastBefore(times, afterMs),
+      afterMs,
+      toMs: Number.POSITIVE_INFINITY,
+    });
   });
+  for (const u of unknown)
+    out.push({
+      type: "void",
+      fromMs: u.fromMs,
+      toMs: Math.max(u.afterMs, u.toMs),
+      what: u.what,
+    });
+  out.push(...downSpans(times, shutdowns, boots));
   return out;
 }
 
-const iso = (ms: number) => new Date(ms).toISOString().replace(/\.000Z$/, "Z");
+/** The latest of `times` that is before `ms`; minus infinity when there is none. */
+function lastBefore(times: readonly number[], ms: number): number {
+  let best = Number.NEGATIVE_INFINITY;
+  for (const t of times) if (t < ms && t > best) best = t;
+  return best;
+}
+
+/** PR-845: the spans the host was down, by time: one per boot, and one after a shutdown that no boot follows. */
+function downSpans(
+  times: readonly number[],
+  shutdowns: readonly number[],
+  boots: readonly number[],
+): SleepEntry[] {
+  const out: SleepEntry[] = [];
+  const downs = [...shutdowns].sort((a, b) => a - b);
+  let prevBoot = Number.NEGATIVE_INFINITY;
+  for (const toMs of [...boots].sort((a, b) => a - b)) {
+    // The FIRST shutdown since the boot before: with two, the boot line between them is lost.
+    const down = downs.find((d) => d > prevBoot && d <= toMs);
+    out.push({
+      type: "void",
+      // One line earlier than the last one before the boot: that one may be the new boot's own heartbeat.
+      fromMs: down ?? lastBefore(times, lastBefore(times, toMs)),
+      toMs,
+      what:
+        down !== undefined
+          ? "the host was shut down and booted again"
+          : "the host stopped uncleanly (no shutdown line: a crash or a power-off) and booted again",
+    });
+    prevBoot = toMs;
+  }
+  const down = downs.find((d) => d > prevBoot);
+  if (down !== undefined)
+    out.push({
+      type: "void",
+      fromMs: down,
+      toMs: Number.POSITIVE_INFINITY,
+      what: "the host was shut down and no boot is logged after it",
+    });
+  return out;
+}
+
+/** A void span may start before the log's first line, or end after its last: those ends have no date. */
+const iso = (ms: number) =>
+  Number.isFinite(ms) ? new Date(ms).toISOString().replace(/\.000Z$/, "Z") : "no line";
 
 /**
  * Judges the window [startMs, endMs], read at `nowMs`. `suspended` wins: a logged suspend that overlaps the window is
@@ -150,25 +259,32 @@ export function judgeSleepWindow(
         kind: e.kind,
       });
   if (overlaps.length > 0) return { verdict: "suspended", overlaps };
+  // PR-845: before the checks below, so the verdict names the boot or the line, not a writer gap over the same time.
+  for (const e of entries)
+    if (e.type === "void" && e.fromMs <= endMs && e.toMs >= startMs)
+      return {
+        verdict: "unknown",
+        why: `${e.what}, ${iso(e.fromMs)} to ${iso(e.toMs)}, which overlaps the window`,
+      };
 
   // The log's known points, and the spans it can vouch for between them.
   const points: { ms: number; suspendStart?: true }[] = [];
   const lost: { from: number; to: number }[] = [];
-  const sorted = [...entries].sort(
-    (a, b) =>
-      (a.type === "alive" ? a.atMs : a.resumedMs) - (b.type === "alive" ? b.atMs : b.resumedMs),
-  );
+  const sorted = entries
+    .filter((e) => e.type !== "void")
+    .sort(
+      (a, b) =>
+        (a.type === "alive" ? a.atMs : a.resumedMs) - (b.type === "alive" ? b.atMs : b.resumedMs),
+    );
   for (const e of sorted) {
     if (e.type === "alive") points.push({ ms: e.atMs });
     else if (e.suspendedMs !== undefined) {
       points.push({ ms: e.suspendedMs, suspendStart: true });
       points.push({ ms: e.resumedMs });
     } else {
-      // A lost start: unknown from the line before it up to resumed.
-      const prev =
-        points.length > 0
-          ? (points[points.length - 1]?.ms ?? Number.NEGATIVE_INFINITY)
-          : Number.NEGATIVE_INFINITY;
+      // A lost start: unknown up to resumed, from one line earlier than the line before it, because that line may be the
+      // resume's own heartbeat (PR-845: the same margin as a boot's).
+      const prev = points[points.length - 2]?.ms ?? Number.NEGATIVE_INFINITY;
       lost.push({ from: prev, to: e.resumedMs });
       points.push({ ms: e.resumedMs });
     }
