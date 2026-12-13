@@ -1,5 +1,7 @@
 # R1362: does an R1174 re-walk eat the reach prune's saving on DO? An `on` A/B, ledger on against ledger off (pre-commitment)
 
+**Dropped 2026-12-13, before any leg ran:** R1362 was closed by the orchestrator's ruling, from a replay of stored runs. See R1362.
+
 Lane code, 2026-12-10. Written and committed BEFORE the first run it governs.
 - Background: R1362 (docs/roadmap/R1362.md) and its offline sizing.
 - **Every DO shadow run so far ran with `--no-kill-ledger`** (PR-613, PR-646, PR-657). So the re-walk rate was never measured, and the prune was qualified only where R1362 cannot arise.

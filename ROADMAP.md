@@ -30,7 +30,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 Priority is deliberately not a column: the `order` field sets the ordering inside each section, and
 that ordering is the priority.
 
-**105 of 1365 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
+**104 of 1365 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
 
 ---
 
@@ -435,7 +435,7 @@ that ordering is the priority.
 - **R1335** · pr479-client-run.test.ts: the stalled-driver restore test failed once in a full VERIFY under load (a wall-clock readback budget of 0.6 s) and passes alone · [R1335.md](docs/roadmap/R1335.md) · done (822440fbb)
 - **R1336** · LethAL's own suspend check cannot see sub-second task freezes from failed suspend attempts; only /coord/host/sleep.jsonl can · [R1336.md](docs/roadmap/R1336.md) · done (77b37afaa)
 - **R1358** · A lost batch and a degraded window over the same row: the report always shows the lost batch, the store keeps whichever update ran first · [R1358.md](docs/roadmap/R1358.md) · done (e0a2624fd): PR-705. A lost batch's note wins over a degraded window's, the same in the store and the…
-- **R1362** · Under bc-reach-prune on, an R1174 re-walk runs a pruned survivor's dropped tests anyway: on a many-codeunit suite (DO) the prune may save little; the on A/B must measure it · [R1362.md](docs/roadmap/R1362.md) · tracked: PR-747
+- **R1362** · Under bc-reach-prune on, an R1174 re-walk runs a pruned survivor's dropped tests anyway: on a many-codeunit suite (DO) the prune may save little; the on A/B must measure it · [R1362.md](docs/roadmap/R1362.md) · closed 2026-12-13 — on on DO runs with --no-kill-ledger, as one setting: with the ledger on, a re-walk takes…
 - **R1365** · Three note-only gaps between the store and the report remain after R1358: a batch invalidated twice, a causeless error, and the tier-slowdown banner's window count · [R1365.md](docs/roadmap/R1365.md) · done (ba74cd2e0)
 - **R1367** · A baseline call that a stop signal ends is dropped from the session (R955) but its row stays in the store: test_results keeps one baseline row more than the batch's verdicts · [R1367.md](docs/roadmap/R1367.md) · done (b0d62c444): PR-710; a baseline call the stop signal cut writes no store row; known remainder: a signal…
 - **R1368** · On al-runner, a test that FAILS through an unprobed assumption carries no flag (al-runner flags passes only), so a kill that rests on a wrong assumption is scored as a sound kill with nothing to mark it · [R1368.md](docs/roadmap/R1368.md) · tracked: PR-838
