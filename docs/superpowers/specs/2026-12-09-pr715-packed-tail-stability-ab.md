@@ -88,7 +88,9 @@ change. These do:
    Above it the arm is VOID for time only; its lists still count. The baseline phase's figure is reported, not judged:
    control 1 judges that phase.
 7. **VOID for everything, lists too:** a 103 C stop, an outage, a window-end stop, or an overlap with a suspend in
-   `/coord/host/sleep.jsonl`.
+   `/coord/host/sleep.jsonl`. The suspend log is judged per arm, from its start and end stamps, with PR-845's reader
+   (93714f981, its own worktree). The arms' own `run-timings-void` mark is ignored: their builds cannot read the log's
+   new boot lines (R1397).
 8. **A voided arm is not rerun on its own.** Its pair has no time result; a new pair (S3, P3) runs only on the
    orchestrator's go.
 9. **No difference shown:** let D be mean(S) minus mean(P) of the pass times, and the spread be the larger of |S1 - S2|
