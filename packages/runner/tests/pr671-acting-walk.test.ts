@@ -2218,6 +2218,62 @@ ${Array.from({ length: 60 }, (_, i) => `    [Test]\n    procedure T${i + 1}() be
     r.store.close();
   });
 
+  test("the same reason is said again when the evidence fared differently: nothing new in batch 1, kept in batch 2", async () => {
+    const path = evidencePath();
+    const two = { prune: shadowSeed(path), other: true, maxGuardsPerBatch: 1 } as const;
+    // The first run stores batch 1's evidence only, so in the second run batch 1 is lent and batch 2 is new.
+    const first = await go({
+      ...two,
+      tier: (b) => ({
+        minReadings: 1,
+        sleep: () =>
+          b.deploys > 1 ? { verdict: "unknown", why: "planted" } : { verdict: "clean" },
+      }),
+    });
+    const before = sideFiles(path).length;
+    const r = await go({ ...two, tier: unreadable });
+    expect(said(r)).toHaveLength(2);
+    expect(said(r)[0]).toContain("batch 1's");
+    expect(said(r)[0]).toContain("no new evidence");
+    expect(said(r)[1]).toContain("batch 2's");
+    expect(said(r)[1]).toContain("kept in ");
+    expect(sideFiles(path)).toHaveLength(before + 1);
+    first.store.close();
+    r.store.close();
+  });
+
+  test("reuse that is off for the batch is not blamed on the tier", async () => {
+    const path = evidencePath();
+    const r = await go({
+      prune: shadowSeed(path),
+      tier: unreadable,
+      setup: (b) => {
+        b.batchWorkDate = () => undefined;
+      },
+    });
+    expect(r.warnings.filter((w) => w.code === "replay-reuse-off")).toHaveLength(1);
+    expect(said(r)).toEqual([]);
+    r.store.close();
+  });
+
+  test("after an audit mismatch the files do not qualify anyway, so the warning does not say the tier did it", async () => {
+    const path = evidencePath();
+    const first = await go({ prune: shadowSeed(path), tier: clean });
+    const r = await go({
+      prune: shadowSeed(path),
+      tier: unreadable,
+      setup: (b) => {
+        b.reached = new Set(["T1", "T2"]); // the stored evidence says T1 only
+      },
+    });
+    expect(r.warnings.filter((w) => w.code === "replay-reuse-mismatch")).toHaveLength(1);
+    expect(said(r)).toHaveLength(1);
+    expect(said(r)[0]).toContain("kept in ");
+    expect(said(r)[0]).not.toContain("Not qualified for the reach prune");
+    first.store.close();
+    r.store.close();
+  });
+
   test("a side file that cannot be written changes no verdict, and the warning says NOT kept", async () => {
     // The store's own name fits a file name (with SQLite's "-journal"); the side file's longer one does not.
     const path = join(dirname(evidencePath()), `${"e".repeat(235)}.sqlite`);
