@@ -18,7 +18,8 @@ export const FREEZE_MATCH_MS = 2_000;
  * - PR-845 (R1397; kraken, q-20261213T182907-f4c689ed): `{"shutdown":ISO,"clean":true,"boot_id":ID}` at a clean stop,
  *   and `{"boot":ISO,"boot_id":ID}` when the host has started (the first boot line has no `boot_id`). The host was down
  *   from the shutdown line to the boot, or, with no shutdown since the boot before (a crash, a heat power-off), from the
- *   last line before the boot. `boot_id` is not read.
+ *   last line before the boot; the span starts one line earlier still, because that last line may be the new boot's own
+ *   heartbeat (kraken, q-20261213T184701-46511100). `boot_id` is not read.
  * File order is not time order: on a resume the heartbeat can be written BEFORE the event's own line (server1, 2026-12-09
  * 07:18:00Z, and twice more), and its time can be a second or two before the event's. So the spans below go by time.
  *
@@ -41,8 +42,6 @@ export const SLEEP_LOG_ENV = "LETHAL_SLEEP_LOG";
 export const SLEEP_LOG_DEFAULT = "/coord/host/sleep.jsonl";
 /** The longest heartbeat gap that still counts as covered: 5 min plus the 10 s landing window. */
 export const MAX_BEAT_GAP_MS = 310_000;
-/** PR-845: a heartbeat this close before a boot may be the new boot's own, so it does not say the host was up before. */
-const BOOT_BEAT_MS = 60_000;
 const KINDS = new Set(["suspend", "hibernate", "hybrid-sleep", "suspend-then-hibernate"]);
 
 export type SleepEntry =
@@ -199,7 +198,8 @@ function downSpans(
     const down = downs.find((d) => d > prevBoot && d <= toMs);
     out.push({
       type: "void",
-      fromMs: down ?? lastBefore(times, toMs - BOOT_BEAT_MS),
+      // One line earlier than the last one before the boot: that one may be the new boot's own heartbeat.
+      fromMs: down ?? lastBefore(times, lastBefore(times, toMs)),
       toMs,
       what:
         down !== undefined

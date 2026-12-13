@@ -30,6 +30,7 @@ const log = (...lines: string[]) => parseSleepLog(lines.join("\n"));
 describe("PR-845: boot, shutdown and unknown lines void only the time beside them", () => {
   // server1's real lines around its two boots (times only; the boot ids are invented).
   const REAL = [
+    '{"alive":"2026-12-12T13:55:08Z"}',
     '{"alive":"2026-12-12T14:00:08Z"}',
     '{"alive":"2026-12-12T14:05:03Z"}',
     '{"boot":"2026-12-12T14:09:42Z"}',
@@ -53,15 +54,17 @@ describe("PR-845: boot, shutdown and unknown lines void only the time beside the
   const clean = (from: string, to: string) =>
     judge(REAL_CLEAN, `2026-12-13T${from}Z`, `2026-12-13T${to}Z`, "2026-12-13T16:16:00Z");
 
-  // The unclean gap is 279 s, under MAX_BEAT_GAP_MS, so ONLY the boot rule can void it.
-  test("a boot with no shutdown (and no boot_id): void from the last line before it, and said to be unclean", () => {
+  // The unclean gap (14:05:03 to 14:09:42) is 279 s, under MAX_BEAT_GAP_MS, so ONLY the boot rule can void it. The span
+  // starts one heartbeat earlier (kraken's margin). Red: start it at 14:05:03.
+  test("a boot with no shutdown (and no boot_id): void from one line before the last, and said to be unclean", () => {
     const why =
-      "unknown: the host stopped uncleanly (no shutdown line: a crash or a power-off) and booted again, 2026-12-12T14:05:03Z to 2026-12-12T14:09:42Z, which overlaps the window";
+      "unknown: the host stopped uncleanly (no shutdown line: a crash or a power-off) and booted again, 2026-12-12T14:00:08Z to 2026-12-12T14:09:42Z, which overlaps the window";
     expect(unclean("14:06:00", "14:07:00")).toBe(why); // inside
-    expect(unclean("14:04:00", "14:06:00")).toBe(why); // over its start
+    expect(unclean("14:01:00", "14:04:00")).toBe(why); // inside the margin
+    expect(unclean("13:59:00", "14:01:00")).toBe(why); // over its start
     expect(unclean("14:09:00", "14:12:00")).toBe(why); // over its end
-    expect(unclean("14:04:00", "14:12:00")).toBe(why); // around it
-    expect(unclean("14:01:00", "14:04:00")).toBe("clean"); // wholly before
+    expect(unclean("13:59:00", "14:12:00")).toBe(why); // around it
+    expect(unclean("13:56:00", "13:59:00")).toBe("clean"); // wholly before
     expect(unclean("14:10:00", "14:14:00")).toBe("clean"); // wholly after
   });
 
@@ -83,7 +86,7 @@ describe("PR-845: boot, shutdown and unknown lines void only the time beside the
     const at = (from: string, to: string) =>
       judge(lines, `2026-12-13T${from}Z`, `2026-12-13T${to}Z`, "2026-12-13T16:19:00Z");
     expect(at("16:16:00", "16:17:00")).toContain("stopped uncleanly");
-    expect(at("16:07:00", "16:14:00")).toBe("clean");
+    expect(at("16:07:00", "16:09:00")).toBe("clean");
   });
 
   test("an unknown type voids only the time around it (one line earlier in time), and names the line and the type", () => {
@@ -124,16 +127,19 @@ describe("PR-845: boot, shutdown and unknown lines void only the time beside the
 
   // Red: start the gap at the line before the boot in the file, or at a beat seconds before the boot.
   test.each([
-    ["after", "14:10:02"],
-    ["a second before", "14:09:41"],
-  ])("a boot logged after a heartbeat dated %s it still voids the crash gap", (_when, early) => {
-    const lines = [...REAL.slice(0, 2), `{"alive":"2026-12-12T${early}Z"}`, ...REAL.slice(2)];
-    const at = (from: string, to: string) =>
-      judge(lines, `2026-12-12T${from}Z`, `2026-12-12T${to}Z`, "2026-12-12T14:16:00Z");
-    expect(at("14:06:00", "14:07:00")).toContain("2026-12-12T14:05:03Z to 2026-12-12T14:09:42Z");
-    expect(at("14:01:00", "14:04:00")).toBe("clean");
-    expect(at("14:10:30", "14:14:00")).toBe("clean");
-  });
+    ["after", "14:10:02", "14:00:08"],
+    ["a second before", "14:09:41", "14:05:03"],
+  ])(
+    "a boot logged after a heartbeat dated %s it still voids the crash gap",
+    (_w, early, from0) => {
+      const lines = [...REAL.slice(0, 3), `{"alive":"2026-12-12T${early}Z"}`, ...REAL.slice(3)];
+      const at = (from: string, to: string) =>
+        judge(lines, `2026-12-12T${from}Z`, `2026-12-12T${to}Z`, "2026-12-12T14:16:00Z");
+      expect(at("14:06:00", "14:07:00")).toContain(`2026-12-12T${from0}Z to 2026-12-12T14:09:42Z`);
+      expect(at("13:56:00", "13:59:00")).toBe("clean");
+      expect(at("14:10:30", "14:14:00")).toBe("clean");
+    },
+  );
 
   // Red: read a shutdown as a plain sign of life when no boot follows it, or let the second one replace the first.
   test("a shutdown with no boot after it voids from the shutdown on; a lost boot line voids to the next boot", () => {
