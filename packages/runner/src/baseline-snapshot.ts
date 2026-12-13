@@ -300,13 +300,25 @@ export type PrintRequest = {
   readonly links: LinkPolicy;
   readonly skipRootControl: boolean;
 };
-export type PrintAnswer =
+export type PrintResult =
   | { readonly id: number; readonly print: string }
   | {
       readonly id: number;
       readonly link: { readonly linkPath: string; readonly root: string; readonly message: string };
     }
   | { readonly id: number; readonly error: string };
+/** PR-807: `ms` is the worker's own time in the walk, the reads and the hash. TIMING ONLY: no check reads it. */
+export type PrintAnswer = PrintResult & { readonly ms: number };
+
+/**
+ * PR-807 (R1156): the two figures that split a bound check's wall time, for the serve-entries line: ms inside the
+ * workers, and worker starts. The rest of a check is waiting (a worker's start, the queue, this thread being busy) and
+ * the small checks beside the prints. Process-wide, so the baseline's few prints are in them too.
+ */
+const poolCounts = { workerMs: 0, starts: 0 };
+export const printPoolCounts = (): { readonly workerMs: number; readonly starts: number } => ({
+  ...poolCounts,
+});
 
 type Held = { resolve: (print: string) => void; reject: (err: Error) => void };
 type Slot = {
@@ -332,6 +344,7 @@ function answerToResult(a: PrintAnswer, h: Held): void {
 
 function newSlot(): Slot {
   const worker = new Worker(new URL("./bound-print-worker.ts", import.meta.url));
+  poolCounts.starts += 1;
   const slot: Slot = { worker, held: new Map(), idle: undefined };
   // Leaves the pool, rejects what it held, ends the thread. Safe to call twice (an error is followed by a close).
   const fail = (why: string) => {
@@ -357,6 +370,7 @@ function newSlot(): Slot {
     const h = slot.held.get(ev.data.id);
     if (h === undefined) return;
     slot.held.delete(ev.data.id);
+    poolCounts.workerMs += ev.data.ms;
     if (slot.held.size === 0) armIdle();
     // Settled OUTSIDE this message's dispatch. Settled inside it, the caller's continuation (a refused check, then the
     // next send) posted the next request to this same port mid-dispatch, and in Bun 1.4.4 that request's answer was never
