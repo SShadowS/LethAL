@@ -8,7 +8,7 @@ import { Database } from "bun:sqlite";
  * Nothing here is read with the knob off. Nothing here decides a verdict.
  */
 import { createHash } from "node:crypto";
-import { mkdirSync } from "node:fs";
+import { appendFileSync, mkdirSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { IDENTITY_SCHEME } from "@lethal/schemata";
@@ -24,6 +24,7 @@ import {
   type LineEvidence,
   type PlanSettings,
   type PlannedMethod,
+  REPLAY_EVIDENCE_FORMAT,
   type ReplayRound,
   parseRound,
 } from "./bc-warm-evidence";
@@ -896,6 +897,43 @@ export function reuseFlush(b: ReuseBatch, clean: boolean): number {
         n += 1;
   b.pending.clear();
   return n;
+}
+
+/** PR-847: the format of a side-file line. The payload's own formats are not in the key parts, so they are written too. */
+export const WITHHELD_FORMAT = 1;
+
+/**
+ * PR-847 (R1400): writes the queued entries of a batch whose tier state is unknown to a side file. Nothing opens that
+ * file, so it can never lend. Never throws: it runs before the batch's attestation gate, which must still run. The caller
+ * clears the queue (`reuseFlush(b, false)`). Returns what the warning says about it.
+ */
+export function reuseWithhold(
+  b: ReuseBatch,
+  path: string,
+  note: { readonly batch: number } & Readonly<Record<string, unknown>>,
+): string {
+  if (b.pending.size === 0) return "this batch had no new evidence";
+  if (b.store.path === ":memory:") return "NOT kept: the evidence store is in memory";
+  try {
+    const lines = [...b.pending].map(([seqKey, e]) =>
+      JSON.stringify({
+        format: WITHHELD_FORMAT,
+        seqFormat: SEQ_EVIDENCE_FORMAT,
+        replayFormat: REPLAY_EVIDENCE_FORMAT,
+        runId: b.runId,
+        at: b.now(),
+        ...note,
+        seqKey,
+        parts: e.parts,
+        payload: e.payload,
+      }),
+    );
+    // The leading newline keeps a line torn by a crash away from the next batch's first line.
+    appendFileSync(path, `\n${lines.join("\n")}\n`);
+    return `kept in ${path}, ${lines.length} entries`;
+  } catch (e) {
+    return `NOT kept: ${e instanceof Error ? e.message : String(e)}`;
+  }
 }
 
 /**

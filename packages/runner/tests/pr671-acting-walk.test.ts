@@ -1,9 +1,16 @@
 import { Database } from "bun:sqlite";
 import { afterAll, describe, expect, spyOn, test } from "bun:test";
-import { copyFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+} from "node:fs";
 import { readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import type { CompiledArtifact } from "../src/artifact";
 import type {
   BackendCapabilities,
@@ -179,6 +186,9 @@ class Stub implements ExecutionBackend {
   middleCoveredBy?: ReadonlySet<string>;
   /** R1289 item 7: no unmutated replay reaches the third target's lines (its mutants decide E0). */
   middleUnreached = false;
+  /** PR-847: each test's own time under a mutant; the baseline's own time is its duration. */
+  mutantOwnMs = 1000;
+  deploys = 0;
   private m1Calls = 0;
   private failed = false;
   private capped = false;
@@ -199,6 +209,7 @@ class Stub implements ExecutionBackend {
     return { ok: true, details: "stub" };
   }
   async deploy(dir: string): Promise<CompiledArtifact> {
+    this.deploys += 1;
     const appManifest = JSON.parse(await readFile(join(dir, "app.json"), "utf8")) as {
       id: string;
       version: string;
@@ -240,11 +251,13 @@ class Stub implements ExecutionBackend {
       !(f.once === true && this.failed);
     if (killed) this.failed = true;
     const fails = flakyFails || killed;
+    const baselineMs = this.slow === ref.method ? 200_000 : BASELINE_MS;
     return {
       ref,
       outcome: fails ? "fail" : "pass",
       ...(fails ? { failureMessage: killed ? "planted" : "flaky" } : {}),
-      durationMs: active === null ? (this.slow === ref.method ? 200_000 : BASELINE_MS) : 5,
+      durationMs: active === null ? baselineMs : 5,
+      ...(active === null ? { measuredDurationMs: baselineMs } : {}),
       ...(active === null
         ? {
             coverage: {
@@ -328,7 +341,7 @@ class Stub implements ExecutionBackend {
           : ("pass" as const),
       ...(i === stopAt ? { failureMessage: "planted" } : {}),
       durationMs: 5,
-      measuredDurationMs: 1000,
+      measuredDurationMs: active === null ? 1000 : this.mutantOwnMs,
       sessionId,
       testRunsBefore: 0,
       attestation: { observedAny: !this.noAttest, identityMismatch: false },
@@ -408,6 +421,9 @@ async function go(o: {
   readonly testsAl?: string;
   readonly other?: true;
   readonly middle?: true;
+  /** PR-847: the monitor's host readers. The default lowers the fewest readings to 1, because the fake has only a few. */
+  readonly tier?: (b: Stub) => SessionConfig["tierSlowdownHost"];
+  readonly maxGuardsPerBatch?: number;
 }) {
   const backend = new Stub();
   o.setup?.(backend);
@@ -426,6 +442,8 @@ async function go(o: {
     resourceServerInstance: "BC",
     quarantineDir: scratch("lethal-acting-quarantine-"),
     ...(o.prune !== undefined ? { bcReachPrune: o.prune } : {}),
+    tierSlowdownHost: o.tier?.(backend) ?? { minReadings: 1 },
+    ...(o.maxGuardsPerBatch !== undefined ? { maxGuardsPerBatch: o.maxGuardsPerBatch } : {}),
     lease: {
       client: new OkLease(),
       serverGeneration: async () => GEN,
@@ -2010,5 +2028,174 @@ describe("PR-671 step 4 (§9): the report's prune fields", () => {
         mutants: [{ ...m0, prune: { ...(m0?.prune as object), decision: "SUFFIX" } }, ...rest],
       }).length,
     ).toBeGreaterThan(0);
+  });
+});
+
+describe("PR-847 (R1400): a seeding run stores only from a tier known not to have slowed", () => {
+  const CODE = "replay-evidence-not-stored";
+  const rowsIn = (path: string, table: string): Record<string, unknown>[] => {
+    if (!existsSync(path)) return [];
+    const db = new Database(path);
+    try {
+      const there = db.query("SELECT 1 FROM sqlite_master WHERE name = ?").get(table) !== null;
+      return there ? (db.query(`SELECT * FROM ${table}`).all() as Record<string, unknown>[]) : [];
+    } finally {
+      db.close();
+    }
+  };
+  const stored = (path: string) => ({
+    evidence: rowsIn(path, "bc_replay_evidence").length,
+    files: rowsIn(path, "bc_prune_qualification")
+      .map((r) => String(r.file))
+      .sort(),
+  });
+  const sideFiles = (path: string) =>
+    readdirSync(dirname(path)).filter((f) => f.includes(".withheld."));
+  const said = (r: { warnings: { code: string; message: string }[] }) =>
+    r.warnings.filter((w) => w.code === CODE).map((w) => w.message);
+  const verdicts = (r: { report: SessionReport }) =>
+    r.report.mutants.map((m) => [m.mutantCode, m.verdict]);
+  const unreadable = () => ({
+    minReadings: 1,
+    sleep: () => {
+      throw new Error("planted: malformed log");
+    },
+  });
+  const clean = () => ({ minReadings: 1, sleep: () => ({ verdict: "clean" as const }) });
+
+  test("an unreadable suspend log stores nothing and names it; the same run with a clean log stores both", async () => {
+    const path = evidencePath();
+    const bad = await go({ prune: shadowSeed(path), tier: unreadable });
+    expect(stored(path)).toEqual({ evidence: 0, files: [] });
+    expect(said(bad)).toHaveLength(1);
+    expect(said(bad)[0]).toContain("suspend log");
+    expect(said(bad)[0]).toContain("SandboxLogic.Codeunit.al");
+    const side = sideFiles(path);
+    expect(side).toHaveLength(1);
+    expect(said(bad)[0]).toContain(`kept in ${join(dirname(path), side[0] ?? "")}`);
+
+    const goodPath = evidencePath();
+    const good = await go({ prune: shadowSeed(goodPath), tier: clean });
+    expect(stored(goodPath).evidence).toBeGreaterThan(0);
+    expect(stored(goodPath).files).toEqual(["SandboxLogic.Codeunit.al"]);
+    expect(said(good)).toEqual([]);
+    expect(sideFiles(goodPath)).toEqual([]);
+    expect(verdicts(bad)).toEqual(verdicts(good));
+
+    // A later run on each store: the withheld keys are a miss, the stored ones are lent.
+    const reuseState = async (p: string) => {
+      const r = await go({
+        prune: { mode: "shadow", doubleReplay: false, reuse: { storePath: p } },
+        tier: clean,
+      });
+      r.store.close();
+      return (r.payload.replay as { reuse: { state: string } }).reuse.state;
+    };
+    expect(await reuseState(path)).toBe("miss");
+    expect(await reuseState(goodPath)).toBe("audit-ok");
+    bad.store.close();
+    good.store.close();
+  });
+
+  test("the real minimum of 50 readings: a few are too few, 60 tests per mutant are enough", async () => {
+    const real = () => ({ sleep: () => ({ verdict: "clean" as const }) });
+    const few = evidencePath();
+    const r = await go({ prune: shadowSeed(few), tier: real });
+    expect(stored(few)).toEqual({ evidence: 0, files: [] });
+    expect(said(r)[0]).toContain("too few readings");
+    r.store.close();
+
+    const enough = evidencePath();
+    const many = `codeunit 79100 "Sandbox Tests"
+{
+    Subtype = Test;
+
+${Array.from({ length: 60 }, (_, i) => `    [Test]\n    procedure T${i + 1}() begin end;`).join("\n")}
+}
+`;
+    const g = await go({ prune: shadowSeed(enough), tier: real, testsAl: many });
+    expect(said(g)).toEqual([]);
+    expect(stored(enough).evidence).toBeGreaterThan(0);
+    expect(stored(enough).files).toEqual(["SandboxLogic.Codeunit.al"]);
+    g.store.close();
+  });
+
+  test("a hot batch that the monitor did not confirm stores nothing", async () => {
+    const path = evidencePath();
+    const r = await go({
+      prune: shadowSeed(path),
+      tier: clean,
+      setup: (b) => {
+        b.mutantOwnMs = 3 * BASELINE_MS;
+      },
+    });
+    expect(stored(path)).toEqual({ evidence: 0, files: [] });
+    expect(said(r)[0]).toContain("hot, not confirmed");
+    r.store.close();
+  });
+
+  test("a batch that read nothing leaves out only its own files; the batch before it keeps what it earned", async () => {
+    const path = evidencePath();
+    const r = await go({
+      prune: shadowSeed(path),
+      other: true,
+      maxGuardsPerBatch: 1,
+      tier: (b) => ({
+        minReadings: 1,
+        sleep: () =>
+          b.deploys > 1 ? { verdict: "unknown", why: "planted" } : { verdict: "clean" },
+      }),
+    });
+    expect(r.backend.deploys).toBe(2); // the risk is present: one file per batch
+    expect(stored(path).evidence).toBeGreaterThan(0);
+    expect(stored(path).files).toEqual(["SandboxLogic.Codeunit.al"]);
+    expect(said(r)).toHaveLength(1);
+    expect(said(r)[0]).toContain("batch 2");
+    expect(said(r)[0]).toContain("SandboxOther.Codeunit.al");
+    expect(said(r)[0]).not.toContain("SandboxLogic.Codeunit.al");
+    r.store.close();
+  });
+
+  test("one warning per reason, however many batches", async () => {
+    const path = evidencePath();
+    const r = await go({
+      prune: shadowSeed(path),
+      other: true,
+      maxGuardsPerBatch: 1,
+      tier: unreadable,
+    });
+    expect(r.backend.deploys).toBe(2);
+    expect(stored(path)).toEqual({ evidence: 0, files: [] });
+    expect(said(r)).toHaveLength(1);
+    expect(sideFiles(path)).toHaveLength(1);
+    r.store.close();
+  });
+
+  test("a side file that cannot be written changes no verdict, and the warning says NOT kept", async () => {
+    // The store's own name fits a file name (with SQLite's "-journal"); the side file's longer one does not.
+    const path = join(dirname(evidencePath()), `${"e".repeat(235)}.sqlite`);
+    const r = await go({ prune: shadowSeed(path), tier: unreadable });
+    const control = await go({ prune: shadowSeed(evidencePath()), tier: clean });
+    expect(said(r)).toHaveLength(1);
+    expect(said(r)[0]).toContain("NOT kept: ");
+    expect(sideFiles(path)).toEqual([]);
+    expect(verdicts(r)).toEqual(verdicts(control));
+    r.store.close();
+    control.store.close();
+  });
+
+  test("a batch that is unclean for another reason does not blame the tier and writes no side file", async () => {
+    const path = evidencePath();
+    const r = await go({
+      prune: shadowSeed(path),
+      tier: unreadable,
+      setup: (b) => {
+        b.noAttest = true;
+      },
+    });
+    expect(stored(path)).toEqual({ evidence: 0, files: [] });
+    expect(said(r)).toEqual([]);
+    expect(sideFiles(path)).toEqual([]);
+    r.store.close();
   });
 });
