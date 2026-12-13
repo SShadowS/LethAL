@@ -65,3 +65,38 @@ state on six channels), PR-344's measurements, and unit test 2. This limit is st
   it runs after the fill, as in PR-717.
 - **Effect:** S and P run the same baseline, so the comparison holds. The baseline's wall is not comparable with PR-717's
   arms, and the control (the baseline wall before the pass) compares S with P only.
+
+## Amendment 2 (2026-12-13, before any arm ran): 8 shared cores
+lethal now runs on cores 8-15 of server1 (8-11 fast, 12-15 slow), with alrunner on 0-7 and tsal on 16-19. The window is
+21:30Z to 03:30Z, 2026-12-13, or the next night in the same hours. S and P are compared only with each other, on the
+same cores, so the A/B stays valid. Arms, builds, al-runner (edge-a71594324), config, scope and pass bars 1-4 do not
+change. These do:
+1. **Cores:** both arms, their samplers, the two native builds and the S9 and P9 smokes run on 8-15.
+2. **Workers:** `--workers 7` in both arms, not 8: at most 8 jobs, and LethAL itself is the eighth. al-runner's
+   dotnet sidecar answers while its lane waits, so it adds no job. The pass uses one daemon at a time either way.
+3. **Order:** S1, P1, S2, P2, interleaved, never in blocks. An arm starts only with 90 minutes or more of the window
+   left; one still running at the window's end is stopped and VOID.
+4. **Start:** the 10-minute load1 check is dropped (load1 now counts the other projects). The cooling check before each
+   arm stays, at kraken's new limit: acpitz below 102 C on three readings (was 90). If it never passes, the sequence
+   stops. The slot itself admits at the same limit, so each arm's checkout is its measured commit plus PR-844's two
+   commits (50228e35b, 1a69b5ccb): S = 2a38cdb3e -> 6de395502, P = d7e29be83 -> 6edc41d92. They change only
+   `scripts/heat-rule.ts`, `scripts/heavy-slot.sh` (a comment) and three test files. Each arm checks its HEAD, that the
+   checkout is clean, and that nothing outside `scripts/` differs from its measured commit.
+5. **Heat:** acpitz is read every 5 s. 103 C or more twice in a row stops the arm and the sequence. 100 C is normal.
+6. **Outside CPU replaces "load1 above 30":** the CPU used on 8-15 by anything outside the arm's process tree, in
+   cores, every 10 s. The limit, over the arm's pass: **mean above 2.0 cores, or 6 samples in a row (60 s) above 4.0**.
+   Above it the arm is VOID for time only; its lists still count. The baseline phase's figure is reported, not judged:
+   control 1 judges that phase.
+7. **VOID for everything, lists too:** a 103 C stop, an outage, a window-end stop, or an overlap with a suspend in
+   `/coord/host/sleep.jsonl`.
+8. **A voided arm is not rerun on its own.** Its pair has no time result; a new pair (S3, P3) runs only on the
+   orchestrator's go.
+9. **No difference shown:** let D be mean(S) minus mean(P) of the pass times, and the spread be the larger of |S1 - S2|
+   and |P1 - P2|. If D is smaller than the spread, the time result reads "no difference shown", with no ratio, and bar 2
+   is not met. With fewer than two valid arms of a kind there is no spread, so no time result is claimed.
+10. **Logged per arm:** acpitz, the clock of cores 8-15, load1, outside CPU, the top processes, and the power mode.
+    The result says the box was shared.
+
+**Predicted on 8-15:** S's pass 200 to 600 s (PR-717's serial arms took 169 to 339 s on cores 0-11); P's at most 0.3 of
+S's. The baseline before it 15 to 45 min, an arm 35 to 75 min, the four arms 2.5 to 5 h. A time outside the prediction
+is reported, and voids nothing.
