@@ -19,7 +19,8 @@
 // The wait is skipped only by LETHAL_HEAT_WAIT_SKIP=1 under GitHub Actions (CI has no acpitz); anywhere else that
 // variable is refused (exit 2).
 // Test seams (the test preload sets them; nothing else should): LETHAL_THERMAL_ROOT (default /sys/class/thermal),
-// LETHAL_HEAT_INTERVAL_S, LETHAL_HEAT_WAIT_MAX_S, LETHAL_HEAVY_JOBS_MAX, LETHAL_HEAT_STOP_INTERVAL_S, LETHAL_HEAT_GRACE_S.
+// LETHAL_HEAT_INTERVAL_S, LETHAL_HEAT_WAIT_MAX_S, LETHAL_HEAVY_JOBS_MAX, LETHAL_HEAT_STOP_INTERVAL_S, LETHAL_HEAT_GRACE_S,
+// LETHAL_HEAT_LEFTOVER_S.
 // R1378: the rule's job-count cap (`HEAVY_JOBS_MAX`) lives here too; heavy-slot's guard, corpus-snapshot's in-slot
 // guard and v3-timing's in-slot check (`otherHeavy`) apply it.
 import { spawn, spawnSync } from "node:child_process";
@@ -206,6 +207,11 @@ export const JOB_CORES = "8-15";
 export const STOP_INTERVAL_S = 5;
 /** After SIGTERM a stopped job's process group gets this long, then SIGKILL. */
 export const STOP_GRACE_S = 10;
+/**
+ * What a command leaves running after it has ended gets this long, then it is stopped, so one forgotten process cannot
+ * hold the only slot for ever. Above the 3.5 min that a clean LethAL exit took on a BC server.
+ */
+export const LEFTOVER_MAX_S = 600;
 /** The exit code of a job stopped for heat. */
 export const HEAT_STOP_EXIT = 103;
 
@@ -338,8 +344,9 @@ function recordStop(): void {
 
 /**
  * Runs `cmd` on `cores` in its own session and stops ONLY that job on the heat rule, so what the caller started beside
- * it (a lease heartbeat, a signal writer) lives on. It returns when the whole session has ended, not its leader alone, so
- * a slot is never freed under a job that still works. The command's own exit code; HEAT_STOP_EXIT when stopped for heat;
+ * it (a lease heartbeat, a signal writer) lives on. It returns when the whole session has ended, not its leader alone
+ * (at most LEFTOVER_MAX_S later), so a slot is never freed under a job that still works. Not seen: a child that started
+ * its own session and whose parent has ended (a daemon). The command's own exit code; HEAT_STOP_EXIT when stopped for heat;
  * 2 when the sensor cannot be read, before the start (the command never runs) or twice in a row during it (stopped).
  * A SIGKILL of this guard kills the job's leader too (`--pdeathsig`), but not the leader's own children.
  */
@@ -348,6 +355,10 @@ async function runGuarded(root: string, cores: string, cmd: readonly string[]): 
   const ci = process.env.GITHUB_ACTIONS === "true";
   const read = () =>
     ci && process.env.LETHAL_HEAT_WAIT_SKIP === "1" ? Number.NEGATIVE_INFINITY : readZoneC(root);
+  // Read before the start, so a bad setting never throws with a job running.
+  const intervalS = seconds("LETHAL_HEAT_STOP_INTERVAL_S", STOP_INTERVAL_S);
+  const graceS = seconds("LETHAL_HEAT_GRACE_S", STOP_GRACE_S);
+  const leftoverS = seconds("LETHAL_HEAT_LEFTOVER_S", LEFTOVER_MAX_S);
   read(); // no sensor: throws before anything starts
   const pinned = ci ? cmd : ["taskset", "-c", cores, ...cmd];
   const child = spawn("setpriv", ["--pdeathsig", "KILL", ...pinned], {
@@ -371,35 +382,58 @@ async function runGuarded(root: string, cores: string, cmd: readonly string[]): 
       process.kill(pid, sig);
     } catch {} // it has ended
   };
-  const pids = (): number[] => {
+  /** The job's live processes; undefined when `ps` fails, which is "not known", never "none". */
+  const pids = (): number[] | undefined => {
     if (child.pid === undefined) return [];
-    const ps = spawnSync("ps", ["-eo", "pid=,ppid=,sid=,stat="], { encoding: "utf8" });
-    if (ps.status !== 0) throw new Error(`ps failed (exit ${ps.status})`);
-    return jobPids(ps.stdout, child.pid);
+    const ps = spawnSync("ps", ["-eo", "pid=,ppid=,sid=,stat="], {
+      encoding: "utf8",
+      timeout: 5000,
+    });
+    return ps.status === 0 ? jobPids(ps.stdout, child.pid) : undefined;
+  };
+  /** The job's process group, for when `ps` cannot name its processes. */
+  const group = (sig: NodeJS.Signals): void => {
+    if (child.pid !== undefined) signal(-child.pid, sig);
   };
   const sleep = (s: number) => new Promise<void>((r) => setTimeout(r, s * 1000));
   const stop = async () => {
     // What is seen now stays on the list: a child in its own session is no longer ours by `ps` once its parent has ended.
     const job = new Set<number>();
-    const graceS = seconds("LETHAL_HEAT_GRACE_S", STOP_GRACE_S);
     const t0 = performance.now();
-    do {
-      for (const p of pids()) {
+    let left = pids();
+    if (left === undefined) group("SIGTERM");
+    while (left?.length !== 0 && performance.now() - t0 < graceS * 1000) {
+      for (const p of left ?? []) {
         if (job.has(p)) continue;
         job.add(p);
         signal(p, "SIGTERM");
       }
       await sleep(0.1);
-    } while (pids().length > 0 && performance.now() - t0 < graceS * 1000);
-    for (const p of new Set([...job, ...pids()])) signal(p, "SIGKILL");
+      left = pids();
+    }
+    // Again for what was started between a `ps` and its SIGKILL.
+    for (let i = 0; i < 5; i++) {
+      group("SIGKILL");
+      for (const p of i === 0 ? new Set([...job, ...(left ?? [])]) : (left ?? []))
+        signal(p, "SIGKILL");
+      await sleep(0.05);
+      left = pids();
+      if (left?.length === 0) return;
+    }
+    console.error(
+      `heat-rule: could not confirm that all of the job has ended: ${left ?? "ps failed"}`,
+    );
   };
   for (const sig of ["SIGTERM", "SIGINT", "SIGHUP", "SIGQUIT"] as const)
     process.on(sig, () => {
-      if (child.pid !== undefined) signal(-child.pid, sig);
+      const left = code === undefined ? undefined : pids(); // what the command left may be in any group
+      if (left === undefined) group(sig);
+      else for (const p of left) signal(p, sig);
     });
   process.on("SIGTSTP", () => {}); // a suspended guard would leave the job unwatched
   const at = () => new Date().toISOString();
-  let said = false;
+  let waitingSince: number | undefined;
+  let overdue = false;
   try {
     const r = await watchHeat({
       read,
@@ -407,14 +441,20 @@ async function runGuarded(root: string, cores: string, cmd: readonly string[]): 
       running: () => {
         if (code === undefined) return true;
         const left = pids();
-        if (left.length > 0 && !said)
+        if (left?.length === 0) return false;
+        const names = `pid ${left?.join(", ") ?? "unknown (ps failed)"}`;
+        if (waitingSince === undefined) {
+          waitingSince = performance.now();
           console.error(
-            `heat-rule: the command ended (rc=${code}), but pid ${left.join(", ")} of it still run(s); waiting`,
+            `heat-rule: the command ended (rc=${code}), but ${names} of it still run(s); waiting`,
           );
-        said = true;
-        return left.length > 0;
+        }
+        overdue = performance.now() - waitingSince >= leftoverS * 1000;
+        if (overdue)
+          console.error(`heat-rule: ${names} still run(s) after ${leftoverS} s; stopping it`);
+        return !overdue;
       },
-      intervalS: seconds("LETHAL_HEAT_STOP_INTERVAL_S", STOP_INTERVAL_S),
+      intervalS,
     });
     if (r.end === "hot") {
       console.error(
@@ -424,6 +464,7 @@ async function runGuarded(root: string, cores: string, cmd: readonly string[]): 
       await stop();
       return HEAT_STOP_EXIT;
     }
+    if (overdue) await stop();
     console.error(`heat-rule: done rc=${code}, ${HEAT_ZONE} max ${r.maxC} C`);
     return code ?? 1;
   } catch (e) {

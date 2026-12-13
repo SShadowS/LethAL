@@ -148,8 +148,13 @@ describe("PR-844 step B: the stop of a running job", () => {
   });
 
   // The real command, with a fake sensor and a `taskset` that records its cores (a CI host has fewer than 16).
-  const guarded = (root: string, cores: string, cmd: readonly string[]) => {
-    const bin = fakeTaskset();
+  const guarded = (
+    root: string,
+    cores: string,
+    cmd: readonly string[],
+    extra: Record<string, string> = {},
+    bin = fakeTaskset(),
+  ) => {
     const p = Bun.spawn(
       [process.execPath, join(import.meta.dir, "heat-rule.ts"), "run", cores, ...cmd],
       {
@@ -161,6 +166,7 @@ describe("PR-844 step B: the stop of a running job", () => {
           LETHAL_HEAT_GRACE_S: "0.3",
           LETHAL_HEAT_STOPS_FILE: join(bin, "stops.tsv"),
           GITHUB_ACTIONS: "", // there the job is not pinned
+          ...extra,
         },
         stdout: "pipe",
         stderr: "pipe",
@@ -249,6 +255,54 @@ describe("PR-844 step B: the stop of a running job", () => {
       expect(existsSync(left)).toBe(true);
       expect(await new Response(g.p.stderr).text()).toContain("still run(s); waiting");
     },
+  );
+
+  test.skipIf(process.platform === "win32")(
+    "what the command left running is stopped after the bound; the code stays the command's",
+    async () => {
+      const g = guarded(thermal([["acpitz", 90]]), "-", ["bash", "-c", `(${stubborn}) & exit 7`], {
+        LETHAL_HEAT_LEFTOVER_S: "0.3",
+      });
+      const pid = await firstPid(g.p);
+      expect(await g.p.exited).toBe(7);
+      expect(await ended(pid)).toBe(true);
+    },
+    15_000,
+  );
+
+  test.skipIf(process.platform === "win32")(
+    "a SIGTERM to the guard reaches what the command left running in another process group",
+    async () => {
+      const g = guarded(thermal([["acpitz", 90]]), "-", [
+        "bash",
+        "-c",
+        "set -m; (echo $BASHPID; while :; do sleep 0.05; done) & exit 7",
+      ]);
+      const pid = await firstPid(g.p);
+      const err = g.p.stderr.getReader();
+      for (let text = ""; !text.includes("waiting"); )
+        text += new TextDecoder().decode((await err.read()).value);
+      g.p.kill("SIGTERM");
+      expect(await g.p.exited).toBe(7);
+      expect(await ended(pid)).toBe(true);
+    },
+    15_000,
+  );
+
+  test.skipIf(process.platform === "win32")(
+    "a hot stop with a `ps` that fails still ends the job's process group: exit 103",
+    async () => {
+      const root = thermal([["acpitz", 90]]);
+      const bin = fakeTaskset();
+      writeFileSync(join(bin, "ps"), "#!/usr/bin/env bash\nexit 1\n", { mode: 0o755 });
+      const g = guarded(root, "-", ["bash", "-c", `(${stubborn}) & wait`], {}, bin);
+      const pid = await firstPid(g.p);
+      setC(root, 103);
+      expect(await g.p.exited).toBe(HEAT_STOP_EXIT);
+      expect(await ended(pid)).toBe(true);
+      expect(await new Response(g.p.stderr).text()).toContain("could not confirm");
+    },
+    15_000,
   );
 
   test.skipIf(process.platform === "win32")(
