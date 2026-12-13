@@ -58,8 +58,15 @@ export interface ShadowRow {
       /** One replay's wall time (ms); PR-653: the same key's rows carry the same figure. */
       readonly ms?: number;
       readonly replans?: number;
-      /** PR-653: set only with `LETHAL_BC_REACH_PRUNE_REUSE=1`; `key` since PR-671. */
-      readonly reuse?: { readonly state: string; readonly auditMs?: number; readonly key?: string };
+      /** Every replay of this sequence, the re-planned ones too. */
+      readonly keys?: readonly string[];
+      /** PR-653: set only with `LETHAL_BC_REACH_PRUNE_REUSE=1`; `lendingRun` only on a lent row; `key` since PR-671. */
+      readonly reuse?: {
+        readonly state: string;
+        readonly auditMs?: number;
+        readonly lendingRun?: number;
+        readonly key?: string;
+      };
     } | null;
     /** The mutant's own walk, per covering test (PR-606); `ownMs` is the test's own server time. */
     readonly steps?: readonly { readonly test: string; readonly ownMs?: number | null }[];
@@ -275,24 +282,49 @@ export const BASELINE_FACTOR_MIN = 1.5;
 export interface PricedRun {
   readonly rows: readonly ShadowRow[];
   readonly baseline: ReadonlyMap<string, number>;
+  /** Every replay the run stored (`bc_warm_replays.replay_key`), so one that no row names is seen. */
+  readonly replayKeys: readonly string[];
 }
 
-/** The sequences a run replayed itself, each once, with how many times it ran them: twice, and once more per re-plan. */
-function replayedSequences(rows: readonly ShadowRow[]) {
-  const out = new Map<string, { tests: readonly string[]; times: number }>();
+/**
+ * The sequences a run replayed itself, each once, with how many times it ran them: twice, and once more per re-plan.
+ * Lent means `lendingRun` is set, never the state: a key audited as ok is still replayed live when its lend is refused.
+ * A cost the rows cannot account for stops the scoring.
+ * shortcut: a replay that threw after a re-plan records 0 re-plans, so it is priced too low; fix it in the recorder.
+ */
+function replayedSequences({ rows, replayKeys }: PricedRun) {
+  const audits = auditsOf(rows);
+  const named = new Set<string>();
+  const out = new Map<string, { tests: readonly string[]; times: number; ms: number }>();
   for (const [i, { siteKey, mode, payload: p }] of rows.entries()) {
     if (mode !== "shadow" || p.replay == null) continue;
-    const state = p.replay.reuse?.state;
-    if (state === "hit" || state === "audit-ok") continue; // lent: an audit is paid by its own record
-    if (p.replay.ms === undefined)
-      throw new Error(`p1-warm-score: ${siteKey} has a replay without a time`);
-    // A row that reused the replay of an earlier row in memory says 0 or 1 ms; it shares that row's key.
-    if (p.replay.ms === 0) continue;
+    const { key, keys, ms, replans, reuse } = p.replay;
+    for (const k of keys ?? []) named.add(k);
+    if (key !== null) named.add(key);
+    // Rows before PR-671 have no `reuse.key`; for them the run must hold at least one audit record.
+    if (
+      reuse?.auditMs !== undefined &&
+      !(reuse.key === undefined ? audits.size > 0 : audits.has(reuse.key))
+    )
+      throw new Error(`p1-warm-score: ${siteKey} used an audit whose time was not recorded`);
+    if (reuse?.lendingRun !== undefined) continue;
+    if (ms === undefined) throw new Error(`p1-warm-score: ${siteKey} has a replay without a time`);
     if (p.tests === undefined) throw new Error(`p1-warm-score: ${siteKey} names no tests`);
-    const key = p.replay.key ?? `(failed replay, row ${i})`;
-    const times = Math.max(out.get(key)?.times ?? 0, 2 + (p.replay.replans ?? 0));
-    out.set(key, { tests: p.tests, times });
+    const id = key ?? `(failed replay, row ${i})`;
+    const before = out.get(id);
+    out.set(id, {
+      tests: p.tests,
+      times: Math.max(before?.times ?? 0, 2 + (replans ?? 0)),
+      ms: Math.max(before?.ms ?? 0, ms),
+    });
   }
+  const lost = replayKeys.filter((k) => !named.has(k));
+  if (lost.length > 0)
+    throw new Error(`p1-warm-score: ${lost.length} stored replay(s) are in no row: ${lost[0]}`);
+  // A row that reused an earlier row's replay in memory says 0 or 1 ms; the row that paid must be there too.
+  for (const [id, s] of out)
+    if (s.ms <= 1 && !id.startsWith("(failed"))
+      throw new Error(`p1-warm-score: the row that paid for replay ${id} is missing`);
   return [...out.values()];
 }
 
@@ -324,7 +356,7 @@ export function baselineScore(
       throw new Error(`p1-warm-score: audited key ${key} names no tests; pass --evidence <store>`);
     return tests;
   });
-  const replayed = replayedSequences(run.rows);
+  const replayed = replayedSequences(run);
   const paidAt = (at: ReadonlyMap<string, number>) =>
     sum(audited.map((t) => price(t, at))) + sum(replayed.map((s) => s.times * price(s.tests, at)));
   const { net } = score(run.rows);
@@ -333,6 +365,8 @@ export function baselineScore(
     run.baseline,
   );
   const paidMs = paidAt(run.baseline);
+  // A run that lends audits at least one key, so a run that paid nothing lost its records.
+  if (paidMs <= 0) throw new Error("p1-warm-score: the run paid for no replay and no audit");
   const netMs = skippedMs - paidMs;
   const enough = skippedMs >= BASELINE_FACTOR_MIN * paidMs;
   const firstPart =
@@ -345,8 +379,8 @@ export function baselineScore(
     skippedMs,
     paidMs,
     netMs,
-    /** Skipped divided by paid; `null` when nothing was paid. */
-    factor: paidMs === 0 ? null : skippedMs / paidMs,
+    /** Skipped divided by paid. */
+    factor: skippedMs / paidMs,
     auditedKeys: audited.length,
     replayedSequences: replayed.length,
     firstPart,
@@ -362,7 +396,12 @@ export function baselineScore(
     });
     /** How much faster or slower this run's baseline was than the seed's, at the median test. */
     const b = medianOf(ratios);
-    const seedOnceMs = sum(replayedSequences(seed.rows).map((s) => price(s.tests, seed.baseline)));
+    // Each sequence once, also when its layout changed mid-run and it was replayed under two keys: a larger sum would
+    // make this part easier to pass.
+    const seedTests = new Map(
+      replayedSequences(seed).map((s) => [JSON.stringify(s.tests), s.tests]),
+    );
+    const seedOnceMs = sum([...seedTests.values()].map((t) => price(t, seed.baseline)));
     if (seedNet.replayMs <= 0 || seedOnceMs <= 0)
       throw new Error("p1-warm-score: the seed run replayed nothing, so there is nothing to halve");
     const paid = net.replayMs + net.auditMs;
@@ -440,6 +479,19 @@ function readBaseline(path: string, runId: number): Map<string, number> {
   }
 }
 
+function readReplayKeys(path: string, runId: number): string[] {
+  const db = new Database(path, { readonly: true });
+  try {
+    return (
+      db.query("SELECT replay_key AS k FROM bc_warm_replays WHERE run_id = ?").all(runId) as {
+        k: string;
+      }[]
+    ).map((r) => r.k);
+  } finally {
+    db.close();
+  }
+}
+
 function readEvidence(path: string): Map<string, readonly string[]> {
   const db = new Database(path, { readonly: true });
   try {
@@ -472,6 +524,7 @@ if (import.meta.main) {
   const priced = (path: string, runId: number): PricedRun => ({
     rows: readRows(path, runId),
     baseline: readBaseline(path, runId),
+    replayKeys: readReplayKeys(path, runId),
   });
   const [store, run] = argv;
   if (store === undefined || run === undefined)
