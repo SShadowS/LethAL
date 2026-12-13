@@ -2,7 +2,8 @@
 // and a heat watcher beside a long run checks its thermal.sh log with it (`check`, PR-678's heatcheck.ts moved here).
 //
 //   bun scripts/heat-rule.ts admit              -> 0 admit, 75 still hot after the bounded wait (retry later), 2 no sensor
-//   bun scripts/heat-rule.ts check <heat.tsv>   -> 0 ok, 3 STOP_C, 4 rule (b); one line on stdout saying why
+//   bun scripts/heat-rule.ts check <heat.tsv>   -> 0 ok, 3 STOP_C, 4 rule (b); one line on stdout saying why.
+//                                                  1: the log has no acpitz reading (an error, never "ok")
 //
 // `admit` waits until the acpitz zone reads below ADMIT_BELOW_C on ADMIT_READINGS readings in a row, READING_INTERVAL_S
 // apart (as the lanes did by hand). It logs each wait on stderr. A missing sensor fails loudly (exit 2), never passes.
@@ -24,17 +25,17 @@ export const HEAT_ZONE = "acpitz";
  * to STOP_C (kraken, q-20261213T181641-258fdb76).
  */
 export const ADMIT_BELOW_C = 102;
-/**
- * A run stops at this many C or more on two acpitz readings in a row. The machine powers off at 106 C. PR-844: it
- * replaces rule (a), "60% of 10 minutes at 100 C or more", which would stop healthy runs at the normal ceiling.
- */
-export const STOP_C = 103;
 /** ... on this many readings in a row ... */
 export const ADMIT_READINGS = 3;
 /** ... this many seconds apart (thermal.sh logs at the same pace). */
 export const READING_INTERVAL_S = 10;
 /** The longest `admit` waits before it gives up with 75 (the caller retries; a --wait caller stays queued). */
 export const ADMIT_MAX_WAIT_S = 1800;
+/**
+ * A run stops at this many C or more on two acpitz readings in a row. The machine powers off at 106 C. PR-844: it
+ * replaces rule (a), "60% of 10 minutes at 100 C or more", which would stop healthy runs at the normal ceiling.
+ */
+export const STOP_C = 103;
 /** Rule (b): two readings in a row this close to a zone's critical trip stop a run. */
 export const RULE_B_MARGIN_C = 1;
 /**
@@ -165,6 +166,10 @@ export function checkHeatLog(tsv: string): { readonly code: 0 | 3 | 4; readonly 
     }
   }
   const ai = col(`${HEAT_ZONE}C`);
+  const c = last[ai] ?? "";
+  // A missing column or an empty cell is no reading: never "ok".
+  if (c === "" || !Number.isFinite(Number(c)))
+    throw new NoHeatSensorError(`${tsv}: no ${HEAT_ZONE}C reading in its last row`);
   if (prev !== undefined && Number(prev[ai]) >= STOP_C && Number(last[ai]) >= STOP_C)
     return {
       code: 3,

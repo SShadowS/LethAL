@@ -268,6 +268,15 @@ describe("checkHeatLog (PR-678's heatcheck, moved here)", () => {
     expect(checkHeatLog(readings(103, 102, 103)).code).toBe(0);
   });
 
+  // PR-844. Red: no check (it answered "ok: acpitz undefined C", or read an empty cell as 0 C).
+  test("a log with no acpitz column, or an empty cell, is an error, never ok", () => {
+    const f = join(tmp(), "heat.tsv");
+    writeFileSync(f, "epoch\tload1\n1000\t5\n1005\t5\n");
+    expect(() => checkHeatLog(f)).toThrow(NoHeatSensorError);
+    writeFileSync(f, "epoch\tacpitzC\tload1\n1000\t\t5\n1005\t\t5\n");
+    expect(() => checkHeatLog(f)).toThrow(NoHeatSensorError);
+  });
+
   test("(b): two readings within 1 C of a zone's trip", () => {
     const b = (x: number, y: number) =>
       log([row(1000, x), row(1010, y)], "thermal_zone0\tacpitz\t100\n");
