@@ -30,7 +30,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 Priority is deliberately not a column: the `order` field sets the ordering inside each section, and
 that ordering is the priority.
 
-**101 of 1361 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
+**104 of 1365 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
 
 ---
 
@@ -435,13 +435,15 @@ that ordering is the priority.
 - **R1335** · pr479-client-run.test.ts: the stalled-driver restore test failed once in a full VERIFY under load (a wall-clock readback budget of 0.6 s) and passes alone · [R1335.md](docs/roadmap/R1335.md) · done (822440fbb)
 - **R1336** · LethAL's own suspend check cannot see sub-second task freezes from failed suspend attempts; only /coord/host/sleep.jsonl can · [R1336.md](docs/roadmap/R1336.md) · done (77b37afaa)
 - **R1358** · A lost batch and a degraded window over the same row: the report always shows the lost batch, the store keeps whichever update ran first · [R1358.md](docs/roadmap/R1358.md) · done (e0a2624fd): PR-705. A lost batch's note wins over a degraded window's, the same in the store and the…
-- **R1362** · Under bc-reach-prune on, an R1174 re-walk runs a pruned survivor's dropped tests anyway: on a many-codeunit suite (DO) the prune may save little; the on A/B must measure it · [R1362.md](docs/roadmap/R1362.md) · tracked: PR-747
+- **R1362** · Under bc-reach-prune on, an R1174 re-walk runs a pruned survivor's dropped tests anyway: on a many-codeunit suite (DO) the prune may save little; the on A/B must measure it · [R1362.md](docs/roadmap/R1362.md) · closed 2026-12-13 — on on DO runs with --no-kill-ledger, as one setting: with the ledger on, a re-walk takes…
 - **R1365** · Three note-only gaps between the store and the report remain after R1358: a batch invalidated twice, a causeless error, and the tier-slowdown banner's window count · [R1365.md](docs/roadmap/R1365.md) · done (ba74cd2e0)
 - **R1367** · A baseline call that a stop signal ends is dropped from the session (R955) but its row stays in the store: test_results keeps one baseline row more than the batch's verdicts · [R1367.md](docs/roadmap/R1367.md) · done (b0d62c444): PR-710; a baseline call the stop signal cut writes no store row; known remainder: a signal…
 - **R1368** · On al-runner, a test that FAILS through an unprobed assumption carries no flag (al-runner flags passes only), so a kill that rests on a wrong assumption is scored as a sound kill with nothing to mark it · [R1368.md](docs/roadmap/R1368.md) · tracked: PR-838
 - **R1374** · A batch that is both lost and unattested keeps different notes in the store and the report, and can hold two notes in the store · [R1374.md](docs/roadmap/R1374.md) · done (8bded6fed): PR-728; the lost event is sent at the loss, teardown does not resend it, the gate writes…
 - **R1376** · A stranded-skip row keeps its note in the store but takes an invalidation's note in the report, so a --resume and the report disagree · [R1376.md](docs/roadmap/R1376.md) · done (8bded6fed): PR-728; the report keeps a cause-less error's own note (noteAfter), as the store does
 - **R1384** · The tier-slowdown banner can omit its NOTHING SCORED line while the run exits 4 (an earlier window, or carried rows) · [R1384.md](docs/roadmap/R1384.md) · done (10e3d4ed8)
+- **R1400** · Replay evidence and the prune's qualification are stored when the tier-slowdown monitor read nothing: 'not triggered' is taken as 'not slowed', so a slowed BC tier's data can be lent to later runs · [R1400.md](docs/roadmap/R1400.md) · tracked: PR-847
+- **R1402** · The reach prune's `on` mode has never run on Document Output: no run shows that its verdicts equal an unpruned run's there · [R1402.md](docs/roadmap/R1402.md) · tracked: PR-849
 
 ## Product gaps a real project hits
 
@@ -1406,6 +1408,8 @@ that ordering is the priority.
 - **R1396** · `scripts/heat-rule.test.ts` "above, then below within the bound" races the wall clock: on a loaded box heavy-slot.sh reads the cooled sensor first, never waits, and the test fails · [R1396.md](docs/roadmap/R1396.md) · tracked: PR-843
 - **R1397** · server1's suspend log now holds `boot` and `shutdown` lines, which `sleep-log.ts` rejects: the whole log reads as unreadable, and every run's timings are marked void · [R1397.md](docs/roadmap/R1397.md) · tracked: PR-845
 - **R1398** · The heat rule's limits are out of date (admit below 90 C, stop at 60% of 10 min at 100 C): the heavy slot hardly admits, and the stop and the cores are not part of the slot · [R1398.md](docs/roadmap/R1398.md) · tracked: PR-844
+- **R1401** · scripts/p1-warm-score.ts overstates the reach prune's saving: it counts every dropped test, but since PR-671 the acting mode drops only whole planned calls; PR-657's Queue net of +43.6 s is about +3.6 s by that rule · [R1401.md](docs/roadmap/R1401.md) · tracked: PR-848
+- **R1403** · For which suite shapes does bcdev's kill ledger cost more than it saves? On E-Mail the recorded real pair (R1235) and an offline replay differ, and a double count in the real pair's figures is being checked · [R1403.md](docs/roadmap/R1403.md) · tracked: PR-850
 
 ---
 
