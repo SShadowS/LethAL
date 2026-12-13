@@ -69,7 +69,7 @@ describe("admitWhenCool", () => {
     const ok = await admitWhenCool({
       read: () => {
         if (++reads > 1000) throw new Error("no bound: still reading");
-        return 99;
+        return 104;
       },
       sleep: async () => {},
       log: () => {},
@@ -84,31 +84,36 @@ describe("admitWhenCool", () => {
   test(`below ${ADMIT_BELOW_C} C ${ADMIT_READINGS} times in a row admits, 10 s apart, with no log`, async () => {
     expect(await run([60])).toEqual({ ok: true, reads: ADMIT_READINGS, slept: 20, logs: [] });
     // a hot reading between cool ones starts the count again
-    const r = await run([60, 60, 95, 60, 60, 60]);
+    const r = await run([60, 60, 104, 60, 60, 60]);
     expect([r.ok, r.reads]).toEqual([true, 6]);
   });
 
-  // Red: treat 90 C as cool (the rule is "below 90").
-  test("90 C is not below 90: it waits", async () => {
-    const r = await run([90, 89, 89, 89]);
+  // PR-844. Red: the old limit (90): a box at its normal 100 C ceiling never admits.
+  test("100 C, the CPU's normal ceiling, admits with no wait", async () => {
+    expect(await run([100, 101, 100])).toEqual({ ok: true, reads: 3, slept: 20, logs: [] });
+  });
+
+  // Red: treat 102 C as cool (the rule is "below 102"), or raise the limit to the 103 C stop.
+  test("102 C is not below 102: it waits", async () => {
+    const r = await run([102, 101, 101, 101]);
     expect([r.ok, r.reads]).toEqual([true, 4]);
-    expect(r.logs[0]).toContain("heat wait: acpitz 90 C");
+    expect(r.logs[0]).toContain("heat wait: acpitz 102 C");
   });
 
   // Red: never wait (admit hot), or wait without a log line.
   test("above waits, logs the wait and its end, then admits", async () => {
-    const r = await run([100, 98, 85, 80, 80]);
+    const r = await run([104, 103, 85, 80, 80]);
     expect(r.ok).toBe(true);
     expect(r.reads).toBe(5);
     expect(r.logs).toEqual([
-      "heavy-slot: heat wait: acpitz 100 C, not below 90 C (PR-720)",
+      "heavy-slot: heat wait: acpitz 104 C, not below 102 C (PR-720)",
       "heavy-slot: heat wait over after 40 s: acpitz 80 C",
     ]);
   });
 
   // Red: wait forever, or admit when the bound runs out.
   test("still hot at the bound: false, and says so", async () => {
-    const r = await run([99], 30);
+    const r = await run([104], 30);
     expect(r.ok).toBe(false);
     expect(r.slept).toBe(30);
     expect(r.logs.at(-1)).toContain("heat wait gave up after 30 s");
@@ -247,24 +252,41 @@ describe("checkHeatLog (PR-678's heatcheck, moved here)", () => {
   };
   const row = (t: number, c: number, crit = c) => [t, c, 3000, 2500, 10, c, crit];
 
-  test("ok, (a) at 60% of a full 10 min, and (b) near a trip", () => {
+  const readings = (...cs: number[]) => log(cs.map((c, i) => row(1000 + i * 5, c)));
+
+  // PR-844. Red: the old rule (a): 60% of 10 minutes at 100 C stops a healthy run.
+  test("100 C for 10 minutes runs on", () => {
     expect(checkHeatLog(join(tmp(), "none.tsv")).code).toBe(0);
-    // 36 of 60 readings at 100 C: 60% -> (a)
-    const a = Array.from({ length: 60 }, (_, i) => row(1000 + i * 10, i < 36 ? 100 : 80));
-    expect(checkHeatLog(log(a)).code).toBe(3);
-    // 35 of 60: under -> ok
-    const ok = Array.from({ length: 60 }, (_, i) => row(1000 + i * 10, i < 35 ? 100 : 80));
-    expect(checkHeatLog(log(ok)).code).toBe(0);
-    // a run's first minute: 6 hot of 6 counts against 60 -> ok
-    expect(
-      checkHeatLog(log(Array.from({ length: 6 }, (_, i) => row(1000 + i * 10, 101)))).code,
-    ).toBe(0);
-    // (b): two readings within 1 C of a 105 C trip
-    const b = log([row(1000, 104), row(1010, 104)], "thermal_zone0\tacpitz\t105\n");
-    expect(checkHeatLog(b)).toMatchObject({ code: 4 });
-    expect(
-      checkHeatLog(log([row(1000, 103), row(1010, 104)], "thermal_zone0\tacpitz\t105\n")).code,
-    ).toBe(0);
+    expect(checkHeatLog(readings(...Array.from({ length: 120 }, () => 100))).code).toBe(0);
+  });
+
+  // PR-844. Red: stop on one reading, or on two that are not in a row; or never stop.
+  test("103 C twice in a row stops; once, or twice with a cooler reading between, does not", () => {
+    expect(checkHeatLog(readings(100, 103, 103)).code).toBe(3);
+    expect(checkHeatLog(readings(103)).code).toBe(0);
+    expect(checkHeatLog(readings(100, 103)).code).toBe(0);
+    expect(checkHeatLog(readings(103, 102, 103)).code).toBe(0);
+  });
+
+  // PR-844. Red: no check (it answered "ok: acpitz undefined C", or read an empty cell as 0 C).
+  test("a log with no acpitz column, or an empty cell, is an error, never ok", () => {
+    const f = join(tmp(), "heat.tsv");
+    writeFileSync(f, "epoch\tload1\n1000\t5\n1005\t5\n");
+    expect(() => checkHeatLog(f)).toThrow(NoHeatSensorError);
+    writeFileSync(f, "epoch\tacpitzC\tload1\n1000\t\t5\n1005\t\t5\n");
+    expect(() => checkHeatLog(f)).toThrow(NoHeatSensorError);
+    // Rows that do not fit the header; one alone may still be being written.
+    writeFileSync(f, "epoch\tacpitzC\tload1\n1000\t103\n1005\t103\n");
+    expect(() => checkHeatLog(f)).toThrow(NoHeatSensorError);
+    writeFileSync(f, "epoch\tacpitzC\tload1\n1000\t10");
+    expect(checkHeatLog(f).code).toBe(0);
+  });
+
+  test("(b): two readings within 1 C of a zone's trip", () => {
+    const b = (x: number, y: number) =>
+      log([row(1000, x), row(1010, y)], "thermal_zone0\tacpitz\t100\n");
+    expect(checkHeatLog(b(99, 99)).code).toBe(4);
+    expect(checkHeatLog(b(98, 99)).code).toBe(0);
   });
 });
 
@@ -300,10 +322,34 @@ describe.skipIf(process.platform === "win32")("heavy-slot.sh waits on the heat r
       stdout: "pipe",
       stderr: "pipe",
     });
-  const done = async (p: ReturnType<typeof slot>) => ({
-    code: await p.exited,
-    err: await new Response(p.stderr).text(),
-  });
+  /**
+   * R1396: reads the job's stderr until it matches `re` (or, with none, to its end), so a test acts on what the script
+   * has done, never after a fixed sleep. Not seen within 30 s: the job is killed and this throws.
+   */
+  const errUntil = async (p: ReturnType<typeof slot>, re?: RegExp) => {
+    const reader = p.stderr.getReader();
+    const dec = new TextDecoder();
+    const t = re === undefined ? undefined : setTimeout(() => p.kill(), 30_000);
+    let err = "";
+    try {
+      while (re === undefined || !re.test(err)) {
+        const { value, done: end } = await reader.read();
+        if (value !== undefined) err += dec.decode(value, { stream: true });
+        if (!end) continue;
+        if (re === undefined || re.test(err)) break;
+        throw new Error(`stderr ended before ${re}:\n${err}`);
+      }
+    } finally {
+      clearTimeout(t);
+      reader.releaseLock();
+    }
+    return err;
+  };
+  /** The exit code, and the stderr not yet read by `errUntil`. */
+  const done = async (p: ReturnType<typeof slot>) => {
+    const err = await errUntil(p);
+    return { code: await p.exited, err };
+  };
   /** Until the --wait job's ticket is in the queue (at most 20 s). */
   const queued = async (s: ReturnType<typeof setup>) => {
     const q = join(s.dir, "heavy-queue");
@@ -319,19 +365,19 @@ describe.skipIf(process.platform === "win32")("heavy-slot.sh waits on the heat r
     const cool = setup(thermal([["acpitz", 60]]));
     expect((await done(slot(cool))).code).toBe(0);
     expect(existsSync(cool.ran)).toBe(true);
-    const hot = setup(thermal([["acpitz", 95]]));
+    const hot = setup(thermal([["acpitz", 104]]));
     const r = await done(slot(hot));
     expect(r.code).toBe(75);
     expect(r.err).toContain("heat wait gave up");
     expect(existsSync(hot.ran)).toBe(false);
   }, 60_000);
 
-  // Red: give up at the first hot reading (no wait), or never re-read the sensor.
+  // Red: give up at the first hot reading (no wait), never re-read the sensor, or admit hot.
   test("above, then below within the bound: waits, then admits", async () => {
-    const root = thermal([["acpitz", 95]]);
+    const root = thermal([["acpitz", 104]]);
     const s = setup(root);
     const p = slot(s, [], { LETHAL_HEAT_WAIT_MAX_S: "20" });
-    await Bun.sleep(300);
+    await errUntil(p, /heat wait: /);
     expect(existsSync(s.ran)).toBe(false);
     writeFileSync(join(root, "thermal_zone0", "temp"), "70000\n");
     const r = await done(p);
@@ -342,12 +388,12 @@ describe.skipIf(process.platform === "win32")("heavy-slot.sh waits on the heat r
 
   // Red: a --wait job still hot gives up (exit 75) or is marked refused, instead of staying queued.
   test("--wait: still hot stays queued, unmarked, and runs once cool", async () => {
-    const root = thermal([["acpitz", 95]]);
+    const root = thermal([["acpitz", 104]]);
     const s = setup(root);
     const p = slot(s, ["--wait"]);
     await queued(s);
-    // past at least one bounded heat wait (0.3 s) and its 75, with room for a slow start
-    await Bun.sleep(1500);
+    // Two bounded heat waits (0.3 s each) ended "still hot": by the second, the first one's 75 has been handled.
+    await errUntil(p, /heat wait gave up[\s\S]*heat wait gave up/);
     expect(existsSync(s.ran)).toBe(false);
     const q = readdirSync(join(s.dir, "heavy-queue"));
     expect(q.length).toBe(1);
@@ -355,17 +401,15 @@ describe.skipIf(process.platform === "win32")("heavy-slot.sh waits on the heat r
     writeFileSync(join(root, "thermal_zone0", "temp"), "70000\n");
     const r = await done(p);
     expect(r.code).toBe(0);
-    // the wait above did go through a "still hot" round, so the unmarked check was not vacuous
-    expect(r.err).toContain("heat wait gave up");
     expect(existsSync(s.ran)).toBe(true);
   }, 60_000);
 
   // Red: run the heat check in the foreground (bash holds the TERM trap until it exits, up to its 30 min bound).
   test("--wait: a SIGTERM during a heat wait ends the job at once and frees its ticket", async () => {
-    const s = setup(thermal([["acpitz", 95]]));
+    const s = setup(thermal([["acpitz", 104]]));
     const p = slot(s, ["--wait"], { LETHAL_HEAT_WAIT_MAX_S: "60" });
     await queued(s);
-    await Bun.sleep(500);
+    await errUntil(p, /heat wait: /);
     const t0 = performance.now();
     p.kill("SIGTERM");
     const t = setTimeout(() => p.kill("SIGKILL"), 10_000);
@@ -442,7 +486,9 @@ describe.skipIf(process.platform === "win32")("heavy-slot.sh waits on the heat r
     const p = slot(s, ["--wait"], { LETHAL_HEAVY_JOBS_MAX: "" });
     try {
       await queued(s);
-      await Bun.sleep(1500);
+      // Refused twice by the cap: by the second, the first refusal has been handled.
+      const held = "heat rule: at most 1 heavy job\\(s\\) at a time, and heavy\\.1 is held";
+      await errUntil(p, new RegExp(`${held}[\\s\\S]*${held}`));
       expect(existsSync(s.ran)).toBe(false);
       const q = readdirSync(join(s.dir, "heavy-queue"));
       expect(q.length).toBe(1);
@@ -454,7 +500,6 @@ describe.skipIf(process.platform === "win32")("heavy-slot.sh waits on the heat r
       const r = await done(p);
       clearTimeout(t);
       expect(r.code).toBe(0);
-      expect(r.err).toContain("heat rule: at most 1 heavy job(s) at a time, and heavy.1 is held");
       expect(existsSync(s.ran)).toBe(true);
     } finally {
       // A red run fails above with both jobs alive: end them, or they poll forever (orphans after the test).

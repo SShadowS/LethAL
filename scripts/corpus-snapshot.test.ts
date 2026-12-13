@@ -983,7 +983,7 @@ describe("B5 the heavy-job guard", () => {
     "R1375: a hot zone takes no slot (75, retry); no sensor takes none (2); a cool zone admits",
     () => {
       for (const [c, want] of [
-        [95, { heat: 75 }],
+        [104, { heat: 75 }],
         [undefined, { heat: 2 }],
       ] as const)
         withHeat(c, () => {
@@ -1011,7 +1011,7 @@ describe("B5 the heavy-job guard", () => {
     "R1375: slotted ends with the heat code (75 hot, 2 no sensor) and runs nothing",
     async () => {
       for (const [c, want] of [
-        [95, 75],
+        [104, 75],
         [undefined, 2],
       ] as const) {
         const dir = join(fresh("locks"), "lock-dir");
