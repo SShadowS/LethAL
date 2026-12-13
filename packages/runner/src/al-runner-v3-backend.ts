@@ -2102,6 +2102,52 @@ interface SendAnswer {
 }
 
 /**
+ * PR-715: read a stability pack's answer, entry by entry in order: `refs[i]` went as call id `ids[i]`. A test is
+ * stable when its own entry's one row of its own is a pass. Reading STOPS at the first entry that is cut (read
+ * unstable, as the alone run reads any cut), has no row of its own, holds a kept safe refusal, or leaves the
+ * daemon untrusted (`serveDaemonReusable`), as PR-344's packTail does: every test after it is absent from the
+ * map, and the caller runs it alone on a fresh daemon.
+ */
+export function readStabilityPack(
+  refs: readonly TestMethodRef[],
+  ids: readonly number[],
+  answer: {
+    readonly sent: readonly Pick<SentEntry, "id" | "echo" | "call">[];
+    readonly rows: ReadonlyMap<string, readonly V3Row[]>;
+    readonly cut?: SentCut;
+  },
+): Map<string, boolean> {
+  const out = new Map<string, boolean>();
+  for (const [i, ref] of refs.entries()) {
+    const entry = answer.sent.find((e) => !e.echo && e.call === ids[i]);
+    if (entry === undefined) break;
+    if (answer.cut?.entry === entry.id) {
+      out.set(refKey(ref), false);
+      break;
+    }
+    const got = answer.rows.get(entry.id) ?? [];
+    const mine = got.filter(
+      (r) => r.codeunit === ref.codeunitId && r.method.toLowerCase() === ref.method.toLowerCase(),
+    );
+    if (mine.length === 0) break;
+    const only = mine[0];
+    out.set(
+      refKey(ref),
+      mine.length === 1 && only !== undefined && only.status === "pass" && !only.notRun,
+    );
+    const kept = got.some(
+      (x) =>
+        x.notRun &&
+        x.status === "error" &&
+        x.message !== undefined &&
+        Object.values(V3_SERVE_SAFE_REFUSALS).some((re) => re.test(x.message ?? "")),
+    );
+    if (kept || !serveDaemonReusable(serveLines(got), "v3")) break;
+  }
+  return out;
+}
+
+/**
  * PR-256: upstream's text for a row its stop skipped (PR-257, measured on #8564): the named test
  * `Codeunit<n>.<Method>` failed earlier in the row's group. Matched from the start; any other text is not a skip.
  */
@@ -3795,6 +3841,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   private tailAloneCalls = { stability: 0, mutant: 0 };
   /** PR-344: tail packs sent, and those that failed (a thrown request error, or no row for entry 0). */
   private tailPacks = { sent: 0, failed: 0, served: 0 };
+  /** PR-715: stability packs sent (apart from `tailPacks`, whose count the v3 gate's TC leg pins). */
+  private tailStabilityPacks = 0;
   private tailSleepSaid = false;
   /** R778: false only in tests that measure today's per-kill pair on its own. */
   private pairBatch = true;
@@ -5418,9 +5466,14 @@ export class AlRunnerV3Backend implements ExecutionBackend {
    * pass) runs ONCE alone with no mutant active (`aloneCall`, activation NONE). Stable only if its row is a
    * pass. A refusal, fail, timeout, missing row, a thrown request error or a closed daemon is unstable (fail
    * closed). Never retried. One result per session, held here for every lane.
+   * PR-715: the green tests go first in packs of 2 to 16 (`tailStabilityPack`); a test no pack answered for, and a
+   * chunk of one, runs alone as above.
    */
   private async measureTailStability(lane: Lane): Promise<void> {
     this.tailStable = new Map();
+    const stopped = () =>
+      this.stopHandle?.spent() === true || this.stopHandle?.signalled() === true;
+    let answered = 0;
     for (const cu of [...this.baselineRows.keys()].sort((a, b) => a - b)) {
       const cut = this.refusedCut(cu);
       if (cut === undefined) continue;
@@ -5431,12 +5484,29 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       this.tailStable.set(cu, stable);
       const unstable: string[] = [];
       const firstError: { text?: string } = {};
-      for (const row of green) {
-        const ref = this.discovered.find(
-          (t) => t.codeunitId === cu && t.method.toLowerCase() === row.method.toLowerCase(),
+      const packError: { text?: string } = {};
+      const refOf = (method: string) =>
+        this.discovered.find(
+          (t) => t.codeunitId === cu && t.method.toLowerCase() === method.toLowerCase(),
         );
+      const refs = green.map((r) => refOf(r.method)).filter((r) => r !== undefined);
+      const packed = new Map<string, boolean>();
+      for (let i = 0; i < refs.length; i += ENTRIES_UNMEASURED_CAP) {
+        const chunk = refs.slice(i, i + ENTRIES_UNMEASURED_CAP);
+        if (chunk.length < 2 || stopped()) break; // a chunk of one goes alone; the stop is said per test below
+        for (const [k, v] of await this.tailStabilityPack(lane, chunk, packError)) packed.set(k, v);
+      }
+      answered += packed.size;
+      for (const row of green) {
+        const ref = refOf(row.method);
+        const own = ref === undefined ? undefined : packed.get(refKey(ref));
+        if (own !== undefined) {
+          if (own) stable.add(row.method.toLowerCase());
+          else unstable.push(row.method);
+          continue;
+        }
         // S-a: the stop is checked before EACH run; once it fires no daemon is spawned and the rest are unstable
-        if (this.stopHandle?.spent() === true || this.stopHandle?.signalled() === true) {
+        if (stopped()) {
           firstError.text ??= "the stop fired before this test ran";
           unstable.push(row.method);
           continue;
@@ -5449,9 +5519,76 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       const list = (xs: readonly string[]) => (xs.length === 0 ? "none" : xs.join(", "));
       this.notify(
         "al-runner-v3-refused-cut-tail",
-        `[lethal] al-runner-v3-refused-cut-tail: codeunit ${cu}: tail tests measured alone at the end of the baseline (${green.length} green of ${cut.names.length} cut): stable: ${list(green.filter((r) => stable.has(r.method.toLowerCase())).map((r) => r.method))}; unstable: ${list(unstable)}${firstError.text !== undefined ? ` (first error: ${firstError.text.slice(0, 200)})` : ""} (PR-297)`,
+        `[lethal] al-runner-v3-refused-cut-tail: codeunit ${cu}: tail tests measured alone at the end of the baseline (${green.length} green of ${cut.names.length} cut): stable: ${list(green.filter((r) => stable.has(r.method.toLowerCase())).map((r) => r.method))}; unstable: ${list(unstable)}${firstError.text !== undefined ? ` (first error: ${firstError.text.slice(0, 200)})` : ""}${packError.text !== undefined ? ` (a stability pack failed, its tests ran alone: ${packError.text.slice(0, 200)})` : ""} (PR-297)`,
       );
     }
+    // PR-715: the pass's own figures, for the A/B. Only when a pack was sent, so a session without one prints as before.
+    if (this.tailStabilityPacks > 0)
+      this.notify(
+        "al-runner-v3-refused-cut-tail",
+        `[lethal] al-runner-v3-refused-cut-tail: stability pass: packs sent ${this.tailStabilityPacks}, tests answered by a pack ${answered}, tests run alone ${this.tailAloneCalls.stability} (PR-715)`,
+      );
+  }
+
+  /**
+   * PR-715: up to `ENTRIES_UNMEASURED_CAP` stability runs in ONE request on ONE throwaway daemon: each test a
+   * single-test entry (PR-344's shape: a `packId` each), activation NONE, in the mode its alone run uses. Entries
+   * are read in order: "its one row is a pass", and a cut in its own entry is unstable. Reading STOPS after an entry
+   * with no row of its own, a cut, a kept safe refusal or a row that leaves the daemon untrusted
+   * (`serveDaemonReusable`). Every test not in the map (after such a stop, or a thrown request) is run alone by
+   * the caller, as before. The PR-715 probe measured no state carried between clean entries.
+   * The stop and budget are checked per pack, not per test: a pack that is already sent runs to its end (at most
+   * 16 tests), and its answers are used (review nit 3, accepted).
+   */
+  private async tailStabilityPack(
+    lane: Lane,
+    refs: readonly TestMethodRef[],
+    packError: { text?: string },
+  ): Promise<Map<string, boolean>> {
+    const out = new Map<string, boolean>();
+    try {
+      const s = this.serveStopSeconds();
+      if (s === undefined) throw new AlRunnerV3ServeStopUnsetError();
+      const [head] = refs;
+      if (head === undefined) return out;
+      const mode = this.modeOfCall(this.callId(head));
+      const calls = new Map<number, IsolatedSelection>();
+      const ids = refs.map((r) => {
+        const id = this.packId(r);
+        calls.set(
+          id,
+          isolatedSelection(
+            r.codeunitId,
+            r.method,
+            this.discovered.filter((t) => t.codeunitId === r.codeunitId).map((t) => t.method),
+          ),
+        );
+        return id;
+      });
+      const [first] = ids;
+      if (first === undefined) return out;
+      this.tailStabilityPacks += 1;
+      await this.spawnDaemon(lane, mode, s);
+      try {
+        return readStabilityPack(
+          refs,
+          ids,
+          await this.send(
+            lane,
+            [{ mutantId: SELECTOR_RESOURCE_NONE, codeunits: ids }],
+            "live",
+            mode,
+            1,
+            { calls, first },
+          ),
+        );
+      } finally {
+        await this.closeLane(lane, "probe");
+      }
+    } catch (err) {
+      packError.text ??= err instanceof Error ? err.message : String(err);
+    }
+    return out;
   }
 
   /** PR-297: whether `ref` is a stable green test of a PR-250 cut (flag on): the alone routing's condition. */
@@ -5465,6 +5602,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   /** PR-297: the alone tail requests sent so far: the stability pass, and under a mutant. */
   refusedCutTailStats(): Readonly<{
     stability: number;
+    stabilityPacks: number;
     mutant: number;
     packs: number;
     failedPacks: number;
@@ -5472,6 +5610,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   }> {
     return {
       ...this.tailAloneCalls,
+      stabilityPacks: this.tailStabilityPacks,
       packs: this.tailPacks.sent,
       failedPacks: this.tailPacks.failed,
       servedFromPack: this.tailPacks.served,
