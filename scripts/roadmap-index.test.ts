@@ -3,9 +3,11 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   INDEX_FILE,
+  LAST_OLD_WORDING_ID,
   ROW_DIR,
   RoadmapFormatError,
   type RoadmapRow,
+  badStatusRows,
   buildIndex,
   indexLine,
   isOpen,
@@ -14,7 +16,6 @@ import {
   renderIndex,
   rowFileName,
   shortStatus,
-  untrackedRows,
 } from "./roadmap-index.ts";
 
 const REPO_ROOT = join(import.meta.dir, "..");
@@ -158,10 +159,11 @@ describe("isOpen", () => {
   });
 });
 
-describe("untrackedRows (PR-743): an unfinished status names its coord task", () => {
-  const ids = (status: string) => untrackedRows([row({ status })]).map((r) => r.id);
+describe("badStatusRows (PR-743): a status is tracked, done or closed, in one of three forms", () => {
+  const refused = (status: string, numericId = 1) =>
+    badStatusRows([row({ status, numericId })]).length === 1;
 
-  test("refuses every unfinished status that names no task", () => {
+  test("refuses an unfinished status that names no task, on an old row too", () => {
     for (const status of [
       "open",
       "blocked (upstream #1657)",
@@ -173,20 +175,44 @@ describe("untrackedRows (PR-743): an unfinished status names its coord task", ()
       "tracked: PR-",
       "open — found in PR-743's review",
       "parked until PR-715 lands",
+      "done in part (`config.lethal`) — 2026-09-02",
+      "done for one half",
     ]) {
-      expect(ids(status)).toEqual(["R1"]);
+      expect([status, refused(status)]).toEqual([status, true]);
     }
   });
 
-  test("passes a tracked row, and both closing forms", () => {
+  test("passes the three forms on any row", () => {
     for (const status of [
       "tracked: PR-842",
-      "blocked (upstream #1657), tracked: PR-1200",
       "done (a343b5f)",
-      "**done (`b95426b`)**",
+      "done (`a343b5f`) — measured",
       "closed 2026-12-13 — a measured limit",
     ]) {
-      expect(ids(status)).toEqual([]);
+      expect([status, refused(status), refused(status, LAST_OLD_WORDING_ID + 1)]).toEqual([
+        status,
+        false,
+        false,
+      ]);
+    }
+  });
+
+  test("an older closing wording passes up to LAST_OLD_WORDING_ID, and fails after it", () => {
+    for (const status of [
+      "done",
+      "done (in part)",
+      "done (this commit)",
+      "done (`pending`) — MEASURED",
+      "done — the test now asserts it",
+      "done 2026-10-25 (coord task R-771)",
+      "**done (`b95426b`)**",
+      "closed 2026-08-14: MOOT",
+    ]) {
+      expect([
+        status,
+        refused(status, LAST_OLD_WORDING_ID),
+        refused(status, LAST_OLD_WORDING_ID + 1),
+      ]).toEqual([status, false, true]);
     }
   });
 });
@@ -283,8 +309,8 @@ describe("the real store", () => {
     expect(readFileSync(join(REPO_ROOT, INDEX_FILE), "utf8")).toBe(buildIndex(REPO_ROOT));
   });
 
-  test("every row is done, closed, or names its coord task (PR-743)", () => {
+  test("every row's status is one of the three forms, or an old row's closing wording (PR-743)", () => {
     const rows = readRows(join(REPO_ROOT, ROW_DIR));
-    expect(untrackedRows(rows).map((r) => `${r.id}: ${r.status}`)).toEqual([]);
+    expect(badStatusRows(rows).map((r) => `${r.id}: ${r.status}`)).toEqual([]);
   });
 });

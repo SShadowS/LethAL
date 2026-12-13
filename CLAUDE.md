@@ -12,7 +12,7 @@ below exist: `docs/claude-md-background.md`.
   the ruling. **Coord alone answers** "Is it open? Whose is it? What's next?".
 - **Its status is one of three** (`bun scripts/roadmap-set.ts`): `tracked: PR-NNN` (the coord task that holds the work),
   `done (<sha>)` when it lands, or `closed <date> — <ruling>` when a ruling closes it. `roadmap-index.ts --check` and the
-  tests refuse an unfinished status that names no task.
+  tests refuse anything else; rows up to R1405 may keep an older closing wording.
 - **File a finding** the moment you make it. Check the next free id just before writing (`bun scripts/roadmap-next-id.ts`):
   other sessions commit concurrently.
   - It needs work: an R file AND a coord task that cites it; the status is `tracked: PR-NNN`.

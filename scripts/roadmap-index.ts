@@ -14,7 +14,7 @@
  *
  *   bun scripts/roadmap-index.ts            # rewrite ROADMAP.md
  *   bun scripts/roadmap-index.ts --check    # exit 1 if ROADMAP.md is not what the store implies, or
- *                                           # if an unfinished row names no coord task
+ *                                           # if a row's status is not one of the three forms
  */
 
 import { readFileSync, readdirSync, writeFileSync } from "node:fs";
@@ -212,14 +212,33 @@ export function isOpen(status: string): boolean {
 }
 
 /**
- * The rows whose status is neither done nor closed and names no coord task (PR-743). An R file is a
- * RECORD; coord alone says whether work is open, whose it is and what is next. So a status that is
- * not finished must point there (`tracked: PR-NNN`): a bare `open`, `blocked`, `parked`, `held` or
- * `recurring` is work that nobody's queue holds. A task named for another reason (`open — found in
- * PR-743`) does not count.
+ * The three forms a status may take (the owner, 2026-12-10; PR-743). An R file is a RECORD; coord
+ * alone says whether work is open, whose it is and what is next, so unfinished work must point
+ * there. Text may follow the sha or the ruling. `roadmap-set.ts` writes nothing else.
  */
-export function untrackedRows(rows: readonly RoadmapRow[]): RoadmapRow[] {
-  return rows.filter((r) => isOpen(r.status) && !/\btracked: PR-\d{3,}\b/.test(r.status));
+export const STATUS_FORM =
+  /^(?:tracked: PR-\d{3,}\b|done \(`?[0-9a-f]{7,40}`?\)|closed \d{4}-\d{2}-\d{2} — \S)/;
+
+/** The three forms, as an error message says them. */
+export const STATUS_FORMS = "`tracked: PR-NNN`, `done (<sha>)` or `closed <date> — <ruling>`";
+
+/**
+ * The highest id when PR-743 landed (2026-12-13). Rows up to it may keep an older closing wording,
+ * such as `done (this commit)`: finding the sha for them now would be a guess, and a wrong sha is
+ * worse than none. Every later row must match `STATUS_FORM`. Never raise this.
+ */
+export const LAST_OLD_WORDING_ID = 1405;
+
+/** What may follow an old row's `done` or `closed`. `done in part` is not finished, so it fails. */
+const OLD_CLOSING = /^(?:done|closed)(?:$| \(| — | \d{4}-\d{2}-\d{2})/i;
+
+/** The rows whose status is not one of the three forms, nor an old row's closing wording. */
+export function badStatusRows(rows: readonly RoadmapRow[]): RoadmapRow[] {
+  return rows.filter(
+    (r) =>
+      !STATUS_FORM.test(r.status) &&
+      (r.numericId > LAST_OLD_WORDING_ID || !OLD_CLOSING.test(r.status.replaceAll("*", "").trim())),
+  );
 }
 
 /** One index line. `·` separates the fields; titles are full of em dashes, so `—` cannot. */
@@ -339,16 +358,14 @@ function main(argv: readonly string[]): number {
   const indexPath = join(repoRoot, INDEX_FILE);
   const generated = buildIndex(repoRoot);
   if (argv.includes("--check")) {
-    const untracked = untrackedRows(readRows(join(repoRoot, ROW_DIR)));
-    if (untracked.length > 0) {
-      for (const r of untracked) {
+    const bad = badStatusRows(readRows(join(repoRoot, ROW_DIR)));
+    if (bad.length > 0) {
+      for (const r of bad) {
         console.error(
-          `${ROW_DIR}/${rowFileName(r.numericId)}: status ${JSON.stringify(shortStatus(r.status))} names no coord task`,
+          `${ROW_DIR}/${rowFileName(r.numericId)}: refused status ${JSON.stringify(shortStatus(r.status))}`,
         );
       }
-      console.error(
-        "A status is `tracked: PR-NNN`, `done (<sha>)` or `closed <date> — <ruling>`. Coord holds the work state.",
-      );
+      console.error(`A status is ${STATUS_FORMS}. Coord holds the work state.`);
       return 1;
     }
     const onDisk = readFileSync(indexPath, "utf8");
