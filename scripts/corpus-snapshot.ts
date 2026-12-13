@@ -711,7 +711,7 @@ const SLOT_HOLDER_RE = /(^|\/)corpus-snapshot\.ts\b.*--in-slot [1-6]\b/;
  */
 const WRAPPER_START = String.raw`^(?:(?:\S*\/)?(?:ba)?sh\s+)?(?:\S*\/)?heavy-slot\.sh\s+`;
 const WRAPPER_HOLDER_RE = new RegExp(
-  `${WRAPPER_START}(?:--wait\\s+)?(?:--peak\\s+\\S+\\s+)?(?<cls>baseapp|other)(?:\\s|$)`,
+  `${WRAPPER_START}(?:--wait\\s+)?(?:--peak\\s+\\S+\\s+)?(?:--cores\\s+\\S+\\s+)?(?<cls>baseapp|other)(?:\\s|$)`,
 );
 /** R934: a `heavy-slot.sh --wait` process. One that holds no slot is a waiter: no job (it runs nothing yet). */
 const WAITER_RE = new RegExp(`${WRAPPER_START}--wait\\s`);
@@ -861,7 +861,12 @@ export function trySlots(
   mkdirSync(lockDir, { recursive: true });
   for (const slot of SLOTS) {
     const r = Bun.spawnSync(
-      ["flock", "-n", "-E", String(SLOT_BUSY), join(lockDir, `heavy.${slot}`), ...cmd(slot)],
+      [
+        ...["flock", "-n", "-E", String(SLOT_BUSY), join(lockDir, `heavy.${slot}`)],
+        // PR-844: lethal's cores and the 103 C stop (exit 103), as heavy-slot.sh runs its job.
+        ...[process.execPath, join(REPO_ROOT, "scripts", "heat-rule.ts"), "run", "-"],
+        ...cmd(slot),
+      ],
       inherit
         ? { stdin: "inherit", stdout: "inherit", stderr: "inherit" }
         : { stdout: "pipe", stderr: "pipe" },

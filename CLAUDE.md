@@ -50,6 +50,9 @@ Run a gate in the background, wait for its exit notice, and never poll: a foregr
   build or fixture change. Any difference is a BLOCK.
 - **One gate per server, under a coord lease.** Container heavy jobs go through
   `scripts/heavy-slot.sh --peak serve|baseline|gate|build|<GiB>`; read memory from `/sys/fs/cgroup`, not `free -g`.
+  Exit code 103 is a heat stop: tell the orchestrator and kraken, and do not re-run at once. The slot stays held until
+  everything the job started has ended (at most 10 min after the command). A heat stop ends all of the job, so start a
+  lease heartbeat beside the slot script, never under it.
   A BC gate against a bc server is not a heavy job in the container: run at most one per server.
 - **The gates** (each page says which fixture config it reads):
   - `LETHAL_ITEST_BCDEV=1 bun run itest:bcdev` — the authoritative backend ([page](docs/gates/bcdev.md)); variants

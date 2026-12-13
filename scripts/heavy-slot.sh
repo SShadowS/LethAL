@@ -1,7 +1,13 @@
 #!/usr/bin/env bash
 # R905: run a command in the first free heavy slot and record the slot's class.
 #
-#   scripts/heavy-slot.sh [--wait] [--peak serve|baseline|gate|build|<GiB>] <baseapp|other> <cmd...>
+#   scripts/heavy-slot.sh [--wait] [--peak serve|baseline|gate|build|<GiB>] [--cores <list>] <baseapp|other> <cmd...>
+#
+# PR-844: the job runs under `heat-rule.ts run`: on lethal's cores (8-15; `--cores 14-15` names fewer, never others), in
+# its own session, and stopped at 103 C twice in a row with exit code 103. The stop ends everything the job started:
+# SIGTERM, 10 s, then SIGKILL. So start what must outlive it (a lease heartbeat, a signal writer) BESIDE this script, not
+# under it. The slot stays held until all of the job has ended, not its first process alone; what still runs 10 min after
+# the command ended is stopped. A heat stop in those 10 min also gives 103 (the command's code is in the log).
 #
 # R952 (R953) `--peak`: the job's expected memory peak (serve 7, baseline 12, gate 3, build 3.5 GiB, or
 # a number); none = the class default (other 8, baseapp 12). PR-179, from R992's measurement of 2,060
@@ -65,12 +71,12 @@
 # and while the cap is in force (`heat-rule.ts cap` is not `off`) the queue is plain FIFO: no out-of-turn retry of a
 # .refused waiter (R991) and no pass of a starved head (R1259).
 #
-# Exit code: the command's; 75 when all slots are held, the cap holds, the guard refused, a waiter queues or the box
+# Exit code: the command's; 103 when it was stopped for heat (do not retry at once: tell kraken); 75 when all slots are held, the cap holds, the guard refused, a waiter queues or the box
 # stays hot (retry later); 2 for a bad class, a bad lock folder, a flock failure, a missing bun install, a guard that
 # crashed or a failed heat check (retrying never helps).
 # Do NOT wrap corpus-snapshot.ts or v3-timing.ts in this: they take their own slot, so the job
 # would hold two (and they do not queue). Since R1375 they run the same heat check (`heat-rule.ts admit`, in
-# corpus-snapshot's `trySlots`) before they take it.
+# corpus-snapshot's `trySlots`) before they take it, and since PR-844 the same stop, always on all of 8-15.
 # PR-73: a running job's declared peak can be LOWERED (never raised, never under its measured tree plus a
 # margin) by its holder: `bun scripts/heavy-slot-lower.ts <slot> <holder pid> <GiB>`. Never edit a lock file by hand.
 set -u
@@ -100,6 +106,11 @@ if [ "${1:-}" = "--peak" ]; then
   esac
   shift 2
 fi
+cores=-
+if [ "${1:-}" = "--cores" ]; then
+  cores="${2:-}"
+  shift 2 || exit 2
+fi
 cls="${1:-}"
 case "$cls" in baseapp | other) ;; *)
   echo "heavy-slot: first argument must be baseapp or other" >&2
@@ -109,8 +120,8 @@ esac
 shift
 [ -n "$peak" ] || { [ "$cls" = baseapp ] && peak=12 || peak=8; }
 [ $# -gt 0 ] || { echo "heavy-slot: no command" >&2; exit 2; }
-case "$1" in --wait | --peak)
-  echo "heavy-slot: $1 goes before the class (order: --wait, --peak, class)" >&2
+case "$1" in --wait | --peak | --cores)
+  echo "heavy-slot: $1 goes before the class (order: --wait, --peak, --cores, class)" >&2
   exit 2
   ;;
 esac
@@ -121,6 +132,8 @@ if ! [ -d "$root/node_modules" ]; then
   echo "heavy-slot: no node_modules in $root: run bun install in this worktree first (R1379)" >&2
   exit 2
 fi
+# PR-844: a wrong core list is refused before this job queues.
+[ "$cores" = - ] || "${BUN:-bun}" "$root/scripts/heat-rule.ts" cores "$cores" >/dev/null || exit 2
 dir="${LETHAL_HEAVY_LOCK_DIR:-/coord/locks}"
 mkdir -p "$dir" || exit 2
 # R1077: an advisory, never a refusal, when the declared peak is over 2x what the same shape of command measured in
@@ -242,7 +255,8 @@ try_once() {
       sampler=$!
       job_started=$(date -u +%FT%TZ)
       # PR-98: the job (not this shell) learns its slot's class file; LethAL re-reads its declared peak at each lane decision.
-      LETHAL_HEAVY_CLASS_FILE="$class" "$@"
+      # PR-844: through the heat rule's guard: lethal's cores, and the stop (exit 103).
+      LETHAL_HEAVY_CLASS_FILE="$class" "${BUN:-bun}" "$(dirname "$0")/heat-rule.ts" run "$cores" "$@"
       exit $?
     fi
     rm -f "$class" # refused: the slot is released and the command does not run
