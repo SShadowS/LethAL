@@ -982,7 +982,7 @@ describe("R952 (R953) admission by memory", () => {
       });
 
       test("the measured peak is the job's tree as the sampler reads it", () => {
-        // The command names its parent (heavy-slot.sh, the sampler's root) at 1 GiB in the ps seam.
+        // The command names heavy-slot.sh (the pid in the lock file, the sampler's root) at 1 GiB in the ps seam.
         const dir = fresh();
         const peakPs = join(dir, "peak-ps.txt");
         process.env.LETHAL_HEAVY_SAMPLE_S = "1";
@@ -995,7 +995,7 @@ describe("R952 (R953) admission by memory", () => {
             "other",
             "sh",
             "-c",
-            `echo "$PPID 1 1048576" > "${peakPs}"; sleep 2`,
+            `echo "$(cat "${join(dir, "heavy.1")}") 1 1048576" > "${peakPs}"; sleep 2`,
           );
           expect(r.exitCode).toBe(0);
         } finally {
@@ -1016,7 +1016,7 @@ describe("R952 (R953) admission by memory", () => {
           "other",
           "sh",
           "-c",
-          "kill -TERM $PPID",
+          `kill -TERM "$(cat "${join(dir, "heavy.1")}")"`,
         );
         expect(r.exitCode).toBe(143);
         const f = readFileSync(join(dir, "heavy-peaks.tsv"), "utf8").trim().split("\t");

@@ -19,6 +19,7 @@ import {
   HEAVY_JOBS_MAX,
   NoHeatSensorError,
   STOP_INTERVAL_S,
+  admitLimitC,
   admitWhenCool,
   checkHeatLog,
   heatCapVerdict,
@@ -47,6 +48,17 @@ const thermal = (zones: readonly (readonly [string, number])[]) => {
     writeFileSync(join(root, `thermal_zone${i}`, "temp"), `${c * 1000}\n`);
   });
   return root;
+};
+
+/** A folder with a `taskset` that writes the cores it was given to `cores` there (a CI host has fewer than 16). */
+const fakeTaskset = () => {
+  const bin = tmp();
+  writeFileSync(
+    join(bin, "taskset"),
+    `#!/usr/bin/env bash\necho "$2" > "${join(bin, "cores")}"\nshift 2\nexec "$@"\n`,
+    { mode: 0o755 },
+  );
+  return bin;
 };
 
 describe("PR-844 step B: the stop of a running job", () => {
@@ -87,14 +99,23 @@ describe("PR-844 step B: the stop of a running job", () => {
       expect(() => jobCores(bad)).toThrow("not a core list");
   });
 
+  test("after a stop: below 95 once; after two within an hour: below 90 until `clear`", () => {
+    const at = (...events: readonly (readonly [number, string])[]) =>
+      admitLimitC(events.map(([t, e]) => `${t}\t${e}\n`).join(""));
+    expect(at()).toBe(102);
+    expect(at([1000, "stop"])).toBe(95);
+    expect(at([1000, "stop"], [1100, "cool"])).toBe(102);
+    expect(at([1000, "stop"], [1100, "cool"], [4600, "stop"])).toBe(90);
+    expect(at([1000, "stop"], [1100, "cool"], [4600, "stop"], [9999, "cool"])).toBe(90);
+    expect(at([1000, "stop"], [1100, "cool"], [4601, "stop"])).toBe(95);
+    expect(at([1000, "stop"], [1100, "stop"], [1200, "clear"])).toBe(102);
+    expect(at([1000, "stop"], [1100, "stop"], [1200, "clear"], [1300, "stop"])).toBe(95);
+    expect(() => admitLimitC("1000 stop\n")).toThrow("cannot read the line");
+  });
+
   // The real command, with a fake sensor and a `taskset` that records its cores (a CI host has fewer than 16).
   const guarded = (root: string, cores: string, cmd: readonly string[]) => {
-    const bin = tmp();
-    writeFileSync(
-      join(bin, "taskset"),
-      `#!/usr/bin/env bash\necho "$2" > "${join(bin, "cores")}"\nshift 2\nexec "$@"\n`,
-      { mode: 0o755 },
-    );
+    const bin = fakeTaskset();
     const p = Bun.spawn(
       [process.execPath, join(import.meta.dir, "heat-rule.ts"), "run", cores, ...cmd],
       {
@@ -104,12 +125,14 @@ describe("PR-844 step B: the stop of a running job", () => {
           LETHAL_THERMAL_ROOT: root,
           LETHAL_HEAT_STOP_INTERVAL_S: "0.05",
           LETHAL_HEAT_GRACE_S: "0.3",
+          LETHAL_HEAT_STOPS_FILE: join(bin, "stops.tsv"),
+          GITHUB_ACTIONS: "", // there the job is not pinned
         },
         stdout: "pipe",
         stderr: "pipe",
       },
     );
-    return { p, cores: join(bin, "cores") };
+    return { p, cores: join(bin, "cores"), stops: join(bin, "stops.tsv") };
   };
   const setC = (root: string, c: number) =>
     writeFileSync(join(root, "thermal_zone0", "temp"), `${c * 1000}\n`);
@@ -137,7 +160,10 @@ describe("PR-844 step B: the stop of a running job", () => {
       expect(pid).toBeGreaterThan(1);
       setC(root, 103);
       expect(await g.p.exited).toBe(HEAT_STOP_EXIT);
-      expect(await new Response(g.p.stderr).text()).toContain("STOP at ");
+      const err = await new Response(g.p.stderr).text();
+      expect(err).toContain("STOP at ");
+      expect(err).toContain("tell kraken. Nothing is admitted until acpitz is below 95 C");
+      expect(admitLimitC(await Bun.file(g.stops).text())).toBe(95);
       // Killed; a container without a reaper may keep it as a zombie, which runs nothing.
       const stat = existsSync(`/proc/${pid}/stat`)
         ? await Bun.file(`/proc/${pid}/stat`).text()
@@ -426,6 +452,10 @@ describe.skipIf(process.platform === "win32")("heavy-slot.sh waits on the heat r
     writeFileSync(join(dir, "peak-ps.txt"), "");
     const env: Record<string, string | undefined> = {
       ...process.env,
+      PATH: `${fakeTaskset()}:${process.env.PATH}`,
+      LETHAL_HEAT_STOPS_FILE: join(dir, "stops.tsv"),
+      LETHAL_HEAT_STOP_INTERVAL_S: "0.05",
+      LETHAL_HEAT_GRACE_S: "0.3",
       LETHAL_HEAVY_LOCK_DIR: dir,
       BUN: process.execPath,
       LETHAL_HEAVY_PS_FILE: join(dir, "ps.txt"),
@@ -486,6 +516,41 @@ describe.skipIf(process.platform === "win32")("heavy-slot.sh waits on the heat r
     }
     throw new Error("the --wait job never queued");
   };
+
+  // PR-844. Red: run the job directly in heavy-slot.sh, or read no ledger in `admit`.
+  test("a running job is stopped at 103 C: exit 103, then 100 C no longer admits until below 95 C", async () => {
+    const root = thermal([["acpitz", 100]]);
+    const s = setup(root);
+    const p = Bun.spawn(["bash", SLOT, "other", "bash", "-c", "echo up; sleep 60"], {
+      env: s.env,
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    await p.stdout.getReader().read();
+    const setC = (c: number) => writeFileSync(join(root, "thermal_zone0", "temp"), `${c * 1000}\n`);
+    setC(103);
+    expect((await done(p)).code).toBe(HEAT_STOP_EXIT);
+    setC(100);
+    const r = await done(slot(s));
+    expect(r.code).toBe(75);
+    expect(r.err).toContain("not below 95 C");
+    setC(94);
+    expect((await done(slot(s))).code).toBe(0);
+    setC(100);
+    expect((await done(slot(s))).code).toBe(0);
+  });
+
+  test("--cores: fewer of ours reach the job; another project's are refused before it queues", async () => {
+    const s = setup(thermal([["acpitz", 60]]));
+    expect((await done(slot(s, ["--cores", "14-15"]))).code).toBe(0);
+    const bin = s.env.PATH?.split(":")[0] ?? "";
+    expect((await Bun.file(join(bin, "cores")).text()).trim()).toBe("14-15");
+    const other = setup(thermal([["acpitz", 60]]));
+    const r = await done(slot(other, ["--wait", "--cores", "0-7"]));
+    expect(r.code).toBe(2);
+    expect(r.err).not.toContain("queued");
+    expect(existsSync(other.ran)).toBe(false);
+  });
 
   // Red: skip the heat wait in heavy-slot.sh.
   test("below admits; above at the bound: 75, the command never runs", async () => {

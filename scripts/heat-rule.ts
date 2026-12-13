@@ -6,6 +6,10 @@
 //                                                  1: the log has no acpitz reading (an error, never "ok")
 //   bun scripts/heat-rule.ts run <cores|-> <cmd...>
 //                                               -> the command's code; 103 stopped for heat; 2 no sensor or wrong cores
+//   bun scripts/heat-rule.ts clear              -> ends the stricter admission after a repeated stop (kraken answered)
+//
+// After a heat stop (`heatStopsFile`), `admit` wants less than AFTER_STOP_BELOW_C once; after two stops within
+// REPEAT_STOP_S it wants less than AFTER_REPEAT_BELOW_C until `clear` (kraken, q-20261213T181641-258fdb76).
 //
 // `admit` waits until the acpitz zone reads below ADMIT_BELOW_C on ADMIT_READINGS readings in a row, READING_INTERVAL_S
 // apart (as the lanes did by hand). It logs each wait on stderr. A missing sensor fails loudly (exit 2), never passes.
@@ -16,7 +20,7 @@
 // R1378: the rule's job-count cap (`HEAVY_JOBS_MAX`) lives here too; heavy-slot's guard, corpus-snapshot's in-slot
 // guard and v3-timing's in-slot check (`otherHeavy`) apply it.
 import { spawn } from "node:child_process";
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, readdirSync } from "node:fs";
 import { constants } from "node:os";
 import { join } from "node:path";
 
@@ -109,21 +113,23 @@ export interface AdmitOpts {
   readonly now: () => number;
   readonly intervalS: number;
   readonly maxWaitS: number;
+  /** The limit now (`admitLimitC`: lower after a heat stop); ADMIT_BELOW_C by default. */
+  readonly belowC?: number;
 }
 
 /** Waits for ADMIT_READINGS cool readings in a row. `true`: admit; `false`: still hot after `maxWaitS`. */
 export async function admitWhenCool(o: AdmitOpts): Promise<boolean> {
   let cool = 0;
   let hot = false;
+  const belowC = o.belowC ?? ADMIT_BELOW_C;
   const start = o.now();
   for (;;) {
     const waited = Math.round((o.now() - start) * 10) / 10;
     const c = o.read();
-    if (c < ADMIT_BELOW_C) cool++;
+    if (c < belowC) cool++;
     else {
       cool = 0;
-      if (!hot)
-        o.log(`heavy-slot: heat wait: ${HEAT_ZONE} ${c} C, not below ${ADMIT_BELOW_C} C (PR-720)`);
+      if (!hot) o.log(`heavy-slot: heat wait: ${HEAT_ZONE} ${c} C, not below ${belowC} C (PR-720)`);
       hot = true;
     }
     if (cool >= ADMIT_READINGS) {
@@ -132,7 +138,7 @@ export async function admitWhenCool(o: AdmitOpts): Promise<boolean> {
     }
     if (waited >= o.maxWaitS) {
       o.log(
-        `heavy-slot: heat wait gave up after ${waited} s: ${HEAT_ZONE} ${c} C, not below ${ADMIT_BELOW_C} C ${ADMIT_READINGS} times in a row (retry later)`,
+        `heavy-slot: heat wait gave up after ${waited} s: ${HEAT_ZONE} ${c} C, not below ${belowC} C ${ADMIT_READINGS} times in a row (retry later)`,
       );
       return false;
     }
@@ -197,6 +203,50 @@ export const STOP_GRACE_S = 10;
 /** The exit code of a job stopped for heat. */
 export const HEAT_STOP_EXIT = 103;
 
+/** After a heat stop, nothing is admitted until the sensor reads below this. */
+export const AFTER_STOP_BELOW_C = 95;
+/** After two heat stops within REPEAT_STOP_S: the old limit again, until kraken has answered (`clear`). */
+export const AFTER_REPEAT_BELOW_C = 90;
+export const REPEAT_STOP_S = 3600;
+
+/** The heat stops' ledger: `<epoch s>\t<stop|cool|clear>` a line. The test preload points it at a fake file. */
+export function heatStopsFile(env: NodeJS.ProcessEnv = process.env): string {
+  return (
+    env.LETHAL_HEAT_STOPS_FILE ||
+    join(env.LETHAL_HEAVY_LOCK_DIR || "/coord/locks", "heat-stops.tsv")
+  );
+}
+
+function noteHeat(file: string, event: "stop" | "cool" | "clear"): void {
+  appendFileSync(file, `${Math.floor(Date.now() / 1000)}\t${event}\n`);
+}
+
+/** The admission limit after the ledger's events; a line it cannot read throws, never "no stop". */
+export function admitLimitC(ledger: string): number {
+  let lastStop: number | undefined;
+  let waiting = false;
+  let repeat = false;
+  for (const line of ledger.split("\n")) {
+    if (line === "") continue;
+    const m = /^(\d+)\t(stop|cool|clear)$/.exec(line);
+    if (m === null) throw new Error(`heat stops: cannot read the line ${JSON.stringify(line)}`);
+    const at = Number(m[1]);
+    if (m[2] === "stop") {
+      if (lastStop !== undefined && at - lastStop <= REPEAT_STOP_S) repeat = true;
+      lastStop = at;
+      waiting = true;
+    } else {
+      waiting = false;
+      if (m[2] === "clear") {
+        repeat = false;
+        lastStop = undefined;
+      }
+    }
+  }
+  if (repeat) return AFTER_REPEAT_BELOW_C;
+  return waiting ? AFTER_STOP_BELOW_C : ADMIT_BELOW_C;
+}
+
 /** The cores a taskset list names ("14-15", "8,10-11"); throws on anything else. */
 export function coresOf(list: string): number[] {
   const out = new Set<number>();
@@ -252,8 +302,13 @@ function seconds(name: string, dflt: number): number {
  * heat; 2 when the sensor cannot be read, before the start (the command never runs) or during it (it is stopped).
  */
 async function runGuarded(root: string, cores: string, cmd: readonly string[]): Promise<number> {
-  readZoneC(root); // no sensor: throws before anything starts
-  const child = spawn("taskset", ["-c", cores, ...cmd], { stdio: "inherit", detached: true });
+  // CI has neither the sensor nor these cores: there the job runs unpinned, and unwatched when the skip is set.
+  const ci = process.env.GITHUB_ACTIONS === "true";
+  const read = () =>
+    ci && process.env.LETHAL_HEAT_WAIT_SKIP === "1" ? Number.NEGATIVE_INFINITY : readZoneC(root);
+  read(); // no sensor: throws before anything starts
+  const [bin = "", ...args] = ci ? cmd : ["taskset", "-c", cores, ...cmd];
+  const child = spawn(bin, args, { stdio: "inherit", detached: true });
   let code: number | undefined;
   const ended = new Promise<void>((done) => {
     child.once("error", (e) => {
@@ -287,7 +342,7 @@ async function runGuarded(root: string, cores: string, cmd: readonly string[]): 
   const at = () => new Date().toISOString();
   try {
     const r = await watchHeat({
-      read: () => readZoneC(root),
+      read,
       sleep: (s) => Promise.race([sleep(s), ended]),
       running: () => code === undefined,
       intervalS: seconds("LETHAL_HEAT_STOP_INTERVAL_S", STOP_INTERVAL_S),
@@ -297,6 +352,14 @@ async function runGuarded(root: string, cores: string, cmd: readonly string[]): 
         `heat-rule: STOP at ${at()}: ${HEAT_ZONE} ${STOP_C} C or more twice in a row (max ${r.maxC} C); exit ${HEAT_STOP_EXIT}`,
       );
       await stop();
+      const ledger = heatStopsFile();
+      noteHeat(ledger, "stop");
+      const limit = admitLimitC(readFileSync(ledger, "utf8"));
+      console.error(
+        limit === AFTER_REPEAT_BELOW_C
+          ? `heat-rule: the second heat stop within an hour: admission is below ${limit} C from now on. File an ask to kraken; after the answer, \`bun scripts/heat-rule.ts clear\``
+          : `heat-rule: tell kraken. Nothing is admitted until ${HEAT_ZONE} is below ${limit} C`,
+      );
       return HEAT_STOP_EXIT;
     }
     console.error(`heat-rule: done rc=${code}, ${HEAT_ZONE} max ${r.maxC} C`);
@@ -332,8 +395,24 @@ async function main(): Promise<number> {
     console.log(heavyJobsMax() ?? "off");
     return 0;
   }
+  // heavy-slot.sh checks a caller's cores before it queues.
+  if (cmd === "cores") {
+    try {
+      console.log(jobCores(arg));
+      return 0;
+    } catch (e) {
+      console.error(`heavy-slot: --cores: ${e instanceof Error ? e.message : e}`);
+      return 2;
+    }
+  }
+  if (cmd === "clear") {
+    noteHeat(heatStopsFile(), "clear");
+    return 0;
+  }
   if (cmd !== "admit")
-    throw new Error("usage: bun scripts/heat-rule.ts admit | cap | check <heat.tsv>");
+    throw new Error(
+      "usage: bun scripts/heat-rule.ts admit | cap | clear | cores <list> | check <heat.tsv> | run <cores|-> <cmd...>",
+    );
   if (process.env.LETHAL_HEAT_WAIT_SKIP === "1") {
     if (process.env.GITHUB_ACTIONS === "true") {
       console.error("heavy-slot: heat wait skipped (LETHAL_HEAT_WAIT_SKIP under GitHub Actions)");
@@ -345,8 +424,11 @@ async function main(): Promise<number> {
     return 2;
   }
   const root = process.env.LETHAL_THERMAL_ROOT || "/sys/class/thermal";
+  const ledger = heatStopsFile();
+  const belowC = admitLimitC(existsSync(ledger) ? readFileSync(ledger, "utf8") : "");
   try {
     const ok = await admitWhenCool({
+      belowC,
       read: () => readZoneC(root),
       sleep: (s) => new Promise((r) => setTimeout(r, s * 1000)),
       log: (l) => console.error(l),
@@ -354,6 +436,7 @@ async function main(): Promise<number> {
       intervalS: seconds("LETHAL_HEAT_INTERVAL_S", READING_INTERVAL_S),
       maxWaitS: seconds("LETHAL_HEAT_WAIT_MAX_S", ADMIT_MAX_WAIT_S),
     });
+    if (ok && belowC === AFTER_STOP_BELOW_C) noteHeat(ledger, "cool");
     return ok ? 0 : 75;
   } catch (e) {
     if (e instanceof NoHeatSensorError) {
