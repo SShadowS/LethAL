@@ -388,6 +388,7 @@ async function runGuarded(root: string, cores: string, cmd: readonly string[]): 
     const ps = spawnSync("ps", ["-eo", "pid=,ppid=,sid=,stat="], {
       encoding: "utf8",
       timeout: 5000,
+      killSignal: "SIGKILL",
     });
     return ps.status === 0 ? jobPids(ps.stdout, child.pid) : undefined;
   };

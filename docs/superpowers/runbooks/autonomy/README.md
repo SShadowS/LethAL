@@ -85,7 +85,8 @@ next free id right before writing).
   (`--cores` names fewer), stopped at 103 C twice in a row. Exit code 103 is a heat stop: tell the orchestrator and
   kraken, and do not re-run at once. The slot then admits only below 95 C; after two stops within an hour, below 90 C until kraken
   has answered and someone runs `bun scripts/heat-rule.ts clear`. The stop ends everything the job started, so start a
-  lease heartbeat beside the slot script, never under it. The script takes the first free slot, writes its pid into the lock and
+  lease heartbeat beside the slot script, never under it. The slot stays held until all of the job has ended (at most
+  10 min after the command). The script takes the first free slot, writes its pid into the lock and
   `/coord/locks/heavy.<n>.class` (`<class> <pid> <peak GiB>`), runs the same guard as `corpus-snapshot.ts`
   (exit 75 and no command when it refuses), and removes the class on exit. `--wait` queues in FIFO
   order instead of exit 75. `--peak` declares the job's expected memory peak: `serve` 7 (a serve run with

@@ -11,6 +11,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { ownTimeout } from "../packages/engine/src/own-timeout";
 import { RefusedError, guardInSlot, slotHeld } from "./corpus-snapshot";
 import {
   ADMIT_BELOW_C,
@@ -225,7 +226,7 @@ describe("PR-844 step B: the stop of a running job", () => {
         expect(err).toContain("tell kraken. Nothing is admitted until acpitz is below 95 C");
         expect(admitLimitC(await Bun.file(g.stops).text())).toBe(95);
       },
-      15_000,
+      ownTimeout(15_000),
     );
 
   test.skipIf(process.platform === "win32")(
@@ -239,7 +240,7 @@ describe("PR-844 step B: the stop of a running job", () => {
       expect(await ended(pid)).toBe(true);
       expect(existsSync(g.stops)).toBe(false);
     },
-    15_000,
+    ownTimeout(15_000),
   );
 
   test.skipIf(process.platform === "win32")(
@@ -267,7 +268,7 @@ describe("PR-844 step B: the stop of a running job", () => {
       expect(await g.p.exited).toBe(7);
       expect(await ended(pid)).toBe(true);
     },
-    15_000,
+    ownTimeout(15_000),
   );
 
   test.skipIf(process.platform === "win32")(
@@ -280,13 +281,16 @@ describe("PR-844 step B: the stop of a running job", () => {
       ]);
       const pid = await firstPid(g.p);
       const err = g.p.stderr.getReader();
-      for (let text = ""; !text.includes("waiting"); )
-        text += new TextDecoder().decode((await err.read()).value);
+      for (let text = ""; !text.includes("waiting"); ) {
+        const { value, done } = await err.read();
+        if (done) throw new Error(`stderr ended before "waiting":\n${text}`);
+        text += new TextDecoder().decode(value);
+      }
       g.p.kill("SIGTERM");
       expect(await g.p.exited).toBe(7);
       expect(await ended(pid)).toBe(true);
     },
-    15_000,
+    ownTimeout(15_000),
   );
 
   test.skipIf(process.platform === "win32")(
@@ -302,7 +306,7 @@ describe("PR-844 step B: the stop of a running job", () => {
       expect(await ended(pid)).toBe(true);
       expect(await new Response(g.p.stderr).text()).toContain("could not confirm");
     },
-    15_000,
+    ownTimeout(15_000),
   );
 
   test.skipIf(process.platform === "win32")(
@@ -313,7 +317,7 @@ describe("PR-844 step B: the stop of a running job", () => {
       g.p.kill("SIGKILL");
       expect(await ended(pid)).toBe(true);
     },
-    15_000,
+    ownTimeout(15_000),
   );
 
   test.skipIf(process.platform === "win32")(
@@ -690,28 +694,33 @@ describe.skipIf(process.platform === "win32")("heavy-slot.sh waits on the heat r
   };
 
   // PR-844. Red: run the job directly in heavy-slot.sh, or read no ledger in `admit`.
-  test("a running job is stopped at 103 C: exit 103, then 100 C no longer admits until below 95 C", async () => {
-    const root = thermal([["acpitz", 100]]);
-    const s = setup(root);
-    const p = Bun.spawn(["bash", SLOT, "other", "bash", "-c", "echo up; sleep 60"], {
-      env: s.env,
-      stdout: "pipe",
-      stderr: "pipe",
-    });
-    await p.stdout.getReader().read();
-    const setC = (c: number) => writeFileSync(join(root, "thermal_zone0", "temp"), `${c * 1000}\n`);
-    setC(103);
-    expect((await done(p)).code).toBe(HEAT_STOP_EXIT);
-    setC(100);
-    const r = await done(slot(s));
-    expect(r.code).toBe(75);
-    expect(r.err).toContain("not below 95 C");
-    const patient = { LETHAL_HEAT_WAIT_MAX_S: "20" }; // a loaded box must still get its three readings
-    setC(94);
-    expect((await done(slot(s, [], patient))).code).toBe(0);
-    setC(100);
-    expect((await done(slot(s, [], patient))).code).toBe(0);
-  }, 20_000);
+  test(
+    "a running job is stopped at 103 C: exit 103, then 100 C no longer admits until below 95 C",
+    async () => {
+      const root = thermal([["acpitz", 100]]);
+      const s = setup(root);
+      const p = Bun.spawn(["bash", SLOT, "other", "bash", "-c", "echo up; sleep 60"], {
+        env: s.env,
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+      await p.stdout.getReader().read();
+      const setC = (c: number) =>
+        writeFileSync(join(root, "thermal_zone0", "temp"), `${c * 1000}\n`);
+      setC(103);
+      expect((await done(p)).code).toBe(HEAT_STOP_EXIT);
+      setC(100);
+      const r = await done(slot(s));
+      expect(r.code).toBe(75);
+      expect(r.err).toContain("not below 95 C");
+      const patient = { LETHAL_HEAT_WAIT_MAX_S: "20" }; // a loaded box must still get its three readings
+      setC(94);
+      expect((await done(slot(s, [], patient))).code).toBe(0);
+      setC(100);
+      expect((await done(slot(s, [], patient))).code).toBe(0);
+    },
+    ownTimeout(20_000),
+  );
 
   test("a line nobody can read in the stops' ledger: exit 2 naming the file; `clear` moves it aside", async () => {
     const s = setup(thermal([["acpitz", 60]]));
