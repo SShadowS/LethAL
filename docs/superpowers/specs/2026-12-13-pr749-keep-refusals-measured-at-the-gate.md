@@ -1,7 +1,7 @@
 # PR-749 (R1389): the gate measures kept refusals, instead of matching them more loosely
 
-Status: DRAFT r4, lane bugs, 2026-12-13. r1, r2 and r3 each had a spec-adversary review; the changes are listed at the end.
-No code before r4 is accepted.
+Status: r5, lane bugs, 2026-12-13. The orchestrator accepted r4's design. r1 to r4 each had a spec-adversary review; the changes are
+listed at the end. r5's changes had a clean review, so step 0 may start once PR-846 has landed.
 
 ## Terms
 - **Daemon:** one `al-runner serve` process that answers many requests. A request holds one or more **entries**; in a live run each
@@ -40,9 +40,10 @@ ends in a kept refusal. It reuses PR-442's writer, reader, channel table, contro
 It uses its OWN copies of leg C's serve apps. The apps and requests of `serve-keep-reasons` are not touched.
 - Each copy gets PR-442's writer and reader code, in an id range of its own, and the resource folder with a default
   `active-mutant.txt`.
-- **The writer's order changes:** its `asserterror Error(...)` comes FIRST, then every other write. PR-442's writer ends with it, and an
-  `asserterror` rolls back the row and the isolated storage written before it, so its cell would refuse with neither in place.
-- **Each cell's codeunit gets its own reader method.** Two channels (`global`, `lib`) are variables of the test codeunit, so a reader in
+- **The writer is PR-846's corrected one** (R1399), so PR-749 waits for PR-846: its `asserterror Error(...)` comes FIRST, then every other
+  write, then a self-check that fails when a write is gone. PR-442's old writer ended with the `asserterror`, which rolls back the row
+  and the isolated storage written before it, so its cell would refuse with neither in place.
+- **Each cell's codeunit gets its own reader method, declared LAST.** Two channels (`global`, `lib`) are variables of the test codeunit, so a reader in
   another codeunit always reads 0. `Codeunit50673` takes a separate reader, because its OnRun raises; there the two are listed as
   not measured.
 - Where a cell's body runs, it first calls the writer, once per codeunit (a second call fails on the binding and the temp row). If only
@@ -54,7 +55,9 @@ rows and the raw summary, with `timings.engineKept`). Their arguments and packag
 PR-442's, or a refusal text may differ from the original cell's.
 
 **The requests.** "Cell n" selects the whole codeunit (`Codeunit<id>.`) with its reader in `excludeTests`: a cell that refuses because of an
-earlier test needs that test. "Reader n" selects `Codeunit<id>.<reader>` of the same codeunit.
+earlier test needs that test. "Reader n" selects `Codeunit<id>.<reader>` of the same codeunit. Every request carries
+`runSelectedOnly: true`: without it an excluded test still RUNS and only its row is hidden (R1094), so the reader would run between the
+refusal and the reading, and could clear the leak. The reader is last, so the cut is a tail cut: R1388 measured that one changes no row.
 1. Kept daemon, request 1: `[cell 1, reader 1, cell 2, reader 2, ...]`.
 2. Kept daemon, request 2: `[reader 1, reader 2, ...]`.
 3. Fresh daemon: the same as request 2. The reference.
@@ -73,6 +76,7 @@ WRITTEN date, PR-442's rule, so midnight gives no false alarm.
 | a reader differs, a panic, or the daemon died | `unclean`, naming the cell before the reader and the channel | gate-fail |
 | a channel not reported, `engineKept` not true, a dead control, no app with a refusing cell, a refusal text that differs from the original cell's in this gate run, or a cell that `serve-keep-reasons` read as a refusal and is none here | `unmeasurable` | infra-fail |
 
+- `unclean` wins over `unmeasurable`: a leaked row can also make the next cell's writer fail, and the leak is the news.
 - A cell that does not refuse on this build is not a failure: it is listed as "not measured: did not refuse". On `current` 0419267d4
   that is 4 of the 6 MOVED cells (3 pass, 1 plain fail), and some cells of the main app by design. An app whose only cell stopped
   refusing is listed the same way; otherwise one upstream fix would block every later edge.
@@ -85,8 +89,9 @@ WRITTEN date, PR-442's rule, so midnight gives no false alarm.
 **What proves the reader works.** No AL shape is known today that leaks across entries (PR-635's readings; PR-442 on `current`: all 14
 `matches`), so the gate cannot plant a live leak. Instead:
 - PR-442's live control, the reader inside the writer's own codeunit, for its 10 `live` channels. The other 4 (rows, isolated storage,
-  number sequence, last error) do not survive to the next test, so for them the write and the read are in ONE test procedure, in the
-  writer's new order;
+  number sequence, last error) do not survive to the next test, so for them the control is the writer's own self-check, in the same
+  test procedure. If it fails inside a cell, that cell is a plain fail, not a refusal: the fact is then `unmeasurable` and shows the
+  `WRITER-DEAD` message, or it would look as if the refusal had gone;
 - the comparison across entries and requests is proven with a fake daemon (red checks 1, 2 and 13).
 
 ### Part B: an unkept cell is measured, and the gate says what to add (problem 1)
@@ -138,7 +143,10 @@ automatic. R1389 asked for less blocking; this gives a shorter block, not none.
 | 14 | The copy refuses with another text than the original cell, and is clean | no `measured clean` line | condition B4 |
 | 15 | A cell `serve-keep-reasons` read as a refusal does not refuse in the copy | `unmeasurable` | the cross-check |
 | 16 | A session's contract probe (`gateOnlyTrusted` set) | the fact is not run | the skip |
-| 17 | A fake reader with `global=9` after a cell | `unclean` on `global` | the reader-in-the-cell's-codeunit selection |
+| 17 | A fake reader with `global=9` after a cell | `unclean` on `global` | that channel's comparison |
+| 18 | The request builder | each reader entry selects `Codeunit<its cell's id>.<reader>` | the selection |
+| 19 | The request builder | every request carries `runSelectedOnly: true`, and the reader is its codeunit's last test | each |
+| 20 | The control's writer row fails with `WRITER-DEAD` (the one-procedure half of 7) | `unmeasurable`, showing that message | the check of the writer's row |
 
 Live proof: on 529ff818c's kept binary with PR-737's change removed, the gate fails with `measured clean` for that one cell.
 
@@ -169,4 +177,10 @@ Live proof: on 529ff818c's kept binary with PR-737's change removed, the gate fa
   `control 0` for rows in every mode, also with `testIsolation` "codeunit").
 - The reader sits in the cell's own codeunit, or `global` and `lib` compare nothing. Red check 17.
 - `serve-keep-reasons`' daemon arguments; `fresh` compared too; the language write dropped alone. A refusal text that differs from the
-  original's is `unmeasurable`, and the gate's line says a person must mark that cell, so it does not retry without end.
+  original's is `unmeasurable` (infra-fail, so it repeats on each run), and the gate's line says a person must mark that cell.
+
+## Changes from r4 (its review: two blocking items)
+- `runSelectedOnly` on every request, and the reader last in its codeunit. Red check 17 split into 17 and 18; 19 and 20 added.
+- The writer and its self-check come from PR-846. `unclean` wins over `unmeasurable`.
+
+r5's review: clean, "safe to implement". It asked for red check 20 to be replaced and the `WRITER-DEAD` line added; both are in.
