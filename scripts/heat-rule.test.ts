@@ -11,17 +11,24 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { ownTimeout } from "../packages/engine/src/own-timeout";
 import { RefusedError, guardInSlot, slotHeld } from "./corpus-snapshot";
 import {
   ADMIT_BELOW_C,
   ADMIT_READINGS,
+  HEAT_STOP_EXIT,
   HEAVY_JOBS_MAX,
   NoHeatSensorError,
+  STOP_INTERVAL_S,
+  admitLimitC,
   admitWhenCool,
   checkHeatLog,
   heatCapVerdict,
   heavyJobsMax,
+  jobCores,
+  jobPids,
   readZoneC,
+  watchHeat,
 } from "./heat-rule";
 import { otherHeavy } from "./v3-timing";
 
@@ -44,6 +51,300 @@ const thermal = (zones: readonly (readonly [string, number])[]) => {
   });
   return root;
 };
+
+/** A folder with a `taskset` that writes the cores it was given to `cores` there (a CI host has fewer than 16). */
+const fakeTaskset = () => {
+  const bin = tmp();
+  writeFileSync(
+    join(bin, "taskset"),
+    `#!/usr/bin/env bash\necho "$2" > "${join(bin, "cores")}"\nshift 2\nexec "$@"\n`,
+    { mode: 0o755 },
+  );
+  return bin;
+};
+
+describe("PR-844 step B: the stop of a running job", () => {
+  const watch = async (temps: readonly number[]) => {
+    let i = 0;
+    const slept: number[] = [];
+    const r = await watchHeat({
+      read: () => temps[i++] ?? 0,
+      sleep: async (s) => {
+        slept.push(s);
+      },
+      running: () => i < temps.length,
+      intervalS: STOP_INTERVAL_S,
+    });
+    return { ...r, reads: i, slept };
+  };
+
+  test("100 C runs on; 103 C once, or twice with a cooler reading between, runs on", async () => {
+    expect(await watch([100, 100, 102, 102])).toMatchObject({ end: "done", maxC: 102, reads: 4 });
+    expect(await watch([103, 102, 104, 100])).toMatchObject({ end: "done", maxC: 104, reads: 4 });
+  });
+
+  test("103 C twice in a row stops at the second reading, 5 s after the first", async () => {
+    expect(await watch([100, 103, 103, 90, 90])).toEqual({
+      end: "hot",
+      maxC: 103,
+      reads: 3,
+      slept: [5, 5],
+    });
+  });
+
+  test("a caller may name fewer of our cores, never another project's or no list", () => {
+    expect(jobCores()).toBe("8-15");
+    expect(jobCores("14-15")).toBe("14-15");
+    expect(() => jobCores("7-15")).toThrow("cores 7 are not lethal's");
+    expect(() => jobCores("14-16")).toThrow("cores 16 are not lethal's");
+    for (const bad of ["", "15-14", "8,", "all"])
+      expect(() => jobCores(bad)).toThrow("not a core list");
+  });
+
+  test("one failed reading is passed over, also between two hot ones; two in a row throw", async () => {
+    const reads = (temps: readonly (number | undefined)[]) => {
+      let i = 0;
+      return watchHeat({
+        read: () => {
+          const c = temps[i++];
+          if (c === undefined) throw new NoHeatSensorError("gone");
+          return c;
+        },
+        sleep: async () => {},
+        running: () => i < temps.length,
+        intervalS: 5,
+      });
+    };
+    expect((await reads([100, undefined, 100, undefined, 100])).end).toBe("done");
+    expect((await reads([103, undefined, 103, 90])).end).toBe("hot");
+    await expect(reads([100, undefined, undefined, 100])).rejects.toThrow(NoHeatSensorError);
+  });
+
+  test("jobPids: the leader's session and all below it, in any session; no zombie, nothing beside it", () => {
+    const ps = [
+      "10 1 10 Ss", // the caller
+      "11 10 10 S", // beside the job: a heartbeat
+      "20 10 20 Ss", // the job's leader
+      "21 20 20 S",
+      "32 31 30 S", // below 31, and listed before it
+      "30 21 30 Ss", // a child in its own session
+      "31 30 30 S",
+      "22 20 20 Z",
+      "40 1 20 S", // its parent has ended
+    ].join("\n");
+    expect(jobPids(ps, 20).sort()).toEqual([20, 21, 30, 31, 32, 40]);
+    expect(jobPids("", 20)).toEqual([]);
+  });
+
+  test("after a stop: below 95 once; after two within an hour: below 90 for good", () => {
+    const at = (...events: readonly (readonly [number, string])[]) =>
+      admitLimitC(events.map(([t, e]) => `${t}\t${e}\n`).join(""));
+    expect(at()).toBe(102);
+    expect(at([1000, "stop"])).toBe(95);
+    expect(at([1000, "stop"], [1100, "cool"])).toBe(102);
+    expect(at([1000, "stop"], [1100, "cool"], [4600, "stop"])).toBe(90);
+    expect(at([1000, "stop"], [1100, "cool"], [4600, "stop"], [9999, "cool"])).toBe(90);
+    expect(at([1000, "stop"], [1100, "cool"], [4601, "stop"])).toBe(95);
+    expect(() => admitLimitC("1000 stop\n")).toThrow("cannot read the line");
+  });
+
+  // The real command, with a fake sensor and a `taskset` that records its cores (a CI host has fewer than 16).
+  const guarded = (
+    root: string,
+    cores: string,
+    cmd: readonly string[],
+    extra: Record<string, string> = {},
+    bin = fakeTaskset(),
+  ) => {
+    const p = Bun.spawn(
+      [process.execPath, join(import.meta.dir, "heat-rule.ts"), "run", cores, ...cmd],
+      {
+        env: {
+          ...process.env,
+          PATH: `${bin}:${process.env.PATH}`,
+          LETHAL_THERMAL_ROOT: root,
+          LETHAL_HEAT_STOP_INTERVAL_S: "0.05",
+          LETHAL_HEAT_GRACE_S: "0.3",
+          LETHAL_HEAT_STOPS_FILE: join(bin, "stops.tsv"),
+          GITHUB_ACTIONS: "", // there the job is not pinned
+          ...extra,
+        },
+        stdout: "pipe",
+        stderr: "pipe",
+      },
+    );
+    return { p, cores: join(bin, "cores"), stops: join(bin, "stops.tsv") };
+  };
+  const setC = (root: string, c: number) =>
+    writeFileSync(join(root, "thermal_zone0", "temp"), `${c * 1000}\n`);
+
+  test.skipIf(process.platform === "win32")(
+    "the command's own exit code passes through, on the named cores",
+    async () => {
+      const g = guarded(thermal([["acpitz", 100]]), "14-15", ["bash", "-c", "exit 7"]);
+      expect(await g.p.exited).toBe(7);
+      expect((await Bun.file(g.cores).text()).trim()).toBe("14-15");
+    },
+  );
+
+  /** Ended, within 5 s; a container without a reaper may keep it as a zombie, which runs nothing. */
+  const ended = async (pid: number) => {
+    for (let i = 0; i < 100; i++) {
+      if (!existsSync(`/proc/${pid}/stat`)) return true;
+      const stat = await Bun.file(`/proc/${pid}/stat`)
+        .text()
+        .catch(() => ") Z ");
+      if (stat.includes(") Z ")) return true;
+      await Bun.sleep(50);
+    }
+    process.kill(pid, "SIGKILL"); // the guard did not do it: leave no stray behind
+    return false;
+  };
+  const firstPid = async (p: ReturnType<typeof guarded>["p"]) => {
+    const pid = Number(new TextDecoder().decode((await p.stdout.getReader().read()).value));
+    if (!(pid > 1)) throw new Error("the job printed no pid");
+    return pid;
+  };
+  // Ignores SIGTERM, so only the SIGKILL ends it.
+  const stubborn = "trap '' TERM; echo $BASHPID; while :; do sleep 0.05; done";
+
+  for (const [name, job] of [
+    ["in its group", `(${stubborn}) & wait`],
+    ["in a session of its own", `setsid bash -c '${stubborn.replaceAll("'", `'"'"'`)}' & wait`],
+  ] as const)
+    test.skipIf(process.platform === "win32")(
+      `a hot stop ends all of the job with exit 103, also a child ${name} that ignores SIGTERM`,
+      async () => {
+        const root = thermal([["acpitz", 90]]);
+        const g = guarded(root, "-", ["bash", "-c", job]);
+        const pid = await firstPid(g.p);
+        setC(root, 103);
+        expect(await g.p.exited).toBe(HEAT_STOP_EXIT);
+        expect(await ended(pid)).toBe(true);
+        const err = await new Response(g.p.stderr).text();
+        expect(err).toContain("STOP at ");
+        expect(err).toContain("tell kraken. Nothing is admitted until acpitz is below 95 C");
+        expect(admitLimitC(await Bun.file(g.stops).text())).toBe(95);
+      },
+      ownTimeout(15_000),
+    );
+
+  test.skipIf(process.platform === "win32")(
+    "a sensor lost during the run stops the job: exit 2",
+    async () => {
+      const root = thermal([["acpitz", 90]]);
+      const g = guarded(root, "-", ["bash", "-c", `(${stubborn}) & wait`]);
+      const pid = await firstPid(g.p);
+      writeFileSync(join(root, "thermal_zone0", "temp"), "\n");
+      expect(await g.p.exited).toBe(2);
+      expect(await ended(pid)).toBe(true);
+      expect(existsSync(g.stops)).toBe(false);
+    },
+    ownTimeout(15_000),
+  );
+
+  test.skipIf(process.platform === "win32")(
+    "the guard waits for what its command left running, and still gives the command's code",
+    async () => {
+      const left = join(tmp(), "left");
+      const g = guarded(thermal([["acpitz", 90]]), "-", [
+        "bash",
+        "-c",
+        `(sleep 0.5; touch "${left}") & exit 7`,
+      ]);
+      expect(await g.p.exited).toBe(7);
+      expect(existsSync(left)).toBe(true);
+      expect(await new Response(g.p.stderr).text()).toContain("still run(s); waiting");
+    },
+  );
+
+  test.skipIf(process.platform === "win32")(
+    "what the command left running is stopped after the bound; the code stays the command's",
+    async () => {
+      const g = guarded(thermal([["acpitz", 90]]), "-", ["bash", "-c", `(${stubborn}) & exit 7`], {
+        LETHAL_HEAT_LEFTOVER_S: "0.3",
+      });
+      const pid = await firstPid(g.p);
+      expect(await g.p.exited).toBe(7);
+      expect(await ended(pid)).toBe(true);
+    },
+    ownTimeout(15_000),
+  );
+
+  test.skipIf(process.platform === "win32")(
+    "a SIGTERM to the guard reaches what the command left running in another process group",
+    async () => {
+      const g = guarded(thermal([["acpitz", 90]]), "-", [
+        "bash",
+        "-c",
+        "set -m; (echo $BASHPID; while :; do sleep 0.05; done) & exit 7",
+      ]);
+      const pid = await firstPid(g.p);
+      const err = g.p.stderr.getReader();
+      for (let text = ""; !text.includes("waiting"); ) {
+        const { value, done } = await err.read();
+        if (done) throw new Error(`stderr ended before "waiting":\n${text}`);
+        text += new TextDecoder().decode(value);
+      }
+      g.p.kill("SIGTERM");
+      expect(await g.p.exited).toBe(7);
+      expect(await ended(pid)).toBe(true);
+    },
+    ownTimeout(15_000),
+  );
+
+  test.skipIf(process.platform === "win32")(
+    "a hot stop with a `ps` that fails still ends the job's process group: exit 103",
+    async () => {
+      const root = thermal([["acpitz", 90]]);
+      const bin = fakeTaskset();
+      writeFileSync(join(bin, "ps"), "#!/usr/bin/env bash\nexit 1\n", { mode: 0o755 });
+      const g = guarded(root, "-", ["bash", "-c", `(${stubborn}) & wait`], {}, bin);
+      const pid = await firstPid(g.p);
+      setC(root, 103);
+      expect(await g.p.exited).toBe(HEAT_STOP_EXIT);
+      expect(await ended(pid)).toBe(true);
+      expect(await new Response(g.p.stderr).text()).toContain("could not confirm");
+    },
+    ownTimeout(15_000),
+  );
+
+  test.skipIf(process.platform === "win32")(
+    "a SIGKILL of the guard ends the job's leader",
+    async () => {
+      const g = guarded(thermal([["acpitz", 90]]), "-", ["bash", "-c", stubborn]);
+      const pid = await firstPid(g.p);
+      g.p.kill("SIGKILL");
+      expect(await ended(pid)).toBe(true);
+    },
+    ownTimeout(15_000),
+  );
+
+  test.skipIf(process.platform === "win32")(
+    "no sensor, or another project's cores: exit 2 and the command never runs",
+    async () => {
+      const ran = join(tmp(), "ran");
+      for (const [root, cores] of [
+        [thermal([["x86_pkg_temp", 50]]), "-"],
+        [thermal([["acpitz", 50]]), "0-7"],
+      ] as const) {
+        expect(await guarded(root, cores, ["touch", ran]).p.exited).toBe(2);
+        expect(existsSync(ran)).toBe(false);
+      }
+    },
+  );
+
+  test.skipIf(process.platform === "win32")("a SIGTERM to the guard reaches the job", async () => {
+    const g = guarded(thermal([["acpitz", 90]]), "-", [
+      "bash",
+      "-c",
+      "trap 'exit 9' TERM; echo up; while :; do sleep 0.05; done",
+    ]);
+    await g.p.stdout.getReader().read();
+    g.p.kill("SIGTERM");
+    expect(await g.p.exited).toBe(9);
+  });
+});
 
 describe("admitWhenCool", () => {
   const run = async (temps: number[], maxWaitS = 1000) => {
@@ -109,6 +410,34 @@ describe("admitWhenCool", () => {
       "heavy-slot: heat wait: acpitz 104 C, not below 102 C (PR-720)",
       "heavy-slot: heat wait over after 40 s: acpitz 80 C",
     ]);
+  });
+
+  // PR-844. Red: ask the limit once, before the wait; or keep the readings that passed the looser limit.
+  test("a heat stop during the wait lowers the limit for the readings still to come", async () => {
+    let reads = 0;
+    const temps = [98, 98, 98, 98, 94, 94, 94];
+    const ok = await admitWhenCool({
+      read: () => temps[reads++] ?? 0,
+      belowC: () => (reads > 2 ? 95 : 102),
+      sleep: async () => {},
+      log: () => {},
+      now: () => 0,
+      intervalS: 10,
+      maxWaitS: 1000,
+    });
+    expect({ ok, reads }).toEqual({ ok: true, reads: 7 });
+    reads = 0;
+    temps.splice(0, temps.length, 94, 94, 94, 94, 94);
+    await admitWhenCool({
+      read: () => temps[reads++] ?? 0,
+      belowC: () => (reads > 2 ? 95 : 102),
+      sleep: async () => {},
+      log: () => {},
+      now: () => 0,
+      intervalS: 10,
+      maxWaitS: 1000,
+    });
+    expect(reads).toBe(5); // two readings before the stop do not count
   });
 
   // Red: wait forever, or admit when the bound runs out.
@@ -299,6 +628,10 @@ describe.skipIf(process.platform === "win32")("heavy-slot.sh waits on the heat r
     writeFileSync(join(dir, "peak-ps.txt"), "");
     const env: Record<string, string | undefined> = {
       ...process.env,
+      PATH: `${fakeTaskset()}:${process.env.PATH}`,
+      LETHAL_HEAT_STOPS_FILE: join(dir, "stops.tsv"),
+      LETHAL_HEAT_STOP_INTERVAL_S: "0.05",
+      LETHAL_HEAT_GRACE_S: "0.3",
       LETHAL_HEAVY_LOCK_DIR: dir,
       BUN: process.execPath,
       LETHAL_HEAVY_PS_FILE: join(dir, "ps.txt"),
@@ -359,6 +692,63 @@ describe.skipIf(process.platform === "win32")("heavy-slot.sh waits on the heat r
     }
     throw new Error("the --wait job never queued");
   };
+
+  // PR-844. Red: run the job directly in heavy-slot.sh, or read no ledger in `admit`.
+  test(
+    "a running job is stopped at 103 C: exit 103, then 100 C no longer admits until below 95 C",
+    async () => {
+      const root = thermal([["acpitz", 100]]);
+      const s = setup(root);
+      const p = Bun.spawn(["bash", SLOT, "other", "bash", "-c", "echo up; sleep 60"], {
+        env: s.env,
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+      await p.stdout.getReader().read();
+      const setC = (c: number) =>
+        writeFileSync(join(root, "thermal_zone0", "temp"), `${c * 1000}\n`);
+      setC(103);
+      expect((await done(p)).code).toBe(HEAT_STOP_EXIT);
+      setC(100);
+      const r = await done(slot(s));
+      expect(r.code).toBe(75);
+      expect(r.err).toContain("not below 95 C");
+      const patient = { LETHAL_HEAT_WAIT_MAX_S: "20" }; // a loaded box must still get its three readings
+      setC(94);
+      expect((await done(slot(s, [], patient))).code).toBe(0);
+      setC(100);
+      expect((await done(slot(s, [], patient))).code).toBe(0);
+    },
+    ownTimeout(20_000),
+  );
+
+  test("a line nobody can read in the stops' ledger: exit 2 naming the file; `clear` moves it aside", async () => {
+    const s = setup(thermal([["acpitz", 60]]));
+    const ledger = join(s.dir, "stops.tsv");
+    writeFileSync(ledger, "hand-written\n");
+    const r = await done(slot(s));
+    expect(r.code).toBe(2);
+    expect(r.err).toContain(ledger);
+    const clear = Bun.spawnSync(
+      [process.execPath, join(import.meta.dir, "heat-rule.ts"), "clear"],
+      { env: s.env },
+    );
+    expect(clear.exitCode).toBe(0);
+    expect(readdirSync(s.dir).filter((f) => f.startsWith("stops.tsv."))).toHaveLength(1);
+    expect((await done(slot(s))).code).toBe(0);
+  });
+
+  test("--cores: fewer of ours reach the job; another project's are refused before it queues", async () => {
+    const s = setup(thermal([["acpitz", 60]]));
+    expect((await done(slot(s, ["--cores", "14-15"]))).code).toBe(0);
+    const bin = s.env.PATH?.split(":")[0] ?? "";
+    expect((await Bun.file(join(bin, "cores")).text()).trim()).toBe("14-15");
+    const other = setup(thermal([["acpitz", 60]]));
+    const r = await done(slot(other, ["--wait", "--cores", "0-7"]));
+    expect(r.code).toBe(2);
+    expect(r.err).not.toContain("queued");
+    expect(existsSync(other.ran)).toBe(false);
+  });
 
   // Red: skip the heat wait in heavy-slot.sh.
   test("below admits; above at the bound: 75, the command never runs", async () => {

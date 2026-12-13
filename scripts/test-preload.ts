@@ -65,6 +65,8 @@ writeFileSync(join(thermal, "thermal_zone0", "type"), "acpitz\n");
 writeFileSync(join(thermal, "thermal_zone0", "temp"), "40000\n");
 process.env.LETHAL_THERMAL_ROOT = thermal;
 process.env.LETHAL_HEAT_INTERVAL_S = "0";
+// PR-844: never the host's heat stops under /coord; a missing file reads as "no stop".
+process.env.LETHAL_HEAT_STOPS_FILE = join(fake, "no-heat-stops.tsv");
 Reflect.deleteProperty(process.env, "LETHAL_HEAT_WAIT_SKIP");
 // R1378: the heat rule's one-job cap is off in tests (many hold several fake slots at once to test memory admission);
 // a test of the cap sets LETHAL_HEAVY_JOBS_MAX itself.

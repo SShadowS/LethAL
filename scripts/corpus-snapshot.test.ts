@@ -954,6 +954,11 @@ describe("B5 the heavy-job guard", () => {
       for (const pid of held) kill(pid);
     }
   });
+  // PR-844: the heat rule's guard starts the job as the leader of its own process group; flock alone does not.
+  posix("the job runs under heat-rule.ts run", () => {
+    const leads = 'test "$(ps -o pgid= -p $$ | tr -d " ")" = "$$"';
+    expect(trySlots(fresh("locks"), () => ["sh", "-c", leads])).toEqual({ slot: 1, code: 0 });
+  });
   posix("R724: a child that exits 75 is a result in slot 1, never a busy slot", () => {
     const dir = fresh("locks");
     expect(trySlots(dir, () => ["sh", "-c", "exit 75"])).toEqual({ slot: 1, code: 75 });
