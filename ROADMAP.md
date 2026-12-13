@@ -30,7 +30,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 Priority is deliberately not a column: the `order` field sets the ordering inside each section, and
 that ordering is the priority.
 
-**103 of 1363 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
+**105 of 1365 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
 
 ---
 
@@ -443,6 +443,7 @@ that ordering is the priority.
 - **R1376** · A stranded-skip row keeps its note in the store but takes an invalidation's note in the report, so a --resume and the report disagree · [R1376.md](docs/roadmap/R1376.md) · done (8bded6fed): PR-728; the report keeps a cause-less error's own note (noteAfter), as the store does
 - **R1384** · The tier-slowdown banner can omit its NOTHING SCORED line while the run exits 4 (an earlier window, or carried rows) · [R1384.md](docs/roadmap/R1384.md) · done (10e3d4ed8)
 - **R1400** · Replay evidence and the prune's qualification are stored when the tier-slowdown monitor read nothing: 'not triggered' is taken as 'not slowed', so a slowed BC tier's data can be lent to later runs · [R1400.md](docs/roadmap/R1400.md) · tracked: PR-847
+- **R1402** · The reach prune's `on` mode has never run on Document Output: no run shows that its verdicts equal an unpruned run's there · [R1402.md](docs/roadmap/R1402.md) · tracked: PR-849
 
 ## Product gaps a real project hits
 
@@ -1408,6 +1409,7 @@ that ordering is the priority.
 - **R1397** · server1's suspend log now holds `boot` and `shutdown` lines, which `sleep-log.ts` rejects: the whole log reads as unreadable, and every run's timings are marked void · [R1397.md](docs/roadmap/R1397.md) · tracked: PR-845
 - **R1398** · The heat rule's limits are out of date (admit below 90 C, stop at 60% of 10 min at 100 C): the heavy slot hardly admits, and the stop and the cores are not part of the slot · [R1398.md](docs/roadmap/R1398.md) · tracked: PR-844
 - **R1401** · scripts/p1-warm-score.ts overstates the reach prune's saving: it counts every dropped test, but since PR-671 the acting mode drops only whole planned calls; PR-657's Queue net of +43.6 s is about +3.6 s by that rule · [R1401.md](docs/roadmap/R1401.md) · tracked: PR-848
+- **R1403** · On a suite with many test codeunits, the kill ledger may cost a plain bcdev run more than it saves: its re-walks of survivors outweigh its earlier kills on four Document Output areas, by replay · [R1403.md](docs/roadmap/R1403.md) · tracked: PR-850
 
 ---
 
