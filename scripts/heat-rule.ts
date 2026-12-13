@@ -4,16 +4,20 @@
 //   bun scripts/heat-rule.ts admit              -> 0 admit, 75 still hot after the bounded wait (retry later), 2 no sensor
 //   bun scripts/heat-rule.ts check <heat.tsv>   -> 0 ok, 3 STOP_C, 4 rule (b); one line on stdout saying why.
 //                                                  1: the log has no acpitz reading (an error, never "ok")
+//   bun scripts/heat-rule.ts run <cores|-> <cmd...>
+//                                               -> the command's code; 103 stopped for heat; 2 no sensor or wrong cores
 //
 // `admit` waits until the acpitz zone reads below ADMIT_BELOW_C on ADMIT_READINGS readings in a row, READING_INTERVAL_S
 // apart (as the lanes did by hand). It logs each wait on stderr. A missing sensor fails loudly (exit 2), never passes.
 // The wait is skipped only by LETHAL_HEAT_WAIT_SKIP=1 under GitHub Actions (CI has no acpitz); anywhere else that
 // variable is refused (exit 2).
 // Test seams (the test preload sets them; nothing else should): LETHAL_THERMAL_ROOT (default /sys/class/thermal),
-// LETHAL_HEAT_INTERVAL_S, LETHAL_HEAT_WAIT_MAX_S, LETHAL_HEAVY_JOBS_MAX.
+// LETHAL_HEAT_INTERVAL_S, LETHAL_HEAT_WAIT_MAX_S, LETHAL_HEAVY_JOBS_MAX, LETHAL_HEAT_STOP_INTERVAL_S, LETHAL_HEAT_GRACE_S.
 // R1378: the rule's job-count cap (`HEAVY_JOBS_MAX`) lives here too; heavy-slot's guard, corpus-snapshot's in-slot
 // guard and v3-timing's in-slot check (`otherHeavy`) apply it.
+import { spawn } from "node:child_process";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { constants } from "node:os";
 import { join } from "node:path";
 
 /** The zone the rule reads, by its `type` (its number differs between hosts). */
@@ -184,6 +188,56 @@ export function checkHeatLog(tsv: string): { readonly code: 0 | 3 | 4; readonly 
   return { code: 0, why: `ok: ${HEAT_ZONE} ${last[ai]} C` };
 }
 
+/** lethal's cores on server1 (kraken, 2026-12-13); a caller may name fewer of them, never another project's. */
+export const JOB_CORES = "8-15";
+/** A running job's sensor is read this often. */
+export const STOP_INTERVAL_S = 5;
+/** After SIGTERM a stopped job's process group gets this long, then SIGKILL. */
+export const STOP_GRACE_S = 10;
+/** The exit code of a job stopped for heat. */
+export const HEAT_STOP_EXIT = 103;
+
+/** The cores a taskset list names ("14-15", "8,10-11"); throws on anything else. */
+export function coresOf(list: string): number[] {
+  const out = new Set<number>();
+  for (const part of list.split(",")) {
+    const m = /^(\d+)(?:-(\d+))?$/.exec(part);
+    const from = Number(m?.[1]);
+    const to = Number(m?.[2] ?? m?.[1]);
+    if (m === null || to < from) throw new Error(`not a core list: ${JSON.stringify(list)}`);
+    for (let c = from; c <= to; c++) out.add(c);
+  }
+  return [...out].sort((a, b) => a - b);
+}
+
+/** The list, when every core in it is one of JOB_CORES; throws otherwise. */
+export function jobCores(list: string = JOB_CORES): string {
+  const ours = new Set(coresOf(JOB_CORES));
+  const other = coresOf(list).filter((c) => !ours.has(c));
+  if (other.length > 0)
+    throw new Error(`cores ${other.join(",")} are not lethal's (${JOB_CORES}): another project's`);
+  return list;
+}
+
+/** Watches a running job: "done" when it ended by itself, "hot" after two readings in a row at STOP_C or more. */
+export async function watchHeat(o: {
+  readonly read: () => number;
+  readonly sleep: (s: number) => Promise<void>;
+  readonly running: () => boolean;
+  readonly intervalS: number;
+}): Promise<{ readonly end: "done" | "hot"; readonly maxC: number }> {
+  let hot = 0;
+  let maxC = Number.NEGATIVE_INFINITY;
+  while (o.running()) {
+    const c = o.read();
+    maxC = Math.max(maxC, c);
+    hot = c >= STOP_C ? hot + 1 : 0;
+    if (hot >= 2) return { end: "hot", maxC };
+    await o.sleep(o.intervalS);
+  }
+  return { end: "done", maxC };
+}
+
 function seconds(name: string, dflt: number): number {
   const v = process.env[name];
   if (v === undefined || v === "") return dflt;
@@ -192,8 +246,81 @@ function seconds(name: string, dflt: number): number {
   return n;
 }
 
+/**
+ * Runs `cmd` on `cores` in its own process group and stops ONLY that group on the heat rule, so what the caller started
+ * beside it (a lease heartbeat, a signal writer) lives on. The command's own exit code; HEAT_STOP_EXIT when stopped for
+ * heat; 2 when the sensor cannot be read, before the start (the command never runs) or during it (it is stopped).
+ */
+async function runGuarded(root: string, cores: string, cmd: readonly string[]): Promise<number> {
+  readZoneC(root); // no sensor: throws before anything starts
+  const child = spawn("taskset", ["-c", cores, ...cmd], { stdio: "inherit", detached: true });
+  let code: number | undefined;
+  const ended = new Promise<void>((done) => {
+    child.once("error", (e) => {
+      console.error(`heat-rule: the command did not start: ${e.message}`);
+      code = 127;
+      done();
+    });
+    child.once("exit", (c, sig) => {
+      code = c ?? 128 + (sig === null ? 0 : constants.signals[sig]);
+      done();
+    });
+  });
+  const group = (sig: NodeJS.Signals | 0): boolean => {
+    if (child.pid === undefined) return false;
+    try {
+      process.kill(-child.pid, sig);
+      return true;
+    } catch {
+      return false; // no process of the group is left
+    }
+  };
+  const sleep = (s: number) => new Promise<void>((r) => setTimeout(r, s * 1000));
+  const stop = async () => {
+    group("SIGTERM");
+    const graceS = seconds("LETHAL_HEAT_GRACE_S", STOP_GRACE_S);
+    for (const t0 = performance.now(); group(0) && performance.now() - t0 < graceS * 1000; )
+      await sleep(0.05);
+    group("SIGKILL");
+  };
+  for (const sig of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.on(sig, () => group(sig));
+  const at = () => new Date().toISOString();
+  try {
+    const r = await watchHeat({
+      read: () => readZoneC(root),
+      sleep: (s) => Promise.race([sleep(s), ended]),
+      running: () => code === undefined,
+      intervalS: seconds("LETHAL_HEAT_STOP_INTERVAL_S", STOP_INTERVAL_S),
+    });
+    if (r.end === "hot") {
+      console.error(
+        `heat-rule: STOP at ${at()}: ${HEAT_ZONE} ${STOP_C} C or more twice in a row (max ${r.maxC} C); exit ${HEAT_STOP_EXIT}`,
+      );
+      await stop();
+      return HEAT_STOP_EXIT;
+    }
+    console.error(`heat-rule: done rc=${code}, ${HEAT_ZONE} max ${r.maxC} C`);
+    return code ?? 1;
+  } catch (e) {
+    console.error(`heat-rule: the sensor failed at ${at()}, stopping the run: ${String(e)}`);
+    await stop();
+    return 2;
+  }
+}
+
 async function main(): Promise<number> {
-  const [cmd, arg] = process.argv.slice(2);
+  const [cmd, arg, ...rest] = process.argv.slice(2);
+  if (cmd === "run") {
+    if (arg === undefined || rest.length === 0)
+      throw new Error("usage: bun scripts/heat-rule.ts run <cores, or - for all of ours> <cmd...>");
+    try {
+      const cores = jobCores(arg === "-" ? JOB_CORES : arg);
+      return await runGuarded(process.env.LETHAL_THERMAL_ROOT || "/sys/class/thermal", cores, rest);
+    } catch (e) {
+      console.error(`heat-rule: not running the command: ${e instanceof Error ? e.message : e}`);
+      return 2;
+    }
+  }
   if (cmd === "check") {
     if (arg === undefined) throw new Error("usage: bun scripts/heat-rule.ts check <heat.tsv>");
     const r = checkHeatLog(arg);
