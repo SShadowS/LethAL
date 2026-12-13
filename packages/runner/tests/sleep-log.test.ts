@@ -164,6 +164,45 @@ describe("PR-845: boot, shutdown and unknown lines void only the time beside the
     expect(at("07:13:00", "07:14:30")).toBe("clean");
   });
 
+  // Review 2. Red: start a lost start's span at the line before it. The 277 s gap is under MAX_BEAT_GAP_MS.
+  test.each([
+    ["with its boot line", ['{"boot":"2026-12-02T07:09:42Z"}']],
+    ["without it", []],
+  ])(
+    "a reboot mid-sleep %s: the resume's heartbeat does not hide the gap before it",
+    (_w, boot) => {
+      const lines = [
+        beat("06:55:01"),
+        beat("07:00:05"),
+        beat("07:05:03"),
+        beat("07:09:40"),
+        '{"suspended":null,"resumed":"2026-12-02T07:09:41Z","seconds":null,"kind":"suspend"}',
+        ...boot,
+        beat("07:10:02"),
+      ];
+      const at = (from: string, to: string) =>
+        judge(lines, `2026-12-02T${from}Z`, `2026-12-02T${to}Z`, "2026-12-02T07:11:00Z");
+      expect(at("07:06:00", "07:08:00")).toContain("unknown: a suspend whose start was lost");
+      expect(at("06:56:00", "07:04:00")).toBe("clean");
+    },
+  );
+
+  // Review 2. Red: take the unknown line's margin from the whole file, or end its span at the event's earlier time.
+  test("an unknown line before an event dated earlier than the heartbeat still voids the time before it", () => {
+    const lines = [
+      beat("07:00:05"),
+      beat("07:05:03"),
+      beat("07:10:02"),
+      '{"nap":1}',
+      '{"suspended":"2026-12-02T07:08:00Z","resumed":"2026-12-02T07:10:01Z","seconds":121,"kind":"suspend"}',
+      beat("07:15:00"),
+    ];
+    const at = (from: string, to: string) =>
+      judge(lines, `2026-12-02T${from}Z`, `2026-12-02T${to}Z`, "2026-12-02T07:15:30Z");
+    expect(at("07:06:00", "07:07:00")).toContain("2026-12-02T07:05:03Z to 2026-12-02T07:10:02Z");
+    expect(at("07:01:00", "07:04:00")).toBe("clean");
+  });
+
   test("an unknown type on the last line voids everything after it; on the first, what came before", () => {
     const last = [beat("06:55:01"), beat("07:00:05"), beat("07:05:03"), '{"nap":1}'];
     const now = "2026-12-02T07:07:00Z";

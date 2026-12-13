@@ -21,7 +21,8 @@ export const FREEZE_MATCH_MS = 2_000;
  *   last line before the boot; the span starts one line earlier still, because that last line may be the new boot's own
  *   heartbeat (kraken, q-20261213T184701-46511100). `boot_id` is not read.
  * File order is not time order: on a resume the heartbeat can be written BEFORE the event's own line (server1, 2026-12-09
- * 07:18:00Z, and twice more), and its time can be a second or two before the event's. So the spans below go by time.
+ * 07:18:00Z, and twice more), and its time can be a second or two before the event's. So the spans below go by time
+ * (only an unknown line, which has no time, takes its neighbours from file order).
  *
  * The rule this module exists for: the log can only say "clean" for a window it COVERS. Anything it cannot see (before
  * its first line, a writer gap, a lost start, the gap before a boot, after its last line by more than one beat) is
@@ -100,7 +101,7 @@ export function parseSleepLog(text: string): SleepEntry[] {
   const times: number[] = [];
   const shutdowns: number[] = [];
   const boots: number[] = [];
-  const unknown: { what: string; afterMs: number; toMs: number }[] = [];
+  const unknown: { what: string; fromMs: number; afterMs: number; toMs: number }[] = [];
   const timed = (ms: number) => {
     // The first timed line after an unknown one is its next neighbour.
     for (const u of unknown) if (u.toMs === Number.POSITIVE_INFINITY) u.toMs = ms;
@@ -165,14 +166,22 @@ export function parseSleepLog(text: string): SleepEntry[] {
       out.push({ type: "suspend", suspendedMs, resumedMs, kind: r.kind });
       return;
     }
+    const afterMs = times[times.length - 1] ?? Number.NEGATIVE_INFINITY;
     unknown.push({
       what: `sleep log line ${line} has an unknown type (keys ${keys || "none"})`,
-      afterMs: times[times.length - 1] ?? Number.NEGATIVE_INFINITY,
+      // Only the lines written before this one: a later line can carry an earlier time (a resume's event line).
+      fromMs: lastBefore(times, afterMs),
+      afterMs,
       toMs: Number.POSITIVE_INFINITY,
     });
   });
   for (const u of unknown)
-    out.push({ type: "void", fromMs: lastBefore(times, u.afterMs), toMs: u.toMs, what: u.what });
+    out.push({
+      type: "void",
+      fromMs: u.fromMs,
+      toMs: Math.max(u.afterMs, u.toMs),
+      what: u.what,
+    });
   out.push(...downSpans(times, shutdowns, boots));
   return out;
 }
@@ -273,11 +282,9 @@ export function judgeSleepWindow(
       points.push({ ms: e.suspendedMs, suspendStart: true });
       points.push({ ms: e.resumedMs });
     } else {
-      // A lost start: unknown from the line before it up to resumed.
-      const prev =
-        points.length > 0
-          ? (points[points.length - 1]?.ms ?? Number.NEGATIVE_INFINITY)
-          : Number.NEGATIVE_INFINITY;
+      // A lost start: unknown up to resumed, from one line earlier than the line before it, because that line may be the
+      // resume's own heartbeat (PR-845: the same margin as a boot's).
+      const prev = points[points.length - 2]?.ms ?? Number.NEGATIVE_INFINITY;
       lost.push({ from: prev, to: e.resumedMs });
       points.push({ ms: e.resumedMs });
     }
