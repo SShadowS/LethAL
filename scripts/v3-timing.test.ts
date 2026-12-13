@@ -108,7 +108,7 @@ describe("R774 v3-timing", () => {
   test("PR-807: the line with the print workers' figures after the bound checks still reads every figure", () => {
     const withPool = SERVE.replace(
       " over 57 checks.",
-      " over 57 checks (PR-807: in the print workers 900 ms, worker starts 8); echo drop on (PR-679): group echoes sent 0.",
+      " over 57 checks (PR-807, whole process: in the print workers 900 ms, prints that waited for a worker to start 8); echo drop on (PR-679): group echoes sent 0.",
     );
     expect(withPool).not.toBe(SERVE);
     expect(parseServeStats(withPool)).toEqual(parseServeStats(SERVE));

@@ -2461,6 +2461,9 @@ describe("PR-680 r5b: the consumer lifts only a PASSED sidecar's EXACT set key",
     }
     expect(notice).toContain(`sidecar ${s.echoKeptSidecar}, daemon depth ${s.echoKeptDepth})`);
     expect(notice).toContain(`entry groups sent ${s.groupsSent} in ${s.groupRequests} request(s)`);
+    expect(notice).toMatch(
+      /checks \(PR-807, whole process: in the print workers \d+ ms, prints that waited for a worker to start \d+\);/,
+    );
   });
 
   // Review S1. Red: count only the requests `sendInFlight` sends (the old `echoServed`), not every `runEntries` on the daemon.
