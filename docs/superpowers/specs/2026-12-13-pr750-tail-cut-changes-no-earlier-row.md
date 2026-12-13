@@ -45,7 +45,25 @@ re-run after a kept-refusal drift), a timeout kill, a pair that was not sent or 
 (PR-297, PR-344). T1 made 20,226 such calls under a mutant. Their question is another one: does a test alone give the row it gives after
 the tests before it? The uncut row is no reference for it, because it follows a refused test. Part 1 counts these tests apart.
 
-## Part 1: the measurements, all on `current`
+## Amendment, 2026-12-13, before any arm ran: which build
+`current` moved from 0419267d4 to c45721d7d, 201 commits later. From here on this spec names builds, and where part 1 said `current` it meant 0419267d4.
+
+| Arm | Build | Why |
+|---|---|---|
+| d1, d1k, (b) | 0419267d4 | it made the stored rows, so a difference can only come from the cut |
+| (a) | both | the prefix rule and "an excluded test does not run" must also hold on the build sessions now use |
+| d2 | named with its go | its stored rows come from a third build, a71594324 |
+
+- 0419267d4: `/work/tools/al-runner-v3/edge-0419267d4-0419267d4/al-runner`, SHA-256 `1cce39e519733565233c4f223b2eaee1e09c1c534429c3aecf8c58134f254025`
+- c45721d7d: `/work/tools/al-runner-v3/edge-c45721d7d-c45721d7d/al-runner`, SHA-256 `5d7c3a47d1dc225e6ff29a4eacbed89ef9fd13a5ccd18d98d75712ca19a2056c`
+
+Each harness checks the hash before it starts. (a)'s prediction is the same for both builds. If the builds give different rows, the work stops, also when
+each one fits the prediction. (a) is now 36 requests, about 10 minutes.
+
+If (a) holds on both, d1, d1k and (b) still speak for 0419267d4 only. For later builds the guard is part 2's gate fact, and its
+pre-commitment is recorded on the build that is `current` then.
+
+## Part 1: the measurements
 Comparison: status, and a refusal's reason (`rowsClass`), per test. Evidence stays in `/coord/handoff/PR-750/`; it is private partner data.
 
 **Rules for every arm**
