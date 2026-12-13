@@ -2128,7 +2128,9 @@ export function argv0FromCmdline(cmdline: string): string | undefined {
 /** R934: the `scripts/heavy-slot.sh` wrapper's own process (`bash .../heavy-slot.sh [--wait] [--peak <p>] <class> ...`). */
 // R952: anchored at the command's start (heavy-slot.sh, or bash/sh running it), as corpus-snapshot's is.
 const HEAVY_SLOT_WRAPPER =
-  /^(?:(?:\S*\/)?(?:ba)?sh\s+)?(?:\S*\/)?heavy-slot\.sh\s+(--wait\s+)?(--peak\s+\S+\s+)?(baseapp|other)\s/;
+  /^(?:(?:\S*\/)?(?:ba)?sh\s+)?(?:\S*\/)?heavy-slot\.sh\s+(--wait\s+)?(--peak\s+\S+\s+)?(--cores\s+\S+\s+)?(baseapp|other)\s/;
+/** PR-844: the heat rule's guard (`bun .../heat-rule.ts run <cores> <cmd...>`) names its job, which runs in another group. */
+const HEAT_GUARD = /^(?:\S*\/)?bun\s+\S*heat-rule\.ts\s+run\s/;
 
 export function countHeavyJobs(
   procs: readonly Proc[],
@@ -2161,6 +2163,7 @@ export function countHeavyJobs(
     // R934: `heavy-slot.sh` itself is never the job: a holder's slot counts in `heldSlots`, its
     // command counts on its own, and a queued `--wait` waiter holds no slot and runs nothing yet.
     if (HEAVY_SLOT_WRAPPER.test(p.args) || aboveWrapper.has(p.pid)) continue;
+    if (HEAT_GUARD.test(p.args)) continue;
     if (WATCHER.test(p.args)) {
       const below = descendants(procs, p.pid);
       if (procs.some((q) => below.has(q.pid) && isJob(q))) continue;
