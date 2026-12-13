@@ -317,10 +317,34 @@ describe.skipIf(process.platform === "win32")("heavy-slot.sh waits on the heat r
       stdout: "pipe",
       stderr: "pipe",
     });
-  const done = async (p: ReturnType<typeof slot>) => ({
-    code: await p.exited,
-    err: await new Response(p.stderr).text(),
-  });
+  /**
+   * R1396: reads the job's stderr until it matches `re` (or, with none, to its end), so a test acts on what the script
+   * has done, never after a fixed sleep. Not seen within 30 s: the job is killed and this throws.
+   */
+  const errUntil = async (p: ReturnType<typeof slot>, re?: RegExp) => {
+    const reader = p.stderr.getReader();
+    const dec = new TextDecoder();
+    const t = re === undefined ? undefined : setTimeout(() => p.kill(), 30_000);
+    let err = "";
+    try {
+      while (re === undefined || !re.test(err)) {
+        const { value, done: end } = await reader.read();
+        if (value !== undefined) err += dec.decode(value, { stream: true });
+        if (!end) continue;
+        if (re === undefined || re.test(err)) break;
+        throw new Error(`stderr ended before ${re}:\n${err}`);
+      }
+    } finally {
+      clearTimeout(t);
+      reader.releaseLock();
+    }
+    return err;
+  };
+  /** The exit code, and the stderr not yet read by `errUntil`. */
+  const done = async (p: ReturnType<typeof slot>) => {
+    const err = await errUntil(p);
+    return { code: await p.exited, err };
+  };
   /** Until the --wait job's ticket is in the queue (at most 20 s). */
   const queued = async (s: ReturnType<typeof setup>) => {
     const q = join(s.dir, "heavy-queue");
@@ -343,12 +367,12 @@ describe.skipIf(process.platform === "win32")("heavy-slot.sh waits on the heat r
     expect(existsSync(hot.ran)).toBe(false);
   }, 60_000);
 
-  // Red: give up at the first hot reading (no wait), or never re-read the sensor.
+  // Red: give up at the first hot reading (no wait), never re-read the sensor, or admit hot.
   test("above, then below within the bound: waits, then admits", async () => {
     const root = thermal([["acpitz", 104]]);
     const s = setup(root);
     const p = slot(s, [], { LETHAL_HEAT_WAIT_MAX_S: "20" });
-    await Bun.sleep(300);
+    await errUntil(p, /heat wait: /);
     expect(existsSync(s.ran)).toBe(false);
     writeFileSync(join(root, "thermal_zone0", "temp"), "70000\n");
     const r = await done(p);
@@ -363,8 +387,8 @@ describe.skipIf(process.platform === "win32")("heavy-slot.sh waits on the heat r
     const s = setup(root);
     const p = slot(s, ["--wait"]);
     await queued(s);
-    // past at least one bounded heat wait (0.3 s) and its 75, with room for a slow start
-    await Bun.sleep(1500);
+    // Two bounded heat waits (0.3 s each) ended "still hot": by the second, the first one's 75 has been handled.
+    await errUntil(p, /heat wait gave up[\s\S]*heat wait gave up/);
     expect(existsSync(s.ran)).toBe(false);
     const q = readdirSync(join(s.dir, "heavy-queue"));
     expect(q.length).toBe(1);
@@ -372,8 +396,6 @@ describe.skipIf(process.platform === "win32")("heavy-slot.sh waits on the heat r
     writeFileSync(join(root, "thermal_zone0", "temp"), "70000\n");
     const r = await done(p);
     expect(r.code).toBe(0);
-    // the wait above did go through a "still hot" round, so the unmarked check was not vacuous
-    expect(r.err).toContain("heat wait gave up");
     expect(existsSync(s.ran)).toBe(true);
   }, 60_000);
 
@@ -382,7 +404,7 @@ describe.skipIf(process.platform === "win32")("heavy-slot.sh waits on the heat r
     const s = setup(thermal([["acpitz", 104]]));
     const p = slot(s, ["--wait"], { LETHAL_HEAT_WAIT_MAX_S: "60" });
     await queued(s);
-    await Bun.sleep(500);
+    await errUntil(p, /heat wait: /);
     const t0 = performance.now();
     p.kill("SIGTERM");
     const t = setTimeout(() => p.kill("SIGKILL"), 10_000);
@@ -459,7 +481,9 @@ describe.skipIf(process.platform === "win32")("heavy-slot.sh waits on the heat r
     const p = slot(s, ["--wait"], { LETHAL_HEAVY_JOBS_MAX: "" });
     try {
       await queued(s);
-      await Bun.sleep(1500);
+      // Refused twice by the cap: by the second, the first refusal has been handled.
+      const held = "heat rule: at most 1 heavy job\\(s\\) at a time, and heavy\\.1 is held";
+      await errUntil(p, new RegExp(`${held}[\\s\\S]*${held}`));
       expect(existsSync(s.ran)).toBe(false);
       const q = readdirSync(join(s.dir, "heavy-queue"));
       expect(q.length).toBe(1);
@@ -471,7 +495,6 @@ describe.skipIf(process.platform === "win32")("heavy-slot.sh waits on the heat r
       const r = await done(p);
       clearTimeout(t);
       expect(r.code).toBe(0);
-      expect(r.err).toContain("heat rule: at most 1 heavy job(s) at a time, and heavy.1 is held");
       expect(existsSync(s.ran)).toBe(true);
     } finally {
       // A red run fails above with both jobs alive: end them, or they poll forever (orphans after the test).
