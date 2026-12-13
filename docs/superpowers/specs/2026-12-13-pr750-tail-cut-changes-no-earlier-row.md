@@ -49,12 +49,13 @@ the tests before it? The uncut row is no reference for it, because it follows a 
 Comparison: status, and a refusal's reason (`rowsClass`), per test. Evidence stays in `/coord/handoff/PR-750/`; it is private partner data.
 
 **Rules for every arm**
-- The two versions of one pair never share a request, and which goes first alternates.
+- The two versions of one pair never share a daemon: all cut entries go to one series of daemons, all uncut entries to another.
+- Each answer must hold exactly the tests asked for, in order, the uncut one too. Every mutant ends in one named class, and an arm that compared nothing fails.
 - A daemon is closed at an unkept refusal or a timeout, and the rest is re-sent on a fresh one, as LethAL does. The uncut version runs the very tests
   LethAL cuts for that reason.
 - A covering test with no row in the cut version is counted as "runs alone" if LethAL routes it so. Otherwise it is a loud error, never skipped.
 - A difference is re-run three times, each version on a fresh daemon. One that repeats is a finding. One that does not is
-  listed as its own class and replayed once with its original request order; it is never dropped.
+  listed as its own class and replayed by hand from the recorded request order; it is never dropped.
 
 **(a) The probe with both variables separated.** PR-741's codeunit, fresh daemon per version, 3 rounds, six versions: uncut; mid cut
 unflagged and flagged; tail cut from the 5th test unflagged and flagged; tail cut after the 2nd test flagged.
@@ -127,7 +128,9 @@ uncut; tail cut of `E` alone, flagged (it keeps the refused `D`); tail cut from 
   callback after the last test can turn every earlier pass into a refusal, and a data-driven test changes the runner. A search of DO's source found
   neither, so part 1 cannot measure them either. They are filed as a known limit.
 
-**Pre-commitment:** before the code, the six answers of the app on `current` are recorded here, with the exact texts. The gate page
+**Pre-commitment:** before the code, the six answers of the app on `current` are recorded here, with the exact texts. Uncut `E` must show `DRan` set: if
+`D` is refused before its first statement, the line about excluded tests could never appear, and `D` needs another refusal. "Its own text" for `E` means the
+fixed part; `N` may be lower on a build that refuses `B`. The gate page
 and the fact counts (53 today) move in the same commit.
 
 **Tests and red checks:** the judge is a pure function over the six answers. Cases: each reading; a row that moves pass to refused, fail to pass,
