@@ -105,7 +105,11 @@ describe("PR-847: one batch's tier state", () => {
     r.state.snapshotThrows = true;
     r.rows(60, 1);
     expect(r.mon.fed).toBe(60);
-    expect(r.mon.judgeBatch()).toMatchObject({ state: "unknown", reason: "monitor error", kept: 0 });
+    expect(r.mon.judgeBatch()).toMatchObject({
+      state: "unknown",
+      reason: "monitor error",
+      kept: 0,
+    });
   });
 
   test("row 2: an error is the batch's own; a later batch without one is judged on its readings", () => {
