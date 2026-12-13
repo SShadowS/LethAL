@@ -18,13 +18,17 @@ export const FREEZE_MATCH_MS = 2_000;
  * - PR-845 (R1397; kraken, q-20261213T182907-f4c689ed): `{"shutdown":ISO,"clean":true,"boot_id":ID}` at a clean stop,
  *   and `{"boot":ISO,"boot_id":ID}` when the host has started (the first boot line has no `boot_id`). The host was down
  *   from the shutdown line to the boot, or, with no shutdown since the boot before (a crash, a heat power-off), from the
- *   last line before the boot.
+ *   last line before the boot. `boot_id` is not read.
+ * File order is not time order: on a resume the heartbeat can be written BEFORE the event's own line (server1, 2026-12-09
+ * 07:18:00Z, and twice more), and its time can be a second or two before the event's. So the spans below go by time.
  *
  * The rule this module exists for: the log can only say "clean" for a window it COVERS. Anything it cannot see (before
  * its first line, a writer gap, a lost start, the gap before a boot, after its last line by more than one beat) is
- * `unknown`. A line of an unknown type is never skipped: it makes the time between its neighbour lines `unknown`, and
- * the verdict names the line and the type. It does not void the rest of the file (kraken's rule, PR-845). A line that is
- * not a JSON object, or a known type with a bad value, is an error. Empty-vs-empty is this project's signature bug.
+ * `unknown`. A line of an unknown type (a key set not listed here, or a shutdown that is not `clean: true`) is never
+ * skipped: it makes the time between its neighbour lines `unknown`, from one line earlier in time, because the line
+ * before it may be a resume's heartbeat. The verdict names the line and the type. It does not void the rest of the file
+ * (kraken's rule, PR-845). A line that is not a JSON object, or a known key set with a bad time, kind or seconds, is an
+ * error. Empty-vs-empty is this project's signature bug.
  *
  * Two limits of the format, not of this code (review M3, M4):
  * - A suspend that ended just before the check, whose resume line the hook has not written yet, reads clean. The hook
@@ -37,6 +41,8 @@ export const SLEEP_LOG_ENV = "LETHAL_SLEEP_LOG";
 export const SLEEP_LOG_DEFAULT = "/coord/host/sleep.jsonl";
 /** The longest heartbeat gap that still counts as covered: 5 min plus the 10 s landing window. */
 export const MAX_BEAT_GAP_MS = 310_000;
+/** PR-845: a heartbeat this close before a boot may be the new boot's own, so it does not say the host was up before. */
+const BOOT_BEAT_MS = 60_000;
 const KINDS = new Set(["suspend", "hibernate", "hybrid-sleep", "suspend-then-hibernate"]);
 
 export type SleepEntry =
@@ -87,19 +93,19 @@ function isoMs(v: unknown, what: string, line: number): number {
 
 /**
  * Parses the whole log. A line that is not a JSON object, or a known type with a bad value, throws; a line of an unknown
- * type becomes a `void` span between its neighbour lines (PR-845); a blank line is allowed.
+ * type becomes a `void` span around it, and so does the time the host was down before a boot (PR-845, `downSpans`); a
+ * blank line is allowed.
  */
 export function parseSleepLog(text: string): SleepEntry[] {
   const out: SleepEntry[] = [];
-  // The time of the last line that has one, and of a shutdown no boot has followed yet.
-  let lastMs = Number.NEGATIVE_INFINITY;
-  let shutdownMs: number | undefined;
-  // Unknown lines still waiting for their next neighbour.
-  let open: string[] = [];
+  const times: number[] = [];
+  const shutdowns: number[] = [];
+  const boots: number[] = [];
+  const unknown: { what: string; afterMs: number; toMs: number }[] = [];
   const timed = (ms: number) => {
-    for (const what of open) out.push({ type: "void", fromMs: lastMs, toMs: ms, what });
-    open = [];
-    lastMs = ms;
+    // The first timed line after an unknown one is its next neighbour.
+    for (const u of unknown) if (u.toMs === Number.POSITIVE_INFINITY) u.toMs = ms;
+    times.push(ms);
   };
   text.split(/\r?\n/).forEach((raw, i) => {
     const line = i + 1;
@@ -121,25 +127,17 @@ export function parseSleepLog(text: string): SleepEntry[] {
       return;
     }
     if (keys === "boot_id,clean,shutdown" && r.clean === true) {
-      shutdownMs = isoMs(r.shutdown, "shutdown", line);
-      timed(shutdownMs);
-      out.push({ type: "alive", atMs: shutdownMs }); // the host was up until here
+      const atMs = isoMs(r.shutdown, "shutdown", line);
+      timed(atMs);
+      shutdowns.push(atMs);
+      out.push({ type: "alive", atMs }); // the host was up until here
       return;
     }
     if (keys === "boot" || keys === "boot,boot_id") {
-      const toMs = isoMs(r.boot, "boot", line);
-      out.push({
-        type: "void",
-        fromMs: shutdownMs ?? lastMs,
-        toMs,
-        what:
-          shutdownMs !== undefined
-            ? "the host was shut down and booted again"
-            : "the host stopped uncleanly (no shutdown line: a crash or a power-off) and booted again",
-      });
-      shutdownMs = undefined;
-      timed(toMs);
-      out.push({ type: "alive", atMs: toMs });
+      const atMs = isoMs(r.boot, "boot", line);
+      timed(atMs);
+      boots.push(atMs);
+      out.push({ type: "alive", atMs });
       return;
     }
     if (keys === "kind,resumed,seconds,suspended") {
@@ -168,10 +166,56 @@ export function parseSleepLog(text: string): SleepEntry[] {
       out.push({ type: "suspend", suspendedMs, resumedMs, kind: r.kind });
       return;
     }
-    open.push(`sleep log line ${line} has an unknown type (keys ${keys || "none"})`);
+    unknown.push({
+      what: `sleep log line ${line} has an unknown type (keys ${keys || "none"})`,
+      afterMs: times[times.length - 1] ?? Number.NEGATIVE_INFINITY,
+      toMs: Number.POSITIVE_INFINITY,
+    });
   });
-  for (const what of open)
-    out.push({ type: "void", fromMs: lastMs, toMs: Number.POSITIVE_INFINITY, what });
+  for (const u of unknown)
+    out.push({ type: "void", fromMs: lastBefore(times, u.afterMs), toMs: u.toMs, what: u.what });
+  out.push(...downSpans(times, shutdowns, boots));
+  return out;
+}
+
+/** The latest of `times` that is before `ms`; minus infinity when there is none. */
+function lastBefore(times: readonly number[], ms: number): number {
+  let best = Number.NEGATIVE_INFINITY;
+  for (const t of times) if (t < ms && t > best) best = t;
+  return best;
+}
+
+/** PR-845: the spans the host was down, by time: one per boot, and one after a shutdown that no boot follows. */
+function downSpans(
+  times: readonly number[],
+  shutdowns: readonly number[],
+  boots: readonly number[],
+): SleepEntry[] {
+  const out: SleepEntry[] = [];
+  const downs = [...shutdowns].sort((a, b) => a - b);
+  let prevBoot = Number.NEGATIVE_INFINITY;
+  for (const toMs of [...boots].sort((a, b) => a - b)) {
+    // The FIRST shutdown since the boot before: with two, the boot line between them is lost.
+    const down = downs.find((d) => d > prevBoot && d <= toMs);
+    out.push({
+      type: "void",
+      fromMs: down ?? lastBefore(times, toMs - BOOT_BEAT_MS),
+      toMs,
+      what:
+        down !== undefined
+          ? "the host was shut down and booted again"
+          : "the host stopped uncleanly (no shutdown line: a crash or a power-off) and booted again",
+    });
+    prevBoot = toMs;
+  }
+  const down = downs.find((d) => d > prevBoot);
+  if (down !== undefined)
+    out.push({
+      type: "void",
+      fromMs: down,
+      toMs: Number.POSITIVE_INFINITY,
+      what: "the host was shut down and no boot is logged after it",
+    });
   return out;
 }
 
