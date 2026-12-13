@@ -1,11 +1,12 @@
-# LethAL Roadmap — open work and known limitations
+# LethAL Roadmap — the record of findings and rulings
 
 <!-- GENERATED FILE. Do not edit ROADMAP.md. Edit docs/roadmap/R<nnn>.md, or this header in
      docs/roadmap/_template.md, then run `bun scripts/roadmap-index.ts`. -->
 
-Living list of everything known-but-not-done: planned work, correctness risks we have measured and
-not yet closed, and product gaps a real user would hit. Session ledgers under `.superpowers/` are
-scratch and get archived; **`docs/roadmap/` is the durable record.**
+Every finding and ruling, with its evidence: correctness risks we have measured, product gaps a real
+user would hit, limits, and what was decided. **`docs/roadmap/` is the durable record, not a tracker.**
+Whether work is open, whose it is and what is next is answered by coord, the project's task board.
+Session ledgers under `.superpowers/` are scratch and get archived.
 
 **This page is generated.** One item = one file, `docs/roadmap/R<nnn>.md`; this index is built from
 them by `bun scripts/roadmap-index.ts` and must never be hand-edited. Reading an item means reading
@@ -20,15 +21,17 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
   two sessions filing at once cannot collide.
 - **Every item names its evidence** — a file, a commit, a measured result. An item with no evidence
   pointer is a rumour, not a roadmap entry.
-- **Status:** `open` · `in progress` · `blocked (<on what>)` · `done (<commit>)`. The `status`
-  frontmatter field holds it in full; this index shows an abbreviation.
-- **Closing an item:** mark it `done` with the commit, leave it in place for one release cycle, then
-  delete its file. Deleted items live on in git history.
+- **Status** is one of three: `tracked: PR-NNN` (the coord task that holds the work; not a GitHub pull
+  request), `done (<sha>)`, or `closed <date> — <ruling>`. The `status` frontmatter field holds it in
+  full; this index shows an abbreviation.
+- **A finding that needs work** gets its file and a coord task that cites it. **A finding that is only a
+  limit or a measurement** is born closed, with no task.
+- **Never delete a file.** Code, tests and reports cite R ids, so an id stays a lookup key after it is
+  closed.
 - **Do not** duplicate what the code or `design.md` already says. This file records what is *missing*
   or *wrong*, not how the system works.
 
-Priority is deliberately not a column: the `order` field sets the ordering inside each section, and
-that ordering is the priority.
+The `order` field sets the place inside each section. Priority lives in coord.
 
 **<!-- open-count -->**
 
@@ -52,7 +55,7 @@ that ordering is the priority.
 
 ---
 
-**Recently closed** (delete these once a release has passed):
+**Closed before the one-file-per-item store:**
 
 - Tier-2 Phase 0 — table triggers mutate, execute and kill on a live server; merged 2026-07-25 (`841069c`), frozen at `itest:tables` 3 killed / 2 survived / 2 no-coverage. Superseded by Phase 1's 63 / 10 / 2 over the same, larger fixture.
 - Tier-2 Phase 1 (R10) and the live dedup-collision proof (R12) — see their rows above.

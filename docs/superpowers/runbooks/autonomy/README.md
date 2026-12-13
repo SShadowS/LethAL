@@ -9,14 +9,14 @@ share the BC containers, so they share container leases and the owner's pause.
 | Session | Worktree (host) | Container | Branch | Does | Never does |
 | --- | --- | --- | --- | --- | --- |
 | `lethal-orchestrator` | `U:\Git\LethAL` | `/work/lethal` | `master` | plans per task, `task.md` files, reviews, merges, pushes, closes GitHub issues, asks the owner | writes product code, resolves merge conflicts by writing code, re-records a gate baseline, loosens a hook or rule |
-| `lethal-code` | `U:\Git\LethAL-wt\lane-code` | `/work/lethal-wt/lane-code` | `lethal/lane-code` | the c02 epic (coord lane `code`): implements tasks with TDD and subagents, files roadmap items, runs live gates on Cronus28 under a lease (standing owner authorization) | pushes, edits plans or `task.md`, starts or restarts containers |
+| `lethal-code` | `U:\Git\LethAL-wt\lane-code` | `/work/lethal-wt/lane-code` | `lethal/lane-code` | the c02 epic (coord lane `code`): implements tasks with TDD and subagents, records findings as R files, runs live gates on Cronus28 under a lease (standing owner authorization) | pushes, edits plans or `task.md`, starts or restarts containers |
 | `lethal-bugs` | `U:\Git\LethAL-wt\lane-bugs` | `/work/lethal-wt/lane-bugs` | `lethal/lane-bugs` | the standalone `GH-*` issues (coord lane `bugs`), same rules as `lethal-code` | same as `lethal-code` |
 | `lethal-preproc` | `H:\LethAL-wt\lane-preproc` | `/work/lethal-wt/lane-preproc` | `lethal/lane-preproc` | the `#if` preprocessor roadmap family (coord lane `preproc`), same rules as `lethal-code` | same as `lethal-code` |
 
 `CLAUDE.md` in the repo still applies in full: the build/test order (typecheck, then
 `rm -rf packages/*/dist`, then `bun test`), biome on touched files only, `compile:fixtures`
-after any fixture `.al` change, and the roadmap rules (`docs/roadmap/R<nnn>.md`, re-check the
-next free id right before writing).
+after any fixture `.al` change, and the roadmap rules (`docs/roadmap/R<nnn>.md` is the record of a
+finding, coord holds the work; re-check the next free id right before writing).
 
 ## Working rules for every session (owner, 2026-10-03 to 2026-10-05)
 

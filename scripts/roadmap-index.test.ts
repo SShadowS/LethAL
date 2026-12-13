@@ -3,15 +3,18 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   INDEX_FILE,
+  ROW_DIR,
   RoadmapFormatError,
   type RoadmapRow,
   buildIndex,
   indexLine,
   isOpen,
   parseRowFile,
+  readRows,
   renderIndex,
   rowFileName,
   shortStatus,
+  untrackedRows,
 } from "./roadmap-index.ts";
 
 const REPO_ROOT = join(import.meta.dir, "..");
@@ -151,7 +154,38 @@ describe("isOpen", () => {
 `,
       rows,
     );
-    expect(out).toContain("2 of 4 items are OPEN");
+    expect(out).toContain("2 of 4 records have work left");
+  });
+});
+
+describe("untrackedRows (PR-743): an unfinished status names its coord task", () => {
+  const ids = (status: string) => untrackedRows([row({ status })]).map((r) => r.id);
+
+  test("refuses every unfinished status that names no task", () => {
+    for (const status of [
+      "open",
+      "blocked (upstream #1657)",
+      "parked",
+      "held until a release",
+      "recurring — RE-CHECKED 2026-08-19",
+      "in progress",
+      "tracked",
+      "tracked: PR-",
+    ]) {
+      expect(ids(status)).toEqual(["R1"]);
+    }
+  });
+
+  test("passes a tracked row, and both closing forms", () => {
+    for (const status of [
+      "tracked: PR-842",
+      "blocked (upstream #1657), tracked: PR-1200",
+      "done (a343b5f)",
+      "**done (`b95426b`)**",
+      "closed 2026-12-13 — a measured limit",
+    ]) {
+      expect(ids(status)).toEqual([]);
+    }
   });
 });
 
@@ -245,5 +279,10 @@ describe("the real store", () => {
     // Also the coupling that keeps `packages/runner/tests/interpretation.test.ts` honest: a row
     // file added without regenerating leaves its id invisible to that test's `**R<n>**` scan.
     expect(readFileSync(join(REPO_ROOT, INDEX_FILE), "utf8")).toBe(buildIndex(REPO_ROOT));
+  });
+
+  test("every row is done, closed, or names its coord task (PR-743)", () => {
+    const rows = readRows(join(REPO_ROOT, ROW_DIR));
+    expect(untrackedRows(rows).map((r) => `${r.id}: ${r.status}`)).toEqual([]);
   });
 });

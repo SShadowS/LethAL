@@ -1216,7 +1216,7 @@ The `LethAL Control` AL extension owns the state a republish of your app cannot 
 | File | Purpose |
 |------|---------|
 | `design.md` | Authoritative architecture |
-| `docs/roadmap/` | Open work, measured-but-unclosed risks, and known product gaps, one file per item |
+| `docs/roadmap/` | The record of findings and rulings, one file per item: measured risks, known product gaps, limits |
 | `ROADMAP.md` | Generated index of the above (`bun scripts/roadmap-index.ts`) |
 | `CHANGELOG.md` | What shipped in each release |
 | `packages/engine` | AL AST, `MutationSpec`, semantic analysis |

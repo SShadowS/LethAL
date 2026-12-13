@@ -52,8 +52,7 @@ else is not.
    the rows marked `done` since the last release — [`ROADMAP.md`](../ROADMAP.md) is the generated
    index (`grep -l '^status: "done' docs/roadmap/R*.md` enumerates them), and each row's own file
    under [`docs/roadmap/`](roadmap/) carries the evidence, so the changelog can be specific instead
-   of generic. This is also when a row that has sat `done` for a release cycle gets its file
-   deleted; re-run `bun scripts/roadmap-index.ts` afterwards.
+   of generic. Row files are never deleted: an R id stays a lookup key.
 3. Run the full local gate:
    ```bash
    bun run typecheck
