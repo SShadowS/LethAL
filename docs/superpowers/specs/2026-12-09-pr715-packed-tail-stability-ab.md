@@ -89,7 +89,7 @@ change. These do:
    control 1 judges that phase.
 7. **VOID for everything, lists too:** a 103 C stop, an outage, a window-end stop, or an overlap with a suspend in
    `/coord/host/sleep.jsonl`. The suspend log is judged per arm, from its start and end stamps, with PR-845's reader
-   (93714f981, its own worktree). The arms' own `run-timings-void` mark is ignored: their builds cannot read the log's
+   (198aca104, its own worktree); any answer other than "clean" is an overlap. The arms' own `run-timings-void` mark is ignored: their builds cannot read the log's
    new boot lines (R1397).
 8. **A voided arm is not rerun on its own.** Its pair has no time result; a new pair (S3, P3) runs only on the
    orchestrator's go.

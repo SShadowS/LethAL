@@ -111,7 +111,8 @@ Counts, file paths and test names only; no DO source.
 | D1, D1m (PR-657, void seeds) | E-Documents | 98.9%, 97.6% | 0 | 0 | 0 | — |
 
 - Reuse did the work on Queue (net 1.13× without, 3.95× with). Two slowed seeding runs stored 0 rows, so the guards
-  held.
+  held. **Corrected 2026-12-13 (R1401):** these ratios count every dropped test. By SUFFIX-C's whole calls, Q2's net is about
+  +3.6 s, and Queue would not qualify after Q1.
 - E-Documents' "loss into gain" with reuse is not yet measured (R1346).
 
 **This spec adds the half that drops tests (`LETHAL_BC_REACH_PRUNE=on`, today refused by name):**
