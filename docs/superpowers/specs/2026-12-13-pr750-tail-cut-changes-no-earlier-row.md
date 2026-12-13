@@ -137,6 +137,28 @@ Three comments in LethAL's code rest on R1094 and are corrected: the `through` c
 
 R1094 and R1388 are corrected in the docs push after PR-844.
 
+## What it would cost to close the false-kill direction in LethAL (not built here)
+Read from the code, nothing measured.
+
+**Option 1: every confirm carries the kill's cut.** A live confirm (`liveCall` under NONE) gets the `excludeTests` of the kill's own call, which
+that call already records (`CallRows.excluded`). `sendInFlight` must also stop dropping the cut from an unflagged confirm, and so must the
+re-run after a kept-refusal drift.
+- Cost in a run: no extra request, and fewer tests run. Cost to build: small, in the backend only, plus tests for each confirm path.
+- Condition: on a build without al-runner 10618714b an unflagged cut only hides the rows of tests that still run, so a hidden refusal or hang would
+  go unseen (why PR-102 drops it). It may go out unflagged only where the gate recorded that excluded tests do not run. The new fact
+  prints that; it would have to be a recorded reading.
+- **It does not close the direction for good.** It catches a cut that breaks the test with no mutant active. A change that appears only under the mutant still
+  passes the confirm and reproduces.
+
+**Option 2: the kill's reproduction runs UNCUT.** The kill counts only if the killing test also fails uncut under the mutant. With an uncut confirm, that
+is the baseline's own condition, so it closes the direction whatever al-runner does, except where an uncut run is not possible.
+- Cost in a run: the codeunit's tail runs once more per kill (T1 had 6,329 reproduced kills), and PR-102's saving on that entry is lost.
+- Not possible in a codeunit with a baseline refusal the daemon does not keep: the uncut run would close the daemon each time. Those kills keep the cut.
+- d1k makes exactly these runs, so it also measures the price per kill.
+
+Recommendation: decide after d1k. With zero findings and the gate fact in place, option 1 is the cheap extra guard. Option 2 is worth its price only if
+d1k or d1 finds something. Neither option touches the false-survivor direction.
+
 ## Slot time (estimates, not measured)
 | Arm | Basis | Estimate |
 |---|---|---|
