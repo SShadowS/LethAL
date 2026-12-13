@@ -32,7 +32,8 @@ export const READING_INTERVAL_S = 10;
 /** The longest `admit` waits before it gives up with 75 (the caller retries; a --wait caller stays queued). */
 export const ADMIT_MAX_WAIT_S = 1800;
 /**
- * A run stops at this many C or more on two acpitz readings in a row. The machine powers off at 106 C. PR-844: it
+ * A run stops at this many C or more on two acpitz readings in a row, 5 s apart. (`check` judges the last two rows of a
+ * log, so it is as slow as the log: thermal.sh writes every 10 s.) The machine powers off at 106 C. PR-844: it
  * replaces rule (a), "60% of 10 minutes at 100 C or more", which would stop healthy runs at the normal ceiling.
  */
 export const STOP_C = 103;
@@ -153,7 +154,12 @@ export function checkHeatLog(tsv: string): { readonly code: 0 | 3 | 4; readonly 
     }
   }
   const last = data.at(-1);
-  if (last === undefined) return { code: 0, why: "ok: no readings yet" };
+  if (last === undefined) {
+    // One row may still be being written; more, and none fits the header, is no reading, never "ok".
+    if (rows.length > 2)
+      throw new NoHeatSensorError(`${tsv}: none of its ${rows.length - 1} rows fits the header`);
+    return { code: 0, why: "ok: no readings yet" };
+  }
   const prev = data.at(-2);
   if (prev !== undefined) {
     for (const [type, crit] of trips) {

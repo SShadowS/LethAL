@@ -275,6 +275,11 @@ describe("checkHeatLog (PR-678's heatcheck, moved here)", () => {
     expect(() => checkHeatLog(f)).toThrow(NoHeatSensorError);
     writeFileSync(f, "epoch\tacpitzC\tload1\n1000\t\t5\n1005\t\t5\n");
     expect(() => checkHeatLog(f)).toThrow(NoHeatSensorError);
+    // Rows that do not fit the header; one alone may still be being written.
+    writeFileSync(f, "epoch\tacpitzC\tload1\n1000\t103\n1005\t103\n");
+    expect(() => checkHeatLog(f)).toThrow(NoHeatSensorError);
+    writeFileSync(f, "epoch\tacpitzC\tload1\n1000\t10");
+    expect(checkHeatLog(f).code).toBe(0);
   });
 
   test("(b): two readings within 1 C of a zone's trip", () => {
