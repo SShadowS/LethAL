@@ -46,7 +46,7 @@ describe("R1375 v3-timing waits for heat before it takes a heavy slot", () => {
   posix(
     "a hot zone keeps the slot untaken and waits; no sensor ends with 2; a cool zone admits",
     () => {
-      expect(attempt(95)).toEqual({ r: "wait", slotTaken: false, ran: false });
+      expect(attempt(104)).toEqual({ r: "wait", slotTaken: false, ran: false });
       expect(attempt(undefined)).toEqual({ r: 2, slotTaken: false, ran: false });
       expect(attempt(40)).toEqual({ r: 0, slotTaken: true, ran: true });
     },

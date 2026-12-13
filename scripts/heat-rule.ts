@@ -1,8 +1,8 @@
-// PR-720: kraken's heat rule (2026-12-05) in ONE place. heavy-slot.sh waits on it before it admits a job (`admit`),
+// PR-720: kraken's heat rule (2026-12-13, PR-844; before it 2026-12-05) in ONE place. heavy-slot.sh waits on it before it admits a job (`admit`),
 // and a heat watcher beside a long run checks its thermal.sh log with it (`check`, PR-678's heatcheck.ts moved here).
 //
 //   bun scripts/heat-rule.ts admit              -> 0 admit, 75 still hot after the bounded wait (retry later), 2 no sensor
-//   bun scripts/heat-rule.ts check <heat.tsv>   -> 0 ok, 3 rule (a), 4 rule (b); one line on stdout saying why
+//   bun scripts/heat-rule.ts check <heat.tsv>   -> 0 ok, 3 STOP_C, 4 rule (b); one line on stdout saying why
 //
 // `admit` waits until the acpitz zone reads below ADMIT_BELOW_C on ADMIT_READINGS readings in a row, READING_INTERVAL_S
 // apart (as the lanes did by hand). It logs each wait on stderr. A missing sensor fails loudly (exit 2), never passes.
@@ -17,20 +17,24 @@ import { join } from "node:path";
 
 /** The zone the rule reads, by its `type` (its number differs between hosts). */
 export const HEAT_ZONE = "acpitz";
-/** Admission: below this many C ... */
-export const ADMIT_BELOW_C = 90;
+/**
+ * Admission: below this many C ...
+ * PR-844 (was 90): since server1's service on 2026-12-13, 100 C under load is this CPU's normal ceiling, and other
+ * projects keep the box near it, so "below 90" hardly ever admitted. 102 admits at the ceiling and still refuses next
+ * to STOP_C (kraken, q-20261213T181641-258fdb76).
+ */
+export const ADMIT_BELOW_C = 102;
+/**
+ * A run stops at this many C or more on two acpitz readings in a row. The machine powers off at 106 C. PR-844: it
+ * replaces rule (a), "60% of 10 minutes at 100 C or more", which would stop healthy runs at the normal ceiling.
+ */
+export const STOP_C = 103;
 /** ... on this many readings in a row ... */
 export const ADMIT_READINGS = 3;
 /** ... this many seconds apart (thermal.sh logs at the same pace). */
 export const READING_INTERVAL_S = 10;
 /** The longest `admit` waits before it gives up with 75 (the caller retries; a --wait caller stays queued). */
 export const ADMIT_MAX_WAIT_S = 1800;
-/** Rule (a): this share of the last RULE_A_WINDOW_S of acpitz readings at RULE_A_HOT_C or above stops a run. */
-export const RULE_A_HOT_C = 100;
-export const RULE_A_SHARE = 0.6;
-export const RULE_A_WINDOW_S = 600;
-/** A full window is this many readings: count against at least that, so a run's first minute cannot trip (a). */
-export const RULE_A_MIN_READINGS = 60;
 /** Rule (b): two readings in a row this close to a zone's critical trip stop a run. */
 export const RULE_B_MARGIN_C = 1;
 /**
@@ -161,19 +165,12 @@ export function checkHeatLog(tsv: string): { readonly code: 0 | 3 | 4; readonly 
     }
   }
   const ai = col(`${HEAT_ZONE}C`);
-  const now = Number(last[0]);
-  const win = data.filter((r) => Number(r[0]) > now - RULE_A_WINDOW_S).map((r) => Number(r[ai]));
-  const hot = win.filter((c) => c >= RULE_A_HOT_C).length;
-  const denom = Math.max(win.length, RULE_A_MIN_READINGS);
-  if (ai >= 0 && hot / denom >= RULE_A_SHARE)
+  if (prev !== undefined && Number(prev[ai]) >= STOP_C && Number(last[ai]) >= STOP_C)
     return {
       code: 3,
-      why: `STOP (a): ${HEAT_ZONE} >= ${RULE_A_HOT_C} C in ${hot} of ${win.length} readings of the last 10 min (counted against ${denom})`,
+      why: `STOP: ${HEAT_ZONE} ${prev[ai]} then ${last[ai]} C, the limit is ${STOP_C} C twice in a row`,
     };
-  return {
-    code: 0,
-    why: `ok: ${HEAT_ZONE} ${last[ai]} C; ${hot} of ${win.length} hot readings in 10 min`,
-  };
+  return { code: 0, why: `ok: ${HEAT_ZONE} ${last[ai]} C` };
 }
 
 function seconds(name: string, dflt: number): number {

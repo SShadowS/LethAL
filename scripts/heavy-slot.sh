@@ -51,8 +51,8 @@
 # ticket (an older script's), no memory.max, or a held slot with no fresh RSS reading: nothing passes. A real try is
 # logged as `pass` or `pass-refuse`; a dry check logs nothing.
 #
-# PR-720 (heat rule): before any admission, `bun scripts/heat-rule.ts admit` waits until acpitz reads below 90 C three
-# times in a row, 10 s apart (the rule's figures live in heat-rule.ts only), logging each wait on stderr. A plain caller
+# PR-720 (heat rule): before any admission, `bun scripts/heat-rule.ts admit` waits until acpitz reads below its limit
+# three times in a row, 10 s apart (the rule's figures live in heat-rule.ts only), logging each wait on stderr. A plain caller
 # still hot after its bounded wait exits 75 like any refusal; a --wait caller stays queued and tries again. No sensor,
 # or the check failing any other way: exit 2. A SIGTERM ends a heat wait at once. LETHAL_HEAT_WAIT_SKIP=1 skips the
 # wait under GitHub Actions only.
