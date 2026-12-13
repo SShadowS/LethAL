@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**102 of 1369 records have work left (`tracked: PR-NNN` names the coord task).**
+**100 of 1370 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -446,7 +446,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1376** · A stranded-skip row keeps its note in the store but takes an invalidation's note in the report, so a --resume and the report disagree · [R1376.md](docs/roadmap/R1376.md) · done (8bded6fed): PR-728; the report keeps a cause-less error's own note (noteAfter), as the store does
 - **R1384** · The tier-slowdown banner can omit its NOTHING SCORED line while the run exits 4 (an earlier window, or carried rows) · [R1384.md](docs/roadmap/R1384.md) · done (10e3d4ed8)
 - **R1400** · Replay evidence and the prune's qualification are stored when the tier-slowdown monitor read nothing: 'not triggered' is taken as 'not slowed', so a slowed BC tier's data can be lent to later runs · [R1400.md](docs/roadmap/R1400.md) · tracked: PR-847
-- **R1402** · The reach prune's `on` mode has never run on Document Output: no run shows that its verdicts equal an unpruned run's there · [R1402.md](docs/roadmap/R1402.md) · tracked: PR-849
+- **R1402** · The reach prune's `on` mode has never run on Document Output: no run shows that its verdicts equal an unpruned run's there · [R1402.md](docs/roadmap/R1402.md) · closed 2026-12-14 — not run, by the orchestrator's ruling: `on` stays off and not recommended on Document…
 - **R1406** · On al-runner v3, survivors that rest on a test run ALONE (after a baseline refusal cut its codeunit) are checked against BC in one DO codeunit only: 9 of its 41 judgeable ones were false · [R1406.md](docs/roadmap/R1406.md) · tracked: PR-856
 
 ## Product gaps a real project hits
@@ -1368,7 +1368,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1343** · v3-refusal-cost's family-vs-ledger issue check covers only PR-499's families: a costing family can cite a different issue than its ledger rows and no test goes red · [R1343.md](docs/roadmap/R1343.md) · done (9173fa674) — PR-670: the check reads every ledger row; the SetFilter family is split by measurement…
 - **R1344** · 21 older refusal-ledger rows cite another issue than the v3-refusal-cost family they land in (pinned by PR-670's test); settle each by reading or measuring, then drop it from the pin · [R1344.md](docs/roadmap/R1344.md) · done (b7b0cbb82)
 - **R1345** · PR-644's unit cut (C = 75,000 test methods a lane) is proven harmless on a small DO scope, but its benefit on full DO (about 4 windows instead of about 15) has never been measured · [R1345.md](docs/roadmap/R1345.md) · closed 2026-12-13 — the unit cut stays…
-- **R1346** · P3-cost on E-Documents is still unmeasured: the area where replay reuse should turn the reach prune's loss into a gain could not be seeded on bc6 · [R1346.md](docs/roadmap/R1346.md) · tracked: PR-746
+- **R1346** · P3-cost on E-Documents is still unmeasured: the area where replay reuse should turn the reach prune's loss into a gain could not be seeded on bc6 · [R1346.md](docs/roadmap/R1346.md) · closed 2026-12-14 — stopped by the orchestrator's ruling: after a test change the reach prune's `on` mode…
 - **R1347** · PR-658's freeze watch has no full-length DO run yet, and the DO-check heat stop cannot see server1's 5-minute heat cycle · [R1347.md](docs/roadmap/R1347.md) · tracked: PR-780
 - **R1348** · The no-shell-edits hook misses an in-place sed that starts any line after the first of a command (two tracked test files edited past it) · [R1348.md](docs/roadmap/R1348.md) · done (a0eb49432)
 - **R1349** · PR-679's echo drop keyed a session sidecar-free when its daemons auto-load the dotnet-sidecar/ beside the binary · [R1349.md](docs/roadmap/R1349.md) · done (97448aad5)
@@ -1416,7 +1416,8 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1405** · On bcdev, killingTest and killPosition can change with the server's speed alone: same tests, same order, same first failing test, but a slow server cuts a walk into more calls and the confirmation replays only the last one (15 of 115 re-run kills on DO) · [R1405.md](docs/roadmap/R1405.md) · closed 2026-12-13 — a measured limit, no fix planned (orchestrator's ruling). No verdict moved in the 115…
 - **R1401** · scripts/p1-warm-score.ts overstates the reach prune's saving: it counts every dropped test, but since PR-671 the acting mode drops only whole planned calls; PR-657's Queue net of +43.6 s is about +3.6 s by that rule · [R1401.md](docs/roadmap/R1401.md) · done (e7d181f39)
 - **R1403** · For which suite shapes does bcdev's kill ledger cost more than it saves? On E-Mail a run without it cost 0.69 of one with it (one real pair, and a replay agrees); on Subscribers the replay says the ledger wins · [R1403.md](docs/roadmap/R1403.md) · tracked: PR-850
-- **R1404** · A very long seeding run would store no replay evidence even on a healthy tier: one hot stretch refuses the rest of the run, and 3 of 3 earlier healthy runs of 7,500 readings or more had one · [R1404.md](docs/roadmap/R1404.md) · tracked: PR-851
+- **R1404** · A very long seeding run would store no replay evidence even on a healthy tier: one hot stretch refuses the rest of the run, and 3 of 3 earlier healthy runs of 7,500 readings or more had one · [R1404.md](docs/roadmap/R1404.md) · closed 2026-12-14 — by the orchestrator's ruling nobody will store evidence from a full-area seeding run, so…
+- **R1407** · --skip-known-survivors skips nothing when another area ran in between in the same store: it reads only the project's latest finished run, and nothing tells the user why · [R1407.md](docs/roadmap/R1407.md) · tracked: PR-854
 
 ---
 
