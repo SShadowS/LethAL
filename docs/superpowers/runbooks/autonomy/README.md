@@ -83,8 +83,9 @@ next free id right before writing).
   COPY is invisible to it). Jobs that are not `corpus-snapshot.ts` take a slot themselves with `scripts/heavy-slot.sh [--wait] [--peak <p>] [--cores <list>] <baseapp|other> <cmd...>`
   (R905, R934, R952). **The heat rule (PR-844; figures in `scripts/heat-rule.ts`):** one job at a time, on cores 8-15
   (`--cores` names fewer), stopped at 103 C twice in a row. Exit code 103 is a heat stop: tell the orchestrator and
-  kraken, and do not re-run at once. The stop kills the job's whole process group, so start a lease heartbeat beside the
-  slot script, never under it. The script takes the first free slot, writes its pid into the lock and
+  kraken, and do not re-run at once. The slot then admits only below 95 C; after two stops within an hour, below 90 C until kraken
+  has answered and someone runs `bun scripts/heat-rule.ts clear`. The stop ends everything the job started, so start a
+  lease heartbeat beside the slot script, never under it. The script takes the first free slot, writes its pid into the lock and
   `/coord/locks/heavy.<n>.class` (`<class> <pid> <peak GiB>`), runs the same guard as `corpus-snapshot.ts`
   (exit 75 and no command when it refuses), and removes the class on exit. `--wait` queues in FIFO
   order instead of exit 75. `--peak` declares the job's expected memory peak: `serve` 7 (a serve run with

@@ -4,8 +4,9 @@
 #   scripts/heavy-slot.sh [--wait] [--peak serve|baseline|gate|build|<GiB>] [--cores <list>] <baseapp|other> <cmd...>
 #
 # PR-844: the job runs under `heat-rule.ts run`: on lethal's cores (8-15; `--cores 14-15` names fewer, never others), in
-# its own process group, and stopped at 103 C twice in a row with exit code 103. SIGTERM, 10 s, then SIGKILL, so start
-# what must outlive a stop (a lease heartbeat, a signal writer) BESIDE this script, not under it.
+# its own session, and stopped at 103 C twice in a row with exit code 103. The stop ends everything the job started:
+# SIGTERM, 10 s, then SIGKILL. So start what must outlive it (a lease heartbeat, a signal writer) BESIDE this script, not
+# under it. The slot stays held until all of the job has ended, not its first process alone.
 #
 # R952 (R953) `--peak`: the job's expected memory peak (serve 7, baseline 12, gate 3, build 3.5 GiB, or
 # a number); none = the class default (other 8, baseapp 12). PR-179, from R992's measurement of 2,060
@@ -74,7 +75,7 @@
 # crashed or a failed heat check (retrying never helps).
 # Do NOT wrap corpus-snapshot.ts or v3-timing.ts in this: they take their own slot, so the job
 # would hold two (and they do not queue). Since R1375 they run the same heat check (`heat-rule.ts admit`, in
-# corpus-snapshot's `trySlots`) before they take it.
+# corpus-snapshot's `trySlots`) before they take it, and since PR-844 the same stop, always on all of 8-15.
 # PR-73: a running job's declared peak can be LOWERED (never raised, never under its measured tree plus a
 # margin) by its holder: `bun scripts/heavy-slot-lower.ts <slot> <holder pid> <GiB>`. Never edit a lock file by hand.
 set -u

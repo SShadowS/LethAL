@@ -366,6 +366,11 @@ describe("R905 a heavy-slot.sh holder is trusted, so its job counts once", () =>
     const w = heavyVerdict(psOf([...holder, lookalike]), 100, [500], 1, false, ["other"]);
     expect(w.foreign.length).toBe(1);
   });
+  test("PR-844: a --cores holder is trusted like any wrapper", () => {
+    const holder = wrapper(500, "--wait --peak gate --cores 14-15 other");
+    const v = heavyVerdict(psOf(holder), 100, [500], 1, false, ["other"]);
+    expect(v.foreign).toEqual([]);
+  });
   // R952 review (reproduced): the Bash tool runs `bash -c source snap.sh && eval '... heavy-slot.sh ...'`
   // in a group of its own, and that shell names the job. It is the launcher, not a second job.
   const job = "bun x.ts /work/src/BC.History/BaseApp";
