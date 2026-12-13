@@ -1,6 +1,6 @@
 /** PR-606: the P1-warm scorer, each criterion red in turn on hand-built rows. */
 import { describe, expect, test } from "bun:test";
-import { type ShadowRow, compareLegs, score as scoreRaw } from "./p1-warm-score";
+import { type ShadowRow, baselineScore, compareLegs, score as scoreRaw } from "./p1-warm-score";
 
 const MARK: ShadowRow = {
   siteKey: "(run)",
@@ -39,6 +39,7 @@ const row = (site: string, over: Partial<ShadowRow["payload"]> = {}): ShadowRow 
     capEdge: "clear",
     replay: { key: `k-${site}`, doubleDisagrees: null },
     pairs: [pair("1.A", "reached", "reached"), pair("1.B", "not-reached")],
+    calls: [[0], [1]],
     ...over,
   },
 });
@@ -209,7 +210,147 @@ describe("PR-653: the net column and the reuse counts", () => {
   });
 });
 
+describe("PR-848 (R1401): whole planned calls, and the net at baseline times", () => {
+  const ABC = ["1.A", "1.B", "1.C"];
+  /** A is reached; B shares A's planned call, C has its own. So B and C are dropped, but only C by whole calls. */
+  const abc = (site: string, over: Partial<ShadowRow["payload"]> = {}) =>
+    row(site, {
+      tests: ABC,
+      pairs: [
+        pair("1.A", "reached", "reached"),
+        pair("1.B", "not-reached"),
+        pair("1.C", "not-reached"),
+      ],
+      calls: [[0, 1], [2]],
+      dropped: ["1.B", "1.C"],
+      steps: ABC.map((test, i) => ({ test, ownMs: [5, 700, 40][i] ?? 0 })),
+      replay: { key: "k1", doubleDisagrees: null, ms: 0, reuse: { state: "hit" } },
+      ...over,
+    });
+  const audit = (key: string, auditMs: number): ShadowRow =>
+    ({
+      siteKey: `(reuse-audit)|${key}`,
+      mode: "reuse-audit",
+      payload: { verdict: "", killer: null, key, auditMs },
+    }) as unknown as ShadowRow;
+  const paid = (key: string, ms: number, replans = 0) => ({
+    key,
+    doubleDisagrees: null,
+    ms,
+    replans,
+    reuse: { state: "miss" },
+  });
+  const at = (a: number, b: number, c: number) =>
+    new Map([
+      ["1.A", a],
+      ["1.B", b],
+      ["1.C", c],
+    ]);
+  const run = (rows: readonly ShadowRow[], baseline = at(10, 10, 10)) => ({
+    rows: [MARK, ...rows],
+    baseline,
+  });
+  const evidence = new Map([["k1", ABC]]);
+
+  test("the net counts whole planned calls; the old sum stands beside it and is in no net", () => {
+    const { net } = score([abc("a")]);
+    expect(net.skippedMs).toBe(40);
+    expect(net.skippedAllDroppedMs).toBe(740);
+    expect(net.netMs).toBe(40);
+  });
+  test("a row's own droppedC is used before its plan; a row with neither stops the scoring", () => {
+    expect(score([abc("a", { droppedC: [] })]).net.skippedMs).toBe(0);
+    const { calls: _, ...noCalls } = abc("a").payload;
+    expect(() => score([{ ...abc("a"), payload: noCalls }])).toThrow("no planned calls");
+  });
+  test("the two nets can differ in sign, and then no difference is shown", () => {
+    // Run: 40 skipped, 20 of audit. Baseline: 10 skipped, 30 for the audited sequence.
+    const r = run([abc("a"), audit("k1", 20)]);
+    expect(scoreRaw(r.rows).net.netMs).toBe(20);
+    const s = baselineScore(r, evidence);
+    expect([s.skippedMs, s.paidMs, s.netMs]).toEqual([10, 30, -20]);
+    expect(s.firstPart).toBe("no difference shown");
+  });
+  test("both nets above 0 pass only from a factor of 1.5; both at or below 0 fail", () => {
+    const part = (c: number, auditMs: number) =>
+      baselineScore(run([abc("a"), abc("b"), audit("k1", auditMs)], at(10, 10, c)), evidence);
+    expect(part(60, 20)).toMatchObject({
+      skippedMs: 120,
+      paidMs: 80,
+      factor: 1.5,
+      firstPart: "pass",
+    });
+    expect(part(59, 20)).toMatchObject({ netMs: 39, firstPart: "no difference shown" });
+    expect(part(20, 80)).toMatchObject({ netMs: 0, firstPart: "fail" });
+  });
+  test("a test that the mutant's walk never ran saves nothing", () => {
+    const killed = abc("a", {
+      verdict: "killed",
+      killer: "1.A",
+      steps: [{ test: "1.A", ownMs: 5 }],
+    });
+    expect(baselineScore(run([killed]), evidence).skippedMs).toBe(0);
+  });
+  test("a sequence the run replayed itself costs two runs and one per re-plan, once per key; a lent one costs nothing", () => {
+    const s = baselineScore(
+      run([
+        abc("a", { replay: paid("k1", 400, 1) }),
+        abc("b", { replay: paid("k1", 1, 1) }), // the same replay, reused in memory
+        abc("c", { replay: { ...paid("k2", 1), reuse: { state: "hit" } } }),
+        abc("d", { replay: paid("k3", 400), tests: ["1.A"] }),
+      ]),
+      new Map(),
+    );
+    expect(s.replayedSequences).toBe(2);
+    expect(s.paidMs).toBe(3 * 30 + 2 * 10);
+  });
+  test("a counted test without a baseline time, and an audited key without tests, stop the scoring", () => {
+    const noC = new Map([
+      ["1.A", 10],
+      ["1.B", 10],
+    ]);
+    expect(() => baselineScore(run([abc("a")], noC), evidence)).toThrow("1.C has no baseline time");
+    expect(() => baselineScore(run([abc("a"), audit("k9", 20)]), evidence)).toThrow(
+      "audited key k9 names no tests",
+    );
+  });
+  test("second part: what was paid is at most half of the seed's three ways, the seed's keys counted once", () => {
+    const seed = run([
+      abc("a", { replay: paid("k1", 100) }),
+      abc("b", { replay: paid("k2", 100) }),
+    ]);
+    const second = (auditMs: number, baseline = at(10, 10, 10), s = seed) =>
+      baselineScore(run([abc("a"), audit("k1", auditMs)], baseline), evidence, s).secondPart;
+    expect(second(100)).toEqual({
+      b: 1,
+      baselineTests: 3,
+      shares: { measured: 0.5, scaled: 0.5, baseline: 0.5 },
+      pass: true,
+    });
+    expect(second(101)?.pass).toBe(false);
+    // This run's server was twice as fast, so the seed's replay counts for half.
+    expect(second(60, at(5, 5, 5))).toMatchObject({
+      b: 0.5,
+      shares: { measured: 0.3, scaled: 0.6 },
+      pass: false,
+    });
+    // One key in the seed, and that one audited: cheap as measured, but nothing was saved at baseline times.
+    const one = run([abc("a", { replay: paid("k1", 1000) })]);
+    expect(second(100, at(10, 10, 10), one)).toMatchObject({
+      shares: { measured: 0.1, scaled: 0.1, baseline: 1 },
+      pass: false,
+    });
+    expect(() => second(100, at(10, 10, 10), run([abc("a")]))).toThrow(
+      "the seed run replayed nothing",
+    );
+  });
+});
+
 describe("compareLegs", () => {
+  test("PR-848: an audit's own record is not a mutant, so it is in neither leg's count", () => {
+    const audit = { ...row("(reuse-audit)|k"), mode: "reuse-audit" };
+    expect(compareLegs([row("a")], [row("a"), audit]).onlySecond).toBe(0);
+  });
   test("per site key: verdict and killer; one-leg keys counted apart; no shared key refused", () => {
     const c = compareLegs(
       [row("a"), row("b")],
