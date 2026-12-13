@@ -1199,6 +1199,17 @@ describe("R633 I2 and M5", () => {
     };
     expect(countHeavyJobs([mention], 0)).toBe(1);
   });
+  test("PR-844: the heat rule's guard is no job of its own, and a --cores wrapper is a wrapper", () => {
+    const cmd = "bun packages/runner/src/cli.ts run --project /x";
+    const slot = `bash scripts/heavy-slot.sh --wait --peak gate --cores 14-15 other ${cmd}`;
+    expect(countHeavyJobs([{ pid: 1, ppid: 0, pgid: 1, args: slot }], 0)).toBe(0);
+    const rows = [
+      { pid: 3, ppid: 0, pgid: 3, args: slot },
+      { pid: 4, ppid: 3, pgid: 3, args: `/usr/bin/bun scripts/heat-rule.ts run 14-15 ${cmd}` },
+      { pid: 5, ppid: 4, pgid: 5, args: cmd },
+    ];
+    expect(countHeavyJobs(rows, 1)).toBe(1);
+  });
   test("R952 review: the Bash tool's shell that launched a queued waiter is no job", () => {
     const cmd = "bun packages/runner/src/cli.ts run --project /x";
     const shell = {
