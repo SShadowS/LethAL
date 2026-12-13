@@ -4286,7 +4286,7 @@ interface ReuseRun {
 /**
  * PR-847 (R1400): at a batch's end, whether its tier is known not to have slowed. When it is not, and nothing else made
  * the batch unclean (`othersClean`), the batch's files get no qualification, the queued evidence of an `unknown` batch goes
- * to the side file, and one warning per reason says so. The caller stores nothing unless this returns true.
+ * to the side file, and a warning says so. The caller stores nothing unless this returns true.
  */
 function tierAllowsStoring(
   scope: BatchScope,
@@ -4303,8 +4303,10 @@ function tierAllowsStoring(
   for (const f of files) run.seeding?.leftOut.add(f);
   const reuse = prune?.reuse;
   const pending = reuse?.pending.size ?? 0;
-  if (!othersClean || (pending === 0 && (run.seeding === undefined || files.length === 0)))
-    return false;
+  // False when the batch could not qualify anyway (no seeding, or reuse off for this batch or run): not the tier's doing.
+  const unqualified =
+    run.seeding !== undefined && !run.off && reuse !== undefined && files.length > 0;
+  if (!othersClean || (pending === 0 && !unqualified)) return false;
   const reason = tier.state === "slowed" ? "the tier slowed" : tier.reason;
   const { kept, dropped, skipped, blockMedians } = tier;
   const evidence =
@@ -4318,13 +4320,16 @@ function tierAllowsStoring(
           skipped,
           blockMedians,
         });
-  if (run.withheld.warned.has(reason)) return false;
-  run.withheld.warned.add(reason);
+  // Once per reason, and again when what happened to the evidence differs: the side file's first use and any failed write
+  // are always said. The entry count is left out of the comparison.
+  const said = tier.state === "slowed" ? reason : `${reason}: ${evidence.split(", ")[0]}`;
+  if (run.withheld.warned.has(said)) return false;
+  run.withheld.warned.add(said);
   const more = files.length > 10 ? `, and ${files.length - 10} more` : "";
   scope.emit({
     type: "warning",
     code: "replay-evidence-not-stored",
-    message: `[lethal] replay-evidence-not-stored: batch ${batchIndex + 1}'s replay evidence is not stored, because the BC tier is not known to have kept its speed: ${reason} (readings: ${kept} kept, ${dropped} left out by the suspend log, ${skipped} without a usable baseline). Evidence: ${evidence}.${run.seeding !== undefined ? ` Not qualified for the reach prune: ${files.slice(0, 10).join(", ")}${more}.` : ""} The verdicts are not affected. A later batch with the same reason is not named (R1400).`,
+    message: `[lethal] replay-evidence-not-stored: batch ${batchIndex + 1}'s replay evidence is not stored, because the BC tier is not known to have kept its speed: ${reason} (readings: ${kept} kept, ${dropped} left out by the suspend log, ${skipped} without a usable baseline). Evidence: ${evidence}.${unqualified ? ` Not qualified for the reach prune: ${files.slice(0, 10).join(", ")}${more}.` : ""} The verdicts are not affected. A later batch with the same reason and outcome is not named (R1400).`,
   });
   return false;
 }

@@ -24,7 +24,7 @@ function rig(o: { minReadings?: number } = {}) {
     psi: 5 as number | null,
     reference: 100 as number | undefined,
     /** The suspend log's answer; a function that throws is an unreadable log, `undefined` is no log. */
-    sleep: (): SleepVerdict | undefined => CLEAN,
+    sleep: ((_start, _end) => CLEAN) as (start: number, end: number) => SleepVerdict | undefined,
     snapshotThrows: false,
   };
   const mon = new TierSlowdownMonitor({
@@ -40,7 +40,7 @@ function rig(o: { minReadings?: number } = {}) {
     stopMode: false,
     onTrigger: (s) => triggers.push(s),
     onGuarded: (g) => guarded.push(g),
-    sleep: () => state.sleep(),
+    sleep: (start, end) => state.sleep(start, end),
     wallNow: () => 1_000_000_000_000 + state.t,
     ...o,
   });
@@ -201,6 +201,19 @@ describe("PR-847: one batch's tier state", () => {
     expect(r.mon.guardedChecks).toBeGreaterThan(0);
     r.mon.beginBatch();
     r.rows(60, 1);
+    expect(answer(r.mon)).toBe("hot, not confirmed");
+  });
+
+  test("row 4: a hot window that the suspend log held back is unknown too", () => {
+    const r = rig();
+    // Each reading's own window is clean; the hour-long span a stop would rest on is not.
+    r.state.sleep = (start, end) => (end - start > 600_000 ? UNKNOWN : CLEAN);
+    r.rows(120, 6, 60_000);
+    expect(r.triggers).toHaveLength(0);
+    expect(r.mon.sleepGuardedChecks).toBeGreaterThan(0);
+    expect(r.mon.guardedChecks).toBe(0);
+    r.mon.beginBatch();
+    r.rows(20, 1); // no check falls due, so only the earlier guard can say hot
     expect(answer(r.mon)).toBe("hot, not confirmed");
   });
 

@@ -29,6 +29,7 @@ import {
 } from "../src/bc-reach-prune";
 import { ReplayEvidenceStore } from "../src/bc-replay-reuse";
 import { PRUNE_AUDIT_MISMATCH_EXIT_CODE, exitCodeForReport } from "../src/cli";
+import { clock } from "../src/clock";
 import type { RunEvent } from "../src/events";
 import type { Lease, LeaseApi } from "../src/lease";
 import {
@@ -228,8 +229,11 @@ class Stub implements ExecutionBackend {
   batchWorkDate(): string | undefined {
     return "2026-01-02";
   }
+  /** PR-847: called at each mutant activation (a test moves its clock here). */
+  onActivate?: () => void;
   async activate(id: string | null) {
     this.activations.push(id);
+    if (id !== null) this.onActivate?.();
   }
   async run(ref: TestMethodRef, opts: RunOpts): Promise<TestVerdict> {
     const active = this.activations.at(-1) ?? null;
@@ -2055,6 +2059,13 @@ describe("PR-847 (R1400): a seeding run stores only from a tier known not to hav
     },
   });
   const clean = () => ({ minReadings: 1, sleep: () => ({ verdict: "clean" as const }) });
+  const SIXTY_TESTS_AL = `codeunit 79100 "Sandbox Tests"
+{
+    Subtype = Test;
+
+${Array.from({ length: 60 }, (_, i) => `    [Test]\n    procedure T${i + 1}() begin end;`).join("\n")}
+}
+`;
 
   test("an unreadable suspend log stores nothing and names it; the same run with a clean log stores both", async () => {
     const path = evidencePath();
@@ -2099,14 +2110,7 @@ describe("PR-847 (R1400): a seeding run stores only from a tier known not to hav
     r.store.close();
 
     const enough = evidencePath();
-    const many = `codeunit 79100 "Sandbox Tests"
-{
-    Subtype = Test;
-
-${Array.from({ length: 60 }, (_, i) => `    [Test]\n    procedure T${i + 1}() begin end;`).join("\n")}
-}
-`;
-    const g = await go({ prune: shadowSeed(enough), tier: real, testsAl: many });
+    const g = await go({ prune: shadowSeed(enough), tier: real, testsAl: SIXTY_TESTS_AL });
     expect(said(g)).toEqual([]);
     expect(stored(enough).evidence).toBeGreaterThan(0);
     expect(stored(enough).files).toEqual(["SandboxLogic.Codeunit.al"]);
@@ -2124,6 +2128,56 @@ ${Array.from({ length: 60 }, (_, i) => `    [Test]\n    procedure T${i + 1}() be
     });
     expect(stored(path)).toEqual({ evidence: 0, files: [] });
     expect(said(r)[0]).toContain("hot, not confirmed");
+    r.store.close();
+  });
+
+  test("a batch the monitor calls slowed stores nothing and writes no side file", async () => {
+    const path = evidencePath();
+    const realMono = clock.mono;
+    let t = 1_000_000;
+    clock.mono = () => t;
+    try {
+      const r = await go({
+        prune: shadowSeed(path),
+        other: true,
+        middle: true,
+        testsAl: SIXTY_TESTS_AL,
+        tier: () => ({ ...clean(), psi: () => 5, load1: () => 1 }),
+        setup: (b) => {
+          b.mutantOwnMs = 3 * BASELINE_MS;
+          b.onActivate = () => {
+            t += 25 * 60_000; // the trigger needs an hour of readings
+          };
+        },
+      });
+      expect(r.events.some((e) => e.type === "tier-slowdown-would-stop")).toBe(true);
+      expect(stored(path)).toEqual({ evidence: 0, files: [] });
+      expect(said(r)).toHaveLength(1);
+      expect(said(r)[0]).toContain("the tier slowed");
+      expect(sideFiles(path)).toEqual([]);
+      r.store.close();
+    } finally {
+      clock.mono = realMono;
+    }
+  });
+
+  test("each batch is judged on its own readings: a first batch that lost all of them does not refuse a good second one", async () => {
+    const path = evidencePath();
+    const r = await go({
+      prune: shadowSeed(path),
+      other: true,
+      maxGuardsPerBatch: 1,
+      tier: (b) => ({
+        minReadings: 1,
+        sleep: () =>
+          b.deploys === 1 ? { verdict: "unknown", why: "planted" } : { verdict: "clean" },
+      }),
+    });
+    expect(r.backend.deploys).toBe(2);
+    expect(stored(path).evidence).toBeGreaterThan(0);
+    expect(stored(path).files).toEqual(["SandboxOther.Codeunit.al"]);
+    expect(said(r)).toHaveLength(1);
+    expect(said(r)[0]).toContain("batch 1");
     r.store.close();
   });
 

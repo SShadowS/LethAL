@@ -86,10 +86,12 @@ Block medians of 28 healthy controls of PR-466 (`/coord/handoff/PR-466/slow.json
   `record()` path stays outside that catch, so its errors behave as today. With a `:memory:` store there is no side file.
 
 ## What the user sees
-- The warning `replay-evidence-not-stored`, when evidence **or** a qualification is withheld by this rule, once per reason, with the batch, its
-  counts and the files left out. It is built after the side file is written, and says either "kept in <path>, N entries" or "NOT kept:
-  <error>". It does not blame the tier when another term of `batchClean` failed.
-- `armingLine()` ends with `could not judge: <reason>` in place of `not triggered` when any batch was unknown.
+- The warning `replay-evidence-not-stored`, when evidence **or** a qualification is withheld by this rule, with the batch, its counts and the
+  files left out. It is built after the side file is written, and says either "kept in <path>, N entries" or "NOT kept: <error>". It comes
+  once per reason and outcome, so the side file's first use and a failed write are always said (code review, 2026-12-13). It does not
+  blame the tier when another term of `batchClean` failed, or when reuse was already off.
+- `armingLine()` ends with `could not judge: <reason>` in place of `not triggered` when any batch was unknown. Batches are judged only in a run
+  with the reuse setting on, so other runs' lines do not change.
 
 ## The live gate `itest:bcdev-prune`
 Its saved logs on `bc1` (`/coord/handoff/PR-671/prove/bc1/`) show one batch per leg, 100 readings in each SEED leg, 60 or more in every
