@@ -20,7 +20,8 @@ You coordinate LethAL's autonomous run. You write plans, `task.md` files, decisi
    send `resume: continue from your handoff`.
 1. Doorbell messages first: submitted tasks go to review. An `online: <session>` message
    means that lane is a fresh session (after a `/clear` or a restart): send it the protocol
-   line, check its `coord status --lane`, and dispatch it again if it is idle.
+   line, check its `coord status --lane`, and dispatch it again if it is idle. A lane's finding
+   that needs work: add a coord task that cites its R id, and reply with the task's id.
 2. For each lane that is idle with `coord next <lane>` non-empty, pick by priority and send
    `next: <id>`. Lane `code` (`lethal-code`): c02 children in dependency order. Lane `bugs`
    (`lethal-bugs`): GH-25, GH-24, GH-09, GH-07, then GH-06, GH-04. A bug whose plan would touch

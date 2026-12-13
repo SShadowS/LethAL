@@ -50,7 +50,7 @@ else is not.
 1. Update `version` in the root `package.json`.
 2. Add the release's entry to [`CHANGELOG.md`](../CHANGELOG.md), Keep-a-Changelog style. Base it on
    the rows marked `done` since the last release — [`ROADMAP.md`](../ROADMAP.md) is the generated
-   index (`grep -l '^status: "done' docs/roadmap/R*.md` enumerates them), and each row's own file
+   index (the release skill's loop lists the rows changed since the last tag), and each row's own file
    under [`docs/roadmap/`](roadmap/) carries the evidence, so the changelog can be specific instead
    of generic. Row files are never deleted: an R id stays a lookup key.
 3. Run the full local gate:

@@ -66,7 +66,7 @@ Below, `<session>`, `<worktree>`, `<branch>` and `<lane>` mean your row.
 6. Record a finding the moment you make it (`docs/roadmap/R<nnn>.md`, re-check the next free id
    right before writing, regenerate the index). An R file is a record; coord holds the work.
    - **It needs work:** also ask the orchestrator for a coord task that cites the R id, and set the
-     status to `tracked: PR-NNN`, that task's id.
+     status to `tracked: PR-NNN`, that task's id. Commit the file once you have the id.
    - **It is only a limit or a measurement:** file it born closed (`closed <date> — <ruling>`), no task.
 7. Commit on your branch, `coord submit <id> <runId> <token> <sha> <branch>`, message
    `lethal-orchestrator`: `submitted <id> run <runId> commit <sha>`. Rewrite your handoff.

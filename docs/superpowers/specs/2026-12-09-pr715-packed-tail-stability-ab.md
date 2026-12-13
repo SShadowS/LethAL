@@ -102,3 +102,49 @@ change. These do:
 **Predicted on 8-15:** S's pass 200 to 600 s (PR-717's serial arms took 169 to 339 s on cores 0-11); P's at most 0.3 of
 S's. The baseline before it 15 to 45 min, an arm 35 to 75 min, the four arms 2.5 to 5 h. A time outside the prediction
 is reported, and voids nothing.
+
+## Ruling on pass bar 3 (2026-12-13, after arms S1 and P1 ended, before P2 started)
+Bar 3 says "P's notice counts 0 alone stability calls when no test fell back". P1 counted 1, and no test fell back: one
+cut codeunit had a single green test, and the build runs a chunk of one alone, since a pack of one saves nothing. The
+measured commit d7e29be83 already said so in its code; this file did not. The orchestrator ruled:
+- **The bar stays as written,** and the result says it was literally missed.
+- **The miss does not fail the A/B only if** P2 shows exactly one alone call too, for the same test, as the only green
+  test of its cut, with no pack failed. Any other test or number is a real miss, and then PR-715 does not merge.
+
+## Result (2026-12-13, 21:30:32Z to 22:35:19Z)
+All four arms are valid. The box was shared with other projects.
+
+| Arm | Pass | Baseline before the pass | Outside CPU in the pass, mean cores (samples) |
+|---|---|---|---|
+| S1 | 158.5 s | 559.2 s | 0.13 (16) |
+| P1 | 20.6 s | 555.2 s | 0.12 (2) |
+| S2 | 159.6 s | 556.8 s | 0.13 (16) |
+| P2 | 20.5 s | 554.2 s | 0.11 (2) |
+
+| Bar | Result |
+|---|---|
+| 1. Lists | Met in both pairs: the lists and counts of all 5 cut codeunits are identical (62 green tail tests, none unstable) |
+| 2. Time, at most 0.3 | Met in both pairs: 0.130 and 0.128 |
+| 3. 0 alone calls | **Literally missed: 1 alone call in P1 and in P2,** the same test, as the ruling requires |
+| 4. The full v3 gate | Runs after the A/B, on the head that merges; its result is in PR-715's record, not here |
+| Control: baselines within 10% | Met: 0.7% and 0.5% |
+
+- **Amendment 2, rule 9:** the difference of the means is 138.5 s, the spread 1.1 s.
+- **What the ratio covers:** 0.13 is this one step, not the run. The whole arm went from about 18 to 14 min (S1 1082 s
+  and P1 834 s; S2 1073 s and P2 837 s). Each arm runs the step twice, because the triage before the measured run
+  (`scripts/triage-baseline.ts`) runs a baseline of its own:
+
+  | Saved by packing | Pair 1 | Pair 2 |
+  |---|---|---|
+  | In the measured run | 137.9 s | 139.1 s |
+  | In the triage (101.1 to 14.7 s; 101.5 to 14.8 s) | 86.4 s | 86.7 s |
+  | Both | 224.3 s | 225.8 s |
+  | The arms' whole difference | 248 s | 236 s |
+
+  The 24 s and 10 s left over are not PR-715's: the arm script looks for the baseline's end only every 30 s, which adds
+  about 12 s to each pair's difference, and the rest is the runs' own variation. A run without a triage saves the first
+  row only. Bars 1 to 3 were judged on the measured run.
+- **Outside the prediction:** S's pass (200 to 600 s predicted) and the arms' length (14 to 18 min; 35 to 75 predicted).
+- **Not in the pass time:** the first alone call, about 2.3 s in every arm. It ends at the event the pass is timed from.
+- **The limit above still holds:** all 62 tests are stable alone, so this A/B cannot show a test that is unstable alone
+  and would pass packed.

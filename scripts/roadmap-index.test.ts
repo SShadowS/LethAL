@@ -171,6 +171,8 @@ describe("untrackedRows (PR-743): an unfinished status names its coord task", ()
       "in progress",
       "tracked",
       "tracked: PR-",
+      "open — found in PR-743's review",
+      "parked until PR-715 lands",
     ]) {
       expect(ids(status)).toEqual(["R1"]);
     }

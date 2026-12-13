@@ -37,11 +37,11 @@ The `order` field sets the place inside each section. Priority lives in coord.
 
 ---
 
-## Next up
+## Early items
 
 <!-- rows: next-up -->
 
-## Correctness risks (measured, not closed)
+## Correctness risks
 
 <!-- rows: correctness-risks -->
 

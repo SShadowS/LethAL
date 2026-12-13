@@ -12,7 +12,7 @@ not about one gate (gate history is under `docs/gates/`). Moved here by R-592.
   returned a fraction of a row and looked complete; one file per row makes that impossible. The
   generated index is about 6 KT (thousand tokens) to read. Two sessions filing at once cannot
   collide.
-- **Ruling closures.** R77 and R101 are the two rows closed with a RULING rather than a commit, and
+- **Ruling closures.** R77 and R101 were the first two rows closed with a RULING rather than a commit, and
   they were written that way deliberately: a ruling has no commit to name.
 - **Re-check the next free id (R174).** R174 was overwritten by a concurrent session and had to be
   restored from HEAD.

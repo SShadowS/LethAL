@@ -32,7 +32,7 @@ export interface RoadmapRow {
   readonly status: string;
   /** Section slug; must match a `<!-- rows: <slug> -->` marker in the template. */
   readonly section: string;
-  /** Position within the section. The ordering inside a section IS the priority. */
+  /** Position within the section. Priority lives in coord. */
   readonly order: number;
   /** Everything after the frontmatter: the row's full prose. */
   readonly body: string;
@@ -215,10 +215,11 @@ export function isOpen(status: string): boolean {
  * The rows whose status is neither done nor closed and names no coord task (PR-743). An R file is a
  * RECORD; coord alone says whether work is open, whose it is and what is next. So a status that is
  * not finished must point there (`tracked: PR-NNN`): a bare `open`, `blocked`, `parked`, `held` or
- * `recurring` is work that nobody's queue holds.
+ * `recurring` is work that nobody's queue holds. A task named for another reason (`open — found in
+ * PR-743`) does not count.
  */
 export function untrackedRows(rows: readonly RoadmapRow[]): RoadmapRow[] {
-  return rows.filter((r) => isOpen(r.status) && !/\bPR-\d{3,}\b/.test(r.status));
+  return rows.filter((r) => isOpen(r.status) && !/\btracked: PR-\d{3,}\b/.test(r.status));
 }
 
 /** One index line. `·` separates the fields; titles are full of em dashes, so `—` cannot. */
@@ -262,8 +263,7 @@ export function renderIndex(template: string, rows: readonly RoadmapRow[]): stri
       out.push(
         line.replace(
           "<!-- open-count -->",
-          `${openCount} of ${rows.length} records have work left, each with the coord task that holds it ` +
-            "(`tracked: PR-NNN`). The others open with `done` or `closed`.",
+          `${openCount} of ${rows.length} records have work left (\`tracked: PR-NNN\` names the coord task).`,
         ),
       );
       continue;

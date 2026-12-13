@@ -14,7 +14,8 @@ finding. A row is a record of a finding; coord, not the row, says whether work i
 
 Check each row for:
 1. **Cited paths exist.** A missing path is a dead evidence pointer.
-2. **The status is one of three:** `tracked: PR-NNN`, `done (<sha>)` or `closed <date> — <ruling>`.
+2. **The status is one of three:** `tracked: PR-NNN`, `done (<sha>)` or `closed <date> — <ruling>`. About 80 older rows
+   close in a freer form (`done — <prose>`, `done (pending)`): report those as one count, not one finding each.
    - **`tracked: PR-NNN` names a task coord knows:** `<coord root>/tasks/PR-NNN/task.md` exists (`/coord` in the
      container) and cites the row's id. No coord root in reach: "unverifiable here".
    - **`done (<sha>)` holds:** the sha resolves, and `git show --stat <sha>` touches at least one file the row names. A
