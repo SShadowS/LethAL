@@ -14,11 +14,17 @@ export const FREEZE_MATCH_MS = 2_000;
  *   one of suspend, hibernate, hybrid-sleep, suspend-then-hibernate. A null start (a reboot mid-sleep lost it) is
  *   unknown from the previous line up to `resumed`;
  * - a heartbeat `{"alive":ISO}` on 5-minute wall-clock marks, landing 0-10 s past each mark; none while suspended. A gap
- *   over 310 s that no suspend line covers means the writer was down: unknown, never "no suspend".
+ *   over 310 s that no suspend line covers means the writer was down: unknown, never "no suspend";
+ * - PR-845 (R1397; kraken, q-20261213T182907-f4c689ed): `{"shutdown":ISO,"clean":true,"boot_id":ID}` at a clean stop,
+ *   and `{"boot":ISO,"boot_id":ID}` when the host has started (the first boot line has no `boot_id`). The host was down
+ *   from the shutdown line to the boot, or, with no shutdown since the boot before (a crash, a heat power-off), from the
+ *   last line before the boot.
  *
  * The rule this module exists for: the log can only say "clean" for a window it COVERS. Anything it cannot see (before
- * its first line, a writer gap, a lost start, after its last line by more than one beat) is `unknown`, and a line of an
- * unknown shape is an error, never skipped. Empty-vs-empty is this project's signature bug.
+ * its first line, a writer gap, a lost start, the gap before a boot, after its last line by more than one beat) is
+ * `unknown`. A line of an unknown type is never skipped: it makes the time between its neighbour lines `unknown`, and
+ * the verdict names the line and the type. It does not void the rest of the file (kraken's rule, PR-845). A line that is
+ * not a JSON object, or a known type with a bad value, is an error. Empty-vs-empty is this project's signature bug.
  *
  * Two limits of the format, not of this code (review M3, M4):
  * - A suspend that ended just before the check, whose resume line the hook has not written yet, reads clean. The hook
@@ -41,6 +47,13 @@ export type SleepEntry =
       readonly suspendedMs?: number;
       readonly resumedMs: number;
       readonly kind: string;
+    }
+  /** PR-845: a span the log cannot vouch for, and why: the host was down before a boot, or a line of an unknown type. */
+  | {
+      readonly type: "void";
+      readonly fromMs: number;
+      readonly toMs: number;
+      readonly what: string;
     };
 
 /** A suspend that overlaps the judged window. */
@@ -72,9 +85,22 @@ function isoMs(v: unknown, what: string, line: number): number {
   return Date.parse(v);
 }
 
-/** Parses the whole log. Any line that is not exactly one of the two shapes throws; a blank line is allowed. */
+/**
+ * Parses the whole log. A line that is not a JSON object, or a known type with a bad value, throws; a line of an unknown
+ * type becomes a `void` span between its neighbour lines (PR-845); a blank line is allowed.
+ */
 export function parseSleepLog(text: string): SleepEntry[] {
   const out: SleepEntry[] = [];
+  // The time of the last line that has one, and of a shutdown no boot has followed yet.
+  let lastMs = Number.NEGATIVE_INFINITY;
+  let shutdownMs: number | undefined;
+  // Unknown lines still waiting for their next neighbour.
+  let open: string[] = [];
+  const timed = (ms: number) => {
+    for (const what of open) out.push({ type: "void", fromMs: lastMs, toMs: ms, what });
+    open = [];
+    lastMs = ms;
+  };
   text.split(/\r?\n/).forEach((raw, i) => {
     const line = i + 1;
     if (raw.trim() === "") return;
@@ -89,7 +115,31 @@ export function parseSleepLog(text: string): SleepEntry[] {
     const r = o as Record<string, unknown>;
     const keys = Object.keys(r).sort().join(",");
     if (keys === "alive") {
-      out.push({ type: "alive", atMs: isoMs(r.alive, "alive", line) });
+      const atMs = isoMs(r.alive, "alive", line);
+      timed(atMs);
+      out.push({ type: "alive", atMs });
+      return;
+    }
+    if (keys === "boot_id,clean,shutdown" && r.clean === true) {
+      shutdownMs = isoMs(r.shutdown, "shutdown", line);
+      timed(shutdownMs);
+      out.push({ type: "alive", atMs: shutdownMs }); // the host was up until here
+      return;
+    }
+    if (keys === "boot" || keys === "boot,boot_id") {
+      const toMs = isoMs(r.boot, "boot", line);
+      out.push({
+        type: "void",
+        fromMs: shutdownMs ?? lastMs,
+        toMs,
+        what:
+          shutdownMs !== undefined
+            ? "the host was shut down and booted again"
+            : "the host stopped uncleanly (no shutdown line: a crash or a power-off) and booted again",
+      });
+      shutdownMs = undefined;
+      timed(toMs);
+      out.push({ type: "alive", atMs: toMs });
       return;
     }
     if (keys === "kind,resumed,seconds,suspended") {
@@ -103,6 +153,7 @@ export function parseSleepLog(text: string): SleepEntry[] {
           throw new SleepLogShapeError(
             `sleep log line ${line}: a lost start (suspended null) must have seconds null`,
           );
+        timed(resumedMs);
         out.push({ type: "suspend", resumedMs, kind: r.kind });
         return;
       }
@@ -113,15 +164,20 @@ export function parseSleepLog(text: string): SleepEntry[] {
         );
       if (suspendedMs > resumedMs)
         throw new SleepLogShapeError(`sleep log line ${line}: suspended is after resumed`);
+      timed(resumedMs);
       out.push({ type: "suspend", suspendedMs, resumedMs, kind: r.kind });
       return;
     }
-    throw new SleepLogShapeError(`sleep log line ${line}: unknown shape (keys ${keys || "none"})`);
+    open.push(`sleep log line ${line} has an unknown type (keys ${keys || "none"})`);
   });
+  for (const what of open)
+    out.push({ type: "void", fromMs: lastMs, toMs: Number.POSITIVE_INFINITY, what });
   return out;
 }
 
-const iso = (ms: number) => new Date(ms).toISOString().replace(/\.000Z$/, "Z");
+/** A void span may start before the log's first line, or end after its last: those ends have no date. */
+const iso = (ms: number) =>
+  Number.isFinite(ms) ? new Date(ms).toISOString().replace(/\.000Z$/, "Z") : "no line";
 
 /**
  * Judges the window [startMs, endMs], read at `nowMs`. `suspended` wins: a logged suspend that overlaps the window is
@@ -150,14 +206,23 @@ export function judgeSleepWindow(
         kind: e.kind,
       });
   if (overlaps.length > 0) return { verdict: "suspended", overlaps };
+  // PR-845: before the checks below, so the verdict names the boot or the line, not a writer gap over the same time.
+  for (const e of entries)
+    if (e.type === "void" && e.fromMs <= endMs && e.toMs >= startMs)
+      return {
+        verdict: "unknown",
+        why: `${e.what}, ${iso(e.fromMs)} to ${iso(e.toMs)}, which overlaps the window`,
+      };
 
   // The log's known points, and the spans it can vouch for between them.
   const points: { ms: number; suspendStart?: true }[] = [];
   const lost: { from: number; to: number }[] = [];
-  const sorted = [...entries].sort(
-    (a, b) =>
-      (a.type === "alive" ? a.atMs : a.resumedMs) - (b.type === "alive" ? b.atMs : b.resumedMs),
-  );
+  const sorted = entries
+    .filter((e) => e.type !== "void")
+    .sort(
+      (a, b) =>
+        (a.type === "alive" ? a.atMs : a.resumedMs) - (b.type === "alive" ? b.atMs : b.resumedMs),
+    );
   for (const e of sorted) {
     if (e.type === "alive") points.push({ ms: e.atMs });
     else if (e.suspendedMs !== undefined) {

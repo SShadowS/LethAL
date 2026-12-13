@@ -27,7 +27,103 @@ const sleep = (from: string | null, to: string, kind = "suspend") =>
   });
 const log = (...lines: string[]) => parseSleepLog(lines.join("\n"));
 
-describe("parseSleepLog: one of two exact shapes, or a loud error", () => {
+describe("PR-845: boot, shutdown and unknown lines void only the time beside them", () => {
+  // server1's real lines around its two boots (times only; the boot ids are invented).
+  const REAL = [
+    '{"alive":"2026-12-12T14:00:08Z"}',
+    '{"alive":"2026-12-12T14:05:03Z"}',
+    '{"boot":"2026-12-12T14:09:42Z"}',
+    '{"alive":"2026-12-12T14:10:02Z"}',
+    '{"alive":"2026-12-12T14:15:00Z"}',
+  ];
+  const REAL_CLEAN = [
+    '{"alive":"2026-12-13T15:35:01Z"}',
+    '{"alive":"2026-12-13T15:40:01Z"}',
+    '{"shutdown":"2026-12-13T15:43:07Z","clean":true,"boot_id":"00000000-0000-4000-8000-000000000001"}',
+    '{"boot":"2026-12-13T16:06:34Z","boot_id":"00000000-0000-4000-8000-000000000002"}',
+    '{"alive":"2026-12-13T16:10:03Z"}',
+    '{"alive":"2026-12-13T16:15:01Z"}',
+  ];
+  const judge = (lines: readonly string[], from: string, to: string, now: string) => {
+    const v = judgeSleepWindow(log(...lines), Date.parse(from), Date.parse(to), Date.parse(now));
+    return v.verdict === "unknown" ? `unknown: ${v.why}` : v.verdict;
+  };
+  const unclean = (from: string, to: string) =>
+    judge(REAL, `2026-12-12T${from}Z`, `2026-12-12T${to}Z`, "2026-12-12T14:16:00Z");
+  const clean = (from: string, to: string) =>
+    judge(REAL_CLEAN, `2026-12-13T${from}Z`, `2026-12-13T${to}Z`, "2026-12-13T16:16:00Z");
+
+  // The unclean gap is 279 s, under MAX_BEAT_GAP_MS, so ONLY the boot rule can void it.
+  test("a boot with no shutdown (and no boot_id): void from the last line before it, and said to be unclean", () => {
+    const why =
+      "unknown: the host stopped uncleanly (no shutdown line: a crash or a power-off) and booted again, 2026-12-12T14:05:03Z to 2026-12-12T14:09:42Z, which overlaps the window";
+    expect(unclean("14:06:00", "14:07:00")).toBe(why); // inside
+    expect(unclean("14:04:00", "14:06:00")).toBe(why); // over its start
+    expect(unclean("14:09:00", "14:12:00")).toBe(why); // over its end
+    expect(unclean("14:04:00", "14:12:00")).toBe(why); // around it
+    expect(unclean("14:01:00", "14:04:00")).toBe("clean"); // wholly before
+    expect(unclean("14:10:00", "14:14:00")).toBe("clean"); // wholly after
+  });
+
+  test("a boot after a shutdown: void from the shutdown, not from the beat before it", () => {
+    const why =
+      "unknown: the host was shut down and booted again, 2026-12-13T15:43:07Z to 2026-12-13T16:06:34Z, which overlaps the window";
+    expect(clean("15:50:00", "15:51:00")).toBe(why);
+    expect(clean("15:41:00", "15:44:00")).toBe(why);
+    expect(clean("16:06:00", "16:08:00")).toBe(why);
+    expect(clean("15:41:00", "15:43:00")).toBe("clean"); // after the last beat, before the shutdown
+    expect(clean("16:07:00", "16:14:00")).toBe("clean");
+  });
+
+  test("a shutdown explains only the next boot: a second boot with none is unclean", () => {
+    const lines = [
+      ...REAL_CLEAN,
+      '{"boot":"2026-12-13T16:18:00Z","boot_id":"00000000-0000-4000-8000-000000000003"}',
+    ];
+    const at = (from: string, to: string) =>
+      judge(lines, `2026-12-13T${from}Z`, `2026-12-13T${to}Z`, "2026-12-13T16:19:00Z");
+    expect(at("16:16:00", "16:17:00")).toContain("stopped uncleanly");
+    expect(at("16:07:00", "16:14:00")).toBe("clean");
+  });
+
+  test("an unknown type voids only the time between its neighbour lines, and names the line and the type", () => {
+    const lines = [
+      beat("07:00:05"),
+      beat("07:05:03"),
+      '{"updated":"2026-12-02T07:06:00Z","by":"x"}',
+      beat("07:10:09"),
+      beat("07:15:00"),
+    ];
+    const at = (from: string, to: string) =>
+      judge(lines, `2026-12-02T${from}Z`, `2026-12-02T${to}Z`, "2026-12-02T07:15:30Z");
+    const why =
+      "unknown: sleep log line 3 has an unknown type (keys by,updated), 2026-12-02T07:05:03Z to 2026-12-02T07:10:09Z, which overlaps the window";
+    expect(at("07:06:00", "07:07:00")).toBe(why);
+    expect(at("07:04:00", "07:06:00")).toBe(why);
+    expect(at("07:09:00", "07:12:00")).toBe(why);
+    expect(at("07:01:00", "07:04:00")).toBe("clean");
+    expect(at("07:11:00", "07:14:00")).toBe("clean");
+  });
+
+  test("an unknown type on the last line voids everything after the line before it; on the first, what came before", () => {
+    const last = [beat("07:00:05"), beat("07:05:03"), '{"nap":1}'];
+    const now = "2026-12-02T07:07:00Z";
+    expect(judge(last, "2026-12-02T07:06:00Z", now, now)).toContain("line 3 has an unknown type");
+    expect(judge(last, "2026-12-02T07:01:00Z", "2026-12-02T07:04:00Z", now)).toBe("clean");
+    const first = ['{"nap":1}', beat("07:00:05"), beat("07:05:03")];
+    expect(judge(first, "2026-12-02T06:59:00Z", "2026-12-02T07:02:00Z", now)).toContain(
+      "line 1 has an unknown type (keys nap), no line to 2026-12-02T07:00:05Z",
+    );
+    expect(judge(first, "2026-12-02T07:01:00Z", "2026-12-02T07:04:00Z", now)).toBe("clean");
+  });
+
+  test("a known type with a bad time is still an error", () => {
+    expect(() => log('{"boot":"2026-12-12 14:09"}')).toThrow(SleepLogShapeError);
+    expect(() => log('{"shutdown":"soon","clean":true,"boot_id":"x"}')).toThrow(SleepLogShapeError);
+  });
+});
+
+describe("parseSleepLog: a bad value in a known type, or not an object, is a loud error", () => {
   test("heartbeats, a suspend, a lost start, and blank lines parse", () => {
     const e = log(
       beat("07:00:05"),
@@ -40,7 +136,6 @@ describe("parseSleepLog: one of two exact shapes, or a loud error", () => {
   });
 
   test.each([
-    ["an extra key", JSON.stringify({ alive: "2026-12-02T07:00:00Z", x: 1 })],
     ["an unknown kind", sleep("07:00:00", "07:10:00", "nap")],
     ["a time without Z", JSON.stringify({ alive: "2026-12-02T07:00:00" })],
     ["milliseconds", JSON.stringify({ alive: "2026-12-02T07:00:00.123Z" })],
