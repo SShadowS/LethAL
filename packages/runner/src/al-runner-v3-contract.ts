@@ -2808,7 +2808,8 @@ export const stopEarlierKillerFact = (env: V3ProbeEnv, root: string): Promise<V3
  * PR-442: the leg-C facts that no state crosses the ENTRIES of one serve request (what R1221's C1 and R1220's echo drop
  * need). GATE-ONLY in effect, like `stop-groups`: they sit outside `V3_CAPABILITY_FACTS`, a `diverged` never fails the
  * gate, and the build's record (`batchFacts`) carries the readings for the consumers. Live channels (their positive
- * control must carry, or the probe is dead) first, then the rollback channels (clean across entries is all that is asked).
+ * control must carry, or the probe is dead) first, then the rollback channels: test isolation may undo them before the
+ * control reads, so the WRITER checks that it wrote them (R1399; see `ENTRY_TARGET_AL`).
  */
 export const V3_ENTRY_FACTS = [
   "entry-no-cross-selector-cache",
@@ -2827,7 +2828,10 @@ export const V3_ENTRY_FACTS = [
   "entry-no-cross-lasterror",
 ] as const;
 
-/** The reader message's `key=value` key of each fact, and whether its positive control is live. */
+/**
+ * The reader message's `key=value` key of each fact, and whether its positive control is live. `live: false`: the control
+ * is the writer's own check, not the reader after it (R1399).
+ */
 export const ENTRY_CHANNELS: Readonly<
   Record<(typeof V3_ENTRY_FACTS)[number], { readonly key: string; readonly live: boolean }>
 > = {
@@ -2856,6 +2860,12 @@ export const ENTRY_DEAD_PREFIX = "dead probe:";
  * (ids 50450-50459: the selector, shaped like `emitResourceSelector`, and the app-side state) and the TESTS app
  * (ids 50460-50469: a test-side SingleInstance and the test codeunit 50460). Test order: A_Reader1, B_Writer, C_Reader2.
  * Readers ALWAYS fail with `MEASURED` and every channel's value (`key=value` pairs the judge parses).
+ * The writer (R1399): its `asserterror` comes FIRST, because an `asserterror` rolls back the rows and the isolated storage
+ * written before it. It ends by checking its own writes and fails with `P442-WRITER-DEAD` when one is gone; a failed writer
+ * is a dead probe for leg C's judge and for leg EM's, which reuses this AL. Its row gets a NEW key each time, so a row that
+ * crossed neither makes the insert fail nor stops the next entry from writing. LIMITS: `InsertSeq` writes only when the sequence
+ * is absent, so `C-method`, whose writer runs in two entries, does not see a sequence that crosses into the next entry only
+ * (the T modes do). In leg EM's T shapes WITH the stop the writer never runs, so only the selector is tested there.
  */
 export const ENTRY_TARGET_AL = `codeunit 50450 "P442 Selector"
 {
@@ -2994,13 +3004,23 @@ codeunit 50455 "P442 Lib"
 
 codeunit 50457 "P442 Stores"
 {
-    procedure InsertRow(N: Integer)
+    procedure InsertRow(): Integer
     var
         Buf: Record "P442 Buf";
+        N: Integer;
     begin
+        N := Buf.Count() + 1;
         Buf.Init();
         Buf."Entry No." := N;
         Buf.Insert();
+        exit(N);
+    end;
+
+    procedure HasRow(N: Integer): Boolean
+    var
+        Buf: Record "P442 Buf";
+    begin
+        exit(Buf.Get(N));
     end;
 
     procedure CountRows(): Integer
@@ -3075,7 +3095,10 @@ codeunit 50460 "P442 Entry Tests"
         Events: Codeunit "P442 Events";
         Seen: Text;
         Hits: Integer;
+        RowNo: Integer;
+        Missing: Text;
     begin
+        asserterror Error('P442-WRITER-ERROR');
         Seen := Selector.Current();
         AppSI.SetValue(7);
         TestSI.SetValue(8);
@@ -3085,11 +3108,20 @@ codeunit 50460 "P442 Entry Tests"
         GlobalLanguage(1030);
         AppSI.AddTemp(1);
         AppSI.BindSub();
-        Stores.InsertRow(1);
+        RowNo := Stores.InsertRow();
         Stores.SetIso();
         Stores.InsertSeq();
         Hits := Events.Ping();
-        asserterror Error('P442-WRITER-ERROR');
+        if not Stores.HasRow(RowNo) then
+            Missing += ' rows';
+        if not Stores.HasIso() then
+            Missing += ' iso';
+        if not Stores.HasSeq() then
+            Missing += ' seq';
+        if GetLastErrorText() <> 'P442-WRITER-ERROR' then
+            Missing += ' lasterr';
+        if Missing <> '' then
+            Error('P442-WRITER-DEAD missing:%1', Missing);
     end;
 
     [Test]
