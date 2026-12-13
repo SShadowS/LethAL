@@ -206,7 +206,8 @@ export interface TierBatchCounts {
 /** PR-847 (R1400): whether a batch's tier is known not to have slowed. Only `not-slowed` may store replay evidence. */
 export type TierBatchState = TierBatchCounts &
   (
-    | { readonly state: "not-slowed" | "slowed" }
+    | { readonly state: "not-slowed" }
+    | { readonly state: "slowed" }
     | { readonly state: "unknown"; readonly reason: string }
   );
 
