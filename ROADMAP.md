@@ -30,7 +30,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 Priority is deliberately not a column: the `order` field sets the ordering inside each section, and
 that ordering is the priority.
 
-**104 of 1368 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
+**103 of 1368 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
 
 ---
 
@@ -1410,7 +1410,7 @@ that ordering is the priority.
 - **R1397** · server1's suspend log now holds `boot` and `shutdown` lines, which `sleep-log.ts` rejects: the whole log reads as unreadable, and every run's timings are marked void · [R1397.md](docs/roadmap/R1397.md) · done (659498aa9)
 - **R1398** · The heat rule's limits are out of date (admit below 90 C, stop at 60% of 10 min at 100 C): the heavy slot hardly admits, and the stop and the cores are not part of the slot · [R1398.md](docs/roadmap/R1398.md) · tracked: PR-844
 - **R1405** · On bcdev, killingTest and killPosition can change with the server's speed alone: same tests, same order, same first failing test, but a slow server cuts a walk into more calls and the confirmation replays only the last one (15 of 115 re-run kills on DO) · [R1405.md](docs/roadmap/R1405.md) · closed 2026-12-13 — a measured limit, no fix planned (orchestrator's ruling). No verdict moved in the 115…
-- **R1401** · scripts/p1-warm-score.ts overstates the reach prune's saving: it counts every dropped test, but since PR-671 the acting mode drops only whole planned calls; PR-657's Queue net of +43.6 s is about +3.6 s by that rule · [R1401.md](docs/roadmap/R1401.md) · tracked: PR-848
+- **R1401** · scripts/p1-warm-score.ts overstates the reach prune's saving: it counts every dropped test, but since PR-671 the acting mode drops only whole planned calls; PR-657's Queue net of +43.6 s is about +3.6 s by that rule · [R1401.md](docs/roadmap/R1401.md) · done (e7d181f39)
 - **R1403** · For which suite shapes does bcdev's kill ledger cost more than it saves? On E-Mail a run without it cost 0.69 of one with it (one real pair, and a replay agrees); on Subscribers the replay says the ledger wins · [R1403.md](docs/roadmap/R1403.md) · tracked: PR-850
 - **R1404** · A very long seeding run would store no replay evidence even on a healthy tier: one hot stretch refuses the rest of the run, and 3 of 3 earlier healthy runs of 7,500 readings or more had one · [R1404.md](docs/roadmap/R1404.md) · tracked: PR-851
 
