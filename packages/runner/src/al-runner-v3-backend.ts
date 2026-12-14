@@ -1012,9 +1012,15 @@ export class AlRunnerV3BaselineUniformlyRefusedError extends Error {
   constructor(
     readonly codeunits: number,
     readonly text: string,
+    noClient: boolean,
   ) {
+    // R1411: al-runner's text names its own flag, never the LethAL setting that sent it.
+    const cause =
+      noClient && text.includes("--no-client")
+        ? ` The cause is your setting "alRunnerV3.noClient": true, which runs every test without a client (R1411). Take it out and this refusal goes away. The tests then run with a client, so code behind GuiAllowed or a Confirm can give another verdict than on BC's web-service path.`
+        : "";
     super(
-      `al-runner-v3-baseline-uniformly-refused: the first ${codeunits} test codeunits of the baseline came back with every test refused, all with one text, so no mutant could be scored; the run stops instead of spending its window on the rest (R1001). The text: ${text}`,
+      `al-runner-v3-baseline-uniformly-refused: the first ${codeunits} test codeunits of the baseline came back with every test refused, all with one text, so no mutant could be scored; the run stops instead of spending its window on the rest (R1001).${cause} The text: ${text}`,
     );
     this.name = "AlRunnerV3BaselineUniformlyRefusedError";
   }
@@ -6970,6 +6976,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
               throw new AlRunnerV3BaselineUniformlyRefusedError(
                 V3_UNIFORM_REFUSAL_CODEUNITS,
                 uniform,
+                this.noClient,
               );
           }
         }
@@ -9908,7 +9915,11 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     // codeunit, so per-test answers are not watched (a missed stop, never a false one).
     const uniform = key < 0 ? undefined : this.uniformWatch.observe(key, rows);
     if (uniform !== undefined)
-      throw new AlRunnerV3BaselineUniformlyRefusedError(V3_UNIFORM_REFUSAL_CODEUNITS, uniform);
+      throw new AlRunnerV3BaselineUniformlyRefusedError(
+        V3_UNIFORM_REFUSAL_CODEUNITS,
+        uniform,
+        this.noClient,
+      );
     if (this.entries) {
       this.baselineRows.set(key, rows);
       this.baselineSource.set(key, {
