@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**89 of 1387 records have work left (`tracked: PR-NNN` names the coord task).**
+**89 of 1388 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -694,7 +694,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 
 - **R7** · al-runner's `asserterror` never fails a test · [R007.md](docs/roadmap/R007.md) · done (Wave 1 Stream D — startup canary measures the real binary each session)
 - **R9** · `itest:tables` runs its session once · [R009.md](docs/roadmap/R009.md) · done (86fb417 — runs twice, asserts verdict-identical; live-verified)
-- **R14** · Stay on the newest tree-sitter-al · [R014.md](docs/roadmap/R014.md) · tracked: PR-751
+- **R14** · Stay on the newest tree-sitter-al · [R014.md](docs/roadmap/R014.md) · done (5e39549fe)
 - **R17** · The env-tool crash-recovery record has a writer and no reader · [R017.md](docs/roadmap/R017.md) · done (f616885)
 - **R18** · `envTool` + `--backend al-runner` is silently ignored · [R018.md](docs/roadmap/R018.md) · done (f616885)
 - **R19** · The prepublish step and the control-app republish both happen BEFORE the lease is acquired · [R019.md](docs/roadmap/R019.md) · done — for the half that is possible; the other half is impossible by construction. The entry says "move both…
@@ -1434,6 +1434,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1413** · v3: since the echo drop, LethAL waits for each test timeout twice: a request without echoes that is cut has no entry summaries, so nothing proves its rows, and it is sent again with echoes · [R1413.md](docs/roadmap/R1413.md) · done (7097bb897)
 - **R1422** · The daily's scan for fixed upstream issues lost every issue of ours that upstream folded into another one · [R1422.md](docs/roadmap/R1422.md) · done (634e82a89)
 - **R1423** · The report says `reliability: full` on a run that was stopped early and on a hybrid run's BC half, so a reader of that field alone takes a part's score for the project's · [R1423.md](docs/roadmap/R1423.md) · done (578fcdfbf)
+- **R1424** · verify.ts did not run two steps CI runs, so VERIFY passed and CI failed on a Rust test · [R1424.md](docs/roadmap/R1424.md) · tracked: PR-876
 - **R1425** · A test run started outside the repo root deleted the scratch folder of every running `lethal run` · [R1425.md](docs/roadmap/R1425.md) · tracked: PR-879
 
 ---
