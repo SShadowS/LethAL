@@ -427,8 +427,9 @@ export const GATE_WARNINGS: Readonly<Record<string, readonly string[]>> = {
   "tables/second": withStopOff(TABLES),
   // R746 (pre-commitment docs/superpowers/specs/2026-10-24-r746-chunked-pin-precommitment.md, master
   // d2516693): fenced-coverage-no-procedure-lines no longer fires for trigger-only coverage.
-  "chunked/control": withStopOff(["only-narrowed-run"]),
-  "chunked/chunked": withStopOff(["only-narrowed-run"]),
+  // R1412: both legs run with `--kill-ledger`, which warns (pre-committed; not yet run).
+  "chunked/control": withStopOff(["kill-ledger-on", "only-narrowed-run"]),
+  "chunked/chunked": withStopOff(["kill-ledger-on", "only-narrowed-run"]),
   "harden/a": withStopOff(HARDEN_DEPENDENTS),
   "harden/b": withStopOff(HARDEN_DEPENDENTS),
   // PR-671 step 5 (pre-commitment §6 amendment 5): every leg builds its backend in the itest without the stop, and
