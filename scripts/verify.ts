@@ -1885,7 +1885,10 @@ export async function runVerify(
           ? `server1 suspended during it: ${verdict.overlaps.map((o) => `${o.kind} ${o.suspended} to ${o.resumed}`).join("; ")}`
           : // Review S2: an unknown that never clears means the writer is down: a person must hear of it.
             `the suspend log cannot vouch for it: ${verdict.why}; if this repeats, the log writer may be down: ask kraken`;
-      say(receipt(mode, false, step.summary, guardOff, (io.now() - t0) / 1000, step.rerun, by));
+      say(
+        receipt(mode, false, step.summary, guardOff, (io.now() - t0) / 1000, step.rerun, by) +
+          nativeNote,
+      );
       return { code: VOID_EXIT, lines };
     }
   }
