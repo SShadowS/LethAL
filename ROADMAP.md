@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**90 of 1387 records have work left (`tracked: PR-NNN` names the coord task).**
+**89 of 1387 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -448,7 +448,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1400** · Replay evidence and the prune's qualification are stored when the tier-slowdown monitor read nothing: 'not triggered' is taken as 'not slowed', so a slowed BC tier's data can be lent to later runs · [R1400.md](docs/roadmap/R1400.md) · tracked: PR-847
 - **R1402** · The reach prune's `on` mode has never run on Document Output: no run shows that its verdicts equal an unpruned run's there · [R1402.md](docs/roadmap/R1402.md) · closed 2026-12-14 — not run, by the orchestrator's ruling: `on` stays off and not recommended on Document…
 - **R1406** · On al-runner v3, survivors that rest on a test run ALONE (after a baseline refusal cut its codeunit) are checked against BC in one DO codeunit only: 9 of its 41 judgeable ones were false · [R1406.md](docs/roadmap/R1406.md) · done (d44fbbdfc)
-- **R1409** · Resume, then --skip-known-survivors: a survivor copied from an older run can win over a newer run's measured kill, so the mutant is skipped as a known survivor · [R1409.md](docs/roadmap/R1409.md) · tracked: PR-857
+- **R1409** · A survivor from an older run wins over a newer run's measured kill: --skip-known-survivors skips the mutant when the newer run was interrupted, and a resume copies the old verdict back · [R1409.md](docs/roadmap/R1409.md) · tracked: PR-857
 - **R1410** · `--confirm-from` does not see a noted survivor as noted when a SingleInstance carry-walk note stands before `[v3-refused-test-nearby]`: 118 of 6,090 in PR-717's U2 · [R1410.md](docs/roadmap/R1410.md) · done (29df085ae)
 - **R1412** · bcdev's kill ledger can hide a kill when it swaps two tests of the SAME codeunit: state the first test leaves in the BC session also reaches the next test of its codeunit, but the second walk (R1174) only looks for tests of different codeunits that changed places · [R1412.md](docs/roadmap/R1412.md) · tracked: PR-863
 - **R1414** · `confirm-merge` counts a mutant as measured on BC when BC did not settle it: on one stored DO pair, 20 of 35 noted survivors · [R1414.md](docs/roadmap/R1414.md) · done (29df085ae)
@@ -1428,7 +1428,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1401** · scripts/p1-warm-score.ts overstates the reach prune's saving: it counts every dropped test, but since PR-671 the acting mode drops only whole planned calls; PR-657's Queue net of +43.6 s is about +3.6 s by that rule · [R1401.md](docs/roadmap/R1401.md) · done (e7d181f39)
 - **R1403** · For which suite shapes does bcdev's kill ledger cost more than it saves? In real pairs, priced at baseline times, a run without it cost 0.69 of one with it on E-Mail and 0.81-0.83 on Queue; on Subscribers the ledger wins (1.05-1.10) · [R1403.md](docs/roadmap/R1403.md) · tracked: PR-863
 - **R1404** · A very long seeding run would store no replay evidence even on a healthy tier: one hot stretch refuses the rest of the run, and 3 of 3 earlier healthy runs of 7,500 readings or more had one · [R1404.md](docs/roadmap/R1404.md) · closed 2026-12-14 — by the orchestrator's ruling nobody will store evidence from a full-area seeding run, so…
-- **R1407** · --skip-known-survivors skips nothing when a run of another scope came in between in the same store: it reads only the project's latest finished run, and its warning does not say how to avoid that · [R1407.md](docs/roadmap/R1407.md) · tracked: PR-854
+- **R1407** · --skip-known-survivors skips nothing when a run of another scope came in between in the same store: it reads only the project's latest finished run, and its warning does not say how to avoid that · [R1407.md](docs/roadmap/R1407.md) · done (22b34335d)
 - **R1408** · Script tests kill `flock <file> sleep 30` and `bash <script>` but not the `sleep` inside, so each VERIFY and docs check leaves sleeps behind and the heavy slot stays held for them: 5 to 25 s measured, up to 60 s possible · [R1408.md](docs/roadmap/R1408.md) · done (a9b9d78d5)
 - **R1411** · LethAL advises `alRunnerV3.noClient`, but on Document Output al-runner refuses every test codeunit it tried without a client, and no LethAL message says that the setting is the cause · [R1411.md](docs/roadmap/R1411.md) · done (b73c859ce)
 - **R1413** · v3: since the echo drop, LethAL waits for each test timeout twice: a request without echoes that is cut has no entry summaries, so nothing proves its rows, and it is sent again with echoes · [R1413.md](docs/roadmap/R1413.md) · done (7097bb897)

@@ -478,9 +478,11 @@ import {
   filterHistory,
   identityKeyOf,
   isCarryDisabled,
+  newerDifferentVerdict,
   numberingDigestOf,
   numberingUnchanged,
   objectKeyOf,
+  serializeKey,
   testKeyOf,
   twinSitesOf,
 } from "./selection";
@@ -488,6 +490,7 @@ import type {
   CoverageAttribution,
   CurrentCarrySide,
   FacedTests,
+  NewerVerdicts,
   RecordedCarrySide,
 } from "./selection";
 import {
@@ -5864,6 +5867,8 @@ function resolveResume(
       index: ResumeIndex;
       carryHidden: CarryHidden;
       recorded: RecordedCarrySide;
+      /** R1409: what runs newer than the resumed one measured. */
+      newer: NewerVerdicts;
       /** PR-505: the prior run's `numbering_digest` (R443); null when not recorded. */
       priorNumberingDigest: string | null;
       /** R969: the `resume-across-lease-reset` text; the session emits it after its own checks. */
@@ -6358,6 +6363,8 @@ function resolveResume(
     index,
     carryHidden: priorHidden,
     recorded,
+    // This session has scored nothing yet, so none of these rows can be its own.
+    newer: cfg.store.newerVerdicts(priorRunId, undefined),
     priorNumberingDigest,
     priorAcrossRestart,
     ...(leaseResetWarning !== undefined ? { leaseResetWarning } : {}),
@@ -6390,7 +6397,7 @@ export function resumeRecordedNotCarriedMessage(
       ids.length > RECORDED_RERUN_ID_CAP ? `, +${ids.length - RECORDED_RERUN_ID_CAP} more` : "";
     return `${ids.length} ${why}: ${shown}${more}`;
   });
-  return `[lethal] --resume: batch ${batchIdx}: ${total} mutant(s) with a verdict recorded in run ${priorRunId} are executed, not carried (re-running is cost, never a verdict change): ${parts.join("; ")} (PR-505).`;
+  return `[lethal] --resume: batch ${batchIdx}: ${total} mutant(s) with a verdict recorded in run ${priorRunId} are executed, not carried: ${parts.join("; ")} (PR-505).`;
 }
 
 /** R391: a run row's side of `carryRecord`. A missing row, like a NULL column, carries nothing. */
@@ -10952,6 +10959,31 @@ async function runSessionBody(
   let historyTestScopeWarned = false;
   // R1281 (PR-561): likewise for its BC-build warning.
   let historyBcBuildWarned = false;
+  // R1409 (R474): likewise for the warnings that an old verdict was reused although the source changed.
+  let historySourceWarned = false;
+  let resumeSourceWarned = false;
+  // True when one of `reused`, verdicts of run `fromRunId`, was not measured on this session's source and dependencies:
+  // that run had another source, or it had copied the verdict from a run that did.
+  const copiedElsewhere = new Map<number, ReadonlySet<string>>();
+  const measuredOnOtherSource = (
+    fromRunId: number,
+    recorded: { readonly hash: string | null; readonly dependencyHash: string | null },
+    reused: readonly MutantManifestEntry[],
+  ): boolean => {
+    if (reused.length === 0) return false;
+    if (
+      recorded.hash !== carryCurrent.hash ||
+      recorded.dependencyHash !== carryCurrent.dependencyHash
+    ) {
+      return true;
+    }
+    // The same source as that run, so the keys name the same mutants.
+    const copied = copiedElsewhere.get(fromRunId) ?? cfg.store.copiedFromOtherSource(fromRunId);
+    copiedElsewhere.set(fromRunId, copied);
+    return reused.some((m) => copied.has(serializeKey(identityKeyOf(m))));
+  };
+  // R1409: what runs newer than the lending one (`since`) recorded, read once per session and only with the flag.
+  let newerThanHistory: { readonly since: number; readonly verdicts: NewerVerdicts } | undefined;
   // R1407: what the history filter read, once a batch asked it. `runId` absent: no finished run, or a refused one.
   // `candidates`: this session's mutants, over all batches so far, that matched a survivor of that run.
   let historyRead:
@@ -11706,8 +11738,26 @@ async function runSessionBody(
         current: carryCurrent,
       });
       const candidates = new Map<string, FacedTests>();
+      if (
+        (cfg.skipKnownSurvivors ?? false) &&
+        prior.runId !== undefined &&
+        newerThanHistory?.since !== prior.runId
+      ) {
+        newerThanHistory = {
+          since: prior.runId,
+          verdicts: cfg.store.newerVerdicts(prior.runId, runId),
+        };
+      }
+      // R1409: survivors a newer run recorded otherwise, by that run and verdict.
+      const newerVerdict = new Map<string, string[]>();
       for (const m of history.knownSurvivors) {
         if (carryBarred(m)) continue;
+        const newer = newerDifferentVerdict(m, "survived", newerThanHistory?.verdicts ?? new Map());
+        if (newer !== undefined) {
+          const why = `run ${newer.runId} recorded ${newer.verdict}`;
+          newerVerdict.set(why, [...(newerVerdict.get(why) ?? []), m.mutantId]);
+          continue;
+        }
         const faced = history.faced.get(m.mutantId);
         if (faced === undefined) {
           throw new Error(
@@ -11715,6 +11765,17 @@ async function runSessionBody(
           );
         }
         candidates.set(m.mutantId, faced);
+      }
+      if (newerVerdict.size > 0) {
+        emit({
+          type: "warning",
+          code: "history-newer-verdict",
+          message: `[lethal] --skip-known-survivors: batch ${batchIdx}: survivor(s) of the latest finished run are not skipped, because a newer run recorded another verdict for them or for a twin of them: ${[
+            ...newerVerdict,
+          ]
+            .map(([why, ids]) => `${ids.length} (${why}): ${namesSample(ids)}`)
+            .join("; ")} (R1409).`,
+        });
       }
       historyRead = {
         ...(prior.runId !== undefined ? { runId: prior.runId } : {}),
@@ -12636,6 +12697,24 @@ async function runSessionBody(
             message: `[lethal] --skip-known-survivors: batch ${batchIdx}: ${notFaced.length} survivor(s) of the latest finished run are covered now by a test they were not run against there (a test red at that run's baseline, or coverage that changed), so they are executed, not skipped: ${namesSample(notFaced.map((m) => m.mutantId))} (R644).`,
           });
         }
+        // R474's limit, said by the run itself (R1409): rule 2 compares only the mutant's own procedure.
+        if (
+          !historySourceWarned &&
+          prior.runId !== undefined &&
+          measuredOnOtherSource(
+            prior.runId,
+            prior.recorded,
+            execute.filter((m) => lent.has(m.mutantId)),
+          )
+        ) {
+          historySourceWarned = true;
+          emit({
+            type: "warning",
+            code: "history-source-changed",
+            message:
+              "[lethal] --skip-known-survivors: survivors are skipped although the source or a dependency changed since they were measured, or that is not known. Each one's own procedure is unchanged, but an edit to code it calls is not seen, so an old survivor may be killed now. Run without the flag before you trust the score (R474).",
+          });
+        }
         const remaining = lent.size === 0 ? execute : execute.filter((m) => !lent.has(m.mutantId));
 
         // 5b. R47 resume: record the mutants a prior run already scored, WITHOUT executing them, and
@@ -12668,6 +12747,7 @@ async function runSessionBody(
           // of a batch whose fresh baseline equalled the prior run's (`restartDecision.carry`).
           const restartMode = resumeState.restart !== undefined;
           const rowBatchHashes = new Map<number, string | null>();
+          const carriedNow: MutantManifestEntry[] = [];
           let restartCarried = 0;
           let restartKillsRerun = 0;
           let restartSeeded = 0;
@@ -12752,6 +12832,16 @@ async function runSessionBody(
                 continue;
               }
             }
+            // R1409: a newer run measured another verdict. Last, so a more exact reason above is the one named.
+            const newer = newerDifferentVerdict(m, carried.verdict, resumeState.newer);
+            if (newer !== undefined) {
+              rerunBecause(
+                `newer-verdict (R1409: the newer run ${newer.runId} recorded ${newer.verdict} for the mutant or a twin of it)`,
+                m,
+              );
+              toExecute.push(m);
+              continue;
+            }
             const carriedRowId = record(
               cfg.store,
               runId,
@@ -12800,6 +12890,7 @@ async function runSessionBody(
               // PR-456: a row carried across a restart (or from a run that did) keeps the caveat.
               restartMode || resumeState.priorAcrossRestart,
             );
+            carriedNow.push(m);
             if (restartMode || resumeState.priorAcrossRestart) {
               cfg.store.markResumedAcrossRestart(runId);
               if (restartMode) restartCarried += 1;
@@ -12817,6 +12908,18 @@ async function runSessionBody(
               const killer = carriedKillerRef(carried, tests);
               if (killer !== undefined) recordKill(killLedger, m, killer);
             }
+          }
+          // R474's limit on the resume path (R1409), as for history above.
+          if (
+            !resumeSourceWarned &&
+            measuredOnOtherSource(resumeState.runId, resumeState.recorded, carriedNow)
+          ) {
+            resumeSourceWarned = true;
+            emit({
+              type: "warning",
+              code: "resume-source-changed",
+              message: `[lethal] --resume: verdicts are carried although the source or a dependency changed since they were measured, or that is not known. Each one's own procedure is unchanged, but an edit to code it calls is not seen, so a carried verdict may be out of date. Run without --resume before you trust the score (R474).`,
+            });
           }
           // PR-456 (D4, NIT9): said once per batch, at its decision and AFTER the carries happened (R969's
           // rule: never claim a carry that did not). It names both generations and both database ids.

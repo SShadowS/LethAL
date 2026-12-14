@@ -441,7 +441,11 @@ describe("R644 (build review I1): the plan tests the first build lacked", () => 
     // The other survivors still lend through their sites; the ambiguous one is re-run.
     expect(known(s.report)).toHaveLength(g.r1.counts.survived - 1);
     expect(s.backend.activated).toEqual([target]);
-    expect(historyCodes(s.events)).toEqual(["history-survivor-no-record"]);
+    // The generation hash differs, so the skips also say what rule 2 cannot see (R1409).
+    expect(historyCodes(s.events)).toEqual([
+      "history-survivor-no-record",
+      "history-source-changed",
+    ]);
   });
 });
 
