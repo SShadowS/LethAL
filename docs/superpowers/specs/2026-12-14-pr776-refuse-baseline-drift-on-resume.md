@@ -51,8 +51,24 @@ The second and third rows do not ask for T's coverage, because a red T can chang
 
 The fifth row is the case r1 missed. Run 1 scores with T green. Run 2 goes on with T red, so some mutants never face T. Run 3 carries both kinds.
 
-**A test that was red and is green now touches nothing.** A carried survivor that T covers now never faced T, so it runs again (R646). A stored `no-coverage` is never carried (R621). A carried kill stays a
-kill. This is narrower than "the changed test touches a mutant": the resume already corrects those rows. The warning and the field stay. **For the orchestrator to confirm.**
+### Red to green: the carry already handles it
+The danger: a mutant survived while T was red, so it never met T. T is green now and might kill it. Carried, it would be a false survivor.
+
+**It is not carried. It runs again, against T too.** Each survivor's row holds the tests it ran against. `facedEveryCoveringTest` (R646) carries it only when every test that covers it now is in that list. A test that was red is not.
+
+| the earlier row of a mutant that T covers now | what the resume does |
+|---|---|
+| `survived`, scored while T was red | runs again; named and counted in the warning `resume-tests-not-faced` |
+| `survived`, with no list of tests (an old row) | runs again; `resume-survivor-no-record` |
+| `no-coverage` | never carried (R621); runs against T now |
+| `killed` by another test | carried: a kill needs one test only |
+| skipped through `--skip-known-survivors` | the same rule (R644): runs again, `history-tests-not-faced` |
+
+- The list stays true over several resumes: a carried survivor keeps the list from the run that scored it.
+- Existing tests hold this: `r644-source-baseline-lend.test.ts` has this very case ("M scored while the killer was red; the resume's baseline has it green: M re-runs, killed"), and `pr456-restart.test.ts` has it for a server restart.
+- **In the stored resumes it did not happen:** of the 22 that ran a comparable baseline and the 26 that reused one, none has a red-to-green flip. Both flips found are green to red.
+
+So red to green does not refuse. The flip still gives the warning and the field. This is narrower than "the changed test touches a mutant". **For the orchestrator to confirm.**
 
 ## The rule
 In each batch of a resume, after the covering sets are known and before `select` records a row:
