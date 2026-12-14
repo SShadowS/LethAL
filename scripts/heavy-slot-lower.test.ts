@@ -48,9 +48,8 @@ describe.skipIf(process.platform === "win32")("heavy-slot-lower.ts on a held slo
   const script = join(import.meta.dir, "heavy-slot-lower.ts");
   /** A live holder whose command line names heavy-slot.sh, as a real slot's holder does. */
   const holder = (dir: string): number => {
-    const sh = join(dir, "heavy-slot.sh");
-    writeFileSync(sh, "sleep 60\n");
-    const p = Bun.spawn(["bash", sh]);
+    // R1408: one process, so the kill leaves no sleep behind
+    const p = Bun.spawn(["bash", "-c", `exec -a '${join(dir, "heavy-slot.sh")}' sleep 60`]);
     holders.push(p);
     return p.pid;
   };
@@ -134,10 +133,11 @@ describe.skipIf(process.platform === "win32")("heavy-slot-lower.ts on a held slo
     // a process holding heavy-guard.lock until killed, as a guard admission would
     const blocker = Bun.spawn([
       "flock",
+      "--no-fork",
       join(dir, "heavy-guard.lock"),
       "sh",
       "-c",
-      `touch '${ready}'; sleep 30`,
+      `touch '${ready}'; exec sleep 30`,
     ]);
     holders.push(blocker);
     for (let i = 0; i < 200 && !existsSync(ready); i++) Bun.sleepSync(10);

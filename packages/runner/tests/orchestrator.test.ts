@@ -10166,6 +10166,57 @@ describe("runSession — Task 10 workers=1 assertion + per-artifact clean-attest
     expect(m1?.verdict).toBe("error");
     expect(report.quarantined).toBeDefined();
   });
+
+  // R1423 (PR-877). Red: leave `quarantined` and the missing rows out of `narrowed`, or drop the `!safety.isUnsafe` on
+  // the late stop event (a signal beside the quarantine then says "every mutant was scored").
+  for (const signalled of [false, true]) {
+    test(`a quarantine that leaves mutants unmeasured reads narrowed and never 'after the main pass'${signalled ? ", with a stop signal beside it" : ""}`, async () => {
+      let activeMutant: string | null = null;
+      let stop: (() => void) | undefined;
+      const attested = attestingBackend({ observedAny: true, identityMismatch: false });
+      const backend = fakeBackend({
+        activate: async (id) => {
+          activeMutant = id;
+        },
+        run: async (ref, opts) => {
+          if (activeMutant !== "M0002" || opts.coverage === "procedure")
+            return attested.run(ref, opts);
+          return {
+            ref,
+            outcome: "deadline-exceeded",
+            durationMs: 1,
+            operation: "in-flight-unknown",
+          };
+        },
+      });
+      const report = await runSessionForTest(backend, {
+        quarantineDir: freshTmpDir(),
+        registerStopSignal: (s) => {
+          stop = s;
+          return () => {};
+        },
+        // After the stranded row: the loop ends on the quarantine, not on the stop.
+        emit: [
+          (e) => {
+            if (signalled && e.type === "mutant-scored" && e.mutant.mutantId === "M0002") stop?.();
+          },
+        ],
+      });
+      expect(stop).toBeDefined();
+      expect(report.quarantined).toBeDefined();
+      expect(report.mutants.map((m) => [m.mutantCode, m.verdict])).toEqual([
+        ["M0001", "survived"],
+        ["M0002", "error"],
+      ]);
+      expect(report.baselineGreen).toBe(true);
+      expect(report.validity.reliability).toBe("narrowed");
+      expect(report.validity.scoreDescribes).toContain(
+        "; quarantined before it finished; 7 of 9 planned mutant(s) are not in this report",
+      );
+      expect(report.timeBudget?.afterMainPass).toBeUndefined();
+      expect(renderConsole(report)).not.toContain("every mutant was scored");
+    });
+  }
 });
 
 // Coordinator review, Fix 2 (Important): the design §G attestation gate's in-memory correction

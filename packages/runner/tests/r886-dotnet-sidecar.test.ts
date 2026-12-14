@@ -128,21 +128,26 @@ describe("R886: the session takes the pinned build's sidecar from its .gated", (
   afterEach(async () => {
     for (const d of dirs.splice(0)) await rm(d, { recursive: true, force: true });
   });
-  const sidecarAfterStatus = async (extra: { dotnetSidecar?: false | "other" }) => {
+  const sidecarAfterStatus = async (
+    extra: { dotnetSidecar?: false | "other" },
+    beside: "ok" | "changed" | "missing" | "unrecorded" = "ok",
+  ) => {
     const dir = await mkdtemp(join(tmpdir(), "lethal-r886-session-"));
     dirs.push(dir);
     const bin = join(dir, "al-runner");
     await writeFile(bin, "binary");
     await mkdir(join(dir, "dotnet-sidecar"));
     const dll = join(dir, "dotnet-sidecar", "AlDotNetSidecar.dll");
-    await writeFile(dll, "dll");
+    if (beside !== "missing") await writeFile(dll, beside === "ok" ? "dll" : "changed dll");
     await writeFile(
       join(dir, ".gated"),
       JSON.stringify({
         version: VERSION,
         binarySha256: await sha256OfFile(bin),
         lethalCommit: "5eb544ef0aafeab402ac050e4a9e7481a8e67790",
-        dotnetSidecar: { file: "dotnet-sidecar/AlDotNetSidecar.dll", sha256: sha("dll") },
+        ...(beside !== "unrecorded"
+          ? { dotnetSidecar: { file: "dotnet-sidecar/AlDotNetSidecar.dll", sha256: sha("dll") } }
+          : {}),
       }),
     );
     await mkdir(join(dir, "deps"));
@@ -174,9 +179,37 @@ describe("R886: the session takes the pinned build's sidecar from its .gated", (
     const notices: string[] = [];
     b.setNotify((code) => notices.push(code));
     // The contract probe after the pin check cannot run on this fake; the sidecar is set before it.
-    await b.status().catch(() => undefined);
-    return { got: (b as unknown as { sidecarPath?: string }).sidecarPath, dll, other, notices };
+    const status = await b.status().catch(() => undefined);
+    return {
+      got: (b as unknown as { sidecarPath?: string }).sidecarPath,
+      dll,
+      other,
+      notices,
+      status,
+    };
   };
+  test("R1351: a changed file beside the binary stops the session by name, also under false; a named one runs", async () => {
+    for (const extra of [{}, { dotnetSidecar: false }] as const) {
+      const r = await sidecarAfterStatus(extra, "changed");
+      expect(r.status?.ok).toBe(false);
+      expect(r.status?.details).toContain("al-runner-v3-dotnet-sidecar-changed");
+      expect(r.status?.details).toContain(r.dll);
+    }
+    const named = await sidecarAfterStatus({ dotnetSidecar: "other" }, "changed");
+    // The constructor already sets the path, so the notice is what shows that status() got past the sidecar check.
+    expect(named.got).toBe(named.other);
+    expect(named.notices).toContain("al-runner-v3-dotnet-sidecar-not-the-builds");
+  });
+  test("R1351: a file beside the binary that .gated does not name is a notice of its own, and no sidecar is passed", async () => {
+    const r = await sidecarAfterStatus({}, "unrecorded");
+    expect(r.got).toBeUndefined();
+    expect(r.notices).toContain("al-runner-v3-dotnet-sidecar-unrecorded");
+  });
+  test("R1351: a missing file beside the binary is a notice, and no sidecar is passed", async () => {
+    const r = await sidecarAfterStatus({}, "missing");
+    expect(r.got).toBeUndefined();
+    expect(r.notices).toContain("al-runner-v3-dotnet-sidecar-unusable");
+  });
   test("R998: a named sidecar that is not the build's own is used, under a notice of its own", async () => {
     const r = await sidecarAfterStatus({ dotnetSidecar: "other" });
     expect(r.got).toBe(r.other);
@@ -236,16 +269,21 @@ describe("R886: doctor", () => {
     const r = await runDoctor(d.cfg, d.deps);
     return r.checks[0];
   }
-  test("the pinned sidecar is named; a missing, changed or absent one is a warning, never a fault", async () => {
+  test("the pinned sidecar is named; a missing or absent one is a warning; a changed one is a fault (R1351)", async () => {
     const ok = await check("ok");
     expect(ok?.ok).toBe(true);
     expect(ok?.detail).toContain("AlDotNetSidecar.dll");
     expect(ok?.detail).not.toContain("WARNING");
-    for (const s of ["changed", "missing", "none"] as const) {
+    for (const s of ["missing", "none"] as const) {
       const c = await check(s);
       expect(c?.ok).toBe(true);
       expect(c?.detail).toContain("WARNING");
+      // R1351: it says what runs instead, never that .NET types are simply refused.
+      expect(c?.detail).toContain("the .NET helper inside its own binary");
     }
+    const changed = await check("changed");
+    expect(changed?.ok).toBe(false);
+    expect(changed?.detail).toContain("al-runner-v3-dotnet-sidecar-changed");
   });
   test("R998: a named sidecar that is not the build's own shows its path AND the warning", async () => {
     const dir = await mkdtemp(join(tmpdir(), "lethal-r998-doctor-"));

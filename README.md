@@ -413,8 +413,12 @@ M0002    src/Pricing.Codeunit.al:5          lethal.return-value          killed 
 M0003    src/Pricing.Codeunit.al:5          lethal.conditional-boundary  survived
 score: 66.7%  (killed 2, survived 1, no-coverage 0, ...)
 SURVIVORS BY PROCEDURE (1 with survivors):
+  1 reached: tests ran it and still passed, so check its result. See each: lethal explain <report.json> --suggest
     1 survived  Pricing.IsOverBudget  (2 killed, 0 no-coverage)
 ```
+
+A survivor whose changed code no test ran is counted as `never reached`: it needs a new test case, not a better check.
+`unknown` means LethAL could not tell. A run that did not measure this prints neither.
 
 `M0003` is the finding, and you can read it straight off the test in step 2. That test pins the answer
 at 101 vs 100 and at 99 vs 100, but never at 100 vs 100, and `>` differs from `>=` only when the two
@@ -515,7 +519,7 @@ output asserts something you cannot go and check.
 The `al-runner-v3` backend is not authoritative (see [Limits](#limits)), but most of its survivors
 are still worth acting on. One note tells you which ones are not.
 
-**The note.** A v3 survivor's `failureNote` can start with `[v3-refused-test-nearby]`, followed by
+**The note.** A v3 survivor's `failureNote` can hold `[v3-refused-test-nearby]`, followed by
 test names. It means al-runner refused one or more tests at baseline in the same test codeunit as a
 test that covers the mutant. Those refused tests never ran under the mutant, so a kill one of them
 would make on BC was **not measured**. For example:
@@ -561,8 +565,17 @@ lethal confirm-merge v3.json bc.json --out confirmed.json
 
 The BC run deploys only: the noted survivors, the `no-coverage` rows whose note says v3 refused the
 covering tests, and a seeded sample (default 30) of unnoted survivors. The sample re-measures, for
-your project, how often an unnoted survivor is wrong. `--confirm-sample 0` turns it off. The merge
-writes a separate `lethal-confirmation` file ([schema](schemas/confirmation-v1.schema.json)), not a
+your project, how often an unnoted survivor is wrong. `--confirm-sample 0` turns it off.
+
+On a large project the noted survivors can be thousands. `--confirm-noted only-alone` sends only those marked
+`[v3-only-alone-tests]`, and no `no-coverage` row; the sample stays the same and can then cost more than the marked rows (`--confirm-sample 0` leaves it out). It is a cheaper first look, not a proof
+about the rest: the merge gives the left-out rows the group `noted-left-out` and says how many there are. The mark rests
+on one codeunit (R1406). The run is refused when no `survived` row holds the mark. A v3 report made with `--resume` can
+be partly marked: rows carried from a LethAL older than R1406 have no mark.
+
+Every `survived` mutant marked `[v3-only-alone-tests]` (only tests that ran alone cover it, R1406) is a noted
+survivor, wherever the mark stands in its note. The merge
+writes a separate `lethal-confirmation` file ([schema](schemas/confirmation-v2.schema.json)), not a
 report. Each mutant is marked with who measured it: BC, or v3. A BC `error` is not a measurement, so
 that mutant keeps v3's verdict. A kill on the Linux RDLC stub stays a kill but is counted apart. The
 merge prints "N survivors, M of them measured on BC" beside every score, and refuses by name when the
@@ -572,7 +585,18 @@ The two runs often read different dependency symbols (v3 and BC are different bu
 refusal: the file records both hashes, sets the flag `dependency-symbols-differ`, and the merge
 prints one line about it.
 
+**What BC did not settle.** A noted mutant can come back from BC without an answer, so the merge counts those and
+gives each a `notSettled` reason in its row. A BC `survived` settles a noted survivor only when every refused test
+its note names passed at BC's baseline, and every test that covered it on v3 ran on it on BC. The reasons: `bc-error`,
+`bc-no-coverage`, `bc-walk-pruned` (BC stopped before it ran every covering test), `refused-test-failed-on-bc`, `refused-test-not-run-on-bc`, `covering-test-not-run-on-bc`,
+`no-v3-covering-test`, and `not-recorded` (a report does not hold what the check needs). No verdict and no score
+changes: read those survivors as not measured. On one customer pair, BC settled 15 of 35 noted survivors (counted
+from that run's event log, because its report is older than the lists the merge reads). When v3 ran with coverage
+off, nearly every noted survivor reads `covering-test-not-run-on-bc`, because v3 then lists every green test.
+
 **Limits:**
+- **"Settled" is only as good as BC's coverage.** A refused test that BC's coverage does not place on the mutant is
+  taken as not reaching it. Coverage may miss a test that does ([R1328](docs/roadmap/R1328.md), not decided).
 - **A mutant v3 killed is never re-checked.** A false v3 kill stays in the final score.
 - **A refused test can hide a survivor from the note.** A refused test in a codeunit that has no
   passing covering test of the mutant leaves that mutant unnoted. Only the sample can catch it.
@@ -1039,6 +1063,10 @@ a LethAL feature or a mode.
   `executionContexts[].noClient: true`. It is not the default because al-runner refuses calls it has not
   measured for a session without a client (CurrentClientType, `Page.Run` with a record, a request page with
   a handler), so fewer tests run: on two Microsoft apps, 5 green tests became 1, and 27 became 18.
+  **It can refuse every test.** On Document Output (al-runner edge-c45721d7d, 2026-12-14) the first 10 test
+  codeunits were refused whole ("the login: which login events BC raises in a session without a client"
+  is not pinned, upstream #10683, open), and LethAL stops there with
+  `al-runner-v3-baseline-uniformly-refused`. Take `noClient` out to run; the GUI branches then differ from bcdev.
 
   **How much AL this affects, measured** (`scripts/measure-gui-guarded.ts`, 2026-07-31, whole app):
   **62 of 19,850 mutation sites (0.3%) sit lexically inside a `GuiAllowed`- or `Confirm`-guarded
@@ -1073,7 +1101,7 @@ a LethAL feature or a mode.
   on [docs/gates/alrunner.md](docs/gates/alrunner.md).
 - **`al-runner-v3` (the Rust al-runner, R586) is not authoritative.** A gated build only (R586c, R814), and
   configured in an `alRunnerV3` section (`packagesDir` and the four-number `bcVersion` required, and `environment` (`"onprem"` or `"saas"`) unless the target's `.vscode/launch.json` names one, R938;
-  `coverage`, `path`, `alcPath`, `cacheDir`, `downloadDemoData` optional (R885: al-runner downloads the CRONUS demo data of `bcVersion` into `cacheDir` unless `downloadDemoData` is `false`; with it on, the feed's copy replaces an older Microsoft app in `.alpackages`), `dotnetSidecar` optional (R886: a path to al-runner's .NET helper, passed as `--dotnet-sidecar`; absent: the pinned build's own, when the update script built one; `false`: none), `license` optional (R956: a path to a `.bclicense` file, passed as al-runner's license switch on every al-runner call that runs tests, one-shot and serve; refused by name when the file is missing; its path and sha256 (never its contents) are in the report's `executionContexts[]` and its hash is in the run fingerprint, so a run under another license is not resumed; a test al-runner refuses with "no license file loaded" is reported with a pointer to this setting), `memoryHeadroomGb` optional (R948: default 4, `0` = off; no new test call starts while the container's memory, read from its cgroup, is over `memory.max` less this many GiB; if it stays over for five minutes the run stops by name and the report says `timeBudget.stoppedByMemory`), `recheckWithheldKills` optional (PR-144: ON by default since PR-182; `false` opts out and saves about 10% of a run with many withheld rows, nothing when a run has none. Evidence (PR-170): of 58 sampled recovered kills, BC confirmed 42 and found 0 false; 16 could not be measured (9 TestPage-only killers, 7 killers red at BC's baseline). A row the recheck does not recover stays `error`, unmeasured, never a kill. The recheck re-runs the "withheld kill" `error` rows (a covering test failed, but v3 did not trust the failure after an earlier test of its codeunit was refused) alone, one test per session, after the main pass, as its own step with its own `recheckBudgetSeconds` (default 3600). Serve transport only, and not with `"isolation": "method"`. A row becomes `killed` only when the kill reproduced, the killing test passed alone at the recheck baseline, the same al-runner binary and source ran, and every test of the killing test's codeunit that passed in the main baseline still passes alone in the recheck (the recheck runs them all; one that fails, is refused or has no result keeps `error`). That rule cannot judge tests v3 refused at baseline, so it does not answer whether a refused test's state mattered; only a BC comparison does. Every other outcome keeps `error`. Warning: kills recovered this way are not measured against BC; they may be false where an earlier test that al-runner refused would have set state on BC. The recheck is exercised live by the al-runner-v3 gate's leg RC (PR-162) on a fixture built to withhold a kill, and measured against BC on a DO sample (PR-170: 42 of 58 recovered kills confirmed, 0 false). The report names them in the caveat `isolated-recheck-kills` and each row's `isolatedRecheck`; `--resume` does not carry them), `recheckBudgetSeconds` optional (PR-144: whole seconds, default 3600; PR-621 (R1299): the withheld-kill recheck scales it with its own baseline time B, as min(2 × C, max(C, 2 × B + 2.5 s × targets)), so a loaded host gets a longer recheck, never more than twice the configured C; the `recheck` phase's detail prints the budget and its inputs, and a budget that still runs out is named per row and warned as `recheck-budget-exhausted`. PR-622 (R1313): the shaped-survivor recheck scales it the same way, its `shaped-recheck` phase detail prints the budget, and a budget that runs out gives the same warning, naming each survivor it never reached (they stay `survived`)), `refusedCutTail` optional (PR-347: ON unless `false`; a stable test after a baseline-refusal cut runs alone under a mutant, see [Running without a BC server](#running-without-a-bc-server-the-al-runner-v3-backend)). The recheck shows as its own `recheck` phase in progress output and in the TIMING line (PR-370). A serve-entries session also records ` baseline-daemon` in its lending build (its baseline comes from one serve daemon), so runs stored before R948 are not lent to or resumed by a new serve-entries session, nor the other way round: start a fresh run; the section alone is a complete config, see
+  `coverage`, `path`, `alcPath`, `cacheDir`, `downloadDemoData` optional (R885: al-runner downloads the CRONUS demo data of `bcVersion` into `cacheDir` unless `downloadDemoData` is `false`; with it on, the feed's copy replaces an older Microsoft app in `.alpackages`), `dotnetSidecar` optional (R886: a path to al-runner's .NET helper, passed as `--dotnet-sidecar`; absent: the pinned build's own, when the update script built one; `false`: none is passed, and al-runner picks its own for a .NET call), `license` optional (R956: a path to a `.bclicense` file, passed as al-runner's license switch on every al-runner call that runs tests, one-shot and serve; refused by name when the file is missing; its path and sha256 (never its contents) are in the report's `executionContexts[]` and its hash is in the run fingerprint, so a run under another license is not resumed; a test al-runner refuses with "no license file loaded" is reported with a pointer to this setting), `memoryHeadroomGb` optional (R948: default 4, `0` = off; no new test call starts while the container's memory, read from its cgroup, is over `memory.max` less this many GiB; if it stays over for five minutes the run stops by name and the report says `timeBudget.stoppedByMemory`), `recheckWithheldKills` optional (PR-144: ON by default since PR-182; `false` opts out and saves about 10% of a run with many withheld rows, nothing when a run has none. Evidence (PR-170): of 58 sampled recovered kills, BC confirmed 42 and found 0 false; 16 could not be measured (9 TestPage-only killers, 7 killers red at BC's baseline). A row the recheck does not recover stays `error`, unmeasured, never a kill. The recheck re-runs the "withheld kill" `error` rows (a covering test failed, but v3 did not trust the failure after an earlier test of its codeunit was refused) alone, one test per session, after the main pass, as its own step with its own `recheckBudgetSeconds` (default 3600). Serve transport only, and not with `"isolation": "method"`. A row becomes `killed` only when the kill reproduced, the killing test passed alone at the recheck baseline, the same al-runner binary and source ran, and every test of the killing test's codeunit that passed in the main baseline still passes alone in the recheck (the recheck runs them all; one that fails, is refused or has no result keeps `error`). That rule cannot judge tests v3 refused at baseline, so it does not answer whether a refused test's state mattered; only a BC comparison does. Every other outcome keeps `error`. Warning: kills recovered this way are not measured against BC; they may be false where an earlier test that al-runner refused would have set state on BC. The recheck is exercised live by the al-runner-v3 gate's leg RC (PR-162) on a fixture built to withhold a kill, and measured against BC on a DO sample (PR-170: 42 of 58 recovered kills confirmed, 0 false). The report names them in the caveat `isolated-recheck-kills` and each row's `isolatedRecheck`; `--resume` does not carry them), `recheckBudgetSeconds` optional (PR-144: whole seconds, default 3600; PR-621 (R1299): the withheld-kill recheck scales it with its own baseline time B, as min(2 × C, max(C, 2 × B + 2.5 s × targets)), so a loaded host gets a longer recheck, never more than twice the configured C; the `recheck` phase's detail prints the budget and its inputs, and a budget that still runs out is named per row and warned as `recheck-budget-exhausted`. PR-622 (R1313): the shaped-survivor recheck scales it the same way, its `shaped-recheck` phase detail prints the budget, and a budget that runs out gives the same warning, naming each survivor it never reached (they stay `survived`)), `refusedCutTail` optional (PR-347: ON unless `false`; a stable test after a baseline-refusal cut runs alone under a mutant, see [Running without a BC server](#running-without-a-bc-server-the-al-runner-v3-backend)). The recheck shows as its own `recheck` phase in progress output and in the TIMING line (PR-370). A serve-entries session also records ` baseline-daemon` in its lending build (its baseline comes from one serve daemon), so runs stored before R948 are not lent to or resumed by a new serve-entries session, nor the other way round: start a fresh run; the section alone is a complete config, see
   [Running without a BC server](#running-without-a-bc-server-the-al-runner-v3-backend)). Measured on alpha.2 and re-read on alpha.5 and its edge build (the same readings), it
   differs from BC in ways that change
   verdicts:

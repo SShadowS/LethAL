@@ -289,6 +289,8 @@ export function legacyBuildReport(input: LegacyBuildReportInput): SessionReport 
           ? { coverageAttribution: o.coverageAttribution }
           : {}),
         ...(o.guardObserved !== undefined ? { guardObserved: o.guardObserved } : {}),
+        ...(o.guardReached !== undefined ? { guardReached: o.guardReached } : {}),
+        ...(o.reachedBy !== undefined ? { reachedBy: o.reachedBy } : {}),
         ...(o.runner !== undefined ? { runner: o.runner } : {}),
         ...(claimedName !== undefined ? { runnerDisagreementTest: claimedName } : {}),
       });

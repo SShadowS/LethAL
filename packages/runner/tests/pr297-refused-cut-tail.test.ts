@@ -3,7 +3,13 @@
 // `error`, if it passed alone once at the end of the baseline phase. The lane rig (a scripted serve daemon that
 // leaves out an entry's `excludeTests`, as v3 does); call counters on the requests only, never time.
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
-import { type V3Row, readStabilityPack } from "../src/al-runner-v3-backend";
+import {
+  type V3Row,
+  V3_ONLY_ALONE_NOTE,
+  V3_ONLY_ALONE_TAG,
+  V3_REFUSED_NEARBY_TAG,
+  readStabilityPack,
+} from "../src/al-runner-v3-backend";
 import { validateAlRunnerV3Config } from "../src/al-runner-v3-config";
 import type { TestVerdict } from "../src/backend";
 import { v3SectionPassThrough } from "../src/cli";
@@ -217,6 +223,28 @@ describe("PR-297: a green test after a baseline-refusal cut, run alone", () => {
     const rv = await r.b.run(R, OPTS);
     expect(outcome(rv)).toEqual(["error", "runner-refused"]);
     expect(rv.failureMessage).toContain("PR-250");
+  });
+
+  // Red: `some` for `every` (A and C), no length check (none), or no stability condition (the unstable rig, the flag off).
+  test("PR-856: only a survivor whose EVERY covering test ran alone gets [v3-only-alone-tests], after the nearby tag", async () => {
+    const { r, state } = await tailRig({ flag: true });
+    await baseline(r, state);
+    const note = r.b.survivorNote([C]);
+    expect(note).toStartWith(V3_REFUSED_NEARBY_TAG);
+    expect(note).toEndWith(` ${V3_ONLY_ALONE_NOTE}`);
+    expect(r.b.survivorNote([A, C])).toStartWith(V3_REFUSED_NEARBY_TAG);
+    for (const covering of [[A, C], [C, A], [A], []])
+      expect(r.b.survivorNote(covering) ?? "").not.toContain(V3_ONLY_ALONE_TAG);
+    // R937: a one-shot codeunit runs whole, so C does not run alone there. Red: drop `oneShotCodeunits` from `isStableTail`.
+    (r.b as unknown as { oneShotCodeunits: ReadonlySet<number> }).oneShotCodeunits = new Set([CU]);
+    expect(r.b.survivorNote([C])).toStartWith(V3_REFUSED_NEARBY_TAG);
+    expect(r.b.survivorNote([C])).not.toContain(V3_ONLY_ALONE_TAG);
+    for (const o of [{ flag: true, stab: "fail" as const }, { flag: false }]) {
+      const x = await tailRig(o);
+      await baseline(x.r, x.state);
+      expect(x.r.b.survivorNote([C])).toStartWith(V3_REFUSED_NEARBY_TAG);
+      expect(x.r.b.survivorNote([C])).not.toContain(V3_ONLY_ALONE_TAG);
+    }
   });
 
   test("3: flag on, C fails alone in the stability run: C keeps PR-250's error under every mutant, never survived", async () => {

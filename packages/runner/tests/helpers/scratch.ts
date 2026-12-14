@@ -9,6 +9,29 @@ const errCode = (err: unknown): string => {
   return code !== undefined ? String(code) : errText(err);
 };
 
+/** R1425: the preload's private temp folder for this test process. Only scripts/test-preload.ts sets it. */
+export const TEST_TMP_ENV = "LETHAL_TEST_PRIVATE_TMP";
+
+export class TestTmpNotPrivateError extends Error {
+  constructor(tmp: string, marked: string | undefined) {
+    super(
+      `R1425: the temp folder ${tmp} is not this test process's own (${TEST_TMP_ENV} is ${marked ?? "not set"}), so scripts/test-preload.ts did not load or a test moved the folder. A cleanup here could delete the scratch folder of a live run. Run tests from the repo root, or through bun scripts/verify.ts`,
+    );
+    this.name = "TestTmpNotPrivateError";
+  }
+}
+
+/** The private temp folder, or a throw: proven by what the preload set, never by the path's look. */
+export function privateTmp(): string {
+  const tmp = tmpdir();
+  const marked = process.env[TEST_TMP_ENV];
+  if (marked === undefined || marked !== tmp) throw new TestTmpNotPrivateError(tmp, marked);
+  return tmp;
+}
+// R1425: checked at import, so a test file started without the preload (`bun test` from a package folder) fails whole,
+// before its first test writes into or cleans the shared temp folder.
+privateTmp();
+
 /**
  * R358/R375: remove a test's temp folder, retrying a few times. If it still cannot be removed, it
  * throws `R358: could not remove <dir>: <error>` as before, and now also names the files still
@@ -85,14 +108,15 @@ export function scratchDirs(): (prefix: string) => string {
  * and KEEPS it on purpose when the run throws or is quarantined, since its files name the cause.
  * A test file that drives `runFromCli` down such a path calls this once at the top level; it
  * removes those folders after the file's last test. A file whose runs all succeed does not need
- * it, and the R358 preload fails a file that leaves one behind. The temp folder is the test
- * process's private one (scripts/test-preload.ts), so nothing another process made can match.
+ * it, and the R358 preload fails a file that leaves one behind. The pattern matches any live run's
+ * folder too, so it deletes only in `privateTmp()`, which throws when the preload did not load (R1425).
  */
 export function removeRunScratchAfterAll(): void {
   afterAll(() => {
-    for (const e of readdirSync(tmpdir())) {
+    const tmp = privateTmp();
+    for (const e of readdirSync(tmp)) {
       if (/^lethal-[A-Za-z0-9]{6}$/.test(e)) {
-        removeScratchDir(join(tmpdir(), e));
+        removeScratchDir(join(tmp, e));
       }
     }
   });

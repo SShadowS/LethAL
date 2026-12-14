@@ -1067,7 +1067,12 @@ export const CAVEAT_INTERPRETATIONS: Record<Caveat, Interpretation> = {
       "`survivorsBesideUnrunTests` count is an UPPER BOUND on the survivors at risk. " +
       "`sharingACodeunit` (al-runner-v3 runs only) counts the survivors that carry the `[v3-refused-test-nearby]` note, a hint " +
       "and not a bound (omitted when coverage is off). Evidence: on one DO run, 9 of 47 survivors " +
-      "were killed on BC by a test v3 had refused at baseline. To narrow the count, run the " +
+      "were killed on BC by a test v3 had refused at baseline. `onlyAloneTests` (al-runner-v3 runs only, omitted when " +
+      "there is none) counts the survivors that carry `[v3-only-alone-tests]`: every test that covers them ran alone, " +
+      "because v3 refused another test of the same codeunit. Such a survivor may be false; it is not known to be. Check " +
+      "these first: all 9 above would carry the mark, but it rests on that one codeunit (R1406). " +
+      "`--confirm-from` runs the `survived` ones together with the other noted survivors (`--confirm-noted only-alone`: without " +
+      "the others), and BC may not be able to run the refused test either. A run with `isolateTests` or method isolation runs every test alone and marks none. To narrow the count, run the " +
       "survivors where those tests can run: in BC's client session for TestPage tests, on BC " +
       "(`lethal run --confirm-from`) for v3 refusals. A static call-graph reach that names the " +
       "survivors a refused test can reach was measured as no gain (PR-386, closed).",
@@ -1216,6 +1221,9 @@ const WITHHELD_FALLBACK_CUTS = [
   " the walk stopped after ",
 ];
 
+/** PR-867 (R1419): starts the note on each withheld kill of a recheck that did not run at all. */
+export const RECHECK_NOT_RUN_NOTE = "[recheck kept error: the recheck did not run (";
+
 export function withheldKillOf(
   verdict: string,
   cause: string | undefined,
@@ -1224,13 +1232,14 @@ export function withheldKillOf(
   if (verdict !== "error" || cause !== "runner-refused" || failureNote === undefined)
     return undefined;
   if (!failureNote.startsWith(WITHHELD_PREFIX)) return undefined;
-  if (failureNote.includes("left a manual event subscription bound")) return undefined;
-  const at = failureNote.lastIndexOf(WITHHELD_PHRASE);
+  // PR-867: only al-runner's own text, up to the suffix. A later note may quote an error that holds these words.
+  const s = failureNote.indexOf(WITHHELD_SUFFIX);
+  const own = s < 0 ? failureNote : failureNote.slice(0, s);
+  if (own.includes("left a manual event subscription bound")) return undefined;
+  const at = own.lastIndexOf(WITHHELD_PHRASE);
   if (at < 0) return undefined;
-  let rest = failureNote.slice(at + WITHHELD_PHRASE.length);
-  const end = rest.indexOf(WITHHELD_SUFFIX);
-  if (end >= 0) rest = rest.slice(0, end);
-  else
+  let rest = own.slice(at + WITHHELD_PHRASE.length);
+  if (s < 0)
     for (const cut of WITHHELD_FALLBACK_CUTS) {
       const i = rest.indexOf(cut);
       if (i >= 0) rest = rest.slice(0, i);
@@ -1246,7 +1255,6 @@ export function withheldKillOf(
   // PR-635 amendment 4: LethAL's own head note on a ran-after row (`withRanAfterHeads`), after the not-run suffix.
   // Review: only AFTER the suffix (al-runner's and the test's text come before it), and the name ends at the "]" that
   // closes the note (then the end, or LethAL's next "[" note), so a "]" inside an AL name stays in it.
-  const s = failureNote.indexOf(WITHHELD_SUFFIX);
   const h = s < 0 ? -1 : failureNote.indexOf(` ${RAN_AFTER_HEAD_NOTE}`, s);
   if (afterTest === undefined && h >= 0) {
     const name = failureNote.slice(h + RAN_AFTER_HEAD_NOTE.length + 1);
@@ -1701,7 +1709,8 @@ export const ERROR_CAUSE_INTERPRETATIONS: Record<MutantErrorCause, Interpretatio
  */
 export interface ReportValidity {
   /**
-   * `full` — whole project, green baseline. `narrowed` — `--only` scoped the run. `degraded` —
+   * `full` — whole project, green baseline. `narrowed` — a flag scoped the run, sites or files were left out, the
+   * run ended with mutants unmeasured (stopped, quarantined), or it is a hybrid run's BC half (R1423). `degraded` —
    * the baseline was not green, so some mutants could not be scored at all. `narrowed-degraded`
    * — both. Anything other than `full` means the score does NOT describe the project.
    */
@@ -1710,7 +1719,8 @@ export interface ReportValidity {
   readonly caveats: readonly Caveat[];
   /** One sentence naming what the score covers. Written for a consumer that will quote it. */
   readonly scoreDescribes: string;
-  /** Tests that ran at baseline, and how many of them failed. `failing > 0` bounds how much this
+  /** `total`: the tests of the session's list, also those that did not run (a resume that carried every
+   *  batch, a stopped baseline, a refusal). `failing`: how many failed at baseline. `failing > 0` bounds how much this
    *  run could measure at all: a mutant covered only by failing tests cannot be scored. `failing`
    *  counts fail/error only; tests refused before sending (R-236c) are in `testPageRefused`, not
    *  here. */
@@ -2309,12 +2319,13 @@ export interface SessionReport {
   /**
    * PR-381 (R1197): present when `notRunAtBaseline` is non-empty and the run has a `survived` or
    * `known-survivor` row (caveat `survivors-beside-unrun-tests`); see `notRunSurvivors`. An upper bound
-   * on the survivors at risk. `sharingACodeunit` is absent when coverage is off.
+   * on the survivors at risk. `sharingACodeunit` is absent when coverage is off, `onlyAloneTests` (R1406) when it is 0.
    */
   readonly survivorsBesideUnrunTests?: {
     readonly survivors: number;
     readonly notRunTests: number;
     readonly sharingACodeunit?: number;
+    readonly onlyAloneTests?: number;
   };
   /**
    * R72: KILLED mutants whose site carries a recognised platform kill mechanism, or (R1121) whose
@@ -3490,6 +3501,31 @@ export function survivorReachOf(
   return "not-decided";
 }
 
+/**
+ * PR-861: one survivor row's reach. `lethal explain` and the console summary both read it, so the two cannot disagree.
+ *
+ * R252: with coverage not measured, the reach states that name coverage ("covered-but-unreached",
+ * "unreached-and-uncovered") would state a coverage fact no one collected. Only the mutant's own
+ * measured reach is kept; everything else is not decided.
+ */
+export function survivorReachOfRow(
+  m: Pick<
+    MutantOutcome,
+    "coverageAttribution" | "guardObserved" | "guardReached" | "reachGrain" | "carried"
+  >,
+): SurvivorReach {
+  if (m.coverageAttribution === undefined)
+    // R1317: a carried row has `guardReached` only with the run that measured it.
+    return m.guardReached === true ? "reached-unnoticed" : "not-decided";
+  return survivorReachOf(
+    m.coverageAttribution,
+    guardEvidenceOf(m.guardObserved),
+    m.guardReached,
+    m.reachGrain,
+    m.carried === true,
+  );
+}
+
 /** What each `SurvivorReach` state means. Co-located with the type, as every registry here is. */
 export const REACH_INTERPRETATIONS: Record<SurvivorReach, Interpretation> = {
   "reached-unnoticed": {
@@ -3596,7 +3632,9 @@ function measuredExecutionContext(
       basis:
         "measured on al-runner v3 (R895, R-901): a test's GuiAllowed() answers Yes and a Confirm is " +
         "raised to the test's handler, so code behind GuiAllowed runs its client branch, unlike " +
-        "BC's fenced path (GuiAllowed=No); to run without a client set alRunnerV3.noClient (R-907)",
+        "BC's fenced path (GuiAllowed=No); to run without a client set alRunnerV3.noClient (R-907), " +
+        "which cannot be used where al-runner refuses the tests without a client because the login " +
+        "events are not pinned (upstream #10683, R1411)",
     };
   }
   // PR-479: bcdev-client runs a codeunit in a `/cs` web client session. Its GuiAllowed and ClientType are not measured
@@ -4519,6 +4557,10 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
   const sessionKind = input.sessionKindSensitive;
   if (sessionKind !== undefined && sessionKind.backendSessionKind !== sessionKind.ciSessionKind)
     caveats.push("session-kind-mismatch");
+  // R1423: the one fact behind every way a session ends early. A session that finishes writes one row per planned
+  // mutant (1,824 of 1,824 stored runs), so fewer rows than planned means a part was never measured, whatever the cause.
+  const missingRows = Math.max(0, input.plannedMutants - input.outcomes.length);
+  const stop = input.timeBudget;
   const narrowed =
     input.only !== undefined ||
     // R221: an exclusion narrows the measured scope like any other filter, so `reliability` must
@@ -4538,7 +4580,13 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
     // measurable sites, so they stay out of this.
     leftOutRows.length > 0 ||
     // R447: a site the hang checks refused (R196, R487/R501) was never mutated either.
-    hangRows.length > 0;
+    hangRows.length > 0 ||
+    missingRows > 0 ||
+    // R1423: three kinds that are a part even when every planned mutant has a row: a hybrid run's BC half, a quarantined
+    // session (its last row is the stranded one) and a slowdown stop (its window's rows are `error`).
+    input.hybrid !== undefined ||
+    input.quarantined !== undefined ||
+    stop?.stoppedByTierSlowdown !== undefined;
   // R190: a run that measured nothing is degraded whatever its baseline said.
   const degraded = !input.baselineGreen || allErrors;
   const reliability =
@@ -4578,7 +4626,7 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
       ? `, ${input.lines.ranges.length} line range(s) only (${input.lines.excludedSiteCount} site(s) on other lines excluded)`
       : "") +
     (input.confirm !== undefined
-      ? `, ${input.confirm.selected.length} mutant(s) selected by --confirm-from (${input.confirm.excludedSiteCount} site(s) excluded)`
+      ? `, ${input.confirm.selected.length} mutant(s) selected by --confirm-from${input.confirm.noted !== undefined ? ` --confirm-noted ${input.confirm.noted}` : ""} (${input.confirm.excludedSiteCount} site(s) excluded)`
       : "");
   const refusedFilesText =
     refusedRows.length > 0
@@ -4596,6 +4644,15 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
       : "") +
     (hangRows.length > 0
       ? `; ${sitesOf(hangRows)} hang-refused site(s) in ${hangRows.length} file(s) not mutated`
+      : "");
+  const partText =
+    (input.hybrid !== undefined ? "; only the mutants BC measured in a hybrid run" : "") +
+    (input.quarantined !== undefined ? "; quarantined before it finished" : "") +
+    (stop !== undefined && stop.afterMainPass !== true
+      ? `; stopped early${stop.baselineStopped !== undefined ? " inside a baseline" : ""}${stop.stoppedByTierSlowdown !== undefined ? ", with the slowdown window's mutants as errors" : ""}`
+      : "") +
+    (missingRows > 0
+      ? `; ${missingRows} of ${input.plannedMutants} planned mutant(s) are not in this report`
       : "");
   const refusedText =
     testPageRefusedTests.length > 0
@@ -4620,7 +4677,7 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
     validity: {
       reliability,
       caveats,
-      scoreDescribes: `${scored} scored mutant(s) in ${scopeText}${refusedFilesText}${leftOutText}${baselineText}`,
+      scoreDescribes: `${scored} scored mutant(s) in ${scopeText}${refusedFilesText}${leftOutText}${partText}${baselineText}`,
       baselineTests: { total: input.baselineTests.length, failing: input.unsupportedTests.length },
       scoredMutants: { scored, recorded: input.outcomes.length },
       executionContexts,
@@ -5010,8 +5067,13 @@ export function renderConsole(r: SessionReport): string {
       r.isolation === undefined
         ? ' Isolation "auto" scores most of them (R1102).'
         : ' They are in codeunits isolation "auto" kept on "test"; "method" runs them one test per session (R1102, #8218).';
+    const unchecked = r.mutants.filter((m) => m.failureNote?.includes(RECHECK_NOT_RUN_NOTE)).length;
+    const notRechecked =
+      unchecked > 0
+        ? ` The recheck did not run for ${unchecked} of them; each one's failureNote says why.`
+        : "";
     lines.push(
-      `at least ${withheld} of the ${r.counts.errors} error mutant(s) are withheld kills: a covering test failed under the mutant, but al-runner v3 did not trust the failure after an earlier test of its codeunit was refused, failed or ran out of time. The score leaves them out (validity.caveats "withheld-kills").${remedy}${notRunText !== undefined ? ` The score's survivors: ${notRunText}.` : ""}`,
+      `at least ${withheld} of the ${r.counts.errors} error mutant(s) are withheld kills: a covering test failed under the mutant, but al-runner v3 did not trust the failure after an earlier test of its codeunit was refused, failed or ran out of time. The score leaves them out (validity.caveats "withheld-kills").${notRechecked}${remedy}${notRunText !== undefined ? ` The score's survivors: ${notRunText}.` : ""}`,
     );
   }
   // R1131: rows not scored because the start WorkDate moved from the batch's baseline (ruling A).
@@ -5437,7 +5499,42 @@ export function renderConsole(r: SessionReport): string {
   if (r.survivorsByProcedure.length > 0) {
     const shown = r.survivorsByProcedure.slice(0, 10);
     lines.push(`SURVIVORS BY PROCEDURE (${r.survivorsByProcedure.length} with survivors):`);
+    // PR-861: the two kinds of survivor need different work. A run that measured no reach says nothing about it.
+    const reachOf = new Map(
+      r.mutants
+        .filter((m) => m.verdict === "survived")
+        .map((m) => [`${m.file}::${m.mutantCode}`, survivorReachOfRow(m)] as const),
+    );
+    const countReach = (reaches: Iterable<SurvivorReach | undefined>) => {
+      const n = { unreached: 0, reached: 0, unknown: 0 };
+      for (const reach of reaches) {
+        if (reach === "covered-but-unreached" || reach === "unreached-and-uncovered") n.unreached++;
+        else if (reach === "reached-unnoticed") n.reached++;
+        else n.unknown++;
+      }
+      return n;
+    };
+    const all = countReach(reachOf.values());
+    const measured = all.unreached + all.reached > 0;
+    if (measured) {
+      const parts = [
+        ...(all.unreached > 0
+          ? [`${all.unreached} never reached: no test ran the changed code, so add a test case`]
+          : []),
+        ...(all.reached > 0
+          ? [`${all.reached} reached: tests ran it and still passed, so check its result`]
+          : []),
+        ...(all.unknown > 0 ? [`${all.unknown} unknown`] : []),
+      ];
+      lines.push(`  ${parts.join("; ")}. See each: lethal explain <report.json> --suggest`);
+    }
     for (const g of shown) {
+      const n = countReach(g.survivorCodes.map((c) => reachOf.get(`${g.file}::${c}`)));
+      const split = [
+        ...(n.unreached > 0 ? [`${n.unreached} never reached`] : []),
+        ...(n.unknown > 0 ? [`${n.unknown} unknown`] : []),
+      ];
+      const reachNote = measured && split.length > 0 ? ` (${split.join(", ")})` : "";
       const where =
         g.procedureName !== ""
           ? g.procedureName
@@ -5445,7 +5542,7 @@ export function renderConsole(r: SessionReport): string {
             ? g.coverageArmNames.join("/")
             : "<object>";
       lines.push(
-        `  ${g.survived.toString().padStart(3)} survived  ${g.codeunitName}.${where}  (${g.killed} killed, ${g.noCoverage} no-coverage)`,
+        `  ${g.survived.toString().padStart(3)} survived${reachNote}  ${g.codeunitName}.${where}  (${g.killed} killed, ${g.noCoverage} no-coverage)`,
       );
     }
     if (r.survivorsByProcedure.length > shown.length) {
@@ -5519,7 +5616,7 @@ export function renderConsole(r: SessionReport): string {
   // PR-171: the confirm axis. The score covers the selected mutants only; the merge joins it to v3's.
   if (r.confirm !== undefined) {
     lines.push(
-      `NARROWED (--confirm-from): ${r.confirm.selected.length} mutant(s) selected from ${r.confirm.inputPath} (sha256 ${r.confirm.inputSha256.slice(0, 12)}) — ${r.confirm.excludedSiteCount} mutation site(s) were excluded. The score above covers those mutants ONLY, it is not a project score. Join it to the v3 report with \`lethal confirm-merge\`.`,
+      `NARROWED (--confirm-from${r.confirm.noted !== undefined ? ` --confirm-noted ${r.confirm.noted}` : ""}): ${r.confirm.selected.length} mutant(s) selected from ${r.confirm.inputPath} (sha256 ${r.confirm.inputSha256.slice(0, 12)}) — ${r.confirm.excludedSiteCount} mutation site(s) were excluded. The score above covers those mutants ONLY, it is not a project score. Join it to the v3 report with \`lethal confirm-merge\`.`,
     );
   }
   // Same reasoning as NOT INSTRUMENTED above: a qualifier on the score belongs next to the score.

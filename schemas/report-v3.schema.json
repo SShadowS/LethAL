@@ -1188,6 +1188,9 @@
         "seed": {
           "type": "string"
         },
+        "noted": {
+          "const": "only-alone"
+        },
         "selected": {
           "type": "array",
           "items": {
@@ -1680,6 +1683,9 @@
           "type": "number"
         },
         "sharingACodeunit": {
+          "type": "number"
+        },
+        "onlyAloneTests": {
           "type": "number"
         }
       }

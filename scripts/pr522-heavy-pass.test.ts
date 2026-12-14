@@ -16,17 +16,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { slotHeld } from "./corpus-snapshot.ts";
 import { EVENTS_LEDGER, SMALL_ADMITS_LEDGER, passVerdict } from "./heavy-slot-class.ts";
+import { killGroup } from "./leftover-processes.ts";
 
 const linux = process.platform === "linux" ? bunTest : bunTest.skip;
 const GIB = 2 ** 30;
 const dirs: string[] = [];
 const pids: number[] = [];
 afterAll(() => {
-  for (const p of pids) {
-    try {
-      process.kill(p, "SIGKILL");
-    } catch {}
-  }
+  for (const p of pids) killGroup(p);
   for (const d of dirs) rmSync(d, { recursive: true, force: true });
 });
 
@@ -283,6 +280,7 @@ describe("PR-522: heavy-slot.sh past a starved head", () => {
       ],
       {
         env: env(dir, { LETHAL_HEAVY_STARVE_S: "1", ...extra }),
+        detached: true, // R1408: a group of its own, so `killGroup` reaches its guard and its sleep
         stdout: "ignore",
         stderr: "ignore",
       },
@@ -321,7 +319,7 @@ describe("PR-522: heavy-slot.sh past a starved head", () => {
       const mine = queued(dir).filter((f) => f.split(".")[1] === String(blocked.pid));
       expect(mine).toHaveLength(1); // its ticket, waiting
       expect(queued(dir)).not.toContain(`${mine[0]}.refused`);
-      blocked.kill("SIGKILL");
+      killGroup(blocked.pid);
     },
   );
 
@@ -344,7 +342,7 @@ describe("PR-522: heavy-slot.sh past a starved head", () => {
     pids.push(w.pid);
     await Bun.sleep(1500);
     expect(existsSync(ran)).toBe(false);
-    w.kill("SIGKILL");
+    killGroup(w.pid);
   });
 
   // Review 4. Red: drop the `unset LETHAL_HEAVY_PASS` at the top of heavy-slot.sh.

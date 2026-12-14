@@ -33,6 +33,7 @@ import {
   slotRssFile,
 } from "./heavy-slot-class.ts";
 import { treeRssKb } from "./heavy-slot-peak.ts";
+import { killGroup } from "./leftover-processes.ts";
 
 // R905. Every lock dir here is a temp dir; nothing touches /coord.
 // Not `lethal-*`: the R358 preload check would read a leftover as this file's leak.
@@ -161,11 +162,7 @@ console.log(readSlotClass(${JSON.stringify(dir)}, 2));`;
 // Real flock holders on temp lock files. The holder BLOCKS on the lock (our probes take it briefly).
 const holders: number[] = [];
 afterAll(() => {
-  for (const pid of holders) {
-    try {
-      process.kill(pid, "SIGKILL");
-    } catch {}
-  }
+  for (const pid of holders) killGroup(pid);
 });
 async function hold(dir: string, slot: number, cls: "baseapp" | "other" | "none"): Promise<void> {
   const lock = join(dir, `heavy.${slot}`);
@@ -407,8 +404,10 @@ describe("R934 heavy-slot.sh --wait: a FIFO queue", () => {
     writeFileSync(psFile, EMPTY_PS);
     const peakPs = join(dir, "peak-ps.txt"); // the sampler's ps seam: empty, so it never runs ps
     writeFileSync(peakPs, "");
-    // afterAll kills every holder, so a test that fails or times out before its own kill leaves no waiter
+    // afterAll kills every holder, so a test that fails or times out before its own kill leaves no waiter. R1408: in a
+    // group of its own, so its `sleep <poll>` goes too, also when bun has killed the bash of a timed-out test.
     const w = Bun.spawn(["bash", script, ...args], {
+      detached: true,
       env: {
         ...process.env,
         LETHAL_HEAVY_LOCK_DIR: dir,
@@ -537,7 +536,7 @@ describe("R934 heavy-slot.sh --wait: a FIFO queue", () => {
     const plain = startIn(dir, cg, "0.05", "other", "touch", join(dir, "plain"));
     expect(await plain.exited).toBe(75);
     expect(existsSync(join(dir, "plain"))).toBe(false);
-    w.kill("SIGKILL");
+    killGroup(w.pid);
   });
 
   // PR-614: the other direction of the test above, so its 75 is the queue's: with no waiter, the same plain caller
@@ -589,7 +588,7 @@ describe("R934 heavy-slot.sh --wait: a FIFO queue", () => {
     expect(await plain.exited).toBe(0);
     expect(existsSync(join(dir, "plain"))).toBe(true);
     expect(existsSync(marker)).toBe(false);
-    w.kill("SIGKILL");
+    killGroup(w.pid);
   });
 
   test("a guard-refused waiter stays a waiter: once a job ends it runs, and its ticket and marker go", async () => {
@@ -639,7 +638,7 @@ describe("R934 heavy-slot.sh --wait: a FIFO queue", () => {
       const s = small(dir, cg);
       expect(await s.exited).toBe(75);
       expect(existsSync(join(dir, "small"))).toBe(false);
-      w.kill("SIGKILL");
+      killGroup(w.pid);
     });
 
     test("an old refused head is admitted once the held slots drain", async () => {
@@ -656,7 +655,7 @@ describe("R934 heavy-slot.sh --wait: a FIFO queue", () => {
       const s = small(dir, cg);
       expect(await s.exited).toBe(0);
       expect(existsSync(join(dir, "small"))).toBe(true);
-      w.kill("SIGKILL");
+      killGroup(w.pid);
     });
 
     test("the marker keeps the FIRST refusal's time: later refusals do not make it young again", async () => {
@@ -665,7 +664,7 @@ describe("R934 heavy-slot.sh --wait: a FIFO queue", () => {
       utimesSync(marker(), old, old);
       await Bun.sleep(400); // several more polls, each refused
       expect(Date.now() - statSync(marker()).mtimeMs).toBeGreaterThan(15 * 60 * 1000);
-      w.kill("SIGKILL");
+      killGroup(w.pid);
     });
 
     test("a job that can never fit fails by name at once, with or without --wait, and leaves no ticket", async () => {

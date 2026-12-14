@@ -33,6 +33,7 @@ export const FRESH_PROBE_ENV = "LETHAL_V3_FRESH_PROBE";
  */
 const PROBE_CODE_FILES = [
   "al-runner-v3-contract.ts",
+  "al-runner-v3-keep-clean.ts",
   "al-runner-v3-probe.ts",
   "al-runner-v3-texts.ts",
   "al-runner-rows.ts",

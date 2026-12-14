@@ -1,6 +1,6 @@
 // R586 §8 and §12: the v3 contract probe against a fake v3 (and a fake alc), and the `.gated`
 // pin (T18). Every refusal has a test per direction.
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -33,7 +33,12 @@ import {
   STOP_GROUPS_FACT,
   STOP_GROUPS_REQUESTS,
   type StopAnswer,
+  TAIL_CUT_FACT,
+  TAIL_CUT_REQUESTS,
+  TAIL_CUT_TESTS,
+  TAIL_CUT_WEAK,
   TESTPAGE_OPEN_TEXT,
+  type TailCutRequest,
   type V3ContractResult,
   type V3KeepApp,
   type V3ProbeEnv,
@@ -46,6 +51,7 @@ import {
   classifySleep,
   judgeStopEarlierKiller,
   judgeStopGroups,
+  judgeTailCut,
   leastBusyCore,
   parseAllowedCores,
   runV3ContractProbe as runV3ContractProbeRaw,
@@ -58,7 +64,8 @@ import {
  * PR-363: a fake manifest of `V3_KEEP_APP_FAMILIES` family apps, each with one case (`stream-never-created`, whose
  * refusal text is one short line). `fakeServe` answers a request for one of these dirs with that case's row.
  */
-const FAKE_KEEP_DIR = "/fake/keep";
+const FAKE_KEEP_DIR = tempFolder(); // R1389: real folders, because serve-keep-clean copies each app
+afterAll(() => rm(FAKE_KEEP_DIR, { recursive: true, force: true }));
 const KEEP_CASE = { entry: "stream-never-created", name: "Codeunit51001.Cell" } as const;
 const KEEP_TEXT = "NotRun: out-of-scope: use of an OutStream that was never created";
 // Build review L1: the manifest must hold exactly V3_KEEP_CASES cases, so fam0 carries the rest (one per family otherwise).
@@ -73,6 +80,7 @@ const KEEP_APPS: readonly V3KeepApp[] = Array.from({ length: V3_KEEP_APP_FAMILIE
         }))
       : [KEEP_CASE],
 }));
+for (const a of KEEP_APPS) writeKeepFamily(a.dir, a.cases);
 /** PR-363: the default answer to a family app's request: each of its cases a kept refusal. */
 const keptRows = (dir: string) =>
   (KEEP_APPS.find((a) => a.dir === dir)?.cases ?? [KEEP_CASE]).map((c) => ({
@@ -95,6 +103,13 @@ import { V3_PREDEFINED_CANDIDATES } from "../src/al-runner-v3-probe";
 import { mergeChildEnv } from "../src/al-runner-v3-seed";
 import type { ArtifactIo } from "../src/artifact";
 import type { SpawnFn } from "../src/publisher";
+import {
+  entryAnswer,
+  keepCleanAnswer,
+  keepCleanAppOf,
+  tempFolder,
+  writeKeepFamily,
+} from "./helpers/keep-clean-fake";
 
 const VERSION = "alrunner 3.0.0-alpha.2 (91253f2d6)";
 const BC = "28.0.46665.47126";
@@ -710,41 +725,58 @@ function earlierKillerAnswer(req: Record<string, unknown>): CapAnswer {
   return { tests: [A, { name: EARLIER_KILLER_B, entry: e?.id, ...B }], summary: {} };
 }
 
+/** R1390: is this serve request the tail-cut-keeps-rows fact's? */
+const isTailCutRequest = (q: Record<string, unknown>): boolean =>
+  Array.isArray(q.sourcePaths) && folderName(String(q.sourcePaths[0])) === TAIL_CUT_FACT;
+
+/** R1390: al-runner's refusals in the fixture, as measured on c45721d7d (the spec's texts 1 and 3). */
+const TAIL_CUT_HTTP =
+  "NotRun: out-of-scope: an outbound HTTP request that a test handler does not answer: the runtime never opens a connection (ADR-027). To run the test, bind an [HttpClientHandler] that answers the request, or set TestHttpRequestPolicy = BlockOutboundRequests on the test codeunit to get BC's error for it";
+const TAIL_CUT_SEQUENCE =
+  "NotRun: out-of-scope: an earlier test of this codeunit, A_TakesNumber, changed number sequence 'LETHALTAILCUT' that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured (only a new NumberSequence.Insert and the shapes of assumption runner-function-storage are)";
+
+/**
+ * R1390: what a build answers a tail-cut request, as measured on 2026-12-14 (the spec's table). `current` (c45721d7d)
+ * refuses B and C only when the cut leaves a gap. `old` (a71594324) refuses them always, and E with them after running
+ * it; a test left out of an UNFLAGGED request still runs there (R1094).
+ */
+function tailCutAnswer(req: Record<string, unknown>, build: "current" | "old" = "current") {
+  const [A, B, C, D, E] = TAIL_CUT_TESTS;
+  const gone = ((req.entries ?? []) as { excludeTests?: string[] }[])[0]?.excludeTests ?? [];
+  const gap = gone.length > 0 && !gone.includes(E);
+  const refuse = build === "old" || gap;
+  const dRan = !gone.includes(D) || (build === "old" && req.runSelectedOnly !== true);
+  const e = `E: N ${refuse ? 1 : 2}, D ran ${dRan ? "Yes" : "No"}`;
+  const refused = (name: string, message: string) => ({
+    name,
+    status: "error",
+    notRun: true,
+    message,
+  });
+  const tests: Record<string, unknown>[] = [
+    { name: A, status: "pass" },
+    refuse ? refused(B, TAIL_CUT_SEQUENCE) : { name: B, status: "pass" },
+    refuse
+      ? refused(C, TAIL_CUT_SEQUENCE)
+      : { name: C, status: "fail", message: "C: current 101, N 2" },
+    refused(D, TAIL_CUT_HTTP),
+    build === "old"
+      ? refused(
+          E,
+          `NotRun: out-of-scope: an earlier test of this codeunit was refused while it ran: this failure is not trusted: ${e}`,
+        )
+      : {
+          name: E,
+          status: "fail",
+          message: `${e}\nran after refused test; the missing state may cause this`,
+        },
+  ];
+  return { tests: tests.filter((t) => !gone.includes(String(t.name))), summary: {} };
+}
+
 /** PR-442: is this serve request the entry facts'? (its apps live under `entry-no-cross`) */
 const isEntryRequest = (q: Record<string, unknown>): boolean =>
   Array.isArray(q.sourcePaths) && String(q.sourcePaths[0]).includes("entry-no-cross");
-
-/** PR-442: what `current` answers an entry request (probe v2's rows): a clean reader per entry, a carrying control after the writer. */
-function entryAnswer(req: Record<string, unknown>): CapAnswer {
-  const tests: Record<string, unknown>[] = [];
-  for (const e of (req.entries ?? []) as {
-    id: string;
-    test: string;
-    resources: Record<string, string>;
-    excludeTests?: string[];
-  }[]) {
-    const all = ["A_Reader1", "B_Writer", "C_Reader2"];
-    const methods = e.test.endsWith(".")
-      ? all.filter((m) => !(e.excludeTests ?? []).includes(`Codeunit50460.${m}`))
-      : [e.test.split(".")[1] ?? ""];
-    const res = e.resources["active-mutant.txt"] ?? "";
-    let w = false;
-    for (const m of methods) {
-      const name = `Codeunit50460.${m}`;
-      if (m === "B_Writer") {
-        w = true;
-        tests.push({ name, entry: e.id, status: "pass" });
-      } else
-        tests.push({
-          name,
-          entry: e.id,
-          status: "fail",
-          message: `MEASURED lasterr=[] selector=${res} fresh=${res} appSI=${w ? 7 : 0} testSI=${w ? 8 : 0} global=${w ? 9 : 0} lib=${w ? 5 : 0} workdate=${w ? "2031-01-01" : "2026-11-25"} language=${w ? 1030 : 1033} temp=${w ? 1 : 0} static=${w ? 2 : 0} manual=${w ? 1 : 0} rows=0 iso=No seq=No`,
-        });
-    }
-  }
-  return { tests, summary: {} };
-}
 
 /** A fake `alrunner serve`: answers every runTests with `rows`; records each argv and request. */
 function fakeServe(
@@ -785,6 +817,7 @@ function fakeServe(
           (capFact?.startsWith("batch-") === true ||
             capFact === "stop-groups" ||
             capFact === STOP_EARLIER_KILLER_FACT ||
+            capFact === TAIL_CUT_FACT ||
             isEntryRequest(req))
         ) {
           // PR-114a: a capability fact's request (its own scratch folder is named for it). PR-342: and stop-groups'. PR-442: and the entry facts'. PR-452: and stop-groups-earlier-killer's.
@@ -794,7 +827,9 @@ function fakeServe(
               ? stopGroupsAnswer(req)
               : capFact === STOP_EARLIER_KILLER_FACT
                 ? earlierKillerAnswer(req)
-                : capabilityAnswer(capFact ?? "", req);
+                : capFact === TAIL_CUT_FACT
+                  ? tailCutAnswer(req)
+                  : capabilityAnswer(capFact ?? "", req);
           const ans = o.cap?.(capFact ?? "", req, def) ?? def;
           const send = (a: CapAnswer): void => {
             if ("hang" in a) late = a.hang;
@@ -819,6 +854,17 @@ function fakeServe(
           const ans = o.family?.(dir) ?? keptRows(dir);
           for (const t of ans) emit(JSON.stringify({ type: "test", ...t }));
           emit(JSON.stringify({ type: "summary", exitCode: 1 }));
+        } else if (req.command === "runTests" && keepCleanAppOf(req) !== undefined) {
+          // R1389: the copy of an app answers as the app itself did, and every reader reads clean.
+          const app = keepCleanAppOf(req);
+          const dir = `${FAKE_KEEP_DIR}/${app}`;
+          const own =
+            app === "main"
+              ? Object.entries(rows).map(([name, r]) => ({ name, ...r }))
+              : (o.family?.(dir) ?? keptRows(dir));
+          const a = keepCleanAnswer(req, own);
+          for (const t of a.tests) emit(JSON.stringify({ type: "test", ...t }));
+          emit(JSON.stringify({ type: "summary", exitCode: 1, ...a.summary }));
         } else if (req.command === "runTests") {
           for (const [name, r] of Object.entries(rows))
             emit(JSON.stringify({ type: "test", name, ...r }));
@@ -881,8 +927,9 @@ describe("R645: the probe's v3 processes run in its scratch dir, not the caller'
     }
     // PR-114a: serve-keep-reasons' daemon and the capability facts' daemon; PR-340: and the carry fact's own; PR-342: and stop-groups'.
     // PR-363: and one fresh daemon per family app, after serve-keep-reasons' own (now 4 + V3_KEEP_APP_FAMILIES)
-    // PR-442: and the entry facts' two (login replay off, on); PR-452: and stop-groups-earlier-killer's
-    expect(serveCwds).toHaveLength(7 + V3_KEEP_APP_FAMILIES);
+    // PR-442: and the entry facts' two (login replay off, on); PR-452: and stop-groups-earlier-killer's; R1390: and tail-cut-keeps-rows' six
+    // R1389: and serve-keep-clean's two per app, the main one included
+    expect(serveCwds).toHaveLength(13 + V3_KEEP_APP_FAMILIES + 2 * (1 + V3_KEEP_APP_FAMILIES));
     for (const c of serveCwds) {
       expect(c).toBeDefined();
       expect(c).not.toBe(process.cwd());
@@ -963,7 +1010,7 @@ describe("PR-533: a localDeps family app's daemon takes the probe's package fold
       KEEP_APPS.map((a, i) => (i === 1 ? { ...a, localDeps: true as const } : a)),
     );
     expect(marked.daemons).toBe(plain.daemons);
-    expect(marked.withDeps).toBe(plain.withDeps + 1);
+    expect(marked.withDeps).toBe(plain.withDeps + 3); // R1389: and serve-keep-clean's two daemons of that app
   });
 });
 
@@ -1033,8 +1080,12 @@ describe("R612 serve-keep-reasons: a warn fact that pins V3_SERVE_SAFE_REFUSALS 
     ];
     expect(s.argvs).toEqual([
       ...Array.from({ length: 5 + V3_KEEP_APP_FAMILIES }, () => serveArgv), // PR-452: + stop-groups-earlier-killer's
+      // R1390: tail-cut-keeps-rows' six, with the session's BC version (al-runner's sequence rules depend on it)
+      ...Array.from({ length: 6 }, () => [...serveArgv, "--bc-version", BC, "--no-download"]),
       entryArgv,
       entryArgv,
+      // R1389: serve-keep-clean's two per app (kept, fresh), started as serve-keep-reasons' are
+      ...Array.from({ length: 2 * (1 + V3_KEEP_APP_FAMILIES) }, () => serveArgv),
     ]);
     const run = s.requests.filter(
       (q) =>
@@ -1042,7 +1093,9 @@ describe("R612 serve-keep-reasons: a warn fact that pins V3_SERVE_SAFE_REFUSALS 
         !isCapabilityRequest(q) &&
         !isStopGroupsRequest(q) &&
         !isEarlierKillerRequest(q) &&
+        !isTailCutRequest(q) &&
         !isEntryRequest(q) &&
+        keepCleanAppOf(q) === undefined &&
         !String((q.sourcePaths as string[])[0]).startsWith(`${FAKE_KEEP_DIR}/`),
     );
     expect(run.length).toBe(1);
@@ -1535,6 +1588,10 @@ describe("§8 the contract probe", () => {
         "stop-groups",
         // PR-452
         "stop-groups-earlier-killer",
+        // R1390
+        "tail-cut-keeps-rows",
+        // R1389
+        "serve-keep-clean",
         // PR-442
         ...V3_ENTRY_FACTS,
       ].sort(),
@@ -1574,7 +1631,9 @@ describe("PR-114a: the eight capability facts", () => {
       V3_CARRY_FACT,
       STOP_GROUPS_FACT,
       STOP_EARLIER_KILLER_FACT,
+      TAIL_CUT_FACT,
       ...V3_ENTRY_FACTS,
+      "serve-keep-clean",
     ]);
     expect(v3ContractRefusals(r)).toEqual([]);
     expect(classifyLegC(r.facts, V3_DEFECT_FACTS, V3_LEG_C_FACTS).outcome).toBe("pass");
@@ -1737,10 +1796,12 @@ describe("PR-114a: the eight capability facts", () => {
       V3_CARRY_FACT,
       STOP_GROUPS_FACT,
       STOP_EARLIER_KILLER_FACT,
+      TAIL_CUT_FACT,
       ...V3_ENTRY_FACTS,
+      "serve-keep-clean",
     ])
       expect(r.facts.find((x) => x.fact === n)?.verdict, n).toBe("matches");
-    expect(r.facts.length).toBe(53);
+    expect(r.facts.length).toBe(55);
     expect(classifyLegC(r.facts, V3_DEFECT_FACTS, V3_LEG_C_FACTS).outcome).toBe("pass");
   });
 
@@ -1756,7 +1817,8 @@ describe("PR-114a: the eight capability facts", () => {
     // the next fact, and every other, reads as if nothing had happened: a fresh daemon after the timeout
     for (const n of V3_CAPABILITY_FACTS.filter((x) => x !== "batch-no-cross-singleinstance"))
       expect(f(n)?.verdict, n).toBe("matches");
-    expect(serve.argvs.length).toBe(8 + V3_KEEP_APP_FAMILIES); // serve-keep-reasons, then PR-363's family daemons, the capability daemon, its replacement, the carry fact's daemon, stop-groups', stop-groups-earlier-killer's (PR-452), the two entry daemons (PR-442)
+    // R1389: last, serve-keep-clean's two per app
+    expect(serve.argvs.length).toBe(14 + V3_KEEP_APP_FAMILIES + 2 * (1 + V3_KEEP_APP_FAMILIES)); // serve-keep-reasons, then PR-363's family daemons, the capability daemon, its replacement, the carry fact's daemon, stop-groups', stop-groups-earlier-killer's (PR-452), tail-cut-keeps-rows' six (R1390), the two entry daemons (PR-442)
   });
 
   test("batch-onrun-excluded-no-carry: diverged when the excluded OnRun writer's row reaches the batch", async () => {
@@ -1906,17 +1968,20 @@ describe("PR-114a: the eight capability facts", () => {
     const seen = new Map<string, string>();
     let stopAl: string | undefined;
     let ekAl: string | undefined;
+    let tailAl: string | undefined;
     const { r } = await readOf((name, q, def) => {
       const dir = (q.sourcePaths as string[])[0] ?? "";
       if (name === "stop-groups" && stopAl === undefined)
         stopAl = readFileSync(join(dir, "src", "Stop.Codeunit.al"), "utf8");
       else if (name === STOP_EARLIER_KILLER_FACT && ekAl === undefined)
         ekAl = readFileSync(join(dir, "src", "Stop.Codeunit.al"), "utf8");
+      else if (name === TAIL_CUT_FACT)
+        tailAl = readFileSync(join(dir, "src", "Stop.Codeunit.al"), "utf8");
       else if (name !== STOP_EARLIER_KILLER_FACT && name !== "stop-groups" && !seen.has(name))
         seen.set(name, readFileSync(join(dir, "src", "Batch.Codeunit.al"), "utf8"));
       return def;
     });
-    expect(r.facts.length).toBe(53);
+    expect(r.facts.length).toBe(55);
     expect([...seen.keys()].sort()).toEqual([...V3_CAPABILITY_FACTS, V3_CARRY_FACT].sort());
     // PR-342: stop-groups' own AL, ids 50781-50785 (its own scratch folder, so the carry fact's 50780s do not meet it).
     const stopIds = [...(stopAl ?? "").matchAll(/^codeunit (\d+) /gm)].map((m) => Number(m[1]));
@@ -1929,6 +1994,16 @@ describe("PR-114a: the eight capability facts", () => {
     expect(ekIds).toEqual([50790, 50791, 50792]);
     expect(ekAl).toMatch(/^ {4}var\n {8}Card: TestPage "Earlier Killer Card";/m);
     expect(ekAl).not.toMatch(/DotNet/);
+    // R1390: tail-cut-keeps-rows' own block; its tests are declared in TAIL_CUT_TESTS' order, and A does not commit.
+    expect([...(tailAl ?? "").matchAll(/^codeunit (\d+) /gm)].map((m) => Number(m[1]))).toEqual([
+      50830, 50831,
+    ]);
+    expect(
+      [...(tailAl ?? "").matchAll(/\[Test\]\s+procedure (\w+)\(/g)].map(
+        (m) => `Codeunit50831.${m[1]}`,
+      ),
+    ).toEqual([...TAIL_CUT_TESTS]);
+    expect(tailAl).not.toMatch(/DotNet|Commit\(/);
     for (const [name, al] of seen) {
       const ids = [...al.matchAll(/^(?:table|codeunit) (\d+) /gm)].map((m) => Number(m[1]));
       expect(ids.length, name).toBeGreaterThan(2);
@@ -2496,7 +2571,7 @@ describe("§8 the contract probe, continued", () => {
       kind: "contract",
       verdict: "matches",
     });
-    expect(r.facts.length).toBe(53);
+    expect(r.facts.length).toBe(55);
     expect(classifyLegC(r.facts, V3_DEFECT_FACTS, V3_LEG_C_FACTS).outcome).toBe("pass");
   });
 
@@ -2845,7 +2920,7 @@ describe("R639 (pre-commitment r9): leg C's BC readings", () => {
   });
 
   // Red (PR-452): drop the `stopEarlierKillerFact` push in runV3ContractProbe, or set V3_LEG_C_FACTS back to 52.
-  test("P10 (R590, r13; PR-114a; PR-340; PR-342; PR-442; PR-452): 53 facts, 9 defect, 18 contract, 1 warn, 25 capability-kind (8 + the carry fact + stop-groups + stop-groups-earlier-killer + 14 entry facts); the old counts 52, 38, 37, 36 and 28 are gate-fail", async () => {
+  test("P10 (R590, r13; PR-114a; PR-340; PR-342; PR-442; PR-452; R1390; R1389): 55 facts, 9 defect, 18 contract, 1 warn, 27 capability-kind (8 + the carry fact + stop-groups + stop-groups-earlier-killer + tail-cut-keeps-rows + 14 entry facts + serve-keep-clean); the old counts 54, 53, 52, 38, 37, 36 and 28 are gate-fail", async () => {
     const r = await probe();
     const kinds = (k: string) => r.facts.filter((f) => f.kind === k).length;
     expect([
@@ -2854,8 +2929,10 @@ describe("R639 (pre-commitment r9): leg C's BC readings", () => {
       kinds("contract"),
       kinds("warn"),
       kinds("capability"),
-    ]).toEqual([53, 9, 18, 1, 25]);
-    expect(V3_LEG_C_FACTS).toBe(53);
+    ]).toEqual([55, 9, 18, 1, 27]);
+    expect(V3_LEG_C_FACTS).toBe(55);
+    expect(classifyLegC(r.facts, V3_DEFECT_FACTS, 54).outcome).toBe("gate-fail");
+    expect(classifyLegC(r.facts, V3_DEFECT_FACTS, 53).outcome).toBe("gate-fail");
     expect(classifyLegC(r.facts, V3_DEFECT_FACTS, 52).outcome).toBe("gate-fail");
     expect(classifyLegC(r.facts, V3_DEFECT_FACTS, 38).outcome).toBe("gate-fail");
     expect(classifyLegC(r.facts, V3_DEFECT_FACTS, 37).outcome).toBe("gate-fail");
@@ -3498,7 +3575,8 @@ describe("PR-340: the carry fact batch-sequential-carry", () => {
 
   // Test 8, leg C half. Red (a): drop `serverEnv` from the carry spec in BATCH_FACTS, so its server
   // does not get the variable. Red (b): put AL_STRICT_SEQUENTIAL into `v3ChildEnv`, so every server does.
-  test("only the carry fact's OWN server gets AL_STRICT_SEQUENTIAL=1; serve-keep-reasons' and the eight facts' servers do not", async () => {
+  // Red (c): give tail-cut-keeps-rows' daemons `v3ChildEnv`, as the stop facts' have (R1390).
+  test("only the carry fact's OWN server and the mutant-like ones (tail-cut-keeps-rows, the entry facts) get AL_STRICT_SEQUENTIAL=1; serve-keep-reasons' and the eight facts' servers do not", async () => {
     const before = process.env.AL_STRICT_SEQUENTIAL;
     try {
       // S2: judged on the env each spawn REALLY gets (merged over the ambient one), whatever the ambient value.
@@ -3513,11 +3591,15 @@ describe("PR-340: the carry fact batch-sequential-carry", () => {
         // PR-363: serve-keep-reasons' own and its V3_KEEP_APP_FAMILIES family daemons come first, all without the variable.
         // PR-452: then stop-groups-earlier-killer's (stop-groups' env, no variable).
         // PR-442: then the two entry daemons (mutant-daemon env: AL_STRICT_SEQUENTIAL=1; login replay off, then on).
-        expect(envs).toHaveLength(6 + 1 + V3_KEEP_APP_FAMILIES);
-        expect(envs.slice(-2).map((e) => mergeChildEnv(e ?? {}).ALRUNNER_LOGIN_REPLAY)).toEqual([
-          "0",
-          "1",
-        ]);
+        // R1390: before those two, tail-cut-keeps-rows' six (mutant-daemon env too).
+        // R1389: after them, serve-keep-clean's two per app (mutant-daemon env, login replay off).
+        const keepClean = 2 * (1 + V3_KEEP_APP_FAMILIES);
+        expect(envs).toHaveLength(6 + 6 + 1 + V3_KEEP_APP_FAMILIES + keepClean);
+        expect(
+          envs
+            .slice(-2 - keepClean, -keepClean)
+            .map((e) => mergeChildEnv(e ?? {}).ALRUNNER_LOGIN_REPLAY),
+        ).toEqual(["0", "1"]);
         expect(
           envs.map((e) => mergeChildEnv(e ?? {}).AL_STRICT_SEQUENTIAL),
           `ambient ${ambient}`,
@@ -3527,8 +3609,10 @@ describe("PR-340: the carry fact batch-sequential-carry", () => {
           "1",
           undefined,
           undefined,
+          ...Array.from({ length: 6 }, () => "1"),
           "1",
           "1",
+          ...Array.from({ length: keepClean }, () => "1"),
         ]);
       }
     } finally {
@@ -3825,6 +3909,333 @@ describe("PR-342: the stop-groups capability fact (PR-256's alRunnerV3.stopGroup
   });
 });
 
+describe("R1390: the tail-cut-keeps-rows fact (gate-only, and a diverged fails the gate)", () => {
+  type Answers = Record<TailCutRequest, StopAnswer>;
+  const [A, B, C, D, E] = TAIL_CUT_TESTS;
+  const KEYS = Object.keys(TAIL_CUT_REQUESTS) as TailCutRequest[];
+  const TAIL_CUTS = KEYS.filter((k) => k !== "uncut" && k !== "midD");
+  const answers = (build: "current" | "old" = "current"): Answers => {
+    const of = (k: TailCutRequest): StopAnswer => ({
+      rows: tailCutAnswer(TAIL_CUT_REQUESTS[k], build).tests.map((t) => ({
+        name: String(t.name),
+        status: String(t.status),
+        notRun: t.notRun === true,
+        message: typeof t.message === "string" ? t.message : undefined,
+      })),
+    });
+    return {
+      uncut: of("uncut"),
+      tailE: of("tailE"),
+      tailD: of("tailD"),
+      tailDUnflagged: of("tailDUnflagged"),
+      tailC: of("tailC"),
+      midD: of("midD"),
+    };
+  };
+  const rowsOf = (a: StopAnswer) => ("rows" in a ? a.rows : []);
+  type Change = { status: string; notRun?: boolean; message?: string };
+  const set = (a: StopAnswer, name: string, c: Change): StopAnswer => ({
+    rows: rowsOf(a).map((r) =>
+      r.name === name
+        ? { name, status: c.status, notRun: c.notRun === true, message: c.message }
+        : r,
+    ),
+  });
+  const REFUSED: Change = { status: "error", notRun: true, message: TAIL_CUT_SEQUENCE };
+  const A_ROW = { name: A, status: "pass", notRun: false, message: undefined };
+
+  test("the six requests: what each leaves out, and which carry runSelectedOnly", () => {
+    const sent = KEYS.map((k) => {
+      const q: Record<string, unknown> = TAIL_CUT_REQUESTS[k];
+      const e = (q.entries as { test: string; excludeTests?: string[] }[])[0];
+      expect(e?.test, k).toBe("Codeunit50831.");
+      return [k, q.runSelectedOnly === true, e?.excludeTests ?? []];
+    });
+    expect(sent).toEqual([
+      ["uncut", false, []],
+      ["tailE", true, [E]],
+      ["tailD", true, [D, E]],
+      ["tailDUnflagged", false, [D, E]],
+      ["tailC", true, [C, D, E]],
+      ["midD", false, [D]],
+    ]);
+  });
+
+  test("as measured on current: matches; the mid cut moved B and C, and no excluded test ran", () => {
+    const j = judgeTailCut(answers());
+    expect(j.verdict).toBe("matches");
+    expect(j.measured).toStartWith(
+      `mid cut moved ${B}, ${C}; unflagged, an excluded test did not run; uncut: ${A}=pass`,
+    );
+    expect(j.measured).not.toContain(TAIL_CUT_WEAK);
+  });
+
+  // Red, one each: drop the uncut-rows half, the `D ran Yes` half or the mid-cut half of `weak`; or the leg C line.
+  test("a fixture that can no longer show a broken cut still reads matches, says so, and gets its own line in leg C", () => {
+    const a = answers();
+    const noD = { status: "fail", message: "E: N 2, D ran No" };
+    const weak: [string, Answers][] = [
+      ["other uncut rows", { ...a, uncut: set(a.uncut, E, { ...noD, status: "error" }) }],
+      ["uncut D refused before its first statement", { ...a, uncut: set(a.uncut, E, noD) }],
+      ["the gap moves nothing", { ...a, midD: a.uncut }],
+      ["the gap moves B only", { ...a, midD: set(a.uncut, B, REFUSED) }],
+      ["the gap moves C only", { ...a, midD: set(a.uncut, C, REFUSED) }],
+    ];
+    const line = (x: Answers) => classifyLegC([{ fact: TAIL_CUT_FACT, ...judgeTailCut(x) }], [], 1);
+    for (const [what, x] of weak) {
+      const j = judgeTailCut(x);
+      expect(j.verdict, what).toBe("matches");
+      expect(j.measured, what).toStartWith(`${TAIL_CUT_WEAK}; mid cut moved `);
+      expect(line(x), what).toEqual({
+        outcome: "pass",
+        lines: [`al-runner-v3-tail-cut-fact-weak: ${TAIL_CUT_FACT}: ${TAIL_CUT_WEAK}`],
+      });
+    }
+    expect(line(a)).toEqual({ outcome: "pass", lines: [] });
+    // the uncut rows alone: the mid cut still moves B and C, and D ran
+    const onlyShape = { ...a, uncut: set(a.uncut, D, { status: "pass" }) };
+    const passD = { ...onlyShape, tailE: set(a.tailE, D, { status: "pass" }) };
+    expect(judgeTailCut(passD).measured).toStartWith(TAIL_CUT_WEAK);
+  });
+
+  // Red: demand a plain fail of uncut E, or drop the `weak` note, or the excluded-test line.
+  test("as measured on a71594324 (B and C refused with or without a cut): matches, and says the fixture is weak and an excluded test ran", () => {
+    const j = judgeTailCut(answers("old"));
+    expect(j.verdict).toBe("matches");
+    expect(j.measured).toStartWith(
+      "fixture no longer exercises the prefix rule; mid cut moved no earlier row; unflagged, an excluded test still RAN (R1094); ",
+    );
+  });
+
+  // Red, one each: drop the status, the notRun flag or the text from `show`.
+  test.each([
+    ["status", { status: "error", message: "C: current 101, N 2" }],
+    ["notRun flag", { status: "fail", notRun: true, message: "C: current 101, N 2" }],
+    ["text", { status: "fail", message: "C: current 101, N 1" }],
+  ] as [string, Change][])("a kept row whose %s alone changes is diverged", (_what, change) => {
+    const a = answers();
+    expect(judgeTailCut({ ...a, tailD: set(a.tailD, C, change) }).verdict).toBe("diverged");
+  });
+
+  // Red: skip one of the four cuts.
+  test("a kept row that moves in ANY tail cut is diverged, and names the request, the test and both rows", () => {
+    const moves: [string, Change][] = [
+      [B, REFUSED], // pass to refused
+      [B, { status: "fail", message: "B: current 102, base 100" }], // pass to fail
+      [A, { status: "pass", notRun: true }], // the notRun flag alone
+    ];
+    for (const k of TAIL_CUTS)
+      for (const [name, change] of moves) {
+        const a = answers();
+        const j = judgeTailCut({ ...a, [k]: set(a[k], name, change) });
+        expect(j.verdict, `${k} ${name}`).toBe("diverged");
+        expect(j.measured).toStartWith(`${k}: ${name} cut [${change.status}`);
+        expect(j.measured).toContain("], uncut [pass ]; ");
+      }
+    for (const change of [
+      { status: "pass" }, // fail to pass: the hidden failure
+      { status: "fail", message: "C: current 101, N 1" }, // only the text
+      { status: "error", message: "C: current 101, N 2" }, // only the status
+      REFUSED,
+    ]) {
+      const a = answers();
+      const j = judgeTailCut({ ...a, tailD: set(a.tailD, C, change) });
+      expect(j.verdict).toBe("diverged");
+      expect(j.measured).toStartWith(`tailD: ${C} cut [${change.status}`);
+      expect(j.measured).toContain("], uncut [fail C: current 101, N 2]; ");
+    }
+    // refused to pass, in the one cut that keeps the refused test
+    const a = answers();
+    expect(judgeTailCut({ ...a, tailE: set(a.tailE, D, { status: "pass" }) }).verdict).toBe(
+      "diverged",
+    );
+    // refused to pass on the old build, where uncut B is the refused one
+    const old = answers("old");
+    expect(judgeTailCut({ ...old, tailC: set(old.tailC, B, { status: "pass" }) }).verdict).toBe(
+      "diverged",
+    );
+  });
+
+  // Red: drop the `extra` rows; or take the first of two rows in `only`.
+  test("a kept row missing or given twice, an excluded test that has a row, or a cut the build refuses: diverged", () => {
+    for (const k of TAIL_CUTS) {
+      const a = answers();
+      const rows = rowsOf(a[k]);
+      const e = rowsOf(a.uncut).filter((r) => r.name === E);
+      const verdict = (x: StopAnswer) => judgeTailCut({ ...a, [k]: x }).verdict;
+      expect(verdict({ rows: rows.filter((r) => r.name !== B) }), `${k} missing`).toBe("diverged");
+      expect(verdict({ rows: [...rows, ...rows.slice(0, 1)] }), `${k} twice`).toBe("diverged");
+      expect(verdict({ rows: [...rows, ...e] }), `${k} excluded`).toBe("diverged");
+      expect(verdict({ refused: "unknown field `excludeTests`" }), `${k} refused`).toBe("diverged");
+    }
+  });
+
+  // Red, one each: drop the five-rows check; the uncut-A check; the uncut-E check; the no-answer check.
+  test("unmeasurable: no answer, an uncut answer that is not the five rows, uncut A not a pass, or uncut E without its own text", () => {
+    const why = (a: Answers) => {
+      const j = judgeTailCut(a);
+      return [j.verdict, j.measured.split(";")[0]];
+    };
+    const a = answers();
+    for (const k of ["uncut", ...TAIL_CUTS] as const)
+      expect(why({ ...a, [k]: { failed: "deadline" } }), k).toEqual([
+        "unmeasurable",
+        "a request got no answer",
+      ]);
+    for (const uncut of [
+      { refused: "x" },
+      { rows: [] },
+      { rows: rowsOf(a.uncut).slice(0, 4) },
+      { rows: [...rowsOf(a.uncut), ...rowsOf(a.uncut).slice(4)] },
+      // all five, and a sixth this fixture does not have: only the count sees it
+      { rows: [...rowsOf(a.uncut), { ...A_ROW, name: "Codeunit50831.Other" }] },
+      // five rows, but C twice and D missing: only the names see it
+      { rows: rowsOf(a.uncut).map((r) => (r.name === D ? { ...r, name: C } : r)) },
+    ])
+      expect(why({ ...a, uncut })).toEqual([
+        "unmeasurable",
+        "the uncut answer is not the five rows",
+      ]);
+    // The same change in every request, so that only the check named can refuse it: equal rows would read matches.
+    const everywhere = (name: string, change: Change): Answers => ({
+      uncut: set(a.uncut, name, change),
+      tailE: set(a.tailE, name, change),
+      tailD: set(a.tailD, name, change),
+      tailDUnflagged: set(a.tailDUnflagged, name, change),
+      tailC: set(a.tailC, name, change),
+      midD: set(a.midD, name, change),
+    });
+    for (const change of [
+      { status: "fail", message: "x" },
+      { status: "pass", notRun: true },
+    ])
+      expect(why(everywhere(A, change))).toEqual(["unmeasurable", "uncut A does not pass"]);
+    for (const change of [
+      REFUSED, // refused without running
+      { status: "error", notRun: true, message: skipText(D, "g") }, // skipped
+      { status: "fail", message: "E: N %1, D ran %2" }, // its source text, never evaluated
+      { status: "pass" },
+    ])
+      expect(why(everywhere(E, change))).toEqual([
+        "unmeasurable",
+        "uncut E did not show its own text",
+      ]);
+    // a codeunit refused as a whole equals itself in every request
+    const whole = answers();
+    for (const k of KEYS)
+      for (const name of TAIL_CUT_TESTS) whole[k] = set(whole[k], name, REFUSED);
+    expect(judgeTailCut(whole).verdict).toBe("unmeasurable");
+  });
+
+  test("the mid cut never decides: refused, unanswered or changed, the reading stays matches", () => {
+    const a = answers();
+    for (const midD of [{ refused: "x" }, { failed: "x" }, { rows: [] }, a.uncut])
+      expect(judgeTailCut({ ...a, midD }).verdict).toBe("matches");
+    expect(judgeTailCut({ ...a, midD: { failed: "x" } }).measured).toStartWith(
+      "mid cut: no rows; unflagged, an excluded test may have run: E does not say; ",
+    );
+  });
+
+  // Red: drop the `.catch` in tailCutFact's `send` (the whole fact then reads unmeasurable).
+  test("a daemon that does not start for the mid cut alone leaves the reading at matches", async () => {
+    const serve = fakeServe();
+    const r = await probe({}, (argv, opts) => {
+      if (serve.requests.filter(isTailCutRequest).length === 5 && !argv.includes("--package-cache"))
+        throw new Error("no daemon for the mid cut");
+      return serve.spawn(argv, opts);
+    });
+    const f = r.facts.find((x) => x.fact === TAIL_CUT_FACT);
+    expect(f?.verdict).toBe("matches");
+    expect(f?.measured).toContain("no daemon for the mid cut");
+  });
+
+  // Red: send two requests on one daemon, or drop the BC version from the daemon's arguments.
+  test("the probe sends the six requests, each to its own fresh daemon with the session's BC version, and reads matches", async () => {
+    const serve = fakeServe();
+    const daemonOf: number[] = [];
+    const spawn: ServerSpawnFn = (argv, opts) => {
+      const h = serve.spawn(argv, opts);
+      const n = serve.argvs.length;
+      return {
+        ...h,
+        write: (l: string) => {
+          if (isTailCutRequest(JSON.parse(l) as Record<string, unknown>)) daemonOf.push(n);
+          h.write(l);
+        },
+      };
+    };
+    const r = await probe({}, spawn);
+    expect(r.facts.find((x) => x.fact === TAIL_CUT_FACT)).toMatchObject({
+      kind: "capability",
+      verdict: "matches",
+    });
+    const sent = serve.requests.filter(isTailCutRequest);
+    expect(sent.map(({ sourcePaths: _, ...q }) => q)).toEqual(
+      KEYS.map((k) => ({ command: "runTests", testIsolation: "test", ...TAIL_CUT_REQUESTS[k] })),
+    );
+    expect(new Set(daemonOf).size).toBe(6);
+    for (const n of daemonOf)
+      expect(serve.argvs[n - 1]?.join(" ")).toContain(`--bc-version ${BC} --no-download`);
+  });
+
+  // Red: give TAIL_CUT_FACT a warning-only branch in classifyLegC, as its two neighbours have.
+  test("leg C: a diverged reading FAILS the gate and prints the moved row; unmeasurable is infra-fail", async () => {
+    const serve = fakeServe(SERVE_ROWS, {
+      cap: (fact, q, def) =>
+        fact === TAIL_CUT_FACT && q.runSelectedOnly === true && "tests" in def
+          ? { ...def, tests: def.tests.map((t) => (t.name === B ? { name: B, ...REFUSED } : t)) }
+          : def,
+    });
+    const r = await probe({}, serve.spawn);
+    const c = classifyLegC(
+      r.facts,
+      V3_DEFECT_FACTS,
+      V3_LEG_C_FACTS,
+      V3_WARN_FACTS,
+      undefined,
+      V3_CAPABILITY_FACTS,
+    );
+    expect(c.outcome).toBe("gate-fail");
+    expect(c.lines).toHaveLength(1);
+    expect(c.lines[0]).toStartWith(`gate-fail: ${TAIL_CUT_FACT}: diverged`);
+    expect(c.lines[0]).toContain(`tailE: ${B} cut [error/notRun NotRun:`);
+    const one = (verdict: string) => [{ fact: TAIL_CUT_FACT, verdict, measured: "m" }];
+    expect(classifyLegC(one("matches"), [], 1)).toEqual({ outcome: "pass", lines: [] });
+    expect(classifyLegC(one("unmeasurable"), [], 1).outcome).toBe("infra-fail");
+  });
+
+  // Red: in tailCutFact, send the next request whatever the last one gave.
+  test("a request that never answers reads unmeasurable, and the later ones are not sent", async () => {
+    const serve = fakeServe(SERVE_ROWS, {
+      cap: (fact, q, def) =>
+        fact === TAIL_CUT_FACT && q.runSelectedOnly === true ? { hang: def } : def,
+    });
+    const r = await probe({}, serve.spawn, false, 50);
+    expect(r.facts.find((x) => x.fact === TAIL_CUT_FACT)?.verdict).toBe("unmeasurable");
+    expect(serve.requests.filter(isTailCutRequest)).toHaveLength(2);
+  });
+
+  // Red: push tailCutFact outside the `gateOnlyTrusted === undefined` guard.
+  test("a session (gate-only) never measures tail-cut-keeps-rows", async () => {
+    const s = fakeServe();
+    const r = await runV3ContractProbe({
+      alRunnerPath: "/fake/alrunner",
+      expectedVersion: VERSION,
+      packagesDir: "/fake/deps",
+      bcVersion: BC,
+      alcPath: "/fake/alc",
+      alcIo: fakeAlcIo,
+      tasksetPath: "/usr/bin/taskset",
+      startBurner: () => ({ kill: () => {} }),
+      spawn: fakeV3(),
+      serveSpawn: s.spawn,
+      gateOnlyTrusted: "the gated build's leg C at 5eb544ef",
+    });
+    expect(r.facts.some((x) => x.fact === TAIL_CUT_FACT)).toBe(false);
+    expect(s.requests.some(isTailCutRequest)).toBe(false);
+  });
+});
+
 describe("PR-452: the stop-groups-earlier-killer fact (PR-256 amendments 6-7; gate-only)", () => {
   /** The three answers as `current` gave them in the smoke, from the fake daemon's model. */
   const asBuilt = (): { plain: StopAnswer; stop: StopAnswer; alone: StopAnswer } => {
@@ -3989,7 +4400,8 @@ describe("PR-452: the stop-groups-earlier-killer fact (PR-256 amendments 6-7; ga
   });
 
   // Red: push stopEarlierKillerFact outside the `gateOnlyTrusted === undefined` guard.
-  test("a session (gate-only) never measures stop-groups-earlier-killer", async () => {
+  // R1389 (red check 16): nor serve-keep-clean. Red: call keepCleanFact outside the same guard.
+  test("a session (gate-only) never measures stop-groups-earlier-killer or serve-keep-clean", async () => {
     const s = fakeServe();
     const r = await runV3ContractProbe({
       alRunnerPath: "/fake/alrunner",
@@ -4006,6 +4418,8 @@ describe("PR-452: the stop-groups-earlier-killer fact (PR-256 amendments 6-7; ga
     });
     expect(r.facts.some((x) => x.fact === STOP_EARLIER_KILLER_FACT)).toBe(false);
     expect(s.requests.some(isEarlierKillerRequest)).toBe(false);
+    expect(r.facts.some((x) => x.fact === "serve-keep-clean")).toBe(false);
+    expect(s.requests.some((q) => keepCleanAppOf(q) !== undefined)).toBe(false);
   });
 });
 
@@ -4092,6 +4506,7 @@ describe("PR-363: serve-keep-reasons' per-family apps, each on its own fresh dae
             !isCapabilityRequest(q) &&
             !isStopGroupsRequest(q) &&
             !isEarlierKillerRequest(q) &&
+            !isTailCutRequest(q) &&
             !isEntryRequest(q),
         ),
       ).toBe(false);

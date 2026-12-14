@@ -385,6 +385,52 @@ describe("MutantOutcome.guardObserved — was the survivor ever exercised?", () 
     expect(line).not.toContain("M0010");
   });
 
+  describe("PR-861: the summary tells apart the survivors no test reached", () => {
+    const survivor = (
+      mutantId: string,
+      over: Partial<SessionOutcome> = {},
+      mutant: Partial<MutantManifestEntry> = {},
+    ): SessionOutcome => ({
+      mutant: entry({ mutantId, reachGrain: "statement", ...mutant }),
+      verdict: "survived",
+      batchIndex: 0,
+      coveringTests: ["Tests.A"],
+      coverageAttribution: "exact",
+      ...over,
+    });
+    const unreached = { guardReached: false, reachedBy: [] };
+    const reached = { guardReached: true, reachedBy: ["Tests.A"] };
+    const summaryOf = (outcomes: readonly SessionOutcome[]) => {
+      const lines = renderConsole(build(outcomes)).split("\n");
+      const at = lines.findIndex((l) => l.startsWith("SURVIVORS BY PROCEDURE"));
+      if (at < 0) throw new Error("no survivor summary printed");
+      return lines.slice(at + 1, at + 4);
+    };
+
+    test("counts never reached, reached and unknown, in total and per procedure", () => {
+      const [total, first, second] = summaryOf([
+        survivor("M0001", unreached),
+        survivor("M0002", { ...unreached, coverageAttribution: "object" }),
+        survivor("M0003", reached),
+        survivor("M0004"),
+        survivor("M0005", reached, { procedureName: "Other" }),
+      ]);
+      expect(total).toBe(
+        "  2 never reached: no test ran the changed code, so add a test case; " +
+          "2 reached: tests ran it and still passed, so check its result; 1 unknown. " +
+          "See each: lethal explain <report.json> --suggest",
+      );
+      expect(first).toContain("4 survived (2 never reached, 1 unknown)  CDO Send Cust.");
+      expect(second).toContain("1 survived  CDO Send Cust.");
+    });
+
+    test("a run that measured no reach prints nothing about it", () => {
+      const text = summaryOf([survivor("M0001"), survivor("M0002")]).join("\n");
+      expect(text).toContain("2 survived  CDO Send Cust.");
+      expect(text).not.toMatch(/reached|unknown/);
+    });
+  });
+
   test("says nothing when every survivor was observed", () => {
     const text = renderConsole(
       build([{ mutant: entry(), verdict: "survived", batchIndex: 0, guardObserved: true }]),

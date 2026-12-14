@@ -148,9 +148,10 @@ describe("R214: evaluateArms follows alc's measured grammar", () => {
       ),
     ).toBe("undecided: marker-mismatch (4 directive lines, 3 markers)");
     // R796: tree-sitter-al 4.5.0 emits a marker for a stray #endif, so the walk (not the marker
-    // cross-check) refuses it as unbalanced (4.4.1: marker-mismatch (1 directive lines, 0 markers)).
+    // cross-check) refused it as unbalanced (4.4.1: marker-mismatch (1 directive lines, 0 markers)).
+    // R14: its container is not a proven shape, so that reason now comes first.
     expect(inactiveLines(body("        X := 1;\n#endif"), [])).toBe(
-      "undecided: unbalanced at line 6",
+      "undecided: unhandled-directive-shape (code_block > preproc_split_block_close_after_endif) at line 6",
     );
     // An #if never closed reaches the walk. body() puts its first directive on line 5.
     expect(inactiveLines(body("#if A\n        X := 1;"), [])).toBe(

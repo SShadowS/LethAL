@@ -18,7 +18,7 @@ import type { SessionReport } from "../src/report";
 import { sessionFingerprint } from "../src/resume";
 import { ResultsStore } from "../src/store";
 import { servesTestApp } from "./helpers/proven-test-app";
-import { removeScratchDir } from "./helpers/scratch";
+import { privateTmp, removeScratchDir } from "./helpers/scratch";
 
 // R214 Task 8: history, resume and marks apply only between runs built under the IDENTICAL
 // effective symbol set (C1), and the scheme N-1 to N transition on the same-text key (I4).
@@ -103,11 +103,11 @@ afterAll(async () => {
   // R428: bun does not cancel a test that timed out. Its body (mkdtemp, cp, any later write) keeps
   // running and can land AFTER this hook's rm, recreating the folder for R358's leak check to find.
   // So wait for every whole test still running first, then remove each root, then sweep by name for any folder whose
-  // path was never recorded. The sweep is safe: scripts/test-preload.ts points tmpdir() at a
-  // folder private to this bun process, so it cannot touch another session's files.
+  // path was never recorded. The sweep runs only in this process's private folder:
+  // `privateTmp()` throws when scripts/test-preload.ts did not load (R1425).
   await Promise.allSettled(inflight);
   for (const r of roots) removeScratchDir(r);
-  const tmp = tmpdir();
+  const tmp = privateTmp();
   for (const e of await readdir(tmp))
     if (e.startsWith("lethal-r214-hist-")) removeScratchDir(join(tmp, e));
   // 30 s: must outlast the 15 s per-test guard. Bun gives a hook only 5 s by default, and the wait

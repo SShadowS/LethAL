@@ -1,4 +1,4 @@
-// PR-680 (R1327 step 3 prerequisite), r5b: leg EM. Runs the echo-drop mode facts (`echo-drop:sidecar`,
+// PR-680 (R1327 step 3 prerequisite), r5b: leg EM. Runs the echo-drop mode facts (`echo-drop:sidecar+timeout-stop`,
 // `echo-drop:sidecar+stop`) on one al-runner binary that has its .NET sidecar beside it, started as DO starts it
 // (`--dotnet-sidecar <dll>` and one `--dotnet-assembly-dir` per `--assembly-dir`), and writes ONE JSON file:
 // { binarySha256, sidecarSha256, assemblyDirs, assemblyHash, assemblyFiles, requests, cacheListing,

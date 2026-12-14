@@ -271,8 +271,9 @@ export function coarseIdentityTupleOf(
  * 46: R865 (coord task R-871), `swap-additive` and `delete-additive-*` refuse a direct recursion's depth argument, so sites leave the set and their same-tuple twins' ordinals move (measured against master 1aba1bf6: BC.History 24 removed and 4 ordinals moved, DC 2 removed, 0 tuples moved; fixtures, CDO and DO identical); history, --resume and marks recorded under 45 are not carried.
  * 47: R889 (coord task R-883), `empty-block` refuses a block with no statements and `swap-rec-xrec` refuses a field-designating argument and the receiver of a field call whose field argument is qualified, so sites leave the set and their same-tuple twins' ordinals move (BC.History 1,192 removed and 19 ordinals moved, CDO 12, DO 13 and DC 34 removed, 0 tuples moved; fixtures identical); history, --resume and marks recorded under 46 are not carried.
  * 48: R893 (coord task R-894), `swap-find-direction` is hang-refused on a FindFirst, FindLast or Find of a walk's own record inside its `Next()` walk (a swap can rewind the walk), so sites leave the set and their same-tuple twins' ordinals move (DC 12 removed and 4 ordinals moved, BC.History 43 and 2, CDO 2, DO 2, fixtures 1 in sandbox-optin, 0 tuples moved); history, --resume and marks recorded under 47 are not carried.
+ * 49: R14, tree-sitter-al 4.6.0 -> 5.4.0. A `case`'s `else` is now inside `case_body`, so a mutant whose node contains one gets a new hash (master 4b86c01b8: fixtures 1, CDO 74, DO 80, DC 413, all `empty-block`; 0 sites and 0 ordinals moved). And a lone CR now ends a `//` comment, as in alc, so a statement 4.6.0 hid in the comment can take an older twin's ordinal, and the old key names another mutant for unchanged source (`r14-parser-keys.test.ts`). History, --resume and marks recorded under 48 are not carried.
  */
-export const IDENTITY_SCHEME = 48;
+export const IDENTITY_SCHEME = 49;
 
 /**
  * R193: number each mutant among its identity twins in SOURCE order (file, then start offset,

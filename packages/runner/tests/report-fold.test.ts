@@ -113,8 +113,9 @@ function buildWithBaseline(
   const events: RunEventInput[] = [
     {
       type: "mutation-set-generated",
-      siteCount: 1,
-      deployedCount: 1,
+      // No mutant row follows, so none is planned (R1423: a missing row is said in the score sentence).
+      siteCount: 0,
+      deployedCount: 0,
       hangCapableCount: 0,
       totalFiles: 1,
       instrumentableFiles: 1,

@@ -10,6 +10,7 @@ import {
   probeRoot,
   sweepDeadDbDirs,
 } from "../packages/runner/tests/helpers/test-db.ts";
+import { startedWithTmp } from "./leftover-processes.ts";
 import { TEST_DB_REPORT_DIR, pidAlive } from "./verify.ts";
 
 /**
@@ -100,6 +101,9 @@ mkdirSync(tmp);
 process.env.TEMP = tmp;
 process.env.TMP = tmp;
 process.env.TMPDIR = tmp;
+// R1425: the proof that this folder is private, checked by tests/helpers/scratch.ts (`TEST_TMP_ENV`; that file cannot be
+// imported here, it checks the variable at import).
+process.env.LETHAL_TEST_PRIVATE_TMP = tmp;
 
 /**
  * R359: `Bun.spawn` and `Bun.spawnSync` give a child the environment the process STARTED with
@@ -199,8 +203,15 @@ beforeEach(() => {
 afterEach(() => {
   for (const e of lethalEntries()) if (!before.has(e)) made.push(e);
 });
-afterAll(() => {
+/** R1408: how long a process that was just killed may take to go, before the run fails on it. */
+const LEFT_RUNNING_GRACE_MS = 3000;
+afterAll(async () => {
   if (beatPath !== "") rmSync(beatPath, { force: true });
+  let running = startedWithTmp(tmp);
+  for (const t0 = Date.now(); running.length > 0 && Date.now() - t0 < LEFT_RUNNING_GRACE_MS; ) {
+    await Bun.sleep(50);
+    running = startedWithTmp(tmp);
+  }
   judgeFile();
   const stray = lethalEntries();
   // Built BEFORE the removal, and a failed removal is appended rather than thrown: a leaked file
@@ -218,6 +229,11 @@ afterAll(() => {
       "R835: test files left a record in the default quarantine store, where a later file reads it. Give the test its own folder.",
       ...quarantineLeaks,
     );
+  if (running.length > 0)
+    lines.push(
+      "R1408: a test left a process running; the heavy slot stays held until it ends. Kill the process itself, not only its parent (`flock --no-fork`, `exec sleep`, or a group of its own and `killGroup`).",
+      ...running.map((p) => `pid ${p.pid}: ${p.cmd}`),
+    );
   for (const dir of dbChoice.tmpfsRoot !== undefined ? [dbDir, runDir] : [runDir]) {
     try {
       rmSync(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
@@ -229,5 +245,5 @@ afterAll(() => {
   // R648: this hook deletes the temp folders on disk, so the disk sets its time: 0 to 1 ms beside a
   // second full verify, up to 2.45 s with 3 disk writers added (measured, R-648). bun reports a
   // timeout here as "(unnamed)", the shape R648 saw in two files. Its own 30 s timeout is over 10x
-  // that and well under verify's 180 s per-file watchdog.
+  // that and well under verify's 180 s per-file watchdog. R1408 adds at most LEFT_RUNNING_GRACE_MS to it.
 }, 30_000);
