@@ -1197,6 +1197,19 @@ given. History skips a survivor only when every test this session sends was in t
 than that it skips nothing and warns `history-test-scope-changed`, naming the missing tests or that
 the run recorded no scope (every run before R585: a third one-time cost on upgrade).
 
+**Use one results store per scope with `--skip-known-survivors` (R1407).** It reads only the project's latest finished run. Run
+area A, then area B, then area A again in one store, and nothing is skipped for A. With `--only` the same happens when the run in between
+was the whole app. No verdict is wrong; the saving is lost. Give each scope its own store with `--db`. Two warnings tell you:
+`history-hidden-files-changed` when the last run had another `--only` or `--exclude` scope, and `history-nothing-skipped` when no
+mutant matched a survivor of the last run and no other `history-*` warning says why (areas cut by `--lines`, changed code, or an empty store).
+
+**When each flag pays.** `--skip-known-survivors` helps when you run the same scope again with the same test app, for example after an
+edit elsewhere: it leaves out survivors whose own procedure did not change. After any source edit, a survivor whose code stands
+twice in the same procedure name and file is run again. **After an edit to code that a skipped survivor calls, the old result may
+be wrong** (the same holds for a global or a table it uses): run without the flag before you trust the score (R474). After any change to the tests it skips nothing, because a
+new test is what might kill them. `--no-kill-ledger` (bcdev) can help in a first run where most mutants survive: the one measured
+pair, 318 mutants of one file, took 0.69 of the default's test time, but its kills took longer (R1235). Do not expect that figure elsewhere.
+
 **`--skip-known-survivors` checks each survivor's tests (R644).** A survivor ran only against the
 tests that passed at its run's baseline, and its row records them. After this session's baseline, a
 survivor is skipped only when every test that covers it now is one it ran against then. Otherwise it
