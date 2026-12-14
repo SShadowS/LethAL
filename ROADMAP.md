@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**81 of 1388 records have work left (`tracked: PR-NNN` names the coord task).**
+**81 of 1389 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -1228,7 +1228,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1145** · An al-runner launcher prefix (alRunnerV3.launcher), so performance runs can wrap the daemons (perf, stderr capture) while LethAL still hashes and gates the real binary · [R1145.md](docs/roadmap/R1145.md) · tracked: PR-805
 - **R1146** · Adopt al-runner's stopAfterFirstFailure (upstream #8484) for mutant requests: the fork's version cut DO test time 20-23% with 0 moved verdicts (PR-223); re-measure upstream's before use · [R1146.md](docs/roadmap/R1146.md) · tracked: PR-806
 - **R1147** · Keep the serve daemon after a timeout cut? DO restarts after every one (y3: 23, 1,107.6 s of warm-up, about 4.6% of the mutant phase); PERF-15 found the kept daemon answers as a fresh one · [R1147.md](docs/roadmap/R1147.md) · closed 2026-12-14 — a kept daemon would save about 0.3% of request time, and two review findings remain
-- **R1148** · Survived mutants run every covering test, but on DO only 52% of those tests reach the mutated statement: pruning covering tests to the reaching ones (statement grain, codeunit-order safe) is the largest LethAL-owned speed lever left · [R1148.md](docs/roadmap/R1148.md) · tracked: PR-764
+- **R1148** · Survived mutants run every covering test, but on DO only 52% of those tests reach the mutated statement: pruning covering tests to the reaching ones (statement grain, codeunit-order safe) is the largest LethAL-owned speed lever left · [R1148.md](docs/roadmap/R1148.md) · closed 2026-12-14 — pruning single tests gives false survivors (6 of 7,352 kills) and saves 0.4%; whole…
 - **R1149** · Restore leg O1's full corpus-set expectation (every write test passes) when al-runner's P2 lets a partner login's memo reads run with BC's value; until then O1 names the f9116dc96 row-insert refusal as a known coverage loss (PR-233) · [R1149.md](docs/roadmap/R1149.md) · done (PR-477) — on current edge-e5176a9fd (#8239 fixed) O1's CDO set passes every write test in all 8 W and C…
 - **R1150** · The update gate's default pass path accepts a receipt whose applied pin this checkout does not know: no digest check, no ledger row, and `current` can still move to a build every v3 session then refuses · [R1150.md](docs/roadmap/R1150.md) · done (9177f68a8)
 - **R1151** · Merge the kill-pair batches of one packed prefetch call into one batch (PR-242's L2'): PR-241 packs units into one prefetchMutants call, but batchKillPairs still runs per unit, so each unit's few kills pay their own live request · [R1151.md](docs/roadmap/R1151.md) · done (3f0bac764)
@@ -1436,6 +1436,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1423** · The report says `reliability: full` on a run that was stopped early and on a hybrid run's BC half, so a reader of that field alone takes a part's score for the project's · [R1423.md](docs/roadmap/R1423.md) · done (578fcdfbf)
 - **R1424** · verify.ts did not run two steps CI runs, so VERIFY passed and CI failed on a Rust test · [R1424.md](docs/roadmap/R1424.md) · done (9a5d0cf8b)
 - **R1425** · A test run started outside the repo root deleted the scratch folder of every running `lethal run` · [R1425.md](docs/roadmap/R1425.md) · done (b219aa7b2)
+- **R1427** · al-runner v3: mutants in the triggers of a table that no baseline test touches run every green test; on a full DO run 260 of them hold 19.1% of the mutants' lane time, and none was killed · [R1427.md](docs/roadmap/R1427.md) · tracked: PR-882
 
 ---
 
