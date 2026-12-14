@@ -688,7 +688,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1313** · The shaped-survivor recheck (PR-537) keeps a fixed budget (alRunnerV3.recheckBudgetSeconds) and its unreached rows keep the old note: R1299's scaling and PR-596's named shortfall cover the withheld-kill recheck only · [R1313.md](docs/roadmap/R1313.md) · done (16a335bac)
 - **R1331** · lethal verify has no way to leave out a test that is red on the unmutated build, so one red test makes every survivor it is sent to an error: PR-643's half B lost all 7 verdicts to 10 red tests of 272 · [R1331.md](docs/roadmap/R1331.md) · done (1e5dac48a)
 - **R1363** · On BC for Linux, a survivor, or a kill by a mutant OUTSIDE the saving procedure, that goes through a report save's silent false (R1359) is not listed: the per-test baseline join and a survivor listing need a new recorded field · [R1363.md](docs/roadmap/R1363.md) · tracked: PR-835
-- **R1421** · Six `#if` shapes that LethAL mutated correctly are refused since R14, because its list of admitted shapes does not hold them · [R1421.md](docs/roadmap/R1421.md) · open
+- **R1421** · Six `#if` shapes that LethAL mutated correctly are refused since R14, because its list of admitted shapes does not hold them · [R1421.md](docs/roadmap/R1421.md) · tracked: PR-869
 
 ## Backends and tooling
 
