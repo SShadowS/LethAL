@@ -561,7 +561,9 @@ lethal confirm-merge v3.json bc.json --out confirmed.json
 
 The BC run deploys only: the noted survivors, the `no-coverage` rows whose note says v3 refused the
 covering tests, and a seeded sample (default 30) of unnoted survivors. The sample re-measures, for
-your project, how often an unnoted survivor is wrong. `--confirm-sample 0` turns it off. The merge
+your project, how often an unnoted survivor is wrong. `--confirm-sample 0` turns it off.
+Every `survived` mutant marked `[v3-only-alone-tests]` (only tests that ran alone cover it, R1406) is a noted
+survivor, wherever the mark stands in its note. The merge
 writes a separate `lethal-confirmation` file ([schema](schemas/confirmation-v1.schema.json)), not a
 report. Each mutant is marked with who measured it: BC, or v3. A BC `error` is not a measurement, so
 that mutant keeps v3's verdict. A kill on the Linux RDLC stub stays a kill but is counted apart. The
