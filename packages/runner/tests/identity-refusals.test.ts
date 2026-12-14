@@ -598,7 +598,10 @@ class LogBackend implements ExecutionBackend {
   readonly activated: string[] = [];
   deploys = 0;
   private active: string | null = null;
-  constructor(private readonly covered: readonly Covered[]) {}
+  constructor(
+    private readonly covered: readonly Covered[],
+    private readonly redBaseline = false,
+  ) {}
   // R495: a served test app, installed, so the run's identity is proven (as a real bcdev's is).
   private readonly testApp = servesTestApp();
   fetchPublishedAppPackage = this.testApp.fetchPublishedAppPackage;
@@ -627,6 +630,9 @@ class LogBackend implements ExecutionBackend {
     if (id !== null) this.activated.push(id);
   }
   async run(ref: TestMethodRef): Promise<TestVerdict> {
+    if (this.active === null && this.redBaseline) {
+      return { ref, outcome: "fail", durationMs: 5, failureMessage: "red baseline" };
+    }
     if (this.active === null) {
       return {
         ref,
@@ -678,8 +684,8 @@ async function r442World(files: Readonly<Record<string, string>>) {
   await Bun.write(join(testDir, "GoodTests.Codeunit.al"), TEST_AL);
   await Bun.write(join(testDir, "app.json"), testAppJson());
   const store = new ResultsStore(":memory:");
-  const run = async (over: R442Over = {}) => {
-    const backend = new LogBackend(COVERED);
+  const run = async (over: R442Over = {}, redBaseline = false) => {
+    const backend = new LogBackend(COVERED, redBaseline);
     const events: RunEvent[] = [];
     const report = await runSession({
       backend,
@@ -850,7 +856,7 @@ describe("R442: a site hidden from numbering in one run poisons no key in the ne
     expect(lThird.warnings("history-hidden-files-changed")).toEqual([]);
     expect(lThird.warnings(NONE)).toHaveLength(1);
     expect(lThird.warnings(NONE)[0]).toContain("0 mutants were skipped");
-    expect(lThird.warnings(NONE)[0]).toContain(`run ${between.runId}.`);
+    expect(lThird.warnings(NONE)[0]).toContain(`run ${between.runId}, holds`);
     expect(lThird.warnings(NONE)[0]).toContain(REMEDY);
 
     // The same scope twice skips, and without the flag nothing is said.
@@ -858,6 +864,23 @@ describe("R442: a site hidden from numbering in one run poisons no key in the ne
     expect(again.rows("src/Good.al")).toEqual(as(lFirst.rows("src/Good.al"), "known-survivor"));
     expect(again.warnings(NONE)).toEqual([]);
     expect(between.warnings(NONE)).toEqual([]);
+
+    // Survivors matched, but a red baseline let none be skipped: history is not the reason, so it says nothing.
+    const red = await l.run({ ...goodLines, skipKnownSurvivors: true }, true);
+    expect(red.rows("src/Good.al").filter((r) => r.includes("known-survivor"))).toEqual([]);
+    expect(red.warnings(NONE)).toEqual([]);
+
+    // The same scope, the procedure edited: the count and the other reasons are named.
+    const d = await r442World(files);
+    const dFirst = await d.run();
+    await d.write("src/Good.al", obj(GOOD_CU, proc("Compute", "Counter := 2;")));
+    await d.write("src/A.al", obj('table 50100 "Twin"', Z()));
+    const edited = await d.run({ skipKnownSurvivors: true });
+    expect(edited.warnings(NONE)).toHaveLength(1);
+    const recorded = dFirst.report.mutants.filter((m) => m.verdict === "survived").length;
+    expect(recorded).toBeGreaterThan(0);
+    expect(edited.warnings(NONE)[0]).toContain(`holds ${recorded} survivor(s)`);
+    expect(edited.warnings(NONE)[0]).toContain("the code of those mutants changed since");
 
     // An empty store: no run number and no remedy that would not help.
     const e = await r442World(files);

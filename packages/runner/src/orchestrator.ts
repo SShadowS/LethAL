@@ -10948,7 +10948,10 @@ async function runSessionBody(
   // R1281 (PR-561): likewise for its BC-build warning.
   let historyBcBuildWarned = false;
   // R1407: what the history filter read, once a batch asked it. `runId` absent: no finished run, or a refused one.
-  let historyRead: { readonly runId?: number } | undefined;
+  // `candidates`: this session's mutants, over all batches so far, that matched a survivor of that run.
+  let historyRead:
+    | { readonly runId?: number; readonly survivors: number; readonly candidates: number }
+    | undefined;
 
   // Layer 5C-B1 (design §6 step 1): acquire the machine-global lease BEFORE the first deploy —
   // outside the try/finally below, since a failed acquire has nothing to release. Everything from
@@ -11688,7 +11691,6 @@ async function runSessionBody(
           },
         },
       );
-      historyRead = prior;
       // Sol run 002: never a mutant whose refusal is known only after deploy (`carryBarred`).
       // R644: these are CANDIDATES, with the tests each one faced in that run. They stay inside
       // `execute` through the compile bisect, the no-green branch and coverage (review I1), and
@@ -11709,6 +11711,11 @@ async function runSessionBody(
         }
         candidates.set(m.mutantId, faced);
       }
+      historyRead = {
+        ...(prior.runId !== undefined ? { runId: prior.runId } : {}),
+        survivors: prior.keys.size,
+        candidates: (historyRead?.candidates ?? 0) + candidates.size,
+      };
       let execute = [...runnable];
 
       // 3. deploy — always, even for in-memory backends: they need the
@@ -13068,16 +13075,13 @@ async function runSessionBody(
     });
   }
 
-  // R1407: the flag was given and skipped nothing, and no warning above said why.
+  // R1407: the flag was given, no mutant matched a survivor, and no warning above said why. With a match, a mutant that
+  // was still not skipped has another reason (a stopped run, a red baseline, no coverage), so nothing is said here.
   if (
     (cfg.skipKnownSurvivors ?? false) &&
     historyRead !== undefined &&
-    !outcomes.some((o) => o.verdict === "known-survivor") &&
-    !collectedEvents.some(
-      (e) =>
-        e.type === "warning" &&
-        (e.code.startsWith("history-") || e.code === "carry-refused-renumbered"),
-    )
+    historyRead.candidates === 0 &&
+    !collectedEvents.some((e) => e.type === "warning" && e.code.startsWith("history-"))
   ) {
     emit({
       type: "warning",
@@ -13085,7 +13089,7 @@ async function runSessionBody(
       message: `[lethal] --skip-known-survivors: 0 mutants were skipped: ${
         historyRead.runId === undefined
           ? "this results store holds no finished run of this project."
-          : `no mutant of this run could be skipped on a survivor of the latest finished run, run ${historyRead.runId}. ${HISTORY_ONE_STORE_PER_SCOPE}`
+          : `the latest finished run, run ${historyRead.runId}, holds ${historyRead.survivors} survivor(s) that may be skipped, and none matches a mutant this run looked at. Possible reasons: that run had another scope, the code of those mutants changed since, or the same code stands in more than one place. ${HISTORY_ONE_STORE_PER_SCOPE}`
       }`,
     });
   }
