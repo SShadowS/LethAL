@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**94 of 1379 records have work left (`tracked: PR-NNN` names the coord task).**
+**91 of 1379 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -352,7 +352,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R893** · swap-find-direction on a FindLast that skips ahead inside a Next() walk of the same record is not hang-refused: the swapped FindFirst rewinds the walk, and on BC the run stranded and quarantined the tier · [R893.md](docs/roadmap/R893.md) · done (efa3d4bb)
 - **R895** · v3 runs the app's GUI branch and bcdev the non-GUI one: a Confirm through ConfirmManagement.GetResponseOrDefault is asked on v3 and skipped on BC, so the two backends kill different mutants · [R895.md](docs/roadmap/R895.md) · done (a4f2bad2): the branch is named in the report, and `alRunnerV3.noClient` runs v3 without a client…
 - **R896** · The hang check covers only Tier-1 operators: a Tier-2 mutation inside a loop is never hang-refused · [R896.md](docs/roadmap/R896.md) · done (5fc624e8) — five Tier-2 hang rules (P1, P1b, P2, P5, P6) in openItemHangRefuses; remove-commit polls a…
-- **R899** · itest:tables failed once on lost-ack-unreadable (RunMutant HTTP 500, BC's 'Failed to compare two elements in the array'), and the operation it had claimed stayed orphaned, which took bc2 to container-needs-recycle · [R899.md](docs/roadmap/R899.md) · tracked: PR-752
+- **R899** · itest:tables failed once on lost-ack-unreadable (RunMutant HTTP 500, BC's 'Failed to compare two elements in the array'), and the operation it had claimed stayed orphaned, which took bc2 to container-needs-recycle · [R899.md](docs/roadmap/R899.md) · closed 2026-12-14 — no build: the likely cause is a server out of memory, and going on after it would be wrong
 - **R902** · Two more ways LethAL emitted AL that alc rejects, found by the BC.History re-hunt with assembly probing paths · [R902.md](docs/roadmap/R902.md) · done (06fe903e)
 - **R903** · A carried verdict's execution context takes the CURRENT backend's GUI label: harmless while every resume is same-backend, wrong if a cross-backend resume is ever allowed · [R903.md](docs/roadmap/R903.md) · closed 2026-11-10 — not reachable: both resume paths refuse a run from another backend; reopen with any…
 - **R904** · v3 with test data off and a partly red baseline scores mutants against the few green tests, and the report never says the data was off · [R904.md](docs/roadmap/R904.md) · done (421523a8)
@@ -1408,7 +1408,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1387** · On `current` edge-0419267d4, a DO al-runner-v3 run stops on `al-runner-v3-entries-warmup-disagrees` (codeunit 68874), where the same run on edge-a71594324 passes: this blocks DO speed work on current · [R1387.md](docs/roadmap/R1387.md) · done (f18e30593): PR-741 — the warm-up sends the tail cut where safe; split1's DO run on 0419267d4 completes…
 - **R1386** · bc4 and bc5 stay pinned to LethAL Control 1.0.0.29 for a paused series, though a restart wipes them, and the reach prune needs 1.0.0.34; any other DO work there is blocked · [R1386.md](docs/roadmap/R1386.md) · done (f3d0b68f1): option (a), --control-pin pr309 plus scripts/control-pin-check.ts (PR-738)
 - **R1388** · LethAL assumes that cutting a test from an al-runner-v3 entry (`excludeTests`) never changes the other tests' rows; on edge-0419267d4 it does, and the warm-up check stops the session on it (R1387's cause) · [R1388.md](docs/roadmap/R1388.md) · done (f18e30593)
-- **R1389** · Serve-safe refusal entries match the WHOLE refusal text, so any upstream rewording of a kept refusal fails the al-runner v3 gate (edge 529ff818c, 2026-12-10); key them by a stable part instead · [R1389.md](docs/roadmap/R1389.md) · tracked: PR-749
+- **R1389** · Serve-safe refusal entries match the WHOLE refusal text, so any upstream rewording of a kept refusal fails the al-runner v3 gate (edge 529ff818c, 2026-12-10); key them by a stable part instead · [R1389.md](docs/roadmap/R1389.md) · done (fe16870ae)
 - **R1390** · The mutant verdict paths rest on "a tail cut of an al-runner-v3 entry changes no earlier row", which PR-741 measured on 2 builds but nothing guards on a new build: add a leg C fact to the v3 update gate · [R1390.md](docs/roadmap/R1390.md) · done (2b50a520a)
 - **R1395** · Measuring error: "edge 529ff818c refuses 5 more of DO codeunit 68874's tests" came from a probe without demo data, not from the build; `current` edge-c45721d7d passes all 9 · [R1395.md](docs/roadmap/R1395.md) · closed 2026-12-14 — a measuring error: the probe's arms on the new build ran without demo data; with it…
 - **R1391** · Where the al-runner-v3 warm-up does not take PR-741's tail cut, it still sends R1004's MID cut, with R1388's hazard and no notice · [R1391.md](docs/roadmap/R1391.md) · done (2b50a520a)
@@ -1425,7 +1425,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1404** · A very long seeding run would store no replay evidence even on a healthy tier: one hot stretch refuses the rest of the run, and 3 of 3 earlier healthy runs of 7,500 readings or more had one · [R1404.md](docs/roadmap/R1404.md) · closed 2026-12-14 — by the orchestrator's ruling nobody will store evidence from a full-area seeding run, so…
 - **R1407** · --skip-known-survivors skips nothing when a run of another scope came in between in the same store: it reads only the project's latest finished run, and its warning does not say how to avoid that · [R1407.md](docs/roadmap/R1407.md) · tracked: PR-854
 - **R1408** · Script tests kill `flock <file> sleep 30` and `bash <script>` but not the `sleep` inside, so each VERIFY and docs check leaves sleeps behind and the heavy slot stays held for them: 5 to 25 s measured, up to 60 s possible · [R1408.md](docs/roadmap/R1408.md) · done (a9b9d78d5)
-- **R1411** · LethAL advises `alRunnerV3.noClient`, but on Document Output al-runner refuses every test codeunit it tried without a client, and no LethAL message says that the setting is the cause · [R1411.md](docs/roadmap/R1411.md) · tracked: PR-859
+- **R1411** · LethAL advises `alRunnerV3.noClient`, but on Document Output al-runner refuses every test codeunit it tried without a client, and no LethAL message says that the setting is the cause · [R1411.md](docs/roadmap/R1411.md) · done (b73c859ce)
 - **R1413** · v3: since the echo drop, LethAL waits for each test timeout twice: a request without echoes that is cut has no entry summaries, so nothing proves its rows, and it is sent again with echoes · [R1413.md](docs/roadmap/R1413.md) · done (7097bb897)
 
 ---
