@@ -1,5 +1,13 @@
 import { afterAll, afterEach, beforeEach } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -199,8 +207,33 @@ beforeEach(() => {
 afterEach(() => {
   for (const e of lethalEntries()) if (!before.has(e)) made.push(e);
 });
-afterAll(() => {
+/**
+ * R1408: the live processes this run started: a child's environment holds this run's own TMPDIR. The heavy slot stays
+ * held until they end. Linux only, and a child started without that variable is not seen.
+ */
+function leftRunning(): string[] {
+  if (process.platform !== "linux") return [];
+  const found: string[] = [];
+  for (const pid of readdirSync("/proc")) {
+    if (!/^\d+$/.test(pid) || Number(pid) === process.pid) continue;
+    try {
+      if (!readFileSync(`/proc/${pid}/environ`, "utf8").split("\0").includes(`TMPDIR=${tmp}`))
+        continue;
+      const cmd = readFileSync(`/proc/${pid}/cmdline`, "utf8").replaceAll("\0", " ").trim();
+      found.push(`pid ${pid}: ${cmd.slice(0, 200)}`);
+    } catch {} // it has ended, or it is another user's
+  }
+  return found;
+}
+/** How long a process that was just killed may take to go. */
+const LEFT_RUNNING_GRACE_MS = 3000;
+afterAll(async () => {
   if (beatPath !== "") rmSync(beatPath, { force: true });
+  let running = leftRunning();
+  for (const t0 = Date.now(); running.length > 0 && Date.now() - t0 < LEFT_RUNNING_GRACE_MS; ) {
+    await Bun.sleep(50);
+    running = leftRunning();
+  }
   judgeFile();
   const stray = lethalEntries();
   // Built BEFORE the removal, and a failed removal is appended rather than thrown: a leaked file
@@ -217,6 +250,11 @@ afterAll(() => {
     lines.push(
       "R835: test files left a record in the default quarantine store, where a later file reads it. Give the test its own folder.",
       ...quarantineLeaks,
+    );
+  if (running.length > 0)
+    lines.push(
+      "R1408: a test left a process running; the heavy slot stays held until it ends. Kill the process itself, not only its parent (`flock --no-fork`, `exec sleep`).",
+      ...running,
     );
   for (const dir of dbChoice.tmpfsRoot !== undefined ? [dbDir, runDir] : [runDir]) {
     try {
