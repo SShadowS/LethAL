@@ -8864,29 +8864,52 @@ describe("R1014: the mutant phase honours a spent budget and a stop signal betwe
     }
 
     // Seen live (PR-880, the forced race): the second signal closed the daemons between a lane's start of one and its request.
-    for (const signal of [true, false]) {
-      test(`a daemon closed from outside just before a lane sends to it: ${signal ? "no test result under a stop signal" : "a loud error without one"}`, async () => {
+    // `send`: the lane's daemon is gone before the request looks it up. `watcher`: a lane's own signal watcher closed it.
+    for (const [at, signal] of [
+      ["assertBound", true],
+      ["assertBound", false],
+      ["send", true],
+      ["send", false],
+      ["watcher", true],
+    ] as const) {
+      test(`a daemon closed from outside just before a lane sends to it (${at}): ${signal ? "no test result under a stop signal" : "a loud error without one"}`, async () => {
         const { r } = await badRig({ start: '{"ready":true}', signal: "never" });
         const raw = r.b as unknown as {
           stopHandle: unknown;
           assertBound: (l: unknown) => Promise<void>;
+          send: (l: unknown, ...rest: unknown[]) => Promise<unknown>;
+          closeLane: (l: unknown, reason: string) => Promise<void>;
         };
         const view = r.views[0];
         const [ref] = SUITE1;
         if (view === undefined || ref === undefined) throw new Error("no lane or no test");
-        const real = raw.assertBound.bind(r.b);
         let closed = false;
-        raw.assertBound = async (l) => {
-          await real(l);
+        const closeOnce = async (l: unknown): Promise<void> => {
           if (closed) return;
           closed = true;
           raw.stopHandle = handle({ spent: () => signal, signalled: () => signal });
-          await r.b.closeDaemons();
+          if (at === "watcher") await raw.closeLane(l, "stop-signal");
+          else await r.b.closeDaemons();
         };
+        const bound = raw.assertBound.bind(r.b);
+        const send = raw.send.bind(r.b);
+        if (at === "send")
+          raw.send = async (l, ...rest) => {
+            await closeOnce(l);
+            return await send(l, ...rest);
+          };
+        else
+          raw.assertBound = async (l) => {
+            await bound(l);
+            await closeOnce(l);
+          };
         await view.activate("M0001");
         const run = view.run(ref, OPTS);
         if (signal) expect(["pass", "fail", "timeout"]).not.toContain((await run).outcome);
-        else await expect(run).rejects.toThrow("runEntries called before start()");
+        else
+          await expect(run).rejects.toThrow(
+            at === "send" ? "send() without a daemon" : "runEntries called before start()",
+          );
         expect(closed).toBe(true);
       });
     }

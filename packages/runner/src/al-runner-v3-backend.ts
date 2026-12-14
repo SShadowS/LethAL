@@ -4138,6 +4138,9 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   ): Promise<void> {
     const keys = lane.daemonKeys();
     const phase = lane.inFlight ?? "idle";
+    // R1426: the second signal and the signal watchers close a daemon under a running lane.
+    if ((reason === "session-end" || reason === "stop-signal") && this.realStop())
+      lane.markClosedForStop();
     if ((await lane.closeDaemon()) === 0) return;
     // PR-100: the next warm-up of each MUTANT-phase mode closed here is caused by this close; routine
     // closes cost no warm-up of their own, and a redeploy is noted on every lane (`noteDeploy`).
@@ -10453,13 +10456,14 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     return sha256OfFile(path);
   }
 
-  /** R1426: a request that gave no answer while a stop signal is there (not the memory guard's stop, which kills nothing). */
+  /** R1426: a stop signal is there (not the memory guard's stop, which kills nothing). */
+  private realStop(): boolean {
+    return this.stopHandle?.signalled() === true && !this.memoryStopped;
+  }
+
+  /** R1426: a request that gave no answer while a stop signal is there. */
   private endedByStop(err: unknown): boolean {
-    return (
-      err instanceof AlRunnerServerRequestError &&
-      this.stopHandle?.signalled() === true &&
-      !this.memoryStopped
-    );
+    return err instanceof AlRunnerServerRequestError && this.realStop();
   }
 
   /** R1426: true when a stop signal is there, or comes within the wait: the daemons may be killed first. The memory guard's
@@ -10986,10 +10990,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
 
   /** R766 (b): every lane's daemon; all are tried even if one close fails, then the first failure is thrown. */
   private async closeAllDaemons(reason: "deploy" | "session-end"): Promise<void> {
-    if (reason === "deploy")
-      for (const l of this.laneList) l.noteDeploy(); // PR-100
-    else if (this.stopHandle?.signalled() === true && !this.memoryStopped)
-      for (const l of this.laneList) l.markClosedForStop(); // R1426: a second signal closes them under running lanes
+    if (reason === "deploy") for (const l of this.laneList) l.noteDeploy(); // PR-100
     const done = await Promise.allSettled(this.laneList.map((l) => this.closeLane(l, reason)));
     for (const d of done) if (d.status === "rejected") throw d.reason;
   }
@@ -11048,6 +11049,11 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   ): Promise<SendAnswer> {
     const daemon = lane.daemonFor(mode);
     const s = this.serveStopSeconds();
+    if (daemon === undefined && this.realStop())
+      throw new AlRunnerServerRequestError(
+        "eof",
+        "a stop signal closed the daemon before this request",
+      ); // R1426
     if (daemon === undefined || s === undefined)
       throw new Error("al-runner-v3: send() without a daemon");
     // PR-24 (L2): a restarted daemon's lazy warm-up is not counted toward R952's request bound, so the
