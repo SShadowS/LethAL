@@ -94,6 +94,9 @@ export interface ElementsReport {
       readonly mutationScore: SessionReport["mutationScore"];
       readonly notRunAtBaseline?: SessionReport["notRunAtBaseline"];
       readonly survivorsBesideUnrunTests?: SessionReport["survivorsBesideUnrunTests"];
+      /** R199: for the page's scope box: a run stopped early, and `notRunLine`, which goes beside every score (PR-381). */
+      readonly timeBudget?: SessionReport["timeBudget"];
+      readonly notRunText?: string;
     };
   };
 }
@@ -203,7 +206,7 @@ export function lossesFor(report: SessionReport): string[] {
   const notRunText = notRunLine(report);
   if (notRunText !== undefined) {
     losses.push(
-      `${notRunText}: the page's score is the viewer bundle's own and carries no qualification. The text is on each survivor's description and in config.lethal (PR-381, R1197).`,
+      `${notRunText}: the viewer's own score carries no qualification. The text is on each survivor's description and in config.lethal (PR-381, R1197).`,
     );
   }
   if (report.backend === BCDEV_CLIENT && !isClientFencedMode(report.coverageMode)) {
@@ -216,8 +219,8 @@ export function lossesFor(report: SessionReport): string[] {
       "the JSON: the schema describes MUTANTS, not the run that produced them, so a narrowed run " +
       "looks like a full project's there, and its 'of total' score counts no-coverage against the " +
       "suite where LethAL's does not. They travel with the file in `config.lethal.validity` (R199). " +
-      "The page of `--format mutation-elements-html` shows the scope and LethAL's score above the " +
-      "viewer when the run was not a full one; it does not list the caveats.",
+      "The page of `--format mutation-elements-html` shows the scope, LethAL's score and the caveats' " +
+      "names above the viewer when the run did not measure the whole project.",
   );
   return losses;
 }
@@ -230,18 +233,35 @@ export const ELEMENTS_BUNDLE_INTEGRITY =
 
 /**
  * R199: what the viewer does not show: that the score is not a whole project's, and which of its two figures is
- * LethAL's. From the report's own `validity`; nothing for a `full` run.
+ * LethAL's. From the report's own `validity`; nothing for a run that measured the whole project. `reliability` alone does
+ * not say that: it stays `full` on a run stopped early and on a hybrid run's BC half, which only their caveats name.
  */
 function scopeHeader(run: ElementsReport["config"]["lethal"]): string[] {
+  if (run.validity === undefined || run.counts === undefined)
+    throw new Error(
+      "this report has no `validity` or no `counts` (it is older than they are), so a page could not say what its score covers. Export it with --format mutation-elements, or run LethAL again.",
+    );
   const { reliability, scoreDescribes, caveats, baselineTests } = run.validity;
-  if (reliability === "full") return [];
+  const stoppedEarly = run.timeBudget !== undefined && run.timeBudget.afterMainPass !== true;
+  if (reliability === "full" && !caveats.includes("narrowed") && !stoppedEarly) return [];
   const score = run.mutationScore === null ? "n/a" : `${(run.mutationScore * 100).toFixed(1)}%`;
-  const tests = `${baselineTests.total} test(s) ran at baseline${caveats.includes("tests-narrowed") ? ", only part of the test suite" : ""}`;
+  const notInScore = [
+    ...(run.counts.noCoverage > 0 ? [`${run.counts.noCoverage} no-coverage mutant(s)`] : []),
+    ...(run.counts.knownSurvivors > 0
+      ? [`${run.counts.knownSurvivors} known survivor(s) carried from an earlier run`]
+      : []),
+  ];
+  const lines = [
+    `Scope: ${scoreDescribes}. Tests in the run: ${baselineTests.total}${caveats.includes("tests-narrowed") ? ", only part of the test suite" : ""}.`,
+    ...(stoppedEarly ? ["The run was stopped early, so not every mutant was measured."] : []),
+    `LethAL's mutation score: ${score}.${notInScore.length > 0 ? ` The viewer's "of total" figure also counts ${notInScore.join(" and ")} as not killed; LethAL's score leaves them out.` : ""}`,
+    ...(run.notRunText !== undefined ? [run.notRunText] : []),
+    `Run: ${reliability}. Caveats: ${caveats.join(", ")}.`,
+  ];
   return [
     '<div id="lethal-scope" role="note" style="font-family:sans-serif;padding:12px 16px;background:#fff3cd;color:#332701;border-bottom:2px solid #997404">',
-    `<strong>This is not a score for the whole project (${reliability}).</strong>`,
-    `<p>Scope: ${Bun.escapeHTML(scoreDescribes)}. ${tests}.</p>`,
-    `<p>LethAL's mutation score: <strong>${score}</strong>. The page's "of total" figure also counts the ${run.counts.noCoverage} mutant(s) that no test covers as not killed; LethAL's score leaves them out.</p>`,
+    "<strong>This is not a score for the whole project.</strong>",
+    ...lines.map((l) => `<p>${Bun.escapeHTML(l)}</p>`),
     "</div>",
   ];
 }
@@ -441,6 +461,8 @@ export async function toMutationElements(
           ...(report.survivorsBesideUnrunTests !== undefined
             ? { survivorsBesideUnrunTests: report.survivorsBesideUnrunTests }
             : {}),
+          ...(report.timeBudget !== undefined ? { timeBudget: report.timeBudget } : {}),
+          ...(notRunText !== undefined ? { notRunText } : {}),
         },
       },
     },

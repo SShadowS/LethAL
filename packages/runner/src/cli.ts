@@ -1198,7 +1198,8 @@ EXPORT — R178. Projects a finished report into a format a CI system can DISPLA
                              interchange JSON (the Stryker dashboard and other renderers read it).
                              'mutation-elements-html' writes one HTML page holding that JSON; the
                              page loads the Stryker elements bundle from jsDelivr (pinned,
-                             integrity-checked), so it needs network access when opened. Azure
+                             integrity-checked), so it needs network access when opened. A run that
+                             did not measure the whole project says so in a box at the top. Azure
                              DevOps' PublishMutationReport reads an HTML report; whether its tab
                              renders this page is not measured. No default on purpose — one would
                              make the next format a silent behaviour change
