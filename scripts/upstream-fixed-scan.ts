@@ -37,6 +37,7 @@ export interface GhComment {
 export interface GhIssue {
   readonly number: number;
   readonly title: string;
+  readonly author?: { readonly login?: string };
   readonly comments?: readonly GhComment[];
   readonly state?: string;
   readonly stateReason?: string | null;
@@ -76,6 +77,8 @@ export interface ScanRow {
   readonly ours?: readonly number[];
   /** The regression entries of this issue and of `ours`. */
   readonly entries: readonly string[];
+  /** The issues of ours in this row that have no regression entry: another one's entry says nothing about them. */
+  readonly noEntry: readonly number[];
   /** Present only when a repro report was given and the issue has entries. */
   readonly repro?: { readonly differ: number; readonly match: number; readonly other: number };
 }
@@ -180,6 +183,10 @@ export async function scan(deps: ScanDeps, issues: readonly GhIssue[]): Promise<
     const entries = [issue.number, ...(issue.ours ?? [])].flatMap((n) =>
       entriesOf(deps.manifest, n),
     );
+    const self = issue.ours === undefined || issue.author?.login === OUR_LOGIN;
+    const noEntry = [...(self ? [issue.number] : []), ...(issue.ours ?? [])].filter(
+      (n) => entriesOf(deps.manifest, n).length === 0,
+    );
     // The newest maintainer comment that names a commit the clone knows: a later "thanks" hides nothing.
     let comment: GhComment | undefined;
     let builds: string[] = [];
@@ -215,6 +222,7 @@ export async function scan(deps: ScanDeps, issues: readonly GhIssue[]): Promise<
       ...(comment !== undefined ? { excerpt: excerptOf(comment.body ?? "") } : {}),
       ...(issue.ours !== undefined ? { ours: issue.ours } : {}),
       entries,
+      noEntry,
       ...(deps.reproRows !== undefined && entries.length > 0
         ? { repro: summariseRepros(deps.reproRows, entries) }
         : {}),
@@ -237,9 +245,12 @@ export function actionRows(rows: readonly ScanRow[]): { row: ScanRow; why: strin
   const out: { row: ScanRow; why: string }[] = [];
   for (const row of rows) {
     if (row.class !== "build-named-in-current") continue;
-    if (row.entries.length === 0)
-      out.push({ row, why: "no regression entry: build one, run it, comment (PR-58)" });
-    else if (row.repro !== undefined && row.repro.differ > 0)
+    if (row.noEntry.length > 0)
+      out.push({
+        row,
+        why: `no regression entry for ${row.noEntry.map((n) => `#${n}`).join(",")}: build one, run it, comment (PR-58)`,
+      });
+    if (row.repro !== undefined && row.repro.differ > 0)
       out.push({
         row,
         why: `entry still differs from BC in ${row.repro.differ} test(s): step 1 only, or not fixed`,
@@ -270,7 +281,9 @@ export function formatRows(rows: readonly ScanRow[]): string[] {
 
 /** The most issues one list call reads; a list that comes back full is reported as maybe cut off. */
 export const LIST_LIMIT = 1000;
-const ISSUE_FIELDS = "number,title,comments,state,stateReason,closedAt";
+const ISSUE_FIELDS = "number,title,author,comments,state,stateReason,closedAt";
+/** So many single issues that cannot be read mean GitHub is down: give up instead of waiting for each one's time limit. */
+const MAX_FAILED_READS = 3;
 
 export async function listOurIssues(
   gh: ScanDeps["gh"],
@@ -293,19 +306,28 @@ export async function listOurIssues(
   return JSON.parse(out) as GhIssue[];
 }
 
-/** The issue a closed duplicate went into: the newest maintainer comment that says "combined/folded/merged into #N". */
+/**
+ * The issue a closed one went into: the newest maintainer comment that says "combined/folded/merged into #N" or "duplicate of
+ * #N". ponytail: one target per comment, as in all 43 real ones (2026-12-14); follow a list if upstream ever writes one.
+ */
 function foldTarget(issue: GhIssue): number | undefined {
   for (const c of maintainerComments(issue.comments ?? [])) {
-    const n = /\b(?:combined|folded|merged) into #(\d+)/i.exec(unquoted(c.body ?? ""))?.[1];
+    const n = /\b(?:(?:combined|folded|merged) into|duplicate of) #(\d+)/i.exec(
+      unquoted(c.body ?? ""),
+    )?.[1];
     if (n !== undefined) return Number(n);
   }
   return undefined;
 }
 
+/** Closed as a duplicate, or as not planned with a comment that names the issue it went into (#7996). */
+const isFold = (i: GhIssue) =>
+  i.stateReason === "DUPLICATE" || (i.stateReason === "NOT_PLANNED" && foldTarget(i) !== undefined);
+
 /**
- * R1422: upstream closes an issue of ours as a duplicate and goes on in another one, often its own. A fold is the state reason
- * DUPLICATE plus the comment `foldTarget` reads. Each of ours is followed to the end of its chain, worked out anew on each
- * run. `issues` are the OPEN ends with the numbers of ours in them; `notes` name every one of ours with no open end.
+ * R1422: upstream folds an issue of ours (`isFold`) and goes on in another one, often its own. Each of ours is followed to the
+ * end of its chain, worked out anew on each run. `issues` are the OPEN ends with the numbers of ours in them; `notes` name
+ * every folded one of ours with no open end.
  */
 export async function foldedTargets(
   gh: ScanDeps["gh"],
@@ -334,13 +356,14 @@ export async function foldedTargets(
     return p;
   };
 
+  const failed = new Set<number>();
   const ends = new Map<number, { issue: GhIssue; ours: number[] }>();
   /** The chain's open end, or why there is none. */
   const follow = async (start: GhIssue): Promise<GhIssue | string> => {
     const chain = [start.number];
     let at = start;
     while (at.state !== "OPEN") {
-      if (at.stateReason !== "DUPLICATE")
+      if (!isFold(at))
         return `ended in #${at.number}, closed ${at.closedAt?.slice(0, 10) ?? "-"} (${at.stateReason || "no reason"}): ${stored(start.number)}`;
       const next = foldTarget(at);
       const via = at === start ? "is" : `went into #${at.number}, which is`;
@@ -352,13 +375,18 @@ export async function foldedTargets(
       try {
         at = await view(next);
       } catch (err) {
+        failed.add(next);
+        if (failed.size >= MAX_FAILED_READS)
+          throw new Error(
+            `${failed.size} folded issues could not be read, the last #${next}: ${String(err)}`,
+          );
         return `went into #${next}, which could not be read: ${String(err).slice(0, 200)}`;
       }
     }
     return at;
   };
   for (const i of ourClosed) {
-    if (i.stateReason !== "DUPLICATE") continue;
+    if (!isFold(i)) continue;
     const end = await follow(i);
     if (typeof end === "string") {
       notes.push(`folded: #${i.number} ${end}`);

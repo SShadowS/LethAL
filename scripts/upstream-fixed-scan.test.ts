@@ -431,13 +431,19 @@ describe("folded issues", () => {
   function gh(ourOpen: GhIssue[], ourClosed: GhIssue[], others: GhIssue[]) {
     const views: number[] = [];
     const run = readOnlyGh(async (a) => {
+      // like the real gh: only the fields that --json asks for come back
+      const fields = (a[a.indexOf("--json") + 1] ?? "").split(",");
+      const only = (i: GhIssue) =>
+        Object.fromEntries(Object.entries(i).filter(([k]) => fields.includes(k)));
       if (a[1] === "list")
-        return JSON.stringify(a[a.indexOf("--state") + 1] === "closed" ? ourClosed : ourOpen);
+        return JSON.stringify(
+          (a[a.indexOf("--state") + 1] === "closed" ? ourClosed : ourOpen).map(only),
+        );
       const n = Number(a[2]);
       views.push(n);
       const hit = [...ourOpen, ...ourClosed, ...others].find((i) => i.number === n);
       if (hit === undefined) throw new Error(`no issue ${n}`);
-      return JSON.stringify(hit);
+      return JSON.stringify(only(hit));
     });
     return { run, views };
   }
@@ -473,6 +479,49 @@ describe("folded issues", () => {
     const text = (await fixedScanLines(d)).join("\n");
     expect(text).toContain("entries: u100-a | repro: 1 differ, 0 match");
     expect(text).toContain("#200: entry still differs from BC in 1 test(s)");
+    expect(text).not.toContain("no regression entry"); // #200 is not ours, so it needs none
+  });
+
+  test("one of ours with no entry is an action, although another in the same issue has one", async () => {
+    // the real pair #10291 and #7916, both in #10295
+    const { run } = gh(
+      [],
+      [fold(101, "Combined into #200."), fold(100, "Combined into #200.")],
+      [open(200, "Done in `bd44b20ea`.")],
+    );
+    const { d } = deps({
+      gh: run,
+      reproRows: [{ repro: "u100-a", test: "t", change: "still-matches" }],
+    });
+    expect((await fixedScanLines(d)).join("\n")).toContain("#200: no regression entry for #101:");
+  });
+
+  test("an open issue of ours that took another over needs its own entry too", async () => {
+    const mine = { ...open(200, "Done in `bd44b20ea`."), author: { login: "SShadowS" } };
+    const { run } = gh([mine], [fold(100, "Combined into #200.")], []);
+    const text = (await fixedScanLines(deps({ gh: run }).d)).join("\n");
+    expect(text).toContain("#200: no regression entry for #200:");
+  });
+
+  test("not planned with 'Duplicate of #N' is a fold; not planned without it is not", async () => {
+    const { run } = gh(
+      [],
+      [
+        fold(7996, "Duplicate of #9322, which tracks the same shapes.", "NOT_PLANNED"),
+        fold(8267, "Closing as answered. See #9999.", "NOT_PLANNED"),
+      ],
+      [open(9322)],
+    );
+    const got = await foldedTargets(run, []);
+    expect(got.issues.map((i) => [i.number, i.ours])).toEqual([[9322, [7996]]]);
+    expect(got.notes).toEqual([]);
+  });
+
+  test("GitHub that fails on the single issues stops the scan, so the daily says it did not run", async () => {
+    const closed = [1, 2, 3, 4].map((n) => fold(n, `Combined into #${400 + n}.`));
+    const { run, views } = gh([], closed, []);
+    await expect(foldedTargets(run, [])).rejects.toThrow("3 folded issues could not be read");
+    expect(views).toEqual([401, 402, 403]);
   });
 
   test("a target that is one of our open issues is one row, not two", async () => {
@@ -491,10 +540,13 @@ describe("folded issues", () => {
         fold(1, "Combined into #404."),
         fold(2, "Thanks."),
         fold(3, "Combined into #4."),
+        fold(5, "Combined into #6."),
       ],
       [
         { ...fold(9656, "Merged.", "COMPLETED"), closedAt: "2026-12-07T10:00:00Z" },
         fold(4, "Merged into #3."),
+        fold(6, "Merged into #7."),
+        fold(7, "Merged into #6."),
       ],
     );
     const { d } = deps({
@@ -515,6 +567,9 @@ describe("folded issues", () => {
       "folded: #2 is closed as a duplicate, but no maintainer comment says of what",
     );
     expect(lines).toContain("folded: #3 goes round in a loop: #3 > #4 > #3");
+    expect(lines).toContain("folded: #5 goes round in a loop: #5 > #6 > #7 > #6"); // not back to the start
+    const noRows = (await fixedScanLines(deps({ gh: run }).d)).join("\n");
+    expect(noRows).toContain("(COMPLETED): entries: u100-a, not run");
   });
 
   test("the newest maintainer comment that names a target wins; ours and a quote never count", async () => {
@@ -532,10 +587,12 @@ describe("folded issues", () => {
 
   test("a list that came back full may be cut off, and the output says so", async () => {
     const many = Array.from({ length: LIST_LIMIT }, (_, k) => open(k + 1));
-    const { run } = gh(many, [], []);
-    expect((await foldedTargets(run, many)).notes.join("\n")).toContain(
-      `our open issues: ${LIST_LIMIT} read, the limit; the list may be cut off`,
-    );
+    const { run } = gh(many, many, []);
+    const notes = (await foldedTargets(run, many)).notes;
+    for (const what of ["open", "closed"])
+      expect(notes).toContain(
+        `our ${what} issues: ${LIST_LIMIT} read, the limit; the list may be cut off`,
+      );
   });
 });
 
