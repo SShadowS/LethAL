@@ -8,6 +8,7 @@ import {
   toMutationElements,
   toMutationElementsHtml,
 } from "../src/mutation-elements";
+import { notRunLine } from "../src/not-run-survivors";
 import type { MutantOutcome, SessionReport } from "../src/report";
 
 /**
@@ -484,11 +485,13 @@ describe("R1080: the HTML page", () => {
     } as never);
     expect(html).not.toContain(tag);
     expect(html.split("&lt;img src=x&gt;").length - 1).toBe(3);
-    const { report: out } = await toMutationElements(run("narrowed", ["narrowed"]), OPTS);
-    const lethal = { ...out.config.lethal, notRunText: "2 test(s) did not run" };
-    expect(toMutationElementsHtml({ ...out, config: { lethal } })).toContain(
-      "<p>2 test(s) did not run</p>",
-    );
+    const notRun = run("narrowed", ["narrowed"], {
+      backend: "al-runner-v3",
+      notRunAtBaseline: ["T.A", "T.B"],
+    } as never);
+    const line = notRunLine(notRun);
+    if (line === undefined) throw new Error("the fixture has no not-run line");
+    expect(await page(notRun)).toContain(`<p>${Bun.escapeHTML(line)}</p>`);
     await expect(page(report([mutant()]))).rejects.toThrow("no `validity`");
   });
 
