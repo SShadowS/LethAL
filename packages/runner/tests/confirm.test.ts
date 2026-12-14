@@ -21,7 +21,7 @@ import type {
   TestVerdict,
 } from "../src/backend";
 import { hashSourceSnapshot } from "../src/baseline-snapshot";
-import { confirmMergeFromCli, parseCliConfig } from "../src/cli";
+import { confirmMergeFromCli, confirmSessionOf, parseCliConfig } from "../src/cli";
 import {
   CONFIRMATION_VERSION,
   ConfirmBackendNotBcdevError,
@@ -40,8 +40,10 @@ import {
   ConfirmMergeInputShaError,
   ConfirmMergeMissingKeyError,
   ConfirmMergeNotConfirmRunError,
+  ConfirmMergeNotedChoiceError,
   ConfirmMergeSelectionMismatchError,
   ConfirmMergeUnselectedKeyError,
+  ConfirmNotedNoneMarkedError,
   ConfirmResumeError,
   ConfirmSkipKnownSurvivorsError,
   ConfirmSourceMismatchError,
@@ -69,7 +71,7 @@ import {
 } from "../src/orchestrator";
 import type { SessionConfig } from "../src/orchestrator";
 import type { MutantOutcome, SessionReport } from "../src/report";
-import { REPORT_SCHEMA_VERSION } from "../src/report";
+import { REPORT_SCHEMA_VERSION, renderConsole } from "../src/report";
 import { ResultsStore } from "../src/store";
 import { conformsTo } from "./helpers/json-schema-subset";
 
@@ -228,7 +230,7 @@ async function confirmRun(
   root: string,
   v3: SessionReport,
   extra: Partial<SessionConfig> = {},
-  confirm: { sample?: number; seed?: string } = { sample: 0 },
+  confirm: { sample?: number; seed?: string; noted?: "only-alone" } = { sample: 0 },
   events: RunEvent[] = [],
 ): Promise<{ error?: unknown; report?: SessionReport; deploys: number }> {
   const store = new ResultsStore(":memory:");
@@ -360,6 +362,41 @@ describe("selection: planConfirm", () => {
       { sample: 0 },
     );
     expect(p.given.selected).toEqual([{ key: "h0|C|P|op|1", group: "noted" }]);
+  });
+
+  describe("PR-858: --confirm-noted only-alone", () => {
+    const alone = `${NOTE} ${V3_ONLY_ALONE_NOTE}`;
+    const rows = v3Rows([
+      { verdict: "survived", failureNote: `[carry: x] ${alone}` }, // h0 marked, another note first
+      { verdict: "survived", failureNote: NOTE }, // h1 noted, not marked
+      { verdict: "no-coverage", failureNote: `${V3_NOCOV_REFUSAL_LEAD}: x` }, // h2
+      { verdict: "survived" }, // h3 unnoted
+      { verdict: "known-survivor", failureNote: alone }, // h4 never sent
+    ]);
+
+    test("sends the marked survivors only, and records the choice", () => {
+      const p = plan(rows, { sample: 0, noted: "only-alone" });
+      expect(p.given.selected).toEqual([{ key: "h0|C|P|op|1", group: "noted" }]);
+      expect(p.given.noted).toBe("only-alone");
+      expect("noted" in plan(rows, { sample: 0 }).given).toBe(false);
+    });
+
+    test("the sample is the one `all` draws: a left-out survivor does not join its pool", () => {
+      const drawn = (noted?: "only-alone") =>
+        plan(rows, { sample: 99, ...(noted !== undefined ? { noted } : {}) })
+          .given.selected.filter((s) => s.group === "sample")
+          .map((s) => s.key);
+      expect(drawn("only-alone")).toEqual(["h3|C|P|op|1"]);
+      expect(drawn("only-alone")).toEqual(drawn());
+    });
+
+    test("no marked `survived` row: refused, although a sample could be drawn", () => {
+      const none = { ...rows, mutants: rows.mutants.slice(1) } as SessionReport;
+      expect(() => plan(none, { sample: 5, noted: "only-alone" })).toThrow(
+        ConfirmNotedNoneMarkedError,
+      );
+      expect(() => plan(none, { sample: 5 })).not.toThrow();
+    });
   });
 
   test("n bounds the sample; 0 turns it off; the default is 30", () => {
@@ -717,6 +754,24 @@ describe("runSession with --confirm-from", () => {
     });
   });
 
+  test("PR-858: only-alone deploys the marked mutants, and the report and its banner name the choice", async () => {
+    await withProject(async (projectDir, root) => {
+      const { report: full } = await session(projectDir, root);
+      const alone = `${NOTE} ${V3_ONLY_ALONE_NOTE}`;
+      const v3 = marked(full, (_m, i) => ({ failureNote: i === 0 ? alone : NOTE }));
+      const r = await confirmRun(projectDir, root, v3, {}, { sample: 0, noted: "only-alone" });
+      if (r.report === undefined) throw r.error;
+      expect(r.report.mutants.map(keyOf)).toEqual(v3.mutants.slice(0, 1).map(keyOf));
+      expect(r.report.confirm?.noted).toBe("only-alone");
+      expect(renderConsole(r.report)).toContain(
+        "NARROWED (--confirm-from --confirm-noted only-alone): 1 mutant(s)",
+      );
+      expect(r.report.validity.scoreDescribes).toContain(
+        "1 mutant(s) selected by --confirm-from --confirm-noted only-alone (",
+      );
+    });
+  });
+
   test("twins: a sample that draws only the second twin (ordinal 1) joins and is not refused", async () => {
     await withProject(async (projectDir, root) => {
       const { report: full } = await session(projectDir, root);
@@ -867,6 +922,7 @@ function pair(opts: {
   /** Overrides by v3 row index; a selected row without one is a BC `survived`. */
   bc?: Record<number, Row>;
   sample?: number;
+  noted?: "only-alone";
   bcExtra?: Partial<SessionReport>;
 }) {
   const v3 = v3Rows(opts.v3);
@@ -878,6 +934,7 @@ function pair(opts: {
     inputSha256: v3Sha,
     sample: opts.sample ?? 0,
     seed: "seed",
+    ...(opts.noted !== undefined ? { noted: opts.noted } : {}),
     skipKnownSurvivors: false,
     resume: false,
     exactSites: false,
@@ -1239,6 +1296,82 @@ describe("mergeConfirmation: PR-858, does BC's answer settle a noted mutant", ()
   });
 });
 
+describe("mergeConfirmation: PR-858, a pair made with --confirm-noted only-alone", () => {
+  const alone = `${NOTE} ${V3_ONLY_ALONE_NOTE}`;
+  const nocov = `${V3_NOCOV_REFUSAL_LEAD}: x`;
+  const v3: Row[] = [
+    { verdict: "survived", failureNote: alone }, // 0 sent
+    { verdict: "survived", failureNote: NOTE }, // 1 left out
+    { verdict: "no-coverage", failureNote: nocov }, // 2 left out
+    { verdict: "survived" }, // 3 unnoted
+  ];
+  const narrow = (extra: Partial<Parameters<typeof pair>[0]> = {}) =>
+    pair({ v3, noted: "only-alone", ...extra });
+
+  test("merges, and says what was not sent, in the rows, the totals and the console", () => {
+    const c = merge(narrow({ sample: 5 }));
+    expect(c.mutants.map((m) => m.group)).toEqual([
+      "noted",
+      "noted-left-out",
+      "noted-left-out",
+      "sample",
+    ]);
+    expect(c.mutants[1]).toMatchObject({
+      finalVerdict: "survived",
+      measuredBy: "al-runner-v3",
+      v3Note: NOTE,
+    });
+    expect(c.mutants[2]).toMatchObject({ finalVerdict: "no-coverage", v3Note: nocov });
+    expect(c.totals.notedLeftOut).toEqual({ survivors: 1, noCoverage: 1 });
+    expect(c.totals.noted?.sent).toBe(1);
+    // A left-out survivor is not "unnoted".
+    expect(c.sample.unnotedSurvivors).toBe(1);
+    expect(renderConfirmation(c).join("\n")).toContain(
+      "1 noted survivors and 1 noted no-coverage mutants were NOT sent to BC (--confirm-noted only-alone); their verdicts are al-runner's alone",
+    );
+  });
+
+  test("nothing left out is said too; without the choice there is no such field", () => {
+    const first = v3.slice(0, 1);
+    const c = merge(narrow({ v3: first }));
+    expect(c.totals.notedLeftOut).toEqual({ survivors: 0, noCoverage: 0 });
+    expect(c.totals.provenance).toContain("0 noted survivors and 0 noted no-coverage");
+    expect("notedLeftOut" in merge(pair({ v3: first })).totals).toBe(false);
+  });
+
+  const withBlock = (p: ReturnType<typeof pair>, edit: object) => ({
+    ...p,
+    bc: { ...p.bc, confirm: { ...p.bc.confirm, ...edit } } as unknown as SessionReport,
+  });
+
+  test("an unknown recorded choice is refused by name", () => {
+    for (const noted of ["all", "", null, "readers", true]) {
+      expect(() => merge(withBlock(narrow(), { noted })), JSON.stringify(noted)).toThrow(
+        ConfirmMergeNotedChoiceError,
+      );
+    }
+  });
+
+  test("the recorded choice and the recorded selection must agree, both ways", () => {
+    const full = pair({ v3 });
+    expect(() => merge(withBlock(full, { noted: "only-alone" }))).toThrow(
+      ConfirmMergeSelectionMismatchError,
+    );
+    expect(() => merge(withBlock(narrow(), { noted: undefined }))).toThrow(
+      ConfirmMergeSelectionMismatchError,
+    );
+  });
+
+  test("the BC rows must be the recorded selection", () => {
+    const p = narrow({ sample: 5 });
+    const short = { ...p.bc, mutants: p.bc.mutants.slice(1) } as SessionReport;
+    expect(() => merge({ ...p, bc: short })).toThrow(ConfirmMergeMissingKeyError);
+    const full = pair({ v3 });
+    const narrowRows = { ...full.bc, mutants: narrow().bc.mutants } as SessionReport;
+    expect(() => merge({ ...full, bc: narrowRows })).toThrow(ConfirmMergeMissingKeyError);
+  });
+});
+
 describe("mergeConfirmation: the sample and its stop rule", () => {
   const unnoted = (n: number): Row[] =>
     Array.from({ length: n }, () => ({ verdict: "survived" as const }));
@@ -1566,6 +1699,42 @@ describe("the CLI", () => {
       ).toThrow("--confirm-sample must be");
     }
     expect(() => parseCliConfig([...base, "--confirm-from", ""])).toThrow("--confirm-from needs");
+  });
+
+  test("PR-858: --confirm-noted parses, `all` leaves no key, anything else is refused", () => {
+    const from = [...base, "--confirm-from", "v3.json"];
+    expect(parseCliConfig([...from, "--confirm-noted", "only-alone"])).toMatchObject({
+      confirm: { noted: "only-alone" },
+    });
+    const all = parseCliConfig([...from, "--confirm-noted", "all"]);
+    expect(all).toEqual(parseCliConfig(from));
+    for (const bad of ["", "ALL", "only_alone", "1"]) {
+      expect(() => parseCliConfig([...from, `--confirm-noted=${bad}`]), bad).toThrow(
+        "--confirm-noted must be",
+      );
+    }
+    expect(() => parseCliConfig([...base, "--confirm-noted", "all"])).toThrow(
+      "--confirm-noted needs --confirm-from",
+    );
+  });
+
+  test("PR-858: every parsed option reaches the session", () => {
+    const file = { value: { a: 1 }, sha256: "x" };
+    expect(
+      confirmSessionOf({ path: "v3.json", sample: 0, seed: "s", noted: "only-alone" }, file),
+    ).toEqual({
+      inputPath: "v3.json",
+      input: file.value,
+      inputSha256: "x",
+      sample: 0,
+      seed: "s",
+      noted: "only-alone",
+    });
+    expect(Object.keys(confirmSessionOf({ path: "p" }, file)).sort()).toEqual([
+      "input",
+      "inputPath",
+      "inputSha256",
+    ]);
   });
 
   test("--confirm-from runs on bcdev only; v3 is refused by name", () => {

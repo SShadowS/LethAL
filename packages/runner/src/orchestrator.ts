@@ -2083,6 +2083,8 @@ export interface SessionConfig {
     readonly inputSha256: string;
     readonly sample?: number;
     readonly seed?: string;
+    /** PR-858 (`--confirm-noted only-alone`). Absent: every noted row. */
+    readonly noted?: "only-alone";
   };
   /**
    * PR-556 (R1279, `--hybrid-from`): EXPERIMENTAL, non-authoritative. Deploy the full set as usual; after each batch's

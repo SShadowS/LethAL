@@ -490,6 +490,7 @@ export const DRY_RUN_REFUSED = [
   "confirm-from",
   "confirm-sample",
   "confirm-seed",
+  "confirm-noted",
   "hybrid-from",
   "hybrid-audit",
   "hybrid-seed",
@@ -715,7 +716,8 @@ export interface RunCliConfig {
   /** PR-77: `--fail-on-survivors`: exit `SURVIVORS_ON_CHANGED_LINES_EXIT_CODE` when a counted survivor sits on the changed lines. Needs a line filter. */
   readonly failOnSurvivors?: true;
   /**
-   * PR-171 (R1122): `--confirm-from <v3 report.json> [--confirm-sample <n>] [--confirm-seed <s>]`.
+   * PR-171 (R1122): `--confirm-from <v3 report.json> [--confirm-sample <n>] [--confirm-seed <s>]
+   * [--confirm-noted <all|only-alone>]` (PR-858; `all` leaves no key).
    * Deploy only the mutants that report selects. Absent means an ordinary run. See `SessionConfig.confirm`.
    */
   readonly hybrid?: {
@@ -728,6 +730,7 @@ export interface RunCliConfig {
     readonly path: string;
     readonly sample?: number;
     readonly seed?: string;
+    readonly noted?: "only-alone";
   };
   /**
    * R47: `--resume` (most recent unfinished run) or `--resume-run <id>` (a named one). Absent means
@@ -1287,6 +1290,9 @@ RUN — scope. These bound cost. --tests-only can change a verdict; the others c
   --confirm-sample <n>       how many unnoted survivors to add (default 30; 0 turns it off). Needs
                              --confirm-from
   --confirm-seed <text>      the sample's seed (default: the sha256 of the report). Needs --confirm-from
+  --confirm-noted <which>    which noted mutants to send: 'all' (default), or 'only-alone': only the
+                             survivors noted '[v3-only-alone-tests]', and no no-coverage row. The sample
+                             does not change. Needs --confirm-from
   --hybrid-from <v3.json>    EXPERIMENTAL, non-authoritative (R1279): keep an al-runner-v3 report's verdict
                              where the hybrid gate trusts it and run only the rest on BC. Needs
                              --hybrid-audit. Refuses any al-runner configuration not on the proven list
@@ -1752,6 +1758,7 @@ export const RUN_FLAGS = {
   "confirm-from": { type: "string" },
   "confirm-sample": { type: "string" },
   "confirm-seed": { type: "string" },
+  "confirm-noted": { type: "string" },
   // PR-556 (R1279): see `RunCliConfig.hybrid`. Owned by `run` alone in FLAG_OWNERS.
   "hybrid-from": { type: "string" },
   "hybrid-audit": { type: "string" },
@@ -1801,6 +1808,7 @@ const RUN_ONLY_FLAGS = [
   "confirm-from",
   "confirm-sample",
   "confirm-seed",
+  "confirm-noted",
   "hybrid-from",
   "hybrid-audit",
   "hybrid-seed",
@@ -2788,7 +2796,7 @@ export function parseCliConfig(argv: readonly string[]): CliConfig {
     throw new Error("--confirm-from needs the path of an al-runner-v3 report (a run's --out file)");
   }
   if (confirmFrom === undefined) {
-    for (const f of ["confirm-sample", "confirm-seed"] as const) {
+    for (const f of ["confirm-sample", "confirm-seed", "confirm-noted"] as const) {
       if (values[f] !== undefined) throw new Error(`--${f} needs --confirm-from`);
     }
   }
@@ -2802,6 +2810,12 @@ export function parseCliConfig(argv: readonly string[]): CliConfig {
   const confirmSample = confirmSampleRaw === undefined ? undefined : Number(confirmSampleRaw);
   if (values["confirm-seed"] === "") throw new Error("--confirm-seed must not be empty");
   const confirmSeed = values["confirm-seed"];
+  const confirmNoted = values["confirm-noted"];
+  if (confirmNoted !== undefined && confirmNoted !== "all" && confirmNoted !== "only-alone") {
+    throw new Error(
+      `--confirm-noted must be 'all' or 'only-alone'; got ${JSON.stringify(confirmNoted)}`,
+    );
+  }
   // The confirm run is the BC run: v3 is what its report came from, never what confirms it.
   if (confirmFrom !== undefined && !isBcdev(backendArg))
     throw new ConfirmBackendNotBcdevError(backendArg);
@@ -2904,6 +2918,7 @@ export function parseCliConfig(argv: readonly string[]): CliConfig {
             path: confirmFrom,
             ...(confirmSample !== undefined ? { sample: confirmSample } : {}),
             ...(confirmSeed !== undefined ? { seed: confirmSeed } : {}),
+            ...(confirmNoted === "only-alone" ? { noted: confirmNoted } : {}),
           },
         }
       : {}),
@@ -5611,17 +5626,7 @@ export async function runFromCliWithAccept(
                   }
                 : {}),
               ...(parsed.confirm !== undefined && confirmInput !== undefined
-                ? {
-                    confirm: {
-                      inputPath: parsed.confirm.path,
-                      input: confirmInput.value,
-                      inputSha256: confirmInput.sha256,
-                      ...(parsed.confirm.sample !== undefined
-                        ? { sample: parsed.confirm.sample }
-                        : {}),
-                      ...(parsed.confirm.seed !== undefined ? { seed: parsed.confirm.seed } : {}),
-                    },
-                  }
+                ? { confirm: confirmSessionOf(parsed.confirm, confirmInput) }
                 : {}),
               ...(parsed.killLedger === false ? { killLedger: false as const } : {}),
               ...(parsed.tierSlowdownStop === true ? { tierSlowdownStop: true as const } : {}),
@@ -7189,6 +7194,16 @@ export async function doctorFromCli(
  * `MalformedReportError`'s own message. There is no "explained what it could" path, deliberately —
  * see `assertExplainableReport`.
  */
+/** PR-858: the parsed `--confirm-*` options and the file they name, as the session takes them. A spread, so a new option
+ *  cannot be parsed and then forgotten. */
+export function confirmSessionOf(
+  parsed: NonNullable<RunCliConfig["confirm"]>,
+  file: { readonly value: unknown; readonly sha256: string },
+): NonNullable<SessionConfig["confirm"]> {
+  const { path, ...options } = parsed;
+  return { ...options, inputPath: path, input: file.value, inputSha256: file.sha256 };
+}
+
 /** PR-171: read one report file for `confirm-merge`; its bytes' sha256 is the join the merge checks. */
 async function readConfirmFile(path: string): Promise<{ value: unknown; sha256: string }> {
   const bytes = await readFile(path);

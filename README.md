@@ -562,6 +562,13 @@ lethal confirm-merge v3.json bc.json --out confirmed.json
 The BC run deploys only: the noted survivors, the `no-coverage` rows whose note says v3 refused the
 covering tests, and a seeded sample (default 30) of unnoted survivors. The sample re-measures, for
 your project, how often an unnoted survivor is wrong. `--confirm-sample 0` turns it off.
+
+On a large project the noted survivors can be thousands. `--confirm-noted only-alone` sends only those marked
+`[v3-only-alone-tests]`, and no `no-coverage` row; the sample stays the same. It is a cheaper first look, not a proof
+about the rest: the merge gives the left-out rows the group `noted-left-out` and says how many there are. The mark rests
+on one codeunit (R1406). The run is refused when no `survived` row holds the mark. A v3 report made with `--resume` can
+be partly marked: rows carried from a LethAL older than R1406 have no mark.
+
 Every `survived` mutant marked `[v3-only-alone-tests]` (only tests that ran alone cover it, R1406) is a noted
 survivor, wherever the mark stands in its note. The merge
 writes a separate `lethal-confirmation` file ([schema](schemas/confirmation-v2.schema.json)), not a

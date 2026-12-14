@@ -99,6 +99,9 @@
               },
               {
                 "const": "unconfirmed"
+              },
+              {
+                "const": "noted-left-out"
               }
             ]
           },
@@ -129,6 +132,9 @@
             "type": "string"
           },
           "note": {
+            "type": "string"
+          },
+          "v3Note": {
             "type": "string"
           },
           "notSettled": {
@@ -220,6 +226,22 @@
               }
             },
             "notRunOnV3NotPassedOnBc": {
+              "type": "number"
+            }
+          }
+        },
+        "notedLeftOut": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "survivors",
+            "noCoverage"
+          ],
+          "properties": {
+            "survivors": {
+              "type": "number"
+            },
+            "noCoverage": {
               "type": "number"
             }
           }
