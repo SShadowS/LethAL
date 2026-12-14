@@ -112,13 +112,11 @@ export function notRunSurvivors(r: NotRunView): NotRunSurvivors | undefined {
   return {
     survivors: rows.length,
     notRunTests: tests.length,
-    // bcdev has neither tag, so it has neither count.
+    // bcdev writes neither tag.
     ...(coverageOff || isBcServerName(r.backend)
       ? {}
-      : {
-          sharingACodeunit: tagged(V3_REFUSED_NEARBY_TAG),
-          ...(onlyAlone > 0 ? { onlyAloneTests: onlyAlone } : {}),
-        }),
+      : { sharingACodeunit: tagged(V3_REFUSED_NEARBY_TAG) }),
+    ...(onlyAlone > 0 ? { onlyAloneTests: onlyAlone } : {}),
   };
 }
 
@@ -141,7 +139,7 @@ export function notRunSentence(
   const alone =
     n.onlyAloneTests === undefined
       ? ""
-      : `; check first the ${n.onlyAloneTests} tagged ${V3_ONLY_ALONE_TAG}: only tests that ran alone cover them`;
+      : `; check first the ${n.onlyAloneTests} whose failureNote in the run report holds ${V3_ONLY_ALONE_TAG}: only tests that ran alone cover them`;
   const who =
     scope.backend !== undefined && isBcServerName(scope.backend)
       ? "BC could not run at baseline in LethAL's session (TestPage or permission refusals, timed out or stopped"

@@ -340,8 +340,8 @@ export const V3_STATE_NOTE_TAG = "[v3-codeunit-state-possible]";
 export const V3_REFUSED_NEARBY_TAG = "[v3-refused-test-nearby]";
 /**
  * PR-856 (R1406): a survivor whose EVERY covering test ran alone, after a baseline refusal cut its codeunit (PR-297). The
- * refused test may be the one that would kill it. Limit: the mark rests on one DO codeunit, where all 9 survivors that BC
- * refuted carried it. A survivor carried from a run of an older build has no tag: the mark can be missing, never wrong.
+ * refused test may be the one that would kill it. Limit: the mark rests on one DO codeunit, where it would have marked all
+ * 9 survivors that BC refuted (worked out from the stored report). A survivor carried from a run of an older build has no tag: the mark can be missing, never wrong.
  */
 export const V3_ONLY_ALONE_TAG = "[v3-only-alone-tests]";
 export const V3_ONLY_ALONE_NOTE = `${V3_ONLY_ALONE_TAG} survived, and every test that covers it ran alone, because v3 refused another test of the same codeunit at baseline: it may be a false survivor, so check it on BC first (R1406)`;
@@ -5599,11 +5599,15 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     return out;
   }
 
-  /** PR-297: whether `ref` is a stable green test of a PR-250 cut (flag on): the alone routing's condition. */
+  /**
+   * PR-297: whether `ref` is a stable green test of a PR-250 cut (flag on): the alone routing's condition. A one-shot
+   * codeunit (R937) runs whole, so none of its tests runs alone, although the stability pass may have measured them.
+   */
   private isStableTail(ref: TestMethodRef): boolean {
     return (
       this.cfg.refusedCutTail !== false &&
-      this.tailStable.get(ref.codeunitId)?.has(ref.method.toLowerCase()) === true
+      this.tailStable.get(ref.codeunitId)?.has(ref.method.toLowerCase()) === true &&
+      !this.oneShotCodeunits.has(ref.codeunitId)
     );
   }
 

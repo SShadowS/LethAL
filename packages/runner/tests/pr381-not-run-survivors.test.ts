@@ -313,13 +313,18 @@ describe("PR-381 the report", () => {
       onlyAloneTests: 2,
     });
     expect(renderConsole(r)).toContain(
-      "; check first the 2 tagged [v3-only-alone-tests]: only tests that ran alone cover them",
+      "; check first the 2 whose failureNote in the run report holds [v3-only-alone-tests]: only tests that ran alone cover them",
     );
     const none = build(CAPS_V3, [PASS, REFUSED_ROW], ROWS);
     expect(none.survivorsBesideUnrunTests).not.toHaveProperty("onlyAloneTests");
     expect(renderConsole(none)).not.toContain("check first");
-    const bc = notRunSurvivors({ backend: "bcdev", notRunAtBaseline: ["X.Y"], mutants: r.mutants });
-    expect(bc).toEqual({ survivors: 3, notRunTests: 1 });
+    // Coverage off: the mark is still written, so it is still counted (absent means none).
+    const off = build({ ...CAPS_V3, coverageOffFiles: ["a.al"] }, [PASS, REFUSED_ROW], rows);
+    expect(off.survivorsBesideUnrunTests).toEqual({
+      survivors: 3,
+      notRunTests: 1,
+      onlyAloneTests: 2,
+    });
   });
 
   test("6: a resumed session's reused baseline emits the same rows, so carried survivors count", () => {

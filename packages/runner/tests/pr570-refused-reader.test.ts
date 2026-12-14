@@ -346,6 +346,8 @@ describe("through runSession: written on a survivor only, after the nearby note"
     const survivors = report.mutants.filter((m) => m.verdict === "survived");
     expect(killed?.verdict).toBe("killed");
     expect(killed?.failureNote ?? "").not.toContain(V3_REFUSED_READER_TAG);
+    // PR-856 (R1406): nor any part of the backend's survivor note. Red: ask for it whatever the verdict.
+    expect(killed?.failureNote ?? "").not.toContain(V3_REFUSED_NEARBY_TAG);
     expect(survivors.length).toBeGreaterThan(0);
     for (const s of survivors) {
       const note = s.failureNote ?? "";

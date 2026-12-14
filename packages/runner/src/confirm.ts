@@ -21,7 +21,11 @@ import {
   identityEntriesOf,
   identitySiteKey,
 } from "@lethal/schemata";
-import { V3_REFUSED_NEARBY_TAG, V3_REFUSED_READER_TAG } from "./al-runner-v3-backend";
+import {
+  V3_ONLY_ALONE_TAG,
+  V3_REFUSED_NEARBY_TAG,
+  V3_REFUSED_READER_TAG,
+} from "./al-runner-v3-backend";
 import { type BackendKind, isBcdev } from "./backend";
 import { SURVIVING_VERDICTS } from "./equivalence-marks";
 import { keyOf } from "./mutant-key";
@@ -305,12 +309,17 @@ function duplicateKeys(r: SessionReport): string[] {
 
 // --- selection ----------------------------------------------------------------------------
 
-/** A v3 survivor the refused-test note marks, or (PR-570, R1285) the refused-reader note, wherever it sits in the note. */
+/**
+ * A v3 survivor the refused-test note marks, or, wherever it sits in the note, the refused-reader note (PR-570, R1285) or the
+ * only-alone note (PR-856, R1406): a carry-walk note can stand before the refused-test note.
+ */
 export function isNotedSurvivor(m: MutantOutcome): boolean {
   const note = m.failureNote ?? "";
   return (
     m.verdict === "survived" &&
-    (note.startsWith(V3_REFUSED_NEARBY_TAG) || note.includes(V3_REFUSED_READER_TAG))
+    (note.startsWith(V3_REFUSED_NEARBY_TAG) ||
+      note.includes(V3_REFUSED_READER_TAG) ||
+      note.includes(V3_ONLY_ALONE_TAG))
   );
 }
 

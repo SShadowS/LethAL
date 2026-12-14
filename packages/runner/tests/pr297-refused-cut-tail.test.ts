@@ -235,6 +235,10 @@ describe("PR-297: a green test after a baseline-refusal cut, run alone", () => {
     expect(r.b.survivorNote([A, C])).toStartWith(V3_REFUSED_NEARBY_TAG);
     for (const covering of [[A, C], [C, A], [A], []])
       expect(r.b.survivorNote(covering) ?? "").not.toContain(V3_ONLY_ALONE_TAG);
+    // R937: a one-shot codeunit runs whole, so C does not run alone there. Red: drop `oneShotCodeunits` from `isStableTail`.
+    (r.b as unknown as { oneShotCodeunits: ReadonlySet<number> }).oneShotCodeunits = new Set([CU]);
+    expect(r.b.survivorNote([C])).toStartWith(V3_REFUSED_NEARBY_TAG);
+    expect(r.b.survivorNote([C])).not.toContain(V3_ONLY_ALONE_TAG);
     for (const o of [{ flag: true, stab: "fail" as const }, { flag: false }]) {
       const x = await tailRig(o);
       await baseline(x.r, x.state);
