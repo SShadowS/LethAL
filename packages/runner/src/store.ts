@@ -3566,6 +3566,7 @@ export class ResultsStore {
     // R391: rule 2 (`carryRecord`) needs the survivors' (file, tuple) and the run's own twin facts.
     const twins = parseTwinTuples(run.twin_tuples, run.id);
     return {
+      runId: run.id,
       keys: new Set(kept.map((k) => k.key)),
       // R474: a rule-2 site also names the member's hash; a NULL one (an older row) names none.
       sites: new Set(
