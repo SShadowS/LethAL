@@ -3546,7 +3546,8 @@ async function main(): Promise<void> {
     recordedBuildOf(plan, BIN),
     resolveV3Binary(AL_RUNNER_V3_DEFAULT_PATH),
   );
-  // R849: a record on `current` with no hand pin writes unchecked and ignores any expected file.
+  // R849: a record on `current` with no build pin is refused here: without one its rows would be written unchecked. With a
+  // pin they must equal the expected file committed at HEAD, or, where there is none, the baseline at HEAD.
   assertRecordPinned(
     recordPaths.map((p) => basename(p)),
     activePin !== undefined,
