@@ -30,7 +30,11 @@ import {
   xdBaselineLine,
   xdFailure,
 } from "../itest/al-runner-v3-gate";
-import { TABLES_KNOWN_DIFFERENCES } from "../itest/al-runner-v3-tables-known";
+import {
+  R14_MOVED_KEY,
+  TABLES_KNOWN_DIFFERENCES,
+  bridgeR14MovedKey,
+} from "../itest/al-runner-v3-tables-known";
 import { type NormalizedMutant, compareMutants } from "../itest/mutant-equality";
 import { AlRunnerCoverageFrameError } from "../src/al-runner-coverage";
 import {
@@ -686,6 +690,61 @@ describe("RC-4 (M5): leg T's known set is pinned by key and transition", () => {
   });
   test("the committed table holds exactly 58 distinct keys (52 + R975's 6)", () => {
     expect(new Set(TABLES_KNOWN_DIFFERENCES.map((d) => d[0])).size).toBe(58);
+  });
+});
+
+describe("R14: leg T reads BC's tables baseline through exactly one named key move", () => {
+  const { from, to } = R14_MOVED_KEY;
+  const entries = async (name: string): Promise<NormalizedMutant[]> =>
+    JSON.parse(await readFile(join(import.meta.dir, "..", "itest", name), "utf8")).entries;
+  const rename = (rows: readonly NormalizedMutant[], a: string, b: string) =>
+    rows.map((r) => (r.key === a ? { ...r, key: b } : r));
+  /** BC's committed rows, and v3's as a run under the new parser gives them. */
+  const load = async () => ({
+    bcRows: await entries("tables.baseline.json"),
+    v3: rename(await entries("al-runner-v3.tables.baseline.json"), from, to),
+  });
+  const refusal = (bcRows: readonly NormalizedMutant[], v3: readonly NormalizedMutant[]) =>
+    knownDifferencesRefusal(bridgeR14MovedKey(bcRows, v3), v3, TABLES_KNOWN_DIFFERENCES);
+
+  test("the one move: the differences are the pinned 58, and only the key changes", async () => {
+    const { bcRows, v3 } = await load();
+    expect(knownDifferencesRefusal(bcRows, v3, TABLES_KNOWN_DIFFERENCES)).toContain(to);
+    expect(refusal(bcRows, v3)).toBeUndefined();
+    expect(rename(bridgeR14MovedKey(bcRows, v3), to, from)).toEqual(bcRows);
+  });
+  test("another verdict or another killing test on that row still fails", async () => {
+    const { bcRows, v3 } = await load();
+    for (const change of [{ verdict: "survived", killingTest: null }, { killingTest: "Other" }]) {
+      const now = v3.map((r) => (r.key === to ? ({ ...r, ...change } as NormalizedMutant) : r));
+      expect(refusal(bcRows, now)).toContain(to);
+    }
+  });
+  test("a second moved key still fails", async () => {
+    const { bcRows, v3 } = await load();
+    const other = v3.find((r) => r.verdict === "killed" && r.key !== to)?.key ?? "";
+    expect(other).not.toBe("");
+    expect(refusal(bcRows, rename(v3, other, `0${other}`))).toContain(other);
+  });
+  test("a stale move, and a run without the new key, are refused by name", async () => {
+    const { bcRows, v3 } = await load();
+    expect(() => refusal(rename(bcRows, from, to), v3)).toThrow(/stale.*0 old, 1 new/);
+    expect(() => refusal([], v3)).toThrow(/stale.*0 old, 0 new/);
+    expect(() => refusal(bcRows, rename(v3, to, from))).toThrow(/does not fit.*1 old, 0 new/);
+    expect(() => refusal(bcRows, [])).toThrow(/does not fit.*0 old, 0 new/);
+  });
+  test("a stale BC file is infra-fail, a v3 run without the row is gate-fail", async () => {
+    const { bcRows, v3 } = await load();
+    const outcome = (a: readonly NormalizedMutant[], b: readonly NormalizedMutant[]) => {
+      try {
+        bridgeR14MovedKey(a, b);
+      } catch (err) {
+        return legOutcomeOfError(err, "T");
+      }
+      return "no error";
+    };
+    expect(outcome([], v3)).toBe("infra-fail");
+    expect(outcome(bcRows, [])).toBe("gate-fail");
   });
 });
 

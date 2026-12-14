@@ -4,6 +4,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { writeInstrumentedProject } from "@lethal/schemata";
+import { R14_MOVED_KEY } from "../itest/al-runner-v3-tables-known";
 import {
   SLIM_LEFT_OUT,
   generateMutationSet,
@@ -113,8 +114,10 @@ describe("PR-209: slim's identity keys are the pre-flip default's, by key set", 
       const frozen = new Set(rows.map((r) => r.key).filter((k) => !isTwo(k)));
 
       const slim = await keysOf(leg.project, leg.symbols, true);
-      expect(diff(frozen, slim)).toEqual([]);
-      expect(diff(slim, frozen)).toEqual([]);
+      // R14: only the tables gate may record the new key (R332). Once it has, this fails until the move is deleted.
+      const moved = leg.baseline === "tables.baseline.json" ? R14_MOVED_KEY : undefined;
+      expect(diff(frozen, slim)).toEqual(moved === undefined ? [] : [moved.from]);
+      expect(diff(slim, frozen)).toEqual(moved === undefined ? [] : [moved.to]);
 
       const full = await keysOf(leg.project, leg.symbols, false);
       // Nothing an old run had is gone, and the only new keys are the two operators' rows.

@@ -289,7 +289,7 @@ function v3Rows(rows: ReadonlyArray<Row>): SessionReport {
     schemaVersion: 3,
     backend: "al-runner-v3",
     preprocessorSymbols: [],
-    identityScheme: 48,
+    identityScheme: 49,
     sourceSha256: "s".repeat(64),
     dependencySourceSha256: "d".repeat(64),
     mutants: rows.map((r, i) => ({

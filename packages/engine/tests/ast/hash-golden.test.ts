@@ -196,7 +196,7 @@ const REAL = [
   "}",
 ].join("\r\n");
 const ERROR_SRC = 'codeunit 1 "B" { procedure P() begin X := (A + ; end; }';
-const MISSING_SRC = 'codeunit 1 "B" { procedure P() begin if A then end; }';
+const MISSING_SRC = 'codeunit 1 "B" { procedure P() begin begin end; procedure Q() begin end; }';
 /** `(additive_expression (string_literal '<pad>') (string_literal '<PAIR>'))`: a long text literal. */
 const PAD_SRC = `codeunit 50101 "Pad" { procedure P() var Msg: Text; begin Msg := '${"a".repeat(4036)}' + '${PAIR}'; end; }`;
 
@@ -374,11 +374,11 @@ const GOLDEN: Readonly<Record<string, string>> = {
   "flat ERROR": "19f44db7781b167669ef2e9a7452a17fbdcb93be31604d0f6cde2a54646e72c0",
   "generic mirror ERROR": "19f44db7781b167669ef2e9a7452a17fbdcb93be31604d0f6cde2a54646e72c0",
   "generic wasm ERROR": "19f44db7781b167669ef2e9a7452a17fbdcb93be31604d0f6cde2a54646e72c0",
-  // R861: tree-sitter-al 4.6.0 recovers `if A then end;` differently (R855: only source alc rejects);
-  // native, mirror and the 4.6.0 WASM agree on the new hash (4.5.0: 72dd10f1...).
-  "flat MISSING": "7ed3b8c932bffab2e1445c6b078095da8512f8fd67749bba54e8e6b9e4eab5c9",
-  "generic mirror MISSING": "7ed3b8c932bffab2e1445c6b078095da8512f8fd67749bba54e8e6b9e4eab5c9",
-  "generic wasm MISSING": "7ed3b8c932bffab2e1445c6b078095da8512f8fd67749bba54e8e6b9e4eab5c9",
+  // R14: 5.4.0 gives the old snippet (`if A then end;`) no MISSING node, so this is R853's unclosed body;
+  // native, mirror and the 5.4.0 WASM agree on its hash.
+  "flat MISSING": "5c3196f3510b0ce4bbc725bc6a27573a431919590fdc5fbf7096fd8f2e84ad07",
+  "generic mirror MISSING": "5c3196f3510b0ce4bbc725bc6a27573a431919590fdc5fbf7096fd8f2e84ad07",
+  "generic wasm MISSING": "5c3196f3510b0ce4bbc725bc6a27573a431919590fdc5fbf7096fd8f2e84ad07",
   "flat parsed long text literal with a surrogate pair":
     "0f6aacd3afe17bd6d1a0f728e1ae1c20c1190fa357882664de9efc7842218de6",
   "generic mirror parsed long text literal with a surrogate pair":
@@ -399,7 +399,8 @@ describe("astSubtreeHash golden values (AMENDMENT 8 Guard 1)", () => {
 
   it("covers a named MISSING node and an ERROR node on both parsers", () => {
     for (const parse of [native, wasm]) {
-      expect(first(parse(MISSING_SRC), "end_keyword").isMissing).toBe(true);
+      const ends = findAll(parse(MISSING_SRC), "end_keyword" as ALSyntaxNode["kind"]);
+      expect(ends.some((n) => n.isMissing)).toBe(true);
       expect(parse(ERROR_SRC).hasError).toBe(true);
     }
   });

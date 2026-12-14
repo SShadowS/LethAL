@@ -242,12 +242,11 @@ describe("R500 step 7, live since R924: an XMLport is a carrier, so its own refu
     expect(openItemHangRefuses(callsWrite(XP), ctx, undefined)).toBe(true);
     expect(openItemHangRefuses(callsWrite(XP_BOUNDED), ctx, undefined)).toBe(false);
   });
-
 });
 
 describe("R500: the identity scheme twin (a Date item refused, a MaxIteration twin renumbered)", () => {
-  test("the identity scheme is 48 (34 R343, 35 for R500, 36 R497, 37 R340, 38 R555, 39 R-531, 40 R565, 41 R572, 42 R-604b, 43 R796, 44 R829, 45 R830, 46 R865, 47 R889, 48 R893)",() => {
-    expect(IDENTITY_SCHEME).toBe(48);
+  test("the identity scheme is 49 (34 R343, 35 for R500, 36 R497, 37 R340, 38 R555, 39 R-531, 40 R565, 41 R572, 42 R-604b, 43 R796, 44 R829, 45 R830, 46 R865, 47 R889, 48 R893, 49 R14)", () => {
+    expect(IDENTITY_SCHEME).toBe(49);
   });
 
   test("the Date item's `Total := 0` emits nothing and is hang-refused", () => {

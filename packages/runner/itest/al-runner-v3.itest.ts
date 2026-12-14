@@ -157,7 +157,7 @@ import {
   xdBaselineLine,
   xdFailure,
 } from "./al-runner-v3-gate";
-import { TABLES_KNOWN_DIFFERENCES } from "./al-runner-v3-tables-known";
+import { TABLES_KNOWN_DIFFERENCES, bridgeR14MovedKey } from "./al-runner-v3-tables-known";
 import {
   ISO_CODEUNIT,
   ISO_PROBE_AL,
@@ -258,7 +258,7 @@ import {
 import { writeReportThenCheck } from "./leg-report";
 import { compareMutants, keyOf, normalizeForComparison } from "./mutant-equality";
 import { assertSymbolBuild, printSymbolTable } from "./symbol-fixture";
-import { adoptPlan, planPlainCopy } from "./v3-plain-copy";
+import { adoptPlan, planPlainCopy, recordedBuildOf } from "./v3-plain-copy";
 import {
   ARMS_REFUSAL,
   WRAPPED_PROJECT_DIR,
@@ -3386,8 +3386,11 @@ async function legT(
     // needed; this fixture's gates pin the headless behaviour.
     ciSessionKind: "headless",
   });
-  const bc = (await readGateBaseline(join(HERE, "tables.baseline.json"))).entries;
   const now = normalizeForComparison(r);
+  const bc = bridgeR14MovedKey(
+    (await readGateBaseline(join(HERE, "tables.baseline.json"))).entries,
+    now,
+  );
   const notes = () =>
     console.log(
       `  T: notes state ${tagged(r, V3_STATE_NOTE_TAG).length}, refused-nearby ${tagged(r, V3_REFUSED_NEARBY_TAG).length}, §6 ${tagged(r, SLEEP_NOTE_TAG).length} (recorded, not predicted)`,
@@ -3548,10 +3551,11 @@ async function main(): Promise<void> {
   // R849: before any leg runs, a record on a build that is not `current` is refused (a candidate's own refusal is above).
   assertRecordOnCurrent(
     recordPaths.map((p) => basename(p)),
-    BIN,
+    recordedBuildOf(plan, BIN),
     resolveV3Binary(AL_RUNNER_V3_DEFAULT_PATH),
   );
-  // R849: a record on `current` with no hand pin writes unchecked and ignores any expected file.
+  // R849: a record on `current` with no build pin is refused here: without one its rows would be written unchecked. With a
+  // pin they must equal the expected file committed at HEAD, or, where there is none, the baseline at HEAD.
   assertRecordPinned(
     recordPaths.map((p) => basename(p)),
     activePin !== undefined,

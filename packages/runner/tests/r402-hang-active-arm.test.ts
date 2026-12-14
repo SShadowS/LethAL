@@ -305,22 +305,22 @@ describe("R402: a repeat's `#if` tail (once misparsed as a continuing statement)
   });
 
   test("the admitted controls get no refusal, and keep their measured sites", () => {
-    for (const s of [
-      "c1",
-      "c2",
-      "c2b",
-      "c3",
-      "c4",
-      "c4b",
-      "c5",
-      "c5b",
-      "c6",
-      "c7",
-      "c7c",
-      "c7d",
-    ] as const) {
+    for (const s of ["c1", "c2", "c2b", "c3", "c5b", "c6", "c7", "c7c", "c7d"] as const) {
       for (const b of Object.keys(BUILDS) as Build[]) {
         expect(get(s, b).undecided, `${s}/${b}`).toEqual([]);
+      }
+    }
+    // R14: these three compile, but a `#if` statement straight under an `if` or a case arm is refused
+    // as a shape: with its `;` inside the arms alc refused the emission (AL0111).
+    for (const [s, parent] of [
+      ["c4", "if_statement"],
+      ["c4b", "if_statement"],
+      ["c5", "case_branch"],
+    ] as const) {
+      for (const b of Object.keys(BUILDS) as Build[]) {
+        expect(get(s, b).undecided.join(), `${s}/${b}`).toStartWith(
+          `unhandled-directive-shape (${parent} > preproc_conditional_statement) at line `,
+        );
       }
     }
     // Sites the shape sweep listed on master, per build (void-method-call).
@@ -345,9 +345,6 @@ describe("R402: a repeat's `#if` tail (once misparsed as a continuing statement)
       c2: [7, 7, 7, 7],
       c2b: [7, 7, 7, 7],
       c3: [7, 8, 7, 8],
-      c4: [5, 5, 5, 5],
-      c4b: [7, 7, 7, 7],
-      c5: [4, 4, 4, 4],
       c5b: [5, 6, 5, 6],
       c6: [11, 11, 11, 11],
       c7: [7, 8, 7, 8],

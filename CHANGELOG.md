@@ -13,6 +13,13 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 
 ### Changed
 
+- **tree-sitter-al 4.6.0 to 5.4.0; the identity scheme is now 49** (PR-751, R14). What you lose: results stored by an earlier version
+  (history, `--resume` and equivalence marks) are not used, so the next run measures every mutant again. Marks files (`lethal.equivalent.json`) need
+  `"identityScheme": 49` after you re-check each mark against a fresh report. LethAL now also keeps a list of the
+  `#if` shapes it supports. `#if` around whole statements, members and objects is on it. A file with any other shape gets no mutants, and the
+  report names the file and the shape (`unhandled-directive-shape`). Examples: an `#if` directly under an `if`, a case label or `asserterror`, an `end;` split
+  by `#if`, a call whose closing parenthesis is inside the arms, an `#if` around one side of a comparison, a whole condition or one argument (R1421). The same holds for a file with an `#if` where the parser reports an error inside a
+  procedure body (`parse-error-beside-directive`). Some of these files were mutated before, and could give AL that does not compile.
 - **A stopped run, a quarantined run and a hybrid run's BC half now read `reliability: "narrowed"` where they read `"full"`** (PR-877, R1423).
   The rule: a report with fewer mutants than the run planned is `narrowed`, whatever ended the run (`--time-budget`, a signal, a guard, a
   quarantine); a stop after the last mutant does not count. A quarantined run, a hybrid run's BC half and a slowdown stop are always

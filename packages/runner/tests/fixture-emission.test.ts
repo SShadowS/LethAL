@@ -216,7 +216,8 @@ const PINNED: Record<
         "eb4fb1455bd9f0a1bbc15dda24fd1c61669959332c36c8861d66a56daf44ebe8",
       // R983: comparison blank toggles gain `equivalenceRisk` (was 71d0df78...eaa3).
       // R985: toggle-blank-temporal 2.0.0 and its 17540102D texts, the only change (was 7348aff7...4db8).
-      "mutant-manifest.json": "23221b928cafe923a5fc13b1ad042005263a1bd9ee1901e698b8c3b3aee42658",
+      // R14: `ClassifyLevel`'s `empty-block` astHash, the only change (was 23221b92...2658).
+      "mutant-manifest.json": "4fadbddf220fce6eac45e2f63a2d6aafa0eb6ac9003d40bf57bfb5a845f54786",
     },
   },
   "sandbox-hang": {
