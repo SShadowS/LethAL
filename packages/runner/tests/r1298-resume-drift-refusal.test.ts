@@ -52,10 +52,20 @@ interface World {
   readonly covers?: Readonly<Record<string, readonly string[] | null>>;
   /** `<test>` -> the procedures whose mutants it kills. */
   readonly kills?: Readonly<Record<string, readonly string[]>>;
+  /** Every test is red from the second batch's baseline on. */
+  readonly laterAllRed?: boolean;
+  /** A stored baseline that fits is taken as it is, as on bcdev: no test runs. */
+  readonly reuse?: boolean;
   /** The run stops after this many mutant tests, so it stays resumable. */
   readonly abortAfter?: number;
 }
-const OBJECT: Readonly<Record<string, number>> = { P1: 79000, P2: 79000, Q1: 79001 };
+const BIG = ["R1", "R2", "R3", "R4"];
+const OBJECT: Readonly<Record<string, number>> = {
+  P1: 79000,
+  P2: 79000,
+  Q1: 79001,
+  ...Object.fromEntries(BIG.map((p) => [p, 79002])),
+};
 /** T1 alone covers P1 and shares P2 with T2; T3 covers the second codeunit alone. */
 const COVERS = { T1: ["P1", "P2"], T2: ["P2"], T3: ["Q1"] };
 /** Every procedure has a second green cover, so nothing loses its cover when T1 turns red. */
@@ -65,12 +75,17 @@ class Stub implements ExecutionBackend {
   mutantRuns = 0;
   /** Set on a resume: a stored baseline is checked again and differs, so this world's baseline runs. */
   resumeRunsBaseline = true;
-  recheckReusedBaseline = async () => "a test's outcome differs";
+  recheckReusedBaseline: () => Promise<string | undefined>;
+  /** Baseline runs per test: with no kill to confirm, the count is the batch. */
+  readonly baselineRuns = new Map<string, number>();
   private active: string | null = null;
   constructor(
     private readonly w: World,
     private readonly procOf: (mutantId: string) => string | undefined,
-  ) {}
+  ) {
+    this.recheckReusedBaseline = async () =>
+      w.reuse === true ? undefined : "a test's outcome differs";
+  }
   capabilities(): BackendCapabilities {
     return {
       kind: "al-runner-v3",
@@ -94,7 +109,9 @@ class Stub implements ExecutionBackend {
     this.active = id;
   }
   async run(ref: TestMethodRef): Promise<TestVerdict> {
-    if (this.w.red?.includes(ref.method) === true)
+    const nth = (this.baselineRuns.get(ref.method) ?? 0) + (this.active === null ? 1 : 0);
+    this.baselineRuns.set(ref.method, nth);
+    if (this.w.red?.includes(ref.method) === true || (this.w.laterAllRed === true && nth > 1))
       return { ref, outcome: "fail", durationMs: 5, failureMessage: "The date is in the past." };
     if (this.active === null) {
       const procs = (this.w.covers ?? COVERS)[ref.method as "T1"];
@@ -140,7 +157,9 @@ class Stub implements ExecutionBackend {
   }
 }
 
-async function setup(o: { twoBatches?: boolean; base?: Record<string, unknown> } = {}) {
+async function setup(
+  o: { twoBatches?: boolean; bigFile?: boolean; base?: Record<string, unknown> } = {},
+) {
   const root = scratch("lethal-r1298-");
   const dirs = {
     projectDir: join(root, "app"),
@@ -150,6 +169,8 @@ async function setup(o: { twoBatches?: boolean; base?: Record<string, unknown> }
   await Bun.write(join(dirs.projectDir, "A.Codeunit.al"), codeunit(79000, "A", ["P1", "P2"]));
   if (o.twoBatches === true)
     await Bun.write(join(dirs.projectDir, "B.Codeunit.al"), codeunit(79001, "B", ["Q1"]));
+  if (o.bigFile === true)
+    await Bun.write(join(dirs.projectDir, "C.Codeunit.al"), codeunit(79002, "C", BIG));
   await Bun.write(
     join(dirs.projectDir, "app.json"),
     JSON.stringify({
@@ -206,16 +227,18 @@ async function setup(o: { twoBatches?: boolean; base?: Record<string, unknown> }
     ...(o.twoBatches === true ? { maxGuardsPerBatch: 1 } : {}),
     backend: new Stub({}, () => undefined),
   });
-  for (const r of probe.db
+  // (With several batches the ids restart in each, so there only `perProc` is of use.)
+  const probed = probe.db
     .query("SELECT mutant_code AS code, procedure_name AS proc FROM mutants")
-    .all() as { code: string; proc: string }[])
-    procs.set(r.code, r.proc);
+    .all() as { code: string; proc: string }[];
+  for (const r of probed) procs.set(r.code, r.proc);
+  const perProc = probed.filter((r) => r.proc === "P1").length;
   const inProc = (p: string) =>
     [...procs]
       .filter(([, q]) => q === p)
       .map(([c]) => c)
       .sort();
-  return { store, run, inProc };
+  return { store, run, inProc, perProc };
 }
 
 const refusedWith = (r: { error: Error | undefined }): string => {
@@ -325,32 +348,68 @@ describe("R1298: a resume refuses on baseline drift", () => {
     expect(b.drift[0]?.coverageUnknown).toEqual(["Sandbox Tests.T1"]);
   });
 
-  test("no test is green: refused with the batch's note, no flag offered, the snapshot dropped; then it resumes", async () => {
-    const s = await setup();
-    const a = await s.run({ abortAfter: 1 });
-    const b = await s.run({ red: ["T1", "T2", "T3"] }, { resume: "last" });
-    const text = refusedWith(b);
-    expect(text).toContain("No test is green");
-    expect(text).toContain("The date is in the past.");
-    expect(text).not.toContain("--accept-baseline-drift");
-    const left = s.store.db
-      .query("SELECT COUNT(*) AS n FROM baseline_snapshots WHERE run_id = ?")
-      .get(b.id) as { n: number };
-    expect(left.n).toBe(0);
-    const c = await s.run({}, { resume: "last" });
-    expect(c.error).toBeUndefined();
-    expect(c.report?.resumedFrom?.runId).toBe(a.id);
+  test("no test is green: refused with or without the flag, every flip named, its snapshot never reused", async () => {
+    for (const flag of [{}, { acceptBaselineDrift: true }]) {
+      const s = await setup();
+      const a = await s.run({ abortAfter: 1 });
+      const b = await s.run({ red: ["T1", "T2", "T3"] }, { resume: "last", ...flag });
+      const text = refusedWith(b);
+      expect(text).toContain("No test is green");
+      expect(text).toContain("The date is in the past.");
+      expect(text).toContain("--accept-baseline-drift does not cover this case");
+      expect(b.rows).toEqual([]);
+      expect(b.drift[0]?.tests.map((t) => t.test).sort()).toEqual([
+        "Sandbox Tests.T1",
+        "Sandbox Tests.T2",
+        "Sandbox Tests.T3",
+      ]);
+      // The next resume takes a stored baseline as it is: run 1's green one, not the refused run's red one.
+      const c = await s.run({ reuse: true }, { resume: "last" });
+      expect(c.error).toBeUndefined();
+      expect(c.codes).toContain("resume-baseline-reused");
+      expect(c.report?.resumedFrom?.runId).toBe(a.id);
+    }
   });
 
-  test("a partly red refusal keeps its snapshot", async () => {
+  test("the flag given for a partly red batch 0 does not cover an all-red batch 1, whose verdicts are kept", async () => {
+    const s = await setup({ twoBatches: true });
+    const a = await s.run({ covers: SHARED });
+    s.store.db.run("UPDATE runs SET finished_at = NULL WHERE id = ?", [a.id]);
+    // Batch 0 keeps one verdict, so the rest is scored without T1 and the drift there is real.
+    const [first] = a.rows.filter((r) => r.batch === 0);
+    s.store.db.run(
+      "DELETE FROM mutants WHERE run_id = ? AND batch_index = 0 AND mutant_code <> ?",
+      [a.id, first?.code ?? "none"],
+    );
+    const later = a.rows.filter((r) => r.batch === 1);
+    const b = await s.run(
+      { covers: SHARED, red: ["T1"], laterAllRed: true },
+      { resume: "last", acceptBaselineDrift: true },
+    );
+    expect(b.drift[0]?.batchIndex).toBe(0);
+    expect(b.drift[0]?.mutants.length).toBeGreaterThan(0);
+    const text = refusedWith(b);
+    expect(text).toContain("batch 1:");
+    expect(text).toContain("--accept-baseline-drift does not cover this case");
+    expect(b.rows.filter((r) => r.batch === 1)).toEqual([]);
+    // Batch 0's red baseline is kept and met again, so the flag is needed again; batch 1's is run 1's green one.
+    const c = await s.run(
+      { covers: SHARED, reuse: true },
+      { resume: "last", acceptBaselineDrift: true },
+    );
+    expect(c.error).toBeUndefined();
+    expect(c.report?.resumedFrom?.runId).toBe(a.id);
+    expect(c.rows.filter((r) => r.batch === 1 && r.carried === 1)).toHaveLength(later.length);
+  });
+
+  test("a partly red refusal keeps its snapshot: the next resume reuses it and is refused again", async () => {
     const s = await setup();
     await s.run({ abortAfter: 1 });
-    const b = await s.run({ red: ["T1"] }, { resume: "last" });
-    refusedWith(b);
-    const kept = s.store.db
-      .query("SELECT COUNT(*) AS n FROM baseline_snapshots WHERE run_id = ?")
-      .get(b.id) as { n: number };
-    expect(kept.n).toBe(1);
+    refusedWith(await s.run({ red: ["T1"] }, { resume: "last" }));
+    const c = await s.run({ reuse: true }, { resume: "last" });
+    expect(c.codes).toContain("resume-baseline-reused");
+    expect(refusedWith(c)).toContain("Sandbox Tests.T1");
+    expect(c.backend.baselineRuns.size).toBe(0);
   });
 
   test("the refused run is abandoned: --resume finds the prior run again, --resume-run of it says why", async () => {
@@ -424,6 +483,63 @@ describe("R1298: a resume refuses on baseline drift", () => {
     const c = await s.run({}, { resume: "last" });
     expect(c.error).toBeUndefined();
     expect(c.drift.map((d) => [d.batchIndex, d.chainCut])).toEqual([[0, true]]);
+  });
+
+  describe("the batch size differs between the runs, so the same tree has another batch number", () => {
+    /** T2 and T3 cover the big file; T3 turns red. */
+    const covers = { T1: ["P1", "P2", "Q1"], T2: BIG, T3: BIG };
+    /** `wide`: A and B are batch 0 and the big file 1. `narrow`: A 0, B 1, the big file 2. */
+    const world = async () => {
+      const s = await setup({ twoBatches: true, bigFile: true });
+      const wide = { maxGuardsPerBatch: 3 * s.perProc };
+      const narrow = { maxGuardsPerBatch: 1 };
+      const bigRows = (r: { rows: { proc: string; batch: number }[] }) =>
+        r.rows.filter((x) => BIG.includes(x.proc));
+      const reopen = (id: number) =>
+        s.store.db.run("UPDATE runs SET finished_at = NULL WHERE id = ?", [id]);
+      return { ...s, wide, narrow, bigRows, reopen };
+    };
+
+    test("a flip is not missed: run 2 carried rows of the big file under another number, so run 1 is compared", async () => {
+      const s = await world();
+      const a = await s.run({ covers }, s.wide);
+      const big = s.bigRows(a);
+      expect([...new Set(big.map((r) => r.batch))]).toEqual([1]);
+      s.reopen(a.id);
+      const keep = big[0] as unknown as { code: string };
+      s.store.db.run(
+        "DELETE FROM mutants WHERE run_id = ? AND batch_index = 1 AND mutant_code <> ?",
+        [a.id, keep.code],
+      );
+      // Accepted: run 2 carries that one row and scores the rest of the big file without T3.
+      const b = await s.run(
+        { covers, red: ["T3"] },
+        { ...s.wide, resume: "last", acceptBaselineDrift: true },
+      );
+      expect(b.error).toBeUndefined();
+      s.reopen(b.id);
+      const c = await s.run({ covers, red: ["T3"] }, { ...s.narrow, resume: "last" });
+      const text = refusedWith(c);
+      expect(text).toContain("batch 2:");
+      expect(text).toContain(`green in run ${a.id}, red now`);
+      expect(c.drift.find((d) => d.batchIndex === 2)?.mutants).toHaveLength(big.length - 1);
+    });
+
+    test("no false refusal: run 2 scored the big file itself, and carried rows only under this run's number", async () => {
+      const s = await world();
+      const a = await s.run({ covers }, s.narrow);
+      s.reopen(a.id);
+      s.store.db.run("DELETE FROM mutants WHERE run_id = ? AND batch_index = 2", [a.id]);
+      const b = await s.run({ covers, red: ["T3"] }, { ...s.narrow, resume: "last" });
+      expect(b.error).toBeUndefined();
+      expect(b.rows.filter((r) => r.batch === 1).every((r) => r.carried === 1)).toBe(true);
+      s.reopen(b.id);
+      const c = await s.run({ covers, red: ["T3"] }, { ...s.wide, resume: "last" });
+      expect(c.error).toBeUndefined();
+      expect([...new Set(s.bigRows(c).map((r) => r.batch))]).toEqual([1]);
+      expect(c.rows.every((r) => r.carried === 1)).toBe(true);
+      expect(c.drift.filter((d) => d.tests.length > 0)).toEqual([]);
+    });
   });
 
   test("the check adds nothing to the renumbered warning (R391)", async () => {

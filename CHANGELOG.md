@@ -15,7 +15,7 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 
 - **A resume refuses when a baseline test turned red under verdicts it carries** (R1298). A test that was green in an earlier run of the
   resume chain and is red now stops the resume with exit `1` when a mutant depends on it, before that batch is scored. New flag
-  `--accept-baseline-drift` goes on. The caveat `resume-baseline-drift` and `resumeBaselineDrift.mutants` now name only mutants that
+  `--accept-baseline-drift` goes on, except in a batch with no green test. The campaign fence denies the flag. The caveat `resume-baseline-drift` and `resumeBaselineDrift.mutants` now name only mutants that
   depend on a test turned red; a test turned green is in `resumeBaselineDrift.tests` and the warning, with no caveat.
 - **`--skip-known-survivors` says so when it skips nothing** (PR-854, R1407). A new warning, `history-nothing-skipped`, comes when no
   mutant matched a survivor of the latest finished run and no other `history-*` warning says why. It lists the possible reasons. It and

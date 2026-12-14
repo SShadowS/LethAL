@@ -1432,13 +1432,27 @@ export class ResultsStore {
     );
   }
 
-  /** R1298: whether `runId` carried a row of batch `batchIndex` from the run it resumed. */
-  carriedInBatch(runId: number, batchIndex: number): boolean {
-    return (
-      this.db
-        .query("SELECT 1 FROM mutants WHERE run_id = ? AND batch_index = ? AND carried = 1 LIMIT 1")
-        .get(runId, batchIndex) !== null
-    );
+  /**
+   * R1298: whether `runId` is known to have carried NO row of the batch whose instrumented tree hashes to `batchHash`.
+   * The batch is found by the run's own snapshot of that tree, or the one it recorded reusing, never by this
+   * session's index: another `--max-guards-per-batch` gives the same tree another number. False when the run's number
+   * for it is not known.
+   */
+  carriedNothingOfTree(runId: number, batchHash: string): boolean {
+    const row = this.db
+      .query(
+        `WITH own AS (
+           SELECT batch_index FROM baseline_snapshots WHERE run_id = ?1 AND batch_hash = ?2
+           UNION
+           SELECT r.batch_index FROM baseline_snapshot_reuses r
+             JOIN baseline_snapshots s ON s.run_id = r.from_run_id AND s.batch_index = r.from_batch_index
+             WHERE r.run_id = ?1 AND s.batch_hash = ?2)
+         SELECT (SELECT COUNT(*) FROM own) AS known,
+           EXISTS (SELECT 1 FROM mutants WHERE run_id = ?1 AND carried = 1
+             AND batch_index IN (SELECT batch_index FROM own)) AS carried`,
+      )
+      .get(runId, batchHash) as { known: number; carried: number };
+    return row.known > 0 && row.carried === 0;
   }
 
   /** R1298: how many mutants `runId` scored itself (killed or survived, not carried). */

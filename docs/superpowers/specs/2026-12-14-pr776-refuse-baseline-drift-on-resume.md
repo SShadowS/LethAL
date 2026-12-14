@@ -74,7 +74,8 @@ So red to green does not refuse. The flip still gives the warning and the field.
 In each batch of a resume, after the covering sets are known and before `select` records a row:
 
 1. Find the flips, but only against runs whose rows can be in the report. Walk the chain from the prior run back, and stop after the first run that carried no row in this batch: all its rows are its own, so nothing older is
-   in the report. (Today every run of the chain is compared.) The R904 stop (some tests red while the demo data is off) still comes first.
+   in the report. A run's rows of this batch are found by the tree hash (its snapshot, or the one it recorded reusing), never by this run's batch number: another `--max-guards-per-batch` gives the same tree another number. When the
+   run's number is not known, the walk goes on. (Today every run of the chain is compared.) The R904 stop (some tests red while the demo data is off) still comes first.
 2. **If the prior run has no usable verdict for any mutant of the batch, do not refuse.** All its rows then rest on today's baseline. The same holds for a restart-mode batch (PR-456) whose fresh baseline differed.
 3. Refuse if at least one mutant is touched, or if a test turned red and no run stored its green coverage (`coverageUnknown`): then nobody can say that it touches none.
 4. Do not refuse on `unknownRuns` or `chainCut`. The flip comparison has nothing to read there. They stay in the report as now.
@@ -99,8 +100,8 @@ A typed error, `ResumeBaselineDriftError`, extending `Error`; exit code 1, as th
 > mutants (R1298).
 
 - It shows five tests at most and says how many more there are.
-- **When no test is green,** the cause is not one test. The message gives today's `noGreenBaselineNote` (with the backend's own line, such as missing demo data) and does not offer the flag: with it every mutant of the
-  batch would only be recorded as an error. It says: fix the cause, then resume again. For that to work the all-red snapshot IS dropped (`dropBaselineSnapshot`, as the R904 stop does). Kept, the next resume on bcdev would
+- **When no test is green,** the cause is not one test. The message gives today's `noGreenBaselineNote` (with the backend's own line, such as missing demo data) and says that the flag does not cover this case. **The resume is refused with the flag too**
+  (the orchestrator's ruling, 2026-12-14): the flag accepts a changed test, and going on would only replace good verdicts with errors, which then keep the prior run's verdicts from being carried later (R1409). It says: fix the cause, then resume again. For that to work the all-red snapshot IS dropped (`dropBaselineSnapshot`, as the R904 stop does). Kept, the next resume on bcdev would
   reuse it without running a test and be refused again for a cause that is gone.
 
 **What a refusal leaves behind**
@@ -117,7 +118,8 @@ A typed error, `ResumeBaselineDriftError`, extending `Error`; exit code 1, as th
   become errors. A flaky test can pass that check by chance, as today.
 
 ## `--accept-baseline-drift`
-- It takes no value and allows every flip of that run, in every batch. It skips the refusal and nothing else: which rows are carried does not change.
+- It takes no value and allows every flip of that run, in every batch that has a green test. It skips the refusal and nothing else: which rows are carried does not change.
+- The campaign fence denies it, beside `--allow-large-run` and `--retry-stranded`: accepting drift is a person's decision about one run (the orchestrator's ruling, 2026-12-14).
 - It is refused without `--resume` or `--resume-run`, before anything is built or leased.
 - It is not part of the run's configuration fingerprint. The first run could not have had it.
 - It is not inherited: the next resume needs it again while a touched mutant is there. The fifth row of the table is what makes this true.
@@ -147,7 +149,7 @@ Session tests beside the ones for PR-595 in `r619-one-lend.test.ts`:
 7. A red T switches the line rule on, and a mutant T never covered loses its cover: refused, and that mutant is listed.
 8. A test turned red with no stored green coverage: refused, and the text says that the mutants cannot be counted.
 9. Unknown runs and a cut chain alone: not refused (today's tests, unchanged).
-10. All red: refused with the "no test is green" note and no flag offered; the snapshot is gone, and once the cause is fixed the next resume goes on. With the demo data off and some tests red: R904's stop, as today.
+10. All red: refused with the "no test is green" note, with the flag too, also when the flag was given for a partly red batch 0 and batch 1 is all red; the snapshot is gone, and once the cause is fixed the next resume goes on. With the demo data off and some tests red: R904's stop, as today.
 11. Two batches, the flip in the second: the refused run is abandoned, plain `--resume` finds the prior run, and with the flag its second-batch verdicts are carried.
 12. A prior run with no usable verdict for the batch: not refused. **Four runs:** run 1 scores part of batch 1 with T green, run 2 crashes before batch 1, run 3 scores part of it with T red, run 4 resumes run 3 with T red: not refused, no caveat.
 13. After a refusal the next resume reuses the red snapshot and sees the same flip (open test app).
@@ -157,6 +159,9 @@ Session tests beside the ones for PR-595 in `r619-one-lend.test.ts`:
 17. `--resume-run` of a refused run: refused, and the text names drift and the run to resume.
 18. Three runs where the line rule took a mutant's cover in the accepted second run: the third run counts it.
 19. The carry decision alone, as a table test: every outcome the loop has today. And the check adds nothing to the renumbered warning.
+20. Another batch size between the runs, so the same tree has another number: a flip is not missed, and a run that scored the batch itself causes no refusal.
+
+Numbers 7, 15 and 18 are tests of the pure rule and of the carry decision, not sessions: the line rule and the restart have their own session tests.
 
 Today's drift tests that expect a finished report after green to red need the flag. They keep their other assertions, except where the mutant list changes.
 

@@ -1248,9 +1248,10 @@ test, the run stops with `resume-baseline-drift-refused` and exit `1`, before it
 the tests, the run where each was green, and the number of mutants. Two ways on:
 - **Run without the resume flag.** Everything is scored on today's baseline.
 - **`--resume-run <id> --accept-baseline-drift`.** The run goes on, and the report has the caveat `resume-baseline-drift` and lists
-  the mutants in `resumeBaselineDrift.mutants`. The flag needs a resume flag, and the next resume needs it again.
+  the mutants in `resumeBaselineDrift.mutants`. A test in `resumeBaselineDrift.coverageUnknown` has mutants it cannot list. The
+  flag needs a resume flag, and the next resume needs it again.
 
-If no test is green, the message gives that cause and no flag: fix the cause, then resume. A test that was red and is green now does
+If no test of a batch is green, the flag does not help, because nothing can be scored: fix the cause, then resume. A test that was red and is green now does
 not refuse: the survivors it covers run again (R646, above).
 - **The cost:** in a run with several batches (`--max-guards-per-batch`), the refusal can come in a late batch. The refused run is never
   resumed, so what it scored itself in earlier batches is scored again. The message gives that number.

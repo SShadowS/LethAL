@@ -1366,7 +1366,8 @@ RUN — cost and recovery
                              a mutant that never terminates blocks every mutant behind it)
   --accept-baseline-drift    on resume, go on when a baseline test that was green in an earlier run
                              is red now and verdicts depend on it. Refused by default: the report
-                             would mix two baselines. With it, the report lists those mutants (R1298)
+                             would mix two baselines. With it, the report lists the mutants it can
+                             name. It does not cover a batch with no green test (R1298)
   --stop-hung-sessions       let LethAL END THE BC SESSION running a mutant that exceeds its
                              budget, so a never-terminating mutant scores timeout-killed instead
                              of quarantining the run. OFF by default: it stops a session on your
@@ -2632,7 +2633,12 @@ export function parseCliConfig(argv: readonly string[]): CliConfig {
     : resumeRunId !== undefined
       ? { resume: resumeRunId }
       : {};
-  if (values["accept-baseline-drift"] === true && resume.resume === undefined) {
+  // (A dry run refuses the flag by its own name, below.)
+  if (
+    values["accept-baseline-drift"] === true &&
+    resume.resume === undefined &&
+    values["dry-run"] !== true
+  ) {
     throw new Error(
       "--accept-baseline-drift needs --resume or --resume-run <id>: only a resumed run carries verdicts that can rest on an earlier baseline (R1298)",
     );

@@ -3574,6 +3574,11 @@ const INVOCATIONS: ReadonlyArray<{ readonly sub: string; readonly argv: readonly
     argv: ["run", "--project", "P", "--tests", "T", "--backend", "bcdev", "--workers", "1"],
   },
   { sub: "run", argv: ["run", "--project", "P", "--dry-run"] },
+  // R1298: --accept-baseline-drift is read only beside a resume flag.
+  {
+    sub: "run",
+    argv: ["run", "--project", "P", "--tests", "T", "--backend", "bcdev", "--resume"],
+  },
   // PR-171: --confirm-sample and --confirm-seed are read only beside --confirm-from.
   {
     sub: "run",

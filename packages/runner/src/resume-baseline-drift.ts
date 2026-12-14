@@ -151,7 +151,7 @@ export function resumeBaselineDriftMessage(a: {
   readonly priorRunId: number;
   /** Mutants the refused run scored itself in earlier batches: the next resume scores them again. */
   readonly scoredAgain: number;
-  /** Set when no test is green: the batch's own note. The flag is not offered then. */
+  /** Set when no test is green: the batch's own note. The flag does not cover that case. */
   readonly noGreen?: string;
 }): string {
   const shown = a.red.slice(0, 5).map((f) => {
@@ -165,12 +165,19 @@ export function resumeBaselineDriftMessage(a: {
       ? ` This run had already scored ${a.scoredAgain} mutant(s) in earlier batches. Resuming run ${a.priorRunId} scores them again.`
       : "";
   if (a.noGreen !== undefined)
-    return `${head} No test is green, so no mutant of this batch can be scored: ${a.noGreen} Fix the cause, then resume run ${a.priorRunId} again.${cost} (R1298)`;
-  const unknown =
-    a.coverageUnknown > 0
-      ? ` ${a.coverageUnknown} of these tests have no stored green coverage, so the mutants that depend on them cannot be counted.`
-      : "";
-  return `${head} ${a.touched} mutant(s) depend on them, so a report that carries run ${a.priorRunId}'s verdicts would mix two baselines.${unknown} Run without the resume flag to score everything on today's baseline, or pass \`--resume-run ${a.priorRunId} --accept-baseline-drift\` to go on: the report then lists the mutants (R1298).${cost}`;
+    return `${head} No test is green, so no mutant of this batch can be scored: ${a.noGreen} Fix the cause, then resume run ${a.priorRunId} again. --accept-baseline-drift does not cover this case.${cost} (R1298)`;
+  const mixed = `so a report that carries run ${a.priorRunId}'s verdicts`;
+  const why = [
+    ...(a.touched > 0
+      ? [`${a.touched} mutant(s) depend on them, ${mixed} would mix two baselines.`]
+      : []),
+    ...(a.coverageUnknown > 0
+      ? [
+          `${a.coverageUnknown} of these tests have no stored green coverage: the mutants that depend on them cannot be counted or listed${a.touched > 0 ? "" : `, ${mixed} may mix two baselines`}.`,
+        ]
+      : []),
+  ].join(" ");
+  return `${head} ${why} Run without the resume flag to score everything on today's baseline, or pass \`--resume-run ${a.priorRunId} --accept-baseline-drift\` to go on: the report then lists the mutants it can name (R1298).${cost}`;
 }
 
 /**

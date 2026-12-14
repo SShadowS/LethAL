@@ -227,11 +227,16 @@ describe("R1298: driftTouched", () => {
       "already scored 9 mutant(s) in earlier batches. Resuming run 3 scores them again.",
     );
     expect(resumeBaselineDriftMessage({ ...args, coverageUnknown: 2 })).toContain(
-      "2 of these tests have no stored green coverage, so the mutants that depend on them cannot be counted",
+      "4 mutant(s) depend on them, so a report that carries run 3's verdicts would mix two baselines. 2 of these tests have no stored green coverage: the mutants that depend on them cannot be counted or listed.",
     );
+    // Nothing countable: no "0 mutant(s) depend on them".
+    const unknown = resumeBaselineDriftMessage({ ...args, touched: 0, coverageUnknown: 2 });
+    expect(unknown).toContain("cannot be counted or listed, so a report that carries run 3's");
+    expect(unknown).not.toContain("0 mutant(s)");
     const none = resumeBaselineDriftMessage({ ...args, noGreen: "THE NOTE." });
     expect(none).toContain("THE NOTE. Fix the cause, then resume run 3 again.");
-    expect(none).not.toContain("--accept-baseline-drift");
+    expect(none).toContain("--accept-baseline-drift does not cover this case");
+    expect(none).not.toContain("--resume-run");
   });
 });
 

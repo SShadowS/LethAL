@@ -66,6 +66,8 @@ const DANGEROUS_RUN_FLAGS: ReadonlyArray<{ readonly flag: string; readonly patte
   { flag: "--allow-large-run", pattern: /--allow-large-run\b/i },
   { flag: "--retry-stranded", pattern: /--retry-stranded\b/i },
   { flag: "--al-runner-measure", pattern: /--al-runner-measure\b/i },
+  // R1298: accepting a mixed baseline is a person's decision about one run.
+  { flag: "--accept-baseline-drift", pattern: /--accept-baseline-drift\b/i },
 ];
 
 /**

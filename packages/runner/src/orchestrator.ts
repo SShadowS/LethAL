@@ -6187,7 +6187,7 @@ function resolveResume(
     if (row.configFingerprint?.endsWith(DRIFT_ABANDONED) === true) {
       const prior = cfg.store.resumeChain(id).runs[1];
       throw new ResumeBaselineDriftError(
-        `--resume-run ${id}: run ${id} was itself a resume, stopped because a baseline test turned red (baseline drift). Resume run ${prior ?? "(unknown)"} instead, with --accept-baseline-drift if you accept that its verdicts rest on another baseline, or drop the resume flag to run from scratch (R1298).`,
+        `--resume-run ${id}: run ${id} was itself a resume, stopped because a baseline test turned red (baseline drift). Resume run ${prior ?? "(unknown)"} instead: if the drift is still there, that resume stops too and says what you can do. Or drop the resume flag to run from scratch (R1298).`,
       );
     }
     // PR-347: named BEFORE the lend step, whose "another build" refusal would hide the real reason (the build tag moves with the flag).
@@ -8373,11 +8373,11 @@ async function scoreBatch(scope: BatchScope, input: ScoreBatchInput): Promise<Sc
     const key = snapshotKey;
     const compared: PriorBaseline[] = [];
     // R1298: a run that carried no row of this batch scored all its own, so no older run's row can be in the report:
-    // the walk stops after it.
+    // the walk stops after it. Not known (no snapshot of this tree): the walk goes on.
     let ownRows = false;
     for (const r of chain.runs) {
       if (ownRows) break;
-      ownRows = !store.carriedInBatch(r, batchIdx);
+      ownRows = key !== undefined && store.carriedNothingOfTree(r, key.batchHash);
       const stored =
         key === undefined || key.testAppHash === undefined
           ? undefined
@@ -12396,7 +12396,9 @@ async function runSessionBody(
             message: `[lethal] resume-baseline-grade-changed: batch ${batchIdx}: ${tests.length} baseline test(s) graded differently from an earlier run whose verdicts this report carries (${shown}${tests.length > 5 ? "; ..." : ""}): ${mutants.length} mutant(s) depend on a test that is red now${coverageUnknown.length > 0 ? `, and ${coverageUnknown.length} red test(s) have no stored green coverage, so their mutants are not listed` : ""}. See resumeBaselineDrift (R1298).`,
           });
           if (mutants.length === 0 && coverageUnknown.length === 0) return;
-          if (cfg.acceptBaselineDrift === true) return;
+          // The flag accepts a changed test. With no green test every mutant would only become an error, and those newer
+          // rows would keep the prior run's verdicts from being carried later (R1409), so it does not cover that.
+          if (cfg.acceptBaselineDrift === true && noGreen === undefined) return;
           // Kept, an all-red snapshot would be reused on bcdev without running a test, and refuse again for a cause
           // that is gone.
           if (noGreen !== undefined) cfg.store.dropBaselineSnapshot(runId, batchIdx);

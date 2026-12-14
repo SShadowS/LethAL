@@ -1101,16 +1101,8 @@ describe("PR-595: resume baseline drift", () => {
     );
   });
 
-  test("an all-red baseline today still names every flipped test (review 5)", async () => {
-    const s = await driftCase({ failToday: "*" });
-    expect(s.drift).toHaveLength(1);
-    expect(s.drift[0]?.tests.map((t) => t.test).sort()).toEqual([
-      "Sandbox Tests.OverBudgetDetected",
-      "Sandbox Tests.Pond",
-      "Sandbox Tests.Space Step",
-    ]);
-    expect(s.report.validity.caveats).toContain("resume-baseline-drift");
-  });
+  // An all-red baseline today is refused, flag or not, and still names every flipped test (review 5):
+  // r1298-resume-drift-refusal.test.ts, "no test is green".
 
   test("an earlier run with no stored baseline that never scored the batch is not compared there (not unknown)", async () => {
     const s = await driftCase({ failToday: "Pond", dropSnapshot: true, unscoredFirst: true });
