@@ -223,7 +223,7 @@ export class ConfirmMergeUnselectedKeyError extends Error {
 export class ConfirmMergeSelectionMismatchError extends Error {
   constructor(differences: readonly string[]) {
     super(
-      `confirm-merge-selection-mismatch: the selection bc.json recorded is not what v3.json gives with the sample size and seed bc.json recorded (${differences.length} difference(s)): ${differences.slice(0, 5).join("; ")}${differences.length > 5 ? "; ..." : ""}.`,
+      `confirm-merge-selection-mismatch: the selection bc.json recorded is not what v3.json gives with the sample size and seed bc.json recorded (${differences.length} difference(s)): ${differences.slice(0, 5).join("; ")}${differences.length > 5 ? "; ..." : ""}. bc.json may come from an older LethAL, which selected differently: run --confirm-from again with this one.`,
     );
     this.name = "ConfirmMergeSelectionMismatchError";
   }
@@ -308,16 +308,14 @@ function duplicateKeys(r: SessionReport): string[] {
 // --- selection ----------------------------------------------------------------------------
 
 /**
- * A v3 survivor the refused-test note marks, or, wherever it sits in the note, the refused-reader note (PR-570, R1285) or the
- * only-alone note (PR-856, R1406): a carry-walk note can stand before the refused-test note.
+ * A v3 survivor whose note holds the refused-test tag, the refused-reader tag (R1285) or the only-alone tag (R1406), wherever
+ * the tag stands: a carry-walk note can stand before it (R1410).
  */
 export function isNotedSurvivor(m: MutantOutcome): boolean {
   const note = m.failureNote ?? "";
   return (
     m.verdict === "survived" &&
-    (note.startsWith(V3_REFUSED_NEARBY_TAG) ||
-      note.includes(V3_REFUSED_READER_TAG) ||
-      note.includes(V3_ONLY_ALONE_TAG))
+    [V3_REFUSED_NEARBY_TAG, V3_REFUSED_READER_TAG, V3_ONLY_ALONE_TAG].some((t) => note.includes(t))
   );
 }
 

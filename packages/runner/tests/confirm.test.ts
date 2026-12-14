@@ -322,23 +322,24 @@ describe("selection: planConfirm", () => {
       failureNote: `${V3_NOCOV_REFUSAL_LEAD}: mutant covered by test(s) x`,
     }, // h3
     { verdict: "no-coverage", failureNote: "unsupported test type: nothing" }, // h4 not R609
-    { verdict: "survived", failureNote: `x ${V3_REFUSED_NEARBY_TAG}` }, // h5 tag not at the start
+    { verdict: "survived", failureNote: `x ${V3_REFUSED_NEARBY_TAG}` }, // h5 noted, another note first
     { verdict: "survived" }, // h6 unnoted
   ]);
 
-  test("selects the noted survivors and the R609 no-coverage rows, and no one else", () => {
+  // R1410. Red: read the refused-test tag with startsWith.
+  test("selects the noted survivors, wherever the tag stands, and the R609 no-coverage rows, and no one else", () => {
     const p = plan(report, { sample: 0 });
     expect(p.given.selected).toEqual([
       { key: "h0|C|P|op|1", group: "noted" },
       { key: "h3|C|P|op|1", group: "nocov-noted" },
+      { key: "h5|C|P|op|1", group: "noted" },
     ]);
   });
 
   test("the sample draws unnoted survivors only (never a noted, killed or other row)", () => {
     const p = plan(report, { sample: 99 });
     const sample = p.given.selected.filter((s) => s.group === "sample").map((s) => s.key);
-    // h1, h5 (tag not at the start: unnoted) and h6
-    expect(sample.sort()).toEqual(["h1|C|P|op|1", "h5|C|P|op|1", "h6|C|P|op|1"]);
+    expect(sample.sort()).toEqual(["h1|C|P|op|1", "h6|C|P|op|1"]);
   });
 
   // PR-856 (R1406). Red: drop the tag from `isNotedSurvivor`, or its verdict check (the last two).
@@ -377,7 +378,7 @@ describe("selection: planConfirm", () => {
     expect(plan(report, { sample: 1, seed: "custom" }).given.seed).toBe("custom");
   });
 
-  test("the note tests: isNotedSurvivor and isNotedNoCoverage read the start of failureNote and the verdict", () => {
+  test("the note tests: isNotedSurvivor and isNotedNoCoverage read failureNote and the verdict", () => {
     const base = { astHash: "h" } as MutantOutcome;
     expect(isNotedSurvivor({ ...base, verdict: "survived", failureNote: NOTE })).toBe(true);
     expect(isNotedSurvivor({ ...base, verdict: "killed", failureNote: NOTE })).toBe(false);
@@ -1240,6 +1241,8 @@ describe("mergeConfirmation: every join refusal is made by name", () => {
     ).toThrow(ConfirmMergeSelectionMismatchError);
     // a key dropped
     expect(() => merge({ ...p, bc: withSelected([]) })).toThrow(ConfirmMergeSelectionMismatchError);
+    // R1410: a pair made by an older build meets this refusal, so the message says what to do
+    expect(() => merge({ ...p, bc: withSelected([]) })).toThrow("run --confirm-from again");
     // a key that is not in v3.json at all
     expect(() =>
       merge({ ...p, bc: withSelected([...rec, { key: "ghost", group: "noted" }]) }),
