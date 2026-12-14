@@ -44,9 +44,17 @@ const green = (): TcInput => ({
   tailNotices: [STABILITY],
   t0Evidence: { off: "T0_RefusedFormat off", on: "T0_RefusedFormat on" },
   notRun: {
-    "TC-off": { notRunAtBaseline: [TC_NOT_RUN_TEST], caveat: undefined },
-    "TC-on": { notRunAtBaseline: [TC_NOT_RUN_TEST], caveat: { survivors: 1, notRunTests: 1 } },
-    "TC-alone": { notRunAtBaseline: [TC_NOT_RUN_TEST], caveat: { survivors: 2, notRunTests: 1 } },
+    "TC-off": { notRunAtBaseline: [TC_NOT_RUN_TEST], caveat: undefined, onlyAloneTests: undefined },
+    "TC-on": {
+      notRunAtBaseline: [TC_NOT_RUN_TEST],
+      caveat: { survivors: 1, notRunTests: 1 },
+      onlyAloneTests: 1,
+    },
+    "TC-alone": {
+      notRunAtBaseline: [TC_NOT_RUN_TEST],
+      caveat: { survivors: 2, notRunTests: 1 },
+      onlyAloneTests: undefined,
+    },
   },
 });
 const withNotRun = (s: TcSession, patch: Partial<TcInput["notRun"][TcSession]>): TcInput => {
@@ -235,6 +243,19 @@ describe("PR-347 leg TC: the judge", () => {
         ]);
       }
     }
+  });
+
+  // PR-856. Red: drop the check; each direction: absent or wrong in TC-on, present in the other two.
+  test("(f) onlyAloneTests: TC-on exactly 1, absent in TC-off and TC-alone; any other reading fails by name", () => {
+    for (const [s, bad] of [
+      ["TC-on", undefined],
+      ["TC-on", 2],
+      ["TC-off", 1],
+      ["TC-alone", 2],
+    ] as const)
+      expect(judgeTailcutLeg(withNotRun(s, { onlyAloneTests: bad }))).toEqual([
+        `TC: ${s} onlyAloneTests is ${bad ?? "absent"}, pre-committed ${s === "TC-on" ? 1 : "absent"} (PR-856)`,
+      ]);
   });
 
   // Red: drop the (d) loop.

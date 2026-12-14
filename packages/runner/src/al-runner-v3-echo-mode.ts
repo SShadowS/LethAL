@@ -5,7 +5,9 @@
  * `--dotnet-assembly-dir` per configured folder, with and without stop groups. Question: does every entry's selector read
  * its own resource, request after request, also after an entry that called .NET and loaded from the folders?
  *
- * Two keys: `echo-drop:sidecar` (runs without the stop) and `echo-drop:sidecar+stop` (runs with PR-256's flags). There is
+ * Two keys: `echo-drop:sidecar+timeout-stop` (runs without the stop) and `echo-drop:sidecar+stop` (runs with PR-256's flags).
+ * PR-865 (R1413): production sends `stopAfterTimeout` on every no-stop request WITHOUT echoes, so the N runs do too (their
+ * echoed requests go without it), and one more request on each N daemon times out (`echoModeTimeoutBody`). There is
  * no plain kind: al-runner builds and starts an embedded .NET helper whenever .NET 8 is reachable (R1351), so a daemon
  * with no sidecar cannot be had. The embedded helper is a never-lifting state, and the probe PROVES the passed sidecar
  * answered: each `es` entry reports the helper's own `AppContext.BaseDirectory` and working folder.
@@ -33,6 +35,7 @@ import {
 } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { SELECTOR_RESOURCE_NAME } from "@lethal/schemata";
+import { V3_TIMEOUT_MESSAGE } from "./al-runner-rows";
 import {
   AlRunnerServer,
   AlRunnerServerRequestError,
@@ -57,6 +60,7 @@ import {
   type EntryGroup,
   type IsolatedSelection,
   type SentEntry,
+  V3_TIMEOUT_SKIP_TEXT,
   encodeGroups,
   resourcesDigest,
 } from "./al-runner-v3-entries";
@@ -92,6 +96,9 @@ export const ECHO_ECHO_ID = 50828;
 export const ECHO_ES_CU = "Codeunit50829";
 /** What the `es` test reports for a .NET call that was refused at run time. */
 export const ECHO_REFUSED = "REFUSED";
+/** PR-865: the timeout request's codeunits: one with a read only, one that hangs between two reads. */
+export const ECHO_READ_CU = "Codeunit50825";
+export const ECHO_HANG_CU = "Codeunit50826";
 /** The default of the resource file: what a reader reads when no resource was sent. */
 export const ECHO_NONE = "NONE";
 /** f(nonce): what an `es` entry's test fails with when the helper answered its own resource. */
@@ -374,6 +381,53 @@ codeunit 50829 "P680 Sidecar Entry Tests"
 }
 `;
 
+/** PR-865: the timeout request's two codeunits. `B_Hang` loops without end; al-runner's time limit stops it. */
+const TIMEOUT_TESTS_AL = `
+codeunit 50825 "P680 Read Tests"
+{
+    Subtype = Test;
+
+    [Test]
+    procedure A_Read()
+    var
+        Selector: Codeunit "P680 Selector";
+    begin
+        Error('MEASURED selector=%1 fresh=%2', Selector.Current(), Selector.Fresh());
+    end;
+}
+
+codeunit 50826 "P680 Hang Tests"
+{
+    Subtype = Test;
+
+    [Test]
+    procedure A_Read()
+    var
+        Selector: Codeunit "P680 Selector";
+    begin
+        Error('MEASURED selector=%1 fresh=%2', Selector.Current(), Selector.Fresh());
+    end;
+
+    [Test]
+    procedure B_Hang()
+    var
+        I: Integer;
+    begin
+        repeat
+            I := 1 - I;
+        until I > 1;
+    end;
+
+    [Test]
+    procedure C_Read()
+    var
+        Selector: Codeunit "P680 Selector";
+    begin
+        Error('MEASURED selector=%1 fresh=%2', Selector.Current(), Selector.Fresh());
+    end;
+}
+`;
+
 const GUID_BASE = "5b6a2c1e-4f3d-4e8a-9c21-680000000";
 const appJsons = (): { target: string; tests: string } => {
   const targetId = `${GUID_BASE}003`;
@@ -564,7 +618,8 @@ const bodyEntry = (e: SentEntry, stop: boolean): Record<string, unknown> => ({
  * One request body. The reader and echo entries come from the BACKEND's own encoder (`encodeGroups`, the `<key>|echo` entry
  * before each group, calling the probe's selector codeunit as the backend's echo calls the session's); a test pins them to
  * it. `stop`: PR-256's flags and one `stopGroup` an entry. `echoed`: with the group echo entries. `nonces`: exactly two,
- * one per `es` entry (s1 before the readers, s3 after; the readers stay adjacent).
+ * one per `es` entry (s1 before the readers, s3 after; the readers stay adjacent). `timeoutStop` (PR-865): the request
+ * carries `stopAfterTimeout`, as the backend's no-stop requests without echoes do.
  */
 export function echoModeBody(
   mode: EntryMode,
@@ -573,6 +628,7 @@ export function echoModeBody(
   roots: readonly string[],
   res: Readonly<Record<"e0" | "e1" | "e2", string>>,
   nonces: readonly string[],
+  timeoutStop = false,
 ): EchoModeBodyOut {
   if (nonces.length !== ECHO_ES_IDS.length)
     throw new Error(
@@ -612,10 +668,35 @@ export function echoModeBody(
     body: {
       ...modeBase(mode, roots),
       ...(stop ? { stopAfterFirstFailure: true } : {}),
+      ...(timeoutStop ? { stopAfterTimeout: true } : {}),
       entries,
     },
     sent,
     layout: { ids, ...(echoed ? { echoIds } : {}) },
+  };
+}
+
+/**
+ * PR-865: the request that times out, the last one of each N daemon: a read (t1), a hang between two reads (t2), a read
+ * (t3), each entry with a resource of its own that the daemon never saw, with `stopAfterTimeout` and no echoes.
+ */
+export function echoModeTimeoutBody(
+  mode: EntryMode,
+  roots: readonly string[],
+): { readonly body: Record<string, unknown>; readonly sent: Readonly<Record<string, string>> } {
+  const sent = { t1: "MUT-T1", t2: "MUT-T2", t3: "MUT-T3" };
+  const cu = { t1: ECHO_READ_CU, t2: ECHO_HANG_CU, t3: ECHO_READ_CU };
+  return {
+    body: {
+      ...modeBase(mode, roots),
+      stopAfterTimeout: true,
+      entries: (["t1", "t2", "t3"] as const).map((id) => ({
+        id,
+        resources: { [ENTRY_RESOURCE]: sent[id] },
+        test: `${cu[id]}.`,
+      })),
+    },
+    sent,
   };
 }
 
@@ -728,6 +809,11 @@ export interface EchoModeRun {
   /** The answer to the backend's real warm-up request (judged only for an answer). */
   readonly warmup: EchoModeAnswer;
   readonly requests: readonly EchoModeRequest[];
+  /** PR-865: an N run's last request, the one that times out (not one of `requests`, so not in the recorded depth). */
+  readonly timeout?: {
+    readonly sent: Readonly<Record<string, string>>;
+    readonly answer: EchoModeAnswer;
+  };
   /** What this daemon's OWN cache folder held after it closed (undefined: it could not be listed). */
   readonly cache?: EchoCacheState;
   /** Set when the warm build could not be put into this daemon's cache (or did not match): the daemon never started. */
@@ -884,8 +970,70 @@ function judgeRuns(
         if (v.missing.length > (before[2] ?? 0)) v.evid.missing ??= raw();
         if (v.es.length > (before[3] ?? 0)) v.evid.es ??= raw();
       }
+      if (run === "N") {
+        const before = [v.carry.length, v.dead.length, v.missing.length];
+        judgeTimeoutRequest(v, `${label} timeout request`, r.timeout);
+        const raw = `${label} timeout request ${evidenceOfAnswer(r.timeout?.answer)}`;
+        if (v.carry.length > (before[0] ?? 0)) v.evid.carry ??= raw;
+        if (v.dead.length > (before[1] ?? 0)) v.evid.dead ??= raw;
+        if (v.missing.length > (before[2] ?? 0)) v.evid.missing ??= raw;
+      }
     }
   return v;
+}
+
+/**
+ * PR-865: the rows and hashes the backend's `readTimeoutStop` relies on: the reads before the timeout show their own
+ * resource, the hang is a timeout row, every row after it is al-runner's exact skip text naming the hang, and the two
+ * entries that ran have the right hash. The skipped entry may have none.
+ */
+function judgeTimeoutRequest(v: RunVerdict, label: string, req: EchoModeRun["timeout"]): void {
+  if (req === undefined || "failed" in req.answer) {
+    v.missing.push(`${label}: ${req === undefined ? "not asked" : evidenceOfAnswer(req.answer)}`);
+    return;
+  }
+  v.judged += 1;
+  const { rows, hashes } = req.answer;
+  const kind = (r: EchoModeRow): string =>
+    r.status === "fail" && !r.notRun
+      ? "read"
+      : r.status !== "error" || !r.notRun
+        ? r.status
+        : V3_TIMEOUT_MESSAGE.test(r.message ?? "")
+          ? "timeout"
+          : V3_TIMEOUT_SKIP_TEXT.exec(r.message ?? "")?.[1] === `${ECHO_HANG_CU}.B_Hang`
+            ? "skip"
+            : "refused";
+  const got = rows.map((r) => `${r.entry}:${r.name}=${kind(r)}`).join(" ");
+  const want = [
+    `t1:${ECHO_READ_CU}.A_Read=read`,
+    `t2:${ECHO_HANG_CU}.A_Read=read`,
+    `t2:${ECHO_HANG_CU}.B_Hang=timeout`,
+    `t2:${ECHO_HANG_CU}.C_Read=skip`,
+    `t3:${ECHO_READ_CU}.A_Read=skip`,
+  ].join(" ");
+  if (got !== want) {
+    v.dead.push(
+      `${label}: rows are not the expected ones (got ${got || "none"}; expected ${want})`,
+    );
+    return;
+  }
+  for (const [id, text] of Object.entries(req.sent)) {
+    const digest = resourcesDigest({ [ENTRY_RESOURCE]: text });
+    const have = hashes[id];
+    if (have !== digest && !(id === "t3" && have === undefined))
+      v.dead.push(`${label}: entry ${id} reports resourcesHash ${have ?? "none"}, not ${digest}`);
+  }
+  for (const r of rows.filter((x) => kind(x) === "read")) {
+    const own = req.sent[r.entry];
+    const read = readerValues(r.message);
+    if (read.selector === undefined || read.fresh === undefined)
+      v.dead.push(`${label}: ${r.entry} does not report selector and fresh`);
+    else if (read.selector !== own || read.fresh !== own)
+      v.carry.push(
+        `${label} ${r.entry}: selector=${read.selector} fresh=${read.fresh}, sent ${own}`,
+      );
+  }
 }
 
 /**
@@ -1083,7 +1231,7 @@ export interface EchoModeFactEntry {
 
 /** Which runs a key covers. */
 const COVERS: Readonly<Record<EchoModeFact, EchoRunKind>> = {
-  "echo-drop:sidecar": "N",
+  "echo-drop:sidecar+timeout-stop": "N",
   "echo-drop:sidecar+stop": "P",
 };
 
@@ -1539,7 +1687,10 @@ async function writeApps(
   );
   await writeFile(join(app, "Res", ENTRY_RESOURCE), ECHO_NONE);
   await writeFile(join(tests, "app.json"), json.tests);
-  await writeFile(join(tests, "src", "ProbeTests.al"), `${readersWithDotnetCall()}${ES_TESTS_AL}`);
+  await writeFile(
+    join(tests, "src", "ProbeTests.al"),
+    `${readersWithDotnetCall()}${ES_TESTS_AL}${TIMEOUT_TESTS_AL}`,
+  );
   return { app, tests };
 }
 
@@ -1664,6 +1815,7 @@ export async function runEchoModeProbe(
   const measure = async (spec: (typeof specs)[number]): Promise<EchoModeRun> => {
     const { k, replay, mode, run } = spec;
     const reqs: EchoModeRequest[] = [];
+    let timeout: EchoModeRun["timeout"];
     let daemon: EchoModeDaemon | undefined;
     let broken: string | undefined;
     let warmup: EchoModeAnswer = { failed: "no daemon" };
@@ -1720,6 +1872,7 @@ export async function runEchoModeProbe(
           roots,
           echoModeResources(run, step.index),
           ECHO_ES_IDS.map(() => nonce()),
+          run === "N" && !step.echoed,
         );
         if (daemon === undefined || broken !== undefined) {
           reqs.push({
@@ -1755,6 +1908,15 @@ export async function runEchoModeProbe(
             };
         }
       }
+      // PR-865: last, because production closes its daemon after a timeout: nothing is ever asked after it.
+      if (run === "N" && failFast === undefined) {
+        const made = echoModeTimeoutBody(mode, roots);
+        const answer: EchoModeAnswer =
+          daemon === undefined || broken !== undefined
+            ? { failed: broken ?? "no daemon" }
+            : await daemon.ask(made.body);
+        timeout = { sent: made.sent, answer };
+      }
     } finally {
       await daemon?.close().catch(() => undefined);
     }
@@ -1766,6 +1928,7 @@ export async function runEchoModeProbe(
       run,
       warmup,
       requests: reqs,
+      ...(timeout !== undefined ? { timeout } : {}),
       ...(daemonState !== undefined ? { cache: daemonState } : {}),
     };
   };

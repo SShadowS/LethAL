@@ -68,8 +68,8 @@ const CLASSIFIED: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   "confirm.ts": {
     'if (r.backend !== "al-runner-v3") throw new ConfirmInputNotV3Error(r.backend);': "v3",
     '(m) => m.finalVerdict === "survived" && m.measuredBy === "bcdev",': "confirmation-field",
-    // PR-381: a survivor still measured by v3 (the confirmation's own field).
-    '.filter((m) => m.measuredBy === "al-runner-v3" && SURVIVING_VERDICTS.has(m.finalVerdict))':
+    // PR-381, PR-858: a row v3 measured, or one BC did not settle (the confirmation's own fields).
+    '.filter((m) => m.measuredBy === "al-runner-v3" || m.notSettled !== undefined)':
       "confirmation-field",
     'if (m.measuredBy === "bcdev" && isKill(m.finalVerdict) && m.v3Verdict !== m.finalVerdict) {':
       "confirmation-field",

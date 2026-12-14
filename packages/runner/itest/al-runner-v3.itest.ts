@@ -79,6 +79,7 @@ import {
   v3DefectWarnings,
 } from "../src/al-runner-v3-contract";
 import { RESOURCES_HASH_MISMATCH } from "../src/al-runner-v3-entries";
+import { KEEP_CLEAN_EVIDENCE } from "../src/al-runner-v3-keep-clean";
 import {
   AL_RUNNER_V3_DEFAULT_PATH,
   AL_RUNNER_V3_ROOT,
@@ -156,7 +157,7 @@ import {
   xdBaselineLine,
   xdFailure,
 } from "./al-runner-v3-gate";
-import { TABLES_KNOWN_DIFFERENCES } from "./al-runner-v3-tables-known";
+import { TABLES_KNOWN_DIFFERENCES, bridgeR14MovedKey } from "./al-runner-v3-tables-known";
 import {
   ISO_CODEUNIT,
   ISO_PROBE_AL,
@@ -257,7 +258,7 @@ import {
 import { writeReportThenCheck } from "./leg-report";
 import { compareMutants, keyOf, normalizeForComparison } from "./mutant-equality";
 import { assertSymbolBuild, printSymbolTable } from "./symbol-fixture";
-import { adoptPlan, planPlainCopy } from "./v3-plain-copy";
+import { adoptPlan, planPlainCopy, recordedBuildOf } from "./v3-plain-copy";
 import {
   ARMS_REFUSAL,
   WRAPPED_PROJECT_DIR,
@@ -537,9 +538,10 @@ async function session(
 
 const counts = (r: SessionReport) =>
   `${r.counts.killed} / ${r.counts.survived} / ${r.counts.noCoverage} (errors ${r.counts.errors}, timeout-killed ${r.counts.timeoutKilled})`;
+// R1410: anywhere in the note, so another note in front cannot hide a tag from a "none" check.
 const tagged = (r: SessionReport, tag: string) =>
   r.mutants
-    .filter((m) => (m.failureNote ?? "").startsWith(tag))
+    .filter((m) => (m.failureNote ?? "").includes(tag))
     .map((m) => `${m.batchIndex}/${m.mutantCode}`)
     .sort();
 const refusedCause = (r: SessionReport) =>
@@ -708,6 +710,13 @@ async function legC(scratch: string): Promise<readonly string[]> {
   ) as V3KeepApp[];
   const r = await runV3ContractProbe({
     keepApps,
+    // R1389: beside the receipt, from where the update script keeps it (`keep`); a run by hand has no receipt.
+    keepCleanEvidence: join(
+      process.env.LETHAL_V3_GATE_RECEIPT !== undefined
+        ? dirname(process.env.LETHAL_V3_GATE_RECEIPT)
+        : tmpdir(),
+      KEEP_CLEAN_EVIDENCE,
+    ),
     alRunnerPath: BIN,
     expectedVersion: (execFileSync(BIN, ["--version"], { encoding: "utf8" }) as string).trim(),
     packagesDir: msDeps,
@@ -743,10 +752,9 @@ async function legC(scratch: string): Promise<readonly string[]> {
       )
       .map((f) => [f.fact, f.verdict]),
   );
-  // RC-2 (I-2): a defect fact moving to `gone` is held; any diverged is gate-fail. 38 facts (r13,
-  // R590: 9 defect, 18 contract, 1 warn; PR-114a: 8 capability, each must read matches; PR-340: the
-  // carry fact, which must read matches too; PR-342: stop-groups, whose diverged only adds its line); a warn fact (V3_WARN_FACTS) only adds its line, except
-  // `unkept` (R1000), which is gate-fail.
+  // RC-2 (I-2): a defect fact moving to `gone` is held; any diverged is gate-fail, except the facts
+  // `classifyLegC` names. The count and its history are at `V3_LEG_C_FACTS`. A warn fact (V3_WARN_FACTS) only adds its
+  // line, except `unkept` (R1000), which is gate-fail.
   const c = classifyLegC(
     r.facts,
     V3_DEFECT_FACTS,
@@ -2418,6 +2426,7 @@ async function legTC(scratch: string): Promise<SessionReport> {
             survivors: s.r.survivorsBesideUnrunTests.survivors,
             notRunTests: s.r.survivorsBesideUnrunTests.notRunTests,
           },
+    onlyAloneTests: s.r.survivorsBesideUnrunTests?.onlyAloneTests,
   });
   const fails = judgeTailcutLeg({
     notRun: { "TC-off": notRunOf(off), "TC-on": notRunOf(on), "TC-alone": notRunOf(alone) },
@@ -3377,8 +3386,11 @@ async function legT(
     // needed; this fixture's gates pin the headless behaviour.
     ciSessionKind: "headless",
   });
-  const bc = (await readGateBaseline(join(HERE, "tables.baseline.json"))).entries;
   const now = normalizeForComparison(r);
+  const bc = bridgeR14MovedKey(
+    (await readGateBaseline(join(HERE, "tables.baseline.json"))).entries,
+    now,
+  );
   const notes = () =>
     console.log(
       `  T: notes state ${tagged(r, V3_STATE_NOTE_TAG).length}, refused-nearby ${tagged(r, V3_REFUSED_NEARBY_TAG).length}, §6 ${tagged(r, SLEEP_NOTE_TAG).length} (recorded, not predicted)`,
@@ -3539,10 +3551,11 @@ async function main(): Promise<void> {
   // R849: before any leg runs, a record on a build that is not `current` is refused (a candidate's own refusal is above).
   assertRecordOnCurrent(
     recordPaths.map((p) => basename(p)),
-    BIN,
+    recordedBuildOf(plan, BIN),
     resolveV3Binary(AL_RUNNER_V3_DEFAULT_PATH),
   );
-  // R849: a record on `current` with no hand pin writes unchecked and ignores any expected file.
+  // R849: a record on `current` with no build pin is refused here: without one its rows would be written unchecked. With a
+  // pin they must equal the expected file committed at HEAD, or, where there is none, the baseline at HEAD.
   assertRecordPinned(
     recordPaths.map((p) => basename(p)),
     activePin !== undefined,

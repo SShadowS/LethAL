@@ -6,6 +6,16 @@ measured. It reads the gitignored config in `fixtures/sandbox-data/` that `LETHA
 names (not sandbox-app's; see [servers.md](servers.md)). On 2026-10-21 it passed on `bc1`, per
 mutant equal to its baseline, with the W1 company (R-583).
 
+**Until it is re-recorded after R14 (tree-sitter-al 5.4.0, scheme 49), this gate FAILS on exactly one key, named twice.** It is
+`|Data Case Ops|ClassifyLevel|lethal.empty-block|1`, `killed` by `CaseArmsScoreByLevel`:
+- old, in the baseline only: `61fdafd81c74a5ca153dcc35b92f3b4ca0ecdc430474e2a4d102aa5ea564c4b6`
+- new, in the run only: `e732ebbfd4064077f7944acf263cc2e580703b01aaba02ccc099b7b56a68e6fc`
+
+Any other difference is a BLOCK. The published AL is byte-identical before and after R14. `itest:verify-scale` reads the
+same baseline and is expected to fail on that key too (by reading, not measured). Leg T of the v3 gate reads it through
+this one named move. After the re-record (R332: record, then confirm), delete this paragraph, `R14_MOVED_KEY` and
+`bridgeR14MovedKey` (`itest/al-runner-v3-tables-known.ts`).
+
 ## Frozen figures
 
 ```json gate-figures
@@ -69,6 +79,9 @@ What the figures mean:
 - `notInstrumented`: the sites of `query 79332 "Data Scope Query"` (the count is in the block). A
   query is not a kind LethAL instruments, so its sites are skipped and do not change the counts
   above.
+
+**If a RunMutant is answered with HTTP 500,** save the server's memory figures and its event log for that minute BEFORE the recycle:
+the recycle deletes them, and without them R899's cause could not be proven.
 
 ## History
 

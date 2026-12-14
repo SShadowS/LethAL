@@ -172,6 +172,76 @@ describe("PR-425: heavy-slot.sh's queue event", () => {
   });
 });
 
+// PR-840 (R1392): `ps etime` and a log's first line include the queue wait, so the admission names its own time.
+describe("PR-840: heavy-slot.sh's admission line", () => {
+  const start = (s: ReturnType<typeof setup>, ...args: string[]) =>
+    Bun.spawn(["bash", join(import.meta.dir, "heavy-slot.sh"), ...args], {
+      env: env(s),
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+  const admitted = (err: string) =>
+    err.split("\n").filter((l) => l.startsWith("heavy-slot: admitted"));
+  /** The start stamp that `cleanup` writes for the same job. */
+  const ledgerStart = (dir: string) =>
+    readFileSync(join(dir, "heavy-peaks.tsv"), "utf8").split("\t")[0];
+
+  // Red: drop the line; print it at the queueing in place of the admission (no wait, another stamp).
+  test("a --wait job behind another: one stderr line with its ticket, the ledger's start time and the time waited", async () => {
+    const s = setup(3);
+    const qdir = join(s.dir, "heavy-queue");
+    mkdirSync(qdir);
+    // The waiter ahead: alive, and its command line names heavy-slot.sh. It ends when it is killed.
+    const ahead = Bun.spawn(["bash", "-c", "read -r x", "heavy-slot.sh"], { stdin: "pipe" });
+    try {
+      writeFileSync(join(qdir, `000000000001.${ahead.pid}`), "other 2\n");
+      writeFileSync(join(s.dir, "heavy-queue.seq"), "1\n");
+      const p = start(s, "--wait", "--peak", "2", "other", "echo", "job");
+      const out = new Response(p.stdout).text();
+      const err = new Response(p.stderr).text();
+      while (!existsSync(join(qdir, `000000000002.${p.pid}`)) && p.exitCode === null)
+        await Bun.sleep(20);
+      await Bun.sleep(2100); // whole seconds are printed, so at least 2 of them
+      ahead.kill();
+      expect(await p.exited).toBe(0);
+      expect(await out).toBe("job\n"); // the job's stdout is its own
+      const lines = admitted(await err);
+      expect(lines).toHaveLength(1);
+      const m = lines[0]?.match(
+        /^heavy-slot: admitted ticket 2 at (\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ) in heavy\.1, waited (\d+) s$/,
+      );
+      expect(m?.[1]).toBe(ledgerStart(s.dir));
+      expect(Number(m?.[2])).toBeGreaterThanOrEqual(2);
+    } finally {
+      ahead.kill();
+    }
+  }, 60_000);
+
+  // Red: take the ticket number from an inherited `seq`; count the wait from an inherited `SECONDS`.
+  test("a plain caller: no ticket in the line, and nothing inherited from the environment", async () => {
+    const s = setup(3);
+    const p = Bun.spawn(
+      ["bash", join(import.meta.dir, "heavy-slot.sh"), "--peak", "2", "other", "true"],
+      { env: { ...env(s), seq: "77", SECONDS: "5000" }, stdout: "ignore", stderr: "pipe" },
+    );
+    const err = new Response(p.stderr).text();
+    expect(await p.exited).toBe(0);
+    const lines = admitted(await err);
+    expect(lines).toHaveLength(1);
+    const m = lines[0]?.match(/^heavy-slot: admitted at (\S+) in heavy\.1, waited (\d+) s$/);
+    expect(m?.[1]).toBe(ledgerStart(s.dir));
+    expect(Number(m?.[2])).toBeLessThan(5000);
+  }, 60_000);
+
+  test("a refused job gets no such line", async () => {
+    const s = setup(28);
+    const p = start(s, "--peak", "2", "other", "true");
+    const err = new Response(p.stderr).text();
+    expect(await p.exited).toBe(75);
+    expect(admitted(await err)).toEqual([]);
+  }, 60_000);
+});
+
 // Pure: runs on every platform.
 bunTest("eventLine: a missing reading is `-`", () => {
   expect(

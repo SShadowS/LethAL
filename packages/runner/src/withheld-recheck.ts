@@ -15,7 +15,7 @@ import type { MutantManifestEntry } from "@lethal/schemata";
 import type { TestOutcome } from "./backend";
 import { monoNow } from "./clock";
 import type { RunEvent, RunEventInput } from "./events";
-import { type IsolatedRecheck, withheldKillOf } from "./report";
+import { type IsolatedRecheck, RECHECK_NOT_RUN_NOTE, withheldKillOf } from "./report";
 
 /** One main-pass withheld-kill row the recheck may re-run. */
 export interface RecheckTarget {
@@ -452,7 +452,8 @@ export function stopNameOf(b: {
 /**
  * Runs the recheck once, as its own step. Emits `recheck-baseline-finished` and one `mutant-rechecked` per
  * target. A skip (isolation is already `"method"`, or the transport is not serve) and a nested run that
- * throws each emit one warning and leave every row `error`: the main pass's results are never lost to the recheck.
+ * throws each emit one warning and leave every row `error`, with a note that says why (PR-867): the main pass's results
+ * are never lost to the recheck. A session that was stopped gets the warning only.
  */
 export async function runWithheldRecheck(d: RecheckDeps): Promise<RecheckSummary> {
   const targets = recheckTargetsOf(d.events);
@@ -468,12 +469,26 @@ export async function runWithheldRecheck(d: RecheckDeps): Promise<RecheckSummary
     return { targets: targets.length, recovered: 0, skipped: `stopped by ${by}` };
   };
   if (d.stopped !== undefined) return skipStopped(d.stopped);
+  // PR-867 (R1419): a warning is not in the report, so each row says why it was not rechecked. The length is bounded
+  // because it is written once per row; the warning has the whole reason.
+  const noteNotRun = (why: string): void => {
+    const text = why.length > 1000 ? `${why.slice(0, 1000)}...` : why;
+    for (const t of targets)
+      d.emit({
+        type: "mutant-rechecked",
+        mutant: t.mutant,
+        batchIndex: t.batchIndex,
+        durationMs: 0,
+        keptNote: `${RECHECK_NOT_RUN_NOTE}${text})]`,
+      });
+  };
   const skip = (why: string): RecheckSummary => {
     d.emit({
       type: "warning",
       code: RECHECK_SKIPPED_CODE,
       message: `[lethal] the withheld-kill recheck was skipped (${why}); ${targets.length} withheld kill(s) stay error (PR-144).`,
     });
+    noteNotRun(why);
     return { targets: targets.length, recovered: 0, skipped: why };
   };
   if (d.backend.methodIsolation === true) return skip('isolation is already "method"');
@@ -549,6 +564,8 @@ export async function runWithheldRecheck(d: RecheckDeps): Promise<RecheckSummary
       code: RECHECK_FAILED_CODE,
       message: `[lethal] the withheld-kill recheck failed (${why}); ${targets.length} withheld kill(s) stay error (PR-144).`,
     });
+    // Not after a signal: the report already says the session was stopped.
+    if (!fired(d.abort) && !fired(d.stopSignal)) noteNotRun(why);
     return { targets: targets.length, recovered: 0, skipped: `failed: ${why}` };
   }
   // PR-277: a nested run a signal stopped part-way did not finish normally: nothing in it recovers a row.

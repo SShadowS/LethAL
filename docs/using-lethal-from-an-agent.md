@@ -218,16 +218,24 @@ green ones alone would count the missing setup as survivors. A skipped test does
 `cacheDir` holds no backup for `bcVersion`, and the download warning records the file's size and sha256 (a
 re-published build shows as a changed hash). The project's own gates set `downloadDemoData: false`.
 **The .NET sidecar (R886).** al-runner runs .NET types (`System.TimeZoneInfo`, `System.Uri`, `DateTimeOffset`, ...)
-in a helper process, the sidecar. Without it, a test that reaches such a type is refused (`dotnet-unavailable`). LethAL
+in a helper process, the sidecar. LethAL
 passes al-runner's sidecar switch with that dll to every al-runner process, one-shot and serve, when `alRunnerV3.dotnetSidecar` names a
-file; `false` passes nothing. With the key absent, LethAL uses the sidecar the update script built beside the pinned
-build (`<build folder>/dotnet-sidecar/AlDotNetSidecar.dll`, named in `.gated`), but only while the file still has the
-sha256 `.gated` recorded; if it is missing or changed you get the warning `al-runner-v3-dotnet-sidecar-unusable` and
-none is passed. A path you name that does not exist is refused (`al-runner-v3-dotnet-sidecar-missing`). To build one
+file. With the key absent, LethAL uses the sidecar the update script built beside the pinned
+build (`<build folder>/dotnet-sidecar/AlDotNetSidecar.dll`, named in `.gated`).
+**Passing no sidecar does not switch .NET off (R1351).** With the key set to `false`, or with no sidecar to pass, al-runner
+picks its own: the file beside its binary, whatever its sha256, else the helper inside its own binary, which it builds once
+into its cache with the installed .NET 8 SDK. Without that SDK, a test that reaches a .NET type is refused (`dotnet-unavailable`). So:
+- a sidecar beside the binary that no longer has the sha256 `.gated` recorded stops the run (`al-runner-v3-dotnet-sidecar-changed`),
+  also with `false`: al-runner would load a file that no gate measured. Put the recorded file back, gate the build again, or name a sidecar;
+- a missing one is the warning `al-runner-v3-dotnet-sidecar-unusable` (none with `false`): the run goes on with the helper inside the binary;
+- one beside the binary that the build's record does not name is the warning `al-runner-v3-dotnet-sidecar-unrecorded`, with its path and
+  sha256: the run goes on with that file, which no gate measured.
+
+A path you name that does not exist is refused (`al-runner-v3-dotnet-sidecar-missing`). To build one
 yourself: `dotnet publish` of `tools/dotnet-sidecar` (Release, with an output folder) in al-runner's source at the
 same commit as your binary (the sidecar is not in the release files), run from a folder without the source's
 `global.json` pin if your SDK is newer than 8. The sidecar needs a .NET 8 (or newer) runtime to run.
-`doctor` prints the sidecar in the `al-runner-v3` check; a missing one is a `WARNING`, not a failure. A run records the
+`doctor` prints the sidecar in the `al-runner-v3` check; a missing one is a `WARNING`, a changed one is a failure. A run records the
 sidecar it used (the dll's sha256, or `none`) and `downloadDemoData`; `--resume` and `--resume-run` refuse a run
 whose record differs, or is missing (a v3 run from before R886), and say which setting changed from what to what. The project's own gates set `dotnetSidecar: false`.
 **Which build runs (PR-294).** If a session runs a gated al-runner build that is not the `current` one, LethAL warns once with `al-runner-v3-pinned-not-current`, naming both paths. It is not a refusal: older gated builds are allowed. If you meant `current`, check `alRunnerV3.path` in the config.
@@ -516,6 +524,11 @@ when LethAL itself turned coverage off for the run.
 The report is the full result: every mutant with its verdict, location, operator, covering tests
 and coverage attribution. This is the artifact to archive.
 
+`reliability` is `narrowed` also for a run that ended with mutants unmeasured (stopped, quarantined)
+and for the BC half of a hybrid run; `scoreDescribes` gives the number of missing mutants. A report
+written before R1423 can say `full` there, so read the caveats `time-budget-reached` and `narrowed`,
+and `quarantined`, too. A resume that measures the rest carries no mark of the stop.
+
 Mutant codes restart in every batch, so a code alone names a mutant only together with its
 `batchIndex`. The run-level lists therefore name each mutant as `<batchIndex>/<mutantCode>`, the
 same id `lethal verify --survivors` takes, and a reader-mark entry carries `batchIndex` beside its
@@ -532,11 +545,28 @@ some mutants at all, and they read `no-coverage` rather than `survived`.
   permission refusals and tests whose body never ran.
 - **When the caveat is added:** when that list is not empty and the run has survivors, `validity.caveats` carries
   `survivors-beside-unrun-tests`, and `survivorsBesideUnrunTests` holds the counts (`survivors`, `notRunTests` and, on v3,
-  `sharingACodeunit`). The score line prints one sentence about it as well.
+  `sharingACodeunit` and `onlyAloneTests`). The score line prints one sentence about it as well.
 - **How to read the count:** it is an UPPER BOUND on the survivors at risk, because every `survived` and `known-survivor`
   row is flagged. No verdict and no score changes.
 - **The v3 hint:** `sharingACodeunit` counts the survivors carrying the `[v3-refused-test-nearby]` note. It is a hint, not
   a bound.
+- **Check these first (PR-856):** a survivor whose `failureNote` holds `[v3-only-alone-tests]` is covered only by tests that ran
+  alone, because v3 refused another test of the same codeunit at baseline. It may be a false survivor; it is not known to be one.
+  `onlyAloneTests` counts them. It is left out when there is none, and in a report from before the mark existed.
+  - To pick them: `jq '.mutants[] | select((.failureNote // "") | contains("[v3-only-alone-tests]"))'` (only survivors
+    carry the note).
+  - `--confirm-from` runs the `survived` ones on BC together with the other noted survivors, and a sample. With
+    `--confirm-noted only-alone` it leaves the other noted mutants out. It does not run a `known-survivor`.
+  - BC may not be able to run the refused test either; then its `survived` settles nothing. In the merged file, a row with
+    `notSettled` is one that BC did not settle, with the reason, and `totals.noted` counts them. "Settled" is only as good as BC's
+    coverage, which may miss a test that does reach the mutant (R1328, not decided).
+  - `--confirm-from` never re-checks a mutant that v3 killed. v3 runs tests as a client session and bcdev does not, so a kill that
+    exists only in a client session stays in the merged result (R895).
+  - Both runs must leave out the same tests. `--exclude-test` works on bcdev only, so a v3 report cannot match a BC run that uses
+    it: narrow both runs with the same `--tests-only` instead.
+  - **Its limit:** the mark rests on one DO codeunit, where it would have marked all 9 survivors that BC refuted (R1406). A refused
+    test can also hide a kill on a mutant that other tests cover normally, and such a mutant is not marked. A run with
+    `isolateTests` or method isolation runs every test alone, has the same risk and marks none.
 - **Before quoting a survivor as a test gap, check this caveat.**
 
 ### `lethal explain report.json`: what it MEANS (checked)
@@ -1289,6 +1319,11 @@ Stated so a consumer does not read an absence as a finding.
   assumption (any assumption, not only this one). Fewer tests run: al-runner refuses calls it has not
   measured without a client (CurrentClientType, `Page.Run` with a record, a request page with a
   handler). On PaymentPractices' header table it then agreed with BC on every kill and every survivor.
+  - **It can refuse every test.** The refusal starts "the login: which login events BC raises in a session without a client"
+    and says that this is not pinned (upstream #10683, open). On Document
+    Output (al-runner edge-c45721d7d, 2026-12-14) the first 10 test codeunits were refused whole, and the run stopped with
+    `al-runner-v3-baseline-uniformly-refused`. Then `noClient` cannot be used to compare with bcdev: take it out, and read a
+    v3 kill that BC does not give against the `GuiAllowed` branches.
 - `"ciSessionKind": "client" | "headless"` (top level, no default; R1168, PR-307) names the session kind your own CI runs
   tests in. `--ci-session-kind client|headless` overrides it (flag, then config, then unset), for a config file you may
   not edit (PR-311).

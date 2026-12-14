@@ -98,6 +98,15 @@ export function adoptPlan(
   return { bin: c.bin };
 }
 
+/**
+ * The build a record run measures, for R849's "only on `current`" check. On a copy plan that is the build the itest
+ * copied: `makePlainCopy` checked the bytes are equal, and the path was not set by hand. Anything else is judged by
+ * the path it runs, so a copy made by hand is still refused.
+ */
+export function recordedBuildOf(plan: PlainCopyPlan, bin: string): string {
+  return plan.kind === "copy" ? plan.source : bin;
+}
+
 /** The part of `process` `removeOnExit` uses (a test passes a fake). */
 export interface ExitSource {
   readonly pid: number;

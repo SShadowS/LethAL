@@ -367,6 +367,14 @@ describe("itest/gate-expected.ts (R-592)", () => {
 const LAGGING_SCHEME: Readonly<Record<string, string>> = {
   // A bare array (no scheme at all): the env tool is host-only.
   "envtool.baseline.json": "R683",
+  // Scheme 48. R14 (scheme 49): the BC ones are recorded when their gate next runs (docs/gates/README.md).
+  "bcdev.baseline.json": "R14",
+  "bcdev.names.baseline.json": "R14",
+  "bcdev.prune.baseline.json": "R14",
+  "bcdev.wrapped.baseline.json": "R14",
+  "hang.single.baseline.json": "R14",
+  "harden.baseline.json": "R14",
+  "tables.baseline.json": "R14",
 };
 
 /** R682: the baselines behind `current` that nothing lists, and listed ones that are not behind. */

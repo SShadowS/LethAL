@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ownTimeout } from "../packages/engine/src/own-timeout";
 import type { SleepVerdict } from "../packages/runner/src/sleep-log";
+import { killGroup, startedWithTmp } from "./leftover-processes.ts";
 import {
   type Env,
   type Heartbeat,
@@ -868,6 +869,9 @@ describe("R622 the per-file watchdog", () => {
         testDbs,
       };
     } finally {
+      // R1408: a worker the watchdog could not confirm spins on for up to 25 s; the preload's check does not see it
+      // (this run's TMPDIR is `tmp`, not the outer one).
+      for (const p of startedWithTmp(join(root, "tmp"))) killGroup(p.pid);
       // EBUSY on Windows while a just-killed process still holds a handle: retry, cleanup only.
       rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
     }
@@ -1747,7 +1751,7 @@ describe("R616b the whole-run limit", () => {
   const HANG = [
     process.execPath,
     "-e",
-    'Bun.spawn([process.execPath, "-e", "setTimeout(() => {}, 8000)"], { stdout: "inherit", stderr: "inherit" }); setTimeout(() => {}, 30000)',
+    'const p = Bun.spawn([process.execPath, "-e", "setTimeout(() => {}, 8000)"], { stdout: "inherit", stderr: "inherit" }); console.log(`grandchild ${p.pid}`); setTimeout(() => {}, 30000)',
   ];
   test(
     "a child that never exits is killed at the run limit and fails by name, once",
@@ -1759,7 +1763,12 @@ describe("R616b the whole-run limit", () => {
         graceMs: 4000,
         print: (l) => void printed.push(l),
       });
-      expect(Date.now() - t0).toBeLessThan(15_000);
+      const took = Date.now() - t0;
+      // R1408: the watchdog kills the child only; the grandchild would outlive this test.
+      const grandchild = Number(/^grandchild (\d+)$/m.exec(r.output)?.[1]);
+      expect(grandchild, r.output).toBeGreaterThan(0);
+      killGroup(grandchild);
+      expect(took).toBeLessThan(15_000);
       expect(r.watchdog?.fails.join("\n")).toContain(
         "watchdog: FAIL, this run went over 2 s (no file was over its limit)",
       );

@@ -40,7 +40,10 @@
  * Here node_modules exists, so it is a local convenience rather than a distribution decision.
  */
 import { readFile, writeFile } from "node:fs/promises";
-import { toMutationElements } from "../packages/runner/src/mutation-elements";
+import {
+  toMutationElements,
+  toMutationElementsHtml,
+} from "../packages/runner/src/mutation-elements";
 import type { SessionReport } from "../packages/runner/src/report";
 
 const [reportPath, ...rest] = process.argv.slice(2);
@@ -78,22 +81,7 @@ if (htmlPath !== undefined) {
       `--html needs the renderer at ${bundlePath}. Install it with 'bun add -D mutation-testing-elements', or drop --html: the JSON alone is what the Stryker dashboard reads.`,
     );
   }
-  // '</' inside the embedded JSON would close the script tag early.
-  const embedded = JSON.stringify(projected).replace(/<\//g, "</");
-  await writeFile(
-    htmlPath,
-    [
-      "<!DOCTYPE html>",
-      '<html lang="en"><head><meta charset="utf-8"><title>LethAL mutation report</title>',
-      `<script>${bundle}</script>`,
-      "</head><body>",
-      '<mutation-test-report-app title-postfix="LethAL">Loading...</mutation-test-report-app>',
-      `<script>document.querySelector("mutation-test-report-app").report = ${embedded};</script>`,
-      "</body></html>",
-      "",
-    ].join("\n"),
-    "utf8",
-  );
+  await writeFile(htmlPath, toMutationElementsHtml(projected, bundle), "utf8");
   console.log(`wrote ${htmlPath}: self-contained, no CDN`);
 }
 

@@ -688,7 +688,7 @@ describe("sessionFingerprint (R47)", () => {
   test("noClient on changes it; off (or absent) equals the digest without the key", () => {
     expect(sessionFingerprint({ ...base, noClient: true })).not.toBe(sessionFingerprint(base));
     // Pinned: the digest of `base` before R907. An off case that put a key in the digest moves it.
-    const PINNED_BASE = "727533a8a3744ab249903f618485a8a8f6e5ead525e74af46aa74e845862068f";
+    const PINNED_BASE = "e12f2e00a5e20934fcaeecee5f09d9bd265c0b3e0babb751b3bf6bcd60f9bc3e";
     expect(sessionFingerprint(base)).toBe(PINNED_BASE);
     expect(sessionFingerprint({ ...base, isolateTests: true })).not.toBe(
       sessionFingerprint({ ...base, noClient: true }),
@@ -766,7 +766,8 @@ describe("sessionFingerprint (R47)", () => {
   // It moved again for R865 (scheme 46, a direct recursion's depth argument is refused); it was 012c9ea4...629d under scheme 45.
   // It moved again for R889 (scheme 47, empty-block and swap-rec-xrec refuse more sites); it was c85c9364...ecd1 under scheme 46.
   // It moved again for R893 (scheme 48, swap-find-direction is hang-refused inside a Next() walk); it was 48b264db...ecf7 under scheme 47.
-  const PINNED = "727533a8a3744ab249903f618485a8a8f6e5ead525e74af46aa74e845862068f";
+  // It moved again for R14 (scheme 49, tree-sitter-al 5.4.0); it was 727533a8...068f under scheme 48.
+  const PINNED = "e12f2e00a5e20934fcaeecee5f09d9bd265c0b3e0babb751b3bf6bcd60f9bc3e";
   test("a run with no exclusions adds nothing to the digest", () => {
     expect(sessionFingerprint(base)).toBe(PINNED);
   });
@@ -2987,8 +2988,8 @@ describe("R325: no verdict crosses an identity-scheme change", () => {
     // ends only by consuming its record set: its consumers are hang-refused). 40 is R565 (an
     // outside report's preset writers are read from the dependency packages). 41 is R572 (a guard
     // refused as a single site renumbers its procedure's same-tuple twins). 42 is R-604b (a
-    // same-object callee that inserts into the iterated table or touches a `var` cursor is refused). 43 is R796 (tree-sitter-al 4.5.0 parses shapes 4.4.1 swallowed or broke). 44 is R829 (a name-reading loop condition gets feeds: sites leave the set). 45 is R830 (a call a loop's progress rests on is hang-refused). 46 is R865 (a direct recursion's depth argument is refused by swap-additive and delete-additive-*). 47 is R889 (empty-block refuses a block with no statements and swap-rec-xrec refuses a field-designating argument). 48 is R893 (swap-find-direction is hang-refused on a FindFirst, FindLast or Find of a walk's own record inside its Next() walk).
-    expect(IDENTITY_SCHEME).toBe(48);
+    // same-object callee that inserts into the iterated table or touches a `var` cursor is refused). 43 is R796 (tree-sitter-al 4.5.0 parses shapes 4.4.1 swallowed or broke). 44 is R829 (a name-reading loop condition gets feeds: sites leave the set). 45 is R830 (a call a loop's progress rests on is hang-refused). 46 is R865 (a direct recursion's depth argument is refused by swap-additive and delete-additive-*). 47 is R889 (empty-block refuses a block with no statements and swap-rec-xrec refuses a field-designating argument). 48 is R893 (swap-find-direction is hang-refused on a FindFirst, FindLast or Find of a walk's own record inside its Next() walk). 49 is R14 (tree-sitter-al 5.4.0: a case's else moves into case_body, and files with a parse error gain sites).
+    expect(IDENTITY_SCHEME).toBe(49);
     expect(report.identityScheme).toBe(IDENTITY_SCHEME);
   });
 
@@ -7366,6 +7367,11 @@ describe("R912: windows and --time-budget", () => {
     expect(second.prefetches.flat()).toEqual(controlShape.map((m) => m.mutantCode).slice(1));
     expect(again.timeBudget).toBeUndefined();
     expect(again.validity.caveats).not.toContain("time-budget-reached");
+    // R1423: the stopped part is narrowed; the resume measured the rest, so the stop leaves no mark.
+    expect(control.report.validity.reliability).toBe("full");
+    expect(report.validity.reliability).toBe("narrowed");
+    expect(again.validity.reliability).toBe("full");
+    expect(again.validity.scoreDescribes).toBe(control.report.validity.scoreDescribes);
     expect(shape(again)).toEqual(controlShape);
     expect(finishedAt(store)).not.toBeNull();
   });

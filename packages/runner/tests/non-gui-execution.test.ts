@@ -106,6 +106,8 @@ describe("validity.executionContexts (R60, widened by R69 Phase 2 Task 5)", () =
     expect(text).toContain("GuiAllowed=Yes");
     expect(text).toContain("ConfirmManagement.GetResponseOrDefault");
     expect(text).not.toContain("NON-GUI EXECUTION");
+    // R1411: the line offers noClient, so it also says when that cannot be used.
+    expect(text).toMatch(/set alRunnerV3\.noClient .*cannot be used where .*#10683/);
   });
 
   // R907: --no-client. GuiAllowed() answers false on al-runner v3, as on BC's fenced path.

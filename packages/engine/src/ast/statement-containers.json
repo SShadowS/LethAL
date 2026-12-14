@@ -1,6 +1,6 @@
 {
-  "grammarVersion": "4.6.0",
-  "nodeTypesSha256": "90effdfe87d10323ac1aa045a8bf43dbe6e10ea686fa0d6cf6dc02c92e546924",
+  "grammarVersion": "5.4.0",
+  "nodeTypesSha256": "bd718ce0ade498f882dc06ffa0adc21d898ffad4fb21b8b9903365438aa91514",
   "candidates": [
     {
       "container": "action_group_body",
@@ -13,6 +13,10 @@
     {
       "container": "asserterror_statement",
       "field": "body"
+    },
+    {
+      "container": "asserterror_statement",
+      "field": "children"
     },
     {
       "container": "case_body",

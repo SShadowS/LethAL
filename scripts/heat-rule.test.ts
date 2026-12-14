@@ -473,7 +473,7 @@ describe("R1378: the heat rule's job-count cap", () => {
     async () => {
       const dir = tmp();
       writeFileSync(join(dir, "heavy.2"), "");
-      const lock = Bun.spawn(["flock", join(dir, "heavy.2"), "sleep", "30"]);
+      const lock = Bun.spawn(["flock", "--no-fork", join(dir, "heavy.2"), "sleep", "30"]); // R1408: no sleep left behind
       try {
         for (let i = 0; i < 100 && !slotHeld(dir, 2); i++) await Bun.sleep(50);
         expect(slotHeld(dir, 2)).toBe(true);
@@ -519,7 +519,7 @@ describe("R1378: the heat rule's job-count cap", () => {
     async () => {
       const dir = tmp();
       writeFileSync(join(dir, "heavy.2"), "");
-      const lock = Bun.spawn(["flock", join(dir, "heavy.2"), "sleep", "30"]);
+      const lock = Bun.spawn(["flock", "--no-fork", join(dir, "heavy.2"), "sleep", "30"]); // R1408: no sleep left behind
       const was = process.env.LETHAL_HEAVY_JOBS_MAX;
       try {
         for (let i = 0; i < 100 && !slotHeld(dir, 2); i++) await Bun.sleep(50);

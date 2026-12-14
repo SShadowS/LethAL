@@ -7,7 +7,7 @@
  * grouping. The request shape and every edge used here are measured (`/coord/handoff/R-635/measure.md`).
  */
 import { SELECTOR_RESOURCE_NAME } from "@lethal/schemata";
-import { ranAfterRefusedRow, withRanAfterHeads } from "./al-runner-rows";
+import { isTimeoutLine, ranAfterRefusedRow, withRanAfterHeads } from "./al-runner-rows";
 import type { V3Row } from "./al-runner-v3-backend";
 
 /** §2: the echo, a test codeunit in `active/` at the manifest's `selectorIds.controlId`. */
@@ -370,6 +370,8 @@ export function missingKeptTests(
  * lower-case. `refused`: an entry's exclusion is not a suffix by position (a gap); a discovered/baseline
  * mismatch is not counted. A request with an isolated or alone entry (`call`), or with a codeunit in
  * `neverFlag` (PR-94: its flagged answer missed a kept test), is neither flagged nor refused here.
+ * Unflagged does not make a gap harmless: since al-runner 10618714b the left-out test is skipped anyway
+ * (R1094), and a gap can turn other tests' rows into refusals, flag or no flag (R1390).
  */
 export function selectedOnlyDecision(
   sent: readonly SentEntry[],
@@ -653,6 +655,88 @@ export function decodeEntriesAnswer(
     }
   }
   return { rows };
+}
+
+/**
+ * PR-865: al-runner's text for a row `stopAfterTimeout` skipped (its `stop.rs`, measured on c45721d7d), exact. Group 1 is
+ * the test that timed out. An `OnRun` timeout's text names the trigger and never matches: those answers fall back.
+ */
+export const V3_TIMEOUT_SKIP_TEXT =
+  /^NotRun: out-of-scope: the test (Codeunit\d+\..+) was stopped at the time limit before it, and stopAfterTimeout \(--stop-after-timeout\) runs no test of its codeunit or of a later entry after a timeout$/;
+
+/** PR-865: any row that names the stop, whatever the rest of its text says: such a row never reaches a verdict. */
+const namesTimeoutStop = (line: Readonly<Record<string, unknown>>): boolean =>
+  typeof line.message === "string" &&
+  line.message.includes("stopAfterTimeout (--stop-after-timeout)");
+
+/** PR-865: what the answer of a request sent WITHOUT echoes and WITH `stopAfterTimeout` is. */
+export type TimeoutStopReading =
+  /** No timeout row and no skipped row: an answer like any other. */
+  | { readonly kind: "ordinary" }
+  /** The partial answer R895 would have given, cut after the timeout row, with every entry's hash beside it. */
+  | { readonly kind: "proven"; readonly answer: EntriesAnswer }
+  /** Keeps no verdict: close the daemon and send the groups again with their echoes. */
+  | { readonly kind: "fallback"; readonly why: string };
+
+/**
+ * PR-865 (R1413; `docs/superpowers/specs/2026-12-14-pr865-one-wait-per-timeout.md`, "The rule"): is `full` a proven cut?
+ * `isKept`: a refusal row the daemon would be kept after. The caller keeps `full.entrySummaries` for the hashes.
+ */
+export function readTimeoutStop(
+  sent: readonly SentEntry[],
+  full: EntriesAnswer,
+  fields: boolean,
+  isKept: (r: V3Row) => boolean,
+): TimeoutStopReading {
+  const fallback = (why: string): TimeoutStopReading => ({ kind: "fallback", why });
+  if (full.cut !== undefined) return fallback("the request gave no summary after its timeout row");
+  const at = full.tests.findIndex(isTimeoutLine);
+  const timedOut = full.tests[at];
+  if (timedOut === undefined) {
+    // A hidden (left-out) test that times out, or a timeout al-runner does not trust, stops the request with no
+    // timeout row: its skipped rows would read as refusals.
+    return full.tests.some(namesTimeoutStop)
+      ? fallback("tests were skipped after a timeout that has no row")
+      : { kind: "ordinary" };
+  }
+  const whole = decodeEntriesAnswer(sent, full, fields); // 1: ids, order, counts
+  if ("why" in whole) return fallback(whole.why);
+  const name = String(timedOut.name);
+  if (full.tests.slice(0, at).some(namesTimeoutStop))
+    return fallback("a skipped row before the timeout row"); // 2
+  const skipped = (t: Readonly<Record<string, unknown>>): boolean =>
+    t.notRun === true &&
+    t.status === "error" &&
+    V3_TIMEOUT_SKIP_TEXT.exec(String(t.message))?.[1] === name;
+  if (!full.tests.slice(at + 1).every(skipped))
+    return fallback(`a row after ${name}'s timeout is not its skip`); // 3
+  const answer: EntriesAnswer = {
+    tests: full.tests.slice(0, at + 1),
+    entrySummaries: [],
+    summary: {},
+    cut: { entry: String(timedOut.entry), test: name },
+  };
+  const decoded = decodeEntriesAnswer(sent, answer, fields);
+  if ("why" in decoded) return fallback(decoded.why);
+  const cutAt = sent.findIndex((e) => e.id === answer.cut?.entry);
+  const standing = sent.slice(0, cutAt + 1);
+  const rowsOf = (e: SentEntry): readonly V3Row[] => decoded.rows.get(e.id) ?? [];
+  const summaryOf = (id: string) => full.entrySummaries.find((s) => String(s.entry) === id);
+  // 4: a timeout row is `notRun`, so `groupHashVerdict` alone accepts the timed-out entry without a hash.
+  if (typeof summaryOf(String(timedOut.entry))?.resourcesHash !== "string")
+    return fallback(`${name}'s entry has no resourcesHash`);
+  for (const key of new Set(standing.map((e) => e.key))) {
+    const v = groupHashVerdict(
+      standing.filter((e) => e.key === key),
+      summaryOf,
+      rowsOf,
+    );
+    if ("why" in v) return fallback(v.why);
+  }
+  // 5: the `kept` fallback sends again on the SAME daemon, which a timeout forbids.
+  if (standing.some((e) => rowsOf(e).some(isKept)))
+    return fallback("a kept refusal before the timeout");
+  return { kind: "proven", answer };
 }
 
 /** §6: why the echo rows do not vouch for override `m`, or `undefined` when they do (exact match). */

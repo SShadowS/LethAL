@@ -13,6 +13,41 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 
 ### Changed
 
+- **tree-sitter-al 4.6.0 to 5.4.0; the identity scheme is now 49** (PR-751, R14). What you lose: results stored by an earlier version
+  (history, `--resume` and equivalence marks) are not used, so the next run measures every mutant again. Marks files (`lethal.equivalent.json`) need
+  `"identityScheme": 49` after you re-check each mark against a fresh report. LethAL now also keeps a list of the
+  `#if` shapes it supports. `#if` around whole statements, members and objects is on it. A file with any other shape gets no mutants, and the
+  report names the file and the shape (`unhandled-directive-shape`). Examples: an `#if` directly under an `if`, a case label or `asserterror`, an `end;` split
+  by `#if`, a call whose closing parenthesis is inside the arms, an `#if` around one side of a comparison, a whole condition or one argument (R1421). The same holds for a file with an `#if` where the parser reports an error inside a
+  procedure body (`parse-error-beside-directive`). Some of these files were mutated before, and could give AL that does not compile.
+- **A stopped run, a quarantined run and a hybrid run's BC half now read `reliability: "narrowed"` where they read `"full"`** (PR-877, R1423).
+  The rule: a report with fewer mutants than the run planned is `narrowed`, whatever ended the run (`--time-budget`, a signal, a guard, a
+  quarantine); a stop after the last mutant does not count. A quarantined run, a hybrid run's BC half and a slowdown stop are always
+  `narrowed`. With a red baseline it is `narrowed-degraded`. `validity.scoreDescribes` names the reason and the number of missing mutants, so
+  the console prints its SCOPE line for these runs. A resume that measures the rest carries no mark of the stop. No verdict, count, score or
+  exit code changes. Also, a stop signal that arrives as a quarantine ends the run no longer makes the report say that every mutant was scored.
+- **The exported HTML page says when the run did not measure the whole project** (PR-873, R199). `lethal export --format mutation-elements-html`
+  now starts the page with the run's scope, LethAL's own score, what the viewer's "of total" figure counts, and the caveats' names. A full
+  run's page is as before. A report too old to have `validity` is refused for the page; `--format mutation-elements` still takes it.
+  `scripts/export-mutation-elements.ts --html` writes the same page with the viewer inside it. That script's page broke when a source line
+  held `</script>`; the shipped command's page did not.
+- **The recheck of withheld kills no longer refuses a run with several `--operator` flags** (PR-867, R1419). On al-runner v3 the recheck was
+  refused when one of the operators had no mutant among the ones to recheck, so every withheld kill stayed `error`. The shaped-survivor
+  recheck had the same fault. When the recheck of withheld kills is skipped or fails, each one's `failureNote` now says why, and the
+  console's line on withheld kills gives the number (not when the session was stopped, which the report already says). An
+  `--operator` that finds nothing in the run itself is still refused.
+- **LethAL says when `alRunnerV3.noClient` is what stops a run** (PR-859, R1411). `al-runner-v3-baseline-uniformly-refused` names the
+  setting as the cause when al-runner refuses every test over `--no-client`. `hybrid-session-kind` and the `GUI EXECUTION (al-runner v3)`
+  line, which advise the setting, say when it cannot be used (upstream #10683). Only texts change.
+- **`confirm-merge` says which noted mutants BC did not settle** (PR-858, R1414). Before, a BC `survived` counted as measured even when the
+  refused test also failed or did not run on BC. Each such row now carries `notSettled` with the reason, `totals.noted` counts them, and they
+  stay in the "check first" sentence. No verdict and no score changes. `--confirm-from` also finds a survivor's mark behind another note
+  (R1410), so an older pair that holds one is refused: run the confirm again.
+- **`--confirm-noted only-alone`** (PR-858): `--confirm-from` sends only the survivors marked `[v3-only-alone-tests]` (R1406), and the merge
+  says how many noted mutants were left out. The default sends every noted mutant, as before.
+- **The summary at the end of a run says which survivors no test reached** (PR-861, R1289). "SURVIVORS BY PROCEDURE" now counts the
+  survivors no test reached (add a test case) apart from those a test reached (check the result), in total and per procedure. The
+  counts follow the same rule as `lethal explain`. Only the printed text changes: no verdict, no score and no report field.
 - **`--skip-known-survivors` says so when it skips nothing** (PR-854, R1407). A new warning, `history-nothing-skipped`, comes when no
   mutant matched a survivor of the latest finished run and no other `history-*` warning says why. It lists the possible reasons. It and
   `history-hidden-files-changed` name the remedy for alternating scopes: one results store per scope (`--db`). No verdict and no skip changes.

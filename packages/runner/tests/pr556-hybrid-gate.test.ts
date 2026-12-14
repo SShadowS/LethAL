@@ -403,6 +403,10 @@ describe("checkHybridRun (R1, R2, R4-R6) and provenConfiguration (R3)", () => {
   test("R5: GuiAllowed must match", () => {
     expect(run(alt("v3", "guiAllowed", true))).toThrow(HybridSessionKindError);
     expect(run(alt("v3", "guiAllowed", undefined))).toThrow(HybridFactNotRecordedError);
+    // R1411: the advised setting can be unusable; the message says when, and what still works.
+    expect(run(alt("v3", "guiAllowed", true))).toThrow(
+      /Set alRunnerV3\.noClient .*cannot be used where al-runner refuses .*#10683.*--confirm-from/,
+    );
   });
   test("R6: reach pruning refuses; unrecorded settings, test list or passed list refuse", () => {
     expect(run(alt("v3", "v3Settings", { v3ReachPrune: true }))).toThrow(HybridReachPruneError);

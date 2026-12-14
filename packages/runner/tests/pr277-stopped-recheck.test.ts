@@ -147,7 +147,7 @@ describe("runWithheldRecheck: targets but 0 tests (PR-277 part 3)", () => {
     const r = await drive({ notPass: [] });
     expect(r.log).toEqual([]);
     expect(r.phases).toEqual([]);
-    expect(r.emitted).toHaveLength(1);
+    expect(r.emitted.map((e) => e.type)).toEqual(["warning", "mutant-rechecked"]); // PR-867: + the row's note
     expect(r.emitted[0]).toMatchObject({ type: "warning", code: RECHECK_SKIPPED_CODE });
     const msg = r.emitted[0]?.type === "warning" ? r.emitted[0].message : "";
     expect(msg).toContain("no withheld kill has a covering test");

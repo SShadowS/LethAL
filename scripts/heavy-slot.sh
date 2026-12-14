@@ -71,6 +71,10 @@
 # and while the cap is in force (`heat-rule.ts cap` is not `off`) the queue is plain FIFO: no out-of-turn retry of a
 # .refused waiter (R991) and no pass of a starved head (R1259).
 #
+# R1392 (PR-840): at the admission, one stderr line gives the job's real start and the time waited (queue, heat and
+# guard): `heavy-slot: admitted ticket <N> at <UTC> in heavy.<n>, waited <s> s` (no ticket without --wait). Read a job's
+# run time from it: `ps etime` counts from the call of this script.
+#
 # Exit code: the command's; 103 when it was stopped for heat (do not retry at once: tell kraken); 75 when all slots are held, the cap holds, the guard refused, a waiter queues or the box
 # stays hot (retry later); 2 for a bad class, a bad lock folder, a flock failure, a missing bun install, a guard that
 # crashed or a failed heat check (retrying never helps).
@@ -82,6 +86,9 @@
 set -u
 # R1259: the pass request is this script's own, per try; an inherited one must never put a caller into pass mode.
 unset LETHAL_HEAVY_PASS
+# PR-840: the admission line's ticket number and wait are this run's own, never inherited.
+seq=""
+SECONDS=0
 wait=0
 if [ "${1:-}" = "--wait" ]; then
   wait=1
@@ -254,6 +261,8 @@ try_once() {
       "${BUN:-bun}" "$(dirname "$0")/heavy-slot-peak.ts" "$$" "$peakfile" "${LETHAL_HEAVY_SAMPLE_S:-5}" &
       sampler=$!
       job_started=$(date -u +%FT%TZ)
+      # PR-840 (R1392): the job's real start, in its own log; the same stamp as its heavy-peaks.tsv line.
+      echo "heavy-slot: admitted ${seq:+ticket $seq }at $job_started in heavy.$n, waited $SECONDS s" >&2
       # PR-98: the job (not this shell) learns its slot's class file; LethAL re-reads its declared peak at each lane decision.
       # PR-844: through the heat rule's guard: lethal's cores, and the stop (exit 103).
       LETHAL_HEAVY_CLASS_FILE="$class" "${BUN:-bun}" "$(dirname "$0")/heat-rule.ts" run "$cores" "$@"

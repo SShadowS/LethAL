@@ -223,6 +223,9 @@
             "seed": {
               "type": "string"
             },
+            "noted": {
+              "const": "only-alone"
+            },
             "selected": {
               "type": "array",
               "items": {

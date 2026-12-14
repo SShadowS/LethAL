@@ -58,7 +58,7 @@ import { ContainerDeployer, defaultAlToolPaths, defaultDeployerIo } from "../src
 import type { SessionReport } from "../src/report";
 import { RunMutantTransport } from "../src/run-mutant-transport";
 import { ResultsStore } from "../src/store";
-import { preflightReadOnlyBaseline, readGateBaseline } from "./baseline-guard";
+import { identityStatement, preflightReadOnlyBaseline, readGateBaseline } from "./baseline-guard";
 import type { GateBaseline } from "./baseline-guard";
 import {
   assertLaunchMatchesConfig,
@@ -434,6 +434,8 @@ function assertFrozen(
     [],
     `${leg}: per-mutant difference from ${BASELINE_PATH}:\n${cmp.differences.join("\n")}`,
   );
+  const identity = identityStatement(leg, baseline.identityScheme, IDENTITY_SCHEME, cmp);
+  if (identity !== undefined) console.log(identity);
 }
 
 const asSurvived = (m: NormalizedMutant): NormalizedMutant =>

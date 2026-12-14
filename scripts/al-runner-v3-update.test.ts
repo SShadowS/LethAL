@@ -18,6 +18,7 @@ import { tmpdir } from "node:os";
 import path, { dirname, join, relative, resolve } from "node:path";
 import { V3_GATE_LEGS } from "../packages/runner/itest/al-runner-v3-gate";
 import { assemblyFingerprint } from "../packages/runner/src/al-runner-v3-assembly-fingerprint";
+import { resolveDotnetSidecar } from "../packages/runner/src/al-runner-v3-backend";
 import { V3_CAPABILITY_FACTS } from "../packages/runner/src/al-runner-v3-contract";
 import { type GatedBuild, checkGated, parseGated } from "../packages/runner/src/al-runner-v3-pin";
 import {
@@ -251,8 +252,10 @@ function fake(o: {
       if (o.prepLine !== undefined) await log(o.prepLine);
       await o.onGate?.();
       const receiptPath = env.LETHAL_V3_GATE_RECEIPT ?? "";
-      if (o.gateLog !== undefined)
+      if (o.gateLog !== undefined) {
         await writeFile(join(dirname(receiptPath), "gate.log"), o.gateLog);
+        await writeFile(join(dirname(receiptPath), "serve-keep-clean.json"), o.gateLog); // R1389
+      }
       if (outcome === undefined) {
         if (o.throwText !== undefined) throw new Error(o.throwText);
         return;
@@ -599,6 +602,59 @@ linuxOnly("T19: the v3 update gate", () => {
       expect(ran).toEqual([join(await current(), "al-runner")]);
       const g = JSON.parse(await readFile(join(await current(), ".gated"), "utf8"));
       expect(g.sidecarFacts).toEqual({ "entry-no-cross-sidecar-static": "matches" });
+    });
+
+    // R1351 (PR-872 review): a session refuses a helper whose sha256 is not the recorded one and tells the user to gate the
+    // build again, so a re-gate must not copy the old record over a changed or missing file. Red: keep `gated.dotnetSidecar`
+    // without reading the file (the record keeps sha "recorded"), or rebuild an unchanged one (calls is 1).
+    test("R1351: a --regate builds current's sidecar again when the file is changed or missing, and keeps it when it is not", async () => {
+      for (const now of ["recorded", "changed", undefined] as const) {
+        await setup();
+        const cur = await current();
+        const dll = join(cur, "dotnet-sidecar", "AlDotNetSidecar.dll");
+        await mkdir(dirname(dll), { recursive: true });
+        await rm(dll, { force: true });
+        if (now !== undefined) await writeFile(dll, now);
+        const gatedFile = join(cur, ".gated");
+        const old = JSON.parse(await readFile(gatedFile, "utf8"));
+        const file = "dotnet-sidecar/AlDotNetSidecar.dll";
+        await writeFile(
+          gatedFile,
+          JSON.stringify({ ...old, dotnetSidecar: { file, sha256: sha("recorded") } }),
+        );
+        const { deps, seen } = fake({ outcome: "pass", receiptSha: sha("alpha2") });
+        deps.versionOf = async () => "alrunner 3.0.0-alpha.2 (91253f2d6)";
+        let calls = 0;
+        const withBuilder = {
+          ...deps,
+          buildSidecar: async (_c: string, out: string) => {
+            calls++;
+            await writeFile(join(out, "AlDotNetSidecar.dll"), "rebuilt");
+            return join(out, "AlDotNetSidecar.dll");
+          },
+        };
+        // The two checks a session makes on the folder before it starts: the build's record, then its sidecar.
+        const bin = join(cur, "al-runner");
+        const sessionSidecar = async () =>
+          resolveDotnetSidecar(
+            undefined,
+            bin,
+            await checkGated(bin, "alrunner 3.0.0-alpha.2 (91253f2d6)"),
+          );
+        if (now === "changed")
+          expect(String(await sessionSidecar().catch((e: unknown) => e))).toContain(
+            "al-runner-v3-dotnet-sidecar-changed",
+          );
+        expect(await updateOnce(withBuilder, { regateAt: REGATE_COMMIT })).toEqual(["pass"]);
+        // The way out the refusal names works: the session now starts, on the recorded file, with no warning.
+        expect(await sessionSidecar()).toEqual({ path: dll });
+        const bytes = await readFile(dll, "utf8");
+        expect(bytes).toBe(now === "recorded" ? "recorded" : "rebuilt");
+        expect(calls).toBe(now === "recorded" ? 0 : 1);
+        const g = JSON.parse(await readFile(gatedFile, "utf8"));
+        expect(g.dotnetSidecar).toEqual({ file, sha256: sha(bytes) });
+        expect(seen.logs.join("\n").includes("building it again (R1351)")).toBe(now !== "recorded");
+      }
     });
 
     test("a --regate whose receipt qualifies writes this gate's batchFacts", async () => {
@@ -1033,10 +1089,17 @@ linuxOnly("T19: the v3 update gate", () => {
     );
     expect(existsSync(join(root, "infra", "v3.0.0-alpha.3.receipt.json"))).toBe(false);
     expect(i.seen.logs.join("\n")).toContain("exit 1: boom");
+    // R1389: a later run with no raw rows leaves none of the earlier run's beside its own outcome
+    const raw = join(root, "infra", "v3.0.0-alpha.3.serve-keep-clean.json");
+    expect(existsSync(raw)).toBe(true);
+    await updateOnce(fake({ throwText: "exit 1: again" }).deps);
+    expect(existsSync(raw)).toBe(false);
 
     await setup();
     await updateOnce(fake({ outcome: "gate-fail", gateLog: "g" }).deps);
     expect(existsSync(join(failedAt("v3.0.0-alpha.3"), "gate.log"))).toBe(true);
+    // R1389: leg C's raw rows too, else a person who reads `unclean` finds nothing
+    expect(existsSync(join(failedAt("v3.0.0-alpha.3"), "serve-keep-clean.json"))).toBe(true);
 
     await setup();
     await updateOnce(fake({ outcome: "held", gateLog: "h" }).deps);
@@ -2597,7 +2660,7 @@ linuxOnly("R814: the two tracks", () => {
       measured,
     });
     const ALL_MATCH = [
-      entry("echo-drop:sidecar", "matches", true),
+      entry("echo-drop:sidecar+timeout-stop", "matches", true),
       entry("echo-drop:sidecar+stop", "matches", true),
     ];
     // The gate config's echo-mode entry: one real folder under the test's root (the gate compares realpaths).
@@ -2656,7 +2719,7 @@ linuxOnly("R814: the two tracks", () => {
         deps(() =>
           writeOut(out, {
             facts: [
-              entry("echo-drop:sidecar", "matches", true),
+              entry("echo-drop:sidecar+timeout-stop", "matches", true),
               entry("echo-drop:sidecar+stop", "diverged", true),
             ],
           }),
@@ -2665,7 +2728,7 @@ linuxOnly("R814: the two tracks", () => {
         on(out),
       );
       expect(got).toEqual({
-        facts: { "echo-drop:sidecar": "matches" },
+        facts: { "echo-drop:sidecar+timeout-stop": "matches" },
         sidecarSha: SC_SHA,
         assemblyDirs: await asmDirs(),
         assemblyHash: ASM_HASH,
@@ -2681,8 +2744,8 @@ linuxOnly("R814: the two tracks", () => {
         on(out),
       );
       expect(Object.keys(all?.facts ?? {}).sort()).toEqual([
-        "echo-drop:sidecar",
         "echo-drop:sidecar+stop",
+        "echo-drop:sidecar+timeout-stop",
       ]);
       // not measured to its end: nothing, not even the sha
       expect(
@@ -2690,7 +2753,7 @@ linuxOnly("R814: the two tracks", () => {
           deps(() =>
             writeOut(out, {
               facts: [
-                entry("echo-drop:sidecar", "matches", false),
+                entry("echo-drop:sidecar+timeout-stop", "matches", false),
                 entry("echo-drop:sidecar+stop", "matches", false),
               ],
             }),
@@ -2958,7 +3021,7 @@ linuxOnly("R814: the two tracks", () => {
       expect(await edgeOnce(deps)).toBe("pass");
       const want = {
         "echo-drop-leg": "matches",
-        "echo-drop:sidecar": "matches",
+        "echo-drop:sidecar+timeout-stop": "matches",
         "echo-drop:sidecar+stop": "matches",
       };
       const dirs = await asmDirs();
@@ -3118,7 +3181,7 @@ linuxOnly("R814: the two tracks", () => {
         deps(() =>
           writeOut(out, {
             facts: [
-              entry("echo-drop:sidecar", "diverged", true),
+              entry("echo-drop:sidecar+timeout-stop", "diverged", true),
               entry("echo-drop:sidecar+stop", "matches", false),
             ],
           }),
@@ -3255,7 +3318,10 @@ linuxOnly("R814: the two tracks", () => {
         expect(await updateOnce(d, { regateAt: REGATE_COMMIT })).toEqual(["pass"]);
         return { g: JSON.parse(await readFile(gatedFile, "utf8")), logs: seen.logs.join("\n") };
       };
-      const keys = { "echo-drop:sidecar": "matches", "echo-drop:sidecar+stop": "matches" };
+      const keys = {
+        "echo-drop:sidecar+timeout-stop": "matches",
+        "echo-drop:sidecar+stop": "matches",
+      };
       const first = await regate(sha("code-1"));
       expect(calls).toBe(1);
       expect(first.g.echoDropFacts).toMatchObject(keys);
@@ -3435,7 +3501,7 @@ linuxOnly("R814: the two tracks", () => {
     test("the log prints the first 500 chars of each unmeasurable key's evidence; .gated and the ledger row carry none", async () => {
       const long = `EVIDENCE-HEAD ${"y".repeat(600)} EVIDENCE-TAIL`;
       const withEvidence = [
-        { ...entry("echo-drop:sidecar", "unmeasurable", false), evidence: long },
+        { ...entry("echo-drop:sidecar+timeout-stop", "unmeasurable", false), evidence: long },
         { ...entry("echo-drop:sidecar+stop", "unmeasurable", false), evidence: long },
       ];
       // the leg alone: the log line
@@ -3462,7 +3528,7 @@ linuxOnly("R814: the two tracks", () => {
         divLog.deps(() =>
           writeOut(out, {
             facts: [
-              { ...entry("echo-drop:sidecar", "diverged", true), evidence: long },
+              { ...entry("echo-drop:sidecar+timeout-stop", "diverged", true), evidence: long },
               entry("echo-drop:sidecar+stop", "matches", true),
             ],
           }),
@@ -3471,7 +3537,7 @@ linuxOnly("R814: the two tracks", () => {
         on(out),
       );
       const divLines = divLog.logs.filter((l) =>
-        l.includes("echo-drop:sidecar evidence: EVIDENCE-HEAD"),
+        l.includes("echo-drop:sidecar+timeout-stop evidence: EVIDENCE-HEAD"),
       );
       expect(divLines).toHaveLength(1);
       expect(divLines[0]).toContain(long.slice(0, 500));
@@ -3483,7 +3549,7 @@ linuxOnly("R814: the two tracks", () => {
       const gate = withEm(f.deps, {
         buildSidecar: sidecarBuilt,
         echoModeFacts: realish([
-          { ...entry("echo-drop:sidecar", "unmeasurable", false), evidence: long },
+          { ...entry("echo-drop:sidecar+timeout-stop", "unmeasurable", false), evidence: long },
           entry("echo-drop:sidecar+stop", "matches", true),
         ]),
       });
@@ -3582,7 +3648,7 @@ linuxOnly("R814: the two tracks", () => {
         buildSidecar: sidecarBuilt,
         // a file names exactly the two facts: one that did not match is present but not recorded
         echoModeFacts: realish([
-          entry("echo-drop:sidecar", "diverged", true),
+          entry("echo-drop:sidecar+timeout-stop", "diverged", true),
           entry("echo-drop:sidecar+stop", "matches", true),
         ]),
       });
@@ -3726,7 +3792,9 @@ linuxOnly("R814: the two tracks", () => {
     };
     expect(await dailyOnce(deps)).toEqual({ edge: "pass", releases: ["pass"] });
     expect(f.seen.published).toEqual(["edge-c893e3633", "alpha.3-c893e3633"]);
-    expect(f.seen.logs.join("\n")).toContain("upstream-fixed-scan: not run: Error: gh is down");
+    expect(f.seen.logs.join("\n")).toContain(
+      "upstream-fixed-scan: THE SCAN DID NOT RUN, a line for the orchestrator: Error: gh is down",
+    );
   });
 
   test("the ledger: a torn line is logged and skipped; a repeated id goes once", async () => {
