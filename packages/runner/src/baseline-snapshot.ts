@@ -300,19 +300,35 @@ export type PrintRequest = {
   readonly links: LinkPolicy;
   readonly skipRootControl: boolean;
 };
-export type PrintAnswer =
+export type PrintResult =
   | { readonly id: number; readonly print: string }
   | {
       readonly id: number;
       readonly link: { readonly linkPath: string; readonly root: string; readonly message: string };
     }
   | { readonly id: number; readonly error: string };
+/** PR-807: `ms` is the worker's own time in the walk, the reads and the hash. TIMING ONLY: no check reads it. */
+export type PrintAnswer = PrintResult & { readonly ms: number };
+
+/**
+ * PR-807 (R1156): two figures about a bound check's wall time, for the serve-entries line: ms inside the workers, and the
+ * prints that went to a worker still starting (so they waited for it). Worker starts are not counted: the pool also
+ * restarts workers that no print waits for. The rest of a check is the queue, this thread being busy, and the small checks
+ * beside the prints. WHOLE PROCESS: every print of every session, also those the line's `bound` figure leaves out
+ * (baseline, lane copies, carry walks). A print whose worker died has no ms.
+ */
+const poolCounts = { workerMs: 0, coldPrints: 0 };
+export const printPoolCounts = (): { readonly workerMs: number; readonly coldPrints: number } => ({
+  ...poolCounts,
+});
 
 type Held = { resolve: (print: string) => void; reject: (err: Error) => void };
 type Slot = {
   worker: Worker;
   held: Map<number, Held>;
   idle: ReturnType<typeof setTimeout> | undefined;
+  /** PR-807: the worker runs (it opened, or answered). Counting only. */
+  ready: boolean;
 };
 const pool: Slot[] = [];
 let nextPrintId = 0;
@@ -332,7 +348,10 @@ function answerToResult(a: PrintAnswer, h: Held): void {
 
 function newSlot(): Slot {
   const worker = new Worker(new URL("./bound-print-worker.ts", import.meta.url));
-  const slot: Slot = { worker, held: new Map(), idle: undefined };
+  const slot: Slot = { worker, held: new Map(), idle: undefined, ready: false };
+  worker.addEventListener("open", () => {
+    slot.ready = true;
+  });
   // Leaves the pool, rejects what it held, ends the thread. Safe to call twice (an error is followed by a close).
   const fail = (why: string) => {
     if (slot.idle !== undefined) clearTimeout(slot.idle);
@@ -357,6 +376,8 @@ function newSlot(): Slot {
     const h = slot.held.get(ev.data.id);
     if (h === undefined) return;
     slot.held.delete(ev.data.id);
+    slot.ready = true;
+    poolCounts.workerMs += ev.data.ms;
     if (slot.held.size === 0) armIdle();
     // Settled OUTSIDE this message's dispatch. Settled inside it, the caller's continuation (a refused check, then the
     // next send) posted the next request to this same port mid-dispatch, and in Bun 1.4.4 that request's answer was never
@@ -382,6 +403,7 @@ function printInWorker(dir: string, links: LinkPolicy, skipRootControl: boolean)
   const id = nextPrintId;
   if (chosen.idle !== undefined) clearTimeout(chosen.idle);
   chosen.idle = undefined;
+  if (!chosen.ready) poolCounts.coldPrints += 1;
   return new Promise<string>((resolve, reject) => {
     chosen.held.set(id, { resolve, reject });
     const req: PrintRequest = { id, dir, links, skipRootControl };

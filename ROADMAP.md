@@ -1,11 +1,12 @@
-# LethAL Roadmap — open work and known limitations
+# LethAL Roadmap — the record of findings and rulings
 
 <!-- GENERATED FILE. Do not edit ROADMAP.md. Edit docs/roadmap/R<nnn>.md, or this header in
      docs/roadmap/_template.md, then run `bun scripts/roadmap-index.ts`. -->
 
-Living list of everything known-but-not-done: planned work, correctness risks we have measured and
-not yet closed, and product gaps a real user would hit. Session ledgers under `.superpowers/` are
-scratch and get archived; **`docs/roadmap/` is the durable record.**
+Every finding and ruling, with its evidence: correctness risks we have measured, product gaps a real
+user would hit, limits, and what was decided. **`docs/roadmap/` is the durable record, not a tracker.**
+Whether work is open, whose it is and what is next is answered by coord, the project's task board.
+Session ledgers under `.superpowers/` are scratch and get archived.
 
 **This page is generated.** One item = one file, `docs/roadmap/R<nnn>.md`; this index is built from
 them by `bun scripts/roadmap-index.ts` and must never be hand-edited. Reading an item means reading
@@ -20,21 +21,23 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
   two sessions filing at once cannot collide.
 - **Every item names its evidence** — a file, a commit, a measured result. An item with no evidence
   pointer is a rumour, not a roadmap entry.
-- **Status:** `open` · `in progress` · `blocked (<on what>)` · `done (<commit>)`. The `status`
-  frontmatter field holds it in full; this index shows an abbreviation.
-- **Closing an item:** mark it `done` with the commit, leave it in place for one release cycle, then
-  delete its file. Deleted items live on in git history.
+- **Status** is one of three: `tracked: PR-NNN` (the coord task that holds the work; not a GitHub pull
+  request), `done (<sha>)`, or `closed <date> — <ruling>`. The `status` frontmatter field holds it in
+  full; this index shows an abbreviation.
+- **A finding that needs work** gets its file and a coord task that cites it. **A finding that is only a
+  limit or a measurement** is born closed, with no task.
+- **Never delete a file.** Code, tests and reports cite R ids, so an id stays a lookup key after it is
+  closed.
 - **Do not** duplicate what the code or `design.md` already says. This file records what is *missing*
   or *wrong*, not how the system works.
 
-Priority is deliberately not a column: the `order` field sets the ordering inside each section, and
-that ordering is the priority.
+The `order` field sets the place inside each section. Priority lives in coord.
 
-**104 of 1368 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
+**102 of 1369 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
-## Next up
+## Early items
 
 - **R10** · Tier-2 Phase 1 — the first real Tier-2 operators · [R010.md](docs/roadmap/R010.md) · done (branch `tier2-phase1`, final fixes `d0070db`) — four operators shipped…
 - **R12** · Live proof of a dedup collision · [R012.md](docs/roadmap/R012.md) · done (branch `tier2-phase1`) — the Phase-1 fixture fires it for real: 6 Tier-1 `lethal.void-method-call`…
@@ -45,7 +48,7 @@ that ordering is the priority.
 - **R133** · Vendored tree-sitter-al is 3.2.1; upstream 4.0.0 is a breaking release that moves named trees LethAL hashes · [R133.md](docs/roadmap/R133.md) · done (af3d9a3) — bumped 2026-08-12, same day as filed. One grammar-caused code fix…
 - **R856** · Operator batch #42 and #33: swap-call-arguments claims member arguments; opt-in swap-workdate-today · [R856.md](docs/roadmap/R856.md) · done (1be2bed9)
 
-## Correctness risks (measured, not closed)
+## Correctness risks
 
 - **R1** · ~~Fenced-path writes fail~~ — REFUTED 2026-07-26, twice over · [R001.md](docs/roadmap/R001.md) · done (refuted — the limitation did not exist)
 - **R2** · Single-tenant containers only, unenforced · [R002.md](docs/roadmap/R002.md) · done (b2339d3 — warns once per process; limitation stated in fixtures/README.md)
@@ -444,6 +447,7 @@ that ordering is the priority.
 - **R1384** · The tier-slowdown banner can omit its NOTHING SCORED line while the run exits 4 (an earlier window, or carried rows) · [R1384.md](docs/roadmap/R1384.md) · done (10e3d4ed8)
 - **R1400** · Replay evidence and the prune's qualification are stored when the tier-slowdown monitor read nothing: 'not triggered' is taken as 'not slowed', so a slowed BC tier's data can be lent to later runs · [R1400.md](docs/roadmap/R1400.md) · tracked: PR-847
 - **R1402** · The reach prune's `on` mode has never run on Document Output: no run shows that its verdicts equal an unpruned run's there · [R1402.md](docs/roadmap/R1402.md) · tracked: PR-849
+- **R1406** · On al-runner v3, survivors that rest on a test run ALONE (after a baseline refusal cut its codeunit) are checked against BC in one DO codeunit only: 9 of its 41 judgeable ones were false · [R1406.md](docs/roadmap/R1406.md) · tracked: PR-853
 
 ## Product gaps a real project hits
 
@@ -495,7 +499,7 @@ that ordering is the priority.
 - **R192** · `--resume` redeploys and re-baselines EVERY batch, including one whose mutants are all carried, so each resume on a hosted sandbox costs about nine minutes before a single new mutant runs · [R192.md](docs/roadmap/R192.md) · done — both halves 2026-09-02. Half 1 (`batchCarriesEntirely` / `replayCarriedBatch`): a batch whose every…
 - **R195** · `lethal doctor` has no company check, so a wrong `company` surfaces as a 404 inside the control-version check, with the configured name but not the ones that exist · [R195.md](docs/roadmap/R195.md) · done (`HarnessVerifier.fetchCompanies`, doctor `company` check) — 2026-09-02, same day. Reads BC's own…
 - **R197** · Covering tests run in discovery order, so a kill lands at position 9.4 on average when a test that already killed in the same procedure would have landed it first 81% of the time: 2,476 passing calls, 21 minutes, on one real run · [R197.md](docs/roadmap/R197.md) · done (`packages/runner/src/test-order.ts`, `orderCoveringTests`) — 2026-09-02, same day, landed with R193 in…
-- **R199** · The mutation-elements export renders a narrowed run as a full project's page, and the first real consumer hand-wrote a scope banner within minutes of the run finishing · [R199.md](docs/roadmap/R199.md) · done in part (`config.lethal`, `framework`) — 2026-09-02. The run's `validity`, `counts` and `mutationScore`…
+- **R199** · The mutation-elements export renders a narrowed run as a full project's page, and the first real consumer hand-wrote a scope banner within minutes of the run finishing · [R199.md](docs/roadmap/R199.md) · tracked: PR-852
 - **R201** · A stranded mutant's skip lasted exactly one resume: the skip note did not match `isStrandedNote`, so the resume after a resume re-ran the hang, and the first field run patched its database between iterations to stay skipped · [R201.md](docs/roadmap/R201.md) · done (`STRANDED_SKIP_NOTE` moved beside the detector in `resume.ts`, `isStrandedNote` recognises it)…
 - **R205** · A source file that changes on disk between session start and batch staging is instrumented from a stale parse: a mid-edit file with a missing `end;` produced a dispatch chain that repeated the file's tail 21 times, alc refused batch 0, and bisection blamed the environment; a test app republished under a running baseline was refused as stale · [R205.md](docs/roadmap/R205.md) · done (f6c789bf)
 - **R213** · `ModifyAll(Field, Value, true)` clears R13's bar and `DeleteAll(true)` does not, measured — extend `swap-modify-flag` to the first only · [R213.md](docs/roadmap/R213.md) · closed 2026-10-05 — RULING: not built. R213's probe read the LAST argument, so `ModifyAll(F, true)`…
@@ -682,7 +686,7 @@ that ordering is the priority.
 - **R14** · Stay on the newest tree-sitter-al · [R014.md](docs/roadmap/R014.md) · tracked: PR-751
 - **R17** · The env-tool crash-recovery record has a writer and no reader · [R017.md](docs/roadmap/R017.md) · done (f616885)
 - **R18** · `envTool` + `--backend al-runner` is silently ignored · [R018.md](docs/roadmap/R018.md) · done (f616885)
-- **R19** · The prepublish step and the control-app republish both happen BEFORE the lease is acquired · [R019.md](docs/roadmap/R019.md) · done for the half that is possible; the other half is impossible by construction. The entry says "move both…
+- **R19** · The prepublish step and the control-app republish both happen BEFORE the lease is acquired · [R019.md](docs/roadmap/R019.md) · done — for the half that is possible; the other half is impossible by construction. The entry says "move both…
 - **R20** · `HarnessVerificationError` conflates "wrong build" with transport failures including 401/403 · [R020.md](docs/roadmap/R020.md) · done — `HarnessAuthError` is thrown from `fetchHarnessInfo`'s 401/403 branch, checked BEFORE the stale-build…
 - **R21** · Env-tool mode still hard-requires `altool.exe` to exist · [R021.md](docs/roadmap/R021.md) · done (f616885)
 - **R22** · Deferred test-quality gaps on the env-tool code · [R022.md](docs/roadmap/R022.md) · done (b629d2a, f616885 — all five now discriminate)
@@ -1399,24 +1403,24 @@ that ordering is the priority.
 - **R1386** · bc4 and bc5 stay pinned to LethAL Control 1.0.0.29 for a paused series, though a restart wipes them, and the reach prune needs 1.0.0.34; any other DO work there is blocked · [R1386.md](docs/roadmap/R1386.md) · done (f3d0b68f1): option (a), --control-pin pr309 plus scripts/control-pin-check.ts (PR-738)
 - **R1388** · LethAL assumes that cutting a test from an al-runner-v3 entry (`excludeTests`) never changes the other tests' rows; on edge-0419267d4 it does, and the warm-up check stops the session on it (R1387's cause) · [R1388.md](docs/roadmap/R1388.md) · done (f18e30593)
 - **R1389** · Serve-safe refusal entries match the WHOLE refusal text, so any upstream rewording of a kept refusal fails the al-runner v3 gate (edge 529ff818c, 2026-12-10); key them by a stable part instead · [R1389.md](docs/roadmap/R1389.md) · tracked: PR-749
-- **R1390** · The mutant verdict paths rest on "a tail cut of an al-runner-v3 entry changes no earlier row", which PR-741 measured on 3 builds but nothing guards on a new build: add a leg C fact to the v3 update gate · [R1390.md](docs/roadmap/R1390.md) · tracked: PR-750
-- **R1395** · Edge 529ff818c refuses 5 more of DO codeunit 68874's tests with a new Report.SaveAs reason, in every mode (one-shot included): a coverage loss once that edge becomes `current` · [R1395.md](docs/roadmap/R1395.md) · tracked: PR-842
+- **R1390** · The mutant verdict paths rest on "a tail cut of an al-runner-v3 entry changes no earlier row", which PR-741 measured on 2 builds but nothing guards on a new build: add a leg C fact to the v3 update gate · [R1390.md](docs/roadmap/R1390.md) · tracked: PR-750
+- **R1395** · Measuring error: "edge 529ff818c refuses 5 more of DO codeunit 68874's tests" came from a probe without demo data, not from the build; `current` edge-c45721d7d passes all 9 · [R1395.md](docs/roadmap/R1395.md) · closed 2026-12-14 — a measuring error: the probe's arms on the new build ran without demo data; with it…
 - **R1391** · Where the al-runner-v3 warm-up does not take PR-741's tail cut, it still sends R1004's MID cut, with R1388's hazard and no notice · [R1391.md](docs/roadmap/R1391.md) · tracked: PR-781
 - **R1392** · `scripts/heavy-slot.sh` prints no time when it admits a job, so a timed run's real start has to be dug out of file birth times · [R1392.md](docs/roadmap/R1392.md) · tracked: PR-840
 - **R1393** · Scale R1327's echo drop to a full DO run: price the entries and wall-time saving over DO's whole mutants phase, interleaved and load-named, not by whole-run instructions · [R1393.md](docs/roadmap/R1393.md) · tracked: PR-782
-- **R1394** · The timed A/B arm scripts' start check waits for low load only, never for heat, so a hot idle box passes it and the heat rule cuts the arm minutes later · [R1394.md](docs/roadmap/R1394.md) · tracked: PR-841
+- **R1394** · The timed A/B arm scripts' start check waits for low load only, never for heat, so a hot idle box passes it and the heat rule cuts the arm minutes later · [R1394.md](docs/roadmap/R1394.md) · closed 2026-12-13 — the heat rule in the slot (PR-844, R1398) covers the start check
 - **R1396** · `scripts/heat-rule.test.ts` "above, then below within the bound" races the wall clock: on a loaded box heavy-slot.sh reads the cooled sensor first, never waits, and the test fails · [R1396.md](docs/roadmap/R1396.md) · done (4a83a7e58)
 - **R1399** · Leg C's `entry-no-cross-rows` and `entry-no-cross-isolatedstorage` compare nothing: PR-442's writer ends with an `asserterror`, which rolls back the row and the isolated storage it just wrote · [R1399.md](docs/roadmap/R1399.md) · tracked: PR-846
 - **R1397** · server1's suspend log now holds `boot` and `shutdown` lines, which `sleep-log.ts` rejects: the whole log reads as unreadable, and every run's timings are marked void · [R1397.md](docs/roadmap/R1397.md) · done (659498aa9)
-- **R1398** · The heat rule's limits are out of date (admit below 90 C, stop at 60% of 10 min at 100 C): the heavy slot hardly admits, and the stop and the cores are not part of the slot · [R1398.md](docs/roadmap/R1398.md) · tracked: PR-844
+- **R1398** · The heat rule's limits are out of date (admit below 90 C, stop at 60% of 10 min at 100 C): the heavy slot hardly admits, and the stop and the cores are not part of the slot · [R1398.md](docs/roadmap/R1398.md) · done (9e93ddb41)
 - **R1405** · On bcdev, killingTest and killPosition can change with the server's speed alone: same tests, same order, same first failing test, but a slow server cuts a walk into more calls and the confirmation replays only the last one (15 of 115 re-run kills on DO) · [R1405.md](docs/roadmap/R1405.md) · closed 2026-12-13 — a measured limit, no fix planned (orchestrator's ruling). No verdict moved in the 115…
-- **R1401** · scripts/p1-warm-score.ts overstates the reach prune's saving: it counts every dropped test, but since PR-671 the acting mode drops only whole planned calls; PR-657's Queue net of +43.6 s is about +3.6 s by that rule · [R1401.md](docs/roadmap/R1401.md) · tracked: PR-848
+- **R1401** · scripts/p1-warm-score.ts overstates the reach prune's saving: it counts every dropped test, but since PR-671 the acting mode drops only whole planned calls; PR-657's Queue net of +43.6 s is about +3.6 s by that rule · [R1401.md](docs/roadmap/R1401.md) · done (e7d181f39)
 - **R1403** · For which suite shapes does bcdev's kill ledger cost more than it saves? On E-Mail a run without it cost 0.69 of one with it (one real pair, and a replay agrees); on Subscribers the replay says the ledger wins · [R1403.md](docs/roadmap/R1403.md) · tracked: PR-850
 - **R1404** · A very long seeding run would store no replay evidence even on a healthy tier: one hot stretch refuses the rest of the run, and 3 of 3 earlier healthy runs of 7,500 readings or more had one · [R1404.md](docs/roadmap/R1404.md) · tracked: PR-851
 
 ---
 
-**Recently closed** (delete these once a release has passed):
+**Closed before the one-file-per-item store:**
 
 - Tier-2 Phase 0 — table triggers mutate, execute and kill on a live server; merged 2026-07-25 (`841069c`), frozen at `itest:tables` 3 killed / 2 survived / 2 no-coverage. Superseded by Phase 1's 63 / 10 / 2 over the same, larger fixture.
 - Tier-2 Phase 1 (R10) and the live dedup-collision proof (R12) — see their rows above.

@@ -1,6 +1,10 @@
 /** PR-606: the P1-warm scorer, each criterion red in turn on hand-built rows. */
+import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
-import { type ShadowRow, compareLegs, score as scoreRaw } from "./p1-warm-score";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { type ShadowRow, baselineScore, compareLegs, score as scoreRaw } from "./p1-warm-score";
 
 const MARK: ShadowRow = {
   siteKey: "(run)",
@@ -39,6 +43,7 @@ const row = (site: string, over: Partial<ShadowRow["payload"]> = {}): ShadowRow 
     capEdge: "clear",
     replay: { key: `k-${site}`, doubleDisagrees: null },
     pairs: [pair("1.A", "reached", "reached"), pair("1.B", "not-reached")],
+    calls: [[0], [1]],
     ...over,
   },
 });
@@ -209,7 +214,263 @@ describe("PR-653: the net column and the reuse counts", () => {
   });
 });
 
+describe("PR-848 (R1401): whole planned calls, and the net at baseline times", () => {
+  const ABC = ["1.A", "1.B", "1.C"];
+  /** A is reached; B shares A's planned call, C has its own. So B and C are dropped, but only C by whole calls. */
+  const abc = (site: string, over: Partial<ShadowRow["payload"]> = {}) =>
+    row(site, {
+      tests: ABC,
+      pairs: [
+        pair("1.A", "reached", "reached"),
+        pair("1.B", "not-reached"),
+        pair("1.C", "not-reached"),
+      ],
+      calls: [[0, 1], [2]],
+      dropped: ["1.B", "1.C"],
+      steps: ABC.map((test, i) => ({ test, ownMs: [5, 700, 40][i] ?? 0 })),
+      replay: { key: "k1", doubleDisagrees: null, ms: 0, reuse: { state: "hit", lendingRun: 1 } },
+      ...over,
+    });
+  const audit = (key: string, auditMs: number): ShadowRow =>
+    ({
+      siteKey: `(reuse-audit)|${key}`,
+      mode: "reuse-audit",
+      payload: { verdict: "", killer: null, key, auditMs },
+    }) as unknown as ShadowRow;
+  const paid = (key: string, ms: number, replans = 0) => ({
+    key,
+    doubleDisagrees: null,
+    ms,
+    replans,
+    reuse: { state: "miss" },
+  });
+  const at = (a: number, b: number, c: number) =>
+    new Map([
+      ["1.A", a],
+      ["1.B", b],
+      ["1.C", c],
+    ]);
+  const run = (rows: readonly ShadowRow[], baseline = at(10, 10, 10)) => ({
+    rows: [MARK, ...rows],
+    baseline,
+    replayKeys: [],
+  });
+  const evidence = new Map([["k1", ABC]]);
+
+  test("the net counts whole planned calls; the old sum stands beside it and is in no net", () => {
+    const { net } = score([abc("a")]);
+    expect(net.skippedMs).toBe(40);
+    expect(net.skippedAllDroppedMs).toBe(740);
+    expect(net.netMs).toBe(40);
+  });
+  test("a row's own droppedC is used before its plan; a row with neither stops the scoring", () => {
+    expect(score([abc("a", { droppedC: [] })]).net.skippedMs).toBe(0);
+    const { calls: _, ...noCalls } = abc("a").payload;
+    expect(() => score([{ ...abc("a"), payload: noCalls }])).toThrow("no planned calls");
+  });
+  test("the two nets can differ in sign, and then no difference is shown", () => {
+    // Run: 40 skipped, 20 of audit. Baseline: 10 skipped, 30 for the audited sequence.
+    const r = run([abc("a"), audit("k1", 20)]);
+    expect(scoreRaw(r.rows).net.netMs).toBe(20);
+    const s = baselineScore(r, evidence);
+    expect([s.skippedMs, s.paidMs, s.netMs]).toEqual([10, 30, -20]);
+    expect(s.firstPart).toBe("no difference shown");
+  });
+  test("both nets above 0 pass only from a factor of 1.5; both at or below 0 fail", () => {
+    const part = (c: number, auditMs: number) =>
+      baselineScore(run([abc("a"), abc("b"), audit("k1", auditMs)], at(10, 10, c)), evidence);
+    expect(part(60, 20)).toMatchObject({
+      skippedMs: 120,
+      paidMs: 80,
+      factor: 1.5,
+      firstPart: "pass",
+    });
+    expect(part(59, 20)).toMatchObject({ netMs: 39, firstPart: "no difference shown" });
+    expect(part(20, 80)).toMatchObject({ netMs: 0, firstPart: "fail" });
+  });
+  test("a test that the mutant's walk never ran saves nothing", () => {
+    const killed = abc("a", {
+      verdict: "killed",
+      killer: "1.A",
+      steps: [{ test: "1.A", ownMs: 5 }],
+    });
+    expect(baselineScore(run([killed, audit("k1", 20)]), evidence).skippedMs).toBe(0);
+  });
+  test("a net at or below 0 in the run alone is no pass, whatever the baseline says", () => {
+    const s = baselineScore(run([abc("a"), audit("k1", 41)], at(1, 1, 100)), evidence);
+    expect([s.netMs, s.firstPart]).toEqual([-2, "fail"]);
+    const t = baselineScore(run([abc("a"), abc("b"), audit("k1", 81)], at(1, 1, 100)), evidence);
+    expect([t.netMs, t.firstPart]).toEqual([98, "no difference shown"]);
+  });
+  test("a live replay is paid for whatever its state says: only a lent row is free", () => {
+    for (const state of ["audit-ok", "audit-none", "audit-mismatch", "hit"])
+      expect(
+        baselineScore(
+          run([abc("a", { replay: { ...paid("k1", 90), reuse: { state } } }), audit("k1", 20)]),
+          evidence,
+        ).paidMs,
+      ).toBe(30 + 2 * 30);
+  });
+  test("each failed replay is paid for, though it has no key", () => {
+    const failed = { key: null, doubleDisagrees: null, ms: 50, reuse: { state: "miss" } };
+    const s = baselineScore(
+      run([abc("a", { replay: failed }), abc("b", { replay: failed })]),
+      evidence,
+    );
+    expect(s.paidMs).toBe(2 * 2 * 30);
+  });
+  test("a cost the rows cannot account for stops the scoring", () => {
+    const of = (rows: readonly ShadowRow[], replayKeys: readonly string[] = []) =>
+      baselineScore({ ...run(rows), replayKeys }, evidence);
+    // the row that paid was never written
+    expect(() => of([abc("a", { replay: paid("k1", 1) })])).toThrow(
+      "paid for replay k1 is missing",
+    );
+    // a stored replay that no row names; a re-planned one is named in `keys`
+    const replanned = abc("a", { replay: { ...paid("k2", 90, 1), keys: ["k0", "k2"] } });
+    expect(() => of([replanned], ["k0", "k2", "k7"])).toThrow("are in no row: k7");
+    expect(of([replanned], ["k0", "k2"]).replayedSequences).toBe(1);
+    // an audit a row used, without its record
+    const used = (key?: string) =>
+      abc("a", {
+        replay: {
+          key: "k1",
+          doubleDisagrees: null,
+          ms: 0,
+          reuse: { state: "audit-ok", lendingRun: 1, auditMs: 50, ...(key ? { key } : {}) },
+        },
+      });
+    expect(() => of([used()])).toThrow("time was not recorded");
+    expect(() => of([used("k2"), audit("k1", 50)])).toThrow("time was not recorded");
+    expect(of([used("k1"), audit("k1", 50)]).auditedKeys).toBe(1);
+    // nothing paid at all
+    expect(() => of([abc("a")])).toThrow("paid for no replay and no audit");
+  });
+  test("an audited key takes its tests from a row when the evidence store does not name it", () => {
+    const lent = abc("a", {
+      replay: {
+        key: "r1",
+        doubleDisagrees: null,
+        ms: 0,
+        reuse: { state: "hit", lendingRun: 1, key: "k1" },
+      },
+    });
+    expect(baselineScore(run([lent, audit("k1", 20)]), new Map()).paidMs).toBe(30);
+  });
+  test("the command reads the baseline, the evidence and the seed from the stores", () => {
+    const dir = mkdtempSync(join(tmpdir(), "p1-warm-score-"));
+    try {
+      const store = join(dir, "run.sqlite");
+      const db = new Database(store);
+      db.run("CREATE TABLE bc_prune_shadow (run_id, site_key, mode, payload)");
+      db.run("CREATE TABLE bc_warm_replays (replay_key, run_id)");
+      db.run("CREATE TABLE mutants (run_id, verdict)");
+      db.run(
+        "CREATE TABLE test_results (run_id, mutant_row_id, mutant_code, codeunit_id, method, outcome, own_duration_ms)",
+      );
+      db.run("CREATE TABLE bc_replay_evidence (seq_key, tests)");
+      db.run("INSERT INTO bc_replay_evidence VALUES ('k1', ?)", [JSON.stringify(ABC)]);
+      const put = (runId: number, rows: readonly ShadowRow[]) => {
+        for (const r of [MARK, ...rows])
+          db.run("INSERT INTO bc_prune_shadow VALUES (?, ?, ?, ?)", [
+            runId,
+            r.siteKey,
+            r.mode,
+            JSON.stringify(r.payload),
+          ]);
+        for (const m of ["A", "B", "C"])
+          db.run("INSERT INTO test_results VALUES (?, NULL, NULL, 1, ?, 'pass', 10)", [runId, m]);
+      };
+      put(1, [abc("a", { replay: paid("k1", 100) })]);
+      put(2, [abc("a"), audit("k1", 20)]);
+      // C's baseline is the median of its passing baseline rows: 10, 70, 90. The last three rows are none of those.
+      for (const [row, code, outcome, ms] of [
+        [null, null, "pass", 70],
+        [null, null, "pass", 90],
+        [null, null, "fail", 999],
+        [7, null, "pass", 999],
+        [null, "M1", "pass", 999],
+      ] as const)
+        db.run("INSERT INTO test_results VALUES (2, ?, ?, 1, 'C', ?, ?)", [row, code, outcome, ms]);
+      db.close();
+      const cli = (...args: string[]) =>
+        Bun.spawnSync(["bun", join(import.meta.dir, "p1-warm-score.ts"), store, ...args]);
+      const out = cli("2", "--pb", "none", "--evidence", store, "--seed", store, "1");
+      const s = JSON.parse(out.stdout.toString());
+      expect(s.pb).toBeNull();
+      expect(s.baseline).toMatchObject({ skippedMs: 70, paidMs: 90 });
+      expect(s.baseline.secondPart.shares).toEqual({ measured: 0.2, scaled: 0.2, baseline: 1 });
+      expect(cli("2").stderr.toString()).toContain("--pb <pairs.tsv> is required");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+  test("a sequence the run replayed itself costs two runs and one per re-plan, once per key; a lent one costs nothing", () => {
+    const s = baselineScore(
+      run([
+        abc("a", { replay: paid("k1", 400, 1) }),
+        abc("b", { replay: paid("k1", 1, 1) }), // the same replay, reused in memory
+        abc("c", { replay: { ...paid("k2", 1), reuse: { state: "hit", lendingRun: 1 } } }),
+        abc("d", { replay: paid("k3", 400), tests: ["1.A"] }),
+      ]),
+      new Map(),
+    );
+    expect(s.replayedSequences).toBe(2);
+    expect(s.paidMs).toBe(3 * 30 + 2 * 10);
+  });
+  test("a counted test without a baseline time, and an audited key without tests, stop the scoring", () => {
+    const noC = new Map([
+      ["1.A", 10],
+      ["1.B", 10],
+    ]);
+    expect(() => baselineScore(run([abc("a")], noC), evidence)).toThrow("1.C has no baseline time");
+    expect(() => baselineScore(run([abc("a"), audit("k9", 20)]), evidence)).toThrow(
+      "audited key k9 names no tests",
+    );
+  });
+  test("second part: what was paid is at most half of the seed's three ways, the seed's sequences counted once", () => {
+    const seed = run([
+      abc("a", { replay: paid("k1", 100) }),
+      abc("b", { replay: paid("k2", 100), tests: ["1.C", "1.B", "1.A"] }),
+    ]);
+    const second = (auditMs: number, baseline = at(10, 10, 10), s = seed) =>
+      baselineScore(run([abc("a"), audit("k1", auditMs)], baseline), evidence, s).secondPart;
+    expect(second(100)).toEqual({
+      b: 1,
+      baselineTests: 3,
+      shares: { measured: 0.5, scaled: 0.5, baseline: 0.5 },
+      pass: true,
+    });
+    expect(second(101)?.pass).toBe(false);
+    // This run's server was twice as fast, so the seed's replay counts for half.
+    expect(second(60, at(5, 5, 5))).toMatchObject({
+      b: 0.5,
+      shares: { measured: 0.3, scaled: 0.6 },
+      pass: false,
+    });
+    // One key in the seed, and that one audited: cheap as measured, but nothing was saved at baseline times.
+    const one = run([abc("a", { replay: paid("k1", 1000) })]);
+    expect(second(100, at(10, 10, 10), one)).toMatchObject({
+      shares: { measured: 0.1, scaled: 0.1, baseline: 1 },
+      pass: false,
+    });
+    // The same sequence replayed under two keys (its layout changed mid-run) is still one sequence.
+    const twoKeys = run([
+      abc("a", { replay: paid("k1", 500) }),
+      abc("b", { replay: paid("k2", 500) }),
+    ]);
+    expect(second(100, at(10, 10, 10), twoKeys)?.shares.baseline).toBe(1);
+    expect(() => second(100, at(10, 10, 10), run([abc("a")]))).toThrow(
+      "the seed run replayed nothing",
+    );
+  });
+});
+
 describe("compareLegs", () => {
+  test("PR-848: an audit's own record is not a mutant, so it is in neither leg's count", () => {
+    const audit = { ...row("(reuse-audit)|k"), mode: "reuse-audit" };
+    expect(compareLegs([row("a")], [row("a"), audit]).onlySecond).toBe(0);
+  });
   test("per site key: verdict and killer; one-leg keys counted apart; no shared key refused", () => {
     const c = compareLegs(
       [row("a"), row("b")],

@@ -9,14 +9,14 @@ share the BC containers, so they share container leases and the owner's pause.
 | Session | Worktree (host) | Container | Branch | Does | Never does |
 | --- | --- | --- | --- | --- | --- |
 | `lethal-orchestrator` | `U:\Git\LethAL` | `/work/lethal` | `master` | plans per task, `task.md` files, reviews, merges, pushes, closes GitHub issues, asks the owner | writes product code, resolves merge conflicts by writing code, re-records a gate baseline, loosens a hook or rule |
-| `lethal-code` | `U:\Git\LethAL-wt\lane-code` | `/work/lethal-wt/lane-code` | `lethal/lane-code` | the c02 epic (coord lane `code`): implements tasks with TDD and subagents, files roadmap items, runs live gates on Cronus28 under a lease (standing owner authorization) | pushes, edits plans or `task.md`, starts or restarts containers |
+| `lethal-code` | `U:\Git\LethAL-wt\lane-code` | `/work/lethal-wt/lane-code` | `lethal/lane-code` | the c02 epic (coord lane `code`): implements tasks with TDD and subagents, records findings as R files, runs live gates on Cronus28 under a lease (standing owner authorization) | pushes, edits plans or `task.md`, starts or restarts containers |
 | `lethal-bugs` | `U:\Git\LethAL-wt\lane-bugs` | `/work/lethal-wt/lane-bugs` | `lethal/lane-bugs` | the standalone `GH-*` issues (coord lane `bugs`), same rules as `lethal-code` | same as `lethal-code` |
 | `lethal-preproc` | `H:\LethAL-wt\lane-preproc` | `/work/lethal-wt/lane-preproc` | `lethal/lane-preproc` | the `#if` preprocessor roadmap family (coord lane `preproc`), same rules as `lethal-code` | same as `lethal-code` |
 
 `CLAUDE.md` in the repo still applies in full: the build/test order (typecheck, then
 `rm -rf packages/*/dist`, then `bun test`), biome on touched files only, `compile:fixtures`
-after any fixture `.al` change, and the roadmap rules (`docs/roadmap/R<nnn>.md`, re-check the
-next free id right before writing).
+after any fixture `.al` change, and the roadmap rules (`docs/roadmap/R<nnn>.md` is the record of a
+finding, coord holds the work; re-check the next free id right before writing).
 
 ## Working rules for every session (owner, 2026-10-03 to 2026-10-05)
 
@@ -80,8 +80,13 @@ next free id right before writing).
   small jobs run at once. The old count rule (R642: two jobs while a BaseApp corpus job
   runs, else three) decides only on a host with no cgroup limit, where its `ps` scan applies (two corpus
   jobs started from ONE shell (`a & b`) share a process group and count as one, and a job on a corpus
-  COPY is invisible to it). Jobs that are not `corpus-snapshot.ts` take a slot themselves with `scripts/heavy-slot.sh [--wait] [--peak <p>] <baseapp|other> <cmd...>`
-  (R905, R934, R952). It takes the first free slot, writes its pid into the lock and
+  COPY is invisible to it). Jobs that are not `corpus-snapshot.ts` take a slot themselves with `scripts/heavy-slot.sh [--wait] [--peak <p>] [--cores <list>] <baseapp|other> <cmd...>`
+  (R905, R934, R952). **The heat rule (PR-844; figures in `scripts/heat-rule.ts`):** one job at a time, on cores 8-15
+  (`--cores` names fewer), stopped at 103 C twice in a row. Exit code 103 is a heat stop: tell the orchestrator and
+  kraken, and do not re-run at once. The slot then admits only below 95 C; after two stops within an hour, below 90 C until kraken
+  has answered and someone runs `bun scripts/heat-rule.ts clear`. The stop ends everything the job started, so start a
+  lease heartbeat beside the slot script, never under it. The slot stays held until all of the job has ended (at most
+  10 min after the command). The script takes the first free slot, writes its pid into the lock and
   `/coord/locks/heavy.<n>.class` (`<class> <pid> <peak GiB>`), runs the same guard as `corpus-snapshot.ts`
   (exit 75 and no command when it refuses), and removes the class on exit. `--wait` queues in FIFO
   order instead of exit 75. `--peak` declares the job's expected memory peak: `serve` 7 (a serve run with
@@ -132,7 +137,7 @@ next free id right before writing).
   - **Never wait for an empty container; queue instead.** A driver that waits for an empty container
     can starve for hours. Heavy jobs are admitted by memory only (owner ruling 2026-11-13, R960):
     `scripts/heavy-slot.sh --wait --peak <p>` queues in FIFO order and starts the job when its declared
-    peak fits (see the slot rules above); there is no job-count cap under a cgroup limit. A run with
+    peak fits (see the slot rules above); there is no job-count cap under a cgroup limit, except the heat rule's one job at a time while it stands (R1378). A run with
     `--workers N` holds N daemons: declare its peak as N times a daemon's. Memory is the cgroup's,
     not what `free -g` shows (that is the host's): `heavy-slot.sh` checks it itself (R952); for a job
     outside it, check `memory.max` less `memory.current` in `/sys/fs/cgroup`. A
