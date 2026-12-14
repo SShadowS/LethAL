@@ -61,11 +61,12 @@ export const TABLES_FIGURES = {
   /** 342 killed + 83 survived scored, plus 17 warm-kill replays, plus (R582) 17 warm-kill re-runs
    *  under the mutant. PR-209: RECORDED on bc2 (tables record, `tables figures (first)` line): groupedCalls 459, warmKills
    *  17 (was 395 + 15 + 15 and 15). The kills at position 1 re-run as single calls, which are not grouped. */
-  groupedCalls: 425 + 17 + 17,
-  warmKills: 17,
+  // R1412, PREDICTED for the fixed order (its pre-commitment), not yet measured: warmKills 17 -> 25, groupedCalls 459 -> 475.
+  groupedCalls: 425 + 25 + 25,
+  warmKills: 25,
   killPositions: [
     { mutantCode: "M0192", killingTest: "ProcessedRequiresCategory", killPosition: 5 },
-    { mutantCode: "M0197", killingTest: "FlaggedFiresModifyTrigger", killPosition: 4 },
+    { mutantCode: "M0197", killingTest: "FlaggedFiresModifyTrigger", killPosition: 3 },
     { mutantCode: "M0187", killingTest: "CategoryGuardNeedsCalcFields", killPosition: 2 },
     { mutantCode: "M0005", killingTest: "BandReportSumsBands", killPosition: 3 },
     { mutantCode: "M0009", killingTest: "BandReportSumsBands", killPosition: 3 },
@@ -121,7 +122,8 @@ export const HANG_FIGURES = {
   /** The per-mutant budget: far above a terminating mutant's 66-141 ms, far below a real hang. */
   budgetMs: 20_000,
   /** R206: the ON leg's warm kills, all in the `SpinUntil` arm. */
-  warmKills: 4,
+  // R1412, PREDICTED for the fixed order, not yet measured: 4 -> 5 (line 147).
+  warmKills: 5,
   /** R516: cold confirms of the position-1 timeouts. */
   coldConfirmsOn: 4,
   coldConfirmsSingle: 5,
