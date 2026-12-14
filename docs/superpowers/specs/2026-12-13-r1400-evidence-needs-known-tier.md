@@ -68,7 +68,7 @@ Block medians of 28 healthy controls of PR-466 (`/coord/handoff/PR-466/slow.json
 - The planned bc4 runs are about 122 blocks by bc6's figures (PR-613 Subscribers 123, PR-657 D1m 122).
 - The five recent runs: Q1 0.56 and Subscribers 1.33 are stored. PR-646 2.82, D1 6.26 and D1m 11.03 are refused, as wanted.
 - The limit is the trigger's own, not fitted here. If projects are refused again and again, the next step is smaller batches with row 4 judged per
-  batch, with its own review (R1404, PR-851). The 2.5 is not raised to fit these runs.
+  batch, with its own review (R1404, closed 2026-12-14: nobody will run such a seed). The 2.5 is not raised to fit these runs.
 
 ## Withheld evidence is kept, in a file that nothing lends from (orchestrator, 2026-12-13)
 - When the answer is `unknown`, and every other term of `batchClean` holds, the queued entries go to a side file:
