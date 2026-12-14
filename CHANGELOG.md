@@ -20,6 +20,17 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
   report names the file and the shape (`unhandled-directive-shape`). Examples: an `#if` directly under an `if`, a case label or `asserterror`, an `end;` split
   by `#if`, a call whose closing parenthesis is inside the arms, an `#if` around one side of a comparison, a whole condition or one argument (R1421). The same holds for a file with an `#if` where the parser reports an error inside a
   procedure body (`parse-error-beside-directive`). Some of these files were mutated before, and could give AL that does not compile.
+- **A stopped run, a quarantined run and a hybrid run's BC half now read `reliability: "narrowed"` where they read `"full"`** (PR-877, R1423).
+  The rule: a report with fewer mutants than the run planned is `narrowed`, whatever ended the run (`--time-budget`, a signal, a guard, a
+  quarantine); a stop after the last mutant does not count. A quarantined run, a hybrid run's BC half and a slowdown stop are always
+  `narrowed`. With a red baseline it is `narrowed-degraded`. `validity.scoreDescribes` names the reason and the number of missing mutants, so
+  the console prints its SCOPE line for these runs. A resume that measures the rest carries no mark of the stop. No verdict, count, score or
+  exit code changes. Also, a stop signal that arrives as a quarantine ends the run no longer makes the report say that every mutant was scored.
+- **The exported HTML page says when the run did not measure the whole project** (PR-873, R199). `lethal export --format mutation-elements-html`
+  now starts the page with the run's scope, LethAL's own score, what the viewer's "of total" figure counts, and the caveats' names. A full
+  run's page is as before. A report too old to have `validity` is refused for the page; `--format mutation-elements` still takes it.
+  `scripts/export-mutation-elements.ts --html` writes the same page with the viewer inside it. That script's page broke when a source line
+  held `</script>`; the shipped command's page did not.
 - **The recheck of withheld kills no longer refuses a run with several `--operator` flags** (PR-867, R1419). On al-runner v3 the recheck was
   refused when one of the operators had no mutant among the ones to recheck, so every withheld kill stayed `error`. The shaped-survivor
   recheck had the same fault. When the recheck of withheld kills is skipped or fails, each one's `failureNote` now says why, and the

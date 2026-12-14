@@ -8,6 +8,7 @@ import {
   toMutationElements,
   toMutationElementsHtml,
 } from "../src/mutation-elements";
+import { notRunLine } from "../src/not-run-survivors";
 import type { MutantOutcome, SessionReport } from "../src/report";
 
 /**
@@ -420,9 +421,91 @@ describe("R1080: the HTML page", () => {
     if (m === null || m[1] === undefined) throw new Error("no inline report assignment");
     return JSON.parse(m[1]);
   };
+  const run = (
+    reliability: string,
+    caveats: string[] = [],
+    over: Partial<SessionReport> = {},
+  ): SessionReport =>
+    report([mutant()], {
+      validity: {
+        reliability,
+        caveats,
+        scoreDescribes: "680 scored mutant(s) in <src>/*.al (4 of 572 .al files)",
+        baselineTests: { total: 407, failing: 0 },
+      },
+      counts: { noCoverage: 48, knownSurvivors: 0 },
+      mutationScore: 0.64,
+      ...over,
+    } as never);
+
+  // R199. Red: drop `scopeHeader` from the page, or show it on a full run.
+  const page = async (r: SessionReport, bundle?: string) =>
+    toMutationElementsHtml((await toMutationElements(r, OPTS)).report, bundle);
+  test("R199: a run that is not full says its scope, LethAL's score and what 'of total' counts; a full run says nothing", async () => {
+    for (const bundle of [undefined, "/* viewer */"]) {
+      const html = await page(run("narrowed", ["narrowed", "tests-narrowed"]), bundle);
+      const box = html.slice(html.indexOf('<div id="lethal-scope"'), html.indexOf("</div>"));
+      // Above the viewer, the report's own sentence, escaped.
+      expect(html.indexOf("</div>")).toBeLessThan(html.indexOf("<mutation-test-report-app"));
+      expect(box).toContain("680 scored mutant(s) in &lt;src&gt;/*.al (4 of 572 .al files)");
+      expect(box).toContain("Tests in the run: 407, only part of the test suite.");
+      expect(box).toContain("mutation score: 64.0%.");
+      expect(box).toContain("also counts 48 no-coverage mutant(s) as not killed");
+      expect(box).toContain("Run: narrowed. Caveats: narrowed, tests-narrowed.");
+    }
+    const allTests = await page(run("degraded", [], { mutationScore: null }));
+    expect(allTests).toContain('<div id="lethal-scope"');
+    expect(allTests).toContain("Tests in the run: 407.");
+    expect(allTests).toContain("mutation score: n/a.");
+    expect(await page(run("narrowed-degraded", ["narrowed"]))).toContain('<div id="lethal-scope"');
+    expect(await page(run("full"))).not.toContain("lethal-scope");
+  });
+
+  // PR-873 review: a report from before R1423 has `reliability` "full" on these two. Red: test only `reliability`.
+  test("R199: an old report of a hybrid run's BC half or a run stopped early says so though its reliability is full; a stop after the main pass does not", async () => {
+    expect(await page(run("full", ["narrowed"]))).toContain('<div id="lethal-scope"');
+    const stopped = (over: object) =>
+      page(run("full", ["time-budget-reached"], { timeBudget: over } as never));
+    expect(await stopped({})).toContain("The run was stopped early");
+    expect(await stopped({ afterMainPass: true })).not.toContain("lethal-scope");
+    // R1423: an old quarantined report could hold a false `afterMainPass`. Its reason never reaches the page.
+    const quarantined = await page(
+      run("full", ["time-budget-reached"], {
+        timeBudget: { afterMainPass: true },
+        quarantined: { reason: "lease-lost on secret-host" },
+      } as never),
+    );
+    expect(quarantined).toContain("The run was stopped early");
+    expect(quarantined).not.toContain("secret-host");
+  });
+
+  test("R199: known survivors are named, every value is escaped, the not-run line is beside the score, and no validity is refused by name", async () => {
+    const known = await page(
+      run("narrowed", ["narrowed"], { counts: { noCoverage: 0, knownSurvivors: 3 } } as never),
+    );
+    expect(known).toContain("also counts 3 known survivor(s) carried from an earlier run as not");
+    expect(known).not.toContain("no-coverage mutant(s)");
+    // A hand-edited report: nothing from the file reaches the page as markup.
+    const tag = "<img src=x>";
+    const evil = run(tag, [tag], { counts: { noCoverage: 1, knownSurvivors: 0 } } as never);
+    const html = await page({
+      ...evil,
+      validity: { ...evil.validity, baselineTests: { total: tag, failing: 0 } },
+    } as never);
+    expect(html).not.toContain(tag);
+    expect(html.split("&lt;img src=x&gt;").length - 1).toBe(3);
+    const notRun = run("narrowed", ["narrowed"], {
+      backend: "al-runner-v3",
+      notRunAtBaseline: ["T.A", "T.B"],
+    } as never);
+    const line = notRunLine(notRun);
+    if (line === undefined) throw new Error("the fixture has no not-run line");
+    expect(await page(notRun)).toContain(`<p>${Bun.escapeHTML(line)}</p>`);
+    await expect(page(report([mutant()]))).rejects.toThrow("no `validity`");
+  });
 
   test("it loads the pinned bundle with its integrity hash and holds the same JSON", async () => {
-    const { report: out } = await toMutationElements(report([mutant()]), OPTS);
+    const { report: out } = await toMutationElements(run("full"), OPTS);
     const html = toMutationElementsHtml(out);
     expect(html.startsWith("<!doctype html>")).toBe(true);
     expect(html).toContain('<meta charset="utf-8">');
@@ -435,19 +518,22 @@ describe("R1080: the HTML page", () => {
 
   test("source holding </script> and U+2028 cannot break out of the inline script", async () => {
     const evil = `${SOURCE}// </script><script>alert(1)</script> ${String.fromCharCode(0x2028)} ${String.fromCharCode(0x2029)}\n`;
-    const { report: out } = await toMutationElements(report([mutant()]), {
+    const { report: out } = await toMutationElements(run("full"), {
       ...OPTS,
       readSource: async () => evil,
     });
-    const html = toMutationElementsHtml(out);
-    const script = html.slice(html.indexOf(".report = "));
-    // Only the page's own closing tag remains: the source's `</script>` is escaped.
-    expect(html.match(/<\/script>/g)?.length).toBe(2);
-    expect(script).not.toContain("alert(1)</script>");
-    expect(html).not.toContain(String.fromCharCode(0x2028));
-    expect(html).not.toContain(String.fromCharCode(0x2029));
-    // And it still round-trips to the exact source.
-    const back = reportOf(html) as { files: Record<string, { source: string }> };
-    expect(back.files["src/X.Codeunit.al"]?.source).toBe(evil);
+    // With the viewer's text in the page too (the script's `--html`): its own escaping did nothing (PR-873).
+    for (const bundle of [undefined, "/* viewer */"]) {
+      const html = toMutationElementsHtml(out, bundle);
+      const script = html.slice(html.indexOf(".report = "));
+      // Only the page's own closing tag remains: the source's `</script>` is escaped.
+      expect(html.match(/<\/script>/g)?.length).toBe(2);
+      expect(script).not.toContain("alert(1)</script>");
+      expect(html).not.toContain(String.fromCharCode(0x2028));
+      expect(html).not.toContain(String.fromCharCode(0x2029));
+      // And it still round-trips to the exact source.
+      const back = reportOf(html) as { files: Record<string, { source: string }> };
+      expect(back.files["src/X.Codeunit.al"]?.source).toBe(evil);
+    }
   });
 });

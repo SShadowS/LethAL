@@ -33,6 +33,8 @@ pipeline.
    - `lethal export <report> --format mutation-elements` writes the Stryker interchange JSON.
    - `--format mutation-elements-html` writes one HTML page that holds that JSON and loads the Stryker elements bundle from
      jsDelivr (pinned version, integrity-checked). Opening it needs network access; LethAL writes no bundle.
+     When the run did not measure the whole project (a pull request's changed lines, some files, part of the tests, stopped early, a
+     baseline that was not green), the page starts with a box that names the scope, LethAL's own score and the report's caveats. A viewer that reads only the JSON does not show it.
 
    The GitHub template uploads both as an artifact. The Azure template shows the HTML with `PublishMutationReport@2` (only when the export step wrote the page, so exit 8 does not fail it). Whether
    Azure DevOps' report tab loads a script from a CDN is not measured; check it in your organisation.
