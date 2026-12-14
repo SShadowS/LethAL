@@ -116,7 +116,9 @@ count must equal the number of sites it claims. An unclaimed site, or a count th
 | packages/runner/src/orchestrator.ts | isBcServer(caps.kind) && contributed | 1 | same-as-bcdev | an unattested artifact quarantines (round 2 attests through rows) |
 | packages/runner/src/orchestrator.ts | if (!isBcServer(kind)) return; | 1 | same-as-bcdev | R1296: a setting that holds one BC call open past BC's OData operation limit is refused; a client run gets the same guard (it holds no long OData call today, so it only refuses a setting it never uses) |
 | packages/runner/src/orchestrator.ts | const bcCapMs = isBcServer(args.backend.capabilities().kind) | 1 | same-as-bcdev | R1296: a derived budget is capped under BC's OData operation limit on any BC server |
-| packages/runner/src/orchestrator.ts | cfg.killLedger === false && !isBcdev(caps.kind) | 1 | refuse:kill-ledger-flag-backend | --no-kill-ledger is refused on a client run |
+| packages/runner/src/orchestrator.ts | cfg.killLedger !== undefined && !isBcdev(caps.kind) | 1 | refuse:kill-ledger-flag-backend | --kill-ledger and --no-kill-ledger are refused on a client run |
+| packages/runner/src/orchestrator.ts | const ledgerOffOn = isBcdev(caps.kind) && cfg.killLedger !== true | 1 | off | R1412: the fixed order as a default, its fingerprint and its build tag are headless bcdev's; a client run has its own ledger-off line below |
+| packages/runner/src/orchestrator.ts | killLedgerOff: isBcdev(caps.kind), | 1 | off | R1412: `lethal verify` uses the fixed order; runNamedMutants refuses a client run |
 | packages/runner/src/orchestrator.ts | if (isBcdevClient(caps.kind)) { | 2 | new-arm | the experimental gate, never-mixed and flag refusals; the /cs and version preflight |
 | packages/runner/src/orchestrator.ts | if (isBcdevClient(caps.kind) && isClientFencedMode(caps.coverage)) { | 2 | new-arm | PR-511: the route refusal before status() (amendment 4 item 5), and the OnRun refusal and the id ranges before any lease, publish or op |
 | packages/runner/src/orchestrator.ts | if (isBcdevClient(caps.kind) && !isClientFencedMode(caps.coverage)) { | 1 | new-arm | PR-511: the client-ran-testpage-unscored warning, on a coverage-off run only (with coverage on a TestPage method is scored) |
@@ -143,7 +145,7 @@ count must equal the number of sites it claims. An unclaimed site, or a count th
 | packages/runner/src/orchestrator.ts | if (isBcServer(caps.kind)) assertMethodGuards | 1 | same-as-bcdev | guard limit per call |
 | packages/runner/src/orchestrator.ts | isBcdev(caps.kind) && baselineTimeoutMs | 1 | off | the stop grace does not apply: a client run sends no stop |
 | packages/runner/src/orchestrator.ts | if (isBcServer(caps.kind) && workers > 1) | 1 | refuse:workers | one session at a time on one tier |
-| packages/runner/src/orchestrator.ts | killLedgerOff: cfg.killLedger === false \|\| isBcdevClient(caps.kind) | 1 | off | R197's ledger and R1174's re-walk are off on a client run |
+| packages/runner/src/orchestrator.ts | killLedgerOff: ledgerOffOn \|\| isBcdevClient(caps.kind) | 1 | off | R197's ledger and R1174's re-walk are off on a client run |
 | packages/runner/src/orchestrator.ts | if (isBcdevClient(scope.caps.kind)) return scoreClientBatch(scope, input); | 1 | new-arm | round 3b: a client batch is scored from whole-codeunit client ops (`scoreClientBatch`); headless scoreBatch is unchanged below it |
 | packages/runner/src/orchestrator.ts | ...(isBcdevClient(caps.kind) && !isClientFencedMode(caps.coverage) | 1 | new-arm | round 3b: the TestPage methods a client run runs but never scores; PR-511: only with coverage off |
 | packages/runner/src/orchestrator.ts | dependents !== null && isBcServer(caps.kind) | 1 | same-as-bcdev | object-clash check before publish |
