@@ -251,8 +251,10 @@ function fake(o: {
       if (o.prepLine !== undefined) await log(o.prepLine);
       await o.onGate?.();
       const receiptPath = env.LETHAL_V3_GATE_RECEIPT ?? "";
-      if (o.gateLog !== undefined)
+      if (o.gateLog !== undefined) {
         await writeFile(join(dirname(receiptPath), "gate.log"), o.gateLog);
+        await writeFile(join(dirname(receiptPath), "serve-keep-clean.json"), o.gateLog); // R1389
+      }
       if (outcome === undefined) {
         if (o.throwText !== undefined) throw new Error(o.throwText);
         return;
@@ -1033,10 +1035,17 @@ linuxOnly("T19: the v3 update gate", () => {
     );
     expect(existsSync(join(root, "infra", "v3.0.0-alpha.3.receipt.json"))).toBe(false);
     expect(i.seen.logs.join("\n")).toContain("exit 1: boom");
+    // R1389: a later run with no raw rows leaves none of the earlier run's beside its own outcome
+    const raw = join(root, "infra", "v3.0.0-alpha.3.serve-keep-clean.json");
+    expect(existsSync(raw)).toBe(true);
+    await updateOnce(fake({ throwText: "exit 1: again" }).deps);
+    expect(existsSync(raw)).toBe(false);
 
     await setup();
     await updateOnce(fake({ outcome: "gate-fail", gateLog: "g" }).deps);
     expect(existsSync(join(failedAt("v3.0.0-alpha.3"), "gate.log"))).toBe(true);
+    // R1389: leg C's raw rows too, else a person who reads `unclean` finds nothing
+    expect(existsSync(join(failedAt("v3.0.0-alpha.3"), "serve-keep-clean.json"))).toBe(true);
 
     await setup();
     await updateOnce(fake({ outcome: "held", gateLog: "h" }).deps);

@@ -181,6 +181,7 @@ export const V3_GATE_INPUT_FILES = [
   PINS_FILE,
   "packages/runner/src/al-runner-v3-pin.ts",
   "packages/runner/src/al-runner-v3-contract.ts", // V3_SERVE_SAFE_REFUSALS
+  "packages/runner/src/al-runner-v3-keep-clean.ts", // leg C's serve-keep-clean (R1389)
   "packages/runner/src/al-runner-server.ts", // the serve keep rule (PR-515)
   "packages/runner/src/al-runner-v3-backend.ts", // the keep carry rules
   "packages/runner/src/al-runner-rows.ts", // what counts as a refusal
@@ -512,6 +513,8 @@ export const EM_CODE_EXEMPT: Readonly<Record<string, string>> = {
   "packages/runner/src/backend.ts": "types only",
   "packages/runner/src/al-runner-v3-probe.ts":
     "the leg-C contract probe's AL; leg EM does not call it",
+  "packages/runner/src/al-runner-v3-keep-clean.ts":
+    "leg C's fact serve-keep-clean (R1389); leg EM does not call it",
   "packages/runner/src/al-runner-v3-texts.ts":
     "BC texts for leg C's facts; leg EM does not read them",
   "packages/runner/src/artifact.ts": "the leg-C probe's compile; leg EM does not call it",
@@ -1640,9 +1643,17 @@ export async function gateOne(
       for (const [from, file] of [
         [receipt, "receipt.json"],
         [gateLog, "gate.log"],
+        // R1389: leg C's raw rows, written beside the receipt when serve-keep-clean is not a plain `matches`
+        [join(work, "serve-keep-clean.json"), "serve-keep-clean.json"],
       ] as const) {
-        if (!existsSync(from)) continue;
+        // R1389: the folder may hold an earlier run's raw rows; beside this run's gate.log they would mislead.
+        const stale = file === "serve-keep-clean.json" && !existsSync(from);
+        if (!stale && !existsSync(from)) continue;
         try {
+          if (stale) {
+            await rm(join(dir, `${prefix}${file}`), { force: true });
+            continue;
+          }
           await mkdir(dir, { recursive: true });
           await cp(from, join(dir, `${prefix}${file}`));
         } catch (err) {

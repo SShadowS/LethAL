@@ -803,7 +803,7 @@ export const defaultServerSpawn: ServerSpawnFn = (argv, opts) => {
  * "time limit": a cascade row caused by a timeout ("did not run (the test used more than the time
  * limit ..."), which must close even with no timeout row in the same answer.
  */
-const V3_TAIL_UNSAFE_WORDS = [
+export const V3_TAIL_UNSAFE_WORDS = [
   "panic",
   "timeout",
   "timed out",
