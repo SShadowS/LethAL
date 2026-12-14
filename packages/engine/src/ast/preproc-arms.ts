@@ -141,6 +141,91 @@ function edgeLeaf(n: ALSyntaxNode, last: boolean): ALSyntaxNode | null {
   return null;
 }
 
+/** Leaves and condition parts: they hold no AL of their own, so they are no shape. */
+const DIRECTIVE_PARTS: ReadonlySet<string> = new Set([
+  ...ARM_MARKERS,
+  ...TRIVIA_KINDS,
+  "preproc_open",
+  "preproc_close",
+  "preproc_not_expression",
+  "preproc_and_expression",
+  "preproc_or_expression",
+  "preproc_parenthesized_expression",
+  "preproc_split_begin",
+  "preproc_split_end",
+]);
+
+/**
+ * R14: the `#if` shapes LethAL mutates around. Any other `preproc_` node refuses the whole file, so
+ * a shape a later grammar starts to read is refused until somebody proves it. Proven means: alc
+ * accepts the emission of the default run and of each operator alone (a whole-body mutant can hide
+ * a broken one), with the symbol off and on, and the real files that hold an `#if` get no mutant that
+ * the same code without it is refused for a possible hang. Invented files do: R1420 lists those shapes.
+ *
+ * These stand around or beside whole members, so no mutated statement can hold one.
+ */
+export const PROVEN_SHAPES: ReadonlySet<string> = new Set([
+  "preproc_conditional",
+  "preproc_conditional_actions",
+  "preproc_conditional_controladdin",
+  "preproc_conditional_dataset",
+  "preproc_conditional_fields",
+  "preproc_conditional_impl_values",
+  "preproc_conditional_keys",
+  "preproc_conditional_labels",
+  "preproc_conditional_layout",
+  "preproc_conditional_object",
+  "preproc_conditional_option_members",
+  "preproc_conditional_permissions",
+  "preproc_conditional_query",
+  "preproc_conditional_rendering",
+  "preproc_conditional_report",
+  "preproc_conditional_table_relation",
+  "preproc_conditional_var",
+  "preproc_conditional_var_block",
+  "preproc_conditional_var_names",
+  "preproc_pragma_only",
+  "preproc_split_brace_close_if_only",
+  "preproc_split_declaration",
+  "preproc_split_procedure",
+  "preproc_split_procedure_preamble",
+  "preproc_split_trigger_preamble",
+  "preproc_split_var_section_tail",
+]);
+
+/**
+ * The tail or prefix of an expression. Not proven everywhere: alc refuses the emission of some (a
+ * tail in a `then` branch). They are admitted by R841's ruling: a run drops only those mutants, as
+ * named error rows, and the hang refusals read these nodes (R402, R796, R801).
+ */
+export const ADMITTED_EXPRESSION_SHAPES: ReadonlySet<string> = new Set([
+  "preproc_conditional_expression_tail",
+  "preproc_conditional_list_elements",
+  "preproc_operand_prefix",
+]);
+
+/**
+ * R14: the same as `PROVEN_SHAPES`, for shapes inside a body: each with the parents it is proven under. The parent
+ * counts: a whole `#if` statement straight under an `if` emits AL0111, and with the symbol off and
+ * no `#else` the `if` governs the statement AFTER the `#endif`, which the tree does not show.
+ */
+export const PROVEN_STATEMENT_SHAPES: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+  ["preproc_conditional_statement", new Set(["statement_block", "preproc_conditional_statement"])],
+  ["preproc_conditional_case", new Set(["case_body"])],
+  ["preproc_split_case_extended", new Set(["case_body"])],
+  ["preproc_split_if_statement", new Set(["statement_block"])],
+  ["preproc_split_if_else_statement", new Set(["statement_block", "if_statement"])],
+  ["preproc_fragmented_else_tail", new Set(["preproc_split_if_else_statement"])],
+  ["preproc_split_if_then_begin", new Set(["statement_block"])],
+  ["preproc_split_if_begin_asymmetric", new Set(["statement_block"])],
+]);
+
+function isProven(kind: string, parent: string): boolean {
+  if (!kind.startsWith("preproc_") || DIRECTIVE_PARTS.has(kind)) return true;
+  if (PROVEN_SHAPES.has(kind) || ADMITTED_EXPRESSION_SHAPES.has(kind)) return true;
+  return PROVEN_STATEMENT_SHAPES.get(kind)?.has(parent) === true;
+}
+
 /**
  * R402: a statement-level `#if` whose arm CONTINUES the statement before it. The grammar cannot
  * attach such a tail (`repeat ... until (A > 10)` `#if X or (B > 5) #endif ;`) to the statement, so
@@ -155,15 +240,31 @@ function edgeLeaf(n: ALSyntaxNode, last: boolean): ALSyntaxNode | null {
  */
 export function continuationRefusal(root: ALSyntaxNode): string | null {
   let found: string | null = null;
-  const walk = (n: ALSyntaxNode): void => {
+  const walk = (n: ALSyntaxNode, inBody: boolean): void => {
     if (found !== null) return;
     if (n.rawKind === "preproc_conditional_statement" && continuesPrevious(n)) {
       found = `directive-continues-statement at line ${lineOf(n)}`;
       return;
     }
-    for (const c of n.children) walk(c);
+    for (const c of n.children) {
+      if (found !== null) return;
+      // R14: 5.4.0 recovers INSIDE an `#if` where 4.6.0 lost a marker, so a tree can hold every marker and
+      // still not be the code alc reads (an else-if chain that ends in `else` at the `#endif`). Bodies
+      // only: a damaged header has its own handling (R297, R313), a damaged condition its own reason.
+      if (inBody && (c.rawKind === "ERROR" || c.isMissing)) {
+        found = `parse-error-beside-directive at line ${lineOf(c)}`;
+        return;
+      }
+      // A case body's own `;` stands between two arms only when an `#if` put it there (5.4.0).
+      const loose = n.rawKind === "case_body" && c.rawKind === "empty_statement";
+      if (loose || !isProven(c.rawKind, n.rawKind)) {
+        found = `unhandled-directive-shape (${n.rawKind} > ${c.rawKind}) at line ${lineOf(c)}`;
+        return;
+      }
+      walk(c, !ARM_MARKERS.has(c.rawKind) && (inBody || c.rawKind === "code_block"));
+    }
   };
-  walk(root);
+  walk(root, false);
   return found;
 }
 
