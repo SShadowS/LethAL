@@ -295,6 +295,20 @@ describe("R1298: a resume refuses on baseline drift", () => {
     expect(c.drift[0]?.mutants).not.toContain(facedT1[0] ?? "none");
   });
 
+  test("a middle run that stored no baseline does not end the walk: run 1's green grade is still compared", async () => {
+    const s = await setup();
+    const a = await s.run({ covers: SHARED, abortAfter: 2 });
+    const b = await s.run(
+      { covers: SHARED, red: ["T1"], abortAfter: 1 },
+      { resume: "last", acceptBaselineDrift: true },
+    );
+    expect(b.rows.some((r) => r.carried === 1)).toBe(true);
+    s.store.db.run("DELETE FROM baseline_snapshots WHERE run_id = ?", [b.id]);
+    const c = await s.run({ covers: SHARED, red: ["T1"] }, { resume: "last" });
+    expect(refusedWith(c)).toContain(`green in run ${a.id}, red now`);
+    expect(c.drift[0]?.unknownRuns).toEqual([b.id]);
+  });
+
   test("a carried kill: by the test that turned red it refuses; by another test it does not", async () => {
     for (const [killer, refuses] of [
       ["T1", true],
