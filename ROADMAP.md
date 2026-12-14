@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**91 of 1379 records have work left (`tracked: PR-NNN` names the coord task).**
+**90 of 1379 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -1308,7 +1308,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1263** · Record and RecordRef operations, measured as a generated BC differential (PR-527): 108 of 112 cells equal; the one al-runner refusal is known (#7760, TransferFields of different types); 3 error-text rendering differences; the BC-result converter now lives in the repo · [R1263.md](docs/roadmap/R1263.md) · tracked: PR-820
 - **R1266** · Value and reference semantics, measured as a generated BC differential (PR-529): 102 of 106 cells equal; one silent wrong answer in #9483's open item (ClearAll of a holder whose nested codeunit another variable shares: BC 0|0, al-runner 1|0) and 3 refusals in #8596's by-value view rule, both sent as data · [R1266.md](docs/roadmap/R1266.md) · tracked: PR-822
 - **R1267** · How the test framework decides pass or fail, measured as a generated BC differential (PR-530): 86 of 100 cells equal, the same on al-runner current and main; every difference that flips a verdict is a runner difference, not an al-runner bug: 6 no-handler UI cells and 2 failing-OnRun cells answer as BC's dev-endpoint runner does, not as LethAL's own path (R1039, #5859) · [R1267.md](docs/roadmap/R1267.md) · closed 2026-11-29 — measured (PR-530); nothing to file: each verdict flip is the dev-endpoint runner, which…
-- **R1268** · The generated families on LethAL's own BC path (PR-531): 21 families, 773 cells (test-framework's 100 and 673 path cells), run through the control app; against al-runner every answered difference is a runner fact, a text, or a session-kind choice, except one al-runner bug, filed as #9707 (GetUrl(ClientType::Current) under --no-client) · [R1268.md](docs/roadmap/R1268.md) · tracked: PR-772
+- **R1268** · The generated families on LethAL's own BC path (PR-531): 21 families, 773 cells (test-framework's 100 and 673 path cells), run through the control app; against al-runner every answered difference is a runner fact, a text, or a session-kind choice, except one al-runner bug, filed as #9707 (GetUrl(ClientType::Current) under --no-client) · [R1268.md](docs/roadmap/R1268.md) · closed 2026-12-14 — by measurement (coord PR-772): #9707 is fixed on edge-c45721d7d, no cell moved away from…
 - **R1270** · On al-runner-v3 serve, one hanging mutant pays several daemon closes: c6's 4 hanging mutants cost 10 timeout closes (prefetch, then a live re-run per covering test, each timing out again) · [R1270.md](docs/roadmap/R1270.md) · closed 2026-11-29 — the repeats are required, not a leftover (PR-535): PR-51 (R1057) holds the first timeout…
 - **R1271** · A keep row for the SaveAs-as-Pdf "another tree" refusal would remove a BASELINE cut (refusedCut, PR-250) and can move verdicts: it needs PR-365's method, not the mutant-phase keep method · [R1271.md](docs/roadmap/R1271.md) · tracked: PR-871
 - **R1272** · corpus-snapshot.test.ts's R-935 BC.History xmlport-shape test timed out at 5 s in a full container VERIFY and passes alone in 1.5 s · [R1272.md](docs/roadmap/R1272.md) · done (892d1a194, PR-536): the test reads the whole BC.History corpus; its own timeout is ownTimeout(30_000)…
