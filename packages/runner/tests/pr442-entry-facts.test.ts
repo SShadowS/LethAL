@@ -54,7 +54,9 @@ const control = (res: string, mode: EntryMode): Kv => ({
   temp: "1",
   static: "2",
   manual: "1",
-  iso: "Nej",
+  // Re-read on edge-c45721d7d with the new writer (R1399): its writes outlive the test in C-method only.
+  rows: mode === "C-method" ? "1" : "0",
+  iso: mode === "C-method" ? "Ja" : "Nej",
   seq: mode === "C-method" ? "Ja" : "Nej",
 });
 const text = (kv: Kv): string =>

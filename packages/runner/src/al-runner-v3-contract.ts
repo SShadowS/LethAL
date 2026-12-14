@@ -2863,9 +2863,13 @@ export const ENTRY_DEAD_PREFIX = "dead probe:";
  * The writer (R1399): its `asserterror` comes FIRST, because an `asserterror` rolls back the rows and the isolated storage
  * written before it. It ends by checking its own writes and fails with `P442-WRITER-DEAD` when one is gone; a failed writer
  * is a dead probe for leg C's judge and for leg EM's, which reuses this AL. Its row gets a NEW key each time, so a row that
- * crossed neither makes the insert fail nor stops the next entry from writing. LIMITS: `InsertSeq` writes only when the sequence
- * is absent, so `C-method`, whose writer runs in two entries, does not see a sequence that crosses into the next entry only
- * (the T modes do). In leg EM's T shapes WITH the stop the writer never runs, so only the selector is tested there.
+ * crossed neither makes the insert fail nor stops the next entry from writing.
+ * LIMITS. (1) In the T modes the test isolation undoes the row, the isolated storage and the sequence right after the writer
+ * (measured: C_Reader2 reads them as absent), so only `C-method` tests whether a write that outlived its test crosses.
+ * (2) `InsertSeq` writes only when the sequence is absent, so `C-method`, whose writer runs in two entries, does not see a
+ * sequence that crosses into the next entry only: leg C then reads `matches`. (3) The last error is gone by C_Reader2 in
+ * every mode: the writer's check shows that it was set, not that it lasted to the entry's end. (4) In leg EM's T shapes WITH
+ * the stop the writer never runs, so nothing it writes is tested there.
  */
 export const ENTRY_TARGET_AL = `codeunit 50450 "P442 Selector"
 {
