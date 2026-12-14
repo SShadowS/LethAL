@@ -2,6 +2,7 @@ import { beforeAll, describe, expect, it } from "bun:test";
 import {
   type ALSyntaxNode,
   buildSemanticContext,
+  evaluateArms,
   initParser,
   parseAL,
   visit,
@@ -619,30 +620,11 @@ describe("R564: every overload is kept unless the choice is certain", () => {
   it("T9, a `#if`-split candidate keeps all", () => {
     expect(both(["T9S", "T9P"])).toEqual([true, true]);
   });
-  // Its own project, because `tableObjectOfRef` refuses a table any parse ERROR mentions. The
-  // `#else` arm is a Variant, so the ERROR names no table and only the header scan keeps the
-  // candidates. Without it, the split one (read as `Record "R564 O9"`) would be dropped, yet it is
-  // the one a build without A reaches.
-  it("T9, a `#if` inside a candidate's parentheses (ERROR siblings in the parse) keeps all", () => {
-    const refused = project({
-      "L9.Table.al": `table 50150 "R564 L9"
-{
-    fields { field(1; K; Code[20]) { } }
-
-    procedure Caller()
-    var
-        H: Record "R564 H9";
-    begin
-        H.SetF9b(xRec);
-        while H.FindFirst() do
-            H.Rename('T9b');
-    end;
-}`,
-      "O9.Table.al": `table 50151 "R564 O9"
-{
-    fields { field(1; K; Code[20]) { } }
-}`,
-      "H9.Table.al": `table 50152 "R564 H9"
+  // R14: up to tree-sitter-al 4.6.0 this header was a parse ERROR, and a header scan kept both
+  // candidates. 5.4.0 parses it into a shape no hang check reads, so the split candidate is dropped
+  // here, yet a build without A reaches it. Its file gets no mutant at all instead.
+  it("T9, a `#if` inside a candidate's parentheses: the whole file is refused", () => {
+    const source = `table 50152 "R564 H9"
 {
     fields
     {
@@ -667,10 +649,13 @@ describe("R564: every overload is kept unless the choice is certain", () => {
         SetRange(Tpl, 'T9bP');
     end;
 #endif
-}`,
-    });
-    expect(refused("H9.Table.al", "SetRange(Tpl, 'T9bS')", RSR)).toBe(true);
-    expect(refused("H9.Table.al", "SetRange(Tpl, 'T9bP')", RSR)).toBe(true);
+}`;
+    for (const symbols of [[], ["A"]])
+      expect(evaluateArms(wrapRoot(parseAL(source)), source, symbols)).toEqual({
+        kind: "undecided",
+        reason:
+          "unhandled-directive-shape (parameter_list > preproc_conditional_parameters) at line 10",
+      });
   });
   it("T10, RecordRef and Variant beside a matching Record: all kept", () => {
     expect(both(["T10R", "T10V", "T10L"])).toEqual([true, true, true]);

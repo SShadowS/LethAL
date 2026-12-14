@@ -71,11 +71,15 @@ Each gets a test, and alc compiles what we emit, with the symbol set and not set
 What we do not handle is refused by name. Every new statement container gets a class in `tree-walks.ts`.
 
 **Outcome, 2026-12-14: none of them is handled; all are refused by name.** A first sample of the three compiled, but the review's samples did not: a call of shape 1 gave AL0111 and
-AL0620, and lost hang refusals. So every `#if` node kind that is new in 5.4.0 (14), and the new parent and child pairs that hold code, are refused (`unhandled-directive-shape`); an empty group after `asserterror`
-is not, because alc accepts its emission. A statement inside a split block end is refused too: 5.4.0 reads it in the first arm with no new kind or pair.
-The comparison above was made before this; it is run again on the final code. The example for the scheme is now a `//` comment ended by a lone CR, because the file of the first
+AL0620, and lost hang refusals. Two lists of forbidden shapes each missed one, so the rule was turned round: only shapes on a list of proven ones are mutated
+(`PROVEN_SHAPES`, `PROVEN_STATEMENT_SHAPES`), and any other refuses its file (`unhandled-directive-shape`). An empty group after `asserterror` is refused with the rest. One file
+(BC.History) that was mutated before is refused now. The comparison above was made before this; it is run again on the final code. The example for the scheme is now a `//` comment ended by a lone CR, because the file of the first
 example is refused.
 
 ## Runs, in this order
 The comparison, VERIFY, CI on both systems, BaseApp, the full v3 gate, `itest:tables`. Both baselines are re-recorded by their gate (R332), never edited. `itest:tables` publishes to a BC
 server, so it waits for the user's yes.
+
+**Missed here, added later the same day (R682):** the scheme went to 49, so all 17 gate baselines at 48 are re-recorded, not two: ten by the v3 gate, seven by BC gates (`bcdev`, its
+`names`, `prune` and `wrapped` variants, `hang`, `harden`, `tables`). Expected: the scheme line in each, and in the two `tables` files also the one key of P5
+(`61fdafd8…` to `e732ebbf…`). No verdict moves.

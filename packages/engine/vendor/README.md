@@ -644,18 +644,20 @@ Pre-commitment and outcome: `docs/superpowers/specs/2026-12-14-r14-tree-sitter-a
 - **Why the scheme goes up:** a lone CR now ends a `//` comment, as in alc. A statement 4.6.0 hid in
   the comment can take an older twin's ordinal, so an old key would name another mutant, in a file
   with no parse error under either version (`r14-parser-keys.test.ts`).
-- **`#if` shapes LethAL's readers do not know are refused by name** (`unhandled-directive-shape`, in
-  `src/ast/preproc-arms.ts`): the 14 new node kinds (`UNHANDLED_KINDS`), the new parent and child
-  pairs that hold code (`UNHANDLED_CHILDREN`), and a statement inside a split block end
-  (`SPLIT_END_PARTS`). For a call whose `)` is in each arm, `alc` refused what we emitted (AL0111,
-  AL0620), and hang refusals were lost.
-- **Some shapes that parse for the first time are mutated**, because samples showed that `alc` accepts
-  the emission: a bare `end` in each arm with the `;` after `#endif`, an operand prefix of `in` split
-  by `#if`, `#if` in a local `Option` type, an attribute before an `#if` group of variables, and
-  empty groups.
-- **At the next bump:** compare the two `node-types.json` files for new kinds and new pairs. That
-  misses a shape built from old kinds and pairs only (the split block end was one), so also read
-  upstream's changelog and compile a sample of each `#if` fix in it.
+- **`#if` shapes are now on an allowed list** (`PROVEN_SHAPES` and `PROVEN_STATEMENT_SHAPES` in
+  `src/ast/preproc-arms.ts`); a file with any other `preproc_` node is refused by name
+  (`unhandled-directive-shape`). Lists of forbidden shapes were tried first, and two reviews each
+  found a shape they missed. For a call whose `)` is in each arm, `alc` refused what we emitted
+  (AL0111, AL0620), and hang refusals were lost.
+- **What proven means:** `alc` accepts the default run's emission and that of each operator alone, with
+  the symbol off and on, and the file gets no mutant that the same code without the `#if` lacks. The
+  second check ran over all 1,293 files with a directive in the fixtures, CDO, DO, DC and BC.History.
+- **The price:** 1 file of those 1,293 (BC.History, an `#if` directly under an `if`) is refused and was
+  mutated before.
+- **One exception:** tails and prefixes of an expression are admitted by R841's ruling, though `alc`
+  refuses the emission of some.
+- **At the next bump:** a new kind is refused without any work. A new CHILD of a listed kind is not, so
+  read upstream's changelog and compile a sample of each `#if` fix in it.
 
 ## Bumping the vendored WASM
 

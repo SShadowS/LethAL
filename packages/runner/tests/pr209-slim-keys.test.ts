@@ -100,6 +100,18 @@ async function keysOf(
   }
 }
 
+/**
+ * R14: the one key tree-sitter-al 5.4.0 moves in a gate fixture (a case's `else` is now inside the
+ * case body, so `ClassifyLevel`'s body hashes differently): old to new, pre-committed. Only the
+ * tables gate may record the new one (R332). Delete this once it has: the test fails until then.
+ */
+const MOVED: Readonly<Record<string, { readonly from: string; readonly to: string }>> = {
+  "tables.baseline.json": {
+    from: "61fdafd81c74a5ca153dcc35b92f3b4ca0ecdc430474e2a4d102aa5ea564c4b6",
+    to: "e732ebbfd4064077",
+  },
+};
+
 const diff = (a: ReadonlySet<string>, b: ReadonlySet<string>): string[] =>
   [...a].filter((k) => !b.has(k)).sort();
 
@@ -113,8 +125,15 @@ describe("PR-209: slim's identity keys are the pre-flip default's, by key set", 
       const frozen = new Set(rows.map((r) => r.key).filter((k) => !isTwo(k)));
 
       const slim = await keysOf(leg.project, leg.symbols, true);
-      expect(diff(frozen, slim)).toEqual([]);
-      expect(diff(slim, frozen)).toEqual([]);
+      const moved = MOVED[leg.baseline];
+      const row = "|Data Case Ops|ClassifyLevel|lethal.empty-block|1";
+      expect(diff(frozen, slim)).toEqual(moved === undefined ? [] : [`${moved.from}${row}`]);
+      const added = diff(slim, frozen);
+      expect(added).toHaveLength(moved === undefined ? 0 : 1);
+      if (moved !== undefined) {
+        expect(added[0]).toStartWith(moved.to);
+        expect(added[0]).toEndWith(row);
+      }
 
       const full = await keysOf(leg.project, leg.symbols, false);
       // Nothing an old run had is gone, and the only new keys are the two operators' rows.

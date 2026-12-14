@@ -3,7 +3,11 @@ import { beforeAll, describe, expect, test } from "bun:test";
 import { initParser, parseAL, wrapRoot } from "@lethal/engine";
 import { IDENTITY_SCHEME } from "@lethal/schemata";
 import { initWasmParser, wasmLanguage } from "../../engine/src/ast/parser-wasm";
-import { UNHANDLED_CHILDREN, UNHANDLED_KINDS } from "../../engine/src/ast/preproc-arms";
+import {
+  ADMITTED_EXPRESSION_SHAPES,
+  PROVEN_SHAPES,
+  PROVEN_STATEMENT_SHAPES,
+} from "../../engine/src/ast/preproc-arms";
 import { generateMutationSet, identityOrdinalsOf } from "../src/orchestrator";
 
 const APP_JSON = JSON.stringify({
@@ -31,22 +35,27 @@ const body = (statements: string): string =>
     `    procedure P(A: Integer): Integer\n    var\n        X: Integer;\n    begin\n${statements}\n    end;`,
   );
 
-/** Shape by shape: the kind (or pair) that refuses it, and AL that holds it beside a mutable site. */
+/** Shape by shape: the pair that refuses it, and AL that holds it beside a mutable site. */
 const SHAPES: Record<string, string> = {
-  preproc_split_paren_close: body(
+  // alc refused the emission of all three below; with the symbol off, the `if` of the first governs
+  // the statement after the `#endif`, which the tree does not show.
+  "if_statement > preproc_conditional_statement": body(
+    "        if A > 1 then\n#if V1\n            Foo(A + 1);\n#endif\n        Foo(A + 2);",
+  ),
+  "code_block > preproc_split_code_block_end": body(
+    "        X := A + 3;\n        if A > 1 then begin\n            X := A + 4;\n#if V1\n        end;\n#else\n        end;\n#endif\n        exit(X);",
+  ),
+  "argument_list > preproc_split_paren_close": body(
     "        X := A + 3;\n        Foo(A + 1,\n#if V1\n            A + 2);\n#else\n            A + 3);\n#endif",
   ),
-  preproc_conditional_modifier: unit(
+  "procedure > preproc_conditional_modifier": unit(
     "#if V1\n    local\n#endif\n    procedure P()\n    begin\n        T := T + 1;\n    end;\n\n    var\n        T: Integer;",
   ),
-  preproc_conditional_parameters: unit(
+  "parameter_list > preproc_conditional_parameters": unit(
     "    procedure P(I: Integer\n#if V1\n        ; J: Integer\n#endif\n    ): Integer\n    begin\n        exit(I + 1);\n    end;",
   ),
-  preproc_conditional_procedure_header: unit(
+  "preproc_split_procedure > preproc_conditional_procedure_header": unit(
     "#if V1\n#if V2\n    local procedure P(I: Integer)\n#else\n    internal procedure P(I: Integer)\n#endif\n#else\n    procedure Q(I: Integer)\n#endif\n    begin\n        T := T + I;\n    end;\n\n    var\n        T: Integer;",
-  ),
-  "statement in preproc_split_code_block_end": body(
-    "        if A > 1 then begin\n            X := A + 3;\n#if V1\n            Foo();\n        end;\n#else\n        end;\n#endif\n        exit(X);",
   ),
   "case_body > empty_statement": body(
     "        case A of\n            1: Foo()\n#if V1\n            ; 2: Bar()\n#endif\n            ;\n        end;\n        X := A + 3;",
@@ -72,25 +81,24 @@ describe("R14: the #if shapes 5.4.0 newly reads are refused by name", () => {
     }
   }
 
-  // 4.6.0 mutated both of these too: refusing them would lose mutants.
-  test("an empty #if after asserterror, and a split block end with no statement, are not refused", async () => {
-    const kept = [
-      "        asserterror\n#if V1\n#endif\n            Foo(A + 3);",
-      "        if A > 1 then begin\n            X := A + 3;\n#if V1\n        end;\n#else\n        end;\n#endif\n        exit(X);",
-    ];
-    for (const statements of kept) {
-      const set = await setOf(body(statements));
-      expect(set.preprocExcluded).toEqual([]);
-      const found = set.files.flatMap((f) => f.specs.map((s) => s.operatorName));
-      expect(found).toContain("lethal.swap-additive");
-    }
+  // The same statement with the `#if` around the WHOLE `if` is proven, so it keeps its mutants.
+  test("an #if around whole statements is not refused", async () => {
+    const set = await setOf(
+      body(
+        "#if V1\n        if A > 1 then\n            Foo(A + 1);\n#else\n        Foo(A + 2);\n#endif\n        Foo(A + 3);",
+      ),
+    );
+    expect(set.files.flatMap((f) => f.specs.map((s) => s.operatorName))).toContain(
+      "lethal.swap-additive",
+    );
   });
 
   test("every listed kind is one the grammar has, so no name is misspelt", () => {
     const known = new Set(wasmLanguage().types);
     const named = [
-      ...UNHANDLED_KINDS,
-      ...[...UNHANDLED_CHILDREN].flatMap(([parent, children]) => [parent, ...children]),
+      ...PROVEN_SHAPES,
+      ...ADMITTED_EXPRESSION_SHAPES,
+      ...[...PROVEN_STATEMENT_SHAPES].flatMap(([kind, parents]) => [kind, ...parents]),
     ];
     expect(named.filter((k) => !known.has(k))).toEqual([]);
   });

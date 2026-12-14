@@ -141,63 +141,90 @@ function edgeLeaf(n: ALSyntaxNode, last: boolean): ALSyntaxNode | null {
   return null;
 }
 
-/**
- * R14: the `#if` shapes tree-sitter-al first reads between 4.6.0 and 5.4.0. LethAL's readers do not
- * know them: on a call whose `)` is in the arms, alc refused our emission and hang refusals were
- * lost. A file that holds one gets no mutant. None is in the fixtures, CDO, DO or DC. To support
- * one, take it out of this set together with a test that alc accepts its emission and a hang test.
- */
-export const UNHANDLED_KINDS: ReadonlySet<string> = new Set([
-  "preproc_conditional_caption_subfields",
-  "preproc_conditional_extends",
-  "preproc_conditional_label_attributes",
-  "preproc_conditional_ml_pairs",
-  "preproc_conditional_modifier",
-  "preproc_conditional_namespace_pairs",
-  "preproc_conditional_parameters",
-  "preproc_conditional_procedure_header",
-  "preproc_conditional_procedure_preamble",
-  "preproc_conditional_report_label_attributes",
-  "preproc_conditional_table_field_open",
-  "preproc_conditional_trigger_preamble",
-  "preproc_split_paren_close",
-  "preproc_split_part",
-]);
-
-const SPLIT_END: ReadonlySet<string> = new Set(["preproc_split_code_block_end"]);
-
-/**
- * R14: what a block end split by `#if` (`#if X end; #else end; #endif`) may hold. Anything else is a
- * statement in an arm, and no reader looks there (R444): a hang refusal was lost (the loop's only
- * progress was a call in an arm), and alc refused the emission (AL0104, AL0111). 5.4.0 also reads
- * one in the FIRST arm, with no new kind or pair; 4.6.0 read one in the last arm only.
- */
-const SPLIT_END_PARTS: ReadonlySet<string> = new Set([
+/** Leaves and condition parts: they hold no AL of their own, so they are no shape. */
+const DIRECTIVE_PARTS: ReadonlySet<string> = new Set([
   ...ARM_MARKERS,
   ...TRIVIA_KINDS,
-  "begin_keyword",
-  "else_keyword",
-  "end_keyword",
+  "preproc_open",
+  "preproc_close",
+  "preproc_not_expression",
+  "preproc_and_expression",
+  "preproc_or_expression",
+  "preproc_parenthesized_expression",
+  "preproc_split_begin",
   "preproc_split_end",
-  ";",
 ]);
 
-/** R14: the same, for kinds 4.6.0 already had: parent to the children it first takes in 5.4.0. The
- *  new pairs left out hold no code (properties, interfaces, option members, comments, empty
- *  groups), except an empty group after `asserterror`, whose emission alc accepts. */
-export const UNHANDLED_CHILDREN: ReadonlyMap<string, ReadonlySet<string>> = new Map([
-  ["case_body", new Set(["empty_statement"])],
-  ["preproc_fragmented_else_tail", SPLIT_END],
-  ["preproc_split_code_block_end", SPLIT_END],
-  ["preproc_split_code_block_over_endif", SPLIT_END],
-  ["preproc_split_else_begin_over_endif", SPLIT_END],
-  ["preproc_split_if_begin_else", SPLIT_END],
-  ["preproc_split_if_then_begin", SPLIT_END],
-  ["preproc_split_if_then_begin_else_shared", SPLIT_END],
-  ["preproc_split_open_statement", SPLIT_END],
-  ["preproc_split_procedure_body", SPLIT_END],
-  ["preproc_split_table_field_open", new Set(["preproc_elif", "preproc_else"])],
+/**
+ * R14: the `#if` shapes LethAL mutates around. Any other `preproc_` node refuses the whole file, so
+ * a shape a later grammar starts to read is refused until somebody proves it. Proven means: alc
+ * accepts the emission of the default run and of each operator alone (a whole-body mutant can hide
+ * a broken one), with the symbol off and on, and the file gets no mutant (so loses no hang refusal)
+ * that the same code without the `#if` does not get.
+ *
+ * These stand around or beside whole members, so no mutated statement can hold one.
+ */
+export const PROVEN_SHAPES: ReadonlySet<string> = new Set([
+  "preproc_conditional",
+  "preproc_conditional_actions",
+  "preproc_conditional_controladdin",
+  "preproc_conditional_dataset",
+  "preproc_conditional_fields",
+  "preproc_conditional_impl_values",
+  "preproc_conditional_keys",
+  "preproc_conditional_labels",
+  "preproc_conditional_layout",
+  "preproc_conditional_object",
+  "preproc_conditional_option_members",
+  "preproc_conditional_permissions",
+  "preproc_conditional_query",
+  "preproc_conditional_rendering",
+  "preproc_conditional_report",
+  "preproc_conditional_table_relation",
+  "preproc_conditional_var",
+  "preproc_conditional_var_block",
+  "preproc_conditional_var_names",
+  "preproc_pragma_only",
+  "preproc_split_brace_close_if_only",
+  "preproc_split_declaration",
+  "preproc_split_procedure",
+  "preproc_split_procedure_preamble",
+  "preproc_split_trigger_preamble",
+  "preproc_split_var_section_tail",
 ]);
+
+/**
+ * The tail or prefix of an expression. Not proven everywhere: alc refuses the emission of some (a
+ * tail in a `then` branch). They are admitted by R841's ruling: a run drops only those mutants, as
+ * named error rows, and the hang refusals read these nodes (R402, R796, R801).
+ */
+export const ADMITTED_EXPRESSION_SHAPES: ReadonlySet<string> = new Set([
+  "preproc_conditional_expression_tail",
+  "preproc_conditional_list_elements",
+  "preproc_operand_prefix",
+]);
+
+/**
+ * R14: the same as `PROVEN_SHAPES`, for shapes inside a body: each with the parents it is proven under. The parent
+ * counts: a whole `#if` statement straight under an `if` emits AL0111, and with the symbol off and
+ * no `#else` the `if` governs the statement AFTER the `#endif`, which the tree does not show.
+ */
+export const PROVEN_STATEMENT_SHAPES: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+  ["preproc_conditional_statement", new Set(["statement_block", "preproc_conditional_statement"])],
+  ["preproc_conditional_case", new Set(["case_body"])],
+  ["preproc_split_case_extended", new Set(["case_body"])],
+  ["preproc_split_if_statement", new Set(["statement_block"])],
+  ["preproc_split_if_else_statement", new Set(["statement_block", "if_statement"])],
+  ["preproc_fragmented_else_tail", new Set(["preproc_split_if_else_statement"])],
+  ["preproc_split_if_then_begin", new Set(["statement_block"])],
+  ["preproc_split_if_begin_asymmetric", new Set(["statement_block"])],
+]);
+
+function isProven(kind: string, parent: string): boolean {
+  if (!kind.startsWith("preproc_") || DIRECTIVE_PARTS.has(kind)) return true;
+  if (PROVEN_SHAPES.has(kind) || ADMITTED_EXPRESSION_SHAPES.has(kind)) return true;
+  return PROVEN_STATEMENT_SHAPES.get(kind)?.has(parent) === true;
+}
 
 /**
  * R402: a statement-level `#if` whose arm CONTINUES the statement before it. The grammar cannot
@@ -219,20 +246,11 @@ export function continuationRefusal(root: ALSyntaxNode): string | null {
       found = `directive-continues-statement at line ${lineOf(n)}`;
       return;
     }
-    if (UNHANDLED_KINDS.has(n.rawKind)) {
-      found = `unhandled-directive-shape (${n.rawKind}) at line ${lineOf(n)}`;
-      return;
-    }
-    if (
-      n.rawKind === "preproc_split_code_block_end" &&
-      n.children.some((c) => !SPLIT_END_PARTS.has(c.rawKind))
-    ) {
-      found = `unhandled-directive-shape (statement in preproc_split_code_block_end) at line ${lineOf(n)}`;
-      return;
-    }
-    const pairs = UNHANDLED_CHILDREN.get(n.rawKind);
     for (const c of n.children) {
-      if (pairs?.has(c.rawKind) && found === null) {
+      if (found !== null) return;
+      // A case body's own `;` stands between two arms only when an `#if` put it there (5.4.0).
+      const loose = n.rawKind === "case_body" && c.rawKind === "empty_statement";
+      if (loose || !isProven(c.rawKind, n.rawKind)) {
         found = `unhandled-directive-shape (${n.rawKind} > ${c.rawKind}) at line ${lineOf(c)}`;
         return;
       }
