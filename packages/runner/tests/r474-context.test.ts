@@ -264,6 +264,67 @@ describe("R474: rule 2 carries only into an unchanged enclosing member", () => {
     expect(backend.activated).not.toContain(`${B}:8`);
   });
 
+  // R1409 (PR-857): the edit to A stands for an edit to code B's procedure calls: B's member hash stays equal, so
+  // rule 2 carries. A run on the edited source KILLS S; no older survivor may win over that kill.
+  describe("R1409: an older survivor never wins over a newer measured kill", () => {
+    const KILLS_S = { [`${B}:8`]: "fail" } as const;
+
+    /** Run 1: S survives, the run dies on `Y := 5;`. Edit A. Run 2 finishes and kills S. */
+    async function survivedThenKilled(store: ResultsStore) {
+      const p = await project(["X := 2;"], [S, "Y := 5;"]);
+      const run = (outcomes: Readonly<Record<string, Outcome>>, extra: object = {}) =>
+        runSession({
+          backend: new SiteBackend(outcomes),
+          store,
+          ...p.dirs,
+          selectorIds,
+          ...extra,
+        });
+      const first = await run({ [`${B}:9`]: "abort" });
+      expect(rowsB(first)).toEqual([`${B} @8 survived`, `${B} @9 error`]);
+      const { id } = store.db.query("SELECT MAX(id) AS id FROM runs").get() as { id: number };
+      await p.writeA(["X := 3;"]);
+      expect(rowsB(await run(KILLS_S))).toEqual([`${B} @8 killed`, `${B} @9 survived`]);
+      return { p, run, firstRunId: id };
+    }
+
+    test("resume: run 1's survivor is not carried past run 2's kill", async () => {
+      const store = new ResultsStore(":memory:");
+      const { run, firstRunId } = await survivedThenKilled(store);
+      const third = await run(KILLS_S, { resume: firstRunId });
+      expect(rowsB(third)).toContain(`${B} @8 killed`);
+    });
+
+    test("history after that resume: S is run, not skipped as a known survivor", async () => {
+      const store = new ResultsStore(":memory:");
+      const { run, firstRunId } = await survivedThenKilled(store);
+      await run(KILLS_S, { resume: firstRunId });
+      const fourth = await run(KILLS_S, { skipKnownSurvivors: true });
+      expect(rowsB(fourth)).toContain(`${B} @8 killed`);
+    });
+
+    test("history, no resume: a kill in a newer run that was interrupted still counts", async () => {
+      const store = new ResultsStore(":memory:");
+      const p = await project(["X := 2;"], [S, "Y := 5;"]);
+      const run = (outcomes: Readonly<Record<string, Outcome>>, extra: object = {}) =>
+        runSession({
+          backend: new SiteBackend(outcomes),
+          store,
+          ...p.dirs,
+          selectorIds,
+          ...extra,
+        });
+      expect(rowsB(await run({}))).toEqual([`${B} @8 survived`, `${B} @9 survived`]);
+      await p.writeA(["X := 3;"]);
+      expect(rowsB(await run({ ...KILLS_S, [`${B}:9`]: "abort" }))).toEqual([
+        `${B} @8 killed`,
+        `${B} @9 error`,
+      ]);
+      const third = await run(KILLS_S, { skipKnownSurvivors: true });
+      expect(rowsB(third)).toContain(`${B} @8 killed`);
+    });
+  });
+
   test("rule 1 untouched: no edit, rows with no member hash (pre-R474) still carry by key", async () => {
     const p = await project(["X := 2;"], [S, "Y := 5;"]);
     const store = new ResultsStore(p.dbPath);
