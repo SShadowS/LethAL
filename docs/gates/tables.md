@@ -6,16 +6,6 @@ measured. It reads the gitignored config in `fixtures/sandbox-data/` that `LETHA
 names (not sandbox-app's; see [servers.md](servers.md)). On 2026-10-21 it passed on `bc1`, per
 mutant equal to its baseline, with the W1 company (R-583).
 
-**Until it is re-recorded after R14 (tree-sitter-al 5.4.0, scheme 49), this gate FAILS on exactly one key, named twice.** It is
-`|Data Case Ops|ClassifyLevel|lethal.empty-block|1`, `killed` by `CaseArmsScoreByLevel`:
-- old, in the baseline only: `61fdafd81c74a5ca153dcc35b92f3b4ca0ecdc430474e2a4d102aa5ea564c4b6`
-- new, in the run only: `e732ebbfd4064077f7944acf263cc2e580703b01aaba02ccc099b7b56a68e6fc`
-
-Any other difference is a BLOCK. The published AL is byte-identical before and after R14. `itest:verify-scale` reads the
-same baseline and is expected to fail on that key too (by reading, not measured). Leg T of the v3 gate reads it through
-this one named move. After the re-record (R332: record, then confirm), delete this paragraph, `R14_MOVED_KEY` and
-`bridgeR14MovedKey` (`itest/al-runner-v3-tables-known.ts`).
-
 ## Frozen figures
 
 ```json gate-figures
@@ -84,6 +74,12 @@ What the figures mean:
 the recycle deletes them, and without them R899's cause could not be proven.
 
 ## History
+
+2026-12-14 (R14, coord task PR-868): `tables.baseline.json` moved from identity scheme 48 to 49, by R332's procedure. Two things changed: the scheme line, and the
+key of `|Data Case Ops|ClassifyLevel|lethal.empty-block|1` (`61fdafd8...` to `e732ebbf...`, the same verdict, killing test and text): tree-sitter-al 5.4.0 puts a
+case's `else` inside the case body. Recorded on `bc2` by a run in R1412's fixed test order (fe9d0a426), because a baseline row holds no kill position. Confirmed in both
+orders: on `bc1` with this page's figures (e152470d1), on `bc2` in the fixed order (ea475d8ba). Each run took about 13 minutes. Logs: `/coord/handoff/PR-863/gates/`
+and `/coord/handoff/PR-868/gates/`.
 
 2026-11-14 (R985, coord task R-971): `tables.baseline.json` re-recorded on `bc2` by R332's procedure for `toggle-blank-temporal` 2.0.0 (stand-in
 `17540102D`): the 4 temporal rows re-keyed (`|2`), two `mutatedTextSha256` values moved to the new texts; no verdict or killing test moved; 322 / 73 / 23
