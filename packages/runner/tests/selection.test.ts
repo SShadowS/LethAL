@@ -2,6 +2,7 @@ import { describe, expect, spyOn, test } from "bun:test";
 import {
   type NumberingFacts,
   buildCoverageIndex,
+  buildNonGreenIndex,
   coverageFilter,
   filterHistory,
   identityKeyOf,
@@ -1517,6 +1518,37 @@ describe("R975: trigger mutants placed by line coverage", () => {
       expect(split.covered.get("M0013")).toEqual([t1, t2]);
       expect(split.attribution.get("M0013")).toBe("all-green");
       expect(split.untargetedTriggerCount).toBe(1);
+    });
+    test("R1428: R140's decline reads a red test's coverage by line; without lines, or beside a test with no coverage, as documented", () => {
+      const withRed = (
+        rows: Parameters<typeof buildNonGreenIndex>[0],
+        mutant: typeof tableTrigger = tableTrigger,
+      ) =>
+        coverageFilter(
+          [mutant] as never,
+          buildCoverageIndex(lineBaseline, { lines: true }),
+          [t1, t2],
+          buildNonGreenIndex(rows),
+          false,
+          new Map(),
+          () => {},
+        );
+      const red = (entry: object, granularity: "line" | "procedure" = "line") => ({
+        ref: { ...t1, method: "Red" },
+        coverage: {
+          granularity,
+          entries: [{ objectType: "Table", objectId: 50200, ...entry }],
+        },
+      });
+      const timedOut = { ref: { ...t1, method: "TimedOut" } }; // no coverage: it says nothing
+      const declined = (s: ReturnType<typeof withRed>) => s.uncovered.length === 1;
+      expect(declined(withRed([red({ line: 7 }), timedOut]))).toBe(true);
+      expect(declined(withRed([red({ line: 3 }), timedOut]))).toBe(false); // elsewhere in the table: all-green
+      expect(withRed([red({ line: 3 })]).attribution.get("M0013")).toBe("all-green");
+      expect(declined(withRed([red({}, "procedure")]))).toBe(true); // BC: by object, as before
+      expect(declined(withRed([red({})]))).toBe(true); // a hit it could not place on a line: by object
+      const noLine = { ...tableTrigger, reachLine: undefined } as unknown as typeof tableTrigger;
+      expect(declined(withRed([red({ line: 3 })], noLine))).toBe(true);
     });
     test("an object some green test touched is decided by line", () => {
       const touched = [

@@ -483,6 +483,7 @@ import { CONTROL_DRAIN_MS, type FencedCoverageRow } from "./run-mutant-transport
 import { describeRunnerDisagreement, isHubCoverageMode } from "./runner-disagreement";
 import {
   buildCoverageIndex,
+  buildNonGreenIndex,
   coverageFilter,
   filterHistory,
   identityKeyOf,
@@ -494,6 +495,7 @@ import {
   objectKeyOf,
   serializeKey,
   testKeyOf,
+  testsReachingTrigger,
   twinSitesOf,
 } from "./selection";
 import type {
@@ -12369,7 +12371,7 @@ async function runSessionBody(
                 execute,
                 buildCoverageIndex(rowsOf(green), { lines: true, lineTrusted: () => true }),
                 green.map((b) => b.ref),
-                buildCoverageIndex(
+                buildNonGreenIndex(
                   rowsOf(
                     earlier.filter(
                       (b) =>
@@ -12576,7 +12578,7 @@ async function runSessionBody(
         // moves selection), so the split gets this index and only `unsupportedCoverage` the full one.
         const isV3Refused = (b: { verdict: TestVerdict }) =>
           b.verdict.runnerRow === "runner-refused";
-        const unsupportedIndexForSplit = buildCoverageIndex(
+        const unsupportedIndexForSplit = buildNonGreenIndex(
           unsupportedBaseline
             .filter((b) => !isV3Refused(b))
             .map((b) => ({
@@ -12736,7 +12738,15 @@ async function runSessionBody(
         // without re-reading those four rows.
         unsupportedOnlyCandidates = [];
         for (const m of uncovered) {
-          const covering = unsupportedCoverage.get(m.mutantId);
+          let covering = unsupportedCoverage.get(m.mutantId);
+          if (covering !== undefined && m.triggerName !== undefined) {
+            // R1428: a red test is named for a trigger mutant only when it reached it (by line where its coverage
+            // has lines). A test v3 refused keeps R609's object grain: its note says so, and it may have gone on.
+            const reach = testsReachingTrigger(unsupportedIndexForSplit, m, `mutant ${m.mutantId}`);
+            covering = covering.filter(
+              (t) => v3RefusedThisBatch.has(qualifiedTestName(t)) || reach.has(testKeyOf(t)),
+            );
+          }
           const coveringNames = (covering ?? []).map(qualifiedTestName);
           if (coveringNames.length > 0 && coveringNames.every((n) => v3RefusedThisBatch.has(n))) {
             // R609: every test that reaches it is one al-runner v3 refused. The verdict stays

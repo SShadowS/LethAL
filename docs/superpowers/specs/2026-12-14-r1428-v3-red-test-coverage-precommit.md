@@ -53,3 +53,34 @@ Against `probe-3`'s result, with LethAL built from this change:
 - every other mutant of the 44 ways keeps its verdict and killing test. That includes "Session", "Upgrade" and "Install" (5 each, `survived`): those red tests never ran the trigger;
 - the count of `all-green` mutants goes from 20 to 15;
 - a new way, an ordinary procedure that only a red test calls: `no-coverage` before the change, `error` after it, with the note.
+
+## Amendment 1 (2026-12-14, after the review of the first build, before the second build's runs)
+
+**The first build was wrong in one case (F1).** Table T has OnInsert and OnDelete. A green test and a red test both only insert. No test runs OnDelete, so its mutants are `no-coverage`,
+and right. The first build made them `error` and named the red test, because the rule asked only whether the red test touched the table. The same held for a page or a report.
+
+**The rule now:** a red test is named for a trigger mutant only when its coverage hit the mutant's own line. Where the coverage cannot tell (no lines, as on BC; a hit that has no line; a
+naming gap; a mutant with no line of its own) the whole-object rule stays. R140's decline reads the red tests the same way, so a red test that touched the table elsewhere leaves a
+trigger nobody ran as it was (`survived`, `all-green`; R1427 is about those). A test v3 refused keeps the object rule in its note, which says so: it might have gone on to the trigger.
+
+This changes one deliberate expectation of R975's tests: "a failing test that touched the table" gave `error`. It was never live on v3, where a failing test had no coverage.
+
+**Moves the first text left out:**
+- A mutant that a refused test AND a failing test reach, and no passing one, goes from `no-coverage` with R609's note to `error`. That is R609's own rule for a mutant "also reached by
+  another non-passing test". `lethal confirm` then no longer picks it.
+- A resume of an older run, when its baseline runs again and an unrelated test turned red, can name one more mutant as touched, and so refuse where it went on before
+  (`--accept-baseline-drift` goes on). It errs on the safe side.
+- A failing row's coverage that breaks al-runner's contract (a file the index does not know) now stops the session, as a passing row's does.
+
+**Corrected:** leg T has 0 refused tests on the gated build, not 3 (3 is the figure for a build with no pin). The prediction stands: no gate row moves.
+
+**Predictions for the second build** (the probe has two more tables):
+
+| Case | Before the change | After |
+|---|---|---|
+| the 8 mutants of "Red After" and "Red Only" | `survived` (5), `no-coverage` (3) | `error`, naming the test |
+| "Two Way": a green and a red test insert; OnInsert | scored by the green test | the same |
+| "Two Way": OnDelete, which nobody runs (5) | `no-coverage` | **`no-coverage`, no note** |
+| "Red Elsewhere": only a red test inserts; OnInsert (5) | `survived`, `all-green` | `error`, naming the test |
+| "Red Elsewhere": OnDelete, which nobody runs (5) | `survived`, `all-green` | **the same** |
+| every other mutant | | the same; `all-green` goes from 30 to 20 |

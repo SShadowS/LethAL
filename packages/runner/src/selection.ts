@@ -715,6 +715,41 @@ export function buildCoverageIndex(
   };
 }
 
+/**
+ * The index of baseline tests that did not pass, as R140's rule reads it. A test with no coverage (a timeout) says
+ * nothing, so it is left out: it must not take the line answer away from the others.
+ */
+export function buildNonGreenIndex(
+  rows: ReadonlyArray<{ readonly ref: TestMethodRef; readonly coverage?: CoverageMap }>,
+): CoverageIndex {
+  return buildCoverageIndex(
+    rows.filter((r) => r.coverage !== undefined),
+    { lines: true },
+  );
+}
+
+/**
+ * R1428: the tests of `index` whose coverage reaches trigger mutant `m`. By the mutant's own LINE where the coverage can
+ * tell (R975's conditions), so a red test that only touched the object elsewhere is not named for a trigger it never
+ * ran. Else by object, as before (BC's coverage has no lines).
+ */
+export function testsReachingTrigger(
+  index: CoverageIndex,
+  m: Pick<MutantManifestEntry, "objectType" | "codeunitId" | "reachLine">,
+  context: string,
+): ReadonlySet<string> {
+  const objectKey = objectKeyOf(m.objectType, m.codeunitId, context);
+  const byLine =
+    index.lineComplete &&
+    m.reachLine !== undefined &&
+    !index.byObjectNamingGap.has(objectKey) &&
+    !index.byObjectLineless.has(objectKey);
+  return (
+    (byLine ? index.byLine.get(`${objectKey}:${m.reachLine}`) : index.byObject.get(objectKey)) ??
+    new Set()
+  );
+}
+
 export function coverageFilter(
   mutants: readonly MutantManifestEntry[],
   index: CoverageIndex,
@@ -921,13 +956,11 @@ export function coverageFilter(
     //
     // Keyed on `byObject` of the (objectType, objectId) PAIR, the same key fallback 1 uses, so the
     // decline can only ever fire on evidence about THIS object — a red test that covered
-    // `codeunit 99999` says nothing about `table 99999` (R70's collision shape).
+    // `codeunit 99999` says nothing about `table 99999` (R70's collision shape). R1428: by the
+    // mutant's own line where the red tests' coverage has lines.
     const isTableTrigger = isTrigger && normalizeObjectType(m.objectType, context) === "table";
     if ((testKeys === undefined || testKeys.size === 0) && isTableTrigger) {
-      const nonGreenTests = nonGreenIndex?.byObject.get(
-        objectKeyOf(m.objectType, m.codeunitId, context),
-      );
-      if (nonGreenTests !== undefined && nonGreenTests.size > 0) {
+      if (nonGreenIndex !== undefined && testsReachingTrigger(nonGreenIndex, m, context).size > 0) {
         uncovered.push(m);
         continue;
       }
