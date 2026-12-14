@@ -2791,8 +2791,10 @@
   },
   {
     "key": "NotRun: out-of-scope: a permission denial (read permission on object type N id N) whose error is not pinned yet (a read other than FindFirst that finds no row on a table that has rows); the test is not run",
-    "state": "unexamined",
-    "note": "PR-498: seen on e5176a9fd in BC.History Base Application 28.6 x Tests-Fixed Asset's baseline (25: (test 25)); not searched or reduced yet (outside PR-498's top three)"
+    "state": "open",
+    "issue": "#7854",
+    "repro": "/coord/handoff/PR-771/repro",
+    "note": "PR-771 (R1242): 25 tests again on edge-c45721d7d, all on one table (363). An invented repro gives this text: IsEmpty with a filter that matches no row, on a table that has rows, under a permission set without Read. Upstream's corpus measured that BC allows it (upstream PR 8122, closed), and al-runner serves that answer only for one Integer key, the filter value 100, two rows, read by the test codeunit itself; each of those changed alone is refused. PR-881: BC 28.4 (bc3) allows IsEmpty in all of those shapes. #7854 has the same refusal in comments, for FindSet on a Code key. PR-498: seen on e5176a9fd in BC.History Base Application 28.6 x Tests-Fixed Asset's baseline (25: (test 25))"
   },
   {
     "key": "NotRun: out-of-scope: AutoFormatType N while codeunit <x>.ResolveAutoFormatTypes subscribes to OnResolveAutoFormat of Auto Format and can set its result (BC resolves the format through that event, which the runtime does",
@@ -2802,9 +2804,15 @@
   },
   {
     "key": "NotRun: out-of-scope: SetValue of a text into a Text page variable with a TableRelation (whether BC takes the related row's stored value is not pinned)",
-    "state": "open",
+    "state": "fixed",
     "issue": "#9336",
-    "note": "PR-678 (R1342): still refused on edge-2dc353892 for 1 of 1 previously refused test(s) (BC.History row 2). PR-667/668: #9336 is closed (completed). On edge-c15a53a36 its invented repro matches BC in all 4 cells (exact key, lower case, prefix, no row) and in the comment cells it defines. The 2 comment cells it leaves undefined (a relation with a filter, a relation to a non-key field) are not reproduced. A passing repro is not a re-run, so this row stays open until the Fixed Asset baseline (PR-499 project 2) is re-run. PR-498: seen on e5176a9fd in BC.History Base Application 28.6 x Tests-Fixed Asset's baseline (20: (test 20)); filed by PR-498: BC 28.4 (bc1) takes the related row's key (case, prefix) or raises its does-not-exist error"
+    "note": "PR-771 (R1242): the Fixed Asset baseline re-run on edge-c45721d7d (2026-12-14) does not show this text any more; its 20 tests are refused under the next row's text, a shape #9336 did not cover (#10490). PR-678 (R1342): still refused on edge-2dc353892 for 1 of 1 previously refused test(s) (BC.History row 2). PR-667/668: #9336 is closed (completed). On edge-c15a53a36 its invented repro matches BC in all 4 cells (exact key, lower case, prefix, no row) and in the comment cells it defines. The 2 comment cells it leaves undefined (a relation with a filter, a relation to a non-key field) are not reproduced. A passing repro is not a re-run, so this row stays open until the Fixed Asset baseline (PR-499 project 2) is re-run. PR-498: seen on e5176a9fd in BC.History Base Application 28.6 x Tests-Fixed Asset's baseline (20: (test 20)); filed by PR-498: BC 28.4 (bc1) takes the related row's key (case, prefix) or raises its does-not-exist error"
+  },
+  {
+    "key": "NotRun: out-of-scope: SetValue of a text into a page variable with a TableRelation, in a shape the corpus does not measure",
+    "state": "open",
+    "issue": "#10490",
+    "note": "PR-771 (R1242): 20 tests on edge-c45721d7d in BC.History Base Application 28.6 x Tests-Fixed Asset's baseline, the same 20 that #9336's text held on e5176a9fd. Read from the source, not reduced: request page variables related, with a filter, to the second field of a two-field key (Integer, Text). #10490 lists a related table whose key has more than one field"
   },
   {
     "key": "NotRun: out-of-scope: a permission denial (insert permission on object type N id N) whose error is not pinned yet (made by the runtime for a page, report, xmlport or validation; ADR-N probes PN-PN); the test is not run",

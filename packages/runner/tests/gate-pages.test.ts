@@ -374,7 +374,6 @@ const LAGGING_SCHEME: Readonly<Record<string, string>> = {
   "bcdev.wrapped.baseline.json": "R14",
   "hang.single.baseline.json": "R14",
   "harden.baseline.json": "R14",
-  "tables.baseline.json": "R14",
 };
 
 /** R682: the baselines behind `current` that nothing lists, and listed ones that are not behind. */
