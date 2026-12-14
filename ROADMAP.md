@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**85 of 1388 records have work left (`tracked: PR-NNN` names the coord task).**
+**82 of 1388 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -457,7 +457,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1417** · An `end;` split by `#if` loses its `;` in the instrumented AL, so alc refuses the file · [R1417.md](docs/roadmap/R1417.md) · done (2d07c899c)
 - **R1418** · In a file with lone CR line ends, mutants are reported on the wrong line, and a removed call before a `//` comment can give AL that does not parse · [R1418.md](docs/roadmap/R1418.md) · closed 2026-12-14 — a limit, by the orchestrator's ruling: 2 files in BC.History, both without code, and 0 in…
 - **R1419** · al-runner v3: with several `--operator` flags the recheck of withheld kills could refuse to run, so every withheld kill stayed `error`; the report did not say why · [R1419.md](docs/roadmap/R1419.md) · done (fc140e0f1)
-- **R1420** · A loop whose exit depends on a split `#if` can get a mutant that never ends, though the same code without the `#if` is refused it · [R1420.md](docs/roadmap/R1420.md) · tracked: PR-869
+- **R1420** · A loop whose exit depends on a split `#if` can get a mutant that never ends, though the same code without the `#if` is refused it · [R1420.md](docs/roadmap/R1420.md) · closed 2026-12-14 — limit: none of the three shapes in 1,293 files with a directive
 
 ## Product gaps a real project hits
 
@@ -688,7 +688,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1313** · The shaped-survivor recheck (PR-537) keeps a fixed budget (alRunnerV3.recheckBudgetSeconds) and its unreached rows keep the old note: R1299's scaling and PR-596's named shortfall cover the withheld-kill recheck only · [R1313.md](docs/roadmap/R1313.md) · done (16a335bac)
 - **R1331** · lethal verify has no way to leave out a test that is red on the unmutated build, so one red test makes every survivor it is sent to an error: PR-643's half B lost all 7 verdicts to 10 red tests of 272 · [R1331.md](docs/roadmap/R1331.md) · done (1e5dac48a)
 - **R1363** · On BC for Linux, a survivor, or a kill by a mutant OUTSIDE the saving procedure, that goes through a report save's silent false (R1359) is not listed: the per-test baseline join and a survivor listing need a new recorded field · [R1363.md](docs/roadmap/R1363.md) · tracked: PR-835
-- **R1421** · Six `#if` shapes that LethAL mutated correctly are refused since R14, because its list of admitted shapes does not hold them · [R1421.md](docs/roadmap/R1421.md) · tracked: PR-869
+- **R1421** · Six `#if` shapes that LethAL mutated correctly are refused since R14, because its list of admitted shapes does not hold them · [R1421.md](docs/roadmap/R1421.md) · closed 2026-12-14 — limit: refused whole and named in the report; one Base Application file
 
 ## Backends and tooling
 
@@ -1434,7 +1434,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1413** · v3: since the echo drop, LethAL waits for each test timeout twice: a request without echoes that is cut has no entry summaries, so nothing proves its rows, and it is sent again with echoes · [R1413.md](docs/roadmap/R1413.md) · done (7097bb897)
 - **R1422** · The daily's scan for fixed upstream issues lost every issue of ours that upstream folded into another one · [R1422.md](docs/roadmap/R1422.md) · done (634e82a89)
 - **R1423** · The report says `reliability: full` on a run that was stopped early and on a hybrid run's BC half, so a reader of that field alone takes a part's score for the project's · [R1423.md](docs/roadmap/R1423.md) · done (578fcdfbf)
-- **R1424** · verify.ts did not run two steps CI runs, so VERIFY passed and CI failed on a Rust test · [R1424.md](docs/roadmap/R1424.md) · tracked: PR-876
+- **R1424** · verify.ts did not run two steps CI runs, so VERIFY passed and CI failed on a Rust test · [R1424.md](docs/roadmap/R1424.md) · done (9a5d0cf8b)
 - **R1425** · A test run started outside the repo root deleted the scratch folder of every running `lethal run` · [R1425.md](docs/roadmap/R1425.md) · done (b219aa7b2)
 
 ---
