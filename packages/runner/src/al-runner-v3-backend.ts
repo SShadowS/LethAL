@@ -68,6 +68,7 @@ import {
   V3_TIMEOUT_MESSAGE,
   isV3RefusalText,
   ranAfterRefusedRow,
+  v3BaselineCoverage,
   verdictFromRunnerTest,
   withRanAfterHeads,
 } from "./al-runner-rows";
@@ -1845,10 +1846,12 @@ export function v3RowVerdict(
     wallMs,
     coverage,
   );
-  const verdict =
-    classified.measuredDurationMs === undefined && callId !== undefined
-      ? { ...classified, callId }
-      : classified;
+  const verdict: TestVerdict = {
+    ...classified,
+    ...(classified.measuredDurationMs === undefined && callId !== undefined ? { callId } : {}),
+    // R1428: `verdictFromRunnerTest` keeps coverage on a pass only. Under a mutant there is none to keep.
+    ...(coverage !== undefined ? { coverage } : {}),
+  };
   // R925: a real failure (a kill) carries message + "\n" + stackTrace, as the BC path does
   // (`failureTextOf`). Added AFTER the verdict is classified, so every classifier above reads the
   // message alone; no refusal, timeout or error text gets a stack.
@@ -9045,20 +9048,14 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         call.wallMs,
       );
     }
-    // R609: a test v3 REFUSED mid-run (notRun, not a timeout) also has a per-test entry: the code it
-    // reached before the refusal. Recorded so a mutant only it reaches reads as v3's refusal, not a
-    // suite gap. A refusal before the test starts has no entry: no coverage, never the §6 throw.
-    const refusedMidRun =
-      row.notRun &&
-      row.status === "error" &&
-      !(row.message !== undefined && V3_TIMEOUT_MESSAGE.test(row.message));
+    // R609, R1428: a test refused part-way or failed keeps the code it reached, so a mutant only it
+    // reaches is not read as a suite gap. With no entry (refused before it started): no coverage.
+    const keeps = v3BaselineCoverage(row);
     let coverage =
-      (row.status === "pass" && !row.notRun) || refusedMidRun
-        ? this.isBaselineCall(lane) && call.noCoverage !== true
-          ? this.coverageOf(lane, row.name, call.coverage)
-          : undefined
+      keeps !== "none" && this.isBaselineCall(lane) && call.noCoverage !== true
+        ? this.coverageOf(lane, row.name, call.coverage)
         : undefined;
-    if (refusedMidRun && coverage === "unavailable") coverage = undefined;
+    if (keeps === "if-present" && coverage === "unavailable") coverage = undefined;
     if (coverage === "unavailable") {
       // A contract failure on an unmutated call: never read as "covered nothing" (which would
       // make its mutants no-coverage), so the session stops.
@@ -10199,16 +10196,9 @@ export class AlRunnerV3Backend implements ExecutionBackend {
           let compared = 0;
           const passing = got.rows.some((r) => r.status === "pass" && !r.notRun);
           for (const r of got.rows) {
-            // as `runOn` reads it: a pass, or a test refused mid-run (R609), has coverage; others none
-            const refusedMidRun =
-              r.notRun &&
-              r.status === "error" &&
-              !(r.message !== undefined && V3_TIMEOUT_MESSAGE.test(r.message));
-            let now =
-              (r.status === "pass" && !r.notRun) || refusedMidRun
-                ? this.coverageOf(lane, r.name, got.coverage)
-                : undefined;
-            if (refusedMidRun && now === "unavailable") now = undefined;
+            const keeps = v3BaselineCoverage(r); // as `runOn` reads it
+            let now = keeps !== "none" ? this.coverageOf(lane, r.name, got.coverage) : undefined;
+            if (keeps === "if-present" && now === "unavailable") now = undefined;
             const was = storedCoverage.get(`codeunit${id}.${r.method}`.toLowerCase());
             if (was === undefined) continue; // a test the session does not measure (TestPage-skipped, out of scope)
             if (JSON.stringify(now ?? null) !== was)

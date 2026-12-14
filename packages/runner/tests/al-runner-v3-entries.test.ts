@@ -12063,8 +12063,20 @@ describe("PR-21 (L5): re-check of a reused serve baseline", () => {
     }
   });
 
-  test("R1123: a failing test's null vs null is not a comparison: with the passing test's map missing, it refuses", async () => {
+  test("R1428: a baseline stored before a failing test kept its coverage is refused by name, so it runs again", async () => {
     const rows = rowsWith("boom"); // B fails, A passes
+    const r1 = await firstOf(rows);
+    const now = storedOf.get(r1) ?? new Map<string, string>();
+    expect((await recheck(r1, rows)).why).toBeUndefined(); // its own maps are equal
+    const before = new Map([...now].map(([k, v]) => [k, k.endsWith(".b") ? "null" : v]));
+    expect(before).not.toEqual(now);
+    const { why } = await recheck(r1, rows, (s) => s, before);
+    expect(why).toContain("B's coverage differs");
+  });
+
+  test("R1123: null vs null is not a comparison: with the passing test's map missing, it refuses", async () => {
+    // B fails with the refusal marker, so it has no coverage (R1428: a plain fail has); A passes
+    const rows = rowsWith("Runtime error: NotRun: out-of-scope: x");
     const r1 = await firstOf(rows);
     // keep only B's stored entry ("null"): A's map is missing, so nothing real is compared
     const onlyB = new Map(
