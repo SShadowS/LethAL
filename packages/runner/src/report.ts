@@ -1708,7 +1708,8 @@ export const ERROR_CAUSE_INTERPRETATIONS: Record<MutantErrorCause, Interpretatio
  */
 export interface ReportValidity {
   /**
-   * `full` — whole project, green baseline. `narrowed` — `--only` scoped the run. `degraded` —
+   * `full` — whole project, green baseline. `narrowed` — a flag scoped the run, sites were refused, the
+   * run was stopped with mutants unmeasured, or it is a hybrid run's BC half (R1423). `degraded` —
    * the baseline was not green, so some mutants could not be scored at all. `narrowed-degraded`
    * — both. Anything other than `full` means the score does NOT describe the project.
    */
@@ -1717,7 +1718,8 @@ export interface ReportValidity {
   readonly caveats: readonly Caveat[];
   /** One sentence naming what the score covers. Written for a consumer that will quote it. */
   readonly scoreDescribes: string;
-  /** Tests that ran at baseline, and how many of them failed. `failing > 0` bounds how much this
+  /** `total`: the tests of the session's list, also those that did not run (a resume that carried every
+   *  batch, a stopped baseline, a refusal). `failing`: how many failed at baseline. `failing > 0` bounds how much this
    *  run could measure at all: a mutant covered only by failing tests cannot be scored. `failing`
    *  counts fail/error only; tests refused before sending (R-236c) are in `testPageRefused`, not
    *  here. */
@@ -4551,6 +4553,14 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
   const sessionKind = input.sessionKindSensitive;
   if (sessionKind !== undefined && sessionKind.backendSessionKind !== sessionKind.ciSessionKind)
     caveats.push("session-kind-mismatch");
+  const stop = input.timeBudget;
+  const stopLeftWork =
+    stop !== undefined &&
+    (stop.unscheduledCount > 0 ||
+      stop.batchesNotStarted > 0 ||
+      stop.baselineStopped !== undefined ||
+      // Its window's rows are in the report as `error`, also when nothing was left to schedule.
+      stop.stoppedByTierSlowdown !== undefined);
   const narrowed =
     input.only !== undefined ||
     // R221: an exclusion narrows the measured scope like any other filter, so `reliability` must
@@ -4570,7 +4580,11 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
     // measurable sites, so they stay out of this.
     leftOutRows.length > 0 ||
     // R447: a site the hang checks refused (R196, R487/R501) was never mutated either.
-    hangRows.length > 0;
+    hangRows.length > 0 ||
+    // R1423: a hybrid run's report holds only the rows BC measured.
+    input.hybrid !== undefined ||
+    // R1423: a run stopped with something left unmeasured. A stop after the main pass has none of these.
+    stopLeftWork;
   // R190: a run that measured nothing is degraded whatever its baseline said.
   const degraded = !input.baselineGreen || allErrors;
   const reliability =
@@ -4629,6 +4643,11 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
     (hangRows.length > 0
       ? `; ${sitesOf(hangRows)} hang-refused site(s) in ${hangRows.length} file(s) not mutated`
       : "");
+  const partText =
+    (input.hybrid !== undefined ? "; only the mutants BC measured in a hybrid run" : "") +
+    (stop !== undefined && stopLeftWork
+      ? `; stopped early, with ${stop.unscheduledCount} mutant(s) and ${stop.batchesNotStarted} whole batch(es) not reached${stop.baselineStopped !== undefined ? ", inside a baseline" : ""}${stop.stoppedByTierSlowdown !== undefined ? ", and the slowdown window's mutants as errors" : ""}`
+      : "");
   const refusedText =
     testPageRefusedTests.length > 0
       ? ` and ${testPageRefusedTests.length} refused before sending (TestPage), not run`
@@ -4652,7 +4671,7 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
     validity: {
       reliability,
       caveats,
-      scoreDescribes: `${scored} scored mutant(s) in ${scopeText}${refusedFilesText}${leftOutText}${baselineText}`,
+      scoreDescribes: `${scored} scored mutant(s) in ${scopeText}${refusedFilesText}${leftOutText}${partText}${baselineText}`,
       baselineTests: { total: input.baselineTests.length, failing: input.unsupportedTests.length },
       scoredMutants: { scored, recorded: input.outcomes.length },
       executionContexts,

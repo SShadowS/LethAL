@@ -234,7 +234,8 @@ export const ELEMENTS_BUNDLE_INTEGRITY =
 /**
  * R199: what the viewer does not show: that the score is not a whole project's, and which of its two figures is
  * LethAL's. From the report's own `validity`; nothing for a run that measured the whole project. `reliability` alone does
- * not say that: it stays `full` on a run stopped early and on a hybrid run's BC half, which only their caveats name.
+ * not say that in a report from before R1423: there it is `full` on a run stopped early and on a hybrid run's BC half,
+ * and old reports are exported too, so their caveat and `timeBudget` are read here.
  */
 function scopeHeader(run: ElementsReport["config"]["lethal"]): string[] {
   if (run.validity === undefined || run.counts === undefined)

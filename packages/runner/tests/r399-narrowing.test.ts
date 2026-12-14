@@ -48,6 +48,7 @@ function reportFor(
     readonly declarative?: readonly Row[];
   },
   baselineRed = false,
+  stop?: Record<string, unknown>,
 ) {
   const events: RunEvent[] = (
     [
@@ -72,11 +73,59 @@ function reportFor(
           ? [{ name: "T.A", outcome: "fail", durationMs: 1, classification: [] }]
           : [],
       },
+      ...(stop !== undefined
+        ? [
+            {
+              type: "time-budget-reached",
+              budgetSeconds: 1,
+              unscheduledCount: 0,
+              batchesNotStarted: 0,
+              ...stop,
+            },
+          ]
+        : []),
       { type: "session-finished", elapsedMs: 10 },
     ] as RunEventInput[]
   ).map((e, i) => ({ ...e, seq: i + 1 }) as RunEvent);
   return buildReport({ caps: CAPS, buildSymbols: [] }, events);
 }
+
+// R1423 (PR-877): one case per clause of `stopLeftWork`, each alone, so each is red without its own clause.
+describe("R1423: a run stopped with something left unmeasured is narrowed", () => {
+  const slowdown = { median: 3, rows: 20, spanMs: 1, psi: 1, afterMutantId: 1, afterSeq: 1 };
+  for (const [name, stop, says] of [
+    ["mutants of the batch it stopped in", { unscheduledCount: 3 }, "3 mutant(s) and 0 whole"],
+    ["batches that never started", { batchesNotStarted: 2 }, "0 mutant(s) and 2 whole batch(es)"],
+    [
+      "a stop inside a baseline",
+      { baselineStopped: { testsRun: 1, testsTotal: 4 } },
+      "not reached, inside a baseline",
+    ],
+    [
+      "a tier-slowdown stop",
+      { stoppedByTierSlowdown: slowdown },
+      "the slowdown window's mutants as errors",
+    ],
+  ] as const) {
+    test(`${name} -> narrowed, and the sentence says so`, () => {
+      const { validity } = reportFor({}, false, stop);
+      expect(validity.reliability).toBe("narrowed");
+      expect(validity.scoreDescribes).toContain("stopped early");
+      expect(validity.scoreDescribes).toContain(says);
+      expect(reportFor({}, true, stop).validity.reliability).toBe("narrowed-degraded");
+    });
+  }
+  test("a stop after the main pass left nothing out -> full, and the console says the recheck was cut short", () => {
+    const r = reportFor({}, false, { stoppedBySignal: true, afterMainPass: true });
+    expect(r.validity.reliability).toBe("full");
+    expect(r.validity.scoreDescribes).not.toContain("stopped early");
+    expect(r.validity.caveats).toContain("time-budget-reached");
+    expect(renderConsole(r)).toContain("Only the withheld-kill recheck was cut short");
+  });
+  test("no stop -> full", () => {
+    expect(reportFor({}).validity.reliability).toBe("full");
+  });
+});
 
 describe("R399: reliability for undecided and not-instrumentable rows", () => {
   test("one undecided row with sites -> narrowed", () => {

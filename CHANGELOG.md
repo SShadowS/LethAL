@@ -13,6 +13,10 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 
 ### Changed
 
+- **A stopped run and a hybrid run's BC half now read `reliability: "narrowed"` where they read `"full"`** (PR-877, R1423). Stopped means by
+  `--time-budget`, a signal or a guard, with something left unmeasured; a stop after the last mutant does not count. With a red baseline it
+  is `narrowed-degraded`. `validity.scoreDescribes` names the reason, so the console prints its SCOPE line for these runs. A resume that
+  measures the rest carries no mark of the stop. No verdict, count, score or exit code changes.
 - **The exported HTML page says when the run did not measure the whole project** (PR-873, R199). `lethal export --format mutation-elements-html`
   now starts the page with the run's scope, LethAL's own score, what the viewer's "of total" figure counts, and the caveats' names. A full
   run's page is as before. A report too old to have `validity` is refused for the page; `--format mutation-elements` still takes it.
