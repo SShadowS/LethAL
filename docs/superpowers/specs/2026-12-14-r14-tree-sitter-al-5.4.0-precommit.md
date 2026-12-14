@@ -38,8 +38,11 @@ The comparison runs `scripts/corpus-snapshot.ts diff` with the same LethAL code 
 | fixtures | 39 | 3,070 | 1: `lethal.empty-block` on `ClassifyLevel` in `sandbox-data` |
 | CDO | 6 | 62,984 | 74, all `lethal.empty-block` |
 | DC | 14 | 227,711 | 413, all `lethal.empty-block` |
+| DO | 7 | 88,915 | 80, all `lethal.empty-block` |
 
-List fingerprints (sha256): fixtures `6050d909ab9c`, CDO `09a81b36c738`, DC `c76e3e951ea3`.
+List fingerprints (sha256): fixtures `6050d909ab9c`, CDO `09a81b36c738`, DC `c76e3e951ea3`, DO `2f0bd7131053`.
+
+Today's parser reads every file of these four sets without an error (139, 677, 1,773 and 814 files), so no file there can start to parse.
 
 - **P1.** No site appears or disappears: the same file, operator, start and end.
 - **P2.** Exactly the listed sites change key, and only in the hash.
