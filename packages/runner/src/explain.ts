@@ -29,7 +29,7 @@ import {
   markIdentityOf,
   markTupleOfRow,
   quarantineInterpretationFor,
-  survivorReachOf,
+  survivorReachOfRow,
 } from "./report";
 import type {
   Caveat,
@@ -1522,16 +1522,7 @@ export function survivorEvidenceOf(
   }
   const attribution: ExplainAttribution = measured ?? "not-measured";
   const guardEvidence = guardEvidenceOf(m.guardObserved);
-  // R252: with coverage not measured, the reach states that name coverage ("covered-but-unreached",
-  // "unreached-and-uncovered") would state a coverage fact no one collected. Only the mutant's own
-  // measured reach is kept; everything else is not decided.
-  const reach: SurvivorReach =
-    measured === undefined
-      ? m.guardReached === true // R1317: a carried row has it only with the run that measured it
-        ? "reached-unnoticed"
-        : "not-decided"
-      : survivorReachOf(measured, guardEvidence, m.guardReached, m.reachGrain, m.carried === true);
-  return { attribution, guardEvidence, reach };
+  return { attribution, guardEvidence, reach: survivorReachOfRow(m) };
 }
 
 function survivorOf(
