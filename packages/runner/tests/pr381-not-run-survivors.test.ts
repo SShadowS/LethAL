@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { MutantManifestEntry } from "@lethal/schemata";
-import { V3_NOT_RUN_SUFFIX } from "../src/al-runner-v3-backend";
+import { V3_NOT_RUN_SUFFIX, V3_ONLY_ALONE_NOTE } from "../src/al-runner-v3-backend";
 import type { BackendCapabilities, TestOutcome } from "../src/backend";
 import { changedLineSurvivors, renderChangedLineSurvivors } from "../src/changed-line-survivors";
 import type { RunEvent, RunEventInput } from "../src/events";
@@ -294,6 +294,32 @@ describe("PR-381 the report", () => {
     expect(r.notRunAtBaseline).toEqual(["X. Y Tests.Refused"]);
     expect(r.survivorsBesideUnrunTests?.sharingACodeunit).toBe(2);
     expect(r.survivorsBesideUnrunTests?.survivors).toBe(3);
+  });
+
+  // PR-856. Red: count every row and not only the survivors (M0003), or write the field at 0 (the last two).
+  test("5b: onlyAloneTests counts the tagged SURVIVORS, the sentence names the tag, and 0 leaves both out", () => {
+    const alone = `${TAGGED} ${V3_ONLY_ALONE_NOTE}`;
+    const rows: Row[] = [
+      { id: "M0001", verdict: "survived", failureNote: alone },
+      { id: "M0002", verdict: "survived", failureNote: TAGGED },
+      { id: "M0003", verdict: "killed", failureNote: alone },
+      { id: "M0004", verdict: "known-survivor", failureNote: alone },
+    ];
+    const r = build(CAPS_V3, [PASS, REFUSED_ROW], rows);
+    expect(r.survivorsBesideUnrunTests).toEqual({
+      survivors: 3,
+      notRunTests: 1,
+      sharingACodeunit: 3,
+      onlyAloneTests: 2,
+    });
+    expect(renderConsole(r)).toContain(
+      "; check first the 2 tagged [v3-only-alone-tests]: only tests that ran alone cover them",
+    );
+    const none = build(CAPS_V3, [PASS, REFUSED_ROW], ROWS);
+    expect(none.survivorsBesideUnrunTests).not.toHaveProperty("onlyAloneTests");
+    expect(renderConsole(none)).not.toContain("check first");
+    const bc = notRunSurvivors({ backend: "bcdev", notRunAtBaseline: ["X.Y"], mutants: r.mutants });
+    expect(bc).toEqual({ survivors: 3, notRunTests: 1 });
   });
 
   test("6: a resumed session's reused baseline emits the same rows, so carried survivors count", () => {

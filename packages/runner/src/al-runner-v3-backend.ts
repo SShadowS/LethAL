@@ -338,6 +338,13 @@ export const SERVE_TEST_ISOLATION = "test";
 export const STOP_SIGNAL_POLL_MS = 250;
 export const V3_STATE_NOTE_TAG = "[v3-codeunit-state-possible]";
 export const V3_REFUSED_NEARBY_TAG = "[v3-refused-test-nearby]";
+/**
+ * PR-856 (R1406): a survivor whose EVERY covering test ran alone, after a baseline refusal cut its codeunit (PR-297). The
+ * refused test may be the one that would kill it. Limit: the mark rests on one DO codeunit, where all 9 survivors that BC
+ * refuted carried it. A survivor carried from a run of an older build has no tag: the mark can be missing, never wrong.
+ */
+export const V3_ONLY_ALONE_TAG = "[v3-only-alone-tests]";
+export const V3_ONLY_ALONE_NOTE = `${V3_ONLY_ALONE_TAG} survived, and every test that covers it ran alone, because v3 refused another test of the same codeunit at baseline: it may be a false survivor, so check it on BC first (R1406)`;
 /** PR-570 (R1285): a survivor's covering test passed after a non-covering test, green at baseline, did not pass. */
 export const V3_REFUSED_READER_TAG = "[v3-refused-reader-before-covering]";
 
@@ -9483,10 +9490,16 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     covering: readonly TestMethodRef[],
     site?: { readonly objectType: string; readonly codeunitId: number },
   ): string | undefined {
-    const near = this.refusedNearbyNote(covering);
-    const carry = this.singleInstanceCarryNote(covering, site);
-    if (near === undefined) return carry;
-    return carry === undefined ? near : `${near} ${carry}`;
+    // `confirm.ts` reads the nearby tag at the start of the note, so it stays first.
+    const notes = [
+      this.refusedNearbyNote(covering),
+      // PR-856 (R1406): every covering test ran alone after a baseline-refusal cut. One normal covering test: no note.
+      covering.length > 0 && covering.every((r) => this.isStableTail(r))
+        ? V3_ONLY_ALONE_NOTE
+        : undefined,
+      this.singleInstanceCarryNote(covering, site),
+    ].filter((n) => n !== undefined);
+    return notes.length === 0 ? undefined : notes.join(" ");
   }
 
   /**

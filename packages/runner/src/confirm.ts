@@ -533,7 +533,8 @@ export function narrowToConfirmed(
 // --- the merged artifact --------------------------------------------------------------------
 
 export const CONFIRMATION_KIND = "lethal-confirmation";
-// 2: PR-381 (R1197) added `totals.survivorsBesideUnrunTests` and the not-run text in `totals.provenance`.
+// 2: PR-381 (R1197) added `totals.survivorsBesideUnrunTests` and the not-run text in `totals.provenance`. PR-856 (R1406;
+// v2 still unreleased) adds its optional `onlyAloneTests`.
 export const CONFIRMATION_VERSION = 2;
 
 export type ConfirmationGroup = ConfirmGroup | "unconfirmed";
@@ -578,6 +579,7 @@ export interface ConfirmationTotals {
     readonly survivors: number;
     readonly notRunTests: number;
     readonly sharingACodeunit?: number;
+    readonly onlyAloneTests?: number;
   };
 }
 

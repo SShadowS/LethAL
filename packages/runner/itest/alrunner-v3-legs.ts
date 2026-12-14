@@ -1056,6 +1056,8 @@ export interface TcInput {
       {
         readonly notRunAtBaseline: readonly string[] | undefined;
         readonly caveat: { readonly survivors: number; readonly notRunTests: number } | undefined;
+        /** PR-856: the report's `survivorsBesideUnrunTests.onlyAloneTests`. */
+        readonly onlyAloneTests: number | undefined;
       }
     >
   >;
@@ -1070,6 +1072,15 @@ export const TC_CAVEAT: Readonly<
   "TC-off": undefined,
   "TC-on": { survivors: 1, notRunTests: 1 },
   "TC-alone": { survivors: 2, notRunTests: 1 },
+};
+/**
+ * (f), PR-856: TC-on's one survivor (`IsSmall` `N <= 3`) is covered by T5 only, a stable tail test. TC-alone has no cut, so
+ * no survivor there is marked although every test runs alone.
+ */
+export const TC_ONLY_ALONE: Readonly<Record<TcSession, number | undefined>> = {
+  "TC-off": undefined,
+  "TC-on": 1,
+  "TC-alone": undefined,
 };
 
 /** The names after `<label>: ` up to `;` or the end of the list, from the stability notice (`none` is empty). */
@@ -1190,6 +1201,10 @@ export function judgeTailcutLeg(input: TcInput): readonly string[] {
     if (!ok)
       fails.push(
         `TC: ${s} survivors-beside-unrun-tests is ${c === undefined ? "absent" : `survivors ${c.survivors}, notRunTests ${c.notRunTests}`}, pre-committed ${want === undefined ? "absent" : `survivors ${want.survivors}, notRunTests ${want.notRunTests}`}`,
+      );
+    if (got.onlyAloneTests !== TC_ONLY_ALONE[s])
+      fails.push(
+        `TC: ${s} onlyAloneTests is ${got.onlyAloneTests ?? "absent"}, pre-committed ${TC_ONLY_ALONE[s] ?? "absent"} (PR-856)`,
       );
   }
   return fails;

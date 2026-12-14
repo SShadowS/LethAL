@@ -537,6 +537,14 @@ some mutants at all, and they read `no-coverage` rather than `survived`.
   row is flagged. No verdict and no score changes.
 - **The v3 hint:** `sharingACodeunit` counts the survivors carrying the `[v3-refused-test-nearby]` note. It is a hint, not
   a bound.
+- **Check these first (PR-856):** a survivor whose `failureNote` holds `[v3-only-alone-tests]` is covered only by tests that ran
+  alone, because v3 refused another test of the same codeunit at baseline. It may be a false survivor; it is not known to be one.
+  `onlyAloneTests` counts them. It is left out when there is none, and in a report from before the mark existed.
+  - To pick them: `jq '.mutants[] | select((.failureNote // "") | contains("[v3-only-alone-tests]"))'` (only survivors
+    carry the note).
+  - `--confirm-from` runs them on BC together with the other noted survivors; it cannot run only these.
+  - **Its limit:** the mark rests on one DO codeunit, where all 9 survivors that BC refuted carried it (R1406). A refused test can
+    also hide a kill on a mutant that other tests cover normally, and such a mutant is not marked.
 - **Before quoting a survivor as a test gap, check this caveat.**
 
 ### `lethal explain report.json`: what it MEANS (checked)

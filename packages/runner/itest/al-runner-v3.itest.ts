@@ -2418,6 +2418,7 @@ async function legTC(scratch: string): Promise<SessionReport> {
             survivors: s.r.survivorsBesideUnrunTests.survivors,
             notRunTests: s.r.survivorsBesideUnrunTests.notRunTests,
           },
+    onlyAloneTests: s.r.survivorsBesideUnrunTests?.onlyAloneTests,
   });
   const fails = judgeTailcutLeg({
     notRun: { "TC-off": notRunOf(off), "TC-on": notRunOf(on), "TC-alone": notRunOf(alone) },

@@ -96,6 +96,10 @@
             "sharingACodeunit": {
               "type": "integer",
               "description": "Survivors carrying the [v3-refused-test-nearby] note: a hint, not a bound. Absent with coverage off."
+            },
+            "onlyAloneTests": {
+              "type": "integer",
+              "description": "Survivors carrying the [v3-only-alone-tests] note: every test that covers them ran alone. Check these first. Absent when there is none."
             }
           }
         }
