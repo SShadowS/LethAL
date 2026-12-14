@@ -10,6 +10,7 @@ import {
   gradeOf,
   greenBaselineOf,
   resumeBaselineDriftMessage,
+  resumeNoGreenBaselineMessage,
 } from "../src/resume-baseline-drift";
 import { ResultsStore } from "../src/store";
 
@@ -233,10 +234,19 @@ describe("R1298: driftTouched", () => {
     const unknown = resumeBaselineDriftMessage({ ...args, touched: 0, coverageUnknown: 2 });
     expect(unknown).toContain("cannot be counted or listed, so a report that carries run 3's");
     expect(unknown).not.toContain("0 mutant(s)");
-    const none = resumeBaselineDriftMessage({ ...args, noGreen: "THE NOTE." });
-    expect(none).toContain("THE NOTE. Fix the cause, then resume run 3 again.");
-    expect(none).toContain("--accept-baseline-drift does not cover this case");
-    expect(none).not.toContain("--resume-run");
+  });
+
+  test("R1298: the no-green refusal has its own text, and the cost only when there is one", () => {
+    const args = { batchIndex: 1, note: "THE NOTE", held: 4, priorRunId: 3, scoredAgain: 0 };
+    const text = resumeNoGreenBaselineMessage(args);
+    expect(text).toContain("batch 1: no baseline test passes");
+    expect(text).toContain("THE NOTE. 4 of them have a verdict from an earlier run.");
+    expect(text).toContain("Fix the cause, then resume run 3 again.");
+    expect(text).toContain("--accept-baseline-drift does not cover this case");
+    expect(text).not.toContain("scores them again");
+    expect(resumeNoGreenBaselineMessage({ ...args, scoredAgain: 9 })).toContain(
+      "already scored 9 mutant(s) in earlier batches. Resuming run 3 scores them again.",
+    );
   });
 });
 

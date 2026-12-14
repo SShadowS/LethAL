@@ -465,10 +465,12 @@ import type { CarriedVerdict, ResumeIndex, SessionFingerprintInput } from "./res
 import {
   type PriorBaseline,
   ResumeBaselineDriftError,
+  ResumeNoGreenBaselineError,
   type UsableVerdict,
   baselineGradeFlips,
   driftTouched,
   resumeBaselineDriftMessage,
+  resumeNoGreenBaselineMessage,
 } from "./resume-baseline-drift";
 import {
   type RestartBatchDecision,
@@ -485,6 +487,7 @@ import {
   filterHistory,
   identityKeyOf,
   isCarryDisabled,
+  looseMutantKey,
   newerDifferentVerdict,
   numberingDigestOf,
   numberingUnchanged,
@@ -6187,7 +6190,7 @@ function resolveResume(
     if (row.configFingerprint?.endsWith(DRIFT_ABANDONED) === true) {
       const prior = cfg.store.resumeChain(id).runs[1];
       throw new ResumeBaselineDriftError(
-        `--resume-run ${id}: run ${id} was itself a resume, stopped because a baseline test turned red (baseline drift). Resume run ${prior ?? "(unknown)"} instead: if the drift is still there, that resume stops too and says what you can do. Or drop the resume flag to run from scratch (R1298).`,
+        `--resume-run ${id}: run ${id} was itself a resume, stopped because a baseline test turned red (baseline drift) or because no baseline test passed. Resume run ${prior ?? "(unknown)"} instead: while the cause, or a stored red baseline, is still there, that resume stops too and says what you can do. Or drop the resume flag to run from scratch (R1298).`,
       );
     }
     // PR-347: named BEFORE the lend step, whose "another build" refusal would hide the real reason (the build tag moves with the flag).
@@ -12299,12 +12302,9 @@ async function runSessionBody(
           });
         // R1298: a resumed batch names any test whose baseline grade differs from an earlier carried run's, and the
         // mutants a test turned red touches; with any, the resume is refused unless `--accept-baseline-drift` was
-        // given. Called before `select` records a row. `covering`: this batch's covering sets; `noGreen`: the note
-        // of a batch with no green test.
-        const checkDrift = (
-          covering: ReadonlyMap<string, readonly TestMethodRef[]>,
-          noGreen?: string,
-        ): void => {
+        // given. Called before `select` records a row. `covering`: this batch's covering sets. A batch with no green
+        // test is only reported here: `refuseNoGreen` decides it.
+        const checkDrift = (covering: ReadonlyMap<string, readonly TestMethodRef[]>): void => {
           if (priors === undefined || resumeState === undefined) return;
           const state = resumeState;
           const { flips, unknownRuns } = baselineGradeFlips(baseline, priors.priors);
@@ -12396,12 +12396,7 @@ async function runSessionBody(
             message: `[lethal] resume-baseline-grade-changed: batch ${batchIdx}: ${tests.length} baseline test(s) graded differently from an earlier run whose verdicts this report carries (${shown}${tests.length > 5 ? "; ..." : ""}): ${mutants.length} mutant(s) depend on a test that is red now${coverageUnknown.length > 0 ? `, and ${coverageUnknown.length} red test(s) have no stored green coverage, so their mutants are not listed` : ""}. See resumeBaselineDrift (R1298).`,
           });
           if (mutants.length === 0 && coverageUnknown.length === 0) return;
-          // The flag accepts a changed test. With no green test every mutant would only become an error, and those newer
-          // rows would keep the prior run's verdicts from being carried later (R1409), so it does not cover that.
-          if (cfg.acceptBaselineDrift === true && noGreen === undefined) return;
-          // Kept, an all-red snapshot would be reused on bcdev without running a test, and refuse again for a cause
-          // that is gone.
-          if (noGreen !== undefined) cfg.store.dropBaselineSnapshot(runId, batchIdx);
+          if (cfg.acceptBaselineDrift === true || greenTests.length === 0) return;
           throw new ResumeBaselineDriftError(
             resumeBaselineDriftMessage({
               batchIndex: batchIdx,
@@ -12411,14 +12406,34 @@ async function runSessionBody(
               coverageUnknown: coverageUnknown.length,
               priorRunId: state.runId,
               scoredAgain: cfg.store.scoredByRun(runId),
-              ...(noGreen !== undefined ? { noGreen } : {}),
+            }),
+          );
+        };
+        // R1298: with no green test every mutant would only become an error, and those newer rows would keep an earlier
+        // run's kills and survivors from being carried later (R1409). So a resume stops when the chain holds one, with
+        // or without a flip, a stored baseline or the flag, and after a server restart too.
+        const refuseNoGreen = (note: string): void => {
+          if (resumeState === undefined) return;
+          const priorRunId = resumeState.runId;
+          const has = cfg.store.heldVerdictKeys(cfg.store.resumeChain(priorRunId).runs);
+          const held = execute.filter((m) => has.has(looseMutantKey(identityKeyOf(m)))).length;
+          if (held === 0) return;
+          throw new ResumeNoGreenBaselineError(
+            resumeNoGreenBaselineMessage({
+              batchIndex: batchIdx,
+              note,
+              held,
+              priorRunId,
+              scoredAgain: cfg.store.scoredByRun(runId),
             }),
           );
         };
         if (greenTests.length === 0) {
           const note = noGreenBaselineNote(baseline, cfg.backend.baselineNote?.());
           // Review 5: an all-red batch still names its flips (no test covers anything now).
-          checkDrift(new Map(), note);
+          checkDrift(new Map());
+          cfg.store.dropBaselineInUse(runId, batchIdx);
+          refuseNoGreen(note);
           for (const m of execute) {
             record(cfg.store, runId, m, "error", outcomes, batchIdx, emit, undefined, note);
           }
@@ -13135,7 +13150,8 @@ async function runSessionBody(
       }
       // R1298: else a plain `--resume` would pick this run for the batches it did score, and lose the prior run's
       // verdicts for the rest.
-      if (err instanceof ResumeBaselineDriftError) cfg.store.abandonRun(runId, DRIFT_ABANDONED);
+      if (err instanceof ResumeBaselineDriftError || err instanceof ResumeNoGreenBaselineError)
+        cfg.store.abandonRun(runId, DRIFT_ABANDONED);
       throw err;
     }
   } finally {

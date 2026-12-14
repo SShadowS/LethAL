@@ -2508,6 +2508,39 @@ export class ResultsStore {
   }
 
   /**
+   * R1298: delete the snapshot a batch with no green test ran on: the run's own, or the one it recorded reusing from
+   * another run. Kept, a later resume on bcdev would take it without running a test, for a cause that is gone.
+   */
+  dropBaselineInUse(runId: number, batchIndex: number): void {
+    this.db
+      .query(
+        `DELETE FROM baseline_snapshots WHERE (run_id = ?1 AND batch_index = ?2)
+           OR EXISTS (SELECT 1 FROM baseline_snapshot_reuses r WHERE r.run_id = ?1 AND r.batch_index = ?2
+             AND r.from_run_id = baseline_snapshots.run_id AND r.from_batch_index = baseline_snapshots.batch_index)`,
+      )
+      .run(runId, batchIndex);
+  }
+
+  /**
+   * R1298: the mutants (`looseMutantKey`) for which any of `runs` holds a kill or a survivor, scored or copied. A row of
+   * a lost batch or a degraded window reads `error` (R513) and holds nothing.
+   */
+  heldVerdictKeys(runs: readonly number[]): Set<string> {
+    const out = new Set<string>();
+    for (const runId of runs) {
+      const rows = this.db
+        .query(
+          `SELECT ast_hash AS astHash, codeunit_name AS codeunitName, procedure_name AS procedureName, operator_name AS operatorName
+           FROM mutants m WHERE m.run_id = ? AND m.procedure_name IS NOT NULL
+             AND ${EFFECTIVE_VERDICT_SQL} IN ('killed', 'timeout-killed', 'survived', 'known-survivor')`,
+        )
+        .all(runId) as Parameters<typeof looseMutantKey>[0][];
+      for (const r of rows) out.add(looseMutantKey(r));
+    }
+    return out;
+  }
+
+  /**
    * R192 (second half): the most recent snapshot for these hashes from any run of the CURRENT
    * identity scheme, or null. R318: a scheme bump can leave the emitted AL byte-identical while
    * changing how coverage is attributed, so an older scheme's snapshot matches both hashes but

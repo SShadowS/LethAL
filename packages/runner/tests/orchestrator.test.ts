@@ -161,6 +161,7 @@ import {
 import type { SessionOutcome, SessionReport } from "../src/report";
 import { quarantineResourceKey } from "../src/resource-key";
 import { CARRYABLE_VERDICTS, STRANDED_SKIP_NOTE, isStrandedNote } from "../src/resume";
+import { ResumeNoGreenBaselineError } from "../src/resume-baseline-drift";
 import { RestartBatchGateError } from "../src/resume-restart";
 import { identityKeyOf, serializeKey } from "../src/selection";
 import { SessionSafety, SessionUnsafeError } from "../src/session-safety";
@@ -11883,6 +11884,28 @@ describe("runSession — Layer 5C-B1 Task 8: publish fence + op-gated release (d
               ...o.backend,
             },
           });
+
+        test("R1298: no test passes after the restart: refused, no row written, and the next resume carries the survivors", async () => {
+          const p = await priorRestart();
+          const broken = await restart(p, {
+            backend: {
+              run: async (ref) => ({
+                ref,
+                outcome: "fail",
+                durationMs: 1,
+                failureMessage: "no demo data (invented)",
+                workDate: DATE,
+              }),
+            },
+          });
+          expect(broken.outcome).toBeInstanceOf(ResumeNoGreenBaselineError);
+          expect((broken.outcome as Error).message).toContain("no demo data (invented)");
+          expect(rowsOf(broken.store, broken.runId)).toEqual([]);
+          const r = await restart(p);
+          expect(r.outcome).not.toBeInstanceOf(Error);
+          const survivors = p.rows.filter((x) => x.verdict === "survived").length;
+          expect(rowsOf(r.store, r.runId).filter((x) => x.carried === 1)).toHaveLength(survivors);
+        });
 
         test("survivors carry, the kill is re-run with its killer tried first, the caveat and the run flag are set", async () => {
           const p = await priorRestart();

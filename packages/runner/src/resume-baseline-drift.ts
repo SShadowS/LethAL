@@ -141,6 +141,35 @@ export class ResumeBaselineDriftError extends Error {
   }
 }
 
+/**
+ * R1298: a resume stopped at a batch where no baseline test passes, while an earlier run of the chain has a kill or a
+ * survivor for one of its mutants. Not drift: it needs no earlier baseline to compare with, and no flag covers it.
+ */
+export class ResumeNoGreenBaselineError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ResumeNoGreenBaselineError";
+  }
+}
+
+/** What a refusal in a late batch costs; "" when the run had scored nothing. */
+const scoredAgainText = (scored: number, priorRunId: number): string =>
+  scored > 0
+    ? ` This run had already scored ${scored} mutant(s) in earlier batches. Resuming run ${priorRunId} scores them again.`
+    : "";
+
+export function resumeNoGreenBaselineMessage(a: {
+  readonly batchIndex: number;
+  /** The batch's own note: what the tests failed with. */
+  readonly note: string;
+  /** Mutants of the batch with a kill or a survivor in an earlier run of the chain. */
+  readonly held: number;
+  readonly priorRunId: number;
+  readonly scoredAgain: number;
+}): string {
+  return `resume-no-green-baseline-refused: batch ${a.batchIndex}: no baseline test passes, so none of its mutants can be scored: ${a.note}. ${a.held} of them have a verdict from an earlier run. Going on would record an error for each, and a newer error keeps the earlier verdict from being carried (R1409). The earlier verdicts are kept. Fix the cause, then resume run ${a.priorRunId} again. --accept-baseline-drift does not cover this case.${scoredAgainText(a.scoredAgain, a.priorRunId)} (R1298)`;
+}
+
 export function resumeBaselineDriftMessage(a: {
   readonly batchIndex: number;
   /** The flips turned red only. */
@@ -151,8 +180,6 @@ export function resumeBaselineDriftMessage(a: {
   readonly priorRunId: number;
   /** Mutants the refused run scored itself in earlier batches: the next resume scores them again. */
   readonly scoredAgain: number;
-  /** Set when no test is green: the batch's own note. The flag does not cover that case. */
-  readonly noGreen?: string;
 }): string {
   const shown = a.red.slice(0, 5).map((f) => {
     const green = f.earlier.find((e) => e.grade === "green");
@@ -160,12 +187,7 @@ export function resumeBaselineDriftMessage(a: {
   });
   const more = a.red.length - shown.length;
   const head = `resume-baseline-drift-refused: batch ${a.batchIndex}: ${a.red.length} baseline test(s) are red now and were green in an earlier run: ${shown.join(", ")}${more > 0 ? `, and ${more} more` : ""}.`;
-  const cost =
-    a.scoredAgain > 0
-      ? ` This run had already scored ${a.scoredAgain} mutant(s) in earlier batches. Resuming run ${a.priorRunId} scores them again.`
-      : "";
-  if (a.noGreen !== undefined)
-    return `${head} No test is green, so no mutant of this batch can be scored: ${a.noGreen} Fix the cause, then resume run ${a.priorRunId} again. --accept-baseline-drift does not cover this case.${cost} (R1298)`;
+  const cost = scoredAgainText(a.scoredAgain, a.priorRunId);
   const mixed = `so a report that carries run ${a.priorRunId}'s verdicts`;
   const why = [
     ...(a.touched > 0

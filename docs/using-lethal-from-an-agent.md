@@ -1251,7 +1251,11 @@ the tests, the run where each was green, and the number of mutants. Two ways on:
   the mutants in `resumeBaselineDrift.mutants`. A test in `resumeBaselineDrift.coverageUnknown` has mutants it cannot list. The
   flag needs a resume flag, and the next resume needs it again.
 
-If no test of a batch is green, the flag does not help, because nothing can be scored: fix the cause, then resume. A test that was red and is green now does
+**If no test of a batch is green,** the resume stops with `resume-no-green-baseline-refused` when an earlier run has a kill or a
+survivor there, with the flag too: going on would record errors that keep those verdicts from being carried later. The verdicts are
+kept. Fix the cause, then resume the run that the message names.
+
+A test that was red and is green now does
 not refuse: the survivors it covers run again (R646, above).
 - **The cost:** in a run with several batches (`--max-guards-per-batch`), the refusal can come in a late batch. The refused run is never
   resumed, so what it scored itself in earlier batches is scored again. The message gives that number.

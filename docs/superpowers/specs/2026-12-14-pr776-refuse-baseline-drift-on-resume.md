@@ -100,15 +100,27 @@ A typed error, `ResumeBaselineDriftError`, extending `Error`; exit code 1, as th
 > mutants (R1298).
 
 - It shows five tests at most and says how many more there are.
-- **When no test is green,** the cause is not one test. The message gives today's `noGreenBaselineNote` (with the backend's own line, such as missing demo data) and says that the flag does not cover this case. **The resume is refused with the flag too**
-  (the orchestrator's ruling, 2026-12-14): the flag accepts a changed test, and going on would only replace good verdicts with errors, which then keep the prior run's verdicts from being carried later (R1409). It says: fix the cause, then resume again. For that to work the all-red snapshot IS dropped (`dropBaselineSnapshot`, as the R904 stop does). Kept, the next resume on bcdev would
-  reuse it without running a test and be refused again for a cause that is gone.
+- A batch where no test is green is not decided here, but by the next rule.
+
+## A separate rule: no green test (the orchestrator's rulings, 2026-12-14)
+This is not drift: it needs no flip and no earlier baseline.
+
+**On a resume, a batch with no green test is refused when an earlier run of the chain has a kill or a survivor for one of its mutants.** With the flag or without it, with a stored baseline or without one, and after a server restart too.
+- **Why:** every mutant of the batch would become an `error`, and a newer error keeps the earlier verdict from being carried later (R1409). Good verdicts would be lost. The flag accepts a changed test; it cannot make a batch
+  without a green test say anything.
+- **If no earlier run has such a verdict,** nothing can be lost: the run goes on and records the errors, as before.
+- **Which verdicts count:** `killed`, `timeout-killed`, `survived`, `known-survivor`, in any run of the chain, matched with R1409's own key (syntax, object, procedure, operator). A row of a lost batch or a degraded window counts as an error.
+- **The error:** `ResumeNoGreenBaselineError`, with its own text: no baseline test passes, the note with the cause (`noGreenBaselineNote`, with the backend's line, such as missing demo data), how many mutants have an earlier verdict, that those are kept, fix the cause, then resume.
+  The drift event and warning still come first when there are flips. The refused run is abandoned as below.
+- **The red baseline is dropped,** on every batch with no green test, refused or not: the run's own snapshot, or the one it reused from another run (`dropBaselineInUse`). Kept, the next resume on bcdev would reuse it without running a test, for a cause that is gone.
+
+## After a refusal, either kind
 
 **What a refusal leaves behind**
 - `select` has recorded no row for the refused batch. Rows from before it can exist: skipped stranded mutants and compile errors, all `error`.
 - **The refused run is marked abandoned** (`store.abandonRun`, as R786 does). Otherwise a plain `--resume` would pick it, because its earlier batches have usable rows. A resume reads only the named run's rows, so the
   prior run's verdicts for the later batches would be lost without a word. Marked, `--resume` finds the prior run again.
-- `--resume-run <refused run>` is refused with its own reason: that run was stopped for baseline drift, and which run to resume. Today's text would wrongly say that it was scoped differently.
+- `--resume-run <refused run>` is refused with its own reason: that run was stopped for baseline drift or because no test passed, and which run to resume. Today's text would wrongly say that it was scoped differently.
 - The cost: verdicts the refused run scored itself in earlier batches are scored again. The message gives that number when it is not zero (killed, timeout-killed and survived rows), and the guide names this cost.
 - **Can that happen on a full DO run?** On al-runner-v3, no: every stored full DO run has one batch (c8's four runs, T1, T3, do1), so a refusal comes before any scoring. On bcdev it depends on `--max-guards-per-batch`. Without it there is
   one batch. With the DO runbook's 800, the 43,511 mutants make at least 55 batches, and a refusal can come after hours. In the stores, only four runs have more than one batch, all with 10 mutants.
@@ -149,7 +161,7 @@ Session tests beside the ones for PR-595 in `r619-one-lend.test.ts`:
 7. A red T switches the line rule on, and a mutant T never covered loses its cover: refused, and that mutant is listed.
 8. A test turned red with no stored green coverage: refused, and the text says that the mutants cannot be counted.
 9. Unknown runs and a cut chain alone: not refused (today's tests, unchanged).
-10. All red: refused with the "no test is green" note, with the flag too, also when the flag was given for a partly red batch 0 and batch 1 is all red; the snapshot is gone, and once the cause is fixed the next resume goes on. With the demo data off and some tests red: R904's stop, as today.
+10. All red: refused with its own text, with the flag too, also when the flag was given for a partly red batch 0 and batch 1 is all red; the snapshot is gone, and once the cause is fixed the next resume goes on. With the demo data off and some tests red: R904's stop, as today.
 11. Two batches, the flip in the second: the refused run is abandoned, plain `--resume` finds the prior run, and with the flag its second-batch verdicts are carried.
 12. A prior run with no usable verdict for the batch: not refused. **Four runs:** run 1 scores part of batch 1 with T green, run 2 crashes before batch 1, run 3 scores part of it with T red, run 4 resumes run 3 with T red: not refused, no caveat.
 13. After a refusal the next resume reuses the red snapshot and sees the same flip (open test app).
@@ -159,7 +171,9 @@ Session tests beside the ones for PR-595 in `r619-one-lend.test.ts`:
 17. `--resume-run` of a refused run: refused, and the text names drift and the run to resume.
 18. Three runs where the line rule took a mutant's cover in the accepted second run: the third run counts it.
 19. The carry decision alone, as a table test: every outcome the loop has today. And the check adds nothing to the renumbered warning.
-20. Another batch size between the runs, so the same tree has another number: a flip is not missed, and a run that scored the batch itself causes no refusal.
+20. Another batch size between the runs, so the same tree has another number: a flip is not missed, and a run that scored the batch itself causes no refusal. The same when the middle run reused its baseline under another number.
+21. All red with no flip to see: no stored baseline; after a server restart (in `orchestrator.test.ts`); and only an older run of the chain has the verdict. Each is refused, and the next resume carries the verdicts.
+22. All red and no earlier verdict: goes on as before, and the red baseline is not reused later. A red baseline reused from another run is dropped there.
 
 Numbers 7, 15 and 18 are tests of the pure rule and of the carry decision, not sessions: the line rule and the restart have their own session tests.
 
