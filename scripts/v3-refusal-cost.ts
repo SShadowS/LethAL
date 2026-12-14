@@ -144,10 +144,10 @@ export const FAMILIES: readonly Family[] = [
     pattern: /decimal overflow/,
   },
   {
-    // PR-678 (R1342): the 4 BC.History tests the GetTable row (#8596) held on e5176a9fd now stop here; #9656 names it
-    // (a Text into a Guid field), not filter-number-field's #9263 (a Code or Text into a number field)
+    // R1342: the 4 BC.History tests the GetTable row (#8596) held on e5176a9fd now stop here. #9656 named it and closed
+    // without the `<>%1&<>%2` shape, which #10834 holds; filter-number-field's #9263 is a Code or Text into a number field
     id: "filter-text-guid",
-    issue: "#9656",
+    issue: "#10834",
     label: "SetRange/SetFilter of Text into a Guid field",
     pattern: /SetRange or SetFilter of Text .* into a Guid field/,
   },

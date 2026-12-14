@@ -2884,8 +2884,8 @@
   {
     "key": "NotRun: out-of-scope: SetRange or SetFilter of Text <x> into a Guid field in a shape no cell measures (assumption setrange-other-type-convert)",
     "state": "open",
-    "issue": "#9656",
-    "note": "PR-678 (R1342): 4 on edge-2dc353892 (BC.History row 1, tests the GetTable row #8596 held on e5176a9fd); #9656 names it as an open item (SetFilter on a Guid field with a Text literal as the %1 value)"
+    "issue": "#10834",
+    "note": "PR-678 (R1342): 4 on edge-2dc353892 (BC.History row 1, tests the GetTable row #8596 held on e5176a9fd). PR-874: #9656 named it and closed 2026-12-07 with '%1' served; '<>%1&<>%2' with two Text literals, the shape these tests use, is still refused on edge-c45721d7d (BC 28.4: count=1 id=3) and is #10834"
   },
   {
     "key": "NotRun: out-of-scope: an Option variable handed directly to an event publisher's <x> Option parameter with another member list, which a subscriber hears, from a place the probe does not measure (assumption var-option-hea",

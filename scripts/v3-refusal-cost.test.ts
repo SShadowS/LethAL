@@ -126,12 +126,12 @@ test("PR-670: every ledger row in a family that names an issue shares that issue
       "NotRun: out-of-scope: DotNet new System.IO.Compression.ZipArchive: new System.IO.Compression.ZipArchive has no overload taking N argument(s)",
     ),
   ).toBe("#7997");
-  // PR-678's split: a Text into a Guid field is #9656; a Text into a number field stays #9263
+  // R1342's split: a Text into a Guid field is #10834 (the rest of #9656); a Text into a number field stays #9263
   expect(
     issueOf(
       "NotRun: out-of-scope: SetRange or SetFilter of Text <x> into a Guid field in a shape no cell measures (assumption setrange-other-type-convert)",
     ),
-  ).toBe("#9656");
+  ).toBe("#10834");
   expect(
     issueOf(
       "NotRun: out-of-scope: SetRange or SetFilter of Text <x> into a Integer field in a shape no cell measures",
