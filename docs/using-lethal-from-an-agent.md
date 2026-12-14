@@ -542,8 +542,11 @@ some mutants at all, and they read `no-coverage` rather than `survived`.
   `onlyAloneTests` counts them. It is left out when there is none, and in a report from before the mark existed.
   - To pick them: `jq '.mutants[] | select((.failureNote // "") | contains("[v3-only-alone-tests]"))'` (only survivors
     carry the note).
-  - `--confirm-from` runs the `survived` ones on BC together with the other noted survivors; it cannot run only these, and it
-    does not run a `known-survivor`. BC may not be able to run the refused test either; then its `survived` settles nothing.
+  - `--confirm-from` runs the `survived` ones on BC together with the other noted survivors, and a sample. With
+    `--confirm-noted only-alone` it leaves the other noted mutants out. It does not run a `known-survivor`.
+  - BC may not be able to run the refused test either; then its `survived` settles nothing. In the merged file, a row with
+    `notSettled` is one that BC did not settle, with the reason, and `totals.noted` counts them. "Settled" is only as good as BC's
+    coverage, which may miss a test that does reach the mutant (R1328, not decided).
   - `--confirm-from` never re-checks a mutant that v3 killed. v3 runs tests as a client session and bcdev does not, so a kill that
     exists only in a client session stays in the merged result (R895).
   - Both runs must leave out the same tests. `--exclude-test` works on bcdev only, so a v3 report cannot match a BC run that uses

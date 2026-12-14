@@ -13,6 +13,12 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 
 ### Changed
 
+- **`confirm-merge` says which noted mutants BC did not settle** (PR-858, R1414). Before, a BC `survived` counted as measured even when the
+  refused test also failed or did not run on BC. Each such row now carries `notSettled` with the reason, `totals.noted` counts them, and they
+  stay in the "check first" sentence. No verdict and no score changes. `--confirm-from` also finds a survivor's mark behind another note
+  (R1410), so an older pair that holds one is refused: run the confirm again.
+- **`--confirm-noted only-alone`** (PR-858): `--confirm-from` sends only the survivors marked `[v3-only-alone-tests]` (R1406), and the merge
+  says how many noted mutants were left out. The default sends every noted mutant, as before.
 - **The summary at the end of a run says which survivors no test reached** (PR-861, R1289). "SURVIVORS BY PROCEDURE" now counts the
   survivors no test reached (add a test case) apart from those a test reached (check the result), in total and per procedure. The
   counts follow the same rule as `lethal explain`. Only the printed text changes: no verdict, no score and no report field.

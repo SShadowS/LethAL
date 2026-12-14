@@ -2083,6 +2083,8 @@ export interface SessionConfig {
     readonly inputSha256: string;
     readonly sample?: number;
     readonly seed?: string;
+    /** PR-858 (`--confirm-noted only-alone`). Absent: every noted row. */
+    readonly noted?: "only-alone";
   };
   /**
    * PR-556 (R1279, `--hybrid-from`): EXPERIMENTAL, non-authoritative. Deploy the full set as usual; after each batch's
@@ -14344,8 +14346,8 @@ export function lineEvidenceOf(
 
 /**
  * PR-327: a backend's survivor note is kept together with any note already on the mutant, never
- * replacing it. It goes FIRST so `[v3-refused-test-nearby]` stays at the start, where `confirm.ts`
- * (`isNotedSurvivor`) and the itests' `tagged()` read it.
+ * replacing it. The new note goes first. No reader may rest on that order: the carry-walk note is put in front of all
+ * (R1410), so a tag is looked for anywhere in the note.
  */
 export function appendNote(existing: string | undefined, note: string): string {
   return existing !== undefined ? `${note} ${existing}` : note;
@@ -19156,8 +19158,7 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
         // The walk answered the question the label raises: the label is replaced by its own note.
         note = note.replace(V3_SINGLEINSTANCE_NOTE, "").trim();
       }
-      // PR-570 (R1285): BEFORE the survivor note: `appendNote` prepends, so `[v3-refused-test-nearby]` stays first
-      // (confirm.ts reads it with startsWith).
+      // PR-570 (R1285): written before the survivor note, so it stands after it (`appendNote` prepends).
       for (const r of readerNotes) failureNote = appendNote(failureNote, r);
       if (note !== undefined && note !== "") failureNote = appendNote(failureNote, note);
       if (carry?.kind === "walked")

@@ -338,6 +338,24 @@ export const SERVE_TEST_ISOLATION = "test";
 export const STOP_SIGNAL_POLL_MS = 250;
 export const V3_STATE_NOTE_TAG = "[v3-codeunit-state-possible]";
 export const V3_REFUSED_NEARBY_TAG = "[v3-refused-test-nearby]";
+const REFUSED_NEARBY_END = ": refused by v3 at baseline in a covering test's codeunit";
+/** The nearby note. `refusedNearbyTests` reads the names back: the two stay beside each other (PR-858). */
+export function refusedNearbyNoteOf(qualifiedTests: readonly string[]): string {
+  return `${V3_REFUSED_NEARBY_TAG} ${qualifiedTests.join(", ")}${REFUSED_NEARBY_END}, so a kill it might make on BC is not measured here`;
+}
+/**
+ * The refused tests a failureNote names: `[]` without the nearby tag, `undefined` when the tag is there but its names
+ * cannot be read for certain (it stands twice, or the list is cut or empty). A comma or colon inside a codeunit name gives
+ * pieces that match no test, so a reader that looks them up fails closed.
+ */
+export function refusedNearbyTests(note: string): readonly string[] | undefined {
+  const [, text, ...more] = note.split(V3_REFUSED_NEARBY_TAG);
+  if (text === undefined) return [];
+  const end = text.indexOf(REFUSED_NEARBY_END);
+  if (more.length > 0 || end < 0) return undefined;
+  const names = text.slice(0, end).trim().split(", ");
+  return names.every((n) => n !== "") ? names : undefined;
+}
 /**
  * PR-856 (R1406): a survivor whose EVERY covering test ran alone, after a baseline refusal cut its codeunit (PR-297). The
  * refused test may be the one that would kill it. Limit: the mark rests on one DO codeunit, where it would have marked all
@@ -9497,7 +9515,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     covering: readonly TestMethodRef[],
     site?: { readonly objectType: string; readonly codeunitId: number },
   ): string | undefined {
-    // `confirm.ts` reads the nearby tag at the start of the note, so it stays first.
+    // The order is for the reader only: `confirm.ts` finds each tag wherever it stands (R1410).
     const notes = [
       this.refusedNearbyNote(covering),
       // PR-856 (R1406): every covering test ran alone after a baseline-refusal cut. One normal covering test: no note.
@@ -9527,9 +9545,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         (m) => `${covering.find((c) => c.codeunitId === id)?.codeunitName ?? id}.${m}`,
       ),
     );
-    return near.length === 0
-      ? undefined
-      : `${V3_REFUSED_NEARBY_TAG} ${near.join(", ")}: refused by v3 at baseline in a covering test's codeunit, so a kill it might make on BC is not measured here`;
+    return near.length === 0 ? undefined : refusedNearbyNoteOf(near);
   }
 
   private coverageOf(

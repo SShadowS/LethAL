@@ -537,9 +537,10 @@ async function session(
 
 const counts = (r: SessionReport) =>
   `${r.counts.killed} / ${r.counts.survived} / ${r.counts.noCoverage} (errors ${r.counts.errors}, timeout-killed ${r.counts.timeoutKilled})`;
+// R1410: anywhere in the note, so another note in front cannot hide a tag from a "none" check.
 const tagged = (r: SessionReport, tag: string) =>
   r.mutants
-    .filter((m) => (m.failureNote ?? "").startsWith(tag))
+    .filter((m) => (m.failureNote ?? "").includes(tag))
     .map((m) => `${m.batchIndex}/${m.mutantCode}`)
     .sort();
 const refusedCause = (r: SessionReport) =>

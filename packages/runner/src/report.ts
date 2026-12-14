@@ -1070,8 +1070,8 @@ export const CAVEAT_INTERPRETATIONS: Record<Caveat, Interpretation> = {
       "there is none) counts the survivors that carry `[v3-only-alone-tests]`: every test that covers them ran alone, " +
       "because v3 refused another test of the same codeunit. Such a survivor may be false; it is not known to be. Check " +
       "these first: all 9 above would carry the mark, but it rests on that one codeunit (R1406). " +
-      "`--confirm-from` runs the `survived` ones together with the other noted survivors, and BC may not be able to run the " +
-      "refused test either. A run with `isolateTests` or method isolation runs every test alone and marks none. To narrow the count, run the " +
+      "`--confirm-from` runs the `survived` ones together with the other noted survivors (`--confirm-noted only-alone`: without " +
+      "the others), and BC may not be able to run the refused test either. A run with `isolateTests` or method isolation runs every test alone and marks none. To narrow the count, run the " +
       "survivors where those tests can run: in BC's client session for TestPage tests, on BC " +
       "(`lethal run --confirm-from`) for v3 refusals. A static call-graph reach that names the " +
       "survivors a refused test can reach was measured as no gain (PR-386, closed).",
@@ -4605,7 +4605,7 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
       ? `, ${input.lines.ranges.length} line range(s) only (${input.lines.excludedSiteCount} site(s) on other lines excluded)`
       : "") +
     (input.confirm !== undefined
-      ? `, ${input.confirm.selected.length} mutant(s) selected by --confirm-from (${input.confirm.excludedSiteCount} site(s) excluded)`
+      ? `, ${input.confirm.selected.length} mutant(s) selected by --confirm-from${input.confirm.noted !== undefined ? ` --confirm-noted ${input.confirm.noted}` : ""} (${input.confirm.excludedSiteCount} site(s) excluded)`
       : "");
   const refusedFilesText =
     refusedRows.length > 0
@@ -5581,7 +5581,7 @@ export function renderConsole(r: SessionReport): string {
   // PR-171: the confirm axis. The score covers the selected mutants only; the merge joins it to v3's.
   if (r.confirm !== undefined) {
     lines.push(
-      `NARROWED (--confirm-from): ${r.confirm.selected.length} mutant(s) selected from ${r.confirm.inputPath} (sha256 ${r.confirm.inputSha256.slice(0, 12)}) — ${r.confirm.excludedSiteCount} mutation site(s) were excluded. The score above covers those mutants ONLY, it is not a project score. Join it to the v3 report with \`lethal confirm-merge\`.`,
+      `NARROWED (--confirm-from${r.confirm.noted !== undefined ? ` --confirm-noted ${r.confirm.noted}` : ""}): ${r.confirm.selected.length} mutant(s) selected from ${r.confirm.inputPath} (sha256 ${r.confirm.inputSha256.slice(0, 12)}) — ${r.confirm.excludedSiteCount} mutation site(s) were excluded. The score above covers those mutants ONLY, it is not a project score. Join it to the v3 report with \`lethal confirm-merge\`.`,
     );
   }
   // Same reasoning as NOT INSTRUMENTED above: a qualifier on the score belongs next to the score.
