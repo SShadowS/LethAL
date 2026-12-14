@@ -142,6 +142,48 @@ function edgeLeaf(n: ALSyntaxNode, last: boolean): ALSyntaxNode | null {
 }
 
 /**
+ * R14: the `#if` shapes tree-sitter-al first reads between 4.6.0 and 5.4.0. LethAL's readers do not
+ * know them: on a call whose `)` is in the arms, alc refused our emission and hang refusals were
+ * lost. A file that holds one gets no mutant. None is in the fixtures, CDO, DO or DC. To support
+ * one, take it out of this set together with a test that alc accepts its emission and a hang test.
+ */
+export const UNHANDLED_KINDS: ReadonlySet<string> = new Set([
+  "preproc_conditional_caption_subfields",
+  "preproc_conditional_extends",
+  "preproc_conditional_label_attributes",
+  "preproc_conditional_ml_pairs",
+  "preproc_conditional_modifier",
+  "preproc_conditional_namespace_pairs",
+  "preproc_conditional_parameters",
+  "preproc_conditional_procedure_header",
+  "preproc_conditional_procedure_preamble",
+  "preproc_conditional_report_label_attributes",
+  "preproc_conditional_table_field_open",
+  "preproc_conditional_trigger_preamble",
+  "preproc_split_paren_close",
+  "preproc_split_part",
+]);
+
+const SPLIT_END: ReadonlySet<string> = new Set(["preproc_split_code_block_end"]);
+
+/** R14: the same, for kinds 4.6.0 already had: parent to the children it first takes in 5.4.0. Only
+ *  pairs that hold code; the new pairs in properties and interfaces take no mutant. */
+export const UNHANDLED_CHILDREN: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+  ["asserterror_statement", new Set(["preproc_conditional_statement"])],
+  ["case_body", new Set(["empty_statement"])],
+  ["preproc_fragmented_else_tail", SPLIT_END],
+  ["preproc_split_code_block_end", SPLIT_END],
+  ["preproc_split_code_block_over_endif", SPLIT_END],
+  ["preproc_split_else_begin_over_endif", SPLIT_END],
+  ["preproc_split_if_begin_else", SPLIT_END],
+  ["preproc_split_if_then_begin", SPLIT_END],
+  ["preproc_split_if_then_begin_else_shared", SPLIT_END],
+  ["preproc_split_open_statement", SPLIT_END],
+  ["preproc_split_procedure_body", SPLIT_END],
+  ["preproc_split_table_field_open", new Set(["preproc_elif", "preproc_else"])],
+]);
+
+/**
  * R402: a statement-level `#if` whose arm CONTINUES the statement before it. The grammar cannot
  * attach such a tail (`repeat ... until (A > 10)` `#if X or (B > 5) #endif ;`) to the statement, so
  * it parses the tail as a separate statement (`or(...)` becomes a call), and instrumenting it emits
@@ -161,13 +203,18 @@ export function continuationRefusal(root: ALSyntaxNode): string | null {
       found = `directive-continues-statement at line ${lineOf(n)}`;
       return;
     }
-    // R14: tree-sitter-al 5.4.0 reads `#if` inside a parameter list. The checks that match a call to
-    // its procedure count and index the list's direct parameters only, so a hang could be missed.
-    if (n.rawKind === "preproc_conditional_parameters") {
-      found = `directive-in-parameter-list at line ${lineOf(n)}`;
+    if (UNHANDLED_KINDS.has(n.rawKind)) {
+      found = `unhandled-directive-shape (${n.rawKind}) at line ${lineOf(n)}`;
       return;
     }
-    for (const c of n.children) walk(c);
+    const pairs = UNHANDLED_CHILDREN.get(n.rawKind);
+    for (const c of n.children) {
+      if (pairs?.has(c.rawKind) && found === null) {
+        found = `unhandled-directive-shape (${n.rawKind} > ${c.rawKind}) at line ${lineOf(c)}`;
+        return;
+      }
+      walk(c);
+    }
   };
   walk(root);
   return found;

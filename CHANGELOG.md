@@ -14,9 +14,9 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 ### Changed
 
 - **tree-sitter-al 4.6.0 to 5.4.0; the identity scheme is now 49** (PR-751, R14). What you lose: results stored by an earlier version
-  (history, `--resume` and equivalence marks) are not used, so the next run measures every mutant again. A call whose closing parenthesis
-  is inside `#if` arms, and a `local` inside `#if`, now parse, and such a procedure counts as `local` only when the build compiles it as
-  one. A file with `#if` inside a parameter list gets no mutants and is named in the report (`directive-in-parameter-list`).
+  (history, `--resume` and equivalence marks) are not used, so the next run measures every mutant again. The new parser also reads `#if`
+  shapes the old one could not, such as a call whose closing parenthesis is inside the `#if` arms. LethAL does not support them yet: a file
+  that holds one gets no mutants, and the report names it and the shape (`unhandled-directive-shape`).
 
 - **LethAL says when `alRunnerV3.noClient` is what stops a run** (PR-859, R1411). `al-runner-v3-baseline-uniformly-refused` names the
   setting as the cause when al-runner refuses every test over `--no-client`. `hybrid-session-kind` and the `GUI EXECUTION (al-runner v3)`

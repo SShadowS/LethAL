@@ -1732,7 +1732,7 @@ export async function generateMutationSet(
     }
     // Only AFTER the trial: an operator whose only sites sit in refused files deploys nothing.
     for (const spec of fileSpecs) producedInstrumentable.add(spec.operatorName);
-    files.push({ path: rel, source, root, specs: fileSpecs, inactive });
+    files.push({ path: rel, source, root, specs: fileSpecs });
     for (const r of reachLatchRefusals(fileSpecs)) {
       warn(
         "reach-latch-refused",

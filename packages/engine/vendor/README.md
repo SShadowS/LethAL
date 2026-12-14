@@ -641,12 +641,15 @@ Pre-commitment and outcome: `docs/superpowers/specs/2026-12-14-r14-tree-sitter-a
 - **Old against new, same LethAL code:** keys moved: fixtures 1, CDO 74, DO 80, DC 413, all
   `empty-block` and all on the list made with the old parser. 0 sites gained or lost, 0 ordinals
   moved, and the replacement text of all 382,680 specs is the same. Parse errors: 0 before, 0 after.
-- **Why the scheme goes up:** a file that had a parse error can gain a site that takes an older twin's
-  ordinal, so an old key would name another mutant (`r14-parser-keys.test.ts`).
-- **Three `#if` shapes parse for the first time.** A call whose `)` is in each arm needs no change. A
-  `local` inside `#if` is read from the arm the build compiles. A file with `#if` inside a parameter
-  list is refused by name (`directive-in-parameter-list`). `alc` accepts what we emit for the first
-  two, with the symbol set and not set.
+- **Why the scheme goes up:** a lone CR now ends a `//` comment, as in alc. A statement 4.6.0 hid in
+  the comment can take an older twin's ordinal, so an old key would name another mutant, in a file
+  with no parse error under either version (`r14-parser-keys.test.ts`).
+- **The `#if` shapes that parse for the first time are refused by name**
+  (`unhandled-directive-shape`, `UNHANDLED_KINDS` and `UNHANDLED_CHILDREN` in
+  `src/ast/preproc-arms.ts`): 14 new node kinds, and the new parent and child pairs that hold code.
+  LethAL's readers do not know them. For a call whose `)` is in each arm, `alc` refused what we
+  emitted (AL0111, AL0620), and hang refusals were lost. **At the next bump, compare the two
+  `node-types.json` files for new kinds and new pairs, and do the same.**
 
 ## Bumping the vendored WASM
 
