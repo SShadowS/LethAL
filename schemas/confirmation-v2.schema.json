@@ -185,6 +185,9 @@
             },
             "sharingACodeunit": {
               "type": "number"
+            },
+            "onlyAloneTests": {
+              "type": "number"
             }
           }
         }
