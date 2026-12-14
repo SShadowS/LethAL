@@ -112,7 +112,10 @@ This is not drift: it needs no flip and no earlier baseline.
 - **Which verdicts count:** `killed`, `timeout-killed`, `survived`, `known-survivor`, in any run of the chain, matched with R1409's own key (syntax, object, procedure, operator). A row of a lost batch or a degraded window counts as an error.
 - **The error:** `ResumeNoGreenBaselineError`, with its own text: no baseline test passes, the note with the cause (`noGreenBaselineNote`, with the backend's line, such as missing demo data), how many mutants have an earlier verdict, that those are kept, fix the cause, then resume.
   The drift event and warning still come first when there are flips. The refused run is abandoned as below.
-- **The red baseline is dropped,** on every batch with no green test, refused or not: the run's own snapshot, or the one it reused from another run (`dropBaselineInUse`). Kept, the next resume on bcdev would reuse it without running a test, for a cause that is gone.
+- **The text names the run that holds the verdicts:** the newest run of the chain that has one. When that is not the prior run, it says that resuming the prior run scores the batch again and that `--resume-run` with the named run carries them.
+- **The run's own red baseline is dropped** on every batch with no green test, refused or not. **A stored baseline in which none of this session's tests is green is never reused:** the baseline runs again (`resume-baseline-not-reused`). So a cause that is gone is seen at once.
+  The other run's row stays: with another `--tests-only` it can hold green tests that a later resume must compare with.
+- **Accepted:** a refusal where a newer run already keeps the held verdict from being carried. It is loud, and fixing the cause ends it.
 
 ## After a refusal, either kind
 
@@ -173,7 +176,7 @@ Session tests beside the ones for PR-595 in `r619-one-lend.test.ts`:
 19. The carry decision alone, as a table test: every outcome the loop has today. And the check adds nothing to the renumbered warning.
 20. Another batch size between the runs, so the same tree has another number: a flip is not missed, and a run that scored the batch itself causes no refusal. The same when the middle run reused its baseline under another number.
 21. All red with no flip to see: no stored baseline; after a server restart (in `orchestrator.test.ts`); and only an older run of the chain has the verdict. Each is refused, and the next resume carries the verdicts.
-22. All red and no earlier verdict: goes on as before, and the red baseline is not reused later. A red baseline reused from another run is dropped there.
+22. All red and no earlier verdict: goes on as before, and no run keeps its red baseline. A stored baseline with no green test is not reused, and stays with the run that stored it.
 
 Numbers 7, 15 and 18 are tests of the pure rule and of the carry decision, not sessions: the line rule and the restart have their own session tests.
 

@@ -409,7 +409,7 @@ describe("R1298: a resume refuses on baseline drift", () => {
     expect(b.drift[0]?.mutants.length).toBeGreaterThan(0);
     const text = refusedWith(b, ResumeNoGreenBaselineError);
     expect(text).toContain("batch 1:");
-    expect(text).toContain(`${later.length} of them have a verdict from an earlier run`);
+    expect(text).toContain(`${later.length} of them have a verdict from run ${a.id}.`);
     expect(text).toContain("--accept-baseline-drift does not cover this case");
     expect(b.rows.filter((r) => r.batch === 1)).toEqual([]);
     // Batch 0's red baseline is kept and met again, so the flag is needed again; batch 1's is run 1's green one.
@@ -433,7 +433,7 @@ describe("R1298: a resume refuses on baseline drift", () => {
       const b = await s.run({ red: ALL_RED }, { resume: "last", ...flag });
       expect(b.drift.flatMap((d) => d.tests)).toEqual([]);
       expect(refusedWith(b, ResumeNoGreenBaselineError)).toContain(
-        `${a.rows.length} of them have a verdict from an earlier run`,
+        `${a.rows.length} of them have a verdict from run ${a.id}.`,
       );
       expect(b.rows).toEqual([]);
       const again = await s.run({}, { resume: b.id });
@@ -454,7 +454,13 @@ describe("R1298: a resume refuses on baseline drift", () => {
     s.store.db.run("UPDATE runs SET finished_at = NULL WHERE id = ?", [b.id]);
     s.store.db.run("DELETE FROM mutants WHERE run_id = ?", [b.id]);
     const c = await s.run({ covers: SHARED, red: ALL_RED }, { resume: b.id });
-    expect(refusedWith(c, ResumeNoGreenBaselineError)).toContain("batch 0:");
+    const text = refusedWith(c, ResumeNoGreenBaselineError);
+    expect(text).toContain("batch 0:");
+    // Resuming run 2 carries nothing of run 1's, so the text names run 1, and that resume does carry them.
+    expect(text).toContain(`--resume-run ${a.id}\` carries run ${a.id}'s`);
+    const d = await s.run({ covers: SHARED }, { resume: a.id });
+    expect(d.rows).toHaveLength(a.rows.length);
+    expect(d.rows.every((r) => r.carried === 1)).toBe(true);
   });
 
   test("no test is green and no earlier run has a verdict there: goes on as before, and its red baseline is not kept", async () => {
@@ -466,6 +472,8 @@ describe("R1298: a resume refuses on baseline drift", () => {
     // (Named by id: a plain `--resume` skips a run with only errors.)
     const b = await s.run({ red: ALL_RED, reuse: true }, { resume: a.id });
     expect(b.error).toBeUndefined();
+    const snapshots = s.store.db.query("SELECT run_id FROM baseline_snapshots").all();
+    expect(snapshots).toEqual([]); // neither run 1 (no resume) nor run 2 kept its red baseline
     expect(b.rows.every((r) => r.verdict === "error")).toBe(true);
     s.store.db.run("UPDATE runs SET finished_at = NULL WHERE id = ?", [b.id]);
     const c = await s.run({ reuse: true }, { resume: b.id });
@@ -473,20 +481,29 @@ describe("R1298: a resume refuses on baseline drift", () => {
     expect(c.rows.every((r) => r.verdict === "survived")).toBe(true);
   });
 
-  test("an all-red baseline reused from another run is dropped there too", async () => {
+  test("a stored baseline with no green test of this session is not reused, and stays with the run that stored it", async () => {
     const s = await setup();
     const a = await s.run({});
+    const kept = () =>
+      s.store.db
+        .query("SELECT COUNT(*) AS n FROM baseline_snapshots WHERE run_id = ?")
+        .get(a.id) as { n: number };
     // A store from before this rule can hold a red baseline beside good verdicts.
     s.store.db.run(
       `UPDATE baseline_snapshots SET payload = replace(payload, '"outcome":"pass"', '"outcome":"fail"')`,
     );
     s.store.db.run("UPDATE runs SET finished_at = NULL WHERE id = ?", [a.id]);
-    const b = await s.run({ reuse: true }, { resume: a.id });
-    expect(b.codes).toContain("resume-baseline-reused");
+    // Still red: the tests ran, and only this run's own baseline is dropped. (Run 1's can hold another scope's tests.)
+    const b = await s.run({ reuse: true, red: ALL_RED }, { resume: a.id });
+    expect(b.codes).toContain("resume-baseline-not-reused");
+    expect(b.codes).not.toContain("resume-baseline-reused");
     refusedWith(b, ResumeNoGreenBaselineError);
+    expect(kept().n).toBe(1);
+    // The cause is gone: the next resume goes on at once.
     const c = await s.run({ reuse: true }, { resume: a.id });
     expect(c.error).toBeUndefined();
-    expect(c.codes).not.toContain("resume-baseline-reused");
+    expect(c.backend.baselineRuns.size).toBe(3);
+    expect(c.rows.every((r) => r.carried === 1)).toBe(true);
   });
 
   test("a partly red refusal keeps its snapshot: the next resume reuses it and is refused again", async () => {

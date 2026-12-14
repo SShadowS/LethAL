@@ -162,12 +162,18 @@ export function resumeNoGreenBaselineMessage(a: {
   readonly batchIndex: number;
   /** The batch's own note: what the tests failed with. */
   readonly note: string;
-  /** Mutants of the batch with a kill or a survivor in an earlier run of the chain. */
+  /** Mutants of the batch with a kill or a survivor in run `heldBy`, the newest of the chain that has one. */
   readonly held: number;
+  readonly heldBy: number;
   readonly priorRunId: number;
   readonly scoredAgain: number;
 }): string {
-  return `resume-no-green-baseline-refused: batch ${a.batchIndex}: no baseline test passes, so none of its mutants can be scored: ${a.note}. ${a.held} of them have a verdict from an earlier run. Going on would record an error for each, and a newer error keeps the earlier verdict from being carried (R1409). The earlier verdicts are kept. Fix the cause, then resume run ${a.priorRunId} again. --accept-baseline-drift does not cover this case.${scoredAgainText(a.scoredAgain, a.priorRunId)} (R1298)`;
+  // A resume reads the named run's rows only.
+  const elsewhere =
+    a.heldBy === a.priorRunId
+      ? ""
+      : ` Run ${a.priorRunId} has no verdict in this batch, so resuming it scores the batch again; \`--resume-run ${a.heldBy}\` carries run ${a.heldBy}'s.`;
+  return `resume-no-green-baseline-refused: batch ${a.batchIndex}: no baseline test passes, so none of its mutants can be scored: ${a.note.replace(/\.$/, "")}. ${a.held} of them have a verdict from run ${a.heldBy}. Going on would record an error for each, and a newer error keeps the earlier verdict from being carried (R1409). The earlier verdicts are kept. Fix the cause, then resume run ${a.priorRunId} again.${elsewhere} --accept-baseline-drift does not cover this case.${scoredAgainText(a.scoredAgain, a.priorRunId)} (R1298)`;
 }
 
 export function resumeBaselineDriftMessage(a: {

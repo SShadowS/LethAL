@@ -7951,7 +7951,22 @@ async function scoreBatch(scope: BatchScope, input: ScoreBatchInput): Promise<Sc
         const inScope = new Set(tests.map(testKeyOf));
         const kept = reused.baseline.filter((b) => inScope.has(testKeyOf(b.ref)));
         const have = new Set(kept.map((b) => testKeyOf(b.ref))).size;
-        if (have === inScope.size) {
+        // R1298: with no green test among them, the cause may be gone by now, and taking it as it is would refuse or
+        // fail the batch without asking. Its row stays: it can hold another session's green tests.
+        const noGreen =
+          kept.length > 0 &&
+          !kept.some(
+            (b) =>
+              b.verdict.outcome === "pass" && testPageRefusedVerdict(scope, b.ref) === undefined,
+          );
+        if (have === inScope.size && noGreen) {
+          emit({
+            type: "warning",
+            code: "resume-baseline-not-reused",
+            message: `[lethal] resume-baseline-not-reused: in the stored baseline (run ${reused.runId} batch ${reused.batchIndex}) none of this session's ${inScope.size} tests passed, so batch ${batchIdx}'s baseline runs again (R1298).`,
+          });
+          reused = undefined;
+        } else if (have === inScope.size) {
           reused = { ...reused, baseline: kept };
         } else {
           // PR-47: the drop was silent. Named now; the decision is unchanged.
@@ -12415,24 +12430,28 @@ async function runSessionBody(
         const refuseNoGreen = (note: string): void => {
           if (resumeState === undefined) return;
           const priorRunId = resumeState.runId;
-          const has = cfg.store.heldVerdictKeys(cfg.store.resumeChain(priorRunId).runs);
-          const held = execute.filter((m) => has.has(looseMutantKey(identityKeyOf(m)))).length;
-          if (held === 0) return;
-          throw new ResumeNoGreenBaselineError(
-            resumeNoGreenBaselineMessage({
-              batchIndex: batchIdx,
-              note,
-              held,
-              priorRunId,
-              scoredAgain: cfg.store.scoredByRun(runId),
-            }),
-          );
+          for (const heldBy of cfg.store.resumeChain(priorRunId).runs) {
+            const has = cfg.store.heldVerdictKeys(heldBy);
+            const held = execute.filter((m) => has.has(looseMutantKey(identityKeyOf(m)))).length;
+            if (held === 0) continue;
+            throw new ResumeNoGreenBaselineError(
+              resumeNoGreenBaselineMessage({
+                batchIndex: batchIdx,
+                note,
+                held,
+                heldBy,
+                priorRunId,
+                scoredAgain: cfg.store.scoredByRun(runId),
+              }),
+            );
+          }
         };
         if (greenTests.length === 0) {
           const note = noGreenBaselineNote(baseline, cfg.backend.baselineNote?.());
           // Review 5: an all-red batch still names its flips (no test covers anything now).
           checkDrift(new Map());
-          cfg.store.dropBaselineInUse(runId, batchIdx);
+          // Always this run's own row: a stored baseline with no green test is never reused.
+          cfg.store.dropBaselineSnapshot(runId, batchIdx);
           refuseNoGreen(note);
           for (const m of execute) {
             record(cfg.store, runId, m, "error", outcomes, batchIdx, emit, undefined, note);

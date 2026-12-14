@@ -237,10 +237,18 @@ describe("R1298: driftTouched", () => {
   });
 
   test("R1298: the no-green refusal has its own text, and the cost only when there is one", () => {
-    const args = { batchIndex: 1, note: "THE NOTE", held: 4, priorRunId: 3, scoredAgain: 0 };
+    const args = {
+      batchIndex: 1,
+      note: "THE NOTE.",
+      held: 4,
+      heldBy: 3,
+      priorRunId: 3,
+      scoredAgain: 0,
+    };
     const text = resumeNoGreenBaselineMessage(args);
     expect(text).toContain("batch 1: no baseline test passes");
-    expect(text).toContain("THE NOTE. 4 of them have a verdict from an earlier run.");
+    expect(text).toContain("THE NOTE. 4 of them have a verdict from run 3.");
+    expect(text).not.toContain("--resume-run");
     expect(text).toContain("Fix the cause, then resume run 3 again.");
     expect(text).toContain("--accept-baseline-drift does not cover this case");
     expect(text).not.toContain("scores them again");
