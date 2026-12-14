@@ -295,7 +295,8 @@ mod tests {
     fn a_field_the_lookup_cannot_find_is_not_a_field_target() {
         // The ERROR node's identifier carries field `name` from a hidden child, but
         // child_by_field_id on the ERROR node returns nothing, so it is not a target.
-        let f = parse_units(&units("codeunit 50100 X { procedure P() begin if then end; }"));
+        // R14: tree-sitter-al 5.4.0 recovers from `begin if then end;` with no such child; a missing `begin` still gives one.
+        let f = parse_units(&units("codeunit 50100 X { procedure P() end; }"));
         let error = (0..f.kind.len()).find(|&i| f.kind_names[f.kind[i] as usize] == "ERROR");
         let error = error.expect("the broken snippet has an ERROR node");
         let name = (0..f.kind.len()).find(|&i| {
