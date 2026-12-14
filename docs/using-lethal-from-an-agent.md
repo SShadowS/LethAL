@@ -1240,6 +1240,13 @@ be wrong** (the same holds for a global or a table it uses): run without the fla
 new test is what might kill them. `--no-kill-ledger` (bcdev) can help in a first run where most mutants survive: the one measured
 pair, 318 mutants of one file, took 0.69 of the default's test time, but its kills took longer (R1235). Do not expect that figure elsewhere.
 
+**A BC run can report `survived` for a mutant that your tests kill (R1412).** The default tries a procedure's earlier killers first. If one test leaves
+state that another test of the same codeunit fails on (a value in a single-instance codeunit, for example), that can put the failing test first; it then
+passes, and the mutant survives. Measured on BC on a fixture built for it: four of its 52 survivors were killed with `--no-kill-ledger`. Nobody has measured
+how often it happens in a real app. Until the default changes, `--no-kill-ledger` avoids this gap: every mutant's tests run in one fixed order, whatever was
+killed before. It does not promise more than that. The order is narrowest test first, then name, not the order your CI runs (R1235), so a kill that needs the
+declared order can still be missed, and a kill that rests on the default's own order becomes `survived`.
+
 **`--skip-known-survivors` checks each survivor's tests (R644).** A survivor ran only against the
 tests that passed at its run's baseline, and its row records them. After this session's baseline, a
 survivor is skipped only when every test that covers it now is one it ran against then. Otherwise it

@@ -131,6 +131,8 @@
     "skill-frontmatter.test.ts",
     "verify.ts",
     "verify.test.ts",
+    "verify-native.ts",
+    "verify-native.test.ts",
     "coord-status.ts",
     "coord-status.test.ts",
     "coord-sh.test.ts",
