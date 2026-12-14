@@ -97,6 +97,8 @@ export interface ElementsReport {
       /** R199: for the page's scope box: a run stopped early, and `notRunLine`, which goes beside every score (PR-381). */
       readonly timeBudget?: SessionReport["timeBudget"];
       readonly notRunText?: string;
+      /** R1423: the run was quarantined. Not the reason: it can name a server, and a page is passed on. */
+      readonly quarantined?: true;
     };
   };
 }
@@ -234,7 +236,9 @@ export const ELEMENTS_BUNDLE_INTEGRITY =
 /**
  * R199: what the viewer does not show: that the score is not a whole project's, and which of its two figures is
  * LethAL's. From the report's own `validity`; nothing for a run that measured the whole project. `reliability` alone does
- * not say that: it stays `full` on a run stopped early and on a hybrid run's BC half, which only their caveats name.
+ * not say that in a report from before R1423: there it can be `full` on a run stopped early, a quarantined run and a hybrid
+ * run's BC half, and old reports are exported too, so their caveat, `timeBudget` and `quarantined` are read here. An old
+ * quarantined report can hold a false `afterMainPass`, so `quarantined` is asked first.
  */
 function scopeHeader(run: ElementsReport["config"]["lethal"]): string[] {
   if (run.validity === undefined || run.counts === undefined)
@@ -242,7 +246,9 @@ function scopeHeader(run: ElementsReport["config"]["lethal"]): string[] {
       "this report has no `validity` or no `counts` (it is older than they are), so a page could not say what its score covers. Export it with --format mutation-elements, or run LethAL again.",
     );
   const { reliability, scoreDescribes, caveats, baselineTests } = run.validity;
-  const stoppedEarly = run.timeBudget !== undefined && run.timeBudget.afterMainPass !== true;
+  const stoppedEarly =
+    run.quarantined === true ||
+    (run.timeBudget !== undefined && run.timeBudget.afterMainPass !== true);
   if (reliability === "full" && !caveats.includes("narrowed") && !stoppedEarly) return [];
   const score = run.mutationScore === null ? "n/a" : `${(run.mutationScore * 100).toFixed(1)}%`;
   const notInScore = [
@@ -463,6 +469,7 @@ export async function toMutationElements(
             : {}),
           ...(report.timeBudget !== undefined ? { timeBudget: report.timeBudget } : {}),
           ...(notRunText !== undefined ? { notRunText } : {}),
+          ...(report.quarantined !== undefined ? { quarantined: true as const } : {}),
         },
       },
     },

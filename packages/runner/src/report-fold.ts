@@ -162,6 +162,8 @@ export interface FoldedReport {
   readonly baselineGreen: boolean;
   readonly batches: number;
   readonly outcomes: readonly SessionOutcome[];
+  /** R1423: `mutation-set-generated.deployedCount`: the mutants this session set out to give a row. */
+  readonly plannedMutants: number;
   readonly unsupportedTests: readonly string[];
   /**
    * The merged record of every site or file this run deliberately did not mutate — see
@@ -620,6 +622,7 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
   let sawSessionFinished = false;
 
   let totalFiles = 0;
+  let plannedMutants = 0;
   let notInstrumentedFiles: readonly NotInstrumentedFile[] = [];
   let refusedFiles: readonly RefusedExcludedFile[] = [];
   let hangRefusedFiles: readonly HangRefusedFile[] = [];
@@ -805,6 +808,7 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
     switch (e.type) {
       case "mutation-set-generated":
         sawMutationSetGenerated = true;
+        plannedMutants = e.deployedCount;
         totalFiles = e.totalFiles;
         notInstrumentedFiles = e.notInstrumentedFiles;
         refusedFiles = e.refusedFiles ?? [];
@@ -1473,6 +1477,7 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
     baselineGreen,
     batches: deployPhaseEntries,
     outcomes,
+    plannedMutants,
     unsupportedTests: [...unsupportedTests].sort(),
     excludedSites: buildExcludedSites({
       skipped: notInstrumentedFiles,
