@@ -5675,7 +5675,11 @@ describe("R1004: the warm-up leaves out the tests the baseline refused by name",
     );
     await baseline(r.b, SUITE_ABC);
     const seen: string[] = [];
-    r.b.setNotify((c) => seen.push(c));
+    const texts: string[] = [];
+    r.b.setNotify((c, m) => {
+      seen.push(c);
+      texts.push(m);
+    });
     const out = await r.b.prefetchMutants(plans(["M0001"], [ref("A")])).catch((e: unknown) => e);
     expect(out).not.toBeInstanceOf(Error);
     const warmups = r.serve.requests.filter((q) => q.ids.every((i) => i.startsWith("NONE|")));
@@ -5688,6 +5692,9 @@ describe("R1004: the warm-up leaves out the tests the baseline refused by name",
     expect(cuOf(warmups[1])).toEqual([`Codeunit${CU}.B`]);
     expect(seen).toContain("al-runner-v3-selected-only-scan-gap");
     expect(seen).toContain("al-runner-v3-warmup-mid-cut"); // R1391: the re-sent cut is B alone
+    expect(texts.join("\n")).toContain(
+      `codeunit ${CU} without b (al-runner's test scan missed a test of it, so it is never flagged)`,
+    );
     expect(r.serve.daemons).toHaveLength(1); // re-sent on the daemon it proves
     expect(r.serve.closes).toEqual([]);
   });
@@ -5732,7 +5739,13 @@ describe("R1004: the warm-up leaves out the tests the baseline refused by name",
     /** The notices of one session after `mutants` prefetches, and the last prefetch's result. */
     const session = async (
       tests: Record<number, string[]>,
-      o: { flipped?: string; discovered?: readonly TestMethodRef[]; mutants?: string[] } = {},
+      o: {
+        flipped?: string;
+        discovered?: readonly TestMethodRef[];
+        mutants?: string[];
+        /** Each mutant in a session of its own on the same backend. */
+        ownSessions?: boolean;
+      } = {},
     ) => {
       const suite = suiteOf(tests);
       const r = asSource(
@@ -5749,8 +5762,10 @@ describe("R1004: the warm-up leaves out the tests the baseline refused by name",
       r.b.setNotify((c, m) => seen.push([c, m]));
       const keep = suite.filter((t) => !tests[t.codeunitId]?.includes(`${t.method}!`));
       let out: unknown;
-      for (const id of o.mutants ?? ["M0001"])
+      for (const id of o.mutants ?? ["M0001"]) {
+        if (o.ownSessions === true) r.b.setNotify((c, m) => seen.push([c, m]));
         out = await r.b.prefetchMutants(plans([id], keep)).catch((e: unknown) => e);
+      }
       return { r, out, notes: seen.filter(([c]) => c === CODE).map(([, m]) => m ?? "") };
     };
 
@@ -5767,11 +5782,25 @@ describe("R1004: the warm-up leaves out the tests the baseline refused by name",
       );
     });
 
-    test("a codeunit whose baseline is not its discovered tests", async () => {
+    // Red: no `midCutNoted.clear()` in setNotify.
+    test("the next session on the same backend is told again", async () => {
+      const { notes } = await session(
+        { [CU]: ["A!", "B"] },
+        { mutants: ["M0001", "M0002"], ownSessions: true },
+      );
+      expect(notes).toHaveLength(2);
+    });
+
+    test("a codeunit whose baseline is not its discovered tests: one more, or another name", async () => {
       const tests = { [CU]: ["A", "B!", "C"] };
-      const { notes } = await session(tests, { discovered: [...suiteOf(tests), ref("D")] });
-      expect(notes).toHaveLength(1);
-      expect(notes[0]).toContain("(its baseline tests are not its discovered tests)");
+      for (const discovered of [
+        [...suiteOf(tests), ref("D")],
+        [ref("A"), ref("B"), ref("D")],
+      ]) {
+        const { notes } = await session(tests, { discovered });
+        expect(notes).toHaveLength(1);
+        expect(notes[0]).toContain("(its baseline tests are not its discovered tests)");
+      }
     });
 
     // Red: note it after the warm-up is judged.
