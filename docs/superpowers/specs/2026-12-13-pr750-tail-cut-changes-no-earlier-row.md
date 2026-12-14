@@ -144,7 +144,7 @@ uncut; tail cut of `E` alone, flagged (it keeps the refused `D`); tail cut from 
 |---|---|---|
 | `matches` | in all four tail cuts: every kept test has one row equal to its uncut row (status and full text), and every excluded test has NO row | pass |
 | `diverged` | any of that is false; the line names the request, the test and both rows | **gate-fail** |
-| `unmeasurable` | a daemon or a request gave no answer, or the uncut answer does not have five rows, or uncut `A` does not pass, or uncut `E`'s text does not hold its own text (`E: N <n>, D ran <Yes or No>`) | infra-fail |
+| `unmeasurable` | the uncut request or a tail cut gave no answer (the mid cut never decides), or the uncut answer does not have five rows, or uncut `A` does not pass, or uncut `E`'s text does not hold its own text (`E: N <n>, D ran <Yes or No>`) | infra-fail |
 
 - **`A` must pass and `E` must have run,** or a codeunit refused as a whole would equal itself in every request and read `matches`. Neither reads a
   sequence an earlier test changed. `E` need not be a plain fail (corrected 2026-12-14, before the code): on a71594324 `B` is refused, so al-runner
