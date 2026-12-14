@@ -144,10 +144,11 @@ uncut; tail cut of `E` alone, flagged (it keeps the refused `D`); tail cut from 
 |---|---|---|
 | `matches` | in all four tail cuts: every kept test has one row equal to its uncut row (status and full text), and every excluded test has NO row | pass |
 | `diverged` | any of that is false; the line names the request, the test and both rows | **gate-fail** |
-| `unmeasurable` | a daemon or a request gave no answer, or the uncut answer does not have five rows, or uncut `A` does not pass, or uncut `E` is not a plain fail with its own text | infra-fail |
+| `unmeasurable` | a daemon or a request gave no answer, or the uncut answer does not have five rows, or uncut `A` does not pass, or uncut `E`'s text does not hold its own text (`E: N <n>, D ran <Yes or No>`) | infra-fail |
 
-- **`A` and `E` must give their status,** or a codeunit refused as a whole would equal itself in every request and read `matches`. Neither reads a
-  sequence an earlier test changed.
+- **`A` must pass and `E` must have run,** or a codeunit refused as a whole would equal itself in every request and read `matches`. Neither reads a
+  sequence an earlier test changed. `E` need not be a plain fail (corrected 2026-12-14, before the code): on a71594324 `B` is refused, so al-runner
+  refuses `E` too, after running it, because it reads `N`. Its own text still stands at the end of that refusal, and that proves it ran.
 - **`B`, `C` and `D` have no required status.** A build like a71594324, which refuses such reads with or without a cut, keeps the assumption and must pass.
 - When the uncut rows are not pass, pass, fail, refused, fail, the line adds `fixture no longer exercises the prefix rule`. It does not fail the gate,
   but the fact is weaker there, so whoever moves `current` files it.
@@ -161,7 +162,30 @@ uncut; tail cut of `E` alone, flagged (it keeps the refused `D`); tail cut from 
 **Pre-commitment:** before the code, the six answers of the app on `current` are recorded here, with the exact texts. Uncut `E` must show `DRan` set: if
 `D` is refused before its first statement, the line about excluded tests could never appear, and `D` needs another refusal. "Its own text" for `E` means the
 fixed part; `N` may be lower on a build that refuses `B`. The gate page
-and the fact counts (53 today) move in the same commit.
+and the fact counts (53 today, 54 with this fact) move in the same commit.
+
+**The answers, measured 2026-12-14 before the code** (codeunits 50830 and 50831; private log `/coord/handoff/PR-750/part2-fixture.log`). c45721d7d
+(`current`) and 0419267d4 give the same answers to all six requests:
+
+| Request | A | B | C | D | E |
+|---|---|---|---|---|---|
+| uncut | pass | pass | fail `C: current 101, N 2` | refused (1) | fail `E: N 2, D ran Yes` (2) |
+| tail cut of `E`, flagged | pass | pass | the same | the same | no row |
+| tail cut from `D`, flagged | pass | pass | the same | no row | no row |
+| tail cut from `D`, unflagged | pass | pass | the same | no row | no row |
+| tail cut after `B`, flagged | pass | pass | no row | no row | no row |
+| mid cut of `D`, unflagged | pass | **refused** (3) | **refused** (3) | no row | fail `E: N 1, D ran No` (2) |
+
+1. `NotRun: out-of-scope: an outbound HTTP request that a test handler does not answer: the runtime never opens a connection (ADR-027). To run the test, bind
+   an [HttpClientHandler] that answers the request, or set TestHttpRequestPolicy = BlockOutboundRequests on the test codeunit to get BC's error for it`
+2. Then a second line, `ran after refused test ...; the missing state may cause this`. No cut keeps `E`, so it is never compared.
+3. `NotRun: out-of-scope: an earlier test of this codeunit, A_TakesNumber, changed number sequence 'LETHALTAILCUT' that existed before it: what the rollback of
+   TestIsolation = Function leaves of it is not measured (only a new NumberSequence.Insert and the shapes of assumption runner-function-storage are)`
+
+So the reading on `current` must be `matches`, with no `fixture no longer exercises` note, the mid cut moving `B` and `C`, and no excluded test run.
+
+a71594324: `A` passes, and `B`, `C` (text 3), `D` and `E` are refused, uncut; every tail cut keeps its rows. Its mid cut's `E` ends in `D ran Yes`: there the
+excluded test still ran, as R1094 says. It must read `matches`, with the `fixture no longer exercises` note.
 
 **Tests and red checks:** the judge is a pure function over the six answers. Cases: each reading; a row that moves pass to refused, fail to pass,
 refused to pass; a changed text; a kept row missing; an excluded test that comes back; five refused rows, which must be `unmeasurable`; and the a71594324 shape, which must pass. Each
