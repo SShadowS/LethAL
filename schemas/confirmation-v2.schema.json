@@ -130,6 +130,18 @@
           },
           "note": {
             "type": "string"
+          },
+          "notSettled": {
+            "type": "string",
+            "enum": [
+              "bc-error",
+              "bc-no-coverage",
+              "not-recorded",
+              "no-v3-covering-test",
+              "refused-test-failed-on-bc",
+              "refused-test-not-run-on-bc",
+              "covering-test-not-run-on-bc"
+            ]
           }
         }
       }
@@ -168,6 +180,48 @@
         },
         "provenance": {
           "type": "string"
+        },
+        "noted": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "sent",
+            "killed",
+            "stubKilled",
+            "survivedRefusedTestRan",
+            "survivedRefusedTestDoesNotReach",
+            "survivedNoRefusedTest",
+            "notSettled"
+          ],
+          "properties": {
+            "sent": {
+              "type": "number"
+            },
+            "killed": {
+              "type": "number"
+            },
+            "stubKilled": {
+              "type": "number"
+            },
+            "survivedRefusedTestRan": {
+              "type": "number"
+            },
+            "survivedRefusedTestDoesNotReach": {
+              "type": "number"
+            },
+            "survivedNoRefusedTest": {
+              "type": "number"
+            },
+            "notSettled": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "number"
+              }
+            },
+            "testsPassedOnNeitherSide": {
+              "type": "number"
+            }
+          }
         },
         "survivorsBesideUnrunTests": {
           "type": "object",

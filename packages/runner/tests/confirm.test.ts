@@ -4,7 +4,13 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { dedupeSpecs, identitySiteKey, numberIdentityOrdinals } from "@lethal/schemata";
-import { V3_ONLY_ALONE_NOTE, V3_REFUSED_NEARBY_TAG } from "../src/al-runner-v3-backend";
+import {
+  V3_ONLY_ALONE_NOTE,
+  V3_REFUSED_NEARBY_TAG,
+  V3_REFUSED_READER_TAG,
+  refusedNearbyNoteOf,
+  refusedNearbyTests,
+} from "../src/al-runner-v3-backend";
 import type { CompiledArtifact } from "../src/artifact";
 import type {
   BackendCapabilities,
@@ -52,7 +58,7 @@ import {
   scopeOfReport,
   sha256Hex,
 } from "../src/confirm";
-import type { RunEvent } from "../src/events";
+import type { MutantPrune, RunEvent } from "../src/events";
 import { keyOf } from "../src/mutant-key";
 import {
   generateMutationSet,
@@ -209,7 +215,7 @@ function marked(
 ): SessionReport {
   return { ...report, mutants: report.mutants.map((m, i) => ({ ...m, ...edit(m, i) })) };
 }
-const NOTE = `${V3_REFUSED_NEARBY_TAG} Other.t: refused by v3`;
+const NOTE = refusedNearbyNoteOf(["Other.t"]);
 
 function confirmInput(report: SessionReport): { input: unknown; inputSha256: string } {
   const text = JSON.stringify(report);
@@ -992,7 +998,7 @@ describe("mergeConfirmation: the final-verdict rule", () => {
     // PR-381: v3Rows is an al-runner-v3 report with survivors and no `notRunAtBaseline`, so a reader
     // says it was not recorded rather than staying silent.
     expect(c.totals.provenance).toBe(
-      "4 survivors, 2 of them measured on BC; tests not run at baseline: not recorded in this report",
+      "4 survivors, 2 of them measured on BC; of 5 noted mutants sent, BC did not settle 3 (bc-error 1, not-recorded 2); tests that passed on neither side: not recorded; tests not run at baseline: not recorded in this report",
     );
     expect(renderConfirmation(c).some((l) => l.includes(c.totals.provenance))).toBe(true);
   });
@@ -1001,7 +1007,7 @@ describe("mergeConfirmation: the final-verdict rule", () => {
 describe("mergeConfirmation: PR-381 (R1197) survivors beside tests v3 did not run at baseline", () => {
   const rows: Row[] = [
     { verdict: "survived", failureNote: NOTE }, // 0 -> BC kills: settled, not counted
-    { verdict: "survived", failureNote: NOTE }, // 1 -> BC survives: measured on BC, not counted
+    { verdict: "survived", failureNote: NOTE, coveringTests: ["C.T"] }, // 1 -> BC survives and settles it: not counted
     { verdict: "survived", failureNote: NOTE }, // 2 -> BC error: still v3's survivor
     { verdict: "survived" }, // 3 unconfirmed: v3's survivor
     { verdict: "killed" }, // 4
@@ -1012,9 +1018,9 @@ describe("mergeConfirmation: PR-381 (R1197) survivors beside tests v3 did not ru
     2: { verdict: "error" as const, failureNote: "TestPage unsupported" },
   };
   const withField = (extra: Partial<SessionReport>) => {
-    const p = pair({ v3: rows, bc });
+    const p = pair({ v3: rows, bc, bcExtra: { baselinePassed: ["Other.t"] } });
     // A stored whole-run result that the subset must NOT use: the merge recomputes over the survivors
-    // still measured by v3.
+    // BC did not settle.
     return {
       ...p,
       v3: {
@@ -1025,7 +1031,7 @@ describe("mergeConfirmation: PR-381 (R1197) survivors beside tests v3 did not ru
     };
   };
 
-  test("only survivors still measured by v3 are counted, in the provenance and totals", () => {
+  test("only survivors BC did not settle are counted, in the provenance and totals", () => {
     const c = merge(withField({ notRunAtBaseline: ["X. Y Tests.Refused", "Z.T"] }));
     expect(c.totals.survivorsBesideUnrunTests).toEqual({
       survivors: 2,
@@ -1033,7 +1039,7 @@ describe("mergeConfirmation: PR-381 (R1197) survivors beside tests v3 did not ru
       sharingACodeunit: 1,
     });
     expect(c.totals.provenance).toBe(
-      "3 survivors, 1 of them measured on BC; 2 survivors, all in a run with 2 tests v3 did not run at baseline (refused, timed out or stopped; such a test kills nothing, so a survivor only it would kill is unknown); 1 carry the nearby tag (a hint, not a bound)",
+      "3 survivors, 1 of them measured on BC; of 3 noted mutants sent, BC did not settle 1 (bc-error 1); 2 tests passed on neither side, so a mutant only they would kill is not shown; 2 survivors, all in a run with 2 tests v3 did not run at baseline (refused, timed out or stopped; such a test kills nothing, so a survivor only it would kill is unknown); 1 carry the nearby tag (a hint, not a bound)",
     );
     expect(c.confirmationVersion).toBe(2);
   });
@@ -1052,7 +1058,9 @@ describe("mergeConfirmation: PR-381 (R1197) survivors beside tests v3 did not ru
   test("the twin: no not-run test recorded, no text and no counts", () => {
     const c = merge(withField({ notRunAtBaseline: [] }));
     expect(c.totals.survivorsBesideUnrunTests).toBeUndefined();
-    expect(c.totals.provenance).toBe("3 survivors, 1 of them measured on BC");
+    expect(c.totals.provenance).toBe(
+      "3 survivors, 1 of them measured on BC; of 3 noted mutants sent, BC did not settle 1 (bc-error 1); 0 tests passed on neither side, so a mutant only they would kill is not shown",
+    );
   });
 
   test("a known-survivor counts as a survivor in the provenance, as the sentence counts it", () => {
@@ -1060,7 +1068,157 @@ describe("mergeConfirmation: PR-381 (R1197) survivors beside tests v3 did not ru
       v3: [{ verdict: "survived", failureNote: NOTE }, { verdict: "known-survivor" }],
     });
     const c = merge({ ...p, v3: { ...p.v3, notRunAtBaseline: [] } as SessionReport });
-    expect(c.totals.provenance).toBe("2 survivors, 1 of them measured on BC");
+    expect(c.totals.provenance).toStartWith("2 survivors, 1 of them measured on BC;");
+  });
+});
+
+describe("mergeConfirmation: PR-858, does BC's answer settle a noted mutant", () => {
+  const READER = `${V3_REFUSED_READER_TAG} X.r ran before covering test T`;
+  /** One noted v3 survivor covered by C.A and C.B, whose note names R.x; BC `survived` after running C.A and C.B. */
+  function one(
+    v3: Partial<MutantOutcome> = {},
+    bcRow: Partial<MutantOutcome> = {},
+    bcExtra: Partial<SessionReport> = {},
+  ) {
+    const p = pair({
+      v3: [
+        {
+          verdict: "survived",
+          failureNote: refusedNearbyNoteOf(["R.x"]),
+          coveringTests: ["C.A", "C.B"],
+          ...v3,
+        },
+      ],
+      bc: { 0: { verdict: "survived", ...bcRow } },
+      bcExtra: {
+        baselinePassed: ["C.A", "C.B", "R.x"],
+        notRunAtBaseline: [],
+        unsupportedTests: [],
+        ...bcExtra,
+      },
+    });
+    const c = merge({ ...p, v3: { ...p.v3, notRunAtBaseline: ["R.x"] } as SessionReport });
+    const noted = c.totals.noted;
+    if (noted === undefined) throw new Error("no noted totals");
+    // The parts add up to the rows sent, whatever the case.
+    const { sent, notSettled, testsPassedOnNeitherSide: _n, ...parts } = noted;
+    const sum = (o: Record<string, number>) => Object.values(o).reduce((a, b) => a + b, 0);
+    expect(sum(parts) + sum(notSettled)).toBe(sent);
+    return { c, noted, reason: c.mutants[0]?.notSettled };
+  }
+
+  test("settled, and how: the refused test ran on it; BC's coverage does not place it there; none is named", () => {
+    const ran = one({}, { coveringTests: ["C.A", "C.B", "r.X"] });
+    expect(ran.reason).toBeUndefined();
+    expect(ran.noted.survivedRefusedTestRan).toBe(1);
+    expect(one().noted.survivedRefusedTestDoesNotReach).toBe(1);
+    expect(one({ failureNote: READER }).noted.survivedNoRefusedTest).toBe(1);
+    // A settled survivor leaves the "check first" sentence.
+    expect(ran.c.totals.survivorsBesideUnrunTests).toBeUndefined();
+  });
+
+  test("a refused test that failed on BC settles nothing, though BC ran it", () => {
+    const r = one({}, {}, { baselinePassed: ["C.A", "C.B"], unsupportedTests: ["R.x"] });
+    expect(r.reason).toBe("refused-test-failed-on-bc");
+    expect(r.noted.testsPassedOnNeitherSide).toBe(1);
+    expect(r.c.totals.survivorsBesideUnrunTests?.survivors).toBe(1);
+    expect(renderConfirmation(r.c).join("\n")).toContain(
+      "of 1 noted mutants sent, BC did not settle 1 (refused-test-failed-on-bc 1); 1 tests passed on neither side",
+    );
+    // No verdict and no score moves.
+    expect(r.c.mutants[0]).toMatchObject({ finalVerdict: "survived", measuredBy: "bcdev" });
+  });
+
+  test("a refused test BC did not run settles nothing, whatever list it stands in", () => {
+    const left = { baselinePassed: ["C.A", "C.B"] };
+    expect(one({}, {}, left).reason).toBe("refused-test-not-run-on-bc");
+    const both = { ...left, unsupportedTests: ["R.x"], notRunAtBaseline: ["R.x"] };
+    expect(one({}, {}, both).reason).toBe("refused-test-not-run-on-bc");
+  });
+
+  test("names are compared whole: T.Post is not T.PostTwice", () => {
+    const r = one(
+      { failureNote: refusedNearbyNoteOf(["T.Post"]) },
+      {},
+      { baselinePassed: ["C.A", "C.B", "T.PostTwice"] },
+    );
+    expect(r.reason).toBe("refused-test-not-run-on-bc");
+  });
+
+  test("a v3 covering test that did not run on the mutant on BC settles nothing, with either tag", () => {
+    for (const note of [refusedNearbyNoteOf(["R.x"]), READER]) {
+      const r = one({ failureNote: note }, { coveringTests: ["C.A"] });
+      expect(r.reason, note).toBe("covering-test-not-run-on-bc");
+    }
+    const pruned = one({}, { prune: { prunedTests: ["C.B"] } as unknown as MutantPrune });
+    expect(pruned.reason).toBe("covering-test-not-run-on-bc");
+  });
+
+  test("what is not recorded is not settled", () => {
+    const tag = V3_REFUSED_NEARBY_TAG;
+    const good = refusedNearbyNoteOf(["R.x"]);
+    for (const note of [refusedNearbyNoteOf([]), `${tag} R.x`, `${good} ${good}`]) {
+      expect(one({ failureNote: note }).reason, note).toBe("not-recorded");
+    }
+    const p = pair({
+      v3: [{ verdict: "survived", failureNote: good, coveringTests: ["C.A"] }],
+    });
+    expect(merge(p).mutants[0]?.notSettled).toBe("not-recorded");
+  });
+
+  test("BC error and no-coverage are not settled, beside a measured sample", () => {
+    const error = one({}, { verdict: "error" });
+    expect(error.reason).toBe("bc-error");
+    const none = one({}, { verdict: "no-coverage" });
+    expect(none.reason).toBe("bc-no-coverage");
+    // A BC no-coverage is no survivor in the final verdicts, so the not-run sentence does not count it.
+    expect(none.c.totals.byFinalVerdict).toEqual({ "no-coverage": 1 });
+    expect(none.c.totals.survivorsBesideUnrunTests).toBeUndefined();
+    const p = pair({
+      v3: [{ verdict: "survived", failureNote: NOTE }, { verdict: "survived" }],
+      bc: { 0: { verdict: "no-coverage" } },
+      sample: 1,
+    });
+    const c = merge(p);
+    expect(c.sample.verdict).toBe("agreement");
+    expect(c.totals.noted).toMatchObject({ sent: 1, notSettled: { "bc-no-coverage": 1 } });
+    // A sampled row has no note to settle.
+    expect(c.mutants[1]?.notSettled).toBeUndefined();
+  });
+
+  test("a v3 no-coverage mutant BC scores survived has nothing to compare, and is counted as a survivor", () => {
+    const r = one(
+      {
+        verdict: "no-coverage",
+        failureNote: `${V3_NOCOV_REFUSAL_LEAD}: x`,
+        coveringTests: [],
+      },
+      { coveringTests: ["C.A"] },
+    );
+    expect(r.reason).toBe("no-v3-covering-test");
+    expect(r.c.totals.survivorsBesideUnrunTests?.survivors).toBe(1);
+  });
+
+  test("a BC kill settles; an R1121 stub kill is counted apart", () => {
+    const kill = (text: string) =>
+      one({}, { verdict: "killed", killingTest: "C.A", killingTestFailure: text }).noted;
+    expect(kill("Assert failed")).toMatchObject({ killed: 1, stubKilled: 0, notSettled: {} });
+    expect(kill(STUB_TEXT)).toMatchObject({ killed: 0, stubKilled: 1, notSettled: {} });
+  });
+
+  test("a row that meets two reasons gets the first", () => {
+    const r = one(
+      { failureNote: refusedNearbyNoteOf(["R.gone", "R.x"]) },
+      { coveringTests: ["C.A"] },
+      { baselinePassed: ["C.A"], unsupportedTests: ["R.x"] },
+    );
+    expect(r.reason).toBe("refused-test-failed-on-bc");
+  });
+
+  test("the note's names read back as written", () => {
+    const names = ["Cod A.T1", 'Cod "B".T2'];
+    expect(refusedNearbyTests(`[other: x] ${refusedNearbyNoteOf(names)} tail`)).toEqual(names);
+    expect(refusedNearbyTests("no tag")).toEqual([]);
   });
 });
 
