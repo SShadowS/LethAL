@@ -78,6 +78,25 @@ export function isV3RefusalText(m: string | undefined): boolean {
 }
 
 /**
+ * Which v3 baseline rows keep their per-test coverage. One source: `run` and the re-check of a stored baseline.
+ * `required`: a pass; an answer with no entry for it stops the session (R586 §6).
+ * `if-present`: a test refused part-way (R609) or one that plainly failed (R1428). Its lines say what it reached
+ * before it stopped, so a mutant only it reaches is not read as one no test reaches. No entry: no coverage, no stop.
+ * `none`: a timeout, and a fail that holds the refusal marker.
+ */
+export function v3BaselineCoverage(row: {
+  readonly status: string;
+  readonly notRun: boolean;
+  readonly message?: string;
+}): "required" | "if-present" | "none" {
+  if (row.status === "pass" && !row.notRun) return "required";
+  if (row.status === "fail" && !row.notRun)
+    return isV3RefusalText(row.message) ? "none" : "if-present";
+  const timedOut = row.message !== undefined && V3_TIMEOUT_MESSAGE.test(row.message);
+  return row.status === "error" && row.notRun && !timedOut ? "if-present" : "none";
+}
+
+/**
  * PR-635 (R1322, upstream ADR-083 and #10150): a row's `ranAfterRefused` field, read by both row decoders.
  * `undefined`: no field, the row is unchanged. A string: why the row has the wrong shape. Otherwise the row's new
  * status, notRun, message and flag. A fail becomes today's withheld kill (`withheldKillOf`, R1108), keyed on the

@@ -2116,9 +2116,10 @@ ${TRIGGER_TABLE_AL}#endif
   });
 
   // R975. A table trigger the LINE rule finds unhit goes through the second coverageFilter call,
-  // against the non-green tests. It must reach that call's FALLBACK 1 (a failing test touched the
-  // table: `error`, R140's note) or nowhere (`no-coverage`), never its FALLBACK 2, which would hand
-  // it every failing test and print a false `coverage-triggers-unmatched`.
+  // against the non-green tests. It must end there as a failing test's (that test hit the mutant's own
+  // LINE: `error`, R140's note; R1428: touching the table elsewhere is not enough) or nowhere
+  // (`no-coverage`), never in that call's FALLBACK 2, which would hand it every failing test and print a
+  // false `coverage-triggers-unmatched`.
   describe("R975: a line-decided table trigger and the failing-test call", () => {
     const RED = "RedAtBaseline";
     const TWO_TEST_AL = `codeunit 79100 "Sandbox Tests"
@@ -2138,15 +2139,26 @@ ${TRIGGER_TABLE_AL}#endif
 `;
     // Line 1 of the table is hit by the green test, so the object is "touched" and the line rule
     // applies; no trigger mutant's statement is on line 1, so the line rule finds no hit.
-    async function runIt(redTouchesTable: boolean | "none") {
+    const EVERY_LINE = Array.from({ length: 40 }, (_, i) => i + 1);
+    async function runIt(
+      red: "hits-the-line" | "elsewhere" | "no-touch" | "none",
+      v3Refused = false,
+      greenTableLines: number[] = [1],
+    ) {
       const dirs = await makeProject(TWO_TEST_AL);
       await Bun.write(join(dirs.projectDir, "SandboxTable.Table.al"), TRIGGER_TABLE_AL);
       const backend = new StubBackend(CAPS_NST, (mutant, ref) =>
-        mutant === null && ref.method === RED && redTouchesTable !== "none" ? "fail" : "pass",
+        mutant === null && ref.method === RED && red !== "none"
+          ? v3Refused
+            ? "error"
+            : "fail"
+          : "pass",
       );
+      if (v3Refused)
+        backend.runnerRowFor = (ref) => (ref.method === RED ? "runner-refused" : undefined);
+      const redLines = { "hits-the-line": EVERY_LINE, elsewhere: [1], "no-touch": [], none: [] };
       backend.lineCoverageFor = () => [4];
-      backend.tableLinesFor = (ref) =>
-        ref.method === RED ? (redTouchesTable === true ? [1] : []) : [1];
+      backend.tableLinesFor = (ref) => (ref.method === RED ? redLines[red] : greenTableLines);
       const events: RunEvent[] = [];
       const store = new ResultsStore(":memory:");
       const warnSpy = spyOn(console, "warn").mockImplementation(() => {});
@@ -2177,8 +2189,40 @@ ${TRIGGER_TABLE_AL}#endif
       }
     }
 
-    test("a failing test that touched the table: error with R140's note", async () => {
-      const { report, warned, lineDecided } = await runIt(true);
+    test("R1428: a failing test that touched the table only elsewhere is not named: no-coverage, no note", async () => {
+      const { report, warned, lineDecided } = await runIt("elsewhere");
+      expect(lineDecided.length).toBeGreaterThan(0);
+      for (const m of lineDecided) {
+        expect(m.verdict).toBe("no-coverage");
+        expect(m.failureNote ?? "").not.toContain(RED);
+      }
+      expect(warned).toBe(false);
+      expect(report.untargetedTriggerCount).toBe(0);
+    });
+
+    test("R1428: no green test touched the table and the red one never hit the mutant's line (it may have failed inside the trigger): error, never `survived`", async () => {
+      const { report } = await runIt("elsewhere", false, []);
+      const table = report.mutants.filter((m) => m.file.includes("SandboxTable"));
+      expect(table.length).toBeGreaterThan(0);
+      for (const m of table) {
+        expect(m.verdict).toBe("error");
+        expect(m.failureNote).toContain(`Sandbox Tests.${RED}`);
+      }
+      expect(report.untargetedTriggerCount).toBe(0);
+    });
+
+    test("R1428: a test v3 REFUSED that touched the table elsewhere keeps R609's note: it might have gone on", async () => {
+      const { lineDecided } = await runIt("elsewhere", true);
+      expect(lineDecided.length).toBeGreaterThan(0);
+      for (const m of lineDecided) {
+        expect(m.verdict).toBe("no-coverage");
+        expect(m.failureNote).toContain("al-runner v3 refused");
+        expect(m.failureNote).toContain(`Sandbox Tests.${RED}`);
+      }
+    });
+
+    test("a failing test that hit the mutant's line: error with R140's note", async () => {
+      const { report, warned, lineDecided } = await runIt("hits-the-line");
       expect(lineDecided.length).toBeGreaterThan(0);
       for (const m of lineDecided) {
         expect(m.verdict).toBe("error");
@@ -2190,7 +2234,7 @@ ${TRIGGER_TABLE_AL}#endif
     });
 
     test("a failing test that did not touch the table: no-coverage, no unmatched warning", async () => {
-      const { report, warned, lineDecided } = await runIt(false);
+      const { report, warned, lineDecided } = await runIt("no-touch");
       expect(lineDecided.length).toBeGreaterThan(0);
       for (const m of lineDecided) {
         expect(m.verdict).toBe("no-coverage");

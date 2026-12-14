@@ -544,8 +544,8 @@ export interface CoverageSplit {
   /**
    * R975. Mutant ids in `uncovered` because the LINE rule found no test that hit their statement.
    * A subset of `uncovered`. The orchestrator's second call (against the non-green tests) must not
-   * let these reach FALLBACK 2: it routes them there only where a non-green test touched the object
-   * (R140's naming of that test), never to "all the failing tests".
+   * let these reach FALLBACK 2: it routes them there only where a non-green test touched the object,
+   * never to "all the failing tests", and then names a red test only when it hit the line itself (R1428).
    */
   readonly lineUncovered: ReadonlySet<string>;
 }
@@ -713,6 +713,42 @@ export function buildCoverageIndex(
     lineComplete,
     byObjectLineless,
   };
+}
+
+/**
+ * The index of baseline tests that did not pass, with lines for `testsReachingTrigger`. A test with no coverage (a
+ * timeout) says nothing, so it is left out: it must not take the line answer away from the others.
+ */
+export function buildNonGreenIndex(
+  rows: ReadonlyArray<{ readonly ref: TestMethodRef; readonly coverage?: CoverageMap }>,
+): CoverageIndex {
+  return buildCoverageIndex(
+    rows.filter((r) => r.coverage !== undefined),
+    { lines: true },
+  );
+}
+
+/**
+ * R1428: the red tests of `index` to name for a trigger mutant the LINE rule found unhit (a green test touched the object,
+ * none hit the line). By the mutant's own line where the coverage can tell (R975's conditions), so a red test that only
+ * touched the object elsewhere is not named for a trigger it never ran. Else by object.
+ * Limit: a red test that failed inside the trigger, above the mutant, is not named; the mutant stays `no-coverage`.
+ */
+export function testsReachingTrigger(
+  index: CoverageIndex,
+  m: Pick<MutantManifestEntry, "objectType" | "codeunitId" | "reachLine">,
+  context: string,
+): ReadonlySet<string> {
+  const objectKey = objectKeyOf(m.objectType, m.codeunitId, context);
+  const byLine =
+    index.lineComplete &&
+    m.reachLine !== undefined &&
+    !index.byObjectNamingGap.has(objectKey) &&
+    !index.byObjectLineless.has(objectKey);
+  return (
+    (byLine ? index.byLine.get(`${objectKey}:${m.reachLine}`) : index.byObject.get(objectKey)) ??
+    new Set()
+  );
 }
 
 export function coverageFilter(
@@ -921,7 +957,9 @@ export function coverageFilter(
     //
     // Keyed on `byObject` of the (objectType, objectId) PAIR, the same key fallback 1 uses, so the
     // decline can only ever fire on evidence about THIS object — a red test that covered
-    // `codeunit 99999` says nothing about `table 99999` (R70's collision shape).
+    // `codeunit 99999` says nothing about `table 99999` (R70's collision shape). R1428: by object even
+    // where the red test's coverage has lines: a test that failed INSIDE the trigger never hit the
+    // lines below, and declining too much is an `error`, where declining too little is a false `survived`.
     const isTableTrigger = isTrigger && normalizeObjectType(m.objectType, context) === "table";
     if ((testKeys === undefined || testKeys.size === 0) && isTableTrigger) {
       const nonGreenTests = nonGreenIndex?.byObject.get(

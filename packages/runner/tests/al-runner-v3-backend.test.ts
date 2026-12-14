@@ -21,6 +21,7 @@ import { tmpdir } from "node:os";
 import { isAbsolute, join, normalize, resolve } from "node:path";
 import { initParser } from "@lethal/engine";
 import { emitStaticSelector } from "@lethal/schemata";
+import { v3BaselineCoverage } from "../src/al-runner-rows";
 import {
   AL_RUNNER_V3_VERSION,
   AlRunnerV3Backend,
@@ -4146,6 +4147,28 @@ describe("R609: a test v3 refused MID-RUN keeps the coverage it reached before t
     const v = await runA({ method: "A", status: "error", notRun: true, message: REFUSAL }, none);
     expect(v.runnerRow).toBe("runner-refused");
     expect(v.coverage).toBeUndefined();
+    // R1428: likewise a test that failed with no entry.
+    const failed = await runA({ method: "A", status: "fail", message: "boom" }, none);
+    expect(failed.outcome).toBe("fail");
+    expect(failed.coverage).toBeUndefined();
+  });
+
+  test("R1428: a test that plainly FAILED carries the coverage it reached, as R140's rule needs", async () => {
+    const v = await runA({ method: "A", status: "fail", message: "boom" });
+    expect(v.outcome).toBe("fail");
+    expect(v.coverage?.entries).toEqual([
+      { objectType: "Codeunit", objectId: 79000, procedure: "Twice", line: 6 },
+    ]);
+  });
+
+  test("R1428: a timeout, and a fail that holds the refusal marker, carry no coverage although v3 gave an entry", async () => {
+    const message = `Runtime error: ${REFUSAL}`;
+    const marked = await runA({ method: "A", status: "fail", message });
+    expect(marked.outcome).toBe("error");
+    expect(marked.coverage).toBeUndefined();
+    expect(
+      v3BaselineCoverage({ status: "error", notRun: true, message: "Test exceeded 120s timeout." }),
+    ).toBe("none");
   });
 
   test("R762 A: a coverage-none call on the unmutated selector (a kill confirm) omits --coverage-json and joins no coverage", async () => {

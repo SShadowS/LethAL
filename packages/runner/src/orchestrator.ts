@@ -483,6 +483,7 @@ import { CONTROL_DRAIN_MS, type FencedCoverageRow } from "./run-mutant-transport
 import { describeRunnerDisagreement, isHubCoverageMode } from "./runner-disagreement";
 import {
   buildCoverageIndex,
+  buildNonGreenIndex,
   coverageFilter,
   filterHistory,
   identityKeyOf,
@@ -494,6 +495,7 @@ import {
   objectKeyOf,
   serializeKey,
   testKeyOf,
+  testsReachingTrigger,
   twinSitesOf,
 } from "./selection";
 import type {
@@ -12589,7 +12591,7 @@ async function runSessionBody(
         // moves selection), so the split gets this index and only `unsupportedCoverage` the full one.
         const isV3Refused = (b: { verdict: TestVerdict }) =>
           b.verdict.runnerRow === "runner-refused";
-        const unsupportedIndexForSplit = buildCoverageIndex(
+        const unsupportedIndexForSplit = buildNonGreenIndex(
           unsupportedBaseline
             .filter((b) => !isV3Refused(b))
             .map((b) => ({
@@ -12749,7 +12751,16 @@ async function runSessionBody(
         // without re-reading those four rows.
         unsupportedOnlyCandidates = [];
         for (const m of uncovered) {
-          const covering = unsupportedCoverage.get(m.mutantId);
+          let covering = unsupportedCoverage.get(m.mutantId);
+          if (covering !== undefined && lineUncoveredIds.has(m.mutantId)) {
+            // R1428: a green test touched this object and none hit this line, so a red test is named only when IT hit
+            // the line. With no green test on the object, R140's object rule stands (`lineUncoveredIds` lacks it).
+            // A test v3 refused keeps R609's object grain: its note says so, and it may have gone on.
+            const reach = testsReachingTrigger(unsupportedIndexForSplit, m, `mutant ${m.mutantId}`);
+            covering = covering.filter(
+              (t) => v3RefusedThisBatch.has(qualifiedTestName(t)) || reach.has(testKeyOf(t)),
+            );
+          }
           const coveringNames = (covering ?? []).map(qualifiedTestName);
           if (coveringNames.length > 0 && coveringNames.every((n) => v3RefusedThisBatch.has(n))) {
             // R609: every test that reaches it is one al-runner v3 refused. The verdict stays
