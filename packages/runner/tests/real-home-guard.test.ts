@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
+import { ownTimeout } from "@lethal/engine/own-timeout";
 import { homeDir } from "../src/home";
 import { defaultQuarantineDir } from "../src/orchestrator";
 import { walkFilesSync } from "../src/walk";
@@ -123,7 +124,7 @@ fs.mkdirSync(d, { recursive: true });`;
   expect(clean.code, clean.out).toBe(0);
 });
 
-// Red: drop the preload's leftRunning() check.
+// Red: drop the preload's `startedWithTmp` check.
 test.skipIf(process.platform !== "linux")(
   "R1408: a process a test leaves running fails the run and is named, also when its parent has ended; a killed one does not",
   () => {
@@ -145,7 +146,7 @@ test.skipIf(process.platform !== "linux")(
     expect(killed.out).toContain("1 pass");
     expect(killed.code, killed.out).toBe(0);
   },
-  30_000,
+  ownTimeout(30_000),
 );
 
 test("R704: a stray LETHAL_TEST_REAL_HOME, with no matching fake home, is ignored", () => {
