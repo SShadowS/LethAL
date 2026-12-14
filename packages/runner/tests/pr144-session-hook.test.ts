@@ -370,6 +370,81 @@ describe("runSession: the recheck hook", () => {
     return { ...r, log };
   }
 
+  test("PR-867: a real nested session that cannot find ONE of the sites: that kill stays error with its own note, the others are rechecked", async () => {
+    await withProject(async (projectDir, root) => {
+      const operators = [
+        ...new Set(
+          (await generateMutationSet(projectDir, {})).files.flatMap((f) =>
+            f.specs.map((s) => s.operatorName),
+          ),
+        ),
+      ];
+      expect(operators.length).toBeGreaterThan(1);
+      const [store, nestedStore] = [new ResultsStore(":memory:"), new ResultsStore(":memory:")];
+      const events: RunEvent[] = [];
+      let asked: readonly string[] = [];
+      let nestedRows = 0;
+      const runner = async (req: RecheckRequest) => {
+        asked = req.targets.map((t) => t.mutant.mutantId);
+        const nested = await runSession({
+          ...session(
+            projectDir,
+            root,
+            nestedStore,
+            new StubBackend([], { methodIsolation: true, serveEntries: true }),
+          ),
+          instrumentedDir: join(root, "nested-instr"),
+          operators,
+          lines: [{ file: FILE, start: 1, end: 7 }],
+          // The first target's key matches nothing.
+          exactSites: new Set(
+            req.targets.map((t, i) => (i === 0 ? "not a site" : recheckSiteKey(t.mutant))),
+          ),
+        });
+        nestedRows = nested.mutants.length;
+        return {
+          rows: nested.mutants,
+          baseline: [{ name: "Sandbox Tests.T", outcome: "pass" as const }],
+          baselineElapsedMs: 1,
+          identity: {},
+        };
+      };
+      try {
+        const report = await runSession({
+          ...session(
+            projectDir,
+            root,
+            store,
+            new StubBackend([], { serveEntries: true, refuse: true }),
+          ),
+          operators,
+          emit: [(e) => events.push(e)],
+          recheck: { budgetSeconds: 30, runner },
+        });
+        expect(asked.length).toBeGreaterThan(1);
+        expect(nestedRows).toBe(asked.length - 1);
+        const notes = new Map(
+          events.flatMap((e) =>
+            e.type === "mutant-rechecked" ? [[e.mutant.mutantId, e.keptNote ?? ""] as const] : [],
+          ),
+        );
+        // Every asked site has its answer; only the one that was not found says so.
+        expect([...notes.keys()].sort()).toEqual([...asked].sort());
+        const unfound = [...notes].filter(([, n]) => n.includes("scored no row for this mutant"));
+        expect(unfound.map(([id]) => id)).toEqual(asked.slice(0, 1));
+        expect(
+          report.mutants.filter(
+            (m) =>
+              m.verdict === "error" && m.failureNote?.includes("scored no row for this mutant"),
+          ),
+        ).toHaveLength(1);
+      } finally {
+        store.close();
+        nestedStore.close();
+      }
+    });
+  });
+
   test("no recheck configured: nothing is closed early and nothing runs", async () => {
     const log: string[] = [];
     const r = await run(
@@ -547,6 +622,25 @@ describe("PR-277: a stopped session skips the recheck; a signal abandons one in 
     // The report is a signal stop, so the CLI exits 7.
     expect(r.report.timeBudget?.stoppedBySignal).toBe(true);
     expect(exitCodeForReport(r.report)).toBe(TIME_BUDGET_EXIT_CODE);
+  });
+
+  test("PR-867: ONE signal, and the nested run throws: no 'did not run' note on the rows", async () => {
+    let hooks: Hooks | undefined;
+    const r = await stoppedRun({
+      refuse: 1,
+      onMutantRun: (_n, _b, h) => {
+        hooks = h;
+      },
+      runner: async () => {
+        hooks?.stop?.();
+        throw new Error("boom");
+      },
+    });
+    expect(r.events.some((e) => e.type === "warning" && e.code === "withheld-recheck-failed")).toBe(
+      true,
+    );
+    expect(r.events.some((e) => e.type === "mutant-rechecked")).toBe(false);
+    expectWithheldStayError(r.report);
   });
 
   test("ONE signal during a recheck: the nested run stops gracefully (not aborted), rows stay error, the report is a signal stop (exit 7)", async () => {

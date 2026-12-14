@@ -1220,6 +1220,9 @@ const WITHHELD_FALLBACK_CUTS = [
   " the walk stopped after ",
 ];
 
+/** PR-867 (R1419): starts the note on each withheld kill of a recheck that did not run at all. */
+export const RECHECK_NOT_RUN_NOTE = "[recheck kept error: the recheck did not run (";
+
 export function withheldKillOf(
   verdict: string,
   cause: string | undefined,
@@ -1228,13 +1231,14 @@ export function withheldKillOf(
   if (verdict !== "error" || cause !== "runner-refused" || failureNote === undefined)
     return undefined;
   if (!failureNote.startsWith(WITHHELD_PREFIX)) return undefined;
-  if (failureNote.includes("left a manual event subscription bound")) return undefined;
-  const at = failureNote.lastIndexOf(WITHHELD_PHRASE);
+  // PR-867: only al-runner's own text, up to the suffix. A later note may quote an error that holds these words.
+  const s = failureNote.indexOf(WITHHELD_SUFFIX);
+  const own = s < 0 ? failureNote : failureNote.slice(0, s);
+  if (own.includes("left a manual event subscription bound")) return undefined;
+  const at = own.lastIndexOf(WITHHELD_PHRASE);
   if (at < 0) return undefined;
-  let rest = failureNote.slice(at + WITHHELD_PHRASE.length);
-  const end = rest.indexOf(WITHHELD_SUFFIX);
-  if (end >= 0) rest = rest.slice(0, end);
-  else
+  let rest = own.slice(at + WITHHELD_PHRASE.length);
+  if (s < 0)
     for (const cut of WITHHELD_FALLBACK_CUTS) {
       const i = rest.indexOf(cut);
       if (i >= 0) rest = rest.slice(0, i);
@@ -1250,7 +1254,6 @@ export function withheldKillOf(
   // PR-635 amendment 4: LethAL's own head note on a ran-after row (`withRanAfterHeads`), after the not-run suffix.
   // Review: only AFTER the suffix (al-runner's and the test's text come before it), and the name ends at the "]" that
   // closes the note (then the end, or LethAL's next "[" note), so a "]" inside an AL name stays in it.
-  const s = failureNote.indexOf(WITHHELD_SUFFIX);
   const h = s < 0 ? -1 : failureNote.indexOf(` ${RAN_AFTER_HEAD_NOTE}`, s);
   if (afterTest === undefined && h >= 0) {
     const name = failureNote.slice(h + RAN_AFTER_HEAD_NOTE.length + 1);
@@ -5039,8 +5042,13 @@ export function renderConsole(r: SessionReport): string {
       r.isolation === undefined
         ? ' Isolation "auto" scores most of them (R1102).'
         : ' They are in codeunits isolation "auto" kept on "test"; "method" runs them one test per session (R1102, #8218).';
+    const unchecked = r.mutants.filter((m) => m.failureNote?.includes(RECHECK_NOT_RUN_NOTE)).length;
+    const notRechecked =
+      unchecked > 0
+        ? ` The recheck did not run for ${unchecked} of them; each one's failureNote says why.`
+        : "";
     lines.push(
-      `at least ${withheld} of the ${r.counts.errors} error mutant(s) are withheld kills: a covering test failed under the mutant, but al-runner v3 did not trust the failure after an earlier test of its codeunit was refused, failed or ran out of time. The score leaves them out (validity.caveats "withheld-kills").${remedy}${notRunText !== undefined ? ` The score's survivors: ${notRunText}.` : ""}`,
+      `at least ${withheld} of the ${r.counts.errors} error mutant(s) are withheld kills: a covering test failed under the mutant, but al-runner v3 did not trust the failure after an earlier test of its codeunit was refused, failed or ran out of time. The score leaves them out (validity.caveats "withheld-kills").${notRechecked}${remedy}${notRunText !== undefined ? ` The score's survivors: ${notRunText}.` : ""}`,
     );
   }
   // R1131: rows not scored because the start WorkDate moved from the batch's baseline (ruling A).

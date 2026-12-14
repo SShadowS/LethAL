@@ -15,7 +15,8 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 
 - **The recheck of withheld kills no longer refuses a run with several `--operator` flags** (PR-867, R1419). On al-runner v3 the recheck was
   refused when one of the operators had no mutant among the ones to recheck, so every withheld kill stayed `error`. The shaped-survivor
-  recheck had the same fault. When a recheck cannot run for another reason, each withheld kill's `failureNote` now says so and why. An
+  recheck had the same fault. When the recheck of withheld kills is skipped or fails, each one's `failureNote` now says why, and the
+  console's line on withheld kills gives the number (not when the session was stopped, which the report already says). An
   `--operator` that finds nothing in the run itself is still refused.
 - **LethAL says when `alRunnerV3.noClient` is what stops a run** (PR-859, R1411). `al-runner-v3-baseline-uniformly-refused` names the
   setting as the cause when al-runner refuses every test over `--no-client`. `hybrid-session-kind` and the `GUI EXECUTION (al-runner v3)`

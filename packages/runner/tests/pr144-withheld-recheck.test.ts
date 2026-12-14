@@ -13,7 +13,7 @@ import type { TestOutcome } from "../src/backend";
 import { type RunCliConfig, v3RecheckOf } from "../src/cli";
 import type { RunEvent, RunEventInput } from "../src/events";
 import type { SessionConfig } from "../src/orchestrator";
-import { buildReport, withheldKillOf } from "../src/report";
+import { buildReport, renderConsole, withheldKillOf } from "../src/report";
 import type { SessionReport } from "../src/report";
 import type { FoldStatics } from "../src/report-fold";
 import { buildResumeIndex } from "../src/resume";
@@ -419,7 +419,7 @@ describe("runWithheldRecheck: the driver", () => {
       serveEntries: true,
     });
     expect(fake.calls).toHaveLength(0);
-    expect(emitted.map((e) => e.type)).toEqual(["warning"]);
+    expect(emitted.map((e) => e.type)).toEqual(["warning", "mutant-rechecked"]);
     expect(summary.skipped).toContain("method");
   });
 
@@ -429,7 +429,14 @@ describe("runWithheldRecheck: the driver", () => {
       serveEntries: false,
     });
     expect(fake.calls).toHaveLength(0);
-    expect(emitted).toMatchObject([{ type: "warning", code: "withheld-recheck-skipped" }]);
+    expect(emitted).toMatchObject([
+      { type: "warning", code: "withheld-recheck-skipped" },
+      {
+        type: "mutant-rechecked",
+        keptNote:
+          "[recheck kept error: the recheck did not run (the transport is not serve-entries)]", // PR-867
+      },
+    ]);
     expect(summary.skipped).toContain("serve");
   });
 
@@ -651,8 +658,11 @@ describe("runWithheldRecheck: the driver", () => {
     const fake = fakeRunner(() => nestedFor(["M1", "M2"]));
     const { emitted, summary } = await drive(seqOf([scored("M1"), scored("M2")]), fake);
     expect(fake.calls).toHaveLength(0);
-    expect(emitted).toHaveLength(1);
-    expect(emitted).toMatchObject([{ type: "warning", code: "withheld-recheck-skipped" }]);
+    expect(emitted).toMatchObject([
+      { type: "warning", code: "withheld-recheck-skipped" },
+      { type: "mutant-rechecked" },
+      { type: "mutant-rechecked" },
+    ]);
     const msg = emitted[0]?.type === "warning" ? emitted[0].message : "";
     expect(msg).toContain("no baseline results at all");
     expect(msg).toContain("2 withheld kill(s)");
@@ -705,6 +715,30 @@ describe("runWithheldRecheck: the driver", () => {
     expect(r.mutants.map((m) => m.withheldKill)).toEqual(before.mutants.map((m) => m.withheldKill));
     expect(r.mutants.every((m) => m.withheldKill !== undefined)).toBe(true);
     expect(r.mutants.every((m) => m.failureNote?.endsWith(keptNote))).toBe(true);
+    // The console's line on withheld kills gives the number; without such a note it says nothing about it.
+    const line = "The recheck did not run for 2 of them; each one's failureNote says why.";
+    expect(renderConsole(r)).toContain(line);
+    expect(renderConsole(before)).not.toContain("The recheck did not run");
+  });
+
+  test("PR-867: an error text that holds al-runner's own phrases, or is very long, changes no reading of the row", async () => {
+    const main = [scored("M1")];
+    const before = report(main).mutants[0]?.withheldKill;
+    expect(before).toBeDefined();
+    for (const why of [
+      "x; this failure is not trusted: another text",
+      "a test left a manual event subscription bound",
+      `two lines\n${"y".repeat(5000)}`,
+    ]) {
+      const { emitted } = await drive(
+        mainEvents(main),
+        fakeRunner(() => new Error(why)),
+      );
+      const m = report([...main, ...emitted]).mutants[0];
+      expect(m?.withheldKill).toEqual(before);
+      expect(m?.failureNote).toContain(why.slice(0, 1000));
+      expect(m?.failureNote?.length).toBeLessThan(1500);
+    }
   });
 });
 
