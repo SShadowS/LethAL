@@ -156,7 +156,7 @@ import {
   xdBaselineLine,
   xdFailure,
 } from "./al-runner-v3-gate";
-import { TABLES_KNOWN_DIFFERENCES } from "./al-runner-v3-tables-known";
+import { TABLES_KNOWN_DIFFERENCES, bridgeR14MovedKey } from "./al-runner-v3-tables-known";
 import {
   ISO_CODEUNIT,
   ISO_PROBE_AL,
@@ -3378,8 +3378,11 @@ async function legT(
     // needed; this fixture's gates pin the headless behaviour.
     ciSessionKind: "headless",
   });
-  const bc = (await readGateBaseline(join(HERE, "tables.baseline.json"))).entries;
   const now = normalizeForComparison(r);
+  const bc = bridgeR14MovedKey(
+    (await readGateBaseline(join(HERE, "tables.baseline.json"))).entries,
+    now,
+  );
   const notes = () =>
     console.log(
       `  T: notes state ${tagged(r, V3_STATE_NOTE_TAG).length}, refused-nearby ${tagged(r, V3_REFUSED_NEARBY_TAG).length}, §6 ${tagged(r, SLEEP_NOTE_TAG).length} (recorded, not predicted)`,

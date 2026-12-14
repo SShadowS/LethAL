@@ -11,8 +11,10 @@ mutant equal to its baseline, with the W1 company (R-583).
 - old, in the baseline only: `61fdafd81c74a5ca153dcc35b92f3b4ca0ecdc430474e2a4d102aa5ea564c4b6`
 - new, in the run only: `e732ebbfd4064077f7944acf263cc2e580703b01aaba02ccc099b7b56a68e6fc`
 
-Any other difference is a BLOCK. The published AL is byte-identical before and after R14. After the re-record
-(R332: record, then confirm), delete this paragraph and the `MOVED` entry in `pr209-slim-keys.test.ts`.
+Any other difference is a BLOCK. The published AL is byte-identical before and after R14. `itest:verify-scale` reads the
+same baseline and is expected to fail on that key too (by reading, not measured). Leg T of the v3 gate reads it through
+this one named move. After the re-record (R332: record, then confirm), delete this paragraph, `R14_MOVED_KEY` and
+`bridgeR14MovedKey` (`itest/al-runner-v3-tables-known.ts`).
 
 ## Frozen figures
 
