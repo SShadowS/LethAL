@@ -110,7 +110,7 @@ codeunit 50141 "Refusal Probe Tests"
         P: Record "Refusal Probe";
         OutS: OutStream;
     begin
-        P.Id := 1;
+        P.Id := 2; // not 1: XmlPortVariableTextWindows imports row 1, and it stays for the codeunit's later tests
         P.Insert();
         P.Data.CreateOutStream(OutS);
         Report.SaveAs(Report::"Refusal Probe Report", '', ReportFormat::Html, OutS);
