@@ -26,12 +26,12 @@ export interface NativeBinding {
 }
 
 export const GRAMMAR_PIN = {
-  grammarVersion: "4.6.0",
+  grammarVersion: "5.4.0",
   treeSitterVersion: "0.25.10",
   languageAbi: 15,
-  kindTableSha256: "428550fc4464f66b4e8d5deccd1187e14e04728476101a9d022acbf3af9e7da2",
+  kindTableSha256: "480c245d10c850775a291aab8ca1cc2435d9f481f500465685f1fcd439bd85ea",
   grammarInputs:
-    "parser.c:3e952db225bd486f2ede16d00005d62c29b39551a68b1fc5f73eb55b925c4953;scanner.c:c1df8c0eb5e417eeb0fb5bcb29ba6eba5f84c754d506dfea00411dd5381cac33",
+    "parser.c:5a2a2a9b9a80f181b23013bbdf608d44c8b3c92113c7cc6f4114b31da6d6bf6e;scanner.c:eb97dcf3dd61a33a6647a334c95e7238cde45887c64ecf2a3337431c25df95d9",
 } as const;
 
 export class NativeParserMissingError extends Error {

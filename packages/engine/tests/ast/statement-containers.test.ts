@@ -86,9 +86,10 @@ describe("R217 statement-container pin", () => {
     expect(NOT_A_SLOT["case_body.children"]?.item).toBe("R796");
   });
 
-  // tree-sitter-al 4.6.0 (#39): empty `#if` groups put markers in these ten `.children`.
-  test("the 4.6.0 containers are candidates, each classified as not-executable", () => {
+  // tree-sitter-al 4.6.0 (#39): empty `#if` groups put markers in these `.children`; 5.3.0 adds `asserterror`.
+  test("the empty-#if-group containers are candidates, each classified as not-executable", () => {
     const NEW = [
+      "asserterror_statement.children",
       "case_branch.children",
       "for_statement.children",
       "foreach_statement.children",
