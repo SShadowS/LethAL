@@ -13,6 +13,12 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 
 ### Changed
 
+- **`confirm-merge` says which noted mutants BC did not settle** (PR-858, R1414). Before, a BC `survived` counted as measured even when the
+  refused test also failed or did not run on BC. Each such row now carries `notSettled` with the reason, `totals.noted` counts them, and they
+  stay in the "check first" sentence. No verdict and no score changes. `--confirm-from` also finds a survivor's mark behind another note
+  (R1410), so an older pair that holds one is refused: run the confirm again.
+- **`--confirm-noted only-alone`** (PR-858): `--confirm-from` sends only the survivors marked `[v3-only-alone-tests]` (R1406), and the merge
+  says how many noted mutants were left out. The default sends every noted mutant, as before.
 - **`--skip-known-survivors` says so when it skips nothing** (PR-854, R1407). A new warning, `history-nothing-skipped`, comes when no
   mutant matched a survivor of the latest finished run and no other `history-*` warning says why. It lists the possible reasons. It and
   `history-hidden-files-changed` name the remedy for alternating scopes: one results store per scope (`--db`). No verdict and no skip changes.

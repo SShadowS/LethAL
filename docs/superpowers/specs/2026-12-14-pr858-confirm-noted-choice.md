@@ -45,8 +45,8 @@ Output report (U2; counts in `/coord/handoff/PR-858/`):
 - **The sample's pool does not change with the choice.** A noted survivor that is left out is not "unnoted".
 - **No `survived` row holds the mark: refused** (`confirm-noted-none-marked`), before any generation. The run would otherwise send the sample
   alone and look like a confirmation. The message lists possible causes and states none as the cause: no survivor is in that position; the
-  report comes from a LethAL older than R1406; the run used `isolateTests`, method isolation or `refusedCutTail: false`, which mark none; or the
-  marked rows are `known-survivor`, which are never sent.
+  report comes from a LethAL older than R1406; the run used `isolateTests`, method isolation or `refusedCutTail: false`, which mark none; or it
+  used `--skip-known-survivors`: a known survivor carries no mark and is never sent.
 - **Recorded:** `noted?: "only-alone"` in `ConfirmGiven` AND in `ConfirmRecord` (flattened on purpose: the schema generator reads no
   heritage). The default writes nothing, so a default run's report does not change.
 - **The wiring:** `cli.ts` copies the confirm options twice by hand, and a forgotten optional field compiles. The second copy becomes a small

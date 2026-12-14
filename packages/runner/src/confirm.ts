@@ -169,7 +169,7 @@ export class ConfirmEmptySetError extends Error {
 export class ConfirmNotedNoneMarkedError extends Error {
   constructor() {
     super(
-      `confirm-noted-none-marked: --confirm-noted only-alone, but no \`survived\` row of the v3 report holds ${V3_ONLY_ALONE_TAG}. The run does not start: it would send the sample alone. Possible causes: no survivor is covered only by tests that ran alone; the report comes from a LethAL older than R1406; the v3 run used isolateTests, method isolation or refusedCutTail: false, which mark none; or the marked rows are known survivors, which are never sent. Leave the flag out to send every noted mutant.`,
+      `confirm-noted-none-marked: --confirm-noted only-alone, but no \`survived\` row of the v3 report holds ${V3_ONLY_ALONE_TAG}. The run does not start: it would send the sample alone. Possible causes: no survivor is covered only by tests that ran alone; the report comes from a LethAL older than R1406; the v3 run used isolateTests, method isolation or refusedCutTail: false, which mark none; or it used --skip-known-survivors: a known survivor carries no mark and is never sent. Leave the flag out to send every noted mutant.`,
     );
     this.name = "ConfirmNotedNoneMarkedError";
   }
@@ -963,7 +963,7 @@ function notedLine(n: ConfirmationNoted): string {
       : "",
     `, ${open} not settled${open > 0 ? ` (${why})` : ""}`,
     unrun === undefined
-      ? "; tests run on neither side: not recorded"
+      ? "; tests v3 did not run at baseline that did not pass on BC either: not recorded"
       : unrun > 0
         ? `; tests v3 did not run at baseline that did not pass on BC either: ${unrun}, so a mutant only they would kill is not shown`
         : "",
@@ -1021,7 +1021,7 @@ function totalsOf(
     bcStubKills: mutants.filter((m) => m.flags.includes("linux-rdlc-stub")).length,
     score: killed + survived === 0 ? null : killed / (killed + survived),
     // Known-survivors count as survivors, as the not-run sentence counts them.
-    provenance: `${survived + (byFinalVerdict["known-survivor"] ?? 0)} survivors, ${survivorsOnBc} of them measured on BC${noted !== undefined ? `; BC did not settle ${notSettledCount(noted)} of ${noted.sent} noted mutants` : ""}${notedLeftOut !== undefined ? `; ${leftOutSentence(notedLeftOut)}` : ""}${notRunText !== undefined ? `; ${notRunText}` : ""}`,
+    provenance: `${survived + (byFinalVerdict["known-survivor"] ?? 0)} survivors, ${survivorsOnBc} of them measured on BC${noted !== undefined ? `; BC did not settle ${notSettledCount(noted)} of ${noted.sent} noted mutants${noted.stubKilled > 0 ? `, and ${noted.stubKilled} more on an R1121 stub kill` : ""}` : ""}${notedLeftOut !== undefined ? `; ${leftOutSentence(notedLeftOut)}` : ""}${notRunText !== undefined ? `; ${notRunText}` : ""}`,
     ...(noted !== undefined ? { noted } : {}),
     ...(notedLeftOut !== undefined ? { notedLeftOut } : {}),
     ...(notRun !== undefined ? { survivorsBesideUnrunTests: notRun } : {}),

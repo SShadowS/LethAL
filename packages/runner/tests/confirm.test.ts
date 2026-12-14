@@ -371,7 +371,8 @@ describe("selection: planConfirm", () => {
       { verdict: "survived", failureNote: NOTE }, // h1 noted, not marked
       { verdict: "no-coverage", failureNote: `${V3_NOCOV_REFUSAL_LEAD}: x` }, // h2
       { verdict: "survived" }, // h3 unnoted
-      { verdict: "known-survivor", failureNote: alone }, // h4 never sent
+      // h4 never sent. Guards the verdict check only: a real known-survivor row carries no note.
+      { verdict: "known-survivor", failureNote: alone },
     ]);
 
     test("sends the marked survivors only, and records the choice", () => {
@@ -1055,11 +1056,11 @@ describe("mergeConfirmation: the final-verdict rule", () => {
     // PR-381: v3Rows is an al-runner-v3 report with survivors and no `notRunAtBaseline`, so a reader
     // says it was not recorded rather than staying silent.
     expect(c.totals.provenance).toBe(
-      "4 survivors, 2 of them measured on BC; BC did not settle 3 of 5 noted mutants; tests not run at baseline: not recorded in this report",
+      "4 survivors, 2 of them measured on BC; BC did not settle 3 of 5 noted mutants, and 1 more on an R1121 stub kill; tests not run at baseline: not recorded in this report",
     );
     expect(renderConfirmation(c).some((l) => l.includes(c.totals.provenance))).toBe(true);
     expect(renderConfirmation(c)).toContain(
-      "noted: 5 sent to BC: 1 killed, 1 killed on the R1121 platform stub (settles nothing), 0 survived and settled, 3 not settled (bc-error 1, not-recorded 2); tests run on neither side: not recorded",
+      "noted: 5 sent to BC: 1 killed, 1 killed on the R1121 platform stub (settles nothing), 0 survived and settled, 3 not settled (bc-error 1, not-recorded 2); tests v3 did not run at baseline that did not pass on BC either: not recorded",
     );
   });
 });

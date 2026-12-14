@@ -564,7 +564,7 @@ covering tests, and a seeded sample (default 30) of unnoted survivors. The sampl
 your project, how often an unnoted survivor is wrong. `--confirm-sample 0` turns it off.
 
 On a large project the noted survivors can be thousands. `--confirm-noted only-alone` sends only those marked
-`[v3-only-alone-tests]`, and no `no-coverage` row; the sample stays the same. It is a cheaper first look, not a proof
+`[v3-only-alone-tests]`, and no `no-coverage` row; the sample stays the same and can then cost more than the marked rows (`--confirm-sample 0` leaves it out). It is a cheaper first look, not a proof
 about the rest: the merge gives the left-out rows the group `noted-left-out` and says how many there are. The mark rests
 on one codeunit (R1406). The run is refused when no `survived` row holds the mark. A v3 report made with `--resume` can
 be partly marked: rows carried from a LethAL older than R1406 have no mark.

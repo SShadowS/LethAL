@@ -1528,7 +1528,9 @@ CONFIRM-MERGE — join an al-runner-v3 report to the BC run made from it (R1122)
   Writes a 'lethal-confirmation' JSON (not a report): every v3 mutant with its v3 verdict, its
   BC verdict when BC measured it, a final verdict and who measured it. A BC error is not a
   measurement and keeps v3's verdict. BC kills on the Linux RDLC stub (R1121) stay kills and are
-  counted apart. It refuses by name when the two reports do not belong together. A kill by an
+  counted apart. A noted mutant BC did not settle carries the reason in 'notSettled', and one that
+  --confirm-noted left out has the group 'noted-left-out'; the console counts both.
+  It refuses by name when the two reports do not belong together. A kill by an
   unnoted survivor in the sample prints 'unnoted-disagreement': run the whole scope on BC then.
 
 CAMPAIGN — the measurement gates, with 'committed before the run' machine-checked
