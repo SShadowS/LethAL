@@ -173,6 +173,8 @@ interface Sim {
   extraEcho?: (i: Info) => boolean;
   /** The echo rows of a request report the missing-resource failure (the Echo codeunit is in the wrong app). */
   echoBroken?: (i: Info) => boolean;
+  /** R1399: B_Writer finds one of its own writes gone and fails. */
+  writerDead?: (i: Info) => boolean;
 }
 const REFUSED_TEXT =
   "NotRun: out-of-scope: GetDotNetType of an unassigned DotNet variable declared as Newtonsoft.Json.Linq.JObject (not pinned; docs/probes-needed.md)";
@@ -361,7 +363,15 @@ function fakeDaemons(sim: Sim, trace: Trace, closeDelay?: (k: number) => number)
             rows.push({ entry, name, status: "error", notRun: true, message: REFUSED_TEXT });
             continue;
           }
-          if (k === "pass")
+          if (k === "pass" && n === "B_Writer" && sim.writerDead?.(info) === true)
+            rows.push({
+              entry,
+              name,
+              status: "fail",
+              notRun: false,
+              message: "P680-WRITER-DEAD missing: rows iso",
+            });
+          else if (k === "pass")
             rows.push({ entry, name, status: "pass", notRun: false, message: undefined });
           else if (k === "skip")
             rows.push({ entry, name, status: "error", notRun: true, message: SKIP_TEXT });
@@ -1413,6 +1423,14 @@ describe("PR-680 r5b: the judge", () => {
         },
       })
     ).facts;
+    expect(verdicts(f)).toEqual({
+      "echo-drop:sidecar": "unmeasurable",
+      "echo-drop:sidecar+stop": "matches",
+    });
+  });
+
+  test("R1399: a writer whose writes are gone is a dead probe for the whole key, never a match", async () => {
+    const f = (await judged({ sim: { writerDead: (i) => i.run === "N" && i.req === 4 } })).facts;
     expect(verdicts(f)).toEqual({
       "echo-drop:sidecar": "unmeasurable",
       "echo-drop:sidecar+stop": "matches",

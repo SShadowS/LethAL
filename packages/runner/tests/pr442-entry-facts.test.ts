@@ -10,6 +10,7 @@ import {
   ENTRY_CARRY_PREFIX,
   ENTRY_DEAD_PREFIX,
   ENTRY_MODES,
+  ENTRY_TESTS_AL,
   type EntryMode,
   type EntryRow,
   type EntryRun,
@@ -53,7 +54,9 @@ const control = (res: string, mode: EntryMode): Kv => ({
   temp: "1",
   static: "2",
   manual: "1",
-  iso: "Nej",
+  // Re-read on edge-c45721d7d with the new writer (R1399): its writes outlive the test in C-method only.
+  rows: mode === "C-method" ? "1" : "0",
+  iso: mode === "C-method" ? "Ja" : "Nej",
   seq: mode === "C-method" ? "Ja" : "Nej",
 });
 const text = (kv: Kv): string =>
@@ -218,7 +221,51 @@ describe("PR-442: judgeEntryFacts", () => {
     expect(v["entry-no-cross-lasterror"]?.measured.startsWith(ENTRY_CARRY_PREFIX)).toBe(true);
   });
 
+  // R1399: these two compared nothing while the writer rolled its own writes back. "Ja" is a Boolean after GlobalLanguage(1030).
+  for (const [fact, left] of [
+    ["entry-no-cross-rows", { rows: "1" }],
+    ["entry-no-cross-isolatedstorage", { iso: "Yes" }],
+    ["entry-no-cross-isolatedstorage", { iso: "Ja" }],
+  ] as [string, Kv][])
+    test(`R1399: ${JSON.stringify(left)} in e2 is a carry for ${fact} only`, () => {
+      const v = verdicts(
+        runsOf((run, role, kv) =>
+          role === "e2" && !run.replay && run.mode === "C-method" ? { ...kv, ...left } : kv,
+        ),
+      );
+      expect(v[fact]?.verdict).toBe("diverged");
+      expect(v[fact]?.measured.startsWith(ENTRY_CARRY_PREFIX)).toBe(true);
+      for (const n of V3_ENTRY_FACTS.filter((x) => x !== fact))
+        expect(v[n]?.verdict, n).toBe("matches");
+    });
+
+  test("R1399: the writer's asserterror comes before its first write, and it checks each rollback channel at its end", () => {
+    const body = ENTRY_TESTS_AL.slice(
+      ENTRY_TESTS_AL.indexOf("procedure B_Writer"),
+      ENTRY_TESTS_AL.indexOf("procedure C_Reader2"),
+    );
+    const at = (s: string) => {
+      const i = body.indexOf(s);
+      expect(i, s).toBeGreaterThan(0);
+      return i;
+    };
+    const written = ["Selector.Current()", "InsertRow()", "SetIso()", "InsertSeq()"].map(at);
+    expect(at("asserterror Error(")).toBeLessThan(Math.min(...written));
+    const checks = ["HasRow(RowNo)", "HasIso()", "HasSeq()", "GetLastErrorText()"].map(at);
+    expect(Math.min(...checks)).toBeGreaterThan(Math.max(...written));
+    expect(at("Error('P442-WRITER-DEAD")).toBeGreaterThan(Math.max(...checks));
+  });
+
   const rowEdits: [string, (rows: readonly EntryRow[]) => EntryRow[]][] = [
+    [
+      "a writer whose writes are gone (R1399)",
+      (r) =>
+        r.map((x) =>
+          x.name.endsWith("B_Writer")
+            ? { ...x, status: "fail", message: "P442-WRITER-DEAD missing: rows iso" }
+            : x,
+        ),
+    ],
     ["a missing row", (r) => r.slice(0, -1)],
     ["an extra row", (r) => [...r, ...r.slice(-1)]],
     [
