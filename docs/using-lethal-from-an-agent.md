@@ -544,6 +544,10 @@ some mutants at all, and they read `no-coverage` rather than `survived`.
     carry the note).
   - `--confirm-from` runs the `survived` ones on BC together with the other noted survivors; it cannot run only these, and it
     does not run a `known-survivor`. BC may not be able to run the refused test either; then its `survived` settles nothing.
+  - `--confirm-from` never re-checks a mutant that v3 killed. v3 runs tests as a client session and bcdev does not, so a kill that
+    exists only in a client session stays in the merged result (R895).
+  - Both runs must leave out the same tests. `--exclude-test` works on bcdev only, so a v3 report cannot match a BC run that uses
+    it: narrow both runs with the same `--tests-only` instead.
   - **Its limit:** the mark rests on one DO codeunit, where it would have marked all 9 survivors that BC refuted (R1406). A refused
     test can also hide a kill on a mutant that other tests cover normally, and such a mutant is not marked. A run with
     `isolateTests` or method isolation runs every test alone, has the same risk and marks none.
