@@ -367,7 +367,8 @@ describe("itest/gate-expected.ts (R-592)", () => {
 const LAGGING_SCHEME: Readonly<Record<string, string>> = {
   // A bare array (no scheme at all): the env tool is host-only.
   "envtool.baseline.json": "R683",
-  // Scheme 48: each is re-recorded by its gate before R14 (scheme 49) lands.
+  // Scheme 48. R14 (scheme 49): the v3 ones are recorded before it lands, the BC ones when their gate
+  // next runs (docs/gates/README.md).
   "al-runner-v3.carry.baseline.json": "R14",
   "al-runner-v3.layout.baseline.json": "R14",
   "al-runner-v3.multiobject.baseline.json": "R14",

@@ -83,3 +83,6 @@ server, so it waits for the user's yes.
 **Missed here, added later the same day (R682):** the scheme went to 49, so all 17 gate baselines at 48 are re-recorded, not two: ten by the v3 gate, seven by BC gates (`bcdev`, its
 `names`, `prune` and `wrapped` variants, `hang`, `harden`, `tables`). Expected: the scheme line in each, and in the two `tables` files also the one key of P5
 (`61fdafd8…` to `e732ebbf…`). No verdict moves.
+
+**Order changed the same day, by the orchestrator:** no BC gate runs before the merge, because the instrumented AL of all seven BC fixtures is byte-identical with the old and the new
+parser. `itest:tables` is recorded after the merge, the other six when their gate next runs. The v3 gate and its ten baselines stay before it.

@@ -103,7 +103,7 @@ async function keysOf(
 /**
  * R14: the one key tree-sitter-al 5.4.0 moves in a gate fixture (a case's `else` is now inside the
  * case body, so `ClassifyLevel`'s body hashes differently): old to new, pre-committed. Only the
- * tables gate may record the new one (R332). Delete this once it has: the test fails until then.
+ * tables gate may record the new one (R332). Once it has, this test fails until the entry is deleted.
  */
 const MOVED: Readonly<Record<string, { readonly from: string; readonly to: string }>> = {
   "tables.baseline.json": {

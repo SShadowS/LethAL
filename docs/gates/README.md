@@ -78,7 +78,10 @@ compared across a scheme change. There a byte-identical twin's mutated text cann
   scheme or appear in its `LAGGING_SCHEME` list with an item. A listed file that has caught up fails too.
 - **Today's list:** R893 raised the scheme to 48 (coord task R-894). All 12 baselines were recorded at 48 in that
   change, each by one line, with no verdict moved. `envtool.baseline.json` waits on R683 (host only).
-  R14 raises it to 49: the other 17 are listed until their gates record them, before R14 lands.
+  R14 raises it to 49. The ten v3 baselines are recorded before it lands. The seven BC ones are listed until
+  their gate next runs, because the AL each gate publishes is byte-identical before and after R14. A gate with an
+  older baseline still compares every mutant and prints that the scheme changed. `itest:tables` FAILS until then, on one
+  named key ([tables.md](tables.md)); any other difference, in any gate, is a BLOCK.
 
 ## A v3 baseline row changing on a pinned build (R849)
 
