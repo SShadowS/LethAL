@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**100 of 1375 records have work left (`tracked: PR-NNN` names the coord task).**
+**99 of 1375 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -1275,7 +1275,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1219** · On full DO, about 43% of the mutants phase's lane-seconds is a fixed al-runner cost per serve entry (~260-270 ms outside every test row), not yet attributable: needs a timing split inside `tests` from al-runner · [R1219.md](docs/roadmap/R1219.md) · closed 2026-11-27 — answered by measurement (PR-463): the per-entry login is CPU…
 - **R1220** · On full DO, LethAL sends about 124k-157k serve entries where one per (mutant, covering codeunit) is about 106k: each extra entry pays al-runner's fixed per-entry cost and its rows, about 9-27% of the mutants phase · [R1220.md](docs/roadmap/R1220.md) · done (fb290addd): the echo drop is built under R1327…
 - **R1232** · al-runner lanes on server1 are CPU-bound and share cores: under load the login's wall per entry is run-queue wait, and its own CPU time inflates up to 3×; how many runnable lanes per core gives the most entries per hour on DO is unmeasured · [R1232.md](docs/roadmap/R1232.md) · closed 2026-11-27 — answered by measurement (PR-465): on one P-core (2 logical CPUs), interleaved W1/W2/W4…
-- **R1221** · The kill-pair confirms (~8-11% of DO's mutants phase) could share one unmutated confirm per killing test per batch (~3.8%) and drop their echoes (~3.7%, ~6.5% together), but only behind a standing leg-C fact that no state crosses serve entries: reviewed, not built · [R1221.md](docs/roadmap/R1221.md) · tracked: PR-783
+- **R1221** · The kill-pair confirms (~8-11% of DO's mutants phase) could share one unmutated confirm per killing test per batch (~3.8%) and drop their echoes (~3.7%, ~6.5% together), but only behind a standing leg-C fact that no state crosses serve entries: reviewed, not built · [R1221.md](docs/roadmap/R1221.md) · closed 2026-12-14 — a shared confirm can let a state-carried false kill through
 - **R1234** · Does an alc recompile of an UNCHANGED test app give a different served-package hash? If so, R247/R495 refuse every resume after a setup that recompiles, and a content digest (like PR-457's for System) may be the fix · [R1234.md](docs/roadmap/R1234.md) · done (PR-476) — the test-app identity stored across sessions is now package:c2…
 - **R1222** · spec-after-retention.test.ts's heap tests (RUST-03 S4.2c) run close to the 5 s per-test timeout and time out in full VERIFY under ordinary load, with io pressure low enough that VERIFY keeps 5 s · [R1222.md](docs/roadmap/R1222.md) · done (1d361afc5)
 - **R1224** · R590's dependency-skip check awaits a setImmediate after every serve answer; in Bun 1.4.4 a pending setImmediate on a loop with no I/O due waits for the next unrelated timer (measured ~0.9 s per wait in a test rig), so the wait's cost depends on whatever else is scheduled · [R1224.md](docs/roadmap/R1224.md) · done (f28587645, PR-448)
