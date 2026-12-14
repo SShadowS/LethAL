@@ -532,11 +532,25 @@ some mutants at all, and they read `no-coverage` rather than `survived`.
   permission refusals and tests whose body never ran.
 - **When the caveat is added:** when that list is not empty and the run has survivors, `validity.caveats` carries
   `survivors-beside-unrun-tests`, and `survivorsBesideUnrunTests` holds the counts (`survivors`, `notRunTests` and, on v3,
-  `sharingACodeunit`). The score line prints one sentence about it as well.
+  `sharingACodeunit` and `onlyAloneTests`). The score line prints one sentence about it as well.
 - **How to read the count:** it is an UPPER BOUND on the survivors at risk, because every `survived` and `known-survivor`
   row is flagged. No verdict and no score changes.
 - **The v3 hint:** `sharingACodeunit` counts the survivors carrying the `[v3-refused-test-nearby]` note. It is a hint, not
   a bound.
+- **Check these first (PR-856):** a survivor whose `failureNote` holds `[v3-only-alone-tests]` is covered only by tests that ran
+  alone, because v3 refused another test of the same codeunit at baseline. It may be a false survivor; it is not known to be one.
+  `onlyAloneTests` counts them. It is left out when there is none, and in a report from before the mark existed.
+  - To pick them: `jq '.mutants[] | select((.failureNote // "") | contains("[v3-only-alone-tests]"))'` (only survivors
+    carry the note).
+  - `--confirm-from` runs the `survived` ones on BC together with the other noted survivors; it cannot run only these, and it
+    does not run a `known-survivor`. BC may not be able to run the refused test either; then its `survived` settles nothing.
+  - `--confirm-from` never re-checks a mutant that v3 killed. v3 runs tests as a client session and bcdev does not, so a kill that
+    exists only in a client session stays in the merged result (R895).
+  - Both runs must leave out the same tests. `--exclude-test` works on bcdev only, so a v3 report cannot match a BC run that uses
+    it: narrow both runs with the same `--tests-only` instead.
+  - **Its limit:** the mark rests on one DO codeunit, where it would have marked all 9 survivors that BC refuted (R1406). A refused
+    test can also hide a kill on a mutant that other tests cover normally, and such a mutant is not marked. A run with
+    `isolateTests` or method isolation runs every test alone, has the same risk and marks none.
 - **Before quoting a survivor as a test gap, check this caveat.**
 
 ### `lethal explain report.json`: what it MEANS (checked)

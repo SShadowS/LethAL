@@ -1278,7 +1278,8 @@ RUN — scope. These bound cost. --tests-only can change a verdict; the others c
                              test can change with the session kind (PR-307)
   --skip-known-survivors    skip mutants the latest finished run recorded as survivors
   --confirm-from <v3.json>   deploy only the mutants an al-runner-v3 report selects: its survivors
-                             noted '[v3-refused-test-nearby]', its no-coverage rows noted by R609,
+                             noted '[v3-refused-test-nearby]', '[v3-only-alone-tests]' or
+                             '[v3-refused-reader-before-covering]', its no-coverage rows noted by R609,
                              and a seeded sample of its unnoted survivors (R1122). Join the result
                              with 'lethal confirm-merge'. Refused by name beside --resume,
                              --skip-known-survivors, --exclude-test, a different scope or source,

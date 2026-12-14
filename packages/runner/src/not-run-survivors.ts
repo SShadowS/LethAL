@@ -3,7 +3,11 @@
 // A test v3 refused, timed out or stopped at baseline kills nothing, so a survivor only it would kill
 // is unknown. No verdict changes: this is the count and the words that go beside every survivor count.
 import { isV3RefusalText } from "./al-runner-rows";
-import { V3_NOT_RUN_SUFFIX, V3_REFUSED_NEARBY_TAG } from "./al-runner-v3-backend";
+import {
+  V3_NOT_RUN_SUFFIX,
+  V3_ONLY_ALONE_TAG,
+  V3_REFUSED_NEARBY_TAG,
+} from "./al-runner-v3-backend";
 import { isBcServerName } from "./backend";
 import { SURVIVING_VERDICTS } from "./equivalence-marks";
 import type { MutantOutcome } from "./report";
@@ -80,6 +84,11 @@ export interface NotRunSurvivors {
   readonly notRunTests: number;
   /** Survivors carrying `[v3-refused-test-nearby]`. Omitted with coverage off. */
   readonly sharingACodeunit?: number;
+  /**
+   * PR-856 (R1406): survivors carrying `[v3-only-alone-tests]`. Only when above 0: a report written before the tag existed
+   * cannot be told from one with none, so absent means "none marked", never "none at risk".
+   */
+  readonly onlyAloneTests?: number;
 }
 
 /** What a reader prints for an al-runner-v3 report written before the field existed. */
@@ -98,17 +107,16 @@ export function notRunSurvivors(r: NotRunView): NotRunSurvivors | undefined {
   const rows = survivorRows(r);
   if (rows.length === 0) return undefined;
   const coverageOff = (r.validity?.caveats ?? []).includes("al-runner-v3-coverage-off");
+  const tagged = (tag: string) => rows.filter((m) => (m.failureNote ?? "").includes(tag)).length;
+  const onlyAlone = tagged(V3_ONLY_ALONE_TAG);
   return {
     survivors: rows.length,
     notRunTests: tests.length,
-    // bcdev has no `[v3-refused-test-nearby]` tag, so it has no such count.
+    // bcdev writes neither tag.
     ...(coverageOff || isBcServerName(r.backend)
       ? {}
-      : {
-          sharingACodeunit: rows.filter((m) =>
-            (m.failureNote ?? "").includes(V3_REFUSED_NEARBY_TAG),
-          ).length,
-        }),
+      : { sharingACodeunit: tagged(V3_REFUSED_NEARBY_TAG) }),
+    ...(onlyAlone > 0 ? { onlyAloneTests: onlyAlone } : {}),
   };
 }
 
@@ -128,11 +136,15 @@ export function notRunSentence(
     n.sharingACodeunit === undefined
       ? ""
       : `; ${n.sharingACodeunit} carry the nearby tag (a hint, not a bound)`;
+  const alone =
+    n.onlyAloneTests === undefined
+      ? ""
+      : `; check first the ${n.onlyAloneTests} whose failureNote in the run report holds ${V3_ONLY_ALONE_TAG}: only tests that ran alone cover them`;
   const who =
     scope.backend !== undefined && isBcServerName(scope.backend)
       ? "BC could not run at baseline in LethAL's session (TestPage or permission refusals, timed out or stopped"
       : "v3 did not run at baseline (refused, timed out or stopped";
-  return `${n.survivors} survivors, all in a run with ${tests} ${who}; such a test kills nothing, so a survivor only it would kill is unknown)${hint}`;
+  return `${n.survivors} survivors, all in a run with ${tests} ${who}; such a test kills nothing, so a survivor only it would kill is unknown)${hint}${alone}`;
 }
 
 /**

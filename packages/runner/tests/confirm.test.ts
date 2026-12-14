@@ -4,7 +4,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { dedupeSpecs, identitySiteKey, numberIdentityOrdinals } from "@lethal/schemata";
-import { V3_REFUSED_NEARBY_TAG } from "../src/al-runner-v3-backend";
+import { V3_ONLY_ALONE_NOTE, V3_REFUSED_NEARBY_TAG } from "../src/al-runner-v3-backend";
 import type { CompiledArtifact } from "../src/artifact";
 import type {
   BackendCapabilities,
@@ -339,6 +339,20 @@ describe("selection: planConfirm", () => {
     const sample = p.given.selected.filter((s) => s.group === "sample").map((s) => s.key);
     // h1, h5 (tag not at the start: unnoted) and h6
     expect(sample.sort()).toEqual(["h1|C|P|op|1", "h5|C|P|op|1", "h6|C|P|op|1"]);
+  });
+
+  // PR-856 (R1406). Red: drop the tag from `isNotedSurvivor`, or its verdict check (the last two).
+  test("an only-alone survivor is noted although a carry-walk note stands first; a known survivor or a kill is not", () => {
+    const failureNote = `[singleinstance-carry-walk-failed: x] ${NOTE} ${V3_ONLY_ALONE_NOTE}`;
+    const p = plan(
+      v3Rows([
+        { verdict: "survived", failureNote },
+        { verdict: "known-survivor", failureNote },
+        { verdict: "killed", failureNote },
+      ]),
+      { sample: 0 },
+    );
+    expect(p.given.selected).toEqual([{ key: "h0|C|P|op|1", group: "noted" }]);
   });
 
   test("n bounds the sample; 0 turns it off; the default is 30", () => {
@@ -1021,6 +1035,17 @@ describe("mergeConfirmation: PR-381 (R1197) survivors beside tests v3 did not ru
       "3 survivors, 1 of them measured on BC; 2 survivors, all in a run with 2 tests v3 did not run at baseline (refused, timed out or stopped; such a test kills nothing, so a survivor only it would kill is unknown); 1 carry the nearby tag (a hint, not a bound)",
     );
     expect(c.confirmationVersion).toBe(2);
+  });
+
+  // PR-856 (R1406): the marked row BC settled (0) is not counted, the one BC could not measure (2) is.
+  test("onlyAloneTests is recomputed over the survivors still measured by v3", () => {
+    const marked = `${NOTE} ${V3_ONLY_ALONE_NOTE}`;
+    const p = pair({
+      v3: rows.map((r, i) => (i === 0 || i === 2 ? { ...r, failureNote: marked } : r)),
+      bc,
+    });
+    const c = merge({ ...p, v3: { ...p.v3, notRunAtBaseline: ["Z.T"] } as SessionReport });
+    expect(c.totals.survivorsBesideUnrunTests?.onlyAloneTests).toBe(1);
   });
 
   test("the twin: no not-run test recorded, no text and no counts", () => {

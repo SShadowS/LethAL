@@ -21,7 +21,11 @@ import {
   identityEntriesOf,
   identitySiteKey,
 } from "@lethal/schemata";
-import { V3_REFUSED_NEARBY_TAG, V3_REFUSED_READER_TAG } from "./al-runner-v3-backend";
+import {
+  V3_ONLY_ALONE_TAG,
+  V3_REFUSED_NEARBY_TAG,
+  V3_REFUSED_READER_TAG,
+} from "./al-runner-v3-backend";
 import { type BackendKind, isBcdev } from "./backend";
 import { SURVIVING_VERDICTS } from "./equivalence-marks";
 import { keyOf } from "./mutant-key";
@@ -33,9 +37,7 @@ import type { MutantOutcome, SessionReport } from "./report";
  *  from this constant, so the writer and this reader cannot drift). */
 export const V3_NOCOV_REFUSAL_LEAD = "al-runner v3 refusal";
 
-/** `noted`: a v3 survivor carrying `[v3-refused-test-nearby]` or (PR-570) `[v3-refused-reader-before-covering]`.
- *  `nocov-noted`: a v3 `no-coverage`
- *  mutant carrying R609's note. `sample`: a seeded draw of unnoted survivors. */
+/** `noted`: a v3 survivor that `isNotedSurvivor` accepts. `nocov-noted`: a v3 `no-coverage` mutant carrying R609's note. `sample`: a seeded draw of unnoted survivors. */
 export type ConfirmGroup = "noted" | "nocov-noted" | "sample";
 
 export const DEFAULT_CONFIRM_SAMPLE = 30;
@@ -305,12 +307,17 @@ function duplicateKeys(r: SessionReport): string[] {
 
 // --- selection ----------------------------------------------------------------------------
 
-/** A v3 survivor the refused-test note marks, or (PR-570, R1285) the refused-reader note, wherever it sits in the note. */
+/**
+ * A v3 survivor the refused-test note marks, or, wherever it sits in the note, the refused-reader note (PR-570, R1285) or the
+ * only-alone note (PR-856, R1406): a carry-walk note can stand before the refused-test note.
+ */
 export function isNotedSurvivor(m: MutantOutcome): boolean {
   const note = m.failureNote ?? "";
   return (
     m.verdict === "survived" &&
-    (note.startsWith(V3_REFUSED_NEARBY_TAG) || note.includes(V3_REFUSED_READER_TAG))
+    (note.startsWith(V3_REFUSED_NEARBY_TAG) ||
+      note.includes(V3_REFUSED_READER_TAG) ||
+      note.includes(V3_ONLY_ALONE_TAG))
   );
 }
 
@@ -533,7 +540,8 @@ export function narrowToConfirmed(
 // --- the merged artifact --------------------------------------------------------------------
 
 export const CONFIRMATION_KIND = "lethal-confirmation";
-// 2: PR-381 (R1197) added `totals.survivorsBesideUnrunTests` and the not-run text in `totals.provenance`.
+// 2: PR-381 (R1197) added `totals.survivorsBesideUnrunTests` and the not-run text in `totals.provenance`. PR-856 (R1406;
+// v2 still unreleased) adds its optional `onlyAloneTests`.
 export const CONFIRMATION_VERSION = 2;
 
 export type ConfirmationGroup = ConfirmGroup | "unconfirmed";
@@ -578,6 +586,7 @@ export interface ConfirmationTotals {
     readonly survivors: number;
     readonly notRunTests: number;
     readonly sharingACodeunit?: number;
+    readonly onlyAloneTests?: number;
   };
 }
 

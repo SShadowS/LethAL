@@ -1066,7 +1066,12 @@ export const CAVEAT_INTERPRETATIONS: Record<Caveat, Interpretation> = {
       "`survivorsBesideUnrunTests` count is an UPPER BOUND on the survivors at risk. " +
       "`sharingACodeunit` (al-runner-v3 runs only) counts the survivors that carry the `[v3-refused-test-nearby]` note, a hint " +
       "and not a bound (omitted when coverage is off). Evidence: on one DO run, 9 of 47 survivors " +
-      "were killed on BC by a test v3 had refused at baseline. To narrow the count, run the " +
+      "were killed on BC by a test v3 had refused at baseline. `onlyAloneTests` (al-runner-v3 runs only, omitted when " +
+      "there is none) counts the survivors that carry `[v3-only-alone-tests]`: every test that covers them ran alone, " +
+      "because v3 refused another test of the same codeunit. Such a survivor may be false; it is not known to be. Check " +
+      "these first: all 9 above would carry the mark, but it rests on that one codeunit (R1406). " +
+      "`--confirm-from` runs the `survived` ones together with the other noted survivors, and BC may not be able to run the " +
+      "refused test either. A run with `isolateTests` or method isolation runs every test alone and marks none. To narrow the count, run the " +
       "survivors where those tests can run: in BC's client session for TestPage tests, on BC " +
       "(`lethal run --confirm-from`) for v3 refusals. A static call-graph reach that names the " +
       "survivors a refused test can reach was measured as no gain (PR-386, closed).",
@@ -2308,12 +2313,13 @@ export interface SessionReport {
   /**
    * PR-381 (R1197): present when `notRunAtBaseline` is non-empty and the run has a `survived` or
    * `known-survivor` row (caveat `survivors-beside-unrun-tests`); see `notRunSurvivors`. An upper bound
-   * on the survivors at risk. `sharingACodeunit` is absent when coverage is off.
+   * on the survivors at risk. `sharingACodeunit` is absent when coverage is off, `onlyAloneTests` (R1406) when it is 0.
    */
   readonly survivorsBesideUnrunTests?: {
     readonly survivors: number;
     readonly notRunTests: number;
     readonly sharingACodeunit?: number;
+    readonly onlyAloneTests?: number;
   };
   /**
    * R72: KILLED mutants whose site carries a recognised platform kill mechanism, or (R1121) whose

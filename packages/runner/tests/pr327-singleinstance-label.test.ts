@@ -80,11 +80,13 @@ describe("the rule", () => {
 });
 
 describe("placement on the v3 backend", () => {
-  // A backend shell with only the two fields the note reads.
+  // A backend shell with only the four fields the note reads (PR-856: no test ran alone after a cut).
   const shell = (refused: Map<number, Set<string>>, singleInstance: Set<string>) => {
     const b = Object.create(AlRunnerV3Backend.prototype) as Record<string, unknown>;
     b.baselineRefused = refused;
     b.coverageIndex = { singleInstance };
+    b.cfg = {};
+    b.tailStable = new Map();
     return b as unknown as {
       survivorNoteShared(c: readonly TestMethodRef[], s?: typeof SITE): string | undefined;
     };
