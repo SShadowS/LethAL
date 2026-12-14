@@ -64,7 +64,16 @@ each one fits the prediction. (a) is now 36 requests, about 10 minutes.
 If (a) holds on both, d1, d1k and (b) still speak for 0419267d4 only. For later builds the guard is part 2's gate fact, and its
 pre-commitment is recorded on the build that is `current` then.
 
-## Results so far, and the rulings of 2026-12-14 (written before d2 and (b) ran)
+## Results of (b) and d2 (2026-12-14): no row moved in any arm
+- **(b), 0419267d4, no mutant:** 108 of 110 test codeunits compared (the other 2 have one test). The kept half: 919 passes, 8 fails, 86 refusals; 0 moved.
+  All 1,776 stored passes passed again.
+- **d2, c45721d7d:** 600 survivors (400 risk, 200 other), 3,270 pairs, 107 codeunits; 0 findings, 0 other rows moved, none replaced. A second count
+  with separate code: 20,029 kept rows, 0 moved. All 1,742 passes of T1's stored baseline that could be compared passed again. Exact counts with both cut rules: 7,388
+  of T1's 9,747 survivors have a cut (4,991 risk, 2,397 other), 2,214 have none, 145 are measured alone.
+- d2 used 5 daemons, not 8 (one took up to 3.5 GiB), and ran 52 minutes. Planted runs of (b), d1 and d2 each reported exactly their planted row.
+- **What this excludes** (95%): 3 / 400 = 0.75% of the risk group (about 37 survivors) and 3 / 200 = 1.5% of the other (about 36). DO only, two builds.
+
+## Earlier results, and the rulings of 2026-12-14 (written before d2 and (b) ran)
 - **(a): as predicted on both builds,** identical rows, 3 rounds. Both mid cuts moved the same 4 rows; no tail cut moved one.
 - **d1 and d1k: zero findings.** 372 pairs (112 survivors, 97 kills), no row moved. 15 survivors and 65 kills were measured alone and not compared.
 - **Option 2 (uncut confirm and reproduction): not built.** Measured over the 97 kills: one uncut run adds 0.24 s of test time and 1.0 to 2.7 s of
