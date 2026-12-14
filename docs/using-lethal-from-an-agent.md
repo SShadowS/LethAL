@@ -218,16 +218,22 @@ green ones alone would count the missing setup as survivors. A skipped test does
 `cacheDir` holds no backup for `bcVersion`, and the download warning records the file's size and sha256 (a
 re-published build shows as a changed hash). The project's own gates set `downloadDemoData: false`.
 **The .NET sidecar (R886).** al-runner runs .NET types (`System.TimeZoneInfo`, `System.Uri`, `DateTimeOffset`, ...)
-in a helper process, the sidecar. Without it, a test that reaches such a type is refused (`dotnet-unavailable`). LethAL
+in a helper process, the sidecar. LethAL
 passes al-runner's sidecar switch with that dll to every al-runner process, one-shot and serve, when `alRunnerV3.dotnetSidecar` names a
-file; `false` passes nothing. With the key absent, LethAL uses the sidecar the update script built beside the pinned
-build (`<build folder>/dotnet-sidecar/AlDotNetSidecar.dll`, named in `.gated`), but only while the file still has the
-sha256 `.gated` recorded; if it is missing or changed you get the warning `al-runner-v3-dotnet-sidecar-unusable` and
-none is passed. A path you name that does not exist is refused (`al-runner-v3-dotnet-sidecar-missing`). To build one
+file. With the key absent, LethAL uses the sidecar the update script built beside the pinned
+build (`<build folder>/dotnet-sidecar/AlDotNetSidecar.dll`, named in `.gated`).
+**Passing no sidecar does not switch .NET off (R1351).** With the key set to `false`, or with no sidecar to pass, al-runner
+picks its own: the file beside its binary, whatever its sha256, else the helper inside its own binary, which it builds once
+into its cache with the installed .NET 8 SDK. Without that SDK, a test that reaches a .NET type is refused (`dotnet-unavailable`). So:
+- a sidecar beside the binary that no longer has the sha256 `.gated` recorded stops the run (`al-runner-v3-dotnet-sidecar-changed`),
+  also with `false`: al-runner would load a file that no gate measured. Put the recorded file back, gate the build again, or name a sidecar;
+- a missing one is the warning `al-runner-v3-dotnet-sidecar-unusable`: the run goes on with the helper inside the binary.
+
+A path you name that does not exist is refused (`al-runner-v3-dotnet-sidecar-missing`). To build one
 yourself: `dotnet publish` of `tools/dotnet-sidecar` (Release, with an output folder) in al-runner's source at the
 same commit as your binary (the sidecar is not in the release files), run from a folder without the source's
 `global.json` pin if your SDK is newer than 8. The sidecar needs a .NET 8 (or newer) runtime to run.
-`doctor` prints the sidecar in the `al-runner-v3` check; a missing one is a `WARNING`, not a failure. A run records the
+`doctor` prints the sidecar in the `al-runner-v3` check; a missing one is a `WARNING`, a changed one is a failure. A run records the
 sidecar it used (the dll's sha256, or `none`) and `downloadDemoData`; `--resume` and `--resume-run` refuse a run
 whose record differs, or is missing (a v3 run from before R886), and say which setting changed from what to what. The project's own gates set `dotnetSidecar: false`.
 **Which build runs (PR-294).** If a session runs a gated al-runner build that is not the `current` one, LethAL warns once with `al-runner-v3-pinned-not-current`, naming both paths. It is not a refusal: older gated builds are allowed. If you meant `current`, check `alRunnerV3.path` in the config.

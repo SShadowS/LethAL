@@ -23,7 +23,7 @@
  *     "stopGroups": false,                                    // PR-256, OFF by default; true sends each mutant request with stopAfterFirstFailure and one stopGroup per entry, so a group's tests after its first failure do not run. Needs the build fact stop-groups (refused by name without it). In the fingerprint, the report and the lending build.
  *     "echoDrop": "auto",                                     // PR-679 (R1327 step 2); "auto" (default): mutant request groups go without their echo entries when the build's own gate record allows it (leg C, leg SC, the policy sha, leg ED) and the request is not on an unmeasured path (stop groups, a kept refusal, the .NET sidecar); "off": always echo (the gate's legs)
  *     "loginReplay": false,                                  // PR-402 (R1182), OFF by default; true sets ALRUNNER_LOGIN_REPLAY=1 on MUTANT-RUN serve daemons only (baseline, probe, one-shot and fact calls keep =0). Needs the build fact login-replay (refused by name without it). In the fingerprint and the lending build. Experimental.
- *     "dotnetSidecar": "<optional AlDotNetSidecar.dll>"      // R886; passed as --dotnet-sidecar. Absent: the pinned build's own sidecar, when its .gated names one; false: none (gates)
+ *     "dotnetSidecar": "<optional AlDotNetSidecar.dll>"      // R886; passed as --dotnet-sidecar. Absent: the pinned build's own sidecar, when its .gated names one; false: none is passed (gates), and al-runner picks its own for a .NET call (R1351)
  *     "recheckWithheldKills": true,                          // PR-144, ON by default (PR-182); false opts out and saves about 10% of a run with many withheld rows (nothing when there are none). After the main pass, re-run the withheld-kill rows under method isolation. A row the recheck does not recover stays `error`: unmeasured, never a kill. Evidence (PR-170): 42 of 58 recovered kills confirmed on BC, 0 false, 16 unmeasurable (9 TestPage-only killers, 7 killers red at BC's baseline). Warning: kills recovered this way are not measured against BC; they may be false where an earlier test that al-runner refused would have set state on BC.
  *     "recheckBudgetSeconds": 3600,                          // PR-144; the recheck's own time budget (the main pass's --time-budget does not cover it); PR-621: the withheld-kill recheck scales it with its baseline, up to 2x
  *     "daemonStderrDir": "<optional folder>",                // PR-227; off by default. Each serve daemon's FULL stderr goes to <folder>/<utc>-lane<N>-pid<P>.stderr (LethAL itself keeps a 64 KB tail in memory). For measurement runs
@@ -69,7 +69,7 @@ export interface AlRunnerV3ConfigSection {
   readonly downloadDemoData: boolean;
   /** R907: `--no-client` for every al-runner call (serve: the `noClient` request field). */
   readonly noClient: boolean;
-  /** R886: `--dotnet-sidecar <dll>` for every al-runner call. Absent: the pinned build's sidecar, if any. `false`: none. */
+  /** R886: `--dotnet-sidecar <dll>` for every al-runner call. Absent: the pinned build's sidecar, if any. `false`: none passed. */
   readonly dotnetSidecar?: string | false;
   /**
    * R890: `"test"`: one codeunit per call, rollback per test, globals kept. `"method"`: every test

@@ -1726,13 +1726,27 @@ describe("R885: demo data, on the one-shot path", () => {
         dotnetSidecarNote: "sidecar build failed: x",
       }),
     ).toEqual({ path: other });
-    // A changed file is warned about, never passed.
+    // R1351: the note never says .NET types are simply refused; al-runner runs its embedded helper.
+    expect(noted.warning).toContain("the .NET helper inside its own binary");
+    // R1351: a CHANGED file beside the binary is refused by name, with both hashes: al-runner loads it whatever LethAL
+    // passes. `false` passes nothing, so it does not help; a named file does (it outranks the one beside the binary).
     await writeFile(dll, "tampered");
-    const changed = await resolveDotnetSidecar(undefined, bin, row);
-    expect(changed.path).toBeUndefined();
-    expect(changed.warning).toContain("not used");
+    const tampered = createHash("sha256").update("tampered").digest("hex");
+    for (const configured of [undefined, false] as const) {
+      const refused = await resolveDotnetSidecar(configured, bin, row).catch((e: unknown) => e);
+      expect(String(refused)).toContain("al-runner-v3-dotnet-sidecar-changed");
+      expect(String(refused)).toContain(dll);
+      expect(String(refused)).toContain(tampered);
+      expect(String(refused)).toContain(sha256);
+    }
+    expect(await resolveDotnetSidecar(copy, bin, row)).toEqual({ path: copy });
+    // R1351: a MISSING file is a warning that says what runs instead.
     await rm(dll);
-    expect((await resolveDotnetSidecar(undefined, bin, row)).warning).toContain("missing");
+    const missing = await resolveDotnetSidecar(undefined, bin, row);
+    expect(missing.path).toBeUndefined();
+    expect(missing.warning).toContain(`${dll} is missing`);
+    expect(missing.warning).toContain("the .NET helper inside its own binary");
+    expect(await resolveDotnetSidecar(false, bin, row)).toEqual({});
     // R998: with the build's own file gone, a named file is still compared with the hash `.gated` recorded.
     const gone = await resolveDotnetSidecar(other, bin, row);
     expect(gone.path).toBe(other);

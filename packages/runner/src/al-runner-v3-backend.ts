@@ -1896,16 +1896,27 @@ export function namedSidecar(configured: string): string {
  * R886: the sidecar for this session. `configured`: `alRunnerV3.dotnetSidecar`. A named file that
  * is missing throws (the caller named it); a named file other than the build's own is used with a
  * `warning` that names both (R998). With none named, the pinned build's own sidecar is used
- * when the file exists with the sha256 `.gated` recorded; otherwise `warning` says why and none is
- * passed (a missing or changed file must not run silently).
+ * when the file exists with the sha256 `.gated` recorded.
+ *
+ * R1351 (measured on edge-c45721d7d, PR-872): passing no `--dotnet-sidecar` does not switch .NET off. al-runner loads the
+ * file beside its binary, whatever its sha256, and with none there it builds and runs the helper embedded in the binary. So
+ * a CHANGED file throws, also under `false` (no gate measured that helper); a MISSING one is a `warning` that says what runs.
  */
 export async function resolveDotnetSidecar(
   configured: string | false | undefined,
   alRunnerPath: string,
   gated: GatedBuild,
 ): Promise<{ readonly path?: string; readonly warning?: string }> {
-  if (configured === false) return {};
   const pinned = pinnedSidecar(alRunnerPath, gated);
+  if (typeof configured !== "string" && pinned !== undefined && existsSync(pinned.path)) {
+    const sha = await sha256OfFile(pinned.path);
+    if (sha !== pinned.sha256)
+      throw new Error(
+        `al-runner-v3-dotnet-sidecar-changed: the .NET sidecar ${pinned.path} has sha256 ${sha}, not the ${pinned.sha256} .gated recorded. al-runner would load it anyway, because it sits beside its binary, and no gate measured it (R1351). Put the recorded file back, gate the build again, or name a sidecar with "alRunnerV3.dotnetSidecar".`,
+      );
+    return configured === false ? {} : { path: pinned.path };
+  }
+  if (configured === false) return {};
   if (configured !== undefined) {
     // The config wins (R886), but a named file that is not this build's own sidecar is said by name (R998): a sidecar built for
     // another al-runner build can speak another protocol, and every .NET call then fails as "protocol mismatch" while the run
@@ -1921,22 +1932,19 @@ export async function resolveDotnetSidecar(
           warning: `"alRunnerV3.dotnetSidecar" names ${path} (sha256 ${sha}), not this al-runner build's own sidecar ${pinned.path} (sha256 ${pinned.sha256}, .gated); a sidecar built for another build can speak another protocol, and every .NET call then fails with "protocol mismatch" (R998). Remove the setting to use the build's own, or rebuild the named file for this build`,
         };
   }
-  // R1254: a build whose `.gated` says why it has no sidecar (its build failed) is said by name: its .NET calls are refused.
+  // R1254: a build whose `.gated` says why it has no sidecar (its build failed) is said by name.
   if (pinned === undefined)
     return gated.dotnetSidecarNote === undefined
       ? {}
       : {
-          warning: `this al-runner build has no .NET sidecar (.gated: ${gated.dotnetSidecarNote}); .NET types the app uses are refused (R1254). Name one with "alRunnerV3.dotnetSidecar", or gate the build again`,
+          warning: `this al-runner build has no .NET sidecar (.gated: ${gated.dotnetSidecarNote}); ${EMBEDDED_SIDECAR_RUNS} (R1254). Name one with "alRunnerV3.dotnetSidecar", or gate the build again`,
         };
-  if (!existsSync(pinned.path))
-    return { warning: `the pinned sidecar ${pinned.path} is missing; .NET types are refused` };
-  const sha = await sha256OfFile(pinned.path);
-  return sha === pinned.sha256
-    ? { path: pinned.path }
-    : {
-        warning: `the pinned sidecar ${pinned.path} has sha256 ${sha}, not the ${pinned.sha256} .gated recorded; not used`,
-      };
+  return { warning: `the pinned sidecar ${pinned.path} is missing; ${EMBEDDED_SIDECAR_RUNS}` };
 }
+
+/** R1351: what al-runner does for a .NET call with no sidecar passed and none beside its binary. */
+export const EMBEDDED_SIDECAR_RUNS =
+  "al-runner builds and uses the .NET helper inside its own binary, which no gate measured; without a .NET 8 SDK it refuses .NET types";
 
 /** The argv of one call (T5): one `--codeunit`, `--coverage-json` unless `coverageJson` is absent
  *  (R762 A: an unmutated call that asked for no coverage), no name selection. */
