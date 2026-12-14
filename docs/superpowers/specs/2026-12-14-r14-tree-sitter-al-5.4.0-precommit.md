@@ -70,6 +70,11 @@ Each gets a test, and alc compiles what we emit, with the symbol set and not set
 
 What we do not handle is refused by name. Every new statement container gets a class in `tree-walks.ts`.
 
+**Outcome, 2026-12-14: none of them is handled; all are refused by name.** A first sample of the three compiled, but the review's samples did not: a call of shape 1 gave AL0111 and
+AL0620, and lost hang refusals. So every `#if` node kind that is new in 5.4.0 (14), and every new parent and child pair that holds code, is refused (`unhandled-directive-shape`).
+The comparison above was made before this; it is run again on the final code. The example for the scheme is now a `//` comment ended by a lone CR, because the file of the first
+example is refused.
+
 ## Runs, in this order
 The comparison, VERIFY, CI on both systems, BaseApp, the full v3 gate, `itest:tables`. Both baselines are re-recorded by their gate (R332), never edited. `itest:tables` publishes to a BC
 server, so it waits for the user's yes.
