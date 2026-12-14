@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**100 of 1371 records have work left (`tracked: PR-NNN` names the coord task).**
+**99 of 1371 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -1418,7 +1418,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1401** · scripts/p1-warm-score.ts overstates the reach prune's saving: it counts every dropped test, but since PR-671 the acting mode drops only whole planned calls; PR-657's Queue net of +43.6 s is about +3.6 s by that rule · [R1401.md](docs/roadmap/R1401.md) · done (e7d181f39)
 - **R1403** · For which suite shapes does bcdev's kill ledger cost more than it saves? On E-Mail a run without it cost 0.69 of one with it (one real pair, and a replay agrees); on Subscribers the replay says the ledger wins · [R1403.md](docs/roadmap/R1403.md) · tracked: PR-850
 - **R1404** · A very long seeding run would store no replay evidence even on a healthy tier: one hot stretch refuses the rest of the run, and 3 of 3 earlier healthy runs of 7,500 readings or more had one · [R1404.md](docs/roadmap/R1404.md) · closed 2026-12-14 — by the orchestrator's ruling nobody will store evidence from a full-area seeding run, so…
-- **R1407** · --skip-known-survivors skips nothing when a run of another scope came in between in the same store: it reads only the project's latest finished run, and its warning does not say how to avoid that · [R1407.md](docs/roadmap/R1407.md) · tracked: PR-854
+- **R1407** · --skip-known-survivors skips nothing when a run of another scope came in between in the same store: it reads only the project's latest finished run, and its warning does not say how to avoid that · [R1407.md](docs/roadmap/R1407.md) · done (22b34335d)
 
 ---
 

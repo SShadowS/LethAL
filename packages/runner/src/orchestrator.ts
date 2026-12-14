@@ -12765,20 +12765,6 @@ async function runSessionBody(
               toExecute.push(m);
               continue;
             }
-            // R1409: a newer run measured another verdict. Across a restart a kill is never carried, only its killer
-            // seeds the test order, so it keeps its own path below.
-            const newer =
-              restartMode && carried.verdict !== "survived"
-                ? undefined
-                : newerDifferentVerdict(m, carried.verdict, resumeState.newer);
-            if (newer !== undefined) {
-              rerunBecause(
-                `newer-verdict (R1409: the newer run ${newer.runId} recorded ${newer.verdict} for the mutant or a twin of it)`,
-                m,
-              );
-              toExecute.push(m);
-              continue;
-            }
             if (restartMode) {
               // PR-456: the row's whole decision (`restartRowAction`, exported so the offline harness
               // runs the same code): a kill is re-run with its killer seeded; a survivor carries only
@@ -12840,6 +12826,16 @@ async function runSessionBody(
                 toExecute.push(m);
                 continue;
               }
+            }
+            // R1409: a newer run measured another verdict. Last, so a more exact reason above is the one named.
+            const newer = newerDifferentVerdict(m, carried.verdict, resumeState.newer);
+            if (newer !== undefined) {
+              rerunBecause(
+                `newer-verdict (R1409: the newer run ${newer.runId} recorded ${newer.verdict} for the mutant or a twin of it)`,
+                m,
+              );
+              toExecute.push(m);
+              continue;
             }
             const carriedRowId = record(
               cfg.store,

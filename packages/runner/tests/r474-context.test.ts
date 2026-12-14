@@ -385,19 +385,6 @@ describe("R474: rule 2 carries only into an unchanged enclosing member", () => {
       expect(again.warned("resume-source-changed")).toHaveLength(1);
     });
 
-    test("resume: a skipped survivor of the old run and a newer measured survival are the same verdict", async () => {
-      const w = await world();
-      expect((await w.run({ [`${B}:9`]: "fail" })).rows).toEqual([
-        `${B} @8 survived`,
-        `${B} @9 killed`,
-      ]);
-      const second = await w.run(DIES_AFTER_S, { skipKnownSurvivors: true });
-      expect(second.rows).toEqual([`${B} @8 known-survivor`, `${B} @9 error`]);
-      expect((await w.run({})).rows).toContain(`${B} @8 survived`);
-      const fourth = await w.run({}, { resume: second.id });
-      expect(fourth.ran).not.toContain(`${B}:8`);
-    });
-
     test("history after that resume: S is run, not skipped as a known survivor", async () => {
       const { run, first } = await survivedThenKilled();
       await run(KILLS_S, { resume: first.id });

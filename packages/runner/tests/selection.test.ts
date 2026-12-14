@@ -5,6 +5,8 @@ import {
   coverageFilter,
   filterHistory,
   identityKeyOf,
+  looseMutantKey,
+  newerDifferentVerdict,
   numberingUnchanged,
   serializeKey,
   testKeyOf,
@@ -84,6 +86,23 @@ describe("identityKeyOf", () => {
     expect(twin).toBe(`${singleton}|1`);
     expect(twin).not.toBe(singleton);
   });
+});
+
+test("R1409: a skipped survivor and a measured survival are the same verdict; a kill, an error and a timeout differ", () => {
+  const newer = (...verdicts: string[]) =>
+    new Map([
+      [looseMutantKey(identityKeyOf(entry())), verdicts.map((verdict) => ({ runId: 7, verdict }))],
+    ]);
+  for (const old of ["survived", "known-survivor"]) {
+    expect(newerDifferentVerdict(entry(), old, newer("survived"))).toBeUndefined();
+    for (const verdict of ["killed", "error", "timeout-killed"]) {
+      expect(newerDifferentVerdict(entry(), old, newer("survived", verdict))).toEqual({
+        runId: 7,
+        verdict,
+      });
+    }
+  }
+  expect(newerDifferentVerdict(entry(), "killed", newer("killed"))).toBeUndefined();
 });
 
 describe("filterHistory", () => {
