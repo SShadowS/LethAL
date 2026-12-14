@@ -318,7 +318,8 @@ describe("R307: sandbox-data is byte-identical with the trial in place", () => {
       // PR-576 (R1255): re-pinned for the selector local (was 14328edc...); then the block-comment note (was 9fbe16c4...)
       // PR-586 (R1290): only the manifest moved it, by `bcReachLine` (was fc330803..., master's pin; the manifest with that key removed still gives it).
       // PR-588: call/foreach/exit joined the measured list (was ff1ca898...).
-      "6804613db1b697927ed2cdcd509a7593a43acf586c6eb52f0340d0f318f3ca8f",
+      // R14: only the manifest moved it, by that one astHash (was 6804613d...ca8f); no `.al` moved.
+      "003def7f916d37b2a9df58a98004385183e770edcedf760d1c917f3a5a2ef9dd",
     );
   }, 60_000);
 });
