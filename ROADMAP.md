@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**102 of 1375 records have work left (`tracked: PR-NNN` names the coord task).**
+**100 of 1375 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -1406,9 +1406,9 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1386** · bc4 and bc5 stay pinned to LethAL Control 1.0.0.29 for a paused series, though a restart wipes them, and the reach prune needs 1.0.0.34; any other DO work there is blocked · [R1386.md](docs/roadmap/R1386.md) · done (f3d0b68f1): option (a), --control-pin pr309 plus scripts/control-pin-check.ts (PR-738)
 - **R1388** · LethAL assumes that cutting a test from an al-runner-v3 entry (`excludeTests`) never changes the other tests' rows; on edge-0419267d4 it does, and the warm-up check stops the session on it (R1387's cause) · [R1388.md](docs/roadmap/R1388.md) · done (f18e30593)
 - **R1389** · Serve-safe refusal entries match the WHOLE refusal text, so any upstream rewording of a kept refusal fails the al-runner v3 gate (edge 529ff818c, 2026-12-10); key them by a stable part instead · [R1389.md](docs/roadmap/R1389.md) · tracked: PR-749
-- **R1390** · The mutant verdict paths rest on "a tail cut of an al-runner-v3 entry changes no earlier row", which PR-741 measured on 2 builds but nothing guards on a new build: add a leg C fact to the v3 update gate · [R1390.md](docs/roadmap/R1390.md) · tracked: PR-750
+- **R1390** · The mutant verdict paths rest on "a tail cut of an al-runner-v3 entry changes no earlier row", which PR-741 measured on 2 builds but nothing guards on a new build: add a leg C fact to the v3 update gate · [R1390.md](docs/roadmap/R1390.md) · done (2b50a520a)
 - **R1395** · Measuring error: "edge 529ff818c refuses 5 more of DO codeunit 68874's tests" came from a probe without demo data, not from the build; `current` edge-c45721d7d passes all 9 · [R1395.md](docs/roadmap/R1395.md) · closed 2026-12-14 — a measuring error: the probe's arms on the new build ran without demo data; with it…
-- **R1391** · Where the al-runner-v3 warm-up does not take PR-741's tail cut, it still sends R1004's MID cut, with R1388's hazard and no notice · [R1391.md](docs/roadmap/R1391.md) · tracked: PR-781
+- **R1391** · Where the al-runner-v3 warm-up does not take PR-741's tail cut, it still sends R1004's MID cut, with R1388's hazard and no notice · [R1391.md](docs/roadmap/R1391.md) · done (2b50a520a)
 - **R1392** · `scripts/heavy-slot.sh` prints no time when it admits a job, so a timed run's real start has to be dug out of file birth times · [R1392.md](docs/roadmap/R1392.md) · tracked: PR-840
 - **R1393** · Scale R1327's echo drop to a full DO run: price the entries and wall-time saving over DO's whole mutants phase, interleaved and load-named, not by whole-run instructions · [R1393.md](docs/roadmap/R1393.md) · tracked: PR-782
 - **R1394** · The timed A/B arm scripts' start check waits for low load only, never for heat, so a hot idle box passes it and the heat rule cuts the arm minutes later · [R1394.md](docs/roadmap/R1394.md) · closed 2026-12-13 — the heat rule in the slot (PR-844, R1398) covers the start check
