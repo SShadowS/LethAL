@@ -172,7 +172,7 @@ export function resumeNoGreenBaselineMessage(a: {
   const elsewhere =
     a.heldBy === a.priorRunId
       ? ""
-      : ` Run ${a.priorRunId} has no verdict in this batch, so resuming it scores the batch again; \`--resume-run ${a.heldBy}\` carries run ${a.heldBy}'s.`;
+      : ` Run ${a.priorRunId} has no kill or survivor in this batch, so resuming it scores the batch again. \`--resume-run ${a.heldBy}\` can carry run ${a.heldBy}'s, where no newer run or server restart prevents it, but scores again what run ${a.priorRunId} scored itself.`;
   return `resume-no-green-baseline-refused: batch ${a.batchIndex}: no baseline test passes, so none of its mutants can be scored: ${a.note.replace(/\.$/, "")}. ${a.held} of them have a verdict from run ${a.heldBy}. Going on would record an error for each, and a newer error keeps the earlier verdict from being carried (R1409). The earlier verdicts are kept. Fix the cause, then resume run ${a.priorRunId} again.${elsewhere} --accept-baseline-drift does not cover this case.${scoredAgainText(a.scoredAgain, a.priorRunId)} (R1298)`;
 }
 

@@ -457,7 +457,7 @@ describe("R1298: a resume refuses on baseline drift", () => {
     const text = refusedWith(c, ResumeNoGreenBaselineError);
     expect(text).toContain("batch 0:");
     // Resuming run 2 carries nothing of run 1's, so the text names run 1, and that resume does carry them.
-    expect(text).toContain(`--resume-run ${a.id}\` carries run ${a.id}'s`);
+    expect(text).toContain(`--resume-run ${a.id}\` can carry run ${a.id}'s`);
     const d = await s.run({ covers: SHARED }, { resume: a.id });
     expect(d.rows).toHaveLength(a.rows.length);
     expect(d.rows.every((r) => r.carried === 1)).toBe(true);
