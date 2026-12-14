@@ -278,8 +278,11 @@ describe("registerProcessStopSignal: the second signal (PR-277 part 2)", () => {
       at = SAME_STOP_MS;
       process.emit("SIGINT");
       expect(order).toEqual(["stop", "again"]);
+      process.emit("SIGTERM"); // the second stop can come from several senders too
+      expect(order).toEqual(["stop", "again"]);
       await new Promise((r) => setTimeout(r, 5));
       expect(order).toEqual(["stop", "again", `exit ${SIGNAL_STOP_EXIT_CODE}`]);
+      at = 2 * SAME_STOP_MS;
       process.emit("SIGTERM");
       expect(order.at(-1)).toBe(`exit ${SIGNAL_STOP_EXIT_CODE}`);
       expect(order).toHaveLength(4);

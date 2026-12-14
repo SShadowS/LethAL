@@ -9182,7 +9182,7 @@ export const SIGNAL_STOP_EXIT_CODE = 7;
 /** PR-277: how long a second signal waits for the report before it ends the process. */
 export const SECOND_SIGNAL_GRACE_MS = 10_000;
 /**
- * R1426: signals this soon after the first are the same stop, sent by more than one sender: heat-rule.ts signals every
+ * R1426: signals this soon after one that counted are the same stop, sent by more than one sender: heat-rule.ts signals every
  * process of a job, and a `timeout` among them passes its own on, to its child and to its group. Three in 2 ms were measured.
  */
 export const SAME_STOP_MS = 1_000;
@@ -9192,7 +9192,7 @@ export const SAME_STOP_MS = 1_000;
  * budget (the run stops at its next check and writes its report). PR-277 (R1158): the SECOND calls `again`
  * (abandon the recheck, close the daemons, so the report can still be written) and ends the process with the
  * signal stop's exit code after `graceMs` if it has not ended by then; a third ends it at once. A signal within
- * `SAME_STOP_MS` of the first is the first again (R1426) and counts for nothing. The returned
+ * `SAME_STOP_MS` of the last one that counted is that one again (R1426) and counts for nothing. The returned
  * remover runs when the session ends: it also clears a pending grace timer, so the CLI writing the report is
  * never cut off; a signal after that takes the default action.
  */
@@ -9216,11 +9216,12 @@ export function registerProcessStopSignal(
     clear: (h: unknown) => clearTimeout(h as ReturnType<typeof setTimeout>),
   };
   let seen = 0;
-  let firstAt = 0;
+  let countedAt = 0;
   let grace: unknown;
   const handler = (): void => {
-    if (seen === 0) firstAt = now();
-    else if (now() - firstAt < SAME_STOP_MS) return;
+    const at = now();
+    if (seen > 0 && at - countedAt < SAME_STOP_MS) return;
+    countedAt = at;
     seen += 1;
     if (seen === 1) stop();
     else if (seen > 2) exit(SIGNAL_STOP_EXIT_CODE);

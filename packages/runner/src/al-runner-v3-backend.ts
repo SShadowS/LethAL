@@ -9458,7 +9458,13 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     const servedBy: Daemon[] = []; // PR-428: the daemon behind each answer (ensureDaemon can replace it mid-walk)
     for (const m of [mutantId, SELECTOR_RESOURCE_NONE, mutantId]) {
       if (this.stopHandle?.signalled() === true) return failed("a stop signal ended the walk");
-      const daemon = await this.ensureDaemon(lane, mode, kept);
+      let daemon: Daemon;
+      try {
+        daemon = await this.ensureDaemon(lane, mode, kept);
+      } catch (err) {
+        if (this.endedByStop(err)) return failed("a stop signal ended the walk"); // R1426
+        throw err;
+      }
       // Before the resource file is written: the artifact proof, then the walked id (as `assertBound`).
       await this.assertBound(lane);
       if (!proof.manifestIds.has(mutantId))
@@ -10442,6 +10448,15 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     return sha256OfFile(path);
   }
 
+  /** R1426: a request that gave no answer while a stop signal is there (not the memory guard's stop, which kills nothing). */
+  private endedByStop(err: unknown): boolean {
+    return (
+      err instanceof AlRunnerServerRequestError &&
+      this.stopHandle?.signalled() === true &&
+      !this.memoryStopped
+    );
+  }
+
   /** R1426: true when a stop signal is there, or comes within the wait: the daemons may be killed first. The memory guard's
    *  own stop also sets `signalled` (R948), but it kills nothing. */
   private async stopSignalArrives(): Promise<boolean> {
@@ -10496,13 +10511,13 @@ export class AlRunnerV3Backend implements ExecutionBackend {
           : []),
       ]);
     } catch (err) {
-      // R1426: a stop may signal the daemons too (heat-rule.ts does). One killed while it started is then the request error
-      // every caller already handles at a stop, not a failed run. Any other error of a start stays one.
+      // R1426: a stop may signal the daemons too (heat-rule.ts does). One killed while it started is then a request that
+      // gave no answer, as a daemon's death in a request is, not a failed run. Any other error of a start stays one.
       if (!(err instanceof AlRunnerServerStartEofError) || !(await this.stopSignalArrives()))
         throw err;
       this.notify(
         "al-runner-v3-start-ended-by-stop",
-        `[lethal] al-runner-v3-start-ended-by-stop: lane ${lane.index}: a daemon ended while it started, after a stop signal; read as the stop, not as a fault (R1426). ${err.message}`,
+        `[lethal] al-runner-v3-start-ended-by-stop: lane ${lane.index}: a daemon ended while it started and a stop signal came; read as the stop, not as a fault (R1426). ${err.message}`,
       );
       throw new AlRunnerServerRequestError("eof", `a stop signal ended its start (${err.message})`);
     }
@@ -10748,7 +10763,13 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       this.passBarrier();
       return;
     }
-    await this.ensureDaemon(lane, this.modeOfCall(first), []);
+    try {
+      await this.ensureDaemon(lane, this.modeOfCall(first), []);
+    } catch (err) {
+      // R1426: the barrier stays shut, so no other lane starts; this lane's next check of the budget ends the session.
+      if (this.endedByStop(err)) return;
+      throw err;
+    }
     this.passBarrier(); // a daemon the lane already held was warmed and judged when it started
   }
 

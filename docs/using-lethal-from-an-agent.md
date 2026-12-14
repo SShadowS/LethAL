@@ -415,7 +415,8 @@ cut short is not stored, so `--resume` runs it again (raise `--time-budget` or n
 
 A SIGTERM or SIGINT spends the same budget (R955), with or without `--time-budget`: the run stops at its next
 check, writes its normal `--out` report with `timeBudget.stoppedBySignal: true` (`budgetSeconds` is 0 when no
-budget was given), and exits `7`. A second signal while it stops ends the process at once. An alc ended
+budget was given), and exits `7`. A second signal while it stops gives the report 10 s more, and a
+third ends the process at once. A signal less than 1 s after one that counted is ignored (R1426), so press Ctrl-C again after a moment. An alc ended
 by a signal is never read as "does not compile" (it is a preparation error), and compile-failure
 isolation stops with no verdict once the budget is spent. If the budget runs out while isolation `auto`
 re-runs codeunits one test at a time, `timeBudget.baselineStopped.inAutoRebaseline` is `true`: no

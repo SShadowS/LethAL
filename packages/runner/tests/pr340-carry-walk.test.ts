@@ -547,6 +547,26 @@ describe("PR-340: carryWalkOn, on a shell backend", () => {
     expect(s.calls).toHaveLength(1);
   });
 
+  test("R1426: a stop that ends the walk's daemon while it starts is walk-failed, never a throw; without a stop, under the memory guard's, or for another error it throws", async () => {
+    const { AlRunnerServerRequestError } = await import("../src/al-runner-server");
+    const gone = new AlRunnerServerRequestError("eof", "gone");
+    const walkWith = (err: Error, signal: boolean, memory = false) => {
+      const s = shell();
+      let started = false;
+      s.raw.memoryStopped = memory;
+      s.raw.stopHandle = { signalled: () => signal && started, spent: () => false };
+      s.raw.ensureDaemon = async () => {
+        started = true;
+        throw err;
+      };
+      return s.walk(s.lanes[0] as Lane0);
+    };
+    expect(failedReason(r2ShouldFail(await walkWith(gone, true)))).toContain("stop signal");
+    await expect(walkWith(gone, false)).rejects.toThrow("gone");
+    await expect(walkWith(gone, true, true)).rejects.toThrow("gone");
+    await expect(walkWith(new Error("a real fault"), true)).rejects.toThrow("a real fault");
+  });
+
   // 10. Red: in laneView, `carryWalk: (...) => b.carryWalkOn(lane, ...)` replaced by lane 0 (or the sole lane).
   test("10. with 2 lanes the walk's sends go to the scoring lane's own daemon and resource file only", async () => {
     const s = shell({ lanes: 2 });

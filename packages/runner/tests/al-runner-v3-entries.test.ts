@@ -8843,6 +8843,38 @@ describe("R1014: the mutant phase honours a spent budget and a stop signal betwe
       }
     }
 
+    // The session's first warm-up (lane 0) and a later lane's prefetch: red without the catch in `warmSessionFirst` (lane 0).
+    for (const lane of [0, 1]) {
+      test(`lane ${lane}: a prefetch whose daemon the stop killed at its start ends quietly and sends nothing; without a signal it throws`, async () => {
+        const stopped = await badRig({ start: "eof", signal: "there" });
+        const before = stopped.r.serve.requests.length;
+        // `spent` is the orchestrator's flag; here the signal comes only after the prefetch's own check of it.
+        let asked = 0;
+        (stopped.r.b as unknown as { stopHandle: unknown }).stopHandle = handle({
+          spent: () => asked++ > 0,
+          signalled: () => true,
+        });
+        await stopped.r.views[lane]?.prefetchMutants?.(plans(["M0001"]));
+        expect(stopped.r.serve.requests.length).toBe(before);
+        const never = await badRig({ start: "eof", signal: "never" });
+        await expect(
+          never.r.views[lane]?.prefetchMutants?.(plans(["M0001"])) ?? Promise.resolve(),
+        ).rejects.toThrow(/stdout closed before it printed anything/);
+      });
+    }
+
+    test("lane 0's first warm-up still throws another error during a stop", async () => {
+      const { r } = await badRig({ start: "not json", signal: "there" });
+      let asked = 0;
+      (r.b as unknown as { stopHandle: unknown }).stopHandle = handle({
+        spent: () => asked++ > 0,
+        signalled: () => true,
+      });
+      await expect(
+        r.views[0]?.prefetchMutants?.(plans(["M0001"])) ?? Promise.resolve(),
+      ).rejects.toThrow(/not JSON/);
+    });
+
     for (const [start, signal, error] of [
       ["eof", "never", /stdout closed before it printed anything/], // a daemon that really cannot start
       ["eof", "memory", /stdout closed before it printed anything/], // the memory guard's stop kills nothing

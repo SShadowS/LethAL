@@ -96,6 +96,8 @@ interface Script {
   latchOn?: string;
   /** PR-108: this test times out under this mutant (every time it runs). */
   hangs?: (code: string, test: string) => boolean;
+  /** R1426: the daemon of a run under this mutant is gone: what the backend answers then, after the delay. */
+  died?: (code: string, test: string) => boolean;
 }
 
 class ParStub implements ExecutionBackend {
@@ -220,6 +222,14 @@ class ParStub implements ExecutionBackend {
     }
     if (this.script.hangs?.(code, ref.method) === true)
       return { ref, outcome: "timeout", durationMs: 5, failureMessage: `stopped ${ref.method}` };
+    if (this.script.died?.(code, ref.method) === true)
+      return {
+        ref,
+        outcome: "error",
+        durationMs: 5,
+        failureMessage: "al-runner-v3 transport failure: a stop signal ended its start",
+        operation: "pre-dispatch-rejected",
+      };
     const fails =
       this.script.fails?.(code, ref.method) ??
       (this.isFirstOfProc(code) ? ref.method === "T2" : true);
@@ -729,6 +739,44 @@ describe("R1014: a stop signal is honoured inside a window, and the mutant it cu
       expect(r.mutants.length + (r.timeBudget?.unscheduledCount ?? 0)).toBe(total);
     });
   }
+
+  test("R1426 --workers 2: the first mutant's daemon dies at the stop: the finished mutants waiting behind it are kept, it has no row, and a resume scores it", async () => {
+    const root = await project();
+    const { procOf, report: whole } = await learn(root);
+    const store = new ResultsStore(":memory:");
+    let stop: (() => void) | undefined;
+    const stub = new ParStub({
+      procOf,
+      delay: (c) => (c === "M0001" ? 40 : 1), // so the other lane's mutants finish first and wait
+      died: (c) => {
+        if (c !== "M0001") return false;
+        stop?.();
+        return true;
+      },
+    });
+    const r = await session(root, stub, {
+      workers: 2,
+      store,
+      registerStopSignal: (s) => {
+        stop = s;
+        return () => {};
+      },
+    });
+    expect(r.timeBudget?.stoppedBySignal).toBe(true);
+    const got = r.mutants.map((m) => m.mutantCode);
+    expect(got).not.toContain("M0001");
+    expect(got.length).toBeGreaterThan(0);
+    expect(r.mutants.map((m) => m.verdict)).not.toContain("error");
+    const resumed = await session(root, new ParStub({ procOf }), {
+      workers: 2,
+      store,
+      resume: "last",
+    });
+    const verdicts = (x: SessionReport) =>
+      x.mutants.map((m) => [m.mutantCode, m.verdict, m.killingTest ?? null]).sort();
+    expect(verdicts(resumed)).toEqual(verdicts(whole));
+    store.close();
+  });
 
   // PR-108 M1: `held-walk-capped` goes out with the row (inside the commit), so a lane commit that
   // `finish` drops leaves neither a row nor a warning.
