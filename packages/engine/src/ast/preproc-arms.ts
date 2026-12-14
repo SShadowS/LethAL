@@ -161,6 +161,12 @@ export function continuationRefusal(root: ALSyntaxNode): string | null {
       found = `directive-continues-statement at line ${lineOf(n)}`;
       return;
     }
+    // R14: tree-sitter-al 5.4.0 reads `#if` inside a parameter list. The checks that match a call to
+    // its procedure count and index the list's direct parameters only, so a hang could be missed.
+    if (n.rawKind === "preproc_conditional_parameters") {
+      found = `directive-in-parameter-list at line ${lineOf(n)}`;
+      return;
+    }
     for (const c of n.children) walk(c);
   };
   walk(root);

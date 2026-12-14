@@ -53,6 +53,15 @@ Today's parser reads every file of these four sets without an error (139, 677, 1
 
 **Any other difference stops the work until it is explained.**
 
+### Outcome, 2026-12-14 (master 4b86c01b8 against the pin commit d566deee7)
+**P1 to P4 held on all four sets.** 568 keys moved and they are the listed ones: 1, 74, 80 and 413. No site appeared or disappeared. No twin number, kill tag, hang-refused count or
+skipped count changed, and no file has a parse error. Every replacement text is the same too (382,680).
+
+**The "Mutants" column counts too much.** It counts every generated change. When two operators make the same change at one place, only one is deployed and gets a key. The keys
+compared are 3,026 (fixtures), 61,247 (CDO), 86,389 (DO) and 219,381 (DC). The other 12,637 are all such duplicates.
+
+**The scheme ruling stands.** The real 5.4.0 build repeats the example above through the whole pipeline: the first key now names the call's argument, and the assignment is twin 1.
+
 ## `#if` shapes that now parse
 Each gets a test, and alc compiles what we emit, with the symbol set and not set:
 1. A call whose `)` and `;` are inside each arm (`preproc_split_paren_close`).
