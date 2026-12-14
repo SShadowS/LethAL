@@ -10902,8 +10902,9 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     }
     // PR-102 (H1): a kill pair's `through` cut goes out only in a request sent with `runSelectedOnly`.
     // Without the flag, a build before al-runner 10618714b only hides the tail's rows and still runs it
-    // (R1094), so a hidden refusal or hang would go unseen. Unflagged, the pair goes out uncut, on every build:
-    // its confirm then runs uncut while a live reproduction keeps the kill's cut (PR-750's spec, the confirm paths).
+    // (R1094), so a hidden refusal or hang would go unseen. Unflagged, the pair goes out without this cut, on every
+    // build: its NONE entry runs the codeunit (less R998's left-out run), while its mutant entry keeps the cut after
+    // the last covering test. So this confirm is wider than the kill it confirms (R1390).
     if (!selectedOnly.flag && groups.some((g) => g.through !== undefined)) {
       finalGroups = groups.map(withoutThrough);
       sent = encode(finalGroups, false);

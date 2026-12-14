@@ -313,7 +313,7 @@ describe("PR-442: classifyLegC", () => {
       V3_CARRY_FACT,
       "stop-groups",
       STOP_EARLIER_KILLER_FACT, // PR-452
-      TAIL_CUT_FACT, // PR-750
+      TAIL_CUT_FACT, // R1390
       ...V3_ENTRY_FACTS,
     ].map((fact) => ({
       fact,
@@ -326,7 +326,7 @@ describe("PR-442: classifyLegC", () => {
   const run = (facts: ReturnType<typeof base>) =>
     classifyLegC(facts, V3_DEFECT_FACTS, V3_LEG_C_FACTS, V3_WARN_FACTS);
 
-  test("the count is 54 (PR-452: + stop-groups-earlier-killer; PR-750: + tail-cut-keeps-rows) and an all-matches reading passes with no line", () => {
+  test("the count is 54 (PR-452: + stop-groups-earlier-killer; R1390: + tail-cut-keeps-rows) and an all-matches reading passes with no line", () => {
     expect(V3_LEG_C_FACTS).toBe(54);
     expect(base().length).toBe(54);
     expect(run(base())).toEqual({ outcome: "pass", lines: [] });

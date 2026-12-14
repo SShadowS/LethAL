@@ -150,8 +150,10 @@ uncut; tail cut of `E` alone, flagged (it keeps the refused `D`); tail cut from 
   sequence an earlier test changed. `E` need not be a plain fail (corrected 2026-12-14, before the code): on a71594324 `B` is refused, so al-runner
   refuses `E` too, after running it, because it reads `N`. Its own text still stands at the end of that refusal, and that proves it ran.
 - **`B`, `C` and `D` have no required status.** A build like a71594324, which refuses such reads with or without a cut, keeps the assumption and must pass.
-- When the uncut rows are not pass, pass, fail, refused, fail, the line adds `fixture no longer exercises the prefix rule`. It does not fail the gate,
-  but the fact is weaker there, so whoever moves `current` files it.
+- When the uncut rows are not pass, pass, fail, refused, fail, or uncut `E` says `D ran No`, or the mid cut does not move both `B` and `C`, the line adds
+  `fixture no longer exercises the prefix rule`. It does not fail the gate, but the fact is weaker there. Leg C prints
+  `al-runner-v3-tail-cut-fact-weak`, so whoever moves `current` sees it and files it (added after the code review, 2026-12-14).
+- The daemons get a mutant daemon's environment (`AL_STRICT_SEQUENTIAL=1`), as LethAL's own cuts do, and the gate's BC version (also after the review).
 - The mid cut never decides the reading. The line prints whether rows before it moved, and from `E`'s `DRan` whether an excluded test still ran. That
   would have shown R1094 going stale.
 - The fact is gate-only: a session does not measure it and does not read it.

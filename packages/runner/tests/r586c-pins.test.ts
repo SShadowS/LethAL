@@ -212,7 +212,7 @@ function alpha5Facts(): { fact: string; verdict: string; measured?: string }[] {
   facts.push({ fact: "stop-groups", verdict: "matches", measured: "ok" }); // PR-342
   for (const e of V3_ENTRY_FACTS) facts.push({ fact: e, verdict: "matches", measured: "ok" }); // PR-442
   for (const f of [STOP_EARLIER_KILLER_FACT, TAIL_CUT_FACT])
-    facts.push({ fact: f, verdict: "matches", measured: "ok" }); // PR-452, PR-750
+    facts.push({ fact: f, verdict: "matches", measured: "ok" }); // PR-452, R1390
   return facts;
 }
 const withFact = (
@@ -650,7 +650,7 @@ describe("R756 edge pin: the edge readings are pinned and pass", () => {
     facts.push({ fact: "stop-groups", verdict: "diverged", measured: "refused" }); // PR-342: no #8564
     for (const e of V3_ENTRY_FACTS) facts.push({ fact: e, verdict: "matches", measured: "ok" }); // PR-442
     for (const f of [STOP_EARLIER_KILLER_FACT, TAIL_CUT_FACT])
-      facts.push({ fact: f, verdict: "matches", measured: "ok" }); // PR-452, PR-750
+      facts.push({ fact: f, verdict: "matches", measured: "ok" }); // PR-452, R1390
     return facts;
   };
   const runEdge = (withPin: boolean) =>

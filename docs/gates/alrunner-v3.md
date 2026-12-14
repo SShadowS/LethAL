@@ -133,14 +133,17 @@ The legs:
   the second test fails "The TestPage is already open." in the plain request, is skipped with the stop text naming the
   first in a stop-grouped one, and passes alone. Gate-only and not a precondition of `alRunnerV3.stopGroups`: a
   `diverged` never fails the gate and prints `al-runner-v3-stop-groups-earlier-killer-moved`; `unmeasurable` is an
-  `infra-fail`; the reading rides in `batchFacts`. Since PR-750 also `tail-cut-keeps-rows` (R1390, spec
+  `infra-fail`; the reading rides in `batchFacts`. Since R1390 also `tail-cut-keeps-rows` (spec
   `docs/superpowers/specs/2026-12-13-pr750-tail-cut-changes-no-earlier-row.md`, invented ids 50830-50831): LethAL leaves
   out the tests after the last covering one, and this fact checks that the kept rows stay as they were. It sends six
-  requests, each to its own fresh daemon: one uncut, four tail cuts, and one cut in the middle that is only reported. It
+  requests, each to its own fresh daemon with a mutant daemon's environment: one uncut, four tail cuts, and one cut in the middle that is only reported. It
   reads `matches` only when every kept test's row equals its uncut row in status and full text, and no left-out test has
   a row. **A `diverged` FAILS the gate,** unlike the two facts above: LethAL could give wrong verdicts on such a build.
-  Gate-only and not in `batchFacts`. Its line also says `fixture no longer exercises the prefix rule` when the uncut rows
-  are not pass, pass, fail, refused, fail (then file it: the fact is weaker), and whether a left-out test still ran. The 14 entry facts
+  Gate-only and not in `batchFacts`. **A `matches` can prove little:** when the uncut rows are not pass, pass, fail, refused,
+  fail, or the refused test did not run its first statement, or the middle cut no longer moves the second and third test,
+  the fixture cannot show a broken cut. Leg C then still passes and prints
+  `al-runner-v3-tail-cut-fact-weak: tail-cut-keeps-rows: fixture no longer exercises the prefix rule`: file it before that
+  build becomes `current`. The fact's own line also says whether a left-out test still ran. The 14 entry facts
   (`V3_ENTRY_FACTS`, spec `docs/superpowers/specs/2026-11-25-pr442-entry-no-cross-facts.md`) measure that no state
   crosses the ENTRIES of one serve request, on two mutant-shaped daemons (login replay off and on) over invented ids
   50450-50469. They are gate-only like `stop-groups`: a `diverged` never fails the gate, and leg C prints

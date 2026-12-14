@@ -2608,7 +2608,7 @@ async function stopDaemonFact(
 ): Promise<V3Fact> {
   try {
     const dir = await writeStopApp(root, name, app, al);
-    const j = await withStopDaemon(env, root, dir, [], run);
+    const j = await withStopDaemon(env, root, dir, [], v3ChildEnv, run);
     return fact(name, "capability", j.verdict, expected, j.measured);
   } catch (err) {
     return fact(name, "capability", "unmeasurable", expected, String(err));
@@ -2632,17 +2632,18 @@ async function writeStopApp(
   return dir;
 }
 
-/** PR-342 (PR-750: shared with `tail-cut-keeps-rows`): `run` with one fresh serve daemon over `dir`, closed after it. */
+/** PR-342 (R1390: shared with `tail-cut-keeps-rows`): `run` with one fresh serve daemon over `dir`, closed after it. */
 async function withStopDaemon<T>(
   env: V3ProbeEnv,
   root: string,
   dir: string,
   args: readonly string[],
+  childEnv: (extra?: Readonly<Record<string, string>>) => Record<string, string>,
   run: (ask: (body: Record<string, unknown>) => Promise<StopAnswer>) => Promise<T>,
 ): Promise<T> {
   const cache = env.cacheDir !== undefined ? { ALRUNNER_CACHE: resolve(env.cacheDir) } : undefined;
   const spawn: ServerSpawnFn = (argv) =>
-    (env.serveSpawn ?? defaultServerSpawn)(argv, { cwd: root, env: v3ChildEnv(cache) });
+    (env.serveSpawn ?? defaultServerSpawn)(argv, { cwd: root, env: childEnv(cache) });
   const s = new AlRunnerServer(absToolPath(env.alRunnerPath), spawn, [], "serve");
   try {
     await s.start(SERVE_DEADLINE_MS, [], SERVE_TEST_TIMEOUT_S, [
@@ -2824,14 +2825,14 @@ export const stopEarlierKillerFact = (env: V3ProbeEnv, root: string): Promise<V3
   );
 
 /**
- * PR-750 (R1390): LethAL leaves out the tests after the last covering one (a tail cut) and takes the kept rows as the
+ * R1390: LethAL leaves out the tests after the last covering one (a tail cut) and takes the kept rows as the
  * uncut run's. This fact checks that on every new build. GATE-ONLY, and a `diverged` FAILS the gate: a build that breaks
  * it can give a wrong verdict. Spec: `docs/superpowers/specs/2026-12-13-pr750-tail-cut-changes-no-earlier-row.md`, part 2.
  */
 export const TAIL_CUT_FACT = "tail-cut-keeps-rows";
 
 /**
- * PR-750: the probe's invented AL, ids 50830-50831. The sequence exists before the test codeunit starts, so al-runner's
+ * R1390: the probe's invented AL, ids 50830-50831. The sequence exists before the test codeunit starts, so al-runner's
  * prefix rule applies: a cut that leaves a gap turns the rows of B and C into refusals. Test order is declaration order.
  */
 const TAIL_CUT_AL = `codeunit 50830 "Tail Cut Install"
@@ -2894,7 +2895,7 @@ codeunit 50831 "Tail Cut Tests"
 }
 `;
 
-/** PR-750: the five tests by their row names, in declaration order. */
+/** R1390: the five tests by their row names, in declaration order. */
 export const TAIL_CUT_TESTS = [
   "Codeunit50831.A_TakesNumber",
   "Codeunit50831.B_ReadsNumber",
@@ -2902,7 +2903,10 @@ export const TAIL_CUT_TESTS = [
   "Codeunit50831.D_Refused",
   "Codeunit50831.E_ShowsCount",
 ] as const;
-const [TAIL_CUT_A, , , TAIL_CUT_D, TAIL_CUT_E] = TAIL_CUT_TESTS;
+const [TAIL_CUT_A, TAIL_CUT_B, TAIL_CUT_C, TAIL_CUT_D, TAIL_CUT_E] = TAIL_CUT_TESTS;
+
+/** R1390: the note of a `matches` that proves little. Leg C prints its own line for it (`classifyLegC`). */
+export const TAIL_CUT_WEAK = "fixture no longer exercises the prefix rule";
 
 const tailCutBody = (excludeTests: readonly string[], flagged: boolean) => ({
   ...(flagged ? { runSelectedOnly: true } : {}),
@@ -2915,7 +2919,7 @@ const tailCutBody = (excludeTests: readonly string[], flagged: boolean) => ({
   ],
 });
 
-/** PR-750: the requests, each sent to its OWN fresh daemon. The four tail cuts decide; `midD` is only reported. */
+/** R1390: the requests, each sent to its OWN fresh daemon. The four tail cuts decide; `midD` is only reported. */
 export const TAIL_CUT_REQUESTS = {
   uncut: tailCutBody([], false),
   tailE: tailCutBody(TAIL_CUT_TESTS.slice(4), true),
@@ -2926,14 +2930,14 @@ export const TAIL_CUT_REQUESTS = {
 } as const;
 export type TailCutRequest = keyof typeof TAIL_CUT_REQUESTS;
 
-/** PR-750: how many tests each tail cut keeps. */
+/** R1390: how many tests each tail cut keeps. */
 const TAIL_CUT_KEEPS = { tailE: 4, tailD: 3, tailDUnflagged: 3, tailC: 2 } as const;
 
-/** PR-750: test E's own text. It also ends the refusal of a build that ran E and then did not trust it. */
+/** R1390: test E's own text. It also ends the refusal of a build that ran E and then did not trust it. */
 const TAIL_CUT_E_TEXT = /E: N \d+, D ran (Yes|No)/;
 
 /**
- * PR-750: the `tail-cut-keeps-rows` verdict.
+ * R1390: the `tail-cut-keeps-rows` verdict.
  * - `unmeasurable`: the uncut request or a tail cut got no answer; or the uncut answer is not the five rows; or uncut A
  *   does not pass; or uncut E's text does not show that E ran. Without these, a codeunit refused as a whole would equal itself.
  * - `matches`: in all four tail cuts, each kept test has one row equal to its uncut row (status and full text), and no
@@ -2973,7 +2977,8 @@ export function judgeTailCut(a: Readonly<Record<TailCutRequest, StopAnswer>>): {
   const changed = (k: TailCutRequest, test: string): string | undefined => {
     const want = show(only(a.uncut, test));
     const got = show(only(a[k], test));
-    return want === got ? undefined : `${k}: ${test} uncut ${want}, cut ${got}`;
+    // The cut row first: leg C's receipt line keeps only the first 300 characters.
+    return want === got ? undefined : `${k}: ${test} cut ${got}, uncut ${want}`;
   };
   const moved = cuts.flatMap(([k, keeps]) => {
     const kept: readonly string[] = TAIL_CUT_TESTS.slice(0, keeps);
@@ -2986,16 +2991,20 @@ export function judgeTailCut(a: Readonly<Record<TailCutRequest, StopAnswer>>): {
   });
 
   const shape = uncut.map((r) => (r?.notRun === true ? "refused" : r?.status)).join(" ");
-  const weak = shape !== "pass pass fail refused fail" || eRan?.[1] !== "Yes";
   const midMoved = TAIL_CUT_TESTS.slice(0, 3).filter((t) => changed("midD", t) !== undefined);
+  // A fixture that cannot show a broken cut: other uncut rows than expected, or a gap that no longer moves B and C.
+  const weak =
+    shape !== "pass pass fail refused fail" ||
+    eRan?.[1] !== "Yes" ||
+    ("rows" in a.midD && !(midMoved.includes(TAIL_CUT_B) && midMoved.includes(TAIL_CUT_C)));
   const midRan = TAIL_CUT_E_TEXT.exec(only(a.midD, TAIL_CUT_E)?.message ?? "")?.[1];
   const notes = [
     ...moved,
-    ...(weak ? ["fixture no longer exercises the prefix rule"] : []),
+    ...(weak ? [TAIL_CUT_WEAK] : []),
     !("rows" in a.midD)
       ? "mid cut: no rows"
       : `mid cut moved ${midMoved.length > 0 ? midMoved.join(", ") : "no earlier row"}`,
-    `an excluded test ${midRan === "Yes" ? "still RAN (R1094)" : midRan === "No" ? "did not run" : "may have run: E does not say"}`,
+    `unflagged, an excluded test ${midRan === "Yes" ? "still RAN (R1094)" : midRan === "No" ? "did not run" : "may have run: E does not say"}`,
   ];
   return {
     verdict: moved.length === 0 ? "matches" : "diverged",
@@ -3003,24 +3012,29 @@ export function judgeTailCut(a: Readonly<Record<TailCutRequest, StopAnswer>>): {
   };
 }
 
-/** PR-750: the `tail-cut-keeps-rows` fact: six requests, each on its own fresh daemon (leg C only). */
+/** R1390: the `tail-cut-keeps-rows` fact: six requests, each on its own fresh daemon (leg C only). */
 export async function tailCutFact(env: V3ProbeEnv, root: string): Promise<V3Fact> {
   const expected =
-    "four tail cuts of one codeunit: each kept test's row equals its uncut row (status and full text), and no left-out test has a row (PR-750, R1390)";
+    "four tail cuts of one codeunit: each kept test's row equals its uncut row (status and full text), and no left-out test has a row (R1390)";
   try {
     const dir = await writeStopApp(
       root,
       TAIL_CUT_FACT,
       {
         id: "7a1c0e52-5b8e-4d3a-9f60-2c7b8e1d0830",
-        name: "LethAL PR750 tail-cut",
+        name: "LethAL R1390 tail-cut",
         idFrom: 50830,
       },
       TAIL_CUT_AL,
     );
     const send = (k: TailCutRequest): Promise<StopAnswer> =>
-      withStopDaemon(env, root, dir, ["--bc-version", env.bcVersion, "--no-download"], (ask) =>
-        ask(TAIL_CUT_REQUESTS[k]),
+      withStopDaemon(
+        env,
+        root,
+        dir,
+        ["--bc-version", env.bcVersion, "--no-download"],
+        (extra) => v3MutantDaemonEnv(extra), // the cut rows LethAL trusts come from mutant daemons
+        (ask) => ask(TAIL_CUT_REQUESTS[k]),
       ).catch((err) => ({ failed: String(err) }));
     const uncut = await send("uncut");
     // After one request without an answer the reading is `unmeasurable`: do not wait out the others' deadlines.
@@ -4400,7 +4414,7 @@ export async function runV3ContractProbe(env: V3ProbeEnv): Promise<V3ContractRes
     if (env.gateOnlyTrusted === undefined) facts.push(await stopGroupsFact(env, root));
     // PR-452: stop-groups-earlier-killer, GATE-ONLY like stop-groups (PR-256 amendments 6-7).
     if (env.gateOnlyTrusted === undefined) facts.push(await stopEarlierKillerFact(env, root));
-    // PR-750: tail-cut-keeps-rows, GATE-ONLY; unlike the two above, its `diverged` fails the gate.
+    // R1390: tail-cut-keeps-rows, GATE-ONLY; unlike the two above, its `diverged` fails the gate.
     if (env.gateOnlyTrusted === undefined) facts.push(await tailCutFact(env, root));
     // PR-442: the 14 entry-no-cross facts (two daemons), GATE-ONLY like stop-groups.
     if (env.gateOnlyTrusted === undefined) facts.push(...(await entryFacts(env, root)));
