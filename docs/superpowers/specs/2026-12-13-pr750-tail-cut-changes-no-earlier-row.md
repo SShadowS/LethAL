@@ -198,6 +198,11 @@ So the reading on `current` must be `matches`, with no `fixture no longer exerci
 a71594324: `A` passes, and `B`, `C` (text 3), `D` and `E` are refused, uncut; every tail cut keeps its rows. Its mid cut's `E` ends in `D ran Yes`: there the
 excluded test still ran, as R1094 says. It must read `matches`, with the `fixture no longer exercises` note.
 
+**The fact itself with leg C's settings** (BC 28.0.46665.47126, a mutant daemon's environment; 2026-12-14, before VERIFY; private log
+`part2-legc.log`). c45721d7d and 0419267d4: `matches`, `mid cut moved Codeunit50831.B_ReadsNumber, Codeunit50831.C_FailsWithState; unflagged, an excluded
+test did not run`, the same rows as in the table, and leg C prints nothing. a71594324: `matches`, `fixture no longer exercises the prefix rule; mid cut moved no
+earlier row; unflagged, an excluded test still RAN (R1094)`, and leg C prints the weak line.
+
 **Tests and red checks:** the judge is a pure function over the six answers. Cases: each reading; a row that moves pass to refused, fail to pass,
 refused to pass; a changed text; a kept row missing; an excluded test that comes back; five refused rows, which must be `unmeasurable`; and the a71594324 shape, which must pass. Each
 check is removed once to see its test go red.
