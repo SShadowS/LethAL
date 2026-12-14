@@ -144,6 +144,7 @@ import {
   groupsThatFit,
   isolatedSelection,
   missingKeptTests,
+  readTimeoutStop,
   selectedOnlyDecision,
   serveRow,
   withoutThrough,
@@ -161,6 +162,7 @@ import {
   v3InstallHint,
 } from "./al-runner-v3-pin";
 import {
+  ECHO_SIDECAR_OLD_KEY,
   LOGIN_REPLAY_FACT,
   STOP_GROUPS_FACT,
   type V3MeasureFacts,
@@ -2553,6 +2555,8 @@ export interface V3EntriesStats {
   daemons: number;
   /** R895: requests stopped at a streamed timeout row (the daemon killed; the rest re-sent or run alone). */
   timeoutCuts: number;
+  /** PR-865: of those, the ones al-runner ended itself (`stopAfterTimeout`) and whose rows their hashes proved. */
+  cutsProven: number;
   cachedFalse: number;
   warmups: number;
   prefetchRequests: number;
@@ -2700,6 +2704,7 @@ function newLaneStats(): Omit<V3EntriesStats, V3PhaseTimer> {
   return {
     daemons: 0,
     timeoutCuts: 0,
+    cutsProven: 0,
     cachedFalse: 0,
     warmups: 0,
     prefetchRequests: 0,
@@ -4907,9 +4912,29 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     if (!this.echoPassedSidecar()) return this.echoNoHelperSession() && !stop;
     if (!this.echoSidecarShaMatches()) return false;
     if (this.echoAssemblyDiffers() !== undefined) return false;
+    if (!stop) return this.echoTimeoutStopSet() || this.echoFactMatches(ECHO_SIDECAR_OLD_KEY);
     const key = echoModeKeyFor({ sidecar: true, stop });
-    if (key === undefined) return false;
+    return key !== undefined && this.echoFactMatches(key);
+  }
+
+  private echoFactMatches(key: string): boolean {
     return (this.seams.echoDropFacts ?? this.echoDropRecordFacts)?.[key] === "matches";
+  }
+
+  /**
+   * PR-865 (R1413): do this session's no-stop requests without echoes carry `stopAfterTimeout`? Only with the new key;
+   * never with stop groups on (al-runner would end the timed-out GROUP only, and later groups would run in the same
+   * process); and only where the §6 Sleep rule is retired, as R895's cut. Without it, the old key decides as before.
+   */
+  private echoTimeoutStopSet(): boolean {
+    const key = echoModeKeyFor({ sidecar: true, stop: false });
+    return (
+      key !== undefined &&
+      this.echoPassedSidecar() &&
+      this.cfg.stopGroups !== true &&
+      this.sleepRuleRetiredForParallel() &&
+      this.echoFactMatches(key)
+    );
   }
 
   /**
@@ -4922,6 +4947,15 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   private echoKeptReason(stop: boolean): "sidecar" | "stop" {
     if (!this.echoPassedSidecar()) return this.echoNoHelperSession() ? "stop" : "sidecar";
     if (!this.echoSidecarShaMatches() || this.echoAssemblyDiffers() !== undefined) return "sidecar";
+    // PR-865: the record has the no-stop key, and only the session's stop groups keep the request off it.
+    const noStopKey = echoModeKeyFor({ sidecar: true, stop: false });
+    if (
+      !stop &&
+      this.cfg.stopGroups === true &&
+      noStopKey !== undefined &&
+      this.echoFactMatches(noStopKey)
+    )
+      return "stop";
     return !stop && !this.echoOwnSetLifted(false) ? "sidecar" : "stop";
   }
 
@@ -4975,7 +5009,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     if (!passed) {
       if (this.echoSetLifted(false)) sets.push("plain");
     } else {
-      if (this.echoSetLifted(false)) sets.push("sidecar");
+      if (this.echoSetLifted(false))
+        sets.push(this.echoTimeoutStopSet() ? "sidecar+timeout-stop" : "sidecar");
       if (this.echoSetLifted(true)) sets.push("sidecar+stop");
     }
     const cap = this.echoDepthCap();
@@ -4993,7 +5028,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       : (this.echoAssemblyDiffers() ??
         (cap === undefined
           ? noDepth
-          : "the record has no matching key for the session's set (echo-drop:sidecar, echo-drop:sidecar+stop)"));
+          : "the record has no matching key for the session's set (echo-drop:sidecar+timeout-stop, echo-drop:sidecar+stop, or the older echo-drop:sidecar)"));
     return `echo drop off (${reason}) (PR-680)`;
   }
 
@@ -11035,6 +11070,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     // session's daemons run one. The echoes go only when the EXACT set is lifted (`echoSetLifted`), and never on a daemon
     // that holds a kept refusal (PR-56: no fact measured the next request on it). A kept one is counted by why.
     let dropKeyedStop: boolean | undefined;
+    // PR-865 (R1413): al-runner ends this request itself at a timeout, with its summaries, so one wait is enough.
+    let timeoutStop = false;
     if (echoMayDrop) {
       await this.sessionSidecarSha();
       if (!this.echoSetLifted(stop)) {
@@ -11065,6 +11102,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
           );
         sent = [...again];
         dropKeyedStop = stop;
+        timeoutStop = !stop && this.echoTimeoutStopSet();
         lane.stats[counter] += 1;
       }
     }
@@ -11077,6 +11115,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       ...lane.requestBase(alone !== undefined ? { ...mode, runSelectedOnly: true } : mode),
       ...(selectedOnly.flag ? { runSelectedOnly: true } : {}),
       ...(stop ? { stopAfterFirstFailure: true } : {}),
+      ...(timeoutStop ? { stopAfterTimeout: true } : {}),
       entries: sent.map((e) => ({
         id: e.id,
         resources: e.resources,
@@ -11090,6 +11129,11 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     if (dropKeyedStop !== undefined && (body.stopAfterFirstFailure === true) !== dropKeyedStop)
       throw new AlRunnerV3EchoDropError(
         `the request's final body ${body.stopAfterFirstFailure === true ? "carries" : "does not carry"} stopAfterFirstFailure, but its echoes were dropped under the set keyed on ${dropKeyedStop ? "stop groups" : "no stop"}; nothing was sent`,
+      );
+    // PR-865: the same for `stopAfterTimeout`, on every request: one without the field is read as R895's cut.
+    if ((body.stopAfterTimeout === true) !== timeoutStop)
+      throw new AlRunnerV3EchoDropError(
+        `the request's final body ${body.stopAfterTimeout === true ? "carries" : "does not carry"} stopAfterTimeout, but the set it was keyed on ${timeoutStop ? "does" : "does not"}; nothing was sent`,
       );
     // PR-256 (rule 6): refused by name before any byte leaves.
     assertStopShape(body as Parameters<typeof assertStopShape>[0]);
@@ -11169,7 +11213,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         kind === "prefetch" && lane.prefetch.remainingMs !== undefined
           ? Math.max(1000, Math.min(v3CallDeadlineMs(s, tests), lane.prefetch.remainingMs()))
           : v3CallDeadlineMs(s, tests),
-        kind !== "warmup" && this.sleepRuleRetiredForParallel(),
+        timeoutStop ? "read-on" : kind !== "warmup" && this.sleepRuleRetiredForParallel(),
       );
     } catch (err) {
       emitTimed({ failed: true });
@@ -11177,6 +11221,33 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       throw missingDependencyOr(err);
     } finally {
       clearInterval(watch);
+    }
+    // PR-865: read before the timing event (a proven cut is a cut there too) and before a decode error can throw.
+    const summaries = answer.entrySummaries;
+    const stopRead = timeoutStop
+      ? readTimeoutStop(sent, answer, this.serveRowFields, isKeptRefusalRow)
+      : undefined;
+    if (stopRead?.kind === "fallback") {
+      emitTimed({ cut: true });
+      this.notify(
+        "al-runner-v3-timeout-stop-unproven",
+        `[lethal] al-runner-v3-timeout-stop-unproven: the answer of a request that timed out was not proven (${stopRead.why}), so its mutants are sent again with echoes and the timeout is waited for twice (PR-865)`,
+      );
+      await this.refuseDaemonDependencySkip(lane, daemon);
+      // `requestOne` discards it, closes the daemon and sends the groups again with echoes, as after any cut.
+      return {
+        sent,
+        rows: new Map(),
+        selectedOnly: selectedOnly.flag,
+        noEcho: { hashes: new Map(), fallback: "cut" },
+      };
+    }
+    const proven = stopRead?.kind === "proven";
+    if (stopRead?.kind === "proven") {
+      if (typeof answer.summary.seed === "number") this.observedSeed = answer.summary.seed;
+      if (answer.summary.cached === false) lane.stats.cachedFalse += 1;
+      lane.stats.cutsProven += 1;
+      answer = stopRead.answer;
     }
     const timings = answer.cut === undefined ? pickV3Timings(answer.summary.timings) : undefined;
     emitTimed(answer.cut !== undefined ? { cut: true } : timings !== undefined ? { timings } : {});
@@ -11199,7 +11270,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     }
     // PR-679: a request sent without its echoes carries each entry's `resourcesHash` to the answer loop. Two answers
     // keep no verdict and go again WITH echoes (`requestOne`), BEFORE the batch state below is touched:
-    // - a cut answer: it has no entry summaries (R895), so no row of it is proven (review B1);
+    // - a cut answer: it has no entry summaries (R895), so no row of it is proven (review B1). PR-865: one that
+    //   `readTimeoutStop` proved is kept: its hashes are the full answer's, and `requestOne` closes its daemon;
     // - one that reads as a batch refusal: today an echo row (an error, never `notRun`) breaks that reading
     //   unless the whole request was refused; without echoes, two refused groups would read as one (review S2).
     // - one with a kept refusal before its last entry (PR-680 design review S3): no fact measured that an entry AFTER
@@ -11207,11 +11279,12 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     //   is armed here, so the echoed re-send is checked by PR-56's drift guard.
     if (!echo) {
       const hashes = new Map<string, unknown>(
-        answer.entrySummaries.map((x) => [String(x.entry), x.resourcesHash] as const),
+        summaries.map((x) => [String(x.entry), x.resourcesHash] as const),
       );
       const keptAt = sent.findIndex((e) => (decoded.rows.get(e.id) ?? []).some(isKeptRefusalRow));
-      const fallback =
-        answer.cut !== undefined
+      const fallback = proven
+        ? undefined
+        : answer.cut !== undefined
           ? ("cut" as const)
           : batchRefusalReason(
                 decoded.rows,
@@ -11462,6 +11535,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         "boundChecks",
         "cachedFalse",
         "timeoutCuts",
+        "cutsProven",
         "selectedOnlyRequests",
         "selectedOnlyTestsSkipped",
         "selectedOnlyRefusedGapped",
@@ -11614,7 +11688,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       cut < sent.length
         ? unkeptRowReason(serveLines(rows.get(sent[cut]?.id ?? "") ?? []))
         : daemon.dirtyWhy;
-    if (cut < sent.length || daemon.dirty) {
+    // PR-865: a proven cut's daemon is still alive here, so an answer with a cut closes it whatever its rows say.
+    if (cut < sent.length || daemon.dirty || partial !== undefined) {
       // PR-100: this close ends the request that just ran (`send` has restored the lane's kind).
       await this.closeLaneIn(
         phase === "prefetchMs" ? "prefetch" : "live",
@@ -11624,6 +11699,10 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         unkept,
       );
     }
+    if (partial !== undefined && cut === sent.length)
+      throw new Error(
+        `al-runner-v3: an answer was cut at ${partial.test}'s timeout, but every row of it reads as kept (R895, PR-865)`,
+      );
     // An unkept ECHO stands like any entry, but its group's codeunit entries come after it, so the
     // whole group is re-sent (§7).
     const standing = sent.slice(0, cut + 1);
@@ -13230,7 +13309,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       const s = this.entriesStats();
       const printPool = printPoolCounts();
       console.warn(
-        `[lethal] al-runner-v3 serve-entries (R635): daemons ${s.daemons}, cached:false ${s.cachedFalse}, requests warm-up ${s.warmups} / prefetch ${s.prefetchRequests} / live ${s.liveRequests} / coverage ${s.coverageRequests} / echo ${s.echoRequests}, entries sent ${s.entriesSent}, echo mismatches ${s.echoMismatches}, kill pairs ${s.pairRequests} (fallbacks M cut ${s.pairFallbacks1}, confirm passed ${s.pairFallbacks1Passed} / NONE cut ${s.pairFallbacks2}, confirm passed ${s.pairFallbacks2Passed}; batched pairs: requests ${s.pairBatchRequests}, stored ${s.pairBatchStored}, served ${s.pairBatchServed}, refused ${s.pairBatchRefused} [another codeunit ${this.pairRefusals.otherCodeunit}, not prefetched ${this.pairRefusals.notPrefetched}, not after the kill ${this.pairRefusals.notAfterKill}, cut before the killer ${this.pairRefusals.cutBeforeKiller}]); mutant entries (PR-20) ${s.l4MutantEntries} of ${s.l4WholeTests} test(s), cut after the last covering test ${s.l4Entries}, tests left out ${s.l4Excluded}, widened ${s.l4Widened}, order broken ${s.l4OrderBroken}; cut before a baseline-refused test (PR-250) ${s.refusedCutEntries}; drift after a kept refusal (PR-56) ${s.keptDrifts}; selected-only requests (PR-94) ${s.selectedOnlyRequests}, tests skipped ${s.selectedOnlyTestsSkipped}, refused for a gap ${s.selectedOnlyRefusedGapped}${this.cfg.stopGroups === true ? `; stop-skipped rows (PR-256) ${this.stopCounts.skipped} (not counted as a saving ${this.stopCounts.uncounted}), re-run alone ${this.stopCounts.reruns}, requests without the stop for a baseline-red test ${this.stopCounts.heldForRed}` : ""}; wall ms warm-up ${s.warmupMs} / prefetch ${s.prefetchMs} / live ${s.liveMs} / windows ${s.windowMs} (coverage ${s.coverageMs}, echo ${s.echoMs}) / bound ${s.boundMs} over ${s.boundChecks} checks (PR-807, whole process: in the print workers ${Math.round(printPool.workerMs)} ms, prints that waited for a worker to start ${printPool.coldPrints}); ${this.echoDropLine()}: group echoes sent ${s.echoesSent}, entry groups sent ${s.groupsSent} in ${s.groupRequests} request(s) (PR-736), resourcesHash mismatches ${s.resourcesHashMismatches}, hashless notRun entries ${s.hashlessNotRun}, re-sent with echoes (cut ${s.echoFallbacksCut}, batch ${s.echoFallbacksBatch}, kept ${s.echoFallbacksKept}), echoes kept on an unmeasured path (stop groups ${s.echoKeptStop}, kept refusal ${s.echoKeptKeptRefusal}, sidecar ${s.echoKeptSidecar}, daemon depth ${s.echoKeptDepth}), requests that dropped their echoes by set (plain ${s.echoDropsPlain}, sidecar ${s.echoDropsSidecar}, stop ${s.echoDropsStop}, sidecar+stop ${s.echoDropsSidecarStop}); test-app compile cache (R780) hits ${this.testAppCache.hits} / misses ${this.testAppCache.misses}; ${v3DaemonClosesText(this.daemonCloses())}${this.lanesBuilt ? `; ${this.splitStatsText()}` : ""}.`,
+        `[lethal] al-runner-v3 serve-entries (R635): daemons ${s.daemons}, cached:false ${s.cachedFalse}, requests warm-up ${s.warmups} / prefetch ${s.prefetchRequests} / live ${s.liveRequests} / coverage ${s.coverageRequests} / echo ${s.echoRequests}, entries sent ${s.entriesSent}, echo mismatches ${s.echoMismatches}, kill pairs ${s.pairRequests} (fallbacks M cut ${s.pairFallbacks1}, confirm passed ${s.pairFallbacks1Passed} / NONE cut ${s.pairFallbacks2}, confirm passed ${s.pairFallbacks2Passed}; batched pairs: requests ${s.pairBatchRequests}, stored ${s.pairBatchStored}, served ${s.pairBatchServed}, refused ${s.pairBatchRefused} [another codeunit ${this.pairRefusals.otherCodeunit}, not prefetched ${this.pairRefusals.notPrefetched}, not after the kill ${this.pairRefusals.notAfterKill}, cut before the killer ${this.pairRefusals.cutBeforeKiller}]); mutant entries (PR-20) ${s.l4MutantEntries} of ${s.l4WholeTests} test(s), cut after the last covering test ${s.l4Entries}, tests left out ${s.l4Excluded}, widened ${s.l4Widened}, order broken ${s.l4OrderBroken}; cut before a baseline-refused test (PR-250) ${s.refusedCutEntries}; drift after a kept refusal (PR-56) ${s.keptDrifts}; selected-only requests (PR-94) ${s.selectedOnlyRequests}, tests skipped ${s.selectedOnlyTestsSkipped}, refused for a gap ${s.selectedOnlyRefusedGapped}${this.cfg.stopGroups === true ? `; stop-skipped rows (PR-256) ${this.stopCounts.skipped} (not counted as a saving ${this.stopCounts.uncounted}), re-run alone ${this.stopCounts.reruns}, requests without the stop for a baseline-red test ${this.stopCounts.heldForRed}` : ""}; wall ms warm-up ${s.warmupMs} / prefetch ${s.prefetchMs} / live ${s.liveMs} / windows ${s.windowMs} (coverage ${s.coverageMs}, echo ${s.echoMs}) / bound ${s.boundMs} over ${s.boundChecks} checks (PR-807, whole process: in the print workers ${Math.round(printPool.workerMs)} ms, prints that waited for a worker to start ${printPool.coldPrints}); ${this.echoDropLine()}: group echoes sent ${s.echoesSent}, entry groups sent ${s.groupsSent} in ${s.groupRequests} request(s) (PR-736), resourcesHash mismatches ${s.resourcesHashMismatches}, hashless notRun entries ${s.hashlessNotRun}, cuts proven by hash (PR-865) ${s.cutsProven}, re-sent with echoes (cut ${s.echoFallbacksCut}, batch ${s.echoFallbacksBatch}, kept ${s.echoFallbacksKept}), echoes kept on an unmeasured path (stop groups ${s.echoKeptStop}, kept refusal ${s.echoKeptKeptRefusal}, sidecar ${s.echoKeptSidecar}, daemon depth ${s.echoKeptDepth}), requests that dropped their echoes by set (plain ${s.echoDropsPlain}, sidecar ${s.echoDropsSidecar}, stop ${s.echoDropsStop}, sidecar+stop ${s.echoDropsSidecarStop}); test-app compile cache (R780) hits ${this.testAppCache.hits} / misses ${this.testAppCache.misses}; ${v3DaemonClosesText(this.daemonCloses())}${this.lanesBuilt ? `; ${this.splitStatsText()}` : ""}.`,
       );
       // PR-297: the tail alone-call counts (spec section 4(b)); only with the flag on, so no other output moves.
       if (this.cfg.refusedCutTail !== false)
