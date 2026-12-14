@@ -1247,8 +1247,8 @@ resume. "Newer" is any later run in the same results store, finished or not. If 
 survival, a timeout or an error) for the mutant or for a twin of it, the old verdict is not reused. The warning names that run:
 `history-newer-verdict`, or the `newer-verdict` reason in `resume-recorded-not-carried`. Three limits:
 - **An edit to code a mutant calls is not seen while no newer run exists** (R474). When old verdicts are reused although the source
-  changed, the run warns `history-source-changed` or `resume-source-changed`. It compares with the run it reads from, so only the first
-  run after the edit warns; later ones skip the same survivors in silence. Run without the flag before you trust the score.
+  changed since they were measured, the run warns `history-source-changed` or `resume-source-changed`, and so does every later run
+  until a run measures them again. Run without the flag before you trust the score.
 - **A store with a run resumed before this fix can still hold a stale survivor.** One finished run without the flag settles it.
 - **A kill in another results store is not seen.**
 

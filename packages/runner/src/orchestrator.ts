@@ -482,6 +482,7 @@ import {
   numberingDigestOf,
   numberingUnchanged,
   objectKeyOf,
+  serializeKey,
   testKeyOf,
   twinSitesOf,
 } from "./selection";
@@ -10956,6 +10957,26 @@ async function runSessionBody(
   // R1409 (R474): likewise for the warnings that an old verdict was reused although the source changed.
   let historySourceWarned = false;
   let resumeSourceWarned = false;
+  // True when one of `reused`, verdicts of run `fromRunId`, was not measured on this session's source and dependencies:
+  // that run had another source, or it had copied the verdict from a run that did.
+  const copiedElsewhere = new Map<number, ReadonlySet<string>>();
+  const measuredOnOtherSource = (
+    fromRunId: number,
+    recorded: { readonly hash: string | null; readonly dependencyHash: string | null },
+    reused: readonly MutantManifestEntry[],
+  ): boolean => {
+    if (reused.length === 0) return false;
+    if (
+      recorded.hash !== carryCurrent.hash ||
+      recorded.dependencyHash !== carryCurrent.dependencyHash
+    ) {
+      return true;
+    }
+    // The same source as that run, so the keys name the same mutants.
+    const copied = copiedElsewhere.get(fromRunId) ?? cfg.store.copiedFromOtherSource(fromRunId);
+    copiedElsewhere.set(fromRunId, copied);
+    return reused.some((m) => copied.has(serializeKey(identityKeyOf(m))));
+  };
   // R1409: what runs newer than the lending one (`since`) recorded, read once per session and only with the flag.
   let newerThanHistory: { readonly since: number; readonly verdicts: NewerVerdicts } | undefined;
   // R1407: what the history filter read, once a batch asked it. `runId` absent: no finished run, or a refused one.
@@ -12673,17 +12694,20 @@ async function runSessionBody(
         }
         // R474's limit, said by the run itself (R1409): rule 2 compares only the mutant's own procedure.
         if (
-          lent.size > 0 &&
           !historySourceWarned &&
-          (prior.recorded.hash !== carryCurrent.hash ||
-            prior.recorded.dependencyHash !== carryCurrent.dependencyHash)
+          prior.runId !== undefined &&
+          measuredOnOtherSource(
+            prior.runId,
+            prior.recorded,
+            execute.filter((m) => lent.has(m.mutantId)),
+          )
         ) {
           historySourceWarned = true;
           emit({
             type: "warning",
             code: "history-source-changed",
             message:
-              "[lethal] --skip-known-survivors: survivors are skipped although the source or a dependency changed since the latest finished run. Each one's own procedure is unchanged, but an edit to code it calls is not seen, so an old survivor may be killed now. Run without the flag before you trust the score (R474).",
+              "[lethal] --skip-known-survivors: survivors are skipped although the source or a dependency changed since they were measured, or that is not known. Each one's own procedure is unchanged, but an edit to code it calls is not seen, so an old survivor may be killed now. Run without the flag before you trust the score (R474).",
           });
         }
         const remaining = lent.size === 0 ? execute : execute.filter((m) => !lent.has(m.mutantId));
@@ -12718,7 +12742,7 @@ async function runSessionBody(
           // of a batch whose fresh baseline equalled the prior run's (`restartDecision.carry`).
           const restartMode = resumeState.restart !== undefined;
           const rowBatchHashes = new Map<number, string | null>();
-          let carriedRows = 0;
+          const carriedNow: MutantManifestEntry[] = [];
           let restartCarried = 0;
           let restartKillsRerun = 0;
           let restartSeeded = 0;
@@ -12865,7 +12889,7 @@ async function runSessionBody(
               // PR-456: a row carried across a restart (or from a run that did) keeps the caveat.
               restartMode || resumeState.priorAcrossRestart,
             );
-            carriedRows += 1;
+            carriedNow.push(m);
             if (restartMode || resumeState.priorAcrossRestart) {
               cfg.store.markResumedAcrossRestart(runId);
               if (restartMode) restartCarried += 1;
@@ -12886,16 +12910,14 @@ async function runSessionBody(
           }
           // R474's limit on the resume path (R1409), as for history above.
           if (
-            carriedRows > 0 &&
             !resumeSourceWarned &&
-            (resumeState.recorded.hash !== carryCurrent.hash ||
-              resumeState.recorded.dependencyHash !== carryCurrent.dependencyHash)
+            measuredOnOtherSource(resumeState.runId, resumeState.recorded, carriedNow)
           ) {
             resumeSourceWarned = true;
             emit({
               type: "warning",
               code: "resume-source-changed",
-              message: `[lethal] --resume: verdicts are carried although the source or a dependency changed since run ${resumeState.runId}. Each one's own procedure is unchanged, but an edit to code it calls is not seen, so a carried verdict may be out of date. Run without --resume before you trust the score (R474).`,
+              message: `[lethal] --resume: verdicts are carried although the source or a dependency changed since they were measured, or that is not known. Each one's own procedure is unchanged, but an edit to code it calls is not seen, so a carried verdict may be out of date. Run without --resume before you trust the score (R474).`,
             });
           }
           // PR-456 (D4, NIT9): said once per batch, at its decision and AFTER the carries happened (R969's

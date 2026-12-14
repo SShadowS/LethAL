@@ -3600,6 +3600,50 @@ export class ResultsStore {
   }
 
   /**
+   * R1409 (R474): the identity keys of run `runId`'s COPIED verdicts (lent or carried) that no earlier run measured on
+   * that run's own source and dependencies. Without this, only the first run after an edit could say that it reuses a
+   * verdict from before the edit: the next one compares with that run and sees no change. A source hash that was not
+   * recorded is never the same one.
+   */
+  copiedFromOtherSource(runId: number): ReadonlySet<string> {
+    const rows = this.db
+      .query(
+        `SELECT m.ast_hash, m.codeunit_name, m.procedure_name, m.operator_name, m.operator_major, COALESCE(m.identity_ordinal, 0) AS ordinal
+         FROM mutants m JOIN runs r ON r.id = m.run_id
+         WHERE m.run_id = ? AND (m.verdict = 'known-survivor' OR m.carried = 1) AND m.procedure_name IS NOT NULL
+           AND NOT EXISTS (
+             SELECT 1 FROM mutants o JOIN runs s ON s.id = o.run_id
+             WHERE o.ast_hash = m.ast_hash AND o.codeunit_name = m.codeunit_name AND o.procedure_name = m.procedure_name
+               AND o.operator_name = m.operator_name AND o.operator_major = m.operator_major
+               AND COALESCE(o.identity_ordinal, 0) = COALESCE(m.identity_ordinal, 0)
+               AND o.run_id < m.run_id AND COALESCE(o.carried, 0) = 0
+               AND o.verdict = CASE m.verdict WHEN 'known-survivor' THEN 'survived' ELSE m.verdict END
+               AND s.generation_source_sha256 = r.generation_source_sha256
+               AND s.dependency_source_sha256 = r.dependency_source_sha256)`,
+      )
+      .all(runId) as Array<{
+      ast_hash: string;
+      codeunit_name: string;
+      procedure_name: string;
+      operator_name: string;
+      operator_major: number;
+      ordinal: number;
+    }>;
+    return new Set(
+      rows.map((r) =>
+        serializeKey({
+          astHash: r.ast_hash,
+          codeunitName: r.codeunit_name,
+          procedureName: r.procedure_name,
+          operatorName: r.operator_name,
+          operatorMajor: r.operator_major,
+          ordinal: r.ordinal,
+        }),
+      ),
+    );
+  }
+
+  /**
    * R1409: what every run NEWER than `sinceRunId` measured, finished or not, whatever its backend, build or scope. Not
    * `currentRunId`'s own rows. Only for `newerDifferentVerdict`, which refuses reuse and never grants it. So the project
    * path is not compared: it is stored as typed, and another spelling of it must not hide a verdict.

@@ -342,6 +342,17 @@ describe("R474: rule 2 carries only into an unchanged enclosing member", () => {
       expect(edited.warned("history-newer-verdict")).toEqual([]);
       expect(edited.warned("history-source-changed")).toHaveLength(1);
       expect(edited.warned("history-source-changed")[0]).toContain("Run without the flag");
+      // Not only the first run after the edit: the next one reads a COPY, on the same source as the run it reads.
+      const next = await w.run(KILLS_S, { skipKnownSurvivors: true });
+      expect(next.rows).toContain(`${B} @8 known-survivor`);
+      expect(next.warned("history-source-changed")).toHaveLength(1);
+      // A run without the flag measures it on this source, and the warning ends.
+      expect((await w.run({})).rows).toContain(`${B} @8 survived`);
+      for (let i = 0; i < 2; i++) {
+        const quiet = await w.run({}, { skipKnownSurvivors: true });
+        expect(quiet.rows).toContain(`${B} @8 known-survivor`);
+        expect(quiet.warned("history-source-changed")).toEqual([]);
+      }
     });
 
     test("resume: run 1's survivor is not carried past run 2's kill, and the reason names run 2", async () => {
@@ -361,12 +372,17 @@ describe("R474: rule 2 carries only into an unchanged enclosing member", () => {
       const unedited = await same.run({}, { resume: "last" });
       expect(unedited.ran).not.toContain(`${B}:8`);
       expect(unedited.warned("resume-source-changed")).toEqual([]);
-      const w = await world();
+      const w = await world([S, "Y := 5;", "X := 7;"]);
       await w.run(DIES_AFTER_S);
       await w.edit();
-      const edited = await w.run({}, { resume: "last" });
+      // It dies on the third statement, so it can be resumed too.
+      const edited = await w.run({ [`${B}:10`]: "abort" }, { resume: "last" });
       expect(edited.ran).not.toContain(`${B}:8`);
       expect(edited.warned("resume-source-changed")).toHaveLength(1);
+      // Resuming that run carries its copy of run 1's verdict, on that run's own source: still said.
+      const again = await w.run({}, { resume: edited.id });
+      expect(again.ran).not.toContain(`${B}:8`);
+      expect(again.warned("resume-source-changed")).toHaveLength(1);
     });
 
     test("resume: a skipped survivor of the old run and a newer measured survival are the same verdict", async () => {
