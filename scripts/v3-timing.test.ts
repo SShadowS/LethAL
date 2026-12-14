@@ -114,6 +114,15 @@ describe("R774 v3-timing", () => {
     expect(parseServeStats(withPool)).toEqual(parseServeStats(SERVE));
   });
 
+  test("PR-884: the line with the thrown-away requests after the entries sent still reads every figure", () => {
+    const withDiscards = SERVE.replace(
+      "entries sent 812,",
+      "entries sent 812 (not counted: 131 in 1 request(s) thrown away and sent again, 60000 ms, R1429),",
+    );
+    expect(withDiscards).not.toBe(SERVE);
+    expect(parseServeStats(withDiscards)).toEqual(parseServeStats(SERVE));
+  });
+
   test("parseProbe: cache, fresh, and no line", () => {
     expect(
       parseProbe("[lethal] al-runner-v3 contract probe from cache (key 0a1b) (R762)").kind,

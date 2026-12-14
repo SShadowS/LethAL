@@ -3,7 +3,7 @@
 // is one a fact measured (no stop groups, no kept refusal); each group is then judged by `resourcesHash`. The pure
 // parts are in pr679-echo-drop.test.ts. Spec: docs/superpowers/specs/2026-12-05-pr679-echo-drop.md.
 // Call counters and request bodies only, never time.
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import type { TestVerdict } from "../src/backend";
 import {
   A,
@@ -311,6 +311,111 @@ describe("PR-679: a no-echo answer that keeps no verdict is re-sent with its ech
     const s = r.b.entriesStats();
     expect(s.echoFallbacksKept).toBe(1);
     expect(s.keptDrifts).toBeGreaterThanOrEqual(1);
+  });
+});
+
+// Spec: docs/superpowers/specs/2026-12-14-pr884-echo-drop-throwaways.md
+describe("PR-884 (R1429): a kept refusal seen at baseline asks for the echoes from the start", () => {
+  /** A session whose baseline (and every later run) has these rows for CU and CU2, with M0001's and M0002's prefetch sent. */
+  async function sent(o: {
+    cu?: FakeRow[];
+    cu2?: FakeRow[];
+    refs: typeof REFS;
+    mutants: readonly string[];
+    /** CU's rows under a mutant, where its entry leaves a test out (the fake does not read `excludeTests`). */
+    cuUnderMutant?: FakeRow[];
+  }) {
+    const r = await rig({
+      rows: (m, cu) =>
+        cu === CU2
+          ? (o.cu2 ?? [pass("C")])
+          : ((m.startsWith("M") ? o.cuUnderMutant : undefined) ?? o.cu ?? [pass("A"), pass("B")]),
+      hash: GOOD,
+    });
+    await baseline(r);
+    const plans = o.mutants.map((mutantId) => ({ mutantId, refs: o.refs }));
+    await r.b.prefetchMutants(plans, { batchPlans: plans });
+    return { r, bodies: mutantBodies(r), s: r.b.entriesStats() };
+  }
+
+  // Red: remove the `expectsKeptRefusal` branch in sendInFlight (two bodies, the first thrown away).
+  test("1: the request goes out once, with its echoes, and nothing is thrown away", async () => {
+    const { bodies, s } = await sent({
+      cu: [notRun("A", KEPT), pass("B")],
+      refs: [B, C2],
+      mutants: ["M0001", "M0002"],
+    });
+    expect(bodies).toHaveLength(1);
+    expect(echoIds(bodies[0] ?? {}).length).toBeGreaterThanOrEqual(2);
+    expect(s.echoKeptExpected).toBe(1);
+    expect(s.echoFallbacksKept).toBe(0);
+    expect([s.discardedRequests, s.discardedEntries]).toEqual([0, 0]);
+  });
+
+  // Red: ignore the entry's `excludeTests` in expectsKeptRefusal.
+  test("2: a refused test behind the last covering test is left out, so the echoes are dropped", async () => {
+    const { bodies, s } = await sent({
+      cu: [pass("A"), notRun("B", KEPT)],
+      cuUnderMutant: [pass("A")],
+      refs: [A, C2],
+      mutants: ["M0001", "M0002"],
+    });
+    expect(JSON.stringify(bodies[0])).toContain("excludeTests"); // the premise: B is cut off
+    expect(bodies.flatMap(echoIds)).toEqual([]);
+    expect(s.echoKeptExpected).toBe(0);
+  });
+
+  // Red: look at every entry, the last one too (drop `.slice(0, -1)`).
+  test("3: a refusal in the last entry only does not keep the echoes", async () => {
+    const { bodies, s } = await sent({
+      cu2: [notRun("C", KEPT)],
+      refs: [A, C2],
+      mutants: ["M0001"],
+    });
+    expect(bodies).toHaveLength(1);
+    expect(echoIds(bodies[0] ?? {})).toEqual([]);
+    expect([s.echoKeptExpected, s.echoFallbacksKept]).toEqual([0, 0]);
+  });
+
+  // Red: take any baseline row that is not a pass.
+  test("4: a test that plainly failed at baseline does not keep the echoes", async () => {
+    const { bodies, s } = await sent({
+      cu: [fail("A"), pass("B")],
+      refs: [B, C2],
+      mutants: ["M0001", "M0002"],
+    });
+    expect(bodies.flatMap(echoIds)).toEqual([]);
+    expect(s.echoKeptExpected).toBe(0);
+  });
+
+  // Red: leave the three discard figures out of `uncount`, or out of the end line.
+  test("5: a refusal first met under a mutant still takes the fallback, and the end line says what was thrown away", async () => {
+    const r = await rig({
+      rows: rowsWith((m, cu) =>
+        m === "M0001" && cu === CU ? [notRun("A", KEPT), pass("B")] : undefined,
+      ),
+      hash: GOOD,
+    });
+    await baseline(r);
+    await prefetch(r, ["M0001", "M0002"]);
+    const s = r.b.entriesStats();
+    expect([s.echoFallbacksKept, s.echoKeptExpected]).toEqual([1, 0]);
+    expect(s.discardedRequests).toBe(1);
+    expect(s.discardedEntries).toBe(mutantBodies(r)[0]?.entries?.length ?? -1);
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    let notice: string | undefined;
+    try {
+      await r.b.close();
+      notice = warn.mock.calls
+        .map((c) => String(c[0]))
+        .find((l) => l.includes("serve-entries (R635)"));
+    } finally {
+      warn.mockRestore();
+    }
+    expect(notice).toContain(
+      `entries sent ${s.entriesSent} (not counted: ${s.discardedEntries} in 1 request(s) thrown away and sent again, `,
+    );
+    expect(notice).toContain("echoes kept for a refusal seen at baseline (R1429) 0,");
   });
 });
 

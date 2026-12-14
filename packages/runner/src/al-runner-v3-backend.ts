@@ -2617,6 +2617,13 @@ export interface V3EntriesStats {
   /** §5 step 2 only (the echo BEFORE the coverage request); also counted in `echoMismatches`. */
   secondEchoMismatches: number;
   entriesSent: number;
+  /**
+   * PR-884 (R1429): what `entriesSent` leaves out: the requests whose answer was thrown away and sent again (an echo
+   * fallback, a scan gap, a drift after a kept refusal), their entries, and the ms they took.
+   */
+  discardedRequests: number;
+  discardedEntries: number;
+  discardedMs: number;
   /** PR-679: the group echo entries `encodeGroups` sent (not the warm-up's: `warmups`; not the plain-request echoes). */
   echoesSent: number;
   /**
@@ -2641,6 +2648,8 @@ export interface V3EntriesStats {
   echoKeptSidecar: number;
   /** PR-680 (r5b): kept because the daemon had served more requests than leg EM measured on each daemon (`echoDropRequests`). */
   echoKeptDepth: number;
+  /** PR-884 (R1429): kept because a test refused and kept at baseline runs before the last entry (`expectsKeptRefusal`). */
+  echoKeptExpected: number;
   /**
    * PR-680: mutant requests that dropped their echoes, by the set of paths they were on: neither (PR-679's rule), the
    * sidecar, stop groups, both. Counted at the decision and taken back when the request is discarded.
@@ -2753,6 +2762,7 @@ function newLaneStats(): Omit<V3EntriesStats, V3PhaseTimer> {
     echoKeptKeptRefusal: 0,
     echoKeptSidecar: 0,
     echoKeptDepth: 0,
+    echoKeptExpected: 0,
     echoDropsPlain: 0,
     echoDropsSidecar: 0,
     echoDropsStop: 0,
@@ -2772,6 +2782,9 @@ function newLaneStats(): Omit<V3EntriesStats, V3PhaseTimer> {
     selectedOnlyTestsSkipped: 0,
     selectedOnlyRefusedGapped: 0,
     entriesSent: 0,
+    discardedRequests: 0,
+    discardedEntries: 0,
+    discardedMs: 0,
     boundChecks: 0,
     pairRequests: 0,
     pairFallbacks1: 0,
@@ -11158,6 +11171,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       } else if (daemon.keptRefusal !== undefined) lane.stats.echoKeptKeptRefusal += 1;
       else if (this.echoDaemonKeeps(daemon) === "sidecar") lane.stats.echoKeptSidecar += 1;
       else if (this.echoDaemonKeeps(daemon) === "depth") lane.stats.echoKeptDepth += 1;
+      else if (this.expectsKeptRefusal(sent)) lane.stats.echoKeptExpected += 1;
       else {
         const sidecar = this.echoPassedSidecar();
         const counter =
@@ -11605,7 +11619,11 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     const counted = new Map<string, number>();
     const rows = this.dropStopSkips(answer, skipped, counted);
     // Review L1: a discarded send is not a request of the batch; the re-run counts in its place.
+    // PR-884 (R1429): it keeps figures of its own, so a saving is never read without its cost.
     const uncount = () => {
+      lane.stats.discardedRequests += 1;
+      lane.stats.discardedEntries += sent.length;
+      lane.stats.discardedMs += Math.round(monoNow() - started);
       for (const k of [
         "entriesSent",
         "prefetchRequests",
@@ -11622,6 +11640,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         "echoKeptKeptRefusal",
         "echoKeptSidecar",
         "echoKeptDepth",
+        "echoKeptExpected",
         "echoDropsPlain",
         "echoDropsSidecar",
         "echoDropsStop",
@@ -11968,6 +11987,25 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       if (base.some((r, i) => gone[i] !== true && red(r))) return true;
     }
     return false;
+  }
+
+  /**
+   * PR-884 (R1429): an entry before the last one runs a test whose BASELINE row is a kept refusal. Without echoes such a
+   * request would take the `kept` fallback: its whole answer thrown away and sent again. An entry that leaves the test
+   * out (`excludeTests`) gives no such row. Only a cost: a refusal first met under a mutant still takes the fallback.
+   */
+  private expectsKeptRefusal(sent: readonly SentEntry[]): boolean {
+    const own = sent.filter((e) => !e.echo);
+    return own.slice(0, -1).some((e) => {
+      if (e.call !== undefined) return false; // one test alone
+      const base = this.baselineRows.get(e.codeunit) ?? [];
+      const gone = effectiveExclusion(
+        e.codeunit,
+        base.map((r) => r.method.toLowerCase()),
+        e.excludeTests,
+      );
+      return base.some((r, i) => gone[i] !== true && isKeptRefusalRow(r));
+    });
   }
 
   /** PR-56: the first row of this answer that `V3_SERVE_SAFE_REFUSALS` keeps, or `undefined`. */
@@ -13387,7 +13425,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       const s = this.entriesStats();
       const printPool = printPoolCounts();
       console.warn(
-        `[lethal] al-runner-v3 serve-entries (R635): daemons ${s.daemons}, cached:false ${s.cachedFalse}, requests warm-up ${s.warmups} / prefetch ${s.prefetchRequests} / live ${s.liveRequests} / coverage ${s.coverageRequests} / echo ${s.echoRequests}, entries sent ${s.entriesSent}, echo mismatches ${s.echoMismatches}, kill pairs ${s.pairRequests} (fallbacks M cut ${s.pairFallbacks1}, confirm passed ${s.pairFallbacks1Passed} / NONE cut ${s.pairFallbacks2}, confirm passed ${s.pairFallbacks2Passed}; batched pairs: requests ${s.pairBatchRequests}, stored ${s.pairBatchStored}, served ${s.pairBatchServed}, refused ${s.pairBatchRefused} [another codeunit ${this.pairRefusals.otherCodeunit}, not prefetched ${this.pairRefusals.notPrefetched}, not after the kill ${this.pairRefusals.notAfterKill}, cut before the killer ${this.pairRefusals.cutBeforeKiller}]); mutant entries (PR-20) ${s.l4MutantEntries} of ${s.l4WholeTests} test(s), cut after the last covering test ${s.l4Entries}, tests left out ${s.l4Excluded}, widened ${s.l4Widened}, order broken ${s.l4OrderBroken}; cut before a baseline-refused test (PR-250) ${s.refusedCutEntries}; drift after a kept refusal (PR-56) ${s.keptDrifts}; selected-only requests (PR-94) ${s.selectedOnlyRequests}, tests skipped ${s.selectedOnlyTestsSkipped}, refused for a gap ${s.selectedOnlyRefusedGapped}${this.cfg.stopGroups === true ? `; stop-skipped rows (PR-256) ${this.stopCounts.skipped} (not counted as a saving ${this.stopCounts.uncounted}), re-run alone ${this.stopCounts.reruns}, requests without the stop for a baseline-red test ${this.stopCounts.heldForRed}` : ""}; wall ms warm-up ${s.warmupMs} / prefetch ${s.prefetchMs} / live ${s.liveMs} / windows ${s.windowMs} (coverage ${s.coverageMs}, echo ${s.echoMs}) / bound ${s.boundMs} over ${s.boundChecks} checks (PR-807, whole process: in the print workers ${Math.round(printPool.workerMs)} ms, prints that waited for a worker to start ${printPool.coldPrints}); ${this.echoDropLine()}: group echoes sent ${s.echoesSent}, entry groups sent ${s.groupsSent} in ${s.groupRequests} request(s) (PR-736), resourcesHash mismatches ${s.resourcesHashMismatches}, hashless notRun entries ${s.hashlessNotRun}, cuts proven by hash (PR-865) ${s.cutsProven}, re-sent with echoes (cut ${s.echoFallbacksCut}, batch ${s.echoFallbacksBatch}, kept ${s.echoFallbacksKept}), echoes kept on an unmeasured path (stop groups ${s.echoKeptStop}, kept refusal ${s.echoKeptKeptRefusal}, sidecar ${s.echoKeptSidecar}, daemon depth ${s.echoKeptDepth}), requests that dropped their echoes by set (plain ${s.echoDropsPlain}, sidecar ${s.echoDropsSidecar}, stop ${s.echoDropsStop}, sidecar+stop ${s.echoDropsSidecarStop}); test-app compile cache (R780) hits ${this.testAppCache.hits} / misses ${this.testAppCache.misses}; ${v3DaemonClosesText(this.daemonCloses())}${this.lanesBuilt ? `; ${this.splitStatsText()}` : ""}.`,
+        `[lethal] al-runner-v3 serve-entries (R635): daemons ${s.daemons}, cached:false ${s.cachedFalse}, requests warm-up ${s.warmups} / prefetch ${s.prefetchRequests} / live ${s.liveRequests} / coverage ${s.coverageRequests} / echo ${s.echoRequests}, entries sent ${s.entriesSent}${s.discardedRequests > 0 ? ` (not counted: ${s.discardedEntries} in ${s.discardedRequests} request(s) thrown away and sent again, ${s.discardedMs} ms, R1429)` : ""}, echo mismatches ${s.echoMismatches}, kill pairs ${s.pairRequests} (fallbacks M cut ${s.pairFallbacks1}, confirm passed ${s.pairFallbacks1Passed} / NONE cut ${s.pairFallbacks2}, confirm passed ${s.pairFallbacks2Passed}; batched pairs: requests ${s.pairBatchRequests}, stored ${s.pairBatchStored}, served ${s.pairBatchServed}, refused ${s.pairBatchRefused} [another codeunit ${this.pairRefusals.otherCodeunit}, not prefetched ${this.pairRefusals.notPrefetched}, not after the kill ${this.pairRefusals.notAfterKill}, cut before the killer ${this.pairRefusals.cutBeforeKiller}]); mutant entries (PR-20) ${s.l4MutantEntries} of ${s.l4WholeTests} test(s), cut after the last covering test ${s.l4Entries}, tests left out ${s.l4Excluded}, widened ${s.l4Widened}, order broken ${s.l4OrderBroken}; cut before a baseline-refused test (PR-250) ${s.refusedCutEntries}; drift after a kept refusal (PR-56) ${s.keptDrifts}; selected-only requests (PR-94) ${s.selectedOnlyRequests}, tests skipped ${s.selectedOnlyTestsSkipped}, refused for a gap ${s.selectedOnlyRefusedGapped}${this.cfg.stopGroups === true ? `; stop-skipped rows (PR-256) ${this.stopCounts.skipped} (not counted as a saving ${this.stopCounts.uncounted}), re-run alone ${this.stopCounts.reruns}, requests without the stop for a baseline-red test ${this.stopCounts.heldForRed}` : ""}; wall ms warm-up ${s.warmupMs} / prefetch ${s.prefetchMs} / live ${s.liveMs} / windows ${s.windowMs} (coverage ${s.coverageMs}, echo ${s.echoMs}) / bound ${s.boundMs} over ${s.boundChecks} checks (PR-807, whole process: in the print workers ${Math.round(printPool.workerMs)} ms, prints that waited for a worker to start ${printPool.coldPrints}); ${this.echoDropLine()}: group echoes sent ${s.echoesSent}, entry groups sent ${s.groupsSent} in ${s.groupRequests} request(s) (PR-736), resourcesHash mismatches ${s.resourcesHashMismatches}, hashless notRun entries ${s.hashlessNotRun}, cuts proven by hash (PR-865) ${s.cutsProven}, re-sent with echoes (cut ${s.echoFallbacksCut}, batch ${s.echoFallbacksBatch}, kept ${s.echoFallbacksKept}), echoes kept on an unmeasured path (stop groups ${s.echoKeptStop}, kept refusal ${s.echoKeptKeptRefusal}, sidecar ${s.echoKeptSidecar}, daemon depth ${s.echoKeptDepth}), echoes kept for a refusal seen at baseline (R1429) ${s.echoKeptExpected}, requests that dropped their echoes by set (plain ${s.echoDropsPlain}, sidecar ${s.echoDropsSidecar}, stop ${s.echoDropsStop}, sidecar+stop ${s.echoDropsSidecarStop}); test-app compile cache (R780) hits ${this.testAppCache.hits} / misses ${this.testAppCache.misses}; ${v3DaemonClosesText(this.daemonCloses())}${this.lanesBuilt ? `; ${this.splitStatsText()}` : ""}.`,
       );
       // PR-297: the tail alone-call counts (spec section 4(b)); only with the flag on, so no other output moves.
       if (this.cfg.refusedCutTail !== false)

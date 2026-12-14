@@ -13,6 +13,9 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 
 ### Changed
 
+- **al-runner v3: fewer requests are sent twice** (PR-884, R1429). LethAL leaves out a check entry where it can, but threw the whole answer away and asked again when
+  al-runner refused a test in it. It now keeps the check entries from the start where the baseline already showed such a refusal. On one large project those second sends were
+  about a fifth of the request time. The end line now says how many entries were thrown away. No verdict changes.
 - **A resume refuses when a baseline test turned red under verdicts it carries** (R1298). A test that was green in an earlier run of the
   resume chain and is red now stops the resume with exit `1` when a mutant depends on it, before that batch is scored. New flag
   `--accept-baseline-drift` goes on, except in a batch with no green test. The campaign fence denies the flag. The caveat `resume-baseline-drift` and `resumeBaselineDrift.mutants` now name only mutants that
