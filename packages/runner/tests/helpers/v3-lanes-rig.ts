@@ -150,6 +150,11 @@ export interface ServeCtl {
    * (al-runner's recipe); return it, a wrong text, or `undefined` to leave the field out. Absent: no field.
    */
   hash?: (entry: string, correct: string, request: number) => string | undefined;
+  /** PR-865: rewrites a request's whole answer (its lines, in order) before it is sent. */
+  answer?: (
+    lines: readonly Record<string, unknown>[],
+    body: Readonly<Record<string, unknown>>,
+  ) => readonly Record<string, unknown>[];
 }
 
 function fakeServe(ctl: ServeCtl) {
@@ -247,6 +252,21 @@ function fakeServe(ctl: ServeCtl) {
             ...(r.clock !== undefined ? { clock: r.clock } : {}),
             entry,
           });
+          // PR-865: upstream's `stopAfterTimeout`: after the first timeout row nothing runs, in this entry or a later one.
+          let timedOut: string | undefined;
+          const timeoutStopped = (cu: number, r: FakeRow): FakeRow => {
+            if (body.stopAfterTimeout !== true) return r;
+            if (timedOut !== undefined)
+              return {
+                method: r.method,
+                status: "error",
+                notRun: true,
+                message: timeoutSkipText(timedOut),
+              };
+            if (/^Test exceeded \d+s timeout\.$/.test(r.message ?? ""))
+              timedOut = `Codeunit${cu}.${r.method}`;
+            return r;
+          };
           const selected = new Set(entries.map((e) => cuOf(e.test)));
           const per: Record<string, unknown>[] = [];
           for (const e of entries) {
@@ -275,13 +295,12 @@ function fakeServe(ctl: ServeCtl) {
                     if (out && !req.selectedOnly) req.hiddenRan.push(name);
                     return !out;
                   });
-            const shown = rs.map((r) => stopped(e.stopGroup, cu, r)); // PR-256
+            const neverRan = timedOut !== undefined; // PR-865: al-runner gives a skipped entry no hash
+            const shown = rs.map((r) => timeoutStopped(cu, stopped(e.stopGroup, cu, r))); // PR-256, PR-865
             for (const r of shown) lines.push(testLine(cu, r, String(e.id)));
-            const hash = ctl.hash?.(
-              String(e.id),
-              resourcesDigest(e.resources as Record<string, string>),
-              n,
-            );
+            const hash = neverRan
+              ? undefined
+              : ctl.hash?.(String(e.id), resourcesDigest(e.resources as Record<string, string>), n);
             per.push({
               type: "entrySummary",
               entry: e.id,
@@ -297,7 +316,7 @@ function fakeServe(ctl: ServeCtl) {
             out.end();
             return;
           }
-          for (const l of lines) out.push(JSON.stringify(l));
+          for (const l of ctl.answer?.(lines, body) ?? lines) out.push(JSON.stringify(l));
         })();
       },
     };
@@ -305,6 +324,10 @@ function fakeServe(ctl: ServeCtl) {
   };
   return { spawn, daemons, requests, bodies, closes, cwds, envs };
 }
+
+/** PR-865: upstream's skip row text for `stopAfterTimeout` (measured on c45721d7d), naming the test that timed out. */
+export const timeoutSkipText = (test: string): string =>
+  `NotRun: out-of-scope: the test ${test} was stopped at the time limit before it, and stopAfterTimeout (--stop-after-timeout) runs no test of its codeunit or of a later entry after a timeout`;
 
 /** PR-256: upstream's skip row text (PR-257, measured), naming the test `failed` (`Codeunit<n>.<Method>`). */
 export const stopSkipText = (failed: string): string =>

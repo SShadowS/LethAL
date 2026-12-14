@@ -2597,7 +2597,7 @@ linuxOnly("R814: the two tracks", () => {
       measured,
     });
     const ALL_MATCH = [
-      entry("echo-drop:sidecar", "matches", true),
+      entry("echo-drop:sidecar+timeout-stop", "matches", true),
       entry("echo-drop:sidecar+stop", "matches", true),
     ];
     // The gate config's echo-mode entry: one real folder under the test's root (the gate compares realpaths).
@@ -2656,7 +2656,7 @@ linuxOnly("R814: the two tracks", () => {
         deps(() =>
           writeOut(out, {
             facts: [
-              entry("echo-drop:sidecar", "matches", true),
+              entry("echo-drop:sidecar+timeout-stop", "matches", true),
               entry("echo-drop:sidecar+stop", "diverged", true),
             ],
           }),
@@ -2665,7 +2665,7 @@ linuxOnly("R814: the two tracks", () => {
         on(out),
       );
       expect(got).toEqual({
-        facts: { "echo-drop:sidecar": "matches" },
+        facts: { "echo-drop:sidecar+timeout-stop": "matches" },
         sidecarSha: SC_SHA,
         assemblyDirs: await asmDirs(),
         assemblyHash: ASM_HASH,
@@ -2681,8 +2681,8 @@ linuxOnly("R814: the two tracks", () => {
         on(out),
       );
       expect(Object.keys(all?.facts ?? {}).sort()).toEqual([
-        "echo-drop:sidecar",
         "echo-drop:sidecar+stop",
+        "echo-drop:sidecar+timeout-stop",
       ]);
       // not measured to its end: nothing, not even the sha
       expect(
@@ -2690,7 +2690,7 @@ linuxOnly("R814: the two tracks", () => {
           deps(() =>
             writeOut(out, {
               facts: [
-                entry("echo-drop:sidecar", "matches", false),
+                entry("echo-drop:sidecar+timeout-stop", "matches", false),
                 entry("echo-drop:sidecar+stop", "matches", false),
               ],
             }),
@@ -2958,7 +2958,7 @@ linuxOnly("R814: the two tracks", () => {
       expect(await edgeOnce(deps)).toBe("pass");
       const want = {
         "echo-drop-leg": "matches",
-        "echo-drop:sidecar": "matches",
+        "echo-drop:sidecar+timeout-stop": "matches",
         "echo-drop:sidecar+stop": "matches",
       };
       const dirs = await asmDirs();
@@ -3118,7 +3118,7 @@ linuxOnly("R814: the two tracks", () => {
         deps(() =>
           writeOut(out, {
             facts: [
-              entry("echo-drop:sidecar", "diverged", true),
+              entry("echo-drop:sidecar+timeout-stop", "diverged", true),
               entry("echo-drop:sidecar+stop", "matches", false),
             ],
           }),
@@ -3255,7 +3255,10 @@ linuxOnly("R814: the two tracks", () => {
         expect(await updateOnce(d, { regateAt: REGATE_COMMIT })).toEqual(["pass"]);
         return { g: JSON.parse(await readFile(gatedFile, "utf8")), logs: seen.logs.join("\n") };
       };
-      const keys = { "echo-drop:sidecar": "matches", "echo-drop:sidecar+stop": "matches" };
+      const keys = {
+        "echo-drop:sidecar+timeout-stop": "matches",
+        "echo-drop:sidecar+stop": "matches",
+      };
       const first = await regate(sha("code-1"));
       expect(calls).toBe(1);
       expect(first.g.echoDropFacts).toMatchObject(keys);
@@ -3435,7 +3438,7 @@ linuxOnly("R814: the two tracks", () => {
     test("the log prints the first 500 chars of each unmeasurable key's evidence; .gated and the ledger row carry none", async () => {
       const long = `EVIDENCE-HEAD ${"y".repeat(600)} EVIDENCE-TAIL`;
       const withEvidence = [
-        { ...entry("echo-drop:sidecar", "unmeasurable", false), evidence: long },
+        { ...entry("echo-drop:sidecar+timeout-stop", "unmeasurable", false), evidence: long },
         { ...entry("echo-drop:sidecar+stop", "unmeasurable", false), evidence: long },
       ];
       // the leg alone: the log line
@@ -3462,7 +3465,7 @@ linuxOnly("R814: the two tracks", () => {
         divLog.deps(() =>
           writeOut(out, {
             facts: [
-              { ...entry("echo-drop:sidecar", "diverged", true), evidence: long },
+              { ...entry("echo-drop:sidecar+timeout-stop", "diverged", true), evidence: long },
               entry("echo-drop:sidecar+stop", "matches", true),
             ],
           }),
@@ -3471,7 +3474,7 @@ linuxOnly("R814: the two tracks", () => {
         on(out),
       );
       const divLines = divLog.logs.filter((l) =>
-        l.includes("echo-drop:sidecar evidence: EVIDENCE-HEAD"),
+        l.includes("echo-drop:sidecar+timeout-stop evidence: EVIDENCE-HEAD"),
       );
       expect(divLines).toHaveLength(1);
       expect(divLines[0]).toContain(long.slice(0, 500));
@@ -3483,7 +3486,7 @@ linuxOnly("R814: the two tracks", () => {
       const gate = withEm(f.deps, {
         buildSidecar: sidecarBuilt,
         echoModeFacts: realish([
-          { ...entry("echo-drop:sidecar", "unmeasurable", false), evidence: long },
+          { ...entry("echo-drop:sidecar+timeout-stop", "unmeasurable", false), evidence: long },
           entry("echo-drop:sidecar+stop", "matches", true),
         ]),
       });
@@ -3582,7 +3585,7 @@ linuxOnly("R814: the two tracks", () => {
         buildSidecar: sidecarBuilt,
         // a file names exactly the two facts: one that did not match is present but not recorded
         echoModeFacts: realish([
-          entry("echo-drop:sidecar", "diverged", true),
+          entry("echo-drop:sidecar+timeout-stop", "diverged", true),
           entry("echo-drop:sidecar+stop", "matches", true),
         ]),
       });
