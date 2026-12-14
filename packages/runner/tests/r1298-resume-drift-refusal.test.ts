@@ -551,9 +551,33 @@ describe("R1298: a resume refuses on baseline drift", () => {
     expect(own).toBeGreaterThan(0);
     expect(b.rows.filter((r) => r.carried === 1)).toHaveLength(1); // carried, so not scored again
     expect(text).toContain(`already scored ${own} mutant(s) in earlier batches`);
+    expect(b.report).toBeUndefined(); // the earlier batches' rows never become a report
     const c = await s.run({}, { resume: "last" });
     expect(c.report?.resumedFrom?.runId).toBe(a.id);
     expect(c.rows.filter((r) => r.batch === 1 && r.carried === 1)).toHaveLength(later.length);
+  });
+
+  // R1423 marks a report `narrowed` when the run planned a mutant that has no row. A resume that goes on with the flag plans
+  // and answers all of them, the ones without a green cover too: its red baseline is the only thing it is marked for.
+  test("going on with the flag past a flip in a later batch: every mutant has a row, so the report is not narrowed", async () => {
+    const s = await setup({ twoBatches: true });
+    const a = await s.run({});
+    s.store.db.run("UPDATE runs SET finished_at = NULL WHERE id = ?", [a.id]);
+    // Batch 0 is all to score again; batch 1 is all carried, and the test that alone covers it turns red.
+    s.store.db.run("DELETE FROM mutants WHERE run_id = ? AND batch_index = 0", [a.id]);
+    const only = a.rows.find((r) => r.batch === 1)?.proc === "Q1" ? "T3" : "T1";
+    refusedWith(await s.run({ red: [only] }, { resume: a.id }));
+    const on = await s.run({ red: [only] }, { resume: a.id, acceptBaselineDrift: true });
+    expect(on.error).toBeUndefined();
+    expect(on.rows.map((r) => `${r.batch} ${r.code}`).sort()).toEqual(
+      a.rows.map((r) => `${r.batch} ${r.code}`).sort(),
+    );
+    expect(on.report?.validity.reliability).toBe("degraded");
+    expect(on.report?.validity.caveats).toContain("resume-baseline-drift");
+    expect(on.report?.validity.caveats).not.toContain("narrowed");
+    // The same resume on a green baseline is marked for nothing.
+    const green = await s.run({}, { resume: a.id });
+    expect(green.report?.validity.reliability).toBe("full");
   });
 
   test("a prior run with no usable verdict in the batch, and a chain whose older run left none there: not refused", async () => {

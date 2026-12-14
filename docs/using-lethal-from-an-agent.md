@@ -1288,7 +1288,8 @@ kept. Fix the cause, then resume the run that the message names.
 A test that was red and is green now does
 not refuse: the survivors it covers run again (R646, above).
 - **The cost:** in a run with several batches (`--max-guards-per-batch`), the refusal can come in a late batch. The refused run is never
-  resumed, so what it scored itself in earlier batches is scored again. The message gives that number.
+  resumed, so what it scored itself in earlier batches is scored again. The message gives that number. An `error` it recorded there is not in
+  the number: the next resume runs that mutant again too, also when the earlier run had a verdict for it (R1409). That costs time, not a verdict.
 - **A reused baseline is not a new grade.** On bcdev a resume can reuse the stored baseline without running the tests, so it does not
   see a test that turned red since. To have the tests checked again, start without the resume flag.
 
