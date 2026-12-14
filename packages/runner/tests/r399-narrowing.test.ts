@@ -52,6 +52,7 @@ function reportFor(
   // R1423: the planned mutants. No row is ever in this stream, so above 0 they are all missing.
   planned = 0,
   quarantined = false,
+  hybrid = false,
 ) {
   const events: RunEvent[] = (
     [
@@ -91,7 +92,11 @@ function reportFor(
       { type: "session-finished", elapsedMs: 10 },
     ] as RunEventInput[]
   ).map((e, i) => ({ ...e, seq: i + 1 }) as RunEvent);
-  return buildReport({ caps: CAPS, buildSymbols: [] }, events);
+  const given = { inputPath: "v3.json", inputSha256: "0", audit: 0, seed: "s" };
+  return buildReport(
+    { caps: CAPS, buildSymbols: [], ...(hybrid ? { hybrid: given } : {}) },
+    events,
+  );
 }
 
 // R1423 (PR-877): the one fact (fewer rows than planned mutants), then the kinds that hold with no row missing. Each case
@@ -133,6 +138,13 @@ describe("R1423: a run that measured a part is narrowed", () => {
       );
     });
   }
+  test("a hybrid run's BC half with no row missing (nothing was trusted) -> narrowed, and the sentence says so", () => {
+    const { validity } = reportFor({}, false, undefined, 0, false, true);
+    expect(validity.reliability).toBe("narrowed");
+    expect(validity.scoreDescribes).toBe(
+      "0 scored mutant(s) in 10 .al file(s); only the mutants BC measured in a hybrid run",
+    );
+  });
   test("a stop after the main pass left nothing out -> full, and the console says the recheck was cut short", () => {
     const r = reportFor({}, false, { stoppedBySignal: true, afterMainPass: true });
     expect(r.validity.reliability).toBe("full");

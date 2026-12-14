@@ -468,6 +468,15 @@ describe("R1080: the HTML page", () => {
       page(run("full", ["time-budget-reached"], { timeBudget: over } as never));
     expect(await stopped({})).toContain("The run was stopped early");
     expect(await stopped({ afterMainPass: true })).not.toContain("lethal-scope");
+    // R1423: an old quarantined report could hold a false `afterMainPass`. Its reason never reaches the page.
+    const quarantined = await page(
+      run("full", ["time-budget-reached"], {
+        timeBudget: { afterMainPass: true },
+        quarantined: { reason: "lease-lost on secret-host" },
+      } as never),
+    );
+    expect(quarantined).toContain("The run was stopped early");
+    expect(quarantined).not.toContain("secret-host");
   });
 
   test("R199: known survivors are named, every value is escaped, the not-run line is beside the score, and no validity is refused by name", async () => {

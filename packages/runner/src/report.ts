@@ -4554,7 +4554,7 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
   if (sessionKind !== undefined && sessionKind.backendSessionKind !== sessionKind.ciSessionKind)
     caveats.push("session-kind-mismatch");
   // R1423: the one fact behind every way a session ends early. A session that finishes writes one row per planned
-  // mutant (1,172 of 1,172 stored runs), so fewer rows than planned means a part was never measured, whatever the cause.
+  // mutant (1,824 of 1,824 stored runs), so fewer rows than planned means a part was never measured, whatever the cause.
   const missingRows = Math.max(0, input.plannedMutants - input.outcomes.length);
   const stop = input.timeBudget;
   const narrowed =
