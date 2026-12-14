@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**97 of 1378 records have work left (`tracked: PR-NNN` names the coord task).**
+**97 of 1379 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -453,6 +453,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1412** · bcdev's kill ledger can hide a kill when it swaps two tests of the SAME codeunit: state the first test leaves in the BC session also reaches the next test of its codeunit, but the second walk (R1174) only looks for tests of different codeunits that changed places · [R1412.md](docs/roadmap/R1412.md) · tracked: PR-863
 - **R1414** · `confirm-merge` counts a mutant as measured on BC when BC did not settle it: on one stored DO pair, 20 of 35 noted survivors · [R1414.md](docs/roadmap/R1414.md) · done (29df085ae)
 - **R1415** · A newer `error` row keeps an earlier kill or survivor of the same mutant from being reused (R1409's rule), although an error measured nothing: with a few unrelated tests still green, a resume writes such rows for every mutant that only red tests cover, and the report does not say that the old verdicts are now blocked · [R1415.md](docs/roadmap/R1415.md) · tracked: PR-866
+- **R1416** · A caller in another file miscounts the parameters of a procedure with `#if` inside its parameter list, so a hang check can miss that procedure · [R1416.md](docs/roadmap/R1416.md) · closed 2026-12-14 — no change, by the orchestrator's ruling: no such parameter list was found in DC, DO or…
 
 ## Product gaps a real project hits
 

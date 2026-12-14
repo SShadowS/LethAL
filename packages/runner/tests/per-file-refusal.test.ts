@@ -276,7 +276,8 @@ describe("R307: sandbox-data is byte-identical with the trial in place", () => {
       // R985: toggle-blank-temporal 2.0.0 and its 17540102D texts, the only change (was 0f9af9e9...7242).
       // PR-586 (R1290): every mutant gains `bcReachLine` (a number, or null off the measured node kinds), the only change (was c6df40c4..., master's pin; the same manifest with that key removed still gives it).
       // PR-588: call/foreach/exit joined the measured list (was 83655a6d...).
-      "d67ffd906a63b257349da1e43e9e11dee6eaa88d040e7e0a35c861b76450e669",
+      // R14: `ClassifyLevel`'s `empty-block` astHash, the only change (was d67ffd90...e669).
+      "97edace571a192c65f244ec85c6f0d9bf8e32e0b252ae38da59cc9de916b9e41",
     );
     const all = createHash("sha256");
     for (const f of (await readdir(dir)).sort()) {
