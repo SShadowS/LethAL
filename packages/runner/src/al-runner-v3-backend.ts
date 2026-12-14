@@ -10707,7 +10707,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
    * R1391: names each codeunit whose warm-up left out a test but ran one after it (a mid cut), once per session, with
    * why the tail cut was not taken (`warmupExcluded`). Said before the warm-up is judged: a mid cut can turn other
    * tests' rows into refusals (R1390), so the next line may be `al-runner-v3-entries-warmup-disagrees`. A flagged
-   * request has no mid cut.
+   * request has no mid cut. Not named: a request that failed (no rows to disagree), and a later batch whose baseline
+   * refuses other tests of a codeunit already named.
    */
   private noteMidCuts(answer: SendAnswer): SendAnswer {
     const found: string[] = [];
@@ -10731,7 +10732,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         : run.size !== known.size || order.some((n) => !known.has(n))
           ? "its baseline tests are not its discovered tests"
           : isMid(tail)
-            ? "the tail cut would leave no test, or hide a row the warm-up must see"
+            ? "no tail cut fits: it would leave no test, hide a row the warm-up must see, or take an earlier test whose name starts like a cut one's"
             : "another entry of the request kept it from being flagged";
       const cut = order.filter((_, i) => gone[i] === true);
       found.push(`codeunit ${cu} without ${cut.join(", ")} (${why})`);

@@ -5721,6 +5721,8 @@ describe("R1004: the warm-up leaves out the tests the baseline refused by name",
 
   describe("R1391: a warm-up that goes out with a mid cut says so", () => {
     const CODE = "al-runner-v3-warmup-mid-cut";
+    const NO_TAIL =
+      "no tail cut fits: it would leave no test, hide a row the warm-up must see, or take an earlier test whose name starts like a cut one's";
     /** The rows of each codeunit in order; a name ending in `!` is refused by name, so R1004 leaves it out. */
     const rowsOf =
       (tests: Record<number, string[]>, flipped = ""): RowsFn =>
@@ -5778,8 +5780,18 @@ describe("R1004: the warm-up leaves out the tests the baseline refused by name",
       expect(r.serve.daemons.length).toBeGreaterThan(1);
       expect(notes).toHaveLength(1);
       expect(notes[0]).toContain(
-        `codeunit ${CU} without b (another entry of the request kept it from being flagged); codeunit ${CU2} without a (the tail cut would leave no test, or hide a row the warm-up must see)`,
+        `codeunit ${CU} without b (another entry of the request kept it from being flagged); codeunit ${CU2} without a (${NO_TAIL})`,
       );
+    });
+
+    // #8059: `Post` stays in the tail cut, because leaving it out would take PostWithDiscount too. So that cut has a gap
+    // itself, though it leaves tests and hides no row that matters. Red: a reason that names only those two.
+    test("a tail cut with a gap of its own, from a name that starts another", async () => {
+      const { r, notes } = await session({ [CU]: ["PostWithDiscount", "X!", "Post", "Z"] });
+      expect(warmupEntry(r)?.excludeTests).toEqual([`Codeunit${CU}.X`]);
+      expect(notes).toHaveLength(1);
+      expect(notes[0]).toContain(`codeunit ${CU} without x (${NO_TAIL})`);
+      expect(NO_TAIL).toContain("whose name starts like a cut one's");
     });
 
     // Red: no `midCutNoted.clear()` in setNotify.
