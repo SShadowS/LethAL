@@ -33,6 +33,7 @@ import type { ServerSpawnFn } from "./al-runner-server";
 import {
   AlRunnerV3Backend,
   AlRunnerV3ServeFallbackWarmupError,
+  EMBEDDED_SIDECAR_RUNS,
   resolveDotnetSidecar,
 } from "./al-runner-v3-backend";
 import {
@@ -6379,8 +6380,8 @@ export async function buildDoctorDeps(
               const gated = await checkGated(c.path, version);
               await assertBcVersionMatchesPackages(c.packagesDir, c.bcVersion);
               if (c.alcPath !== undefined) assertAlcRunnable(c.alcPath, opts.alcRunnable);
-              // R886: a named sidecar that is missing is a fault (resolve throws); a pinned one
-              // that is missing or changed, or none at all, is a warning in the details.
+              // R886, R1351: a named sidecar that is missing, or a pinned one that changed, is a fault
+              // (resolve throws); a pinned one that is missing, or none at all, is a warning in the details.
               const sc = await resolveDotnetSidecar(c.dotnetSidecar, c.path, gated);
               // R998: a named sidecar that is not the build's own comes back with both a path and a warning; show both.
               const scText =
@@ -6389,8 +6390,8 @@ export async function buildDoctorDeps(
                   : sc.warning !== undefined
                     ? `; WARNING: ${sc.warning}`
                     : c.dotnetSidecar === false
-                      ? "; .NET sidecar off"
-                      : "; WARNING: no .NET sidecar (tests that reach a .NET type are refused)";
+                      ? "; no .NET sidecar passed (al-runner picks its own for a .NET call, R1351)"
+                      : `; WARNING: no .NET sidecar; ${EMBEDDED_SIDECAR_RUNS}`;
               return {
                 ok: true,
                 details: `${version}; ${gated.source === "manifest" ? "listed in the gate manifest, gated" : "gated"} at LethAL ${gated.lethalCommit}; bcVersion ${c.bcVersion}; transport ${c.transportSource === "explicit" ? c.transport : "default (serve-entries where proven, else one-shot; R761)"}${scText}`,

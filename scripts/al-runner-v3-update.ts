@@ -1784,8 +1784,8 @@ export async function gateOne(
             return infra(deps, name);
           }
           // R1254: the private copy gets the candidate's sidecar as a daily-gated build does (R886, built from the build's
-          // commit into `<dest>/dotnet-sidecar`), or a note saying why not, never neither: without one every .NET call
-          // of a run on it is refused. Built after the gate, which is measured sidecar-less (R1016).
+          // commit into `<dest>/dotnet-sidecar`), or a note saying why not, never neither: without one a .NET call of
+          // a run on it goes to al-runner's embedded helper, which no gate measured (R1351). Built after the gate, which is measured sidecar-less (R1016).
           const sidecar =
             deps.buildSidecar !== undefined
               ? await sidecarFields(deps, tmpSidecar, version)
@@ -1859,10 +1859,20 @@ export async function gateOne(
     // PR-679: only from a gate whose leg ED passed; never inherited, not even by a regate.
     const echoDropEd = await receiptEchoDropFacts(receipt);
     // R886: a sidecar that fails to build cannot change the outcome. R1016: a candidate's was built before the gate and ran
-    // with it; that one is kept. A regate keeps `current`'s, or tries a build when it has none.
+    // with it; that one is kept. A regate keeps `current`'s while the file is still the recorded one, or tries a build: a
+    // session refuses a changed file (R1351), and the record must never name a sha256 the file does not have.
+    const kept = dirName === undefined ? gated.dotnetSidecar : undefined;
+    const keptSha =
+      kept === undefined
+        ? undefined
+        : await sha256OfFile(join(dest, kept.file)).catch(() => "missing");
+    if (kept !== undefined && keptSha !== kept.sha256)
+      await deps.log(
+        `${deps.now()} ${tag}: current's .NET sidecar is ${keptSha === "missing" ? "missing" : `changed (sha256 ${keptSha})`}, not the recorded ${kept.sha256}; building it again (R1351)`,
+      );
     const sidecar =
-      dirName === undefined && gated.dotnetSidecar !== undefined
-        ? { dotnetSidecar: gated.dotnetSidecar }
+      kept !== undefined && keptSha === kept.sha256
+        ? { dotnetSidecar: kept }
         : staged !== undefined && dirName !== undefined
           ? await keepStagedSidecar(deps, staged, dest, version)
           : await sidecarFields(deps, dest, version);
