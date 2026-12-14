@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**100 of 1370 records have work left (`tracked: PR-NNN` names the coord task).**
+**99 of 1370 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -1224,7 +1224,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1152** · Leg C's serve-keep-reasons checks only some keep-list entries: a reworded refusal text (the Company-table one, upstream since edge-4ebfe7913) passed every gate and turned into a DO restart storm (PERF-10, 2026-11-19) · [R1152.md](docs/roadmap/R1152.md) · done (ea4a58dda) — PR-363: leg C's serve-keep-reasons judges 47 more entries, each from a refusal-family cell…
 - **R1154** · PERF-10's '~5,900 lane-s of overlapping serve requests' was a machine suspend, not overlap: old event files mix Date.now request walls with monotonic atMs, so a request in flight across a sleep looks 33 min long; exclude suspends when summing old runs (PR-252 makes new runs' walls monotonic) · [R1154.md](docs/roadmap/R1154.md) · closed 2026-11-20 — the overlap was a suspend (PR-273); PR-252 (monotonic durations) and PR-264…
 - **R1155** · y2/y3 verdicts on edge-4ebfe7913 that ran through a by-value record copy are suspect (that build guessed the copy keeps the caller's filters); 2,204 private-corpus mutants are labelled, and they clear once `current` is a build that measures the shape · [R1155.md](docs/roadmap/R1155.md) · closed 2026-11-22 — measured (PR-335, /coord/handoff/PR-335/r1155.txt and r1155b.txt): on c2…
-- **R1156** · al-runner v3's per-send bound check costs 237 ms per send on DO (69 MB of instrumented .al): 2,381 lane-s, 90% of perf10c's lane idle · [R1156.md](docs/roadmap/R1156.md) · tracked: PR-807
+- **R1156** · al-runner v3's per-send bound check costs 237 ms per send on DO (69 MB of instrumented .al): 2,381 lane-s, 90% of perf10c's lane idle · [R1156.md](docs/roadmap/R1156.md) · done (32f6536d8)
 - **R1157** · VERIFY's longer per-test timeout reads only io pressure: under CPU contention, R917 and other near-limit tests time out at 5 s · [R1157.md](docs/roadmap/R1157.md) · done (8c09923f4)
 - **R1158** · A SIGTERM-stopped v3 run still runs the withheld-kill recheck (a second SIGTERM is ignored; SIGKILL needed), and a recheck baseline of 0 tests took 547 s · [R1158.md](docs/roadmap/R1158.md) · done (db7eb59a5)
 - **R1159** · Three findings from moving `current` to upstream main ccd0f823d: a new RelationFieldNo refusal (the largest DO coverage loss; BC measured 0, edge-4ebfe7913 answered 1), the repro gate's .NET repros refused for BC build 53758, and a repro control that was never measured · [R1159.md](docs/roadmap/R1159.md) · tracked: PR-765
