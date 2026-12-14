@@ -13,7 +13,8 @@
  * second copy of the data, and a second copy rots.
  *
  *   bun scripts/roadmap-index.ts            # rewrite ROADMAP.md
- *   bun scripts/roadmap-index.ts --check    # exit 1 if ROADMAP.md is not what the store implies
+ *   bun scripts/roadmap-index.ts --check    # exit 1 if ROADMAP.md is not what the store implies, or
+ *                                           # if a row's status is not one of the three forms
  */
 
 import { readFileSync, readdirSync, writeFileSync } from "node:fs";
@@ -27,11 +28,11 @@ export interface RoadmapRow {
   readonly numericId: number;
   /** One-line label for the index. The body is the authority; this is its handle. */
   readonly title: string;
-  /** The full status prose — `open`, `done (<commit>) — <evidence>`, `blocked (<on what>)`. */
+  /** The full status prose: `tracked: PR-NNN`, `done (<sha>)` or `closed <date> — <ruling>`. */
   readonly status: string;
   /** Section slug; must match a `<!-- rows: <slug> -->` marker in the template. */
   readonly section: string;
-  /** Position within the section. The ordering inside a section IS the priority. */
+  /** Position within the section. Priority lives in coord. */
   readonly order: number;
   /** Everything after the frontmatter: the row's full prose. */
   readonly body: string;
@@ -210,6 +211,36 @@ export function isOpen(status: string): boolean {
   return !(head.startsWith("done") || head.startsWith("closed"));
 }
 
+/**
+ * The three forms a status may take (the owner, 2026-12-10; PR-743). An R file is a RECORD; coord
+ * alone says whether work is open, whose it is and what is next, so unfinished work must point
+ * there. Text may follow the sha or the ruling. `roadmap-set.ts` writes nothing else.
+ */
+export const STATUS_FORM =
+  /^(?:tracked: PR-\d{3,}\b|done \(`?[0-9a-f]{7,40}`?\)|closed \d{4}-\d{2}-\d{2} — \S)/;
+
+/** The three forms, as an error message says them. */
+export const STATUS_FORMS = "`tracked: PR-NNN`, `done (<sha>)` or `closed <date> — <ruling>`";
+
+/**
+ * The highest id when PR-743 landed (2026-12-13). Rows up to it may keep an older closing wording,
+ * such as `done (this commit)`: finding the sha for them now would be a guess, and a wrong sha is
+ * worse than none. Every later row must match `STATUS_FORM`. Never raise this.
+ */
+export const LAST_OLD_WORDING_ID = 1405;
+
+/** What may follow an old row's `done` or `closed`. `done in part` is not finished, so it fails. */
+const OLD_CLOSING = /^(?:done|closed)(?:$| \(| — | \d{4}-\d{2}-\d{2})/i;
+
+/** The rows whose status is not one of the three forms, nor an old row's closing wording. */
+export function badStatusRows(rows: readonly RoadmapRow[]): RoadmapRow[] {
+  return rows.filter(
+    (r) =>
+      !STATUS_FORM.test(r.status) &&
+      (r.numericId > LAST_OLD_WORDING_ID || !OLD_CLOSING.test(r.status.replaceAll("*", "").trim())),
+  );
+}
+
 /** One index line. `·` separates the fields; titles are full of em dashes, so `—` cannot. */
 export function indexLine(row: RoadmapRow): string {
   const title = row.title.replaceAll("**", "").trim();
@@ -251,9 +282,7 @@ export function renderIndex(template: string, rows: readonly RoadmapRow[]): stri
       out.push(
         line.replace(
           "<!-- open-count -->",
-          `${openCount} of ${rows.length} items are OPEN. A row counts as closed only when its ` +
-            "status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, " +
-            "`SPIKED` and `blocked` are all open.",
+          `${openCount} of ${rows.length} records have work left (\`tracked: PR-NNN\` names the coord task).`,
         ),
       );
       continue;
@@ -329,6 +358,16 @@ function main(argv: readonly string[]): number {
   const indexPath = join(repoRoot, INDEX_FILE);
   const generated = buildIndex(repoRoot);
   if (argv.includes("--check")) {
+    const bad = badStatusRows(readRows(join(repoRoot, ROW_DIR)));
+    if (bad.length > 0) {
+      for (const r of bad) {
+        console.error(
+          `${ROW_DIR}/${rowFileName(r.numericId)}: refused status ${JSON.stringify(shortStatus(r.status))}`,
+        );
+      }
+      console.error(`A status is ${STATUS_FORMS}. Coord holds the work state.`);
+      return 1;
+    }
     const onDisk = readFileSync(indexPath, "utf8");
     if (onDisk === generated) {
       console.log(`${INDEX_FILE} is up to date`);

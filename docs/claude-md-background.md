@@ -5,11 +5,14 @@ not about one gate (gate history is under `docs/gates/`). Moved here by R-592.
 
 ## Roadmap
 
+- **A record, not a tracker (PR-743; owner, 2026-12-10).** Work state stood in two places, the R files and coord. Now
+  coord holds it, and an R file keeps the finding, its evidence and the ruling. The R ids stay: packages, scripts and docs
+  cite them about 31,000 times.
 - **One file per item (R118).** The roadmap used to be one table. A field-wise read on `|` silently
   returned a fraction of a row and looked complete; one file per row makes that impossible. The
   generated index is about 6 KT (thousand tokens) to read. Two sessions filing at once cannot
   collide.
-- **Ruling closures.** R77 and R101 are the two rows closed with a RULING rather than a commit, and
+- **Ruling closures.** R77 and R101 were the first two rows closed with a RULING rather than a commit, and
   they were written that way deliberately: a ruling has no commit to name.
 - **Re-check the next free id (R174).** R174 was overwritten by a concurrent session and had to be
   restored from HEAD.
