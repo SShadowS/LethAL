@@ -160,12 +160,21 @@ console.log(readSlotClass(${JSON.stringify(dir)}, 2));`;
 
 // Real flock holders on temp lock files. The holder BLOCKS on the lock (our probes take it briefly).
 const holders: number[] = [];
-afterAll(() => {
-  for (const pid of holders) {
+/** R1408: kills `pid` and its children: a waiter's `sleep <poll>` outlives its bash, and the real slot waits for it. */
+function killWithChildren(pid: number): void {
+  let kids: number[] = [];
+  try {
+    const text = readFileSync(`/proc/${pid}/task/${pid}/children`, "utf8").trim();
+    if (text !== "") kids = text.split(/\s+/).map(Number);
+  } catch {} // it has ended
+  for (const p of [pid, ...kids]) {
     try {
-      process.kill(pid, "SIGKILL");
+      process.kill(p, "SIGKILL");
     } catch {}
   }
+}
+afterAll(() => {
+  for (const pid of holders) killWithChildren(pid);
 });
 async function hold(dir: string, slot: number, cls: "baseapp" | "other" | "none"): Promise<void> {
   const lock = join(dir, `heavy.${slot}`);
@@ -537,7 +546,7 @@ describe("R934 heavy-slot.sh --wait: a FIFO queue", () => {
     const plain = startIn(dir, cg, "0.05", "other", "touch", join(dir, "plain"));
     expect(await plain.exited).toBe(75);
     expect(existsSync(join(dir, "plain"))).toBe(false);
-    w.kill("SIGKILL");
+    killWithChildren(w.pid);
   });
 
   // PR-614: the other direction of the test above, so its 75 is the queue's: with no waiter, the same plain caller
@@ -589,7 +598,7 @@ describe("R934 heavy-slot.sh --wait: a FIFO queue", () => {
     expect(await plain.exited).toBe(0);
     expect(existsSync(join(dir, "plain"))).toBe(true);
     expect(existsSync(marker)).toBe(false);
-    w.kill("SIGKILL");
+    killWithChildren(w.pid);
   });
 
   test("a guard-refused waiter stays a waiter: once a job ends it runs, and its ticket and marker go", async () => {
@@ -639,7 +648,7 @@ describe("R934 heavy-slot.sh --wait: a FIFO queue", () => {
       const s = small(dir, cg);
       expect(await s.exited).toBe(75);
       expect(existsSync(join(dir, "small"))).toBe(false);
-      w.kill("SIGKILL");
+      killWithChildren(w.pid);
     });
 
     test("an old refused head is admitted once the held slots drain", async () => {
@@ -656,7 +665,7 @@ describe("R934 heavy-slot.sh --wait: a FIFO queue", () => {
       const s = small(dir, cg);
       expect(await s.exited).toBe(0);
       expect(existsSync(join(dir, "small"))).toBe(true);
-      w.kill("SIGKILL");
+      killWithChildren(w.pid);
     });
 
     test("the marker keeps the FIRST refusal's time: later refusals do not make it young again", async () => {
@@ -665,7 +674,7 @@ describe("R934 heavy-slot.sh --wait: a FIFO queue", () => {
       utimesSync(marker(), old, old);
       await Bun.sleep(400); // several more polls, each refused
       expect(Date.now() - statSync(marker()).mtimeMs).toBeGreaterThan(15 * 60 * 1000);
-      w.kill("SIGKILL");
+      killWithChildren(w.pid);
     });
 
     test("a job that can never fit fails by name at once, with or without --wait, and leaves no ticket", async () => {
