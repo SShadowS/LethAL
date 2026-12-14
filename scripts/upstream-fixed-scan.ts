@@ -12,7 +12,10 @@
  * Only comments by OWNER/MEMBER/COLLABORATOR (not SShadowS) count; quoted lines (`>`) are dropped before ids are read;
  * a row is `build-named-in-current` only when EVERY named build is an ancestor of current.
  *
- * READ-ONLY toward GitHub: the only gh calls are `issue list`, and `readOnlyGh` throws on anything else. This module has no
+ * R1422: an issue of ours that upstream closed as a duplicate is followed to the open issue that took it over, whoever wrote
+ * that one; the row names ours, and a `folded:` line names each of ours that has no open end (`foldedTargets`).
+ *
+ * READ-ONLY toward GitHub: the only gh calls are `issue list` and `issue view`; `readOnlyGh` throws on anything else. This module has no
  * function that posts, comments, closes, labels or edits. A reply upstream is the lane's own decision (PR-58's steps).
  * The daily update logs the lines (`al-runner-v3-update.ts`, `fixedScan`); it never decides a gate.
  */
@@ -35,6 +38,11 @@ export interface GhIssue {
   readonly number: number;
   readonly title: string;
   readonly comments?: readonly GhComment[];
+  readonly state?: string;
+  readonly stateReason?: string | null;
+  readonly closedAt?: string | null;
+  /** R1422: our issues that upstream closed as duplicates and that end in this one. */
+  readonly ours?: readonly number[];
 }
 export interface ManifestEntry {
   readonly id: string;
@@ -64,13 +72,16 @@ export interface ScanRow {
   readonly commentDate?: string;
   /** About 120 characters of the comment that names the builds. */
   readonly excerpt?: string;
+  /** R1422: our issues that were folded into this one. */
+  readonly ours?: readonly number[];
+  /** The regression entries of this issue and of `ours`. */
   readonly entries: readonly string[];
   /** Present only when a repro report was given and the issue has entries. */
   readonly repro?: { readonly differ: number; readonly match: number; readonly other: number };
 }
 
 export interface ScanDeps {
-  /** Runs `gh <args>`; returns stdout. The scan only ever passes `issue list ...`. */
+  /** Runs `gh <args>`; returns stdout. The scan only ever passes `issue list ...` and `issue view ...`. */
   gh(args: readonly string[]): Promise<string>;
   /** The commit the pinned `current` was built from. */
   currentCommit(): Promise<string>;
@@ -101,6 +112,12 @@ export function commitOfDirName(dir: string): string {
   return c;
 }
 
+const unquoted = (body: string) =>
+  body
+    .split("\n")
+    .filter((l) => !l.trimStart().startsWith(">"))
+    .join("\n");
+
 /**
  * Short hex ids a comment names: in backticks, or as `edge-<hex>`. At least one digit, so a word is never one.
  * Lines starting with `>` are a quote of someone else's words (ours, usually): dropped first.
@@ -108,11 +125,7 @@ export function commitOfDirName(dir: string): string {
 export function extractBuilds(body: string): string[] {
   const found = new Set<string>();
   const re = /`([0-9a-f]{7,40})`|\bedge[- ]([0-9a-f]{7,40})\b/gi;
-  const own = body
-    .split("\n")
-    .filter((l) => !l.trimStart().startsWith(">"))
-    .join("\n");
-  for (const m of own.matchAll(re)) {
+  for (const m of unquoted(body).matchAll(re)) {
     const id = (m[1] ?? m[2] ?? "").toLowerCase();
     if (/[0-9]/.test(id)) found.add(id);
   }
@@ -164,7 +177,9 @@ export async function scan(deps: ScanDeps, issues: readonly GhIssue[]): Promise<
       );
   const rows: ScanRow[] = [];
   for (const issue of issues) {
-    const entries = entriesOf(deps.manifest, issue.number);
+    const entries = [issue.number, ...(issue.ours ?? [])].flatMap((n) =>
+      entriesOf(deps.manifest, n),
+    );
     // The newest maintainer comment that names a commit the clone knows: a later "thanks" hides nothing.
     let comment: GhComment | undefined;
     let builds: string[] = [];
@@ -198,6 +213,7 @@ export async function scan(deps: ScanDeps, issues: readonly GhIssue[]): Promise<
       ...(comment?.url !== undefined ? { commentUrl: comment.url } : {}),
       ...(comment?.createdAt !== undefined ? { commentDate: comment.createdAt } : {}),
       ...(comment !== undefined ? { excerpt: excerptOf(comment.body ?? "") } : {}),
+      ...(issue.ours !== undefined ? { ours: issue.ours } : {}),
       entries,
       ...(deps.reproRows !== undefined && entries.length > 0
         ? { repro: summariseRepros(deps.reproRows, entries) }
@@ -239,7 +255,8 @@ export function formatRows(rows: readonly ScanRow[]): string[] {
         ? ""
         : ` | repro: ${r.repro.differ} differ, ${r.repro.match} match${r.repro.other > 0 ? `, ${r.repro.other} other` : ""}`;
     const head = `#${r.number} ${r.title.slice(0, 70)} | ${r.class} | builds: ${r.builds.join(",") || "none"}`;
-    const mid = ` | ${r.commentUrl ?? "-"} | entries: ${r.entries.join(",") || "none"}${repro}`;
+    const ours = r.ours !== undefined ? ` | ours: ${r.ours.map((n) => `#${n}`).join(",")}` : "";
+    const mid = `${ours} | ${r.commentUrl ?? "-"} | entries: ${r.entries.join(",") || "none"}${repro}`;
     return `${head}${mid}${r.excerpt !== undefined ? ` | comment: "${r.excerpt}"` : ""}`;
   });
   const counts = new Map<string, number>();
@@ -251,7 +268,14 @@ export function formatRows(rows: readonly ScanRow[]): string[] {
   return lines;
 }
 
-export async function listOurIssues(gh: ScanDeps["gh"]): Promise<GhIssue[]> {
+/** The most issues one list call reads; a list that comes back full is reported as maybe cut off. */
+export const LIST_LIMIT = 1000;
+const ISSUE_FIELDS = "number,title,comments,state,stateReason,closedAt";
+
+export async function listOurIssues(
+  gh: ScanDeps["gh"],
+  state: "open" | "closed" = "open",
+): Promise<GhIssue[]> {
   const out = await gh([
     "issue",
     "list",
@@ -260,13 +284,106 @@ export async function listOurIssues(gh: ScanDeps["gh"]): Promise<GhIssue[]> {
     "--author",
     OUR_LOGIN,
     "--state",
-    "open",
+    state,
     "--limit",
-    "300",
+    String(LIST_LIMIT),
     "--json",
-    "number,title,comments",
+    ISSUE_FIELDS,
   ]);
   return JSON.parse(out) as GhIssue[];
+}
+
+/** The issue a closed duplicate went into: the newest maintainer comment that says "combined/folded/merged into #N". */
+function foldTarget(issue: GhIssue): number | undefined {
+  for (const c of maintainerComments(issue.comments ?? [])) {
+    const n = /\b(?:combined|folded|merged) into #(\d+)/i.exec(unquoted(c.body ?? ""))?.[1];
+    if (n !== undefined) return Number(n);
+  }
+  return undefined;
+}
+
+/**
+ * R1422: upstream closes an issue of ours as a duplicate and goes on in another one, often its own. A fold is the state reason
+ * DUPLICATE plus the comment `foldTarget` reads. Each of ours is followed to the end of its chain, worked out anew on each
+ * run. `issues` are the OPEN ends with the numbers of ours in them; `notes` name every one of ours with no open end.
+ */
+export async function foldedTargets(
+  gh: ScanDeps["gh"],
+  ourOpen: readonly GhIssue[],
+  stored: (ours: number) => string = () => "no repro stored, check it by hand",
+): Promise<{ issues: GhIssue[]; notes: string[] }> {
+  const ourClosed = await listOurIssues(gh, "closed");
+  const notes: string[] = [];
+  for (const [what, l] of [
+    ["open", ourOpen],
+    ["closed", ourClosed],
+  ] as const)
+    if (l.length >= LIST_LIMIT)
+      notes.push(`our ${what} issues: ${l.length} read, the limit; the list may be cut off`);
+
+  const read = new Map<number, Promise<GhIssue>>(
+    [...ourOpen, ...ourClosed].map((i) => [i.number, Promise.resolve(i)]),
+  );
+  const view = (n: number): Promise<GhIssue> => {
+    const had = read.get(n);
+    if (had !== undefined) return had;
+    const p = gh(["issue", "view", String(n), "-R", UPSTREAM, "--json", ISSUE_FIELDS]).then(
+      (out) => JSON.parse(out) as GhIssue,
+    );
+    read.set(n, p);
+    return p;
+  };
+
+  const ends = new Map<number, { issue: GhIssue; ours: number[] }>();
+  /** The chain's open end, or why there is none. */
+  const follow = async (start: GhIssue): Promise<GhIssue | string> => {
+    const chain = [start.number];
+    let at = start;
+    while (at.state !== "OPEN") {
+      if (at.stateReason !== "DUPLICATE")
+        return `ended in #${at.number}, closed ${at.closedAt?.slice(0, 10) ?? "-"} (${at.stateReason || "no reason"}): ${stored(start.number)}`;
+      const next = foldTarget(at);
+      const via = at === start ? "is" : `went into #${at.number}, which is`;
+      if (next === undefined)
+        return `${via} closed as a duplicate, but no maintainer comment says of what`;
+      if (chain.includes(next))
+        return `goes round in a loop: ${[...chain, next].map((n) => `#${n}`).join(" > ")}`;
+      chain.push(next);
+      try {
+        at = await view(next);
+      } catch (err) {
+        return `went into #${next}, which could not be read: ${String(err).slice(0, 200)}`;
+      }
+    }
+    return at;
+  };
+  for (const i of ourClosed) {
+    if (i.stateReason !== "DUPLICATE") continue;
+    const end = await follow(i);
+    if (typeof end === "string") {
+      notes.push(`folded: #${i.number} ${end}`);
+      continue;
+    }
+    const e = ends.get(end.number) ?? { issue: end, ours: [] };
+    e.ours.push(i.number);
+    ends.set(end.number, e);
+  }
+  return { issues: [...ends.values()].map((e) => ({ ...e.issue, ours: e.ours })), notes };
+}
+
+/** Our open issues and the open ones ours were folded into, scanned; `notes` is what could not be scanned. */
+export async function scanAll(deps: ScanDeps): Promise<{ rows: ScanRow[]; notes: string[] }> {
+  const open = await listOurIssues(deps.gh);
+  const folded = await foldedTargets(deps.gh, open, (n) => {
+    const entries = entriesOf(deps.manifest, n);
+    if (entries.length === 0) return "no repro stored, check it by hand";
+    if (deps.reproRows === undefined) return `entries: ${entries.join(",")}, not run`;
+    const s = summariseRepros(deps.reproRows, entries);
+    return `entries: ${entries.join(",")}, ${s.differ} differ, ${s.match} match${s.other > 0 ? `, ${s.other} other` : ""}`;
+  });
+  const targets = new Set(folded.issues.map((i) => i.number));
+  const issues = [...open.filter((i) => !targets.has(i.number)), ...folded.issues];
+  return { rows: await scan(deps, issues), notes: folded.notes };
 }
 
 const SPAWN_TIMEOUT_MS = 120_000;
@@ -339,7 +456,8 @@ export function realScanDeps(
 
 /** For the daily update: the scan's lines. Throws when gh or the clone is unreachable; the caller catches. */
 export async function fixedScanLines(deps: ScanDeps = realScanDeps()): Promise<string[]> {
-  return formatRows(await scan(deps, await listOurIssues(deps.gh)));
+  const { rows, notes } = await scanAll(deps);
+  return [...formatRows(rows), ...notes];
 }
 
 if (import.meta.main) {
@@ -354,8 +472,9 @@ if (import.meta.main) {
     ...(repros !== undefined ? { repros } : {}),
     ...(candidate !== undefined ? { candidate } : {}),
   });
-  const rows = await scan(deps, await listOurIssues(deps.gh));
-  console.log(
-    argv.includes("--json") ? JSON.stringify(rows, null, 2) : formatRows(rows).join("\n"),
-  );
+  const { rows, notes } = await scanAll(deps);
+  if (argv.includes("--json")) {
+    console.log(JSON.stringify(rows, null, 2));
+    for (const n of notes) console.error(n);
+  } else console.log([...formatRows(rows), ...notes].join("\n"));
 }

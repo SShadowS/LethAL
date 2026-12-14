@@ -3738,7 +3738,9 @@ linuxOnly("R814: the two tracks", () => {
     };
     expect(await dailyOnce(deps)).toEqual({ edge: "pass", releases: ["pass"] });
     expect(f.seen.published).toEqual(["edge-c893e3633", "alpha.3-c893e3633"]);
-    expect(f.seen.logs.join("\n")).toContain("upstream-fixed-scan: not run: Error: gh is down");
+    expect(f.seen.logs.join("\n")).toContain(
+      "upstream-fixed-scan: THE SCAN DID NOT RUN, a line for the orchestrator: Error: gh is down",
+    );
   });
 
   test("the ledger: a torn line is logged and skipped; a repeated id goes once", async () => {

@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**90 of 1379 records have work left (`tracked: PR-NNN` names the coord task).**
+**91 of 1380 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -1427,6 +1427,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1408** · Script tests kill `flock <file> sleep 30` and `bash <script>` but not the `sleep` inside, so each VERIFY and docs check leaves sleeps behind and the heavy slot stays held for them: 5 to 25 s measured, up to 60 s possible · [R1408.md](docs/roadmap/R1408.md) · done (a9b9d78d5)
 - **R1411** · LethAL advises `alRunnerV3.noClient`, but on Document Output al-runner refuses every test codeunit it tried without a client, and no LethAL message says that the setting is the cause · [R1411.md](docs/roadmap/R1411.md) · done (b73c859ce)
 - **R1413** · v3: since the echo drop, LethAL waits for each test timeout twice: a request without echoes that is cut has no entry summaries, so nothing proves its rows, and it is sent again with echoes · [R1413.md](docs/roadmap/R1413.md) · done (7097bb897)
+- **R1422** · The daily's scan for fixed upstream issues lost every issue of ours that upstream folded into another one · [R1422.md](docs/roadmap/R1422.md) · tracked: PR-875
 
 ---
 

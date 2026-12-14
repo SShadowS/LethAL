@@ -2743,7 +2743,9 @@ export async function dailyOnce(
         for (const l of await deps.fixedScan())
           await deps.log(`${deps.now()} upstream-fixed-scan: ${l}`);
       } catch (err) {
-        await deps.log(`${deps.now()} upstream-fixed-scan: not run: ${String(err).slice(0, 300)}`);
+        await deps.log(
+          `${deps.now()} upstream-fixed-scan: THE SCAN DID NOT RUN, a line for the orchestrator: ${String(err).slice(0, 300)}`,
+        );
       }
     }
   }
