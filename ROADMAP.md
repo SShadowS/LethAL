@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**98 of 1377 records have work left (`tracked: PR-NNN` names the coord task).**
+**96 of 1378 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -449,9 +449,10 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1402** · The reach prune's `on` mode has never run on Document Output: no run shows that its verdicts equal an unpruned run's there · [R1402.md](docs/roadmap/R1402.md) · closed 2026-12-14 — not run, by the orchestrator's ruling: `on` stays off and not recommended on Document…
 - **R1406** · On al-runner v3, survivors that rest on a test run ALONE (after a baseline refusal cut its codeunit) are checked against BC in one DO codeunit only: 9 of its 41 judgeable ones were false · [R1406.md](docs/roadmap/R1406.md) · done (d44fbbdfc)
 - **R1409** · Resume, then --skip-known-survivors: a survivor copied from an older run can win over a newer run's measured kill, so the mutant is skipped as a known survivor · [R1409.md](docs/roadmap/R1409.md) · tracked: PR-857
-- **R1410** · `--confirm-from` does not see a noted survivor as noted when a SingleInstance carry-walk note stands before `[v3-refused-test-nearby]`: 118 of 6,090 in PR-717's U2 · [R1410.md](docs/roadmap/R1410.md) · tracked: PR-858
+- **R1410** · `--confirm-from` does not see a noted survivor as noted when a SingleInstance carry-walk note stands before `[v3-refused-test-nearby]`: 118 of 6,090 in PR-717's U2 · [R1410.md](docs/roadmap/R1410.md) · done (29df085ae)
 - **R1412** · bcdev's kill ledger can hide a kill when it swaps two tests of the SAME codeunit: state the first test leaves in the BC session also reaches the next test of its codeunit, but the second walk (R1174) only looks for tests of different codeunits that changed places · [R1412.md](docs/roadmap/R1412.md) · tracked: PR-863
-- **R1414** · `confirm-merge` counts a mutant as measured on BC when BC did not settle it: on one stored DO pair, 20 of 35 noted survivors · [R1414.md](docs/roadmap/R1414.md) · tracked: PR-858
+- **R1414** · `confirm-merge` counts a mutant as measured on BC when BC did not settle it: on one stored DO pair, 20 of 35 noted survivors · [R1414.md](docs/roadmap/R1414.md) · done (29df085ae)
+- **R1415** · A newer `error` row keeps an earlier kill or survivor of the same mutant from being reused (R1409's rule), also when the error only means that red tests cover the mutant; the run that writes such rows does not say it, the later resume does · [R1415.md](docs/roadmap/R1415.md) · closed 2026-12-14 — no stored run shows the case, and the resume names the blocked mutants
 
 ## Product gaps a real project hits
 

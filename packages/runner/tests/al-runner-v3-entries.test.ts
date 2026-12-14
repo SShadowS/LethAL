@@ -10868,6 +10868,42 @@ describe("R1001: a uniformly refused baseline stops by name", () => {
     expect(err).toBeInstanceOf(AlRunnerV3BaselineUniformlyRefusedError);
     expect(r.serve.requests.length).toBe(10);
   });
+  test("R1411: only a noClient run refused over --no-client names the setting as the cause, on both paths", async () => {
+    // al-runner's own text, as measured on edge-c45721d7d (upstream #10683).
+    const login =
+      "NotRun: out-of-scope: the login: which login events BC raises in a session without a client (--no-client) is not pinned, and this test codeunit can see what the login leaves";
+    const cause = 'The cause is your setting "alRunnerV3.noClient": true';
+    for (const daemon of [false, true]) {
+      for (const [noClient, text, named] of [
+        [true, login, true],
+        [true, UNIFORM, false],
+        [false, login, false],
+      ] as const) {
+        const rows: RowsFn = (_m, cu) =>
+          (SUITE_METHODS[cu] ?? []).map((method) => ({
+            method,
+            status: "error" as const,
+            notRun: true,
+            message: text,
+          }));
+        const opts = { suite: R1001_SUITE, oneShotRows: rows, extra: { noClient } };
+        const r = daemon
+          ? await dbRig({ ...opts, serve: { rows, coverage: plainCoverage } })
+          : await rig(opts);
+        const err = await baseline(r.b, R1001_SUITE).then(
+          () => undefined,
+          (e: unknown) => e,
+        );
+        const at = `daemon ${daemon}, noClient ${noClient}`;
+        expect(err, at).toBeInstanceOf(AlRunnerV3BaselineUniformlyRefusedError);
+        expect(r.serve.requests.length, at).toBe(daemon ? 10 : 0);
+        const message = (err as Error).message;
+        expect(message, at).toContain(`The text: ${text}`);
+        expect(message.includes(cause), at).toBe(named);
+        expect(message.includes("Take it out and this refusal goes away"), at).toBe(named);
+      }
+    }
+  });
   test("daemon baseline: when the sample shows the daemon disagrees with a fresh process, no stop: the daemon baseline drops and every codeunit runs one-shot", async () => {
     const r = await dbRig({
       suite: R1001_SUITE,

@@ -81,8 +81,12 @@ The legs:
   Its readers are PR-442's own AL, renamed mechanically (ids and the name
   prefix only, pinned by a test), plus one pinned addition: `A_Reader1` reads the selector, round-trips its own resource
   through `System.AppContext` and resolves the probe type from the folders, reporting `dn=` and `asm=`. It measures whether
-  every entry's selector reads its own resource, and whether any of PR-442's other channels carries: `echo-drop:sidecar`
-  (no stop) and `echo-drop:sidecar+stop` (PR-256's stop groups). There is no plain kind and no `echo-drop:stop`: al-runner
+  every entry's selector reads its own resource, and whether any of PR-442's other channels carries:
+  `echo-drop:sidecar+timeout-stop` (no stop groups) and `echo-drop:sidecar+stop` (PR-256's stop groups). Since PR-865
+  (R1413) the runs without stop groups send `stopAfterTimeout` on every request without echoes, as a session does, and end
+  with one request that times out (`echoModeTimeoutBody`): the tests before the timeout must read their own resource with
+  the right `resourcesHash`, and every later test must answer al-runner's exact skip text. That key replaced
+  `echo-drop:sidecar`; a record that holds only the old key still drops the echoes, without `stopAfterTimeout`. There is no plain kind and no `echo-drop:stop`: al-runner
   starts an embedded .NET helper whenever .NET 8 is reachable (R1351), so a daemon with no sidecar cannot be had, and the
   sets `{}` and `{stop}` never lift. Invented ids 50810-50829; spec `docs/superpowers/specs/2026-12-05-pr680-echo-drop-modes.md`.
   First a warm step: one daemon of a COPY of the binary (in `<root>/warm-bin/`, sha256 checked equal to the real binary's,

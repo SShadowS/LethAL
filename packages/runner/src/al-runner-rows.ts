@@ -57,6 +57,16 @@ export const V3_REFUSAL_PREFIX = "NotRun: out-of-scope:";
 /** v3's timeout row message (`notRun: true`), anchored: `Test exceeded <N>s timeout.` One source (R895). */
 export const V3_TIMEOUT_MESSAGE = /^Test exceeded (\d+)s timeout\.$/;
 
+/** R895, PR-865: is this raw serve test line a timeout row? One source: the server's cut and `readTimeoutStop`. */
+export function isTimeoutLine(line: Readonly<Record<string, unknown>>): boolean {
+  return (
+    line.notRun === true &&
+    line.status === "error" &&
+    typeof line.message === "string" &&
+    V3_TIMEOUT_MESSAGE.test(line.message)
+  );
+}
+
 /**
  * R675: a message that holds v3's refusal marker ANYWHERE (fail closed): whatever v3 writes before
  * it (a `<Type>: `, `Runtime error: `, `a::b: `, a chain) or whatever quotes it, the row is not

@@ -3626,7 +3626,9 @@ function measuredExecutionContext(
       basis:
         "measured on al-runner v3 (R895, R-901): a test's GuiAllowed() answers Yes and a Confirm is " +
         "raised to the test's handler, so code behind GuiAllowed runs its client branch, unlike " +
-        "BC's fenced path (GuiAllowed=No); to run without a client set alRunnerV3.noClient (R-907)",
+        "BC's fenced path (GuiAllowed=No); to run without a client set alRunnerV3.noClient (R-907), " +
+        "which cannot be used where al-runner refuses the tests without a client because the login " +
+        "events are not pinned (upstream #10683, R1411)",
     };
   }
   // PR-479: bcdev-client runs a codeunit in a `/cs` web client session. Its GuiAllowed and ClientType are not measured
