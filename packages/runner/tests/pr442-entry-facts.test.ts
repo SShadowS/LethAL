@@ -314,6 +314,7 @@ describe("PR-442: classifyLegC", () => {
       "stop-groups",
       STOP_EARLIER_KILLER_FACT, // PR-452
       TAIL_CUT_FACT, // R1390
+      "serve-keep-clean", // R1389
       ...V3_ENTRY_FACTS,
     ].map((fact) => ({
       fact,
@@ -326,9 +327,9 @@ describe("PR-442: classifyLegC", () => {
   const run = (facts: ReturnType<typeof base>) =>
     classifyLegC(facts, V3_DEFECT_FACTS, V3_LEG_C_FACTS, V3_WARN_FACTS);
 
-  test("the count is 54 (PR-452: + stop-groups-earlier-killer; R1390: + tail-cut-keeps-rows) and an all-matches reading passes with no line", () => {
-    expect(V3_LEG_C_FACTS).toBe(54);
-    expect(base().length).toBe(54);
+  test("the count is 55 (PR-452: + stop-groups-earlier-killer; R1390: + tail-cut-keeps-rows; R1389: + serve-keep-clean) and an all-matches reading passes with no line", () => {
+    expect(V3_LEG_C_FACTS).toBe(55);
+    expect(base().length).toBe(55);
     expect(run(base())).toEqual({ outcome: "pass", lines: [] });
   });
   test("a diverged carry never gate-fails and prints al-runner-v3-entry-carry", () => {

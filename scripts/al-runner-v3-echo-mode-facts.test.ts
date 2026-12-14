@@ -50,8 +50,8 @@ describe("PR-680: the leg EM child script", () => {
     // Red: leave `pool` out of the output: the gate's strict parser refuses the file.
     expect(file.pool).toBe(4);
     expect(file.facts.map((f) => f.fact).sort()).toEqual([
-      "echo-drop:sidecar",
       "echo-drop:sidecar+stop",
+      "echo-drop:sidecar+timeout-stop",
     ]);
     for (const f of file.facts) {
       expect(f.verdict).toBe("unmeasurable");

@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**98 of 1382 records have work left (`tracked: PR-NNN` names the coord task).**
+**97 of 1383 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -452,10 +452,11 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1410** · `--confirm-from` does not see a noted survivor as noted when a SingleInstance carry-walk note stands before `[v3-refused-test-nearby]`: 118 of 6,090 in PR-717's U2 · [R1410.md](docs/roadmap/R1410.md) · done (29df085ae)
 - **R1412** · bcdev's kill ledger can hide a kill when it swaps two tests of the SAME codeunit: state the first test leaves in the BC session also reaches the next test of its codeunit, but the second walk (R1174) only looks for tests of different codeunits that changed places · [R1412.md](docs/roadmap/R1412.md) · tracked: PR-863
 - **R1414** · `confirm-merge` counts a mutant as measured on BC when BC did not settle it: on one stored DO pair, 20 of 35 noted survivors · [R1414.md](docs/roadmap/R1414.md) · done (29df085ae)
-- **R1415** · A newer `error` row keeps an earlier kill or survivor of the same mutant from being reused (R1409's rule), although an error measured nothing: with a few unrelated tests still green, a resume writes such rows for every mutant that only red tests cover, and the report does not say that the old verdicts are now blocked · [R1415.md](docs/roadmap/R1415.md) · tracked: PR-866
+- **R1415** · A newer `error` row keeps an earlier kill or survivor of the same mutant from being reused (R1409's rule), also when the error only means that red tests cover the mutant; the run that writes such rows does not say it, the later resume does · [R1415.md](docs/roadmap/R1415.md) · closed 2026-12-14 — no stored run shows the case, and the resume names the blocked mutants
 - **R1416** · A caller in another file can miss a procedure whose header holds an `#if` shape LethAL does not support, so a hang check can miss it too · [R1416.md](docs/roadmap/R1416.md) · closed 2026-12-14 — no change, by the orchestrator's ruling: no such header was found in DC, DO or CDO
 - **R1417** · An `end;` split by `#if` loses its `;` in the instrumented AL, so alc refuses the file · [R1417.md](docs/roadmap/R1417.md) · done (2d07c899c)
 - **R1418** · In a file with lone CR line ends, mutants are reported on the wrong line, and a removed call before a `//` comment can give AL that does not parse · [R1418.md](docs/roadmap/R1418.md) · closed 2026-12-14 — a limit, by the orchestrator's ruling: 2 files in BC.History, both without code, and 0 in…
+- **R1419** · al-runner v3: with several `--operator` flags the recheck of withheld kills could refuse to run, so every withheld kill stayed `error`; the report did not say why · [R1419.md](docs/roadmap/R1419.md) · tracked: PR-867
 - **R1420** · A loop whose exit depends on a split `#if` can get a mutant that never ends, though the same code without the `#if` is refused it · [R1420.md](docs/roadmap/R1420.md) · tracked: PR-869
 
 ## Product gaps a real project hits
@@ -1429,7 +1430,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1407** · --skip-known-survivors skips nothing when a run of another scope came in between in the same store: it reads only the project's latest finished run, and its warning does not say how to avoid that · [R1407.md](docs/roadmap/R1407.md) · tracked: PR-854
 - **R1408** · Script tests kill `flock <file> sleep 30` and `bash <script>` but not the `sleep` inside, so each VERIFY and docs check leaves sleeps behind and the heavy slot stays held for them: 5 to 25 s measured, up to 60 s possible · [R1408.md](docs/roadmap/R1408.md) · done (a9b9d78d5)
 - **R1411** · LethAL advises `alRunnerV3.noClient`, but on Document Output al-runner refuses every test codeunit it tried without a client, and no LethAL message says that the setting is the cause · [R1411.md](docs/roadmap/R1411.md) · tracked: PR-859
-- **R1413** · v3: since the echo drop, LethAL waits for each test timeout twice: a request without echoes that is cut has no entry summaries, so nothing proves its rows, and it is sent again with echoes · [R1413.md](docs/roadmap/R1413.md) · tracked: PR-865
+- **R1413** · v3: since the echo drop, LethAL waits for each test timeout twice: a request without echoes that is cut has no entry summaries, so nothing proves its rows, and it is sent again with echoes · [R1413.md](docs/roadmap/R1413.md) · done (7097bb897)
 
 ---
 
