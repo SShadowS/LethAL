@@ -101,6 +101,9 @@ mkdirSync(tmp);
 process.env.TEMP = tmp;
 process.env.TMP = tmp;
 process.env.TMPDIR = tmp;
+// R1425: the proof that this folder is private, checked by tests/helpers/scratch.ts (`TEST_TMP_ENV`; that file cannot be
+// imported here, it checks the variable at import).
+process.env.LETHAL_TEST_PRIVATE_TMP = tmp;
 
 /**
  * R359: `Bun.spawn` and `Bun.spawnSync` give a child the environment the process STARTED with

@@ -5162,6 +5162,13 @@ async function tierHasQuarantineRecord(
   }
 }
 
+/** R1425: "kept" is said only of a folder that is there. This run never deletes one it keeps, so a missing one names the cause. */
+function keptScratchLine(dir: string, why: string): string {
+  return existsSync(dir)
+    ? `[lethal] kept scratch folder ${dir} (${why})`
+    : `[lethal] the scratch folder ${dir} is GONE: something outside this run deleted it`;
+}
+
 /**
  * R358: removes a session's temp scratch directory. Best-effort, like the other cleanups at the
  * end of a session: a failure (on Windows, usually a file a child process still holds open) is
@@ -5370,9 +5377,7 @@ export async function runFromCliWithAccept(
   try {
     report = await runInScratch();
   } catch (err) {
-    console.warn(
-      `[lethal] kept scratch folder ${scratchRoot} (the run failed; its files name the cause)`,
-    );
+    console.warn(keptScratchLine(scratchRoot, "the run failed; its files name the cause"));
     throw err;
   }
   const quarantined =
@@ -5385,7 +5390,7 @@ export async function runFromCliWithAccept(
         "the scratch folder is kept",
       )));
   if (quarantined) {
-    console.warn(`[lethal] kept scratch folder ${scratchRoot} (the run is quarantined)`);
+    console.warn(keptScratchLine(scratchRoot, "the run is quarantined"));
   } else {
     await removeScratchQuietly(scratchRoot);
   }
