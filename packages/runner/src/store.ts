@@ -16,10 +16,17 @@ import type { PublishOutcome } from "./deployment-verifier";
 import type { InstalledBundleRows, InstalledBundleWrite } from "./installed-bundle";
 import { normalizeRelPath } from "./line-filter";
 import { sameBuildSymbols } from "./preprocessor-symbols";
-import type { CoverageAttribution, FacedTests, PriorSurvivors } from "./selection";
+import type {
+  CoverageAttribution,
+  FacedTests,
+  NewerVerdict,
+  NewerVerdicts,
+  PriorSurvivors,
+} from "./selection";
 import {
   type IdentityKey,
   NO_PRIOR_SURVIVORS,
+  looseMutantKey,
   memberSiteOf,
   serializeKey,
   twinSiteOf,
@@ -3367,6 +3374,8 @@ export class ResultsStore {
         controlVersion: string | null;
         survivors: number;
       }) => void;
+      /** R1409: this session's own run, whose rows are never a newer run's. */
+      readonly currentRunId?: number;
     } = {},
   ): PriorSurvivors {
     const none = NO_PRIOR_SURVIVORS;
@@ -3588,7 +3597,54 @@ export class ResultsStore {
           }),
         ),
       },
+      newer: this.newerVerdicts(projectPath, run.id, on.currentRunId),
     };
+  }
+
+  /**
+   * R1409: what every run of the project NEWER than `sinceRunId` measured, finished or not, whatever its backend, build
+   * or scope. Not `currentRunId`'s own rows. Only for `newerDifferentVerdict`, which refuses reuse and never grants it.
+   * A copied row (`carried`, `known-survivor`), a `no-coverage` and a pruned survivor measured nothing. A row of a lost
+   * batch or a degraded window reads `error` (R513), which still differs: that run may have seen a kill there.
+   */
+  newerVerdicts(
+    projectPath: string,
+    sinceRunId: number,
+    currentRunId: number | undefined,
+  ): NewerVerdicts {
+    const runs = (
+      this.db
+        .query("SELECT id FROM runs WHERE project_path = ? AND id > ? ORDER BY id DESC")
+        .all(projectPath, sinceRunId) as Array<{ id: number }>
+    ).filter((r) => r.id !== currentRunId);
+    const out = new Map<string, NewerVerdict[]>();
+    for (const { id } of runs) {
+      const rows = this.db
+        .query(
+          `SELECT DISTINCT ast_hash, codeunit_name, procedure_name, operator_name, ${EFFECTIVE_VERDICT_SQL} AS verdict
+           FROM mutants m WHERE m.run_id = ? AND COALESCE(m.carried, 0) = 0 AND m.procedure_name IS NOT NULL
+             AND m.verdict NOT IN ('known-survivor', 'no-coverage') AND COALESCE(m.failure_note, '') NOT LIKE 'pruned:%'`,
+        )
+        .all(id) as Array<{
+        ast_hash: string;
+        codeunit_name: string;
+        procedure_name: string;
+        operator_name: string;
+        verdict: string;
+      }>;
+      for (const r of rows) {
+        const key = looseMutantKey({
+          astHash: r.ast_hash,
+          codeunitName: r.codeunit_name,
+          procedureName: r.procedure_name,
+          operatorName: r.operator_name,
+        });
+        const had = out.get(key);
+        if (had === undefined) out.set(key, [{ runId: id, verdict: r.verdict }]);
+        else had.push({ runId: id, verdict: r.verdict });
+      }
+    }
+    return out;
   }
 
   /**

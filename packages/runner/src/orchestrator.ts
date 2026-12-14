@@ -478,6 +478,7 @@ import {
   filterHistory,
   identityKeyOf,
   isCarryDisabled,
+  newerDifferentVerdict,
   numberingDigestOf,
   numberingUnchanged,
   objectKeyOf,
@@ -488,6 +489,7 @@ import type {
   CoverageAttribution,
   CurrentCarrySide,
   FacedTests,
+  NewerVerdicts,
   RecordedCarrySide,
 } from "./selection";
 import {
@@ -5855,6 +5857,8 @@ function resolveResume(
       index: ResumeIndex;
       carryHidden: CarryHidden;
       recorded: RecordedCarrySide;
+      /** R1409: what runs newer than the resumed one measured. */
+      newer: NewerVerdicts;
       /** PR-505: the prior run's `numbering_digest` (R443); null when not recorded. */
       priorNumberingDigest: string | null;
       /** R969: the `resume-across-lease-reset` text; the session emits it after its own checks. */
@@ -6349,6 +6353,8 @@ function resolveResume(
     index,
     carryHidden: priorHidden,
     recorded,
+    // This session has scored nothing yet, so none of these rows can be its own.
+    newer: cfg.store.newerVerdicts(cfg.projectDir, priorRunId, undefined),
     priorNumberingDigest,
     priorAcrossRestart,
     ...(leaseResetWarning !== undefined ? { leaseResetWarning } : {}),
@@ -10943,6 +10949,8 @@ async function runSessionBody(
   let historyTestScopeWarned = false;
   // R1281 (PR-561): likewise for its BC-build warning.
   let historyBcBuildWarned = false;
+  // R1409 (R474): likewise for the warning that survivors were skipped although the source changed.
+  let historySourceWarned = false;
 
   // Layer 5C-B1 (design §6 step 1): acquire the machine-global lease BEFORE the first deploy —
   // outside the try/finally below, since a failed acquire has nothing to release. Everything from
@@ -11588,6 +11596,7 @@ async function runSessionBody(
         {
           // R586: `runMayLend` step 1, first.
           session: lendingSession,
+          currentRunId: runId,
           // R1281 (PR-561): a BC session lends only from a run on its own BC build and control version.
           ...(isBcServer(caps.kind) ? { bcBuild: sessionBuild } : {}),
           bcBuildChanged: (old) => {
@@ -11692,8 +11701,16 @@ async function runSessionBody(
         current: carryCurrent,
       });
       const candidates = new Map<string, FacedTests>();
+      // R1409: survivors a newer run measured otherwise, by that run and verdict.
+      const newerVerdict = new Map<string, string[]>();
       for (const m of history.knownSurvivors) {
         if (carryBarred(m)) continue;
+        const newer = newerDifferentVerdict(m, "survived", prior.newer);
+        if (newer !== undefined) {
+          const why = `run ${newer.runId} measured ${newer.verdict}`;
+          newerVerdict.set(why, [...(newerVerdict.get(why) ?? []), m.mutantId]);
+          continue;
+        }
         const faced = history.faced.get(m.mutantId);
         if (faced === undefined) {
           throw new Error(
@@ -11701,6 +11718,17 @@ async function runSessionBody(
           );
         }
         candidates.set(m.mutantId, faced);
+      }
+      if (newerVerdict.size > 0) {
+        emit({
+          type: "warning",
+          code: "history-newer-verdict",
+          message: `[lethal] --skip-known-survivors: batch ${batchIdx}: survivor(s) of the latest finished run are executed, not skipped, because a newer run measured another verdict for them or for a twin of them: ${[
+            ...newerVerdict,
+          ]
+            .map(([why, ids]) => `${ids.length} (${why}): ${namesSample(ids)}`)
+            .join("; ")} (R1409).`,
+        });
       }
       let execute = [...runnable];
 
@@ -12617,6 +12645,21 @@ async function runSessionBody(
             message: `[lethal] --skip-known-survivors: batch ${batchIdx}: ${notFaced.length} survivor(s) of the latest finished run are covered now by a test they were not run against there (a test red at that run's baseline, or coverage that changed), so they are executed, not skipped: ${namesSample(notFaced.map((m) => m.mutantId))} (R644).`,
           });
         }
+        // R474's limit, said by the run itself (R1409): rule 2 compares only the mutant's own procedure.
+        if (
+          lent.size > 0 &&
+          !historySourceWarned &&
+          (prior.recorded.hash !== carryCurrent.hash ||
+            prior.recorded.dependencyHash !== carryCurrent.dependencyHash)
+        ) {
+          historySourceWarned = true;
+          emit({
+            type: "warning",
+            code: "history-source-changed",
+            message:
+              "[lethal] --skip-known-survivors: survivors are skipped although the source or a dependency changed since the latest finished run. Each one's own procedure is unchanged, but an edit to code it calls is not seen, so an old survivor may be killed now. Run without the flag before you trust the score (R474).",
+          });
+        }
         const remaining = lent.size === 0 ? execute : execute.filter((m) => !lent.has(m.mutantId));
 
         // 5b. R47 resume: record the mutants a prior run already scored, WITHOUT executing them, and
@@ -12668,6 +12711,20 @@ async function runSessionBody(
                     : "carry-refused (R391: the recorded key may name another mutant)",
                   m,
                 );
+              toExecute.push(m);
+              continue;
+            }
+            // R1409: a newer run measured another verdict. Across a restart a kill is never carried, only its killer
+            // seeds the test order, so it keeps its own path below.
+            const newer =
+              restartMode && carried.verdict !== "survived"
+                ? undefined
+                : newerDifferentVerdict(m, carried.verdict, resumeState.newer);
+            if (newer !== undefined) {
+              rerunBecause(
+                `newer-verdict (R1409: the newer run ${newer.runId} measured ${newer.verdict} for the mutant or a twin of it)`,
+                m,
+              );
               toExecute.push(m);
               continue;
             }

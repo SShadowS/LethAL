@@ -285,6 +285,40 @@ export interface PriorSurvivors {
     readonly byKey: ReadonlyMap<string, FacedTests>;
     readonly bySite: ReadonlyMap<string, FacedTests>;
   };
+  /** R1409: what runs newer than this one measured (`newerDifferentVerdict`). */
+  readonly newer: NewerVerdicts;
+}
+
+/** R1409: one verdict a run newer than the lending one measured, with that run. */
+export interface NewerVerdict {
+  readonly runId: number;
+  readonly verdict: string;
+}
+
+/** R1409: what newer runs of the project measured, by `looseMutantKey`, newest run first (`ResultsStore.newerVerdicts`). */
+export type NewerVerdicts = ReadonlyMap<string, readonly NewerVerdict[]>;
+
+/**
+ * R1409: the LOOSE name of a mutant: no file, twin number or operator version. It is used only to refuse reuse, so a
+ * match too many costs a re-run, and a renamed file or another numbering cannot hide a newer verdict.
+ */
+export function looseMutantKey(
+  k: Pick<IdentityKey, "astHash" | "codeunitName" | "procedureName" | "operatorName">,
+): string {
+  return [k.astHash, k.codeunitName, k.procedureName, k.operatorName].join("\0");
+}
+
+/**
+ * R1409: THE rule for reusing an old verdict, for history and resume alike: it is reused only if no newer run measured a
+ * DIFFERENT one for the same mutant or a twin of it. Returns the newest such verdict, or undefined when reuse is fine.
+ */
+export function newerDifferentVerdict(
+  m: MutantManifestEntry,
+  oldVerdict: string,
+  newer: NewerVerdicts,
+): NewerVerdict | undefined {
+  const old = oldVerdict === "known-survivor" ? "survived" : oldVerdict;
+  return newer.get(looseMutantKey(identityKeyOf(m)))?.find((n) => n.verdict !== old);
 }
 
 /** R644: what a prior survivor was run against, or `null` when that is not known. */
@@ -296,6 +330,7 @@ export const NO_PRIOR_SURVIVORS: PriorSurvivors = {
   sites: new Set(),
   recorded: { hash: null, twins: null, dependencyHash: null },
   faced: { byKey: new Map(), bySite: new Map() },
+  newer: new Map(),
 };
 
 export function filterHistory(
