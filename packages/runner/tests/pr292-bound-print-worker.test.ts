@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { ownTimeout } from "@lethal/engine/own-timeout";
 import {
   printAlTree,
+  printPoolCounts,
   printTestDir,
   printWalkedSync,
   printsOnThisThread,
@@ -117,6 +118,28 @@ describe("PR-292: the bound print in a worker", () => {
       expect((await new Response(p.stdout).text()).trim()).toBe(
         printWalkedSync(dir, "refuse", true),
       );
+    },
+    ownTimeout(20_000),
+  );
+
+  test(
+    "PR-807: the pool counts the workers' own ms, and each print that waited for a worker to start",
+    async () => {
+      const dir = await tree({ "Logic.Codeunit.al": "codeunit 50100 Logic { }" });
+      await printAlTree(dir);
+      const a = printPoolCounts();
+      // Control: this worker has answered before, so the print waits for no start, and its time is still counted.
+      await printAlTree(dir);
+      const b = printPoolCounts();
+      expect(b.coldPrints).toBe(a.coldPrints);
+      expect(b.workerMs).toBeGreaterThan(a.workerMs);
+      await Bun.sleep(3_000); // past IDLE_MS (2 s): every worker has ended
+      await printAlTree(dir);
+      expect(printPoolCounts().coldPrints).toBe(b.coldPrints + 1);
+      // A print that fails ran in a worker too.
+      const c = printPoolCounts().workerMs;
+      await expect(printAlTree(join(dir, "missing"))).rejects.toThrow(/missing/);
+      expect(printPoolCounts().workerMs).toBeGreaterThan(c);
     },
     ownTimeout(20_000),
   );
