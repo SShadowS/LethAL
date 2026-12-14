@@ -5166,7 +5166,7 @@ async function tierHasQuarantineRecord(
 function keptScratchLine(dir: string, why: string): string {
   return existsSync(dir)
     ? `[lethal] kept scratch folder ${dir} (${why})`
-    : `[lethal] the scratch folder ${dir} is GONE: something outside this run deleted it, and that may be why the run failed`;
+    : `[lethal] the scratch folder ${dir} is GONE: something outside this run deleted it`;
 }
 
 /**
