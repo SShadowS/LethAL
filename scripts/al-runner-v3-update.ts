@@ -1643,6 +1643,8 @@ export async function gateOne(
       for (const [from, file] of [
         [receipt, "receipt.json"],
         [gateLog, "gate.log"],
+        // R1389: leg C's raw rows, written beside the receipt when serve-keep-clean is not a plain `matches`
+        [join(work, "serve-keep-clean.json"), "serve-keep-clean.json"],
       ] as const) {
         if (!existsSync(from)) continue;
         try {

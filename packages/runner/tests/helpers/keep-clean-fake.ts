@@ -47,24 +47,31 @@ export const cleanReading = (res: string): Record<string, string> => ({
   seq: "No",
 });
 
-/** Each cell's codeunit answers with its rows of `rows`; each reader reads clean, unless `read` changes its values. */
+/**
+ * Each cell's codeunit answers with its rows of `rows`; each reader reads clean, unless `read` changes its values. A
+ * reader in a cell's own entry (the control request) sees the cell's write.
+ */
 export function keepCleanAnswer(
   req: Record<string, unknown>,
   rows: readonly FakeRow[],
   read: (entry: string, kv: Record<string, string>) => Record<string, string> = (_, kv) => kv,
 ): { tests: Record<string, unknown>[]; summary: Record<string, unknown> } {
+  const reader = (e: Entry, name: string, own: Record<string, string>) => ({
+    name,
+    entry: e.id,
+    status: "fail",
+    message: readerText(read(e.id, { ...cleanReading(e.resources[ENTRY_RESOURCE] ?? ""), ...own })),
+  });
   return {
     tests: entriesOf(req).flatMap((e): Record<string, unknown>[] =>
       e.test.endsWith(".")
-        ? rows.filter((r) => r.name.startsWith(e.test)).map((r) => ({ ...r, entry: e.id }))
-        : [
-            {
-              name: e.test,
-              entry: e.id,
-              status: "fail",
-              message: readerText(read(e.id, cleanReading(e.resources[ENTRY_RESOURCE] ?? ""))),
-            },
-          ],
+        ? [
+            ...rows.filter((r) => r.name.startsWith(e.test)).map((r) => ({ ...r, entry: e.id })),
+            ...(e.excludeTests === undefined
+              ? [reader(e, `${e.test}ZZ_P749Reader`, { appSI: "7" })]
+              : []),
+          ]
+        : [reader(e, e.test, {})],
     ),
     summary: { timings: { engineKept: true } },
   };

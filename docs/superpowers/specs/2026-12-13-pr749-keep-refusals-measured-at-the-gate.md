@@ -61,6 +61,8 @@ refusal and the reading, and could clear the leak. The reader is last, so the cu
 1. Kept daemon, request 1: `[cell 1, reader 1, cell 2, reader 2, ...]`.
 2. Kept daemon, request 2: `[reader 1, reader 2, ...]`.
 3. Fresh daemon: the same as request 2. The reference.
+4. Fresh daemon, last: each cell WITH its reader in one entry. The reader must see the cell's single-instance write (`appSI`), or the cell
+   was refused before it wrote and a clean reading proves nothing: `unmeasurable`.
 
 Each cell's entry carries its OWN `active-mutant.txt` value, and the readers another one. With `NONE` everywhere, a resource that leaks
 from a cell into the next entry would read as clean; in a live run that leak scores the wrong mutant.
@@ -184,3 +186,12 @@ Live proof: on 529ff818c's kept binary with PR-737's change removed, the gate fa
 - The writer and its self-check come from PR-846. `unclean` wins over `unmeasurable`.
 
 r5's review: clean, "safe to implement". It asked for red check 20 to be replaced and the `WRITER-DEAD` line added; both are in.
+
+## Changes from r5 (the review of the code, 2026-12-14)
+- Request 4 above: r5 could read `matches` for a cell that a build refuses before its body runs.
+- A reader's row must be exactly one plain `fail`. One marked `ranAfterRefused` is `unclean`; on the fresh daemon it is `unmeasurable`, and so
+  is a fresh daemon that reads no clean default.
+- An app `serve-keep-reasons` read no row of is `unmeasurable`. One cell without a row is listed as "gave no row", apart from "did not refuse".
+- The cells of an app share one daemon, so any leak in the app blocks the `measured clean` line for all its cells.
+- An app whose copy cannot be made no longer hides another app's leak. The update script keeps the raw rows beside `gate.log`.
+- Each of these has its red check (25 to 34 in the handoff's `red.py`).

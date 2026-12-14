@@ -1364,7 +1364,8 @@ async function serveKeepReasons(
       expected,
       "the serve request returned no test row at all (the probe's apps may not compile on this build, R705)",
     );
-  for (const t of rows) originals.set(keepKey(KEEP_MAIN_APP, t.name), t);
+  // Reversed: of two rows with one name the FIRST stays, the one `find` judges below.
+  for (const t of [...rows].reverse()) originals.set(keepKey(KEEP_MAIN_APP, t.name), t);
   const moved: string[] = [];
   const how: string[] = [];
   const unkept: string[] = [];
@@ -1459,7 +1460,7 @@ async function serveKeepReasons(
     }
     const names = new Set(app.cases.map((c) => c.name));
     const famRows = res.tests.map(asLiveRow);
-    for (const t of famRows) originals.set(keepKey(app.family, t.name), t);
+    for (const t of [...famRows].reverse()) originals.set(keepKey(app.family, t.name), t);
     for (const t of famRows)
       if (!names.has(t.name) && unkeptRefusal(t))
         unkept.push(`${app.family} (unjudged): UNKEPT ${t.name}: ${t.message ?? "(no message)"}`);

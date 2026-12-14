@@ -146,16 +146,17 @@ The legs:
   build becomes `current`. The fact's own line also says whether a left-out test still ran. Since [[R1389]] also
   `serve-keep-clean` (spec `docs/superpowers/specs/2026-12-13-pr749-keep-refusals-measured-at-the-gate.md`, invented ids
   50450-50469): `serve-keep-reasons` compares only the text of a kept refusal, and this fact measures that the refused
-  test leaves nothing behind. In a copy of each app, every test that was refused in this run first writes state on all 14
-  channels of the entry facts; a reader then runs in the next entry and in the next request of the same daemon, and must
-  read what a fresh daemon reads. **An `unclean` FAILS the gate:** a later mutant could get a wrong verdict. If the build
+  test leaves nothing behind. In a copy of each app, every listed test that was refused in this run first writes state on
+  the 14 channels of the entry facts (two tests leave out the language, which changes their text; one whose body never runs
+  writes nothing; the fact's line names them). A reader then runs in the next entry and in the next request of the same
+  daemon, and must read what a fresh daemon reads. A control request shows that each test did write before its refusal. **An `unclean` FAILS the gate:** a later mutant could get a wrong verdict. If the build
   is already gated, its `.gated` stays and sessions go on using it, so tell the orchestrator at once. `unmeasurable` is an
   `infra-fail`. **It covers only keep rows with a refused test:** on edge-c45721d7d 60 tests, standing for 57 of 146 rows.
   The fact's line gives both numbers for the build it ran on, and lists each test that was not refused as not measured.
   When `serve-keep-reasons` reads `unkept`, the gate still fails, and this fact measures that test three times and prints
   `measured clean: add this wording to row ...` or `not measured clean: ...` with the reason. It is gate-only and not in
-  `batchFacts`. The raw rows go to `serve-keep-clean.json` beside the receipt (the temp folder in a run by hand) when the
-  reading is not a plain `matches`. The 14 entry facts
+  `batchFacts`. When the reading is not a plain `matches`, the raw rows go to `serve-keep-clean.json`: the update script
+  keeps it beside `gate.log`, and a run by hand writes it to the temp folder. The 14 entry facts
   (`V3_ENTRY_FACTS`, spec `docs/superpowers/specs/2026-11-25-pr442-entry-no-cross-facts.md`) measure that no state
   crosses the ENTRIES of one serve request, on two mutant-shaped daemons (login replay off and on) over invented ids
   50450-50469. They are gate-only like `stop-groups`: a `diverged` never fails the gate, and leg C prints

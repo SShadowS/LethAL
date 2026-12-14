@@ -251,8 +251,10 @@ function fake(o: {
       if (o.prepLine !== undefined) await log(o.prepLine);
       await o.onGate?.();
       const receiptPath = env.LETHAL_V3_GATE_RECEIPT ?? "";
-      if (o.gateLog !== undefined)
+      if (o.gateLog !== undefined) {
         await writeFile(join(dirname(receiptPath), "gate.log"), o.gateLog);
+        await writeFile(join(dirname(receiptPath), "serve-keep-clean.json"), o.gateLog); // R1389
+      }
       if (outcome === undefined) {
         if (o.throwText !== undefined) throw new Error(o.throwText);
         return;
@@ -1037,6 +1039,8 @@ linuxOnly("T19: the v3 update gate", () => {
     await setup();
     await updateOnce(fake({ outcome: "gate-fail", gateLog: "g" }).deps);
     expect(existsSync(join(failedAt("v3.0.0-alpha.3"), "gate.log"))).toBe(true);
+    // R1389: leg C's raw rows too, else a person who reads `unclean` finds nothing
+    expect(existsSync(join(failedAt("v3.0.0-alpha.3"), "serve-keep-clean.json"))).toBe(true);
 
     await setup();
     await updateOnce(fake({ outcome: "held", gateLog: "h" }).deps);

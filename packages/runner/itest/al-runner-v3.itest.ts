@@ -79,6 +79,7 @@ import {
   v3DefectWarnings,
 } from "../src/al-runner-v3-contract";
 import { RESOURCES_HASH_MISMATCH } from "../src/al-runner-v3-entries";
+import { KEEP_CLEAN_EVIDENCE } from "../src/al-runner-v3-keep-clean";
 import {
   AL_RUNNER_V3_DEFAULT_PATH,
   AL_RUNNER_V3_ROOT,
@@ -709,12 +710,12 @@ async function legC(scratch: string): Promise<readonly string[]> {
   ) as V3KeepApp[];
   const r = await runV3ContractProbe({
     keepApps,
-    // R1389: beside the receipt (the update script keeps that folder); a run by hand has none.
+    // R1389: beside the receipt, from where the update script keeps it (`keep`); a run by hand has no receipt.
     keepCleanEvidence: join(
       process.env.LETHAL_V3_GATE_RECEIPT !== undefined
         ? dirname(process.env.LETHAL_V3_GATE_RECEIPT)
         : tmpdir(),
-      "serve-keep-clean.json",
+      KEEP_CLEAN_EVIDENCE,
     ),
     alRunnerPath: BIN,
     expectedVersion: (execFileSync(BIN, ["--version"], { encoding: "utf8" }) as string).trim(),

@@ -43,8 +43,11 @@ const refused = (name: string, message: string): FakeRow => ({
   message,
 });
 
-type Ask = { which: "first" | "second" | "fresh"; req: Record<string, unknown> };
-type Answer = ReturnType<typeof keepCleanAnswer> & { exit?: "before" | "after" };
+type Ask = { which: "first" | "second" | "fresh" | "control"; req: Record<string, unknown> };
+/** The main app's rows: every case ran and passed, so only `fam` is measured. */
+const MAIN_ROWS: readonly FakeRow[] = SERVE_CASES.map(([, name]) => ({ name, status: "pass" }));
+/** `raw`: this one line in place of the rows and the summary. */
+type Answer = ReturnType<typeof keepCleanAnswer> & { exit?: "before" | "after"; raw?: string };
 interface Setup {
   /** The rows `serve-keep-reasons` read, and what the copies answer unless `copy` is given. */
   readonly rows?: readonly FakeRow[];
@@ -58,6 +61,9 @@ interface Setup {
   readonly control?: readonly EntryRun[];
   readonly cases?: readonly { entry: string; name: string }[];
   readonly evidence?: string;
+  readonly main?: readonly FakeRow[];
+  /** A second family after `fam`, whose folder may not exist. */
+  readonly other?: { readonly dir: string; readonly rows: readonly FakeRow[] };
 }
 
 let runs = 0;
@@ -85,9 +91,16 @@ async function measure(s: Setup = {}) {
           exited();
           return;
         }
-        const first = entriesOf(req)[0]?.id.startsWith("c") === true;
-        // A round is two daemons: the kept one (both requests), then the fresh one (the second request alone).
-        const which = first ? "first" : daemons % 2 === 1 ? "second" : "fresh";
+        const kind = entriesOf(req)[0]?.id[0];
+        // A round is two daemons: the kept one (both requests), then the fresh one (the second request, the control).
+        const which =
+          kind === "c"
+            ? "first"
+            : kind === "k"
+              ? "control"
+              : daemons % 2 === 1
+                ? "second"
+                : "fresh";
         asks.push({ which, req });
         const def: Answer = keepCleanAnswer(
           req,
@@ -95,7 +108,8 @@ async function measure(s: Setup = {}) {
           (e, kv) => s.read?.(which, e, kv) ?? kv,
         );
         const a = s.edit?.(which, def) ?? def;
-        if (a.exit !== "before") {
+        if (a.raw !== undefined) push(a.raw);
+        else if (a.exit !== "before") {
           for (const t of a.tests) push(JSON.stringify({ type: "test", ...t }));
           push(JSON.stringify({ type: "summary", ...a.summary }));
         }
@@ -132,12 +146,19 @@ async function measure(s: Setup = {}) {
       expectedVersion: "x",
       packagesDir: "/fake/deps",
       bcVersion: "28.0",
-      keepApps: [{ ...FAMILY, cases }],
+      keepApps: [
+        { ...FAMILY, cases },
+        ...(s.other !== undefined ? [{ family: "other", dir: s.other.dir, cases: CASES }] : []),
+      ],
       serveSpawn,
       ...(s.evidence !== undefined ? { keepCleanEvidence: s.evidence } : {}),
     },
     join(root, `run${runs++}`),
-    new Map(rows.map((r) => [keepKey("fam", r.name), r])),
+    new Map([
+      ...(s.main ?? MAIN_ROWS).map((r) => [keepKey("main", r.name), r] as const),
+      ...rows.map((r) => [keepKey("fam", r.name), r] as const),
+      ...(s.other?.rows ?? []).map((r) => [keepKey("other", r.name), r] as const),
+    ]),
     s.control ?? controlRuns(),
   );
   return { fact, asks, gate: classifyLegC([fact], [], 1), line: fact.notes?.[0] ?? "" };
@@ -150,7 +171,74 @@ describe("R1389 part A: what a kept refusal leaves behind", () => {
     expect(fact.measured).toMatch(/^2 refused cells, standing for 1 of \d+ keep rows/);
     expect(fact.measured).toContain("not measured: did not refuse: main http (50670)");
     expect(gate.outcome).toBe("pass");
-    expect(asks.map((a) => a.which)).toEqual(["first", "second", "fresh"]);
+    expect(asks.map((a) => a.which)).toEqual(["first", "second", "fresh", "control"]);
+  });
+
+  test("a cell that shows no write in its own entry proves nothing: unmeasurable", async () => {
+    const { fact } = await measure({
+      read: (w, e, kv) => (w === "control" && e === "k1" ? { ...kv, appSI: "0" } : kv),
+    });
+    expect(fact.verdict).toBe("unmeasurable");
+    expect(fact.measured).toContain("(51002): round 1: no sign that the cell wrote");
+    expect(fact.measured).not.toContain("(51001): round");
+  });
+
+  test("an app serve-keep-reasons read no row of: unmeasurable; one missing row is listed apart", async () => {
+    const none = await measure({ main: [] });
+    expect(none.fact.verdict).toBe("unmeasurable");
+    expect(none.fact.measured).toContain("main: serve-keep-reasons read no row of this app");
+    const one = await measure({ rows: [refused("Codeunit51001.Cell", KEPT)] });
+    expect(one.fact.verdict).toBe("matches");
+    expect(one.fact.measured).toContain("gave no row: fam stream-never-created (51002)");
+    expect(one.fact.measured).not.toMatch(/did not refuse: [^;]*\(51002\)/);
+  });
+
+  test("a reader row that is no plain fail is no clean reading", async () => {
+    const change = (which: Ask["which"], more: Record<string, unknown>) =>
+      measure({
+        edit: (w, a) =>
+          w === which
+            ? { ...a, tests: a.tests.map((t) => (t.status === "fail" ? { ...t, ...more } : t)) }
+            : a,
+      });
+    const after = { ranAfterRefused: { reason: "x" } };
+    expect((await change("second", after)).fact.verdict).toBe("unclean");
+    expect((await change("fresh", after)).fact.verdict).toBe("unmeasurable");
+    expect((await change("second", { status: "error" })).fact.verdict).toBe("unmeasurable");
+  });
+
+  test("two rows for one reader are no reading, also when the first is clean", async () => {
+    const { fact } = await measure({
+      edit: (w, a) => (w === "second" ? { ...a, tests: [...a.tests, ...a.tests] } : a),
+    });
+    expect(fact.verdict).toBe("unmeasurable");
+  });
+
+  test("a fresh daemon that is dirty itself is no leak of the cell", async () => {
+    const { fact } = await measure({
+      read: (w, _e, kv) => (w === "fresh" ? { ...kv, rows: "1" } : kv),
+    });
+    expect(fact.measured).toContain("the fresh daemon itself reads rows=1");
+    expect(fact.verdict).toBe("unmeasurable");
+  });
+
+  test("an app whose copy cannot be made does not hide another app's leak", async () => {
+    const { fact } = await measure({
+      other: { dir: join(root, "no-such-app"), rows: CASES.map((c) => refused(c.name, KEPT)) },
+      read: (w, e, kv) => (w === "first" && e === "r0" ? { ...kv, rows: "1" } : kv),
+    });
+    expect(fact.verdict).toBe("unclean");
+    expect(fact.measured).toContain("rows=1");
+    expect(fact.measured).toContain("other: round 1: the copy could not be made");
+  });
+
+  test("raw rows that cannot be written do not lose the reading", async () => {
+    const { fact } = await measure({
+      evidence: join(root, "no-such-folder", "x.json"),
+      read: (w, e, kv) => (w === "first" && e === "r0" ? { ...kv, rows: "1" } : kv),
+    });
+    expect(fact.verdict).toBe("unclean");
+    expect(fact.measured).toContain("the raw rows could not be kept");
   });
 
   test("red 1: a row left behind that only request 2 sees: unclean, gate-fail", async () => {
@@ -211,6 +299,11 @@ describe("R1389 part A: what a kept refusal leaves behind", () => {
     });
     expect(fact.verdict).toBe("unclean");
     expect(fact.measured).toContain("panic");
+    const error = await measure({
+      edit: (w, a) =>
+        w === "first" ? { ...a, raw: JSON.stringify({ error: "thread panicked" }) } : a,
+    });
+    expect(error.fact.verdict).toBe("unclean");
   });
 
   test("red 7: a live channel of the control reads its default: unmeasurable", async () => {
@@ -399,9 +492,9 @@ describe("R1389 part B: an unkept cell is measured, and the gate says what to ad
     expect(line).toContain(`measured clean: add this wording to row ${NEAR_ROW}`);
     expect(line).not.toContain("not measured clean");
     expect(line).toContain(reworded());
-    expect(line).toContain(evidence);
+    expect(line).toContain("evidence: serve-keep-clean.json");
     expect(existsSync(evidence)).toBe(true);
-    expect(asks.length).toBe(3 * KEEP_ADD_ROUNDS);
+    expect(asks.length).toBe(4 * KEEP_ADD_ROUNDS);
     const gate = classifyLegC(
       [{ fact: "serve-keep-reasons", verdict: "unkept", measured: "x" }, fact],
       [],
@@ -417,6 +510,16 @@ describe("R1389 part B: an unkept cell is measured, and the gate says what to ad
     );
     expect(line).toContain("not measured clean: ");
     expect(line).toContain("rows=1");
+  });
+
+  test("a leak seen at ANOTHER cell's reader blocks the line too: the cells share one daemon", async () => {
+    const { line, fact } = await measure({
+      cases: [NEAR_CASE, { entry: "stream-never-created", name: "Codeunit51002.Cell" }],
+      rows: [refused(NEAR_CASE.name, reworded()), refused("Codeunit51002.Cell", KEPT)],
+      read: (w, e, kv) => (w === "first" && e === "r1" ? { ...kv, selector: "KEEP-c0" } : kv),
+    });
+    expect(fact.verdict).toBe("unclean");
+    expect(line).toContain("not measured clean: ");
   });
 
   test("red 3: a leak in the third round only is enough", async () => {

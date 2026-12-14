@@ -3,7 +3,9 @@
  * refusal; this one measures that the refused test leaves nothing behind that a later entry or request can see. Each
  * cell of `serve-keep-reasons` runs again in a COPY of its app, where it first calls PR-442's writer, and a reader in
  * the same codeunit then reads every channel: right after the cell, and in the next request of the same daemon. Both
- * must equal a fresh daemon's answer and the clean default.
+ * must equal a fresh daemon's answer and the clean default. A last request, on the fresh daemon, runs each cell WITH its
+ * reader in one entry: the reader must see the cell's write there, or the cell was refused before it wrote anything and
+ * a clean reading proves nothing.
  *
  * It also measures a refusal no keep entry accepts (`unkept`), three rounds, and says whether a person may add the new
  * wording (`keepAddLine`). Nothing reads that line at run time, and the gate still fails on `unkept` (R1000).
@@ -48,11 +50,15 @@ import { absToolPath } from "./publisher";
 export const KEEP_CLEAN_FACT = "serve-keep-clean";
 /** The name of the main request's app in this fact (`SERVE_TESTS_AL`); the others carry their family's name. */
 export const KEEP_MAIN_APP = "main";
+/** The raw rows' file: beside the receipt, and kept with it by the update script; the temp folder in a run by hand. */
+export const KEEP_CLEAN_EVIDENCE = "serve-keep-clean.json";
 /** Rounds for an app with an unkept cell; an app with none runs one. */
 export const KEEP_ADD_ROUNDS = 3;
 
 const READER = "ZZ_P749Reader";
 const READER_ALONE_CU = "50462";
+/** The single-instance value: it read as written after the refusal in all 60 cells of step 0 (R1389). */
+const KEEP_CONTROL_KEY = "appSI";
 const TEST_TIMEOUT_S = 3;
 const DEADLINE_MS = 120_000;
 
@@ -81,8 +87,12 @@ export interface KeepCell {
 export interface KeepCleanApp {
   readonly app: string;
   readonly cells: readonly KeepCell[];
-  /** Cells that were not refused: listed, never counted as clean. */
+  /** Cells that ran and were not refused: listed, never counted as clean. */
   readonly notRefused: readonly string[];
+  /** Cells `serve-keep-reasons` read no row for: listed apart, since nothing says they ran. */
+  readonly noRow: readonly string[];
+  /** `serve-keep-reasons` read no row at all from this app. */
+  readonly unread: boolean;
 }
 export interface KeepRow {
   readonly entry: string;
@@ -90,13 +100,15 @@ export interface KeepRow {
   readonly status: string;
   readonly notRun?: boolean;
   readonly message?: string;
+  readonly ranAfterRefused?: unknown;
 }
-/** One round: the kept daemon's two requests and a fresh daemon's answer to the second one. */
+/** One round: the kept daemon's two requests, then a fresh daemon's answer to the second one and to the control. */
 export interface KeepRound {
   readonly app: string;
   readonly first: readonly KeepRow[];
   readonly second: readonly KeepRow[];
   readonly fresh: readonly KeepRow[];
+  readonly control: readonly KeepRow[];
   readonly engineKept: boolean;
   /** Why the kept daemon counts as dead (it exited, or its stdout ended), or a panic in its answer. */
   readonly broken?: string;
@@ -111,12 +123,14 @@ const readerTest = (c: KeepCell): string =>
 export const keepSent = (entryId: string): string => `KEEP-${entryId}`;
 
 /**
- * The two request bodies. 1: each cell (its whole codeunit, for a cell that needs an earlier test), then its reader.
- * 2: the readers alone. `runSelectedOnly` on both: without it an excluded test still RUNS (R1094), so the reader would
- * run between the refusal and the reading and could clear the leak. Each entry carries its own resource value.
+ * The request bodies. 1: each cell (its whole codeunit, for a cell that needs an earlier test), then its reader. 2: the
+ * readers alone. `control`: each cell with its reader in ONE entry. `runSelectedOnly` on all: without it an excluded test
+ * still RUNS (R1094), so the reader would run between the refusal and the reading and could clear the leak. Each entry
+ * carries its own resource value.
  */
+export type KeepRequest = 1 | 2 | "control";
 export function keepCleanRequest(
-  which: 1 | 2,
+  which: KeepRequest,
   dir: string,
   cells: readonly KeepCell[],
 ): Record<string, unknown> {
@@ -137,7 +151,11 @@ export function keepCleanRequest(
             entry(`c${i}`, `Codeunit${c.codeunit}.`, `Codeunit${c.codeunit}.${READER}`),
             entry(`r${i}`, readerTest(c)),
           ]
-        : [entry(`s${i}`, readerTest(c))],
+        : which === 2
+          ? [entry(`s${i}`, readerTest(c))]
+          : c.writes === "none"
+            ? []
+            : [entry(`k${i}`, `Codeunit${c.codeunit}.`)],
     ),
   };
 }
@@ -215,26 +233,33 @@ export function keepCleanApps(
   ].map(({ app, cases }) => {
     const cells: KeepCell[] = [];
     const notRefused: string[] = [];
+    const noRow: string[] = [];
     for (const { entry, name } of cases) {
       const m = /^Codeunit(\d+)\.(\w+)$/.exec(name);
       const [, codeunit, method] = m ?? [];
       if (codeunit === undefined || method === undefined)
         throw new Error(`${KEEP_CLEAN_FACT}: ${app} has a case named ${name}`);
       const r = originals.get(keepKey(app, name));
-      if (r?.notRun !== true || r.status !== "error" || r.message === undefined) {
+      if (r === undefined) {
+        noRow.push(`${app} ${entry} (${codeunit})`);
+        continue;
+      }
+      if (r.notRun !== true || r.status !== "error") {
         notRefused.push(`${app} ${entry} (${codeunit})`);
         continue;
       }
+      const original = r.message ?? ""; // a refusal with no text is unkept too (R1000)
       cells.push({
         entry,
         codeunit,
         method,
         writes: KEEP_WRITES[`${app}/${codeunit}`] ?? "full",
-        original: r.message,
-        unkept: !isKept(r.message),
+        original,
+        unkept: !isKept(original),
       });
     }
-    return { app, cells, notRefused };
+    const unread = ![...originals.keys()].some((k) => k.startsWith(keepKey(app, "")));
+    return { app, cells, notRefused, noRow, unread };
   });
 }
 
@@ -247,7 +272,14 @@ interface Finding {
   readonly what: string;
 }
 
-/** One reader's values against the fresh daemon's and the clean default; `undefined` when equal. */
+/** The one row of `name` in `entry`; with none or more than one, why (al-runner gives each test one row per entry). */
+function oneRow(rows: readonly KeepRow[], entry: string, name: string): KeepRow | string {
+  const mine = rows.filter((r) => r.entry === entry && r.name === name);
+  const [row] = mine;
+  return row !== undefined && mine.length === 1 ? row : `${mine.length} rows`;
+}
+
+/** One reader's values against the fresh daemon's and the clean default; empty when all are equal. */
 function readerFindings(
   c: KeepCell,
   where: string,
@@ -256,10 +288,27 @@ function readerFindings(
   fresh: readonly KeepRow[],
   freshId: string,
 ): Omit<Finding, "app" | "codeunit">[] {
-  const of = (rs: readonly KeepRow[], e: string) =>
-    parseReaderMessage(rs.find((r) => r.entry === e && r.name === readerTest(c))?.message);
-  const got = of(rows, id);
-  const want = of(fresh, freshId);
+  // A reader ends in its own Error, so its row is a plain fail. Any other row was not a reading.
+  const g = oneRow(rows, id, readerTest(c));
+  const w0 = oneRow(fresh, freshId, readerTest(c));
+  for (const [whose, r] of [
+    [where, g],
+    [`${where}, the fresh daemon`, w0],
+  ] as const) {
+    if (typeof r === "string") return [{ kind: "other", what: `${whose}: the reader gave ${r}` }];
+    // al-runner itself says an earlier refusal may have changed this row: a live run withholds it (PR-635).
+    if (r.ranAfterRefused !== undefined)
+      return [
+        {
+          kind: r === g ? "unclean" : "other",
+          what: `${whose}: al-runner marks the reader as run after a refused test`,
+        },
+      ];
+    if (r.status !== "fail" || r.notRun === true)
+      return [{ kind: "other", what: `${whose}: the reader gave ${r.status} ${r.message ?? ""}` }];
+  }
+  const got = parseReaderMessage(typeof g === "string" ? undefined : g.message);
+  const want = parseReaderMessage(typeof w0 === "string" ? undefined : w0.message);
   const out: Omit<Finding, "app" | "codeunit">[] = [];
   for (const key of ["selector", "fresh"]) {
     const v = got[key];
@@ -272,6 +321,8 @@ function readerFindings(
     const [v, w] = [got[key], want[key]];
     if (v === undefined || w === undefined)
       out.push({ kind: "other", what: `${where}: ${key} not reported` });
+    else if (!isCleanDefault(key, w))
+      out.push({ kind: "other", what: `${where}: the fresh daemon itself reads ${key}=${w}` });
     // workdate: carried only when it reads the WRITTEN date, so midnight gives no false alarm (PR-442's rule).
     else if (key === "workdate" ? !isCleanDefault(key, v) : v !== w || !isCleanDefault(key, v))
       out.push({ kind: "unclean", what: `${where}: ${key}=${v}, a fresh daemon reads ${w}` });
@@ -296,6 +347,8 @@ export function keepControlProblem(runs: readonly EntryRun[]): string | undefine
 function findingsOf(apps: readonly KeepCleanApp[], rounds: readonly KeepRound[]): Finding[] {
   const out: Finding[] = [];
   for (const a of apps) {
+    if (a.unread)
+      out.push({ app: a.app, kind: "other", what: "serve-keep-reasons read no row of this app" });
     if (a.cells.length === 0) continue;
     const mine = rounds.filter((r) => r.app === a.app);
     if (mine.length === 0) out.push({ app: a.app, kind: "other", what: "no round was run" });
@@ -317,14 +370,24 @@ function findingsOf(apps: readonly KeepCleanApp[], rounds: readonly KeepRound[])
       a.cells.forEach((c, i) => {
         const add = (f: Omit<Finding, "app" | "codeunit">) =>
           out.push({ app: a.app, codeunit: c.codeunit, ...f });
-        const raw = r.first.find((x) => x.entry === `c${i}` && x.name === cellTest(c));
-        const row = raw === undefined ? undefined : asLiveRow(raw);
-        if (row?.notRun !== true || row.status !== "error")
+        const raw = oneRow(r.first, `c${i}`, cellTest(c));
+        const row = typeof raw === "string" ? raw : asLiveRow(raw as ServerTestLine);
+        if (c.writes !== "none") {
+          const k = oneRow(r.control, `k${i}`, readerTest(c));
+          const v =
+            typeof k === "string" ? undefined : parseReaderMessage(k.message)[KEEP_CONTROL_KEY];
+          if (v === undefined || isCleanDefault(KEEP_CONTROL_KEY, v))
+            add({
+              kind: "other",
+              what: `${at}: no sign that the cell wrote before its refusal (${KEEP_CONTROL_KEY}=${v ?? "not reported"} in its own entry), so a clean reading proves nothing`,
+            });
+        }
+        if (typeof row === "string" || row.notRun !== true || row.status !== "error")
           add({
             kind: "other",
-            what: `${at}: refused in the original app, but not in the copy: ${row === undefined ? "no row" : `${row.status} ${row.message ?? ""}`}`,
+            what: `${at}: refused in the original app, but not in the copy: ${typeof row === "string" ? row : `${row.status} ${row.message ?? ""}`}`,
           });
-        else if (row.message !== c.original)
+        else if ((row.message ?? "") !== c.original)
           add({
             kind: "text",
             what: `${at}: the copy refuses with another text than the original (if the writes cause it, add the cell to KEEP_WRITES): ${row.message}`,
@@ -343,18 +406,20 @@ function findingsOf(apps: readonly KeepCleanApp[], rounds: readonly KeepRound[])
 /**
  * Part B: for one unkept cell, whether its new wording may be added to its row. All four must hold: the near miss is the
  * cell's OWN row; the text holds no second refusal marker and no unsafe word; every round was clean; the copy refused
- * with exactly the original's text.
+ * with exactly the original's text. The cells of an app share one daemon, so a leak is named by the reader that SAW it,
+ * which may stand after another cell: any leak in the app blocks the line for all its cells.
  */
 function keepAddLine(
   app: string,
   c: KeepCell,
   findings: readonly Finding[],
   control: string | undefined,
-  evidence: string,
 ): string {
   const near = keepNearMiss(c.original)?.entry;
   const unsafe = V3_TAIL_UNSAFE_WORDS.filter((w) => c.original.toLowerCase().includes(w));
-  const mine = findings.filter((f) => f.app === app && (f.codeunit ?? c.codeunit) === c.codeunit);
+  const mine = findings.filter(
+    (f) => f.app === app && (f.kind === "unclean" || (f.codeunit ?? c.codeunit) === c.codeunit),
+  );
   const measured = mine.filter((f) => f.kind !== "text");
   const otherText = mine.find((f) => f.kind === "text");
   const why: string[] = [];
@@ -366,9 +431,15 @@ function keepAddLine(
   if (measured.length > 0) why.push(measured.map((f) => f.what).join("; "));
   if (otherText !== undefined) why.push(otherText.what);
   const head = `${KEEP_CLEAN_FACT}: ${app} ${cellTest(c)}`;
+  const weaker =
+    c.writes === "none"
+      ? ", measured with no state written"
+      : c.writes === "nolang"
+        ? ", measured without the language write"
+        : "";
   return why.length === 0
-    ? `${head}: measured clean: add this wording to row ${c.entry} (this exact text only; another variant needs its own cell): ${c.original} | evidence ${evidence}`
-    : `${head}: not measured clean: ${why.join("; ")} | the text: ${c.original} | evidence ${evidence}`;
+    ? `${head}: measured clean: add this wording to row ${c.entry} (this exact text only; another variant needs its own cell${weaker}): ${c.original} | evidence: ${KEEP_CLEAN_EVIDENCE}`
+    : `${head}: not measured clean: ${why.join("; ")} | the text: ${c.original} | evidence: ${KEEP_CLEAN_EVIDENCE}`;
 }
 
 /** The fact. `unclean` wins over `unmeasurable`: a leaked row can also make the next cell's writer fail. */
@@ -376,7 +447,6 @@ export function judgeKeepClean(
   apps: readonly KeepCleanApp[],
   rounds: readonly KeepRound[],
   control: string | undefined,
-  evidence = "not kept",
 ): V3Fact {
   const findings = findingsOf(apps, rounds);
   const cells = apps.flatMap((a) => a.cells.map((c) => ({ app: a.app, c })));
@@ -393,19 +463,21 @@ export function judgeKeepClean(
   const withWrites = (w: KeepWrites) =>
     cells.filter(({ c }) => c.writes === w).map(({ app, c }) => `${app} ${c.entry}`);
   const notRefused = apps.flatMap((a) => a.notRefused);
+  const noRow = apps.flatMap((a) => a.noRow);
   const scope = [
     `${cells.length} refused cells, standing for ${covered} of ${rows.length} keep rows (the other rows are not measured)`,
     ...(withWrites("nolang").length > 0
       ? [`without the language write: ${withWrites("nolang").join(", ")}`]
       : []),
     ...(withWrites("none").length > 0
-      ? [`no state written: ${withWrites("none").join(", ")}`]
+      ? [`no state written, and global and lib not measured: ${withWrites("none").join(", ")}`]
       : []),
     ...(notRefused.length > 0 ? [`not measured: did not refuse: ${notRefused.join(", ")}`] : []),
+    ...(noRow.length > 0 ? [`not measured: gave no row: ${noRow.join(", ")}`] : []),
   ].join("; ");
   const notes = cells
     .filter(({ c }) => c.unkept)
-    .map(({ app, c }) => keepAddLine(app, c, findings, control, evidence));
+    .map(({ app, c }) => keepAddLine(app, c, findings, control));
   return {
     fact: KEEP_CLEAN_FACT,
     kind: "capability",
@@ -419,7 +491,11 @@ export function judgeKeepClean(
 
 type Asked = { readonly rows: KeepRow[]; readonly engineKept: boolean; readonly panic: boolean };
 
-/** One round of one app: the kept daemon's two requests, then a fresh daemon's. Never throws. */
+/** The daemon died or panicked while it answered a request (never while it started). */
+class KeepDaemonBroken extends Error {}
+const PANIC = /panic/i;
+
+/** One round of one app: the kept daemon's two requests, then a fresh daemon's two. Never throws. */
 async function runRound(
   env: V3ProbeEnv,
   root: string,
@@ -429,11 +505,17 @@ async function runRound(
   cells: readonly KeepCell[],
 ): Promise<KeepRound> {
   const cache = env.cacheDir !== undefined ? { ALRUNNER_CACHE: resolve(env.cacheDir) } : undefined;
-  const empty = { app, first: [], second: [], fresh: [], engineKept: false };
+  const empty = { app, first: [], second: [], fresh: [], control: [], engineKept: false };
   const withDaemon = async <T>(
-    use: (ask: (which: 1 | 2) => Promise<Asked>, exited: () => Promise<boolean>) => Promise<T>,
+    use: (
+      ask: (which: KeepRequest) => Promise<Asked>,
+      exited: () => Promise<boolean>,
+    ) => Promise<T>,
   ): Promise<T> => {
     let gone: Promise<unknown> | undefined;
+    const exited = async (): Promise<boolean> =>
+      gone !== undefined &&
+      (await Promise.race([gone.then(() => true), Bun.sleep(100).then(() => false)]));
     const spawn: ServerSpawnFn = (argv) => {
       const p = (env.serveSpawn ?? defaultServerSpawn)(argv, {
         cwd: root,
@@ -451,8 +533,8 @@ async function runRound(
         TEST_TIMEOUT_S,
         env.environment !== undefined ? ["--environment", env.environment] : [],
       );
-      return await use(
-        async (which) => {
+      try {
+        return await use(async (which) => {
           const a = await server.runEntries(
             keepCleanRequest(which, dir, cells),
             env.serveDeadlineMs ?? DEADLINE_MS,
@@ -463,13 +545,15 @@ async function runRound(
           return {
             rows: a.tests.map((t) => ({ ...t }) as unknown as KeepRow),
             engineKept: timings?.engineKept === true,
-            panic: /panic/i.test(JSON.stringify([a.tests, a.entrySummaries, a.summary])),
+            panic: PANIC.test(JSON.stringify([a.tests, a.entrySummaries, a.summary])),
           };
-        },
-        async () =>
-          gone !== undefined &&
-          (await Promise.race([gone.then(() => true), Bun.sleep(100).then(() => false)])),
-      );
+        }, exited);
+      } catch (err) {
+        const eof = err instanceof AlRunnerServerRequestError && err.kind === "eof";
+        if (PANIC.test(String(err))) throw new KeepDaemonBroken(`a panic text: ${String(err)}`);
+        if (eof || (await exited())) throw new KeepDaemonBroken(`the daemon died: ${String(err)}`);
+        throw err;
+      }
     } finally {
       await server.close();
     }
@@ -482,8 +566,8 @@ async function runRound(
       return { one, two, dead: await exited() };
     });
   } catch (err) {
-    return err instanceof AlRunnerServerRequestError && err.kind === "eof"
-      ? { ...empty, broken: `the daemon died: ${err.message}` }
+    return err instanceof KeepDaemonBroken
+      ? { ...empty, broken: err.message }
       : { ...empty, failed: String(err) };
   }
   const { one, two, dead } = kept;
@@ -500,7 +584,13 @@ async function runRound(
     ...(broken !== undefined ? { broken } : {}),
   };
   try {
-    return { ...answer, fresh: (await withDaemon((ask) => ask(2))).rows };
+    return await withDaemon(async (ask) => {
+      const fresh = await ask(2);
+      if (fresh.panic) throw new Error("a panic text in its answer");
+      // Last, since it leaves the cells' writes in this daemon if anything does.
+      const control = cells.some((c) => c.writes !== "none") ? (await ask("control")).rows : [];
+      return { ...answer, fresh: fresh.rows, control };
+    });
   } catch (err) {
     return { ...answer, failed: `the fresh daemon: ${String(err)}` };
   }
@@ -515,11 +605,10 @@ export async function keepCleanFact(
 ): Promise<V3Fact> {
   const families = env.keepApps ?? [];
   const rounds: KeepRound[] = [];
-  let apps: KeepCleanApp[] = [];
-  try {
-    apps = keepCleanApps(families, originals);
-    for (const a of apps) {
-      if (a.cells.length === 0) continue;
+  const apps = keepCleanApps(families, originals);
+  for (const a of apps) {
+    if (a.cells.length === 0) continue;
+    try {
       const family = families.find((f) => f.family === a.app);
       const dir = join(root, KEEP_CLEAN_FACT, a.app);
       const al =
@@ -556,22 +645,36 @@ export async function keepCleanFact(
       const n = a.cells.some((c) => c.unkept) ? KEEP_ADD_ROUNDS : 1;
       for (let i = 0; i < n; i++)
         rounds.push(await runRound(env, root, a.app, dir, packages, a.cells));
+    } catch (err) {
+      // Per app: a copy that cannot be made must not hide a leak another app showed.
+      rounds.push({
+        app: a.app,
+        first: [],
+        second: [],
+        fresh: [],
+        control: [],
+        engineKept: false,
+        failed: `the copy could not be made: ${String(err)}`,
+      });
     }
-  } catch (err) {
-    return {
-      fact: KEEP_CLEAN_FACT,
-      kind: "capability",
-      verdict: "unmeasurable",
-      expected: "the copies of serve-keep-reasons' apps run",
-      measured: String(err),
-    };
   }
   const problem = keepControlProblem(control);
-  const fact = judgeKeepClean(apps, rounds, problem, env.keepCleanEvidence);
-  if (env.keepCleanEvidence !== undefined && (fact.verdict !== "matches" || fact.notes))
+  const fact = judgeKeepClean(apps, rounds, problem);
+  if (
+    env.keepCleanEvidence === undefined ||
+    (fact.verdict === "matches" && fact.notes === undefined)
+  )
+    return fact;
+  try {
     await writeFile(
       env.keepCleanEvidence,
       JSON.stringify({ apps, rounds, problem, fact }, null, 1),
     );
-  return fact;
+    return fact;
+  } catch (err) {
+    return {
+      ...fact,
+      measured: `${fact.measured}; the raw rows could not be kept: ${String(err)}`,
+    };
+  }
 }
