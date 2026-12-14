@@ -166,10 +166,26 @@ export const UNHANDLED_KINDS: ReadonlySet<string> = new Set([
 
 const SPLIT_END: ReadonlySet<string> = new Set(["preproc_split_code_block_end"]);
 
-/** R14: the same, for kinds 4.6.0 already had: parent to the children it first takes in 5.4.0. Only
- *  pairs that hold code; the new pairs in properties and interfaces take no mutant. */
+/**
+ * R14: what a block end split by `#if` (`#if X end; #else end; #endif`) may hold. Anything else is a
+ * statement in an arm, and no reader looks there (R444): a hang refusal was lost (the loop's only
+ * progress was a call in an arm), and alc refused the emission (AL0104, AL0111). 5.4.0 also reads
+ * one in the FIRST arm, with no new kind or pair; 4.6.0 read one in the last arm only.
+ */
+const SPLIT_END_PARTS: ReadonlySet<string> = new Set([
+  ...ARM_MARKERS,
+  ...TRIVIA_KINDS,
+  "begin_keyword",
+  "else_keyword",
+  "end_keyword",
+  "preproc_split_end",
+  ";",
+]);
+
+/** R14: the same, for kinds 4.6.0 already had: parent to the children it first takes in 5.4.0. The
+ *  new pairs left out hold no code (properties, interfaces, option members, comments, empty
+ *  groups), except an empty group after `asserterror`, whose emission alc accepts. */
 export const UNHANDLED_CHILDREN: ReadonlyMap<string, ReadonlySet<string>> = new Map([
-  ["asserterror_statement", new Set(["preproc_conditional_statement"])],
   ["case_body", new Set(["empty_statement"])],
   ["preproc_fragmented_else_tail", SPLIT_END],
   ["preproc_split_code_block_end", SPLIT_END],
@@ -205,6 +221,13 @@ export function continuationRefusal(root: ALSyntaxNode): string | null {
     }
     if (UNHANDLED_KINDS.has(n.rawKind)) {
       found = `unhandled-directive-shape (${n.rawKind}) at line ${lineOf(n)}`;
+      return;
+    }
+    if (
+      n.rawKind === "preproc_split_code_block_end" &&
+      n.children.some((c) => !SPLIT_END_PARTS.has(c.rawKind))
+    ) {
+      found = `unhandled-directive-shape (statement in preproc_split_code_block_end) at line ${lineOf(n)}`;
       return;
     }
     const pairs = UNHANDLED_CHILDREN.get(n.rawKind);

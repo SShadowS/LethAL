@@ -644,12 +644,18 @@ Pre-commitment and outcome: `docs/superpowers/specs/2026-12-14-r14-tree-sitter-a
 - **Why the scheme goes up:** a lone CR now ends a `//` comment, as in alc. A statement 4.6.0 hid in
   the comment can take an older twin's ordinal, so an old key would name another mutant, in a file
   with no parse error under either version (`r14-parser-keys.test.ts`).
-- **The `#if` shapes that parse for the first time are refused by name**
-  (`unhandled-directive-shape`, `UNHANDLED_KINDS` and `UNHANDLED_CHILDREN` in
-  `src/ast/preproc-arms.ts`): 14 new node kinds, and the new parent and child pairs that hold code.
-  LethAL's readers do not know them. For a call whose `)` is in each arm, `alc` refused what we
-  emitted (AL0111, AL0620), and hang refusals were lost. **At the next bump, compare the two
-  `node-types.json` files for new kinds and new pairs, and do the same.**
+- **`#if` shapes LethAL's readers do not know are refused by name** (`unhandled-directive-shape`, in
+  `src/ast/preproc-arms.ts`): the 14 new node kinds (`UNHANDLED_KINDS`), the new parent and child
+  pairs that hold code (`UNHANDLED_CHILDREN`), and a statement inside a split block end
+  (`SPLIT_END_PARTS`). For a call whose `)` is in each arm, `alc` refused what we emitted (AL0111,
+  AL0620), and hang refusals were lost.
+- **Some shapes that parse for the first time are mutated**, because samples showed that `alc` accepts
+  the emission: a bare `end` in each arm with the `;` after `#endif`, an operand prefix of `in` split
+  by `#if`, `#if` in a local `Option` type, an attribute before an `#if` group of variables, and
+  empty groups.
+- **At the next bump:** compare the two `node-types.json` files for new kinds and new pairs. That
+  misses a shape built from old kinds and pairs only (the split block end was one), so also read
+  upstream's changelog and compile a sample of each `#if` fix in it.
 
 ## Bumping the vendored WASM
 

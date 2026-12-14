@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**97 of 1379 records have work left (`tracked: PR-NNN` names the coord task).**
+**99 of 1381 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -454,6 +454,8 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1414** · `confirm-merge` counts a mutant as measured on BC when BC did not settle it: on one stored DO pair, 20 of 35 noted survivors · [R1414.md](docs/roadmap/R1414.md) · done (29df085ae)
 - **R1415** · A newer `error` row keeps an earlier kill or survivor of the same mutant from being reused (R1409's rule), although an error measured nothing: with a few unrelated tests still green, a resume writes such rows for every mutant that only red tests cover, and the report does not say that the old verdicts are now blocked · [R1415.md](docs/roadmap/R1415.md) · tracked: PR-866
 - **R1416** · A caller in another file can miss a procedure whose header holds an `#if` shape LethAL does not support, so a hang check can miss it too · [R1416.md](docs/roadmap/R1416.md) · closed 2026-12-14 — no change, by the orchestrator's ruling: no such header was found in DC, DO or CDO
+- **R1417** · An `end;` split by `#if` loses its `;` in the instrumented AL, so alc refuses the file · [R1417.md](docs/roadmap/R1417.md) · tracked
+- **R1418** · In a file with lone CR line ends, mutants are reported on the wrong line, and a removed call before a `//` comment can give AL that does not parse · [R1418.md](docs/roadmap/R1418.md) · tracked
 
 ## Product gaps a real project hits
 

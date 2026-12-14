@@ -45,8 +45,8 @@ const SHAPES: Record<string, string> = {
   preproc_conditional_procedure_header: unit(
     "#if V1\n#if V2\n    local procedure P(I: Integer)\n#else\n    internal procedure P(I: Integer)\n#endif\n#else\n    procedure Q(I: Integer)\n#endif\n    begin\n        T := T + I;\n    end;\n\n    var\n        T: Integer;",
   ),
-  "asserterror_statement > preproc_conditional_statement": body(
-    "        X := A + 3;\n        asserterror\n#if V1\n#endif\n        Foo();",
+  "statement in preproc_split_code_block_end": body(
+    "        if A > 1 then begin\n            X := A + 3;\n#if V1\n            Foo();\n        end;\n#else\n        end;\n#endif\n        exit(X);",
   ),
   "case_body > empty_statement": body(
     "        case A of\n            1: Foo()\n#if V1\n            ; 2: Bar()\n#endif\n            ;\n        end;\n        X := A + 3;",
@@ -71,6 +71,20 @@ describe("R14: the #if shapes 5.4.0 newly reads are refused by name", () => {
       });
     }
   }
+
+  // 4.6.0 mutated both of these too: refusing them would lose mutants.
+  test("an empty #if after asserterror, and a split block end with no statement, are not refused", async () => {
+    const kept = [
+      "        asserterror\n#if V1\n#endif\n            Foo(A + 3);",
+      "        if A > 1 then begin\n            X := A + 3;\n#if V1\n        end;\n#else\n        end;\n#endif\n        exit(X);",
+    ];
+    for (const statements of kept) {
+      const set = await setOf(body(statements));
+      expect(set.preprocExcluded).toEqual([]);
+      const found = set.files.flatMap((f) => f.specs.map((s) => s.operatorName));
+      expect(found).toContain("lethal.swap-additive");
+    }
+  });
 
   test("every listed kind is one the grammar has, so no name is misspelt", () => {
     const known = new Set(wasmLanguage().types);
