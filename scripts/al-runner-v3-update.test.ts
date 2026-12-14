@@ -1035,6 +1035,11 @@ linuxOnly("T19: the v3 update gate", () => {
     );
     expect(existsSync(join(root, "infra", "v3.0.0-alpha.3.receipt.json"))).toBe(false);
     expect(i.seen.logs.join("\n")).toContain("exit 1: boom");
+    // R1389: a later run with no raw rows leaves none of the earlier run's beside its own outcome
+    const raw = join(root, "infra", "v3.0.0-alpha.3.serve-keep-clean.json");
+    expect(existsSync(raw)).toBe(true);
+    await updateOnce(fake({ throwText: "exit 1: again" }).deps);
+    expect(existsSync(raw)).toBe(false);
 
     await setup();
     await updateOnce(fake({ outcome: "gate-fail", gateLog: "g" }).deps);

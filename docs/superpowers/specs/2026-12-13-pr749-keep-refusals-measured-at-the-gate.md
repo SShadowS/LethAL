@@ -192,6 +192,8 @@ r5's review: clean, "safe to implement". It asked for red check 20 to be replace
 - A reader's row must be exactly one plain `fail`. One marked `ranAfterRefused` is `unclean`; on the fresh daemon it is `unmeasurable`, and so
   is a fresh daemon that reads no clean default.
 - An app `serve-keep-reasons` read no row of is `unmeasurable`. One cell without a row is listed as "gave no row", apart from "did not refuse".
-- The cells of an app share one daemon, so any leak in the app blocks the `measured clean` line for all its cells.
+- The cells of an app share one daemon, so anything wrong in the app, but for another cell's other text, blocks the `measured clean` line
+  for all its cells.
+- A bad reader row, a bad reference or a later request that fails does not hide a leak that a row shows: it stays `unclean`.
 - An app whose copy cannot be made no longer hides another app's leak. The update script keeps the raw rows beside `gate.log`.
-- Each of these has its red check (25 to 34 in the handoff's `red.py`).
+- Each of these has its red check (25 to 40 in the handoff's `red.py`).

@@ -279,7 +279,20 @@ function oneRow(rows: readonly KeepRow[], entry: string, name: string): KeepRow 
   return row !== undefined && mine.length === 1 ? row : `${mine.length} rows`;
 }
 
-/** One reader's values against the fresh daemon's and the clean default; empty when all are equal. */
+type CellFinding = Omit<Finding, "app" | "codeunit">;
+
+/** Why a reader's row is no reading: a reader ends in its own Error, so its row is ONE plain fail. */
+const noReading = (r: KeepRow | string): string | undefined =>
+  typeof r === "string"
+    ? r
+    : r.status !== "fail" || r.notRun === true
+      ? `${r.status} ${r.message ?? ""}`
+      : undefined;
+
+/**
+ * One reader on the kept daemon; empty when clean. Every value it printed is judged, also in a row that is no proper
+ * reading or with no reference to compare with: a bad row must not hide the leak it shows.
+ */
 function readerFindings(
   c: KeepCell,
   where: string,
@@ -287,46 +300,52 @@ function readerFindings(
   rows: readonly KeepRow[],
   fresh: readonly KeepRow[],
   freshId: string,
-): Omit<Finding, "app" | "codeunit">[] {
-  // A reader ends in its own Error, so its row is a plain fail. Any other row was not a reading.
-  const g = oneRow(rows, id, readerTest(c));
-  const w0 = oneRow(fresh, freshId, readerTest(c));
-  for (const [whose, r] of [
-    [where, g],
-    [`${where}, the fresh daemon`, w0],
-  ] as const) {
-    if (typeof r === "string") return [{ kind: "other", what: `${whose}: the reader gave ${r}` }];
+): CellFinding[] {
+  const out: CellFinding[] = [];
+  const add = (kind: Finding["kind"], what: string) =>
+    out.push({ kind, what: `${where}: ${what}` });
+  const ref = oneRow(fresh, freshId, readerTest(c));
+  const noRef =
+    typeof ref !== "string" && ref.ranAfterRefused !== undefined
+      ? "al-runner marks it as run after a refused test"
+      : noReading(ref);
+  if (noRef !== undefined) add("other", `the fresh daemon's reader gave ${noRef}`);
+  const want =
+    noRef === undefined && typeof ref !== "string" ? parseReaderMessage(ref.message) : undefined;
+  const bad = noReading(oneRow(rows, id, readerTest(c)));
+  if (bad !== undefined) add("other", `the reader gave ${bad}`);
+  const channels = Object.values(ENTRY_CHANNELS)
+    .map(({ key }) => key)
+    .filter((key) => key !== "selector");
+  for (const g of rows.filter((r) => r.entry === id && r.name === readerTest(c))) {
     // al-runner itself says an earlier refusal may have changed this row: a live run withholds it (PR-635).
-    if (r.ranAfterRefused !== undefined)
-      return [
-        {
-          kind: r === g ? "unclean" : "other",
-          what: `${whose}: al-runner marks the reader as run after a refused test`,
-        },
-      ];
-    if (r.status !== "fail" || r.notRun === true)
-      return [{ kind: "other", what: `${whose}: the reader gave ${r.status} ${r.message ?? ""}` }];
+    if (g.ranAfterRefused !== undefined)
+      add("unclean", "al-runner marks the reader as run after a refused test");
+    const got = parseReaderMessage(g.message);
+    for (const key of ["selector", "fresh"]) {
+      const v = got[key];
+      if (v === undefined) add("other", `${key} not reported`);
+      else if (v !== keepSent(id)) add("unclean", `${key}=${v}, sent ${keepSent(id)}`);
+    }
+    for (const key of channels) {
+      const [v, w] = [got[key], want?.[key]];
+      if (v === undefined) {
+        add("other", `${key} not reported`);
+        continue;
+      }
+      // Both daemons alike and not the default: the default moved, or the fresh one is dirty (reported below); no carry.
+      // workdate: carried only when it reads the WRITTEN date, so midnight gives no false alarm (PR-442's rule).
+      const cleanButOther = w !== undefined && key !== "workdate" && isCleanDefault(key, w);
+      if (v !== w && (!isCleanDefault(key, v) || cleanButOther))
+        add("unclean", `${key}=${v}, a fresh daemon reads ${w ?? "nothing"}`);
+    }
   }
-  const got = parseReaderMessage(typeof g === "string" ? undefined : g.message);
-  const want = parseReaderMessage(typeof w0 === "string" ? undefined : w0.message);
-  const out: Omit<Finding, "app" | "codeunit">[] = [];
-  for (const key of ["selector", "fresh"]) {
-    const v = got[key];
-    if (v === undefined) out.push({ kind: "other", what: `${where}: ${key} not reported` });
-    else if (v !== keepSent(id))
-      out.push({ kind: "unclean", what: `${where}: ${key}=${v}, sent ${keepSent(id)}` });
-  }
-  for (const { key } of Object.values(ENTRY_CHANNELS)) {
-    if (key === "selector") continue;
-    const [v, w] = [got[key], want[key]];
-    if (v === undefined || w === undefined)
-      out.push({ kind: "other", what: `${where}: ${key} not reported` });
-    else if (!isCleanDefault(key, w))
-      out.push({ kind: "other", what: `${where}: the fresh daemon itself reads ${key}=${w}` });
-    // workdate: carried only when it reads the WRITTEN date, so midnight gives no false alarm (PR-442's rule).
-    else if (key === "workdate" ? !isCleanDefault(key, v) : v !== w || !isCleanDefault(key, v))
-      out.push({ kind: "unclean", what: `${where}: ${key}=${v}, a fresh daemon reads ${w}` });
-  }
+  if (want !== undefined)
+    for (const key of channels) {
+      const w = want[key];
+      if (w === undefined) add("other", `the fresh daemon does not report ${key}`);
+      else if (!isCleanDefault(key, w)) add("other", `the fresh daemon itself reads ${key}=${w}`);
+    }
   return out;
 }
 
@@ -358,18 +377,19 @@ function findingsOf(apps: readonly KeepCleanApp[], rounds: readonly KeepRound[])
         out.push({ app: a.app, kind: "unclean", what: `${at}: ${r.broken}` });
       if (r.failed !== undefined) {
         out.push({ app: a.app, kind: "other", what: `${at}: ${r.failed}` });
-        return;
       }
-      if (r.broken !== undefined) return;
-      if (!r.engineKept)
+      // A round cut short is judged on the rows it did give, for a leak only.
+      const cut = r.broken !== undefined || r.failed !== undefined;
+      if (!cut && !r.engineKept)
         out.push({
           app: a.app,
           kind: "other",
           what: `${at}: request 2 does not report engineKept, so it may have run on a new engine`,
         });
       a.cells.forEach((c, i) => {
-        const add = (f: Omit<Finding, "app" | "codeunit">) =>
-          out.push({ app: a.app, codeunit: c.codeunit, ...f });
+        const add = (f: CellFinding) => {
+          if (!cut || f.kind === "unclean") out.push({ app: a.app, codeunit: c.codeunit, ...f });
+        };
         const raw = oneRow(r.first, `c${i}`, cellTest(c));
         const row = typeof raw === "string" ? raw : asLiveRow(raw as ServerTestLine);
         if (c.writes !== "none") {
@@ -407,7 +427,8 @@ function findingsOf(apps: readonly KeepCleanApp[], rounds: readonly KeepRound[])
  * Part B: for one unkept cell, whether its new wording may be added to its row. All four must hold: the near miss is the
  * cell's OWN row; the text holds no second refusal marker and no unsafe word; every round was clean; the copy refused
  * with exactly the original's text. The cells of an app share one daemon, so a leak is named by the reader that SAW it,
- * which may stand after another cell: any leak in the app blocks the line for all its cells.
+ * which may stand after another cell: whatever is wrong in the app blocks the line for all its cells, but for another
+ * cell's other text.
  */
 function keepAddLine(
   app: string,
@@ -418,7 +439,7 @@ function keepAddLine(
   const near = keepNearMiss(c.original)?.entry;
   const unsafe = V3_TAIL_UNSAFE_WORDS.filter((w) => c.original.toLowerCase().includes(w));
   const mine = findings.filter(
-    (f) => f.app === app && (f.kind === "unclean" || (f.codeunit ?? c.codeunit) === c.codeunit),
+    (f) => f.app === app && (f.kind !== "text" || f.codeunit === c.codeunit),
   );
   const measured = mine.filter((f) => f.kind !== "text");
   const otherText = mine.find((f) => f.kind === "text");
@@ -533,8 +554,8 @@ async function runRound(
         TEST_TIMEOUT_S,
         env.environment !== undefined ? ["--environment", env.environment] : [],
       );
-      try {
-        return await use(async (which) => {
+      return await use(async (which) => {
+        try {
           const a = await server.runEntries(
             keepCleanRequest(which, dir, cells),
             env.serveDeadlineMs ?? DEADLINE_MS,
@@ -547,53 +568,59 @@ async function runRound(
             engineKept: timings?.engineKept === true,
             panic: PANIC.test(JSON.stringify([a.tests, a.entrySummaries, a.summary])),
           };
-        }, exited);
-      } catch (err) {
-        const eof = err instanceof AlRunnerServerRequestError && err.kind === "eof";
-        if (PANIC.test(String(err))) throw new KeepDaemonBroken(`a panic text: ${String(err)}`);
-        if (eof || (await exited())) throw new KeepDaemonBroken(`the daemon died: ${String(err)}`);
-        throw err;
-      }
+        } catch (err) {
+          const eof = err instanceof AlRunnerServerRequestError && err.kind === "eof";
+          // The answer only: the error also quotes the end of stderr, which is not judged (the spec, as in the census).
+          if (PANIC.test(String(err).split("stderr tail:")[0] ?? ""))
+            throw new KeepDaemonBroken(`a panic text: ${String(err)}`);
+          if (eof || (await exited()))
+            throw new KeepDaemonBroken(`the daemon died: ${String(err)}`);
+          throw err;
+        }
+      }, exited);
     } finally {
       await server.close();
     }
   };
-  let kept: { one: Asked; two: Asked; dead: boolean };
-  try {
-    kept = await withDaemon(async (ask, exited) => {
-      const one = await ask(1);
-      const two = await ask(2);
-      return { one, two, dead: await exited() };
-    });
-  } catch (err) {
-    return err instanceof KeepDaemonBroken
-      ? { ...empty, broken: err.message }
-      : { ...empty, failed: String(err) };
-  }
-  const { one, two, dead } = kept;
-  const broken = dead
-    ? "the daemon died after request 2"
-    : one.panic || two.panic
-      ? "a panic text in the daemon's answer"
-      : undefined;
-  const answer = {
-    ...empty,
-    first: one.rows,
-    second: two.rows,
-    engineKept: two.engineKept,
-    ...(broken !== undefined ? { broken } : {}),
+  const answer: { -readonly [K in keyof KeepRound]: KeepRound[K] } = { ...empty };
+  const stopped = (err: unknown, who = ""): void => {
+    if (err instanceof KeepDaemonBroken) answer.broken ??= `${who}${err.message}`;
+    else answer.failed = `${who}${String(err)}`;
   };
   try {
-    return await withDaemon(async (ask) => {
-      const fresh = await ask(2);
-      if (fresh.panic) throw new Error("a panic text in its answer");
-      // Last, since it leaves the cells' writes in this daemon if anything does.
-      const control = cells.some((c) => c.writes !== "none") ? (await ask("control")).rows : [];
-      return { ...answer, fresh: fresh.rows, control };
+    await withDaemon(async (ask, exited) => {
+      const one = await ask(1);
+      answer.first = one.rows;
+      const two = await ask(2);
+      answer.second = two.rows;
+      answer.engineKept = two.engineKept;
+      if (await exited()) answer.broken = "the daemon died after request 2";
+      else if (one.panic || two.panic) answer.broken = "a panic text in the daemon's answer";
     });
   } catch (err) {
-    return { ...answer, failed: `the fresh daemon: ${String(err)}` };
+    stopped(err);
+    return answer;
   }
+  try {
+    await withDaemon(async (ask) => {
+      const fresh = await ask(2);
+      if (fresh.panic) throw new Error("a panic text in its answer");
+      answer.fresh = fresh.rows;
+      if (cells.every((c) => c.writes === "none")) return;
+      // Last, since it leaves the cells' writes in this daemon if anything does. The cells run here too, so a death or a
+      // panic is theirs.
+      try {
+        const control = await ask("control");
+        answer.control = control.rows;
+        if (control.panic) answer.broken ??= "a panic text in the control's answer";
+      } catch (err) {
+        stopped(err, "the control: ");
+      }
+    });
+  } catch (err) {
+    answer.failed = `the fresh daemon: ${String(err)}`;
+  }
+  return answer;
 }
 
 /** PR-749: the fact, from the rows `serve-keep-reasons` read and PR-442's control runs of the same gate run. */
@@ -605,7 +632,18 @@ export async function keepCleanFact(
 ): Promise<V3Fact> {
   const families = env.keepApps ?? [];
   const rounds: KeepRound[] = [];
-  const apps = keepCleanApps(families, originals);
+  let apps: KeepCleanApp[];
+  try {
+    apps = keepCleanApps(families, originals);
+  } catch (err) {
+    return {
+      fact: KEEP_CLEAN_FACT,
+      kind: "capability",
+      verdict: "unmeasurable",
+      expected: "every case of serve-keep-reasons names one test",
+      measured: String(err),
+    };
+  }
   for (const a of apps) {
     if (a.cells.length === 0) continue;
     try {

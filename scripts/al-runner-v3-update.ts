@@ -1646,8 +1646,14 @@ export async function gateOne(
         // R1389: leg C's raw rows, written beside the receipt when serve-keep-clean is not a plain `matches`
         [join(work, "serve-keep-clean.json"), "serve-keep-clean.json"],
       ] as const) {
-        if (!existsSync(from)) continue;
+        // R1389: the folder may hold an earlier run's raw rows; beside this run's gate.log they would mislead.
+        const stale = file === "serve-keep-clean.json" && !existsSync(from);
+        if (!stale && !existsSync(from)) continue;
         try {
+          if (stale) {
+            await rm(join(dir, `${prefix}${file}`), { force: true });
+            continue;
+          }
           await mkdir(dir, { recursive: true });
           await cp(from, join(dir, `${prefix}${file}`));
         } catch (err) {

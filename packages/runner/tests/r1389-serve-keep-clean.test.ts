@@ -214,6 +214,44 @@ describe("R1389 part A: what a kept refusal leaves behind", () => {
     expect(fact.verdict).toBe("unmeasurable");
   });
 
+  test("a bad reader row, or a bad reference, does not hide the leak the row shows", async () => {
+    const read: Setup["read"] = (w, e, kv) =>
+      w === "second" && e === "s1" ? { ...kv, rows: "1" } : kv;
+    const twice = (w: Ask["which"]) => (which: Ask["which"], a: Answer) =>
+      which === w ? { ...a, tests: [...a.tests, ...a.tests] } : a;
+    const asError = (w: Ask["which"], a: Answer) =>
+      w === "second" ? { ...a, tests: a.tests.map((t) => ({ ...t, status: "error" })) } : a;
+    for (const edit of [twice("second"), twice("fresh"), asError]) {
+      const { fact } = await measure({ read, edit });
+      expect(fact.verdict).toBe("unclean");
+      expect(fact.measured).toContain("(51002): round 1, request 2: rows=1");
+    }
+  });
+
+  test("a later request that fails does not hide the leak an earlier one showed", async () => {
+    for (const bad of ["second", "fresh", "control"] as const) {
+      const { fact } = await measure({
+        read: (w, e, kv) => (w === "first" && e === "r0" ? { ...kv, rows: "1" } : kv),
+        edit: (w, a) => (w === bad ? { ...a, raw: JSON.stringify({ error: "no" }) } : a),
+      });
+      expect(fact.verdict, bad).toBe("unclean");
+      expect(fact.measured, bad).toContain("(51001): round 1, right after it: rows=1");
+    }
+  });
+
+  test("a failed control is unmeasurable; a panic in its answer is unclean", async () => {
+    const control = (more: Partial<Answer>) =>
+      measure({ edit: (w, a) => (w === "control" ? { ...a, ...more } : a) });
+    const failed = await control({ raw: JSON.stringify({ error: "no" }) });
+    expect(failed.fact.verdict).toBe("unmeasurable");
+    expect((await control({ summary: { note: "thread panicked" } })).fact.verdict).toBe("unclean");
+  });
+
+  test("a case that names no single test makes this fact unmeasurable, and throws nothing", async () => {
+    const { fact } = await measure({ cases: [{ entry: "x", name: "Codeunit51001." }] });
+    expect(fact.verdict).toBe("unmeasurable");
+  });
+
   test("a fresh daemon that is dirty itself is no leak of the cell", async () => {
     const { fact } = await measure({
       read: (w, _e, kv) => (w === "fresh" ? { ...kv, rows: "1" } : kv),
@@ -519,6 +557,18 @@ describe("R1389 part B: an unkept cell is measured, and the gate says what to ad
       read: (w, e, kv) => (w === "first" && e === "r1" ? { ...kv, selector: "KEEP-c0" } : kv),
     });
     expect(fact.verdict).toBe("unclean");
+    expect(line).toContain("not measured clean: ");
+  });
+
+  test("another cell's reader that is no reading blocks the line: it may have hidden this cell's leak", async () => {
+    const { line } = await measure({
+      cases: [NEAR_CASE, { entry: "stream-never-created", name: "Codeunit51002.Cell" }],
+      rows: [refused(NEAR_CASE.name, reworded()), refused("Codeunit51002.Cell", KEPT)],
+      edit: (w, a) =>
+        w === "second"
+          ? { ...a, tests: a.tests.map((t) => (t.entry === "s1" ? { ...t, status: "pass" } : t)) }
+          : a,
+    });
     expect(line).toContain("not measured clean: ");
   });
 
