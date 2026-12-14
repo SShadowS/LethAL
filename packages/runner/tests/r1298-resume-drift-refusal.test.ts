@@ -193,7 +193,7 @@ async function setup(o: { twoBatches?: boolean; base?: Record<string, unknown> }
       .all(id) as { code: string; proc: string; verdict: string; carried: number; batch: number }[];
     const drift = events.flatMap((e) => (e.type === "resume-baseline-drift" ? [e] : []));
     const codes = events.flatMap((e) => (e.type === "warning" ? [e.code] : []));
-    return { report, error, id, rows, drift, codes, backend };
+    return { report, error, id, rows, drift, codes, events, backend };
   };
   // A first session in another store, only to learn which procedure each mutant id sits in (ids are stable).
   const probe = new ResultsStore(":memory:");
@@ -368,20 +368,25 @@ describe("R1298: a resume refuses on baseline drift", () => {
 
   test("the flip in a later batch: the message counts what is scored again, and the prior run's verdicts are not lost", async () => {
     const s = await setup({ twoBatches: true });
-    // Run 1 scores everything; its first batch's rows are then removed, so run 2 scores that batch itself.
+    // Run 1 scores everything; its first batch's rows but one are then removed, so run 2 carries one and scores the rest.
     const a = await s.run({});
     const batches = [...new Set(a.rows.map((r) => r.batch))].sort();
     expect(batches).toEqual([0, 1]);
     const firstBatch = a.rows.filter((r) => r.batch === 0);
     const later = a.rows.filter((r) => r.batch === 1);
     s.store.db.run("UPDATE runs SET finished_at = NULL WHERE id = ?", [a.id]);
-    s.store.db.run("DELETE FROM mutants WHERE run_id = ? AND batch_index = 0", [a.id]);
+    s.store.db.run(
+      "DELETE FROM mutants WHERE run_id = ? AND batch_index = 0 AND mutant_code <> ?",
+      [a.id, firstBatch[0]?.code ?? "none"],
+    );
     const only = later[0]?.proc === "Q1" ? "T3" : "T1";
     const b = await s.run({ red: [only] }, { resume: "last" });
     const text = refusedWith(b);
     expect(text).toContain("batch 1:");
     const own = b.rows.filter((r) => r.carried === 0 && r.verdict === "survived").length;
-    expect(own).toBe(firstBatch.length);
+    expect(own).toBe(firstBatch.length - 1);
+    expect(own).toBeGreaterThan(0);
+    expect(b.rows.filter((r) => r.carried === 1)).toHaveLength(1); // carried, so not scored again
     expect(text).toContain(`already scored ${own} mutant(s) in earlier batches`);
     const c = await s.run({}, { resume: "last" });
     expect(c.report?.resumedFrom?.runId).toBe(a.id);
@@ -405,6 +410,39 @@ describe("R1298: a resume refuses on baseline drift", () => {
     const c = await s.run({ red: [only] }, { resume: "last" });
     expect(c.error).toBeUndefined();
     expect(c.drift.filter((d) => d.batchIndex === 1)).toEqual([]);
+  });
+
+  test("a cut chain is said only for a batch whose rows the cut can hide", async () => {
+    const s = await setup({ twoBatches: true });
+    const a = await s.run({});
+    s.store.db.run("UPDATE runs SET finished_at = NULL WHERE id = ?", [a.id]);
+    const b = await s.run({}, { resume: "last" });
+    expect(b.rows.every((r) => r.carried === 1)).toBe(true);
+    // Run 2 as a resume stored before its link was, which carried batch 0 and scored batch 1 itself.
+    s.store.db.run("UPDATE runs SET finished_at = NULL, resumed_from = NULL WHERE id = ?", [b.id]);
+    s.store.db.run("UPDATE mutants SET carried = 0 WHERE run_id = ? AND batch_index = 1", [b.id]);
+    const c = await s.run({}, { resume: "last" });
+    expect(c.error).toBeUndefined();
+    expect(c.drift.map((d) => [d.batchIndex, d.chainCut])).toEqual([[0, true]]);
+  });
+
+  test("the check adds nothing to the renumbered warning (R391)", async () => {
+    const s = await setup();
+    const a = await s.run({});
+    // Run 1 recorded another source and no twins, so no key of it may name a mutant of this run.
+    s.store.db.run(
+      "UPDATE runs SET finished_at = NULL, generation_source_sha256 = 'other', twin_tuples = NULL WHERE id = ?",
+      [a.id],
+    );
+    const b = await s.run({ red: ["T1"] }, { resume: "last" });
+    expect(b.error).toBeUndefined();
+    // P1 is uncovered now, so only the check asked about its mutants: the carry loop counts P2's alone.
+    const warning = b.events.flatMap((e) =>
+      e.type === "warning" && e.code === "carry-refused-renumbered" ? [e.message] : [],
+    );
+    expect(s.inProc("P1").length).toBeGreaterThan(0);
+    expect(warning).toHaveLength(1);
+    expect(warning[0]).toContain(`[lethal] ${s.inProc("P2").length} mutant(s) matched`);
   });
 
   test("a mutant history skips is not counted", async () => {
