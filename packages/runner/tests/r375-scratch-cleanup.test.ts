@@ -74,6 +74,37 @@ describe("R375: removeScratchDir", () => {
   });
 });
 
+describe("R1425: a test file started without the preload", () => {
+  // A child `bun test` from packages/runner, where no bunfig.toml names the preload. Its temp folder is a throwaway one
+  // that holds another run's folder. `r407-admission.test.ts` calls `removeRunScratchAfterAll`.
+  test.each([
+    ["no marker", undefined],
+    ["another process's marker", "/somewhere/else"],
+  ])("fails whole and deletes nothing (%s)", (_name, marker) => {
+    const shared = tmp("lethal-r1425-");
+    const live = join(shared, "lethal-ABCDEF");
+    mkdirSync(live);
+    const { LETHAL_TEST_PRIVATE_TMP: _mine, ...env } = process.env;
+    const r = Bun.spawnSync(["bun", "test", "./tests/r407-admission.test.ts"], {
+      cwd: join(import.meta.dir, ".."),
+      env: {
+        ...env,
+        TMPDIR: shared,
+        TEMP: shared,
+        TMP: shared,
+        ...(marker !== undefined ? { LETHAL_TEST_PRIVATE_TMP: marker } : {}),
+      },
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    expect(existsSync(live)).toBe(true);
+    expect(r.exitCode).not.toBe(0);
+    const out = r.stdout.toString() + r.stderr.toString();
+    expect(out).toContain(`R1425: the temp folder ${shared} is not this test process's own`);
+    expect(out).toContain(" 0 pass");
+  });
+});
+
 describe("R375: removeScratchDirs", () => {
   test("tries every folder when the first fails, then throws one error naming it", () => {
     const first = runFolder();
