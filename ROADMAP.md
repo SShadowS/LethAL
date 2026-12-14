@@ -448,7 +448,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1400** · Replay evidence and the prune's qualification are stored when the tier-slowdown monitor read nothing: 'not triggered' is taken as 'not slowed', so a slowed BC tier's data can be lent to later runs · [R1400.md](docs/roadmap/R1400.md) · tracked: PR-847
 - **R1402** · The reach prune's `on` mode has never run on Document Output: no run shows that its verdicts equal an unpruned run's there · [R1402.md](docs/roadmap/R1402.md) · closed 2026-12-14 — not run, by the orchestrator's ruling: `on` stays off and not recommended on Document…
 - **R1406** · On al-runner v3, survivors that rest on a test run ALONE (after a baseline refusal cut its codeunit) are checked against BC in one DO codeunit only: 9 of its 41 judgeable ones were false · [R1406.md](docs/roadmap/R1406.md) · tracked: PR-856
-- **R1409** · Resume, then --skip-known-survivors: a survivor copied from an older run can win over a newer run's measured kill, so the mutant is skipped as a known survivor · [R1409.md](docs/roadmap/R1409.md) · tracked: PR-857
+- **R1409** · A survivor from an older run wins over a newer run's measured kill: --skip-known-survivors skips the mutant when the newer run was interrupted, and a resume copies the old verdict back · [R1409.md](docs/roadmap/R1409.md) · tracked: PR-857
 
 ## Product gaps a real project hits
 

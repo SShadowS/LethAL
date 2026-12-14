@@ -1865,7 +1865,15 @@ describe("ResultsStore: what lethal verify reads (C02-06)", () => {
       carryableVerdicts: [...CARRYABLE_VERDICTS],
     };
     expect(store.findResumableRun(query)).toBeNull();
-    expect(store.priorSurvivorKeys("P", "procedure", T_APP, [], [], [])).toEqual(aKeys);
+    // The verify run lends nothing; its measured rows can only REFUSE a skip (R1409).
+    const { newer, ...lent } = store.priorSurvivorKeys("P", "procedure", T_APP, [], [], []);
+    const { newer: newerBefore, ...lentBefore } = aKeys;
+    expect(lent).toEqual(lentBefore);
+    expect(newerBefore.size).toBe(0);
+    expect([...newer.values()].flat()).toEqual([
+      { runId: b, verdict: "survived" },
+      { runId: b, verdict: "killed" },
+    ]);
     expect(store.artifactRecordById(A0)?.runId).toBe(a);
 
     // Negative control: a row with A's backend and fingerprint and a survivor IS found, so the
