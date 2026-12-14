@@ -65,9 +65,9 @@ describe("ResultsStore", () => {
     store.close();
   });
 
-  test("R1409: newerVerdicts reads only what newer runs of the project measured, finished or not", () => {
+  test("R1409: newerVerdicts reads only what newer runs measured, finished or not, whatever the project path", () => {
     const store = new ResultsStore(":memory:");
-    const start = (projectPath = "/p") =>
+    const start = (projectPath = "/work/p") =>
       store.createRun({
         testScope: [],
         coverageMode: "procedure",
@@ -109,13 +109,15 @@ describe("ResultsStore", () => {
     store.db.run("INSERT INTO lost_batches (run_id, batch_index, note) VALUES (?, 1, 'gone')", [
       third,
     ]);
-    const other = start("/other");
-    store.recordMutant(other, mutantRow("killed", { astHash: "elsewhere" }));
+    // The path is stored as typed: another spelling of it hides nothing.
+    const other = start("./p");
+    store.recordMutant(other, mutantRow("killed", { astHash: "respelled" }));
     const current = start();
     store.recordMutant(current, mutantRow("killed", { astHash: "mine" }));
 
-    expect(store.newerVerdicts("/p", lending, current)).toEqual(
+    expect(store.newerVerdicts(lending, current)).toEqual(
       new Map([
+        [key("respelled"), [{ runId: other, verdict: "killed" }]],
         [
           key("m"),
           [
@@ -126,7 +128,7 @@ describe("ResultsStore", () => {
         [key("lost"), [{ runId: third, verdict: "error" }]],
       ]),
     );
-    expect([...store.newerVerdicts("/p", lending, undefined).keys()]).toContain(key("mine"));
+    expect([...store.newerVerdicts(lending, undefined).keys()]).toContain(key("mine"));
     store.close();
   });
 
@@ -1865,15 +1867,7 @@ describe("ResultsStore: what lethal verify reads (C02-06)", () => {
       carryableVerdicts: [...CARRYABLE_VERDICTS],
     };
     expect(store.findResumableRun(query)).toBeNull();
-    // The verify run lends nothing; its measured rows can only REFUSE a skip (R1409).
-    const { newer, ...lent } = store.priorSurvivorKeys("P", "procedure", T_APP, [], [], []);
-    const { newer: newerBefore, ...lentBefore } = aKeys;
-    expect(lent).toEqual(lentBefore);
-    expect(newerBefore.size).toBe(0);
-    expect([...newer.values()].flat()).toEqual([
-      { runId: b, verdict: "survived" },
-      { runId: b, verdict: "killed" },
-    ]);
+    expect(store.priorSurvivorKeys("P", "procedure", T_APP, [], [], [])).toEqual(aKeys);
     expect(store.artifactRecordById(A0)?.runId).toBe(a);
 
     // Negative control: a row with A's backend and fingerprint and a survivor IS found, so the

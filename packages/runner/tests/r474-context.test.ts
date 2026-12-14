@@ -315,9 +315,19 @@ describe("R474: rule 2 carries only into an unchanged enclosing member", () => {
       expect(third.rows).toEqual([`${B} @8 killed`, `${B} @9 survived`]);
       expect(third.warned("history-newer-verdict")).toHaveLength(1);
       expect(third.warned("history-newer-verdict")[0]).toContain(
-        `run ${second.id} measured killed`,
+        `run ${second.id} recorded killed`,
       );
-      expect(third.warned("history-newer-verdict")[0]).toContain(`run ${second.id} measured error`);
+      expect(third.warned("history-newer-verdict")[0]).toContain(`run ${second.id} recorded error`);
+    });
+
+    test("history: the newer run spelled the project path another way, and its kill still counts", async () => {
+      const w = await world();
+      await w.run({});
+      await w.edit();
+      const second = await w.run({ ...KILLS_S, ...DIES_AFTER_S });
+      w.store.db.run("UPDATE runs SET project_path = './app' WHERE id = ?", [second.id]);
+      const third = await w.run(KILLS_S, { skipKnownSurvivors: true });
+      expect(third.rows).toContain(`${B} @8 killed`);
     });
 
     test("control: the same edit with no newer run still skips, and the run says what it cannot see (R474)", async () => {
@@ -341,8 +351,35 @@ describe("R474: rule 2 carries only into an unchanged enclosing member", () => {
       expect(third.ran).toContain(`${B}:8`);
       expect(third.warned("resume-recorded-not-carried")).toHaveLength(1);
       expect(third.warned("resume-recorded-not-carried")[0]).toContain(
-        `the newer run ${second.id} measured killed`,
+        `the newer run ${second.id} recorded killed`,
       );
+    });
+
+    test("control: a resume with no newer run carries, and says what it cannot see only after an edit (R474)", async () => {
+      const same = await world();
+      await same.run(DIES_AFTER_S);
+      const unedited = await same.run({}, { resume: "last" });
+      expect(unedited.ran).not.toContain(`${B}:8`);
+      expect(unedited.warned("resume-source-changed")).toEqual([]);
+      const w = await world();
+      await w.run(DIES_AFTER_S);
+      await w.edit();
+      const edited = await w.run({}, { resume: "last" });
+      expect(edited.ran).not.toContain(`${B}:8`);
+      expect(edited.warned("resume-source-changed")).toHaveLength(1);
+    });
+
+    test("resume: a skipped survivor of the old run and a newer measured survival are the same verdict", async () => {
+      const w = await world();
+      expect((await w.run({ [`${B}:9`]: "fail" })).rows).toEqual([
+        `${B} @8 survived`,
+        `${B} @9 killed`,
+      ]);
+      const second = await w.run(DIES_AFTER_S, { skipKnownSurvivors: true });
+      expect(second.rows).toEqual([`${B} @8 known-survivor`, `${B} @9 error`]);
+      expect((await w.run({})).rows).toContain(`${B} @8 survived`);
+      const fourth = await w.run({}, { resume: second.id });
+      expect(fourth.ran).not.toContain(`${B}:8`);
     });
 
     test("history after that resume: S is run, not skipped as a known survivor", async () => {

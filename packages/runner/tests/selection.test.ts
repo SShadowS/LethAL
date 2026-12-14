@@ -94,7 +94,6 @@ describe("filterHistory", () => {
     sites: new Set<string>(),
     recorded: { hash: "same", twins: null, dependencyHash: "dep" },
     faced: { byKey: new Map(), bySite: new Map() },
-    newer: new Map(),
   };
   const current = () => ({
     hash: "same",

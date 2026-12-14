@@ -273,6 +273,8 @@ const sameKnown = (a: string | null, b: string | null): boolean =>
 
 /** What `priorSurvivorKeys` (store.ts) reads from the latest finished run. */
 export interface PriorSurvivors {
+  /** R1407: the run these come from. Absent: no finished run, or it was refused. */
+  readonly runId?: number;
   /** Every survivor row's identity key. */
   readonly keys: ReadonlySet<string>;
   /** Every survivor row's `twinSiteOf(file, tuple)`, for rule 2. */
@@ -285,17 +287,15 @@ export interface PriorSurvivors {
     readonly byKey: ReadonlyMap<string, FacedTests>;
     readonly bySite: ReadonlyMap<string, FacedTests>;
   };
-  /** R1409: what runs newer than this one measured (`newerDifferentVerdict`). */
-  readonly newer: NewerVerdicts;
 }
 
-/** R1409: one verdict a run newer than the lending one measured, with that run. */
+/** R1409: one verdict a run newer than the lending one recorded for a mutant it did not copy, with that run. */
 export interface NewerVerdict {
   readonly runId: number;
   readonly verdict: string;
 }
 
-/** R1409: what newer runs of the project measured, by `looseMutantKey`, newest run first (`ResultsStore.newerVerdicts`). */
+/** R1409: what newer runs in the store measured, by `looseMutantKey`, newest run first (`ResultsStore.newerVerdicts`). */
 export type NewerVerdicts = ReadonlyMap<string, readonly NewerVerdict[]>;
 
 /**
@@ -330,7 +330,6 @@ export const NO_PRIOR_SURVIVORS: PriorSurvivors = {
   sites: new Set(),
   recorded: { hash: null, twins: null, dependencyHash: null },
   faced: { byKey: new Map(), bySite: new Map() },
-  newer: new Map(),
 };
 
 export function filterHistory(
