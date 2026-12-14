@@ -64,6 +64,16 @@ each one fits the prediction. (a) is now 36 requests, about 10 minutes.
 If (a) holds on both, d1, d1k and (b) still speak for 0419267d4 only. For later builds the guard is part 2's gate fact, and its
 pre-commitment is recorded on the build that is `current` then.
 
+## Results so far, and the rulings of 2026-12-14 (written before d2 and (b) ran)
+- **(a): as predicted on both builds,** identical rows, 3 rounds. Both mid cuts moved the same 4 rows; no tail cut moved one.
+- **d1 and d1k: zero findings.** 372 pairs (112 survivors, 97 kills), no row moved. 15 survivors and 65 kills were measured alone and not compared.
+- **Option 2 (uncut confirm and reproduction): not built.** Measured over the 97 kills: one uncut run adds 0.24 s of test time and 1.0 to 2.7 s of
+  daemon starts per kill, so 2.5 to 6 s for the two runs, and with exception 1 there is no guard on the 44 (45%) whose uncut run ends the daemon. **Option 1:
+  not now;** it stays below as the cheap extra.
+- **d2 runs once, on c45721d7d,** the build sessions now use, not on 0419267d4. Its stored rows come from a71594324, so a survivor that does not pass with the cut on
+  c45721d7d is listed and replaced, as below. The draw: SHA-256 of `PR-750 d2` and the mutant id, ascending, within each group. The exact counts go to the
+  orchestrator first; the go holds if it needs 2 hours or less. It stops at the first batch with a moved row, and can be stopped and continued between batches.
+
 ## Part 1: the measurements
 Comparison: status, and a refusal's reason (`rowsClass`), per test. Evidence stays in `/coord/handoff/PR-750/`; it is private partner data.
 
