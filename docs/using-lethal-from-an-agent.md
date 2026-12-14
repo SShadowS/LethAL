@@ -1279,6 +1279,11 @@ Stated so a consumer does not read an absence as a finding.
   assumption (any assumption, not only this one). Fewer tests run: al-runner refuses calls it has not
   measured without a client (CurrentClientType, `Page.Run` with a record, a request page with a
   handler). On PaymentPractices' header table it then agreed with BC on every kill and every survivor.
+  - **It can refuse every test.** The refusal reads "the login: which login events BC raises in a session without a client
+    (--no-client) is not pinned, and this test codeunit can see what the login leaves" (upstream #10683, open). On Document
+    Output (al-runner edge-c45721d7d, 2026-12-14) the first 10 test codeunits were refused whole, and the run stopped with
+    `al-runner-v3-baseline-uniformly-refused`. Then `noClient` cannot be used to compare with bcdev: take it out, and read a
+    v3 kill that BC does not give against the `GuiAllowed` branches.
 - `"ciSessionKind": "client" | "headless"` (top level, no default; R1168, PR-307) names the session kind your own CI runs
   tests in. `--ci-session-kind client|headless` overrides it (flag, then config, then unset), for a config file you may
   not edit (PR-311).

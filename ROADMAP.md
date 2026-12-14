@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**100 of 1371 records have work left (`tracked: PR-NNN` names the coord task).**
+**101 of 1373 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -449,6 +449,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1402** · The reach prune's `on` mode has never run on Document Output: no run shows that its verdicts equal an unpruned run's there · [R1402.md](docs/roadmap/R1402.md) · closed 2026-12-14 — not run, by the orchestrator's ruling: `on` stays off and not recommended on Document…
 - **R1406** · On al-runner v3, survivors that rest on a test run ALONE (after a baseline refusal cut its codeunit) are checked against BC in one DO codeunit only: 9 of its 41 judgeable ones were false · [R1406.md](docs/roadmap/R1406.md) · tracked: PR-856
 - **R1409** · Resume, then --skip-known-survivors: a survivor copied from an older run can win over a newer run's measured kill, so the mutant is skipped as a known survivor · [R1409.md](docs/roadmap/R1409.md) · tracked: PR-857
+- **R1410** · `--confirm-from` does not see a noted survivor as noted when a SingleInstance carry-walk note stands before `[v3-refused-test-nearby]`: 118 of 6,090 in PR-717's U2 · [R1410.md](docs/roadmap/R1410.md) · tracked: PR-858
 
 ## Product gaps a real project hits
 
@@ -1312,7 +1313,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1276** · The daemon-churn guard's unit: one mutant's refusals can stop a whole session (ServiceDeclaration: one mutant closed the daemon 50 times in a row, then about 345 mutants went unscored); proposed: a per-mutant cap of 9 refusal closes beside the unchanged session guard · [R1276.md](docs/roadmap/R1276.md) · done (d482c0697, PR-545) — a per-mutant cap of 9 LIVE refusal closes; a capped finish does not reset the…
 - **R1277** · DO's refusal families by coverage cost (c6): of the top 6, five are still refused on main-652f16918 (#8592's new key shape, #8254, #8219, #8486, #8213) and #8172's shape now runs; BC 28.4 answers every refused shape, so all five went to al-runner as data and nothing needed a new issue · [R1277.md](docs/roadmap/R1277.md) · tracked: PR-774
 - **R1279** · A hybrid run (al-runner-v3's verdict where a gate trusts it, BC for the rest) could trust 43-55% of DO's mutants (46-77% of BC's test time) once upstream #8002 is fixed: built (PR-556), not yet usable (no proven configuration) · [R1279.md](docs/roadmap/R1279.md) · tracked: PR-775
-- **R1282** · What stands between al-runner's verdicts and BC's on DO (PR-551): over 6,953 joined mutants, v3 current misses 781 BC kills (777 of them #8002) and adds 117 (112 are tests BC's headless session cannot pass); a safe trust rule saves about 0.5% of BC's time today and would cover 94% of mutants once #8002, and on Queue #7854's system-table permission denial, are fixed · [R1282.md](docs/roadmap/R1282.md) · tracked: PR-744
+- **R1282** · What stands between al-runner's verdicts and BC's on DO (PR-551): over 6,953 joined mutants, v3 current misses 781 BC kills (777 of them #8002) and adds 117 (112 are tests BC's headless session cannot pass); a safe trust rule saves about 0.5% of BC's time today and would cover 94% of mutants once #8002, and on Queue #7854's system-table permission denial, are fixed · [R1282.md](docs/roadmap/R1282.md) · tracked: PR-860
 - **R1283** · Lever #1 of the hybrid gate (PR-563: 207 Email rows, 46,850 s of BC time held by G5) is COMPANY STATE, not al-runner: bc4's company has a "CDO Setup" row, so DO's license gate opens and the test reaches template discovery; al-runner's fresh company has none, so DO runs unlicensed on that path · [R1283.md](docs/roadmap/R1283.md) · closed 2026-12-10 — merged into R1279: the project's reference has no such setup row (answered), so v3 stays…
 - **R1284** · A same-server pause-and-resume re-runs every error: decide a resume carry (or a cross-resume warm cache) from a master-pin measurement · [R1284.md](docs/roadmap/R1284.md) · closed 2026-12-01 — no resume carry needed on master; PR-538 leaves no unstable rows, measured by resume565…
 - **R1286** · VERIFY's CLI-spawning script tests time out at the default 5 s when load rises DURING the run: the 15 s per-test timeout is chosen from pressure at START only, so a quiet start and a busy middle fails a clean head · [R1286.md](docs/roadmap/R1286.md) · done (8247a77b8)
@@ -1411,7 +1412,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1393** · Scale R1327's echo drop to a full DO run: price the entries and wall-time saving over DO's whole mutants phase, interleaved and load-named, not by whole-run instructions · [R1393.md](docs/roadmap/R1393.md) · tracked: PR-782
 - **R1394** · The timed A/B arm scripts' start check waits for low load only, never for heat, so a hot idle box passes it and the heat rule cuts the arm minutes later · [R1394.md](docs/roadmap/R1394.md) · closed 2026-12-13 — the heat rule in the slot (PR-844, R1398) covers the start check
 - **R1396** · `scripts/heat-rule.test.ts` "above, then below within the bound" races the wall clock: on a loaded box heavy-slot.sh reads the cooled sensor first, never waits, and the test fails · [R1396.md](docs/roadmap/R1396.md) · done (4a83a7e58)
-- **R1399** · Leg C's `entry-no-cross-rows` and `entry-no-cross-isolatedstorage` compare nothing: PR-442's writer ends with an `asserterror`, which rolls back the row and the isolated storage it just wrote · [R1399.md](docs/roadmap/R1399.md) · tracked: PR-846
+- **R1399** · Leg C's `entry-no-cross-rows` and `entry-no-cross-isolatedstorage` compare nothing: PR-442's writer ends with an `asserterror`, which rolls back the row and the isolated storage it just wrote · [R1399.md](docs/roadmap/R1399.md) · done (13de998b6)
 - **R1397** · server1's suspend log now holds `boot` and `shutdown` lines, which `sleep-log.ts` rejects: the whole log reads as unreadable, and every run's timings are marked void · [R1397.md](docs/roadmap/R1397.md) · done (659498aa9)
 - **R1398** · The heat rule's limits are out of date (admit below 90 C, stop at 60% of 10 min at 100 C): the heavy slot hardly admits, and the stop and the cores are not part of the slot · [R1398.md](docs/roadmap/R1398.md) · done (9e93ddb41)
 - **R1405** · On bcdev, killingTest and killPosition can change with the server's speed alone: same tests, same order, same first failing test, but a slow server cuts a walk into more calls and the confirmation replays only the last one (15 of 115 re-run kills on DO) · [R1405.md](docs/roadmap/R1405.md) · closed 2026-12-13 — a measured limit, no fix planned (orchestrator's ruling). No verdict moved in the 115…
@@ -1419,6 +1420,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1403** · For which suite shapes does bcdev's kill ledger cost more than it saves? On E-Mail a run without it cost 0.69 of one with it (one real pair, and a replay agrees); on Subscribers the replay says the ledger wins · [R1403.md](docs/roadmap/R1403.md) · tracked: PR-850
 - **R1404** · A very long seeding run would store no replay evidence even on a healthy tier: one hot stretch refuses the rest of the run, and 3 of 3 earlier healthy runs of 7,500 readings or more had one · [R1404.md](docs/roadmap/R1404.md) · closed 2026-12-14 — by the orchestrator's ruling nobody will store evidence from a full-area seeding run, so…
 - **R1407** · --skip-known-survivors skips nothing when a run of another scope came in between in the same store: it reads only the project's latest finished run, and its warning does not say how to avoid that · [R1407.md](docs/roadmap/R1407.md) · tracked: PR-854
+- **R1411** · LethAL advises `alRunnerV3.noClient`, but on Document Output al-runner refuses every test codeunit it tried without a client, and no LethAL message says that the setting is the cause · [R1411.md](docs/roadmap/R1411.md) · tracked: PR-859
 
 ---
 

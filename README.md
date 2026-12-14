@@ -1038,6 +1038,10 @@ a LethAL feature or a mode.
   `executionContexts[].noClient: true`. It is not the default because al-runner refuses calls it has not
   measured for a session without a client (CurrentClientType, `Page.Run` with a record, a request page with
   a handler), so fewer tests run: on two Microsoft apps, 5 green tests became 1, and 27 became 18.
+  **It can refuse every test.** On Document Output (al-runner edge-c45721d7d, 2026-12-14) the first 10 test
+  codeunits were refused whole ("the login: which login events BC raises in a session without a client
+  (--no-client) is not pinned", upstream #10683, open), and LethAL stops there with
+  `al-runner-v3-baseline-uniformly-refused`. Take `noClient` out to run; the GUI branches then differ from bcdev.
 
   **How much AL this affects, measured** (`scripts/measure-gui-guarded.ts`, 2026-07-31, whole app):
   **62 of 19,850 mutation sites (0.3%) sit lexically inside a `GuiAllowed`- or `Confirm`-guarded
