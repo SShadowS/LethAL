@@ -19,6 +19,9 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
   (R1410), so an older pair that holds one is refused: run the confirm again.
 - **`--confirm-noted only-alone`** (PR-858): `--confirm-from` sends only the survivors marked `[v3-only-alone-tests]` (R1406), and the merge
   says how many noted mutants were left out. The default sends every noted mutant, as before.
+- **The summary at the end of a run says which survivors no test reached** (PR-861, R1289). "SURVIVORS BY PROCEDURE" now counts the
+  survivors no test reached (add a test case) apart from those a test reached (check the result), in total and per procedure. The
+  counts follow the same rule as `lethal explain`. Only the printed text changes: no verdict, no score and no report field.
 - **`--skip-known-survivors` says so when it skips nothing** (PR-854, R1407). A new warning, `history-nothing-skipped`, comes when no
   mutant matched a survivor of the latest finished run and no other `history-*` warning says why. It lists the possible reasons. It and
   `history-hidden-files-changed` name the remedy for alternating scopes: one results store per scope (`--db`). No verdict and no skip changes.

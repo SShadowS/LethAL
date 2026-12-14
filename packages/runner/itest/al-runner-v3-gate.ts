@@ -19,6 +19,8 @@ import {
   ENTRY_CARRY_PREFIX,
   STOP_EARLIER_KILLER_FACT,
   STOP_GROUPS_FACT,
+  TAIL_CUT_FACT,
+  TAIL_CUT_WEAK,
   V3_ENTRY_FACTS,
 } from "../src/al-runner-v3-contract";
 import { applyTPin, pinnedFactMatches } from "../src/al-runner-v3-pins";
@@ -630,7 +632,7 @@ export function knownDifferencesRefusal(
 
 /**
  * Leg C's defect facts: each must read `defect-present` (r6; `none-selected-exit` since r7, R632;
- * `refusal-row-shape` since r9, R639). Every other fact of the 53 is a contract or capability fact and
+ * `refusal-row-shape` since r9, R639). Every other fact of the 54 is a contract or capability fact and
  * must read `matches`, except the warn facts.
  */
 export const V3_DEFECT_FACTS = [
@@ -657,9 +659,11 @@ export const V3_DEFECT_FACTS = [
  * fact and stop-groups. PR-442: 52, the 14 `entry-no-cross-*` facts (`V3_ENTRY_FACTS`, outside
  * `V3_CAPABILITY_FACTS`; a `diverged` only prints `al-runner-v3-entry-carry` or `al-runner-v3-entry-probe-dead`).
  * PR-452: 53, the fact `stop-groups-earlier-killer` (`STOP_EARLIER_KILLER_FACT`, gate-only; a `diverged` only prints
- * `al-runner-v3-stop-groups-earlier-killer-moved`).
+ * `al-runner-v3-stop-groups-earlier-killer-moved`). R1390: 54, the fact `tail-cut-keeps-rows` (`TAIL_CUT_FACT`,
+ * gate-only; its `diverged` is a gate-fail, and a `matches` with the `TAIL_CUT_WEAK` note prints
+ * `al-runner-v3-tail-cut-fact-weak`).
  */
-export const V3_LEG_C_FACTS = 53;
+export const V3_LEG_C_FACTS = 54;
 
 /** F4 (R639): leg C's per-fact log line, with `measured` whole. */
 export const legCFactLine = (f: {
@@ -715,6 +719,13 @@ export function classifyLegC(
       lines.push(`pin-mismatch: ${f.fact}: pinned ${p.verdict}, read ${f.verdict}`);
       held = true;
     }
+    // R1390: a `matches` that proves little changes no outcome, but whoever moves `current` must see it, and file it.
+    if (
+      f.fact === TAIL_CUT_FACT &&
+      f.verdict === want &&
+      f.measured?.includes(TAIL_CUT_WEAK) === true
+    )
+      lines.push(`al-runner-v3-tail-cut-fact-weak: ${f.fact}: ${TAIL_CUT_WEAK}`);
     if (f.verdict === want) continue;
     // R633 I1: what v3 returned, so the receipt itself carries the evidence.
     const m = f.measured !== undefined ? ` (measured ${f.measured.slice(0, 300)})` : "";

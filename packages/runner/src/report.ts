@@ -3495,6 +3495,31 @@ export function survivorReachOf(
   return "not-decided";
 }
 
+/**
+ * PR-861: one survivor row's reach. `lethal explain` and the console summary both read it, so the two cannot disagree.
+ *
+ * R252: with coverage not measured, the reach states that name coverage ("covered-but-unreached",
+ * "unreached-and-uncovered") would state a coverage fact no one collected. Only the mutant's own
+ * measured reach is kept; everything else is not decided.
+ */
+export function survivorReachOfRow(
+  m: Pick<
+    MutantOutcome,
+    "coverageAttribution" | "guardObserved" | "guardReached" | "reachGrain" | "carried"
+  >,
+): SurvivorReach {
+  if (m.coverageAttribution === undefined)
+    // R1317: a carried row has `guardReached` only with the run that measured it.
+    return m.guardReached === true ? "reached-unnoticed" : "not-decided";
+  return survivorReachOf(
+    m.coverageAttribution,
+    guardEvidenceOf(m.guardObserved),
+    m.guardReached,
+    m.reachGrain,
+    m.carried === true,
+  );
+}
+
 /** What each `SurvivorReach` state means. Co-located with the type, as every registry here is. */
 export const REACH_INTERPRETATIONS: Record<SurvivorReach, Interpretation> = {
   "reached-unnoticed": {
@@ -5439,7 +5464,42 @@ export function renderConsole(r: SessionReport): string {
   if (r.survivorsByProcedure.length > 0) {
     const shown = r.survivorsByProcedure.slice(0, 10);
     lines.push(`SURVIVORS BY PROCEDURE (${r.survivorsByProcedure.length} with survivors):`);
+    // PR-861: the two kinds of survivor need different work. A run that measured no reach says nothing about it.
+    const reachOf = new Map(
+      r.mutants
+        .filter((m) => m.verdict === "survived")
+        .map((m) => [`${m.file}::${m.mutantCode}`, survivorReachOfRow(m)] as const),
+    );
+    const countReach = (reaches: Iterable<SurvivorReach | undefined>) => {
+      const n = { unreached: 0, reached: 0, unknown: 0 };
+      for (const reach of reaches) {
+        if (reach === "covered-but-unreached" || reach === "unreached-and-uncovered") n.unreached++;
+        else if (reach === "reached-unnoticed") n.reached++;
+        else n.unknown++;
+      }
+      return n;
+    };
+    const all = countReach(reachOf.values());
+    const measured = all.unreached + all.reached > 0;
+    if (measured) {
+      const parts = [
+        ...(all.unreached > 0
+          ? [`${all.unreached} never reached: no test ran the changed code, so add a test case`]
+          : []),
+        ...(all.reached > 0
+          ? [`${all.reached} reached: tests ran it and still passed, so check its result`]
+          : []),
+        ...(all.unknown > 0 ? [`${all.unknown} unknown`] : []),
+      ];
+      lines.push(`  ${parts.join("; ")}. See each: lethal explain <report.json> --suggest`);
+    }
     for (const g of shown) {
+      const n = countReach(g.survivorCodes.map((c) => reachOf.get(`${g.file}::${c}`)));
+      const split = [
+        ...(n.unreached > 0 ? [`${n.unreached} never reached`] : []),
+        ...(n.unknown > 0 ? [`${n.unknown} unknown`] : []),
+      ];
+      const reachNote = measured && split.length > 0 ? ` (${split.join(", ")})` : "";
       const where =
         g.procedureName !== ""
           ? g.procedureName
@@ -5447,7 +5507,7 @@ export function renderConsole(r: SessionReport): string {
             ? g.coverageArmNames.join("/")
             : "<object>";
       lines.push(
-        `  ${g.survived.toString().padStart(3)} survived  ${g.codeunitName}.${where}  (${g.killed} killed, ${g.noCoverage} no-coverage)`,
+        `  ${g.survived.toString().padStart(3)} survived${reachNote}  ${g.codeunitName}.${where}  (${g.killed} killed, ${g.noCoverage} no-coverage)`,
       );
     }
     if (r.survivorsByProcedure.length > shown.length) {

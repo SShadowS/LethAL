@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { V3_DEFECT_FACTS, classifyLegC } from "../itest/al-runner-v3-gate";
 import {
+  TAIL_CUT_FACT,
   type V3ContractResult,
   type V3Fact,
   V3_CAPABILITY_FACTS,
@@ -264,8 +265,9 @@ describe("PR-117 (M-2): a capability fact diverged only in its batch half passes
   });
 
   test("no hand pin's legC has a capability key (a pin mismatch would turn a passing diverged into held)", () => {
+    // R1390: and none has the tail-cut fact, whose `diverged` must always fail the gate
     for (const p of V3_BUILD_PINS)
-      for (const n of V3_CAPABILITY_FACTS)
+      for (const n of [...V3_CAPABILITY_FACTS, TAIL_CUT_FACT])
         expect(Object.hasOwn(p.legC, n), `${p.id} ${n}`).toBe(false);
   });
 });
