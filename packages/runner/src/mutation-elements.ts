@@ -94,6 +94,9 @@ export interface ElementsReport {
       readonly mutationScore: SessionReport["mutationScore"];
       readonly notRunAtBaseline?: SessionReport["notRunAtBaseline"];
       readonly survivorsBesideUnrunTests?: SessionReport["survivorsBesideUnrunTests"];
+      /** R199: for the page's scope box: a run stopped early, and `notRunLine`, which goes beside every score (PR-381). */
+      readonly timeBudget?: SessionReport["timeBudget"];
+      readonly notRunText?: string;
     };
   };
 }
@@ -203,7 +206,7 @@ export function lossesFor(report: SessionReport): string[] {
   const notRunText = notRunLine(report);
   if (notRunText !== undefined) {
     losses.push(
-      `${notRunText}: the page's score is the viewer bundle's own and carries no qualification. The text is on each survivor's description and in config.lethal (PR-381, R1197).`,
+      `${notRunText}: the viewer's own score carries no qualification. The text is on each survivor's description and in config.lethal (PR-381, R1197).`,
     );
   }
   if (report.backend === BCDEV_CLIENT && !isClientFencedMode(report.coverageMode)) {
@@ -212,12 +215,12 @@ export function lossesFor(report: SessionReport): string[] {
     );
   }
   losses.push(
-    "the run's validity caveats, reliability and scope narrowing are NOT RENDERED: the schema " +
-      "describes MUTANTS, not the run that produced them, so a narrowed run's page looks like a " +
-      "full project's. They travel with the file in `config.lethal.validity` (R199) for any " +
-      "consumer that reads the artifact rather than the page; a reader of the page still needs " +
-      "telling, and the score it shows 'of total' counts no-coverage against the suite where " +
-      "LethAL's does not.",
+    "the run's validity caveats, reliability and scope narrowing are NOT RENDERED by a viewer of " +
+      "the JSON: the schema describes MUTANTS, not the run that produced them, so a narrowed run " +
+      "looks like a full project's there, and its 'of total' score counts no-coverage against the " +
+      "suite where LethAL's does not. They travel with the file in `config.lethal.validity` (R199). " +
+      "The page of `--format mutation-elements-html` shows the scope, LethAL's score and the caveats' " +
+      "names above the viewer when the run did not measure the whole project.",
   );
   return losses;
 }
@@ -229,13 +232,49 @@ export const ELEMENTS_BUNDLE_INTEGRITY =
   "sha384-/dXYuoYRvO6rJ0FNtdKR+Hmq5iGrkkSDpc/TGgbSoReog26ZqhLhpSt4l+0Wwew2";
 
 /**
+ * R199: what the viewer does not show: that the score is not a whole project's, and which of its two figures is
+ * LethAL's. From the report's own `validity`; nothing for a run that measured the whole project. `reliability` alone does
+ * not say that: it stays `full` on a run stopped early and on a hybrid run's BC half, which only their caveats name.
+ */
+function scopeHeader(run: ElementsReport["config"]["lethal"]): string[] {
+  if (run.validity === undefined || run.counts === undefined)
+    throw new Error(
+      "this report has no `validity` or no `counts` (it is older than they are), so a page could not say what its score covers. Export it with --format mutation-elements, or run LethAL again.",
+    );
+  const { reliability, scoreDescribes, caveats, baselineTests } = run.validity;
+  const stoppedEarly = run.timeBudget !== undefined && run.timeBudget.afterMainPass !== true;
+  if (reliability === "full" && !caveats.includes("narrowed") && !stoppedEarly) return [];
+  const score = run.mutationScore === null ? "n/a" : `${(run.mutationScore * 100).toFixed(1)}%`;
+  const notInScore = [
+    ...(run.counts.noCoverage > 0 ? [`${run.counts.noCoverage} no-coverage mutant(s)`] : []),
+    ...(run.counts.knownSurvivors > 0
+      ? [`${run.counts.knownSurvivors} known survivor(s) carried from an earlier run`]
+      : []),
+  ];
+  const lines = [
+    `Scope: ${scoreDescribes}. Tests in the run: ${baselineTests.total}${caveats.includes("tests-narrowed") ? ", only part of the test suite" : ""}.`,
+    ...(stoppedEarly ? ["The run was stopped early, so not every mutant was measured."] : []),
+    `LethAL's mutation score: ${score}.${notInScore.length > 0 ? ` The viewer's "of total" figure also counts ${notInScore.join(" and ")} as not killed; LethAL's score leaves them out.` : ""}`,
+    ...(run.notRunText !== undefined ? [run.notRunText] : []),
+    `Run: ${reliability}. Caveats: ${caveats.join(", ")}.`,
+  ];
+  return [
+    '<div id="lethal-scope" role="note" style="font-family:sans-serif;padding:12px 16px;background:#fff3cd;color:#332701;border-bottom:2px solid #997404">',
+    "<strong>This is not a score for the whole project.</strong>",
+    ...lines.map((l) => `<p>${Bun.escapeHTML(l)}</p>`),
+    "</div>",
+  ];
+}
+
+/**
  * R1080: one HTML page that shows `report` with the Stryker `<mutation-test-report-app>` element.
  * LethAL ships no bundle: the viewer's browser fetches it from jsDelivr (pinned, integrity-checked),
  * so opening the page needs network access. The JSON is inlined in a script, so every `<` is
  * written as `<` (a source containing `</script>` cannot close the tag), and so are U+2028 and
  * U+2029 (line terminators that older script parsers reject inside a string).
+ * `inlineBundle` (only `scripts/export-mutation-elements.ts`, R178) puts the bundle's text in the page instead.
  */
-export function toMutationElementsHtml(report: ElementsReport): string {
+export function toMutationElementsHtml(report: ElementsReport, inlineBundle?: string): string {
   const json = JSON.stringify(report)
     .replace(/</g, "\\u003c")
     .replace(new RegExp(String.fromCharCode(0x2028), "g"), "\\u2028")
@@ -243,8 +282,11 @@ export function toMutationElementsHtml(report: ElementsReport): string {
   return [
     "<!doctype html>",
     '<html lang="en"><head><meta charset="utf-8"><title>LethAL mutation report</title>',
-    `<script src="${ELEMENTS_BUNDLE_URL}" integrity="${ELEMENTS_BUNDLE_INTEGRITY}" crossorigin="anonymous"></script>`,
+    inlineBundle !== undefined
+      ? `<script>${inlineBundle}</script>`
+      : `<script src="${ELEMENTS_BUNDLE_URL}" integrity="${ELEMENTS_BUNDLE_INTEGRITY}" crossorigin="anonymous"></script>`,
     "</head><body>",
+    ...scopeHeader(report.config.lethal),
     '<mutation-test-report-app title-postfix="LethAL"></mutation-test-report-app>',
     `<script>document.querySelector("mutation-test-report-app").report = ${json};</script>`,
     "</body></html>",
@@ -419,6 +461,8 @@ export async function toMutationElements(
           ...(report.survivorsBesideUnrunTests !== undefined
             ? { survivorsBesideUnrunTests: report.survivorsBesideUnrunTests }
             : {}),
+          ...(report.timeBudget !== undefined ? { timeBudget: report.timeBudget } : {}),
+          ...(notRunText !== undefined ? { notRunText } : {}),
         },
       },
     },
