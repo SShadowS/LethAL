@@ -1204,7 +1204,8 @@ lost. Give each scope its own store with `--db`. When a run with the flag skips 
 other warning explains it (areas cut by `--lines`, or an empty store).
 
 **When each flag pays.** `--skip-known-survivors` helps when you run the same scope again with the same test app, for example after an
-edit elsewhere: it leaves out survivors whose own procedure did not change. After any change to the tests it skips nothing, because a
+edit elsewhere: it leaves out survivors whose own procedure did not change. **After an edit to code that a skipped survivor calls, the old result may
+be wrong** (the same holds for a global or a table it uses): run without the flag before you trust the score (R474). After any change to the tests it skips nothing, because a
 new test is what might kill them. `--no-kill-ledger` (bcdev) can help in a first run where most mutants survive: the one measured
 pair, 318 mutants of one file, took 0.69 of the default's test time, but its kills took longer (R1235). Do not expect that figure elsewhere.
 
