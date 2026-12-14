@@ -65,6 +65,73 @@ describe("ResultsStore", () => {
     store.close();
   });
 
+  test("R1409: newerVerdicts reads only what newer runs measured, finished or not, whatever the project path", () => {
+    const store = new ResultsStore(":memory:");
+    const start = (projectPath = "/work/p") =>
+      store.createRun({
+        testScope: [],
+        coverageMode: "procedure",
+        testAppHash: "T",
+        testAppProven: true,
+        testAppDeps: "D",
+        identityScheme: IDENTITY_SCHEME,
+        buildSymbols: [],
+        projectPath,
+        backend: "bcdev",
+        appVersion: "1",
+        carryHidden: NO_HIDDEN,
+      });
+    const key = (astHash: string) => [astHash, "Sample", "Post", "conditional-boundary"].join("\0");
+    const lending = start();
+    store.recordMutant(lending, mutantRow("killed", { astHash: "own" }));
+    // Nothing a copied, uncovered or pruned row says was measured.
+    const second = start();
+    store.recordMutant(second, mutantRow("killed", { astHash: "copied", carried: true }));
+    store.recordMutant(second, mutantRow("known-survivor", { astHash: "lent" }));
+    store.recordMutant(second, mutantRow("no-coverage", { astHash: "uncovered" }));
+    store.recordMutant(
+      second,
+      mutantRow("survived", { astHash: "pruned", failureNote: "pruned: no test reaches it" }),
+    );
+    // Measured; the file, the twin number and the operator version do not matter.
+    store.recordMutant(
+      second,
+      mutantRow("killed", {
+        astHash: "m",
+        file: "Renamed.al",
+        identityOrdinal: 3,
+        operatorMajor: 2,
+      }),
+    );
+    const third = start();
+    store.recordMutant(third, mutantRow("survived", { astHash: "m" }));
+    store.recordMutant(third, mutantRow("killed", { astHash: "lost", batchIndex: 1 }));
+    store.db.run("INSERT INTO lost_batches (run_id, batch_index, note) VALUES (?, 1, 'gone')", [
+      third,
+    ]);
+    // The path is stored as typed: another spelling of it hides nothing.
+    const other = start("./p");
+    store.recordMutant(other, mutantRow("killed", { astHash: "respelled" }));
+    const current = start();
+    store.recordMutant(current, mutantRow("killed", { astHash: "mine" }));
+
+    expect(store.newerVerdicts(lending, current)).toEqual(
+      new Map([
+        [key("respelled"), [{ runId: other, verdict: "killed" }]],
+        [
+          key("m"),
+          [
+            { runId: third, verdict: "survived" },
+            { runId: second, verdict: "killed" },
+          ],
+        ],
+        [key("lost"), [{ runId: third, verdict: "error" }]],
+      ]),
+    );
+    expect([...store.newerVerdicts(lending, undefined).keys()]).toContain(key("mine"));
+    store.close();
+  });
+
   test("priorSurvivorKeys reads only the latest finished run for the project", () => {
     const store = new ResultsStore(":memory:");
     const r1 = store.createRun({

@@ -1281,6 +1281,37 @@ failed under it, whatever else covers it now. What a reused snapshot does not re
 environment's data (R192): a test that changed colour since that snapshot, with nothing newer on
 record, is not detected.
 
+**A resume refuses when a baseline test turned red under verdicts it carries (R1298).** A test that was green in an earlier run and
+is red now counted for some verdicts and not for others, so the report would mix two baselines. When a mutant depends on such a
+test, the run stops with `resume-baseline-drift-refused` and exit `1`, before it scores anything in that batch. The message names
+the tests, the run where each was green, and the number of mutants. Two ways on:
+- **Run without the resume flag.** Everything is scored on today's baseline.
+- **`--resume-run <id> --accept-baseline-drift`.** The run goes on, and the report has the caveat `resume-baseline-drift` and lists
+  the mutants in `resumeBaselineDrift.mutants`. A test in `resumeBaselineDrift.coverageUnknown` has mutants it cannot list. The
+  flag needs a resume flag, and the next resume needs it again.
+
+**If no test of a batch is green,** the resume stops with `resume-no-green-baseline-refused` when an earlier run has a kill or a
+survivor there, with the flag too: going on would record errors that keep those verdicts from being carried later. The verdicts are
+kept. Fix the cause, then resume the run that the message names.
+
+A test that was red and is green now does
+not refuse: the survivors it covers run again (R646, above).
+- **The cost:** in a run with several batches (`--max-guards-per-batch`), the refusal can come in a late batch. The refused run is never
+  resumed, so what it scored itself in earlier batches is scored again. The message gives that number. An `error` it recorded there is not in
+  the number: the next resume runs that mutant again too, also when the earlier run had a verdict for it (R1409). That costs time, not a verdict.
+- **A reused baseline is not a new grade.** On bcdev a resume can reuse the stored baseline without running the tests, so it does not
+  see a test that turned red since. To have the tests checked again, start without the resume flag.
+
+**An old verdict is reused only if no newer run measured a different one (R1409).** This holds for `--skip-known-survivors` and for a
+resume. "Newer" is any later run in the same results store, finished or not. If one recorded another verdict (a kill, a
+survival, a timeout or an error) for the mutant or for a twin of it, the old verdict is not reused. The warning names that run:
+`history-newer-verdict`, or the `newer-verdict` reason in `resume-recorded-not-carried`. Three limits:
+- **An edit to code a mutant calls is not seen while no newer run exists** (R474). When old verdicts are reused although the source
+  changed since they were measured, the run warns `history-source-changed` or `resume-source-changed`, and so does every later run
+  until a run measures them again. Run without the flag before you trust the score.
+- **A store with a run resumed before this fix can still hold a stale survivor.** One finished run without the flag settles it.
+- **A kill in another results store is not seen.**
+
 ### After verify (guidance)
 
 A verify `killed` proves the test kills that mutant in the installed build. Make it the record

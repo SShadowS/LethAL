@@ -41,7 +41,7 @@ import {
   scanTestPageSources,
 } from "../src/testpage-scan";
 import { servesTestApp } from "./helpers/proven-test-app";
-import { removeScratchDirs } from "./helpers/scratch";
+import { privateTmp, removeScratchDirs } from "./helpers/scratch";
 
 /**
  * PR-307 (R1168): label session-kind-sensitive tests, and the `ciSessionKind` setting with no default.
@@ -698,10 +698,11 @@ describe("PR-307: every path reads the setting from the one config load", () => 
     before = new Set(readdirSync(tmpdir()));
   });
   afterEach(() => {
+    const tmp = privateTmp();
     removeScratchDirs(
-      readdirSync(tmpdir())
+      readdirSync(tmp)
         .filter((d) => d.startsWith("lethal-") && !before.has(d))
-        .map((d) => join(tmpdir(), d)),
+        .map((d) => join(tmp, d)),
     );
   });
 

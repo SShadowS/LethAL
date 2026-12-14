@@ -18,6 +18,10 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
   measured on BC, four mutants of our own fixture. `lethal verify` changes too. What you lose: the two orders never share verdicts, so the first
   `--skip-known-survivors` run skips nothing, and an unfinished older run needs `--kill-ledger` to resume (the identity scheme, below, can refuse it too). Some mutants can also move from killed to
   survived, where the kill rested on the old order. `--no-kill-ledger` is the default and still accepted. al-runner-v3 does not change.
+- **A resume refuses when a baseline test turned red under verdicts it carries** (R1298). A test that was green in an earlier run of the
+  resume chain and is red now stops the resume with exit `1` when a mutant depends on it, before that batch is scored. New flag
+  `--accept-baseline-drift` goes on, except in a batch with no green test. The campaign fence denies the flag. The caveat `resume-baseline-drift` and `resumeBaselineDrift.mutants` now name only mutants that
+  depend on a test turned red; a test turned green is in `resumeBaselineDrift.tests` and the warning, with no caveat.
 - **tree-sitter-al 4.6.0 to 5.4.0; the identity scheme is now 49** (PR-751, R14). What you lose: results stored by an earlier version
   (history, `--resume` and equivalence marks) are not used, so the next run measures every mutant again. Marks files (`lethal.equivalent.json`) need
   `"identityScheme": 49` after you re-check each mark against a fresh report. LethAL now also keeps a list of the
@@ -153,6 +157,11 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 
 ### Fixed
 
+- **An old verdict no longer wins over a newer run's different one** (PR-857, R1409). After an edit outside a mutant's own procedure,
+  `--skip-known-survivors` could skip a mutant that a newer, interrupted run had killed, and a resume could copy an old survivor or an old
+  kill past a newer verdict. Now the mutant runs again, and the warning (`history-newer-verdict`, or a reason in `resume-recorded-not-carried`)
+  names the newer run. New warnings `history-source-changed` and `resume-source-changed`: old verdicts were reused although the source changed.
+  **A results store with a run resumed before this fix can still hold a stale survivor:** one finished run without the flag settles it.
 - **The `large-method` warning reads the real emitted text, and a quarantine names the suspect** (R826, R875, GitHub
   #28). The warning now measures the largest method in the text LethAL actually emits, instead of estimating it, so it
   catches files the estimate missed (2 of 24 on DC and DO), and it no longer fires on a long chain whose method is small.

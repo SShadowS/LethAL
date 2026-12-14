@@ -478,6 +478,7 @@ export const DRY_RUN_REFUSED = [
   "request-ceiling-ms",
   "no-group-runs",
   "retry-stranded",
+  "accept-baseline-drift",
   "stop-hung-sessions",
   "kill-ledger",
   "no-kill-ledger",
@@ -745,6 +746,8 @@ export interface RunCliConfig {
    * time and blocks every mutant behind it.
    */
   readonly retryStranded?: boolean;
+  /** R1298: `--accept-baseline-drift`, only with a resume flag. See `SessionConfig.acceptBaselineDrift`. */
+  readonly acceptBaselineDrift?: boolean;
   /**
    * R48: `--allow-large-run` opts out of the pre-flight size refusal — see
    * `LARGE_RUN_MUTANT_THRESHOLD`.
@@ -1371,6 +1374,10 @@ RUN — cost and recovery
   --resume-run <id>          resume a specific run id
   --retry-stranded           on resume, retry mutants that left the server stuck (skipped by default:
                              a mutant that never terminates blocks every mutant behind it)
+  --accept-baseline-drift    on resume, go on when a baseline test that was green in an earlier run
+                             is red now and verdicts depend on it. Refused by default: the report
+                             would mix two baselines. With it, the report lists the mutants it can
+                             name. It does not cover a batch with no green test (R1298)
   --stop-hung-sessions       let LethAL END THE BC SESSION running a mutant that exceeds its
                              budget, so a never-terminating mutant scores timeout-killed instead
                              of quarantining the run. OFF by default: it stops a session on your
@@ -1705,6 +1712,8 @@ export const RUN_FLAGS = {
   "resume-run": { type: "string" },
   // R53: see `RunCliConfig.retryStranded`.
   "retry-stranded": { type: "boolean", default: false },
+  // R1298: see `RunCliConfig.acceptBaselineDrift`.
+  "accept-baseline-drift": { type: "boolean", default: false },
   // R53: see `RunCliConfig.stopHungSessions`.
   "stop-hung-sessions": { type: "boolean", default: false },
   // PR-472, R1412: see `RunCliConfig.killLedger`.
@@ -1798,6 +1807,7 @@ const RUN_ONLY_FLAGS = [
   "resume",
   "resume-run",
   "retry-stranded",
+  "accept-baseline-drift",
   "stop-hung-sessions",
   "kill-ledger",
   "no-kill-ledger",
@@ -2641,6 +2651,16 @@ export function parseCliConfig(argv: readonly string[]): CliConfig {
     : resumeRunId !== undefined
       ? { resume: resumeRunId }
       : {};
+  // (A dry run refuses the flag by its own name, below.)
+  if (
+    values["accept-baseline-drift"] === true &&
+    resume.resume === undefined &&
+    values["dry-run"] !== true
+  ) {
+    throw new Error(
+      "--accept-baseline-drift needs --resume or --resume-run <id>: only a resumed run carries verdicts that can rest on an earlier baseline (R1298)",
+    );
+  }
 
   // R3: `--selector-id`/`--control-id`/`--table-id` override the three injected object ids
   // (DEFAULT_SELECTOR_IDS) independently — see `resolveSelectorIds`'s doc comment for why three
@@ -2900,6 +2920,7 @@ export function parseCliConfig(argv: readonly string[]): CliConfig {
     ...resume,
     ...(values["allow-large-run"] === true ? { allowLargeRun: true } : {}),
     ...(values["retry-stranded"] === true ? { retryStranded: true } : {}),
+    ...(values["accept-baseline-drift"] === true ? { acceptBaselineDrift: true } : {}),
     ...(values["stop-hung-sessions"] === true ? { stopHungSessions: true } : {}),
     ...(values["kill-ledger"] === true ? { killLedger: true } : {}),
     ...(values["no-kill-ledger"] === true ? { killLedger: false } : {}),
@@ -5168,6 +5189,13 @@ async function tierHasQuarantineRecord(
   }
 }
 
+/** R1425: "kept" is said only of a folder that is there. This run never deletes one it keeps, so a missing one names the cause. */
+function keptScratchLine(dir: string, why: string): string {
+  return existsSync(dir)
+    ? `[lethal] kept scratch folder ${dir} (${why})`
+    : `[lethal] the scratch folder ${dir} is GONE: something outside this run deleted it`;
+}
+
 /**
  * R358: removes a session's temp scratch directory. Best-effort, like the other cleanups at the
  * end of a session: a failure (on Windows, usually a file a child process still holds open) is
@@ -5376,9 +5404,7 @@ export async function runFromCliWithAccept(
   try {
     report = await runInScratch();
   } catch (err) {
-    console.warn(
-      `[lethal] kept scratch folder ${scratchRoot} (the run failed; its files name the cause)`,
-    );
+    console.warn(keptScratchLine(scratchRoot, "the run failed; its files name the cause"));
     throw err;
   }
   const quarantined =
@@ -5391,7 +5417,7 @@ export async function runFromCliWithAccept(
         "the scratch folder is kept",
       )));
   if (quarantined) {
-    console.warn(`[lethal] kept scratch folder ${scratchRoot} (the run is quarantined)`);
+    console.warn(keptScratchLine(scratchRoot, "the run is quarantined"));
   } else {
     await removeScratchQuietly(scratchRoot);
   }
@@ -5641,6 +5667,7 @@ export async function runFromCliWithAccept(
               ...(parsed.killLedger !== undefined ? { killLedger: parsed.killLedger } : {}),
               ...(parsed.tierSlowdownStop === true ? { tierSlowdownStop: true as const } : {}),
               ...(parsed.retryStranded === true ? { retryStranded: true } : {}),
+              ...(parsed.acceptBaselineDrift === true ? { acceptBaselineDrift: true } : {}),
               ...(parsed.stopHungSessions === true ? { stopHungSessions: true } : {}),
               ...(equivalenceMarks !== undefined ? { equivalenceMarks } : {}),
               // R565: bcdev and envtool read dependency reports from the package cache alc compiles

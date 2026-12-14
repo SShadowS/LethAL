@@ -1039,6 +1039,11 @@ describe("PR-595: resume baseline drift", () => {
       backend: today(c.failToday, undefined, c.cov),
       resume: "last",
       retryStranded: true,
+      // R1298: green to red refuses without it (r1298-resume-drift-refusal.test.ts). Not given where nothing can be
+      // compared, so those tests also show that an unknown is no refusal.
+      ...(c.failToday !== undefined && c.dropSnapshot !== true
+        ? { acceptBaselineDrift: true }
+        : {}),
       emit: [emit],
     });
     const drift = events.flatMap((e) => (e.type === "resume-baseline-drift" ? [e] : []));
@@ -1055,8 +1060,13 @@ describe("PR-595: resume baseline drift", () => {
         earlier: [{ runId: s.first, grade: "green" }],
       },
     ]);
-    // coverage "none": every mutant ran every green test, so every executed mutant of the batch is listed.
-    const scored = s.report.mutants.map((m) => m.mutantCode).sort();
+    // coverage "none": Pond covered every mutant, so every mutant scored without it is listed. A carried survivor
+    // faced Pond in run 1 and is not.
+    expect(carried(s.report).length).toBeGreaterThan(0);
+    const scored = s.report.mutants
+      .filter((m) => m.carried !== true)
+      .map((m) => m.mutantCode)
+      .sort();
     expect(scored.length).toBeGreaterThan(0);
     expect(s.drift[0]?.mutants).toEqual(scored);
     expect(s.report.resumeBaselineDrift?.tests).toHaveLength(1);
@@ -1091,16 +1101,8 @@ describe("PR-595: resume baseline drift", () => {
     );
   });
 
-  test("an all-red baseline today still names every flipped test (review 5)", async () => {
-    const s = await driftCase({ failToday: "*" });
-    expect(s.drift).toHaveLength(1);
-    expect(s.drift[0]?.tests.map((t) => t.test).sort()).toEqual([
-      "Sandbox Tests.OverBudgetDetected",
-      "Sandbox Tests.Pond",
-      "Sandbox Tests.Space Step",
-    ]);
-    expect(s.report.validity.caveats).toContain("resume-baseline-drift");
-  });
+  // An all-red baseline today is refused, flag or not, and still names every flipped test (review 5):
+  // r1298-resume-drift-refusal.test.ts, "no test is green".
 
   test("an earlier run with no stored baseline that never scored the batch is not compared there (not unknown)", async () => {
     const s = await driftCase({ failToday: "Pond", dropSnapshot: true, unscoredFirst: true });

@@ -811,6 +811,7 @@ Cost and recovery:
 | `--resume` / `--resume-run <id>` | *(none)* | Continue an aborted run, reusing verdicts it already measured. With `--progress-out`, give each segment a new path: a resume refuses a file that already holds events rather than truncate it (R1253) |
 | `--retry-stranded` | `false` | On resume, retry mutants that left the server stuck. Skipped by default: a mutant that never terminates blocks every mutant behind it |
 | `--kill-ledger` | off | bcdev only. Try a procedure's earlier killers first, not the default fixed order (narrowest test first, then name). It can report a killable mutant as `survived`: it can move a test ahead of another test of its codeunit whose leftover state it needs to fail (R1412). `killingTest` and cost also move. A resume must use the same setting. `--no-kill-ledger` is the default, and still accepted |
+| `--accept-baseline-drift` | `false` | On resume, go on although a baseline test that was green in an earlier run is red now and verdicts depend on it. Refused by default, because the report would mix two baselines. With it, the report lists the mutants it can name. It does not cover a batch with no green test (R1298) |
 | `--allow-large-run` | `false` | Run more than 1,000 mutation sites |
 | `--workers <n>` | `1` | Must be 1; above 1 is refused for every backend |
 | `--isolate-tests` | `false` | `al-runner-v3` only: run every test alone. Refused on `bcdev` and where serve-entries is not available. Slower, and a run with it shares nothing with a run without it. See [Limits](#limits) |

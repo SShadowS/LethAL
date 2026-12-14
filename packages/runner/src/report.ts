@@ -430,7 +430,7 @@ export interface ResumeBaselineDrift {
     readonly now: "green" | "not-green";
     readonly earlier: readonly { readonly runId: number; readonly grade: "green" | "not-green" }[];
   }[];
-  /** Mutant codes whose verdict may rest on the other grade, sorted. */
+  /** Mutant codes that depend on a test turned red (R1298: `driftTouched`), sorted. */
   readonly mutants: readonly string[];
   /** Tests that turned red whose earlier green coverage no run stored: their mutants are not in `mutants`. */
   readonly coverageUnknown: readonly string[];
@@ -666,10 +666,11 @@ export const CAVEAT_INTERPRETATIONS: Record<Caveat, Interpretation> = {
   },
   "resume-baseline-drift": {
     meaning:
-      "A resumed run's baseline graded at least one test differently (green against not green) from an " +
-      "earlier run whose verdicts this report carries. Its coverage counted for some rows and not for " +
-      "others, so those rows rest on two different baselines. `resumeBaselineDrift` names each test, its " +
-      "grade per run, and the mutants whose verdict may rest on the other grade.",
+      "At least one baseline test was green in an earlier run whose verdicts this report carries and was " +
+      "red in this resumed run, and mutants depend on it. A resume refuses this by default; whoever ran it " +
+      "accepted it with `--accept-baseline-drift`. The test counted for some rows and not for others, so " +
+      "the report rests on two different baselines. `resumeBaselineDrift` names each test, its grade per " +
+      "run, and the mutants that depend on it.",
     entailedNegative:
       "A listed mutant's verdict is not comparable with another run's until the test is graded the same " +
       "way in both: a calendar-dependent test that passed yesterday and fails today moves every mutant " +
@@ -4407,7 +4408,10 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
   if (input.resumedFrom !== undefined) caveats.push("resumed");
   // PR-595 (R1298): derived from the drift's FLIPS (the folded events), never from the warning code. An unknown
   // comparison alone is said in the field and the console, not as this caveat.
-  if ((input.resumeBaselineDrift?.tests.length ?? 0) > 0) caveats.push("resume-baseline-drift");
+  // R1298: only a flip that touches a mutant, or may: any other flip is in the field and the warning.
+  const drift = input.resumeBaselineDrift;
+  if (drift !== undefined && drift.mutants.length + drift.coverageUnknown.length > 0)
+    caveats.push("resume-baseline-drift");
   // PR-456: derived from the carried ROWS (`mutant-carried` with `acrossRestart`), never the warning code.
   if (input.carriedAcrossRestart !== undefined) caveats.push("resumed-across-restart");
   if (input.untargetedTriggerCount > 0) caveats.push("untargeted-triggers");
@@ -5177,7 +5181,7 @@ export function renderConsole(r: SessionReport): string {
     const parts: string[] = [];
     if (drift.tests.length > 0)
       parts.push(
-        `${new Set(drift.tests.map((t) => t.test)).size} test(s) graded differently from an earlier carried run (${drift.mutants.length} mutant(s) may rest on the other grade${drift.coverageUnknown.length > 0 ? `; ${drift.coverageUnknown.length} red test(s) with no stored green coverage, their mutants not listed` : ""})`,
+        `${new Set(drift.tests.map((t) => t.test)).size} test(s) graded differently from an earlier carried run (${drift.mutants.length} mutant(s) depend on a test that turned red${drift.coverageUnknown.length > 0 ? `; ${drift.coverageUnknown.length} red test(s) with no stored green coverage, their mutants not listed` : ""})`,
       );
     if (drift.unknownRuns.length > 0)
       parts.push(
