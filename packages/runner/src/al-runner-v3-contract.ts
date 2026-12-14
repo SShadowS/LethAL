@@ -2608,7 +2608,7 @@ async function stopDaemonFact(
 ): Promise<V3Fact> {
   try {
     const dir = await writeStopApp(root, name, app, al);
-    const j = await withStopDaemon(env, root, dir, [], v3ChildEnv, run);
+    const j = await withStopDaemon(env, root, dir, [], undefined, run);
     return fact(name, "capability", j.verdict, expected, j.measured);
   } catch (err) {
     return fact(name, "capability", "unmeasurable", expected, String(err));
@@ -2638,12 +2638,15 @@ async function withStopDaemon<T>(
   root: string,
   dir: string,
   args: readonly string[],
-  childEnv: (extra?: Readonly<Record<string, string>>) => Record<string, string>,
+  serverEnv: Readonly<Record<string, string>> | undefined,
   run: (ask: (body: Record<string, unknown>) => Promise<StopAnswer>) => Promise<T>,
 ): Promise<T> {
   const cache = env.cacheDir !== undefined ? { ALRUNNER_CACHE: resolve(env.cacheDir) } : undefined;
   const spawn: ServerSpawnFn = (argv) =>
-    (env.serveSpawn ?? defaultServerSpawn)(argv, { cwd: root, env: childEnv(cache) });
+    (env.serveSpawn ?? defaultServerSpawn)(argv, {
+      cwd: root,
+      env: v3ChildEnv({ ...cache, ...serverEnv }),
+    });
   const s = new AlRunnerServer(absToolPath(env.alRunnerPath), spawn, [], "serve");
   try {
     await s.start(SERVE_DEADLINE_MS, [], SERVE_TEST_TIMEOUT_S, [
@@ -3033,7 +3036,7 @@ export async function tailCutFact(env: V3ProbeEnv, root: string): Promise<V3Fact
         root,
         dir,
         ["--bc-version", env.bcVersion, "--no-download"],
-        (extra) => v3MutantDaemonEnv(extra), // the cut rows LethAL trusts come from mutant daemons
+        v3MutantDaemonEnv(), // the cut rows LethAL trusts come from mutant daemons
         (ask) => ask(TAIL_CUT_REQUESTS[k]),
       ).catch((err) => ({ failed: String(err) }));
     const uncut = await send("uncut");
