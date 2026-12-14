@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**79 of 1390 records have work left (`tracked: PR-NNN` names the coord task).**
+**80 of 1391 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -458,6 +458,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1418** · In a file with lone CR line ends, mutants are reported on the wrong line, and a removed call before a `//` comment can give AL that does not parse · [R1418.md](docs/roadmap/R1418.md) · closed 2026-12-14 — a limit, by the orchestrator's ruling: 2 files in BC.History, both without code, and 0 in…
 - **R1419** · al-runner v3: with several `--operator` flags the recheck of withheld kills could refuse to run, so every withheld kill stayed `error`; the report did not say why · [R1419.md](docs/roadmap/R1419.md) · done (fc140e0f1)
 - **R1420** · A loop whose exit depends on a split `#if` can get a mutant that never ends, though the same code without the `#if` is refused it · [R1420.md](docs/roadmap/R1420.md) · closed 2026-12-14 — limit: none of the three shapes in 1,293 files with a directive
+- **R1426** · A stop that also signals al-runner, or signals LethAL more than twice, can end a run with no report · [R1426.md](docs/roadmap/R1426.md) · tracked: PR-880
 
 ## Product gaps a real project hits
 

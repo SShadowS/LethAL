@@ -476,6 +476,8 @@ interface ServeScript {
   pidGone?: Set<number>;
   /** PR-115: a plain request with no `test` is a batch; it answers these codeunits less the `excludeTests` ones (default: every `Tests<cu>.Codeunit.al` in the test dir). */
   batchCus?: readonly number[];
+  /** R1426: what this daemon prints instead of its readiness line; "eof" closes stdout with nothing printed. */
+  badStart?: (daemon: number) => string | undefined;
 }
 const goodEcho: Echo = (m) => ({
   method: "Echo",
@@ -502,7 +504,9 @@ function fakeServe(script: ServeScript = {}) {
     const out = new Chan();
     const err = new Chan();
     let compiled = new Set<number>();
-    out.push(JSON.stringify({ ready: true }));
+    const bad = script.badStart?.(daemon);
+    if (bad === "eof") out.end();
+    else out.push(bad ?? JSON.stringify({ ready: true }));
     const handle: ServerProcessHandle = {
       stdout: out,
       stderr: err,
@@ -8777,6 +8781,162 @@ describe("R1014: the mutant phase honours a spent budget and a stop signal betwe
         expect(ms).toBeGreaterThanOrEqual(1400);
         expect(closes.get("stop-signal")).toBeUndefined();
       }
+    }
+  });
+
+  // R1426 (PR-880): heat-rule.ts signals the daemons too. One killed while it started threw a plain error, which ended the
+  // run with no report. After the baseline every new daemon here starts badly.
+  describe("R1426: a daemon that ends while it starts", () => {
+    const badRig = async (o: { start: string; signal: "there" | "late" | "never" | "memory" }) => {
+      let broken = false;
+      let sig = false;
+      const notices: [string, string][] = [];
+      const r = await rig({
+        lanes: 2,
+        stopHandle: handle({ spent: () => sig, signalled: () => sig }),
+        notify: (c, m) => notices.push([c, m]),
+        serve: { badStart: () => (broken ? o.start : undefined) },
+      });
+      // Under lanes the baseline's calls go through lane 0's view (R766).
+      const v0 = r.views[0];
+      if (v0 === undefined) throw new Error("no lane 0 view");
+      r.b.baselinePhase(true);
+      try {
+        await v0.activate(null);
+        for (const x of SUITE1) await v0.run(x, OPTS);
+      } finally {
+        await r.b.baselinePhase(false);
+      }
+      broken = true;
+      if (o.signal === "there" || o.signal === "memory") sig = true;
+      if (o.signal === "memory")
+        (r.b as unknown as { memoryStopped: boolean }).memoryStopped = true;
+      if (o.signal === "late")
+        setTimeout(() => {
+          sig = true;
+        }, 150);
+      return { r, notices };
+    };
+    const live = async (r: Rig, lane: number) => {
+      const view = r.views[lane];
+      const [ref] = SUITE1;
+      if (view === undefined || ref === undefined) throw new Error("no lane or no test");
+      await view.activate("M0001");
+      return view.run(ref, OPTS);
+    };
+
+    for (const lane of [0, 1]) {
+      for (const signal of ["there", "late"] as const) {
+        test(`lane ${lane}, signal ${signal}: the request gives no test result, the lane does not throw, and the warning names the lane and the error`, async () => {
+          const { r, notices } = await badRig({ start: "eof", signal });
+          // red without the fix: rejects with "its stdout closed before it printed anything"
+          const v = await live(r, lane);
+          expect(["pass", "fail", "timeout"]).not.toContain(v.outcome);
+          expect(r.serve.requests.some((q) => q.ids.some((id) => id.startsWith("M0001")))).toBe(
+            false,
+          );
+          const said = notices.filter(([c]) => c === "al-runner-v3-start-ended-by-stop");
+          expect(said.length).toBeGreaterThan(0);
+          expect(said[0]?.[1]).toContain(`lane ${lane}:`);
+          expect(said[0]?.[1]).toContain("its stdout closed before it printed anything");
+        });
+      }
+    }
+
+    // The session's first warm-up (lane 0) and a later lane's prefetch: red without the catch in `warmSessionFirst` (lane 0).
+    for (const lane of [0, 1]) {
+      test(`lane ${lane}: a prefetch whose daemon the stop killed at its start ends quietly and sends nothing; without a signal it throws`, async () => {
+        const stopped = await badRig({ start: "eof", signal: "there" });
+        const before = stopped.r.serve.requests.length;
+        // `spent` is the orchestrator's flag; here the signal comes only after the prefetch's own check of it.
+        let asked = 0;
+        (stopped.r.b as unknown as { stopHandle: unknown }).stopHandle = handle({
+          spent: () => asked++ > 0,
+          signalled: () => true,
+        });
+        await stopped.r.views[lane]?.prefetchMutants?.(plans(["M0001"]));
+        expect(stopped.r.serve.requests.length).toBe(before);
+        const never = await badRig({ start: "eof", signal: "never" });
+        await expect(
+          never.r.views[lane]?.prefetchMutants?.(plans(["M0001"])) ?? Promise.resolve(),
+        ).rejects.toThrow(/stdout closed before it printed anything/);
+      });
+    }
+
+    // Seen live (PR-880, the forced race): the second signal closed the daemons between a lane's start of one and its request.
+    // `send`: the lane's daemon is gone before the request looks it up. `watcher`: a lane's own signal watcher closed it.
+    for (const [at, signal] of [
+      ["assertBound", true],
+      ["assertBound", false],
+      ["send", true],
+      ["send", false],
+      ["watcher", true],
+    ] as const) {
+      test(`a daemon closed from outside just before a lane sends to it (${at}): ${signal ? "no test result under a stop signal" : "a loud error without one"}`, async () => {
+        const { r } = await badRig({ start: '{"ready":true}', signal: "never" });
+        const raw = r.b as unknown as {
+          stopHandle: unknown;
+          assertBound: (l: unknown) => Promise<void>;
+          send: (l: unknown, ...rest: unknown[]) => Promise<unknown>;
+          closeLane: (l: unknown, reason: string) => Promise<void>;
+        };
+        const view = r.views[0];
+        const [ref] = SUITE1;
+        if (view === undefined || ref === undefined) throw new Error("no lane or no test");
+        let closed = false;
+        const closeOnce = async (l: unknown): Promise<void> => {
+          if (closed) return;
+          closed = true;
+          raw.stopHandle = handle({ spent: () => signal, signalled: () => signal });
+          if (at === "watcher") await raw.closeLane(l, "stop-signal");
+          else await r.b.closeDaemons();
+        };
+        const bound = raw.assertBound.bind(r.b);
+        const send = raw.send.bind(r.b);
+        if (at === "send")
+          raw.send = async (l, ...rest) => {
+            await closeOnce(l);
+            return await send(l, ...rest);
+          };
+        else
+          raw.assertBound = async (l) => {
+            await bound(l);
+            await closeOnce(l);
+          };
+        await view.activate("M0001");
+        const run = view.run(ref, OPTS);
+        if (signal) expect(["pass", "fail", "timeout"]).not.toContain((await run).outcome);
+        else
+          await expect(run).rejects.toThrow(
+            at === "send" ? "send() without a daemon" : "runEntries called before start()",
+          );
+        expect(closed).toBe(true);
+      });
+    }
+
+    test("lane 0's first warm-up still throws another error during a stop", async () => {
+      const { r } = await badRig({ start: "not json", signal: "there" });
+      let asked = 0;
+      (r.b as unknown as { stopHandle: unknown }).stopHandle = handle({
+        spent: () => asked++ > 0,
+        signalled: () => true,
+      });
+      await expect(
+        r.views[0]?.prefetchMutants?.(plans(["M0001"])) ?? Promise.resolve(),
+      ).rejects.toThrow(/not JSON/);
+    });
+
+    for (const [start, signal, error] of [
+      ["eof", "never", /stdout closed before it printed anything/], // a daemon that really cannot start
+      ["eof", "memory", /stdout closed before it printed anything/], // the memory guard's stop kills nothing
+      ["not json", "there", /not JSON/], // another error during a stop
+      ['{"ready":false}', "there", /not the readiness signal/],
+    ] as const) {
+      test(`stays an error: the start prints ${start}, signal ${signal}`, async () => {
+        const { r, notices } = await badRig({ start, signal });
+        await expect(live(r, 0)).rejects.toThrow(error);
+        expect(notices.map(([c]) => c)).not.toContain("al-runner-v3-start-ended-by-stop");
+      });
     }
   });
 });
