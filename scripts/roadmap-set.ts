@@ -7,6 +7,8 @@
  * YAML double-quoted scalar, the form `roadmap-index.ts` reads back). Refuses when the file or its
  * status line is missing, and refuses a placeholder sha (`done (pending)`, `done (<sha>)`): the placeholder
  * people write before the commit sha exists, and a row closed as `done (pending)` names nothing.
+ * Refuses any status that does not start with `tracked: PR-NNN`, `done (<sha>)` or
+ * `closed <date> — <ruling>` (PR-743).
  * Commit first, then set the status with the real sha.
  */
 
@@ -16,6 +18,8 @@ import {
   INDEX_FILE,
   ROW_DIR,
   RoadmapFormatError,
+  STATUS_FORM,
+  STATUS_FORMS,
   buildIndex,
   parseRowFile,
   rowFileName,
@@ -32,6 +36,11 @@ export function setStatusLine(text: string, status: string, sourceName: string):
   if (PLACEHOLDER_SHA.test(status)) {
     throw new RoadmapFormatError(
       `refusing a placeholder sha in ${JSON.stringify(status)}. Commit first, then set the real sha.`,
+    );
+  }
+  if (!STATUS_FORM.test(status)) {
+    throw new RoadmapFormatError(
+      `${sourceName}: refusing status ${JSON.stringify(status)}. It must start with ${STATUS_FORMS}.`,
     );
   }
   const end = text.startsWith("---\n") ? text.indexOf("\n---\n", 3) : -1;

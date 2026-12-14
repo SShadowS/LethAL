@@ -1,11 +1,12 @@
-# LethAL Roadmap — open work and known limitations
+# LethAL Roadmap — the record of findings and rulings
 
 <!-- GENERATED FILE. Do not edit ROADMAP.md. Edit docs/roadmap/R<nnn>.md, or this header in
      docs/roadmap/_template.md, then run `bun scripts/roadmap-index.ts`. -->
 
-Living list of everything known-but-not-done: planned work, correctness risks we have measured and
-not yet closed, and product gaps a real user would hit. Session ledgers under `.superpowers/` are
-scratch and get archived; **`docs/roadmap/` is the durable record.**
+Every finding and ruling, with its evidence: correctness risks we have measured, product gaps a real
+user would hit, limits, and what was decided. **`docs/roadmap/` is the durable record, not a tracker.**
+Whether work is open, whose it is and what is next is answered by coord, the project's task board.
+Session ledgers under `.superpowers/` are scratch and get archived.
 
 **This page is generated.** One item = one file, `docs/roadmap/R<nnn>.md`; this index is built from
 them by `bun scripts/roadmap-index.ts` and must never be hand-edited. Reading an item means reading
@@ -20,21 +21,23 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
   two sessions filing at once cannot collide.
 - **Every item names its evidence** — a file, a commit, a measured result. An item with no evidence
   pointer is a rumour, not a roadmap entry.
-- **Status:** `open` · `in progress` · `blocked (<on what>)` · `done (<commit>)`. The `status`
-  frontmatter field holds it in full; this index shows an abbreviation.
-- **Closing an item:** mark it `done` with the commit, leave it in place for one release cycle, then
-  delete its file. Deleted items live on in git history.
+- **Status** is one of three: `tracked: PR-NNN` (the coord task that holds the work; not a GitHub pull
+  request), `done (<sha>)`, or `closed <date> — <ruling>`. The `status` frontmatter field holds it in
+  full; this index shows an abbreviation.
+- **A finding that needs work** gets its file and a coord task that cites it. **A finding that is only a
+  limit or a measurement** is born closed, with no task.
+- **Never delete a file.** Code, tests and reports cite R ids, so an id stays a lookup key after it is
+  closed.
 - **Do not** duplicate what the code or `design.md` already says. This file records what is *missing*
   or *wrong*, not how the system works.
 
-Priority is deliberately not a column: the `order` field sets the ordering inside each section, and
-that ordering is the priority.
+The `order` field sets the place inside each section. Priority lives in coord.
 
-**103 of 1369 items are OPEN. A row counts as closed only when its status opens with `done` or `closed`; `PARTIALLY fixed`, `additive half DONE`, `SPIKED` and `blocked` are all open.**
+**104 of 1369 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
-## Next up
+## Early items
 
 - **R10** · Tier-2 Phase 1 — the first real Tier-2 operators · [R010.md](docs/roadmap/R010.md) · done (branch `tier2-phase1`, final fixes `d0070db`) — four operators shipped…
 - **R12** · Live proof of a dedup collision · [R012.md](docs/roadmap/R012.md) · done (branch `tier2-phase1`) — the Phase-1 fixture fires it for real: 6 Tier-1 `lethal.void-method-call`…
@@ -45,7 +48,7 @@ that ordering is the priority.
 - **R133** · Vendored tree-sitter-al is 3.2.1; upstream 4.0.0 is a breaking release that moves named trees LethAL hashes · [R133.md](docs/roadmap/R133.md) · done (af3d9a3) — bumped 2026-08-12, same day as filed. One grammar-caused code fix…
 - **R856** · Operator batch #42 and #33: swap-call-arguments claims member arguments; opt-in swap-workdate-today · [R856.md](docs/roadmap/R856.md) · done (1be2bed9)
 
-## Correctness risks (measured, not closed)
+## Correctness risks
 
 - **R1** · ~~Fenced-path writes fail~~ — REFUTED 2026-07-26, twice over · [R001.md](docs/roadmap/R001.md) · done (refuted — the limitation did not exist)
 - **R2** · Single-tenant containers only, unenforced · [R002.md](docs/roadmap/R002.md) · done (b2339d3 — warns once per process; limitation stated in fixtures/README.md)
@@ -496,7 +499,7 @@ that ordering is the priority.
 - **R192** · `--resume` redeploys and re-baselines EVERY batch, including one whose mutants are all carried, so each resume on a hosted sandbox costs about nine minutes before a single new mutant runs · [R192.md](docs/roadmap/R192.md) · done — both halves 2026-09-02. Half 1 (`batchCarriesEntirely` / `replayCarriedBatch`): a batch whose every…
 - **R195** · `lethal doctor` has no company check, so a wrong `company` surfaces as a 404 inside the control-version check, with the configured name but not the ones that exist · [R195.md](docs/roadmap/R195.md) · done (`HarnessVerifier.fetchCompanies`, doctor `company` check) — 2026-09-02, same day. Reads BC's own…
 - **R197** · Covering tests run in discovery order, so a kill lands at position 9.4 on average when a test that already killed in the same procedure would have landed it first 81% of the time: 2,476 passing calls, 21 minutes, on one real run · [R197.md](docs/roadmap/R197.md) · done (`packages/runner/src/test-order.ts`, `orderCoveringTests`) — 2026-09-02, same day, landed with R193 in…
-- **R199** · The mutation-elements export renders a narrowed run as a full project's page, and the first real consumer hand-wrote a scope banner within minutes of the run finishing · [R199.md](docs/roadmap/R199.md) · done in part (`config.lethal`, `framework`) — 2026-09-02. The run's `validity`, `counts` and `mutationScore`…
+- **R199** · The mutation-elements export renders a narrowed run as a full project's page, and the first real consumer hand-wrote a scope banner within minutes of the run finishing · [R199.md](docs/roadmap/R199.md) · tracked: PR-852
 - **R201** · A stranded mutant's skip lasted exactly one resume: the skip note did not match `isStrandedNote`, so the resume after a resume re-ran the hang, and the first field run patched its database between iterations to stay skipped · [R201.md](docs/roadmap/R201.md) · done (`STRANDED_SKIP_NOTE` moved beside the detector in `resume.ts`, `isStrandedNote` recognises it)…
 - **R205** · A source file that changes on disk between session start and batch staging is instrumented from a stale parse: a mid-edit file with a missing `end;` produced a dispatch chain that repeated the file's tail 21 times, alc refused batch 0, and bisection blamed the environment; a test app republished under a running baseline was refused as stale · [R205.md](docs/roadmap/R205.md) · done (f6c789bf)
 - **R213** · `ModifyAll(Field, Value, true)` clears R13's bar and `DeleteAll(true)` does not, measured — extend `swap-modify-flag` to the first only · [R213.md](docs/roadmap/R213.md) · closed 2026-10-05 — RULING: not built. R213's probe read the LAST argument, so `ModifyAll(F, true)`…
@@ -683,7 +686,7 @@ that ordering is the priority.
 - **R14** · Stay on the newest tree-sitter-al · [R014.md](docs/roadmap/R014.md) · tracked: PR-751
 - **R17** · The env-tool crash-recovery record has a writer and no reader · [R017.md](docs/roadmap/R017.md) · done (f616885)
 - **R18** · `envTool` + `--backend al-runner` is silently ignored · [R018.md](docs/roadmap/R018.md) · done (f616885)
-- **R19** · The prepublish step and the control-app republish both happen BEFORE the lease is acquired · [R019.md](docs/roadmap/R019.md) · done for the half that is possible; the other half is impossible by construction. The entry says "move both…
+- **R19** · The prepublish step and the control-app republish both happen BEFORE the lease is acquired · [R019.md](docs/roadmap/R019.md) · done — for the half that is possible; the other half is impossible by construction. The entry says "move both…
 - **R20** · `HarnessVerificationError` conflates "wrong build" with transport failures including 401/403 · [R020.md](docs/roadmap/R020.md) · done — `HarnessAuthError` is thrown from `fetchHarnessInfo`'s 401/403 branch, checked BEFORE the stale-build…
 - **R21** · Env-tool mode still hard-requires `altool.exe` to exist · [R021.md](docs/roadmap/R021.md) · done (f616885)
 - **R22** · Deferred test-quality gaps on the env-tool code · [R022.md](docs/roadmap/R022.md) · done (b629d2a, f616885 — all five now discriminate)
@@ -1417,7 +1420,7 @@ that ordering is the priority.
 
 ---
 
-**Recently closed** (delete these once a release has passed):
+**Closed before the one-file-per-item store:**
 
 - Tier-2 Phase 0 — table triggers mutate, execute and kill on a live server; merged 2026-07-25 (`841069c`), frozen at `itest:tables` 3 killed / 2 survived / 2 no-coverage. Superseded by Phase 1's 63 / 10 / 2 over the same, larger fixture.
 - Tier-2 Phase 1 (R10) and the live dedup-collision proof (R12) — see their rows above.
