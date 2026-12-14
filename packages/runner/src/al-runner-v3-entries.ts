@@ -368,7 +368,8 @@ export function missingKeptTests(
  * its codeunit's baseline order (the excluded tests are a suffix, by position) and at least one entry
  * leaves something out. `testsOf` gives a codeunit's baseline order and its discovered names, both
  * lower-case. `refused`: an entry's exclusion is not a suffix by position (a gap); a discovered/baseline
- * mismatch is not counted. A request with an isolated or alone entry (`call`), or with a codeunit in
+ * mismatch is not counted. Unflagged does not make a gap harmless: since al-runner 10618714b the left-out test
+ * is skipped anyway (R1094), and a gap can turn other tests' rows into refusals, flag or no flag (R1388). A request with an isolated or alone entry (`call`), or with a codeunit in
  * `neverFlag` (PR-94: its flagged answer missed a kept test), is neither flagged nor refused here.
  */
 export function selectedOnlyDecision(

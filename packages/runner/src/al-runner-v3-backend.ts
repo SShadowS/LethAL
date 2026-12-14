@@ -10881,9 +10881,10 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     let sent = encode(groups, true);
     let selectedOnly = decide(sent);
     // PR-250: the cut before a baseline-refused test goes out only in a request sent with
-    // `runSelectedOnly`, as PR-102's `through` cut below: unflagged, `excludeTests` only hides rows while v3
-    // still runs the refused test, so its refusal would dirty the daemon unseen. Unflagged, the entries are
-    // encoded again without it (today's request), so the refusal shows and closes the daemon as before.
+    // `runSelectedOnly`, as PR-102's `through` cut below. On a build without al-runner 10618714b (2026-12-01),
+    // an unflagged `excludeTests` only hides rows while v3 still runs the refused test, so its refusal would
+    // dirty the daemon unseen (R1094). Later builds skip it either way, but nothing here reads which build it
+    // is. Unflagged, the entries are encoded again without the cut, so the refusal shows and closes the daemon.
     let noCutExcluded: Map<string, readonly string[] | undefined> | undefined;
     if (selectedOnly.flag) {
       const plain = encode(groups, false);
@@ -10900,8 +10901,9 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       finalWithCut = false;
     }
     // PR-102 (H1): a kill pair's `through` cut goes out only in a request sent with `runSelectedOnly`.
-    // Without the flag, `excludeTests` only hides rows while v3 still runs the tail (R1094), so a hidden
-    // refusal or hang would go unseen. Unflagged, the pair is today's request.
+    // Without the flag, a build before al-runner 10618714b only hides the tail's rows and still runs it
+    // (R1094), so a hidden refusal or hang would go unseen. Unflagged, the pair goes out uncut, on every build:
+    // its confirm then runs uncut while a live reproduction keeps the kill's cut (PR-750's spec, the confirm paths).
     if (!selectedOnly.flag && groups.some((g) => g.through !== undefined)) {
       finalGroups = groups.map(withoutThrough);
       sent = encode(finalGroups, false);
@@ -11697,8 +11699,9 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   /**
    * PR-256 (amendment 1 item 2): would a non-echo entry of `sent` run a test red at baseline (its baseline
    * row is not a clean pass)? A one-test entry (`call`) runs only its test. A codeunit entry runs every test
-   * its `excludeTests` does not leave out, and, on a request NOT sent with `runSelectedOnly`, the left-out
-   * ones too (they run hidden, R1094).
+   * its `excludeTests` does not leave out. On a request NOT sent with `runSelectedOnly` the left-out ones are
+   * counted too: they run hidden on a build before al-runner 10618714b (R1094). On a later build they do not run,
+   * so there this is only more careful than needed.
    */
   private runsBaselineRed(sent: readonly SentEntry[], flagged: boolean): boolean {
     const red = (r: V3Row) => r.status !== "pass" || r.notRun;
