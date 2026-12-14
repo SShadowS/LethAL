@@ -3574,6 +3574,11 @@ const INVOCATIONS: ReadonlyArray<{ readonly sub: string; readonly argv: readonly
     argv: ["run", "--project", "P", "--tests", "T", "--backend", "bcdev", "--workers", "1"],
   },
   { sub: "run", argv: ["run", "--project", "P", "--dry-run"] },
+  // R1298: --accept-baseline-drift is read only beside a resume flag.
+  {
+    sub: "run",
+    argv: ["run", "--project", "P", "--tests", "T", "--backend", "bcdev", "--resume"],
+  },
   // PR-171: --confirm-sample and --confirm-seed are read only beside --confirm-from.
   {
     sub: "run",
@@ -3900,7 +3905,8 @@ describe("C02-07: flags are read or refused, never ignored", () => {
     // PR-556: --hybrid-from, --hybrid-audit and --hybrid-seed joined it (a dry run gates nothing).
     // PR-739: --al-runner-measure joined it (a dry run runs no al-runner build).
     // PR-858: --confirm-noted joined it.
-    expect(DRY_RUN_REFUSED.length).toBe(26);
+    // R1298: --accept-baseline-drift joined it (a dry run resumes nothing).
+    expect(DRY_RUN_REFUSED.length).toBe(27);
   });
 
   test("R377: --dry-run reads an optional --backend, validated as run validates it", () => {

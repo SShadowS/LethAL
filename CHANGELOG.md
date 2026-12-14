@@ -13,6 +13,10 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 
 ### Changed
 
+- **A resume refuses when a baseline test turned red under verdicts it carries** (R1298). A test that was green in an earlier run of the
+  resume chain and is red now stops the resume with exit `1` when a mutant depends on it, before that batch is scored. New flag
+  `--accept-baseline-drift` goes on, except in a batch with no green test. The campaign fence denies the flag. The caveat `resume-baseline-drift` and `resumeBaselineDrift.mutants` now name only mutants that
+  depend on a test turned red; a test turned green is in `resumeBaselineDrift.tests` and the warning, with no caveat.
 - **tree-sitter-al 4.6.0 to 5.4.0; the identity scheme is now 49** (PR-751, R14). What you lose: results stored by an earlier version
   (history, `--resume` and equivalence marks) are not used, so the next run measures every mutant again. Marks files (`lethal.equivalent.json`) need
   `"identityScheme": 49` after you re-check each mark against a fresh report. LethAL now also keeps a list of the

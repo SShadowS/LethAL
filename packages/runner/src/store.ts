@@ -856,6 +856,9 @@ const LENDABLE_SURVIVOR =
   // PR-606 (review S3): never from a run measured in the reach prune's planned calls.
   " AND run_id NOT IN (SELECT run_id FROM bc_prune_shadow)";
 
+/** R1298: `abandonRun`'s suffix for a resume refused for baseline drift. */
+export const DRIFT_ABANDONED = "|abandoned:baseline-drift";
+
 export class ResultsStore {
   readonly db: Database;
   /**
@@ -1430,6 +1433,39 @@ export class ResultsStore {
   }
 
   /**
+   * R1298: whether `runId` is known to have carried NO row of the batch whose instrumented tree hashes to `batchHash`.
+   * The batch is found by the run's own snapshot of that tree, or the one it recorded reusing, never by this
+   * session's index: another `--max-guards-per-batch` gives the same tree another number. False when the run's number
+   * for it is not known.
+   */
+  carriedNothingOfTree(runId: number, batchHash: string): boolean {
+    const row = this.db
+      .query(
+        `WITH own AS (
+           SELECT batch_index FROM baseline_snapshots WHERE run_id = ?1 AND batch_hash = ?2
+           UNION
+           SELECT r.batch_index FROM baseline_snapshot_reuses r
+             JOIN baseline_snapshots s ON s.run_id = r.from_run_id AND s.batch_index = r.from_batch_index
+             WHERE r.run_id = ?1 AND s.batch_hash = ?2)
+         SELECT (SELECT COUNT(*) FROM own) AS known,
+           EXISTS (SELECT 1 FROM mutants WHERE run_id = ?1 AND carried = 1
+             AND batch_index IN (SELECT batch_index FROM own)) AS carried`,
+      )
+      .get(runId, batchHash) as { known: number; carried: number };
+    return row.known > 0 && row.carried === 0;
+  }
+
+  /** R1298: how many mutants `runId` scored itself (killed or survived, not carried). */
+  scoredByRun(runId: number): number {
+    const row = this.db
+      .query(
+        "SELECT COUNT(*) AS n FROM mutants WHERE run_id = ? AND (carried IS NULL OR carried = 0) AND verdict IN ('killed', 'timeout-killed', 'survived')",
+      )
+      .get(runId) as { n: number };
+    return row.n;
+  }
+
+  /**
    * PR-595 (R1298): `runId` and every run it resumed, newest first, by `resumed_from`. A run stored before PR-595 has
    * no link: when the last run reached has no link but carried verdicts itself (it was a resume), the chain is cut
    * there and `complete` is false, which a caller reports as unknown, never as "no earlier run".
@@ -1994,14 +2030,15 @@ export class ResultsStore {
    * R786: marks an unfinished run so `findResumableRun` (and `--resume-run`, which compares the
    * fingerprint) never picks it: the serve attempt that fell back to one-shot. Column-free: the run
    * stays unfinished (so history never reads it as a completed run) and its config fingerprint gets
-   * a suffix no real fingerprint has. A finished run is left alone.
+   * a suffix no real fingerprint has. A finished run is left alone. `suffix` says why (R1298: a resume
+   * refused for baseline drift has its own, so `--resume-run` can name that reason).
    */
-  abandonRun(runId: number): void {
+  abandonRun(runId: number, suffix: "|abandoned" | typeof DRIFT_ABANDONED = "|abandoned"): void {
     this.db
       .query(
-        "UPDATE runs SET config_fingerprint = config_fingerprint || '|abandoned' WHERE id = ? AND finished_at IS NULL AND config_fingerprint NOT LIKE '%|abandoned'",
+        "UPDATE runs SET config_fingerprint = config_fingerprint || ? WHERE id = ? AND finished_at IS NULL AND config_fingerprint NOT LIKE '%|abandoned%'",
       )
-      .run(runId);
+      .run(suffix, runId);
   }
 
   /**
@@ -2468,6 +2505,21 @@ export class ResultsStore {
       .run(runId, batchIndex);
     const r = this.db.query("SELECT changes() AS n").get() as { n: number };
     return r.n;
+  }
+
+  /**
+   * R1298: the mutants (`looseMutantKey`) for which `runId` holds a kill or a survivor, scored or copied. A row of a
+   * lost batch or a degraded window reads `error` (R513) and holds nothing.
+   */
+  heldVerdictKeys(runId: number): Set<string> {
+    const rows = this.db
+      .query(
+        `SELECT ast_hash AS astHash, codeunit_name AS codeunitName, procedure_name AS procedureName, operator_name AS operatorName
+         FROM mutants m WHERE m.run_id = ? AND m.procedure_name IS NOT NULL
+           AND ${EFFECTIVE_VERDICT_SQL} IN ('killed', 'timeout-killed', 'survived', 'known-survivor')`,
+      )
+      .all(runId) as Parameters<typeof looseMutantKey>[0][];
+    return new Set(rows.map(looseMutantKey));
   }
 
   /**

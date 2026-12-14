@@ -271,8 +271,9 @@ export type RunEventInput =
   | {
       /**
        * PR-595 (R1298): on a resume, one batch whose baseline grades a test differently from an earlier run whose
-       * verdicts the report carries (`resumeChain`), or whose comparison is unknown. `mutants` are the codes whose
-       * verdict may rest on the other grade: covered by a flipped test now, or by its stored green coverage then.
+       * verdicts the report carries (`resumeChain`), or whose comparison is unknown. `mutants` are the codes a test
+       * turned red touches (`driftTouched`); with any, or any `coverageUnknown`, the resume then refuses unless
+       * `--accept-baseline-drift` was given.
        * `unknownRuns`: earlier runs with no stored baseline for this tree; `chainCut`: the chain reached a resumed
        * run stored before PR-595, so runs before it were not compared.
        */

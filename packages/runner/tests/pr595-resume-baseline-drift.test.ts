@@ -3,10 +3,14 @@
 import { describe, expect, test } from "bun:test";
 import type { TestMethodRef, TestVerdict } from "../src/backend";
 import {
+  type DriftMutant,
+  type UsableVerdict,
   baselineGradeFlips,
-  driftAffected,
+  driftTouched,
   gradeOf,
   greenBaselineOf,
+  resumeBaselineDriftMessage,
+  resumeNoGreenBaselineMessage,
 } from "../src/resume-baseline-drift";
 import { ResultsStore } from "../src/store";
 
@@ -96,8 +100,8 @@ describe("PR-595: baselineGradeFlips", () => {
   });
 });
 
-describe("PR-595: driftAffected", () => {
-  // Run 2: A and B green (A covers P1, B covers P2). Today: A red, B green, and C newly green (covering M3).
+describe("R1298: driftTouched", () => {
+  // Run 2: A and B green (A covers P1, B covers P2). Today: A red, B green, and C newly green.
   const priors = [
     { runId: 2, baseline: [row("A", "pass", "P1"), row("B", "pass", "P2"), row("C", "fail")] },
   ];
@@ -119,54 +123,138 @@ describe("PR-595: driftAffected", () => {
     }
     return out;
   };
-  const base = {
-    flips,
-    priors,
-    execute: ["M1", "M2", "M3", "M9"],
-    covering: new Map([
-      ["M3", [ref("C")]],
-      ["M9", [ref("B")]],
-    ]),
-    splitOf,
-    nameOf: (r: TestMethodRef) => `T.${r.method}`,
-  };
+  const faced = (...names: string[]): UsableVerdict => ({ kind: "survivor", faced: names });
+  const kill = (killer?: string): UsableVerdict => ({ kind: "kill", killer });
+  const m = (id: string, coveredNow: boolean, usable?: UsableVerdict): DriftMutant => ({
+    id,
+    coveredNow,
+    usable,
+  });
+  /** A carried survivor no flip touches: it gives the batch a usable verdict. */
+  const ANCHOR = m("M0", true, faced("T.B"));
+  const base = { flips, priors, splitOf, nameOf: (r: TestMethodRef) => `T.${r.method}` };
+  const touched = (x: DriftMutant, over: Partial<Parameters<typeof driftTouched>[0]> = {}) =>
+    driftTouched({ ...base, coverageNone: false, mutants: [ANCHOR, x], ...over }).mutants;
 
-  test("turned red: the mutants whose earlier covering set held it (not M9, covered by B only); turned green: the mutants it covers now", () => {
+  test("the spec's table, row by row (A turned red; A covered M1 and M2, B covered M9)", () => {
     expect(flips.map((f) => f.ref.method)).toEqual(["A", "C"]);
-    expect(driftAffected({ ...base, coverageNone: false })).toEqual({
-      mutants: ["M1", "M2", "M3"],
-      coverageUnknown: [],
-    });
+    // not carried
+    expect(touched(m("M1", true))).toEqual(["M1"]);
+    expect(touched(m("M9", true))).toEqual([]);
+    expect(touched(m("M9", false))).toEqual(["M9"]); // a green test covered it then, none does now
+    expect(touched(m("M5", false))).toEqual([]); // nothing covered it then either
+    // a usable verdict with no green cover now, whatever A covered
+    expect(touched(m("M5", false, faced("T.B")))).toEqual(["M5"]);
+    expect(touched(m("M5", false, kill("B")))).toEqual(["M5"]);
+    // a carried kill: by A (a bare or a qualified name), also when A's coverage does not show it; by another test
+    expect(touched(m("M5", true, kill("A")))).toEqual(["M5"]);
+    expect(touched(m("M5", true, kill("T.A")))).toEqual(["M5"]);
+    expect(touched(m("M1", true, kill("B")))).toEqual([]);
+    // a kill that names no killer: A may be it only where A covered it
+    expect(touched(m("M1", true, kill()))).toEqual(["M1"]);
+    expect(touched(m("M9", true, kill()))).toEqual([]);
+    // a carried survivor: it faced A; A covered it and it did not; A did not cover it
+    expect(touched(m("M1", true, faced("T.A", "T.B")))).toEqual([]);
+    expect(touched(m("M1", true, faced("T.B")))).toEqual(["M1"]);
+    expect(touched(m("M9", true, faced("T.B")))).toEqual([]);
+  });
+
+  test("turned green only: nothing is touched", () => {
+    const green = flips.filter((f) => f.now === "green");
+    expect(green).toHaveLength(1);
+    expect(touched(m("M1", false, faced("T.B")), { flips: green })).toEqual([]);
+  });
+
+  test("no usable verdict in the batch: nothing is touched, and nothing is unknown", () => {
+    const bare = [{ runId: 2, baseline: [row("A", "pass")] }];
+    for (const p of [priors, bare])
+      expect(
+        driftTouched({ ...base, priors: p, coverageNone: false, mutants: [m("M1", true)] }),
+      ).toEqual({ mutants: [], coverageUnknown: [] });
   });
 
   test("one split per earlier run, however many of its tests flipped", () => {
     const two = [{ runId: 2, baseline: [row("A", "pass", "P1"), row("B", "pass", "P2")] }];
     const f = baselineGradeFlips([row("A", "fail"), row("B", "fail")], two).flips;
     splitCalls = 0;
-    expect(driftAffected({ ...base, flips: f, priors: two, coverageNone: false }).mutants).toEqual([
-      "M1",
-      "M2",
-      "M9",
-    ]);
+    const mutants = [ANCHOR, m("M1", true), m("M2", true), m("M9", true)];
+    expect(
+      driftTouched({ ...base, flips: f, priors: two, coverageNone: false, mutants }).mutants,
+    ).toEqual(["M1", "M2", "M9"]);
     expect(splitCalls).toBe(1);
   });
 
-  test("turned red under coverage none: every executed mutant", () => {
-    expect(driftAffected({ ...base, coverageNone: true }).mutants).toEqual([
-      "M1",
-      "M2",
-      "M3",
-      "M9",
-    ]);
+  test("coverage none: the test covered every mutant", () => {
+    expect(touched(m("M5", true), { coverageNone: true })).toEqual(["M0", "M5"]); // M0 never faced A
+    expect(touched(m("M5", true, kill("B")), { coverageNone: true })).toEqual(["M0"]);
   });
 
-  test("turned red with no stored green coverage: named as coverageUnknown, its mutants not guessed", () => {
+  test("turned red with no stored green coverage: named as coverageUnknown; a kill by it still counts", () => {
     const bare = [{ runId: 2, baseline: [row("A", "pass")] }];
     const f = baselineGradeFlips([row("A", "fail")], bare).flips;
-    expect(driftAffected({ ...base, flips: f, priors: bare, coverageNone: false })).toEqual({
-      mutants: [],
-      coverageUnknown: ["T.A"],
-    });
+    expect(
+      driftTouched({
+        ...base,
+        flips: f,
+        priors: bare,
+        coverageNone: false,
+        mutants: [m("M1", true), m("M2", true, kill("A"))],
+      }),
+    ).toEqual({ mutants: ["M2"], coverageUnknown: ["T.A"] });
+  });
+
+  test("the message: five tests at most, the count scored again, and no flag when no test is green", () => {
+    const names = ["A", "B", "C", "D", "E", "F", "G"];
+    const p = [{ runId: 3, baseline: names.map((n) => row(n, "pass")) }];
+    const red = baselineGradeFlips(
+      names.map((n) => row(n, "fail")),
+      p,
+    ).flips;
+    const args = {
+      batchIndex: 1,
+      red,
+      nameOf: base.nameOf,
+      touched: 4,
+      coverageUnknown: 0,
+      priorRunId: 3,
+      scoredAgain: 0,
+    };
+    const plain = resumeBaselineDriftMessage(args);
+    expect(plain).toContain("T.E (green in run 3, red now), and 2 more.");
+    expect(plain).not.toContain("T.F");
+    expect(plain).toContain("--resume-run 3 --accept-baseline-drift");
+    expect(plain).not.toContain("scores them again");
+    expect(resumeBaselineDriftMessage({ ...args, scoredAgain: 9 })).toContain(
+      "already scored 9 mutant(s) in earlier batches. Resuming run 3 scores them again.",
+    );
+    expect(resumeBaselineDriftMessage({ ...args, coverageUnknown: 2 })).toContain(
+      "4 mutant(s) depend on them, so a report that carries run 3's verdicts would mix two baselines. 2 of these tests have no stored green coverage: the mutants that depend on them cannot be counted or listed.",
+    );
+    // Nothing countable: no "0 mutant(s) depend on them".
+    const unknown = resumeBaselineDriftMessage({ ...args, touched: 0, coverageUnknown: 2 });
+    expect(unknown).toContain("cannot be counted or listed, so a report that carries run 3's");
+    expect(unknown).not.toContain("0 mutant(s)");
+  });
+
+  test("R1298: the no-green refusal has its own text, and the cost only when there is one", () => {
+    const args = {
+      batchIndex: 1,
+      note: "THE NOTE.",
+      held: 4,
+      heldBy: 3,
+      priorRunId: 3,
+      scoredAgain: 0,
+    };
+    const text = resumeNoGreenBaselineMessage(args);
+    expect(text).toContain("batch 1: no baseline test passes");
+    expect(text).toContain("THE NOTE. 4 of them have a verdict from run 3.");
+    expect(text).not.toContain("--resume-run");
+    expect(text).toContain("Fix the cause, then resume run 3 again.");
+    expect(text).toContain("--accept-baseline-drift does not cover this case");
+    expect(text).not.toContain("scores them again");
+    expect(resumeNoGreenBaselineMessage({ ...args, scoredAgain: 9 })).toContain(
+      "already scored 9 mutant(s) in earlier batches. Resuming run 3 scores them again.",
+    );
   });
 });
 

@@ -470,8 +470,21 @@ describe("buildReport: hangCapable travels the site property path (R196)", () =>
     expect(r.validity.caveats).toContain("resume-baseline-drift");
     const out = renderConsole(r);
     expect(out).toContain(
-      "resume baseline drift: 1 test(s) graded differently from an earlier carried run (3 mutant(s) may rest on the other grade; 1 red test(s) with no stored green coverage, their mutants not listed); run(s) 1 stored no baseline to compare (unknown, not unchanged); the resume chain reaches a run stored before PR-595 (earlier runs not compared). See resumeBaselineDrift (R1298).",
+      "resume baseline drift: 1 test(s) graded differently from an earlier carried run (3 mutant(s) depend on a test that turned red; 1 red test(s) with no stored green coverage, their mutants not listed); run(s) 1 stored no baseline to compare (unknown, not unchanged); the resume chain reaches a run stored before PR-595 (earlier runs not compared). See resumeBaselineDrift (R1298).",
     );
+    // R1298: a flip that touches no mutant is in the field, with no caveat.
+    const untouched = buildReport(
+      STATICS,
+      seq([
+        drift({
+          batchIndex: 0,
+          tests: [{ test: "T.Pond", now: "green", earlier: [{ runId: 2, grade: "not-green" }] }],
+        }),
+        ...base,
+      ]),
+    );
+    expect(untouched.resumeBaselineDrift?.tests).toHaveLength(1);
+    expect(untouched.validity.caveats).not.toContain("resume-baseline-drift");
     // Unknown only: the field and the line, no caveat. No event: neither.
     const unknown = buildReport(
       STATICS,

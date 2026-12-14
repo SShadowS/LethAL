@@ -462,7 +462,16 @@ import {
   withoutRefusedTests,
 } from "./resume";
 import type { CarriedVerdict, ResumeIndex, SessionFingerprintInput } from "./resume";
-import { type PriorBaseline, baselineGradeFlips, driftAffected } from "./resume-baseline-drift";
+import {
+  type PriorBaseline,
+  ResumeBaselineDriftError,
+  ResumeNoGreenBaselineError,
+  type UsableVerdict,
+  baselineGradeFlips,
+  driftTouched,
+  resumeBaselineDriftMessage,
+  resumeNoGreenBaselineMessage,
+} from "./resume-baseline-drift";
 import {
   type RestartBatchDecision,
   type RestartResume,
@@ -478,6 +487,7 @@ import {
   filterHistory,
   identityKeyOf,
   isCarryDisabled,
+  looseMutantKey,
   newerDifferentVerdict,
   numberingDigestOf,
   numberingUnchanged,
@@ -519,6 +529,7 @@ import {
   staleTargetMember,
 } from "./stale-test-app";
 import {
+  DRIFT_ABANDONED,
   ISOLATION_AUTO_BUILD_TAG,
   type LendingSession,
   NO_KILL_LEDGER_BUILD_TAG,
@@ -2299,6 +2310,11 @@ export interface SessionConfig {
    * been environmental (a network blip, a restarted container) rather than the mutant itself.
    */
   readonly retryStranded?: boolean;
+  /**
+   * R1298: go on with a resume whose baseline turned a test red under verdicts it carries (`--accept-baseline-drift`).
+   * It skips that refusal only. Not part of the configuration fingerprint: the resumed run could not have had it.
+   */
+  readonly acceptBaselineDrift?: boolean;
   // createRun placeholder only. For an authoritative (publishing) backend, a successful deploy
   // corrects the run row via store.recordArtifact with the version actually compiled
   // (reserveAppVersion) — this value never survives past that point. For a deploy:"none" backend
@@ -6176,6 +6192,12 @@ function resolveResume(
       );
     }
     const id = cfg.resume;
+    if (row.configFingerprint?.endsWith(DRIFT_ABANDONED) === true) {
+      const prior = cfg.store.resumeChain(id).runs[1];
+      throw new ResumeBaselineDriftError(
+        `--resume-run ${id}: run ${id} was itself a resume, stopped because a baseline test turned red (baseline drift) or because no baseline test passed. Resume run ${prior ?? "(unknown)"} instead: while the cause, or a stored red baseline, is still there, that resume stops too and says what you can do. Or drop the resume flag to run from scratch (R1298).`,
+      );
+    }
     // PR-347: named BEFORE the lend step, whose "another build" refusal would hide the real reason (the build tag moves with the flag).
     if (cutTailFlag !== undefined && row.configFingerprint === cutTailFlag.otherFingerprint) {
       throw new Error(refusedCutTailResumeMessage(`--resume-run ${id}`, cutTailFlag.on));
@@ -7934,7 +7956,22 @@ async function scoreBatch(scope: BatchScope, input: ScoreBatchInput): Promise<Sc
         const inScope = new Set(tests.map(testKeyOf));
         const kept = reused.baseline.filter((b) => inScope.has(testKeyOf(b.ref)));
         const have = new Set(kept.map((b) => testKeyOf(b.ref))).size;
-        if (have === inScope.size) {
+        // R1298: with no green test among them, the cause may be gone by now, and taking it as it is would refuse or
+        // fail the batch without asking. Its row stays: it can hold another session's green tests.
+        const noGreen =
+          kept.length > 0 &&
+          !kept.some(
+            (b) =>
+              b.verdict.outcome === "pass" && testPageRefusedVerdict(scope, b.ref) === undefined,
+          );
+        if (have === inScope.size && noGreen) {
+          emit({
+            type: "warning",
+            code: "resume-baseline-not-reused",
+            message: `[lethal] resume-baseline-not-reused: in the stored baseline (run ${reused.runId} batch ${reused.batchIndex}) none of this session's ${inScope.size} tests passed, so batch ${batchIdx}'s baseline runs again (R1298).`,
+          });
+          reused = undefined;
+        } else if (have === inScope.size) {
           reused = { ...reused, baseline: kept };
         } else {
           // PR-47: the drop was silent. Named now; the decision is unchanged.
@@ -8358,7 +8395,12 @@ async function scoreBatch(scope: BatchScope, input: ScoreBatchInput): Promise<Sc
     const chain = store.resumeChain(resumedRunId);
     const key = snapshotKey;
     const compared: PriorBaseline[] = [];
+    // R1298: a run that carried no row of this batch scored all its own, so no older run's row can be in the report:
+    // the walk stops after it. Not known (no snapshot of this tree): the walk goes on.
+    let ownRows = false;
     for (const r of chain.runs) {
+      if (ownRows) break;
+      ownRows = key !== undefined && store.carriedNothingOfTree(r, key.batchHash);
       const stored =
         key === undefined || key.testAppHash === undefined
           ? undefined
@@ -8376,7 +8418,7 @@ async function scoreBatch(scope: BatchScope, input: ScoreBatchInput): Promise<Sc
         }),
       });
     }
-    priors = { priors: compared, chainCut: !chain.complete };
+    priors = { priors: compared, chainCut: !chain.complete && !ownRows };
   }
   const plan = input.select(baseline, lineEvidence, restartDecision, priors);
   if (plan === undefined) return "nothing-to-run";
@@ -12235,18 +12277,85 @@ async function runSessionBody(
       ): CoveringPlan | undefined => {
         const greenTests = baseline.filter((b) => b.verdict.outcome === "pass");
         if (greenTests.length < baseline.length) baselineGreenOverall = false;
-        // PR-595 (R1298): a resumed batch names any test whose baseline grade differs from an earlier carried run's,
-        // and the mutants whose verdict may rest on the other grade. `covering`: this batch's covering sets.
-        const reportDrift = (covering: ReadonlyMap<string, readonly TestMethodRef[]>): void => {
-          if (priors === undefined) return;
+        // R644: whether history lends a candidate, given this session's covering sets (undefined: not a candidate, or
+        // uncovered now).
+        const historyLend = (
+          m: MutantManifestEntry,
+          covering: readonly TestMethodRef[] | undefined,
+        ): "lent" | "no-record" | "not-faced" | undefined => {
+          const faced = candidates.get(m.mutantId);
+          if (faced === undefined || covering === undefined) return undefined;
+          if (faced === null) return "no-record";
+          return facedEveryCoveringTest(faced, covering) ? "lent" : "not-faced";
+        };
+        const rowBatchHashes = new Map<number, string | null>();
+        /** The resume's decision for one mutant (`resumeCarryDecision`); `refused` takes R391's refused keys. */
+        const carryDecision = (
+          state: NonNullable<typeof resumeState>,
+          m: MutantManifestEntry,
+          covering: readonly TestMethodRef[] | undefined,
+          index: ResumeIndex,
+        ): ResumeCarryDecision =>
+          resumeCarryDecision({
+            mutant: m,
+            index,
+            newer: state.newer,
+            covering,
+            ...(state.restart !== undefined
+              ? {
+                  restart: {
+                    decision: restartDecision,
+                    tests,
+                    priorRunId: state.runId,
+                    rowBatchHash: (b: number) => {
+                      if (!rowBatchHashes.has(b)) {
+                        rowBatchHashes.set(
+                          b,
+                          cfg.store.snapshotBatchHash(state.runId, b)?.batchHash ?? null,
+                        );
+                      }
+                      return rowBatchHashes.get(b) ?? null;
+                    },
+                  },
+                }
+              : {}),
+          });
+        // R1298: a resumed batch names any test whose baseline grade differs from an earlier carried run's, and the
+        // mutants a test turned red touches; with any, the resume is refused unless `--accept-baseline-drift` was
+        // given. Called before `select` records a row. `covering`: this batch's covering sets. A batch with no green
+        // test is only reported here: `refuseNoGreen` decides it.
+        const checkDrift = (covering: ReadonlyMap<string, readonly TestMethodRef[]>): void => {
+          if (priors === undefined || resumeState === undefined) return;
+          const state = resumeState;
           const { flips, unknownRuns } = baselineGradeFlips(baseline, priors.priors);
           if (flips.length === 0 && unknownRuns.length === 0 && !priors.chainCut) return;
-          const { mutants, coverageUnknown } = driftAffected({
+          // The check only asks: refused keys go to a set of its own, never into the session's R391 count.
+          const rule = state.index.carryRule;
+          const probe: ResumeIndex =
+            rule === undefined
+              ? state.index
+              : {
+                  ...state.index,
+                  carryRule: {
+                    recorded: rule.recorded,
+                    current: { ...rule.current, refused: new Set() },
+                  },
+                };
+          const { mutants, coverageUnknown } = driftTouched({
             flips,
             priors: priors.priors,
             coverageNone: caps.coverage === "none",
-            execute: execute.map((m) => m.mutantId),
-            covering,
+            mutants: execute
+              .filter((m) => historyLend(m, covering.get(m.mutantId)) !== "lent")
+              .map((m) => {
+                const now = covering.get(m.mutantId);
+                const d = carryDecision(state, m, now, probe);
+                return {
+                  id: m.mutantId,
+                  coveredNow: now !== undefined,
+                  usable: d.kind === "carry" ? usableVerdictOf(d.carried) : undefined,
+                };
+              }),
             // Review 3: the earlier run's own split over its WHOLE baseline (its green tests as covering, its red
             // ones as the non-green index), so the fallbacks and the line rule decide as they did when it scored.
             splitOf: (earlier) => {
@@ -12304,13 +12413,51 @@ async function runSessionBody(
             type: "warning",
             // PR-599: the owner's name for the warning (q-20261202T095044-19884db2); the caveat keeps its own code.
             code: "resume-baseline-grade-changed",
-            message: `[lethal] resume-baseline-grade-changed: batch ${batchIdx}: ${tests.length} baseline test(s) graded differently from an earlier run whose verdicts this report carries (${shown}${tests.length > 5 ? "; ..." : ""}): ${mutants.length} mutant(s) may rest on the other grade${coverageUnknown.length > 0 ? `, and ${coverageUnknown.length} red test(s) have no stored green coverage, so their mutants are not listed` : ""}. See resumeBaselineDrift (R1298).`,
+            message: `[lethal] resume-baseline-grade-changed: batch ${batchIdx}: ${tests.length} baseline test(s) graded differently from an earlier run whose verdicts this report carries (${shown}${tests.length > 5 ? "; ..." : ""}): ${mutants.length} mutant(s) depend on a test that is red now${coverageUnknown.length > 0 ? `, and ${coverageUnknown.length} red test(s) have no stored green coverage, so their mutants are not listed` : ""}. See resumeBaselineDrift (R1298).`,
           });
+          if (mutants.length === 0 && coverageUnknown.length === 0) return;
+          if (cfg.acceptBaselineDrift === true || greenTests.length === 0) return;
+          throw new ResumeBaselineDriftError(
+            resumeBaselineDriftMessage({
+              batchIndex: batchIdx,
+              red: flips.filter((f) => f.now === "not-green"),
+              nameOf: qualifiedTestName,
+              touched: mutants.length,
+              coverageUnknown: coverageUnknown.length,
+              priorRunId: state.runId,
+              scoredAgain: cfg.store.scoredByRun(runId),
+            }),
+          );
+        };
+        // R1298: with no green test every mutant would only become an error, and those newer rows would keep an earlier
+        // run's kills and survivors from being carried later (R1409). So a resume stops when the chain holds one, with
+        // or without a flip, a stored baseline or the flag, and after a server restart too.
+        const refuseNoGreen = (note: string): void => {
+          if (resumeState === undefined) return;
+          const priorRunId = resumeState.runId;
+          for (const heldBy of cfg.store.resumeChain(priorRunId).runs) {
+            const has = cfg.store.heldVerdictKeys(heldBy);
+            const held = execute.filter((m) => has.has(looseMutantKey(identityKeyOf(m)))).length;
+            if (held === 0) continue;
+            throw new ResumeNoGreenBaselineError(
+              resumeNoGreenBaselineMessage({
+                batchIndex: batchIdx,
+                note,
+                held,
+                heldBy,
+                priorRunId,
+                scoredAgain: cfg.store.scoredByRun(runId),
+              }),
+            );
+          }
         };
         if (greenTests.length === 0) {
-          // Review 5: an all-red batch still names its flips (no test covers anything now).
-          reportDrift(new Map());
           const note = noGreenBaselineNote(baseline, cfg.backend.baselineNote?.());
+          // Review 5: an all-red batch still names its flips (no test covers anything now).
+          checkDrift(new Map());
+          // Always this run's own row: a stored baseline with no green test is never reused.
+          cfg.store.dropBaselineSnapshot(runId, batchIdx);
+          refuseNoGreen(note);
           for (const m of execute) {
             record(cfg.store, runId, m, "error", outcomes, batchIdx, emit, undefined, note);
           }
@@ -12541,7 +12688,7 @@ async function runSessionBody(
               : {}),
           });
         }
-        reportDrift(perMutantTests);
+        checkDrift(perMutantTests);
         // A mutant uncovered by any GREEN test but covered by a non-passing
         // baseline test is `error` (score-excluded) with a named note — never a
         // silent `no-coverage` false-negative (a real test DOES cover it; it just
@@ -12667,16 +12814,10 @@ async function runSessionBody(
         const noRecord: MutantManifestEntry[] = [];
         for (const m of execute) {
           const faced = candidates.get(m.mutantId);
-          const covering = perMutantTests.get(m.mutantId);
-          if (faced === undefined || covering === undefined) continue;
-          if (faced === null) {
-            noRecord.push(m);
-            continue;
-          }
-          if (!facedEveryCoveringTest(faced, covering)) {
-            notFaced.push(m);
-            continue;
-          }
+          const lend = historyLend(m, perMutantTests.get(m.mutantId));
+          if (lend === "no-record") noRecord.push(m);
+          if (lend === "not-faced") notFaced.push(m);
+          if (lend !== "lent" || faced === undefined || faced === null) continue;
           lent.add(m.mutantId);
           // The report row is unchanged (`coveringTests` [], this run ran it against nothing); the
           // STORE row keeps the source's list, so the run after this one can lend it again.
@@ -12746,7 +12887,6 @@ async function runSessionBody(
           // PR-456: a resume across a restart that lost the database carries SURVIVORS only, and only
           // of a batch whose fresh baseline equalled the prior run's (`restartDecision.carry`).
           const restartMode = resumeState.restart !== undefined;
-          const rowBatchHashes = new Map<number, string | null>();
           const carriedNow: MutantManifestEntry[] = [];
           let restartCarried = 0;
           let restartKillsRerun = 0;
@@ -12755,93 +12895,25 @@ async function runSessionBody(
             const covering = perMutantTests.get(m.mutantId);
             if (covering === undefined) continue; // step 5 already recorded no-coverage
             // R53's stranded skips were recorded at step 1b', before coverage (R-646c).
-            const carried = carriedVerdictFor(resumeState.index, m);
-            if (carried === undefined) {
-              // PR-505: a recorded verdict exists for this mutant, by key or by rule 2's member site, yet it is not
-              // carried: say why. (A recorded `no-coverage` is never carried by design, R621, and is not counted.)
-              const rec = recordedVerdictOf(resumeState.index, m);
-              if (rec !== undefined && rec !== "no-coverage")
-                rerunBecause(
-                  isCarryDisabled(m, resumeState.index.carryDisabled)
-                    ? "carry-disabled (R307: shares a tuple with a site a run numbered no ordinal for)"
-                    : "carry-refused (R391: the recorded key may name another mutant)",
-                  m,
-                );
-              toExecute.push(m);
-              continue;
-            }
-            if (restartMode) {
-              // PR-456: the row's whole decision (`restartRowAction`, exported so the offline harness
-              // runs the same code): a kill is re-run with its killer seeded; a survivor carries only
-              // for an equal batch, through the batch gate and R646.
-              const act = restartRowAction({
-                carried,
-                covering,
-                decision: restartDecision,
-                tests,
-                priorRunId: resumeState.runId,
-                rowBatchHash: (b) => {
-                  if (!rowBatchHashes.has(b)) {
-                    rowBatchHashes.set(
-                      b,
-                      cfg.store.snapshotBatchHash(resumeState.runId, b)?.batchHash ?? null,
-                    );
-                  }
-                  return rowBatchHashes.get(b) ?? null;
-                },
-              });
-              if (act.kind === "kill") {
+            // R1298: the same decision `checkDrift` asked for, over the session's own index.
+            const d = carryDecision(resumeState, m, covering, resumeState.index);
+            if (d.kind !== "carry") {
+              if (d.kind === "restart-kill") {
                 // Its prior killer goes into R197's ledger FIRST, as an ordering hint only (D6). A
                 // seeded killer moves no verdict (R577 reproduces the kill live).
                 restartKillsRerun += 1;
-                if (act.seed !== undefined) {
-                  seedKill(killLedger, m, act.seed);
+                if (d.seed !== undefined) {
+                  seedKill(killLedger, m, d.seed);
                   restartSeeded += 1;
                 }
-                toExecute.push(m);
-                continue;
-              }
-              if (act.kind === "rerun") {
-                if (act.why === "no-record") carryNoRecord.push(m);
-                else if (act.why === "not-faced") carryNotFaced.push(m);
-                else
-                  rerunBecause(
-                    act.why === "batch"
-                      ? "restart-batch (PR-456: this batch's fresh baseline did not equal the prior run's)"
-                      : `restart-${act.why} (PR-456)`,
-                    m,
-                  );
-                toExecute.push(m);
-                continue;
-              }
-            }
-            // R646: R644's rule for a carried survivor. A test green in this session's baseline but
-            // red where it was scored covers it now and never ran against it, so it is re-run. A
-            // kill carries as is: a test failed under it, whatever else covers it now.
-            const survivor = carried.verdict === "survived" || carried.verdict === "known-survivor";
-            if (survivor && !restartMode) {
-              const faced = carried.coveringTests;
-              if (faced === undefined || faced.length === 0) {
-                carryNoRecord.push(m);
-                toExecute.push(m);
-                continue;
-              }
-              if (!facedEveryCoveringTest(faced, covering)) {
-                carryNotFaced.push(m);
-                toExecute.push(m);
-                continue;
-              }
-            }
-            // R1409: a newer run measured another verdict. Last, so a more exact reason above is the one named.
-            const newer = newerDifferentVerdict(m, carried.verdict, resumeState.newer);
-            if (newer !== undefined) {
-              rerunBecause(
-                `newer-verdict (R1409: the newer run ${newer.runId} recorded ${newer.verdict} for the mutant or a twin of it)`,
-                m,
-              );
+              } else if (d.kind === "no-record") carryNoRecord.push(m);
+              else if (d.kind === "not-faced") carryNotFaced.push(m);
+              else if (d.because !== undefined) rerunBecause(d.because, m);
               toExecute.push(m);
               continue;
             }
+            const carried = d.carried;
+            const survivor = isCarriedSurvivor(carried);
             const carriedRowId = record(
               cfg.store,
               runId,
@@ -13100,6 +13172,10 @@ async function runSessionBody(
         cfg.store.abandonRun(runId);
         err.abandonedRunId = runId;
       }
+      // R1298: else a plain `--resume` would pick this run for the batches it did score, and lose the prior run's
+      // verdicts for the rest.
+      if (err instanceof ResumeBaselineDriftError || err instanceof ResumeNoGreenBaselineError)
+        cfg.store.abandonRun(runId, DRIFT_ABANDONED);
       throw err;
     }
   } finally {
@@ -14965,6 +15041,97 @@ export function restartRowAction(a: {
   if (faced === undefined || faced.length === 0) return { kind: "rerun", why: "no-record" };
   if (!facedEveryCoveringTest(faced, a.covering)) return { kind: "rerun", why: "not-faced" };
   return { kind: "carry" };
+}
+
+const isCarriedSurvivor = (carried: CarriedVerdict): boolean =>
+  carried.verdict === "survived" || carried.verdict === "known-survivor";
+
+/** R1298: a carried verdict as the drift check reads it. */
+function usableVerdictOf(carried: CarriedVerdict): UsableVerdict {
+  return isCarriedSurvivor(carried)
+    ? { kind: "survivor", faced: carried.coveringTests ?? [] }
+    : { kind: "kill", killer: carried.killingTest };
+}
+
+/** What a resume does with one mutant: carry its recorded verdict, or score it again and why. */
+export type ResumeCarryDecision =
+  | { readonly kind: "carry"; readonly carried: CarriedVerdict }
+  /** PR-456: a kill across a restart is re-run; `seed` is its prior killer (D6). */
+  | { readonly kind: "restart-kill"; readonly seed?: TestMethodRef }
+  /** R646: a survivor with no record of the tests it faced, or covered now by one it never faced. */
+  | { readonly kind: "no-record" }
+  | { readonly kind: "not-faced" }
+  /** Everything else; `because` is set when a recorded verdict was not carried (PR-505). */
+  | { readonly kind: "rerun"; readonly because?: string };
+
+/**
+ * R1298: the one decision of a resume for one mutant, asked by the drift check and then by the carry loop. It records
+ * nothing; `index.carryRule.current.refused` is the only thing it adds to (R391), so the check passes its own set.
+ * `covering` undefined: no green test covers the mutant now, and the answer is what WOULD carry if one did.
+ */
+export function resumeCarryDecision(a: {
+  readonly mutant: MutantManifestEntry;
+  readonly index: ResumeIndex;
+  readonly newer: NewerVerdicts;
+  readonly covering: readonly TestMethodRef[] | undefined;
+  /** PR-456: set only on a resume across a restart that lost the database. */
+  readonly restart?: {
+    readonly decision: RestartBatchDecision | undefined;
+    readonly tests: readonly TestMethodRef[];
+    readonly priorRunId: number;
+    readonly rowBatchHash: (batchIndex: number) => string | null;
+  };
+}): ResumeCarryDecision {
+  const { mutant: m, index, covering } = a;
+  const carried = carriedVerdictFor(index, m);
+  if (carried === undefined) {
+    // PR-505: a recorded verdict exists for this mutant, by key or by rule 2's member site, yet it is not
+    // carried: say why. (A recorded `no-coverage` is never carried by design, R621, and is not counted.)
+    const rec = recordedVerdictOf(index, m);
+    if (rec === undefined || rec === "no-coverage") return { kind: "rerun" };
+    return {
+      kind: "rerun",
+      because: isCarryDisabled(m, index.carryDisabled)
+        ? "carry-disabled (R307: shares a tuple with a site a run numbered no ordinal for)"
+        : "carry-refused (R391: the recorded key may name another mutant)",
+    };
+  }
+  if (a.restart !== undefined) {
+    // PR-456: the row's whole decision (`restartRowAction`, exported so the offline harness runs the same code): a
+    // kill is re-run with its killer seeded; a survivor carries only for an equal batch, through the batch gate and R646.
+    const act = restartRowAction({ carried, covering: covering ?? [], ...a.restart });
+    if (act.kind === "kill")
+      return { kind: "restart-kill", ...(act.seed !== undefined ? { seed: act.seed } : {}) };
+    if (act.kind === "rerun") {
+      if (act.why === "no-record") return { kind: "no-record" };
+      if (act.why !== "not-faced")
+        return {
+          kind: "rerun",
+          because:
+            act.why === "batch"
+              ? "restart-batch (PR-456: this batch's fresh baseline did not equal the prior run's)"
+              : `restart-${act.why} (PR-456)`,
+        };
+      // Uncovered now: the faced rule has nothing to compare, and it is the rule asked last.
+      if (covering !== undefined) return { kind: "not-faced" };
+    }
+  } else if (isCarriedSurvivor(carried)) {
+    // R646: R644's rule for a carried survivor. A test green in this session's baseline but red where it was scored
+    // covers it now and never ran against it, so it is re-run. A kill carries as is: a test failed under it, whatever
+    // else covers it now.
+    const faced = carried.coveringTests;
+    if (faced === undefined || faced.length === 0) return { kind: "no-record" };
+    if (covering !== undefined && !facedEveryCoveringTest(faced, covering))
+      return { kind: "not-faced" };
+  }
+  // R1409: a newer run measured another verdict. Last, so a more exact reason above is the one named.
+  const newer = newerDifferentVerdict(m, carried.verdict, a.newer);
+  if (newer !== undefined)
+    return {
+      kind: "rerun",
+      because: `newer-verdict (R1409: the newer run ${newer.runId} recorded ${newer.verdict} for the mutant or a twin of it)`,
+    };
+  return { kind: "carry", carried };
 }
 
 /** What the test project's `app.json` has to say for check 2 to have a local expectation at all. */
