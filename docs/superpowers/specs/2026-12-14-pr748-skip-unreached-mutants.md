@@ -5,7 +5,8 @@
 > **Why:** there is a known way to lose a kill; the guard is a detector, not a proof; and a disagreement turns earlier batches into `error`. That is too much machinery and too much risk for
 > two areas.
 >
-> **What would reopen it, both together:** PR-850's test order ("BLOCK") has landed, and a real suite shows unreached mutants costing hours.
+> **What would reopen it, both together:** bcdev's new default test order has landed, and a real suite shows unreached mutants costing hours. The ruling named PR-850's order ("BLOCK"). That one was ruled
+> out later the same day; PR-863 prepares a fixed order in its place. Where the text below speaks of PR-850's order, it is out of date.
 >
 > **What the finding is good for without a skip:** a survivor that no covering test reached needs a new test case; one that was reached needs a better assertion. bcdev measures this
 > already (`reachedBy`), and `lethal explain` says it. The summary printed at the end of a run does not.
