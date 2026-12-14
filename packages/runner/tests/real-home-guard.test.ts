@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
+import { ownTimeout } from "@lethal/engine/own-timeout";
 import { homeDir } from "../src/home";
 import { defaultQuarantineDir } from "../src/orchestrator";
 import { walkFilesSync } from "../src/walk";
@@ -122,6 +123,31 @@ fs.mkdirSync(d, { recursive: true });`;
   expect(clean.out).toContain("1 pass");
   expect(clean.code, clean.out).toBe(0);
 });
+
+// Red: drop the preload's `startedWithTmp` check.
+test.skipIf(process.platform !== "linux")(
+  "R1408: a process a test leaves running fails the run and is named, also when its parent has ended; a killed one does not",
+  () => {
+    const bin = JSON.stringify(Bun.which("sleep"));
+    const quiet = `{ stdout: "ignore", stderr: "ignore" }`;
+    const left = innerPreloadRun(
+      { ...process.env },
+      `Bun.spawnSync(["sh", "-c", ${bin} + " 60 &"], ${quiet});`,
+    );
+    const pid = /pid (\d+): \S*sleep 60/.exec(left.out)?.[1];
+    if (pid !== undefined) process.kill(Number(pid), "SIGKILL");
+    expect(left.out).toContain("R1408: a test left a process running");
+    expect(pid, left.out).toBeDefined();
+    expect(left.code).not.toBe(0);
+    const killed = innerPreloadRun(
+      { ...process.env },
+      `Bun.spawn([${bin}, "60"], ${quiet}).kill("SIGKILL");`,
+    );
+    expect(killed.out).toContain("1 pass");
+    expect(killed.code, killed.out).toBe(0);
+  },
+  ownTimeout(30_000),
+);
 
 test("R704: a stray LETHAL_TEST_REAL_HOME, with no matching fake home, is ignored", () => {
   const S = mkdtempSync(join(tmpdir(), "lethal-r704-home-"));
