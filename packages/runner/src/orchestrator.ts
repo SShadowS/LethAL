@@ -12371,7 +12371,7 @@ async function runSessionBody(
                 execute,
                 buildCoverageIndex(rowsOf(green), { lines: true, lineTrusted: () => true }),
                 green.map((b) => b.ref),
-                buildNonGreenIndex(
+                buildCoverageIndex(
                   rowsOf(
                     earlier.filter(
                       (b) =>
@@ -12739,9 +12739,10 @@ async function runSessionBody(
         unsupportedOnlyCandidates = [];
         for (const m of uncovered) {
           let covering = unsupportedCoverage.get(m.mutantId);
-          if (covering !== undefined && m.triggerName !== undefined) {
-            // R1428: a red test is named for a trigger mutant only when it reached it (by line where its coverage
-            // has lines). A test v3 refused keeps R609's object grain: its note says so, and it may have gone on.
+          if (covering !== undefined && lineUncoveredIds.has(m.mutantId)) {
+            // R1428: a green test touched this object and none hit this line, so a red test is named only when IT hit
+            // the line. With no green test on the object, R140's object rule stands (`lineUncoveredIds` lacks it).
+            // A test v3 refused keeps R609's object grain: its note says so, and it may have gone on.
             const reach = testsReachingTrigger(unsupportedIndexForSplit, m, `mutant ${m.mutantId}`);
             covering = covering.filter(
               (t) => v3RefusedThisBatch.has(qualifiedTestName(t)) || reach.has(testKeyOf(t)),

@@ -84,3 +84,29 @@ This changes one deliberate expectation of R975's tests: "a failing test that to
 | "Red Elsewhere": only a red test inserts; OnInsert (5) | `survived`, `all-green` | `error`, naming the test |
 | "Red Elsewhere": OnDelete, which nobody runs (5) | `survived`, `all-green` | **the same** |
 | every other mutant | | the same; `all-green` goes from 30 to 20 |
+
+## Amendment 2 (2026-12-14, after the second review; no run of the second build was made)
+
+**Amendment 1 went too far (D1).** Only a red test runs OnInsert, and it fails at the trigger's first line. The mutants below that line were never hit, so the second build did not decline them:
+they read `survived` against green tests that never touch the table. That is the fault R140 exists for.
+
+**The rule now, which replaces Amendment 1's:**
+- **No green test touched the object:** R140's whole-object rule, unchanged and the same as on BC. Any red test that touched the object is named, and the mutant is `error`.
+- **A green test touched the object, and none hit the mutant's line:** a red test is named only when it hit that line itself (F1). Otherwise the mutant is `no-coverage`.
+- A refused test keeps the object rule in its note, as in Amendment 1.
+
+**Known limits, both on the side of leaving a mutant out of the score:**
+- In the first case a red test can be named for a trigger it did not run. BC runs have always done this.
+- In the second case, a red test that failed inside the trigger above the mutant is not named: `no-coverage` with no note, as before the change.
+- One red test's naming gap in an object puts all red tests of that object back on the whole-object rule.
+
+**Predictions, which replace Amendment 1's table** (the probe has one more table, "Red Partway": only a red test inserts, and OnInsert raises at its first statement):
+
+| Case | Before the change | After |
+|---|---|---|
+| the 8 mutants of "Red After" and "Red Only" | `survived` (5), `no-coverage` (3) | `error`, naming the test |
+| "Two Way" OnInsert | scored by the green test | the same |
+| "Two Way" OnDelete, which nobody runs | `no-coverage` | `no-coverage`, no note |
+| "Red Elsewhere", OnInsert and OnDelete | `survived`, `all-green` | `error`, naming the test |
+| "Red Partway", every mutant | `survived`, `all-green` | `error`, naming the test |
+| every other mutant | | the same; `all-green` ends at 15 |

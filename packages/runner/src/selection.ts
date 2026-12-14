@@ -716,8 +716,8 @@ export function buildCoverageIndex(
 }
 
 /**
- * The index of baseline tests that did not pass, as R140's rule reads it. A test with no coverage (a timeout) says
- * nothing, so it is left out: it must not take the line answer away from the others.
+ * The index of baseline tests that did not pass, with lines for `testsReachingTrigger`. A test with no coverage (a
+ * timeout) says nothing, so it is left out: it must not take the line answer away from the others.
  */
 export function buildNonGreenIndex(
   rows: ReadonlyArray<{ readonly ref: TestMethodRef; readonly coverage?: CoverageMap }>,
@@ -729,9 +729,10 @@ export function buildNonGreenIndex(
 }
 
 /**
- * R1428: the tests of `index` whose coverage reaches trigger mutant `m`. By the mutant's own LINE where the coverage can
- * tell (R975's conditions), so a red test that only touched the object elsewhere is not named for a trigger it never
- * ran. Else by object, as before (BC's coverage has no lines).
+ * R1428: the red tests of `index` to name for a trigger mutant the LINE rule found unhit (a green test touched the object,
+ * none hit the line). By the mutant's own line where the coverage can tell (R975's conditions), so a red test that only
+ * touched the object elsewhere is not named for a trigger it never ran. Else by object.
+ * Limit: a red test that failed inside the trigger, above the mutant, is not named; the mutant stays `no-coverage`.
  */
 export function testsReachingTrigger(
   index: CoverageIndex,
@@ -956,11 +957,15 @@ export function coverageFilter(
     //
     // Keyed on `byObject` of the (objectType, objectId) PAIR, the same key fallback 1 uses, so the
     // decline can only ever fire on evidence about THIS object — a red test that covered
-    // `codeunit 99999` says nothing about `table 99999` (R70's collision shape). R1428: by the
-    // mutant's own line where the red tests' coverage has lines.
+    // `codeunit 99999` says nothing about `table 99999` (R70's collision shape). R1428: by object even
+    // where the red test's coverage has lines: a test that failed INSIDE the trigger never hit the
+    // lines below, and declining too much is an `error`, where declining too little is a false `survived`.
     const isTableTrigger = isTrigger && normalizeObjectType(m.objectType, context) === "table";
     if ((testKeys === undefined || testKeys.size === 0) && isTableTrigger) {
-      if (nonGreenIndex !== undefined && testsReachingTrigger(nonGreenIndex, m, context).size > 0) {
+      const nonGreenTests = nonGreenIndex?.byObject.get(
+        objectKeyOf(m.objectType, m.codeunitId, context),
+      );
+      if (nonGreenTests !== undefined && nonGreenTests.size > 0) {
         uncovered.push(m);
         continue;
       }

@@ -2143,6 +2143,7 @@ ${TRIGGER_TABLE_AL}#endif
     async function runIt(
       red: "hits-the-line" | "elsewhere" | "no-touch" | "none",
       v3Refused = false,
+      greenTableLines: number[] = [1],
     ) {
       const dirs = await makeProject(TWO_TEST_AL);
       await Bun.write(join(dirs.projectDir, "SandboxTable.Table.al"), TRIGGER_TABLE_AL);
@@ -2157,7 +2158,7 @@ ${TRIGGER_TABLE_AL}#endif
         backend.runnerRowFor = (ref) => (ref.method === RED ? "runner-refused" : undefined);
       const redLines = { "hits-the-line": EVERY_LINE, elsewhere: [1], "no-touch": [], none: [] };
       backend.lineCoverageFor = () => [4];
-      backend.tableLinesFor = (ref) => (ref.method === RED ? redLines[red] : [1]);
+      backend.tableLinesFor = (ref) => (ref.method === RED ? redLines[red] : greenTableLines);
       const events: RunEvent[] = [];
       const store = new ResultsStore(":memory:");
       const warnSpy = spyOn(console, "warn").mockImplementation(() => {});
@@ -2196,6 +2197,17 @@ ${TRIGGER_TABLE_AL}#endif
         expect(m.failureNote ?? "").not.toContain(RED);
       }
       expect(warned).toBe(false);
+      expect(report.untargetedTriggerCount).toBe(0);
+    });
+
+    test("R1428: no green test touched the table and the red one never hit the mutant's line (it may have failed inside the trigger): error, never `survived`", async () => {
+      const { report } = await runIt("elsewhere", false, []);
+      const table = report.mutants.filter((m) => m.file.includes("SandboxTable"));
+      expect(table.length).toBeGreaterThan(0);
+      for (const m of table) {
+        expect(m.verdict).toBe("error");
+        expect(m.failureNote).toContain(`Sandbox Tests.${RED}`);
+      }
       expect(report.untargetedTriggerCount).toBe(0);
     });
 
