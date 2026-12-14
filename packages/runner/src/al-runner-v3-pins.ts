@@ -1359,12 +1359,22 @@ export const ECHO_DROP_FACT = "echo-drop-leg";
 
 /**
  * PR-680 (r5b): leg EM's two facts, one per set of paths a mutant request can be on with a PASSED sidecar: the sidecar
- * (`echo-drop:sidecar`), the sidecar and stop groups (`echo-drop:sidecar+stop`). A request drops its echoes only when the
- * key of its EXACT set reads `matches`. The sets `{}` and `{stop}` have no key: they never lift (the embedded helper,
- * PR-688), except `{}` under PR-679's own rule in a leg-ED or test session that rules the helper out.
+ * (`echo-drop:sidecar+timeout-stop`), the sidecar and stop groups (`echo-drop:sidecar+stop`). A request drops its echoes
+ * only when the key of its EXACT set reads `matches`. The sets `{}` and `{stop}` have no key: they never lift (the embedded
+ * helper, PR-688), except `{}` under PR-679's own rule in a leg-ED or test session that rules the helper out.
+ * PR-865 (R1413): the no-stop set's requests carry `stopAfterTimeout`, so its key is a new one (`ECHO_SIDECAR_OLD_KEY`).
  */
-export const ECHO_MODE_FACTS = ["echo-drop:sidecar", "echo-drop:sidecar+stop"] as const;
+export const ECHO_MODE_FACTS = [
+  "echo-drop:sidecar+timeout-stop",
+  "echo-drop:sidecar+stop",
+] as const;
 export type EchoModeFact = (typeof ECHO_MODE_FACTS)[number];
+
+/**
+ * PR-865: the no-stop set's key in records written before it. Leg EM no longer measures it. A record that has only this
+ * key keeps its behaviour: the echoes go, the request carries no `stopAfterTimeout`, and a cut is sent again with echoes.
+ */
+export const ECHO_SIDECAR_OLD_KEY = "echo-drop:sidecar";
 
 /** PR-680: the key of a request's set; `undefined` for a set that has none (`{}` and `{stop}`: never lifted by a key). */
 export function echoModeKeyFor(set: {
@@ -1372,7 +1382,7 @@ export function echoModeKeyFor(set: {
   readonly stop: boolean;
 }): EchoModeFact | undefined {
   if (set.sidecar && set.stop) return "echo-drop:sidecar+stop";
-  if (set.sidecar) return "echo-drop:sidecar";
+  if (set.sidecar) return "echo-drop:sidecar+timeout-stop";
   return undefined;
 }
 

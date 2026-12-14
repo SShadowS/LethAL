@@ -36,6 +36,7 @@ import {
   ECHO_ECHO_ID,
   ECHO_ES_CU,
   ECHO_ES_IDS,
+  ECHO_HANG_CU,
   ECHO_ID_MAP,
   ECHO_MODE_CU,
   ECHO_MODE_POOL,
@@ -43,6 +44,7 @@ import {
   ECHO_NAME_FROM,
   ECHO_NAME_TO,
   ECHO_READER_ID,
+  ECHO_READ_CU,
   EVIDENCE_CAP,
   type EchoCacheState,
   type EchoDaemonOpts,
@@ -51,6 +53,7 @@ import {
   type EchoModeConfig,
   type EchoModeDaemon,
   type EchoModeJudgeInput,
+  type EchoModeRow,
   type EchoRunKind,
   LONG_NO_ECHO_CELL,
   RENAMED_READERS_AL,
@@ -92,6 +95,7 @@ import {
   cleanRigs,
   lanesRig,
   ref2,
+  timeoutSkipText,
 } from "./helpers/v3-lanes-rig";
 
 afterEach(cleanRigs);
@@ -175,6 +179,8 @@ interface Sim {
   echoBroken?: (i: Info) => boolean;
   /** R1399: B_Writer finds one of its own writes gone and fails. */
   writerDead?: (i: Info) => boolean;
+  /** PR-865: what the timeout request answers instead of the right answer (given). */
+  timeout?: (good: EchoModeAnswer) => EchoModeAnswer;
 }
 const REFUSED_TEXT =
   "NotRun: out-of-scope: GetDotNetType of an unassigned DotNet variable declared as Newtonsoft.Json.Linq.JObject (not pinned; docs/probes-needed.md)";
@@ -290,6 +296,35 @@ function fakeDaemons(sim: Sim, trace: Trace, closeDelay?: (k: number) => number)
               hashes,
             }
           );
+        }
+        // PR-865: the timeout request.
+        if (entries[0]?.id === "t1") {
+          const read = (entry: string, cu: string): EchoModeRow => ({
+            entry,
+            name: `${cu}.A_Read`,
+            status: "fail",
+            notRun: false,
+            message: `MEASURED selector=${nonceOf(entry)} fresh=${nonceOf(entry)}`,
+          });
+          const error = (entry: string, name: string, message: string): EchoModeRow => ({
+            entry,
+            name,
+            status: "error",
+            notRun: true,
+            message,
+          });
+          const skip = timeoutSkipText(`${ECHO_HANG_CU}.B_Hang`);
+          const good: EchoModeAnswer = {
+            rows: [
+              read("t1", ECHO_READ_CU),
+              read("t2", ECHO_HANG_CU),
+              error("t2", `${ECHO_HANG_CU}.B_Hang`, "Test exceeded 3s timeout."),
+              error("t2", `${ECHO_HANG_CU}.C_Read`, skip),
+              error("t3", `${ECHO_READ_CU}.A_Read`, skip),
+            ],
+            hashes,
+          };
+          return sim.timeout?.(good) ?? good;
         }
         const mode: EntryMode =
           body.testIsolation === "codeunit"
@@ -524,7 +559,7 @@ const isE2 = (i: Info, entry: string): boolean =>
 
 const verdicts = (f: ReturnType<typeof judgeEchoModeFacts>): Record<string, string> =>
   Object.fromEntries(f.map((x) => [x.fact, x.verdict]));
-const MATCH = { "echo-drop:sidecar": "matches", "echo-drop:sidecar+stop": "matches" };
+const MATCH = { "echo-drop:sidecar+timeout-stop": "matches", "echo-drop:sidecar+stop": "matches" };
 const ALL = (v: string) => Object.fromEntries(ECHO_MODE_FACTS.map((k) => [k, v]));
 const judged = async (o: ProbeOpts = {}) => {
   const r = await probe(o);
@@ -537,7 +572,101 @@ describe("PR-680 r5b: the probe's plan, bodies and expected rows", () => {
     expect(verdicts(facts)).toEqual(MATCH);
     expect(facts.every((x) => x.measured)).toBe(true);
     // the output holds exactly the two keys (no echo-drop:stop)
-    expect(ECHO_MODE_FACTS).toEqual(["echo-drop:sidecar", "echo-drop:sidecar+stop"]);
+    expect(ECHO_MODE_FACTS).toEqual(["echo-drop:sidecar+timeout-stop", "echo-drop:sidecar+stop"]);
+  });
+
+  // PR-865. Red: send the field on echoed or P requests, leave it off a no-echo N request, or ask anything after the timeout.
+  test("stopAfterTimeout: on every N request without echoes, on no echoed and no P request; the timeout request is each N daemon's last, and is not in the plan", async () => {
+    const { trace, input } = await probe();
+    let timeouts = 0;
+    for (const a of trace.asks.slice(1)) {
+      const bodies = a.slice(1).map((x) => x.body);
+      const n = bodies.every((b) => b.stopAfterFirstFailure !== true);
+      for (const [i, b] of bodies.entries()) {
+        const ids = (b.entries as BodyEntry[]).map((e) => e.id);
+        const echoed = ids.some((id) => id.endsWith("|echo"));
+        expect(b.stopAfterTimeout).toBe(n && !echoed ? true : undefined);
+        if (ids[0] !== "t1") continue;
+        timeouts += 1;
+        expect(n).toBe(true);
+        expect(i).toBe(bodies.length - 1);
+        expect(ids).toEqual(["t1", "t2", "t3"]);
+      }
+    }
+    expect(timeouts).toBe(6);
+    for (const r of input.runs) {
+      expect(r.requests).toHaveLength(SMALL);
+      expect(r.timeout !== undefined).toBe(r.run === "N");
+    }
+  });
+
+  // PR-865: each reading of the timeout request alone breaks the N key, and only it. Red: drop that reading's check.
+  test("a wrong reading of the timeout request: the N key does not match, the P key does, and the detail names the reading", async () => {
+    type Good = { rows: EchoModeRow[]; hashes: Record<string, string | undefined> };
+    const row = (g: Good, i: number, over: Partial<EchoModeRow>): EchoModeAnswer => ({
+      ...g,
+      rows: g.rows.map((r, j) => (j === i ? { ...r, ...over } : r)),
+    });
+    const cases: [string, (g: Good) => EchoModeAnswer, string, RegExp][] = [
+      ["no answer", () => ({ failed: "deadline: fake" }), "unmeasurable", /deadline: fake/],
+      [
+        "nothing timed out",
+        (g) => row(g, 2, { status: "pass", notRun: false, message: undefined }),
+        "unmeasurable",
+        /B_Hang=pass/,
+      ],
+      [
+        "a test ran after the timeout",
+        (g) => row(g, 4, { status: "fail", notRun: false, message: "MEASURED selector=x fresh=x" }),
+        "unmeasurable",
+        /t3:Codeunit50825\.A_Read=read/,
+      ],
+      [
+        "another skip text",
+        (g) => row(g, 3, { message: "NotRun: out-of-scope: something else" }),
+        "unmeasurable",
+        /C_Read=refused/,
+      ],
+      [
+        "the skip names another test",
+        (g) => row(g, 3, { message: timeoutSkipText("Codeunit50826.A_Read") }),
+        "unmeasurable",
+        /C_Read=refused/,
+      ],
+      [
+        "the entry that timed out has no hash",
+        (g) => ({ ...g, hashes: { ...g.hashes, t2: undefined } }),
+        "unmeasurable",
+        /entry t2 reports resourcesHash none/,
+      ],
+      [
+        "a wrong hash before the timeout",
+        (g) => ({ ...g, hashes: { ...g.hashes, t1: "0".repeat(64) } }),
+        "unmeasurable",
+        /entry t1 reports resourcesHash 0/,
+      ],
+      [
+        "the entry that timed out read another entry's resource",
+        (g) => row(g, 1, { message: "MEASURED selector=MUT-T1 fresh=MUT-T1" }),
+        "diverged",
+        /t2: selector=MUT-T1/,
+      ],
+    ];
+    for (const [name, timeout, verdict, detail] of cases) {
+      const { facts } = await judged({ sim: { timeout: (g) => timeout(g as Good) } });
+      const n = facts.find((f) => f.fact === "echo-drop:sidecar+timeout-stop");
+      expect([name, n?.verdict]).toEqual([name, verdict]);
+      expect(n?.detail).toMatch(detail);
+      expect(facts.find((f) => f.fact === "echo-drop:sidecar+stop")?.verdict).toBe("matches");
+    }
+  });
+
+  // PR-865. Red: require a hash on the entry that never ran (al-runner gives it none, probe of c45721d7d).
+  test("the skipped entry may lack its hash", async () => {
+    const sim: Sim = {
+      timeout: (g) => ("failed" in g ? g : { ...g, hashes: { ...g.hashes, t3: undefined } }),
+    };
+    expect(verdicts((await judged({ sim })).facts)).toEqual(MATCH);
   });
 
   test("the depth is ONE exported constant: 600; the probe's requests parameter replaces it", async () => {
@@ -545,8 +674,10 @@ describe("PR-680 r5b: the probe's plan, bodies and expected rows", () => {
     expect(echoModeRequestPlan("N")).toHaveLength(600);
     expect(echoModeRequestPlan("P")).toHaveLength(600);
     const { trace } = await probe({ requests: 6 });
-    // each probe daemon: its warm-up, then 6 requests
-    expect(trace.asks.slice(1).every((a) => a.length === 7)).toBe(true);
+    // each probe daemon: its warm-up, then 6 requests (an N daemon then has PR-865's timeout request)
+    expect(trace.asks.slice(1).map((a) => a.length)).toEqual(
+      trace.asks.slice(1).map((a) => (a.some((x) => x.body.stopAfterFirstFailure) ? 7 : 8)),
+    );
   });
 
   test("the plan: N is no-echo, ECHOED, no-echo; P is stop, stop ECHOED, stop, no-stop, stop; then repeated", () => {
@@ -612,6 +743,7 @@ describe("PR-680 r5b: the probe's plan, bodies and expected rows", () => {
       for (const [i, x] of a.slice(1).entries()) {
         const entries = x.body.entries as BodyEntry[];
         const ids = entries.map((e) => e.id);
+        if (ids[0] === "t1") continue; // PR-865's timeout request has its own test
         expect(ids[0]).toBe("s1");
         expect(ids[ids.length - 1]).toBe("s3");
         // no es between two readers: it would be exactly the extra entry an echo is
@@ -648,10 +780,10 @@ describe("PR-680 r5b: the probe's plan, bodies and expected rows", () => {
     // the loop order: replay, mode, then N before P; each (replay, mode, run) once
     expect(rest.map((s) => (s.replay ? 1 : 0)).join("")).toBe("000000111111");
     expect(trace.asks[0]).toHaveLength(1); // the warm step: one request
-    // each probe daemon answers the backend's warm-up first, then the plan
-    for (const a of trace.asks.slice(1)) {
+    // each probe daemon answers the backend's warm-up first, then the plan; an N daemon (even k) then the timeout request
+    for (const [k, a] of trace.asks.slice(1).entries()) {
       expect((a[0]?.body.entries as BodyEntry[])[0]?.id).toBe("NONE|echo");
-      expect(a).toHaveLength(1 + SMALL);
+      expect(a).toHaveLength(1 + SMALL + (k % 2 === 0 ? 1 : 0));
     }
   });
 
@@ -1030,7 +1162,7 @@ describe("PR-680: evidence, the raw material behind an unmeasurable or diverged 
     const noRun = judgeEchoModeFacts({
       ...planned.input,
       runs: planned.input.runs.filter((x) => !(x.run === "N" && !x.replay && x.mode === "T-flag")),
-    }).find((f) => f.fact === "echo-drop:sidecar");
+    }).find((f) => f.fact === "echo-drop:sidecar+timeout-stop");
     expect(noRun?.verdict).toBe("unmeasurable");
     expect(noRun?.evidence).toContain("holds no such run");
     // a diverged key keeps the FIRST diverging request's raw rows, not a later one's
@@ -1279,12 +1411,12 @@ describe("PR-680 r5b: the judge", () => {
       },
     });
     expect(verdicts(n.facts)).toEqual({
-      "echo-drop:sidecar": "diverged",
+      "echo-drop:sidecar+timeout-stop": "diverged",
       "echo-drop:sidecar+stop": "matches",
     });
     expect(n.facts.find((f) => f.verdict === "diverged")?.measured).toBe(true);
-    expect(echoModeCarryLine("echo-drop:sidecar")).toBe(
-      "al-runner-v3-echo-mode-carry: echo-drop:sidecar",
+    expect(echoModeCarryLine("echo-drop:sidecar+timeout-stop")).toBe(
+      "al-runner-v3-echo-mode-carry: echo-drop:sidecar+timeout-stop",
     );
     const p = await judged({
       sim: {
@@ -1293,7 +1425,7 @@ describe("PR-680 r5b: the judge", () => {
       },
     });
     expect(verdicts(p.facts)).toEqual({
-      "echo-drop:sidecar": "matches",
+      "echo-drop:sidecar+timeout-stop": "matches",
       "echo-drop:sidecar+stop": "diverged",
     });
   });
@@ -1309,7 +1441,7 @@ describe("PR-680 r5b: the judge", () => {
       })
     ).facts;
     expect(verdicts(f)).toEqual({
-      "echo-drop:sidecar": "matches",
+      "echo-drop:sidecar+timeout-stop": "matches",
       "echo-drop:sidecar+stop": "diverged",
     });
   });
@@ -1325,7 +1457,7 @@ describe("PR-680 r5b: the judge", () => {
         },
       })
     ).facts;
-    expect(verdicts(f)["echo-drop:sidecar"]).toBe("diverged");
+    expect(verdicts(f)["echo-drop:sidecar+timeout-stop"]).toBe("diverged");
   });
 
   // Red: judge the echoed request's rows loosely, or skip the request after it.
@@ -1339,7 +1471,7 @@ describe("PR-680 r5b: the judge", () => {
       })
     ).facts;
     expect(verdicts(f)).toEqual({
-      "echo-drop:sidecar": "diverged",
+      "echo-drop:sidecar+timeout-stop": "diverged",
       "echo-drop:sidecar+stop": "matches",
     });
   });
@@ -1353,7 +1485,7 @@ describe("PR-680 r5b: the judge", () => {
         },
       })
     ).facts;
-    expect(verdicts(f)["echo-drop:sidecar"]).toBe("diverged");
+    expect(verdicts(f)["echo-drop:sidecar+timeout-stop"]).toBe("diverged");
     const d = (
       await judged({
         sim: {
@@ -1362,7 +1494,7 @@ describe("PR-680 r5b: the judge", () => {
       })
     ).facts;
     expect(verdicts(d)).toEqual({
-      "echo-drop:sidecar": "matches",
+      "echo-drop:sidecar+timeout-stop": "matches",
       "echo-drop:sidecar+stop": "unmeasurable",
     });
   });
@@ -1381,7 +1513,7 @@ describe("PR-680 r5b: the judge", () => {
         })
       ).facts;
       expect(verdicts(f)).toEqual({
-        "echo-drop:sidecar": "matches",
+        "echo-drop:sidecar+timeout-stop": "matches",
         "echo-drop:sidecar+stop": "diverged",
       });
     }
@@ -1397,7 +1529,7 @@ describe("PR-680 r5b: the judge", () => {
       })
     ).facts;
     expect(verdicts(omit)).toEqual({
-      "echo-drop:sidecar": "unmeasurable",
+      "echo-drop:sidecar+timeout-stop": "unmeasurable",
       "echo-drop:sidecar+stop": "matches",
     });
     const dirty = (
@@ -1409,7 +1541,7 @@ describe("PR-680 r5b: the judge", () => {
       })
     ).facts;
     expect(verdicts(dirty)).toEqual({
-      "echo-drop:sidecar": "matches",
+      "echo-drop:sidecar+timeout-stop": "matches",
       "echo-drop:sidecar+stop": "unmeasurable",
     });
   });
@@ -1424,7 +1556,7 @@ describe("PR-680 r5b: the judge", () => {
       })
     ).facts;
     expect(verdicts(f)).toEqual({
-      "echo-drop:sidecar": "unmeasurable",
+      "echo-drop:sidecar+timeout-stop": "unmeasurable",
       "echo-drop:sidecar+stop": "matches",
     });
   });
@@ -1432,7 +1564,7 @@ describe("PR-680 r5b: the judge", () => {
   test("R1399: a writer whose writes are gone is a dead probe for the whole key, never a match", async () => {
     const f = (await judged({ sim: { writerDead: (i) => i.run === "N" && i.req === 4 } })).facts;
     expect(verdicts(f)).toEqual({
-      "echo-drop:sidecar": "unmeasurable",
+      "echo-drop:sidecar+timeout-stop": "unmeasurable",
       "echo-drop:sidecar+stop": "matches",
     });
   });
@@ -1460,7 +1592,7 @@ describe("PR-680 r5b: the judge", () => {
       })
     ).facts;
     expect(verdicts(written)).toEqual({
-      "echo-drop:sidecar": "diverged",
+      "echo-drop:sidecar+timeout-stop": "diverged",
       "echo-drop:sidecar+stop": "matches",
     });
   });
@@ -1474,7 +1606,7 @@ describe("PR-680 r5b: the judge", () => {
       })
     ).facts;
     expect(verdicts(dn)).toEqual({
-      "echo-drop:sidecar": "unmeasurable",
+      "echo-drop:sidecar+timeout-stop": "unmeasurable",
       "echo-drop:sidecar+stop": "matches",
     });
     const asm = (
@@ -1486,7 +1618,7 @@ describe("PR-680 r5b: the judge", () => {
       })
     ).facts;
     expect(verdicts(asm)).toEqual({
-      "echo-drop:sidecar": "matches",
+      "echo-drop:sidecar+timeout-stop": "matches",
       "echo-drop:sidecar+stop": "unmeasurable",
     });
   });
@@ -1501,7 +1633,7 @@ describe("PR-680 r5b: the judge", () => {
       })
     ).facts;
     expect(verdicts(f)).toEqual({
-      "echo-drop:sidecar": "unmeasurable",
+      "echo-drop:sidecar+timeout-stop": "unmeasurable",
       "echo-drop:sidecar+stop": "matches",
     });
     const none = (
@@ -1513,7 +1645,7 @@ describe("PR-680 r5b: the judge", () => {
       })
     ).facts;
     expect(verdicts(none)).toEqual({
-      "echo-drop:sidecar": "matches",
+      "echo-drop:sidecar+timeout-stop": "matches",
       "echo-drop:sidecar+stop": "unmeasurable",
     });
   });
@@ -1521,7 +1653,7 @@ describe("PR-680 r5b: the judge", () => {
   test("a failed request, a missing warm-up answer and a run missing are unmeasurable for the key they cover", async () => {
     const failed = (await judged({ sim: { fail: (i) => i.run === "N" && i.req === 3 } })).facts;
     expect(verdicts(failed)).toEqual({
-      "echo-drop:sidecar": "unmeasurable",
+      "echo-drop:sidecar+timeout-stop": "unmeasurable",
       "echo-drop:sidecar+stop": "matches",
     });
     const noWarmup = (
@@ -1536,7 +1668,7 @@ describe("PR-680 r5b: the judge", () => {
       runs: r.input.runs.filter((x) => !(x.run === "P" && x.replay && x.mode === "C-method")),
     };
     expect(verdicts(judgeEchoModeFacts(cut))).toEqual({
-      "echo-drop:sidecar": "matches",
+      "echo-drop:sidecar+timeout-stop": "matches",
       "echo-drop:sidecar+stop": "unmeasurable",
     });
   });
@@ -1559,7 +1691,7 @@ describe("PR-680 r5b: the judge", () => {
       (q: EchoModeJudgeInput["runs"][number]["requests"]) => [...q, ...q.slice(0, 1)],
     ])
       expect(verdicts(judgeEchoModeFacts(change(f)))).toEqual({
-        "echo-drop:sidecar": "matches",
+        "echo-drop:sidecar+timeout-stop": "matches",
         "echo-drop:sidecar+stop": "unmeasurable",
       });
   });
@@ -1675,17 +1807,17 @@ describe("PR-680 r5b: the helper's identity (es base) and the warm step", () => 
       ["another sha256", { ...GOOD_CACHE, embeddedShas: { [EMBEDDED_DLL]: "b".repeat(64) } }],
       ["not listed", null],
     ];
-    // daemon 0 is an N run (key echo-drop:sidecar), daemon 1 a P run (key echo-drop:sidecar+stop)
+    // daemon 0 is an N run (key echo-drop:sidecar+timeout-stop), daemon 1 a P run (key echo-drop:sidecar+stop)
     for (const [name, bad] of pieces) {
       const n = await judged({ cache: { daemon: (k) => (k === 0 ? bad : undefined) } });
       expect(verdicts(n.facts), name).toEqual({
-        "echo-drop:sidecar": "unmeasurable",
+        "echo-drop:sidecar+timeout-stop": "unmeasurable",
         "echo-drop:sidecar+stop": "matches",
       });
       expect(n.facts[0]?.evidence, name).toContain("its own cache listing");
       const p = await judged({ cache: { daemon: (k) => (k === 1 ? bad : undefined) } });
       expect(verdicts(p.facts), name).toEqual({
-        "echo-drop:sidecar": "matches",
+        "echo-drop:sidecar+timeout-stop": "matches",
         "echo-drop:sidecar+stop": "unmeasurable",
       });
     }
@@ -1718,7 +1850,7 @@ describe("PR-680 r5b: the helper's identity (es base) and the warm step", () => 
     });
     // d2 is the third run: replay 0, second mode, N: only the N key
     expect(verdicts(failed.facts)).toEqual({
-      "echo-drop:sidecar": "unmeasurable",
+      "echo-drop:sidecar+timeout-stop": "unmeasurable",
       "echo-drop:sidecar+stop": "matches",
     });
     expect(failed.facts[0]?.evidence).toContain("copy refused");
@@ -1894,7 +2026,7 @@ describe("PR-680 r5b: the helper's identity (es base) and the warm step", () => 
       },
     });
     expect(verdicts(r.facts)).toEqual({
-      "echo-drop:sidecar": "unmeasurable",
+      "echo-drop:sidecar+timeout-stop": "unmeasurable",
       "echo-drop:sidecar+stop": "matches",
     });
     expect(r.facts[0]?.detail).toContain("rows are not the expected ones");
@@ -1910,7 +2042,7 @@ describe("PR-680 r5b: the helper's identity (es base) and the warm step", () => 
     );
     const f = judgeEchoModeFacts({ ...r.input, runs });
     expect(verdicts(f)).toEqual({
-      "echo-drop:sidecar": "matches",
+      "echo-drop:sidecar+timeout-stop": "matches",
       "echo-drop:sidecar+stop": "unmeasurable",
     });
     expect(f[1]?.detail).toContain("not the planned");
@@ -1924,7 +2056,7 @@ describe("PR-680 r5b: the helper's identity (es base) and the warm step", () => 
     });
     // d3 is a P run: only its key is unmeasurable; the N key is judged on its 6 runs
     expect(verdicts(r.facts)).toEqual({
-      "echo-drop:sidecar": "matches",
+      "echo-drop:sidecar+timeout-stop": "matches",
       "echo-drop:sidecar+stop": "unmeasurable",
     });
     expect(r.input.runs).toHaveLength(12);
@@ -2110,7 +2242,7 @@ describe("PR-680 r5b: the helper's identity (es base) and the warm step", () => 
       expect(
         input.runs.find((x) => x.run === run && "failed" in x.warmup)?.requests.length,
       ).toBeGreaterThan(0); // the requests WERE answered
-      const key = run === "N" ? "echo-drop:sidecar" : "echo-drop:sidecar+stop";
+      const key = run === "N" ? "echo-drop:sidecar+timeout-stop" : "echo-drop:sidecar+stop";
       expect(verdicts(judgeEchoModeFacts(input))[key]).toBe("unmeasurable");
     }
   });
@@ -2173,13 +2305,13 @@ describe("PR-680 r5b: the output file", () => {
       { requests: 0 },
       { facts: "no" },
       { facts: [{ fact: "other" }] },
-      { facts: [{ fact: "echo-drop:sidecar", verdict: "maybe" }] },
+      { facts: [{ fact: "echo-drop:sidecar+timeout-stop", verdict: "maybe" }] },
     ])
       expect(() => parseEchoModeFile(JSON.stringify({ ...ok, ...bad }))).toThrow();
   });
 
   test("echoModeKeyFor names the exact set; {} and {stop} have no key", () => {
-    expect(echoModeKeyFor({ sidecar: true, stop: false })).toBe("echo-drop:sidecar");
+    expect(echoModeKeyFor({ sidecar: true, stop: false })).toBe("echo-drop:sidecar+timeout-stop");
     expect(echoModeKeyFor({ sidecar: true, stop: true })).toBe("echo-drop:sidecar+stop");
     expect(echoModeKeyFor({ sidecar: false, stop: true })).toBeUndefined();
     expect(echoModeKeyFor({ sidecar: false, stop: false })).toBeUndefined();

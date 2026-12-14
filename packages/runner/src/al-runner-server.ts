@@ -65,8 +65,8 @@
 
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import { V3_TIMEOUT_MESSAGE, isV3RefusalText } from "./al-runner-rows";
-import type { EntriesAnswer } from "./al-runner-v3-entries";
+import { isTimeoutLine, isV3RefusalText } from "./al-runner-rows";
+import type { EntriesAnswer, SentCut } from "./al-runner-v3-entries";
 import { checkRunSeed, mergeChildEnv } from "./al-runner-v3-seed";
 import { monoNow } from "./clock";
 
@@ -307,6 +307,12 @@ const SHUTDOWN_REPLY_WAIT_MS = 500;
  */
 export const SHUTDOWN_EXIT_WAIT_MS = 5_000;
 
+/**
+ * PR-865 (R1413): after a timeout row on a request with `stopAfterTimeout`, how long `runEntries` waits for the
+ * summary before it kills the daemon as R895 does. al-runner skips the rest at once (0 ms an entry in the probe).
+ */
+export const TIMEOUT_SUMMARY_WAIT_MS = 10_000;
+
 /** Rows a running request streams: one read at `close()` belongs to that request, not to the shutdown. */
 const REQUEST_ROW_TYPES: ReadonlySet<string> = new Set(["test", "entrySummary", "summary"]);
 
@@ -359,6 +365,8 @@ export class AlRunnerServer {
   enforceRunSeed = true;
   /** R1233: see `SHUTDOWN_EXIT_WAIT_MS`. Only a test lowers it. */
   shutdownExitWaitMs = SHUTDOWN_EXIT_WAIT_MS;
+  /** PR-865: see `TIMEOUT_SUMMARY_WAIT_MS`. Only a test lowers it. */
+  timeoutSummaryWaitMs = TIMEOUT_SUMMARY_WAIT_MS;
   /** R807: the seed and its source the last summary reported; absent when it reported none. */
   lastRunSeed: { readonly seed: unknown; readonly seedSource: unknown } | undefined;
 
@@ -600,8 +608,12 @@ export class AlRunnerServer {
      * The daemon is killed (never reused) and the answer is PARTIAL: the test lines seen, no entry
      * summaries and no summary (they come only at the end), and `cut` naming where it was cut.
      * Absent or false, a timeout row is read like any other.
+     * PR-865 (R1413), `"read-on"`: the request carries `stopAfterTimeout`, so al-runner skips the rest itself and
+     * ends the answer. The first timeout row is noted and the FULL answer is returned, with its summaries. If the
+     * request fails after that row, or gives no summary within `timeoutSummaryWaitMs`, the answer is the PARTIAL one
+     * above: the lines up to the timeout row only, never the skipped rows after it.
      */
-    stopAtTimeout = false,
+    stopAtTimeout: boolean | "read-on" = false,
   ): Promise<EntriesAnswer> {
     this.entriesRequests += 1; // PR-680: every request this daemon is sent, whoever sends it (counted in ONE place)
     const proc = this.proc;
@@ -612,52 +624,60 @@ export class AlRunnerServer {
     proc.write(`${JSON.stringify(body)}\n`);
     const tests: Record<string, unknown>[] = [];
     const entrySummaries: Record<string, unknown>[] = [];
-    const deadline = monoNow() + deadlineMs;
+    let deadline = monoNow() + deadlineMs;
     const fail = (kind: AlRunnerServerRequestError["kind"], why: string) =>
       new AlRunnerServerRequestError(
         kind,
         `${why} (${tests.length} test line(s) seen). stderr tail: ${this.stderrTail(600)}`,
       );
-    for (;;) {
-      const remaining = deadline - monoNow();
-      const next = remaining <= 0 ? ({ kind: "timeout" } as const) : await stdout.next(remaining);
-      if (next.kind === "timeout")
-        throw fail("deadline", `no summary line within ${deadlineMs} ms`);
-      if (next.kind === "eof") throw fail("eof", "stdout ended before the summary");
-      let msg: Record<string, unknown>;
-      try {
-        msg = JSON.parse(next.line) as Record<string, unknown>;
-      } catch {
-        throw fail("protocol", `unparseable stdout line: ${next.line.slice(0, 200)}`);
-      }
-      if (msg.type === undefined && "error" in msg) {
-        const said = JSON.stringify(msg.error);
-        // R860: a missing-dependency refusal names one app per line; 400 characters lose the second.
-        const keep = said.includes("dependency app(s) were not found") ? 4000 : 400;
-        throw fail("error", `the request was refused: ${said.slice(0, keep)}`);
-      }
-      if (msg.type === "test") {
-        tests.push(msg);
-        if (
-          stopAtTimeout &&
-          msg.notRun === true &&
-          msg.status === "error" &&
-          typeof msg.message === "string" &&
-          V3_TIMEOUT_MESSAGE.test(msg.message)
-        ) {
-          await this.terminate();
-          return {
-            tests,
-            entrySummaries: [],
-            summary: {},
-            cut: { entry: String(msg.entry), test: String(msg.name) },
-          };
+    // The first timeout row: how many lines the answer had up to and including it, and the marker.
+    let timedOut: { readonly lines: number; readonly cut: SentCut } | undefined;
+    const partial = async (at: NonNullable<typeof timedOut>): Promise<EntriesAnswer> => {
+      await this.terminate();
+      return { tests: tests.slice(0, at.lines), entrySummaries: [], summary: {}, cut: at.cut };
+    };
+    try {
+      for (;;) {
+        const remaining = deadline - monoNow();
+        const next = remaining <= 0 ? ({ kind: "timeout" } as const) : await stdout.next(remaining);
+        if (next.kind === "timeout")
+          throw fail("deadline", `no summary line within ${deadlineMs} ms`);
+        if (next.kind === "eof") throw fail("eof", "stdout ended before the summary");
+        let msg: Record<string, unknown>;
+        try {
+          msg = JSON.parse(next.line) as Record<string, unknown>;
+        } catch {
+          throw fail("protocol", `unparseable stdout line: ${next.line.slice(0, 200)}`);
         }
-      } else if (msg.type === "entrySummary") entrySummaries.push(msg);
-      else if (msg.type === "summary") {
-        this.readSeed(msg);
-        return { tests, entrySummaries, summary: msg };
+        if (msg.type === undefined && "error" in msg) {
+          const said = JSON.stringify(msg.error);
+          // R860: a missing-dependency refusal names one app per line; 400 characters lose the second.
+          const keep = said.includes("dependency app(s) were not found") ? 4000 : 400;
+          throw fail("error", `the request was refused: ${said.slice(0, keep)}`);
+        }
+        if (msg.type === "test") {
+          tests.push(msg);
+          if (stopAtTimeout !== false && timedOut === undefined && isTimeoutLine(msg)) {
+            timedOut = {
+              lines: tests.length,
+              cut: { entry: String(msg.entry), test: String(msg.name) },
+            };
+            if (stopAtTimeout === true) return await partial(timedOut);
+            // PR-865: al-runner skips the rest at once, so the summary is due now, whatever deadline was left.
+            deadline = monoNow() + this.timeoutSummaryWaitMs;
+          }
+        } else if (msg.type === "entrySummary") entrySummaries.push(msg);
+        else if (msg.type === "summary") {
+          this.readSeed(msg);
+          return { tests, entrySummaries, summary: msg };
+        }
       }
+    } catch (err) {
+      // PR-865: a request that fails AFTER its timeout row is the cut it was before the field. Only a request error:
+      // a wrong seed (`readSeed`) stays loud.
+      if (timedOut !== undefined && err instanceof AlRunnerServerRequestError)
+        return await partial(timedOut);
+      throw err;
     }
   }
 

@@ -652,7 +652,7 @@ export async function legEchoMode(
     const config = await deps.echoModeConfig?.();
     if (config === undefined || config.assemblyDirs.length === 0) {
       await deps.log(
-        `${deps.now()} ${tag}: leg EM not run: no assembly folders configured (the gate's echo-mode entry is missing or empty); echo-drop:sidecar and echo-drop:sidecar+stop are unmeasurable; nothing recorded`,
+        `${deps.now()} ${tag}: leg EM not run: no assembly folders configured (the gate's echo-mode entry is missing or empty); ${ECHO_MODE_FACTS.join(" and ")} are unmeasurable; nothing recorded`,
       );
       return not(`skipped (no echo-mode config: ${ECHO_MODE_CONFIG_FILE} is missing or empty)`);
     }
