@@ -8,45 +8,6 @@
  * Keys and test names only, no source text. A count of 58 that is not THESE 58 is a gate-fail.
  */
 
-import { V3LegFailure } from "./al-runner-v3-gate";
-import type { NormalizedMutant } from "./mutant-equality";
-
-const R14_ROW = "|Data Case Ops|ClassifyLevel|lethal.empty-block|1";
-
-/**
- * R14: the ONE key tree-sitter-al 5.4.0 moves in a gate fixture (a case's `else` is now inside the
- * case body, so `ClassifyLevel`'s body hashes differently). `tables.baseline.json` holds `from` until
- * `itest:tables` records it again. One row on purpose, never a list: delete it, and
- * `bridgeR14MovedKey`, when that baseline is recorded.
- */
-export const R14_MOVED_KEY = {
-  from: `61fdafd81c74a5ca153dcc35b92f3b4ca0ecdc430474e2a4d102aa5ea564c4b6${R14_ROW}`,
-  to: `e732ebbfd4064077f7944acf263cc2e580703b01aaba02ccc099b7b56a68e6fc${R14_ROW}`,
-} as const;
-
-/**
- * BC's rows with that one key renamed; every other field stays BC's, so the verdict and the killing
- * test are still compared. Throws unless BC holds exactly the old key and v3 exactly the new one:
- * a stale BC file is LethAL's own gap (`infra-fail`), a v3 run without the row judges the build.
- */
-export function bridgeR14MovedKey(
-  bc: readonly NormalizedMutant[],
-  v3: readonly NormalizedMutant[],
-): readonly NormalizedMutant[] {
-  const { from, to } = R14_MOVED_KEY;
-  const held = (rows: readonly NormalizedMutant[]) =>
-    `${rows.filter((r) => r.key === from).length} old, ${rows.filter((r) => r.key === to).length} new`;
-  if (held(bc) !== "1 old, 0 new")
-    throw new Error(
-      `T: R14's key move is stale: tables.baseline.json holds ${held(bc)}, expected 1 old, 0 new. If itest:tables has recorded it, delete R14_MOVED_KEY and bridgeR14MovedKey (${from} -> ${to})`,
-    );
-  if (held(v3) !== "0 old, 1 new")
-    throw new V3LegFailure(
-      `T: R14's key move does not fit this run: v3's rows hold ${held(v3)}, expected 0 old, 1 new (${from} -> ${to})`,
-    );
-  return bc.map((r) => (r.key === from ? { ...r, key: to } : r));
-}
-
 /** [key, BC verdict, v3 verdict, BC killing test, v3 killing test]. */
 export type KnownDifference = readonly [string, string, string, string | null, string | null];
 
