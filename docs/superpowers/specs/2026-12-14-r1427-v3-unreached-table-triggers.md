@@ -91,8 +91,12 @@ Coverage alone was right on 39 of 40 ways; the fortieth is the install codeunit.
 - **Every way raises by itself.** 38 ways into a trigger: OnInsert, OnModify, OnDelete, OnRename, OnValidate, OnLookup; the table extension ones with Before and After; RecordRef, DeleteAll,
   ModifyAll, a temporary record, a related table, pages, an XMLport, a subscriber, `Codeunit.Run`. Each raised an id of its OWN trigger (selector without memory, so no echo of an earlier hit).
 - **No false alarm.** With only the unreached tables' 25 ids listed, all 55 tests read exactly as with none listed.
-- **Cost.** The pass takes the time of one run of the suite (0.10 s against 0.11 s on the probe). On DO one all-green mutant costs about 56 s of lane time (14,668 s over 260), so the pass
-  should cost about that, once per batch.
+- **Cost.** The pass takes the time of one run of the suite (0.11 to 0.12 s on the probe, with and without a list). On DO one all-green mutant costs about 56 s of lane time (14,668 s over
+  260), so the pass should cost about that, once per batch. It was not timed on DO.
+- **The 14,668 s include requests that LethAL threw away and sent again** (the echo drop, coord PR-884; `/coord/handoff/PR-780/requests-sent-twice.md`). All of it is prefetch time, timed
+  around the whole call, second sends included. Over the run 16,019 s of first sends were thrown away; which mutants they belong to is not stored. At the run's average share (about 21 %) PR-884
+  alone would take some 3,100 s of the 14,668. If every all-green request was sent twice, it would take about 7,100 s. So after PR-884 this rule saves between about 7,600 and 14,600 s on DO,
+  and the DO proof must compare runs that both have PR-884, or both lack it.
 - **Void and not used:** the first run (most raises were echoes of one remembered hit, and 11 ways were not instrumented) and the second (22 files missing from the staged app).
 
 ## The v3 gates: no row moves
@@ -105,7 +109,8 @@ rule work. The proof is unit tests with red checks, the probe, and one DO run. R
    no pass; the note with M = 0 and M > 0; the `--skip-known-survivors` split; the selector text.
 2. **The probe through LethAL itself,** predictions committed first: every unreached table reads `no-coverage`. A second probe hides one table's lines, so that coverage is wrong and the pass must
    hit.
-3. **One full DO run:** the 260 move to `no-coverage`, every other verdict and killing test is equal to PR-780's run, and lane time falls by the all-green share less one pass.
+3. **One full DO run:** the 260 move to `no-coverage`, every other verdict and killing test is equal to a run without the rule on the same al-runner build and the same request code,
+   and lane time falls by that run's all-green share less one pass.
 
 ## What changes for a user
 On DO, 260 mutants go from `survived` to `no-coverage` and the score goes from 41.1 % to 41.7 %, because `no-coverage` is not in the score's base. No killed mutant moves. This change of
