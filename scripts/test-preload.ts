@@ -1,13 +1,5 @@
 import { afterAll, afterEach, beforeEach } from "bun:test";
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  readdirSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -18,6 +10,7 @@ import {
   probeRoot,
   sweepDeadDbDirs,
 } from "../packages/runner/tests/helpers/test-db.ts";
+import { startedWithTmp } from "./leftover-processes.ts";
 import { TEST_DB_REPORT_DIR, pidAlive } from "./verify.ts";
 
 /**
@@ -207,32 +200,14 @@ beforeEach(() => {
 afterEach(() => {
   for (const e of lethalEntries()) if (!before.has(e)) made.push(e);
 });
-/**
- * R1408: the live processes this run started: a child's environment holds this run's own TMPDIR. The heavy slot stays
- * held until they end. Linux only, and a child started without that variable is not seen.
- */
-function leftRunning(): string[] {
-  if (process.platform !== "linux") return [];
-  const found: string[] = [];
-  for (const pid of readdirSync("/proc")) {
-    if (!/^\d+$/.test(pid) || Number(pid) === process.pid) continue;
-    try {
-      if (!readFileSync(`/proc/${pid}/environ`, "utf8").split("\0").includes(`TMPDIR=${tmp}`))
-        continue;
-      const cmd = readFileSync(`/proc/${pid}/cmdline`, "utf8").replaceAll("\0", " ").trim();
-      found.push(`pid ${pid}: ${cmd.slice(0, 200)}`);
-    } catch {} // it has ended, or it is another user's
-  }
-  return found;
-}
-/** How long a process that was just killed may take to go. */
+/** R1408: how long a process that was just killed may take to go, before the run fails on it. */
 const LEFT_RUNNING_GRACE_MS = 3000;
 afterAll(async () => {
   if (beatPath !== "") rmSync(beatPath, { force: true });
-  let running = leftRunning();
+  let running = startedWithTmp(tmp);
   for (const t0 = Date.now(); running.length > 0 && Date.now() - t0 < LEFT_RUNNING_GRACE_MS; ) {
     await Bun.sleep(50);
-    running = leftRunning();
+    running = startedWithTmp(tmp);
   }
   judgeFile();
   const stray = lethalEntries();
@@ -253,8 +228,8 @@ afterAll(async () => {
     );
   if (running.length > 0)
     lines.push(
-      "R1408: a test left a process running; the heavy slot stays held until it ends. Kill the process itself, not only its parent (`flock --no-fork`, `exec sleep`).",
-      ...running,
+      "R1408: a test left a process running; the heavy slot stays held until it ends. Kill the process itself, not only its parent (`flock --no-fork`, `exec sleep`, or a group of its own and `killGroup`).",
+      ...running.map((p) => `pid ${p.pid}: ${p.cmd}`),
     );
   for (const dir of dbChoice.tmpfsRoot !== undefined ? [dbDir, runDir] : [runDir]) {
     try {
@@ -267,5 +242,5 @@ afterAll(async () => {
   // R648: this hook deletes the temp folders on disk, so the disk sets its time: 0 to 1 ms beside a
   // second full verify, up to 2.45 s with 3 disk writers added (measured, R-648). bun reports a
   // timeout here as "(unnamed)", the shape R648 saw in two files. Its own 30 s timeout is over 10x
-  // that and well under verify's 180 s per-file watchdog.
+  // that and well under verify's 180 s per-file watchdog. R1408 adds at most LEFT_RUNNING_GRACE_MS to it.
 }, 30_000);
