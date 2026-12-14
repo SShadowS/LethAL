@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**99 of 1376 records have work left (`tracked: PR-NNN` names the coord task).**
+**98 of 1376 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -1320,7 +1320,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1286** · VERIFY's CLI-spawning script tests time out at the default 5 s when load rises DURING the run: the 15 s per-test timeout is chosen from pressure at START only, so a quiet start and a busy middle fails a clean head · [R1286.md](docs/roadmap/R1286.md) · done (8247a77b8)
 - **R1287** · The hybrid gate's G5 reads BC's OBJECT-level covering list as reach: on Email, 95 mutants (18,131 s of BC time) on table field triggers would be held by G5 once #8002 is fixed, because BC lists every test that touches the table (PR-504's case), not the tests that reach the trigger · [R1287.md](docs/roadmap/R1287.md) · closed 2026-12-10 — merged into R1279: the gate rule for an object-level covering list is R1279's held-time…
 - **R1288** · Lift PR-396's stale-buffer hold (R1201): the gated current edge-a71594324 carries upstream #8801; confirm M13065 passes under v3, then delete staleBufferGuard · [R1288.md](docs/roadmap/R1288.md) · closed 2026-12-01 — PR-579 measured the trigger on edge-a71594324 (c8's store): M13065 is now REFUSED…
-- **R1289** · On BC (bcdev), up to 43% of DO's per-mutant test time goes to covering tests that never reach the mutated statement, but pruning them is not shown safe: the DO test app's SingleInstance codeunits carry state from one test into the next, so dropping a test can change what a kept test sees · [R1289.md](docs/roadmap/R1289.md) · tracked: PR-861
+- **R1289** · On BC (bcdev), up to 43% of DO's per-mutant test time goes to covering tests that never reach the mutated statement, but pruning them is not shown safe: the DO test app's SingleInstance codeunits carry state from one test into the next, so dropping a test can change what a kept test sees · [R1289.md](docs/roadmap/R1289.md) · done (21f243ac0)
 - **R1291** · 60% of heavy-slot wait time is full DO v3 runs (declared 22-25 GiB) waiting for each other: two cannot overlap in the 32 GiB cgroup, so the cost is scheduling, not presets · [R1291.md](docs/roadmap/R1291.md) · tracked: PR-824
 - **R1292** · A cold BC server makes the first test of a bcdev baseline pay the first-touch load (DO: 47 s against 1.9 s warm), which can push it over the 120 s baseline cap: proposal, an opt-in throwaway warm-up call before each bcdev baseline (not counted, logged) · [R1292.md](docs/roadmap/R1292.md) · done (e62becc17)
 - **R1293** · Two more timed judgments must read the server1 suspend log: bench-record's run comparisons, and the tier-slowdown monitor (a test spanning a suspend inflates its duration and could trigger an acting-mode stop) · [R1293.md](docs/roadmap/R1293.md) · done (5ad24d937)
