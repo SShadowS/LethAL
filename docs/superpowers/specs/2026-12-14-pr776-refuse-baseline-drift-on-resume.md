@@ -1,6 +1,6 @@
 # A resume refuses when a baseline test turned red under verdicts it carries (R1298, PR-776)
 
-Draft r1, 2026-12-14. Nothing is built. Written against `lethal/pr-857` (2364a8a3c), whose carry loop this changes.
+Draft r2, 2026-12-14, after one adversary review. Nothing is built. Written against `lethal/pr-857` (2364a8a3c), whose carry loop this changes.
 
 **The owner's ruling (2026-12-02, option A):** measure how often drift happens, then refuse by default, with `--accept-baseline-drift`.
 
@@ -9,121 +9,133 @@ mutants touched, and both ways on.
 
 ## Words
 - **Grade:** green (the test passed at baseline, so its coverage counts) or red (anything else).
-- **Flip:** a test whose grade now differs from its grade in an earlier run of the resume chain, in the same batch and for the same instrumented tree.
-- **Prior run:** the run `--resume` or `--resume-run` names. Verdicts are read from that run's rows only.
+- **Flip:** a test whose grade now differs from its grade in an earlier run of the resume chain, for the same instrumented tree.
+- **Prior run:** the run `--resume` or `--resume-run` names. Verdicts are carried from that run's rows only.
+- **Usable verdict:** a verdict of the prior run that the carry rules would carry, or would carry if a green test still covered the mutant.
 
 ## What happens today (PR-595)
 Each batch compares its baseline with every earlier run of the chain. A flip gives a warning, the caveat `resume-baseline-drift`, and the field
 `resumeBaselineDrift` with the tests and the mutants. The run goes on.
 
 ## The measurement
-Script and output: `/coord/handoff/PR-776/drift-rate.ts`, `drift-rate.out`. 2,026 stores, a copied run counted once.
+Stored runs only, a copied run counted once: `/coord/handoff/PR-776/drift-rate.ts` and `.out`.
 
 | resumed runs | 76 |
 |---|---|
-| stored no baseline of their own (they reused one, or ended before it) | 51 |
-| had no earlier baseline of the same tree and test app | 3 |
-| could be compared | 22 |
-| **had a flip** | **1** (c8) |
+| ran a baseline that could be compared | 22 |
+| recorded that they reused an earlier run's baseline (17 v3, 9 bcdev); compared with the older runs | 26 |
+| ran a baseline, with no earlier one of the same tree and test app | 3 |
+| left neither a baseline snapshot nor a record of a reuse: cannot be compared this way | 25 |
+| **met a flip** | **2, both in c8** |
 
-In c8 the test covers at least 87 mutants in the stored rows. 22 fresh repeats of the same tree and test app had no flip.
-So on what we have stored a refusal is rare, and the one case is a case it should catch. Limits: 22 is a small number, and these are mostly our own two apps.
+- c8's run 3 ran its baseline again and found the test red. Its run 4 reused run 3's red baseline, and the rule must see that too.
+- A separate count by batches (`measurement.md`, the same stores) found 1 changed grade in 21 compared batches. Over any two neighbouring baselines, resumed or not, it found 10 in 374: c8, a probe that writes a
+  company, and 8 from al-runner's first months.
+- So a refusal is rare on what we have stored. Limits: the numbers are small, and nearly all of it is one app.
 
-## Which flips change a verdict?
-`T` is the flipped test, `m` a mutant of the batch.
+## Which mutants does a flip touch?
+`T` is a test that was green in an earlier run of the chain and is red now. "T covered `m`" is read from the newest earlier run that has T green with stored coverage.
 
-**T was green and is red now.** `m` was covered by T in the newest earlier run that has T green with stored coverage.
-
-| `m` in this resume | what changes | counts |
+| `m` in this resume | why | touched |
 |---|---|---|
-| has no carried verdict: it is scored now, or settled without a test (`no-coverage`, `error`) | T no longer runs against it, so a kill can be missed. This is c8. | **yes** |
-| carried kill, and T is the killer | this baseline could not give that kill | **yes** |
-| carried verdict, but no green test covers it now | the carried verdict is not used; `m` becomes `no-coverage` or `error` | **yes** |
-| carried kill by another test, which covers it and is green now | nothing | no |
-| carried survivor, still covered by a green test | nothing: it survived T and the others, so it survives the others | no |
+| no verdict is carried, and T covered it | it is scored without T, so a kill can be missed. This is c8. | **yes** |
+| has a usable verdict, but no green test covers it now, whatever T covered | it becomes `no-coverage` or `error` | **yes** |
+| carried kill, and T is the killer, whatever T's stored coverage says | this baseline could not give that kill | **yes** |
+| carried survivor that T covered, but its row does not name T among the tests it faced | an earlier resume scored it after T had turned red | **yes** |
+| carried survivor that faced T | it survived T and the others, so it survives the others | no |
+| carried kill by another test | it stays a kill | no |
+| skipped by `--skip-known-survivors` | it faced every test that covers it now (R644) | no |
 
-**T was red and is green now.** No row keeps a verdict that the new grade contradicts:
-- a carried survivor that T covers now never faced T, so it is run again (R646);
-- a stored `no-coverage` is never carried (R621), and a mutant scored now faces T;
-- a carried kill stays a kill, whatever else covers it.
+The second row does not ask for T's coverage, because a red T can change how other tests cover a mutant: the line rule holds only when every green test has line coverage.
 
-**So only green to red can refuse.** This is narrower than "the changed test touches a mutant": red to green can touch many mutants, but the resume already
-corrects those rows. It still gives the warning and the field. **For the orchestrator to confirm.**
+The fourth row is the case r1 missed. Run 1 scores with T green. Run 2 goes on with T red, so some mutants never face T. Run 3 carries both kinds.
+
+**A test that was red and is green now touches nothing.** A carried survivor that T covers now never faced T, so it runs again (R646). A stored `no-coverage` is never carried (R621). A carried kill stays a
+kill. This is narrower than "the changed test touches a mutant": the resume already corrects those rows. The warning and the field stay. **For the orchestrator to confirm.**
 
 ## The rule
-In each batch of a resume, after the covering sets are known and before any row of the batch is recorded:
+In each batch of a resume, after the covering sets are known and before `select` records a row:
 
-1. Find the flips, as today.
-2. Count the mutants that count by the table above. Call them the **touched** mutants.
-3. Refuse if there is at least one touched mutant, or if a test turned red and no run stored its green coverage (`coverageUnknown`): then nobody can say that it touches none.
-4. Do not refuse on `unknownRuns` or `chainCut`. There is no flip to name. They stay in the report as now.
-5. Do not refuse a batch in restart mode (PR-456) whose fresh baseline differed. It carries nothing, so all its rows rest on today's baseline.
-6. A batch where no test is green now refuses too when it has a flip: every mutant of it is touched.
+1. Find the flips, as today. The R904 stop (some tests red while the demo data is off) still comes first.
+2. **If the prior run has no usable verdict for any mutant of the batch, do not refuse.** All its rows then rest on today's baseline. The same holds for a restart-mode batch (PR-456) whose fresh baseline differed.
+3. Refuse if at least one mutant is touched, or if a test turned red and no run stored its green coverage (`coverageUnknown`): then nobody can say that it touches none.
+4. Do not refuse on `unknownRuns` or `chainCut`. The flip comparison has nothing to read there. They stay in the report as now.
 
-**Coverage mode "none":** T covered every mutant, so every mutant in the first three rows of the table counts.
+**Coverage mode "none":** T covered every mutant.
 
 **The killer's name.** A stored killer can be a bare method name. A bare name equal to T's method counts as T.
 
 ### One decision, used twice
-The check must know what the carry loop will do. Today the loop decides and records in one pass. The decision moves into one pure function (carry, or run again and why), in this
-order: `carriedVerdictFor`, the restart rule, "faced every covering test", R1409's newer verdict. The loop and the check both call it. No rule in it changes.
+The check must know what the carry loop will do. Today the loop decides and records in one pass. The decision moves into one function, in today's order: `carriedVerdictFor`, the restart rule, "faced every covering test",
+R1409's newer verdict. No rule in it changes. Two things must not leak from the check:
+- `carryRecord` adds a refused key to a set that feeds the `carry-refused-renumbered` warning. The function returns "key refused" as data, and only the loop adds it.
+- The set of mutants skipped by history is decided before the check, and recorded after it.
+
+Seeding the kill ledger and the counters stay in the loop.
 
 ## The refusal
 A typed error, `ResumeBaselineDriftError`, extending `Error`; exit code 1, as the other resume refusals. The drift event and the warning are emitted first, so the events file has every flip.
 
-> resume-baseline-drift-refused: batch 0: 1 baseline test changed grade since run 2, whose verdicts this resume would carry: Codeunit.Method was green in run 1, red now. 142 mutants
-> depend on it, so the report would mix two baselines. Run without the resume flag to score everything on today's baseline, or pass
-> `--resume-run 2 --accept-baseline-drift` to go on: the report then lists the 142 mutants (R1298).
+> resume-baseline-drift-refused: batch 0: 1 baseline test is red now and was green in an earlier run: Codeunit.Method (green in run 1, red now). 142 mutants depend on it, so a report that carries
+> run 2's verdicts would mix two baselines. Run without the resume flag to score everything on today's baseline, or pass `--resume-run 2 --accept-baseline-drift` to go on: the report then lists the 142
+> mutants (R1298).
 
-It shows five tests at most and says how many more there are.
+- It shows five tests at most and says how many more there are.
+- **When no test is green,** the cause is not one test. The message gives today's `noGreenBaselineNote` (with the backend's own line, such as missing demo data) and does not offer the flag: with it every mutant of the
+  batch would only be recorded as an error.
 
-**What a refusal leaves behind, and why the message names the run id:**
-- Earlier batches of the refused run keep their rows. The refused batch has none.
-- A later plain `--resume` takes the newest unfinished run that has a usable verdict. With one batch that is the prior run. With several it can be the refused run, and a resume reads
-  only the named run's rows. The prior run's verdicts for the refused batch and the later ones would then be scored again. So the message names the prior run. Its cost: what the refused run
-  scored in earlier batches is scored again.
-- **The refused run's baseline snapshot stays stored.** If it were dropped, the next resume on bcdev could reuse the older snapshot with T green. T would then run against mutants although it fails
-  without one, and every mutant it covers would read as killed.
+**What a refusal leaves behind**
+- `select` has recorded no row for the refused batch. Rows from before it can exist: skipped stranded mutants and compile errors, all `error`.
+- **The refused run is marked abandoned** (`store.abandonRun`, as R786 does). Otherwise a plain `--resume` would pick it, because its earlier batches have usable rows. A resume reads only the named run's rows, so the
+  prior run's verdicts for the later batches would be lost without a word. Marked, `--resume` finds the prior run again.
+- The cost: verdicts the refused run scored itself in earlier batches are scored again. The message gives that number when it is not zero.
+- **Its baseline snapshot is not deleted.** The next resume normally reuses it and meets the same flip. It is not always usable: a run with a closed test app stores it as pending, and a baseline with a test LethAL stopped
+  stores none. Then the baseline usually runs again.
+- If an older green snapshot is reused while T is really red, no flip is seen. That exists today. It gives no false kill on bcdev or al-runner-v3: a kill counts only after its test passed again without the mutant. Those rows become errors.
 
 ## `--accept-baseline-drift`
 - It takes no value and allows every flip of that run, in every batch. It skips the refusal and nothing else: which rows are carried does not change.
 - It is refused without `--resume` or `--resume-run`, before anything is built or leased.
 - It is not part of the run's configuration fingerprint. The first run could not have had it.
-- It is not inherited: the next resume in the chain needs it again if the flip is still there.
+- It is not inherited: the next resume needs it again while a touched mutant is there. The fourth row of the table is what makes this true.
 
 ## What the report says
 - **`resumeBaselineDrift.tests`:** every flip, as today, both directions.
-- **`resumeBaselineDrift.mutants`:** only the touched mutants. Today it also lists rows that cannot change (the last two rows of the table, and red to green).
-- **The caveat `resume-baseline-drift`:** only when a mutant is touched or `coverageUnknown` is not empty. Its text says that the user accepted the drift. With no touched mutant the flip is in the
-  field, the warning and the console line.
-- No new field. A report with this caveat can only come from an accepted resume.
+- **`resumeBaselineDrift.mutants`:** the touched mutants. Today's list is made from T's coverage alone: it has rows that cannot change, and it can miss rows two and three of the table.
+- **The caveat `resume-baseline-drift`:** only when a mutant is touched or `coverageUnknown` is not empty, and the batch has a usable verdict. Its text says that the user accepted the drift. Any other flip is in the field,
+  the warning and the console line.
+- No new field.
 
 ## Known limits
 - **Between batches.** A run that never scored a batch is not compared there. If a test turned red between batch 0 (run 1) and batch 1 (run 2), each batch is consistent in itself and nothing is said.
+- **Never compared, so never refused and no caveat:** runs with `--isolate-tests`, method or auto isolation, or the batching switch off, which store no baseline snapshot; and a batch whose instrumented tree changed.
+- **A reused baseline is not a new grade.** On bcdev the tests do not run again, so a test that turned red since is not seen. On al-runner-v3 the daemon checks every test's outcome first. R1131 runs the bcdev baseline again when the start date changed.
+- **A flaky test.** On bcdev its red baseline is normally reused by the next resume, so trying again does not help. A fresh run does.
 - **Only the grade is compared.** A test that still passes but covers other code now is R646's matter for survivors and is not seen for kills.
-- **A reused snapshot is not a new grade.** On bcdev a resume that reuses the stored baseline does not run the tests, so it sees no flip. R1131 runs the baseline again when the start date changed.
-- **A flaky test.** On bcdev its red baseline is reused by the next resume, so trying again does not help. A fresh run does.
-- **`--skip-known-survivors`, `--confirm-from` and campaign compare** are not changed.
 
 ## Tests (each red before its fix)
 Session tests beside the ones for PR-595 in `r619-one-lend.test.ts`:
-1. c8's shape (the test alone covers the mutants, green then red): refused. The text has the test, both grades, the count, the prior run id and both ways on. No row of the batch is recorded.
+1. c8's shape (the test alone covers the mutants, green then red): refused. The text has the test, both grades, the count, the run where it was green, the prior run and both ways on. `select` recorded no row.
 2. The same with the flag: it finishes, the same mutants are listed, and the caveat is there.
-3. A carried kill whose killer turned red: refused. A carried kill by another test, nothing else touched: not refused, no caveat, the flip still in the field.
-4. A carried survivor that keeps another green cover, nothing else touched: not refused.
-5. Red to green: not refused, and the survivor it covers is run again.
-6. A test turned red with no stored green coverage: refused, and the text says that the mutants cannot be counted.
-7. Unknown runs and a cut chain alone: not refused (today's tests, unchanged).
-8. All red: refused.
-9. Two batches, the flip in the second: the first batch's rows stay. `--resume-run <prior> --accept-baseline-drift` carries the second batch's verdicts.
-10. After a refusal the refused run's snapshot is still there, and the next resume sees the same flip.
-11. The flag without a resume flag: refused before the backend is asked for anything.
-12. Restart mode with an unequal baseline: not refused.
-13. The carry decision alone, as a table test: every outcome the loop has today.
+3. **Three runs:** green, then red and accepted, then a plain resume with T still red, every mutant with another green cover. Refused, and the list holds exactly the survivors that never faced T.
+4. A carried kill whose killer turned red: refused, also when T's stored coverage does not show the mutant. A carried kill by another test, nothing else touched: not refused, no caveat, the flip still in the field.
+5. Carried survivors that all faced T and keep another green cover: not refused.
+6. Red to green: not refused, and the survivor it covers runs again.
+7. A red T switches the line rule on, and a mutant T never covered loses its cover: refused, and that mutant is listed.
+8. A test turned red with no stored green coverage: refused, and the text says that the mutants cannot be counted.
+9. Unknown runs and a cut chain alone: not refused (today's tests, unchanged).
+10. All red: refused with the "no test is green" note and no flag offered. With the demo data off and some tests red: R904's stop, as today.
+11. Two batches, the flip in the second: the refused run is abandoned, plain `--resume` finds the prior run, and with the flag its second-batch verdicts are carried.
+12. A prior run with no usable verdict for the batch: not refused.
+13. After a refusal the next resume reuses the red snapshot and sees the same flip (open test app).
+14. The flag without a resume flag: refused before the backend is asked for anything.
+15. Restart mode with an unequal baseline: not refused, no caveat.
+16. `--skip-known-survivors` with a resume: the skipped mutants are not counted.
+17. The carry decision alone, as a table test: every outcome the loop has today. And the check adds nothing to the renumbered warning.
 
-Today's drift tests that expect a finished report after green to red need the flag. They keep their other assertions, except where `mutants` becomes shorter.
+Today's drift tests that expect a finished report after green to red need the flag. They keep their other assertions, except where the mutant list changes.
 
-**Gates:** no fixture has a flip, so no figure should move. The full v3 gate and `itest:lend` run because the carry loop moves.
+**Gates:** no gate fixture should have a flip, so no figure should move. The full v3 gate and `itest:lend` run because the carry loop moves.
 
 ## Order
-After PR-857 is merged. PR-863 also changes a resume refusal's text (`KillLedgerResumeError`), not this code.
+After PR-857 is merged.
