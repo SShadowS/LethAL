@@ -93,9 +93,10 @@ they read `survived` against green tests that never touch the table. That is the
 **The rule now, which replaces Amendment 1's:**
 - **No green test touched the object:** R140's whole-object rule, unchanged and the same as on BC. Any red test that touched the object is named, and the mutant is `error`.
 - **A green test touched the object, and none hit the mutant's line:** a red test is named only when it hit that line itself (F1). Otherwise the mutant is `no-coverage`.
+  (When the mutant has no line of its own, or the green coverage has a naming gap there, the line rule does not apply: the green tests are run by object, as before the change.)
 - A refused test keeps the object rule in its note, as in Amendment 1.
 
-**Known limits, both on the side of leaving a mutant out of the score:**
+**Known limits, all on the side of leaving a mutant out of the score:**
 - In the first case a red test can be named for a trigger it did not run. BC runs have always done this.
 - In the second case, a red test that failed inside the trigger above the mutant is not named: `no-coverage` with no note, as before the change.
 - One red test's naming gap in an object puts all red tests of that object back on the whole-object rule.
@@ -110,3 +111,6 @@ they read `survived` against green tests that never touch the table. That is the
 | "Red Elsewhere", OnInsert and OnDelete | `survived`, `all-green` | `error`, naming the test |
 | "Red Partway", every mutant | `survived`, `all-green` | `error`, naming the test |
 | every other mutant | | the same; `all-green` ends at 15 |
+
+**Measured (2026-12-14, 55d4a1207 against 10d8bb565, al-runner edge-c45721d7d): as predicted.** 286 mutants, all matched; 27 moved (3 "Red Only", 5 "Red After", 10 "Red Elsewhere",
+9 "Red Partway"), each to `error` with the right test named. "Two Way" OnDelete stayed `no-coverage` with no note. `all-green` went from 39 to 15.

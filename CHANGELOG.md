@@ -154,9 +154,9 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 
 - **On al-runner v3, a mutant that only a failing baseline test reaches is now an `error` that names the test** (R1428). LethAL dropped what a
   failing test had reached, so such a mutant read `survived` in a table trigger and a plain `no-coverage` elsewhere, as if your suite had a gap.
-  If a baseline test fails in your run, some `survived` and `no-coverage` mutants can move to `error`, and the score can change with them. Fix the
-  failing test to have them measured. With no failing test nothing changes. A baseline test stopped by the time limit still says nothing about
-  what it reached. `--backend bcdev` already named failing tests. A `--resume` of a run made before this version can keep the old reading; a run
+  If a baseline test fails in your run, some `survived` and `no-coverage` mutants can move to `error`, and the score can change with them. In a
+  trigger of an object no passing test touches, it is enough that the failing test touched the object. Fix the failing test, and they are measured
+  or read `no-coverage`. With no failing test nothing changes. A baseline test stopped by the time limit still says nothing about what it reached. `--backend bcdev` already named failing tests. A `--resume` of a run made before this version can keep the old reading; a run
   without `--resume` does not.
 - **An old verdict no longer wins over a newer run's different one** (PR-857, R1409). After an edit outside a mutant's own procedure,
   `--skip-known-survivors` could skip a mutant that a newer, interrupted run had killed, and a resume could copy an old survivor or an old

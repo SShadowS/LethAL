@@ -544,8 +544,8 @@ export interface CoverageSplit {
   /**
    * R975. Mutant ids in `uncovered` because the LINE rule found no test that hit their statement.
    * A subset of `uncovered`. The orchestrator's second call (against the non-green tests) must not
-   * let these reach FALLBACK 2: it routes them there only where a non-green test touched the object
-   * (R140's naming of that test), never to "all the failing tests".
+   * let these reach FALLBACK 2: it routes them there only where a non-green test touched the object,
+   * never to "all the failing tests", and then names a red test only when it hit the line itself (R1428).
    */
   readonly lineUncovered: ReadonlySet<string>;
 }
