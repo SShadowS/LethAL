@@ -1936,7 +1936,7 @@ export async function gateOne(
     await writeFile(join(dest, ".gated"), `${JSON.stringify(next, null, 2)}\n`);
     if (emWhy !== undefined)
       await deps.log(
-        `${deps.now()} ${tag}: EM: ${emWhy}: not a full pass (no echo-drop:sidecar keys recorded; R1371)`,
+        `${deps.now()} ${tag}: EM: ${emWhy}: not a full pass (no echo-drop:sidecar+... keys recorded; R1371)`,
       );
     // PR-117: on every pass, whether the record just written lets a session batch.
     const pinForSleep = pinApplied !== undefined ? pinOf(pinApplied) : findV3Pin(version, sha);

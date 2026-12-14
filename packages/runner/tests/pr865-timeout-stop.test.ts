@@ -59,7 +59,7 @@ describe("PR-865: the server reads on after a timeout row", () => {
   /** One request, answered with `lines` (a string goes out as it is); `eof` ends the output after them. */
   async function ask(
     lines: readonly (Line | string)[],
-    o: { eof?: boolean; deadlineMs?: number } = {},
+    o: { eof?: boolean; deadlineMs?: number; enforceRunSeed?: boolean } = {},
   ) {
     const queue: string[] = [JSON.stringify({ ready: true })];
     let ended = false;
@@ -90,7 +90,7 @@ describe("PR-865: the server reads on after a timeout row", () => {
       },
     });
     const server = new AlRunnerServer("/fake", spawn, [], "serve");
-    server.enforceRunSeed = false;
+    server.enforceRunSeed = o.enforceRunSeed === true;
     server.timeoutSummaryWaitMs = 20;
     await server.start(5000);
     const answer = await server
@@ -138,6 +138,16 @@ describe("PR-865: the server reads on after a timeout row", () => {
       await ask([before], { deadlineMs: 20 }),
     ])
       expect(answer).toBeInstanceOf(Error);
+  });
+
+  // Red: take every error after the timeout row for a cut.
+  test("a wrong run seed after a timeout row stays an error, never a cut", async () => {
+    const { answer } = await ask(
+      [before, timeout, skip, summary, { ...end, seed: 424242, seedSource: "random" }],
+      { enforceRunSeed: true },
+    );
+    expect(answer).toBeInstanceOf(Error);
+    expect(String(answer)).toContain("seed");
   });
 });
 
@@ -413,6 +423,12 @@ describe("PR-865: the backend waits once for a timeout", () => {
   }
   /** The baseline, then one prefetch of the three mutants. */
   async function prefetched(o: Opts) {
+    const r = await baselined(o);
+    const plans = MUTANTS.map((mutantId) => ({ mutantId, refs: REFS }));
+    await r.b.prefetchMutants(plans, { batchPlans: plans });
+    return r;
+  }
+  async function baselined(o: Opts) {
     const r = await rig(o);
     r.b.baselinePhase(true);
     try {
@@ -421,8 +437,6 @@ describe("PR-865: the backend waits once for a timeout", () => {
     } finally {
       await r.b.baselinePhase(false, true);
     }
-    const plans = MUTANTS.map((mutantId) => ({ mutantId, refs: REFS }));
-    await r.b.prefetchMutants(plans, { batchPlans: plans });
     return r;
   }
   const bodies = (r: LanesRig): Body[] => r.serve.bodies.map((b) => JSON.parse(b) as Body);
@@ -476,6 +490,34 @@ describe("PR-865: the backend waits once for a timeout", () => {
     expect(got[7]).toEqual(["M0003", "B", "fail", expect.stringContaining("killed by B")]);
   });
 
+  // Red: send the field on prefetch requests only.
+  test("live requests too: no prefetch, one wait, the same verdicts", async () => {
+    const r = await baselined({ facts: NEW });
+    const old = await baselined({ facts: CURRENT_12_14 });
+    expect(await verdicts(r)).toEqual(await verdicts(old));
+    expect([r.b.entriesStats().cutsProven, old.b.entriesStats().cutsProven]).toEqual([1, 0]);
+    expect(waits(r)).toBe(waits(old) - 1);
+  });
+
+  // Red: drop the check of the final body.
+  test("a final body whose stopAfterTimeout differs from what it was keyed on throws, and nothing is sent", async () => {
+    for (const [facts, field] of [
+      [NEW, undefined],
+      [CURRENT_12_14, true],
+    ] as const) {
+      const r = await baselined({ facts });
+      r.b.seams.entriesBodyTamper = (body) => {
+        if (!(body.entries as { id: string }[]).some((e) => /^M\d+\|/.test(e.id))) return;
+        body.stopAfterTimeout = field;
+      };
+      const plans = [{ mutantId: "M0001", refs: REFS }];
+      await expect(r.b.prefetchMutants(plans, { batchPlans: plans })).rejects.toThrow(
+        /stopAfterTimeout/,
+      );
+      expect(mutantBodies(r)).toEqual([]);
+    }
+  });
+
   // The orchestrator's test. Red: let the old key lift the timeout stop, or stop reading it at all.
   test("a record with only the old key, as `current` has it, keeps the old behaviour: the echoes go, no stopAfterTimeout, a timeout is sent again with echoes", async () => {
     const r = await prefetched({ facts: CURRENT_12_14 });
@@ -496,13 +538,15 @@ describe("PR-865: the backend waits once for a timeout", () => {
     const right = await verdicts(await prefetched({ facts: CURRENT_12_14 }));
     const timedOut = (lines: readonly Line[]): boolean =>
       lines.some((l) => l.message === TIMEOUT_1S);
-    const cases: [string, Partial<Opts>][] = [
+    const cases: [string, RegExp, Partial<Opts>][] = [
       [
         "no hash on the timeout's entry",
+        /has no resourcesHash/,
         { hash: (e, correct) => (e === `M0002|${CU}` ? undefined : correct) },
       ],
       [
         "counts that do not decode",
+        /entrySummary passed/,
         {
           answer: (lines, body) =>
             body.stopAfterTimeout === true && timedOut(lines)
@@ -512,6 +556,7 @@ describe("PR-865: the backend waits once for a timeout", () => {
       ],
       [
         "no timeout row, only skipped ones",
+        /timeout that has no row/,
         {
           answer: (lines, body) =>
             body.stopAfterTimeout === true
@@ -524,9 +569,13 @@ describe("PR-865: the backend waits once for a timeout", () => {
         },
       ],
     ];
-    for (const [name, o] of cases) {
+    for (const [name, why, o] of cases) {
       const r = await prefetched({ facts: NEW, ...o });
       const s = r.b.entriesStats();
+      const said = r.notices.filter((n) => n.startsWith("al-runner-v3-timeout-stop-unproven"));
+      expect([name, said]).toEqual([name, [expect.stringMatching(why)]]);
+      // both sends are cuts in the events: the unproven one, and the echoed one R895 stopped
+      expect([name, r.events.filter((e) => e.cut === true).length]).toEqual([name, 2]);
       expect([name, s.cutsProven, s.echoFallbacksCut]).toEqual([name, 0, 1]);
       const [first, second] = mutantBodies(r);
       expect(first?.stopAfterTimeout).toBe(true);

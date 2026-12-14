@@ -651,6 +651,12 @@ describe("PR-680 r5b: the probe's plan, bodies and expected rows", () => {
         "diverged",
         /t2: selector=MUT-T1/,
       ],
+      [
+        "only its fresh read is another entry's",
+        (g) => row(g, 1, { message: "MEASURED selector=MUT-T2 fresh=MUT-T1" }),
+        "diverged",
+        /t2: selector=MUT-T2 fresh=MUT-T1/,
+      ],
     ];
     for (const [name, timeout, verdict, detail] of cases) {
       const { facts } = await judged({ sim: { timeout: (g) => timeout(g as Good) } });
@@ -2883,6 +2889,16 @@ describe("PR-680 r5b: the consumer lifts only a PASSED sidecar's EXACT set key",
       {},
     ])
       expect((await noStopBodies({ ...withSidecar, facts })).kept).toBe(true);
+    // PR-865: the new key never lifts it in a stop session: al-runner would end the timed-out GROUP only. Red: drop the
+    // `stopGroups` condition of `echoTimeoutStopSet`, or that branch of `echoKeptReason` (counted as sidecar).
+    const held = await noStopBodies({
+      ...withSidecar,
+      facts: { "echo-drop:sidecar+timeout-stop": "matches", "echo-drop:sidecar+stop": "matches" },
+    });
+    expect(held.kept).toBe(true);
+    expect(mutantBodies(held.r).some((b) => "stopAfterTimeout" in b)).toBe(false);
+    const counts = held.r.b.entriesStats();
+    expect([counts.echoKeptStop >= 1, counts.echoKeptSidecar]).toEqual([true, 0]);
     // the same session with no red test sends the stop and needs the stop key only
     const green = await ran({
       ...withSidecar,

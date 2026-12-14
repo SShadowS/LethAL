@@ -11202,6 +11202,10 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       : undefined;
     if (stopRead?.kind === "fallback") {
       emitTimed({ cut: true });
+      this.notify(
+        "al-runner-v3-timeout-stop-unproven",
+        `[lethal] al-runner-v3-timeout-stop-unproven: the answer of a request that timed out was not proven (${stopRead.why}), so its mutants are sent again with echoes and the timeout is waited for twice (PR-865)`,
+      );
       await this.refuseDaemonDependencySkip(lane, daemon);
       // `requestOne` discards it, closes the daemon and sends the groups again with echoes, as after any cut.
       return {
@@ -11657,7 +11661,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       cut < sent.length
         ? unkeptRowReason(serveLines(rows.get(sent[cut]?.id ?? "") ?? []))
         : daemon.dirtyWhy;
-    if (cut < sent.length || daemon.dirty) {
+    // PR-865: a proven cut's daemon is still alive here, so an answer with a cut closes it whatever its rows say.
+    if (cut < sent.length || daemon.dirty || partial !== undefined) {
       // PR-100: this close ends the request that just ran (`send` has restored the lane's kind).
       await this.closeLaneIn(
         phase === "prefetchMs" ? "prefetch" : "live",
@@ -11667,10 +11672,9 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         unkept,
       );
     }
-    // PR-865: a proven cut's daemon is still alive when it gets here, so the close above must have happened.
     if (partial !== undefined && cut === sent.length)
       throw new Error(
-        `al-runner-v3: an answer cut at ${partial.test}'s timeout left its daemon open (R895, PR-865)`,
+        `al-runner-v3: an answer was cut at ${partial.test}'s timeout, but every row of it reads as kept (R895, PR-865)`,
       );
     // An unkept ECHO stands like any entry, but its group's codeunit entries come after it, so the
     // whole group is re-sent (§7).
