@@ -2791,8 +2791,9 @@
   },
   {
     "key": "NotRun: out-of-scope: a permission denial (read permission on object type N id N) whose error is not pinned yet (a read other than FindFirst that finds no row on a table that has rows); the test is not run",
-    "state": "unexamined",
-    "note": "PR-498: seen on e5176a9fd in BC.History Base Application 28.6 x Tests-Fixed Asset's baseline (25: (test 25)); not searched or reduced yet (outside PR-498's top three)"
+    "state": "open",
+    "repro": "/coord/handoff/PR-771/repro",
+    "note": "PR-771 (R1242): 25 tests again on edge-c45721d7d, all on one table (363). An invented repro gives this text: IsEmpty with a filter that matches no row, on a table that has rows, under a permission set without Read. Upstream's corpus measured that BC allows it (upstream PR 8122, closed), and al-runner serves that answer only for one Integer key, the filter value 100, two rows, read by the test codeunit itself; each of those changed alone is refused. No open issue names it, none filed. BC is not measured for the other shapes. PR-498: seen on e5176a9fd in BC.History Base Application 28.6 x Tests-Fixed Asset's baseline (25: (test 25))"
   },
   {
     "key": "NotRun: out-of-scope: AutoFormatType N while codeunit <x>.ResolveAutoFormatTypes subscribes to OnResolveAutoFormat of Auto Format and can set its result (BC resolves the format through that event, which the runtime does",
