@@ -109,6 +109,11 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 
 ### Fixed
 
+- **An old verdict no longer wins over a newer run's different one** (PR-857, R1409). After an edit outside a mutant's own procedure,
+  `--skip-known-survivors` could skip a mutant that a newer, interrupted run had killed, and a resume could copy an old survivor or an old
+  kill past a newer verdict. Now the mutant runs again, and the warning (`history-newer-verdict`, or a reason in `resume-recorded-not-carried`)
+  names the newer run. New warning `history-source-changed`: survivors were skipped although the source changed.
+  **A results store with a run resumed before this fix can still hold a stale survivor:** one finished run without the flag settles it.
 - **The `large-method` warning reads the real emitted text, and a quarantine names the suspect** (R826, R875, GitHub
   #28). The warning now measures the largest method in the text LethAL actually emits, instead of estimating it, so it
   catches files the estimate missed (2 of 24 on DC and DO), and it no longer fires on a long chain whose method is small.
