@@ -856,6 +856,9 @@ const LENDABLE_SURVIVOR =
   // PR-606 (review S3): never from a run measured in the reach prune's planned calls.
   " AND run_id NOT IN (SELECT run_id FROM bc_prune_shadow)";
 
+/** R1298: `abandonRun`'s suffix for a resume refused for baseline drift. */
+export const DRIFT_ABANDONED = "|abandoned:baseline-drift";
+
 export class ResultsStore {
   readonly db: Database;
   /**
@@ -1429,6 +1432,25 @@ export class ResultsStore {
     );
   }
 
+  /** R1298: whether `runId` carried a row of batch `batchIndex` from the run it resumed. */
+  carriedInBatch(runId: number, batchIndex: number): boolean {
+    return (
+      this.db
+        .query("SELECT 1 FROM mutants WHERE run_id = ? AND batch_index = ? AND carried = 1 LIMIT 1")
+        .get(runId, batchIndex) !== null
+    );
+  }
+
+  /** R1298: how many mutants `runId` scored itself (killed or survived, not carried). */
+  scoredByRun(runId: number): number {
+    const row = this.db
+      .query(
+        "SELECT COUNT(*) AS n FROM mutants WHERE run_id = ? AND (carried IS NULL OR carried = 0) AND verdict IN ('killed', 'timeout-killed', 'survived')",
+      )
+      .get(runId) as { n: number };
+    return row.n;
+  }
+
   /**
    * PR-595 (R1298): `runId` and every run it resumed, newest first, by `resumed_from`. A run stored before PR-595 has
    * no link: when the last run reached has no link but carried verdicts itself (it was a resume), the chain is cut
@@ -1994,14 +2016,15 @@ export class ResultsStore {
    * R786: marks an unfinished run so `findResumableRun` (and `--resume-run`, which compares the
    * fingerprint) never picks it: the serve attempt that fell back to one-shot. Column-free: the run
    * stays unfinished (so history never reads it as a completed run) and its config fingerprint gets
-   * a suffix no real fingerprint has. A finished run is left alone.
+   * a suffix no real fingerprint has. A finished run is left alone. `suffix` says why (R1298: a resume
+   * refused for baseline drift has its own, so `--resume-run` can name that reason).
    */
-  abandonRun(runId: number): void {
+  abandonRun(runId: number, suffix: "|abandoned" | typeof DRIFT_ABANDONED = "|abandoned"): void {
     this.db
       .query(
-        "UPDATE runs SET config_fingerprint = config_fingerprint || '|abandoned' WHERE id = ? AND finished_at IS NULL AND config_fingerprint NOT LIKE '%|abandoned'",
+        "UPDATE runs SET config_fingerprint = config_fingerprint || ? WHERE id = ? AND finished_at IS NULL AND config_fingerprint NOT LIKE '%|abandoned%'",
       )
-      .run(runId);
+      .run(suffix, runId);
   }
 
   /**

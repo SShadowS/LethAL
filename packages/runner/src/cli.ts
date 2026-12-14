@@ -50,7 +50,7 @@ import {
   describeV3Environment,
   readLaunchEnvironment,
 } from "./al-runner-v3-environment";
-import { checkGated, resolveV3Binary, V3_PIN_FROM_ENV, v3InstallHint } from "./al-runner-v3-pin";
+import { V3_PIN_FROM_ENV, checkGated, resolveV3Binary, v3InstallHint } from "./al-runner-v3-pin";
 import { type V3MeasureFacts, v3MeasurePinProblem } from "./al-runner-v3-pins";
 import { v3ChildEnv } from "./al-runner-v3-seed";
 import { readSystemRuntime } from "./app-package";
@@ -477,6 +477,7 @@ export const DRY_RUN_REFUSED = [
   "request-ceiling-ms",
   "no-group-runs",
   "retry-stranded",
+  "accept-baseline-drift",
   "stop-hung-sessions",
   "no-kill-ledger",
   // PR-479: a dry run builds no backend, so the experimental gate has nothing to open.
@@ -740,6 +741,8 @@ export interface RunCliConfig {
    * time and blocks every mutant behind it.
    */
   readonly retryStranded?: boolean;
+  /** R1298: `--accept-baseline-drift`, only with a resume flag. See `SessionConfig.acceptBaselineDrift`. */
+  readonly acceptBaselineDrift?: boolean;
   /**
    * R48: `--allow-large-run` opts out of the pre-flight size refusal — see
    * `LARGE_RUN_MUTANT_THRESHOLD`.
@@ -1361,6 +1364,9 @@ RUN — cost and recovery
   --resume-run <id>          resume a specific run id
   --retry-stranded           on resume, retry mutants that left the server stuck (skipped by default:
                              a mutant that never terminates blocks every mutant behind it)
+  --accept-baseline-drift    on resume, go on when a baseline test that was green in an earlier run
+                             is red now and verdicts depend on it. Refused by default: the report
+                             would mix two baselines. With it, the report lists those mutants (R1298)
   --stop-hung-sessions       let LethAL END THE BC SESSION running a mutant that exceeds its
                              budget, so a never-terminating mutant scores timeout-killed instead
                              of quarantining the run. OFF by default: it stops a session on your
@@ -1694,6 +1700,8 @@ export const RUN_FLAGS = {
   "resume-run": { type: "string" },
   // R53: see `RunCliConfig.retryStranded`.
   "retry-stranded": { type: "boolean", default: false },
+  // R1298: see `RunCliConfig.acceptBaselineDrift`.
+  "accept-baseline-drift": { type: "boolean", default: false },
   // R53: see `RunCliConfig.stopHungSessions`.
   "stop-hung-sessions": { type: "boolean", default: false },
   // PR-472: see `RunCliConfig.killLedger`.
@@ -1785,6 +1793,7 @@ const RUN_ONLY_FLAGS = [
   "resume",
   "resume-run",
   "retry-stranded",
+  "accept-baseline-drift",
   "stop-hung-sessions",
   "no-kill-ledger",
   "experimental-client-mode",
@@ -2623,6 +2632,11 @@ export function parseCliConfig(argv: readonly string[]): CliConfig {
     : resumeRunId !== undefined
       ? { resume: resumeRunId }
       : {};
+  if (values["accept-baseline-drift"] === true && resume.resume === undefined) {
+    throw new Error(
+      "--accept-baseline-drift needs --resume or --resume-run <id>: only a resumed run carries verdicts that can rest on an earlier baseline (R1298)",
+    );
+  }
 
   // R3: `--selector-id`/`--control-id`/`--table-id` override the three injected object ids
   // (DEFAULT_SELECTOR_IDS) independently — see `resolveSelectorIds`'s doc comment for why three
@@ -2876,6 +2890,7 @@ export function parseCliConfig(argv: readonly string[]): CliConfig {
     ...resume,
     ...(values["allow-large-run"] === true ? { allowLargeRun: true } : {}),
     ...(values["retry-stranded"] === true ? { retryStranded: true } : {}),
+    ...(values["accept-baseline-drift"] === true ? { acceptBaselineDrift: true } : {}),
     ...(values["stop-hung-sessions"] === true ? { stopHungSessions: true } : {}),
     ...(values["no-kill-ledger"] === true ? { killLedger: false as const } : {}),
     ...(values["experimental-client-mode"] === true
@@ -5625,6 +5640,7 @@ export async function runFromCliWithAccept(
               ...(parsed.killLedger === false ? { killLedger: false as const } : {}),
               ...(parsed.tierSlowdownStop === true ? { tierSlowdownStop: true as const } : {}),
               ...(parsed.retryStranded === true ? { retryStranded: true } : {}),
+              ...(parsed.acceptBaselineDrift === true ? { acceptBaselineDrift: true } : {}),
               ...(parsed.stopHungSessions === true ? { stopHungSessions: true } : {}),
               ...(equivalenceMarks !== undefined ? { equivalenceMarks } : {}),
               // R565: bcdev and envtool read dependency reports from the package cache alc compiles

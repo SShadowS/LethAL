@@ -3898,7 +3898,8 @@ describe("C02-07: flags are read or refused, never ignored", () => {
     // PR-521 (R1252): --selector-id, --control-id and --table-id left it (a dry run checks the ids against idRanges).
     // PR-556: --hybrid-from, --hybrid-audit and --hybrid-seed joined it (a dry run gates nothing).
     // PR-739: --al-runner-measure joined it (a dry run runs no al-runner build).
-    expect(DRY_RUN_REFUSED.length).toBe(25);
+    // R1298: --accept-baseline-drift joined it (a dry run resumes nothing).
+    expect(DRY_RUN_REFUSED.length).toBe(26);
   });
 
   test("R377: --dry-run reads an optional --backend, validated as run validates it", () => {

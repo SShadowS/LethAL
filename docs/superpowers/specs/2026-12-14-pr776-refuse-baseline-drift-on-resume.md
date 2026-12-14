@@ -1,6 +1,6 @@
 # A resume refuses when a baseline test turned red under verdicts it carries (R1298, PR-776)
 
-Draft r3, 2026-12-14, after two rounds of adversary review. Nothing is built. Written against `lethal/pr-857` (2364a8a3c), whose carry loop this changes.
+r4, 2026-12-14: r3 after two rounds of adversary review, approved by the orchestrator, with the three additions asked for. Written against `lethal/pr-857` (2364a8a3c), whose carry loop this changes.
 
 **The owner's ruling (2026-12-02, option A):** measure how often drift happens, then refuse by default, with `--accept-baseline-drift`.
 
@@ -68,7 +68,7 @@ The danger: a mutant survived while T was red, so it never met T. T is green now
 - Existing tests hold this: `r644-source-baseline-lend.test.ts` has this very case ("M scored while the killer was red; the resume's baseline has it green: M re-runs, killed"), and `pr456-restart.test.ts` has it for a server restart.
 - **In the stored resumes it did not happen:** of the 22 that ran a comparable baseline and the 26 that reused one, none has a red-to-green flip. Both flips found are green to red.
 
-So red to green does not refuse. The flip still gives the warning and the field. This is narrower than "the changed test touches a mutant". **For the orchestrator to confirm.**
+So red to green does not refuse. The flip still gives the warning and the field. This is narrower than "the changed test touches a mutant". The orchestrator confirmed it (2026-12-14).
 
 ## The rule
 In each batch of a resume, after the covering sets are known and before `select` records a row:
@@ -81,12 +81,12 @@ In each batch of a resume, after the covering sets are known and before `select`
 
 **Coverage mode "none":** T covered every mutant.
 
-**The killer's name.** A stored killer can be a bare method name. A bare name equal to T's method counts as T.
+**The killer's name.** A stored killer can be a bare method name. A bare name equal to T's method counts as T. A kill with no stored killer counts as T's where T covered the mutant: nobody can say that it was another test.
 
 ### One decision, used twice
 The check must know what the carry loop will do. Today the loop decides and records in one pass. The decision moves into one function, in today's order: `carriedVerdictFor`, the restart rule, "faced every covering test",
 R1409's newer verdict. No rule in it changes. Two things must not leak from the check:
-- `carryRecord` adds a refused key to a set that feeds the `carry-refused-renumbered` warning. The function returns "key refused" as data, and only the loop adds it.
+- `carryRecord` adds a refused key to a set that feeds the `carry-refused-renumbered` warning. The check passes an index with a set of its own, so only the loop adds to the session's.
 - The set of mutants skipped by history is decided before the check, and recorded after it.
 
 Seeding the kill ledger and the counters stay in the loop.
@@ -108,7 +108,9 @@ A typed error, `ResumeBaselineDriftError`, extending `Error`; exit code 1, as th
 - **The refused run is marked abandoned** (`store.abandonRun`, as R786 does). Otherwise a plain `--resume` would pick it, because its earlier batches have usable rows. A resume reads only the named run's rows, so the
   prior run's verdicts for the later batches would be lost without a word. Marked, `--resume` finds the prior run again.
 - `--resume-run <refused run>` is refused with its own reason: that run was stopped for baseline drift, and which run to resume. Today's text would wrongly say that it was scoped differently.
-- The cost: verdicts the refused run scored itself in earlier batches are scored again. The message gives that number when it is not zero.
+- The cost: verdicts the refused run scored itself in earlier batches are scored again. The message gives that number when it is not zero (killed, timeout-killed and survived rows), and the guide names this cost.
+- **Can that happen on a full DO run?** On al-runner-v3, no: every stored full DO run has one batch (c8's four runs, T1, T3, do1), so a refusal comes before any scoring. On bcdev it depends on `--max-guards-per-batch`. Without it there is
+  one batch. With the DO runbook's 800, the 43,511 mutants make at least 55 batches, and a refusal can come after hours. In the stores, only four runs have more than one batch, all with 10 mutants.
 - **Its baseline snapshot is not deleted** (except when no test is green, above). The next resume normally reuses it and meets the same flip. It is not always usable: a run with a closed test app stores it as pending, and a baseline with a test LethAL stopped
   stores none. Then the baseline usually runs again.
 - If an older green snapshot is reused while T is really red, no flip is seen. That exists today. It gives no false kill on bcdev or al-runner-v3: a kill counts only after its test passed again without the mutant (checked in the code for every kill path, not run). Those rows
@@ -161,4 +163,4 @@ Today's drift tests that expect a finished report after green to red need the fl
 **Gates:** no gate fixture should have a flip, so no figure should move. The full v3 gate and `itest:lend` run because the carry loop moves.
 
 ## Order
-After PR-857 is merged.
+Built on top of `lethal/pr-857` (the orchestrator's go, 2026-12-14). It merges after PR-857. If `itest:lend` finds something there, this branch is rebuilt on the fix.

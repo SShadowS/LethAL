@@ -1039,6 +1039,11 @@ describe("PR-595: resume baseline drift", () => {
       backend: today(c.failToday, undefined, c.cov),
       resume: "last",
       retryStranded: true,
+      // R1298: green to red refuses without it (r1298-resume-drift-refusal.test.ts). Not given where nothing can be
+      // compared, so those tests also show that an unknown is no refusal.
+      ...(c.failToday !== undefined && c.dropSnapshot !== true
+        ? { acceptBaselineDrift: true }
+        : {}),
       emit: [emit],
     });
     const drift = events.flatMap((e) => (e.type === "resume-baseline-drift" ? [e] : []));
@@ -1055,8 +1060,13 @@ describe("PR-595: resume baseline drift", () => {
         earlier: [{ runId: s.first, grade: "green" }],
       },
     ]);
-    // coverage "none": every mutant ran every green test, so every executed mutant of the batch is listed.
-    const scored = s.report.mutants.map((m) => m.mutantCode).sort();
+    // coverage "none": Pond covered every mutant, so every mutant scored without it is listed. A carried survivor
+    // faced Pond in run 1 and is not.
+    expect(carried(s.report).length).toBeGreaterThan(0);
+    const scored = s.report.mutants
+      .filter((m) => m.carried !== true)
+      .map((m) => m.mutantCode)
+      .sort();
     expect(scored.length).toBeGreaterThan(0);
     expect(s.drift[0]?.mutants).toEqual(scored);
     expect(s.report.resumeBaselineDrift?.tests).toHaveLength(1);
