@@ -335,8 +335,8 @@ describe("PR-865: readTimeoutStop", () => {
 
 describe("PR-865: the backend waits once for a timeout", () => {
   const roots: string[] = [];
-  afterEach(cleanRigs);
   afterEach(async () => {
+    await cleanRigs();
     for (const r of roots.splice(0)) await rm(r, { recursive: true, force: true });
   });
 
