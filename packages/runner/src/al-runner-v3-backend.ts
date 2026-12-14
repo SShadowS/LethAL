@@ -3411,6 +3411,11 @@ class Lane {
     this.pairVerdict = undefined;
   }
 
+  /** R1426: see `AlRunnerServer.closedForStop`. */
+  markClosedForStop(): void {
+    for (const d of this.daemons.values()) d.server.closedForStop = true;
+  }
+
   /** Every daemon of the lane (each mode's): a failure on one costs the other its warm daemon only.
    *  R939: returns how many it closed (0 when the lane had none), so a close is counted per daemon. */
   async closeDaemon(): Promise<number> {
@@ -10981,7 +10986,10 @@ export class AlRunnerV3Backend implements ExecutionBackend {
 
   /** R766 (b): every lane's daemon; all are tried even if one close fails, then the first failure is thrown. */
   private async closeAllDaemons(reason: "deploy" | "session-end"): Promise<void> {
-    if (reason === "deploy") for (const l of this.laneList) l.noteDeploy(); // PR-100
+    if (reason === "deploy")
+      for (const l of this.laneList) l.noteDeploy(); // PR-100
+    else if (this.stopHandle?.signalled() === true && !this.memoryStopped)
+      for (const l of this.laneList) l.markClosedForStop(); // R1426: a second signal closes them under running lanes
     const done = await Promise.allSettled(this.laneList.map((l) => this.closeLane(l, reason)));
     for (const d of done) if (d.status === "rejected") throw d.reason;
   }

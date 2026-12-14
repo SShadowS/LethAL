@@ -403,6 +403,9 @@ export class AlRunnerServer {
     private readonly stderrFileFor?: (pid: number | undefined) => string,
   ) {}
 
+  /** R1426: set when a stop closes this daemon from outside its lane: the lane may be about to send to it. */
+  closedForStop = false;
+
   /** PR-227: the file this daemon's stderr goes to, when one is named and still writable. */
   private stderrFile: string | undefined;
 
@@ -630,6 +633,11 @@ export class AlRunnerServer {
     const proc = this.proc;
     const stdout = this.stdout;
     if (proc === undefined || stdout === undefined) {
+      if (this.closedForStop)
+        throw new AlRunnerServerRequestError(
+          "eof",
+          "a stop signal closed the daemon before this request",
+        );
       throw new Error("al-runner serve: runEntries called before start()");
     }
     proc.write(`${JSON.stringify(body)}\n`);

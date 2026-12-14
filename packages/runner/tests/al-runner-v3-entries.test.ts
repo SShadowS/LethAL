@@ -8863,6 +8863,34 @@ describe("R1014: the mutant phase honours a spent budget and a stop signal betwe
       });
     }
 
+    // Seen live (PR-880, the forced race): the second signal closed the daemons between a lane's start of one and its request.
+    for (const signal of [true, false]) {
+      test(`a daemon closed from outside just before a lane sends to it: ${signal ? "no test result under a stop signal" : "a loud error without one"}`, async () => {
+        const { r } = await badRig({ start: '{"ready":true}', signal: "never" });
+        const raw = r.b as unknown as {
+          stopHandle: unknown;
+          assertBound: (l: unknown) => Promise<void>;
+        };
+        const view = r.views[0];
+        const [ref] = SUITE1;
+        if (view === undefined || ref === undefined) throw new Error("no lane or no test");
+        const real = raw.assertBound.bind(r.b);
+        let closed = false;
+        raw.assertBound = async (l) => {
+          await real(l);
+          if (closed) return;
+          closed = true;
+          raw.stopHandle = handle({ spent: () => signal, signalled: () => signal });
+          await r.b.closeDaemons();
+        };
+        await view.activate("M0001");
+        const run = view.run(ref, OPTS);
+        if (signal) expect(["pass", "fail", "timeout"]).not.toContain((await run).outcome);
+        else await expect(run).rejects.toThrow("runEntries called before start()");
+        expect(closed).toBe(true);
+      });
+    }
+
     test("lane 0's first warm-up still throws another error during a stop", async () => {
       const { r } = await badRig({ start: "not json", signal: "there" });
       let asked = 0;
