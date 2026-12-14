@@ -94,24 +94,31 @@ function reportFor(
 describe("R1423: a run stopped with something left unmeasured is narrowed", () => {
   const slowdown = { median: 3, rows: 20, spanMs: 1, psi: 1, afterMutantId: 1, afterSeq: 1 };
   for (const [name, stop, says] of [
-    ["mutants of the batch it stopped in", { unscheduledCount: 3 }, "3 mutant(s) and 0 whole"],
-    ["batches that never started", { batchesNotStarted: 2 }, "0 mutant(s) and 2 whole batch(es)"],
+    [
+      "mutants of the batch it stopped in",
+      { unscheduledCount: 3 },
+      "stopped early with 3 mutant(s) left out",
+    ],
+    [
+      "batches that never started",
+      { batchesNotStarted: 2 },
+      "stopped early with 2 whole batch(es) not started",
+    ],
     [
       "a stop inside a baseline",
       { baselineStopped: { testsRun: 1, testsTotal: 4 } },
-      "not reached, inside a baseline",
+      "stopped early inside a baseline",
     ],
     [
       "a tier-slowdown stop",
       { stoppedByTierSlowdown: slowdown },
-      "the slowdown window's mutants as errors",
+      "stopped early with the slowdown window's mutants as errors",
     ],
   ] as const) {
     test(`${name} -> narrowed, and the sentence says so`, () => {
       const { validity } = reportFor({}, false, stop);
       expect(validity.reliability).toBe("narrowed");
-      expect(validity.scoreDescribes).toContain("stopped early");
-      expect(validity.scoreDescribes).toContain(says);
+      expect(validity.scoreDescribes).toBe(`0 scored mutant(s) in 10 .al file(s); ${says}`);
       expect(reportFor({}, true, stop).validity.reliability).toBe("narrowed-degraded");
     });
   }

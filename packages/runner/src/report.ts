@@ -1708,7 +1708,7 @@ export const ERROR_CAUSE_INTERPRETATIONS: Record<MutantErrorCause, Interpretatio
  */
 export interface ReportValidity {
   /**
-   * `full` — whole project, green baseline. `narrowed` — a flag scoped the run, sites were refused, the
+   * `full` — whole project, green baseline. `narrowed` — a flag scoped the run, sites or files were left out, the
    * run was stopped with mutants unmeasured, or it is a hybrid run's BC half (R1423). `degraded` —
    * the baseline was not green, so some mutants could not be scored at all. `narrowed-degraded`
    * — both. Anything other than `full` means the score does NOT describe the project.
@@ -4646,7 +4646,18 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
   const partText =
     (input.hybrid !== undefined ? "; only the mutants BC measured in a hybrid run" : "") +
     (stop !== undefined && stopLeftWork
-      ? `; stopped early, with ${stop.unscheduledCount} mutant(s) and ${stop.batchesNotStarted} whole batch(es) not reached${stop.baselineStopped !== undefined ? ", inside a baseline" : ""}${stop.stoppedByTierSlowdown !== undefined ? ", and the slowdown window's mutants as errors" : ""}`
+      ? `; stopped early${[
+          ...(stop.baselineStopped !== undefined ? [" inside a baseline"] : []),
+          ...(stop.unscheduledCount > 0
+            ? [` with ${stop.unscheduledCount} mutant(s) left out`]
+            : []),
+          ...(stop.batchesNotStarted > 0
+            ? [` with ${stop.batchesNotStarted} whole batch(es) not started`]
+            : []),
+          ...(stop.stoppedByTierSlowdown !== undefined
+            ? [" with the slowdown window's mutants as errors"]
+            : []),
+        ].join(",")}`
       : "");
   const refusedText =
     testPageRefusedTests.length > 0

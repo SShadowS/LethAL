@@ -461,8 +461,8 @@ describe("R1080: the HTML page", () => {
     expect(await page(run("full"))).not.toContain("lethal-scope");
   });
 
-  // PR-873 review: `reliability` stays "full" on these two. Red: test only `reliability`.
-  test("R199: a hybrid run's BC half and a run stopped early say so though their reliability is full; a stop after the main pass does not", async () => {
+  // PR-873 review: a report from before R1423 has `reliability` "full" on these two. Red: test only `reliability`.
+  test("R199: an old report of a hybrid run's BC half or a run stopped early says so though its reliability is full; a stop after the main pass does not", async () => {
     expect(await page(run("full", ["narrowed"]))).toContain('<div id="lethal-scope"');
     const stopped = (over: object) =>
       page(run("full", ["time-budget-reached"], { timeBudget: over } as never));
