@@ -549,6 +549,17 @@ export async function runWithheldRecheck(d: RecheckDeps): Promise<RecheckSummary
       code: RECHECK_FAILED_CODE,
       message: `[lethal] the withheld-kill recheck failed (${why}); ${targets.length} withheld kill(s) stay error (PR-144).`,
     });
+    // PR-867 (R1419): the warning is not in the report, so each row says it. Not after a signal: the report already
+    // says the session was stopped. The warning has the whole reason; the note keeps its start.
+    if (!fired(d.abort) && !fired(d.stopSignal))
+      for (const t of targets)
+        d.emit({
+          type: "mutant-rechecked",
+          mutant: t.mutant,
+          batchIndex: t.batchIndex,
+          durationMs: 0,
+          keptNote: `[recheck kept error: the recheck did not run (${why.length > 300 ? `${why.slice(0, 300)}...` : why})]`,
+        });
     return { targets: targets.length, recovered: 0, skipped: `failed: ${why}` };
   }
   // PR-277: a nested run a signal stopped part-way did not finish normally: nothing in it recovers a row.

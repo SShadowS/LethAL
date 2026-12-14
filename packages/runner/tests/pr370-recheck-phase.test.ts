@@ -156,13 +156,12 @@ describe("PR-370: the recheck phase", () => {
       "runner",
       "phase-left recheck",
       "warning",
+      "mutant-rechecked", // PR-867: the row says the recheck did not run
     ]);
-    expect(emitted.at(-1)).toMatchObject({ type: "warning", code: "withheld-recheck-failed" });
-    const msg =
-      emitted.at(-1)?.type === "warning"
-        ? String((emitted.at(-1) as { message: string }).message)
-        : "";
-    expect(msg).toContain("boom");
+    expect(emitted.find((e) => e.type === "warning")).toMatchObject({
+      code: "withheld-recheck-failed",
+      message: expect.stringContaining("boom"),
+    });
   });
 
   test("an emit that throws after phase-left (a stop during the close): the catch does not leave the phase twice", async () => {

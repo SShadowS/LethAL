@@ -1769,6 +1769,9 @@ export async function generateMutationSet(
   // PR-209: not under `--profile slim`, which IS the older default run, and that run never refused
   // an empty set here (the run itself refuses one later, as it always did). Exclusions beyond
   // slim's own still refuse an empty set.
+  // PR-867 (R1419): not with `exactSites` either. There the caller names every site (a recheck's nested run) and the
+  // operator list is only what the MAIN run was given, where it was already checked; sites of one operator are normal.
+  // Exact sites that match nothing are still refused, by the line filter below.
   if (
     excludingOperators &&
     (options.profile !== "slim" || beyondSlim.length > 0) &&
@@ -1778,7 +1781,7 @@ export async function generateMutationSet(
       `no deployable mutation site is left in this scope with --exclude-operator ${options.excludeOperators?.join(", ")}.`,
     );
   }
-  if (admittedOperators !== undefined && !excludingOperators) {
+  if (admittedOperators !== undefined && !excludingOperators && options.exactSites === undefined) {
     const barren = [...admittedOperators].filter((n) => !producedInstrumentable.has(n)).sort();
     if (barren.length > 0) {
       const named = barren.map((n) => `"${n}"`).join(", ");

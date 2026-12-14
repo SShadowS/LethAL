@@ -687,11 +687,24 @@ describe("runWithheldRecheck: the driver", () => {
     });
   });
 
-  test("a nested run that throws: one warning, no row touched", async () => {
+  test("PR-867: a nested run that throws: one warning, and every target's row says the recheck did not run and why", async () => {
     const fake = fakeRunner(() => new Error("daemon died"));
-    const { emitted, summary } = await drive(mainEvents([scored("M1")]), fake);
-    expect(emitted).toMatchObject([{ type: "warning", code: "withheld-recheck-failed" }]);
+    const main = [scored("M1"), scored("M2")];
+    const { emitted, summary } = await drive(mainEvents(main), fake);
+    const keptNote = "[recheck kept error: the recheck did not run (daemon died)]";
+    expect(emitted).toMatchObject([
+      { type: "warning", code: "withheld-recheck-failed" },
+      { type: "mutant-rechecked", mutant: { mutantId: "M1" }, durationMs: 0, keptNote },
+      { type: "mutant-rechecked", mutant: { mutantId: "M2" }, durationMs: 0, keptNote },
+    ]);
     expect(summary.recovered).toBe(0);
+    // In the report: still errors, still withheld kills with their own failure text, and the reason on each row.
+    const r = report([...main, ...emitted]);
+    expect(r.mutants.map((m) => m.verdict)).toEqual(["error", "error"]);
+    const before = report(main);
+    expect(r.mutants.map((m) => m.withheldKill)).toEqual(before.mutants.map((m) => m.withheldKill));
+    expect(r.mutants.every((m) => m.withheldKill !== undefined)).toBe(true);
+    expect(r.mutants.every((m) => m.failureNote?.endsWith(keptNote))).toBe(true);
   });
 });
 

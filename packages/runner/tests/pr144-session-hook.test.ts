@@ -266,6 +266,40 @@ describe("keepOnlyTests and exactSites (the nested session's knobs)", () => {
       }
     });
   });
+
+  test("PR-867: an operator with no site among the exact sites does not refuse the nested run; a user's barren operator still does", async () => {
+    await withProject(async (projectDir) => {
+      const lines = [{ file: FILE, start: 5, end: 5 }];
+      const onLine = (await generateMutationSet(projectDir, { lines })).files.flatMap(
+        (f) => f.specs,
+      );
+      const pick = onLine[0];
+      const other = onLine.find((s) => s.operatorName !== pick?.operatorName);
+      if (pick === undefined || other === undefined) throw new Error("needs two operators");
+      const key = recheckSiteKey({
+        file: FILE,
+        startIndex: pick.before.startIndex,
+        endIndex: pick.before.endIndex,
+        operatorName: pick.operatorName,
+        mutatedText: clipMutationText(pick.after.text),
+      });
+      // The main run's two operators both have a site; the withheld kill is of one of them only.
+      const operators = [pick.operatorName, other.operatorName];
+      const kept = (
+        await generateMutationSet(projectDir, { operators, lines, exactSites: new Set([key]) })
+      ).files.flatMap((f) => f.specs);
+      expect(kept.map((s) => s.after.text)).toEqual([pick.after.text]);
+      // Exact sites that match nothing are still refused: never an empty recheck.
+      await expect(
+        generateMutationSet(projectDir, { operators, lines, exactSites: new Set(["none"]) }),
+      ).rejects.toThrow("kept no deployable mutation site");
+      // No exact sites: the list is the user's, and an operator that finds nothing is refused (R127).
+      const barren = [pick.operatorName, "lethal.remove-setrange"];
+      await expect(generateMutationSet(projectDir, { operators: barren, lines })).rejects.toThrow(
+        'matched no deployable mutation site for operator "lethal.remove-setrange"',
+      );
+    });
+  });
 });
 
 describe("runSession: the recheck hook", () => {
@@ -502,6 +536,8 @@ describe("PR-277: a stopped session skips the recheck; a signal abandons one in 
     // Closed before the runner, and again by the second signal.
     expect(r.log).toEqual(["closeDaemons", "closeDaemons"]);
     expect(r.events.some((e) => e.type === "recheck-baseline-finished")).toBe(false);
+    // PR-867: a signal's stop is in the report already; the rows get no "did not run" note.
+    expect(r.events.some((e) => e.type === "mutant-rechecked")).toBe(false);
     const failed = r.events.find(
       (e) => e.type === "warning" && e.code === "withheld-recheck-failed",
     );
