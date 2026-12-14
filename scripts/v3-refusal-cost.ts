@@ -55,7 +55,7 @@ export const FAMILIES: readonly Family[] = [
   },
   {
     id: "xml-readfrom",
-    issue: "#8257",
+    issue: "#10603",
     label: "XmlDocument.ReadFrom of something that is not a created InStream",
     pattern: /XmlDocument\.ReadFrom of/,
   },
@@ -109,7 +109,7 @@ export const FAMILIES: readonly Family[] = [
   },
   {
     id: "number-sequence",
-    issue: "#8002",
+    issue: "#10628",
     label:
       "an earlier test changed a number sequence that existed before it (TestIsolation = Function rollback not measured)",
     // #8002 covers both forms: a NumberSequence or an IsolatedStorage key that existed before the test
@@ -126,7 +126,7 @@ export const FAMILIES: readonly Family[] = [
     // PR-691 (U1): a plain owner's store shared through a by-value Interface parameter and never called, as System
     // Application's Rest Client Impl. Initialize() does; the open item of #9657 (BC 28.4 reading posted there)
     id: "clearall-shared-store",
-    issue: "#9657",
+    issue: "#10622",
     label: "ClearAll of a global codeunit store another variable shares, unmeasured shape",
     pattern: /ClearAll of a global codeunit variable whose instance another variable shares/,
   },
@@ -173,7 +173,7 @@ export const FAMILIES: readonly Family[] = [
   },
   {
     id: "fieldref-enumvaluecount",
-    issue: "#8255",
+    issue: "#10647",
     label: "FieldRef.EnumValueCount on an unassigned FieldRef",
     pattern: /FieldRef\.EnumValueCount/,
   },
@@ -226,7 +226,7 @@ export const FAMILIES: readonly Family[] = [
   },
   {
     id: "recordref-not-open",
-    issue: "#8254",
+    issue: "#10647",
     label: "RecordRef method on a RecordRef that is not open; Page.Run with RecordRef",
     pattern: /on a RecordRef that is not open|Page\.Run with RecordRef/,
   },
@@ -238,7 +238,8 @@ export const FAMILIES: readonly Family[] = [
   },
   {
     id: "zip-archive",
-    issue: "#7924",
+    // PR-874: the write over an AL stream's bytes was #8360 (fixed on edge-c45721d7d); the exceptions are #10601's
+    issue: "#10601 / #8360",
     label: ".NET ZipArchive exceptions and writes over an AL stream",
     // PR-673: a ZipArchive member on no object is dotnet-null-instance's text (#8036), and the new ZipArchive
     // "has no overload" is zip-archive-no-overload's; both are still given on edge-2dc353892 by invented cells
@@ -263,7 +264,7 @@ export const FAMILIES: readonly Family[] = [
   {
     id: "rowversion",
     // PR-668: #8993 closed as a duplicate of #10074
-    issue: "#10074",
+    issue: "#10600",
     label: "SystemRowVersion of a row the open transaction inserted",
     pattern: /SystemRowVersion/,
   },
@@ -329,7 +330,7 @@ export const FAMILIES: readonly Family[] = [
   // Before `testpage`: al-runner's --no-client refusals name TestPage too, and they are #8028, not the fenced session.
   {
     id: "no-client-login-events",
-    issue: "#8273",
+    issue: "#10683",
     label: "which login events BC raises in a session without a client",
     pattern: /the login: which login events BC raises/,
   },
@@ -392,19 +393,19 @@ export const FAMILIES: readonly Family[] = [
     // PR-673: split by text. "refused by policy" is #8012's step 1 (u8012-timezone-dst still gives it on
     // edge-2dc353892); the undefined date is #9646's (PR-668: #9480 closed as its duplicate)
     id: "timezone-policy",
-    issue: "#8012",
+    issue: "#10613",
     label: "TimeZoneInfo zone data refused by policy",
     pattern: /TimeZoneInfo\.\w+: refused by policy/,
   },
   {
     id: "timezone-undefined-date",
-    issue: "#9646",
+    issue: "#10613",
     label: "an undefined date handed to TimeZoneInfo",
     pattern: /TimeZoneInfo\.\w+: an undefined Date/,
   },
   {
     id: "dotnet-exception-text",
-    issue: "#7924",
+    issue: "#10601",
     label: "a .NET exception whose AL text is not pinned",
     pattern: /raised the \.NET exception/,
   },
@@ -436,7 +437,7 @@ export const FAMILIES: readonly Family[] = [
   },
   {
     id: "autoformat-type",
-    issue: "#8011",
+    issue: "#10575",
     label: "an AutoFormatType resolved through AutoFormatTranslate",
     pattern: /AutoFormatType (N|\d+) (\(a type outside|while codeunit)/,
   },
@@ -448,7 +449,7 @@ export const FAMILIES: readonly Family[] = [
   },
   {
     id: "report-layout-file",
-    issue: "#5712",
+    issue: "#10595",
     label: "a built-in report layout file the app does not hold",
     pattern: /Media\.ExportStream of the Layout of a Report Layout List row/,
   },
@@ -479,7 +480,7 @@ export const FAMILIES: readonly Family[] = [
   {
     // PR-596 (PR-572 c8): v3 refuses the mutant, not the test.
     id: "modify-after-failed-insert",
-    issue: "#8810",
+    issue: "#10598",
     label: "a Modify after a failed Insert, on a row version the open transaction wrote or locked",
     pattern: /Modify after a failed Insert of /,
   },
@@ -507,7 +508,7 @@ export const FAMILIES: readonly Family[] = [
   {
     // PR-608 (R1303, xml-dom Read.StreamUtf8 and StreamUtf16)
     id: "xml-writeto-outstream-encoding",
-    issue: "#8087",
+    issue: "#10603",
     label: "XmlDocument.WriteTo(OutStream) of a document that does not declare encoding utf-8",
     pattern: /WriteTo\(OutStream\) of a document that does not declare encoding/,
   },
@@ -521,7 +522,7 @@ export const FAMILIES: readonly Family[] = [
   {
     // PR-609 (hash-guid-recordid Variant.List): BC gives '' for Format(List, 0, 9)
     id: "format-of-list",
-    issue: "#8086",
+    issue: "#10609",
     label: "Format of a List (any standard format)",
     pattern: /Format of a List \(standard format \d+\) is not pinned yet/,
   },
@@ -534,11 +535,11 @@ export const FAMILIES: readonly Family[] = [
   },
   {
     // PR-610 (enums-options Option.SetFilterCaption): BC filters by the member the caption names. The text cannot
-    // tell a caption (#10056) from a value that is no member at all (#8197's shape), so both issues are named.
+    // tell a caption (#10056) from a value that is no member at all (#8197's shape, now in #10649), so both issues are named.
     id: "setfilter-option-not-member",
-    issue: "#10056 / #8197",
+    issue: "#10056 / #10649",
     label:
-      "SetFilter on an Option field by text that is not a member's name (a caption, #10056; no member, #8197)",
+      "SetFilter on an Option field by text that is not a member's name (a caption, #10056; no member, #10649)",
     pattern: /SetFilter: `[^`]*` is not an option member/,
   },
   {
