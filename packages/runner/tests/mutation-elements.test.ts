@@ -420,9 +420,46 @@ describe("R1080: the HTML page", () => {
     if (m === null || m[1] === undefined) throw new Error("no inline report assignment");
     return JSON.parse(m[1]);
   };
+  const run = (
+    reliability: string,
+    caveats: string[] = [],
+    over: Partial<SessionReport> = {},
+  ): SessionReport =>
+    report([mutant()], {
+      validity: {
+        reliability,
+        caveats,
+        scoreDescribes: "680 scored mutant(s) in <src>/*.al (4 of 572 .al files)",
+        baselineTests: { total: 407, failing: 0 },
+      },
+      counts: { noCoverage: 48 },
+      mutationScore: 0.64,
+      ...over,
+    } as never);
+
+  // R199. Red: drop `scopeHeader` from the page, or show it on a full run.
+  test("R199: a run that is not full says its scope, LethAL's score and what 'of total' counts; a full run says nothing", async () => {
+    const page = async (r: SessionReport, bundle?: string) =>
+      toMutationElementsHtml((await toMutationElements(r, OPTS)).report, bundle);
+    for (const bundle of [undefined, "/* viewer */"]) {
+      const html = await page(run("narrowed", ["narrowed", "tests-narrowed"]), bundle);
+      const box = html.slice(html.indexOf('<div id="lethal-scope"'), html.indexOf("</div>"));
+      // Above the viewer, the report's own sentence, escaped.
+      expect(html.indexOf("</div>")).toBeLessThan(html.indexOf("<mutation-test-report-app"));
+      expect(box).toContain("680 scored mutant(s) in &lt;src&gt;/*.al (4 of 572 .al files)");
+      expect(box).toContain("407 test(s) ran at baseline, only part of the test suite");
+      expect(box).toContain("<strong>64.0%</strong>");
+      expect(box).toContain("48 mutant(s) that no test covers");
+    }
+    const allTests = await page(run("degraded", [], { mutationScore: null }));
+    expect(allTests).toContain('<div id="lethal-scope"');
+    expect(allTests).toContain("407 test(s) ran at baseline.");
+    expect(allTests).toContain("<strong>n/a</strong>");
+    expect(await page(run("full"))).not.toContain("lethal-scope");
+  });
 
   test("it loads the pinned bundle with its integrity hash and holds the same JSON", async () => {
-    const { report: out } = await toMutationElements(report([mutant()]), OPTS);
+    const { report: out } = await toMutationElements(run("full"), OPTS);
     const html = toMutationElementsHtml(out);
     expect(html.startsWith("<!doctype html>")).toBe(true);
     expect(html).toContain('<meta charset="utf-8">');
@@ -435,7 +472,7 @@ describe("R1080: the HTML page", () => {
 
   test("source holding </script> and U+2028 cannot break out of the inline script", async () => {
     const evil = `${SOURCE}// </script><script>alert(1)</script> ${String.fromCharCode(0x2028)} ${String.fromCharCode(0x2029)}\n`;
-    const { report: out } = await toMutationElements(report([mutant()]), {
+    const { report: out } = await toMutationElements(run("full"), {
       ...OPTS,
       readSource: async () => evil,
     });
