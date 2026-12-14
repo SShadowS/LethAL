@@ -2140,12 +2140,21 @@ ${TRIGGER_TABLE_AL}#endif
     // Line 1 of the table is hit by the green test, so the object is "touched" and the line rule
     // applies; no trigger mutant's statement is on line 1, so the line rule finds no hit.
     const EVERY_LINE = Array.from({ length: 40 }, (_, i) => i + 1);
-    async function runIt(red: "hits-the-line" | "elsewhere" | "no-touch" | "none") {
+    async function runIt(
+      red: "hits-the-line" | "elsewhere" | "no-touch" | "none",
+      v3Refused = false,
+    ) {
       const dirs = await makeProject(TWO_TEST_AL);
       await Bun.write(join(dirs.projectDir, "SandboxTable.Table.al"), TRIGGER_TABLE_AL);
       const backend = new StubBackend(CAPS_NST, (mutant, ref) =>
-        mutant === null && ref.method === RED && red !== "none" ? "fail" : "pass",
+        mutant === null && ref.method === RED && red !== "none"
+          ? v3Refused
+            ? "error"
+            : "fail"
+          : "pass",
       );
+      if (v3Refused)
+        backend.runnerRowFor = (ref) => (ref.method === RED ? "runner-refused" : undefined);
       const redLines = { "hits-the-line": EVERY_LINE, elsewhere: [1], "no-touch": [], none: [] };
       backend.lineCoverageFor = () => [4];
       backend.tableLinesFor = (ref) => (ref.method === RED ? redLines[red] : [1]);
@@ -2188,6 +2197,16 @@ ${TRIGGER_TABLE_AL}#endif
       }
       expect(warned).toBe(false);
       expect(report.untargetedTriggerCount).toBe(0);
+    });
+
+    test("R1428: a test v3 REFUSED that touched the table elsewhere keeps R609's note: it might have gone on", async () => {
+      const { lineDecided } = await runIt("elsewhere", true);
+      expect(lineDecided.length).toBeGreaterThan(0);
+      for (const m of lineDecided) {
+        expect(m.verdict).toBe("no-coverage");
+        expect(m.failureNote).toContain("al-runner v3 refused");
+        expect(m.failureNote).toContain(`Sandbox Tests.${RED}`);
+      }
     });
 
     test("a failing test that hit the mutant's line: error with R140's note", async () => {
