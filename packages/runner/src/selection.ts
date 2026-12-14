@@ -273,6 +273,8 @@ const sameKnown = (a: string | null, b: string | null): boolean =>
 
 /** What `priorSurvivorKeys` (store.ts) reads from the latest finished run. */
 export interface PriorSurvivors {
+  /** R1407: the run these come from. Absent: no finished run, or it was refused. */
+  readonly runId?: number;
   /** Every survivor row's identity key. */
   readonly keys: ReadonlySet<string>;
   /** Every survivor row's `twinSiteOf(file, tuple)`, for rule 2. */

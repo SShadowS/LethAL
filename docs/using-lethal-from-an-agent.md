@@ -1197,6 +1197,17 @@ given. History skips a survivor only when every test this session sends was in t
 than that it skips nothing and warns `history-test-scope-changed`, naming the missing tests or that
 the run recorded no scope (every run before R585: a third one-time cost on upgrade).
 
+**Use one results store per scope with `--skip-known-survivors` (R1407).** It reads only the project's latest finished run. Run
+area A, then area B (or the whole app), then area A again in one store, and nothing is skipped for A. No verdict is wrong; the saving is
+lost. Give each scope its own store with `--db`. When a run with the flag skips nothing, a `history-*` warning says why:
+`history-hidden-files-changed` when the last run had another `--only` or `--exclude` scope, and `history-nothing-skipped` when no
+other warning explains it (areas cut by `--lines`, or an empty store).
+
+**When each flag pays.** `--skip-known-survivors` helps when you run the same scope again with the same test app, for example after an
+edit elsewhere: it leaves out survivors whose own procedure did not change. After any change to the tests it skips nothing, because a
+new test is what might kill them. `--no-kill-ledger` (bcdev) can help in a first run where most mutants survive: the one measured
+pair, 318 mutants of one file, took 0.69 of the default's test time, but its kills took longer (R1235). Do not expect that figure elsewhere.
+
 **`--skip-known-survivors` checks each survivor's tests (R644).** A survivor ran only against the
 tests that passed at its run's baseline, and its row records them. After this session's baseline, a
 survivor is skipped only when every test that covers it now is one it ran against then. Otherwise it

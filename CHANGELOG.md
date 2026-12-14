@@ -13,6 +13,9 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 
 ### Changed
 
+- **`--skip-known-survivors` says so when it skips nothing** (PR-854, R1407). A new warning, `history-nothing-skipped`, comes when the flag
+  skipped 0 mutants and no other `history-*` warning says why. It and `history-hidden-files-changed` now name the remedy: one results
+  store per scope (`--db`), because only the project's latest finished run is read. No verdict and no skip changes.
 - **`lethal verify` leaves out a requested test with no valid green unmutated run, in place of voiding the
   survivor** (PR-650, R1331). The mutant runs against the remaining tests. A kill by a stable NEW test stands; a kill
   by an old test and a survival read `error`, naming the tests left out in `invalidBaseline`. Any such row blocks

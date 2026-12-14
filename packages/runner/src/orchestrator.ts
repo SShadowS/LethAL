@@ -5524,6 +5524,10 @@ function describeHiddenFiles(files: readonly string[]): string {
   return files.length === 0 ? "no file" : files.join(", ");
 }
 
+/** R1407: how to keep the skip when scopes alternate, said the same way in both warnings. */
+const HISTORY_ONE_STORE_PER_SCOPE =
+  "Only the project's latest finished run is read, so a run of another scope in between hides the older one: to keep skipping, use one results store per scope (--db) (R1407).";
+
 /** R442: why a run without `carry_hidden` carries nothing, said the same way on every path. */
 const CARRY_UNTRUSTED_WHY =
   "recorded no list of the sites it numbered no identity ordinal for (it ran before R442, or stopped before generation), so any of its keys may name another mutant in this run";
@@ -10943,6 +10947,8 @@ async function runSessionBody(
   let historyTestScopeWarned = false;
   // R1281 (PR-561): likewise for its BC-build warning.
   let historyBcBuildWarned = false;
+  // R1407: what the history filter read, once a batch asked it. `runId` absent: no finished run, or a refused one.
+  let historyRead: { readonly runId?: number } | undefined;
 
   // Layer 5C-B1 (design §6 step 1): acquire the machine-global lease BEFORE the first deploy —
   // outside the try/finally below, since a failed acquire has nothing to release. Everything from
@@ -11677,11 +11683,12 @@ async function runSessionBody(
             emit({
               type: "warning",
               code: "history-hidden-files-changed",
-              message: `[lethal] --skip-known-survivors: the latest finished run, run ${old.runId}, hid ${describeHiddenFiles(old.before)} whole from identity numbering, and this run hides ${describeHiddenFiles(old.now)} (--only/--exclude scope, a preprocessor directive that could not be evaluated, or a file no selector var fits). A file hidden in one run and not the other moves its twins' ordinals, so a recorded key can name another mutant: no survivor from it is skipped, every mutant is executed (R442).`,
+              message: `[lethal] --skip-known-survivors: the latest finished run, run ${old.runId}, hid ${describeHiddenFiles(old.before)} whole from identity numbering, and this run hides ${describeHiddenFiles(old.now)} (--only/--exclude scope, a preprocessor directive that could not be evaluated, or a file no selector var fits). A file hidden in one run and not the other moves its twins' ordinals, so a recorded key can name another mutant: no survivor from it is skipped, every mutant is executed (R442). ${HISTORY_ONE_STORE_PER_SCOPE}`,
             });
           },
         },
       );
+      historyRead = prior;
       // Sol run 002: never a mutant whose refusal is known only after deploy (`carryBarred`).
       // R644: these are CANDIDATES, with the tests each one faced in that run. They stay inside
       // `execute` through the compile bisect, the no-green branch and coverage (review I1), and
@@ -13058,6 +13065,28 @@ async function runSessionBody(
       type: "warning",
       code: "carry-refused-renumbered",
       message: `[lethal] ${carryCurrent.refused.size} mutant(s) matched a recorded verdict by identity key, but that verdict was not carried and the mutant is scored in this run: the source changed since the recorded run (or that run predates the record of it), and the mutant is a twin in its file in either run, or no record of it in its own file was found. A key holds no file, so after an edit it can name another twin (R391).`,
+    });
+  }
+
+  // R1407: the flag was given and skipped nothing, and no warning above said why.
+  if (
+    (cfg.skipKnownSurvivors ?? false) &&
+    historyRead !== undefined &&
+    !outcomes.some((o) => o.verdict === "known-survivor") &&
+    !collectedEvents.some(
+      (e) =>
+        e.type === "warning" &&
+        (e.code.startsWith("history-") || e.code === "carry-refused-renumbered"),
+    )
+  ) {
+    emit({
+      type: "warning",
+      code: "history-nothing-skipped",
+      message: `[lethal] --skip-known-survivors: 0 mutants were skipped: ${
+        historyRead.runId === undefined
+          ? "this results store holds no finished run of this project."
+          : `no mutant of this run could be skipped on a survivor of the latest finished run, run ${historyRead.runId}. ${HISTORY_ONE_STORE_PER_SCOPE}`
+      }`,
     });
   }
 

@@ -824,6 +824,49 @@ describe("R442: a site hidden from numbering in one run poisons no key in the ne
     expect(second.warnings("history-hidden-files-changed")).toHaveLength(1);
   });
 
+  test("R1407: scopes A, B, A in one store skip nothing, and the run says why and how to avoid it", async () => {
+    const files = { "src/A.al": obj('table 50100 "Twin"', Y()), "src/Good.al": obj(GOOD_CU, X()) };
+    const NONE = "history-nothing-skipped";
+    const REMEDY = "one results store per scope (--db)";
+
+    // By --only: the hidden-files warning explains it and names the remedy, so it is the only one.
+    const o = await r442World(files);
+    const good = { only: ["src/Good.al"] };
+    const oFirst = await o.run(good);
+    await o.run({ only: ["src/A.al"] });
+    const oThird = await o.run({ ...good, skipKnownSurvivors: true });
+    expect(oThird.rows("src/Good.al")).toEqual(oFirst.rows("src/Good.al"));
+    expect(oThird.warnings("history-hidden-files-changed")).toHaveLength(1);
+    expect(oThird.warnings("history-hidden-files-changed")[0]).toContain(REMEDY);
+    expect(oThird.warnings(NONE)).toEqual([]);
+
+    // By --lines: no file is hidden, so only the new warning speaks.
+    const l = await r442World(files);
+    const goodLines = { lines: [{ file: "src/Good.al", start: 1, end: 100 }] };
+    const lFirst = await l.run(goodLines);
+    const between = await l.run({ lines: [{ file: "src/A.al", start: 1, end: 100 }] });
+    const lThird = await l.run({ ...goodLines, skipKnownSurvivors: true });
+    expect(lThird.rows("src/Good.al")).toEqual(lFirst.rows("src/Good.al"));
+    expect(lThird.warnings("history-hidden-files-changed")).toEqual([]);
+    expect(lThird.warnings(NONE)).toHaveLength(1);
+    expect(lThird.warnings(NONE)[0]).toContain("0 mutants were skipped");
+    expect(lThird.warnings(NONE)[0]).toContain(`run ${between.runId}.`);
+    expect(lThird.warnings(NONE)[0]).toContain(REMEDY);
+
+    // The same scope twice skips, and without the flag nothing is said.
+    const again = await l.run({ ...goodLines, skipKnownSurvivors: true });
+    expect(again.rows("src/Good.al")).toEqual(as(lFirst.rows("src/Good.al"), "known-survivor"));
+    expect(again.warnings(NONE)).toEqual([]);
+    expect(between.warnings(NONE)).toEqual([]);
+
+    // An empty store: no run number and no remedy that would not help.
+    const e = await r442World(files);
+    const only = await e.run({ skipKnownSurvivors: true });
+    expect(only.warnings(NONE)).toHaveLength(1);
+    expect(only.warnings(NONE)[0]).toContain("holds no finished run of this project");
+    expect(only.warnings(NONE)[0]).not.toContain(REMEDY);
+  });
+
   test("history: a full run, then --lines on Good only: Good's twins of A are executed, Good's other procedure skips", async () => {
     const w = await r442World({
       "src/A.al": obj('table 50100 "Twin"', X()),
