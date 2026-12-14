@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**89 of 1388 records have work left (`tracked: PR-NNN` names the coord task).**
+**85 of 1388 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -448,7 +448,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1400** · Replay evidence and the prune's qualification are stored when the tier-slowdown monitor read nothing: 'not triggered' is taken as 'not slowed', so a slowed BC tier's data can be lent to later runs · [R1400.md](docs/roadmap/R1400.md) · tracked: PR-847
 - **R1402** · The reach prune's `on` mode has never run on Document Output: no run shows that its verdicts equal an unpruned run's there · [R1402.md](docs/roadmap/R1402.md) · closed 2026-12-14 — not run, by the orchestrator's ruling: `on` stays off and not recommended on Document…
 - **R1406** · On al-runner v3, survivors that rest on a test run ALONE (after a baseline refusal cut its codeunit) are checked against BC in one DO codeunit only: 9 of its 41 judgeable ones were false · [R1406.md](docs/roadmap/R1406.md) · done (d44fbbdfc)
-- **R1409** · A survivor from an older run wins over a newer run's measured kill: --skip-known-survivors skips the mutant when the newer run was interrupted, and a resume copies the old verdict back · [R1409.md](docs/roadmap/R1409.md) · tracked: PR-857
+- **R1409** · A survivor from an older run wins over a newer run's measured kill: --skip-known-survivors skips the mutant when the newer run was interrupted, and a resume copies the old verdict back · [R1409.md](docs/roadmap/R1409.md) · done (bfc8b4a93)
 - **R1410** · `--confirm-from` does not see a noted survivor as noted when a SingleInstance carry-walk note stands before `[v3-refused-test-nearby]`: 118 of 6,090 in PR-717's U2 · [R1410.md](docs/roadmap/R1410.md) · done (29df085ae)
 - **R1412** · bcdev's kill ledger can hide a kill when it swaps two tests of the SAME codeunit: state the first test leaves in the BC session also reaches the next test of its codeunit, but the second walk (R1174) only looks for tests of different codeunits that changed places · [R1412.md](docs/roadmap/R1412.md) · tracked: PR-863
 - **R1414** · `confirm-merge` counts a mutant as measured on BC when BC did not settle it: on one stored DO pair, 20 of 35 noted survivors · [R1414.md](docs/roadmap/R1414.md) · done (29df085ae)
@@ -1380,7 +1380,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1344** · 21 older refusal-ledger rows cite another issue than the v3-refusal-cost family they land in (pinned by PR-670's test); settle each by reading or measuring, then drop it from the pin · [R1344.md](docs/roadmap/R1344.md) · done (b7b0cbb82)
 - **R1345** · PR-644's unit cut (C = 75,000 test methods a lane) is proven harmless on a small DO scope, but its benefit on full DO (about 4 windows instead of about 15) has never been measured · [R1345.md](docs/roadmap/R1345.md) · closed 2026-12-13 — the unit cut stays…
 - **R1346** · P3-cost on E-Documents is still unmeasured: the area where replay reuse should turn the reach prune's loss into a gain could not be seeded on bc6 · [R1346.md](docs/roadmap/R1346.md) · closed 2026-12-14 — stopped by the orchestrator's ruling: after a test change the reach prune's `on` mode…
-- **R1347** · PR-658's freeze watch has no full-length DO run yet, and the DO-check heat stop cannot see server1's 5-minute heat cycle · [R1347.md](docs/roadmap/R1347.md) · tracked: PR-780
+- **R1347** · PR-658's freeze watch has no full-length DO run yet, and the DO-check heat stop cannot see server1's 5-minute heat cycle · [R1347.md](docs/roadmap/R1347.md) · closed 2026-12-14 — PASS: the full DO run of PR-780 saw 0 freezes on a clean suspend log, over its whole…
 - **R1348** · The no-shell-edits hook misses an in-place sed that starts any line after the first of a command (two tracked test files edited past it) · [R1348.md](docs/roadmap/R1348.md) · done (a0eb49432)
 - **R1349** · PR-679's echo drop keyed a session sidecar-free when its daemons auto-load the dotnet-sidecar/ beside the binary · [R1349.md](docs/roadmap/R1349.md) · done (97448aad5)
 - **R1350** · A sidecar loaded from beside the binary is keyed "none" in --resume's inputs and the L5 baseline reuse · [R1350.md](docs/roadmap/R1350.md) · tracked: PR-832
@@ -1418,7 +1418,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1395** · Measuring error: "edge 529ff818c refuses 5 more of DO codeunit 68874's tests" came from a probe without demo data, not from the build; `current` edge-c45721d7d passes all 9 · [R1395.md](docs/roadmap/R1395.md) · closed 2026-12-14 — a measuring error: the probe's arms on the new build ran without demo data; with it…
 - **R1391** · Where the al-runner-v3 warm-up does not take PR-741's tail cut, it still sends R1004's MID cut, with R1388's hazard and no notice · [R1391.md](docs/roadmap/R1391.md) · done (2b50a520a)
 - **R1392** · `scripts/heavy-slot.sh` prints no time when it admits a job, so a timed run's real start has to be dug out of file birth times · [R1392.md](docs/roadmap/R1392.md) · done (813b908b3)
-- **R1393** · Scale R1327's echo drop to a full DO run: price the entries and wall-time saving over DO's whole mutants phase, interleaved and load-named, not by whole-run instructions · [R1393.md](docs/roadmap/R1393.md) · tracked: PR-780
+- **R1393** · Scale R1327's echo drop to a full DO run: price the entries and wall-time saving over DO's whole mutants phase, interleaved and load-named, not by whole-run instructions · [R1393.md](docs/roadmap/R1393.md) · closed 2026-12-14 — answered by the full DO run of PR-780: the echo drop saved 9.4 % of entries; no claim…
 - **R1394** · The timed A/B arm scripts' start check waits for low load only, never for heat, so a hot idle box passes it and the heat rule cuts the arm minutes later · [R1394.md](docs/roadmap/R1394.md) · closed 2026-12-13 — the heat rule in the slot (PR-844, R1398) covers the start check
 - **R1396** · `scripts/heat-rule.test.ts` "above, then below within the bound" races the wall clock: on a loaded box heavy-slot.sh reads the cooled sensor first, never waits, and the test fails · [R1396.md](docs/roadmap/R1396.md) · done (4a83a7e58)
 - **R1399** · Leg C's `entry-no-cross-rows` and `entry-no-cross-isolatedstorage` compare nothing: PR-442's writer ends with an `asserterror`, which rolls back the row and the isolated storage it just wrote · [R1399.md](docs/roadmap/R1399.md) · done (13de998b6)
@@ -1435,7 +1435,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1422** · The daily's scan for fixed upstream issues lost every issue of ours that upstream folded into another one · [R1422.md](docs/roadmap/R1422.md) · done (634e82a89)
 - **R1423** · The report says `reliability: full` on a run that was stopped early and on a hybrid run's BC half, so a reader of that field alone takes a part's score for the project's · [R1423.md](docs/roadmap/R1423.md) · done (578fcdfbf)
 - **R1424** · verify.ts did not run two steps CI runs, so VERIFY passed and CI failed on a Rust test · [R1424.md](docs/roadmap/R1424.md) · tracked: PR-876
-- **R1425** · A test run started outside the repo root deleted the scratch folder of every running `lethal run` · [R1425.md](docs/roadmap/R1425.md) · tracked: PR-879
+- **R1425** · A test run started outside the repo root deleted the scratch folder of every running `lethal run` · [R1425.md](docs/roadmap/R1425.md) · done (b219aa7b2)
 
 ---
 
