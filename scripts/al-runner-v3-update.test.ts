@@ -18,6 +18,7 @@ import { tmpdir } from "node:os";
 import path, { dirname, join, relative, resolve } from "node:path";
 import { V3_GATE_LEGS } from "../packages/runner/itest/al-runner-v3-gate";
 import { assemblyFingerprint } from "../packages/runner/src/al-runner-v3-assembly-fingerprint";
+import { resolveDotnetSidecar } from "../packages/runner/src/al-runner-v3-backend";
 import { V3_CAPABILITY_FACTS } from "../packages/runner/src/al-runner-v3-contract";
 import { type GatedBuild, checkGated, parseGated } from "../packages/runner/src/al-runner-v3-pin";
 import {
@@ -632,7 +633,21 @@ linuxOnly("T19: the v3 update gate", () => {
             return join(out, "AlDotNetSidecar.dll");
           },
         };
+        // The two checks a session makes on the folder before it starts: the build's record, then its sidecar.
+        const bin = join(cur, "al-runner");
+        const sessionSidecar = async () =>
+          resolveDotnetSidecar(
+            undefined,
+            bin,
+            await checkGated(bin, "alrunner 3.0.0-alpha.2 (91253f2d6)"),
+          );
+        if (now === "changed")
+          expect(String(await sessionSidecar().catch((e: unknown) => e))).toContain(
+            "al-runner-v3-dotnet-sidecar-changed",
+          );
         expect(await updateOnce(withBuilder, { regateAt: REGATE_COMMIT })).toEqual(["pass"]);
+        // The way out the refusal names works: the session now starts, on the recorded file, with no warning.
+        expect(await sessionSidecar()).toEqual({ path: dll });
         const bytes = await readFile(dll, "utf8");
         expect(bytes).toBe(now === "recorded" ? "recorded" : "rebuilt");
         expect(calls).toBe(now === "recorded" ? 0 : 1);
