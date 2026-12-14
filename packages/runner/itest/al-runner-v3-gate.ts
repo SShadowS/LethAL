@@ -970,7 +970,8 @@ export function v3GateBackendCfg(
     // the fixtures need none, and every call carries --no-download as it did before R885.
     downloadDemoData: false,
     // R886: the frozen figures were measured with no .NET sidecar; a pinned build's own sidecar
-    // would be picked up by default and could turn a refusal into a run. Off, explicitly.
+    // would be picked up by default and could turn a refusal into a run. None is passed, and the gate runs a copy with none
+    // beside it; no leg's AL makes a .NET call, so al-runner's embedded helper never starts either (R1351).
     dotnetSidecar: false,
     isolation: "test", // R890: the gate keeps `--isolation test`, explicitly
     // PR-679: every frozen figure was measured with the group echoes, and a re-gate of `current` would otherwise drop

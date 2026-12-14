@@ -126,12 +126,12 @@ test("PR-670: every ledger row in a family that names an issue shares that issue
       "NotRun: out-of-scope: DotNet new System.IO.Compression.ZipArchive: new System.IO.Compression.ZipArchive has no overload taking N argument(s)",
     ),
   ).toBe("#7997");
-  // PR-678's split: a Text into a Guid field is #9656; a Text into a number field stays #9263
+  // R1342's split: a Text into a Guid field is #10834 (the rest of #9656); a Text into a number field stays #9263
   expect(
     issueOf(
       "NotRun: out-of-scope: SetRange or SetFilter of Text <x> into a Guid field in a shape no cell measures (assumption setrange-other-type-convert)",
     ),
-  ).toBe("#9656");
+  ).toBe("#10834");
   expect(
     issueOf(
       "NotRun: out-of-scope: SetRange or SetFilter of Text <x> into a Integer field in a shape no cell measures",
@@ -226,12 +226,12 @@ const REL =
 const OUT = "NotRun: out-of-scope: an OutStream was expected, got an untouched handle";
 
 // PR-596: the three texts PR-572 (c8) and PR-597 found unmapped, each under its upstream issue.
-test("PR-596: Modify after a failed Insert is #8810's family", () => {
+test("PR-596: Modify after a failed Insert is #10598's family", () => {
   const id = familyOf(
     "NotRun: out-of-scope: Modify after a failed Insert of a X1 buffer whose row version came after the open transaction wrote or locked the table, in a shape no test measures",
   );
   expect(id).toBe("modify-after-failed-insert");
-  expect(FAMILIES.find((f) => f.id === id)?.issue).toBe("#8810");
+  expect(FAMILIES.find((f) => f.id === id)?.issue).toBe("#10598");
 });
 
 test("PR-596: a view field or view condition v3 cannot parse is #9990's family", () => {
@@ -259,9 +259,9 @@ test("PR-596: the read permission denial on table 2000000095 is #7854's family",
   ).not.toBe("permission-denial-2000000095");
 });
 
-// PR-691: RelationFieldNo is #10396 (follow-up of the closed #8592); the shared ClearAll store is #9657. Red: keep
+// PR-691: RelationFieldNo is #10396 (follow-up of the closed #8592); the shared ClearAll store is #10622. Red: keep
 // #8592 on relationfieldno, or drop the ClearAll family (its text then falls to unmapped).
-test("PR-691: RelationFieldNo is #10396's family and the shared ClearAll store #9657's", () => {
+test("PR-691: RelationFieldNo is #10396's family and the shared ClearAll store #10622's", () => {
   for (const [text, id, issue] of [
     [
       "NotRun: out-of-scope: the value of field 'RelationFieldNo' of platform table 'Field' is not known for field 'F' of table 'T', a TableRelation without a field of a shape not measured",
@@ -271,7 +271,7 @@ test("PR-691: RelationFieldNo is #10396's family and the shared ClearAll store #
     [
       'NotRun: out-of-scope: ClearAll of a global codeunit variable whose instance another variable shares, in a shape the corpus does not pin: store "S" (owner "O"): an instance shared and never called held by a plain codeunit is not measured for a global kinds store',
       "clearall-shared-store",
-      "#9657",
+      "#10622",
     ],
   ] as const) {
     expect(familyOf(text)).toBe(id);
@@ -280,7 +280,7 @@ test("PR-691: RelationFieldNo is #10396's family and the shared ClearAll store #
 });
 
 // PR-608 (R1303): xml-dom's three refusal texts, each under its upstream issue. Red: drop a family, or misspell its pattern.
-test("PR-608: xml-dom's refusal texts are #10044's, #8087's and #8024's families", () => {
+test("PR-608: xml-dom's refusal texts are #10044's, #10603's and #8024's families", () => {
   for (const [text, id, issue] of [
     [
       "NotRun: out-of-scope: XmlNodeList.Get out of range, result unused (error text not pinned yet)",
@@ -290,7 +290,7 @@ test("PR-608: xml-dom's refusal texts are #10044's, #8087's and #8024's families
     [
       "NotRun: out-of-scope: WriteTo(OutStream) of a document that does not declare encoding utf-8",
       "xml-writeto-outstream-encoding",
-      "#8087",
+      "#10603",
     ],
     [
       "NotRun: out-of-scope: XmlPort import without SetSource (a file dialog is not supported)",
@@ -307,17 +307,17 @@ test("PR-608: xml-dom's refusal texts are #10044's, #8087's and #8024's families
   );
 });
 
-// PR-609: Format of a List, in format 0 (#8086's text) and 9 (the family's), is #8086's family. Red: drop the family.
-test("PR-609: Format of a List in any standard format is #8086's family", () => {
+// PR-609: Format of a List, in format 0 (#8086's text) and 9 (the family's), is #10609's family. Red: drop the family.
+test("PR-609: Format of a List in any standard format is #10609's family", () => {
   for (const n of [0, 9]) {
     const text = `NotRun: out-of-scope: Format of a List (standard format ${n}) is not pinned yet`;
     expect({ text, id: familyOf(text) }).toEqual({ text, id: "format-of-list" });
   }
-  expect(FAMILIES.find((f) => f.id === "format-of-list")?.issue).toBe("#8086");
+  expect(FAMILIES.find((f) => f.id === "format-of-list")?.issue).toBe("#10609");
 });
 
 // PR-610: enums-options' four refusal texts, each under its issue. Red: drop a family, or misspell its pattern.
-test("PR-610: enums-options' refusal texts are #10055's, #10056's (and #8197's), #10058's and #10059's families", () => {
+test("PR-610: enums-options' refusal texts are #10055's, #10056's (and #10649's), #10058's and #10059's families", () => {
   for (const [text, id, issue] of [
     [
       "NotRun: out-of-scope: format string `<Number>`: code `<Number>` on Option member 'Closed Cap'",
@@ -332,7 +332,7 @@ test("PR-610: enums-options' refusal texts are #10055's, #10056's (and #8197's),
     [
       "NotRun: out-of-scope: SetFilter: `Closed Cap` is not an option member",
       "setfilter-option-not-member",
-      "#10056 / #8197",
+      "#10056 / #10649",
     ],
     [
       "NotRun: out-of-scope: conversion of Text 'Closed' to Option",
@@ -541,7 +541,7 @@ test("the ranking sums over the runs; a run without BC shows dashes for the join
   const md = render([a, b]);
   const rows = md.split("\n").filter((l) => /^\| \d+ \|/.test(l));
   expect(rows[0]).toContain("#10396");
-  expect(rows[1]).toContain("#8002");
+  expect(rows[1]).toContain("#10628");
   expect(rows[0]).toContain("| 0 / 1 / 0 / - / - |");
 });
 
