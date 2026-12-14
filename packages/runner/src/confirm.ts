@@ -37,9 +37,7 @@ import type { MutantOutcome, SessionReport } from "./report";
  *  from this constant, so the writer and this reader cannot drift). */
 export const V3_NOCOV_REFUSAL_LEAD = "al-runner v3 refusal";
 
-/** `noted`: a v3 survivor carrying `[v3-refused-test-nearby]` or (PR-570) `[v3-refused-reader-before-covering]`.
- *  `nocov-noted`: a v3 `no-coverage`
- *  mutant carrying R609's note. `sample`: a seeded draw of unnoted survivors. */
+/** `noted`: a v3 survivor that `isNotedSurvivor` accepts. `nocov-noted`: a v3 `no-coverage` mutant carrying R609's note. `sample`: a seeded draw of unnoted survivors. */
 export type ConfirmGroup = "noted" | "nocov-noted" | "sample";
 
 export const DEFAULT_CONFIRM_SAMPLE = 30;
