@@ -297,6 +297,10 @@ describe("PR-556: the hybrid run through runSession", () => {
       if (bcId === undefined) throw new Error("no decision for the BC row");
       expect(ranIds).toContain(bcId);
       expect(hy.report.validity.caveats).toContain("narrowed");
+      // R1423: not only the caveat. The pure run of the same project is the control.
+      expect(base.validity.reliability).toBe("full");
+      expect(hy.report.validity.reliability).toBe("narrowed");
+      expect(hy.report.validity.scoreDescribes).toContain("only the mutants BC measured");
       expect(hy.report.hybrid?.configuration).toEqual({ key: PROVEN, bcPlatformBuild: BUILD });
       expect(hy.report.hybrid?.decisions.length).toBe(v3.mutants.length);
       // BC's build was read by app id, once.

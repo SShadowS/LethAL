@@ -524,6 +524,11 @@ when LethAL itself turned coverage off for the run.
 The report is the full result: every mutant with its verdict, location, operator, covering tests
 and coverage attribution. This is the artifact to archive.
 
+`reliability` is `narrowed` also for a run that ended with mutants unmeasured (stopped, quarantined)
+and for the BC half of a hybrid run; `scoreDescribes` gives the number of missing mutants. A report
+written before R1423 can say `full` there, so read the caveats `time-budget-reached` and `narrowed`,
+and `quarantined`, too. A resume that measures the rest carries no mark of the stop.
+
 Mutant codes restart in every batch, so a code alone names a mutant only together with its
 `batchIndex`. The run-level lists therefore name each mutant as `<batchIndex>/<mutantCode>`, the
 same id `lethal verify --survivors` takes, and a reader-mark entry carries `batchIndex` beside its

@@ -7366,6 +7366,11 @@ describe("R912: windows and --time-budget", () => {
     expect(second.prefetches.flat()).toEqual(controlShape.map((m) => m.mutantCode).slice(1));
     expect(again.timeBudget).toBeUndefined();
     expect(again.validity.caveats).not.toContain("time-budget-reached");
+    // R1423: the stopped part is narrowed; the resume measured the rest, so the stop leaves no mark.
+    expect(control.report.validity.reliability).toBe("full");
+    expect(report.validity.reliability).toBe("narrowed");
+    expect(again.validity.reliability).toBe("full");
+    expect(again.validity.scoreDescribes).toBe(control.report.validity.scoreDescribes);
     expect(shape(again)).toEqual(controlShape);
     expect(finishedAt(store)).not.toBeNull();
   });
