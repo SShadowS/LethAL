@@ -220,8 +220,9 @@ function reportFor(hangRefusedFiles?: readonly ReturnType<typeof ROW>[], baselin
     [
       {
         type: "mutation-set-generated",
-        siteCount: 3,
-        deployedCount: 3,
+        // No mutant row follows, so none is planned: a missing row narrows by itself (R1423).
+        siteCount: 0,
+        deployedCount: 0,
         hangCapableCount: 0,
         totalFiles: 10,
         instrumentableFiles: 8,
