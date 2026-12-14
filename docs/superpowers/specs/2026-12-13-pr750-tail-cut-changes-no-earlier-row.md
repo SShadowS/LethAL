@@ -30,8 +30,9 @@ mutant answer). There the confirm can pass and the kill reproduce, and it is sco
 re-run after a kept-refusal drift), a timeout kill, a pair that was not sent or gave no NONE answer. T1 and the DO proof counted 0 half-answered pairs.
 
 ## What is known
-- **Measured (PR-741, R1388):** one codeunit, no mutant, 3 builds. The mid cut changed 4 rows on 0419267d4. Two tail cuts changed
-  none. The mid cut was sent unflagged and both tail cuts flagged, so that run does not separate position from flag.
+- **Measured (PR-741, R1388):** one codeunit, no mutant, 2 builds (0419267d4 and a71594324). The mid cut changed 4 rows on 0419267d4. Two tail cuts
+  changed none. The mid cut was sent unflagged and both tail cuts flagged, so that run does not separate position from flag.
+  (Corrected 2026-12-14, before any arm ran: r3 said 3 builds. The third, 529ff818c, ran without demo data, so it is not evidence.)
 - **From source, not measured by us (0419267d4):** under this isolation al-runner serves a number sequence changed by an earlier test only when the
   tests that run are a prefix of the declared tests and no data-driven case runs (`runs_from_the_first_test`). A gap turns that
   off for every test of the codeunit; a tail cut leaves a prefix. al-runner's own test pins the mid-cut refusal
@@ -69,6 +70,7 @@ Comparison: status, and a refusal's reason (`rowsClass`), per test. Evidence sta
 **Rules for every arm**
 - The two versions of one pair never share a daemon: all cut entries go to one series of daemons, all uncut entries to another.
 - Each answer must hold exactly the tests asked for, in order, the uncut one too. Every mutant ends in one named class, and an arm that compared nothing fails.
+- A harness stops when al-runner's stderr says the demo data is off, or when there is no stderr to read (added 2026-12-14, before any arm ran).
 - A daemon is closed at an unkept refusal or a timeout, and the rest is re-sent on a fresh one, as LethAL does. The uncut version runs the very tests
   LethAL cuts for that reason.
 - A covering test with no row in the cut version is counted as "runs alone" if LethAL routes it so. Otherwise it is a loud error, never skipped.
