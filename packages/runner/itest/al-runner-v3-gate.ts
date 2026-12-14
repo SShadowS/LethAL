@@ -661,9 +661,10 @@ export const V3_DEFECT_FACTS = [
  * PR-452: 53, the fact `stop-groups-earlier-killer` (`STOP_EARLIER_KILLER_FACT`, gate-only; a `diverged` only prints
  * `al-runner-v3-stop-groups-earlier-killer-moved`). R1390: 54, the fact `tail-cut-keeps-rows` (`TAIL_CUT_FACT`,
  * gate-only; its `diverged` is a gate-fail, and a `matches` with the `TAIL_CUT_WEAK` note prints
- * `al-runner-v3-tail-cut-fact-weak`).
+ * `al-runner-v3-tail-cut-fact-weak`). R1389: 55, the fact `serve-keep-clean` (`KEEP_CLEAN_FACT`, gate-only; its `unclean`
+ * is a gate-fail, so it must never join `V3_WARN_FACTS`).
  */
-export const V3_LEG_C_FACTS = 54;
+export const V3_LEG_C_FACTS = 55;
 
 /** F4 (R639): leg C's per-fact log line, with `measured` whole. */
 export const legCFactLine = (f: {
@@ -692,6 +693,7 @@ export function classifyLegC(
     readonly verdict: string;
     readonly measured?: string;
     readonly reference?: string;
+    readonly notes?: readonly string[];
   }>,
   defects: readonly string[],
   count: number,
@@ -707,6 +709,8 @@ export function classifyLegC(
   let held = false;
   for (const f of facts) {
     const want = defects.includes(f.fact) ? "defect-present" : "matches";
+    // R1389: for a person to act on; a note changes no outcome.
+    lines.push(...(f.notes ?? []));
     // R586c: a pinned fact that reads exactly as pinned is accepted. B1: one that does not is
     // judged by today's rules and then forced to at least `held` (the old reading means the build
     // moved back, which today's rules would pass).
@@ -795,6 +799,11 @@ export function classifyLegC(
     } else if (want === "defect-present" && f.verdict === "gone") {
       held = true;
       lines.push(`held: ${f.fact}: defect-present -> gone (an upstream fix; re-pre-commit)${m}`);
+    } else if (f.verdict === "unclean") {
+      fail = true;
+      lines.push(
+        `gate-fail: ${f.fact}: unclean (a kept refusal leaves state behind, which can give a wrong verdict; if this build is already gated, its .gated stays and sessions go on using it: tell the orchestrator at once; R1389)${m}`,
+      );
     } else {
       fail = true;
       lines.push(`gate-fail: ${f.fact}: ${f.verdict}, pre-committed ${want}${m}`);
