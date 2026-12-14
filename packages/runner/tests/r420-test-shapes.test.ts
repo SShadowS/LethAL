@@ -891,6 +891,7 @@ const base = (root: string, backend: "al-runner-v3" | "bcdev") =>
     identityScheme: IDENTITY_SCHEME,
     coverageMode: "procedure",
     selectorIds: { selectorId: 50147, controlId: 50148, tableId: 50149 },
+    ...(backend === "bcdev" ? { killLedgerOff: true as const } : {}), // R1412: bcdev's default order is in its digest
   }) as const;
 
 describe("R420: runSession", () => {

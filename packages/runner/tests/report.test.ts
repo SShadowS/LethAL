@@ -372,6 +372,13 @@ describe("buildReport: hangCapable travels the site property path (R196)", () =>
     expect(
       buildReport(STATICS, seq([warn("something-else"), ...base])).validity.caveats,
     ).not.toContain("project-symlink-skipped");
+    // R1412: an older run's events carry `kill-ledger-off`, which no run writes any more; its rebuilt report keeps the caveat.
+    for (const code of ["kill-ledger-off", "kill-ledger-on"])
+      expect(
+        buildReport(STATICS, seq([warn(code), ...base])).validity.caveats.filter((c) =>
+          c.startsWith("kill-ledger"),
+        ) as string[],
+      ).toEqual([code]);
     // PR-584: the same rule for the host suspend log: only `run-timings-void` raises its caveat.
     expect(
       buildReport(STATICS, seq([warn("run-timings-void"), ...base])).validity.caveats,

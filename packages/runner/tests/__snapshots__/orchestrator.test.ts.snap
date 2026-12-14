@@ -2147,15 +2147,23 @@ exports[`C02-04 characterization 3: grouped, chunked 1`] = `
     },
     {
       "event": {
-        "phase": "generate",
+        "code": "kill-ledger-on",
+        "message": "--kill-ledger is on: a procedure's earlier killers run first, so the order of a mutant's tests depends on earlier kills. That can put a test ahead of another test of its own codeunit whose leftover state it needs to fail, and the mutant is then reported as survived (R1412). Verdicts may differ from the default in either direction. History, --resume and snapshots are not shared with a default run.",
         "seq": 8,
+        "type": "warning",
+      },
+    },
+    {
+      "event": {
+        "phase": "generate",
+        "seq": 9,
         "type": "phase-left",
       },
     },
     {
       "event": {
         "phase": "deploy",
-        "seq": 9,
+        "seq": 10,
         "type": "phase-entered",
       },
     },
@@ -2168,14 +2176,14 @@ exports[`C02-04 characterization 3: grouped, chunked 1`] = `
         "appVersion": "<appVersion#1>",
         "batchIndex": 0,
         "guardCount": 3,
-        "seq": 10,
+        "seq": 11,
         "type": "batch-published",
       },
     },
     {
       "event": {
         "phase": "deploy",
-        "seq": 11,
+        "seq": 12,
         "type": "phase-left",
       },
     },
@@ -2183,7 +2191,7 @@ exports[`C02-04 characterization 3: grouped, chunked 1`] = `
       "event": {
         "batchIndex": 0,
         "phase": "baseline",
-        "seq": 12,
+        "seq": 13,
         "testCount": 5,
         "type": "phase-entered",
       },
@@ -2231,14 +2239,14 @@ exports[`C02-04 characterization 3: grouped, chunked 1`] = `
     {
       "event": {
         "phase": "baseline",
-        "seq": 13,
+        "seq": 14,
         "type": "phase-left",
       },
     },
     {
       "event": {
         "batchIndex": 0,
-        "seq": 14,
+        "seq": 15,
         "type": "baseline-batch-finished",
         "verdicts": [
           {
@@ -2274,7 +2282,7 @@ exports[`C02-04 characterization 3: grouped, chunked 1`] = `
         "batchIndex": 0,
         "coveredCount": 3,
         "noCoverageCount": 0,
-        "seq": 15,
+        "seq": 16,
         "type": "coverage-split",
         "unplaceableCount": 0,
         "unplaceableMutants": [],
@@ -2285,7 +2293,7 @@ exports[`C02-04 characterization 3: grouped, chunked 1`] = `
       "event": {
         "detail": "estimate: 3 covered mutant(s), about 0 s of their covering tests' baseline time (not a bound or a forecast of this phase: on al-runner v3 serve it took 0.7 to 5.8 times it, R940)",
         "phase": "mutants",
-        "seq": 16,
+        "seq": 17,
         "type": "phase-entered",
       },
     },
@@ -2318,7 +2326,7 @@ exports[`C02-04 characterization 3: grouped, chunked 1`] = `
         "mutantId": "M0001",
         "opSeq": 101,
         "ranCount": 2,
-        "seq": 17,
+        "seq": 18,
         "type": "group-call",
       },
     },
@@ -2346,7 +2354,7 @@ exports[`C02-04 characterization 3: grouped, chunked 1`] = `
         "mutantId": "M0001",
         "opSeq": 102,
         "ranCount": 1,
-        "seq": 18,
+        "seq": 19,
         "type": "group-call",
       },
     },
@@ -2413,7 +2421,7 @@ exports[`C02-04 characterization 3: grouped, chunked 1`] = `
           "Sandbox Tests.T2",
           "Sandbox Tests.T3",
         ],
-        "seq": 19,
+        "seq": 20,
         "type": "mutant-scored",
         "verdict": "killed",
       },
@@ -2447,7 +2455,7 @@ exports[`C02-04 characterization 3: grouped, chunked 1`] = `
         "mutantId": "M0002",
         "opSeq": 103,
         "ranCount": 2,
-        "seq": 20,
+        "seq": 21,
         "type": "group-call",
       },
     },
@@ -2480,7 +2488,7 @@ exports[`C02-04 characterization 3: grouped, chunked 1`] = `
         "mutantId": "M0002",
         "opSeq": 104,
         "ranCount": 2,
-        "seq": 21,
+        "seq": 22,
         "type": "group-call",
       },
     },
@@ -2530,7 +2538,7 @@ exports[`C02-04 characterization 3: grouped, chunked 1`] = `
           "Sandbox Tests.T3",
           "Sandbox Tests.T1",
         ],
-        "seq": 22,
+        "seq": 23,
         "type": "mutant-scored",
         "verdict": "killed",
       },
@@ -2564,7 +2572,7 @@ exports[`C02-04 characterization 3: grouped, chunked 1`] = `
         "mutantId": "M0003",
         "opSeq": 105,
         "ranCount": 2,
-        "seq": 23,
+        "seq": 24,
         "type": "group-call",
       },
     },
@@ -2592,7 +2600,7 @@ exports[`C02-04 characterization 3: grouped, chunked 1`] = `
         "mutantId": "M0003",
         "opSeq": 106,
         "ranCount": 2,
-        "seq": 24,
+        "seq": 25,
         "type": "group-call",
       },
     },
@@ -2616,7 +2624,7 @@ exports[`C02-04 characterization 3: grouped, chunked 1`] = `
         "mutantId": "M0003",
         "opSeq": 107,
         "ranCount": 1,
-        "seq": 25,
+        "seq": 26,
         "type": "group-call",
       },
     },
@@ -2667,7 +2675,7 @@ exports[`C02-04 characterization 3: grouped, chunked 1`] = `
           "Sandbox Tests.T4",
           "Sandbox Tests.T5",
         ],
-        "seq": 26,
+        "seq": 27,
         "type": "mutant-scored",
         "verdict": "survived",
       },
@@ -2675,14 +2683,14 @@ exports[`C02-04 characterization 3: grouped, chunked 1`] = `
     {
       "event": {
         "phase": "mutants",
-        "seq": 27,
+        "seq": 28,
         "type": "phase-left",
       },
     },
     {
       "event": {
         "phase": "teardown",
-        "seq": 28,
+        "seq": 29,
         "type": "phase-entered",
       },
     },
@@ -2694,13 +2702,13 @@ exports[`C02-04 characterization 3: grouped, chunked 1`] = `
     {
       "event": {
         "phase": "teardown",
-        "seq": 29,
+        "seq": 30,
         "type": "phase-left",
       },
     },
     {
       "event": {
-        "seq": 30,
+        "seq": 31,
         "tests": [
           {
             "batchIndex": 0,
@@ -2738,7 +2746,7 @@ exports[`C02-04 characterization 3: grouped, chunked 1`] = `
     },
     {
       "event": {
-        "seq": 31,
+        "seq": 32,
         "type": "session-finished",
       },
     },

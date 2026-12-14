@@ -5908,6 +5908,9 @@ function resolveResume(
           ledgerFlag !== undefined &&
           (row.runnerBuild === NO_KILL_LEDGER_BUILD_TAG) !== ledgerFlag.killLedgerOff
         ) {
+          // R1412: the site's own checks first. Every default run before R1412 is of the other order, and where another reason
+          // refuses the run too (its identity scheme, its symbols), "Pass --kill-ledger" would only lead to that refusal.
+          siteChecks();
           throw new KillLedgerResumeError(killLedgerResumeMessage(flag, ledgerFlag.killLedgerOff));
         }
         throw new Error(
@@ -6203,7 +6206,10 @@ function resolveResume(
       if (carryFlag !== undefined && row.configFingerprint === carryFlag.otherCarryFingerprint) {
         throw new CarryWalkError(carryWalkResumeMessage(`--resume-run ${id}`, carryFlag.carryWalk));
       }
-      if (ledgerFlag !== undefined && row.configFingerprint === ledgerFlag.otherFingerprint) {
+      // R1412: a run with no `carry_hidden` falls through to R442's refusal below: no flag makes it resumable.
+      const otherOrder =
+        ledgerFlag !== undefined && row.configFingerprint === ledgerFlag.otherFingerprint;
+      if (otherOrder && row.carryHidden !== null) {
         throw new KillLedgerResumeError(
           killLedgerResumeMessage(`--resume-run ${id}`, ledgerFlag.killLedgerOff),
         );
@@ -6219,7 +6225,7 @@ function resolveResume(
       ) {
         throw new Error(olderDefaultResumeMessage(`--resume-run ${id}`));
       }
-      if (row.configFingerprint !== configFingerprint) {
+      if (row.configFingerprint !== configFingerprint && !otherOrder) {
         throw new Error(
           `--resume-run ${id} was scoped differently from this session (--only/--tests-only/--exclude-test/--skip-known-survivors/selector ids/preprocessor symbols). Carrying its verdicts would report one scope's measurements as another's${
             row.configFingerprint === null
@@ -13857,6 +13863,8 @@ async function runNamedMutantsBody(
       emit,
       outcomes,
       killLedger: newKillLedger(),
+      // R1412: verify has no flag; on bcdev its tests run in the same fixed order as a default run's.
+      killLedgerOff: isBcdev(caps.kind),
       testCosts: new Map(),
       sessionReuse: { warned: false },
       groupRuns,

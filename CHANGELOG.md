@@ -13,6 +13,11 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 
 ### Changed
 
+- **On BC every mutant's tests now run in one fixed order; `--kill-ledger` brings the old order back** (R1412). The old default ran a procedure's earlier
+  killers first. That could put a test ahead of another test of its codeunit whose leftover state it needs to fail, and the mutant was reported `survived`:
+  measured on BC, four mutants of our own fixture. `lethal verify` changes too. What you lose: the two orders never share verdicts, so the first
+  `--skip-known-survivors` run skips nothing, and an unfinished older run needs `--kill-ledger` to resume (the identity scheme, below, can refuse it too). Some mutants can also move from killed to
+  survived, where the kill rested on the old order. `--no-kill-ledger` is the default and still accepted. al-runner-v3 does not change.
 - **tree-sitter-al 4.6.0 to 5.4.0; the identity scheme is now 49** (PR-751, R14). What you lose: results stored by an earlier version
   (history, `--resume` and equivalence marks) are not used, so the next run measures every mutant again. Marks files (`lethal.equivalent.json`) need
   `"identityScheme": 49` after you re-check each mark against a fresh report. LethAL now also keeps a list of the

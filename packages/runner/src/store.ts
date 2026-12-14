@@ -389,7 +389,7 @@ export interface RunRow {
   /** PR-456: `runs.resumed_across_restart`: the run carried a survivor across a restart that lost the
    *  database (or carried one that did), so a later resume of it keeps the caveat. `false` on an older row. */
   readonly resumedAcrossRestart: boolean;
-  /** R586: `runs.runner_build` (an al-runner-v3 run's build), `null` on every other run, except a bcdev `--no-kill-ledger` run: `NO_KILL_LEDGER_BUILD_TAG` (PR-472). */
+  /** R586: `runs.runner_build` (an al-runner-v3 run's build), `null` on every other run, except a bcdev run in the fixed test order, its default since R1412: `NO_KILL_LEDGER_BUILD_TAG`. A bcdev run with `--kill-ledger`, and every default one before R1412, has `null`. */
   readonly runnerBuild: string | null;
   /** R585: the sorted keys (`testKeyOf`) of the tests the run's baseline was given. `null` on a
    *  row recorded before the column: unknown, so it lends no history. */
@@ -1160,7 +1160,7 @@ export class ResultsStore {
     /** R565: the run's dependency source digest. Absent or `null` writes NULL. `runSession` writes
      *  it after generation (`setDependencySourceSha256`); verify copies its source's here. */
     dependencySourceSha256?: string | null;
-    /** R586: the al-runner-v3 build (`runnerBuildOf`); absent writes NULL (every other backend); PR-472: a bcdev `--no-kill-ledger` run writes `NO_KILL_LEDGER_BUILD_TAG`. */
+    /** R586: the al-runner-v3 build (`runnerBuildOf`); absent writes NULL (every other backend); R1412: a bcdev run in the fixed test order (its default) writes `NO_KILL_LEDGER_BUILD_TAG`. */
     runnerBuild?: string;
     /** R585: the keys (`testKeyOf`) of the tests this run's baseline is given. Required, so no run
      *  is recorded without saying; `null` writes NULL ("unknown", which lends no history): only a

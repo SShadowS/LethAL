@@ -321,7 +321,8 @@ import { refuseRetiredV2Report } from "./v2-retired";
  * same leaf on `--suggest`'s members. PR-658 (still unreleased) adds the caveat value `run-froze`. PR-671 (still
  * unreleased) adds the caveat values `prune-audit-mismatch` and `bc-reach-prune-sampled`, and the cause `prune-unchecked`.
  * PR-739 (still unreleased) adds the caveat value `al-runner-v3-measure-mode`. PR-856 (still unreleased) adds the optional
- * `$.score.survivorsBesideUnrunTests.onlyAloneTests`.
+ * `$.score.survivorsBesideUnrunTests.onlyAloneTests`. R1412 (still unreleased) adds the caveat value `kill-ledger-on`;
+ * `kill-ledger-off` stays for older reports.
  */
 export const EXPLAIN_SCHEMA_VERSION = 38;
 

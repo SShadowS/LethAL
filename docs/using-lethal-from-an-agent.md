@@ -1142,8 +1142,8 @@ database, and on `ForceResetLease`.
     the earlier run measured for the same instrumented source: the same tests, outcomes, start WorkDate
     and stored coverage. Any difference re-runs that batch (the warning `resume-across-restart` names
     it, once per batch, with both generations and ids). No saved baseline is reused in this mode.
-  - Kills and timeout kills are never carried: they are re-run, with the earlier killer tried first
-    (an ordering hint; it moves no verdict). `known-survivor`, no-coverage, error, degraded-window and
+  - Kills and timeout kills are never carried: they are re-run (with `--kill-ledger`, the earlier killer
+    is tried first). `known-survivor`, no-coverage, error, degraded-window and
     lost-batch rows never carry. A mutant a prior run stranded the tier on stays skipped (pass
     `--retry-stranded` to try it).
   - The report then carries the caveat `resumed-across-restart` (and a run that resumes that run keeps
@@ -1237,8 +1237,15 @@ mutant matched a survivor of the last run and no other `history-*` warning says 
 edit elsewhere: it leaves out survivors whose own procedure did not change. After any source edit, a survivor whose code stands
 twice in the same procedure name and file is run again. **After an edit to code that a skipped survivor calls, the old result may
 be wrong** (the same holds for a global or a table it uses): run without the flag before you trust the score (R474). After any change to the tests it skips nothing, because a
-new test is what might kill them. `--no-kill-ledger` (bcdev) can help in a first run where most mutants survive: the one measured
-pair, 318 mutants of one file, took 0.69 of the default's test time, but its kills took longer (R1235). Do not expect that figure elsewhere.
+new test is what might kill them.
+
+**The order of a mutant's tests on BC (R1412).** Every mutant's tests run in one fixed order: the test that covers the least code first, then by
+name. Before R1412 the tests that had already killed a mutant in the same procedure ran first (the kill ledger). That order could hide a kill: in one test
+codeunit, test A leaves state behind and test B fails only on that state. Once B had killed one mutant it ran before A, passed, and the next mutant was
+reported `survived`. `--kill-ledger` brings the old order back, with the caveat `kill-ledger-on`. Two things to know:
+- **The fixed order is not your CI's order.** CI runs a codeunit's tests as they are declared, so a kill that needs that order can still be missed (R1235).
+- **A one-time cost on upgrade.** The two orders never share verdicts. The first `--skip-known-survivors` run after the upgrade skips nothing. An unfinished
+  run from before it needs `--kill-ledger` to resume, and every other resume rule still applies. `lethal verify` always uses the fixed order on BC.
 
 **`--skip-known-survivors` checks each survivor's tests (R644).** A survivor ran only against the
 tests that passed at its run's baseline, and its row records them. After this session's baseline, a

@@ -1107,7 +1107,9 @@ export const CAVEAT_INTERPRETATIONS: Record<Caveat, Interpretation> = {
     entailedNegative:
       "Not a claim that any one survivor here is wrong, and not about kills: a kill is confirmed as " +
       "always. The default order is not free of every such effect either: it is not the order the " +
-      "project's CI runs (a test codeunit's declared order; R1235).",
+      "project's CI runs (a test codeunit's declared order; R1235). And a bcdev report WITHOUT this " +
+      "caveat can still have used the ledger: before R1412 it was the default, and only a run " +
+      "without it was marked (`kill-ledger-off`). Compare two reports across that change with care.",
     basis: "R1412",
   },
   "resumed-across-restart": {

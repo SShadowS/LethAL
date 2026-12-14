@@ -23,6 +23,8 @@ Any difference not in this table is a BLOCK. The gate pages and `gate-expected.t
 | `itest:bcdev-wrapped` | No verdict and no killing test changes. M0072 and M0086 (numbering of the 98 rows) move from position 1 to 2 |
 | `itest:chunked` | No figure changes: it runs with the ledger on. Its two warning sets gain `kill-ledger-on` |
 | `bcdev`, `bcdev-names`, `envtool`, `harden`, `lend`, `test-app-publish`, `verify` | None: every scored mutant has one covering test, or its procedure has one |
+| `itest:agreement` (`verify-agreement.itest.ts`) | None in what it asserts. `lethal verify` now uses the fixed order too. In step 4 a procedure has two covering tests, but the fixture keeps no state in the session, its record tests clear their rows first, and only the killers of S1 to S4 are asserted: each has one possible killer |
+| `itest:verify-scale` | None: it compares verdicts only, and the fixture keeps no state in the session |
 | al-runner v3 | None |
 
 Codes in this table are those of the stored runs the scan read. A gate joins on the full site key, never on the code alone.

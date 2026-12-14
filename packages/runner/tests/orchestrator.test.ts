@@ -11888,7 +11888,10 @@ describe("runSession — Layer 5C-B1 Task 8: publish fence + op-gated release (d
             .all(runId) as Array<{ code: string; verdict: string; carried: number; batch: number }>;
 
         /** A finished first run on G1/D1 with one kill and the rest survivors. */
-        const priorRestart = async (date: string | undefined = DATE) => {
+        const priorRestart = async (
+          date: string | undefined = DATE,
+          extra: Partial<SessionConfig> = {},
+        ) => {
           const fake = datedBackend({
             ...(date !== undefined ? { date } : {}),
             killFirst: true,
@@ -11897,6 +11900,7 @@ describe("runSession — Layer 5C-B1 Task 8: publish fence + op-gated release (d
             post: P2,
             generation: G1,
             databaseId: D1,
+            extra,
             backendOver: fake.over,
           });
           expect(first.outcome).not.toBeInstanceOf(Error);
@@ -11935,9 +11939,25 @@ describe("runSession — Layer 5C-B1 Task 8: publish fence + op-gated release (d
             },
           });
 
-        test("survivors carry, the kill is re-run with its killer tried first, the caveat and the run flag are set", async () => {
+        // R1412: by default (the fixed order) nothing is seeded, and neither message claims a killer tried first.
+        // Red: drop the `killLedgerOff` guard of the seeding in restart mode, or of the resume-reusing-run text.
+        test("R1412: by default the kill is re-run in the fixed order, and no message claims its killer is tried first", async () => {
           const p = await priorRestart();
           const r = await restart(p);
+          expect(r.outcome).not.toBeInstanceOf(Error);
+          const said = r.warningsOf("resume-across-restart");
+          expect(said).toHaveLength(1);
+          expect(said[0]).toContain("1 prior kill(s) are re-run");
+          const reusing = r.warningsOf("resume-reusing-run");
+          expect(reusing).toHaveLength(1);
+          expect(reusing[0]).toContain("they are re-run in the fixed test order");
+          for (const m of [said[0], reusing[0]]) expect(m).not.toContain("tried first");
+          r.store.close();
+        });
+
+        test("survivors carry, the kill is re-run with its killer tried first, the caveat and the run flag are set", async () => {
+          const p = await priorRestart(DATE, { killLedger: true });
+          const r = await restart(p, { extra: { killLedger: true } });
           expect(r.outcome).not.toBeInstanceOf(Error);
           const report = r.outcome as SessionReport;
           const rows = rowsOf(r.store, r.runId);
@@ -19273,6 +19293,8 @@ describe("R198: grouped covering runs", () => {
       store,
       ...dirs,
       selectorIds,
+      // R1412: with the kill ledger. Only its order gives M0002 a kill at place 4 of the order and place 2 of its call.
+      killLedger: true,
       emit: [createEmitter([(e) => events.push(e)])],
       ...(groupRuns !== undefined ? { groupRuns } : {}),
       ...(baselineTimeoutMs !== undefined ? { baselineTimeoutMs } : {}),
@@ -19577,7 +19599,15 @@ describe("R198: grouped covering runs", () => {
     };
     const dirs = await makeProject(FIVE_TESTS_AL);
     const store = new ResultsStore(":memory:");
-    const report = await runSession({ backend, store, ...dirs, selectorIds, clockMs: () => t });
+    // R1412: with the kill ledger, so that both kills are warm ones.
+    const report = await runSession({
+      backend,
+      store,
+      ...dirs,
+      selectorIds,
+      killLedger: true,
+      clockMs: () => t,
+    });
     store.close();
     const m1 = report.mutants.find((m) => m.mutantCode === "M0001"); // killed by T3 at position 3: warm
     const m2 = report.mutants.find((m) => m.mutantCode === "M0002"); // killed by T1 at position 2: warm
@@ -20884,6 +20914,7 @@ describe("C02-04 characterization", () => {
         ...dirs,
         selectorIds,
         groupRuns: { maxMethodsPerCall: 2 },
+        killLedger: true, // R1412: as the R198 test it comes from
         ...withEvents(trace),
       }),
     );
@@ -22296,6 +22327,37 @@ describe("C02-04b: runNamedMutants", () => {
     expect(rowCount(fx.store, "mutants", fx.cfg.runId)).toBe(0);
     expect(rowCount(fx.store, "test_results", fx.cfg.runId)).toBe(0);
     expect(fx.client.releaseCalls).toBe(1);
+  });
+
+  // R1412: the Zulu test kills the first of two mutants of one procedure. With the kill ledger it would be tried first for
+  // the second. Red: drop `killLedgerOff` from runNamedMutants' scope.
+  test("runNamedMutants: on bcdev an earlier kill does not change the order of the next mutant's tests", async () => {
+    const asked: string[] = [];
+    const fx = await installedFixture({
+      answer: ({ mutant, ref }) => {
+        asked.push(`${mutant} ${ref.codeunitId}`);
+        return {
+          outcome: mutant === "M0001" && ref.codeunitId === OVER2.codeunitId ? "fail" : "pass",
+        };
+      },
+    });
+    const procedureOf = (code: string) =>
+      (
+        fx.store.db
+          .query("SELECT procedure_name AS p FROM mutants WHERE run_id = ? AND mutant_code = ?")
+          .get(fx.installed.fromRunId, code) as { p: string } | null
+      )?.p;
+    expect(procedureOf("M0001")).toBeDefined();
+    expect(procedureOf("M0002")).toBe(procedureOf("M0001"));
+    const r = await runNamedMutants({
+      ...fx.cfg,
+      requests: ["M0001", "M0002"].map((mutantId) => ({ mutantId, methods: [OVER, OVER2] })),
+    });
+    expect(r.outcomes.map((o) => o.verdict)).toEqual(["killed", "survived"]);
+    const of = (m: string) => asked.filter((a) => a.startsWith(m)).map((a) => Number(a.slice(6)));
+    expect(of("M0001").slice(0, 1)).toEqual([OVER.codeunitId]);
+    // Both tests once, in the fixed order: no Zulu first, and so no second walk.
+    expect([...new Set(of("M0002"))]).toEqual([OVER.codeunitId, OVER2.codeunitId]);
   });
 
   test("runNamedMutants: a hang quarantines, and every request still gets exactly one outcome", async () => {
@@ -24974,7 +25036,12 @@ describe("R577: a kill must reproduce under the mutant", () => {
   const rowOf = (r: SessionReport, id: string) => r.mutants.find((m) => m.mutantCode === id);
   const run = async (
     backend: ExecutionBackend,
-    extra: { testAl?: string; mutantTimeoutMs?: number; onEvent?: (e: RunEvent) => void } = {},
+    extra: {
+      testAl?: string;
+      mutantTimeoutMs?: number;
+      onEvent?: (e: RunEvent) => void;
+      killLedger?: boolean;
+    } = {},
   ) => {
     const dirs = await makeProject(extra.testAl);
     const store = new ResultsStore(":memory:");
@@ -24983,6 +25050,7 @@ describe("R577: a kill must reproduce under the mutant", () => {
       store,
       ...dirs,
       selectorIds,
+      ...(extra.killLedger !== undefined ? { killLedger: extra.killLedger } : {}),
       ...(extra.mutantTimeoutMs !== undefined ? { mutantTimeoutMs: extra.mutantTimeoutMs } : {}),
       ...(extra.onEvent !== undefined ? { emit: [createEmitter([extra.onEvent])] } : {}),
     });
@@ -25048,7 +25116,7 @@ describe("R577: a kill must reproduce under the mutant", () => {
         },
         ["IsOverBudget"],
       );
-      const { report, store } = await run(backend, { testAl: FIVE_TESTS_AL });
+      const { report, store } = await run(backend, { testAl: FIVE_TESTS_AL, killLedger: true });
       store.close();
       return {
         m1: rowOf(report, "M0001"),

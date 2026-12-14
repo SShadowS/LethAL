@@ -308,6 +308,28 @@ describe("PR-472, R1412: bcdev's fixed test order and --kill-ledger", () => {
     }
   });
 
+  // Every default run before R1412 has the other order. Where another reason refuses it too, that reason is named: "Pass
+  // --kill-ledger" would only lead to it. Red: drop `siteChecks()` before the KillLedgerResumeError in `lend`.
+  test("(f2) a run of the other order that no flag can resume is refused for its real reason", async () => {
+    for (const [change, says] of [
+      ["identity_scheme = 1", "R325"],
+      ["carry_hidden = NULL", "R442"],
+    ] as const) {
+      const store = new ResultsStore(":memory:");
+      const project = await makeProject();
+      await session(new StateStub(BCDEV, Z1_ONLY), { killLedger: true }, { store, project });
+      store.db.run(`UPDATE runs SET finished_at = NULL, ${change} WHERE id = 1`);
+      const error = await session(
+        new StateStub(BCDEV, Z1_ONLY),
+        { resume: 1 },
+        { store, project, tag: "-2" },
+      ).catch((e: unknown) => e);
+      expect(String(error)).toContain(says);
+      expect(String(error)).not.toContain("--kill-ledger");
+      store.close();
+    }
+  });
+
   // Red: drop the NO_KILL_LEDGER_BUILD_TAG comparison in backendBuildRefusal (store.ts).
   test("(h) history: --skip-known-survivors lends within one test order, never across, either way", async () => {
     const cases = [
