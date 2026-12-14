@@ -163,6 +163,7 @@ import {
 import {
   LOGIN_REPLAY_FACT,
   STOP_GROUPS_FACT,
+  type V3MeasureFacts,
   baselineBatchingOffReason,
   carryWalkOffReason,
   echoDropOffReason,
@@ -174,7 +175,6 @@ import {
   sleepRuleLine,
   sleepRuleRetiredFor,
   stopGroupsFor,
-  type V3MeasureFacts,
 } from "./al-runner-v3-pins";
 import {
   FRESH_PROBE_ENV,
@@ -4215,6 +4215,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   private baselineRefused = new Map<number, Set<string>>();
   private dotnetHelperWarned = false;
   private testPathsWarned = false; // R811
+  /** R1391: the codeunits `al-runner-v3-warmup-mid-cut` has named. */
+  private readonly midCutNoted = new Set<number>();
   /** R885: the build named by v3's "test data is off" note, once seen; `""` when it names none. */
   private testDataOffBuild: string | undefined;
   private testDataOffWarned = false;
@@ -4293,6 +4295,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       this.dotnetHelperWarned = false;
       this.pinnedNotCurrentWarned = false;
       this.testPathsWarned = false;
+      this.midCutNoted.clear();
       this.testDataOffWarned = false;
       // R904: and the note itself, so a session after the cache was filled is not stopped on the
       // last session's data-off line.
@@ -10646,7 +10649,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
    * an unkept refusal, which R612 and R786 must still see); and at least one test of `cu` still runs (never empty
    * against empty). Otherwise, and in an unflagged request (`withRefusedCut` false: a never-flagged codeunit, a
    * baseline/discovery mismatch, where no tail cut goes out), R1004's cut, as before PR-741: R1388's hazard stays
-   * there. A mid cut makes the request gapped, so the whole request goes out unflagged: R1004's request.
+   * there, and `noteMidCuts` names it (R1391). A mid cut makes the request gapped, so the whole request goes out
+   * unflagged: R1004's request.
    */
   private readonly warmupExcluded: ExcludedFn = (cu, _group, withRefusedCut) => {
     const r1004 = this.leftOutNames(cu);
@@ -10689,7 +10693,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         this.warmupExcluded,
       );
     const answer = await send();
-    if (!answer.selectedOnly) return answer;
+    if (!answer.selectedOnly) return this.noteMidCuts(answer);
     const gaps = new Map<number, string[]>();
     for (const e of answer.sent) {
       if (e.echo || e.call !== undefined) continue;
@@ -10713,7 +10717,49 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     // still holds. R960's first-warm-up fallback (`warmups === 1`) then no longer fires for it: a batch refusal of the
     // re-send fails by name.
     lane.stats.warmups += 1;
-    return send();
+    return this.noteMidCuts(await send());
+  }
+
+  /**
+   * R1391: names each codeunit whose warm-up left out a test but ran one after it (a mid cut), once per session, with
+   * why the tail cut was not taken (`warmupExcluded`). Said before the warm-up is judged: a mid cut can turn other
+   * tests' rows into refusals (R1390), so the next line may be `al-runner-v3-entries-warmup-disagrees`. A flagged
+   * request has no mid cut. Not named: a request that failed (no rows to disagree), and a later batch whose baseline
+   * refuses other tests of a codeunit already named.
+   */
+  private noteMidCuts(answer: SendAnswer): SendAnswer {
+    const found: string[] = [];
+    for (const e of answer.sent) {
+      if (e.echo || e.call !== undefined || this.midCutNoted.has(e.codeunit)) continue;
+      const cu = e.codeunit;
+      const order = this.baselineOrder(cu);
+      const isMid = (gone: readonly boolean[]) => gone.lastIndexOf(false) > gone.indexOf(true);
+      const gone = effectiveExclusion(cu, order, e.excludeTests);
+      if (!gone.includes(true) || !isMid(gone)) continue;
+      this.midCutNoted.add(cu);
+      const tail = effectiveExclusion(
+        cu,
+        order,
+        this.warmupExcluded(cu, { mutantId: e.mutantId, codeunits: [cu] }, true),
+      );
+      const known = new Set(this.discoveredNames.get(cu) ?? []);
+      const run = new Set(order);
+      const why = this.neverFlag.has(cu)
+        ? "al-runner's test scan missed a test of it, so it is never flagged"
+        : run.size !== known.size || order.some((n) => !known.has(n))
+          ? "its baseline tests are not its discovered tests"
+          : isMid(tail)
+            ? "no tail cut fits: it would leave no test, hide a row the warm-up must see, or take an earlier test whose name starts like a cut one's"
+            : "another entry of the request kept it from being flagged";
+      const cut = order.filter((_, i) => gone[i] === true);
+      found.push(`codeunit ${cu} without ${cut.join(", ")} (${why})`);
+    }
+    if (found.length > 0)
+      this.notify(
+        "al-runner-v3-warmup-mid-cut",
+        `[lethal] al-runner-v3-warmup-mid-cut: the warm-up left out a test the baseline refused but ran tests after it: ${found.join("; ")}. Such a cut can make al-runner refuse other tests of the codeunit. If the session now stops with al-runner-v3-entries-warmup-disagrees on one of these codeunits, look here first (R1391, R1388)`,
+      );
+    return answer;
   }
 
   /** R1004: the baseline rows a warm-up entry is compared with, without the tests its request left out (PR-741: the
@@ -10898,9 +10944,10 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     let sent = encode(groups, true);
     let selectedOnly = decide(sent);
     // PR-250: the cut before a baseline-refused test goes out only in a request sent with
-    // `runSelectedOnly`, as PR-102's `through` cut below: unflagged, `excludeTests` only hides rows while v3
-    // still runs the refused test, so its refusal would dirty the daemon unseen. Unflagged, the entries are
-    // encoded again without it (today's request), so the refusal shows and closes the daemon as before.
+    // `runSelectedOnly`, as PR-102's `through` cut below. On a build without al-runner 10618714b (2026-12-01),
+    // an unflagged `excludeTests` only hides rows while v3 still runs the refused test, so its refusal would
+    // dirty the daemon unseen (R1094). Later builds skip it either way, but nothing here reads which build it
+    // is. Unflagged, the entries are encoded again without the cut, so the refusal shows and closes the daemon.
     let noCutExcluded: Map<string, readonly string[] | undefined> | undefined;
     if (selectedOnly.flag) {
       const plain = encode(groups, false);
@@ -10917,8 +10964,10 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       finalWithCut = false;
     }
     // PR-102 (H1): a kill pair's `through` cut goes out only in a request sent with `runSelectedOnly`.
-    // Without the flag, `excludeTests` only hides rows while v3 still runs the tail (R1094), so a hidden
-    // refusal or hang would go unseen. Unflagged, the pair is today's request.
+    // Without the flag, a build before al-runner 10618714b only hides the tail's rows and still runs it
+    // (R1094), so a hidden refusal or hang would go unseen. Unflagged, the pair goes out without this cut, on every
+    // build: its NONE entry runs the codeunit (less R998's left-out run), while its mutant entry keeps the cut after
+    // the last covering test. So this confirm is wider than the kill it confirms (R1390).
     if (!selectedOnly.flag && groups.some((g) => g.through !== undefined)) {
       finalGroups = groups.map(withoutThrough);
       sent = encode(finalGroups, false);
@@ -11714,8 +11763,9 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   /**
    * PR-256 (amendment 1 item 2): would a non-echo entry of `sent` run a test red at baseline (its baseline
    * row is not a clean pass)? A one-test entry (`call`) runs only its test. A codeunit entry runs every test
-   * its `excludeTests` does not leave out, and, on a request NOT sent with `runSelectedOnly`, the left-out
-   * ones too (they run hidden, R1094).
+   * its `excludeTests` does not leave out. On a request NOT sent with `runSelectedOnly` the left-out ones are
+   * counted too: they run hidden on a build before al-runner 10618714b (R1094). On a later build they do not run,
+   * so there this is only more careful than needed.
    */
   private runsBaselineRed(sent: readonly SentEntry[], flagged: boolean): boolean {
     const red = (r: V3Row) => r.status !== "pass" || r.notRun;

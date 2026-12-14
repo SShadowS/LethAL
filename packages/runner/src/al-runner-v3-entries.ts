@@ -370,6 +370,8 @@ export function missingKeptTests(
  * lower-case. `refused`: an entry's exclusion is not a suffix by position (a gap); a discovered/baseline
  * mismatch is not counted. A request with an isolated or alone entry (`call`), or with a codeunit in
  * `neverFlag` (PR-94: its flagged answer missed a kept test), is neither flagged nor refused here.
+ * Unflagged does not make a gap harmless: since al-runner 10618714b the left-out test is skipped anyway
+ * (R1094), and a gap can turn other tests' rows into refusals, flag or no flag (R1390).
  */
 export function selectedOnlyDecision(
   sent: readonly SentEntry[],
