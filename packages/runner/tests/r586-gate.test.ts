@@ -733,6 +733,19 @@ describe("R14: leg T reads BC's tables baseline through exactly one named key mo
     expect(() => refusal(bcRows, rename(v3, to, from))).toThrow(/does not fit.*1 old, 0 new/);
     expect(() => refusal(bcRows, [])).toThrow(/does not fit.*0 old, 0 new/);
   });
+  test("a stale BC file is infra-fail, a v3 run without the row is gate-fail", async () => {
+    const { bcRows, v3 } = await load();
+    const outcome = (a: readonly NormalizedMutant[], b: readonly NormalizedMutant[]) => {
+      try {
+        bridgeR14MovedKey(a, b);
+      } catch (err) {
+        return legOutcomeOfError(err, "T");
+      }
+      return "no error";
+    };
+    expect(outcome([], v3)).toBe("infra-fail");
+    expect(outcome(bcRows, [])).toBe("gate-fail");
+  });
 });
 
 describe("RC-5 (M6): X (e)/(f) fail closed only on the five mutants", () => {

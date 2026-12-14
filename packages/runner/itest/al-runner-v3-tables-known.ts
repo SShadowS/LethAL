@@ -8,6 +8,7 @@
  * Keys and test names only, no source text. A count of 58 that is not THESE 58 is a gate-fail.
  */
 
+import { V3LegFailure } from "./al-runner-v3-gate";
 import type { NormalizedMutant } from "./mutant-equality";
 
 const R14_ROW = "|Data Case Ops|ClassifyLevel|lethal.empty-block|1";
@@ -25,7 +26,8 @@ export const R14_MOVED_KEY = {
 
 /**
  * BC's rows with that one key renamed; every other field stays BC's, so the verdict and the killing
- * test are still compared. Throws unless BC holds exactly the old key and v3 exactly the new one.
+ * test are still compared. Throws unless BC holds exactly the old key and v3 exactly the new one:
+ * a stale BC file is LethAL's own gap (`infra-fail`), a v3 run without the row judges the build.
  */
 export function bridgeR14MovedKey(
   bc: readonly NormalizedMutant[],
@@ -39,7 +41,7 @@ export function bridgeR14MovedKey(
       `T: R14's key move is stale: tables.baseline.json holds ${held(bc)}, expected 1 old, 0 new. If itest:tables has recorded it, delete R14_MOVED_KEY and bridgeR14MovedKey (${from} -> ${to})`,
     );
   if (held(v3) !== "0 old, 1 new")
-    throw new Error(
+    throw new V3LegFailure(
       `T: R14's key move does not fit this run: v3's rows hold ${held(v3)}, expected 0 old, 1 new (${from} -> ${to})`,
     );
   return bc.map((r) => (r.key === from ? { ...r, key: to } : r));

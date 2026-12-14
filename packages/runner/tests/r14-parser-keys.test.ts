@@ -81,6 +81,28 @@ describe("R14: the #if shapes 5.4.0 newly reads are refused by name", () => {
     }
   }
 
+  // 4.6.0 lost a marker here and refused the file (`marker-mismatch`); 5.4.0 keeps every marker and puts an
+  // ERROR or a MISSING node inside the arm. alc accepts the sources and refused the emissions.
+  const DAMAGED: Record<string, string> = {
+    "an else-if chain that ends in else (ERROR)":
+      "#if V1\n        if A > 1 then\n            Foo(A + 1)\n        else if A > 2 then\n            Foo(A + 2)\n        else\n#endif\n            Foo(A + 3);\n        X := A + 4;",
+    "a loop head alone in the arm (MISSING)":
+      "#if V1\n        while X < 10 do\n#endif\n            X := X + 1;\n        X := A + 4;",
+  };
+  for (const [name, statements] of Object.entries(DAMAGED)) {
+    for (const symbols of [[], ["V1"]]) {
+      test(`a tree with a parse error beside an #if is refused: ${name}, symbols [${symbols}]`, async () => {
+        const source = body(statements);
+        expect(wrapRoot(parseAL(source)).hasError).toBe(true);
+        const set = await setOf(source, symbols);
+        expect(set.files).toEqual([]);
+        const [row] = set.preprocExcluded;
+        expect(row?.reason).toBe("preproc-undecided");
+        expect(row?.detail).toStartWith("parse-error-beside-directive at line ");
+      });
+    }
+  }
+
   // The same statement with the `#if` around the WHOLE `if` is proven, so it keeps its mutants.
   test("an #if around whole statements is not refused", async () => {
     const set = await setOf(

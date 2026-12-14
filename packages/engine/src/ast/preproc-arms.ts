@@ -159,8 +159,8 @@ const DIRECTIVE_PARTS: ReadonlySet<string> = new Set([
  * R14: the `#if` shapes LethAL mutates around. Any other `preproc_` node refuses the whole file, so
  * a shape a later grammar starts to read is refused until somebody proves it. Proven means: alc
  * accepts the emission of the default run and of each operator alone (a whole-body mutant can hide
- * a broken one), with the symbol off and on, and the file gets no mutant (so loses no hang refusal)
- * that the same code without the `#if` does not get.
+ * a broken one), with the symbol off and on, and the real files that hold an `#if` get no mutant that
+ * the same code without it is refused for a possible hang. Invented files do: R1420 lists those shapes.
  *
  * These stand around or beside whole members, so no mutated statement can hold one.
  */
@@ -240,7 +240,7 @@ function isProven(kind: string, parent: string): boolean {
  */
 export function continuationRefusal(root: ALSyntaxNode): string | null {
   let found: string | null = null;
-  const walk = (n: ALSyntaxNode): void => {
+  const walk = (n: ALSyntaxNode, inBody: boolean): void => {
     if (found !== null) return;
     if (n.rawKind === "preproc_conditional_statement" && continuesPrevious(n)) {
       found = `directive-continues-statement at line ${lineOf(n)}`;
@@ -248,16 +248,23 @@ export function continuationRefusal(root: ALSyntaxNode): string | null {
     }
     for (const c of n.children) {
       if (found !== null) return;
+      // R14: 5.4.0 recovers INSIDE an `#if` where 4.6.0 lost a marker, so a tree can hold every marker and
+      // still not be the code alc reads (an else-if chain that ends in `else` at the `#endif`). Bodies
+      // only: a damaged header has its own handling (R297, R313), a damaged condition its own reason.
+      if (inBody && (c.rawKind === "ERROR" || c.isMissing)) {
+        found = `parse-error-beside-directive at line ${lineOf(c)}`;
+        return;
+      }
       // A case body's own `;` stands between two arms only when an `#if` put it there (5.4.0).
       const loose = n.rawKind === "case_body" && c.rawKind === "empty_statement";
       if (loose || !isProven(c.rawKind, n.rawKind)) {
         found = `unhandled-directive-shape (${n.rawKind} > ${c.rawKind}) at line ${lineOf(c)}`;
         return;
       }
-      walk(c);
+      walk(c, !ARM_MARKERS.has(c.rawKind) && (inBody || c.rawKind === "code_block"));
     }
   };
-  walk(root);
+  walk(root, false);
   return found;
 }
 
