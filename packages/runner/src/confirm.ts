@@ -552,6 +552,7 @@ export type ConfirmationFlag = "linux-rdlc-stub" | "bc-error";
 export type NotSettledReason =
   | "bc-error"
   | "bc-no-coverage"
+  | "bc-walk-pruned"
   | "not-recorded"
   | "no-v3-covering-test"
   | "refused-test-failed-on-bc"
@@ -594,8 +595,9 @@ export interface ConfirmationNoted {
   readonly survivedNoRefusedTest: number;
   /** Not settled, per `NotSettledReason`. */
   readonly notSettled: Readonly<Record<string, number>>;
-  /** Tests v3 did not run at baseline that did not pass BC's either. Absent: one of the reports does not record it. */
-  readonly testsPassedOnNeitherSide?: number;
+  /** Tests v3 did not run at baseline that did not pass BC's either. Absent: one of the reports does not record it. A test
+   *  that ran and failed on both sides is not in it. */
+  readonly notRunOnV3NotPassedOnBc?: number;
 }
 
 export interface ConfirmationTotals {
@@ -606,8 +608,8 @@ export interface ConfirmationTotals {
   /** (killed + timeout-killed) / (killed + timeout-killed + survived) over the FINAL verdicts, or
    *  null. Never read without `provenance`. */
   readonly score: number | null;
-  /** "N survivors, M of them measured on BC": printed beside every score. PR-858: then `notedSentence`. PR-381 (R1197):
-   *  then, for an al-runner-v3 run with tests not run at baseline, `notRunSentence` over the survivors BC did not settle
+  /** "N survivors, M of them measured on BC": printed beside every score. PR-858: then how many noted mutants BC
+   *  did not settle (the console prints `notedLine` for the rest). PR-381 (R1197): then, for an al-runner-v3 run with tests not run at baseline, `notRunSentence` over the survivors BC did not settle
    *  (or "tests not run at baseline: not recorded in this report"). */
   readonly provenance: string;
   /** PR-858: present when at least one noted mutant was sent. */
@@ -829,8 +831,15 @@ function settler(bc: SessionReport) {
     if (b.verdict === "error") return { notSettled: "bc-error" };
     if (b.verdict === "no-coverage") return { notSettled: "bc-no-coverage" };
     if (isKill(b.verdict)) return { by: isStubKill(b) ? "stubKilled" : "killed" };
+    // The scored walk skipped covering tests (reach prune), and `coveringTests` still lists them.
+    if (b.prune?.stopped === true) return { notSettled: "bc-walk-pruned" };
     const named = refusedNearbyTests(m.failureNote ?? "")?.map((n) => n.toLowerCase());
-    if (passed === undefined || named === undefined || b.coveringTests === undefined) {
+    if (
+      passed === undefined ||
+      named === undefined ||
+      m.coveringTests === undefined ||
+      b.coveringTests === undefined
+    ) {
       return { notSettled: "not-recorded" };
     }
     const covering = [...lower(m.coveringTests)];
@@ -842,8 +851,7 @@ function settler(bc: SessionReport) {
       return { notSettled: "refused-test-failed-on-bc" };
     }
     if (notPassed.length > 0) return { notSettled: "refused-test-not-run-on-bc" };
-    const pruned = lower(b.prune?.prunedTests);
-    const ran = new Set([...lower(b.coveringTests)].filter((n) => !pruned.has(n)));
+    const ran = lower(b.coveringTests);
     if (!covering.every((n) => ran.has(n))) return { notSettled: "covering-test-not-run-on-bc" };
     if (named.length === 0) return { by: "survivedNoRefusedTest" };
     return {
@@ -876,23 +884,40 @@ function notedOf(
     notSettled,
     ...(v3.notRunAtBaseline !== undefined && bc.baselinePassed !== undefined
       ? {
-          testsPassedOnNeitherSide: v3.notRunAtBaseline.filter((n) => !passed.has(n.toLowerCase()))
+          notRunOnV3NotPassedOnBc: v3.notRunAtBaseline.filter((n) => !passed.has(n.toLowerCase()))
             .length,
         }
       : {}),
   };
 }
 
-/** PR-858: the noted mutants BC did not settle, per reason. Raw numbers, as `notRunSentence` prints them. */
-function notedSentence(n: ConfirmationNoted): string {
-  const reasons = Object.entries(n.notSettled).sort(([a], [b]) => a.localeCompare(b));
-  const open = reasons.reduce((sum, [, k]) => sum + k, 0);
-  const why = open === 0 ? "" : ` (${reasons.map(([r, k]) => `${r} ${k}`).join(", ")})`;
-  const neither =
-    n.testsPassedOnNeitherSide === undefined
-      ? "tests that passed on neither side: not recorded"
-      : `${n.testsPassedOnNeitherSide} tests passed on neither side, so a mutant only they would kill is not shown`;
-  return `of ${n.sent} noted mutants sent, BC did not settle ${open}${why}; ${neither}`;
+const notSettledCount = (n: ConfirmationNoted): number =>
+  Object.values(n.notSettled).reduce((a, b) => a + b, 0);
+
+/** PR-858: the console line for the noted mutants. Raw numbers, as `notRunSentence` prints them. */
+function notedLine(n: ConfirmationNoted): string {
+  const weak = n.survivedRefusedTestDoesNotReach;
+  const settled = n.survivedRefusedTestRan + weak + n.survivedNoRefusedTest;
+  const open = notSettledCount(n);
+  const why = Object.entries(n.notSettled)
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([reason, k]) => `${reason} ${k}`)
+    .join(", ");
+  const unrun = n.notRunOnV3NotPassedOnBc;
+  return [
+    `noted: ${n.sent} sent to BC: ${n.killed} killed`,
+    n.stubKilled > 0 ? `, ${n.stubKilled} killed on the R1121 platform stub (settles nothing)` : "",
+    `, ${settled} survived and settled`,
+    weak > 0
+      ? ` (${weak} only because BC's coverage does not place a refused test on the mutant)`
+      : "",
+    `, ${open} not settled${open > 0 ? ` (${why})` : ""}`,
+    unrun === undefined
+      ? "; tests run on neither side: not recorded"
+      : unrun > 0
+        ? `; tests v3 did not run at baseline that did not pass on BC either: ${unrun}, so a mutant only they would kill is not shown`
+        : "",
+  ].join("");
 }
 
 function totalsOf(
@@ -935,7 +960,7 @@ function totalsOf(
     bcStubKills: mutants.filter((m) => m.flags.includes("linux-rdlc-stub")).length,
     score: killed + survived === 0 ? null : killed / (killed + survived),
     // Known-survivors count as survivors, as the not-run sentence counts them.
-    provenance: `${survived + (byFinalVerdict["known-survivor"] ?? 0)} survivors, ${survivorsOnBc} of them measured on BC${noted !== undefined ? `; ${notedSentence(noted)}` : ""}${notRunText !== undefined ? `; ${notRunText}` : ""}`,
+    provenance: `${survived + (byFinalVerdict["known-survivor"] ?? 0)} survivors, ${survivorsOnBc} of them measured on BC${noted !== undefined ? `; BC did not settle ${notSettledCount(noted)} of ${noted.sent} noted mutants` : ""}${notRunText !== undefined ? `; ${notRunText}` : ""}`,
     ...(noted !== undefined ? { noted } : {}),
     ...(notRun !== undefined ? { survivorsBesideUnrunTests: notRun } : {}),
   };
@@ -987,6 +1012,7 @@ export function renderConfirmation(c: Confirmation): string[] {
   lines.push(
     `score ${t.score === null ? "n/a" : `${(t.score * 100).toFixed(1)}%`} (${t.provenance}); of which ${t.bcStubKills} are R1121 platform-stub kills`,
   );
+  if (t.noted !== undefined) lines.push(notedLine(t.noted));
   if (c.flags.includes("dependency-symbols-differ")) {
     lines.push(
       `dependency-symbols-differ: v3 read dependency symbols ${c.dependencySourceSha256.v3 ?? "absent"}, BC ${c.dependencySourceSha256.bc ?? "absent"}; the two runs read different symbol builds, so a difference between them can come from that.`,

@@ -136,6 +136,7 @@
             "enum": [
               "bc-error",
               "bc-no-coverage",
+              "bc-walk-pruned",
               "not-recorded",
               "no-v3-covering-test",
               "refused-test-failed-on-bc",
@@ -218,7 +219,7 @@
                 "type": "number"
               }
             },
-            "testsPassedOnNeitherSide": {
+            "notRunOnV3NotPassedOnBc": {
               "type": "number"
             }
           }

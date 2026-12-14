@@ -998,9 +998,12 @@ describe("mergeConfirmation: the final-verdict rule", () => {
     // PR-381: v3Rows is an al-runner-v3 report with survivors and no `notRunAtBaseline`, so a reader
     // says it was not recorded rather than staying silent.
     expect(c.totals.provenance).toBe(
-      "4 survivors, 2 of them measured on BC; of 5 noted mutants sent, BC did not settle 3 (bc-error 1, not-recorded 2); tests that passed on neither side: not recorded; tests not run at baseline: not recorded in this report",
+      "4 survivors, 2 of them measured on BC; BC did not settle 3 of 5 noted mutants; tests not run at baseline: not recorded in this report",
     );
     expect(renderConfirmation(c).some((l) => l.includes(c.totals.provenance))).toBe(true);
+    expect(renderConfirmation(c)).toContain(
+      "noted: 5 sent to BC: 1 killed, 1 killed on the R1121 platform stub (settles nothing), 0 survived and settled, 3 not settled (bc-error 1, not-recorded 2); tests run on neither side: not recorded",
+    );
   });
 });
 
@@ -1039,7 +1042,7 @@ describe("mergeConfirmation: PR-381 (R1197) survivors beside tests v3 did not ru
       sharingACodeunit: 1,
     });
     expect(c.totals.provenance).toBe(
-      "3 survivors, 1 of them measured on BC; of 3 noted mutants sent, BC did not settle 1 (bc-error 1); 2 tests passed on neither side, so a mutant only they would kill is not shown; 2 survivors, all in a run with 2 tests v3 did not run at baseline (refused, timed out or stopped; such a test kills nothing, so a survivor only it would kill is unknown); 1 carry the nearby tag (a hint, not a bound)",
+      "3 survivors, 1 of them measured on BC; BC did not settle 1 of 3 noted mutants; 2 survivors, all in a run with 2 tests v3 did not run at baseline (refused, timed out or stopped; such a test kills nothing, so a survivor only it would kill is unknown); 1 carry the nearby tag (a hint, not a bound)",
     );
     expect(c.confirmationVersion).toBe(2);
   });
@@ -1059,7 +1062,11 @@ describe("mergeConfirmation: PR-381 (R1197) survivors beside tests v3 did not ru
     const c = merge(withField({ notRunAtBaseline: [] }));
     expect(c.totals.survivorsBesideUnrunTests).toBeUndefined();
     expect(c.totals.provenance).toBe(
-      "3 survivors, 1 of them measured on BC; of 3 noted mutants sent, BC did not settle 1 (bc-error 1); 0 tests passed on neither side, so a mutant only they would kill is not shown",
+      "3 survivors, 1 of them measured on BC; BC did not settle 1 of 3 noted mutants",
+    );
+    // PR-858: nothing unrun on v3, so the noted line ends with the reasons.
+    expect(renderConfirmation(c)).toContain(
+      "noted: 3 sent to BC: 1 killed, 1 survived and settled (1 only because BC's coverage does not place a refused test on the mutant), 1 not settled (bc-error 1)",
     );
   });
 
@@ -1101,7 +1108,7 @@ describe("mergeConfirmation: PR-858, does BC's answer settle a noted mutant", ()
     const noted = c.totals.noted;
     if (noted === undefined) throw new Error("no noted totals");
     // The parts add up to the rows sent, whatever the case.
-    const { sent, notSettled, testsPassedOnNeitherSide: _n, ...parts } = noted;
+    const { sent, notSettled, notRunOnV3NotPassedOnBc: _n, ...parts } = noted;
     const sum = (o: Record<string, number>) => Object.values(o).reduce((a, b) => a + b, 0);
     expect(sum(parts) + sum(notSettled)).toBe(sent);
     return { c, noted, reason: c.mutants[0]?.notSettled };
@@ -1120,10 +1127,10 @@ describe("mergeConfirmation: PR-858, does BC's answer settle a noted mutant", ()
   test("a refused test that failed on BC settles nothing, though BC ran it", () => {
     const r = one({}, {}, { baselinePassed: ["C.A", "C.B"], unsupportedTests: ["R.x"] });
     expect(r.reason).toBe("refused-test-failed-on-bc");
-    expect(r.noted.testsPassedOnNeitherSide).toBe(1);
+    expect(r.noted.notRunOnV3NotPassedOnBc).toBe(1);
     expect(r.c.totals.survivorsBesideUnrunTests?.survivors).toBe(1);
     expect(renderConfirmation(r.c).join("\n")).toContain(
-      "of 1 noted mutants sent, BC did not settle 1 (refused-test-failed-on-bc 1); 1 tests passed on neither side",
+      "1 not settled (refused-test-failed-on-bc 1); tests v3 did not run at baseline that did not pass on BC either: 1,",
     );
     // No verdict and no score moves.
     expect(r.c.mutants[0]).toMatchObject({ finalVerdict: "survived", measuredBy: "bcdev" });
@@ -1150,8 +1157,16 @@ describe("mergeConfirmation: PR-858, does BC's answer settle a noted mutant", ()
       const r = one({ failureNote: note }, { coveringTests: ["C.A"] });
       expect(r.reason, note).toBe("covering-test-not-run-on-bc");
     }
-    const pruned = one({}, { prune: { prunedTests: ["C.B"] } as unknown as MutantPrune });
-    expect(pruned.reason).toBe("covering-test-not-run-on-bc");
+  });
+
+  test("a walk the reach prune stopped settles nothing: coveringTests still lists what it skipped", () => {
+    // A report writes these tests as `<codeunit id>.<method>`, which matches no qualified name.
+    const prune: MutantPrune = { stopped: true, prunedTests: ["79100.B"] };
+    expect(one({}, { prune }).reason).toBe("bc-walk-pruned");
+    const named = { prune, coveringTests: ["C.A", "C.B", "R.x"] };
+    expect(one({}, named).reason).toBe("bc-walk-pruned");
+    // A re-walk ran every covering test.
+    expect(one({}, { prune: { stopped: false, rewalked: true } }).reason).toBeUndefined();
   });
 
   test("what is not recorded is not settled", () => {
@@ -1160,6 +1175,8 @@ describe("mergeConfirmation: PR-858, does BC's answer settle a noted mutant", ()
     for (const note of [refusedNearbyNoteOf([]), `${tag} R.x`, `${good} ${good}`]) {
       expect(one({ failureNote: note }).reason, note).toBe("not-recorded");
     }
+    const none = { coveringTests: undefined } as unknown as Partial<MutantOutcome>;
+    expect(one(none, { coveringTests: ["C.A"] }).reason).toBe("not-recorded");
     const p = pair({
       v3: [{ verdict: "survived", failureNote: good, coveringTests: ["C.A"] }],
     });

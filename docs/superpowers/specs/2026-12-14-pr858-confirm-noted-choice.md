@@ -67,8 +67,11 @@ for 1); 2 `error`, 1 `no-coverage`. The merged report says only "55 survivors, 5
 
 1. **A BC `survived` is settled only when both hold.** It applies to every `noted` row:
    - every test the `[v3-refused-test-nearby]` note names is in the BC report's `baselinePassed`;
-   - every test in the v3 row's `coveringTests` is in the BC row's `coveringTests`, and not in its `prune.prunedTests`. Without this, a test
-     that covered the mutant on v3 could be red or left out on BC, and nobody would have run it on the mutant there.
+   - every test in the v3 row's `coveringTests` is in the BC row's `coveringTests`. Without this, a test that covered the mutant on v3
+     could be red or left out on BC, and nobody would have run it on the mutant there.
+
+   A walk the reach prune stopped (`prune.stopped`) settles nothing: `coveringTests` still lists what it skipped. (r3 compared
+   `prune.prunedTests`, whose names are `<codeunit id>.<method>` and match nothing; the build's review found it.)
 
    Names are compared whole, without case; never by prefix, never split at a dot. A row with only the reader tag names no tests, so only the
    second condition applies. A BC kill settles, other than an R1121 stub kill, which stays in `bcStubKills`.
@@ -78,21 +81,23 @@ for 1); 2 `error`, 1 `no-coverage`. The merged report says only "55 survivors, 5
    |---|---|
    | `bc-error` | BC `error` |
    | `bc-no-coverage` | BC `no-coverage` |
-   | `not-recorded` | the BC report has no `baselinePassed`; or the nearby tag stands more than once, or no name can be read from it |
+   | `bc-walk-pruned` | BC `survived` and `prune.stopped` |
+   | `not-recorded` | the BC report has no `baselinePassed`; a row has no `coveringTests`; or the nearby tag stands more than once, or no name can be read from it |
    | `no-v3-covering-test` | a `nocov-noted` row BC scored `survived`: v3 has no covering test to compare |
    | `refused-test-failed-on-bc` | a named test is in the BC report's `unsupportedTests` and not in `notRunAtBaseline` |
    | `refused-test-not-run-on-bc` | a named test did not pass there for any other reason |
    | `covering-test-not-run-on-bc` | the second condition fails |
 
-   - `totals.noted: { sent, settled: { refusedTestRan, refusedTestDoesNotReach, noRefusedTest, killed }, stubKilled, notSettled: { <reason>: n } }`.
-     The parts add up to `sent`, the `noted` and `nocov-noted` rows.
+   - `totals.noted: { sent, killed, stubKilled, survivedRefusedTestRan, survivedRefusedTestDoesNotReach, survivedNoRefusedTest,
+     notSettled: { <reason>: n }, notRunOnV3NotPassedOnBc? }`. All but the last add up to `sent`, the `noted` and `nocov-noted` rows.
    - The settled survivors are split on purpose. "BC's coverage says the refused test does not reach it" is weaker than "it ran": a green
      test whose coverage is missing on BC reads the same. All 7 in the evidence are of that kind.
-   - Each such row carries `notSettled: <reason>`. Provenance and the console give the count and the count per reason.
+   - Each such row carries `notSettled: <reason>`. Provenance gives the count; a console line of its own gives every part and reason.
    - **The "check first" sentence keeps the unsettled rows whose final verdict is `survived`.** A BC `no-coverage` row is not a survivor in the
      final verdicts, so it is only in the count per reason.
-   - **Tests that passed on neither side**, one figure for the run: v3's `notRunAtBaseline` that are not in BC's `baselinePassed`. A refused test
-     in a codeunit with no covering test, and a timed-out one, stand in no note. Absent on either side: "not recorded".
+   - **Tests v3 did not run that did not pass on BC either**, one figure for the run: v3's `notRunAtBaseline` that are not in BC's
+     `baselinePassed`. A refused test in a codeunit with no covering test, and a timed-out one, stand in no note. Absent on either side:
+     "not recorded". Nothing is printed at 0.
    - The note's names are read by a parser beside the writer (`refusedNearbyNote`), with shared constants and a write-then-read test.
 3. **What the choice left out:**
    - its rows get their own group, `noted-left-out`, not `unconfirmed`. Verdict and `measuredBy` stay al-runner's; `v3Note` carries the note;
@@ -137,7 +142,7 @@ Each is one change to the code and one named test that must go red.
 | 17 | names are compared by prefix | the settled test | `T.Post` named and not passed, `T.PostTwice` passed |
 | 18 | `no-coverage` rows join the "check first" sentence | its survivors exceed the final survivors | one such row |
 | 19 | the order of the reasons changes | the reason test | a row that meets two reasons |
-| 20 | a pruned test counts as run | the settled test | a covering test in `prune.prunedTests` |
+| 20 | a stopped walk settles | `bc-walk-pruned` | `prune.stopped`, with names as a report writes them (`79100.B`) |
 
 **Merges that must be refused, each with its exact error:**
 
