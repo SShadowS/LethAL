@@ -49,13 +49,16 @@ function reportFor(
   },
   baselineRed = false,
   stop?: Record<string, unknown>,
+  // R1423: the planned mutants. No row is ever in this stream, so above 0 they are all missing.
+  planned = 0,
+  quarantined = false,
 ) {
   const events: RunEvent[] = (
     [
       {
         type: "mutation-set-generated",
-        siteCount: 3,
-        deployedCount: 3,
+        siteCount: planned,
+        deployedCount: planned,
         hangCapableCount: 0,
         totalFiles: 10,
         instrumentableFiles: 8,
@@ -84,42 +87,50 @@ function reportFor(
             },
           ]
         : []),
+      ...(quarantined ? [{ type: "quarantined", reason: "stranded" }] : []),
       { type: "session-finished", elapsedMs: 10 },
     ] as RunEventInput[]
   ).map((e, i) => ({ ...e, seq: i + 1 }) as RunEvent);
   return buildReport({ caps: CAPS, buildSymbols: [] }, events);
 }
 
-// R1423 (PR-877): one case per clause of `stopLeftWork`, each alone, so each is red without its own clause.
-describe("R1423: a run stopped with something left unmeasured is narrowed", () => {
+// R1423 (PR-877): the one fact (fewer rows than planned mutants), then the kinds that hold with no row missing. Each case
+// meets one condition only, so each is red without its own.
+describe("R1423: a run that measured a part is narrowed", () => {
   const slowdown = { median: 3, rows: 20, spanMs: 1, psi: 1, afterMutantId: 1, afterSeq: 1 };
-  for (const [name, stop, says] of [
+  const missing = "3 of 3 planned mutant(s) are not in this report";
+  for (const [name, stop, planned, quarantined, says] of [
+    ["mutants with no row, whatever the cause", undefined, 3, false, missing],
     [
-      "mutants of the batch it stopped in",
-      { unscheduledCount: 3 },
-      "stopped early with 3 mutant(s) left out",
+      "the same after a stop",
+      { unscheduledCount: 1, batchesNotStarted: 1 },
+      3,
+      false,
+      `stopped early; ${missing}`,
     ],
     [
-      "batches that never started",
-      { batchesNotStarted: 2 },
-      "stopped early with 2 whole batch(es) not started",
-    ],
-    [
-      "a stop inside a baseline",
+      "the same after a stop inside a baseline",
       { baselineStopped: { testsRun: 1, testsTotal: 4 } },
-      "stopped early inside a baseline",
+      3,
+      false,
+      `stopped early inside a baseline; ${missing}`,
     ],
     [
-      "a tier-slowdown stop",
+      "a tier-slowdown stop with no row missing",
       { stoppedByTierSlowdown: slowdown },
-      "stopped early with the slowdown window's mutants as errors",
+      0,
+      false,
+      "stopped early, with the slowdown window's mutants as errors",
     ],
+    ["a quarantine with no row missing", undefined, 0, true, "quarantined before it finished"],
   ] as const) {
     test(`${name} -> narrowed, and the sentence says so`, () => {
-      const { validity } = reportFor({}, false, stop);
+      const { validity } = reportFor({}, false, stop, planned, quarantined);
       expect(validity.reliability).toBe("narrowed");
       expect(validity.scoreDescribes).toBe(`0 scored mutant(s) in 10 .al file(s); ${says}`);
-      expect(reportFor({}, true, stop).validity.reliability).toBe("narrowed-degraded");
+      expect(reportFor({}, true, stop, planned, quarantined).validity.reliability).toBe(
+        "narrowed-degraded",
+      );
     });
   }
   test("a stop after the main pass left nothing out -> full, and the console says the recheck was cut short", () => {

@@ -1709,7 +1709,7 @@ export const ERROR_CAUSE_INTERPRETATIONS: Record<MutantErrorCause, Interpretatio
 export interface ReportValidity {
   /**
    * `full` — whole project, green baseline. `narrowed` — a flag scoped the run, sites or files were left out, the
-   * run was stopped with mutants unmeasured, or it is a hybrid run's BC half (R1423). `degraded` —
+   * run ended with mutants unmeasured (stopped, quarantined), or it is a hybrid run's BC half (R1423). `degraded` —
    * the baseline was not green, so some mutants could not be scored at all. `narrowed-degraded`
    * — both. Anything other than `full` means the score does NOT describe the project.
    */
@@ -4553,14 +4553,10 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
   const sessionKind = input.sessionKindSensitive;
   if (sessionKind !== undefined && sessionKind.backendSessionKind !== sessionKind.ciSessionKind)
     caveats.push("session-kind-mismatch");
+  // R1423: the one fact behind every way a session ends early. A session that finishes writes one row per planned
+  // mutant (1,172 of 1,172 stored runs), so fewer rows than planned means a part was never measured, whatever the cause.
+  const missingRows = Math.max(0, input.plannedMutants - input.outcomes.length);
   const stop = input.timeBudget;
-  const stopLeftWork =
-    stop !== undefined &&
-    (stop.unscheduledCount > 0 ||
-      stop.batchesNotStarted > 0 ||
-      stop.baselineStopped !== undefined ||
-      // Its window's rows are in the report as `error`, also when nothing was left to schedule.
-      stop.stoppedByTierSlowdown !== undefined);
   const narrowed =
     input.only !== undefined ||
     // R221: an exclusion narrows the measured scope like any other filter, so `reliability` must
@@ -4581,10 +4577,12 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
     leftOutRows.length > 0 ||
     // R447: a site the hang checks refused (R196, R487/R501) was never mutated either.
     hangRows.length > 0 ||
-    // R1423: a hybrid run's report holds only the rows BC measured.
+    missingRows > 0 ||
+    // R1423: three kinds that are a part even when every planned mutant has a row: a hybrid run's BC half, a quarantined
+    // session (its last row is the stranded one) and a slowdown stop (its window's rows are `error`).
     input.hybrid !== undefined ||
-    // R1423: a run stopped with something left unmeasured. A stop after the main pass has none of these.
-    stopLeftWork;
+    input.quarantined !== undefined ||
+    stop?.stoppedByTierSlowdown !== undefined;
   // R190: a run that measured nothing is degraded whatever its baseline said.
   const degraded = !input.baselineGreen || allErrors;
   const reliability =
@@ -4645,19 +4643,12 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
       : "");
   const partText =
     (input.hybrid !== undefined ? "; only the mutants BC measured in a hybrid run" : "") +
-    (stop !== undefined && stopLeftWork
-      ? `; stopped early${[
-          ...(stop.baselineStopped !== undefined ? [" inside a baseline"] : []),
-          ...(stop.unscheduledCount > 0
-            ? [` with ${stop.unscheduledCount} mutant(s) left out`]
-            : []),
-          ...(stop.batchesNotStarted > 0
-            ? [` with ${stop.batchesNotStarted} whole batch(es) not started`]
-            : []),
-          ...(stop.stoppedByTierSlowdown !== undefined
-            ? [" with the slowdown window's mutants as errors"]
-            : []),
-        ].join(",")}`
+    (input.quarantined !== undefined ? "; quarantined before it finished" : "") +
+    (stop !== undefined && stop.afterMainPass !== true
+      ? `; stopped early${stop.baselineStopped !== undefined ? " inside a baseline" : ""}${stop.stoppedByTierSlowdown !== undefined ? ", with the slowdown window's mutants as errors" : ""}`
+      : "") +
+    (missingRows > 0
+      ? `; ${missingRows} of ${input.plannedMutants} planned mutant(s) are not in this report`
       : "");
   const refusedText =
     testPageRefusedTests.length > 0

@@ -13265,7 +13265,9 @@ async function runSessionBody(
     });
   } else if (
     (timeBudget.signalled || timeBudget.churn !== undefined) &&
-    timeBudget.reached === undefined
+    timeBudget.reached === undefined &&
+    // R1423: a quarantine ended this session, not the stop, and it is not finished: `afterMainPass` would be false.
+    !safety.isUnsafe
   ) {
     emit({
       type: "time-budget-reached",
