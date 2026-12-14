@@ -34,8 +34,8 @@ folder's `.gated` in place, and only when that folder resolves to a build direct
 copy's sha256 equals that folder's `al-runner`, and the `.gated` names it. A folder elsewhere, a different binary, a
 `.gated` naming another sha256 or version, a missing folder, or one with no `al-runner` or no `.gated` is refused by name
 (`al-runner-v3-ungated-build`), never passed to the gate manifest. The variable applies to every session in the process
-(`lethal run` and `doctor` too), so unset it after the run. Two things this route does not change: a record run is
-still refused (R849: the copy is not `current`), and a session warns that the pinned sidecar is missing (the copy has
+(`lethal run` and `doctor` too), so unset it after the run. Two things this route does not change: a record run through
+a copy made by hand is still refused (R849; the bare command's own copy of `current` may record), and a session warns that the pinned sidecar is missing (the copy has
 none beside it, which is the point), as on the update script's plain copy. By hand, for `current` (what the itest
 now does itself):
 

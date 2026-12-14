@@ -257,7 +257,7 @@ import {
 import { writeReportThenCheck } from "./leg-report";
 import { compareMutants, keyOf, normalizeForComparison } from "./mutant-equality";
 import { assertSymbolBuild, printSymbolTable } from "./symbol-fixture";
-import { adoptPlan, planPlainCopy } from "./v3-plain-copy";
+import { adoptPlan, planPlainCopy, recordedBuildOf } from "./v3-plain-copy";
 import {
   ARMS_REFUSAL,
   WRAPPED_PROJECT_DIR,
@@ -3543,7 +3543,7 @@ async function main(): Promise<void> {
   // R849: before any leg runs, a record on a build that is not `current` is refused (a candidate's own refusal is above).
   assertRecordOnCurrent(
     recordPaths.map((p) => basename(p)),
-    BIN,
+    recordedBuildOf(plan, BIN),
     resolveV3Binary(AL_RUNNER_V3_DEFAULT_PATH),
   );
   // R849: a record on `current` with no hand pin writes unchecked and ignores any expected file.

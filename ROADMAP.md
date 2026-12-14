@@ -456,7 +456,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1416** · A caller in another file can miss a procedure whose header holds an `#if` shape LethAL does not support, so a hang check can miss it too · [R1416.md](docs/roadmap/R1416.md) · closed 2026-12-14 — no change, by the orchestrator's ruling: no such header was found in DC, DO or CDO
 - **R1417** · An `end;` split by `#if` loses its `;` in the instrumented AL, so alc refuses the file · [R1417.md](docs/roadmap/R1417.md) · done (2d07c899c)
 - **R1418** · In a file with lone CR line ends, mutants are reported on the wrong line, and a removed call before a `//` comment can give AL that does not parse · [R1418.md](docs/roadmap/R1418.md) · closed 2026-12-14 — a limit, by the orchestrator's ruling: 2 files in BC.History, both without code, and 0 in…
-- **R1420** · A loop whose exit depends on a split `#if` can get a mutant that never ends, though the same code without the `#if` is refused it · [R1420.md](docs/roadmap/R1420.md) · tracked
+- **R1420** · A loop whose exit depends on a split `#if` can get a mutant that never ends, though the same code without the `#if` is refused it · [R1420.md](docs/roadmap/R1420.md) · tracked: PR-869
 
 ## Product gaps a real project hits
 

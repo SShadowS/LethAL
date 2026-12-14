@@ -14,11 +14,13 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { NonCurrentRecordRefusedError, assertRecordOnCurrent } from "../itest/baseline-guard";
 import {
   type ExitSource,
   adoptPlan,
   makePlainCopy,
   planPlainCopy,
+  recordedBuildOf,
   removeOnExit,
 } from "../itest/v3-plain-copy";
 
@@ -247,6 +249,31 @@ describe("R1369: adoptPlan", () => {
         throw new Error("no copy expected");
       }),
     ).toThrow("refused: run this");
+  });
+});
+
+describe("R849: a record through the itest's own plain copy is judged by the build it copied", () => {
+  const current = "/root/edge-1/al-runner";
+  const record = (plan: Parameters<typeof recordedBuildOf>[0], bin: string) => () =>
+    assertRecordOnCurrent(["a.baseline.json"], recordedBuildOf(plan, bin), current);
+
+  test("the itest's copy of current may record", () => {
+    const plan = { kind: "copy", source: current, gatedFrom: "/root/edge-1" } as const;
+    expect(record(plan, "/tmp/copy/al-runner")).not.toThrow();
+  });
+  test("a copy of another build, and a copy made by hand, are still refused", () => {
+    const other = {
+      kind: "copy",
+      source: "/root/edge-0/al-runner",
+      gatedFrom: "/root/edge-0",
+    } as const;
+    expect(record(other, "/tmp/copy/al-runner")).toThrow(NonCurrentRecordRefusedError);
+    const byHand = { kind: "as-is", bin: "/tmp/hand/al-runner" } as const;
+    expect(record(byHand, "/tmp/hand/al-runner")).toThrow(NonCurrentRecordRefusedError);
+  });
+  test("the itest asks with the plan", () => {
+    const src = readFileSync(join(import.meta.dir, "../itest/al-runner-v3.itest.ts"), "utf8");
+    expect(src).toMatch(/assertRecordOnCurrent\([^;]*recordedBuildOf\(plan, BIN\),/);
   });
 });
 
