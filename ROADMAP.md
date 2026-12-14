@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**80 of 1391 records have work left (`tracked: PR-NNN` names the coord task).**
+**78 of 1391 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -458,7 +458,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1418** · In a file with lone CR line ends, mutants are reported on the wrong line, and a removed call before a `//` comment can give AL that does not parse · [R1418.md](docs/roadmap/R1418.md) · closed 2026-12-14 — a limit, by the orchestrator's ruling: 2 files in BC.History, both without code, and 0 in…
 - **R1419** · al-runner v3: with several `--operator` flags the recheck of withheld kills could refuse to run, so every withheld kill stayed `error`; the report did not say why · [R1419.md](docs/roadmap/R1419.md) · done (fc140e0f1)
 - **R1420** · A loop whose exit depends on a split `#if` can get a mutant that never ends, though the same code without the `#if` is refused it · [R1420.md](docs/roadmap/R1420.md) · closed 2026-12-14 — limit: none of the three shapes in 1,293 files with a directive
-- **R1426** · A stop that also signals al-runner, or signals LethAL more than twice, can end a run with no report · [R1426.md](docs/roadmap/R1426.md) · tracked: PR-880
+- **R1426** · A stop that also signals al-runner, or signals LethAL more than twice, can end a run with no report · [R1426.md](docs/roadmap/R1426.md) · done (30a91099b)
 
 ## Product gaps a real project hits
 
@@ -1391,7 +1391,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1354** · LETHAL_ALRUNNER_V3_CANDIDATE is read only by the update gate's itest: `lethal run` has no route to measure an ungated al-runner build (an upstream PR's build, a candidate) against a project · [R1354.md](docs/roadmap/R1354.md) · done (32f73ea51)
 - **R1355** · DO's top refusal shapes measured for upstream (PR-691): draft PR 10177 frees 34 of 198 #8002 refusals; TableSeq32's 164 are Commit() before Next (corrected by PR-716: not Range), which BC keeps; the shared ClearAll store is #9657's item; RelationFieldNo filed as #10396 · [R1355.md](docs/roadmap/R1355.md) · done (15ee3c7a1, PR-691; follow-up PR-692: corpus probe #1993)
 - **R1356** · v3-refusal-cost.ts credits a cascade only through LethAL's one-test note; current's al-runner cascade note names every earlier refused test, and the script credits the first family in list order, so a site that waits on two issues is reported under one (on DO: #10396's 40 sites also wait on #9500) · [R1356.md](docs/roadmap/R1356.md) · done (dfd5efdf0)
-- **R1357** · al-runner starts a fresh .NET sidecar for every session that leaves it dirty, and runs `dotnet --list-runtimes` on every request: priced, both small · [R1357.md](docs/roadmap/R1357.md) · tracked: PR-834
+- **R1357** · al-runner starts a fresh .NET sidecar for every session that leaves it dirty, and runs `dotnet --list-runtimes` on every request: priced, both small · [R1357.md](docs/roadmap/R1357.md) · closed 2026-12-14 — starting sidecars costs at most 0.7 % of DO's lane time; upstream #8204 has the ask
 - **R1359** · On BC for Linux, a report SaveAs whose result is used answers false with no error and writes 0 bytes; R1121's linux-rdlc-stub screen keys only on the stub's error text, so a kill or a survival that goes through that silent false is not flagged as a platform artifact · [R1359.md](docs/roadmap/R1359.md) · done (5afabc8f9)
 - **R1361** · orchestrator.ts is over biome's 1 MiB file limit on lethal/pr-671, so biome skips it: the format hook and a by-file check do nothing there, silently in the hook · [R1361.md](docs/roadmap/R1361.md) · done (e73b2577f)
 - **R1360** · itest:alrunner-v3 cannot gate `current` by its documented route: the plain copy PR-685 asks for is refused as an ungated build · [R1360.md](docs/roadmap/R1360.md) · done (599383ce7)
