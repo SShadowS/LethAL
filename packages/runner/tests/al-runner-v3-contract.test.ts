@@ -3938,6 +3938,7 @@ describe("PR-750: the tail-cut-keeps-rows fact (R1390; gate-only, and a diverged
     ),
   });
   const REFUSED: Change = { status: "error", notRun: true, message: TAIL_CUT_SEQUENCE };
+  const A_ROW = { name: A, status: "pass", notRun: false, message: undefined };
 
   test("the six requests: what each leaves out, and which carry runSelectedOnly", () => {
     const sent = KEYS.map((k) => {
@@ -3974,7 +3975,17 @@ describe("PR-750: the tail-cut-keeps-rows fact (R1390; gate-only, and a diverged
     );
   });
 
-  // Red, one each: compare only the status; only notRun; only the text; skip one of the four cuts.
+  // Red, one each: drop the status, the notRun flag or the text from `show`.
+  test.each([
+    ["status", { status: "error", message: "C: current 101, N 2" }],
+    ["notRun flag", { status: "fail", notRun: true, message: "C: current 101, N 2" }],
+    ["text", { status: "fail", message: "C: current 101, N 1" }],
+  ] as [string, Change][])("a kept row whose %s alone changes is diverged", (_what, change) => {
+    const a = answers();
+    expect(judgeTailCut({ ...a, tailD: set(a.tailD, C, change) }).verdict).toBe("diverged");
+  });
+
+  // Red: skip one of the four cuts.
   test("a kept row that moves in ANY tail cut is diverged, and names the request, the test and both rows", () => {
     const moves: [string, Change][] = [
       [B, REFUSED], // pass to refused
@@ -4042,6 +4053,10 @@ describe("PR-750: the tail-cut-keeps-rows fact (R1390; gate-only, and a diverged
       { rows: [] },
       { rows: rowsOf(a.uncut).slice(0, 4) },
       { rows: [...rowsOf(a.uncut), ...rowsOf(a.uncut).slice(4)] },
+      // all five, and a sixth this fixture does not have: only the count sees it
+      { rows: [...rowsOf(a.uncut), { ...A_ROW, name: "Codeunit50831.Other" }] },
+      // five rows, but C twice and D missing: only the names see it
+      { rows: rowsOf(a.uncut).map((r) => (r.name === D ? { ...r, name: C } : r)) },
     ])
       expect(why({ ...a, uncut })).toEqual([
         "unmeasurable",
