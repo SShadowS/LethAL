@@ -413,8 +413,12 @@ M0002    src/Pricing.Codeunit.al:5          lethal.return-value          killed 
 M0003    src/Pricing.Codeunit.al:5          lethal.conditional-boundary  survived
 score: 66.7%  (killed 2, survived 1, no-coverage 0, ...)
 SURVIVORS BY PROCEDURE (1 with survivors):
+  1 reached: tests ran it and still passed, so check its result. See each: lethal explain <report.json> --suggest
     1 survived  Pricing.IsOverBudget  (2 killed, 0 no-coverage)
 ```
+
+A survivor whose changed code no test ran is counted as `never reached`: it needs a new test case, not a better check.
+`unknown` means LethAL could not tell. A run that did not measure this prints neither.
 
 `M0003` is the finding, and you can read it straight off the test in step 2. That test pins the answer
 at 101 vs 100 and at 99 vs 100, but never at 100 vs 100, and `>` differs from `>=` only when the two
