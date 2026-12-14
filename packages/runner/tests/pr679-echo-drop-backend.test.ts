@@ -417,6 +417,31 @@ describe("PR-884 (R1429): a kept refusal seen at baseline asks for the echoes fr
     );
     expect(notice).toContain("echoes kept for a refusal seen at baseline (R1429) 0,");
   });
+
+  // Red: leave "echoKeptExpected" out of `uncount`'s list (the thrown-away request stays counted: 2).
+  test("6: a request that kept its echoes and is sent again for another reason is counted once", async () => {
+    let gap = true;
+    const r = await rig({
+      rows: (m, cu) => {
+        if (cu === CU2) return [pass("C")];
+        if (!m.startsWith("M")) return [notRun("A", KEPT), pass("B")];
+        // B is cut off; the first answer also lacks A, which the request asked for: PR-94 throws it away
+        if (m === "M0001" && gap) {
+          gap = false;
+          return [];
+        }
+        return [notRun("A", KEPT)];
+      },
+      hash: GOOD,
+    });
+    await baseline(r);
+    const plans = [{ mutantId: "M0001", refs: [A, C2] }];
+    await r.b.prefetchMutants(plans, { batchPlans: plans });
+    const s = r.b.entriesStats();
+    expect(mutantBodies(r)).toHaveLength(2);
+    expect([s.discardedRequests, s.echoFallbacksKept]).toEqual([1, 0]);
+    expect(s.echoKeptExpected).toBe(1);
+  });
 });
 
 describe("PR-679: the paths no fact measured keep their echoes", () => {
