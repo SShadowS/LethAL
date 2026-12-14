@@ -3,12 +3,21 @@
  * verify.ts runs them when it is FULL or when `engine` is named.
  *
  * They need cargo and the pinned clang. Where one is missing they are SKIPPED by name, in the step's line and in the
- * receipt, and never counted as passed. A missing tool is a FAILURE under CI, and when packages/engine/native/ differs
- * from origin/master (or git cannot say): then nobody has run the tests on that code.
+ * receipt, and never counted as passed. A missing tool is a FAILURE under CI, and when a file the checks depend on
+ * (`NATIVE_INPUTS`) changed since the branch left origin/master, or git cannot say: then nobody has checked that code.
  */
 import { clangCc } from "./build-native-parser";
 
-export const NATIVE_DIR = "packages/engine/native";
+/** What the two checks read: the crate, the two scripts, and the scripts and pins those import. */
+export const NATIVE_INPUTS: readonly string[] = [
+  "packages/engine/native",
+  "packages/engine/src/ast/native-parser.ts",
+  "packages/engine/src/ast/statement-containers.json",
+  "scripts/build-native-parser.ts",
+  "scripts/check-native-grammar.ts",
+  "scripts/native-notices.ts",
+  "scripts/statement-containers.ts",
+];
 
 export const NATIVE_STEPS: readonly { readonly name: string; readonly cmd: readonly string[] }[] = [
   { name: "Rust tests", cmd: ["bun", "scripts/build-native-parser.ts", "--test"] },
@@ -34,14 +43,14 @@ export function missingNativeTool(
   }
 }
 
-/** Whether native/ differs from origin/master: commits, edits and untracked files. True when git cannot say. */
+/** Whether an input changed since the branch left origin/master: commits, edits and untracked files. True when git cannot say. */
 export function nativeChanged(git: (args: string[]) => string): boolean {
   try {
     const base = git(["merge-base", "HEAD", "origin/master"]).trim();
     if (base === "") return true;
     return (
-      git(["diff", "--name-only", base, "--", NATIVE_DIR]).trim() !== "" ||
-      git(["status", "--porcelain", "--", NATIVE_DIR]).trim() !== ""
+      git(["diff", "--name-only", base, "--", ...NATIVE_INPUTS]).trim() !== "" ||
+      git(["status", "--porcelain", "--", ...NATIVE_INPUTS]).trim() !== ""
     );
   } catch {
     return true;
@@ -68,7 +77,7 @@ export async function nativeStep(o: {
     const why = o.ci
       ? "CI must run them"
       : nativeChanged(o.git)
-        ? `${NATIVE_DIR}/ differs from origin/master, so they must run`
+        ? "this branch changes a file they depend on (or git cannot say), so they must run"
         : undefined;
     if (why !== undefined)
       return { ok: false, lines: [`native checks (${names}): FAIL, ${why}: ${missing}`] };

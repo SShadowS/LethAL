@@ -4,7 +4,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type VerifyIo, runVerify } from "./verify";
-import { NATIVE_STEPS, missingNativeTool, nativeChanged } from "./verify-native";
+import { NATIVE_INPUTS, NATIVE_STEPS, missingNativeTool, nativeChanged } from "./verify-native";
 
 const TOOL = "cargo is not on PATH";
 
@@ -106,7 +106,20 @@ describe("R1424: verify.ts runs the native parser's checks", () => {
     }
   });
 
-  test("nativeChanged asks about native/ only", () => {
+  test("every local file the two scripts import is an input", () => {
+    const scripts = NATIVE_INPUTS.filter((p) => p.startsWith("scripts/"));
+    for (const s of NATIVE_STEPS) expect(scripts).toContain(s.cmd[1] ?? "");
+    const root = join(import.meta.dir, "..");
+    const imported = scripts.flatMap((p) =>
+      [...readFileSync(join(root, p), "utf8").matchAll(/from "(\.[^"]+)"/g)].map((m) =>
+        `${join("scripts", m[1] ?? "").replaceAll("\\", "/")}.ts`.replace(/\.ts\.ts$/, ".ts"),
+      ),
+    );
+    expect(imported.length).toBeGreaterThan(3);
+    expect(imported.filter((p) => !NATIVE_INPUTS.includes(p))).toEqual([]);
+  });
+
+  test("nativeChanged asks git about the inputs, and only those", () => {
     const asked: string[] = [];
     const git = (args: string[]): string => {
       asked.push(args.join(" "));
@@ -114,8 +127,8 @@ describe("R1424: verify.ts runs the native parser's checks", () => {
     };
     expect(nativeChanged(git)).toBe(false);
     expect(asked.slice(1)).toEqual([
-      "diff --name-only base -- packages/engine/native",
-      "status --porcelain -- packages/engine/native",
+      `diff --name-only base -- ${NATIVE_INPUTS.join(" ")}`,
+      `status --porcelain -- ${NATIVE_INPUTS.join(" ")}`,
     ]);
   });
 
