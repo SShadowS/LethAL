@@ -117,7 +117,7 @@ describe("R774 v3-timing", () => {
   test("PR-884: the line with the thrown-away requests after the entries sent still reads every figure", () => {
     const withDiscards = SERVE.replace(
       "entries sent 812,",
-      "entries sent 812 (not counted: 131 in 1 request(s) thrown away and sent again, 60000 ms, R1429),",
+      "entries sent 812 (not counted: 131 in 1 request(s) thrown away and sent again, R1429; the wall ms below include their 60000 ms),",
     );
     expect(withDiscards).not.toBe(SERVE);
     expect(parseServeStats(withDiscards)).toEqual(parseServeStats(SERVE));
