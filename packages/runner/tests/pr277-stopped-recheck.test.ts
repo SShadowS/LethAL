@@ -6,7 +6,11 @@ import type { MutantManifestEntry } from "@lethal/schemata";
 import { V3_NOT_RUN_SUFFIX } from "../src/al-runner-v3-backend";
 import { TIME_BUDGET_EXIT_CODE } from "../src/cli";
 import type { RunEvent, RunEventInput } from "../src/events";
-import { SIGNAL_STOP_EXIT_CODE, registerProcessStopSignal } from "../src/orchestrator";
+import {
+  SAME_STOP_MS,
+  SIGNAL_STOP_EXIT_CODE,
+  registerProcessStopSignal,
+} from "../src/orchestrator";
 import {
   type NestedRecheckResult,
   RECHECK_SKIPPED_CODE,
@@ -227,10 +231,12 @@ describe("registerProcessStopSignal: the second signal (PR-277 part 2)", () => {
     const order: string[] = [];
     const pending = new Map<number, () => void>();
     let next = 0;
+    let at = 0;
     const off = registerProcessStopSignal(
       () => order.push("stop"),
       () => order.push("again"),
       {
+        now: () => at,
         exit: (code) => order.push(`exit ${code}`),
         timer: {
           set: (fn) => {
@@ -245,6 +251,7 @@ describe("registerProcessStopSignal: the second signal (PR-277 part 2)", () => {
       },
     );
     process.emit("SIGTERM");
+    at = SAME_STOP_MS;
     process.emit("SIGTERM");
     expect(pending.size).toBe(1);
     off();
@@ -254,14 +261,21 @@ describe("registerProcessStopSignal: the second signal (PR-277 part 2)", () => {
 
   test("first spends the budget; second runs `again` and ends the process after the grace; third ends it at once", async () => {
     const order: string[] = [];
+    let at = 0;
     const off = registerProcessStopSignal(
       () => order.push("stop"),
       () => order.push("again"),
-      { exit: (code) => order.push(`exit ${code}`), graceMs: 0 },
+      { exit: (code) => order.push(`exit ${code}`), graceMs: 0, now: () => at },
     );
     try {
       process.emit("SIGTERM");
       expect(order).toEqual(["stop"]);
+      // R1426: more signals of the same stop (heat-rule.ts and a `timeout` each send theirs) count for nothing.
+      at = SAME_STOP_MS - 1;
+      process.emit("SIGTERM");
+      process.emit("SIGTERM");
+      expect(order).toEqual(["stop"]);
+      at = SAME_STOP_MS;
       process.emit("SIGINT");
       expect(order).toEqual(["stop", "again"]);
       await new Promise((r) => setTimeout(r, 5));

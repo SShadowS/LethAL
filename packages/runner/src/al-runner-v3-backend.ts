@@ -74,6 +74,7 @@ import {
 import {
   AlRunnerServer,
   AlRunnerServerRequestError,
+  AlRunnerServerStartEofError,
   MAX_TIMER_MS,
   type ServerSpawnFn,
   type ServerTestLine,
@@ -338,6 +339,8 @@ export class AlRunnerV3ReusedBaselineUnclassifiedError extends Error {
 export const SERVE_TEST_ISOLATION = "test";
 /** R1014: how often a running serve request looks for a stop signal (`send`). */
 export const STOP_SIGNAL_POLL_MS = 250;
+/** R1426: how long a daemon that died while it started waits for the stop signal that may have killed it. */
+export const START_EOF_SIGNAL_WAIT_MS = 2_000;
 export const V3_STATE_NOTE_TAG = "[v3-codeunit-state-possible]";
 export const V3_REFUSED_NEARBY_TAG = "[v3-refused-test-nearby]";
 const REFUSED_NEARBY_END = ": refused by v3 at baseline in a covering test's codeunit";
@@ -10439,6 +10442,18 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     return sha256OfFile(path);
   }
 
+  /** R1426: true when a stop signal is there, or comes within the wait: the daemons may be killed first. The memory guard's
+   *  own stop also sets `signalled` (R948), but it kills nothing. */
+  private async stopSignalArrives(): Promise<boolean> {
+    const until = monoNow() + START_EOF_SIGNAL_WAIT_MS;
+    while (this.stopHandle !== undefined && !this.memoryStopped) {
+      if (this.stopHandle.signalled()) return true;
+      if (monoNow() >= until) return false;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    return false;
+  }
+
   /** A started `serve` daemon, set as `lane`'s for `mode` (no request sent yet). */
   private async spawnDaemon(
     lane: Lane,
@@ -10462,23 +10477,35 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       this.sidecarPath === undefined
         ? undefined
         : await this.hashSidecarFile(this.sidecarPath).catch(() => undefined);
-    await server.start(SERVE_READY_MS, [resolve(this.cfg.packagesDir)], stopSeconds, [
-      "--bc-version",
-      this.cfg.bcVersion,
-      "--environment",
-      this.environmentChoice.value,
-      ...(this.cfg.license !== undefined ? ["--license", this.cfg.license.path] : []), // R956
-      ...(this.cfg.companies !== undefined ? ["--companies", this.cfg.companies] : []), // PR-282
-      ...(this.cfg.serveTimings === true ? ["--timings"] : []), // PR-237
-      ...(this.noDownload() ? ["--no-download"] : []),
-      ...(this.sidecarPath !== undefined
-        ? [
-            "--dotnet-sidecar",
-            this.sidecarPath,
-            ...this.dotnetAssemblyDirs().flatMap((d) => ["--dotnet-assembly-dir", d]),
-          ]
-        : []),
-    ]);
+    try {
+      await server.start(SERVE_READY_MS, [resolve(this.cfg.packagesDir)], stopSeconds, [
+        "--bc-version",
+        this.cfg.bcVersion,
+        "--environment",
+        this.environmentChoice.value,
+        ...(this.cfg.license !== undefined ? ["--license", this.cfg.license.path] : []), // R956
+        ...(this.cfg.companies !== undefined ? ["--companies", this.cfg.companies] : []), // PR-282
+        ...(this.cfg.serveTimings === true ? ["--timings"] : []), // PR-237
+        ...(this.noDownload() ? ["--no-download"] : []),
+        ...(this.sidecarPath !== undefined
+          ? [
+              "--dotnet-sidecar",
+              this.sidecarPath,
+              ...this.dotnetAssemblyDirs().flatMap((d) => ["--dotnet-assembly-dir", d]),
+            ]
+          : []),
+      ]);
+    } catch (err) {
+      // R1426: a stop may signal the daemons too (heat-rule.ts does). One killed while it started is then the request error
+      // every caller already handles at a stop, not a failed run. Any other error of a start stays one.
+      if (!(err instanceof AlRunnerServerStartEofError) || !(await this.stopSignalArrives()))
+        throw err;
+      this.notify(
+        "al-runner-v3-start-ended-by-stop",
+        `[lethal] al-runner-v3-start-ended-by-stop: lane ${lane.index}: a daemon ended while it started, after a stop signal; read as the stop, not as a fault (R1426). ${err.message}`,
+      );
+      throw new AlRunnerServerRequestError("eof", `a stop signal ended its start (${err.message})`);
+    }
     lane.stats.daemons += 1;
     // PR-680 (r5b): the passed sidecar is re-hashed at EACH daemon start (above, before the spawn), not once per session.
     const daemon: Daemon = {

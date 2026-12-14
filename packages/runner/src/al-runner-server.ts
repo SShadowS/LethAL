@@ -103,6 +103,14 @@ export class AlRunnerServerRequestError extends Error {
   }
 }
 
+/** R1426: the daemon's stdout closed before its readiness line: it could not start, or something killed it while it started. */
+export class AlRunnerServerStartEofError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "AlRunnerServerStartEofError";
+  }
+}
+
 /** The subset of a spawned process this client uses, so tests can supply one without a binary. */
 export interface ServerProcessHandle {
   write(line: string): void;
@@ -445,11 +453,14 @@ export class AlRunnerServer {
     const first = await this.stdout.next(readinessDeadlineMs);
     if (first.kind !== "line") {
       await this.close();
-      const why =
-        first.kind === "eof"
-          ? "its stdout closed before it printed anything, which is what a daemon that failed to start looks like"
-          : `it did not print its readiness line within ${readinessDeadlineMs} ms`;
-      throw new Error(`al-runner --server: ${why}. stderr tail: ${this.stderrTail(600)}`);
+      const tail = `stderr tail: ${this.stderrTail(600)}`;
+      if (first.kind === "eof")
+        throw new AlRunnerServerStartEofError(
+          `al-runner --server: its stdout closed before it printed anything, which is what a daemon that failed to start looks like. ${tail}`,
+        );
+      throw new Error(
+        `al-runner --server: it did not print its readiness line within ${readinessDeadlineMs} ms. ${tail}`,
+      );
     }
     const line = first.line;
     let parsed: { ready?: boolean };
