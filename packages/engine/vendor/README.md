@@ -653,7 +653,7 @@ Pre-commitment and outcome: `docs/superpowers/specs/2026-12-14-r14-tree-sitter-a
   the symbol off and on, and the file gets no mutant that the same code without the `#if` lacks. The
   second check ran over all 1,293 files with a directive in the fixtures, CDO, DO, DC and BC.History.
 - **The price:** 1 file of those 1,293 (BC.History, an `#if` directly under an `if`) is refused and was
-  mutated before.
+  mutated before. Six of R402's 54 invented samples are refused too, though `alc` accepted their emission (R1421).
 - **One exception:** tails and prefixes of an expression are admitted by R841's ruling, though `alc`
   refuses the emission of some.
 - **At the next bump:** a new kind is refused without any work. A new CHILD of a listed kind is not, so
