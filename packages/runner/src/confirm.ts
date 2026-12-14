@@ -28,7 +28,6 @@ import {
   refusedNearbyTests,
 } from "./al-runner-v3-backend";
 import { type BackendKind, isBcdev } from "./backend";
-import { SURVIVING_VERDICTS } from "./equivalence-marks";
 import { keyOf } from "./mutant-key";
 import { notRunLine, notRunSurvivors } from "./not-run-survivors";
 import { failureTextMechanisms } from "./platform-artifact-kills";
@@ -916,11 +915,7 @@ function totalsOf(
   // not enough (`notSettled`). The FINAL verdict counts: BC may score `survived` what v3 called `no-coverage`.
   const open = new Map(
     mutants
-      .filter(
-        (m) =>
-          (m.measuredBy === "al-runner-v3" || m.notSettled !== undefined) &&
-          SURVIVING_VERDICTS.has(m.finalVerdict),
-      )
+      .filter((m) => m.measuredBy === "al-runner-v3" || m.notSettled !== undefined)
       .map((m) => [m.key, m.finalVerdict as MutantOutcome["verdict"]] as const),
   );
   // The stored result counts the whole run: this subset is recomputed, so the field is left out.
