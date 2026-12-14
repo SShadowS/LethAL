@@ -79,8 +79,9 @@ compared across a scheme change. There a byte-identical twin's mutated text cann
 - **Today's list:** R893 raised the scheme to 48 (coord task R-894). All 12 baselines were recorded at 48 in that
   change, each by one line, with no verdict moved. `envtool.baseline.json` waits on R683 (host only).
   R14 raised it to 49. The ten v3 baselines are recorded at 49 (2026-12-14). So is `tables`, the only BC one
-  with a moved key ([tables.md](tables.md)). The other six BC ones are listed until their gate next runs, because the
-  AL each gate publishes is byte-identical before and after R14. A gate with an older baseline still compares every
+  with a moved key ([tables.md](tables.md)). The other six BC ones (`bcdev`, `bcdev.names`, `bcdev.prune`,
+  `bcdev.wrapped`, `hang.single`, `harden`) are listed until their gate next runs for another reason, because the AL
+  each gate publishes is byte-identical before and after R14. A gate with an older baseline still compares every
   mutant and prints that the scheme changed; any difference is a BLOCK.
 
 ## A v3 baseline row changing on a pinned build (R849)
