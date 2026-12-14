@@ -130,7 +130,7 @@ describe("R886: the session takes the pinned build's sidecar from its .gated", (
   });
   const sidecarAfterStatus = async (
     extra: { dotnetSidecar?: false | "other" },
-    beside: "ok" | "changed" | "missing" = "ok",
+    beside: "ok" | "changed" | "missing" | "unrecorded" = "ok",
   ) => {
     const dir = await mkdtemp(join(tmpdir(), "lethal-r886-session-"));
     dirs.push(dir);
@@ -145,7 +145,9 @@ describe("R886: the session takes the pinned build's sidecar from its .gated", (
         version: VERSION,
         binarySha256: await sha256OfFile(bin),
         lethalCommit: "5eb544ef0aafeab402ac050e4a9e7481a8e67790",
-        dotnetSidecar: { file: "dotnet-sidecar/AlDotNetSidecar.dll", sha256: sha("dll") },
+        ...(beside !== "unrecorded"
+          ? { dotnetSidecar: { file: "dotnet-sidecar/AlDotNetSidecar.dll", sha256: sha("dll") } }
+          : {}),
       }),
     );
     await mkdir(join(dir, "deps"));
@@ -194,7 +196,14 @@ describe("R886: the session takes the pinned build's sidecar from its .gated", (
       expect(r.status?.details).toContain(r.dll);
     }
     const named = await sidecarAfterStatus({ dotnetSidecar: "other" }, "changed");
+    // The constructor already sets the path, so the notice is what shows that status() got past the sidecar check.
     expect(named.got).toBe(named.other);
+    expect(named.notices).toContain("al-runner-v3-dotnet-sidecar-not-the-builds");
+  });
+  test("R1351: a file beside the binary that .gated does not name is a notice of its own, and no sidecar is passed", async () => {
+    const r = await sidecarAfterStatus({}, "unrecorded");
+    expect(r.got).toBeUndefined();
+    expect(r.notices).toContain("al-runner-v3-dotnet-sidecar-unrecorded");
   });
   test("R1351: a missing file beside the binary is a notice, and no sidecar is passed", async () => {
     const r = await sidecarAfterStatus({}, "missing");

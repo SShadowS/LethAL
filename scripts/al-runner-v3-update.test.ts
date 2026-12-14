@@ -603,6 +603,45 @@ linuxOnly("T19: the v3 update gate", () => {
       expect(g.sidecarFacts).toEqual({ "entry-no-cross-sidecar-static": "matches" });
     });
 
+    // R1351 (PR-872 review): a session refuses a helper whose sha256 is not the recorded one and tells the user to gate the
+    // build again, so a re-gate must not copy the old record over a changed or missing file. Red: keep `gated.dotnetSidecar`
+    // without reading the file (the record keeps sha "recorded"), or rebuild an unchanged one (calls is 1).
+    test("R1351: a --regate builds current's sidecar again when the file is changed or missing, and keeps it when it is not", async () => {
+      for (const now of ["recorded", "changed", undefined] as const) {
+        await setup();
+        const cur = await current();
+        const dll = join(cur, "dotnet-sidecar", "AlDotNetSidecar.dll");
+        await mkdir(dirname(dll), { recursive: true });
+        await rm(dll, { force: true });
+        if (now !== undefined) await writeFile(dll, now);
+        const gatedFile = join(cur, ".gated");
+        const old = JSON.parse(await readFile(gatedFile, "utf8"));
+        const file = "dotnet-sidecar/AlDotNetSidecar.dll";
+        await writeFile(
+          gatedFile,
+          JSON.stringify({ ...old, dotnetSidecar: { file, sha256: sha("recorded") } }),
+        );
+        const { deps, seen } = fake({ outcome: "pass", receiptSha: sha("alpha2") });
+        deps.versionOf = async () => "alrunner 3.0.0-alpha.2 (91253f2d6)";
+        let calls = 0;
+        const withBuilder = {
+          ...deps,
+          buildSidecar: async (_c: string, out: string) => {
+            calls++;
+            await writeFile(join(out, "AlDotNetSidecar.dll"), "rebuilt");
+            return join(out, "AlDotNetSidecar.dll");
+          },
+        };
+        expect(await updateOnce(withBuilder, { regateAt: REGATE_COMMIT })).toEqual(["pass"]);
+        const bytes = await readFile(dll, "utf8");
+        expect(bytes).toBe(now === "recorded" ? "recorded" : "rebuilt");
+        expect(calls).toBe(now === "recorded" ? 0 : 1);
+        const g = JSON.parse(await readFile(gatedFile, "utf8"));
+        expect(g.dotnetSidecar).toEqual({ file, sha256: sha(bytes) });
+        expect(seen.logs.join("\n").includes("building it again (R1351)")).toBe(now !== "recorded");
+      }
+    });
+
     test("a --regate whose receipt qualifies writes this gate's batchFacts", async () => {
       await setup();
       const { deps } = fake({

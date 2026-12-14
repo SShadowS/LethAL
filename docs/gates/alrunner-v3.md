@@ -648,7 +648,8 @@ after the whole baseline (R927). No gate figure counts it, since no leg sets the
   nothing else acts on them; `.gated`'s are read by the backend (the `--dotnet-sidecar` default) and by `doctor`. The gate
   itself PASSES no sidecar (its legs and K set `dotnetSidecar: false`) and runs a copy with none beside it. That does not make it
   free of .NET: for a .NET call al-runner would build and run the helper inside its own binary (R1351). No gate leg's AL makes a .NET
-  call, so no leg, count or warning set moves. Leg SC and leg EM pass the sidecar on purpose. Since PR-872 a session refuses a
+  call, so no leg, count or warning set moves. Legs SC and EM run with the sidecar on purpose: EM passes it, and SC's binary has it beside it. A re-gate of
+  `current` keeps its sidecar only while the file has the recorded sha256; a changed or missing one is built again. Since PR-872 a session refuses a
   sidecar beside the binary whose sha256 is not the recorded one (`al-runner-v3-dotnet-sidecar-changed`), because al-runner would load it.
 - **Every candidate runs K**, and a candidate's pass needs `K: pass`. A release never becomes `current`, so K is the
   closest it gets to a normal session. K's `gate-fail` or `held` is kept like any verdict. K runs in candidate mode, which

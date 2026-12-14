@@ -1117,7 +1117,7 @@ codeunit 50697 "Serve Download"
     end;
 }
 
-// PR-54: the zip-archive-invalid-data family needs the .NET helper: not here (the update gate has no sidecar, R1017).
+// PR-54: the zip-archive-invalid-data family needs the .NET helper: not here (the update gate passes none, R1017; al-runner's embedded one would run, unmeasured, R1351).
 `;
 
 /** R667: one `Assert.AreEqual` failure, in its own tests app (only it depends on Library Assert). */

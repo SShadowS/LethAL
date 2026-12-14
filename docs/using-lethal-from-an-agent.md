@@ -227,7 +227,9 @@ picks its own: the file beside its binary, whatever its sha256, else the helper 
 into its cache with the installed .NET 8 SDK. Without that SDK, a test that reaches a .NET type is refused (`dotnet-unavailable`). So:
 - a sidecar beside the binary that no longer has the sha256 `.gated` recorded stops the run (`al-runner-v3-dotnet-sidecar-changed`),
   also with `false`: al-runner would load a file that no gate measured. Put the recorded file back, gate the build again, or name a sidecar;
-- a missing one is the warning `al-runner-v3-dotnet-sidecar-unusable`: the run goes on with the helper inside the binary.
+- a missing one is the warning `al-runner-v3-dotnet-sidecar-unusable` (none with `false`): the run goes on with the helper inside the binary;
+- one beside the binary that the build's record does not name is the warning `al-runner-v3-dotnet-sidecar-unrecorded`, with its path and
+  sha256: the run goes on with that file, which no gate measured.
 
 A path you name that does not exist is refused (`al-runner-v3-dotnet-sidecar-missing`). To build one
 yourself: `dotnet publish` of `tools/dotnet-sidecar` (Release, with an output folder) in al-runner's source at the
