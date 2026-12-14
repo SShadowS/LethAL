@@ -1,7 +1,8 @@
 # PR-858 (R1410, R1406): `--confirm-from` can send only the survivors whose every covering test ran alone
 
-lethal-bugs, 2026-12-14, r2. Part 1 is built (ruled before this spec); parts 2 to 4 are not. r1 was reviewed by the spec-adversary: 2 BLOCK,
-5 SHOULD-FIX, 8 notes. r2 takes all of them.
+lethal-bugs, 2026-12-14, r3. Part 1 is built (ruled before this spec); parts 2 to 4 are not. The spec-adversary reviewed r1, r2 and part 4's
+rule; r3 takes every finding. Its last word: safe to implement with these in, and a review of the build's diff is enough.
+**Order of commits:** part 1; points 1 and 2 of part 4; then the choice. If the choice drags on, the first two are submitted without it.
 
 ## The problem
 `lethal run --confirm-from <v3.json>` sends EVERY noted survivor to BC, every noted `no-coverage` mutant, and a sample. On one Document
@@ -57,16 +58,42 @@ Output report (U2; counts in `/coord/handoff/PR-858/`):
 - **Every refusal of today stays.** The recorded choice must give exactly the recorded selection, and the BC rows must be that selection.
 
 ## Part 4: the merged report says what BC did not measure
-The first two points are holes of today's merge too, with `all`. They matter more here, because the narrow choice sends exactly the rows
-they touch. So both are fixed for either choice.
+Points 1 and 2 are holes of today's merge too, with `all`. They are fixed for either choice, in their own commit, before the choice.
+No verdict and no score moves.
 
-1. **BC may be unable to run the refused test either.** Then BC's `survived` settles nothing, but today the merge drops the mutant from the
-   "check first" sentence and never reads `notRunAtBaseline` of the BC report. Change: `totals.provenance` also carries BC's own sentence,
-   `notRunLine(bc)`. The two runs' test names are not joined. The comment "one BC measured is settled" is corrected.
-2. **Marked survivors can be sent and not measured:** `error`, or `no-coverage` because the covering test is red or refused at BC's baseline.
-   Today the merge passes and prints only the sample's good news. Change: `totals.marked: { sent, measured }`, present when at least one
-   marked survivor was sent. `measured` follows `sampleOf`'s rule: `killed`, `timeout-killed` or `survived`. Provenance says: "of 145 marked
-   survivors sent, K were scored by BC". No verdict and no score moves.
+**Evidence, PR-171's stored pair** (Document Output, 2026-11-18, joined on LethAL's own key: `/coord/handoff/PR-858/pr171-keyed.ts`). Of 35
+noted survivors sent: 8 killed; 7 survived and settled; 17 survived and NOT settled (a named test failed at BC's baseline for 16, was skipped
+for 1); 2 `error`, 1 `no-coverage`. The merged report says only "55 survivors, 52 of them measured on BC".
+
+1. **A BC `survived` is settled only when both hold.** It applies to every `noted` row:
+   - every test the `[v3-refused-test-nearby]` note names is in the BC report's `baselinePassed`;
+   - every test in the v3 row's `coveringTests` is in the BC row's `coveringTests`, and not in its `prune.prunedTests`. Without this, a test
+     that covered the mutant on v3 could be red or left out on BC, and nobody would have run it on the mutant there.
+
+   Names are compared whole, without case; never by prefix, never split at a dot. A row with only the reader tag names no tests, so only the
+   second condition applies. A BC kill settles, other than an R1121 stub kill, which stays in `bcStubKills`.
+2. **Every noted row that BC did not settle is counted, with one reason.** The first that applies, in this order:
+
+   | reason | when |
+   |---|---|
+   | `bc-error` | BC `error` |
+   | `bc-no-coverage` | BC `no-coverage` |
+   | `not-recorded` | the BC report has no `baselinePassed`; or the nearby tag stands more than once, or no name can be read from it |
+   | `no-v3-covering-test` | a `nocov-noted` row BC scored `survived`: v3 has no covering test to compare |
+   | `refused-test-failed-on-bc` | a named test is in the BC report's `unsupportedTests` and not in `notRunAtBaseline` |
+   | `refused-test-not-run-on-bc` | a named test did not pass there for any other reason |
+   | `covering-test-not-run-on-bc` | the second condition fails |
+
+   - `totals.noted: { sent, settled: { refusedTestRan, refusedTestDoesNotReach, noRefusedTest, killed }, stubKilled, notSettled: { <reason>: n } }`.
+     The parts add up to `sent`, the `noted` and `nocov-noted` rows.
+   - The settled survivors are split on purpose. "BC's coverage says the refused test does not reach it" is weaker than "it ran": a green
+     test whose coverage is missing on BC reads the same. All 7 in the evidence are of that kind.
+   - Each such row carries `notSettled: <reason>`. Provenance and the console give the count and the count per reason.
+   - **The "check first" sentence keeps the unsettled rows whose final verdict is `survived`.** A BC `no-coverage` row is not a survivor in the
+     final verdicts, so it is only in the count per reason.
+   - **Tests that passed on neither side**, one figure for the run: v3's `notRunAtBaseline` that are not in BC's `baselinePassed`. A refused test
+     in a codeunit with no covering test, and a timed-out one, stand in no note. Absent on either side: "not recorded".
+   - The note's names are read by a parser beside the writer (`refusedNearbyNote`), with shared constants and a write-then-read test.
 3. **What the choice left out:**
    - its rows get their own group, `noted-left-out`, not `unconfirmed`. Verdict and `measuredBy` stay al-runner's; `v3Note` carries the note;
    - `totals.notedLeftOut: { survivors, noCoverage }`, present only with `only-alone`, also when both are 0;
@@ -102,8 +129,15 @@ Each is one change to the code and one named test that must go red.
 | 9 | the left-out count or sentence is dropped | the totals and the console test | also the case 0 and 0 |
 | 10 | left-out rows are grouped `unconfirmed`, or lose their note | the row test | a left-out row |
 | 11 | the CLI does not pass the choice on | the wiring test | - |
-| 12 | BC's own not-run sentence is dropped | a marked row, BC `survived`, BC with an unrun test | - |
-| 13 | `no-coverage` or `error` counts as measured | all marked rows `no-coverage`; all `error` | a measured sample beside them |
+| 12 | a named test that failed on BC is read as passed | the settled test | `notRunAtBaseline: []` on BC |
+| 13 | `no-coverage` or `error` counts as settled | all noted rows `no-coverage`; all `error` | a measured sample beside them |
+| 14 | the covering-tests condition is dropped | the settled test, with the nearby tag and with only the reader tag | named test green, a v3 covering test not run on BC |
+| 15 | an empty or unreadable name list settles | `not-recorded` | the tag with no names; the tag twice |
+| 16 | a missing `baselinePassed` is read as all passed | `not-recorded` | a BC report without the field |
+| 17 | names are compared by prefix | the settled test | `T.Post` named and not passed, `T.PostTwice` passed |
+| 18 | `no-coverage` rows join the "check first" sentence | its survivors exceed the final survivors | one such row |
+| 19 | the order of the reasons changes | the reason test | a row that meets two reasons |
+| 20 | a pruned test counts as run | the settled test | a covering test in `prune.prunedTests` |
 
 **Merges that must be refused, each with its exact error:**
 
@@ -122,7 +156,7 @@ Each is one change to the code and one named test that must go red.
   show that, and it needs its own go.
 
 ## Roadmap
-R1410 is done with part 1. R1406 closed with PR-856. The choice and the two holes of part 4 get their own item.
+R1410 is done with part 1. R1406 closed with PR-856. The two holes of part 4 get one new item, which names the choice as the reason they matter.
 
 ## Not done
 - No automatic choice, and no change of the default.
