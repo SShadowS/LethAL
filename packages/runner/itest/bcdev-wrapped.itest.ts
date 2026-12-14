@@ -266,6 +266,18 @@ async function main(): Promise<void> {
     printWrappedTable(fenced.report, "fenced");
     const hub = await leg("hub", "procedure");
     printWrappedTable(hub.report, "hub");
+    // R1412: no check reads the kills' positions, so print them. Print only.
+    for (const [name, { report }] of [
+      ["fenced", fenced],
+      ["hub", hub],
+    ] as const)
+      console.log(
+        `  wrapped figures (${name}): groupedCalls=${report.groupedCalls} warmKills=${report.warmKills} killPositions=${JSON.stringify(
+          report.mutants
+            .filter((m) => m.verdict === "killed" && (m.killPosition ?? 1) > 1)
+            .map((m) => `${m.mutantCode} ${m.file}:${m.line} ${m.operatorName} @${m.killPosition}`),
+        )}`,
+      );
     const problems: string[] = [];
     for (const [leg, r] of [
       ["fenced", fenced],
