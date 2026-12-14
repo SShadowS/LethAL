@@ -163,6 +163,7 @@ import {
 import {
   LOGIN_REPLAY_FACT,
   STOP_GROUPS_FACT,
+  type V3MeasureFacts,
   baselineBatchingOffReason,
   carryWalkOffReason,
   echoDropOffReason,
@@ -174,7 +175,6 @@ import {
   sleepRuleLine,
   sleepRuleRetiredFor,
   stopGroupsFor,
-  type V3MeasureFacts,
 } from "./al-runner-v3-pins";
 import {
   FRESH_PROBE_ENV,
@@ -4208,6 +4208,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   private baselineRefused = new Map<number, Set<string>>();
   private dotnetHelperWarned = false;
   private testPathsWarned = false; // R811
+  /** R1391: the codeunits `al-runner-v3-warmup-mid-cut` has named. */
+  private readonly midCutNoted = new Set<number>();
   /** R885: the build named by v3's "test data is off" note, once seen; `""` when it names none. */
   private testDataOffBuild: string | undefined;
   private testDataOffWarned = false;
@@ -4286,6 +4288,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       this.dotnetHelperWarned = false;
       this.pinnedNotCurrentWarned = false;
       this.testPathsWarned = false;
+      this.midCutNoted.clear();
       this.testDataOffWarned = false;
       // R904: and the note itself, so a session after the cache was filled is not stopped on the
       // last session's data-off line.
@@ -10629,7 +10632,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
    * an unkept refusal, which R612 and R786 must still see); and at least one test of `cu` still runs (never empty
    * against empty). Otherwise, and in an unflagged request (`withRefusedCut` false: a never-flagged codeunit, a
    * baseline/discovery mismatch, where no tail cut goes out), R1004's cut, as before PR-741: R1388's hazard stays
-   * there. A mid cut makes the request gapped, so the whole request goes out unflagged: R1004's request.
+   * there, and `noteMidCuts` names it (R1391). A mid cut makes the request gapped, so the whole request goes out
+   * unflagged: R1004's request.
    */
   private readonly warmupExcluded: ExcludedFn = (cu, _group, withRefusedCut) => {
     const r1004 = this.leftOutNames(cu);
@@ -10672,7 +10676,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         this.warmupExcluded,
       );
     const answer = await send();
-    if (!answer.selectedOnly) return answer;
+    if (!answer.selectedOnly) return this.noteMidCuts(answer);
     const gaps = new Map<number, string[]>();
     for (const e of answer.sent) {
       if (e.echo || e.call !== undefined) continue;
@@ -10696,7 +10700,48 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     // still holds. R960's first-warm-up fallback (`warmups === 1`) then no longer fires for it: a batch refusal of the
     // re-send fails by name.
     lane.stats.warmups += 1;
-    return send();
+    return this.noteMidCuts(await send());
+  }
+
+  /**
+   * R1391: names each codeunit whose warm-up left out a test but ran one after it (a mid cut), once per session, with
+   * why the tail cut was not taken (`warmupExcluded`). Said before the warm-up is judged: a mid cut can turn other
+   * tests' rows into refusals (R1390), so the next line may be `al-runner-v3-entries-warmup-disagrees`. A flagged
+   * request has no mid cut.
+   */
+  private noteMidCuts(answer: SendAnswer): SendAnswer {
+    const found: string[] = [];
+    for (const e of answer.sent) {
+      if (e.echo || e.call !== undefined || this.midCutNoted.has(e.codeunit)) continue;
+      const cu = e.codeunit;
+      const order = this.baselineOrder(cu);
+      const isMid = (gone: readonly boolean[]) => gone.lastIndexOf(false) > gone.indexOf(true);
+      const gone = effectiveExclusion(cu, order, e.excludeTests);
+      if (!gone.includes(true) || !isMid(gone)) continue;
+      this.midCutNoted.add(cu);
+      const tail = effectiveExclusion(
+        cu,
+        order,
+        this.warmupExcluded(cu, { mutantId: e.mutantId, codeunits: [cu] }, true),
+      );
+      const known = new Set(this.discoveredNames.get(cu) ?? []);
+      const run = new Set(order);
+      const why = this.neverFlag.has(cu)
+        ? "al-runner's test scan missed a test of it, so it is never flagged"
+        : run.size !== known.size || order.some((n) => !known.has(n))
+          ? "its baseline tests are not its discovered tests"
+          : isMid(tail)
+            ? "the tail cut would leave no test, or hide a row the warm-up must see"
+            : "another entry of the request kept it from being flagged";
+      const cut = order.filter((_, i) => gone[i] === true);
+      found.push(`codeunit ${cu} without ${cut.join(", ")} (${why})`);
+    }
+    if (found.length > 0)
+      this.notify(
+        "al-runner-v3-warmup-mid-cut",
+        `[lethal] al-runner-v3-warmup-mid-cut: the warm-up left out a test the baseline refused but ran tests after it: ${found.join("; ")}. Such a cut can make al-runner refuse other tests of the codeunit. If the session now stops with al-runner-v3-entries-warmup-disagrees on one of these codeunits, look here first (R1391, R1388)`,
+      );
+    return answer;
   }
 
   /** R1004: the baseline rows a warm-up entry is compared with, without the tests its request left out (PR-741: the

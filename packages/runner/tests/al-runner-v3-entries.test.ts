@@ -5687,6 +5687,7 @@ describe("R1004: the warm-up leaves out the tests the baseline refused by name",
     expect(cuOf(warmups[0])).toEqual([`Codeunit${CU}.B`, `Codeunit${CU}.C`]);
     expect(cuOf(warmups[1])).toEqual([`Codeunit${CU}.B`]);
     expect(seen).toContain("al-runner-v3-selected-only-scan-gap");
+    expect(seen).toContain("al-runner-v3-warmup-mid-cut"); // R1391: the re-sent cut is B alone
     expect(r.serve.daemons).toHaveLength(1); // re-sent on the daemon it proves
     expect(r.serve.closes).toEqual([]);
   });
@@ -5709,6 +5710,94 @@ describe("R1004: the warm-up leaves out the tests the baseline refused by name",
     await r.b.prefetchMutants(plans(["M0001"], [ref("B")])).catch(() => {});
     expect(warmupEntry(r)?.excludeTests).toEqual([`Codeunit${CU}.A`]);
     expect(r.serve.requests[0]?.body.runSelectedOnly).toBeUndefined();
+  });
+
+  describe("R1391: a warm-up that goes out with a mid cut says so", () => {
+    const CODE = "al-runner-v3-warmup-mid-cut";
+    /** The rows of each codeunit in order; a name ending in `!` is refused by name, so R1004 leaves it out. */
+    const rowsOf =
+      (tests: Record<number, string[]>, flipped = ""): RowsFn =>
+      (m, cu, d, n, seen, ex) =>
+        tests[cu]?.map((t) => {
+          const method = t.replace("!", "");
+          const refused = t.endsWith("!") || (method === flipped && (ex ?? []).length > 0);
+          return refused
+            ? { method, status: "error" as const, notRun: true, message: REFUSAL }
+            : { method, status: "pass" as const };
+        }) ?? allPass(m, cu, d, n, seen, ex);
+    const suiteOf = (tests: Record<number, string[]>) =>
+      Object.entries(tests).flatMap(([cu, ts]) =>
+        ts.map((t) => ref(t.replace("!", ""), Number(cu))),
+      );
+    /** The notices of one session after `mutants` prefetches, and the last prefetch's result. */
+    const session = async (
+      tests: Record<number, string[]>,
+      o: { flipped?: string; discovered?: readonly TestMethodRef[]; mutants?: string[] } = {},
+    ) => {
+      const suite = suiteOf(tests);
+      const r = asSource(
+        await rig({
+          suite,
+          serve: { rows: rowsOf(tests, o.flipped) },
+          extra: { daemonMaxRequests: 1 },
+        }),
+        "explicit",
+      );
+      await baseline(r.b, suite);
+      if (o.discovered !== undefined) r.b.useDiscoveredTests(o.discovered);
+      const seen: string[][] = [];
+      r.b.setNotify((c, m) => seen.push([c, m]));
+      const keep = suite.filter((t) => !tests[t.codeunitId]?.includes(`${t.method}!`));
+      let out: unknown;
+      for (const id of o.mutants ?? ["M0001"])
+        out = await r.b.prefetchMutants(plans([id], keep)).catch((e: unknown) => e);
+      return { r, out, notes: seen.filter(([c]) => c === CODE).map(([, m]) => m ?? "") };
+    };
+
+    // Red: drop either `noteMidCuts` call, the `isMid(tail)` reason, or the once-per-session set.
+    test("each codeunit once per session, over two daemons, with its own reason", async () => {
+      const { r, notes } = await session(
+        { [CU]: ["A", "B!", "C"], [CU2]: ["A!", "B"] },
+        { mutants: ["M0001", "M0002"] },
+      );
+      expect(r.serve.daemons.length).toBeGreaterThan(1);
+      expect(notes).toHaveLength(1);
+      expect(notes[0]).toContain(
+        `codeunit ${CU} without b (another entry of the request kept it from being flagged); codeunit ${CU2} without a (the tail cut would leave no test, or hide a row the warm-up must see)`,
+      );
+    });
+
+    test("a codeunit whose baseline is not its discovered tests", async () => {
+      const tests = { [CU]: ["A", "B!", "C"] };
+      const { notes } = await session(tests, { discovered: [...suiteOf(tests), ref("D")] });
+      expect(notes).toHaveLength(1);
+      expect(notes[0]).toContain("(its baseline tests are not its discovered tests)");
+    });
+
+    // Red: note it after the warm-up is judged.
+    test("it is said before the stop it explains", async () => {
+      const { out, notes } = await session({ [CU]: ["A!", "B", "C"] }, { flipped: "C" });
+      expect(String(out)).toContain("al-runner-v3-entries-warmup-disagrees");
+      expect(notes).toHaveLength(1);
+    });
+
+    // Red: name every entry that leaves a test out.
+    test("no notice for a tail cut, flagged or not, nor with no cut", async () => {
+      const gap = [ref("A"), ref("B"), ref("D")];
+      for (const [tests, discovered] of [
+        [{ [CU]: ["A", "B!", "C"] }, undefined],
+        [{ [CU]: ["A", "B!"] }, gap],
+        [{ [CU]: ["A", "B"] }, undefined],
+      ] as const) {
+        const { r, out, notes } = await session(
+          { [CU]: [...tests[CU]] },
+          discovered === undefined ? {} : { discovered },
+        );
+        expect(out).not.toBeInstanceOf(Error);
+        expect(r.serve.requests.length).toBeGreaterThan(0);
+        expect(notes).toEqual([]);
+      }
+    });
   });
 
   test("a refusal the daemon keeps (R945: Company FindSet) is not left out: the warm-up still runs it", async () => {
