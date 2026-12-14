@@ -80,6 +80,9 @@ What the figures mean:
   query is not a kind LethAL instruments, so its sites are skipped and do not change the counts
   above.
 
+**If a RunMutant is answered with HTTP 500,** save the server's memory figures and its event log for that minute BEFORE the recycle:
+the recycle deletes them, and without them R899's cause could not be proven.
+
 ## History
 
 2026-11-14 (R985, coord task R-971): `tables.baseline.json` re-recorded on `bc2` by R332's procedure for `toggle-blank-temporal` 2.0.0 (stand-in

@@ -1706,11 +1706,24 @@ describe("R885: demo data, on the one-shot path", () => {
     // ...nor a named file when the build ships no sidecar.
     expect(await resolveDotnetSidecar(other, bin, gated)).toEqual({ path: other });
     expect(await resolveDotnetSidecar(false, bin, row)).toEqual({});
-    // No sidecar in the row: nothing.
-    expect(await resolveDotnetSidecar(undefined, bin, gated)).toEqual({});
+    // No sidecar in the row and none beside the binary: nothing.
+    const plain = join(dir, "plain", "al-runner");
+    expect(await resolveDotnetSidecar(undefined, plain, gated)).toEqual({});
+    // R1351: none in the row (or only a note) but a file beside the binary: al-runner loads it, so it is said by path and
+    // sha, also under `false`, and never as "the helper inside its own binary".
+    for (const row2 of [gated, { ...gated, dotnetSidecarNote: "sidecar build failed: x" }]) {
+      for (const configured of [undefined, false] as const) {
+        const seen = await resolveDotnetSidecar(configured, bin, row2);
+        expect(seen.path).toBeUndefined();
+        expect(seen.unrecorded).toBe(true);
+        expect(seen.warning).toContain(dll);
+        expect(seen.warning).toContain(sha256);
+        expect(seen.warning).not.toContain("inside its own binary");
+      }
+    }
     // R1254 (PR-517): a row that says WHY it has none (its sidecar build failed) is said by name, never run silently.
     // Red: drop the note's warning (the old silent `{}`).
-    const noted = await resolveDotnetSidecar(undefined, bin, {
+    const noted = await resolveDotnetSidecar(undefined, plain, {
       ...gated,
       dotnetSidecarNote: "sidecar build failed: dotnet publish: exit 1",
     });
@@ -1726,13 +1739,33 @@ describe("R885: demo data, on the one-shot path", () => {
         dotnetSidecarNote: "sidecar build failed: x",
       }),
     ).toEqual({ path: other });
-    // A changed file is warned about, never passed.
+    // R1351: the note never says .NET types are simply refused; al-runner runs its embedded helper.
+    expect(noted.warning).toContain("the .NET helper inside its own binary");
+    // R1351: a CHANGED file beside the binary is refused by name, with both hashes: al-runner loads it whatever LethAL
+    // passes. `false` passes nothing, so it does not help; a named file does (it outranks the one beside the binary).
     await writeFile(dll, "tampered");
-    const changed = await resolveDotnetSidecar(undefined, bin, row);
-    expect(changed.path).toBeUndefined();
-    expect(changed.warning).toContain("not used");
+    const tampered = createHash("sha256").update("tampered").digest("hex");
+    for (const configured of [undefined, false] as const) {
+      const refused = await resolveDotnetSidecar(configured, bin, row).catch((e: unknown) => e);
+      expect(String(refused)).toContain("al-runner-v3-dotnet-sidecar-changed");
+      expect(String(refused)).toContain(dll);
+      expect(String(refused)).toContain(tampered);
+      expect(String(refused)).toContain(sha256);
+    }
+    expect(await resolveDotnetSidecar(copy, bin, row)).toEqual({ path: copy });
+    // The changed file itself, named on purpose, runs; its warning does not call it another build's file.
+    const self = await resolveDotnetSidecar(dll, bin, row);
+    expect(self.path).toBe(dll);
+    expect(self.warning).toContain(tampered);
+    expect(self.warning).not.toContain("not this al-runner build's own sidecar");
+    expect(self.warning).not.toContain("Remove the setting");
+    // R1351: a MISSING file is a warning that says what runs instead.
     await rm(dll);
-    expect((await resolveDotnetSidecar(undefined, bin, row)).warning).toContain("missing");
+    const missing = await resolveDotnetSidecar(undefined, bin, row);
+    expect(missing.path).toBeUndefined();
+    expect(missing.warning).toContain(`${dll} is missing`);
+    expect(missing.warning).toContain("the .NET helper inside its own binary");
+    expect(await resolveDotnetSidecar(false, bin, row)).toEqual({});
     // R998: with the build's own file gone, a named file is still compared with the hash `.gated` recorded.
     const gone = await resolveDotnetSidecar(other, bin, row);
     expect(gone.path).toBe(other);
