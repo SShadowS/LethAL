@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**90 of 1380 records have work left (`tracked: PR-NNN` names the coord task).**
+**91 of 1381 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -1428,6 +1428,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1411** · LethAL advises `alRunnerV3.noClient`, but on Document Output al-runner refuses every test codeunit it tried without a client, and no LethAL message says that the setting is the cause · [R1411.md](docs/roadmap/R1411.md) · done (b73c859ce)
 - **R1413** · v3: since the echo drop, LethAL waits for each test timeout twice: a request without echoes that is cut has no entry summaries, so nothing proves its rows, and it is sent again with echoes · [R1413.md](docs/roadmap/R1413.md) · done (7097bb897)
 - **R1423** · The report says `reliability: full` on a run that was stopped early and on a hybrid run's BC half, so a reader of that field alone takes a part's score for the project's · [R1423.md](docs/roadmap/R1423.md) · tracked: PR-877
+- **R1424** · verify.ts did not run two steps CI runs, so VERIFY passed and CI failed on a Rust test · [R1424.md](docs/roadmap/R1424.md) · tracked: PR-876
 
 ---
 

@@ -83,6 +83,10 @@
  * they went: the `test DBs:` line counts them per worker. `pressure at start:` and `pressure at
  * end:` give Linux's io and cpu stall figures (PSI), also kept in the ledger, so a timeout can be
  * read against the disk's state at the time.
+ *
+ * R1424 (the native parser). A full run, and a partial one that names `engine`, also runs the parser's Rust tests and the
+ * notices check, as CI does, before the test step. Without cargo or the pinned clang they are skipped by name, also in the
+ * receipt; see verify-native.ts for when that is a failure.
  */
 
 import { createHash } from "node:crypto";
@@ -104,6 +108,7 @@ import {
   describeSleepVerdict,
   readSleepVerdict,
 } from "../packages/runner/src/sleep-log.ts";
+import { type NativeIo, missingNativeTool, nativeStep } from "./verify-native";
 
 const REPO_ROOT = join(import.meta.dir, "..");
 
@@ -1703,6 +1708,8 @@ export interface VerifyIo extends TestStepIo {
    * and never VOID. `undefined` from it means there is no log on this host.
    */
   readonly sleepVerdict?: (startMs: number, endMs: number) => SleepVerdict | undefined;
+  /** R1424: the native parser's checks. */
+  readonly native: NativeIo;
 }
 
 /** The whole run. Prints each line as it goes and returns them all, plus the exit code. */
@@ -1771,13 +1778,15 @@ export async function runVerify(
         : `ledger: unavailable (${"error" in atEnd ? atEnd.error : ""}); overlap not recorded`,
     );
   };
+  // R1424: what the receipt must add when the native checks did not run.
+  let nativeNote = "";
   const done = (
     code: number,
     summary: TestSummary | null,
     rerun?: TimeoutRerun,
   ): { code: number; lines: string[] } => {
     ledgerEnd(code === 0, summary);
-    say(receipt(mode, code === 0, summary, guardOff, (io.now() - t0) / 1000, rerun));
+    say(receipt(mode, code === 0, summary, guardOff, (io.now() - t0) / 1000, rerun) + nativeNote);
     return { code: exitCode(mode, code), lines };
   };
 
@@ -1794,9 +1803,24 @@ export async function runVerify(
   say("typecheck: ok");
   const removed = io.cleanDist();
   say(`clean dist: removed ${removed.length} (${removed.join(", ") || "none present"})`);
+  const ci = ciVariable(io.env);
+  if (
+    mode.kind === "full" ||
+    (mode.kind === "packages" && mode.paths.includes("packages/engine"))
+  ) {
+    const native = await nativeStep({
+      io: io.native,
+      ci: ci !== undefined,
+      git: (args) => io.git(args),
+      exec: async (cmd) => io.exec(cmd, io.env),
+      log: (output) => io.log(output),
+    });
+    for (const l of native.lines) say(l);
+    if (!native.ok) return done(1, null);
+    if (native.skipped !== undefined) nativeNote = ` -- ${native.skipped}`;
+  }
   // R616b: one verify at a time on the test step; typecheck above stays parallel.
   let slot: Slot | undefined;
-  const ci = ciVariable(io.env);
   if (ci !== undefined) {
     say("verify slot: skipped (CI)");
   } else if (io.slot === undefined) {
@@ -1923,6 +1947,7 @@ async function main(argv: readonly string[]): Promise<number> {
       pressure: () => pressureText((p) => readFileSync(p, "utf8")),
       // PR-584: the server1 suspend log (LETHAL_SLEEP_LOG, default /coord/host/sleep.jsonl).
       sleepVerdict: (startMs, endMs) => readSleepVerdict(startMs, endMs),
+      native: { missingTool: () => missingNativeTool() },
       slot: {
         path: slotPath(process.env[LEDGER_ENV] || LEDGER_PATH),
         pid: process.pid,

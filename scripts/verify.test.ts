@@ -171,6 +171,7 @@ describe("A2 a partial run never reads as full, over EVERY line it prints", () =
         return t;
       },
       print: () => {},
+      native: { missingTool: () => undefined },
     };
   }
   for (const argv of [["--changed"], ["--changed=abc"], ["runner"], ["runner", "engine"]]) {
@@ -1212,6 +1213,7 @@ describe("R622 the verify ledger", () => {
         return t;
       },
       print: () => {},
+      native: { missingTool: () => undefined },
       ledger,
     };
   }
@@ -1527,6 +1529,7 @@ describe("R616b one full verify at a time (the slot lock)", () => {
         return t;
       },
       print: () => {},
+      native: { missingTool: () => undefined },
       ...over,
     };
     return { io, execs };
@@ -1714,6 +1717,7 @@ describe("R616b a longer per-test timeout only under measured io pressure", () =
         return t;
       },
       print: () => {},
+      native: { missingTool: () => undefined },
       pressure: () => press("12.00"),
     });
     expect(r.lines).toContain("per-test timeout: 15000 ms (io full avg10 12.00 >= 5)");
@@ -1738,6 +1742,7 @@ describe("R616b a longer per-test timeout only under measured io pressure", () =
         return t;
       },
       print: () => {},
+      native: { missingTool: () => undefined },
       pressure: () => press(reads++ === 0 ? "0.00" : "12.00"),
     });
     expect(r.lines).toContain(`pressure at start: ${press("0.00")}`);
@@ -2405,6 +2410,7 @@ describe("PR-584 a failure on time across a logged server1 suspend is VOID, neve
         return t;
       },
       print: () => {},
+      native: { missingTool: () => undefined },
       ...(sleepVerdict !== undefined ? { sleepVerdict } : {}),
     };
   }
