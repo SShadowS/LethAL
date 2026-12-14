@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**95 of 1378 records have work left (`tracked: PR-NNN` names the coord task).**
+**96 of 1379 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -453,6 +453,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1412** · bcdev's kill ledger can hide a kill when it swaps two tests of the SAME codeunit: state the first test leaves in the BC session also reaches the next test of its codeunit, but the second walk (R1174) only looks for tests of different codeunits that changed places · [R1412.md](docs/roadmap/R1412.md) · tracked: PR-863
 - **R1414** · `confirm-merge` counts a mutant as measured on BC when BC did not settle it: on one stored DO pair, 20 of 35 noted survivors · [R1414.md](docs/roadmap/R1414.md) · done (29df085ae)
 - **R1415** · A newer `error` row keeps an earlier kill or survivor of the same mutant from being reused (R1409's rule), also when the error only means that red tests cover the mutant; the run that writes such rows does not say it, the later resume does · [R1415.md](docs/roadmap/R1415.md) · closed 2026-12-14 — no stored run shows the case, and the resume names the blocked mutants
+- **R1419** · al-runner v3: with several `--operator` flags the recheck of withheld kills could refuse to run, so every withheld kill stayed `error`; the report did not say why · [R1419.md](docs/roadmap/R1419.md) · tracked: PR-867
 
 ## Product gaps a real project hits
 
