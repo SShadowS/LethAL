@@ -1241,9 +1241,11 @@ new test is what might kill them.
 
 **The order of a mutant's tests on BC (R1412).** Every mutant's tests run in one fixed order: the test that covers the least code first, then by
 name. Before R1412 the tests that had already killed a mutant in the same procedure ran first (the kill ledger). That order could hide a kill: in one test
-codeunit, test A leaves state behind and test B fails only on that state. Once B had killed one mutant it ran before A, passed, and the next mutant was
-reported `survived`. `--kill-ledger` brings the old order back, with the caveat `kill-ledger-on`. Two things to know:
+codeunit, test A leaves state behind (a value in a single-instance codeunit, for example) and test B fails only on that state. Once B had killed one mutant it
+ran before A, passed, and the next mutant was reported `survived`. Measured on BC on a fixture built for it: four of 52 survivors. Nobody has measured how often it
+happens in a real app. `--kill-ledger` brings the old order back, with the caveat `kill-ledger-on`. Three things to know:
 - **The fixed order is not your CI's order.** CI runs a codeunit's tests as they are declared, so a kill that needs that order can still be missed (R1235).
+- **A few mutants can move from killed to survived:** those whose killing test failed only because the old order ran another test before it.
 - **A one-time cost on upgrade.** The two orders never share verdicts. The first `--skip-known-survivors` run after the upgrade skips nothing. An unfinished
   run from before it needs `--kill-ledger` to resume, and every other resume rule still applies. `lethal verify` always uses the fixed order on BC.
 

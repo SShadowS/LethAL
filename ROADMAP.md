@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**91 of 1386 records have work left (`tracked: PR-NNN` names the coord task).**
+**89 of 1387 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -509,7 +509,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R192** · `--resume` redeploys and re-baselines EVERY batch, including one whose mutants are all carried, so each resume on a hosted sandbox costs about nine minutes before a single new mutant runs · [R192.md](docs/roadmap/R192.md) · done — both halves 2026-09-02. Half 1 (`batchCarriesEntirely` / `replayCarriedBatch`): a batch whose every…
 - **R195** · `lethal doctor` has no company check, so a wrong `company` surfaces as a 404 inside the control-version check, with the configured name but not the ones that exist · [R195.md](docs/roadmap/R195.md) · done (`HarnessVerifier.fetchCompanies`, doctor `company` check) — 2026-09-02, same day. Reads BC's own…
 - **R197** · Covering tests run in discovery order, so a kill lands at position 9.4 on average when a test that already killed in the same procedure would have landed it first 81% of the time: 2,476 passing calls, 21 minutes, on one real run · [R197.md](docs/roadmap/R197.md) · done (`packages/runner/src/test-order.ts`, `orderCoveringTests`) — 2026-09-02, same day, landed with R193 in…
-- **R199** · The mutation-elements export renders a narrowed run as a full project's page, and the first real consumer hand-wrote a scope banner within minutes of the run finishing · [R199.md](docs/roadmap/R199.md) · tracked: PR-873
+- **R199** · The mutation-elements export renders a narrowed run as a full project's page, and the first real consumer hand-wrote a scope banner within minutes of the run finishing · [R199.md](docs/roadmap/R199.md) · done (ab913943f)
 - **R201** · A stranded mutant's skip lasted exactly one resume: the skip note did not match `isStrandedNote`, so the resume after a resume re-ran the hang, and the first field run patched its database between iterations to stay skipped · [R201.md](docs/roadmap/R201.md) · done (`STRANDED_SKIP_NOTE` moved beside the detector in `resume.ts`, `isStrandedNote` recognises it)…
 - **R205** · A source file that changes on disk between session start and batch staging is instrumented from a stale parse: a mid-edit file with a missing `end;` produced a dispatch chain that repeated the file's tail 21 times, alc refused batch 0, and bisection blamed the environment; a test app republished under a running baseline was refused as stale · [R205.md](docs/roadmap/R205.md) · done (f6c789bf)
 - **R213** · `ModifyAll(Field, Value, true)` clears R13's bar and `DeleteAll(true)` does not, measured — extend `swap-modify-flag` to the first only · [R213.md](docs/roadmap/R213.md) · closed 2026-10-05 — RULING: not built. R213's probe read the LAST argument, so `ModifyAll(F, true)`…
@@ -694,7 +694,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 
 - **R7** · al-runner's `asserterror` never fails a test · [R007.md](docs/roadmap/R007.md) · done (Wave 1 Stream D — startup canary measures the real binary each session)
 - **R9** · `itest:tables` runs its session once · [R009.md](docs/roadmap/R009.md) · done (86fb417 — runs twice, asserts verdict-identical; live-verified)
-- **R14** · Stay on the newest tree-sitter-al · [R014.md](docs/roadmap/R014.md) · tracked: PR-751
+- **R14** · Stay on the newest tree-sitter-al · [R014.md](docs/roadmap/R014.md) · done (5e39549fe)
 - **R17** · The env-tool crash-recovery record has a writer and no reader · [R017.md](docs/roadmap/R017.md) · done (f616885)
 - **R18** · `envTool` + `--backend al-runner` is silently ignored · [R018.md](docs/roadmap/R018.md) · done (f616885)
 - **R19** · The prepublish step and the control-app republish both happen BEFORE the lease is acquired · [R019.md](docs/roadmap/R019.md) · done — for the half that is possible; the other half is impossible by construction. The entry says "move both…
@@ -1320,7 +1320,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1274** · PR-537's shaped-survivor recheck re-ran survivors under `method` for a shaped codeunit that v3 `auto` had already run under `method`: no kill possible, and on Microsoft PaymentPractices 323 survivors and 266 s, 16% of the session · [R1274.md](docs/roadmap/R1274.md) · done (6d17c5522) — PR-540: shaped codeunits auto already ran under method are not rechecked, reported as…
 - **R1275** · Keep candidate: al-runner's "XmlPort import without SetSource" refusal closes the serve daemon on every hit; on Microsoft's ServiceDeclaration one mutant's refusal closed it 54 times and tripped the daemon-churn guard (about 345 of 853 mutants unscored); BC answers both shapes (#8024, data sent) · [R1275.md](docs/roadmap/R1275.md) · tracked: PR-823
 - **R1276** · The daemon-churn guard's unit: one mutant's refusals can stop a whole session (ServiceDeclaration: one mutant closed the daemon 50 times in a row, then about 345 mutants went unscored); proposed: a per-mutant cap of 9 refusal closes beside the unchanged session guard · [R1276.md](docs/roadmap/R1276.md) · done (d482c0697, PR-545) — a per-mutant cap of 9 LIVE refusal closes; a capped finish does not reset the…
-- **R1277** · DO's refusal families by coverage cost (c6): of the top 6, five are still refused on main-652f16918 (#8592's new key shape, #8254, #8219, #8486, #8213) and #8172's shape now runs; BC 28.4 answers every refused shape, so all five went to al-runner as data and nothing needed a new issue · [R1277.md](docs/roadmap/R1277.md) · tracked: PR-774
+- **R1277** · DO's refusal families by coverage cost (c6): of the top 6, five are still refused on main-652f16918 (#8592's new key shape, #8254, #8219, #8486, #8213) and #8172's shape now runs; BC 28.4 answers every refused shape, so all five went to al-runner as data and nothing needed a new issue · [R1277.md](docs/roadmap/R1277.md) · tracked: PR-871
 - **R1279** · A hybrid run (al-runner-v3's verdict where a gate trusts it, BC for the rest) could trust 43-55% of DO's mutants (46-77% of BC's test time) once upstream #8002 is fixed: built (PR-556), not yet usable (no proven configuration) · [R1279.md](docs/roadmap/R1279.md) · tracked: PR-775
 - **R1282** · What stands between al-runner's verdicts and BC's on DO (PR-551): over 6,953 joined mutants, v3 current misses 781 BC kills (777 of them #8002) and adds 117 (112 are tests BC's headless session cannot pass); a safe trust rule saves about 0.5% of BC's time today and would cover 94% of mutants once #8002, and on Queue #7854's system-table permission denial, are fixed · [R1282.md](docs/roadmap/R1282.md) · tracked: PR-860
 - **R1283** · Lever #1 of the hybrid gate (PR-563: 207 Email rows, 46,850 s of BC time held by G5) is COMPANY STATE, not al-runner: bc4's company has a "CDO Setup" row, so DO's license gate opens and the test reaches template discovery; al-runner's fresh company has none, so DO runs unlicensed on that path · [R1283.md](docs/roadmap/R1283.md) · closed 2026-12-10 — merged into R1279: the project's reference has no such setup row (answered), so v3 stays…
@@ -1433,7 +1433,8 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1411** · LethAL advises `alRunnerV3.noClient`, but on Document Output al-runner refuses every test codeunit it tried without a client, and no LethAL message says that the setting is the cause · [R1411.md](docs/roadmap/R1411.md) · done (b73c859ce)
 - **R1413** · v3: since the echo drop, LethAL waits for each test timeout twice: a request without echoes that is cut has no entry summaries, so nothing proves its rows, and it is sent again with echoes · [R1413.md](docs/roadmap/R1413.md) · done (7097bb897)
 - **R1422** · The daily's scan for fixed upstream issues lost every issue of ours that upstream folded into another one · [R1422.md](docs/roadmap/R1422.md) · done (634e82a89)
-- **R1423** · The report says `reliability: full` on a run that was stopped early and on a hybrid run's BC half, so a reader of that field alone takes a part's score for the project's · [R1423.md](docs/roadmap/R1423.md) · tracked: PR-877
+- **R1423** · The report says `reliability: full` on a run that was stopped early and on a hybrid run's BC half, so a reader of that field alone takes a part's score for the project's · [R1423.md](docs/roadmap/R1423.md) · done (578fcdfbf)
+- **R1424** · verify.ts did not run two steps CI runs, so VERIFY passed and CI failed on a Rust test · [R1424.md](docs/roadmap/R1424.md) · tracked: PR-876
 
 ---
 
