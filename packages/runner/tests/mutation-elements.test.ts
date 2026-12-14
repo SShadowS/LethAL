@@ -476,15 +476,18 @@ describe("R1080: the HTML page", () => {
       ...OPTS,
       readSource: async () => evil,
     });
-    const html = toMutationElementsHtml(out);
-    const script = html.slice(html.indexOf(".report = "));
-    // Only the page's own closing tag remains: the source's `</script>` is escaped.
-    expect(html.match(/<\/script>/g)?.length).toBe(2);
-    expect(script).not.toContain("alert(1)</script>");
-    expect(html).not.toContain(String.fromCharCode(0x2028));
-    expect(html).not.toContain(String.fromCharCode(0x2029));
-    // And it still round-trips to the exact source.
-    const back = reportOf(html) as { files: Record<string, { source: string }> };
-    expect(back.files["src/X.Codeunit.al"]?.source).toBe(evil);
+    // With the viewer's text in the page too (the script's `--html`): its own escaping did nothing (PR-873).
+    for (const bundle of [undefined, "/* viewer */"]) {
+      const html = toMutationElementsHtml(out, bundle);
+      const script = html.slice(html.indexOf(".report = "));
+      // Only the page's own closing tag remains: the source's `</script>` is escaped.
+      expect(html.match(/<\/script>/g)?.length).toBe(2);
+      expect(script).not.toContain("alert(1)</script>");
+      expect(html).not.toContain(String.fromCharCode(0x2028));
+      expect(html).not.toContain(String.fromCharCode(0x2029));
+      // And it still round-trips to the exact source.
+      const back = reportOf(html) as { files: Record<string, { source: string }> };
+      expect(back.files["src/X.Codeunit.al"]?.source).toBe(evil);
+    }
   });
 });

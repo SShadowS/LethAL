@@ -15,6 +15,8 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 
 - **The exported HTML page says when the run was not a full one** (PR-873, R199). `lethal export --format mutation-elements-html` now starts
   the page with the run's scope, LethAL's own score, and what the viewer's "of total" figure counts. A full run's page is as before.
+  `scripts/export-mutation-elements.ts --html` writes the same page with the viewer inside it. That script's page broke when a source line
+  held `</script>`; the shipped command's page did not.
 - **The recheck of withheld kills no longer refuses a run with several `--operator` flags** (PR-867, R1419). On al-runner v3 the recheck was
   refused when one of the operators had no mutant among the ones to recheck, so every withheld kill stayed `error`. The shaped-survivor
   recheck had the same fault. When the recheck of withheld kills is skipped or fails, each one's `failureNote` now says why, and the
