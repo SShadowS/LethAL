@@ -375,8 +375,10 @@ export type Caveat =
   | "survivors-beside-unrun-tests"
   // PR-456 (R1229): a survivor was carried across a server restart that lost the database.
   | "resumed-across-restart"
-  // PR-472 (R197, R1174): `--no-kill-ledger` was on (bcdev only).
+  // PR-472: `--no-kill-ledger` in a run made before R1412, when the ledger was the default. New runs never raise it.
   | "kill-ledger-off"
+  // R1412: `--kill-ledger` was on (bcdev only).
+  | "kill-ledger-on"
   // PR-479: a bcdev-client run with coverage OFF, and no other: a survivor may be a mutant no test reached.
   | "client-no-coverage"
   // PR-511: every report of a bcdev-client run, coverage on or off: the mode's open risks.
@@ -1083,24 +1085,30 @@ export const CAVEAT_INTERPRETATIONS: Record<Caveat, Interpretation> = {
   },
   "kill-ledger-off": {
     meaning:
-      "`--no-kill-ledger` was on: every mutant's covering tests ran in the no-ledger order " +
-      "(narrowest test first, then the name), not in the order that puts tests that already " +
-      "killed first (R197). R1174's second walk of a survivor is not needed, because the two " +
-      "orders are the same. Verdicts may differ from the default in either direction: the flag " +
-      "uses one fixed order, the same for every mutant and free of earlier kills, while the " +
-      "default reorders by earlier kills. A test whose outcome depends on the tests run before it " +
-      "can therefore pass in one order and fail in the other. `killingTest` and the cost also move. " +
-      "A kill can take more tests to reach. Measured upper " +
-      "bounds, in seconds of test time on read-only copies of real runs: dropping the ledger adds " +
-      "at most 901 (Email), 878 (Queue), 69 (Subs), 1,533 (narrow Tests-Misc) and 8,232 (E-Documents) " +
-      "to kills, while the second walk it saves cost 2,911, 2,849, 1,761, 4,495 and 0. It suits " +
-      "files with many survivors, and is worse where kills ride on long tests in other codeunits.",
+      "An earlier LethAL made this run with `--no-kill-ledger`, when the kill ledger was still the " +
+      "default: every mutant's covering tests ran in one fixed order (narrowest test first, then the " +
+      "name), whatever had killed before. That order is the default now (R1412), so a new run in it " +
+      "does not carry this caveat. A verdict can differ from a run with the kill ledger, in either " +
+      "direction, where a test's outcome depends on the tests run before it.",
     entailedNegative:
-      "Neither order is the one the project's CI runs (a test codeunit's declared order; R1235). " +
-      "The same tests are tried in another order, and a mutant is `survived` only after every " +
-      "covering test passed in that order. A verdict that differs from a default run's rests on a " +
-      "test whose outcome depends on the tests run before it, not on the mutant alone.",
+      "Not a weaker run: a mutant is `survived` only after every covering test passed. The order is " +
+      "not the one the project's CI runs (a test codeunit's declared order; R1235).",
     basis: "R1174",
+  },
+  "kill-ledger-on": {
+    meaning:
+      "`--kill-ledger` was on: tests that already killed a mutant in the same procedure ran first " +
+      "(R197), so the order of a mutant's tests depended on earlier kills. That can put a test ahead " +
+      "of another test of its own codeunit. If the moved test fails only on state the other one " +
+      "leaves behind, it passes, and the mutant is reported `survived` although the default order " +
+      "kills it. Measured on BC on a fixture built for it: 4 of 52 survivors (R1412). A survivor " +
+      "whose order crossed two test codeunits is walked a second time (R1174); one whose order " +
+      "changed only inside a codeunit is not.",
+    entailedNegative:
+      "Not a claim that any one survivor here is wrong, and not about kills: a kill is confirmed as " +
+      "always. The default order is not free of every such effect either: it is not the order the " +
+      "project's CI runs (a test codeunit's declared order; R1235).",
+    basis: "R1412",
   },
   "resumed-across-restart": {
     meaning:
@@ -4319,9 +4327,9 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
     : events.some((e) => e.type === "warning" && e.code === "run-suspend-log")
       ? "clean"
       : undefined;
-  // PR-472 - see CAVEAT_INTERPRETATIONS["kill-ledger-off"]. From the warning itself: no field.
-  if (events.some((e) => e.type === "warning" && e.code === "kill-ledger-off"))
-    caveats.push("kill-ledger-off");
+  // PR-472, R1412 - see CAVEAT_INTERPRETATIONS. From the warning itself: no field. `-off` only in an older run's events.
+  for (const code of ["kill-ledger-off", "kill-ledger-on"] as const)
+    if (events.some((e) => e.type === "warning" && e.code === code)) caveats.push(code);
   // PR-479 - see CAVEAT_INTERPRETATIONS["client-no-coverage"]. From the backend's identity and its coverage mode: on a
   // bcdev-client report with coverage OFF only. PR-511: `client-mode-risks` is on EVERY bcdev-client report.
   if (isBcdevClient(input.caps.kind)) {

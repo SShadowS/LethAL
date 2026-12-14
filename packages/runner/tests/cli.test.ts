@@ -3900,7 +3900,8 @@ describe("C02-07: flags are read or refused, never ignored", () => {
     // PR-556: --hybrid-from, --hybrid-audit and --hybrid-seed joined it (a dry run gates nothing).
     // PR-739: --al-runner-measure joined it (a dry run runs no al-runner build).
     // PR-858: --confirm-noted joined it.
-    expect(DRY_RUN_REFUSED.length).toBe(26);
+    // R1412: --kill-ledger joined it (a dry run orders no tests).
+    expect(DRY_RUN_REFUSED.length).toBe(27);
   });
 
   test("R377: --dry-run reads an optional --backend, validated as run validates it", () => {

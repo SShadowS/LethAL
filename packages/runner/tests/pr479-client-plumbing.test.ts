@@ -832,6 +832,7 @@ describe("PR-479: a client session", () => {
     ["--exclude-test", { excludeTests: ["Alpha Tests.A1"] }, ClientModeRefusedError],
     ["workers above 1", { workers: 2 }, ClientModeRefusedError],
     ["--no-kill-ledger", { killLedger: false }, KillLedgerFlagBackendError],
+    ["--kill-ledger", { killLedger: true }, KillLedgerFlagBackendError],
     ["--confirm-from", { confirm: {} as never }, ClientNeverMixedError],
     ["--stop-hung-sessions", { stopHungSessions: true }, ClientModeRefusedError],
     // PR-466, merged in: the tier-slowdown monitor watches headless bcdev runs only.
@@ -865,7 +866,7 @@ describe("PR-479: a client session", () => {
   });
 
   // Red: drop `|| isBcdevClient(caps.kind)` from `killLedgerOff` (orchestrator.ts): the client rows read [Z1, A1, A1, Z1].
-  test("R197's ledger and R1174's re-walk are off on a client run; a headless run on the same rig has both", async () => {
+  test("R197's ledger and R1174's re-walk are off on a client run; a headless --kill-ledger run on the same rig has both", async () => {
     const client = new Stub(CLIENT);
     const c = await session(client);
     expect(c.report.mutants.find((m) => m.mutantCode === "M0002")?.verdict).toBe("survived");
@@ -874,7 +875,7 @@ describe("PR-479: a client session", () => {
     expect(client.runsOf("M0003")).toEqual(["A1", "Z1"]);
     c.store.close();
     const headless = new Stub({ ...HEADLESS, coverage: "none" });
-    const h = await session(headless);
+    const h = await session(headless, { killLedger: true });
     expect(headless.runsOf("M0002")).toEqual(["Z1", "A1", "A1", "Z1"]);
     h.store.close();
   });

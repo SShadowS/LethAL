@@ -164,6 +164,8 @@ async function session(
     store,
     ...(await makeProject(testsAl)),
     selectorIds,
+    // R1412: the re-walk exists only with the kill ledger, which bcdev runs on request (al-runner-v3 always has it).
+    ...(backend.capabilities().kind === "bcdev" ? { killLedger: true } : {}),
     ...extra,
   });
   const row = (code: string) => report.mutants.find((m) => m.mutantCode === code);

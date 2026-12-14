@@ -163,6 +163,7 @@
               "workdate-changed",
               "survivors-beside-unrun-tests",
               "kill-ledger-off",
+              "kill-ledger-on",
               "resumed-across-restart",
               "client-no-coverage",
               "client-mode-risks",
