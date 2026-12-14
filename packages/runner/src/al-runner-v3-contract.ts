@@ -38,6 +38,7 @@ import {
   v3DependencySkipLines,
   v3MissingDependencyStop,
 } from "./al-runner-v3-backend";
+import { KEEP_MAIN_APP, keepCleanFact, keepKey } from "./al-runner-v3-keep-clean";
 import { baseAppJson, probeV3PredefinedSymbols } from "./al-runner-v3-probe";
 import { v3ChildEnv, v3MutantDaemonEnv } from "./al-runner-v3-seed";
 import { BC_HTTP_HUB_TEXT } from "./al-runner-v3-texts";
@@ -138,9 +139,12 @@ export interface V3Fact {
    * than `matches` fails the gate (`classifyLegC`).
    */
   readonly kind: "contract" | "defect" | "warn" | "capability";
-  readonly verdict: V3ContractVerdict | V3DefectVerdict | V3WarnVerdict;
+  /** PR-749: `unclean` is `serve-keep-clean`'s only: a kept refusal left state behind, or killed the daemon. */
+  readonly verdict: V3ContractVerdict | V3DefectVerdict | V3WarnVerdict | "unclean";
   readonly expected: string;
   readonly measured: string;
+  /** PR-749: lines the gate prints whatever the verdict is (`classifyLegC`). */
+  readonly notes?: readonly string[];
   /**
    * PR-117 (`capability` facts only): how the single (alone) request read, apart from the batch half.
    * `pass`: it was right (a `diverged` fact then means only batching is off); `fail`: the single
@@ -1289,7 +1293,13 @@ const SERVE_TEST_TIMEOUT_S = 3;
 const SERVE_DEADLINE_MS = 120_000;
 
 /** R612: `serve-keep-reasons`, a WARN fact: a moved reason only makes the daemon close. */
-async function serveKeepReasons(env: V3ProbeEnv, app: string, root: string): Promise<V3Fact> {
+async function serveKeepReasons(
+  env: V3ProbeEnv,
+  app: string,
+  root: string,
+  /** PR-749: filled with every row it read, by app and test name, for `serve-keep-clean`. */
+  originals: Map<string, ServerTestLine>,
+): Promise<V3Fact> {
   const tests = join(root, "serve-tests");
   await mkdir(join(tests, "src"), { recursive: true });
   await writeFile(
@@ -1354,6 +1364,7 @@ async function serveKeepReasons(env: V3ProbeEnv, app: string, root: string): Pro
       expected,
       "the serve request returned no test row at all (the probe's apps may not compile on this build, R705)",
     );
+  for (const t of rows) originals.set(keepKey(KEEP_MAIN_APP, t.name), t);
   const moved: string[] = [];
   const how: string[] = [];
   const unkept: string[] = [];
@@ -1448,6 +1459,7 @@ async function serveKeepReasons(env: V3ProbeEnv, app: string, root: string): Pro
     }
     const names = new Set(app.cases.map((c) => c.name));
     const famRows = res.tests.map(asLiveRow);
+    for (const t of famRows) originals.set(keepKey(app.family, t.name), t);
     for (const t of famRows)
       if (!names.has(t.name) && unkeptRefusal(t))
         unkept.push(`${app.family} (unjudged): UNKEPT ${t.name}: ${t.message ?? "(no message)"}`);
@@ -1540,6 +1552,8 @@ export interface V3ProbeEnv {
    * `V3_KEEP_APP_FAMILIES`: that fact reads `unmeasurable`.
    */
   readonly keepApps?: readonly V3KeepApp[];
+  /** PR-749: where `serve-keep-clean` writes its raw rows when it is not a plain `matches`. Absent: nowhere. */
+  readonly keepCleanEvidence?: string;
   /** R612 test hook: the `serve` daemon for `serve-keep-reasons` (default: the real binary). */
   readonly serveSpawn?: ServerSpawnFn;
   /**
@@ -3657,15 +3671,15 @@ export function judgeEntryFacts(runs: readonly EntryRun[]): V3Fact[] {
   });
 }
 
-/** PR-442: the entry facts, on two serve daemons (login replay off, on), each on the three modes. The apps are written under `root` (the probe's scratch folder, also the daemons' cwd). */
-async function entryFacts(env: V3ProbeEnv, root: string): Promise<V3Fact[]> {
+/** PR-442: the entry facts' runs (`judgeEntryFacts` reads them), on two serve daemons (login replay off, on), each on the three modes. The apps are written under `root` (the probe's scratch folder, also the daemons' cwd). */
+async function entryRuns(env: V3ProbeEnv, root: string): Promise<EntryRun[]> {
   const { runs } = await runEntryProbe(env, root, "entry-no-cross", ENTRY_CU, {
     targetAppJson: ENTRY_TARGET_APP_JSON,
     targetAl: ENTRY_TARGET_AL,
     testsAppJson: ENTRY_TESTS_APP_JSON,
     testsAl: ENTRY_TESTS_AL,
   });
-  return judgeEntryFacts(runs);
+  return runs;
 }
 
 /** The two apps of an entry probe: a target with the `active-mutant.txt` resource folder, and its tests. */
@@ -4393,6 +4407,7 @@ export async function runV3ContractProbe(env: V3ProbeEnv): Promise<V3ContractRes
         `exit ${ds.exitCode}; ${skipLines.length > 0 ? JSON.stringify(skipLines[0]) : stopsByName ? `stopped by name: ${JSON.stringify(ds.stderr.slice(0, 300))}` : `no such line; stderr ${JSON.stringify(ds.stderr.slice(-300))}`}`,
       ),
     );
+    const keepRows = new Map<string, ServerTestLine>(); // PR-749: what serve-keep-reasons read
     // serve-keep-reasons (R612): GATE-ONLY, like timeout-is-cpu. M-2: a gate passes whatever this
     // fact reads, so a session shows the gate's own reading from `.gated`, never a claimed matches.
     if (env.gateOnlyTrusted !== undefined) {
@@ -4410,7 +4425,7 @@ export async function runV3ContractProbe(env: V3ProbeEnv): Promise<V3ContractRes
             : `not re-measured in a session (gate-only); the gate read ${read} (${env.gateOnlyTrusted})`,
         ),
       );
-    } else facts.push(await serveKeepReasons(env, app, root));
+    } else facts.push(await serveKeepReasons(env, app, root, keepRows));
     // PR-114a: the eight capability facts (batch carry and the SingleInstance lane); never a refusal.
     facts.push(...(await batchCapabilityFacts(env, root)));
     // PR-342: stop-groups, GATE-ONLY (PR-256 reads the gate's reading from the build's record, never a session's).
@@ -4420,7 +4435,11 @@ export async function runV3ContractProbe(env: V3ProbeEnv): Promise<V3ContractRes
     // R1390: tail-cut-keeps-rows, GATE-ONLY; unlike the two above, its `diverged` fails the gate.
     if (env.gateOnlyTrusted === undefined) facts.push(await tailCutFact(env, root));
     // PR-442: the 14 entry-no-cross facts (two daemons), GATE-ONLY like stop-groups.
-    if (env.gateOnlyTrusted === undefined) facts.push(...(await entryFacts(env, root)));
+    // PR-749: and serve-keep-clean, GATE-ONLY too; PR-442's runs are its positive control.
+    if (env.gateOnlyTrusted === undefined) {
+      const runs = await entryRuns(env, root);
+      facts.push(...judgeEntryFacts(runs), await keepCleanFact(env, root, keepRows, runs));
+    }
     // duplicate-key-insert-raises (#5603), r9 §6 (branch F): bc1 FAILS the test at its end.
     const keys = await call(["--codeunit", "50655"], { codeunit: 50655 });
     const k = onlyRow(keys, "DuplicateNamedKey");

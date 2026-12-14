@@ -1,0 +1,460 @@
+// R1389: the leg-C fact `serve-keep-clean`. A fake daemon plants each leak; numbers in the names are the spec's red checks.
+import { afterAll, describe, expect, test } from "bun:test";
+import { existsSync, readFileSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { V3_WARN_FACTS, classifyLegC } from "../itest/al-runner-v3-gate";
+import type { ServerSpawnFn } from "../src/al-runner-server";
+import { type EntryRun, SERVE_CASES, SERVE_TESTS_AL } from "../src/al-runner-v3-contract";
+import {
+  KEEP_ADD_ROUNDS,
+  KEEP_CLEAN_FACT,
+  type KeepCell,
+  keepCleanAl,
+  keepCleanFact,
+  keepCleanRequest,
+  keepKey,
+} from "../src/al-runner-v3-keep-clean";
+import {
+  type FakeRow,
+  controlRuns,
+  entriesOf,
+  keepCleanAnswer,
+  tempFolder,
+  writeKeepFamily,
+} from "./helpers/keep-clean-fake";
+
+const root = tempFolder();
+afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+const KEPT = "NotRun: out-of-scope: use of an OutStream that was never created";
+/** A kept row of 8+ literal words, so a reworded text of it is a near miss. */
+const NEAR_ROW = "page-no-record-onopenpage";
+const REWORDED =
+  "NotRun: out-of-scope: a page opened without a record whose OnOpenPage, as the runner now explains, left Rec where its view has no row";
+const CASES = [
+  { entry: "stream-never-created", name: "Codeunit51001.Cell" },
+  { entry: "stream-never-created", name: "Codeunit51002.Cell" },
+];
+const FAMILY = { family: "fam", dir: writeKeepFamily(join(root, "fam"), CASES), cases: CASES };
+const refused = (name: string, message: string): FakeRow => ({
+  name,
+  status: "error",
+  notRun: true,
+  message,
+});
+
+type Ask = { which: "first" | "second" | "fresh"; req: Record<string, unknown> };
+type Answer = ReturnType<typeof keepCleanAnswer> & { exit?: "before" | "after" };
+interface Setup {
+  /** The rows `serve-keep-reasons` read, and what the copies answer unless `copy` is given. */
+  readonly rows?: readonly FakeRow[];
+  readonly copy?: readonly FakeRow[];
+  readonly read?: (
+    which: Ask["which"],
+    entry: string,
+    kv: Record<string, string>,
+  ) => Record<string, string>;
+  readonly edit?: (which: Ask["which"], a: Answer) => Answer;
+  readonly control?: readonly EntryRun[];
+  readonly cases?: readonly { entry: string; name: string }[];
+  readonly evidence?: string;
+}
+
+let runs = 0;
+async function measure(s: Setup = {}) {
+  const rows = s.rows ?? CASES.map((c) => refused(c.name, KEPT));
+  const asks: Ask[] = [];
+  let daemons = 0;
+  const serveSpawn: ServerSpawnFn = () => {
+    daemons += 1;
+    const queue: (string | null)[] = ['{"ready":true}'];
+    let wake: (() => void) | undefined;
+    const push = (l: string | null) => {
+      queue.push(l);
+      wake?.();
+    };
+    let exited: () => void = () => {};
+    const exit = new Promise<void>((r) => {
+      exited = r;
+    });
+    return {
+      write: (line) => {
+        const req = JSON.parse(line) as Record<string, unknown>;
+        if (req.command !== "runTests") {
+          push('{"status":"shutting down"}');
+          exited();
+          return;
+        }
+        const first = entriesOf(req)[0]?.id.startsWith("c") === true;
+        // A round is two daemons: the kept one (both requests), then the fresh one (the second request alone).
+        const which = first ? "first" : daemons % 2 === 1 ? "second" : "fresh";
+        asks.push({ which, req });
+        const def: Answer = keepCleanAnswer(
+          req,
+          s.copy ?? rows,
+          (e, kv) => s.read?.(which, e, kv) ?? kv,
+        );
+        const a = s.edit?.(which, def) ?? def;
+        if (a.exit !== "before") {
+          for (const t of a.tests) push(JSON.stringify({ type: "test", ...t }));
+          push(JSON.stringify({ type: "summary", ...a.summary }));
+        }
+        if (a.exit !== undefined) {
+          push(null);
+          exited();
+        }
+      },
+      stdout: {
+        async *[Symbol.asyncIterator]() {
+          for (;;) {
+            const next = queue.shift();
+            if (next === null) return;
+            if (next === undefined)
+              await new Promise<void>((r) => {
+                wake = r;
+              });
+            else yield new TextEncoder().encode(`${next}\n`);
+          }
+        },
+      },
+      stderr: { async *[Symbol.asyncIterator]() {} },
+      kill: () => {
+        push(null);
+        exited();
+      },
+      wait: () => exit,
+    };
+  };
+  const cases = s.cases ?? CASES;
+  const fact = await keepCleanFact(
+    {
+      alRunnerPath: "/fake/alrunner",
+      expectedVersion: "x",
+      packagesDir: "/fake/deps",
+      bcVersion: "28.0",
+      keepApps: [{ ...FAMILY, cases }],
+      serveSpawn,
+      ...(s.evidence !== undefined ? { keepCleanEvidence: s.evidence } : {}),
+    },
+    join(root, `run${runs++}`),
+    new Map(rows.map((r) => [keepKey("fam", r.name), r])),
+    s.control ?? controlRuns(),
+  );
+  return { fact, asks, gate: classifyLegC([fact], [], 1), line: fact.notes?.[0] ?? "" };
+}
+
+describe("R1389 part A: what a kept refusal leaves behind", () => {
+  test("a clean build: matches, and the text says how many cells were measured and for how many rows", async () => {
+    const { fact, gate, asks } = await measure();
+    expect(fact.verdict).toBe("matches");
+    expect(fact.measured).toMatch(/^2 refused cells, standing for 1 of \d+ keep rows/);
+    expect(fact.measured).toContain("not measured: did not refuse: main http (50670)");
+    expect(gate.outcome).toBe("pass");
+    expect(asks.map((a) => a.which)).toEqual(["first", "second", "fresh"]);
+  });
+
+  test("red 1: a row left behind that only request 2 sees: unclean, gate-fail", async () => {
+    const { fact, gate } = await measure({
+      read: (w, e, kv) => (w === "second" && e === "s1" ? { ...kv, rows: "1" } : kv),
+    });
+    expect(fact.verdict).toBe("unclean");
+    expect(fact.measured).toContain("(51002): round 1, request 2: rows=1");
+    expect(fact.measured).not.toContain("(51001): round");
+    expect(gate.outcome).toBe("gate-fail");
+  });
+
+  test("red 2: only the reader right after the cell sees it: unclean, naming that cell", async () => {
+    const { fact } = await measure({
+      read: (w, e, kv) => (w === "first" && e === "r0" ? { ...kv, rows: "1" } : kv),
+    });
+    expect(fact.verdict).toBe("unclean");
+    expect(fact.measured).toContain(
+      "fam stream-never-created (51001): round 1, right after it: rows=1",
+    );
+    expect(fact.measured).not.toContain("request 2");
+  });
+
+  test("red 4: readers with no line are never clean", async () => {
+    const { fact, gate } = await measure({ read: () => ({}) });
+    expect(fact.verdict).toBe("unmeasurable");
+    expect(gate.outcome).toBe("infra-fail");
+  });
+
+  test("red 4: one channel missing is enough", async () => {
+    const { fact } = await measure({
+      read: (_w, _e, { seq: _, ...kv }) => kv,
+    });
+    expect(fact.verdict).toBe("unmeasurable");
+    expect(fact.measured).toContain("seq not reported");
+  });
+
+  test("red 5: request 2 does not report engineKept", async () => {
+    const { fact } = await measure({
+      edit: (w, a) => (w === "second" ? { ...a, summary: {} } : a),
+    });
+    expect(fact.verdict).toBe("unmeasurable");
+    expect(fact.measured).toContain("engineKept");
+  });
+
+  test("red 6: the daemon dies after request 2, or during it: unclean", async () => {
+    for (const exit of ["after", "before"] as const) {
+      const { fact } = await measure({ edit: (w, a) => (w === "second" ? { ...a, exit } : a) });
+      expect(fact.verdict, exit).toBe("unclean");
+      expect(fact.measured, exit).toContain("the daemon died");
+    }
+  });
+
+  test("red 6: a panic text in the answer: unclean", async () => {
+    const { fact } = await measure({
+      edit: (w, a) =>
+        w === "second" ? { ...a, summary: { ...a.summary, note: "thread panicked" } } : a,
+    });
+    expect(fact.verdict).toBe("unclean");
+    expect(fact.measured).toContain("panic");
+  });
+
+  test("red 7: a live channel of the control reads its default: unmeasurable", async () => {
+    const { fact } = await measure({
+      control: controlRuns((r) => ({
+        ...r,
+        ...(typeof r.message === "string"
+          ? { message: r.message.replace("global=9", "global=0") }
+          : {}),
+      })),
+    });
+    expect(fact.verdict).toBe("unmeasurable");
+    expect(fact.measured).toContain("entry-no-cross-codeunit-global");
+  });
+
+  test("red 7 and 20: the writer's own check fails: unmeasurable, showing its message", async () => {
+    const { fact } = await measure({
+      control: controlRuns((r) =>
+        String(r.name).endsWith("B_Writer")
+          ? { ...r, status: "fail", message: "P442-WRITER-DEAD missing: rows" }
+          : r,
+      ),
+    });
+    expect(fact.verdict).toBe("unmeasurable");
+    expect(fact.measured).toContain("P442-WRITER-DEAD missing: rows");
+  });
+
+  test("red 10: unclean fails the gate, and the fact is no warn fact", async () => {
+    expect(V3_WARN_FACTS).not.toContain(KEEP_CLEAN_FACT);
+    const gate = classifyLegC([{ fact: KEEP_CLEAN_FACT, verdict: "unclean" }], [], 1);
+    expect(gate.outcome).toBe("gate-fail");
+    expect(gate.lines[0]).toContain("tell the orchestrator");
+  });
+
+  test("red 12: a cell that passes is listed, and the fact still matches", async () => {
+    const { fact } = await measure({
+      rows: [refused("Codeunit51001.Cell", KEPT), { name: "Codeunit51002.Cell", status: "pass" }],
+    });
+    expect(fact.verdict).toBe("matches");
+    expect(fact.measured).toContain("fam stream-never-created (51002)");
+    expect(fact.measured).toMatch(/^1 refused cells/);
+  });
+
+  test("no refused cell at all is unmeasurable, never matches", async () => {
+    const { fact } = await measure({
+      rows: CASES.map((c) => ({ name: c.name, status: "pass" })),
+    });
+    expect(fact.verdict).toBe("unmeasurable");
+  });
+
+  test("red 13: a reader that reads the cell's mutant resource: unclean, for the cached value and the fresh one", async () => {
+    for (const key of ["selector", "fresh"]) {
+      const { fact } = await measure({
+        read: (w, e, kv) => (w === "first" && e === "r0" ? { ...kv, [key]: "KEEP-c0" } : kv),
+      });
+      expect(fact.verdict, key).toBe("unclean");
+      expect(fact.measured, key).toContain(`${key}=KEEP-c0, sent KEEP-r0`);
+    }
+  });
+
+  test("red 15: a cell the original refused does not refuse in the copy: unmeasurable", async () => {
+    const { fact } = await measure({
+      copy: [refused("Codeunit51001.Cell", KEPT), { name: "Codeunit51002.Cell", status: "pass" }],
+    });
+    expect(fact.verdict).toBe("unmeasurable");
+    expect(fact.measured).toContain("not in the copy: pass");
+  });
+
+  test("red 17: a global variable left behind: unclean", async () => {
+    const { fact } = await measure({
+      read: (w, e, kv) => (w === "first" && e === "r1" ? { ...kv, global: "9" } : kv),
+    });
+    expect(fact.verdict).toBe("unclean");
+    expect(fact.measured).toContain("global=9");
+  });
+
+  test("the work date: the written date is a leak, another day (midnight) is not", async () => {
+    const on = async (workdate: string) =>
+      (await measure({ read: (w, _e, kv) => (w === "second" ? { ...kv, workdate } : kv) })).fact
+        .verdict;
+    expect(await on("2031-01-01")).toBe("unclean");
+    expect(await on("2026-12-15")).toBe("matches");
+  });
+
+  test("a leak wins over a missing reading", async () => {
+    const { fact } = await measure({
+      read: (w, e, kv) => (w === "first" && e === "r0" ? { ...kv, rows: "1" } : kv),
+      edit: (w, a) => (w === "second" ? { ...a, summary: {} } : a),
+    });
+    expect(fact.verdict).toBe("unclean");
+  });
+});
+
+describe("R1389: the copies and the requests", () => {
+  const cells: KeepCell[] = [
+    ["51001", "Cell", "full"],
+    ["50673", "Never", "none"],
+  ].map(([codeunit, method, writes]) => ({
+    entry: "e",
+    codeunit: codeunit ?? "",
+    method: method ?? "",
+    writes: writes as KeepCell["writes"],
+    original: KEPT,
+    unkept: false,
+  }));
+
+  test("red 18, 19: each reader is its own cell's, every request selects only, every entry has its own resource", () => {
+    const one = keepCleanRequest(1, "dir", cells);
+    const two = keepCleanRequest(2, "dir", cells);
+    expect(one.runSelectedOnly).toBe(true);
+    expect(two.runSelectedOnly).toBe(true);
+    expect(entriesOf(one).map((e) => [e.test, e.excludeTests])).toEqual([
+      ["Codeunit51001.", ["Codeunit51001.ZZ_P749Reader"]],
+      ["Codeunit51001.ZZ_P749Reader", undefined],
+      ["Codeunit50673.", ["Codeunit50673.ZZ_P749Reader"]],
+      ["Codeunit50462.ZZ_P749Reader", undefined],
+    ]);
+    expect(entriesOf(two).map((e) => e.test)).toEqual([
+      "Codeunit51001.ZZ_P749Reader",
+      "Codeunit50462.ZZ_P749Reader",
+    ]);
+    const sent = [...entriesOf(one), ...entriesOf(two)].map((e) => JSON.stringify(e.resources));
+    expect(new Set(sent).size).toBe(6);
+  });
+
+  test("red 19: in every codeunit of the main app the reader is the last test, and the cell writes first", () => {
+    const main = SERVE_CASES.map(([entry, name]): KeepCell => {
+      const [codeunit = "", method = ""] = name.replace("Codeunit", "").split(".");
+      return {
+        entry,
+        codeunit,
+        method,
+        writes: codeunit === "50673" ? "none" : "full",
+        original: KEPT,
+        unkept: false,
+      };
+    });
+    const al = keepCleanAl("main", SERVE_TESTS_AL, main);
+    for (const c of main) {
+      const start = al.search(new RegExp(`^codeunit ${c.codeunit} "`, "m"));
+      const block = al.slice(start, al.indexOf("\n}", start));
+      if (c.writes === "none") {
+        expect(block).not.toContain("P749");
+        continue;
+      }
+      const tests = [...block.matchAll(/\[Test\][\s\S]*?procedure (\w+)\(/g)].map((m) => m[1]);
+      expect(tests.at(-1), c.codeunit).toBe("ZZ_P749Reader");
+      expect(block, c.codeunit).toContain("local procedure P749Write()");
+      const body = block.slice(block.indexOf(`procedure ${c.method}()`));
+      expect(body, c.codeunit).toMatch(/^[^;]*(?:;[^;]*)*?\n {4}begin\n {8}P749Write\(\);\n/);
+    }
+    expect(al).toContain('codeunit 50462 "P749 Reader Alone"');
+  });
+
+  test("a cell without the language write keeps every other write", () => {
+    const of = (writes: KeepCell["writes"]) =>
+      keepCleanAl(
+        "fam",
+        readFileSync(join(FAMILY.dir, "src", "Cells.al"), "utf8"),
+        cells.slice(0, 1).map((c) => ({ ...c, writes })),
+      );
+    expect(of("full")).toContain("GlobalLanguage(1030);");
+    expect(of("nolang")).toBe(of("full").replace(/ *GlobalLanguage\(1030\);\n/, ""));
+  });
+
+  test("a case whose test is not in the app is refused by name", () => {
+    expect(() => keepCleanAl("fam", 'codeunit 1 "x"\n{\n}\n', cells.slice(0, 1))).toThrow(
+      "fam holds no test Codeunit51001.Cell",
+    );
+  });
+});
+
+describe("R1389 part B: an unkept cell is measured, and the gate says what to add", () => {
+  const NEAR_CASE = { entry: NEAR_ROW, name: "Codeunit51001.Cell" };
+  const reworded = (tail = ""): string => `${REWORDED}${tail}`;
+  const setup = (text: string, more: Setup = {}): Setup => ({
+    cases: [NEAR_CASE],
+    rows: [refused(NEAR_CASE.name, text)],
+    ...more,
+  });
+
+  test("red 11: reworded and clean, three rounds: the line is printed, and unkept still fails the gate", async () => {
+    const evidence = join(root, "evidence.json");
+    const { fact, line, asks } = await measure(setup(reworded(), { evidence }));
+    expect(fact.verdict).toBe("matches");
+    expect(line).toContain(`measured clean: add this wording to row ${NEAR_ROW}`);
+    expect(line).not.toContain("not measured clean");
+    expect(line).toContain(reworded());
+    expect(line).toContain(evidence);
+    expect(existsSync(evidence)).toBe(true);
+    expect(asks.length).toBe(3 * KEEP_ADD_ROUNDS);
+    const gate = classifyLegC(
+      [{ fact: "serve-keep-reasons", verdict: "unkept", measured: "x" }, fact],
+      [],
+      2,
+    );
+    expect(gate.outcome).toBe("gate-fail");
+    expect(gate.lines).toContain(line);
+  });
+
+  test("red 3: reworded, and the reader differs: no such line", async () => {
+    const { line } = await measure(
+      setup(reworded(), { read: (w, _e, kv) => (w === "second" ? { ...kv, rows: "1" } : kv) }),
+    );
+    expect(line).toContain("not measured clean: ");
+    expect(line).toContain("rows=1");
+  });
+
+  test("red 3: a leak in the third round only is enough", async () => {
+    let second = 0;
+    const { line } = await measure(
+      setup(reworded(), {
+        read: (w, _e, kv) =>
+          w === "second" && ++second === KEEP_ADD_ROUNDS ? { ...kv, rows: "1" } : kv,
+      }),
+    );
+    expect(line).toContain("not measured clean: round 3");
+  });
+
+  test("red 8: a near miss of another row", async () => {
+    const { line } = await measure({
+      cases: [{ entry: "stream-never-created", name: NEAR_CASE.name }],
+      rows: [refused(NEAR_CASE.name, reworded())],
+    });
+    expect(line).toContain(`not measured clean: its nearest keep row is ${NEAR_ROW}`);
+  });
+
+  test("red 9: an unsafe word, or a second refusal", async () => {
+    const { line } = await measure(setup(reworded(" after the time limit was reached")));
+    expect(line).toContain("not measured clean: it holds an unsafe word (time limit)");
+    const two = await measure(setup(reworded(" NotRun: out-of-scope: another")));
+    expect(two.line).toContain("not measured clean: it holds a second refusal");
+  });
+
+  test("red 14: the copy refuses with another text: no such line", async () => {
+    const { line, fact } = await measure(
+      setup(reworded(), { copy: [refused(NEAR_CASE.name, reworded(" here"))] }),
+    );
+    expect(line).toContain("not measured clean: round 1: the copy refuses with another text");
+    expect(fact.verdict).toBe("unmeasurable");
+  });
+
+  test("a dead control: no such line", async () => {
+    const { line } = await measure(setup(reworded(), { control: [] }));
+    expect(line).toContain("not measured clean: PR-442's control is dead");
+  });
+});

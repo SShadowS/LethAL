@@ -125,7 +125,7 @@ The legs:
   keyed by the binary sha256, LethAL's probe code, bcVersion, the packages folder, alc, the cache dir and the `.gated`
   commit. This gate never does: it sets `LETHAL_V3_FRESH_PROBE=1` for every session it starts, and leg C calls
   `runV3ContractProbe` directly, so the figures below are always measured fresh. The update gate runs this gate.
-- C: the contract probe, 54 facts (`runV3ContractProbe`, `V3_LEG_C_FACTS`): 9 defect, 18 contract,
+- C: the contract probe, 55 facts (`runV3ContractProbe`, `V3_LEG_C_FACTS`): 9 defect, 18 contract,
   1 warn and 8 capability (r9, below; capability since PR-114a), plus the carry fact `batch-sequential-carry`
   (PR-340), `stop-groups` (PR-342), since PR-442 the 14 `entry-no-cross-*` facts and, since PR-452,
   `stop-groups-earlier-killer` (PR-256 amendments 6-7, invented ids 50790-50792): one fresh daemon, `testIsolation`
@@ -143,7 +143,19 @@ The legs:
   fail, or the refused test did not run its first statement, or the middle cut no longer moves the second and third test,
   the fixture cannot show a broken cut. Leg C then still passes and prints
   `al-runner-v3-tail-cut-fact-weak: tail-cut-keeps-rows: fixture no longer exercises the prefix rule`: file it before that
-  build becomes `current`. The fact's own line also says whether a left-out test still ran. The 14 entry facts
+  build becomes `current`. The fact's own line also says whether a left-out test still ran. Since [[R1389]] also
+  `serve-keep-clean` (spec `docs/superpowers/specs/2026-12-13-pr749-keep-refusals-measured-at-the-gate.md`, invented ids
+  50450-50469): `serve-keep-reasons` compares only the text of a kept refusal, and this fact measures that the refused
+  test leaves nothing behind. In a copy of each app, every test that was refused in this run first writes state on all 14
+  channels of the entry facts; a reader then runs in the next entry and in the next request of the same daemon, and must
+  read what a fresh daemon reads. **An `unclean` FAILS the gate:** a later mutant could get a wrong verdict. If the build
+  is already gated, its `.gated` stays and sessions go on using it, so tell the orchestrator at once. `unmeasurable` is an
+  `infra-fail`. **It covers only keep rows with a refused test:** on edge-c45721d7d 60 tests, standing for 57 of 146 rows.
+  The fact's line gives both numbers for the build it ran on, and lists each test that was not refused as not measured.
+  When `serve-keep-reasons` reads `unkept`, the gate still fails, and this fact measures that test three times and prints
+  `measured clean: add this wording to row ...` or `not measured clean: ...` with the reason. It is gate-only and not in
+  `batchFacts`. The raw rows go to `serve-keep-clean.json` beside the receipt (the temp folder in a run by hand) when the
+  reading is not a plain `matches`. The 14 entry facts
   (`V3_ENTRY_FACTS`, spec `docs/superpowers/specs/2026-11-25-pr442-entry-no-cross-facts.md`) measure that no state
   crosses the ENTRIES of one serve request, on two mutant-shaped daemons (login replay off and on) over invented ids
   50450-50469. They are gate-only like `stop-groups`: a `diverged` never fails the gate, and leg C prints

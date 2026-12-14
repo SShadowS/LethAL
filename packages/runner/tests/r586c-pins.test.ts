@@ -194,7 +194,7 @@ describe("R586c pins: the table", () => {
 // Leg C
 // ---------------------------------------------------------------------------------------------
 
-/** The 54 facts as alpha.5 read them: 9 defect, 18 contract, 1 warn, 8 capability, the carry fact, stop-groups, the 14 entry facts, stop-groups-earlier-killer and tail-cut-keeps-rows (all matches). */
+/** The 55 facts as alpha.5 read them: 9 defect, 18 contract, 1 warn, 8 capability, the carry fact, stop-groups, the 14 entry facts, stop-groups-earlier-killer, tail-cut-keeps-rows and serve-keep-clean (all matches). */
 function alpha5Facts(): { fact: string; verdict: string; measured?: string }[] {
   const facts: { fact: string; verdict: string; measured?: string }[] = [];
   for (const d of V3_DEFECT_FACTS) {
@@ -211,8 +211,8 @@ function alpha5Facts(): { fact: string; verdict: string; measured?: string }[] {
   facts.push({ fact: V3_CARRY_FACT, verdict: "matches", measured: "ok" });
   facts.push({ fact: "stop-groups", verdict: "matches", measured: "ok" }); // PR-342
   for (const e of V3_ENTRY_FACTS) facts.push({ fact: e, verdict: "matches", measured: "ok" }); // PR-442
-  for (const f of [STOP_EARLIER_KILLER_FACT, TAIL_CUT_FACT])
-    facts.push({ fact: f, verdict: "matches", measured: "ok" }); // PR-452, R1390
+  for (const f of [STOP_EARLIER_KILLER_FACT, TAIL_CUT_FACT, "serve-keep-clean"])
+    facts.push({ fact: f, verdict: "matches", measured: "ok" }); // PR-452, R1390, R1389
   return facts;
 }
 const withFact = (
@@ -230,8 +230,8 @@ const runC = (facts: ReturnType<typeof alpha5Facts>, withPin = true) =>
   );
 
 describe("R586c leg C: the pin", () => {
-  test("the 54 facts: 9 defect, 18 contract, 1 warn, 8 capability, the carry fact (no pin entry), stop-groups, 14 entry facts, stop-groups-earlier-killer, tail-cut-keeps-rows", () => {
-    expect(V3_LEG_C_FACTS).toBe(54);
+  test("the 55 facts: 9 defect, 18 contract, 1 warn, 8 capability, the carry fact (no pin entry), stop-groups, 14 entry facts, stop-groups-earlier-killer, tail-cut-keeps-rows, serve-keep-clean", () => {
+    expect(V3_LEG_C_FACTS).toBe(55);
     expect(alpha5Facts().length).toBe(V3_LEG_C_FACTS);
   });
   test("C-pin-1: alpha.5's readings with the pin pass, with seven pinned lines and no held line", () => {
@@ -649,8 +649,8 @@ describe("R756 edge pin: the edge readings are pinned and pass", () => {
     facts.push({ fact: V3_CARRY_FACT, verdict: "matches", measured: "ok" }); // PR-340
     facts.push({ fact: "stop-groups", verdict: "diverged", measured: "refused" }); // PR-342: no #8564
     for (const e of V3_ENTRY_FACTS) facts.push({ fact: e, verdict: "matches", measured: "ok" }); // PR-442
-    for (const f of [STOP_EARLIER_KILLER_FACT, TAIL_CUT_FACT])
-      facts.push({ fact: f, verdict: "matches", measured: "ok" }); // PR-452, R1390
+    for (const f of [STOP_EARLIER_KILLER_FACT, TAIL_CUT_FACT, "serve-keep-clean"])
+      facts.push({ fact: f, verdict: "matches", measured: "ok" }); // PR-452, R1390, R1389
     return facts;
   };
   const runEdge = (withPin: boolean) =>
