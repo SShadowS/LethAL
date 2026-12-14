@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**91 of 1386 records have work left (`tracked: PR-NNN` names the coord task).**
+**89 of 1386 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -509,7 +509,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R192** · `--resume` redeploys and re-baselines EVERY batch, including one whose mutants are all carried, so each resume on a hosted sandbox costs about nine minutes before a single new mutant runs · [R192.md](docs/roadmap/R192.md) · done — both halves 2026-09-02. Half 1 (`batchCarriesEntirely` / `replayCarriedBatch`): a batch whose every…
 - **R195** · `lethal doctor` has no company check, so a wrong `company` surfaces as a 404 inside the control-version check, with the configured name but not the ones that exist · [R195.md](docs/roadmap/R195.md) · done (`HarnessVerifier.fetchCompanies`, doctor `company` check) — 2026-09-02, same day. Reads BC's own…
 - **R197** · Covering tests run in discovery order, so a kill lands at position 9.4 on average when a test that already killed in the same procedure would have landed it first 81% of the time: 2,476 passing calls, 21 minutes, on one real run · [R197.md](docs/roadmap/R197.md) · done (`packages/runner/src/test-order.ts`, `orderCoveringTests`) — 2026-09-02, same day, landed with R193 in…
-- **R199** · The mutation-elements export renders a narrowed run as a full project's page, and the first real consumer hand-wrote a scope banner within minutes of the run finishing · [R199.md](docs/roadmap/R199.md) · tracked: PR-873
+- **R199** · The mutation-elements export renders a narrowed run as a full project's page, and the first real consumer hand-wrote a scope banner within minutes of the run finishing · [R199.md](docs/roadmap/R199.md) · done (ab913943f)
 - **R201** · A stranded mutant's skip lasted exactly one resume: the skip note did not match `isStrandedNote`, so the resume after a resume re-ran the hang, and the first field run patched its database between iterations to stay skipped · [R201.md](docs/roadmap/R201.md) · done (`STRANDED_SKIP_NOTE` moved beside the detector in `resume.ts`, `isStrandedNote` recognises it)…
 - **R205** · A source file that changes on disk between session start and batch staging is instrumented from a stale parse: a mid-edit file with a missing `end;` produced a dispatch chain that repeated the file's tail 21 times, alc refused batch 0, and bisection blamed the environment; a test app republished under a running baseline was refused as stale · [R205.md](docs/roadmap/R205.md) · done (f6c789bf)
 - **R213** · `ModifyAll(Field, Value, true)` clears R13's bar and `DeleteAll(true)` does not, measured — extend `swap-modify-flag` to the first only · [R213.md](docs/roadmap/R213.md) · closed 2026-10-05 — RULING: not built. R213's probe read the LAST argument, so `ModifyAll(F, true)`…
@@ -1433,7 +1433,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1411** · LethAL advises `alRunnerV3.noClient`, but on Document Output al-runner refuses every test codeunit it tried without a client, and no LethAL message says that the setting is the cause · [R1411.md](docs/roadmap/R1411.md) · done (b73c859ce)
 - **R1413** · v3: since the echo drop, LethAL waits for each test timeout twice: a request without echoes that is cut has no entry summaries, so nothing proves its rows, and it is sent again with echoes · [R1413.md](docs/roadmap/R1413.md) · done (7097bb897)
 - **R1422** · The daily's scan for fixed upstream issues lost every issue of ours that upstream folded into another one · [R1422.md](docs/roadmap/R1422.md) · done (634e82a89)
-- **R1423** · The report says `reliability: full` on a run that was stopped early and on a hybrid run's BC half, so a reader of that field alone takes a part's score for the project's · [R1423.md](docs/roadmap/R1423.md) · tracked: PR-877
+- **R1423** · The report says `reliability: full` on a run that was stopped early and on a hybrid run's BC half, so a reader of that field alone takes a part's score for the project's · [R1423.md](docs/roadmap/R1423.md) · done (578fcdfbf)
 
 ---
 
