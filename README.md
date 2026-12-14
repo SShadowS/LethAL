@@ -515,7 +515,7 @@ output asserts something you cannot go and check.
 The `al-runner-v3` backend is not authoritative (see [Limits](#limits)), but most of its survivors
 are still worth acting on. One note tells you which ones are not.
 
-**The note.** A v3 survivor's `failureNote` can start with `[v3-refused-test-nearby]`, followed by
+**The note.** A v3 survivor's `failureNote` can hold `[v3-refused-test-nearby]`, followed by
 test names. It means al-runner refused one or more tests at baseline in the same test codeunit as a
 test that covers the mutant. Those refused tests never ran under the mutant, so a kill one of them
 would make on BC was **not measured**. For example:
@@ -564,7 +564,7 @@ covering tests, and a seeded sample (default 30) of unnoted survivors. The sampl
 your project, how often an unnoted survivor is wrong. `--confirm-sample 0` turns it off.
 Every `survived` mutant marked `[v3-only-alone-tests]` (only tests that ran alone cover it, R1406) is a noted
 survivor, wherever the mark stands in its note. The merge
-writes a separate `lethal-confirmation` file ([schema](schemas/confirmation-v1.schema.json)), not a
+writes a separate `lethal-confirmation` file ([schema](schemas/confirmation-v2.schema.json)), not a
 report. Each mutant is marked with who measured it: BC, or v3. A BC `error` is not a measurement, so
 that mutant keeps v3's verdict. A kill on the Linux RDLC stub stays a kill but is counted apart. The
 merge prints "N survivors, M of them measured on BC" beside every score, and refuses by name when the
@@ -574,7 +574,16 @@ The two runs often read different dependency symbols (v3 and BC are different bu
 refusal: the file records both hashes, sets the flag `dependency-symbols-differ`, and the merge
 prints one line about it.
 
+**What BC did not settle.** A noted mutant can come back from BC without an answer, so the merge counts those and
+gives each a `notSettled` reason in its row. A BC `survived` settles a noted survivor only when every refused test
+its note names passed at BC's baseline, and every test that covered it on v3 ran on it on BC. The reasons: `bc-error`,
+`bc-no-coverage`, `refused-test-failed-on-bc`, `refused-test-not-run-on-bc`, `covering-test-not-run-on-bc`,
+`no-v3-covering-test`, and `not-recorded` (a report does not hold what the check needs). No verdict and no score
+changes: read those survivors as not measured. On one customer pair, BC settled 15 of 35 noted survivors.
+
 **Limits:**
+- **"Settled" is only as good as BC's coverage.** A refused test that BC's coverage does not place on the mutant is
+  taken as not reaching it. Coverage may miss a test that does ([R1328](docs/roadmap/R1328.md), not decided).
 - **A mutant v3 killed is never re-checked.** A false v3 kill stays in the final score.
 - **A refused test can hide a survivor from the note.** A refused test in a codeunit that has no
   passing covering test of the mutant leaves that mutant unnoted. Only the sample can catch it.
