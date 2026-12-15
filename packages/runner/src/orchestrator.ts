@@ -13680,7 +13680,8 @@ async function runSessionBody(
       emit({ type: "warning", code: w.code, message: w.message });
   emitSuspendLog(emit, runStartWallMs, clockSuspends, freezeReading);
   // PR-671 §2: a seeding shadow run that ended clean (every batch clean, not stopped, not quarantined) writes one
-  // qualification row per file of its shadow rows, keyed by the file's source hash from the run's own snapshot.
+  // qualification row per file of its shadow rows, keyed by the file's source hash from the run's own snapshot. PR-847:
+  // files of a batch whose tier is not known to have kept its speed (`leftOut`) get none; other batches keep theirs.
   const seeded = reuseRun?.seeding;
   const storePath = cfg.bcReachPrune?.reuse?.storePath;
   if (

@@ -2203,6 +2203,39 @@ ${Array.from({ length: 60 }, (_, i) => `    [Test]\n    procedure T${i + 1}() be
     r.store.close();
   });
 
+  test("a batch the monitor calls slowed leaves out only its own files too: the good batch before it keeps what it earned", async () => {
+    const path = evidencePath();
+    const realMono = clock.mono;
+    let t = 1_000_000;
+    clock.mono = () => t;
+    try {
+      const r = await go({
+        prune: shadowSeed(path),
+        other: true,
+        maxGuardsPerBatch: 1,
+        testsAl: SIXTY_TESTS_AL,
+        tier: () => ({ ...clean(), psi: () => 5, load1: () => 1 }),
+        setup: (b) => {
+          b.onActivate = () => {
+            if (b.deploys < 2) return;
+            b.mutantOwnMs = 3 * BASELINE_MS;
+            t += 40 * 60_000; // the trigger needs an hour of readings
+          };
+        },
+      });
+      expect(r.backend.deploys).toBe(2);
+      expect(r.events.some((e) => e.type === "tier-slowdown-would-stop")).toBe(true);
+      expect(stored(path).evidence).toBeGreaterThan(0);
+      expect(stored(path).files).toEqual(["SandboxLogic.Codeunit.al"]);
+      expect(said(r)).toHaveLength(1);
+      expect(said(r)[0]).toContain("batch 2");
+      expect(said(r)[0]).toContain("the tier slowed");
+      r.store.close();
+    } finally {
+      clock.mono = realMono;
+    }
+  });
+
   test("one warning per reason, however many batches", async () => {
     const path = evidencePath();
     const r = await go({
