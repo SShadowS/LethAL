@@ -63,8 +63,11 @@ Below, `<session>`, `<worktree>`, `<branch>` and `<lane>` mean your row.
    slot wait; skip it unless the review needs its output.
 5. Checkpoint at every phase change (`red`, `green`, `review`, `waiting-owner`) and at least
    every 15 minutes. Every checkpoint also polls the pause.
-6. File a roadmap item the moment you find a new gap (`docs/roadmap/R<nnn>.md`, re-check the
-   next free id right before writing, regenerate the index).
+6. Record a finding the moment you make it (`docs/roadmap/R<nnn>.md`, re-check the next free id
+   right before writing, regenerate the index). An R file is a record; coord holds the work.
+   - **It needs work:** also ask the orchestrator for a coord task that cites the R id, and set the
+     status to `tracked: PR-NNN`, that task's id. Commit the file once you have the id.
+   - **It is only a limit or a measurement:** file it born closed (`closed <date> — <ruling>`), no task.
 7. Commit on your branch, `coord submit <id> <runId> <token> <sha> <branch>`, message
    `lethal-orchestrator`: `submitted <id> run <runId> commit <sha>`. Rewrite your handoff.
 8. Before submitting, delete the bulk you can regenerate from `/coord/handoff/<id>/`: census and

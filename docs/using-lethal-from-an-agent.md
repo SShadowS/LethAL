@@ -187,6 +187,11 @@ no-coverage. Such a report carries the caveat `al-runner-v3-coverage-off` and na
 `coverageOffFiles` (R907). Do not quote a score from it. Its gate is `itest:alrunner-v3`
 ([docs/gates/alrunner-v3.md](gates/alrunner-v3.md)).
 
+On `al-runner-v3` a `no-coverage` mutant whose `failureNote` holds `[v3-no-test-in-table]` (R1427) stands in a table trigger, and no
+baseline test has a line in that table. It did not run. Propose a test that reaches the table; do not call it a weak assertion. The note
+counts the baseline tests that did not pass: one of them may still go on to the table once it passes. To pick them:
+`jq '.mutants[] | select((.failureNote // "") | contains("[v3-no-test-in-table]"))'`.
+
 `--al-runner-measure <facts>` (PR-739, R1354) runs `al-runner-v3` on a build that may not have passed the update
 gate, to measure that build. `<facts>` is `none` or `pin:<hand pin id>`, with no default. Such a report carries the
 caveat `al-runner-v3-measure-mode` and the field `alRunnerMeasure`. It is never authoritative, and no gate,
@@ -218,16 +223,24 @@ green ones alone would count the missing setup as survivors. A skipped test does
 `cacheDir` holds no backup for `bcVersion`, and the download warning records the file's size and sha256 (a
 re-published build shows as a changed hash). The project's own gates set `downloadDemoData: false`.
 **The .NET sidecar (R886).** al-runner runs .NET types (`System.TimeZoneInfo`, `System.Uri`, `DateTimeOffset`, ...)
-in a helper process, the sidecar. Without it, a test that reaches such a type is refused (`dotnet-unavailable`). LethAL
+in a helper process, the sidecar. LethAL
 passes al-runner's sidecar switch with that dll to every al-runner process, one-shot and serve, when `alRunnerV3.dotnetSidecar` names a
-file; `false` passes nothing. With the key absent, LethAL uses the sidecar the update script built beside the pinned
-build (`<build folder>/dotnet-sidecar/AlDotNetSidecar.dll`, named in `.gated`), but only while the file still has the
-sha256 `.gated` recorded; if it is missing or changed you get the warning `al-runner-v3-dotnet-sidecar-unusable` and
-none is passed. A path you name that does not exist is refused (`al-runner-v3-dotnet-sidecar-missing`). To build one
+file. With the key absent, LethAL uses the sidecar the update script built beside the pinned
+build (`<build folder>/dotnet-sidecar/AlDotNetSidecar.dll`, named in `.gated`).
+**Passing no sidecar does not switch .NET off (R1351).** With the key set to `false`, or with no sidecar to pass, al-runner
+picks its own: the file beside its binary, whatever its sha256, else the helper inside its own binary, which it builds once
+into its cache with the installed .NET 8 SDK. Without that SDK, a test that reaches a .NET type is refused (`dotnet-unavailable`). So:
+- a sidecar beside the binary that no longer has the sha256 `.gated` recorded stops the run (`al-runner-v3-dotnet-sidecar-changed`),
+  also with `false`: al-runner would load a file that no gate measured. Put the recorded file back, gate the build again, or name a sidecar;
+- a missing one is the warning `al-runner-v3-dotnet-sidecar-unusable` (none with `false`): the run goes on with the helper inside the binary;
+- one beside the binary that the build's record does not name is the warning `al-runner-v3-dotnet-sidecar-unrecorded`, with its path and
+  sha256: the run goes on with that file, which no gate measured.
+
+A path you name that does not exist is refused (`al-runner-v3-dotnet-sidecar-missing`). To build one
 yourself: `dotnet publish` of `tools/dotnet-sidecar` (Release, with an output folder) in al-runner's source at the
 same commit as your binary (the sidecar is not in the release files), run from a folder without the source's
 `global.json` pin if your SDK is newer than 8. The sidecar needs a .NET 8 (or newer) runtime to run.
-`doctor` prints the sidecar in the `al-runner-v3` check; a missing one is a `WARNING`, not a failure. A run records the
+`doctor` prints the sidecar in the `al-runner-v3` check; a missing one is a `WARNING`, a changed one is a failure. A run records the
 sidecar it used (the dll's sha256, or `none`) and `downloadDemoData`; `--resume` and `--resume-run` refuse a run
 whose record differs, or is missing (a v3 run from before R886), and say which setting changed from what to what. The project's own gates set `dotnetSidecar: false`.
 **Which build runs (PR-294).** If a session runs a gated al-runner build that is not the `current` one, LethAL warns once with `al-runner-v3-pinned-not-current`, naming both paths. It is not a refusal: older gated builds are allowed. If you meant `current`, check `alRunnerV3.path` in the config.
@@ -386,7 +399,7 @@ The `instead` column is guidance.
 |---|---|
 | `0` | The run completed. This says nothing about whether mutants survived. |
 | `1` | Error, including an argv the parse refuses. The message is on stderr. |
-| `3` | **Quarantined.** The run refused to vouch for its own verdicts. |
+| `3` | **Quarantined.** The run refused to vouch for its own verdicts. On `al-runner-v3` also: an error ended the run after its first verdict. `quarantined.reason` names the error and says whether the verdicts so far stand; `--resume` goes on from them. When it says they were taken back and none is left, `--resume` finds nothing to continue: run from scratch (R1432). |
 | `4` | **Nothing scored.** Every mutant errored; the run measured nothing. |
 | `7` | **Time budget reached.** `--time-budget` ran out; the report is partial, so run with `--resume` to continue (with a new `--progress-out` path: a resume refuses a file that already holds events, R1253). |
 | `8` | **No mutable lines.** `--lines` or `--changed-since` kept no mutation site; nothing ran and no report is written (`--dry-run` exits `8` too). A CI can treat it as a pass. Lines whose sites LethAL refused (hang-capable, an undecided `#if`) exit `1`, not `8`. With `--operator` or `--exclude-operator` an earlier check can exit `1` first. |
@@ -407,7 +420,8 @@ cut short is not stored, so `--resume` runs it again (raise `--time-budget` or n
 
 A SIGTERM or SIGINT spends the same budget (R955), with or without `--time-budget`: the run stops at its next
 check, writes its normal `--out` report with `timeBudget.stoppedBySignal: true` (`budgetSeconds` is 0 when no
-budget was given), and exits `7`. A second signal while it stops ends the process at once. An alc ended
+budget was given), and exits `7`. A second signal while it stops gives the report 10 s more, and a
+third ends the process at once. A signal less than 1 s after one that counted is ignored (R1426), so press Ctrl-C again after a moment. An alc ended
 by a signal is never read as "does not compile" (it is a preparation error), and compile-failure
 isolation stops with no verdict once the budget is spent. If the budget runs out while isolation `auto`
 re-runs codeunits one test at a time, `timeBudget.baselineStopped.inAutoRebaseline` is `true`: no
@@ -516,6 +530,11 @@ when LethAL itself turned coverage off for the run.
 The report is the full result: every mutant with its verdict, location, operator, covering tests
 and coverage attribution. This is the artifact to archive.
 
+`reliability` is `narrowed` also for a run that ended with mutants unmeasured (stopped, quarantined)
+and for the BC half of a hybrid run; `scoreDescribes` gives the number of missing mutants. A report
+written before R1423 can say `full` there, so read the caveats `time-budget-reached` and `narrowed`,
+and `quarantined`, too. A resume that measures the rest carries no mark of the stop.
+
 Mutant codes restart in every batch, so a code alone names a mutant only together with its
 `batchIndex`. The run-level lists therefore name each mutant as `<batchIndex>/<mutantCode>`, the
 same id `lethal verify --survivors` takes, and a reader-mark entry carries `batchIndex` beside its
@@ -526,17 +545,54 @@ code.
 narrowed run describes the slice, not the project. A run whose baseline was red could not score
 some mutants at all, and they read `no-coverage` rather than `survived`.
 
+**Tests added for code that ran before the first test (al-runner v3, R1431).** al-runner runs the login and the test
+codeunit's `OnRun` once, before the codeunit's first test, and reports that code under the first test.
+- **The field:** a mutant can carry `coveredByStart`, the names in its `coveringTests` that did not hit the mutant themselves.
+- **What it means for such a test:** the code ran before this codeunit's first test, or in it; al-runner does not say which, so this
+  test was run as well. It may never run the mutated line, so for a survivor look at the other covering tests first.
+- **What it can change:** a mutant that read `survived` before can read `killed`, and also `error` or `timeout-killed`, when an added
+  test is refused, is stopped, or is not stable alone under the mutant.
+- **What else shows it:** these tests run after the others, and `reachedBy` does not name one for this reason. `lethal explain`
+  copies the field to the survivor, and marks a gap's covering test with `coveredByStart: true` when it hit none of the gap's survivors
+  itself. A report from a BC backend never has it.
+- **When it cannot be known:** if the first test's coverage is missing or cannot be read, the run warns `coverage-start-unknown`, names the
+  codeunit and goes on.
+
+**A green test that runs nothing (al-runner v3, R1434).** al-runner reports no coverage for a test whose body holds no statement (an empty
+placeholder), when no other code ran just before it. A lost answer looks the same.
+- **The run goes on** when the test's source and al-runner's own totals both prove that nothing ran. The test then covers no line itself.
+- **The run stops at baseline** when one of them does not, or when the test is its codeunit's first: its coverage would also hold the login's and `OnRun`'s lines. The error says `no per-test coverage for`, then names the test and the reason. If it also says that
+  the body holds no statement, put one in the test (`exit;` is enough) or delete the test. If it does not say so, al-runner's answer or the test's
+  source is the problem, and adding `exit;` does not help.
+
 **Survivors beside tests that did not run at baseline (PR-381, PR-387).**
 - **Where it shows:** an al-runner-v3 or bcdev report lists the tests that could not reach a verdict at baseline in
   `notRunAtBaseline`. These are tests the runner refused, that timed out or that LethAL stopped; on bcdev also TestPage and
   permission refusals and tests whose body never ran.
 - **When the caveat is added:** when that list is not empty and the run has survivors, `validity.caveats` carries
   `survivors-beside-unrun-tests`, and `survivorsBesideUnrunTests` holds the counts (`survivors`, `notRunTests` and, on v3,
-  `sharingACodeunit`). The score line prints one sentence about it as well.
+  `sharingACodeunit` and `onlyAloneTests`). The score line prints one sentence about it as well.
 - **How to read the count:** it is an UPPER BOUND on the survivors at risk, because every `survived` and `known-survivor`
   row is flagged. No verdict and no score changes.
 - **The v3 hint:** `sharingACodeunit` counts the survivors carrying the `[v3-refused-test-nearby]` note. It is a hint, not
   a bound.
+- **Check these first (PR-856):** a survivor whose `failureNote` holds `[v3-only-alone-tests]` is covered only by tests that ran
+  alone, because v3 refused another test of the same codeunit at baseline. It may be a false survivor; it is not known to be one.
+  `onlyAloneTests` counts them. It is left out when there is none, and in a report from before the mark existed.
+  - To pick them: `jq '.mutants[] | select((.failureNote // "") | contains("[v3-only-alone-tests]"))'` (only survivors
+    carry the note).
+  - `--confirm-from` runs the `survived` ones on BC together with the other noted survivors, and a sample. With
+    `--confirm-noted only-alone` it leaves the other noted mutants out. It does not run a `known-survivor`.
+  - BC may not be able to run the refused test either; then its `survived` settles nothing. In the merged file, a row with
+    `notSettled` is one that BC did not settle, with the reason, and `totals.noted` counts them. "Settled" is only as good as BC's
+    coverage, which may miss a test that does reach the mutant (R1328, not decided).
+  - `--confirm-from` never re-checks a mutant that v3 killed. v3 runs tests as a client session and bcdev does not, so a kill that
+    exists only in a client session stays in the merged result (R895).
+  - Both runs must leave out the same tests. `--exclude-test` works on bcdev only, so a v3 report cannot match a BC run that uses
+    it: narrow both runs with the same `--tests-only` instead.
+  - **Its limit:** the mark rests on one DO codeunit, where it would have marked all 9 survivors that BC refuted (R1406). A refused
+    test can also hide a kill on a mutant that other tests cover normally, and such a mutant is not marked. A run with
+    `isolateTests` or method isolation runs every test alone, has the same risk and marks none.
 - **Before quoting a survivor as a test gap, check this caveat.**
 
 ### `lethal explain report.json`: what it MEANS (checked)
@@ -1141,7 +1197,8 @@ later `--resume` of it is refused by name ("not proven installed"), and `--skip-
 skips none of its survivors and warns `history-test-app-changed`. A session that proved its test app
 and then reads a different one at a later batch, or cannot read it at all, stops there with
 `TestAppDriftedError` (code `test-app-drifted`), before that batch records anything (no carried
-verdict, no known survivor, no error row, no baseline), and its run keeps no identity. The same
+verdict, no known survivor, no error row, no baseline), and its run keeps no identity. On al-runner-v3, once a
+test has decided a mutant, the run then ends as `quarantined` with its report, and the batch before is taken back (R1432). The same
 happens to the run's proof when a stale-test-app refusal's re-read finds another test app. The read
 runs at the top of each batch and again before its baseline, so a republish during a batch is
 caught at the next one; a change to what is installed that leaves the served package unchanged is
@@ -1197,6 +1254,26 @@ given. History skips a survivor only when every test this session sends was in t
 than that it skips nothing and warns `history-test-scope-changed`, naming the missing tests or that
 the run recorded no scope (every run before R585: a third one-time cost on upgrade).
 
+**Use one results store per scope with `--skip-known-survivors` (R1407).** It reads only the project's latest finished run. Run
+area A, then area B, then area A again in one store, and nothing is skipped for A. With `--only` the same happens when the run in between
+was the whole app. No verdict is wrong; the saving is lost. Give each scope its own store with `--db`. Two warnings tell you:
+`history-hidden-files-changed` when the last run had another `--only` or `--exclude` scope, and `history-nothing-skipped` when no
+mutant matched a survivor of the last run and no other `history-*` warning says why (areas cut by `--lines`, changed code, or an empty store).
+
+**When each flag pays.** `--skip-known-survivors` helps when you run the same scope again with the same test app, for example after an
+edit elsewhere: it leaves out survivors whose own procedure did not change. After any source edit, a survivor whose code stands
+twice in the same procedure name and file is run again. **After an edit to code that a skipped survivor calls, the old result may
+be wrong** (the same holds for a global or a table it uses): run without the flag before you trust the score (R474). After any change to the tests it skips nothing, because a
+new test is what might kill them. `--no-kill-ledger` (bcdev) can help in a first run where most mutants survive: the one measured
+pair, 318 mutants of one file, took 0.69 of the default's test time, but its kills took longer (R1235). Do not expect that figure elsewhere.
+
+**A BC run can report `survived` for a mutant that your tests kill (R1412).** The default tries a procedure's earlier killers first. If one test leaves
+state that another test of the same codeunit fails on (a value in a single-instance codeunit, for example), that can put the failing test first; it then
+passes, and the mutant survives. Measured on BC on a fixture built for it: four of its 52 survivors were killed with `--no-kill-ledger`. Nobody has measured
+how often it happens in a real app. Until the default changes, `--no-kill-ledger` avoids this gap: every mutant's tests run in one fixed order, whatever was
+killed before. It does not promise more than that. The order is narrowest test first, then name, not the order your CI runs (R1235), so a kill that needs the
+declared order can still be missed, and a kill that rests on the default's own order becomes `survived`.
+
 **`--skip-known-survivors` checks each survivor's tests (R644).** A survivor ran only against the
 tests that passed at its run's baseline, and its row records them. After this session's baseline, a
 survivor is skipped only when every test that covers it now is one it ran against then. Otherwise it
@@ -1213,7 +1290,8 @@ when none does. That costs one deploy per fully scored batch per resume (about 4
 server), plus a baseline when no snapshot matches (R643 tracks the cost). A snapshot saved before PR-392
 (2026-11-23) has no `payload_format` and is never reused: it lacks PR-387's body-never-ran marks, so reusing it would
 under-count `notRunAtBaseline`. So the first `--resume` of such a store re-runs each batch's baseline once (R1199).
-No verdict moves. The one exception: a batch
+No verdict moves. The same holds for a snapshot saved before R1431 (`payload_format` 3 or less), on BC too: it does not say which test
+ran first. On al-runner v3, that resume runs a survivor again when a test added by R1431 now covers it. The one exception: a batch
 whose every mutant stranded the tier in a prior run (R53) has nothing to run and is not deployed.
 A stranded mutant is skipped before coverage, so it keeps its skip note even when nothing covers it
 now.
@@ -1228,6 +1306,37 @@ record is run with `resume-survivor-no-record`. A kill is carried when a test co
 failed under it, whatever else covers it now. What a reused snapshot does not re-check is the
 environment's data (R192): a test that changed colour since that snapshot, with nothing newer on
 record, is not detected.
+
+**A resume refuses when a baseline test turned red under verdicts it carries (R1298).** A test that was green in an earlier run and
+is red now counted for some verdicts and not for others, so the report would mix two baselines. When a mutant depends on such a
+test, the run stops with `resume-baseline-drift-refused` and exit `1`, before it scores anything in that batch. The message names
+the tests, the run where each was green, and the number of mutants. Two ways on:
+- **Run without the resume flag.** Everything is scored on today's baseline.
+- **`--resume-run <id> --accept-baseline-drift`.** The run goes on, and the report has the caveat `resume-baseline-drift` and lists
+  the mutants in `resumeBaselineDrift.mutants`. A test in `resumeBaselineDrift.coverageUnknown` has mutants it cannot list. The
+  flag needs a resume flag, and the next resume needs it again.
+
+**If no test of a batch is green,** the resume stops with `resume-no-green-baseline-refused` when an earlier run has a kill or a
+survivor there, with the flag too: going on would record errors that keep those verdicts from being carried later. The verdicts are
+kept. Fix the cause, then resume the run that the message names.
+
+A test that was red and is green now does
+not refuse: the survivors it covers run again (R646, above).
+- **The cost:** in a run with several batches (`--max-guards-per-batch`), the refusal can come in a late batch. The refused run is never
+  resumed, so what it scored itself in earlier batches is scored again. The message gives that number. An `error` it recorded there is not in
+  the number: the next resume runs that mutant again too, also when the earlier run had a verdict for it (R1409). That costs time, not a verdict.
+- **A reused baseline is not a new grade.** On bcdev a resume can reuse the stored baseline without running the tests, so it does not
+  see a test that turned red since. To have the tests checked again, start without the resume flag.
+
+**An old verdict is reused only if no newer run measured a different one (R1409).** This holds for `--skip-known-survivors` and for a
+resume. "Newer" is any later run in the same results store, finished or not. If one recorded another verdict (a kill, a
+survival, a timeout or an error) for the mutant or for a twin of it, the old verdict is not reused. The warning names that run:
+`history-newer-verdict`, or the `newer-verdict` reason in `resume-recorded-not-carried`. Three limits:
+- **An edit to code a mutant calls is not seen while no newer run exists** (R474). When old verdicts are reused although the source
+  changed since they were measured, the run warns `history-source-changed` or `resume-source-changed`, and so does every later run
+  until a run measures them again. Run without the flag before you trust the score.
+- **A store with a run resumed before this fix can still hold a stale survivor.** One finished run without the flag settles it.
+- **A kill in another results store is not seen.**
 
 ### After verify (guidance)
 
@@ -1266,6 +1375,11 @@ Stated so a consumer does not read an absence as a finding.
   assumption (any assumption, not only this one). Fewer tests run: al-runner refuses calls it has not
   measured without a client (CurrentClientType, `Page.Run` with a record, a request page with a
   handler). On PaymentPractices' header table it then agreed with BC on every kill and every survivor.
+  - **It can refuse every test.** The refusal starts "the login: which login events BC raises in a session without a client"
+    and says that this is not pinned (upstream #10683, open). On Document
+    Output (al-runner edge-c45721d7d, 2026-12-14) the first 10 test codeunits were refused whole, and the run stopped with
+    `al-runner-v3-baseline-uniformly-refused`. Then `noClient` cannot be used to compare with bcdev: take it out, and read a
+    v3 kill that BC does not give against the `GuiAllowed` branches.
 - `"ciSessionKind": "client" | "headless"` (top level, no default; R1168, PR-307) names the session kind your own CI runs
   tests in. `--ci-session-kind client|headless` overrides it (flag, then config, then unset), for a config file you may
   not edit (PR-311).

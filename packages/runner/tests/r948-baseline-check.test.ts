@@ -89,6 +89,7 @@ const cov = (perTest: Record<string, number[]>): V3CoverageRead => ({
     test,
     coverage: [{ file: "/a/Tfile", statements: lines.map((line) => ({ line, hits: 1 })) }],
   })),
+  sums: "agree",
 });
 
 describe("R948: the cross-check's sample", () => {
@@ -191,6 +192,7 @@ describe("R948: comparing a daemon answer with a fresh process's", () => {
           coverage: [{ file: "/a/Tfile", statements: [{ line: 2, hits: 1 }] }],
         },
       ],
+      sums: "agree",
     };
     expect(compareBaselineAnswers(same, { ...same, coverage: wider })).toEqual([
       "coverage: the whole call differs (daemon only 1: /a/tfile:1; one-shot only 1: /a/tfile:9)",
@@ -209,11 +211,13 @@ describe("R948: comparing a daemon answer with a fresh process's", () => {
           coverage: [{ file: "/a/Tfile", statements: [{ line: 4, hits: 0 }] }],
         },
       ],
+      sums: "agree",
     };
     const none: V3CoverageRead = {
       kind: "doc",
       coverage: [],
       perTestCoverage: [{ test: "Codeunit1.A", coverage: [] }],
+      sums: "agree",
     };
     expect(
       compareBaselineAnswers(

@@ -38,8 +38,20 @@ import {
   v3DependencySkipLines,
   v3MissingDependencyStop,
 } from "./al-runner-v3-backend";
+import { batchBody, exclusionOf } from "./al-runner-v3-baseline-batch";
+import {
+  COVERAGE_PROBES,
+  type CoverageAnswer,
+  type CoverageProbe,
+  type CoverageReading,
+  coverageAppJson,
+  coverageLinesByTest,
+  judgeCoverageProbe,
+} from "./al-runner-v3-coverage-facts";
+import { KEEP_MAIN_APP, keepCleanFact, keepKey } from "./al-runner-v3-keep-clean";
 import { baseAppJson, probeV3PredefinedSymbols } from "./al-runner-v3-probe";
 import { v3ChildEnv, v3MutantDaemonEnv } from "./al-runner-v3-seed";
+import { decodeV3Coverage } from "./al-runner-v3-sleep";
 import { BC_HTTP_HUB_TEXT } from "./al-runner-v3-texts";
 import { AlcCompileError, ArtifactCompiler, type ArtifactIo, defaultArtifactIo } from "./artifact";
 import { monoNow } from "./clock";
@@ -138,9 +150,12 @@ export interface V3Fact {
    * than `matches` fails the gate (`classifyLegC`).
    */
   readonly kind: "contract" | "defect" | "warn" | "capability";
-  readonly verdict: V3ContractVerdict | V3DefectVerdict | V3WarnVerdict;
+  /** PR-749: `unclean` is `serve-keep-clean`'s only: a kept refusal left state behind, or killed the daemon. */
+  readonly verdict: V3ContractVerdict | V3DefectVerdict | V3WarnVerdict | "unclean";
   readonly expected: string;
   readonly measured: string;
+  /** PR-749: lines the gate prints whatever the verdict is (`classifyLegC`). */
+  readonly notes?: readonly string[];
   /**
    * PR-117 (`capability` facts only): how the single (alone) request read, apart from the batch half.
    * `pass`: it was right (a `diverged` fact then means only batching is off); `fail`: the single
@@ -1289,7 +1304,13 @@ const SERVE_TEST_TIMEOUT_S = 3;
 const SERVE_DEADLINE_MS = 120_000;
 
 /** R612: `serve-keep-reasons`, a WARN fact: a moved reason only makes the daemon close. */
-async function serveKeepReasons(env: V3ProbeEnv, app: string, root: string): Promise<V3Fact> {
+async function serveKeepReasons(
+  env: V3ProbeEnv,
+  app: string,
+  root: string,
+  /** PR-749: filled with every row it read, by app and test name, for `serve-keep-clean`. */
+  originals: Map<string, ServerTestLine>,
+): Promise<V3Fact> {
   const tests = join(root, "serve-tests");
   await mkdir(join(tests, "src"), { recursive: true });
   await writeFile(
@@ -1354,6 +1375,8 @@ async function serveKeepReasons(env: V3ProbeEnv, app: string, root: string): Pro
       expected,
       "the serve request returned no test row at all (the probe's apps may not compile on this build, R705)",
     );
+  // Reversed: of two rows with one name the FIRST stays, the one `find` judges below.
+  for (const t of [...rows].reverse()) originals.set(keepKey(KEEP_MAIN_APP, t.name), t);
   const moved: string[] = [];
   const how: string[] = [];
   const unkept: string[] = [];
@@ -1448,6 +1471,7 @@ async function serveKeepReasons(env: V3ProbeEnv, app: string, root: string): Pro
     }
     const names = new Set(app.cases.map((c) => c.name));
     const famRows = res.tests.map(asLiveRow);
+    for (const t of [...famRows].reverse()) originals.set(keepKey(app.family, t.name), t);
     for (const t of famRows)
       if (!names.has(t.name) && unkeptRefusal(t))
         unkept.push(`${app.family} (unjudged): UNKEPT ${t.name}: ${t.message ?? "(no message)"}`);
@@ -1540,6 +1564,8 @@ export interface V3ProbeEnv {
    * `V3_KEEP_APP_FAMILIES`: that fact reads `unmeasurable`.
    */
   readonly keepApps?: readonly V3KeepApp[];
+  /** PR-749: where `serve-keep-clean` writes its raw rows when it is not a plain `matches`. Absent: nowhere. */
+  readonly keepCleanEvidence?: string;
   /** R612 test hook: the `serve` daemon for `serve-keep-reasons` (default: the real binary). */
   readonly serveSpawn?: ServerSpawnFn;
   /**
@@ -2606,27 +2632,54 @@ async function stopDaemonFact(
     ask: (body: Record<string, unknown>) => Promise<StopAnswer>,
   ) => Promise<{ readonly verdict: V3ContractVerdict; readonly measured: string }>,
 ): Promise<V3Fact> {
+  try {
+    const dir = await writeStopApp(root, name, app, al);
+    const j = await withStopDaemon(env, root, dir, [], undefined, run);
+    return fact(name, "capability", j.verdict, expected, j.measured);
+  } catch (err) {
+    return fact(name, "capability", "unmeasurable", expected, String(err));
+  }
+}
+
+/** PR-342: write a stop-style fact's one-file app to its own scratch folder, and return that folder. */
+async function writeStopApp(
+  root: string,
+  name: string,
+  app: { readonly id: string; readonly name: string; readonly idFrom: number },
+  al: string,
+): Promise<string> {
   const dir = join(root, name);
+  await mkdir(join(dir, "src"), { recursive: true });
+  await writeFile(
+    join(dir, "app.json"),
+    baseAppJson({ id: app.id, name: app.name, idFrom: app.idFrom, idTo: app.idFrom + 9 }),
+  );
+  await writeFile(join(dir, "src", "Stop.Codeunit.al"), al);
+  return dir;
+}
+
+/** PR-342 (R1390: shared with `tail-cut-keeps-rows`): `run` with one fresh serve daemon over `dir`, closed after it. */
+async function withStopDaemon<T>(
+  env: V3ProbeEnv,
+  root: string,
+  dir: string,
+  args: readonly string[],
+  serverEnv: Readonly<Record<string, string>> | undefined,
+  run: (ask: (body: Record<string, unknown>) => Promise<StopAnswer>) => Promise<T>,
+): Promise<T> {
   const cache = env.cacheDir !== undefined ? { ALRUNNER_CACHE: resolve(env.cacheDir) } : undefined;
   const spawn: ServerSpawnFn = (argv) =>
-    (env.serveSpawn ?? defaultServerSpawn)(argv, { cwd: root, env: v3ChildEnv(cache) });
-  let server: AlRunnerServer | undefined;
+    (env.serveSpawn ?? defaultServerSpawn)(argv, {
+      cwd: root,
+      env: v3ChildEnv({ ...cache, ...serverEnv }),
+    });
+  const s = new AlRunnerServer(absToolPath(env.alRunnerPath), spawn, [], "serve");
   try {
-    await mkdir(join(dir, "src"), { recursive: true });
-    await writeFile(
-      join(dir, "app.json"),
-      baseAppJson({ id: app.id, name: app.name, idFrom: app.idFrom, idTo: app.idFrom + 9 }),
-    );
-    await writeFile(join(dir, "src", "Stop.Codeunit.al"), al);
-    const s = new AlRunnerServer(absToolPath(env.alRunnerPath), spawn, [], "serve");
-    server = s;
-    await s.start(
-      SERVE_DEADLINE_MS,
-      [],
-      SERVE_TEST_TIMEOUT_S,
-      env.environment !== undefined ? ["--environment", env.environment] : [],
-    );
-    const ask = async (body: Record<string, unknown>): Promise<StopAnswer> => {
+    await s.start(SERVE_DEADLINE_MS, [], SERVE_TEST_TIMEOUT_S, [
+      ...args,
+      ...(env.environment !== undefined ? ["--environment", env.environment] : []),
+    ]);
+    return await run(async (body) => {
       try {
         const r = await s.runEntries(
           { command: "runTests", sourcePaths: [dir], testIsolation: "test", ...body },
@@ -2645,13 +2698,9 @@ async function stopDaemonFact(
           return { refused: err.message };
         return { failed: String(err) };
       }
-    };
-    const j = await run(ask);
-    return fact(name, "capability", j.verdict, expected, j.measured);
-  } catch (err) {
-    return fact(name, "capability", "unmeasurable", expected, String(err));
+    });
   } finally {
-    await server?.close();
+    await s.close();
   }
 }
 
@@ -2805,10 +2854,374 @@ export const stopEarlierKillerFact = (env: V3ProbeEnv, root: string): Promise<V3
   );
 
 /**
+ * R1390: LethAL leaves out the tests after the last covering one (a tail cut) and takes the kept rows as the
+ * uncut run's. This fact checks that on every new build. GATE-ONLY, and a `diverged` FAILS the gate: a build that breaks
+ * it can give a wrong verdict. Spec: `docs/superpowers/specs/2026-12-13-pr750-tail-cut-changes-no-earlier-row.md`, part 2.
+ */
+export const TAIL_CUT_FACT = "tail-cut-keeps-rows";
+
+/**
+ * R1390: the probe's invented AL, ids 50830-50831. The sequence exists before the test codeunit starts, so al-runner's
+ * prefix rule applies: a cut that leaves a gap turns the rows of B and C into refusals. Test order is declaration order.
+ */
+const TAIL_CUT_AL = `codeunit 50830 "Tail Cut Install"
+{
+    Subtype = Install;
+
+    trigger OnInstallAppPerCompany()
+    begin
+        NumberSequence.Insert('LETHALTAILCUT', 100, 1, false);
+        if NumberSequence.Next('LETHALTAILCUT', false) = 0 then;
+    end;
+}
+
+codeunit 50831 "Tail Cut Tests"
+{
+    Subtype = Test;
+
+    var
+        Base: BigInteger;
+        N: Integer;
+        DRan: Boolean;
+
+    [Test]
+    procedure A_TakesNumber()
+    begin
+        Base := NumberSequence.Current('LETHALTAILCUT', false);
+        if NumberSequence.Next('LETHALTAILCUT', false) = 0 then;
+        N += 1;
+    end;
+
+    [Test]
+    procedure B_ReadsNumber()
+    begin
+        if NumberSequence.Current('LETHALTAILCUT', false) <> Base + 1 then
+            Error('B: current %1, base %2', NumberSequence.Current('LETHALTAILCUT', false), Base);
+        N += 1;
+    end;
+
+    [Test]
+    procedure C_FailsWithState()
+    begin
+        Error('C: current %1, N %2', NumberSequence.Current('LETHALTAILCUT', false), N);
+    end;
+
+    [Test]
+    procedure D_Refused()
+    var
+        Client: HttpClient;
+        Response: HttpResponseMessage;
+    begin
+        DRan := true;
+        Client.Get('http://example.com/', Response);
+    end;
+
+    [Test]
+    procedure E_ShowsCount()
+    begin
+        Error('E: N %1, D ran %2', N, DRan);
+    end;
+}
+`;
+
+/** R1390: the five tests by their row names, in declaration order. */
+export const TAIL_CUT_TESTS = [
+  "Codeunit50831.A_TakesNumber",
+  "Codeunit50831.B_ReadsNumber",
+  "Codeunit50831.C_FailsWithState",
+  "Codeunit50831.D_Refused",
+  "Codeunit50831.E_ShowsCount",
+] as const;
+const [TAIL_CUT_A, TAIL_CUT_B, TAIL_CUT_C, TAIL_CUT_D, TAIL_CUT_E] = TAIL_CUT_TESTS;
+
+/** R1390: the note of a `matches` that proves little. Leg C prints its own line for it (`classifyLegC`). */
+export const TAIL_CUT_WEAK = "fixture no longer exercises the prefix rule";
+
+const tailCutBody = (excludeTests: readonly string[], flagged: boolean) => ({
+  ...(flagged ? { runSelectedOnly: true } : {}),
+  entries: [
+    {
+      id: "e",
+      test: "Codeunit50831.",
+      ...(excludeTests.length > 0 ? { excludeTests } : {}),
+    },
+  ],
+});
+
+/** R1390: the requests, each sent to its OWN fresh daemon. The four tail cuts decide; `midD` is only reported. */
+export const TAIL_CUT_REQUESTS = {
+  uncut: tailCutBody([], false),
+  tailE: tailCutBody(TAIL_CUT_TESTS.slice(4), true),
+  tailD: tailCutBody(TAIL_CUT_TESTS.slice(3), true),
+  tailDUnflagged: tailCutBody(TAIL_CUT_TESTS.slice(3), false),
+  tailC: tailCutBody(TAIL_CUT_TESTS.slice(2), true),
+  midD: tailCutBody([TAIL_CUT_D], false),
+} as const;
+export type TailCutRequest = keyof typeof TAIL_CUT_REQUESTS;
+
+/** R1390: how many tests each tail cut keeps. */
+const TAIL_CUT_KEEPS = { tailE: 4, tailD: 3, tailDUnflagged: 3, tailC: 2 } as const;
+
+/** R1390: test E's own text. It also ends the refusal of a build that ran E and then did not trust it. */
+const TAIL_CUT_E_TEXT = /E: N \d+, D ran (Yes|No)/;
+
+/**
+ * R1390: the `tail-cut-keeps-rows` verdict.
+ * - `unmeasurable`: the uncut request or a tail cut got no answer; or the uncut answer is not the five rows; or uncut A
+ *   does not pass; or uncut E's text does not show that E ran. Without these, a codeunit refused as a whole would equal itself.
+ * - `matches`: in all four tail cuts, each kept test has one row equal to its uncut row (status and full text), and no
+ *   other test has a row. A cut the build refuses has no such rows, so it is `diverged`.
+ * B, C and D have no required status, and the mid cut never decides: both are only reported.
+ */
+export function judgeTailCut(a: Readonly<Record<TailCutRequest, StopAnswer>>): {
+  readonly verdict: V3ContractVerdict;
+  readonly measured: string;
+} {
+  const cuts = Object.entries(TAIL_CUT_KEEPS) as [keyof typeof TAIL_CUT_KEEPS, number][];
+  const answers = (Object.keys(TAIL_CUT_REQUESTS) as TailCutRequest[])
+    .map((k) => `${k}: ${stopRowText(a[k])}`)
+    .join("; ");
+  const uncut = TAIL_CUT_TESTS.map((t) => only(a.uncut, t));
+  const eRan = TAIL_CUT_E_TEXT.exec(only(a.uncut, TAIL_CUT_E)?.message ?? "");
+  const first = only(a.uncut, TAIL_CUT_A);
+  const unmeasurable =
+    "failed" in a.uncut || cuts.some(([k]) => "failed" in a[k])
+      ? "a request got no answer"
+      : !("rows" in a.uncut) ||
+          a.uncut.rows.length !== TAIL_CUT_TESTS.length ||
+          uncut.includes(undefined)
+        ? "the uncut answer is not the five rows"
+        : first?.status !== "pass" || first.notRun
+          ? "uncut A does not pass"
+          : eRan === null
+            ? "uncut E did not show its own text"
+            : undefined;
+  if (unmeasurable !== undefined)
+    return { verdict: "unmeasurable", measured: `${unmeasurable}; ${answers}` };
+
+  const show = (r: StopRow | undefined): string =>
+    r === undefined
+      ? "[not one row]"
+      : `[${r.status}${r.notRun ? "/notRun" : ""} ${r.message ?? ""}]`;
+  const changed = (k: TailCutRequest, test: string): string | undefined => {
+    const want = show(only(a.uncut, test));
+    const got = show(only(a[k], test));
+    // The cut row first: leg C's receipt line keeps only the first 300 characters.
+    return want === got ? undefined : `${k}: ${test} cut ${got}, uncut ${want}`;
+  };
+  const moved = cuts.flatMap(([k, keeps]) => {
+    const kept: readonly string[] = TAIL_CUT_TESTS.slice(0, keeps);
+    const ans = a[k];
+    const extra = "rows" in ans ? ans.rows.filter((r) => !kept.includes(r.name)) : [];
+    return [
+      ...kept.map((t) => changed(k, t)).filter((x) => x !== undefined),
+      ...extra.map((r) => `${k}: ${r.name} was left out and has the row ${show(r)}`),
+    ];
+  });
+
+  const shape = uncut.map((r) => (r?.notRun === true ? "refused" : r?.status)).join(" ");
+  const midMoved = TAIL_CUT_TESTS.slice(0, 3).filter((t) => changed("midD", t) !== undefined);
+  // A fixture that cannot show a broken cut: other uncut rows than expected, or a gap that no longer moves B and C.
+  const weak =
+    shape !== "pass pass fail refused fail" ||
+    eRan?.[1] !== "Yes" ||
+    ("rows" in a.midD && !(midMoved.includes(TAIL_CUT_B) && midMoved.includes(TAIL_CUT_C)));
+  const midRan = TAIL_CUT_E_TEXT.exec(only(a.midD, TAIL_CUT_E)?.message ?? "")?.[1];
+  const notes = [
+    ...moved,
+    ...(weak ? [TAIL_CUT_WEAK] : []),
+    !("rows" in a.midD)
+      ? "mid cut: no rows"
+      : `mid cut moved ${midMoved.length > 0 ? midMoved.join(", ") : "no earlier row"}`,
+    `unflagged, an excluded test ${midRan === "Yes" ? "still RAN (R1094)" : midRan === "No" ? "did not run" : "may have run: E does not say"}`,
+  ];
+  return {
+    verdict: moved.length === 0 ? "matches" : "diverged",
+    measured: `${notes.join("; ")}; ${answers}`,
+  };
+}
+
+/** R1390: the `tail-cut-keeps-rows` fact: six requests, each on its own fresh daemon (leg C only). */
+export async function tailCutFact(env: V3ProbeEnv, root: string): Promise<V3Fact> {
+  const expected =
+    "four tail cuts of one codeunit: each kept test's row equals its uncut row (status and full text), and no left-out test has a row (R1390)";
+  try {
+    const dir = await writeStopApp(
+      root,
+      TAIL_CUT_FACT,
+      {
+        id: "7a1c0e52-5b8e-4d3a-9f60-2c7b8e1d0830",
+        name: "LethAL R1390 tail-cut",
+        idFrom: 50830,
+      },
+      TAIL_CUT_AL,
+    );
+    const send = (k: TailCutRequest): Promise<StopAnswer> =>
+      withStopDaemon(
+        env,
+        root,
+        dir,
+        ["--bc-version", env.bcVersion, "--no-download"],
+        v3MutantDaemonEnv(), // the cut rows LethAL trusts come from mutant daemons
+        (ask) => ask(TAIL_CUT_REQUESTS[k]),
+      ).catch((err) => ({ failed: String(err) }));
+    const uncut = await send("uncut");
+    // After one request without an answer the reading is `unmeasurable`: do not wait out the others' deadlines.
+    const next = async (before: StopAnswer, k: TailCutRequest): Promise<StopAnswer> =>
+      "failed" in before ? before : await send(k);
+    const tailE = await next(uncut, "tailE");
+    const tailD = await next(tailE, "tailD");
+    const tailDUnflagged = await next(tailD, "tailDUnflagged");
+    const tailC = await next(tailDUnflagged, "tailC");
+    const midD = await next(tailC, "midD");
+    const j = judgeTailCut({ uncut, tailE, tailD, tailDUnflagged, tailC, midD });
+    return fact(TAIL_CUT_FACT, "capability", j.verdict, expected, j.measured);
+  } catch (err) {
+    return fact(TAIL_CUT_FACT, "capability", "unmeasurable", expected, String(err));
+  }
+}
+
+/**
+ * R1427, R1431, R1434: the four coverage facts (`al-runner-v3-coverage-facts.ts`), leg C only. The requests have the shape of a
+ * baseline's: one-shot per codeunit, through serve per codeunit, and through a fresh daemon in a batch that leaves one out
+ * (not for a codeunit with an `OnRun`). Not LethAL's shape: one source folder in place of two, and a 3 s stop.
+ */
+export async function coverageFacts(env: V3ProbeEnv, root: string): Promise<V3Fact[]> {
+  const cache = env.cacheDir !== undefined ? { ALRUNNER_CACHE: resolve(env.cacheDir) } : undefined;
+  const packages = resolve(env.packagesDir);
+  const settings = [
+    "--bc-version",
+    env.bcVersion,
+    "--no-download",
+    ...(env.environment !== undefined ? ["--environment", env.environment] : []),
+  ];
+  const answer = (
+    rows: readonly Readonly<Record<string, unknown>>[],
+    text: string,
+  ): CoverageAnswer => {
+    const doc = decodeV3Coverage(text);
+    if (doc.kind === "unavailable") return { failed: doc.why };
+    const lines = coverageLinesByTest(doc.perTestCoverage);
+    return {
+      ...(doc.sums !== "agree" ? { sumsDiffer: doc.sums.differs } : {}),
+      tests: rows.map((t) => ({
+        name: String(t.name),
+        status: String(t.status),
+        notRun: t.notRun === true,
+        message: typeof t.message === "string" ? t.message : "",
+        lines: lines.has(String(t.name)) ? lines.get(String(t.name)) : "none",
+      })),
+    };
+  };
+  /** The answers of one way of asking, as one; the first that failed decides. */
+  const joined = async (
+    codeunits: readonly number[],
+    ask: (codeunit: number) => Promise<CoverageAnswer>,
+  ): Promise<CoverageAnswer> => {
+    const tests: CoverageReading[] = [];
+    const differ: string[] = [];
+    for (const id of codeunits) {
+      const a = await ask(id);
+      if ("failed" in a) return { failed: `codeunit ${id}: ${a.failed}` };
+      tests.push(...a.tests);
+      if (a.sumsDiffer !== undefined) differ.push(`codeunit ${id}: ${a.sumsDiffer}`);
+    }
+    return { tests, ...(differ.length > 0 ? { sumsDiffer: differ.join("; ") } : {}) };
+  };
+  const oneShot = async (dir: string, codeunit: number): Promise<CoverageAnswer> => {
+    const cov = `${dir}.${codeunit}.coverage.json`;
+    const res = await (env.spawn ?? defaultSpawn)(
+      [
+        absToolPath(env.alRunnerPath),
+        "test",
+        "--output-json",
+        "--isolation",
+        "test",
+        "--package-cache",
+        packages,
+        ...settings,
+        "--test-timeout-secs",
+        String(SERVE_TEST_TIMEOUT_S),
+        "--codeunit",
+        String(codeunit),
+        "--coverage-json",
+        cov,
+        dir,
+      ],
+      {
+        env: v3ChildEnv({ ...cache }),
+        cwd: root,
+        // A build whose CPU stop is broken would never end on the endless test.
+        signal: AbortSignal.timeout(env.serveDeadlineMs ?? SERVE_DEADLINE_MS),
+      },
+    );
+    const doc = JSON.parse(res.stdout) as { tests?: unknown };
+    if (!Array.isArray(doc.tests)) return { failed: `exit ${res.exitCode}, no tests[]` };
+    return answer(doc.tests, await readFile(cov, "utf8"));
+  };
+  /** Through one fresh daemon: in one batch without codeunit `leaveOut`, or, with none given, one request per codeunit. */
+  const serve = async (
+    dir: string,
+    p: CoverageProbe,
+    leaveOut?: number,
+  ): Promise<CoverageAnswer> => {
+    const spawn: ServerSpawnFn = (argv) =>
+      (env.serveSpawn ?? defaultServerSpawn)(argv, { cwd: root, env: v3ChildEnv({ ...cache }) });
+    const s = new AlRunnerServer(absToolPath(env.alRunnerPath), spawn, [], "serve");
+    try {
+      await s.start(SERVE_DEADLINE_MS, [packages], SERVE_TEST_TIMEOUT_S, settings);
+      const ask = async (body: Record<string, unknown>): Promise<CoverageAnswer> => {
+        const a = await s.runEntries(body, env.serveDeadlineMs ?? SERVE_DEADLINE_MS);
+        return answer(
+          a.tests.map((t) => ({
+            name: t.name,
+            status: t.status,
+            notRun: t.notRun,
+            message: t.message,
+          })),
+          JSON.stringify({
+            coverage: a.summary.coverage,
+            perTestCoverage: a.summary.perTestCoverage,
+          }),
+        );
+      };
+      const base = { command: "runTests", sourcePaths: [dir], testIsolation: "test" };
+      return leaveOut !== undefined
+        ? await ask(batchBody(base, [exclusionOf(leaveOut)]))
+        : await joined(p.codeunits, (id) =>
+            ask({ ...base, test: exclusionOf(id), coverage: true, perTestCoverage: true }),
+          );
+    } finally {
+      await s.close();
+    }
+  };
+  const out: V3Fact[] = [];
+  for (const p of COVERAGE_PROBES) {
+    const failed = (err: unknown): CoverageAnswer => ({ failed: String(err) });
+    const dir = join(root, p.fact);
+    const write = async (): Promise<void> => {
+      await mkdir(join(dir, "src"), { recursive: true });
+      await writeFile(join(dir, "app.json"), coverageAppJson(p));
+      for (const [f, al] of Object.entries(p.files)) await writeFile(join(dir, "src", f), al);
+    };
+    const j = judgeCoverageProbe(p, {
+      oneShot: await write()
+        .then(() => joined(p.codeunits, (id) => oneShot(dir, id)))
+        .catch(failed),
+      alone: await serve(dir, p).catch(failed),
+      ...(p.leftOut !== undefined ? { batch: await serve(dir, p, p.leftOut).catch(failed) } : {}),
+    });
+    out.push(fact(p.fact, "capability", j.verdict, p.expected, j.measured));
+  }
+  return out;
+}
+
+/**
  * PR-442: the leg-C facts that no state crosses the ENTRIES of one serve request (what R1221's C1 and R1220's echo drop
  * need). GATE-ONLY in effect, like `stop-groups`: they sit outside `V3_CAPABILITY_FACTS`, a `diverged` never fails the
  * gate, and the build's record (`batchFacts`) carries the readings for the consumers. Live channels (their positive
- * control must carry, or the probe is dead) first, then the rollback channels (clean across entries is all that is asked).
+ * control must carry, or the probe is dead) first, then the rollback channels: test isolation may undo them before the
+ * control reads, so the WRITER checks that it wrote them (R1399; see `ENTRY_TARGET_AL`).
  */
 export const V3_ENTRY_FACTS = [
   "entry-no-cross-selector-cache",
@@ -2827,7 +3240,10 @@ export const V3_ENTRY_FACTS = [
   "entry-no-cross-lasterror",
 ] as const;
 
-/** The reader message's `key=value` key of each fact, and whether its positive control is live. */
+/**
+ * The reader message's `key=value` key of each fact, and whether its positive control is live. `live: false`: the control
+ * is the writer's own check, not the reader after it (R1399).
+ */
 export const ENTRY_CHANNELS: Readonly<
   Record<(typeof V3_ENTRY_FACTS)[number], { readonly key: string; readonly live: boolean }>
 > = {
@@ -2856,6 +3272,16 @@ export const ENTRY_DEAD_PREFIX = "dead probe:";
  * (ids 50450-50459: the selector, shaped like `emitResourceSelector`, and the app-side state) and the TESTS app
  * (ids 50460-50469: a test-side SingleInstance and the test codeunit 50460). Test order: A_Reader1, B_Writer, C_Reader2.
  * Readers ALWAYS fail with `MEASURED` and every channel's value (`key=value` pairs the judge parses).
+ * The writer (R1399): its `asserterror` comes FIRST, because an `asserterror` rolls back the rows and the isolated storage
+ * written before it. It ends by checking its own writes and fails with `P442-WRITER-DEAD` when one is gone; a failed writer
+ * is a dead probe for leg C's judge and for leg EM's, which reuses this AL. Its row gets a NEW key each time, so a row that
+ * crossed neither makes the insert fail nor stops the next entry from writing.
+ * LIMITS. (1) In the T modes the test isolation undoes the row, the isolated storage and the sequence right after the writer
+ * (measured: C_Reader2 reads them as absent), so only `C-method` tests whether a write that outlived its test crosses.
+ * (2) `InsertSeq` writes only when the sequence is absent, so `C-method`, whose writer runs in two entries, does not see a
+ * sequence that crosses into the next entry only: leg C then reads `matches`. (3) The last error is gone by C_Reader2 in
+ * every mode: the writer's check shows that it was set, not that it lasted to the entry's end. (4) In leg EM's T shapes WITH
+ * the stop the writer never runs, so nothing it writes is tested there.
  */
 export const ENTRY_TARGET_AL = `codeunit 50450 "P442 Selector"
 {
@@ -2994,13 +3420,23 @@ codeunit 50455 "P442 Lib"
 
 codeunit 50457 "P442 Stores"
 {
-    procedure InsertRow(N: Integer)
+    procedure InsertRow(): Integer
     var
         Buf: Record "P442 Buf";
+        N: Integer;
     begin
+        N := Buf.Count() + 1;
         Buf.Init();
         Buf."Entry No." := N;
         Buf.Insert();
+        exit(N);
+    end;
+
+    procedure HasRow(N: Integer): Boolean
+    var
+        Buf: Record "P442 Buf";
+    begin
+        exit(Buf.Get(N));
     end;
 
     procedure CountRows(): Integer
@@ -3075,7 +3511,10 @@ codeunit 50460 "P442 Entry Tests"
         Events: Codeunit "P442 Events";
         Seen: Text;
         Hits: Integer;
+        RowNo: Integer;
+        Missing: Text;
     begin
+        asserterror Error('P442-WRITER-ERROR');
         Seen := Selector.Current();
         AppSI.SetValue(7);
         TestSI.SetValue(8);
@@ -3085,11 +3524,20 @@ codeunit 50460 "P442 Entry Tests"
         GlobalLanguage(1030);
         AppSI.AddTemp(1);
         AppSI.BindSub();
-        Stores.InsertRow(1);
+        RowNo := Stores.InsertRow();
         Stores.SetIso();
         Stores.InsertSeq();
         Hits := Events.Ping();
-        asserterror Error('P442-WRITER-ERROR');
+        if not Stores.HasRow(RowNo) then
+            Missing += ' rows';
+        if not Stores.HasIso() then
+            Missing += ' iso';
+        if not Stores.HasSeq() then
+            Missing += ' seq';
+        if GetLastErrorText() <> 'P442-WRITER-ERROR' then
+            Missing += ' lasterr';
+        if Missing <> '' then
+            Error('P442-WRITER-DEAD missing:%1', Missing);
     end;
 
     [Test]
@@ -3370,15 +3818,15 @@ export function judgeEntryFacts(runs: readonly EntryRun[]): V3Fact[] {
   });
 }
 
-/** PR-442: the entry facts, on two serve daemons (login replay off, on), each on the three modes. The apps are written under `root` (the probe's scratch folder, also the daemons' cwd). */
-async function entryFacts(env: V3ProbeEnv, root: string): Promise<V3Fact[]> {
+/** PR-442: the entry facts' runs (`judgeEntryFacts` reads them), on two serve daemons (login replay off, on), each on the three modes. The apps are written under `root` (the probe's scratch folder, also the daemons' cwd). */
+async function entryRuns(env: V3ProbeEnv, root: string): Promise<EntryRun[]> {
   const { runs } = await runEntryProbe(env, root, "entry-no-cross", ENTRY_CU, {
     targetAppJson: ENTRY_TARGET_APP_JSON,
     targetAl: ENTRY_TARGET_AL,
     testsAppJson: ENTRY_TESTS_APP_JSON,
     testsAl: ENTRY_TESTS_AL,
   });
-  return judgeEntryFacts(runs);
+  return runs;
 }
 
 /** The two apps of an entry probe: a target with the `active-mutant.txt` resource folder, and its tests. */
@@ -4106,6 +4554,7 @@ export async function runV3ContractProbe(env: V3ProbeEnv): Promise<V3ContractRes
         `exit ${ds.exitCode}; ${skipLines.length > 0 ? JSON.stringify(skipLines[0]) : stopsByName ? `stopped by name: ${JSON.stringify(ds.stderr.slice(0, 300))}` : `no such line; stderr ${JSON.stringify(ds.stderr.slice(-300))}`}`,
       ),
     );
+    const keepRows = new Map<string, ServerTestLine>(); // PR-749: what serve-keep-reasons read
     // serve-keep-reasons (R612): GATE-ONLY, like timeout-is-cpu. M-2: a gate passes whatever this
     // fact reads, so a session shows the gate's own reading from `.gated`, never a claimed matches.
     if (env.gateOnlyTrusted !== undefined) {
@@ -4123,15 +4572,23 @@ export async function runV3ContractProbe(env: V3ProbeEnv): Promise<V3ContractRes
             : `not re-measured in a session (gate-only); the gate read ${read} (${env.gateOnlyTrusted})`,
         ),
       );
-    } else facts.push(await serveKeepReasons(env, app, root));
+    } else facts.push(await serveKeepReasons(env, app, root, keepRows));
     // PR-114a: the eight capability facts (batch carry and the SingleInstance lane); never a refusal.
     facts.push(...(await batchCapabilityFacts(env, root)));
     // PR-342: stop-groups, GATE-ONLY (PR-256 reads the gate's reading from the build's record, never a session's).
     if (env.gateOnlyTrusted === undefined) facts.push(await stopGroupsFact(env, root));
     // PR-452: stop-groups-earlier-killer, GATE-ONLY like stop-groups (PR-256 amendments 6-7).
     if (env.gateOnlyTrusted === undefined) facts.push(await stopEarlierKillerFact(env, root));
+    // R1390: tail-cut-keeps-rows, GATE-ONLY; unlike the two above, its `diverged` fails the gate.
+    if (env.gateOnlyTrusted === undefined) facts.push(await tailCutFact(env, root));
+    // R1427, R1431, R1434: the four coverage facts, GATE-ONLY; a `diverged` fails the gate (a lost line can hide a kill).
+    if (env.gateOnlyTrusted === undefined) facts.push(...(await coverageFacts(env, root)));
     // PR-442: the 14 entry-no-cross facts (two daemons), GATE-ONLY like stop-groups.
-    if (env.gateOnlyTrusted === undefined) facts.push(...(await entryFacts(env, root)));
+    // PR-749: and serve-keep-clean, GATE-ONLY too; PR-442's runs are its positive control.
+    if (env.gateOnlyTrusted === undefined) {
+      const runs = await entryRuns(env, root);
+      facts.push(...judgeEntryFacts(runs), await keepCleanFact(env, root, keepRows, runs));
+    }
     // duplicate-key-insert-raises (#5603), r9 §6 (branch F): bc1 FAILS the test at its end.
     const keys = await call(["--codeunit", "50655"], { codeunit: 50655 });
     const k = onlyRow(keys, "DuplicateNamedKey");

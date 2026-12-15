@@ -105,6 +105,24 @@ describe("R774 v3-timing", () => {
     expect(parseServeStats(withEchoDrop)?.pairRequests).toBe(40);
   });
 
+  test("PR-807: the line with the print workers' figures after the bound checks still reads every figure", () => {
+    const withPool = SERVE.replace(
+      " over 57 checks.",
+      " over 57 checks (PR-807, whole process: in the print workers 900 ms, prints that waited for a worker to start 8); echo drop on (PR-679): group echoes sent 0.",
+    );
+    expect(withPool).not.toBe(SERVE);
+    expect(parseServeStats(withPool)).toEqual(parseServeStats(SERVE));
+  });
+
+  test("PR-884: the line with the thrown-away requests after the entries sent still reads every figure", () => {
+    const withDiscards = SERVE.replace(
+      "entries sent 812,",
+      "entries sent 812 (not counted: 131 in 1 request(s) thrown away and sent again, R1429; the wall ms below include their 60000 ms),",
+    );
+    expect(withDiscards).not.toBe(SERVE);
+    expect(parseServeStats(withDiscards)).toEqual(parseServeStats(SERVE));
+  });
+
   test("parseProbe: cache, fresh, and no line", () => {
     expect(
       parseProbe("[lethal] al-runner-v3 contract probe from cache (key 0a1b) (R762)").kind,

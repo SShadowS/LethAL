@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 /**
  * RUST-01: prove the native parser's grammar sources are the ones the vendored WASM was built from
- * (upstream's tree-sitter-al.wasm.inputs.sha256 at tag v4.6.0). `grammarInputs()` is what
+ * (upstream's tree-sitter-al.wasm.inputs.sha256 at tag v5.4.0). `grammarInputs()` is what
  * build-native-parser.ts passes to build.rs, which embeds it. Run directly, exit 1 on a difference.
  *
  *   bun scripts/check-native-grammar.ts
@@ -9,10 +9,10 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
-const EXPECTED_VERSION = "4.6.0";
+const EXPECTED_VERSION = "5.4.0";
 const EXPECTED: Readonly<Record<string, string>> = {
-  "src/parser.c": "3e952db225bd486f2ede16d00005d62c29b39551a68b1fc5f73eb55b925c4953",
-  "src/scanner.c": "c1df8c0eb5e417eeb0fb5bcb29ba6eba5f84c754d506dfea00411dd5381cac33",
+  "src/parser.c": "5a2a2a9b9a80f181b23013bbdf608d44c8b3c92113c7cc6f4114b31da6d6bf6e",
+  "src/scanner.c": "eb97dcf3dd61a33a6647a334c95e7238cde45887c64ecf2a3337431c25df95d9",
 };
 export const CRATE = join(import.meta.dir, "..", "packages", "engine", "native");
 

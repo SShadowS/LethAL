@@ -432,7 +432,8 @@ export const GATE_BASELINES: Readonly<Record<string, string>> = {
     "itest:alrunner-v3",
   ),
   // PR-537: leg SR (the shaped-survivor recheck, an invented pair the leg writes), pre-committed in
-  // docs/superpowers/specs/2026-11-29-pr537-shaped-survivor-recheck.md amendment 1; waits in PENDING_FIRST_RECORD.
+  // docs/superpowers/specs/2026-11-29-pr537-shaped-survivor-recheck.md amendment 1; recorded on 2026-11-29. R1431
+  // (amendment 3) changed the leg's tests and added a session without a baseline; this file's rows did not move.
   "al-runner-v3.shaped.baseline.json": gateHow(
     "LETHAL_ITEST_ALRUNNER_V3=1 LETHAL_ITEST_V3_LEGS=SR",
     "al-runner-v3.shaped.baseline.json",

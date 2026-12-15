@@ -91,6 +91,7 @@ import {
   encodeGroups,
   groupsThatFit,
   missingKeptTests,
+  resourcesDigest,
   selectedOnlyDecision,
   assertEntriesWellFormed as wellFormed,
 } from "../src/al-runner-v3-entries";
@@ -103,7 +104,9 @@ import type {
   V3BaselineOneShotTimed,
   V3RequestTimed,
 } from "../src/backend";
+import { baselineCoverageText } from "../src/backend";
 import { buildBackend } from "../src/cli";
+import { lateErrorTrust } from "../src/late-error";
 import { baselineReachOf, baselineSourceTag, reachFromBaseline } from "../src/orchestrator";
 import { splitBackend } from "../src/parallel-queue";
 import type { SpawnFn } from "../src/publisher";
@@ -321,6 +324,36 @@ const plainCoverage: CoverageFn = (_m, cu, _active, testDir) => ({
   })),
 });
 
+/** PR-892: `plainCoverage` with no entry for these tests and their hits gone from the totals too. `over`: a codeunit
+ *  whose first test's line has one hit more in the totals than in the entries. */
+const without =
+  (tests: readonly string[], over?: number): CoverageFn =>
+  (m, cu, active, testDir) => {
+    const d = plainCoverage(m, cu, active, testDir) as {
+      coverage: { file: string; statements: { line: number; hits: number }[] }[];
+      perTestCoverage: { test: string; coverage: { statements: { line: number }[] }[] }[];
+    };
+    const kept = d.perTestCoverage.filter((e) => !tests.includes(e.test));
+    const ran = kept.flatMap((e) => e.coverage.flatMap((f) => f.statements.map((s) => s.line)));
+    return {
+      coverage: d.coverage.map((f) => ({
+        file: f.file,
+        statements: f.statements.map(({ line }) => ({
+          line,
+          hits: (ran.includes(line) ? 1 : 0) + (cu === over && line === 7 ? 1 : 0),
+        })),
+      })),
+      perTestCoverage: kept,
+    };
+  };
+/** PR-892: `ref` with the place discovery gives it in `testAl`'s file. */
+const located = (t: TestMethodRef): TestMethodRef => ({
+  ...t,
+  file: `Tests${t.codeunitId}.Codeunit.al`,
+  line: 6 + 5 * (SUITE_METHODS[t.codeunitId] ?? []).indexOf(t.method),
+});
+const EMPTY_B = `Codeunit${CU}.B`;
+
 /** §6 coverage of the SLEEPER target: line 5 listed, hit by A only when `hit`. */
 const sleepCoverage =
   (hit = false): CoverageFn =>
@@ -476,6 +509,8 @@ interface ServeScript {
   pidGone?: Set<number>;
   /** PR-115: a plain request with no `test` is a batch; it answers these codeunits less the `excludeTests` ones (default: every `Tests<cu>.Codeunit.al` in the test dir). */
   batchCus?: readonly number[];
+  /** R1426: what this daemon prints instead of its readiness line; "eof" closes stdout with nothing printed. */
+  badStart?: (daemon: number) => string | undefined;
 }
 const goodEcho: Echo = (m) => ({
   method: "Echo",
@@ -502,7 +537,9 @@ function fakeServe(script: ServeScript = {}) {
     const out = new Chan();
     const err = new Chan();
     let compiled = new Set<number>();
-    out.push(JSON.stringify({ ready: true }));
+    const bad = script.badStart?.(daemon);
+    if (bad === "eof") out.end();
+    else out.push(bad ?? JSON.stringify({ ready: true }));
     const handle: ServerProcessHandle = {
       stdout: out,
       stderr: err,
@@ -601,7 +638,9 @@ function fakeServe(script: ServeScript = {}) {
               const cu = cuOf(e.test);
               const rs = picked(cu, e.test, e.excludeTests, rowsOf(m, cu, e.excludeTests));
               for (const r of rs) lines.push(testLine(cu, r, String(e.id)));
-              per.push({ type: "entrySummary", entry: e.id, ...count(rs) });
+              // PR-885: as every build from 2dc353892 on answers
+              const resourcesHash = resourcesDigest(e.resources as Record<string, string>);
+              per.push({ type: "entrySummary", entry: e.id, ...count(rs), resourcesHash });
             }
             lines.push(...per);
           } else if (body.test === undefined) {
@@ -1538,6 +1577,22 @@ describe("R590: the daemon's stderr is read after every request", () => {
     expect(r.b.entriesStats().liveRequests).toBe(1);
   });
 
+  // Red: let `failedRequest` skip the stderr read: the request's own error hides the line.
+  test("PR-887: a skip line beside a FAILED request stops the session by name, not as a transport failure", async () => {
+    let skip = false;
+    const r = await readyRig({
+      serve: {
+        rows: killsM1,
+        stderr: () => (skip ? SKIP : undefined),
+        answer: () => (skip ? { lines: [{ error: "boom" }] } : undefined),
+      },
+      mutants: ["M0002"],
+    });
+    skip = true;
+    await r.b.activate("M0001");
+    await expect(r.b.run(ref("A"), OPTS)).rejects.toBeInstanceOf(AlRunnerV3DependencySkippedError);
+  });
+
   test("a skipped dependency on a kill pair stops the session (never the pair-skipped warning)", async () => {
     let skip = false;
     const r = await readyRig({
@@ -2338,6 +2393,68 @@ describe("M1 (build review r1): a warm-up row R612 does not keep refuses by name
     // is closed by a shutdown (a cut kills it without one), and no cut is counted.
     expect(r.serve.closes.filter((c) => c.daemon === 0)).toHaveLength(1);
     expect(r.b.entriesStats().timeoutCuts).toBe(0);
+  });
+
+  describe("R1433: a test that times out at baseline and at the warm-up", () => {
+    const stop = async (oneShotRows: RowsFn, rows: RowsFn, suite = SUITE1): Promise<unknown> => {
+      const r = await rig({ suite, oneShotRows, serve: { rows } });
+      await baseline(r.b, suite);
+      const err = await r.b.prefetchMutants(plans(["M0001"], suite)).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(AlRunnerV3EntriesRefusedError);
+      return err;
+    };
+    const exceeded = (secs: number) => `Test exceeded ${secs}s timeout.`;
+
+    // Red: compare the rows with their seconds.
+    test("other seconds are no disagreement: warmup-dirty, with the test and the way out; no claim that earlier verdicts stand", async () => {
+      const err = await stop(underNone(exceeded(120)), underNone(exceeded(60)));
+      expect(String(err)).toContain("al-runner-v3-entries-warmup-dirty");
+      expect(String(err)).toContain(`Codeunit${CU}.B`);
+      expect(String(err)).toContain("--tests-only <glob>");
+      expect(String(err)).toContain('Or set "alRunnerV3.transport" to "one-shot"');
+      expect(String(err)).toContain("--exclude-test is refused");
+      expect(lateErrorTrust(err)).toBe("unknown");
+    });
+
+    // Red: leave a codeunit with a timeout out of the compare.
+    test("another row that differs, or a timeout on one side only, is still a disagreement", async () => {
+      const aFails: RowsFn = (m, cu, d, n) =>
+        underNone(exceeded(60))(m, cu, d, n).map((x) =>
+          m === "NONE" && x.method === "A" ? { ...x, status: "fail" as const, message: "no" } : x,
+        );
+      for (const [one, serve] of [
+        [underNone(exceeded(120)), aFails],
+        [underNone(exceeded(120)), allPass],
+        [allPass, underNone(exceeded(60))],
+      ] as const) {
+        const err = await stop(one, serve);
+        expect(String(err)).toContain("al-runner-v3-entries-warmup-disagrees");
+        expect(lateErrorTrust(err)).toBe("unknown");
+      }
+    });
+
+    // Red: an unanchored pattern. BB keeps the refused B in the warm-up (v3 excludes by prefix).
+    test("a refusal whose text only mentions a timeout is compared word for word", async () => {
+      const refused =
+        (secs: number): RowsFn =>
+        (m, cu, d, n) =>
+          (cu === CU
+            ? ["A", "B", "BB"].map((method) => ({ method, status: "pass" as const }))
+            : allPass(m, cu, d, n)
+          ).map((x) =>
+            m === "NONE" && x.method === "B"
+              ? {
+                  ...x,
+                  status: "error" as const,
+                  notRun: true,
+                  message: `NotRun: out-of-scope: ${exceeded(secs)}`,
+                }
+              : x,
+          );
+      const suite = [ref("A"), ref("B"), ref("BB")];
+      const err = await stop(refused(120), refused(60), suite);
+      expect(String(err)).toContain("al-runner-v3-entries-warmup-disagrees");
+    });
   });
 
   test("a clean warm-up whose only notRun rows are kept refusals proceeds on one daemon", async () => {
@@ -4725,7 +4842,9 @@ describe("R653 pair", () => {
 
   test("P3b (G2, F3): a latched entriesRefused sends no pair; the confirm reads transportFailure, as liveCall gives", async () => {
     const r = await killed();
-    (r.b as unknown as { entriesRefused?: string }).entriesRefused = "latched by the test";
+    (r.b as unknown as { entriesRefused?: Error }).entriesRefused = new Error(
+      "latched by the test",
+    );
     const n0 = r.serve.requests.length;
     await r.b.sendKillPair("M0001", A);
     expect(r.serve.requests.length).toBe(n0);
@@ -5027,17 +5146,13 @@ describe("R653 pair", () => {
     }
   });
 
-  test("P7: any other throw (a bound change) sends nothing and stores nothing; the confirm's own send throws as today", async () => {
+  // PR-887: it was an `al-runner-v3-pair-skipped` warning, so a change undone before the next send was lost.
+  // Red: drop `AlRunnerV3UnprovenBatchError` from the errors `sendKillPairOn` rethrows.
+  test("P7: a bound change sends nothing, stores nothing and stops the session; the next send throws too", async () => {
     const r = await killed();
     const n0 = r.serve.requests.length;
     await appendFile(join(r.l.scratch, "active", "Logic.Codeunit.al"), " ");
-    const warn = spyOn(console, "warn").mockImplementation(() => {});
-    try {
-      await r.b.sendKillPair("M0001", A);
-      expect(warn.mock.calls.flat().join("\n")).toContain("AlRunnerV3UnprovenBatchError");
-    } finally {
-      warn.mockRestore();
-    }
+    await expect(r.b.sendKillPair("M0001", A)).rejects.toBeInstanceOf(AlRunnerV3UnprovenBatchError);
     expect(r.serve.requests.length).toBe(n0);
     await r.b.activate(null);
     await expect(r.b.run(A, OPTS)).rejects.toBeInstanceOf(AlRunnerV3UnprovenBatchError);
@@ -5675,7 +5790,11 @@ describe("R1004: the warm-up leaves out the tests the baseline refused by name",
     );
     await baseline(r.b, SUITE_ABC);
     const seen: string[] = [];
-    r.b.setNotify((c) => seen.push(c));
+    const texts: string[] = [];
+    r.b.setNotify((c, m) => {
+      seen.push(c);
+      texts.push(m);
+    });
     const out = await r.b.prefetchMutants(plans(["M0001"], [ref("A")])).catch((e: unknown) => e);
     expect(out).not.toBeInstanceOf(Error);
     const warmups = r.serve.requests.filter((q) => q.ids.every((i) => i.startsWith("NONE|")));
@@ -5687,6 +5806,10 @@ describe("R1004: the warm-up leaves out the tests the baseline refused by name",
     expect(cuOf(warmups[0])).toEqual([`Codeunit${CU}.B`, `Codeunit${CU}.C`]);
     expect(cuOf(warmups[1])).toEqual([`Codeunit${CU}.B`]);
     expect(seen).toContain("al-runner-v3-selected-only-scan-gap");
+    expect(seen).toContain("al-runner-v3-warmup-mid-cut"); // R1391: the re-sent cut is B alone
+    expect(texts.join("\n")).toContain(
+      `codeunit ${CU} without b (al-runner's test scan missed a test of it, so it is never flagged)`,
+    );
     expect(r.serve.daemons).toHaveLength(1); // re-sent on the daemon it proves
     expect(r.serve.closes).toEqual([]);
   });
@@ -5709,6 +5832,128 @@ describe("R1004: the warm-up leaves out the tests the baseline refused by name",
     await r.b.prefetchMutants(plans(["M0001"], [ref("B")])).catch(() => {});
     expect(warmupEntry(r)?.excludeTests).toEqual([`Codeunit${CU}.A`]);
     expect(r.serve.requests[0]?.body.runSelectedOnly).toBeUndefined();
+  });
+
+  describe("R1391: a warm-up that goes out with a mid cut says so", () => {
+    const CODE = "al-runner-v3-warmup-mid-cut";
+    const NO_TAIL =
+      "no tail cut fits: it would leave no test, hide a row the warm-up must see, or take an earlier test whose name starts like a cut one's";
+    /** The rows of each codeunit in order; a name ending in `!` is refused by name, so R1004 leaves it out. */
+    const rowsOf =
+      (tests: Record<number, string[]>, flipped = ""): RowsFn =>
+      (m, cu, d, n, seen, ex) =>
+        tests[cu]?.map((t) => {
+          const method = t.replace("!", "");
+          const refused = t.endsWith("!") || (method === flipped && (ex ?? []).length > 0);
+          return refused
+            ? { method, status: "error" as const, notRun: true, message: REFUSAL }
+            : { method, status: "pass" as const };
+        }) ?? allPass(m, cu, d, n, seen, ex);
+    const suiteOf = (tests: Record<number, string[]>) =>
+      Object.entries(tests).flatMap(([cu, ts]) =>
+        ts.map((t) => ref(t.replace("!", ""), Number(cu))),
+      );
+    /** The notices of one session after `mutants` prefetches, and the last prefetch's result. */
+    const session = async (
+      tests: Record<number, string[]>,
+      o: {
+        flipped?: string;
+        discovered?: readonly TestMethodRef[];
+        mutants?: string[];
+        /** Each mutant in a session of its own on the same backend. */
+        ownSessions?: boolean;
+      } = {},
+    ) => {
+      const suite = suiteOf(tests);
+      const r = asSource(
+        await rig({
+          suite,
+          serve: { rows: rowsOf(tests, o.flipped) },
+          extra: { daemonMaxRequests: 1 },
+        }),
+        "explicit",
+      );
+      await baseline(r.b, suite);
+      if (o.discovered !== undefined) r.b.useDiscoveredTests(o.discovered);
+      const seen: string[][] = [];
+      r.b.setNotify((c, m) => seen.push([c, m]));
+      const keep = suite.filter((t) => !tests[t.codeunitId]?.includes(`${t.method}!`));
+      let out: unknown;
+      for (const id of o.mutants ?? ["M0001"]) {
+        if (o.ownSessions === true) r.b.setNotify((c, m) => seen.push([c, m]));
+        out = await r.b.prefetchMutants(plans([id], keep)).catch((e: unknown) => e);
+      }
+      return { r, out, notes: seen.filter(([c]) => c === CODE).map(([, m]) => m ?? "") };
+    };
+
+    // Red: drop either `noteMidCuts` call, the `isMid(tail)` reason, or the once-per-session set.
+    test("each codeunit once per session, over two daemons, with its own reason", async () => {
+      const { r, notes } = await session(
+        { [CU]: ["A", "B!", "C"], [CU2]: ["A!", "B"] },
+        { mutants: ["M0001", "M0002"] },
+      );
+      expect(r.serve.daemons.length).toBeGreaterThan(1);
+      expect(notes).toHaveLength(1);
+      expect(notes[0]).toContain(
+        `codeunit ${CU} without b (another entry of the request kept it from being flagged); codeunit ${CU2} without a (${NO_TAIL})`,
+      );
+    });
+
+    // #8059: `Post` stays in the tail cut, because leaving it out would take PostWithDiscount too. So that cut has a gap
+    // itself, though it leaves tests and hides no row that matters. Red: a reason that names only those two.
+    test("a tail cut with a gap of its own, from a name that starts another", async () => {
+      const { r, notes } = await session({ [CU]: ["PostWithDiscount", "X!", "Post", "Z"] });
+      expect(warmupEntry(r)?.excludeTests).toEqual([`Codeunit${CU}.X`]);
+      expect(notes).toHaveLength(1);
+      expect(notes[0]).toContain(`codeunit ${CU} without x (${NO_TAIL})`);
+      expect(NO_TAIL).toContain("whose name starts like a cut one's");
+    });
+
+    // Red: no `midCutNoted.clear()` in setNotify.
+    test("the next session on the same backend is told again", async () => {
+      const { notes } = await session(
+        { [CU]: ["A!", "B"] },
+        { mutants: ["M0001", "M0002"], ownSessions: true },
+      );
+      expect(notes).toHaveLength(2);
+    });
+
+    test("a codeunit whose baseline is not its discovered tests: one more, or another name", async () => {
+      const tests = { [CU]: ["A", "B!", "C"] };
+      for (const discovered of [
+        [...suiteOf(tests), ref("D")],
+        [ref("A"), ref("B"), ref("D")],
+      ]) {
+        const { notes } = await session(tests, { discovered });
+        expect(notes).toHaveLength(1);
+        expect(notes[0]).toContain("(its baseline tests are not its discovered tests)");
+      }
+    });
+
+    // Red: note it after the warm-up is judged.
+    test("it is said before the stop it explains", async () => {
+      const { out, notes } = await session({ [CU]: ["A!", "B", "C"] }, { flipped: "C" });
+      expect(String(out)).toContain("al-runner-v3-entries-warmup-disagrees");
+      expect(notes).toHaveLength(1);
+    });
+
+    // Red: name every entry that leaves a test out.
+    test("no notice for a tail cut, flagged or not, nor with no cut", async () => {
+      const gap = [ref("A"), ref("B"), ref("D")];
+      for (const [tests, discovered] of [
+        [{ [CU]: ["A", "B!", "C"] }, undefined],
+        [{ [CU]: ["A", "B!"] }, gap],
+        [{ [CU]: ["A", "B"] }, undefined],
+      ] as const) {
+        const { r, out, notes } = await session(
+          { [CU]: [...tests[CU]] },
+          discovered === undefined ? {} : { discovered },
+        );
+        expect(out).not.toBeInstanceOf(Error);
+        expect(r.serve.requests.length).toBeGreaterThan(0);
+        expect(notes).toEqual([]);
+      }
+    });
   });
 
   test("a refusal the daemon keeps (R945: Company FindSet) is not left out: the warm-up still runs it", async () => {
@@ -8297,6 +8542,157 @@ describe("R948 A: the baseline through one daemon", () => {
     expect(r.serve.daemons[1]?.join(" ")).toContain("--test-timeout 5");
   });
 
+  for (const baselineBatching of [false, true])
+    test(`R1431: a daemon baseline keeps the lines of a first test the session does not measure (batched: ${baselineBatching})`, async () => {
+      // Only A hits the target's line 5.
+      const onlyA: CoverageFn = (m, cu, active, testDir) => {
+        const d = plainCoverage(m, cu, active, testDir) as {
+          coverage: unknown[];
+          perTestCoverage: { test: string; coverage: unknown[] }[];
+        };
+        const hit = {
+          file: join(active, "Logic.Codeunit.al"),
+          statements: [{ line: 5, hits: 1 }],
+        };
+        return {
+          coverage: [...d.coverage, ...(cu === CU ? [hit] : [])],
+          perTestCoverage: d.perTestCoverage.map((e) =>
+            e.test === `Codeunit${CU}.A` ? { ...e, coverage: [...e.coverage, hit] } : e,
+          ),
+        };
+      };
+      const run = async (measured: readonly TestMethodRef[]) => {
+        const r = await dbRig({
+          serve: { coverage: onlyA },
+          oneShotCoverage: onlyA,
+          extra: { coverage: "al-runner" },
+          seams: { baselineBatching, baselineBatchSize: 2 },
+        });
+        r.b.useSessionTests(measured);
+        const b = (await baseline(r.b, measured)).find((v) => v.ref.method === "B");
+        // The sample is CU2 and CU3, so this codeunit's answer is the daemon's.
+        expect(oneShotCodeunits(r)).not.toContain(String(CU));
+        return b;
+      };
+      const unmeasured = await run(SUITE3.filter((t) => t.method !== "A"));
+      expect(unmeasured?.coverage).toMatchObject({ entries: [], startedBy: "A" });
+      expect(unmeasured?.startCoverage?.entries).toMatchObject([{ objectId: 79000, line: 5 }]);
+      const measured = await run(SUITE3);
+      expect(measured?.coverage?.startedBy).toBe("A");
+      expect(measured?.startCoverage).toBeUndefined();
+    });
+
+  for (const baselineBatching of [false, true])
+    test(`PR-892: a test that ran nothing through the daemon, and the sums are the whole answer's (batched: ${baselineBatching})`, async () => {
+      const run = (over?: number) =>
+        dbRig({
+          suite: SUITE3.map(located),
+          serve: { coverage: without([EMPTY_B], over) },
+          oneShotCoverage: without([EMPTY_B]),
+          extra: { coverage: "al-runner" },
+          seams: { baselineBatching, baselineBatchSize: 2 },
+        }).then(async (r) => {
+          const v = await baseline(r.b, SUITE3.map(located));
+          expect(r.serve.requests.some((q) => q.body.test === undefined)).toBe(baselineBatching);
+          expect(r.b.daemonBaselineReport()?.dropped).toBeUndefined();
+          expect(oneShotCodeunits(r)).not.toContain(String(CU)); // B's answer is the daemon's
+          return v;
+        });
+      const b = (await run())[1];
+      expect(b?.outcome).toBe("pass");
+      expect(b?.coverage).toEqual({ granularity: "line", entries: [], startedBy: "A" });
+      // One hit too many in CU2's lines. A batch holds both codeunits in one answer, so it proves nothing for B either.
+      if (baselineBatching)
+        await expect(run(CU2)).rejects.toThrow(
+          /no per-test coverage for Codeunit79100\.B: the hits of all tests .*Tests79101\.Codeunit\.al line 7 has 1 hit/,
+        );
+      else expect((await run(CU2))[1]?.outcome).toBe("pass");
+    });
+
+  test("PR-892: the first test of a batch's SECOND codeunit is a first test too", async () => {
+    // Only CU3 is cross-checked here, so CU2's answer is the batch's own.
+    const suite = [ref("D", CU3), ...SUITE2].map(located);
+    const lost = without([`Codeunit${CU2}.C`]);
+    const r = await dbRig({
+      suite,
+      serve: { coverage: lost },
+      oneShotCoverage: lost,
+      extra: { coverage: "al-runner" },
+      seams: { baselineBatching: true, baselineBatchSize: 3 },
+    });
+    await expect(baseline(r.b, suite)).rejects.toThrow(
+      `no per-test coverage for Codeunit${CU2}.C: it is the first test of its codeunit`,
+    );
+  });
+
+  test("PR-892: the cross-check compares what al-runner sent: no entry in both is equal, in one only is a difference", async () => {
+    const suite = SUITE1.map(located); // one codeunit, so it is the sample
+    const withEmptyEntry: CoverageFn = (m, cu, active, testDir) => {
+      const d = without([EMPTY_B])(m, cu, active, testDir) as { perTestCoverage: unknown[] };
+      return { ...d, perTestCoverage: [...d.perTestCoverage, { test: EMPTY_B, coverage: [] }] };
+    };
+    for (const [oneShotCoverage, same] of [
+      [without([EMPTY_B]), true],
+      [withEmptyEntry, false],
+    ] as const) {
+      const seen: [string, string][] = [];
+      const r = await dbRig({
+        suite,
+        serve: { coverage: without([EMPTY_B]) },
+        oneShotCoverage,
+        extra: { coverage: "al-runner" },
+        notify: (code, line) => void seen.push([code, line]),
+      });
+      const v = await baseline(r.b, suite);
+      expect(v.map((x) => x.outcome)).toEqual(["pass", "pass"]);
+      expect(oneShotCodeunits(r)).toContain(String(CU));
+      const notices = dropNotice(seen).map(([, line]) => line);
+      if (same) expect(notices).toEqual([]);
+      else expect(notices[0]).toContain("coverage entry only in the one-shot answer");
+    }
+  });
+
+  // A hidden test (al-runner runs it and reports no row) would take lines that no entry and no total shows.
+  test("PR-892: no baseline request with coverage can hide a test", async () => {
+    const forms = new Set<string>();
+    const look = async (o: RigOpts) => {
+      const r = await dbRig({ ...o, extra: { coverage: "al-runner", ...o.extra } });
+      await baseline(r.b, SUITE3);
+      for (const { body } of r.serve.requests) {
+        if (body.coverage !== true) continue;
+        const left = (body.excludeTests as string[] | undefined) ?? [];
+        if (body.test === undefined) {
+          expect(left.length).toBeGreaterThan(0);
+          for (const x of left) expect(x).toMatch(/^Codeunit\d+\.$/); // whole codeunits only
+          forms.add("daemon: batch");
+        } else if (/^Codeunit\d+\.$/.test(String(body.test))) {
+          expect(left).toEqual([]);
+          forms.add("daemon: codeunit");
+        } else {
+          expect(body.runSelectedOnly).toBe(true);
+          forms.add("daemon: one test");
+        }
+      }
+      for (const argv of r.one.calls) {
+        if (!argv.includes("--coverage-json")) continue;
+        const one = argv.includes("--test-exact");
+        expect(argv.includes("--run-selected-only")).toBe(one);
+        expect(argv.includes("--codeunit")).toBe(!one);
+        forms.add(one ? "one-shot: one test" : "one-shot: codeunit");
+      }
+    };
+    await look({ seams: { baselineBatching: false } });
+    await look({ seams: { baselineBatching: true, baselineBatchSize: 2 } });
+    await look({ extra: { isolateTests: true } });
+    expect([...forms].sort()).toEqual([
+      "daemon: batch",
+      "daemon: codeunit",
+      "daemon: one test",
+      "one-shot: codeunit",
+      "one-shot: one test",
+    ]);
+  });
+
   /**
    * R988: the baseline keeps each call's coverage without its unhit statements (v3 lists every
    * statement of the called codeunit's reach, nearly all unhit: DO, 67 MB a request), and the verdicts
@@ -8647,6 +9043,162 @@ describe("R1014: the mutant phase honours a spent budget and a stop signal betwe
         expect(ms).toBeGreaterThanOrEqual(1400);
         expect(closes.get("stop-signal")).toBeUndefined();
       }
+    }
+  });
+
+  // R1426 (PR-880): heat-rule.ts signals the daemons too. One killed while it started threw a plain error, which ended the
+  // run with no report. After the baseline every new daemon here starts badly.
+  describe("R1426: a daemon that ends while it starts", () => {
+    const badRig = async (o: { start: string; signal: "there" | "late" | "never" | "memory" }) => {
+      let broken = false;
+      let sig = false;
+      const notices: [string, string][] = [];
+      const r = await rig({
+        lanes: 2,
+        stopHandle: handle({ spent: () => sig, signalled: () => sig }),
+        notify: (c, m) => notices.push([c, m]),
+        serve: { badStart: () => (broken ? o.start : undefined) },
+      });
+      // Under lanes the baseline's calls go through lane 0's view (R766).
+      const v0 = r.views[0];
+      if (v0 === undefined) throw new Error("no lane 0 view");
+      r.b.baselinePhase(true);
+      try {
+        await v0.activate(null);
+        for (const x of SUITE1) await v0.run(x, OPTS);
+      } finally {
+        await r.b.baselinePhase(false);
+      }
+      broken = true;
+      if (o.signal === "there" || o.signal === "memory") sig = true;
+      if (o.signal === "memory")
+        (r.b as unknown as { memoryStopped: boolean }).memoryStopped = true;
+      if (o.signal === "late")
+        setTimeout(() => {
+          sig = true;
+        }, 150);
+      return { r, notices };
+    };
+    const live = async (r: Rig, lane: number) => {
+      const view = r.views[lane];
+      const [ref] = SUITE1;
+      if (view === undefined || ref === undefined) throw new Error("no lane or no test");
+      await view.activate("M0001");
+      return view.run(ref, OPTS);
+    };
+
+    for (const lane of [0, 1]) {
+      for (const signal of ["there", "late"] as const) {
+        test(`lane ${lane}, signal ${signal}: the request gives no test result, the lane does not throw, and the warning names the lane and the error`, async () => {
+          const { r, notices } = await badRig({ start: "eof", signal });
+          // red without the fix: rejects with "its stdout closed before it printed anything"
+          const v = await live(r, lane);
+          expect(["pass", "fail", "timeout"]).not.toContain(v.outcome);
+          expect(r.serve.requests.some((q) => q.ids.some((id) => id.startsWith("M0001")))).toBe(
+            false,
+          );
+          const said = notices.filter(([c]) => c === "al-runner-v3-start-ended-by-stop");
+          expect(said.length).toBeGreaterThan(0);
+          expect(said[0]?.[1]).toContain(`lane ${lane}:`);
+          expect(said[0]?.[1]).toContain("its stdout closed before it printed anything");
+        });
+      }
+    }
+
+    // The session's first warm-up (lane 0) and a later lane's prefetch: red without the catch in `warmSessionFirst` (lane 0).
+    for (const lane of [0, 1]) {
+      test(`lane ${lane}: a prefetch whose daemon the stop killed at its start ends quietly and sends nothing; without a signal it throws`, async () => {
+        const stopped = await badRig({ start: "eof", signal: "there" });
+        const before = stopped.r.serve.requests.length;
+        // `spent` is the orchestrator's flag; here the signal comes only after the prefetch's own check of it.
+        let asked = 0;
+        (stopped.r.b as unknown as { stopHandle: unknown }).stopHandle = handle({
+          spent: () => asked++ > 0,
+          signalled: () => true,
+        });
+        await stopped.r.views[lane]?.prefetchMutants?.(plans(["M0001"]));
+        expect(stopped.r.serve.requests.length).toBe(before);
+        const never = await badRig({ start: "eof", signal: "never" });
+        await expect(
+          never.r.views[lane]?.prefetchMutants?.(plans(["M0001"])) ?? Promise.resolve(),
+        ).rejects.toThrow(/stdout closed before it printed anything/);
+      });
+    }
+
+    // Seen live (PR-880, the forced race): the second signal closed the daemons between a lane's start of one and its request.
+    // `send`: the lane's daemon is gone before the request looks it up. `watcher`: a lane's own signal watcher closed it.
+    for (const [at, signal] of [
+      ["assertBound", true],
+      ["assertBound", false],
+      ["send", true],
+      ["send", false],
+      ["watcher", true],
+    ] as const) {
+      test(`a daemon closed from outside just before a lane sends to it (${at}): ${signal ? "no test result under a stop signal" : "a loud error without one"}`, async () => {
+        const { r } = await badRig({ start: '{"ready":true}', signal: "never" });
+        const raw = r.b as unknown as {
+          stopHandle: unknown;
+          assertBound: (l: unknown) => Promise<void>;
+          send: (l: unknown, ...rest: unknown[]) => Promise<unknown>;
+          closeLane: (l: unknown, reason: string) => Promise<void>;
+        };
+        const view = r.views[0];
+        const [ref] = SUITE1;
+        if (view === undefined || ref === undefined) throw new Error("no lane or no test");
+        let closed = false;
+        const closeOnce = async (l: unknown): Promise<void> => {
+          if (closed) return;
+          closed = true;
+          raw.stopHandle = handle({ spent: () => signal, signalled: () => signal });
+          if (at === "watcher") await raw.closeLane(l, "stop-signal");
+          else await r.b.closeDaemons();
+        };
+        const bound = raw.assertBound.bind(r.b);
+        const send = raw.send.bind(r.b);
+        if (at === "send")
+          raw.send = async (l, ...rest) => {
+            await closeOnce(l);
+            return await send(l, ...rest);
+          };
+        else
+          raw.assertBound = async (l) => {
+            await bound(l);
+            await closeOnce(l);
+          };
+        await view.activate("M0001");
+        const run = view.run(ref, OPTS);
+        if (signal) expect(["pass", "fail", "timeout"]).not.toContain((await run).outcome);
+        else
+          await expect(run).rejects.toThrow(
+            at === "send" ? "send() without a daemon" : "runEntries called before start()",
+          );
+        expect(closed).toBe(true);
+      });
+    }
+
+    test("lane 0's first warm-up still throws another error during a stop", async () => {
+      const { r } = await badRig({ start: "not json", signal: "there" });
+      let asked = 0;
+      (r.b as unknown as { stopHandle: unknown }).stopHandle = handle({
+        spent: () => asked++ > 0,
+        signalled: () => true,
+      });
+      await expect(
+        r.views[0]?.prefetchMutants?.(plans(["M0001"])) ?? Promise.resolve(),
+      ).rejects.toThrow(/not JSON/);
+    });
+
+    for (const [start, signal, error] of [
+      ["eof", "never", /stdout closed before it printed anything/], // a daemon that really cannot start
+      ["eof", "memory", /stdout closed before it printed anything/], // the memory guard's stop kills nothing
+      ["not json", "there", /not JSON/], // another error during a stop
+      ['{"ready":false}', "there", /not the readiness signal/],
+    ] as const) {
+      test(`stays an error: the start prints ${start}, signal ${signal}`, async () => {
+        const { r, notices } = await badRig({ start, signal });
+        await expect(live(r, 0)).rejects.toThrow(error);
+        expect(notices.map(([c]) => c)).not.toContain("al-runner-v3-start-ended-by-stop");
+      });
     }
   });
 });
@@ -10738,6 +11290,42 @@ describe("R1001: a uniformly refused baseline stops by name", () => {
     expect(err).toBeInstanceOf(AlRunnerV3BaselineUniformlyRefusedError);
     expect(r.serve.requests.length).toBe(10);
   });
+  test("R1411: only a noClient run refused over --no-client names the setting as the cause, on both paths", async () => {
+    // al-runner's own text, as measured on edge-c45721d7d (upstream #10683).
+    const login =
+      "NotRun: out-of-scope: the login: which login events BC raises in a session without a client (--no-client) is not pinned, and this test codeunit can see what the login leaves";
+    const cause = 'The cause is your setting "alRunnerV3.noClient": true';
+    for (const daemon of [false, true]) {
+      for (const [noClient, text, named] of [
+        [true, login, true],
+        [true, UNIFORM, false],
+        [false, login, false],
+      ] as const) {
+        const rows: RowsFn = (_m, cu) =>
+          (SUITE_METHODS[cu] ?? []).map((method) => ({
+            method,
+            status: "error" as const,
+            notRun: true,
+            message: text,
+          }));
+        const opts = { suite: R1001_SUITE, oneShotRows: rows, extra: { noClient } };
+        const r = daemon
+          ? await dbRig({ ...opts, serve: { rows, coverage: plainCoverage } })
+          : await rig(opts);
+        const err = await baseline(r.b, R1001_SUITE).then(
+          () => undefined,
+          (e: unknown) => e,
+        );
+        const at = `daemon ${daemon}, noClient ${noClient}`;
+        expect(err, at).toBeInstanceOf(AlRunnerV3BaselineUniformlyRefusedError);
+        expect(r.serve.requests.length, at).toBe(daemon ? 10 : 0);
+        const message = (err as Error).message;
+        expect(message, at).toContain(`The text: ${text}`);
+        expect(message.includes(cause), at).toBe(named);
+        expect(message.includes("Take it out and this refusal goes away"), at).toBe(named);
+      }
+    }
+  });
   test("daemon baseline: when the sample shows the daemon disagrees with a fresh process, no stop: the daemon baseline drops and every codeunit runs one-shot", async () => {
     const r = await dbRig({
       suite: R1001_SUITE,
@@ -11695,7 +12283,7 @@ describe("PR-21 (L5): re-check of a reused serve baseline", () => {
       new Map(
         verdicts.map((v) => [
           `codeunit${v.ref.codeunitId}.${v.ref.method}`.toLowerCase(),
-          JSON.stringify(v.coverage ?? null),
+          baselineCoverageText(v),
         ]),
       ),
     );
@@ -11715,6 +12303,36 @@ describe("PR-21 (L5): re-check of a reused serve baseline", () => {
         (rs as Record<string, unknown>[]).map((x) => [x.method, x.status, x.notRun, x.message]),
       ]);
     expect(shape(r2)).toEqual(shape(r1));
+  });
+
+  test("PR-892: a stored row of a test that ran nothing equals the same answer again; without the proof it differs", async () => {
+    const suite = SUITE1.map(located);
+    const session = (coverage: CoverageFn) =>
+      rig({
+        suite,
+        appExtra: { publisher: PUB },
+        extra: { coverage: "al-runner" },
+        serve: { coverage },
+        oneShotCoverage: coverage,
+      });
+    const r1 = await session(without([EMPTY_B]));
+    const stored = new Map(
+      (await baseline(r1.b, suite)).map((v) => [
+        `codeunit${v.ref.codeunitId}.${v.ref.method}`.toLowerCase(),
+        baselineCoverageText(v),
+      ]),
+    );
+    const state = JSON.parse(JSON.stringify(await r1.b.baselineState()));
+    const again = async (coverage: CoverageFn) => {
+      const r2 = await session(coverage);
+      r2.b.baselinePhase(true);
+      return r2.b.recheckReusedBaseline(state, stored, 1000);
+    };
+    expect(await again(without([EMPTY_B]))).toBeUndefined();
+    expect(await again(without([EMPTY_B], CU))).toContain("B's coverage differs");
+    // A refused row has no coverage to compare: it must not equal a stored row that has none either.
+    stored.set(`codeunit${CU}.b`, baselineCoverageText({}));
+    expect(await again(without([EMPTY_B], CU))).toContain("B's coverage differs");
   });
 
   test("PR-98: after lanes(2) the re-check runs on lane 0 and imports the rows; lane 1 holding a daemon throws by name", async () => {
@@ -11897,8 +12515,90 @@ describe("PR-21 (L5): re-check of a reused serve baseline", () => {
     }
   });
 
-  test("R1123: a failing test's null vs null is not a comparison: with the passing test's map missing, it refuses", async () => {
+  test("R1428: a baseline stored before a failing test kept its coverage is refused by name, so it runs again", async () => {
     const rows = rowsWith("boom"); // B fails, A passes
+    const r1 = await firstOf(rows);
+    const now = storedOf.get(r1) ?? new Map<string, string>();
+    expect((await recheck(r1, rows)).why).toBeUndefined(); // its own maps are equal
+    const before = new Map([...now].map(([k, v]) => [k, k.endsWith(".b") ? "null" : v]));
+    expect(before).not.toEqual(now);
+    const { why } = await recheck(r1, rows, (s) => s, before);
+    expect(why).toContain("B's coverage differs");
+  });
+
+  test("R1431: a stored baseline that names its first rows passes its re-check, and one that does not is refused by name", async () => {
+    const plain = await firstOf(allPass);
+    const stored = storedOf.get(plain) ?? new Map<string, string>();
+    expect(JSON.parse(stored.get(`codeunit${CU}.b`) ?? "null").startedBy).toBe("A");
+    expect((await recheck(plain, allPass)).why).toBeUndefined();
+    const other = new Map(
+      [...stored].map(([k, v]) => [k, v.replace('"startedBy":"A"', '"x":"A"')]),
+    );
+    expect((await recheck(plain, allPass, (s) => s, other)).why).toContain("B's coverage differs");
+  });
+
+  test("R1431: a first row's kept startCoverage is compared too", async () => {
+    // A is first and fails with the refusal marker: no coverage, its lines are kept as the start.
+    const rows: RowsFn = (m, cu, d, n) =>
+      allPass(m, cu, d, n).map((x) =>
+        x.method === "A"
+          ? { ...x, status: "fail" as const, message: "Runtime error: NotRun: out-of-scope: x" }
+          : x,
+      );
+    const r1 = await firstOf(rows);
+    const stored = storedOf.get(r1) ?? new Map<string, string>();
+    const a = stored.get(`codeunit${CU}.a`) ?? "null";
+    expect(a).not.toBe("null");
+    expect((await recheck(r1, rows)).why).toBeUndefined();
+    const before = new Map([...stored].map(([k, v]) => [k, k.endsWith(".a") ? "null" : v]));
+    expect((await recheck(r1, rows, (s) => s, before)).why).toContain("A's coverage differs");
+  });
+
+  test("R1431: a first test that the session does not measure: the row's own copy passes the re-check, and neither session may measure it alone", async () => {
+    // al-runner answers A and B; `only` measures B. `both` measures the two.
+    const only = [ref("B")];
+    const sessionOf = async (suite: readonly TestMethodRef[]) => {
+      const r = await named({ serve: { rows: allPass, coverage: plainCoverage } });
+      r.b.useSessionTests(suite);
+      return r;
+    };
+    const run = async (suite: readonly TestMethodRef[]) => {
+      const r = await sessionOf(suite);
+      const verdicts = await baseline(r.b, suite);
+      const stored = new Map(
+        verdicts.map((v) => [
+          `codeunit${CU}.${v.ref.method.toLowerCase()}`,
+          baselineCoverageText(v),
+        ]),
+      );
+      return { state: JSON.parse(JSON.stringify(await r.b.baselineState())), stored, verdicts };
+    };
+    const again = async (
+      suite: readonly TestMethodRef[],
+      state: unknown,
+      stored: ReadonlyMap<string, string>,
+    ) => {
+      const r = await sessionOf(suite);
+      r.b.baselinePhase(true);
+      return r.b.recheckReusedBaseline(state, stored, 1000);
+    };
+    const narrow = await run(only);
+    expect(narrow.verdicts[0]?.coverage?.startedBy).toBe("A");
+    expect(narrow.verdicts[0]?.startCoverage).toBeDefined();
+    expect(await again(only, narrow.state, narrow.stored)).toBeUndefined();
+    // The copy is part of the compared text, beside the row's own map.
+    const { startCoverage: _copy, ...without } = narrow.verdicts[0] as TestVerdict;
+    const noCopy = new Map([[`codeunit${CU}.b`, baselineCoverageText(without)]]);
+    expect(await again(only, narrow.state, noCopy)).toContain("B's coverage differs");
+    // Stored by a session that measured A, resumed by one that does not: no copy stored, one read now.
+    const wide = await run(SUITE1);
+    const inScope = new Map([...wide.stored].filter(([k]) => k.endsWith(".b")));
+    expect(await again(only, wide.state, inScope)).toContain("B's coverage differs");
+  });
+
+  test("R1123: null vs null is not a comparison: with the passing test's map missing, it refuses", async () => {
+    // B fails with the refusal marker, so it has no coverage (R1428: a plain fail has); A passes
+    const rows = rowsWith("Runtime error: NotRun: out-of-scope: x");
     const r1 = await firstOf(rows);
     // keep only B's stored entry ("null"): A's map is missing, so nothing real is compared
     const onlyB = new Map(

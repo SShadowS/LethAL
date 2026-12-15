@@ -689,6 +689,17 @@ describe("RC-4 (M5): leg T's known set is pinned by key and transition", () => {
   });
 });
 
+describe("leg T's two committed tables baselines", () => {
+  // Offline, so a baseline recorded on one side only (R14 moved a key) shows here before the v3 gate runs.
+  test("BC's and v3's differ by exactly the pinned 58", async () => {
+    const entries = async (name: string): Promise<NormalizedMutant[]> =>
+      JSON.parse(await readFile(join(import.meta.dir, "..", "itest", name), "utf8")).entries;
+    const bcRows = await entries("tables.baseline.json");
+    const v3 = await entries("al-runner-v3.tables.baseline.json");
+    expect(knownDifferencesRefusal(bcRows, v3, TABLES_KNOWN_DIFFERENCES)).toBeUndefined();
+  });
+});
+
 describe("RC-5 (M6): X (e)/(f) fail closed only on the five mutants", () => {
   const five = ["M0001", "M0002", "M0003", "M0004", "M0005"].map((mutantCode) => ({
     mutantCode,

@@ -48,13 +48,18 @@ function reportFor(
     readonly declarative?: readonly Row[];
   },
   baselineRed = false,
+  stop?: Record<string, unknown>,
+  // R1423: the planned mutants. No row is ever in this stream, so above 0 they are all missing.
+  planned = 0,
+  quarantined = false,
+  hybrid = false,
 ) {
   const events: RunEvent[] = (
     [
       {
         type: "mutation-set-generated",
-        siteCount: 3,
-        deployedCount: 3,
+        siteCount: planned,
+        deployedCount: planned,
         hangCapableCount: 0,
         totalFiles: 10,
         instrumentableFiles: 8,
@@ -72,11 +77,85 @@ function reportFor(
           ? [{ name: "T.A", outcome: "fail", durationMs: 1, classification: [] }]
           : [],
       },
+      ...(stop !== undefined
+        ? [
+            {
+              type: "time-budget-reached",
+              budgetSeconds: 1,
+              unscheduledCount: 0,
+              batchesNotStarted: 0,
+              ...stop,
+            },
+          ]
+        : []),
+      ...(quarantined ? [{ type: "quarantined", reason: "stranded" }] : []),
       { type: "session-finished", elapsedMs: 10 },
     ] as RunEventInput[]
   ).map((e, i) => ({ ...e, seq: i + 1 }) as RunEvent);
-  return buildReport({ caps: CAPS, buildSymbols: [] }, events);
+  const given = { inputPath: "v3.json", inputSha256: "0", audit: 0, seed: "s" };
+  return buildReport(
+    { caps: CAPS, buildSymbols: [], ...(hybrid ? { hybrid: given } : {}) },
+    events,
+  );
 }
+
+// R1423 (PR-877): the one fact (fewer rows than planned mutants), then the kinds that hold with no row missing. Each case
+// meets one condition only, so each is red without its own.
+describe("R1423: a run that measured a part is narrowed", () => {
+  const slowdown = { median: 3, rows: 20, spanMs: 1, psi: 1, afterMutantId: 1, afterSeq: 1 };
+  const missing = "3 of 3 planned mutant(s) are not in this report";
+  for (const [name, stop, planned, quarantined, says] of [
+    ["mutants with no row, whatever the cause", undefined, 3, false, missing],
+    [
+      "the same after a stop",
+      { unscheduledCount: 1, batchesNotStarted: 1 },
+      3,
+      false,
+      `stopped early; ${missing}`,
+    ],
+    [
+      "the same after a stop inside a baseline",
+      { baselineStopped: { testsRun: 1, testsTotal: 4 } },
+      3,
+      false,
+      `stopped early inside a baseline; ${missing}`,
+    ],
+    [
+      "a tier-slowdown stop with no row missing",
+      { stoppedByTierSlowdown: slowdown },
+      0,
+      false,
+      "stopped early, with the slowdown window's mutants as errors",
+    ],
+    ["a quarantine with no row missing", undefined, 0, true, "quarantined before it finished"],
+  ] as const) {
+    test(`${name} -> narrowed, and the sentence says so`, () => {
+      const { validity } = reportFor({}, false, stop, planned, quarantined);
+      expect(validity.reliability).toBe("narrowed");
+      expect(validity.scoreDescribes).toBe(`0 scored mutant(s) in 10 .al file(s); ${says}`);
+      expect(reportFor({}, true, stop, planned, quarantined).validity.reliability).toBe(
+        "narrowed-degraded",
+      );
+    });
+  }
+  test("a hybrid run's BC half with no row missing (nothing was trusted) -> narrowed, and the sentence says so", () => {
+    const { validity } = reportFor({}, false, undefined, 0, false, true);
+    expect(validity.reliability).toBe("narrowed");
+    expect(validity.scoreDescribes).toBe(
+      "0 scored mutant(s) in 10 .al file(s); only the mutants BC measured in a hybrid run",
+    );
+  });
+  test("a stop after the main pass left nothing out -> full, and the console says the recheck was cut short", () => {
+    const r = reportFor({}, false, { stoppedBySignal: true, afterMainPass: true });
+    expect(r.validity.reliability).toBe("full");
+    expect(r.validity.scoreDescribes).not.toContain("stopped early");
+    expect(r.validity.caveats).toContain("time-budget-reached");
+    expect(renderConsole(r)).toContain("Only the withheld-kill recheck was cut short");
+  });
+  test("no stop -> full", () => {
+    expect(reportFor({}).validity.reliability).toBe("full");
+  });
+});
 
 describe("R399: reliability for undecided and not-instrumentable rows", () => {
   test("one undecided row with sites -> narrowed", () => {

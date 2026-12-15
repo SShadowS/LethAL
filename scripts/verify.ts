@@ -59,7 +59,7 @@
  *   2. If io pressure `full` avg10 is >= 5.0, or (R1157) cpu `some` avg60 is >= 20.0, when read just
  *      before the test step (after the slot wait), the test child gets `--timeout=15000` (bun's default is 5000). Unreadable pressure
  *      (Windows) keeps the default, except on the Windows CI job (R726), which gets 60000. Receipt line: `per-test timeout: ...`. See `testTimeout`.
- *   3. A whole-run wall limit of 900 s on every child that verify runs (typecheck, `bun test`; `RUN_LIMIT_S`),
+ *   3. A whole-run wall limit of 900 s on every child that verify runs (typecheck, the native checks, `bun test`; `RUN_LIMIT_S`),
  *      besides the per-file one.
  *   4. (R1286) Pressure is read once, at the start, but load can rise mid-run. When EVERY failing test timed out (no
  *      assertion failure, no crashed worker, a clean watchdog), the files of those tests are re-run once, alone, at a
@@ -83,6 +83,10 @@
  * they went: the `test DBs:` line counts them per worker. `pressure at start:` and `pressure at
  * end:` give Linux's io and cpu stall figures (PSI), also kept in the ledger, so a timeout can be
  * read against the disk's state at the time.
+ *
+ * R1424 (the native parser). A full run, and a partial one that names `engine`, also runs the parser's Rust tests and the
+ * notices check, as CI does, before the test step. Without cargo or the pinned clang they are skipped by name, also in the
+ * receipt; see verify-native.ts for when that is a failure.
  */
 
 import { createHash } from "node:crypto";
@@ -104,6 +108,7 @@ import {
   describeSleepVerdict,
   readSleepVerdict,
 } from "../packages/runner/src/sleep-log.ts";
+import { type NativeIo, missingNativeTool, nativeStep } from "./verify-native";
 
 const REPO_ROOT = join(import.meta.dir, "..");
 
@@ -732,8 +737,8 @@ export interface WatchOptions {
 
 /**
  * R616b C (R622's remaining gap): a whole-run wall limit. A full verify takes 30 to 45 s; the
- * slowest ever seen was 631 s, in R622's own hang. If a child that verify runs (the typecheck or
- * `bun test`) is still running after 900 s, verify kills it through its handle and fails by name. This catches a hang in bun's own
+ * slowest ever seen was 631 s, in R622's own hang. If a child that verify runs (the typecheck, a native check
+ * or `bun test`) is still running after 900 s, verify kills it through its handle and fails by name. This catches a hang in bun's own
  * coordinator after every file ran, which no per-file heartbeat sees.
  */
 export const RUN_LIMIT_S = 900;
@@ -1703,6 +1708,8 @@ export interface VerifyIo extends TestStepIo {
    * and never VOID. `undefined` from it means there is no log on this host.
    */
   readonly sleepVerdict?: (startMs: number, endMs: number) => SleepVerdict | undefined;
+  /** R1424: the native parser's checks. */
+  readonly native: NativeIo;
 }
 
 /** The whole run. Prints each line as it goes and returns them all, plus the exit code. */
@@ -1727,7 +1734,7 @@ export async function runVerify(
   say(modeLine(plan, why));
   if (mode.kind === "changed") {
     say(
-      "  blind spot: a test that reads a changed NON-import file (a fixture .al, a .json, a .snap) is not selected; run the full verify after touching those",
+      "  blind spot: a test that reads a changed NON-import file (a fixture .al, a .json, a .snap) is not selected, and the native parser's checks do not run; run the full verify after touching those",
     );
   }
   const guardOff = io.env[ALLOW_SNAPSHOT_CREATE] === "1";
@@ -1771,13 +1778,15 @@ export async function runVerify(
         : `ledger: unavailable (${"error" in atEnd ? atEnd.error : ""}); overlap not recorded`,
     );
   };
+  // R1424: what the receipt must add when the native checks did not run.
+  let nativeNote = "";
   const done = (
     code: number,
     summary: TestSummary | null,
     rerun?: TimeoutRerun,
   ): { code: number; lines: string[] } => {
     ledgerEnd(code === 0, summary);
-    say(receipt(mode, code === 0, summary, guardOff, (io.now() - t0) / 1000, rerun));
+    say(receipt(mode, code === 0, summary, guardOff, (io.now() - t0) / 1000, rerun) + nativeNote);
     return { code: exitCode(mode, code), lines };
   };
 
@@ -1794,9 +1803,24 @@ export async function runVerify(
   say("typecheck: ok");
   const removed = io.cleanDist();
   say(`clean dist: removed ${removed.length} (${removed.join(", ") || "none present"})`);
+  const ci = ciVariable(io.env);
+  if (
+    mode.kind === "full" ||
+    (mode.kind === "packages" && mode.paths.includes("packages/engine"))
+  ) {
+    const native = await nativeStep({
+      io: io.native,
+      ci: ci !== undefined,
+      git: (args) => io.git(args),
+      exec: async (cmd) => io.exec(cmd, io.env),
+      log: (output) => io.log(output),
+    });
+    for (const l of native.lines) say(l);
+    if (!native.ok) return done(1, null);
+    if (native.skipped !== undefined) nativeNote = ` -- ${native.skipped}`;
+  }
   // R616b: one verify at a time on the test step; typecheck above stays parallel.
   let slot: Slot | undefined;
-  const ci = ciVariable(io.env);
   if (ci !== undefined) {
     say("verify slot: skipped (CI)");
   } else if (io.slot === undefined) {
@@ -1861,7 +1885,10 @@ export async function runVerify(
           ? `server1 suspended during it: ${verdict.overlaps.map((o) => `${o.kind} ${o.suspended} to ${o.resumed}`).join("; ")}`
           : // Review S2: an unknown that never clears means the writer is down: a person must hear of it.
             `the suspend log cannot vouch for it: ${verdict.why}; if this repeats, the log writer may be down: ask kraken`;
-      say(receipt(mode, false, step.summary, guardOff, (io.now() - t0) / 1000, step.rerun, by));
+      say(
+        receipt(mode, false, step.summary, guardOff, (io.now() - t0) / 1000, step.rerun, by) +
+          nativeNote,
+      );
       return { code: VOID_EXIT, lines };
     }
   }
@@ -1923,6 +1950,7 @@ async function main(argv: readonly string[]): Promise<number> {
       pressure: () => pressureText((p) => readFileSync(p, "utf8")),
       // PR-584: the server1 suspend log (LETHAL_SLEEP_LOG, default /coord/host/sleep.jsonl).
       sleepVerdict: (startMs, endMs) => readSleepVerdict(startMs, endMs),
+      native: { missingTool: () => missingNativeTool() },
       slot: {
         path: slotPath(process.env[LEDGER_ENV] || LEDGER_PATH),
         pid: process.pid,

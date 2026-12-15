@@ -851,6 +851,12 @@
               "line"
             ]
           },
+          "coveredByStart": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "guardObserved": {
             "type": "boolean"
           },
@@ -1188,6 +1194,9 @@
         "seed": {
           "type": "string"
         },
+        "noted": {
+          "const": "only-alone"
+        },
         "selected": {
           "type": "array",
           "items": {
@@ -1206,7 +1215,8 @@
                 "enum": [
                   "noted",
                   "nocov-noted",
-                  "sample"
+                  "sample",
+                  "unreached"
                 ]
               }
             }
@@ -1680,6 +1690,9 @@
           "type": "number"
         },
         "sharingACodeunit": {
+          "type": "number"
+        },
+        "onlyAloneTests": {
           "type": "number"
         }
       }

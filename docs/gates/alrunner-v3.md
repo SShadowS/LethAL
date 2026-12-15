@@ -34,8 +34,8 @@ folder's `.gated` in place, and only when that folder resolves to a build direct
 copy's sha256 equals that folder's `al-runner`, and the `.gated` names it. A folder elsewhere, a different binary, a
 `.gated` naming another sha256 or version, a missing folder, or one with no `al-runner` or no `.gated` is refused by name
 (`al-runner-v3-ungated-build`), never passed to the gate manifest. The variable applies to every session in the process
-(`lethal run` and `doctor` too), so unset it after the run. Two things this route does not change: a record run is
-still refused (R849: the copy is not `current`), and a session warns that the pinned sidecar is missing (the copy has
+(`lethal run` and `doctor` too), so unset it after the run. Two things this route does not change: a record run through
+a copy made by hand is still refused (R849; the bare command's own copy of `current` may record), and a session warns that the pinned sidecar is missing (the copy has
 none beside it, which is the point), as on the update script's plain copy. By hand, for `current` (what the itest
 now does itself):
 
@@ -81,8 +81,12 @@ The legs:
   Its readers are PR-442's own AL, renamed mechanically (ids and the name
   prefix only, pinned by a test), plus one pinned addition: `A_Reader1` reads the selector, round-trips its own resource
   through `System.AppContext` and resolves the probe type from the folders, reporting `dn=` and `asm=`. It measures whether
-  every entry's selector reads its own resource, and whether any of PR-442's other channels carries: `echo-drop:sidecar`
-  (no stop) and `echo-drop:sidecar+stop` (PR-256's stop groups). There is no plain kind and no `echo-drop:stop`: al-runner
+  every entry's selector reads its own resource, and whether any of PR-442's other channels carries:
+  `echo-drop:sidecar+timeout-stop` (no stop groups) and `echo-drop:sidecar+stop` (PR-256's stop groups). Since PR-865
+  (R1413) the runs without stop groups send `stopAfterTimeout` on every request without echoes, as a session does, and end
+  with one request that times out (`echoModeTimeoutBody`): the tests before the timeout must read their own resource with
+  the right `resourcesHash`, and every later test must answer al-runner's exact skip text. That key replaced
+  `echo-drop:sidecar`; a record that holds only the old key still drops the echoes, without `stopAfterTimeout`. There is no plain kind and no `echo-drop:stop`: al-runner
   starts an embedded .NET helper whenever .NET 8 is reachable (R1351), so a daemon with no sidecar cannot be had, and the
   sets `{}` and `{stop}` never lift. Invented ids 50810-50829; spec `docs/superpowers/specs/2026-12-05-pr680-echo-drop-modes.md`.
   First a warm step: one daemon of a COPY of the binary (in `<root>/warm-bin/`, sha256 checked equal to the real binary's,
@@ -125,7 +129,7 @@ The legs:
   keyed by the binary sha256, LethAL's probe code, bcVersion, the packages folder, alc, the cache dir and the `.gated`
   commit. This gate never does: it sets `LETHAL_V3_FRESH_PROBE=1` for every session it starts, and leg C calls
   `runV3ContractProbe` directly, so the figures below are always measured fresh. The update gate runs this gate.
-- C: the contract probe, 53 facts (`runV3ContractProbe`, `V3_LEG_C_FACTS`): 9 defect, 18 contract,
+- C: the contract probe, 59 facts (`runV3ContractProbe`, `V3_LEG_C_FACTS`): 9 defect, 18 contract,
   1 warn and 8 capability (r9, below; capability since PR-114a), plus the carry fact `batch-sequential-carry`
   (PR-340), `stop-groups` (PR-342), since PR-442 the 14 `entry-no-cross-*` facts and, since PR-452,
   `stop-groups-earlier-killer` (PR-256 amendments 6-7, invented ids 50790-50792): one fresh daemon, `testIsolation`
@@ -133,7 +137,53 @@ The legs:
   the second test fails "The TestPage is already open." in the plain request, is skipped with the stop text naming the
   first in a stop-grouped one, and passes alone. Gate-only and not a precondition of `alRunnerV3.stopGroups`: a
   `diverged` never fails the gate and prints `al-runner-v3-stop-groups-earlier-killer-moved`; `unmeasurable` is an
-  `infra-fail`; the reading rides in `batchFacts`. The 14 entry facts
+  `infra-fail`; the reading rides in `batchFacts`. Since R1390 also `tail-cut-keeps-rows` (spec
+  `docs/superpowers/specs/2026-12-13-pr750-tail-cut-changes-no-earlier-row.md`, invented ids 50830-50831): LethAL leaves
+  out the tests after the last covering one, and this fact checks that the kept rows stay as they were. It sends six
+  requests, each to its own fresh daemon with a mutant daemon's environment: one uncut, four tail cuts, and one cut in the middle that is only reported. It
+  reads `matches` only when every kept test's row equals its uncut row in status and full text, and no left-out test has
+  a row. **A `diverged` FAILS the gate,** unlike the two facts above: LethAL could give wrong verdicts on such a build.
+  Gate-only and not in `batchFacts`. **A `matches` can prove little:** when the uncut rows are not pass, pass, fail, refused,
+  fail, or the refused test did not run its first statement, or the middle cut no longer moves the second and third test,
+  the fixture cannot show a broken cut. Leg C then still passes and prints
+  `al-runner-v3-tail-cut-fact-weak: tail-cut-keeps-rows: fixture no longer exercises the prefix rule`: file it before that
+  build becomes `current`. The fact's own line also says whether a left-out test still ran. Since [[R1427]], [[R1431]] and [[R1434]]
+  also the four coverage facts (`V3_COVERAGE_FACTS` in `al-runner-v3-coverage-facts.ts`, invented ids 50840-50934).
+  LethAL picks a trigger mutant's covering tests by these lines ([[R975]]), so a build that loses one can hide a kill.
+  Each trigger sits in its own table, and its test passes only when the trigger ran:
+  - `coverage-trigger-routes`: 18 ways into a table trigger (record calls, RecordRef, a table extension, a page, an XMLport,
+    an event subscriber, and five that swallow or may swallow an error: TryFunction, `if Codeunit.Run`, `asserterror`). The line must
+    stand under that test and no other. Two tests that reach no trigger must each have an entry, with no line in a table;
+  - `coverage-onrun-under-first-test`: lines that a test codeunit's own `OnRun` reaches stand under its FIRST test and under no
+    later one, when that test is green, red, refused, or stopped at the CPU limit;
+  - `coverage-login-under-first-test`: the same for a company-open subscriber, and for a fifth first test, with an empty body (R1434): with login
+    code it has an entry, which holds the login's lines;
+  - `coverage-empty-test-entry` (R1434): in an app where nothing runs before a test (no login code, no `OnRun`, no `application` in app.json), a green test
+    with an empty body has NO entry, be it its codeunit's first or a later one, and a test whose body is only `exit;` has one. LethAL reads a later test's missing entry as "ran nothing" on these grounds.
+
+  In all four the answer's totals must equal the sums of its entries, which is R1434's second proof.
+
+  The red, refused and stopped first tests are pinned for R1431. (LethAL itself does not read a stopped test's coverage before
+  that fix.) The facts ask in each way a baseline asks for whole codeunits: one-shot per test codeunit; through a serve daemon, one request per
+  codeunit; and through another daemon in one batch that leaves a codeunit out (not for `OnRun`, which LethAL never batches). **A `diverged` FAILS the gate, so an
+  al-runner update that loses or moves one of these lines is refused and does not become `current`.** A test
+  that did not end as it must reads `unmeasurable` (`infra-fail`), also when a line is lost in the same answer: its trigger is
+  then not shown to have run. So read an `infra-fail` of these facts before a re-run. Gate-only and not in `batchFacts`. Not covered: install code (it has no lines), a
+  baseline that runs each test alone (`--isolate-tests`, and codeunits that need it), and codeunits that follow a CPU stop in the same batch: LethAL throws such a batch away and asks each of its codeunits again alone.
+  Since [[R1389]] also
+  `serve-keep-clean` (spec `docs/superpowers/specs/2026-12-13-pr749-keep-refusals-measured-at-the-gate.md`, invented ids
+  50450-50469): `serve-keep-reasons` compares only the text of a kept refusal, and this fact measures that the refused
+  test leaves nothing behind. In a copy of each app, every listed test that was refused in this run first writes state on
+  the 14 channels of the entry facts (two tests leave out the language, which changes their text; one whose body never runs
+  writes nothing; the fact's line names them). A reader then runs in the next entry and in the next request of the same
+  daemon, and must read what a fresh daemon reads. A control request shows that each test did write before its refusal. **An `unclean` FAILS the gate:** a later mutant could get a wrong verdict. If the build
+  is already gated, its `.gated` stays and sessions go on using it, so tell the orchestrator at once. `unmeasurable` is an
+  `infra-fail`. **It covers only keep rows with a refused test:** on edge-c45721d7d 60 tests, standing for 57 of 146 rows.
+  The fact's line gives both numbers for the build it ran on, and lists each test that was not refused as not measured.
+  When `serve-keep-reasons` reads `unkept`, the gate still fails, and this fact measures that test three times and prints
+  `measured clean: add this wording to row ...` or `not measured clean: ...` with the reason. It is gate-only and not in
+  `batchFacts`. When the reading is not a plain `matches`, the raw rows go to `serve-keep-clean.json`: the update script
+  keeps it beside `gate.log`, and a run by hand writes it to the temp folder. The 14 entry facts
   (`V3_ENTRY_FACTS`, spec `docs/superpowers/specs/2026-11-25-pr442-entry-no-cross-facts.md`) measure that no state
   crosses the ENTRIES of one serve request, on two mutant-shaped daemons (login replay off and on) over invented ids
   50450-50469. They are gate-only like `stop-groups`: a `diverged` never fails the gate, and leg C prints
@@ -252,10 +302,11 @@ The legs:
     embedded .NET helper whenever .NET 8 is reachable, and no fact measured the drop with it).
   - Judged against S1E from the same run: per mutant equal (verdict, killingTest, text), 3 / 17 / 6 over 26; no group
     echo sent; `entriesSent` exactly S1E's less S1E's group echoes; `resourcesHashMismatches`, `hashlessNotRun`, the three
-    fallbacks (cut, batch, kept), the three kept-on-an-unmeasured-path counters and `echoMismatches` all 0; pairs, live, bound checks,
-    warm-ups and the pair-batch counters equal to S1E's. Warning set `[]`.
+    fallbacks (cut, batch, kept), the four kept-on-an-unmeasured-path counters, `echoKeptExpected` and `discardedRequests`
+    (PR-884, R1429), and `echoMismatches` all 0; pairs, live, bound checks, warm-ups and the pair-batch counters equal to S1E's. Warning set `[]`.
   - Every other leg runs `echoDrop: "off"`, so no frozen figure depends on the record of the build being gated.
-    `entries-resources-hash-mismatch` is pre-committed at 0 on every leg.
+    `entries-resources-hash-mismatch` is pre-committed at 0 on every leg. From PR-885 (R1430) on it also judges the groups
+    that carry their echo, and `echoOnlyOldBuild` (groups judged by their echo alone, as a build without hashes) is 0 on every leg.
   - It is in `V3_GATE_LEGS`. Only a pass with ED `pass` and the receipt's `edMeasured: true` (set after ED's last
     check) writes `echoDropFacts: {"echo-drop-leg": "matches"}` into `.gated` and the ledger row; without it no
     session drops an echo. A refresh strips it, and a re-gate replaces it.
@@ -423,6 +474,7 @@ Each leg first checks its pre-committed table. A difference is `gate-fail`, and 
 
 - **L1** (R353's table): multi-batch layout, with figures equal to v2's. `fixtures/sandbox-layout` runs at `maxGuardsPerBatch` 7, which gives two batches.
   - It checks `EXPECTED_LAYOUT` (`layout-fixture.ts`) per `<batch>/<code>`: verdict, killing test, covering tests and attribution.
+  - **Tests added for their start lines (R1431)** are compared apart, exactly and per row (`EXPECTED_LAYOUT_STARTS`): `GrowAboveTen` and `TwiceOfThree` on the three `LayoutAlpha` rows, none on any other. `AlphaIsBig` is the codeunit's first test and hits those rows, so al-runner cannot say that the code did not run before it. A test listed twice in a row fails.
   - Predicted 8 / 3 / 0 over 11 since R855 (`Layout Beta` now has 8 guards against the budget of 7, so the leg expects the `oversized-batch` warning). Baseline: `al-runner-v3.layout.baseline.json`, identical per mutant to `al-runner.layout.baseline.json` (the .NET gate's, deleted in R654 S3).
   - It is the v3 gate's only multi-batch leg.
   - **It is R349's stale-layout check on v3** ([[R666]]). v3 labels a target file's coverage by the deployed flat path (`active/LayoutBeta.Codeunit.al`) in the EMITTED line numbers of that batch's text: in batch 1, TwiceOfThree hits lines 74, 75 and 78 of the instrumented file since R827 (it was 71, 73 and 79 of 83 lines, measured on alpha.2, `/coord/handoff/R-666/measure.md`). So batch 1's lines must be read through batch 1's coverage index.
@@ -519,13 +571,14 @@ Pre-committed in `docs/superpowers/specs/2026-11-23-pr347-refused-cut-tail-defau
   - `Halve` empty-block and return-value (2, PR-393): `error` in TC-off (cut); killed by `T7_HalveTen` in TC-on (a tail kill, with the note) and TC-alone. Both return 0, so T6 passes and T7 fails whichever the walk reaches first.
   - `IsBig` `N >= 5`: `error` in TC-off and TC-on (T2 passes, T4 is unstable); `survived` in TC-alone.
   - `IsSmall` `N <= 3`: `error` in TC-off; `survived` in TC-on and TC-alone.
+- **The "only alone" mark (PR-856, pre-committed 2026-12-14, before its first run):** `onlyAloneTests` is exactly 1 in TC-on (`IsSmall` `N <= 3`, which only `T5_IsSmallOne` covers) and absent in TC-off and TC-alone, judged by name. No verdict, no warning set and no other figure of this gate moves.
 - **The leg fails by name** (`judgeTailcutLeg`, BEFORE the own-baseline compare), in order: `TC: no PR-250 cut` (TC-off or TC-on read 0 cut entries; it prints T0's evidence), `TC: the tail route did not run` (the stability notice does not name T1, T2, T3, T5, T6 and T7 stable and T4 unstable, or 0 tail alone calls under a mutant), `TC: packing did not run as pre-committed` (PR-393, (a3): TC-on's `packs` is not exactly 2, or `failedPacks` is not 0; `servedFromPack` is recorded only), then any row of the three tables, TC-on differing from TC-alone anywhere but `IsBig` `N >= 5`, and a tail kill without its note.
 - **Warning sets** (PREDICTED, from RC's `[]` and ISO's, never observed): `al-runner-v3/TC-off` `[al-runner-v3-baseline-refused-cut]`; `TC-on` that, `al-runner-v3-refused-cut-tail` and `alone-confirm`; `TC-alone` `[al-runner-v3-isolate-tests]`. A first-run difference is pre-committed in an amendment before the record run.
 - **The flip's side effects:** every default v3 run now carries ` refused-cut-tail` in its lending build and the key `v3RefusedCutTail` in its fingerprint, so rows lent by older builds no longer match and a `--resume` of an older run is refused by name (`refused-cut-tail-resume-refused`, naming `"refusedCutTail": false` as the way to resume it). Per-test, method-isolation and one-shot runs are tagged too, though no cut acts there.
 
 ### Leg SR: the shaped-survivor recheck under `auto` (PR-537)
 
-Pre-committed in `docs/superpowers/specs/2026-11-29-pr537-shaped-survivor-recheck.md`, amendment 1. It is a default itest
+Pre-committed in `docs/superpowers/specs/2026-11-29-pr537-shaped-survivor-recheck.md`, amendments 1 to 4. It is a default itest
 leg, after TC, and it is NOT in `V3_GATE_LEGS`. Its baseline, `al-runner-v3.shaped.baseline.json`, is recorded once by
 R332 and R849, equal per mutant to a pre-committed expected file. It was recorded on 2026-11-29 (4 killed, all by
 `B_ValueIsRight`), and the leg refuses to start without it.
@@ -536,18 +589,27 @@ R332 and R849, equal per mutant to a pre-committed expected file. It was recorde
 - **No fixture:** the leg WRITES the invented Initialize pair (`SR_FILES` in `itest/alrunner-v3-legs.ts`, PR-534's pair
   renamed; ids 76200-76299) into its scratch folder, so no `fixtures/` project and no symbol tar is involved. "Shaped Calc":
   `Compute` returns `Base * 7` with `Base := 6`. "Shaped Pair Tests": `Initialize()` guarded by `IsInitialized`, then
-  `A_SetupRuns` (calls it) and `B_ValueIsRight` (calls it and checks 42).
+  `FirstTest_NoSetup` (does not call it), `A_SetupRuns` (calls it) and `B_ValueIsRight` (calls it and checks 42).
+  - **`FirstTest_NoSetup` is there for R1431** (amendment 3): a mutant that the first test hits is run against the codeunit's other
+    tests in the main pass, so with the setup in the first test nothing is left for the recheck.
   - The sources are pinned by sha256 (`SR_SOURCES_SHA256`); an edit fails the leg by name.
-- **One session:** serve-entries, `"isolation": "auto"`, one worker. The recheck is `v3ShapedRecheckOf`, the CLI's own
+- **SR's own session:** serve-entries, `"isolation": "auto"`, one worker. The recheck is `v3ShapedRecheckOf`, the CLI's own
   code, with a nested backend under `method`.
 - **The 4 mutants** of `Compute`: each `survived` in the main pass, then `killed` by `B_ValueIsRight` in the recheck,
   reproduced, each with `shapedRecheck` naming `Shaped Pair Tests`. `SessionReport.shapedRecheck`: targets 4, killed 4,
-  the nested baseline 2 tests, not skipped. The caveat `shaped-recheck-kills` is present.
+  the nested baseline 3 tests (every test of the codeunit), not skipped. The caveat `shaped-recheck-kills` is present.
 - **The leg fails by name** (`judgeShapedLeg`, BEFORE the own-baseline compare) on the sources' sha256, the mutant count,
-  any row not killed by `B_ValueIsRight` with its mark, the session figures, or the caveat.
+  any row not killed by `B_ValueIsRight` with its mark, any row with `coveredByStart` (R1431), the session figures, or the caveat.
 - **Warning set** (amendment 2, observed on the first live run): `al-runner-v3/SR` `[al-runner-v3-test-data-off]`. The
   main session's one-shot baseline calls print al-runner's notice that the build's demo data is not cached, as legs T
   and the carry legs do; the pair reads no data.
+- **A second session, `SR-first` (R1431, amendment 3; R1434, amendment 5):** the pair without `FirstTest_NoSetup` and with a test that runs nothing, `C_RunsNothing`, after it
+  (`SR_FIRST_FILES`, with its own sha256), so the setup runs in the codeunit's first test. Its 4 mutants are killed by `B_ValueIsRight` in the main pass, reproduced, with no
+  `shapedRecheck` mark and with `coveredByStart` exactly `[Shaped Pair Tests.B_ValueIsRight, Shaped Pair Tests.C_RunsNothing]`. Its main pass takes its baseline
+  through a daemon, as the CLI does, where SR's is one-shot. `judgeEmptyTestAnswers` reads that daemon's raw answers: `C_RunsNothing` is green and has no coverage entry, or the session would show nothing about R1434. The recheck has 0 targets and 0 baseline tests, and there is no `shaped-recheck-kills`
+  caveat. `judgeShapedFirst` fails the leg by name on any of it. The warning set is SR's. It has no baseline file: the judge pins every row,
+  and which four mutants they are (file, line, operator; amendment 4). SR is judged before this session starts, so a throw here cannot hide SR's failures.
+  It is the gate's check that R1431's rule works in the real al-runner: without the rule the recheck makes the 4 kills, and the session fails.
 
 ## `--workers N` (R766 step b)
 
@@ -618,7 +680,11 @@ after the whole baseline (R927). No gate figure counts it, since no leg sets the
   changes the outcome:** the build still gates, and `.gated` and the row carry `dotnetSidecarNote` with the reason. A
   `--regate` keeps `current`'s sidecar, or tries again when it has none. The manifest parser reads both row fields and
   nothing else acts on them; `.gated`'s are read by the backend (the `--dotnet-sidecar` default) and by `doctor`. The gate
-  itself runs WITHOUT a sidecar (its legs and K set `dotnetSidecar: false`), so no leg, count or warning set moves.
+  itself PASSES no sidecar (its legs and K set `dotnetSidecar: false`) and runs a copy with none beside it. That does not make it
+  free of .NET: for a .NET call al-runner would build and run the helper inside its own binary (R1351). No gate leg's AL makes a .NET
+  call, so no leg, count or warning set moves. Legs SC and EM run with the sidecar on purpose: EM passes it, and SC's binary has it beside it. A re-gate of
+  `current` keeps its sidecar only while the file has the recorded sha256; a changed or missing one is built again. Since PR-872 a session refuses a
+  sidecar beside the binary whose sha256 is not the recorded one (`al-runner-v3-dotnet-sidecar-changed`), because al-runner would load it.
 - **Every candidate runs K**, and a candidate's pass needs `K: pass`. A release never becomes `current`, so K is the
   closest it gets to a normal session. K's `gate-fail` or `held` is kept like any verdict. K runs in candidate mode, which
   relaxes only `unlike-bc`; a pin cannot hold that verdict, so such a build fails leg C and cannot pass.
@@ -913,6 +979,10 @@ Leg T is judged against the committed alpha.2 baseline with the pinned keys over
   duplicate key, 4 TestPage, and R975's 6 Data Main `OnValidate` rows that read `no-coverage` by line attribution).
 
 ## History
+- 2026-12-15 (PR-882, R1427; spec `docs/superpowers/specs/2026-12-14-r1427-v3-unreached-table-triggers.md`): a table trigger mutant in a table that no baseline test reached reads `no-coverage`. No figure moves, and none was
+  expected to: no leg has such a table (0 mutants with attribution `all-green` in all 34 kept reports). **So a green gate shows only that nothing else moved, not that the rule works.** The rule's proof is its unit and session tests and
+  leg C's facts about where coverage lines stand.
+
 - 2026-11-21 (PR-301, GitHub #52, spec `docs/superpowers/specs/2026-11-21-pr301-step-amount-hang.md`): R1061's rule B also refuses `remove-assignment` of a step amount set before the loop (`Len := Step` before `while I < 10 do I += Len`). On `sandbox-optin` that removes the uncalled `SpinCopy` site, so DBM is 17 / 5 / 103 over 125 (was 104 over 126). No tuple or ordinal moved; no other fixture site moved.
 
 - 2026-11-19 (PR-229, R1139; spec `docs/superpowers/specs/2026-11-19-pr229-r1139-cdo-slice-default-set.md`, amendment 1):

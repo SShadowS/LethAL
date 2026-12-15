@@ -68,8 +68,8 @@ const CLASSIFIED: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   "confirm.ts": {
     'if (r.backend !== "al-runner-v3") throw new ConfirmInputNotV3Error(r.backend);': "v3",
     '(m) => m.finalVerdict === "survived" && m.measuredBy === "bcdev",': "confirmation-field",
-    // PR-381: a survivor still measured by v3 (the confirmation's own field).
-    '.filter((m) => m.measuredBy === "al-runner-v3" && SURVIVING_VERDICTS.has(m.finalVerdict))':
+    // PR-381, PR-858: a row v3 measured, or one BC did not settle (the confirmation's own fields).
+    '.filter((m) => m.measuredBy === "al-runner-v3" || m.notSettled !== undefined)':
       "confirmation-field",
     'if (m.measuredBy === "bcdev" && isKill(m.finalVerdict) && m.v3Verdict !== m.finalVerdict) {':
       "confirmation-field",
@@ -99,6 +99,8 @@ const CLASSIFIED: Readonly<Record<string, Readonly<Record<string, string>>>> = {
     'caps.kind === "al-runner-v3" // PR-556 v3Settings: recorded for a v3 run only': "v3",
     'if (caps.kind === "al-runner-v3" && workers > 1) {': "v3",
     'if (kind !== "al-runner-v3") return undefined;': "v3",
+    // R1427: a table no baseline test reached is told apart on v3 only.
+    'if (caps.kind !== "al-runner-v3") return undefined;': "v3",
     // PR-303: `LETHAL_V3_REACH_PRUNE=on` is refused by name on any backend but v3.
     'if (backend.capabilities().kind !== "al-runner-v3") {': "v3",
   },

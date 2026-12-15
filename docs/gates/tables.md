@@ -70,7 +70,16 @@ What the figures mean:
   query is not a kind LethAL instruments, so its sites are skipped and do not change the counts
   above.
 
+**If a RunMutant is answered with HTTP 500,** save the server's memory figures and its event log for that minute BEFORE the recycle:
+the recycle deletes them, and without them R899's cause could not be proven.
+
 ## History
+
+2026-12-14 (R14, coord task PR-868): `tables.baseline.json` moved from identity scheme 48 to 49, by R332's procedure. Two things changed: the scheme line, and the
+key of `|Data Case Ops|ClassifyLevel|lethal.empty-block|1` (`61fdafd8...` to `e732ebbf...`, the same verdict, killing test and text): tree-sitter-al 5.4.0 puts a
+case's `else` inside the case body. Recorded on `bc2` by a run in R1412's fixed test order (fe9d0a426), because a baseline row holds no kill position. Confirmed in both
+orders: on `bc1` with this page's figures (e152470d1), on `bc2` in the fixed order (ea475d8ba). Each run took about 13 minutes. Logs: `/coord/handoff/PR-863/gates/`
+and `/coord/handoff/PR-868/gates/`.
 
 2026-11-14 (R985, coord task R-971): `tables.baseline.json` re-recorded on `bc2` by R332's procedure for `toggle-blank-temporal` 2.0.0 (stand-in
 `17540102D`): the 4 temporal rows re-keyed (`|2`), two `mutatedTextSha256` values moved to the new texts; no verdict or killing test moved; 322 / 73 / 23

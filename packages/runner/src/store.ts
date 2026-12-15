@@ -16,10 +16,17 @@ import type { PublishOutcome } from "./deployment-verifier";
 import type { InstalledBundleRows, InstalledBundleWrite } from "./installed-bundle";
 import { normalizeRelPath } from "./line-filter";
 import { sameBuildSymbols } from "./preprocessor-symbols";
-import type { CoverageAttribution, FacedTests, PriorSurvivors } from "./selection";
+import type {
+  CoverageAttribution,
+  FacedTests,
+  NewerVerdict,
+  NewerVerdicts,
+  PriorSurvivors,
+} from "./selection";
 import {
   type IdentityKey,
   NO_PRIOR_SURVIVORS,
+  looseMutantKey,
   memberSiteOf,
   serializeKey,
   twinSiteOf,
@@ -183,6 +190,8 @@ export interface MutantRow {
   readonly coveringTests?: readonly string[];
   readonly coverageAttribution?: CoverageAttribution;
   readonly unplaceable?: boolean;
+  /** R1431: see `MutantOutcome.coveredByStart` (report.ts). NULL: none, or a row older than the column. */
+  readonly coveredByStart?: readonly string[];
   /**
    * C02-06: true when `--resume` carried this verdict from a prior run instead of measuring it.
    * `record()` always passes it; absent writes NULL, which `lethal verify` reads as "unknown" and
@@ -840,14 +849,20 @@ CREATE TABLE IF NOT EXISTS bc_prune_audit (
  * "no line was hit"; the first reader that decides anything from it bumps this.
  * 3: PR-606, that first reader (the reach prune's cold lines). A format-2 snapshot may predate `lineEvidence`, so it
  * is never reused: every run on this build takes one fresh baseline per batch the first time.
+ * 4: R1431, `CoverageMap.startedBy` and `TestVerdict.startCoverage`, which decide covering sets. In a format-3 snapshot
+ * their absence does not say that a test was its request's first, so it is never reused. The cost, once, is the same.
+ * A row can hold both: its own `coverage`, and the lines of a first test that the recording session did not measure.
  */
-export const SNAPSHOT_PAYLOAD_FORMAT = 3;
+export const SNAPSHOT_PAYLOAD_FORMAT = 4;
 
 /** The `mutants` rows history may lend: survivors, never a pruned one (PR-303: it never ran a test). */
 const LENDABLE_SURVIVOR =
   "verdict IN ('survived', 'known-survivor') AND COALESCE(failure_note, '') NOT LIKE 'pruned:%'" +
   // PR-606 (review S3): never from a run measured in the reach prune's planned calls.
   " AND run_id NOT IN (SELECT run_id FROM bc_prune_shadow)";
+
+/** R1298: `abandonRun`'s suffix for a resume refused for baseline drift. */
+export const DRIFT_ABANDONED = "|abandoned:baseline-drift";
 
 export class ResultsStore {
   readonly db: Database;
@@ -957,6 +972,7 @@ export class ResultsStore {
       "unplaceable INTEGER",
       // R193: the sixth identity component. NULL on a pre-R193 row, read back as 0.
       "identity_ordinal INTEGER",
+      "covered_by_start TEXT", // R1431
     ]) {
       const name = col.split(" ")[0] ?? "";
       if (!cols.some((c) => c.name === name)) {
@@ -1420,6 +1436,39 @@ export class ResultsStore {
         )
         .get(runId, batchIndex) !== null
     );
+  }
+
+  /**
+   * R1298: whether `runId` is known to have carried NO row of the batch whose instrumented tree hashes to `batchHash`.
+   * The batch is found by the run's own snapshot of that tree, or the one it recorded reusing, never by this
+   * session's index: another `--max-guards-per-batch` gives the same tree another number. False when the run's number
+   * for it is not known.
+   */
+  carriedNothingOfTree(runId: number, batchHash: string): boolean {
+    const row = this.db
+      .query(
+        `WITH own AS (
+           SELECT batch_index FROM baseline_snapshots WHERE run_id = ?1 AND batch_hash = ?2
+           UNION
+           SELECT r.batch_index FROM baseline_snapshot_reuses r
+             JOIN baseline_snapshots s ON s.run_id = r.from_run_id AND s.batch_index = r.from_batch_index
+             WHERE r.run_id = ?1 AND s.batch_hash = ?2)
+         SELECT (SELECT COUNT(*) FROM own) AS known,
+           EXISTS (SELECT 1 FROM mutants WHERE run_id = ?1 AND carried = 1
+             AND batch_index IN (SELECT batch_index FROM own)) AS carried`,
+      )
+      .get(runId, batchHash) as { known: number; carried: number };
+    return row.known > 0 && row.carried === 0;
+  }
+
+  /** R1298: how many mutants `runId` scored itself (killed or survived, not carried). */
+  scoredByRun(runId: number): number {
+    const row = this.db
+      .query(
+        "SELECT COUNT(*) AS n FROM mutants WHERE run_id = ? AND (carried IS NULL OR carried = 0) AND verdict IN ('killed', 'timeout-killed', 'survived')",
+      )
+      .get(runId) as { n: number };
+    return row.n;
   }
 
   /**
@@ -1987,14 +2036,15 @@ export class ResultsStore {
    * R786: marks an unfinished run so `findResumableRun` (and `--resume-run`, which compares the
    * fingerprint) never picks it: the serve attempt that fell back to one-shot. Column-free: the run
    * stays unfinished (so history never reads it as a completed run) and its config fingerprint gets
-   * a suffix no real fingerprint has. A finished run is left alone.
+   * a suffix no real fingerprint has. A finished run is left alone. `suffix` says why (R1298: a resume
+   * refused for baseline drift has its own, so `--resume-run` can name that reason).
    */
-  abandonRun(runId: number): void {
+  abandonRun(runId: number, suffix: "|abandoned" | typeof DRIFT_ABANDONED = "|abandoned"): void {
     this.db
       .query(
-        "UPDATE runs SET config_fingerprint = config_fingerprint || '|abandoned' WHERE id = ? AND finished_at IS NULL AND config_fingerprint NOT LIKE '%|abandoned'",
+        "UPDATE runs SET config_fingerprint = config_fingerprint || ? WHERE id = ? AND finished_at IS NULL AND config_fingerprint NOT LIKE '%|abandoned%'",
       )
-      .run(runId);
+      .run(suffix, runId);
   }
 
   /**
@@ -2464,6 +2514,22 @@ export class ResultsStore {
   }
 
   /**
+   * R1298: the mutants (`looseMutantKey`) for which `runId` holds a kill or a survivor, scored or copied. A row of a
+   * lost batch or a degraded window reads `error` (R513) and holds nothing. R1427: `only: "kills"` leaves the survivors out.
+   */
+  heldVerdictKeys(runId: number, only?: "kills"): Set<string> {
+    const survivors = only === "kills" ? "" : ", 'survived', 'known-survivor'";
+    const rows = this.db
+      .query(
+        `SELECT ast_hash AS astHash, codeunit_name AS codeunitName, procedure_name AS procedureName, operator_name AS operatorName
+         FROM mutants m WHERE m.run_id = ? AND m.procedure_name IS NOT NULL
+           AND ${EFFECTIVE_VERDICT_SQL} IN ('killed', 'timeout-killed'${survivors})`,
+      )
+      .all(runId) as Parameters<typeof looseMutantKey>[0][];
+    return new Set(rows.map(looseMutantKey));
+  }
+
+  /**
    * R192 (second half): the most recent snapshot for these hashes from any run of the CURRENT
    * identity scheme, or null. R318: a scheme bump can leave the emitted AL byte-identical while
    * changing how coverage is attributed, so an older scheme's snapshot matches both hashes but
@@ -2677,8 +2743,8 @@ export class ResultsStore {
          operator_name, operator_major, file, line, verdict, killing_test, failure_note,
          killing_test_failure, kill_position, stop_evidence, kill_reproduced, reproduced_failure, duration_ms,
          batch_index, runner, covering_tests, coverage_attribution, unplaceable, identity_ordinal,
-         carried, member_hash, reach)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+         carried, member_hash, reach, covered_by_start)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
       )
       .get(
         runId,
@@ -2708,6 +2774,7 @@ export class ResultsStore {
         row.carried === undefined ? null : row.carried ? 1 : 0,
         row.memberHash ?? null,
         row.reach !== undefined ? JSON.stringify(row.reach) : null,
+        row.coveredByStart !== undefined ? JSON.stringify(row.coveredByStart) : null,
       ) as { id: number };
     this.#markOf(runId).mutantId = r.id;
     return r.id;
@@ -3566,6 +3633,7 @@ export class ResultsStore {
     // R391: rule 2 (`carryRecord`) needs the survivors' (file, tuple) and the run's own twin facts.
     const twins = parseTwinTuples(run.twin_tuples, run.id);
     return {
+      runId: run.id,
       keys: new Set(kept.map((k) => k.key)),
       // R474: a rule-2 site also names the member's hash; a NULL one (an older row) names none.
       sites: new Set(
@@ -3589,6 +3657,89 @@ export class ResultsStore {
         ),
       },
     };
+  }
+
+  /**
+   * R1409 (R474): the identity keys of run `runId`'s COPIED verdicts (lent or carried) that no earlier run measured on
+   * that run's own source and dependencies. Without this, only the first run after an edit could say that it reuses a
+   * verdict from before the edit: the next one compares with that run and sees no change. A source hash that was not
+   * recorded is never the same one.
+   */
+  copiedFromOtherSource(runId: number): ReadonlySet<string> {
+    const rows = this.db
+      .query(
+        `SELECT m.ast_hash, m.codeunit_name, m.procedure_name, m.operator_name, m.operator_major, COALESCE(m.identity_ordinal, 0) AS ordinal
+         FROM mutants m JOIN runs r ON r.id = m.run_id
+         WHERE m.run_id = ? AND (m.verdict = 'known-survivor' OR m.carried = 1) AND m.procedure_name IS NOT NULL
+           AND NOT EXISTS (
+             SELECT 1 FROM mutants o JOIN runs s ON s.id = o.run_id
+             WHERE o.ast_hash = m.ast_hash AND o.codeunit_name = m.codeunit_name AND o.procedure_name = m.procedure_name
+               AND o.operator_name = m.operator_name AND o.operator_major = m.operator_major
+               AND COALESCE(o.identity_ordinal, 0) = COALESCE(m.identity_ordinal, 0)
+               AND o.run_id < m.run_id AND COALESCE(o.carried, 0) = 0
+               AND o.verdict = CASE m.verdict WHEN 'known-survivor' THEN 'survived' ELSE m.verdict END
+               AND s.generation_source_sha256 = r.generation_source_sha256
+               AND s.dependency_source_sha256 = r.dependency_source_sha256)`,
+      )
+      .all(runId) as Array<{
+      ast_hash: string;
+      codeunit_name: string;
+      procedure_name: string;
+      operator_name: string;
+      operator_major: number;
+      ordinal: number;
+    }>;
+    return new Set(
+      rows.map((r) =>
+        serializeKey({
+          astHash: r.ast_hash,
+          codeunitName: r.codeunit_name,
+          procedureName: r.procedure_name,
+          operatorName: r.operator_name,
+          operatorMajor: r.operator_major,
+          ordinal: r.ordinal,
+        }),
+      ),
+    );
+  }
+
+  /**
+   * R1409: what every run NEWER than `sinceRunId` measured, finished or not, whatever its backend, build or scope. Not
+   * `currentRunId`'s own rows. Only for `newerDifferentVerdict`, which refuses reuse and never grants it. So the project
+   * path is not compared: it is stored as typed, and another spelling of it must not hide a verdict.
+   * A copied row (`carried`, `known-survivor`), a `no-coverage` and a pruned survivor measured nothing. A row of a lost
+   * batch or a degraded window reads `error` (R513), which still differs: that run may have seen a kill there.
+   */
+  newerVerdicts(sinceRunId: number, currentRunId: number | undefined): NewerVerdicts {
+    const rows = this.db
+      .query(
+        `SELECT DISTINCT run_id, ast_hash, codeunit_name, procedure_name, operator_name, ${EFFECTIVE_VERDICT_SQL} AS verdict
+         FROM mutants m WHERE m.run_id > ? AND m.run_id IS NOT ?
+           AND COALESCE(m.carried, 0) = 0 AND m.procedure_name IS NOT NULL
+           AND m.verdict NOT IN ('known-survivor', 'no-coverage') AND COALESCE(m.failure_note, '') NOT LIKE 'pruned:%'
+         ORDER BY run_id DESC`,
+      )
+      .all(sinceRunId, currentRunId ?? null) as Array<{
+      run_id: number;
+      ast_hash: string;
+      codeunit_name: string;
+      procedure_name: string;
+      operator_name: string;
+      verdict: string;
+    }>;
+    const out = new Map<string, NewerVerdict[]>();
+    for (const r of rows) {
+      const key = looseMutantKey({
+        astHash: r.ast_hash,
+        codeunitName: r.codeunit_name,
+        procedureName: r.procedure_name,
+        operatorName: r.operator_name,
+      });
+      const had = out.get(key);
+      if (had === undefined) out.set(key, [{ runId: r.run_id, verdict: r.verdict }]);
+      else had.push({ runId: r.run_id, verdict: r.verdict });
+    }
+    return out;
   }
 
   /**

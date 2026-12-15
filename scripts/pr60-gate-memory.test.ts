@@ -36,7 +36,10 @@ afterEach(() => {
 /** Hold slot `n` with a real flock; `classText` is the class file ("" writes none). */
 async function hold(dir: string, n: number, classText: string): Promise<void> {
   const lock = join(dir, `heavy.${n}`);
-  holders.push(Bun.spawn(["flock", lock, "sleep", "30"], { stdout: "ignore", stderr: "ignore" }));
+  // R1408: --no-fork, so the kill reaches the sleep
+  holders.push(
+    Bun.spawn(["flock", "--no-fork", lock, "sleep", "30"], { stdout: "ignore", stderr: "ignore" }),
+  );
   for (let i = 0; i < 100 && !slotHeld(dir, n); i++) await Bun.sleep(20);
   expect(slotHeld(dir, n)).toBe(true);
   writeFileSync(lock, `${process.pid}\n`);

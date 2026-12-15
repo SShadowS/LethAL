@@ -14,7 +14,7 @@ The engine's parse entry point (`src/ast/parser.ts`) is `src/ast/native-parser.t
 which loads a napi-rs addon, `vendor/native/lethal-parser.<platform>-<arch>.node`.
 
 **The crate and its pins.** `packages/engine/native/` (`lethal-parser`, `src/lib.rs`,
-`build.rs`). `Cargo.toml` pins `tree-sitter = "=0.25.10"` and `tree-sitter-al = "=4.6.0"`
+`build.rs`). `Cargo.toml` pins `tree-sitter = "=0.25.10"` and `tree-sitter-al = "=5.4.0"`
 exactly; `napi` 3 (feature `napi4`), `napi-derive` 3 and `sha2` 0.10 resolve through the
 committed `Cargo.lock`, and every build passes `--locked`. The release profile is
 `lto = true`, `codegen-units = 1`; on Windows `.cargo/config.toml` adds `/Brepro` to the
@@ -61,8 +61,8 @@ LLVM 23.1.2 ships no macOS x64 build, so darwin-x64 is cross-built on the arm64 
 `cc`.
 
 **The grammar check.** `scripts/check-native-grammar.ts` reads the `tree-sitter-al` package
-cargo resolves, requires version 4.6.0, and requires its `src/parser.c` and `src/scanner.c`
-to hash to upstream's `tree-sitter-al.wasm.inputs.sha256` at tag v4.6.0, the inputs the
+cargo resolves, requires version 5.4.0, and requires its `src/parser.c` and `src/scanner.c`
+to hash to upstream's `tree-sitter-al.wasm.inputs.sha256` at tag v5.4.0, the inputs the
 vendored WASM was built from. The build runs it first and passes the result to `build.rs`,
 which embeds it. At init the loader checks the addon's `nativeInfo()` against `GRAMMAR_PIN`
 in `native-parser.ts` (grammar version, tree-sitter version, language ABI 15, kind-table
@@ -128,14 +128,17 @@ vendored `.wasm` is the owner's decision.
 
 - Repository: <https://github.com/SShadowS/tree-sitter-al>
 - License: MIT
-- Version: `4.6.0` (R861)
-- Commit: `56949ce`, tag `v4.6.0`
-- Provenance: the `tree-sitter-al.wasm` of the v4.6.0 release checkout (the release asset),
-  copied from a checkout of the tag. The tag's `tree-sitter-al.wasm.inputs.sha256`
-  (parser.c `3e952db2...4953`, scanner.c `c1df8c0e...3`) equals the crate's, so native and
-  WASM share one set of grammar sources.
-- Artifact: 29,295,592 bytes,
-  `sha256:770c6152f28952354d42195ec7d0ef4a91240619d7a0d6b254547ac3eddf5abc`
+- Version: `5.4.0` (R14)
+- Commit: `88bb6871b`, tag `v5.4.0`
+- Provenance: the `tree-sitter-al.wasm` asset of the v5.4.0 release. The tag's
+  `tree-sitter-al.wasm.inputs.sha256` (parser.c `5a2a2a9b...bf6e`, scanner.c `eb97dcf3...95d9`)
+  equals the crate's, so native and WASM share one set of grammar sources.
+- Artifact: 16,313,760 bytes,
+  `sha256:644426540911ef46dab06ff7c3d7927b1544e0a2f18b5b2b47c9d7d86f669171`
+
+Previously `4.6.0` at commit `56949ce` (29,295,592 bytes,
+`sha256:770c6152f28952354d42195ec7d0ef4a91240619d7a0d6b254547ac3eddf5abc`), the released
+asset of v4.6.0.
 
 Previously `4.5.0` at commit `91a5db6` (27,287,512 bytes,
 `sha256:9884c21617c7d47299dff1c783b4633179f1fd6964d5d23b8028a4442fcbd509`), the released
@@ -628,6 +631,33 @@ owed by the combined check after the GH-24 re-record and R-236c, which must show
 grammar-attributable differences (P3 predicts `sandbox-data` unchanged: 407 raw / 387 deployed,
 identity keys byte-identical). `itest:lease` and `itest:stale-publish` pin no per-mutant baseline,
 so this bump does not owe them a re-run.
+
+## The 4.6.0 -> 5.4.0 bump (2026-12-14, R14): a `case`'s `else` moves, and the scheme goes to 49
+
+Pre-commitment and outcome: `docs/superpowers/specs/2026-12-14-r14-tree-sitter-al-5.4.0-precommit.md`.
+
+- **The one change that reaches real code:** `case_else_branch` is now the last child of `case_body`
+  (5.0.0); it was a child of `case_statement`. A mutant whose node contains one gets a new `astHash`.
+- **Old against new, same LethAL code:** keys moved: fixtures 1, CDO 74, DO 80, DC 413, all
+  `empty-block` and all on the list made with the old parser. 0 sites gained or lost, 0 ordinals
+  moved, and the replacement text of all 382,680 specs is the same. Parse errors: 0 before, 0 after.
+- **Why the scheme goes up:** a lone CR now ends a `//` comment, as in alc. A statement 4.6.0 hid in
+  the comment can take an older twin's ordinal, so an old key would name another mutant, in a file
+  with no parse error under either version (`r14-parser-keys.test.ts`).
+- **`#if` shapes are now on an allowed list** (`PROVEN_SHAPES` and `PROVEN_STATEMENT_SHAPES` in
+  `src/ast/preproc-arms.ts`); a file with any other `preproc_` node is refused by name
+  (`unhandled-directive-shape`). Lists of forbidden shapes were tried first, and two reviews each
+  found a shape they missed. For a call whose `)` is in each arm, `alc` refused what we emitted
+  (AL0111, AL0620), and hang refusals were lost.
+- **What proven means:** `alc` accepts the default run's emission and that of each operator alone, with
+  the symbol off and on, and the file gets no mutant that the same code without the `#if` lacks. The
+  second check ran over all 1,293 files with a directive in the fixtures, CDO, DO, DC and BC.History.
+- **The price:** 1 file of those 1,293 (BC.History, an `#if` directly under an `if`) is refused and was
+  mutated before. Six of R402's 54 invented samples are refused too, though `alc` accepted their emission (R1421).
+- **One exception:** tails and prefixes of an expression are admitted by R841's ruling, though `alc`
+  refuses the emission of some.
+- **At the next bump:** a new kind is refused without any work. A new CHILD of a listed kind is not, so
+  read upstream's changelog and compile a sample of each `#if` fix in it.
 
 ## Bumping the vendored WASM
 

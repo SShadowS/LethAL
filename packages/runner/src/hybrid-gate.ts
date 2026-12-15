@@ -162,7 +162,7 @@ export class HybridCoverageModeError extends Error {
 export class HybridSessionKindError extends Error {
   constructor(v3: boolean, bc: boolean) {
     super(
-      `hybrid-session-kind: GuiAllowed differs (v3 ${v3}, bc ${bc}). Set alRunnerV3.noClient on the v3 run so its session matches BC's web-service session (R895, R907).`,
+      `hybrid-session-kind: GuiAllowed differs (v3 ${v3}, bc ${bc}). Set alRunnerV3.noClient on the v3 run so its session matches BC's web-service session (R895, R907). It cannot be used where al-runner refuses the tests without a client because the login events are not pinned (upstream #10683, seen on Document Output): then this gate cannot pass, and --confirm-from, which does not compare session kinds, is the way to check v3's survivors on BC (R1411).`,
     );
     this.name = "HybridSessionKindError";
   }

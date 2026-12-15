@@ -101,6 +101,7 @@ since `cwd` is an argument rather than the test process's own.)
 | 22 | Bash `--allow-large-run` (even fully narrowed) | deny |
 | 23 | Bash `--retry-stranded` (even fully narrowed) | deny |
 | 23b | Bash `--al-runner-measure` (PR-739: a build measurement is never a campaign run) | deny |
+| 23c | Bash `--accept-baseline-drift` (R1298: a person's decision about one run) | deny |
 | 24 | Generic backstop: dangerous flag in an unknown MCP tool's `argv` | deny |
 
 ### Round 3 — bare-relative traversal, write tools only

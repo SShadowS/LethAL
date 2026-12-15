@@ -181,6 +181,7 @@ export const V3_GATE_INPUT_FILES = [
   PINS_FILE,
   "packages/runner/src/al-runner-v3-pin.ts",
   "packages/runner/src/al-runner-v3-contract.ts", // V3_SERVE_SAFE_REFUSALS
+  "packages/runner/src/al-runner-v3-keep-clean.ts", // leg C's serve-keep-clean (R1389)
   "packages/runner/src/al-runner-server.ts", // the serve keep rule (PR-515)
   "packages/runner/src/al-runner-v3-backend.ts", // the keep carry rules
   "packages/runner/src/al-runner-rows.ts", // what counts as a refusal
@@ -512,6 +513,14 @@ export const EM_CODE_EXEMPT: Readonly<Record<string, string>> = {
   "packages/runner/src/backend.ts": "types only",
   "packages/runner/src/al-runner-v3-probe.ts":
     "the leg-C contract probe's AL; leg EM does not call it",
+  "packages/runner/src/al-runner-v3-keep-clean.ts":
+    "leg C's fact serve-keep-clean (R1389); leg EM does not call it",
+  "packages/runner/src/al-runner-v3-coverage-facts.ts":
+    "leg C's three coverage facts (R1427, R1431); leg EM does not call them",
+  "packages/runner/src/al-runner-v3-baseline-batch.ts":
+    "only the batch request's body, for leg C's coverage facts; leg EM sends none",
+  "packages/runner/src/al-runner-v3-sleep.ts":
+    "only decodeV3Coverage, for leg C's coverage facts; leg EM reads no coverage",
   "packages/runner/src/al-runner-v3-texts.ts":
     "BC texts for leg C's facts; leg EM does not read them",
   "packages/runner/src/artifact.ts": "the leg-C probe's compile; leg EM does not call it",
@@ -652,7 +661,7 @@ export async function legEchoMode(
     const config = await deps.echoModeConfig?.();
     if (config === undefined || config.assemblyDirs.length === 0) {
       await deps.log(
-        `${deps.now()} ${tag}: leg EM not run: no assembly folders configured (the gate's echo-mode entry is missing or empty); echo-drop:sidecar and echo-drop:sidecar+stop are unmeasurable; nothing recorded`,
+        `${deps.now()} ${tag}: leg EM not run: no assembly folders configured (the gate's echo-mode entry is missing or empty); ${ECHO_MODE_FACTS.join(" and ")} are unmeasurable; nothing recorded`,
       );
       return not(`skipped (no echo-mode config: ${ECHO_MODE_CONFIG_FILE} is missing or empty)`);
     }
@@ -1640,9 +1649,17 @@ export async function gateOne(
       for (const [from, file] of [
         [receipt, "receipt.json"],
         [gateLog, "gate.log"],
+        // R1389: leg C's raw rows, written beside the receipt when serve-keep-clean is not a plain `matches`
+        [join(work, "serve-keep-clean.json"), "serve-keep-clean.json"],
       ] as const) {
-        if (!existsSync(from)) continue;
+        // R1389: the folder may hold an earlier run's raw rows; beside this run's gate.log they would mislead.
+        const stale = file === "serve-keep-clean.json" && !existsSync(from);
+        if (!stale && !existsSync(from)) continue;
         try {
+          if (stale) {
+            await rm(join(dir, `${prefix}${file}`), { force: true });
+            continue;
+          }
           await mkdir(dir, { recursive: true });
           await cp(from, join(dir, `${prefix}${file}`));
         } catch (err) {
@@ -1773,8 +1790,8 @@ export async function gateOne(
             return infra(deps, name);
           }
           // R1254: the private copy gets the candidate's sidecar as a daily-gated build does (R886, built from the build's
-          // commit into `<dest>/dotnet-sidecar`), or a note saying why not, never neither: without one every .NET call
-          // of a run on it is refused. Built after the gate, which is measured sidecar-less (R1016).
+          // commit into `<dest>/dotnet-sidecar`), or a note saying why not, never neither: without one a .NET call of
+          // a run on it goes to al-runner's embedded helper, which no gate measured (R1351). Built after the gate, which is measured sidecar-less (R1016).
           const sidecar =
             deps.buildSidecar !== undefined
               ? await sidecarFields(deps, tmpSidecar, version)
@@ -1848,10 +1865,20 @@ export async function gateOne(
     // PR-679: only from a gate whose leg ED passed; never inherited, not even by a regate.
     const echoDropEd = await receiptEchoDropFacts(receipt);
     // R886: a sidecar that fails to build cannot change the outcome. R1016: a candidate's was built before the gate and ran
-    // with it; that one is kept. A regate keeps `current`'s, or tries a build when it has none.
+    // with it; that one is kept. A regate keeps `current`'s while the file is still the recorded one, or tries a build: a
+    // session refuses a changed file (R1351), and the record must never name a sha256 the file does not have.
+    const kept = dirName === undefined ? gated.dotnetSidecar : undefined;
+    const keptSha =
+      kept === undefined
+        ? undefined
+        : await sha256OfFile(join(dest, kept.file)).catch(() => "missing");
+    if (kept !== undefined && keptSha !== kept.sha256)
+      await deps.log(
+        `${deps.now()} ${tag}: current's .NET sidecar is ${keptSha === "missing" ? "missing" : `changed (sha256 ${keptSha})`}, not the recorded ${kept.sha256}; building it again (R1351)`,
+      );
     const sidecar =
-      dirName === undefined && gated.dotnetSidecar !== undefined
-        ? { dotnetSidecar: gated.dotnetSidecar }
+      kept !== undefined && keptSha === kept.sha256
+        ? { dotnetSidecar: kept }
         : staged !== undefined && dirName !== undefined
           ? await keepStagedSidecar(deps, staged, dest, version)
           : await sidecarFields(deps, dest, version);
@@ -1936,7 +1963,7 @@ export async function gateOne(
     await writeFile(join(dest, ".gated"), `${JSON.stringify(next, null, 2)}\n`);
     if (emWhy !== undefined)
       await deps.log(
-        `${deps.now()} ${tag}: EM: ${emWhy}: not a full pass (no echo-drop:sidecar keys recorded; R1371)`,
+        `${deps.now()} ${tag}: EM: ${emWhy}: not a full pass (no echo-drop:sidecar+... keys recorded; R1371)`,
       );
     // PR-117: on every pass, whether the record just written lets a session batch.
     const pinForSleep = pinApplied !== undefined ? pinOf(pinApplied) : findV3Pin(version, sha);
@@ -2732,7 +2759,9 @@ export async function dailyOnce(
         for (const l of await deps.fixedScan())
           await deps.log(`${deps.now()} upstream-fixed-scan: ${l}`);
       } catch (err) {
-        await deps.log(`${deps.now()} upstream-fixed-scan: not run: ${String(err).slice(0, 300)}`);
+        await deps.log(
+          `${deps.now()} upstream-fixed-scan: THE SCAN DID NOT RUN, a line for the orchestrator: ${String(err).slice(0, 300)}`,
+        );
       }
     }
   }

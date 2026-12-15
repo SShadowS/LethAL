@@ -161,6 +161,7 @@ import {
 import type { SessionOutcome, SessionReport } from "../src/report";
 import { quarantineResourceKey } from "../src/resource-key";
 import { CARRYABLE_VERDICTS, STRANDED_SKIP_NOTE, isStrandedNote } from "../src/resume";
+import { ResumeNoGreenBaselineError } from "../src/resume-baseline-drift";
 import { RestartBatchGateError } from "../src/resume-restart";
 import { identityKeyOf, serializeKey } from "../src/selection";
 import { SessionSafety, SessionUnsafeError } from "../src/session-safety";
@@ -2115,9 +2116,10 @@ ${TRIGGER_TABLE_AL}#endif
   });
 
   // R975. A table trigger the LINE rule finds unhit goes through the second coverageFilter call,
-  // against the non-green tests. It must reach that call's FALLBACK 1 (a failing test touched the
-  // table: `error`, R140's note) or nowhere (`no-coverage`), never its FALLBACK 2, which would hand
-  // it every failing test and print a false `coverage-triggers-unmatched`.
+  // against the non-green tests. It must end there as a failing test's (that test hit the mutant's own
+  // LINE: `error`, R140's note; R1428: touching the table elsewhere is not enough) or nowhere
+  // (`no-coverage`), never in that call's FALLBACK 2, which would hand it every failing test and print a
+  // false `coverage-triggers-unmatched`.
   describe("R975: a line-decided table trigger and the failing-test call", () => {
     const RED = "RedAtBaseline";
     const TWO_TEST_AL = `codeunit 79100 "Sandbox Tests"
@@ -2137,15 +2139,26 @@ ${TRIGGER_TABLE_AL}#endif
 `;
     // Line 1 of the table is hit by the green test, so the object is "touched" and the line rule
     // applies; no trigger mutant's statement is on line 1, so the line rule finds no hit.
-    async function runIt(redTouchesTable: boolean | "none") {
+    const EVERY_LINE = Array.from({ length: 40 }, (_, i) => i + 1);
+    async function runIt(
+      red: "hits-the-line" | "elsewhere" | "no-touch" | "none",
+      v3Refused = false,
+      greenTableLines: number[] = [1],
+    ) {
       const dirs = await makeProject(TWO_TEST_AL);
       await Bun.write(join(dirs.projectDir, "SandboxTable.Table.al"), TRIGGER_TABLE_AL);
       const backend = new StubBackend(CAPS_NST, (mutant, ref) =>
-        mutant === null && ref.method === RED && redTouchesTable !== "none" ? "fail" : "pass",
+        mutant === null && ref.method === RED && red !== "none"
+          ? v3Refused
+            ? "error"
+            : "fail"
+          : "pass",
       );
+      if (v3Refused)
+        backend.runnerRowFor = (ref) => (ref.method === RED ? "runner-refused" : undefined);
+      const redLines = { "hits-the-line": EVERY_LINE, elsewhere: [1], "no-touch": [], none: [] };
       backend.lineCoverageFor = () => [4];
-      backend.tableLinesFor = (ref) =>
-        ref.method === RED ? (redTouchesTable === true ? [1] : []) : [1];
+      backend.tableLinesFor = (ref) => (ref.method === RED ? redLines[red] : greenTableLines);
       const events: RunEvent[] = [];
       const store = new ResultsStore(":memory:");
       const warnSpy = spyOn(console, "warn").mockImplementation(() => {});
@@ -2176,8 +2189,40 @@ ${TRIGGER_TABLE_AL}#endif
       }
     }
 
-    test("a failing test that touched the table: error with R140's note", async () => {
-      const { report, warned, lineDecided } = await runIt(true);
+    test("R1428: a failing test that touched the table only elsewhere is not named: no-coverage, no note", async () => {
+      const { report, warned, lineDecided } = await runIt("elsewhere");
+      expect(lineDecided.length).toBeGreaterThan(0);
+      for (const m of lineDecided) {
+        expect(m.verdict).toBe("no-coverage");
+        expect(m.failureNote ?? "").not.toContain(RED);
+      }
+      expect(warned).toBe(false);
+      expect(report.untargetedTriggerCount).toBe(0);
+    });
+
+    test("R1428: no green test touched the table and the red one never hit the mutant's line (it may have failed inside the trigger): error, never `survived`", async () => {
+      const { report } = await runIt("elsewhere", false, []);
+      const table = report.mutants.filter((m) => m.file.includes("SandboxTable"));
+      expect(table.length).toBeGreaterThan(0);
+      for (const m of table) {
+        expect(m.verdict).toBe("error");
+        expect(m.failureNote).toContain(`Sandbox Tests.${RED}`);
+      }
+      expect(report.untargetedTriggerCount).toBe(0);
+    });
+
+    test("R1428: a test v3 REFUSED that touched the table elsewhere keeps R609's note: it might have gone on", async () => {
+      const { lineDecided } = await runIt("elsewhere", true);
+      expect(lineDecided.length).toBeGreaterThan(0);
+      for (const m of lineDecided) {
+        expect(m.verdict).toBe("no-coverage");
+        expect(m.failureNote).toContain("al-runner v3 refused");
+        expect(m.failureNote).toContain(`Sandbox Tests.${RED}`);
+      }
+    });
+
+    test("a failing test that hit the mutant's line: error with R140's note", async () => {
+      const { report, warned, lineDecided } = await runIt("hits-the-line");
       expect(lineDecided.length).toBeGreaterThan(0);
       for (const m of lineDecided) {
         expect(m.verdict).toBe("error");
@@ -2189,7 +2234,7 @@ ${TRIGGER_TABLE_AL}#endif
     });
 
     test("a failing test that did not touch the table: no-coverage, no unmatched warning", async () => {
-      const { report, warned, lineDecided } = await runIt(false);
+      const { report, warned, lineDecided } = await runIt("no-touch");
       expect(lineDecided.length).toBeGreaterThan(0);
       for (const m of lineDecided) {
         expect(m.verdict).toBe("no-coverage");
@@ -10165,6 +10210,57 @@ describe("runSession — Task 10 workers=1 assertion + per-artifact clean-attest
     expect(m1?.verdict).toBe("error");
     expect(report.quarantined).toBeDefined();
   });
+
+  // R1423 (PR-877). Red: leave `quarantined` and the missing rows out of `narrowed`, or drop the `!safety.isUnsafe` on
+  // the late stop event (a signal beside the quarantine then says "every mutant was scored").
+  for (const signalled of [false, true]) {
+    test(`a quarantine that leaves mutants unmeasured reads narrowed and never 'after the main pass'${signalled ? ", with a stop signal beside it" : ""}`, async () => {
+      let activeMutant: string | null = null;
+      let stop: (() => void) | undefined;
+      const attested = attestingBackend({ observedAny: true, identityMismatch: false });
+      const backend = fakeBackend({
+        activate: async (id) => {
+          activeMutant = id;
+        },
+        run: async (ref, opts) => {
+          if (activeMutant !== "M0002" || opts.coverage === "procedure")
+            return attested.run(ref, opts);
+          return {
+            ref,
+            outcome: "deadline-exceeded",
+            durationMs: 1,
+            operation: "in-flight-unknown",
+          };
+        },
+      });
+      const report = await runSessionForTest(backend, {
+        quarantineDir: freshTmpDir(),
+        registerStopSignal: (s) => {
+          stop = s;
+          return () => {};
+        },
+        // After the stranded row: the loop ends on the quarantine, not on the stop.
+        emit: [
+          (e) => {
+            if (signalled && e.type === "mutant-scored" && e.mutant.mutantId === "M0002") stop?.();
+          },
+        ],
+      });
+      expect(stop).toBeDefined();
+      expect(report.quarantined).toBeDefined();
+      expect(report.mutants.map((m) => [m.mutantCode, m.verdict])).toEqual([
+        ["M0001", "survived"],
+        ["M0002", "error"],
+      ]);
+      expect(report.baselineGreen).toBe(true);
+      expect(report.validity.reliability).toBe("narrowed");
+      expect(report.validity.scoreDescribes).toContain(
+        "; quarantined before it finished; 7 of 9 planned mutant(s) are not in this report",
+      );
+      expect(report.timeBudget?.afterMainPass).toBeUndefined();
+      expect(renderConsole(report)).not.toContain("every mutant was scored");
+    });
+  }
 });
 
 // Coordinator review, Fix 2 (Important): the design §G attestation gate's in-memory correction
@@ -11883,6 +11979,28 @@ describe("runSession — Layer 5C-B1 Task 8: publish fence + op-gated release (d
               ...o.backend,
             },
           });
+
+        test("R1298: no test passes after the restart: refused, no row written, and the next resume carries the survivors", async () => {
+          const p = await priorRestart();
+          const broken = await restart(p, {
+            backend: {
+              run: async (ref) => ({
+                ref,
+                outcome: "fail",
+                durationMs: 1,
+                failureMessage: "no demo data (invented)",
+                workDate: DATE,
+              }),
+            },
+          });
+          expect(broken.outcome).toBeInstanceOf(ResumeNoGreenBaselineError);
+          expect((broken.outcome as Error).message).toContain("no demo data (invented)");
+          expect(rowsOf(broken.store, broken.runId)).toEqual([]);
+          const r = await restart(p);
+          expect(r.outcome).not.toBeInstanceOf(Error);
+          const survivors = p.rows.filter((x) => x.verdict === "survived").length;
+          expect(rowsOf(r.store, r.runId).filter((x) => x.carried === 1)).toHaveLength(survivors);
+        });
 
         test("survivors carry, the kill is re-run with its killer tried first, the caveat and the run flag are set", async () => {
           const p = await priorRestart();
@@ -21545,9 +21663,19 @@ describe("GH-24: per-mutant reach", () => {
   // codeunit; the table's trigger mutants take the fallback and survive.
   // R975: the line rule leaves a table whose object NO green test touched on FALLBACK 2, so this
   // stays reachable with complete line coverage; only the guard decides here.
+  // R1427: with an answer from EVERY baseline test such a table reads `no-coverage`, so BTest times out at baseline.
   test("R926: an all-green-attributed survivor is never called unreached", async () => {
-    const dirs = await makeProjectWithTriggerTable();
-    const backend = v3Backend(() => [4]);
+    const dirs = await makeProject(REACH_TESTS_AL);
+    await Bun.write(join(dirs.projectDir, "SandboxTable.Table.al"), TRIGGER_TABLE_AL);
+    const backend = v3Backend(
+      () => [4],
+      (mutant, ref) => (mutant === null && ref.method === "BTest" ? "timeout" : "pass"),
+    );
+    const run = backend.run.bind(backend);
+    backend.run = async (ref, opts) => {
+      const { coverage, ...v } = await run(ref, opts);
+      return v.outcome === "timeout" || coverage === undefined ? v : { ...v, coverage };
+    };
     const events: RunEvent[] = [];
     const warnSpy = spyOn(console, "warn").mockImplementation(() => {});
     try {

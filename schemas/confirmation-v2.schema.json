@@ -94,11 +94,15 @@
                 "enum": [
                   "noted",
                   "nocov-noted",
-                  "sample"
+                  "sample",
+                  "unreached"
                 ]
               },
               {
                 "const": "unconfirmed"
+              },
+              {
+                "const": "noted-left-out"
               }
             ]
           },
@@ -130,6 +134,22 @@
           },
           "note": {
             "type": "string"
+          },
+          "v3Note": {
+            "type": "string"
+          },
+          "notSettled": {
+            "type": "string",
+            "enum": [
+              "bc-error",
+              "bc-no-coverage",
+              "bc-walk-pruned",
+              "not-recorded",
+              "no-v3-covering-test",
+              "refused-test-failed-on-bc",
+              "refused-test-not-run-on-bc",
+              "covering-test-not-run-on-bc"
+            ]
           }
         }
       }
@@ -169,6 +189,64 @@
         "provenance": {
           "type": "string"
         },
+        "noted": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "sent",
+            "killed",
+            "stubKilled",
+            "survivedRefusedTestRan",
+            "survivedRefusedTestDoesNotReach",
+            "survivedNoRefusedTest",
+            "notSettled"
+          ],
+          "properties": {
+            "sent": {
+              "type": "number"
+            },
+            "killed": {
+              "type": "number"
+            },
+            "stubKilled": {
+              "type": "number"
+            },
+            "survivedRefusedTestRan": {
+              "type": "number"
+            },
+            "survivedRefusedTestDoesNotReach": {
+              "type": "number"
+            },
+            "survivedNoRefusedTest": {
+              "type": "number"
+            },
+            "notSettled": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "number"
+              }
+            },
+            "notRunOnV3NotPassedOnBc": {
+              "type": "number"
+            }
+          }
+        },
+        "notedLeftOut": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "survivors",
+            "noCoverage"
+          ],
+          "properties": {
+            "survivors": {
+              "type": "number"
+            },
+            "noCoverage": {
+              "type": "number"
+            }
+          }
+        },
         "survivorsBesideUnrunTests": {
           "type": "object",
           "additionalProperties": false,
@@ -184,6 +262,9 @@
               "type": "number"
             },
             "sharingACodeunit": {
+              "type": "number"
+            },
+            "onlyAloneTests": {
               "type": "number"
             }
           }
@@ -245,6 +326,146 @@
           "type": "array",
           "items": {
             "type": "string"
+          }
+        }
+      }
+    },
+    "unreached": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "tables",
+        "tablesLeftOut",
+        "sent",
+        "agreed",
+        "notMeasured",
+        "stubKilled",
+        "contradicted",
+        "reachedOnBc",
+        "killedByOtherTest",
+        "reachedByOtherTest"
+      ],
+      "properties": {
+        "tables": {
+          "type": "number"
+        },
+        "tablesLeftOut": {
+          "type": "number"
+        },
+        "sent": {
+          "type": "number"
+        },
+        "agreed": {
+          "type": "number"
+        },
+        "notMeasured": {
+          "type": "number"
+        },
+        "stubKilled": {
+          "type": "number"
+        },
+        "contradicted": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "key",
+              "table",
+              "tests"
+            ],
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "table": {
+                "type": "string"
+              },
+              "tests": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "reachedOnBc": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "key",
+              "table",
+              "tests"
+            ],
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "table": {
+                "type": "string"
+              },
+              "tests": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "killedByOtherTest": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "key",
+              "table",
+              "tests"
+            ],
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "table": {
+                "type": "string"
+              },
+              "tests": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "reachedByOtherTest": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "key",
+              "table",
+              "tests"
+            ],
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "table": {
+                "type": "string"
+              },
+              "tests": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
           }
         }
       }

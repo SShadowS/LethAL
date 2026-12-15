@@ -2,12 +2,16 @@ import { describe, expect, spyOn, test } from "bun:test";
 import {
   type NumberingFacts,
   buildCoverageIndex,
+  buildNonGreenIndex,
   coverageFilter,
   filterHistory,
   identityKeyOf,
+  looseMutantKey,
+  newerDifferentVerdict,
   numberingUnchanged,
   serializeKey,
   testKeyOf,
+  testsReachingTrigger,
 } from "../src/selection";
 
 // PR-505: the unchanged-numbering rule is all three facts known and equal; each missing or different fact fails it
@@ -84,6 +88,23 @@ describe("identityKeyOf", () => {
     expect(twin).toBe(`${singleton}|1`);
     expect(twin).not.toBe(singleton);
   });
+});
+
+test("R1409: a skipped survivor and a measured survival are the same verdict; a kill, an error and a timeout differ", () => {
+  const newer = (...verdicts: string[]) =>
+    new Map([
+      [looseMutantKey(identityKeyOf(entry())), verdicts.map((verdict) => ({ runId: 7, verdict }))],
+    ]);
+  for (const old of ["survived", "known-survivor"]) {
+    expect(newerDifferentVerdict(entry(), old, newer("survived"))).toBeUndefined();
+    for (const verdict of ["killed", "error", "timeout-killed"]) {
+      expect(newerDifferentVerdict(entry(), old, newer("survived", verdict))).toEqual({
+        runId: 7,
+        verdict,
+      });
+    }
+  }
+  expect(newerDifferentVerdict(entry(), "killed", newer("killed"))).toBeUndefined();
 });
 
 describe("filterHistory", () => {
@@ -1498,6 +1519,40 @@ describe("R975: trigger mutants placed by line coverage", () => {
       expect(split.covered.get("M0013")).toEqual([t1, t2]);
       expect(split.attribution.get("M0013")).toBe("all-green");
       expect(split.untargetedTriggerCount).toBe(1);
+    });
+    test("R1428: R140's decline stays by object; which red test is named is by line where its coverage has lines", () => {
+      const red = (entry: object, granularity: "line" | "procedure" = "line") => ({
+        ref: { ...t1, method: "Red" },
+        coverage: {
+          granularity,
+          entries: [{ objectType: "Table", objectId: 50200, ...entry }],
+        },
+      });
+      const timedOut = { ref: { ...t1, method: "TimedOut" } }; // no coverage: it says nothing
+      // No green test touched the table and the red one hit line 3, not the mutant's line 7: it may have failed inside
+      // the trigger, so the mutant is declined, never scored against green tests that cannot reach it.
+      const split = coverageFilter(
+        [tableTrigger] as never,
+        buildCoverageIndex(lineBaseline, { lines: true }),
+        [t1, t2],
+        buildNonGreenIndex([red({ line: 3 }), timedOut]),
+        false,
+        new Map(),
+        () => {},
+      );
+      expect(split.uncovered.map((m) => m.mutantId)).toEqual(["M0013"]);
+      expect(split.lineUncovered.size).toBe(0); // so the orchestrator names the red test by object
+
+      const named = (
+        rows: Parameters<typeof buildNonGreenIndex>[0],
+        mutant: typeof tableTrigger = tableTrigger,
+      ) => testsReachingTrigger(buildNonGreenIndex(rows), mutant as never, "test").size;
+      expect(named([red({ line: 7 }), timedOut])).toBe(1);
+      expect(named([red({ line: 3 }), timedOut])).toBe(0);
+      expect(named([red({}, "procedure")])).toBe(1); // no lines: by object
+      expect(named([red({})])).toBe(1); // a hit it could not place on a line: by object
+      const noLine = { ...tableTrigger, reachLine: undefined } as unknown as typeof tableTrigger;
+      expect(named([red({ line: 3 })], noLine)).toBe(1);
     });
     test("an object some green test touched is decided by line", () => {
       const touched = [

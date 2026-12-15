@@ -13,7 +13,7 @@ import type { TestOutcome } from "../src/backend";
 import { type RunCliConfig, v3RecheckOf } from "../src/cli";
 import type { RunEvent, RunEventInput } from "../src/events";
 import type { SessionConfig } from "../src/orchestrator";
-import { buildReport, withheldKillOf } from "../src/report";
+import { buildReport, renderConsole, withheldKillOf } from "../src/report";
 import type { SessionReport } from "../src/report";
 import type { FoldStatics } from "../src/report-fold";
 import { buildResumeIndex } from "../src/resume";
@@ -419,7 +419,7 @@ describe("runWithheldRecheck: the driver", () => {
       serveEntries: true,
     });
     expect(fake.calls).toHaveLength(0);
-    expect(emitted.map((e) => e.type)).toEqual(["warning"]);
+    expect(emitted.map((e) => e.type)).toEqual(["warning", "mutant-rechecked"]);
     expect(summary.skipped).toContain("method");
   });
 
@@ -429,7 +429,14 @@ describe("runWithheldRecheck: the driver", () => {
       serveEntries: false,
     });
     expect(fake.calls).toHaveLength(0);
-    expect(emitted).toMatchObject([{ type: "warning", code: "withheld-recheck-skipped" }]);
+    expect(emitted).toMatchObject([
+      { type: "warning", code: "withheld-recheck-skipped" },
+      {
+        type: "mutant-rechecked",
+        keptNote:
+          "[recheck kept error: the recheck did not run (the transport is not serve-entries)]", // PR-867
+      },
+    ]);
     expect(summary.skipped).toContain("serve");
   });
 
@@ -543,6 +550,7 @@ describe("runWithheldRecheck: the driver", () => {
       rows: nestedFor(["M1"]).rows.map((r) => ({
         ...r,
         coveringTests: ["T Codeunit.T2", "T Codeunit.T3"],
+        coveredByStart: ["T Codeunit.T2", "T Codeunit.T3"], // R1431
       })),
     }));
     const { emitted } = await drive(
@@ -551,7 +559,11 @@ describe("runWithheldRecheck: the driver", () => {
     );
     const rechecked = emitted.filter((e) => e.type === "mutant-rechecked");
     expect(rechecked[0]).toMatchObject({
-      recovery: { killingTest: "T2", coveringTests: ["T Codeunit.T1", "T Codeunit.T2"] },
+      recovery: {
+        killingTest: "T2",
+        coveringTests: ["T Codeunit.T1", "T Codeunit.T2"],
+        coveredByStart: ["T Codeunit.T2", "T Codeunit.T3"], // the nested row's; the fold cuts it to the row's tests
+      },
     });
   });
 
@@ -651,8 +663,11 @@ describe("runWithheldRecheck: the driver", () => {
     const fake = fakeRunner(() => nestedFor(["M1", "M2"]));
     const { emitted, summary } = await drive(seqOf([scored("M1"), scored("M2")]), fake);
     expect(fake.calls).toHaveLength(0);
-    expect(emitted).toHaveLength(1);
-    expect(emitted).toMatchObject([{ type: "warning", code: "withheld-recheck-skipped" }]);
+    expect(emitted).toMatchObject([
+      { type: "warning", code: "withheld-recheck-skipped" },
+      { type: "mutant-rechecked" },
+      { type: "mutant-rechecked" },
+    ]);
     const msg = emitted[0]?.type === "warning" ? emitted[0].message : "";
     expect(msg).toContain("no baseline results at all");
     expect(msg).toContain("2 withheld kill(s)");
@@ -687,11 +702,48 @@ describe("runWithheldRecheck: the driver", () => {
     });
   });
 
-  test("a nested run that throws: one warning, no row touched", async () => {
+  test("PR-867: a nested run that throws: one warning, and every target's row says the recheck did not run and why", async () => {
     const fake = fakeRunner(() => new Error("daemon died"));
-    const { emitted, summary } = await drive(mainEvents([scored("M1")]), fake);
-    expect(emitted).toMatchObject([{ type: "warning", code: "withheld-recheck-failed" }]);
+    const main = [scored("M1"), scored("M2")];
+    const { emitted, summary } = await drive(mainEvents(main), fake);
+    const keptNote = "[recheck kept error: the recheck did not run (daemon died)]";
+    expect(emitted).toMatchObject([
+      { type: "warning", code: "withheld-recheck-failed" },
+      { type: "mutant-rechecked", mutant: { mutantId: "M1" }, durationMs: 0, keptNote },
+      { type: "mutant-rechecked", mutant: { mutantId: "M2" }, durationMs: 0, keptNote },
+    ]);
     expect(summary.recovered).toBe(0);
+    // In the report: still errors, still withheld kills with their own failure text, and the reason on each row.
+    const r = report([...main, ...emitted]);
+    expect(r.mutants.map((m) => m.verdict)).toEqual(["error", "error"]);
+    const before = report(main);
+    expect(r.mutants.map((m) => m.withheldKill)).toEqual(before.mutants.map((m) => m.withheldKill));
+    expect(r.mutants.every((m) => m.withheldKill !== undefined)).toBe(true);
+    expect(r.mutants.every((m) => m.failureNote?.endsWith(keptNote))).toBe(true);
+    // The console's line on withheld kills gives the number; without such a note it says nothing about it.
+    const line = "The recheck did not run for 2 of them; each one's failureNote says why.";
+    expect(renderConsole(r)).toContain(line);
+    expect(renderConsole(before)).not.toContain("The recheck did not run");
+  });
+
+  test("PR-867: an error text that holds al-runner's own phrases, or is very long, changes no reading of the row", async () => {
+    const main = [scored("M1")];
+    const before = report(main).mutants[0]?.withheldKill;
+    expect(before).toBeDefined();
+    for (const why of [
+      "x; this failure is not trusted: another text",
+      "a test left a manual event subscription bound",
+      `two lines\n${"y".repeat(5000)}`,
+    ]) {
+      const { emitted } = await drive(
+        mainEvents(main),
+        fakeRunner(() => new Error(why)),
+      );
+      const m = report([...main, ...emitted]).mutants[0];
+      expect(m?.withheldKill).toEqual(before);
+      expect(m?.failureNote).toContain(why.slice(0, 1000));
+      expect(m?.failureNote?.length).toBeLessThan(1500);
+    }
   });
 });
 
@@ -784,6 +836,32 @@ describe("fold and report", () => {
     expect(r.mutationScore).toBe(1);
     expect(r.validity.caveats).toContain("isolated-recheck-kills");
     expect(r.validity.caveats).not.toContain("withheld-kills");
+  });
+
+  test("R1431: a recovered row's coveredByStart names only its own tests, the killer the recheck added included", () => {
+    const fold = (main: readonly string[], coveringTests: readonly string[]) =>
+      report([
+        scored("M1", { coveringTests: ["T Codeunit.T0", "T Codeunit.T1"], coveredByStart: main }),
+        {
+          type: "mutant-rechecked",
+          mutant: manifest("M1", { startIndex: 100, endIndex: 105 }),
+          batchIndex: 0,
+          durationMs: 7,
+          recovery: {
+            ...RECOVERY,
+            coveringTests,
+            coveredByStart: ["T Codeunit.T1", "T Codeunit.T2", "T Codeunit.T3"],
+          },
+        },
+      ]).mutants[0];
+    const own = ["T Codeunit.T0", "T Codeunit.T1"];
+    expect(fold(["T Codeunit.T0"], [...own, "T Codeunit.T2"])?.coveredByStart).toEqual([
+      "T Codeunit.T0",
+      "T Codeunit.T2",
+    ]);
+    // A test that the final set does not hold is never named.
+    const cut = fold(["T Codeunit.T0"], ["T Codeunit.T1"]);
+    expect(cut !== undefined && "coveredByStart" in cut).toBe(false);
   });
 
   test("the caveat's meaning carries the warning", async () => {
@@ -998,6 +1076,8 @@ describe("v3RecheckOf (cli wiring)", () => {
     fail?: Error,
     /** PR-596: the nested report's `timeBudget`. */
     timeBudget?: Record<string, unknown>,
+    /** PR-887: the nested report's quarantine. */
+    quarantined?: { reason: string },
   ) {
     const built: { config: unknown; dir: string }[] = [];
     const ran: SessionConfig[] = [];
@@ -1033,6 +1113,7 @@ describe("v3RecheckOf (cli wiring)", () => {
           dependencySourceSha256: "d",
           validity: { executionContexts: [{ runnerBuild: "v", binarySha256: "b" }] },
           ...(timeBudget !== undefined ? { timeBudget } : {}),
+          ...(quarantined !== undefined ? { quarantined } : {}),
         } as never;
       },
       newStore: () =>
@@ -1106,6 +1187,20 @@ describe("v3RecheckOf (cli wiring)", () => {
     expect(await run({ ...base, stoppedByDaemonChurn: { closes: 10 } })).toBeUndefined();
     expect(await run({ ...base, stoppedByTierSlowdown: { ratio: 3 } })).toBeUndefined();
     expect(await run(undefined)).toBeUndefined();
+  });
+
+  // PR-887 (R1432): the shaped-survivor recheck uses the same runner. Red: drop the `quarantined` check from
+  // `v3NestedMethodRunner`: the nested kills go into a main report that is not quarantined.
+  test("PR-887: a nested session that ended quarantined is a failed recheck, never its rows; all is closed", async () => {
+    const w = wire(section, "al-runner-v3", undefined, undefined, undefined, { reason: "late" });
+    await expect(
+      w.recheck?.runner({
+        targets: [target("M1")],
+        tests: ["T Codeunit.T1"],
+        budgetSeconds: 60,
+      }),
+    ).rejects.toThrow("the nested session ended quarantined: late");
+    expect([w.closed(), w.storeClosed()]).toEqual([1, 1]);
   });
 
   test("PR-256 (rule 2): the nested recheck never carries the stop; a config without the key is unchanged", async () => {

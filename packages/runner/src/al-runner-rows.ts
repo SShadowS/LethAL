@@ -57,6 +57,16 @@ export const V3_REFUSAL_PREFIX = "NotRun: out-of-scope:";
 /** v3's timeout row message (`notRun: true`), anchored: `Test exceeded <N>s timeout.` One source (R895). */
 export const V3_TIMEOUT_MESSAGE = /^Test exceeded (\d+)s timeout\.$/;
 
+/** R895, PR-865: is this raw serve test line a timeout row? One source: the server's cut and `readTimeoutStop`. */
+export function isTimeoutLine(line: Readonly<Record<string, unknown>>): boolean {
+  return (
+    line.notRun === true &&
+    line.status === "error" &&
+    typeof line.message === "string" &&
+    V3_TIMEOUT_MESSAGE.test(line.message)
+  );
+}
+
 /**
  * R675: a message that holds v3's refusal marker ANYWHERE (fail closed): whatever v3 writes before
  * it (a `<Type>: `, `Runtime error: `, `a::b: `, a chain) or whatever quotes it, the row is not
@@ -65,6 +75,25 @@ export const V3_TIMEOUT_MESSAGE = /^Test exceeded (\d+)s timeout\.$/;
  */
 export function isV3RefusalText(m: string | undefined): boolean {
   return m?.includes(V3_REFUSAL_PREFIX) === true;
+}
+
+/**
+ * Which v3 baseline rows keep their per-test coverage. One source: `run` and the re-check of a stored baseline.
+ * `required`: a pass; an answer with no entry for it stops the session (R586 §6).
+ * `if-present`: a test refused part-way (R609) or one that plainly failed (R1428). Its lines say what it reached
+ * before it stopped, so a mutant only it reaches is not read as one no test reaches. No entry: no coverage, no stop.
+ * `none`: a timeout, and a fail that holds the refusal marker.
+ */
+export function v3BaselineCoverage(row: {
+  readonly status: string;
+  readonly notRun: boolean;
+  readonly message?: string;
+}): "required" | "if-present" | "none" {
+  if (row.status === "pass" && !row.notRun) return "required";
+  if (row.status === "fail" && !row.notRun)
+    return isV3RefusalText(row.message) ? "none" : "if-present";
+  const timedOut = row.message !== undefined && V3_TIMEOUT_MESSAGE.test(row.message);
+  return row.status === "error" && row.notRun && !timedOut ? "if-present" : "none";
 }
 
 /**

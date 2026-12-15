@@ -18,6 +18,7 @@ import {
   COVERAGE_NOT_MEASURED_INTERPRETATION,
   ERROR_CAUSE_INTERPRETATIONS,
   GUARD_EVIDENCE_INTERPRETATIONS,
+  LATE_V3_ERROR_INTERPRETATION,
   MARK_KEYS_STALE_INTERPRETATION,
   NOT_RUN_NOT_RECORDED_INTERPRETATION,
   QUARANTINE_INTERPRETATION,
@@ -29,7 +30,7 @@ import {
   markIdentityOf,
   markTupleOfRow,
   quarantineInterpretationFor,
-  survivorReachOf,
+  survivorReachOfRow,
 } from "./report";
 import type {
   Caveat,
@@ -320,7 +321,9 @@ import { refuseRetiredV2Report } from "./v2-retired";
  * `recheck-budget-exhausted`. PR-628 (still unreleased) adds the optional `$.survivors[].reachMeasuredInRun`, and PR-629 (still unreleased) the
  * same leaf on `--suggest`'s members. PR-658 (still unreleased) adds the caveat value `run-froze`. PR-671 (still
  * unreleased) adds the caveat values `prune-audit-mismatch` and `bc-reach-prune-sampled`, and the cause `prune-unchecked`.
- * PR-739 (still unreleased) adds the caveat value `al-runner-v3-measure-mode`.
+ * PR-739 (still unreleased) adds the caveat value `al-runner-v3-measure-mode`. PR-856 (still unreleased) adds the optional
+ * `$.score.survivorsBesideUnrunTests.onlyAloneTests`. R1431 (still unreleased) adds the optional
+ * `$.survivors[].coveredByStart` and `$.gaps[].coveringTests[].coveredByStart`.
  */
 export const EXPLAIN_SCHEMA_VERSION = 38;
 
@@ -374,6 +377,7 @@ export const ADMISSIBLE_INTERPRETATIONS: readonly Interpretation[] = [
   COVERAGE_NOT_MEASURED_INTERPRETATION,
   QUARANTINE_INTERPRETATION,
   RENEW_UNANSWERED_INTERPRETATION,
+  LATE_V3_ERROR_INTERPRETATION,
   STRANDED_SKIP_INTERPRETATION,
   NOT_RUN_NOT_RECORDED_INTERPRETATION,
   MARK_KEYS_STALE_INTERPRETATION,
@@ -438,6 +442,7 @@ export interface ExplainScore {
     readonly survivors: number;
     readonly notRunTests: number;
     readonly sharingACodeunit?: number;
+    readonly onlyAloneTests?: number;
   };
 }
 
@@ -469,6 +474,9 @@ export interface ExplainSurvivor {
   readonly attribution: ExplainAttribution;
   readonly executionProven: boolean;
   readonly coveringTests: readonly string[];
+  /** R1431: verbatim from the report row: the `coveringTests` that did not hit this mutant themselves. The code ran before
+   *  their codeunit's first test, or in it, so they were run as well. Absent: there is none. */
+  readonly coveredByStart?: readonly string[];
   readonly guardEvidence: GuardEvidence;
   /**
    * R116: what `attribution` and `guardEvidence` say TOGETHER about whether the mutated statement
@@ -647,6 +655,8 @@ export interface ExplainCoveringTest {
   readonly file?: string;
   readonly line?: number;
   readonly lineAmbiguous?: true;
+  /** R1431: this test hit none of the gap's survivors itself: each one that lists it has it in `coveredByStart`. */
+  readonly coveredByStart?: true;
   /** How many of the gap's survivors list this test in `reachedBy`. Absent when the gap's
    *  `reachMeasuredMembers` is 0. */
   readonly reachedMembers?: number;
@@ -1522,16 +1532,7 @@ export function survivorEvidenceOf(
   }
   const attribution: ExplainAttribution = measured ?? "not-measured";
   const guardEvidence = guardEvidenceOf(m.guardObserved);
-  // R252: with coverage not measured, the reach states that name coverage ("covered-but-unreached",
-  // "unreached-and-uncovered") would state a coverage fact no one collected. Only the mutant's own
-  // measured reach is kept; everything else is not decided.
-  const reach: SurvivorReach =
-    measured === undefined
-      ? m.guardReached === true // R1317: a carried row has it only with the run that measured it
-        ? "reached-unnoticed"
-        : "not-decided"
-      : survivorReachOf(measured, guardEvidence, m.guardReached, m.reachGrain, m.carried === true);
-  return { attribution, guardEvidence, reach };
+  return { attribution, guardEvidence, reach: survivorReachOfRow(m) };
 }
 
 function survivorOf(
@@ -1555,6 +1556,7 @@ function survivorOf(
     // a match on the mutant's own statement line.
     executionProven: attribution === "exact" || attribution === "line",
     coveringTests: m.coveringTests,
+    ...(m.coveredByStart !== undefined ? { coveredByStart: [...m.coveredByStart] } : {}),
     guardEvidence,
     reach,
     interpretation: keyed(EXPLAIN_ATTRIBUTION_INTERPRETATIONS, attribution, "coverageAttribution"),
@@ -1593,6 +1595,9 @@ function coveringTestsOf(
 ): { readonly coveringTests: ExplainCoveringTest[]; readonly reachMeasuredMembers: number } {
   const names = [...new Set(survivors.flatMap((m) => m.coveringTests))];
   const measured = survivors.filter((m) => m.reachedBy !== undefined);
+  const hitOne = new Set(
+    survivors.flatMap((m) => m.coveringTests.filter((t) => m.coveredByStart?.includes(t) !== true)),
+  );
   const covering = names.map((name): ExplainCoveringTest => {
     const t = byName.get(name);
     if (t === undefined) {
@@ -1608,6 +1613,7 @@ function coveringTestsOf(
       ...(t.file !== undefined ? { file: t.file } : {}),
       ...(t.line !== undefined ? { line: t.line } : {}),
       ...(t.lineAmbiguous === true ? { lineAmbiguous: true as const } : {}),
+      ...(hitOne.has(name) ? {} : { coveredByStart: true as const }),
       ...(measured.length > 0
         ? { reachedMembers: measured.filter((m) => m.reachedBy?.includes(name) === true).length }
         : {}),

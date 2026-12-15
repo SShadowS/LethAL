@@ -13,6 +13,81 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 
 ### Changed
 
+- **al-runner v3: an empty placeholder test no longer stops the run** (PR-892, R1434). al-runner reports no coverage for a green test when nothing ran in it or just before it. LethAL
+  could not tell that from a lost answer, and stopped at baseline without a report. Now it goes on when two things prove that nothing ran: the test's source, and al-runner's own totals. Without both, or when the
+  test is its codeunit's first, it still stops, and the error names the test and says what is missing, and what to do where a change to the test helps. No run that finished before changes.
+- **al-runner v3: a table trigger in a table that no test reached now reads `no-coverage`, not `survived`** (PR-882, R1427). Such a mutant ran every passing test of the suite, and then counted as a survivor. Now
+  it does not run when every baseline test has a coverage answer and none of them, whatever its result, has a line in that table. What you see: fewer `survived`, more `no-coverage`, a shorter run, and a score that goes
+  up a little, because `no-coverage` is not in it. **No test got better.** Each such mutant carries a note that ends in `[v3-no-test-in-table]` and says how many
+  tests did not pass; the run's summary counts them. Any doubt keeps the old way: one test without an answer, or a refused test with a line in the table. Code that runs at install is not measured; a mutant is not
+  active there. `--confirm-from` sends one such mutant per table to BC, for at most 12 tables, and `confirm-merge` says first if BC contradicts al-runner there. Results of BC backends do not change.
+- **al-runner v3: a mutant in code that runs before a codeunit's first test is now run against the codeunit's other tests too** (PR-886, R1431).
+  al-runner runs the login and the test codeunit's `OnRun` once, before the first test, and reports that code under the first test only. So such a mutant ran
+  against the first test alone, and read `survived` when a later test checked what the code did. Now the codeunit's other green tests run against it as well. What you see: some
+  `survived` become `killed`, more tests run per mutant, and a run takes longer. A `survived` can also become `error` or `timeout-killed`, when an added test is
+  refused, is stopped, or is not stable alone under the mutant. al-runner does not say which lines came before the first test, so
+  the mutants in the first test's own code get the extra tests too. A mutant's new field `coveredByStart` names them, and they run last. New warning: `coverage-start-unknown`.
+  A mutant that only a red, refused or timed-out first test hit is as before. **The first `--resume` after this update runs a fresh baseline for each batch, on BC too,** because
+  a stored baseline does not say which test ran first. Across a BC restart that resume carries no survivor. Results of BC backends do not change.
+- **al-runner v3: a clearer stop when a test reaches the time limit without any mutant** (PR-888, R1433). Such a test still stops the run when a mutant needs its codeunit. The run now stops as
+  `al-runner-v3-entries-warmup-dirty`, where it often said `al-runner-v3-entries-warmup-disagrees`, and the message names the test and the way out: leave its test file out with `--tests-only`, or use the slower one-shot transport.
+  Also: when an error ends a run late, the report now says that the verdicts so far stand only if the error is about LethAL's own request. For a refused answer, a daemon that does not start and other signs
+  of a possible change on the machine it says that LethAL cannot say. The verdicts are kept in both cases.
+- **al-runner v3: an error late in a run no longer costs the report** (PR-887, R1432). Once a test has decided a mutant, any error that ends the run gives a `quarantined` report and exit code `3`, where
+  it gave no report and exit code `1`. The reason names the error and says whether the verdicts so far stand, or that LethAL cannot say. Two errors make the last verdicts doubtful: source or test files that
+  changed during the run, and a dependency that al-runner left out. Then that batch's verdicts become errors and the next run measures them again; before, a resume carried them. When no verdict is left,
+  `--resume` has nothing to continue: run from scratch. The error with its stack is on stderr. An error before the first verdict still ends the run with exit code `1`. Other backends are unchanged.
+  Also: the "dependency left out" line is now seen beside a failed request too, and changed files found at a kill's second run stop the run instead of giving a warning.
+- **al-runner v3: a stronger check that each test ran against its own mutant** (PR-885, R1430). al-runner sends a fingerprint of the mutant's text with every answer entry. LethAL now compares it on every
+  request, not only on those without check entries; a wrong one is an error, never a verdict. al-runner builds before 4 December 2026 send none: LethAL says so once and uses the check entry alone. A build
+  that sends it only sometimes ends the run: as `quarantined`, with the report and the reason, once a test has decided a mutant; before that with exit code `1`. An
+  answer cut at a timeout has none either: a survivor that rests on one gets the note `[v3-echo-only-cut]`, and the run's summary counts them.
+- **al-runner v3: fewer requests are sent twice** (PR-884, R1429). LethAL leaves out a check entry where it can, but threw the whole answer away and asked again when
+  al-runner refused a test in it. It now keeps the check entries from the start where the baseline already showed such a refusal. On one large project those second sends were
+  about a fifth of the request time. The end line now says how many entries were thrown away. No verdict changes.
+- **A resume refuses when a baseline test turned red under verdicts it carries** (R1298). A test that was green in an earlier run of the
+  resume chain and is red now stops the resume with exit `1` when a mutant depends on it, before that batch is scored. New flag
+  `--accept-baseline-drift` goes on, except in a batch with no green test. The campaign fence denies the flag. The caveat `resume-baseline-drift` and `resumeBaselineDrift.mutants` now name only mutants that
+  depend on a test turned red; a test turned green is in `resumeBaselineDrift.tests` and the warning, with no caveat.
+- **tree-sitter-al 4.6.0 to 5.4.0; the identity scheme is now 49** (PR-751, R14). What you lose: results stored by an earlier version
+  (history, `--resume` and equivalence marks) are not used, so the next run measures every mutant again. Marks files (`lethal.equivalent.json`) need
+  `"identityScheme": 49` after you re-check each mark against a fresh report. LethAL now also keeps a list of the
+  `#if` shapes it supports. `#if` around whole statements, members and objects is on it. A file with any other shape gets no mutants, and the
+  report names the file and the shape (`unhandled-directive-shape`). Examples: an `#if` directly under an `if`, a case label or `asserterror`, an `end;` split
+  by `#if`, a call whose closing parenthesis is inside the arms, an `#if` around one side of a comparison, a whole condition or one argument (R1421). The same holds for a file with an `#if` where the parser reports an error inside a
+  procedure body (`parse-error-beside-directive`). Some of these files were mutated before, and could give AL that does not compile.
+  One Base Application file that LethAL mutated before is now refused whole: `MfgCarryOutAction.Codeunit.al`, because of an `#if` directly under an `if`.
+- **A stopped run, a quarantined run and a hybrid run's BC half now read `reliability: "narrowed"` where they read `"full"`** (PR-877, R1423).
+  The rule: a report with fewer mutants than the run planned is `narrowed`, whatever ended the run (`--time-budget`, a signal, a guard, a
+  quarantine); a stop after the last mutant does not count. A quarantined run, a hybrid run's BC half and a slowdown stop are always
+  `narrowed`. With a red baseline it is `narrowed-degraded`. `validity.scoreDescribes` names the reason and the number of missing mutants, so
+  the console prints its SCOPE line for these runs. A resume that measures the rest carries no mark of the stop. No verdict, count, score or
+  exit code changes. Also, a stop signal that arrives as a quarantine ends the run no longer makes the report say that every mutant was scored.
+- **The exported HTML page says when the run did not measure the whole project** (PR-873, R199). `lethal export --format mutation-elements-html`
+  now starts the page with the run's scope, LethAL's own score, what the viewer's "of total" figure counts, and the caveats' names. A full
+  run's page is as before. A report too old to have `validity` is refused for the page; `--format mutation-elements` still takes it.
+  `scripts/export-mutation-elements.ts --html` writes the same page with the viewer inside it. That script's page broke when a source line
+  held `</script>`; the shipped command's page did not.
+- **The recheck of withheld kills no longer refuses a run with several `--operator` flags** (PR-867, R1419). On al-runner v3 the recheck was
+  refused when one of the operators had no mutant among the ones to recheck, so every withheld kill stayed `error`. The shaped-survivor
+  recheck had the same fault. When the recheck of withheld kills is skipped or fails, each one's `failureNote` now says why, and the
+  console's line on withheld kills gives the number (not when the session was stopped, which the report already says). An
+  `--operator` that finds nothing in the run itself is still refused.
+- **LethAL says when `alRunnerV3.noClient` is what stops a run** (PR-859, R1411). `al-runner-v3-baseline-uniformly-refused` names the
+  setting as the cause when al-runner refuses every test over `--no-client`. `hybrid-session-kind` and the `GUI EXECUTION (al-runner v3)`
+  line, which advise the setting, say when it cannot be used (upstream #10683). Only texts change.
+- **`confirm-merge` says which noted mutants BC did not settle** (PR-858, R1414). Before, a BC `survived` counted as measured even when the
+  refused test also failed or did not run on BC. Each such row now carries `notSettled` with the reason, `totals.noted` counts them, and they
+  stay in the "check first" sentence. No verdict and no score changes. `--confirm-from` also finds a survivor's mark behind another note
+  (R1410), so an older pair that holds one is refused: run the confirm again.
+- **`--confirm-noted only-alone`** (PR-858): `--confirm-from` sends only the survivors marked `[v3-only-alone-tests]` (R1406), and the merge
+  says how many noted mutants were left out. The default sends every noted mutant, as before.
+- **The summary at the end of a run says which survivors no test reached** (PR-861, R1289). "SURVIVORS BY PROCEDURE" now counts the
+  survivors no test reached (add a test case) apart from those a test reached (check the result), in total and per procedure. The
+  counts follow the same rule as `lethal explain`. Only the printed text changes: no verdict, no score and no report field.
+- **`--skip-known-survivors` says so when it skips nothing** (PR-854, R1407). A new warning, `history-nothing-skipped`, comes when no
+  mutant matched a survivor of the latest finished run and no other `history-*` warning says why. It lists the possible reasons. It and
+  `history-hidden-files-changed` name the remedy for alternating scopes: one results store per scope (`--db`). No verdict and no skip changes.
 - **`lethal verify` leaves out a requested test with no valid green unmutated run, in place of voiding the
   survivor** (PR-650, R1331). The mutant runs against the remaining tests. A kill by a stable NEW test stands; a kill
   by an old test and a survival read `error`, naming the tests left out in `invalidBaseline`. Any such row blocks
@@ -109,6 +184,17 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 
 ### Fixed
 
+- **On al-runner v3, a mutant that only a failing baseline test reaches is now an `error` that names the test** (R1428). LethAL dropped what a
+  failing test had reached, so such a mutant read `survived` in a table trigger and a plain `no-coverage` elsewhere, as if your suite had a gap.
+  If a baseline test fails in your run, some `survived` and `no-coverage` mutants can move to `error`, and the score can change with them. In a
+  trigger of an object no passing test touches, it is enough that the failing test touched the object. Fix the failing test, and they are measured
+  or read `no-coverage`. With no failing test nothing changes. A baseline test stopped by the time limit still says nothing about what it reached. `--backend bcdev` already named failing tests. A `--resume` of a run made before this version can keep the old reading; a run
+  without `--resume` does not.
+- **An old verdict no longer wins over a newer run's different one** (PR-857, R1409). After an edit outside a mutant's own procedure,
+  `--skip-known-survivors` could skip a mutant that a newer, interrupted run had killed, and a resume could copy an old survivor or an old
+  kill past a newer verdict. Now the mutant runs again, and the warning (`history-newer-verdict`, or a reason in `resume-recorded-not-carried`)
+  names the newer run. New warnings `history-source-changed` and `resume-source-changed`: old verdicts were reused although the source changed.
+  **A results store with a run resumed before this fix can still hold a stale survivor:** one finished run without the flag settles it.
 - **The `large-method` warning reads the real emitted text, and a quarantine names the suspect** (R826, R875, GitHub
   #28). The warning now measures the largest method in the text LethAL actually emits, instead of estimating it, so it
   catches files the estimate missed (2 of 24 on DC and DO), and it no longer fires on a long chain whose method is small.

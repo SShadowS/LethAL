@@ -44,9 +44,9 @@ describe("PR-578 bcdev baseline line evidence", () => {
     });
   });
 
-  test("PR-606, the first reader (the reach prune), bumped the snapshot format to 3", () => {
-    // A format-2 snapshot may predate lineEvidence, so it is never reused (one fresh baseline per batch).
-    expect(SNAPSHOT_PAYLOAD_FORMAT).toBe(3);
+  test("the snapshot format is 4: PR-606, the first reader, bumped it to 3, and R1431's start lines to 4", () => {
+    // A format-2 snapshot may predate lineEvidence, and a format-3 one names no first test: neither is ever reused.
+    expect(SNAPSHOT_PAYLOAD_FORMAT).toBe(4);
   });
 
   test("no reader yet: reach from a procedure-grain map stays undecided even with lineEvidence", () => {

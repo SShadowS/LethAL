@@ -1227,12 +1227,8 @@ describe("R297: the selector var through the real pipeline", () => {
   // R796: tree-sitter-al 4.5.0 reads these four shapes differently (the marker cross-check now
   // refuses the file as undecided, R214), so the file gets no selector and no mutant and is not written. A refusal is safe; the selector placement is no longer exercised for them (4.4.1
   // instrumented them and the oracle checked the placement).
-  const REFUSED_UNDER_450 = new Set([
-    "a-only-swallow",
-    "h-elif",
-    "h-else-decl-then-proc",
-    "h-varattr-dangling",
-  ]);
+  // R14: 5.4.0 reads the fourth one (`h-varattr-dangling`) again, and alc accepts its emission.
+  const REFUSED_UNDER_450 = new Set(["a-only-swallow", "h-elif", "h-else-decl-then-proc"]);
   for (const name of Object.keys(REPRO)) {
     test(`${name}: the selector is a local of each guarded routine and no object-level var holds it`, async () => {
       const { manifest, emitted } = await instrument({ "Repro.Codeunit.al": REPRO[name] ?? "" });

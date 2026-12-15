@@ -96,6 +96,10 @@
             "sharingACodeunit": {
               "type": "integer",
               "description": "Survivors carrying the [v3-refused-test-nearby] note: a hint, not a bound. Absent with coverage off."
+            },
+            "onlyAloneTests": {
+              "type": "integer",
+              "description": "Survivors carrying the [v3-only-alone-tests] note: every test that covers them ran alone. Check these first. Absent when there is none."
             }
           }
         }
@@ -243,6 +247,11 @@
             "description": "True ONLY for `exact`, a member-level coverage match: a test is measured to have executed the mutated procedure. False means some test touched the object and nothing proves the mutated code ran."
           },
           "coveringTests": { "type": "array", "items": { "type": "string" } },
+          "coveredByStart": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "R1431: the coveringTests that did not hit this mutant themselves. The code ran before their codeunit's first test, or in it, so they were run as well. Absent: there is none. An optional additive field: no version bump."
+          },
           "coveringTestLocations": {
             "type": "array",
             "description": "R873: where each covering test is, in the order of coveringTests, from the report's testMethods. Present only under --project, and only when the report has testMethods. File and line only, no source text. An optional additive field: no version bump.",
@@ -520,6 +529,10 @@
                   "const": true,
                   "description": "The name was discovered at more than one place (#if arms); no location given."
                 },
+                "coveredByStart": {
+                  "const": true,
+                  "description": "R1431: this test hit none of the gap's survivors itself; it was added for code that ran before its codeunit's first test, or in it. An optional additive field: no version bump."
+                },
                 "reachedMembers": {
                   "type": "integer",
                   "minimum": 0,
@@ -628,7 +641,10 @@
         "additionalProperties": false,
         "required": ["condition", "count", "interpretation"],
         "properties": {
-          "condition": { "type": "string", "enum": ["quarantined", "stranded-skips", "not-run-tests-not-recorded"] },
+          "condition": {
+            "type": "string",
+            "enum": ["quarantined", "stranded-skips", "not-run-tests-not-recorded"]
+          },
           "count": {
             "type": "integer",
             "description": "How many mutants the condition accounts for. Always 0 for `quarantined`, whose cost was never scheduled and so cannot be counted."

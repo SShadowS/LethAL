@@ -146,6 +146,7 @@ export const NOT_A_SLOT: Readonly<Record<string, NotASlot>> = {
     "not classified before R217",
     "R444",
   ),
+  "asserterror_statement.children": emptyGroupContainer, // since 5.3.0
   "case_branch.children": emptyGroupContainer,
   "for_statement.children": emptyGroupContainer,
   "foreach_statement.children": emptyGroupContainer,

@@ -1169,6 +1169,25 @@ describe("runFromCli owns its scratch folder from mkdtemp on (R360 I2)", () => {
     expect(warned).toContain(`[lethal] kept scratch folder ${made[0]}`);
   });
 
+  it("R1425: never says 'kept' of a folder that something else deleted", async () => {
+    const before = runFolders();
+    let gone = "";
+    const { made, warned, err } = await drive(
+      {},
+      {
+        runSession: async () => {
+          gone = join(tmpdir(), [...runFolders()].find((e) => !before.has(e)) ?? "none-made");
+          await rm(gone, { recursive: true });
+          throw new Error("session boom");
+        },
+      },
+    );
+    expect((err as Error).message).toBe("session boom");
+    expect(made).toEqual([]);
+    expect(warned).toContain(`[lethal] the scratch folder ${gone} is GONE: something outside`);
+    expect(warned).not.toContain("kept scratch folder");
+  });
+
   it("keeps and names the folder when something throws before the session (env-tool resolve)", async () => {
     const { made, warned, err } = await drive(
       {},

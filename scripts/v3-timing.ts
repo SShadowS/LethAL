@@ -133,7 +133,7 @@ export interface TimingMeta {
 }
 
 const SERVE_LINE =
-  /serve-entries \(R635\): daemons (\d+), cached:false \d+, requests warm-up (\d+) \/ prefetch \d+ \/ live (\d+) \/ coverage (\d+) \/ echo (\d+), entries sent (\d+), echo mismatches \d+, kill pairs (\d+) .*?; wall ms warm-up (\d+) \/ prefetch (\d+) \/ live (\d+) \/ windows (\d+) \(coverage (\d+), echo (\d+)\) \/ bound (\d+) over (\d+) checks/;
+  /serve-entries \(R635\): daemons (\d+), cached:false \d+, requests warm-up (\d+) \/ prefetch \d+ \/ live (\d+) \/ coverage (\d+) \/ echo (\d+), entries sent (\d+)(?: \(not counted: [^)]*\(s\)[^)]*\))?, echo mismatches \d+, kill pairs (\d+) .*?; wall ms warm-up (\d+) \/ prefetch (\d+) \/ live (\d+) \/ windows (\d+) \(coverage (\d+), echo (\d+)\) \/ bound (\d+) over (\d+) checks/;
 
 /** The serve-entries counters line the backend prints on close, or `undefined` (one-shot). */
 export function parseServeStats(stderr: string): ServeStats | undefined {
@@ -416,7 +416,7 @@ function subjects(o: {
     coverage,
     environment: "saas", // R938: stated (an unknown one is refused); saas is what these timings ran under
     downloadDemoData: false, // R885: a timing run measures v3, not the network
-    dotnetSidecar: false, // R886: and not a sidecar's start-up
+    dotnetSidecar: false, // R886: passes no sidecar (al-runner still picks its own for a .NET call, R1351)
     isolation: "test", // R896: the timings were measured under test; the default is now auto
     recheckWithheldKills: false, // PR-182: the recheck is on by default now; the timings were measured without it
     ...(o.cacheDir !== undefined ? { cacheDir: o.cacheDir } : {}),

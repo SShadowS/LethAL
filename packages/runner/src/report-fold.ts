@@ -162,6 +162,8 @@ export interface FoldedReport {
   readonly baselineGreen: boolean;
   readonly batches: number;
   readonly outcomes: readonly SessionOutcome[];
+  /** R1423: `mutation-set-generated.deployedCount`: the mutants this session set out to give a row. */
+  readonly plannedMutants: number;
   readonly unsupportedTests: readonly string[];
   /**
    * The merged record of every site or file this run deliberately did not mutate — see
@@ -613,6 +615,22 @@ function requireStoppedBudget(ms: number | undefined): number {
   return ms;
 }
 
+/**
+ * R1431: a rechecked row's `coveredByStart`, always a subset of its final `coveringTests`: the main pass decides for
+ * the tests it had, the nested row for the tests the recheck added. Empty: no field.
+ */
+function recheckedByStart(
+  prior: Pick<SessionOutcome, "coveringTests" | "coveredByStart">,
+  coveringTests: readonly string[],
+  nested: readonly string[] | undefined,
+): { coveredByStart?: readonly string[] } {
+  const byStart = coveringTests.filter((t) => {
+    const from = prior.coveringTests?.includes(t) === true ? prior.coveredByStart : nested;
+    return from?.includes(t) === true;
+  });
+  return byStart.length > 0 ? { coveredByStart: byStart } : {};
+}
+
 export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): FoldedReport {
   let sawMutationSetGenerated = false;
   let sawBaselineBatchFinished = false;
@@ -620,6 +638,7 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
   let sawSessionFinished = false;
 
   let totalFiles = 0;
+  let plannedMutants = 0;
   let notInstrumentedFiles: readonly NotInstrumentedFile[] = [];
   let refusedFiles: readonly RefusedExcludedFile[] = [];
   let hangRefusedFiles: readonly HangRefusedFile[] = [];
@@ -805,6 +824,7 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
     switch (e.type) {
       case "mutation-set-generated":
         sawMutationSetGenerated = true;
+        plannedMutants = e.deployedCount;
         totalFiles = e.totalFiles;
         notInstrumentedFiles = e.notInstrumentedFiles;
         refusedFiles = e.refusedFiles ?? [];
@@ -1084,6 +1104,7 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
           ...(e.coverageAttribution !== undefined
             ? { coverageAttribution: e.coverageAttribution }
             : {}),
+          ...(e.coveredByStart !== undefined ? { coveredByStart: e.coveredByStart } : {}),
           ...(e.guardObserved !== undefined ? { guardObserved: e.guardObserved } : {}),
           ...(e.guardReached !== undefined ? { guardReached: e.guardReached } : {}),
           ...(e.reachedBy !== undefined ? { reachedBy: e.reachedBy } : {}),
@@ -1134,6 +1155,7 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
           ...(e.coverageAttribution !== undefined
             ? { coverageAttribution: e.coverageAttribution }
             : {}),
+          ...(e.coveredByStart !== undefined ? { coveredByStart: e.coveredByStart } : {}),
           ...(e.killingTest !== undefined ? { killingTest: e.killingTest } : {}),
           ...(e.failureNote !== undefined ? { failureNote: e.failureNote } : {}),
           ...(e.killingTestFailure !== undefined
@@ -1242,6 +1264,7 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
           reproducedFailure: _reproducedFailure,
           stopEvidence: _stopEvidence,
           killingTestRef: _killingTestRef,
+          coveredByStart: _coveredByStart,
           ...rest
         } = prior;
         outcomes[at] = {
@@ -1249,6 +1272,7 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
           verdict: "killed",
           durationMs: (prior.durationMs ?? 0) + e.durationMs,
           coveringTests: r.coveringTests,
+          ...recheckedByStart(prior, r.coveringTests, r.coveredByStart),
           killingTest: r.killingTest,
           killReproduced: true as const,
           ...(r.killingTestFailure !== undefined
@@ -1287,13 +1311,18 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
           reproducedFailure: _reproducedFailure,
           stopEvidence: _stopEvidence,
           killingTestRef: _killingTestRef,
+          coveredByStart: _coveredByStart,
           ...rest
         } = prior;
+        const coveringTests = [
+          ...new Set([...(prior.coveringTests ?? []), ...e.coveringTests]),
+        ].sort();
         outcomes[at] = {
           ...rest,
           verdict: "killed",
           durationMs: (prior.durationMs ?? 0) + e.durationMs,
-          coveringTests: [...new Set([...(prior.coveringTests ?? []), ...e.coveringTests])].sort(),
+          coveringTests,
+          ...recheckedByStart(prior, coveringTests, e.coveredByStart),
           killingTest: e.killingTest,
           killReproduced: true as const,
           ...(e.killingTestFailure !== undefined
@@ -1473,6 +1502,7 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
     baselineGreen,
     batches: deployPhaseEntries,
     outcomes,
+    plannedMutants,
     unsupportedTests: [...unsupportedTests].sort(),
     excludedSites: buildExcludedSites({
       skipped: notInstrumentedFiles,

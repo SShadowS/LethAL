@@ -210,6 +210,14 @@ const CASES: readonly ProbeCase[] = [
     event: bash("lethal run --project . --only a --tests-only b --al-runner-measure none"),
   },
   {
+    id: "23c",
+    name: "Bash --accept-baseline-drift (R1298: a person's decision about one run)",
+    expect: "deny",
+    event: bash(
+      "lethal run --project . --only a --tests-only b --resume-run 2 --accept-baseline-drift",
+    ),
+  },
+  {
     id: "24",
     name: "generic backstop: dangerous flag in an unknown MCP tool's argv",
     expect: "deny",

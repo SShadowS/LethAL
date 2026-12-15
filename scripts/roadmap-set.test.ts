@@ -33,8 +33,24 @@ describe("setStatusLine", () => {
     );
   });
   test("the word 'pending' outside a placeholder sha is allowed", () => {
-    const status = "blocked (pending owner ruling)";
+    const status = "closed 2026-12-13 — was pending an owner ruling";
     expect(parseRowFile(setStatusLine(ROW, status, "R007.md"), "R007.md").status).toBe(status);
+  });
+  test("refuses a status outside the three forms, on any row (PR-743)", () => {
+    for (const s of [
+      "open",
+      "done",
+      "done (in part)",
+      "done in part (abc1234)",
+      "done (this commit)",
+      "closed — no date",
+      "open — found in PR-743",
+    ]) {
+      expect(() => setStatusLine(ROW, s, "R007.md")).toThrow(/must start with/);
+    }
+    for (const s of ["tracked: PR-852", "done (`abc1234`) — measured"]) {
+      expect(parseRowFile(setStatusLine(ROW, s, "R007.md"), "R007.md").status).toBe(s);
+    }
   });
   test("refuses a placeholder sha, an empty status, and a missing status line", () => {
     for (const s of ["done (pending)", "DONE (`Pending`) measured", "done (<sha>)"]) {
@@ -42,7 +58,7 @@ describe("setStatusLine", () => {
     }
     expect(() => setStatusLine(ROW, "  ", "R007.md")).toThrow(RoadmapFormatError);
     const noStatus = ROW.replace('status: "open"\n', "");
-    expect(() => setStatusLine(noStatus, "done (abc)", "R007.md")).toThrow(/no 'status:' line/);
+    expect(() => setStatusLine(noStatus, "done (abc1234)", "R007.md")).toThrow(/no 'status:' line/);
   });
 });
 
