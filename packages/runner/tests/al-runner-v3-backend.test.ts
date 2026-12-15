@@ -1776,6 +1776,30 @@ describe("R885: demo data, on the one-shot path", () => {
       }
   });
 
+  // Red: compare only after a successful compile; or turn every failed compile into a change.
+  test("R1435: a compile that fails on a changed package is named as the change; on unchanged files it keeps its own error", async () => {
+    for (const failing of ["target", "test app"] as const)
+      for (const change of [false, true]) {
+        const l = await layout();
+        const alc = fakeAlc((p) => (p === l.testDir) === (failing === "test app"));
+        const b = backendOf(l, fakeV3(allPass).spawn, alc.io);
+        await b.resumeInputs();
+        if (change)
+          await writeFile(
+            join(l.deps, "New.app"),
+            fakeApp("5b0c1f5e-3f0a-4a52-9d5e-0c8a5f3b7c11"),
+          );
+        const err = await b.deploy(l.batch).catch((e: unknown) => e);
+        const own = failing === "target" ? AlcCompileError : TestAppError;
+        expect([failing, change, err]).toEqual([
+          failing,
+          change,
+          expect.any(change ? AlRunnerV3InputChangedError : own),
+        ]);
+        if (change) expect((err as Error).message).toContain("/New.app (added)");
+      }
+  });
+
   // Red: leave the packages, or the files passed to al-runner, out of the digest.
   test("R1435: the inputs digest is absent before the session's start, and moves with a package, a file and the sidecar", async () => {
     const l = await layout();

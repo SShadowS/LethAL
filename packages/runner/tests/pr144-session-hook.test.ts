@@ -446,7 +446,7 @@ describe("runSession: the recheck hook", () => {
   });
 
   // Red: leave the backend's digest out of the main identity of one of them ("is not known on both runs").
-  test("R1435: both rechecks get the main pass's inputs digest: another one in the nested run moves no row and is named", async () => {
+  test("R1435: both rechecks get the main pass's inputs digest: another one in the nested run is the reason they give", async () => {
     await withProject(async (projectDir, root) => {
       const one = async (kind: "recheck" | "shapedRecheck", first?: SessionReport) => {
         const store = new ResultsStore(":memory:");
@@ -482,12 +482,11 @@ describe("runSession: the recheck hook", () => {
       };
       for (const kind of ["recheck", "shapedRecheck"] as const) {
         // The first run only gives the source hashes; the second one's nested run then differs in its inputs alone.
-        const { report, text } = await one(kind, (await one(kind)).report);
+        const { text } = await one(kind, (await one(kind)).report);
         expect([kind, text]).toEqual([
           kind,
           expect.stringContaining("inputsSha256 differs between the main pass and the recheck"),
         ]);
-        expect(report.mutants.some((m) => m.verdict === "killed")).toBe(false);
       }
     });
   });

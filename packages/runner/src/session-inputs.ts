@@ -6,8 +6,8 @@
  * Spec: docs/superpowers/specs/2026-12-15-pr893-changed-inputs.md.
  */
 import { createHash } from "node:crypto";
-import { readFileSync, statSync } from "node:fs";
-import { isAbsolute, join, relative, resolve } from "node:path";
+import { readFileSync, realpathSync, statSync } from "node:fs";
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { type OtherFile, listOtherFiles, otherFileOf } from "./baseline-snapshot";
 import { LINK_EXCUSED_DIRS, assertNoUnexcusedLinks, walkFilesSync } from "./walk";
 
@@ -38,17 +38,29 @@ function namedInAppJson(testDir: string): { folders: string[]; logo: string | un
   };
 }
 
+/** `path` with every link in it resolved, as far as it exists: a file that is written later keeps its own name. */
+export function realPathOf(path: string): string {
+  try {
+    return realpathSync(path);
+  } catch {
+    const parent = dirname(path);
+    return parent === path ? path : join(realPathOf(parent), basename(path));
+  }
+}
+
 /**
- * The test project's compared files, but for its `.al` files and app.json (hashed on their own), by their path from
- * `testDir`. A resource folder or a logo outside the project is in it (`../shared/x.txt`), because al-runner reads it
- * there. `own`: absolute paths never compared: what LethAL writes during the run, and the licence file, whose hash must not
- * reach the stored list. A named folder that does not exist is no error: al-runner skips it, and one that appears is a change.
+ * The test project's compared files, but for its `.al` files and app.json (hashed on their own), by their path from its
+ * REAL folder, which is the one al-runner gets: a project reached through a link has another `..`. A resource folder or a
+ * logo outside the project is in it (`../shared/x.txt`), because al-runner reads it there. `own`: real paths
+ * (`realPathOf`) never compared: what LethAL writes during the run, and the licence file, whose hash must not reach the
+ * stored list. A named folder that does not exist is no error: al-runner skips it, and one that appears is a change.
  */
 export async function listTestInputs(
-  testDir: string,
+  projectDir: string,
   own: ReadonlySet<string>,
   withSha: boolean,
 ): Promise<Map<string, OtherFile>> {
+  const testDir = realPathOf(resolve(projectDir));
   const out = await listOtherFiles(
     testDir,
     (rel) => rel.toLowerCase() === "app.json" || excepted(rel) || own.has(resolve(testDir, rel)),
@@ -65,16 +77,17 @@ export async function listTestInputs(
     if (statSync(base, { throwIfNoEntry: false })?.isDirectory() !== true) continue;
     const walk = walkFilesSync(base, { links: "refuse" });
     assertNoUnexcusedLinks(base, walk.skippedLinks);
+    const real = realPathOf(base);
     for (const f of walk.files) {
       const path = join(base, f);
-      if (excepted(slashes(f)) || own.has(path) || keyOf(path) === "app.json") continue;
+      if (excepted(slashes(f)) || own.has(join(real, f)) || keyOf(path) === "app.json") continue;
       out.set(keyOf(path), otherFileOf(path, withSha));
     }
   }
   if (logo !== undefined) {
     const path = resolve(testDir, slashes(logo));
     const key = keyOf(path);
-    if (!listed(key) && !underGit(key) && !own.has(path))
+    if (!listed(key) && !underGit(key) && !own.has(realPathOf(path)))
       if (statSync(path, { throwIfNoEntry: false })?.isFile() === true)
         out.set(key, otherFileOf(path, withSha));
   }

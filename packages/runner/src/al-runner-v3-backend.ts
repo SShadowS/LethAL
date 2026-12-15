@@ -265,6 +265,7 @@ import {
   changedFiles,
   inputsDigest,
   listTestInputs,
+  realPathOf,
   sortedRecord,
 } from "./session-inputs";
 import type { ResumeInputs } from "./store";
@@ -613,7 +614,8 @@ export class AlRunnerV3UnprovenBatchError extends Error {
  * R1435: the al-runner binary, the passed sidecar or the licence file is not the one the session started with. A running
  * process keeps its binary, so a changed binary is found before any answer of it is used, and the verdicts before it
  * stand. The other two are `readAgain`: a running daemon starts new sidecars (R1357) and reads the licence on every
- * request, so the batch's verdicts are doubtful. Never a hash in the text: the licence's must not go to a new place.
+ * request, so the batch's verdicts are doubtful. Also a test project file or a package that differs at a deploy from the
+ * session's start: no request ran since the last batch's end, so the verdicts before it stand. Never a hash in the text: the licence's must not go to a new place.
  */
 export class AlRunnerV3InputChangedError extends Error {
   constructor(
@@ -2119,8 +2121,6 @@ interface BatchProof {
   readonly testOther: ReadonlyMap<string, OtherFile>;
   readonly testAppJsonSha256: string;
   readonly deps: readonly DepsEntry[];
-  /** R1435: the same contents without times, to compare with the session's reference. */
-  readonly inputs: SessionInputs;
   readonly artifactId: string;
   readonly manifestIds: ReadonlySet<string>;
   readonly targetAppSha256: string;
@@ -3148,15 +3148,17 @@ interface TestDirRead {
   readonly testAppJsonText: string;
 }
 
-/** R1435: the contents of one read of the test dir and the package folder. */
-function sessionInputsOf(t: TestDirRead, deps: readonly DepsEntry[]): SessionInputs {
+/** R1435: the contents, without times, of one read of the test dir and the package folder, or of a batch's proof. */
+function sessionInputsOf(
+  p: Pick<BatchProof, "testDirHash" | "testOther" | "testAppJsonSha256" | "deps">,
+): SessionInputs {
   return {
-    testAl: t.testScan.hash,
+    testAl: p.testDirHash,
     testFiles: sortedRecord([
-      ["app.json", t.testAppJsonSha256],
-      ...[...t.testOther].map(([f, o]) => [f, o.sha256] as const),
+      ["app.json", p.testAppJsonSha256],
+      ...[...p.testOther].map(([f, o]) => [f, o.sha256] as const),
     ]),
-    packages: sortedRecord(deps.map((d) => [d.name, d.sha256])),
+    packages: sortedRecord(p.deps.map((d) => [d.name, d.sha256])),
   };
 }
 
@@ -4511,7 +4513,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     }
     this.cfg = { ...cfg, alRunnerPath: resolveV3Binary(cfg.alRunnerPath) };
     const license = cfg.license === undefined ? [] : [cfg.license.path];
-    this.ownFiles = new Set([...(cfg.ownFiles ?? []), ...license].map((p) => resolve(p)));
+    this.ownFiles = new Set([...(cfg.ownFiles ?? []), ...license].map((p) => realPathOf(resolve(p))));
     if (typeof cfg.dotnetSidecar === "string") this.sidecarPath = resolve(cfg.dotnetSidecar); // R886
     this.configuredAlRunnerPath = cfg.alRunnerPath; // PR-685
     this.sidecarBesideSeen = sidecarBesideBinary(cfg.alRunnerPath, this.cfg.alRunnerPath);
@@ -5328,16 +5330,20 @@ export class AlRunnerV3Backend implements ExecutionBackend {
    * before it fingerprints the packages, so a change after that fingerprint is one after the reference too.
    */
   async resumeInputs(): Promise<ResumeInputs> {
-    this.inputs ??= sessionInputsOf(
-      await this.readTestDir(),
-      await listDeps(this.cfg.packagesDir, true),
-    );
+    this.inputs ??= await this.readInputs();
+    const testDir = realPathOf(resolve(this.cfg.testDir));
     return {
       dotnetSidecar: (await this.loadedSidecarSha()) ?? "none",
       downloadDemoData: !this.noDownload(),
       testFiles: this.inputs.testFiles,
-      ownFiles: [...this.ownFiles].map((p) => relative(this.cfg.testDir, p).replaceAll("\\", "/")),
+      ownFiles: [...this.ownFiles].map((p) => relative(testDir, p).replaceAll("\\", "/")),
     };
+  }
+
+  private async readInputs(): Promise<SessionInputs> {
+    const t = await this.readTestDir();
+    const deps = await listDeps(this.cfg.packagesDir, true);
+    return sessionInputsOf({ ...t, testDirHash: t.testScan.hash, deps });
   }
 
   /** R1435: what a recheck compares with its own: the reference, the sidecar and the licence. In memory only. */
@@ -6084,6 +6090,20 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   }
 
   async deploy(instrumentedDir: string): Promise<null> {
+    try {
+      return await this.deployBatch(instrumentedDir);
+    } catch (err) {
+      // R1435: a compile that fails on changed files is a change, not a batch that does not compile. A read that fails
+      // here keeps the compile's own error.
+      if (err instanceof AlcCompileError || err instanceof TestAppError) {
+        const now = await this.readInputs().catch(() => undefined);
+        if (now !== undefined) this.assertSameInputs(now);
+      }
+      throw err;
+    }
+  }
+
+  private async deployBatch(instrumentedDir: string): Promise<null> {
     this.preRunDemoLine(); // R885
     this.announceMemoryGuard(); // R948: the guard's first line, before any process starts
     await this.closeAllDaemons("deploy");
@@ -6151,7 +6171,6 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       // the bound print come from ONE read.
       const activeScan = await linkIsUnproven(scanAlTree(active), "the staged batch");
       // Step 3: the proof, every <deps> file hashed now (m-2), and the per-run checks' baseline.
-      const deps = await listDeps(this.cfg.packagesDir, true);
       this.proof = {
         activeHashExceptSelector: activeScan.hash,
         activePrint: activeScan.print,
@@ -6161,8 +6180,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         activeOther: await listOtherFiles(active, OTHER_FILES_UNBOUND, true),
         testOther,
         testAppJsonSha256,
-        deps,
-        inputs: sessionInputsOf(post, deps),
+        deps: await listDeps(this.cfg.packagesDir, true),
         artifactId,
         manifestIds: ids,
         targetAppSha256: target.sha256,
@@ -6220,7 +6238,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     ) {
       this.speculative = { dir: active, calls: specDone.calls };
     }
-    this.assertSameInputs(this.proof?.inputs);
+    if (proof !== undefined) this.assertSameInputs(sessionInputsOf(proof));
     await this.probeBatchRefusal(this.lane); // R927: explicit serve-entries only
     return null;
   }
@@ -6229,9 +6247,9 @@ export class AlRunnerV3Backend implements ExecutionBackend {
    * R1435: this batch was proved on the files that the session started with. Batches proven before stand: no request ran
    * between the check at their end and this proof.
    */
-  private assertSameInputs(now: SessionInputs | undefined): void {
+  private assertSameInputs(now: SessionInputs): void {
     const was = this.inputs;
-    if (was === undefined || now === undefined) return;
+    if (was === undefined) return;
     const changed = [
       ...(was.testAl === now.testAl ? [] : ["an .al file of the test project (changed)"]),
       ...changedFiles(was.testFiles, now.testFiles),

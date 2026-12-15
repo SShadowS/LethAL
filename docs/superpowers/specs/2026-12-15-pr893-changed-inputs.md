@@ -75,6 +75,7 @@ A bare name is not enough: `index`, `config` and `description` are files in `.gi
 **What al-runner reads in a project,** as the reason for the rule (`load_manifest_reading` and `load_layout_files` in `al-testrun/src/runtime/mod.rs`; `al-deps/src/load.rs`): `.al`, `app.json`, packages in `.alpackages`, everything under `resourceFolders`, the logo,
 `Translations/**/*.xlf` except `*.g.xlf`, `*.navxdata`, `WebServices.xml` at the root, and layout files that the source names.
 **Resource folders and the logo may lie OUTSIDE the project** (`"../shared"`), and al-runner reads them there. R608 does not see those. They are compared too. A folder that is missing is a state like any other (al-runner skips it), not an error. A link in it is refused, as inside the project.
+**A test project that is itself a link** is allowed, and al-runner gets its real folder. So these paths are resolved from the real folder, and LethAL's own files are matched by their real paths.
 
 The batch's own folder (`active/`) stays strict, as today: nobody but LethAL writes there.
 
@@ -82,6 +83,7 @@ The batch's own folder (`active/`) stays strict, as today: nobody but LethAL wri
 Compare the inputs digest with the session's reference. A difference stops the run with a new error, `AlRunnerV3InputChangedError`, which names what changed. No request ran between A and this moment, so the earlier verdicts stand.
 - **The reference** is taken at the session's start, BEFORE the dependency fingerprint that is stored with the run. So the first batch is compared too, and a change between fingerprint and first proof is found. Taken after it, that change would pass.
 - It applies to every deploy, also a second one within a batch. There the batch has no verdict yet. B throws after the layout is complete.
+- **When one of the deploy's two compiles fails,** the files are read and compared too. A difference gives the new error in place of the compile's: the cause is known, and the batch's mutants do not become `error` rows. If the files cannot be read, the compile's own error stays.
 - **To check before the build:** LethAL itself must write none of the compared files between the reference and the last proof. If it does, the reference moves behind that write, and the fingerprint with it.
 - R495 sees only the test project's `.al` files on al-runner v3, so it does not replace B.
 
@@ -177,11 +179,14 @@ No verdict, count or warning of a run without such a change moves, and no figure
 29. The sidecar and the licence file replaced between the main run's end and a recheck: the recheck is dropped. Red: compare the packages only.
 30. Check A finds a change before the first verdict: after a memory stop the report stays and names the change; without a stop the run rejects. A latched session keeps its first reason and names the change after it. Red: only a run with a verdict keeps its report; every failed check keeps one; do not add to the reason.
 31. A left-out dependency, then check A twice: both refuse; after a deploy it passes. The same for one found beside a failed request. One that the deploy's probe met and dropped: check A passes after the baseline. Red: do not remember it; do not clear it at a deploy, or at the baseline's end.
+32. A test project reached through a link, with an outside resource folder and an own file in it: the real ones are found. Red: resolve from the path as it was given.
+33. A changed package makes the target's or the test app's compile fail: the change is named. On unchanged files the compile's own error stays. Red: compare only after a successful compile.
 
 ## Cost
 A: one more bound check per lane and batch. B: one digest at the start and one per deploy (about 0.1 s for 70 MB of packages). The binary and the two files: three stats per daemon start and per one-shot call. Measured on a Document Output run.
 
 ## Not covered
+- A resume that was refused leaves its own progress file behind, and no run row knows it. If that file lies in the test project, the next resume names it as added; the user deletes it or moves it away.
 - A file changed and changed back between two checks.
 - A "dependency left out" line that a daemon writes after check A has read its stderr, or that a daemon closed normally during the batch writes after its last answer was read.
 - The sidecar's assembly folders, a sidecar that al-runner finds beside the binary, and the .NET helper that it builds into its cache.

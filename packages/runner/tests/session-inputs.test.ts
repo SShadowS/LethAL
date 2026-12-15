@@ -9,6 +9,7 @@ import {
   changedFiles,
   inputsDigest,
   listTestInputs,
+  realPathOf,
   sortedRecord,
 } from "../src/session-inputs";
 import { ProjectSymlinkRefusedError } from "../src/walk";
@@ -85,6 +86,23 @@ test("LethAL's own files are left out by their exact path, in the project and in
   ]);
   const own = new Set([join(dir, "out", "report.json"), join(dir, "..", "lethal.sqlite")]);
   expect(await keys(dir, own)).toEqual(["../note.txt", "report.json"]);
+});
+
+// Red: resolve a named folder, or an own file, from the path as it was given.
+test("a project reached through a link: outside resources and own files are found where the real project has them", async () => {
+  const dir = await project({ resourceFolders: ["../shared"], logo: "../logo.png" }, [
+    "../shared/a.txt",
+    "../shared/out.json",
+    "../logo.png",
+    "../elsewhere/shared/wrong.txt",
+  ]);
+  const link = join(dir, "..", "elsewhere", "Tests");
+  await symlink(dir, link);
+  expect(await keys(link)).toEqual(["../logo.png", "../shared/a.txt", "../shared/out.json"]);
+  const own = new Set([realPathOf(join(dir, "..", "shared", "out.json"))]);
+  expect(await keys(link, own)).toEqual(["../logo.png", "../shared/a.txt"]);
+  // A file that is not there yet, under a linked folder.
+  expect(realPathOf(join(link, "new", "out.json"))).toBe(join(realPathOf(dir), "new", "out.json"));
 });
 
 // Red: read an app.json that cannot be parsed as one that names nothing.

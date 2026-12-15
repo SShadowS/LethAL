@@ -2580,7 +2580,7 @@ export class ResultsStore {
     /** PR-559 (review S1): given, only a run that recorded the same BC build AND control version lends (`=` never
      *  matches NULL, so an unknown on either side lends none). A generation survives an in-place upgrade. */
     build?: { readonly bcBuild?: string; readonly controlVersion?: string },
-    testFiles?: ResumeInputs["testFiles"],
+    testFiles?: ResumeInputs["testFiles"], // `null` (not known) matches no run: only `undefined` is "no filter"
   ): BaselineSnapshot | null {
     const row = this.db
       .query(
@@ -2614,7 +2614,7 @@ export class ResultsStore {
         build !== undefined ? 1 : 0,
         build?.bcBuild ?? null,
         build?.controlVersion ?? null,
-        testFiles != null ? JSON.stringify(testFiles) : null,
+        testFiles !== undefined ? JSON.stringify(testFiles) : null,
       ) as {
       run_id: number;
       batch_index: number;

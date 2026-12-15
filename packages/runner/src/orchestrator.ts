@@ -521,13 +521,13 @@ import type {
   NewerVerdicts,
   RecordedCarrySide,
 } from "./selection";
+import { changedFiles } from "./session-inputs";
 import {
   SessionKindUnsetError,
   backendSessionKind,
   sessionKindSensitiveTests,
 } from "./session-kind";
 import type { SessionKind } from "./session-kind";
-import { changedFiles } from "./session-inputs";
 import { SessionSafety, SessionUnsafeError } from "./session-safety";
 import { runShapedRecheck } from "./shaped-recheck";
 import {
