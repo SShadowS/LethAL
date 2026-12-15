@@ -11019,9 +11019,13 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     const echoWhy = echoMismatch(echo, SELECTOR_RESOURCE_NONE);
     if (echoWhy !== undefined) disagree.push(`echo: ${echoWhy}`);
     for (const e of sent.slice(1)) {
-      const got = rowsClass(rows.get(e.id) ?? []);
-      const want = rowsClass(expected(e)); // R1004: without the tests the warm-up left out
-      if (got !== want) disagree.push(`codeunit ${e.codeunit}: serve [${got}], one-shot [${want}]`);
+      const got = rows.get(e.id) ?? [];
+      const want = expected(e); // R1004: without the tests the warm-up left out
+      // R1433: the baseline and the warm-up run with other limits, so two timeouts can differ in their seconds only.
+      if (rowsClass(got.map(anyTimeout)) !== rowsClass(want.map(anyTimeout)))
+        disagree.push(
+          `codeunit ${e.codeunit}: serve [${rowsClass(got)}], one-shot [${rowsClass(want)}]`,
+        );
     }
     if (disagree.length > 0) {
       throw new AlRunnerV3EntriesRefusedError(
@@ -11063,7 +11067,9 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       const wayOut =
         blocker === undefined
           ? `; with no "alRunnerV3.transport" key the default would re-run this session one-shot instead (R786)`
-          : "";
+          : named.bad !== undefined && isTimeoutRow(named.bad)
+            ? '. The test reaches the time limit without any mutant. Way out: start a new run that leaves its test file out, with --tests-only <glob> for the files to keep. A mutant that only a left-out test kills is then not killed (survived or no-coverage), so if that file holds tests you need, move this test to a file of its own first. Or set "alRunnerV3.transport" to "one-shot", which is slower. --exclude-test is refused on al-runner-v3 (R1433)'
+            : "";
       throw new AlRunnerV3EntriesRefusedError(
         "al-runner-v3-entries-warmup-dirty",
         `the warm-up row ${named.bad?.name ?? named.e.id} (codeunit ${named.e.codeunit}) is ${r672Unkept(named.bad) ?? "one R612 does not keep"} (${named.bad?.message ?? named.bad?.status ?? "?"}); every daemon repeats it, so no entry is trusted on any${wayOut}`,
@@ -13650,6 +13656,16 @@ function rowsClass(rows: readonly V3Row[]): string {
     .map((r) => `${r.method.toLowerCase()}=${r.notRun ? `notRun:${r.message ?? ""}` : r.status}`)
     .sort()
     .join(", ");
+}
+
+/** al-runner's own row for a test it stopped at the CPU limit: `notRun`, `error`, and its whole message (anchored). */
+function isTimeoutRow(r: V3Row): boolean {
+  return r.notRun === true && r.status === "error" && V3_TIMEOUT_MESSAGE.test(r.message ?? "");
+}
+
+/** R1433: a timeout row without its seconds, any other row as it is. For the warm-up's compare ONLY, not for scoring. */
+function anyTimeout(r: V3Row): V3Row {
+  return isTimeoutRow(r) ? { ...r, message: "timeout" } : r;
 }
 
 /** A call that gave no readable answer: `pre-dispatch-rejected`, retried once, then the session stops. */
