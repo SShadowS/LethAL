@@ -546,7 +546,8 @@ codeunit's `OnRun` once, before the codeunit's first test, and reports that code
 - **What it means for such a test:** the code ran before this codeunit's first test, or in it; al-runner does not say which, so this
   test was run as well. It may never run the mutated line, so for a survivor look at the other covering tests first.
 - **What else shows it:** these tests run after the others, and `reachedBy` does not name one for this reason. `lethal explain`
-  does not show the field. A report from a BC backend never has it.
+  copies the field to the survivor, and marks a gap's covering test with `coveredByStart: true` when it hit none of the gap's survivors
+  itself. A report from a BC backend never has it.
 - **When it cannot be known:** if the first test has no coverage, the run warns `coverage-start-unknown`, names the codeunit and goes on.
 
 **Survivors beside tests that did not run at baseline (PR-381, PR-387).**
