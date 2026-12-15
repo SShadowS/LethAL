@@ -1215,7 +1215,8 @@
                 "enum": [
                   "noted",
                   "nocov-noted",
-                  "sample"
+                  "sample",
+                  "unreached"
                 ]
               }
             }

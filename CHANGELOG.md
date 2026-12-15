@@ -13,6 +13,11 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 
 ### Changed
 
+- **al-runner v3: a table trigger in a table that no test reached now reads `no-coverage`, not `survived`** (PR-882, R1427). Such a mutant ran every passing test of the suite, and then counted as a survivor. Now
+  it does not run when every baseline test has a coverage answer and none of them, whatever its result, has a line in that table. What you see: fewer `survived`, more `no-coverage`, a shorter run, and a score that goes
+  up a little, because `no-coverage` is not in it. **No test got better.** Each such mutant carries a note that ends in `[v3-no-test-in-table]` and says how many
+  tests did not pass; the run's summary counts them. Any doubt keeps the old way: one test without an answer, or a refused test with a line in the table. Code that runs at install is not measured; a mutant is not
+  active there. `--confirm-from` sends one such mutant per table to BC, for at most 12 tables, and `confirm-merge` says first if BC contradicts al-runner there. Results of BC backends do not change.
 - **al-runner v3: a mutant in code that runs before a codeunit's first test is now run against the codeunit's other tests too** (PR-886, R1431).
   al-runner runs the login and the test codeunit's `OnRun` once, before the first test, and reports that code under the first test only. So such a mutant ran
   against the first test alone, and read `survived` when a later test checked what the code did. Now the codeunit's other green tests run against it as well. What you see: some
@@ -22,7 +27,7 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
   A mutant that only a red, refused or timed-out first test hit is as before. **The first `--resume` after this update runs a fresh baseline for each batch, on BC too,** because
   a stored baseline does not say which test ran first. Across a BC restart that resume carries no survivor. Results of BC backends do not change.
 - **al-runner v3: a clearer stop when a test reaches the time limit without any mutant** (PR-888, R1433). Such a test still stops the run when a mutant needs its codeunit. The run now stops as
-  `al-runner-v3-entries-warmup-dirty`, where it often said `al-runner-v3-entries-warmup-disagrees`, and the message names the test and the way out: leave its test file out with `--tests-only`.
+  `al-runner-v3-entries-warmup-dirty`, where it often said `al-runner-v3-entries-warmup-disagrees`, and the message names the test and the way out: leave its test file out with `--tests-only`, or use the slower one-shot transport.
   Also: when an error ends a run late, the report now says that the verdicts so far stand only if the error is about LethAL's own request. For a refused answer, a daemon that does not start and other signs
   of a possible change on the machine it says that LethAL cannot say. The verdicts are kept in both cases.
 - **al-runner v3: an error late in a run no longer costs the report** (PR-887, R1432). Once a test has decided a mutant, any error that ends the run gives a `quarantined` report and exit code `3`, where

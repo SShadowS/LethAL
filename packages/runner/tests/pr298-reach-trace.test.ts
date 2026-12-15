@@ -259,9 +259,16 @@ describe("PR-298 §1: the raw-reach trace", () => {
 
   test("an all-green mutant's covering reach is undecided, never a decided false", async () => {
     const path = join(scratch("lethal-pr298-trace-"), "trace.ndjson");
+    // R1427: with an answer from EVERY baseline test the table reads `no-coverage`, so BTest times out at baseline.
+    class NoAnswerFromB extends StubBackend {
+      override async run(ref: TestMethodRef, opts: RunOpts): Promise<TestVerdict> {
+        const { coverage, ...v } = await super.run(ref, opts);
+        return v.outcome === "timeout" || coverage === undefined ? v : { ...v, coverage };
+      }
+    }
     await run(
-      new StubBackend(
-        () => "pass",
+      new NoAnswerFromB(
+        (mutant, ref) => (mutant === null && ref.method === "BTest" ? "timeout" : "pass"),
         () => [4],
       ),
       { reachTrace: new ReachTrace(path), withTable: true },
