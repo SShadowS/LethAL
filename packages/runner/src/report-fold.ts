@@ -1088,6 +1088,7 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
           ...(e.coverageAttribution !== undefined
             ? { coverageAttribution: e.coverageAttribution }
             : {}),
+          ...(e.coveredByStart !== undefined ? { coveredByStart: e.coveredByStart } : {}),
           ...(e.guardObserved !== undefined ? { guardObserved: e.guardObserved } : {}),
           ...(e.guardReached !== undefined ? { guardReached: e.guardReached } : {}),
           ...(e.reachedBy !== undefined ? { reachedBy: e.reachedBy } : {}),
@@ -1138,6 +1139,7 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
           ...(e.coverageAttribution !== undefined
             ? { coverageAttribution: e.coverageAttribution }
             : {}),
+          ...(e.coveredByStart !== undefined ? { coveredByStart: e.coveredByStart } : {}),
           ...(e.killingTest !== undefined ? { killingTest: e.killingTest } : {}),
           ...(e.failureNote !== undefined ? { failureNote: e.failureNote } : {}),
           ...(e.killingTestFailure !== undefined

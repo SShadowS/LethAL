@@ -332,8 +332,12 @@ exports[`buildReport output is stable across the event-stream refactor an event 
       "batchIndex": 2,
       "codeunitName": "Sales Approval Mgt.",
       "coverageAttribution": "exact",
+      "coveredByStart": [
+        "Sales Approval Tests.LogInsertsOnApproval",
+      ],
       "coveringTests": [
         "Sales Approval Tests.ApproveBatchSendsRequest",
+        "Sales Approval Tests.LogInsertsOnApproval",
       ],
       "durationMs": 733,
       "endIndex": 440,

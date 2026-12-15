@@ -2412,6 +2412,12 @@
             "line"
           ]
         },
+        "coveredByStart": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
         "guardObserved": {
           "type": "boolean"
         },
@@ -2658,6 +2664,12 @@
             "all-green",
             "line"
           ]
+        },
+        "coveredByStart": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         },
         "runner": {
           "type": "string",

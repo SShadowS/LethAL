@@ -196,6 +196,8 @@ export interface SessionOutcome {
   readonly coveringTests?: readonly string[];
   /** Which attribution path placed `coveringTests` — see `MutantOutcome.coverageAttribution`. */
   readonly coverageAttribution?: CoverageAttribution;
+  /** R1431: see `MutantOutcome.coveredByStart`. */
+  readonly coveredByStart?: readonly string[];
   /** Whether any instrumented guard fired while this mutant ran — see
    *  `MutantOutcome.guardObserved`. Absent when nothing ran it, or on a backend that cannot
    *  attest (al-runner). */
@@ -3284,6 +3286,13 @@ export interface MutantOutcome {
    */
   readonly coverageAttribution?: CoverageAttribution;
   /**
+   * R1431: the `coveringTests` that did not hit this mutant themselves. al-runner reports code that ran before a test
+   * codeunit's first test (the login, the codeunit's `OnRun`) under that first test, and does not say which lines those
+   * are. So where the first test hit the mutant, the codeunit's other green tests run against it too, and are named here.
+   * Absent: every covering test was chosen by its own lines (always so on a BC backend).
+   */
+  readonly coveredByStart?: readonly string[];
+  /**
    * Whether ANY instrumented guard executed during this mutant's runs (`RunMutant`'s per-run
    * `observedAny` attestation, OR-ed across the covering tests). See
    * `GUARD_EVIDENCE_INTERPRETATIONS` for what each of its three states means to a reader — the
@@ -3975,6 +3984,7 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
       ...(o.coverageAttribution !== undefined
         ? { coverageAttribution: o.coverageAttribution }
         : {}),
+      ...(o.coveredByStart !== undefined ? { coveredByStart: o.coveredByStart } : {}),
       ...(o.guardObserved !== undefined ? { guardObserved: o.guardObserved } : {}),
       // GH-24: the grain is a SITE property, off the manifest entry like `hangCapable` below.
       ...(o.mutant.reachGrain !== undefined ? { reachGrain: o.mutant.reachGrain } : {}),

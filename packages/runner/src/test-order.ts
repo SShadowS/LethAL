@@ -99,6 +99,8 @@ export function memberCountsByTest(
 /**
  * The order to try `covering` in for mutant `m`:
  *
+ *   0. R1431: a test that hit the mutant itself before one that only its request's start lines added (`added`, test
+ *      keys): the added one may never run the mutated line;
  *   1. tests that have already killed a mutant in the same procedure this session, most kills
  *      first (the 81% measurement above);
  *   2. then the narrowest test, by members covered at baseline, fewest first;
@@ -115,11 +117,13 @@ export function orderCoveringTests(
   m: MutantManifestEntry,
   ledger: KillLedger,
   memberCounts: ReadonlyMap<string, number>,
+  added?: ReadonlySet<string>,
 ): TestMethodRef[] {
   const kills = ledger.killsByProcedure.get(procedureScopeOf(m));
   const rank = (ref: TestMethodRef) => {
     const key = testKeyOf(ref);
     return {
+      added: added?.has(key) === true ? 1 : 0,
       kills: kills?.get(key) ?? 0,
       members: memberCounts.get(key) ?? Number.POSITIVE_INFINITY,
       name: nameOf(ref),
@@ -131,7 +135,10 @@ export function orderCoveringTests(
       (a, b) =>
         // R481: the last tie by code unit, never `localeCompare` (the host's default collation),
         // so two hosts run one mutant's covering tests in one order.
-        b.r.kills - a.r.kills || a.r.members - b.r.members || compareCodeUnits(a.r.name, b.r.name),
+        a.r.added - b.r.added ||
+        b.r.kills - a.r.kills ||
+        a.r.members - b.r.members ||
+        compareCodeUnits(a.r.name, b.r.name),
     )
     .map((x) => x.ref);
 }

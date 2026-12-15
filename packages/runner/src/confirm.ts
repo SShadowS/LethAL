@@ -869,7 +869,8 @@ const lower = (names: readonly string[] | undefined): Set<string> =>
 
 /**
  * PR-858: does BC's answer settle a noted v3 mutant? A BC `survived` does only when every refused test its note names
- * PASSED BC's baseline (a red test kills nothing there either) AND every test that covered it on v3 ran on it on BC.
+ * PASSED BC's baseline (a red test kills nothing there either) AND every test that covered it on v3 ran on it on BC
+ * (R1431: `coveredByStart` tests are left out).
  * Anything not recorded is not settled. Names are compared whole, without case.
  * Limit: "settled" holds only if BC's coverage is right, as for every bcdev `survived` (R1328).
  */
@@ -892,7 +893,9 @@ function settler(bc: SessionReport) {
     ) {
       return { notSettled: "not-recorded" };
     }
-    const covering = [...lower(m.coveringTests)];
+    // R1431: a test v3 added only for its request's start lines may never reach the mutant, so BC need not have run it.
+    const byStart = lower(m.coveredByStart);
+    const covering = [...lower(m.coveringTests)].filter((n) => !byStart.has(n));
     if (group === "nocov-noted" || covering.length === 0) {
       return { notSettled: "no-v3-covering-test" };
     }
