@@ -2,7 +2,7 @@
 // procedure scope first (LETHAL_V3_UNIT_ORDER=manifest keeps the manifest order), the daemon-churn guard counts
 // from a lane's last FINISHED mutant, and the session-first warm-up's mode comes from the batch's manifest-first
 // mutant. Call counters on stateful fakes only; never a clock.
-import { afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { afterEach, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -17,7 +17,7 @@ import type {
 } from "../src/backend";
 import type { RunEvent } from "../src/events";
 import { type SessionConfig, runSession } from "../src/orchestrator";
-import { orderUnitsCostliestFirst } from "../src/parallel-queue";
+import { type V3UnitOrder, orderUnitsCostliestFirst } from "../src/parallel-queue";
 import type { SessionReport } from "../src/report";
 import { ResultsStore } from "../src/store";
 import { removeScratchDirs } from "./helpers/scratch";
@@ -89,8 +89,11 @@ describe("PR-281: the knob", () => {
     expect(readUnitOrder("")).toBe("manifest");
     expect(readUnitOrder("costliest")).toBe("costliest");
     expect(readUnitOrder("manifest")).toBe("manifest");
-    for (const bad of ["Costliest", "Manifest", " manifest", "1", "banana"])
-      expect(() => readUnitOrder(bad)).toThrow(/^lethal-v3-unit-order-refused: /);
+    expect(readUnitOrder("costliest-last-window")).toBe("costliest-last-window"); // R1447
+    for (const bad of ["Costliest", "Manifest", " manifest", "1", "banana", "costliest-last"])
+      expect(() => readUnitOrder(bad)).toThrow(
+        /^lethal-v3-unit-order-refused: .*costliest-last-window/,
+      );
   });
 
   test("a bad env value refuses at construction, before any run", async () => {
@@ -151,6 +154,8 @@ interface Script {
   closesPerMutant?: number;
   /** Split the coverage: T1 covers only P2 and takes 500 ms; T2 covers P1 and P3 and takes 5 ms. */
   slowT1OnP2?: boolean;
+  /** R1447: the procedures that both tests cover (default P1 to P3). */
+  procs?: readonly string[];
 }
 
 class ParStub implements ExecutionBackend {
@@ -158,7 +163,9 @@ class ParStub implements ExecutionBackend {
   readonly inRunStopIsBudget = false;
   readonly activations: { lane: number; mutant: string }[] = [];
   closeSink: ((c: V3DaemonClose) => void) | undefined;
-  unitOrderValue: "costliest" | "manifest" | undefined;
+  unitOrderValue: V3UnitOrder | undefined;
+  /** R1447: a window's test methods a lane (the backend's `testWindowMethods`); unset: production. */
+  windowMethods: number | undefined;
   private inBaseline = false;
   private views: ParView[] = [];
   constructor(readonly script: Script = {}) {}
@@ -222,7 +229,8 @@ class ParStub implements ExecutionBackend {
     const split = this.script.slowT1OnP2 === true;
     const t1 = r.method === "T1";
     const ms = split && t1 ? 500 : 5;
-    const procs = !split ? ["P1", "P2", "P3"] : t1 ? ["P2"] : ["P1", "P3"];
+    const all = this.script.procs ?? ["P1", "P2", "P3"];
+    const procs = !split ? all : t1 ? ["P2"] : ["P1", "P3"];
     return {
       ref: r,
       outcome: "pass",
@@ -307,6 +315,7 @@ function splitOwner(stub: ParStub) {
     launchLane: () => {},
     releaseLane: () => {},
     ...(stub.unitOrderValue !== undefined ? { unitOrder: () => stub.unitOrderValue } : {}),
+    ...(stub.windowMethods !== undefined ? { testWindowMethods: () => stub.windowMethods } : {}),
   });
   const base = stub.lanes.bind(stub);
   stub.lanes = (n: number) => {
@@ -334,10 +343,10 @@ beforeAll(async () => {
   await initParser();
 });
 
-async function project(): Promise<string> {
+async function project(target: string = TARGET_AL): Promise<string> {
   const root = mkdtempSync(join(tmpdir(), "lethal-pr281-"));
   roots.push(root);
-  await Bun.write(join(root, "app", "SandboxLogic.Codeunit.al"), TARGET_AL);
+  await Bun.write(join(root, "app", "SandboxLogic.Codeunit.al"), target);
   await Bun.write(
     join(root, "app", "app.json"),
     JSON.stringify({
@@ -446,6 +455,158 @@ describe("PR-281: the split queue hands out the costliest scope first, through a
     await session(root, stub, { workers: 2 }, events);
     expect(new Set(split.calls[0]?.ids.map((id) => procOf.get(id)))).toEqual(new Set(["P1"]));
     expect(scoredOrder(events)).toEqual(manifest);
+  });
+});
+
+describe("R1447: costliest first in a batch's last window only, through a session on 2 lanes", () => {
+  /** One procedure an entry, P1 first, with that many comparisons; every mutant has the same two 5 ms tests. */
+  const targetOf = (sizes: readonly number[]): string =>
+    `codeunit 79000 "Sandbox Logic"\n{\n${sizes
+      .map(
+        (n, i) =>
+          `    procedure P${i + 1}(Amount: Decimal): Boolean\n    begin\n        exit(${Array.from({ length: n }, (_, k) => `(Amount > ${k + 1})`).join(" or ")});\n    end;\n`,
+      )
+      .join("\n")}}\n`;
+  const procAt = (target: string, line: number): string => {
+    const starts = target.split("\n").flatMap((l, i) => {
+      const p = /procedure (P\d+)/.exec(l)?.[1];
+      return p === undefined ? [] : [{ p, line: i + 1 }];
+    });
+    return starts.filter((s) => s.line <= line).at(-1)?.p ?? "none";
+  };
+
+  /**
+   * A run with the new order. `firstWindow`: the procedures whose mutants fill the first window exactly (2 lanes, so half
+   * of their test methods a lane); `undefined`: the production size, one window. `extra`: more mutants that still fit.
+   */
+  async function run(
+    sizes: readonly number[],
+    firstWindow: readonly string[] | undefined,
+    cfg: Partial<SessionConfig> = {},
+    o: { order?: V3UnitOrder; moreMutants?: number; failAt?: string } = {},
+  ) {
+    const target = targetOf(sizes);
+    const procs = sizes.map((_, i) => `P${i + 1}`);
+    const root = await project(target);
+    const one: RunEvent[] = [];
+    const first = await session(root, new ParStub({ procs }), {}, one);
+    const procOf = new Map(first.mutants.map((m) => [m.mutantCode, procAt(target, m.line)]));
+    const count = (p: string): number => [...procOf.values()].filter((v) => v === p).length;
+    const stub = new ParStub({ procOf, procs });
+    stub.unitOrderValue = o.order ?? "costliest-last-window";
+    if (firstWindow !== undefined)
+      stub.windowMethods = firstWindow.reduce((n, p) => n + count(p), 0) + (o.moreMutants ?? 0);
+    const { calls } = splitOwner(stub);
+    const lines: { text: string; callsBefore: number }[] = [];
+    const warn = spyOn(console, "warn").mockImplementation((m: unknown) => {
+      const text = String(m);
+      if (text.includes("unit order costliest-last-window"))
+        lines.push({ text, callsBefore: calls.length });
+    });
+    if (o.failAt !== undefined) {
+      const lanes = stub.lanes.bind(stub);
+      stub.lanes = (k: number) => {
+        const views = lanes(k) as ParView[];
+        for (const v of views) {
+          const was = v.prefetchHook;
+          v.prefetchHook = async (ids) => {
+            await was?.(ids);
+            if (ids.some((id) => procOf.get(id) === o.failAt)) throw new Error("the lane broke");
+          };
+        }
+        return views;
+      };
+    }
+    const events: RunEvent[] = [];
+    let error: unknown;
+    let report: SessionReport | undefined;
+    try {
+      report = await session(root, stub, { workers: 2, ...cfg }, events);
+    } catch (err) {
+      error = err;
+    } finally {
+      warn.mockRestore();
+    }
+    return {
+      order: calls.map((c) => procOf.get(c.ids[0] ?? "") ?? "none"),
+      lines,
+      report,
+      error,
+      count,
+      scored: scoredOrder(events),
+      manifest: scoredOrder(one),
+    };
+  }
+  const verdicts = (r: SessionReport | undefined) =>
+    (r?.mutants ?? []).map((m) => [m.mutantCode, m.verdict, m.killingTest]);
+
+  test("the first window keeps manifest order, the last goes costliest first; the records' order and the verdicts are the manifest order's", async () => {
+    const r = await run([1, 3, 1, 3], ["P1", "P2"]);
+    // the premise: in BOTH windows the cost order is not manifest order
+    expect(r.count("P2")).toBeGreaterThan(r.count("P1"));
+    expect(r.count("P4")).toBeGreaterThan(r.count("P3"));
+    expect(r.order).toEqual(["P1", "P2", "P4", "P3"]);
+    expect(r.scored).toEqual(r.manifest);
+    const manifest = await run([1, 3, 1, 3], ["P1", "P2"], {}, { order: "manifest" });
+    expect(manifest.order).toEqual(["P1", "P2", "P3", "P4"]);
+    expect(verdicts(r.report).length).toBe(r.manifest.length);
+    expect(verdicts(r.report)).toEqual(verdicts(manifest.report));
+    expect(r.lines).toHaveLength(1);
+    expect(r.lines[0]?.callsBefore).toBe(0); // said before the queue's first request
+    expect(r.lines[0]?.text).toContain(
+      `in force, the 2 blocks of the last of 2 windows (${2 * (r.count("P3") + r.count("P4"))} test methods) go out costliest first`,
+    );
+  });
+
+  test("costliest still sorts every window, and manifest none", async () => {
+    const all = await run([1, 3, 1, 3], ["P1", "P2"], {}, { order: "costliest" });
+    expect(all.order).toEqual(["P2", "P1", "P4", "P3"]);
+    const none = await run([1, 3, 1, 3], ["P1", "P2"], {}, { order: "manifest" });
+    expect(none.order).toEqual(["P1", "P2", "P3", "P4"]);
+    expect([...all.lines, ...none.lines]).toEqual([]);
+  });
+
+  test("equal costs in the last window keep manifest order", async () => {
+    const r = await run([1, 8, 2, 2, 3], ["P1", "P2"]);
+    expect(r.lines[0]?.text).toContain("in force, the 3 blocks of the last of 2 windows");
+    expect(r.order).toEqual(["P1", "P2", "P5", "P3", "P4"]);
+  });
+
+  test("a procedure that starts in the first window belongs to it, also when its other mutants lie in the last", async () => {
+    const r = await run([1, 8, 4, 1, 3], ["P1", "P2"], {}, { moreMutants: 1 });
+    expect(r.lines[0]?.text).toContain("in force, the 2 blocks of the last of 2 windows");
+    expect(r.order).toEqual(["P1", "P2", "P3", "P5", "P4"]); // sorted, P3 would be the last window's first
+  });
+
+  test("a last window with one block, or with none of its own, has no effect and says so", async () => {
+    const one = await run([1, 3, 3], ["P1", "P2"]);
+    expect(one.lines[0]?.text).toContain("no effect, the last of 2 windows has 1 block(s)");
+    const none = await run([1, 4], ["P1"], {}, { moreMutants: 2 });
+    expect(none.lines[0]?.text).toContain("has 0 block(s)");
+    expect(none.order).toEqual(["P1", "P2"]);
+  });
+
+  test("off with one window, under a user's budget and under the recheck's own, each said in its own words", async () => {
+    const manifest = ["P1", "P2", "P3", "P4"];
+    const small = await run([1, 3, 1, 3], undefined);
+    expect(small.order).toEqual(manifest);
+    expect(small.lines[0]?.text).toContain("off, this batch has one window");
+    const budget = await run([1, 3, 1, 3], ["P1", "P2"], { timeBudgetSeconds: 3600 });
+    expect(budget.order).toEqual(manifest);
+    expect(budget.lines[0]?.text).toContain("off under --time-budget");
+    const nested = await run([1, 3, 1, 3], ["P1", "P2"], {
+      timeBudgetSeconds: 3600,
+      rescaleTimeBudget: () => 3600,
+    });
+    expect(nested.order).toEqual(manifest);
+    expect(nested.lines[0]?.text).toContain("off under the recheck's own time budget");
+    expect(nested.lines[0]?.text).not.toContain("--time-budget");
+  });
+
+  test("the line is there when the queue fails", async () => {
+    const r = await run([1, 3, 1, 3], ["P1", "P2"], {}, { failAt: "P1" });
+    expect(r.error !== undefined || (r.report?.mutants.length ?? 0) < r.manifest.length).toBe(true);
+    expect(r.lines.map((l) => l.callsBefore)).toEqual([0]);
   });
 });
 

@@ -113,6 +113,9 @@ export function splitBackend(owner: ExecutionBackend, lane0: ExecutionBackend): 
   };
 }
 
+/** In which order the split queue hands out procedure scopes (`LETHAL_V3_UNIT_ORDER`): PR-281, R1447. */
+export type V3UnitOrder = "costliest" | "costliest-last-window" | "manifest";
+
 /**
  * PR-281: the units, costliest first inside each window. A stable sort by window (ascending), then estimated
  * cost (descending), then original index. Windows stay non-decreasing (the look-ahead bound needs it); a unit's
