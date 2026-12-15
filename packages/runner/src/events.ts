@@ -776,6 +776,8 @@ export type RunEventInput =
       readonly reproducedFailure?: string;
       readonly coveringTests: readonly string[];
       readonly coverageAttribution?: CoverageAttribution;
+      /** R1431: see `MutantOutcome.coveredByStart` (report.ts). */
+      readonly coveredByStart?: readonly string[];
       readonly guardObserved?: boolean;
       /** GH-24: see `MutantOutcome.guardReached` (report.ts). The grain rides on `mutant`. */
       readonly guardReached?: boolean;
@@ -851,6 +853,8 @@ export type RunEventInput =
       readonly reproducedFailure?: string;
       readonly coveringTests: readonly string[];
       readonly coverageAttribution?: CoverageAttribution;
+      /** R1431: of THIS run's `coveringTests`, as both are this run's (see `MutantOutcome.coveredByStart`). */
+      readonly coveredByStart?: readonly string[];
       readonly runner?: RunnerKind;
       /** R1317: the carried reach (see `MutantOutcome.reachMeasuredInRun`): all three or none. */
       readonly guardReached?: boolean;
@@ -911,6 +915,8 @@ export type RunEventInput =
         readonly killPosition?: number;
         readonly reproducedFailure?: string;
         readonly coveringTests: readonly string[];
+        /** R1431: the nested row's `coveredByStart`, uncut. The fold reads it for the tests the recheck added. */
+        readonly coveredByStart?: readonly string[];
         readonly isolatedRecheck: {
           readonly withheldFailure: string;
           readonly afterTest?: string;
@@ -934,6 +940,8 @@ export type RunEventInput =
       readonly reproducedFailure?: string;
       /** The nested `method` run's covering tests, `Codeunit.Method`. */
       readonly coveringTests: readonly string[];
+      /** R1431: the nested row's `coveredByStart`. The fold reads it for the tests the recheck added. */
+      readonly coveredByStart?: readonly string[];
       /** The shaped test codeunits among the row's main-pass covering codeunits (why it was a target). */
       readonly shapedCodeunits: readonly string[];
     }

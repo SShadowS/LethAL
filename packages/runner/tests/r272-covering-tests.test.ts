@@ -240,6 +240,7 @@ describe("R272: explain's gaps[].coveringTests", () => {
     readonly gap: string;
     readonly covering: readonly string[];
     readonly reachedBy?: readonly string[];
+    readonly byStart?: readonly string[];
     readonly verdict?: MutantOutcome["verdict"];
   }
   const row = (r: Row): MutantOutcome => ({
@@ -256,6 +257,7 @@ describe("R272: explain's gaps[].coveringTests", () => {
     originalText: "Qty > 0",
     mutatedText: "Qty <= 0",
     coveringTests: [...r.covering],
+    ...(r.byStart !== undefined ? { coveredByStart: r.byStart } : {}),
     coverageAttribution: "exact",
     reachGrain: "statement",
     ...(r.reachedBy !== undefined
@@ -364,6 +366,36 @@ describe("R272: explain's gaps[].coveringTests", () => {
       { name: "T.Beta", file: "t/T.al", line: 9, reachedMembers: 1, baselineDurationMs: 10 },
       { name: "T.Alpha", file: "t/T.al", line: 5, reachedMembers: 0, baselineDurationMs: 900 },
     ]);
+  });
+
+  test("R1431: a test that only start lines added is marked, on the survivor and in the gap", () => {
+    const out = explain(
+      report(
+        [
+          // Beta is added for both survivors; Alpha for M2 only, so it did hit one of them.
+          { code: "M1", gap: "G1", covering: ["T.Alpha", "T.Beta"], byStart: ["T.Beta"] },
+          {
+            code: "M2",
+            gap: "G1",
+            covering: ["T.Gamma", "T.Alpha", "T.Beta"],
+            byStart: ["T.Alpha", "T.Beta"],
+          },
+          // Not a survivor: it says nothing about the gap's tests.
+          { code: "M3", gap: "G1", covering: ["T.Beta"], verdict: "killed" },
+        ],
+        METHODS,
+      ),
+    );
+    const byCode = new Map(out.survivors.map((s) => [s.mutantCode, s]));
+    expect(byCode.get("M1")?.coveredByStart).toEqual(["T.Beta"]);
+    expect(byCode.get("M2")?.coveredByStart).toEqual(["T.Alpha", "T.Beta"]);
+    expect(out.gaps?.[0]?.coveringTests?.map((t) => [t.name, t.coveredByStart])).toEqual([
+      ["T.Alpha", undefined],
+      ["T.Beta", true],
+      ["T.Gamma", undefined],
+    ]);
+    const plain = explain(report([{ code: "M1", gap: "G1", covering: ["T.Beta"] }], METHODS));
+    expect(JSON.stringify(plain)).not.toContain("coveredByStart");
   });
 
   test("equal reach: code-unit name order, never locale order, never duration", () => {

@@ -116,6 +116,7 @@ import type {
 import {
   STOP_HUNG_SESSIONS_OFF_TEXT,
   V3_ECHO_ONLY_CUT_NOTE,
+  baselineCoverageText,
   isBcServer,
   isBcdev,
   isBcdevClient,
@@ -486,6 +487,7 @@ import {
   buildCoverageIndex,
   buildNonGreenIndex,
   coverageFilter,
+  coverageSplitter,
   filterHistory,
   identityKeyOf,
   isCarryDisabled,
@@ -495,6 +497,7 @@ import {
   numberingUnchanged,
   objectKeyOf,
   serializeKey,
+  startLinesOf,
   testKeyOf,
   testsReachingTrigger,
   twinSitesOf,
@@ -6657,6 +6660,8 @@ interface CoveringPlan {
   /** R914: each green test's own time (`measuredDurationMs ?? durationMs`), what the estimate and windows read. */
   readonly measuredDuration: ReadonlyMap<string, number>;
   readonly memberCountsByTest: ReadonlyMap<string, number>;
+  /** R1431: see `StartedCoverageSplit.added`; absent where nothing was split by coverage. */
+  readonly addedByStart?: ReadonlyMap<string, ReadonlySet<string>>;
 }
 interface ScoreBatchInput {
   readonly batchIndex: number;
@@ -8014,7 +8019,7 @@ async function scoreBatch(scope: BatchScope, input: ScoreBatchInput): Promise<Sc
         const storedCoverage = new Map(
           reused.baseline.map((b) => [
             `codeunit${b.ref.codeunitId}.${b.ref.method}`.toLowerCase(),
-            JSON.stringify(b.verdict.coverage ?? null),
+            baselineCoverageText(b.verdict),
           ]),
         );
         const why = await backend.recheckReusedBaseline(
@@ -8566,6 +8571,7 @@ async function scoreBatch(scope: BatchScope, input: ScoreBatchInput): Promise<Sc
     killLedger,
     testCosts,
     memberCountsByTest: memberCounts,
+    ...(plan.addedByStart !== undefined ? { addedByStart: plan.addedByStart } : {}),
     groupRuns,
     sessionReuse,
     ...(scope.stopHungSessions !== undefined ? { stopHungSessions: scope.stopHungSessions } : {}),
@@ -12381,29 +12387,25 @@ async function runSessionBody(
             // Review 3: the earlier run's own split over its WHOLE baseline (its green tests as covering, its red
             // ones as the non-green index), so the fallbacks and the line rule decide as they did when it scored.
             splitOf: (earlier) => {
-              const green = earlier.filter((b) => b.verdict.outcome === "pass");
-              const rowsOf = (rows: typeof earlier) =>
-                rows.map((b) => ({
-                  ref: b.ref,
-                  ...(b.verdict.coverage !== undefined ? { coverage: b.verdict.coverage } : {}),
-                }));
-              return coverageFilter(
-                execute,
-                buildCoverageIndex(rowsOf(green), { lines: true, lineTrusted: () => true }),
-                green.map((b) => b.ref),
-                buildCoverageIndex(
-                  rowsOf(
-                    earlier.filter(
+              return coverageSplitter({
+                baseline: earlier,
+                green: earlier.filter((b) => b.verdict.outcome === "pass"),
+                nonGreenIndex: buildCoverageIndex(
+                  earlier
+                    .filter(
                       (b) =>
                         didNotPassAtBaseline(b.verdict.outcome) &&
                         b.verdict.runnerRow !== "runner-refused",
-                    ),
-                  ),
+                    )
+                    .map((b) => ({
+                      ref: b.ref,
+                      ...(b.verdict.coverage !== undefined ? { coverage: b.verdict.coverage } : {}),
+                    })),
                 ),
-                isHubCoverageMode(caps.coverage),
-                batchRefused,
-                () => {},
-              ).covered;
+                lineTrusted: () => true,
+                localsAreUnnameable: isHubCoverageMode(caps.coverage),
+                refused: batchRefused,
+              }).split(execute, () => {}).covered;
             },
             nameOf: qualifiedTestName,
           });
@@ -12626,25 +12628,19 @@ async function runSessionBody(
         // R197: how narrow each test is, for the covering-test order. Empty under "none", where
         // there is no attribution to be narrow about and the order falls through to duration.
         let memberCounts: ReadonlyMap<string, number> = new Map();
+        let addedByStart: ReadonlyMap<string, ReadonlySet<string>> = new Map(); // R1431
         if (caps.coverage === "none") {
           perMutantTests = new Map(execute.map((m) => [m.mutantId, greenTests.map((b) => b.ref)]));
         } else {
-          const index = buildCoverageIndex(
-            greenTests.map((b) => ({
-              ref: b.ref,
-              ...(b.verdict.coverage !== undefined ? { coverage: b.verdict.coverage } : {}),
-            })),
+          const splitter = coverageSplitter({
+            baseline,
+            green: greenTests,
+            nonGreenIndex: unsupportedIndexForSplit,
             // R975: trigger mutants are placed by line where every test has line coverage. R926's
             // condition: only rows in `lineEvidence` count (rows that ran this session, and a reused
             // snapshot's, PR-25). The isolation mode is the one `baseline` ended under: `select` runs
             // right after any `isolation: "auto"` choice, and the per-mutant reach check still compares modes.
-            { lines: true, lineTrusted: (ref) => lineEvidence.has(ref) },
-          );
-          const split = coverageFilter(
-            execute.filter((m) => !candidates.has(m.mutantId)),
-            index,
-            greenTests.map((b) => b.ref),
-            unsupportedIndexForSplit,
+            lineTrusted: (ref) => lineEvidence.has(ref),
             // R175: only the HUB resolver is blind to locals. `fenced` names them by parsing the
             // source, measured, so there the widening would fire only on a naming FAILURE and would
             // hide it as object-level coverage.
@@ -12653,31 +12649,38 @@ async function runSessionBody(
             // `al-runner` resolves members through `line-map.ts` exactly as `fenced` does and must
             // get the same answer. Spelling it as a comparison against one mode's NAME meant every
             // new source-parsing mode silently opted into the widening it must not have.
-            isHubCoverageMode(caps.coverage),
-            batchRefused,
+            localsAreUnnameable: isHubCoverageMode(caps.coverage),
+            refused: batchRefused,
+          });
+          if (splitter.unknownStarts.length > 0) {
+            emit({
+              type: "warning",
+              code: "coverage-start-unknown",
+              message: `[lethal] batch ${batchIdx}: the coverage of the first test of ${splitter.unknownStarts.length} test codeunit(s) is not known, so it is not known which code ran before their tests (the login and the codeunit's OnRun). A mutant in such code may read survived although a later test of the codeunit checks it: ${namesSample([...splitter.unknownStarts])} (R1431).`,
+            });
+          }
+          const split = splitter.split(
+            execute.filter((m) => !candidates.has(m.mutantId)),
             (code, message) => emit({ type: "warning", code, message }),
           );
+          addedByStart = split.added;
           perMutantTests = split.covered;
           refusedIds = split.refused;
           coverageAttribution = split.attribution;
           uncovered = split.uncovered;
           unplaceableIds = split.unplaceable;
           lineUncoveredIds = split.lineUncovered;
-          memberCounts = memberCountsByTest(index.byMember);
+          memberCounts = memberCountsByTest(splitter.index.byMember);
           // R644 (minor 3): the history candidates' covering tests, in a SECOND call that emits
           // nothing, so `coverage-split` (and `untargetedTriggerCount`) count only what the first
           // call decided, as before R644. Merged so a candidate that is not lent takes every
           // ordinary path below, `no-coverage` included.
           if (candidates.size > 0) {
-            const forCandidates = coverageFilter(
+            const forCandidates = splitter.split(
               execute.filter((m) => candidates.has(m.mutantId)),
-              index,
-              greenTests.map((b) => b.ref),
-              unsupportedIndexForSplit,
-              isHubCoverageMode(caps.coverage),
-              batchRefused,
               () => {}, // emits nothing: the console lines count the first call's mutants only
             );
+            addedByStart = new Map([...addedByStart, ...forCandidates.added]);
             perMutantTests = new Map([...perMutantTests, ...forCandidates.covered]);
             refusedIds = new Map([...refusedIds, ...forCandidates.refused]);
             coverageAttribution = new Map([...coverageAttribution, ...forCandidates.attribution]);
@@ -12922,6 +12925,7 @@ async function runSessionBody(
           let restartCarried = 0;
           let restartKillsRerun = 0;
           let restartSeeded = 0;
+          let carryReach: BaselineReach | undefined; // R1431: built only when a carried reach names no test any more
           for (const m of remaining) {
             const covering = perMutantTests.get(m.mutantId);
             if (covering === undefined) continue; // step 5 already recorded no-coverage
@@ -12945,6 +12949,7 @@ async function runSessionBody(
             }
             const carried = d.carried;
             const survivor = isCarriedSurvivor(carried);
+            const byStart = startNamesOf(covering, addedByStart.get(m.mutantId)); // R1431
             const carriedRowId = record(
               cfg.store,
               runId,
@@ -12985,6 +12990,10 @@ async function runSessionBody(
                 ? carriedReachOf(
                     carried.reach,
                     covering.map((ref) => qualifiedTestName(ref)),
+                    () => {
+                      carryReach ??= baselineReachOf(baseline, lineEvidence, cfg.backend);
+                      return anyStartMayHit(m, covering, carryReach);
+                    },
                   )
                 : undefined,
               undefined, // killingTestRef
@@ -12992,6 +13001,9 @@ async function runSessionBody(
               carried.stopEvidence,
               // PR-456: a row carried across a restart (or from a run that did) keeps the caveat.
               restartMode || resumeState.priorAcrossRestart,
+              undefined, // costMs
+              undefined, // prune
+              byStart,
             );
             carriedNow.push(m);
             if (restartMode || resumeState.priorAcrossRestart) {
@@ -13085,6 +13097,7 @@ async function runSessionBody(
           baselineDuration,
           measuredDuration: measuredDurationOf(greenTests),
           memberCountsByTest: memberCounts,
+          addedByStart,
         };
       };
       const scored = await scoreBatch(scope, {
@@ -14544,6 +14557,50 @@ export interface BaselineReach {
   readonly hits: ReadonlyMap<string, ReadonlySet<string>>;
   /** Test codeunit id -> the mode its baseline ran under. */
   readonly modes: ReadonlyMap<number, "test" | "method">;
+  /**
+   * R1431: test key -> what its request's START lines say (`startLinesOf`): the lines, and the objects (`<type>:<id>`)
+   * where the start has a naming gap. "unknown": no line can be read. No entry: its own lines hold everything that ran.
+   */
+  readonly starts?: ReadonlyMap<
+    string,
+    { readonly lines: ReadonlySet<string>; readonly gaps: ReadonlySet<string> } | "unknown"
+  >;
+}
+
+/** R1431: whether the code at `site` may have run before `key`'s test: `reachWhy` and `baselineHitOf` then know no "not hit". */
+function startMayHit(
+  evidence: BaselineReach,
+  key: string,
+  objectKey: string,
+  reachLine: number,
+): boolean {
+  const start = evidence.starts?.get(key);
+  if (start === undefined) return false;
+  return (
+    start === "unknown" || start.gaps.has(objectKey) || start.lines.has(`${objectKey}:${reachLine}`)
+  );
+}
+
+/** R1431: `startMayHit` over a carried survivor's covering tests. No reach line: nothing to ask, so false. */
+function anyStartMayHit(
+  m: Pick<MutantManifestEntry, "reachLine" | "objectType" | "codeunitId">,
+  covering: readonly TestMethodRef[],
+  evidence: BaselineReach,
+): boolean {
+  const { reachLine } = m;
+  if (reachLine === undefined) return false;
+  const objectKey = objectKeyOf(m.objectType, m.codeunitId, "reach site");
+  return covering.some((ref) => startMayHit(evidence, testKeyOf(ref), objectKey, reachLine));
+}
+
+/** Every line a coverage map hit, as `<type>:<id>:<line>`. */
+function lineKeysOf(cov: CoverageMap): Set<string> {
+  const lines = new Set<string>();
+  for (const e of cov.entries) {
+    if (e.line === undefined) continue;
+    lines.add(`${objectKeyOf(e.objectType, e.objectId, "baseline reach")}:${e.line}`);
+  }
+  return lines;
 }
 
 /**
@@ -14587,21 +14644,32 @@ export function baselineReachOf(
     if (cov === undefined || cov.granularity !== "line" || (cov.namingGaps?.length ?? 0) > 0) {
       continue;
     }
-    const lines = new Set<string>();
-    for (const e of cov.entries) {
-      if (e.line === undefined) continue;
-      lines.add(`${objectKeyOf(e.objectType, e.objectId, "baseline reach")}:${e.line}`);
-    }
-    hits.set(testKeyOf(b.ref), lines);
+    hits.set(testKeyOf(b.ref), lineKeysOf(cov));
   }
-  return { hits, modes };
+  const starts = new Map(
+    [...startLinesOf(baseline)].map(([key, s]) => [
+      key,
+      s === "unknown" || s.granularity !== "line"
+        ? ("unknown" as const)
+        : {
+            lines: lineKeysOf(s),
+            gaps: new Set(
+              (s.namingGaps ?? []).map((g) =>
+                objectKeyOf(g.objectType, g.objectId, "baseline reach"),
+              ),
+            ),
+          },
+    ]),
+  );
+  return { hits, modes, starts };
 }
 
 /**
  * R926. The reach of a statement-grain mutant from baseline line coverage, or `undefined` when it
  * cannot be decided. `ran` is the covering tests that ran against the mutant. Never "unreached"
  * on missing data: one run with no complete baseline coverage, or a codeunit whose mode moved
- * since its baseline, leaves the whole mutant undecided.
+ * since its baseline, leaves the whole mutant undecided. R1431: where no test's own lines hold the site but a
+ * test's start lines do or may, it is undecided too; `reachedBy` never names a test for its start lines.
  */
 export function reachFromBaseline(
   m: Pick<MutantManifestEntry, "reachGrain" | "reachLine" | "objectType" | "codeunitId">,
@@ -14626,16 +14694,21 @@ export function reachWhy(
   }
   if (evidence === undefined) return { reach: undefined, cause: "no-line-evidence" };
   if (ran.length === 0) return { reach: undefined, cause: "empty-set" };
-  const site = `${objectKeyOf(m.objectType, m.codeunitId, "reach site")}:${m.reachLine}`;
+  const objectKey = objectKeyOf(m.objectType, m.codeunitId, "reach site");
+  const site = `${objectKey}:${m.reachLine}`;
   const reachedBy: string[] = [];
+  let byStart = false;
   for (const ref of ran) {
-    const lines = evidence.hits.get(testKeyOf(ref));
+    const key = testKeyOf(ref);
+    const lines = evidence.hits.get(key);
     if (lines === undefined) return { reach: undefined, cause: "no-line-evidence" };
     if (evidence.modes.get(ref.codeunitId) !== modeNow(ref.codeunitId)) {
       return { reach: undefined, cause: "mode-moved" };
     }
     if (lines.has(site)) reachedBy.push(qualifiedTestName(ref));
+    else if (startMayHit(evidence, key, objectKey, m.reachLine)) byStart = true;
   }
+  if (reachedBy.length === 0 && byStart) return { reach: undefined, cause: "start-lines" };
   return { reach: { guardReached: reachedBy.length > 0, reachedBy } };
 }
 
@@ -14780,10 +14853,13 @@ export function baselineHitOf(
   if (evidence === undefined || m.reachGrain !== "statement" || m.reachLine === undefined) {
     return null;
   }
-  const lines = evidence.hits.get(testKeyOf(ref));
+  const key = testKeyOf(ref);
+  const lines = evidence.hits.get(key);
   if (lines === undefined) return null;
   if (evidence.modes.get(ref.codeunitId) !== modeNow(ref.codeunitId)) return null;
-  return lines.has(`${objectKeyOf(m.objectType, m.codeunitId, "reach site")}:${m.reachLine}`);
+  const objectKey = objectKeyOf(m.objectType, m.codeunitId, "reach site");
+  if (lines.has(`${objectKey}:${m.reachLine}`)) return true;
+  return startMayHit(evidence, key, objectKey, m.reachLine) ? null : false; // R1431
 }
 
 /** C02-06 decision 13: why a baseline run is not a valid green one, or `undefined` when it is.
@@ -16977,6 +17053,8 @@ interface RunMutantsArgs {
   readonly perMutantTests: ReadonlyMap<string, readonly TestMethodRef[]>;
   /** PR-303: the FULL covering map, for everything that reports; absent: `perMutantTests` is the full map. */
   readonly fullPerMutantTests?: ReadonlyMap<string, readonly TestMethodRef[]>;
+  /** R1431: see `CoveringPlan.addedByStart`. */
+  readonly addedByStart?: ReadonlyMap<string, ReadonlySet<string>>;
   /** Which attribution path placed each mutant's covering tests — see `CoverageSplit.attribution`. */
   readonly coverageAttribution: ReadonlyMap<string, CoverageAttribution>;
   readonly baselineDuration: ReadonlyMap<string, number>;
@@ -17385,6 +17463,7 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
         m,
         args.killLedgerOff === true ? newKillLedger() : args.killLedger,
         args.memberCountsByTest,
+        args.addedByStart?.get(m.mutantId),
       );
       const methods = pruneMethodsOf(ordered);
       const key = reuseKeyOf(
@@ -17739,6 +17818,13 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
           undefined, // unplaceable
           undefined, // killPosition
           reach,
+          undefined, // killingTestRef
+          undefined, // reproduction
+          undefined, // stopEvidence
+          undefined, // acrossRestart
+          undefined, // costMs
+          undefined, // prune
+          startNamesOf(fullCovering, args.addedByStart?.get(m.mutantId)),
         );
       };
       if (args.sink === undefined) prunedSurvivor();
@@ -17883,6 +17969,7 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
         m,
         args.killLedgerOff === true ? newKillLedger() : args.killLedger, // PR-472
         args.memberCountsByTest,
+        args.addedByStart?.get(m.mutantId),
       );
     // R586 (F5): a backend that runs a whole test codeunit per call learns every covering ref's
     // budget up front, so one call can be sent the largest of them.
@@ -19279,7 +19366,13 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
     ) {
       // A re-walked mutant's cost figures (`spent`, `testCosts`, `test_results`) are the re-walk's
       // only; the unit timing spans both walks.
-      const noLedger = orderCoveringTests(covering, m, newKillLedger(), args.memberCountsByTest);
+      const noLedger = orderCoveringTests(
+        covering,
+        m,
+        newKillLedger(),
+        args.memberCountsByTest,
+        args.addedByStart?.get(m.mutantId),
+      );
       if (ledgerCrossedCodeunits(ordered, noLedger)) {
         // PR-599 (review 3): the first walk's calls, carried into the re-walk's `costMs`.
         rw.ask = {
@@ -19586,6 +19679,7 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
         undefined, // acrossRestart: a carried survivor's only
         costOf(spent),
         pruneWrite,
+        startNamesOf(fullCovering, args.addedByStart?.get(m.mutantId)),
       );
       // PR-538 (R1273): after the row it marks, so the fold attaches the mark to a row that exists.
       if (aloneRechecked.length > 0) {
@@ -20979,14 +21073,28 @@ function noGreenBaselineNoteBase(
  * the tests it faced include every test covering it now, and a survivor's `reachedBy` is complete over what it
  * faced. So `reachedBy` kept to the covering tests, and `guardReached` decided from that, is exactly what this
  * run's covering set would have shown; a faced test that no longer covers it is never named.
+ * R1431: when no test it names covers now, "not reached" needs what a fresh run asks (`reachWhy`): no covering test's start
+ * lines may hold the site (`startMayHaveHit`, asked only then). Otherwise the reach is dropped.
  */
 export function carriedReachOf(
   reach: StoredReach,
   coveringNow: readonly string[],
-): { guardReached: boolean; reachedBy: readonly string[]; measuredInRun: number } {
+  startMayHaveHit: () => boolean,
+): { guardReached: boolean; reachedBy: readonly string[]; measuredInRun: number } | undefined {
   const now = new Set(coveringNow);
   const reachedBy = reach.reachedBy.filter((t) => now.has(t));
+  if (reachedBy.length === 0 && startMayHaveHit()) return undefined;
   return { guardReached: reachedBy.length > 0, reachedBy, measuredInRun: reach.run };
+}
+
+/** R1431: `record()`'s `coveredByStart`: the names of `covering`'s added tests, or `undefined` when there is none. */
+function startNamesOf(
+  covering: readonly TestMethodRef[],
+  added: ReadonlySet<string> | undefined,
+): readonly string[] | undefined {
+  if (added === undefined) return undefined;
+  const names = covering.filter((ref) => added.has(testKeyOf(ref))).map(qualifiedTestName);
+  return names.length > 0 ? names : undefined;
 }
 
 /** R577: `record()`'s `reproduction` argument for a carried verdict: its prior row's, unchanged. */
@@ -21121,8 +21229,11 @@ export function record(
     /** PR-671 §9: the mutant's prune as the report shows it (rides on `mutant-scored`). */
     readonly report?: MutantPrune;
   },
+  // R1431: the `coveringTests` only their request's start lines added (`startNamesOf`); see `MutantOutcome.coveredByStart`.
+  coveredByStart?: readonly string[],
 ): number {
   const key = identityKeyOf(m);
+  const byStart = coveredByStart !== undefined ? { coveredByStart } : {};
   // R1317: a carried reach was measured by an earlier run, never this one, so it must name that run.
   if (carried === true && reach !== undefined && reach.measuredInRun === undefined) {
     throw new Error(
@@ -21190,6 +21301,7 @@ export function record(
     // NULL (a pre-R192 row) is "unknown", and step 5b re-runs a survivor with either (R646).
     coveringTests,
     ...(coverageAttribution !== undefined ? { coverageAttribution } : {}),
+    ...byStart,
     ...(unplaceable !== undefined ? { unplaceable } : {}),
     // C02-06: always written, so a NULL can only mean a row from before the column existed.
     carried: carried === true,
@@ -21229,6 +21341,7 @@ export function record(
     durationMs,
     coveringTests,
     ...(coverageAttribution !== undefined ? { coverageAttribution } : {}),
+    ...byStart,
     ...(guardObserved !== undefined ? { guardObserved } : {}),
     ...(reach !== undefined
       ? { guardReached: reach.guardReached, reachedBy: reach.reachedBy }
@@ -21268,6 +21381,7 @@ export function record(
       ...reproduced,
       coveringTests,
       ...(coverageAttribution !== undefined ? { coverageAttribution } : {}),
+      ...byStart,
       ...(runner !== undefined ? { runner } : {}),
       ...(acrossRestart === true ? { acrossRestart: true as const } : {}),
       ...carriedReach,
@@ -21298,6 +21412,7 @@ export function record(
       ...(cause !== undefined ? { cause } : {}),
       coveringTests,
       ...(coverageAttribution !== undefined ? { coverageAttribution } : {}),
+      ...byStart,
       ...(guardObserved !== undefined ? { guardObserved } : {}),
       ...(reach !== undefined
         ? { guardReached: reach.guardReached, reachedBy: reach.reachedBy }

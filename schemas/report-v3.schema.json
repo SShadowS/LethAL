@@ -851,6 +851,12 @@
               "line"
             ]
           },
+          "coveredByStart": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "guardObserved": {
             "type": "boolean"
           },

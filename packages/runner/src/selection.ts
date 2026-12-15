@@ -734,6 +734,126 @@ export function buildNonGreenIndex(
   );
 }
 
+/** R1431: one baseline row as the split reads it. */
+type BaselineCoverageRow = {
+  readonly ref: TestMethodRef;
+  readonly verdict: { readonly coverage?: CoverageMap; readonly startCoverage?: CoverageMap };
+};
+
+/**
+ * R1431: the START lines of every baseline row that names its request's first test (`CoverageMap.startedBy`), by test key:
+ * the row's own `startCoverage` (the session does not measure that first test), else that first row's own coverage, or the
+ * `startCoverage` it kept. They hold the login and the codeunit's `OnRun`, and the first test's body too, because al-runner
+ * does not say which line ran when. A map without entries is a known start that ran nothing in the app under test.
+ * "unknown": none of the three. A row that names no first test has no entry.
+ */
+export function startLinesOf(
+  baseline: readonly BaselineCoverageRow[],
+): ReadonlyMap<string, CoverageMap | "unknown"> {
+  const nameKey = (codeunitId: number, method: string) => `${codeunitId}::${method.toLowerCase()}`;
+  const byName = new Map(
+    baseline.map((b) => [nameKey(b.ref.codeunitId, b.ref.method), b.verdict] as const),
+  );
+  const starts = new Map<string, CoverageMap | "unknown">();
+  for (const { ref, verdict } of baseline) {
+    const startedBy = verdict.coverage?.startedBy;
+    if (startedBy === undefined) continue;
+    const first = byName.get(nameKey(ref.codeunitId, startedBy));
+    starts.set(
+      testKeyOf(ref),
+      verdict.startCoverage ?? first?.coverage ?? first?.startCoverage ?? "unknown",
+    );
+  }
+  return starts;
+}
+
+/** R1431: `CoverageSplit`, and which of its covering tests only the start lines added (mutant id -> test keys). */
+export interface StartedCoverageSplit extends CoverageSplit {
+  readonly added: ReadonlyMap<string, ReadonlySet<string>>;
+}
+
+/**
+ * R1431: the one way a session splits mutants over a baseline. `coverageFilter` on the green rows' own lines decides
+ * everything (which mutants are covered and how, the counts, the warnings). Then the same filter on rows that also hold
+ * their start lines, which warns nothing, only ADDS tests to a mutant the first split covers. Without start lines (every
+ * BC backend) the second one never runs.
+ */
+export function coverageSplitter(a: {
+  /** Every baseline row: a first test of any result gives start lines. */
+  readonly baseline: readonly BaselineCoverageRow[];
+  /** The rows of `baseline` that passed. */
+  readonly green: readonly BaselineCoverageRow[];
+  readonly nonGreenIndex: CoverageIndex;
+  readonly lineTrusted: (ref: TestMethodRef) => boolean;
+  readonly localsAreUnnameable: boolean;
+  readonly refused: ReadonlyMap<string, string>;
+}): {
+  /** The index of the green rows' own lines. */
+  readonly index: CoverageIndex;
+  /** Names of the test codeunits where a green test's start is unknown. */
+  readonly unknownStarts: readonly string[];
+  readonly split: (
+    mutants: readonly MutantManifestEntry[],
+    warn: (code: string, line: string) => void,
+  ) => StartedCoverageSplit;
+} {
+  const indexOf = (mapOf: (b: BaselineCoverageRow) => CoverageMap | undefined) =>
+    buildCoverageIndex(
+      a.green.map((b) => {
+        const coverage = mapOf(b);
+        return { ref: b.ref, ...(coverage !== undefined ? { coverage } : {}) };
+      }),
+      { lines: true, lineTrusted: a.lineTrusted },
+    );
+  const index = indexOf((b) => b.verdict.coverage);
+  const starts = startLinesOf(a.baseline);
+  const startOf = (b: BaselineCoverageRow) => starts.get(testKeyOf(b.ref));
+  const unknownStarts = [
+    ...new Set(a.green.filter((b) => startOf(b) === "unknown").map((b) => b.ref.codeunitName)),
+  ];
+  const withStarts = a.green.some((b) => typeof startOf(b) === "object")
+    ? indexOf((b) => {
+        const own = b.verdict.coverage;
+        const start = startOf(b);
+        if (own === undefined || typeof start !== "object") return own;
+        return {
+          ...own,
+          entries: [...own.entries, ...start.entries],
+          namingGaps: [...(own.namingGaps ?? []), ...(start.namingGaps ?? [])],
+        };
+      })
+    : undefined;
+  const tests = a.green.map((b) => b.ref);
+  const run = (
+    mutants: readonly MutantManifestEntry[],
+    by: CoverageIndex,
+    warn: (code: string, line: string) => void,
+  ) => coverageFilter(mutants, by, tests, a.nonGreenIndex, a.localsAreUnnameable, a.refused, warn);
+  return {
+    index,
+    unknownStarts,
+    split: (mutants, warn) => {
+      const own = run(mutants, index, warn);
+      const added = new Map<string, ReadonlySet<string>>();
+      if (withStarts === undefined) return { ...own, added };
+      const covered = new Map(own.covered);
+      const more = run(
+        mutants.filter((m) => covered.has(m.mutantId)),
+        withStarts,
+        () => {},
+      ).covered;
+      for (const [id, ownTests] of own.covered) {
+        const has = new Set(ownTests.map(testKeyOf));
+        const extra = (more.get(id) ?? []).filter((t) => !has.has(testKeyOf(t)));
+        if (extra.length === 0) continue;
+        covered.set(id, [...ownTests, ...extra]);
+        added.set(id, new Set(extra.map(testKeyOf)));
+      }
+      return { ...own, covered, added };
+    },
+  };
+}
+
 /**
  * R1428: the red tests of `index` to name for a trigger mutant the LINE rule found unhit (a green test touched the object,
  * none hit the line). By the mutant's own line where the coverage can tell (R975's conditions), so a red test that only

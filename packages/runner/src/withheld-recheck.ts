@@ -50,6 +50,7 @@ export interface NestedRow {
   readonly reproducedFailure?: string;
   readonly killReproduced?: boolean;
   readonly coveringTests: readonly string[];
+  readonly coveredByStart?: readonly string[];
   readonly durationMs: number;
 }
 
@@ -659,6 +660,7 @@ export async function runWithheldRecheck(d: RecheckDeps): Promise<RecheckSummary
         ...(r.killPosition !== undefined ? { killPosition: r.killPosition } : {}),
         ...(r.reproducedFailure !== undefined ? { reproducedFailure: r.reproducedFailure } : {}),
         coveringTests,
+        ...(r.coveredByStart !== undefined ? { coveredByStart: r.coveredByStart } : {}),
         isolatedRecheck: decision.isolatedRecheck,
       },
     });
