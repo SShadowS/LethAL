@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**77 of 1407 records have work left (`tracked: PR-NNN` names the coord task).**
+**77 of 1408 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -1448,13 +1448,14 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1428** · al-runner v3: LethAL drops the coverage of a baseline test that FAILS, so a mutant only that test reaches reads `survived` (a table trigger) or a bare `no-coverage`, where BC's backend says `error` and names the test · [R1428.md](docs/roadmap/R1428.md) · done (462f82470)
 - **R1429** · al-runner v3: the echo drop throws whole requests away when an answer holds a kept refusal, and the counters hide it: 270 requests, 16,019 s (20 % of request time) on a full DO run · [R1429.md](docs/roadmap/R1429.md) · closed 2026-12-15 — fixed by PR-884 for 90 % of the lost time; the rest (71 pairs, 1,695 s of lane time) is…
 - **R1432** · al-runner v3: an error thrown late in a run (`al-runner-v3-entries-batch-refused` and others like it) ends LethAL without a report · [R1432.md](docs/roadmap/R1432.md) · done (5dc5f046f)
-- **R1434** · al-runner v3: one green test that runs no statement (an empty placeholder test) can stop the whole run at baseline: al-runner writes no coverage entry for it, and LethAL reads a missing entry as a lost answer · [R1434.md](docs/roadmap/R1434.md) · tracked: PR-892
+- **R1434** · al-runner v3: one green test that runs no statement (an empty placeholder test) can stop the whole run at baseline: al-runner writes no coverage entry for it, and LethAL reads a missing entry as a lost answer · [R1434.md](docs/roadmap/R1434.md) · done (ae3785e08)
 - **R1436** · A test that makes its temporary folder inside scripts/ can stop another test that walks scripts/: VERIFY is red with 0 failed tests · [R1436.md](docs/roadmap/R1436.md) · done (612992031)
 - **R1437** · al-runner v3 on server1's cores 8-15: with 8 lanes open the same request takes about twice as long as with 1 to 3, and in one scoped DO run lanes 7 and 8 gave no more work per second; lane seconds compare only at the same number of open lanes · [R1437.md](docs/roadmap/R1437.md) · closed 2026-12-15 — a measurement, nothing to fix; reopen for a choice about the default lane count or about…
 - **R1439** · al-runner v3: running R1431's added tests only for mutants that no own test has killed saves under 5 minutes net on a full DO run, because every other mutant would visit its test codeunits a second time · [R1439.md](docs/roadmap/R1439.md) · closed 2026-12-15 — not built: no variant reaches 5 minutes net on full DO; reopen if a login costs clearly…
 - **R1440** · al-runner v3: a line that is missing in other test codeunits' first rows cannot be taken as 'not start code, so R1431's added tests are not needed': the first test's lazy setup stands only in its own first row, and later tests check what it did · [R1440.md](docs/roadmap/R1440.md) · closed 2026-12-15 — not built: the rule would lose real kills (lazy setup in the first test); no saving makes…
 - **R1441** · al-runner v3: dropping R1431's added tests of a codeunit where no test ran the mutant's own line would save 6 to 23 minutes of a full DO run, but each of two reviews found a way it loses a kill · [R1441.md](docs/roadmap/R1441.md) · closed 2026-12-15 — not built: nine safeguards, a new manifest field and a new snapshot format for 6 to 23…
 - **R1443** · al-runner v3: each baseline cross-check process stores a compiled copy of the app that only it can read; al-runner keeps 4 per project, so after four of them the daemon's copy is gone and its next restart compiles again (49 s on a full DO run) · [R1443.md](docs/roadmap/R1443.md) · tracked: PR-895
+- **R1445** · An unchanged test app with several source files can read as changed after a new build: alc writes the objects in the order in which the folder lists the files, and LethAL's test-app identity keeps that order · [R1445.md](docs/roadmap/R1445.md) · tracked: PR-899
 
 ---
 
