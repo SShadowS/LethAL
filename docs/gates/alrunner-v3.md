@@ -148,7 +148,7 @@ The legs:
   the fixture cannot show a broken cut. Leg C then still passes and prints
   `al-runner-v3-tail-cut-fact-weak: tail-cut-keeps-rows: fixture no longer exercises the prefix rule`: file it before that
   build becomes `current`. The fact's own line also says whether a left-out test still ran. Since [[R1427]] and [[R1431]]
-  also the three coverage facts (`V3_COVERAGE_FACTS` in `al-runner-v3-coverage-facts.ts`, invented ids 50840-50918).
+  also the three coverage facts (`V3_COVERAGE_FACTS` in `al-runner-v3-coverage-facts.ts`, invented ids 50840-50919).
   LethAL picks a trigger mutant's covering tests by these lines ([[R975]]), so a build that loses one can hide a kill.
   Each trigger sits in its own table, and its test passes only when the trigger ran:
   - `coverage-trigger-routes`: 18 ways into a table trigger (record calls, RecordRef, a table extension, a page, an XMLport,
