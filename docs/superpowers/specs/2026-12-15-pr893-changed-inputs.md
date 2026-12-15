@@ -196,6 +196,7 @@ A: one more bound check per lane and batch. B: one digest at the start and one p
 - The sidecar's assembly folders, a sidecar that al-runner finds beside the binary, and the .NET helper that it builds into its cache.
 - A resource folder or logo of the TARGET project that lies outside it: to be read in the code before the build, then a row or a limit.
 - A resource folder that covers the test app's `*.g.xlf`, or a `.git` folder: al-runner can read those as resources, and a change there is not seen.
+- A results database given through a link whose real file lies in a compared folder: SQLite should put its side files beside the real file, and only the names beside the link are left out. Such a run would stop and name the file (read, not seen).
 - Windows: the binary's comparison was not checked there.
 - bcdev and the envtool backend.
 
