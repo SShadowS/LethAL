@@ -42,6 +42,7 @@ import {
   type AlRunnerV3Config,
   AlRunnerV3DependencyMissingError,
   AlRunnerV3DependencySkippedError,
+  AlRunnerV3InputChangedError,
   AlRunnerV3IsolateTestsWithAutoRefusedError,
   AlRunnerV3NoTestRanError,
   AlRunnerV3PerTestLanesKnobRefusedError,
@@ -4103,6 +4104,105 @@ describe("R651: per-phase wall timers, timing only", () => {
     );
     expect(v3SplitLine({ baseline: 8 }, stats)).toContain("deploy -, baseline 8, mutant loop - (");
     expect(v3SplitLine({ baseline: 8 }, stats)).toContain("other -)");
+  });
+});
+
+describe("R1435: files that change during a run", () => {
+  /** A real file of `r`'s layout as a held file, in the state `status()` leaves it. */
+  const hold = async (r: Rig, what = "the al-runner binary") => {
+    const path = join(r.l.root, "held");
+    await writeFile(path, "old");
+    const sha256 = createHash("sha256").update("old").digest("hex");
+    Object.assign(r.b, { heldFiles: [{ what, path, sha256, stat: undefined }] });
+    return path;
+  };
+
+  // Red: drop the comparison in `spawnCodeunit`; or make it inside the `try` (the error becomes a failed spawn).
+  test("a file replaced before a one-shot call: its answer is not used", async () => {
+    const r = await rig();
+    const path = await hold(r);
+    await writeFile(path, "new");
+    await expect(baseline(r.b, SUITE1)).rejects.toBeInstanceOf(AlRunnerV3InputChangedError);
+    expect(r.one.calls.length).toBeGreaterThan(0);
+  });
+
+  // Red: drop the comparison in `spawnDaemon`; or the close beside it.
+  test("a file replaced before a daemon's start: no request is sent, and the daemon is closed", async () => {
+    const r = await rig();
+    const path = await hold(r);
+    await baseline(r.b, SUITE1);
+    await writeFile(path, "new");
+    await expect(r.b.prefetchMutants(plans(["M0001"]))).rejects.toBeInstanceOf(
+      AlRunnerV3InputChangedError,
+    );
+    expect(r.serve.daemons).toHaveLength(1);
+    expect(r.serve.requests).toHaveLength(0);
+    expect(r.serve.closes).toHaveLength(1);
+  });
+
+  // Red: drop the comparison from the failed start's `catch`.
+  test("a daemon that does not start because the file was replaced says so", async () => {
+    const r = await rig({ serve: { badStart: () => "eof" } });
+    const path = await hold(r);
+    await baseline(r.b, SUITE1);
+    await writeFile(path, "new");
+    await expect(r.b.prefetchMutants(plans(["M0001"]))).rejects.toBeInstanceOf(
+      AlRunnerV3InputChangedError,
+    );
+  });
+
+  // Red: compare on every request; or compare the stat only.
+  test("a file replaced while a daemon runs, and one only touched, stop nothing", async () => {
+    const r = await rig();
+    const path = await hold(r);
+    await baseline(r.b, SUITE1);
+    await utimes(path, new Date(1), new Date(1));
+    await r.b.prefetchMutants(plans(["M0001"]));
+    await writeFile(path, "new");
+    await r.b.activate(null);
+    expect((await r.b.run(ref("A"), OPTS)).outcome).toBe("pass");
+    expect(r.serve.daemons).toHaveLength(1);
+  });
+
+  // Red: put the hash into the text.
+  test("the licence's error names the file's kind and holds no hash; a deleted file is named too", async () => {
+    const r = await rig();
+    const path = await hold(r, "the licence file");
+    const textAfter = async (change: () => Promise<void>) => {
+      await change();
+      const e = await baseline(r.b, SUITE1).catch((x: unknown) => x);
+      return e instanceof Error ? e.message : "";
+    };
+    const changed = await textAfter(() => writeFile(path, "new"));
+    expect(changed).toContain("the licence file changed");
+    expect(changed).not.toMatch(/[0-9a-f]{8}/);
+    expect(await textAfter(() => rm(path))).toContain("the licence file could not be read");
+  });
+
+  describe("proveBatchEnd", () => {
+    test("an unchanged batch passes, and is not counted in boundChecks", async () => {
+      const r = await readyRig();
+      const c0 = r.b.entriesStats().boundChecks;
+      await r.b.proveBatchEnd();
+      expect(r.b.entriesStats().boundChecks).toBe(c0);
+    });
+
+    // Red: check lane 0 only (the second); let the plain "no such file" through (the last).
+    const cases: [string, (r: Rig) => Promise<void>][] = [
+      ["a package added", (r) => writeFile(join(r.l.deps, "Extra.app"), "x")],
+      [
+        "a byte of lane 1's own copy",
+        (r) => appendFile(join(r.l.scratch, "active.1", "Logic.Codeunit.al"), " "),
+      ],
+      ["the test project's app.json deleted", (r) => rm(join(r.l.testDir, "app.json"))],
+    ];
+    for (const [name, change] of cases)
+      test(`${name} after the last request: refused`, async () => {
+        const r = await rig({ lanes: 2 });
+        await r.b.proveBatchEnd();
+        await change(r);
+        await expect(r.b.proveBatchEnd()).rejects.toBeInstanceOf(AlRunnerV3UnprovenBatchError);
+      });
   });
 });
 

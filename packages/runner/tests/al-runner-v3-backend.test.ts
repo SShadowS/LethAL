@@ -626,6 +626,44 @@ describe("R639 r9 §2: status() passes candidate into the unlike-bc refusals and
       warn.mockRestore();
     }
   });
+  // Red: take the files again at the second `status()`; or hash the licence here instead of taking the preflight's hash.
+  test("R1435: status() takes the binary and the licence once, the licence by the preflight's hash", async () => {
+    const l = await layout();
+    const NS = 'xmlns="http://schemas.microsoft.com/navx/2015/manifest"';
+    await writeFile(
+      join(l.deps, "Microsoft_System Application.app"),
+      buildFakeAppWithEntries({
+        "NavxManifest.xml": `<?xml version="1.0"?><Package ${NS}><App Id="1" Name="System Application" Publisher="Microsoft" Version="28.0.46665.47126" /></Package>`,
+      }),
+    );
+    const bin = join(l.root, "al-runner");
+    await writeFile(bin, "binary");
+    const sha = await sha256OfFile(bin);
+    await writeFile(
+      join(l.root, ".gated"),
+      JSON.stringify({ version: VERSION, binarySha256: sha, lethalCommit: "a".repeat(40) }),
+    );
+    const license = { path: join(l.root, "x.bclicense"), sha256: "b".repeat(64) };
+    const b = backendOf(l, versionOnly, fakeAlc().io, { alRunnerPath: bin, license });
+    (b as unknown as { contract: V3ContractResult }).contract = UNLIKE;
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      await b.status();
+      const held = () =>
+        (b as unknown as { heldFiles?: { path: string; sha256: string; stat?: string }[] })
+          .heldFiles;
+      const first = held();
+      expect(first?.map((f) => [f.path, f.sha256])).toEqual([
+        [bin, sha],
+        [license.path, license.sha256],
+      ]);
+      expect(first?.map((f) => f.stat !== undefined)).toEqual([true, false]);
+      await b.status();
+      expect(held()).toBe(first);
+    } finally {
+      warn.mockRestore();
+    }
+  });
   test("PR-294: the default current lookup: a link resolves to its target, none gives undefined", async () => {
     const root = await mkdtemp(join(tmpdir(), "pr294-"));
     try {
