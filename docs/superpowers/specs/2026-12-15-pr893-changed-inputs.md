@@ -185,7 +185,7 @@ A: one more bound check per lane and batch. B: one digest at the start and one p
 - A file changed and changed back between two checks.
 - A "dependency left out" line that a daemon writes after check A has read its stderr, or that a daemon closed normally during the batch writes after its last answer was read.
 - The sidecar's assembly folders, a sidecar that al-runner finds beside the binary, and the .NET helper that it builds into its cache.
-- A resource folder or logo of the TARGET project that lies outside it. Read in the code: the batch is a copy of the files inside the project, and its `app.json` is read from the batch's own folder. So `"../shared"` names a folder beside the batch there, never the user's. Nothing to compare.
+- A resource folder or logo of the TARGET project that lies outside it. From the code, not measured: the batch is a copy of the files inside the project, and its `app.json` is read from the batch's own folder. So `"../shared"` names a folder beside the batch there, never the user's. Nothing to compare.
 - A resource folder that covers the test app's `*.g.xlf`, or a `.git` folder: al-runner can read those as resources, and a change there is not seen.
 - Windows: the binary's comparison was not checked there.
 - bcdev and the envtool backend.
