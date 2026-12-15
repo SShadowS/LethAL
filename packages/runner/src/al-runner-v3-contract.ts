@@ -3083,8 +3083,8 @@ export async function tailCutFact(env: V3ProbeEnv, root: string): Promise<V3Fact
 
 /**
  * R1427, R1431: the three coverage facts (`al-runner-v3-coverage-facts.ts`), leg C only. The requests have the shape of a
- * baseline's: one-shot per codeunit, and through serve a codeunit with an `OnRun` alone and the others in a batch that
- * leaves one out. Not LethAL's shape: one source folder in place of two, and a 3 s stop.
+ * baseline's: one-shot per codeunit, through serve per codeunit, and through a fresh daemon in a batch that leaves one out
+ * (not for a codeunit with an `OnRun`). Not LethAL's shape: one source folder in place of two, and a 3 s stop.
  */
 export async function coverageFacts(env: V3ProbeEnv, root: string): Promise<V3Fact[]> {
   const cache = env.cacheDir !== undefined ? { ALRUNNER_CACHE: resolve(env.cacheDir) } : undefined;
@@ -3156,7 +3156,12 @@ export async function coverageFacts(env: V3ProbeEnv, root: string): Promise<V3Fa
     if (!Array.isArray(doc.tests)) return { failed: `exit ${res.exitCode}, no tests[]` };
     return answer(doc.tests, await readFile(cov, "utf8"));
   };
-  const serve = async (dir: string, p: CoverageProbe): Promise<CoverageAnswer> => {
+  /** Through one fresh daemon: in one batch without codeunit `leaveOut`, or, with none given, one request per codeunit. */
+  const serve = async (
+    dir: string,
+    p: CoverageProbe,
+    leaveOut?: number,
+  ): Promise<CoverageAnswer> => {
     const spawn: ServerSpawnFn = (argv) =>
       (env.serveSpawn ?? defaultServerSpawn)(argv, { cwd: root, env: v3ChildEnv({ ...cache }) });
     const s = new AlRunnerServer(absToolPath(env.alRunnerPath), spawn, [], "serve");
@@ -3178,8 +3183,8 @@ export async function coverageFacts(env: V3ProbeEnv, root: string): Promise<V3Fa
         );
       };
       const base = { command: "runTests", sourcePaths: [dir], testIsolation: "test" };
-      return p.leftOut !== undefined
-        ? await ask(batchBody(base, [exclusionOf(p.leftOut)]))
+      return leaveOut !== undefined
+        ? await ask(batchBody(base, [exclusionOf(leaveOut)]))
         : await joined(p.codeunits, (id) =>
             ask({ ...base, test: exclusionOf(id), coverage: true, perTestCoverage: true }),
           );
@@ -3200,7 +3205,8 @@ export async function coverageFacts(env: V3ProbeEnv, root: string): Promise<V3Fa
       oneShot: await write()
         .then(() => joined(p.codeunits, (id) => oneShot(dir, id)))
         .catch(failed),
-      serve: await serve(dir, p).catch(failed),
+      alone: await serve(dir, p).catch(failed),
+      ...(p.leftOut !== undefined ? { batch: await serve(dir, p, p.leftOut).catch(failed) } : {}),
     });
     out.push(fact(p.fact, "capability", j.verdict, p.expected, j.measured));
   }

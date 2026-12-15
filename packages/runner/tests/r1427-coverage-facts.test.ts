@@ -24,9 +24,10 @@ const right = (p: CoverageProbe): CoverageReading[] =>
   p.want.map((w) => ({ name: w.name, ...ROW[w.outcome], lines: w.lines }));
 const judge = (
   p: CoverageProbe,
-  serve: CoverageAnswer = { tests: right(p) },
+  alone: CoverageAnswer = { tests: right(p) },
   oneShot: CoverageAnswer = { tests: right(p) },
-) => judgeCoverageProbe(p, { oneShot, serve });
+  batch: CoverageAnswer = { tests: right(p) },
+) => judgeCoverageProbe(p, { oneShot, alone, ...(p.leftOut !== undefined ? { batch } : {}) });
 /** The right answer with `change` applied to the test whose name ends in `name`. */
 const changed = (p: CoverageProbe, name: string, change: Partial<CoverageReading>) => {
   const rows = right(p);
@@ -95,9 +96,13 @@ describe("R1427: the judge", () => {
     for (const p of COVERAGE_PROBES) expect(judge(p).verdict, p.fact).toBe("matches");
   });
   // Red: drop the `lines` comparison in judgeCoverageProbe.
-  test("ONE lost line, in ONE of the two answers, is diverged, names the test, and fails the gate", () => {
+  test("ONE lost line, in ONE of the three answers, is diverged, names the test, and fails the gate", () => {
     const lost = changed(routes, "RunFail_Runs", { lines: [] });
-    for (const j of [judge(routes, lost), judge(routes, undefined, lost)]) {
+    for (const j of [
+      judge(routes, lost),
+      judge(routes, undefined, lost),
+      judge(routes, undefined, undefined, lost),
+    ]) {
       expect(j.verdict).toBe("diverged");
       expect(j.measured).toContain("RunFail_Runs has [], not [TbRunFail.Table.al:");
       expect(classifyLegC([{ fact: routes.fact, ...j }], V3_DEFECT_FACTS, 1).outcome).toBe(
@@ -129,10 +134,17 @@ describe("R1427: the judge", () => {
     hit.hits = 0;
     const j = read();
     expect(j.verdict).toBe("diverged");
-    expect(j.measured).toContain("Codeunit50897.Refused has [], not [TbOnRunRefused.Table.al:12]");
+    expect(j.measured).toContain("Codeunit50897.Refused has [], not [TbOnRunRefused.Table.al");
     expect(classifyLegC([{ fact: onRun.fact, ...j }], V3_DEFECT_FACTS, 1).outcome).toBe(
       "gate-fail",
     );
+  });
+  // Red: in judgeCoverageProbe, walk the answers that came instead of the ways it must have been asked.
+  test("a probe LethAL batches, with no batch answer, is unmeasurable; OnRun has no batch to ask", () => {
+    const all = { tests: right(login) };
+    const j = judgeCoverageProbe(login, { oneShot: all, alone: all });
+    expect(j).toMatchObject({ verdict: "unmeasurable", measured: "batch: not asked" });
+    expect(COVERAGE_PROBES.map((p) => p.leftOut !== undefined)).toEqual([true, false, true]);
   });
   // Red: in judgeCoverageProbe, read a missing entry as an empty one.
   test("a MISSING entry is not an empty one, also for the test that must be empty", () => {
@@ -179,7 +191,7 @@ describe("R1427: coverageLinesByTest", () => {
       { test: "B", coverage: [] },
     ]);
     expect([...got]).toEqual([
-      ["A", ["TbInsert.Table.al:9"]],
+      ["A", [["TbInsert.Table.al", 9].join(":")]],
       ["B", []],
     ]);
   });

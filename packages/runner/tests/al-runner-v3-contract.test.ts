@@ -61,6 +61,9 @@ import {
 } from "../src/al-runner-v3-contract";
 import { COVERAGE_PROBES, V3_COVERAGE_FACTS } from "../src/al-runner-v3-coverage-facts";
 
+/** R1427: one daemon per probe asked codeunit by codeunit, and one more per probe also asked in a batch. */
+const COVERAGE_DAEMONS = 5;
+
 /**
  * R1427: a right answer to a coverage fact's app (found by its folder), one-shot or serve: rows and coverage document. Only
  * the tests that were asked for: `test` and `excludeTests` are al-runner's substring filters on `Codeunit<id>.<method>`.
@@ -992,8 +995,10 @@ describe("R645: the probe's v3 processes run in its scratch dir, not the caller'
     // PR-114a: serve-keep-reasons' daemon and the capability facts' daemon; PR-340: and the carry fact's own; PR-342: and stop-groups'.
     // PR-363: and one fresh daemon per family app, after serve-keep-reasons' own (now 4 + V3_KEEP_APP_FAMILIES)
     // PR-442: and the entry facts' two (login replay off, on); PR-452: and stop-groups-earlier-killer's; R1390: and tail-cut-keeps-rows' six
-    // R1389: and serve-keep-clean's two per app, the main one included; R1427: and one per coverage fact
-    expect(serveCwds).toHaveLength(16 + V3_KEEP_APP_FAMILIES + 2 * (1 + V3_KEEP_APP_FAMILIES));
+    // R1389: and serve-keep-clean's two per app, the main one included; R1427: and five for the coverage facts
+    expect(serveCwds).toHaveLength(
+      13 + COVERAGE_DAEMONS + V3_KEEP_APP_FAMILIES + 2 * (1 + V3_KEEP_APP_FAMILIES),
+    );
     for (const c of serveCwds) {
       expect(c).toBeDefined();
       expect(c).not.toBe(process.cwd());
@@ -1146,8 +1151,10 @@ describe("R612 serve-keep-reasons: a warn fact that pins V3_SERVE_SAFE_REFUSALS 
       ...Array.from({ length: 5 + V3_KEEP_APP_FAMILIES }, () => serveArgv), // PR-452: + stop-groups-earlier-killer's
       // R1390: tail-cut-keeps-rows' six, with the session's BC version (al-runner's sequence rules depend on it)
       ...Array.from({ length: 6 }, () => [...serveArgv, "--bc-version", BC, "--no-download"]),
-      // R1427: the three coverage facts', with the entry facts' argv
-      ...V3_COVERAGE_FACTS.map(() => entryArgv),
+      // R1427: the coverage facts', with the entry facts' argv, but the packages folder absolute (on Windows it gets a drive)
+      ...Array.from({ length: COVERAGE_DAEMONS }, () =>
+        entryArgv.map((a) => (a === "/fake/deps" ? resolve(a) : a)),
+      ),
       entryArgv,
       entryArgv,
       // R1389: serve-keep-clean's two per app (kept, fresh), started as serve-keep-reasons' are.
@@ -1887,8 +1894,10 @@ describe("PR-114a: the eight capability facts", () => {
     // the next fact, and every other, reads as if nothing had happened: a fresh daemon after the timeout
     for (const n of V3_CAPABILITY_FACTS.filter((x) => x !== "batch-no-cross-singleinstance"))
       expect(f(n)?.verdict, n).toBe("matches");
-    // R1389: last, serve-keep-clean's two per app; R1427: 14 + one per coverage fact
-    expect(serve.argvs.length).toBe(17 + V3_KEEP_APP_FAMILIES + 2 * (1 + V3_KEEP_APP_FAMILIES)); // serve-keep-reasons, then PR-363's family daemons, the capability daemon, its replacement, the carry fact's daemon, stop-groups', stop-groups-earlier-killer's (PR-452), tail-cut-keeps-rows' six (R1390), the two entry daemons (PR-442)
+    // R1389: last, serve-keep-clean's two per app; R1427: 14 + the coverage facts' five
+    expect(serve.argvs.length).toBe(
+      14 + COVERAGE_DAEMONS + V3_KEEP_APP_FAMILIES + 2 * (1 + V3_KEEP_APP_FAMILIES),
+    ); // serve-keep-reasons, then PR-363's family daemons, the capability daemon, its replacement, the carry fact's daemon, stop-groups', stop-groups-earlier-killer's (PR-452), tail-cut-keeps-rows' six (R1390), the two entry daemons (PR-442)
   });
 
   test("batch-onrun-excluded-no-carry: diverged when the excluded OnRun writer's row reaches the batch", async () => {
@@ -3665,8 +3674,8 @@ describe("PR-340: the carry fact batch-sequential-carry", () => {
         // R1390: before those two, tail-cut-keeps-rows' six (mutant-daemon env too).
         // R1389: after them, serve-keep-clean's two per app (mutant-daemon env, login replay off).
         const keepClean = 2 * (1 + V3_KEEP_APP_FAMILIES);
-        // R1427: between the tail cut's six and the entry facts' two, one per coverage fact (a baseline's env: no variable).
-        expect(envs).toHaveLength(6 + 6 + 3 + 1 + V3_KEEP_APP_FAMILIES + keepClean);
+        // R1427: between the tail cut's six and the entry facts' two, the coverage facts' (a baseline's env: no variable).
+        expect(envs).toHaveLength(6 + 6 + COVERAGE_DAEMONS + 1 + V3_KEEP_APP_FAMILIES + keepClean);
         expect(
           envs
             .slice(-2 - keepClean, -keepClean)
@@ -3682,7 +3691,7 @@ describe("PR-340: the carry fact batch-sequential-carry", () => {
           undefined,
           undefined,
           ...Array.from({ length: 6 }, () => "1"),
-          ...V3_COVERAGE_FACTS.map(() => undefined),
+          ...Array.from({ length: COVERAGE_DAEMONS }, () => undefined),
           "1",
           "1",
           ...Array.from({ length: keepClean }, () => "1"),
@@ -4704,7 +4713,7 @@ describe("R1427, R1431: the coverage facts ask as a baseline asks", () => {
   const factOf = (r: V3ContractResult, name: string) => r.facts.find((f) => f.fact === name);
 
   // Red: in coverageFacts' `serve`, send one unfiltered request for every probe.
-  test("serve: a codeunit with an OnRun alone by `test`; the others in one batch that leaves a codeunit out", async () => {
+  test("serve: every codeunit alone by `test`; those without an OnRun also in one batch that leaves a codeunit out", async () => {
     const s = fakeServe();
     await probe({}, s.spawn);
     const bodies = (name: string) =>
@@ -4720,17 +4729,15 @@ describe("R1427, R1431: the coverage facts ask as a baseline asks", () => {
           testIsolation,
         }));
     const asked = { coverage: true, perTestCoverage: true, testIsolation: "test" };
-    expect(bodies("coverage-onrun-under-first-test")).toEqual(
-      [50895, 50896, 50897, 50898].map((id) => ({
-        t: `Codeunit${id}.`,
-        excludeTests: undefined,
-        ...asked,
-      })),
-    );
+    const alone = (...ids: number[]) =>
+      ids.map((id) => ({ t: `Codeunit${id}.`, excludeTests: undefined, ...asked }));
+    expect(bodies("coverage-onrun-under-first-test")).toEqual(alone(50895, 50896, 50897, 50898));
     expect(bodies("coverage-login-under-first-test")).toEqual([
+      ...alone(50915, 50916, 50917, 50918),
       { t: undefined, excludeTests: ["Codeunit50919."], ...asked },
     ]);
     expect(bodies("coverage-trigger-routes")).toEqual([
+      ...alone(50880, 50881),
       { t: undefined, excludeTests: ["Codeunit50882."], ...asked },
     ]);
   });
