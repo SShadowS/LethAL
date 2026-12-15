@@ -275,6 +275,7 @@ describe("R739 B: the real backends restart their once-per-backend notices for e
       alcPath: "/fake/alc",
       packagesDir: "/fake/deps",
       instrumentedDir: "/fake/instr",
+      testDir: "/fake/tests", // R1435: the constructor resolves it to the real folder
     } as never);
     const internals = backend as unknown as { dotnetHelperWarned: boolean };
     internals.dotnetHelperWarned = true;

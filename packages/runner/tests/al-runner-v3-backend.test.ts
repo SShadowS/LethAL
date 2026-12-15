@@ -78,7 +78,7 @@ import { v3SectionPassThrough } from "../src/cli";
 import { noGreenBaselineNote, runOnce } from "../src/orchestrator";
 import { describeTestPermissionsRefusal } from "../src/permission-canary";
 import type { SpawnFn } from "../src/publisher";
-import { startLinesOf } from "../src/selection";
+import { objectKeyOf, startLinesOf, unreachedTables } from "../src/selection";
 import { SessionSafety } from "../src/session-safety";
 import { TestAppError } from "../src/test-app-publish";
 import { describeTestPageUnsupported } from "../src/testpage-unsupported";
@@ -622,6 +622,51 @@ describe("R639 r9 §2: status() passes candidate into the unlike-bc refusals and
       b.setNotify((c) => second.push(c));
       await b.status();
       expect(second.filter((c) => c === PNC)).toHaveLength(1);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+  // Red: take the files again at the second `status()`; or hash the licence here instead of taking the preflight's hash.
+  test("R1435: status() takes the binary, the sidecar and the licence once, the licence by the preflight's hash", async () => {
+    const l = await layout();
+    const NS = 'xmlns="http://schemas.microsoft.com/navx/2015/manifest"';
+    await writeFile(
+      join(l.deps, "Microsoft_System Application.app"),
+      buildFakeAppWithEntries({
+        "NavxManifest.xml": `<?xml version="1.0"?><Package ${NS}><App Id="1" Name="System Application" Publisher="Microsoft" Version="28.0.46665.47126" /></Package>`,
+      }),
+    );
+    const bin = join(l.root, "al-runner");
+    await writeFile(bin, "binary");
+    const sha = await sha256OfFile(bin);
+    await writeFile(
+      join(l.root, ".gated"),
+      JSON.stringify({ version: VERSION, binarySha256: sha, lethalCommit: "a".repeat(40) }),
+    );
+    const license = { path: join(l.root, "x.bclicense"), sha256: "b".repeat(64) };
+    const dll = join(l.root, "AlDotNetSidecar.dll");
+    await writeFile(dll, "sidecar");
+    const b = backendOf(l, versionOnly, fakeAlc().io, {
+      alRunnerPath: bin,
+      dotnetSidecar: dll,
+      license,
+    });
+    (b as unknown as { contract: V3ContractResult }).contract = UNLIKE;
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      await b.status();
+      type Held = { path: string; sha256: string; readAgain: boolean; stat?: string };
+      const held = () => (b as unknown as { heldFiles?: Held[] }).heldFiles;
+      const first = held();
+      // The third: a running daemon reads it again. Red: say so of the binary, or not of the other two.
+      expect(first?.map((f) => [f.path, f.sha256, f.readAgain])).toEqual([
+        [bin, sha, false],
+        [dll, await sha256OfFile(dll), true],
+        [license.path, license.sha256, true],
+      ]);
+      expect(first?.map((f) => f.stat !== undefined)).toEqual([true, true, false]);
+      await b.status();
+      expect(held()).toBe(first);
     } finally {
       warn.mockRestore();
     }
@@ -1656,6 +1701,40 @@ describe("R885: demo data, on the one-shot path", () => {
       downloadDemoData: true,
     });
     expect((await mk({ dotnetSidecar: false }).resumeInputs()).dotnetSidecar).toBe("none");
+  });
+
+  // Red: keep the project's path as it was given; or match an own file by its path as given; or compare the licence here.
+  test("R1435: a test project reached through a link: alc gets the real folder, an own file never counts, a touched outside resource passes and a changed one does not", async () => {
+    const l = await layout();
+    const shared = join(l.root, "shared", "r.txt");
+    await mkdir(join(l.root, "shared"));
+    await writeFile(shared, "r");
+    await writeFile(
+      join(l.testDir, "app.json"),
+      JSON.stringify({
+        id: "ff7935bb-9fe2-4f7a-adf3-aa7132a41fe7",
+        name: "Tests",
+        resourceFolders: ["../shared"],
+      }),
+    );
+    await mkdir(join(l.root, "elsewhere"));
+    const testDir = join(l.root, "elsewhere", "Tests");
+    await symlink(l.testDir, testDir);
+    const alc = fakeAlc();
+    await writeFile(join(l.testDir, "my.bclicense"), "one");
+    const b = backendOf({ ...l, testDir }, fakeV3(allPass).spawn, alc.io, {
+      ownFiles: [join(testDir, "events.ndjson")],
+      license: { path: join(testDir, "my.bclicense"), sha256: "a".repeat(64) },
+    });
+    await b.deploy(l.batch);
+    expect(alc.calls.map((c) => c.project)).toContain(l.testDir);
+    await writeFile(join(l.testDir, "events.ndjson"), "grows during the run");
+    await writeFile(join(l.testDir, "my.bclicense"), "two"); // it has a check of its own, which never names its hash
+    const later = new Date(Date.now() + 60_000);
+    await utimes(shared, later, later);
+    await b.proveBatchEnd();
+    await writeFile(shared, "other");
+    await expect(b.proveBatchEnd()).rejects.toThrow("../shared/r.txt");
   });
 
   // Red: key resumeInputs on the passed sidecar only (the pre-R1350 `this.sidecarPath`): "none" every time.
@@ -4240,7 +4319,7 @@ describe("R609: a test v3 refused MID-RUN keeps the coverage it reached before t
     expect(alone?.startCoverage).toBeUndefined();
   });
 
-  // An answer that lost A's entry. al-runner gives a request's first test an entry even when its body is empty.
+  // An answer without A's entry: lost, or al-runner left it out because nothing ran before A or in it (R1434).
   const noA = (id: string, active: string, testDir: string) => {
     const c = cov(id, active, testDir);
     return { ...c, perTestCoverage: c.perTestCoverage.slice(1) };
@@ -4336,6 +4415,158 @@ describe("R609: a test v3 refused MID-RUN keeps the coverage it reached before t
     expect(only?.coverage?.startedBy).toBe("A");
     expect(only?.startCoverage).toBeUndefined();
     expect(startsOf(out)).toEqual(["unknown"]);
+  });
+
+  // PR-892 (R1434): B ran nothing. Its body in TEST_AL is empty, and al-runner's answer has no entry for it.
+  type Stmts = { file: string; statements: { line: number; hits: number }[] }[];
+  type Answer = { coverage: Stmts; perTestCoverage: { test: string; coverage: Stmts }[] };
+  const FILE = "Tests.Codeunit.al";
+  const A_AT = { ...ref("A"), file: FILE, line: 6 };
+  const B_AT = { ...ref("B"), file: FILE, line: 11 };
+  const runEmpty = async (
+    o: {
+      testAl?: string;
+      change?: (answer: Answer, testDir: string) => void;
+      measured?: readonly TestMethodRef[];
+      beforeLast?: (testDir: string) => Promise<void>;
+    } = {},
+  ) => {
+    const l = await layout(LOGIC, o.testAl);
+    const answer = (id: string, active: string, testDir: string): Answer => {
+      const a = cov(id, active, testDir).perTestCoverage[0];
+      if (a === undefined) throw new Error("A's entry");
+      const out: Answer = { coverage: structuredClone(a.coverage), perTestCoverage: [a] };
+      o.change?.(out, testDir);
+      return out;
+    };
+    const v3 = fakeV3(() => [{ method: "A", status: "pass" }, PASS_B], { coverage: answer });
+    const b = backendOf(l, v3.spawn, fakeAlc().io, { coverage: "al-runner" });
+    b.useBuildSymbols([]);
+    const measured = o.measured ?? [A_AT, B_AT];
+    b.useSessionTests(measured);
+    await b.deploy(l.batch);
+    await b.activate(null);
+    const out: TestVerdict[] = [];
+    for (const [i, t] of measured.entries()) {
+      if (i === measured.length - 1) await o.beforeLast?.(l.testDir);
+      out.push(await b.run(t, { coverage: "al-runner", timeoutMs: 1000 }));
+    }
+    return out;
+  };
+
+  test("PR-892: an empty test without an entry has a real, empty coverage, and still names its codeunit's first test", async () => {
+    const [a, b] = await runEmpty();
+    expect(a?.coverage?.entries).toEqual(A_LINES as never);
+    expect(b?.outcome).toBe("pass");
+    expect(b?.coverage).toEqual({ granularity: "line", entries: [], startedBy: "A" });
+    expect(b?.startCoverage).toBeUndefined();
+    // The session does not measure A: B keeps A's lines, as any later row does.
+    const only = await runEmpty({ measured: [B_AT] });
+    expect(only[0]?.coverage).toEqual({ granularity: "line", entries: [], startedBy: "A" });
+    expect(only[0]?.startCoverage?.entries).toEqual(A_LINES as never);
+    expect(startsOf(only)).not.toContain("unknown");
+  });
+
+  test("PR-892 with R1427: an empty test's row is an answer, so a table no test reached still reads as unreached", async () => {
+    const rows = (await runEmpty()).map((verdict) => ({ ref: verdict.ref, verdict }));
+    const rule = (of: Parameters<typeof unreachedTables>[0]) =>
+      unreachedTables(of, { tests: 2, lineTrusted: () => true });
+    const unreached = rule(rows);
+    expect(unreached?.(objectKeyOf("Table", 79001, "test"))).toBe(true);
+    expect(unreached?.(objectKeyOf("Codeunit", 79000, "test"))).toBe(false); // A's line
+    const [a, b] = rows;
+    if (a === undefined || b === undefined) throw new Error("two rows");
+    expect(rule([a, { ref: b.ref, verdict: { outcome: "pass" } }])).toBeUndefined();
+  });
+
+  const B = `Codeunit${CU}.B`;
+  const refusedWith = async (o: Parameters<typeof runEmpty>[0], why: string, wayOut: boolean) => {
+    const err = await runEmpty(o).then(
+      () => "no refusal",
+      (e: Error) => e.message,
+    );
+    expect(err).toContain(`no per-test coverage for ${B}: ${why}`);
+    expect(err.includes("`exit;` is enough")).toBe(wayOut);
+  };
+
+  test("PR-892: a test with a statement, or one whose source is not known, is refused", async () => {
+    const withStatement = TEST_AL.replace(
+      /(procedure B\(\)\n {4}begin\n)/,
+      "$1        Error('');\n",
+    );
+    expect(withStatement).not.toBe(TEST_AL);
+    await refusedWith({ testAl: withStatement }, "its body holds a statement", false);
+    await refusedWith(
+      { measured: [A_AT, ref("B")] },
+      "LethAL does not know where its source is",
+      false,
+    );
+    // Two files declare B: the empty one may be the one that was not compiled.
+    await refusedWith(
+      { measured: [A_AT, B_AT, { ...B_AT, file: "Other.Codeunit.al" }] },
+      "LethAL does not know where its source is",
+      false,
+    );
+    await refusedWith(
+      { measured: [A_AT, { ...B_AT, file: "Gone.Codeunit.al" }] },
+      "its file could not be read",
+      false,
+    );
+  });
+
+  test("PR-892: an answer that does not add up, or lists nothing, is refused however empty the body is", async () => {
+    const hits = (n: number) => (c: Answer) => {
+      const s = c.coverage[0]?.statements[0];
+      if (s === undefined) throw new Error("a statement");
+      s.hits = n;
+    };
+    const sums = "the hits of all tests and the sum over the tests' entries differ: ";
+    await refusedWith({ change: hits(2) }, sums, true);
+    await refusedWith({ change: hits(0) }, sums, true);
+    const nothing = (c: Answer) => {
+      c.coverage = [];
+      c.perTestCoverage = [{ test: `Codeunit${CU}.A`, coverage: [] }];
+    };
+    await refusedWith({ change: nothing }, `${sums}the answer's totals list no statement`, true);
+  });
+
+  test("PR-892: an entry that fits no row, or two for one test, is refused although the sums agree", async () => {
+    const add = (name: string, times: number) => (c: Answer, testDir: string) => {
+      const own = [{ file: join(testDir, FILE), statements: [{ line: 12, hits: 1 }] }];
+      for (let i = 0; i < times; i++) {
+        c.perTestCoverage.push({ test: name, coverage: own });
+        c.coverage.push(...own);
+      }
+    };
+    const other = B.toLowerCase();
+    // B's body is empty, but the answer is at fault, so `exit;` is not offered.
+    await refusedWith({ change: add(other, 1) }, `the answer has an entry for ${other}`, false);
+    await refusedWith({ change: add(B, 2) }, `the answer has two entries for ${B}`, false);
+  });
+
+  test("PR-892: a codeunit's first test without an entry is refused, also with an empty body and sums that agree", async () => {
+    const swap = (c: Answer) => {
+      for (const e of c.perTestCoverage) e.test = B;
+    };
+    const err = await runEmpty({ change: swap }).then(
+      () => "no refusal",
+      (e: Error) => e.message,
+    );
+    expect(err).toContain(
+      `no per-test coverage for Codeunit${CU}.A: it is the first test of its codeunit`,
+    );
+    expect(err).toContain("`exit;` is enough"); // it gives a first test an entry too
+  });
+
+  test("PR-892: a test file that changed after the answer proves nothing: the session stops for the change", async () => {
+    const beforeLast = async (testDir: string) => {
+      await writeFile(join(testDir, FILE), `${TEST_AL}// another line\n`);
+    };
+    const err = await runEmpty({ beforeLast }).then(
+      () => undefined,
+      (e: Error) => e,
+    );
+    expect(err).toBeInstanceOf(AlRunnerV3UnprovenBatchError);
   });
 
   test("R762 A: a coverage-none call on the unmutated selector (a kill confirm) omits --coverage-json and joins no coverage", async () => {
