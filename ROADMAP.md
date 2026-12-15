@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**78 of 1404 records have work left (`tracked: PR-NNN` names the coord task).**
+**77 of 1404 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -1446,7 +1446,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1428** · al-runner v3: LethAL drops the coverage of a baseline test that FAILS, so a mutant only that test reaches reads `survived` (a table trigger) or a bare `no-coverage`, where BC's backend says `error` and names the test · [R1428.md](docs/roadmap/R1428.md) · done (462f82470)
 - **R1429** · al-runner v3: the echo drop throws whole requests away when an answer holds a kept refusal, and the counters hide it: 270 requests, 16,019 s (20 % of request time) on a full DO run · [R1429.md](docs/roadmap/R1429.md) · tracked: PR-895
 - **R1432** · al-runner v3: an error thrown late in a run (`al-runner-v3-entries-batch-refused` and others like it) ends LethAL without a report · [R1432.md](docs/roadmap/R1432.md) · done (5dc5f046f)
-- **R1434** · al-runner v3: one green test that runs no statement (an empty placeholder test) can stop the whole run at baseline: al-runner writes no coverage entry for it, and LethAL reads a missing entry as a lost answer · [R1434.md](docs/roadmap/R1434.md) · tracked: PR-892
+- **R1434** · al-runner v3: one green test that runs no statement (an empty placeholder test) can stop the whole run at baseline: al-runner writes no coverage entry for it, and LethAL reads a missing entry as a lost answer · [R1434.md](docs/roadmap/R1434.md) · done (ae3785e08)
 - **R1436** · A test that makes its temporary folder inside scripts/ can stop another test that walks scripts/: VERIFY is red with 0 failed tests · [R1436.md](docs/roadmap/R1436.md) · done (612992031)
 - **R1437** · al-runner v3 on server1's cores 8-15: with 8 lanes open the same request takes about twice as long as with 1 to 3, and in one scoped DO run lanes 7 and 8 gave no more work per second; lane seconds compare only at the same number of open lanes · [R1437.md](docs/roadmap/R1437.md) · closed 2026-12-15 — a measurement, nothing to fix; reopen for a choice about the default lane count or about…
 - **R1439** · al-runner v3: running R1431's added tests only for mutants that no own test has killed saves under 5 minutes net on a full DO run, because every other mutant would visit its test codeunits a second time · [R1439.md](docs/roadmap/R1439.md) · closed 2026-12-15 — not built: no variant reaches 5 minutes net on full DO; reopen if a login costs clearly…
