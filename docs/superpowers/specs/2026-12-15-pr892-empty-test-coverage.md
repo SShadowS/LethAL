@@ -10,8 +10,8 @@ ends every run of a project whose test app does not depend on Permissions Mock o
 
 ## What is measured
 0. **Corrected 2026-12-15, before the first push:** point 1 said "always". It holds where some code runs before the test or in it. In an app without `application` in app.json, without login code and without `OnRun`, an empty FIRST
-   test has no entry either (`probe8.out`, leg C's own apps, run live). All apps of the probes below had `application`. The likely reason is that Microsoft's login code ran there; `probe9.ts` is to show it. Point 5 was measured
-   with such apps too.
+   test has no entry either (`probe8.out`, leg C's own apps, run live). All apps of the probes below had `application`, and that line alone makes the difference: the same app has the entry with it and none without it
+   (`probe9.out`). That Microsoft's login code is what runs there is likely, not shown. Point 5 was measured with `application` too.
 1. The first row of a codeunit in a request has an entry, whatever the test is: green with a body, empty, refused while it ran, refused before it started. The login's and the `OnRun`'s lines stand in it. Whole codeunits, a batch, one test
    alone (fresh daemon, after whole codeunits, one-shot).
 2. A later row has no entry when its body holds no statement: nothing, comments, a nested `begin end`, a lone `;`, an `#if` that is off. `exit;` gives an entry.

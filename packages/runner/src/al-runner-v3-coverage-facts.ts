@@ -452,8 +452,8 @@ function earlyProbe(kind: "onrun" | "login"): CoverageProbe {
 
 /**
  * R1434: two codeunits of one shape, so that a batch has a first test that is not its own first. `ExitOnly` is the way out the
- * refusal names. Nothing runs around a test here: no login code, no `OnRun`, no dependency and no `application` (whose login
- * code probably runs). So the empty first test has no entry either; the login fact pins the one that has.
+ * refusal names. Nothing runs around a test here: no login code, no `OnRun`, no dependency and no `application` (with
+ * it an empty first test has an entry, measured). So the empty first test has no entry either; the login fact pins the one that has.
  */
 function emptyProbe(): CoverageProbe {
   const base = 50930;
