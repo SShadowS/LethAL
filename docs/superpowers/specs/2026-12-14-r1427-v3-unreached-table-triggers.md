@@ -1,133 +1,85 @@
-# R1427: on al-runner v3, a table trigger no test reaches reads `no-coverage`, after one check walk
+# R1427: on al-runner v3, a table trigger that no test reaches reads `no-coverage`
 
-Status: DRAFT 2, after the first review (17 findings; each is answered below). No code before the orchestrator's go and kraken's answer on the change of meaning.
+Status: DRAFT 3, for its one review. It replaces the check walk of drafts 1 and 2 (last section). **No build while the open point is open.**
+
+**Open point:** kraken's condition says that "empty" coverage stays as today. On the DO run 51 of 1,776 green tests have a coverage answer with no line of the app in it. This draft reads
+that as an answer ("ran nothing of the app"), not as a missing one. Read the other way, the rule never applies on DO.
 
 ## The problem
 When no green test's coverage names a table, `coverageFilter` runs EVERY green test against each mutant in that table's triggers (fallback 2, attribution `all-green`). The rule was made for
-BC, whose coverage once lost table triggers (R29). On the full DO run of PR-780, 260 such mutants in 11 tables took 14,668 of 76,744 s of lane time (19.1 %). All survived. `survived` tells
-the reader "your tests run this and miss it"; here no test of the run was seen to run it.
+BC, whose coverage once lost table triggers (R29). On the full DO run of PR-780, 260 such mutants in 11 tables took 14,668 of 76,744 s of lane time. All survived. `survived` tells the reader
+"your tests run this and miss it"; here no test was seen to run it.
 
 ## The rule
-**Where:** the backend is al-runner v3 on the serve transport (asked by name, not only by `lineComplete`), and the green index is line-complete. The CANDIDATES of a batch are its mutants with
-attribution `all-green`, those of the `--skip-known-survivors` split included.
+In fallback 2, a mutant reads `no-coverage` with a note, and does not run, when ALL of these hold. Otherwise it runs every green test, as today.
 
-**Before the batch's mutants run, LethAL runs two extra walks,** the CONTROL and the CHECK (below).
-- **The control raises and the check comes out `survived`:** every candidate is recorded `no-coverage` with a note, and does not run.
-- **Anything else:** every candidate keeps today's rule and runs every green test. All of them, not only the table that was hit.
+1. **The backend is al-runner v3,** asked by name. BC runs do not change.
+2. **Every baseline test of the run, green or not, has a line-coverage answer** (`lineComplete` for the green ones; the same question for the others). One test without an answer, for example a
+   timeout, and the old rule holds for every mutant of the batch. A reused baseline row counts only under R926's condition, as for R975.
+3. **No baseline test that is not green has any line in the table, a refused one included.** A failed one gives `error`, as today (R140). A refused one leaves the mutant on the old rule.
+4. The table has no naming gap and no entry without a line (R975's conditions), and the mutant's line is known.
 
-BC runs do not change. Their selector is another one (`emitMutationSelector`), its output's hash is pinned, and the rule is off by backend.
+This is R975's trust in line coverage, carried from "a green test touched the table, none hit the line" to "no test touched the table". A mutant that any passing test may reach still runs.
 
-## The check walk
-Every mutated statement already calls `Selector.Active('M...')` on the normal path, also when no mutant is active. So the guard itself is the witness, and the instrumented text does not change.
+**Why 2 and 3 ask about tests that are not green.** Login code runs before the first test of every codeunit, and al-runner reports its lines under that FIRST test. A mutant is active
+there, so a kill is possible. Measured (`/coord/handoff/PR-882/login/run-1.txt`), with a trigger that only a login subscriber reaches:
 
-**The walk is an ordinary all-green mutant with a made-up id.** Its id IS the selector's text: `CHECK:,M1,M2,...,`. It is given every green test and goes through the same mutant loop. So these
-are today's rules, not new ones:
-- which text an entry read is proved as for any mutant (resource hash, echoes, re-sends);
-- tests that sit behind a refusal, in a one-shot codeunit or under per-method isolation are run as they are for any mutant (on DO 65 green tests run alone or in tail packs);
-- timeouts are confirmed and retried, a lost daemon is restarted, the budget, memory gate and stop signal are obeyed;
-- session errors (a warm-up fallback, a refused batch) go up as they do for a mutant. Nothing is caught for this rule.
-
-**Only its result is read differently:**
-
-| The made-up mutant comes out | Means |
+| the first test of the codeunit | where the trigger's lines are |
 |---|---|
-| `survived`: every green test was proved to pass under the list | clear |
-| `killed`, for any reason, with or without our text | **hit** |
-| anything else, or no result (stop, budget) | **not complete** |
+| green, in both codeunits | under it: the mutants are placed by `line` |
+| failed or refused in one, green in the other | also under the green one: placed by `line` |
+| refused in EVERY codeunit | only under the refused tests: `all-green` today. **Condition 3 keeps it there** |
+| timed out in EVERY codeunit | nowhere: the timed-out tests have no answer. **Condition 2 keeps the old rule** |
 
-Hit or not complete: today's rule.
+LethAL refuses the two runs with a never-ending test by name at the warm-up, so for those only the baseline was read.
 
-A kill WITHOUT our text counts too. On the probe a test swallowed our error in `asserterror` and then failed its own check: that was reach. A flaky test is sorted out by the loop's own
-confirm, as for any mutant. If it is still a kill, the run loses the saving, never a verdict.
-
-**The selector** (`emitResourceSelector`, used by the serve transport): when the text is loaded, once, it notes whether the text starts with `CHECK:`. Only then does a guard look itself up in
-the list, remember the first listed id, and raise `LETHAL-REACHED <id>`; every later guard of the same test codeunit raises it again. The last line stays `exit(MutantId = ActiveId)`, because
-the echo asks `Active(<the whole text>)` and must read true.
-
-**The control walk** proves that a list can raise at all in this session. It is the same kind of made-up mutant, with a list of ONE id: a table trigger mutant that the line rule says a green
-test hits, given only its covering tests. It must come out `killed`, and the message must contain `LETHAL-REACHED <that id>`. If the batch has no such mutant, any mutant placed by line or
-member serves. If there is none at all, or the control does not raise, the rule is off for the batch, with a warning.
-
-## Why one hit puts all tables back
-A raise ends the test, so a second table that the same test reaches later is never asked. And the remembered hit is raised again by later tests of the codeunit, so their own hits are hidden.
-After one hit, "no hit" on another table means nothing. There is no second walk without the hit table. A hit should never happen; if a real project shows one, we look again.
-
-## What keeps the two walks out of everything else
-- **Their own store, results and events.** The loop takes its store, results list, kill ledger and event sink as arguments. The two walks get an in-memory store and empty lists that are thrown
-  away. No row, duration, kill ledger entry, memo or event of theirs reaches the session. Their requests and seconds DO count in the session's serve figures and time budget.
-- **The text is per entry,** so a later entry cannot carry the list. Mutant ids are `M` and digits and the baseline's text is `NONE`; neither can start with `CHECK:`.
-- **The backend** accepts an id that is not in the manifest only when it was registered for this purpose, by one method that the orchestrator calls. Every other unknown id is refused as today.
-- After the walks the lane is activated with `NONE` before the first real mutant, as between mutants today.
-
-## Where it stands in the batch
-Split, then the drift re-check on the split's full map, then the mutant stop is set, then the two walks, then the mutant loop. So the walks use the session's own first daemon and cause no
-second start, and a resume's drift check sees the same map as today.
-
-**Recording.** A cleared candidate is written directly, once. It never goes through the second `coverageFilter` call, which would make it an `error` naming every failing test. If a refused
-test touched its table up to the refusal, it gets R609's note with that test's name, else the new note.
-
-**Resume.** `no-coverage` is never carried (R621), so a resume works the candidates out again and pays for the walks again. A candidate with a KILL recorded anywhere in the resume chain counts
-as a hit before any walk.
-
-**Several lanes.** The two walks run on one lane before the lanes start; the others wait.
+**Missing and empty are different.** On v3 a green test without exactly one coverage entry, or a coverage file with a wrong shape, already stops the session. So an empty answer is an entry that al-runner
+wrote and that holds no hit in the app.
 
 ## What the user sees
-- **The note** on each such mutant: `no passing test of this run reaches this table trigger: al-runner reported no line in the table, and a check over N passing tests saw no guard run. M baseline
-  tests could not be asked.` The last sentence is left out when M is 0. M counts refused, failed and timed-out baseline tests.
-- **One line in the banner,** always when there were candidates: *checked and clear* (how many mutants, how many tests), or *a test may reach them* (which test; which mutant, when our text is
-  there; "this test or an earlier one in its codeunit", because later tests raise the same id), or *not complete* and why. For the last two it says that the mutants run every test.
-- **The split's event and warning** are written before the walks. The warning says "will run against every green test unless a check clears them", and a new event moves the cleared mutants from
-  the untargeted count to the `no-coverage` count. `untargetedTriggerCount` then still means: mutants that DID run every test.
-- **`lethal confirm`** can no longer see them as survivors. They get a pool of their own: up to 3, from different tables, by the same seeded draw, listed by name under their own group. More would be
-  dear: on BC each runs every test.
+- **On each mutant:** `no passing test of this run reached this table trigger (al-runner's line coverage). N baseline tests could not be asked (R refused, F failed). Code that runs at install is not
+  measured; a mutant is not active there.` The second sentence is left out when N is 0. Never plain "no test reaches it".
+- **In the summary:** the number of such mutants and tables, with the same two sentences. They are counted in `noCoverageCount`, not in `untargetedTriggerCount`.
+- **`lethal confirm`** takes one such mutant PER TABLE, at most 12 tables, chosen by the same seeded draw and listed under its own group. With more tables, the report says how many were left out. If BC
+  kills one, the confirmation says so first, names this rule (R1427) and the table, and says that the table's other `no-coverage` rows are not to be trusted.
 
-## When it can still be wrong
-A wrong `no-coverage` needs **both** to fail for the same trigger: no line reported for any green test that runs it, AND no guard seen. It hides a survivor or a kill under "no test reaches
-this". It cannot make a false kill or a false `survived`.
+## When it can be wrong
+Only when al-runner loses the lines of a trigger that a passing test runs. Then a gap in the tests, or a kill, is called "not reached". It cannot make a false kill or a false `survived`.
+- **Install code** has no lines (measured). A mutant is not active there, on v3 or on BC (R887), so no test can kill it through that code; the note says so.
+- **An unknown loss** is what the pinned facts, `confirm` and the DO check on BC are for.
 
-1. **A swallowed error with no later guard in the codeunit,** in a test that still passes: the check misses it (measured). On DO 77 of 1,776 green tests (4.3 %) swallow in their own body, 80
-   counting helpers of the test app: a count over the text, dependencies not counted. The app has 32 TryFunctions and 3 `Codeunit.Run` used as a condition. **Coverage does not miss it:** it kept
-   the trigger's lines on every swallowing route tried (below). So the two do not share this cause.
-2. **Tests run alone or per method** start with a fresh selector, so the remembered hit does not help them.
-3. **Install and upgrade code.** The selector answers false outside a normal session (R887). A mutant is not active there either, so today's rule cannot kill it through that code. Upgrade
-   is not measured.
-4. **Code at company open.** Not a gap: its lines are reported under the first test, and a raise there refuses every test of the codeunit with our text in the message, so the walk is not clear.
-5. **A second session** (`StartSession`): refused under test isolation, so such a test is not green.
+## Measured (al-runner edge-c45721d7d, invented apps)
+- **Through LethAL's own requests, prediction written first:** 8 of 8 tables placed by `line`: a direct call; a TryFunction and `if Codeunit.Run`, each succeeding and failing after the trigger;
+  `asserterror`; a TryFunction inside the app; company open with a database write (`/coord/handoff/PR-882/common/lethal-1`). This was the stop rule: one lost line would have ended the idea.
+- **Ways into a trigger:** every way tried in a passing test had its lines, except install code (`/coord/handoff/PR-882/table-3.txt`).
+- **DO, stored run:** all 195 refused tests have an answer with lines. The 8 failed ones have none, because that run is older than R1428, which keeps a failed test's coverage. No test of any kind has
+  a line in the 11 tables. **Not yet shown:** that all 8 failed tests have an answer today. If one has not, condition 2 keeps the old rule for all of DO.
 
-## Measured (al-runner edge-c45721d7d, invented apps, the `al-runner test` command, not LethAL and not serve)
-- **Every way raises by itself** (`/coord/handoff/PR-882/raise/`): 38 ways into a trigger each raised an id of their own trigger. With only the unreached tables' 25 ids listed, all 55 tests read as
-  with none listed.
-- **Coverage on swallowing routes** (`/coord/handoff/PR-882/common/`): a trigger inside a TryFunction that succeeds, one that fails after the trigger, `if Codeunit.Run` both ways, `asserterror`, and
-  a TryFunction inside the app. All 7 tests pass and all 7 have the trigger's lines.
-- **Company open:** the trigger's lines stand under the first test. With the guard raising, all 8 tests are refused and the message holds `LETHAL-REACHED`.
-- **Coverage alone** was right on 39 of 40 ways; the fortieth is the install codeunit.
-- **Not measured, first step of the build:** the same through LethAL's serve entries, with an entry after a refusal.
-
-**The price.** On PR-780's run one walk over all green tests took 46 to 116 s on one lane, median 55 s. The other five lanes wait, so 5 to 12 minutes of lane time at worst. The control takes one
-or a few entries. This is not the baseline: that ran 616 s because it compiles and collects coverage.
-
-**The saving.** At most 14,668 s of DO's lane time. All of it is prefetch time, and includes requests that LethAL threw away and sent again (coord PR-884). Which mutants those belong to is not
-stored. After PR-884 the saving is between about 7,600 and 14,600 s.
+## Pinned facts in the v3 gate (leg C)
+One invented app, one coverage run, a fixed list of trigger lines per test: a direct Insert, Modify, Delete, Rename and Validate; a RecordRef; a table extension; a page; the swallowing routes above; company
+open; a login-only trigger whose first test is green, failed and refused. A missing line is a `gate-fail` and the build does not become `current`. Shown once by hand: one trigger's line is taken out of the
+answer, and the fact goes red.
 
 ## The v3 gates: no row moves
-No leg of the full v3 gate has an `all-green` mutant: the log of 2026-12-14 (`/coord/handoff/PR-883/v3-gate.log`) holds no "could not be coverage-matched" warning. So no walk runs in a gate, and every
-verdict, killing test and count must be as committed. Any move stops the change. The resource selector's text changes, so its pinned hash and any fact that quotes it are updated. No gate can see
-this rule work: the proof is the unit tests, the probe and the DO runs. A stored v3 campaign baseline that holds `all-green` survivors will differ and needs a re-freeze.
+No leg of the full v3 gate has an `all-green` mutant: the log of 2026-12-14 (`/coord/handoff/PR-883/v3-gate.log`) holds no "could not be coverage-matched" warning. Every verdict, killing test and count must be as
+committed, with one new fact. Any other move stops the change. A stored v3 campaign baseline that holds `all-green` survivors will differ and needs a re-freeze.
 
 ## Proof before landing
-1. **Through LethAL on the probe, before the rest is built:** the selector change and one check walk by hand, with a refused test in the suite.
-2. **Unit tests, each with a red check:** clear; hit with and without our text; refused, timed out, stopped; control does not raise; no control available; a recorded kill in the chain; a candidate a
-   refused test touched; one-shot and bcdev sessions make no walk; nothing of the walks in the store, ledger or events; an unregistered unknown id is refused; the note with M = 0 and M > 0; the
-   counts after the event; the `--skip-known-survivors` split, with R1428's missing test; confirm's pool.
-3. **The probe, predictions committed first:** every unreached table reads `no-coverage`. A second build hides one table's lines, so coverage is wrong there and the walk must hit.
-4. **Two full DO runs** with the same al-runner build and the same request code, without and with the rule: the 260 move to `no-coverage`, every other verdict and killing test is equal, and lane time
-   falls by the first run's all-green share less the walks.
+1. **Unit tests, each with a red check:** the rule applies; each condition missing in turn keeps the old rule (bcdev; a green test without line coverage; a timed-out test; a refused test with a line in the
+   table; a naming gap; a line-less entry); a failed test with a line still gives `error`; the mutant is not handed to the second `coverageFilter` call, which would make it `error` for every failing test; the
+   `--skip-known-survivors` split takes the same path (the test R1428 left out); the note with N = 0 and N > 0; the summary; resume; `confirm`'s group, its cap and its loud line.
+2. **The probe, predictions first:** tables that nobody reaches read `no-coverage`; the login table whose first tests are all refused stays `all-green`; install reads `no-coverage` with the sentence.
+3. **Two full DO runs,** same al-runner build and request code, without and with the rule: the 260 move, every other verdict and killing test is equal, lane time falls by about the first run's all-green share.
+4. **BC, before DO's score is published with this rule:** one mutant per table, 11 in all, on one of bc1 to bc3 under a lease. One killed stops the change, and kraken is asked again. Document Output is
+   not yet known to run there. Whether its tests may run there at all is open, because some of them commit company data. No setup row is needed: with and without it, none of 1,261 tests has a line
+   in the 11 tables (`/coord/handoff/PR-882/seed-reach.ts`).
 
 ## What changes for a user
-On DO, 260 mutants go from `survived` to `no-coverage` and the score goes from 41.1 % to 41.7 %, because `no-coverage` is not in the score's base. No killed mutant moves. This change of
-meaning is put to kraken before the build.
+On DO, 260 mutants go from `survived` to `no-coverage`, and the score goes from 41.1 % to 41.7 % (7,953 of 19,332, then of 19,072), because `no-coverage` is not in its base. **No test got better and no killed
+mutant moves.** The first report and the release note say exactly that. Kraken has agreed to this change of meaning.
 
 ## Considered and not chosen
-- **One real mutant per table as the check** (PR-764): 11 walks on DO instead of one, and a survivor proves nothing about the table's other triggers.
-- **A request of its own for the pass** (draft 1): it needed its own rules for proof, for tests behind refusals and for retries.
-- **A mark in a single-instance codeunit, read by LethAL:** it lasts over tests, a failure and a rollback, but is cleared between test codeunits, so LethAL's own reader would see nothing.
+- **A check walk** (drafts 1 and 2): the instrumented guards themselves report whether a test asks them, in one extra run of all green tests. Two reviews found 18 and 9 faults. It needed `select` split in two, a
+  second mutant loop with its own store, and an estimated 500 to 800 source lines. It gave a second witness on each run; the pinned facts watch the first witness on each al-runner update instead.
+- **A static rule for install code:** following object names from DO's one install codeunit reaches 399 of 424 objects and all 11 tables, so it would keep all 260 on the old rule.
+- **One mutant per table still runs on v3** (PR-764): a survivor there proves nothing about the table's other triggers.
