@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**77 of 1408 records have work left (`tracked: PR-NNN` names the coord task).**
+**76 of 1408 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -464,7 +464,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1433** · al-runner v3: one test that times out at baseline stops a whole serve run at the warm-up, after the baseline is paid for, and neither message names a way out · [R1433.md](docs/roadmap/R1433.md) · done (612992031)
 - **R1435** · al-runner v3: in a run of several batches, a changed package folder between two batches and a replaced al-runner binary at any time are not seen, so the later verdicts come from other inputs and nothing says so · [R1435.md](docs/roadmap/R1435.md) · tracked: PR-898
 - **R1438** · A test project that is itself a link: LethAL's rewrite of app.json paths is written into the user's own app.json · [R1438.md](docs/roadmap/R1438.md) · done (03f1f3e24)
-- **R1444** · 50 DO tests that pass on al-runner fail on BC under LethAL because a helper app does not see that a test runs: it asks BC which apps are on the call stack and looks for Microsoft's Test Runner; what BC answers in LethAL's session is not measured yet · [R1444.md](docs/roadmap/R1444.md) · tracked: PR-896
+- **R1444** · 50 DO tests that pass on al-runner fail on BC under LethAL because a helper app does not see that a test runs; very likely because our BC on Linux servers answer IsSaaSInfrastructure = Yes, not because of how LethAL starts a test (that is refuted) · [R1444.md](docs/roadmap/R1444.md) · tracked: PR-896
 
 ## Product gaps a real project hits
 
@@ -1444,7 +1444,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1423** · The report says `reliability: full` on a run that was stopped early and on a hybrid run's BC half, so a reader of that field alone takes a part's score for the project's · [R1423.md](docs/roadmap/R1423.md) · done (578fcdfbf)
 - **R1424** · verify.ts did not run two steps CI runs, so VERIFY passed and CI failed on a Rust test · [R1424.md](docs/roadmap/R1424.md) · done (9a5d0cf8b)
 - **R1425** · A test run started outside the repo root deleted the scratch folder of every running `lethal run` · [R1425.md](docs/roadmap/R1425.md) · done (b219aa7b2)
-- **R1427** · al-runner v3: mutants in the triggers of a table that no baseline test touches run every green test; on a full DO run 260 of them hold 19.1% of the mutants' lane time, and none was killed · [R1427.md](docs/roadmap/R1427.md) · tracked: PR-894
+- **R1427** · al-runner v3: mutants in the triggers of a table that no baseline test touches run every green test; on a full DO run 260 of them hold 19.1% of the mutants' lane time, and none was killed · [R1427.md](docs/roadmap/R1427.md) · done (40145eae6)
 - **R1428** · al-runner v3: LethAL drops the coverage of a baseline test that FAILS, so a mutant only that test reaches reads `survived` (a table trigger) or a bare `no-coverage`, where BC's backend says `error` and names the test · [R1428.md](docs/roadmap/R1428.md) · done (462f82470)
 - **R1429** · al-runner v3: the echo drop throws whole requests away when an answer holds a kept refusal, and the counters hide it: 270 requests, 16,019 s (20 % of request time) on a full DO run · [R1429.md](docs/roadmap/R1429.md) · closed 2026-12-15 — fixed by PR-884 for 90 % of the lost time; the rest (71 pairs, 1,695 s of lane time) is…
 - **R1432** · al-runner v3: an error thrown late in a run (`al-runner-v3-entries-batch-refused` and others like it) ends LethAL without a report · [R1432.md](docs/roadmap/R1432.md) · done (5dc5f046f)
