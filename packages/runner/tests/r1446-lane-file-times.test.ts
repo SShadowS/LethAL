@@ -94,7 +94,10 @@ describe("R1446: a lane's copy is compared with its own file times", () => {
   for (const [what, change] of [
     ["an added file", (dir: string) => writeFile(join(dir, "new.txt"), "n")],
     ["a removed file", (dir: string) => rm(join(dir, "logo.png"))],
-    ["a link", (dir: string) => symlink(join(dir, "logo.png"), join(dir, "link.png"))],
+    [
+      "a link",
+      (dir: string) => symlink(join(dir, "Translations"), join(dir, "linked"), "junction"),
+    ],
   ] as const)
     test(`${what} in the copy refuses the deploy, with the class every unproven batch has`, async () => {
       const made = lanesRig({ lanes: 2, batchFiles: FILES, afterLaneCopy: change });
