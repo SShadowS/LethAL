@@ -151,7 +151,8 @@ export async function stageTestProject(
   const dropped = new Set([".alpackages", ".git"]);
   const modes: { readonly path: string; readonly mode: number }[] = [];
   try {
-    // R1438: `cp` copies a link at the root as a link, and the write below would land in the user's own project.
+    // R1438: `cp` copies a link as a link, and a write through it lands in the user's own project. So the copy starts at
+    // the real folder, and its app.json is a new file, never the copied one.
     const from = await realpath(testDir);
     await cp(from, copyTo, {
       recursive: true,
@@ -170,6 +171,7 @@ export async function stageTestProject(
       },
     });
     for (const { path, mode } of modes) await chmod(path, mode); // parents first, as cp walks
+    await rm(join(copyTo, "app.json"), { force: true });
     await writeFile(join(copyTo, "app.json"), `${JSON.stringify(manifest, null, 2)}\n`, "utf8");
   } catch (err) {
     throw new TestAppError(
