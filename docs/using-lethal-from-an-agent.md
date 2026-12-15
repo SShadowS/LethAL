@@ -540,6 +540,19 @@ code.
 narrowed run describes the slice, not the project. A run whose baseline was red could not score
 some mutants at all, and they read `no-coverage` rather than `survived`.
 
+**Tests added for code that ran before the first test (al-runner v3, R1431).** al-runner runs the login and the test
+codeunit's `OnRun` once, before the codeunit's first test, and reports that code under the first test.
+- **The field:** a mutant can carry `coveredByStart`, the names in its `coveringTests` that did not hit the mutant themselves.
+- **What it means for such a test:** the code ran before this codeunit's first test, or in it; al-runner does not say which, so this
+  test was run as well. It may never run the mutated line, so for a survivor look at the other covering tests first.
+- **What it can change:** a mutant that read `survived` before can read `killed`, and also `error` or `timeout-killed`, when an added
+  test is refused, is stopped, or is not stable alone under the mutant.
+- **What else shows it:** these tests run after the others, and `reachedBy` does not name one for this reason. `lethal explain`
+  copies the field to the survivor, and marks a gap's covering test with `coveredByStart: true` when it hit none of the gap's survivors
+  itself. A report from a BC backend never has it.
+- **When it cannot be known:** if the first test's coverage is missing or cannot be read, the run warns `coverage-start-unknown`, names the
+  codeunit and goes on.
+
 **Survivors beside tests that did not run at baseline (PR-381, PR-387).**
 - **Where it shows:** an al-runner-v3 or bcdev report lists the tests that could not reach a verdict at baseline in
   `notRunAtBaseline`. These are tests the runner refused, that timed out or that LethAL stopped; on bcdev also TestPage and
@@ -1265,7 +1278,8 @@ when none does. That costs one deploy per fully scored batch per resume (about 4
 server), plus a baseline when no snapshot matches (R643 tracks the cost). A snapshot saved before PR-392
 (2026-11-23) has no `payload_format` and is never reused: it lacks PR-387's body-never-ran marks, so reusing it would
 under-count `notRunAtBaseline`. So the first `--resume` of such a store re-runs each batch's baseline once (R1199).
-No verdict moves. The one exception: a batch
+No verdict moves. The same holds for a snapshot saved before R1431 (`payload_format` 3 or less), on BC too: it does not say which test
+ran first. On al-runner v3, that resume runs a survivor again when a test added by R1431 now covers it. The one exception: a batch
 whose every mutant stranded the tier in a prior run (R53) has nothing to run and is not deployed.
 A stranded mutant is skipped before coverage, so it keeps its skip note even when nothing covers it
 now.

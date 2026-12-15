@@ -190,6 +190,8 @@ export interface MutantRow {
   readonly coveringTests?: readonly string[];
   readonly coverageAttribution?: CoverageAttribution;
   readonly unplaceable?: boolean;
+  /** R1431: see `MutantOutcome.coveredByStart` (report.ts). NULL: none, or a row older than the column. */
+  readonly coveredByStart?: readonly string[];
   /**
    * C02-06: true when `--resume` carried this verdict from a prior run instead of measuring it.
    * `record()` always passes it; absent writes NULL, which `lethal verify` reads as "unknown" and
@@ -847,8 +849,11 @@ CREATE TABLE IF NOT EXISTS bc_prune_audit (
  * "no line was hit"; the first reader that decides anything from it bumps this.
  * 3: PR-606, that first reader (the reach prune's cold lines). A format-2 snapshot may predate `lineEvidence`, so it
  * is never reused: every run on this build takes one fresh baseline per batch the first time.
+ * 4: R1431, `CoverageMap.startedBy` and `TestVerdict.startCoverage`, which decide covering sets. In a format-3 snapshot
+ * their absence does not say that a test was its request's first, so it is never reused. The cost, once, is the same.
+ * A row can hold both: its own `coverage`, and the lines of a first test that the recording session did not measure.
  */
-export const SNAPSHOT_PAYLOAD_FORMAT = 3;
+export const SNAPSHOT_PAYLOAD_FORMAT = 4;
 
 /** The `mutants` rows history may lend: survivors, never a pruned one (PR-303: it never ran a test). */
 const LENDABLE_SURVIVOR =
@@ -967,6 +972,7 @@ export class ResultsStore {
       "unplaceable INTEGER",
       // R193: the sixth identity component. NULL on a pre-R193 row, read back as 0.
       "identity_ordinal INTEGER",
+      "covered_by_start TEXT", // R1431
     ]) {
       const name = col.split(" ")[0] ?? "";
       if (!cols.some((c) => c.name === name)) {
@@ -2736,8 +2742,8 @@ export class ResultsStore {
          operator_name, operator_major, file, line, verdict, killing_test, failure_note,
          killing_test_failure, kill_position, stop_evidence, kill_reproduced, reproduced_failure, duration_ms,
          batch_index, runner, covering_tests, coverage_attribution, unplaceable, identity_ordinal,
-         carried, member_hash, reach)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+         carried, member_hash, reach, covered_by_start)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
       )
       .get(
         runId,
@@ -2767,6 +2773,7 @@ export class ResultsStore {
         row.carried === undefined ? null : row.carried ? 1 : 0,
         row.memberHash ?? null,
         row.reach !== undefined ? JSON.stringify(row.reach) : null,
+        row.coveredByStart !== undefined ? JSON.stringify(row.coveredByStart) : null,
       ) as { id: number };
     this.#markOf(runId).mutantId = r.id;
     return r.id;

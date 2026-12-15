@@ -260,6 +260,7 @@ export function legacyBuildReport(input: LegacyBuildReportInput): SessionReport 
         ...(o.coverageAttribution !== undefined
           ? { coverageAttribution: o.coverageAttribution }
           : {}),
+        ...(o.coveredByStart !== undefined ? { coveredByStart: o.coveredByStart } : {}),
         ...(o.runner !== undefined ? { runner: o.runner } : {}),
       });
     } else {
@@ -288,6 +289,7 @@ export function legacyBuildReport(input: LegacyBuildReportInput): SessionReport 
         ...(o.coverageAttribution !== undefined
           ? { coverageAttribution: o.coverageAttribution }
           : {}),
+        ...(o.coveredByStart !== undefined ? { coveredByStart: o.coveredByStart } : {}),
         ...(o.guardObserved !== undefined ? { guardObserved: o.guardObserved } : {}),
         ...(o.guardReached !== undefined ? { guardReached: o.guardReached } : {}),
         ...(o.reachedBy !== undefined ? { reachedBy: o.reachedBy } : {}),

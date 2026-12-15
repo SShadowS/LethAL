@@ -1217,6 +1217,14 @@ describe("mergeConfirmation: PR-858, does BC's answer settle a noted mutant", ()
     }
   });
 
+  test("R1431: a test v3 added by its start lines need not have run on BC; one that hit the mutant must", () => {
+    const bcRow = { coveringTests: ["C.A"] };
+    expect(one({ coveredByStart: ["c.b"] }, bcRow).reason).toBeUndefined();
+    expect(one({ coveredByStart: ["C.A"] }, bcRow).reason).toBe("covering-test-not-run-on-bc");
+    // Only added tests left: nothing on v3 hit it, so nothing is settled (never "every one of none ran").
+    expect(one({ coveredByStart: ["C.A", "C.B"] }).reason).toBe("no-v3-covering-test");
+  });
+
   test("a walk the reach prune stopped settles nothing: coveringTests still lists what it skipped", () => {
     // A report writes these tests as `<codeunit id>.<method>`, which matches no qualified name.
     const prune: MutantPrune = { stopped: true, prunedTests: ["79100.B"] };
