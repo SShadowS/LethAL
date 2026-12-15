@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**78 of 1399 records have work left (`tracked: PR-NNN` names the coord task).**
+**77 of 1402 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -461,7 +461,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1426** · A stop that also signals al-runner, or signals LethAL more than twice, can end a run with no report · [R1426.md](docs/roadmap/R1426.md) · done (30a91099b)
 - **R1430** · al-runner v3: on a request with echoes, a mutant's later entries rest on the one echo at their group's head; the `resourcesHash` al-runner sends for every entry is not read · [R1430.md](docs/roadmap/R1430.md) · done (18d9cb95a)
 - **R1431** · al-runner v3: a false `survived`: code that runs before a test codeunit's first test (its own OnRun, or login code) has its coverage under the first test only, so a later test that would kill the mutant is never asked · [R1431.md](docs/roadmap/R1431.md) · done (8aca9d07e)
-- **R1433** · al-runner v3: one test that times out at baseline stops a whole serve run at the warm-up, after the baseline is paid for, and neither message names a way out · [R1433.md](docs/roadmap/R1433.md) · tracked: PR-888
+- **R1433** · al-runner v3: one test that times out at baseline stops a whole serve run at the warm-up, after the baseline is paid for, and neither message names a way out · [R1433.md](docs/roadmap/R1433.md) · done (612992031)
 - **R1435** · al-runner v3: in a run of several batches, a changed package folder between two batches and a replaced al-runner binary at any time are not seen, so the later verdicts come from other inputs and nothing says so · [R1435.md](docs/roadmap/R1435.md) · tracked: PR-893
 
 ## Product gaps a real project hits
@@ -1443,10 +1443,13 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1425** · A test run started outside the repo root deleted the scratch folder of every running `lethal run` · [R1425.md](docs/roadmap/R1425.md) · done (b219aa7b2)
 - **R1427** · al-runner v3: mutants in the triggers of a table that no baseline test touches run every green test; on a full DO run 260 of them hold 19.1% of the mutants' lane time, and none was killed · [R1427.md](docs/roadmap/R1427.md) · tracked: PR-894
 - **R1428** · al-runner v3: LethAL drops the coverage of a baseline test that FAILS, so a mutant only that test reaches reads `survived` (a table trigger) or a bare `no-coverage`, where BC's backend says `error` and names the test · [R1428.md](docs/roadmap/R1428.md) · done (462f82470)
-- **R1429** · al-runner v3: the echo drop throws whole requests away when an answer holds a kept refusal, and the counters hide it: 270 requests, 16,019 s (20 % of request time) on a full DO run · [R1429.md](docs/roadmap/R1429.md) · done (d13f964a5)
+- **R1429** · al-runner v3: the echo drop throws whole requests away when an answer holds a kept refusal, and the counters hide it: 270 requests, 16,019 s (20 % of request time) on a full DO run · [R1429.md](docs/roadmap/R1429.md) · tracked: PR-895
 - **R1432** · al-runner v3: an error thrown late in a run (`al-runner-v3-entries-batch-refused` and others like it) ends LethAL without a report · [R1432.md](docs/roadmap/R1432.md) · done (5dc5f046f)
 - **R1434** · al-runner v3: one green test that runs no statement (an empty placeholder test) can stop the whole run at baseline: al-runner writes no coverage entry for it, and LethAL reads a missing entry as a lost answer · [R1434.md](docs/roadmap/R1434.md) · tracked: PR-892
-- **R1436** · A test that makes its temporary folder inside scripts/ can stop another test that walks scripts/: VERIFY is red with 0 failed tests · [R1436.md](docs/roadmap/R1436.md) · tracked: PR-888
+- **R1436** · A test that makes its temporary folder inside scripts/ can stop another test that walks scripts/: VERIFY is red with 0 failed tests · [R1436.md](docs/roadmap/R1436.md) · done (612992031)
+- **R1437** · al-runner v3 on server1's cores 8-15: with 8 lanes open the same request takes about twice as long as with 1 to 3, and in one scoped DO run lanes 7 and 8 gave no more work per second; lane seconds compare only at the same number of open lanes · [R1437.md](docs/roadmap/R1437.md) · closed 2026-12-15 — a measurement, nothing to fix; reopen for a choice about the default lane count or about…
+- **R1439** · al-runner v3: running R1431's added tests only for mutants that no own test has killed saves under 5 minutes net on a full DO run, because every other mutant would visit its test codeunits a second time · [R1439.md](docs/roadmap/R1439.md) · closed 2026-12-15 — not built: no variant reaches 5 minutes net on full DO; reopen if a login costs clearly…
+- **R1440** · al-runner v3: a line that is missing in other test codeunits' first rows cannot be taken as 'not start code, so R1431's added tests are not needed': the first test's lazy setup stands only in its own first row, and later tests check what it did · [R1440.md](docs/roadmap/R1440.md) · closed 2026-12-15 — not built: the rule would lose real kills (lazy setup in the first test); no saving makes…
 
 ---
 
