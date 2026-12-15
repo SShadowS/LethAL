@@ -1703,7 +1703,7 @@ describe("R885: demo data, on the one-shot path", () => {
     expect((await mk({ dotnetSidecar: false }).resumeInputs()).dotnetSidecar).toBe("none");
   });
 
-  // Red: keep the project's path as it was given; or match an own file by its path as given.
+  // Red: keep the project's path as it was given; or match an own file by its path as given; or compare the licence here.
   test("R1435: a test project reached through a link: alc gets the real folder, an own file never counts, a touched outside resource passes and a changed one does not", async () => {
     const l = await layout();
     const shared = join(l.root, "shared", "r.txt");
@@ -1721,12 +1721,15 @@ describe("R885: demo data, on the one-shot path", () => {
     const testDir = join(l.root, "elsewhere", "Tests");
     await symlink(l.testDir, testDir);
     const alc = fakeAlc();
+    await writeFile(join(l.testDir, "my.bclicense"), "one");
     const b = backendOf({ ...l, testDir }, fakeV3(allPass).spawn, alc.io, {
       ownFiles: [join(testDir, "events.ndjson")],
+      license: { path: join(testDir, "my.bclicense"), sha256: "a".repeat(64) },
     });
     await b.deploy(l.batch);
     expect(alc.calls.map((c) => c.project)).toContain(l.testDir);
     await writeFile(join(l.testDir, "events.ndjson"), "grows during the run");
+    await writeFile(join(l.testDir, "my.bclicense"), "two"); // it has a check of its own, which never names its hash
     const later = new Date(Date.now() + 60_000);
     await utimes(shared, later, later);
     await b.proveBatchEnd();

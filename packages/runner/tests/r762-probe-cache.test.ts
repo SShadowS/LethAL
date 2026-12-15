@@ -626,6 +626,7 @@ describe("R762: --fresh-probe reaches the backend", () => {
           testDir: e.root,
           backendKind: "al-runner-v3",
           ...(freshProbe ? { freshProbe: true } : {}),
+          outPath: join(e.root, "report.json"),
         } as Parameters<typeof buildBackend>[0],
         {
           alRunnerV3: {
@@ -641,7 +642,9 @@ describe("R762: --fresh-probe reaches the backend", () => {
         { alcRunnable: () => true },
         { selectorId: 79199, controlId: 79198, tableId: 79197 },
       );
-      return (b as unknown as { cfg: { freshProbe?: boolean } }).cfg.freshProbe;
+      const { cfg } = b as unknown as { cfg: { freshProbe?: boolean; ownFiles?: string[] } };
+      expect(cfg.ownFiles).toEqual([join(e.root, "report.json")]); // R1435: the run's own files, never a test's input
+      return cfg.freshProbe;
     };
     expect(await build(true)).toBe(true);
     expect(await build(false)).toBeUndefined();
