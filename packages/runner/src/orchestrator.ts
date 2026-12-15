@@ -355,8 +355,8 @@ import {
   hasOwnVerdict,
   lateErrorReason,
   lateErrorTrust,
-  reachesProvenBatch,
   lateInvalidationNote,
+  reachesProvenBatch,
 } from "./late-error";
 import {
   type BeginPublishRefusal,

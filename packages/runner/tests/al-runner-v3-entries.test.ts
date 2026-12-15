@@ -501,12 +501,15 @@ function fakeServe(script: ServeScript = {}) {
   const kills: number[] = [];
   /** R645: the working directory each daemon was started in. */
   const cwds: (string | undefined)[] = [];
+  /** R1435: each daemon's stderr, for a line that comes after its last answer. */
+  const stderrs: Chan[] = [];
   const spawn: ServerSpawnFn = (argv, opts) => {
     const daemon = daemons.length;
     daemons.push([...argv]);
     cwds.push(opts?.cwd);
     const out = new Chan();
     const err = new Chan();
+    stderrs.push(err);
     let compiled = new Set<number>();
     const bad = script.badStart?.(daemon);
     if (bad === "eof") out.end();
@@ -673,7 +676,7 @@ function fakeServe(script: ServeScript = {}) {
   };
   /** The first request each daemon got. */
   const firsts = () => daemons.map((_, d) => requests.find((r) => r.daemon === d));
-  return { spawn, daemons, requests, firsts, closes, cwds, kills };
+  return { spawn, daemons, requests, firsts, closes, cwds, kills, stderrs };
 }
 
 interface Rig {
@@ -4187,6 +4190,15 @@ describe("R1435: files that change during a run", () => {
       expect(r.b.entriesStats().boundChecks).toBe(c0);
     });
 
+    // Red: do not read the live daemons' lines.
+    test("a left-out dependency's line after the last answer: refused", async () => {
+      const r = await readyRig();
+      r.serve.stderrs[0]?.push(
+        "dependency skipped: dependency `D` by X (00000000-0000-0000-0000-000000000001) version 1.0.0.0 or higher was not found",
+      );
+      await expect(r.b.proveBatchEnd()).rejects.toBeInstanceOf(AlRunnerV3DependencySkippedError);
+    });
+
     // Red: check lane 0 only (the second); let the plain "no such file" through (the last).
     const cases: [string, (r: Rig) => Promise<void>][] = [
       ["a package added", (r) => writeFile(join(r.l.deps, "Extra.app"), "x")],
@@ -5213,6 +5225,14 @@ describe("R653 pair", () => {
         }
       });
     }
+  });
+
+  // Red: drop `AlRunnerV3InputChangedError` from the errors `sendKillPairOn` rethrows.
+  test("R1435: a replaced binary met by the pair's daemon start stops the session", async () => {
+    const r = await killed();
+    const changed = () => new AlRunnerV3InputChangedError("the al-runner binary changed");
+    const sent = withRunEntriesThrowing(changed, () => r.b.sendKillPair("M0001", A));
+    await expect(sent).rejects.toBeInstanceOf(AlRunnerV3InputChangedError);
   });
 
   // PR-887: it was an `al-runner-v3-pair-skipped` warning, so a change undone before the next send was lost.
