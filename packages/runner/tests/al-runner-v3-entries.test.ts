@@ -2373,11 +2373,11 @@ describe("M1 (build review r1): a warm-up row R612 does not keep refuses by name
       expect(err).toBeInstanceOf(AlRunnerV3EntriesRefusedError);
       return err;
     };
-    const after = (secs: number) => `Test exceeded ${secs}s timeout.`;
+    const exceeded = (secs: number) => `Test exceeded ${secs}s timeout.`;
 
     // Red: compare the rows with their seconds.
     test("other seconds are no disagreement: warmup-dirty, with the test, the way out, and earlier verdicts stand", async () => {
-      const err = await stop(underNone(after(120)), underNone(after(60)));
+      const err = await stop(underNone(exceeded(120)), underNone(exceeded(60)));
       expect(String(err)).toContain("al-runner-v3-entries-warmup-dirty");
       expect(String(err)).toContain(`Codeunit${CU}.B`);
       expect(String(err)).toContain("--tests-only <glob>");
@@ -2388,13 +2388,13 @@ describe("M1 (build review r1): a warm-up row R612 does not keep refuses by name
     // Red: leave a codeunit with a timeout out of the compare.
     test("another row that differs, or a timeout on one side only, is still a disagreement", async () => {
       const aFails: RowsFn = (m, cu, d, n) =>
-        underNone(after(60))(m, cu, d, n).map((x) =>
+        underNone(exceeded(60))(m, cu, d, n).map((x) =>
           m === "NONE" && x.method === "A" ? { ...x, status: "fail" as const, message: "no" } : x,
         );
       for (const [one, serve] of [
-        [underNone(after(120)), aFails],
-        [underNone(after(120)), allPass],
-        [allPass, underNone(after(60))],
+        [underNone(exceeded(120)), aFails],
+        [underNone(exceeded(120)), allPass],
+        [allPass, underNone(exceeded(60))],
       ] as const) {
         const err = await stop(one, serve);
         expect(String(err)).toContain("al-runner-v3-entries-warmup-disagrees");
@@ -2416,7 +2416,7 @@ describe("M1 (build review r1): a warm-up row R612 does not keep refuses by name
                   ...x,
                   status: "error" as const,
                   notRun: true,
-                  message: `NotRun: out-of-scope: ${after(secs)}`,
+                  message: `NotRun: out-of-scope: ${exceeded(secs)}`,
                 }
               : x,
           );
