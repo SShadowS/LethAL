@@ -1,6 +1,6 @@
 # PR-893: inputs that change during an al-runner v3 run (R1435)
 
-Written 2026-12-15 by lethal-bugs, on lethal/pr-888 (de5f3c7d7). Rulings by the orchestrator, same day. Version 6 (approved by the orchestrator as version 5, with two additions), after three adversarial reviews (nine, eight and six findings, all in). The last one: safe to build with its six points in, once the alc trace is done. Nothing is built yet.
+Written 2026-12-15 by lethal-bugs, on lethal/pr-888 (de5f3c7d7). Rulings by the orchestrator, same day. Version 6 (approved by the orchestrator as version 5, with two additions), after three adversarial reviews (nine, eight and six findings, all in). The last one: safe to build with its six points in, once the alc trace is done. Version 7: stage 1 is built, and its code review corrected the part on the sidecar and the licence.
 
 **The promise:** every verdict that a session measures comes from the same source, test project, packages and al-runner binary. A session that sees a change stops and says which verdicts stand.
 Rows carried by `--resume` follow resume's own rules (below).
@@ -105,19 +105,34 @@ So the reference digest joins `RecheckIdentity`, and `ruleDSameBuild` compares i
 After a stop by B: the old files are back, batch 1 is carried; the new files stay, resume refuses.
 
 ## The binary and the files passed to it
-The al-runner binary, the file passed as `--dotnet-sidecar` and the `--license` file are read again by every new process.
+Every new process reads the al-runner binary, the file passed as `--dotnet-sidecar` and the `--license` file. **The last two are also read by a daemon that already runs** (corrected after stage 1's review; versions 1 to 6 said "by every new process" only):
+- **The sidecar:** a daemon starts a new one when the last one's session left it dirty. Measured: 20 sessions with Newtonsoft, 20 starts (R1357).
+- **The licence:** `run_license` (`alrunner-cli/src/run.rs`, c45721d7d) reads the `--license` file on every request. Read from the source, not traced yet.
+
 - At the session's start: remember each file's size, mtime, ctime and inode, THEN its sha256 (for the binary, the stat comes before the gate check's hash).
 - **A daemon:** compare after its ready line, before its first request. On a difference: close the daemon, then throw, because it is not registered yet and nobody else would close it.
 - **A one-shot call** (`spawnCodeunit`): compare after the process has ended, before its answer is read, also when the spawn itself failed.
 - Same stat: pass. Another stat: hash the file; the same sha256 passes, and the new stat is remembered.
-- A difference, or a file that cannot be read: `AlRunnerV3InputChangedError`. **The earlier verdicts stand:** this process gave no answer that was used, every earlier one passed its own comparison, and a running daemon keeps the binary it was started from.
+- A difference, or a file that cannot be read: `AlRunnerV3InputChangedError`.
+  - **The binary: the earlier verdicts stand.** This process gave no answer that was used, every earlier one passed its own comparison, and a running daemon keeps the binary it was started from.
+  - **The sidecar or the licence: doubtful.** The batch is taken back, because one of its daemons may have read the new file. Batches proven before it stand.
+- **Check A compares the sidecar and the licence too,** after a batch's last request. It does not compare the binary: a run whose last daemon still had the old one is sound.
 - **The licence file:** the new comparison's hash stays in memory, and the error says only "the licence file changed". R956 stays (ruled): the report and the run row carry the licence's path and sha256, and the build name its first 8 digits. This task adds no new place.
   The session's first hash is compared with the one that the preflight took, so a change between the two is found.
 - **Why after the start:** with a comparison before it, a file replaced between the two would run unseen.
 
 ## The new error must not be lost
-It is judged "stand" in `late-error.ts`, with that reason beside it. A live call turns most errors into text, and then two failed calls end the run as "cannot say". So it joins the list in `sendKillPairOn` that lets
+It is judged in `late-error.ts`: "stand" for the binary, "doubtful" for the other two. A live call turns most errors into text, and then two failed calls end the run as "cannot say". So it joins the list in `sendKillPairOn` that lets
 `AlRunnerV3UnprovenBatchError` through by name. In `spawnCodeunit` it is thrown outside the block that turns a failed spawn into `spawnError`.
+
+**A left-out dependency must not be lost either** (stage 1's review). It closes its daemon, and a planned stop of the lanes can drop the error. So the backend remembers the batch's first one, and check A throws it again. A deploy clears it.
+
+## When check A itself finds the change
+The rule of PR-887 keeps one meaning: an error before the first verdict rejects, with no report (the orchestrator's ruling).
+- **The batch had already ended in a way that gives a report of its own** (a hang, a stop by budget, memory or signal): that ending and its reason stay, also without a verdict, and the change is named beside it.
+- **Otherwise, with no verdict yet:** the run rejects with check A's error.
+- A session that was latched before keeps its first reason; the change is added to its end. The change is always in the log too.
+- The catch does not run check A a second time when check A itself threw.
 
 ## A file that is only touched
 Same bytes with a new time pass A, B and the binary's comparison: B compares contents, the other two hash when the stat differs.
@@ -138,8 +153,8 @@ No verdict, count or warning of a run without such a change moves, and no figure
 6. A change in batch 2 before its first verdict: batch 1 stands. Red: drop `provenThrough`.
 7. A batch that ends on "cannot say" while a file changed: doubtful. Red: no check A in the catch.
 8. Batch 2's deploy fails with a compile error: the report's answer is the one it gives today. Red: run the catch's check A always.
-9. The binary, the sidecar and the licence file, each replaced before a daemon's start: no request is sent, and the process is closed. Before a one-shot call: its answer is not used. Red: each comparison taken out alone; drop the close.
-10. The binary replaced while a daemon runs, and no new process starts: nothing stops. Red: compare on every request.
+9. The binary, the sidecar and the licence file, each replaced before a daemon's start: no request is sent, and the process is closed. Before a one-shot call: its answer is not used. The binary says "stand", the other two "doubtful". Red: each comparison taken out alone; drop the close; judge all three alike.
+10. The binary replaced while a daemon runs, and no new process starts: nothing stops, and check A passes. The sidecar or the licence replaced then: check A refuses, doubtful. Red: compare on every request; compare the binary in check A too; compare none there.
 11. Touched, same bytes, for A, B and the binary: nothing stops. Red: compare the stat only.
 12. A package changed between the main run's end and each recheck: no row moves, and the report names the dropped recheck and the reason. Red: take the digest out of `ruleDSameBuild`.
 13. The new error through a live call says "stand". Red: take it out of the list that is let through.
@@ -159,6 +174,8 @@ No verdict, count or warning of a run without such a change moves, and no figure
 27. A baseline stored with another resource file, or by a run without the list: not lent, the baseline runs again. Red: take the condition out of the query.
 28. A `SessionUnsafeError` out of a batch while a file changed: the batch is taken back. Red: run the catch's check A for other errors only.
 29. The sidecar and the licence file replaced between the main run's end and a recheck: the recheck is dropped. Red: compare the packages only.
+30. Check A finds a change before the first verdict: after a memory stop the report stays and names the change; without a stop the run rejects. A latched session keeps its first reason and names the change after it. Red: only a run with a verdict keeps its report; every failed check keeps one; do not add to the reason.
+31. A left-out dependency, then check A twice: both refuse; after a deploy it passes. Red: do not remember it; do not clear it.
 
 ## Cost
 A: one more bound check per lane and batch. B: one digest at the start and one per deploy (about 0.1 s for 70 MB of packages). The binary and the two files: three stats per daemon start and per one-shot call. Measured on a Document Output run.
