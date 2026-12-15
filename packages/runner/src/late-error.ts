@@ -1,23 +1,13 @@
 import {
-  AlRunnerServeDuplicateRowError,
-  AlRunnerServerStartEofError,
-  AlRunnerServerStartError,
-} from "./al-runner-server";
-import {
-  AlRunnerV3BaselineUniformlyRefusedError,
-  AlRunnerV3CompileRefusedError,
   AlRunnerV3DependencySkippedError,
   AlRunnerV3EchoDropError,
   AlRunnerV3LoginReplayError,
   AlRunnerV3NoCoverageCallReusedError,
-  AlRunnerV3ServeFallbackWarmupError,
   AlRunnerV3ServeStopUnsetError,
   AlRunnerV3StopGroupsError,
   AlRunnerV3UnprovenBatchError,
 } from "./al-runner-v3-backend";
 import { AlRunnerV3EntriesRefusedError } from "./al-runner-v3-entries";
-import { AlRunnerV3SeedError } from "./al-runner-v3-seed";
-import { AlRunnerV3CoverageJoinError } from "./al-runner-v3-sleep";
 import { ParallelStopError } from "./parallel-queue";
 import { LATE_V3_ERROR_REASON_PREFIX, type SessionOutcome } from "./report";
 import { TestAppDriftedError } from "./test-membership";
@@ -32,44 +22,26 @@ export class TwoFailedRunsError extends Error {
 
 /**
  * PR-887 (R1432): can the verdicts recorded before a late al-runner v3 error be trusted?
- * - `stand`: yes, nothing of the failed call was used and every earlier answer passed the same checks.
+ * - `stand`: yes, the error is about LethAL's own request or state, so it says nothing about al-runner or the machine.
  * - `doubtful`: no, not all: the last requests before the error may have read what the error is about.
- * - `unknown`: nobody has judged this error.
+ * - `unknown`: the error may be the first sign that something changed since an earlier batch, or nobody has judged it.
  */
 export type LateErrorTrust = "stand" | "doubtful" | "unknown";
 
-/**
- * The refusals of an entries answer that were judged one by one; a new code is `unknown` until it is.
- * Judged and NOT here: `al-runner-v3-entries-warmup-disagrees`. A new daemon that answers the baseline differently may
- * be the first sign of a change on this machine that no file check covers (a package folder al-runner also searches).
- * Nor `al-runner-v3-entries-warmup-dirty` (R1433): a warm-up is compared with its own batch's baseline only, so the test
- * that times out or is refused here may have passed in an earlier batch, before such a change.
- */
-const STANDING_CODES: ReadonlySet<string> = new Set([
-  "al-runner-v3-entries-batch-refused",
-  "al-runner-v3-entries-no-baseline-rows",
-  "al-runner-v3-resources-hash-mixed",
-]);
+/** LethAL's own map has no baseline rows for a codeunit; nothing was sent. */
+const STANDING_CODE = "al-runner-v3-entries-no-baseline-rows";
 
 /**
- * Not here for the same reason: `AlRunnerV3DependencyMissingError` (a dependency earlier daemons found is gone) and
- * `TestAppError` (its `compile-failed` is also "the test dir changed while its copy was compiled").
+ * Only errors about LethAL itself (R1433). An answer of al-runner that is refused, a daemon that does not start and a
+ * later batch that is refused are NOT here: nothing compares one batch's baseline with the one before, and the al-runner
+ * binary and the package folders are not checked again during a run, so each may be the first sign that one changed.
  */
 export const STANDING_TYPES = [
-  AlRunnerServeDuplicateRowError,
-  AlRunnerServerStartEofError,
-  AlRunnerServerStartError,
-  AlRunnerV3BaselineUniformlyRefusedError,
-  AlRunnerV3CompileRefusedError,
-  AlRunnerV3CoverageJoinError,
-  AlRunnerV3EchoDropError,
-  AlRunnerV3LoginReplayError,
-  AlRunnerV3NoCoverageCallReusedError,
-  AlRunnerV3SeedError,
-  AlRunnerV3ServeFallbackWarmupError,
-  AlRunnerV3ServeStopUnsetError,
-  AlRunnerV3StopGroupsError,
-  TwoFailedRunsError,
+  AlRunnerV3EchoDropError, // its own encoding compared with itself; nothing sent
+  AlRunnerV3LoginReplayError, // a setting without its build fact; no daemon started
+  AlRunnerV3NoCoverageCallReusedError, // its own cached call was made without coverage
+  AlRunnerV3ServeStopUnsetError, // its own stop setting is missing
+  AlRunnerV3StopGroupsError, // the shape of its own request, or a setting without its build fact; nothing sent
 ] as const;
 
 /** A lane stop holds every lane's error: the worst of them decides, whichever came first. */
@@ -89,7 +61,7 @@ export function lateErrorTrust(err: unknown): LateErrorTrust {
   )
     return "doubtful";
   if (err instanceof AlRunnerV3EntriesRefusedError)
-    return STANDING_CODES.has(err.code) ? "stand" : "unknown";
+    return err.code === STANDING_CODE ? "stand" : "unknown";
   return STANDING_TYPES.some((t) => err instanceof t) ? "stand" : "unknown";
 }
 

@@ -23,7 +23,8 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
   a stored baseline does not say which test ran first. Across a BC restart that resume carries no survivor. Results of BC backends do not change.
 - **al-runner v3: a clearer stop when a test reaches the time limit without any mutant** (PR-888, R1433). Such a test still stops the run when a mutant needs its codeunit. The run now stops as
   `al-runner-v3-entries-warmup-dirty`, where it often said `al-runner-v3-entries-warmup-disagrees`, and the message names the test and the way out: leave its test file out with `--tests-only`.
-  When `al-runner-v3-entries-warmup-dirty` comes late in a run, the report says that LethAL cannot say whether the verdicts so far stand.
+  Also: when an error ends a run late, the report now says that the verdicts so far stand only if the error is about LethAL's own request. For a refused answer, a daemon that does not start and other signs
+  of a possible change on the machine it says that LethAL cannot say. The verdicts are kept in both cases.
 - **al-runner v3: an error late in a run no longer costs the report** (PR-887, R1432). Once a test has decided a mutant, any error that ends the run gives a `quarantined` report and exit code `3`, where
   it gave no report and exit code `1`. The reason names the error and says whether the verdicts so far stand, or that LethAL cannot say. Two errors make the last verdicts doubtful: source or test files that
   changed during the run, and a dependency that al-runner left out. Then that batch's verdicts become errors and the next run measures them again; before, a resume carried them. When no verdict is left,
