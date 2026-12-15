@@ -114,6 +114,8 @@ The scan does not see a first test that is not green, or one that only the objec
   - reach undecided for an added test, and still reached when the added test comes before the one that hit the line; the order against the ledger;
   - a format 3 snapshot not reused; a stored baseline that passes its re-check.
 - Live on v3: the probe's login, `OnRun` and trigger variants. Every mutant that the checking test can see is `killed` in both orders.
+  Done on e00abc607 with edge-c45721d7d (`/coord/handoff/PR-886/run-3.log`, `trigger-3.log`). With the checking test second, wrong survivors before and after: login 8 and 0, `OnRun` 6 and 0,
+  trigger 5 and 0; with a refused first test 2 and 0. When no test checks the result, all 7 still read `survived`.
 - **Leg C pins what this rests on:** `OnRun` lines and login lines are under the codeunit's first test and no other, for a first test that is green, red, refused or
   stopped at the CPU limit, one-shot and through the daemon. lethal-code adds it (shared with PR-882).
 - DO: the next full run. 176 login mutants read `survived` in PR-780's run; that run says how many were wrong. In PR-780 no tail test was unstable, so no
