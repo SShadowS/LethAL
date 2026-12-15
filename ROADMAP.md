@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**74 of 1410 records have work left (`tracked: PR-NNN` names the coord task).**
+**74 of 1411 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -465,6 +465,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1435** · al-runner v3: in a run of several batches, a changed package folder between two batches and a replaced al-runner binary at any time are not seen, so the later verdicts come from other inputs and nothing says so · [R1435.md](docs/roadmap/R1435.md) · tracked: PR-898
 - **R1438** · A test project that is itself a link: LethAL's rewrite of app.json paths is written into the user's own app.json · [R1438.md](docs/roadmap/R1438.md) · done (03f1f3e24)
 - **R1444** · BC on Linux answers IsSaaSInfrastructure = Yes, so an app that asks it takes its cloud path: 47 DO tests that pass on al-runner fail on BC under LethAL for that reason alone (shown by one pass with the answer changed) · [R1444.md](docs/roadmap/R1444.md) · closed 2026-12-15 — cause shown, nothing to fix in LethAL or al-runner; reopen if the image changes its…
+- **R1449** · A report layout, resource folder or logo outside the project's own folder is not in LethAL's copy: the app under test is then silently built with a layout that alc makes, and a copied test project stops · [R1449.md](docs/roadmap/R1449.md) · closed 2026-12-15 — 0 of 917 projects here name such a path; reopen at the first project that does, and build…
 
 ## Product gaps a real project hits
 
