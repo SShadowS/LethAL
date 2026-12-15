@@ -256,7 +256,7 @@ export function createProgressRenderer(
         // server1 suspend log could not vouch for the window (`reason: "sleep"`), which says so instead.
         write(
           event.reason === "sleep"
-            ? `TIER SLOWDOWN GUARDED OUT (nothing stopped): passing tests at ${event.median.toFixed(1)}x their baseline over ${Math.round(event.spanMs / 60_000)} min, but the server1 suspend log cannot vouch for that window (a suspend or a log gap inside it).`
+            ? `TIER SLOWDOWN GUARDED OUT (nothing stopped): passing tests at ${event.median.toFixed(1)}x their baseline over ${Math.round(event.spanMs / 60_000)} min, but the host's suspend log cannot vouch for that window (a suspend or a log gap inside it).`
             : `TIER SLOWDOWN GUARDED OUT (nothing stopped): passing tests at ${event.median.toFixed(1)}x their baseline over ${Math.round(event.spanMs / 60_000)} min, but host CPU pressure ${event.psi === null ? "unreadable" : `${event.psi.toFixed(1)}%`}.`,
         );
         break;

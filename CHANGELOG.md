@@ -18,7 +18,8 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
   test is its codeunit's first, it still stops, and the error names the test and says what is missing, and what to do where a change to the test helps. No run that finished before changes.
 - **al-runner v3: a table trigger in a table that no test reached now reads `no-coverage`, not `survived`** (PR-882, R1427). Such a mutant ran every passing test of the suite, and then counted as a survivor. Now
   it does not run when every baseline test has a coverage answer and none of them, whatever its result, has a line in that table. What you see: fewer `survived`, more `no-coverage`, a shorter run, and a score that goes
-  up a little, because `no-coverage` is not in it. **No test got better.** Each such mutant carries a note that ends in `[v3-no-test-in-table]` and says how many
+  up a little, because `no-coverage` is not in it. **No test got better.** On one large project the score went from 41.1 % to 41.7 %. Business Central's own coverage agrees for every passing test that it could measure. Some passing tests
+  failed there or were not run there, and the 203 tests that al-runner refused or that failed on al-runner were not run there either. Each such mutant carries a note that ends in `[v3-no-test-in-table]` and says how many
   tests did not pass; the run's summary counts them. Any doubt keeps the old way: one test without an answer, or a refused test with a line in the table. Code that runs at install is not measured; a mutant is not
   active there. `--confirm-from` sends one such mutant per table to BC, for at most 12 tables, and `confirm-merge` says first if BC contradicts al-runner there. Results of BC backends do not change.
 - **al-runner v3: a mutant in code that runs before a codeunit's first test is now run against the codeunit's other tests too** (PR-886, R1431).
@@ -198,6 +199,9 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 
 - **al-runner v3: LethAL no longer changes report layouts in your test project** (PR-898, R1435). When LethAL compiled the test app, the AL compiler created missing RDLC and Word layout files in your project and rewrote those that did
   not fit the report's dataset. Now it leaves them alone, and tests run with the layouts you have. **A run can now stop on a missing layout file** (AL1081) where it was created before. The error names the file: build the test app once yourself, or commit the file.
+- **On al-runner v3, a restarted daemon no longer compiles the app again because of LethAL's own cross-checks** (R1443). LethAL runs some test codeunits once more in a process of their own, and each left a compiled copy that nothing read again; al-runner keeps four per project.
+  On a large app that cost one extra compile in the baseline (49 s in one run). No verdict changes.
+- **Messages no longer name servers, hosts or folders that exist only where LethAL is developed** (R1442). They say what the server or the machine does instead.
 - **On al-runner v3, a mutant that only a failing baseline test reaches is now an `error` that names the test** (R1428). LethAL dropped what a
   failing test had reached, so such a mutant read `survived` in a table trigger and a plain `no-coverage` elsewhere, as if your suite had a gap.
   If a baseline test fails in your run, some `survived` and `no-coverage` mutants can move to `error`, and the score can change with them. In a

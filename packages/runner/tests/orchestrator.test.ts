@@ -6624,7 +6624,9 @@ describe("runSession — Layer 5A deployment identity", () => {
     expect(err).toBeInstanceOf(UpgradeNotRestoredError);
     const msg = err instanceof Error ? err.message : "";
     expect(msg).toContain("could not be restored"); // BC's own text, verbatim
-    expect(msg).toContain("bc-linux-setup.ts");
+    // the recovery steps, and where they are written down (R1442: no server or script of ours)
+    expect(msg).toContain("in dependency order, each at a version above its stranded row");
+    expect(msg).toContain("docs/using-lethal-from-an-agent.md");
     expect(msg).toContain("tests app");
   });
 
