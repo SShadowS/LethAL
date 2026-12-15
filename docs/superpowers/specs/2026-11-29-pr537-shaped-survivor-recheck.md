@@ -197,3 +197,6 @@ SR and SR-first do not change. R1431's rule also covers state that the first tes
 - **The order:** amendment 4's rule, for three sessions: each is judged, and its failures printed, before the next starts.
 - **Not covered by any session:** a later green test that runs alone behind a refused one and does its own setup. It needs a refused test and a session of its own.
 - **From the first live run on this table is frozen:** a difference is a finding.
+
+**Result (2026-12-15, 5563e6153, al-runner edge-c45721d7d, leg SR alone):** as predicted, all three sessions. So `SingleInstance` state does live from the first test to the third. With the rule off SR-first throws and ends the leg, so SR-carry
+was also run with the rule off and SR-first left out: all 4 `survived`, with no `coveredByStart` and no recheck.

@@ -613,7 +613,7 @@ R332 and R849, equal per mutant to a pre-committed expected file. It was recorde
 - **A third session, `SR-carry` (R1431, amendment 6):** the same target, with state that the first test leaves in a `SingleInstance` codeunit (`SR_CARRY_FILES`, with its own sha256). `A_FillsCache` runs the target's code and
   checks nothing; `C_ValueIsRight` only reads the kept value. Its 4 mutants are killed by `C_ValueIsRight` in the main pass, reproduced, with `coveredByStart` exactly `[Shaped Carry Tests.B_Unrelated, Shaped Carry Tests.C_ValueIsRight]`.
   No test codeunit has an Initialize guard, so the recheck does not start, and the report has no `shapedRecheck`: without R1431's rule all 4 survive. The baseline is one-shot, as SR's, and the warning set is SR's.
-  Same judge, another table (`SR_CARRY_TABLE`). No baseline file. PREDICTED until its first live run.
+  Same judge, another table (`SR_CARRY_TABLE`). No baseline file. Live on 2026-12-15 (edge-c45721d7d) as pre-committed, and with the rule off all 4 `survived`.
 
 ## `--workers N` (R766 step b)
 
