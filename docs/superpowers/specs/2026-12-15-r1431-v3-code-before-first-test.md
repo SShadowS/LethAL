@@ -98,15 +98,18 @@ tests runs the mutated code (it would cover the mutant already), and that code k
 | T | `DataMain` line 22, condition-true | `BlankNoValidateFails` | the codeunit's other green tests |
 
 **Mutants that get `coveredByStart`** (killed + survived): S1, S1E, its two worker runs, ED, DB, K and X's S1 run 3 + 0; L1 2 + 1; MO, MOE 5 + 1; N1, N1E, N1S 4 + 0; WR, WRE 4 + 3;
-T 5 + 1; D1c 12 + 0; TC's three sessions 2 + 0 each. ISO and DBI 3 + 0, or 0 where the codeunit's baseline ran each test alone. None in D1, RC, SR, Y-A, Y-B, DBM, DBI's worker runs and X (d).
-The scan does not see a first test that is not green, or one that only the object fallback adds. A difference from these counts is read and explained before the gate is called a pass.
+T 5 + 1; D1c 12 + 0; TC-on and TC-off 2 + 0; SR-first 4 + 0.
+None in: ISO, DBI, DBI's worker runs and TC-alone (each test is its own request); D1 (no line coverage); Y-A, Y-B and DBM (one test per codeunit); RC and X (d) (the first tests run no mutant's
+code); SR (its new first test runs none either).
+*Corrected after the red run on f0d64abdc and before the next one.* The first version said "none" for SR, because the scan read SR's report after the recheck, where the second test was already in the list.
+It also said 2 + 0 for TC-alone, and left ISO and DBI open. These counts are exact: `check_legs.py` compares every session's report with them and with the control, and any difference is a stop.
 
 **Pinned serve counts do not move:** a mutant's tests of one codeunit go in one entry. Not pinned, may move: the tests left out of an entry, TC-on's cut entries (10, at most 12), durations.
 **No new warning:** every first test in the fixtures has a coverage entry.
 
 ### Amendment 1 (2026-12-15): legs L1 and SR, before any live run of the changed legs
 
-The full gate on f0d64abdc failed in L1 and SR (`/coord/handoff/PR-886/v3-gate.log`). No verdict and no killing test moved. Two pins were behind the fix:
+The full gate on f0d64abdc failed in L1 and SR (`/coord/handoff/PR-886/v3-gate.f0d64abdc-red.log`). No verdict and no killing test moved. Two pins were behind the fix:
 
 - **L1** compares each row's full `coveringTests` with a table that was written before `coveredByStart`. The table stays as it is. The v3 leg now compares it without the tests that the row's own
   `coveredByStart` marks, and compares the marks with a list of their own, per row and exactly. Expected: 0/M0001, 0/M0002 and 0/M0003 (the three `LayoutAlpha` rows) have

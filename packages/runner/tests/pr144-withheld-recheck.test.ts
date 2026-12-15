@@ -1076,6 +1076,8 @@ describe("v3RecheckOf (cli wiring)", () => {
     fail?: Error,
     /** PR-596: the nested report's `timeBudget`. */
     timeBudget?: Record<string, unknown>,
+    /** PR-887: the nested report's quarantine. */
+    quarantined?: { reason: string },
   ) {
     const built: { config: unknown; dir: string }[] = [];
     const ran: SessionConfig[] = [];
@@ -1111,6 +1113,7 @@ describe("v3RecheckOf (cli wiring)", () => {
           dependencySourceSha256: "d",
           validity: { executionContexts: [{ runnerBuild: "v", binarySha256: "b" }] },
           ...(timeBudget !== undefined ? { timeBudget } : {}),
+          ...(quarantined !== undefined ? { quarantined } : {}),
         } as never;
       },
       newStore: () =>
@@ -1184,6 +1187,20 @@ describe("v3RecheckOf (cli wiring)", () => {
     expect(await run({ ...base, stoppedByDaemonChurn: { closes: 10 } })).toBeUndefined();
     expect(await run({ ...base, stoppedByTierSlowdown: { ratio: 3 } })).toBeUndefined();
     expect(await run(undefined)).toBeUndefined();
+  });
+
+  // PR-887 (R1432): the shaped-survivor recheck uses the same runner. Red: drop the `quarantined` check from
+  // `v3NestedMethodRunner`: the nested kills go into a main report that is not quarantined.
+  test("PR-887: a nested session that ended quarantined is a failed recheck, never its rows; all is closed", async () => {
+    const w = wire(section, "al-runner-v3", undefined, undefined, undefined, { reason: "late" });
+    await expect(
+      w.recheck?.runner({
+        targets: [target("M1")],
+        tests: ["T Codeunit.T1"],
+        budgetSeconds: 60,
+      }),
+    ).rejects.toThrow("the nested session ended quarantined: late");
+    expect([w.closed(), w.storeClosed()]).toEqual([1, 1]);
   });
 
   test("PR-256 (rule 2): the nested recheck never carries the stop; a config without the key is unchanged", async () => {

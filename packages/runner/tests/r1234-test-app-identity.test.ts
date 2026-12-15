@@ -17,7 +17,6 @@ import type { RunEvent } from "../src/events";
 import { createEmitter } from "../src/events";
 import { runSession } from "../src/orchestrator";
 import { ResultsStore } from "../src/store";
-import { TestAppDriftedError } from "../src/test-membership";
 import { servedIsInstalled, testAppJson, testAppPackage } from "./helpers/proven-test-app";
 import { scratchDirs } from "./helpers/scratch";
 
@@ -149,7 +148,9 @@ const lastRun = (store: ResultsStore) =>
   (store.db.query("SELECT MAX(id) AS id FROM runs").get() as { id: number }).id;
 
 describe("PR-476 test 5, the al-runner builder: its drift check fires when the test source moves", () => {
-  test("a test-source change after batch 0 is TestAppDriftedError at batch 1 (and nothing throws without it)", async () => {
+  // PR-887 (R1432): on al-runner v3 it ended the run without a report. Batch 0's last requests may have read the moved
+  // source, so that batch is taken back. Red: drop `TestAppDriftedError` from `lateErrorTrust`'s doubtful errors.
+  test("a test-source change after batch 0 is TestAppDriftedError at batch 1: a quarantined report, batch 0 taken back (and nothing without it)", async () => {
     const run = async (move: boolean) => {
       const dirs = await project(true);
       const store = new ResultsStore(":memory:");
@@ -157,20 +158,23 @@ describe("PR-476 test 5, the al-runner builder: its drift check fires when the t
         if (move)
           writeFileSync(join(dirs.testDir, "SandboxTests.Codeunit.al"), `${TESTS_AL}// moved\n`);
       });
-      const out = await runSession({ ...base(store, dirs), backend, maxGuardsPerBatch: 1 }).then(
-        () => undefined,
-        (e: unknown) => e,
-      );
-      return { out, store };
+      return runSession({ ...base(store, dirs), backend, maxGuardsPerBatch: 1 });
     };
     const control = await run(false);
-    expect(control.out).toBeUndefined();
+    expect(control.quarantined).toBeUndefined();
+    expect(control.mutants.some((m) => m.verdict === "error")).toBe(false);
     const moved = await run(true);
-    expect(moved.out).toBeInstanceOf(TestAppDriftedError);
-    const e = moved.out as TestAppDriftedError;
-    expect(e.proven).toStartWith("source:");
-    expect(e.now).toStartWith("source:");
-    expect(e.now).not.toBe(e.proven);
+    const reason = moved.quarantined?.reason ?? "";
+    const [, proven, now] =
+      /TestAppDriftedError: .* proven to be (source:\S+), and at batch 1 it reads (source:\S+)\. /.exec(
+        reason,
+      ) ?? [];
+    expect(proven).toBeDefined();
+    expect(now).toBeDefined();
+    expect(now).not.toBe(proven);
+    expect(reason).toContain("row(s) of batch 0, 1.");
+    expect(moved.mutants.length).toBeGreaterThan(0);
+    expect(moved.mutants.every((m) => m.verdict === "error")).toBe(true);
   });
 });
 

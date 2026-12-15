@@ -17,6 +17,7 @@
  *   names the cause and the discarded mutants; it never reads green.
  */
 import type { ExecutionBackend } from "./backend";
+import { SessionUnsafeError } from "./session-safety";
 
 /** `--workers` above this is refused by name. */
 export const MAX_V3_WORKERS = 8;
@@ -165,6 +166,8 @@ export class ParallelStopError extends Error {
     readonly discarded: readonly string[],
     readonly alsoSeen: readonly string[],
     cause?: unknown,
+    /** PR-887: the errors behind `alsoSeen`, so one that makes verdicts doubtful is found whichever lane threw first. */
+    readonly alsoErrors: readonly unknown[] = [],
   ) {
     super(
       `al-runner-v3 --workers ${workers}: the session stopped: ${causeText}. ${
@@ -204,6 +207,7 @@ export class OrderedCommit {
   private stopInfo: StopInfo | undefined;
   private selfDone = false;
   private readonly also: string[] = [];
+  private readonly alsoErrors: unknown[] = [];
 
   constructor(
     codes: readonly string[],
@@ -271,7 +275,7 @@ export class OrderedCommit {
 
   private closeWith(info: StopInfo): void {
     if (this.stopInfo !== undefined) {
-      this.also.push(info.cause);
+      this.also.push(info.cause); // only `unsafeBreak` comes here after a stop, and it has no error
       return;
     }
     this.stopInfo = info;
@@ -377,7 +381,10 @@ export class OrderedCommit {
   fail(code: string | undefined, err: unknown): void {
     const s = this.stopInfo;
     if (s !== undefined) {
-      if (s.error !== err) this.also.push(messageOf(err));
+      if (s.error !== err) {
+        this.also.push(messageOf(err));
+        this.alsoErrors.push(err);
+      }
       return;
     }
     // A latch already set is the cause (the ruling names it), even if its mutant then throws.
@@ -429,7 +436,14 @@ export class OrderedCommit {
       .filter((i) => !this.committed.has(i))
       .sort((a, b) => a - b)
       .map((i) => this.codes[i] ?? "?");
-    throw new ParallelStopError(this.workers, s.cause, discarded, this.also, s.error);
+    throw new ParallelStopError(
+      this.workers,
+      s.cause,
+      discarded,
+      this.also,
+      s.error,
+      this.alsoErrors,
+    );
   }
 }
 
@@ -716,7 +730,12 @@ export async function runScopeQueue<M extends { readonly mutantId: string }>(o: 
   }
   unwatch?.();
   o.commit.conclude();
-  for (const s of settled) if (s.status === "rejected") throw s.reason;
+  // Only after a benign stop: `conclude()` threw for any other. PR-887: of several errors none is dropped, and a lane
+  // that only met the latch does not hide another lane's own error.
+  const threw = settled.flatMap((s) => (s.status === "rejected" ? [s.reason as unknown] : []));
+  const own = threw.filter((e) => !(e instanceof SessionUnsafeError));
+  if (own.length > 1) throw new AggregateError(own, own.map(messageOf).join(" | "));
+  if (threw.length > 0) throw own[0] ?? threw[0];
   if (pace === undefined && split === undefined) reason = "cap";
   if (split !== undefined && started >= o.lanes) reason = "cap";
   return { started, warmupMs: pace?.warmupMs() ?? 0, reason };
