@@ -44,6 +44,8 @@ The hand build (2026-12-06, `lethal/pr-671` 6200cc370):
 
 The pair is in no symbol tar yet (R1364), so the server needs it published by hand, once, over the dev endpoint: the
 plain target first, then the tests app. A changed fixture needs a new build, a new pin and a new pre-commitment.
+On `bc1` the pair stays published; after an unpublish the target needs a fresh version ([servers.md](servers.md), "The Sandbox Prune pair").
+The gate checks the tests app's pin only. A new build of the target can miss its pin without any change in the source (R1364).
 
 ## A failed run, replayed (R1370)
 
