@@ -716,6 +716,11 @@ lethal clear-quarantine --server http://YourContainer --instance BC
 lethal clear-quarantine --config lethal.config.json
 ```
 
+**If the message says "timed out after headers" (or "aborted at the hard cap ... after headers") and then "the answer stopped
+after N body byte(s) ...: response truncated",** BC began to answer, but the rest did not arrive. The likely cause is a port forward or
+a proxy between LethAL and BC that stalls long answers. On a large project a coverage answer can be longer than 100 KB (estimated from its rows, R1246).
+Connect LethAL to BC directly, by an address that does not go through the forward or proxy, then use the two commands above and run again.
+
 If a publish failed once for a reason that had nothing to do with size (a container restarting,
 say), LethAL will keep refusing files that size. `lethal clear-ceiling` forgets that measurement:
 
