@@ -1703,6 +1703,37 @@ describe("R885: demo data, on the one-shot path", () => {
     expect((await mk({ dotnetSidecar: false }).resumeInputs()).dotnetSidecar).toBe("none");
   });
 
+  // Red: keep the project's path as it was given; or match an own file by its path as given.
+  test("R1435: a test project reached through a link: alc gets the real folder, an own file never counts, a touched outside resource passes and a changed one does not", async () => {
+    const l = await layout();
+    const shared = join(l.root, "shared", "r.txt");
+    await mkdir(join(l.root, "shared"));
+    await writeFile(shared, "r");
+    await writeFile(
+      join(l.testDir, "app.json"),
+      JSON.stringify({
+        id: "ff7935bb-9fe2-4f7a-adf3-aa7132a41fe7",
+        name: "Tests",
+        resourceFolders: ["../shared"],
+      }),
+    );
+    await mkdir(join(l.root, "elsewhere"));
+    const testDir = join(l.root, "elsewhere", "Tests");
+    await symlink(l.testDir, testDir);
+    const alc = fakeAlc();
+    const b = backendOf({ ...l, testDir }, fakeV3(allPass).spawn, alc.io, {
+      ownFiles: [join(testDir, "events.ndjson")],
+    });
+    await b.deploy(l.batch);
+    expect(alc.calls.map((c) => c.project)).toContain(l.testDir);
+    await writeFile(join(l.testDir, "events.ndjson"), "grows during the run");
+    const later = new Date(Date.now() + 60_000);
+    await utimes(shared, later, later);
+    await b.proveBatchEnd();
+    await writeFile(shared, "other");
+    await expect(b.proveBatchEnd()).rejects.toThrow("../shared/r.txt");
+  });
+
   // Red: key resumeInputs on the passed sidecar only (the pre-R1350 `this.sidecarPath`): "none" every time.
   test("R1350: resumeInputs keys the sidecar beside the binary, which al-runner loads whatever the config says", async () => {
     const dir = await mkdtemp(join(tmpdir(), "r1350-"));

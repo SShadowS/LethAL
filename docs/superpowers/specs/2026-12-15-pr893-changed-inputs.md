@@ -74,6 +74,7 @@ A bare name is not enough: `index`, `config` and `description` are files in `.gi
 **What al-runner reads in a project,** as the reason for the rule (`load_manifest_reading` and `load_layout_files` in `al-testrun/src/runtime/mod.rs`; `al-deps/src/load.rs`): `.al`, `app.json`, packages in `.alpackages`, everything under `resourceFolders`, the logo,
 `Translations/**/*.xlf` except `*.g.xlf`, `*.navxdata`, `WebServices.xml` at the root, and layout files that the source names.
 **Resource folders and the logo may lie OUTSIDE the project** (`"../shared"`), and al-runner reads them there. R608 does not see those. They are compared too. A folder that is missing is a state like any other (al-runner skips it), not an error. A link in it is refused, as inside the project.
+**A test project that is itself a link** is allowed, and al-runner gets its real folder. So these paths are resolved from the real folder, and LethAL's own files are matched by their real paths.
 
 The batch's own folder (`active/`) stays strict, as today: nobody but LethAL writes there.
 
@@ -176,6 +177,7 @@ No verdict, count or warning of a run without such a change moves, and no figure
 29. The sidecar and the licence file replaced between the main run's end and a recheck: the recheck is dropped. Red: compare the packages only.
 30. Check A finds a change before the first verdict: after a memory stop the report stays and names the change; without a stop the run rejects. A latched session keeps its first reason and names the change after it. Red: only a run with a verdict keeps its report; every failed check keeps one; do not add to the reason.
 31. A left-out dependency, then check A twice: both refuse; after a deploy it passes. The same for one found beside a failed request. One that the deploy's probe met and dropped: check A passes after the baseline. Red: do not remember it; do not clear it at a deploy, or at the baseline's end.
+32. A test project reached through a link, with an outside resource folder and an own file in it: the real ones are found. Red: resolve from the path as it was given.
 
 ## Cost
 A: one more bound check per lane and batch. B: one digest at the start and one per deploy (about 0.1 s for 70 MB of packages). The binary and the two files: three stats per daemon start and per one-shot call. Measured on a Document Output run.

@@ -269,7 +269,13 @@ import {
   testAppPathRewrite,
   testAppPathWarning,
 } from "./test-app-publish";
-import { LINK_EXCUSED_DIRS, ProjectSymlinkRefusedError, walkFiles, walkFilesSync } from "./walk";
+import {
+  LINK_EXCUSED_DIRS,
+  ProjectSymlinkRefusedError,
+  realPathOf,
+  walkFiles,
+  walkFilesSync,
+} from "./walk";
 
 /**
  * `--version` of a v3 build: `alrunner 3.0.0-alpha.2 (91253f2d6)` (alpha.3 renamed it `al-runner`).
@@ -4489,9 +4495,16 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     if (cfg.isolateTests === true && cfg.isolation === "auto") {
       throw new AlRunnerV3IsolateTestsWithAutoRefusedError();
     }
-    this.cfg = { ...cfg, alRunnerPath: resolveV3Binary(cfg.alRunnerPath) };
+    this.cfg = {
+      ...cfg,
+      alRunnerPath: resolveV3Binary(cfg.alRunnerPath),
+      // R1435: the real folder for alc, al-runner and every comparison: behind a link, `..` is another folder.
+      testDir: realPathOf(resolve(cfg.testDir)),
+    };
     const license = cfg.license === undefined ? [] : [cfg.license.path];
-    this.ownFiles = new Set([...(cfg.ownFiles ?? []), ...license].map((p) => resolve(p)));
+    this.ownFiles = new Set(
+      [...(cfg.ownFiles ?? []), ...license].map((p) => realPathOf(resolve(p))),
+    );
     if (typeof cfg.dotnetSidecar === "string") this.sidecarPath = resolve(cfg.dotnetSidecar); // R886
     this.configuredAlRunnerPath = cfg.alRunnerPath; // PR-685
     this.sidecarBesideSeen = sidecarBesideBinary(cfg.alRunnerPath, this.cfg.alRunnerPath);
@@ -8856,11 +8869,9 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       throw new AlRunnerV3UnprovenBatchError(`an .al file in ${dir} changed after the alc proof`);
     }
     const activeOtherDrift = await linkIsUnproven(
-      otherFilesDrift(
-        dir,
-        listOtherFiles(dir, OTHER_FILES_UNBOUND, false),
-        proof.activeOther,
-      ).then((d) => d ?? ""),
+      otherFilesDrift(dir, listOtherFiles(dir, OTHER_FILES_UNBOUND, false), proof.activeOther).then(
+        (d) => d ?? "",
+      ),
       `${dir} after the alc proof`,
     );
     if (activeOtherDrift !== "") {

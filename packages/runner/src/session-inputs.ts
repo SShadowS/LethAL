@@ -9,7 +9,7 @@ import { createHash } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { type OtherFile, listOtherFiles, otherFileOf } from "./baseline-snapshot";
-import { LINK_EXCUSED_DIRS, assertNoUnexcusedLinks, walkFilesSync } from "./walk";
+import { LINK_EXCUSED_DIRS, assertNoUnexcusedLinks, realPathOf, walkFilesSync } from "./walk";
 
 const slashes = (p: string): string => p.replaceAll("\\", "/");
 
@@ -39,16 +39,18 @@ function namedInAppJson(testDir: string): { folders: string[]; logo: string | un
 }
 
 /**
- * The test project's compared files, but for its `.al` files and app.json (hashed on their own), by their path from
- * `testDir`. A resource folder or a logo outside the project is in it (`../shared/x.txt`), because al-runner reads it
- * there. `own`: absolute paths never compared: what LethAL writes during the run, and the licence file, whose hash must not
- * reach the stored list. A named folder that does not exist is no error: al-runner skips it, and one that appears is a change.
+ * The test project's compared files, but for its `.al` files and app.json (hashed on their own), by their path from its
+ * REAL folder, which is the one al-runner gets: a project reached through a link has another `..`. A resource folder or a
+ * logo outside the project is in it (`../shared/x.txt`), because al-runner reads it there. `own`: real paths
+ * (`realPathOf`) never compared: what LethAL writes during the run, and the licence file, whose hash must not reach the
+ * stored list. A named folder that does not exist is no error: al-runner skips it, and one that appears is a change.
  */
 export async function listTestInputs(
-  testDir: string,
+  projectDir: string,
   own: ReadonlySet<string>,
   withSha: boolean,
 ): Promise<Map<string, OtherFile>> {
+  const testDir = realPathOf(resolve(projectDir));
   const out = await listOtherFiles(
     testDir,
     (rel) => rel.toLowerCase() === "app.json" || excepted(rel) || own.has(resolve(testDir, rel)),
@@ -65,16 +67,17 @@ export async function listTestInputs(
     if (statSync(base, { throwIfNoEntry: false })?.isDirectory() !== true) continue;
     const walk = walkFilesSync(base, { links: "refuse" });
     assertNoUnexcusedLinks(base, walk.skippedLinks);
+    const real = realPathOf(base);
     for (const f of walk.files) {
       const path = join(base, f);
-      if (excepted(slashes(f)) || own.has(path) || keyOf(path) === "app.json") continue;
+      if (excepted(slashes(f)) || own.has(join(real, f)) || keyOf(path) === "app.json") continue;
       out.set(keyOf(path), otherFileOf(path, withSha));
     }
   }
   if (logo !== undefined) {
     const path = resolve(testDir, slashes(logo));
     const key = keyOf(path);
-    if (!listed(key) && !underGit(key) && !own.has(path))
+    if (!listed(key) && !underGit(key) && !own.has(realPathOf(path)))
       if (statSync(path, { throwIfNoEntry: false })?.isFile() === true)
         out.set(key, otherFileOf(path, withSha));
   }
@@ -95,14 +98,17 @@ export interface SessionInputs {
 export const sortedRecord = (entries: Iterable<readonly [string, string]>) =>
   Object.fromEntries([...entries].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
 
-/** Each file that differs, with what happened to it. */
+/** Each file that differs, with what happened to it; not those in `except`. */
 export function changedFiles(
   was: Readonly<Record<string, string>>,
   now: Readonly<Record<string, string>>,
+  except: ReadonlySet<string> = new Set(),
 ): string[] {
   return [...new Set([...Object.keys(was), ...Object.keys(now)])].sort().flatMap((f) => {
-    if (was[f] === now[f]) return [];
-    return [`${f} (${was[f] === undefined ? "added" : now[f] === undefined ? "removed" : "changed"})`];
+    if (was[f] === now[f] || except.has(f)) return [];
+    return [
+      `${f} (${was[f] === undefined ? "added" : now[f] === undefined ? "removed" : "changed"})`,
+    ];
   });
 }
 
