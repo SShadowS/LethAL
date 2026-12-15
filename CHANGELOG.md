@@ -16,7 +16,8 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 - **al-runner v3: a mutant in code that runs before a codeunit's first test is now run against the codeunit's other tests too** (PR-886, R1431).
   al-runner runs the login and the test codeunit's `OnRun` once, before the first test, and reports that code under the first test only. So such a mutant ran
   against the first test alone, and read `survived` when a later test checked what the code did. Now the codeunit's other green tests run against it as well. What you see: some
-  `survived` become `killed`, more tests run per mutant, and a run takes longer. al-runner does not say which lines came before the first test, so
+  `survived` become `killed`, more tests run per mutant, and a run takes longer. A `survived` can also become `error` or `timeout-killed`, when an added test is
+  refused, is stopped, or is not stable alone under the mutant. al-runner does not say which lines came before the first test, so
   the mutants in the first test's own code get the extra tests too. A mutant's new field `coveredByStart` names them, and they run last. New warning: `coverage-start-unknown`.
   A mutant that only a red, refused or timed-out first test hit is as before. **The first `--resume` after this update runs a fresh baseline for each batch, on BC too,** because
   a stored baseline does not say which test ran first. Across a BC restart that resume carries no survivor. Results of BC backends do not change.

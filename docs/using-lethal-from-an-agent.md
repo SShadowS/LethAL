@@ -545,6 +545,8 @@ codeunit's `OnRun` once, before the codeunit's first test, and reports that code
 - **The field:** a mutant can carry `coveredByStart`, the names in its `coveringTests` that did not hit the mutant themselves.
 - **What it means for such a test:** the code ran before this codeunit's first test, or in it; al-runner does not say which, so this
   test was run as well. It may never run the mutated line, so for a survivor look at the other covering tests first.
+- **What it can change:** a mutant that read `survived` before can read `killed`, and also `error` or `timeout-killed`, when an added
+  test is refused, is stopped, or is not stable alone under the mutant.
 - **What else shows it:** these tests run after the others, and `reachedBy` does not name one for this reason. `lethal explain`
   copies the field to the survivor, and marks a gap's covering test with `coveredByStart: true` when it hit none of the gap's survivors
   itself. A report from a BC backend never has it.
