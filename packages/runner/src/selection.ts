@@ -548,6 +548,12 @@ export interface CoverageSplit {
    * never to "all the failing tests", and then names a red test only when it hit the line itself (R1428).
    */
   readonly lineUncovered: ReadonlySet<string>;
+  /**
+   * R1427. Mutant ids in `uncovered` because no baseline test of the run has any line in their table (`unreachedTables`). A
+   * subset of `uncovered`. They are `no-coverage` with a note, and must not go to the second call against the tests
+   * that are not green: none of those reached the table either, and FALLBACK 2 there would hand them every one.
+   */
+  readonly unreachedTable: ReadonlySet<string>;
 }
 
 /** How `coverageFilter` placed a mutant's covering tests — see `CoverageSplit.attribution`. */
@@ -781,6 +787,8 @@ export function coverageSplitter(a: {
   readonly lineTrusted: (ref: TestMethodRef) => boolean;
   readonly localsAreUnnameable: boolean;
   readonly refused: ReadonlyMap<string, string>;
+  /** R1427: `coverageFilter`'s `isUnreached`. */
+  readonly isUnreached?: ((objectKey: string, m: MutantManifestEntry) => boolean) | undefined;
 }): {
   /** The index of the green rows' own lines. */
   readonly index: CoverageIndex;
@@ -822,7 +830,17 @@ export function coverageSplitter(a: {
     mutants: readonly MutantManifestEntry[],
     by: CoverageIndex,
     warn: (code: string, line: string) => void,
-  ) => coverageFilter(mutants, by, tests, a.nonGreenIndex, a.localsAreUnnameable, a.refused, warn);
+  ) =>
+    coverageFilter(
+      mutants,
+      by,
+      tests,
+      a.nonGreenIndex,
+      a.localsAreUnnameable,
+      a.refused,
+      warn,
+      a.isUnreached,
+    );
   return {
     index,
     unknownStarts,
@@ -869,6 +887,47 @@ export function testsReachingTrigger(
     (byLine ? index.byLine.get(`${objectKey}:${m.reachLine}`) : index.byObject.get(objectKey)) ??
     new Set()
   );
+}
+
+/**
+ * R1427: says of a table (`objectKeyOf`) that NO baseline test of the run, of any outcome, has a line in it. `undefined`
+ * when the run cannot say that of any table: then FALLBACK 2 runs every green test, as before.
+ *
+ * Takes the RAW baseline rows, because what matters is what the indexes leave out. Login code and a test codeunit's `OnRun`
+ * run before its first test, with the mutant active, and their lines stand under that test whatever its outcome (R1431).
+ * So a row without an answer (a timeout) may hide such a line, and one line under a refused test is enough to doubt the table.
+ * A first test that the session does not measure has no row at all. R1431 keeps its lines as the START lines of the rows
+ * after it (`startLinesOf`), so those count too, and a start that is not known is a missing answer.
+ * An EMPTY answer is an answer: the test ran nothing of the app. But if every green test's answer is empty, the join to the
+ * app is in doubt, not the tests.
+ */
+export function unreachedTables(
+  rows: ReadonlyArray<BaselineCoverageRow & { readonly verdict: { readonly outcome: string } }>,
+  o: {
+    /** The tests the baseline had to run. Fewer rows: a test is missing, and nothing can be said. */
+    readonly tests: number;
+    /** R926's condition, as for the line rule. */
+    readonly lineTrusted: (ref: TestMethodRef) => boolean;
+  },
+): ((objectKey: string) => boolean) | undefined {
+  if (rows.length !== o.tests) return undefined;
+  const touched = new Set<string>();
+  const touch = (map: CoverageMap, what: string): void => {
+    for (const e of [...map.entries, ...(map.namingGaps ?? [])])
+      touched.add(objectKeyOf(e.objectType, e.objectId, what));
+  };
+  let greenHasEntry = false;
+  for (const { ref, verdict } of rows) {
+    const { coverage } = verdict;
+    if (coverage?.granularity !== "line" || !o.lineTrusted(ref)) return undefined;
+    touch(coverage, `baseline coverage of ${testKeyOf(ref)}`);
+    if (verdict.outcome === "pass" && coverage.entries.length > 0) greenHasEntry = true;
+  }
+  for (const [test, start] of startLinesOf(rows)) {
+    if (start === "unknown" || start.granularity !== "line") return undefined;
+    touch(start, `start lines of ${test}`);
+  }
+  return greenHasEntry ? (key) => !touched.has(key) : undefined;
 }
 
 export function coverageFilter(
@@ -925,6 +984,11 @@ export function coverageFilter(
    * prints its own lines from the returned split instead.
    */
   warn: (code: string, line: string) => void = (_code, line) => console.warn(line),
+  /**
+   * R1427 (`unreachedTables`): where it says that no test reached the table, a trigger mutant is `no-coverage` and FALLBACK 2
+   * does not run. Only al-runner v3 passes it; absent, nothing changes.
+   */
+  isUnreached?: (objectKey: string, m: MutantManifestEntry) => boolean,
 ): CoverageSplit {
   const byKey = new Map(allTests.map((t) => [testKeyOf(t), t]));
   const covered = new Map<string, TestMethodRef[]>();
@@ -939,6 +1003,7 @@ export function coverageFilter(
   const unplaceable = new Set<string>();
   const refused = new Map<string, string>();
   const lineUncovered = new Set<string>();
+  const unreachedTable = new Set<string>();
   for (const m of mutants) {
     const context = `mutant ${m.mutantId} (${m.file})`;
     const refusal = refusedObjects.get(objectKeyOf(m.objectType, m.codeunitId, context));
@@ -1082,10 +1147,14 @@ export function coverageFilter(
     // lines below, and declining too much is an `error`, where declining too little is a false `survived`.
     const isTableTrigger = isTrigger && normalizeObjectType(m.objectType, context) === "table";
     if ((testKeys === undefined || testKeys.size === 0) && isTableTrigger) {
-      const nonGreenTests = nonGreenIndex?.byObject.get(
-        objectKeyOf(m.objectType, m.codeunitId, context),
-      );
+      const objectKey = objectKeyOf(m.objectType, m.codeunitId, context);
+      const nonGreenTests = nonGreenIndex?.byObject.get(objectKey);
       if (nonGreenTests !== undefined && nonGreenTests.size > 0) {
+        uncovered.push(m);
+        continue;
+      }
+      if (isUnreached?.(objectKey, m) === true) {
+        unreachedTable.add(m.mutantId);
         uncovered.push(m);
         continue;
       }
@@ -1171,5 +1240,6 @@ export function coverageFilter(
     unplaceable,
     refused,
     lineUncovered,
+    unreachedTable,
   };
 }
