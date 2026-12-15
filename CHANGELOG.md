@@ -192,7 +192,7 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 
 ### Fixed
 
-- **On al-runner v3, a restarted daemon no longer compiles the app again because of LethAL's own cross-checks** (R1443). Each cross-check process stored a compiled copy that only it could use, and al-runner keeps four per project.
+- **On al-runner v3, a restarted daemon no longer compiles the app again because of LethAL's own cross-checks** (R1443). LethAL runs some test codeunits once more in a process of their own, and each left a compiled copy that nothing read again; al-runner keeps four per project.
   On a large app that cost one extra compile in the baseline (49 s in one run). No verdict changes.
 - **Messages no longer name servers, hosts or folders that exist only where LethAL is developed** (R1442). They say what the server or the machine does instead.
 - **On al-runner v3, a mutant that only a failing baseline test reaches is now an `error` that names the test** (R1428). LethAL dropped what a

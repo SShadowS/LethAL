@@ -6779,8 +6779,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         activeDir: lane.realActive ?? resolve(lane.activeDir()),
         testDir: this.realTestDir ?? resolve(this.cfg.testDir),
         beforeSpawn: () => this.checkBound(lane),
-        storeCompiled: false,
-        ...(only !== undefined ? { onlyTest: only.test } : {}),
+        // R1443: a whole codeunit is sampled once; a codeunit's single tests can be sampled often, and share one copy.
+        ...(only !== undefined ? { onlyTest: only.test } : { storeCompiled: false }),
       });
     } finally {
       this.memoryRelease(); // a throw anywhere from the mkdir on still gives the hold back
@@ -8108,8 +8108,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     /** R907: a mutant is active for this call (`--skip-after-timeout` only then). Absent: none. */
     readonly mutantActive?: boolean;
     /**
-     * R1443: false when no later process can read this one's compiled app. al-runner stores it under a key that
-     * depends on the selected codeunit and keeps 4 per project, so each such copy pushes out the serve daemon's.
+     * R1443: false when this codeunit will hardly run in a process of its own again. al-runner keeps the compiled app under
+     * a key that depends on the selected codeunit, 4 per project, so a copy that nobody reads can push out the serve daemon's.
      */
     readonly storeCompiled?: false;
   }): Promise<SpawnedCall | { readonly spawnError: string; readonly wallMs: number }> {
@@ -8154,14 +8154,16 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     const started = monoNow();
     this.spawnCount += 1;
     this.transportFrozen = true; // R761
-    const { env } = this.cacheEnv();
     let made: SpawnedCall | { readonly spawnError: string; readonly wallMs: number };
     try {
       const res = await this.spawn(argv, {
         signal: controller.signal,
         // R645: v3 writes coverage.cobertura.xml into its cwd; never the caller's.
         cwd: o.cwd,
-        env: o.storeCompiled === false ? { ...env, ALRUNNER_NO_WORKSPACE_CACHE: "1" } : env,
+        env: {
+          ...this.cacheEnv().env,
+          ...(o.storeCompiled === false ? { ALRUNNER_NO_WORKSPACE_CACHE: "1" } : {}),
+        },
       });
       this.watchTestDataOff(res.stdout, res.stderr); // R885
       made = { res, wallMs: monoNow() - started, timedOut, deadlineMs };

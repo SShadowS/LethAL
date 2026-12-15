@@ -5,12 +5,12 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 const SRC = join(import.meta.dir, "..", "src");
-const OURS = /\bbc[1-6]\b|\bserver1\b|\bdocker1\b|Cronus28\d*|\bkraken\b|\/coord\//i;
+// `BC1..40` are preprocessor symbols, not a server.
+const OURS = /\bbc[1-6]\b(?!\.\.)|\bserver1\b|\bdocker1\b|Cronus28\d*|\bkraken\b|\/coord\//i;
 const ONLY_OURS: Record<string, string> = {
   "bc-host.ts": "the BC on Linux hosts of our own gates and setup script",
   "sleep-log.ts": "the default path of our host's suspend log; no message",
   "al-runner-v3-pins.ts": "evidence notes of the gate's pins",
-  "al-runner-v3-contract.ts": "the gate's facts about al-runner",
 };
 
 /** The lines that name one of them, after Bun's transpiler has dropped the comments. */
