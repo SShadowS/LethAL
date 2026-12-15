@@ -82,6 +82,9 @@ compared across a scheme change. There a byte-identical twin's mutated text cann
   with a moved key ([tables.md](tables.md)). The other six BC ones are listed until their gate next runs, because the
   AL each gate publishes is byte-identical before and after R14. A gate with an older baseline still compares every
   mutant and prints that the scheme changed; any difference is a BLOCK.
+  Also still at scheme 48: the two stored BC reports that the v3 gate's legs D1 and D1c compare with
+  (`docs/measurements/r594/bc3-A.default.report.json` and `bc3-B`). Every verdict is still compared, but 8 twin rows in
+  each are not checked by their text until these are recorded again ("text verified" reads 16, not 24).
 
 ## A v3 baseline row changing on a pinned build (R849)
 
