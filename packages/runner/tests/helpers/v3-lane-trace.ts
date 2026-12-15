@@ -8,6 +8,7 @@ import { join, resolve } from "node:path";
 import { initParser } from "@lethal/engine";
 import type { ServerProcessHandle, ServerSpawnFn } from "../../src/al-runner-server";
 import { AlRunnerV3Backend } from "../../src/al-runner-v3-backend";
+import { resourcesDigest } from "../../src/al-runner-v3-entries";
 import type { ArtifactIo } from "../../src/artifact";
 import type { RunOpts, TestMethodRef, TestVerdict } from "../../src/backend";
 import type { SpawnFn } from "../../src/publisher";
@@ -236,7 +237,9 @@ function fakeServe(ctl: Ctl) {
               const cu = cuOf(e.test);
               const rs = rowsOf(m, cu);
               for (const r of rs) lines.push(testLine(cu, r, String(e.id)));
-              per.push({ type: "entrySummary", entry: e.id, ...count(rs) });
+              // PR-885: as every build from 2dc353892 on answers
+              const resourcesHash = resourcesDigest(e.resources as Record<string, string>);
+              per.push({ type: "entrySummary", entry: e.id, ...count(rs), resourcesHash });
             }
             lines.push(...per);
           } else {
