@@ -1,6 +1,7 @@
 import {
   AlRunnerV3DependencySkippedError,
   AlRunnerV3EchoDropError,
+  AlRunnerV3InputChangedError,
   AlRunnerV3LoginReplayError,
   AlRunnerV3NoCoverageCallReusedError,
   AlRunnerV3ServeStopUnsetError,
@@ -34,10 +35,11 @@ const STANDING_CODE = "al-runner-v3-entries-no-baseline-rows";
 /**
  * Only errors about LethAL itself (R1433). An answer of al-runner that is refused, a daemon that does not start and a
  * later batch that is refused are NOT here: each may be the first sign of a change that nothing compares. Within a batch
- * the files and `packagesDir` are compared before each send. One batch's baseline and packages are not compared with the
- * batch before, and the al-runner binary is hashed once per session.
+ * the files and `packagesDir` are compared before each send, and after its last one (R1435). One batch's baseline and
+ * packages are not compared with the batch before.
  */
 export const STANDING_TYPES = [
+  AlRunnerV3InputChangedError, // R1435: found before any answer of the process that read the changed file was used
   AlRunnerV3EchoDropError, // its own encoding compared with itself; nothing sent
   AlRunnerV3LoginReplayError, // a setting without its build fact; no daemon started
   AlRunnerV3NoCoverageCallReusedError, // its own cached call was made without coverage
@@ -45,12 +47,24 @@ export const STANDING_TYPES = [
   AlRunnerV3StopGroupsError, // the shape of its own request, or a setting without its build fact; nothing sent
 ] as const;
 
+/** The errors that a lane stop or an aggregate holds, or `err` itself. */
+const held = (err: unknown): readonly unknown[] =>
+  err instanceof ParallelStopError
+    ? [err.cause, ...err.alsoErrors]
+    : err instanceof AggregateError
+      ? err.errors
+      : [err];
+
+/** R1435: a dependency line can come after a batch's last check, so such an error can be about a proven batch too. */
+export const reachesProvenBatch = (err: unknown): boolean =>
+  held(err).some((e) =>
+    e === err ? e instanceof AlRunnerV3DependencySkippedError : reachesProvenBatch(e),
+  );
+
 /** A lane stop holds every lane's error: the worst of them decides, whichever came first. */
 export function lateErrorTrust(err: unknown): LateErrorTrust {
   if (err instanceof ParallelStopError || err instanceof AggregateError) {
-    const all = (
-      err instanceof ParallelStopError ? [err.cause, ...err.alsoErrors] : err.errors
-    ).map(lateErrorTrust);
+    const all = held(err).map(lateErrorTrust);
     return all.includes("doubtful") ? "doubtful" : all.includes("unknown") ? "unknown" : "stand";
   }
   // The files are checked before a send, and a dependency line can come after the answer: in both the request before
@@ -79,32 +93,43 @@ export function hasOwnVerdict(
 
 /**
  * The batches a `doubtful` error takes back: the current one, and while that has no verdict of its own yet, every batch
- * back to the last one that has: the last requests before the error were that batch's.
+ * back to the last one that has: the last requests before the error were that batch's. R1435: never one up to
+ * `provenThrough`, the last batch whose files were compared after its last request.
  */
 export function doubtfulBatches(
   outcomes: readonly Pick<SessionOutcome, "verdict" | "carried" | "batchIndex">[],
   current: number,
+  provenThrough = -1,
 ): number[] {
-  const from = outcomes.filter(isOwnVerdict).at(-1)?.batchIndex ?? current;
+  const last = outcomes.filter(isOwnVerdict).at(-1)?.batchIndex ?? current;
+  const from = Math.max(last, provenThrough + 1);
   return Array.from({ length: current - from + 1 }, (_, i) => from + i);
 }
 
 const stoppedOn = (err: unknown): string =>
   `the session stopped on an error (${err instanceof Error ? `${err.name}: ${err.message}` : String(err)}).`;
 
-/** The note on every row of a batch that a `doubtful` error invalidated. */
-export const lateInvalidationNote = (err: unknown): string =>
-  `${stoppedOn(err)} The last requests before it may have read the changed state, so this batch's verdicts are not trusted. The next run measures them again: --resume where it can still carry another verdict, else a run from scratch (R1432).`;
+/**
+ * The note on every row of a batch that a `doubtful` error invalidated. `drift` (R1435): what the check after the batch's
+ * last request found, when another error stopped the batch.
+ */
+export const lateInvalidationNote = (err: unknown, drift?: unknown): string =>
+  `${stoppedOn(err)}${drift === undefined ? "" : ` After it, LethAL found a change: ${drift instanceof Error ? drift.message : String(drift)}`} The last requests before it may have read the changed state, so this batch's verdicts are not trusted. The next run measures them again: --resume where it can still carry another verdict, else a run from scratch (R1432).`;
 
 /** The `quarantined` reason: the error, then what it means for the verdicts so far. */
 export function lateErrorReason(
   err: unknown,
   how:
     | { readonly trust: "stand" | "unknown" }
-    | { readonly trust: "doubtful"; readonly batches: readonly number[]; readonly rows: number },
+    | {
+        readonly trust: "doubtful";
+        readonly batches: readonly number[];
+        readonly rows: number;
+        readonly drift?: unknown;
+      },
 ): string {
   if (how.trust === "doubtful")
-    return `${LATE_V3_ERROR_REASON_PREFIX} ${lateInvalidationNote(err)} Invalidated: ${how.rows} row(s) of batch ${how.batches.join(", ")}.`;
+    return `${LATE_V3_ERROR_REASON_PREFIX} ${lateInvalidationNote(err, how.drift)} Invalidated: ${how.rows} row(s) of batch ${how.batches.join(", ")}.`;
   return `${LATE_V3_ERROR_REASON_PREFIX} ${stoppedOn(err)} ${
     how.trust === "stand"
       ? "The verdicts recorded before it stand (R1432)."

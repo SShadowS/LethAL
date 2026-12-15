@@ -602,6 +602,35 @@ export class AlRunnerV3UnprovenBatchError extends Error {
   }
 }
 
+/**
+ * R1435: a file that every new al-runner process reads (the binary, the passed sidecar, the licence) is not the one the
+ * session started with. Found before any answer of that process is used, so the verdicts before it stand. Never a hash in
+ * the text: the licence's must not go to a new place.
+ */
+export class AlRunnerV3InputChangedError extends Error {
+  constructor(what: string) {
+    super(
+      `al-runner-v3-input-changed: ${what} during the run. The verdicts of one report must come from one setup, so the run stops here (R1435). Put the old file back and use --resume, or start a fresh run.`,
+    );
+    this.name = "AlRunnerV3InputChangedError";
+  }
+}
+
+/** R1435: one such file. `stat` absent: not read yet, so the first comparison hashes. */
+interface HeldFile {
+  readonly what: string;
+  readonly path: string;
+  readonly sha256: string;
+  stat: string | undefined;
+}
+
+/** Size, both times and the inode: a file replaced in place, or by a rename, moves at least one. */
+const fileStatKey = (path: string): Promise<string | undefined> =>
+  stat(path, { bigint: true }).then(
+    (s) => `${s.size}/${s.mtimeNs}/${s.ctimeNs}/${s.ino}`,
+    () => undefined,
+  );
+
 /** R631/R655: a link under a bound root (`ProjectSymlinkRefusedError`) is unproven drift, by path. */
 async function linkIsUnproven<T>(hash: Promise<T>, where: string): Promise<T> {
   return hash.catch((err: unknown) => {
@@ -3437,6 +3466,11 @@ class Lane {
     return this.daemons.size > 0;
   }
 
+  /** R1435: this lane's live daemons, of every mode. */
+  liveDaemons(): Daemon[] {
+    return [...this.daemons.values()];
+  }
+
   /** PR-98: the pids of this lane's daemons (the cgroup lane gate subtracts their resident RSS). */
   daemonPids(): number[] {
     return [...this.daemons.values()].flatMap((d) =>
@@ -4597,6 +4631,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     let gatedRecord: GatedBuild | undefined;
     let binarySha256: string;
     try {
+      const binaryStat = await fileStatKey(this.cfg.alRunnerPath); // R1435: before the hash below
       const gated = await checkGated(this.cfg.alRunnerPath, reported, {
         ...(this.cfg.candidate === true ? { candidate: true } : {}),
         ...(this.cfg.measure !== undefined ? { measure: this.cfg.measure } : {}),
@@ -4643,6 +4678,28 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       this.sidecarPath = sidecar.path;
       // PR-680 (review m2): the file `.gated` names beside the binary (hashed in `sessionSidecarSha` when it matters).
       this.besideSidecarPath = pinnedSidecar(this.cfg.alRunnerPath, gated)?.path;
+      // R1435: taken once, so a second `status()` cannot move the reference. The licence's hash is the preflight's.
+      this.heldFiles ??= [
+        {
+          what: "the al-runner binary",
+          path: this.cfg.alRunnerPath,
+          sha256: gated.binarySha256,
+          stat: binaryStat,
+        },
+        ...(sidecar.path !== undefined
+          ? [
+              {
+                what: "the .NET sidecar",
+                path: sidecar.path,
+                stat: await fileStatKey(sidecar.path),
+                sha256: await sha256OfFile(sidecar.path),
+              },
+            ]
+          : []),
+        ...(this.cfg.license !== undefined
+          ? [{ what: "the licence file", ...this.cfg.license, stat: undefined }]
+          : []),
+      ];
       // R998: a named sidecar that is not the build's own is used, and says so under a code of its own.
       if (sidecar.warning !== undefined)
         this.notify(
@@ -8053,6 +8110,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     const started = monoNow();
     this.spawnCount += 1;
     this.transportFrozen = true; // R761
+    let made: SpawnedCall | { readonly spawnError: string; readonly wallMs: number };
     try {
       const res = await this.spawn(argv, {
         signal: controller.signal,
@@ -8061,15 +8119,56 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         ...this.cacheEnv(),
       });
       this.watchTestDataOff(res.stdout, res.stderr); // R885
-      return { res, wallMs: monoNow() - started, timedOut, deadlineMs };
+      made = { res, wallMs: monoNow() - started, timedOut, deadlineMs };
     } catch (err) {
-      return {
+      made = {
         spawnError: err instanceof Error ? err.message : String(err),
         wallMs: monoNow() - started,
       };
     } finally {
       clearTimeout(timer);
       o.signal?.removeEventListener("abort", onAbort);
+    }
+    await this.assertHeldFiles(); // R1435: outside the try, so it is never read as a failed spawn
+    return made;
+  }
+
+  /** R1435: the files every new al-runner process reads, as `status()` found them. Absent before it: nothing compared. */
+  private heldFiles: readonly HeldFile[] | undefined;
+
+  /**
+   * R1435: called once a process has read them (a daemon after its ready line, a one-shot call after its end) and before
+   * any answer of it is used. After and not before the start: a file replaced between the two would run unseen.
+   */
+  private async assertHeldFiles(): Promise<void> {
+    for (const f of this.heldFiles ?? []) {
+      const now = await fileStatKey(f.path);
+      if (now !== undefined && now === f.stat) continue;
+      const sha = await sha256OfFile(f.path).catch(() => undefined);
+      if (sha !== f.sha256)
+        throw new AlRunnerV3InputChangedError(
+          `${f.what} ${sha === undefined ? "could not be read any more" : "changed"}`,
+        );
+      f.stat = now;
+    }
+  }
+
+  /**
+   * R1435: the bound check after a batch's last request. The check before each send proves every request but the last,
+   * because a daemon reads its packages again on each one. Not counted in `boundChecks` (R652).
+   */
+  async proveBatchEnd(): Promise<void> {
+    for (const lane of this.laneList) {
+      for (const d of lane.liveDaemons()) await this.refuseDaemonDependencySkip(lane, d);
+      try {
+        await this.assertBound(lane);
+      } catch (err) {
+        if (err instanceof AlRunnerV3UnprovenBatchError) throw err;
+        // A deleted app.json gives a plain "no such file": the files are not the proved ones all the same.
+        throw new AlRunnerV3UnprovenBatchError(
+          `the files could not be compared after the batch's last request (${err instanceof Error ? err.message : String(err)})`,
+        );
+      }
     }
   }
 
@@ -8707,7 +8806,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
    * exception is a v3-cpu-stop kill (PR-43): it is not re-sent, so a file change that came and
    * went inside its own send's gap is not caught; a lasting one is caught by the confirm's own
    * bound check. Turning R577 off for v3 would reopen the gap. A lasting change in the LAST
-   * send's gap (now the pair) goes unreported (build review L1). R651's timer outside the
+   * send's gap (now the pair) is caught by `proveBatchEnd` (R1435). R651's timer outside the
    * bracket.
    */
   private async checkBound(lane: Lane): Promise<void> {
@@ -10603,6 +10702,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
           : []),
       ]);
     } catch (err) {
+      await this.assertHeldFiles(); // R1435: a replaced file may be why it did not start
       // R1426: a stop may signal the daemons too (heat-rule.ts does). One killed while it started is then a request that
       // gave no answer, as a daemon's death in a request is, not a failed run. Any other error of a start stays one.
       if (!(err instanceof AlRunnerServerStartEofError) || !(await this.stopSignalArrives()))
@@ -10612,6 +10712,12 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         `[lethal] al-runner-v3-start-ended-by-stop: lane ${lane.index}: a daemon ended while it started and a stop signal came; read as the stop, not as a fault (R1426). ${err.message}`,
       );
       throw new AlRunnerServerRequestError("eof", `a stop signal ended its start (${err.message})`);
+    }
+    try {
+      await this.assertHeldFiles();
+    } catch (err) {
+      await server.close().catch(() => {}); // R1435: not the lane's yet, so nothing else would close it
+      throw err;
     }
     lane.stats.daemons += 1;
     // PR-680 (r5b): the passed sidecar is re-hashed at EACH daemon start (above, before the spawn), not once per session.
@@ -13043,6 +13149,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       }
       if (
         err instanceof AlRunnerV3UnprovenBatchError || // PR-887: files changed: the answer before it may have read them
+        err instanceof AlRunnerV3InputChangedError || // R1435
         err instanceof AlRunnerV3DependencySkippedError ||
         err instanceof AlRunnerV3DependencyMissingError ||
         err instanceof AlRunnerV3SeedError ||

@@ -355,6 +355,7 @@ import {
   hasOwnVerdict,
   lateErrorReason,
   lateErrorTrust,
+  reachesProvenBatch,
   lateInvalidationNote,
 } from "./late-error";
 import {
@@ -10969,6 +10970,8 @@ async function runSessionBody(
 
   const outcomes: SessionOutcome[] = []; // store durability + Task 3 bookkeeping — see `record()`
   let currentBatch = 0; // PR-887: the batch a late error belongs to
+  let scoringBatch = -1; // R1435: the last batch that was deployed and went to `scoreBatch`
+  let provenThrough = -1; // R1435: the last batch whose files were compared after its last request
   const testCosts: TestCostsAcc = new Map(); // PR-247: emitted as `test-costs` before `session-finished`
   // A scan-refused test does not pass, even when every batch carries and no baseline runs (R-236c
   // run 002, review r1 #3); the report fold reads the same fact from `tests-testpage-refused`.
@@ -13105,6 +13108,7 @@ async function runSessionBody(
           addedByStart,
         };
       };
+      scoringBatch = batchIdx;
       const scored = await scoreBatch(scope, {
         batchIndex: batchIdx,
         artifactId: compiled?.artifactId,
@@ -13151,6 +13155,11 @@ async function runSessionBody(
         },
         select,
       });
+      // R1435: every lane has settled, so this is after the batch's last request, whatever `scored` says.
+      if (cfg.backend.proveBatchEnd !== undefined) {
+        await cfg.backend.proveBatchEnd();
+        provenThrough = batchIdx;
+      }
       if (scored === "budget-in-baseline") break; // R955: reported once, after the loop
       if (scored === "unsafe") break; // stop the whole session: no mutant scheduling, no next batch
       if (scored === "nothing-to-run") continue;
@@ -13215,10 +13224,22 @@ async function runSessionBody(
     // a run hours in keeps its report. Every other error still propagates untouched.
     const own = !(err instanceof SessionUnsafeError);
     // A live call turns the backend's refusal into text (`TwoFailedRunsError`): the refusals themselves are judged too.
-    const trust =
-      own && isLocalRunner(caps.kind)
-        ? lateErrorTrust(new AggregateError([caught, ...(cfg.backend.sessionRefusals?.() ?? [])]))
+    // R1435: the batch was running when the error came, so its last request is not proven yet. Never after a failed deploy
+    // (no batch is proved then, and the check would always fail). For a latch's refusal too: it says nothing about files.
+    const drift =
+      scoringBatch === currentBatch && provenThrough < currentBatch
+        ? await cfg.backend.proveBatchEnd?.().then(
+            () => undefined,
+            (e: unknown) => e,
+          )
         : undefined;
+    const judged = new AggregateError([
+      caught,
+      ...(cfg.backend.sessionRefusals?.() ?? []),
+      ...(drift !== undefined ? [drift] : []),
+    ]);
+    const trust =
+      (own || drift !== undefined) && isLocalRunner(caps.kind) ? lateErrorTrust(judged) : undefined;
     const late =
       trust !== undefined &&
       hasOwnVerdict(outcomes) &&
@@ -13226,12 +13247,16 @@ async function runSessionBody(
     // The error itself stays in the log, stack and causes included: before the store write below, which can throw.
     if (late) console.error(`[lethal] al-runner-v3-late-error: ${inspect(caught)}`);
     // A doubtful batch is taken back even when this run rejects: `--resume` would carry its rows and its baseline.
-    const batches = doubtfulBatches(outcomes, currentBatch);
+    const batches = doubtfulBatches(
+      outcomes,
+      currentBatch,
+      reachesProvenBatch(judged) ? undefined : provenThrough,
+    );
     let rows = 0;
     if (trust === "doubtful") {
       failing = true;
       failure = { error: err };
-      const note = lateInvalidationNote(caught);
+      const note = lateInvalidationNote(caught, drift);
       for (const b of batches) {
         emit({ type: "batch-invalidated", batchIndex: b, reason: note });
         rows += cfg.store.invalidateBatch(runId, b, note);
@@ -13242,7 +13267,7 @@ async function runSessionBody(
     }
     if (late) {
       safety.latchUnsafe(
-        lateErrorReason(caught, trust === "doubtful" ? { trust, batches, rows } : { trust }),
+        lateErrorReason(caught, trust === "doubtful" ? { trust, batches, rows, drift } : { trust }),
       );
     } else if (own) {
       failing = true;
