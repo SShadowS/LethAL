@@ -11,6 +11,7 @@ import {
   AlRunnerV3CompileRefusedError,
   AlRunnerV3DependencyMissingError,
   AlRunnerV3DependencySkippedError,
+  AlRunnerV3InputChangedError,
   AlRunnerV3ServeFallbackWarmupError,
   AlRunnerV3ServeStopUnsetError,
   AlRunnerV3UnprovenBatchError,
@@ -48,6 +49,9 @@ describe("PR-887: the trust of a late error", () => {
     expect(lateErrorTrust(new AlRunnerV3ServeStopUnsetError())).toBe("stand");
     expect(lateErrorTrust(drift())).toBe("doubtful");
     expect(lateErrorTrust(new AlRunnerV3DependencySkippedError(["x"]))).toBe("doubtful");
+    // R1435: the binary; then the sidecar or the licence, which a running daemon reads again.
+    expect(lateErrorTrust(new AlRunnerV3InputChangedError("x", false))).toBe("stand");
+    expect(lateErrorTrust(new AlRunnerV3InputChangedError("x", true))).toBe("doubtful");
   });
 
   // Each can be the first sign of a change that no file check covers.

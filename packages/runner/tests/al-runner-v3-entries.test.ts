@@ -4112,11 +4112,11 @@ describe("R651: per-phase wall timers, timing only", () => {
 
 describe("R1435: files that change during a run", () => {
   /** A real file of `r`'s layout as a held file, in the state `status()` leaves it. */
-  const hold = async (r: Rig, what = "the al-runner binary") => {
+  const hold = async (r: Rig, what = "the al-runner binary", readAgain = false) => {
     const path = join(r.l.root, "held");
     await writeFile(path, "old");
     const sha256 = createHash("sha256").update("old").digest("hex");
-    Object.assign(r.b, { heldFiles: [{ what, path, sha256, stat: undefined }] });
+    Object.assign(r.b, { heldFiles: [{ what, path, sha256, readAgain, stat: undefined }] });
     return path;
   };
 
@@ -4170,7 +4170,7 @@ describe("R1435: files that change during a run", () => {
   // Red: put the hash into the text.
   test("the licence's error names the file's kind and holds no hash; a deleted file is named too", async () => {
     const r = await rig();
-    const path = await hold(r, "the licence file");
+    const path = await hold(r, "the licence file", true);
     const textAfter = async (change: () => Promise<void>) => {
       await change();
       const e = await baseline(r.b, SUITE1).catch((x: unknown) => x);
@@ -4197,6 +4197,39 @@ describe("R1435: files that change during a run", () => {
         "dependency skipped: dependency `D` by X (00000000-0000-0000-0000-000000000001) version 1.0.0.0 or higher was not found",
       );
       await expect(r.b.proveBatchEnd()).rejects.toBeInstanceOf(AlRunnerV3DependencySkippedError);
+      // Red: do not remember it: the daemon is closed now, and a planned lane stop can drop the first error.
+      await expect(r.b.proveBatchEnd()).rejects.toBeInstanceOf(AlRunnerV3DependencySkippedError);
+      // Red: do not clear it at a deploy.
+      await r.b.deploy(r.l.batch);
+      await r.b.proveBatchEnd();
+    });
+
+    // Red: do not compare the held files here; or compare the binary too.
+    test("the sidecar or the licence replaced while a daemon runs: refused as doubtful; the binary: not", async () => {
+      for (const readAgain of [true, false]) {
+        const r = await rig();
+        const path = await hold(r, "a file", readAgain);
+        await baseline(r.b, SUITE1);
+        await r.b.prefetchMutants(plans(["M0001"]));
+        await r.b.proveBatchEnd();
+        await writeFile(path, "new");
+        const err = await r.b.proveBatchEnd().catch((e: unknown) => e);
+        if (!readAgain) {
+          expect(err).toBeUndefined();
+          continue;
+        }
+        expect(err).toBeInstanceOf(AlRunnerV3InputChangedError);
+        expect(lateErrorTrust(err)).toBe("doubtful");
+      }
+    });
+
+    test("on the one-shot transport: an unchanged batch passes, a changed one is refused", async () => {
+      const r = await rig({ extra: { transport: "one-shot" } });
+      await r.b.activate("M0001");
+      await r.b.run(ref("A"), OPTS);
+      await r.b.proveBatchEnd();
+      await appendFile(join(r.l.scratch, "active", "Logic.Codeunit.al"), " ");
+      await expect(r.b.proveBatchEnd()).rejects.toBeInstanceOf(AlRunnerV3UnprovenBatchError);
     });
 
     // Red: check lane 0 only (the second); let the plain "no such file" through (the last).
@@ -5228,9 +5261,9 @@ describe("R653 pair", () => {
   });
 
   // Red: drop `AlRunnerV3InputChangedError` from the errors `sendKillPairOn` rethrows.
-  test("R1435: a replaced binary met by the pair's daemon start stops the session", async () => {
+  test("R1435: a pair's send that throws because a file was replaced stops the session", async () => {
     const r = await killed();
-    const changed = () => new AlRunnerV3InputChangedError("the al-runner binary changed");
+    const changed = () => new AlRunnerV3InputChangedError("the al-runner binary changed", false);
     const sent = withRunEntriesThrowing(changed, () => r.b.sendKillPair("M0001", A));
     await expect(sent).rejects.toBeInstanceOf(AlRunnerV3InputChangedError);
   });

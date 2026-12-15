@@ -39,7 +39,7 @@ const STANDING_CODE = "al-runner-v3-entries-no-baseline-rows";
  * packages are not compared with the batch before.
  */
 export const STANDING_TYPES = [
-  AlRunnerV3InputChangedError, // R1435: found before any answer of the process that read the changed file was used
+  AlRunnerV3InputChangedError, // R1435: the binary only (`readAgain` is doubtful): no answer of the changed one was used
   AlRunnerV3EchoDropError, // its own encoding compared with itself; nothing sent
   AlRunnerV3LoginReplayError, // a setting without its build fact; no daemon started
   AlRunnerV3NoCoverageCallReusedError, // its own cached call was made without coverage
@@ -71,6 +71,7 @@ export function lateErrorTrust(err: unknown): LateErrorTrust {
   // the one that met the error may have read the changed state. A drifted test app is read between batches (R495).
   if (
     err instanceof AlRunnerV3UnprovenBatchError ||
+    (err instanceof AlRunnerV3InputChangedError && err.readAgain) ||
     err instanceof TestAppDriftedError ||
     err instanceof AlRunnerV3DependencySkippedError
   )
@@ -109,12 +110,13 @@ export function doubtfulBatches(
 const stoppedOn = (err: unknown): string =>
   `the session stopped on an error (${err instanceof Error ? `${err.name}: ${err.message}` : String(err)}).`;
 
-/**
- * The note on every row of a batch that a `doubtful` error invalidated. `drift` (R1435): what the check after the batch's
- * last request found, when another error stopped the batch.
- */
+/** R1435: what the check after a batch's last request found, beside the reason that the session stopped for. */
+export const foundAfter = (drift: unknown): string =>
+  ` After it, LethAL found a change: ${drift instanceof Error ? drift.message : String(drift)}`;
+
+/** The note on every row of a batch that a `doubtful` error invalidated. `drift`: see `foundAfter`. */
 export const lateInvalidationNote = (err: unknown, drift?: unknown): string =>
-  `${stoppedOn(err)}${drift === undefined ? "" : ` After it, LethAL found a change: ${drift instanceof Error ? drift.message : String(drift)}`} The last requests before it may have read the changed state, so this batch's verdicts are not trusted. The next run measures them again: --resume where it can still carry another verdict, else a run from scratch (R1432).`;
+  `${stoppedOn(err)}${drift === undefined ? "" : foundAfter(drift)} The last requests before it may have read the changed state, so this batch's verdicts are not trusted. The next run measures them again: --resume where it can still carry another verdict, else a run from scratch (R1432).`;
 
 /** The `quarantined` reason: the error, then what it means for the verdicts so far. */
 export function lateErrorReason(

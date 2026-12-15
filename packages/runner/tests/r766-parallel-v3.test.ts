@@ -1305,10 +1305,65 @@ describe("PR-99: the split prefetch, through a session", () => {
         },
       });
       const r = await quiet(() => session(root, stub, { workers, maxGuardsPerBatch: 1 }));
-      expect(ends).toBeGreaterThanOrEqual(2);
+      expect(ends).toBe(2); // Red: ask it again in the catch.
       expect(errorBatches(r)).toEqual([1]);
       expect(r.quarantined?.reason).toContain("row(s) of batch 1.");
+      expect(r.quarantined?.reason).not.toContain("After it");
     });
+
+  // Red: do not add to a latched session's first reason.
+  test("R1435: the session latched, and a file changed: the batch is taken back, and the first reason stays and names the change too", async () => {
+    const root = await project();
+    const events: RunEvent[] = [];
+    const { procOf } = await learn(root);
+    const [bad] = codesOf(procOf, "P2");
+    const stub = new ParStub({ procOf });
+    const verdictUnder = stub.verdictUnder.bind(stub);
+    Object.assign(stub, {
+      proveBatchEnd: () => Promise.reject(aDrift()),
+      verdictUnder: async (lane: number, code: string, ref: TestMethodRef) => ({
+        ...(await verdictUnder(lane, code, ref)),
+        ...(code === bad ? { outcome: "timeout", operation: "in-flight-unknown" } : {}),
+      }),
+    });
+    const r = await quiet(() => session(root, stub, {}, events));
+    expect(decided(r.mutants)).toBe(0);
+    expect(r.quarantined?.reason).not.toStartWith("al-runner-v3-late-error"); // the latch's own reason is first
+    expect(r.quarantined?.reason).toContain("After it, LethAL found a change");
+    expect(r.quarantined?.reason).toContain("row(s) of batch 0.");
+    expect(events.filter((e) => e.type === "batch-invalidated")).toHaveLength(1);
+  });
+
+  // Red: let only a run with a verdict keep its report; or let every failed check keep one.
+  test("R1435: no verdict yet and a file changed: a memory stop keeps its report and names the change; without a stop the run rejects", async () => {
+    const root = await project();
+    const { procOf } = await learn(root);
+    const changed = () => Promise.reject(aDrift());
+    const stopped = new ParStub({ procOf });
+    stopped.refuseFromAsk = 1;
+    Object.assign(stopped, { proveBatchEnd: changed });
+    const r = await quiet(() => session(root, stopped));
+    expect(decided(r.mutants)).toBe(0);
+    expect(r.timeBudget?.stoppedByMemory).toEqual(GUARD_INFO);
+    expect(r.quarantined?.reason).toContain("a file changed");
+    const uncovered = new ParStub({ procOf });
+    const { coverage: _c, ...noCoverage } = uncovered.baselineVerdict({
+      codeunitId: 79100,
+      codeunitName: "Par Tests",
+      method: "T1",
+    });
+    Object.assign(uncovered, {
+      proveBatchEnd: changed,
+      baselineVerdict: (ref: TestMethodRef) => ({
+        ...noCoverage,
+        ref,
+        coverage: { granularity: "procedure" as const, entries: [] },
+      }),
+    });
+    await expect(quiet(() => session(root, uncovered))).rejects.toBeInstanceOf(
+      AlRunnerV3UnprovenBatchError,
+    );
+  });
 
   // Red: drop `provenThrough` from `doubtfulBatches`; or use it for a left-out dependency too.
   for (const [name, make, back] of [
@@ -1333,6 +1388,7 @@ describe("PR-99: the split prefetch, through a session", () => {
   // Red: drop the check from the catch; or ask it for `own` errors only.
   for (const [name, err] of [
     ["an error nobody judged", () => new RangeError("a bug of our own")],
+    // A refused call after a latch. The stub does not latch, so this pins the taking back only (the latched case: above).
     ["a latch's refusal", () => new SessionUnsafeError("latched")],
   ] as const)
     test(`R1435: ${name} stops a batch while a file changed: the batch is taken back, and the reason names both`, async () => {

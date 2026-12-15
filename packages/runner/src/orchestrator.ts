@@ -352,6 +352,7 @@ import {
 import {
   TwoFailedRunsError,
   doubtfulBatches,
+  foundAfter,
   hasOwnVerdict,
   lateErrorReason,
   lateErrorTrust,
@@ -10972,6 +10973,7 @@ async function runSessionBody(
   let currentBatch = 0; // PR-887: the batch a late error belongs to
   let scoringBatch = -1; // R1435: the last batch that was deployed and went to `scoreBatch`
   let provenThrough = -1; // R1435: the last batch whose files were compared after its last request
+  let endCheck = false; // R1435: that comparison is running, so an error that reaches the catch is its own
   const testCosts: TestCostsAcc = new Map(); // PR-247: emitted as `test-costs` before `session-finished`
   // A scan-refused test does not pass, even when every batch carries and no baseline runs (R-236c
   // run 002, review r1 #3); the report fold reads the same fact from `tests-testpage-refused`.
@@ -13157,7 +13159,9 @@ async function runSessionBody(
       });
       // R1435: every lane has settled, so this is after the batch's last request, whatever `scored` says.
       if (cfg.backend.proveBatchEnd !== undefined) {
+        endCheck = true;
         await cfg.backend.proveBatchEnd();
+        endCheck = false;
         provenThrough = batchIdx;
       }
       if (scored === "budget-in-baseline") break; // R955: reported once, after the loop
@@ -13227,7 +13231,7 @@ async function runSessionBody(
     // R1435: the batch was running when the error came, so its last request is not proven yet. Never after a failed deploy
     // (no batch is proved then, and the check would always fail). For a latch's refusal too: it says nothing about files.
     const drift =
-      scoringBatch === currentBatch && provenThrough < currentBatch
+      !endCheck && scoringBatch === currentBatch && provenThrough < currentBatch
         ? await cfg.backend.proveBatchEnd?.().then(
             () => undefined,
             (e: unknown) => e,
@@ -13240,12 +13244,19 @@ async function runSessionBody(
     ]);
     const trust =
       (own || drift !== undefined) && isLocalRunner(caps.kind) ? lateErrorTrust(judged) : undefined;
+    // R1435: the batch had already ended in a way that gives a report of its own (a hang, a stop by budget, memory or
+    // signal): that report stays, also before the first verdict.
+    const endedItself =
+      endCheck &&
+      (safety.isUnsafe || timeBudget.reached !== undefined || timeBudget.slowdown !== undefined);
     const late =
       trust !== undefined &&
-      hasOwnVerdict(outcomes) &&
+      (hasOwnVerdict(outcomes) || endedItself) &&
       !(err instanceof ResumeBaselineDriftError || err instanceof ResumeNoGreenBaselineError);
     // The error itself stays in the log, stack and causes included: before the store write below, which can throw.
     if (late) console.error(`[lethal] al-runner-v3-late-error: ${inspect(caught)}`);
+    if (drift !== undefined)
+      console.error(`[lethal] al-runner-v3-late-error: found after it: ${inspect(drift)}`);
     // A doubtful batch is taken back even when this run rejects: `--resume` would carry its rows and its baseline.
     const batches = doubtfulBatches(
       outcomes,
@@ -13265,6 +13276,12 @@ async function runSessionBody(
       failing = false;
       failure = undefined;
     }
+    // R1435: a session that was latched before keeps its first reason, so the change is added to it.
+    const found = endCheck ? caught : drift;
+    if (found !== undefined)
+      safety.addToReason(
+        `${foundAfter(found)}${trust === "doubtful" ? ` Invalidated: ${rows} row(s) of batch ${batches.join(", ")}.` : ""}`,
+      );
     if (late) {
       safety.latchUnsafe(
         lateErrorReason(caught, trust === "doubtful" ? { trust, batches, rows, drift } : { trust }),

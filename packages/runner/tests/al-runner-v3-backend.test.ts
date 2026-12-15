@@ -627,7 +627,7 @@ describe("R639 r9 §2: status() passes candidate into the unlike-bc refusals and
     }
   });
   // Red: take the files again at the second `status()`; or hash the licence here instead of taking the preflight's hash.
-  test("R1435: status() takes the binary and the licence once, the licence by the preflight's hash", async () => {
+  test("R1435: status() takes the binary, the sidecar and the licence once, the licence by the preflight's hash", async () => {
     const l = await layout();
     const NS = 'xmlns="http://schemas.microsoft.com/navx/2015/manifest"';
     await writeFile(
@@ -644,20 +644,27 @@ describe("R639 r9 §2: status() passes candidate into the unlike-bc refusals and
       JSON.stringify({ version: VERSION, binarySha256: sha, lethalCommit: "a".repeat(40) }),
     );
     const license = { path: join(l.root, "x.bclicense"), sha256: "b".repeat(64) };
-    const b = backendOf(l, versionOnly, fakeAlc().io, { alRunnerPath: bin, license });
+    const dll = join(l.root, "AlDotNetSidecar.dll");
+    await writeFile(dll, "sidecar");
+    const b = backendOf(l, versionOnly, fakeAlc().io, {
+      alRunnerPath: bin,
+      dotnetSidecar: dll,
+      license,
+    });
     (b as unknown as { contract: V3ContractResult }).contract = UNLIKE;
     const warn = spyOn(console, "warn").mockImplementation(() => {});
     try {
       await b.status();
-      const held = () =>
-        (b as unknown as { heldFiles?: { path: string; sha256: string; stat?: string }[] })
-          .heldFiles;
+      type Held = { path: string; sha256: string; readAgain: boolean; stat?: string };
+      const held = () => (b as unknown as { heldFiles?: Held[] }).heldFiles;
       const first = held();
-      expect(first?.map((f) => [f.path, f.sha256])).toEqual([
-        [bin, sha],
-        [license.path, license.sha256],
+      // The third: a running daemon reads it again. Red: say so of the binary, or not of the other two.
+      expect(first?.map((f) => [f.path, f.sha256, f.readAgain])).toEqual([
+        [bin, sha, false],
+        [dll, await sha256OfFile(dll), true],
+        [license.path, license.sha256, true],
       ]);
-      expect(first?.map((f) => f.stat !== undefined)).toEqual([true, false]);
+      expect(first?.map((f) => f.stat !== undefined)).toEqual([true, true, false]);
       await b.status();
       expect(held()).toBe(first);
     } finally {

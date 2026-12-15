@@ -603,12 +603,16 @@ export class AlRunnerV3UnprovenBatchError extends Error {
 }
 
 /**
- * R1435: a file that every new al-runner process reads (the binary, the passed sidecar, the licence) is not the one the
- * session started with. Found before any answer of that process is used, so the verdicts before it stand. Never a hash in
- * the text: the licence's must not go to a new place.
+ * R1435: the al-runner binary, the passed sidecar or the licence file is not the one the session started with. A running
+ * process keeps its binary, so a changed binary is found before any answer of it is used, and the verdicts before it
+ * stand. The other two are `readAgain`: a running daemon starts new sidecars (R1357) and reads the licence on every
+ * request, so the batch's verdicts are doubtful. Never a hash in the text: the licence's must not go to a new place.
  */
 export class AlRunnerV3InputChangedError extends Error {
-  constructor(what: string) {
+  constructor(
+    what: string,
+    readonly readAgain: boolean,
+  ) {
     super(
       `al-runner-v3-input-changed: ${what} during the run. The verdicts of one report must come from one setup, so the run stops here (R1435). Put the old file back and use --resume, or start a fresh run.`,
     );
@@ -621,6 +625,8 @@ interface HeldFile {
   readonly what: string;
   readonly path: string;
   readonly sha256: string;
+  /** A running daemon reads it again. */
+  readonly readAgain: boolean;
   stat: string | undefined;
 }
 
@@ -4684,6 +4690,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
           what: "the al-runner binary",
           path: this.cfg.alRunnerPath,
           sha256: gated.binarySha256,
+          readAgain: false,
           stat: binaryStat,
         },
         ...(sidecar.path !== undefined
@@ -4691,13 +4698,14 @@ export class AlRunnerV3Backend implements ExecutionBackend {
               {
                 what: "the .NET sidecar",
                 path: sidecar.path,
+                readAgain: true,
                 stat: await fileStatKey(sidecar.path),
                 sha256: await sha256OfFile(sidecar.path),
               },
             ]
           : []),
         ...(this.cfg.license !== undefined
-          ? [{ what: "the licence file", ...this.cfg.license, stat: undefined }]
+          ? [{ what: "the licence file", ...this.cfg.license, readAgain: true, stat: undefined }]
           : []),
       ];
       // R998: a named sidecar that is not the build's own is used, and says so under a code of its own.
@@ -5962,6 +5970,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     this.coverageIndex = undefined;
     this.sleepIndex = undefined;
     this.proof = undefined;
+    this.leftOut = undefined; // R1435
     this.batchBlind = undefined;
     this.latchBy = undefined;
     this.coveringOf = new Map(); // PR-20: a new layout plans its mutants again
@@ -8135,19 +8144,24 @@ export class AlRunnerV3Backend implements ExecutionBackend {
 
   /** R1435: the files every new al-runner process reads, as `status()` found them. Absent before it: nothing compared. */
   private heldFiles: readonly HeldFile[] | undefined;
+  /** R1435: this batch's first left-out dependency: its daemon is closed, and a planned lane stop can drop the error. */
+  private leftOut: AlRunnerV3DependencySkippedError | undefined;
 
   /**
    * R1435: called once a process has read them (a daemon after its ready line, a one-shot call after its end) and before
    * any answer of it is used. After and not before the start: a file replaced between the two would run unseen.
+   * `atBatchEnd`: only those that a running daemon reads again.
    */
-  private async assertHeldFiles(): Promise<void> {
+  private async assertHeldFiles(atBatchEnd = false): Promise<void> {
     for (const f of this.heldFiles ?? []) {
+      if (atBatchEnd && !f.readAgain) continue;
       const now = await fileStatKey(f.path);
       if (now !== undefined && now === f.stat) continue;
       const sha = await sha256OfFile(f.path).catch(() => undefined);
       if (sha !== f.sha256)
         throw new AlRunnerV3InputChangedError(
           `${f.what} ${sha === undefined ? "could not be read any more" : "changed"}`,
+          f.readAgain,
         );
       f.stat = now;
     }
@@ -8158,6 +8172,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
    * because a daemon reads its packages again on each one. Not counted in `boundChecks` (R652).
    */
   async proveBatchEnd(): Promise<void> {
+    if (this.leftOut !== undefined) throw this.leftOut;
+    await this.assertHeldFiles(true);
     for (const lane of this.laneList) {
       for (const d of lane.liveDaemons()) await this.refuseDaemonDependencySkip(lane, d);
       try {
@@ -13555,8 +13571,10 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     this.watchTestDataOff(daemon.server.stderrSoFar()); // R885
     const lines = v3DependencySkipLines(daemon.server.stderrSoFar());
     if (lines.length === 0) return;
+    const err = new AlRunnerV3DependencySkippedError(lines);
+    this.leftOut ??= err; // R1435: for `proveBatchEnd`
     await this.closeLane(lane, "dependency-skip");
-    throw new AlRunnerV3DependencySkippedError(lines);
+    throw err;
   }
 
   /**
