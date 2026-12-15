@@ -20,6 +20,7 @@ import { AlRunnerV3SeedError } from "./al-runner-v3-seed";
 import { AlRunnerV3CoverageJoinError } from "./al-runner-v3-sleep";
 import { ParallelStopError } from "./parallel-queue";
 import { LATE_V3_ERROR_REASON_PREFIX, type SessionOutcome } from "./report";
+import { TestAppDriftedError } from "./test-membership";
 
 /** Spec §11: two `run()` calls in a row failed for one mutant. It is recorded as `error`; the session stops. */
 export class TwoFailedRunsError extends Error {
@@ -79,9 +80,10 @@ export function lateErrorTrust(err: unknown): LateErrorTrust {
     return all.includes("doubtful") ? "doubtful" : all.includes("unknown") ? "unknown" : "stand";
   }
   // The files are checked before a send, and a dependency line can come after the answer: in both the request before
-  // the one that met the error may have read the changed state.
+  // the one that met the error may have read the changed state. A drifted test app is read between batches (R495).
   if (
     err instanceof AlRunnerV3UnprovenBatchError ||
+    err instanceof TestAppDriftedError ||
     err instanceof AlRunnerV3DependencySkippedError
   )
     return "doubtful";
@@ -118,7 +120,7 @@ const stoppedOn = (err: unknown): string =>
 
 /** The note on every row of a batch that a `doubtful` error invalidated. */
 export const lateInvalidationNote = (err: unknown): string =>
-  `${stoppedOn(err)} The last requests before it may have read the changed state, so this batch's verdicts are not trusted. --resume measures them again while another verdict of the run still counts; with none left, run from scratch (R1432).`;
+  `${stoppedOn(err)} The last requests before it may have read the changed state, so this batch's verdicts are not trusted. The next run measures them again: --resume where it can still carry another verdict, else a run from scratch (R1432).`;
 
 /** The `quarantined` reason: the error, then what it means for the verdicts so far. */
 export function lateErrorReason(
