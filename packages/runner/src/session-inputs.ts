@@ -38,7 +38,8 @@ function xlfOfAlc(
     app.features.some((f) => typeof f === "string" && f.toLowerCase() === "translationfile");
   if (!on || typeof app.name !== "string") return { covers: () => false, guessed: false };
   if (platform !== "win32") {
-    const file = `Translations/${app.name.replaceAll("/", "")}.g.xlf`;
+    // Listed paths have `/` for every `\`, also one that is part of a Linux file name.
+    const file = `Translations/${slashes(app.name.replaceAll("/", ""))}.g.xlf`;
     return { covers: (key) => key === file, guessed: false };
   }
   if (/[\\:*?"<>|]/.test(app.name))

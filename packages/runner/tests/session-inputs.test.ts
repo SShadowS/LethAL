@@ -63,6 +63,7 @@ test("only the translation file that alc itself writes is left out, and only wit
     ["My Tests", undefined, "My Tests", "linux", false],
     ["A/B", on, "AB", "linux", true],
     ["A: B? *|<>", on, "A: B? *|<>", "linux", true],
+    ["A\\B", on, "A\\B", "linux", true],
     ["My Tests", on, "Old Name", "linux", false],
     ["My Tests", on, "my tests", "linux", false],
     ["My Tests", on, "my tests", "win32", true],
