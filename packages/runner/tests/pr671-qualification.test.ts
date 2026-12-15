@@ -239,13 +239,13 @@ describe("QualificationStore", () => {
   });
 
   test("seedBatch: the first batch sets the lineage; a moved lineage or an unclean batch makes the run unclean", () => {
-    const s: SeedingRun = { lineage: undefined, clean: true };
+    const s: SeedingRun = { lineage: undefined, clean: true, leftOut: new Set() };
     seedBatch(s, lineage, true);
     seedBatch(s, { ...lineage }, true);
-    expect(s).toEqual({ lineage, clean: true });
+    expect(s).toEqual({ lineage, clean: true, leftOut: new Set() });
     seedBatch(s, { ...lineage, serverGeneration: "g2" }, true);
     expect(s.clean).toBe(false);
-    const u: SeedingRun = { lineage: undefined, clean: true };
+    const u: SeedingRun = { lineage: undefined, clean: true, leftOut: new Set() };
     seedBatch(u, lineage, false);
     expect(u.clean).toBe(false);
   });

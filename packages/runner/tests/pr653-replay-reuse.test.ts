@@ -1,7 +1,7 @@
 import { Database } from "bun:sqlite";
 import { afterAll, describe, expect, test } from "bun:test";
 /** PR-653 (R1289): reuse of the reach prune's replay evidence across runs (spec 2026-12-04-r1289, rev 2 + amendment 1). */
-import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TestMethodRef } from "../src/backend";
@@ -29,6 +29,7 @@ import {
   reuseLend,
   reuseNote,
   reuseRowOf,
+  reuseWithhold,
   seqKey,
 } from "../src/bc-replay-reuse";
 import {
@@ -992,6 +993,45 @@ describe("spec §2.3: seeding", () => {
     expect(reuseFlush(batch, false)).toBe(0);
     expect(store.find(KEY())).toBeUndefined();
     expect(batch.pending.size).toBe(0);
+  });
+  test("PR-847: withheld entries go to the side file, one line each, and never into the store", async () => {
+    const store = tmpStore();
+    const { batch } = await start(store, [TESTS]);
+    note(batch);
+    note(batch, ["9.A"]);
+    const side = `${store.path}.withheld.ndjson`;
+    expect(reuseWithhold(batch, side, { batch: 1, reason: "suspend log" })).toBe(
+      `kept in ${side}, 2 entries`,
+    );
+    note(batch, ["9.B"]);
+    const lines = readFileSync(side, "utf8")
+      .split("\n")
+      .filter((l) => l !== "")
+      .map((l) => JSON.parse(l) as Record<string, unknown>);
+    expect(lines.map((l) => l.seqKey)).toEqual([KEY(), KEY({}, ["9.A"])]);
+    expect(lines[0]).toMatchObject({
+      format: 1,
+      seqFormat: 1,
+      replayFormat: 3,
+      runId: 2,
+      batch: 1,
+      reason: "suspend log",
+      parts: { ...PARTS, tests: TESTS },
+      payload: { od: ["1.B"], checkedLines: ["codeunit:5:3"] },
+    });
+    expect(store.find(KEY())).toBeUndefined();
+    expect(batch.pending.size).toBe(3); // the caller clears the queue
+  });
+  test("PR-847: a side file that cannot be written says NOT kept and never throws; nothing queued writes nothing", async () => {
+    const store = tmpStore();
+    const { batch } = await start(store, [TESTS]);
+    const side = `${store.path}.withheld.ndjson`;
+    expect(reuseWithhold(batch, side, { batch: 1 })).toBe("this batch had no new evidence");
+    expect(existsSync(side)).toBe(false);
+    note(batch);
+    expect(reuseWithhold(batch, join(store.path, "no-such-dir", "x"), { batch: 1 })).toStartWith(
+      "NOT kept: ",
+    );
   });
   test("a run that found a mismatch still seeds from its own double replays", async () => {
     const store = tmpStore();
