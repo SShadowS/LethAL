@@ -1772,7 +1772,7 @@ describe("R885: demo data, on the one-shot path", () => {
     await writeFile(at("res.txt"), "two");
     expect((await b.resumeInputs()).testFiles).toEqual(first.testFiles);
     b.setNotify(() => {}); // the next session on this backend takes its own
-    expect((await b.resumeInputs()).testFiles["res.txt"]).toBe(sha("two"));
+    expect((await b.resumeInputs()).testFiles?.["res.txt"]).toBe(sha("two"));
   });
 
   // Red: compare nothing at a deploy; or the package folder only; or take the reference at the first deploy.
