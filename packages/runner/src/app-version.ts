@@ -252,8 +252,7 @@ export class UpgradeNotRestoredError extends Error {
         "above every version BC has seen (the failed build counts), then publish each app BC ",
         "lists, in dependency order, each at a version above its stranded row. Do not fall back ",
         "to the old build of the target. The steps and what was measured: ",
-        `${RECOVERY_DOC}. On a LethAL gate server (bc1-bc3) the setup script refuses this state: `,
-        "`bun scripts/bc-linux-setup.ts --server bcN` (docs/gates/servers.md, R709). ",
+        `${RECOVERY_DOC}. `,
         `${notReinstalledSentence(bcText)}BC said: ${bcText}`,
       ].join(""),
     );

@@ -401,7 +401,7 @@ export class TierSlowdownMonitor {
   sleepDropWarning(): string | undefined {
     const dropped = this.skippedSuspended + this.skippedSleepUnknown;
     if (dropped === 0 || dropped < this.fed) return undefined;
-    return `[lethal] ${TIER_SLOWDOWN_SLEEP_DROPPED_CODE}: the tier-slowdown monitor left out ${dropped} of ${dropped + this.fed} passing readings because the server1 suspend log marks their window suspended (${this.skippedSuspended}) or cannot vouch for it (${this.skippedSleepUnknown}). With most readings out, it could not judge this run's tier speed; it never stops on such a window (owner rule 2026-12-01). If the log writer is down, ask kraken.`;
+    return `[lethal] ${TIER_SLOWDOWN_SLEEP_DROPPED_CODE}: the tier-slowdown monitor left out ${dropped} of ${dropped + this.fed} passing readings because the host's suspend log marks their window suspended (${this.skippedSuspended}) or cannot vouch for it (${this.skippedSleepUnknown}). With most readings out, it could not judge this run's tier speed; it never stops on such a window. Check that the program that writes the log is running.`;
   }
 
   /** PR-589: the dropped-reading counts, each only when non-zero (older events and reports carry none). */

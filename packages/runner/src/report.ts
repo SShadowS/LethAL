@@ -837,10 +837,10 @@ export const CAVEAT_INTERPRETATIONS: Record<Caveat, Interpretation> = {
   },
   "run-timings-void": {
     meaning:
-      "This run MAY have spanned a server1 suspend: the host's suspend log (`/coord/host/sleep.jsonl`, written by the " +
-      "sleep hook) shows one, or cannot vouch for the run (a writer gap, a lost start, an unreadable log), or LethAL's own " +
+      "This run MAY have spanned a suspend of the machine it ran on: the host's suspend log (the file LETHAL_SLEEP_LOG " +
+      "names) shows one, or cannot vouch for the run (a writer gap, a lost start, an unreadable log), or LethAL's own " +
       "clock saw one, or its freeze watch saw a task freeze or cannot vouch (PR-658). The `run-timings-void` warning says " +
-      "which. By the owner's rule (2026-12-01) every timed reading of this run is VOID: its wall time, per-mutant and " +
+      "which. Every timed reading of this run is VOID: its wall time, per-mutant and " +
       "per-phase figures, and any speed comparison made from it. Re-run it before quoting a time.",
     entailedNegative:
       "Does not mean any verdict is wrong because of a sleep: LethAL's deadlines are monotonic, so a sleep cannot turn a " +
@@ -1042,7 +1042,7 @@ export const CAVEAT_INTERPRETATIONS: Record<Caveat, Interpretation> = {
       "earlier method left behind (a SingleInstance codeunit's values or a binding it holds, GlobalLanguage) can reach " +
       "it. LethAL then ran it once more alone, in its own session, under the mutant, and decided it there as at position " +
       "1: a failure is a kill only when it also passes alone unmutated and the failure reproduces; a pass lets the walk " +
-      "go on. Each such row carries `aloneRecheck`, naming the tests. Measured on an invented probe (bc1, BC 28.4): " +
+      "go on. Each such row carries `aloneRecheck`, naming the tests. Measured on an invented probe (BC 28.4): " +
       "these rows were `error` (unstable) before.",
     entailedNegative:
       "Not a kill without a confirm: a recovered kill passed alone unmutated and reproduced. Not a claim about the " +
