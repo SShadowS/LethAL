@@ -4779,7 +4779,7 @@ describe("R1427, R1431: the coverage facts ask as a baseline asks", () => {
     expect(r.facts.length).toBe(58);
   });
 
-  // Red: in the batch request, leave out nothing.
+  // Red: in judgeCoverageProbe, drop the `unexpected row` check.
   test("a batch that runs the codeunit it left out is unmeasurable, never matches", async () => {
     const s = fakeServe(SERVE_ROWS, {
       cap: (name, _q, def) =>
