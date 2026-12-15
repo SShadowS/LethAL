@@ -11068,7 +11068,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         blocker === undefined
           ? `; with no "alRunnerV3.transport" key the default would re-run this session one-shot instead (R786)`
           : named.bad !== undefined && isTimeoutRow(named.bad)
-            ? ". The test reaches the time limit without any mutant. Way out: start a new run that leaves its test file out, with --tests-only <glob> for the files to keep. A mutant that only a left-out test kills is then not killed (survived or no-coverage), so if that file holds tests you need, move this test to a file of its own first. --exclude-test is refused on al-runner-v3 (R1433)"
+            ? ". The test reaches the time limit without any mutant. Way out: start a new run that leaves its test file out, with --tests-only <glob> for the files to keep. A mutant that only a left-out test kills is then not killed (survived or no-coverage), so if that file holds tests you need, move this test to a file of its own first. Or set "alRunnerV3.transport" to "one-shot", which is slower. --exclude-test is refused on al-runner-v3 (R1433)"
             : "";
       throw new AlRunnerV3EntriesRefusedError(
         "al-runner-v3-entries-warmup-dirty",

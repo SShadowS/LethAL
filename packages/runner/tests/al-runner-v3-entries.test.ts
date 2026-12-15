@@ -2381,6 +2381,7 @@ describe("M1 (build review r1): a warm-up row R612 does not keep refuses by name
       expect(String(err)).toContain("al-runner-v3-entries-warmup-dirty");
       expect(String(err)).toContain(`Codeunit${CU}.B`);
       expect(String(err)).toContain("--tests-only <glob>");
+      expect(String(err)).toContain('Or set "alRunnerV3.transport" to "one-shot"');
       expect(String(err)).toContain("--exclude-test is refused");
       expect(lateErrorTrust(err)).toBe("unknown");
     });

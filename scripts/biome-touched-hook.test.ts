@@ -1,19 +1,30 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-// R423: the `.claude/hooks/biome-touched.ts` hook, run as Claude Code runs it. The file sits inside
-// the repo, because the hook skips a file outside the project.
+// R423: the `.claude/hooks/biome-touched.ts` hook, run as Claude Code runs it. The hook skips a file outside the
+// project, so the temporary folder is the project here: our biome config, and a link to our packages.
+// R1436: never a folder inside the repo: other tests walk `scripts/`, and a file that vanishes there stops them.
 const repo = join(import.meta.dir, "..");
-const dir = mkdtempSync(join(import.meta.dir, "biome-hook-"));
+const dir = mkdtempSync(join(tmpdir(), "biome-hook-"));
+copyFileSync(join(repo, "biome.json"), join(dir, "biome.json"));
+symlinkSync(join(repo, "node_modules"), join(dir, "node_modules"), "junction");
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 function runHook(name: string, text: string): { readonly after: string; readonly stderr: string } {
   const file = join(dir, name);
   writeFileSync(file, text);
   const p = Bun.spawnSync(["bun", join(repo, ".claude/hooks/biome-touched.ts")], {
-    cwd: repo,
-    env: { ...process.env, CLAUDE_PROJECT_DIR: repo },
+    cwd: dir,
+    env: { ...process.env, CLAUDE_PROJECT_DIR: dir },
     stdin: Buffer.from(JSON.stringify({ tool_input: { file_path: file } })),
     stdout: "pipe",
     stderr: "pipe",
