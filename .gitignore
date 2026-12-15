@@ -43,6 +43,8 @@ lethal.sqlite-shm
 lethal.sqlite-wal
 # R1241: the gate holding a fixture's store (itest/fixture-store.ts)
 lethal.sqlite.itest-holder
+# PR-847: replay evidence a run withheld, beside its evidence store (test names and server details)
+*.withheld.run-*.ndjson
 
 # Model-panel review artifacts — agent scratch, not project source
 .panel/
