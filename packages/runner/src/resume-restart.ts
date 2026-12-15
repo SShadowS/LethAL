@@ -93,6 +93,9 @@ function coverageDiff(
       Object.entries(c.lineEvidence ?? {}).flatMap(([obj, ls]) => ls.map((l) => `${obj}:${l}`)),
     );
   if (!sameSet(lines(prior), lines(fresh))) return "coverage lineEvidence differs";
+  // R1431: another first test means other start lines, so other covering sets. Names compare without case.
+  if (prior.startedBy?.toLowerCase() !== fresh.startedBy?.toLowerCase())
+    return "coverage startedBy differs";
   return undefined;
 }
 

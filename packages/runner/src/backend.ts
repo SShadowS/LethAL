@@ -123,6 +123,22 @@ export interface CoverageMap {
    * compare it too, and `SNAPSHOT_PAYLOAD_FORMAT` must be bumped.
    */
   readonly lineEvidence?: Readonly<Record<string, readonly number[]>>;
+  /**
+   * R1431: the method name of the FIRST row of this test's codeunit in the al-runner request this row came from, whatever
+   * that row's result. al-runner reports the lines of the login and of the codeunit's `OnRun` under that first test, so
+   * `startLinesOf` (selection.ts) reads them there; `entries` is never changed by it. Compared without case.
+   * Set by the al-runner v3 backend only. Absent: this row was its request's first (or only) one, or another backend
+   * ran it, and then its own entries hold everything that ran.
+   */
+  readonly startedBy?: string;
+}
+
+/**
+ * R1431: the coverage text of one baseline row, as a stored baseline's re-check compares it. A row has `coverage` or
+ * `startCoverage`, never both. One source for the stored side (orchestrator) and the fresh side (the v3 backend).
+ */
+export function baselineCoverageText(v: Pick<TestVerdict, "coverage" | "startCoverage">): string {
+  return JSON.stringify(v.coverage ?? v.startCoverage ?? null);
 }
 
 /**
@@ -239,6 +255,13 @@ export interface TestVerdict {
    */
   readonly discoveryError?: { readonly text: string; readonly frame: string };
   readonly coverage?: CoverageMap;
+  /**
+   * R1431: the lines of a baseline row that gives NO `coverage` (a timeout, or a refusal text in a fail) but was the
+   * first row of its codeunit's request, naming gaps included: the login and `OnRun` lines are in it. Set by the
+   * al-runner v3 backend only, and read only as the START lines of the request's other rows (`startLinesOf`). It never
+   * says that this test covers anything.
+   */
+  readonly startCoverage?: CoverageMap;
   /** PR-645: set only by bcdev on a fenced run that answered with rows; internal, never in a report. */
   readonly coverageEvidence?: FencedCoverageEvidence;
   /**

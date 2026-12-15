@@ -73,7 +73,7 @@ import { AlRunnerV3CoverageJoinError } from "../src/al-runner-v3-sleep";
 import { TestAppProofStore, testAppCacheKey } from "../src/al-runner-v3-testapp-cache";
 import { AlcCompileError, type ArtifactIo, ArtifactPrepareError } from "../src/artifact";
 import { killMessageOf, looksLikeAssertionFailure } from "../src/assertion-screen";
-import type { RunOpts, TestMethodRef } from "../src/backend";
+import type { RunOpts, TestMethodRef, TestVerdict } from "../src/backend";
 import { v3SectionPassThrough } from "../src/cli";
 import { noGreenBaselineNote, runOnce } from "../src/orchestrator";
 import { describeTestPermissionsRefusal } from "../src/permission-canary";
@@ -4169,6 +4169,82 @@ describe("R609: a test v3 refused MID-RUN keeps the coverage it reached before t
     expect(
       v3BaselineCoverage({ status: "error", notRun: true, message: "Test exceeded 120s timeout." }),
     ).toBe("none");
+  });
+
+  // R1431: the login's and `OnRun`'s lines are under the request's FIRST row, so every other row names it.
+  const runRows = async (rows: readonly FakeRow[], coverageFn: typeof cov = cov) => {
+    const l = await layout(LOGIC);
+    const v3 = fakeV3(() => [...rows], { coverage: coverageFn });
+    const b = backendOf(l, v3.spawn, fakeAlc().io, { coverage: "al-runner" });
+    b.useBuildSymbols([]);
+    await b.deploy(l.batch);
+    await b.activate(null);
+    const out: TestVerdict[] = [];
+    for (const r of rows)
+      out.push(await b.run(ref(r.method), { coverage: "al-runner", timeoutMs: 1000 }));
+    return out;
+  };
+  const PASS_B = { method: "B", status: "pass" as const };
+  const A_LINES = [{ objectType: "Codeunit", objectId: 79000, procedure: "Twice", line: 6 }];
+
+  test("R1431: a later row names its request's first row, and its own entries stay as they are", async () => {
+    for (const rowA of [
+      { method: "A", status: "pass" as const },
+      { method: "A", status: "fail" as const, message: "boom" },
+      { method: "A", status: "error" as const, notRun: true, message: REFUSAL },
+    ]) {
+      const [a, b] = await runRows([rowA, PASS_B]);
+      expect(a?.coverage?.entries).toEqual(A_LINES as never);
+      expect(a?.coverage?.startedBy).toBeUndefined();
+      expect(a?.startCoverage).toBeUndefined(); // its lines are in `coverage`
+      expect(b?.coverage).toMatchObject({ entries: [], startedBy: "A" });
+    }
+  });
+
+  test("R1431: a first row whose coverage is dropped keeps its lines as startCoverage, naming gaps included", async () => {
+    const gap = (id: string, active: string, testDir: string) => {
+      const c = cov(id, active, testDir);
+      // A line in no object of the file: a naming gap on the file's object.
+      c.perTestCoverage[0]?.coverage[0]?.statements.push({ line: 999, hits: 1 });
+      return c;
+    };
+    for (const rowA of [
+      { method: "A", status: "fail" as const, message: `Runtime error: ${REFUSAL}` },
+      { method: "A", status: "error" as const, notRun: true, message: "Test exceeded 1s timeout." },
+    ]) {
+      const [a, b] = await runRows([rowA, PASS_B], gap);
+      expect(a?.coverage).toBeUndefined();
+      expect(a?.startCoverage?.entries).toContainEqual(A_LINES[0] as never);
+      expect(a?.startCoverage?.namingGaps?.length ?? 0).toBeGreaterThan(0);
+      expect(b?.coverage?.startedBy).toBe("A");
+    }
+  });
+
+  test("R1431: a dropped row that is not the first, or is alone in its request, keeps nothing", async () => {
+    const dropped = { status: "fail" as const, message: `Runtime error: ${REFUSAL}` };
+    const [, b] = await runRows([
+      { method: "A", status: "pass" },
+      { method: "B", ...dropped },
+    ]);
+    expect(b?.coverage).toBeUndefined();
+    expect(b?.startCoverage).toBeUndefined();
+    const [alone] = await runRows([{ method: "A", ...dropped }]);
+    expect(alone?.coverage).toBeUndefined();
+    expect(alone?.startCoverage).toBeUndefined();
+  });
+
+  test("R1431: a first row with no entry at all is left without lines, and does not stop the session", async () => {
+    const onlyB = (id: string, active: string, testDir: string) => {
+      const c = cov(id, active, testDir);
+      return { ...c, perTestCoverage: c.perTestCoverage.slice(1) };
+    };
+    const [a, b] = await runRows(
+      [{ method: "A", status: "error", notRun: true, message: REFUSAL }, PASS_B],
+      onlyB,
+    );
+    expect(a?.coverage).toBeUndefined();
+    expect(a?.startCoverage).toBeUndefined();
+    expect(b?.coverage?.startedBy).toBe("A");
   });
 
   test("R762 A: a coverage-none call on the unmutated selector (a kill confirm) omits --coverage-json and joins no coverage", async () => {

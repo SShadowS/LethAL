@@ -103,6 +103,7 @@ import type {
   V3BaselineOneShotTimed,
   V3RequestTimed,
 } from "../src/backend";
+import { baselineCoverageText } from "../src/backend";
 import { buildBackend } from "../src/cli";
 import { baselineReachOf, baselineSourceTag, reachFromBaseline } from "../src/orchestrator";
 import { splitBackend } from "../src/parallel-queue";
@@ -12021,7 +12022,7 @@ describe("PR-21 (L5): re-check of a reused serve baseline", () => {
       new Map(
         verdicts.map((v) => [
           `codeunit${v.ref.codeunitId}.${v.ref.method}`.toLowerCase(),
-          JSON.stringify(v.coverage ?? null),
+          baselineCoverageText(v),
         ]),
       ),
     );
@@ -12232,6 +12233,34 @@ describe("PR-21 (L5): re-check of a reused serve baseline", () => {
     expect(before).not.toEqual(now);
     const { why } = await recheck(r1, rows, (s) => s, before);
     expect(why).toContain("B's coverage differs");
+  });
+
+  test("R1431: a stored baseline that names its first rows passes its re-check, and one that does not is refused by name", async () => {
+    const plain = await firstOf(allPass);
+    const stored = storedOf.get(plain) ?? new Map<string, string>();
+    expect(JSON.parse(stored.get(`codeunit${CU}.b`) ?? "null").startedBy).toBe("A");
+    expect((await recheck(plain, allPass)).why).toBeUndefined();
+    const other = new Map(
+      [...stored].map(([k, v]) => [k, v.replace('"startedBy":"A"', '"x":"A"')]),
+    );
+    expect((await recheck(plain, allPass, (s) => s, other)).why).toContain("B's coverage differs");
+  });
+
+  test("R1431: a first row's kept startCoverage is compared too", async () => {
+    // A is first and fails with the refusal marker: no coverage, its lines are kept as the start.
+    const rows: RowsFn = (m, cu, d, n) =>
+      allPass(m, cu, d, n).map((x) =>
+        x.method === "A"
+          ? { ...x, status: "fail" as const, message: "Runtime error: NotRun: out-of-scope: x" }
+          : x,
+      );
+    const r1 = await firstOf(rows);
+    const stored = storedOf.get(r1) ?? new Map<string, string>();
+    const a = stored.get(`codeunit${CU}.a`) ?? "null";
+    expect(a).not.toBe("null");
+    expect((await recheck(r1, rows)).why).toBeUndefined();
+    const before = new Map([...stored].map(([k, v]) => [k, k.endsWith(".a") ? "null" : v]));
+    expect((await recheck(r1, rows, (s) => s, before)).why).toContain("A's coverage differs");
   });
 
   test("R1123: null vs null is not a comparison: with the passing test's map missing, it refuses", async () => {

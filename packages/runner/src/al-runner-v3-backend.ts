@@ -238,6 +238,7 @@ import type {
   V3TimingValue,
   V3Timings,
 } from "./backend";
+import { baselineCoverageText } from "./backend";
 import {
   type OtherFile,
   hashAlTree,
@@ -9075,12 +9076,11 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     }
     // R609, R1428: a test refused part-way or failed keeps the code it reached, so a mutant only it
     // reaches is not read as a suite gap. With no entry (refused before it started): no coverage.
-    const keeps = v3BaselineCoverage(row);
-    let coverage =
-      keeps !== "none" && this.isBaselineCall(lane) && call.noCoverage !== true
-        ? this.coverageOf(lane, row.name, call.coverage)
-        : undefined;
-    if (keeps === "if-present" && coverage === "unavailable") coverage = undefined;
+    const kept =
+      this.isBaselineCall(lane) && call.noCoverage !== true
+        ? this.baselineCoverageOf(lane, row, call.rows, call.coverage)
+        : {};
+    const { coverage, startCoverage } = kept;
     if (coverage === "unavailable") {
       // A contract failure on an unmutated call: never read as "covered nothing" (which would
       // make its mutants no-coverage), so the session stops.
@@ -9092,7 +9092,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       v3RowVerdict(ref, row, call.stopSeconds, call.wallMs, coverage, call.callId),
       this.cfg.measure !== undefined,
     );
-    if (lane.lastActivated === null) return rowVerdict;
+    if (lane.lastActivated === null)
+      return startCoverage !== undefined ? { ...rowVerdict, startCoverage } : rowVerdict;
     // PR-396: under a mutant only (a baseline row above is left as it is).
     const guarded = staleBufferGuard(rowVerdict);
     // PR-570 (R1285): a pass after a non-covering test that did not pass under the mutant carries a note. Set here, so
@@ -9642,6 +9643,31 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       ),
     );
     return near.length === 0 ? undefined : refusedNearbyNoteOf(near);
+  }
+
+  /**
+   * The coverage one baseline row keeps (`v3BaselineCoverage`), for a live baseline and for a stored one's re-check.
+   * R1431: `rows` are the request's rows in run order. Every row but the codeunit's first names that first row
+   * (`startedBy`), and a first row whose coverage is dropped keeps its lines as `startCoverage`, since the login and
+   * `OnRun` lines are in them. A row that is alone in its request is its own first row and needs neither.
+   */
+  private baselineCoverageOf(
+    lane: Lane,
+    row: V3Row,
+    rows: readonly V3Row[],
+    doc: V3CoverageRead,
+  ): { readonly coverage?: CoverageMap | "unavailable"; readonly startCoverage?: CoverageMap } {
+    const ofCodeunit = rows.filter((r) => r.codeunit === row.codeunit);
+    const [first] = ofCodeunit;
+    const keeps = v3BaselineCoverage(row);
+    if (keeps === "none" && (first !== row || ofCodeunit.length === 1)) return {};
+    const read = this.coverageOf(lane, row.name, doc);
+    if (read === undefined) return {};
+    if (read === "unavailable") return keeps === "required" ? { coverage: read } : {};
+    if (keeps === "none") return { startCoverage: read };
+    return {
+      coverage: first === undefined || first === row ? read : { ...read, startedBy: first.method },
+    };
   }
 
   private coverageOf(
@@ -10227,12 +10253,18 @@ export class AlRunnerV3Backend implements ExecutionBackend {
           let compared = 0;
           const passing = got.rows.some((r) => r.status === "pass" && !r.notRun);
           for (const r of got.rows) {
-            const keeps = v3BaselineCoverage(r); // as `runOn` reads it
-            let now = keeps !== "none" ? this.coverageOf(lane, r.name, got.coverage) : undefined;
-            if (keeps === "if-present" && now === "unavailable") now = undefined;
+            // as `runOn` reads it
+            const kept = this.baselineCoverageOf(lane, r, got.rows, got.coverage);
+            const { coverage: now, startCoverage } = kept;
             const was = storedCoverage.get(`codeunit${id}.${r.method}`.toLowerCase());
             if (was === undefined) continue; // a test the session does not measure (TestPage-skipped, out of scope)
-            if (JSON.stringify(now ?? null) !== was)
+            if (
+              now === "unavailable" ||
+              baselineCoverageText({
+                ...(now !== undefined ? { coverage: now } : {}),
+                ...(startCoverage !== undefined ? { startCoverage } : {}),
+              }) !== was
+            )
               return `the re-check (codeunit ${id}: ${r.method}'s coverage differs)`;
             // R1123 (PR-146): only a map this session read counts; null vs null (a test with no coverage) compares nothing
             if (now !== undefined) compared += 1;
