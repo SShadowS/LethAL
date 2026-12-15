@@ -18,7 +18,8 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
   test is its codeunit's first, it still stops, and the error names the test and says what is missing, and what to do where a change to the test helps. No run that finished before changes.
 - **al-runner v3: a table trigger in a table that no test reached now reads `no-coverage`, not `survived`** (PR-882, R1427). Such a mutant ran every passing test of the suite, and then counted as a survivor. Now
   it does not run when every baseline test has a coverage answer and none of them, whatever its result, has a line in that table. What you see: fewer `survived`, more `no-coverage`, a shorter run, and a score that goes
-  up a little, because `no-coverage` is not in it. **No test got better.** Each such mutant carries a note that ends in `[v3-no-test-in-table]` and says how many
+  up a little, because `no-coverage` is not in it. **No test got better.** On one large project the score went from 41.1 % to 41.7 %. Business Central's own coverage agrees for every passing test that it could measure. Some passing tests
+  failed there or were not run there, and the 203 tests that al-runner refused or that failed on al-runner were not run there either. Each such mutant carries a note that ends in `[v3-no-test-in-table]` and says how many
   tests did not pass; the run's summary counts them. Any doubt keeps the old way: one test without an answer, or a refused test with a line in the table. Code that runs at install is not measured; a mutant is not
   active there. `--confirm-from` sends one such mutant per table to BC, for at most 12 tables, and `confirm-merge` says first if BC contradicts al-runner there. Results of BC backends do not change.
 - **al-runner v3: a mutant in code that runs before a codeunit's first test is now run against the codeunit's other tests too** (PR-886, R1431).
