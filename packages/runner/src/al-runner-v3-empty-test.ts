@@ -48,14 +48,20 @@ interface RowLike {
   readonly name: string;
 }
 
-/** Why the ANSWER does not prove that `row` ran nothing (`entryDamage`, then its sums); `undefined` when it does. */
+/**
+ * Why the ANSWER does not prove that `row` ran nothing; `undefined` when it does. A codeunit's first row is never proven: the
+ * lines of the login and of `OnRun` stand in its entry, and only al-runner's own sums would say that there were none.
+ */
 export function missingEntryUnproven<R extends RowLike>(
   row: R,
   rows: readonly R[],
   doc: V3CoverageRead,
 ): string | undefined {
   const damage = entryDamage(row, rows, doc);
-  if (damage !== undefined || doc.kind === "unavailable" || doc.sums === "agree") return damage;
+  if (damage !== undefined || doc.kind === "unavailable") return damage;
+  if (rows.find((r) => r.codeunit === row.codeunit) === row)
+    return "it is the first test of its codeunit in the request, so its entry would also hold the lines of code that ran before it (login code, OnRun)";
+  if (doc.sums === "agree") return undefined;
   return `the hits of all tests and the sum over the tests' entries differ: ${doc.sums.differs}`;
 }
 
@@ -76,10 +82,9 @@ export function entryDamage<R extends RowLike>(
     if (rows.filter((r) => r.name === e.test).length !== 1)
       return `the answer has an entry for ${e.test}, which is not exactly one of its tests`;
   }
-  if (names.has(row.name)) return "the answer has an entry for it that LethAL could not use";
-  if (rows.find((r) => r.codeunit === row.codeunit) === row)
-    return "it is the first test of its codeunit in the request, and al-runner gives that one an entry even when its body is empty";
-  return undefined;
+  return names.has(row.name)
+    ? "the answer has an entry for it that LethAL could not use"
+    : undefined;
 }
 
 /** The nodes of a body that runs nothing. An allowlist: a node nobody thought of, an `#if` too, is not proven. */

@@ -9724,8 +9724,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       });
     }
     if (read === undefined) return {};
-    // A first row with no entry keeps no start lines: al-runner gives the first test of a codeunit request an entry even
-    // when its body is empty (measured, R1431), so the answer lost it, and the session warns that the start is unknown.
+    // A first row with no entry keeps no start lines: the entry may be lost, with the login's and `OnRun`'s lines in it, so
+    // the session warns that the start is unknown. (al-runner leaves it out when nothing ran before or in the test, R1434.)
     if (read === "unavailable") return {};
     if (keeps === "none") return { startCoverage: read };
     if (first === undefined || first === row) return { coverage: read };

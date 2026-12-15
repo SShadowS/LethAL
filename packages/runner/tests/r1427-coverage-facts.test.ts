@@ -59,21 +59,26 @@ describe("R1427: the probes' own tables", () => {
     expect(routes.want.find((w) => w.name.endsWith(".Nothing_Runs"))?.lines).toEqual([]);
   });
   test("early code: four first tests (green, red, refused, stopped), each with the line, and no second test with one", () => {
-    for (const p of [login, probe("coverage-onrun-under-first-test")]) {
+    const four = [
+      ["pass", 1],
+      ["fail", 1],
+      ["refused", 1],
+      ["timeout", 1],
+    ];
+    for (const [p, firsts] of [
+      [login, [["pass", 1], ...four]], // R1434: and an empty one, before them
+      [probe("coverage-onrun-under-first-test"), four],
+    ] as const) {
       const first = p.want.filter((w) => !w.name.endsWith(".Second"));
-      expect(first.map((w) => [w.outcome, w.lines.length])).toEqual([
-        ["pass", 1],
-        ["fail", 1],
-        ["refused", 1],
-        ["timeout", 1],
-      ]);
-      expect(p.want.filter((w) => w.name.endsWith(".Second")).map((w) => w.lines)).toEqual([
-        [],
-        [],
-        [],
-        [],
-      ]);
+      expect(first.map((w) => [w.outcome, w.lines.length])).toEqual(firsts as never);
+      expect(p.want.filter((w) => w.name.endsWith(".Second")).map((w) => w.lines)).toEqual(
+        firsts.map(() => []),
+      );
     }
+    expect(login.want[0]?.name).toBe("Codeunit50915.Empty");
+    expect(login.files["TestsEmpty.Codeunit.al"]).toMatch(
+      /procedure Empty\(\)\s+var\s+Mark: Codeunit "Cov Mark";\s+begin\s+end;/,
+    );
   });
   test("object ids are unique in each app and stay in its range; no DotNet", () => {
     for (const p of COVERAGE_PROBES) {
@@ -155,17 +160,19 @@ describe("R1427: the judge", () => {
     }
   });
   // Red: in judgeCoverageProbe, drop the wanted-"none" branch's check, or the `sumsDiffer` check.
-  test("R1434: the empty first test must have an entry and the empty later one none, and the sums must agree", () => {
+  test("R1434: where nothing runs before a test, no empty test may have an entry, and the sums must agree", () => {
     const empty = probe("coverage-empty-test-entry");
     const at = (name: string, lines: CoverageReading["lines"]) => ({
       tests: right(empty).map((r) => (r.name === `Codeunit50933.${name}` ? { ...r, lines } : r)),
     });
     expect(empty.want.filter((w) => w.lines === "none").map((w) => w.name)).toEqual([
+      "Codeunit50932.EmptyFirst",
       "Codeunit50932.EmptyLater",
+      "Codeunit50933.EmptyFirst",
       "Codeunit50933.EmptyLater",
     ]);
     for (const wrong of [
-      at("EmptyFirst", "none"),
+      at("EmptyFirst", []),
       at("ExitOnly", "none"),
       at("EmptyLater", []),
       at("EmptyLater", undefined),

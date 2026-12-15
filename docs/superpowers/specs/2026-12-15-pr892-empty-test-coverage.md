@@ -9,6 +9,9 @@ apps count for that, though they are not listed. LethAL stops the whole session 
 ends every run of a project whose test app does not depend on Permissions Mock or Tests-TestLibraries (their code runs before each test).
 
 ## What is measured
+0. **Corrected 2026-12-15, before the first push:** point 1 said "always". It holds where some code runs before the test or in it. In an app without `application` in app.json, without login code and without `OnRun`, an empty FIRST
+   test has no entry either (`probe8.out`, leg C's own apps, run live). All apps of the probes below had `application`. The likely reason is that Microsoft's login code ran there; `probe9.ts` is to show it. Point 5 was measured
+   with such apps too.
 1. The first row of a codeunit in a request has an entry, whatever the test is: green with a body, empty, refused while it ran, refused before it started. The login's and the `OnRun`'s lines stand in it. Whole codeunits, a batch, one test
    alone (fresh daemon, after whole codeunits, one-shot).
 2. A later row has no entry when its body holds no statement: nothing, comments, a nested `begin end`, a lone `;`, an `#if` that is off. `exit;` gives an entry.
@@ -21,7 +24,8 @@ ends every run of a project whose test app does not depend on Permissions Mock o
 A green row without an entry reads as "ran nothing" only when ALL of these hold. Anything else stays the refusal.
 - **The answer is readable and whole.** Exactly ZERO entries have the row's name (two are a doubled answer, not a missing one). Every entry names exactly one row of the answer, and no name stands twice. Else the lost lines may stand in an
   entry that no row reads, and the sums still agree.
-- **Not the first row** of its codeunit in the answer. By point 1 we have no proof for one.
+- **Not the first row** of its codeunit in the answer. Its entry would also hold the login's and `OnRun`'s lines, and only al-runner's own sums would say that there were none. So an empty first test still stops the run
+  when it has no entry (point 0). Left so by a ruling of the orchestrator: such a project is rare, the error names the test, and `exit;` in it works. To do when a real project meets it.
 - **Proof 1, the source.** The test's body holds no statement, see below.
 - **Proof 2, the answer's own sums.** For every file and line, by the exact strings of the answer, the hits in `coverage` equal the sum of the hits in all entries. One line that differs, in either direction, refuses every missing entry of
   that answer. The list must hold at least one statement: al-runner lists unhit ones too, so an empty list is no proof (0 = 0).
@@ -41,7 +45,7 @@ After the read, `checkBound(lane)` runs before the result is used: the bytes on 
 
 ### The refusal's text
 The test's name; which condition failed, each with its own words (coverage unreadable; two entries; an entry that fits no row; the codeunit's first test, for which LethAL has no proof; the body holds a statement; the body could not be read,
-and why; the sums, with the first line that differs); that LethAL cannot tell a lost answer from a test that ran nothing. Only when the body holds no statement AND the sums are what failed does it name the way
+and why; the sums, with the first line that differs); that LethAL cannot tell a lost answer from a test that ran nothing. Only when the body holds no statement AND the reason is the sums or the first-row rule does it name the way
 out: put one statement in it, `exit;` is enough. With any other reason the answer itself is at fault, and a statement would not help. It never names `--exclude-test`, which v3 refuses (R745).
 
 ## Where
@@ -84,6 +88,8 @@ One exception, on a resume only: the stored baseline's re-check no longer reads 
 
 The full v3 gate, written before its run:
 - **Leg C:** 59 facts, not 58. The new one, `coverage-empty-test-entry` (invented ids 50930-50934), reads `matches`. The three older coverage facts now also check the sums, and still read `matches`.
+  **Changed after `probe8.out`, before any gate run:** the new fact first wanted an entry for the empty first test and read `diverged`; the three older ones read `matches`. Now the new fact wants none there, as measured. The login
+  fact gets a fifth first test, with an empty body (codeunit 50915; the others move up by one, the left-out one is 50920). Predicted: it has an entry with the login's line, as `probe2.out` measured in an app with `application`.
 - **Leg SR, session `SR-first`:** its test codeunit gets a third test, `C_RunsNothing`, with an empty body (amendment 5 of `2026-11-29-pr537-shaped-survivor-recheck.md`). The same 4 mutants, killed by the same test in the main pass.
   `coveredByStart`, and so `coveringTests`, of each gains `Shaped Pair Tests.C_RunsNothing`, because an empty test is a later test too. Its baseline now goes through a daemon; what that can move is in amendment 5. No warning more. With the rule reverted the session stops at baseline.
 - **Every other leg:** nothing moves, `coveringTests` included. No fixture of theirs changes, and none has a green row without an entry, or it would stop today.
@@ -103,7 +109,7 @@ Every refusal test matches its own reason's words, so "always throw" cannot pass
 10. An accepted row through a stored baseline's re-check, and through the cross-check with a one-shot: no difference. The same with the fresh entry missing and one line over: a difference. An entry on one side only: a difference.
     Red: accept only on the live path; write the empty entry into the kept answer.
     With the Sleep rule on, a mutant's pass without an entry stays an `error`: this task does not touch `sleepPassRefusal`, and the test "T32 case 1" already holds it.
-11. Leg C pins the facts the rule rests on: an empty first row has an entry, an empty later row has none, the sums agree. An al-runner update that moves one fails the gate.
+11. Leg C pins the facts the rule rests on: an empty later row has no entry; an empty first row has one with login code and none where nothing runs before it; the sums agree. An al-runner update that moves one fails the gate.
 12. Live: SR-first's app has neither Permissions Mock nor Tests-TestLibraries, and the leg reads the daemon's raw answers (`judgeEmptyTestAnswers`): the entry must be absent, else the case proves nothing. That a body with only `exit;`
     has an entry is in leg C's fact.
 

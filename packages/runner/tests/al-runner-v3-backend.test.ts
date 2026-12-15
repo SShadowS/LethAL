@@ -4240,7 +4240,7 @@ describe("R609: a test v3 refused MID-RUN keeps the coverage it reached before t
     expect(alone?.startCoverage).toBeUndefined();
   });
 
-  // An answer that lost A's entry. al-runner gives a request's first test an entry even when its body is empty.
+  // An answer without A's entry: lost, or al-runner left it out because nothing ran before A or in it (R1434).
   const noA = (id: string, active: string, testDir: string) => {
     const c = cov(id, active, testDir);
     return { ...c, perTestCoverage: c.perTestCoverage.slice(1) };
@@ -4469,9 +4469,14 @@ describe("R609: a test v3 refused MID-RUN keeps the coverage it reached before t
     const swap = (c: Answer) => {
       for (const e of c.perTestCoverage) e.test = B;
     };
-    await expect(runEmpty({ change: swap })).rejects.toThrow(
+    const err = await runEmpty({ change: swap }).then(
+      () => "no refusal",
+      (e: Error) => e.message,
+    );
+    expect(err).toContain(
       `no per-test coverage for Codeunit${CU}.A: it is the first test of its codeunit`,
     );
+    expect(err).toContain("`exit;` is enough"); // it gives a first test an entry too
   });
 
   test("PR-892: a test file that changed after the answer proves nothing: the session stops for the change", async () => {

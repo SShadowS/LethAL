@@ -156,9 +156,10 @@ The legs:
     stand under that test and no other. Two tests that reach no trigger must each have an entry, with no line in a table;
   - `coverage-onrun-under-first-test`: lines that a test codeunit's own `OnRun` reaches stand under its FIRST test and under no
     later one, when that test is green, red, refused, or stopped at the CPU limit;
-  - `coverage-login-under-first-test`: the same for a company-open subscriber;
-  - `coverage-empty-test-entry` (R1434): a green test with an empty body has an entry when it is its codeunit's first test and NONE when it is
-    a later one, and a test whose body is only `exit;` has one. LethAL reads a missing entry as "ran nothing" on these grounds.
+  - `coverage-login-under-first-test`: the same for a company-open subscriber, and for a fifth first test, with an empty body (R1434): with login
+    code it has an entry, which holds the login's lines;
+  - `coverage-empty-test-entry` (R1434): in an app where nothing runs before a test (no login code, no `OnRun`, no `application` in app.json), a green test
+    with an empty body has NO entry, be it its codeunit's first or a later one, and a test whose body is only `exit;` has one. LethAL reads a later test's missing entry as "ran nothing" on these grounds.
 
   In all four the answer's totals must equal the sums of its entries, which is R1434's second proof.
 

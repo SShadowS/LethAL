@@ -559,9 +559,9 @@ codeunit's `OnRun` once, before the codeunit's first test, and reports that code
   codeunit and goes on.
 
 **A green test that runs nothing (al-runner v3, R1434).** al-runner reports no coverage for a test whose body holds no statement (an empty
-placeholder), unless it is its codeunit's first test. A lost answer looks the same.
+placeholder), when no other code ran just before it. A lost answer looks the same.
 - **The run goes on** when the test's source and al-runner's own totals both prove that nothing ran. The test then covers no line itself.
-- **The run stops at baseline** when one of them does not. The error says `no per-test coverage for`, then names the test and the reason. If it also says that
+- **The run stops at baseline** when one of them does not, or when the test is its codeunit's first: its coverage would also hold the login's and `OnRun`'s lines. The error says `no per-test coverage for`, then names the test and the reason. If it also says that
   the body holds no statement, put one in the test (`exit;` is enough) or delete the test. If it does not say so, al-runner's answer or the test's
   source is the problem, and adding `exit;` does not help.
 

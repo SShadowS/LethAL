@@ -4745,8 +4745,8 @@ describe("R1427, R1431: the coverage facts ask as a baseline asks", () => {
       ids.map((id) => ({ t: `Codeunit${id}.`, excludeTests: undefined, ...asked }));
     expect(bodies("coverage-onrun-under-first-test")).toEqual(alone(50895, 50896, 50897, 50898));
     expect(bodies("coverage-login-under-first-test")).toEqual([
-      ...alone(50915, 50916, 50917, 50918),
-      { t: undefined, excludeTests: ["Codeunit50919."], ...asked },
+      ...alone(50915, 50916, 50917, 50918, 50919),
+      { t: undefined, excludeTests: ["Codeunit50920."], ...asked },
     ]);
     expect(bodies("coverage-trigger-routes")).toEqual([
       ...alone(50880, 50881),

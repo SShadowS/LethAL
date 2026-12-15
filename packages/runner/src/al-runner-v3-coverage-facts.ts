@@ -386,9 +386,13 @@ const FIRST = {
   Loops: { outcome: "timeout", act: "while true do N += 1;", vars: "N: BigInteger;" },
 } as const;
 
+/** R1434: with login code a first test that runs nothing has an entry too, for the login's lines (`emptyProbe`: without any, none). */
+const LOGIN_FIRST = { Empty: { outcome: "pass", act: "", vars: "" }, ...FIRST } as const;
+
 /** One test codeunit per kind of first test; the early code must stand under that first test and under no other. */
 function earlyProbe(kind: "onrun" | "login"): CoverageProbe {
   const base = kind === "onrun" ? 50890 : 50910;
+  const firsts = Object.entries(kind === "onrun" ? FIRST : LOGIN_FIRST);
   const files: Record<string, string> = {
     "Mark.Codeunit.al": MARK(base),
   };
@@ -407,12 +411,11 @@ function earlyProbe(kind: "onrun" | "login"): CoverageProbe {
 }
 `;
   }
-  (Object.keys(FIRST) as (keyof typeof FIRST)[]).forEach((first, i) => {
+  firsts.forEach(([first, f], i) => {
     const way = kind === "login" ? "Login" : `OnRun ${first}`;
     const file = tableFile(way);
     if (kind === "onrun") files[file] = tableAl(base + 1 + i, way, "OnValidate");
     const id = base + 5 + i;
-    const f = FIRST[first];
     const onRun = `
     trigger OnRun()
     var
@@ -434,10 +437,10 @@ function earlyProbe(kind: "onrun" | "login"): CoverageProbe {
       { name: `Codeunit${id}.Second`, outcome: "pass", lines: [] },
     );
   });
-  const leftOut = kind === "login" ? base + 9 : undefined;
+  const leftOut = kind === "login" ? base + 5 + firsts.length : undefined;
   if (leftOut !== undefined) Object.assign(files, leftOutFile(leftOut));
   return {
-    codeunits: Object.keys(FIRST).map((_, i) => base + 5 + i),
+    codeunits: firsts.map((_, i) => base + 5 + i),
     leftOut,
     fact: kind === "onrun" ? COVERAGE_ONRUN_FACT : COVERAGE_LOGIN_FACT,
     idFrom: base,
@@ -449,7 +452,8 @@ function earlyProbe(kind: "onrun" | "login"): CoverageProbe {
 
 /**
  * R1434: two codeunits of one shape, so that a batch has a first test that is not its own first. `ExitOnly` is the way out the
- * refusal names. The app has no dependency: code of one that runs around a test would give an empty test an entry.
+ * refusal names. Nothing runs around a test here: no login code, no `OnRun`, no dependency and no `application` (whose login
+ * code probably runs). So the empty first test has no entry either; the login fact pins the one that has.
  */
 function emptyProbe(): CoverageProbe {
   const base = 50930;
@@ -474,7 +478,7 @@ function emptyProbe(): CoverageProbe {
     );
     const add = (name: string, lines: WantedTest["lines"]) =>
       want.push({ name: `Codeunit${id}.${name}`, outcome: "pass", lines });
-    add("EmptyFirst", []);
+    add("EmptyFirst", "none");
     add("Real", noteLines(file, al));
     add("EmptyLater", "none");
     add("ExitOnly", []);
@@ -485,7 +489,7 @@ function emptyProbe(): CoverageProbe {
     fact: COVERAGE_EMPTY_FACT,
     idFrom: base,
     expected:
-      "a test with an empty body has a coverage entry when it is its codeunit's first and none when it is a later one, and one that only exits has an entry (R1434)",
+      "in an app where nothing runs before a test, a test with an empty body has no coverage entry, be it its codeunit's first or a later one, and one that only exits has an entry (R1434)",
     files,
     want,
   };
