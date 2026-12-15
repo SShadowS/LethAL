@@ -4405,6 +4405,7 @@ async function buildAlRunnerV3Backend(
       daemonBaseline: c.transport === "serve-entries", // R948: the baseline through one daemon
       environmentChoice, // R938
       ...(license !== undefined ? { license } : {}), // R956
+      ownFiles: runOutputPaths(parsed), // R1435
       isolation: c.isolation, // R890, R896
       ...(c.dotnetSidecar !== undefined ? { dotnetSidecar: c.dotnetSidecar } : {}), // R886
       ...(deps.preprocessorSymbols.length > 0

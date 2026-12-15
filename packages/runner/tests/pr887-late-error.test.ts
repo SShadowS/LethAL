@@ -11,6 +11,7 @@ import {
   AlRunnerV3CompileRefusedError,
   AlRunnerV3DependencyMissingError,
   AlRunnerV3DependencySkippedError,
+  AlRunnerV3InputChangedError,
   AlRunnerV3ServeFallbackWarmupError,
   AlRunnerV3ServeStopUnsetError,
   AlRunnerV3UnprovenBatchError,
@@ -24,6 +25,7 @@ import {
   doubtfulBatches,
   hasOwnVerdict,
   lateErrorTrust,
+  reachesProvenBatch,
 } from "../src/late-error";
 import { OrderedCommit, ParallelStopError, runScopeQueue } from "../src/parallel-queue";
 import { SessionUnsafeError } from "../src/session-safety";
@@ -37,6 +39,7 @@ describe("PR-887: the trust of a late error", () => {
     expect(lateErrorTrust(new AlRunnerV3EntriesRefusedError(noRows, "x"))).toBe("stand");
     // Adding a type here says: the error is about LethAL itself, at every throw site. Read them first (R1433).
     expect(STANDING_TYPES.map((t) => t.name)).toEqual([
+      "AlRunnerV3InputChangedError",
       "AlRunnerV3EchoDropError",
       "AlRunnerV3LoginReplayError",
       "AlRunnerV3NoCoverageCallReusedError",
@@ -46,6 +49,9 @@ describe("PR-887: the trust of a late error", () => {
     expect(lateErrorTrust(new AlRunnerV3ServeStopUnsetError())).toBe("stand");
     expect(lateErrorTrust(drift())).toBe("doubtful");
     expect(lateErrorTrust(new AlRunnerV3DependencySkippedError(["x"]))).toBe("doubtful");
+    // R1435: the binary; then the sidecar or the licence, which a running daemon reads again.
+    expect(lateErrorTrust(new AlRunnerV3InputChangedError("x", false))).toBe("stand");
+    expect(lateErrorTrust(new AlRunnerV3InputChangedError("x", true))).toBe("doubtful");
   });
 
   // Each can be the first sign of a change that no file check covers.
@@ -81,6 +87,19 @@ describe("PR-887: the trust of a late error", () => {
     expect(doubtfulBatches([row(0, "killed"), row(1, "error")], 1)).toEqual([0, 1]);
     expect(doubtfulBatches([row(0, "killed"), row(1, "killed", true)], 2)).toEqual([0, 1, 2]);
     expect(doubtfulBatches([], 2)).toEqual([2]);
+    // R1435: never one up to the last proven batch.
+    expect(doubtfulBatches([row(0, "killed"), row(1, "error")], 1, 0)).toEqual([1]);
+    expect(doubtfulBatches([row(0, "killed"), row(2, "error")], 2, 0)).toEqual([1, 2]);
+  });
+
+  // Red: look at the error itself only, not into a lane stop.
+  test("R1435: only a left-out dependency reaches a proven batch, also inside a lane stop", () => {
+    const skipped = new AlRunnerV3DependencySkippedError(["x"]);
+    expect(reachesProvenBatch(skipped)).toBe(true);
+    expect(reachesProvenBatch(drift())).toBe(false);
+    const stop = new ParallelStopError(2, "a latch", [], []);
+    expect(reachesProvenBatch(new AggregateError([drift(), stop]))).toBe(false);
+    expect(reachesProvenBatch(new AggregateError([new AggregateError([skipped])]))).toBe(true);
   });
 
   // Red: let the default be "stand".

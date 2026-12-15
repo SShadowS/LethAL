@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { initParser } from "@lethal/engine";
 import {
+  AlRunnerV3DependencySkippedError,
   AlRunnerV3ServeFallbackWarmupError,
   AlRunnerV3ServeStopUnsetError,
   AlRunnerV3UnprovenBatchError,
@@ -23,6 +24,7 @@ import { QUARANTINED_EXIT_CODE, exitCodeForReport } from "../src/cli";
 import type { RunEvent } from "../src/events";
 import { type SessionConfig, runSession } from "../src/orchestrator";
 import type { SessionReport } from "../src/report";
+import { SessionUnsafeError } from "../src/session-safety";
 import { ResultsStore } from "../src/store";
 import { removeScratchDirs } from "./helpers/scratch";
 
@@ -1101,7 +1103,11 @@ describe("PR-99: the split prefetch, through a session", () => {
   });
 
   // PR-887 (R1432): any late error of the v3 backend. `bad` is P3's first mutant: every other mutant is decided before it.
-  const lateRun = async (err: () => Error, o: { workers?: number; first?: true } = {}) => {
+  const lateRun = async (
+    err: () => Error,
+    /** R1435: `end` is the stub's `proveBatchEnd`. */
+    o: { workers?: number; first?: true; end?: () => Promise<void> } = {},
+  ) => {
     const root = await project();
     const { procOf } = await learn(root);
     const all = sorted([...procOf.keys()]);
@@ -1111,6 +1117,7 @@ describe("PR-99: the split prefetch, through a session", () => {
       delay: (code) => (o.workers !== undefined && code === bad ? 80 : 1),
       throwAt: (code) => (code === bad ? err() : undefined),
     });
+    if (o.end !== undefined) Object.assign(stub, { proveBatchEnd: o.end });
     const store = new ResultsStore(":memory:");
     const logged = spyOn(console, "error").mockImplementation(() => {});
     try {
@@ -1261,6 +1268,163 @@ describe("PR-99: the split prefetch, through a session", () => {
         logged.mockRestore();
       }
     });
+
+  // R1435: the check after a batch's last request (`proveBatchEnd`), and the last proven batch.
+  const twoBatches = async () => {
+    const root = await project();
+    await Bun.write(
+      join(root, "app", "Second.Codeunit.al"),
+      TARGET_AL.replace('79000 "Sandbox Logic"', '79001 "Sandbox Second"'),
+    );
+    return root;
+  };
+  const aDrift = () => new AlRunnerV3UnprovenBatchError("a file changed");
+  const quiet = async <T>(f: () => Promise<T>): Promise<T> => {
+    const logged = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      return await f();
+    } finally {
+      logged.mockRestore();
+    }
+  };
+  const errorBatches = (r: SessionReport) =>
+    [...new Set(r.mutants.filter((m) => m.verdict === "error").map((m) => m.batchIndex))].sort();
+
+  // Red: drop the call after `scoreBatch`.
+  for (const workers of [1, 2])
+    test(`R1435 workers ${workers}: a file changed during the last request of the LAST batch: that batch is taken back, batch 0 stands`, async () => {
+      const root = await twoBatches();
+      const stub = new ParStub();
+      let ends = 0;
+      Object.assign(stub, {
+        proveBatchEnd: async () => {
+          ends += 1;
+          if (stub.deploys === 2) throw aDrift();
+        },
+      });
+      const r = await quiet(() => session(root, stub, { workers, maxGuardsPerBatch: 1 }));
+      expect(ends).toBe(2); // Red: ask it again in the catch.
+      expect(errorBatches(r)).toEqual([1]);
+      expect(r.quarantined?.reason).toContain("row(s) of batch 1.");
+      expect(r.quarantined?.reason).not.toContain("After it");
+    });
+
+  // Red: do not add to a latched session's first reason.
+  test("R1435: the session latched, and a file changed: the batch is taken back, and the first reason stays and names the change too", async () => {
+    const root = await project();
+    const events: RunEvent[] = [];
+    const { procOf } = await learn(root);
+    const [bad] = codesOf(procOf, "P2");
+    const stub = new ParStub({ procOf });
+    const verdictUnder = stub.verdictUnder.bind(stub);
+    Object.assign(stub, {
+      proveBatchEnd: () => Promise.reject(aDrift()),
+      verdictUnder: async (lane: number, code: string, ref: TestMethodRef) => ({
+        ...(await verdictUnder(lane, code, ref)),
+        ...(code === bad ? { outcome: "timeout", operation: "in-flight-unknown" } : {}),
+      }),
+    });
+    const r = await quiet(() => session(root, stub, {}, events));
+    expect(decided(r.mutants)).toBe(0);
+    expect(r.quarantined?.reason).not.toStartWith("al-runner-v3-late-error"); // the latch's own reason is first
+    expect(r.quarantined?.reason).toContain("After it, LethAL found a change");
+    expect(r.quarantined?.reason).toContain("row(s) of batch 0.");
+    expect(events.filter((e) => e.type === "batch-invalidated")).toHaveLength(1);
+  });
+
+  // Red: let only a run with a verdict keep its report; or let every failed check keep one.
+  test("R1435: no verdict yet and a file changed: a memory stop keeps its report and names the change; without a stop the run rejects", async () => {
+    const root = await project();
+    const { procOf } = await learn(root);
+    const changed = () => Promise.reject(aDrift());
+    const stopped = new ParStub({ procOf });
+    stopped.refuseFromAsk = 1;
+    Object.assign(stopped, { proveBatchEnd: changed });
+    const r = await quiet(() => session(root, stopped));
+    expect(decided(r.mutants)).toBe(0);
+    expect(r.timeBudget?.stoppedByMemory).toEqual(GUARD_INFO);
+    expect(r.quarantined?.reason).toContain("a file changed");
+    const uncovered = new ParStub({ procOf });
+    const { coverage: _c, ...noCoverage } = uncovered.baselineVerdict({
+      codeunitId: 79100,
+      codeunitName: "Par Tests",
+      method: "T1",
+    });
+    Object.assign(uncovered, {
+      proveBatchEnd: changed,
+      baselineVerdict: (ref: TestMethodRef) => ({
+        ...noCoverage,
+        ref,
+        coverage: { granularity: "procedure" as const, entries: [] },
+      }),
+    });
+    await expect(quiet(() => session(root, uncovered))).rejects.toBeInstanceOf(
+      AlRunnerV3UnprovenBatchError,
+    );
+  });
+
+  // Red: drop `provenThrough` from `doubtfulBatches`; or use it for a left-out dependency too.
+  for (const [name, make, back] of [
+    ["a changed file: batch 0 is proven and stands", aDrift, [1]],
+    [
+      "a left-out dependency: its line can come late, so batch 0 is taken back",
+      () => new AlRunnerV3DependencySkippedError(["x"]),
+      [0, 1],
+    ],
+  ] as const)
+    test(`R1435: before batch 1's first verdict, ${name}`, async () => {
+      const root = await twoBatches();
+      const stub: ParStub = new ParStub({
+        throwAt: () => (stub.deploys < 2 ? undefined : make()),
+      });
+      Object.assign(stub, { proveBatchEnd: async () => {} });
+      const r = await quiet(() => session(root, stub, { maxGuardsPerBatch: 1 }));
+      expect(r.quarantined?.reason).toContain(`row(s) of batch ${back.join(", ")}.`);
+      expect(errorBatches(r).includes(0)).toBe(back.length === 2);
+    });
+
+  // Red: drop the check from the catch; or ask it for `own` errors only.
+  for (const [name, err] of [
+    ["an error nobody judged", () => new RangeError("a bug of our own")],
+    // A refused call after a latch. The stub does not latch, so this pins the taking back only (the latched case: above).
+    ["a latch's refusal", () => new SessionUnsafeError("latched")],
+  ] as const)
+    test(`R1435: ${name} stops a batch while a file changed: the batch is taken back, and the reason names both`, async () => {
+      const x = await lateRun(err, {
+        end: async () => {
+          throw aDrift();
+        },
+      });
+      expect(decided(x.rows)).toBe(0);
+      expect(x.report?.quarantined?.reason).toContain(err().message);
+      expect(x.report?.quarantined?.reason).toContain("After it, LethAL found a change");
+      const sound = await lateRun(err, { end: async () => {} });
+      expect(decided(sound.rows)).toBe(sound.before.length);
+    });
+
+  // Red: ask the catch's check whatever `scoringBatch` is (a failed deploy has no proved batch: it would always fail).
+  test("R1435: batch 1's deploy fails: the check is not asked again, and batch 0 is kept", async () => {
+    const root = await twoBatches();
+    const stub = new ParStub();
+    let ends = 0;
+    const deploy = stub.deploy.bind(stub);
+    Object.assign(stub, {
+      deploy: async () => {
+        const done = await deploy();
+        if (stub.deploys === 2) throw new RangeError("the deploy failed");
+        return done;
+      },
+      proveBatchEnd: async () => {
+        ends += 1;
+        if (stub.deploys === 2) throw aDrift();
+      },
+    });
+    const r = await quiet(() => session(root, stub, { maxGuardsPerBatch: 1 }));
+    expect(ends).toBe(1);
+    expect(r.quarantined?.reason).toContain("the deploy failed");
+    expect(r.quarantined?.reason).not.toContain("Invalidated");
+    expect(errorBatches(r)).not.toContain(0);
+  });
 
   test("PR-887: the one-shot fallback, once a mutant is decided: a quarantined report, and the run is not abandoned", async () => {
     const x = await lateRun(() => new AlRunnerV3ServeFallbackWarmupError("row", "why"));

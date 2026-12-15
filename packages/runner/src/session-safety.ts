@@ -27,6 +27,11 @@ export class SessionSafety {
     this.#reason = reason;
   }
 
+  /** R1435: adds to the first reason what a check found after it. No-op while safe. */
+  addToReason(text: string): void {
+    if (this.#unsafe) this.#reason = `${this.#reason ?? "unknown"}${text}`;
+  }
+
   get isUnsafe(): boolean {
     return this.#unsafe;
   }

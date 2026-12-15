@@ -626,6 +626,51 @@ describe("R639 r9 §2: status() passes candidate into the unlike-bc refusals and
       warn.mockRestore();
     }
   });
+  // Red: take the files again at the second `status()`; or hash the licence here instead of taking the preflight's hash.
+  test("R1435: status() takes the binary, the sidecar and the licence once, the licence by the preflight's hash", async () => {
+    const l = await layout();
+    const NS = 'xmlns="http://schemas.microsoft.com/navx/2015/manifest"';
+    await writeFile(
+      join(l.deps, "Microsoft_System Application.app"),
+      buildFakeAppWithEntries({
+        "NavxManifest.xml": `<?xml version="1.0"?><Package ${NS}><App Id="1" Name="System Application" Publisher="Microsoft" Version="28.0.46665.47126" /></Package>`,
+      }),
+    );
+    const bin = join(l.root, "al-runner");
+    await writeFile(bin, "binary");
+    const sha = await sha256OfFile(bin);
+    await writeFile(
+      join(l.root, ".gated"),
+      JSON.stringify({ version: VERSION, binarySha256: sha, lethalCommit: "a".repeat(40) }),
+    );
+    const license = { path: join(l.root, "x.bclicense"), sha256: "b".repeat(64) };
+    const dll = join(l.root, "AlDotNetSidecar.dll");
+    await writeFile(dll, "sidecar");
+    const b = backendOf(l, versionOnly, fakeAlc().io, {
+      alRunnerPath: bin,
+      dotnetSidecar: dll,
+      license,
+    });
+    (b as unknown as { contract: V3ContractResult }).contract = UNLIKE;
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      await b.status();
+      type Held = { path: string; sha256: string; readAgain: boolean; stat?: string };
+      const held = () => (b as unknown as { heldFiles?: Held[] }).heldFiles;
+      const first = held();
+      // The third: a running daemon reads it again. Red: say so of the binary, or not of the other two.
+      expect(first?.map((f) => [f.path, f.sha256, f.readAgain])).toEqual([
+        [bin, sha, false],
+        [dll, await sha256OfFile(dll), true],
+        [license.path, license.sha256, true],
+      ]);
+      expect(first?.map((f) => f.stat !== undefined)).toEqual([true, true, false]);
+      await b.status();
+      expect(held()).toBe(first);
+    } finally {
+      warn.mockRestore();
+    }
+  });
   test("PR-294: the default current lookup: a link resolves to its target, none gives undefined", async () => {
     const root = await mkdtemp(join(tmpdir(), "pr294-"));
     try {
@@ -1656,6 +1701,40 @@ describe("R885: demo data, on the one-shot path", () => {
       downloadDemoData: true,
     });
     expect((await mk({ dotnetSidecar: false }).resumeInputs()).dotnetSidecar).toBe("none");
+  });
+
+  // Red: keep the project's path as it was given; or match an own file by its path as given; or compare the licence here.
+  test("R1435: a test project reached through a link: alc gets the real folder, an own file never counts, a touched outside resource passes and a changed one does not", async () => {
+    const l = await layout();
+    const shared = join(l.root, "shared", "r.txt");
+    await mkdir(join(l.root, "shared"));
+    await writeFile(shared, "r");
+    await writeFile(
+      join(l.testDir, "app.json"),
+      JSON.stringify({
+        id: "ff7935bb-9fe2-4f7a-adf3-aa7132a41fe7",
+        name: "Tests",
+        resourceFolders: ["../shared"],
+      }),
+    );
+    await mkdir(join(l.root, "elsewhere"));
+    const testDir = join(l.root, "elsewhere", "Tests");
+    await symlink(l.testDir, testDir);
+    const alc = fakeAlc();
+    await writeFile(join(l.testDir, "my.bclicense"), "one");
+    const b = backendOf({ ...l, testDir }, fakeV3(allPass).spawn, alc.io, {
+      ownFiles: [join(testDir, "events.ndjson")],
+      license: { path: join(testDir, "my.bclicense"), sha256: "a".repeat(64) },
+    });
+    await b.deploy(l.batch);
+    expect(alc.calls.map((c) => c.project)).toContain(l.testDir);
+    await writeFile(join(l.testDir, "events.ndjson"), "grows during the run");
+    await writeFile(join(l.testDir, "my.bclicense"), "two"); // it has a check of its own, which never names its hash
+    const later = new Date(Date.now() + 60_000);
+    await utimes(shared, later, later);
+    await b.proveBatchEnd();
+    await writeFile(shared, "other");
+    await expect(b.proveBatchEnd()).rejects.toThrow("../shared/r.txt");
   });
 
   // Red: key resumeInputs on the passed sidecar only (the pre-R1350 `this.sidecarPath`): "none" every time.
