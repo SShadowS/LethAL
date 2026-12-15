@@ -1776,8 +1776,8 @@ describe("R885: demo data, on the one-shot path", () => {
       }
   });
 
-  // Red: hash a touched file again from the path as it was given.
-  test("R1435: a test project reached through a link: a touched outside resource passes the check, a changed one does not", async () => {
+  // Red: keep the project's path as it was given; or match an own file by its path as given.
+  test("R1435: a test project reached through a link: alc gets the real folder, an own file never counts, a touched outside resource passes and a changed one does not", async () => {
     const l = await layout();
     const shared = join(l.root, "shared", "r.txt");
     await mkdir(join(l.root, "shared"));
@@ -1793,9 +1793,14 @@ describe("R885: demo data, on the one-shot path", () => {
     await mkdir(join(l.root, "elsewhere"));
     const testDir = join(l.root, "elsewhere", "Tests");
     await symlink(l.testDir, testDir);
-    const b = backendOf({ ...l, testDir }, fakeV3(allPass).spawn, fakeAlc().io);
-    await b.resumeInputs();
+    const alc = fakeAlc();
+    const b = backendOf({ ...l, testDir }, fakeV3(allPass).spawn, alc.io, {
+      ownFiles: [join(testDir, "events.ndjson")],
+    });
+    expect((await b.resumeInputs()).ownFiles).toEqual(["events.ndjson"]);
     await b.deploy(l.batch);
+    expect(alc.calls.map((c) => c.project)).toContain(l.testDir);
+    await writeFile(join(l.testDir, "events.ndjson"), "grows during the run");
     const later = new Date(Date.now() + 60_000);
     await utimes(shared, later, later);
     await b.proveBatchEnd();
@@ -1810,6 +1815,8 @@ describe("R885: demo data, on the one-shot path", () => {
         const l = await layout();
         const alc = fakeAlc((p) => (p === l.testDir) === (failing === "test app"));
         const b = backendOf(l, fakeV3(allPass).spawn, alc.io);
+        const said: string[] = [];
+        b.setNotify((_code, m) => said.push(m));
         await b.resumeInputs();
         if (change)
           await writeFile(join(l.deps, "New.app"), fakeApp("5b0c1f5e-3f0a-4a52-9d5e-0c8a5f3b7c11"));
@@ -1821,6 +1828,10 @@ describe("R885: demo data, on the one-shot path", () => {
           expect.any(change ? AlRunnerV3InputChangedError : own),
         ]);
         if (change) expect((err as Error).message).toContain("/New.app (added)");
+        // alc's own text is not lost beside the change.
+        expect(
+          said.some((m) => m.includes("the compile also failed") && m.includes("AL0118")),
+        ).toBe(change);
       }
   });
 

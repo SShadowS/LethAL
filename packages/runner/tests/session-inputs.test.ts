@@ -9,10 +9,9 @@ import {
   changedFiles,
   inputsDigest,
   listTestInputs,
-  realPathOf,
   sortedRecord,
 } from "../src/session-inputs";
-import { ProjectSymlinkRefusedError } from "../src/walk";
+import { ProjectSymlinkRefusedError, realPathOf, setPackageCacheDirs } from "../src/walk";
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -103,6 +102,21 @@ test("a project reached through a link: outside resources and own files are foun
   expect(await keys(link, own)).toEqual(["../logo.png", "../shared/a.txt"]);
   // A file that is not there yet, under a linked folder.
   expect(realPathOf(join(link, "new", "out.json"))).toBe(join(realPathOf(dir), "new", "out.json"));
+});
+
+// Red: register the package folder by its path as given only: its linked package then refuses the whole project.
+test("a package folder inside a linked project, configured through the link, may still hold linked packages", async () => {
+  const dir = await project({}, ["symbols/A.app", "../store/B.app"]);
+  await symlink(join(dir, "..", "store", "B.app"), join(dir, "symbols", "B.app"));
+  const link = join(dir, "..", "link");
+  await symlink(dir, link);
+  await expect(keys(link)).rejects.toBeInstanceOf(ProjectSymlinkRefusedError);
+  try {
+    setPackageCacheDirs([join(link, "symbols")]);
+    expect(await keys(link)).toEqual(["symbols/A.app", "symbols/B.app"]);
+  } finally {
+    setPackageCacheDirs([]);
+  }
 });
 
 // Red: read an app.json that cannot be parsed as one that names nothing.

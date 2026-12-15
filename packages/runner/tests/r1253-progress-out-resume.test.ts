@@ -1,8 +1,9 @@
 import { afterAll, describe, expect, spyOn, test } from "bun:test";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { AlRunnerV3ServeFallbackWarmupError } from "../src/al-runner-v3-backend";
 import type { ExecutionBackend } from "../src/backend";
 import {
   ProgressOutResumeError,
@@ -181,6 +182,34 @@ describe("R1253: a resume never truncates an existing --progress-out file", () =
       const r = await end(l);
       expect(r.text).toBe("");
       expect(r.said).toEndWith(`--progress-out file was emptied: ${l.eventsPath}`);
+    });
+
+    // Red: follow the link: the log it points to is emptied.
+    test("a path that is a link is left alone, with the file it points to", async () => {
+      const l = await layout("last", undefined);
+      const log = `${l.eventsPath}.log`;
+      await writeFile(log, "");
+      await symlink(log, l.eventsPath);
+      expect(await end(l)).toEqual({ text: expect.stringContaining('"early"'), said: undefined });
+    });
+
+    // Red: ask whether the file was there at each attempt: the second one takes the first one's file for the user's.
+    test("the second attempt after the serve fallback removes the file that the first one made", async () => {
+      const l = await layout("last", undefined);
+      const s = spies();
+      let attempts = 0;
+      const runSession = async (cfg: SessionConfig): Promise<never> => {
+        attempts += 1;
+        if (attempts > 1) throw s.stop;
+        createEmitter(cfg.emit ?? [])({
+          type: "stream-started",
+          streamSchemaVersion: 1,
+          runId: 1,
+        });
+        throw new AlRunnerV3ServeFallbackWarmupError("T.TestP", "why");
+      };
+      await expect(runFromCli(l.parsed, { ...s.deps, runSession })).rejects.toBe(s.stop);
+      expect([attempts, existsSync(l.eventsPath)]).toEqual([2, false]);
     });
 
     // Red, one each: forget the run row; forget that it must be a resume; drop the limit to al-runner v3.

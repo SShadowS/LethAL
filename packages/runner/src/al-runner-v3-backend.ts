@@ -265,7 +265,6 @@ import {
   changedFiles,
   inputsDigest,
   listTestInputs,
-  realPathOf,
   sortedRecord,
 } from "./session-inputs";
 import type { ResumeInputs } from "./store";
@@ -276,7 +275,13 @@ import {
   testAppPathRewrite,
   testAppPathWarning,
 } from "./test-app-publish";
-import { LINK_EXCUSED_DIRS, ProjectSymlinkRefusedError, walkFiles, walkFilesSync } from "./walk";
+import {
+  LINK_EXCUSED_DIRS,
+  ProjectSymlinkRefusedError,
+  realPathOf,
+  walkFiles,
+  walkFilesSync,
+} from "./walk";
 
 /**
  * `--version` of a v3 build: `alrunner 3.0.0-alpha.2 (91253f2d6)` (alpha.3 renamed it `al-runner`).
@@ -4511,7 +4516,12 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     if (cfg.isolateTests === true && cfg.isolation === "auto") {
       throw new AlRunnerV3IsolateTestsWithAutoRefusedError();
     }
-    this.cfg = { ...cfg, alRunnerPath: resolveV3Binary(cfg.alRunnerPath) };
+    this.cfg = {
+      ...cfg,
+      alRunnerPath: resolveV3Binary(cfg.alRunnerPath),
+      // R1435: the real folder for alc, al-runner and every comparison: behind a link, `..` is another folder.
+      testDir: realPathOf(resolve(cfg.testDir)),
+    };
     const license = cfg.license === undefined ? [] : [cfg.license.path];
     this.ownFiles = new Set(
       [...(cfg.ownFiles ?? []), ...license].map((p) => realPathOf(resolve(p))),
@@ -5333,12 +5343,11 @@ export class AlRunnerV3Backend implements ExecutionBackend {
    */
   async resumeInputs(): Promise<ResumeInputs> {
     this.inputs ??= await this.readInputs();
-    const testDir = realPathOf(resolve(this.cfg.testDir));
     return {
       dotnetSidecar: (await this.loadedSidecarSha()) ?? "none",
       downloadDemoData: !this.noDownload(),
       testFiles: this.inputs.testFiles,
-      ownFiles: [...this.ownFiles].map((p) => relative(testDir, p).replaceAll("\\", "/")),
+      ownFiles: [...this.ownFiles].map((p) => relative(this.cfg.testDir, p).replaceAll("\\", "/")),
     };
   }
 
@@ -6099,7 +6108,16 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       // here keeps the compile's own error.
       if (err instanceof AlcCompileError || err instanceof TestAppError) {
         const now = await this.readInputs().catch(() => undefined);
-        if (now !== undefined) this.assertSameInputs(now);
+        try {
+          if (now !== undefined) this.assertSameInputs(now);
+        } catch (changed) {
+          // The stop names the change; the compile's own text may name a second cause.
+          this.notify(
+            "al-runner-v3-compile-failed-on-changed-files",
+            `[lethal] the compile also failed: ${err.message}`,
+          );
+          throw changed;
+        }
       }
       throw err;
     }
@@ -8993,7 +9011,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     }
     const testOtherDrift = await linkIsUnproven(
       otherFilesDrift(
-        realPathOf(resolve(this.cfg.testDir)), // the folder `listTestInputs` names its files from
+        this.cfg.testDir,
         listTestInputs(this.cfg.testDir, this.ownFiles, false),
         proof.testOther,
       ).then((d) => d ?? ""),

@@ -30,7 +30,7 @@
  */
 import { lstatSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { lstat, readdir } from "node:fs/promises";
-import { basename, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 
 /** Folders whose links are EXCUSED under `"refuse"` (compared case-insensitively). */
 export const LINK_EXCUSED_DIRS: readonly string[] = ["node_modules", ".git", ".vscode"];
@@ -103,7 +103,22 @@ const registeredCaches = new Set<string>();
  */
 export function setPackageCacheDirs(paths: readonly string[]): void {
   registeredCaches.clear();
-  for (const p of paths) registeredCaches.add(resolve(p));
+  for (const p of paths) {
+    const full = resolve(p);
+    registeredCaches.add(full);
+    // R1435: a linked project is also walked by its real folder. The cache's own name stays: it may be a link itself.
+    registeredCaches.add(join(realPathOf(dirname(full)), basename(full)));
+  }
+}
+
+/** `path` with every link in it resolved, as far as it exists: a file that is written later keeps its own name. */
+export function realPathOf(path: string): string {
+  try {
+    return realpathSync(path);
+  } catch {
+    const parent = dirname(path);
+    return parent === path ? path : join(realPathOf(parent), basename(path));
+  }
 }
 
 function isCacheDir(full: string): boolean {

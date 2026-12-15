@@ -2,6 +2,7 @@
 import {
   closeSync,
   existsSync,
+  lstatSync,
   openSync,
   readFileSync,
   rmSync,
@@ -5514,6 +5515,9 @@ export async function runFromCliWithAccept(
         // PR-100: the latest attempt's TIMING fold (a dropped attempt's is replaced), and the first throw from it.
         let runTimingFold: ReturnType<typeof createTimingFold> | undefined;
         let timingFoldError: unknown;
+        // R1435: read before the first attempt, whose file a second attempt would take for the user's.
+        const hadProgressFile =
+          parsed.progressOutPath !== undefined && existsSync(parsed.progressOutPath);
         const attempt = async (serveFallbackWarmup: string | undefined): Promise<SessionReport> => {
           let backend: ExecutionBackend | undefined;
           let store: ResultsStore | undefined;
@@ -5521,7 +5525,6 @@ export async function runFromCliWithAccept(
           // written to the OS. Closed in the `finally` below, best-effort, same posture as `store`/
           // `backend`.
           let progressOutFd: number | undefined;
-          let hadProgressFile = false;
           let hasRunRow = false; // R1435: set by `stream-started`, the first event after the run row
           // Issue #22: the highest version an instrumented build was published under this run.
           let highestPublished: string | undefined;
@@ -5595,7 +5598,6 @@ export async function runFromCliWithAccept(
               },
             ];
             if (parsed.progressOutPath !== undefined) {
-              hadProgressFile = existsSync(parsed.progressOutPath);
               progressOutFd = openSync(parsed.progressOutPath, "w");
               const fd = progressOutFd;
               const opened = performance.now(); // PR-121: each line's `atMs`
@@ -5787,7 +5789,7 @@ export async function runFromCliWithAccept(
                   parsed.backendKind === "al-runner-v3" &&
                   !hasRunRow &&
                   path !== undefined &&
-                  statSync(path).isFile() // never a device or a pipe
+                  lstatSync(path).isFile() // never a device, a pipe or a link (`/dev/stderr` can be one to a log)
                 ) {
                   if (hadProgressFile) truncateSync(path);
                   else rmSync(path);
@@ -5797,7 +5799,7 @@ export async function runFromCliWithAccept(
                 }
               } catch (err) {
                 console.warn(
-                  `[lethal] closing --progress-out file failed during cleanup (best-effort; the session's report/exit code is unaffected): ${err instanceof Error ? err.message : String(err)}`,
+                  `[lethal] closing the --progress-out file, or putting it back after a refused resume, failed during cleanup (best-effort; the session's report/exit code is unaffected): ${err instanceof Error ? err.message : String(err)}`,
                 );
               }
             }

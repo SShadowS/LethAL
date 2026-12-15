@@ -6,10 +6,10 @@
  * Spec: docs/superpowers/specs/2026-12-15-pr893-changed-inputs.md.
  */
 import { createHash } from "node:crypto";
-import { readFileSync, realpathSync, statSync } from "node:fs";
-import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { readFileSync, statSync } from "node:fs";
+import { isAbsolute, join, relative, resolve } from "node:path";
 import { type OtherFile, listOtherFiles, otherFileOf } from "./baseline-snapshot";
-import { LINK_EXCUSED_DIRS, assertNoUnexcusedLinks, walkFilesSync } from "./walk";
+import { LINK_EXCUSED_DIRS, assertNoUnexcusedLinks, realPathOf, walkFilesSync } from "./walk";
 
 const slashes = (p: string): string => p.replaceAll("\\", "/");
 
@@ -36,16 +36,6 @@ function namedInAppJson(testDir: string): { folders: string[]; logo: string | un
     ),
     logo: typeof app.logo === "string" && app.logo !== "" ? app.logo : undefined,
   };
-}
-
-/** `path` with every link in it resolved, as far as it exists: a file that is written later keeps its own name. */
-export function realPathOf(path: string): string {
-  try {
-    return realpathSync(path);
-  } catch {
-    const parent = dirname(path);
-    return parent === path ? path : join(realPathOf(parent), basename(path));
-  }
 }
 
 /**
