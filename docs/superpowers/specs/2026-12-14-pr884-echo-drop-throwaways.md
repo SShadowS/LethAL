@@ -8,7 +8,7 @@ Status: choice and pre-commitment (lethal-preproc, 2026-12-14), before the build
 - The echo drop sends mutant requests without echoes, where a measured fact allows it.
 - A *kept refusal* is a test al-runner refuses to run, after which LethAL keeps the daemon. No fact measured an entry that runs after one in the same request.
 - So an answer with a kept refusal before its last entry is thrown away, and the same groups are sent again with echoes (the `kept` fallback).
-- On the full DO run of 2026-12-14 that was 270 requests (the log's count: 259 kept, 9 batch, 1 cut), 35,095 entries and 16,019 s, 20 % of live and prefetch time. The drop saved 19,923 entries.
+- On the full DO run of 2026-12-14 that was 270 requests by the stored events (the log counts 269: 259 kept, 9 batch, 1 cut), 35,095 entries and 16,019 s, 20 % of live and prefetch time. The drop saved 19,923 entries.
 
 ## The options, priced on that run
 
@@ -19,7 +19,8 @@ Status: choice and pre-commitment (lethal-preproc, 2026-12-14), before the build
 | c. Measure an entry after a kept refusal, then never send twice | all | all | a new fact, for every kind of kept refusal |
 | d. The drop off by default | all | none | none |
 
-**Choice: a.** It only asks for more echoes, so it trusts nothing new. b and c can follow if what is left is worth it: at most 886 s by the codeunit count on this run.
+**Choice: a.** It only asks for more echoes, so it trusts nothing new. b and c can follow if what is left is worth it: at least 47 requests and 886 s on this run (a lower bound, because the
+223 avoided is an upper one). The next full run gives the real figure.
 
 **Why a keeps nearly all of the saving.** A request that went out without echoes and stood had no kept refusal before its last entry. If the rule had expected one, the baseline-refused test
 would have run there, and it would have been refused again, unless the mutant changed that. Such a request is in the thrown-away group already.
@@ -45,15 +46,17 @@ The end line prints them directly after "entries sent".
 ## Pre-commitment
 - **Verdicts, killing tests, covering tests and killer texts: no change anywhere.** Any difference is a BLOCK.
 - **v3 gate:** entry counts may move only in a leg that drops echoes and has a kept baseline refusal before a request's last entry. There `echoFallbacksKept` falls and `echoKeptExpected` rises by
-  as much. The pinned counter shapes (the lane trace and the gate's list of counters) gain the four new names.
+  at least as much. (Corrected in review, before the gate: not "by as much". A request whose mutant stops the refusal, or that times out before it, also counts as `echoKeptExpected`.) The pinned counter shapes (the lane trace and the gate's list of counters) gain the four new names.
 - **The next full DO run with the drop on:** `kept` re-sends fall from 259 to below 60, and the discarded entries from about 34,000 to below 6,000. If not, the rule missed its cause, and R1429 stays open.
 
 ## Tests, each with its red check
 1. A request with a kept baseline refusal in a non-last entry goes out once, with echoes, and counts `echoKeptExpected`. Red: remove the new reason.
 2. The refused test is cut off by the entry's `excludeTests`: the echoes are dropped. Red: ignore `excludeTests`.
 3. The refusal is in the last entry only: the echoes are dropped. Red: look at all entries.
-4. A baseline refusal that is not kept: the new reason does not fire. Red: accept any refused row.
+4. A test that plainly failed at baseline: the new reason does not fire. Red: accept any row that is not a pass. (First written for a refusal that is not kept. The baseline cut, PR-250, normally leaves
+   such a test out of mutant entries already, so the rule does not meet it.)
 5. A refusal only under the mutant still takes the fallback, and the three discard counters hold that send. Red: leave the counters out of `uncount`.
+6. A request that kept its echoes and is sent again for another reason (a scan gap) counts `echoKeptExpected` once. Red: leave it out of `uncount`'s list.
 
 ## Review
 No spec-adversary: the choice asks for more echoes and trusts nothing new (the orchestrator's rule in the task). An Opus review of the code before the gates.
