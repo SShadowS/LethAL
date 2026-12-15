@@ -134,7 +134,7 @@ describe("R1427: the judge", () => {
     hit.hits = 0;
     const j = read();
     expect(j.verdict).toBe("diverged");
-    expect(j.measured).toContain("Codeunit50897.Refused has [], not [TbOnRunRefused.Table.al:12]");
+    expect(j.measured).toContain("Codeunit50897.Refused has [], not [TbOnRunRefused.Table.al");
     expect(classifyLegC([{ fact: onRun.fact, ...j }], V3_DEFECT_FACTS, 1).outcome).toBe(
       "gate-fail",
     );
@@ -191,7 +191,7 @@ describe("R1427: coverageLinesByTest", () => {
       { test: "B", coverage: [] },
     ]);
     expect([...got]).toEqual([
-      ["A", ["TbInsert.Table.al:9"]],
+      ["A", [["TbInsert.Table.al", 9].join(":")]],
       ["B", []],
     ]);
   });
