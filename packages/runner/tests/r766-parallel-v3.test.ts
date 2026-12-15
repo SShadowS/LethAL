@@ -6,7 +6,10 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { initParser } from "@lethal/engine";
-import { AlRunnerV3ServeFallbackWarmupError } from "../src/al-runner-v3-backend";
+import {
+  AlRunnerV3ServeFallbackWarmupError,
+  AlRunnerV3UnprovenBatchError,
+} from "../src/al-runner-v3-backend";
 import type {
   BackendCapabilities,
   BackendStatus,
@@ -17,7 +20,6 @@ import type {
 import { QUARANTINED_EXIT_CODE, exitCodeForReport } from "../src/cli";
 import type { RunEvent } from "../src/events";
 import { type SessionConfig, runSession } from "../src/orchestrator";
-import { ParallelStopError } from "../src/parallel-queue";
 import type { SessionReport } from "../src/report";
 import { ResultsStore } from "../src/store";
 import { removeScratchDirs } from "./helpers/scratch";
@@ -346,6 +348,14 @@ const session = (
     ...extra,
   });
 
+/** PR-887: a lane stop once a mutant is decided ends as a report; its reason holds the `ParallelStopError`'s text. */
+const stopOf = (r: SessionReport): string => {
+  expect(r.quarantined?.reason).toContain("ParallelStopError: ");
+  return r.quarantined?.reason ?? "";
+};
+const discardedIn = (why: string): string[] =>
+  (/never recorded\): ([^.]*)\./.exec(why)?.[1] ?? "").split(", ").filter((c) => c !== "");
+
 /** The per-mutant table of a report: everything a verdict is made of. */
 const table = (r: SessionReport) =>
   r.mutants.map((m) => ({
@@ -617,16 +627,14 @@ describe("R766 (b): the stop rule, through a session", () => {
       delay: (c) => (c === x ? 60 : 1),
     });
     const events: RunEvent[] = [];
-    const err = await session(root, stub, { workers: 3 }, events).catch((e: unknown) => e);
-    expect(err).toBeInstanceOf(ParallelStopError);
-    const stop = err as ParallelStopError;
+    const why = stopOf(await session(root, stub, { workers: 3 }, events)); // PR-887: a report, not a rejection
     // Kept: the mutants before X in manifest order, and X. Nothing after X was recorded or emitted.
     expect(scoredCodes(events)).toEqual(codes.slice(0, xi + 1));
-    expect(stop.message).toContain(x);
-    expect(stop.message).toContain("batchBlind: scripted");
+    expect(why).toContain(`the batch latched on ${x}: batchBlind: scripted`);
     // At least one mutant after X had FINISHED (P3 is quick): it is named as discarded, not scored.
-    expect(stop.discarded.length).toBeGreaterThan(0);
-    for (const d of stop.discarded) {
+    const discarded = discardedIn(why);
+    expect(discarded.length).toBeGreaterThan(0);
+    for (const d of discarded) {
       expect(codes.indexOf(d)).toBeGreaterThan(xi);
       expect(scoredCodes(events)).not.toContain(d);
     }
@@ -644,11 +652,10 @@ describe("R766 (b): the stop rule, through a session", () => {
       throwAt: (c) => (c === x ? new Error("al-runner-v3: scripted session stop") : undefined),
     });
     const events: RunEvent[] = [];
-    const err = await session(root, stub, { workers: 3 }, events).catch((e: unknown) => e);
-    expect(err).toBeInstanceOf(ParallelStopError);
-    expect((err as ParallelStopError).message).toContain("scripted session stop");
+    const why = stopOf(await session(root, stub, { workers: 3 }, events));
+    expect(why).toContain("scripted session stop");
     expect(scoredCodes(events)).toEqual(codes.slice(0, xi));
-    expect((err as ParallelStopError).discarded).toContain(x);
+    expect(discardedIn(why)).toContain(x);
   });
 
   test("without a stop the same script records every mutant", async () => {
@@ -831,8 +838,7 @@ describe("R1014: a stop signal is honoured inside a window, and the mutant it cu
       hangs: (c, t) => c === "M0008" && ["T1", "T2", "T3"].includes(t),
     });
     const events: RunEvent[] = [];
-    const err = await session(root, stub, { workers: 2 }, events).catch((e: unknown) => e);
-    expect(err).toBeInstanceOf(ParallelStopError);
+    expect(stopOf(await session(root, stub, { workers: 2 }, events))).toContain("latched on M0001");
     // the capped walk did run (3 hangs, then the replay), so the warning's absence is the commit's
     expect(stub.runs.filter((x) => x.mutant === "M0008" && x.test === "T3").length).toBeGreaterThan(
       0,
@@ -1051,9 +1057,8 @@ describe("PR-99: the split prefetch, through a session", () => {
         procOf.get(ids[0] ?? "") === "P3" ? new Error("prefetch refused: boom") : undefined,
     });
     const events: RunEvent[] = [];
-    const err = await session(root, stub, { workers: 2 }, events).catch((e: unknown) => e);
-    expect(err).toBeInstanceOf(ParallelStopError);
-    expect(String(err)).toContain("prefetch refused: boom");
+    const why = stopOf(await session(root, stub, { workers: 2 }, events));
+    expect(why).toContain("prefetch refused: boom");
     const scored = events.flatMap((e) => (e.type === "mutant-scored" ? [e.mutant.mutantId] : []));
     // Every P2 mutant finished before the stop and precedes P3's first mutant: all kept. Blamed on the
     // previous unit's last mutant instead, the last P2 mutant would be the stopping one, with selfKept false.
@@ -1061,7 +1066,7 @@ describe("PR-99: the split prefetch, through a session", () => {
   });
 
   // PR-885 (R1430): a backend that stops trusting its runner hours in must not cost the run its report.
-  // Red: drop `untrusted` from `runSession`'s catch (the session rejects, as the test above shows for a plain throw).
+  // Red: drop the `late` branch from `runSession`'s catch (PR-887; the session rejects).
   const WHY = "al-runner-v3-resources-hash-mixed: scripted";
   const untrust = (stub: ParStub): Error => {
     const h = (stub as unknown as { handle?: { stopUntrusted?(why: string): void } }).handle;
@@ -1095,6 +1100,101 @@ describe("PR-99: the split prefetch, through a session", () => {
       throwAt: (code) => (code === bad ? untrust(stub) : undefined),
     });
     expectQuarantined(await session(root, stub), before);
+  });
+
+  // PR-887 (R1432): any late error of the v3 backend. `bad` is P3's first mutant: every other mutant is decided before it.
+  const lateRun = async (err: () => Error, o: { workers?: number; first?: true } = {}) => {
+    const root = await project();
+    const { procOf } = await learn(root);
+    const all = sorted([...procOf.keys()]);
+    const bad = o.first === true ? all[0] : codesOf(procOf, "P3")[0];
+    const stub = new ParStub({
+      procOf,
+      delay: (code) => (o.workers !== undefined && code === bad ? 80 : 1),
+      throwAt: (code) => (code === bad ? err() : undefined),
+    });
+    const store = new ResultsStore(":memory:");
+    const logged = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const got = await session(root, stub, {
+        store,
+        ...(o.workers !== undefined ? { workers: o.workers } : {}),
+      }).then(
+        (report) => ({ report, error: undefined }),
+        (error: unknown) => ({ report: undefined, error }),
+      );
+      const rows = store.db.query("SELECT verdict, failure_note AS note FROM mutants").all() as {
+        verdict: string;
+        note: string | null;
+      }[];
+      const run = store.db
+        .query("SELECT config_fingerprint AS f, finished_at AS t FROM runs")
+        .get();
+      return {
+        ...got,
+        rows,
+        run: run as { f: string; t: string | null },
+        log: logged.mock.calls.flat().join("\n"),
+        before: all.filter((c) => procOf.get(c) !== "P3"),
+      };
+    } finally {
+      logged.mockRestore();
+    }
+  };
+  const decided = (xs: readonly { readonly verdict: string }[]) =>
+    xs.filter((x) => x.verdict === "killed" || x.verdict === "survived").length;
+
+  for (const workers of [undefined, 2])
+    test(`PR-887 workers ${workers ?? 1}: an error nobody judged: a quarantined report, the verdicts kept, and the plain sentence; the error and its stack stay in the log`, async () => {
+      const x = await lateRun(() => new RangeError("a bug of our own"), {
+        ...(workers !== undefined ? { workers } : {}),
+      });
+      expect(x.report?.quarantined?.reason).toContain("RangeError: a bug of our own");
+      expect(x.report?.quarantined?.reason).toContain(
+        "LethAL cannot say whether the last ones are",
+      );
+      if (x.report === undefined) throw new Error("no report");
+      expect(exitCodeForReport(x.report)).toBe(QUARANTINED_EXIT_CODE);
+      expect(sorted(x.report.mutants.map((m) => m.mutantCode))).toEqual(x.before);
+      expect(decided(x.report.mutants)).toBe(x.before.length);
+      expect(decided(x.rows)).toBe(x.before.length);
+      expect(x.run.t).toBeNull(); // --resume picks it up
+      expect(x.log).toContain("RangeError: a bug of our own");
+      expect(x.log).toContain("r766-parallel-v3.test.ts"); // a stack line
+    });
+
+  for (const workers of [undefined, 2])
+    test(`PR-887 workers ${workers ?? 1}: files changed mid-run: the batch is taken back, in the report and in the store`, async () => {
+      const x = await lateRun(() => new AlRunnerV3UnprovenBatchError("a file changed"), {
+        ...(workers !== undefined ? { workers } : {}),
+      });
+      const n = x.before.length;
+      expect(x.report?.quarantined?.reason).toContain(`Invalidated: ${n} row(s) of batch 0.`);
+      expect(x.report?.mutants.map((m) => m.verdict)).toEqual(Array(n).fill("error"));
+      expect(x.rows.map((r) => r.verdict)).toEqual(Array(n).fill("error"));
+      for (const r of x.rows) expect(r.note).toContain("a file changed");
+    });
+
+  test("PR-887: the one-shot fallback, once a mutant is decided: a quarantined report, and the run is not abandoned", async () => {
+    const x = await lateRun(() => new AlRunnerV3ServeFallbackWarmupError("row", "why"));
+    expect(x.report?.quarantined?.reason).toContain("The verdicts recorded before it stand");
+    expect(x.run.f).not.toContain("|abandoned");
+    expect(decided(x.rows)).toBe(x.before.length);
+  });
+
+  test("PR-887: before any verdict every one of them still rejects, with the error itself", async () => {
+    for (const make of [
+      () => new RangeError("a bug of our own"),
+      () => new AlRunnerV3UnprovenBatchError("a file changed"),
+      () => new AlRunnerV3ServeFallbackWarmupError("row", "why"),
+    ]) {
+      const x = await lateRun(make, { first: true });
+      expect(x.report).toBeUndefined();
+      expect(x.error).toBeInstanceOf(make().constructor);
+      expect(x.run.f.includes("|abandoned")).toBe(
+        x.error instanceof AlRunnerV3ServeFallbackWarmupError,
+      );
+    }
   });
 
   test("r6 (§13): under the split a window holds N lanes' work (N x a lane's cap); the table equals N = 1", async () => {

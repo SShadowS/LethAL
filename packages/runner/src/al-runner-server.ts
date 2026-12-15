@@ -111,6 +111,14 @@ export class AlRunnerServerStartEofError extends Error {
   }
 }
 
+/** PR-887: the daemon ran but gave no readiness line in time, or a wrong one. No request was sent to it. */
+export class AlRunnerServerStartError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "AlRunnerServerStartError";
+  }
+}
+
 /** The subset of a spawned process this client uses, so tests can supply one without a binary. */
 export interface ServerProcessHandle {
   write(line: string): void;
@@ -461,7 +469,7 @@ export class AlRunnerServer {
         throw new AlRunnerServerStartEofError(
           `al-runner --server: its stdout closed before it printed anything, which is what a daemon that failed to start looks like. ${tail}`,
         );
-      throw new Error(
+      throw new AlRunnerServerStartError(
         `al-runner --server: it did not print its readiness line within ${readinessDeadlineMs} ms. ${tail}`,
       );
     }
@@ -471,13 +479,13 @@ export class AlRunnerServer {
       parsed = JSON.parse(line) as { ready?: boolean };
     } catch {
       await this.close();
-      throw new Error(
+      throw new AlRunnerServerStartError(
         `al-runner --server's first stdout line is not JSON, so this is not the protocol this client speaks: ${line.slice(0, 200)}`,
       );
     }
     if (parsed.ready !== true) {
       await this.close();
-      throw new Error(
+      throw new AlRunnerServerStartError(
         `al-runner --server's first line is JSON but not the readiness signal: ${line.slice(0, 200)}`,
       );
     }
