@@ -926,14 +926,14 @@ export const SR_FIRST_SOURCES_SHA256 =
  */
 export const SR_BASELINE_TESTS = 3;
 /**
- * Pre-committed (amendment 4): the mutants of `Compute`, `<file>:<line> <operator>`, sorted. SR's baseline file holds the same
+ * Pre-committed (amendment 4): the mutants of `Compute`, `<file> line <line> <operator>`, sorted. SR's baseline file holds the same
  * four by key; SR-first has no such file, so its judge compares them here.
  */
 export const SR_MUTANT_SITES: readonly string[] = [
-  "src/ShapedCalc.Codeunit.al:10 lethal.return-value",
-  "src/ShapedCalc.Codeunit.al:8 lethal.empty-block",
-  "src/ShapedCalc.Codeunit.al:9 lethal.remove-assignment",
-  "src/ShapedCalc.Codeunit.al:9 lethal.shift-integer",
+  "src/ShapedCalc.Codeunit.al line 10 lethal.return-value",
+  "src/ShapedCalc.Codeunit.al line 8 lethal.empty-block",
+  "src/ShapedCalc.Codeunit.al line 9 lethal.remove-assignment",
+  "src/ShapedCalc.Codeunit.al line 9 lethal.shift-integer",
 ];
 
 /** The report fields SR's judge reads. */
@@ -1029,7 +1029,7 @@ export function judgeShapedFirst(r: SrReport, sourcesSha256: string): readonly s
     );
   if (r.mutants.length !== SR_MUTANTS)
     fails.push(`${at} ${r.mutants.length} mutant(s), pre-committed ${SR_MUTANTS}`);
-  const sites = r.mutants.map((m) => `${m.file}:${m.line} ${m.operatorName}`).sort();
+  const sites = r.mutants.map((m) => `${m.file} line ${m.line} ${m.operatorName}`).sort();
   if (JSON.stringify(sites) !== JSON.stringify(SR_MUTANT_SITES))
     fails.push(
       `${at} the mutants are ${JSON.stringify(sites)}, pre-committed ${JSON.stringify(SR_MUTANT_SITES)}`,
