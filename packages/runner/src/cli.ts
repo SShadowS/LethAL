@@ -3882,6 +3882,10 @@ export function v3NestedMethodRunner(
           return scale.seconds;
         },
       });
+      // PR-887 (R1432): a late error ends the nested session as a quarantined REPORT. Its kills would go into the main
+      // report, which is not quarantined, so here it is the failed recheck it was before.
+      if (report.quarantined !== undefined)
+        throw new Error(`the nested session ended quarantined: ${report.quarantined.reason}`);
       const ctx = report.validity.executionContexts.find((c) => c.binarySha256 !== undefined);
       // PR-596 (R1299): the nested session stopped because its BUDGET ran out. The same `timeBudget` block also carries
       // a signal's, the memory guard's, the daemon-churn guard's and the tier-slowdown monitor's stops (review M1):

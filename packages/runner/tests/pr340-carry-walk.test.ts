@@ -269,6 +269,8 @@ function shell(
     realClose?: boolean;
     /** PR-428: ensureDaemon calls (0-based, over the backend) before which the lane's daemon is replaced. */
     recycleBefore?: number[];
+    /** PR-887: what every daemon wrote on its stderr. */
+    stderr?: string;
   } = {},
 ) {
   let ensured = 0;
@@ -287,7 +289,7 @@ function shell(
   type Daemon0 = {
     requests: number;
     keptRefusal?: { text: string; test: string } | undefined;
-    server: { runEntries: unknown };
+    server: { runEntries: unknown; stderrSoFar: () => string };
   };
   const daemons = new Map<Lane0, Daemon0>();
   const made: Daemon0[] = []; // PR-428: every daemon ever made, in order
@@ -303,6 +305,7 @@ function shell(
           if (out instanceof Error) throw out;
           return { tests: out, summary: {} };
         },
+        stderrSoFar: () => o.stderr ?? "",
       },
     };
     made.push(d);
@@ -474,6 +477,17 @@ describe("PR-340: carryWalkOn, on a shell backend", () => {
     const l2 = t.lanes[0] as Lane0;
     await t.walk(l2).catch(() => undefined);
     expect(await readFile(l2.resourcePath(), "utf8").catch(() => "missing")).toBe("missing");
+  });
+
+  // PR-887 (R1432). Red: drop the rethrow after `failedRequest` in carryWalkOn (the walk is only "failed").
+  test("PR-887: a dependency line beside a failed walk request stops the session by name", async () => {
+    const { AlRunnerServerRequestError } = await import("../src/al-runner-server");
+    const s = shell({
+      answers: () => new AlRunnerServerRequestError("error", "refused it"),
+      stderr:
+        "dependency skipped: dependency `D` by X (00000000-0000-0000-0000-000000000001) version 1.0.0.0 or higher was not found",
+    });
+    await expect(s.walk(s.lanes[0] as Lane0)).rejects.toThrow("`D` by X");
   });
 
   // 6 (request half). Red: the `AlRunnerServerRequestError` branch / the `closeLane(.., "request-failed")` before it.

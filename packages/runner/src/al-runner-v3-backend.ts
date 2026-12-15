@@ -839,8 +839,13 @@ function refuseMissingDependency(exitCode: number, stderr: string): void {
   if (found !== undefined) throw new AlRunnerV3DependencyMissingError(found, stderr);
 }
 
-/** R860: serve form (a refused request); any other error passes through unchanged. */
-function missingDependencyOr(err: unknown): unknown {
+/**
+ * R860: serve form (a refused request); any other error passes through unchanged. PR-887 (R1432): first a "dependency
+ * left out" line on the closed daemon's stderr. It may belong to an earlier answer, and no later request reads it.
+ */
+function failedRequest(err: unknown, daemon: Daemon): unknown {
+  const skipped = v3DependencySkipLines(daemon.server.stderrSoFar());
+  if (skipped.length > 0) return new AlRunnerV3DependencySkippedError(skipped);
   if (err instanceof AlRunnerServerRequestError && err.kind === "error") {
     const found = v3MissingDependencies(err.message);
     if (found !== undefined) return new AlRunnerV3DependencyMissingError(found, err.message);
@@ -4082,7 +4087,9 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   private laneLimit: { rule: string; detail: string } | undefined;
   private laneParts: string | undefined;
   /** §3 (N2): a live warm-up refusal; every later run is a transport failure. */
-  private entriesRefused: string | undefined;
+  private entriesRefused: AlRunnerV3EntriesRefusedError | undefined;
+  /** PR-887: every such refusal: a lane whose request was already out can meet a worse one. */
+  private readonly refusals: AlRunnerV3EntriesRefusedError[] = [];
   /** PR-885 (R1430): whether the build sends `resourcesHash`, as the session's whole answers showed (`noteHashSupport`). */
   private hashSupport: "sends" | "none" | undefined;
   /** PR-885: why the build's answers disagree on it; once set, every send is refused. */
@@ -6559,7 +6566,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       } catch (err) {
         emit({ failed: true });
         await this.closeLane(lane, "request-failed");
-        throw missingDependencyOr(err);
+        throw failedRequest(err, daemon);
       }
       const wallMs = monoNow() - timedAt;
       const timings = pickV3Timings(answer.summary.timings);
@@ -8432,6 +8439,10 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     return this.latchBy;
   }
 
+  sessionRefusals(): readonly Error[] {
+    return this.refusals;
+  }
+
   private noteLatch(lane: Lane, why: string): void {
     this.latchBy ??= { mutantId: lane.lastMutant ?? "<baseline>", why };
   }
@@ -9530,6 +9541,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         if (signalClosed) return failed("a stop signal ended the walk");
         // A timeout (or any request error) leaves the daemon unknown: it is replaced, never scored.
         await this.closeLane(lane, "request-failed");
+        const why = failedRequest(err, daemon);
+        if (why instanceof AlRunnerV3DependencySkippedError) throw why;
         if (err instanceof AlRunnerServerRequestError)
           return failed(
             err.kind === "deadline"
@@ -11337,7 +11350,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     } catch (err) {
       emitTimed({ failed: true });
       await this.closeLane(lane, signalClosed ? "stop-signal" : "request-failed");
-      throw missingDependencyOr(err);
+      throw failedRequest(err, daemon);
     } finally {
       clearInterval(watch);
     }
@@ -11507,10 +11520,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     else if (bare !== undefined && before === "sends")
       this.hashMixed = `the echo ${bare.id} has no resourcesHash, but an earlier answer of this session had one`;
     if (this.hashMixed !== undefined) {
-      const err = this.hashMixedError(this.hashMixed);
-      this.stopHandle?.stopUntrusted?.(err.message);
       await this.closeLane(lane, "answer-unreadable");
-      throw err;
+      throw this.hashMixedError(this.hashMixed);
     }
     if (hashed.size > 0) this.hashSupport = "sends";
     else if (bare !== undefined && before === undefined) {
@@ -12983,6 +12994,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         return;
       }
       if (
+        err instanceof AlRunnerV3UnprovenBatchError || // PR-887: files changed: the answer before it may have read them
         err instanceof AlRunnerV3DependencySkippedError ||
         err instanceof AlRunnerV3DependencyMissingError ||
         err instanceof AlRunnerV3SeedError ||
@@ -13020,7 +13032,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   ): Promise<{ readonly call: CallRows } | { readonly verdict: TestVerdict }> {
     const started = monoNow();
     if (this.entriesRefused !== undefined) {
-      return { verdict: transportFailure(ref, this.entriesRefused, 0) };
+      return { verdict: transportFailure(ref, this.entriesRefused.message, 0) };
     }
     const m = lane.lastActivated ?? SELECTOR_RESOURCE_NONE;
     const id = this.callId(ref);
@@ -13208,7 +13220,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   ): Promise<{ readonly call: CallRows } | { readonly verdict: TestVerdict }> {
     const started = monoNow();
     if (this.entriesRefused !== undefined) {
-      return { verdict: transportFailure(ref, this.entriesRefused, 0) };
+      return { verdict: transportFailure(ref, this.entriesRefused.message, 0) };
     }
     const m = lane.lastActivated ?? SELECTOR_RESOURCE_NONE;
     const id = this.callId(ref);
@@ -13244,7 +13256,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
    *  transport failure, the deadline is `deadline-exceeded`; anything else propagates. */
   private liveFailure(lane: Lane, ref: TestMethodRef, err: unknown, wallMs: number): TestVerdict {
     if (err instanceof AlRunnerV3EntriesRefusedError) {
-      this.entriesRefused = err.message;
+      this.entriesRefused = err;
+      this.refusals.push(err);
       this.noteLatch(lane, err.message);
       return transportFailure(ref, err.message, wallMs);
     }
@@ -13273,7 +13286,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     call: CallRows,
   ): Promise<{ readonly call: CallRows } | { readonly verdict: TestVerdict }> {
     if (this.entriesRefused !== undefined) {
-      return { verdict: transportFailure(ref, this.entriesRefused, 0) };
+      return { verdict: transportFailure(ref, this.entriesRefused.message, 0) };
     }
     const m = lane.lastActivated ?? SELECTOR_RESOURCE_NONE;
     const echoId = this.requireEchoId();
@@ -13462,7 +13475,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     } catch (err) {
       emitBaseline({ failed: true });
       await this.closeLane(lane, "request-failed");
-      throw missingDependencyOr(err);
+      throw failedRequest(err, daemon);
     }
     const timings = pickV3Timings(answer.summary.timings);
     emitBaseline(timings !== undefined ? { timings } : {});
