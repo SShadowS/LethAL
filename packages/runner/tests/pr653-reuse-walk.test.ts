@@ -315,6 +315,8 @@ async function go(o: {
       doubleReplay: (o.mode ?? "shadow") === "shadow" && o.single !== true,
       ...(o.reuse !== undefined ? { reuse: { storePath: o.reuse } } : {}),
     },
+    // PR-847: these batches are far smaller than the readings a real tier needs to count as "not slowed".
+    tierSlowdownHost: { minReadings: 1 },
     lease: {
       client: new OkLease(),
       serverGeneration: async () => o.generation ?? GEN,
