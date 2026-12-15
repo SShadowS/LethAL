@@ -94,7 +94,8 @@
                 "enum": [
                   "noted",
                   "nocov-noted",
-                  "sample"
+                  "sample",
+                  "unreached"
                 ]
               },
               {
@@ -325,6 +326,146 @@
           "type": "array",
           "items": {
             "type": "string"
+          }
+        }
+      }
+    },
+    "unreached": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "tables",
+        "tablesLeftOut",
+        "sent",
+        "agreed",
+        "notMeasured",
+        "stubKilled",
+        "contradicted",
+        "reachedOnBc",
+        "killedByOtherTest",
+        "reachedByOtherTest"
+      ],
+      "properties": {
+        "tables": {
+          "type": "number"
+        },
+        "tablesLeftOut": {
+          "type": "number"
+        },
+        "sent": {
+          "type": "number"
+        },
+        "agreed": {
+          "type": "number"
+        },
+        "notMeasured": {
+          "type": "number"
+        },
+        "stubKilled": {
+          "type": "number"
+        },
+        "contradicted": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "key",
+              "table",
+              "tests"
+            ],
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "table": {
+                "type": "string"
+              },
+              "tests": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "reachedOnBc": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "key",
+              "table",
+              "tests"
+            ],
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "table": {
+                "type": "string"
+              },
+              "tests": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "killedByOtherTest": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "key",
+              "table",
+              "tests"
+            ],
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "table": {
+                "type": "string"
+              },
+              "tests": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "reachedByOtherTest": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "key",
+              "table",
+              "tests"
+            ],
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "table": {
+                "type": "string"
+              },
+              "tests": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
           }
         }
       }

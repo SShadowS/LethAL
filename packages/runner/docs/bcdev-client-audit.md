@@ -55,7 +55,7 @@ count must equal the number of sites it claims. An unclaimed site, or a count th
 | packages/runner/src/confirm.ts | r.backend !== "al-runner-v3" | 1 | refuse:ConfirmInputNotV3Error | a client report is not a --confirm-from input |
 | packages/runner/src/confirm.ts | type ConfirmationMeasuredBy | 1 | unreachable | a type |
 | packages/runner/src/confirm.ts | !isBcdev(bc.backend as BackendKind) | 1 | refuse:ConfirmMergeBcNotBcdevError | a client report is not the BC side of a merge |
-| packages/runner/src/confirm.ts | measuredBy: "al-runner-v3" | 2 | unreachable | a confirmation row's label |
+| packages/runner/src/confirm.ts | measuredBy: "al-runner-v3" | 3 | unreachable | a confirmation row's label |
 | packages/runner/src/confirm.ts | measuredBy: "bcdev" | 1 | unreachable | a confirmation row's label |
 | packages/runner/src/confirm.ts | m.measuredBy === "bcdev" | 2 | unreachable | a confirmation row's label |
 | packages/runner/src/confirm.ts | m.measuredBy === "al-runner-v3" | 1 | unreachable | a confirmation row's label |
@@ -151,6 +151,7 @@ count must equal the number of sites it claims. An unclaimed site, or a count th
 | packages/runner/src/orchestrator.ts | isBcServer(scope.caps.kind) && !attestation.clean | 1 | same-as-bcdev | an unattested probe is an error |
 | packages/runner/src/orchestrator.ts | backend.capabilities().kind !== "al-runner-v3" | 1 | same-as-bcdev | v3-only branch |
 | packages/runner/src/orchestrator.ts | isBcdev(args.backend.capabilities().kind) | 1 | off | R1174's re-walk is off on a client run |
+| packages/runner/src/orchestrator.ts | if (caps.kind !== "al-runner-v3") return undefined; | 1 | same-as-bcdev | the unreached-table rule (R1427) is v3-only |
 | packages/runner/src/orchestrator.ts | if (kind !== "al-runner-v3") return undefined; | 1 | same-as-bcdev | no runner build on a client run |
 | packages/runner/src/orchestrator.ts | cfg.tierSlowdownStop === true && !isBcdev(caps.kind) | 1 | refuse:tier-slowdown-flag-backend | --tier-slowdown-stop is refused on a client run (TierSlowdownFlagBackendError; PR-466, merged in) |
 | packages/runner/src/orchestrator.ts | const slowdownMonitor: TierSlowdownMonitor | 1 | off | the tier-slowdown monitor watches headless bcdev runs; a client run builds none (PR-466, merged in) |

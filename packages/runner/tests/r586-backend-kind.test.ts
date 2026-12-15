@@ -99,6 +99,8 @@ const CLASSIFIED: Readonly<Record<string, Readonly<Record<string, string>>>> = {
     'caps.kind === "al-runner-v3" // PR-556 v3Settings: recorded for a v3 run only': "v3",
     'if (caps.kind === "al-runner-v3" && workers > 1) {': "v3",
     'if (kind !== "al-runner-v3") return undefined;': "v3",
+    // R1427: a table no baseline test reached is told apart on v3 only.
+    'if (caps.kind !== "al-runner-v3") return undefined;': "v3",
     // PR-303: `LETHAL_V3_REACH_PRUNE=on` is refused by name on any backend but v3.
     'if (backend.capabilities().kind !== "al-runner-v3") {': "v3",
   },

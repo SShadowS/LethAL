@@ -2515,14 +2515,15 @@ export class ResultsStore {
 
   /**
    * R1298: the mutants (`looseMutantKey`) for which `runId` holds a kill or a survivor, scored or copied. A row of a
-   * lost batch or a degraded window reads `error` (R513) and holds nothing.
+   * lost batch or a degraded window reads `error` (R513) and holds nothing. R1427: `only: "kills"` leaves the survivors out.
    */
-  heldVerdictKeys(runId: number): Set<string> {
+  heldVerdictKeys(runId: number, only?: "kills"): Set<string> {
+    const survivors = only === "kills" ? "" : ", 'survived', 'known-survivor'";
     const rows = this.db
       .query(
         `SELECT ast_hash AS astHash, codeunit_name AS codeunitName, procedure_name AS procedureName, operator_name AS operatorName
          FROM mutants m WHERE m.run_id = ? AND m.procedure_name IS NOT NULL
-           AND ${EFFECTIVE_VERDICT_SQL} IN ('killed', 'timeout-killed', 'survived', 'known-survivor')`,
+           AND ${EFFECTIVE_VERDICT_SQL} IN ('killed', 'timeout-killed'${survivors})`,
       )
       .all(runId) as Parameters<typeof looseMutantKey>[0][];
     return new Set(rows.map(looseMutantKey));
