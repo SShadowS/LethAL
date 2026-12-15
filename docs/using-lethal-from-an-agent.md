@@ -187,6 +187,11 @@ no-coverage. Such a report carries the caveat `al-runner-v3-coverage-off` and na
 `coverageOffFiles` (R907). Do not quote a score from it. Its gate is `itest:alrunner-v3`
 ([docs/gates/alrunner-v3.md](gates/alrunner-v3.md)).
 
+On `al-runner-v3` a `no-coverage` mutant whose `failureNote` holds `[v3-no-test-in-table]` (R1427) stands in a table trigger, and no
+baseline test has a line in that table. It did not run. Propose a test that reaches the table; do not call it a weak assertion. The note
+counts the baseline tests that did not pass: one of them may still go on to the table once it passes. To pick them:
+`jq '.mutants[] | select((.failureNote // "") | contains("[v3-no-test-in-table]"))'`.
+
 `--al-runner-measure <facts>` (PR-739, R1354) runs `al-runner-v3` on a build that may not have passed the update
 gate, to measure that build. `<facts>` is `none` or `pin:<hand pin id>`, with no default. Such a report carries the
 caveat `al-runner-v3-measure-mode` and the field `alRunnerMeasure`. It is never authoritative, and no gate,
