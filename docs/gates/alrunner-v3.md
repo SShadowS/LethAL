@@ -149,8 +149,8 @@ The legs:
   `al-runner-v3-tail-cut-fact-weak: tail-cut-keeps-rows: fixture no longer exercises the prefix rule`: file it before that
   build becomes `current`. The fact's own line also says whether a left-out test still ran. Since [[R1427]] and [[R1431]]
   also the three coverage facts (`V3_COVERAGE_FACTS` in `al-runner-v3-coverage-facts.ts`, invented ids 50840-50918).
-  LethAL reads "no test has a line in this table" as "no test reached it", so a build that loses a trigger's line can hide
-  a kill. Each trigger sits in its own table, and its test passes only when the trigger ran:
+  LethAL picks a trigger mutant's covering tests by these lines ([[R975]]), so a build that loses one can hide a kill.
+  Each trigger sits in its own table, and its test passes only when the trigger ran:
   - `coverage-trigger-routes`: 18 ways into a table trigger (record calls, RecordRef, a table extension, a page, an XMLport,
     an event subscriber, and five that swallow or may swallow an error: TryFunction, `if Codeunit.Run`, `asserterror`). The line must
     stand under that test and no other. One test that reaches no trigger must have an entry, and an empty one;
@@ -158,7 +158,8 @@ The legs:
     later one, when that test is green, red, refused, or stopped at the CPU limit;
   - `coverage-login-under-first-test`: the same for a company-open subscriber.
 
-  Each app is asked one-shot and as one serve request over all its test codeunits. **A `diverged` FAILS the gate.** A test
+  Each app is asked one-shot and as one serve request over all its test codeunits. **A `diverged` FAILS the gate, so an
+  al-runner update that loses or moves one of these lines is refused and does not become `current`.** A test
   that did not end as it must reads `unmeasurable` (`infra-fail`): its trigger is then not shown to have run. Gate-only and not
   in `batchFacts`. Not covered: install code (it has no lines), and codeunits that follow a CPU stop in the same request.
   Since [[R1389]] also

@@ -1,0 +1,52 @@
+{
+  "perTestCoverage": [
+    {
+      "test": "Codeunit50895.Green",
+      "coverage": [
+        {
+          "file": "src/TbOnRunGreen.Table.al",
+          "statements": [
+            { "column": 9, "endLine": 12, "hits": 1, "id": 3873, "line": 12, "scope": "OnValidate" }
+          ]
+        }
+      ]
+    },
+    { "test": "Codeunit50895.Second", "coverage": [] },
+    {
+      "test": "Codeunit50896.Fails",
+      "coverage": [
+        {
+          "file": "src/TbOnRunFails.Table.al",
+          "statements": [
+            { "column": 9, "endLine": 12, "hits": 1, "id": 3869, "line": 12, "scope": "OnValidate" }
+          ]
+        }
+      ]
+    },
+    { "test": "Codeunit50896.Second", "coverage": [] },
+    {
+      "test": "Codeunit50897.Refused",
+      "coverage": [
+        {
+          "file": "src/TbOnRunRefused.Table.al",
+          "statements": [
+            { "column": 9, "endLine": 12, "hits": 1, "id": 3881, "line": 12, "scope": "OnValidate" }
+          ]
+        }
+      ]
+    },
+    { "test": "Codeunit50897.Second", "coverage": [] },
+    {
+      "test": "Codeunit50898.Loops",
+      "coverage": [
+        {
+          "file": "src/TbOnRunLoops.Table.al",
+          "statements": [
+            { "column": 9, "endLine": 12, "hits": 1, "id": 3877, "line": 12, "scope": "OnValidate" }
+          ]
+        }
+      ]
+    },
+    { "test": "Codeunit50898.Second", "coverage": [] }
+  ]
+}

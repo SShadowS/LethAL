@@ -1,5 +1,7 @@
 // R1427, R1431: the three leg-C coverage facts. Pure: the apps' own tables, the judge, and the document reader.
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { V3_DEFECT_FACTS, classifyLegC } from "../itest/al-runner-v3-gate";
 import {
   COVERAGE_PROBES,
@@ -101,6 +103,32 @@ describe("R1427: the judge", () => {
         "gate-fail",
       );
     }
+  });
+  // The document al-runner edge-c45721d7d really wrote for the OnRun app (one-shot, 2026-12-15), cut to the tables' files.
+  // Red: in coverageLinesByTest, keep a statement whatever its `hits`.
+  test("al-runner's REAL answer matches, and with one line's hits taken out it fails the gate", () => {
+    const onRun = probe("coverage-onrun-under-first-test");
+    const real = JSON.parse(
+      readFileSync(join(import.meta.dir, "fixtures", "r1427-onrun-coverage.json"), "utf8"),
+    ) as {
+      perTestCoverage: { test: string; coverage: { statements: { hits: number }[] }[] }[];
+    };
+    const read = () => {
+      const lines = coverageLinesByTest(real);
+      const tests = right(onRun).map((r) => ({ ...r, lines: lines?.get(r.name) }));
+      return judge(onRun, { tests }, { tests });
+    };
+    expect(read().verdict).toBe("matches");
+    const refused = real.perTestCoverage.find((t) => t.test === "Codeunit50897.Refused");
+    const [hit] = refused?.coverage[0]?.statements ?? [];
+    if (hit === undefined) throw new Error("the fixture lacks the refused test's line");
+    hit.hits = 0;
+    const j = read();
+    expect(j.verdict).toBe("diverged");
+    expect(j.measured).toContain("Codeunit50897.Refused has [], not [TbOnRunRefused.Table.al:12]");
+    expect(classifyLegC([{ fact: onRun.fact, ...j }], V3_DEFECT_FACTS, 1).outcome).toBe(
+      "gate-fail",
+    );
   });
   // Red: in judgeCoverageProbe, read a missing entry as an empty one.
   test("a MISSING entry is not an empty one, also for the test that must be empty", () => {

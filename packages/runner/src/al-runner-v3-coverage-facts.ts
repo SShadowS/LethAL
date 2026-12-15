@@ -1,8 +1,8 @@
 /**
  * R1427, R1431: the leg-C facts that al-runner v3's per-test line coverage holds the lines of a table trigger, whatever
- * way a test reaches it. LethAL reads "no test has a line in this table" as "no test reached it" (R975, R1427), so a
- * build that loses such a line can turn a kill or a survivor into `no-coverage`. GATE-ONLY, and a `diverged` FAILS the
- * gate. Spec: `docs/superpowers/specs/2026-12-14-r1427-v3-unreached-table-triggers.md`.
+ * way a test reaches it. LethAL picks a trigger mutant's covering tests by these lines (R975), so a build that loses one
+ * can turn a kill into a survivor or into `no-coverage`. GATE-ONLY, and a `diverged` FAILS the gate, so such a build does
+ * not become `current`. The gate page, `docs/gates/alrunner-v3.md`, says what each fact covers.
  *
  * Each way has its own table with ONE trigger, reached by nothing else, and one test. The test passes only when the
  * trigger ran (a single-instance mark, which no rollback undoes), so a passing test without the line is a lost line.
