@@ -98,6 +98,7 @@ So the reference digest joins `RecheckIdentity`, and `ruleDSameBuild` compares i
 - A difference refuses in `resolveResume`, for `--resume` and `--resume-run` alike: before the run row and the first deploy. (The contract probe in `backend.status()` can run before it; it decides no verdict.) The error names each file that was changed, added or removed, and the two ways out: put the old files back, or start a fresh run.
 - It is a list and not one hash, because a hash cannot name a file. No new column: it joins the JSON of `runs.resume_inputs` (R886), which resume already compares and only al-runner v3 writes.
 - The paths of LethAL's own files are stored beside the list, and both runs' paths are left out: a resume must use a new `--progress-out`, and the first run's file would count as "added".
+- **A resume that ends before its run row removes its own `--progress-out` file.** Events are written before the inputs are compared, and no run row would know the file as LethAL's own, so the next resume would refuse because of it. It was absent or empty before (R1253) and holds no verdict. A device or a pipe is never removed.
 - The exceptions of the version that resumes are applied to both sides, so a file that became an exception later does not count as "removed".
 - An al-runner v3 run without the list (recorded before this) cannot be resumed; the refusal says so. No old format is kept.
 - Changed `.al` tests and changed packages are handled as today.
@@ -181,12 +182,13 @@ No verdict, count or warning of a run without such a change moves, and no figure
 31. A left-out dependency, then check A twice: both refuse; after a deploy it passes. The same for one found beside a failed request. One that the deploy's probe met and dropped: check A passes after the baseline. Red: do not remember it; do not clear it at a deploy, or at the baseline's end.
 32. A test project reached through a link, with an outside resource folder and an own file in it: the real ones are found. Red: resolve from the path as it was given.
 33. A changed package makes the target's or the test app's compile fail: the change is named. On unchanged files the compile's own error stays. Red: compare only after a successful compile.
+34. A resume that ends before its run row leaves no progress file; one with a row, and a fresh run, keep it. Red: keep it always; remove it after every error.
 
 ## Cost
 A: one more bound check per lane and batch. B: one digest at the start and one per deploy (about 0.1 s for 70 MB of packages). The binary and the two files: three stats per daemon start and per one-shot call. Measured on a Document Output run.
 
 ## Not covered
-- A resume that was refused leaves its own progress file behind, and no run row knows it. If that file lies in the test project, the next resume names it as added; the user deletes it or moves it away.
+- An output that an earlier LethAL run left in the test project at another path (a fresh run's report, a resume killed before its run row): the next resume names it as added.
 - A file changed and changed back between two checks.
 - A "dependency left out" line that a daemon writes after check A has read its stderr, or that a daemon closed normally during the batch writes after its last answer was read.
 - The sidecar's assembly folders, a sidecar that al-runner finds beside the binary, and the .NET helper that it builds into its cache.

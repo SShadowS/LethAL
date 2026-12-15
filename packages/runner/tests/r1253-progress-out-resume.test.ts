@@ -1,4 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
+import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -9,6 +10,8 @@ import {
   progressOutResumeProblem,
   runFromCli,
 } from "../src/cli";
+import { createEmitter } from "../src/events";
+import type { SessionConfig } from "../src/orchestrator";
 import { removeRunScratchAfterAll, removeScratchDir } from "./helpers/scratch";
 
 // The cases that run on reach `runSession`, so runFromCli has made its scratch folder (R358).
@@ -137,6 +140,25 @@ describe("R1253: a resume never truncates an existing --progress-out file", () =
     const s = spies();
     await expect(runFromCli(parsed, s.deps)).rejects.toBe(s.stop);
     expect(s.calls.runSession).toBe(1);
+  });
+
+  // Red, in this order: keep the file; remove it whenever a resume ends on an error; remove a fresh run's too.
+  test("R1435: a resume that ends before its run row removes its progress file; one that has a row, and a fresh run, keep it", async () => {
+    const end = async (resume: RunCliConfig["resume"], hasRow: boolean) => {
+      const { parsed, eventsPath } = await layout(resume, undefined);
+      const s = spies();
+      const runSession = async (cfg: SessionConfig): Promise<never> => {
+        const emit = createEmitter(cfg.emit ?? []);
+        emit({ type: "warning", code: "early", message: "before the row" });
+        if (hasRow) emit({ type: "stream-started", streamSchemaVersion: 1, runId: 1 });
+        throw s.stop;
+      };
+      await expect(runFromCli(parsed, { ...s.deps, runSession })).rejects.toBe(s.stop);
+      return existsSync(eventsPath);
+    };
+    expect(await end("last", false)).toBe(false);
+    expect(await end("last", true)).toBe(true);
+    expect(await end(undefined, false)).toBe(true);
   });
 
   // Red: refuse on any non-empty file: a fresh run (no resume) over an old file would be refused.

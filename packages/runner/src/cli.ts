@@ -1,5 +1,13 @@
 #!/usr/bin/env bun
-import { closeSync, existsSync, openSync, readFileSync, statSync, writeSync } from "node:fs";
+import {
+  closeSync,
+  existsSync,
+  openSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeSync,
+} from "node:fs";
 import { access, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
@@ -5512,6 +5520,7 @@ export async function runFromCliWithAccept(
           // written to the OS. Closed in the `finally` below, best-effort, same posture as `store`/
           // `backend`.
           let progressOutFd: number | undefined;
+          let hasRunRow = false; // R1435: set by `stream-started`, the first event after the run row
           // Issue #22: the highest version an instrumented build was published under this run.
           let highestPublished: string | undefined;
           // Task 7 review, wave 2 (Important — the restructure itself introduced this): `report` MUST be
@@ -5587,6 +5596,9 @@ export async function runFromCliWithAccept(
               progressOutFd = openSync(parsed.progressOutPath, "w");
               const fd = progressOutFd;
               const opened = performance.now(); // PR-121: each line's `atMs`
+              emitSubscribers.push((e) => {
+                if (e.type === "stream-started") hasRunRow = true;
+              });
               emitSubscribers.push(
                 createNdjsonSink(
                   (chunk) => writeSync(fd, chunk),
@@ -5763,6 +5775,16 @@ export async function runFromCliWithAccept(
             if (progressOutFd !== undefined) {
               try {
                 closeSync(progressOutFd);
+                // R1435: a resume that was refused before its run row. The file was absent or empty before (R1253), holds
+                // no verdict, and no run knows it as its own: inside the test project it would make the next resume refuse.
+                const path = parsed.progressOutPath;
+                if (
+                  parsed.resume !== undefined &&
+                  !hasRunRow &&
+                  path !== undefined &&
+                  statSync(path).isFile() // never a device or a pipe
+                )
+                  rmSync(path);
               } catch (err) {
                 console.warn(
                   `[lethal] closing --progress-out file failed during cleanup (best-effort; the session's report/exit code is unaffected): ${err instanceof Error ? err.message : String(err)}`,
