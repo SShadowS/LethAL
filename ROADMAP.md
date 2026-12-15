@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**74 of 1411 records have work left (`tracked: PR-NNN` names the coord task).**
+**72 of 1411 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -1415,7 +1415,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1379** · In a fresh worktree with no node_modules, heavy-slot.sh fails its heat check with exit 2 (read as no sensor), not with a message that says bun install is missing · [R1379.md](docs/roadmap/R1379.md) · done (8a353aff1)
 - **R1380** · Under the heat rule's one-job cap, a heavy-slot waiter with a .refused marker can take the FIFO head's turn, and two callers can refuse each other while their polls stay in step · [R1380.md](docs/roadmap/R1380.md) · done (6561912ea)
 - **R1381** · The al-runner update gate ran its v3 legs holding no heavy slot, so heavy-slot's guard and the heat rule's one-job cap could not see a 46-minute gate · [R1381.md](docs/roadmap/R1381.md) · done (6561912ea)
-- **R1382** · The al-probe skill documents the schema-ghost cure for Windows BC containers only; none is documented for the bc1-bc3 Linux servers · [R1382.md](docs/roadmap/R1382.md) · tracked: PR-839
+- **R1382** · The al-probe skill documents the schema-ghost cure for Windows BC containers only; none is documented for the bc1-bc3 Linux servers · [R1382.md](docs/roadmap/R1382.md) · done (e663ad450)
 - **R1383** · The al-probe skill points at a `bc-measure` skill that is not installed · [R1383.md](docs/roadmap/R1383.md) · closed 2026-12-10 — merged into R1382: both fix the al-probe skill's docs…
 - **R1385** · The "pinned sidecar not used" / ".NET types are refused" warning is false when that file sits beside the binary: al-runner loads it anyway · [R1385.md](docs/roadmap/R1385.md) · closed 2026-12-10 — merged into R1351: the same false sidecar warnings in one function; R1351 carries the…
 - **R1387** · On `current` edge-0419267d4, a DO al-runner-v3 run stops on `al-runner-v3-entries-warmup-disagrees` (codeunit 68874), where the same run on edge-a71594324 passes: this blocks DO speed work on current · [R1387.md](docs/roadmap/R1387.md) · done (f18e30593): PR-741 — the warm-up sends the tail cut where safe; split1's DO run on 0419267d4 completes…
@@ -1455,7 +1455,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1440** · al-runner v3: a line that is missing in other test codeunits' first rows cannot be taken as 'not start code, so R1431's added tests are not needed': the first test's lazy setup stands only in its own first row, and later tests check what it did · [R1440.md](docs/roadmap/R1440.md) · closed 2026-12-15 — not built: the rule would lose real kills (lazy setup in the first test); no saving makes…
 - **R1441** · al-runner v3: dropping R1431's added tests of a codeunit where no test ran the mutant's own line would save 6 to 23 minutes of a full DO run, but each of two reviews found a way it loses a kill · [R1441.md](docs/roadmap/R1441.md) · closed 2026-12-15 — not built: nine safeguards, a new manifest field and a new snapshot format for 6 to 23…
 - **R1443** · al-runner v3: each baseline cross-check process stores a compiled copy of the app that only it can read; al-runner keeps 4 per project, so after four of them the daemon's copy is gone and its next restart compiles again (49 s on a full DO run) · [R1443.md](docs/roadmap/R1443.md) · done (84bd3f4be)
-- **R1445** · An unchanged test app with several source files can read as changed after a new build: alc writes the objects in the order in which the folder lists the files, and LethAL's test-app identity keeps that order · [R1445.md](docs/roadmap/R1445.md) · tracked: PR-899
+- **R1445** · An unchanged test app with several source files can read as changed after a new build: alc writes the objects in the order in which the folder lists the files, and LethAL's test-app identity keeps that order · [R1445.md](docs/roadmap/R1445.md) · closed 2026-12-15 — a strict refusal that is sometimes needless beats an identity that could hide a real…
 - **R1446** · al-runner v3: every lane but the first hashes all its files that are not .al before each request, because the lane's copy loses the fractions of a millisecond of their times: about 1,100 lane seconds, 3 minutes, of a full DO run · [R1446.md](docs/roadmap/R1446.md) · tracked: PR-900
 - **R1447** · al-runner v3: at the end of a full DO run most lanes wait for one or two large blocks that happen to come last: 0 to 12 minutes of wall time in six runs, 5.6 on average; costliest-first in the last window alone would end it, in a simulation · [R1447.md](docs/roadmap/R1447.md) · tracked: PR-901
 - **R1448** · A gate server whose target was left uninstalled by a refused upgrade can be recovered without a restart: publish a higher version, uninstall it with its data, unpublish, publish the old one (measured on two scratch apps, not on the fixtures) · [R1448.md](docs/roadmap/R1448.md) · tracked: PR-902
