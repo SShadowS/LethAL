@@ -17,7 +17,7 @@ import { TIME_BUDGET_EXIT_CODE, exitCodeForReport } from "../src/cli";
 import type { RunEvent } from "../src/events";
 import { V3_DAEMON_CHURN_CLOSES } from "../src/mutant-windows";
 import { generateMutationSet, runSession } from "../src/orchestrator";
-import { CAVEAT_INTERPRETATIONS, renderConsole } from "../src/report";
+import { CAVEAT_INTERPRETATIONS, type SessionReport, renderConsole } from "../src/report";
 import { ResultsStore } from "../src/store";
 import { type RecheckRequest, recheckSiteKey, shouldRunRecheck } from "../src/withheld-recheck";
 
@@ -441,6 +441,53 @@ describe("runSession: the recheck hook", () => {
       } finally {
         store.close();
         nestedStore.close();
+      }
+    });
+  });
+
+  // Red: leave the backend's digest out of the main identity of one of them ("is not known on both runs").
+  test("R1435: both rechecks get the main pass's inputs digest: another one in the nested run moves no row and is named", async () => {
+    await withProject(async (projectDir, root) => {
+      const one = async (kind: "recheck" | "shapedRecheck", first?: SessionReport) => {
+        const store = new ResultsStore(":memory:");
+        const backend = Object.assign(
+          new StubBackend([], { serveEntries: true, refuse: kind === "recheck" }),
+          { inputsSha256: () => "in1" },
+        );
+        const { version, binarySha256 } = await backend.runnerBuild();
+        const identity = {
+          version,
+          binarySha256,
+          sourceSha256: first?.sourceSha256,
+          dependencySourceSha256: first?.dependencySourceSha256,
+          inputsSha256: "in2",
+        };
+        const runner = async () =>
+          ({ rows: [], baseline: [], baselineElapsedMs: 1, identity }) as never;
+        const events: RunEvent[] = [];
+        const shape = { name: "Sandbox Tests", id: "?", tests: 1, A: true, B: false };
+        const shaped = new Map([["sandbox tests", { ...shape, guards: [], carriers: [] }]]);
+        try {
+          const report = await runSession({
+            ...session(projectDir, root, store, backend),
+            emit: [(e) => events.push(e)],
+            ...(kind === "recheck"
+              ? { recheck: { budgetSeconds: 30, runner } }
+              : { shapedRecheck: { budgetSeconds: 30, runner, shaped, unparsed: [] } }),
+          });
+          return { report, text: JSON.stringify(events) };
+        } finally {
+          store.close();
+        }
+      };
+      for (const kind of ["recheck", "shapedRecheck"] as const) {
+        // The first run only gives the source hashes; the second one's nested run then differs in its inputs alone.
+        const { report, text } = await one(kind, (await one(kind)).report);
+        expect([kind, text]).toEqual([
+          kind,
+          expect.stringContaining("inputsSha256 differs between the main pass and the recheck"),
+        ]);
+        expect(report.mutants.some((m) => m.verdict === "killed")).toBe(false);
       }
     });
   });

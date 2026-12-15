@@ -7606,6 +7606,37 @@ describe("runSession — Layer 5A deployment identity", () => {
     store.close();
   });
 
+  // Red: do not pass the session's list to the lookup.
+  test("R1435: a baseline is lent only by a run that recorded the same list of test project files", async () => {
+    const dirs = await makeProject();
+    await Bun.write(join(dirs.testDir, "app.json"), testAppJson());
+    const inputs = (testFiles: Record<string, string>, ownFiles: string[] = []): ResumeInputs => ({
+      dotnetSidecar: "none",
+      downloadDemoData: false,
+      testFiles,
+      ownFiles,
+    });
+    const backend = (now: ResumeInputs) =>
+      Object.assign(new PhaseBackend(), servesTestApp(), { resumeInputs: async () => now });
+    const store = new ResultsStore(":memory:");
+    const was = inputs({ "app.json": "a" });
+    await runSession({ backend: backend(was), store, ...dirs, selectorIds });
+    const asked: unknown[] = [];
+    const real = store.findBaselineSnapshot.bind(store);
+    store.findBaselineSnapshot = (...a) => {
+      asked.push(a[7]);
+      return real(...a);
+    };
+    store.db.run("DELETE FROM test_results WHERE mutant_row_id IS NOT NULL");
+    store.db.run("DELETE FROM mutants");
+    store.db.run("UPDATE runs SET finished_at = NULL");
+    // An own file of this run that the first one did not have: the resume goes on, under this run's own list.
+    const now = inputs({ "app.json": "a", "run2.ndjson": "x" }, ["run2.ndjson"]);
+    await runSession({ backend: backend(now), store, ...dirs, selectorIds, resume: 1 });
+    expect(asked).toEqual([now.testFiles]);
+    store.close();
+  });
+
   // Red, in this order: compare nothing; name the first file only; leave out the second run's own files only; read a
   // missing list as an empty one; refuse a backend that records no list.
   test("R1435: a resume after a change of the test project's files is refused before it writes or deploys, and names each file", async () => {
