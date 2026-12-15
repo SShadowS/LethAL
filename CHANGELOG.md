@@ -20,6 +20,10 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
   the mutants in the first test's own code get the extra tests too. A mutant's new field `coveredByStart` names them, and they run last. New warning: `coverage-start-unknown`.
   A mutant that only a red, refused or timed-out first test hit is as before. **The first `--resume` after this update runs a fresh baseline for each batch, on BC too,** because
   a stored baseline does not say which test ran first. Across a BC restart that resume carries no survivor. Results of BC backends do not change.
+- **al-runner v3: a stronger check that each test ran against its own mutant** (PR-885, R1430). al-runner sends a fingerprint of the mutant's text with every answer entry. LethAL now compares it on every
+  request, not only on those without check entries; a wrong one is an error, never a verdict. al-runner builds before 4 December 2026 send none: LethAL says so once and uses the check entry alone. A build
+  that sends it only sometimes ends the run as `quarantined`, with the report and the reason. An
+  answer cut at a timeout has none either: a survivor that rests on one gets the note `[v3-echo-only-cut]`, and the run's summary counts them.
 - **al-runner v3: fewer requests are sent twice** (PR-884, R1429). LethAL leaves out a check entry where it can, but threw the whole answer away and asked again when
   al-runner refused a test in it. It now keeps the check entries from the start where the baseline already showed such a refusal. On one large project those second sends were
   about a fifth of the request time. The end line now says how many entries were thrown away. No verdict changes.

@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**79 of 1393 records have work left (`tracked: PR-NNN` names the coord task).**
+**80 of 1395 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -460,6 +460,8 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1420** · A loop whose exit depends on a split `#if` can get a mutant that never ends, though the same code without the `#if` is refused it · [R1420.md](docs/roadmap/R1420.md) · closed 2026-12-14 — limit: none of the three shapes in 1,293 files with a directive
 - **R1426** · A stop that also signals al-runner, or signals LethAL more than twice, can end a run with no report · [R1426.md](docs/roadmap/R1426.md) · done (30a91099b)
 - **R1430** · al-runner v3: on a request with echoes, a mutant's later entries rest on the one echo at their group's head; the `resourcesHash` al-runner sends for every entry is not read · [R1430.md](docs/roadmap/R1430.md) · tracked: PR-885
+- **R1431** · al-runner v3: a false `survived`: code that runs before a test codeunit's first test (its own OnRun, or login code) has its coverage under the first test only, so a later test that would kill the mutant is never asked · [R1431.md](docs/roadmap/R1431.md) · tracked: PR-886
+- **R1433** · al-runner v3: one test that times out at baseline stops a whole serve run at the warm-up, after the baseline is paid for, and neither message names a way out · [R1433.md](docs/roadmap/R1433.md) · tracked: PR-888
 
 ## Product gaps a real project hits
 
@@ -1243,7 +1245,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1159** · Three findings from moving `current` to upstream main ccd0f823d: a new RelationFieldNo refusal (the largest DO coverage loss; BC measured 0, edge-4ebfe7913 answered 1), the repro gate's .NET repros refused for BC build 53758, and a repro control that was never measured · [R1159.md](docs/roadmap/R1159.md) · tracked: PR-871
 - **R1160** · On v3, one test codeunit's BASELINE refusals make 301 DO mutants `error` through PR-250's cut (89% of the error test time, ~11,600 lane-s, ~28% of all mutant test time in perf10c); a covering test after the cut is never measured, so the mutant gets no verdict · [R1160.md](docs/roadmap/R1160.md) · done (999e4c870, coord PR-347; merged only after the owner's answer on R1160): refusedCutTail is ON by…
 - **R1161** · Retire LethAL's O1 known-loss rule (partner OnAfterLogin memos, upstream #8239) when al-runner's runtime fix is on edge, and re-measure the 16 O1 rows and the set-aside DO mutants · [R1161.md](docs/roadmap/R1161.md) · done (6e567baa4) — the known-loss pin is dropped on `current` main-ef9f6a222 (O1's 16 rows match BC), and…
-- **R1162** · Keep the serve daemon after ANY notRun refusal once al-runner's #8180 promise is on edge (one rule for every refusal kind, proved on DO kept-vs-fresh); revisit PR-244's declined option 4 · [R1162.md](docs/roadmap/R1162.md) · tracked: PR-766
+- **R1162** · Keep the serve daemon after ANY notRun refusal once al-runner's #8180 promise is on edge (one rule for every refusal kind, proved on DO kept-vs-fresh); revisit PR-244's declined option 4 · [R1162.md](docs/roadmap/R1162.md) · tracked: PR-871
 - **R1163** · PR-289's al-runner bug hunt over every refusal and timeout left on DO: 81 texts classified; five shapes measured on BC and posted upstream (#8267, #8219, #7908, #8652, #8668) · [R1163.md](docs/roadmap/R1163.md) · tracked: PR-871
 - **R1164** · A v3 run on a pinned al-runner build that is not `current` is silent: the combined DO run c1 ran y3's edge-4ebfe7913 through a reused config's alRunnerV3.path, and only the stderr version line named it; warn by name at start and in the report · [R1164.md](docs/roadmap/R1164.md) · done (ce018474d)
 - **R1165** · Costliest-first scope order (PR-281) is built but opt-in: its DO A/B missed the pre-committed wall prediction because outside load fell on both costliest arms; re-measure with load-robust criteria (idle tail, per-test-normalised wall) over more interleaved rounds · [R1165.md](docs/roadmap/R1165.md) · closed 2026-11-22 — ruling (PR-332, /coord/handoff/PR-332/premise-concurrency.txt): no gain shown and a…
@@ -1440,7 +1442,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1425** · A test run started outside the repo root deleted the scratch folder of every running `lethal run` · [R1425.md](docs/roadmap/R1425.md) · done (b219aa7b2)
 - **R1427** · al-runner v3: mutants in the triggers of a table that no baseline test touches run every green test; on a full DO run 260 of them hold 19.1% of the mutants' lane time, and none was killed · [R1427.md](docs/roadmap/R1427.md) · tracked: PR-882
 - **R1428** · al-runner v3: LethAL drops the coverage of a baseline test that FAILS, so a mutant only that test reaches reads `survived` (a table trigger) or a bare `no-coverage`, where BC's backend says `error` and names the test · [R1428.md](docs/roadmap/R1428.md) · done (462f82470)
-- **R1429** · al-runner v3: the echo drop throws whole requests away when an answer holds a kept refusal, and the counters hide it: 270 requests, 16,019 s (20 % of request time) on a full DO run · [R1429.md](docs/roadmap/R1429.md) · tracked: PR-884
+- **R1429** · al-runner v3: the echo drop throws whole requests away when an answer holds a kept refusal, and the counters hide it: 270 requests, 16,019 s (20 % of request time) on a full DO run · [R1429.md](docs/roadmap/R1429.md) · done (d13f964a5)
 
 ---
 

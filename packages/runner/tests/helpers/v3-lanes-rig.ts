@@ -136,6 +136,8 @@ export interface ServeCtl {
   rows: RowsFn;
   /** The request (by index over every daemon) whose answer is an end of stream: a server error. */
   eofAt?: (n: number, req: Req) => boolean;
+  /** PR-885: such an answer sends every line but the last (the summary) before its stream ends. Absent: no line. */
+  eofBeforeSummary?: boolean;
   /** The echo answer for a mutant; default vouches for it. */
   echo?: (m: string, daemon: number, n: number) => FakeRow;
   /** PR-98: the fake child's pid for daemon `d`; absent (as in a real fake) unless a test asks. */
@@ -147,7 +149,8 @@ export interface ServeCtl {
   honorExcludes?: boolean;
   /**
    * PR-679: put `resourcesHash` on each entry summary. `correct` is the digest of the entry's own resources
-   * (al-runner's recipe); return it, a wrong text, or `undefined` to leave the field out. Absent: no field.
+   * (al-runner's recipe); return it, a wrong text, or `undefined` to leave the field out. Absent: `correct`,
+   * as every build from 2dc353892 on answers (PR-885).
    */
   hash?: (entry: string, correct: string, request: number) => string | undefined;
   /** PR-865: rewrites a request's whole answer (its lines, in order) before it is sent. */
@@ -300,7 +303,11 @@ function fakeServe(ctl: ServeCtl) {
             for (const r of shown) lines.push(testLine(cu, r, String(e.id)));
             const hash = neverRan
               ? undefined
-              : ctl.hash?.(String(e.id), resourcesDigest(e.resources as Record<string, string>), n);
+              : (ctl.hash ?? ((_entry: string, correct: string) => correct))(
+                  String(e.id),
+                  resourcesDigest(e.resources as Record<string, string>),
+                  n,
+                );
             per.push({
               type: "entrySummary",
               entry: e.id,
@@ -313,6 +320,8 @@ function fakeServe(ctl: ServeCtl) {
           if (!cached) compiled = selected;
           lines.push({ type: "summary", cached, exitCode: 0, ...sums });
           if (ctl.eofAt?.(n, req) === true) {
+            if (ctl.eofBeforeSummary === true)
+              for (const l of lines.slice(0, -1)) out.push(JSON.stringify(l));
             out.end();
             return;
           }

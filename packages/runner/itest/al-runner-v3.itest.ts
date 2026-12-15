@@ -515,6 +515,11 @@ async function session(
     !JSON.stringify(r).includes(RESOURCES_HASH_MISMATCH) && es.resourcesHashMismatches === 0,
     `${leg}: ${es.resourcesHashMismatches} ${RESOURCES_HASH_MISMATCH} group(s), pre-committed 0 (PR-679)`,
   );
+  // PR-885 (R1430): every gated build from now on sends the hash, so no group may be judged by its echo alone for want of it.
+  must(
+    es.echoOnlyOldBuild === 0,
+    `${leg}: ${es.echoOnlyOldBuild} group(s) judged by their echo alone, as a build without resourcesHash, pre-committed 0 (PR-885)`,
+  );
   if (CONTROL_DIR !== undefined) {
     const control = join(CONTROL_DIR, `${leg}.report.json`);
     must(

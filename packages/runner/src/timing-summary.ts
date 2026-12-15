@@ -5,6 +5,7 @@
  */
 import { createReadStream } from "node:fs";
 import { createInterface } from "node:readline";
+import { V3_ECHO_ONLY_CUT_TAG } from "./backend";
 import { SUSPEND_SECONDS } from "./clock";
 import type { RunEvent } from "./events";
 
@@ -93,6 +94,8 @@ export function createTimingFold(opts: { readonly now?: () => number } = {}): Ti
   const verdicts = new Map<string, string>();
   /** PR-108: the last verdict of each mutant whose walk the 3rd-hang cap ended. */
   const capped = new Map<string, string>();
+  /** PR-885 (R1430): the survivors that rest on one echo, because their v3 answer was cut at a timeout. */
+  const echoOnly = new Set<string>();
   const lanes = new Set<number>();
   let finished = false;
 
@@ -151,6 +154,9 @@ export function createTimingFold(opts: { readonly now?: () => number } = {}): Ti
           if (e.failureNote?.includes("(PR-108, R1057's cap)") === true)
             capped.set(`${e.batchIndex}/${e.mutant.mutantId}`, e.verdict);
           else capped.delete(`${e.batchIndex}/${e.mutant.mutantId}`);
+          if (e.verdict === "survived" && e.failureNote?.includes(V3_ECHO_ONLY_CUT_TAG) === true)
+            echoOnly.add(`${e.batchIndex}/${e.mutant.mutantId}`);
+          else echoOnly.delete(`${e.batchIndex}/${e.mutant.mutantId}`);
           break;
         case "serve-request-timed":
           lanes.add(e.lane);
@@ -265,7 +271,7 @@ export function createTimingFold(opts: { readonly now?: () => number } = {}): Ti
       const plural = (n: number, one: string): string => `${n} ${one}${n === 1 ? "" : "s"}`;
       if (timeoutKilled > 0 || cuts > 0)
         lines.push(
-          `  timeouts: ${plural(timeoutKilled, "mutant")} timeout-killed, ${plural(cuts, "answer")} cut at a timeout row`,
+          `  timeouts: ${plural(timeoutKilled, "mutant")} timeout-killed, ${plural(cuts, "answer")} cut at a timeout row${echoOnly.size > 0 ? `; ${plural(echoOnly.size, "survivor")} from a cut answer ${echoOnly.size === 1 ? "rests" : "rest"} on one echo (${V3_ECHO_ONLY_CUT_TAG}, R1430)` : ""}`,
         );
 
       if (capped.size > 0) {
