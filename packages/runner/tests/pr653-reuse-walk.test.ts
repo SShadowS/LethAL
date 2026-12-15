@@ -176,6 +176,7 @@ class Stub implements ExecutionBackend {
       durationMs: active === null ? this.baselineMs : 5,
       ...(active === null
         ? {
+            measuredDurationMs: this.baselineMs, // PR-847: the tier monitor reads a test's own time only
             coverage: {
               granularity: "procedure" as const,
               entries: [
@@ -204,6 +205,7 @@ class Stub implements ExecutionBackend {
       ref: m.ref,
       outcome: "pass",
       durationMs: 5,
+      measuredDurationMs: 1000,
       sessionId,
       testRunsBefore: 0,
       attestation: { observedAny: true, identityMismatch: false },
