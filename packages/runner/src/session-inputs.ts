@@ -95,13 +95,14 @@ export interface SessionInputs {
 export const sortedRecord = (entries: Iterable<readonly [string, string]>) =>
   Object.fromEntries([...entries].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
 
-/** Each file that differs, with what happened to it. */
+/** Each file that differs, with what happened to it; not those in `except`. */
 export function changedFiles(
   was: Readonly<Record<string, string>>,
   now: Readonly<Record<string, string>>,
+  except: ReadonlySet<string> = new Set(),
 ): string[] {
   return [...new Set([...Object.keys(was), ...Object.keys(now)])].sort().flatMap((f) => {
-    if (was[f] === now[f]) return [];
+    if (was[f] === now[f] || except.has(f)) return [];
     return [`${f} (${was[f] === undefined ? "added" : now[f] === undefined ? "removed" : "changed"})`];
   });
 }

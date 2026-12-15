@@ -46,7 +46,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { freemem } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import {
   CONTROL_REGISTER_FILENAME,
   CONTROL_SELECTOR_FILENAME,
@@ -260,7 +260,7 @@ import {
 } from "./mutant-windows";
 import { type SpawnFn, absToolPath, defaultSpawn } from "./publisher";
 import { assertResourceSelectorRuntime, installResourceSelector } from "./resource-selector";
-import { listTestInputs } from "./session-inputs";
+import { type SessionInputs, inputsDigest, listTestInputs, sortedRecord } from "./session-inputs";
 import type { ResumeInputs } from "./store";
 import {
   TestAppError,
@@ -3140,6 +3140,18 @@ interface TestDirRead {
   readonly testAppJsonText: string;
 }
 
+/** R1435: the contents of one read of the test dir and the package folder. */
+function sessionInputsOf(t: TestDirRead, deps: readonly DepsEntry[]): SessionInputs {
+  return {
+    testAl: t.testScan.hash,
+    testFiles: sortedRecord([
+      ["app.json", t.testAppJsonSha256],
+      ...[...t.testOther].map(([f, o]) => [f, o.sha256] as const),
+    ]),
+    packages: sortedRecord(deps.map((d) => [d.name, d.sha256])),
+  };
+}
+
 /** R780: the two reads agree on the .al hash, every non-.al file's sha256 (not mtime) and app.json. */
 function sameTestDirRead(a: TestDirRead, b: TestDirRead): boolean {
   if (a.testScan.hash !== b.testScan.hash || a.testAppJsonSha256 !== b.testAppJsonSha256) {
@@ -5304,12 +5316,29 @@ export class AlRunnerV3Backend implements ExecutionBackend {
    * `loadedSidecar`, the passed one or the one beside the binary; its dll's sha256, or "none") and
    * R885's demo-data switch. Call after `status()`, which resolves
    * the pinned default sidecar.
+   * R1435: and the test project's files. The first call takes the session's REFERENCE (`inputs`); the session calls it
+   * before it fingerprints the packages, so a change after that fingerprint is one after the reference too.
    */
   async resumeInputs(): Promise<ResumeInputs> {
+    this.inputs ??= sessionInputsOf(
+      await this.readTestDir(),
+      await listDeps(this.cfg.packagesDir, true),
+    );
     return {
       dotnetSidecar: (await this.loadedSidecarSha()) ?? "none",
       downloadDemoData: !this.noDownload(),
+      testFiles: this.inputs.testFiles,
+      ownFiles: [...this.ownFiles].map((p) =>
+        relative(this.cfg.testDir, p).replaceAll("\\", "/"),
+      ),
     };
+  }
+
+  /** R1435: what a recheck compares with its own: the reference, the sidecar and the licence. In memory only. */
+  inputsSha256(): string | undefined {
+    if (this.inputs === undefined || this.heldFiles === undefined) return undefined;
+    const passed = this.heldFiles.filter((f) => f.readAgain).map((f) => f.sha256);
+    return inputsDigest(this.inputs, passed);
   }
 
   /** Provenance for the run row and the report: the `--version` line and the binary's sha256. */
@@ -8155,6 +8184,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   private heldFiles: readonly HeldFile[] | undefined;
   /** R1435: absolute paths `listTestInputs` never compares: `ownFiles` of the config, and the licence (its own check). */
   private readonly ownFiles: ReadonlySet<string>;
+  /** R1435: the session's reference, taken once by `resumeInputs()`. Absent before it: nothing compared. */
+  private inputs: SessionInputs | undefined;
   /** R1435: this batch's first left-out dependency: its daemon is closed, and a planned lane stop can drop the error. */
   private leftOut: AlRunnerV3DependencySkippedError | undefined;
 

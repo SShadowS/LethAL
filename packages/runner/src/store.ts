@@ -314,10 +314,15 @@ export interface TestAppIdentity {
  * the resolved .NET sidecar (its dll's sha256, or "none") and R885's demo-data download. Kept
  * readable in their own column, not folded into `config_fingerprint`, so a refusal can say which
  * changed and from what to what, and so every older fingerprint stays what it was.
+ * R1435: and the test project's compared files but for `.al` (`listTestInputs` and app.json), as path to sha256 with sorted
+ * keys, so a refusal can name each file. `null` only on a row recorded before it: such a run is not resumed and lends no
+ * baseline. `ownFiles`: LethAL's own files in that run, by the same paths; a resume leaves out both runs' own files.
  */
 export interface ResumeInputs {
   readonly dotnetSidecar: string;
   readonly downloadDemoData: boolean;
+  readonly testFiles: Readonly<Record<string, string>> | null;
+  readonly ownFiles: readonly string[];
 }
 
 /** R886: a stored `resume_inputs`, checked. NULL is "not recorded" and stays `null`. */
@@ -326,7 +331,12 @@ function parseResumeInputs(value: string | null, runId: number): ResumeInputs | 
   try {
     const v = JSON.parse(value) as Record<string, unknown>;
     if (typeof v.dotnetSidecar === "string" && typeof v.downloadDemoData === "boolean")
-      return { dotnetSidecar: v.dotnetSidecar, downloadDemoData: v.downloadDemoData };
+      return {
+        dotnetSidecar: v.dotnetSidecar,
+        downloadDemoData: v.downloadDemoData,
+        testFiles: (v.testFiles ?? null) as ResumeInputs["testFiles"],
+        ownFiles: (v.ownFiles ?? []) as ResumeInputs["ownFiles"],
+      };
   } catch {
     // falls through to the throw
   }
@@ -2557,6 +2567,8 @@ export class ResultsStore {
    * PR-479: and a bcdev-client session lends only from a bcdev-client run, and no other session from
    * one: `sessionBackend` is this session's backend name, and the client-ness of the two must agree.
    * (Other pairs are `runMayLend`'s to refuse.) Absent, no filter: only unit callers omit it.
+   * R1435: with `testFiles` (al-runner v3, `ResumeInputs`), only from a run that recorded the same list. A resource or an
+   * app.json can change while the test app's hash (its `.al` files) does not. `=` never matches NULL.
    */
   findBaselineSnapshot(
     batchHash: string,
@@ -2568,6 +2580,7 @@ export class ResultsStore {
     /** PR-559 (review S1): given, only a run that recorded the same BC build AND control version lends (`=` never
      *  matches NULL, so an unknown on either side lends none). A generation survives an in-place upgrade. */
     build?: { readonly bcBuild?: string; readonly controlVersion?: string },
+    testFiles?: ResumeInputs["testFiles"],
   ): BaselineSnapshot | null {
     const row = this.db
       .query(
@@ -2581,6 +2594,7 @@ export class ResultsStore {
              AND (?6 IS NULL OR server_generation = ?6)
              AND (?8 IS NULL OR ((COALESCE(backend, '') = ?9) = (?8 = ?9)))
              AND (?10 = 0 OR (bc_build = ?11 AND control_version = ?12))
+             AND (?13 IS NULL OR json_extract(resume_inputs, '$.testFiles') = ?13)
              AND COALESCE(test_app_hash, '') NOT LIKE '%|pending')
            AND NOT EXISTS (SELECT 1 FROM suspect_snapshots s WHERE s.run_id = baseline_snapshots.run_id AND s.batch_index = baseline_snapshots.batch_index)
            AND NOT EXISTS (SELECT 1 FROM lost_batches l WHERE l.run_id = baseline_snapshots.run_id AND l.batch_index = baseline_snapshots.batch_index)
@@ -2600,6 +2614,7 @@ export class ResultsStore {
         build !== undefined ? 1 : 0,
         build?.bcBuild ?? null,
         build?.controlVersion ?? null,
+        testFiles != null ? JSON.stringify(testFiles) : null,
       ) as {
       run_id: number;
       batch_index: number;

@@ -527,6 +527,7 @@ import {
   sessionKindSensitiveTests,
 } from "./session-kind";
 import type { SessionKind } from "./session-kind";
+import { changedFiles } from "./session-inputs";
 import { SessionSafety, SessionUnsafeError } from "./session-safety";
 import { runShapedRecheck } from "./shaped-recheck";
 import {
@@ -623,6 +624,7 @@ import { WarmReplayCache, warmReplayKey } from "./warm-replay-cache";
 import { describeWebServiceHttpText } from "./webservice-http-text";
 import {
   type RecheckRunner,
+  inputsIdentityOf,
   recheckSiteKey,
   runWithheldRecheck,
   shouldRunRecheck,
@@ -6718,6 +6720,8 @@ interface ScoreBatchInput {
     /** R586: `runMayLend` step 1's session side; a snapshot from another backend or v3 build is
      *  not reused. Absent: no v3 snapshot is reused. */
     readonly lendingSession?: LendingSession;
+    /** R1435: al-runner v3's list of test project files; a snapshot is reused only from a run with the same one. */
+    readonly testFiles?: ResumeInputs["testFiles"];
   };
   /** Called once, after the stale-test-app check. `undefined` = nothing left to run. */
   /** `lineEvidence`: the baseline refs whose line coverage counts (`lineEvidenceOf`: rows that ran in
@@ -7893,6 +7897,7 @@ async function scoreBatch(scope: BatchScope, input: ScoreBatchInput): Promise<Sc
         serverGeneration,
         sessionBuild,
         resumedRunId,
+        testFiles,
       } = input.snapshot;
       const batchHash = await hashAlTree(batchDir);
       hashTestApp = await batchTestAppReader(backend, testDir, closedWorld);
@@ -7917,6 +7922,7 @@ async function scoreBatch(scope: BatchScope, input: ScoreBatchInput): Promise<Sc
               caps.kind, // PR-479: a bcdev-client baseline is never lent to another backend, nor the other way
               // PR-559 (review S1): with a generation, only a snapshot recorded on the same build and control version.
               serverGeneration !== undefined ? (sessionBuild ?? {}) : undefined,
+              testFiles,
             )
           : null;
       reused = snapshotApplies(reusable, batchHash, testAppHash) ? reusable : undefined;
@@ -10103,6 +10109,9 @@ async function runSessionBody(
   ) {
     emit({ type: "warning", code: "test-app-identity-unproven", message: SOURCE_LESS_UNPROVEN });
   }
+  // R886: the v3 settings a resume must find unchanged; undefined on a backend with none. R1435: before the dependency
+  // fingerprint below, because this call takes the reference that the session's files are compared with.
+  const resumeInputs = await resumeInputsOf(cfg.backend);
   // R496: al-runner has no lease and no server, so its dependency fingerprint (its app.json and
   // package folders) is complete here and is recorded with the run row. Every other session takes
   // it under the lease (below).
@@ -10170,8 +10179,6 @@ async function runSessionBody(
           ? NO_KILL_LEDGER_BUILD_TAG
           : undefined,
   };
-  // R886: the v3 settings a resume must find unchanged; undefined on a backend with none.
-  const resumeInputs = await resumeInputsOf(cfg.backend);
   const buildSymbols = await effectiveBuildSymbols(
     cfg.projectDir,
     cfg.preprocessorSymbols ?? [],
@@ -13185,6 +13192,7 @@ async function runSessionBody(
           closedWorld: sessionClosedWorld,
           ...(resumeState !== undefined ? { resumedRunId: resumeState.runId } : {}),
           ...(historyTestApp !== undefined ? { provenTestApp: historyTestApp } : {}),
+          ...(resumeInputs !== undefined ? { testFiles: resumeInputs.testFiles } : {}), // R1435
           ...(sessionGeneration !== undefined
             ? { serverGeneration: sessionGeneration, sessionBuild } // PR-559 (review S1)
             : {}),
@@ -13548,6 +13556,7 @@ async function runSessionBody(
           : {}),
         sourceSha256: sourceHashAtGeneration,
         dependencySourceSha256,
+        ...inputsIdentityOf(cfg.backend), // R1435
       },
       budgetSeconds: cfg.recheck.budgetSeconds,
       runner: cfg.recheck.runner,
@@ -13575,6 +13584,7 @@ async function runSessionBody(
           : {}),
         sourceSha256: sourceHashAtGeneration,
         dependencySourceSha256,
+        ...inputsIdentityOf(cfg.backend), // R1435
       },
       budgetSeconds: cfg.shapedRecheck.budgetSeconds,
       runner: cfg.shapedRecheck.runner,
@@ -20437,6 +20447,25 @@ function assertSameResumeInputs(
     throw new Error(
       `${flag}: ${why}. A .NET sidecar or demo data can turn a refused test into a run, so the old verdicts would describe another setup (R886). Drop the resume flag to run from scratch.`,
     );
+  const files = testFilesChange(row, now);
+  if (files !== undefined)
+    throw new Error(`${flag}: ${files} (R1435), or drop the resume flag to run from scratch.`);
+}
+
+/** R1435: why the test project's files refuse a resume, or undefined. Both runs' own files are left out of both lists. */
+export function testFilesChange(
+  row: { readonly resumeInputs: ResumeInputs | null },
+  now: ResumeInputs | undefined,
+): string | undefined {
+  if (now?.testFiles == null) return undefined;
+  const was = row.resumeInputs;
+  if (was?.testFiles == null)
+    return "it did not record the files of the test project, so it is not known whether they changed. Resume it with the LethAL version that made it";
+  const own = new Set([...was.ownFiles, ...now.ownFiles]);
+  const changed = changedFiles(was.testFiles, now.testFiles, own);
+  return changed.length === 0
+    ? undefined
+    : `the test project's files are not the ones its verdicts were measured on: ${changed.join(", ")}. Put the old files back`;
 }
 
 /**

@@ -1692,15 +1692,64 @@ describe("R885: demo data, on the one-shot path", () => {
     const l = await layout();
     const mk = (extra: Partial<AlRunnerV3Config>) =>
       backendOf(l, fakeV3(allPass).spawn, fakeAlc().io, extra);
-    expect(await mk({ dotnetSidecar: dll, downloadDemoData: false }).resumeInputs()).toEqual({
+    expect(await mk({ dotnetSidecar: dll, downloadDemoData: false }).resumeInputs()).toMatchObject({
       dotnetSidecar: sha256,
       downloadDemoData: false,
     });
-    expect(await mk({ downloadDemoData: true }).resumeInputs()).toEqual({
+    expect(await mk({ downloadDemoData: true }).resumeInputs()).toMatchObject({
       dotnetSidecar: "none",
       downloadDemoData: true,
     });
     expect((await mk({ dotnetSidecar: false }).resumeInputs()).dotnetSidecar).toBe("none");
+  });
+
+  // Red: take the reference again at a second call; keep the licence in the list; leave app.json out of it.
+  test("R1435: resumeInputs takes the test project's files once, without the licence and LethAL's own files", async () => {
+    const l = await layout();
+    const sha = (s: string) => createHash("sha256").update(s).digest("hex");
+    const at = (f: string) => join(l.testDir, f);
+    for (const f of ["res.txt", "my.bclicense", "lethal.sqlite"]) await writeFile(at(f), f);
+    const b = backendOf(l, fakeV3(allPass).spawn, fakeAlc().io, {
+      dotnetSidecar: false,
+      license: { path: at("my.bclicense"), sha256: sha("my.bclicense") },
+      ownFiles: [at("lethal.sqlite"), join(l.root, "report.json")],
+    });
+    const first = await b.resumeInputs();
+    expect(first).toEqual({
+      dotnetSidecar: "none",
+      downloadDemoData: first.downloadDemoData,
+      testFiles: { "app.json": await sha256OfFile(at("app.json")), "res.txt": sha("res.txt") },
+      ownFiles: ["lethal.sqlite", "../report.json", "my.bclicense"],
+    });
+    await writeFile(at("res.txt"), "two");
+    expect((await b.resumeInputs()).testFiles).toEqual(first.testFiles);
+  });
+
+  // Red: leave the packages, or the files passed to al-runner, out of the digest.
+  test("R1435: the inputs digest is absent before the session's start, and moves with a package, a file and the sidecar", async () => {
+    const l = await layout();
+    const digest = async (sidecar = "s1") => {
+      const b = backendOf(l, fakeV3(allPass).spawn, fakeAlc().io);
+      expect(b.inputsSha256()).toBeUndefined();
+      await b.resumeInputs();
+      expect(b.inputsSha256()).toBeUndefined(); // `status()` has not named the passed files
+      Object.assign(b, {
+        heldFiles: [
+          { what: "the al-runner binary", path: "x", sha256: "never in it", readAgain: false },
+          { what: "the .NET sidecar", path: "y", sha256: sidecar, readAgain: true },
+        ],
+      });
+      return b.inputsSha256();
+    };
+    const base = await digest();
+    expect(base).toMatch(/^[0-9a-f]{64}$/);
+    expect(await digest()).toBe(base);
+    const seen = [base, await digest("s2")];
+    await writeFile(join(l.deps, "New.app"), "n");
+    seen.push(await digest());
+    await writeFile(join(l.testDir, "res.txt"), "r");
+    seen.push(await digest());
+    expect(new Set(seen).size).toBe(4);
   });
 
   // Red: key resumeInputs on the passed sidecar only (the pre-R1350 `this.sidecarPath`): "none" every time.

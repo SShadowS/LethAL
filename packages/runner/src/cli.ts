@@ -210,7 +210,12 @@ import {
   testProjectNestedProblem,
 } from "./verify";
 import { setPackageCacheDirs, walkFiles, walkFilesSync } from "./walk";
-import { type RecheckRunner, recheckSiteKey, scaledRecheckBudget } from "./withheld-recheck";
+import {
+  type RecheckRunner,
+  inputsIdentityOf,
+  recheckSiteKey,
+  scaledRecheckBudget,
+} from "./withheld-recheck";
 
 /**
  * `cli.ts` is argument marshaling only — everything that decides pass/fail
@@ -3928,6 +3933,7 @@ export function v3NestedMethodRunner(
           ...(report.dependencySourceSha256 !== undefined
             ? { dependencySourceSha256: report.dependencySourceSha256 }
             : {}),
+          ...inputsIdentityOf(backend), // R1435
         },
       };
     } finally {

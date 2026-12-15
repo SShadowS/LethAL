@@ -466,6 +466,32 @@ describe("ResultsStore baseline snapshots (R192)", () => {
     expect(store.findBaselineSnapshot("b", "package:t", "D", "procedure")).toBeNull();
   });
 
+  // Red: take the condition out of the query; or let a missing list match.
+  test("R1435: with a list of test files, a snapshot is reused only from a run that recorded the same list", () => {
+    const { store, id } = snapshotAtScheme(IDENTITY_SCHEME);
+    const find = (files?: Record<string, string>) =>
+      store.findBaselineSnapshot(
+        "b",
+        "package:t",
+        "D",
+        "procedure",
+        undefined,
+        undefined,
+        undefined,
+        files,
+      )?.runId;
+    const files = { "app.json": "a", 'Rés/"x" y.txt': "r" };
+    expect(find(files)).toBeUndefined(); // no list recorded
+    store.db.run("UPDATE runs SET resume_inputs = ? WHERE id = ?", [
+      JSON.stringify({ dotnetSidecar: "none", downloadDemoData: false, testFiles: files }),
+      id,
+    ]);
+    expect(find(files)).toBe(id);
+    expect(find({ ...files, "app.json": "b" })).toBeUndefined();
+    expect(find({ "app.json": "a" })).toBeUndefined();
+    expect(find()).toBe(id); // a backend without a list
+  });
+
   describe("PR-21 (L5): the backend's baseline state", () => {
     const record = (store: ResultsStore, id: number, hash: string, extra: object) =>
       store.recordBaselineSnapshot({
