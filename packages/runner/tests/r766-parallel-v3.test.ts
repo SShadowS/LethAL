@@ -1195,6 +1195,7 @@ describe("PR-99: the split prefetch, through a session", () => {
   });
 
   // Red: judge `caught` alone in `runSession`'s catch (two failed runs: "cannot say", and the batch is kept).
+  // A guard: the real backend stores only refused answers there today, and none of those is doubtful (R1433).
   test("PR-887: a refusal met by a live call is judged itself, not only as two failed runs", async () => {
     const root = await project();
     const { procOf } = await learn(root);

@@ -33,8 +33,9 @@ const STANDING_CODE = "al-runner-v3-entries-no-baseline-rows";
 
 /**
  * Only errors about LethAL itself (R1433). An answer of al-runner that is refused, a daemon that does not start and a
- * later batch that is refused are NOT here: nothing compares one batch's baseline with the one before, and the al-runner
- * binary and the package folders are not checked again during a run, so each may be the first sign that one changed.
+ * later batch that is refused are NOT here: each may be the first sign of a change that nothing compares. Within a batch
+ * the files and `packagesDir` are compared before each send. One batch's baseline and packages are not compared with the
+ * batch before, and the al-runner binary is hashed once per session.
  */
 export const STANDING_TYPES = [
   AlRunnerV3EchoDropError, // its own encoding compared with itself; nothing sent
