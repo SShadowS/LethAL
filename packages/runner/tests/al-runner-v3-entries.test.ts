@@ -12267,6 +12267,9 @@ describe("PR-21 (L5): re-check of a reused serve baseline", () => {
     };
     expect(await again(without([EMPTY_B]))).toBeUndefined();
     expect(await again(without([EMPTY_B], CU))).toContain("B's coverage differs");
+    // A refused row has no coverage to compare: it must not equal a stored row that has none either.
+    stored.set(`codeunit${CU}.b`, baselineCoverageText({}));
+    expect(await again(without([EMPTY_B], CU))).toContain("B's coverage differs");
   });
 
   test("PR-98: after lanes(2) the re-check runs on lane 0 and imports the rows; lane 1 holding a daemon throws by name", async () => {

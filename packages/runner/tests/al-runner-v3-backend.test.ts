@@ -4410,6 +4410,12 @@ describe("R609: a test v3 refused MID-RUN keeps the coverage it reached before t
       "LethAL does not know where its source is",
       false,
     );
+    // Two files declare B: the empty one may be the one that was not compiled.
+    await refusedWith(
+      { measured: [A_AT, B_AT, { ...B_AT, file: "Other.Codeunit.al" }] },
+      "LethAL does not know where its source is",
+      false,
+    );
     await refusedWith(
       { measured: [A_AT, { ...B_AT, file: "Gone.Codeunit.al" }] },
       "its file could not be read",
@@ -4442,8 +4448,9 @@ describe("R609: a test v3 refused MID-RUN keeps the coverage it reached before t
       }
     };
     const other = B.toLowerCase();
-    await refusedWith({ change: add(other, 1) }, `the answer has an entry for ${other}`, true);
-    await refusedWith({ change: add(B, 2) }, `the answer has two entries for ${B}`, true);
+    // B's body is empty, but the answer is at fault, so `exit;` is not offered.
+    await refusedWith({ change: add(other, 1) }, `the answer has an entry for ${other}`, false);
+    await refusedWith({ change: add(B, 2) }, `the answer has two entries for ${B}`, false);
   });
 
   test("PR-892: a codeunit's first test without an entry is refused, also with an empty body and sums that agree", async () => {

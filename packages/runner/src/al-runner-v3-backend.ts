@@ -126,7 +126,12 @@ import {
   v3ContractSummary,
   v3DefectWarnings,
 } from "./al-runner-v3-contract";
-import { bodyUnproven, missingEntryRefusal, missingEntryUnproven } from "./al-runner-v3-empty-test";
+import {
+  bodyUnproven,
+  entryDamage,
+  missingEntryRefusal,
+  missingEntryUnproven,
+} from "./al-runner-v3-empty-test";
 import {
   AlRunnerV3EntriesRefusedError,
   ENTRIES_CHUNK_CAP,
@@ -9709,10 +9714,10 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     if (read === "unavailable" && keeps === "required") {
       const body = await this.testBodyUnproven(lane, row);
       const why = missingEntryUnproven(row, rows, doc) ?? body;
-      if (why !== undefined || doc.kind === "unavailable")
-        return {
-          refusal: missingEntryRefusal(row.name, why ?? "no coverage", body === undefined),
-        };
+      if (why !== undefined || doc.kind === "unavailable") {
+        const exitHelps = body === undefined && entryDamage(row, rows, doc) === undefined;
+        return { refusal: missingEntryRefusal(row.name, why ?? "no coverage", exitHelps) };
+      }
       read = this.coverageOf(lane, row.name, {
         ...doc,
         perTestCoverage: [{ test: row.name, coverage: [] }],
@@ -9737,10 +9742,12 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   /** PR-892: `bodyUnproven` on the test's file as it is on disk, which must still be the bytes v3 ran (`checkBound`). */
   private async testBodyUnproven(lane: Lane, row: V3Row): Promise<string | undefined> {
     const method = row.method.toLowerCase();
-    const ref = this.suitePerCodeunit
-      .get(row.codeunit)
-      ?.find((t) => t.method.toLowerCase() === method);
-    if (ref?.file === undefined || ref.line === undefined)
+    const refs = (this.suitePerCodeunit.get(row.codeunit) ?? []).filter(
+      (t) => t.method.toLowerCase() === method,
+    );
+    const [ref] = refs;
+    // Two refs: two files declare the test (in opposite `#if` arms), and LethAL cannot say which one was compiled.
+    if (refs.length !== 1 || ref?.file === undefined || ref.line === undefined)
       return "LethAL does not know where its source is";
     const path = join(this.realTestDir ?? resolve(this.cfg.testDir), ref.file);
     let source: string;

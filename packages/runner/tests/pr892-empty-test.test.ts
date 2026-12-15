@@ -135,6 +135,8 @@ describe("PR-892: what the source must prove", () => {
   });
   test("a file that does not parse, another codeunit and another name prove nothing", () => {
     expect(bodyUnproven(cu("        if then else (\n"), ref)).toContain("does not parse");
+    const noBody = `codeunit 79380 "T"\n{\n    Subtype = Test;\n\n    [Test]\n    procedure Empty();\n}\n`;
+    expect(bodyUnproven(noBody, ref)).toContain("does not parse");
     expect(bodyUnproven(cu("", undefined, 79381), ref)).toContain("holds 0 procedures");
     expect(bodyUnproven(cu("", "procedure Other()"), ref)).toContain("holds 0 procedures");
   });

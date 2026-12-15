@@ -148,6 +148,13 @@ describe("PR-537: leg SR", () => {
       expect(judgeEmptyTestAnswers(['{"ready":true}', ...good, "", ...mutant])).toEqual([]);
     });
 
+    // Red: judge an answer whose request left the first test out.
+    test("an answer without a row of the first test is not judged, and does not count", () => {
+      const without = answer([SR_KILLER]).slice(1);
+      expect(judgeEmptyTestAnswers([...good, ...without])).toEqual([]);
+      expect(judgeEmptyTestAnswers(without)[0]).toContain("shows nothing about R1434");
+    });
+
     // Red: drop the count of judged answers, or one of the three readings.
     test("an entry for it, none for the first test, a red row, and no such answer at all each fail", () => {
       for (const [lines, got] of [

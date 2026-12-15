@@ -886,7 +886,8 @@ export const tapServe =
 
 /**
  * R1434: what SR-first proves nothing without, read from al-runner's own answers (`tapServe`): at least one answer with per-test
- * coverage ran `SR_EMPTY_TEST` green, and each such answer has no entry for it and one for the first test. Pure.
+ * coverage ran `SR_EMPTY_TEST` green, and each such answer has no entry for it and one for the first test. An answer without a
+ * row of the first test is not judged: a request may leave tests out. Pure.
  */
 export function judgeEmptyTestAnswers(lines: readonly string[]): readonly string[] {
   const fails: string[] = [];
@@ -904,8 +905,9 @@ export function judgeEmptyTestAnswers(lines: readonly string[]): readonly string
     if (m.type === "test") rows.push(m);
     if (m.type !== "summary") continue;
     const row = rows.find((r) => r.name === name(SR_EMPTY_TEST));
+    const ranFirst = rows.some((r) => r.name === name("A_SetupRuns"));
     rows = [];
-    if (row === undefined || m.perTestCoverage === undefined) continue;
+    if (row === undefined || !ranFirst || m.perTestCoverage === undefined) continue;
     seen += 1;
     const entries = (method: string) =>
       m.perTestCoverage?.filter((e) => e.test === name(method)).length;

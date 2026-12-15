@@ -48,11 +48,22 @@ interface RowLike {
   readonly name: string;
 }
 
-/**
- * Why the ANSWER does not prove that `row`, which has no single entry in `doc`, ran nothing; `undefined` when it does.
- * `rows` are the answer's rows in run order.
- */
+/** Why the ANSWER does not prove that `row` ran nothing (`entryDamage`, then its sums); `undefined` when it does. */
 export function missingEntryUnproven<R extends RowLike>(
+  row: R,
+  rows: readonly R[],
+  doc: V3CoverageRead,
+): string | undefined {
+  const damage = entryDamage(row, rows, doc);
+  if (damage !== undefined || doc.kind === "unavailable" || doc.sums === "agree") return damage;
+  return `the hits of all tests and the sum over the tests' entries differ: ${doc.sums.differs}`;
+}
+
+/**
+ * Why `row`, which has no single entry in `doc`, is not simply missing one: the answer itself is not as al-runner makes it,
+ * so a statement in the test would not help. `rows` are the answer's rows in run order.
+ */
+export function entryDamage<R extends RowLike>(
   row: R,
   rows: readonly R[],
   doc: V3CoverageRead,
@@ -68,9 +79,7 @@ export function missingEntryUnproven<R extends RowLike>(
   if (names.has(row.name)) return "the answer has an entry for it that LethAL could not use";
   if (rows.find((r) => r.codeunit === row.codeunit) === row)
     return "it is the first test of its codeunit in the request, and al-runner gives that one an entry even when its body is empty";
-  return doc.sums === "agree"
-    ? undefined
-    : `the hits of all tests and the sum over the tests' entries differ: ${doc.sums.differs}`;
+  return undefined;
 }
 
 /** The nodes of a body that runs nothing. An allowlist: a node nobody thought of, an `#if` too, is not proven. */
@@ -135,10 +144,13 @@ export function bodyUnproven(
   return runsNothing(body) ? undefined : "its body holds a statement or an #if";
 }
 
-/** The refusal of a green test without a usable entry. `bodyProven`: its body holds no statement, so the way out helps. */
-export function missingEntryRefusal(testName: string, why: string, bodyProven: boolean): string {
+/**
+ * The refusal of a green test without a usable entry. `exitHelps`: its body holds no statement and the answer is only
+ * missing its entry (no `entryDamage`), so a statement in it gets it one.
+ */
+export function missingEntryRefusal(testName: string, why: string, exitHelps: boolean): string {
   return `al-runner-v3: coverage is on and v3's answer has no per-test coverage for ${testName}: ${why}. LethAL cannot tell a lost answer from a test that ran nothing, so it stops rather than read it as "covered nothing" (R586 §6, R1434).${
-    bodyProven
+    exitHelps
       ? " Its body holds no statement. Put one in it (`exit;` is enough), and al-runner gives it an entry."
       : ""
   }`;

@@ -2335,12 +2335,15 @@ async function legSR(scratch: string): Promise<SessionReport> {
   return r;
 }
 
-/** One session of leg SR: `files` written into `scratch`, the main pass under `auto`, the recheck under `method`. */
+/**
+ * One session of leg SR: `files` written into `scratch`, the main pass under `auto`, the recheck under `method`.
+ * `daemonSpawn` (R1434): starts the daemons, and the main pass takes its baseline through one, as the CLI does.
+ */
 async function shapedSession(
   scratch: string,
   files: Readonly<Record<string, string>>,
   packagesDir: string,
-  serveSpawn: ServerSpawnFn = defaultServerSpawn,
+  daemonSpawn?: ServerSpawnFn,
 ): Promise<SessionReport> {
   for (const [path, text] of Object.entries(files)) {
     await mkdir(join(scratch, path, ".."), { recursive: true });
@@ -2360,10 +2363,11 @@ async function shapedSession(
         sourceProjectDir: projectDir,
         transport: "serve-entries",
         isolation,
+        ...(daemonSpawn !== undefined && isolation === "auto" ? { daemonBaseline: true } : {}),
       }),
       undefined,
       undefined,
-      serveSpawn,
+      daemonSpawn,
     );
   const mainConfig = {
     projectDir,
