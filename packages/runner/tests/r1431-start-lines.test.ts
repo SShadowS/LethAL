@@ -246,6 +246,14 @@ describe("R1431: the split adds the tests whose request started with a test that
     }
   });
 
+  test("a first test the session does not measure: the row's own copy of its lines adds it, and the start is known", () => {
+    const copy = { startCoverage: map([proc("Setup", 5)]) };
+    const own = row(B, map([proc("Setup", 5)], { startedBy: "A" }), copy);
+    const s = splitOf([own, row(C, map([], { startedBy: "A" }), copy)], [mutant()]);
+    expect(s.of("M1")).toEqual({ tests: ["B", "C"], added: key(C), how: "exact" });
+    expect(s.unknown).toEqual([]);
+  });
+
   test("a row's own entries are never changed: an empty answer stays empty", () => {
     const rows = [row(A, map([proc("Setup", 5)])), row(B, map([], { startedBy: "A" }))];
     const before = JSON.stringify(rows);
@@ -295,6 +303,14 @@ describe("R1431: reach says what is known", () => {
     expect(why(timedOut(map([], GAP)))).toEqual({ reach: undefined, cause: "start-lines" });
     expect(why(timedOut())).toEqual({ reach: undefined, cause: "start-lines" });
     expect(why(timedOut(map([], elsewhere))).reach?.guardReached).toBe(false);
+  });
+
+  test("the row's own copy of its start lines decides the reach too, with no first row in the baseline", () => {
+    const own = (line: number) =>
+      row(B, map([bare(9)], { startedBy: "A" }), { startCoverage: map([bare(line)]) });
+    const why = (line: number) => reachWhy(mutant(), [B], reachOf([own(line)]), mode);
+    expect(why(5)).toEqual({ reach: undefined, cause: "start-lines" });
+    expect(why(8).reach?.guardReached).toBe(false); // a known start that missed the site
   });
 
   test("a covering test with no line evidence makes the whole mutant undecided, as before", () => {
@@ -349,6 +365,20 @@ describe("R1431: order and restart equality", () => {
     expect(compareRestartBaseline(at("A"), at("A"))).toBeUndefined();
     expect(compareRestartBaseline(at("A"), at("C"))).toContain("coverage startedBy differs");
     expect(compareRestartBaseline(at("A"), at(undefined))).toContain("coverage startedBy differs");
+  });
+
+  test("two baselines whose kept start lines differ are not equal", () => {
+    const at = (startCoverage?: CoverageMap) => [
+      row(B, map([bare(5)], { startedBy: "A" }), {
+        workDate: "2026-01-01",
+        ...(startCoverage !== undefined ? { startCoverage } : {}),
+      } as Partial<TestVerdict>),
+    ];
+    expect(compareRestartBaseline(at(map([bare(7)])), at(map([bare(7)])))).toBeUndefined();
+    expect(compareRestartBaseline(at(map([bare(7)])), at(map([bare(8)])))).toContain(
+      "start lines: coverage entries differ",
+    );
+    expect(compareRestartBaseline(at(map([bare(7)])), at())).toContain("start lines: coverage");
   });
 });
 

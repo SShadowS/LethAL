@@ -9650,6 +9650,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
    * R1431: `rows` are the request's rows in run order. Every row but the codeunit's first names that first row
    * (`startedBy`), and a first row whose coverage is dropped keeps its lines as `startCoverage`, since the login and
    * `OnRun` lines are in them. A row that is alone in its request is its own first row and needs neither.
+   * al-runner can run a test that the session does not measure (one that discovery does not list). When that is the first
+   * row, it gets no baseline row to keep its lines, so each later row keeps a copy of them as its own `startCoverage`.
    */
   private baselineCoverageOf(
     lane: Lane,
@@ -9665,9 +9667,16 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     if (read === undefined) return {};
     if (read === "unavailable") return keeps === "required" ? { coverage: read } : {};
     if (keeps === "none") return { startCoverage: read };
-    return {
-      coverage: first === undefined || first === row ? read : { ...read, startedBy: first.method },
-    };
+    if (first === undefined || first === row) return { coverage: read };
+    const coverage = { ...read, startedBy: first.method };
+    const name = first.method.toLowerCase();
+    if (this.suitePerCodeunit.get(row.codeunit)?.some((t) => t.method.toLowerCase() === name))
+      return { coverage };
+    const start = this.coverageOf(lane, first.name, doc);
+    // No entry for the first row: an unknown start, which the session warns about.
+    return start === undefined || start === "unavailable"
+      ? { coverage }
+      : { coverage, startCoverage: start };
   }
 
   private coverageOf(

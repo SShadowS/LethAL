@@ -8432,6 +8432,46 @@ describe("R948 A: the baseline through one daemon", () => {
     expect(r.serve.daemons[1]?.join(" ")).toContain("--test-timeout 5");
   });
 
+  for (const baselineBatching of [false, true])
+    test(`R1431: a daemon baseline keeps the lines of a first test the session does not measure (batched: ${baselineBatching})`, async () => {
+      // Only A hits the target's line 5.
+      const onlyA: CoverageFn = (m, cu, active, testDir) => {
+        const d = plainCoverage(m, cu, active, testDir) as {
+          coverage: unknown[];
+          perTestCoverage: { test: string; coverage: unknown[] }[];
+        };
+        const hit = {
+          file: join(active, "Logic.Codeunit.al"),
+          statements: [{ line: 5, hits: 1 }],
+        };
+        return {
+          coverage: [...d.coverage, ...(cu === CU ? [hit] : [])],
+          perTestCoverage: d.perTestCoverage.map((e) =>
+            e.test === `Codeunit${CU}.A` ? { ...e, coverage: [...e.coverage, hit] } : e,
+          ),
+        };
+      };
+      const run = async (measured: readonly TestMethodRef[]) => {
+        const r = await dbRig({
+          serve: { coverage: onlyA },
+          oneShotCoverage: onlyA,
+          extra: { coverage: "al-runner" },
+          seams: { baselineBatching, baselineBatchSize: 2 },
+        });
+        r.b.useSessionTests(measured);
+        const b = (await baseline(r.b, measured)).find((v) => v.ref.method === "B");
+        // The sample is CU2 and CU3, so this codeunit's answer is the daemon's.
+        expect(oneShotCodeunits(r)).not.toContain(String(CU));
+        return b;
+      };
+      const unmeasured = await run(SUITE3.filter((t) => t.method !== "A"));
+      expect(unmeasured?.coverage).toMatchObject({ entries: [], startedBy: "A" });
+      expect(unmeasured?.startCoverage?.entries).toMatchObject([{ objectId: 79000, line: 5 }]);
+      const measured = await run(SUITE3);
+      expect(measured?.coverage?.startedBy).toBe("A");
+      expect(measured?.startCoverage).toBeUndefined();
+    });
+
   /**
    * R988: the baseline keeps each call's coverage without its unhit statements (v3 lists every
    * statement of the called codeunit's reach, nearly all unhit: DO, 67 MB a request), and the verdicts
@@ -12261,6 +12301,48 @@ describe("PR-21 (L5): re-check of a reused serve baseline", () => {
     expect((await recheck(r1, rows)).why).toBeUndefined();
     const before = new Map([...stored].map(([k, v]) => [k, k.endsWith(".a") ? "null" : v]));
     expect((await recheck(r1, rows, (s) => s, before)).why).toContain("A's coverage differs");
+  });
+
+  test("R1431: a first test that the session does not measure: the row's own copy passes the re-check, and neither session may measure it alone", async () => {
+    // al-runner answers A and B; `only` measures B. `both` measures the two.
+    const only = [ref("B")];
+    const sessionOf = async (suite: readonly TestMethodRef[]) => {
+      const r = await named({ serve: { rows: allPass, coverage: plainCoverage } });
+      r.b.useSessionTests(suite);
+      return r;
+    };
+    const run = async (suite: readonly TestMethodRef[]) => {
+      const r = await sessionOf(suite);
+      const verdicts = await baseline(r.b, suite);
+      const stored = new Map(
+        verdicts.map((v) => [
+          `codeunit${CU}.${v.ref.method.toLowerCase()}`,
+          baselineCoverageText(v),
+        ]),
+      );
+      return { state: JSON.parse(JSON.stringify(await r.b.baselineState())), stored, verdicts };
+    };
+    const again = async (
+      suite: readonly TestMethodRef[],
+      state: unknown,
+      stored: ReadonlyMap<string, string>,
+    ) => {
+      const r = await sessionOf(suite);
+      r.b.baselinePhase(true);
+      return r.b.recheckReusedBaseline(state, stored, 1000);
+    };
+    const narrow = await run(only);
+    expect(narrow.verdicts[0]?.coverage?.startedBy).toBe("A");
+    expect(narrow.verdicts[0]?.startCoverage).toBeDefined();
+    expect(await again(only, narrow.state, narrow.stored)).toBeUndefined();
+    // The copy is part of the compared text, beside the row's own map.
+    const { startCoverage: _copy, ...without } = narrow.verdicts[0] as TestVerdict;
+    const noCopy = new Map([[`codeunit${CU}.b`, baselineCoverageText(without)]]);
+    expect(await again(only, narrow.state, noCopy)).toContain("B's coverage differs");
+    // Stored by a session that measured A, resumed by one that does not: no copy stored, one read now.
+    const wide = await run(SUITE1);
+    const inScope = new Map([...wide.stored].filter(([k]) => k.endsWith(".b")));
+    expect(await again(only, wide.state, inScope)).toContain("B's coverage differs");
   });
 
   test("R1123: null vs null is not a comparison: with the passing test's map missing, it refuses", async () => {

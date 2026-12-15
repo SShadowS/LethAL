@@ -851,6 +851,7 @@ CREATE TABLE IF NOT EXISTS bc_prune_audit (
  * is never reused: every run on this build takes one fresh baseline per batch the first time.
  * 4: R1431, `CoverageMap.startedBy` and `TestVerdict.startCoverage`, which decide covering sets. In a format-3 snapshot
  * their absence does not say that a test was its request's first, so it is never reused. The cost, once, is the same.
+ * A row can hold both: its own `coverage`, and the lines of a first test that the recording session did not measure.
  */
 export const SNAPSHOT_PAYLOAD_FORMAT = 4;
 

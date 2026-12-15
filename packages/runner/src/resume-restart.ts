@@ -103,7 +103,7 @@ function coverageDiff(
  * r5 #6: why the fresh baseline of a batch is NOT equal to the prior run's baseline of the same tree, or
  * `undefined` when it is. Equal means, for every test: the same outcome; the same start WorkDate (a
  * WorkDate missing on BOTH sides is equal only for a `skip`, a one-sided absence differs); the same whole
- * stored `CoverageMap` (both missing is equal). And the batch-level `commonWorkDate` is present on both
+ * stored `CoverageMap`, and the same kept start lines (R1431; both missing is equal). And the batch-level `commonWorkDate` is present on both
  * sides and equal (no date: hub mode, which never carries).
  */
 export function compareRestartBaseline(
@@ -139,6 +139,8 @@ export function compareRestartBaseline(
     }
     const cov = coverageDiff(was.verdict.coverage, now.verdict.coverage);
     if (cov !== undefined) return `${name}: ${cov}`;
+    const start = coverageDiff(was.verdict.startCoverage, now.verdict.startCoverage); // R1431
+    if (start !== undefined) return `${name}: start lines: ${start}`;
   }
   return undefined;
 }

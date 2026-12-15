@@ -736,9 +736,9 @@ type BaselineCoverageRow = {
 
 /**
  * R1431: the START lines of every baseline row that names its request's first test (`CoverageMap.startedBy`), by test key:
- * that first row's own coverage, or the `startCoverage` it kept. They hold the login and the codeunit's `OnRun`, and the
- * first test's body too, because al-runner does not say which line ran when. "unknown": the first row is missing or has
- * neither. A row that names no first test has no entry.
+ * the row's own `startCoverage` (the session does not measure that first test), else that first row's own coverage, or the
+ * `startCoverage` it kept. They hold the login and the codeunit's `OnRun`, and the first test's body too, because al-runner
+ * does not say which line ran when. "unknown": none of the three. A row that names no first test has no entry.
  */
 export function startLinesOf(
   baseline: readonly BaselineCoverageRow[],
@@ -752,7 +752,10 @@ export function startLinesOf(
     const startedBy = verdict.coverage?.startedBy;
     if (startedBy === undefined) continue;
     const first = byName.get(nameKey(ref.codeunitId, startedBy));
-    starts.set(testKeyOf(ref), first?.coverage ?? first?.startCoverage ?? "unknown");
+    starts.set(
+      testKeyOf(ref),
+      verdict.startCoverage ?? first?.coverage ?? first?.startCoverage ?? "unknown",
+    );
   }
   return starts;
 }

@@ -4172,16 +4172,22 @@ describe("R609: a test v3 refused MID-RUN keeps the coverage it reached before t
   });
 
   // R1431: the login's and `OnRun`'s lines are under the request's FIRST row, so every other row names it.
-  const runRows = async (rows: readonly FakeRow[], coverageFn: typeof cov = cov) => {
+  // `measured`: the session's own tests; al-runner answers `rows` whatever they are.
+  const runRows = async (
+    rows: readonly FakeRow[],
+    coverageFn: typeof cov = cov,
+    measured: readonly string[] = rows.map((r) => r.method),
+  ) => {
     const l = await layout(LOGIC);
     const v3 = fakeV3(() => [...rows], { coverage: coverageFn });
     const b = backendOf(l, v3.spawn, fakeAlc().io, { coverage: "al-runner" });
     b.useBuildSymbols([]);
+    b.useSessionTests(measured.map((m) => ref(m)));
     await b.deploy(l.batch);
     await b.activate(null);
     const out: TestVerdict[] = [];
-    for (const r of rows)
-      out.push(await b.run(ref(r.method), { coverage: "al-runner", timeoutMs: 1000 }));
+    for (const m of measured)
+      out.push(await b.run(ref(m), { coverage: "al-runner", timeoutMs: 1000 }));
     return out;
   };
   const PASS_B = { method: "B", status: "pass" as const };
@@ -4245,6 +4251,39 @@ describe("R609: a test v3 refused MID-RUN keeps the coverage it reached before t
     expect(a?.coverage).toBeUndefined();
     expect(a?.startCoverage).toBeUndefined();
     expect(b?.coverage?.startedBy).toBe("A");
+  });
+
+  test("R1431: when the session does not measure the request's first test, every later row keeps that row's lines itself", async () => {
+    const PASS_C = { method: "C", status: "pass" as const };
+    const withC = (id: string, active: string, testDir: string) => {
+      const c = cov(id, active, testDir);
+      return {
+        ...c,
+        perTestCoverage: [...c.perTestCoverage, { test: `Codeunit${CU}.C`, coverage: [] }],
+      };
+    };
+    for (const rowA of [
+      { method: "A", status: "pass" as const },
+      { method: "A", status: "fail" as const, message: `Runtime error: ${REFUSAL}` },
+    ]) {
+      const out = await runRows([rowA, PASS_B, PASS_C], withC, ["B", "C"]);
+      for (const v of out) {
+        expect(v.coverage).toMatchObject({ entries: [], startedBy: "A" });
+        expect(v.startCoverage?.entries).toEqual(A_LINES as never);
+      }
+    }
+    // A measured first test: its own row has the lines, and no other row stores a copy.
+    const [, b] = await runRows([{ method: "A", status: "pass" }, PASS_B]);
+    expect(b?.startCoverage).toBeUndefined();
+    // An unmeasured first test with no entry: the start stays unknown.
+    const noA = (id: string, active: string, testDir: string) => {
+      const c = cov(id, active, testDir);
+      return { ...c, perTestCoverage: c.perTestCoverage.slice(1) };
+    };
+    const [only] = await runRows([{ method: "A", status: "pass" }, PASS_B], noA, ["B"]);
+    expect(only?.outcome).toBe("pass");
+    expect(only?.coverage?.startedBy).toBe("A");
+    expect(only?.startCoverage).toBeUndefined();
   });
 
   test("R762 A: a coverage-none call on the unmutated selector (a kill confirm) omits --coverage-json and joins no coverage", async () => {

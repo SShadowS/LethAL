@@ -44,9 +44,11 @@ The orchestrator asked for it if it is small. It is not, and it wins nothing on 
    - Every other row of the codeunit in the request names its first row: `CoverageMap.startedBy`, a method name.
    - The first row's lines are its own coverage. Where `v3BaselineCoverage` drops that (a timeout, the refusal text), the backend keeps it beside the verdict as
      `startCoverage`, naming gaps included. Nothing else reads that field.
-   - So each codeunit's start is stored once. A copy on every row would add about 85 MB to PR-780's 48 MB.
+   - A first row that the session does not measure (al-runner ran a test that discovery does not list) gets no baseline row. Then each later row of the codeunit
+     keeps a copy of its lines as its own `startCoverage`, and that copy is read first. Only such codeunits store copies.
+   - So each other codeunit's start is stored once. A copy on every row would add about 85 MB to PR-780's 48 MB.
    - One helper in the backend sets both, for the baseline path and for the stored baseline's re-check, which compares maps as text.
-   - One helper in `selection.ts` reads them. Names are compared without case. A `startedBy` whose row is missing, or has neither coverage, is an unknown start: the warning, not a stop.
+   - One helper in `selection.ts` reads them. Names are compared without case. A `startedBy` with no copy, whose row is missing or has neither coverage, is an unknown start: the warning, not a stop.
 2. **The snapshot** stores both. `SNAPSHOT_PAYLOAD_FORMAT` goes from 3 to 4, and `coverageDiff` compares `startedBy`. The cost, once: every resume across this change
    runs a fresh baseline, on BC too; a resume across a BC restart carries no survivor; the drift check reads older runs as unknown.
 3. **One helper makes the split**, for all three callers: the main split, the history candidates' split (without it, `--skip-known-survivors` would
