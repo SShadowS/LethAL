@@ -1389,6 +1389,9 @@ Stated so a consumer does not read an absence as a finding.
   - **What the report shows:** it lists those tests in `sessionKindSensitiveTests`, and adds the `session-kind-mismatch`
     caveat when the backend's kind differs from yours. bcdev is headless; v3 is client unless `noClient`.
   - **The limit:** a test that changes only through APP code (an unhandled Confirm) is not seen (R1169).
+- **BC on Linux says that it runs on SaaS infrastructure** (the public image `MsDyn365Bc.On.Linux`, measured on BC 28.4,
+  2026-12-15; R1444): `Environment Information.IsSaaSInfrastructure()` answers Yes. An app that asks it takes its cloud path
+  there, so a test can fail at bcdev's baseline although nothing is wrong with it. al-runner v3 answers No.
 - One-shot calls ask al-runner to skip after a timeout when the build supports it (R897): after a test
   is stopped at the limit, the rest of its codeunit is not run, so a hung mutant costs one limit.
 - A test that opens a `TestPage` cannot be scored, and on the default path one such test can hang
