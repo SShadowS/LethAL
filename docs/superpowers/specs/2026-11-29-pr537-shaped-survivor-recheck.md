@@ -171,5 +171,11 @@ SR does not change. SR-first's test codeunit gets a third test, `C_RunsNothing`,
 until R1434's fix that stopped the session at baseline. One comment line in the source says so.
 - **Predicted:** all of amendments 3 and 4, but `coveredByStart` of each mutant is `[Shaped Pair Tests.B_ValueIsRight, Shaped Pair Tests.C_RunsNothing]`.
 - **The sources' sha256:** `ada7bf53a2fbdbb6937fca8d02d7a970576d64eb7c8029307e1302ad981457c2`.
-- **The raw answer** (`judgeEmptyTestAnswers`): at least one daemon answer with per-test coverage has a green row of `C_RunsNothing`, and each such answer has no entry for it and one for `A_SetupRuns`.
-  Without that the session would pass on a build that gives the test an entry, and show nothing.
+- **The raw answer** (`judgeEmptyTestAnswers`): at least one daemon answer with per-test coverage has a row of `A_SetupRuns` and a green one of `C_RunsNothing`, and each such answer has no entry for
+  `C_RunsNothing` and one for `A_SetupRuns`. Without that the session would pass on a build that gives the test an entry, and show nothing.
+- **SR-first's main pass takes its baseline through a daemon** (`daemonBaseline`), as the CLI does. Until now it ran one-shot, and no daemon answer had coverage to read. SR stays one-shot. Predicted from the code, nothing
+  measured yet:
+  - The warning set stays `["al-runner-v3-test-data-off"]`. The session has one test codeunit, so that one is its own cross-check sample. The one-shot answer is kept and no daemon answer is served, so there is no
+    `al-runner-v3-serve-flagged-unknown` and no `baselineFlaggedUnknown`. The leg sets no memory headroom, so no guard line.
+  - A difference between the two answers would add `al-runner-v3-baseline-daemon-dropped`, and the leg fails on that.
+  - The recheck's `baselineTests` stays 0: without a target no nested session starts. The echo drop stays off, as the gate's config sets it. Verdicts, killer and reproduction do not move.

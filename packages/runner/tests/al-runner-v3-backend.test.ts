@@ -78,7 +78,7 @@ import { v3SectionPassThrough } from "../src/cli";
 import { noGreenBaselineNote, runOnce } from "../src/orchestrator";
 import { describeTestPermissionsRefusal } from "../src/permission-canary";
 import type { SpawnFn } from "../src/publisher";
-import { startLinesOf } from "../src/selection";
+import { objectKeyOf, startLinesOf, unreachedTables } from "../src/selection";
 import { SessionSafety } from "../src/session-safety";
 import { TestAppError } from "../src/test-app-publish";
 import { describeTestPageUnsupported } from "../src/testpage-unsupported";
@@ -4386,6 +4386,18 @@ describe("R609: a test v3 refused MID-RUN keeps the coverage it reached before t
     expect(only[0]?.coverage).toEqual({ granularity: "line", entries: [], startedBy: "A" });
     expect(only[0]?.startCoverage?.entries).toEqual(A_LINES as never);
     expect(startsOf(only)).not.toContain("unknown");
+  });
+
+  test("PR-892 with R1427: an empty test's row is an answer, so a table no test reached still reads as unreached", async () => {
+    const rows = (await runEmpty()).map((verdict) => ({ ref: verdict.ref, verdict }));
+    const rule = (of: Parameters<typeof unreachedTables>[0]) =>
+      unreachedTables(of, { tests: 2, lineTrusted: () => true });
+    const unreached = rule(rows);
+    expect(unreached?.(objectKeyOf("Table", 79001, "test"))).toBe(true);
+    expect(unreached?.(objectKeyOf("Codeunit", 79000, "test"))).toBe(false); // A's line
+    const [a, b] = rows;
+    if (a === undefined || b === undefined) throw new Error("two rows");
+    expect(rule([a, { ref: b.ref, verdict: { outcome: "pass" } }])).toBeUndefined();
   });
 
   const B = `Codeunit${CU}.B`;

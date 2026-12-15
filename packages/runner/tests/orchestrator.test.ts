@@ -21663,9 +21663,19 @@ describe("GH-24: per-mutant reach", () => {
   // codeunit; the table's trigger mutants take the fallback and survive.
   // R975: the line rule leaves a table whose object NO green test touched on FALLBACK 2, so this
   // stays reachable with complete line coverage; only the guard decides here.
+  // R1427: with an answer from EVERY baseline test such a table reads `no-coverage`, so BTest times out at baseline.
   test("R926: an all-green-attributed survivor is never called unreached", async () => {
-    const dirs = await makeProjectWithTriggerTable();
-    const backend = v3Backend(() => [4]);
+    const dirs = await makeProject(REACH_TESTS_AL);
+    await Bun.write(join(dirs.projectDir, "SandboxTable.Table.al"), TRIGGER_TABLE_AL);
+    const backend = v3Backend(
+      () => [4],
+      (mutant, ref) => (mutant === null && ref.method === "BTest" ? "timeout" : "pass"),
+    );
+    const run = backend.run.bind(backend);
+    backend.run = async (ref, opts) => {
+      const { coverage, ...v } = await run(ref, opts);
+      return v.outcome === "timeout" || coverage === undefined ? v : { ...v, coverage };
+    };
     const events: RunEvent[] = [];
     const warnSpy = spyOn(console, "warn").mockImplementation(() => {});
     try {

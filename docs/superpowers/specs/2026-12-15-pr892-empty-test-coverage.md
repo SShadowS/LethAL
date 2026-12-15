@@ -30,7 +30,7 @@ Then the missing entry is read as an EMPTY entry, and everything after that is a
 one: PR-882 reads an absent one as "not known". Several missing entries: each needs proof 1.
 
 ### Proof 1
-The ref comes from `suitePerCodeunit`; a row without a ref, `file` or `line` is not proven. `bodyUnproven` (`al-runner-v3-empty-test.ts`) parses the text of `<test dir>/<ref.file>` and gives no reason only when:
+The ref comes from `suitePerCodeunit`; a row without a ref, `file` or `line`, or with two refs (two files declare the test), is not proven. `bodyUnproven` (`al-runner-v3-empty-test.ts`) parses the text of `<test dir>/<ref.file>` and gives no reason only when:
 - the file parses without an error;
 - over every declaration of that codeunit id in the file (one per `#if` arm is possible), exactly one procedure has the name (unquoted, case-insensitive; split headers count as procedures), and its name stands on `line`;
 - the node is a plain `procedure` with exactly one `code_block` as its body. No body found is NOT an empty body;
@@ -41,8 +41,8 @@ After the read, `checkBound(lane)` runs before the result is used: the bytes on 
 
 ### The refusal's text
 The test's name; which condition failed, each with its own words (coverage unreadable; two entries; an entry that fits no row; the codeunit's first test, for which LethAL has no proof; the body holds a statement; the body could not be read,
-and why; the sums, with the first line that differs); that LethAL cannot tell a lost answer from a test that ran nothing. For a body without a statement it names the way out: put one statement in it, `exit;` is enough. It never names
-`--exclude-test`, which v3 refuses (R745).
+and why; the sums, with the first line that differs); that LethAL cannot tell a lost answer from a test that ran nothing. Only when the body holds no statement AND the sums are what failed does it name the way
+out: put one statement in it, `exit;` is enough. With any other reason the answer itself is at fault, and a statement would not help. It never names `--exclude-test`, which v3 refuses (R745).
 
 ## Where
 - **Proof 2 is taken on the RAW answer,** in `decodeV3Coverage`, before a batch is split: `decodeBatchAnswer` rebuilds each codeunit's `coverage` from its entries, so afterwards the sums always agree. The `doc` of `V3CoverageRead` gets a
@@ -80,11 +80,12 @@ CAN hide tests. It is compared with an entry and never goes through `baselineCov
 
 ## Pre-commitment
 No verdict, count, covering set or warning of a run that finishes today changes: every green row without an entry stops the run today. No schema, event, report field or snapshot format changes.
+One exception, on a resume only: the stored baseline's re-check no longer reads the coverage of a row that the session does not measure, so a scope warning or a join error that only such a row gave is gone there.
 
 The full v3 gate, written before its run:
 - **Leg C:** 59 facts, not 58. The new one, `coverage-empty-test-entry` (invented ids 50930-50934), reads `matches`. The three older coverage facts now also check the sums, and still read `matches`.
 - **Leg SR, session `SR-first`:** its test codeunit gets a third test, `C_RunsNothing`, with an empty body (amendment 5 of `2026-11-29-pr537-shaped-survivor-recheck.md`). The same 4 mutants, killed by the same test in the main pass.
-  `coveredByStart`, and so `coveringTests`, of each gains `Shaped Pair Tests.C_RunsNothing`, because an empty test is a later test too. No warning more. With the rule reverted the session stops at baseline.
+  `coveredByStart`, and so `coveringTests`, of each gains `Shaped Pair Tests.C_RunsNothing`, because an empty test is a later test too. Its baseline now goes through a daemon; what that can move is in amendment 5. No warning more. With the rule reverted the session stops at baseline.
 - **Every other leg:** nothing moves, `coveringTests` included. No fixture of theirs changes, and none has a green row without an entry, or it would stop today.
 
 ## Tests, and what makes each red

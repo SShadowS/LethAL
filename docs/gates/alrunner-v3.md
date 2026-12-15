@@ -604,8 +604,8 @@ R332 and R849, equal per mutant to a pre-committed expected file. It was recorde
   and the carry legs do; the pair reads no data.
 - **A second session, `SR-first` (R1431, amendment 3; R1434, amendment 5):** the pair without `FirstTest_NoSetup` and with a test that runs nothing, `C_RunsNothing`, after it
   (`SR_FIRST_FILES`, with its own sha256), so the setup runs in the codeunit's first test. Its 4 mutants are killed by `B_ValueIsRight` in the main pass, reproduced, with no
-  `shapedRecheck` mark and with `coveredByStart` exactly `[Shaped Pair Tests.B_ValueIsRight, Shaped Pair Tests.C_RunsNothing]`. `judgeEmptyTestAnswers` reads the daemon's raw answers: `C_RunsNothing`
-  is green and has no coverage entry, or the session would show nothing about R1434. The recheck has 0 targets and 0 baseline tests, and there is no `shaped-recheck-kills`
+  `shapedRecheck` mark and with `coveredByStart` exactly `[Shaped Pair Tests.B_ValueIsRight, Shaped Pair Tests.C_RunsNothing]`. Its main pass takes its baseline
+  through a daemon, as the CLI does, where SR's is one-shot. `judgeEmptyTestAnswers` reads that daemon's raw answers: `C_RunsNothing` is green and has no coverage entry, or the session would show nothing about R1434. The recheck has 0 targets and 0 baseline tests, and there is no `shaped-recheck-kills`
   caveat. `judgeShapedFirst` fails the leg by name on any of it. The warning set is SR's. It has no baseline file: the judge pins every row,
   and which four mutants they are (file, line, operator; amendment 4). SR is judged before this session starts, so a throw here cannot hide SR's failures.
   It is the gate's check that R1431's rule works in the real al-runner: without the rule the recheck makes the 4 kills, and the session fails.
@@ -978,6 +978,10 @@ Leg T is judged against the committed alpha.2 baseline with the pinned keys over
   duplicate key, 4 TestPage, and R975's 6 Data Main `OnValidate` rows that read `no-coverage` by line attribution).
 
 ## History
+- 2026-12-15 (PR-882, R1427; spec `docs/superpowers/specs/2026-12-14-r1427-v3-unreached-table-triggers.md`): a table trigger mutant in a table that no baseline test reached reads `no-coverage`. No figure moves, and none was
+  expected to: no leg has such a table (0 mutants with attribution `all-green` in all 34 kept reports). **So a green gate shows only that nothing else moved, not that the rule works.** The rule's proof is its unit and session tests and
+  leg C's facts about where coverage lines stand.
+
 - 2026-11-21 (PR-301, GitHub #52, spec `docs/superpowers/specs/2026-11-21-pr301-step-amount-hang.md`): R1061's rule B also refuses `remove-assignment` of a step amount set before the loop (`Len := Step` before `while I < 10 do I += Len`). On `sandbox-optin` that removes the uncalled `SpinCopy` site, so DBM is 17 / 5 / 103 over 125 (was 104 over 126). No tuple or ordinal moved; no other fixture site moved.
 
 - 2026-11-19 (PR-229, R1139; spec `docs/superpowers/specs/2026-11-19-pr229-r1139-cdo-slice-default-set.md`, amendment 1):
