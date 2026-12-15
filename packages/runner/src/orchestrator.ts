@@ -12925,6 +12925,7 @@ async function runSessionBody(
           let restartCarried = 0;
           let restartKillsRerun = 0;
           let restartSeeded = 0;
+          let carryReach: BaselineReach | undefined; // R1431: built only when a carried reach names no test any more
           for (const m of remaining) {
             const covering = perMutantTests.get(m.mutantId);
             if (covering === undefined) continue; // step 5 already recorded no-coverage
@@ -12989,7 +12990,10 @@ async function runSessionBody(
                 ? carriedReachOf(
                     carried.reach,
                     covering.map((ref) => qualifiedTestName(ref)),
-                    byStart ?? [],
+                    () => {
+                      carryReach ??= baselineReachOf(baseline, lineEvidence, cfg.backend);
+                      return anyStartMayHit(m, covering, carryReach);
+                    },
                   )
                 : undefined,
               undefined, // killingTestRef
@@ -14575,6 +14579,18 @@ function startMayHit(
   return (
     start === "unknown" || start.gaps.has(objectKey) || start.lines.has(`${objectKey}:${reachLine}`)
   );
+}
+
+/** R1431: `startMayHit` over a carried survivor's covering tests. No reach line: nothing to ask, so false. */
+function anyStartMayHit(
+  m: Pick<MutantManifestEntry, "reachLine" | "objectType" | "codeunitId">,
+  covering: readonly TestMethodRef[],
+  evidence: BaselineReach,
+): boolean {
+  const { reachLine } = m;
+  if (reachLine === undefined) return false;
+  const objectKey = objectKeyOf(m.objectType, m.codeunitId, "reach site");
+  return covering.some((ref) => startMayHit(evidence, testKeyOf(ref), objectKey, reachLine));
 }
 
 /** Every line a coverage map hit, as `<type>:<id>:<line>`. */
@@ -21057,17 +21073,17 @@ function noGreenBaselineNoteBase(
  * the tests it faced include every test covering it now, and a survivor's `reachedBy` is complete over what it
  * faced. So `reachedBy` kept to the covering tests, and `guardReached` decided from that, is exactly what this
  * run's covering set would have shown; a faced test that no longer covers it is never named.
- * R1431: with `addedNow` (covering tests only their start lines added) it is dropped, not kept: the run that measured
- * it may have known nothing of those tests' start lines, and then its "not reached" was never decided for them.
+ * R1431: when no test it names covers now, "not reached" needs what a fresh run asks (`reachWhy`): no covering test's start
+ * lines may hold the site (`startMayHaveHit`, asked only then). Otherwise the reach is dropped.
  */
 export function carriedReachOf(
   reach: StoredReach,
   coveringNow: readonly string[],
-  addedNow: readonly string[],
+  startMayHaveHit: () => boolean,
 ): { guardReached: boolean; reachedBy: readonly string[]; measuredInRun: number } | undefined {
-  if (addedNow.length > 0) return undefined;
   const now = new Set(coveringNow);
   const reachedBy = reach.reachedBy.filter((t) => now.has(t));
+  if (reachedBy.length === 0 && startMayHaveHit()) return undefined;
   return { guardReached: reachedBy.length > 0, reachedBy, measuredInRun: reach.run };
 }
 

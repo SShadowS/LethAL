@@ -335,14 +335,13 @@ describe("R1431: reach says what is known", () => {
     expect(pruneCodeunitsForReach(mutant({ reachLine: 7 }), [B], e, mode, [A, B])).toEqual([]);
   });
 
-  test("a stored reach is dropped when a test that covers now is an added one", () => {
+  test("a stored reach is kept while a test it names covers now; with none left, the start lines decide", () => {
     const stored = { guardReached: true, reachedBy: ["T.A"], run: 3 };
-    expect(carriedReachOf(stored, ["T.A"], [])).toEqual({
-      guardReached: true,
-      reachedBy: ["T.A"],
-      measuredInRun: 3,
-    });
-    expect(carriedReachOf(stored, ["T.A", "T.B"], ["T.B"])).toBeUndefined();
+    const kept = { guardReached: true, reachedBy: ["T.A"], measuredInRun: 3 };
+    const none = { guardReached: false, reachedBy: [], measuredInRun: 3 };
+    expect(carriedReachOf(stored, ["T.A", "T.B"], () => true)).toEqual(kept); // as a fresh run says
+    expect(carriedReachOf(stored, ["T.B"], () => true)).toBeUndefined();
+    expect(carriedReachOf(stored, ["T.B"], () => false)).toEqual(none);
   });
 });
 
@@ -419,6 +418,8 @@ interface World {
   readonly abortAfter?: number;
   /** A stored baseline is taken as it is. */
   readonly reuse?: boolean;
+  /** Line coverage: T1 hits these lines of P1; T2 and T3 hit P1 on another line. */
+  readonly lines?: readonly number[];
 }
 
 class Stub implements ExecutionBackend {
@@ -463,9 +464,14 @@ class Stub implements ExecutionBackend {
   private baselineRow(ref: TestMethodRef): TestVerdict {
     const name = ref.method as Name;
     const covers = { T1: ["P1", "P2"], T2: ["P2"], T3: [] };
+    const lines = this.w.lines;
+    const hit = { T1: lines ?? [], T2: [999], T3: [999] };
     const coverage: CoverageMap = {
-      granularity: "procedure",
-      entries: covers[name].map((procedure) => ({ ...ENTRY, procedure })),
+      granularity: lines !== undefined ? "line" : "procedure",
+      entries:
+        lines !== undefined
+          ? hit[name].map((line) => proc("P1", line))
+          : covers[name].map((procedure) => ({ ...ENTRY, procedure })),
       ...(name !== "T1" && this.w.marks !== false ? { startedBy: "T1" } : {}),
     };
     const base = { ref, durationMs: 5 };
@@ -566,10 +572,18 @@ async function setup() {
       started: string | null;
     }[];
     const warned = events.flatMap((e) => (e.type === "warning" ? [e] : []));
-    return { report, error, id, rows, warned, backend };
+    return { report, error, id, rows, warned, backend, events };
   };
   const probe = await run({ marks: false }, {}, new ResultsStore(":memory:"));
   for (const r of probe.rows) procs.set(r.code, r.proc);
+  /** The reach lines of P1's mutants. */
+  const lines = probe.events.flatMap((e) =>
+    e.type === "mutant-scored" &&
+    e.mutant.procedureName === "P1" &&
+    e.mutant.reachLine !== undefined
+      ? [e.mutant.reachLine]
+      : [],
+  );
   /** Report rows of one procedure, cut to what these tests compare. */
   const of = (r: Awaited<ReturnType<typeof run>>, p: string) => {
     const rows = (r.report?.mutants ?? []).filter((m) => m.procedureName === p);
@@ -583,7 +597,7 @@ async function setup() {
     for (const s of seen) expect(s).toEqual(seen[0] as (typeof seen)[number]);
     return seen[0];
   };
-  return { store, run, of };
+  return { store, run, of, lines };
 }
 
 describe("R1431: a session", () => {
@@ -684,6 +698,37 @@ describe("R1431: a session", () => {
     };
     expect(await refused(true)).toBe(true);
     expect(await refused(false)).toBe(false);
+  });
+
+  test("a carried survivor whose only reaching test turned red says no more about its reach than a fresh run", async () => {
+    // T1 is first and hits the line; T2 and T3 cover P1 by their own lines, on another line, so none is an added test.
+    const reachAfter = async (marks: boolean, resumed: boolean) => {
+      const s = await setup();
+      expect(s.lines.length).toBeGreaterThan(0);
+      const w = { marks, lines: s.lines };
+      if (resumed) {
+        const a = await s.run(w);
+        s.store.db.run("UPDATE runs SET finished_at = NULL WHERE id = ?", [a.id]);
+      }
+      const b = await s.run(
+        { ...w, first: "red" },
+        resumed ? { resume: "last", acceptBaselineDrift: true } : {},
+      );
+      expect(b.error).toBeUndefined();
+      const rows = (b.report?.mutants ?? []).filter((m) => m.procedureName === "P1");
+      expect(rows.length).toBeGreaterThan(0);
+      for (const m of rows) {
+        expect([m.verdict, m.carried === true]).toEqual(["survived", resumed]);
+        expect(m.coveringTests).toEqual(named("T2", "T3"));
+        expect(m.coveredByStart).toBeUndefined();
+      }
+      return rows.map((m) => m.guardReached);
+    };
+    const fresh = await reachAfter(true, false);
+    expect(new Set(fresh)).toEqual(new Set([undefined])); // T1's lines are T2's start
+    expect(await reachAfter(true, true)).toEqual(fresh);
+    // No known start in this session's rows: carried, and not reached, as before.
+    expect(new Set(await reachAfter(false, true))).toEqual(new Set([false]));
   });
 
   test("a carried row keeps its added tests", async () => {

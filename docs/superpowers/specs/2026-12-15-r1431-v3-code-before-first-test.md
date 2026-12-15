@@ -59,7 +59,8 @@ The orchestrator asked for it if it is small. It is not, and it wins nothing on 
    gap in that object or is unknown; else not reached. A test with no line evidence makes the whole mutant undecided, as today. So `reachedBy` never lists an added test for its start, and the reach
    prune keeps its codeunit, because the prune needs a clear "not reached".
    - `ReachNullCause` gets its own cause for this. `baselineHitOf` answers null, not false, for such a test.
-   - `carriedReachOf` drops a stored reach when a test that covers now is an added one.
+   - `carriedReachOf` keeps a stored reach while a test it names covers now. With none left, it drops it when a covering test's start lines may hold the site,
+     the same question a fresh run asks.
 6. **Order.** In `orderCoveringTests`, a test that hit the line itself comes before an added one. That is the first key, before the kill ledger.
 7. **The report** names the added tests per mutant (`coveredByStart`). The guide says: "the code ran before this codeunit's first test, or in it;
    al-runner does not say which, so this test was run as well". `confirm-merge` leaves them out when it asks whether BC ran every covering test.
