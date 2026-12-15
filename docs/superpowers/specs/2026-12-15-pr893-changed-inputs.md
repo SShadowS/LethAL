@@ -1,6 +1,6 @@
 # PR-893: inputs that change during an al-runner v3 run (R1435)
 
-Written 2026-12-15 by lethal-bugs, on lethal/pr-888 (de5f3c7d7). Rulings by the orchestrator, same day. Version 3, after two adversarial reviews (nine and eight findings, all in). Nothing is built yet.
+Written 2026-12-15 by lethal-bugs, on lethal/pr-888 (de5f3c7d7). Rulings by the orchestrator, same day. Version 5, after three adversarial reviews (nine, eight and six findings, all in). The last one: safe to build with its six points in, once the alc trace is done. Nothing is built yet.
 
 **The promise:** every verdict that a session measures comes from the same source, test project, packages and al-runner binary. A session that sees a change stops and says which verdicts stand.
 Rows carried by `--resume` follow resume's own rules (below).
@@ -51,10 +51,17 @@ One exception list, in one place in the code, for all of them: the bound check (
 **If the trace cannot run before the Document Output runs end, no exception is added before it has.**
 **`*.g.xlf` and check B land together.** With `TranslationFile`, the test app's compile writes `Translations/<App>.g.xlf` into the real test project, after the reference was taken. Without the exception, B would stop such a run at its first deploy. So B waits for the trace.
 
-**LethAL's own output is an exception too, by its exact path:** the report, the progress file, and the results database with its side files. A resource folder such as `"../"` can hold them, and today's rule already stops on them inside the project.
+**LethAL's own files are an exception too, by their exact path:** the report, the progress file, the results database with its side files, and the run's config file. A resource folder such as `"../"` can hold them, and today's rule already stops on them inside the project.
 
-**An exception that is named is compared after all:** a file whose project-relative path stands as a quoted text in an `.al` file, or is the `logo` in `app.json`, or that lies under one of its `resourceFolders`.
-A bare name is not enough: `index`, `config` and `description` are files in `.git` and ordinary words in AL. `.vscode`, `.git` and `node_modules` stay ignored as today, unless a resource folder lies in them.
+**Which rule wins, in this order:**
+1. Never compared: LethAL's own files (above), and the `--license` file, which has its own check. Its hash must not enter the list that resume stores.
+2. Never compared: the test app's `Translations/<App>.g.xlf`, because its compile writes it; and everything under a `.git` folder.
+3. Compared, although an exception matches: a file that is named (next paragraph).
+4. Not compared: the other exceptions.
+5. Compared: everything else.
+
+**Named** means: a file whose project-relative path stands as a quoted text in an `.al` file (with or without `./`, with `/` or `\`, in any case), or is the `logo` in `app.json`, or that lies under one of its `resourceFolders`.
+A bare name is not enough: `index`, `config` and `description` are files in `.git` and ordinary words in AL. `.vscode` and `node_modules` stay ignored as today, unless an entry of `resourceFolders` itself points into them.
 
 **The stop names the file that changed,** so a user can see that it was their editor. Only the licence file is different (below).
 
@@ -78,10 +85,12 @@ So the reference digest joins `RecheckIdentity`, and `ruleDSameBuild` compares i
 ## `--resume`
 **The gap:** resume compares the package folder (the dependency fingerprint) and the test project's `.al` files. After a stop for a changed resource, `app.json` or `.alpackages`, it would carry batch 1 and measure the rest on the new files.
 
-**The rule (ruled 2026-12-15):** the run row stores the test project's other compared files as a list of path and sha256, by the same rule and the same exceptions as check B, taken with the reference. Resume takes the list again and compares.
-- A difference refuses, before any work: before a compile, a daemon or a row. The error names each file that was changed, added or removed, and the two ways out: put the old files back, or start a fresh run.
+**The rule (ruled 2026-12-15), for al-runner v3 only:** the run row stores the test project's other compared files as a list of path and sha256, by the same rule and the same exceptions as check B, taken with the reference. Resume takes the list again and compares.
+- A difference refuses in `resolveResume`, for `--resume` and `--resume-run` alike: before the run row and the first deploy. (The contract probe in `backend.status()` can run before it; it decides no verdict.) The error names each file that was changed, added or removed, and the two ways out: put the old files back, or start a fresh run.
 - It is a list and not one hash, because a hash cannot name a file. That is one new column.
-- A run without the list (recorded before this) cannot be resumed; the refusal says so. No old format is kept.
+- The paths of LethAL's own files are stored beside the list, and both runs' paths are left out: a resume must use a new `--progress-out`, and the first run's file would count as "added".
+- The exceptions of the version that resumes are applied to both sides, so a file that became an exception later does not count as "removed".
+- An al-runner v3 run without the list (recorded before this) cannot be resumed; the refusal says so. No old format is kept.
 - Changed `.al` tests and changed packages are handled as today.
 - **Between a run and its resume lie days,** so a README or a licence text of the repo changes far more often there than during a run. `*.md` and the usual non-AL files of a repo are in the trace, so that they can become proven exceptions.
 - Only resume reads the list. Whether a run may borrow verdicts from history does not change in this task.
@@ -135,10 +144,12 @@ No verdict, count or warning of a run without such a change moves, and no figure
 19. `app.json` deleted during the last request: doubtful. Red: let the plain error through.
 20. `.git/index` written during a run whose AL holds the word `index`: nothing stops. Red: match by bare name.
 21. The database and the report written into a resource folder `"../"`: nothing stops. Red: drop the exception for LethAL's own output.
-22. Resume after a changed resource file, an added one, a removed one, and a changed `app.json`: refused before any compile or daemon, and the text names each file. With the old files back: batch 1 is carried. Red: compare the package folder only; name the first file only.
+22. Resume after a changed resource file, an added one, a removed one, and a changed `app.json`: refused before the run row and the first deploy, with `--resume` and with `--resume-run`, and the text names each file. With the old files back: batch 1 is carried. Red: compare the package folder only; name the first file only.
 23. Resume after a change to a proven exception only, and after a file that was only touched: not refused. Red: take the exceptions out of resume's list; compare times.
-24. A run row without the list: refused, and the text says why. Red: read a missing list as an empty one.
-25. The sidecar and the licence file replaced between the main run's end and a recheck: the recheck is dropped. Red: compare the packages only.
+24. A run row without the list: refused, and the text says why. Red: read a missing list as an empty one. A bcdev run without the list still resumes. Red: drop the limit to al-runner v3.
+25. Resume with the first run's progress file and report inside the test project: not refused. Red: leave out the second run's paths only.
+26. A licence file inside the test project: its hash is not in the stored list. Red: drop rule 1 for it.
+27. The sidecar and the licence file replaced between the main run's end and a recheck: the recheck is dropped. Red: compare the packages only.
 
 ## Cost
 A: one more bound check per lane and batch. B: one digest at the start and one per deploy (about 0.1 s for 70 MB of packages). The binary and the two files: three stats per daemon start and per one-shot call. Measured on a Document Output run.
@@ -149,6 +160,8 @@ A: one more bound check per lane and batch. B: one digest at the start and one p
 - The sidecar's assembly folders, a sidecar that al-runner finds beside the binary, and the .NET helper that it builds into its cache.
 - A stop by the safety latch (`SessionUnsafeError`) that skips the trust decision: to be read in the code before the build.
 - A resource folder or logo of the TARGET project that lies outside it: to be read in the code before the build, then a row or a limit.
+- A resource folder that covers the test app's `*.g.xlf`, or a `.git` folder: al-runner can read those as resources, and a change there is not seen.
+- A baseline that resume lends from an older run (`findBaselineSnapshot`) and that was measured with other resources. That gap exists today.
 - Windows: the binary's comparison was not checked there.
 - bcdev and the envtool backend.
 
