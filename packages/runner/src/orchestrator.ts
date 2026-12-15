@@ -350,6 +350,7 @@ import {
 } from "./large-fold";
 import {
   TwoFailedRunsError,
+  doubtfulBatches,
   hasOwnVerdict,
   lateErrorReason,
   lateErrorTrust,
@@ -10951,7 +10952,6 @@ async function runSessionBody(
     // before or after it, still is one.
     signalled: () => timeBudget.signalled,
     stopForMemory: (info) => timeBudget.stopForMemory(info),
-    stopUntrusted: (why) => safety.latchUnsafe(why),
   });
   // R198: group runs, on a backend that has the call. `undefined` is the sequential loop.
   const groupRuns = resolveGroupRuns({
@@ -13198,11 +13198,15 @@ async function runSessionBody(
     // timer, mid-mutant). A guard that refuses a dispatch is the system working as designed, not
     // a session failure: the latch already recorded WHY, and the report carries `quarantined` (a lost lease also
     // invalidates this batch's verdicts, below). Rejecting here instead would throw all of that away.
-    // PR-887 (R1432): on al-runner v3 only, so does any other error once a test run of this session decided a mutant,
-    // the one after `stopUntrusted` (PR-885) included: a run hours in keeps its report. Every other error still
-    // propagates untouched.
+    // PR-887 (R1432): on al-runner v3 only, so does any other error once a test run of this session decided a mutant:
+    // a run hours in keeps its report. Every other error still propagates untouched.
     const own = !(err instanceof SessionUnsafeError);
-    const trust = own && isLocalRunner(caps.kind) ? lateErrorTrust(caught) : undefined;
+    // A live call turns the backend's refusal into text (`TwoFailedRunsError`): the refusal itself is judged too.
+    const refusal = cfg.backend.sessionRefusal?.();
+    const trust =
+      own && isLocalRunner(caps.kind)
+        ? lateErrorTrust(refusal === undefined ? caught : new AggregateError([caught, refusal]))
+        : undefined;
     const late =
       trust !== undefined &&
       hasOwnVerdict(outcomes) &&
@@ -13210,23 +13214,23 @@ async function runSessionBody(
     // The error itself stays in the log, stack and causes included: before the store write below, which can throw.
     if (late) console.error(`[lethal] al-runner-v3-late-error: ${inspect(caught)}`);
     // A doubtful batch is taken back even when this run rejects: `--resume` would carry its rows and its baseline.
+    const batches = doubtfulBatches(outcomes, currentBatch);
     let rows = 0;
     if (trust === "doubtful") {
       failing = true;
       failure = { error: err };
       const note = lateInvalidationNote(caught);
-      emit({ type: "batch-invalidated", batchIndex: currentBatch, reason: note });
-      rows = cfg.store.invalidateBatch(runId, currentBatch, note);
-      cfg.store.dropBaselineSnapshot(runId, currentBatch);
+      for (const b of batches) {
+        emit({ type: "batch-invalidated", batchIndex: b, reason: note });
+        rows += cfg.store.invalidateBatch(runId, b, note);
+        cfg.store.dropBaselineSnapshot(runId, b);
+      }
       failing = false;
       failure = undefined;
     }
     if (late) {
       safety.latchUnsafe(
-        lateErrorReason(
-          caught,
-          trust === "doubtful" ? { trust, batchIndex: currentBatch, rows } : { trust },
-        ),
+        lateErrorReason(caught, trust === "doubtful" ? { trust, batches, rows } : { trust }),
       );
     } else if (own) {
       failing = true;

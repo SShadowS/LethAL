@@ -275,8 +275,7 @@ export class OrderedCommit {
 
   private closeWith(info: StopInfo): void {
     if (this.stopInfo !== undefined) {
-      this.also.push(info.cause);
-      if (info.error !== undefined) this.alsoErrors.push(info.error);
+      this.also.push(info.cause); // only `unsafeBreak` comes here after a stop, and it has no error
       return;
     }
     this.stopInfo = info;

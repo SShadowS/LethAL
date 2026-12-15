@@ -3,14 +3,22 @@
 import { describe, expect, test } from "bun:test";
 import { AlRunnerServerStartEofError, AlRunnerServerStartError } from "../src/al-runner-server";
 import {
+  AlRunnerV3DependencyMissingError,
   AlRunnerV3DependencySkippedError,
   AlRunnerV3ServeFallbackWarmupError,
   AlRunnerV3UnprovenBatchError,
 } from "../src/al-runner-v3-backend";
 import { AlRunnerV3EntriesRefusedError } from "../src/al-runner-v3-entries";
-import { TwoFailedRunsError, hasOwnVerdict, lateErrorTrust } from "../src/late-error";
+import {
+  STANDING_TYPES,
+  TwoFailedRunsError,
+  doubtfulBatches,
+  hasOwnVerdict,
+  lateErrorTrust,
+} from "../src/late-error";
 import { OrderedCommit, ParallelStopError, runScopeQueue } from "../src/parallel-queue";
 import { SessionUnsafeError } from "../src/session-safety";
+import { TestAppError } from "../src/test-app-publish";
 
 const drift = () => new AlRunnerV3UnprovenBatchError("a file changed");
 
@@ -19,11 +27,27 @@ describe("PR-887: the trust of a late error", () => {
     for (const code of [
       "al-runner-v3-entries-batch-refused",
       "al-runner-v3-entries-no-baseline-rows",
-      "al-runner-v3-entries-warmup-disagrees",
       "al-runner-v3-entries-warmup-dirty",
       "al-runner-v3-resources-hash-mixed",
     ])
       expect(lateErrorTrust(new AlRunnerV3EntriesRefusedError(code, "x"))).toBe("stand");
+    // Adding a type here says: no earlier verdict can be affected. Check its throw sites first.
+    expect(STANDING_TYPES.map((t) => t.name)).toEqual([
+      "AlRunnerServeDuplicateRowError",
+      "AlRunnerServerStartEofError",
+      "AlRunnerServerStartError",
+      "AlRunnerV3BaselineUniformlyRefusedError",
+      "AlRunnerV3CompileRefusedError",
+      "AlRunnerV3CoverageJoinError",
+      "AlRunnerV3EchoDropError",
+      "AlRunnerV3LoginReplayError",
+      "AlRunnerV3NoCoverageCallReusedError",
+      "AlRunnerV3SeedError",
+      "AlRunnerV3ServeFallbackWarmupError",
+      "AlRunnerV3ServeStopUnsetError",
+      "AlRunnerV3StopGroupsError",
+      "TwoFailedRunsError",
+    ]);
     for (const e of [
       new TwoFailedRunsError("x"),
       new AlRunnerServerStartEofError("x"),
@@ -33,6 +57,29 @@ describe("PR-887: the trust of a late error", () => {
       expect(lateErrorTrust(e)).toBe("stand");
     expect(lateErrorTrust(drift())).toBe("doubtful");
     expect(lateErrorTrust(new AlRunnerV3DependencySkippedError(["x"]))).toBe("doubtful");
+  });
+
+  // Each can be the first sign of a change that no file check covers.
+  test("a warm-up that disagrees with the baseline, a dependency gone and a test app error are unknown", () => {
+    for (const e of [
+      new AlRunnerV3EntriesRefusedError("al-runner-v3-entries-warmup-disagrees", "x"),
+      new AlRunnerV3DependencyMissingError({ apps: ["D"], declared: 1, withoutSource: false }, "x"),
+      new TestAppError("compile-failed", "x"),
+    ])
+      expect(lateErrorTrust(e)).toBe("unknown");
+  });
+
+  // Red: give the current batch only.
+  test("a doubtful error takes back the current batch, and back to the last decided one while it has no verdict", () => {
+    const row = (batchIndex: number, verdict: "killed" | "error", carried?: true) => ({
+      batchIndex,
+      verdict,
+      ...(carried !== undefined ? { carried } : {}),
+    });
+    expect(doubtfulBatches([row(0, "killed"), row(1, "killed")], 1)).toEqual([1]);
+    expect(doubtfulBatches([row(0, "killed"), row(1, "error")], 1)).toEqual([0, 1]);
+    expect(doubtfulBatches([row(0, "killed"), row(1, "killed", true)], 2)).toEqual([0, 1, 2]);
+    expect(doubtfulBatches([], 2)).toEqual([2]);
   });
 
   // Red: let the default be "stand".

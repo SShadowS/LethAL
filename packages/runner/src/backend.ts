@@ -1242,8 +1242,6 @@ export interface ExecutionBackend {
    * own loop (R955: no new call once the budget is out or a stop signal came), `signalled()` after
    * each (a call a signal ended is dropped), and calls `stopForMemory` when the container stays over
    * its memory bound: the session then stops through R955's path, and the report names memory.
-   * PR-885: `stopUntrusted` when its runner's answers can no longer be trusted: the session latches unsafe, so whatever
-   * error the backend then throws ends it as `quarantined`, with its report and `why` in it.
    */
   useStopHandle?(handle: {
     spent(): boolean;
@@ -1253,8 +1251,13 @@ export interface ExecutionBackend {
       readonly boundBytes: number;
       readonly source: string;
     }): void;
-    stopUntrusted?(why: string): void;
   }): void;
+
+  /**
+   * PR-887 (R1432), OPTIONAL (al-runner v3): the refusal that stopped every later run of this session, as the error it
+   * was. `run()` gives only its text, and the session must judge whether the verdicts before it stand.
+   */
+  sessionRefusal?(): Error | undefined;
 
   /**
    * R948, OPTIONAL: asked right before the mutant loop activates a mutant (each lane's loop too,

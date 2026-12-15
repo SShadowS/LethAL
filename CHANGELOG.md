@@ -15,11 +15,12 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 
 - **al-runner v3: an error late in a run no longer costs the report** (PR-887, R1432). Once a test has decided a mutant, any error that ends the run gives a `quarantined` report and exit code `3`, where
   it gave no report and exit code `1`. The reason names the error and says whether the verdicts so far stand, or that LethAL cannot say. Two errors make the last verdicts doubtful: source or test files that
-  changed during the run, and a dependency that al-runner left out. Then that batch's verdicts become errors and `--resume` measures them again; before, a resume carried them. The error with its stack is
-  on stderr. An error before the first verdict still ends the run with exit code `1`. Other backends are unchanged.
+  changed during the run, and a dependency that al-runner left out. Then that batch's verdicts become errors and the next run measures them again; before, a resume carried them. When no verdict is left,
+  `--resume` has nothing to continue: run from scratch. The error with its stack is on stderr. An error before the first verdict still ends the run with exit code `1`. Other backends are unchanged.
+  Also: the "dependency left out" line is now seen beside a failed request too, and changed files found at a kill's second run stop the run instead of giving a warning.
 - **al-runner v3: a stronger check that each test ran against its own mutant** (PR-885, R1430). al-runner sends a fingerprint of the mutant's text with every answer entry. LethAL now compares it on every
   request, not only on those without check entries; a wrong one is an error, never a verdict. al-runner builds before 4 December 2026 send none: LethAL says so once and uses the check entry alone. A build
-  that sends it only sometimes ends the run as `quarantined`, with the report and the reason. An
+  that sends it only sometimes ends the run: as `quarantined`, with the report and the reason, once a test has decided a mutant; before that with exit code `1`. An
   answer cut at a timeout has none either: a survivor that rests on one gets the note `[v3-echo-only-cut]`, and the run's summary counts them.
 - **al-runner v3: fewer requests are sent twice** (PR-884, R1429). LethAL leaves out a check entry where it can, but threw the whole answer away and asked again when
   al-runner refused a test in it. It now keeps the check entries from the start where the baseline already showed such a refusal. On one large project those second sends were

@@ -10,6 +10,7 @@ import {
   AlRunnerV3ServeFallbackWarmupError,
   AlRunnerV3UnprovenBatchError,
 } from "../src/al-runner-v3-backend";
+import { AlRunnerV3EntriesRefusedError } from "../src/al-runner-v3-entries";
 import type {
   BackendCapabilities,
   BackendStatus,
@@ -249,11 +250,10 @@ class ParStub implements ExecutionBackend {
       measuredDurationMs: this.baselineMs,
       coverage: {
         granularity: "procedure" as const,
-        entries: ["P1", "P2", "P3"].map((procedure) => ({
-          objectType: "Codeunit",
-          objectId: 79000,
-          procedure,
-        })),
+        // 79001: PR-887's second file.
+        entries: [79000, 79001].flatMap((objectId) =>
+          ["P1", "P2", "P3"].map((procedure) => ({ objectType: "Codeunit", objectId, procedure })),
+        ),
       },
     };
   }
@@ -1067,25 +1067,22 @@ describe("PR-99: the split prefetch, through a session", () => {
 
   // PR-885 (R1430): a backend that stops trusting its runner hours in must not cost the run its report.
   // Red: drop the `late` branch from `runSession`'s catch (PR-887; the session rejects).
-  const WHY = "al-runner-v3-resources-hash-mixed: scripted";
-  const untrust = (stub: ParStub): Error => {
-    const h = (stub as unknown as { handle?: { stopUntrusted?(why: string): void } }).handle;
-    h?.stopUntrusted?.(WHY);
-    return new Error(WHY);
-  };
+  const mixed = () =>
+    new AlRunnerV3EntriesRefusedError("al-runner-v3-resources-hash-mixed", "scripted");
   const expectQuarantined = (r: SessionReport, scored: readonly string[]) => {
-    expect(r.quarantined).toEqual({ reason: WHY });
+    expect(r.quarantined?.reason).toContain("al-runner-v3-resources-hash-mixed");
+    expect(r.quarantined?.reason).toContain("The verdicts recorded before it stand");
     expect(exitCodeForReport(r)).toBe(QUARANTINED_EXIT_CODE);
     expect(sorted(r.mutants.map((m) => m.mutantCode))).toEqual([...scored]);
   };
 
-  test("PR-885 --workers 2: stopUntrusted, then a throw in a unit's prefetch: a quarantined report with the reason and the verdicts so far", async () => {
+  test("PR-885 --workers 2: mixed hashes, thrown in a unit's prefetch: a quarantined report with the reason and the verdicts so far", async () => {
     const root = await project();
     const { procOf } = await learn(root);
     const stub = new ParStub({ procOf, delay: (code) => (procOf.get(code) === "P1" ? 80 : 1) });
     splitOwner(stub, {
       barrierAfter: 1,
-      throwOn: (_lane, ids) => (procOf.get(ids[0] ?? "") === "P3" ? untrust(stub) : undefined),
+      throwOn: (_lane, ids) => (procOf.get(ids[0] ?? "") === "P3" ? mixed() : undefined),
     });
     expectQuarantined(await session(root, stub, { workers: 2 }), codesOf(procOf, "P2"));
   });
@@ -1095,9 +1092,9 @@ describe("PR-99: the split prefetch, through a session", () => {
     const { procOf } = await learn(root);
     const [bad] = codesOf(procOf, "P3");
     const before = sorted([...procOf.keys()].filter((c) => procOf.get(c) !== "P3"));
-    const stub: ParStub = new ParStub({
+    const stub = new ParStub({
       procOf,
-      throwAt: (code) => (code === bad ? untrust(stub) : undefined),
+      throwAt: (code) => (code === bad ? mixed() : undefined),
     });
     expectQuarantined(await session(root, stub), before);
   });
@@ -1130,8 +1127,15 @@ describe("PR-99: the split prefetch, through a session", () => {
       const run = store.db
         .query("SELECT config_fingerprint AS f, finished_at AS t FROM runs")
         .get();
+      const snaps = store.db.query("SELECT COUNT(*) AS n FROM baseline_snapshots").get() as {
+        n: number;
+      };
       return {
         ...got,
+        root,
+        procOf,
+        store,
+        snapshots: snaps.n,
         rows,
         run: run as { f: string; t: string | null },
         log: logged.mock.calls.flat().join("\n"),
@@ -1173,6 +1177,80 @@ describe("PR-99: the split prefetch, through a session", () => {
       expect(x.report?.mutants.map((m) => m.verdict)).toEqual(Array(n).fill("error"));
       expect(x.rows.map((r) => r.verdict)).toEqual(Array(n).fill("error"));
       for (const r of x.rows) expect(r.note).toContain("a file changed");
+    });
+
+  // Red: drop `dropBaselineSnapshot` from the catch (the snapshot stays), or the store write (the rows are carried).
+  test("PR-887: --resume after a late error carries the verdicts that were kept; of a batch taken back nothing is left to resume, nor its baseline", async () => {
+    const resume = (x: Awaited<ReturnType<typeof lateRun>>) =>
+      session(x.root, new ParStub({ procOf: x.procOf }), { store: x.store, resume: "last" });
+    const kept = await lateRun(() => new RangeError("a bug of our own"));
+    expect(kept.snapshots).toBe(1);
+    const report = await resume(kept);
+    expect(report.resumedFrom?.carriedMutants).toBe(kept.before.length);
+    expect(decided(report.mutants)).toBe(kept.procOf.size);
+    const back = await lateRun(() => new AlRunnerV3UnprovenBatchError("a file changed"));
+    expect(back.snapshots).toBe(0);
+    await expect(resume(back)).rejects.toThrow("--resume found no unfinished run");
+  });
+
+  // Red: judge `caught` alone in `runSession`'s catch (two failed runs: "stand").
+  test("PR-887: a refusal met by a live call is judged by its own code, not as two failed runs", async () => {
+    const root = await project();
+    const { procOf } = await learn(root);
+    const [bad] = codesOf(procOf, "P3");
+    const reasonOf = async (refusal?: Error) => {
+      const stub = new ParStub({ procOf, died: (code) => code === bad });
+      if (refusal !== undefined) Object.assign(stub, { sessionRefusal: () => refusal });
+      return (await session(root, stub)).quarantined?.reason;
+    };
+    expect(await reasonOf()).toContain("The verdicts recorded before it stand");
+    expect(await reasonOf(new AlRunnerV3EntriesRefusedError("al-runner-v3-new", "x"))).toContain(
+      "LethAL cannot say whether the last ones are",
+    );
+  });
+
+  // Red: never set `currentBatch`; or take back the current batch only.
+  for (const decidedFirst of [false, true])
+    test(`PR-887: files changed in batch 1, ${decidedFirst ? "after" : "before"} its first verdict: batch 0 ${decidedFirst ? "stands" : "is taken back too"}`, async () => {
+      const root = await project();
+      await Bun.write(
+        join(root, "app", "Second.Codeunit.al"),
+        TARGET_AL.replace('79000 "Sandbox Logic"', '79001 "Sandbox Second"'),
+      );
+      let first: string | undefined;
+      const stub: ParStub = new ParStub({
+        throwAt: (code) => {
+          if (stub.deploys < 2) return undefined;
+          first ??= code;
+          return decidedFirst && code === first
+            ? undefined
+            : new AlRunnerV3UnprovenBatchError("a file changed");
+        },
+      });
+      const store = new ResultsStore(":memory:");
+      const logged = spyOn(console, "error").mockImplementation(() => {});
+      try {
+        const r = await session(root, stub, { store, maxGuardsPerBatch: 1 });
+        expect(stub.deploys).toBe(2);
+        const isError = (b: number) =>
+          new Set(r.mutants.filter((m) => m.batchIndex === b).map((m) => m.verdict === "error"));
+        expect(isError(0)).toEqual(new Set([!decidedFirst]));
+        expect(r.quarantined?.reason).toContain(
+          decidedFirst ? "row(s) of batch 1." : "row(s) of batch 0, 1.",
+        );
+        if (!decidedFirst) return;
+        expect(isError(1)).toEqual(new Set([true]));
+        const again = await session(root, new ParStub(), {
+          store,
+          maxGuardsPerBatch: 1,
+          resume: "last",
+        });
+        const batch0 = r.mutants.filter((m) => m.batchIndex === 0).length;
+        expect(again.resumedFrom?.carriedMutants).toBe(batch0);
+        expect(again.mutants.some((m) => m.verdict === "error")).toBe(false);
+      } finally {
+        logged.mockRestore();
+      }
     });
 
   test("PR-887: the one-shot fallback, once a mutant is decided: a quarantined report, and the run is not abandoned", async () => {

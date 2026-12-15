@@ -186,17 +186,6 @@ describe("PR-885: a build that sends no hash", () => {
     expect(r.notices.filter((x) => x.startsWith(NO_HASH))).toHaveLength(1);
   });
 
-  /** The session's stop handle: what `stopUntrusted` was told. */
-  const handle = (r: LanesRig, signalled = false): string[] => {
-    const told: string[] = [];
-    r.b.useStopHandle({
-      spent: () => false,
-      signalled: () => signalled,
-      stopForMemory() {},
-      stopUntrusted: (why) => told.push(why),
-    });
-    return told;
-  };
   // The number: the answers it takes. The first is the warm-up.
   const mixed: [string, number, Hash][] = [
     ["an echo without one beside a hashed entry", 1, (e, c) => (isEcho(e) ? undefined : c)],
@@ -204,17 +193,16 @@ describe("PR-885: a build that sends no hash", () => {
     ["none first and one later", 2, (e, c) => (ofMutant(e) ? c : undefined)],
   ];
   for (const [name, answers, hash] of mixed)
-    test(`7: ${name}: refused by name, the session is told once, and every later send is refused`, async () => {
+    test(`7: ${name}: refused by name, every later send is refused, and a live call keeps the refusal itself (PR-887)`, async () => {
       const r = await rig({ hash });
-      const told = handle(r);
       await expect(prefetch(r, ["M0001", "M0002"])).rejects.toThrow(MIXED);
       expect(r.serve.bodies).toHaveLength(answers);
       await expect(prefetch(r, ["M0003"])).rejects.toThrow(MIXED);
       const live = await verdict(r, "M0003", A);
       expect([live.outcome, said(live).includes(MIXED)]).toEqual(["error", true]);
       expect(r.serve.bodies).toHaveLength(answers);
-      expect(told).toHaveLength(1);
-      expect(told[0]).toStartWith(MIXED);
+      // Red: keep only its text in `liveFailure`.
+      expect(r.b.sessionRefusal()).toMatchObject({ code: MIXED });
     });
 
   // Red: read the summaries of an answer whose stream ended before its last line.
@@ -224,15 +212,18 @@ describe("PR-885: a build that sends no hash", () => {
         hash: (e, c, n) => (isEcho(e) && n === 1 ? undefined : c), // would read "mixed"
         eofAt: (n) => n === 1,
       });
-      const told = handle(r, signalled);
+      r.b.useStopHandle({
+        spent: () => false,
+        signalled: () => signalled,
+        stopForMemory() {},
+      });
       await prefetch(r, ["M0001"]);
-      expect(told).toEqual([]);
       expect(r.notices.some((x) => x.includes(MIXED) || x.startsWith(NO_HASH))).toBe(false);
       if (!signalled) expect((await verdict(r, "M0001", A)).outcome).toBe("pass");
     });
 
   // The stability pass reads any error as "unstable". Red: drop `hashMixed` from its `stopped()` (a daemon for each test).
-  test("13: met in the tail's stability pass: the session is told, the notice has the reason, and no further daemon starts", async () => {
+  test("13: met in the tail's stability pass: the notice has the reason, and no further daemon starts", async () => {
     const tails = ["A", "B", "R", "C", "D"];
     const r = await lanesRig({
       lanes: 0,
@@ -249,9 +240,7 @@ describe("PR-885: a build that sends no hash", () => {
         ),
       serve: { honorExcludes: true, hash: (e, c) => (isEcho(e) ? undefined : c) },
     });
-    const told = handle(r);
     await baseline(r);
-    expect(told).toHaveLength(1);
     expect(r.serve.bodies).toHaveLength(1);
     expect(r.serve.daemons).toHaveLength(1);
     expect(r.notices.find((x) => x.includes("unstable: C, D"))).toContain("has no");
