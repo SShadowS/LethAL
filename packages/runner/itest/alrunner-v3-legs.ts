@@ -16,7 +16,7 @@
  */
 
 import { createHash } from "node:crypto"; // PR-537: SR's source pin (no IO)
-import { V3_SERVE_SAFE_REFUSALS } from "../src/al-runner-server"; // R804: the one commit-refusal regex (a constant; no IO at import)
+import { type ServerSpawnFn, V3_SERVE_SAFE_REFUSALS } from "../src/al-runner-server"; // R804: the one commit-refusal regex (a constant; no IO at import)
 
 export const V3_K_LEG = "K";
 /** Condition 1: K's leg-summary value on a candidate build. */
@@ -765,7 +765,10 @@ export const SR_MUTANTS = 4;
 /** R1431: the session on the pair alone, and the folder it runs in. */
 export const SR_FIRST_SESSION = "SR-first";
 
-/** The invented pair alone, by path under its session's folder: the target project and its tests project. */
+/**
+ * The invented pair, then a test that runs nothing (R1434), by path under its session's folder: the target project and its tests
+ * project.
+ */
 export const SR_FIRST_FILES: Readonly<Record<string, string>> = {
   "target/app.json": `${JSON.stringify(
     {
@@ -819,6 +822,7 @@ codeunit 76200 "Shaped Calc"
   "tests/src/ShapedPairTests.Codeunit.al": `// PR-537 (leg SR, R1269): Microsoft's common Initialize guard. Run whole (v3 \`test\`), only the first test executes
 // the setup; one method at a time (BC's path, v3 \`method\`), every test does. So a mutant of Compute survives under
 // \`test\` and is killed by B_ValueIsRight under \`method\`. Invented.
+// R1434: C_RunsNothing has an empty body and is not the first test, so al-runner gives it no coverage entry.
 codeunit 76250 "Shaped Pair Tests"
 {
     Subtype = Test;
@@ -850,9 +854,73 @@ codeunit 76250 "Shaped Pair Tests"
         if Expected <> 42 then
             Error('Compute gave %1, not 42', Expected);
     end;
+
+    [Test]
+    procedure C_RunsNothing()
+    begin
+    end;
 }
 `,
 };
+
+/** R1434: SR-first's empty test. Before R1434 its green row without a coverage entry stopped the session at baseline. */
+export const SR_EMPTY_TEST = "C_RunsNothing";
+
+/** `spawn`, with every stdout line of its daemons also pushed to `lines`. */
+export const tapServe =
+  (spawn: ServerSpawnFn, lines: string[]): ServerSpawnFn =>
+  (argv, opts) => {
+    const handle = spawn(argv, opts);
+    async function* tee(): AsyncGenerator<Uint8Array> {
+      const decoder = new TextDecoder();
+      let rest = "";
+      for await (const chunk of handle.stdout) {
+        const parts = (rest + decoder.decode(chunk, { stream: true })).split("\n");
+        rest = parts.pop() ?? "";
+        lines.push(...parts);
+        yield chunk;
+      }
+    }
+    return { ...handle, stdout: tee() };
+  };
+
+/**
+ * R1434: what SR-first proves nothing without, read from al-runner's own answers (`tapServe`): at least one answer with per-test
+ * coverage ran `SR_EMPTY_TEST` green, and each such answer has no entry for it and one for the first test. Pure.
+ */
+export function judgeEmptyTestAnswers(lines: readonly string[]): readonly string[] {
+  const fails: string[] = [];
+  const name = (method: string) => `Codeunit76250.${method}`;
+  let rows: { name?: string; status?: string }[] = [];
+  let seen = 0;
+  for (const line of lines) {
+    if (line.trim() === "") continue;
+    const m = JSON.parse(line) as {
+      type?: string;
+      name?: string;
+      status?: string;
+      perTestCoverage?: readonly { test: string }[];
+    };
+    if (m.type === "test") rows.push(m);
+    if (m.type !== "summary") continue;
+    const row = rows.find((r) => r.name === name(SR_EMPTY_TEST));
+    rows = [];
+    if (row === undefined || m.perTestCoverage === undefined) continue;
+    seen += 1;
+    const entries = (method: string) =>
+      m.perTestCoverage?.filter((e) => e.test === name(method)).length;
+    const got = [row.status, entries("A_SetupRuns"), entries(SR_EMPTY_TEST)].join("/");
+    if (got !== "pass/1/0")
+      fails.push(
+        `${SR_FIRST_SESSION}: al-runner's answer has (status of ${SR_EMPTY_TEST} / entries of the first test / entries of ${SR_EMPTY_TEST}) ${got}, pre-committed pass/1/0 (R1434)`,
+      );
+  }
+  if (seen === 0)
+    fails.push(
+      `${SR_FIRST_SESSION}: no daemon answer with per-test coverage has a row of ${SR_EMPTY_TEST}, so the session shows nothing about R1434`,
+    );
+  return fails;
+}
 
 /**
  * Leg SR's own app: the pair with a first test that runs one statement, is green, and reaches neither `Initialize` nor
@@ -917,9 +985,9 @@ export function srSourcesSha256(files: Readonly<Record<string, string>> = SR_FIL
 }
 /** Pre-committed (amendment 3): the sha256 of leg SR's generated sources. */
 export const SR_SOURCES_SHA256 = "487617e7917b65e8eaf0d2d4a66fcdd5d3097b7441598eb70e7a19f705b7939c";
-/** Pre-committed (amendment 1, SR's own until amendment 3): the sha256 of the pair alone. */
+/** Pre-committed (R1434, amendment 5): the sha256 of the pair with `SR_EMPTY_TEST` after it. */
 export const SR_FIRST_SOURCES_SHA256 =
-  "00ae3820a16d5c270badda46409c8d0912835bc7c002df19912b960fe3176f2d";
+  "ada7bf53a2fbdbb6937fca8d02d7a970576d64eb7c8029307e1302ad981457c2";
 /**
  * Pre-committed (amendment 3): the nested baseline runs every test of the targets' shaped codeunits (`shapedTestsOf`), so the
  * pair's two and the new first test.
@@ -1015,14 +1083,14 @@ export function judgeShapedLeg(r: SrReport, sourcesSha256: string): readonly str
  * setup runs in the codeunit's first test, so the main pass itself must run `SR_KILLER` against the setup's mutants:
  *  - the generated sources' sha256 is `SR_FIRST_SOURCES_SHA256`;
  *  - exactly `SR_MUTANTS` mutants, each `killed` by `SR_KILLER`, reproduced, with no `shapedRecheck` mark and with
- *    `coveredByStart` exactly that test;
+ *    `coveredByStart` exactly the two later tests, that one and `SR_EMPTY_TEST` (R1434: an empty test is a later test too);
  *  - they are exactly `SR_MUTANT_SITES`, each with a `mutantCode` of its own;
  *  - the recheck ran (not skipped), had 0 targets and so no nested baseline (0 tests); no caveat `shaped-recheck-kills`.
  */
 export function judgeShapedFirst(r: SrReport, sourcesSha256: string): readonly string[] {
   const fails: string[] = [];
   const at = `${SR_FIRST_SESSION}:`;
-  const killer = `${SR_SHAPED_CODEUNIT}.${SR_KILLER}`;
+  const later = [SR_KILLER, SR_EMPTY_TEST].map((t) => `${SR_SHAPED_CODEUNIT}.${t}`);
   if (sourcesSha256 !== SR_FIRST_SOURCES_SHA256)
     fails.push(
       `${at} the generated sources' sha256 is ${sourcesSha256}, pre-committed ${SR_FIRST_SOURCES_SHA256} (an edit to SR_FIRST_FILES needs a new pre-commitment)`,
@@ -1043,10 +1111,10 @@ export function judgeShapedFirst(r: SrReport, sourcesSha256: string): readonly s
       m.killingTest !== SR_KILLER ||
       m.killReproduced !== true ||
       m.shapedRecheck !== undefined ||
-      JSON.stringify(m.coveredByStart) !== JSON.stringify([killer])
+      JSON.stringify(m.coveredByStart) !== JSON.stringify(later)
     )
       fails.push(
-        `${at} ${m.mutantCode} is ${m.verdict} by ${m.killingTest ?? "no test"} (reproduced ${String(m.killReproduced)}, shapedRecheck ${JSON.stringify(m.shapedRecheck ?? null)}, coveredByStart ${JSON.stringify(m.coveredByStart ?? null)}), pre-committed killed by ${SR_KILLER} in the main pass, reproduced, no shapedRecheck, coveredByStart [${killer}] (R1431)`,
+        `${at} ${m.mutantCode} is ${m.verdict} by ${m.killingTest ?? "no test"} (reproduced ${String(m.killReproduced)}, shapedRecheck ${JSON.stringify(m.shapedRecheck ?? null)}, coveredByStart ${JSON.stringify(m.coveredByStart ?? null)}), pre-committed killed by ${SR_KILLER} in the main pass, reproduced, no shapedRecheck, coveredByStart ${JSON.stringify(later)} (R1431, R1434)`,
       );
   const s = r.shapedRecheck;
   if (

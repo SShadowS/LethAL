@@ -169,6 +169,7 @@ import {
   O1_PLAN,
   O1_SEED_CODEUNIT,
   O1_SEED_TEST,
+  SR_EMPTY_TEST,
   SR_FILES,
   SR_FIRST_FILES,
   SR_FIRST_SESSION,
@@ -196,6 +197,7 @@ import {
   isNoServeRefusal,
   isSessionTestCall,
   judgeDaemonBaseline,
+  judgeEmptyTestAnswers,
   judgeIsolateProbe,
   judgeKillers,
   judgeLegK,
@@ -213,6 +215,7 @@ import {
   o1CommitRuns,
   o1LoginWorkDate,
   o1PartnerLogin,
+  tapServe,
   v3DefaultLegs,
   v3ItestFailures,
   v3KOnCandidate,
@@ -2307,16 +2310,27 @@ async function legRC(scratch: string): Promise<SessionReport> {
  */
 async function legSR(scratch: string): Promise<SessionReport> {
   const packagesDir = await microsoftDeps(scratch);
+  const answers: string[] = [];
   const { sr: r, first: own } = await judgeShapedSessions(
     () => shapedSession(scratch, SR_FILES, packagesDir),
-    () => shapedSession(join(scratch, SR_FIRST_SESSION), SR_FIRST_FILES, packagesDir),
+    () =>
+      shapedSession(
+        join(scratch, SR_FIRST_SESSION),
+        SR_FIRST_FILES,
+        packagesDir,
+        tapServe(defaultServerSpawn, answers),
+      ),
     (line) => console.log(line),
   );
+  const rawFails = judgeEmptyTestAnswers(answers);
+  for (const f of rawFails) console.log(`    - ${f}`);
+  const [rawFail] = rawFails;
+  if (rawFail !== undefined) throw new LegFailure(rawFail);
   console.log(
     `  SR: ${r.mutants.filter((m) => m.shapedRecheck !== undefined).length} of ${r.mutants.length} shaped survivors killed under method by the recheck (${(r.shapedRecheck?.elapsedMs ?? 0) / 1000} s), as pre-committed`,
   );
   console.log(
-    `  ${SR_FIRST_SESSION}: ${own.mutants.length} mutants of the first test's setup killed in the main pass by a later test, ${own.shapedRecheck?.targets} left for the recheck, as pre-committed (R1431)`,
+    `  ${SR_FIRST_SESSION}: ${own.mutants.length} mutants of the first test's setup killed in the main pass by a later test, ${own.shapedRecheck?.targets} left for the recheck, and ${SR_EMPTY_TEST} green with no coverage entry in al-runner's answer, as pre-committed (R1431, R1434)`,
   );
   return r;
 }
@@ -2326,6 +2340,7 @@ async function shapedSession(
   scratch: string,
   files: Readonly<Record<string, string>>,
   packagesDir: string,
+  serveSpawn: ServerSpawnFn = defaultServerSpawn,
 ): Promise<SessionReport> {
   for (const [path, text] of Object.entries(files)) {
     await mkdir(join(scratch, path, ".."), { recursive: true });
@@ -2346,6 +2361,9 @@ async function shapedSession(
         transport: "serve-entries",
         isolation,
       }),
+      undefined,
+      undefined,
+      serveSpawn,
     );
   const mainConfig = {
     projectDir,
