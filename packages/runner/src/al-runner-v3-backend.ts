@@ -269,11 +269,11 @@ import { type SpawnFn, absToolPath, defaultSpawn } from "./publisher";
 import { assertResourceSelectorRuntime, installResourceSelector } from "./resource-selector";
 import {
   type SessionInputs,
+  alcFileIsGuessed,
   changedFiles,
   inputsDigest,
   listTestInputs,
   sortedRecord,
-  xlfIsGuessed,
 } from "./session-inputs";
 import type { ResumeInputs } from "./store";
 import {
@@ -634,9 +634,10 @@ export class AlRunnerV3InputChangedError extends Error {
   constructor(
     what: string,
     readonly readAgain: boolean,
+    wayOut = "Put the old file back and use --resume, or start a fresh run.",
   ) {
     super(
-      `al-runner-v3-input-changed: ${what} during the run. The verdicts of one report must come from one setup, so the run stops here (R1435). Put the old file back and use --resume, or start a fresh run.`,
+      `al-runner-v3-input-changed: ${what} during the run. The verdicts of one report must come from one setup, so the run stops here (R1435). ${wayOut}`,
     );
     this.name = "AlRunnerV3InputChangedError";
   }
@@ -764,6 +765,27 @@ export function v3TestDataOffNote(text: string): { readonly build: string } | un
 /** R885: v3 starts a demo-data download: `test data: downloading the w1 demo data of build <b> ...`. */
 export function v3DemoDownloadStarts(text: string): boolean {
   return /^test data: downloading the /m.test(text);
+}
+
+/** R1435: a demo-data download of v3 ended: `test data: 100% (549 of 549 MB, 61 s)`. */
+export function v3DemoDownloadEnds(text: string): boolean {
+  return /^test data: 100% /m.test(text);
+}
+
+/**
+ * R1435: what LethAL adds when alc refuses the test app because a report layout is missing (AL1081). alc creates such a file
+ * by default; LethAL's compile does not, so a project that built here before can stop. Only for a file that is really not
+ * there: alc's line ends in its path (`Reason: ... '<path>'.`). `projectDir`: the folder alc compiled, perhaps a copy.
+ */
+export function missingLayoutNote(alcOutput: string, projectDir: string): string | undefined {
+  const missing = new Set<string>();
+  for (const line of alcOutput.split("\n")) {
+    const path = /\berror AL1081:.*Reason:[^']*'(.+)'\.?\s*$/.exec(line)?.[1];
+    if (path !== undefined && !existsSync(path))
+      missing.add(relative(projectDir, path).replaceAll("\\", "/"));
+  }
+  if (missing.size === 0) return undefined;
+  return `Report layout missing in the test project: ${[...missing].join(", ")}. LethAL tells the AL compiler not to create or change layout files in your project (R1435). Build the test app once yourself, which creates them, or commit the missing files, and run again.`;
 }
 
 /**
@@ -4409,6 +4431,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   private testDataOffBuild: string | undefined;
   private testDataOffWarned = false;
   private demoDownloadWarned = false;
+  /** R1435: a download of the demo data ended in this session. */
+  private demoDataCame = false;
   private demoMayDownloadWarned = false;
 
   /**
@@ -4427,6 +4451,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
 
   /** R885: read v3's output (one-shot stdout and stderr, or the daemon's stderr) for the note. */
   private watchTestDataOff(...outputs: string[]): void {
+    this.demoDataCame ||= outputs.some(v3DemoDownloadEnds);
     for (const text of outputs) {
       // v3 prints this line itself when it really starts the download (not when the cache holds the
       // data, not with --no-download), so the notice is never a guess. It reaches us when the call
@@ -4488,6 +4513,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       // R904: and the note itself, so a session after the cache was filled is not stopped on the
       // last session's data-off line.
       this.testDataOffBuild = undefined;
+      this.demoDataCame = false;
       this.demoDownloadWarned = false;
       this.demoMayDownloadWarned = false;
       // PR-244: the near-miss and storm warnings are per session too.
@@ -5363,10 +5389,10 @@ export class AlRunnerV3Backend implements ExecutionBackend {
 
   private async readInputs(): Promise<SessionInputs> {
     const t = await this.readTestDir();
-    if (xlfIsGuessed(this.cfg.testDir, this.seams.platform))
+    if (alcFileIsGuessed(this.cfg.testDir, this.seams.platform))
       this.notify(
         "al-runner-v3-translation-files-not-compared",
-        "[lethal] al-runner-v3-translation-files-not-compared: the test app's name has a character that Windows does not allow in a file name, so LethAL cannot tell which *.g.xlf file the AL compiler writes. A change of the *.g.xlf files in the test project's Translations folder during this run is not noticed (R1435).",
+        "[lethal] al-runner-v3-translation-files-not-compared: the test app's name has a character that Windows does not allow in a file name, so LethAL cannot tell which *.g.xlf or *.g.lcg file the AL compiler writes. A change of such files in the test project's Translations folder during this run is not noticed (R1435).",
       );
     const deps = await listDeps(this.cfg.packagesDir, true);
     return sessionInputsOf({ ...t, testDirHash: t.testScan.hash, deps });
@@ -8274,8 +8300,16 @@ export class AlRunnerV3Backend implements ExecutionBackend {
    * R1435: called once a process has read them (a daemon after its ready line, a one-shot call after its end) and before
    * any answer of it is used. After and not before the start: a file replaced between the two would run unseen.
    * `atBatchEnd`: only those that a running daemon reads again.
+   * The demo data too: without it, al-runner tries the download again on every request, so it can come in the middle of a
+   * batch, after a baseline that ran without it.
    */
   private async assertHeldFiles(atBatchEnd = false): Promise<void> {
+    if (this.demoDataCame && this.testDataOffBuild !== undefined)
+      throw new AlRunnerV3InputChangedError(
+        "al-runner first had no demo data, and then downloaded it",
+        true,
+        "Start a fresh run: it has the demo data from its first test on. Do not use --resume, because the earlier verdicts were measured without that data.",
+      );
     for (const f of this.heldFiles ?? []) {
       if (atBatchEnd && !f.readAgain) continue;
       const now = await fileStatKey(f.path);
@@ -8296,9 +8330,11 @@ export class AlRunnerV3Backend implements ExecutionBackend {
    */
   async proveBatchEnd(): Promise<void> {
     if (this.leftOut !== undefined) throw this.leftOut;
+    // First, because it also reads the demo-data lines that `assertHeldFiles` judges.
+    for (const lane of this.laneList)
+      for (const d of lane.liveDaemons()) await this.refuseDaemonDependencySkip(lane, d);
     await this.assertHeldFiles(true);
     for (const lane of this.laneList) {
-      for (const d of lane.liveDaemons()) await this.refuseDaemonDependencySkip(lane, d);
       try {
         await this.assertBound(lane);
       } catch (err) {
@@ -8797,12 +8833,14 @@ export class AlRunnerV3Backend implements ExecutionBackend {
           projectDir,
           packageCachePath: staged,
           name: "v3-testapp",
+          keepReportLayouts: true,
         });
       } catch (err) {
         if (err instanceof AlcCompileError) {
+          const layouts = missingLayoutNote(err.message, projectDir);
           throw new TestAppError(
             "compile-failed",
-            `al-runner-v3: the test app does not compile against this batch, so no test of it can be trusted (R586 §3 step 2): ${err.message}`,
+            `al-runner-v3: the test app does not compile against this batch, so no test of it can be trusted (R586 §3 step 2): ${layouts === undefined ? "" : `${layouts}\n`}${err.message}`,
           );
         }
         throw err;

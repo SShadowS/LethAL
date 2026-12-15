@@ -85,13 +85,17 @@ Stopping would be worse (ruled by the orchestrator): a run stops wherever the fi
 - **`Translations/<App>.g.lcg`,** with the feature `LcgTranslationFile`. The same name rule; the file is the same whatever was there before, and no `*.g.lcg` reaches the package. al-runner's source reads none. So it joins the exception: one rule, two pairs of feature and ending.
 - **Report layouts.** By default alc creates an RDLC or Word layout that is missing, and rewrites one that does not fit the report's dataset. One that fits is left alone. So B would stop a run whose layouts are missing or old, in CI every time.
   **The rule:** LethAL compiles the test app with `/generatereportlayout-`. alc then writes no layout, the package is the same but for its build time when the layouts fit, and an old layout compiles. al-runner reads the layouts as the user has them, and LethAL no longer changes the user's files.
-  **What gets worse:** a layout that is missing is then a compile error (AL1081, which names the report and the file), where alc creates it today. The user builds the test app once, or commits the file. The flag is for the test app's compile only, not for the batch's.
+  **What gets worse:** a layout that is missing is then a compile error (AL1081, which names the report and the file), where alc creates it today. The user builds the test app once, or commits the file. LethAL puts its own sentence before alc's: which file, that alc no longer creates it here, and what to do. It comes at the deploy, before any test runs. The flag is for the test app's compile on al-runner v3 only, not for the batch's.
+  **An old layout:** the tests then run with the user's old layout, where alc refreshed it before. In principle a verdict can move there.
+  **How common a missing layout is** (`layouts-count.py`, 2026-12-15): in DO 0 of 7 projects, in DC 0 of 14, in Microsoft's apps 0 of 519, in al-runner's own repository 1 of 309.
+  **An older compiler:** 17.0.34 (AL Language 17.0.2273547, the oldest stable one for runtime 17) did the same in every case, also for the `.g.lcg` file (`layout17.log`). LethAL names no oldest supported compiler; all its fixtures have runtime 17.0.
+- On Windows the rule with the warning holds for `*.g.lcg` too, with its own feature.
 
 **LethAL's own files are an exception too, by their exact path:** the report, the progress file, the results database with its side files, and the run's config file. A resource folder such as `"../"` can hold them, and today's rule already stops on them inside the project.
 
 **Which rule wins, in this order:**
 1. Never compared: LethAL's own files (above), and the `--license` file, which has its own check. Its hash must not enter the list that resume stores.
-2. Never compared: the test app's `Translations/<App>.g.xlf`, because its compile writes it; and everything under a `.git` folder.
+2. Never compared: the test app's `Translations/<App>.g.xlf` and `.g.lcg`, each with its feature, because its compile writes them; and everything under a `.git` folder.
 3. Compared, although an exception matches: the `logo` in `app.json`, and every file under one of its `resourceFolders`. A folder that covers the project's root (`"."`, `"../"`, and `""`, which al-runner also reads as the root) so switches the list of names off. `.vscode` and `node_modules` stay ignored, unless an entry of `resourceFolders` itself points into them.
 4. Not compared: the other exceptions.
 5. Compared: everything else.
@@ -166,6 +170,8 @@ Read from the source (c45721d7d) and seen in the trace of one whole LethAL run (
 - **The check:** LethAL already reads both of al-runner's lines (R885, `watchTestDataOff`). A session that has seen "test data is off" AND a finished download (`test data: 100%`), in any order and from any process, stops with `AlRunnerV3InputChangedError`. It is doubtful: the batch is taken back, batches proven before it stand.
 - A download that works at the first try gives no "off" line, so a normal first run is not touched.
 - The text says: demo data arrived during the run; start a fresh run. A resume would carry verdicts without data.
+- **LethAL's own probes cannot set it off** (read in the code): the contract probe, the echo probe and the version probe always pass `--no-download`, but run al-runner on their own and their output is never read for these lines. The two places that read them see only calls on the batch, and those all use the session's one download setting.
+- The check is made at each process start and at a batch's end, like that of the sidecar.
 
 **A replaced backup is a written limit** (version 8 wanted to compare the file). To be right, the comparison would have to copy al-runner's search order over three places, take its reference only after the baseline, and join resume and the rechecks. Nobody edits a 549 MB file in a cache by hand, and al-runner names its folder by the exact build.
 
@@ -240,6 +246,7 @@ A: one more bound check per lane and batch. B: one digest at the start and one p
 - A resource folder that covers the test app's `*.g.xlf`, or a `.git` folder: al-runner can read those as resources, and a change there is not seen.
 - A results database given through a link whose real file lies in a compared folder: SQLite should put its side files beside the real file, and only the names beside the link are left out. Such a run would stop and name the file (read, not seen).
 - Windows: the binary's comparison was not checked there.
+- A recheck whose own al-runner is the first to get demo data, after a main run without it.
 - A demo backup that is replaced, or put there by another process, during a run, or between a run and its resume or a lent baseline. The same for Microsoft apps in al-runner's cache and in BcContainerHelper's folder.
 - `Directory.App.Props.json`: alc looks for it in the project and in every folder above. Those above are not compared, and an app whose name stands only there does not get the translation file's exception (read from the trace, not tried).
 - `publicResourceFolders` (new in alc 18.0): LethAL does not read it, and al-runner at c45721d7d neither. Those folders are compared only where they lie inside the project.

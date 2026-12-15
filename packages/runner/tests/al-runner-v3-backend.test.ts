@@ -45,6 +45,7 @@ import {
   WINDOW_BOUND_CAVEAT,
   decodeV3Rows,
   exit6Kind,
+  missingLayoutNote,
   resolveDotnetSidecar,
   staleBufferGuard,
   stopSecondsOf,
@@ -412,6 +413,52 @@ describe("§3 the compile proof", () => {
     expect(err).toBeInstanceOf(TestAppError);
     expect(err).not.toBeInstanceOf(AlcCompileError);
     expect(String(err)).toMatch(/test app does not compile against this batch/);
+  });
+
+  // Red: drop the flag; or pass it for the batch's compile too.
+  test("R1435: alc must not write report layouts into the test project; the batch's own compile is as before", async () => {
+    const l = await layout();
+    const { io } = fakeAlc();
+    const flagged: [string, boolean][] = [];
+    const b = backendOf(l, fakeV3(allPass).spawn, {
+      ...io,
+      spawn: (argv) => {
+        const project = argv.find((a) => a.startsWith("/project:")) ?? "";
+        flagged.push([normalize(project.slice(9)), argv.includes("/generatereportlayout-")]);
+        return io.spawn(argv);
+      },
+    });
+    await b.deploy(l.batch);
+    expect(flagged).toEqual([
+      [join(l.scratch, "active"), false],
+      [l.testDir, true],
+    ]);
+  });
+
+  // alc's lines as measured (`/coord/handoff/PR-898/layout17.log`). Red: drop the note; or say it for a layout that is there.
+  test("R1435: a missing report layout is named, with what to do, before any test runs; another layout error is alc's alone", async () => {
+    const l = await layout();
+    const at = (file: string) => join(l.testDir, "Layouts", file);
+    const line = (file: string) =>
+      `${join(l.testDir, "R.al")}(28,16): error AL1081: Unable to update report layout 'One' for 'Report "R"'. Reason: Could not find a part of the path '${at(file)}'. `;
+    const text = `${line("One.rdlc")}\n${line("It's two.docx")}\n${line("there.rdlc")}`;
+    await mkdir(join(l.testDir, "Layouts"));
+    await writeFile(at("there.rdlc"), "x");
+    const v3 = fakeV3(allPass);
+    const b = backendOf(
+      l,
+      v3.spawn,
+      fakeAlc((p) => p === l.testDir, undefined, undefined, text).io,
+    );
+    const err = await b.deploy(l.batch).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(TestAppError);
+    expect(String(err)).toContain(
+      "Report layout missing in the test project: Layouts/One.rdlc, Layouts/It's two.docx. LethAL tells the AL compiler",
+    );
+    expect(String(err)).toContain("Build the test app once yourself");
+    expect(String(err)).toContain("error AL1081");
+    expect(missingLayoutNote(line("there.rdlc"), l.testDir)).toBeUndefined();
+    expect(missingLayoutNote("error AL0118: NoSuchVar 'x'", l.testDir)).toBeUndefined();
   });
 
   test("R811: a path alc really cannot find still stops the session, naming it", async () => {
@@ -2071,6 +2118,60 @@ describe("R885: demo data, on the one-shot path", () => {
     for (let i = 0; i < 4; i++) watch(`${OFF}\n${DL}`, `${OFF}\n${DL}`);
     expect(seen.filter(([c]) => c === "al-runner-v3-test-data-off")).toHaveLength(1);
     expect(seen.filter(([c]) => c === "al-runner-v3-demo-data-download")).toHaveLength(1);
+  });
+
+  // The lines as al-runner prints them (c45721d7d, `run/test_data.rs`). Red: drop the check; need one of the two lines only;
+  // count a download that only started; forget the first line when the second comes; keep them for the next session.
+  test("R1435: demo data that comes after a call without it stops the run as doubtful; a download that works at once, or never, does not", async () => {
+    const DONE = `${DL}\ntest data: 50% (274 of 549 MB, 30 s)\ntest data: 100% (549 of 549 MB, 61 s)`;
+    const FAILED = `${DL}\n${OFF}`;
+    const session = async (...stderr: string[]) => {
+      const l = await layout();
+      let call = 0;
+      const v3 = fakeV3(allPass, { stderr: () => stderr[call++] ?? "" });
+      const b = backendOf(l, v3.spawn, fakeAlc().io, { downloadDemoData: true });
+      b.setNotify(() => {});
+      await b.status();
+      call = 0; // only the calls below speak of demo data
+      await b.deploy(l.batch);
+      const all = async () => {
+        for (const _ of stderr) {
+          await b.activate(null); // a new process: without it, the codeunit's answer is used again
+          await b.run(ref("A"), { coverage: "none", timeoutMs: 1000 });
+        }
+        await b.proveBatchEnd();
+      };
+      return { b, all, calls: () => call };
+    };
+    for (const healthy of [
+      [DONE, "", ""],
+      [FAILED, FAILED, FAILED],
+      [OFF, ""],
+      ["", DONE],
+    ]) {
+      const { all, calls } = await session(...healthy);
+      await all();
+      expect(calls()).toBe(healthy.length);
+    }
+    for (const late of [
+      [FAILED, DONE],
+      [OFF, "", DONE],
+      [DONE, OFF],
+    ]) {
+      const { b, all, calls } = await session(...late);
+      const err = await all().catch((e: unknown) => e);
+      expect([late, calls(), err instanceof AlRunnerV3InputChangedError]).toEqual([
+        late,
+        late.length,
+        true,
+      ]);
+      expect((err as AlRunnerV3InputChangedError).readAgain).toBe(true);
+      expect(String(err)).toContain("Start a fresh run");
+      expect(String(err)).not.toContain("Put the old file back");
+      await expect(b.proveBatchEnd()).rejects.toThrow("first had no demo data");
+      b.setNotify(() => {});
+      await b.proveBatchEnd();
+    }
   });
 
   const BUILD = "28.0.46665.47126"; // backendOf's bcVersion

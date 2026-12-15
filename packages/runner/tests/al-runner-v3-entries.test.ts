@@ -1544,6 +1544,14 @@ describe("R885: demo data, on the serve path", () => {
     expect(d[0]?.[1]).toContain("alRunnerV3.downloadDemoData=false");
   });
 
+  test("R1435: demo data that comes after a call without it refuses the batch at its end; a download that only fails does not", async () => {
+    const failed = `${DOWNLOAD}\n${OFF}`;
+    const on = { downloadDemoData: true };
+    await (await run(on, failed)).r.b.proveBatchEnd();
+    const { r } = await run(on, `${failed}\n${DOWNLOAD}\ntest data: 100% (549 of 549 MB, 61 s)`);
+    await expect(r.b.proveBatchEnd()).rejects.toThrow("first had no demo data");
+  });
+
   test("no download line, no download notice", async () => {
     const { seen } = await run({ downloadDemoData: true }, undefined);
     expect(seen.filter(([c]) => c === "al-runner-v3-demo-data-download")).toEqual([]);
