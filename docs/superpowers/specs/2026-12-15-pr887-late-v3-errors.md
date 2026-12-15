@@ -12,11 +12,14 @@ Then the session latches unsafe with the error as the reason. The report is `qua
 no report, exit code 1.
 
 ## Can the verdicts so far be trusted?
+**Corrected the same day by PR-888 (R1433):** the first table asked only whether earlier answers had passed the same check. The question is now: may this error be the first sign that something changed since an earlier
+batch, with nothing else comparing the two? If so, or if we are not sure, the answer is "unknown". Twelve errors moved from "stand" to "unknown". What the table says now:
+
 | Answer | Errors | What the report says |
 |---|---|---|
-| **stand** | refused batch, a dirty warm-up, mixed hashes, two failed `run()` calls, a daemon that did not start, wrong seed, a test named twice, request shape guards, coverage join, a later batch's compile refusal or refused baseline, the one-shot fallback | the verdicts recorded before it stand |
+| **stand** | only errors about LethAL's own request or state: no baseline rows recorded for a codeunit, the request shape guards (echoes, stop groups), a setting without its build fact, a missing stop limit, a cached call made without coverage | the verdicts recorded before it stand |
 | **doubtful** | files changed after the compile check, a test app that changed between two batches (`TestAppDriftedError`, R495), a dependency that was left out | the batch is invalidated (`batch-invalidated`, report and store, its baseline snapshot dropped), with the number of rows |
-| **unknown** | a new daemon's warm-up that disagrees with the baseline, a missing dependency, a test app error (each may be the first sign of a change on the machine that no file check covers), and everything else, so also a new error type or a new refusal code | they are kept, but LethAL cannot say whether the last ones are sound |
+| **unknown** | a refused batch, a warm-up that disagrees with the baseline or is dirty, mixed hashes, two failed `run()` calls, a daemon that did not start, wrong seed, a test named twice, coverage join, a later batch's compile refusal or refused baseline, the one-shot fallback, a missing dependency, a test app error (each may be the first sign of a change on the machine that no file check covers), and everything else, so also a new error type or a new refusal code | they are kept, but LethAL cannot say whether the last ones are sound |
 
 **Which batches a doubtful error takes back:** the current one. While that has no verdict of its own yet, also every batch back to the last one that has: the last requests before the error were that batch's.
 
@@ -52,7 +55,7 @@ No verdict, count or warning of a run without such an error changes. No gate fig
 8. A nested session that ended `quarantined` is a failed recheck. Red: drop the check in `v3NestedMethodRunner`.
 9. Files changed in batch 1, before and after its first verdict: batch 0 is taken back, or stands and is carried by `--resume`. Red: take back the current batch only; never move the current batch.
 10. `--resume` carries kept verdicts. With the only batch taken back it finds no run to continue, and no baseline snapshot is left. Red: keep the snapshot; drop the store write.
-11. A live call's refusal with a new code is "cannot say". Red: judge the caught error alone.
+11. A live call's refusal is judged itself: one that is doubtful takes the batch back (since PR-888; two failed calls alone are "cannot say"). It is a guard only: the real backend stores refusals of an answer there, and none of those is doubtful today. Red: judge the caught error alone.
 12. A dependency line beside a failed request, and changed files before a kill pair, stop the session by name. Red: skip the stderr read; drop the rethrow.
 
 Then an Opus review, VERIFY, the v3 gate and CI.

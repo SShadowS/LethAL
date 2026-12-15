@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { initParser } from "@lethal/engine";
 import {
   AlRunnerV3ServeFallbackWarmupError,
+  AlRunnerV3ServeStopUnsetError,
   AlRunnerV3UnprovenBatchError,
 } from "../src/al-runner-v3-backend";
 import { AlRunnerV3EntriesRefusedError } from "../src/al-runner-v3-entries";
@@ -1071,7 +1072,7 @@ describe("PR-99: the split prefetch, through a session", () => {
     new AlRunnerV3EntriesRefusedError("al-runner-v3-resources-hash-mixed", "scripted");
   const expectQuarantined = (r: SessionReport, scored: readonly string[]) => {
     expect(r.quarantined?.reason).toContain("al-runner-v3-resources-hash-mixed");
-    expect(r.quarantined?.reason).toContain("The verdicts recorded before it stand");
+    expect(r.quarantined?.reason).toContain("LethAL cannot say whether the last ones are");
     expect(exitCodeForReport(r)).toBe(QUARANTINED_EXIT_CODE);
     expect(sorted(r.mutants.map((m) => m.mutantCode))).toEqual([...scored]);
   };
@@ -1193,8 +1194,9 @@ describe("PR-99: the split prefetch, through a session", () => {
     await expect(resume(back)).rejects.toThrow("--resume found no unfinished run");
   });
 
-  // Red: judge `caught` alone in `runSession`'s catch (two failed runs: "stand").
-  test("PR-887: a refusal met by a live call is judged by its own code, not as two failed runs", async () => {
+  // Red: judge `caught` alone in `runSession`'s catch (two failed runs: "cannot say", and the batch is kept).
+  // A guard: the real backend stores only refused answers there today, and none of those is doubtful (R1433).
+  test("PR-887: a refusal met by a live call is judged itself, not only as two failed runs", async () => {
     const root = await project();
     const { procOf } = await learn(root);
     const [bad] = codesOf(procOf, "P3");
@@ -1203,12 +1205,17 @@ describe("PR-99: the split prefetch, through a session", () => {
       Object.assign(stub, { sessionRefusals: () => refusals });
       return (await session(root, stub)).quarantined?.reason;
     };
-    expect(await reasonOf()).toContain("The verdicts recorded before it stand");
-    expect(await reasonOf(mixed())).toContain("The verdicts recorded before it stand");
-    const unjudged = new AlRunnerV3EntriesRefusedError("al-runner-v3-new", "x");
-    expect(await reasonOf(unjudged, mixed())).toContain(
-      "LethAL cannot say whether the last ones are",
-    );
+    expect(await reasonOf()).toContain("LethAL cannot say whether the last ones are");
+    expect(await reasonOf(mixed())).toContain("LethAL cannot say whether the last ones are");
+    const drift = new AlRunnerV3UnprovenBatchError("a file changed");
+    expect(await reasonOf(mixed(), drift)).toContain("row(s) of batch 0.");
+  });
+
+  // Red: let no error stand.
+  test("R1433: an error about LethAL's own request: the verdicts stand", async () => {
+    const x = await lateRun(() => new AlRunnerV3ServeStopUnsetError());
+    expect(x.report?.quarantined?.reason).toContain("The verdicts recorded before it stand");
+    expect(decided(x.rows)).toBe(x.before.length);
   });
 
   // Red: never set `currentBatch`; or take back the current batch only.
@@ -1257,7 +1264,7 @@ describe("PR-99: the split prefetch, through a session", () => {
 
   test("PR-887: the one-shot fallback, once a mutant is decided: a quarantined report, and the run is not abandoned", async () => {
     const x = await lateRun(() => new AlRunnerV3ServeFallbackWarmupError("row", "why"));
-    expect(x.report?.quarantined?.reason).toContain("The verdicts recorded before it stand");
+    expect(x.report?.quarantined?.reason).toContain("LethAL cannot say whether the last ones are");
     expect(x.run.f).not.toContain("|abandoned");
     expect(decided(x.rows)).toBe(x.before.length);
   });
