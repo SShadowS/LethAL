@@ -3,25 +3,30 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { initNativeParser } from "@lethal/engine";
 import { V3LegFailure, judgeShapedSessions } from "../itest/al-runner-v3-gate";
 import {
+  SR_CARRY_FILES,
+  SR_CARRY_TABLE,
   SR_EMPTY_TEST,
   SR_FILES,
   SR_FIRST_FILES,
   SR_FIRST_SOURCES_SHA256,
+  SR_FIRST_TABLE,
   SR_KILLER,
   SR_MUTANTS,
   SR_SHAPED_CODEUNIT,
   SR_SOURCES_SHA256,
   type SrReport,
   judgeEmptyTestAnswers,
-  judgeShapedFirst,
+  judgeMainPassKills,
   judgeShapedLeg,
   srSourcesSha256,
   tapServe,
 } from "../itest/alrunner-v3-legs";
 import { PENDING_FIRST_RECORD } from "../itest/baseline-guard";
 import { GATE_WARNINGS } from "../itest/gate-expected";
+import { shapedTestCodeunits } from "../src/isolation-shape";
 
 /** The four mutants of `Compute`, by code. Written out here, so that the pinned list is not its own check. */
 const SITES: Readonly<Record<string, readonly [line: number, operatorName: string]>> = {
@@ -202,12 +207,14 @@ describe("PR-537: leg SR", () => {
       shapedRecheck: { targets: 0, killed: 0, baselineTests: 0 },
       validity: { caveats: [] },
     };
-    const judge = (r: SrReport) => judgeShapedFirst(r, SR_FIRST_SOURCES_SHA256);
+    const judge = (r: SrReport) => judgeMainPassKills(r, SR_FIRST_SOURCES_SHA256, SR_FIRST_TABLE);
 
     test("its sources are the pre-committed ones, and its table passes", () => {
       expect(srSourcesSha256(SR_FIRST_FILES)).toBe(SR_FIRST_SOURCES_SHA256);
       expect(judge(FIRST)).toEqual([]);
-      expect(judgeShapedFirst(FIRST, SR_SOURCES_SHA256)[0]).toContain("generated sources' sha256");
+      expect(judgeMainPassKills(FIRST, SR_SOURCES_SHA256, SR_FIRST_TABLE)[0]).toContain(
+        "generated sources' sha256",
+      );
       expect(GATE_WARNINGS["al-runner-v3/SR-first"]).toEqual(GATE_WARNINGS["al-runner-v3/SR"]);
     });
 
@@ -266,19 +273,79 @@ describe("PR-537: leg SR", () => {
       ]);
     });
 
+    /** SR-carry's good report: another killer and other later tests, and no recheck at all. */
+    const CARRY: SrReport = {
+      mutants: FIRST.mutants.map((m) => ({
+        ...m,
+        killingTest: "C_ValueIsRight",
+        coveredByStart: ["Shaped Carry Tests.B_Unrelated", "Shaped Carry Tests.C_ValueIsRight"],
+      })),
+      validity: { caveats: [] },
+    };
+
+    describe("session SR-carry: what the first test leaves in a SingleInstance codeunit", () => {
+      const carry = (r: SrReport) =>
+        judgeMainPassKills(r, SR_CARRY_TABLE.sourcesSha256, SR_CARRY_TABLE);
+
+      test("its sources are the pre-committed ones on SR-first's target, and its table passes", () => {
+        expect(srSourcesSha256(SR_CARRY_FILES)).toBe(SR_CARRY_TABLE.sourcesSha256);
+        for (const path of ["target/app.json", "target/src/ShapedCalc.Codeunit.al"])
+          expect(SR_CARRY_FILES[path]).toBe(SR_FIRST_FILES[path]);
+        expect(carry(CARRY)).toEqual([]);
+        expect(GATE_WARNINGS["al-runner-v3/SR-carry"]).toEqual(GATE_WARNINGS["al-runner-v3/SR"]);
+      });
+
+      // Red: give the test codeunit an Initialize guard; the recheck could then make the kills the main pass lost.
+      test("none of its codeunits is shaped, where SR-first has one", async () => {
+        await initNativeParser();
+        const shaped = (files: Readonly<Record<string, string>>) => {
+          const al = Object.entries(files).filter(([p]) => /^tests\/.*\.al$/.test(p));
+          return shapedTestCodeunits(al.map(([path, text]) => ({ path, text })));
+        };
+        expect(shaped(SR_CARRY_FILES).unparsed).toEqual([]);
+        expect(shaped(SR_CARRY_FILES).shaped.size).toBe(SR_CARRY_TABLE.shaped);
+        expect(shaped(SR_FIRST_FILES).shaped.size).toBe(SR_FIRST_TABLE.shaped);
+      });
+
+      test("survivors, SR-first's report, and a recheck that ran each fail", () => {
+        const lost = CARRY.mutants.map(
+          ({ killingTest: _k, killReproduced: _r, coveredByStart: _c, ...m }) => ({
+            ...m,
+            verdict: "survived",
+          }),
+        );
+        expect(carry({ ...CARRY, mutants: lost })).toHaveLength(SR_MUTANTS);
+        expect(carry(FIRST)).toHaveLength(SR_MUTANTS + 1);
+        const ran = { targets: 0, killed: 0, baselineTests: 0 };
+        expect(carry({ ...CARRY, shapedRecheck: ran })).toEqual([
+          `SR-carry: shapedRecheck is ${JSON.stringify(ran)}, pre-committed none (no shaped codeunit)`,
+        ]);
+      });
+    });
+
     describe("the leg's order (judgeShapedSessions)", () => {
       const BAD: SrReport = { ...GOOD, validity: { caveats: [] } };
       const CAVEAT = "SR: the caveat shaped-recheck-kills is missing";
+      const go = async (r: SrReport | Error) => {
+        if (r instanceof Error) throw r;
+        return r;
+      };
       /** What was logged, and what had been logged when the second session started. */
-      const leg = async (sr: SrReport, second: SrReport | Error) => {
+      const leg = async (
+        sr: SrReport,
+        second: SrReport | Error,
+        third: SrReport | Error = CARRY,
+      ) => {
         const log: string[] = [];
         let atSecond: string[] | undefined;
         const end = await judgeShapedSessions(
-          async () => sr,
-          async () => {
-            atSecond = [...log];
-            if (second instanceof Error) throw second;
-            return second;
+          {
+            sr: () => go(sr),
+            first: () => {
+              atSecond = [...log];
+              return go(second);
+            },
+            carry: () => go(third),
           },
           (line) => log.push(line),
         ).then(
@@ -287,6 +354,16 @@ describe("PR-537: leg SR", () => {
         );
         return { log, atSecond, end };
       };
+
+      test("the third session is judged by its own table, and its throw hides no earlier failure", async () => {
+        expect((await leg(GOOD, FIRST, FIRST)).end).toBeInstanceOf(V3LegFailure);
+        const boom = new Error("boom");
+        expect((await leg(GOOD, FIRST, boom)).end).toBe(boom);
+        const { log, end } = await leg(GOOD, GOOD, boom);
+        expect(end).toBeInstanceOf(V3LegFailure);
+        expect((end as Error).message).toStartWith("SR-first: ");
+        expect(log.at(-1)).toContain("SR-carry: the session threw: Error: boom");
+      });
 
       test("both good pass, and either one bad fails the leg", async () => {
         expect((await leg(GOOD, FIRST)).end).toBe("pass");

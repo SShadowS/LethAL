@@ -27,10 +27,14 @@ import { applyTPin, pinnedFactMatches } from "../src/al-runner-v3-pins";
 import type { V3BuildPin, XbPin } from "../src/al-runner-v3-pins";
 import { AlRunnerV3CoverageJoinError } from "../src/al-runner-v3-sleep";
 import {
+  SR_CARRY_FILES,
+  SR_CARRY_TABLE,
   SR_FIRST_FILES,
-  SR_FIRST_SESSION,
+  SR_FIRST_TABLE,
+  type SrMainPassTable,
   type SrReport,
-  judgeShapedFirst,
+  V3_SR_LEG,
+  judgeMainPassKills,
   judgeShapedLeg,
   srSourcesSha256,
 } from "./alrunner-v3-legs";
@@ -1047,32 +1051,40 @@ export class V3LegEnvironment extends Error {
 }
 
 /**
- * Leg SR's two sessions (PR-537; R1431). SR is judged and its failures are printed BEFORE the second session starts. So when
- * the second one throws, SR's failures are in the log, and the leg is a `V3LegFailure` that names the first of them. With SR
- * good, the second session's error goes on as it is.
+ * Leg SR's three sessions (PR-537; R1431). Each is judged and its failures are printed BEFORE the next one starts. So when a
+ * later one throws, the earlier failures are in the log, and the leg is a `V3LegFailure` that names the first of them. With the
+ * earlier ones good, the session's error goes on as it is.
  */
 export async function judgeShapedSessions<R extends SrReport>(
-  runSr: () => Promise<R>,
-  runFirst: () => Promise<R>,
+  run: {
+    readonly sr: () => Promise<R>;
+    readonly first: () => Promise<R>;
+    readonly carry: () => Promise<R>;
+  },
   log: (line: string) => void,
-): Promise<{ readonly sr: R; readonly first: R }> {
-  const sr = await runSr();
-  const srFails = judgeShapedLeg(sr, srSourcesSha256());
-  for (const f of srFails) log(`    - ${f}`);
-  const [srFail] = srFails;
-  let first: R;
-  try {
-    first = await runFirst();
-  } catch (e) {
-    if (srFail === undefined) throw e;
-    log(`    - ${SR_FIRST_SESSION}: the session threw: ${String(e)}`);
-    throw new V3LegFailure(srFail);
-  }
-  const firstFails = judgeShapedFirst(first, srSourcesSha256(SR_FIRST_FILES));
-  for (const f of firstFails) log(`    - ${f}`);
-  const fail = srFail ?? firstFails[0];
+): Promise<{ readonly sr: R; readonly first: R; readonly carry: R }> {
+  let fail: string | undefined;
+  const one = async (name: string, go: () => Promise<R>, judge: (r: R) => readonly string[]) => {
+    let r: R;
+    try {
+      r = await go();
+    } catch (e) {
+      if (fail === undefined) throw e;
+      log(`    - ${name}: the session threw: ${String(e)}`);
+      throw new V3LegFailure(fail);
+    }
+    const fails = judge(r);
+    for (const f of fails) log(`    - ${f}`);
+    fail ??= fails[0];
+    return r;
+  };
+  const mainPass = (go: () => Promise<R>, t: SrMainPassTable, files: typeof SR_FIRST_FILES) =>
+    one(t.session, go, (r) => judgeMainPassKills(r, srSourcesSha256(files), t));
+  const sr = await one(V3_SR_LEG, run.sr, (r) => judgeShapedLeg(r, srSourcesSha256()));
+  const first = await mainPass(run.first, SR_FIRST_TABLE, SR_FIRST_FILES);
+  const carry = await mainPass(run.carry, SR_CARRY_TABLE, SR_CARRY_FILES);
   if (fail !== undefined) throw new V3LegFailure(fail);
-  return { sr, first };
+  return { sr, first, carry };
 }
 
 /**

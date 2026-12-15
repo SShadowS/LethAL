@@ -179,3 +179,21 @@ until R1434's fix that stopped the session at baseline. One comment line in the 
     `al-runner-v3-serve-flagged-unknown` and no `baselineFlaggedUnknown`. The leg sets no memory headroom, so no guard line.
   - A difference between the two answers would add `al-runner-v3-baseline-daemon-dropped`, and the leg fails on that.
   - The recheck's `baselineTests` stays 0: without a target no nested session starts. The echo drop stays off, as the gate's config sets it. Verdicts, killer and reproduction do not move.
+
+## Amendment 6 (2026-12-15, before the first live run of the session): a third session, `SR-carry` (PR-898, R1431)
+
+SR and SR-first do not change. R1431's rule also covers state that the first test's OWN body leaves behind, and no session would show the loss of that: in SR-first the checking test runs the setup itself.
+
+- **The app** (`SR_CARRY_FILES`, sha256 `84dbcc8b2818c7b4337ba387e36b9e909133e47f4021c4a9c26cb1e936168859`): the same target. A `SingleInstance` codeunit, `Shaped Cache`, calls `Compute` once and keeps the result. In `Shaped Carry Tests`,
+  `A_FillsCache` fills it and checks nothing, `B_Unrelated` runs one statement and no code of the target, and `C_ValueIsRight` fails unless the cache gives 42. `Shaped Other Tests` has one test that runs no code of the target.
+- **Predicted** (`SR_CARRY_TABLE`, `judgeMainPassKills`): exactly the 4 mutants of `SR_MUTANT_SITES`, each `killed` by `C_ValueIsRight` in the main pass, reproduced, with no `shapedRecheck` mark and with `coveredByStart` exactly
+  `[Shaped Carry Tests.B_Unrelated, Shaped Carry Tests.C_ValueIsRight]`. No caveat `shaped-recheck-kills`. Warning set `al-runner-v3/SR-carry` `["al-runner-v3-test-data-off"]`. No other session's figure moves.
+- **Red check, live:** with the added tests off, all 4 read `survived`.
+- **Read, not run:** that `SingleInstance` state lives from the first test to the third under this isolation.
+- **Two corrections to the table as first approved, both read from the code before any run:**
+  - The report has NO `shapedRecheck`, where the first text had one with zeros. Reason: no test codeunit has an Initialize guard, and `runShapedRecheck` returns without a report then. The leg checks the number of shaped codeunits: SR 1, SR-first 1, SR-carry 0.
+  - The baseline is one-shot, as SR's, where the first text had SR-first's daemon. Reason: of two test codeunits only the second is cross-checked, so a daemon would answer for the first, and that adds the warning `al-runner-v3-serve-flagged-unknown`.
+- **The daemon's baseline path is covered by SR-first, not by SR-carry.**
+- **The order:** amendment 4's rule, for three sessions: each is judged, and its failures printed, before the next starts.
+- **Not covered by any session:** a later green test that runs alone behind a refused one and does its own setup. It needs a refused test and a session of its own.
+- **From the first live run on this table is frozen:** a difference is a finding.

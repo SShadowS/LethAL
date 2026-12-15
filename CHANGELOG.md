@@ -43,8 +43,6 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
   You may edit these files at the root of the test project at any time: `README.md`, `CHANGELOG.md`, `LICENSE`, `.gitignore`, `.gitattributes`, `.editorconfig`, `rad.json` and the test app's own built `.app`, unless `app.json` makes
   them resources. The translation files that the AL compiler writes itself do not count either (new warning `al-runner-v3-translation-files-not-compared`, for an app name that Windows cannot use as a file name).
   The run also stops when al-runner first had no demo data and then downloaded it: start a fresh run then.
-- **al-runner v3: LethAL no longer changes report layouts in your test project** (PR-898, R1435). When LethAL compiled the test app, the AL compiler created missing RDLC and Word layout files in your project and rewrote those that did
-  not fit the report's dataset. Now it leaves them alone, and tests run with the layouts you have. **A run can now stop on a missing layout file** (AL1081) where it was created before. The error names the file: build the test app once yourself, or commit the file.
 - **A test project given through a link keeps its `app.json`** (PR-893, R1438). When `app.json` named a path with `\` or in the wrong letter case, LethAL corrected it in a copy. With `--tests` pointing to a link, the correction went into your own
   file, and on al-runner v3 the run then stopped. If you run LethAL that way, look at your `app.json`: the paths mean the same, but the file may have been rewritten.
 - **al-runner v3: an error late in a run no longer costs the report** (PR-887, R1432). Once a test has decided a mutant, any error that ends the run gives a `quarantined` report and exit code `3`, where
@@ -198,6 +196,8 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 
 ### Fixed
 
+- **al-runner v3: LethAL no longer changes report layouts in your test project** (PR-898, R1435). When LethAL compiled the test app, the AL compiler created missing RDLC and Word layout files in your project and rewrote those that did
+  not fit the report's dataset. Now it leaves them alone, and tests run with the layouts you have. **A run can now stop on a missing layout file** (AL1081) where it was created before. The error names the file: build the test app once yourself, or commit the file.
 - **On al-runner v3, a mutant that only a failing baseline test reaches is now an `error` that names the test** (R1428). LethAL dropped what a
   failing test had reached, so such a mutant read `survived` in a table trigger and a plain `no-coverage` elsewhere, as if your suite had a gap.
   If a baseline test fails in your run, some `survived` and `no-coverage` mutants can move to `error`, and the score can change with them. In a
