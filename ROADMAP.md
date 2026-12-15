@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**81 of 1397 records have work left (`tracked: PR-NNN` names the coord task).**
+**78 of 1397 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -621,7 +621,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R821** · The reports told users to raise --baseline-timeout-ms, which was no CLI flag (GitHub #46) · [R821.md](docs/roadmap/R821.md) · done (3ae274b3)
 - **R824** · doctor misses a missing non-Microsoft dependency package and a sync-pending tenant; clear-quarantine rejects --config (GitHub #29) · [R824.md](docs/roadmap/R824.md) · done (41df4238)
 - **R825** · README states the operator count in prose by hand, and it drifted (GitHub #44) · [R825.md](docs/roadmap/R825.md) · done (41df4238)
-- **R826** · A 907-guard codeunit crashed the BC service tier with a stack overflow: nothing limits or warns on guards per codeunit (GitHub #28) · [R826.md](docs/roadmap/R826.md) · tracked: PR-792
+- **R826** · A 907-guard codeunit crashed the BC service tier with a stack overflow: nothing limits or warns on guards per codeunit (GitHub #28) · [R826.md](docs/roadmap/R826.md) · closed 2026-12-15 — covered: a warning from 512 KB, a refusal over 4,800 guards in one method…
 - **R827** · One empty-block mutant on a block folds everything inside it into one chain: 2 to 8 x the emitted code on real codeunits, growing with the square · [R827.md](docs/roadmap/R827.md) · done (45259f76)
 - **R828** · Statements that keep their whole body as a chain root (`if`, loops, `case` arms) leave chains of up to 461 after R827, and a 44 MB file: R827 alone does not clear #28's suspect · [R828.md](docs/roadmap/R828.md) · closed 2026-11-06 — named limit: O1 landed, O3 not adopted
 - **R829** · Hang refusal misses a write the loop's step reads, when the loop condition reads a name (GitHub #50) · [R829.md](docs/roadmap/R829.md) · done (08605e4d)
@@ -1230,7 +1230,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1140** · DO's y3 `error` mutants, mined (757 in the main pass, 61 classes, identical to y2; 348 after the withheld-kill recheck, which recovered only by-design cascades): three al-runner refusals met only under mutation filed as upstream #8486, and four narrower shapes of filed refusals reported on #7760, #8036 and #7764; the rest is by design or already filed · [R1140.md](docs/roadmap/R1140.md) · tracked: PR-871
 - **R1143** · Reuse an earlier run's withheld-kill recheck baseline when the build, sources and test app are the same (R1142's option B); filed, not built · [R1143.md](docs/roadmap/R1143.md) · closed 2026-11-21 — orchestrator's ruling (PR-291): not built. About 895 s per repeat DO run is not worth…
 - **R1145** · An al-runner launcher prefix (alRunnerV3.launcher), so performance runs can wrap the daemons (perf, stderr capture) while LethAL still hashes and gates the real binary · [R1145.md](docs/roadmap/R1145.md) · tracked: PR-805
-- **R1146** · Adopt al-runner's stopAfterFirstFailure (upstream #8484) for mutant requests: the fork's version cut DO test time 20-23% with 0 moved verdicts (PR-223); re-measure upstream's before use · [R1146.md](docs/roadmap/R1146.md) · tracked: PR-806
+- **R1146** · Adopt al-runner's stopAfterFirstFailure (upstream #8484) for mutant requests: the fork's version cut DO test time 20-23% with 0 moved verdicts (PR-223); re-measure upstream's before use · [R1146.md](docs/roadmap/R1146.md) · closed 2026-12-15 — stopGroups stays built and opt-in: priced offline on PR-780's stored run it saves 0.3 to…
 - **R1147** · Keep the serve daemon after a timeout cut? DO restarts after every one (y3: 23, 1,107.6 s of warm-up, about 4.6% of the mutant phase); PERF-15 found the kept daemon answers as a fresh one · [R1147.md](docs/roadmap/R1147.md) · closed 2026-12-14 — a kept daemon would save about 0.3% of request time, and two review findings remain
 - **R1148** · Survived mutants run every covering test, but on DO only 52% of those tests reach the mutated statement: pruning covering tests to the reaching ones (statement grain, codeunit-order safe) is the largest LethAL-owned speed lever left · [R1148.md](docs/roadmap/R1148.md) · closed 2026-12-14 — pruning single tests gives false survivors (6 of 7,352 kills) and saves 0.4%; whole…
 - **R1149** · Restore leg O1's full corpus-set expectation (every write test passes) when al-runner's P2 lets a partner login's memo reads run with BC's value; until then O1 names the f9116dc96 row-insert refusal as a known coverage loss (PR-233) · [R1149.md](docs/roadmap/R1149.md) · done (PR-477) — on current edge-e5176a9fd (#8239 fixed) O1's CDO set passes every write test in all 8 W and C…
@@ -1443,8 +1443,8 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1427** · al-runner v3: mutants in the triggers of a table that no baseline test touches run every green test; on a full DO run 260 of them hold 19.1% of the mutants' lane time, and none was killed · [R1427.md](docs/roadmap/R1427.md) · tracked: PR-882
 - **R1428** · al-runner v3: LethAL drops the coverage of a baseline test that FAILS, so a mutant only that test reaches reads `survived` (a table trigger) or a bare `no-coverage`, where BC's backend says `error` and names the test · [R1428.md](docs/roadmap/R1428.md) · done (462f82470)
 - **R1429** · al-runner v3: the echo drop throws whole requests away when an answer holds a kept refusal, and the counters hide it: 270 requests, 16,019 s (20 % of request time) on a full DO run · [R1429.md](docs/roadmap/R1429.md) · done (d13f964a5)
-- **R1432** · al-runner v3: an error thrown late in a run (`al-runner-v3-entries-batch-refused` and others like it) ends LethAL without a report · [R1432.md](docs/roadmap/R1432.md) · tracked: PR-887
-- **R1434** · al-runner v3: one green test that runs no statement (an empty placeholder test) can stop the whole run at baseline: al-runner writes no coverage entry for it, and LethAL reads a missing entry as a lost answer · [R1434.md](docs/roadmap/R1434.md) · tracked: PR-890
+- **R1432** · al-runner v3: an error thrown late in a run (`al-runner-v3-entries-batch-refused` and others like it) ends LethAL without a report · [R1432.md](docs/roadmap/R1432.md) · done (5dc5f046f)
+- **R1434** · al-runner v3: one green test that runs no statement (an empty placeholder test) can stop the whole run at baseline: al-runner writes no coverage entry for it, and LethAL reads a missing entry as a lost answer · [R1434.md](docs/roadmap/R1434.md) · tracked: PR-892
 
 ---
 
