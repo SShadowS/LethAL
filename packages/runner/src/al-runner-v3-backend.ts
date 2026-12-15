@@ -260,6 +260,7 @@ import {
 } from "./mutant-windows";
 import { type SpawnFn, absToolPath, defaultSpawn } from "./publisher";
 import { assertResourceSelectorRuntime, installResourceSelector } from "./resource-selector";
+import { listTestInputs } from "./session-inputs";
 import type { ResumeInputs } from "./store";
 import {
   TestAppError,
@@ -1208,6 +1209,8 @@ export interface AlRunnerV3Config {
   readonly environmentChoice: V3EnvironmentChoice;
   /** R956: `alRunnerV3.license`: `--license <path>` on every al-runner call that runs tests, one-shot and serve. */
   readonly license?: { readonly path: string; readonly sha256: string };
+  /** R1435: the files LethAL itself writes during the run, and its config (`runOutputPaths`): no input of a test. */
+  readonly ownFiles?: readonly string[];
   /** PR-282: `alRunnerV3.companies`: `--companies <value>` on every al-runner call that runs tests, one-shot and serve. */
   readonly companies?: string;
   /** PR-297: `alRunnerV3.refusedCutTail`: a stable green test after a baseline-refusal cut (PR-250) runs alone under a mutant. Absent: ON (PR-347); only `false` turns it off. */
@@ -3150,11 +3153,11 @@ function sameTestDirRead(a: TestDirRead, b: TestDirRead): boolean {
 }
 
 /**
- * R608: the non-.al files the "other files" proof does NOT bind, because LethAL writes or checks
- * them itself during a session: both `app.json` files (checked by sha), the resource selector
+ * R608: the non-.al files of `active/` that the "other files" proof does NOT bind, because LethAL
+ * writes or checks them itself during a session: `app.json` (checked by sha), the resource selector
  * (checked by its own rule, and rewritten inside a coverage window), and the editor folders v3
- * never reads. Nothing else of LethAL's lands under `active/` or the test dir: v3's coverage goes
- * to `<instrumentedDir>/cov`, outside both.
+ * never reads. Nothing else of LethAL's lands there: v3's coverage goes to `<instrumentedDir>/cov`.
+ * The test dir has its own rule, `listTestInputs` (R1435).
  */
 const OTHER_FILES_UNBOUND = (rel: string): boolean => {
   const lower = rel.toLowerCase();
@@ -4487,6 +4490,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       throw new AlRunnerV3IsolateTestsWithAutoRefusedError();
     }
     this.cfg = { ...cfg, alRunnerPath: resolveV3Binary(cfg.alRunnerPath) };
+    const license = cfg.license === undefined ? [] : [cfg.license.path];
+    this.ownFiles = new Set([...(cfg.ownFiles ?? []), ...license].map((p) => resolve(p)));
     if (typeof cfg.dotnetSidecar === "string") this.sidecarPath = resolve(cfg.dotnetSidecar); // R886
     this.configuredAlRunnerPath = cfg.alRunnerPath; // PR-685
     this.sidecarBesideSeen = sidecarBesideBinary(cfg.alRunnerPath, this.cfg.alRunnerPath);
@@ -8148,6 +8153,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
 
   /** R1435: the files every new al-runner process reads, as `status()` found them. Absent before it: nothing compared. */
   private heldFiles: readonly HeldFile[] | undefined;
+  /** R1435: absolute paths `listTestInputs` never compares: `ownFiles` of the config, and the licence (its own check). */
+  private readonly ownFiles: ReadonlySet<string>;
   /** R1435: this batch's first left-out dependency: its daemon is closed, and a planned lane stop can drop the error. */
   private leftOut: AlRunnerV3DependencySkippedError | undefined;
 
@@ -8573,7 +8580,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
    */
   private async readTestDir(): Promise<TestDirRead> {
     const testScan = await scanTestDir(this.cfg.testDir);
-    const testOther = await listOtherFiles(this.cfg.testDir, OTHER_FILES_UNBOUND, true);
+    const testOther = await listTestInputs(this.cfg.testDir, this.ownFiles, true);
     const bytes = await readFile(join(this.cfg.testDir, "app.json"));
     return {
       testScan,
@@ -8849,7 +8856,11 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       throw new AlRunnerV3UnprovenBatchError(`an .al file in ${dir} changed after the alc proof`);
     }
     const activeOtherDrift = await linkIsUnproven(
-      otherFilesDrift(dir, OTHER_FILES_UNBOUND, proof.activeOther).then((d) => d ?? ""),
+      otherFilesDrift(
+        dir,
+        listOtherFiles(dir, OTHER_FILES_UNBOUND, false),
+        proof.activeOther,
+      ).then((d) => d ?? ""),
       `${dir} after the alc proof`,
     );
     if (activeOtherDrift !== "") {
@@ -8899,17 +8910,22 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         "an .al file in the test dir changed after the alc proof",
       );
     }
+    // Before the list below, which reads the resource folders it names (R1435).
+    if ((await fileSha256(join(this.cfg.testDir, "app.json"))) !== proof.testAppJsonSha256) {
+      throw new AlRunnerV3UnprovenBatchError("the test app's app.json changed after the alc proof");
+    }
     const testOtherDrift = await linkIsUnproven(
-      otherFilesDrift(this.cfg.testDir, OTHER_FILES_UNBOUND, proof.testOther).then((d) => d ?? ""),
+      otherFilesDrift(
+        this.cfg.testDir,
+        listTestInputs(this.cfg.testDir, this.ownFiles, false),
+        proof.testOther,
+      ).then((d) => d ?? ""),
       "the test dir after the alc proof",
     );
     if (testOtherDrift !== "") {
       throw new AlRunnerV3UnprovenBatchError(
         `a non-.al file in ${this.cfg.testDir} changed after the alc proof (${testOtherDrift})`,
       );
-    }
-    if ((await fileSha256(join(this.cfg.testDir, "app.json"))) !== proof.testAppJsonSha256) {
-      throw new AlRunnerV3UnprovenBatchError("the test app's app.json changed after the alc proof");
     }
     const now = await listDeps(this.cfg.packagesDir, false);
     if (now.map((e) => e.name).join("\n") !== proof.deps.map((e) => e.name).join("\n")) {
