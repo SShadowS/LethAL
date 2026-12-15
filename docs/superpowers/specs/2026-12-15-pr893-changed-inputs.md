@@ -34,27 +34,30 @@ Speculative baseline calls are sent earlier, inside `deploy`. They are used only
 on stderr can come after the answer. Check A also reads what the live daemons have written to stderr by then.
 
 ## What is compared
-Only files that al-runner or the compile reads. An editor, or LethAL, may write other files into a test project while a run is on, and such a file must not end a good run.
+**Every file of the package folder and of the test project, except a short list of exceptions.** A forgotten exception is a stop with the file's name in it; a forgotten entry in a list of "files that are read" would be a silent wrong result.
+The bound check (before every send), check A and check B use this one rule. It is R608's rule with a longer list of exceptions.
 
-Read in al-runner's source at c45721d7d (`al-testrun/src/runtime/mod.rs`, `load_manifest_reading` and `load_layout_files`; `al-deps/src/load.rs`):
-| File | Why it is read |
-|---|---|
-| every file directly in the package folder | al-runner's `--package-cache` and alc's symbols. A folder in it is refused already (R608) |
-| the test project's `*.al` | the source, for both |
-| its `app.json` | identity, dependencies, resource folders, symbols, for both |
-| `.app` and `.zip` files directly in its `.alpackages` | al-runner searches each app folder's `.alpackages` |
-| everything under the `resourceFolders` of its `app.json`, also a folder outside the project | `NavApp.GetResource` |
-| the `logo` of its `app.json`, also outside the project | the module's logo |
-| `Translations/**/*.xlf`, but not `*.g.xlf` | translated texts. al-runner skips `*.g.xlf`, which a compile may rewrite |
-| `*.navxdata`, and `WebServices.xml` at the root | package data and web services at install |
-| any other file whose name stands in one of the `.al` files | report layouts (`LayoutFile`, `RDLCLayout`, `WordLayout`) and control add-in files. The name test is wider than al-runner's own rule, on purpose: it needs no AL parsing |
+**Exceptions today:** anything under `.vscode`, `.git` or `node_modules`.
 
-**Not compared, and must not stop a run:** `.vscode`, `.git`, `node_modules`, `rad.json`, `*.g.xlf`, snapshots, a built `.app` at the project's root, coverage files, and anything else that no row names.
+**A file joins them only with proof** that neither al-runner nor alc opens it: al-runner's source AND a trace of one compile. Matched narrowly, by place and name, never a whole file type that a project could also use as a resource.
+| Candidate | al-runner's source (c45721d7d) | alc |
+|---|---|---|
+| `rad.json` at the project's root | no row below reads it | trace |
+| `Translations/**/*.g.xlf` | skipped by name (`is_translation_file`) | trace |
+| snapshot and profile folders, with the names that the AL extension gives them | no row below reads them | trace |
+| alc's own output `.app` at the project's root, by the name that the project's `app.json` gives it | only `.alpackages` is searched | trace |
 
-**The bound check uses the same list.** Today it compares every other file of the test project except `.vscode`, `.git` and `node_modules` (R608). So an editor's `rad.json` already ends a run as doubtful in the middle of a batch, and with a narrower
-list for B alone it still would. The batch's own folder (`active/`) keeps today's rule: nobody but LethAL writes there.
+**If the trace cannot run before the Document Output runs end, no exception is added before it has.**
 
-**To check before the build:** which files alc opens in a test project, by tracing one compile. A file that it reads and no row names gets a row.
+**An exception that is named is compared after all:** a file whose path or name stands in an `.al` file, or in `app.json` (the logo), or that lies under one of its `resourceFolders`.
+
+**The stop names the file that changed,** so a user can see that it was their editor. Only the licence file is different (below).
+
+**What al-runner reads in a project,** as the reason for the rule (`load_manifest_reading` and `load_layout_files` in `al-testrun/src/runtime/mod.rs`; `al-deps/src/load.rs`): `.al`, `app.json`, packages in `.alpackages`, everything under `resourceFolders`, the logo,
+`Translations/**/*.xlf` except `*.g.xlf`, `*.navxdata`, `WebServices.xml` at the root, and layout files that the source names.
+**Resource folders and the logo may lie OUTSIDE the project** (`"../shared"`), and al-runner reads them there. R608 does not see those. They are compared too.
+
+The batch's own folder (`active/`) stays strict, as today: nobody but LethAL writes there.
 
 ## Check B: at every successful proof
 Compare the inputs digest with the session's reference. A difference stops the run with a new error, `AlRunnerV3InputChangedError`, which names what changed. No request ran between A and this moment, so the earlier verdicts stand.
@@ -113,9 +116,10 @@ No verdict, count or warning of a run without such a change moves, and no figure
 12. A package changed between the main run's end and each recheck: no row moves, and the report names the dropped recheck and the reason. Red: take the digest out of `ruleDSameBuild`.
 13. The new error through a live call says "stand". Red: take it out of the list that is let through.
 14. A stop in the middle of a coverage window, then check A: it runs and passes on the restored selector file. Red: run check A before the window's `finally`.
-15. `rad.json`, a `*.g.xlf` and a built `.app` at the project's root, each written in the middle of a batch and between two batches: nothing stops, and the verdicts are kept. Red: today's rule for the test project.
-16. One file of each row of the table changed: the run stops. Red: take that row out, one at a time.
-17. The licence file changed: the word "licence" is in the error, and its hash is in none of report, events, store and log. Red: put the hash into the message.
+15. Each exception written in the middle of a batch and between two batches: nothing stops, and the verdicts are kept. Red: take that exception out, one at a time.
+16. An unknown new file, in the middle of a batch and between two batches: the run stops, and the text names the file. Red: ignore files that no rule knows.
+17. An exception that `app.json` or an `.al` file names, and a file in a resource folder outside the project: the run stops. Red: drop the "compared after all" rule; compare inside the project only.
+18. The licence file changed: the word "licence" is in the error, and its hash is in none of report, events, store and log. Red: put the hash into the message.
 
 ## Cost
 A: one more bound check per lane and batch. B: one digest at the start and one per deploy (about 0.1 s for 70 MB of packages). The binary and the two files: three stats per daemon start and per one-shot call. Measured on a Document Output run.
