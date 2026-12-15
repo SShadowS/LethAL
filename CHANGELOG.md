@@ -13,6 +13,8 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 
 ### Changed
 
+- **On a BC server, the refusal of a resume against another test app no longer says that its content must have changed** (PR-899, R1445). The same source, built again from a folder that lists its files in another order, also
+  counts as another test app. The refusal and the `history-test-app-changed` warning now name both causes, and the refusal says how to resume where that is possible: publish the old package again. What is refused does not change.
 - **al-runner v3: an empty placeholder test no longer stops the run** (PR-892, R1434). al-runner reports no coverage for a green test when nothing ran in it or just before it. LethAL
   could not tell that from a lost answer, and stopped at baseline without a report. Now it goes on when two things prove that nothing ran: the test's source, and al-runner's own totals. Without both, or when the
   test is its codeunit's first, it still stops, and the error names the test and says what is missing, and what to do where a change to the test helps. No run that finished before changes.
