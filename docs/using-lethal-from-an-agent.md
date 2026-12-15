@@ -1143,6 +1143,11 @@ read-back, a package without source) it records none and warns `test-digests-una
 naming why, and verify refuses that run as `source-predates-verify`. On al-runner-v3 the source on
 disk is what runs, and that is what the run records.
 
+**On a BC server, keep the test app package that you published until the run is finished.** `--resume` carries verdicts only
+while the same build of the test app is on the server. A new build can count as another test app even when no source changed:
+the compiler writes the objects in the order in which the folder lists the files, and saving a file again can change that
+order (R1445). The refusal names this; publish the kept package again, or start a fresh run.
+
 An env-tool session's `--resume` finds the run to resume before the lease, against the test app the
 server held then. If the test app read back after the publish differs from it or cannot be read,
 the session refuses with `TestAppRepublishedError` (code `test-app-republished`) before the first

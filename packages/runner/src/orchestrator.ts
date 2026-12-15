@@ -5642,7 +5642,7 @@ const CARRY_UNTRUSTED_WHY =
 
 /** R247: why no verdict crosses a test-app change, said the same way on every path. */
 const TEST_APP_WHY =
-  "A verdict measured against one test app says nothing about another: a changed test is exactly what might kill a survivor or spare a kill. A different identity means different content (a changed source, entry, version or manifest field), or a prior recorded in the pre-R1234 form. A recompile that changes only the build timestamp no longer counts as a different test app (R1234)";
+  "A verdict measured against one test app says nothing about another: a changed test is exactly what might kill a survivor or spare a kill. A different identity means another build of the test app: its content changed (a source, entry, version or manifest field), or, on a BC server, the same source was built again from a folder that lists its files in another order (one file saved again can be enough, R1445); or a prior recorded in the pre-R1234 form. A recompile that changes only the build timestamp no longer counts as a different test app (R1234)";
 
 /**
  * R247: refuses to carry any verdict of `row` unless it measured against THIS session's test app.
@@ -5674,13 +5674,24 @@ function assertSameTestApp(
   const revoked = row.testAppHash?.endsWith(REVOKED_SUFFIX)
     ? " Its identity was revoked: a closed-world check after execution, its own or a later run's on its server, answered differently (R389, R601)."
     : "";
+  const oldForm = oldFormSentence(row.testAppHash, testAppHash);
+  // R1445: only where the test app's identity is the one thing in the way; nothing revives the other rows.
+  const wayBack =
+    row.testAppProven &&
+    row.testAppHash?.startsWith("package:") &&
+    testAppHash !== undefined &&
+    note === "" &&
+    revoked === "" &&
+    oldForm === ""
+      ? " To resume it, publish the test app package it was measured on again."
+      : "";
   throw new Error(
     `${flag}: run ${row.id} was measured against test app ${describeTestApp(row.testAppHash)}${recordedTestAppNote(
       row.testAppHash,
       row.testAppProven,
     )}, and this session's test app is ${describeTestApp(testAppHash)}${
       testAppHash === undefined ? ` (${TEST_APP_UNPROVEN})` : ""
-    }.${revoked}${note} ${TEST_APP_WHY}, so none of its verdicts is carried (R247, R495${note === "" ? "" : ", R601"}).${oldFormSentence(row.testAppHash, testAppHash)} Drop the resume flag to run from scratch.`,
+    }.${revoked}${note} ${TEST_APP_WHY}, so none of its verdicts is carried (R247, R495${note === "" ? "" : ", R601"}).${oldForm}${wayBack} Drop the resume flag to run from scratch.`,
   );
 }
 
