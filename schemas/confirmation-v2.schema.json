@@ -339,9 +339,11 @@
         "sent",
         "agreed",
         "notMeasured",
+        "stubKilled",
         "contradicted",
+        "reachedOnBc",
         "killedByOtherTest",
-        "stubKilled"
+        "reachedByOtherTest"
       ],
       "properties": {
         "tables": {
@@ -359,6 +361,9 @@
         "notMeasured": {
           "type": "number"
         },
+        "stubKilled": {
+          "type": "number"
+        },
         "contradicted": {
           "type": "array",
           "items": {
@@ -366,17 +371,47 @@
             "additionalProperties": false,
             "required": [
               "key",
-              "file"
+              "table",
+              "tests"
             ],
             "properties": {
               "key": {
                 "type": "string"
               },
-              "file": {
+              "table": {
                 "type": "string"
               },
-              "killingTest": {
+              "tests": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "reachedOnBc": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "key",
+              "table",
+              "tests"
+            ],
+            "properties": {
+              "key": {
                 "type": "string"
+              },
+              "table": {
+                "type": "string"
+              },
+              "tests": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
               }
             }
           }
@@ -388,23 +423,50 @@
             "additionalProperties": false,
             "required": [
               "key",
-              "file"
+              "table",
+              "tests"
             ],
             "properties": {
               "key": {
                 "type": "string"
               },
-              "file": {
+              "table": {
                 "type": "string"
               },
-              "killingTest": {
-                "type": "string"
+              "tests": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
               }
             }
           }
         },
-        "stubKilled": {
-          "type": "number"
+        "reachedByOtherTest": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "key",
+              "table",
+              "tests"
+            ],
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "table": {
+                "type": "string"
+              },
+              "tests": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          }
         }
       }
     }

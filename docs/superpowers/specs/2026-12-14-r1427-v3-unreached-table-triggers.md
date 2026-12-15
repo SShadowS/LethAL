@@ -17,6 +17,9 @@ In fallback 2, a mutant reads `no-coverage` with a note, and does not run, when 
 3. **No row that is not green has any line in the table, a refused test included.** A failed one gives `error`, as today (R140). A refused one leaves the mutant on the old rule.
 4. **No row of any outcome has a naming gap or an entry without a line in the table.**
 
+**Start lines count in 2 to 4.** A codeunit's first test that the session does not measure has no row. R1431 keeps its lines as the start lines of the rows after it. A start line in the table keeps the old rule for that table, and a start
+that is not known keeps it for the whole batch.
+
 The evidence is that no test has ANY line in the table. So the mutant's own line is not asked for: on DO 18 of the 260 mutants have none (their statement is known only by its enclosing block), and they sit in
 the same triggers as the others.
 
@@ -53,9 +56,11 @@ The indexes `coverageFilter` gets today cannot answer this: `buildNonGreenIndex`
   the first call.
 - **`lethal confirm`** takes one such mutant PER TABLE, at most 12 tables, by the same seeded draw, in a group of its own, known by the tag and kept out of `settle`. With more tables it says how many were
   left out. `--confirm-noted only-alone` does not take them. If BC kills one:
-  - by a test in the v3 report's `baselinePassed`: said first and loudly, naming R1427 and the table; the table's other rows of this kind are not to be trusted;
-  - by any other test: told apart, as a test that did not pass on al-runner. This does not contradict the rule. A killer that cannot be named counts against the rule.
-  If BC does not kill it, the final verdict stays `no-coverage`: BC scores such a mutant `survived` after running every test, and that would put it back into the score.
+  - by a test the v3 report names as not passed (`unsupportedTests`, `notRunAtBaseline`): told apart. This does not contradict the rule;
+  - by any other test, also one that cannot be named: said first and loudly, naming R1427 and the table; the table's other rows of this kind are not to be trusted. Not decided from `baselinePassed`, which leaves out a pass
+    whose flag state al-runner's daemon does not give (R949).
+  If BC does not kill it, the final verdict stays `no-coverage`. The two AGREE only when BC's own coverage places no test in the table either (attribution `all-green`). When it does place one, that is said first and loudly too, unless
+  the v3 report names each such test as not passed. A BC `no-coverage` is not a measurement.
 
 ## When it can be wrong
 Only when al-runner loses the lines of a trigger that a passing test runs. Then a gap in the tests, or a kill, is called "not reached". It cannot make a false kill or a false `survived`.

@@ -896,14 +896,13 @@ export function testsReachingTrigger(
  * Takes the RAW baseline rows, because what matters is what the indexes leave out. Login code and a test codeunit's `OnRun`
  * run before its first test, with the mutant active, and their lines stand under that test whatever its outcome (R1431).
  * So a row without an answer (a timeout) may hide such a line, and one line under a refused test is enough to doubt the table.
+ * A first test that the session does not measure has no row at all. R1431 keeps its lines as the START lines of the rows
+ * after it (`startLinesOf`), so those count too, and a start that is not known is a missing answer.
  * An EMPTY answer is an answer: the test ran nothing of the app. But if every green test's answer is empty, the join to the
  * app is in doubt, not the tests.
  */
 export function unreachedTables(
-  rows: ReadonlyArray<{
-    readonly ref: TestMethodRef;
-    readonly verdict: { readonly outcome: string; readonly coverage?: CoverageMap };
-  }>,
+  rows: ReadonlyArray<BaselineCoverageRow & { readonly verdict: { readonly outcome: string } }>,
   o: {
     /** The tests the baseline had to run. Fewer rows: a test is missing, and nothing can be said. */
     readonly tests: number;
@@ -913,13 +912,20 @@ export function unreachedTables(
 ): ((objectKey: string) => boolean) | undefined {
   if (rows.length !== o.tests) return undefined;
   const touched = new Set<string>();
+  const touch = (map: CoverageMap, what: string): void => {
+    for (const e of [...map.entries, ...(map.namingGaps ?? [])])
+      touched.add(objectKeyOf(e.objectType, e.objectId, what));
+  };
   let greenHasEntry = false;
   for (const { ref, verdict } of rows) {
     const { coverage } = verdict;
     if (coverage?.granularity !== "line" || !o.lineTrusted(ref)) return undefined;
-    for (const e of [...coverage.entries, ...(coverage.namingGaps ?? [])])
-      touched.add(objectKeyOf(e.objectType, e.objectId, `baseline coverage of ${testKeyOf(ref)}`));
+    touch(coverage, `baseline coverage of ${testKeyOf(ref)}`);
     if (verdict.outcome === "pass" && coverage.entries.length > 0) greenHasEntry = true;
+  }
+  for (const [test, start] of startLinesOf(rows)) {
+    if (start === "unknown" || start.granularity !== "line") return undefined;
+    touch(start, `start lines of ${test}`);
   }
   return greenHasEntry ? (key) => !touched.has(key) : undefined;
 }

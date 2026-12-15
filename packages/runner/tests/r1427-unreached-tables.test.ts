@@ -17,6 +17,18 @@ const APP = { objectType: "Codeunit", objectId: 50001, procedure: "P", line: 5 }
 const IN_TABLE = { objectType: "Table", objectId: TABLE, line: 3 };
 const green = row("Green", "pass", lines(APP));
 const empty = row("Empty", "pass", lines());
+/** A green test whose request began with test `first`, with the start lines it keeps when that test is not measured. */
+const startedBy = (first: string, start: CoverageMap | undefined): Row => {
+  const { ref, verdict } = green;
+  return {
+    ref,
+    verdict: {
+      ...verdict,
+      coverage: { ...lines(APP), startedBy: first },
+      ...(start !== undefined ? { startCoverage: start } : {}),
+    },
+  };
+};
 const trigger = (o: object = {}) => ({
   mutantId: "M0001",
   file: "src/T.Table.al",
@@ -87,6 +99,12 @@ describe("R1427: no test has a line in the table", () => {
       "unreached",
     );
   });
+  test("known start lines with nothing in the table do not stand in the way", () => {
+    expect(split([startedBy("Gone", lines(APP))])).toBe("unreached");
+    expect(split([row("First", "pass", lines(APP)), startedBy("First", undefined)])).toBe(
+      "unreached",
+    );
+  });
   test("a caller that does not pass the rule (BC, lethal verify) keeps FALLBACK 2", () => {
     expect(split([green, empty], { off: true })).toBe("all-green");
   });
@@ -125,6 +143,20 @@ describe("R1427: each doubt keeps FALLBACK 2", () => {
       ],
     ],
     "every green answer is empty": [[empty, row("Red", "fail", lines(APP))]],
+    // R1431: the codeunit's first test is not measured, so it has no row; its login and OnRun lines are the start lines of
+    // the rows after it, and the mutant is active when they run. Red: drop the `startLinesOf` loop.
+    "a start line in the table, of a first test with no row": [
+      [startedBy("Gone", lines(IN_TABLE))],
+    ],
+    "a naming gap there in the start lines": [
+      [
+        startedBy("Gone", {
+          ...lines(),
+          namingGaps: [{ objectType: "Table", objectId: TABLE }] as never,
+        }),
+      ],
+    ],
+    "a start that is not known": [[startedBy("Gone", undefined)]],
   };
   for (const [name, [rows, o]] of Object.entries(cases))
     test(name, () => expect(split(rows, o)).toBe("all-green"));

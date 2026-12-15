@@ -12320,7 +12320,8 @@ async function runSessionBody(
         };
         /**
          * R1427: al-runner v3 only, where a table trigger in a table no baseline test has a line in reads `no-coverage`. A
-         * mutant the resumed runs KILLED contradicts that, so it stays on the old rule.
+         * mutant (or a twin of it) that ANY run of the resume chain killed contradicts that, so it stays on the old rule: not
+         * only a kill this resume could carry.
          */
         const unreachedRule = (
           rows: readonly BaselineRow[],
@@ -12330,12 +12331,14 @@ async function runSessionBody(
           if (caps.kind !== "al-runner-v3") return undefined;
           const unreached = unreachedTables(rows, { tests: expected, lineTrusted });
           if (unreached === undefined) return undefined;
-          const index = resumeState?.index;
-          const killed = (m: MutantManifestEntry): boolean => {
-            const v = index !== undefined ? recordedVerdictOf(index, m) : undefined;
-            return v === "killed" || v === "timeout-killed";
-          };
-          return (objectKey, m) => unreached(objectKey) && !killed(m);
+          const killed = new Set(
+            (resumeState !== undefined
+              ? cfg.store.resumeChain(resumeState.runId).runs
+              : []
+            ).flatMap((id) => [...cfg.store.heldVerdictKeys(id, "kills")]),
+          );
+          return (objectKey, m) =>
+            unreached(objectKey) && !killed.has(looseMutantKey(identityKeyOf(m)));
         };
         const rowBatchHashes = new Map<number, string | null>();
         /** The resume's decision for one mutant (`resumeCarryDecision`); `refused` takes R391's refused keys. */

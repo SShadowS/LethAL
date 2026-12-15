@@ -33,7 +33,7 @@ import { keyOf } from "./mutant-key";
 import { notRunLine, notRunSurvivors } from "./not-run-survivors";
 import { failureTextMechanisms } from "./platform-artifact-kills";
 import type { MutantOutcome, SessionReport } from "./report";
-import { isUnreachedTable } from "./unreached-table";
+import { isUnreachedTable, unreachedTableOf } from "./unreached-table";
 
 /** The lead of R609's `no-coverage` note (`unsupportedCoverageNote` in orchestrator.ts writes it
  *  from this constant, so the writer and this reader cannot drift). */
@@ -392,12 +392,12 @@ export interface ConfirmPlan {
   readonly report: SessionReport;
 }
 
-/** R1427: the mutants v3 did not run because no test has a line in their table, per table file. */
+/** R1427: the mutants v3 did not run because no test has a line in their table, per table (a file can declare several). */
 function unreachedByTable(report: SessionReport): ReadonlyMap<string, readonly string[]> {
-  const byFile = new Map<string, string[]>();
-  for (const m of report.mutants)
-    if (isUnreachedTable(m)) byFile.set(m.file, [...(byFile.get(m.file) ?? []), keyOf(m)]);
-  return byFile;
+  const byTable = new Map<string, string[]>();
+  for (const m of report.mutants.filter(isUnreachedTable))
+    byTable.set(unreachedTableOf(m), [...(byTable.get(unreachedTableOf(m)) ?? []), keyOf(m)]);
+  return byTable;
 }
 
 /** Every refusal that needs only the flags and the input file: all before any generation. */
@@ -422,8 +422,8 @@ export function planConfirm(p: ConfirmPlanInput): ConfirmPlan {
   for (const key of drawSample(pool, sample, seed)) selected.push({ key, group: "sample" });
   if (p.noted !== "only-alone") {
     const unreached = unreachedByTable(report);
-    for (const file of drawSample([...unreached.keys()], CONFIRM_UNREACHED_TABLES, seed))
-      for (const key of drawSample(unreached.get(file) ?? [], 1, seed))
+    for (const table of drawSample([...unreached.keys()], CONFIRM_UNREACHED_TABLES, seed))
+      for (const key of drawSample(unreached.get(table) ?? [], 1, seed))
         selected.push({ key, group: "unreached" });
   }
   if (selected.length === 0) throw new ConfirmEmptySetError();
@@ -709,29 +709,37 @@ export interface ConfirmationSample {
   readonly disagreementKeys: readonly string[];
 }
 
-/** R1427: what BC said of the tables that no test reached on v3. */
+/**
+ * R1427: what BC said of the tables that no test reached on v3: one mutant per table. `sent` is the sum of `agreed`,
+ * `notMeasured`, `stubKilled` and the four lists. A test counts as one that did not pass on v3 only when the v3 report SAYS so
+ * (`unsupportedTests`, `notRunAtBaseline`); every other test, an unnamed one included, counts against the rule.
+ */
 export interface ConfirmationUnreached {
   /** Tables with such mutants in the v3 report, and those no mutant was sent for (more than `CONFIRM_UNREACHED_TABLES`, or
    *  `--confirm-noted only-alone`). */
   readonly tables: number;
   readonly tablesLeftOut: number;
   readonly sent: number;
-  /** BC ran no test that killed it: `survived` or `no-coverage`. The final verdict stays v3's `no-coverage`. */
+  /** BC's coverage placed no test in the table either, so BC ran every green test, and none killed it. */
   readonly agreed: number;
-  /** BC scored `error`: not measured. */
+  /** BC scored `error` or `no-coverage`: it ran nothing against the mutant. */
   readonly notMeasured: number;
-  /** Killed on BC by a test that passed on v3, or by one whose v3 result is not known: the rule was WRONG for that table. */
-  readonly contradicted: readonly ConfirmationUnreachedKill[];
-  /** Killed on BC by a test v3 refused or that failed there. v3 could not ask it, so the rule said nothing about it. */
-  readonly killedByOtherTest: readonly ConfirmationUnreachedKill[];
   /** R1121 stub kills: they say nothing about the rule. */
   readonly stubKilled: number;
+  /** Killed on BC by a test that is not known to have failed on v3: the rule was WRONG for that table. */
+  readonly contradicted: readonly ConfirmationUnreachedRow[];
+  /** Not killed, but BC's own coverage puts such a test in the table. So v3's coverage missed the table. */
+  readonly reachedOnBc: readonly ConfirmationUnreachedRow[];
+  /** Killed on BC by a test that did not pass on v3: the rule said nothing about that test. */
+  readonly killedByOtherTest: readonly ConfirmationUnreachedRow[];
+  /** Not killed, and on BC only tests that did not pass on v3 reach the table. */
+  readonly reachedByOtherTest: readonly ConfirmationUnreachedRow[];
 }
-export interface ConfirmationUnreachedKill {
+export interface ConfirmationUnreachedRow {
   readonly key: string;
-  readonly file: string;
-  /** Absent: BC's report names none. */
-  readonly killingTest?: string;
+  readonly table: string;
+  /** The killing test, or the tests BC's coverage placed. Empty: BC's report names none. */
+  readonly tests: readonly string[];
 }
 
 /** `dependency-symbols-differ`: the two runs read different dependency symbol builds (PR-177). */
@@ -847,8 +855,8 @@ export function mergeConfirmation(p: MergeInput): Confirmation {
       };
     }
     if (group === "unreached" && !isKill(b.verdict) && b.verdict !== "error") {
-      // R1427: BC agrees that no test notices it. BC scores such a mutant `survived` after running every test, which is not a
-      // gap in the tests that ran, so v3's `no-coverage` stays and the mutant stays out of the score.
+      // R1427: no test on BC notices it. Whether BC agrees that no test REACHES it is `unreachedOf`'s question. A `survived`
+      // here says nothing about a weak test on v3, so v3's `no-coverage` stays and the mutant stays out of the score.
       return {
         ...base,
         group,
@@ -918,51 +926,68 @@ function unreachedOf(
   const tables = unreachedByTable(v3).size;
   if (tables === 0) return undefined;
   const sent = mutants.filter((m) => m.group === "unreached");
-  const kills = sent.filter((m) => isKill(m.bcVerdict ?? ""));
-  const real = kills.filter((m) => !m.flags.includes("linux-rdlc-stub"));
-  // Only a test KNOWN not to have passed on v3 is outside what the rule said. An unresolved name, or a v3 report that does
-  // not list its tests, counts against the rule.
-  const green = lower(v3.baselinePassed);
-  const otherTest = (m: ConfirmationMutant): boolean => {
-    const row = bcByKey.get(m.key);
-    const killer = row === undefined ? undefined : resolveKiller(row);
-    return (
-      killer !== undefined && v3.baselinePassed !== undefined && !green.has(killer.toLowerCase())
-    );
+  // Not `baselinePassed`: it leaves out a pass whose flag state al-runner's daemon does not give (R949).
+  const notPassed = lower([...v3.unsupportedTests, ...(v3.notRunAtBaseline ?? [])]);
+  const others = (tests: readonly string[]): boolean =>
+    tests.length > 0 && tests.every((t) => notPassed.has(t.toLowerCase()));
+  const out = {
+    agreed: 0,
+    notMeasured: 0,
+    stubKilled: 0,
+    contradicted: [] as ConfirmationUnreachedRow[],
+    reachedOnBc: [] as ConfirmationUnreachedRow[],
+    killedByOtherTest: [] as ConfirmationUnreachedRow[],
+    reachedByOtherTest: [] as ConfirmationUnreachedRow[],
   };
-  const killOf = (m: ConfirmationMutant): ConfirmationUnreachedKill => ({
-    key: m.key,
-    file: m.file,
-    ...(m.killingTest !== undefined ? { killingTest: m.killingTest } : {}),
-  });
-  return {
-    tables,
-    tablesLeftOut: tables - new Set(sent.map((m) => m.file)).size,
-    sent: sent.length,
-    agreed: sent.filter((m) => !isKill(m.bcVerdict ?? "") && m.bcVerdict !== "error").length,
-    notMeasured: sent.filter((m) => m.bcVerdict === "error").length,
-    contradicted: real.filter((m) => !otherTest(m)).map(killOf),
-    killedByOtherTest: real.filter(otherTest).map(killOf),
-    stubKilled: kills.length - real.length,
-  };
+  for (const { key } of sent) {
+    const b = bcByKey.get(key);
+    if (b === undefined) throw new Error(`confirm: the unreached row ${key} has no BC row`);
+    const rowOf = (tests: readonly string[]) => ({ key, table: unreachedTableOf(b), tests });
+    if (isKill(b.verdict)) {
+      const killer = resolveKiller(b) ?? b.killingTest;
+      const tests = killer !== undefined ? [killer] : [];
+      if (isStubKill(b)) out.stubKilled += 1;
+      else (others(tests) ? out.killedByOtherTest : out.contradicted).push(rowOf(tests));
+    } else if (b.verdict !== "survived") out.notMeasured += 1;
+    else if (b.coverageAttribution === "all-green") out.agreed += 1;
+    else
+      (others(b.coveringTests) ? out.reachedByOtherTest : out.reachedOnBc).push(
+        rowOf(b.coveringTests),
+      );
+  }
+  return { tables, tablesLeftOut: tables - sent.length, sent: sent.length, ...out };
 }
 
 /** R1427: what the merge prints of it. A contradiction comes first of all lines (`renderConfirmation`). */
 function unreachedLines(u: ConfirmationUnreached): { first: string[]; rest: string[] } {
-  const named = (ks: readonly ConfirmationUnreachedKill[]) =>
-    ks.map((k) => `${k.file} by ${k.killingTest ?? "a test BC's report does not name"}`).join("; ");
+  const named = (rows: readonly ConfirmationUnreachedRow[]) =>
+    rows
+      .map((r) => {
+        const [first, ...more] = r.tests;
+        return `${r.table} by ${first ?? "a test BC's report does not name"}${more.length > 0 ? ` and ${more.length} more` : ""}`;
+      })
+      .join("; ");
+  const what = [
+    ...(u.contradicted.length > 0
+      ? [`BC killed ${u.contradicted.length} of them: ${named(u.contradicted)}`]
+      : []),
+    ...(u.reachedOnBc.length > 0
+      ? [`on BC a test reaches ${u.reachedOnBc.length} of the tables: ${named(u.reachedOnBc)}`]
+      : []),
+  ];
+  const other = [...u.killedByOtherTest, ...u.reachedByOtherTest];
   return {
     first:
-      u.contradicted.length === 0
+      what.length === 0
         ? []
         : [
-            `UNREACHED-TABLE RULE CONTRADICTED (R1427): BC killed ${u.contradicted.length} mutant(s) that al-runner did not run because no test had a line in the table: ${named(u.contradicted)}. A test that passed on al-runner reaches that table, so al-runner's coverage missed it. Do not trust the other no-coverage mutants of these tables; run them on bcdev, and report it.`,
+            `UNREACHED-TABLE RULE CONTRADICTED (R1427): al-runner did not run these mutants because no test had a line in the table, but ${what.join("; and ")}. The al-runner report does not say that this test failed there, so its coverage missed the table. Do not trust the other no-coverage mutants of these tables: run them on bcdev, and report it.`,
           ],
     rest: [
-      `tables no test reached on al-runner (R1427): ${u.sent} mutant(s) sent, one per table, of ${u.tables} table(s)${u.tablesLeftOut > 0 ? `; ${u.tablesLeftOut} table(s) were left out` : ""}; ${u.agreed} not killed on BC, which agrees, ${u.notMeasured} not measured, ${u.stubKilled} platform-stub kill(s)`,
-      ...(u.killedByOtherTest.length > 0
+      `tables no test reached on al-runner (R1427): ${u.sent} mutant(s) sent, one per table, of ${u.tables} table(s)${u.tablesLeftOut > 0 ? `; ${u.tablesLeftOut} table(s) were left out` : ""}; ${u.agreed} agreed (BC's coverage places no test there either, and no test killed it), ${u.notMeasured} not measured, ${u.stubKilled} platform-stub kill(s)`,
+      ...(other.length > 0
         ? [
-            `${u.killedByOtherTest.length} of them were killed on BC by a test that did not pass on al-runner: ${named(u.killedByOtherTest)}. This does not contradict the rule: al-runner could not finish that test.`,
+            `${other.length} of these tables are reached on BC only by a test that did not pass on al-runner (${u.killedByOtherTest.length} mutant(s) killed): ${named(other)}. This does not contradict the rule.`,
           ]
         : []),
     ],

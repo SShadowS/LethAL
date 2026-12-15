@@ -39,9 +39,13 @@ export function unreachedTableNote(baseline: readonly Row[]): string {
 export const isUnreachedTable = (m: Pick<MutantOutcome, "verdict" | "failureNote">): boolean =>
   m.verdict === "no-coverage" && (m.failureNote ?? "").includes(V3_UNREACHED_TABLE_TAG);
 
+/** The table it stands in, for counting and for a reader: a file can declare several. */
+export const unreachedTableOf = (m: Pick<MutantOutcome, "file" | "codeunitName">): string =>
+  `${m.codeunitName} (${m.file})`;
+
 /** The summary line, from the recorded rows; `undefined` when there is none. */
 export function unreachedTableLine(
-  mutants: readonly Pick<MutantOutcome, "verdict" | "failureNote" | "file">[],
+  mutants: readonly Pick<MutantOutcome, "verdict" | "failureNote" | "file" | "codeunitName">[],
 ): string | undefined {
   const rows = mutants.filter(isUnreachedTable);
   if (rows.length === 0) return undefined;
@@ -50,7 +54,7 @@ export function unreachedTableLine(
     ...new Set(rows.map((m) => (m.failureNote ?? "").replace(V3_UNREACHED_TABLE_TAG, "").trim())),
   ];
   return (
-    `TABLES NO PASSING TEST REACHED: ${rows.length} table trigger mutant(s) in ${new Set(rows.map((m) => m.file)).size} file(s) did not run and read no-coverage, ` +
-    `so they are not in the score (R1427). Before, they ran every test and counted as survived. ${notes.join(" | ")}`
+    `TABLES NO PASSING TEST REACHED: ${rows.length} table trigger mutant(s) in ${new Set(rows.map(unreachedTableOf)).size} table(s) did not run and read no-coverage, ` +
+    `so they are not in the score (R1427). ${notes.join(" | ")}`
   );
 }

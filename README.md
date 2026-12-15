@@ -570,13 +570,14 @@ lethal confirm-merge v3.json bc.json --out confirmed.json
 ```
 
 The BC run deploys only: the noted survivors, the `no-coverage` rows whose note says v3 refused the
-covering tests, and a seeded sample (default 30) of unnoted survivors. The sample re-measures, for
-your project, how often an unnoted survivor is wrong. `--confirm-sample 0` turns it off.
+covering tests, one `no-coverage` mutant per table that no test reached on v3 (`[v3-no-test-in-table]`, above; at most 12 tables),
+and a seeded sample (default 30) of unnoted survivors. The sample re-measures, for
+your project, how often an unnoted survivor is wrong. `--confirm-sample 0` turns the sample off, not the others.
 
-It also sends one `no-coverage` mutant per table that no test reached on v3 (note `[v3-no-test-in-table]`, see below), for at
-most 12 tables, also with `--confirm-sample 0`. Each of them runs every passing test on BC. When BC does not kill it, the two agree and it
-stays `no-coverage`. When a test that passed on al-runner kills it, the merge says so in its first line: al-runner's coverage
-missed that table, so do not trust its other `no-coverage` mutants. `--confirm-noted only-alone` sends none of them.
+**A table no test reached, on BC.** The two runs agree only when BC's own coverage places no test in the table either: BC then runs every
+passing test against the mutant, and none kills it. When a test kills it on BC, or BC's coverage puts one in the table, the merge says so in its
+first line, unless the v3 report says that this test did not pass there: al-runner's coverage missed that table, so do not trust its other
+`no-coverage` mutants. Without a kill the mutant stays `no-coverage` either way. `--confirm-noted only-alone` sends none of them.
 
 On a large project the noted survivors can be thousands. `--confirm-noted only-alone` sends only those marked
 `[v3-only-alone-tests]`, and no `no-coverage` row; the sample stays the same and can then cost more than the marked rows (`--confirm-sample 0` leaves it out). It is a cheaper first look, not a proof

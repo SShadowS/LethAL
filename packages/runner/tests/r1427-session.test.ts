@@ -237,7 +237,7 @@ describe("R1427: a session where no test has a line in the table", () => {
     expect(r.report.untargetedTriggerCount).toBe(0);
     const text = renderConsole(r.report);
     expect(text).toContain(
-      `TABLES NO PASSING TEST REACHED: ${s.tables} table trigger mutant(s) in 1 file(s)`,
+      `TABLES NO PASSING TEST REACHED: ${s.tables} table trigger mutant(s) in 1 table(s)`,
     );
     expect(text).not.toContain("COVERAGE FALLBACK");
   });
@@ -305,7 +305,24 @@ describe("R1427: history and resume", () => {
     expect(s.table(b).verdict).toBe("no-coverage");
   });
 
-  // Red: drop `!killed(m)` from `unreachedRule`.
+  // Red: look only at the resumed run, or at the kills it can carry.
+  test("a kill in an OLDER run of the chain counts too: the resumed run stopped before that batch", async () => {
+    const s = await setup();
+    const kills: World = { killsTable: ["T2"] };
+    const a = await s.run({ ...DOUBT, ...kills });
+    s.store.db.run("UPDATE runs SET finished_at = NULL WHERE id = ?", [a.id]);
+    const b = await s.run({ ...DOUBT, ...kills }, { resume: "last" });
+    expect(b.error).toBeUndefined();
+    // As a run that stopped before it wrote anything of the table.
+    s.store.db.run("DELETE FROM mutants WHERE run_id = ? AND file LIKE '%T.Table%'", [b.id]);
+    s.store.db.run("UPDATE runs SET finished_at = NULL WHERE id = ?", [b.id]);
+    const c = await s.run(kills, { resume: "last", acceptBaselineDrift: true });
+    expect(c.error).toBeUndefined();
+    expect(s.store.resumeChain(c.id).runs).toEqual([c.id, b.id, a.id]);
+    expect(s.table(c).verdict).toBe("killed");
+  });
+
+  // Red: drop the stored kills from `unreachedRule`.
   test("a mutant the resumed run killed is never turned into no-coverage", async () => {
     const s = await setup();
     const a = await s.run({ ...DOUBT, killsTable: ["T2"] });
