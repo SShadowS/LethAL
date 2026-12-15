@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { V3LegFailure, judgeShapedSessions } from "../itest/al-runner-v3-gate";
 import {
+  SR_EMPTY_TEST,
   SR_FILES,
   SR_FIRST_FILES,
   SR_FIRST_SOURCES_SHA256,
@@ -13,9 +14,11 @@ import {
   SR_SHAPED_CODEUNIT,
   SR_SOURCES_SHA256,
   type SrReport,
+  judgeEmptyTestAnswers,
   judgeShapedFirst,
   judgeShapedLeg,
   srSourcesSha256,
+  tapServe,
 } from "../itest/alrunner-v3-legs";
 import { PENDING_FIRST_RECORD } from "../itest/baseline-guard";
 import { GATE_WARNINGS } from "../itest/gate-expected";
@@ -105,7 +108,7 @@ describe("PR-537: leg SR", () => {
   });
 
   // R1431: SR's app must not run the setup in its first test, or the main pass kills the recheck's targets.
-  test("SR's app is the pair with one test more, which comes first and calls no Initialize", () => {
+  test("SR's app is the pair after a test that calls no Initialize; SR-first's is the pair before an empty test", () => {
     const path = "tests/src/ShapedPairTests.Codeunit.al";
     const testsOf = (files: Readonly<Record<string, string>>) =>
       (files[path] ?? "")
@@ -116,26 +119,92 @@ describe("PR-537: leg SR", () => {
       ["A_SetupRuns", true],
       [SR_KILLER, true],
     ];
-    expect(testsOf(SR_FIRST_FILES)).toEqual(pair);
+    expect(testsOf(SR_FIRST_FILES)).toEqual([...pair, [SR_EMPTY_TEST, false]]);
+    expect(SR_FIRST_FILES[path]).toContain(`procedure ${SR_EMPTY_TEST}()\n    begin\n    end;\n}`);
     expect(testsOf(SR_FILES)).toEqual([["FirstTest_NoSetup", false], ...pair]);
     expect({ ...SR_FILES, [path]: "" }).toEqual({ ...SR_FIRST_FILES, [path]: "" });
   });
 
-  describe("R1431: session SR-first, the pair alone", () => {
+  describe("R1434: SR-first reads al-runner's own answers", () => {
+    const row = (method: string, status = "pass") => ({
+      type: "test",
+      name: `Codeunit76250.${method}`,
+      status,
+    });
+    const answer = (entries: readonly string[], status = "pass") =>
+      [
+        row("A_SetupRuns"),
+        row(SR_KILLER),
+        row(SR_EMPTY_TEST, status),
+        {
+          type: "summary",
+          perTestCoverage: entries.map((m) => ({ test: `Codeunit76250.${m}`, coverage: [] })),
+        },
+      ].map((l) => JSON.stringify(l));
+    const good = answer(["A_SetupRuns", SR_KILLER]);
+
+    test("no entry for the empty test passes, and an answer without coverage is not judged", () => {
+      const mutant = [row(SR_EMPTY_TEST), { type: "summary" }].map((l) => JSON.stringify(l));
+      expect(judgeEmptyTestAnswers(['{"ready":true}', ...good, "", ...mutant])).toEqual([]);
+    });
+
+    // Red: judge an answer whose request left the first test out.
+    test("an answer without a row of the first test is not judged, and does not count", () => {
+      const without = answer([SR_KILLER]).slice(1);
+      expect(judgeEmptyTestAnswers([...good, ...without])).toEqual([]);
+      expect(judgeEmptyTestAnswers(without)[0]).toContain("shows nothing about R1434");
+    });
+
+    // Red: drop the count of judged answers, or one of the three readings.
+    test("an entry for it, none for the first test, a red row, and no such answer at all each fail", () => {
+      for (const [lines, got] of [
+        [answer(["A_SetupRuns", SR_KILLER, SR_EMPTY_TEST]), "pass/1/1"],
+        [answer([SR_KILLER]), "pass/0/0"],
+        [answer(["A_SetupRuns"], "fail"), "fail/1/0"],
+      ] as const)
+        expect(judgeEmptyTestAnswers([...good, ...lines])[0]).toContain(`${got}, pre-committed`);
+      expect(judgeEmptyTestAnswers(good.slice(0, 2))[0]).toContain("shows nothing about R1434");
+    });
+
+    test("tapServe passes every byte on and keeps whole lines, also when a chunk ends inside a character", async () => {
+      const bytes = new TextEncoder().encode("één\ntwo\n");
+      const cut = [bytes.slice(0, 1), bytes.slice(1, 7), bytes.slice(7)];
+      const none = (async function* () {})() as AsyncIterable<Uint8Array>;
+      const lines: string[] = [];
+      const spawn = tapServe(
+        () => ({
+          write: () => {},
+          kill: () => {},
+          stderr: none,
+          stdout: (async function* () {
+            yield* cut;
+          })(),
+        }),
+        lines,
+      );
+      const got: number[] = [];
+      for await (const c of spawn(["x"]).stdout) got.push(...c);
+      expect(got).toEqual([...bytes]);
+      expect(lines).toEqual(["één", "two"]);
+    });
+  });
+
+  describe("R1431: session SR-first, the pair and an empty test", () => {
+    const LATER = [SR_KILLER, "C_RunsNothing"].map((t) => `${SR_SHAPED_CODEUNIT}.${t}`);
     const FIRST: SrReport = {
       mutants: ["M0001", "M0002", "M0003", "M0004"].map((code) => ({
         ...site(code),
         verdict: "killed",
         killingTest: SR_KILLER,
         killReproduced: true,
-        coveredByStart: [`${SR_SHAPED_CODEUNIT}.${SR_KILLER}`],
+        coveredByStart: LATER,
       })),
       shapedRecheck: { targets: 0, killed: 0, baselineTests: 0 },
       validity: { caveats: [] },
     };
     const judge = (r: SrReport) => judgeShapedFirst(r, SR_FIRST_SOURCES_SHA256);
 
-    test("its sources are the pair SR had until amendment 3, and its table passes", () => {
+    test("its sources are the pre-committed ones, and its table passes", () => {
       expect(srSourcesSha256(SR_FIRST_FILES)).toBe(SR_FIRST_SOURCES_SHA256);
       expect(judge(FIRST)).toEqual([]);
       expect(judgeShapedFirst(FIRST, SR_SOURCES_SHA256)[0]).toContain("generated sources' sha256");
@@ -149,14 +218,10 @@ describe("PR-537: leg SR", () => {
       ["a shapedRecheck mark", { shapedRecheck: { shapedCodeunits: [SR_SHAPED_CODEUNIT] } }],
       ["no added test", { coveredByStart: undefined }],
       ["another added test", { coveredByStart: [`${SR_SHAPED_CODEUNIT}.A_SetupRuns`] }],
+      ["no empty test among the added", { coveredByStart: LATER.slice(0, 1) }],
       [
         "one added test too many",
-        {
-          coveredByStart: [
-            `${SR_SHAPED_CODEUNIT}.A_SetupRuns`,
-            `${SR_SHAPED_CODEUNIT}.${SR_KILLER}`,
-          ],
-        },
+        { coveredByStart: [`${SR_SHAPED_CODEUNIT}.A_SetupRuns`, ...LATER] },
       ],
     ])("a row with %s fails", (_n, over) => {
       const [first, ...rest] = FIRST.mutants;

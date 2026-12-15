@@ -26,12 +26,13 @@ Measured (`/coord/handoff/PR-882/onrun/run-1`, `/coord/handoff/PR-886/run-2`, ed
   A first test refused before it starts still has its own entry, with the login and `OnRun` lines in it, one-shot
   (`/coord/handoff/PR-886/raw2/out-2.txt`) and through the daemon (`/coord/handoff/PR-886/raw2/daemon.log`).
 - **An entry that gives LethAL an empty map is a known, empty start:** the test ran lines, but none in the app under test.
-- **No entry for the first row is an unknown start.** al-runner gives the first test of a codeunit request an entry in every measured case, so a missing one is a lost answer:
-  - an empty body: an entry without a file (`/coord/handoff/PR-892/rule.md`);
+- **No entry for the first row is an unknown start.** A missing one can be a lost answer, with the login's and `OnRun`'s lines in it. **Corrected 2026-12-15 (PR-892):** this point first said that al-runner gives the first
+  test an entry in every measured case. It does not when nothing at all ran before the test or in it. Measured:
+  - an empty body: an entry without a file in apps with `application` in app.json (`/coord/handoff/PR-892/rule.md`), NO entry in an app without it, without login code and without `OnRun` (`/coord/handoff/PR-892/probe8.out`);
   - a refused test, in a whole codeunit, in a batch and alone: an entry (`/coord/handoff/PR-892/probe5.out`);
   - a test refused before it starts: an entry too (`/coord/handoff/PR-886/raw2/out-2.txt`, `raw2/daemon.log`).
 - **An unknown start is never silent.** When the first row has no entry, when two entries have its name, or when the answer's coverage is unavailable, a warning names the
-  codeunit. No case of this is known. A green row with no entry stops the session, as before.
+  codeunit. No case of this is known for a first test that is not green. A green row with no entry stops the session, as before.
 - **Only al-runner v3 has start lines.** The BC backends run one method per `RunTests`, with coverage on around it (read in the code, not run).
 
 Over-running is the price. The lines of the first test's own body also go to the other tests, because al-runner does not say which

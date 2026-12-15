@@ -164,3 +164,18 @@ From an independent review. No figure of amendment 3 moves; both sources and bot
 - **SR-first, the recheck's `baselineTests` is 0.** Read in the code: with no target, `shaped-recheck.ts` returns before it starts a nested session.
 - **The order:** SR is judged, and its failures printed, before SR-first starts (`judgeShapedSessions`). When SR failed and SR-first throws, the leg is a gate failure that names SR's. When SR
   passed, SR-first's error keeps its own class. This replaces "Both are judged before either fails the leg" for a second session that throws.
+
+## Amendment 5 (2026-12-15, before the next live run of the leg): an empty test in SR-first (PR-892, R1434)
+
+SR does not change. SR-first's test codeunit gets a third test, `C_RunsNothing`, with an empty body. al-runner gives such a test no coverage entry when it is not its codeunit's first, and
+until R1434's fix that stopped the session at baseline. One comment line in the source says so.
+- **Predicted:** all of amendments 3 and 4, but `coveredByStart` of each mutant is `[Shaped Pair Tests.B_ValueIsRight, Shaped Pair Tests.C_RunsNothing]`.
+- **The sources' sha256:** `ada7bf53a2fbdbb6937fca8d02d7a970576d64eb7c8029307e1302ad981457c2`.
+- **The raw answer** (`judgeEmptyTestAnswers`): at least one daemon answer with per-test coverage has a row of `A_SetupRuns` and a green one of `C_RunsNothing`, and each such answer has no entry for
+  `C_RunsNothing` and one for `A_SetupRuns`. Without that the session would pass on a build that gives the test an entry, and show nothing.
+- **SR-first's main pass takes its baseline through a daemon** (`daemonBaseline`), as the CLI does. Until now it ran one-shot, and no daemon answer had coverage to read. SR stays one-shot. Predicted from the code, nothing
+  measured yet:
+  - The warning set stays `["al-runner-v3-test-data-off"]`. The session has one test codeunit, so that one is its own cross-check sample. The one-shot answer is kept and no daemon answer is served, so there is no
+    `al-runner-v3-serve-flagged-unknown` and no `baselineFlaggedUnknown`. The leg sets no memory headroom, so no guard line.
+  - A difference between the two answers would add `al-runner-v3-baseline-daemon-dropped`, and the leg fails on that.
+  - The recheck's `baselineTests` stays 0: without a target no nested session starts. The echo drop stays off, as the gate's config sets it. Verdicts, killer and reproduction do not move.
