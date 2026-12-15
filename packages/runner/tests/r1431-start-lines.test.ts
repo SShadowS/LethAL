@@ -379,8 +379,6 @@ type Name = "T1" | "T2" | "T3";
 const named = (...names: Name[]) => names.map((n) => `Sandbox Tests.${n}`);
 
 interface World {
-  /** Procedures by test. Default: T1 runs P1 and P2, T2 runs P2, T3 runs nothing. */
-  readonly covers?: Partial<Record<Name, readonly string[]>>;
   /** T1 is the request's first test, so T2 and T3 name it. Default true; false is an older LethAL's baseline. */
   readonly marks?: boolean;
   /** T1's baseline row. Default green. */
@@ -396,14 +394,19 @@ interface World {
 class Stub implements ExecutionBackend {
   readonly ran: { readonly mutant: string; readonly test: string }[] = [];
   resumeRunsBaseline = true;
-  recheckReusedBaseline: () => Promise<string | undefined>;
+  recheckReusedBaseline: ExecutionBackend["recheckReusedBaseline"] & {};
+  /** What the session handed the re-check: each stored row's coverage text. */
+  storedCoverage: ReadonlyMap<string, string> = new Map();
   baselineRuns = 0;
   private active: string | null = null;
   constructor(
     private readonly w: World,
     private readonly procOf: (mutantId: string) => string | undefined,
   ) {
-    this.recheckReusedBaseline = async () => (w.reuse === true ? undefined : "it differs");
+    this.recheckReusedBaseline = async (_state, stored) => {
+      this.storedCoverage = stored;
+      return w.reuse === true ? undefined : "it differs";
+    };
   }
   capabilities(): BackendCapabilities {
     return {
@@ -429,7 +432,7 @@ class Stub implements ExecutionBackend {
   }
   private baselineRow(ref: TestMethodRef): TestVerdict {
     const name = ref.method as Name;
-    const covers = { T1: ["P1", "P2"], T2: ["P2"], T3: [], ...this.w.covers };
+    const covers = { T1: ["P1", "P2"], T2: ["P2"], T3: [] };
     const coverage: CoverageMap = {
       granularity: "procedure",
       entries: covers[name].map((procedure) => ({ ...ENTRY, procedure })),
@@ -663,6 +666,19 @@ describe("R1431: a session", () => {
     expect(b.rows.every((r) => r.carried === 1)).toBe(true);
     expect(s.of(b, "P1")).toEqual(s.of(a, "P1"));
     expect(b.rows.map((r) => r.started)).toEqual(a.rows.map((r) => r.started));
+  });
+
+  test("a timed-out first test's kept lines survive the store: the re-check gets them, and a reused baseline still adds", async () => {
+    const s = await setup();
+    const a = await s.run({ first: "timeout" });
+    s.store.db.run("UPDATE runs SET finished_at = NULL WHERE id = ?", [a.id]);
+    const b = await s.run({ first: "timeout", reuse: true }, { resume: "last" });
+    expect(b.error).toBeUndefined();
+    expect(b.backend.baselineRuns).toBe(0);
+    const t1 = JSON.parse(b.backend.storedCoverage.get("codeunit79100.t1") ?? "null");
+    expect(t1?.entries).toHaveLength(2);
+    expect(s.of(b, "P2")).toEqual(s.of(a, "P2"));
+    expect(s.of(b, "P2")?.byStart).toEqual(named("T3"));
   });
 
   test("a snapshot of format 3 is not reused: the baseline runs again", async () => {
