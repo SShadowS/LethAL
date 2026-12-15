@@ -115,6 +115,7 @@ import type {
 } from "./backend";
 import {
   STOP_HUNG_SESSIONS_OFF_TEXT,
+  V3_ECHO_ONLY_CUT_NOTE,
   isBcServer,
   isBcdev,
   isBcdevClient,
@@ -18342,6 +18343,13 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
             !readerNotes.includes(v.readerNote)
           )
             readerNotes.push(v.readerNote);
+          // PR-885 (R1430)
+          if (
+            v.outcome === "pass" &&
+            v.echoOnlyCut === true &&
+            !readerNotes.includes(V3_ECHO_ONLY_CUT_NOTE)
+          )
+            readerNotes.push(V3_ECHO_ONLY_CUT_NOTE);
           // R934: the test's own time where the backend measured it. On al-runner `durationMs` is the whole
           // call's (the whole request on serve), so summing it per covering test multiplied it. A row with
           // no own figure is charged its call's wall ONCE per call, not once per row (R963).

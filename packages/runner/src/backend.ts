@@ -151,6 +151,10 @@ export interface FencedCoverageEvidence {
   readonly objects: number;
 }
 
+/** PR-885 (R1430): the tag, and the note, on a survivor of which a covering pass came from a cut echoed answer. */
+export const V3_ECHO_ONLY_CUT_TAG = "[v3-echo-only-cut]";
+export const V3_ECHO_ONLY_CUT_NOTE = `${V3_ECHO_ONLY_CUT_TAG} a covering test's pass came from an al-runner answer cut at another test's timeout, so only the echo at its group's head shows that this mutant was active (R1430)`;
+
 export interface TestVerdict {
   readonly ref: TestMethodRef;
   readonly outcome: TestOutcome;
@@ -356,6 +360,11 @@ export interface TestVerdict {
    * moves a verdict. Internal only; absent on every backend but v3.
    */
   readonly readerNote?: string;
+  /**
+   * PR-885 (R1430): on a `pass` under a mutant, the row came from a v3 answer cut at a timeout, so its group rests on one
+   * echo (`V3_ECHO_ONLY_CUT_NOTE`, a survivor's `failureNote`). Never moves a verdict. Internal only.
+   */
+  readonly echoOnlyCut?: true;
   /**
    * R639: on a `runner-refused` row under a mutant, the test whose timeout was the call's first
    * not-run row and came before this one (R978: or whose plain failure was the call's first row that

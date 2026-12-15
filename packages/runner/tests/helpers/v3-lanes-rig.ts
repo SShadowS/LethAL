@@ -147,7 +147,8 @@ export interface ServeCtl {
   honorExcludes?: boolean;
   /**
    * PR-679: put `resourcesHash` on each entry summary. `correct` is the digest of the entry's own resources
-   * (al-runner's recipe); return it, a wrong text, or `undefined` to leave the field out. Absent: no field.
+   * (al-runner's recipe); return it, a wrong text, or `undefined` to leave the field out. Absent: `correct`,
+   * as every build from 2dc353892 on answers (PR-885).
    */
   hash?: (entry: string, correct: string, request: number) => string | undefined;
   /** PR-865: rewrites a request's whole answer (its lines, in order) before it is sent. */
@@ -300,7 +301,11 @@ function fakeServe(ctl: ServeCtl) {
             for (const r of shown) lines.push(testLine(cu, r, String(e.id)));
             const hash = neverRan
               ? undefined
-              : ctl.hash?.(String(e.id), resourcesDigest(e.resources as Record<string, string>), n);
+              : (ctl.hash ?? ((_entry: string, correct: string) => correct))(
+                  String(e.id),
+                  resourcesDigest(e.resources as Record<string, string>),
+                  n,
+                );
             per.push({
               type: "entrySummary",
               entry: e.id,
