@@ -59,6 +59,32 @@ import {
   v3DefectWarnings,
   v3DefectsGone,
 } from "../src/al-runner-v3-contract";
+import { COVERAGE_PROBES, V3_COVERAGE_FACTS } from "../src/al-runner-v3-coverage-facts";
+
+/** R1427: a right answer to a coverage fact's app (found by its folder), one-shot or serve: rows and coverage document. */
+function coverageAnswer(dir: string): {
+  tests: Record<string, unknown>[];
+  perTestCoverage: { test: string; coverage: unknown[] }[];
+} | null {
+  const p = COVERAGE_PROBES.find((x) => x.fact === folderName(dir));
+  if (p === undefined) return null;
+  const row = {
+    pass: { status: "pass" },
+    fail: { status: "fail", message: "red on purpose" },
+    refused: { status: "error", notRun: true, message: "NotRun: out-of-scope: http" },
+    timeout: { status: "error", notRun: true, message: "Test exceeded 3s timeout." },
+  };
+  return {
+    tests: p.want.map((w) => ({ name: w.name, ...row[w.outcome] })),
+    perTestCoverage: p.want.map((w) => ({
+      test: w.name,
+      coverage: w.lines.map((l) => {
+        const [file, line] = l.split(":");
+        return { file: `${dir}/src/${file}`, statements: [{ line: Number(line), hits: 1 }] };
+      }),
+    })),
+  };
+}
 
 /**
  * PR-363: a fake manifest of `V3_KEEP_APP_FAMILIES` family apps, each with one case (`stream-never-created`, whose
@@ -197,6 +223,11 @@ function fakeV3(over: Over = {}): SpawnFn {
     if (key === "cu50656-shared-n2") burnCalls += 1;
     const o = over[key]?.(a);
     if (o !== undefined) return { stderr: "", ...o };
+    const covered = coverageAnswer(a.at(-1) ?? "");
+    if (covered !== null) {
+      await writeFile(val("--coverage-json"), JSON.stringify({ ...covered, coverage: [] }));
+      return { exitCode: 1, stdout: JSON.stringify({ tests: covered.tests }), stderr: "" };
+    }
     if (has("--coverage-json")) {
       const cov = val("--coverage-json");
       const cu = val("--codeunit");
@@ -725,6 +756,10 @@ function earlierKillerAnswer(req: Record<string, unknown>): CapAnswer {
   return { tests: [A, { name: EARLIER_KILLER_B, entry: e?.id, ...B }], summary: {} };
 }
 
+/** R1427: is this serve request a coverage fact's? */
+const isCoverageRequest = (q: Record<string, unknown>): boolean =>
+  Array.isArray(q.sourcePaths) && coverageAnswer(String(q.sourcePaths[0])) !== null;
+
 /** R1390: is this serve request the tail-cut-keeps-rows fact's? */
 const isTailCutRequest = (q: Record<string, unknown>): boolean =>
   Array.isArray(q.sourcePaths) && folderName(String(q.sourcePaths[0])) === TAIL_CUT_FACT;
@@ -818,18 +853,24 @@ function fakeServe(
             capFact === "stop-groups" ||
             capFact === STOP_EARLIER_KILLER_FACT ||
             capFact === TAIL_CUT_FACT ||
+            isCoverageRequest(req) ||
             isEntryRequest(req))
         ) {
           // PR-114a: a capability fact's request (its own scratch folder is named for it). PR-342: and stop-groups'. PR-442: and the entry facts'. PR-452: and stop-groups-earlier-killer's.
+          const covered = coverageAnswer(
+            String((req.sourcePaths as unknown[] | undefined)?.[0] ?? ""),
+          );
           const def = isEntryRequest(req)
             ? entryAnswer(req)
-            : capFact === "stop-groups"
-              ? stopGroupsAnswer(req)
-              : capFact === STOP_EARLIER_KILLER_FACT
-                ? earlierKillerAnswer(req)
-                : capFact === TAIL_CUT_FACT
-                  ? tailCutAnswer(req)
-                  : capabilityAnswer(capFact ?? "", req);
+            : covered !== null
+              ? { tests: covered.tests, summary: { perTestCoverage: covered.perTestCoverage } }
+              : capFact === "stop-groups"
+                ? stopGroupsAnswer(req)
+                : capFact === STOP_EARLIER_KILLER_FACT
+                  ? earlierKillerAnswer(req)
+                  : capFact === TAIL_CUT_FACT
+                    ? tailCutAnswer(req)
+                    : capabilityAnswer(capFact ?? "", req);
           const ans = o.cap?.(capFact ?? "", req, def) ?? def;
           const send = (a: CapAnswer): void => {
             if ("hang" in a) late = a.hang;
@@ -928,8 +969,8 @@ describe("R645: the probe's v3 processes run in its scratch dir, not the caller'
     // PR-114a: serve-keep-reasons' daemon and the capability facts' daemon; PR-340: and the carry fact's own; PR-342: and stop-groups'.
     // PR-363: and one fresh daemon per family app, after serve-keep-reasons' own (now 4 + V3_KEEP_APP_FAMILIES)
     // PR-442: and the entry facts' two (login replay off, on); PR-452: and stop-groups-earlier-killer's; R1390: and tail-cut-keeps-rows' six
-    // R1389: and serve-keep-clean's two per app, the main one included
-    expect(serveCwds).toHaveLength(13 + V3_KEEP_APP_FAMILIES + 2 * (1 + V3_KEEP_APP_FAMILIES));
+    // R1389: and serve-keep-clean's two per app, the main one included; R1427: and one per coverage fact
+    expect(serveCwds).toHaveLength(16 + V3_KEEP_APP_FAMILIES + 2 * (1 + V3_KEEP_APP_FAMILIES));
     for (const c of serveCwds) {
       expect(c).toBeDefined();
       expect(c).not.toBe(process.cwd());
@@ -1082,9 +1123,11 @@ describe("R612 serve-keep-reasons: a warn fact that pins V3_SERVE_SAFE_REFUSALS 
       ...Array.from({ length: 5 + V3_KEEP_APP_FAMILIES }, () => serveArgv), // PR-452: + stop-groups-earlier-killer's
       // R1390: tail-cut-keeps-rows' six, with the session's BC version (al-runner's sequence rules depend on it)
       ...Array.from({ length: 6 }, () => [...serveArgv, "--bc-version", BC, "--no-download"]),
+      // R1427: the three coverage facts', with the entry facts' argv
+      ...V3_COVERAGE_FACTS.map(() => entryArgv),
       entryArgv,
       entryArgv,
-      // R1389: serve-keep-clean's two per app (kept, fresh), started as serve-keep-reasons' are
+      // R1389: serve-keep-clean's two per app (kept, fresh), started as serve-keep-reasons' are.
       ...Array.from({ length: 2 * (1 + V3_KEEP_APP_FAMILIES) }, () => serveArgv),
     ]);
     const run = s.requests.filter(
@@ -1094,6 +1137,7 @@ describe("R612 serve-keep-reasons: a warn fact that pins V3_SERVE_SAFE_REFUSALS 
         !isStopGroupsRequest(q) &&
         !isEarlierKillerRequest(q) &&
         !isTailCutRequest(q) &&
+        !isCoverageRequest(q) &&
         !isEntryRequest(q) &&
         keepCleanAppOf(q) === undefined &&
         !String((q.sourcePaths as string[])[0]).startsWith(`${FAKE_KEEP_DIR}/`),
@@ -1546,6 +1590,7 @@ describe("§8 the contract probe", () => {
     expect(v3ContractRefusals(r)).toEqual([]);
     expect(r.facts.map((f) => f.fact).sort()).toEqual(
       [
+        ...V3_COVERAGE_FACTS,
         "batch-sequential-carry",
         "version",
         "unknown-flag-rejected",
@@ -1632,6 +1677,7 @@ describe("PR-114a: the eight capability facts", () => {
       STOP_GROUPS_FACT,
       STOP_EARLIER_KILLER_FACT,
       TAIL_CUT_FACT,
+      ...V3_COVERAGE_FACTS,
       ...V3_ENTRY_FACTS,
       "serve-keep-clean",
     ]);
@@ -1797,11 +1843,12 @@ describe("PR-114a: the eight capability facts", () => {
       STOP_GROUPS_FACT,
       STOP_EARLIER_KILLER_FACT,
       TAIL_CUT_FACT,
+      ...V3_COVERAGE_FACTS,
       ...V3_ENTRY_FACTS,
       "serve-keep-clean",
     ])
       expect(r.facts.find((x) => x.fact === n)?.verdict, n).toBe("matches");
-    expect(r.facts.length).toBe(55);
+    expect(r.facts.length).toBe(58);
     expect(classifyLegC(r.facts, V3_DEFECT_FACTS, V3_LEG_C_FACTS).outcome).toBe("pass");
   });
 
@@ -1817,8 +1864,8 @@ describe("PR-114a: the eight capability facts", () => {
     // the next fact, and every other, reads as if nothing had happened: a fresh daemon after the timeout
     for (const n of V3_CAPABILITY_FACTS.filter((x) => x !== "batch-no-cross-singleinstance"))
       expect(f(n)?.verdict, n).toBe("matches");
-    // R1389: last, serve-keep-clean's two per app
-    expect(serve.argvs.length).toBe(14 + V3_KEEP_APP_FAMILIES + 2 * (1 + V3_KEEP_APP_FAMILIES)); // serve-keep-reasons, then PR-363's family daemons, the capability daemon, its replacement, the carry fact's daemon, stop-groups', stop-groups-earlier-killer's (PR-452), tail-cut-keeps-rows' six (R1390), the two entry daemons (PR-442)
+    // R1389: last, serve-keep-clean's two per app; R1427: 14 + one per coverage fact
+    expect(serve.argvs.length).toBe(17 + V3_KEEP_APP_FAMILIES + 2 * (1 + V3_KEEP_APP_FAMILIES)); // serve-keep-reasons, then PR-363's family daemons, the capability daemon, its replacement, the carry fact's daemon, stop-groups', stop-groups-earlier-killer's (PR-452), tail-cut-keeps-rows' six (R1390), the two entry daemons (PR-442)
   });
 
   test("batch-onrun-excluded-no-carry: diverged when the excluded OnRun writer's row reaches the batch", async () => {
@@ -1981,7 +2028,7 @@ describe("PR-114a: the eight capability facts", () => {
         seen.set(name, readFileSync(join(dir, "src", "Batch.Codeunit.al"), "utf8"));
       return def;
     });
-    expect(r.facts.length).toBe(55);
+    expect(r.facts.length).toBe(58);
     expect([...seen.keys()].sort()).toEqual([...V3_CAPABILITY_FACTS, V3_CARRY_FACT].sort());
     // PR-342: stop-groups' own AL, ids 50781-50785 (its own scratch folder, so the carry fact's 50780s do not meet it).
     const stopIds = [...(stopAl ?? "").matchAll(/^codeunit (\d+) /gm)].map((m) => Number(m[1]));
@@ -2571,7 +2618,7 @@ describe("§8 the contract probe, continued", () => {
       kind: "contract",
       verdict: "matches",
     });
-    expect(r.facts.length).toBe(55);
+    expect(r.facts.length).toBe(58);
     expect(classifyLegC(r.facts, V3_DEFECT_FACTS, V3_LEG_C_FACTS).outcome).toBe("pass");
   });
 
@@ -2920,7 +2967,7 @@ describe("R639 (pre-commitment r9): leg C's BC readings", () => {
   });
 
   // Red (PR-452): drop the `stopEarlierKillerFact` push in runV3ContractProbe, or set V3_LEG_C_FACTS back to 52.
-  test("P10 (R590, r13; PR-114a; PR-340; PR-342; PR-442; PR-452; R1390; R1389): 55 facts, 9 defect, 18 contract, 1 warn, 27 capability-kind (8 + the carry fact + stop-groups + stop-groups-earlier-killer + tail-cut-keeps-rows + 14 entry facts + serve-keep-clean); the old counts 54, 53, 52, 38, 37, 36 and 28 are gate-fail", async () => {
+  test("P10 (R590, r13; PR-114a; PR-340; PR-342; PR-442; PR-452; R1390; R1389; R1427): 58 facts, 9 defect, 18 contract, 1 warn, 30 capability-kind (3 coverage facts + 8 + the carry fact + stop-groups + stop-groups-earlier-killer + tail-cut-keeps-rows + 14 entry facts + serve-keep-clean); the old counts 54, 53, 52, 38, 37, 36 and 28 are gate-fail", async () => {
     const r = await probe();
     const kinds = (k: string) => r.facts.filter((f) => f.kind === k).length;
     expect([
@@ -2929,8 +2976,9 @@ describe("R639 (pre-commitment r9): leg C's BC readings", () => {
       kinds("contract"),
       kinds("warn"),
       kinds("capability"),
-    ]).toEqual([55, 9, 18, 1, 27]);
-    expect(V3_LEG_C_FACTS).toBe(55);
+    ]).toEqual([58, 9, 18, 1, 30]);
+    expect(V3_LEG_C_FACTS).toBe(58);
+    expect(classifyLegC(r.facts, V3_DEFECT_FACTS, 55).outcome).toBe("gate-fail");
     expect(classifyLegC(r.facts, V3_DEFECT_FACTS, 54).outcome).toBe("gate-fail");
     expect(classifyLegC(r.facts, V3_DEFECT_FACTS, 53).outcome).toBe("gate-fail");
     expect(classifyLegC(r.facts, V3_DEFECT_FACTS, 52).outcome).toBe("gate-fail");
@@ -3594,7 +3642,8 @@ describe("PR-340: the carry fact batch-sequential-carry", () => {
         // R1390: before those two, tail-cut-keeps-rows' six (mutant-daemon env too).
         // R1389: after them, serve-keep-clean's two per app (mutant-daemon env, login replay off).
         const keepClean = 2 * (1 + V3_KEEP_APP_FAMILIES);
-        expect(envs).toHaveLength(6 + 6 + 1 + V3_KEEP_APP_FAMILIES + keepClean);
+        // R1427: between the tail cut's six and the entry facts' two, one per coverage fact (a baseline's env: no variable).
+        expect(envs).toHaveLength(6 + 6 + 3 + 1 + V3_KEEP_APP_FAMILIES + keepClean);
         expect(
           envs
             .slice(-2 - keepClean, -keepClean)
@@ -3610,6 +3659,7 @@ describe("PR-340: the carry fact batch-sequential-carry", () => {
           undefined,
           undefined,
           ...Array.from({ length: 6 }, () => "1"),
+          ...V3_COVERAGE_FACTS.map(() => undefined),
           "1",
           "1",
           ...Array.from({ length: keepClean }, () => "1"),
@@ -4233,6 +4283,11 @@ describe("R1390: the tail-cut-keeps-rows fact (gate-only, and a diverged fails t
     });
     expect(r.facts.some((x) => x.fact === TAIL_CUT_FACT)).toBe(false);
     expect(s.requests.some(isTailCutRequest)).toBe(false);
+    // R1427: nor the coverage facts. Red: push `coverageFacts` outside the same guard.
+    expect(r.facts.some((x) => (V3_COVERAGE_FACTS as readonly string[]).includes(x.fact))).toBe(
+      false,
+    );
+    expect(s.requests.some(isCoverageRequest)).toBe(false);
   });
 });
 
@@ -4507,6 +4562,7 @@ describe("PR-363: serve-keep-reasons' per-family apps, each on its own fresh dae
             !isStopGroupsRequest(q) &&
             !isEarlierKillerRequest(q) &&
             !isTailCutRequest(q) &&
+            !isCoverageRequest(q) &&
             !isEntryRequest(q),
         ),
       ).toBe(false);
