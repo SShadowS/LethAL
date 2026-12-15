@@ -21,6 +21,11 @@ If stage 2 drags, stage 1 is merged by itself; otherwise one VERIFY and one gate
 
 **Where:** in `runSession`, directly after `scoreBatch` returns, whatever it returns. By then every lane has settled, and confirm runs, tail stability runs, coverage windows and single re-asks are over: they all run inside
 `scoreBatch`. The backend gets one new optional method, `proveBatchEnd()`, which runs the bound check for every lane. bcdev does not have it.
+**With [[R1434]] (an empty test's coverage):** the baseline can read a test's source after its answer. It reads the file first and runs the bound check after it, so a file that changed stops the run as a changed file.
+
+**Pre-commitment for stage 1's v3 gate** (written before the run; control: the saved rows of PR-888's gate, at 1450ff1c0): every row of every leg is equal, but for timings and numbers inside failure texts. One exception, from R1434's new empty test: in `SR-first` the lists of
+tests (`coveringTests`, `coveredByStart`) may also hold `C_RunsNothing`. Its 4 mutants stay killed, by the same test.
+
 Speculative baseline calls are sent earlier, inside `deploy`. They are used only if the bytes before and after them equal the proof, so they need no A of their own.
 
 **The other places that send requests:**
