@@ -1776,6 +1776,39 @@ describe("R885: demo data, on the one-shot path", () => {
       }
   });
 
+  // alc writes the file at every compile. Red: drop the exception; or leave out the warning; or warn for every name; or forget
+  // app.json, so that the feature can be switched off during a run.
+  test("R1435: alc's own translation file never stops a run; where its name is not known the run warns once; switching the feature stops it", async () => {
+    for (const [platform, file, warns] of [
+      ["linux", "A: B.g.xlf", 0],
+      ["win32", "whatever alc writes.g.xlf", 1],
+    ] as const) {
+      const l = await layout();
+      const app = { id: "ff7935bb-9fe2-4f7a-adf3-aa7132a41fe7", name: "A: B" };
+      const write = (features: string[]) =>
+        writeFile(join(l.testDir, "app.json"), JSON.stringify({ ...app, features }));
+      await write(["TranslationFile"]);
+      await mkdir(join(l.testDir, "Translations"));
+      const b = backendOf(l, fakeV3(allPass).spawn, fakeAlc().io);
+      b.seams.platform = platform;
+      const said: string[] = [];
+      b.setNotify((code) => said.push(code));
+      await b.resumeInputs();
+      for (const text of ["one", "two"]) {
+        await b.deploy(l.batch);
+        await writeFile(join(l.testDir, "Translations", file), text);
+        await b.proveBatchEnd();
+      }
+      await b.resumeInputs();
+      expect([
+        platform,
+        said.filter((c) => c === "al-runner-v3-translation-files-not-compared").length,
+      ]).toEqual([platform, warns]);
+      await write([]);
+      await expect(b.deploy(l.batch)).rejects.toThrow("app.json (changed)");
+    }
+  });
+
   // Red: keep the project's path as it was given; or match an own file by its path as given; or compare the licence here.
   test("R1435: a test project reached through a link: alc gets the real folder, an own file never counts, a touched outside resource passes and a changed one does not", async () => {
     const l = await layout();

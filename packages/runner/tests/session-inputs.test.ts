@@ -50,6 +50,49 @@ test("every file of the project is listed, an unknown one too; .al, app.json and
   expect(await keys(dir)).toEqual([".alpackages/Sym.app", "README.md", "Res/a.txt", "odd.zzz"]);
 });
 
+// Each name and each way to write the feature was compiled with alc on Linux (`/coord/handoff/PR-893/gxlf2.log`).
+// Red: except every *.g.xlf; or without the feature; or only with its usual letter case; or keep the `/` in the name; or meet
+// alc's file again through a resource folder around the project.
+test("only the translation file that alc itself writes is left out, and only with the feature TranslationFile", async () => {
+  const on = ["TranslationFile"];
+  const cases: [string, unknown, string, NodeJS.Platform, boolean][] = [
+    ["My Tests", on, "My Tests", "linux", true],
+    ["My Tests", ["NoImplicitWith", "translationfile"], "My Tests", "linux", true],
+    ["My Tests", [" TranslationFile "], "My Tests", "linux", false],
+    ["My Tests", ["GenerateCaptions"], "My Tests", "linux", false],
+    ["My Tests", undefined, "My Tests", "linux", false],
+    ["A/B", on, "AB", "linux", true],
+    ["A: B? *|<>", on, "A: B? *|<>", "linux", true],
+    ["My Tests", on, "Old Name", "linux", false],
+    ["My Tests", on, "my tests", "linux", false],
+    ["My Tests", on, "my tests", "win32", true],
+    ["My Tests", on, "Old Name", "win32", false],
+    ["A: B", on, "Old Name", "win32", true],
+    ["A: B", undefined, "Old Name", "win32", false],
+  ];
+  for (const [name, features, file, platform, leftOut] of cases) {
+    const dir = await project({ name, features, resourceFolders: ["../"] }, [
+      `Translations/${file}.g.xlf`,
+      "Translations/da-DK.xlf",
+      "Translations/old/Deep.g.xlf",
+      "Root.g.xlf",
+    ]);
+    const got = [...(await listTestInputs(dir, NONE, false, platform)).keys()].sort();
+    expect([name, features, file, platform, got]).toEqual([
+      name,
+      features,
+      file,
+      platform,
+      [
+        "Root.g.xlf",
+        ...(leftOut ? [] : [`Translations/${file}.g.xlf`]),
+        "Translations/da-DK.xlf",
+        "Translations/old/Deep.g.xlf",
+      ].sort(),
+    ]);
+  }
+});
+
 // Red: list inside the project only; or leave an outside `.al` out (there it is a resource).
 test("resource folders and a logo outside the project are listed by their path from it; a missing folder is no error", async () => {
   const dir = await project(

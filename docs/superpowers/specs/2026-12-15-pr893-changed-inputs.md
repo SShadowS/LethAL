@@ -68,8 +68,15 @@ alc DID open a stray `notes.txt` at the project's root, which shows why a file t
 - **`TranslationFile` on:** alc writes the same new file each time, and the packages differ only in the build time. The old content reaches nothing.
 - **`TranslationFile` off:** alc does not write the file and packs the old one as it is, even when it is no XML.
 
-**The exception (stage 2; ruled by the orchestrator):** only the file that alc itself writes, `Translations/<App>.g.xlf`, and only when the project's `app.json` has the feature `TranslationFile`. Every other `*.g.xlf` stays compared, unless it is measured that it
-never reaches the package with the feature on. In doubt about how `features` is written: as if it were off. `app.json` is compared itself, so switching the feature during a run stops the run; one test pins that.
+**The exception (stage 2; ruled by the orchestrator):** only the file that alc itself writes, `Translations/<App>.g.xlf`, and only when the project's `app.json` has the feature `TranslationFile`. Every other `*.g.xlf` stays compared.
+`app.json` is compared itself, so switching the feature during a run stops the run; one test pins that.
+**Measured for it** (`gxlf2.sh`, `/coord/handoff/PR-893/gxlf2.log`; alc 18.1.43 on Linux, the feature on):
+- **A second `*.g.xlf` is packed as it is,** even when it is no XML. So it stays compared.
+- **The file's name** is the app's name, letter for letter, with `/` left out. That holds for dots, `&`, `%`, brackets, quotes, Danish letters and `\ : * ? < > |`. With a space at both ends alc refuses the project (AL1053).
+- **The feature** counts in any letter case, also beside others. With spaces around it alc does not write the file. A text in place of the list is an error (AL1044).
+
+**On Windows** a file name cannot have `\ : * ? " < > |`, and what alc writes then is not measured. For an app with such a name every `*.g.xlf` directly in `Translations/` is left out, and the session warns (`al-runner-v3-translation-files-not-compared`).
+Stopping would be worse: alc writes its file in every run, so such a project could never finish one (ruled by the orchestrator).
 
 **LethAL's own files are an exception too, by their exact path:** the report, the progress file, the results database with its side files, and the run's config file. A resource folder such as `"../"` can hold them, and today's rule already stops on them inside the project.
 

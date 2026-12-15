@@ -13,16 +13,50 @@ import { LINK_EXCUSED_DIRS, assertNoUnexcusedLinks, realPathOf, walkFilesSync } 
 
 const slashes = (p: string): string => p.replaceAll("\\", "/");
 
-/** The exceptions: anything under `.vscode`, `.git` or `node_modules`. A new one needs proof that neither tool opens it. */
+/**
+ * The exceptions: anything under `.vscode`, `.git` or `node_modules`, and alc's own translation file (`xlfOfAlc`). A new one
+ * needs proof that neither tool opens it.
+ */
 const excepted = (rel: string): boolean =>
   rel.split("/").some((p) => LINK_EXCUSED_DIRS.includes(p.toLowerCase()));
 
 const underGit = (rel: string): boolean => rel.toLowerCase().split("/").includes(".git");
 
-/** The folders and the logo that the test project's app.json names, as written there. */
-function namedInAppJson(testDir: string): { folders: string[]; logo: string | undefined } {
+/**
+ * The exception for the one file that alc writes into the project on every compile: `Translations/<App>.g.xlf`, only with the
+ * feature TranslationFile, as alc reads it (any letter case, not trimmed). alc packs every other `*.g.xlf`, and this one too
+ * without the feature, so those stay compared. alc leaves `/` out of the name and keeps the rest (measured on Linux). Windows
+ * cannot have some characters in a file name, and what alc writes then is not known: there every `*.g.xlf` of the folder is
+ * excepted (`guessed`, and the session warns), because a run that compares alc's own file could never end.
+ */
+function xlfOfAlc(
+  app: { features?: unknown; name?: unknown },
+  platform: NodeJS.Platform,
+): { covers: (key: string) => boolean; guessed: boolean } {
+  const on =
+    Array.isArray(app.features) &&
+    app.features.some((f) => typeof f === "string" && f.toLowerCase() === "translationfile");
+  if (!on || typeof app.name !== "string") return { covers: () => false, guessed: false };
+  if (platform !== "win32") {
+    const file = `Translations/${app.name.replaceAll("/", "")}.g.xlf`;
+    return { covers: (key) => key === file, guessed: false };
+  }
+  if (/[\\:*?"<>|]/.test(app.name))
+    return { covers: (key) => /^translations\/[^/]+\.g\.xlf$/i.test(key), guessed: true };
+  const file = `Translations/${app.name.replaceAll("/", "")}.g.xlf`.toLowerCase();
+  return { covers: (key) => key.toLowerCase() === file, guessed: false };
+}
+
+/** Whether the project's `*.g.xlf` files are left out because alc's own one cannot be named (see `xlfOfAlc`). */
+export const xlfIsGuessed = (
+  projectDir: string,
+  platform: NodeJS.Platform = process.platform,
+): boolean => readAppJson(realPathOf(resolve(projectDir)), platform).xlf.guessed;
+
+/** What the test project's app.json says about its files: the folders and the logo as written there, and alc's own file. */
+function readAppJson(testDir: string, platform: NodeJS.Platform) {
   const path = join(testDir, "app.json");
-  let app: { resourceFolders?: unknown; logo?: unknown };
+  let app: { resourceFolders?: unknown; logo?: unknown; features?: unknown; name?: unknown };
   try {
     app = JSON.parse(readFileSync(path, "utf8").replace(/^﻿/, ""));
   } catch (err) {
@@ -35,6 +69,7 @@ function namedInAppJson(testDir: string): { folders: string[]; logo: string | un
       (f): f is string => typeof f === "string" && f !== "",
     ),
     logo: typeof app.logo === "string" && app.logo !== "" ? app.logo : undefined,
+    xlf: xlfOfAlc(app, platform),
   };
 }
 
@@ -49,18 +84,23 @@ export async function listTestInputs(
   projectDir: string,
   own: ReadonlySet<string>,
   withSha: boolean,
+  platform: NodeJS.Platform = process.platform,
 ): Promise<Map<string, OtherFile>> {
   const testDir = realPathOf(resolve(projectDir));
+  const { folders, logo, xlf } = readAppJson(testDir, platform);
   const out = await listOtherFiles(
     testDir,
-    (rel) => rel.toLowerCase() === "app.json" || excepted(rel) || own.has(resolve(testDir, rel)),
+    (rel) =>
+      rel.toLowerCase() === "app.json" ||
+      xlf.covers(slashes(rel)) ||
+      excepted(rel) ||
+      own.has(resolve(testDir, rel)),
     withSha,
   );
   const keyOf = (path: string) => slashes(relative(testDir, path));
   // Listed above already, unless an exception hides it: app.json names it, so it is read.
   const listed = (key: string) =>
     key !== ".." && !key.startsWith("../") && !isAbsolute(key) && !excepted(key);
-  const { folders, logo } = namedInAppJson(testDir);
   for (const folder of folders) {
     const base = resolve(testDir, slashes(folder));
     if (listed(keyOf(base)) || underGit(keyOf(base))) continue;
@@ -71,6 +111,7 @@ export async function listTestInputs(
     for (const f of walk.files) {
       const path = join(base, f);
       if (excepted(slashes(f)) || own.has(join(real, f)) || keyOf(path) === "app.json") continue;
+      if (xlf.covers(keyOf(path))) continue; // a folder around the project, such as `../`, meets alc's file again
       out.set(keyOf(path), otherFileOf(path, withSha));
     }
   }

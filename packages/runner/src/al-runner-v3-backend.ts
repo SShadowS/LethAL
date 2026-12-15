@@ -273,6 +273,7 @@ import {
   inputsDigest,
   listTestInputs,
   sortedRecord,
+  xlfIsGuessed,
 } from "./session-inputs";
 import type { ResumeInputs } from "./store";
 import {
@@ -4048,6 +4049,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   private latchBy: { readonly mutantId: string; readonly why: string } | undefined;
   /** R766 (b): test seams only; production leaves it empty. */
   readonly seams: {
+    /** R1435: the platform whose file names `listTestInputs` assumes for alc's translation file. */
+    platform?: NodeJS.Platform;
     /** Forces `sleepRuleRetiredForParallel()`. */
     sleepRuleRetired?: boolean;
     /** PR-344 (tests only): no tail pack, so each tail alone call is its own request, as before. */
@@ -5360,6 +5363,11 @@ export class AlRunnerV3Backend implements ExecutionBackend {
 
   private async readInputs(): Promise<SessionInputs> {
     const t = await this.readTestDir();
+    if (xlfIsGuessed(this.cfg.testDir, this.seams.platform))
+      this.notify(
+        "al-runner-v3-translation-files-not-compared",
+        "[lethal] al-runner-v3-translation-files-not-compared: the test app's name has a character that Windows does not allow in a file name, so LethAL cannot tell which *.g.xlf file the AL compiler writes. A change of the *.g.xlf files in the test project's Translations folder during this run is not noticed (R1435).",
+      );
     const deps = await listDeps(this.cfg.packagesDir, true);
     return sessionInputsOf({ ...t, testDirHash: t.testScan.hash, deps });
   }
@@ -8684,7 +8692,12 @@ export class AlRunnerV3Backend implements ExecutionBackend {
    */
   private async readTestDir(): Promise<TestDirRead> {
     const testScan = await scanTestDir(this.cfg.testDir);
-    const testOther = await listTestInputs(this.cfg.testDir, this.ownFiles, true);
+    const testOther = await listTestInputs(
+      this.cfg.testDir,
+      this.ownFiles,
+      true,
+      this.seams.platform,
+    );
     const bytes = await readFile(join(this.cfg.testDir, "app.json"));
     return {
       testScan,
@@ -9019,7 +9032,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     const testOtherDrift = await linkIsUnproven(
       otherFilesDrift(
         this.cfg.testDir,
-        listTestInputs(this.cfg.testDir, this.ownFiles, false),
+        listTestInputs(this.cfg.testDir, this.ownFiles, false, this.seams.platform),
         proof.testOther,
       ).then((d) => d ?? ""),
       "the test dir after the alc proof",
