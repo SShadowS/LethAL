@@ -3102,6 +3102,7 @@ export async function coverageFacts(env: V3ProbeEnv, root: string): Promise<V3Fa
         name: String(t.name),
         status: String(t.status),
         notRun: t.notRun === true,
+        message: typeof t.message === "string" ? t.message : "",
         lines: lines.get(String(t.name)),
       })),
     };
@@ -3116,6 +3117,8 @@ export async function coverageFacts(env: V3ProbeEnv, root: string): Promise<V3Fa
         "--isolation",
         "test",
         ...settings,
+        "--test-timeout-secs",
+        String(SERVE_TEST_TIMEOUT_S),
         "--coverage-json",
         cov,
         dir,
@@ -3143,7 +3146,12 @@ export async function coverageFacts(env: V3ProbeEnv, root: string): Promise<V3Fa
         env.serveDeadlineMs ?? SERVE_DEADLINE_MS,
       );
       return answer(
-        a.tests.map((t) => ({ name: t.name, status: t.status, notRun: t.notRun })),
+        a.tests.map((t) => ({
+          name: t.name,
+          status: t.status,
+          notRun: t.notRun,
+          message: t.message,
+        })),
         a.summary,
       );
     } finally {
