@@ -47,6 +47,7 @@ import {
 } from "node:fs/promises";
 import { freemem } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
+import { initParser } from "@lethal/engine";
 import {
   CONTROL_REGISTER_FILENAME,
   CONTROL_SELECTOR_FILENAME,
@@ -125,6 +126,12 @@ import {
   v3ContractSummary,
   v3DefectWarnings,
 } from "./al-runner-v3-contract";
+import {
+  bodyUnproven,
+  entryDamage,
+  missingEntryRefusal,
+  missingEntryUnproven,
+} from "./al-runner-v3-empty-test";
 import {
   AlRunnerV3EntriesRefusedError,
   ENTRIES_CHUNK_CAP,
@@ -9340,16 +9347,12 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     // reaches is not read as a suite gap. With no entry (refused before it started): no coverage.
     const kept =
       this.isBaselineCall(lane) && call.noCoverage !== true
-        ? this.baselineCoverageOf(lane, row, call.rows, call.coverage)
+        ? await this.baselineCoverageOf(lane, row, call.rows, call.coverage)
         : {};
     const { coverage, startCoverage } = kept;
-    if (coverage === "unavailable") {
-      // A contract failure on an unmutated call: never read as "covered nothing" (which would
-      // make its mutants no-coverage), so the session stops.
-      throw new Error(
-        `al-runner-v3: coverage is on and v3's --coverage-json gave no per-test coverage for ${row.name} (${call.coverage.kind === "unavailable" ? call.coverage.why : "no single per-test entry"}); refusing rather than reading it as "covered nothing" (R586 §6)`,
-      );
-    }
+    // A contract failure on an unmutated call: never read as "covered nothing" (which would
+    // make its mutants no-coverage), so the session stops.
+    if (kept.refusal !== undefined) throw new Error(kept.refusal);
     const rowVerdict = withoutUntrustedCpuStop(
       v3RowVerdict(ref, row, call.stopSeconds, call.wallMs, coverage, call.callId),
       this.cfg.measure !== undefined,
@@ -9919,22 +9922,41 @@ export class AlRunnerV3Backend implements ExecutionBackend {
    * `OnRun` lines are in them. A row that is alone in its request is its own first row and needs neither.
    * al-runner can run a test that the session does not measure (one that discovery does not list). When that is the first
    * row, it gets no baseline row to keep its lines, so each later row keeps a copy of them as its own `startCoverage`.
+   * PR-892 (R1434): a green row without an entry is read as one with an EMPTY entry when the answer and the source both
+   * prove that it ran nothing; else `refusal` says why not. That entry is never written into `doc`: every comparison of
+   * two answers must see what v3 sent.
    */
-  private baselineCoverageOf(
+  private async baselineCoverageOf(
     lane: Lane,
     row: V3Row,
     rows: readonly V3Row[],
     doc: V3CoverageRead,
-  ): { readonly coverage?: CoverageMap | "unavailable"; readonly startCoverage?: CoverageMap } {
+  ): Promise<{
+    readonly coverage?: CoverageMap;
+    readonly startCoverage?: CoverageMap;
+    readonly refusal?: string;
+  }> {
     const ofCodeunit = rows.filter((r) => r.codeunit === row.codeunit);
     const [first] = ofCodeunit;
     const keeps = v3BaselineCoverage(row);
     if (keeps === "none" && (first !== row || ofCodeunit.length === 1)) return {};
-    const read = this.coverageOf(lane, row.name, doc);
+    let read = this.coverageOf(lane, row.name, doc);
+    if (read === "unavailable" && keeps === "required") {
+      const body = await this.testBodyUnproven(lane, row);
+      const why = missingEntryUnproven(row, rows, doc) ?? body;
+      if (why !== undefined || doc.kind === "unavailable") {
+        const exitHelps = body === undefined && entryDamage(row, rows, doc) === undefined;
+        return { refusal: missingEntryRefusal(row.name, why ?? "no coverage", exitHelps) };
+      }
+      read = this.coverageOf(lane, row.name, {
+        ...doc,
+        perTestCoverage: [{ test: row.name, coverage: [] }],
+      });
+    }
     if (read === undefined) return {};
-    // A first row with no entry keeps no start lines: al-runner gives the first test of a codeunit request an entry even
-    // when its body is empty (measured, R1431), so the answer lost it, and the session warns that the start is unknown.
-    if (read === "unavailable") return keeps === "required" ? { coverage: read } : {};
+    // A first row with no entry keeps no start lines: the entry may be lost, with the login's and `OnRun`'s lines in it, so
+    // the session warns that the start is unknown. (al-runner leaves it out when nothing ran before or in the test, R1434.)
+    if (read === "unavailable") return {};
     if (keeps === "none") return { startCoverage: read };
     if (first === undefined || first === row) return { coverage: read };
     const coverage = { ...read, startedBy: first.method };
@@ -9945,6 +9967,32 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     return start === undefined || start === "unavailable"
       ? { coverage }
       : { coverage, startCoverage: start };
+  }
+
+  /** PR-892: `bodyUnproven` on the test's file as it is on disk, which must still be the bytes v3 ran (`checkBound`). */
+  private async testBodyUnproven(lane: Lane, row: V3Row): Promise<string | undefined> {
+    const method = row.method.toLowerCase();
+    const refs = (this.suitePerCodeunit.get(row.codeunit) ?? []).filter(
+      (t) => t.method.toLowerCase() === method,
+    );
+    const [ref] = refs;
+    // Two refs: two files declare the test (in opposite `#if` arms), and LethAL cannot say which one was compiled.
+    if (refs.length !== 1 || ref?.file === undefined || ref.line === undefined)
+      return "LethAL does not know where its source is";
+    const path = join(this.realTestDir ?? resolve(this.cfg.testDir), ref.file);
+    let source: string;
+    try {
+      source = await readFile(path, "utf8");
+    } catch (err) {
+      return `its file could not be read (${err instanceof Error ? err.message : String(err)})`;
+    }
+    await this.checkBound(lane);
+    await initParser();
+    return bodyUnproven(source, {
+      codeunitId: ref.codeunitId,
+      method: ref.method,
+      line: ref.line,
+    });
   }
 
   private coverageOf(
@@ -10531,12 +10579,12 @@ export class AlRunnerV3Backend implements ExecutionBackend {
           const passing = got.rows.some((r) => r.status === "pass" && !r.notRun);
           for (const r of got.rows) {
             // as `runOn` reads it
-            const kept = this.baselineCoverageOf(lane, r, got.rows, got.coverage);
-            const { coverage: now, startCoverage } = kept;
             const was = storedCoverage.get(`codeunit${id}.${r.method}`.toLowerCase());
             if (was === undefined) continue; // a test the session does not measure (TestPage-skipped, out of scope)
+            const kept = await this.baselineCoverageOf(lane, r, got.rows, got.coverage);
+            const { coverage: now, startCoverage } = kept;
             if (
-              now === "unavailable" ||
+              kept.refusal !== undefined ||
               baselineCoverageText({
                 ...(now !== undefined ? { coverage: now } : {}),
                 ...(startCoverage !== undefined ? { startCoverage } : {}),

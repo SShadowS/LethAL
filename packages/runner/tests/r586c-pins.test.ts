@@ -195,7 +195,7 @@ describe("R586c pins: the table", () => {
 // Leg C
 // ---------------------------------------------------------------------------------------------
 
-/** The 58 facts as alpha.5 read them: the 3 coverage facts, 9 defect, 18 contract, 1 warn, 8 capability, the carry fact, stop-groups, the 14 entry facts, stop-groups-earlier-killer, tail-cut-keeps-rows and serve-keep-clean (all matches). */
+/** The 59 facts as alpha.5 read them: the 4 coverage facts, 9 defect, 18 contract, 1 warn, 8 capability, the carry fact, stop-groups, the 14 entry facts, stop-groups-earlier-killer, tail-cut-keeps-rows and serve-keep-clean (all matches). */
 function alpha5Facts(): { fact: string; verdict: string; measured?: string }[] {
   const facts: { fact: string; verdict: string; measured?: string }[] = [];
   for (const d of V3_DEFECT_FACTS) {
@@ -236,8 +236,8 @@ const runC = (facts: ReturnType<typeof alpha5Facts>, withPin = true) =>
   );
 
 describe("R586c leg C: the pin", () => {
-  test("the 58 facts: 3 coverage, 9 defect, 18 contract, 1 warn, 8 capability, the carry fact (no pin entry), stop-groups, 14 entry facts, stop-groups-earlier-killer, tail-cut-keeps-rows, serve-keep-clean", () => {
-    expect(V3_LEG_C_FACTS).toBe(58);
+  test("the 59 facts: 4 coverage, 9 defect, 18 contract, 1 warn, 8 capability, the carry fact (no pin entry), stop-groups, 14 entry facts, stop-groups-earlier-killer, tail-cut-keeps-rows, serve-keep-clean", () => {
+    expect(V3_LEG_C_FACTS).toBe(59);
     expect(alpha5Facts().length).toBe(V3_LEG_C_FACTS);
   });
   test("C-pin-1: alpha.5's readings with the pin pass, with seven pinned lines and no held line", () => {

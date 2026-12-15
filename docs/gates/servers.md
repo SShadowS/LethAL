@@ -10,6 +10,17 @@ and has its own proof table: see [bc4](#bc4-bc-29) below.
 `CRONUS International Ltd.` (not the DK `CRONUS Danmark A/S` that Cronus28 had). Tenant `default`, instance `BC`,
 Basic authentication.
 
+**`bc3` has another SQL image since 2026-12-15:** `bclan/mssql-fts:16.0.4305.5`, with Full-Text Search, the image that `bc4` has (kraken, q-20261215T203854-e6aa46c4; coord PR-894). BC stays 28.4.53241.56646.
+- **Why:** an app with a text-optimized index (Continia Customer Onboarding 30.0.0.0) was refused there with HTTP 422. With the new image it installs.
+- **Proof on it:** `itest:bcdev` reproduced its frozen figures on 2026-12-15, LethAL 40145eae6, after a full restart and setup (`/coord/handoff/PR-894/bc/prove-bcdev.log`). The other gates have not run on this image.
+- **What changes:** a test that inserts a company no longer fails at once there. Such a test broke `bc4`'s tier (R1113). LethAL leaves these tests out of a BC run by default (`--keep-company-tests` runs them).
+
+**`bc3` and `bc4` refuse new connections to the internet since 2026-12-15 21:03Z** (kraken, q-20261215T205838-51c398ac). Local networks, SQL, OData and the dev endpoint work.
+- **Why:** tests of a real app asked an outside service for a login.
+- **Every restart of `bc3` or `bc4` removes the block, and kraken puts it back.** After a restart, start no run with a real app (Document Output, Continia) there before kraken has confirmed it. The fixture gates do not need it.
+- **`bc1` and `bc2` are not blocked:** no run with a real app there without asking first.
+- **Comparing with an older run:** a test that fetched something now sees a refused connection, where it saw an answer or a login error.
+
 **The default host moved back to server1** on 2026-11-05, after the owner's restart pointed the new configs at `bc1`
 there (R806). All three are allocated to lethal, and every gate is proven on them under today's fixtures (R-813, see
 the proof tables below). The allocation in `/coord/machine/allocation.json` was set by hand, on the owner's word: a
@@ -736,8 +747,8 @@ nothing about them changes.
     Server Full-Text Search component is not installed").
   - **The owner's fix** (q-20261117T183405-4c6fee36): bc4-sql-1 was recreated on `bclan/mssql-fts:16.0.4305.5`
     (`FULLTEXTSERVICEPROPERTY('IsFullTextInstalled')=1`), and bc4-bc-1 restarted, giving a fresh CRONUS.
-  - **The database is in memory:** a host restart loses it, and so do the apps. bc1-bc3 are unchanged and have no Full-Text
-    Search.
+  - **The database is in memory:** a host restart loses it, and so do the apps. bc1 and bc2 are unchanged and have no Full-Text
+    Search. bc3 has it since 2026-12-15 (see [The servers](#the-servers)).
   - **A BC-only restart is never safe on the bclan servers** (owner, q-20261117T220300-9c964f63, 2026-11-17):
     - the bc-runner entrypoint deletes the test framework apps from SQL on every start, then republishes them;
     - with SQL kept, that republish is blocked, because AI Test Toolkit still depends on Test Runner;

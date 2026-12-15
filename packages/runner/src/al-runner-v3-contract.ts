@@ -3082,7 +3082,7 @@ export async function tailCutFact(env: V3ProbeEnv, root: string): Promise<V3Fact
 }
 
 /**
- * R1427, R1431: the three coverage facts (`al-runner-v3-coverage-facts.ts`), leg C only. The requests have the shape of a
+ * R1427, R1431, R1434: the four coverage facts (`al-runner-v3-coverage-facts.ts`), leg C only. The requests have the shape of a
  * baseline's: one-shot per codeunit, through serve per codeunit, and through a fresh daemon in a batch that leaves one out
  * (not for a codeunit with an `OnRun`). Not LethAL's shape: one source folder in place of two, and a 3 s stop.
  */
@@ -3103,12 +3103,13 @@ export async function coverageFacts(env: V3ProbeEnv, root: string): Promise<V3Fa
     if (doc.kind === "unavailable") return { failed: doc.why };
     const lines = coverageLinesByTest(doc.perTestCoverage);
     return {
+      ...(doc.sums !== "agree" ? { sumsDiffer: doc.sums.differs } : {}),
       tests: rows.map((t) => ({
         name: String(t.name),
         status: String(t.status),
         notRun: t.notRun === true,
         message: typeof t.message === "string" ? t.message : "",
-        lines: lines.get(String(t.name)),
+        lines: lines.has(String(t.name)) ? lines.get(String(t.name)) : "none",
       })),
     };
   };
@@ -3118,12 +3119,14 @@ export async function coverageFacts(env: V3ProbeEnv, root: string): Promise<V3Fa
     ask: (codeunit: number) => Promise<CoverageAnswer>,
   ): Promise<CoverageAnswer> => {
     const tests: CoverageReading[] = [];
+    const differ: string[] = [];
     for (const id of codeunits) {
       const a = await ask(id);
       if ("failed" in a) return { failed: `codeunit ${id}: ${a.failed}` };
       tests.push(...a.tests);
+      if (a.sumsDiffer !== undefined) differ.push(`codeunit ${id}: ${a.sumsDiffer}`);
     }
-    return { tests };
+    return { tests, ...(differ.length > 0 ? { sumsDiffer: differ.join("; ") } : {}) };
   };
   const oneShot = async (dir: string, codeunit: number): Promise<CoverageAnswer> => {
     const cov = `${dir}.${codeunit}.coverage.json`;
@@ -4578,7 +4581,7 @@ export async function runV3ContractProbe(env: V3ProbeEnv): Promise<V3ContractRes
     if (env.gateOnlyTrusted === undefined) facts.push(await stopEarlierKillerFact(env, root));
     // R1390: tail-cut-keeps-rows, GATE-ONLY; unlike the two above, its `diverged` fails the gate.
     if (env.gateOnlyTrusted === undefined) facts.push(await tailCutFact(env, root));
-    // R1427, R1431: the three coverage facts, GATE-ONLY; a `diverged` fails the gate (a lost line can hide a kill).
+    // R1427, R1431, R1434: the four coverage facts, GATE-ONLY; a `diverged` fails the gate (a lost line can hide a kill).
     if (env.gateOnlyTrusted === undefined) facts.push(...(await coverageFacts(env, root)));
     // PR-442: the 14 entry-no-cross facts (two daemons), GATE-ONLY like stop-groups.
     // PR-749: and serve-keep-clean, GATE-ONLY too; PR-442's runs are its positive control.

@@ -21,6 +21,11 @@ If stage 2 drags, stage 1 is merged by itself; otherwise one VERIFY and one gate
 
 **Where:** in `runSession`, directly after `scoreBatch` returns, whatever it returns. By then every lane has settled, and confirm runs, tail stability runs, coverage windows and single re-asks are over: they all run inside
 `scoreBatch`. The backend gets one new optional method, `proveBatchEnd()`, which runs the bound check for every lane. bcdev does not have it.
+**With [[R1434]] (an empty test's coverage):** the baseline can read a test's source after its answer. It reads the file first and runs the bound check after it, so a file that changed stops the run as a changed file.
+
+**Pre-commitment for stage 1's v3 gate** (written before the run; control: the saved rows of PR-888's gate, at 1450ff1c0): every row of every leg is equal, but for timings and numbers inside failure texts. One exception, from R1434's new empty test: in `SR-first` the lists of
+tests (`coveringTests`, `coveredByStart`) may also hold `C_RunsNothing`. Its 4 mutants stay killed, by the same test.
+
 Speculative baseline calls are sent earlier, inside `deploy`. They are used only if the bytes before and after them equal the proof, so they need no A of their own.
 
 **The other places that send requests:**
@@ -48,15 +53,23 @@ One exception list, in one place in the code, for all of them: the bound check (
 **A file joins them only with proof** that neither al-runner nor alc opens it: al-runner's source AND a trace of one compile. Matched narrowly, by place and name, never a whole file type that a project could also use as a resource.
 | Candidate | al-runner's source (c45721d7d) | alc |
 |---|---|---|
-| `rad.json` at the project's root | no row below reads it | trace |
-| `Translations/**/*.g.xlf` | skipped by name (`is_translation_file`) | trace |
-| snapshot and profile folders, with the names that the AL extension gives them | no row below reads them | trace |
-| `README.md`, `CHANGELOG.md`, `LICENSE`, `.gitignore`, `.editorconfig` and the like at the project's root, each by its name | no row below reads them, unless `app.json` names one | trace |
-| alc's own output `.app` at the project's root, by the name that the project's `app.json` gives it | only `.alpackages` is searched | trace |
+| `rad.json` at the project's root | no row below reads it | not opened |
+| `Translations/**/*.g.xlf` | skipped by name (`is_translation_file`) | **opened; see "The file that alc writes" below** |
+| snapshot and profile folders, with the names that the AL extension gives them | no row below reads them | `.snapshots/a.snap` and a root `.alcpuprofile` not opened |
+| `README.md`, `CHANGELOG.md`, `LICENSE`, `.gitignore`, `.editorconfig` and the like at the project's root, each by its name | no row below reads them, unless `app.json` names one | those five, `.gitattributes`, `package.json`, `AppSourceCop.json` and `ruleset.json` not opened |
+| alc's own output `.app` at the project's root, by the name that the project's `app.json` gives it | only `.alpackages` is searched | not opened |
 
-**If the trace cannot run before the Document Output runs end, no exception is added before it has.**
+**The trace ran on 2026-12-15** (`/coord/handoff/PR-893/trace-1`): one compile of a small test app with no analyzer and no rule set on the command line. "Not opened" means that alc named the file in none of its calls.
+alc DID open a stray `notes.txt` at the project's root, which shows why a file type can never be an exception.
 **`*.g.xlf` and check B land together.** With `TranslationFile`, the test app's compile writes `Translations/<App>.g.xlf` into the real test project, after the reference was taken. Without the exception, B would stop such a run at its first deploy. So B waits for the trace.
 **The same holds for everything that compares with the reference:** a recheck would be dropped, a resume refused and a baseline not lent, after a run that changed nothing but this file. So all of stage 2 waits, except the list itself (outside resources in, LethAL's own files and the licence out).
+
+**The file that alc writes** (measured 2026-12-15 with `gxlf.sh`; `/coord/handoff/PR-893/gxlf-1` and `gxlf-off`): three compiles each, with no old file, an old text unit, and no XML at all in it.
+- **`TranslationFile` on:** alc writes the same new file each time, and the packages differ only in the build time. The old content reaches nothing.
+- **`TranslationFile` off:** alc does not write the file and packs the old one as it is, even when it is no XML.
+
+**The exception (stage 2; ruled by the orchestrator):** only the file that alc itself writes, `Translations/<App>.g.xlf`, and only when the project's `app.json` has the feature `TranslationFile`. Every other `*.g.xlf` stays compared, unless it is measured that it
+never reaches the package with the feature on. In doubt about how `features` is written: as if it were off. `app.json` is compared itself, so switching the feature during a run stops the run; one test pins that.
 
 **LethAL's own files are an exception too, by their exact path:** the report, the progress file, the results database with its side files, and the run's config file. A resource folder such as `"../"` can hold them, and today's rule already stops on them inside the project.
 
@@ -194,6 +207,7 @@ A: one more bound check per lane and batch. B: one digest at the start and one p
 - The sidecar's assembly folders, a sidecar that al-runner finds beside the binary, and the .NET helper that it builds into its cache.
 - A resource folder or logo of the TARGET project that lies outside it. From the code, not measured: the batch is a copy of the files inside the project, and its `app.json` is read from the batch's own folder. So `"../shared"` names a folder beside the batch there, never the user's. Nothing to compare.
 - A resource folder that covers the test app's `*.g.xlf`, or a `.git` folder: al-runner can read those as resources, and a change there is not seen.
+- A results database given through a link whose real file lies in a compared folder: SQLite should put its side files beside the real file, and only the names beside the link are left out. Such a run would stop and name the file (read, not seen).
 - Windows: the binary's comparison was not checked there.
 - bcdev and the envtool backend.
 

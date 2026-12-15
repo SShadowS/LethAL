@@ -25,6 +25,7 @@ import {
   wrapRoot,
 } from "@lethal/engine";
 import type { ServerCoverageFile } from "./al-runner-server";
+import { type CoverageSums, coverageSums } from "./al-runner-v3-empty-test";
 import { type LinkPolicy, walkFiles } from "./walk";
 
 /** One indexed Sleep call: the absolute `/`-separated path v3 reports, and its 1-based line. */
@@ -179,6 +180,8 @@ export type V3CoverageRead =
       readonly kind: "doc";
       readonly coverage: readonly ServerCoverageFile[];
       readonly perTestCoverage: readonly V3PerTestCoverage[];
+      /** PR-892 (R1434): taken on the answer as v3 sent it, and carried along. Required, so no path can forget it. */
+      readonly sums: CoverageSums;
     }
   | { readonly kind: "unavailable"; readonly why: string };
 
@@ -220,7 +223,7 @@ export function decodeV3Coverage(text: string | undefined): V3CoverageRead {
     }
     perTestCoverage.push({ test, coverage: parsed });
   }
-  return { kind: "doc", coverage, perTestCoverage };
+  return { kind: "doc", coverage, perTestCoverage, sums: coverageSums(coverage, perTestCoverage) };
 }
 
 /**
@@ -262,6 +265,7 @@ export function keptCoverage(doc: V3CoverageRead, index: SleepIndex | undefined)
       test: e.test,
       coverage: hitOnly(e.coverage),
     })),
+    sums: doc.sums,
   };
 }
 
