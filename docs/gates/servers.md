@@ -262,8 +262,11 @@ is republished. `lethal run` refuses at that point with `UpgradeNotRestoredError
 `decideApp` (`scripts/bc-app-content.ts`) refuses that as `content-unknown`. So both `bc-linux-setup.ts` and
 `bc-republish.ts` stop with "NOTHING was published". They refuse by name and damage nothing.
 
-**First, without a restart (R1448).** Measured 2026-12-15 on bc2 with two empty scratch apps, a target and its dependent; NOT on the fixture apps. Under the server's lease, with the bc-dev tools, by app id.
-It deletes the table data of the target for good, so only for our own fixture and scratch apps:
+**First, without a restart (R1448).**
+
+**OWN APPS ONLY: THE APP'S DATA IS GONE AFTERWARDS.** Never for an app of a project or a vendor.
+
+Measured 2026-12-15 on bc2 with two empty scratch apps, a target and its dependent; NOT on the fixture apps. Under the server's lease, with the bc-dev tools, by app id:
 1. Unpublish the stranded target row. Read back: no row.
 2. Publish a build of the target at a version above every version BC has seen, the failed one included. For a fixture: `bc-republish.ts republish ... --mint <fixture> <fixture>`, which takes its own lease, so release yours first.
 3. `bcdev_app_uninstall` with `deleteData: true`, then `bcdev_app_unpublish`. `deleteData` does nothing on an app that is not installed, so step 2 cannot be left out.
