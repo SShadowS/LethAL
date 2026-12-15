@@ -30,6 +30,12 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
   `al-runner-v3-entries-warmup-dirty`, where it often said `al-runner-v3-entries-warmup-disagrees`, and the message names the test and the way out: leave its test file out with `--tests-only`, or use the slower one-shot transport.
   Also: when an error ends a run late, the report now says that the verdicts so far stand only if the error is about LethAL's own request. For a refused answer, a daemon that does not start and other signs
   of a possible change on the machine it says that LethAL cannot say. The verdicts are kept in both cases.
+- **al-runner v3: a change of the files under a run is found in more places** (PR-893, R1435). After a batch's last request LethAL compares the batch, the test project and the package folder once more, so a change during that request is found too.
+  It also compares the al-runner binary at each start of it, and the .NET sidecar and the licence file there and after the last request. A difference stops the run and names what changed. With the binary replaced, the verdicts so
+  far stand; otherwise the current batch's verdicts become errors and the next run measures them again. Batches that passed their last check are no longer taken back. The comparison now includes a resource folder and a logo that lie outside the test project.
+  It leaves out LethAL's own report, results database and progress file, and the licence, so these may lie inside the project. Not found yet: a package or test file that changes between two batches.
+- **A test project given through a link keeps its `app.json`** (PR-893, R1438). When `app.json` named a path with `\` or in the wrong letter case, LethAL corrected it in a copy. With `--tests` pointing to a link, the correction went into your own
+  file, and on al-runner v3 the run then stopped. If you run LethAL that way, look at your `app.json`: the paths mean the same, but the file may have been rewritten.
 - **al-runner v3: an error late in a run no longer costs the report** (PR-887, R1432). Once a test has decided a mutant, any error that ends the run gives a `quarantined` report and exit code `3`, where
   it gave no report and exit code `1`. The reason names the error and says whether the verdicts so far stand, or that LethAL cannot say. Two errors make the last verdicts doubtful: source or test files that
   changed during the run, and a dependency that al-runner left out. Then that batch's verdicts become errors and the next run measures them again; before, a resume carried them. When no verdict is left,

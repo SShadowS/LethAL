@@ -49,7 +49,7 @@ One exception list, in one place in the code, for all of them: the bound check (
 | Candidate | al-runner's source (c45721d7d) | alc |
 |---|---|---|
 | `rad.json` at the project's root | no row below reads it | not opened |
-| `Translations/**/*.g.xlf` | skipped by name (`is_translation_file`) | **opened:** written, then read back into the package. Whether the OLD content reaches anything: `gxlf.sh`, not run yet |
+| `Translations/**/*.g.xlf` | skipped by name (`is_translation_file`) | **opened; see "The file that alc writes" below** |
 | snapshot and profile folders, with the names that the AL extension gives them | no row below reads them | `.snapshots/a.snap` and a root `.alcpuprofile` not opened |
 | `README.md`, `CHANGELOG.md`, `LICENSE`, `.gitignore`, `.editorconfig` and the like at the project's root, each by its name | no row below reads them, unless `app.json` names one | those five, `.gitattributes`, `package.json`, `AppSourceCop.json` and `ruleset.json` not opened |
 | alc's own output `.app` at the project's root, by the name that the project's `app.json` gives it | only `.alpackages` is searched | not opened |
@@ -57,6 +57,13 @@ One exception list, in one place in the code, for all of them: the bound check (
 **The trace ran on 2026-12-15** (`/coord/handoff/PR-893/trace-1`): one compile of a small test app with no analyzer and no rule set on the command line. "Not opened" means that alc named the file in none of its calls.
 alc DID open a stray `notes.txt` at the project's root, which shows why a file type can never be an exception.
 **`*.g.xlf` and check B land together.** With `TranslationFile`, the test app's compile writes `Translations/<App>.g.xlf` into the real test project, after the reference was taken. Without the exception, B would stop such a run at its first deploy. So B waits for the trace.
+
+**The file that alc writes** (measured 2026-12-15 with `gxlf.sh`; `/coord/handoff/PR-893/gxlf-1` and `gxlf-off`): three compiles each, with no old file, an old text unit, and no XML at all in it.
+- **`TranslationFile` on:** alc writes the same new file each time, and the packages differ only in the build time. The old content reaches nothing.
+- **`TranslationFile` off:** alc does not write the file and packs the old one as it is, even when it is no XML.
+
+**The exception (stage 2; ruled by the orchestrator):** only the file that alc itself writes, `Translations/<App>.g.xlf`, and only when the project's `app.json` has the feature `TranslationFile`. Every other `*.g.xlf` stays compared, unless it is measured that it
+never reaches the package with the feature on. In doubt about how `features` is written: as if it were off. `app.json` is compared itself, so switching the feature during a run stops the run; one test pins that.
 
 **LethAL's own files are an exception too, by their exact path:** the report, the progress file, the results database with its side files, and the run's config file. A resource folder such as `"../"` can hold them, and today's rule already stops on them inside the project.
 
