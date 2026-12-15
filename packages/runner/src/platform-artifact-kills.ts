@@ -118,7 +118,7 @@ export const PLATFORM_KILL_MECHANISM_EXPLANATIONS: Record<PlatformKillMechanism,
   "write-txn-codeunit-run":
     "the deleted `Commit()` can leave a write transaction open across a later `Codeunit.Run` whose " +
     "return value is consumed (`Ran := Codeunit.Run(X)`, or `if not Codeunit.Run(X) then ...`), " +
-    "and BC aborts the whole transaction there — measured on Cronus281, in both call frames, with " +
+    "and BC aborts the whole transaction there — measured on BC 28.0, in both call frames, with " +
     "and without a prior `Commit()`. The bare statement form `Codeunit.Run(X);` does not abort and " +
     "is not tagged. STRONG: a detector fires only on that measured shape.",
   "run-trigger-skipped-insert":

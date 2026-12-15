@@ -11042,6 +11042,56 @@ describe("R951 R2-R6: replacement samples, kept one-shot answers", () => {
     expect(rep(r).served).toBe(0);
   });
 
+  test("R1443: a single-test cross-check keeps al-runner's own rule: the codeunit's other samples read its copy", async () => {
+    const r = await six();
+    const holder = r.b as unknown as {
+      spawn: SpawnFn;
+      laneList: readonly unknown[];
+      oneShotBaselineAnswer(...a: unknown[]): Promise<unknown>;
+    };
+    const real = holder.spawn;
+    const seen: [boolean, string | undefined][] = [];
+    holder.spawn = (argv, opts) => {
+      seen.push([argv.includes("--test-exact"), opts?.env?.ALRUNNER_NO_WORKSPACE_CACHE]);
+      return real(argv, opts);
+    };
+    const [lane] = holder.laneList;
+    const id = CUS[1] ?? 0;
+    const only = { ref: ref("T", id), test: `Codeunit${id}.T` };
+    await holder.oneShotBaselineAnswer(lane, id, 1, false, "cross-check", only).catch(() => {});
+    await holder.oneShotBaselineAnswer(lane, id, 1, false, "cross-check").catch(() => {});
+    expect(seen).toEqual([
+      [true, undefined],
+      [false, "1"],
+    ]);
+  });
+
+  test("R1443: a whole codeunit's cross-check process stores no compiled copy of the app; every other process keeps al-runner's own rule", async () => {
+    // The last sample differs, so its codeunit runs twice: the cross-check, then its own live call.
+    const r = await six({
+      serve: {
+        rows: (m, cu, d, n) =>
+          allPass(m, cu, d, n).map((x) =>
+            cu === CUS[5] && d >= 0 ? { ...x, status: "fail" as const, message: "leaked" } : x,
+          ),
+      },
+      oneShotRows: allPass,
+    });
+    const holder = r.b as unknown as { spawn: SpawnFn };
+    const real = holder.spawn;
+    const off = new Map<string, (string | undefined)[]>();
+    holder.spawn = (argv, opts) => {
+      const cu = argv.includes("--codeunit") ? argv[argv.indexOf("--codeunit") + 1] : undefined;
+      if (cu !== undefined)
+        off.set(cu, [...(off.get(cu) ?? []), opts?.env?.ALRUNNER_NO_WORKSPACE_CACHE]);
+      return real(argv, opts);
+    };
+    await baseline(r.b, SUITE6);
+    expect(off.get(String(CUS[1]))).toEqual(["1"]);
+    expect(off.get(String(CUS[5]))).toEqual(["1", undefined]);
+    expect(off.get(String(CUS[0]))).toEqual([undefined]);
+  });
+
   test("R3: after a drop the one-shot answers already obtained are served with no second call; nothing a daemon answered is", async () => {
     const seen: [string, string][] = [];
     // The last sample differs between daemon and process: the drop comes after sample 1 was compared.

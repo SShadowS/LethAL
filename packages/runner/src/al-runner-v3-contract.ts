@@ -4605,7 +4605,7 @@ export async function runV3ContractProbe(env: V3ProbeEnv): Promise<V3ContractRes
               : isRefusalRow(k) && (k?.message ?? "").includes("duplicate-key Insert")
                 ? "refused"
                 : "diverged",
-        `DuplicateNamedKey passes (#5603 present); its fix as BC (bc1): fail, "${BC_END_OF_TEST_TEXT}"`,
+        `DuplicateNamedKey passes (#5603 present); its fix as BC: fail, "${BC_END_OF_TEST_TEXT}"`,
         rowsText(keys, "DuplicateNamedKey"),
       ),
     );

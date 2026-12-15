@@ -152,7 +152,7 @@ export function companyWriteLines(
   if (ms.length === 0) return [];
   const head = kept
     ? `company writes: ${ms.length} of ${total} selected test method(s) create, delete or rename a company and RUN (--keep-company-tests). On BC 29 a test that writes a company made the server refuse every later web-service call, and could break the tier (R1113).`
-    : `company writes: ${ms.length} of ${total} selected test method(s) create, delete or rename a company and are LEFT OUT of this run (reason company-write). On BC 29 such a test broke the server's tier (R1113); where SQL has no Full-Text Search (bc1-bc3) Company.Insert fails at once. Run them with --keep-company-tests on a server you can restart. A write two calls away is not seen.`;
+    : `company writes: ${ms.length} of ${total} selected test method(s) create, delete or rename a company and are LEFT OUT of this run (reason company-write). On BC 29 such a test broke the server's tier (R1113); where the server's SQL has no Full-Text Search, Company.Insert fails at once. Run them with --keep-company-tests on a server you can restart. A write two calls away is not seen.`;
   const lines = [head];
   for (const m of ms.slice(0, SHOWN))
     lines.push(
