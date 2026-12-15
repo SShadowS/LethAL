@@ -260,7 +260,13 @@ import {
 } from "./mutant-windows";
 import { type SpawnFn, absToolPath, defaultSpawn } from "./publisher";
 import { assertResourceSelectorRuntime, installResourceSelector } from "./resource-selector";
-import { type SessionInputs, inputsDigest, listTestInputs, sortedRecord } from "./session-inputs";
+import {
+  type SessionInputs,
+  changedFiles,
+  inputsDigest,
+  listTestInputs,
+  sortedRecord,
+} from "./session-inputs";
 import type { ResumeInputs } from "./store";
 import {
   TestAppError,
@@ -2113,6 +2119,8 @@ interface BatchProof {
   readonly testOther: ReadonlyMap<string, OtherFile>;
   readonly testAppJsonSha256: string;
   readonly deps: readonly DepsEntry[];
+  /** R1435: the same contents without times, to compare with the session's reference. */
+  readonly inputs: SessionInputs;
   readonly artifactId: string;
   readonly manifestIds: ReadonlySet<string>;
   readonly targetAppSha256: string;
@@ -5328,9 +5336,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       dotnetSidecar: (await this.loadedSidecarSha()) ?? "none",
       downloadDemoData: !this.noDownload(),
       testFiles: this.inputs.testFiles,
-      ownFiles: [...this.ownFiles].map((p) =>
-        relative(this.cfg.testDir, p).replaceAll("\\", "/"),
-      ),
+      ownFiles: [...this.ownFiles].map((p) => relative(this.cfg.testDir, p).replaceAll("\\", "/")),
     };
   }
 
@@ -6145,6 +6151,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       // the bound print come from ONE read.
       const activeScan = await linkIsUnproven(scanAlTree(active), "the staged batch");
       // Step 3: the proof, every <deps> file hashed now (m-2), and the per-run checks' baseline.
+      const deps = await listDeps(this.cfg.packagesDir, true);
       this.proof = {
         activeHashExceptSelector: activeScan.hash,
         activePrint: activeScan.print,
@@ -6154,7 +6161,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         activeOther: await listOtherFiles(active, OTHER_FILES_UNBOUND, true),
         testOther,
         testAppJsonSha256,
-        deps: await listDeps(this.cfg.packagesDir, true),
+        deps,
+        inputs: sessionInputsOf(post, deps),
         artifactId,
         manifestIds: ids,
         targetAppSha256: target.sha256,
@@ -6212,8 +6220,28 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     ) {
       this.speculative = { dir: active, calls: specDone.calls };
     }
+    this.assertSameInputs(this.proof?.inputs);
     await this.probeBatchRefusal(this.lane); // R927: explicit serve-entries only
     return null;
+  }
+
+  /**
+   * R1435: this batch was proved on the files that the session started with. Batches proven before stand: no request ran
+   * between the check at their end and this proof.
+   */
+  private assertSameInputs(now: SessionInputs | undefined): void {
+    const was = this.inputs;
+    if (was === undefined || now === undefined) return;
+    const changed = [
+      ...(was.testAl === now.testAl ? [] : ["an .al file of the test project (changed)"]),
+      ...changedFiles(was.testFiles, now.testFiles),
+      ...changedFiles(was.packages, now.packages).map((f) => `${this.cfg.packagesDir}/${f}`),
+    ];
+    if (changed.length > 0)
+      throw new AlRunnerV3InputChangedError(
+        `files the tests read changed: ${changed.join(", ")}`,
+        false,
+      );
   }
 
   /** R790 (c): alc on a COPY of the batch, so it never writes (Translations/*.g.xlf) where a v3 call reads. */
@@ -8887,11 +8915,9 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       throw new AlRunnerV3UnprovenBatchError(`an .al file in ${dir} changed after the alc proof`);
     }
     const activeOtherDrift = await linkIsUnproven(
-      otherFilesDrift(
-        dir,
-        listOtherFiles(dir, OTHER_FILES_UNBOUND, false),
-        proof.activeOther,
-      ).then((d) => d ?? ""),
+      otherFilesDrift(dir, listOtherFiles(dir, OTHER_FILES_UNBOUND, false), proof.activeOther).then(
+        (d) => d ?? "",
+      ),
       `${dir} after the alc proof`,
     );
     if (activeOtherDrift !== "") {

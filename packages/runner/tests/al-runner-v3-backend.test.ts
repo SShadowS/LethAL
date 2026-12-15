@@ -29,6 +29,7 @@ import {
   type AlRunnerV3Config,
   AlRunnerV3DependencyMissingError,
   AlRunnerV3DependencySkippedError,
+  AlRunnerV3InputChangedError,
   AlRunnerV3NoClientUnsupportedError,
   AlRunnerV3NoTestRanError,
   AlRunnerV3ResourceSelectorRefusedError,
@@ -1723,6 +1724,56 @@ describe("R885: demo data, on the one-shot path", () => {
     });
     await writeFile(at("res.txt"), "two");
     expect((await b.resumeInputs()).testFiles).toEqual(first.testFiles);
+  });
+
+  // Red: compare nothing at a deploy; or the package folder only; or take the reference at the first deploy.
+  test("R1435: a file that changed between two deploys, or before the first, stops the run and is named; a touched one does not", async () => {
+    const cases: [string, string, (l: Layout) => Promise<void>][] = [
+      [
+        "a package",
+        "/New.app (added)",
+        (l) => writeFile(join(l.deps, "New.app"), fakeApp("5b0c1f5e-3f0a-4a52-9d5e-0c8a5f3b7c11")),
+      ],
+      [
+        "a file of the project's .alpackages",
+        ".alpackages/S.app (changed)",
+        (l) => writeFile(join(l.testDir, ".alpackages", "S.app"), "two"),
+      ],
+      ["app.json", "app.json (changed)", (l) => appendFile(join(l.testDir, "app.json"), "\n")],
+      [
+        "an .al file",
+        "an .al file of the test project",
+        (l) => appendFile(join(l.testDir, "Tests.Codeunit.al"), "\n"),
+      ],
+      ["an outside resource", "../shared/r.txt (removed)", (l) => rm(join(l.root, "shared/r.txt"))],
+    ];
+    for (const [name, text, change] of cases)
+      for (const deploysBefore of [0, 1]) {
+        const l = await layout();
+        await mkdir(join(l.testDir, ".alpackages"));
+        await writeFile(join(l.testDir, ".alpackages", "S.app"), "one");
+        await mkdir(join(l.root, "shared"));
+        await writeFile(join(l.root, "shared", "r.txt"), "r");
+        await writeFile(
+          join(l.testDir, "app.json"),
+          JSON.stringify({
+            id: "ff7935bb-9fe2-4f7a-adf3-aa7132a41fe7",
+            name: "Tests",
+            resourceFolders: ["../shared"],
+          }),
+        );
+        const b = backendOf(l, fakeV3(allPass).spawn, fakeAlc().io);
+        await b.resumeInputs();
+        for (let i = 0; i < deploysBefore; i++) await b.deploy(l.batch);
+        const later = new Date(Date.now() + 60_000);
+        await utimes(join(l.testDir, ".alpackages", "S.app"), later, later);
+        if (deploysBefore > 0) await b.deploy(l.batch);
+        await change(l);
+        const err = await b.deploy(l.batch).catch((e: unknown) => e);
+        if (!(err instanceof AlRunnerV3InputChangedError)) throw new Error(`${name}: ${err}`);
+        expect(err.message).toContain(text);
+        expect(err.readAgain).toBe(false);
+      }
   });
 
   // Red: leave the packages, or the files passed to al-runner, out of the digest.

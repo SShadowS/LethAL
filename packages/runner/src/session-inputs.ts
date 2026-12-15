@@ -103,7 +103,9 @@ export function changedFiles(
 ): string[] {
   return [...new Set([...Object.keys(was), ...Object.keys(now)])].sort().flatMap((f) => {
     if (was[f] === now[f] || except.has(f)) return [];
-    return [`${f} (${was[f] === undefined ? "added" : now[f] === undefined ? "removed" : "changed"})`];
+    return [
+      `${f} (${was[f] === undefined ? "added" : now[f] === undefined ? "removed" : "changed"})`,
+    ];
   });
 }
 

@@ -195,7 +195,9 @@ describe("decideRecheck: all of (a) to (e) recover; each failing alone keeps err
   test("R1435: (d) alone: other session inputs, or none known on one side", () => {
     const d = decide({ recheck: { ...MAIN, inputsSha256: "in2" } });
     expect(d).toMatchObject({ kind: "kept", failed: ["d"] });
-    expect(JSON.stringify(d)).toContain("inputsSha256 differs between the main pass and the recheck");
+    expect(JSON.stringify(d)).toContain(
+      "inputsSha256 differs between the main pass and the recheck",
+    );
     const { inputsSha256: _dropped, ...none } = MAIN;
     expect(decide({ recheck: none })).toMatchObject({ kind: "kept", failed: ["d"] });
   });
