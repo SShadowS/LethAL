@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**77 of 1404 records have work left (`tracked: PR-NNN` names the coord task).**
+**78 of 1405 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -1452,6 +1452,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1439** · al-runner v3: running R1431's added tests only for mutants that no own test has killed saves under 5 minutes net on a full DO run, because every other mutant would visit its test codeunits a second time · [R1439.md](docs/roadmap/R1439.md) · closed 2026-12-15 — not built: no variant reaches 5 minutes net on full DO; reopen if a login costs clearly…
 - **R1440** · al-runner v3: a line that is missing in other test codeunits' first rows cannot be taken as 'not start code, so R1431's added tests are not needed': the first test's lazy setup stands only in its own first row, and later tests check what it did · [R1440.md](docs/roadmap/R1440.md) · closed 2026-12-15 — not built: the rule would lose real kills (lazy setup in the first test); no saving makes…
 - **R1441** · al-runner v3: dropping R1431's added tests of a codeunit where no test ran the mutant's own line would save 6 to 23 minutes of a full DO run, but each of two reviews found a way it loses a kill · [R1441.md](docs/roadmap/R1441.md) · closed 2026-12-15 — not built: nine safeguards, a new manifest field and a new snapshot format for 6 to 23…
+- **R1445** · An unchanged test app with several source files can read as changed after a new build: alc writes the objects in the order in which the folder lists the files, and LethAL's test-app identity keeps that order · [R1445.md](docs/roadmap/R1445.md) · tracked: PR-899
 
 ---
 
