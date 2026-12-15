@@ -403,6 +403,7 @@ import { nestedProjectWarning } from "./nested-project";
 import { checkObjectClashes, dependenciesOf } from "./object-clash";
 import { isRetrySafe, requiresUnsafeLatch } from "./operation-outcome";
 import {
+  LAST_WINDOW_PACK_ENTRIES,
   type LaneSink,
   type Latch,
   MAX_V3_WORKERS,
@@ -20246,7 +20247,7 @@ async function runMutantsParallel(
       tailOn = why === undefined;
       const methods = windowMethodsTotal(tail.flat(), args.perMutantTests, windowCostModel);
       console.warn(
-        `[lethal] al-runner-v3 unit order costliest-last-window: ${why ?? `in force, the ${tail.length} blocks of the last of ${windows.length} windows (${methods} test methods) go out costliest first`} (R1447; opt-in)`,
+        `[lethal] al-runner-v3 unit order costliest-last-window: ${why ?? `in force, the ${tail.length} blocks of the last of ${windows.length} windows (${methods} test methods) go out costliest first${packCap !== undefined && packOn ? `, in packs of at most ${Math.min(LAST_WINDOW_PACK_ENTRIES, packCap)} entries` : ""}`} (R1447; opt-in)`,
       );
     }
     if (unitOrder === "costliest" || tailOn) {
@@ -20309,13 +20310,20 @@ async function runMutantsParallel(
       ...(packOn && packCap !== undefined
         ? {
             pack: {
-              fits: (batch: readonly (readonly MutantManifestEntry[])[]) =>
-                batch.length === 1 ||
-                batch.reduce(
+              fits: (batch: readonly (readonly MutantManifestEntry[])[]) => {
+                if (batch.length === 1) return true;
+                // R1447: the reordered window ends in its smallest blocks; a full pack of them would be the last big piece again.
+                const inTail = (u: readonly MutantManifestEntry[] | undefined): boolean =>
+                  tailOn && u !== undefined && windowOf(u) === lastWindow;
+                const tail = inTail(batch.at(-1));
+                if (tail !== inTail(batch[0])) return false;
+                const entries = batch.reduce(
                   (n, u) =>
                     n + (owner.prefetchEntryCount?.(prefetchPlans({ ...args, mutants: u })) ?? 0),
                   0,
-                ) <= packCap,
+                );
+                return entries <= (tail ? Math.min(LAST_WINDOW_PACK_ENTRIES, packCap) : packCap);
+              },
               prefetch: async (
                 k: number,
                 batch: readonly (readonly MutantManifestEntry[])[],

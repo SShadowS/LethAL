@@ -483,7 +483,13 @@ describe("R1447: costliest first in a batch's last window only, through a sessio
     sizes: readonly number[],
     firstWindow: readonly string[] | undefined,
     cfg: Partial<SessionConfig> = {},
-    o: { order?: V3UnitOrder; moreMutants?: number; failAt?: string } = {},
+    o: {
+      order?: V3UnitOrder;
+      moreMutants?: number;
+      failAt?: string;
+      /** The pack cap and how many entries a mutant sends, from the mutant count of P1 (the smallest block). */
+      pack?: (p1: number) => { cap: number; entries: number };
+    } = {},
   ) {
     const target = targetOf(sizes);
     const procs = sizes.map((_, i) => `P${i + 1}`);
@@ -497,6 +503,12 @@ describe("R1447: costliest first in a batch's last window only, through a sessio
     if (firstWindow !== undefined)
       stub.windowMethods = firstWindow.reduce((n, p) => n + count(p), 0) + (o.moreMutants ?? 0);
     const { calls } = splitOwner(stub);
+    const pack = o.pack?.(count("P1"));
+    if (pack !== undefined)
+      Object.assign(stub, {
+        packEntryCap: () => pack.cap,
+        prefetchEntryCount: (plans: readonly unknown[]) => plans.length * pack.entries,
+      });
     const lines: { text: string; callsBefore: number }[] = [];
     const warn = spyOn(console, "warn").mockImplementation((m: unknown) => {
       const text = String(m);
@@ -529,6 +541,8 @@ describe("R1447: costliest first in a batch's last window only, through a sessio
     }
     return {
       order: calls.map((c) => procOf.get(c.ids[0] ?? "") ?? "none"),
+      /** The blocks of each prefetch, joined: a pack is one prefetch. */
+      packs: calls.map((c) => [...new Set(c.ids.map((id) => procOf.get(id)))].join("+")),
       lines,
       report,
       error,
@@ -601,6 +615,28 @@ describe("R1447: costliest first in a batch's last window only, through a sessio
     expect(nested.order).toEqual(manifest);
     expect(nested.lines[0]?.text).toContain("off under the recheck's own time budget");
     expect(nested.lines[0]?.text).not.toContain("--time-budget");
+  });
+
+  test("the last window packs at most 32 entries, the window before it up to the cap", async () => {
+    // two of the small blocks fit into 32 entries, three do not; P2 is far over 32 alone
+    const pack = (p1: number) => ({ cap: 256, entries: Math.floor(16 / p1) });
+    const r = await run([1, 8, 1, 1, 1], ["P1", "P2"], {}, { pack });
+    expect(r.packs).toEqual(["P1+P2", "P3+P4", "P5"]);
+    expect(r.lines[0]?.text).toContain("costliest first, in packs of at most 32 entries");
+    expect(r.scored).toEqual(r.manifest);
+    const today = await run([1, 8, 1, 1, 1], ["P1", "P2"], {}, { pack, order: "manifest" });
+    expect(today.packs).toEqual(["P1+P2+P3+P4+P5"]);
+  });
+
+  test("a pack never reaches from the window before into the last one, and a smaller cap stays", async () => {
+    // all four blocks together are under 32 entries
+    const four = (p1: number) => ({ cap: 256, entries: Math.floor(32 / (4 * p1)) });
+    const r = await run([1, 1, 1, 1], ["P1", "P2"], {}, { pack: four });
+    expect(r.packs).toEqual(["P1+P2", "P3+P4"]);
+    const one = (p1: number) => ({ cap: 2 * p1, entries: 2 });
+    const small = await run([1, 1, 1, 1], ["P1", "P2"], {}, { pack: one });
+    expect(small.packs).toEqual(["P1", "P2", "P3", "P4"]);
+    expect(small.lines[0]?.text).toMatch(/in packs of at most \d entries/);
   });
 
   test("the line is there when the queue fails", async () => {

@@ -117,6 +117,12 @@ export function splitBackend(owner: ExecutionBackend, lane0: ExecutionBackend): 
 export type V3UnitOrder = "costliest" | "costliest-last-window" | "manifest";
 
 /**
+ * R1447: the most entries a lane packs in a last window that goes out costliest first. In a simulation on five full runs,
+ * packs of 256 left 104 to 584 idle lane seconds at the end, packs of 32 left 6 to 43.
+ */
+export const LAST_WINDOW_PACK_ENTRIES = 32;
+
+/**
  * PR-281: the units, costliest first inside each window. A stable sort by window (ascending), then estimated
  * cost (descending), then original index. Windows stay non-decreasing (the look-ahead bound needs it); a unit's
  * mutants are never touched, so no scope's internal order (the R197 ledger's) changes. Returns a new array.
