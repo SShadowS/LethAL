@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**78 of 1407 records have work left (`tracked: PR-NNN` names the coord task).**
+**77 of 1407 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -462,8 +462,8 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1430** · al-runner v3: on a request with echoes, a mutant's later entries rest on the one echo at their group's head; the `resourcesHash` al-runner sends for every entry is not read · [R1430.md](docs/roadmap/R1430.md) · done (18d9cb95a)
 - **R1431** · al-runner v3: a false `survived`: code that runs before a test codeunit's first test (its own OnRun, or login code) has its coverage under the first test only, so a later test that would kill the mutant is never asked · [R1431.md](docs/roadmap/R1431.md) · done (8aca9d07e)
 - **R1433** · al-runner v3: one test that times out at baseline stops a whole serve run at the warm-up, after the baseline is paid for, and neither message names a way out · [R1433.md](docs/roadmap/R1433.md) · done (612992031)
-- **R1435** · al-runner v3: in a run of several batches, a changed package folder between two batches and a replaced al-runner binary at any time are not seen, so the later verdicts come from other inputs and nothing says so · [R1435.md](docs/roadmap/R1435.md) · tracked: PR-893
-- **R1438** · A test project that is itself a link: LethAL's rewrite of app.json paths is written into the user's own app.json · [R1438.md](docs/roadmap/R1438.md) · tracked: PR-893
+- **R1435** · al-runner v3: in a run of several batches, a changed package folder between two batches and a replaced al-runner binary at any time are not seen, so the later verdicts come from other inputs and nothing says so · [R1435.md](docs/roadmap/R1435.md) · tracked: PR-898
+- **R1438** · A test project that is itself a link: LethAL's rewrite of app.json paths is written into the user's own app.json · [R1438.md](docs/roadmap/R1438.md) · done (03f1f3e24)
 - **R1444** · 50 DO tests that pass on al-runner fail on BC under LethAL because a helper app does not see that a test runs: it asks BC which apps are on the call stack and looks for Microsoft's Test Runner; what BC answers in LethAL's session is not measured yet · [R1444.md](docs/roadmap/R1444.md) · tracked: PR-896
 
 ## Product gaps a real project hits
