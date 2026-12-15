@@ -140,8 +140,9 @@ const EXTENSION_OBJECT = /\b[a-z]*extension\b/i;
 export interface OtherFile {
   readonly size: number;
   readonly mtimeMs: number;
-  /** R1446: only a lane's own reference compares it (`otherFilesDrift`'s `ctime`); no stored key holds it. */
+  /** R1446: only a lane's own reference compares these two (`otherFilesDrift`'s `own`); no stored key holds them. */
   readonly ctimeMs: number;
+  readonly ino: number;
   readonly sha256: string;
 }
 
@@ -180,6 +181,7 @@ export function otherFileOf(path: string, withSha: boolean): OtherFile {
     size: s.size,
     mtimeMs: s.mtimeMs,
     ctimeMs: s.ctimeMs,
+    ino: s.ino,
     sha256: withSha ? hashOther(path) : "",
   };
 }
@@ -206,21 +208,22 @@ export function otherFilesDiffer(
  * one that moved is re-hashed (the rule `<deps>` already uses).
  * ponytail: a rewrite with the same size inside the same mtime tick is missed; hash every file if a
  * measured case needs it.
- * R1446: with `ctime`, a file whose change time moved is hashed too, so a rewrite that puts the old mtime back is seen.
+ * R1446: with `own` (`was` was taken from this very folder), a file whose change time or inode moved is hashed too. So a
+ * rewrite that puts the old mtime back is seen, and so are two folders that changed names (that moves no file's times).
  */
 export async function otherFilesDrift(
   dir: string,
   listing: Promise<ReadonlyMap<string, OtherFile>>,
   was: ReadonlyMap<string, OtherFile>,
-  ctime = false,
+  own = false,
 ): Promise<string | undefined> {
   const now = await listing;
   for (const rel of now.keys()) if (!was.has(rel)) return rel;
   for (const [rel, w] of was) {
     const n = now.get(rel);
     if (n === undefined) return rel;
-    const sameTimes = n.mtimeMs === w.mtimeMs && (!ctime || n.ctimeMs === w.ctimeMs);
-    if (n.size === w.size && sameTimes) continue;
+    const sameFile = !own || (n.ctimeMs === w.ctimeMs && n.ino === w.ino);
+    if (n.size === w.size && n.mtimeMs === w.mtimeMs && sameFile) continue;
     if (hashOther(resolve(dir, rel)) !== w.sha256) return rel;
   }
   return undefined;
