@@ -1,6 +1,7 @@
 # R1427: on al-runner v3, a table trigger that no test reaches reads `no-coverage`
 
-Status: DRAFT 4. Draft 3 had its one review (8 findings); each is answered here. **No build before the orchestrator's go on one change of the rule:** condition 4 no longer asks for the mutant's own line.
+Status: BUILT 2026-12-15, reviewed together with the code. Draft 3 had 8 findings; each is answered here. The orchestrator agreed that condition 4 does not ask for the mutant's own line. The pinned facts landed first, as coord
+task PR-889. It is built on R1431's `coverageSplitter`, which covers a mutant also by the tests that share a request with a first test that hit it.
 
 ## The problem
 When no green test's coverage names a table, `coverageFilter` runs EVERY green test against each mutant in that table's triggers (fallback 2, attribution `all-green`). The rule was made for
@@ -53,7 +54,8 @@ The indexes `coverageFilter` gets today cannot answer this: `buildNonGreenIndex`
 - **`lethal confirm`** takes one such mutant PER TABLE, at most 12 tables, by the same seeded draw, in a group of its own, known by the tag and kept out of `settle`. With more tables it says how many were
   left out. `--confirm-noted only-alone` does not take them. If BC kills one:
   - by a test in the v3 report's `baselinePassed`: said first and loudly, naming R1427 and the table; the table's other rows of this kind are not to be trusted;
-  - by any other test: "a test that al-runner could not finish kills it". This does not contradict the rule.
+  - by any other test: told apart, as a test that did not pass on al-runner. This does not contradict the rule. A killer that cannot be named counts against the rule.
+  If BC does not kill it, the final verdict stays `no-coverage`: BC scores such a mutant `survived` after running every test, and that would put it back into the score.
 
 ## When it can be wrong
 Only when al-runner loses the lines of a trigger that a passing test runs. Then a gap in the tests, or a kill, is called "not reached". It cannot make a false kill or a false `survived`.
@@ -83,6 +85,7 @@ committed, with the new facts. Any other move stops the change. A stored v3 camp
    refused test with a line in the table; a gap and a line-less entry, in a green and in a refused row); a failed test with a line still gives `error`; the second call; the history split (the test R1428 left out) and
    its summary count; the drift check with one flipped test that never touched the table; a stored kill; the note's forms; `confirm`'s group, cap and both kill messages.
 2. **The probe, predictions first:** tables that nobody reaches read `no-coverage`; the login and `OnRun` tables whose first tests are all refused stay `all-green`; install reads `no-coverage`.
+   DONE 2026-12-15 (`/coord/handoff/PR-882/rule/run-1.log`): 15 of 286 mutants moved, as predicted, and no other; the 3 `OnRun` mutants on the old rule were killed.
 3. **Two full DO runs,** same al-runner build and request code, without and with the rule: the 260 move, every other verdict and killing test is equal, lane time falls by about the first run's all-green share.
 
 ## The BC plan, before DO's score is published with this rule (kraken, 2026-12-15)
