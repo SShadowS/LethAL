@@ -17,6 +17,7 @@ import {
   TIMEOUT_1S,
   cleanRigs,
   lanesRig,
+  ref,
   ref2,
 } from "./helpers/v3-lanes-rig";
 
@@ -49,18 +50,27 @@ async function rig(o: {
   hash?: Hash;
   over?: (m: string, cu: number) => FakeRow[] | undefined;
   echo?: (m: string) => FakeRow;
+  eofAt?: (n: number) => boolean;
+  methods?: readonly string[];
 }): Promise<LanesRig> {
+  const methods = o.methods ?? ["A", "B"];
   const r = await lanesRig({
     lanes: 0,
     secondCu: true,
+    methods,
     mutants: ["M0001", "M0002", "M0003"],
     echoDrop: "off",
-    rows: (m, cu) => o.over?.(m, cu) ?? (cu === CU ? [pass("A"), pass("B")] : [pass("C")]),
+    rows: (m, cu) => o.over?.(m, cu) ?? (cu === CU ? methods.map(pass) : [pass("C")]),
     serve: {
       ...(o.hash !== undefined ? { hash: o.hash } : {}),
       ...(o.echo !== undefined ? { echo: o.echo } : {}),
+      ...(o.eofAt !== undefined ? { eofAt: o.eofAt, eofBeforeSummary: true } : {}),
     },
   });
+  await baseline(r);
+  return r;
+}
+async function baseline(r: LanesRig): Promise<void> {
   r.b.baselinePhase(true);
   try {
     await r.b.activate(null);
@@ -68,7 +78,6 @@ async function rig(o: {
   } finally {
     await r.b.baselinePhase(false, true);
   }
-  return r;
 }
 
 const prefetch = (r: LanesRig, mutants: readonly string[]) => {
@@ -177,19 +186,76 @@ describe("PR-885: a build that sends no hash", () => {
     expect(r.notices.filter((x) => x.startsWith(NO_HASH))).toHaveLength(1);
   });
 
-  const mixed: [string, Hash][] = [
-    ["an echo that ran without one beside a hashed entry", (e, c) => (isEcho(e) ? undefined : c)],
-    ["one first and none later", (e, c) => (ofMutant(e) ? undefined : c)],
-    ["none first and one later", (e, c) => (ofMutant(e) ? c : undefined)],
-  ];
-  for (const [name, hash] of mixed)
-    test(`7: ${name}: refused by name, and so is every later send`, async () => {
-      const r = await rig({ hash });
-      await expect(prefetch(r, ["M0001", "M0002"])).rejects.toThrow(MIXED);
-      const sent = r.serve.bodies.length;
-      await expect(prefetch(r, ["M0003"])).rejects.toThrow(MIXED);
-      expect(r.serve.bodies).toHaveLength(sent);
+  /** The session's stop handle: what `stopUntrusted` was told. */
+  const handle = (r: LanesRig, signalled = false): string[] => {
+    const told: string[] = [];
+    r.b.useStopHandle({
+      spent: () => false,
+      signalled: () => signalled,
+      stopForMemory() {},
+      stopUntrusted: (why) => told.push(why),
     });
+    return told;
+  };
+  // The number: the answers it takes. The first is the warm-up.
+  const mixed: [string, number, Hash][] = [
+    ["an echo without one beside a hashed entry", 1, (e, c) => (isEcho(e) ? undefined : c)],
+    ["one first and none later", 2, (e, c) => (ofMutant(e) ? undefined : c)],
+    ["none first and one later", 2, (e, c) => (ofMutant(e) ? c : undefined)],
+  ];
+  for (const [name, answers, hash] of mixed)
+    test(`7: ${name}: refused by name, the session is told once, and every later send is refused`, async () => {
+      const r = await rig({ hash });
+      const told = handle(r);
+      await expect(prefetch(r, ["M0001", "M0002"])).rejects.toThrow(MIXED);
+      expect(r.serve.bodies).toHaveLength(answers);
+      await expect(prefetch(r, ["M0003"])).rejects.toThrow(MIXED);
+      const live = await verdict(r, "M0003", A);
+      expect([live.outcome, said(live).includes(MIXED)]).toEqual(["error", true]);
+      expect(r.serve.bodies).toHaveLength(answers);
+      expect(told).toHaveLength(1);
+      expect(told[0]).toStartWith(MIXED);
+    });
+
+  // Red: read the summaries of an answer whose stream ended before its last line.
+  for (const signalled of [false, true])
+    test(`12: a daemon that ends its answer after its entry summaries is never "mixed" (stop signal: ${signalled})`, async () => {
+      const r = await rig({
+        hash: (e, c, n) => (isEcho(e) && n === 1 ? undefined : c), // would read "mixed"
+        eofAt: (n) => n === 1,
+      });
+      const told = handle(r, signalled);
+      await prefetch(r, ["M0001"]);
+      expect(told).toEqual([]);
+      expect(r.notices.some((x) => x.includes(MIXED) || x.startsWith(NO_HASH))).toBe(false);
+      if (!signalled) expect((await verdict(r, "M0001", A)).outcome).toBe("pass");
+    });
+
+  // The stability pass reads any error as "unstable". Red: drop `hashMixed` from its `stopped()` (a daemon for each test).
+  test("13: met in the tail's stability pass: the session is told, the notice has the reason, and no further daemon starts", async () => {
+    const tails = ["A", "B", "R", "C", "D"];
+    const r = await lanesRig({
+      lanes: 0,
+      methods: tails,
+      refusedCutTail: true,
+      rows: () =>
+        tails.map((t) =>
+          t === "R"
+            ? notRun(
+                t,
+                "NotRun: out-of-scope: the install baseline read resource active-mutant.txt",
+              )
+            : pass(t),
+        ),
+      serve: { honorExcludes: true, hash: (e, c) => (isEcho(e) ? undefined : c) },
+    });
+    const told = handle(r);
+    await baseline(r);
+    expect(told).toHaveLength(1);
+    expect(r.serve.bodies).toHaveLength(1);
+    expect(r.serve.daemons).toHaveLength(1);
+    expect(r.notices.find((x) => x.includes("unstable: C, D"))).toContain("has no");
+  });
 });
 
 describe("PR-885: an answer cut at a timeout has no hashes", () => {
@@ -214,6 +280,24 @@ describe("PR-885: an answer cut at a timeout has no hashes", () => {
     const s = r.b.entriesStats();
     expect([s.echoOnlyCut, s.echoOnlyOldBuild, s.resourcesHashMismatches]).toEqual([2, 0, 0]);
     expect(r.notices.filter((x) => x.startsWith(NO_HASH))).toEqual([]);
+  });
+
+  test("9: a covering test behind the timeout has no row in the cut answer; it runs alone and is not marked", async () => {
+    const D = ref("D");
+    const r = await rig({
+      methods: ["A", "B", "D"],
+      over: (m, cu) =>
+        m === "M0001" && cu === CU ? [pass("A"), notRun("B", TIMEOUT_1S), pass("D")] : undefined,
+    });
+    const plans = [{ mutantId: "M0001", refs: [A, B, D] }];
+    await r.b.prefetchMutants(plans, { batchPlans: plans });
+    const sent = r.serve.requests.length;
+    await r.b.activate("M0001");
+    const a = await r.b.run(A, OPTS);
+    expect([a.outcome, a.echoOnlyCut]).toEqual(["pass", true]);
+    const d = await r.b.run(D, OPTS);
+    expect([d.outcome, d.echoOnlyCut]).toEqual(["pass", undefined]);
+    expect(r.serve.requests.slice(sent).flatMap((q) => q.tests)).toContain(`Codeunit${CU}.D`);
   });
 
   test("11: the timing summary counts the survivors that carry the tag, and no other", () => {

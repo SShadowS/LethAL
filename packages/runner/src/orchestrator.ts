@@ -9293,6 +9293,8 @@ async function runSessionBody(
   // already-stranded tier refuses even a readiness probe; the `finally` teardown at the bottom of
   // this function is latch-gated so no mutating ClearActive ever runs once unsafe.
   const safety = new SessionSafety();
+  /** PR-885: the backend latched `safety` itself (`stopUntrusted`). */
+  const untrusted = { stopped: false };
   // PR-298: carried rows have no reach, so a resumed session cannot trace; refused before any run.
   const reachTrace =
     cfg.reachTrace === null ? undefined : (cfg.reachTrace ?? ReachTrace.fromEnv(process.env));
@@ -10943,6 +10945,10 @@ async function runSessionBody(
     // before or after it, still is one.
     signalled: () => timeBudget.signalled,
     stopForMemory: (info) => timeBudget.stopForMemory(info),
+    stopUntrusted: (why) => {
+      untrusted.stopped = true;
+      safety.latchUnsafe(why);
+    },
   });
   // R198: group runs, on a backend that has the call. `undefined` is the sequential loop.
   const groupRuns = resolveGroupRuns({
@@ -13188,7 +13194,9 @@ async function runSessionBody(
     // a session failure: the latch already recorded WHY, this batch's verdicts are invalidated
     // below, and the report carries `quarantined`. Rejecting here instead would throw all of that
     // away. Every other error still propagates untouched.
-    if (!(err instanceof SessionUnsafeError)) {
+    // PR-885: so does whatever a backend throws after `stopUntrusted` (its own refusal, the two-failures abort, a
+    // lane's `ParallelStopError` around either): the latch holds the reason, and a run hours in keeps its report.
+    if (!(err instanceof SessionUnsafeError) && !untrusted.stopped) {
       failing = true;
       failure = { error: err };
       // R786: the serve attempt falls back to one-shot in a NEW run; this one is marked so a later

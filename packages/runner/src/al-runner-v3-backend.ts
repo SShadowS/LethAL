@@ -5615,7 +5615,9 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   private async measureTailStability(lane: Lane): Promise<void> {
     this.tailStable = new Map();
     const stopped = () =>
-      this.stopHandle?.spent() === true || this.stopHandle?.signalled() === true;
+      this.hashMixed !== undefined || // PR-885: every later send is refused, so no daemon starts for one
+      this.stopHandle?.spent() === true ||
+      this.stopHandle?.signalled() === true;
     let answered = 0;
     for (const cu of [...this.baselineRows.keys()].sort((a, b) => a - b)) {
       const cut = this.refusedCut(cu);
@@ -5650,7 +5652,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         }
         // S-a: the stop is checked before EACH run; once it fires no daemon is spawned and the rest are unstable
         if (stopped()) {
-          firstError.text ??= "the stop fired before this test ran";
+          firstError.text ??= this.hashMixed ?? "the stop fired before this test ran";
           unstable.push(row.method);
           continue;
         }
@@ -11505,8 +11507,10 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     else if (bare !== undefined && before === "sends")
       this.hashMixed = `the echo ${bare.id} has no resourcesHash, but an earlier answer of this session had one`;
     if (this.hashMixed !== undefined) {
+      const err = this.hashMixedError(this.hashMixed);
+      this.stopHandle?.stopUntrusted?.(err.message);
       await this.closeLane(lane, "answer-unreadable");
-      throw this.hashMixedError(this.hashMixed);
+      throw err;
     }
     if (hashed.size > 0) this.hashSupport = "sends";
     else if (bare !== undefined && before === undefined) {
@@ -11885,15 +11889,14 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     // PR-679 (R1327 step 2), condition 2: a request sent without its echoes is judged per group by every standing
     // entry's `resourcesHash`, all of the group's entries before any of its rows is kept (two passes: a bad hash
     // on a later entry refuses the earlier ones too). An entry after the R612 cut is judged in its own re-send.
-    // PR-885 (R1430): a request WITH echoes is judged the same way, beside its echo. An echo that ran is judged as one
-    // more entry of its group; one that did not run is left to `echoMismatch`.
+    // PR-885 (R1430): a request WITH echoes is judged the same way, beside its echo, which is judged as
+    // one more entry of its group.
     const hashWhy = new Map<string, string>();
     const noEcho = answer.noEcho;
     const hashes = noEcho?.hashes ?? answer.echoHashes;
     if (hashes !== undefined) {
       const byKey = new Map<string, SentEntry[]>();
       for (const e of standing) {
-        if (e.echo && !(rows.get(e.id) ?? []).some((r) => !r.notRun)) continue;
         byKey.set(e.key, [...(byKey.get(e.key) ?? []), e.echo ? { ...e, echo: false } : e]);
       }
       for (const [key, group] of byKey) {

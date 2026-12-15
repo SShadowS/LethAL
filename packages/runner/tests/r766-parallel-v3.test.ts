@@ -14,6 +14,7 @@ import type {
   TestMethodRef,
   TestVerdict,
 } from "../src/backend";
+import { QUARANTINED_EXIT_CODE, exitCodeForReport } from "../src/cli";
 import type { RunEvent } from "../src/events";
 import { type SessionConfig, runSession } from "../src/orchestrator";
 import { ParallelStopError } from "../src/parallel-queue";
@@ -1057,6 +1058,43 @@ describe("PR-99: the split prefetch, through a session", () => {
     // Every P2 mutant finished before the stop and precedes P3's first mutant: all kept. Blamed on the
     // previous unit's last mutant instead, the last P2 mutant would be the stopping one, with selfKept false.
     expect(sorted(scored)).toEqual(codesOf(procOf, "P2"));
+  });
+
+  // PR-885 (R1430): a backend that stops trusting its runner hours in must not cost the run its report.
+  // Red: drop `untrusted` from `runSession`'s catch (the session rejects, as the test above shows for a plain throw).
+  const WHY = "al-runner-v3-resources-hash-mixed: scripted";
+  const untrust = (stub: ParStub): Error => {
+    const h = (stub as unknown as { handle?: { stopUntrusted?(why: string): void } }).handle;
+    h?.stopUntrusted?.(WHY);
+    return new Error(WHY);
+  };
+  const expectQuarantined = (r: SessionReport, scored: readonly string[]) => {
+    expect(r.quarantined).toEqual({ reason: WHY });
+    expect(exitCodeForReport(r)).toBe(QUARANTINED_EXIT_CODE);
+    expect(sorted(r.mutants.map((m) => m.mutantCode))).toEqual([...scored]);
+  };
+
+  test("PR-885 --workers 2: stopUntrusted, then a throw in a unit's prefetch: a quarantined report with the reason and the verdicts so far", async () => {
+    const root = await project();
+    const { procOf } = await learn(root);
+    const stub = new ParStub({ procOf, delay: (code) => (procOf.get(code) === "P1" ? 80 : 1) });
+    splitOwner(stub, {
+      barrierAfter: 1,
+      throwOn: (_lane, ids) => (procOf.get(ids[0] ?? "") === "P3" ? untrust(stub) : undefined),
+    });
+    expectQuarantined(await session(root, stub, { workers: 2 }), codesOf(procOf, "P2"));
+  });
+
+  test("PR-885 one lane: the same, thrown under a mutant", async () => {
+    const root = await project();
+    const { procOf } = await learn(root);
+    const [bad] = codesOf(procOf, "P3");
+    const before = sorted([...procOf.keys()].filter((c) => procOf.get(c) !== "P3"));
+    const stub: ParStub = new ParStub({
+      procOf,
+      throwAt: (code) => (code === bad ? untrust(stub) : undefined),
+    });
+    expectQuarantined(await session(root, stub), before);
   });
 
   test("r6 (§13): under the split a window holds N lanes' work (N x a lane's cap); the table equals N = 1", async () => {
