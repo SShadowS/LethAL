@@ -6684,6 +6684,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         activeDir: lane.realActive ?? resolve(lane.activeDir()),
         testDir: this.realTestDir ?? resolve(this.cfg.testDir),
         beforeSpawn: () => this.checkBound(lane),
+        storeCompiled: false,
         ...(only !== undefined ? { onlyTest: only.test } : {}),
       });
     } finally {
@@ -8011,6 +8012,11 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     readonly onlyTest?: string;
     /** R907: a mutant is active for this call (`--skip-after-timeout` only then). Absent: none. */
     readonly mutantActive?: boolean;
+    /**
+     * R1443: false when no later process can read this one's compiled app. al-runner stores it under a key that
+     * depends on the selected codeunit and keeps 4 per project, so each such copy pushes out the serve daemon's.
+     */
+    readonly storeCompiled?: false;
   }): Promise<SpawnedCall | { readonly spawnError: string; readonly wallMs: number }> {
     const argv = v3CallArgv({
       alRunnerPath: absToolPath(this.cfg.alRunnerPath),
@@ -8053,12 +8059,13 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     const started = monoNow();
     this.spawnCount += 1;
     this.transportFrozen = true; // R761
+    const { env } = this.cacheEnv();
     try {
       const res = await this.spawn(argv, {
         signal: controller.signal,
         // R645: v3 writes coverage.cobertura.xml into its cwd; never the caller's.
         cwd: o.cwd,
-        ...this.cacheEnv(),
+        env: o.storeCompiled === false ? { ...env, ALRUNNER_NO_WORKSPACE_CACHE: "1" } : env,
       });
       this.watchTestDataOff(res.stdout, res.stderr); // R885
       return { res, wallMs: monoNow() - started, timedOut, deadlineMs };
