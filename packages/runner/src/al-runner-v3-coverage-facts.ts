@@ -1,0 +1,492 @@
+/**
+ * R1427, R1431: the leg-C facts that al-runner v3's per-test line coverage holds the lines of a table trigger, whatever
+ * way a test reaches it. LethAL reads "no test has a line in this table" as "no test reached it" (R975, R1427), so a
+ * build that loses such a line can turn a kill or a survivor into `no-coverage`. GATE-ONLY, and a `diverged` FAILS the
+ * gate. Spec: `docs/superpowers/specs/2026-12-14-r1427-v3-unreached-table-triggers.md`.
+ *
+ * Each way has its own table with ONE trigger, reached by nothing else, and one test. The test passes only when the
+ * trigger ran (a single-instance mark, which no rollback undoes), so a passing test without the line is a lost line.
+ * Every app is asked twice: one-shot, and as one serve request over all its test codeunits, because a baseline comes
+ * from serve batches (PR-114b).
+ */
+import type { V3ContractVerdict } from "./al-runner-v3-contract";
+import { baseAppJson } from "./al-runner-v3-probe";
+
+export const COVERAGE_ROUTES_FACT = "coverage-trigger-routes";
+export const COVERAGE_ONRUN_FACT = "coverage-onrun-under-first-test";
+export const COVERAGE_LOGIN_FACT = "coverage-login-under-first-test";
+export const V3_COVERAGE_FACTS = [
+  COVERAGE_ROUTES_FACT,
+  COVERAGE_ONRUN_FACT,
+  COVERAGE_LOGIN_FACT,
+] as const;
+
+/** One test's row and its hits in the probe's tables; `lines` is `undefined` when the answer has no entry for the test. */
+export interface CoverageReading {
+  readonly name: string;
+  readonly status: string;
+  readonly notRun: boolean;
+  /** `<file name>:<line>` of every hit statement in a `Tb*` file, sorted. */
+  readonly lines: readonly string[] | undefined;
+}
+export type CoverageAnswer =
+  | { readonly tests: readonly CoverageReading[] }
+  | { readonly failed: string };
+
+/** What one test must read. `outcome: "refused"` is a `notRun` row. */
+interface WantedTest {
+  readonly name: string;
+  readonly outcome: "pass" | "fail" | "refused";
+  readonly lines: readonly string[];
+}
+export interface CoverageProbe {
+  readonly fact: (typeof V3_COVERAGE_FACTS)[number];
+  readonly idFrom: number;
+  readonly expected: string;
+  readonly files: Readonly<Record<string, string>>;
+  readonly want: readonly WantedTest[];
+}
+
+const MARK = (id: number) => `codeunit ${id} "Cov Mark"
+{
+    SingleInstance = true;
+
+    var
+        Seen: Text;
+
+    procedure Note(Way: Text)
+    begin
+        Seen += '[' + Way + ']';
+    end;
+
+    procedure Check(Way: Text)
+    begin
+        if StrPos(Seen, '[' + Way + ']') = 0 then
+            Error('%1: the trigger did not run', Way);
+    end;
+}
+`;
+
+const body = (way: string) => `
+    var
+        Mark: Codeunit "Cov Mark";
+    begin
+        Mark.Note('${way}');
+    end;`;
+
+/** A table whose one trigger notes `way`. `on` names a table trigger, or a trigger of field `Val`. */
+function tableAl(id: number, way: string, on: string | undefined): string {
+  const onField = on === "OnValidate" || on === "OnLookup";
+  return `table ${id} "Cov ${way}"
+{
+    fields
+    {
+        field(1; Id; Integer) { }
+        field(2; Val; Integer)
+        {${onField ? `\n            trigger ${on}()${body(way)}` : ""}
+        }
+    }
+    keys { key(PK; Id) { Clustered = true; } }
+${on !== undefined && !onField ? `\n    trigger ${on}()${body(way)}\n` : ""}}
+`;
+}
+
+const tableFile = (way: string): string => `Tb${way.replaceAll(" ", "")}.Table.al`;
+
+/** Every statement line of the one trigger in `al`: the line that notes the way. */
+function noteLines(file: string, al: string): string[] {
+  const out = al
+    .split("\n")
+    .flatMap((l, i) => (l.includes("Mark.Note(") ? [`${file}:${i + 1}`] : []));
+  if (out.length !== 1) throw new Error(`coverage facts: ${file} has ${out.length} note lines`);
+  return out;
+}
+
+const testAl = (name: string, vars: string, act: string): string => `
+    [Test]
+    procedure ${name}()
+    var
+        Mark: Codeunit "Cov Mark";
+${vars === "" ? "" : `        ${vars}\n`}    begin
+        ${act}
+    end;
+`;
+const testCodeunit = (id: number, members: string): string => `codeunit ${id} "Cov Tests ${id}"
+{
+    Subtype = Test;
+    TestPermissions = Disabled;
+${members}}
+`;
+
+interface Way {
+  readonly way: string;
+  readonly on: string;
+  readonly act: string;
+  readonly vars?: string;
+  /** The trigger stands in a table extension of the way's table. */
+  readonly ext?: true;
+}
+const INS = "R.Id := 1; R.Insert(false);";
+const AFTER = "Error('after the trigger');";
+const WAYS: readonly Way[] = [
+  { way: "Insert", on: "OnInsert", act: "R.Id := 1; R.Insert(true);" },
+  { way: "Modify", on: "OnModify", act: `${INS} R.Modify(true);` },
+  { way: "Delete", on: "OnDelete", act: `${INS} R.Delete(true);` },
+  { way: "Rename", on: "OnRename", act: `${INS} R.Rename(2);` },
+  { way: "Validate", on: "OnValidate", act: "R.Validate(Val, 5);" },
+  {
+    way: "Lookup",
+    on: "OnLookup",
+    act: "P.OpenNew(); P.Val.Lookup();",
+    vars: 'P: TestPage "Cov Lookup Page";',
+  },
+  { way: "ModifyAll", on: "OnModify", act: `${INS} R.ModifyAll(Val, 3, true);` },
+  { way: "DeleteAll", on: "OnDelete", act: `${INS} R.DeleteAll(true);` },
+  {
+    way: "RecordRef",
+    on: "OnInsert",
+    act: 'RR.Open(Database::"Cov RecordRef"); RR.Field(1).Value := 1; RR.Insert(true);',
+    vars: "RR: RecordRef;",
+  },
+  { way: "Extension", on: "OnInsert", act: "R.Id := 1; R.Insert(true);", ext: true },
+  {
+    way: "Page",
+    on: "OnValidate",
+    act: "P.OpenNew(); P.Val.SetValue(5);",
+    vars: 'P: TestPage "Cov Page Page";',
+  },
+  {
+    way: "Xmlport",
+    on: "OnInsert",
+    act: `B.Content.CreateOutStream(O); O.WriteText('<?xml version="1.0"?><Root><Row><Id>1</Id></Row></Root>'); B.Content.CreateInStream(I); Xmlport.Import(Xmlport::"Cov Import", I);`,
+    vars: 'B: Record "Cov Blob" temporary; O: OutStream; I: InStream;',
+  },
+  { way: "Subscriber", on: "OnValidate", act: "H.Raise();", vars: 'H: Codeunit "Cov Helper";' },
+  // The routes that swallow an error: the trigger ran before it.
+  { way: "Try Ok", on: "OnValidate", act: "if H.TryOk() then;", vars: 'H: Codeunit "Cov Helper";' },
+  {
+    way: "Try Fail",
+    on: "OnValidate",
+    act: "if H.TryFail() then;",
+    vars: 'H: Codeunit "Cov Helper";',
+  },
+  { way: "Run Ok", on: "OnValidate", act: 'if Codeunit.Run(Codeunit::"Cov Run Ok Unit") then;' },
+  {
+    way: "Run Fail",
+    on: "OnValidate",
+    act: 'if Codeunit.Run(Codeunit::"Cov Run Fail Unit") then;',
+  },
+  {
+    way: "Assert Error",
+    on: "OnValidate",
+    act: "asserterror H.Fails();",
+    vars: 'H: Codeunit "Cov Helper";',
+  },
+];
+
+function routesProbe(): CoverageProbe {
+  const base = 50840;
+  const files: Record<string, string> = { "Mark.Codeunit.al": MARK(base) };
+  const want: WantedTest[] = [];
+  const members: string[] = [];
+  const tests = base + 40;
+  WAYS.forEach((w, i) => {
+    const file = tableFile(w.way);
+    files[file] = tableAl(base + 1 + i, w.way, w.ext === true ? undefined : w.on);
+    let at = noteFile(file, files[file] ?? "", w);
+    if (w.ext === true) {
+      const ext = "TbExtensionOfIt.TableExt.al";
+      files[ext] = `tableextension ${base + 1 + i} "Cov Extension Ext" extends "Cov Extension"
+{
+    trigger ${w.on}()${body(w.way)}
+}
+`;
+      at = noteLines(ext, files[ext] ?? "");
+    }
+    const name = `${w.way.replaceAll(" ", "")}_Runs`;
+    const vars = w.vars ?? (/\bR\./.test(w.act) ? `R: Record "Cov ${w.way}";` : "");
+    members.push(testAl(name, vars, `${w.act} Mark.Check('${w.way}');`));
+    want.push({ name: `Codeunit${tests}.${name}`, outcome: "pass", lines: at });
+  });
+  // Two tables nobody reaches (one named by no test at all), and a test that runs no trigger: its answer must be there, and empty.
+  files[tableFile("Nobody")] = tableAl(base + 30, "Nobody", "OnInsert");
+  members.push(testAl("Nothing_Runs", 'R: Record "Cov Nobody";', "R.Id := 1; R.Insert(false);"));
+  want.push({ name: `Codeunit${tests}.Nothing_Runs`, outcome: "pass", lines: [] });
+  files["Pages.Page.al"] = ["Lookup", "Page"]
+    .map(
+      (w, i) => `page ${base + 31 + i} "Cov ${w} Page"
+{
+    PageType = Card;
+    SourceTable = "Cov ${w}";
+
+    layout
+    {
+        area(Content)
+        {
+            field(Id; Rec.Id) { ApplicationArea = All; }
+            field(Val; Rec.Val) { ApplicationArea = All; }
+        }
+    }
+}
+`,
+    )
+    .join("\n");
+  // The file's own table, not Microsoft's Temp Blob: this app has no dependency.
+  files["Blob.Table.al"] = `table ${base + 38} "Cov Blob"
+{
+    fields
+    {
+        field(1; Id; Integer) { }
+        field(2; Content; Blob) { }
+    }
+    keys { key(PK; Id) { Clustered = true; } }
+}
+`;
+  files["Import.XmlPort.al"] = `xmlport ${base + 33} "Cov Import"
+{
+    Format = Xml;
+    Direction = Import;
+
+    schema
+    {
+        textelement(Root)
+        {
+            tableelement(Row; "Cov Xmlport")
+            {
+                fieldelement(Id; Row.Id) { }
+            }
+        }
+    }
+}
+`;
+  const validate = (way: string) => `
+    var
+        R: Record "Cov ${way}";
+    begin
+        R.Validate(Val, 1);`;
+  files["Helper.Codeunit.al"] = `codeunit ${base + 34} "Cov Helper"
+{
+    procedure Raise()
+    begin
+        OnRaise();
+    end;
+
+    [IntegrationEvent(false, false)]
+    local procedure OnRaise()
+    begin
+    end;
+
+    [TryFunction]
+    procedure TryOk()${validate("Try Ok")}
+    end;
+
+    [TryFunction]
+    procedure TryFail()${validate("Try Fail")}
+        ${AFTER}
+    end;
+
+    procedure Fails()${validate("Assert Error")}
+        ${AFTER}
+    end;
+}
+`;
+  files["Units.Codeunit.al"] = `codeunit ${base + 35} "Cov Run Ok Unit"
+{
+    trigger OnRun()${validate("Run Ok")}
+    end;
+}
+
+codeunit ${base + 36} "Cov Run Fail Unit"
+{
+    trigger OnRun()${validate("Run Fail")}
+        ${AFTER}
+    end;
+}
+
+codeunit ${base + 37} "Cov Subscriber Unit"
+{
+    [EventSubscriber(ObjectType::Codeunit, Codeunit::"Cov Helper", 'OnRaise', '', false, false)]
+    local procedure OnRaise()${validate("Subscriber")}
+    end;
+}
+`;
+  files["Tests.Codeunit.al"] = testCodeunit(tests, members.join(""));
+  files["Other.Codeunit.al"] = testCodeunit(
+    tests + 1,
+    testAl("Other", 'R: Record "Cov Nobody";', "if R.IsEmpty() then;"),
+  );
+  want.push({ name: `Codeunit${tests + 1}.Other`, outcome: "pass", lines: [] });
+  return {
+    fact: COVERAGE_ROUTES_FACT,
+    idFrom: base,
+    expected: `each of ${WAYS.length} ways into a table trigger has the trigger's line under its own passing test and no other, and a test that reaches no trigger has an answer with no line (R1427)`,
+    files,
+    want,
+  };
+}
+
+const noteFile = (file: string, al: string, w: Way): string[] =>
+  w.ext === true ? [] : noteLines(file, al);
+
+/** Refused by al-runner (the host, with no network call), red, and green: the three first tests. */
+const FIRST = {
+  Green: { outcome: "pass", act: "if Mark.IsEmptyText('x') then;", vars: "" },
+  Fails: { outcome: "fail", act: "Error('red on purpose');", vars: "" },
+  Refused: {
+    outcome: "refused",
+    act: "if C.Get('http://example.com/x', M) then;",
+    vars: "C: HttpClient; M: HttpResponseMessage;",
+  },
+} as const;
+
+/** One test codeunit per kind of first test; the early code must stand under that first test and under no other. */
+function earlyProbe(kind: "onrun" | "login"): CoverageProbe {
+  const base = kind === "onrun" ? 50890 : 50910;
+  const files: Record<string, string> = {
+    "Mark.Codeunit.al": MARK(base).replace(
+      "    procedure Check(",
+      `    procedure IsEmptyText(T: Text): Boolean
+    begin
+        exit(T = '');
+    end;
+
+    procedure Check(`,
+    ),
+  };
+  const want: WantedTest[] = [];
+  if (kind === "login") {
+    files[tableFile("Login")] = tableAl(base + 1, "Login", "OnValidate");
+    files["Login.Codeunit.al"] = `codeunit ${base + 2} "Cov Login Sub"
+{
+    [EventSubscriber(ObjectType::Codeunit, Codeunit::"Company Triggers", 'OnCompanyOpenCompleted', '', false, false)]
+    local procedure OnOpen()
+    var
+        R: Record "Cov Login";
+    begin
+        R.Validate(Val, 1);
+    end;
+}
+`;
+  }
+  (Object.keys(FIRST) as (keyof typeof FIRST)[]).forEach((first, i) => {
+    const way = kind === "login" ? "Login" : `OnRun ${first}`;
+    const file = tableFile(way);
+    if (kind === "onrun") files[file] = tableAl(base + 1 + i, way, "OnValidate");
+    const id = base + 5 + i;
+    const f = FIRST[first];
+    const onRun = `
+    trigger OnRun()
+    var
+        R: Record "Cov ${way}";
+    begin
+        R.Validate(Val, 1);
+    end;
+`;
+    files[`Tests${first}.Codeunit.al`] = testCodeunit(
+      id,
+      `${kind === "onrun" ? onRun : ""}${testAl(first, f.vars, f.act)}${testAl("Second", "", `Mark.Check('${way}');`)}`,
+    );
+    want.push(
+      {
+        name: `Codeunit${id}.${first}`,
+        outcome: f.outcome,
+        lines: noteLines(file, files[file] ?? ""),
+      },
+      { name: `Codeunit${id}.Second`, outcome: "pass", lines: [] },
+    );
+  });
+  return {
+    fact: kind === "onrun" ? COVERAGE_ONRUN_FACT : COVERAGE_LOGIN_FACT,
+    idFrom: base,
+    expected: `the lines of ${kind === "onrun" ? "a test codeunit's OnRun" : "a company-open subscriber"} stand under the codeunit's first test, be it green, red or refused, and under no later test (R1431)`,
+    files,
+    want,
+  };
+}
+
+export const COVERAGE_PROBES: readonly CoverageProbe[] = [
+  routesProbe(),
+  earlyProbe("onrun"),
+  earlyProbe("login"),
+];
+
+/** The probe app's manifest. `platform` brings the System app, which declares "Company Triggers". */
+export const coverageAppJson = (p: CoverageProbe): string =>
+  JSON.stringify(
+    {
+      ...JSON.parse(
+        baseAppJson({
+          id: `7a1c0e52-5b8e-4d3a-9f60-2c7b8e1d${String(p.idFrom - 50000).padStart(4, "0")}`,
+          name: `LethAL ${p.fact}`,
+          idFrom: p.idFrom,
+          idTo: p.idFrom + 49,
+        }),
+      ),
+      platform: "28.0.0.0",
+    },
+    null,
+    2,
+  );
+
+/**
+ * - `unmeasurable`: a call gave no answer, or a test did not end as it must. The trigger is then not shown to have run,
+ *   so a missing line would say nothing.
+ * - `diverged`: a test without a coverage entry, or with other lines than wanted.
+ */
+export function judgeCoverageProbe(
+  probe: CoverageProbe,
+  answers: Readonly<Record<"oneShot" | "serve", CoverageAnswer>>,
+): { readonly verdict: V3ContractVerdict; readonly measured: string } {
+  const odd: string[] = [];
+  const bad: string[] = [];
+  for (const [how, a] of Object.entries(answers)) {
+    if ("failed" in a) {
+      odd.push(`${how}: ${a.failed}`);
+      continue;
+    }
+    const known = new Set(probe.want.map((w) => w.name));
+    for (const t of a.tests) if (!known.has(t.name)) odd.push(`${how}: unexpected row ${t.name}`);
+    for (const w of probe.want) {
+      const rs = a.tests.filter((t) => t.name === w.name);
+      const [r] = rs;
+      if (r === undefined || rs.length !== 1) {
+        odd.push(`${how}: ${rs.length} rows for ${w.name}`);
+        continue;
+      }
+      const outcome = r.notRun ? "refused" : r.status;
+      if (outcome !== w.outcome) odd.push(`${how}: ${w.name} is ${outcome}, not ${w.outcome}`);
+      else if (r.lines === undefined) bad.push(`${how}: ${w.name} has no coverage entry`);
+      else if (r.lines.join(" ") !== w.lines.join(" "))
+        bad.push(`${how}: ${w.name} has [${r.lines.join(" ")}], not [${w.lines.join(" ")}]`);
+    }
+  }
+  if (odd.length > 0) return { verdict: "unmeasurable", measured: [...odd, ...bad].join("; ") };
+  return bad.length > 0
+    ? { verdict: "diverged", measured: bad.join("; ") }
+    : {
+        verdict: "matches",
+        measured: `${probe.want.length} tests, one-shot and serve: every line where it must be`,
+      };
+}
+
+/** A coverage document's hits in the probe's `Tb*` files, per test name. `undefined`: not a coverage document. */
+export function coverageLinesByTest(
+  doc: unknown,
+): ReadonlyMap<string, readonly string[]> | undefined {
+  const per = ((doc ?? {}) as { perTestCoverage?: unknown }).perTestCoverage;
+  if (!Array.isArray(per)) return undefined;
+  const out = new Map<string, readonly string[]>();
+  for (const e of per as {
+    test?: unknown;
+    coverage?: { file?: string; statements?: { line?: number; hits?: number }[] }[];
+  }[]) {
+    if (typeof e.test !== "string" || !Array.isArray(e.coverage)) return undefined;
+    const lines = e.coverage.flatMap((f) => {
+      const name = (f.file ?? "").replaceAll("\\", "/").split("/").at(-1) ?? "";
+      if (!name.startsWith("Tb")) return [];
+      return (f.statements ?? []).filter((s) => (s.hits ?? 0) > 0).map((s) => `${name}:${s.line}`);
+    });
+    out.set(e.test, [...new Set(lines)].sort());
+  }
+  return out;
+}
