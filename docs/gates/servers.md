@@ -365,6 +365,8 @@ pair is one ordinary run of the gate there; add the pair to this table when it p
 - **Do not unpublish the pair without a reason.** BC remembers the highest version that was installed, so afterwards it refuses the plain target 1.0.0.0 ("a newer version ... was already installed"). Then, with no lease of your own held,
   publish the target at a fresh version, and after it the tests app under your lease:
   `bun scripts/bc-republish.ts republish --server bc1 --lane <lane> --token-dir <dir> --mint sandbox-prune sandbox-prune`
+- **An uninstall WITH its data also clears that record** (the bc-dev tool `bcdev_app_uninstall` with `deleteData: true`, then `bcdev_app_unpublish`; `deleteData` deletes the app's table data). Measured 2026-12-15 on bc2, BC 28.4 on Linux, over the dev endpoint, with an empty probe app that nothing depends on (R1382):
+  after an uninstall that kept the data, version 1.0.0.1 was refused because of 1.0.0.2; after one with `deleteData` it was accepted. Not tried on this pair, whose target has a dependent.
 - **A reset of the databases removes the pair and that record too.** Then publish both by hand at 1.0.0.0, target first ([bcdev-prune](bcdev-prune.md)).
 
 **The proof before it, coord PR-479's, on 2026-11-28, under LethAL Control 1.0.0.32 (R1244: the paged

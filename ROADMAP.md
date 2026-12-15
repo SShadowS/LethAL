@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**76 of 1408 records have work left (`tracked: PR-NNN` names the coord task).**
+**75 of 1408 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -445,7 +445,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1374** · A batch that is both lost and unattested keeps different notes in the store and the report, and can hold two notes in the store · [R1374.md](docs/roadmap/R1374.md) · done (8bded6fed): PR-728; the lost event is sent at the loss, teardown does not resend it, the gate writes…
 - **R1376** · A stranded-skip row keeps its note in the store but takes an invalidation's note in the report, so a --resume and the report disagree · [R1376.md](docs/roadmap/R1376.md) · done (8bded6fed): PR-728; the report keeps a cause-less error's own note (noteAfter), as the store does
 - **R1384** · The tier-slowdown banner can omit its NOTHING SCORED line while the run exits 4 (an earlier window, or carried rows) · [R1384.md](docs/roadmap/R1384.md) · done (10e3d4ed8)
-- **R1400** · Replay evidence and the prune's qualification are stored when the tier-slowdown monitor read nothing: 'not triggered' is taken as 'not slowed', so a slowed BC tier's data can be lent to later runs · [R1400.md](docs/roadmap/R1400.md) · tracked: PR-847
+- **R1400** · Replay evidence and the prune's qualification are stored when the tier-slowdown monitor read nothing: 'not triggered' is taken as 'not slowed', so a slowed BC tier's data can be lent to later runs · [R1400.md](docs/roadmap/R1400.md) · done (9d165e272)
 - **R1402** · The reach prune's `on` mode has never run on Document Output: no run shows that its verdicts equal an unpruned run's there · [R1402.md](docs/roadmap/R1402.md) · closed 2026-12-14 — not run, by the orchestrator's ruling: `on` stays off and not recommended on Document…
 - **R1406** · On al-runner v3, survivors that rest on a test run ALONE (after a baseline refusal cut its codeunit) are checked against BC in one DO codeunit only: 9 of its 41 judgeable ones were false · [R1406.md](docs/roadmap/R1406.md) · done (d44fbbdfc)
 - **R1409** · A survivor from an older run wins over a newer run's measured kill: --skip-known-survivors skips the mutant when the newer run was interrupted, and a resume copies the old verdict back · [R1409.md](docs/roadmap/R1409.md) · done (bfc8b4a93)
