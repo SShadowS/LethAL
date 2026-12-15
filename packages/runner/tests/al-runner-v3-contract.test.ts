@@ -1151,8 +1151,10 @@ describe("R612 serve-keep-reasons: a warn fact that pins V3_SERVE_SAFE_REFUSALS 
       ...Array.from({ length: 5 + V3_KEEP_APP_FAMILIES }, () => serveArgv), // PR-452: + stop-groups-earlier-killer's
       // R1390: tail-cut-keeps-rows' six, with the session's BC version (al-runner's sequence rules depend on it)
       ...Array.from({ length: 6 }, () => [...serveArgv, "--bc-version", BC, "--no-download"]),
-      // R1427: the coverage facts', with the entry facts' argv
-      ...Array.from({ length: COVERAGE_DAEMONS }, () => entryArgv),
+      // R1427: the coverage facts', with the entry facts' argv, but the packages folder absolute (on Windows it gets a drive)
+      ...Array.from({ length: COVERAGE_DAEMONS }, () =>
+        entryArgv.map((a) => (a === "/fake/deps" ? resolve(a) : a)),
+      ),
       entryArgv,
       entryArgv,
       // R1389: serve-keep-clean's two per app (kept, fresh), started as serve-keep-reasons' are.
