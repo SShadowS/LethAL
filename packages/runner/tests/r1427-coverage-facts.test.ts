@@ -12,6 +12,7 @@ import {
   coverageLinesByTest,
   judgeCoverageProbe,
 } from "../src/al-runner-v3-coverage-facts";
+import { decodeV3Coverage } from "../src/al-runner-v3-sleep";
 
 const ROW = {
   pass: { status: "pass", notRun: false, message: "" },
@@ -104,9 +105,10 @@ describe("R1427: the judge", () => {
       );
     }
   });
-  // The document al-runner edge-c45721d7d really wrote for the OnRun app (one-shot, 2026-12-15), cut to the tables' files.
+  // The document al-runner edge-c45721d7d really wrote for the OnRun app (one-shot, 2026-12-15), cut to the
+  // tables' files, their folder shortened to `src`. The rows' outcomes are the wanted ones, not al-runner's.
   // Red: in coverageLinesByTest, keep a statement whatever its `hits`.
-  test("al-runner's REAL answer matches, and with one line's hits taken out it fails the gate", () => {
+  test("al-runner's REAL coverage document matches, and with one line's hits taken out it fails the gate", () => {
     const onRun = probe("coverage-onrun-under-first-test");
     const real = JSON.parse(
       readFileSync(join(import.meta.dir, "fixtures", "r1427-onrun-coverage.json"), "utf8"),
@@ -114,8 +116,10 @@ describe("R1427: the judge", () => {
       perTestCoverage: { test: string; coverage: { statements: { hits: number }[] }[] }[];
     };
     const read = () => {
-      const lines = coverageLinesByTest(real);
-      const tests = right(onRun).map((r) => ({ ...r, lines: lines?.get(r.name) }));
+      const doc = decodeV3Coverage(JSON.stringify(real));
+      if (doc.kind === "unavailable") throw new Error(doc.why);
+      const lines = coverageLinesByTest(doc.perTestCoverage);
+      const tests = right(onRun).map((r) => ({ ...r, lines: lines.get(r.name) }));
       return judge(onRun, { tests }, { tests });
     };
     expect(read().verdict).toBe("matches");
@@ -134,7 +138,7 @@ describe("R1427: the judge", () => {
   test("a MISSING entry is not an empty one, also for the test that must be empty", () => {
     const j = judge(routes, changed(routes, "Nothing_Runs", { lines: undefined }));
     expect(j.verdict).toBe("diverged");
-    expect(j.measured).toContain("Nothing_Runs has no coverage entry");
+    expect(j.measured).toContain("Nothing_Runs has no single coverage entry");
   });
   test("login lines that move to a later test are diverged", () => {
     const line = login.want[0]?.lines ?? [];
@@ -158,31 +162,41 @@ describe("R1427: the judge", () => {
 
 describe("R1427: coverageLinesByTest", () => {
   test("only hit lines of the probe's tables, per test; a Windows path too; an entry with none stays, empty", () => {
-    const got = coverageLinesByTest({
-      perTestCoverage: [
-        {
-          test: "A",
-          coverage: [
-            {
-              file: "C:\\x\\src\\TbInsert.Table.al",
-              statements: [
-                { line: 9, hits: 2 },
-                { line: 10, hits: 0 },
-              ],
-            },
-            { file: "/x/src/Mark.Codeunit.al", statements: [{ line: 3, hits: 1 }] },
-          ],
-        },
-        { test: "B", coverage: [] },
-      ],
-    });
-    expect([...(got ?? [])]).toEqual([
+    const got = coverageLinesByTest([
+      {
+        test: "A",
+        coverage: [
+          {
+            file: "C:\\x\\src\\TbInsert.Table.al",
+            statements: [
+              { line: 9, hits: 2 },
+              { line: 10, hits: 0 },
+            ],
+          },
+          { file: "/x/src/Mark.Codeunit.al", statements: [{ line: 3, hits: 1 }] },
+        ],
+      },
+      { test: "B", coverage: [] },
+    ]);
+    expect([...got]).toEqual([
       ["A", ["TbInsert.Table.al:9"]],
       ["B", []],
     ]);
   });
-  test("not a coverage document: undefined, never an empty map", () => {
-    for (const d of [undefined, null, {}, { perTestCoverage: [{ test: 1, coverage: [] }] }])
-      expect(coverageLinesByTest(d)).toBeUndefined();
+  // Red: in coverageLinesByTest, let the last entry of a test win.
+  test("two entries for one test are no answer, in either order; a third does not bring it back", () => {
+    const hit = [{ file: "src/TbInsert.Table.al", statements: [{ line: 9, hits: 1 }] }];
+    for (const c of [
+      [[], hit],
+      [hit, []],
+      [hit, [], hit],
+    ])
+      expect(coverageLinesByTest(c.map((coverage) => ({ test: "A", coverage }))).get("A")).toBe(
+        undefined,
+      );
+  });
+  test("a file named without its src folder is not the probe's", () => {
+    const coverage = [{ file: "TbInsert.Table.al", statements: [{ line: 9, hits: 1 }] }];
+    expect(coverageLinesByTest([{ test: "A", coverage }]).get("A")).toEqual([]);
   });
 });

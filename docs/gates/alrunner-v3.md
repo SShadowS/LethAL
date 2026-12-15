@@ -153,15 +153,17 @@ The legs:
   Each trigger sits in its own table, and its test passes only when the trigger ran:
   - `coverage-trigger-routes`: 18 ways into a table trigger (record calls, RecordRef, a table extension, a page, an XMLport,
     an event subscriber, and five that swallow or may swallow an error: TryFunction, `if Codeunit.Run`, `asserterror`). The line must
-    stand under that test and no other. One test that reaches no trigger must have an entry, and an empty one;
+    stand under that test and no other. Two tests that reach no trigger must each have an entry, with no line in a table;
   - `coverage-onrun-under-first-test`: lines that a test codeunit's own `OnRun` reaches stand under its FIRST test and under no
     later one, when that test is green, red, refused, or stopped at the CPU limit;
   - `coverage-login-under-first-test`: the same for a company-open subscriber.
 
-  Each app is asked one-shot and as one serve request over all its test codeunits. **A `diverged` FAILS the gate, so an
+  The red, refused and stopped first tests are pinned for R1431. (LethAL itself does not read a stopped test's coverage before
+  that fix.) The facts ask as a baseline asks: one-shot per test codeunit, and through a serve daemon, where a codeunit with an
+  `OnRun` gets its own request and the others one batch that leaves a codeunit out. **A `diverged` FAILS the gate, so an
   al-runner update that loses or moves one of these lines is refused and does not become `current`.** A test
-  that did not end as it must reads `unmeasurable` (`infra-fail`): its trigger is then not shown to have run. Gate-only and not
-  in `batchFacts`. Not covered: install code (it has no lines), and codeunits that follow a CPU stop in the same request.
+  that did not end as it must reads `unmeasurable` (`infra-fail`), also when a line is lost in the same answer: its trigger is
+  then not shown to have run. So read an `infra-fail` of these facts before a re-run. Gate-only and not in `batchFacts`. Not covered: install code (it has no lines), and codeunits that follow a CPU stop in the same request.
   Since [[R1389]] also
   `serve-keep-clean` (spec `docs/superpowers/specs/2026-12-13-pr749-keep-refusals-measured-at-the-gate.md`, invented ids
   50450-50469): `serve-keep-reasons` compares only the text of a kept refusal, and this fact measures that the refused
