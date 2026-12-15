@@ -1,9 +1,15 @@
 # PR-893: inputs that change during an al-runner v3 run (R1435)
 
-Written 2026-12-15 by lethal-bugs, on lethal/pr-888 (de5f3c7d7). Rulings by the orchestrator, same day. Version 5, after three adversarial reviews (nine, eight and six findings, all in). The last one: safe to build with its six points in, once the alc trace is done. Nothing is built yet.
+Written 2026-12-15 by lethal-bugs, on lethal/pr-888 (de5f3c7d7). Rulings by the orchestrator, same day. Version 6 (approved by the orchestrator as version 5, with two additions), after three adversarial reviews (nine, eight and six findings, all in). The last one: safe to build with its six points in, once the alc trace is done. Nothing is built yet.
 
 **The promise:** every verdict that a session measures comes from the same source, test project, packages and al-runner binary. A session that sees a change stops and says which verdicts stand.
 Rows carried by `--resume` follow resume's own rules (below).
+
+## Two stages, each with its own review
+1. Check A, `provenThrough`, the binary, the sidecar and the licence file. Needs no trace.
+2. The exceptions, check B, the rechecks, resume and the lent baseline. Needs the trace.
+
+If stage 2 drags, stage 1 is merged by itself; otherwise one VERIFY and one gate cover both. One digest function, one exception list, no options.
 
 ## Words
 - **The bound check** (`assertBound`): compares the deployed batch, the test project, the configured package folder and the selector with the proof taken when the batch was deployed. It runs before every send.
@@ -23,7 +29,7 @@ Speculative baseline calls are sent earlier, inside `deploy`. They are used only
 | the baseline, and a batch where nothing is left to run | the same one: `scoreBatch` returns there too |
 | the withheld-kill recheck and the shaped-survivor recheck | their own: each is a `runSession` of its own. They also need the rule in "Rechecks" |
 | a stop by budget, memory or signal | the same one, after the lanes have settled |
-| a batch that ends on an error | in `runSession`'s catch, before the trust is decided, and only if this batch's `scoreBatch` was entered and the batch is not proven yet. A failed check A makes the error doubtful, whatever it was |
+| a batch that ends on an error | in `runSession`'s catch, before the trust is decided, and only if this batch's `scoreBatch` was entered and the batch is not proven yet. A failed check A makes the error doubtful, whatever it was, also a `SessionUnsafeError`, which skips the trust decision today |
 | the contract probe and the batch probe before the baseline | none: they decide no verdict |
 
 **Not in the catch after a failed deploy:** `deploy` clears the proof first, so a check there would always fail and call a plain compile error doubtful.
@@ -93,7 +99,8 @@ So the reference digest joins `RecheckIdentity`, and `ruleDSameBuild` compares i
 - An al-runner v3 run without the list (recorded before this) cannot be resumed; the refusal says so. No old format is kept.
 - Changed `.al` tests and changed packages are handled as today.
 - **Between a run and its resume lie days,** so a README or a licence text of the repo changes far more often there than during a run. `*.md` and the usual non-AL files of a repo are in the trace, so that they can become proven exceptions.
-- Only resume reads the list. Whether a run may borrow verdicts from history does not change in this task.
+- **A lent baseline:** `findBaselineSnapshot` lends only from a run whose stored list equals this session's: one more condition in its query. A missing list never matches, so it lends none. A refusal costs one baseline run.
+- Whether a run may borrow verdicts from history (`--skip-known-survivors`) does not change in this task.
 
 After a stop by B: the old files are back, batch 1 is carried; the new files stay, resume refuses.
 
@@ -149,7 +156,9 @@ No verdict, count or warning of a run without such a change moves, and no figure
 24. A run row without the list: refused, and the text says why. Red: read a missing list as an empty one. A bcdev run without the list still resumes. Red: drop the limit to al-runner v3.
 25. Resume with the first run's progress file and report inside the test project: not refused. Red: leave out the second run's paths only.
 26. A licence file inside the test project: its hash is not in the stored list. Red: drop rule 1 for it.
-27. The sidecar and the licence file replaced between the main run's end and a recheck: the recheck is dropped. Red: compare the packages only.
+27. A baseline stored with another resource file, or by a run without the list: not lent, the baseline runs again. Red: take the condition out of the query.
+28. A `SessionUnsafeError` out of a batch while a file changed: the batch is taken back. Red: run the catch's check A for other errors only.
+29. The sidecar and the licence file replaced between the main run's end and a recheck: the recheck is dropped. Red: compare the packages only.
 
 ## Cost
 A: one more bound check per lane and batch. B: one digest at the start and one per deploy (about 0.1 s for 70 MB of packages). The binary and the two files: three stats per daemon start and per one-shot call. Measured on a Document Output run.
@@ -158,10 +167,8 @@ A: one more bound check per lane and batch. B: one digest at the start and one p
 - A file changed and changed back between two checks.
 - A "dependency left out" line that a daemon writes after check A has read its stderr.
 - The sidecar's assembly folders, a sidecar that al-runner finds beside the binary, and the .NET helper that it builds into its cache.
-- A stop by the safety latch (`SessionUnsafeError`) that skips the trust decision: to be read in the code before the build.
 - A resource folder or logo of the TARGET project that lies outside it: to be read in the code before the build, then a row or a limit.
 - A resource folder that covers the test app's `*.g.xlf`, or a `.git` folder: al-runner can read those as resources, and a change there is not seen.
-- A baseline that resume lends from an older run (`findBaselineSnapshot`) and that was measured with other resources. That gap exists today.
 - Windows: the binary's comparison was not checked there.
 - bcdev and the envtool backend.
 
