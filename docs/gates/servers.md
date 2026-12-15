@@ -88,8 +88,8 @@ a break refuses the whole run (`resident-dependent-breaks`, R-707), also when th
 together with the target. A new tests app that publishes while its target is KEPT (a gate-deployed target) is
 checked against the resident target (`dependent-vs-kept-target`). The safe manual sequence: (1) uninstall and
 unpublish the dependent; (2) publish the target (after a gate run, with `--mint`, R605); (3) publish the new dependent build (R605: a same-version test-app republish is accepted after an
-unpublish). To recover a stripped gate server: the owner restarts it, then re-run setup. A restart-free route was measured on scratch
-apps only (below, R845), not on fixture targets.
+unpublish). To recover a stripped gate server: first the route without a restart (below, R1448), measured on scratch apps
+only, not on fixture targets; if it fails, the owner restarts the server. Then re-run setup.
 
 For each server it:
 
@@ -261,6 +261,17 @@ is republished. `lethal run` refuses at that point with `UpgradeNotRestoredError
 **To recover.** The scripts cannot do it on their own. The stripped target is one row that is NOT installed, and
 `decideApp` (`scripts/bc-app-content.ts`) refuses that as `content-unknown`. So both `bc-linux-setup.ts` and
 `bc-republish.ts` stop with "NOTHING was published". They refuse by name and damage nothing.
+
+**First, without a restart (R1448).** Measured 2026-12-15 on bc2 with two empty scratch apps, a target and its dependent; NOT on the fixture apps. Under the server's lease, with the bc-dev tools, by app id.
+It deletes the table data of the target for good, so only for our own fixture and scratch apps:
+1. Unpublish the stranded target row. Read back: no row.
+2. Publish a build of the target at a version above every version BC has seen, the failed one included. For a fixture: `bc-republish.ts republish ... --mint <fixture> <fixture>`, which takes its own lease, so release yours first.
+3. `bcdev_app_uninstall` with `deleteData: true`, then `bcdev_app_unpublish`. `deleteData` does nothing on an app that is not installed, so step 2 cannot be left out.
+4. `bun scripts/bc-linux-setup.ts --server bcN`: it should publish the target and then the tests app as new (read in `decideApp`, not measured). Then the server's proof.
+
+Any other answer than these: stop, keep the lease, and take the restart.
+
+**If that fails:**
 1. On `bc1`-`bc3`: ask the owner to restart sql and BC together, not the NST alone, which keeps the database. That reset also clears the
    installed-version record ([R605](../roadmap/R605.md)). Then run `bun scripts/bc-linux-setup.ts --server bcN` under
    the server's lease. It publishes the targets and then the tests apps from the current source.
@@ -366,7 +377,8 @@ pair is one ordinary run of the gate there; add the pair to this table when it p
   publish the target at a fresh version, and after it the tests app under your lease:
   `bun scripts/bc-republish.ts republish --server bc1 --lane <lane> --token-dir <dir> --mint sandbox-prune sandbox-prune`
 - **An uninstall WITH its data also clears that record** (the bc-dev tool `bcdev_app_uninstall` with `deleteData: true`, then `bcdev_app_unpublish`; `deleteData` deletes the app's table data). Measured 2026-12-15 on bc2, BC 28.4 on Linux, over the dev endpoint, with an empty probe app that nothing depends on (R1382):
-  after an uninstall that kept the data, version 1.0.0.1 was refused because of 1.0.0.2; after one with `deleteData` it was accepted. Not tried on this pair, whose target has a dependent.
+  after an uninstall that kept the data, version 1.0.0.1 was refused because of 1.0.0.2; after one with `deleteData` it was accepted. With two scratch apps, a target and its dependent, it worked too (R1448): the uninstall of the target takes the dependent along; unpublish the dependent first, then the target, then publish both again, target first.
+  So this pair could probably be handled that way; it was not tried on it, and `--mint` stays the way until somebody has.
 - **A reset of the databases removes the pair and that record too.** Then publish both by hand at 1.0.0.0, target first ([bcdev-prune](bcdev-prune.md)).
 
 **The proof before it, coord PR-479's, on 2026-11-28, under LethAL Control 1.0.0.32 (R1244: the paged
