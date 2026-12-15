@@ -285,6 +285,8 @@
     "echoKeptSidecar": 0,
     "echoKeptDepth": 0,
     "echoKeptExpected": 0,
+    "echoOnlyCut": 0,
+    "echoOnlyOldBuild": 0,
     "echoDropsPlain": 0,
     "echoDropsSidecar": 0,
     "echoDropsStop": 0,

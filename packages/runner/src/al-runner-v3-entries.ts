@@ -70,12 +70,12 @@ export function resourcesDigest(resources: Readonly<Record<string, string>>): st
 export const RESOURCES_HASH_MISMATCH = "entries-resources-hash-mismatch";
 
 /**
- * PR-679, condition 2: judges one group sent WITHOUT its echo by every entry's `resourcesHash` (two passes:
+ * PR-679, condition 2 (PR-885: also a group sent WITH its echo): judges one group by every entry's `resourcesHash` (two passes:
  * the caller keeps none of the group's rows before this answers). `summaryOf(id)` is the entry's summary
  * (undefined: none); `rowsOf(e)` its rows.
  * - a wrong or empty hash, or a missing one on an entry with a row that ran: `{ why }`, the group refuses;
- * - a missing hash on an entry whose every row is `notRun` (al-runner gives none to an entry none of whose
- *   tests ran): listed in `hashlessNotRun`; it cannot kill, and its rows go to today's refusal handling.
+ * - a missing hash on an entry whose every row is `notRun` (al-runner gives none to an entry skipped
+ *   after a timeout): listed in `hashlessNotRun`; it cannot kill, and its rows go to today's refusal handling.
  */
 export function groupHashVerdict(
   group: readonly SentEntry[],
