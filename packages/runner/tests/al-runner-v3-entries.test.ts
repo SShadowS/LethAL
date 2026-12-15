@@ -2718,6 +2718,22 @@ describe("13: §5, the coverage window for a pass under a mutant when the Sleep 
     expect(await onDisk(r)).toBe("NONE");
   });
 
+  // Red: do not write NONE back in the window's `finally`.
+  test("R1435: a window that stops in the middle leaves files that the check at the batch's end accepts", async () => {
+    const { r } = await windowOf();
+    let onDiskInside = "";
+    Object.assign(r.b, {
+      plain: async () => {
+        onDiskInside = await onDisk(r);
+        throw new AlRunnerV3InputChangedError("x", false);
+      },
+    });
+    await r.b.activate("M0001");
+    await r.b.run(ref("A"), OPTS).catch(() => undefined);
+    expect(onDiskInside).toBe("M0001");
+    await r.b.proveBatchEnd();
+  });
+
   test("secondEcho off: the coverage request, then the echo", async () => {
     const { r, n0 } = await windowOf({ extra: { secondEcho: false } });
     await r.b.activate("M0001");
