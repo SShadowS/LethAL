@@ -399,7 +399,7 @@ The `instead` column is guidance.
 |---|---|
 | `0` | The run completed. This says nothing about whether mutants survived. |
 | `1` | Error, including an argv the parse refuses. The message is on stderr. |
-| `3` | **Quarantined.** The run refused to vouch for its own verdicts. |
+| `3` | **Quarantined.** The run refused to vouch for its own verdicts. On `al-runner-v3` also: an error ended the run after its first verdict. `quarantined.reason` names the error and says whether the verdicts so far stand; `--resume` goes on from them. When it says they were taken back and none is left, `--resume` finds nothing to continue: run from scratch (R1432). |
 | `4` | **Nothing scored.** Every mutant errored; the run measured nothing. |
 | `7` | **Time budget reached.** `--time-budget` ran out; the report is partial, so run with `--resume` to continue (with a new `--progress-out` path: a resume refuses a file that already holds events, R1253). |
 | `8` | **No mutable lines.** `--lines` or `--changed-since` kept no mutation site; nothing ran and no report is written (`--dry-run` exits `8` too). A CI can treat it as a pass. Lines whose sites LethAL refused (hang-capable, an undecided `#if`) exit `1`, not `8`. With `--operator` or `--exclude-operator` an earlier check can exit `1` first. |
@@ -1190,7 +1190,8 @@ later `--resume` of it is refused by name ("not proven installed"), and `--skip-
 skips none of its survivors and warns `history-test-app-changed`. A session that proved its test app
 and then reads a different one at a later batch, or cannot read it at all, stops there with
 `TestAppDriftedError` (code `test-app-drifted`), before that batch records anything (no carried
-verdict, no known survivor, no error row, no baseline), and its run keeps no identity. The same
+verdict, no known survivor, no error row, no baseline), and its run keeps no identity. On al-runner-v3, once a
+test has decided a mutant, the run then ends as `quarantined` with its report, and the batch before is taken back (R1432). The same
 happens to the run's proof when a stale-test-app refusal's re-read finds another test app. The read
 runs at the top of each batch and again before its baseline, so a republish during a batch is
 caught at the next one; a change to what is installed that leaves the served package unchanged is

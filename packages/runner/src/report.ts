@@ -3001,8 +3001,25 @@ export const RENEW_UNANSWERED_INTERPRETATION: Interpretation = {
   basis: "R1227",
 };
 
+/** R1432: a quarantine reason that begins like this was a late al-runner v3 error (`lateErrorReason`). */
+export const LATE_V3_ERROR_REASON_PREFIX = "al-runner-v3-late-error:";
+
+/** R1432: what that quarantine means. No server is involved, so none of the recovery above applies. */
+export const LATE_V3_ERROR_INTERPRETATION: Interpretation = {
+  meaning:
+    "An error ended this al-runner v3 run after its first verdict. No server and no lease is " +
+    "involved, so there is nothing to restart or clear. The reason names the error and says whether " +
+    "the verdicts recorded before it stand, were taken back, or cannot be judged. Recovery: fix " +
+    "what the reason names, then `--resume`; when every verdict was taken back, run from scratch.",
+  entailedNegative:
+    "The mutants after the error were never scored: they are ABSENT from this report, not " +
+    "`survived`. Where the reason says LethAL cannot say whether the last verdicts are sound, this " +
+    "report does not vouch for them.",
+  basis: "R1432",
+};
+
 /**
- * R1227: `QUARANTINE_INTERPRETATION`, or the renew stop's when that was the reason.
+ * R1227: `QUARANTINE_INTERPRETATION`, or the renew stop's or (R1432) the late v3 error's when that was the reason.
  *
  * LIMIT (owner ruling, N10): the choice reads the quarantine reason, the only signal the report
  * holds (no new `SessionReport` field). `SessionSafety` keeps the FIRST latch reason, so when another
@@ -3010,6 +3027,7 @@ export const RENEW_UNANSWERED_INTERPRETATION: Interpretation = {
  * window was still dropped and its rows corrected in the store.
  */
 export function quarantineInterpretationFor(reason: string): Interpretation {
+  if (reason.startsWith(LATE_V3_ERROR_REASON_PREFIX)) return LATE_V3_ERROR_INTERPRETATION;
   return reason.startsWith(RENEW_UNANSWERED_REASON_PREFIX)
     ? RENEW_UNANSWERED_INTERPRETATION
     : QUARANTINE_INTERPRETATION;

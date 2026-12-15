@@ -125,7 +125,7 @@ count must equal the number of sites it claims. An unclaimed site, or a count th
 | packages/runner/src/orchestrator.ts | if (caps.kind === "al-runner-v3" && workers > 1) | 1 | same-as-bcdev | v3 lanes |
 | packages/runner/src/orchestrator.ts | caps.kind === "al-runner-v3" | 1 | new-arm | the collapse is gone: a client run stores its own name |
 | packages/runner/src/orchestrator.ts | ? { kind: "al-runner-v3" } | 1 | same-as-bcdev | the v3 build backend |
-| packages/runner/src/orchestrator.ts | isLocalRunner( | 9 | same-as-bcdev | the client is not a local runner |
+| packages/runner/src/orchestrator.ts | isLocalRunner( | 10 | same-as-bcdev | the client is not a local runner |
 | packages/runner/src/orchestrator.ts | const companyWrites = isBcServer(caps.kind) | 1 | same-as-bcdev | the company-write scan runs for both BC kinds |
 | packages/runner/src/orchestrator.ts | isBcdevClient(caps.kind) && companyWrites.length > 0 | 1 | refuse:bcdev-client-refused-client-company-writes | S5: a client run leaves no method out, so company-write methods are refused unless --keep-company-tests (--tests-only still drops whole codeunits) |
 | packages/runner/src/orchestrator.ts | sessionKindSensitiveTests(testModel, tests, !isBcdev(caps.kind)) | 1 | new-arm | S5: a client run takes the TestPage and unreadable-source reasons too; only headless bcdev is handlers-only |

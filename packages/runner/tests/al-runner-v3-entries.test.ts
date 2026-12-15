@@ -1546,6 +1546,22 @@ describe("R590: the daemon's stderr is read after every request", () => {
     expect(r.b.entriesStats().liveRequests).toBe(1);
   });
 
+  // Red: let `failedRequest` skip the stderr read: the request's own error hides the line.
+  test("PR-887: a skip line beside a FAILED request stops the session by name, not as a transport failure", async () => {
+    let skip = false;
+    const r = await readyRig({
+      serve: {
+        rows: killsM1,
+        stderr: () => (skip ? SKIP : undefined),
+        answer: () => (skip ? { lines: [{ error: "boom" }] } : undefined),
+      },
+      mutants: ["M0002"],
+    });
+    skip = true;
+    await r.b.activate("M0001");
+    await expect(r.b.run(ref("A"), OPTS)).rejects.toBeInstanceOf(AlRunnerV3DependencySkippedError);
+  });
+
   test("a skipped dependency on a kill pair stops the session (never the pair-skipped warning)", async () => {
     let skip = false;
     const r = await readyRig({
@@ -4733,7 +4749,9 @@ describe("R653 pair", () => {
 
   test("P3b (G2, F3): a latched entriesRefused sends no pair; the confirm reads transportFailure, as liveCall gives", async () => {
     const r = await killed();
-    (r.b as unknown as { entriesRefused?: string }).entriesRefused = "latched by the test";
+    (r.b as unknown as { entriesRefused?: Error }).entriesRefused = new Error(
+      "latched by the test",
+    );
     const n0 = r.serve.requests.length;
     await r.b.sendKillPair("M0001", A);
     expect(r.serve.requests.length).toBe(n0);
@@ -5035,17 +5053,13 @@ describe("R653 pair", () => {
     }
   });
 
-  test("P7: any other throw (a bound change) sends nothing and stores nothing; the confirm's own send throws as today", async () => {
+  // PR-887: it was an `al-runner-v3-pair-skipped` warning, so a change undone before the next send was lost.
+  // Red: drop `AlRunnerV3UnprovenBatchError` from the errors `sendKillPairOn` rethrows.
+  test("P7: a bound change sends nothing, stores nothing and stops the session; the next send throws too", async () => {
     const r = await killed();
     const n0 = r.serve.requests.length;
     await appendFile(join(r.l.scratch, "active", "Logic.Codeunit.al"), " ");
-    const warn = spyOn(console, "warn").mockImplementation(() => {});
-    try {
-      await r.b.sendKillPair("M0001", A);
-      expect(warn.mock.calls.flat().join("\n")).toContain("AlRunnerV3UnprovenBatchError");
-    } finally {
-      warn.mockRestore();
-    }
+    await expect(r.b.sendKillPair("M0001", A)).rejects.toBeInstanceOf(AlRunnerV3UnprovenBatchError);
     expect(r.serve.requests.length).toBe(n0);
     await r.b.activate(null);
     await expect(r.b.run(A, OPTS)).rejects.toBeInstanceOf(AlRunnerV3UnprovenBatchError);

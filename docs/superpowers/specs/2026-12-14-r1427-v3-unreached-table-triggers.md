@@ -91,7 +91,10 @@ committed, with the new facts. Any other move stops the change. A stored v3 camp
    its summary count; the drift check with one flipped test that never touched the table; a stored kill; the note's forms; `confirm`'s group, cap and both kill messages.
 2. **The probe, predictions first:** tables that nobody reaches read `no-coverage`; the login and `OnRun` tables whose first tests are all refused stay `all-green`; install reads `no-coverage`.
    DONE 2026-12-15 (`/coord/handoff/PR-882/rule/run-1.log`): 15 of 286 mutants moved, as predicted, and no other; the 3 `OnRun` mutants on the old rule were killed.
-3. **Two full DO runs,** same al-runner build and request code, without and with the rule: the 260 move, every other verdict and killing test is equal, lane time falls by about the first run's all-green share.
+3. **The v3 gate** shows only that nothing else moves, not that the rule works: no leg has a table that no test reaches (scan: `/coord/handoff/PR-882/gate-scan/predicted.md`).
+
+**After landing, on DO** (pre-commitment, lists by name and comparer: `/coord/handoff/PR-882/do/`): a scoped pair on the 11 tables' files and two control files, rule off and on, where exactly the 260 move; then one full run,
+compared per mutant with PR-780's, where only listed mutants may move.
 
 ## The BC plan, before DO's score is published with this rule (kraken, 2026-12-15)
 bc3 only, under one lease, nothing else of ours on it. No setup row is seeded: none of 1,261 stored tests has a line in the 11 tables with or without it.
@@ -106,7 +109,7 @@ bc3 only, under one lease, nothing else of ours on it. No setup row is seeded: n
    that the server is clean.
 
 ## What changes for a user
-On DO, 260 mutants go from `survived` to `no-coverage`, and the score goes from 41.1 % to 41.7 % (7,953 of 19,332, then of 19,072), because `no-coverage` is not in its base. **No test got better and no killed
+On DO, 260 mutants go from `survived` to `no-coverage` (predicted offline), so the score goes up, because `no-coverage` is not in its base. The scores are written here only after the BC pass below. **No test got better and no killed
 mutant moves.** The first report and the release note give both scores, the 260 and the 51, and say exactly that. Kraken has agreed to this change of meaning.
 
 ## Considered and not chosen
