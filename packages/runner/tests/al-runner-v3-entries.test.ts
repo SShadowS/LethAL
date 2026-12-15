@@ -91,6 +91,7 @@ import {
   encodeGroups,
   groupsThatFit,
   missingKeptTests,
+  resourcesDigest,
   selectedOnlyDecision,
   assertEntriesWellFormed as wellFormed,
 } from "../src/al-runner-v3-entries";
@@ -605,7 +606,9 @@ function fakeServe(script: ServeScript = {}) {
               const cu = cuOf(e.test);
               const rs = picked(cu, e.test, e.excludeTests, rowsOf(m, cu, e.excludeTests));
               for (const r of rs) lines.push(testLine(cu, r, String(e.id)));
-              per.push({ type: "entrySummary", entry: e.id, ...count(rs) });
+              // PR-885: as every build from 2dc353892 on answers
+              const resourcesHash = resourcesDigest(e.resources as Record<string, string>);
+              per.push({ type: "entrySummary", entry: e.id, ...count(rs), resourcesHash });
             }
             lines.push(...per);
           } else if (body.test === undefined) {

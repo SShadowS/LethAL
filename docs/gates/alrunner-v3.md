@@ -148,7 +148,7 @@ The legs:
   the fixture cannot show a broken cut. Leg C then still passes and prints
   `al-runner-v3-tail-cut-fact-weak: tail-cut-keeps-rows: fixture no longer exercises the prefix rule`: file it before that
   build becomes `current`. The fact's own line also says whether a left-out test still ran. Since [[R1427]] and [[R1431]]
-  also the three coverage facts (`V3_COVERAGE_FACTS` in `al-runner-v3-coverage-facts.ts`, invented ids 50840-50918).
+  also the three coverage facts (`V3_COVERAGE_FACTS` in `al-runner-v3-coverage-facts.ts`, invented ids 50840-50919).
   LethAL picks a trigger mutant's covering tests by these lines ([[R975]]), so a build that loses one can hide a kill.
   Each trigger sits in its own table, and its test passes only when the trigger ran:
   - `coverage-trigger-routes`: 18 ways into a table trigger (record calls, RecordRef, a table extension, a page, an XMLport,
@@ -299,7 +299,8 @@ The legs:
     fallbacks (cut, batch, kept), the four kept-on-an-unmeasured-path counters, `echoKeptExpected` and `discardedRequests`
     (PR-884, R1429), and `echoMismatches` all 0; pairs, live, bound checks, warm-ups and the pair-batch counters equal to S1E's. Warning set `[]`.
   - Every other leg runs `echoDrop: "off"`, so no frozen figure depends on the record of the build being gated.
-    `entries-resources-hash-mismatch` is pre-committed at 0 on every leg.
+    `entries-resources-hash-mismatch` is pre-committed at 0 on every leg. From PR-885 (R1430) on it also judges the groups
+    that carry their echo, and `echoOnlyOldBuild` (groups judged by their echo alone, as a build without hashes) is 0 on every leg.
   - It is in `V3_GATE_LEGS`. Only a pass with ED `pass` and the receipt's `edMeasured: true` (set after ED's last
     check) writes `echoDropFacts: {"echo-drop-leg": "matches"}` into `.gated` and the ledger row; without it no
     session drops an echo. A refresh strips it, and a re-gate replaces it.

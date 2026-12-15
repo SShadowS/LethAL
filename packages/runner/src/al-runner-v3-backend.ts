@@ -2115,6 +2115,11 @@ interface CallRows {
    * among them is re-run alone under the same mutant without the stop (`runRow`), never `rowMissing`.
    */
   readonly stopSkipped?: ReadonlySet<string>;
+  /**
+   * PR-885 (R1430): the rows come from a cut answer of a request WITH echoes, on a build that sends hashes: the cut
+   * left it without `resourcesHash`, so the group rests on its one echo.
+   */
+  readonly echoOnlyCut?: true;
 }
 
 /**
@@ -2163,6 +2168,11 @@ interface SendAnswer {
     readonly hashes: ReadonlyMap<string, unknown>;
     readonly fallback?: "cut" | "batch" | "kept";
   };
+  /**
+   * PR-885 (R1430): the same hashes on a WHOLE answer of a request sent WITH its echoes, from a build that sends them.
+   * Apart from `noEcho` on purpose: that one switches the echo check and the fallbacks.
+   */
+  readonly echoHashes?: ReadonlyMap<string, unknown>;
 }
 
 /**
@@ -2651,6 +2661,9 @@ export interface V3EntriesStats {
   echoKeptDepth: number;
   /** PR-884 (R1429): kept because a test refused and kept at baseline runs before the last entry (`expectsKeptRefusal`). */
   echoKeptExpected: number;
+  /** PR-885 (R1430): mutant groups that rest on their one echo: their answer was cut at a timeout, or the build sends no hash. */
+  echoOnlyCut: number;
+  echoOnlyOldBuild: number;
   /**
    * PR-680: mutant requests that dropped their echoes, by the set of paths they were on: neither (PR-679's rule), the
    * sidecar, stop groups, both. Counted at the decision and taken back when the request is discarded.
@@ -2764,6 +2777,8 @@ function newLaneStats(): Omit<V3EntriesStats, V3PhaseTimer> {
     echoKeptSidecar: 0,
     echoKeptDepth: 0,
     echoKeptExpected: 0,
+    echoOnlyCut: 0,
+    echoOnlyOldBuild: 0,
     echoDropsPlain: 0,
     echoDropsSidecar: 0,
     echoDropsStop: 0,
@@ -4068,6 +4083,10 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   private laneParts: string | undefined;
   /** §3 (N2): a live warm-up refusal; every later run is a transport failure. */
   private entriesRefused: string | undefined;
+  /** PR-885 (R1430): whether the build sends `resourcesHash`, as the session's whole answers showed (`noteHashSupport`). */
+  private hashSupport: "sends" | "none" | undefined;
+  /** PR-885: why the build's answers disagree on it; once set, every send is refused. */
+  private hashMixed: string | undefined;
   /** §2: the echo codeunit, `selectorIds.controlId` of the deployed manifest. */
   private echoId: number | undefined;
   /** §5: true while `active-mutant.txt` legitimately holds a mutant id. */
@@ -5596,7 +5615,9 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   private async measureTailStability(lane: Lane): Promise<void> {
     this.tailStable = new Map();
     const stopped = () =>
-      this.stopHandle?.spent() === true || this.stopHandle?.signalled() === true;
+      this.hashMixed !== undefined || // PR-885: every later send is refused, so no daemon starts for one
+      this.stopHandle?.spent() === true ||
+      this.stopHandle?.signalled() === true;
     let answered = 0;
     for (const cu of [...this.baselineRows.keys()].sort((a, b) => a - b)) {
       const cut = this.refusedCut(cu);
@@ -5631,7 +5652,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         }
         // S-a: the stop is checked before EACH run; once it fires no daemon is spawned and the rest are unstable
         if (stopped()) {
-          firstError.text ??= "the stop fired before this test ran";
+          firstError.text ??= this.hashMixed ?? "the stop fired before this test ran";
           unstable.push(row.method);
           continue;
         }
@@ -9099,7 +9120,10 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     // every later `return verdict` keeps it and every error built below does not.
     const verdict =
       guarded.outcome === "pass"
-        ? this.withReaderNote(lane, ref, row, call.rows, guarded)
+        ? {
+            ...this.withReaderNote(lane, ref, row, call.rows, guarded),
+            ...(call.echoOnlyCut === true ? { echoOnlyCut: true as const } : {}), // PR-885 (R1430)
+          }
         : guarded;
     // R586c (B2): alpha.5 counts a Sleep toward --test-timeout-secs on a VIRTUAL clock, so a test it
     // "stopped at 3 s" returned after a few ms. A genuine CPU stop has a wall time of at least the
@@ -11051,6 +11075,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     excluded?: ExcludedFn,
     echoForced = false,
   ): Promise<SendAnswer> {
+    // PR-885: sticky, because the tail's stability runs read any error of one send as "unstable".
+    if (this.hashMixed !== undefined) throw this.hashMixedError(this.hashMixed);
     const daemon = lane.daemonFor(mode);
     const s = this.serveStopSeconds();
     if (daemon === undefined && this.realStop())
@@ -11361,6 +11387,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         `the entries answer is invalid: ${decoded.why}`,
       );
     }
+    await this.noteHashSupport(lane, sent, decoded.rows, summaries);
     // PR-679: a request sent without its echoes carries each entry's `resourcesHash` to the answer loop. Two answers
     // keep no verdict and go again WITH echoes (`requestOne`), BEFORE the batch state below is touched:
     // - a cut answer: it has no entry summaries (R895), so no row of it is proven (review B1). PR-865: one that
@@ -11447,7 +11474,59 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       ...(noCutExcluded !== undefined ? { noCutExcluded } : {}),
       ...(stopGroups !== undefined ? { stop: { groups: stopGroups } } : {}),
       ...(noEcho !== undefined ? { noEcho } : {}),
+      ...(echo && summaries.length > 0 && this.hashSupport === "sends"
+        ? { echoHashes: new Map(summaries.map((x) => [String(x.entry), x.resourcesHash] as const)) }
+        : {}),
     };
+  }
+
+  /**
+   * PR-885 (R1430): does this session's build send `resourcesHash`? Read from every whole answer, before a group of it is
+   * judged. A cut answer has no summaries and says nothing; neither does an echo that did not run. Builds before al-runner
+   * 2dc353892 send none on any entry, later ones one on every entry (`/coord/handoff/PR-885/probe/hash.out`), so an
+   * answer, or two answers, that show both is refused by name and stays refused (`hashMixed`).
+   */
+  private async noteHashSupport(
+    lane: Lane,
+    sent: readonly SentEntry[],
+    rows: ReadonlyMap<string, readonly V3Row[]>,
+    summaries: readonly Readonly<Record<string, unknown>>[],
+  ): Promise<void> {
+    if (summaries.length === 0) return;
+    const hashed = new Set(
+      summaries
+        .filter((x) => x.resourcesHash !== undefined && x.resourcesHash !== null)
+        .map((x) => String(x.entry)),
+    );
+    const bare = sent.find(
+      (e) => e.echo && !hashed.has(e.id) && (rows.get(e.id) ?? []).some((r) => !r.notRun),
+    );
+    const before = this.hashSupport;
+    if (hashed.size > 0 && (bare !== undefined || before === "none"))
+      this.hashMixed = `entry ${[...hashed][0]} has a resourcesHash, but ${bare !== undefined ? `the echo ${bare.id} of the same answer` : "every entry of an earlier answer"} has none`;
+    else if (bare !== undefined && before === "sends")
+      this.hashMixed = `the echo ${bare.id} has no resourcesHash, but an earlier answer of this session had one`;
+    if (this.hashMixed !== undefined) {
+      const err = this.hashMixedError(this.hashMixed);
+      this.stopHandle?.stopUntrusted?.(err.message);
+      await this.closeLane(lane, "answer-unreadable");
+      throw err;
+    }
+    if (hashed.size > 0) this.hashSupport = "sends";
+    else if (bare !== undefined && before === undefined) {
+      this.hashSupport = "none";
+      this.notify(
+        "al-runner-v3-no-resources-hash",
+        "[lethal] al-runner-v3-no-resources-hash: this al-runner build sends no resourcesHash, so each mutant group rests on the one echo at its head (R1430). Builds from 2dc353892 (2026-12-04) on send it",
+      );
+    }
+  }
+
+  private hashMixedError(why: string): AlRunnerV3EntriesRefusedError {
+    return new AlRunnerV3EntriesRefusedError(
+      "al-runner-v3-resources-hash-mixed",
+      `this al-runner build sends resourcesHash on some answers and not on others (${why}), so its answers cannot be trusted to name the mutant they ran (R1430)`,
+    );
   }
 
   /**
@@ -11810,15 +11889,20 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     // PR-679 (R1327 step 2), condition 2: a request sent without its echoes is judged per group by every standing
     // entry's `resourcesHash`, all of the group's entries before any of its rows is kept (two passes: a bad hash
     // on a later entry refuses the earlier ones too). An entry after the R612 cut is judged in its own re-send.
+    // PR-885 (R1430): a request WITH echoes is judged the same way, beside its echo, which is judged as
+    // one more entry of its group.
     const hashWhy = new Map<string, string>();
     const noEcho = answer.noEcho;
-    if (noEcho !== undefined) {
+    const hashes = noEcho?.hashes ?? answer.echoHashes;
+    if (hashes !== undefined) {
       const byKey = new Map<string, SentEntry[]>();
-      for (const e of standing) byKey.set(e.key, [...(byKey.get(e.key) ?? []), e]);
+      for (const e of standing) {
+        byKey.set(e.key, [...(byKey.get(e.key) ?? []), e.echo ? { ...e, echo: false } : e]);
+      }
       for (const [key, group] of byKey) {
         const v = groupHashVerdict(
           group,
-          (id) => (noEcho.hashes.has(id) ? { resourcesHash: noEcho.hashes.get(id) } : undefined),
+          (id) => (hashes.has(id) ? { resourcesHash: hashes.get(id) } : undefined),
           (e) => rows.get(e.id) ?? [],
         );
         if ("why" in v) {
@@ -11828,6 +11912,9 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       }
     }
     const reached = new Set<string>();
+    // PR-885 (R1430): the groups whose only proof is their echo: a cut answer, or a build that sends no hash.
+    const echoOnly = new Set<string>();
+    const echoOnlyCut = partial !== undefined && this.hashSupport !== "none";
     for (const e of standing) {
       reached.add(e.key);
       const mine = rows.get(e.id) ?? [];
@@ -11837,6 +11924,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         continue;
       }
       if (noEcho !== undefined) echoWhy = undefined;
+      const onEcho = hashes === undefined && echoWhy === undefined;
+      if (onEcho) echoOnly.add(e.key);
       const hashRefusal = hashWhy.get(e.key);
       // R895: the entry the answer was cut in holds the rows it had; its other tests did not run.
       const cutHere = partial !== undefined && partial.entry === e.id;
@@ -11882,6 +11971,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         ...(missing !== undefined ? { missing } : {}),
         ...(cutHere && partial !== undefined ? { cutAtTimeout: { test: partial.test } } : {}),
         ...(skipped.has(e.id) ? { stopSkipped: skipped.get(e.id) ?? new Set<string>() } : {}),
+        ...(onEcho && echoOnlyCut ? { echoOnlyCut: true as const } : {}),
       };
       // PR-256 (N1): counted only here, for an entry that stood in an answer that was not discarded: a scan-gap
       // or drift re-send returned above, and an entry after the R612 cut is counted by its own re-send.
@@ -11891,6 +11981,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       m.set(callOf(e), call);
       results.set(e.key, m);
     }
+    lane.stats[echoOnlyCut ? "echoOnlyCut" : "echoOnlyOldBuild"] += echoOnly.size;
     const resend: EntryGroup[] = [];
     const keyed = (e: SentEntry) => (e.key === e.mutantId ? {} : { key: e.key });
     for (const e of sent.slice(standing.length)) {
@@ -13427,7 +13518,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       const s = this.entriesStats();
       const printPool = printPoolCounts();
       console.warn(
-        `[lethal] al-runner-v3 serve-entries (R635): daemons ${s.daemons}, cached:false ${s.cachedFalse}, requests warm-up ${s.warmups} / prefetch ${s.prefetchRequests} / live ${s.liveRequests} / coverage ${s.coverageRequests} / echo ${s.echoRequests}, entries sent ${s.entriesSent}${s.discardedRequests > 0 ? ` (not counted: ${s.discardedEntries} in ${s.discardedRequests} request(s) thrown away and sent again, R1429; the wall ms below include their ${s.discardedMs} ms)` : ""}, echo mismatches ${s.echoMismatches}, kill pairs ${s.pairRequests} (fallbacks M cut ${s.pairFallbacks1}, confirm passed ${s.pairFallbacks1Passed} / NONE cut ${s.pairFallbacks2}, confirm passed ${s.pairFallbacks2Passed}; batched pairs: requests ${s.pairBatchRequests}, stored ${s.pairBatchStored}, served ${s.pairBatchServed}, refused ${s.pairBatchRefused} [another codeunit ${this.pairRefusals.otherCodeunit}, not prefetched ${this.pairRefusals.notPrefetched}, not after the kill ${this.pairRefusals.notAfterKill}, cut before the killer ${this.pairRefusals.cutBeforeKiller}]); mutant entries (PR-20) ${s.l4MutantEntries} of ${s.l4WholeTests} test(s), cut after the last covering test ${s.l4Entries}, tests left out ${s.l4Excluded}, widened ${s.l4Widened}, order broken ${s.l4OrderBroken}; cut before a baseline-refused test (PR-250) ${s.refusedCutEntries}; drift after a kept refusal (PR-56) ${s.keptDrifts}; selected-only requests (PR-94) ${s.selectedOnlyRequests}, tests skipped ${s.selectedOnlyTestsSkipped}, refused for a gap ${s.selectedOnlyRefusedGapped}${this.cfg.stopGroups === true ? `; stop-skipped rows (PR-256) ${this.stopCounts.skipped} (not counted as a saving ${this.stopCounts.uncounted}), re-run alone ${this.stopCounts.reruns}, requests without the stop for a baseline-red test ${this.stopCounts.heldForRed}` : ""}; wall ms warm-up ${s.warmupMs} / prefetch ${s.prefetchMs} / live ${s.liveMs} / windows ${s.windowMs} (coverage ${s.coverageMs}, echo ${s.echoMs}) / bound ${s.boundMs} over ${s.boundChecks} checks (PR-807, whole process: in the print workers ${Math.round(printPool.workerMs)} ms, prints that waited for a worker to start ${printPool.coldPrints}); ${this.echoDropLine()}: group echoes sent ${s.echoesSent}, entry groups sent ${s.groupsSent} in ${s.groupRequests} request(s) (PR-736), resourcesHash mismatches ${s.resourcesHashMismatches}, hashless notRun entries ${s.hashlessNotRun}, cuts proven by hash (PR-865) ${s.cutsProven}, re-sent with echoes (cut ${s.echoFallbacksCut}, batch ${s.echoFallbacksBatch}, kept ${s.echoFallbacksKept}), echoes kept on an unmeasured path (stop groups ${s.echoKeptStop}, kept refusal ${s.echoKeptKeptRefusal}, sidecar ${s.echoKeptSidecar}, daemon depth ${s.echoKeptDepth}), echoes kept for a refusal seen at baseline (R1429) ${s.echoKeptExpected}, requests that dropped their echoes by set (plain ${s.echoDropsPlain}, sidecar ${s.echoDropsSidecar}, stop ${s.echoDropsStop}, sidecar+stop ${s.echoDropsSidecarStop}); test-app compile cache (R780) hits ${this.testAppCache.hits} / misses ${this.testAppCache.misses}; ${v3DaemonClosesText(this.daemonCloses())}${this.lanesBuilt ? `; ${this.splitStatsText()}` : ""}.`,
+        `[lethal] al-runner-v3 serve-entries (R635): daemons ${s.daemons}, cached:false ${s.cachedFalse}, requests warm-up ${s.warmups} / prefetch ${s.prefetchRequests} / live ${s.liveRequests} / coverage ${s.coverageRequests} / echo ${s.echoRequests}, entries sent ${s.entriesSent}${s.discardedRequests > 0 ? ` (not counted: ${s.discardedEntries} in ${s.discardedRequests} request(s) thrown away and sent again, R1429; the wall ms below include their ${s.discardedMs} ms)` : ""}, echo mismatches ${s.echoMismatches}, kill pairs ${s.pairRequests} (fallbacks M cut ${s.pairFallbacks1}, confirm passed ${s.pairFallbacks1Passed} / NONE cut ${s.pairFallbacks2}, confirm passed ${s.pairFallbacks2Passed}; batched pairs: requests ${s.pairBatchRequests}, stored ${s.pairBatchStored}, served ${s.pairBatchServed}, refused ${s.pairBatchRefused} [another codeunit ${this.pairRefusals.otherCodeunit}, not prefetched ${this.pairRefusals.notPrefetched}, not after the kill ${this.pairRefusals.notAfterKill}, cut before the killer ${this.pairRefusals.cutBeforeKiller}]); mutant entries (PR-20) ${s.l4MutantEntries} of ${s.l4WholeTests} test(s), cut after the last covering test ${s.l4Entries}, tests left out ${s.l4Excluded}, widened ${s.l4Widened}, order broken ${s.l4OrderBroken}; cut before a baseline-refused test (PR-250) ${s.refusedCutEntries}; drift after a kept refusal (PR-56) ${s.keptDrifts}; selected-only requests (PR-94) ${s.selectedOnlyRequests}, tests skipped ${s.selectedOnlyTestsSkipped}, refused for a gap ${s.selectedOnlyRefusedGapped}${this.cfg.stopGroups === true ? `; stop-skipped rows (PR-256) ${this.stopCounts.skipped} (not counted as a saving ${this.stopCounts.uncounted}), re-run alone ${this.stopCounts.reruns}, requests without the stop for a baseline-red test ${this.stopCounts.heldForRed}` : ""}; wall ms warm-up ${s.warmupMs} / prefetch ${s.prefetchMs} / live ${s.liveMs} / windows ${s.windowMs} (coverage ${s.coverageMs}, echo ${s.echoMs}) / bound ${s.boundMs} over ${s.boundChecks} checks (PR-807, whole process: in the print workers ${Math.round(printPool.workerMs)} ms, prints that waited for a worker to start ${printPool.coldPrints}); ${this.echoDropLine()}: group echoes sent ${s.echoesSent}, entry groups sent ${s.groupsSent} in ${s.groupRequests} request(s) (PR-736), resourcesHash mismatches ${s.resourcesHashMismatches}, hashless notRun entries ${s.hashlessNotRun}, cuts proven by hash (PR-865) ${s.cutsProven}, re-sent with echoes (cut ${s.echoFallbacksCut}, batch ${s.echoFallbacksBatch}, kept ${s.echoFallbacksKept}), echoes kept on an unmeasured path (stop groups ${s.echoKeptStop}, kept refusal ${s.echoKeptKeptRefusal}, sidecar ${s.echoKeptSidecar}, daemon depth ${s.echoKeptDepth}), echoes kept for a refusal seen at baseline (R1429) ${s.echoKeptExpected}, groups that rest on one echo (R1430) (answer cut ${s.echoOnlyCut}, build without hashes ${s.echoOnlyOldBuild}), requests that dropped their echoes by set (plain ${s.echoDropsPlain}, sidecar ${s.echoDropsSidecar}, stop ${s.echoDropsStop}, sidecar+stop ${s.echoDropsSidecarStop}); test-app compile cache (R780) hits ${this.testAppCache.hits} / misses ${this.testAppCache.misses}; ${v3DaemonClosesText(this.daemonCloses())}${this.lanesBuilt ? `; ${this.splitStatsText()}` : ""}.`,
       );
       // PR-297: the tail alone-call counts (spec section 4(b)); only with the flag on, so no other output moves.
       if (this.cfg.refusedCutTail !== false)
