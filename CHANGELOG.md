@@ -42,7 +42,7 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
   differs from the run's, and names it; before, it saw only `.al` files and packages. **A run made before this version can therefore not be resumed on al-runner v3,** and its baselines are not used again.
   You may edit these files at the root of the test project at any time: `README.md`, `CHANGELOG.md`, `LICENSE`, `.gitignore`, `.gitattributes`, `.editorconfig`, `rad.json` and the test app's own built `.app`, unless `app.json` makes
   them resources. The translation files that the AL compiler writes itself do not count either (new warning `al-runner-v3-translation-files-not-compared`, for an app name that Windows cannot use as a file name).
-  The run also stops when al-runner first had no demo data and then downloaded it: start a fresh run then.
+  The run also stops when al-runner downloads its demo data during the run, after tests ran without it or with another build's: start a fresh run then.
 - **A test project given through a link keeps its `app.json`** (PR-893, R1438). When `app.json` named a path with `\` or in the wrong letter case, LethAL corrected it in a copy. With `--tests` pointing to a link, the correction went into your own
   file, and on al-runner v3 the run then stopped. If you run LethAL that way, look at your `app.json`: the paths mean the same, but the file may have been rewritten.
 - **al-runner v3: an error late in a run no longer costs the report** (PR-887, R1432). Once a test has decided a mutant, any error that ends the run gives a `quarantined` report and exit code `3`, where

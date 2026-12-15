@@ -1771,6 +1771,8 @@ describe("R885: demo data, on the one-shot path", () => {
     });
     await writeFile(at("res.txt"), "two");
     expect((await b.resumeInputs()).testFiles).toEqual(first.testFiles);
+    b.setNotify(() => {}); // the next session on this backend takes its own
+    expect((await b.resumeInputs()).testFiles["res.txt"]).toBe(sha("two"));
   });
 
   // Red: compare nothing at a deploy; or the package folder only; or take the reference at the first deploy.
@@ -2125,6 +2127,10 @@ describe("R885: demo data, on the one-shot path", () => {
   test("R1435: demo data that comes after a call without it stops the run as doubtful; a download that works at once, or never, does not", async () => {
     const DONE = `${DL}\ntest data: 50% (274 of 549 MB, 30 s)\ntest data: 100% (549 of 549 MB, 61 s)`;
     const FAILED = `${DL}\n${OFF}`;
+    // `100%` is printed before the file is checked and opened, so a download can still fail after it.
+    const DAMAGED = `${DONE}\n${OFF}`;
+    // With no download, al-runner can take another build's data from BcContainerHelper's folder.
+    const OTHER = `${DL}\nnote: test data is from build 28.4.1.1, not the build of the Microsoft apps (28.4.1.2)`;
     const session = async (...stderr: string[]) => {
       const l = await layout();
       let call = 0;
@@ -2148,6 +2154,8 @@ describe("R885: demo data, on the one-shot path", () => {
       [FAILED, FAILED, FAILED],
       [OFF, ""],
       ["", DONE],
+      [DAMAGED, DAMAGED],
+      [OTHER, OTHER],
     ]) {
       const { all, calls } = await session(...healthy);
       await all();
@@ -2157,6 +2165,9 @@ describe("R885: demo data, on the one-shot path", () => {
       [FAILED, DONE],
       [OFF, "", DONE],
       [DONE, OFF],
+      [OTHER, DONE],
+      [DAMAGED, DONE],
+      [`${DAMAGED}\n${DONE}`], // one daemon: its stderr holds all it ever said
     ]) {
       const { b, all, calls } = await session(...late);
       const err = await all().catch((e: unknown) => e);
@@ -2168,7 +2179,7 @@ describe("R885: demo data, on the one-shot path", () => {
       expect((err as AlRunnerV3InputChangedError).readAgain).toBe(true);
       expect(String(err)).toContain("Start a fresh run");
       expect(String(err)).not.toContain("Put the old file back");
-      await expect(b.proveBatchEnd()).rejects.toThrow("first had no demo data");
+      await expect(b.proveBatchEnd()).rejects.toThrow("downloaded its demo data during the run");
       b.setNotify(() => {});
       await b.proveBatchEnd();
     }

@@ -1549,7 +1549,30 @@ describe("R885: demo data, on the serve path", () => {
     const on = { downloadDemoData: true };
     await (await run(on, failed)).r.b.proveBatchEnd();
     const { r } = await run(on, `${failed}\n${DOWNLOAD}\ntest data: 100% (549 of 549 MB, 61 s)`);
-    await expect(r.b.proveBatchEnd()).rejects.toThrow("first had no demo data");
+    await expect(r.b.proveBatchEnd()).rejects.toThrow("downloaded its demo data during the run");
+  });
+
+  // Red: read the closed daemon's stderr for left-out dependencies only. The next daemon finds the file and says nothing.
+  test("R1435: demo data that a FAILED request downloaded is remembered", async () => {
+    let stderr: string | undefined = OFF;
+    let fail = false;
+    const r = await readyRig({
+      serve: {
+        rows: killsM1,
+        stderr: () => stderr,
+        answer: () => (fail ? { lines: [{ error: "boom" }] } : undefined),
+      },
+      mutants: ["M0002"],
+      extra: { downloadDemoData: true },
+    });
+    await r.b.proveBatchEnd();
+    stderr = `${DOWNLOAD}\ntest data: 100% (549 of 549 MB, 61 s)`;
+    fail = true;
+    await r.b.activate("M0001");
+    const sent = r.serve.requests.length;
+    await r.b.run(ref("A"), OPTS).catch(() => undefined);
+    expect(r.serve.requests.length).toBeGreaterThan(sent);
+    await expect(r.b.proveBatchEnd()).rejects.toThrow("downloaded its demo data during the run");
   });
 
   test("no download line, no download notice", async () => {

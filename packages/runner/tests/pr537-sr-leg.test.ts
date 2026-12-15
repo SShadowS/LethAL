@@ -130,24 +130,24 @@ describe("PR-537: leg SR", () => {
     expect({ ...SR_FILES, [path]: "" }).toEqual({ ...SR_FIRST_FILES, [path]: "" });
   });
 
-  describe("R1434: SR-first reads al-runner's own answers", () => {
-    const row = (method: string, status = "pass") => ({
-      type: "test",
-      name: `Codeunit76250.${method}`,
-      status,
-    });
-    const answer = (entries: readonly string[], status = "pass") =>
-      [
-        row("A_SetupRuns"),
-        row(SR_KILLER),
-        row(SR_EMPTY_TEST, status),
-        {
-          type: "summary",
-          perTestCoverage: entries.map((m) => ({ test: `Codeunit76250.${m}`, coverage: [] })),
-        },
-      ].map((l) => JSON.stringify(l));
-    const good = answer(["A_SetupRuns", SR_KILLER]);
+  const row = (method: string, status = "pass") => ({
+    type: "test",
+    name: `Codeunit76250.${method}`,
+    status,
+  });
+  const answer = (entries: readonly string[], status = "pass") =>
+    [
+      row("A_SetupRuns"),
+      row(SR_KILLER),
+      row(SR_EMPTY_TEST, status),
+      {
+        type: "summary",
+        perTestCoverage: entries.map((m) => ({ test: `Codeunit76250.${m}`, coverage: [] })),
+      },
+    ].map((l) => JSON.stringify(l));
+  const good = answer(["A_SetupRuns", SR_KILLER]);
 
+  describe("R1434: SR-first reads al-runner's own answers", () => {
     test("no entry for the empty test passes, and an answer without coverage is not judged", () => {
       const mutant = [row(SR_EMPTY_TEST), { type: "summary" }].map((l) => JSON.stringify(l));
       expect(judgeEmptyTestAnswers(['{"ready":true}', ...good, "", ...mutant])).toEqual([]);
@@ -335,6 +335,7 @@ describe("PR-537: leg SR", () => {
         sr: SrReport,
         second: SrReport | Error,
         third: SrReport | Error = CARRY,
+        firstAnswers: readonly string[] = good,
       ) => {
         const log: string[] = [];
         let atSecond: string[] | undefined;
@@ -345,6 +346,7 @@ describe("PR-537: leg SR", () => {
               atSecond = [...log];
               return go(second);
             },
+            firstAnswers,
             carry: () => go(third),
           },
           (line) => log.push(line),
@@ -363,6 +365,14 @@ describe("PR-537: leg SR", () => {
         expect(end).toBeInstanceOf(V3LegFailure);
         expect((end as Error).message).toStartWith("SR-first: ");
         expect(log.at(-1)).toContain("SR-carry: the session threw: Error: boom");
+      });
+
+      // Red: judge the raw answers after all three sessions, where a throw of the third hides them.
+      test("SR-first's raw answers are judged before the third session starts", async () => {
+        const { log, end } = await leg(GOOD, FIRST, new Error("boom"), answer([SR_KILLER]));
+        expect(end).toBeInstanceOf(V3LegFailure);
+        expect((end as Error).message).toContain("pre-committed pass/1/0 (R1434)");
+        expect(log).toHaveLength(2);
       });
 
       test("both good pass, and either one bad fails the leg", async () => {

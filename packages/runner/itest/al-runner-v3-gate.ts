@@ -31,9 +31,9 @@ import {
   SR_CARRY_TABLE,
   SR_FIRST_FILES,
   SR_FIRST_TABLE,
-  type SrMainPassTable,
   type SrReport,
   V3_SR_LEG,
+  judgeEmptyTestAnswers,
   judgeMainPassKills,
   judgeShapedLeg,
   srSourcesSha256,
@@ -1059,6 +1059,8 @@ export async function judgeShapedSessions<R extends SrReport>(
   run: {
     readonly sr: () => Promise<R>;
     readonly first: () => Promise<R>;
+    /** R1434: the stdout lines of SR-first's daemons, complete when `first` ends. */
+    readonly firstAnswers: readonly string[];
     readonly carry: () => Promise<R>;
   },
   log: (line: string) => void,
@@ -1078,11 +1080,14 @@ export async function judgeShapedSessions<R extends SrReport>(
     fail ??= fails[0];
     return r;
   };
-  const mainPass = (go: () => Promise<R>, t: SrMainPassTable, files: typeof SR_FIRST_FILES) =>
-    one(t.session, go, (r) => judgeMainPassKills(r, srSourcesSha256(files), t));
   const sr = await one(V3_SR_LEG, run.sr, (r) => judgeShapedLeg(r, srSourcesSha256()));
-  const first = await mainPass(run.first, SR_FIRST_TABLE, SR_FIRST_FILES);
-  const carry = await mainPass(run.carry, SR_CARRY_TABLE, SR_CARRY_FILES);
+  const first = await one(SR_FIRST_TABLE.session, run.first, (r) => [
+    ...judgeMainPassKills(r, srSourcesSha256(SR_FIRST_FILES), SR_FIRST_TABLE),
+    ...judgeEmptyTestAnswers(run.firstAnswers),
+  ]);
+  const carry = await one(SR_CARRY_TABLE.session, run.carry, (r) =>
+    judgeMainPassKills(r, srSourcesSha256(SR_CARRY_FILES), SR_CARRY_TABLE),
+  );
   if (fail !== undefined) throw new V3LegFailure(fail);
   return { sr, first, carry };
 }

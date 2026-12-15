@@ -201,7 +201,6 @@ import {
   isNoServeRefusal,
   isSessionTestCall,
   judgeDaemonBaseline,
-  judgeEmptyTestAnswers,
   judgeIsolateProbe,
   judgeKillers,
   judgeLegK,
@@ -2331,6 +2330,7 @@ async function legSR(scratch: string): Promise<SessionReport> {
           SR_FIRST_TABLE.shaped,
           tapServe(defaultServerSpawn, answers),
         ),
+      firstAnswers: answers,
       carry: () =>
         shapedSession(
           join(scratch, SR_CARRY_SESSION),
@@ -2341,10 +2341,6 @@ async function legSR(scratch: string): Promise<SessionReport> {
     },
     (line) => console.log(line),
   );
-  const rawFails = judgeEmptyTestAnswers(answers);
-  for (const f of rawFails) console.log(`    - ${f}`);
-  const [rawFail] = rawFails;
-  if (rawFail !== undefined) throw new LegFailure(rawFail);
   console.log(
     `  SR: ${r.mutants.filter((m) => m.shapedRecheck !== undefined).length} of ${r.mutants.length} shaped survivors killed under method by the recheck (${(r.shapedRecheck?.elapsedMs ?? 0) / 1000} s), as pre-committed`,
   );

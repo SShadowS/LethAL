@@ -767,9 +767,24 @@ export function v3DemoDownloadStarts(text: string): boolean {
   return /^test data: downloading the /m.test(text);
 }
 
-/** R1435: a demo-data download of v3 ended: `test data: 100% (549 of 549 MB, 61 s)`. */
-export function v3DemoDownloadEnds(text: string): boolean {
-  return /^test data: 100% /m.test(text);
+/**
+ * R1435: v3 ran without the demo data of its own build: with none (`note: test data is off: ...`), or with another build's
+ * from BcContainerHelper's folder (`note: test data is from build <b>, not the build of the Microsoft apps (<b>)`).
+ */
+export function v3DemoDataNotOwn(text: string): boolean {
+  return /^note: test data is (?:off:|from build )/m.test(text);
+}
+
+/**
+ * R1435: a demo-data download of v3 gave data: `test data: 100% (549 of 549 MB, 61 s)`. That line comes before v3 checks and
+ * opens the file, so a note that it runs without this data, later in the same process's text, means that it failed.
+ */
+export function v3DemoDataCame(text: string): boolean {
+  const last = text
+    .split(/^test data: 100% /m)
+    .slice(1)
+    .at(-1);
+  return last !== undefined && !v3DemoDataNotOwn(last);
 }
 
 /**
@@ -785,7 +800,7 @@ export function missingLayoutNote(alcOutput: string, projectDir: string): string
       missing.add(relative(projectDir, path).replaceAll("\\", "/"));
   }
   if (missing.size === 0) return undefined;
-  return `Report layout missing in the test project: ${[...missing].join(", ")}. LethAL tells the AL compiler not to create or change layout files in your project (R1435). Build the test app once yourself, which creates them, or commit the missing files, and run again.`;
+  return `Report layout missing in the test project: ${[...missing].join(", ")}. LethAL tells the AL compiler not to create or change layout files in your project (R1435). Build the test app once yourself, which creates them, or commit the missing files, and run again. On Linux the letter case of the name counts too.`;
 }
 
 /**
@@ -4433,6 +4448,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   private demoDownloadWarned = false;
   /** R1435: a download of the demo data ended in this session. */
   private demoDataCame = false;
+  /** R1435: a process of this session ran without demo data, or with another build's. */
+  private demoDataNotOwn = false;
   private demoMayDownloadWarned = false;
 
   /**
@@ -4451,7 +4468,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
 
   /** R885: read v3's output (one-shot stdout and stderr, or the daemon's stderr) for the note. */
   private watchTestDataOff(...outputs: string[]): void {
-    this.demoDataCame ||= outputs.some(v3DemoDownloadEnds);
+    this.demoDataNotOwn ||= outputs.some(v3DemoDataNotOwn);
+    this.demoDataCame ||= outputs.some(v3DemoDataCame);
     for (const text of outputs) {
       // v3 prints this line itself when it really starts the download (not when the cache holds the
       // data, not with --no-download), so the notice is never a guess. It reaches us when the call
@@ -4514,6 +4532,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       // last session's data-off line.
       this.testDataOffBuild = undefined;
       this.demoDataCame = false;
+      this.demoDataNotOwn = false;
+      this.inputs = undefined; // R1435: this session takes its own reference
       this.demoDownloadWarned = false;
       this.demoMayDownloadWarned = false;
       // PR-244: the near-miss and storm warnings are per session too.
@@ -8304,9 +8324,9 @@ export class AlRunnerV3Backend implements ExecutionBackend {
    * batch, after a baseline that ran without it.
    */
   private async assertHeldFiles(atBatchEnd = false): Promise<void> {
-    if (this.demoDataCame && this.testDataOffBuild !== undefined)
+    if (this.demoDataCame && this.demoDataNotOwn)
       throw new AlRunnerV3InputChangedError(
-        "al-runner first had no demo data, and then downloaded it",
+        "al-runner downloaded its demo data during the run; before that it had none, or another build's",
         true,
         "Start a fresh run: it has the demo data from its first test on. Do not use --resume, because the earlier verdicts were measured without that data.",
       );
@@ -13791,8 +13811,12 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     throw err;
   }
 
-  /** `failedRequest`; a left-out dependency is remembered for `proveBatchEnd` too (R1435). */
+  /**
+   * `failedRequest`; a left-out dependency is remembered for `proveBatchEnd` too (R1435). And the demo data that this
+   * request downloaded: its daemon is closed, and the next one finds the file and says nothing.
+   */
   private requestFailure(err: unknown, daemon: Daemon): unknown {
+    this.watchTestDataOff(daemon.server.stderrSoFar());
     const why = failedRequest(err, daemon);
     if (why instanceof AlRunnerV3DependencySkippedError) this.leftOut ??= why;
     return why;
