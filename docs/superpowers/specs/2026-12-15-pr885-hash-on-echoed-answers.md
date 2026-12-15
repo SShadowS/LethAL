@@ -10,7 +10,7 @@ Evidence: `/coord/handoff/PR-884/echo-proof-after-refusal.md` (the finding) and 
 
 ## The rule
 On a WHOLE answer (not cut at a timeout) of a prefetch or live request with echoes, from a build that sends hashes, each group is judged by its echo, as today, **and** by `groupHashVerdict` over its
-other entries: the function the path without echoes uses, unchanged. The echo's own hash is compared too, when the echo ran.
+other entries: the function the path without echoes uses, unchanged. The echo's own hash is compared too.
 
 | What the answer shows | What happens |
 |---|---|
@@ -34,9 +34,11 @@ and one whose every test is refused. Only entries skipped after a timeout have n
 - *Sends hashes:* any entry of the answer has one. An empty text counts as one, and is then wrong.
 - *Sends none:* an echo of the answer ran, and no entry has one.
 - *Both:* an echo that ran has none beside an entry that has one, or two answers of one session disagree. Then the build is **refused by name** (`al-runner-v3-resources-hash-mixed`, an
-  `AlRunnerV3EntriesRefusedError`): the session stops.
+  `AlRunnerV3EntriesRefusedError`). The session stops and ends as `quarantined`: the report has the reason and the verdicts so far, the exit code is 3, and `--resume` can go on. The backend says so through
+  `stopUntrusted` before it throws. Other late errors of the backend still lose the report (R1432).
 
-**A cut answer is no evidence,** either way: LethAL ends that request itself, so al-runner's summaries never come. Neither is an echo that did not run.
+**A cut answer is no evidence,** either way: LethAL ends that request itself, so al-runner's summaries never come. Neither is an echo that did not run. A daemon that dies, a deadline and a stop signal
+end the answer before its summary, which is a request error: no hash of it is read.
 
 The state belongs to the session, not to a lane or a daemon. The refusal is sticky: every later send meets it first, because two callers (the tail's stability runs) turn any error of one send into "unstable".
 The warm-up normally settles the question before the first mutant request. If a build first shows none and later one, groups judged before that stand on their echo, which is today's proof.
@@ -90,6 +92,10 @@ The rig sends right hashes by default, as today's builds do.
 9. A survivor served by a group before the cut has the tag; one served by whole answers has not; a covering test that had no row and ran alone sets none by itself. Red: mark only the cut entry; mark every pass.
 10. An echo that did not run beside hashed entries: `entries-echo-mismatch`, the session goes on. Red: count its missing hash as mixed.
 11. The timing summary counts the tagged survivors. Red: count every survivor.
+12. A daemon that ends its answer after the entry summaries, with and without a stop signal, is not "mixed". Red: read such an answer as whole.
+13. "Mixed" met in the tail's stability pass: the session is told, and no further daemon starts. Red: let the pass go on.
+14. Through a session, with one lane and with two: a backend that calls `stopUntrusted` and then throws gives a `quarantined` report with the verdicts so far. Red: let the throw out.
 
 ## Review
-r1 was read by a spec-adversary. Its two false-refusal findings: a cut answer read as "none" (closed above), and an entry with no rows (measured: it has a hash). An Opus review of the code before the gates.
+r1 was read by a spec-adversary. Its two false-refusal findings: a cut answer read as "none" (closed above), and an entry with no rows (measured: it has a hash). The Opus review of the code found no way to move a
+verdict; its findings (the lost report, needless daemon starts after the refusal, test gaps) are built in. Red checks: every test above goes red for its own reason.
