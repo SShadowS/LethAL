@@ -24,11 +24,13 @@ import {
 } from "../src/explain";
 import type { ArtifactIdAbsence } from "../src/explain";
 import type { Interpretation } from "../src/interpretation";
+import { lateErrorReason } from "../src/late-error";
 import {
   CAVEAT_INTERPRETATIONS,
   COVERAGE_NOT_MEASURED_INTERPRETATION,
   ERROR_CAUSE_INTERPRETATIONS,
   GUARD_EVIDENCE_INTERPRETATIONS,
+  LATE_V3_ERROR_INTERPRETATION,
   MARK_KEYS_STALE_INTERPRETATION,
   NOT_RUN_NOT_RECORDED_INTERPRETATION,
   QUARANTINE_INTERPRETATION,
@@ -793,6 +795,7 @@ describe("explain — the admissibility rule, made executable", () => {
       COVERAGE_NOT_MEASURED_INTERPRETATION,
       QUARANTINE_INTERPRETATION,
       RENEW_UNANSWERED_INTERPRETATION,
+      LATE_V3_ERROR_INTERPRETATION,
       STRANDED_SKIP_INTERPRETATION,
       NOT_RUN_NOT_RECORDED_INTERPRETATION,
       MARK_KEYS_STALE_INTERPRETATION,
@@ -1998,6 +2001,14 @@ describe("explain — tool mechanics", () => {
     // absent rather than survived. The field's doc comment argued that and no test held it — a
     // `count: 7` here was 45 pass / 0 fail (final review, Minor 3).
     expect(q?.count).toBe(0);
+  });
+
+  test("PR-887: a late al-runner v3 error gets its own meaning, not the BC server's recovery steps", () => {
+    const reason = lateErrorReason(new Error("x"), { trust: "unknown" });
+    expect(reason).toStartWith("al-runner-v3-late-error: ");
+    const out = explain(reportFixture({ quarantined: { reason } }));
+    const q = out.toolConditions.find((c) => c.condition === "quarantined");
+    expect(q?.interpretation).toBe(LATE_V3_ERROR_INTERPRETATION);
   });
 
   test("an EMPTY quarantine reason omits `detail` rather than emitting a blank one", () => {

@@ -129,7 +129,7 @@ The legs:
   keyed by the binary sha256, LethAL's probe code, bcVersion, the packages folder, alc, the cache dir and the `.gated`
   commit. This gate never does: it sets `LETHAL_V3_FRESH_PROBE=1` for every session it starts, and leg C calls
   `runV3ContractProbe` directly, so the figures below are always measured fresh. The update gate runs this gate.
-- C: the contract probe, 55 facts (`runV3ContractProbe`, `V3_LEG_C_FACTS`): 9 defect, 18 contract,
+- C: the contract probe, 58 facts (`runV3ContractProbe`, `V3_LEG_C_FACTS`): 9 defect, 18 contract,
   1 warn and 8 capability (r9, below; capability since PR-114a), plus the carry fact `batch-sequential-carry`
   (PR-340), `stop-groups` (PR-342), since PR-442 the 14 `entry-no-cross-*` facts and, since PR-452,
   `stop-groups-earlier-killer` (PR-256 amendments 6-7, invented ids 50790-50792): one fresh daemon, `testIsolation`
@@ -147,7 +147,25 @@ The legs:
   fail, or the refused test did not run its first statement, or the middle cut no longer moves the second and third test,
   the fixture cannot show a broken cut. Leg C then still passes and prints
   `al-runner-v3-tail-cut-fact-weak: tail-cut-keeps-rows: fixture no longer exercises the prefix rule`: file it before that
-  build becomes `current`. The fact's own line also says whether a left-out test still ran. Since [[R1389]] also
+  build becomes `current`. The fact's own line also says whether a left-out test still ran. Since [[R1427]] and [[R1431]]
+  also the three coverage facts (`V3_COVERAGE_FACTS` in `al-runner-v3-coverage-facts.ts`, invented ids 50840-50919).
+  LethAL picks a trigger mutant's covering tests by these lines ([[R975]]), so a build that loses one can hide a kill.
+  Each trigger sits in its own table, and its test passes only when the trigger ran:
+  - `coverage-trigger-routes`: 18 ways into a table trigger (record calls, RecordRef, a table extension, a page, an XMLport,
+    an event subscriber, and five that swallow or may swallow an error: TryFunction, `if Codeunit.Run`, `asserterror`). The line must
+    stand under that test and no other. Two tests that reach no trigger must each have an entry, with no line in a table;
+  - `coverage-onrun-under-first-test`: lines that a test codeunit's own `OnRun` reaches stand under its FIRST test and under no
+    later one, when that test is green, red, refused, or stopped at the CPU limit;
+  - `coverage-login-under-first-test`: the same for a company-open subscriber.
+
+  The red, refused and stopped first tests are pinned for R1431. (LethAL itself does not read a stopped test's coverage before
+  that fix.) The facts ask in each way a baseline asks for whole codeunits: one-shot per test codeunit; through a serve daemon, one request per
+  codeunit; and through another daemon in one batch that leaves a codeunit out (not for `OnRun`, which LethAL never batches). **A `diverged` FAILS the gate, so an
+  al-runner update that loses or moves one of these lines is refused and does not become `current`.** A test
+  that did not end as it must reads `unmeasurable` (`infra-fail`), also when a line is lost in the same answer: its trigger is
+  then not shown to have run. So read an `infra-fail` of these facts before a re-run. Gate-only and not in `batchFacts`. Not covered: install code (it has no lines), a
+  baseline that runs each test alone (`--isolate-tests`, and codeunits that need it), and codeunits that follow a CPU stop in the same batch: LethAL throws such a batch away and asks each of its codeunits again alone.
+  Since [[R1389]] also
   `serve-keep-clean` (spec `docs/superpowers/specs/2026-12-13-pr749-keep-refusals-measured-at-the-gate.md`, invented ids
   50450-50469): `serve-keep-reasons` compares only the text of a kept refusal, and this fact measures that the refused
   test leaves nothing behind. In a copy of each app, every listed test that was refused in this run first writes state on

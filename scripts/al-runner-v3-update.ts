@@ -515,6 +515,12 @@ export const EM_CODE_EXEMPT: Readonly<Record<string, string>> = {
     "the leg-C contract probe's AL; leg EM does not call it",
   "packages/runner/src/al-runner-v3-keep-clean.ts":
     "leg C's fact serve-keep-clean (R1389); leg EM does not call it",
+  "packages/runner/src/al-runner-v3-coverage-facts.ts":
+    "leg C's three coverage facts (R1427, R1431); leg EM does not call them",
+  "packages/runner/src/al-runner-v3-baseline-batch.ts":
+    "only the batch request's body, for leg C's coverage facts; leg EM sends none",
+  "packages/runner/src/al-runner-v3-sleep.ts":
+    "only decodeV3Coverage, for leg C's coverage facts; leg EM reads no coverage",
   "packages/runner/src/al-runner-v3-texts.ts":
     "BC texts for leg C's facts; leg EM does not read them",
   "packages/runner/src/artifact.ts": "the leg-C probe's compile; leg EM does not call it",

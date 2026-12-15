@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { access, copyFile, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { hostname } from "node:os";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
+import { inspect } from "node:util";
 import { clockSwapHangs, openItemHangRefuses, tier1Operators } from "@lethal/builtin-tier1";
 import { tier2Operators } from "@lethal/builtin-tier2";
 import {
@@ -347,6 +348,14 @@ import {
   largeMethodWarning,
   largeMethodsOf,
 } from "./large-fold";
+import {
+  TwoFailedRunsError,
+  doubtfulBatches,
+  hasOwnVerdict,
+  lateErrorReason,
+  lateErrorTrust,
+  lateInvalidationNote,
+} from "./late-error";
 import {
   type BeginPublishRefusal,
   LeaseUnavailableError,
@@ -9293,8 +9302,6 @@ async function runSessionBody(
   // already-stranded tier refuses even a readiness probe; the `finally` teardown at the bottom of
   // this function is latch-gated so no mutating ClearActive ever runs once unsafe.
   const safety = new SessionSafety();
-  /** PR-885: the backend latched `safety` itself (`stopUntrusted`). */
-  const untrusted = { stopped: false };
   // PR-298: carried rows have no reach, so a resumed session cannot trace; refused before any run.
   const reachTrace =
     cfg.reachTrace === null ? undefined : (cfg.reachTrace ?? ReachTrace.fromEnv(process.env));
@@ -10945,10 +10952,6 @@ async function runSessionBody(
     // before or after it, still is one.
     signalled: () => timeBudget.signalled,
     stopForMemory: (info) => timeBudget.stopForMemory(info),
-    stopUntrusted: (why) => {
-      untrusted.stopped = true;
-      safety.latchUnsafe(why);
-    },
   });
   // R198: group runs, on a backend that has the call. `undefined` is the sequential loop.
   const groupRuns = resolveGroupRuns({
@@ -10959,6 +10962,7 @@ async function runSessionBody(
   });
 
   const outcomes: SessionOutcome[] = []; // store durability + Task 3 bookkeeping — see `record()`
+  let currentBatch = 0; // PR-887: the batch a late error belongs to
   const testCosts: TestCostsAcc = new Map(); // PR-247: emitted as `test-costs` before `session-finished`
   // A scan-refused test does not pass, even when every batch carries and no baseline runs (R-236c
   // run 002, review r1 #3); the report fold reads the same fact from `tests-testpage-refused`.
@@ -11457,6 +11461,7 @@ async function runSessionBody(
       // individually fence-validated. The heartbeat runs on a timer and can observe the loss at
       // any moment, so it needs the current batch index, not the one the mutant loop last saw.
       if (leaseSession !== undefined) leaseSession.currentBatchIndex = batchIdx;
+      currentBatch = batchIdx;
       // R875: this batch's suspect, should its tier stop; none when it holds no very large method.
       safety.suspect = largeMethodSuspect(
         largeMethods,
@@ -13191,12 +13196,42 @@ async function runSessionBody(
     // Layer 5C-B1 (design §6): every work-plane dispatch — deploy, activate AND run — is guarded
     // by the latch, and the latch can now be set ASYNCHRONOUSLY (the renew heartbeat fires on a
     // timer, mid-mutant). A guard that refuses a dispatch is the system working as designed, not
-    // a session failure: the latch already recorded WHY, this batch's verdicts are invalidated
-    // below, and the report carries `quarantined`. Rejecting here instead would throw all of that
-    // away. Every other error still propagates untouched.
-    // PR-885: so does whatever a backend throws after `stopUntrusted` (its own refusal, the two-failures abort, a
-    // lane's `ParallelStopError` around either): the latch holds the reason, and a run hours in keeps its report.
-    if (!(err instanceof SessionUnsafeError) && !untrusted.stopped) {
+    // a session failure: the latch already recorded WHY, and the report carries `quarantined` (a lost lease also
+    // invalidates this batch's verdicts, below). Rejecting here instead would throw all of that away.
+    // PR-887 (R1432): on al-runner v3 only, so does any other error once a test run of this session decided a mutant:
+    // a run hours in keeps its report. Every other error still propagates untouched.
+    const own = !(err instanceof SessionUnsafeError);
+    // A live call turns the backend's refusal into text (`TwoFailedRunsError`): the refusals themselves are judged too.
+    const trust =
+      own && isLocalRunner(caps.kind)
+        ? lateErrorTrust(new AggregateError([caught, ...(cfg.backend.sessionRefusals?.() ?? [])]))
+        : undefined;
+    const late =
+      trust !== undefined &&
+      hasOwnVerdict(outcomes) &&
+      !(err instanceof ResumeBaselineDriftError || err instanceof ResumeNoGreenBaselineError);
+    // The error itself stays in the log, stack and causes included: before the store write below, which can throw.
+    if (late) console.error(`[lethal] al-runner-v3-late-error: ${inspect(caught)}`);
+    // A doubtful batch is taken back even when this run rejects: `--resume` would carry its rows and its baseline.
+    const batches = doubtfulBatches(outcomes, currentBatch);
+    let rows = 0;
+    if (trust === "doubtful") {
+      failing = true;
+      failure = { error: err };
+      const note = lateInvalidationNote(caught);
+      for (const b of batches) {
+        emit({ type: "batch-invalidated", batchIndex: b, reason: note });
+        rows += cfg.store.invalidateBatch(runId, b, note);
+        cfg.store.dropBaselineSnapshot(runId, b);
+      }
+      failing = false;
+      failure = undefined;
+    }
+    if (late) {
+      safety.latchUnsafe(
+        lateErrorReason(caught, trust === "doubtful" ? { trust, batches, rows } : { trust }),
+      );
+    } else if (own) {
       failing = true;
       failure = { error: err };
       // R786: the serve attempt falls back to one-shot in a NEW run; this one is marked so a later
@@ -19645,7 +19680,7 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
       abortAfterRecord !== undefined
         ? new Error(abortAfterRecord)
         : transportErrorRef !== undefined
-          ? new Error(
+          ? new TwoFailedRunsError(
               `backend transport error: two consecutive run() failures for mutant ${m.mutantId} ` +
                 `(test ${transportErrorRef.method}) — aborting session per spec §11: ${failureNote ?? ""}`,
             )

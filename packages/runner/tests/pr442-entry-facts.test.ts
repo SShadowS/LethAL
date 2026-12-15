@@ -21,6 +21,7 @@ import {
   V3_ENTRY_FACTS,
   judgeEntryFacts,
 } from "../src/al-runner-v3-contract";
+import { V3_COVERAGE_FACTS } from "../src/al-runner-v3-coverage-facts";
 
 type Kv = Record<string, string>;
 const CU = "Codeunit50460";
@@ -314,6 +315,7 @@ describe("PR-442: classifyLegC", () => {
       "stop-groups",
       STOP_EARLIER_KILLER_FACT, // PR-452
       TAIL_CUT_FACT, // R1390
+      ...V3_COVERAGE_FACTS, // R1427, R1431
       "serve-keep-clean", // R1389
       ...V3_ENTRY_FACTS,
     ].map((fact) => ({
@@ -327,9 +329,9 @@ describe("PR-442: classifyLegC", () => {
   const run = (facts: ReturnType<typeof base>) =>
     classifyLegC(facts, V3_DEFECT_FACTS, V3_LEG_C_FACTS, V3_WARN_FACTS);
 
-  test("the count is 55 (PR-452: + stop-groups-earlier-killer; R1390: + tail-cut-keeps-rows; R1389: + serve-keep-clean) and an all-matches reading passes with no line", () => {
-    expect(V3_LEG_C_FACTS).toBe(55);
-    expect(base().length).toBe(55);
+  test("the count is 58 (PR-452: + stop-groups-earlier-killer; R1390: + tail-cut-keeps-rows; R1389: + serve-keep-clean; R1427: + 3 coverage facts) and an all-matches reading passes with no line", () => {
+    expect(V3_LEG_C_FACTS).toBe(58);
+    expect(base().length).toBe(58);
     expect(run(base())).toEqual({ outcome: "pass", lines: [] });
   });
   test("a diverged carry never gate-fails and prints al-runner-v3-entry-carry", () => {
