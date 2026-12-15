@@ -9,6 +9,7 @@
  * Every app is asked twice: one-shot, and as one serve request over all its test codeunits, because a baseline comes
  * from serve batches (PR-114b).
  */
+import { V3_TIMEOUT_MESSAGE } from "./al-runner-rows";
 import type { V3ContractVerdict } from "./al-runner-v3-contract";
 import { baseAppJson } from "./al-runner-v3-probe";
 
@@ -26,6 +27,8 @@ export interface CoverageReading {
   readonly name: string;
   readonly status: string;
   readonly notRun: boolean;
+  /** `""` when the row has none. */
+  readonly message: string;
   /** `<file name>:<line>` of every hit statement in a `Tb*` file, sorted. */
   readonly lines: readonly string[] | undefined;
 }
@@ -33,10 +36,14 @@ export type CoverageAnswer =
   | { readonly tests: readonly CoverageReading[] }
   | { readonly failed: string };
 
-/** What one test must read. `outcome: "refused"` is a `notRun` row. */
+/** A row as the wanted outcomes name it: a `notRun` row is a stop at the CPU limit or a refusal. */
+export const coverageOutcome = (r: CoverageReading): string =>
+  !r.notRun ? r.status : V3_TIMEOUT_MESSAGE.test(r.message) ? "timeout" : "refused";
+
+/** What one test must read (`coverageOutcome`). */
 interface WantedTest {
   readonly name: string;
-  readonly outcome: "pass" | "fail" | "refused";
+  readonly outcome: "pass" | "fail" | "refused" | "timeout";
   readonly lines: readonly string[];
 }
 export interface CoverageProbe {
@@ -328,30 +335,26 @@ codeunit ${base + 37} "Cov Subscriber Unit"
 const noteFile = (file: string, al: string, w: Way): string[] =>
   w.ext === true ? [] : noteLines(file, al);
 
-/** Refused by al-runner (the host, with no network call), red, and green: the three first tests. */
+/**
+ * The four first tests: green, red, refused by al-runner (the host, with no network call), and stopped at the CPU limit.
+ * `Loops` is last, so that nothing in the request follows its codeunit.
+ */
 const FIRST = {
-  Green: { outcome: "pass", act: "if Mark.IsEmptyText('x') then;", vars: "" },
+  Green: { outcome: "pass", act: "if Format(1) = '' then;", vars: "" },
   Fails: { outcome: "fail", act: "Error('red on purpose');", vars: "" },
   Refused: {
     outcome: "refused",
     act: "if C.Get('http://example.com/x', M) then;",
     vars: "C: HttpClient; M: HttpResponseMessage;",
   },
+  Loops: { outcome: "timeout", act: "while true do N += 1;", vars: "N: BigInteger;" },
 } as const;
 
 /** One test codeunit per kind of first test; the early code must stand under that first test and under no other. */
 function earlyProbe(kind: "onrun" | "login"): CoverageProbe {
   const base = kind === "onrun" ? 50890 : 50910;
   const files: Record<string, string> = {
-    "Mark.Codeunit.al": MARK(base).replace(
-      "    procedure Check(",
-      `    procedure IsEmptyText(T: Text): Boolean
-    begin
-        exit(T = '');
-    end;
-
-    procedure Check(`,
-    ),
+    "Mark.Codeunit.al": MARK(base),
   };
   const want: WantedTest[] = [];
   if (kind === "login") {
@@ -398,7 +401,7 @@ function earlyProbe(kind: "onrun" | "login"): CoverageProbe {
   return {
     fact: kind === "onrun" ? COVERAGE_ONRUN_FACT : COVERAGE_LOGIN_FACT,
     idFrom: base,
-    expected: `the lines of ${kind === "onrun" ? "a test codeunit's OnRun" : "a company-open subscriber"} stand under the codeunit's first test, be it green, red or refused, and under no later test (R1431)`,
+    expected: `the lines of ${kind === "onrun" ? "a test codeunit's OnRun" : "a company-open subscriber"} stand under the codeunit's first test, be it green, red, refused or stopped at the CPU limit, and under no later test (R1431)`,
     files,
     want,
   };
@@ -453,7 +456,7 @@ export function judgeCoverageProbe(
         odd.push(`${how}: ${rs.length} rows for ${w.name}`);
         continue;
       }
-      const outcome = r.notRun ? "refused" : r.status;
+      const outcome = coverageOutcome(r);
       if (outcome !== w.outcome) odd.push(`${how}: ${w.name} is ${outcome}, not ${w.outcome}`);
       else if (r.lines === undefined) bad.push(`${how}: ${w.name} has no coverage entry`);
       else if (r.lines.join(" ") !== w.lines.join(" "))
