@@ -3100,6 +3100,12 @@
                 "type": "string"
               }
             },
+            "coveredByStart": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
             "isolatedRecheck": {
               "type": "object",
               "additionalProperties": false,
@@ -3298,6 +3304,12 @@
           "type": "string"
         },
         "coveringTests": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "coveredByStart": {
           "type": "array",
           "items": {
             "type": "string"

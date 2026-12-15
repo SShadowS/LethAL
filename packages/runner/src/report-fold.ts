@@ -615,6 +615,22 @@ function requireStoppedBudget(ms: number | undefined): number {
   return ms;
 }
 
+/**
+ * R1431: a rechecked row's `coveredByStart`, always a subset of its final `coveringTests`: the main pass decides for
+ * the tests it had, the nested row for the tests the recheck added. Empty: no field.
+ */
+function recheckedByStart(
+  prior: Pick<SessionOutcome, "coveringTests" | "coveredByStart">,
+  coveringTests: readonly string[],
+  nested: readonly string[] | undefined,
+): { coveredByStart?: readonly string[] } {
+  const byStart = coveringTests.filter((t) => {
+    const from = prior.coveringTests?.includes(t) === true ? prior.coveredByStart : nested;
+    return from?.includes(t) === true;
+  });
+  return byStart.length > 0 ? { coveredByStart: byStart } : {};
+}
+
 export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): FoldedReport {
   let sawMutationSetGenerated = false;
   let sawBaselineBatchFinished = false;
@@ -1248,6 +1264,7 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
           reproducedFailure: _reproducedFailure,
           stopEvidence: _stopEvidence,
           killingTestRef: _killingTestRef,
+          coveredByStart: _coveredByStart,
           ...rest
         } = prior;
         outcomes[at] = {
@@ -1255,6 +1272,7 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
           verdict: "killed",
           durationMs: (prior.durationMs ?? 0) + e.durationMs,
           coveringTests: r.coveringTests,
+          ...recheckedByStart(prior, r.coveringTests, r.coveredByStart),
           killingTest: r.killingTest,
           killReproduced: true as const,
           ...(r.killingTestFailure !== undefined
@@ -1293,13 +1311,18 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
           reproducedFailure: _reproducedFailure,
           stopEvidence: _stopEvidence,
           killingTestRef: _killingTestRef,
+          coveredByStart: _coveredByStart,
           ...rest
         } = prior;
+        const coveringTests = [
+          ...new Set([...(prior.coveringTests ?? []), ...e.coveringTests]),
+        ].sort();
         outcomes[at] = {
           ...rest,
           verdict: "killed",
           durationMs: (prior.durationMs ?? 0) + e.durationMs,
-          coveringTests: [...new Set([...(prior.coveringTests ?? []), ...e.coveringTests])].sort(),
+          coveringTests,
+          ...recheckedByStart(prior, coveringTests, e.coveredByStart),
           killingTest: e.killingTest,
           killReproduced: true as const,
           ...(e.killingTestFailure !== undefined

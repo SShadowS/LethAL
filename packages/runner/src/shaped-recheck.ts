@@ -261,6 +261,7 @@ export async function runShapedRecheck(d: ShapedRecheckDeps): Promise<ShapedRech
       ...(row.killPosition !== undefined ? { killPosition: row.killPosition } : {}),
       ...(row.reproducedFailure !== undefined ? { reproducedFailure: row.reproducedFailure } : {}),
       coveringTests: row.coveringTests,
+      ...(row.coveredByStart !== undefined ? { coveredByStart: row.coveredByStart } : {}),
       shapedCodeunits: t.shapedCodeunits,
     });
   }
