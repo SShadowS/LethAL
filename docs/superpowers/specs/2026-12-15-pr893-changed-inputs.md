@@ -7,7 +7,7 @@ Rows carried by `--resume` follow resume's own rules (below).
 
 ## Words
 - **The bound check** (`assertBound`): compares the deployed batch, the test project, the configured package folder and the selector with the proof taken when the batch was deployed. It runs before every send.
-- **The inputs digest:** one sha256 over contents, never times: the package folder's file names and bytes, and the test project's `.al` files, other files (its `.alpackages` too) and `app.json`. One function makes it for every use below.
+- **The inputs digest:** one sha256 over names and contents, never times, of the files in "What is compared". One function makes it for every use below.
 - **Doubtful:** the batch's verdicts are taken back (`batch-invalidated`); the next run measures them again. **Stand:** they are kept, and the report says so.
 
 ## Check A: right after a batch's last request
@@ -33,16 +33,39 @@ Speculative baseline calls are sent earlier, inside `deploy`. They are used only
 **A change of PR-887's rule:** a doubtful error about FILES takes back no batch that is proven. Today a change found before batch 2's first verdict also takes back batch 1. For a left-out dependency the old rule stays: its line
 on stderr can come after the answer. Check A also reads what the live daemons have written to stderr by then.
 
+## What is compared
+Only files that al-runner or the compile reads. An editor, or LethAL, may write other files into a test project while a run is on, and such a file must not end a good run.
+
+Read in al-runner's source at c45721d7d (`al-testrun/src/runtime/mod.rs`, `load_manifest_reading` and `load_layout_files`; `al-deps/src/load.rs`):
+| File | Why it is read |
+|---|---|
+| every file directly in the package folder | al-runner's `--package-cache` and alc's symbols. A folder in it is refused already (R608) |
+| the test project's `*.al` | the source, for both |
+| its `app.json` | identity, dependencies, resource folders, symbols, for both |
+| `.app` and `.zip` files directly in its `.alpackages` | al-runner searches each app folder's `.alpackages` |
+| everything under the `resourceFolders` of its `app.json`, also a folder outside the project | `NavApp.GetResource` |
+| the `logo` of its `app.json`, also outside the project | the module's logo |
+| `Translations/**/*.xlf`, but not `*.g.xlf` | translated texts. al-runner skips `*.g.xlf`, which a compile may rewrite |
+| `*.navxdata`, and `WebServices.xml` at the root | package data and web services at install |
+| any other file whose name stands in one of the `.al` files | report layouts (`LayoutFile`, `RDLCLayout`, `WordLayout`) and control add-in files. The name test is wider than al-runner's own rule, on purpose: it needs no AL parsing |
+
+**Not compared, and must not stop a run:** `.vscode`, `.git`, `node_modules`, `rad.json`, `*.g.xlf`, snapshots, a built `.app` at the project's root, coverage files, and anything else that no row names.
+
+**The bound check uses the same list.** Today it compares every other file of the test project except `.vscode`, `.git` and `node_modules` (R608). So an editor's `rad.json` already ends a run as doubtful in the middle of a batch, and with a narrower
+list for B alone it still would. The batch's own folder (`active/`) keeps today's rule: nobody but LethAL writes there.
+
+**To check before the build:** which files alc opens in a test project, by tracing one compile. A file that it reads and no row names gets a row.
+
 ## Check B: at every successful proof
 Compare the inputs digest with the session's reference. A difference stops the run with a new error, `AlRunnerV3InputChangedError`, which names what changed. No request ran between A and this moment, so the earlier verdicts stand.
 - **The reference** is taken at the session's start, BEFORE the dependency fingerprint that is stored with the run. So the first batch is compared too, and a change between fingerprint and first proof is found. Taken after it, that change would pass.
 - It applies to every deploy, also a second one within a batch. There the batch has no verdict yet. B throws after the layout is complete.
-- **To check before the build:** LethAL itself must write nothing into the package folder or the test project between the reference and the last proof. If it does, the reference moves behind that write, and the fingerprint with it.
+- **To check before the build:** LethAL itself must write none of the compared files between the reference and the last proof. If it does, the reference moves behind that write, and the fingerprint with it.
 - R495 sees only the test project's `.al` files on al-runner v3, so it does not replace B.
 
 ## Rechecks
 A recheck starts later and takes its own first proof. Packages changed after the main run's last check A would give it a consistent session on other inputs, and its kill would change a row of the main report.
-So the reference digest joins `RecheckIdentity`, and `ruleDSameBuild` compares it for both rechecks. A difference, or a missing digest on either side, refuses the recheck's answers: no row moves.
+So the reference digest joins `RecheckIdentity`, and `ruleDSameBuild` compares it for both rechecks. A difference, or a missing digest on either side, refuses the recheck's answers: no row moves, and the report says that the recheck was dropped, and why.
 
 ## `--resume`
 It keeps its rule: a changed dependency refuses (`TestAppRepublishedError`). So after a stop by B:
@@ -58,6 +81,7 @@ The al-runner binary, the file passed as `--dotnet-sidecar` and the `--license` 
 - **A one-shot call** (`spawnCodeunit`): compare after the process has ended, before its answer is read, also when the spawn itself failed.
 - Same stat: pass. Another stat: hash the file; the same sha256 passes, and the new stat is remembered.
 - A difference, or a file that cannot be read: `AlRunnerV3InputChangedError`. **The earlier verdicts stand:** this process gave no answer that was used, every earlier one passed its own comparison, and a running daemon keeps the binary it was started from.
+- **The licence file:** its hash stays in memory. Neither the hash nor any content goes into the report, the events, the store or the log; the error says "the licence file changed".
 - **Why after the start:** with a comparison before it, a file replaced between the two would run unseen.
 
 ## The new error must not be lost
@@ -86,9 +110,12 @@ No verdict, count or warning of a run without such a change moves, and no figure
 9. The binary, the sidecar and the licence file, each replaced before a daemon's start: no request is sent, and the process is closed. Before a one-shot call: its answer is not used. Red: each comparison taken out alone; drop the close.
 10. The binary replaced while a daemon runs, and no new process starts: nothing stops. Red: compare on every request.
 11. Touched, same bytes, for A, B and the binary: nothing stops. Red: compare the stat only.
-12. A package changed between the main run's end and each recheck: no row moves. Red: take the digest out of `ruleDSameBuild`.
+12. A package changed between the main run's end and each recheck: no row moves, and the report names the dropped recheck and the reason. Red: take the digest out of `ruleDSameBuild`.
 13. The new error through a live call says "stand". Red: take it out of the list that is let through.
 14. A stop in the middle of a coverage window, then check A: it runs and passes on the restored selector file. Red: run check A before the window's `finally`.
+15. `rad.json`, a `*.g.xlf` and a built `.app` at the project's root, each written in the middle of a batch and between two batches: nothing stops, and the verdicts are kept. Red: today's rule for the test project.
+16. One file of each row of the table changed: the run stops. Red: take that row out, one at a time.
+17. The licence file changed: the word "licence" is in the error, and its hash is in none of report, events, store and log. Red: put the hash into the message.
 
 ## Cost
 A: one more bound check per lane and batch. B: one digest at the start and one per deploy (about 0.1 s for 70 MB of packages). The binary and the two files: three stats per daemon start and per one-shot call. Measured on a Document Output run.
@@ -97,6 +124,7 @@ A: one more bound check per lane and batch. B: one digest at the start and one p
 - A file changed and changed back between two checks.
 - A "dependency left out" line that a daemon writes after check A has read its stderr.
 - The sidecar's assembly folders, a sidecar that al-runner finds beside the binary, and the .NET helper that it builds into its cache.
+- A resource folder or logo of the TARGET project that lies outside it: to be read in the code before the build, then a row or a limit.
 - Windows: the binary's comparison was not checked there.
 - bcdev and the envtool backend.
 
