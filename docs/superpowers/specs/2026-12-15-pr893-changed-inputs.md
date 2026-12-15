@@ -48,13 +48,14 @@ One exception list, in one place in the code, for all of them: the bound check (
 **A file joins them only with proof** that neither al-runner nor alc opens it: al-runner's source AND a trace of one compile. Matched narrowly, by place and name, never a whole file type that a project could also use as a resource.
 | Candidate | al-runner's source (c45721d7d) | alc |
 |---|---|---|
-| `rad.json` at the project's root | no row below reads it | trace |
-| `Translations/**/*.g.xlf` | skipped by name (`is_translation_file`) | trace |
-| snapshot and profile folders, with the names that the AL extension gives them | no row below reads them | trace |
-| `README.md`, `CHANGELOG.md`, `LICENSE`, `.gitignore`, `.editorconfig` and the like at the project's root, each by its name | no row below reads them, unless `app.json` names one | trace |
-| alc's own output `.app` at the project's root, by the name that the project's `app.json` gives it | only `.alpackages` is searched | trace |
+| `rad.json` at the project's root | no row below reads it | not opened |
+| `Translations/**/*.g.xlf` | skipped by name (`is_translation_file`) | **opened:** written, then read back into the package. Whether the OLD content reaches anything: `gxlf.sh`, not run yet |
+| snapshot and profile folders, with the names that the AL extension gives them | no row below reads them | `.snapshots/a.snap` and a root `.alcpuprofile` not opened |
+| `README.md`, `CHANGELOG.md`, `LICENSE`, `.gitignore`, `.editorconfig` and the like at the project's root, each by its name | no row below reads them, unless `app.json` names one | those five, `.gitattributes`, `package.json`, `AppSourceCop.json` and `ruleset.json` not opened |
+| alc's own output `.app` at the project's root, by the name that the project's `app.json` gives it | only `.alpackages` is searched | not opened |
 
-**If the trace cannot run before the Document Output runs end, no exception is added before it has.**
+**The trace ran on 2026-12-15** (`/coord/handoff/PR-893/trace-1`): one compile of a small test app with no analyzer and no rule set on the command line. "Not opened" means that alc named the file in none of its calls.
+alc DID open a stray `notes.txt` at the project's root, which shows why a file type can never be an exception.
 **`*.g.xlf` and check B land together.** With `TranslationFile`, the test app's compile writes `Translations/<App>.g.xlf` into the real test project, after the reference was taken. Without the exception, B would stop such a run at its first deploy. So B waits for the trace.
 
 **LethAL's own files are an exception too, by their exact path:** the report, the progress file, the results database with its side files, and the run's config file. A resource folder such as `"../"` can hold them, and today's rule already stops on them inside the project.
