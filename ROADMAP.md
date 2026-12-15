@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**78 of 1393 records have work left (`tracked: PR-NNN` names the coord task).**
+**79 of 1394 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -460,6 +460,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1420** · A loop whose exit depends on a split `#if` can get a mutant that never ends, though the same code without the `#if` is refused it · [R1420.md](docs/roadmap/R1420.md) · closed 2026-12-14 — limit: none of the three shapes in 1,293 files with a directive
 - **R1426** · A stop that also signals al-runner, or signals LethAL more than twice, can end a run with no report · [R1426.md](docs/roadmap/R1426.md) · done (30a91099b)
 - **R1430** · al-runner v3: on a request with echoes, a mutant's later entries rest on the one echo at their group's head; the `resourcesHash` al-runner sends for every entry is not read · [R1430.md](docs/roadmap/R1430.md) · tracked: PR-885
+- **R1431** · al-runner v3: a false `survived`: code that runs before a test codeunit's first test (its own OnRun, or login code) has its coverage under the first test only, so a later test that would kill the mutant is never asked · [R1431.md](docs/roadmap/R1431.md) · tracked: PR-886
 
 ## Product gaps a real project hits
 
