@@ -1,6 +1,6 @@
 # R1431: al-runner v3, code that runs before a codeunit's first test (PR-886)
 
-Status: draft 3, after the first review (Opus, 2026-12-15: 11 findings, all taken in) and two probes.
+Status: draft 4. Two Opus reviews (2026-12-15: 11 findings, then 6) and two probes are taken in. Ready to build.
 
 ## The fault
 
@@ -9,56 +9,67 @@ are reported under the FIRST test of the request. LethAL runs a mutant only agai
 login or `OnRun` mutant against the first test alone. When a later test checks what that code did, the mutant reads `survived`, wrongly.
 
 Measured (`/coord/handoff/PR-882/onrun/run-1`, `/coord/handoff/PR-886/run-2`, edge-c45721d7d): triggers placed by `line` and procedures placed by
-`exact`, for `OnRun` and for login. With the checking test first, every mutant is killed; with it second, every one reads `survived`.
+`exact`, for `OnRun` and for login. With the checking test first, every mutant that only this code runs is killed; with it second, every one reads `survived`.
 
 ## The rule
 
-**When the first test of a baseline request hit a line, every green test of the same codeunit in the same request covers it.**
+**A mutant that a green test covers today is also run against every green test whose request started with a test that hit it.**
 
 - **Request, not source order.** A test that ran alone logged in by itself, so its own coverage already has those lines. It gets
   nothing from another request, and gives nothing to one.
-- **First** is the first row of the codeunit in the request, whatever its result. Its lines are called the codeunit's *start lines* below.
-- **A refused or failed first test gives its lines too** (the orchestrator's addition, 2026-12-15).
-- **A timed-out first test gives its lines too.** Measured one-shot (`/coord/handoff/PR-886/raw/out-1.txt`): al-runner lists the login lines under the first test
-  whether it passes, fails, fails with the refusal text or stops at the CPU limit, and no line of the whole run is without a test. LethAL drops the last two.
-- **An unknown start is never silent.** When the first row has no coverage entry at all, the codeunit's start is unknown. A warning names the codeunit. A survivor
-  whose site is a start line of another codeunit carries a note that this codeunit may check it too. No case of this is known; a first test refused before
-  it starts, and a timed-out first test in a daemon's answer, are not measured.
-- **The rule only adds tests.** A mutant's covering tests are the union of today's and the added ones. `all-green` keeps every green test.
+- **First** is the first row of the codeunit in the request, whatever its result: green, red, refused or timed out. Its lines are the codeunit's *start lines* below.
+  Measured one-shot (`/coord/handoff/PR-886/raw/out-1.txt`): al-runner lists the login lines under the first test whether it passes, fails, fails with the
+  refusal text or stops at the CPU limit, and no line of the whole run is without a test. LethAL drops the last two today.
+- **The rule only adds tests, and only to a mutant that is covered today.** `all-green` keeps every green test.
+- **A mutant that only a red, refused or timed-out first test hit stays as it is** (`no-coverage` or `error`, with today's note). See "Left out".
+- **An unknown start is never silent.** When the first row has no coverage entry at all, a warning names the codeunit. No case of this is known; a first
+  test refused before it starts is not measured.
 - **Only al-runner v3 has start lines.** The BC backends run one method per `RunTests`, with coverage on around it (read in the code, not run).
 
 Over-running is the price. The lines of the first test's own body also go to the other tests, because al-runner does not say which
 lines came before the test. On DO: 8,580 mutants get more tests, about 21 to 30 minutes on 6 lanes (`/coord/handoff/PR-886/NEXT.md`).
 
+## Left out: a verdict for a mutant that only a first test that is not green hit
+
+The orchestrator asked for it if it is small. It is not, and it wins nothing on DO (one codeunit has such a first test, and no green test).
+- The later green tests may never run the mutated line: it can be in the first test's own body. `survived` would then be false, so the run would have to keep
+  today's verdict when nothing kills, and an `error` when an added test errors.
+- That needs a fallback verdict handed from `select` to the mutant loop, and new rules in the resume, the history lend and the drift check. Without those, a
+  resume would carry an old `survived` where a fresh run says `no-coverage` (second review, N1).
+- Today's answer is honest: `no-coverage` or `error`, naming the test. A false `survived` is what this change is for.
+
 ## The design
 
-1. **Start lines are data of their own.** The backend reads them from the raw answer, also where `v3BaselineCoverage` drops the first
-   row's coverage, and puts them on the codeunit's other rows as `CoverageMap.start`: the first test's name and its entries. **A row's own
-   `entries` are never changed**: an empty answer stays empty (PR-882 counts them). One helper sets it, with a fixed key order, for both
-   callers: the baseline path and the stored baseline's re-check, which compares maps as text.
-2. **The snapshot** stores it. `SNAPSHOT_PAYLOAD_FORMAT` goes from 3 to 4, and `coverageDiff` compares it. The cost, once: every resume across this change
+1. **Start lines are data of their own. A row's own `entries` are never changed**: an empty answer stays empty (PR-882 counts them).
+   - Every other row of the codeunit in the request names its first row: `CoverageMap.startedBy`, a method name.
+   - The first row's lines are its own coverage. Where `v3BaselineCoverage` drops that (a timeout, the refusal text), the backend keeps it beside the verdict as
+     `startCoverage`, naming gaps included. Nothing else reads that field.
+   - So each codeunit's start is stored once. A copy on every row would add about 85 MB to PR-780's 48 MB.
+   - One helper in the backend sets both, for the baseline path and for the stored baseline's re-check, which compares maps as text.
+   - One helper in `selection.ts` reads them. Names are compared without case. A `startedBy` whose row is missing, or has neither coverage, is an unknown start: the warning, not a stop.
+2. **The snapshot** stores both. `SNAPSHOT_PAYLOAD_FORMAT` goes from 3 to 4, and `coverageDiff` compares `startedBy`. The cost, once: every resume across this change
    runs a fresh baseline, on BC too; a resume across a BC restart carries no survivor; the drift check reads older runs as unknown.
 3. **One helper makes the split**, for all three callers: the main split, the history candidates' split (without it, `--skip-known-survivors` would
-   lend an old false `survived`), and the drift check's split. It splits on the own lines first (split 1), then on own and start lines (split 2).
-   Split 2 gives only ADDED covering tests. Uncovered, line-uncovered, unplaceable, refused, the all-green count and every warning come from split 1, less what
-   split 2 covers. `coverage-split` counts the merged result.
-4. **Covered only through a first test that is not green.** The added tests run, and a kill counts. If none kills, the mutant reads what it
-   reads today (`no-coverage` or `error`, with today's note), never `survived`: perhaps no test that passed ever ran its line.
-5. **Reach says what is known.** For one test: its own lines hold the site, reached; only the start lines hold it, undecided; neither, not reached. So an added
-   test is never listed in `reachedBy`, and the reach prune keeps its codeunit, because the prune needs a clear "not reached".
-   A mutant covered by start lines only is not called proven to run (`executionProven`).
+   lend an old false `survived`), and the drift check's split. Split 1 is today's split. Split 2 is the same on rows that also hold their start lines, and it warns nothing.
+   For a mutant that split 1 covers, the tests that only split 2 has are the added ones. Everything else (attribution, uncovered, unplaceable, refused, all-green, the counts) is split 1's.
+4. **A naming gap in the start lines** makes split 2 fall back to the object, as a gap in a row does today, so it adds more tests, never fewer.
+5. **Reach says what is known.** For the mutant: reached if any covering test's own lines hold the site; else undecided if any covering test's start lines do, or the start has a
+   gap in that object or is unknown; else not reached. A test with no line evidence makes the whole mutant undecided, as today. So `reachedBy` never lists an added test for its start, and the reach
+   prune keeps its codeunit, because the prune needs a clear "not reached".
+   - `ReachNullCause` gets its own cause for this. `baselineHitOf` answers null, not false, for such a test.
+   - `carriedReachOf` drops a stored reach when a test that covers now is an added one.
 6. **Order.** In `orderCoveringTests`, a test that hit the line itself comes before an added one. That is the first key, before the kill ledger.
 7. **The report** names the added tests per mutant (`coveredByStart`). The guide says: "the code ran before this codeunit's first test, or in it;
    al-runner does not say which, so this test was run as well". `confirm-merge` leaves them out when it asks whether BC ran every covering test.
 
-`verify`'s reach needs no change: its filter is off for al-runner.
+`verify`'s reach needs no change: its filter is off for al-runner. Keeping a dropped row's entry runs the same strict join checks on it, so a path that LethAL does
+not know can now stop a session there too. That is loud, so it is accepted.
 
 ## What may move
 
 | from | to | when |
 |---|---|---|
 | `survived` | `killed` | any |
-| `no-coverage`, coverage `error` | `killed` | only through a first test that is red or refused |
 | `survived` | `error`, `timeout-killed` | only when the test that decides it is in `coveredByStart` (refused or stopped under the mutant, or a test the cut made unstable) |
 
 Anything else is a BLOCK. The number of test runs and requests moves in every v3 leg where a codeunit has two green tests or more.
@@ -69,11 +80,16 @@ and a later test can fail on what the first test left behind under the mutant. T
 
 ## Proof
 
-- Unit tests, each with a red check: same request; run alone; first test red, refused, timed out; `exact`, `line`, `object`; `all-green` kept; a history candidate not lent;
-  design 4 with a kill and without; reach undecided; the order against the ledger; a format 3 snapshot not reused; a stored baseline that passes its re-check.
+- Unit tests, each with a red check:
+  - same request; run alone; `exact`, `line`, `object`; `all-green` kept;
+  - first test red, refused and timed out, for a mutant that another green test covers, and for one that no green test covers (unchanged);
+  - a first test with a naming gap; an unknown start warns;
+  - a history candidate not lent; a resume where the first test turned red carries no more than today;
+  - reach undecided for an added test, and still reached when the added test comes before the one that hit the line; the order against the ledger;
+  - a format 3 snapshot not reused; a stored baseline that passes its re-check.
 - Live on v3: the probe's login, `OnRun` and trigger variants. Every mutant that the checking test can see is `killed` in both orders.
-- **Leg C pins what this rests on:** `OnRun` lines and login lines are under the codeunit's first test and no other, also when that test stops at the CPU limit,
-  one-shot and through the daemon. lethal-code adds the app (shared with PR-882).
+- **Leg C pins what this rests on:** `OnRun` lines and login lines are under the codeunit's first test and no other, for a first test that is green, red, refused or
+  stopped at the CPU limit, one-shot and through the daemon. lethal-code adds it (shared with PR-882).
 - DO: the next full run. 176 login mutants read `survived` in PR-780's run; that run says how many were wrong. In PR-780 no tail test was unstable, so no
   `survived` to `error` is expected from the cut.
 
