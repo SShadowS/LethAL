@@ -1,4 +1,4 @@
-// R1427, R1431: the three leg-C coverage facts. Pure: the apps' own tables, the judge, and the document reader.
+// R1427, R1431, R1434: the four leg-C coverage facts. Pure: the apps' own tables, the judge, and the document reader.
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -47,7 +47,7 @@ describe("R1427: the probes' own tables", () => {
     expect(COVERAGE_PROBES.map((p) => p.fact)).toEqual([...V3_COVERAGE_FACTS]);
     for (const p of COVERAGE_PROBES)
       for (const w of p.want)
-        for (const l of w.lines) {
+        for (const l of w.lines === "none" ? [] : w.lines) {
           const [file = "", line] = l.split(":");
           expect(p.files[file]?.split("\n")[Number(line) - 1], l).toContain("Mark.Note(");
         }
@@ -144,13 +144,37 @@ describe("R1427: the judge", () => {
     const all = { tests: right(login) };
     const j = judgeCoverageProbe(login, { oneShot: all, alone: all });
     expect(j).toMatchObject({ verdict: "unmeasurable", measured: "batch: not asked" });
-    expect(COVERAGE_PROBES.map((p) => p.leftOut !== undefined)).toEqual([true, false, true]);
+    expect(COVERAGE_PROBES.map((p) => p.leftOut !== undefined)).toEqual([true, false, true, true]);
   });
   // Red: in judgeCoverageProbe, read a missing entry as an empty one.
-  test("a MISSING entry is not an empty one, also for the test that must be empty", () => {
-    const j = judge(routes, changed(routes, "Nothing_Runs", { lines: undefined }));
-    expect(j.verdict).toBe("diverged");
-    expect(j.measured).toContain("Nothing_Runs has no single coverage entry");
+  test("a MISSING entry is not an empty one, also for the test that must be empty; two entries are none of both", () => {
+    for (const lines of ["none", undefined] as const) {
+      const j = judge(routes, changed(routes, "Nothing_Runs", { lines }));
+      expect(j.verdict).toBe("diverged");
+      expect(j.measured).toContain("Nothing_Runs has no single coverage entry");
+    }
+  });
+  // Red: in judgeCoverageProbe, drop the wanted-"none" branch's check, or the `sumsDiffer` check.
+  test("R1434: the empty first test must have an entry and the empty later one none, and the sums must agree", () => {
+    const empty = probe("coverage-empty-test-entry");
+    const at = (name: string, lines: CoverageReading["lines"]) => ({
+      tests: right(empty).map((r) => (r.name === `Codeunit50933.${name}` ? { ...r, lines } : r)),
+    });
+    expect(empty.want.filter((w) => w.lines === "none").map((w) => w.name)).toEqual([
+      "Codeunit50932.EmptyLater",
+      "Codeunit50933.EmptyLater",
+    ]);
+    for (const wrong of [
+      at("EmptyFirst", "none"),
+      at("ExitOnly", "none"),
+      at("EmptyLater", []),
+      at("EmptyLater", undefined),
+      { tests: right(empty), sumsDiffer: "X.al line 4 has 1 hit(s) that no test's entry holds" },
+    ]) {
+      const j = judge(empty, undefined, undefined, wrong);
+      expect(j.verdict, JSON.stringify(wrong)).toBe("diverged");
+      expect(j.measured).toContain("batch: ");
+    }
   });
   test("login lines that move to a later test are diverged", () => {
     const line = login.want[0]?.lines ?? [];

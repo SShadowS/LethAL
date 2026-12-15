@@ -62,7 +62,7 @@ import {
 import { COVERAGE_PROBES, V3_COVERAGE_FACTS } from "../src/al-runner-v3-coverage-facts";
 
 /** R1427: one daemon per probe asked codeunit by codeunit, and one more per probe also asked in a batch. */
-const COVERAGE_DAEMONS = 5;
+const COVERAGE_DAEMONS = 7;
 
 /**
  * R1427: a right answer to a coverage fact's app (found by its folder), one-shot or serve: rows and coverage document. Only
@@ -95,16 +95,24 @@ function coverageAnswer(
     refused: { status: "error", notRun: true, message: "NotRun: out-of-scope: http" },
     timeout: { status: "error", notRun: true, message: "Test exceeded 3s timeout." },
   };
+  const perTestCoverage = want.flatMap((w) =>
+    w.lines === "none"
+      ? []
+      : [
+          {
+            test: w.name,
+            coverage: w.lines.map((l) => {
+              const [file, line] = l.split(":");
+              return { file: `${dir}/src/${file}`, statements: [{ line: Number(line), hits: 1 }] };
+            }),
+          },
+        ],
+  );
+  const unhit = { file: `${dir}/src/Mark.Codeunit.al`, statements: [{ line: 1, hits: 0 }] };
   return {
     tests: want.map((w) => ({ name: w.name, ...row[w.outcome] })),
-    coverage: [],
-    perTestCoverage: want.map((w) => ({
-      test: w.name,
-      coverage: w.lines.map((l) => {
-        const [file, line] = l.split(":");
-        return { file: `${dir}/src/${file}`, statements: [{ line: Number(line), hits: 1 }] };
-      }),
-    })),
+    coverage: [unhit, ...perTestCoverage.flatMap((e) => e.coverage)], // one item per hit: they add up
+    perTestCoverage,
   };
 }
 
@@ -888,7 +896,10 @@ function fakeServe(
             : covered !== null
               ? {
                   tests: covered.tests,
-                  summary: { coverage: [], perTestCoverage: covered.perTestCoverage },
+                  summary: {
+                    coverage: covered.coverage,
+                    perTestCoverage: covered.perTestCoverage,
+                  },
                 }
               : capFact === "stop-groups"
                 ? stopGroupsAnswer(req)
@@ -1878,7 +1889,7 @@ describe("PR-114a: the eight capability facts", () => {
       "serve-keep-clean",
     ])
       expect(r.facts.find((x) => x.fact === n)?.verdict, n).toBe("matches");
-    expect(r.facts.length).toBe(58);
+    expect(r.facts.length).toBe(59);
     expect(classifyLegC(r.facts, V3_DEFECT_FACTS, V3_LEG_C_FACTS).outcome).toBe("pass");
   });
 
@@ -2060,7 +2071,7 @@ describe("PR-114a: the eight capability facts", () => {
         seen.set(name, readFileSync(join(dir, "src", "Batch.Codeunit.al"), "utf8"));
       return def;
     });
-    expect(r.facts.length).toBe(58);
+    expect(r.facts.length).toBe(59);
     expect([...seen.keys()].sort()).toEqual([...V3_CAPABILITY_FACTS, V3_CARRY_FACT].sort());
     // PR-342: stop-groups' own AL, ids 50781-50785 (its own scratch folder, so the carry fact's 50780s do not meet it).
     const stopIds = [...(stopAl ?? "").matchAll(/^codeunit (\d+) /gm)].map((m) => Number(m[1]));
@@ -2650,7 +2661,7 @@ describe("§8 the contract probe, continued", () => {
       kind: "contract",
       verdict: "matches",
     });
-    expect(r.facts.length).toBe(58);
+    expect(r.facts.length).toBe(59);
     expect(classifyLegC(r.facts, V3_DEFECT_FACTS, V3_LEG_C_FACTS).outcome).toBe("pass");
   });
 
@@ -2999,7 +3010,7 @@ describe("R639 (pre-commitment r9): leg C's BC readings", () => {
   });
 
   // Red (PR-452): drop the `stopEarlierKillerFact` push in runV3ContractProbe, or set V3_LEG_C_FACTS back to 52.
-  test("P10 (R590, r13; PR-114a; PR-340; PR-342; PR-442; PR-452; R1390; R1389; R1427): 58 facts, 9 defect, 18 contract, 1 warn, 30 capability-kind (3 coverage facts + 8 + the carry fact + stop-groups + stop-groups-earlier-killer + tail-cut-keeps-rows + 14 entry facts + serve-keep-clean); the old counts 54, 53, 52, 38, 37, 36 and 28 are gate-fail", async () => {
+  test("P10 (R590, r13; PR-114a; PR-340; PR-342; PR-442; PR-452; R1390; R1389; R1427; R1434): 59 facts, 9 defect, 18 contract, 1 warn, 31 capability-kind (4 coverage facts + 8 + the carry fact + stop-groups + stop-groups-earlier-killer + tail-cut-keeps-rows + 14 entry facts + serve-keep-clean); the old counts 54, 53, 52, 38, 37, 36 and 28 are gate-fail", async () => {
     const r = await probe();
     const kinds = (k: string) => r.facts.filter((f) => f.kind === k).length;
     expect([
@@ -3008,8 +3019,9 @@ describe("R639 (pre-commitment r9): leg C's BC readings", () => {
       kinds("contract"),
       kinds("warn"),
       kinds("capability"),
-    ]).toEqual([58, 9, 18, 1, 30]);
-    expect(V3_LEG_C_FACTS).toBe(58);
+    ]).toEqual([59, 9, 18, 1, 31]);
+    expect(V3_LEG_C_FACTS).toBe(59);
+    expect(classifyLegC(r.facts, V3_DEFECT_FACTS, 58).outcome).toBe("gate-fail");
     expect(classifyLegC(r.facts, V3_DEFECT_FACTS, 55).outcome).toBe("gate-fail");
     expect(classifyLegC(r.facts, V3_DEFECT_FACTS, 54).outcome).toBe("gate-fail");
     expect(classifyLegC(r.facts, V3_DEFECT_FACTS, 53).outcome).toBe("gate-fail");
@@ -4783,7 +4795,31 @@ describe("R1427, R1431: the coverage facts ask as a baseline asks", () => {
     expect(factOf(r, "coverage-onrun-under-first-test")).toMatchObject({ verdict: "unmeasurable" });
     expect(factOf(r, "coverage-login-under-first-test")).toMatchObject({ verdict: "unmeasurable" });
     expect(factOf(r, "coverage-trigger-routes")).toMatchObject({ verdict: "matches" });
-    expect(r.facts.length).toBe(58);
+    expect(r.facts.length).toBe(59);
+  });
+
+  // Red: in coverageFacts' `answer`, drop `sumsDiffer`, or read a missing entry as an empty one; in `joined`, drop it.
+  test("R1434: totals that are not the sums, and an empty later test that has an entry, are diverged", async () => {
+    const read = async (change: (d: Record<string, unknown[]>) => Record<string, unknown>) => {
+      const s = fakeServe(SERVE_ROWS, {
+        cap: (name, _q, def) =>
+          name === "coverage-empty-test-entry" && "tests" in def
+            ? { ...def, summary: { ...def.summary, ...change(def.summary as never) } }
+            : def,
+      });
+      return factOf(await probe({}, s.spawn), "coverage-empty-test-entry");
+    };
+    expect((await read(() => ({})))?.verdict).toBe("matches");
+    const over = await read((d) => ({
+      coverage: [...(d.coverage ?? []), { file: "/x/Y.al", statements: [{ line: 4, hits: 1 }] }],
+    }));
+    expect(over?.verdict).toBe("diverged");
+    for (const how of ["alone: ", "batch: "])
+      expect(over?.measured).toContain(`${how}the totals are not the sums of the entries`);
+    const later = { test: "Codeunit50932.EmptyLater", coverage: [] };
+    const entry = await read((d) => ({ perTestCoverage: [...(d.perTestCoverage ?? []), later] }));
+    expect(entry?.verdict).toBe("diverged");
+    expect(entry?.measured).toContain("Codeunit50932.EmptyLater has a coverage entry, not none");
   });
 
   // Red: in judgeCoverageProbe, drop the `unexpected row` check.
