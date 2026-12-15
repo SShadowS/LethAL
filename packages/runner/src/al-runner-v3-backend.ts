@@ -4513,7 +4513,9 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     }
     this.cfg = { ...cfg, alRunnerPath: resolveV3Binary(cfg.alRunnerPath) };
     const license = cfg.license === undefined ? [] : [cfg.license.path];
-    this.ownFiles = new Set([...(cfg.ownFiles ?? []), ...license].map((p) => realPathOf(resolve(p))));
+    this.ownFiles = new Set(
+      [...(cfg.ownFiles ?? []), ...license].map((p) => realPathOf(resolve(p))),
+    );
     if (typeof cfg.dotnetSidecar === "string") this.sidecarPath = resolve(cfg.dotnetSidecar); // R886
     this.configuredAlRunnerPath = cfg.alRunnerPath; // PR-685
     this.sidecarBesideSeen = sidecarBesideBinary(cfg.alRunnerPath, this.cfg.alRunnerPath);
@@ -8991,7 +8993,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     }
     const testOtherDrift = await linkIsUnproven(
       otherFilesDrift(
-        this.cfg.testDir,
+        realPathOf(resolve(this.cfg.testDir)), // the folder `listTestInputs` names its files from
         listTestInputs(this.cfg.testDir, this.ownFiles, false),
         proof.testOther,
       ).then((d) => d ?? ""),

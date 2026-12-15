@@ -1776,6 +1776,33 @@ describe("R885: demo data, on the one-shot path", () => {
       }
   });
 
+  // Red: hash a touched file again from the path as it was given.
+  test("R1435: a test project reached through a link: a touched outside resource passes the check, a changed one does not", async () => {
+    const l = await layout();
+    const shared = join(l.root, "shared", "r.txt");
+    await mkdir(join(l.root, "shared"));
+    await writeFile(shared, "r");
+    await writeFile(
+      join(l.testDir, "app.json"),
+      JSON.stringify({
+        id: "ff7935bb-9fe2-4f7a-adf3-aa7132a41fe7",
+        name: "Tests",
+        resourceFolders: ["../shared"],
+      }),
+    );
+    await mkdir(join(l.root, "elsewhere"));
+    const testDir = join(l.root, "elsewhere", "Tests");
+    await symlink(l.testDir, testDir);
+    const b = backendOf({ ...l, testDir }, fakeV3(allPass).spawn, fakeAlc().io);
+    await b.resumeInputs();
+    await b.deploy(l.batch);
+    const later = new Date(Date.now() + 60_000);
+    await utimes(shared, later, later);
+    await b.proveBatchEnd();
+    await writeFile(shared, "other");
+    await expect(b.proveBatchEnd()).rejects.toThrow("../shared/r.txt");
+  });
+
   // Red: compare only after a successful compile; or turn every failed compile into a change.
   test("R1435: a compile that fails on a changed package is named as the change; on unchanged files it keeps its own error", async () => {
     for (const failing of ["target", "test app"] as const)
@@ -1785,10 +1812,7 @@ describe("R885: demo data, on the one-shot path", () => {
         const b = backendOf(l, fakeV3(allPass).spawn, alc.io);
         await b.resumeInputs();
         if (change)
-          await writeFile(
-            join(l.deps, "New.app"),
-            fakeApp("5b0c1f5e-3f0a-4a52-9d5e-0c8a5f3b7c11"),
-          );
+          await writeFile(join(l.deps, "New.app"), fakeApp("5b0c1f5e-3f0a-4a52-9d5e-0c8a5f3b7c11"));
         const err = await b.deploy(l.batch).catch((e: unknown) => e);
         const own = failing === "target" ? AlcCompileError : TestAppError;
         expect([failing, change, err]).toEqual([
