@@ -2606,6 +2606,133 @@ async function legWR(scratch: string, serve = false): Promise<SessionReport> {
 }
 
 /**
+ * R1447: the only place where the gate really reorders. WRE's session on 2 lanes, with packs, and with the TEST-ONLY window
+ * cap at 680 test methods a lane, which gives two windows and about 13 blocks in the last one: `WRE-O1` in manifest order,
+ * `WRE-O2` with `costliest-last-window`. Both must equal WRE's own report per mutant (verdict, killingTest, text). And O2 must
+ * have asked for the last window's blocks in another order than O1, with the first window's order unchanged: else it
+ * measured nothing. Own scratch each, so its own warning key.
+ */
+async function wreLastWindowOrder(scratch: string, unforced: SessionReport): Promise<void> {
+  const oracle = join(scratch, "wre-unforced.report.json");
+  await writeFile(oracle, `${JSON.stringify(unforced, null, 2)}\n`);
+  const blocks: string[][] = [];
+  let tailBlocks = 0;
+  for (const [leg, unitOrder] of [
+    ["WRE-O1", "manifest"],
+    ["WRE-O2", "costliest-last-window"],
+  ] as const) {
+    const dir = join(scratch, leg);
+    await mkdir(dir, { recursive: true });
+    const b = new AlRunnerV3Backend(
+      backendCfg({
+        instrumentedDir: join(dir, "backend"),
+        testDir: WRAPPED_TEST_DIR,
+        packagesDir: await microsoftDeps(dir),
+        bcVersion: SANDBOX_BC,
+        selectorObjectId: WRAPPED_SELECTOR_IDS.selectorId,
+        preprocessorSymbols: WRAPPED_SYMBOLS,
+        sourceProjectDir: WRAPPED_PROJECT_DIR,
+        transport: "serve-entries",
+        testWindowMethods: 680,
+        packEntries: 256,
+        unitOrder,
+      }),
+    );
+    // As in S1E-W2: a fixed memory reading, so both lanes start on every host.
+    b.seams.memoryReader = () => ({
+      usedBytes: 2 ** 30,
+      maxBytes: 32 * 2 ** 30,
+      source: "/sys/fs/cgroup/memory.max",
+    });
+    b.seams.classFilePath = () => "wre-order-fixed";
+    b.seams.readTextFile = () => "other 0 8";
+    // What each lane asks for, in the order the queue handed it out.
+    const asked: string[] = [];
+    const lanes = b.lanes.bind(b);
+    b.lanes = (n: number) => {
+      const views = lanes(n);
+      for (const v of views) {
+        const was = v.prefetchMutants?.bind(v);
+        if (was === undefined) throw new LegFailure(`${leg}: a lane without a prefetch`);
+        v.prefetchMutants = (plans, opts) => {
+          asked.push(...plans.map((p) => p.mutantId));
+          return was(plans, opts);
+        };
+      }
+      return views;
+    };
+    const said: string[] = [];
+    const warn = console.warn;
+    console.warn = (...a: unknown[]) => {
+      const text = a.map(String).join(" ");
+      if (text.includes("unit order costliest-last-window")) said.push(text);
+      warn(...a);
+    };
+    let lanesMessage: string | undefined;
+    let r: SessionReport;
+    try {
+      r = await session(
+        dir,
+        b,
+        {
+          projectDir: WRAPPED_PROJECT_DIR,
+          testDir: WRAPPED_TEST_DIR,
+          selectorIds: WRAPPED_SELECTOR_IDS,
+          preprocessorSymbols: WRAPPED_SYMBOLS,
+          workers: 2,
+        },
+        (e) => {
+          if (e.type === "warning" && e.code === "al-runner-v3-lanes-started")
+            lanesMessage ??= e.message;
+        },
+      );
+    } finally {
+      console.warn = warn;
+    }
+    assertLanesStarted(lanesMessage, 2);
+    must(
+      lanesMessage?.includes("; 2 window(s) in this call's split") === true,
+      `${leg}: not 2 windows, as pre-committed (R1447): ${lanesMessage ?? "no notice"}`,
+    );
+    await assertPerMutant(r, oracle, `${leg} vs unforced WRE`);
+    const blockOf = new Map(
+      r.mutants.map((m) => [m.mutantCode, `${m.file}|${m.procedureName ?? ""}`]),
+    );
+    blocks.push([...new Set(asked.map((id) => blockOf.get(id) ?? `unknown ${id}`))]);
+    if (unitOrder === "manifest") {
+      must(said.length === 0, `${leg}: manifest order named the new one: ${said.join(" | ")}`);
+      continue;
+    }
+    const m =
+      /in force, the (\d+) blocks of the last of 2 windows .* in packs of at most 32 entries/.exec(
+        said.join("\n"),
+      );
+    must(
+      said.length === 1 && m !== null,
+      `${leg}: the order's line, pre-committed "in force" once with packs of 32: ${said.join(" | ")}`,
+    );
+    tailBlocks = Number(m?.[1]);
+    must(
+      tailBlocks >= 3,
+      `${leg}: ${tailBlocks} blocks in the last window, pre-committed 3 or more`,
+    );
+  }
+  const [manifest = [], reordered = []] = blocks;
+  console.log(`  WRE-O1 blocks: ${manifest.join(", ")}`);
+  console.log(`  WRE-O2 blocks: ${reordered.join(", ")}`);
+  const head = manifest.length - tailBlocks;
+  must(
+    JSON.stringify(reordered.slice(0, head)) === JSON.stringify(manifest.slice(0, head)),
+    "WRE-O2: the first window's order moved, pre-committed unchanged",
+  );
+  must(
+    JSON.stringify([...reordered].sort()) === JSON.stringify([...manifest].sort()) &&
+      JSON.stringify(reordered) !== JSON.stringify(manifest),
+    "WRE-O2: the last window's blocks, pre-committed the same ones in another order",
+  );
+}
+
+/**
  * K (R387, R394): the backend the CLI builds from an `alRunnerV3` section with no `coverage` and
  * no `transport` key. Its spawns are wrapped, so the leg sees which transport ran. Never on a
  * candidate build (main skips it there with `V3_K_CANDIDATE_SKIP`): the CLI's config cannot name
@@ -3795,6 +3922,7 @@ async function main(): Promise<void> {
             if (e instanceof BaselineRecordedError) throw e;
             throw new LegFailure(`WRE: ${e instanceof Error ? e.message : String(e)}`);
           }
+          await wreLastWindowOrder(scratch, r);
         } else if (leg === "WR") {
           const r = await legWR(scratch);
           try {

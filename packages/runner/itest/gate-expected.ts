@@ -475,6 +475,19 @@ export const GATE_WARNINGS: Readonly<Record<string, readonly string[]>> = {
   // R918: MO and WR on serve-entries, expected to warn exactly as their one-shot legs do.
   "al-runner-v3/MOE": ["operator-narrowed-run"],
   "al-runner-v3/WRE": ["compiled-out-sites", "coverage-refused-mutants", "coverage-refused-object"],
+  // R1447: WRE's two sub-sessions on 2 lanes: WRE's own set and the lanes notice (the order's line is no warning event).
+  "al-runner-v3/WRE-O1": [
+    "al-runner-v3-lanes-started",
+    "compiled-out-sites",
+    "coverage-refused-mutants",
+    "coverage-refused-object",
+  ],
+  "al-runner-v3/WRE-O2": [
+    "al-runner-v3-lanes-started",
+    "compiled-out-sites",
+    "coverage-refused-mutants",
+    "coverage-refused-object",
+  ],
   // R948 amendment 3 (master bf8a68cf): K builds through cli.ts, which turns the memory guard on.
   "al-runner-v3/K": ["al-runner-v3-memory-guard"],
   // PR-144 amendment 3 (master fd8570ce): RC's session is a plain serve session; the recheck reports through its caveat.
