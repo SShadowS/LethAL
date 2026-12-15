@@ -550,7 +550,8 @@ codeunit's `OnRun` once, before the codeunit's first test, and reports that code
 - **What else shows it:** these tests run after the others, and `reachedBy` does not name one for this reason. `lethal explain`
   copies the field to the survivor, and marks a gap's covering test with `coveredByStart: true` when it hit none of the gap's survivors
   itself. A report from a BC backend never has it.
-- **When it cannot be known:** if the first test has no coverage, the run warns `coverage-start-unknown`, names the codeunit and goes on.
+- **When it cannot be known:** if the first test's coverage cannot be read, the run warns `coverage-start-unknown`, names the codeunit and
+  goes on. A first test that ran no code at all gives no warning: then nothing ran before it.
 
 **Survivors beside tests that did not run at baseline (PR-381, PR-387).**
 - **Where it shows:** an al-runner-v3 or bcdev report lists the tests that could not reach a verdict at baseline in

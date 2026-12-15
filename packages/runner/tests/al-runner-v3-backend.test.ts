@@ -78,6 +78,7 @@ import { v3SectionPassThrough } from "../src/cli";
 import { noGreenBaselineNote, runOnce } from "../src/orchestrator";
 import { describeTestPermissionsRefusal } from "../src/permission-canary";
 import type { SpawnFn } from "../src/publisher";
+import { startLinesOf } from "../src/selection";
 import { SessionSafety } from "../src/session-safety";
 import { TestAppError } from "../src/test-app-publish";
 import { describeTestPageUnsupported } from "../src/testpage-unsupported";
@@ -4239,18 +4240,56 @@ describe("R609: a test v3 refused MID-RUN keeps the coverage it reached before t
     expect(alone?.startCoverage).toBeUndefined();
   });
 
-  test("R1431: a first row with no entry at all is left without lines, and does not stop the session", async () => {
-    const onlyB = (id: string, active: string, testDir: string) => {
+  // al-runner leaves out the entry of a test that ran no statement.
+  const noA = (id: string, active: string, testDir: string) => {
+    const c = cov(id, active, testDir);
+    return { ...c, perTestCoverage: c.perTestCoverage.slice(1) };
+  };
+  const EMPTY_START = { granularity: "line", entries: [] } as const;
+
+  test("R1431: a first row with no entry ran no statement: its start is known and empty", async () => {
+    for (const rowA of [
+      { method: "A", status: "error" as const, notRun: true, message: REFUSAL },
+      { method: "A", status: "fail" as const, message: "boom" },
+      { method: "A", status: "fail" as const, message: `Runtime error: ${REFUSAL}` },
+    ]) {
+      const out = await runRows([rowA, PASS_B], noA);
+      const [a, b] = out;
+      expect(a?.coverage).toBeUndefined();
+      expect(a?.startCoverage).toEqual(EMPTY_START);
+      expect(b?.coverage?.startedBy).toBe("A");
+      expect(b?.startCoverage).toBeUndefined();
+      const starts = startLinesOf(out.map((verdict) => ({ ref: verdict.ref, verdict })));
+      expect([...starts.values()]).toEqual([EMPTY_START]);
+      // Alone in its request, or not its first row: no start to keep.
+      expect((await runRows([rowA], noA))[0]?.startCoverage).toBeUndefined();
+      const [, last] = await runRows([PASS_B, rowA], noA);
+      expect(last?.startCoverage).toBeUndefined();
+    }
+  });
+
+  test("R1431: a first row's start stays unknown when its name has two entries, or the answer's coverage is unavailable", async () => {
+    const twoA = (id: string, active: string, testDir: string) => {
       const c = cov(id, active, testDir);
-      return { ...c, perTestCoverage: c.perTestCoverage.slice(1) };
+      return { ...c, perTestCoverage: [...c.perTestCoverage, ...c.perTestCoverage.slice(0, 1)] };
     };
-    const [a, b] = await runRows(
-      [{ method: "A", status: "error", notRun: true, message: REFUSAL }, PASS_B],
-      onlyB,
-    );
-    expect(a?.coverage).toBeUndefined();
+    const failed = (method: string) => ({ method, status: "fail" as const, message: "boom" });
+    const out = await runRows([failed("A"), PASS_B], twoA);
+    expect(out[0]?.startCoverage).toBeUndefined();
+    const starts = startLinesOf(out.map((verdict) => ({ ref: verdict.ref, verdict })));
+    expect([...starts.values()]).toEqual(["unknown"]);
+    // The copy of an unmeasured first row likewise.
+    const [only] = await runRows([failed("A"), PASS_B], twoA, ["B"]);
+    expect(only?.coverage?.startedBy).toBe("A");
+    expect(only?.startCoverage).toBeUndefined();
+    // Unavailable: a green row stops the session as before, so no row here is green.
+    const unreadable = (() => ({ coverage: [] })) as unknown as typeof cov;
+    const [a] = await runRows([failed("A"), failed("B")], unreadable);
+    expect(a?.outcome).toBe("fail");
     expect(a?.startCoverage).toBeUndefined();
-    expect(b?.coverage?.startedBy).toBe("A");
+    await expect(runRows([failed("A"), PASS_B], unreadable)).rejects.toThrow(
+      "no per-test coverage",
+    );
   });
 
   test("R1431: when the session does not measure the request's first test, every later row keeps that row's lines itself", async () => {
@@ -4275,15 +4314,11 @@ describe("R609: a test v3 refused MID-RUN keeps the coverage it reached before t
     // A measured first test: its own row has the lines, and no other row stores a copy.
     const [, b] = await runRows([{ method: "A", status: "pass" }, PASS_B]);
     expect(b?.startCoverage).toBeUndefined();
-    // An unmeasured first test with no entry: the start stays unknown.
-    const noA = (id: string, active: string, testDir: string) => {
-      const c = cov(id, active, testDir);
-      return { ...c, perTestCoverage: c.perTestCoverage.slice(1) };
-    };
+    // An unmeasured first test with no entry ran no statement: the copy is empty.
     const [only] = await runRows([{ method: "A", status: "pass" }, PASS_B], noA, ["B"]);
     expect(only?.outcome).toBe("pass");
     expect(only?.coverage?.startedBy).toBe("A");
-    expect(only?.startCoverage).toBeUndefined();
+    expect(only?.startCoverage).toEqual(EMPTY_START);
   });
 
   test("R762 A: a coverage-none call on the unmutated selector (a kill confirm) omits --coverage-json and joins no coverage", async () => {

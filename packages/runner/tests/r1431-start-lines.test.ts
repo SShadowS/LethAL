@@ -411,7 +411,7 @@ interface World {
   /** T1 is the request's first test, so T2 and T3 name it. Default true; false is an older LethAL's baseline. */
   readonly marks?: boolean;
   /** T1's baseline row. Default green. */
-  readonly first?: "red" | "refused" | "timeout" | "timeout-no-lines";
+  readonly first?: "red" | "refused" | "timeout" | "timeout-no-lines" | "timeout-empty";
   /** Other tests that fail at baseline. */
   readonly red?: readonly Name[];
   readonly kills?: Partial<Record<Name, readonly string[]>>;
@@ -488,6 +488,8 @@ class Stub implements ExecutionBackend {
         coverage,
       };
     if (first === "timeout") return { ...base, outcome: "timeout", startCoverage: coverage };
+    if (first === "timeout-empty")
+      return { ...base, outcome: "timeout", startCoverage: { ...coverage, entries: [] } };
     if (first === "timeout-no-lines") return { ...base, outcome: "timeout" };
     return { ...base, outcome: "pass", coverage };
   }
@@ -659,6 +661,23 @@ describe("R1431: a session", () => {
     expect(w).toHaveLength(1);
     expect(w[0]?.message).toContain("Sandbox Tests");
     expect(s.of(r, "P2")?.byStart).toBeUndefined();
+  });
+
+  test("a known, empty start warns nothing, adds nothing and leaves the reach decided; an unknown one does not", async () => {
+    const s = await setup();
+    const reach = async (first: "timeout-empty" | "timeout-no-lines") => {
+      const r = await s.run({ first, lines: s.lines });
+      expect(r.error).toBeUndefined();
+      const rows = (r.report?.mutants ?? []).filter((m) => m.procedureName === "P1");
+      expect(rows.length).toBeGreaterThan(0);
+      for (const m of rows) expect(m.coveredByStart).toBeUndefined();
+      return {
+        warned: r.warned.some((w) => w.code === "coverage-start-unknown"),
+        reached: [...new Set(rows.map((m) => m.guardReached))],
+      };
+    };
+    expect(await reach("timeout-empty")).toEqual({ warned: false, reached: [false] });
+    expect(await reach("timeout-no-lines")).toEqual({ warned: true, reached: [undefined] });
   });
 
   test("a history candidate that faced only the first test is not lent", async () => {

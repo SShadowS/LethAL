@@ -738,7 +738,8 @@ type BaselineCoverageRow = {
  * R1431: the START lines of every baseline row that names its request's first test (`CoverageMap.startedBy`), by test key:
  * the row's own `startCoverage` (the session does not measure that first test), else that first row's own coverage, or the
  * `startCoverage` it kept. They hold the login and the codeunit's `OnRun`, and the first test's body too, because al-runner
- * does not say which line ran when. "unknown": none of the three. A row that names no first test has no entry.
+ * does not say which line ran when. A map without entries is a known start that ran nothing in the app under test.
+ * "unknown": none of the three. A row that names no first test has no entry.
  */
 export function startLinesOf(
   baseline: readonly BaselineCoverageRow[],

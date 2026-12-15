@@ -268,7 +268,8 @@ export interface TestVerdict {
   /**
    * R1431: the lines of the first row of this codeunit's request, naming gaps included: the login and `OnRun` lines are in
    * them. A baseline row has it in two cases only:
-   * - it was that first row, and it gives NO `coverage` (a timeout, or a refusal text in a fail);
+   * - it was that first row, and it gives NO `coverage` (a timeout, a refusal text in a fail, or a row that al-runner gave no
+   *   entry because it ran no statement: then this map is empty, a known start);
    * - it names a first row (`CoverageMap.startedBy`) that the session does not measure, so no other row keeps the lines.
    * Set by the al-runner v3 backend only, and read only as START lines (`startLinesOf`). It never says that this test
    * covers anything.
