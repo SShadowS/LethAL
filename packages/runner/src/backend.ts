@@ -1292,6 +1292,12 @@ export interface ExecutionBackend {
   sessionRefusals?(): readonly Error[];
 
   /**
+   * R1435, OPTIONAL (al-runner v3): called after a batch's last request, when every lane has settled. Throws when a file
+   * that the last requests read is not the one the batch was proved with; the batch's verdicts are then taken back.
+   */
+  proveBatchEnd?(): Promise<void>;
+
+  /**
    * R948, OPTIONAL: asked right before the mutant loop activates a mutant (each lane's loop too,
    * so per activation, not per window). `false`: the memory guard stopped the session (it has
    * spent the budget through `useStopHandle`), so this group is NOT started and no later one is.

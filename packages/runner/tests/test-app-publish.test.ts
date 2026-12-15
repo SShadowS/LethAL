@@ -243,6 +243,36 @@ test("R811: stageTestProject rewrites a copy, never the project, and keeps .al i
   expect(await readdir(join(copyTo, ".git"))).toEqual(["InGit.Codeunit.AL"]);
 });
 
+// Red: copy from the path as it was given: the copy is then a link, and the rewrite lands in the user's app.json.
+test("R1438: a project reached through a link is copied, and its own app.json is not written", async () => {
+  const dir = await temp("r1438-");
+  const out = await temp("r1438-out-");
+  const copyTo = join(out, "project");
+  const text = JSON.stringify(backslashTests);
+  await writeFile(join(dir, "app.json"), text);
+  await mkdir(join(dir, ".git"));
+  await writeFile(join(dir, ".git", "HEAD"), "ref");
+  await symlink(dir, join(out, "link"));
+  expect((await stageTestProject(join(out, "link"), text, copyTo)).projectDir).toBe(copyTo);
+  expect(await readFile(join(dir, "app.json"), "utf8")).toBe(text);
+  expect(JSON.parse(await readFile(join(copyTo, "app.json"), "utf8")).logo).toBe("Images/Logo.png");
+  expect(await readdir(join(copyTo, ".git"))).toEqual([]);
+});
+
+// Red: write the copy's app.json without removing it first: it is a link, and the rewrite lands in the linked file.
+test("R1438: an app.json that is itself a link is not written through", async () => {
+  const dir = await temp("r1438-");
+  const copyTo = join(await temp("r1438-out-"), "project");
+  const own = join(await temp("r1438-own-"), "app.json");
+  const text = JSON.stringify(backslashTests);
+  await writeFile(own, text);
+  await symlink(own, join(dir, "app.json"));
+  expect((await stageTestProject(dir, text, copyTo)).projectDir).toBe(copyTo);
+  expect(await readFile(own, "utf8")).toBe(text);
+  expect((await lstat(join(copyTo, "app.json"))).isSymbolicLink()).toBe(false);
+  expect(JSON.parse(await readFile(join(copyTo, "app.json"), "utf8")).logo).toBe("Images/Logo.png");
+});
+
 test("R811: a read-only project still compiles from a copy that can be removed", async () => {
   const dir = await temp("r811-");
   const copyTo = join(await temp("r811-out-"), "project");
