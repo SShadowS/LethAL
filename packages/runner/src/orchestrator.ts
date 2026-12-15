@@ -13282,9 +13282,7 @@ async function runSessionBody(
       (own || drift !== undefined) && isLocalRunner(caps.kind) ? lateErrorTrust(judged) : undefined;
     // R1435: the batch had already ended in a way that gives a report of its own (a hang, a stop by budget, memory or
     // signal): that report stays, also before the first verdict.
-    const endedItself =
-      endCheck &&
-      (safety.isUnsafe || timeBudget.reached !== undefined || timeBudget.slowdown !== undefined);
+    const endedItself = endCheck && (safety.isUnsafe || timeBudget.reached !== undefined);
     const late =
       trust !== undefined &&
       (hasOwnVerdict(outcomes) || endedItself) &&

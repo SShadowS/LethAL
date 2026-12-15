@@ -4221,6 +4221,38 @@ describe("R1435: files that change during a run", () => {
       await r.b.proveBatchEnd();
     });
 
+    // Red: do not clear it when the baseline ends (each of the two ways).
+    for (const refusedCutTail of [true, false])
+      test(`a left-out dependency that the deploy's probe met and dropped: the batch passes (refusedCutTail ${refusedCutTail})`, async () => {
+        const SKIP =
+          "dependency skipped: dependency `D` by X (00000000-0000-0000-0000-000000000001) was not found";
+        const r = await rig({
+          serve: { stderr: (_q, n) => (n === 0 ? SKIP : undefined) },
+          extra: { transportSource: "explicit", refusedCutTail },
+        });
+        await expect(r.b.proveBatchEnd()).rejects.toBeInstanceOf(AlRunnerV3DependencySkippedError);
+        await baseline(r.b, SUITE1);
+        await r.b.prefetchMutants(plans(["M0001"]));
+        await r.b.proveBatchEnd();
+      });
+
+    // Red: do not remember the line that a FAILED request finds.
+    test("a left-out dependency found beside a failed request: refused, though its daemon is closed", async () => {
+      let skip = false;
+      const r = await readyRig({
+        serve: {
+          rows: killsM1,
+          stderr: () => (skip ? "dependency skipped: `D` was not found" : undefined),
+          answer: () => (skip ? { lines: [{ error: "boom" }] } : undefined),
+        },
+        mutants: ["M0002"],
+      });
+      skip = true;
+      await r.b.activate("M0001");
+      await r.b.run(ref("A"), OPTS).catch(() => undefined); // dropped, as a planned lane stop can
+      await expect(r.b.proveBatchEnd()).rejects.toBeInstanceOf(AlRunnerV3DependencySkippedError);
+    });
+
     // Red: do not compare the held files here; or compare the binary too.
     test("the sidecar or the licence replaced while a daemon runs: refused as doubtful; the binary: not", async () => {
       for (const readAgain of [true, false]) {

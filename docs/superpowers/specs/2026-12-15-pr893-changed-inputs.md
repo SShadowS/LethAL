@@ -20,7 +20,7 @@ If stage 2 drags, stage 1 is merged by itself; otherwise one VERIFY and one gate
 **Why:** the bound check runs before a send, and a daemon loads its packages again on every request. So it proves every request but the last one of each lane.
 
 **Where:** in `runSession`, directly after `scoreBatch` returns, whatever it returns. By then every lane has settled, and confirm runs, tail stability runs, coverage windows and single re-asks are over: they all run inside
-`scoreBatch`. The backend gets one new optional method, `proveBatchEnd()`, which runs the bound check for lane 0 and for every lane that sent a request in this batch. bcdev does not have it.
+`scoreBatch`. The backend gets one new optional method, `proveBatchEnd()`, which runs the bound check for every lane. bcdev does not have it.
 Speculative baseline calls are sent earlier, inside `deploy`. They are used only if the bytes before and after them equal the proof, so they need no A of their own.
 
 **The other places that send requests:**
@@ -34,7 +34,7 @@ Speculative baseline calls are sent earlier, inside `deploy`. They are used only
 
 **Not in the catch after a failed deploy:** `deploy` clears the proof first, so a check there would always fail and call a plain compile error doubtful.
 
-**A passes:** the batch is proven, and the session remembers it (`provenThrough`). **A fails:** `AlRunnerV3UnprovenBatchError`, doubtful. Anything that the check itself throws becomes that error too: a deleted `app.json` gives a plain "no such file" today, which would keep the verdicts.
+**A passes:** the batch is proven, and the session remembers it (`provenThrough`). **A fails:** always doubtful. `AlRunnerV3UnprovenBatchError` for the compared files, `AlRunnerV3InputChangedError` for the sidecar or the licence, `AlRunnerV3DependencySkippedError` for a left-out dependency. Anything else that the bound check throws becomes the first one: a deleted `app.json` gives a plain "no such file" today, which would keep the verdicts.
 
 **A change of PR-887's rule:** a doubtful error about FILES takes back no batch that is proven. Today a change found before batch 2's first verdict also takes back batch 1. For a left-out dependency the old rule stays: its line
 on stderr can come after the answer. Check A also reads what the live daemons have written to stderr by then.
@@ -125,7 +125,7 @@ Every new process reads the al-runner binary, the file passed as `--dotnet-sidec
 It is judged in `late-error.ts`: "stand" for the binary, "doubtful" for the other two. A live call turns most errors into text, and then two failed calls end the run as "cannot say". So it joins the list in `sendKillPairOn` that lets
 `AlRunnerV3UnprovenBatchError` through by name. In `spawnCodeunit` it is thrown outside the block that turns a failed spawn into `spawnError`.
 
-**A left-out dependency must not be lost either** (stage 1's review). It closes its daemon, and a planned stop of the lanes can drop the error. So the backend remembers the batch's first one, and check A throws it again. A deploy clears it.
+**A left-out dependency must not be lost either** (stage 1's review). It closes its daemon, and a planned stop of the lanes can drop the error. So the backend remembers the batch's first one, and check A throws it again, also one that a failed request found. A deploy clears it, and so does the end of the baseline: the deploy's probe, the tail stability pass and a baseline that falls back to one-shot drop such an error on purpose.
 
 ## When check A itself finds the change
 The rule of PR-887 keeps one meaning: an error before the first verdict rejects, with no report (the orchestrator's ruling).
@@ -157,7 +157,7 @@ No verdict, count or warning of a run without such a change moves, and no figure
 10. The binary replaced while a daemon runs, and no new process starts: nothing stops, and check A passes. The sidecar or the licence replaced then: check A refuses, doubtful. Red: compare on every request; compare the binary in check A too; compare none there.
 11. Touched, same bytes, for A, B and the binary: nothing stops. Red: compare the stat only.
 12. A package changed between the main run's end and each recheck: no row moves, and the report names the dropped recheck and the reason. Red: take the digest out of `ruleDSameBuild`.
-13. The new error through a live call says "stand". Red: take it out of the list that is let through.
+13. The new error through a live call stops the run by name; for the binary it says "stand". Red: take it out of the list that is let through.
 14. A stop in the middle of a coverage window, then check A: it runs and passes on the restored selector file. Red: run check A before the window's `finally`.
 15. Each exception that the trace proved, written in the middle of a batch between two batches, and while alc compiles the test app's copy: nothing stops, and the verdicts are kept. Red: take that exception out, one at a time.
 16. An unknown new file, in the middle of a batch and between two batches: the run stops, and the text names the file. Red: ignore files that no rule knows.
@@ -175,7 +175,7 @@ No verdict, count or warning of a run without such a change moves, and no figure
 28. A `SessionUnsafeError` out of a batch while a file changed: the batch is taken back. Red: run the catch's check A for other errors only.
 29. The sidecar and the licence file replaced between the main run's end and a recheck: the recheck is dropped. Red: compare the packages only.
 30. Check A finds a change before the first verdict: after a memory stop the report stays and names the change; without a stop the run rejects. A latched session keeps its first reason and names the change after it. Red: only a run with a verdict keeps its report; every failed check keeps one; do not add to the reason.
-31. A left-out dependency, then check A twice: both refuse; after a deploy it passes. Red: do not remember it; do not clear it.
+31. A left-out dependency, then check A twice: both refuse; after a deploy it passes. The same for one found beside a failed request. One that the deploy's probe met and dropped: check A passes after the baseline. Red: do not remember it; do not clear it at a deploy, or at the baseline's end.
 
 ## Cost
 A: one more bound check per lane and batch. B: one digest at the start and one per deploy (about 0.1 s for 70 MB of packages). The binary and the two files: three stats per daemon start and per one-shot call. Measured on a Document Output run.

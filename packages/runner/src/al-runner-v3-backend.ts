@@ -5575,6 +5575,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     // PR-297: the end of the baseline phase measures the stable tail tests, still inside the bracket (NONE).
     if (!on && this.inBaseline && this.cfg.refusedCutTail !== false && this.entries)
       return this.endBaselineAfterTailStability(completed === true);
+    if (!on) this.leftOut = undefined; // R1435: as in `endBaselineAfterTailStability`
     this.inBaseline = on;
     // R948: the baseline's own daemon is closed before the mutant phase starts its own (its stop
     // differs, and it holds 2-3 GB).
@@ -5619,6 +5620,9 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       }
     } finally {
       this.inBaseline = false;
+      // R1435: the deploy's probe, a baseline that fell back to one-shot and the pass above drop their errors on purpose.
+      // One that counts has been thrown by now, and a baseline that stopped half way scores nothing.
+      this.leftOut = undefined;
     }
   }
 
@@ -6633,7 +6637,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       } catch (err) {
         emit({ failed: true });
         await this.closeLane(lane, "request-failed");
-        throw failedRequest(err, daemon);
+        throw this.requestFailure(err, daemon);
       }
       const wallMs = monoNow() - timedAt;
       const timings = pickV3Timings(answer.summary.timings);
@@ -9657,7 +9661,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         if (signalClosed) return failed("a stop signal ended the walk");
         // A timeout (or any request error) leaves the daemon unknown: it is replaced, never scored.
         await this.closeLane(lane, "request-failed");
-        const why = failedRequest(err, daemon);
+        const why = this.requestFailure(err, daemon);
         if (why instanceof AlRunnerV3DependencySkippedError) throw why;
         if (err instanceof AlRunnerServerRequestError)
           return failed(
@@ -11520,7 +11524,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     } catch (err) {
       emitTimed({ failed: true });
       await this.closeLane(lane, signalClosed ? "stop-signal" : "request-failed");
-      throw failedRequest(err, daemon);
+      throw this.requestFailure(err, daemon);
     } finally {
       clearInterval(watch);
     }
@@ -13577,6 +13581,13 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     throw err;
   }
 
+  /** `failedRequest`; a left-out dependency is remembered for `proveBatchEnd` too (R1435). */
+  private requestFailure(err: unknown, daemon: Daemon): unknown {
+    const why = failedRequest(err, daemon);
+    if (why instanceof AlRunnerV3DependencySkippedError) this.leftOut ??= why;
+    return why;
+  }
+
   /**
    * R635 §5: a plain request for one codeunit (the echo, or `call` with coverage) on `daemon`.
    * R857: `call` is one test's id under `--isolate-tests`.
@@ -13648,7 +13659,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     } catch (err) {
       emitBaseline({ failed: true });
       await this.closeLane(lane, "request-failed");
-      throw failedRequest(err, daemon);
+      throw this.requestFailure(err, daemon);
     }
     const timings = pickV3Timings(answer.summary.timings);
     emitBaseline(timings !== undefined ? { timings } : {});
