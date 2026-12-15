@@ -722,15 +722,16 @@ export interface ConfirmationUnreached {
   readonly sent: number;
   /** BC's coverage placed no test in the table either, so BC ran every green test, and none killed it. */
   readonly agreed: number;
-  /** BC scored `error` or `no-coverage`: it ran nothing against the mutant. */
+  /** BC scored `error` or `no-coverage`, or it survived in a run without coverage, which cannot say who reaches the table. */
   readonly notMeasured: number;
   /** R1121 stub kills: they say nothing about the rule. */
   readonly stubKilled: number;
   /** Killed on BC by a test that is not known to have failed on v3: the rule was WRONG for that table. */
   readonly contradicted: readonly ConfirmationUnreachedRow[];
-  /** Not killed, but BC's own coverage puts such a test in the table. So v3's coverage missed the table. */
+  /** Not killed by such a test, but BC's own coverage puts one in the table. So v3's coverage missed the table. Holds only
+   *  the tests not known to have failed on v3. */
   readonly reachedOnBc: readonly ConfirmationUnreachedRow[];
-  /** Killed on BC by a test that did not pass on v3: the rule said nothing about that test. */
+  /** Killed on BC by a test that did not pass on v3, and BC's coverage puts no other test there. The rule said nothing about it. */
   readonly killedByOtherTest: readonly ConfirmationUnreachedRow[];
   /** Not killed, and on BC only tests that did not pass on v3 reach the table. */
   readonly reachedByOtherTest: readonly ConfirmationUnreachedRow[];
@@ -928,8 +929,8 @@ function unreachedOf(
   const sent = mutants.filter((m) => m.group === "unreached");
   // Not `baselinePassed`: it leaves out a pass whose flag state al-runner's daemon does not give (R949).
   const notPassed = lower([...v3.unsupportedTests, ...(v3.notRunAtBaseline ?? [])]);
-  const others = (tests: readonly string[]): boolean =>
-    tests.length > 0 && tests.every((t) => notPassed.has(t.toLowerCase()));
+  const against = (tests: readonly string[]) =>
+    tests.filter((t) => !notPassed.has(t.toLowerCase()));
   const out = {
     agreed: 0,
     notMeasured: 0,
@@ -943,17 +944,22 @@ function unreachedOf(
     const b = bcByKey.get(key);
     if (b === undefined) throw new Error(`confirm: the unreached row ${key} has no BC row`);
     const rowOf = (tests: readonly string[]) => ({ key, table: unreachedTableOf(b), tests });
-    if (isKill(b.verdict)) {
+    // The tests BC's OWN coverage put in the table: none for `all-green`, and not known without an attribution.
+    const placing = b.coverageAttribution;
+    const placed = placing === undefined || placing === "all-green" ? [] : b.coveringTests;
+    if (isStubKill(b)) out.stubKilled += 1;
+    else if (isKill(b.verdict)) {
       const killer = resolveKiller(b) ?? b.killingTest;
       const tests = killer !== undefined ? [killer] : [];
-      if (isStubKill(b)) out.stubKilled += 1;
-      else (others(tests) ? out.killedByOtherTest : out.contradicted).push(rowOf(tests));
-    } else if (b.verdict !== "survived") out.notMeasured += 1;
-    else if (b.coverageAttribution === "all-green") out.agreed += 1;
-    else
-      (others(b.coveringTests) ? out.reachedByOtherTest : out.reachedOnBc).push(
-        rowOf(b.coveringTests),
-      );
+      if (killer === undefined || against(tests).length > 0) out.contradicted.push(rowOf(tests));
+      // The run stopped at this kill, so a passing test that BC also put there never had its turn.
+      else if (against(placed).length > 0) out.reachedOnBc.push(rowOf(against(placed)));
+      else out.killedByOtherTest.push(rowOf(tests));
+    } else if (b.verdict !== "survived" || placing === undefined) out.notMeasured += 1;
+    else if (placing === "all-green") out.agreed += 1;
+    else if (placed.length > 0 && against(placed).length === 0)
+      out.reachedByOtherTest.push(rowOf(placed));
+    else out.reachedOnBc.push(rowOf(against(placed)));
   }
   return { tables, tablesLeftOut: tables - sent.length, sent: sent.length, ...out };
 }
@@ -987,7 +993,7 @@ function unreachedLines(u: ConfirmationUnreached): { first: string[]; rest: stri
       `tables no test reached on al-runner (R1427): ${u.sent} mutant(s) sent, one per table, of ${u.tables} table(s)${u.tablesLeftOut > 0 ? `; ${u.tablesLeftOut} table(s) were left out` : ""}; ${u.agreed} agreed (BC's coverage places no test there either, and no test killed it), ${u.notMeasured} not measured, ${u.stubKilled} platform-stub kill(s)`,
       ...(other.length > 0
         ? [
-            `${other.length} of these tables are reached on BC only by a test that did not pass on al-runner (${u.killedByOtherTest.length} mutant(s) killed): ${named(other)}. This does not contradict the rule.`,
+            `${other.length} of these tables are reached on BC by a test that did not pass on al-runner (${u.killedByOtherTest.length} mutant(s) killed): ${named(other)}. This does not contradict the rule.`,
           ]
         : []),
     ],

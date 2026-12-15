@@ -56,7 +56,7 @@ The indexes `coverageFilter` gets today cannot answer this: `buildNonGreenIndex`
   the first call.
 - **`lethal confirm`** takes one such mutant PER TABLE, at most 12 tables, by the same seeded draw, in a group of its own, known by the tag and kept out of `settle`. With more tables it says how many were
   left out. `--confirm-noted only-alone` does not take them. If BC kills one:
-  - by a test the v3 report names as not passed (`unsupportedTests`, `notRunAtBaseline`): told apart. This does not contradict the rule;
+  - by a test the v3 report names as not passed (`unsupportedTests`, `notRunAtBaseline`): told apart. This does not contradict the rule, unless BC's coverage also places a test there that is not so named. A test that failed in one v3 batch and passed in another is so named too: the report has no result per batch;
   - by any other test, also one that cannot be named: said first and loudly, naming R1427 and the table; the table's other rows of this kind are not to be trusted. Not decided from `baselinePassed`, which leaves out a pass
     whose flag state al-runner's daemon does not give (R949).
   If BC does not kill it, the final verdict stays `no-coverage`. The two AGREE only when BC's own coverage places no test in the table either (attribution `all-green`). When it does place one, that is said first and loudly too, unless

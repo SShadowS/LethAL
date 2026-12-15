@@ -2012,12 +2012,31 @@ describe("R1427: the unreached-table group", () => {
       const { c, u, lines } = mergedWith(placed(a, "Tests A.Refused", "Tests A.Green"));
       expect([u.agreed, u.reachedOnBc.length]).toEqual([0, 1]);
       expect(lines[0]).toStartWith(CONTRADICTED);
-      expect(lines[0]).toContain("on BC a test reaches 1 of the tables");
+      // Red: name all covering tests. Refused DID fail on v3, so naming it would make the line untrue.
+      expect(lines[0]).toContain(
+        "on BC a test reaches 1 of the tables: C (A.al) by Tests A.Green.",
+      );
       expect(c.mutants[0]?.finalVerdict).toBe("no-coverage");
     }
     const other = mergedWith(placed("object", "Tests A.Refused"));
     expect([other.u.agreed, other.u.reachedByOtherTest.length]).toEqual([0, 1]);
     expect(other.lines.join("\n")).not.toContain("CONTRADICTED");
+  });
+  // Red: judge a kill by its killer alone.
+  test("a kill by a refused test does not hide a passing test that BC's coverage puts in the table", () => {
+    const { u, lines } = mergedWith(killed("Refused", { coverageAttribution: "object" }));
+    expect(u.killedByOtherTest).toEqual([]);
+    expect(u.reachedOnBc.map((r) => r.tests)).toEqual([["Tests A.Green"]]);
+    expect(lines[0]).toStartWith(CONTRADICTED);
+    // `all-green`: BC placed nobody, so only the killer counts.
+    const all = mergedWith(killed("Refused", { coverageAttribution: "all-green" })).u;
+    expect([all.killedByOtherTest.length, all.reachedOnBc.length]).toEqual([1, 0]);
+  });
+  // Red: read a missing attribution as a placement.
+  test("a BC run without coverage cannot say who reaches the table: a survivor is not measured", () => {
+    const { u, lines } = mergedWith({ verdict: "survived", coveringTests: ["Tests A.Green"] });
+    expect([u.notMeasured, u.agreed, u.reachedOnBc.length]).toEqual([1, 0, 0]);
+    expect(lines.join("\n")).not.toContain("CONTRADICTED");
   });
   test("a platform-stub kill, a BC error and a BC no-coverage say nothing about the rule", () => {
     expect(mergedWith(killed("Green", { killingTestFailure: STUB_TEXT })).u.stubKilled).toBe(1);
