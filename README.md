@@ -587,7 +587,8 @@ prints one line about it.
 
 **What BC did not settle.** A noted mutant can come back from BC without an answer, so the merge counts those and
 gives each a `notSettled` reason in its row. A BC `survived` settles a noted survivor only when every refused test
-its note names passed at BC's baseline, and every test that covered it on v3 ran on it on BC. The reasons: `bc-error`,
+its note names passed at BC's baseline, and every test that covered it on v3 ran on it on BC (a test that v3 only added
+for code that ran before the codeunit's first test, `coveredByStart`, is left out). The reasons: `bc-error`,
 `bc-no-coverage`, `bc-walk-pruned` (BC stopped before it ran every covering test), `refused-test-failed-on-bc`, `refused-test-not-run-on-bc`, `covering-test-not-run-on-bc`,
 `no-v3-covering-test`, and `not-recorded` (a report does not hold what the check needs). No verdict and no score
 changes: read those survivors as not measured. On one customer pair, BC settled 15 of 35 noted survivors (counted
