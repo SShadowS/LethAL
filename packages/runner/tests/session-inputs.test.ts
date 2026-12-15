@@ -123,6 +123,8 @@ test("only the translation file that alc itself writes is left out, and only wit
     ["A: B", undefined, "Old Name", "win32", false],
   ];
   for (const [name, features, file, platform, leftOut] of cases) {
+    // Windows cannot hold the files of `A: B? *|<>` and `A\B`: a `:` writes a stream of the file `A`, a `\` makes a folder.
+    if (process.platform === "win32" && /[\\:*?"<>|]/.test(file)) continue;
     const dir = await project({ name, features, resourceFolders: ["../"] }, [
       `Translations/${file}.g.xlf`,
       "Translations/da-DK.xlf",

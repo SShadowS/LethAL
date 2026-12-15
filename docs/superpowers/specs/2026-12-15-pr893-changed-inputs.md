@@ -252,6 +252,7 @@ A about 3 s, B under 1 s, the stats well under 1 s. Measured: `listTestInputs` o
 - A resource folder that covers the test app's `*.g.xlf`, or a `.git` folder: al-runner can read those as resources, and a change there is not seen.
 - A results database given through a link whose real file lies in a compared folder: SQLite should put its side files beside the real file, and only the names beside the link are left out. Such a run would stop and name the file (read, not seen).
 - Windows: the binary's comparison was not checked there.
+- Windows, an app name with a `:`: what alc writes there is not measured. Our own tests showed on Windows (CI) that writing `Translations/A: B.g.xlf` leaves a file `Translations/A`, whose hidden stream holds the text. If alc does the same, that file ends in neither `.g.xlf` nor `.g.lcg`, so the exception does not cover it, and such a run would stop every time. No rule for it.
 - A recheck whose own al-runner is the first to get demo data, after a main run without it.
 - Demo data that is LOST during a run (the backup removed, or not to be opened by a later process, with no download after it): the warning `al-runner-v3-test-data-off` appears, and nothing stops. A new daemon's warm-up should refuse most such cases, because its baseline tests answer otherwise (read, not tried).
 - A run measured without demo data, and then a resume or a lent baseline that has it, also when the resumed run downloads it itself at its first request: whether a run had data is not stored. Older than this change.

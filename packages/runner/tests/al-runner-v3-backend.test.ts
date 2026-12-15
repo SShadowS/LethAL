@@ -1828,12 +1828,16 @@ describe("R885: demo data, on the one-shot path", () => {
   // alc writes the file at every compile. Red: drop the exception; or leave out the warning; or warn for every name; or forget
   // app.json, so that the feature can be switched off during a run.
   test("R1435: alc's own translation file never stops a run; where its name is not known the run warns once; switching the feature stops it", async () => {
-    for (const [platform, file, warns] of [
-      ["linux", "A: B.g.xlf", 0],
-      ["win32", "whatever alc writes.g.xlf", 1],
+    for (const [platform, name, file, warns] of [
+      ["linux", "My Tests", "My Tests.g.xlf", 0],
+      ["linux", "A: B", "A: B.g.xlf", 0],
+      ["win32", "My Tests", "My Tests.g.xlf", 0],
+      ["win32", "A: B", "whatever alc writes.g.xlf", 1],
     ] as const) {
+      // Windows cannot hold the file `A: B.g.xlf`: it would write a stream of a file `A`.
+      if (process.platform === "win32" && file.includes(":")) continue;
       const l = await layout();
-      const app = { id: "ff7935bb-9fe2-4f7a-adf3-aa7132a41fe7", name: "A: B" };
+      const app = { id: "ff7935bb-9fe2-4f7a-adf3-aa7132a41fe7", name };
       const write = (features: string[]) =>
         writeFile(join(l.testDir, "app.json"), JSON.stringify({ ...app, features }));
       await write(["TranslationFile"]);
@@ -1851,8 +1855,9 @@ describe("R885: demo data, on the one-shot path", () => {
       await b.resumeInputs();
       expect([
         platform,
+        name,
         said.filter((c) => c === "al-runner-v3-translation-files-not-compared").length,
-      ]).toEqual([platform, warns]);
+      ]).toEqual([platform, name, warns]);
       await write([]);
       await expect(b.deploy(l.batch)).rejects.toThrow("app.json (changed)");
     }
