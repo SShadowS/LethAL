@@ -1288,9 +1288,7 @@ describe("PR-99: the split prefetch, through a session", () => {
     }
   };
   const errorBatches = (r: SessionReport) =>
-    [
-      ...new Set(r.mutants.filter((m) => m.verdict === "error").map((m) => m.batchIndex)),
-    ].sort();
+    [...new Set(r.mutants.filter((m) => m.verdict === "error").map((m) => m.batchIndex))].sort();
 
   // Red: drop the call after `scoreBatch`.
   for (const workers of [1, 2])

@@ -182,7 +182,7 @@ A: one more bound check per lane and batch. B: one digest at the start and one p
 
 ## Not covered
 - A file changed and changed back between two checks.
-- A "dependency left out" line that a daemon writes after check A has read its stderr.
+- A "dependency left out" line that a daemon writes after check A has read its stderr, or that a daemon closed normally during the batch writes after its last answer was read.
 - The sidecar's assembly folders, a sidecar that al-runner finds beside the binary, and the .NET helper that it builds into its cache.
 - A resource folder or logo of the TARGET project that lies outside it: to be read in the code before the build, then a row or a limit.
 - A resource folder that covers the test app's `*.g.xlf`, or a `.git` folder: al-runner can read those as resources, and a change there is not seen.
