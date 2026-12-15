@@ -738,7 +738,10 @@ carries `runId`. The `type` values include `session-finished` and `batch-invalid
 #### Stream notes (guidance)
 
 One JSON object per line, flushed as each event arrives, so a killed process still leaves a
-readable file.
+readable file. On `al-runner-v3`, a resume that ends before its run was recorded (a refused
+`--resume`, for example) removes that file again, or empties it if it was there before, and says so
+on stderr with the path: no run would know the file as its own, and inside the test project it would
+make the next resume refuse (R1435).
 
 **Every verdict line is PROVISIONAL until `session-finished` appears.** A `batch-invalidated` event
 can supersede a verdict already written to the file: a lease loss, or a deploy that turns out

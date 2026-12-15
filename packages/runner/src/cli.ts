@@ -6,6 +6,7 @@ import {
   readFileSync,
   rmSync,
   statSync,
+  truncateSync,
   writeSync,
 } from "node:fs";
 import { access, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -5520,6 +5521,7 @@ export async function runFromCliWithAccept(
           // written to the OS. Closed in the `finally` below, best-effort, same posture as `store`/
           // `backend`.
           let progressOutFd: number | undefined;
+          let hadProgressFile = false;
           let hasRunRow = false; // R1435: set by `stream-started`, the first event after the run row
           // Issue #22: the highest version an instrumented build was published under this run.
           let highestPublished: string | undefined;
@@ -5593,6 +5595,7 @@ export async function runFromCliWithAccept(
               },
             ];
             if (parsed.progressOutPath !== undefined) {
+              hadProgressFile = existsSync(parsed.progressOutPath);
               progressOutFd = openSync(parsed.progressOutPath, "w");
               const fd = progressOutFd;
               const opened = performance.now(); // PR-121: each line's `atMs`
@@ -5775,16 +5778,23 @@ export async function runFromCliWithAccept(
             if (progressOutFd !== undefined) {
               try {
                 closeSync(progressOutFd);
-                // R1435: a resume that was refused before its run row. The file was absent or empty before (R1253), holds
-                // no verdict, and no run knows it as its own: inside the test project it would make the next resume refuse.
+                // R1435: an al-runner v3 resume that ended before its run row. No run knows the file as its own, so inside
+                // the test project it would make the next resume refuse. It was absent or empty before (R1253): put that
+                // back. The other backends compare no such files, so there the early events stay.
                 const path = parsed.progressOutPath;
                 if (
                   parsed.resume !== undefined &&
+                  parsed.backendKind === "al-runner-v3" &&
                   !hasRunRow &&
                   path !== undefined &&
                   statSync(path).isFile() // never a device or a pipe
-                )
-                  rmSync(path);
+                ) {
+                  if (hadProgressFile) truncateSync(path);
+                  else rmSync(path);
+                  process.stderr.write(
+                    `[lethal] the resume ended before its run was recorded, so its --progress-out file was ${hadProgressFile ? "emptied" : "removed"}: ${path}\n`,
+                  );
+                }
               } catch (err) {
                 console.warn(
                   `[lethal] closing --progress-out file failed during cleanup (best-effort; the session's report/exit code is unaffected): ${err instanceof Error ? err.message : String(err)}`,

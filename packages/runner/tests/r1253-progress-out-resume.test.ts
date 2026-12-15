@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, spyOn, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -142,10 +142,9 @@ describe("R1253: a resume never truncates an existing --progress-out file", () =
     expect(s.calls.runSession).toBe(1);
   });
 
-  // Red, in this order: keep the file; remove it whenever a resume ends on an error; remove a fresh run's too.
-  test("R1435: a resume that ends before its run row removes its progress file; one that has a row, and a fresh run, keep it", async () => {
-    const end = async (resume: RunCliConfig["resume"], hasRow: boolean) => {
-      const { parsed, eventsPath } = await layout(resume, undefined);
+  describe("R1435: the progress file of a resume that ends before its run row", () => {
+    /** One run whose session writes an early event, and `stream-started` if it has a row, then throws. */
+    const end = async (l: Awaited<ReturnType<typeof layout>>, hasRow = false) => {
       const s = spies();
       const runSession = async (cfg: SessionConfig): Promise<never> => {
         const emit = createEmitter(cfg.emit ?? []);
@@ -153,12 +152,60 @@ describe("R1253: a resume never truncates an existing --progress-out file", () =
         if (hasRow) emit({ type: "stream-started", streamSchemaVersion: 1, runId: 1 });
         throw s.stop;
       };
-      await expect(runFromCli(parsed, { ...s.deps, runSession })).rejects.toBe(s.stop);
-      return existsSync(eventsPath);
+      let err = "";
+      const spy = spyOn(process.stderr, "write").mockImplementation(((chunk: unknown) => {
+        err += String(chunk);
+        return true;
+      }) as typeof process.stderr.write);
+      try {
+        await expect(runFromCli(l.parsed, { ...s.deps, runSession })).rejects.toBe(s.stop);
+      } finally {
+        spy.mockRestore();
+      }
+      const text = existsSync(l.eventsPath) ? await readFile(l.eventsPath, "utf8") : undefined;
+      return { text, said: err.split("\n").find((x) => x.includes("--progress-out file was")) };
     };
-    expect(await end("last", false)).toBe(false);
-    expect(await end("last", true)).toBe(true);
-    expect(await end(undefined, false)).toBe(true);
+
+    // Red: keep the file.
+    test("absent before: removed, said with its path, and a second resume at the same path runs", async () => {
+      const l = await layout("last", undefined);
+      const first = await end(l);
+      expect(first.text).toBeUndefined();
+      expect(first.said).toEndWith(`--progress-out file was removed: ${l.eventsPath}`);
+      expect((await end(l, true)).text).toContain("stream-started");
+    });
+
+    // Red: remove it although it was there.
+    test("an empty file of the user's stays, empty", async () => {
+      const l = await layout("last", "");
+      const r = await end(l);
+      expect(r.text).toBe("");
+      expect(r.said).toEndWith(`--progress-out file was emptied: ${l.eventsPath}`);
+    });
+
+    // Red, one each: forget the run row; forget that it must be a resume; drop the limit to al-runner v3.
+    test("with a run row, on a fresh run and on bcdev the file and its events stay, and nothing is said", async () => {
+      const kept = { text: expect.stringContaining('"early"'), said: undefined };
+      expect(await end(await layout("last", undefined), true)).toEqual(kept);
+      expect(await end(await layout(undefined, undefined))).toEqual(kept);
+      const l = await layout("last", undefined);
+      await writeFile(
+        l.parsed.configPath,
+        JSON.stringify({
+          bcdev: {
+            mcpCommand: ["bun", "mcp"],
+            server: "https://host",
+            serverInstance: "BC",
+            company: "CRONUS",
+            username: "u",
+            password: "p",
+            packageCachePath: "/pkg",
+            controlSymbolPath: "/lethal-control.app",
+          },
+        }),
+      );
+      expect(await end({ ...l, parsed: { ...l.parsed, backendKind: "bcdev" } })).toEqual(kept);
+    });
   });
 
   // Red: refuse on any non-empty file: a fresh run (no resume) over an old file would be refused.
