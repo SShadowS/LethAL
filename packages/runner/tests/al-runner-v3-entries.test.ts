@@ -106,6 +106,7 @@ import type {
 } from "../src/backend";
 import { baselineCoverageText } from "../src/backend";
 import { buildBackend } from "../src/cli";
+import { lateErrorTrust } from "../src/late-error";
 import { baselineReachOf, baselineSourceTag, reachFromBaseline } from "../src/orchestrator";
 import { splitBackend } from "../src/parallel-queue";
 import type { SpawnFn } from "../src/publisher";
@@ -2392,6 +2393,68 @@ describe("M1 (build review r1): a warm-up row R612 does not keep refuses by name
     // is closed by a shutdown (a cut kills it without one), and no cut is counted.
     expect(r.serve.closes.filter((c) => c.daemon === 0)).toHaveLength(1);
     expect(r.b.entriesStats().timeoutCuts).toBe(0);
+  });
+
+  describe("R1433: a test that times out at baseline and at the warm-up", () => {
+    const stop = async (oneShotRows: RowsFn, rows: RowsFn, suite = SUITE1): Promise<unknown> => {
+      const r = await rig({ suite, oneShotRows, serve: { rows } });
+      await baseline(r.b, suite);
+      const err = await r.b.prefetchMutants(plans(["M0001"], suite)).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(AlRunnerV3EntriesRefusedError);
+      return err;
+    };
+    const exceeded = (secs: number) => `Test exceeded ${secs}s timeout.`;
+
+    // Red: compare the rows with their seconds.
+    test("other seconds are no disagreement: warmup-dirty, with the test and the way out; no claim that earlier verdicts stand", async () => {
+      const err = await stop(underNone(exceeded(120)), underNone(exceeded(60)));
+      expect(String(err)).toContain("al-runner-v3-entries-warmup-dirty");
+      expect(String(err)).toContain(`Codeunit${CU}.B`);
+      expect(String(err)).toContain("--tests-only <glob>");
+      expect(String(err)).toContain('Or set "alRunnerV3.transport" to "one-shot"');
+      expect(String(err)).toContain("--exclude-test is refused");
+      expect(lateErrorTrust(err)).toBe("unknown");
+    });
+
+    // Red: leave a codeunit with a timeout out of the compare.
+    test("another row that differs, or a timeout on one side only, is still a disagreement", async () => {
+      const aFails: RowsFn = (m, cu, d, n) =>
+        underNone(exceeded(60))(m, cu, d, n).map((x) =>
+          m === "NONE" && x.method === "A" ? { ...x, status: "fail" as const, message: "no" } : x,
+        );
+      for (const [one, serve] of [
+        [underNone(exceeded(120)), aFails],
+        [underNone(exceeded(120)), allPass],
+        [allPass, underNone(exceeded(60))],
+      ] as const) {
+        const err = await stop(one, serve);
+        expect(String(err)).toContain("al-runner-v3-entries-warmup-disagrees");
+        expect(lateErrorTrust(err)).toBe("unknown");
+      }
+    });
+
+    // Red: an unanchored pattern. BB keeps the refused B in the warm-up (v3 excludes by prefix).
+    test("a refusal whose text only mentions a timeout is compared word for word", async () => {
+      const refused =
+        (secs: number): RowsFn =>
+        (m, cu, d, n) =>
+          (cu === CU
+            ? ["A", "B", "BB"].map((method) => ({ method, status: "pass" as const }))
+            : allPass(m, cu, d, n)
+          ).map((x) =>
+            m === "NONE" && x.method === "B"
+              ? {
+                  ...x,
+                  status: "error" as const,
+                  notRun: true,
+                  message: `NotRun: out-of-scope: ${exceeded(secs)}`,
+                }
+              : x,
+          );
+      const suite = [ref("A"), ref("B"), ref("BB")];
+      const err = await stop(refused(120), refused(60), suite);
+      expect(String(err)).toContain("al-runner-v3-entries-warmup-disagrees");
+    });
   });
 
   test("a clean warm-up whose only notRun rows are kept refusals proceeds on one daemon", async () => {

@@ -1,14 +1,23 @@
 // PR-887 (R1432): can the verdicts before a late al-runner v3 error be trusted? The session's side is in
 // r766-parallel-v3.test.ts.
 import { describe, expect, test } from "bun:test";
-import { AlRunnerServerStartEofError, AlRunnerServerStartError } from "../src/al-runner-server";
 import {
+  AlRunnerServeDuplicateRowError,
+  AlRunnerServerStartEofError,
+  AlRunnerServerStartError,
+} from "../src/al-runner-server";
+import {
+  AlRunnerV3BaselineUniformlyRefusedError,
+  AlRunnerV3CompileRefusedError,
   AlRunnerV3DependencyMissingError,
   AlRunnerV3DependencySkippedError,
   AlRunnerV3ServeFallbackWarmupError,
+  AlRunnerV3ServeStopUnsetError,
   AlRunnerV3UnprovenBatchError,
 } from "../src/al-runner-v3-backend";
 import { AlRunnerV3EntriesRefusedError } from "../src/al-runner-v3-entries";
+import { AlRunnerV3SeedError } from "../src/al-runner-v3-seed";
+import { AlRunnerV3CoverageJoinError } from "../src/al-runner-v3-sleep";
 import {
   STANDING_TYPES,
   TwoFailedRunsError,
@@ -24,45 +33,37 @@ const drift = () => new AlRunnerV3UnprovenBatchError("a file changed");
 
 describe("PR-887: the trust of a late error", () => {
   test("judged errors", () => {
-    for (const code of [
-      "al-runner-v3-entries-batch-refused",
-      "al-runner-v3-entries-no-baseline-rows",
-      "al-runner-v3-entries-warmup-dirty",
-      "al-runner-v3-resources-hash-mixed",
-    ])
-      expect(lateErrorTrust(new AlRunnerV3EntriesRefusedError(code, "x"))).toBe("stand");
-    // Adding a type here says: no earlier verdict can be affected. Check its throw sites first.
+    const noRows = "al-runner-v3-entries-no-baseline-rows";
+    expect(lateErrorTrust(new AlRunnerV3EntriesRefusedError(noRows, "x"))).toBe("stand");
+    // Adding a type here says: the error is about LethAL itself, at every throw site. Read them first (R1433).
     expect(STANDING_TYPES.map((t) => t.name)).toEqual([
-      "AlRunnerServeDuplicateRowError",
-      "AlRunnerServerStartEofError",
-      "AlRunnerServerStartError",
-      "AlRunnerV3BaselineUniformlyRefusedError",
-      "AlRunnerV3CompileRefusedError",
-      "AlRunnerV3CoverageJoinError",
       "AlRunnerV3EchoDropError",
       "AlRunnerV3LoginReplayError",
       "AlRunnerV3NoCoverageCallReusedError",
-      "AlRunnerV3SeedError",
-      "AlRunnerV3ServeFallbackWarmupError",
       "AlRunnerV3ServeStopUnsetError",
       "AlRunnerV3StopGroupsError",
-      "TwoFailedRunsError",
     ]);
-    for (const e of [
-      new TwoFailedRunsError("x"),
-      new AlRunnerServerStartEofError("x"),
-      new AlRunnerServerStartError("x"),
-      new AlRunnerV3ServeFallbackWarmupError("row", "x"),
-    ])
-      expect(lateErrorTrust(e)).toBe("stand");
+    expect(lateErrorTrust(new AlRunnerV3ServeStopUnsetError())).toBe("stand");
     expect(lateErrorTrust(drift())).toBe("doubtful");
     expect(lateErrorTrust(new AlRunnerV3DependencySkippedError(["x"]))).toBe("doubtful");
   });
 
   // Each can be the first sign of a change that no file check covers.
-  test("a warm-up that disagrees with the baseline, a dependency gone and a test app error are unknown", () => {
+  test("a refused answer, a daemon that does not start, a refused later batch, a dependency gone and a test app error are unknown", () => {
     for (const e of [
-      new AlRunnerV3EntriesRefusedError("al-runner-v3-entries-warmup-disagrees", "x"),
+      ...["batch-refused", "warmup-disagrees", "warmup-dirty"].map(
+        (c) => new AlRunnerV3EntriesRefusedError(`al-runner-v3-entries-${c}`, "x"),
+      ),
+      new AlRunnerV3EntriesRefusedError("al-runner-v3-resources-hash-mixed", "x"),
+      new AlRunnerServeDuplicateRowError("x"),
+      new AlRunnerServerStartEofError("x"),
+      new AlRunnerServerStartError("x"),
+      new AlRunnerV3BaselineUniformlyRefusedError(3, "x", false),
+      new AlRunnerV3CompileRefusedError(["x"]),
+      new AlRunnerV3CoverageJoinError("x"),
+      new AlRunnerV3SeedError("x"),
+      new AlRunnerV3ServeFallbackWarmupError("row", "x"),
+      new TwoFailedRunsError("x"),
       new AlRunnerV3DependencyMissingError({ apps: ["D"], declared: 1, withoutSource: false }, "x"),
       new TestAppError("compile-failed", "x"),
     ])
@@ -109,7 +110,7 @@ describe("PR-887: the trust of a late error", () => {
       }
       return undefined;
     };
-    const sound = new TwoFailedRunsError("x");
+    const sound = new AlRunnerV3ServeStopUnsetError();
     expect(lateErrorTrust(stop(sound, sound))).toBe("stand");
     expect(lateErrorTrust(stop(sound, new Error("x")))).toBe("unknown");
     expect(lateErrorTrust(stop(new Error("x"), drift()))).toBe("doubtful");
