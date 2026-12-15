@@ -400,7 +400,7 @@ const MEMBER_TRIVIA: ReadonlySet<string> = new Set([
 ]);
 /** A procedure header split by `#if` (S10, R424): one name per arm, one shared body. A preamble has
  *  a `var` section per arm as well (measured: `[Test]` before it compiles exactly one arm's name). */
-const SPLIT_PROCEDURES: ReadonlySet<string> = new Set([
+export const SPLIT_PROCEDURES: ReadonlySet<string> = new Set([
   "preproc_split_procedure",
   "preproc_split_procedure_preamble",
 ]);
@@ -415,13 +415,13 @@ function isTestAttribute(item: ALSyntaxNode): boolean {
 }
 
 /** AL's name as the regex reads it: `"My Test"` -> `My Test`. */
-function unquote(name: string): string {
+export function unquote(name: string): string {
   return name.startsWith('"') && name.endsWith('"') && name.length >= 2 ? name.slice(1, -1) : name;
 }
 
 /** Every codeunit in a file, in source order, through `#if`-wrapped objects (a codeunit inside
  *  `preproc_conditional_object`) and header-split ones (`preproc_split_declaration`). */
-function codeunitsOf(n: ALSyntaxNode, out: ALSyntaxNode[] = []): ALSyntaxNode[] {
+export function codeunitsOf(n: ALSyntaxNode, out: ALSyntaxNode[] = []): ALSyntaxNode[] {
   for (const c of n.children) {
     if (c.rawKind === "codeunit_declaration") out.push(c);
     else if (

@@ -12,7 +12,7 @@ import {
   scanTestCodeunits,
   unionCoverage,
 } from "../src/al-runner-v3-baseline-batch";
-import type { V3CoverageRead } from "../src/al-runner-v3-sleep";
+import { type V3CoverageRead, decodeV3Coverage } from "../src/al-runner-v3-sleep";
 
 const al = (id: number, body: string, test = true) =>
   `codeunit ${id} "C${id}"\n{\n${test ? "    Subtype = Test;\n" : ""}${body}}\n`;
@@ -122,6 +122,7 @@ describe("PR-115: the decode, in order", () => {
     kind: "doc",
     coverage: [],
     perTestCoverage: entries,
+    sums: "agree",
   });
   const decode = (o: {
     rows: R[];
@@ -154,6 +155,23 @@ describe("PR-115: the decode, in order", () => {
     if (c2?.kind !== "doc") throw new Error("doc");
     expect(c2.perTestCoverage.map((e) => e.test)).toEqual(["Codeunit2.Same"]);
     expect(c2.coverage[0]?.statements).toEqual([{ line: 7, hits: 1 }]);
+  });
+  test("PR-892: every codeunit keeps what the WHOLE answer's sums said, also where only another codeunit's differ", () => {
+    const entries = [entry("Codeunit1.A", 4)];
+    for (const [totals, said] of [
+      [[{ file: "/f", statements: [{ line: 4, hits: 1 }] }], undefined],
+      [[{ file: "/f", statements: [{ line: 4, hits: 2 }] }], "/f line 4 has 1 hit(s) that no test"],
+    ] as const) {
+      const raw = decodeV3Coverage(JSON.stringify({ coverage: totals, perTestCoverage: entries }));
+      const d = decode({ rows: [row(1, "A"), row(2, "B")], coverage: raw });
+      if (!d.ok) throw new Error(d.why);
+      for (const id of [1, 2]) {
+        const c = d.byId.get(id)?.coverage;
+        if (c?.kind !== "doc") throw new Error("doc");
+        if (said === undefined) expect(c.sums).toBe("agree");
+        else expect(c.sums === "agree" ? "" : c.sums.differs).toContain(said);
+      }
+    }
   });
   test("2: a row of a codeunit outside the batch discards", () => {
     expect(why(decode({ rows: [row(1, "A"), row(3, "A")] }))).toContain("outside the batch");
@@ -208,6 +226,7 @@ describe("PR-126: the no-coverage decode", () => {
     kind: "doc",
     coverage: [],
     perTestCoverage: [{ test: "Codeunit9.Z", coverage: [] }],
+    sums: "agree",
   };
   const decode = (o: {
     rows: R[];
