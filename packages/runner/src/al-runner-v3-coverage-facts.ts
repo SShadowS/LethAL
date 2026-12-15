@@ -6,7 +6,7 @@
  *
  * Each way has its own table with ONE trigger, reached by nothing else, and one test. The test passes only when the
  * trigger ran (a single-instance mark, which no rollback undoes), so a passing test without the line is a lost line.
- * Every app is asked in each way a baseline asks: one-shot per test codeunit (`--codeunit`); through a serve daemon with one
+ * Every app is asked in each way a baseline asks for whole codeunits: one-shot per test codeunit (`--codeunit`); through a serve daemon with one
  * request per codeunit (`test`); and, where LethAL batches, through another daemon in one batch that leaves a codeunit out
  * (`excludeTests`, PR-114b). A codeunit with an `OnRun` is never batched. A batch in which a test stopped at the CPU limit
  * is thrown away, and its codeunits are then asked one by one (`decodeBatchAnswer`).
