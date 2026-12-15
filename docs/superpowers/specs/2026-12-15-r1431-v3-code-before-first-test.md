@@ -118,6 +118,9 @@ The full gate on f0d64abdc failed in L1 and SR (`/coord/handoff/PR-886/v3-gate.l
 
 No frozen baseline file changes: they hold verdicts and killing tests, and none of those moves.
 
+**Result** (2026-12-15, edge-c45721d7d, legs L1 and SR only, commit 8260f2c73): as predicted. Two red runs on a changed working tree: with `coveredByStart` switched off, L1 fails on the
+three missing marks and SR-first on all 4 rows, while SR's first session still passes; with the recheck switched off, SR fails because its 4 mutants survive.
+
 ## Proof
 
 - Unit tests, each with a red check:
