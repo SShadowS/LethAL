@@ -1,6 +1,6 @@
 # PR-893: inputs that change during an al-runner v3 run (R1435)
 
-Written 2026-12-15 by lethal-bugs, on lethal/pr-888 (de5f3c7d7). Rulings by the orchestrator, same day. Version 3, after two adversarial reviews (nine and eight findings, all in or marked OPEN). Nothing is built yet.
+Written 2026-12-15 by lethal-bugs, on lethal/pr-888 (de5f3c7d7). Rulings by the orchestrator, same day. Version 3, after two adversarial reviews (nine and eight findings, all in). Nothing is built yet.
 
 **The promise:** every verdict that a session measures comes from the same source, test project, packages and al-runner binary. A session that sees a change stops and says which verdicts stand.
 Rows carried by `--resume` follow resume's own rules (below).
@@ -35,7 +35,7 @@ on stderr can come after the answer. Check A also reads what the live daemons ha
 
 ## What is compared
 **Every file of the package folder and of the test project, except a short list of exceptions.** A forgotten exception is a stop with the file's name in it; a forgotten entry in a list of "files that are read" would be a silent wrong result.
-The bound check (before every send), check A, check B, and `deploy`'s own comparison when alc compiles a copy (`sameTestDirRead`, R811) use this one rule. It is R608's rule with a longer list of exceptions.
+One exception list, in one place in the code, for all of them: the bound check (before every send), check A, check B, resume, and `deploy`'s own comparison when alc compiles a copy (`sameTestDirRead`, R811). It is R608's rule with a longer list of exceptions.
 
 **Exceptions today:** anything under `.vscode`, `.git` or `node_modules`.
 
@@ -45,6 +45,7 @@ The bound check (before every send), check A, check B, and `deploy`'s own compar
 | `rad.json` at the project's root | no row below reads it | trace |
 | `Translations/**/*.g.xlf` | skipped by name (`is_translation_file`) | trace |
 | snapshot and profile folders, with the names that the AL extension gives them | no row below reads them | trace |
+| `README.md`, `CHANGELOG.md`, `LICENSE`, `.gitignore`, `.editorconfig` and the like at the project's root, each by its name | no row below reads them, unless `app.json` names one | trace |
 | alc's own output `.app` at the project's root, by the name that the project's `app.json` gives it | only `.alpackages` is searched | trace |
 
 **If the trace cannot run before the Document Output runs end, no exception is added before it has.**
@@ -75,12 +76,17 @@ A recheck starts later and takes its own first proof. Packages changed after the
 So the reference digest joins `RecheckIdentity`, and `ruleDSameBuild` compares it for both rechecks. The digest comes from the backend, not from the report. The sidecar and the licence file are compared the same way, in memory. A difference, or a missing digest on either side, refuses the recheck's answers: no row moves, and the report says that the recheck was dropped, and why.
 
 ## `--resume`
-It keeps its rule: a changed dependency refuses (`TestAppRepublishedError`). So after a stop by B:
-- the old packages are back: batch 1 is carried;
-- the new packages stay: resume refuses, and a fresh run is needed. The error says so.
+**The gap:** resume compares the package folder (the dependency fingerprint) and the test project's `.al` files. After a stop for a changed resource, `app.json` or `.alpackages`, it would carry batch 1 and measure the rest on the new files.
 
-**A gap in resume, found by the review:** its fingerprint reads the package folder, and its test hash only the `.al` files. After a stop for a changed resource, `app.json` or `.alpackages`, resume would carry batch 1 and measure the rest on the new files.
-**Proposed (OPEN, the orchestrator decides):** the test project's other compared files join the stored dependency fingerprint, so resume refuses. No new column; a run recorded before the change cannot be resumed once, as with R1230.
+**The rule (ruled 2026-12-15):** the run row stores the test project's other compared files as a list of path and sha256, by the same rule and the same exceptions as check B, taken with the reference. Resume takes the list again and compares.
+- A difference refuses, before any work: before a compile, a daemon or a row. The error names each file that was changed, added or removed, and the two ways out: put the old files back, or start a fresh run.
+- It is a list and not one hash, because a hash cannot name a file. That is one new column.
+- A run without the list (recorded before this) cannot be resumed; the refusal says so. No old format is kept.
+- Changed `.al` tests and changed packages are handled as today.
+- **Between a run and its resume lie days,** so a README or a licence text of the repo changes far more often there than during a run. `*.md` and the usual non-AL files of a repo are in the trace, so that they can become proven exceptions.
+- Only resume reads the list. Whether a run may borrow verdicts from history does not change in this task.
+
+After a stop by B: the old files are back, batch 1 is carried; the new files stay, resume refuses.
 
 ## The binary and the files passed to it
 The al-runner binary, the file passed as `--dotnet-sidecar` and the `--license` file are read again by every new process.
@@ -89,7 +95,7 @@ The al-runner binary, the file passed as `--dotnet-sidecar` and the `--license` 
 - **A one-shot call** (`spawnCodeunit`): compare after the process has ended, before its answer is read, also when the spawn itself failed.
 - Same stat: pass. Another stat: hash the file; the same sha256 passes, and the new stat is remembered.
 - A difference, or a file that cannot be read: `AlRunnerV3InputChangedError`. **The earlier verdicts stand:** this process gave no answer that was used, every earlier one passed its own comparison, and a running daemon keeps the binary it was started from.
-- **The licence file:** the new comparison's hash stays in memory, and the error says only "the licence file changed". **OPEN:** since R956 the report and the run row carry the licence's path and sha256 on purpose, and the build name carries its first 8 digits. This task leaves those as they are unless the orchestrator rules otherwise.
+- **The licence file:** the new comparison's hash stays in memory, and the error says only "the licence file changed". R956 stays (ruled): the report and the run row carry the licence's path and sha256, and the build name its first 8 digits. This task adds no new place.
   The session's first hash is compared with the one that the preflight took, so a change between the two is found.
 - **Why after the start:** with a comparison before it, a file replaced between the two would run unseen.
 
@@ -129,7 +135,10 @@ No verdict, count or warning of a run without such a change moves, and no figure
 19. `app.json` deleted during the last request: doubtful. Red: let the plain error through.
 20. `.git/index` written during a run whose AL holds the word `index`: nothing stops. Red: match by bare name.
 21. The database and the report written into a resource folder `"../"`: nothing stops. Red: drop the exception for LethAL's own output.
-22. The sidecar and the licence file replaced between the main run's end and a recheck: the recheck is dropped. Red: compare the packages only.
+22. Resume after a changed resource file, an added one, a removed one, and a changed `app.json`: refused before any compile or daemon, and the text names each file. With the old files back: batch 1 is carried. Red: compare the package folder only; name the first file only.
+23. Resume after a change to a proven exception only, and after a file that was only touched: not refused. Red: take the exceptions out of resume's list; compare times.
+24. A run row without the list: refused, and the text says why. Red: read a missing list as an empty one.
+25. The sidecar and the licence file replaced between the main run's end and a recheck: the recheck is dropped. Red: compare the packages only.
 
 ## Cost
 A: one more bound check per lane and batch. B: one digest at the start and one per deploy (about 0.1 s for 70 MB of packages). The binary and the two files: three stats per daemon start and per one-shot call. Measured on a Document Output run.
