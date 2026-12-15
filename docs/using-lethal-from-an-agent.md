@@ -394,7 +394,7 @@ The `instead` column is guidance.
 |---|---|
 | `0` | The run completed. This says nothing about whether mutants survived. |
 | `1` | Error, including an argv the parse refuses. The message is on stderr. |
-| `3` | **Quarantined.** The run refused to vouch for its own verdicts. On `al-runner-v3` also: an error ended the run after its first verdict. `quarantined.reason` names the error and says whether the verdicts so far stand; `--resume` goes on from them (R1432). |
+| `3` | **Quarantined.** The run refused to vouch for its own verdicts. On `al-runner-v3` also: an error ended the run after its first verdict. `quarantined.reason` names the error and says whether the verdicts so far stand; `--resume` goes on from them. When it says they were taken back and none is left, `--resume` finds nothing to continue: run from scratch (R1432). |
 | `4` | **Nothing scored.** Every mutant errored; the run measured nothing. |
 | `7` | **Time budget reached.** `--time-budget` ran out; the report is partial, so run with `--resume` to continue (with a new `--progress-out` path: a resume refuses a file that already holds events, R1253). |
 | `8` | **No mutable lines.** `--lines` or `--changed-since` kept no mutation site; nothing ran and no report is written (`--dry-run` exits `8` too). A CI can treat it as a pass. Lines whose sites LethAL refused (hang-capable, an undecided `#if`) exit `1`, not `8`. With `--operator` or `--exclude-operator` an earlier check can exit `1` first. |

@@ -2,6 +2,7 @@
 // fake serve daemon with `echoDrop: "off"` (every mutant group carries its echo). Spec:
 // docs/superpowers/specs/2026-12-15-pr885-hash-on-echoed-answers.md. Counters and request bodies only, never time.
 import { afterEach, describe, expect, test } from "bun:test";
+import { AlRunnerV3EntriesRefusedError } from "../src/al-runner-v3-entries";
 import { V3_ECHO_ONLY_CUT_NOTE, V3_ECHO_ONLY_CUT_TAG } from "../src/backend";
 import type { TestVerdict } from "../src/backend";
 import type { RunEvent } from "../src/events";
@@ -202,8 +203,20 @@ describe("PR-885: a build that sends no hash", () => {
       expect([live.outcome, said(live).includes(MIXED)]).toEqual(["error", true]);
       expect(r.serve.bodies).toHaveLength(answers);
       // Red: keep only its text in `liveFailure`.
-      expect(r.b.sessionRefusal()).toMatchObject({ code: MIXED });
+      expect(r.b.sessionRefusals()).toMatchObject([{ code: MIXED }]);
     });
+
+  // Red: keep the last refusal only (the second lane's hides the first's).
+  test("PR-887: two lanes with a request out each meet a refusal: both are kept", async () => {
+    const r = await rig({});
+    const b = r.b as unknown as {
+      laneList: readonly unknown[];
+      liveFailure(lane: unknown, ref: unknown, err: unknown, wallMs: number): TestVerdict;
+    };
+    for (const code of ["first", "second"])
+      b.liveFailure(b.laneList[0], A, new AlRunnerV3EntriesRefusedError(code, "x"), 0);
+    expect(r.b.sessionRefusals()).toMatchObject([{ code: "first" }, { code: "second" }]);
+  });
 
   // Red: read the summaries of an answer whose stream ended before its last line.
   for (const signalled of [false, true])

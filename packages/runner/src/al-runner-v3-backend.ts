@@ -4088,6 +4088,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   private laneParts: string | undefined;
   /** §3 (N2): a live warm-up refusal; every later run is a transport failure. */
   private entriesRefused: AlRunnerV3EntriesRefusedError | undefined;
+  /** PR-887: every such refusal: a lane whose request was already out can meet a worse one. */
+  private readonly refusals: AlRunnerV3EntriesRefusedError[] = [];
   /** PR-885 (R1430): whether the build sends `resourcesHash`, as the session's whole answers showed (`noteHashSupport`). */
   private hashSupport: "sends" | "none" | undefined;
   /** PR-885: why the build's answers disagree on it; once set, every send is refused. */
@@ -8437,8 +8439,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     return this.latchBy;
   }
 
-  sessionRefusal(): Error | undefined {
-    return this.entriesRefused;
+  sessionRefusals(): readonly Error[] {
+    return this.refusals;
   }
 
   private noteLatch(lane: Lane, why: string): void {
@@ -13255,6 +13257,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   private liveFailure(lane: Lane, ref: TestMethodRef, err: unknown, wallMs: number): TestVerdict {
     if (err instanceof AlRunnerV3EntriesRefusedError) {
       this.entriesRefused = err;
+      this.refusals.push(err);
       this.noteLatch(lane, err.message);
       return transportFailure(ref, err.message, wallMs);
     }

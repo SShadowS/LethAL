@@ -1198,13 +1198,15 @@ describe("PR-99: the split prefetch, through a session", () => {
     const root = await project();
     const { procOf } = await learn(root);
     const [bad] = codesOf(procOf, "P3");
-    const reasonOf = async (refusal?: Error) => {
+    const reasonOf = async (...refusals: Error[]) => {
       const stub = new ParStub({ procOf, died: (code) => code === bad });
-      if (refusal !== undefined) Object.assign(stub, { sessionRefusal: () => refusal });
+      Object.assign(stub, { sessionRefusals: () => refusals });
       return (await session(root, stub)).quarantined?.reason;
     };
     expect(await reasonOf()).toContain("The verdicts recorded before it stand");
-    expect(await reasonOf(new AlRunnerV3EntriesRefusedError("al-runner-v3-new", "x"))).toContain(
+    expect(await reasonOf(mixed())).toContain("The verdicts recorded before it stand");
+    const unjudged = new AlRunnerV3EntriesRefusedError("al-runner-v3-new", "x");
+    expect(await reasonOf(unjudged, mixed())).toContain(
       "LethAL cannot say whether the last ones are",
     );
   });
@@ -1272,6 +1274,8 @@ describe("PR-99: the split prefetch, through a session", () => {
       expect(x.run.f.includes("|abandoned")).toBe(
         x.error instanceof AlRunnerV3ServeFallbackWarmupError,
       );
+      // The baseline's last requests may have read the change. Red: take back only when the run is `late`.
+      expect(x.snapshots).toBe(x.error instanceof AlRunnerV3UnprovenBatchError ? 0 : 1);
     }
   });
 

@@ -1254,10 +1254,11 @@ export interface ExecutionBackend {
   }): void;
 
   /**
-   * PR-887 (R1432), OPTIONAL (al-runner v3): the refusal that stopped every later run of this session, as the error it
-   * was. `run()` gives only its text, and the session must judge whether the verdicts before it stand.
+   * PR-887 (R1432), OPTIONAL (al-runner v3): the refusals that stopped every later run of this session, as the errors
+   * they were (several lanes can each meet one). `run()` gives only their text, and the session must judge whether the
+   * verdicts before them stand.
    */
-  sessionRefusal?(): Error | undefined;
+  sessionRefusals?(): readonly Error[];
 
   /**
    * R948, OPTIONAL: asked right before the mutant loop activates a mutant (each lane's loop too,

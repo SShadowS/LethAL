@@ -13201,11 +13201,10 @@ async function runSessionBody(
     // PR-887 (R1432): on al-runner v3 only, so does any other error once a test run of this session decided a mutant:
     // a run hours in keeps its report. Every other error still propagates untouched.
     const own = !(err instanceof SessionUnsafeError);
-    // A live call turns the backend's refusal into text (`TwoFailedRunsError`): the refusal itself is judged too.
-    const refusal = cfg.backend.sessionRefusal?.();
+    // A live call turns the backend's refusal into text (`TwoFailedRunsError`): the refusals themselves are judged too.
     const trust =
       own && isLocalRunner(caps.kind)
-        ? lateErrorTrust(refusal === undefined ? caught : new AggregateError([caught, refusal]))
+        ? lateErrorTrust(new AggregateError([caught, ...(cfg.backend.sessionRefusals?.() ?? [])]))
         : undefined;
     const late =
       trust !== undefined &&

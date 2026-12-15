@@ -2005,6 +2005,7 @@ describe("explain — tool mechanics", () => {
 
   test("PR-887: a late al-runner v3 error gets its own meaning, not the BC server's recovery steps", () => {
     const reason = lateErrorReason(new Error("x"), { trust: "unknown" });
+    expect(reason).toStartWith("al-runner-v3-late-error: ");
     const out = explain(reportFixture({ quarantined: { reason } }));
     const q = out.toolConditions.find((c) => c.condition === "quarantined");
     expect(q?.interpretation).toBe(LATE_V3_ERROR_INTERPRETATION);

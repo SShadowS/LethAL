@@ -3007,7 +3007,7 @@ export const LATE_V3_ERROR_INTERPRETATION: Interpretation = {
     "An error ended this al-runner v3 run after its first verdict. No server and no lease is " +
     "involved, so there is nothing to restart or clear. The reason names the error and says whether " +
     "the verdicts recorded before it stand, were taken back, or cannot be judged. Recovery: fix " +
-    "what the reason names, then `--resume`.",
+    "what the reason names, then `--resume`; when every verdict was taken back, run from scratch.",
   entailedNegative:
     "The mutants after the error were never scored: they are ABSENT from this report, not " +
     "`survived`. Where the reason says LethAL cannot say whether the last verdicts are sound, this " +
