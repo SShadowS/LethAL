@@ -134,6 +134,8 @@ From an independent review. No figure above moves.
 - **SR and SR-first:** amendment 4 of `docs/superpowers/specs/2026-11-29-pr537-shaped-survivor-recheck.md`. SR's rows have no `coveredByStart`; SR-first's four mutants are pinned by place and
   operator, and its recheck by `baselineTests` 0; SR is judged before SR-first starts.
 
+**Result** (2026-12-15, edge-c45721d7d, legs L1 and SR only, commit 12d56b5f9): as predicted.
+
 ## Proof
 
 - Unit tests, each with a red check:
