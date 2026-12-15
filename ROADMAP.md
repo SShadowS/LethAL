@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**78 of 1391 records have work left (`tracked: PR-NNN` names the coord task).**
+**79 of 1393 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -459,6 +459,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1419** · al-runner v3: with several `--operator` flags the recheck of withheld kills could refuse to run, so every withheld kill stayed `error`; the report did not say why · [R1419.md](docs/roadmap/R1419.md) · done (fc140e0f1)
 - **R1420** · A loop whose exit depends on a split `#if` can get a mutant that never ends, though the same code without the `#if` is refused it · [R1420.md](docs/roadmap/R1420.md) · closed 2026-12-14 — limit: none of the three shapes in 1,293 files with a directive
 - **R1426** · A stop that also signals al-runner, or signals LethAL more than twice, can end a run with no report · [R1426.md](docs/roadmap/R1426.md) · done (30a91099b)
+- **R1430** · al-runner v3: on a request with echoes, a mutant's later entries rest on the one echo at their group's head; the `resourcesHash` al-runner sends for every entry is not read · [R1430.md](docs/roadmap/R1430.md) · tracked: PR-885
 
 ## Product gaps a real project hits
 
@@ -1419,7 +1420,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1395** · Measuring error: "edge 529ff818c refuses 5 more of DO codeunit 68874's tests" came from a probe without demo data, not from the build; `current` edge-c45721d7d passes all 9 · [R1395.md](docs/roadmap/R1395.md) · closed 2026-12-14 — a measuring error: the probe's arms on the new build ran without demo data; with it…
 - **R1391** · Where the al-runner-v3 warm-up does not take PR-741's tail cut, it still sends R1004's MID cut, with R1388's hazard and no notice · [R1391.md](docs/roadmap/R1391.md) · done (2b50a520a)
 - **R1392** · `scripts/heavy-slot.sh` prints no time when it admits a job, so a timed run's real start has to be dug out of file birth times · [R1392.md](docs/roadmap/R1392.md) · done (813b908b3)
-- **R1393** · Scale R1327's echo drop to a full DO run: price the entries and wall-time saving over DO's whole mutants phase, interleaved and load-named, not by whole-run instructions · [R1393.md](docs/roadmap/R1393.md) · closed 2026-12-14 — answered by the full DO run of PR-780: the echo drop saved 9.4 % of entries; no claim…
+- **R1393** · Scale R1327's echo drop to a full DO run: price the entries and wall-time saving over DO's whole mutants phase, interleaved and load-named, not by whole-run instructions · [R1393.md](docs/roadmap/R1393.md) · closed 2026-12-14 — the echo drop saved 9.4 % of the entries that stood, but threw away more than it saved on…
 - **R1394** · The timed A/B arm scripts' start check waits for low load only, never for heat, so a hot idle box passes it and the heat rule cuts the arm minutes later · [R1394.md](docs/roadmap/R1394.md) · closed 2026-12-13 — the heat rule in the slot (PR-844, R1398) covers the start check
 - **R1396** · `scripts/heat-rule.test.ts` "above, then below within the bound" races the wall clock: on a loaded box heavy-slot.sh reads the cooled sensor first, never waits, and the test fails · [R1396.md](docs/roadmap/R1396.md) · done (4a83a7e58)
 - **R1399** · Leg C's `entry-no-cross-rows` and `entry-no-cross-isolatedstorage` compare nothing: PR-442's writer ends with an `asserterror`, which rolls back the row and the isolated storage it just wrote · [R1399.md](docs/roadmap/R1399.md) · done (13de998b6)
@@ -1438,7 +1439,8 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1424** · verify.ts did not run two steps CI runs, so VERIFY passed and CI failed on a Rust test · [R1424.md](docs/roadmap/R1424.md) · done (9a5d0cf8b)
 - **R1425** · A test run started outside the repo root deleted the scratch folder of every running `lethal run` · [R1425.md](docs/roadmap/R1425.md) · done (b219aa7b2)
 - **R1427** · al-runner v3: mutants in the triggers of a table that no baseline test touches run every green test; on a full DO run 260 of them hold 19.1% of the mutants' lane time, and none was killed · [R1427.md](docs/roadmap/R1427.md) · tracked: PR-882
-- **R1428** · al-runner v3: LethAL drops the coverage of a baseline test that FAILS, so a mutant only that test reaches reads `survived` (a table trigger) or a bare `no-coverage`, where BC's backend says `error` and names the test · [R1428.md](docs/roadmap/R1428.md) · tracked: PR-883
+- **R1428** · al-runner v3: LethAL drops the coverage of a baseline test that FAILS, so a mutant only that test reaches reads `survived` (a table trigger) or a bare `no-coverage`, where BC's backend says `error` and names the test · [R1428.md](docs/roadmap/R1428.md) · done (462f82470)
+- **R1429** · al-runner v3: the echo drop throws whole requests away when an answer holds a kept refusal, and the counters hide it: 270 requests, 16,019 s (20 % of request time) on a full DO run · [R1429.md](docs/roadmap/R1429.md) · tracked: PR-884
 
 ---
 
