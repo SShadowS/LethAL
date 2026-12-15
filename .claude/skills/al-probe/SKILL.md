@@ -9,9 +9,8 @@ LethAL's AL has **no unit-test harness**. `alc` proves it compiles; nothing prov
 When a behavioural claim is about to become load-bearing — a verdict rule, a spec section, a
 roadmap row — measure it.
 
-The generic `bc-measure` skill covers experiment design (controls, disjoint row ranges, cache
-confounds, reading `SqlStatementsExecuted`). **Read it for the method.** This skill exists because
-that one does not know LethAL, and three of its landmines cost real time here.
+Write down the expected result of every step before the first server call, and give each question a control
+(a case whose answer you know). Three landmines have cost real time here.
 
 ## The three landmines, and how to avoid them
 
@@ -36,9 +35,27 @@ restart recovers that (R841). List every fixture's object ids and pick one that 
 for d in fixtures/*/; do grep -rhoE '^[[:space:]]*[a-z]+ [0-9]+' "$d" --include=*.al; done | sort -k2 -n | uniq
 ```
 
-### 2. The schema ghost, and the order that clears it
+### 2. What BC remembers after an unpublish, and how to clear it
 
-Adding or removing a probe TABLE between publishes gives:
+**On `bc1`-`bc3` (BC 28.4 on Linux, over the dev endpoint), measured 2026-12-15 on bc2 (R1382).** Uninstall WITH the data, then
+unpublish: `bcdev_app_uninstall` with `deleteData: true`, then `bcdev_app_unpublish`, both by app id. After it, a lower version with
+fewer tables was accepted without force.
+
+**`deleteData` removes the app's data for good.** Use it only for our own probe and fixture apps, never for an app of a project or a
+vendor. An uninstall also uninstalls every app that depends on it. Not tried: an app with dependents. So for the Sandbox Prune
+pair on `bc1`, `bc-republish.ts --mint` stays the way (`docs/gates/servers.md`).
+
+Without it:
+
+- **A lower version is refused** ("Cannot install the extension ... because a newer version ... was already installed"), also after an
+  uninstall that kept the data plus an unpublish, and also with `forcesync`.
+- **A higher version without one of the tables is refused** under `synchronize` ("Removing tables is not allowed"). That refusal
+  leaves the old version gone and the new one published but NOT installed, so a retry with `forcesync` fails too ("A duplicate package
+  ID is detected"). Unpublish the leftover, then publish with `forcesync`.
+- Adding a table is accepted, at the same version too. The refusal below was not seen there; taking a table away at the same version
+  was not tried.
+
+**On a Windows container,** adding or removing a probe TABLE between publishes gives:
 
 ```
 Cannot synchronize the extension ... it is already synchronized. Furthermore, the provided
