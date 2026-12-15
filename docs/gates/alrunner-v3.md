@@ -469,7 +469,7 @@ Each leg first checks its pre-committed table. A difference is `gate-fail`, and 
 
 - **L1** (R353's table): multi-batch layout, with figures equal to v2's. `fixtures/sandbox-layout` runs at `maxGuardsPerBatch` 7, which gives two batches.
   - It checks `EXPECTED_LAYOUT` (`layout-fixture.ts`) per `<batch>/<code>`: verdict, killing test, covering tests and attribution.
-  - **Tests added for their start lines (R1431)** are compared apart, exactly and per row (`EXPECTED_LAYOUT_STARTS`): `GrowAboveTen` and `TwiceOfThree` on the three `LayoutAlpha` rows, none on any other. `AlphaIsBig` is the codeunit's first test and hits those rows, so al-runner cannot say that the code did not run before it.
+  - **Tests added for their start lines (R1431)** are compared apart, exactly and per row (`EXPECTED_LAYOUT_STARTS`): `GrowAboveTen` and `TwiceOfThree` on the three `LayoutAlpha` rows, none on any other. `AlphaIsBig` is the codeunit's first test and hits those rows, so al-runner cannot say that the code did not run before it. A test listed twice in a row fails.
   - Predicted 8 / 3 / 0 over 11 since R855 (`Layout Beta` now has 8 guards against the budget of 7, so the leg expects the `oversized-batch` warning). Baseline: `al-runner-v3.layout.baseline.json`, identical per mutant to `al-runner.layout.baseline.json` (the .NET gate's, deleted in R654 S3).
   - It is the v3 gate's only multi-batch leg.
   - **It is R349's stale-layout check on v3** ([[R666]]). v3 labels a target file's coverage by the deployed flat path (`active/LayoutBeta.Codeunit.al`) in the EMITTED line numbers of that batch's text: in batch 1, TwiceOfThree hits lines 74, 75 and 78 of the instrumented file since R827 (it was 71, 73 and 79 of 83 lines, measured on alpha.2, `/coord/handoff/R-666/measure.md`). So batch 1's lines must be read through batch 1's coverage index.
@@ -573,7 +573,7 @@ Pre-committed in `docs/superpowers/specs/2026-11-23-pr347-refused-cut-tail-defau
 
 ### Leg SR: the shaped-survivor recheck under `auto` (PR-537)
 
-Pre-committed in `docs/superpowers/specs/2026-11-29-pr537-shaped-survivor-recheck.md`, amendments 1 to 3. It is a default itest
+Pre-committed in `docs/superpowers/specs/2026-11-29-pr537-shaped-survivor-recheck.md`, amendments 1 to 4. It is a default itest
 leg, after TC, and it is NOT in `V3_GATE_LEGS`. Its baseline, `al-runner-v3.shaped.baseline.json`, is recorded once by
 R332 and R849, equal per mutant to a pre-committed expected file. It was recorded on 2026-11-29 (4 killed, all by
 `B_ValueIsRight`), and the leg refuses to start without it.
@@ -594,14 +594,15 @@ R332 and R849, equal per mutant to a pre-committed expected file. It was recorde
   reproduced, each with `shapedRecheck` naming `Shaped Pair Tests`. `SessionReport.shapedRecheck`: targets 4, killed 4,
   the nested baseline 3 tests (every test of the codeunit), not skipped. The caveat `shaped-recheck-kills` is present.
 - **The leg fails by name** (`judgeShapedLeg`, BEFORE the own-baseline compare) on the sources' sha256, the mutant count,
-  any row not killed by `B_ValueIsRight` with its mark, the session figures, or the caveat.
+  any row not killed by `B_ValueIsRight` with its mark, any row with `coveredByStart` (R1431), the session figures, or the caveat.
 - **Warning set** (amendment 2, observed on the first live run): `al-runner-v3/SR` `[al-runner-v3-test-data-off]`. The
   main session's one-shot baseline calls print al-runner's notice that the build's demo data is not cached, as legs T
   and the carry legs do; the pair reads no data.
 - **A second session, `SR-first` (R1431, amendment 3):** the pair without `FirstTest_NoSetup` (`SR_FIRST_FILES`, with its own sha256), so the
   setup runs in the codeunit's first test. Its 4 mutants are killed by `B_ValueIsRight` in the main pass, reproduced, with no `shapedRecheck`
-  mark and with `coveredByStart` exactly `[Shaped Pair Tests.B_ValueIsRight]`. The recheck has 0 targets, and there is no `shaped-recheck-kills`
-  caveat. `judgeShapedFirst` fails the leg by name on any of it. The warning set is SR's. It has no baseline file: the judge pins every row.
+  mark and with `coveredByStart` exactly `[Shaped Pair Tests.B_ValueIsRight]`. The recheck has 0 targets and 0 baseline tests, and there is no `shaped-recheck-kills`
+  caveat. `judgeShapedFirst` fails the leg by name on any of it. The warning set is SR's. It has no baseline file: the judge pins every row,
+  and which four mutants they are (file, line, operator; amendment 4). SR is judged before this session starts, so a throw here cannot hide SR's failures.
   It is the gate's check that R1431's rule works in the real al-runner: without the rule the recheck makes the 4 kills, and the session fails.
 
 ## `--workers N` (R766 step b)

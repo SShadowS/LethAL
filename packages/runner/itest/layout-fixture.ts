@@ -268,7 +268,8 @@ export const EXPECTED_LAYOUT_STARTS: Readonly<Record<string, readonly string[]>>
 /**
  * R1431: `assertLayoutRun` for the al-runner v3 leg. `EXPECTED_LAYOUT` is compared without the tests a row marks in its own
  * `coveredByStart`, and the marks are compared with `EXPECTED_LAYOUT_STARTS`, per ref and exactly. A marked test that the
- * row does not list as covering was never run against the mutant, so it fails too.
+ * row does not list as covering was never run against the mutant, so it fails too, and so does
+ * a test listed twice (taking the marked tests out would hide it).
  */
 export function assertLayoutRunV3(report: LayoutReport, leg: string): void {
   const problems: string[] = [];
@@ -284,6 +285,9 @@ export function assertLayoutRunV3(report: LayoutReport, leg: string): void {
     for (const t of m.coveredByStart ?? [])
       if (!m.coveringTests.includes(t))
         problems.push(`${refOf(m)}: coveredByStart names ${t}, which is not in its coveringTests`);
+  for (const m of report.mutants)
+    if (new Set(m.coveringTests).size !== m.coveringTests.length)
+      problems.push(`${refOf(m)}: coveringTests lists a test twice: ${m.coveringTests.join(", ")}`);
   const own = report.mutants.map((m) => ({
     ...m,
     coveringTests: m.coveringTests.filter((t) => m.coveredByStart?.includes(t) !== true),

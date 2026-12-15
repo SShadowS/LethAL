@@ -26,6 +26,14 @@ import {
 import { applyTPin, pinnedFactMatches } from "../src/al-runner-v3-pins";
 import type { V3BuildPin, XbPin } from "../src/al-runner-v3-pins";
 import { AlRunnerV3CoverageJoinError } from "../src/al-runner-v3-sleep";
+import {
+  SR_FIRST_FILES,
+  SR_FIRST_SESSION,
+  type SrReport,
+  judgeShapedFirst,
+  judgeShapedLeg,
+  srSourcesSha256,
+} from "./alrunner-v3-legs";
 import { GateWarningsMismatchError, OBSERVE_WARNINGS_ENV, gateEndLine } from "./gate-warnings";
 import { bareHashRows, compareMutants } from "./mutant-equality";
 import type { MutantComparison, NormalizedMutant } from "./mutant-equality";
@@ -1035,6 +1043,35 @@ export class V3LegEnvironment extends Error {
     super(message);
     this.name = "V3LegEnvironment";
   }
+}
+
+/**
+ * Leg SR's two sessions (PR-537; R1431). SR is judged and its failures are printed BEFORE the second session starts. So when
+ * the second one throws, SR's failures are in the log, and the leg is a `V3LegFailure` that names the first of them. With SR
+ * good, the second session's error goes on as it is.
+ */
+export async function judgeShapedSessions<R extends SrReport>(
+  runSr: () => Promise<R>,
+  runFirst: () => Promise<R>,
+  log: (line: string) => void,
+): Promise<{ readonly sr: R; readonly first: R }> {
+  const sr = await runSr();
+  const srFails = judgeShapedLeg(sr, srSourcesSha256());
+  for (const f of srFails) log(`    - ${f}`);
+  const [srFail] = srFails;
+  let first: R;
+  try {
+    first = await runFirst();
+  } catch (e) {
+    if (srFail === undefined) throw e;
+    log(`    - ${SR_FIRST_SESSION}: the session threw: ${String(e)}`);
+    throw new V3LegFailure(srFail);
+  }
+  const firstFails = judgeShapedFirst(first, srSourcesSha256(SR_FIRST_FILES));
+  for (const f of firstFails) log(`    - ${f}`);
+  const fail = srFail ?? firstFails[0];
+  if (fail !== undefined) throw new V3LegFailure(fail);
+  return { sr, first };
 }
 
 /**

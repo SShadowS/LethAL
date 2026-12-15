@@ -108,6 +108,12 @@ describe("R1431: the layout table on the al-runner v3 leg", () => {
     );
   });
 
+  test("a marked test listed twice in coveringTests fails", () => {
+    expect(run(EXPECTED, { ...EXPECTED, "0/M0002": [GROW, TWICE, GROW] })).toThrow(
+      /0\/M0002: coveringTests lists a test twice/,
+    );
+  });
+
   test("a moved verdict still fails", () => {
     const base = reportOf(UNFIXED);
     expect(() => assertLayoutRunV3(base, "L1")).toThrow(/1\/M0007: expected/);

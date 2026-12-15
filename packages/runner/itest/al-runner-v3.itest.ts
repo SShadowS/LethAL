@@ -138,6 +138,7 @@ import {
   failsClosedRefusal,
   judgeLegT,
   judgeServePins,
+  judgeShapedSessions,
   knownDifferencesRefusal,
   legCFactLine,
   legOutcomeOfError,
@@ -203,8 +204,6 @@ import {
   judgeOrderProbe,
   judgeRecheckBaseline,
   judgeRecheckLeg,
-  judgeShapedFirst,
-  judgeShapedLeg,
   judgeStateNotes,
   judgeTailcutLeg,
   judgeWrArms,
@@ -214,7 +213,6 @@ import {
   o1CommitRuns,
   o1LoginWorkDate,
   o1PartnerLogin,
-  srSourcesSha256,
   v3DefaultLegs,
   v3ItestFailures,
   v3KOnCandidate,
@@ -2305,19 +2303,15 @@ async function legRC(scratch: string): Promise<SessionReport> {
  * CLI uses, with a nested backend under method isolation. The table (`judgeShapedLeg`, with the sources' sha256) is
  * checked FIRST, by name, before the own-baseline compare.
  * R1431: a second session, `SR_FIRST_SESSION`, runs the pair whose setup is in the codeunit's first test
- * (`judgeShapedFirst`). Both are judged before either fails the leg. Returns the first session's report.
+ * (`judgeShapedFirst`). `judgeShapedSessions` judges the first before the second starts. Returns the first session's report.
  */
 async function legSR(scratch: string): Promise<SessionReport> {
   const packagesDir = await microsoftDeps(scratch);
-  const r = await shapedSession(scratch, SR_FILES, packagesDir);
-  const own = await shapedSession(join(scratch, SR_FIRST_SESSION), SR_FIRST_FILES, packagesDir);
-  const fails = [
-    ...judgeShapedLeg(r, srSourcesSha256()),
-    ...judgeShapedFirst(own, srSourcesSha256(SR_FIRST_FILES)),
-  ];
-  for (const f of fails) console.log(`    - ${f}`);
-  const [first] = fails;
-  if (first !== undefined) throw new LegFailure(first);
+  const { sr: r, first: own } = await judgeShapedSessions(
+    () => shapedSession(scratch, SR_FILES, packagesDir),
+    () => shapedSession(join(scratch, SR_FIRST_SESSION), SR_FIRST_FILES, packagesDir),
+    (line) => console.log(line),
+  );
   console.log(
     `  SR: ${r.mutants.filter((m) => m.shapedRecheck !== undefined).length} of ${r.mutants.length} shaped survivors killed under method by the recheck (${(r.shapedRecheck?.elapsedMs ?? 0) / 1000} s), as pre-committed`,
   );

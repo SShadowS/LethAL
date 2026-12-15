@@ -1,6 +1,7 @@
 # R1431: al-runner v3, code that runs before a codeunit's first test (PR-886)
 
-Status: draft 5, built. Two Opus reviews of the design (2026-12-15: 11 findings, then 6), the code review and three probes are taken in.
+Status: draft 6, built. Two Opus reviews of the design (2026-12-15: 11 findings, then 6), the code review, the review of the gate legs and PR-892's probes are taken in.
+Draft 5 read a missing entry of the first test as an empty start. The probes refute that, so it is unknown again.
 
 ## The fault
 
@@ -24,12 +25,13 @@ Measured (`/coord/handoff/PR-882/onrun/run-1`, `/coord/handoff/PR-886/run-2`, ed
 - **A mutant that only a red, refused or timed-out first test hit stays as it is** (`no-coverage` or `error`, with today's note). See "Left out".
   A first test refused before it starts still has its own entry, with the login and `OnRun` lines in it, one-shot
   (`/coord/handoff/PR-886/raw2/out-2.txt`) and through the daemon (`/coord/handoff/PR-886/raw2/daemon.log`).
-- **An empty start is known.** Two cases, kept apart:
-  - *No entry* in al-runner's answer: the first test ran no statement at all, so nothing ran before it or in it. al-runner leaves an entry out only then
-    (read in its coverage.rs at c45721d7d: `.filter(|r| !r.coverage.is_empty())`).
-  - *An entry that gives LethAL an empty map*: the test ran lines, but none in the app under test.
-- **An unknown start is never silent.** When the answer's coverage is unavailable, or two entries have the first row's name, a warning names the codeunit. No case of this
-  is known. A green row with no entry stops the session, as before.
+- **An entry that gives LethAL an empty map is a known, empty start:** the test ran lines, but none in the app under test.
+- **No entry for the first row is an unknown start.** al-runner gives the first test of a codeunit request an entry in every measured case, so a missing one is a lost answer:
+  - an empty body: an entry without a file (`/coord/handoff/PR-892/rule.md`);
+  - a refused test, in a whole codeunit, in a batch and alone: an entry (`/coord/handoff/PR-892/probe5.out`);
+  - a test refused before it starts: an entry too (`/coord/handoff/PR-886/raw2/out-2.txt`, `raw2/daemon.log`).
+- **An unknown start is never silent.** When the first row has no entry, when two entries have its name, or when the answer's coverage is unavailable, a warning names the
+  codeunit. No case of this is known. A green row with no entry stops the session, as before.
 - **Only al-runner v3 has start lines.** The BC backends run one method per `RunTests`, with coverage on around it (read in the code, not run).
 
 Over-running is the price. The lines of the first test's own body also go to the other tests, because al-runner does not say which
@@ -49,7 +51,7 @@ The orchestrator asked for it if it is small. It is not, and it wins nothing on 
 1. **Start lines are data of their own. A row's own `entries` are never changed**: an empty answer stays empty (PR-882 counts them).
    - Every other row of the codeunit in the request names its first row: `CoverageMap.startedBy`, a method name.
    - The first row's lines are its own coverage. Where `v3BaselineCoverage` drops that (a timeout, the refusal text), the backend keeps it beside the verdict as
-     `startCoverage`, naming gaps included. A first row with no entry in a readable answer gets an empty `startCoverage`; its `coverage` stays absent. Nothing else reads that field.
+     `startCoverage`, naming gaps included. A first row with no entry gets no `startCoverage`. Nothing else reads that field.
    - A first row that the session does not measure (al-runner ran a test that discovery does not list) gets no baseline row. Then each later row of the codeunit
      keeps a copy of its lines as its own `startCoverage`, and that copy is read first. Only such codeunits store copies.
    - So each other codeunit's start is stored once. A copy on every row would add about 85 MB to PR-780's 48 MB.
@@ -123,6 +125,14 @@ No frozen baseline file changes: they hold verdicts and killing tests, and none 
 
 **Result** (2026-12-15, edge-c45721d7d, legs L1 and SR only, commit 8260f2c73): as predicted. Two red runs on a changed working tree: with `coveredByStart` switched off, L1 fails on the
 three missing marks and SR-first on all 4 rows, while SR's first session still passes; with the recheck switched off, SR fails because its 4 mutants survive.
+
+### Amendment 2 (2026-12-15): more pins for L1 and SR, before the next live run
+
+From an independent review. No figure above moves.
+
+- **L1:** a test that stands twice in a row's `coveringTests` fails.
+- **SR and SR-first:** amendment 4 of `docs/superpowers/specs/2026-11-29-pr537-shaped-survivor-recheck.md`. SR's rows have no `coveredByStart`; SR-first's four mutants are pinned by place and
+  operator, and its recheck by `baselineTests` 0; SR is judged before SR-first starts.
 
 ## Proof
 

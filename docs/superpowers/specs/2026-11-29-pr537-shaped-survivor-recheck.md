@@ -152,3 +152,15 @@ with the same settings, in its own folder, after SR's session. Both are judged b
 - warning set `al-runner-v3/SR-first` `["al-runner-v3-test-data-off"]`, for amendment 2's reason.
 
 It has no baseline file of its own: its judge pins every row. With R1431's fix reverted it must fail, because the recheck would do the killing again.
+
+## Amendment 4 (2026-12-15, before the next live run of the leg): more pins
+
+From an independent review. No figure of amendment 3 moves; both sources and both sha256 stay.
+
+- **SR:** no row has `coveredByStart`. Its first test runs none of the mutants' code.
+- **SR-first, which mutants:** it has no baseline file, so `judgeShapedFirst` pins the four by place and operator (`SR_MUTANT_SITES`), each with its own `mutantCode`:
+  `src/ShapedCalc.Codeunit.al` line 8 `lethal.empty-block`, line 9 `lethal.remove-assignment`, line 9 `lethal.shift-integer`, line 10 `lethal.return-value`. They are the four operators of SR's baseline
+  file, at their lines in `SR_FILES`; the target's source is the same in both sessions.
+- **SR-first, the recheck's `baselineTests` is 0.** Read in the code: with no target, `shaped-recheck.ts` returns before it starts a nested session.
+- **The order:** SR is judged, and its failures printed, before SR-first starts (`judgeShapedSessions`). When SR failed and SR-first throws, the leg is a gate failure that names SR's. When SR
+  passed, SR-first's error keeps its own class. This replaces "Both are judged before either fails the leg" for a second session that throws.

@@ -3,6 +3,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { V3LegFailure, judgeShapedSessions } from "../itest/al-runner-v3-gate";
 import {
   SR_FILES,
   SR_FIRST_FILES,
@@ -19,8 +20,19 @@ import {
 import { PENDING_FIRST_RECORD } from "../itest/baseline-guard";
 import { GATE_WARNINGS } from "../itest/gate-expected";
 
+/** The four mutants of `Compute`, by code. Written out here, so that the pinned list is not its own check. */
+const SITES: Readonly<Record<string, readonly [line: number, operatorName: string]>> = {
+  M0001: [8, "lethal.empty-block"],
+  M0002: [9, "lethal.remove-assignment"],
+  M0003: [9, "lethal.shift-integer"],
+  M0004: [10, "lethal.return-value"],
+};
+const site = (mutantCode: string) => {
+  const [line, operatorName] = SITES[mutantCode] ?? [0, "none"];
+  return { mutantCode, file: "src/ShapedCalc.Codeunit.al", line, operatorName };
+};
 const killed = (code: string) => ({
-  mutantCode: code,
+  ...site(code),
   verdict: "killed",
   killingTest: SR_KILLER,
   killReproduced: true,
@@ -54,6 +66,10 @@ describe("PR-537: leg SR", () => {
     ["an unreproduced kill", { killReproduced: false }],
     ["no shapedRecheck mark", { shapedRecheck: undefined }],
     ["another shaped codeunit", { shapedRecheck: { shapedCodeunits: ["Other Tests"] } }],
+    [
+      "a test added for its start lines",
+      { coveredByStart: [`${SR_SHAPED_CODEUNIT}.${SR_KILLER}`] },
+    ],
   ])("a row with %s fails", (_n, over) => {
     const [first, ...rest] = GOOD.mutants;
     if (first === undefined) throw new Error("no row");
@@ -107,8 +123,8 @@ describe("PR-537: leg SR", () => {
 
   describe("R1431: session SR-first, the pair alone", () => {
     const FIRST: SrReport = {
-      mutants: ["M0001", "M0002", "M0003", "M0004"].map((mutantCode) => ({
-        mutantCode,
+      mutants: ["M0001", "M0002", "M0003", "M0004"].map((code) => ({
+        ...site(code),
         verdict: "killed",
         killingTest: SR_KILLER,
         killReproduced: true,
@@ -155,6 +171,7 @@ describe("PR-537: leg SR", () => {
       for (const s of [
         { targets: 1, killed: 0, baselineTests: 2 },
         { targets: 0, killed: 1, baselineTests: 0 },
+        { targets: 0, killed: 0, baselineTests: 2 },
         { targets: 0, killed: 0, baselineTests: 0, skipped: "x" },
       ])
         expect(judge({ ...FIRST, shapedRecheck: s })[0]).toContain("SR-first: shapedRecheck");
@@ -163,6 +180,72 @@ describe("PR-537: leg SR", () => {
       expect(judge({ ...FIRST, validity: { caveats: ["shaped-recheck-kills"] } })).toEqual([
         "SR-first: the caveat shaped-recheck-kills is present",
       ]);
+    });
+
+    test("another mutant, one of them twice, or one code for two each fail", () => {
+      const [first, second, ...rest] = FIRST.mutants;
+      if (first === undefined || second === undefined) throw new Error("no rows");
+      for (const over of [
+        { file: "src/Other.Codeunit.al" },
+        { line: 9 },
+        { operatorName: "lethal.return-value" },
+        { line: second.line, operatorName: second.operatorName },
+      ]) {
+        const fails = judge({ ...FIRST, mutants: [{ ...first, ...over }, second, ...rest] });
+        expect(fails).toHaveLength(1);
+        expect(fails[0]).toStartWith("SR-first: the mutants are");
+      }
+      const oneCode = [first, { ...second, mutantCode: first.mutantCode }, ...rest];
+      expect(judge({ ...FIRST, mutants: oneCode })).toEqual([
+        "SR-first: a mutantCode stands twice: M0001, M0001, M0003, M0004",
+      ]);
+    });
+
+    describe("the leg's order (judgeShapedSessions)", () => {
+      const BAD: SrReport = { ...GOOD, validity: { caveats: [] } };
+      const CAVEAT = "SR: the caveat shaped-recheck-kills is missing";
+      /** What was logged, and what had been logged when the second session started. */
+      const leg = async (sr: SrReport, second: SrReport | Error) => {
+        const log: string[] = [];
+        let atSecond: string[] | undefined;
+        const end = await judgeShapedSessions(
+          async () => sr,
+          async () => {
+            atSecond = [...log];
+            if (second instanceof Error) throw second;
+            return second;
+          },
+          (line) => log.push(line),
+        ).then(
+          () => "pass" as const,
+          (e: unknown) => e,
+        );
+        return { log, atSecond, end };
+      };
+
+      test("both good pass, and either one bad fails the leg", async () => {
+        expect((await leg(GOOD, FIRST)).end).toBe("pass");
+        expect((await leg(GOOD, GOOD)).end).toBeInstanceOf(V3LegFailure);
+        const both = await leg(BAD, GOOD);
+        expect(both.end).toEqual(new V3LegFailure(CAVEAT));
+        expect(both.log.some((l) => l.includes("SR-first:"))).toBe(true);
+      });
+
+      test("SR's failures are printed before the second session starts", async () => {
+        expect((await leg(BAD, FIRST)).atSecond).toEqual([`    - ${CAVEAT}`]);
+      });
+
+      test("a throw in the second session does not hide SR's failure", async () => {
+        const { log, end } = await leg(BAD, new Error("boom"));
+        expect(end).toBeInstanceOf(V3LegFailure);
+        expect((end as Error).message).toBe(CAVEAT);
+        expect(log.at(-1)).toContain("SR-first: the session threw: Error: boom");
+      });
+
+      test("with SR good, the second session's error goes on as it is", async () => {
+        const boom = new Error("boom");
+        expect((await leg(GOOD, boom)).end).toBe(boom);
+      });
     });
 
     // What the live gate reported on SR's old table when the fix landed, and what each judge says of the other's report.

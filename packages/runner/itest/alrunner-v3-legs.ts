@@ -925,11 +925,24 @@ export const SR_FIRST_SOURCES_SHA256 =
  * pair's two and the new first test.
  */
 export const SR_BASELINE_TESTS = 3;
+/**
+ * Pre-committed (amendment 4): the mutants of `Compute`, `<file>:<line> <operator>`, sorted. SR's baseline file holds the same
+ * four by key; SR-first has no such file, so its judge compares them here.
+ */
+export const SR_MUTANT_SITES: readonly string[] = [
+  "src/ShapedCalc.Codeunit.al:10 lethal.return-value",
+  "src/ShapedCalc.Codeunit.al:8 lethal.empty-block",
+  "src/ShapedCalc.Codeunit.al:9 lethal.remove-assignment",
+  "src/ShapedCalc.Codeunit.al:9 lethal.shift-integer",
+];
 
 /** The report fields SR's judge reads. */
 export interface SrReport {
   readonly mutants: readonly {
     readonly mutantCode: string;
+    readonly file: string;
+    readonly line: number;
+    readonly operatorName: string;
     readonly verdict: string;
     readonly killingTest?: string;
     readonly killReproduced?: boolean;
@@ -946,10 +959,11 @@ export interface SrReport {
 }
 
 /**
- * SR's pre-committed table (amendments 1 and 3). Returns every failure, each starting `SR:`. Pure, so it is red-checked offline:
+ * SR's pre-committed table (amendments 1, 3 and 4). Returns every failure, each starting `SR:`. Pure, so it is red-checked offline:
  *  - the generated sources' sha256 is `SR_SOURCES_SHA256`;
  *  - exactly `SR_MUTANTS` mutants, each `killed` by `SR_KILLER`, reproduced, with `shapedRecheck` naming exactly
  *    `SR_SHAPED_CODEUNIT` (the main pass under `auto` left each `survived`; the recheck killed it);
+ *  - no mutant has `coveredByStart` (R1431): the first test runs none of their code;
  *  - `shapedRecheck`: targets 4, killed 4, the nested baseline `SR_BASELINE_TESTS` tests, not skipped; the caveat
  *    `shaped-recheck-kills`.
  */
@@ -975,6 +989,10 @@ export function judgeShapedLeg(r: SrReport, sourcesSha256: string): readonly str
       fails.push(
         `SR: ${m.mutantCode} is ${m.verdict} by ${m.killingTest ?? "no test"} (reproduced ${String(m.killReproduced)}, shapedRecheck ${JSON.stringify(m.shapedRecheck?.shapedCodeunits ?? null)}), pre-committed killed by ${SR_KILLER}, reproduced, shapedRecheck [${SR_SHAPED_CODEUNIT}]`,
       );
+    if (m.coveredByStart !== undefined)
+      fails.push(
+        `SR: ${m.mutantCode} has coveredByStart ${JSON.stringify(m.coveredByStart)}, pre-committed none (R1431)`,
+      );
   }
   const s = r.shapedRecheck;
   if (
@@ -993,12 +1011,13 @@ export function judgeShapedLeg(r: SrReport, sourcesSha256: string): readonly str
 }
 
 /**
- * R1431: the pre-committed table of session `SR_FIRST_SESSION` (amendment 3), each failure starting `SR-first:`. Pure. The
+ * R1431: the pre-committed table of session `SR_FIRST_SESSION` (amendments 3 and 4), each failure starting `SR-first:`. Pure. The
  * setup runs in the codeunit's first test, so the main pass itself must run `SR_KILLER` against the setup's mutants:
  *  - the generated sources' sha256 is `SR_FIRST_SOURCES_SHA256`;
  *  - exactly `SR_MUTANTS` mutants, each `killed` by `SR_KILLER`, reproduced, with no `shapedRecheck` mark and with
  *    `coveredByStart` exactly that test;
- *  - the recheck ran (not skipped) and had 0 targets; no caveat `shaped-recheck-kills`.
+ *  - they are exactly `SR_MUTANT_SITES`, each with a `mutantCode` of its own;
+ *  - the recheck ran (not skipped), had 0 targets and so no nested baseline (0 tests); no caveat `shaped-recheck-kills`.
  */
 export function judgeShapedFirst(r: SrReport, sourcesSha256: string): readonly string[] {
   const fails: string[] = [];
@@ -1010,6 +1029,14 @@ export function judgeShapedFirst(r: SrReport, sourcesSha256: string): readonly s
     );
   if (r.mutants.length !== SR_MUTANTS)
     fails.push(`${at} ${r.mutants.length} mutant(s), pre-committed ${SR_MUTANTS}`);
+  const sites = r.mutants.map((m) => `${m.file}:${m.line} ${m.operatorName}`).sort();
+  if (JSON.stringify(sites) !== JSON.stringify(SR_MUTANT_SITES))
+    fails.push(
+      `${at} the mutants are ${JSON.stringify(sites)}, pre-committed ${JSON.stringify(SR_MUTANT_SITES)}`,
+    );
+  const codes = r.mutants.map((m) => m.mutantCode);
+  if (new Set(codes).size !== codes.length)
+    fails.push(`${at} a mutantCode stands twice: ${codes.join(", ")}`);
   for (const m of r.mutants)
     if (
       m.verdict !== "killed" ||
@@ -1022,9 +1049,15 @@ export function judgeShapedFirst(r: SrReport, sourcesSha256: string): readonly s
         `${at} ${m.mutantCode} is ${m.verdict} by ${m.killingTest ?? "no test"} (reproduced ${String(m.killReproduced)}, shapedRecheck ${JSON.stringify(m.shapedRecheck ?? null)}, coveredByStart ${JSON.stringify(m.coveredByStart ?? null)}), pre-committed killed by ${SR_KILLER} in the main pass, reproduced, no shapedRecheck, coveredByStart [${killer}] (R1431)`,
       );
   const s = r.shapedRecheck;
-  if (s === undefined || s.targets !== 0 || s.killed !== 0 || s.skipped !== undefined)
+  if (
+    s === undefined ||
+    s.targets !== 0 ||
+    s.killed !== 0 ||
+    s.baselineTests !== 0 ||
+    s.skipped !== undefined
+  )
     fails.push(
-      `${at} shapedRecheck is ${JSON.stringify(s ?? null)}, pre-committed targets 0, killed 0, not skipped`,
+      `${at} shapedRecheck is ${JSON.stringify(s ?? null)}, pre-committed targets 0, killed 0, baselineTests 0, not skipped`,
     );
   if (r.validity.caveats.includes("shaped-recheck-kills"))
     fails.push(`${at} the caveat shaped-recheck-kills is present`);
