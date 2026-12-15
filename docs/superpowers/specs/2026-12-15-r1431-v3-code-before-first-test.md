@@ -1,6 +1,7 @@
 # R1431: al-runner v3, code that runs before a codeunit's first test (PR-886)
 
-Status: draft 5, built. Two Opus reviews of the design (2026-12-15: 11 findings, then 6), the code review and three probes are taken in.
+Status: draft 6, built. Two Opus reviews of the design (2026-12-15: 11 findings, then 6), the code review, the review of the gate legs and PR-892's probes are taken in.
+Draft 5 read a missing entry of the first test as an empty start. The probes refute that, so it is unknown again.
 
 ## The fault
 
@@ -24,12 +25,13 @@ Measured (`/coord/handoff/PR-882/onrun/run-1`, `/coord/handoff/PR-886/run-2`, ed
 - **A mutant that only a red, refused or timed-out first test hit stays as it is** (`no-coverage` or `error`, with today's note). See "Left out".
   A first test refused before it starts still has its own entry, with the login and `OnRun` lines in it, one-shot
   (`/coord/handoff/PR-886/raw2/out-2.txt`) and through the daemon (`/coord/handoff/PR-886/raw2/daemon.log`).
-- **An empty start is known.** Two cases, kept apart:
-  - *No entry* in al-runner's answer: the first test ran no statement at all, so nothing ran before it or in it. al-runner leaves an entry out only then
-    (read in its coverage.rs at c45721d7d: `.filter(|r| !r.coverage.is_empty())`).
-  - *An entry that gives LethAL an empty map*: the test ran lines, but none in the app under test.
-- **An unknown start is never silent.** When the answer's coverage is unavailable, or two entries have the first row's name, a warning names the codeunit. No case of this
-  is known. A green row with no entry stops the session, as before.
+- **An entry that gives LethAL an empty map is a known, empty start:** the test ran lines, but none in the app under test.
+- **No entry for the first row is an unknown start.** al-runner gives the first test of a codeunit request an entry in every measured case, so a missing one is a lost answer:
+  - an empty body: an entry without a file (`/coord/handoff/PR-892/rule.md`);
+  - a refused test, in a whole codeunit, in a batch and alone: an entry (`/coord/handoff/PR-892/probe5.out`);
+  - a test refused before it starts: an entry too (`/coord/handoff/PR-886/raw2/out-2.txt`, `raw2/daemon.log`).
+- **An unknown start is never silent.** When the first row has no entry, when two entries have its name, or when the answer's coverage is unavailable, a warning names the
+  codeunit. No case of this is known. A green row with no entry stops the session, as before.
 - **Only al-runner v3 has start lines.** The BC backends run one method per `RunTests`, with coverage on around it (read in the code, not run).
 
 Over-running is the price. The lines of the first test's own body also go to the other tests, because al-runner does not say which
@@ -49,7 +51,7 @@ The orchestrator asked for it if it is small. It is not, and it wins nothing on 
 1. **Start lines are data of their own. A row's own `entries` are never changed**: an empty answer stays empty (PR-882 counts them).
    - Every other row of the codeunit in the request names its first row: `CoverageMap.startedBy`, a method name.
    - The first row's lines are its own coverage. Where `v3BaselineCoverage` drops that (a timeout, the refusal text), the backend keeps it beside the verdict as
-     `startCoverage`, naming gaps included. A first row with no entry in a readable answer gets an empty `startCoverage`; its `coverage` stays absent. Nothing else reads that field.
+     `startCoverage`, naming gaps included. A first row with no entry gets no `startCoverage`. Nothing else reads that field.
    - A first row that the session does not measure (al-runner ran a test that discovery does not list) gets no baseline row. Then each later row of the codeunit
      keeps a copy of its lines as its own `startCoverage`, and that copy is read first. Only such codeunits store copies.
    - So each other codeunit's start is stored once. A copy on every row would add about 85 MB to PR-780's 48 MB.
@@ -98,11 +100,41 @@ tests runs the mutated code (it would cover the mutant already), and that code k
 | T | `DataMain` line 22, condition-true | `BlankNoValidateFails` | the codeunit's other green tests |
 
 **Mutants that get `coveredByStart`** (killed + survived): S1, S1E, its two worker runs, ED, DB, K and X's S1 run 3 + 0; L1 2 + 1; MO, MOE 5 + 1; N1, N1E, N1S 4 + 0; WR, WRE 4 + 3;
-T 5 + 1; D1c 12 + 0; TC's three sessions 2 + 0 each. ISO and DBI 3 + 0, or 0 where the codeunit's baseline ran each test alone. None in D1, RC, SR, Y-A, Y-B, DBM, DBI's worker runs and X (d).
-The scan does not see a first test that is not green, or one that only the object fallback adds. A difference from these counts is read and explained before the gate is called a pass.
+T 5 + 1; D1c 12 + 0; TC-on and TC-off 2 + 0; SR-first 4 + 0.
+None in: ISO, DBI, DBI's worker runs and TC-alone (each test is its own request); D1 (no line coverage); Y-A, Y-B and DBM (one test per codeunit); RC and X (d) (the first tests run no mutant's
+code); SR (its new first test runs none either).
+*Corrected after the red run on f0d64abdc and before the next one.* The first version said "none" for SR, because the scan read SR's report after the recheck, where the second test was already in the list.
+It also said 2 + 0 for TC-alone, and left ISO and DBI open. These counts are exact: `check_legs.py` compares every session's report with them and with the control, and any difference is a stop.
 
 **Pinned serve counts do not move:** a mutant's tests of one codeunit go in one entry. Not pinned, may move: the tests left out of an entry, TC-on's cut entries (10, at most 12), durations.
 **No new warning:** every first test in the fixtures has a coverage entry.
+
+### Amendment 1 (2026-12-15): legs L1 and SR, before any live run of the changed legs
+
+The full gate on f0d64abdc failed in L1 and SR (`/coord/handoff/PR-886/v3-gate.f0d64abdc-red.log`). No verdict and no killing test moved. Two pins were behind the fix:
+
+- **L1** compares each row's full `coveringTests` with a table that was written before `coveredByStart`. The table stays as it is. The v3 leg now compares it without the tests that the row's own
+  `coveredByStart` marks, and compares the marks with a list of their own, per row and exactly. Expected: 0/M0001, 0/M0002 and 0/M0003 (the three `LayoutAlpha` rows) have
+  `Layout Tests.GrowAboveTen` and `Layout Tests.TwiceOfThree`; the other 8 rows have none. A marked test that the row does not list as covering fails too.
+- **SR** expects its 4 mutants to survive the main pass, so that the recheck kills them. Its pair runs the setup in the codeunit's first test, so the fix kills them in the main pass. SR's app gets a
+  first test that does not run the setup. The pair as it was becomes a second session of the leg, `SR-first`: its 4 mutants are killed by `B_ValueIsRight` in the main pass, with
+  `coveredByStart` exactly `[Shaped Pair Tests.B_ValueIsRight]`, and the recheck has 0 targets. It holds this fix in the real al-runner.
+  All figures and both sha256: `docs/superpowers/specs/2026-11-29-pr537-shaped-survivor-recheck.md`, amendment 3.
+
+No frozen baseline file changes: they hold verdicts and killing tests, and none of those moves.
+
+**Result** (2026-12-15, edge-c45721d7d, legs L1 and SR only, commit 8260f2c73): as predicted. Two red runs on a changed working tree: with `coveredByStart` switched off, L1 fails on the
+three missing marks and SR-first on all 4 rows, while SR's first session still passes; with the recheck switched off, SR fails because its 4 mutants survive.
+
+### Amendment 2 (2026-12-15): more pins for L1 and SR, before the next live run
+
+From an independent review. No figure above moves.
+
+- **L1:** a test that stands twice in a row's `coveringTests` fails.
+- **SR and SR-first:** amendment 4 of `docs/superpowers/specs/2026-11-29-pr537-shaped-survivor-recheck.md`. SR's rows have no `coveredByStart`; SR-first's four mutants are pinned by place and
+  operator, and its recheck by `baselineTests` 0; SR is judged before SR-first starts.
+
+**Result** (2026-12-15, edge-c45721d7d, legs L1 and SR only, commit 12d56b5f9): as predicted.
 
 ## Proof
 
@@ -114,6 +146,8 @@ The scan does not see a first test that is not green, or one that only the objec
   - reach undecided for an added test, and still reached when the added test comes before the one that hit the line; the order against the ledger;
   - a format 3 snapshot not reused; a stored baseline that passes its re-check.
 - Live on v3: the probe's login, `OnRun` and trigger variants. Every mutant that the checking test can see is `killed` in both orders.
+  Done on e00abc607 with edge-c45721d7d (`/coord/handoff/PR-886/run-3.log`, `trigger-3.log`). With the checking test second, wrong survivors before and after: login 8 and 0, `OnRun` 6 and 0,
+  trigger 5 and 0; with a refused first test 2 and 0. When no test checks the result, all 7 still read `survived`.
 - **Leg C pins what this rests on:** `OnRun` lines and login lines are under the codeunit's first test and no other, for a first test that is green, red, refused or
   stopped at the CPU limit, one-shot and through the daemon. lethal-code adds it (shared with PR-882).
 - DO: the next full run. 176 login mutants read `survived` in PR-780's run; that run says how many were wrong. In PR-780 no tail test was unstable, so no

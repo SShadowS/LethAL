@@ -15,7 +15,7 @@ no report, exit code 1.
 | Answer | Errors | What the report says |
 |---|---|---|
 | **stand** | refused batch, a dirty warm-up, mixed hashes, two failed `run()` calls, a daemon that did not start, wrong seed, a test named twice, request shape guards, coverage join, a later batch's compile refusal or refused baseline, the one-shot fallback | the verdicts recorded before it stand |
-| **doubtful** | files changed after the compile check, a dependency that was left out | the batch is invalidated (`batch-invalidated`, report and store, its baseline snapshot dropped), with the number of rows |
+| **doubtful** | files changed after the compile check, a test app that changed between two batches (`TestAppDriftedError`, R495), a dependency that was left out | the batch is invalidated (`batch-invalidated`, report and store, its baseline snapshot dropped), with the number of rows |
 | **unknown** | a new daemon's warm-up that disagrees with the baseline, a missing dependency, a test app error (each may be the first sign of a change on the machine that no file check covers), and everything else, so also a new error type or a new refusal code | they are kept, but LethAL cannot say whether the last ones are sound |
 
 **Which batches a doubtful error takes back:** the current one. While that has no verdict of its own yet, also every batch back to the last one that has: the last requests before the error were that batch's.
