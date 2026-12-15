@@ -75,11 +75,28 @@ not know can now stop a session there too. That is loud, so it is accepted.
 | `survived` | `killed` | any |
 | `survived` | `error`, `timeout-killed` | only when the test that decides it is in `coveredByStart` (refused or stopped under the mutant, or a test the cut made unstable) |
 
-Anything else is a BLOCK. The number of test runs and requests moves in every v3 leg where a codeunit has two green tests or more.
-Before the gate runs, each leg is scanned per mutant from its stored report, and the expected figures are written here.
+Anything else is a BLOCK.
 
-No gate fixture has code in a test codeunit's `OnRun`, or app code at login. That alone does not prove that no gate verdict moves: the first test's body lines spread too,
-and a later test can fail on what the first test left behind under the mutant. The scan names each mutant that can move.
+### The v3 gate, predicted before any run on this branch (2026-12-15)
+
+From a control run of every leg but C on master 18d9cb95a (edge-c45721d7d, all PASS), scanned per mutant: `/coord/handoff/PR-886/base-legs`, `scan.py`, `scan.out`.
+
+**No verdict and no killing test moves, in any leg.** A killed mutant keeps its killer, because its own covering tests are tried first. Six different survivors get extra tests. None of those
+tests runs the mutated code (it would cover the mutant already), and that code keeps nothing after the first test:
+
+| legs | survivor | covered by | added |
+|---|---|---|---|
+| L1 | `LayoutAlpha` line 5, conditional-boundary | `AlphaIsBig` | 2 tests |
+| MO, MOE | `MultiPair` line 13, conditional-boundary | `ReachedBothWays` | 1 test |
+| WR, WRE | `WrappedTop` line 8 (condition-true, conditional-boundary) and line 10 (return-value) | `GrowTop` | the codeunit's other green tests |
+| T | `DataMain` line 22, condition-true | `BlankNoValidateFails` | the codeunit's other green tests |
+
+**Mutants that get `coveredByStart`** (killed + survived): S1, S1E, its two worker runs, ED, DB, K and X's S1 run 3 + 0; L1 2 + 1; MO, MOE 5 + 1; N1, N1E, N1S 4 + 0; WR, WRE 4 + 3;
+T 5 + 1; D1c 12 + 0; TC's three sessions 2 + 0 each. ISO and DBI 3 + 0, or 0 where the codeunit's baseline ran each test alone. None in D1, RC, SR, Y-A, Y-B, DBM, DBI's worker runs and X (d).
+The scan does not see a first test that is not green, or one that only the object fallback adds. A difference from these counts is read and explained before the gate is called a pass.
+
+**Pinned serve counts do not move:** a mutant's tests of one codeunit go in one entry. Not pinned, may move: the tests left out of an entry, TC-on's cut entries (10, at most 12), durations.
+**No new warning:** every first test in the fixtures has a coverage entry.
 
 ## Proof
 
