@@ -2376,13 +2376,13 @@ describe("M1 (build review r1): a warm-up row R612 does not keep refuses by name
     const exceeded = (secs: number) => `Test exceeded ${secs}s timeout.`;
 
     // Red: compare the rows with their seconds.
-    test("other seconds are no disagreement: warmup-dirty, with the test, the way out, and earlier verdicts stand", async () => {
+    test("other seconds are no disagreement: warmup-dirty, with the test and the way out; no claim that earlier verdicts stand", async () => {
       const err = await stop(underNone(exceeded(120)), underNone(exceeded(60)));
       expect(String(err)).toContain("al-runner-v3-entries-warmup-dirty");
       expect(String(err)).toContain(`Codeunit${CU}.B`);
       expect(String(err)).toContain("--tests-only <glob>");
       expect(String(err)).toContain("--exclude-test is refused");
-      expect(lateErrorTrust(err)).toBe("stand");
+      expect(lateErrorTrust(err)).toBe("unknown");
     });
 
     // Red: leave a codeunit with a timeout out of the compare.

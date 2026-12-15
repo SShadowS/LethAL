@@ -42,11 +42,12 @@ export type LateErrorTrust = "stand" | "doubtful" | "unknown";
  * The refusals of an entries answer that were judged one by one; a new code is `unknown` until it is.
  * Judged and NOT here: `al-runner-v3-entries-warmup-disagrees`. A new daemon that answers the baseline differently may
  * be the first sign of a change on this machine that no file check covers (a package folder al-runner also searches).
+ * Nor `al-runner-v3-entries-warmup-dirty` (R1433): a warm-up is compared with its own batch's baseline only, so the test
+ * that times out or is refused here may have passed in an earlier batch, before such a change.
  */
 const STANDING_CODES: ReadonlySet<string> = new Set([
   "al-runner-v3-entries-batch-refused",
   "al-runner-v3-entries-no-baseline-rows",
-  "al-runner-v3-entries-warmup-dirty",
   "al-runner-v3-resources-hash-mixed",
 ]);
 

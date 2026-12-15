@@ -27,7 +27,6 @@ describe("PR-887: the trust of a late error", () => {
     for (const code of [
       "al-runner-v3-entries-batch-refused",
       "al-runner-v3-entries-no-baseline-rows",
-      "al-runner-v3-entries-warmup-dirty",
       "al-runner-v3-resources-hash-mixed",
     ])
       expect(lateErrorTrust(new AlRunnerV3EntriesRefusedError(code, "x"))).toBe("stand");
@@ -60,9 +59,10 @@ describe("PR-887: the trust of a late error", () => {
   });
 
   // Each can be the first sign of a change that no file check covers.
-  test("a warm-up that disagrees with the baseline, a dependency gone and a test app error are unknown", () => {
+  test("a warm-up that disagrees with the baseline or is dirty, a dependency gone and a test app error are unknown", () => {
     for (const e of [
       new AlRunnerV3EntriesRefusedError("al-runner-v3-entries-warmup-disagrees", "x"),
+      new AlRunnerV3EntriesRefusedError("al-runner-v3-entries-warmup-dirty", "x"),
       new AlRunnerV3DependencyMissingError({ apps: ["D"], declared: 1, withoutSource: false }, "x"),
       new TestAppError("compile-failed", "x"),
     ])
