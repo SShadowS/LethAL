@@ -323,6 +323,36 @@ const plainCoverage: CoverageFn = (_m, cu, _active, testDir) => ({
   })),
 });
 
+/** PR-892: `plainCoverage` with no entry for these tests and their hits gone from the totals too. `over`: a codeunit
+ *  whose first test's line has one hit more in the totals than in the entries. */
+const without =
+  (tests: readonly string[], over?: number): CoverageFn =>
+  (m, cu, active, testDir) => {
+    const d = plainCoverage(m, cu, active, testDir) as {
+      coverage: { file: string; statements: { line: number; hits: number }[] }[];
+      perTestCoverage: { test: string; coverage: { statements: { line: number }[] }[] }[];
+    };
+    const kept = d.perTestCoverage.filter((e) => !tests.includes(e.test));
+    const ran = kept.flatMap((e) => e.coverage.flatMap((f) => f.statements.map((s) => s.line)));
+    return {
+      coverage: d.coverage.map((f) => ({
+        file: f.file,
+        statements: f.statements.map(({ line }) => ({
+          line,
+          hits: (ran.includes(line) ? 1 : 0) + (cu === over && line === 7 ? 1 : 0),
+        })),
+      })),
+      perTestCoverage: kept,
+    };
+  };
+/** PR-892: `ref` with the place discovery gives it in `testAl`'s file. */
+const located = (t: TestMethodRef): TestMethodRef => ({
+  ...t,
+  file: `Tests${t.codeunitId}.Codeunit.al`,
+  line: 6 + 5 * (SUITE_METHODS[t.codeunitId] ?? []).indexOf(t.method),
+});
+const EMPTY_B = `Codeunit${CU}.B`;
+
 /** §6 coverage of the SLEEPER target: line 5 listed, hit by A only when `hit`. */
 const sleepCoverage =
   (hit = false): CoverageFn =>
@@ -8489,6 +8519,117 @@ describe("R948 A: the baseline through one daemon", () => {
       expect(measured?.startCoverage).toBeUndefined();
     });
 
+  for (const baselineBatching of [false, true])
+    test(`PR-892: a test that ran nothing through the daemon, and the sums are the whole answer's (batched: ${baselineBatching})`, async () => {
+      const run = (over?: number) =>
+        dbRig({
+          suite: SUITE3.map(located),
+          serve: { coverage: without([EMPTY_B], over) },
+          oneShotCoverage: without([EMPTY_B]),
+          extra: { coverage: "al-runner" },
+          seams: { baselineBatching, baselineBatchSize: 2 },
+        }).then(async (r) => {
+          const v = await baseline(r.b, SUITE3.map(located));
+          expect(r.serve.requests.some((q) => q.body.test === undefined)).toBe(baselineBatching);
+          expect(r.b.daemonBaselineReport()?.dropped).toBeUndefined();
+          expect(oneShotCodeunits(r)).not.toContain(String(CU)); // B's answer is the daemon's
+          return v;
+        });
+      const b = (await run())[1];
+      expect(b?.outcome).toBe("pass");
+      expect(b?.coverage).toEqual({ granularity: "line", entries: [], startedBy: "A" });
+      // One hit too many in CU2's lines. A batch holds both codeunits in one answer, so it proves nothing for B either.
+      if (baselineBatching)
+        await expect(run(CU2)).rejects.toThrow(
+          /no per-test coverage for Codeunit79100\.B: the hits of all tests .*Tests79101\.Codeunit\.al line 7 has 1 hit/,
+        );
+      else expect((await run(CU2))[1]?.outcome).toBe("pass");
+    });
+
+  test("PR-892: the first test of a batch's SECOND codeunit is a first test too", async () => {
+    // Only CU3 is cross-checked here, so CU2's answer is the batch's own.
+    const suite = [ref("D", CU3), ...SUITE2].map(located);
+    const lost = without([`Codeunit${CU2}.C`]);
+    const r = await dbRig({
+      suite,
+      serve: { coverage: lost },
+      oneShotCoverage: lost,
+      extra: { coverage: "al-runner" },
+      seams: { baselineBatching: true, baselineBatchSize: 3 },
+    });
+    await expect(baseline(r.b, suite)).rejects.toThrow(
+      `no per-test coverage for Codeunit${CU2}.C: it is the first test of its codeunit`,
+    );
+  });
+
+  test("PR-892: the cross-check compares what al-runner sent: no entry in both is equal, in one only is a difference", async () => {
+    const suite = SUITE1.map(located); // one codeunit, so it is the sample
+    const withEmptyEntry: CoverageFn = (m, cu, active, testDir) => {
+      const d = without([EMPTY_B])(m, cu, active, testDir) as { perTestCoverage: unknown[] };
+      return { ...d, perTestCoverage: [...d.perTestCoverage, { test: EMPTY_B, coverage: [] }] };
+    };
+    for (const [oneShotCoverage, same] of [
+      [without([EMPTY_B]), true],
+      [withEmptyEntry, false],
+    ] as const) {
+      const seen: [string, string][] = [];
+      const r = await dbRig({
+        suite,
+        serve: { coverage: without([EMPTY_B]) },
+        oneShotCoverage,
+        extra: { coverage: "al-runner" },
+        notify: (code, line) => void seen.push([code, line]),
+      });
+      const v = await baseline(r.b, suite);
+      expect(v.map((x) => x.outcome)).toEqual(["pass", "pass"]);
+      expect(oneShotCodeunits(r)).toContain(String(CU));
+      const notices = dropNotice(seen).map(([, line]) => line);
+      if (same) expect(notices).toEqual([]);
+      else expect(notices[0]).toContain("coverage entry only in the one-shot answer");
+    }
+  });
+
+  // A hidden test (al-runner runs it and reports no row) would take lines that no entry and no total shows.
+  test("PR-892: no baseline request with coverage can hide a test", async () => {
+    const forms = new Set<string>();
+    const look = async (o: RigOpts) => {
+      const r = await dbRig({ ...o, extra: { coverage: "al-runner", ...o.extra } });
+      await baseline(r.b, SUITE3);
+      for (const { body } of r.serve.requests) {
+        if (body.coverage !== true) continue;
+        const left = (body.excludeTests as string[] | undefined) ?? [];
+        if (body.test === undefined) {
+          expect(left.length).toBeGreaterThan(0);
+          for (const x of left) expect(x).toMatch(/^Codeunit\d+\.$/); // whole codeunits only
+          forms.add("daemon: batch");
+        } else if (/^Codeunit\d+\.$/.test(String(body.test))) {
+          expect(left).toEqual([]);
+          forms.add("daemon: codeunit");
+        } else {
+          expect(body.runSelectedOnly).toBe(true);
+          forms.add("daemon: one test");
+        }
+      }
+      for (const argv of r.one.calls) {
+        if (!argv.includes("--coverage-json")) continue;
+        const one = argv.includes("--test-exact");
+        expect(argv.includes("--run-selected-only")).toBe(one);
+        expect(argv.includes("--codeunit")).toBe(!one);
+        forms.add(one ? "one-shot: one test" : "one-shot: codeunit");
+      }
+    };
+    await look({ seams: { baselineBatching: false } });
+    await look({ seams: { baselineBatching: true, baselineBatchSize: 2 } });
+    await look({ extra: { isolateTests: true } });
+    expect([...forms].sort()).toEqual([
+      "daemon: batch",
+      "daemon: codeunit",
+      "daemon: one test",
+      "one-shot: codeunit",
+      "one-shot: one test",
+    ]);
+  });
+
   /**
    * R988: the baseline keeps each call's coverage without its unhit statements (v3 lists every
    * statement of the called codeunit's reach, nearly all unhit: DO, 67 MB a request), and the verdicts
@@ -12099,6 +12240,33 @@ describe("PR-21 (L5): re-check of a reused serve baseline", () => {
         (rs as Record<string, unknown>[]).map((x) => [x.method, x.status, x.notRun, x.message]),
       ]);
     expect(shape(r2)).toEqual(shape(r1));
+  });
+
+  test("PR-892: a stored row of a test that ran nothing equals the same answer again; without the proof it differs", async () => {
+    const suite = SUITE1.map(located);
+    const session = (coverage: CoverageFn) =>
+      rig({
+        suite,
+        appExtra: { publisher: PUB },
+        extra: { coverage: "al-runner" },
+        serve: { coverage },
+        oneShotCoverage: coverage,
+      });
+    const r1 = await session(without([EMPTY_B]));
+    const stored = new Map(
+      (await baseline(r1.b, suite)).map((v) => [
+        `codeunit${v.ref.codeunitId}.${v.ref.method}`.toLowerCase(),
+        baselineCoverageText(v),
+      ]),
+    );
+    const state = JSON.parse(JSON.stringify(await r1.b.baselineState()));
+    const again = async (coverage: CoverageFn) => {
+      const r2 = await session(coverage);
+      r2.b.baselinePhase(true);
+      return r2.b.recheckReusedBaseline(state, stored, 1000);
+    };
+    expect(await again(without([EMPTY_B]))).toBeUndefined();
+    expect(await again(without([EMPTY_B], CU))).toContain("B's coverage differs");
   });
 
   test("PR-98: after lanes(2) the re-check runs on lane 0 and imports the rows; lane 1 holding a daemon throws by name", async () => {

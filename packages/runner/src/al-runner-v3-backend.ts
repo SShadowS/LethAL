@@ -126,6 +126,7 @@ import {
   v3ContractSummary,
   v3DefectWarnings,
 } from "./al-runner-v3-contract";
+import { bodyUnproven, missingEntryRefusal, missingEntryUnproven } from "./al-runner-v3-empty-test";
 import {
   AlRunnerV3EntriesRefusedError,
   ENTRIES_CHUNK_CAP,
@@ -152,7 +153,6 @@ import {
   serveRow,
   withoutThrough,
 } from "./al-runner-v3-entries";
-import { bodyUnproven, missingEntryRefusal, missingEntryUnproven } from "./al-runner-v3-empty-test";
 import { type V3EnvironmentChoice, V3EnvironmentUnknownError } from "./al-runner-v3-environment";
 import {
   AlRunnerV3UngatedBuildError,
