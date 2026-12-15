@@ -120,7 +120,9 @@ const prefetch = (r: LanesRig, mutant: string, refs: readonly ReturnType<typeof 
   });
 
 /** What a walk reads of a verdict (never wall time). */
-const IGNORED = ["durationMs", "measuredDurationMs", "callId"]; // reportedStopMs decides R517's confirm: compared
+// reportedStopMs decides R517's confirm: compared. PR-885: `echoOnlyCut` says which ANSWER a pass came from (a cut pack's
+// passes rest on its echo, a whole alone answer's do not), so the two walks may differ in it: `marked` pins it.
+const IGNORED = ["durationMs", "measuredDurationMs", "callId", "echoOnlyCut"];
 const sum = (v: TestVerdict) => [
   v.ref.method,
   v.outcome,
@@ -135,10 +137,19 @@ async function start(r: LanesRig, m: string, order: readonly ReturnType<typeof r
   await prefetch(r, m, order);
   await r.b.activate(m);
 }
-async function walk(r: LanesRig, m: string, order: readonly ReturnType<typeof ref>[]) {
+async function walk(
+  r: LanesRig,
+  m: string,
+  order: readonly ReturnType<typeof ref>[],
+  marked: string[] = [],
+) {
   await start(r, m, order);
   const out: string[][] = [];
-  for (const t of order) out.push(sum(await r.b.run(t, OPTS)));
+  for (const t of order) {
+    const v = await r.b.run(t, OPTS);
+    if (v.echoOnlyCut === true) marked.push(t.method);
+    out.push(sum(v));
+  }
   return out;
 }
 
@@ -163,11 +174,12 @@ async function both(m: string, order: readonly ReturnType<typeof ref>[], stopGro
     ...(stopGroups === true ? { stopGroups } : {}),
   });
   await baseline(off);
-  const a = await walk(on, m, order);
+  const marked: string[] = [];
+  const a = await walk(on, m, order, marked);
   const b = await walk(off, m, order);
   expect(a).toEqual(b);
   expect(others(on)).toEqual(others(off));
-  return { on, off, verdicts: a };
+  return { on, off, verdicts: a, marked };
 }
 
 describe("PR-344: one send for a mutant's tail alone calls", () => {
@@ -190,7 +202,8 @@ describe("PR-344: one send for a mutant's tail alone calls", () => {
   });
 
   test("1c: a timeout at entry j > 0: the pack records no cut, entries after it go alone, the walk is the unpacked walk", async () => {
-    const { on, off, verdicts } = await both("M0003", [A, C, B, D, E]);
+    const { on, off, verdicts, marked } = await both("M0003", [A, C, B, D, E]);
+    expect(marked).toEqual(["C"]); // PR-885: read from the cut pack
     expect(verdicts.find((v) => v[0] === "D")?.[1]).toBe("timeout");
     // B sits between C and D: a pack that marked D's timeout would route B alone (a request, a selection)
     expect(verdicts.find((v) => v[0] === "B")?.[3]).toBe("");
@@ -234,7 +247,8 @@ describe("PR-344: one send for a mutant's tail alone calls", () => {
   });
 
   test("5: a cut at entry j > 0: entries before it are read from the store, j and later are sent alone", async () => {
-    const { on, off } = await both("M0008", [A, C, D, E]);
+    const { on, off, marked } = await both("M0008", [A, C, D, E]);
+    expect(marked).toEqual(["C", "D"]); // PR-885: both read from the cut pack
     // D was stored and served without a request; E was cut and went alone
     expect(tails(on, "M0008")).toEqual([["C", "D", "E"], ["E"]]);
     expect(tails(off, "M0008")).toEqual([["C"], ["D"], ["E"]]);
