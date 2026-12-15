@@ -5,15 +5,19 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   SR_FILES,
+  SR_FIRST_FILES,
+  SR_FIRST_SOURCES_SHA256,
   SR_KILLER,
   SR_MUTANTS,
   SR_SHAPED_CODEUNIT,
   SR_SOURCES_SHA256,
   type SrReport,
+  judgeShapedFirst,
   judgeShapedLeg,
   srSourcesSha256,
 } from "../itest/alrunner-v3-legs";
 import { PENDING_FIRST_RECORD } from "../itest/baseline-guard";
+import { GATE_WARNINGS } from "../itest/gate-expected";
 
 const killed = (code: string) => ({
   mutantCode: code,
@@ -24,7 +28,7 @@ const killed = (code: string) => ({
 });
 const GOOD: SrReport = {
   mutants: ["M0001", "M0002", "M0003", "M0004"].map(killed),
-  shapedRecheck: { targets: 4, killed: 4, baselineTests: 2 },
+  shapedRecheck: { targets: 4, killed: 4, baselineTests: 3 },
   validity: { caveats: ["shaped-recheck-kills"] },
 };
 
@@ -69,9 +73,10 @@ describe("PR-537: leg SR", () => {
   // Red: drop the session-figure or caveat checks.
   test("other session figures, a skip, no figures or no caveat each fail", () => {
     for (const s of [
-      { targets: 4, killed: 3, baselineTests: 2 },
-      { targets: 4, killed: 4, baselineTests: 1 },
-      { targets: 4, killed: 4, baselineTests: 2, skipped: "x" },
+      { targets: 4, killed: 3, baselineTests: 3 },
+      { targets: 0, killed: 0, baselineTests: 0 },
+      { targets: 4, killed: 4, baselineTests: 2 },
+      { targets: 4, killed: 4, baselineTests: 3, skipped: "x" },
     ])
       expect(judgeShapedLeg({ ...GOOD, shapedRecheck: s }, SR_SOURCES_SHA256)[0]).toContain(
         "SR: shapedRecheck",
@@ -81,6 +86,90 @@ describe("PR-537: leg SR", () => {
     expect(judgeShapedLeg({ ...GOOD, validity: { caveats: [] } }, SR_SOURCES_SHA256)).toEqual([
       "SR: the caveat shaped-recheck-kills is missing",
     ]);
+  });
+
+  // R1431: SR's app must not run the setup in its first test, or the main pass kills the recheck's targets.
+  test("SR's app is the pair with one test more, which comes first and calls no Initialize", () => {
+    const path = "tests/src/ShapedPairTests.Codeunit.al";
+    const testsOf = (files: Readonly<Record<string, string>>) =>
+      (files[path] ?? "")
+        .split("[Test]")
+        .slice(1)
+        .map((t) => [/procedure (\w+)/.exec(t)?.[1], t.includes("Initialize();")]);
+    const pair = [
+      ["A_SetupRuns", true],
+      [SR_KILLER, true],
+    ];
+    expect(testsOf(SR_FIRST_FILES)).toEqual(pair);
+    expect(testsOf(SR_FILES)).toEqual([["FirstTest_NoSetup", false], ...pair]);
+    expect({ ...SR_FILES, [path]: "" }).toEqual({ ...SR_FIRST_FILES, [path]: "" });
+  });
+
+  describe("R1431: session SR-first, the pair alone", () => {
+    const FIRST: SrReport = {
+      mutants: ["M0001", "M0002", "M0003", "M0004"].map((mutantCode) => ({
+        mutantCode,
+        verdict: "killed",
+        killingTest: SR_KILLER,
+        killReproduced: true,
+        coveredByStart: [`${SR_SHAPED_CODEUNIT}.${SR_KILLER}`],
+      })),
+      shapedRecheck: { targets: 0, killed: 0, baselineTests: 0 },
+      validity: { caveats: [] },
+    };
+    const judge = (r: SrReport) => judgeShapedFirst(r, SR_FIRST_SOURCES_SHA256);
+
+    test("its sources are the pair SR had until amendment 3, and its table passes", () => {
+      expect(srSourcesSha256(SR_FIRST_FILES)).toBe(SR_FIRST_SOURCES_SHA256);
+      expect(judge(FIRST)).toEqual([]);
+      expect(judgeShapedFirst(FIRST, SR_SOURCES_SHA256)[0]).toContain("generated sources' sha256");
+      expect(GATE_WARNINGS["al-runner-v3/SR-first"]).toEqual(GATE_WARNINGS["al-runner-v3/SR"]);
+    });
+
+    test.each([
+      ["a survivor", { verdict: "survived" }],
+      ["another killer", { killingTest: "A_SetupRuns" }],
+      ["an unreproduced kill", { killReproduced: false }],
+      ["a shapedRecheck mark", { shapedRecheck: { shapedCodeunits: [SR_SHAPED_CODEUNIT] } }],
+      ["no added test", { coveredByStart: undefined }],
+      ["another added test", { coveredByStart: [`${SR_SHAPED_CODEUNIT}.A_SetupRuns`] }],
+      [
+        "one added test too many",
+        {
+          coveredByStart: [
+            `${SR_SHAPED_CODEUNIT}.A_SetupRuns`,
+            `${SR_SHAPED_CODEUNIT}.${SR_KILLER}`,
+          ],
+        },
+      ],
+    ])("a row with %s fails", (_n, over) => {
+      const [first, ...rest] = FIRST.mutants;
+      if (first === undefined) throw new Error("no row");
+      const r = { ...FIRST, mutants: [{ ...first, ...over } as typeof first, ...rest] };
+      expect(judge(r)).toHaveLength(1);
+      expect(judge(r)[0]).toStartWith("SR-first: M0001");
+    });
+
+    test("another count, recheck targets, a skipped or absent recheck, and the caveat each fail", () => {
+      expect(judge({ ...FIRST, mutants: FIRST.mutants.slice(1) })[0]).toContain("3 mutant(s)");
+      for (const s of [
+        { targets: 1, killed: 0, baselineTests: 2 },
+        { targets: 0, killed: 1, baselineTests: 0 },
+        { targets: 0, killed: 0, baselineTests: 0, skipped: "x" },
+      ])
+        expect(judge({ ...FIRST, shapedRecheck: s })[0]).toContain("SR-first: shapedRecheck");
+      const { shapedRecheck: _s, ...none } = FIRST;
+      expect(judge(none)[0]).toContain("SR-first: shapedRecheck");
+      expect(judge({ ...FIRST, validity: { caveats: ["shaped-recheck-kills"] } })).toEqual([
+        "SR-first: the caveat shaped-recheck-kills is present",
+      ]);
+    });
+
+    // What the live gate reported on SR's old table when the fix landed, and what each judge says of the other's report.
+    test("the two tables refuse each other's report", () => {
+      expect(judgeShapedLeg(FIRST, SR_SOURCES_SHA256).length).toBeGreaterThan(0);
+      expect(judge(GOOD).length).toBeGreaterThan(0);
+    });
   });
 
   // R332/R849: recorded once by the gate, then the expected file was deleted as stale. Hold the record to amendment 1.

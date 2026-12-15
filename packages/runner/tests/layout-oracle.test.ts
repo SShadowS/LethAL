@@ -5,6 +5,7 @@ import {
   type LayoutRow,
   assertLayoutLegsEqual,
   assertLayoutRun,
+  assertLayoutRunV3,
 } from "../itest/layout-fixture";
 
 /** A report whose mutants are exactly `rows`, as a leg that measured them would record them. */
@@ -45,6 +46,73 @@ const UNFIXED: readonly LayoutRow[] = EXPECTED_LAYOUT.map((r) =>
       }
     : r,
 );
+
+describe("R1431: the layout table on the al-runner v3 leg", () => {
+  const GROW = "Layout Tests.GrowAboveTen";
+  const TWICE = "Layout Tests.TwiceOfThree";
+  type Marks = Readonly<Record<string, readonly string[]>>;
+  const EXPECTED: Marks = {
+    "0/M0001": [GROW, TWICE],
+    "0/M0002": [GROW, TWICE],
+    "0/M0003": [GROW, TWICE],
+  };
+  /** The table's rows; `marks` go into `coveredByStart`, and `ran` (default: the marks) into `coveringTests` too. */
+  const run = (marks: Marks, ran: Marks = marks) => {
+    const base = reportOf(EXPECTED_LAYOUT);
+    const mutants = base.mutants.map((m) => {
+      const ref = `${m.batchIndex}/${m.mutantCode}`;
+      const own = marks[ref];
+      return {
+        ...m,
+        coveringTests: [...m.coveringTests, ...(ran[ref] ?? [])],
+        ...(own !== undefined ? { coveredByStart: own } : {}),
+      };
+    });
+    return () => assertLayoutRunV3({ ...base, mutants }, "L1");
+  };
+
+  test("the table passes with exactly the marked tests; the old gate's compare refuses them", () => {
+    expect(run(EXPECTED)).not.toThrow();
+    const marked = { ...EXPECTED, "0/M0001": [TWICE, GROW] };
+    expect(run(marked)).not.toThrow(); // the order says nothing
+    const withStarts = reportOf(
+      EXPECTED_LAYOUT.map((r) => ({
+        ...r,
+        coveringTests: [...r.coveringTests, ...(EXPECTED[r.ref] ?? [])],
+      })),
+    );
+    expect(() => assertLayoutRun(withStarts, "x")).toThrow(/0\/M0001/);
+  });
+
+  test("a missing mark fails, for one test and for a whole row", () => {
+    expect(run({ ...EXPECTED, "0/M0002": [GROW] })).toThrow(
+      /0\/M0002: coveredByStart expected .*TwiceOfThree.*, actual \["Layout Tests\.GrowAboveTen"\]/,
+    );
+    const { "0/M0003": _gone, ...two } = EXPECTED;
+    expect(run(two)).toThrow(/0\/M0003: coveredByStart expected .*, actual \[\]/);
+  });
+
+  test("an extra mark fails, and so does a mark on another row", () => {
+    expect(run({ ...EXPECTED, "0/M0001": [GROW, TWICE, "Layout Tests.Other"] })).toThrow(
+      /0\/M0001: coveredByStart/,
+    );
+    expect(run({ ...EXPECTED, "1/M0001": [TWICE] })).toThrow(
+      /1\/M0001: coveredByStart expected \[\], actual/,
+    );
+  });
+
+  test("an added test without its mark fails in the shared table, and a mark for a test that did not run fails", () => {
+    expect(run(EXPECTED, { ...EXPECTED, "1/M0002": [TWICE] })).toThrow(/1\/M0002: expected/);
+    expect(run(EXPECTED, { ...EXPECTED, "0/M0001": [GROW] })).toThrow(
+      /0\/M0001: coveredByStart names Layout Tests\.TwiceOfThree, which is not in its coveringTests/,
+    );
+  });
+
+  test("a moved verdict still fails", () => {
+    const base = reportOf(UNFIXED);
+    expect(() => assertLayoutRunV3(base, "L1")).toThrow(/1\/M0007: expected/);
+  });
+});
 
 describe("R353 layout oracle", () => {
   test("the pre-committed table passes, and pins 8 killed / 3 survived over eleven refs", () => {

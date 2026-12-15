@@ -128,3 +128,27 @@ merge, recorded as an R1269 note against PR-534's final figures, not a gate (orc
   legs record the same code for the same reason. The pair reads no data, so no verdict depends on it.
 - **The set from now on:** `al-runner-v3/SR` `["al-runner-v3-test-data-off"]`. Nothing else in amendment 1 changes;
   the record run follows this commit.
+
+## Amendment 3 (2026-12-15, before any live run of the changed leg): SR after R1431
+
+**Why.** R1431 runs a mutant that the codeunit's first test hit against the codeunit's other green tests too. SR's pair runs its setup in its
+first test, so `B_ValueIsRight` now kills all 4 mutants in the main pass, and the recheck has no target. The v3 gate on f0d64abdc showed it
+(`/coord/handoff/PR-886/v3-gate.log`, leg SR): the verdicts and killers did not move, the marks and the recheck's figures did. The recheck is still
+needed for a setup that runs in a later test, which no mutant's start lines show. So the leg gets an app of that shape, and the old app becomes R1431's own case.
+
+**1. SR's app** (`SR_FILES`) gets a test before `A_SetupRuns`: `FirstTest_NoSetup`. It computes `1 + 2` in a local variable and checks it. It is green, and
+it reaches neither `Initialize` nor `Shaped Calc`. Nothing else of the code changes; the header comment says why the test is there.
+- **Predicted, all as in amendment 1:** the 4 mutants survive the main pass, then are killed by `B_ValueIsRight` in the recheck, reproduced, with the mark; targets 4, killed 4,
+  not skipped; the caveat; the warning set of amendment 2.
+- **`baselineTests` goes from 2 to 3.** Read in the code, before any run: the nested session runs every main-baseline test of the targets' shaped codeunits (`shapedTestsOf`), and
+  the figure is the number of rows of its baseline. The codeunit now has three tests.
+- **The sources' sha256:** `487617e7917b65e8eaf0d2d4a66fcdd5d3097b7441598eb70e7a19f705b7939c`.
+- **`al-runner-v3.shaped.baseline.json` does not change.** It holds the 4 mutants of `Compute` with verdict and killer. The target's source is the same, and so are both.
+
+**2. A second session, `SR-first`,** on the pair as it was (`SR_FIRST_FILES`, sha256 `00ae3820a16d5c270badda46409c8d0912835bc7c002df19912b960fe3176f2d`, unchanged). It runs in the same leg
+with the same settings, in its own folder, after SR's session. Both are judged before either fails the leg. Predicted (`judgeShapedFirst`):
+- each of the 4 mutants `killed` by `B_ValueIsRight`, reproduced, with no `shapedRecheck` mark, and `coveredByStart` exactly `[Shaped Pair Tests.B_ValueIsRight]`;
+- `SessionReport.shapedRecheck`: targets 0, killed 0, not skipped; no caveat `shaped-recheck-kills`;
+- warning set `al-runner-v3/SR-first` `["al-runner-v3-test-data-off"]`, for amendment 2's reason.
+
+It has no baseline file of its own: its judge pins every row. With R1431's fix reverted it must fail, because the recheck would do the killing again.

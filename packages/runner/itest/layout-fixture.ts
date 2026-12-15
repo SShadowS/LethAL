@@ -190,6 +190,7 @@ export interface LayoutMutant {
   readonly verdict: string;
   readonly killingTest?: string;
   readonly coveringTests: readonly string[];
+  readonly coveredByStart?: readonly string[];
   readonly coverageAttribution?: string;
 }
 
@@ -253,9 +254,50 @@ function diffRows(expected: readonly LayoutRow[], actual: readonly LayoutRow[]):
   return out;
 }
 
-/** Batch count, file partition, green baseline, then the pre-committed table per ref. */
-export function assertLayoutRun(report: LayoutReport, leg: string): void {
+/**
+ * R1431, the al-runner v3 leg only: the tests a row's `coveredByStart` marks, per ref. `AlphaIsBig` is the codeunit's first
+ * test and the only one that hits Alpha, so the other two also run against Alpha's mutants. Every other row has none.
+ * Pre-committed in docs/superpowers/specs/2026-12-15-r1431-v3-code-before-first-test.md, amendment 1.
+ */
+export const EXPECTED_LAYOUT_STARTS: Readonly<Record<string, readonly string[]>> = {
+  "0/M0001": ["Layout Tests.GrowAboveTen", "Layout Tests.TwiceOfThree"],
+  "0/M0002": ["Layout Tests.GrowAboveTen", "Layout Tests.TwiceOfThree"],
+  "0/M0003": ["Layout Tests.GrowAboveTen", "Layout Tests.TwiceOfThree"],
+};
+
+/**
+ * R1431: `assertLayoutRun` for the al-runner v3 leg. `EXPECTED_LAYOUT` is compared without the tests a row marks in its own
+ * `coveredByStart`, and the marks are compared with `EXPECTED_LAYOUT_STARTS`, per ref and exactly. A marked test that the
+ * row does not list as covering was never run against the mutant, so it fails too.
+ */
+export function assertLayoutRunV3(report: LayoutReport, leg: string): void {
   const problems: string[] = [];
+  const marks = new Map(report.mutants.map((m) => [refOf(m), m.coveredByStart ?? []]));
+  for (const ref of [
+    ...new Set([...Object.keys(EXPECTED_LAYOUT_STARTS), ...marks.keys()]),
+  ].sort()) {
+    const want = JSON.stringify([...(EXPECTED_LAYOUT_STARTS[ref] ?? [])].sort());
+    const got = JSON.stringify([...(marks.get(ref) ?? [])].sort());
+    if (want !== got) problems.push(`${ref}: coveredByStart expected ${want}, actual ${got}`);
+  }
+  for (const m of report.mutants)
+    for (const t of m.coveredByStart ?? [])
+      if (!m.coveringTests.includes(t))
+        problems.push(`${refOf(m)}: coveredByStart names ${t}, which is not in its coveringTests`);
+  const own = report.mutants.map((m) => ({
+    ...m,
+    coveringTests: m.coveringTests.filter((t) => m.coveredByStart?.includes(t) !== true),
+  }));
+  assertLayoutRun({ ...report, mutants: own }, leg, problems);
+}
+
+/** Batch count, file partition, green baseline, then the pre-committed table per ref. `found`: problems to report too. */
+export function assertLayoutRun(
+  report: LayoutReport,
+  leg: string,
+  found: readonly string[] = [],
+): void {
+  const problems: string[] = [...found];
   if (report.batches !== 2) {
     problems.push(`the run planned ${report.batches} batch(es), the fixture must run as 2 batches`);
   }

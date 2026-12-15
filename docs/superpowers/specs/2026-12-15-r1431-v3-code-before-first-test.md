@@ -104,6 +104,20 @@ The scan does not see a first test that is not green, or one that only the objec
 **Pinned serve counts do not move:** a mutant's tests of one codeunit go in one entry. Not pinned, may move: the tests left out of an entry, TC-on's cut entries (10, at most 12), durations.
 **No new warning:** every first test in the fixtures has a coverage entry.
 
+### Amendment 1 (2026-12-15): legs L1 and SR, before any live run of the changed legs
+
+The full gate on f0d64abdc failed in L1 and SR (`/coord/handoff/PR-886/v3-gate.log`). No verdict and no killing test moved. Two pins were behind the fix:
+
+- **L1** compares each row's full `coveringTests` with a table that was written before `coveredByStart`. The table stays as it is. The v3 leg now compares it without the tests that the row's own
+  `coveredByStart` marks, and compares the marks with a list of their own, per row and exactly. Expected: 0/M0001, 0/M0002 and 0/M0003 (the three `LayoutAlpha` rows) have
+  `Layout Tests.GrowAboveTen` and `Layout Tests.TwiceOfThree`; the other 8 rows have none. A marked test that the row does not list as covering fails too.
+- **SR** expects its 4 mutants to survive the main pass, so that the recheck kills them. Its pair runs the setup in the codeunit's first test, so the fix kills them in the main pass. SR's app gets a
+  first test that does not run the setup. The pair as it was becomes a second session of the leg, `SR-first`: its 4 mutants are killed by `B_ValueIsRight` in the main pass, with
+  `coveredByStart` exactly `[Shaped Pair Tests.B_ValueIsRight]`, and the recheck has 0 targets. It holds this fix in the real al-runner.
+  All figures and both sha256: `docs/superpowers/specs/2026-11-29-pr537-shaped-survivor-recheck.md`, amendment 3.
+
+No frozen baseline file changes: they hold verdicts and killing tests, and none of those moves.
+
 ## Proof
 
 - Unit tests, each with a red check:
