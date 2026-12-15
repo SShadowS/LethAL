@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**72 of 1411 records have work left (`tracked: PR-NNN` names the coord task).**
+**71 of 1411 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -425,7 +425,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1244** · bcdev-client: after a client op on bcwin (Windows BC 28.4), every authenticated call to the server hung (OData, the control app, the companies list) while unauthenticated endpoints answered; seen twice in a row on PR-479's forced leg 4 · [R1244.md](docs/roadmap/R1244.md) · done (d68a1e81e) — the cause is bcwin's Docker Desktop port forward stalling a chunked HTTP answer…
 - **R1246** · Four LethAL Control actions answer in ONE response that grows with the project or the call (RunMutantWithCoverage, RunMutantMany, ObjectOwners/FieldOwners, InstalledDependents); a server or proxy that caps response size would lose them · [R1246.md](docs/roadmap/R1246.md) · tracked: PR-814
 - **R1249** · bcdev-client: the client-incomplete join (a declared method with no page result) is unit-tested only and has never been seen live · [R1249.md](docs/roadmap/R1249.md) · tracked: PR-816
-- **R1256** · bcdev-client coverage: a download cut short and a naming gap were never forced on a real server; check the first real client-coverage-incomplete refusal by hand · [R1256.md](docs/roadmap/R1256.md) · tracked: PR-817
+- **R1256** · bcdev-client coverage: a download cut short and a naming gap were never forced on a real server; check the first real client-coverage-incomplete refusal by hand · [R1256.md](docs/roadmap/R1256.md) · closed 2026-12-16 — no build: no cut was ever seen; coverage of bcdev-client stays experimental and proves…
 - **R1264** · Both DOTests bcdev servers' control apps went silent 1.7-3 min into a resumed baseline, minutes after a fresh restart (not tier age, not host memory); and a quarantined resume revokes its own new run (the claim that a plain --resume then points at a run with nothing to carry was measured false by R1265, PR-528) · [R1264.md](docs/roadmap/R1264.md) · tracked: PR-821
 - **R1265** · A plain `--resume` picks the most recent unfinished run even when that run was revoked (closed-world flip, R601) and recorded no mutant: the user silently starts from nothing instead of the run that holds the verdicts · [R1265.md](docs/roadmap/R1265.md) · closed 2026-11-29 — premise measured false (PR-528): R52 already keeps a run with no carryable verdict out of…
 - **R1269** · v3's isolation `auto` keeps a codeunit on `test` (globals and rows kept across its tests) unless `method` passes strictly more baseline tests, while LethAL's BC path runs each method alone with everything rolled back, Commit included (measured, PR-531): a suite whose tests share state but pass either way can get different coverage and kills on the two backends · [R1269.md](docs/roadmap/R1269.md) · done (9f73ad6fa): (b) built by PR-537; (a) withdrawn by ruling (DO stays on test: PR-494, confirmed PR-534)…
