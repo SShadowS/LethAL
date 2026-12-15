@@ -1,17 +1,19 @@
 /**
- * R1427, R1431: the leg-C facts that al-runner v3's per-test line coverage holds the lines of a table trigger, whatever
- * way a test reaches it. LethAL reads "no test has a line in this table" as "no test reached it" (R975, R1427), so a
- * build that loses such a line can turn a kill or a survivor into `no-coverage`. GATE-ONLY, and a `diverged` FAILS the
- * gate. Spec: `docs/superpowers/specs/2026-12-14-r1427-v3-unreached-table-triggers.md`.
+ * R1427, R1431: the leg-C facts that al-runner v3's per-test line coverage holds the lines of a table trigger, for each
+ * way a test reaches it that is listed here. LethAL picks a trigger mutant's covering tests by these lines (R975), so a build that loses one
+ * can turn a kill into a survivor or into `no-coverage`. GATE-ONLY, and a `diverged` FAILS the gate, so such a build does
+ * not become `current`. The gate page, `docs/gates/alrunner-v3.md`, says what each fact covers.
  *
  * Each way has its own table with ONE trigger, reached by nothing else, and one test. The test passes only when the
  * trigger ran (a single-instance mark, which no rollback undoes), so a passing test without the line is a lost line.
- * Every app is asked twice: one-shot, and as one serve request over all its test codeunits, because a baseline comes
- * from serve batches (PR-114b).
+ * Every app is asked as a baseline asks: one-shot per test codeunit (`--codeunit`), and through a serve daemon. There a
+ * codeunit with an `OnRun` gets its own request (`test`), and the others go in one batch that leaves a codeunit out
+ * (`excludeTests`, PR-114b).
  */
 import { V3_TIMEOUT_MESSAGE } from "./al-runner-rows";
 import type { V3ContractVerdict } from "./al-runner-v3-contract";
 import { baseAppJson } from "./al-runner-v3-probe";
+import type { V3PerTestCoverage } from "./al-runner-v3-sleep";
 
 export const COVERAGE_ROUTES_FACT = "coverage-trigger-routes";
 export const COVERAGE_ONRUN_FACT = "coverage-onrun-under-first-test";
@@ -22,7 +24,10 @@ export const V3_COVERAGE_FACTS = [
   COVERAGE_LOGIN_FACT,
 ] as const;
 
-/** One test's row and its hits in the probe's tables; `lines` is `undefined` when the answer has no entry for the test. */
+/**
+ * One test's row and its hits in the probe's tables. `lines` is `undefined` when the answer has no entry for the test, or
+ * more than one: LethAL takes neither (`coverageOf`).
+ */
 export interface CoverageReading {
   readonly name: string;
   readonly status: string;
@@ -52,7 +57,19 @@ export interface CoverageProbe {
   readonly expected: string;
   readonly files: Readonly<Record<string, string>>;
   readonly want: readonly WantedTest[];
+  /** The test codeunits to ask for, in id order. */
+  readonly codeunits: readonly number[];
+  /**
+   * The test codeunit a batch request leaves out by `excludeTests`, as every batch of LethAL's leaves some out; a row of it
+   * is `unmeasurable`. `undefined`: never batched, because LethAL asks for a codeunit with an `OnRun` alone.
+   */
+  readonly leftOut: number | undefined;
 }
+
+/** A test codeunit for a batch to leave out. Its one test would read like any green one, so only its absence is right. */
+const leftOutFile = (id: number): Record<string, string> => ({
+  "LeftOut.Codeunit.al": testCodeunit(id, testAl("LeftOut", "", "if Format(1) = '' then;")),
+});
 
 const MARK = (id: number) => `codeunit ${id} "Cov Mark"
 {
@@ -215,7 +232,7 @@ function routesProbe(): CoverageProbe {
     members.push(testAl(name, vars, `${w.act} Mark.Check('${w.way}');`));
     want.push({ name: `Codeunit${tests}.${name}`, outcome: "pass", lines: at });
   });
-  // Two tables nobody reaches (one named by no test at all), and a test that runs no trigger: its answer must be there, and empty.
+  // A trigger nobody reaches, in a table two tests use without it: their answers must be there, with no `Tb*` line.
   files[tableFile("Nobody")] = tableAl(base + 30, "Nobody", "OnInsert");
   members.push(testAl("Nothing_Runs", 'R: Record "Cov Nobody";', "R.Id := 1; R.Insert(false);"));
   want.push({ name: `Codeunit${tests}.Nothing_Runs`, outcome: "pass", lines: [] });
@@ -323,7 +340,10 @@ codeunit ${base + 37} "Cov Subscriber Unit"
     testAl("Other", 'R: Record "Cov Nobody";', "if R.IsEmpty() then;"),
   );
   want.push({ name: `Codeunit${tests + 1}.Other`, outcome: "pass", lines: [] });
+  Object.assign(files, leftOutFile(tests + 2));
   return {
+    codeunits: [tests, tests + 1],
+    leftOut: tests + 2,
     fact: COVERAGE_ROUTES_FACT,
     idFrom: base,
     expected: `each of ${WAYS.length} ways into a table trigger has the trigger's line under its own passing test and no other, and a test that reaches no trigger has an answer with no line (R1427)`,
@@ -398,7 +418,11 @@ function earlyProbe(kind: "onrun" | "login"): CoverageProbe {
       { name: `Codeunit${id}.Second`, outcome: "pass", lines: [] },
     );
   });
+  const leftOut = kind === "login" ? base + 9 : undefined;
+  if (leftOut !== undefined) Object.assign(files, leftOutFile(leftOut));
   return {
+    codeunits: Object.keys(FIRST).map((_, i) => base + 5 + i),
+    leftOut,
     fact: kind === "onrun" ? COVERAGE_ONRUN_FACT : COVERAGE_LOGIN_FACT,
     idFrom: base,
     expected: `the lines of ${kind === "onrun" ? "a test codeunit's OnRun" : "a company-open subscriber"} stand under the codeunit's first test, be it green, red, refused or stopped at the CPU limit, and under no later test (R1431)`,
@@ -434,7 +458,8 @@ export const coverageAppJson = (p: CoverageProbe): string =>
 /**
  * - `unmeasurable`: a call gave no answer, or a test did not end as it must. The trigger is then not shown to have run,
  *   so a missing line would say nothing.
- * - `diverged`: a test without a coverage entry, or with other lines than wanted.
+ *   Also when a line is lost in the same answer: what the run shows is then not known.
+ * - `diverged`: a test without exactly one coverage entry, or with other lines than wanted.
  */
 export function judgeCoverageProbe(
   probe: CoverageProbe,
@@ -458,7 +483,7 @@ export function judgeCoverageProbe(
       }
       const outcome = coverageOutcome(r);
       if (outcome !== w.outcome) odd.push(`${how}: ${w.name} is ${outcome}, not ${w.outcome}`);
-      else if (r.lines === undefined) bad.push(`${how}: ${w.name} has no coverage entry`);
+      else if (r.lines === undefined) bad.push(`${how}: ${w.name} has no single coverage entry`);
       else if (r.lines.join(" ") !== w.lines.join(" "))
         bad.push(`${how}: ${w.name} has [${r.lines.join(" ")}], not [${w.lines.join(" ")}]`);
     }
@@ -472,24 +497,21 @@ export function judgeCoverageProbe(
       };
 }
 
-/** A coverage document's hits in the probe's `Tb*` files, per test name. `undefined`: not a coverage document. */
+/**
+ * The hits in the probe's `src/Tb*` files, per test name, of a document LethAL's own reader took (`decodeV3Coverage`). A
+ * test with two entries is `undefined`, as one with none is. A file named without its `src` folder is not the probe's.
+ */
 export function coverageLinesByTest(
-  doc: unknown,
-): ReadonlyMap<string, readonly string[]> | undefined {
-  const per = ((doc ?? {}) as { perTestCoverage?: unknown }).perTestCoverage;
-  if (!Array.isArray(per)) return undefined;
-  const out = new Map<string, readonly string[]>();
-  for (const e of per as {
-    test?: unknown;
-    coverage?: { file?: string; statements?: { line?: number; hits?: number }[] }[];
-  }[]) {
-    if (typeof e.test !== "string" || !Array.isArray(e.coverage)) return undefined;
+  perTestCoverage: readonly V3PerTestCoverage[],
+): ReadonlyMap<string, readonly string[] | undefined> {
+  const out = new Map<string, readonly string[] | undefined>();
+  for (const e of perTestCoverage) {
     const lines = e.coverage.flatMap((f) => {
-      const name = (f.file ?? "").replaceAll("\\", "/").split("/").at(-1) ?? "";
-      if (!name.startsWith("Tb")) return [];
+      const [, name] = /(?:^|\/)src\/(Tb[^/]*)$/.exec(f.file.replaceAll("\\", "/")) ?? [];
+      if (name === undefined) return [];
       return (f.statements ?? []).filter((s) => (s.hits ?? 0) > 0).map((s) => `${name}:${s.line}`);
     });
-    out.set(e.test, [...new Set(lines)].sort());
+    out.set(e.test, out.has(e.test) ? undefined : [...new Set(lines)].sort());
   }
   return out;
 }

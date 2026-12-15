@@ -38,9 +38,12 @@ import {
   v3DependencySkipLines,
   v3MissingDependencyStop,
 } from "./al-runner-v3-backend";
+import { batchBody, exclusionOf } from "./al-runner-v3-baseline-batch";
 import {
   COVERAGE_PROBES,
   type CoverageAnswer,
+  type CoverageProbe,
+  type CoverageReading,
   coverageAppJson,
   coverageLinesByTest,
   judgeCoverageProbe,
@@ -48,6 +51,7 @@ import {
 import { KEEP_MAIN_APP, keepCleanFact, keepKey } from "./al-runner-v3-keep-clean";
 import { baseAppJson, probeV3PredefinedSymbols } from "./al-runner-v3-probe";
 import { v3ChildEnv, v3MutantDaemonEnv } from "./al-runner-v3-seed";
+import { decodeV3Coverage } from "./al-runner-v3-sleep";
 import { BC_HTTP_HUB_TEXT } from "./al-runner-v3-texts";
 import { AlcCompileError, ArtifactCompiler, type ArtifactIo, defaultArtifactIo } from "./artifact";
 import { monoNow } from "./clock";
@@ -3078,8 +3082,9 @@ export async function tailCutFact(env: V3ProbeEnv, root: string): Promise<V3Fact
 }
 
 /**
- * R1427, R1431: the three coverage facts (`al-runner-v3-coverage-facts.ts`): each app once one-shot and once as one serve
- * request over all its test codeunits, the two ways a baseline gets its coverage (leg C only).
+ * R1427, R1431: the three coverage facts (`al-runner-v3-coverage-facts.ts`), leg C only. The requests have the shape of a
+ * baseline's: one-shot per codeunit, and through serve a codeunit with an `OnRun` alone and the others in a batch that
+ * leaves one out. Not LethAL's shape: one source folder in place of two, and a 3 s stop.
  */
 export async function coverageFacts(env: V3ProbeEnv, root: string): Promise<V3Fact[]> {
   const cache = env.cacheDir !== undefined ? { ALRUNNER_CACHE: resolve(env.cacheDir) } : undefined;
@@ -3092,10 +3097,11 @@ export async function coverageFacts(env: V3ProbeEnv, root: string): Promise<V3Fa
   ];
   const answer = (
     rows: readonly Readonly<Record<string, unknown>>[],
-    doc: unknown,
+    text: string,
   ): CoverageAnswer => {
-    const lines = coverageLinesByTest(doc);
-    if (lines === undefined) return { failed: "no coverage document" };
+    const doc = decodeV3Coverage(text);
+    if (doc.kind === "unavailable") return { failed: doc.why };
+    const lines = coverageLinesByTest(doc.perTestCoverage);
     return {
       tests: rows.map((t) => ({
         name: String(t.name),
@@ -3106,8 +3112,21 @@ export async function coverageFacts(env: V3ProbeEnv, root: string): Promise<V3Fa
       })),
     };
   };
-  const oneShot = async (dir: string): Promise<CoverageAnswer> => {
-    const cov = `${dir}.coverage.json`;
+  /** The answers of one way of asking, as one; the first that failed decides. */
+  const joined = async (
+    codeunits: readonly number[],
+    ask: (codeunit: number) => Promise<CoverageAnswer>,
+  ): Promise<CoverageAnswer> => {
+    const tests: CoverageReading[] = [];
+    for (const id of codeunits) {
+      const a = await ask(id);
+      if ("failed" in a) return { failed: `codeunit ${id}: ${a.failed}` };
+      tests.push(...a.tests);
+    }
+    return { tests };
+  };
+  const oneShot = async (dir: string, codeunit: number): Promise<CoverageAnswer> => {
+    const cov = `${dir}.${codeunit}.coverage.json`;
     const res = await (env.spawn ?? defaultSpawn)(
       [
         absToolPath(env.alRunnerPath),
@@ -3120,41 +3139,50 @@ export async function coverageFacts(env: V3ProbeEnv, root: string): Promise<V3Fa
         ...settings,
         "--test-timeout-secs",
         String(SERVE_TEST_TIMEOUT_S),
+        "--codeunit",
+        String(codeunit),
         "--coverage-json",
         cov,
         dir,
       ],
-      { env: v3ChildEnv({ ...cache }), cwd: root },
+      {
+        env: v3ChildEnv({ ...cache }),
+        cwd: root,
+        // A build whose CPU stop is broken would never end on the endless test.
+        signal: AbortSignal.timeout(env.serveDeadlineMs ?? SERVE_DEADLINE_MS),
+      },
     );
     const doc = JSON.parse(res.stdout) as { tests?: unknown };
     if (!Array.isArray(doc.tests)) return { failed: `exit ${res.exitCode}, no tests[]` };
-    return answer(doc.tests, JSON.parse(await readFile(cov, "utf8")));
+    return answer(doc.tests, await readFile(cov, "utf8"));
   };
-  const serve = async (dir: string): Promise<CoverageAnswer> => {
+  const serve = async (dir: string, p: CoverageProbe): Promise<CoverageAnswer> => {
     const spawn: ServerSpawnFn = (argv) =>
       (env.serveSpawn ?? defaultServerSpawn)(argv, { cwd: root, env: v3ChildEnv({ ...cache }) });
     const s = new AlRunnerServer(absToolPath(env.alRunnerPath), spawn, [], "serve");
     try {
       await s.start(SERVE_DEADLINE_MS, [packages], SERVE_TEST_TIMEOUT_S, settings);
-      const a = await s.runEntries(
-        {
-          command: "runTests",
-          sourcePaths: [dir],
-          testIsolation: "test",
-          coverage: true,
-          perTestCoverage: true,
-        },
-        env.serveDeadlineMs ?? SERVE_DEADLINE_MS,
-      );
-      return answer(
-        a.tests.map((t) => ({
-          name: t.name,
-          status: t.status,
-          notRun: t.notRun,
-          message: t.message,
-        })),
-        a.summary,
-      );
+      const ask = async (body: Record<string, unknown>): Promise<CoverageAnswer> => {
+        const a = await s.runEntries(body, env.serveDeadlineMs ?? SERVE_DEADLINE_MS);
+        return answer(
+          a.tests.map((t) => ({
+            name: t.name,
+            status: t.status,
+            notRun: t.notRun,
+            message: t.message,
+          })),
+          JSON.stringify({
+            coverage: a.summary.coverage,
+            perTestCoverage: a.summary.perTestCoverage,
+          }),
+        );
+      };
+      const base = { command: "runTests", sourcePaths: [dir], testIsolation: "test" };
+      return p.leftOut !== undefined
+        ? await ask(batchBody(base, [exclusionOf(p.leftOut)]))
+        : await joined(p.codeunits, (id) =>
+            ask({ ...base, test: exclusionOf(id), coverage: true, perTestCoverage: true }),
+          );
     } finally {
       await s.close();
     }
@@ -3163,12 +3191,16 @@ export async function coverageFacts(env: V3ProbeEnv, root: string): Promise<V3Fa
   for (const p of COVERAGE_PROBES) {
     const failed = (err: unknown): CoverageAnswer => ({ failed: String(err) });
     const dir = join(root, p.fact);
-    await mkdir(join(dir, "src"), { recursive: true });
-    await writeFile(join(dir, "app.json"), coverageAppJson(p));
-    for (const [f, al] of Object.entries(p.files)) await writeFile(join(dir, "src", f), al);
+    const write = async (): Promise<void> => {
+      await mkdir(join(dir, "src"), { recursive: true });
+      await writeFile(join(dir, "app.json"), coverageAppJson(p));
+      for (const [f, al] of Object.entries(p.files)) await writeFile(join(dir, "src", f), al);
+    };
     const j = judgeCoverageProbe(p, {
-      oneShot: await oneShot(dir).catch(failed),
-      serve: await serve(dir).catch(failed),
+      oneShot: await write()
+        .then(() => joined(p.codeunits, (id) => oneShot(dir, id)))
+        .catch(failed),
+      serve: await serve(dir, p).catch(failed),
     });
     out.push(fact(p.fact, "capability", j.verdict, p.expected, j.measured));
   }

@@ -61,13 +61,31 @@ import {
 } from "../src/al-runner-v3-contract";
 import { COVERAGE_PROBES, V3_COVERAGE_FACTS } from "../src/al-runner-v3-coverage-facts";
 
-/** R1427: a right answer to a coverage fact's app (found by its folder), one-shot or serve: rows and coverage document. */
-function coverageAnswer(dir: string): {
+/**
+ * R1427: a right answer to a coverage fact's app (found by its folder), one-shot or serve: rows and coverage document. Only
+ * the tests that were asked for: `test` and `excludeTests` are al-runner's substring filters on `Codeunit<id>.<method>`.
+ */
+function coverageAnswer(
+  dir: string,
+  ask: { readonly test?: unknown; readonly excludeTests?: unknown } = {},
+): {
   tests: Record<string, unknown>[];
+  coverage: unknown[];
   perTestCoverage: { test: string; coverage: unknown[] }[];
 } | null {
   const p = COVERAGE_PROBES.find((x) => x.fact === folderName(dir));
   if (p === undefined) return null;
+  const excluded = Array.isArray(ask.excludeTests) ? ask.excludeTests.map(String) : [];
+  const want = [
+    ...p.want,
+    ...(p.leftOut !== undefined
+      ? [{ name: `Codeunit${p.leftOut}.LeftOut`, outcome: "pass" as const, lines: [] }]
+      : []),
+  ].filter(
+    (w) =>
+      (ask.test === undefined || w.name.includes(String(ask.test))) &&
+      !excluded.some((e) => w.name.includes(e)),
+  );
   const row = {
     pass: { status: "pass" },
     fail: { status: "fail", message: "red on purpose" },
@@ -75,8 +93,9 @@ function coverageAnswer(dir: string): {
     timeout: { status: "error", notRun: true, message: "Test exceeded 3s timeout." },
   };
   return {
-    tests: p.want.map((w) => ({ name: w.name, ...row[w.outcome] })),
-    perTestCoverage: p.want.map((w) => ({
+    tests: want.map((w) => ({ name: w.name, ...row[w.outcome] })),
+    coverage: [],
+    perTestCoverage: want.map((w) => ({
       test: w.name,
       coverage: w.lines.map((l) => {
         const [file, line] = l.split(":");
@@ -223,9 +242,9 @@ function fakeV3(over: Over = {}): SpawnFn {
     if (key === "cu50656-shared-n2") burnCalls += 1;
     const o = over[key]?.(a);
     if (o !== undefined) return { stderr: "", ...o };
-    const covered = coverageAnswer(a.at(-1) ?? "");
+    const covered = coverageAnswer(a.at(-1) ?? "", { test: `Codeunit${val("--codeunit")}.` });
     if (covered !== null) {
-      await writeFile(val("--coverage-json"), JSON.stringify({ ...covered, coverage: [] }));
+      await writeFile(val("--coverage-json"), JSON.stringify(covered));
       return { exitCode: 1, stdout: JSON.stringify({ tests: covered.tests }), stderr: "" };
     }
     if (has("--coverage-json")) {
@@ -859,11 +878,15 @@ function fakeServe(
           // PR-114a: a capability fact's request (its own scratch folder is named for it). PR-342: and stop-groups'. PR-442: and the entry facts'. PR-452: and stop-groups-earlier-killer's.
           const covered = coverageAnswer(
             String((req.sourcePaths as unknown[] | undefined)?.[0] ?? ""),
+            req,
           );
           const def = isEntryRequest(req)
             ? entryAnswer(req)
             : covered !== null
-              ? { tests: covered.tests, summary: { perTestCoverage: covered.perTestCoverage } }
+              ? {
+                  tests: covered.tests,
+                  summary: { coverage: [], perTestCoverage: covered.perTestCoverage },
+                }
               : capFact === "stop-groups"
                 ? stopGroupsAnswer(req)
                 : capFact === STOP_EARLIER_KILLER_FACT
@@ -4674,5 +4697,98 @@ describe("PR-363: serve-keep-reasons' per-family apps, each on its own fresh dae
     expect(f?.verdict).toBe("unmeasurable");
     const n = V3_KEEP_APP_FAMILIES; // the short manifest: n families, one case each
     expect(f?.measured).toContain(`${n} of ${n} families, ${n} of ${V3_KEEP_CASES} cases`);
+  });
+});
+
+describe("R1427, R1431: the coverage facts ask as a baseline asks", () => {
+  const factOf = (r: V3ContractResult, name: string) => r.facts.find((f) => f.fact === name);
+
+  // Red: in coverageFacts' `serve`, send one unfiltered request for every probe.
+  test("serve: a codeunit with an OnRun alone by `test`; the others in one batch that leaves a codeunit out", async () => {
+    const s = fakeServe();
+    await probe({}, s.spawn);
+    const bodies = (name: string) =>
+      s.requests
+        .filter(
+          (q) => isCoverageRequest(q) && String((q.sourcePaths as string[])[0]).endsWith(name),
+        )
+        .map(({ test: t, excludeTests, coverage, perTestCoverage, testIsolation }) => ({
+          t,
+          excludeTests,
+          coverage,
+          perTestCoverage,
+          testIsolation,
+        }));
+    const asked = { coverage: true, perTestCoverage: true, testIsolation: "test" };
+    expect(bodies("coverage-onrun-under-first-test")).toEqual(
+      [50895, 50896, 50897, 50898].map((id) => ({
+        t: `Codeunit${id}.`,
+        excludeTests: undefined,
+        ...asked,
+      })),
+    );
+    expect(bodies("coverage-login-under-first-test")).toEqual([
+      { t: undefined, excludeTests: ["Codeunit50919."], ...asked },
+    ]);
+    expect(bodies("coverage-trigger-routes")).toEqual([
+      { t: undefined, excludeTests: ["Codeunit50882."], ...asked },
+    ]);
+  });
+
+  // Red: drop `--codeunit` from coverageFacts' `oneShot` argv; or its `signal`.
+  test("one-shot: one call per test codeunit, with a time limit, so an endless test cannot hang the gate", async () => {
+    const calls: { codeunit: string; limited: boolean }[] = [];
+    const inner = fakeV3();
+    await runV3ContractProbe({
+      alRunnerPath: "/fake/alrunner",
+      expectedVersion: VERSION,
+      packagesDir: "/fake/deps",
+      bcVersion: BC,
+      alcPath: "/fake/alc",
+      alcIo: fakeAlcIo,
+      tasksetPath: "/usr/bin/taskset",
+      startBurner: () => ({ kill: () => {} }),
+      spawn: (argv, opts) => {
+        if (coverageAnswer(argv.at(-1) ?? "") !== null)
+          calls.push({
+            codeunit: argv[argv.indexOf("--codeunit") + 1] ?? "",
+            limited: opts?.signal !== undefined,
+          });
+        return inner(argv, opts);
+      },
+      serveSpawn: fakeServe().spawn,
+      libraryAssertApp: LIBRARY_ASSERT,
+    });
+    expect(calls).toEqual(
+      COVERAGE_PROBES.flatMap((p) =>
+        p.codeunits.map((id) => ({ codeunit: String(id), limited: true })),
+      ),
+    );
+  });
+
+  // Red: drop one of the two `.catch(failed)` in coverageFacts.
+  test("a one-shot that gives no JSON, and a daemon that answers an error, read unmeasurable for that fact only", async () => {
+    const s = fakeServe(SERVE_ROWS, {
+      cap: (name, _q, def) =>
+        name === "coverage-login-under-first-test" ? { error: "broken" } : def,
+    });
+    const r = await probe({ "cu50895-n3": () => ({ exitCode: 1, stdout: "not JSON" }) }, s.spawn);
+    expect(factOf(r, "coverage-onrun-under-first-test")).toMatchObject({ verdict: "unmeasurable" });
+    expect(factOf(r, "coverage-login-under-first-test")).toMatchObject({ verdict: "unmeasurable" });
+    expect(factOf(r, "coverage-trigger-routes")).toMatchObject({ verdict: "matches" });
+    expect(r.facts.length).toBe(58);
+  });
+
+  // Red: in the batch request, leave out nothing.
+  test("a batch that runs the codeunit it left out is unmeasurable, never matches", async () => {
+    const s = fakeServe(SERVE_ROWS, {
+      cap: (name, _q, def) =>
+        name === "coverage-trigger-routes" && "tests" in def
+          ? { ...def, tests: [...def.tests, { name: "Codeunit50882.LeftOut", status: "pass" }] }
+          : def,
+    });
+    const f = factOf(await probe({}, s.spawn), "coverage-trigger-routes");
+    expect(f?.verdict).toBe("unmeasurable");
+    expect(f?.measured).toContain("unexpected row Codeunit50882.LeftOut");
   });
 });
