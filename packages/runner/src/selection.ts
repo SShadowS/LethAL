@@ -787,6 +787,8 @@ export function coverageSplitter(a: {
   readonly lineTrusted: (ref: TestMethodRef) => boolean;
   readonly localsAreUnnameable: boolean;
   readonly refused: ReadonlyMap<string, string>;
+  /** R1427: `coverageFilter`'s `isUnreached`. */
+  readonly isUnreached?: ((objectKey: string, m: MutantManifestEntry) => boolean) | undefined;
 }): {
   /** The index of the green rows' own lines. */
   readonly index: CoverageIndex;
@@ -828,7 +830,17 @@ export function coverageSplitter(a: {
     mutants: readonly MutantManifestEntry[],
     by: CoverageIndex,
     warn: (code: string, line: string) => void,
-  ) => coverageFilter(mutants, by, tests, a.nonGreenIndex, a.localsAreUnnameable, a.refused, warn);
+  ) =>
+    coverageFilter(
+      mutants,
+      by,
+      tests,
+      a.nonGreenIndex,
+      a.localsAreUnnameable,
+      a.refused,
+      warn,
+      a.isUnreached,
+    );
   return {
     index,
     unknownStarts,

@@ -56,6 +56,7 @@ import {
   TESTPAGE_REFUSED_DIAGNOSIS,
 } from "./testpage-unsupported";
 import { TIER_SLOWDOWN_REASON_PREFIX } from "./tier-slowdown";
+import { unreachedTableLine } from "./unreached-table";
 
 export type { BatchArtifact };
 
@@ -5755,6 +5756,8 @@ export function renderConsole(r: SessionReport): string {
       `COVERAGE FALLBACK: ${r.untargetedTriggerCount} table trigger mutant(s) coverage could place nowhere — each was run against every green test rather than against an attributed set.`,
     );
   }
+  const unreached = unreachedTableLine(r.mutants);
+  if (unreached !== undefined) lines.push(unreached);
   // R896: which test codeunits the auto isolation moved, next to the score it shapes.
   if (r.isolation !== undefined) {
     const switched = r.isolation.codeunits.filter((c) => c.chosen === "method").length;

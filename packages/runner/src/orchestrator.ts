@@ -501,6 +501,7 @@ import {
   testKeyOf,
   testsReachingTrigger,
   twinSitesOf,
+  unreachedTables,
 } from "./selection";
 import type {
   CoverageAttribution,
@@ -604,6 +605,7 @@ import {
   tierSlowdownWouldStopLine,
 } from "./tier-slowdown";
 import { reachPruneMessage } from "./timing-summary";
+import { unreachedTableNote } from "./unreached-table";
 import { AlRunnerV2RetiredError, RETIRED_V2_BACKEND, v2RetiredRun } from "./v2-retired";
 import { onSkippedLinks, refuseProjectLinks, walkFiles } from "./walk";
 import { WarmReplayCache, warmReplayKey } from "./warm-replay-cache";
@@ -12316,6 +12318,25 @@ async function runSessionBody(
           if (faced === null) return "no-record";
           return facedEveryCoveringTest(faced, covering) ? "lent" : "not-faced";
         };
+        /**
+         * R1427: al-runner v3 only, where a table trigger in a table no baseline test has a line in reads `no-coverage`. A
+         * mutant the resumed runs KILLED contradicts that, so it stays on the old rule.
+         */
+        const unreachedRule = (
+          rows: readonly BaselineRow[],
+          expected: number,
+          lineTrusted: (ref: TestMethodRef) => boolean,
+        ): ((objectKey: string, m: MutantManifestEntry) => boolean) | undefined => {
+          if (caps.kind !== "al-runner-v3") return undefined;
+          const unreached = unreachedTables(rows, { tests: expected, lineTrusted });
+          if (unreached === undefined) return undefined;
+          const index = resumeState?.index;
+          const killed = (m: MutantManifestEntry): boolean => {
+            const v = index !== undefined ? recordedVerdictOf(index, m) : undefined;
+            return v === "killed" || v === "timeout-killed";
+          };
+          return (objectKey, m) => unreached(objectKey) && !killed(m);
+        };
         const rowBatchHashes = new Map<number, string | null>();
         /** The resume's decision for one mutant (`resumeCarryDecision`); `refused` takes R391's refused keys. */
         const carryDecision = (
@@ -12405,6 +12426,9 @@ async function runSessionBody(
                 lineTrusted: () => true,
                 localsAreUnnameable: isHubCoverageMode(caps.coverage),
                 refused: batchRefused,
+                // R1427: else every mutant in a table no test reached counts as covered then and uncovered now, and one
+                // flipped test that never touched the table would stop the resume.
+                isUnreached: unreachedRule(earlier, earlier.length, () => true),
               }).split(execute, () => {}).covered;
             },
             nameOf: qualifiedTestName,
@@ -12625,6 +12649,8 @@ async function runSessionBody(
         let refusedIds: ReadonlyMap<string, string> = new Map();
         // R975: which of `uncovered` the LINE rule decided (no test hit the statement).
         let lineUncoveredIds: ReadonlySet<string> = new Set();
+        // R1427: which of `uncovered` stand in a table no baseline test has a line in.
+        let unreachedIds: ReadonlySet<string> = new Set();
         // R197: how narrow each test is, for the covering-test order. Empty under "none", where
         // there is no attribution to be narrow about and the order falls through to duration.
         let memberCounts: ReadonlyMap<string, number> = new Map();
@@ -12651,6 +12677,7 @@ async function runSessionBody(
             // new source-parsing mode silently opted into the widening it must not have.
             localsAreUnnameable: isHubCoverageMode(caps.coverage),
             refused: batchRefused,
+            isUnreached: unreachedRule(baseline, tests.length, (ref) => lineEvidence.has(ref)),
           });
           if (splitter.unknownStarts.length > 0) {
             emit({
@@ -12670,6 +12697,7 @@ async function runSessionBody(
           uncovered = split.uncovered;
           unplaceableIds = split.unplaceable;
           lineUncoveredIds = split.lineUncovered;
+          unreachedIds = split.unreachedTable;
           memberCounts = memberCountsByTest(splitter.index.byMember);
           // R644 (minor 3): the history candidates' covering tests, in a SECOND call that emits
           // nothing, so `coverage-split` (and `untargetedTriggerCount`) count only what the first
@@ -12687,6 +12715,7 @@ async function runSessionBody(
             uncovered = [...uncovered, ...forCandidates.uncovered];
             unplaceableIds = new Set([...unplaceableIds, ...forCandidates.unplaceable]);
             lineUncoveredIds = new Set([...lineUncoveredIds, ...forCandidates.lineUncovered]);
+            unreachedIds = new Set([...unreachedIds, ...forCandidates.unreachedTable]);
           }
           // coverage-split: accumulated per batch AT SPLIT TIME, and folded into
           // `SessionReport.untargetedTriggerCount` by report-fold.ts rather than a session-level
@@ -12740,6 +12769,8 @@ async function runSessionBody(
                 uncovered.filter(
                   (m) =>
                     !refusedIds.has(m.mutantId) &&
+                    // R1427: no test of any result is in their table, so this call's fallback 2 would hand them all.
+                    !unreachedIds.has(m.mutantId) &&
                     (!lineUncoveredIds.has(m.mutantId) ||
                       unsupportedIndex.byObject.has(
                         objectKeyOf(m.objectType, m.codeunitId, `mutant ${m.mutantId}`),
@@ -12819,8 +12850,10 @@ async function runSessionBody(
               batchIdx,
               emit,
               undefined,
-              // R298: a refused object's mutant says WHY it reads no-coverage, per row.
-              refusedIds.get(m.mutantId),
+              // R298: a refused object's mutant says WHY it reads no-coverage, per row. R1427: so does one in a table
+              // no test reached.
+              refusedIds.get(m.mutantId) ??
+                (unreachedIds.has(m.mutantId) ? unreachedTableNote(baseline) : undefined),
               undefined,
               0,
               [],
