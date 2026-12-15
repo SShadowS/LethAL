@@ -1,0 +1,160 @@
+// R1427, R1431: the three leg-C coverage facts. Pure: the apps' own tables, the judge, and the document reader.
+import { describe, expect, test } from "bun:test";
+import { V3_DEFECT_FACTS, classifyLegC } from "../itest/al-runner-v3-gate";
+import {
+  COVERAGE_PROBES,
+  type CoverageAnswer,
+  type CoverageProbe,
+  type CoverageReading,
+  V3_COVERAGE_FACTS,
+  coverageLinesByTest,
+  judgeCoverageProbe,
+} from "../src/al-runner-v3-coverage-facts";
+
+const ROW = {
+  pass: { status: "pass", notRun: false, message: "" },
+  fail: { status: "fail", notRun: false, message: "red" },
+  refused: { status: "error", notRun: true, message: "NotRun: out-of-scope: http" },
+  timeout: { status: "error", notRun: true, message: "Test exceeded 3s timeout." },
+} as const;
+const right = (p: CoverageProbe): CoverageReading[] =>
+  p.want.map((w) => ({ name: w.name, ...ROW[w.outcome], lines: w.lines }));
+const judge = (
+  p: CoverageProbe,
+  serve: CoverageAnswer = { tests: right(p) },
+  oneShot: CoverageAnswer = { tests: right(p) },
+) => judgeCoverageProbe(p, { oneShot, serve });
+/** The right answer with `change` applied to the test whose name ends in `name`. */
+const changed = (p: CoverageProbe, name: string, change: Partial<CoverageReading>) => {
+  const rows = right(p);
+  expect(rows.filter((r) => r.name.endsWith(`.${name}`)).length, name).toBe(1);
+  return { tests: rows.map((r) => (r.name.endsWith(`.${name}`) ? { ...r, ...change } : r)) };
+};
+const probe = (fact: string): CoverageProbe => {
+  const p = COVERAGE_PROBES.find((x) => x.fact === fact);
+  if (p === undefined) throw new Error(fact);
+  return p;
+};
+const routes = probe("coverage-trigger-routes");
+const login = probe("coverage-login-under-first-test");
+
+describe("R1427: the probes' own tables", () => {
+  test("one probe per fact; every wanted line is the one statement of its trigger", () => {
+    expect(COVERAGE_PROBES.map((p) => p.fact)).toEqual([...V3_COVERAGE_FACTS]);
+    for (const p of COVERAGE_PROBES)
+      for (const w of p.want)
+        for (const l of w.lines) {
+          const [file = "", line] = l.split(":");
+          expect(p.files[file]?.split("\n")[Number(line) - 1], l).toContain("Mark.Note(");
+        }
+  });
+  test("every route has its own line, and one test must have an EMPTY answer", () => {
+    const lines = routes.want.flatMap((w) => w.lines);
+    expect(lines.length).toBe(18);
+    expect(new Set(lines).size).toBe(18);
+    expect(routes.want.find((w) => w.name.endsWith(".Nothing_Runs"))?.lines).toEqual([]);
+  });
+  test("early code: four first tests (green, red, refused, stopped), each with the line, and no second test with one", () => {
+    for (const p of [login, probe("coverage-onrun-under-first-test")]) {
+      const first = p.want.filter((w) => !w.name.endsWith(".Second"));
+      expect(first.map((w) => [w.outcome, w.lines.length])).toEqual([
+        ["pass", 1],
+        ["fail", 1],
+        ["refused", 1],
+        ["timeout", 1],
+      ]);
+      expect(p.want.filter((w) => w.name.endsWith(".Second")).map((w) => w.lines)).toEqual([
+        [],
+        [],
+        [],
+        [],
+      ]);
+    }
+  });
+  test("object ids are unique in each app and stay in its range; no DotNet", () => {
+    for (const p of COVERAGE_PROBES) {
+      const al = Object.values(p.files).join("\n");
+      const ids = [...al.matchAll(/^(table|codeunit|page|xmlport) (\d+) /gm)].map(
+        (m) => `${m[1]} ${m[2]}`,
+      );
+      expect(new Set(ids).size, p.fact).toBe(ids.length);
+      for (const i of ids) {
+        const n = Number(i.split(" ")[1]);
+        expect(n >= p.idFrom && n <= p.idFrom + 49, `${p.fact} ${i}`).toBe(true);
+      }
+      expect(al).not.toContain("DotNet");
+    }
+  });
+});
+
+describe("R1427: the judge", () => {
+  test("every line where it must be: matches", () => {
+    for (const p of COVERAGE_PROBES) expect(judge(p).verdict, p.fact).toBe("matches");
+  });
+  // Red: drop the `lines` comparison in judgeCoverageProbe.
+  test("ONE lost line, in ONE of the two answers, is diverged, names the test, and fails the gate", () => {
+    const lost = changed(routes, "RunFail_Runs", { lines: [] });
+    for (const j of [judge(routes, lost), judge(routes, undefined, lost)]) {
+      expect(j.verdict).toBe("diverged");
+      expect(j.measured).toContain("RunFail_Runs has [], not [TbRunFail.Table.al:");
+      expect(classifyLegC([{ fact: routes.fact, ...j }], V3_DEFECT_FACTS, 1).outcome).toBe(
+        "gate-fail",
+      );
+    }
+  });
+  // Red: in judgeCoverageProbe, read a missing entry as an empty one.
+  test("a MISSING entry is not an empty one, also for the test that must be empty", () => {
+    const j = judge(routes, changed(routes, "Nothing_Runs", { lines: undefined }));
+    expect(j.verdict).toBe("diverged");
+    expect(j.measured).toContain("Nothing_Runs has no coverage entry");
+  });
+  test("login lines that move to a later test are diverged", () => {
+    const line = login.want[0]?.lines ?? [];
+    const rows = right(login).map((r, i) =>
+      i === 0 ? { ...r, lines: [] } : i === 1 ? { ...r, lines: line } : r,
+    );
+    expect(judge(login, { tests: rows }).verdict).toBe("diverged");
+  });
+  test("a trigger not shown to have run decides nothing: another outcome, a lost row, an extra row, no answer", () => {
+    const cases: CoverageAnswer[] = [
+      changed(routes, "Insert_Runs", ROW.fail),
+      changed(login, "Loops", ROW.refused),
+      { tests: right(routes).slice(1) },
+      { tests: [...right(routes), { name: "Codeunit1.X", ...ROW.pass, lines: [] }] },
+      { failed: "no daemon" },
+    ];
+    for (const [i, c] of cases.entries())
+      expect(judge(i === 1 ? login : routes, c).verdict, String(i)).toBe("unmeasurable");
+  });
+});
+
+describe("R1427: coverageLinesByTest", () => {
+  test("only hit lines of the probe's tables, per test; a Windows path too; an entry with none stays, empty", () => {
+    const got = coverageLinesByTest({
+      perTestCoverage: [
+        {
+          test: "A",
+          coverage: [
+            {
+              file: "C:\\x\\src\\TbInsert.Table.al",
+              statements: [
+                { line: 9, hits: 2 },
+                { line: 10, hits: 0 },
+              ],
+            },
+            { file: "/x/src/Mark.Codeunit.al", statements: [{ line: 3, hits: 1 }] },
+          ],
+        },
+        { test: "B", coverage: [] },
+      ],
+    });
+    expect([...(got ?? [])]).toEqual([
+      ["A", ["TbInsert.Table.al:9"]],
+      ["B", []],
+    ]);
+  });
+  test("not a coverage document: undefined, never an empty map", () => {
+    for (const d of [undefined, null, {}, { perTestCoverage: [{ test: 1, coverage: [] }] }])
+      expect(coverageLinesByTest(d)).toBeUndefined();
+  });
+});

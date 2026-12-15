@@ -3083,9 +3083,8 @@ export async function tailCutFact(env: V3ProbeEnv, root: string): Promise<V3Fact
  */
 export async function coverageFacts(env: V3ProbeEnv, root: string): Promise<V3Fact[]> {
   const cache = env.cacheDir !== undefined ? { ALRUNNER_CACHE: resolve(env.cacheDir) } : undefined;
+  const packages = resolve(env.packagesDir);
   const settings = [
-    "--package-cache",
-    resolve(env.packagesDir),
     "--bc-version",
     env.bcVersion,
     "--no-download",
@@ -3116,6 +3115,8 @@ export async function coverageFacts(env: V3ProbeEnv, root: string): Promise<V3Fa
         "--output-json",
         "--isolation",
         "test",
+        "--package-cache",
+        packages,
         ...settings,
         "--test-timeout-secs",
         String(SERVE_TEST_TIMEOUT_S),
@@ -3134,7 +3135,7 @@ export async function coverageFacts(env: V3ProbeEnv, root: string): Promise<V3Fa
       (env.serveSpawn ?? defaultServerSpawn)(argv, { cwd: root, env: v3ChildEnv({ ...cache }) });
     const s = new AlRunnerServer(absToolPath(env.alRunnerPath), spawn, [], "serve");
     try {
-      await s.start(SERVE_DEADLINE_MS, [], SERVE_TEST_TIMEOUT_S, settings);
+      await s.start(SERVE_DEADLINE_MS, [packages], SERVE_TEST_TIMEOUT_S, settings);
       const a = await s.runEntries(
         {
           command: "runTests",
@@ -4539,6 +4540,8 @@ export async function runV3ContractProbe(env: V3ProbeEnv): Promise<V3ContractRes
     if (env.gateOnlyTrusted === undefined) facts.push(await stopEarlierKillerFact(env, root));
     // R1390: tail-cut-keeps-rows, GATE-ONLY; unlike the two above, its `diverged` fails the gate.
     if (env.gateOnlyTrusted === undefined) facts.push(await tailCutFact(env, root));
+    // R1427, R1431: the three coverage facts, GATE-ONLY; a `diverged` fails the gate (a lost line can hide a kill).
+    if (env.gateOnlyTrusted === undefined) facts.push(...(await coverageFacts(env, root)));
     // PR-442: the 14 entry-no-cross facts (two daemons), GATE-ONLY like stop-groups.
     // PR-749: and serve-keep-clean, GATE-ONLY too; PR-442's runs are its positive control.
     if (env.gateOnlyTrusted === undefined) {
