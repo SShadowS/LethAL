@@ -10,6 +10,9 @@
  * request per codeunit (`test`); and, where LethAL batches, through another daemon in one batch that leaves a codeunit out
  * (`excludeTests`, PR-114b). A codeunit with an `OnRun` is never batched. A batch in which a test stopped at the CPU limit
  * is thrown away, and its codeunits are then asked one by one (`decodeBatchAnswer`).
+ *
+ * R1434: the last fact holds what `missingEntryUnproven` (`al-runner-v3-empty-test.ts`) rests on: which empty test has no entry. In
+ * EVERY probe the answer's totals must equal the sums of its entries.
  */
 import { V3_TIMEOUT_MESSAGE } from "./al-runner-rows";
 import type { V3ContractVerdict } from "./al-runner-v3-contract";
@@ -19,15 +22,17 @@ import type { V3PerTestCoverage } from "./al-runner-v3-sleep";
 export const COVERAGE_ROUTES_FACT = "coverage-trigger-routes";
 export const COVERAGE_ONRUN_FACT = "coverage-onrun-under-first-test";
 export const COVERAGE_LOGIN_FACT = "coverage-login-under-first-test";
+export const COVERAGE_EMPTY_FACT = "coverage-empty-test-entry";
 export const V3_COVERAGE_FACTS = [
   COVERAGE_ROUTES_FACT,
   COVERAGE_ONRUN_FACT,
   COVERAGE_LOGIN_FACT,
+  COVERAGE_EMPTY_FACT,
 ] as const;
 
 /**
- * One test's row and its hits in the probe's tables. `lines` is `undefined` when the answer has no entry for the test, or
- * more than one: LethAL takes neither (`coverageOf`).
+ * One test's row and its hits in the probe's tables. `lines` is `"none"` when the answer has no entry for the test, and
+ * `undefined` when it has more than one.
  */
 export interface CoverageReading {
   readonly name: string;
@@ -36,10 +41,14 @@ export interface CoverageReading {
   /** `""` when the row has none. */
   readonly message: string;
   /** `<file name>:<line>` of every hit statement in a `Tb*` file, sorted. */
-  readonly lines: readonly string[] | undefined;
+  readonly lines: readonly string[] | "none" | undefined;
 }
 export type CoverageAnswer =
-  | { readonly tests: readonly CoverageReading[] }
+  | {
+      readonly tests: readonly CoverageReading[];
+      /** The first place where the totals and the entries differ (`coverageSums`). */
+      readonly sumsDiffer?: string;
+    }
   | { readonly failed: string };
 
 /** A row as the wanted outcomes name it: a `notRun` row is a stop at the CPU limit or a refusal. */
@@ -50,7 +59,7 @@ export const coverageOutcome = (r: CoverageReading): string =>
 interface WantedTest {
   readonly name: string;
   readonly outcome: "pass" | "fail" | "refused" | "timeout";
-  readonly lines: readonly string[];
+  readonly lines: readonly string[] | "none";
 }
 export interface CoverageProbe {
   readonly fact: (typeof V3_COVERAGE_FACTS)[number];
@@ -377,9 +386,13 @@ const FIRST = {
   Loops: { outcome: "timeout", act: "while true do N += 1;", vars: "N: BigInteger;" },
 } as const;
 
+/** R1434: with login code a first test that runs nothing has an entry too, for the login's lines (`emptyProbe`: without any, none). */
+const LOGIN_FIRST = { Empty: { outcome: "pass", act: "", vars: "" }, ...FIRST } as const;
+
 /** One test codeunit per kind of first test; the early code must stand under that first test and under no other. */
 function earlyProbe(kind: "onrun" | "login"): CoverageProbe {
   const base = kind === "onrun" ? 50890 : 50910;
+  const firsts = Object.entries(kind === "onrun" ? FIRST : LOGIN_FIRST);
   const files: Record<string, string> = {
     "Mark.Codeunit.al": MARK(base),
   };
@@ -398,12 +411,11 @@ function earlyProbe(kind: "onrun" | "login"): CoverageProbe {
 }
 `;
   }
-  (Object.keys(FIRST) as (keyof typeof FIRST)[]).forEach((first, i) => {
+  firsts.forEach(([first, f], i) => {
     const way = kind === "login" ? "Login" : `OnRun ${first}`;
     const file = tableFile(way);
     if (kind === "onrun") files[file] = tableAl(base + 1 + i, way, "OnValidate");
     const id = base + 5 + i;
-    const f = FIRST[first];
     const onRun = `
     trigger OnRun()
     var
@@ -425,10 +437,10 @@ function earlyProbe(kind: "onrun" | "login"): CoverageProbe {
       { name: `Codeunit${id}.Second`, outcome: "pass", lines: [] },
     );
   });
-  const leftOut = kind === "login" ? base + 9 : undefined;
+  const leftOut = kind === "login" ? base + 5 + firsts.length : undefined;
   if (leftOut !== undefined) Object.assign(files, leftOutFile(leftOut));
   return {
-    codeunits: Object.keys(FIRST).map((_, i) => base + 5 + i),
+    codeunits: firsts.map((_, i) => base + 5 + i),
     leftOut,
     fact: kind === "onrun" ? COVERAGE_ONRUN_FACT : COVERAGE_LOGIN_FACT,
     idFrom: base,
@@ -438,10 +450,56 @@ function earlyProbe(kind: "onrun" | "login"): CoverageProbe {
   };
 }
 
+/**
+ * R1434: two codeunits of one shape, so that a batch has a first test that is not its own first. `ExitOnly` is the way out the
+ * refusal names. Nothing runs around a test here: no login code, no `OnRun`, no dependency and no `application` (with
+ * it an empty first test has an entry, measured). So the empty first test has no entry either; the login fact pins the one that has.
+ */
+function emptyProbe(): CoverageProbe {
+  const base = 50930;
+  const file = tableFile("Real");
+  const al = tableAl(base + 1, "Real", "OnValidate");
+  const files: Record<string, string> = {
+    "Mark.Codeunit.al": MARK(base),
+    [file]: al,
+    ...leftOutFile(base + 4),
+  };
+  const codeunits = [base + 2, base + 3];
+  const want: WantedTest[] = [];
+  for (const id of codeunits) {
+    files[`Tests${id}.Codeunit.al`] = testCodeunit(
+      id,
+      [
+        testAl("EmptyFirst", "", ""),
+        testAl("Real", 'R: Record "Cov Real";', "R.Validate(Val, 1); Mark.Check('Real');"),
+        testAl("EmptyLater", "", ""),
+        testAl("ExitOnly", "", "exit;"),
+      ].join(""),
+    );
+    const add = (name: string, lines: WantedTest["lines"]) =>
+      want.push({ name: `Codeunit${id}.${name}`, outcome: "pass", lines });
+    add("EmptyFirst", "none");
+    add("Real", noteLines(file, al));
+    add("EmptyLater", "none");
+    add("ExitOnly", []);
+  }
+  return {
+    codeunits,
+    leftOut: base + 4,
+    fact: COVERAGE_EMPTY_FACT,
+    idFrom: base,
+    expected:
+      "in an app where nothing runs before a test, a test with an empty body has no coverage entry, be it its codeunit's first or a later one, and one that only exits has an entry (R1434)",
+    files,
+    want,
+  };
+}
+
 export const COVERAGE_PROBES: readonly CoverageProbe[] = [
   routesProbe(),
   earlyProbe("onrun"),
   earlyProbe("login"),
+  emptyProbe(),
 ];
 
 /** The probe app's manifest. `platform` brings the System app, which declares "Company Triggers". */
@@ -466,7 +524,8 @@ export const coverageAppJson = (p: CoverageProbe): string =>
  * - `unmeasurable`: a call gave no answer, or a test did not end as it must. The trigger is then not shown to have run,
  *   so a missing line would say nothing.
  *   Also when a line is lost in the same answer: what the run shows is then not known.
- * - `diverged`: a test without exactly one coverage entry, or with other lines than wanted.
+ * - `diverged`: a test without exactly one coverage entry (for a wanted `"none"`: with one), or with other lines than
+ *   wanted; or an answer whose totals are not the sums of its entries.
  */
 export function judgeCoverageProbe(
   probe: CoverageProbe,
@@ -481,6 +540,8 @@ export function judgeCoverageProbe(
       odd.push(`${how}: ${a.failed}`);
       continue;
     }
+    if (a.sumsDiffer !== undefined)
+      bad.push(`${how}: the totals are not the sums of the entries: ${a.sumsDiffer}`);
     const known = new Set(probe.want.map((w) => w.name));
     for (const t of a.tests) if (!known.has(t.name)) odd.push(`${how}: unexpected row ${t.name}`);
     for (const w of probe.want) {
@@ -492,7 +553,10 @@ export function judgeCoverageProbe(
       }
       const outcome = coverageOutcome(r);
       if (outcome !== w.outcome) odd.push(`${how}: ${w.name} is ${outcome}, not ${w.outcome}`);
-      else if (r.lines === undefined) bad.push(`${how}: ${w.name} has no single coverage entry`);
+      else if (w.lines === "none") {
+        if (r.lines !== "none") bad.push(`${how}: ${w.name} has a coverage entry, not none`);
+      } else if (r.lines === undefined || r.lines === "none")
+        bad.push(`${how}: ${w.name} has no single coverage entry`);
       else if (r.lines.join(" ") !== w.lines.join(" "))
         bad.push(`${how}: ${w.name} has [${r.lines.join(" ")}], not [${w.lines.join(" ")}]`);
     }
@@ -508,7 +572,7 @@ export function judgeCoverageProbe(
 
 /**
  * The hits in the probe's `src/Tb*` files, per test name, of a document LethAL's own reader took (`decodeV3Coverage`). A
- * test with two entries is `undefined`, as one with none is. A file named without its `src` folder is not the probe's.
+ * test with two entries is there as `undefined`; one with none is not there. A file named without its `src` folder is not the probe's.
  */
 export function coverageLinesByTest(
   perTestCoverage: readonly V3PerTestCoverage[],

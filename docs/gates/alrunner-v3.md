@@ -129,7 +129,7 @@ The legs:
   keyed by the binary sha256, LethAL's probe code, bcVersion, the packages folder, alc, the cache dir and the `.gated`
   commit. This gate never does: it sets `LETHAL_V3_FRESH_PROBE=1` for every session it starts, and leg C calls
   `runV3ContractProbe` directly, so the figures below are always measured fresh. The update gate runs this gate.
-- C: the contract probe, 58 facts (`runV3ContractProbe`, `V3_LEG_C_FACTS`): 9 defect, 18 contract,
+- C: the contract probe, 59 facts (`runV3ContractProbe`, `V3_LEG_C_FACTS`): 9 defect, 18 contract,
   1 warn and 8 capability (r9, below; capability since PR-114a), plus the carry fact `batch-sequential-carry`
   (PR-340), `stop-groups` (PR-342), since PR-442 the 14 `entry-no-cross-*` facts and, since PR-452,
   `stop-groups-earlier-killer` (PR-256 amendments 6-7, invented ids 50790-50792): one fresh daemon, `testIsolation`
@@ -147,8 +147,8 @@ The legs:
   fail, or the refused test did not run its first statement, or the middle cut no longer moves the second and third test,
   the fixture cannot show a broken cut. Leg C then still passes and prints
   `al-runner-v3-tail-cut-fact-weak: tail-cut-keeps-rows: fixture no longer exercises the prefix rule`: file it before that
-  build becomes `current`. The fact's own line also says whether a left-out test still ran. Since [[R1427]] and [[R1431]]
-  also the three coverage facts (`V3_COVERAGE_FACTS` in `al-runner-v3-coverage-facts.ts`, invented ids 50840-50919).
+  build becomes `current`. The fact's own line also says whether a left-out test still ran. Since [[R1427]], [[R1431]] and [[R1434]]
+  also the four coverage facts (`V3_COVERAGE_FACTS` in `al-runner-v3-coverage-facts.ts`, invented ids 50840-50934).
   LethAL picks a trigger mutant's covering tests by these lines ([[R975]]), so a build that loses one can hide a kill.
   Each trigger sits in its own table, and its test passes only when the trigger ran:
   - `coverage-trigger-routes`: 18 ways into a table trigger (record calls, RecordRef, a table extension, a page, an XMLport,
@@ -156,7 +156,12 @@ The legs:
     stand under that test and no other. Two tests that reach no trigger must each have an entry, with no line in a table;
   - `coverage-onrun-under-first-test`: lines that a test codeunit's own `OnRun` reaches stand under its FIRST test and under no
     later one, when that test is green, red, refused, or stopped at the CPU limit;
-  - `coverage-login-under-first-test`: the same for a company-open subscriber.
+  - `coverage-login-under-first-test`: the same for a company-open subscriber, and for a fifth first test, with an empty body (R1434): with login
+    code it has an entry, which holds the login's lines;
+  - `coverage-empty-test-entry` (R1434): in an app where nothing runs before a test (no login code, no `OnRun`, no `application` in app.json), a green test
+    with an empty body has NO entry, be it its codeunit's first or a later one, and a test whose body is only `exit;` has one. LethAL reads a later test's missing entry as "ran nothing" on these grounds.
+
+  In all four the answer's totals must equal the sums of its entries, which is R1434's second proof.
 
   The red, refused and stopped first tests are pinned for R1431. (LethAL itself does not read a stopped test's coverage before
   that fix.) The facts ask in each way a baseline asks for whole codeunits: one-shot per test codeunit; through a serve daemon, one request per
@@ -598,9 +603,10 @@ R332 and R849, equal per mutant to a pre-committed expected file. It was recorde
 - **Warning set** (amendment 2, observed on the first live run): `al-runner-v3/SR` `[al-runner-v3-test-data-off]`. The
   main session's one-shot baseline calls print al-runner's notice that the build's demo data is not cached, as legs T
   and the carry legs do; the pair reads no data.
-- **A second session, `SR-first` (R1431, amendment 3):** the pair without `FirstTest_NoSetup` (`SR_FIRST_FILES`, with its own sha256), so the
-  setup runs in the codeunit's first test. Its 4 mutants are killed by `B_ValueIsRight` in the main pass, reproduced, with no `shapedRecheck`
-  mark and with `coveredByStart` exactly `[Shaped Pair Tests.B_ValueIsRight]`. The recheck has 0 targets and 0 baseline tests, and there is no `shaped-recheck-kills`
+- **A second session, `SR-first` (R1431, amendment 3; R1434, amendment 5):** the pair without `FirstTest_NoSetup` and with a test that runs nothing, `C_RunsNothing`, after it
+  (`SR_FIRST_FILES`, with its own sha256), so the setup runs in the codeunit's first test. Its 4 mutants are killed by `B_ValueIsRight` in the main pass, reproduced, with no
+  `shapedRecheck` mark and with `coveredByStart` exactly `[Shaped Pair Tests.B_ValueIsRight, Shaped Pair Tests.C_RunsNothing]`. Its main pass takes its baseline
+  through a daemon, as the CLI does, where SR's is one-shot. `judgeEmptyTestAnswers` reads that daemon's raw answers: `C_RunsNothing` is green and has no coverage entry, or the session would show nothing about R1434. The recheck has 0 targets and 0 baseline tests, and there is no `shaped-recheck-kills`
   caveat. `judgeShapedFirst` fails the leg by name on any of it. The warning set is SR's. It has no baseline file: the judge pins every row,
   and which four mutants they are (file, line, operator; amendment 4). SR is judged before this session starts, so a throw here cannot hide SR's failures.
   It is the gate's check that R1431's rule works in the real al-runner: without the rule the recheck makes the 4 kills, and the session fails.
