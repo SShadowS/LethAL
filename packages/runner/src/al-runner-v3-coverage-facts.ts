@@ -6,9 +6,10 @@
  *
  * Each way has its own table with ONE trigger, reached by nothing else, and one test. The test passes only when the
  * trigger ran (a single-instance mark, which no rollback undoes), so a passing test without the line is a lost line.
- * Every app is asked as a baseline asks: one-shot per test codeunit (`--codeunit`), and through a serve daemon. There a
- * codeunit with an `OnRun` gets its own request (`test`), and the others go in one batch that leaves a codeunit out
- * (`excludeTests`, PR-114b).
+ * Every app is asked in each way a baseline asks: one-shot per test codeunit (`--codeunit`); through a serve daemon with one
+ * request per codeunit (`test`); and, where LethAL batches, through another daemon in one batch that leaves a codeunit out
+ * (`excludeTests`, PR-114b). A codeunit with an `OnRun` is never batched. A batch in which a test stopped at the CPU limit
+ * is thrown away, and its codeunits are then asked one by one (`decodeBatchAnswer`).
  */
 import { V3_TIMEOUT_MESSAGE } from "./al-runner-rows";
 import type { V3ContractVerdict } from "./al-runner-v3-contract";
@@ -64,6 +65,12 @@ export interface CoverageProbe {
    * is `unmeasurable`. `undefined`: never batched, because LethAL asks for a codeunit with an `OnRun` alone.
    */
   readonly leftOut: number | undefined;
+}
+/** The answers per way of asking. `batch` only, and always, for a probe with a `leftOut`. */
+export interface CoverageAnswers {
+  readonly oneShot: CoverageAnswer;
+  readonly alone: CoverageAnswer;
+  readonly batch?: CoverageAnswer;
 }
 
 /** A test codeunit for a batch to leave out. Its one test would read like any green one, so only its absence is right. */
@@ -463,11 +470,13 @@ export const coverageAppJson = (p: CoverageProbe): string =>
  */
 export function judgeCoverageProbe(
   probe: CoverageProbe,
-  answers: Readonly<Record<"oneShot" | "serve", CoverageAnswer>>,
+  answers: CoverageAnswers,
 ): { readonly verdict: V3ContractVerdict; readonly measured: string } {
   const odd: string[] = [];
   const bad: string[] = [];
-  for (const [how, a] of Object.entries(answers)) {
+  const ways = ["oneShot", "alone", ...(probe.leftOut !== undefined ? ["batch"] : [])] as const;
+  for (const how of ways as readonly (keyof CoverageAnswers)[]) {
+    const a = answers[how] ?? { failed: "not asked" };
     if ("failed" in a) {
       odd.push(`${how}: ${a.failed}`);
       continue;
@@ -493,7 +502,7 @@ export function judgeCoverageProbe(
     ? { verdict: "diverged", measured: bad.join("; ") }
     : {
         verdict: "matches",
-        measured: `${probe.want.length} tests, one-shot and serve: every line where it must be`,
+        measured: `${probe.want.length} tests, asked ${ways.join(", ")}: every line where it must be`,
       };
 }
 

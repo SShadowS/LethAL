@@ -159,11 +159,12 @@ The legs:
   - `coverage-login-under-first-test`: the same for a company-open subscriber.
 
   The red, refused and stopped first tests are pinned for R1431. (LethAL itself does not read a stopped test's coverage before
-  that fix.) The facts ask as a baseline asks: one-shot per test codeunit, and through a serve daemon, where a codeunit with an
-  `OnRun` gets its own request and the others one batch that leaves a codeunit out. **A `diverged` FAILS the gate, so an
+  that fix.) The facts ask in each way a baseline asks: one-shot per test codeunit; through a serve daemon, one request per
+  codeunit; and through another daemon in one batch that leaves a codeunit out (not for `OnRun`, which LethAL never batches). **A `diverged` FAILS the gate, so an
   al-runner update that loses or moves one of these lines is refused and does not become `current`.** A test
   that did not end as it must reads `unmeasurable` (`infra-fail`), also when a line is lost in the same answer: its trigger is
-  then not shown to have run. So read an `infra-fail` of these facts before a re-run. Gate-only and not in `batchFacts`. Not covered: install code (it has no lines), and codeunits that follow a CPU stop in the same request.
+  then not shown to have run. So read an `infra-fail` of these facts before a re-run. Gate-only and not in `batchFacts`. Not covered: install code (it has no lines), and codeunits that
+  follow a CPU stop in the same batch: LethAL throws such a batch away and asks each of its codeunits again alone.
   Since [[R1389]] also
   `serve-keep-clean` (spec `docs/superpowers/specs/2026-12-13-pr749-keep-refusals-measured-at-the-gate.md`, invented ids
   50450-50469): `serve-keep-reasons` compares only the text of a kept refusal, and this fact measures that the refused
