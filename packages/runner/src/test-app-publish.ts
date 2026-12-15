@@ -1,4 +1,14 @@
-import { chmod, cp, lstat, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  cp,
+  lstat,
+  mkdtemp,
+  readFile,
+  readdir,
+  realpath,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, relative, sep } from "node:path";
 import {
@@ -141,14 +151,16 @@ export async function stageTestProject(
   const dropped = new Set([".alpackages", ".git"]);
   const modes: { readonly path: string; readonly mode: number }[] = [];
   try {
-    await cp(testDir, copyTo, {
+    // R1438: `cp` copies a link at the root as a link, and the write below would land in the user's own project.
+    const from = await realpath(testDir);
+    await cp(from, copyTo, {
       recursive: true,
       filter: async (src, dest) => {
         const st = await lstat(src);
         const keep =
           st.isDirectory() ||
           src.toLowerCase().endsWith(".al") ||
-          !relative(testDir, src)
+          !relative(from, src)
             .split(sep)
             .some((s) => dropped.has(s));
         if (keep && !st.isSymbolicLink()) {
