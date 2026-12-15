@@ -1,6 +1,7 @@
 /**
  * R1435: the files an al-runner v3 session reads besides the batch, and the ONE rule for which of them are compared:
- * before every send, at a batch's end, between two batches, at a recheck, at `--resume` and for a lent baseline.
+ * at the deploy, before every send and at a batch's end. The inputs digest below has no caller yet: stage 2 uses it
+ * between two batches, at a recheck, at `--resume` and for a lent baseline.
  * Every file of the test project is compared except the exceptions below: a forgotten exception stops a run and names the
  * file, while a forgotten entry in a list of files that ARE read would be a silent wrong result.
  * Spec: docs/superpowers/specs/2026-12-15-pr893-changed-inputs.md.
