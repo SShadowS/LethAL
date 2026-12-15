@@ -1,6 +1,6 @@
 # R1431: al-runner v3, code that runs before a codeunit's first test (PR-886)
 
-Status: draft 2, after the first review (Opus, 2026-12-15: 11 findings, all taken in). Two raw probe answers are still open (marked OPEN).
+Status: draft 3, after the first review (Opus, 2026-12-15: 11 findings, all taken in) and two probes.
 
 ## The fault
 
@@ -8,9 +8,8 @@ al-runner logs in once per codeunit request, runs the test codeunit's `OnRun`, t
 are reported under the FIRST test of the request. LethAL runs a mutant only against the tests whose baseline hit it, so it runs a
 login or `OnRun` mutant against the first test alone. When a later test checks what that code did, the mutant reads `survived`, wrongly.
 
-Measured (`/coord/handoff/PR-882/onrun/run-1`, `/coord/handoff/PR-886/run-1`): triggers placed by `line` and procedures placed by
-`exact`, for `OnRun` and for login. With the checking test first, the same TRIGGER mutants are killed. The same control for login and
-for `exact` failed to run in run-1; run-2 has it. **The build waits for that answer.**
+Measured (`/coord/handoff/PR-882/onrun/run-1`, `/coord/handoff/PR-886/run-2`, edge-c45721d7d): triggers placed by `line` and procedures placed by
+`exact`, for `OnRun` and for login. With the checking test first, every mutant is killed; with it second, every one reads `survived`.
 
 ## The rule
 
@@ -20,10 +19,11 @@ for `exact` failed to run in run-1; run-2 has it. **The build waits for that ans
   nothing from another request, and gives nothing to one.
 - **First** is the first row of the codeunit in the request, whatever its result. Its lines are called the codeunit's *start lines* below.
 - **A refused or failed first test gives its lines too** (the orchestrator's addition, 2026-12-15).
-- **An unknown start is never silent.** When the first row has no coverage entry (a timeout: measured, the next test does not get the
-  login lines), the codeunit's start is unknown. A warning names the codeunit. A survivor whose site is a start line of another
-  codeunit carries a note that this codeunit may check it too. OPEN: al-runner's whole-run coverage may hold the lines that no test owns;
-  if it does, they are the start lines and nothing is unknown.
+- **A timed-out first test gives its lines too.** Measured one-shot (`/coord/handoff/PR-886/raw/out-1.txt`): al-runner lists the login lines under the first test
+  whether it passes, fails, fails with the refusal text or stops at the CPU limit, and no line of the whole run is without a test. LethAL drops the last two.
+- **An unknown start is never silent.** When the first row has no coverage entry at all, the codeunit's start is unknown. A warning names the codeunit. A survivor
+  whose site is a start line of another codeunit carries a note that this codeunit may check it too. No case of this is known; a first test refused before
+  it starts, and a timed-out first test in a daemon's answer, are not measured.
 - **The rule only adds tests.** A mutant's covering tests are the union of today's and the added ones. `all-green` keeps every green test.
 - **Only al-runner v3 has start lines.** The BC backends run one method per `RunTests`, with coverage on around it (read in the code, not run).
 
@@ -72,7 +72,8 @@ and a later test can fail on what the first test left behind under the mutant. T
 - Unit tests, each with a red check: same request; run alone; first test red, refused, timed out; `exact`, `line`, `object`; `all-green` kept; a history candidate not lent;
   design 4 with a kill and without; reach undecided; the order against the ledger; a format 3 snapshot not reused; a stored baseline that passes its re-check.
 - Live on v3: the probe's login, `OnRun` and trigger variants. Every mutant that the checking test can see is `killed` in both orders.
-- **Leg C pins what this rests on:** `OnRun` lines and login lines are under the codeunit's first test and no other. lethal-code adds the app (shared with PR-882).
+- **Leg C pins what this rests on:** `OnRun` lines and login lines are under the codeunit's first test and no other, also when that test stops at the CPU limit,
+  one-shot and through the daemon. lethal-code adds the app (shared with PR-882).
 - DO: the next full run. 176 login mutants read `survived` in PR-780's run; that run says how many were wrong. In PR-780 no tail test was unstable, so no
   `survived` to `error` is expected from the cut.
 
@@ -80,4 +81,3 @@ and a later test can fail on what the first test left behind under the mutant. T
 
 - A later test can depend on what an earlier test of its codeunit did. That is not this rule (R1412 is the same question on BC), but the rule can now
   show such a kill. BC runs one method at a time and may not repeat it.
-- OPEN: a first test refused before it starts. Until measured, no entry means an unknown start.
