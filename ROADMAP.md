@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**65 of 1413 records have work left (`tracked: PR-NNN` names the coord task).**
+**65 of 1414 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -467,6 +467,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1444** · BC on Linux answers IsSaaSInfrastructure = Yes, so an app that asks it takes its cloud path: 47 DO tests that pass on al-runner fail on BC under LethAL for that reason alone (shown by one pass with the answer changed) · [R1444.md](docs/roadmap/R1444.md) · closed 2026-12-15 — cause shown, nothing to fix in LethAL or al-runner; reopen if the image changes its…
 - **R1450** · The slowdown monitor compares a run with its own baseline, so it misses a BC server that was slow from the start or became 3 times slower: no stop, and replay evidence could be stored as 'not slowed' · [R1450.md](docs/roadmap/R1450.md) · tracked: PR-903
 - **R1449** · A report layout, resource folder or logo outside the project's own folder is not in LethAL's copy: the app under test is then silently built with a layout that alc makes, and a copied test project stops · [R1449.md](docs/roadmap/R1449.md) · closed 2026-12-15 — 0 of 917 projects here name such a path; reopen at the first project that does, and build…
+- **R1452** · The record of which files the reach prune pays for does not name the test order, so after a change of the order a run can use the other order's record for up to 7 days; cost only, no verdict · [R1452.md](docs/roadmap/R1452.md) · closed 2026-12-16 — a limit of cost only, no verdict depends on it; reopen when the prune's measuring runs…
 
 ## Product gaps a real project hits
 
