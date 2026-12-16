@@ -78,7 +78,7 @@ export function stepsSummary(
   ];
   if (share > LIVE_SHARE_LIMIT_PERCENT)
     lines.push(
-      `[lethal] al-runner-v3-prefetch-steps-live-share: ${share.toFixed(1)} % of the test codeunits that two steps left out ran live after all (limit ${LIVE_SHARE_LIMIT_PERCENT} %). The verdicts are right and you need to do nothing. Part of the time that two steps should save was lost.`,
+      `[lethal] al-runner-v3-prefetch-steps-live-share: ${share.toFixed(1)} % of the test codeunits that two steps left out ran live after all (limit ${LIVE_SHARE_LIMIT_PERCENT} %). This changes no verdict and you need to do nothing. Part of the time that two steps should save was lost.`,
     );
   if (unchecked.length > 0)
     lines.push(

@@ -58,7 +58,7 @@ describe("R1453: the end line and its warning (test 9)", () => {
   test("above 5 % it warns, and says what that means", () => {
     const [, warning] = stepsSummary(2, [...four, record("left-out", { live: 2 })]);
     expect(warning).toContain("10.0 % of the test codeunits");
-    expect(warning).toContain("The verdicts are right and you need to do nothing.");
+    expect(warning).toContain("This changes no verdict and you need to do nothing.");
   });
   test("a failed kill check is named", () => {
     const [line, warning] = stepsSummary(2, [record("left-out", { checksFailed: 1 }), ...four]);

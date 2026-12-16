@@ -614,17 +614,27 @@ describe("R1453: a left-out codeunit gets the tries that its prefetch took today
     script: Script = led("C", failing("A")),
     onBlow: (rig: SessionRig) => void = () => {},
     // `target`: hit the requests with this codeunit's id, not C's. `hits`: and only while this holds.
-    more: More & { readonly target?: number; readonly hits?: (rig: SessionRig) => boolean } = {},
+    // `unmutated`: also the requests of the unmutated run alone, and it is its echo that is lost, not M's.
+    more: More & {
+      readonly target?: number;
+      readonly hits?: (rig: SessionRig) => boolean;
+      readonly unmutated?: boolean;
+    } = {},
   ) => {
-    const { extra, target = CU_C.id, hits = () => true, ...opts } = more;
+    const { extra, target = CU_C.id, hits = () => true, unmutated = false, ...opts } = more;
     const held: { rig?: SessionRig } = {};
     const reqs = new Map<number, Req>();
     const left = [...blows];
     let echoLost = -1; // one blow a request
+    const holds = (text: string, cu: number): boolean => text.includes(`Codeunit${cu}.`);
+    // The unmutated run of C alone: a request with other codeunits is the start-up check of a daemon.
+    const noneAlone = (rig: SessionRig, text: string): boolean =>
+      ![...rig.names.keys()].some((id) => text.includes(`"${id}"`)) &&
+      !(opts.cus ?? ABCD).some((cu) => cu.id !== target && holds(text, cu.id));
     const holdsC = (text: string): boolean =>
       held.rig !== undefined &&
-      text.includes(`"${idOf(held.rig, M)}"`) &&
-      text.includes(`Codeunit${target}.`);
+      holds(text, target) &&
+      (text.includes(`"${idOf(held.rig, M)}"`) || (unmutated && noneAlone(held.rig, text)));
     const blow = (kind: Blow, hit: boolean): boolean => {
       const { rig } = held;
       if (left[0] !== kind || !hit || rig === undefined) return false;
@@ -655,8 +665,8 @@ describe("R1453: a left-out codeunit gets the tries that its prefetch took today
             eofAt: (n, q) => n !== echoLost && blow("eof", holdsC(JSON.stringify(q))),
             echo: (m, _daemon, n) => {
               if (
-                held.rig?.names.get(m) !== M ||
-                !blow("echo", holdsC(JSON.stringify(reqs.get(n))))
+                held.rig?.names.get(m) !== (unmutated ? undefined : M) ||
+                !blow("echo", holdsC(JSON.stringify(reqs.get(n) ?? "")))
               )
                 return { method: "Echo", status: "fail", message: `LETHAL-ECHO:${m}:true` };
               echoLost = n;
@@ -772,33 +782,45 @@ describe("R1453: a left-out codeunit gets the tries that its prefetch took today
 
   // The named limit (spec, rule 3): which kill the batch checks depends on step 2's failures, so the number of tries of this
   // check cannot equal today's. It is counted and said, and never repeated.
-  test("the check of a kill in left-out C meets its deadline: an error, killed today, and counted", async () => {
-    // C has the lowest id, so today's batch checks C's kill first and a live check follows.
-    const cus = [
-      { ...CU_A, id: 79111 },
-      { ...CU_B, id: 79112 },
-      { ...CU_C, id: 79110 },
-      { ...CU_D, id: 79113 },
-    ];
-    const more = {
-      cus,
-      target: 79110,
-      hits: (rig: SessionRig) => kindNow(rig)?.startsWith("pair") === true,
-    };
-    const off = await run(["deadline"], undefined, led("C", failing("AC")), undefined, more);
-    const on = await run(["deadline"], 2, led("C", failing("AC")), undefined, more);
-    expect(dead(off.r, off.rig)).toContain(`${M} killed C1`);
-    expect(dead(on.r, on.rig)).toContain(`${M} error deadline-exceeded`);
-    const records = [...on.rig.b.prefetchStepRecords().values()];
-    expect(records.filter((s) => s.checksFailed > 0)).toEqual([
-      expect.objectContaining({
-        mutantId: idOf(on.rig, M),
-        end: "left-out",
-        live: 1,
-        checksFailed: 1,
-      }),
-    ]);
-  });
+  // After a lost echo a live request stands in for the missing half of the check; only if that one fails too, the check failed.
+  const KILLED_C = `${M} killed C1`;
+  const LATE = `${M} error deadline-exceeded`;
+  for (const [half, blows, today, row, checksFailed] of [
+    ["M", ["deadline"], KILLED_C, LATE, 1],
+    ["M", ["echo", "deadline"], LATE, LATE, 1],
+    ["M", ["echo"], KILLED_C, KILLED_C, 0],
+    ["the unmutated run", ["echo", "deadline"], KILLED_C, LATE, 1],
+    ["the unmutated run", ["echo"], KILLED_C, KILLED_C, 0],
+  ] as const)
+    test(`the check of a kill in left-out C, ${blows.join(", ")} of ${half}: ${row}, today ${today}, ${checksFailed} counted`, async () => {
+      // C has the lowest id, so today's batch checks C's kill first and a live check follows.
+      const cus = [
+        { ...CU_A, id: 79111 },
+        { ...CU_B, id: 79112 },
+        { ...CU_C, id: 79110 },
+        { ...CU_D, id: 79113 },
+      ];
+      let checking = false;
+      const more = {
+        cus,
+        target: 79110,
+        unmutated: half !== "M",
+        hits: (rig: SessionRig) => {
+          checking ||= kindNow(rig)?.startsWith("pair") === true;
+          return checking;
+        },
+      };
+      const off = await run(blows, undefined, led("C", failing("AC")), undefined, more);
+      checking = false;
+      const on = await run(blows, 2, led("C", failing("AC")), undefined, more);
+      expect(dead(off.r, off.rig)).toContain(today);
+      expect(dead(on.r, on.rig)).toContain(row);
+      const { [idOf(on.rig, M)]: ofM, ...others } = Object.fromEntries(
+        on.rig.b.prefetchStepRecords(),
+      );
+      expect(ofM).toMatchObject({ end: "left-out", live: 1, checksFailed });
+      expect(Object.values(others).filter((s) => s.checksFailed > 0)).toEqual([]);
+    });
 
   test("the check of a kill in step 1's B meets its deadline: as today, and not counted", async () => {
     const more = {
@@ -928,6 +950,33 @@ describe("R1453: the costs and the counters of a run (tests 9 and 12)", () => {
     }
   });
 
+  test("the batch number moves with each layout", async () => {
+    const batchOf = async (layoutsBefore: number): Promise<number> => {
+      const rig = await v3SessionRig(optsOf(failing("A"), { config: { prefetchSteps: 2 } }));
+      for (let i = 0; i < layoutsBefore; i += 1)
+        (rig.b as unknown as { resetLayoutState(): void }).resetLayoutState();
+      await rig.run();
+      const batches = new Set([...rig.b.prefetchStepRecords().values()].map((s) => s.batch));
+      expect(batches.size).toBe(1);
+      return [...batches][0] ?? -1;
+    };
+    expect(await batchOf(1)).toBe((await batchOf(0)) + 1);
+  });
+
+  test("`count` leaves nothing out, so no mutant is charged for step 1 only", async () => {
+    const rig = await v3SessionRig(optsOf(failing("A"), { config: { prefetchSteps: "count" } }));
+    await rig.run();
+    expect(recordOf(rig, M)).toBe("left-out"); // what would happen
+    expect(rig.b.leftOutOf(idOf(rig, M))).toBeUndefined();
+  });
+
+  test("the switch set and nothing to split: the line with zeros", async () => {
+    const rig = await v3SessionRig(optsOf(failing("A"), { config: { prefetchSteps: 2 } }));
+    expect(await linesAtClose(rig)).toEqual([
+      expect.stringContaining(": 0 mutants could go in two steps"),
+    ]);
+  });
+
   test("the switch unset: no line", async () => {
     const rig = await v3SessionRig(optsOf(failing("A"), {}));
     await rig.run();
@@ -963,6 +1012,9 @@ describe("R1453: where two steps are off, the requests are today's and one line 
       quiet.mockClear();
       on.rig.b.prefetchStepsOff("again");
       expect(quiet).not.toHaveBeenCalled();
+      await on.rig.b.close();
+      const closing = quiet.mock.calls.map((c: unknown[]) => String(c[0]));
+      expect(closing.filter((l: string) => l.includes("al-runner-v3-prefetch-steps"))).toEqual([]);
     });
   test("with it on, no such line", async () => {
     const rig = await v3SessionRig(optsOf(failing("A"), { config: { prefetchSteps: 2 } }));

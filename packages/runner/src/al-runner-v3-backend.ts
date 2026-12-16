@@ -3458,6 +3458,8 @@ class Lane {
   pair: KillPair | undefined;
   /** R653: the confirm's verdict from the pair, for ONE `run`. */
   pairVerdict: TestVerdict | undefined;
+  /** R1453: the active half of this kill pair may have no stored answer (a lost echo), so a live request stands in for it. */
+  halfCheck: KillPair | undefined;
   /**
    * R937 review: the last one-shot echo's answer (`why` undefined: it named the mutant). The echo
    * does not depend on the codeunit, so one per mutant serves every one-shot call under it.
@@ -9085,6 +9087,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     // R653: the pair is taken out here; only the expected next activation puts anything back.
     const pair = lane.pair;
     lane.dropPair();
+    lane.halfCheck = undefined;
     const proof = this.proof;
     const dir = lane.deployedDir;
     if (proof === undefined || dir === undefined) {
@@ -9118,12 +9121,14 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         if (pair.none !== undefined) lane.rowsByCodeunit.set(this.callId(pair.ref), pair.none);
         else if (pair.noneVerdict !== undefined) lane.pairVerdict = pair.noneVerdict;
         lane.pair = { ...pair, next: "mutant" };
+        if (pair.fallback !== undefined) lane.halfCheck = pair;
       } else if (pair?.next === "mutant" && mutantId === pair.mutantId) {
         // The reproduction, asked for only after the confirm passed (R577).
         lane.stats.pairRequests += 1;
         if (pair.fallback === 1) lane.stats.pairFallbacks1Passed += 1;
         if (pair.fallback === 2) lane.stats.pairFallbacks2Passed += 1;
         if (pair.m !== undefined) lane.rowsByCodeunit.set(this.callId(pair.ref), pair.m);
+        if (pair.fallback !== undefined) lane.halfCheck = pair;
       }
       lane.lastActivated = mutantId;
       return;
@@ -9404,7 +9409,12 @@ export class AlRunnerV3Backend implements ExecutionBackend {
             ? await this.liveCall(lane, ref)
             : await this.callCodeunit(lane, ref, opts.timeoutMs, opts.coverage !== "none");
       seen.alone = toAlone || forced;
-      if ("verdict" in made) return made.verdict;
+      if ("verdict" in made) {
+        const half = lane.halfCheck;
+        if (half !== undefined && refKey(half.ref) === refKey(ref))
+          this.countFailedCheck(half.mutantId, ref);
+        return made.verdict;
+      }
       call = made.call;
       alone = toAlone || forced;
     }
@@ -13674,10 +13684,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         err instanceof AlRunnerV3EntriesRefusedError ||
         err instanceof AlRunnerServerRequestError
       ) {
-        // R1453: the one request without an extra try (spec, rule 3), so it is counted. Not by `leftOut`: an answer clears it.
-        const step = this.stepRecords.get(mutantId);
-        if (step !== undefined && this.leftOutOf(mutantId)?.codeunits.has(ref.codeunitId) === true)
-          step.checksFailed += 1;
+        this.countFailedCheck(mutantId, ref);
         // As `liveCall` maps the same throw (a refusal latches).
         const noneVerdict = this.liveFailure(lane, ref, err, monoNow() - started);
         lane.pair = { mutantId, ref, noneVerdict, next: "null" };
@@ -13714,6 +13721,16 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       ...(fallback !== undefined ? { fallback } : {}),
       next: "null",
     };
+  }
+
+  /**
+   * R1453: a kill check that got no answer. In a left-out codeunit it has no extra try (spec, rule 3), so it is counted.
+   * Not by `leftOut`: an answer clears it.
+   */
+  private countFailedCheck(mutantId: string, ref: TestMethodRef): void {
+    const step = this.stepRecords.get(mutantId);
+    if (step !== undefined && this.leftOutOf(mutantId)?.codeunits.has(ref.codeunitId) === true)
+      step.checksFailed += 1;
   }
 
   /** R635 §4: one group (the echo + `ref`'s codeunit) under `lastActivated ?? NONE`. */
@@ -14272,7 +14289,11 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     if (skipLine !== undefined) console.warn(skipLine);
     const premiseLine = this.carryPremiseLine();
     if (premiseLine !== undefined) console.warn(premiseLine);
-    if (this.prefetchStepsKnob !== undefined && this.allStepRecords.length > 0) {
+    // With nothing to split the line is said with zeros, unless the run already said that two steps are off.
+    if (
+      this.prefetchStepsKnob !== undefined &&
+      (this.allStepRecords.length > 0 || !this.stepsOffSaid)
+    ) {
       for (const line of stepsSummary(this.prefetchStepsKnob, this.allStepRecords))
         console.warn(line);
       const out = process.env[PREFETCH_STEPS_OUT_ENV];
