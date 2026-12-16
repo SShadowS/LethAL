@@ -1,4 +1,4 @@
-// PR-847 (R1400): whether a batch's tier is known not to have slowed. Spec:
+// PR-847 (R1400): what the slowdown check finds in a batch. Spec:
 // docs/superpowers/specs/2026-12-13-r1400-evidence-needs-known-tier.md. The monitor alone, on injected clocks; the runs are in
 // pr671-acting-walk.test.ts and the side file in pr653-replay-reuse.test.ts.
 import { describe, expect, test } from "bun:test";
