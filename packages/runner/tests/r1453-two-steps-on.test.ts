@@ -81,6 +81,9 @@ const partsOf = (rig: SessionRig, name: string, ...kinds: LoggedRequest["kind"][
     .flatMap((q) => q.groups)
     .filter((g) => g.startsWith(`${name}:`))
     .map((g) => g.slice(name.length + 1));
+/** The kind of M's latest request. Not the log's last line: the other lane may have written that one. */
+const kindNow = (rig: SessionRig): LoggedRequest["kind"] | undefined =>
+  rig.log.filter((q) => q.groups.some((g) => g.startsWith(`${M}:`))).at(-1)?.kind;
 const recordOf = (rig: SessionRig, name: string): string | undefined =>
   rig.b.prefetchStepRecords().get(idOf(rig, name))?.end;
 /** The records of the case's pack (P7 to P9). Of the filler packs only the first is always whole: the rest is timing. */
@@ -758,7 +761,7 @@ describe("R1453: a left-out codeunit gets the tries that its prefetch took today
         target,
         // a live request, after the check of that codeunit's kill
         hits: (rig: SessionRig) =>
-          rig.log.at(-1)?.kind === "live" && partsOf(rig, M, "pair", "pairs").includes(checked),
+          kindNow(rig) === "live" && partsOf(rig, M, "pair", "pairs").includes(checked),
       };
       const off = await run(["echo"], undefined, script, undefined, more);
       const on = await run(["echo"], 2, script, undefined, more);
@@ -780,7 +783,7 @@ describe("R1453: a left-out codeunit gets the tries that its prefetch took today
     const more = {
       cus,
       target: 79110,
-      hits: (rig: SessionRig) => rig.log.at(-1)?.kind.startsWith("pair") === true,
+      hits: (rig: SessionRig) => kindNow(rig)?.startsWith("pair") === true,
     };
     const off = await run(["deadline"], undefined, led("C", failing("AC")), undefined, more);
     const on = await run(["deadline"], 2, led("C", failing("AC")), undefined, more);
@@ -795,6 +798,20 @@ describe("R1453: a left-out codeunit gets the tries that its prefetch took today
         checksFailed: 1,
       }),
     ]);
+  });
+
+  test("the check of a kill in step 1's B meets its deadline: as today, and not counted", async () => {
+    const more = {
+      target: CU_B.id,
+      hits: (rig: SessionRig) => kindNow(rig) === "pair",
+    };
+    const off = await run(["deadline"], undefined, led("B", failing("AB")), undefined, more);
+    const on = await run(["deadline"], 2, led("B", failing("AB")), undefined, more);
+    expect(recordOf(on.rig, M)).toBe("left-out");
+    expect(dead(off.r, off.rig)).toContain(`${M} error deadline-exceeded`);
+    expect(dead(on.r, on.rig)).toEqual(dead(off.r, off.rig));
+    const records = [...on.rig.b.prefetchStepRecords().values()];
+    expect(records.filter((s) => s.checksFailed > 0)).toEqual([]);
   });
 
   for (const by of ["a stop signal", "the memory guard"] as const)
@@ -868,12 +885,12 @@ describe("R1453: the costs and the counters of a run (tests 9 and 12)", () => {
         optsOf(led("C", failing("A")), {
           config: { prefetchSteps: 2 },
           serve: {
-            hold: async () => {
-              const last = held.rig?.log.at(-1);
-              const asked = last?.groups.some((g) => g.startsWith(`${M}:`)) === true;
+            hold: async (_n, q) => {
+              const { rig } = held;
+              if (rig === undefined || !q.mutants.includes(idOf(rig, M))) return;
               // long enough that a share is whole milliseconds
-              if (asked && last?.kind === "prefetch") await wait(600);
-              if (asked && last?.kind === "live") await wait(60);
+              if (kindNow(rig) === "prefetch") await wait(600);
+              if (kindNow(rig) === "live") await wait(60);
             },
           },
         }),
