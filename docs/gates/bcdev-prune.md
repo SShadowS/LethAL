@@ -24,7 +24,7 @@ Five fresh sessions, each with its own scratch results store, in this order:
   evidence store.
 
 Each `on` leg must equal REF on verdict, killing test, cause and kill position for every mutant (criterion 1), drop
-no kill (criterion 2: its population is SC's mutant M0099, read from each row's `decisionC`/`droppedC`, never from
+no kill (criterion 2: its population is the mutants M0099 to M0103, read from each row's `decisionC`/`droppedC`, never from
 `prunedTests`), and match the table's decision, stop and audit per mutant. Every check is on the full site key, and
 every population must be non-empty. Unit pins: `packages/runner/tests/pr671-prune-fixture.test.ts`.
 
@@ -65,28 +65,34 @@ A pass removes the root.
 {
   "gate": "itest:bcdev-prune",
   "baselines": {
-    "bcdev.prune.baseline.json": { "killed": 63, "survived": 52 }
+    "bcdev.prune.baseline.json": { "killed": 67, "survived": 48 }
   },
   "constants": {
     "PRUNE_FIGURES.mutants": 115,
     "PRUNE_FIGURES.decisions.e0": 27,
     "PRUNE_FIGURES.decisions.suffixC": 8,
-    "PRUNE_FIGURES.legs.on.stopped": 31,
-    "PRUNE_FIGURES.legs.onAudit.stopped": 29,
-    "PRUNE_FIGURES.legs.onMin.stopped": 34,
+    "PRUNE_FIGURES.legs.on.stopped": 27,
+    "PRUNE_FIGURES.legs.onAudit.stopped": 25,
+    "PRUNE_FIGURES.legs.onMin.stopped": 30,
     "PRUNE_FIGURES.testAppIdentity": "package:c2:23954e953b4f71276504fc29f09e3c7986be44ad4deea0424eaee3378a2a90cc"
   }
 }
 ```
 
-Recorded once on `bc1`, 2026-12-06 (record run 06:10:10 to 07:08:43Z, `lethal/pr-671` 930dccc36): REF read 63 killed
-and 52 survived over 115 mutants, equal per mutant to the hand table, and every `on` leg read the same per mutant.
+Recorded on `bc1`, 2026-12-16, in bcdev's fixed test order (R1412; record run 12:18:49 to 13:00:59Z, confirmed by a passing
+re-run 13:00:59 to 13:43:53Z, baeee4572): REF read 67 killed and 48 survived over 115 mutants, equal per mutant to the hand
+table, and every `on` leg read the same per mutant. Other lanes' tests and merges ran in the container beside both runs.
 The legs' prune figures, all as pre-committed:
 
 | leg | pruned tests | stopped | E0 | SUFFIX-C | walk audits | batch-end audits |
 |---|---|---|---|---|---|---|
-| ON (N = 10) | 37 | 31 | 27 | 8 | 3 | 1 (M0098) |
-| ON-AUDIT (N = 5) | 35 | 29 | 27 | 8 | 5 | 0 |
-| ON-MIN (N = 100) | 40 | 34 | 27 | 8 | 0 | 2 (M0015, M0098) |
+| ON (N = 10) | 33 | 27 | 27 | 8 | 3 | 1 (M0098) |
+| ON-AUDIT (N = 5) | 31 | 25 | 27 | 8 | 5 | 0 |
+| ON-MIN (N = 100) | 36 | 30 | 27 | 8 | 0 | 2 (M0015, M0098) |
 
-Four record attempts stopped before it, each on a gate-side misread of a real row, none in the prune (R1370).
+**What moved against the first baseline (2026-12-06), all pre-committed:** M0100 to M0103 went from
+survived to killed by `P2Read`. The kill ledger had run `P2Read` before `P1Stamp`, whose stored value makes it fail, so the four
+kills were hidden (R1412). The file's `identityScheme` went from 48 to 49. The other 111 rows are the same. Each `on` leg stops
+four walks fewer, because these four now end at their kill.
+
+In the first recording, on 2026-12-06, four record attempts stopped before it, each on a gate-side misread of a real row, none in the prune (R1370).

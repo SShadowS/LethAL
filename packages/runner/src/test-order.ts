@@ -9,8 +9,12 @@
  * already killed there. That information exists inside the run at the moment it is needed, and
  * this module is where it is kept.
  *
- * The order is a heuristic about COST, never about verdicts: a survivor still runs every covering
- * test, and a kill is still confirmed against the baseline. What it changes is WHICH of several
+ * R1412: on bcdev the kill ledger is off by default (`--kill-ledger` asks for it), and every mutant's tests run in the
+ * EMPTY ledger's order. On al-runner-v3 the ledger is always on.
+ *
+ * The order is meant as a heuristic about COST: a survivor still runs every covering test, and a
+ * kill is still confirmed against the baseline. It is NOT free of verdicts where one test leaves state another needs to
+ * fail (R1412 measured four such survivors on BC). Apart from that, what it changes is WHICH of several
  * killing tests is met first, so `killingTest` in the report can differ from a run before R197
  * where more than one test kills. Every committed per-mutant baseline was re-recorded on that
  * understanding, with the proof that only `killingTest` moved.
@@ -146,9 +150,9 @@ export function orderCoveringTests(
 /**
  * PR-327 (c), R1174: did the kill ledger move one test codeunit ahead of another that the
  * no-ledger order ran first? `ordered` is the ledger's order, `noLedger` the same covering tests
- * ordered with an EMPTY ledger. A codeunit's place is its FIRST appearance in a list. Crossed means
- * two codeunits swapped places, which on a backend that carries state across codeunits can turn a
- * kill into a survivor. The two lists must hold the same tests; a different codeunit set throws.
+ * ordered with an EMPTY ledger. Crossed means that some pair of tests of two DIFFERENT codeunits
+ * swapped places, which on a backend that carries state across codeunits can turn a kill into a
+ * survivor. A swap inside one codeunit is not looked at (R1412). The two lists must hold the same tests, or it throws.
  */
 export function ledgerCrossedCodeunits(
   ordered: readonly TestMethodRef[],

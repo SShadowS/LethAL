@@ -544,7 +544,7 @@ export interface SessionFingerprintInput {
   readonly v3CarryWalkOff?: true;
   /** PR-410: `LETHAL_V3_CARRY_SKIP=off`. Only when OFF, so every default digest is unchanged. */
   readonly v3CarrySkipOff?: true;
-  /** PR-472: `--no-kill-ledger`. Only when on, so every default digest is unchanged. */
+  /** PR-472: bcdev's fixed test order, the default since R1412. Absent in a run with the kill ledger and on every other backend. */
   readonly killLedgerOff?: true;
   /** PR-466: `--tier-slowdown-stop`. Only when on, so every default digest is unchanged. */
   readonly tierSlowdownStop?: true;

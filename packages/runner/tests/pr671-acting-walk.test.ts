@@ -418,6 +418,8 @@ async function go(o: {
   readonly testsAl?: string;
   readonly other?: true;
   readonly middle?: true;
+  /** R1412: the kill ledger's order, which R1174's re-walk needs. */
+  readonly killLedger?: true;
   /** PR-847: the monitor's host readers. The default lowers the fewest readings to 1, because the fake has only a few. */
   readonly tier?: (b: Stub) => SessionConfig["tierSlowdownHost"];
   readonly maxGuardsPerBatch?: number;
@@ -439,6 +441,7 @@ async function go(o: {
     resourceServerInstance: "BC",
     quarantineDir: scratch("lethal-acting-quarantine-"),
     ...(o.prune !== undefined ? { bcReachPrune: o.prune } : {}),
+    ...(o.killLedger === true ? { killLedger: true } : {}),
     tierSlowdownHost: o.tier?.(backend) ?? { minReadings: 1 },
     ...(o.maxGuardsPerBatch !== undefined ? { maxGuardsPerBatch: o.maxGuardsPerBatch } : {}),
     lease: {
@@ -1903,6 +1906,7 @@ describe("PR-671 step 4 (§9): the report's prune fields", () => {
       const seed = await go({
         prune: shadowSeed(path),
         testsAl: SPLIT_TESTS_AL,
+        killLedger: true,
         setup: (b) => {
           b.reached = new Set();
         },
@@ -1911,6 +1915,7 @@ describe("PR-671 step 4 (§9): the report's prune fields", () => {
       const r = await go({
         prune: on(path),
         testsAl: SPLIT_TESTS_AL,
+        killLedger: true,
         setup: (b) => {
           b.reached = new Set();
           b.reachUnderMutant = new Set();
@@ -1946,6 +1951,7 @@ describe("PR-671 step 4 (§9): the report's prune fields", () => {
     const seed = await go({
       prune: shadowSeed(path),
       testsAl: SPLIT_TESTS_AL,
+      killLedger: true,
       setup: (b) => {
         b.reached = new Set();
       },
@@ -1961,10 +1967,11 @@ describe("PR-671 step 4 (§9): the report's prune fields", () => {
       // The replays send [T4,T5],[T1,T2],[T3] or [T1,T2],[T3,T4],[T5]: T2 fails second in its call, so it joins od.
       b.failsGroupedInReplay = "T2";
     };
-    const r = await go({ prune: on(path), testsAl: SPLIT_TESTS_AL, setup });
+    const r = await go({ prune: on(path), testsAl: SPLIT_TESTS_AL, killLedger: true, setup });
     const p = await go({
       prune: { mode: "plan", doubleReplay: false },
       testsAl: SPLIT_TESTS_AL,
+      killLedger: true,
       setup,
     });
     // The risk is present: the acting replays put T2 in the batch's od.

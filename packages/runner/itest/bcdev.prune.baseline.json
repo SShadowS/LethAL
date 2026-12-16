@@ -1,5 +1,5 @@
 {
-  "identityScheme": 48,
+  "identityScheme": 49,
   "entries": [
     {
       "key": "0056986027d9f32df08726e99248dcca8c6dd04b09da7ab6385e73d180bd711b|Prune Logic|Score|lethal.remove-assignment|1",
@@ -403,8 +403,8 @@
     },
     {
       "key": "68807988b56909e3568b38e2441cfed9a27441ece816cf15fd358ffb9231098e|Prune Stamp|Stamp|lethal.shift-integer|1",
-      "verdict": "survived",
-      "killingTest": null,
+      "verdict": "killed",
+      "killingTest": "P2Read",
       "coverageFiltered": false,
       "errorClass": null,
       "mutatedTextSha256": "2c624232cdd221771294dfbb310aca000a0df6ac8b66b696d90ef06fdefb64a3"
@@ -515,16 +515,16 @@
     },
     {
       "key": "7b5887f1e890752bf8945f1c1173b9d1f3eba13794951eafea141f3006c040a1|Prune Stamp|Stamp|lethal.delete-additive-right|1",
-      "verdict": "survived",
-      "killingTest": null,
+      "verdict": "killed",
+      "killingTest": "P2Read",
       "coverageFiltered": false,
       "errorClass": null,
       "mutatedTextSha256": "de5a6f78116eca62d7fc5ce159d23ae6b889b365a1739ad2cf36f925a140d0cc"
     },
     {
       "key": "7b5887f1e890752bf8945f1c1173b9d1f3eba13794951eafea141f3006c040a1|Prune Stamp|Stamp|lethal.swap-additive|1",
-      "verdict": "survived",
-      "killingTest": null,
+      "verdict": "killed",
+      "killingTest": "P2Read",
       "coverageFiltered": false,
       "errorClass": null,
       "mutatedTextSha256": "3c875b5f5a891f955fa26e3285be302f9c9b5d1e15d6a1b01fa54f8fe800555e"
@@ -539,8 +539,8 @@
     },
     {
       "key": "8037f4fe0779cc1f3fea01b2c23fc93c6270188c71e99326f772d656a0f32981|Prune Stamp|Stamp|lethal.remove-assignment|1",
-      "verdict": "survived",
-      "killingTest": null,
+      "verdict": "killed",
+      "killingTest": "P2Read",
       "coverageFiltered": false,
       "errorClass": null,
       "mutatedTextSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"

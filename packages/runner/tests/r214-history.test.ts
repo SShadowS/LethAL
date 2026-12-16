@@ -227,12 +227,13 @@ async function oldEngineRun(opts: { finished: boolean; buildSymbols?: readonly s
     preprocessorSymbols: B,
   });
   const real = store.db
-    .query("SELECT project_path, backend, coverage_mode, test_app_hash FROM runs")
+    .query("SELECT project_path, backend, coverage_mode, test_app_hash, runner_build FROM runs")
     .get() as {
     project_path: string;
     backend: string;
     coverage_mode: CoverageMode;
     test_app_hash: string | null;
+    runner_build: string | null; // R1412: the test order; the scheme must stay the only difference
   };
   const buildSymbols = opts.buildSymbols === undefined ? B : opts.buildSymbols;
   const runId = store.createRun({
@@ -244,6 +245,7 @@ async function oldEngineRun(opts: { finished: boolean; buildSymbols?: readonly s
     buildSymbols: buildSymbols ?? [],
     coverageMode: real.coverage_mode,
     ...(real.test_app_hash !== null ? { testAppHash: real.test_app_hash } : {}),
+    ...(real.runner_build !== null ? { runnerBuild: real.runner_build } : {}),
     configFingerprint: sessionFingerprint({
       projectDir: dirs.projectDir,
       testDir: dirs.testDir,

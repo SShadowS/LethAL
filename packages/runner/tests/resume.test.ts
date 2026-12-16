@@ -3757,6 +3757,7 @@ describe("R318: the scheme bump retires verdicts attributed the old way", () => 
       preprocessorSymbols: ["R318A"],
       // R403: no `testBuildSymbols`: no test file here holds a directive line, so runSession omits it.
       defaultOperators: 2, // PR-209: what a default run computes now
+      killLedgerOff: true, // R1412: likewise, on bcdev
     });
     store.db.run("UPDATE runs SET identity_scheme = ?, config_fingerprint = ? WHERE id = ?", [
       scheme,
@@ -5552,17 +5553,23 @@ describe("R514: a reused baseline's durations set today's budgets", () => {
 
   /** (a) Run 1, yesterday: one batch, finishes the first mutant (both tests answer, attested
    *  clean), then hangs. Run 2, today, resumes with --retry-stranded and reuses run 1's snapshot. */
-  async function sameBatchReuse(today: ClockBackend, extra: { maxMethodsPerCall?: number } = {}) {
+  async function sameBatchReuse(
+    today: ClockBackend,
+    extra: { maxMethodsPerCall?: number; killLedger?: true } = {},
+  ) {
     const dirs = await twoTestProject(false);
     const store = new ResultsStore(":memory:");
+    const order = extra.killLedger === true ? { killLedger: true } : {};
     await runSession({
       ...opts(store, dirs),
+      ...order,
       backend: new ClockBackend(YESTERDAY_MS, { abort: { after: 2 } }),
     });
     const run1 = lastRun(store);
     const events: RunEvent[] = [];
     const report = await runSession({
       ...opts(store, dirs),
+      ...order,
       backend: today,
       resume: "last",
       retryStranded: true,
@@ -5624,7 +5631,8 @@ describe("R514: a reused baseline's durations set today's budgets", () => {
 
   test("R514 confirmWarm on a reused batch: a genuine hang at position 2 whose replay passes in under half the budget is timeout-killed", async () => {
     const today = new ClockBackend(800, { grouped: true, mutatedMs: Number.POSITIVE_INFINITY });
-    const { report } = await sameBatchReuse(today);
+    // R1412: with the kill ledger, so that the second kill is a cold one.
+    const { report } = await sameBatchReuse(today, { killLedger: true });
     const scored = scoredOf(report, 0);
     // The first is killed at position 2 (warm, confirmed by the replay); R197 then puts BSlow
     // first, so the next is killed at position 1 (cold, confirmed unmutated).
@@ -7628,17 +7636,18 @@ describe("R1179: --resume seeds the kill ledger from carried kills", () => {
       return b;
     };
     const freshStore = new ResultsStore(":memory:");
-    const fresh = await runSession({ backend: backend(), store: freshStore, ...dirs, selectorIds });
+    // R1412: these tests are about the ledger, so every session here asks for it.
+    const base = { ...dirs, selectorIds, killLedger: true };
+    const fresh = await runSession({ backend: backend(), store: freshStore, ...base });
     freshStore.close();
     const store = new ResultsStore(":memory:");
     // Stopped after the second mutant: M0003's first run is in flight when the session stops.
-    await runSession({ backend: backend("M0003"), store, ...dirs, selectorIds });
+    await runSession({ backend: backend("M0003"), store, ...base });
     const events: RunEvent[] = [];
     const resumed = await runSession({
       backend: backend(),
       store,
-      ...dirs,
-      selectorIds,
+      ...base,
       resume: "last",
       // M0003 was in flight at the stop (stranded): walk it again, as a fresh run does.
       retryStranded: true,
