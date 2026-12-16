@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**68 of 1413 records have work left (`tracked: PR-NNN` names the coord task).**
+**67 of 1413 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -1365,7 +1365,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1316** · After a --resume across a lost-database restart, the progress line says the prior run's kills and errors are re-run, but not how many of them are done (n of m), nor how many mutants past the earlier frontier are decided: the renderer cannot tell a re-run row from a new one · [R1316.md](docs/roadmap/R1316.md) · done (ffd18bcfc)
 - **R1317** · A resumed run's carried survivors lose their measured reach: the store keeps no guardReached or reachedBy, so `lethal explain` reads every carried survivor as reach `not-decided`; on DOTests' E-Documents half B, 254 of 295 carried survivors could not be triaged · [R1317.md](docs/roadmap/R1317.md) · done (457946971)
 - **R1318** · DO's Subscribers area ran about 4x faster per mutant on PR-613 (bc6, c29c686d7) than on PR-427 (bc4, ac413797d), with every verdict equal; the cause is not measured · [R1318.md](docs/roadmap/R1318.md) · closed 2026-12-03 — measured (PR-630): the same tests ran 3-5x slower on bc4 that day; not a LethAL build…
-- **R1319** · BC tests on server1 run 2-8x slower for whole hours on several servers AT ONCE, and CPU pressure does not explain it: two servers' hourly speeds correlate at r = 0.67, and 11 of 21 slow hours were slow on both; memory and IO pressure were never logged · [R1319.md](docs/roadmap/R1319.md) · tracked: PR-777
+- **R1319** · BC tests on server1 run 2-8x slower for whole hours on several servers AT ONCE, and CPU pressure does not explain it: two servers' hourly speeds correlate at r = 0.67, and 11 of 21 slow hours were slow on both; memory and IO pressure were never logged · [R1319.md](docs/roadmap/R1319.md) · closed 2026-12-16 — two causes fit all 11 shared slow hours, neither proved; the practice for long runs is in…
 - **R1320** · A per-tier slowdown is visible only against a sibling BC server in the same hour; a shadow comparison across overlapping runs is not built · [R1320.md](docs/roadmap/R1320.md) · tracked: PR-829
 - **R1321** · Upstream al-runner main (d2c635be4, 2026-12-03) fixes 19 family cells and #9990 that `current` (edge-39aee3ead) lacks, with 0 regressions; on DO it gains about 2 Queue mutants (#9990), because #8002 and #7854 are still open; route: the next daily update · [R1321.md](docs/roadmap/R1321.md) · closed 2026-12-04 — trigger met: `current` is main-10dd50ecb (PR-635's --main update, 2026-12-03), 167…
 - **R1322** · al-runner's ADR-083 (upstream main since 2026-12-01/02): a test that fails after a refused step is now a `fail` with an added line, no longer `notRun`; every main build after `current` fails the update gate's leg C on 2 contract facts, and LethAL must treat such a failure as untrusted before any pin move, or it becomes a false kill · [R1322.md](docs/roadmap/R1322.md) · done (0ca1b0f87): a fail that carries ranAfterRefused (#10150, closed 2026-12-03) is read as a withheld kill…
