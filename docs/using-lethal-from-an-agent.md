@@ -594,6 +594,11 @@ placeholder), when no other code ran just before it. A lost answer looks the sam
     test can also hide a kill on a mutant that other tests cover normally, and such a mutant is not marked. A run with
     `isolateTests` or method isolation runs every test alone, has the same risk and marks none.
 - **Before quoting a survivor as a test gap, check this caveat.**
+- **`no-coverage` has the same risk (R1451):** a mutant that only such a test would reach reads `no-coverage`. When a run has both, a
+  line beside the score says so, also when nothing survived. It has no caveat or field of its own.
+  - Some of these mutants name the test in their `failureNote`; the line counts them. The others carry no mark, because a test
+    that stopped early does not show what it would have reached.
+  - **Before you write a test for a `no-coverage` mutant,** look in `notRunAtBaseline` for one that already covers that code.
 
 ### `lethal explain report.json`: what it MEANS (checked)
 
