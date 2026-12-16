@@ -31,6 +31,16 @@ export function readPrefetchSteps(
 }
 
 /**
+ * What happened to a mutant that two steps could split, and how many codeunits its step 2 holds (`rest`).
+ * `whole-at-start`: not split, because no prefetch of the batch had come back yet (R912). Which mutants these are can
+ * differ from run to run, so a comparison of two runs leaves them out. Under `count`, `left-out` is what WOULD happen.
+ */
+export interface V3StepRecord {
+  readonly rest: number;
+  readonly end: "whole-at-start" | "left-out" | "sent";
+}
+
+/**
  * A mutant with fewer covering codeunits than this goes whole; step 1 is this many. Measured on the full DO run of
  * 2026-12-15 (R1453): among the mutants with 4 or more, the first two codeunits hold the killer for 80 % of the kills.
  */

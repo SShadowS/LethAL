@@ -223,7 +223,12 @@ import {
   symbolInterfaceForKey,
   testAppCacheKey,
 } from "./al-runner-v3-testapp-cache";
-import { type V3PrefetchSteps, readPrefetchSteps } from "./al-runner-v3-two-steps";
+import {
+  type V3PrefetchSteps,
+  type V3StepRecord,
+  readPrefetchSteps,
+  stepOneOf,
+} from "./al-runner-v3-two-steps";
 import {
   AlcCompileError,
   ArtifactCompiler,
@@ -2202,6 +2207,23 @@ function rawFailRow(call: CallRows, ref: TestMethodRef): V3Row | undefined {
   );
   const row = mine[0];
   return mine.length === 1 && row?.status === "fail" && row.notRun !== true ? row : undefined;
+}
+
+/** R1453: `ref`'s row in `call` is a kill as the scorer judges it: the raw test above, then the row's verdict. */
+function killRowOf(call: CallRows, ref: TestMethodRef): boolean {
+  const row = rawFailRow(call, ref);
+  return (
+    row !== undefined &&
+    staleBufferGuard(v3RowVerdict(ref, row, call.stopSeconds, call.wallMs, undefined, call.callId))
+      .outcome === "fail"
+  );
+}
+
+/** A mutant to prefetch. `order` (R1453): its `refs` in the walk's order, when two steps may split it. */
+interface PrefetchPlan {
+  readonly mutantId: string;
+  readonly refs: readonly TestMethodRef[];
+  readonly order?: readonly TestMethodRef[];
 }
 
 /** One codeunit call's answer for the active mutant, cached until the next `activate()`/`deploy()`. */
@@ -6039,6 +6061,13 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   /** PR-242: the refusal counts by reason (tests and the summary line). */
   pairRefusalReasons(): Readonly<AlRunnerV3Backend["pairRefusals"]> {
     return { ...this.pairRefusals };
+  }
+
+  /** R1453: one record per mutant that two steps could split, over every lane. Empty with the switch unset. */
+  private readonly stepRecords = new Map<string, V3StepRecord>();
+
+  prefetchStepRecords(): ReadonlyMap<string, V3StepRecord> {
+    return this.stepRecords;
   }
 
   /** PR-99 (§10.2): per-unit scoring times and per-window prefetch walls of an N = 1 run, for the scheduling bound. */
@@ -12993,7 +13022,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
    */
   private async prefetchMutantsOn(
     lane: Lane,
-    plans: readonly { readonly mutantId: string; readonly refs: readonly TestMethodRef[] }[],
+    plans: readonly PrefetchPlan[],
     opts?: {
       readonly remainingMs?: () => number;
       readonly unitSizes?: readonly number[];
@@ -13151,9 +13180,10 @@ export class AlRunnerV3Backend implements ExecutionBackend {
 
   private async prefetchWindow(
     lane: Lane,
-    plans: readonly { readonly mutantId: string; readonly refs: readonly TestMethodRef[] }[],
+    plans: readonly PrefetchPlan[],
     unitSizes?: readonly number[],
   ): Promise<void> {
+    const ranBefore = this.prefetchBatch?.ran === true; // R1453: read before this call's own requests
     const groups = this.prefetchGroups(plans);
     for (const g of groups) for (const cu of g.codeunits) this.union.add(cu);
     // PR-241: the unit of each mutant of a packed call (absent: one unit, today's chunks).
@@ -13175,6 +13205,35 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     // R1151 (PR-267): ONE kill-pair batch for the whole call, packed or not; it still chunks by cost
     // (`groupsThatFit`). Every unit is scored after this, so each pair still follows its kill's prefetch.
     await this.batchKillPairs(lane, plans);
+    if (this.prefetchStepsKnob === "count") this.countSteps(lane, plans, ranBefore);
+  }
+
+  /**
+   * R1453, `count`: after today's requests, what two steps would have done with each mutant they could split. An upper
+   * count: it sees that a step-1 test failed, not that the kill was confirmed.
+   */
+  private countSteps(lane: Lane, plans: readonly PrefetchPlan[], ranBefore: boolean): void {
+    for (const p of plans) {
+      const one = this.stepOne(p);
+      if (one === undefined) continue;
+      const calls = lane.prefetch.prefetched.get(p.mutantId);
+      const killed = p.refs.some((r) => {
+        const call = one.has(r.codeunitId) ? calls?.get(r.codeunitId) : undefined;
+        return call !== undefined && killRowOf(call, r);
+      });
+      this.stepRecords.set(p.mutantId, {
+        rest: new Set(this.serveRefs(p.refs).map((r) => r.codeunitId)).size - one.size,
+        end: !ranBefore ? "whole-at-start" : killed ? "left-out" : "sent",
+      });
+    }
+  }
+
+  /** R1453: step 1's codeunits of a plan; `undefined`: it goes whole. */
+  private stepOne(p: PrefetchPlan): ReadonlySet<number> | undefined {
+    return stepOneOf(p.order ?? [], {
+      oneShot: (cu) => this.oneShotCodeunits.has(cu),
+      perTest: (cu) => this.perTest(cu),
+    });
   }
 
   /**

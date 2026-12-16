@@ -401,3 +401,55 @@ describe("R1453, today: another lane's prefetch between a prefetch and its pairs
     );
   });
 });
+
+describe("R1453: count sends today's requests and says what two steps would leave out (test 9)", () => {
+  // Not sorted by lane: which lane takes a pack is not fixed. The groups of a request keep their order.
+  const sentBy = (rig: SessionRig) => rig.log.map((q) => `${q.kind} ${q.groups.join(" ")}`).sort();
+  const cases: readonly (readonly [string, CaseScript, string])[] = [
+    ["nothing fails", () => undefined, "sent 2"],
+    ["A fails", failing("A"), "left-out 2"],
+    ["B fails", failing("B"), "left-out 2"],
+    ["only C fails", failing("C"), "sent 2"],
+    ["A and C fail", failing("AC"), "left-out 2"],
+    [
+      "A fails and its repeat hangs: an upper count, so it counts",
+      two((l, cu, run) =>
+        l === "A" ? [run === 1 ? fail(testOf(cu)) : hang(testOf(cu))] : undefined,
+      ),
+      "left-out 2",
+    ],
+    ["A is withheld", two((l, cu) => (l === "A" ? [withheld(testOf(cu))] : undefined)), "sent 2"],
+    [
+      "A fails on a stale record (test 13)",
+      two((l, cu) => (l === "A" ? [stale(testOf(cu))] : undefined)),
+      "sent 2",
+    ],
+  ];
+  for (const [name, script, want] of cases)
+    test(name, async () => {
+      const off = await runCase(script);
+      const on = await runCase(script, { config: { prefetchSteps: "count" } });
+      expect(sentBy(on.rig)).toEqual(sentBy(off.rig));
+      expect(tableOf(on.r, on.rig)).toEqual(tableOf(off.r, off.rig));
+      expect(off.rig.b.prefetchStepRecords().size).toBe(0);
+      const said = new Map(
+        [...on.rig.b.prefetchStepRecords()].map(([m, s]) => [
+          on.rig.names.get(m) ?? m,
+          `${s.end} ${s.rest}`,
+        ]),
+      );
+      expect(said.size).toBe(63);
+      expect(said.get(M)).toBe(want);
+      expect(said.get("P1#1")).toBe("whole-at-start 2"); // no prefetch had come back yet
+      expect(said.get(`${LAST}#1`)).toBe("sent 2");
+    });
+
+  test("three codeunits are no candidate", async () => {
+    const on = await runCase(failing("A"), {
+      cus: [CU_A, CU_B, CU_C],
+      packEntries: 96, // three procedures of 7 x (3 + 1) places
+      config: { prefetchSteps: "count" },
+    });
+    expect(on.rig.b.prefetchStepRecords().size).toBe(0);
+  });
+});
