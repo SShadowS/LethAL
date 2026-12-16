@@ -513,7 +513,7 @@ The same tests can hide coverage: a mutant that only they would reach reads `no-
 it too, also when nothing survived:
 
 ```text
-The 40 no-coverage mutant(s) can include code that only the 3 test(s) not run at baseline reach (5 of them name one in their failureNote). Before you write a test, look whether one of those tests (notRunAtBaseline in the run report) already covers that code.
+The 40 no-coverage mutant(s) can include code that only the 3 test(s) without a verdict at baseline reach (5 of them name one in their failureNote). Before you write a test, look whether one of those tests (notRunAtBaseline in the run report) already covers that code.
 ```
 
 LethAL does not say which of the other mutants are affected, because it cannot know what a test that stopped early would have

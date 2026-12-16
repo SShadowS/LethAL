@@ -181,5 +181,5 @@ export function notRunNoCoverageLine(r: NotRunView): string | undefined {
   const entries = tests.flatMap((t) => [`(${t})`, `(${t}, `, `, ${t})`, `, ${t}, `]);
   const naming = rows.filter((m) => entries.some((e) => m.failureNote?.includes(e))).length;
   const named = naming > 0 ? ` (${naming} of them name one in their failureNote)` : "";
-  return `The ${rows.length} no-coverage mutant(s) can include code that only the ${tests.length} test(s) not run at baseline reach${named}. Before you write a test, look whether one of those tests (notRunAtBaseline in the run report) already covers that code.`;
+  return `The ${rows.length} no-coverage mutant(s) can include code that only the ${tests.length} test(s) without a verdict at baseline reach${named}. Before you write a test, look whether one of those tests (notRunAtBaseline in the run report) already covers that code.`;
 }
