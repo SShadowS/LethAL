@@ -20147,6 +20147,27 @@ function prefetchPlans(
 }
 
 /**
+ * R1453: `prefetchPlans` with each mutant's tests also in the walk's order without kill counts (the real counts are not
+ * final when the request goes out). `refs` keeps its order: the batched kill pairs take its first failing test.
+ */
+export function prefetchPlansWithOrder(
+  args: Pick<RunMutantsArgs, "mutants" | "perMutantTests" | "memberCountsByTest" | "addedByStart">,
+): { mutantId: string; refs: readonly TestMethodRef[]; order: readonly TestMethodRef[] }[] {
+  return args.mutants.flatMap((m) =>
+    prefetchPlans({ ...args, mutants: [m] }).map((p) => ({
+      ...p,
+      order: orderCoveringTests(
+        p.refs,
+        m,
+        newKillLedger(),
+        args.memberCountsByTest,
+        args.addedByStart?.get(m.mutantId),
+      ),
+    })),
+  );
+}
+
+/**
  * PR-599 (R1300): one prefetch request's wall, shared over the mutants it served by their test-call count (a mutant
  * with 10 covering tests carries twice the share of one with 5), into `share`. A request that served none charges
  * nobody.
@@ -20186,6 +20207,8 @@ async function runMutantsParallel(
       unitOrder?: () => V3UnitOrder;
       /** PR-592: the split look-ahead in windows (`LETHAL_V3_LOOKAHEAD`; Infinity: no bound); absent: 1. */
       lookAheadWindows?: () => number;
+      /** R1453: the two-step send (`LETHAL_V3_PREFETCH_STEPS`), or undefined = off. Only a packed prefetch uses it. */
+      prefetchSteps?: () => 2 | "count" | undefined;
       /** PR-644: TEST-ONLY window cap a lane, in test methods (`LETHAL_V3_TEST_WINDOW_METHODS`); undefined: production. */
       testWindowMethods?: () => number | undefined;
       /** PR-241: the entries a unit's plans would send. */
@@ -20241,6 +20264,7 @@ async function runMutantsParallel(
   // stop must lose at most one window's request (`budgeted`, above), never a packed one.
   const packCap = split && !budgeted ? owner.packEntryCap?.() : undefined;
   const packOn = packCap !== undefined && owner.prefetchEntryCount !== undefined;
+  const stepsOn = owner.prefetchSteps?.() !== undefined; // R1453: read in the packed prefetch alone
   // PR-395 (R1200): the pack notice is said HERE, where the decision is made. It used to be printed by the
   // backend whenever the cap was set, so a budgeted run said "pack-entries 64" while running unpacked.
   const askedCap = split ? owner.packEntryCap?.() : undefined;
@@ -20436,7 +20460,8 @@ async function runMutantsParallel(
                 if (backend === undefined) throw new Error(`runMutantsParallel: no lane ${k}`);
                 if (backend.prefetchMutants === undefined || sink.closed || args.safety.isUnsafe)
                   return;
-                const per = batch.map((u) => prefetchPlans({ ...args, mutants: u }));
+                const plansOf = stepsOn ? prefetchPlansWithOrder : prefetchPlans;
+                const per = batch.map((u) => plansOf({ ...args, mutants: u }));
                 try {
                   const t0 = costNow();
                   await backend.prefetchMutants(per.flat(), {

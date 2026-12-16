@@ -1324,7 +1324,12 @@ export interface ExecutionBackend {
    * and keeps each fully valid answer for that mutant's first activation.
    */
   prefetchMutants?(
-    plans: readonly { readonly mutantId: string; readonly refs: readonly TestMethodRef[] }[],
+    plans: readonly {
+      readonly mutantId: string;
+      readonly refs: readonly TestMethodRef[];
+      /** R1453: `refs` in the walk's order without kill counts; present only when the mutant may go in two steps. */
+      readonly order?: readonly TestMethodRef[];
+    }[],
     /**
      * R912: `remainingMs` is the time left of `--time-budget`. A prefetch request's outer deadline is
      * clamped to it; a live request never is (a live deadline is an `error` verdict).

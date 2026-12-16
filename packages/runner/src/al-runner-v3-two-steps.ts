@@ -3,6 +3,8 @@
  * codeunits, and the rest only if they gave no confirmed kill. This file holds the switch and the pure parts.
  */
 
+import type { TestMethodRef } from "./backend";
+
 /**
  * `LETHAL_V3_PREFETCH_STEPS`, opt-in. `2`: two steps. `count`: today's requests, plus the count of what two steps would
  * have left out (the A/B's measuring tool, not in the help). Unset or empty: off.
@@ -26,4 +28,29 @@ export function readPrefetchSteps(
   if (raw === "2") return 2;
   if (raw === "count") return "count";
   throw new AlRunnerV3PrefetchStepsRefusedError(raw);
+}
+
+/**
+ * A mutant with fewer covering codeunits than this goes whole; step 1 is this many. Measured on the full DO run of
+ * 2026-12-15 (R1453): among the mutants with 4 or more, the first two codeunits hold the killer for 80 % of the kills.
+ */
+const SPLIT_FROM_CODEUNITS = 4;
+const STEP_ONE_CODEUNITS = 2;
+
+/**
+ * Step 1's codeunits of a mutant, from its covering tests in the walk's order without kill counts; `undefined`: it goes
+ * whole. Codeunit ids only: asking for a per-test call id would number it, and so change the requests.
+ */
+export function stepOneOf(
+  order: readonly TestMethodRef[],
+  o: {
+    /** R937: never in a prefetch, so it takes no place. */
+    readonly oneShot: (codeunit: number) => boolean;
+    /** R857, R896: each of its tests is an entry of its own. */
+    readonly perTest: (codeunit: number) => boolean;
+  },
+): ReadonlySet<number> | undefined {
+  const cus = [...new Set(order.map((r) => r.codeunitId))].filter((cu) => !o.oneShot(cu));
+  if (cus.length < SPLIT_FROM_CODEUNITS || cus.some(o.perTest)) return undefined;
+  return new Set(cus.slice(0, STEP_ONE_CODEUNITS));
 }

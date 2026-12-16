@@ -1,9 +1,122 @@
 // R1453 (PR-906): the two-step send's switch and its pure parts. The sequences of a whole session: r1453-two-steps.test.ts.
 import { afterEach, describe, expect, test } from "bun:test";
-import { PREFETCH_STEPS_ENV, readPrefetchSteps } from "../src/al-runner-v3-two-steps";
+import type { MutantManifestEntry } from "@lethal/schemata";
+import { PREFETCH_STEPS_ENV, readPrefetchSteps, stepOneOf } from "../src/al-runner-v3-two-steps";
+import type { TestMethodRef } from "../src/backend";
+import { prefetchPlansWithOrder } from "../src/orchestrator";
+import { testKeyOf } from "../src/selection";
 import { cleanRigs, lanesRig } from "./helpers/v3-lanes-rig";
+import {
+  ABCD,
+  type SessionRigOpts,
+  cleanSessionRigs,
+  v3SessionRig,
+} from "./helpers/v3-session-rig";
 
-afterEach(cleanRigs);
+afterEach(async () => {
+  await cleanRigs();
+  await cleanSessionRigs();
+});
+
+describe("R1453: which codeunits are step 1 (test 8)", () => {
+  const refs = (...cus: number[]): TestMethodRef[] =>
+    cus.map((codeunitId, i) => ({ codeunitId, codeunitName: `CU${codeunitId}`, method: `T${i}` }));
+  const none: Parameters<typeof stepOneOf>[1] = { oneShot: () => false, perTest: () => false };
+  const pick = (cus: number[], o: Partial<typeof none> = {}) => {
+    const s = stepOneOf(refs(...cus), { ...none, ...o });
+    return s === undefined ? "whole" : [...s];
+  };
+  test("the first two codeunits of the walk's order, whatever their ids", () => {
+    expect(pick([9, 7, 3, 1])).toEqual([9, 7]);
+  });
+  test("a codeunit counts once, at its first test: one that comes back later is not a second one", () => {
+    expect(pick([9, 9, 7, 9, 3, 1])).toEqual([9, 7]);
+    expect(pick([9, 9, 7, 9, 3, 3])).toBe("whole");
+  });
+  test("one to three codeunits go whole", () => {
+    expect([pick([]), pick([1]), pick([1, 2]), pick([1, 2, 3])]).toEqual(Array(4).fill("whole"));
+  });
+  test("a one-shot codeunit takes no place and does not count", () => {
+    const oneShot = (cu: number) => cu === 9;
+    expect(pick([9, 7, 3, 1, 2], { oneShot })).toEqual([7, 3]);
+    expect(pick([9, 7, 3, 1], { oneShot })).toBe("whole");
+  });
+  test("a mutant with any codeunit that runs test by test goes whole", () => {
+    expect(pick([9, 7, 3, 1, 2], { perTest: (cu) => cu === 2 })).toBe("whole");
+  });
+});
+
+describe("R1453: the walk's order reaches the backend beside `refs`", () => {
+  type Plans = readonly { refs: readonly TestMethodRef[]; order?: readonly TestMethodRef[] }[];
+  const PACKED: SessionRigOpts = { lanes: 2, packEntries: 128 };
+  const plansOf = async (prefetchSteps?: 2 | "count", more: SessionRigOpts = PACKED) => {
+    const rig = await v3SessionRig({
+      procedures: 6,
+      // ids against the names: D has the lowest
+      cus: ABCD.map((cu, i) => ({ ...cu, id: 79113 - i })),
+      ...more,
+      config: { ...(prefetchSteps !== undefined ? { prefetchSteps } : {}) },
+    });
+    const inside = rig.b as unknown as {
+      prefetchMutantsOn(lane: unknown, plans: Plans, opts: unknown): Promise<void>;
+    };
+    const seen: Plans[number][] = [];
+    const real = inside.prefetchMutantsOn.bind(rig.b);
+    inside.prefetchMutantsOn = (lane, plans, opts) => {
+      seen.push(...plans);
+      return real(lane, plans, opts);
+    };
+    await rig.run();
+    return seen;
+  };
+  const names = (r: readonly TestMethodRef[] | undefined) => r?.map((x) => x.method).join("");
+
+  test("the order reads the member counts and puts a mutant's added tests (R1431) last", () => {
+    const refs = ["A1", "B1", "C1", "D1"].map(
+      (method, i): TestMethodRef => ({ codeunitId: i + 1, codeunitName: method, method }),
+    );
+    const key = (m: string) => testKeyOf(refs.find((r) => r.method === m) as TestMethodRef);
+    const m = {
+      mutantId: "M1",
+      codeunitName: "Logic",
+      procedureName: "P",
+    } as unknown as MutantManifestEntry;
+    const args = {
+      mutants: [m],
+      perMutantTests: new Map([["M1", refs]]),
+      memberCountsByTest: new Map([
+        [key("A1"), 9],
+        [key("B1"), 8],
+        [key("C1"), 7],
+        [key("D1"), 1],
+      ]),
+    };
+    expect(names(prefetchPlansWithOrder(args)[0]?.order)).toBe("D1C1B1A1");
+    const addedByStart = new Map([["M1", new Set([key("D1")])]]);
+    const [p] = prefetchPlansWithOrder({ ...args, addedByStart });
+    expect(names(p?.order)).toBe("C1B1A1D1");
+    expect(p?.refs).toBe(refs);
+  });
+  test("off: no order is sent", async () => {
+    const seen = await plansOf();
+    expect(seen).toHaveLength(42);
+    expect(seen.filter((p) => p.order !== undefined)).toEqual([]);
+  });
+  test("count: the order is the walk's, and refs stays as it is", async () => {
+    const off = await plansOf();
+    const seen = await plansOf("count");
+    expect(new Set(seen.map((p) => names(p.order)))).toEqual(new Set(["A1B1C1D1"]));
+    expect(names(seen[0]?.refs)).not.toBe("A1B1C1D1"); // else the next line could not tell the two lists apart
+    expect(seen.map((p) => names(p.refs)).sort()).toEqual(off.map((p) => names(p.refs)).sort());
+  });
+  test("one lane, or no packing: no order is sent, so nothing can be split", async () => {
+    for (const more of [{ lanes: 1, packEntries: 128 }, { lanes: 2 }]) {
+      const seen = await plansOf(2, more);
+      expect(seen).toHaveLength(42);
+      expect(seen.filter((p) => p.order !== undefined)).toEqual([]);
+    }
+  });
+});
 
 describe("R1453: LETHAL_V3_PREFETCH_STEPS", () => {
   test("unset or empty: off; 2 and count: as named; anything else is refused by name", () => {
