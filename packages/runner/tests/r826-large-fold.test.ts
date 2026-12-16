@@ -224,8 +224,10 @@ describe("R826: the large-method warning", () => {
     expect(message).toContain("P.Codeunit.al");
     expect(message).toMatch(/chain \d+, \d+ KB in one method/);
     expect(message).toContain("not proven");
-    // PR-157 (review 1): only one size on one build is measured; the text says the rest is not
-    expect(message).toContain("No other size or build is measured");
+    // R1231: it names both measured builds, and no longer denies the second one.
+    expect(message).toContain("On BC 29 for Linux one 23.9 MB method was tried once");
+    expect(message).toContain("passed up to 10 MB on BC 28.4 W1 Linux");
+    expect(message).not.toContain("No other size or build is measured");
     // R827, R828: a body's `empty-block`, an `if` condition and a `case` arm are no longer the cause,
     // so the text names what is.
     expect(message).toContain("Loops and statements holding a `#if`");
