@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**74 of 1410 records have work left (`tracked: PR-NNN` names the coord task).**
+**73 of 1410 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -1382,7 +1382,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1338** · NavApp module info, permissions and the session as a generated BC differential (family module-env, PR-655): on bc2 the two BC routes agree on every Mod cell; two al-runner differences, filed as #10271 and a comment on #10062 · [R1338.md](docs/roadmap/R1338.md) · done (c0925c525)
 - **R1339** · al-runner's unmeasured assumptions (#9625) and #10062's Dependencies shapes as a generated BC differential (family assumptions-9625, PR-660): four differences on bc2, one filed as #10291 · [R1339.md](docs/roadmap/R1339.md) · done (247d633cb)
 - **R1340** · R1129's two Windows watchdog tests flaked again after its fix: the one real parentTable OS read timed out at 60 s, and the serial spin file reached its own 25 s end (junit `spins` = pass) before the watchdog stopped it, so the Windows check reddens unrelated changes · [R1340.md](docs/roadmap/R1340.md) · done (2a8061035)
-- **R1341** · Upstream hygiene audit (PR-667, 2026-12-04): the #8028 rule over every al-runner issue we filed and every issue the refusal ledger cites, on current edge-c15a53a36: 0 open issues closable; 1 closed issue (#8152) still cited by current, followed up as #10315; ledger rows citing 7 closed duplicates re-pointed (PR-668); the rest wait on a re-sweep · [R1341.md](docs/roadmap/R1341.md) · tracked: PR-897
+- **R1341** · Upstream hygiene audit (PR-667, 2026-12-04): the #8028 rule over every al-runner issue we filed and every issue the refusal ledger cites, on current edge-c15a53a36: 0 open issues closable; 1 closed issue (#8152) still cited by current, followed up as #10315; ledger rows citing 7 closed duplicates re-pointed (PR-668); the rest wait on a re-sweep · [R1341.md](docs/roadmap/R1341.md) · closed 2026-12-16 — ruling: every point answered: #9715 dropped (BC agrees with the maintainer), #8194…
 - **R1342** · Re-sweep on current the refusal-ledger rows that cite closed al-runner issues or were re-pointed by PR-668/669 (18 BC.History projects plus PR-497's DOTests stores), to decide fixed or still open · [R1342.md](docs/roadmap/R1342.md) · done (ebb3d4e9e)
 - **R1343** · v3-refusal-cost's family-vs-ledger issue check covers only PR-499's families: a costing family can cite a different issue than its ledger rows and no test goes red · [R1343.md](docs/roadmap/R1343.md) · done (9173fa674) — PR-670: the check reads every ledger row; the SetFilter family is split by measurement…
 - **R1344** · 21 older refusal-ledger rows cite another issue than the v3-refusal-cost family they land in (pinned by PR-670's test); settle each by reading or measuring, then drop it from the pin · [R1344.md](docs/roadmap/R1344.md) · done (b7b0cbb82)
