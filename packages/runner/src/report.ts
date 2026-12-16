@@ -1151,7 +1151,9 @@ export const CAVEAT_INTERPRETATIONS: Record<Caveat, Interpretation> = {
       "page background task) is not seen by coverage, because coverage is collected for the test's own " +
       "session only, so a mutant reached only through a child session may read `no-coverage`. Also with " +
       "coverage on, event subscribers in a dependency library are not scanned for a route coverage does not " +
-      "see; only the test app's own subscribers are. Every client op rebuilds the DEFAULT suite's method " +
+      "see; only the test app's own subscribers are. And a coverage download cut between two rows is not " +
+      "noticed: the rows after the cut are lost, so a mutant may read `no-coverage` or `survived` wrongly " +
+      "(R1256; never seen on a real server). Every client op rebuilds the DEFAULT suite's method " +
       "lines, which resets the user's own Run flags there, and that cannot be restored. Before the first " +
       "op the run reads DEFAULT's first viewport and refuses if a visible line has Run = false, but only " +
       "the first viewport is checked: a switched-off line further down is not seen, and is switched on.",

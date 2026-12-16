@@ -297,6 +297,10 @@ describe("PR-479: the built backend", () => {
       expect(() => backendOf({ clientMode: true, coverageMode })).toThrow(
         ClientCoverageModeRefusedError,
       );
+    // R1256. Red: drop the words in brackets from the refusal in the BcDevMcpBackend constructor.
+    expect(() => backendOf({ clientMode: true, coverageMode: "fenced" })).toThrow(
+      /experimental: a download cut between two rows is not noticed, R1256/,
+    );
     const headless = backendOf({ coverageMode: "fenced" }).capabilities();
     expect(headless.kind).toBe("bcdev");
     expect(headless.coverage).toBe("fenced");
@@ -724,6 +728,13 @@ describe("PR-479: a client session", () => {
     for (const jargon of ["NST", "NumberSequence", "zombie", "TaskScheduler", "IsolatedStorage"])
       expect(i.meaning).not.toContain(jargon);
     expect(i.basis).toBe("R1170");
+  });
+
+  // Red: drop the R1256 sentence from the caveat's meaning in report.ts.
+  test("R1256: client-mode-risks says that a coverage download cut between two rows is not noticed", () => {
+    const m = CAVEAT_INTERPRETATIONS["client-mode-risks"].meaning;
+    expect(m).toContain("a coverage download cut between two rows is not noticed");
+    expect(m).toContain("may read `no-coverage` or `survived` wrongly");
   });
 
   // Red: drop the two sentences from the caveat's meaning in report.ts.
