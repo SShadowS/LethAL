@@ -2188,6 +2188,19 @@ interface BatchProof {
   readonly testAppSha256: string;
 }
 
+/**
+ * R778: `ref`'s row in `call` if it is a kill by its RAW status (one row, a plain `fail`, in a call with no refusal and
+ * no missing row), else `undefined`. It says which kills get a batched pair; the scorer judges the row itself.
+ */
+function rawFailRow(call: CallRows, ref: TestMethodRef): V3Row | undefined {
+  if (call.refusal !== undefined || call.missing !== undefined) return undefined;
+  const mine = call.rows.filter(
+    (x) => x.codeunit === ref.codeunitId && x.method.toLowerCase() === ref.method.toLowerCase(),
+  );
+  const row = mine[0];
+  return mine.length === 1 && row?.status === "fail" && row.notRun !== true ? row : undefined;
+}
+
 /** One codeunit call's answer for the active mutant, cached until the next `activate()`/`deploy()`. */
 interface CallRows {
   readonly rows: readonly V3Row[];
@@ -13142,6 +13155,27 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       }
     }
     const unitOf = (g: EntryGroup): number => unitOfMutant.get(g.mutantId) ?? 0;
+    await this.sendPrefetchGroups(
+      lane,
+      groups,
+      new Set(),
+      unitSizes === undefined ? undefined : unitOf,
+    );
+    // R1151 (PR-267): ONE kill-pair batch for the whole call, packed or not; it still chunks by cost
+    // (`groupsThatFit`). Every unit is scored after this, so each pair still follows its kill's prefetch.
+    await this.batchKillPairs(lane, plans);
+  }
+
+  /**
+   * Sends `groups` as prefetch requests and stores their rows in the lane's record. `resent`: the mutants already sent
+   * again in this prefetch call (each one once). `unitOf`: the unit of a group of a packed call (PR-241); absent, one unit.
+   */
+  private async sendPrefetchGroups(
+    lane: Lane,
+    groups: readonly EntryGroup[],
+    resent: Set<string>,
+    unitOf: ((g: EntryGroup) => number) | undefined,
+  ): Promise<void> {
     // R987: each chunk is cut when it is sent, from the costs measured so far (`groupsThatFit`).
     // Resent groups form their own segment after the window's, as their own chunks did before.
     const segments: EntryGroup[][] = groups.length > 0 ? [[...groups]] : [];
@@ -13151,12 +13185,11 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       const fit = groupsThatFit(seg, this.costOf);
       const chunk = seg.splice(
         0,
-        unitSizes === undefined ? fit : this.packCut(lane, seg, fit, unitOf),
+        unitOf === undefined ? fit : this.packCut(lane, seg, fit, unitOf),
       );
       if (seg.length === 0) segments.shift();
       return chunk;
     };
-    const resent = new Set<string>();
     for (let chunk = nextChunk(); chunk !== undefined; chunk = nextChunk()) {
       // R948: a prefetch request starts no group while the container is over its memory bound; the
       // session stops by the guard (R955's path), so the rest is never scored.
@@ -13192,9 +13225,6 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       for (const g of again) resent.add(g.mutantId);
       if (again.length > 0) segments.push([...again]);
     }
-    // R1151 (PR-267): ONE kill-pair batch for the whole call, packed or not; it still chunks by cost
-    // (`groupsThatFit`). Every unit is scored after this, so each pair still follows its kill's prefetch.
-    await this.batchKillPairs(lane, plans);
   }
 
   /**
@@ -13224,13 +13254,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     for (const p of plans) {
       for (const r of p.refs) {
         const call = lane.prefetch.prefetched.get(p.mutantId)?.get(this.callId(r));
-        if (call === undefined || call.refusal !== undefined || call.missing !== undefined)
-          continue;
-        const mine = call.rows.filter(
-          (x) => x.codeunit === r.codeunitId && x.method.toLowerCase() === r.method.toLowerCase(),
-        );
-        const row = mine[0];
-        if (mine.length === 1 && row?.status === "fail" && row.notRun !== true) {
+        if (call !== undefined && rawFailRow(call, r) !== undefined) {
           // PR-102: the kill ledger can make ANY failing covering test of this codeunit the killer
           // (R197), so the pair is cut after the LAST one in baseline order, never after `r` alone:
           // every possible killer is then inside the prefix (`takeStoredPair` refuses one past it).
