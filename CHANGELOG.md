@@ -14,8 +14,8 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 ### Changed
 
 - **On BC every mutant's tests now run in one fixed order; `--kill-ledger` brings the old order back** (R1412). The old default ran a procedure's earlier
-  killers first. That could put a test ahead of another test of its codeunit whose leftover state it needs to fail, and the mutant was reported `survived`:
-  measured on BC, four mutants of our own fixture. `lethal verify` changes too. What you lose: the two orders never share verdicts, so the first
+  killers first. That could put a test ahead of another test of its codeunit whose leftover state it needs to fail, and the mutant was reported `survived`.
+  In our own test project on BC, four mutants that a test can catch were reported `survived` until now; they are now `killed`. `lethal verify` changes too. What you lose: the two orders never share verdicts, so the first
   `--skip-known-survivors` run skips nothing, and an unfinished older run needs `--kill-ledger` to resume (the identity scheme, below, can refuse it too). Some mutants can also move from killed to
   survived, where the kill rested on the old order. `--no-kill-ledger` is the default and still accepted. al-runner-v3 does not change.
   **Time:** measured on one area of a real app (173 mutants with covering tests, two runs an order): no verdict changed, and a mutant took 19 % less time in all. A kill took 2.7 times as long, because the killing test

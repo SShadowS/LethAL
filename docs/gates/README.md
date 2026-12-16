@@ -12,7 +12,7 @@ figures, what they mean, and how they came to be.
 | bcdev | `LETHAL_ITEST_BCDEV=1 bun run itest:bcdev` | [bcdev.md](bcdev.md) | `bcdev.baseline.json` |
 | bcdev-names | `LETHAL_ITEST_BCDEV=1 bun run itest:bcdev-names` | [bcdev-names.md](bcdev-names.md) | `bcdev.names.baseline.json` |
 | bcdev-wrapped | `LETHAL_ITEST_BCDEV=1 bun run itest:bcdev-wrapped` | [bcdev-wrapped.md](bcdev-wrapped.md) | `bcdev.wrapped.baseline.json` |
-| bcdev-prune | `LETHAL_ITEST_BCDEV_PRUNE=1 bun run itest:bcdev-prune` | [bcdev-prune.md](bcdev-prune.md) | `bcdev.prune.baseline.json` (PR-671 step 5; recorded on bc1 2026-12-06) |
+| bcdev-prune | `LETHAL_ITEST_BCDEV_PRUNE=1 bun run itest:bcdev-prune` | [bcdev-prune.md](bcdev-prune.md) | `bcdev.prune.baseline.json` (PR-671 step 5; recorded on bc1 2026-12-06, and again 2026-12-16 for the fixed test order, R1412) |
 | alrunner-v3 | `LETHAL_ITEST_ALRUNNER_V3=1 bun run itest:alrunner-v3` | [alrunner-v3.md](alrunner-v3.md) | `al-runner-v3.tables.baseline.json`; the `al-runner-v3.layout` and `al-runner-v3.symbols-lethala`/`-lethalb` baselines (R654 S2); `al-runner-v3.tailcut.baseline.json` (leg TC, PR-347; not recorded yet) |
 | alrunner-v3-carry | `LETHAL_ITEST_ALRUNNER_V3_CARRY=1 bun run itest:alrunner-v3-carry` | [alrunner-v3-carry.md](alrunner-v3-carry.md) | `al-runner-v3.carry.baseline.json` (PR-340; not recorded yet) |
 | envtool | `LETHAL_ITEST_ENVTOOL=1 bun run itest:envtool` | [envtool.md](envtool.md) | `envtool.baseline.json` |
@@ -79,8 +79,8 @@ compared across a scheme change. There a byte-identical twin's mutated text cann
 - **Today's list:** R893 raised the scheme to 48 (coord task R-894). All 12 baselines were recorded at 48 in that
   change, each by one line, with no verdict moved. `envtool.baseline.json` waits on R683 (host only).
   R14 raised it to 49. The ten v3 baselines are recorded at 49 (2026-12-14). So is `tables`, the only BC one
-  with a moved key ([tables.md](tables.md)). The other six BC ones (`bcdev`, `bcdev.names`, `bcdev.prune`,
-  `bcdev.wrapped`, `hang.single`, `harden`) are listed until their gate next runs for another reason, because the AL
+  with a moved key ([tables.md](tables.md)), and `bcdev.prune`, recorded 2026-12-16 for R1412. The other five BC ones
+  (`bcdev`, `bcdev.names`, `bcdev.wrapped`, `hang.single`, `harden`) are listed until their gate next runs for another reason, because the AL
   each gate publishes is byte-identical before and after R14. A gate with an older baseline still compares every
   mutant and prints that the scheme changed; any difference is a BLOCK.
   Also still at scheme 48: the two stored BC reports that the v3 gate's legs D1 and D1c compare with
