@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**68 of 1411 records have work left (`tracked: PR-NNN` names the coord task).**
+**69 of 1412 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -465,6 +465,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1435** · al-runner v3: in a run of several batches, a changed package folder between two batches and a replaced al-runner binary at any time are not seen, so the later verdicts come from other inputs and nothing says so · [R1435.md](docs/roadmap/R1435.md) · tracked: PR-898
 - **R1438** · A test project that is itself a link: LethAL's rewrite of app.json paths is written into the user's own app.json · [R1438.md](docs/roadmap/R1438.md) · done (03f1f3e24)
 - **R1444** · BC on Linux answers IsSaaSInfrastructure = Yes, so an app that asks it takes its cloud path: 47 DO tests that pass on al-runner fail on BC under LethAL for that reason alone (shown by one pass with the answer changed) · [R1444.md](docs/roadmap/R1444.md) · closed 2026-12-15 — cause shown, nothing to fix in LethAL or al-runner; reopen if the image changes its…
+- **R1450** · The slowdown monitor compares a run with its own baseline, so it misses a BC server that was slow from the start or became 3 times slower: no stop, and replay evidence could be stored as 'not slowed' · [R1450.md](docs/roadmap/R1450.md) · tracked: PR-903
 
 ## Product gaps a real project hits
 

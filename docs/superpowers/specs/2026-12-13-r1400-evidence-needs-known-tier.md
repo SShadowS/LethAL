@@ -1,4 +1,4 @@
-# PR-847 (R1400): replay evidence is stored only when the tier is known not to have slowed
+# PR-847 (R1400): replay evidence is stored only when the batch passed a slowdown check
 
 lethal-preproc, 2026-12-13, r3. Written before any code. Reviewed three times by the spec-adversary: r1 (3 BLOCK, 6 SHOULD-FIX), r2 (no BLOCK,
 3 SHOULD-FIX) and the side file (no BLOCK, 2 SHOULD-FIX). r3 takes all of them.
@@ -53,6 +53,9 @@ It means: no block of 50 readings, and not the last 50, had a median of 2.5 time
   and the skipped counts, so this can be seen. No limit is set, because none is measured.
 - A test against the run's own early speed was tried and does not separate: the healthy Subscribers run reaches 2.4 times its early speed,
   and the slowed E-Documents run (PR-646) 3.1.
+- **Measured 2026-12-16 (R1450):** of 24 old sessions that were slow or started slow, 10 would pass this rule, 7 of them because they started
+  slow (an approximation). So `not-slowed` does not show that a tier was fast. On bcdev, replay evidence is not turned on in our runs and not
+  recommended to users until that can be shown.
 
 ## What it costs: healthy runs refused
 Block medians of 28 healthy controls of PR-466 (`/coord/handoff/PR-466/slow.jsonl`), by the run's length:
