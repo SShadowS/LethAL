@@ -238,10 +238,14 @@ describe("R1453: anything but a confirmed kill in step 1 sends step 2 (tests 2 a
       );
     });
     test(`${name}, and nobody else fails`, async () => {
-      await both(
+      const { on, off } = await both(
         two((l, run) => (l === "A" ? a(run) : undefined)),
         { end: "sent", rows: [alone] },
       );
+      // Written here, not compared: `both` runs one build twice, so a break that both modes share would cancel out. Only a
+      // plain `fail` in an answer that stands gets a batched pair, whatever the scorer makes of its text.
+      const pairs = /disguise|stale|whose repeat/.test(name) ? ["A"] : [];
+      for (const rig of [off, on]) expect(partsOf(rig, M, "pairs")).toEqual(pairs);
     });
     test(`${name}, and C fails and is first by the kill count`, async () => {
       await both(
@@ -260,6 +264,32 @@ describe("R1453: anything but a confirmed kill in step 1 sends step 2 (tests 2 a
       { cus: [{ ...CU_A, tests: ["a0", "a1"] }, CU_B, CU_C, CU_D] },
     );
     expect(partsOf(on, M, "pairs")).toEqual([]);
+  });
+  test("M's echo names another mutant, so its whole answer is refused: no pair for A's failure, and step 2 is sent", async () => {
+    const rows: unknown[] = [];
+    for (const config of [{}, { prefetchSteps: 2 as const }]) {
+      const held: { rig?: SessionRig } = {};
+      const rig = await v3SessionRig(
+        optsOf(failing("A"), {
+          config,
+          serve: {
+            hash: () => undefined, // no digest, so the echoes go out (PR-679)
+            echo: (m) => ({
+              method: "Echo",
+              status: "fail",
+              message: `LETHAL-ECHO:${held.rig?.names.get(m) === M ? "another" : m}:true`,
+            }),
+          },
+        }),
+      );
+      held.rig = rig;
+      const r = await rig.run();
+      expect(partsOf(rig, M, "pairs")).toEqual([]);
+      expect(r.mutants.find((x) => rig.names.get(x.mutantCode) === M)?.verdict).toBe("error");
+      if (config.prefetchSteps === 2) expect(recordOf(rig, M)).toBe("sent");
+      rows.push(dead(r, rig));
+    }
+    expect(rows[1]).toEqual(rows[0]);
   });
   for (const kind of ["prefetch", "pairs"] as const)
     test(`the ${kind} request with M's step 1 breaks off: step 2 is sent`, async () => {

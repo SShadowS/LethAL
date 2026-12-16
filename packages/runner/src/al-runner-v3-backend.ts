@@ -2207,9 +2207,9 @@ function soleRow(call: CallRows, ref: TestMethodRef): V3Row | undefined {
 
 /**
  * R778: `ref`'s row in `call` if it is a kill by its RAW status (a plain `fail`), else `undefined`. It says which kills get
- * a batched pair; the scorer judges the row itself.
+ * a batched pair; the scorer judges the row itself. Exported for its unit test.
  */
-function rawFailRow(call: CallRows, ref: TestMethodRef): V3Row | undefined {
+export function rawFailRow(call: CallRows, ref: TestMethodRef): V3Row | undefined {
   const row = soleRow(call, ref);
   return row?.status === "fail" && row.notRun !== true ? row : undefined;
 }

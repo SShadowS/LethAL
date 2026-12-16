@@ -1,6 +1,7 @@
 // R1453 (PR-906): the two-step send's switch and its pure parts. The sequences of a whole session: r1453-two-steps.test.ts.
 import { afterEach, describe, expect, test } from "bun:test";
 import type { MutantManifestEntry } from "@lethal/schemata";
+import { rawFailRow } from "../src/al-runner-v3-backend";
 import { PREFETCH_STEPS_ENV, readPrefetchSteps, stepOneOf } from "../src/al-runner-v3-two-steps";
 import type { TestMethodRef } from "../src/backend";
 import { prefetchPlansWithOrder } from "../src/orchestrator";
@@ -16,6 +17,22 @@ import {
 afterEach(async () => {
   await cleanRigs();
   await cleanSessionRigs();
+});
+
+test("R1453: only one plain `fail` row, in an answer that stands, gets a batched kill pair", () => {
+  type Call = Parameters<typeof rawFailRow>[0];
+  const ref: TestMethodRef = { codeunitId: 7, codeunitName: "CU7", method: "T1" };
+  const row = { codeunit: 7, method: "t1", status: "fail" } as Call["rows"][number];
+  const of = (rows: Call["rows"], more: Partial<Call> = {}) =>
+    rawFailRow({ rows, stopSeconds: 60, wallMs: 1, callId: "c", ...more } as Call, ref);
+  expect(of([row])).toBe(row);
+  expect(of([])).toBeUndefined();
+  expect(of([row, row])).toBeUndefined(); // no whole-session sequence shows this one
+  expect(of([{ ...row, codeunit: 8 }])).toBeUndefined();
+  expect(of([{ ...row, status: "pass" }])).toBeUndefined();
+  expect(of([{ ...row, notRun: true }])).toBeUndefined();
+  expect(of([row], { refusal: "echo" })).toBeUndefined();
+  expect(of([row], { missing: "T2" })).toBeUndefined();
 });
 
 describe("R1453: which codeunits are step 1 (test 8)", () => {
