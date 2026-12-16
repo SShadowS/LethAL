@@ -444,6 +444,16 @@ describe("R1453: count sends today's requests and says what two steps would leav
       expect(said.get(`${LAST}#1`)).toBe("sent 2");
     });
 
+  test("the pair is today's: the first failing test of `refs`, not of the walk's order", async () => {
+    // D has the lowest id, so `refs` is D to A while the walk goes A to D.
+    const cus = [CU_A, CU_B, CU_C, CU_D].map((cu, i) => ({ ...cu, id: 79113 - i }));
+    for (const config of [{}, { prefetchSteps: "count" as const }]) {
+      const c = await runCase(failing("AC"), { cus, config });
+      expect(c.rows).toEqual(["2 killed A1"]);
+      expect(c.sent("pairs")).toEqual([expect.stringContaining(`${M}:C`)]);
+    }
+  });
+
   test("three codeunits are no candidate", async () => {
     const on = await runCase(failing("A"), {
       cus: [CU_A, CU_B, CU_C],
