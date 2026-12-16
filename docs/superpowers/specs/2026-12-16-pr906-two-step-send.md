@@ -85,7 +85,7 @@ Figures from the stored full run. lethal-bugs' own script and mine agree on all 
 - **4 and 2 are constants** with this measurement beside them.
 - **Off, said once by name:** under a time budget, the recheck's own included; without packing, and so also with one worker, where requests are not packed.
 
-**The end line prints:** mutants split; mutants that went whole because no prefetch had come back yet; step 2 left out; entries left out; **live codeunits that step 2 would have held, with their share of the entries left out**; failed live requests sent again.
+**The end line prints:** mutants split; mutants that went whole because no prefetch had come back yet; step 2 left out; entries left out; **live codeunits that step 2 would have held, with their share of the entries left out**; failed live requests sent again. Mutants that were never scored, because the run was stopped, are not counted. It also names the mutants whose prefetch was cut (section 7, notes).
 **Limit: the share may be at most 5 %.** Expected 1.8 to 3.3 % in a full run. Above 5 % the run warns by name, because then the saving goes away in silence. The warning says what it means for the user: "The verdicts are right and you need to do nothing. Part of the time that two steps should save was lost." The share can rise without a fault: after a kill that is not confirmed, the walk drops the mutant's other stored rows and asks for them live.
 
 ## 6. Each attack, and what shuts it out
@@ -116,7 +116,23 @@ Test numbers are those of section 8. "Checked in the code" means read, not run.
 3. **`runSelectedOnly` and the echo drop are decided per request.** Other requests mean other decisions. No verdict was found that depends on them.
 
 ## 7. The pre-commitment for the A/B
-**The bar:** 0 verdicts moved and 0 killing tests moved, per mutant on the full site key (file, line, operator, start, end). Also equal: the cause, the notes, the set of rechecked mutants. **A difference that the control pair also shows is reported as such; any other is a BLOCK.**
+**The bar,** per mutant on the full site key (file, line, operator, start, end): the verdict, the killing test, the cause and the set of rechecked mutants are equal, **without exception. Any difference in them is a BLOCK.**
+
+**Notes** (changed on 2026-12-16, before any A/B figure existed; the orchestrator's ruling). The first text asked for equal notes. A correct build cannot promise that. When a refusal or a hang cuts a request, the mutants behind it are sent again, and after a second cut they go live. Two steps make other requests, so other mutants take that route, and a few notes tell which route an answer took. The control pair need not show it, because both its arms cut alike. A note that differs is no BLOCK only if ALL of this holds; otherwise it is one:
+1. It is on this closed list:
+
+   | Route note | Written in | Read by | Steers `--confirm-from`, a resume or a recheck? |
+   |---|---|---|---|
+   | `[v3-echo-only-cut]`, on a survivor | `orchestrator.ts`, the covering walk (`V3_ECHO_ONLY_CUT_NOTE`) | `timing-summary.ts`, a count | No |
+   | `[v3-codeunit-state-possible]` | `al-runner-v3-backend.ts`, `stateNote` | Nothing | No |
+   | The text of a held error | `orchestrator.ts`, `heldNote` in the covering walk | `report.ts`, `withheldKillOf` | **The recheck, on an `error` row with the cause `runner-refused` only:** the text decides whether the mutant is rechecked. On any other row, no |
+
+2. That mutant's request was cut in at least one arm, and that arm's own record shows it. **Today's events cannot show this for a prefetch:** `serve-request-timed` says that a request was cut, and a close names the mutant only for a live request. So with the switch set (`count` or `2`) the run names the mutants of a prefetch that were sent again or went live after a cut.
+3. It is reported by name, and the notes are counted.
+
+**Notes that steer something are counted apart,** whatever the rest says: the three that make a survivor a noted one for `--confirm-from` (`isNotedSurvivor` in `confirm.ts`: `[v3-refused-test-nearby]`, `[v3-refused-reader-before-covering]`, `[v3-only-alone-tests]`), with how many mutants `--confirm-from` would select more or fewer, and the held-error text on an `error` row. None of the three is on the list above, so a difference in one of them is a BLOCK.
+
+Measured on a fake runner by lethal-bugs, 910 random sessions a mode, 57,330 mutants: 0 verdicts, 0 killing tests and 0 causes differ; 22 notes differ, `[v3-echo-only-cut]` not counted.
 
 **Arms, on one build, no other heavy job:** `count`, `2`, `2`, `count`. The two `count` arms are the control pair of today's requests.
 
@@ -197,3 +213,4 @@ If only some can be built first: 3, 5, 13, 6 and 15; each catches a wrong verdic
 - Corrected: the refusal cap does not end a walk.
 - After lethal-bugs' test list: rule 1 judges the row as the scorer does; tests 13 to 16; the rule for every test; the gate session without a hang and without a failed kill check, with two workers.
 - After lethal-bugs' check of that text: both pair batches use the same raw test (two tests would have stopped the session); the packs that go whole at the start are counted and kept out of the 2 % bar, and tests begin with filler packs; `count` is named as an upper count.
+- After lethal-bugs' review of the built steps, before any A/B: the bar no longer asks for equal notes, but has a closed list of route notes with conditions. Mutants of a stopped run are not counted. Measured while building: on the fake runner only one pack goes whole at the start, because the second lane starts after the first lane's prefetch has come back; "up to one pack a lane" stays the upper limit.
