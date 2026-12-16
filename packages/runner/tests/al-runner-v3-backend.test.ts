@@ -29,6 +29,7 @@ import {
   type AlRunnerV3Config,
   AlRunnerV3DependencyMissingError,
   AlRunnerV3DependencySkippedError,
+  AlRunnerV3InputChangedError,
   AlRunnerV3NoClientUnsupportedError,
   AlRunnerV3NoTestRanError,
   AlRunnerV3ResourceSelectorRefusedError,
@@ -44,6 +45,7 @@ import {
   WINDOW_BOUND_CAVEAT,
   decodeV3Rows,
   exit6Kind,
+  missingLayoutNote,
   resolveDotnetSidecar,
   staleBufferGuard,
   stopSecondsOf,
@@ -411,6 +413,52 @@ describe("§3 the compile proof", () => {
     expect(err).toBeInstanceOf(TestAppError);
     expect(err).not.toBeInstanceOf(AlcCompileError);
     expect(String(err)).toMatch(/test app does not compile against this batch/);
+  });
+
+  // Red: drop the flag; or pass it for the batch's compile too.
+  test("R1435: alc must not write report layouts into the test project; the batch's own compile is as before", async () => {
+    const l = await layout();
+    const { io } = fakeAlc();
+    const flagged: [string, boolean][] = [];
+    const b = backendOf(l, fakeV3(allPass).spawn, {
+      ...io,
+      spawn: (argv) => {
+        const project = argv.find((a) => a.startsWith("/project:")) ?? "";
+        flagged.push([normalize(project.slice(9)), argv.includes("/generatereportlayout-")]);
+        return io.spawn(argv);
+      },
+    });
+    await b.deploy(l.batch);
+    expect(flagged).toEqual([
+      [join(l.scratch, "active"), false],
+      [l.testDir, true],
+    ]);
+  });
+
+  // alc's lines as measured (`/coord/handoff/PR-898/layout17.log`). Red: drop the note; or say it for a layout that is there.
+  test("R1435: a missing report layout is named, with what to do, before any test runs; another layout error is alc's alone", async () => {
+    const l = await layout();
+    const at = (file: string) => join(l.testDir, "Layouts", file);
+    const line = (file: string) =>
+      `${join(l.testDir, "R.al")}(28,16): error AL1081: Unable to update report layout 'One' for 'Report "R"'. Reason: Could not find a part of the path '${at(file)}'. `;
+    const text = `${line("One.rdlc")}\n${line("It's two.docx")}\n${line("there.rdlc")}`;
+    await mkdir(join(l.testDir, "Layouts"));
+    await writeFile(at("there.rdlc"), "x");
+    const v3 = fakeV3(allPass);
+    const b = backendOf(
+      l,
+      v3.spawn,
+      fakeAlc((p) => p === l.testDir, undefined, undefined, text).io,
+    );
+    const err = await b.deploy(l.batch).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(TestAppError);
+    expect(String(err)).toContain(
+      "Report layout missing in the test project: Layouts/One.rdlc, Layouts/It's two.docx. LethAL tells the AL compiler",
+    );
+    expect(String(err)).toContain("Build the test app once yourself");
+    expect(String(err)).toContain("error AL1081");
+    expect(missingLayoutNote(line("there.rdlc"), l.testDir)).toBeUndefined();
+    expect(missingLayoutNote("error AL0118: NoSuchVar 'x'", l.testDir)).toBeUndefined();
   });
 
   test("R811: a path alc really cannot find still stops the session, naming it", async () => {
@@ -1692,15 +1740,127 @@ describe("R885: demo data, on the one-shot path", () => {
     const l = await layout();
     const mk = (extra: Partial<AlRunnerV3Config>) =>
       backendOf(l, fakeV3(allPass).spawn, fakeAlc().io, extra);
-    expect(await mk({ dotnetSidecar: dll, downloadDemoData: false }).resumeInputs()).toEqual({
+    expect(await mk({ dotnetSidecar: dll, downloadDemoData: false }).resumeInputs()).toMatchObject({
       dotnetSidecar: sha256,
       downloadDemoData: false,
     });
-    expect(await mk({ downloadDemoData: true }).resumeInputs()).toEqual({
+    expect(await mk({ downloadDemoData: true }).resumeInputs()).toMatchObject({
       dotnetSidecar: "none",
       downloadDemoData: true,
     });
     expect((await mk({ dotnetSidecar: false }).resumeInputs()).dotnetSidecar).toBe("none");
+  });
+
+  // Red: take the reference again at a second call; keep the licence in the list; leave app.json out of it.
+  test("R1435: resumeInputs takes the test project's files once, without the licence and LethAL's own files", async () => {
+    const l = await layout();
+    const sha = (s: string) => createHash("sha256").update(s).digest("hex");
+    const at = (f: string) => join(l.testDir, f);
+    for (const f of ["res.txt", "my.bclicense", "lethal.sqlite"]) await writeFile(at(f), f);
+    const b = backendOf(l, fakeV3(allPass).spawn, fakeAlc().io, {
+      dotnetSidecar: false,
+      license: { path: at("my.bclicense"), sha256: sha("my.bclicense") },
+      ownFiles: [at("lethal.sqlite"), join(l.root, "report.json")],
+    });
+    const first = await b.resumeInputs();
+    expect(first).toEqual({
+      dotnetSidecar: "none",
+      downloadDemoData: first.downloadDemoData,
+      testFiles: { "app.json": await sha256OfFile(at("app.json")), "res.txt": sha("res.txt") },
+      ownFiles: ["lethal.sqlite", "../report.json", "my.bclicense"],
+    });
+    await writeFile(at("res.txt"), "two");
+    expect((await b.resumeInputs()).testFiles).toEqual(first.testFiles);
+    b.setNotify(() => {}); // the next session on this backend takes its own
+    expect((await b.resumeInputs()).testFiles?.["res.txt"]).toBe(sha("two"));
+  });
+
+  // Red: compare nothing at a deploy; or the package folder only; or take the reference at the first deploy.
+  test("R1435: a file that changed between two deploys, or before the first, stops the run and is named; a touched one does not", async () => {
+    const cases: [string, string, (l: Layout) => Promise<void>][] = [
+      [
+        "a package",
+        "/New.app (added)",
+        (l) => writeFile(join(l.deps, "New.app"), fakeApp("5b0c1f5e-3f0a-4a52-9d5e-0c8a5f3b7c11")),
+      ],
+      [
+        "a file of the project's .alpackages",
+        ".alpackages/S.app (changed)",
+        (l) => writeFile(join(l.testDir, ".alpackages", "S.app"), "two"),
+      ],
+      ["app.json", "app.json (changed)", (l) => appendFile(join(l.testDir, "app.json"), "\n")],
+      [
+        "an .al file",
+        "an .al file of the test project",
+        (l) => appendFile(join(l.testDir, "Tests.Codeunit.al"), "\n"),
+      ],
+      ["an outside resource", "../shared/r.txt (removed)", (l) => rm(join(l.root, "shared/r.txt"))],
+    ];
+    for (const [name, text, change] of cases)
+      for (const deploysBefore of [0, 1]) {
+        const l = await layout();
+        await mkdir(join(l.testDir, ".alpackages"));
+        await writeFile(join(l.testDir, ".alpackages", "S.app"), "one");
+        await mkdir(join(l.root, "shared"));
+        await writeFile(join(l.root, "shared", "r.txt"), "r");
+        await writeFile(
+          join(l.testDir, "app.json"),
+          JSON.stringify({
+            id: "ff7935bb-9fe2-4f7a-adf3-aa7132a41fe7",
+            name: "Tests",
+            resourceFolders: ["../shared"],
+          }),
+        );
+        const b = backendOf(l, fakeV3(allPass).spawn, fakeAlc().io);
+        await b.resumeInputs();
+        for (let i = 0; i < deploysBefore; i++) await b.deploy(l.batch);
+        const later = new Date(Date.now() + 60_000);
+        await utimes(join(l.testDir, ".alpackages", "S.app"), later, later);
+        if (deploysBefore > 0) await b.deploy(l.batch);
+        await change(l);
+        const err = await b.deploy(l.batch).catch((e: unknown) => e);
+        if (!(err instanceof AlRunnerV3InputChangedError)) throw new Error(`${name}: ${err}`);
+        expect(err.message).toContain(text);
+        expect(err.readAgain).toBe(false);
+      }
+  });
+
+  // alc writes the file at every compile. Red: drop the exception; or leave out the warning; or warn for every name; or forget
+  // app.json, so that the feature can be switched off during a run.
+  test("R1435: alc's own translation file never stops a run; where its name is not known the run warns once; switching the feature stops it", async () => {
+    for (const [platform, name, file, warns] of [
+      ["linux", "My Tests", "My Tests.g.xlf", 0],
+      ["linux", "A: B", "A: B.g.xlf", 0],
+      ["win32", "My Tests", "My Tests.g.xlf", 0],
+      ["win32", "A: B", "whatever alc writes.g.xlf", 1],
+    ] as const) {
+      // Windows cannot hold the file `A: B.g.xlf`: it would write a stream of a file `A`.
+      if (process.platform === "win32" && file.includes(":")) continue;
+      const l = await layout();
+      const app = { id: "ff7935bb-9fe2-4f7a-adf3-aa7132a41fe7", name };
+      const write = (features: string[]) =>
+        writeFile(join(l.testDir, "app.json"), JSON.stringify({ ...app, features }));
+      await write(["TranslationFile"]);
+      await mkdir(join(l.testDir, "Translations"));
+      const b = backendOf(l, fakeV3(allPass).spawn, fakeAlc().io);
+      b.seams.platform = platform;
+      const said: string[] = [];
+      b.setNotify((code) => said.push(code));
+      await b.resumeInputs();
+      for (const text of ["one", "two"]) {
+        await b.deploy(l.batch);
+        await writeFile(join(l.testDir, "Translations", file), text);
+        await b.proveBatchEnd();
+      }
+      await b.resumeInputs();
+      expect([
+        platform,
+        name,
+        said.filter((c) => c === "al-runner-v3-translation-files-not-compared").length,
+      ]).toEqual([platform, name, warns]);
+      await write([]);
+      await expect(b.deploy(l.batch)).rejects.toThrow("app.json (changed)");
+    }
   });
 
   // Red: keep the project's path as it was given; or match an own file by its path as given; or compare the licence here.
@@ -1726,6 +1886,7 @@ describe("R885: demo data, on the one-shot path", () => {
       ownFiles: [join(testDir, "events.ndjson")],
       license: { path: join(testDir, "my.bclicense"), sha256: "a".repeat(64) },
     });
+    expect((await b.resumeInputs()).ownFiles).toEqual(["events.ndjson", "my.bclicense"]);
     await b.deploy(l.batch);
     expect(alc.calls.map((c) => c.project)).toContain(l.testDir);
     await writeFile(join(l.testDir, "events.ndjson"), "grows during the run");
@@ -1735,6 +1896,60 @@ describe("R885: demo data, on the one-shot path", () => {
     await b.proveBatchEnd();
     await writeFile(shared, "other");
     await expect(b.proveBatchEnd()).rejects.toThrow("../shared/r.txt");
+  });
+
+  // Red: compare only after a successful compile; or turn every failed compile into a change.
+  test("R1435: a compile that fails on a changed package is named as the change; on unchanged files it keeps its own error", async () => {
+    for (const failing of ["target", "test app"] as const)
+      for (const change of [false, true]) {
+        const l = await layout();
+        const alc = fakeAlc((p) => (p === l.testDir) === (failing === "test app"));
+        const b = backendOf(l, fakeV3(allPass).spawn, alc.io);
+        const said: string[] = [];
+        b.setNotify((_code, m) => said.push(m));
+        await b.resumeInputs();
+        if (change)
+          await writeFile(join(l.deps, "New.app"), fakeApp("5b0c1f5e-3f0a-4a52-9d5e-0c8a5f3b7c11"));
+        const err = await b.deploy(l.batch).catch((e: unknown) => e);
+        const own = failing === "target" ? AlcCompileError : TestAppError;
+        expect([failing, change, err]).toEqual([
+          failing,
+          change,
+          expect.any(change ? AlRunnerV3InputChangedError : own),
+        ]);
+        if (change) expect((err as Error).message).toContain("/New.app (added)");
+        // alc's own text is not lost beside the change.
+        expect(
+          said.some((m) => m.includes("the compile also failed") && m.includes("AL0118")),
+        ).toBe(change);
+      }
+  });
+
+  // Red: leave the packages, or the files passed to al-runner, out of the digest.
+  test("R1435: the inputs digest is absent before the session's start, and moves with a package, a file and the sidecar", async () => {
+    const l = await layout();
+    const digest = async (sidecar = "s1") => {
+      const b = backendOf(l, fakeV3(allPass).spawn, fakeAlc().io);
+      expect(b.inputsSha256()).toBeUndefined();
+      await b.resumeInputs();
+      expect(b.inputsSha256()).toBeUndefined(); // `status()` has not named the passed files
+      Object.assign(b, {
+        heldFiles: [
+          { what: "the al-runner binary", path: "x", sha256: "never in it", readAgain: false },
+          { what: "the .NET sidecar", path: "y", sha256: sidecar, readAgain: true },
+        ],
+      });
+      return b.inputsSha256();
+    };
+    const base = await digest();
+    expect(base).toMatch(/^[0-9a-f]{64}$/);
+    expect(await digest()).toBe(base);
+    const seen = [base, await digest("s2")];
+    await writeFile(join(l.deps, "New.app"), "n");
+    seen.push(await digest());
+    await writeFile(join(l.testDir, "res.txt"), "r");
+    seen.push(await digest());
+    expect(new Set(seen).size).toBe(4);
   });
 
   // Red: key resumeInputs on the passed sidecar only (the pre-R1350 `this.sidecarPath`): "none" every time.
@@ -1910,6 +2125,69 @@ describe("R885: demo data, on the one-shot path", () => {
     for (let i = 0; i < 4; i++) watch(`${OFF}\n${DL}`, `${OFF}\n${DL}`);
     expect(seen.filter(([c]) => c === "al-runner-v3-test-data-off")).toHaveLength(1);
     expect(seen.filter(([c]) => c === "al-runner-v3-demo-data-download")).toHaveLength(1);
+  });
+
+  // The lines as al-runner prints them (c45721d7d, `run/test_data.rs`). Red: drop the check; need one of the two lines only;
+  // count a download that only started; forget the first line when the second comes; keep them for the next session.
+  test("R1435: demo data that comes after a call without it stops the run as doubtful; a download that works at once, or never, does not", async () => {
+    const DONE = `${DL}\ntest data: 50% (274 of 549 MB, 30 s)\ntest data: 100% (549 of 549 MB, 61 s)`;
+    const FAILED = `${DL}\n${OFF}`;
+    // `100%` is printed before the file is checked and opened, so a download can still fail after it.
+    const DAMAGED = `${DONE}\n${OFF}`;
+    // With no download, al-runner can take another build's data from BcContainerHelper's folder.
+    const OTHER = `${DL}\nnote: test data is from build 28.4.1.1, not the build of the Microsoft apps (28.4.1.2)`;
+    const session = async (...stderr: string[]) => {
+      const l = await layout();
+      let call = 0;
+      const v3 = fakeV3(allPass, { stderr: () => stderr[call++] ?? "" });
+      const b = backendOf(l, v3.spawn, fakeAlc().io, { downloadDemoData: true });
+      b.setNotify(() => {});
+      await b.status();
+      call = 0; // only the calls below speak of demo data
+      await b.deploy(l.batch);
+      const all = async () => {
+        for (const _ of stderr) {
+          await b.activate(null); // a new process: without it, the codeunit's answer is used again
+          await b.run(ref("A"), { coverage: "none", timeoutMs: 1000 });
+        }
+        await b.proveBatchEnd();
+      };
+      return { b, all, calls: () => call };
+    };
+    for (const healthy of [
+      [DONE, "", ""],
+      [FAILED, FAILED, FAILED],
+      [OFF, ""],
+      ["", DONE],
+      [DAMAGED, DAMAGED],
+      [OTHER, OTHER],
+    ]) {
+      const { all, calls } = await session(...healthy);
+      await all();
+      expect(calls()).toBe(healthy.length);
+    }
+    for (const late of [
+      [FAILED, DONE],
+      [OFF, "", DONE],
+      [DONE, OFF],
+      [OTHER, DONE],
+      [DAMAGED, DONE],
+      [`${DAMAGED}\n${DONE}`], // one daemon: its stderr holds all it ever said
+    ]) {
+      const { b, all, calls } = await session(...late);
+      const err = await all().catch((e: unknown) => e);
+      expect([late, calls(), err instanceof AlRunnerV3InputChangedError]).toEqual([
+        late,
+        late.length,
+        true,
+      ]);
+      expect((err as AlRunnerV3InputChangedError).readAgain).toBe(true);
+      expect(String(err)).toContain("Start a fresh run");
+      expect(String(err)).not.toContain("Put the old file back");
+      await expect(b.proveBatchEnd()).rejects.toThrow("downloaded its demo data during the run");
+      b.setNotify(() => {});
+      await b.proveBatchEnd();
+    }
   });
 
   const BUILD = "28.0.46665.47126"; // backendOf's bcVersion

@@ -64,6 +64,7 @@ const MAIN: RecheckIdentity = {
   binarySha256: "bin1",
   sourceSha256: "src1",
   dependencySourceSha256: "dep1",
+  inputsSha256: "in1",
 };
 
 function target(id: string, over: Partial<RecheckTarget> = {}): RecheckTarget {
@@ -188,6 +189,17 @@ describe("decideRecheck: all of (a) to (e) recover; each failing alone keeps err
     expect(decide({ recheck: { ...MAIN, dependencySourceSha256: "dep2" } })).toMatchObject({
       failed: ["d"],
     });
+  });
+
+  // Red: leave the inputs digest out of rule (d): a package changed after the main run gives a kill on other inputs.
+  test("R1435: (d) alone: other session inputs, or none known on one side", () => {
+    const d = decide({ recheck: { ...MAIN, inputsSha256: "in2" } });
+    expect(d).toMatchObject({ kind: "kept", failed: ["d"] });
+    expect(JSON.stringify(d)).toContain(
+      "inputsSha256 differs between the main pass and the recheck",
+    );
+    const { inputsSha256: _dropped, ...none } = MAIN;
+    expect(decide({ recheck: none })).toMatchObject({ kind: "kept", failed: ["d"] });
   });
 
   test("(d): an unknown hash never matches, not even empty against empty", () => {
@@ -1090,6 +1102,7 @@ describe("v3RecheckOf (cli wiring)", () => {
       build: async (config, dir) => {
         built.push({ config, dir });
         return {
+          inputsSha256: () => "i", // R1435
           close: async () => {
             closed += 1;
           },
@@ -1324,6 +1337,7 @@ describe("v3RecheckOf (cli wiring)", () => {
       binarySha256: "b",
       sourceSha256: "s",
       dependencySourceSha256: "d",
+      inputsSha256: "i",
     });
     expect(res?.phases).toEqual([
       { phase: "generate", elapsedMs: 5 },

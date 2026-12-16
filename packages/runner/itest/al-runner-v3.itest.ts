@@ -169,10 +169,14 @@ import {
   O1_PLAN,
   O1_SEED_CODEUNIT,
   O1_SEED_TEST,
+  SR_CARRY_FILES,
+  SR_CARRY_SESSION,
+  SR_CARRY_TABLE,
   SR_EMPTY_TEST,
   SR_FILES,
   SR_FIRST_FILES,
   SR_FIRST_SESSION,
+  SR_FIRST_TABLE,
   SR_IDS,
   type TcSession,
   type V3RowFacts,
@@ -197,7 +201,6 @@ import {
   isNoServeRefusal,
   isSessionTestCall,
   judgeDaemonBaseline,
-  judgeEmptyTestAnswers,
   judgeIsolateProbe,
   judgeKillers,
   judgeLegK,
@@ -2306,43 +2309,60 @@ async function legRC(scratch: string): Promise<SessionReport> {
  * CLI uses, with a nested backend under method isolation. The table (`judgeShapedLeg`, with the sources' sha256) is
  * checked FIRST, by name, before the own-baseline compare.
  * R1431: a second session, `SR_FIRST_SESSION`, runs the pair whose setup is in the codeunit's first test
- * (`judgeShapedFirst`). `judgeShapedSessions` judges the first before the second starts. Returns the first session's report.
+ * (`SR_FIRST_TABLE`); a third, `SR_CARRY_SESSION`, has the first test leave the value in a `SingleInstance` codeunit
+ * (`SR_CARRY_TABLE`). `judgeShapedSessions` judges each before the next starts. Returns the first session's report.
  */
 async function legSR(scratch: string): Promise<SessionReport> {
   const packagesDir = await microsoftDeps(scratch);
   const answers: string[] = [];
-  const { sr: r, first: own } = await judgeShapedSessions(
-    () => shapedSession(scratch, SR_FILES, packagesDir),
-    () =>
-      shapedSession(
-        join(scratch, SR_FIRST_SESSION),
-        SR_FIRST_FILES,
-        packagesDir,
-        tapServe(defaultServerSpawn, answers),
-      ),
+  const {
+    sr: r,
+    first: own,
+    carry,
+  } = await judgeShapedSessions(
+    {
+      sr: () => shapedSession(scratch, SR_FILES, packagesDir, 1),
+      first: () =>
+        shapedSession(
+          join(scratch, SR_FIRST_SESSION),
+          SR_FIRST_FILES,
+          packagesDir,
+          SR_FIRST_TABLE.shaped,
+          tapServe(defaultServerSpawn, answers),
+        ),
+      firstAnswers: answers,
+      carry: () =>
+        shapedSession(
+          join(scratch, SR_CARRY_SESSION),
+          SR_CARRY_FILES,
+          packagesDir,
+          SR_CARRY_TABLE.shaped,
+        ),
+    },
     (line) => console.log(line),
   );
-  const rawFails = judgeEmptyTestAnswers(answers);
-  for (const f of rawFails) console.log(`    - ${f}`);
-  const [rawFail] = rawFails;
-  if (rawFail !== undefined) throw new LegFailure(rawFail);
   console.log(
     `  SR: ${r.mutants.filter((m) => m.shapedRecheck !== undefined).length} of ${r.mutants.length} shaped survivors killed under method by the recheck (${(r.shapedRecheck?.elapsedMs ?? 0) / 1000} s), as pre-committed`,
   );
   console.log(
     `  ${SR_FIRST_SESSION}: ${own.mutants.length} mutants of the first test's setup killed in the main pass by a later test, ${own.shapedRecheck?.targets} left for the recheck, and ${SR_EMPTY_TEST} green with no coverage entry in al-runner's answer, as pre-committed (R1431, R1434)`,
   );
+  console.log(
+    `  ${SR_CARRY_SESSION}: ${carry.mutants.length} mutants killed in the main pass by ${SR_CARRY_TABLE.killer}, which only reads what the first test left behind, with no shaped codeunit, as pre-committed (R1431)`,
+  );
   return r;
 }
 
 /**
  * One session of leg SR: `files` written into `scratch`, the main pass under `auto`, the recheck under `method`.
+ * `shaped`: how many test codeunits of `files` must have an Initialize guard.
  * `daemonSpawn` (R1434): starts the daemons, and the main pass takes its baseline through one, as the CLI does.
  */
 async function shapedSession(
   scratch: string,
   files: Readonly<Record<string, string>>,
   packagesDir: string,
+  shaped: 0 | 1,
   daemonSpawn?: ServerSpawnFn,
 ): Promise<SessionReport> {
   for (const [path, text] of Object.entries(files)) {
@@ -2392,9 +2412,9 @@ async function shapedSession(
     newStore: () => new ResultsStore(join(scratch, "shaped-recheck.sqlite")),
     scratchRoot: scratch,
   });
-  if (shapedRecheck === undefined || shapedRecheck.shaped.size === 0)
+  if (shapedRecheck?.shaped.size !== shaped || shapedRecheck.unparsed.length > 0)
     throw new LegFailure(
-      "SR: the shaped-survivor recheck was not built, or found no shaped codeunit, from its config",
+      `SR: the shaped-survivor recheck was not built from its config, or found ${shapedRecheck?.shaped.size} shaped codeunit(s), not ${shaped}, or could not parse ${shapedRecheck?.unparsed.join(", ")}`,
     );
   const b = make("auto", join(scratch, "backend"));
   return session(scratch, b, {

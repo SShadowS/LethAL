@@ -979,6 +979,90 @@ codeunit 76250 "Shaped Pair Tests"
 `,
 };
 
+/** R1431 (amendment 6): the session on state that the first test's own body leaves behind, and the folder it runs in. */
+export const SR_CARRY_SESSION = "SR-carry";
+
+const { "tests/src/ShapedPairTests.Codeunit.al": _pair, ...SR_PROJECTS } = SR_FIRST_FILES;
+
+/**
+ * SR-carry's app: the same target. Only the first test runs `Compute`, through a `SingleInstance` cache, and only the third
+ * checks the value. No test codeunit has an Initialize guard, so no shaped recheck can make the kills instead.
+ */
+export const SR_CARRY_FILES: Readonly<Record<string, string>> = {
+  ...SR_PROJECTS,
+  "tests/src/ShapedCache.Codeunit.al": `// R1431 (leg SR, session SR-carry): keeps what Compute gave the first caller. Invented.
+codeunit 76252 "Shaped Cache"
+{
+    SingleInstance = true;
+
+    var
+        Value: Integer;
+        Filled: Boolean;
+
+    procedure Get(): Integer
+    var
+        Calc: Codeunit "Shaped Calc";
+    begin
+        if not Filled then begin
+            Value := Calc.Compute();
+            Filled := true;
+        end;
+        exit(Value);
+    end;
+}
+`,
+  "tests/src/ShapedCarryTests.Codeunit.al": `// R1431 (leg SR, session SR-carry): A_FillsCache runs Compute and checks nothing. C_ValueIsRight checks the kept value and
+// does not run Compute itself. So only the rule "a mutant of the first test's code also meets the later tests" kills. Invented.
+codeunit 76250 "Shaped Carry Tests"
+{
+    Subtype = Test;
+    TestPermissions = Disabled;
+
+    [Test]
+    procedure A_FillsCache()
+    var
+        Cache: Codeunit "Shaped Cache";
+    begin
+        Cache.Get();
+    end;
+
+    [Test]
+    procedure B_Unrelated()
+    var
+        Sum: Integer;
+    begin
+        Sum := 1 + 2;
+    end;
+
+    [Test]
+    procedure C_ValueIsRight()
+    var
+        Cache: Codeunit "Shaped Cache";
+    begin
+        if Cache.Get() <> 42 then
+            Error('the cache holds %1, not 42', Cache.Get());
+    end;
+}
+`,
+  "tests/src/ShapedOtherTests.Codeunit.al": `// R1431 (leg SR, session SR-carry): a second test codeunit, whose first test runs no code of the target. Invented.
+codeunit 76251 "Shaped Other Tests"
+{
+    Subtype = Test;
+    TestPermissions = Disabled;
+
+    [Test]
+    procedure A_NoTargetCode()
+    var
+        Sum: Integer;
+    begin
+        Sum := 2 + 3;
+        if Sum <> 5 then
+            Error('2 + 3 gave %1, not 5', Sum);
+    end;
+}
+`,
+};
+
 /** sha256 over the files in path order, each as `path NUL text NUL`. */
 export function srSourcesSha256(files: Readonly<Record<string, string>> = SR_FILES): string {
   const h = createHash("sha256");
@@ -990,6 +1074,9 @@ export const SR_SOURCES_SHA256 = "487617e7917b65e8eaf0d2d4a66fcdd5d3097b7441598e
 /** Pre-committed (R1434, amendment 5): the sha256 of the pair with `SR_EMPTY_TEST` after it. */
 export const SR_FIRST_SOURCES_SHA256 =
   "ada7bf53a2fbdbb6937fca8d02d7a970576d64eb7c8029307e1302ad981457c2";
+/** Pre-committed (R1431, amendment 6): the sha256 of SR-carry's sources. */
+export const SR_CARRY_SOURCES_SHA256 =
+  "84dbcc8b2818c7b4337ba387e36b9e909133e47f4021c4a9c26cb1e936168859";
 /**
  * Pre-committed (amendment 3): the nested baseline runs every test of the targets' shaped codeunits (`shapedTestsOf`), so the
  * pair's two and the new first test.
@@ -1080,22 +1167,55 @@ export function judgeShapedLeg(r: SrReport, sourcesSha256: string): readonly str
   return fails;
 }
 
+/** What the two sessions whose kills the main pass makes differ in. */
+export interface SrMainPassTable {
+  readonly session: string;
+  readonly sourcesSha256: string;
+  readonly killer: string;
+  /** `coveredByStart` of every mutant: the first test codeunit's later tests (R1434: an empty test is one too). */
+  readonly later: readonly string[];
+  /** The test codeunits with an Initialize guard. With 0 the recheck does not start, and the report has no `shapedRecheck`. */
+  readonly shaped: 0 | 1;
+}
+
+/** Amendments 3, 4 and 5: the setup runs in the codeunit's first test. */
+export const SR_FIRST_TABLE: SrMainPassTable = {
+  session: SR_FIRST_SESSION,
+  sourcesSha256: SR_FIRST_SOURCES_SHA256,
+  killer: SR_KILLER,
+  later: [SR_KILLER, SR_EMPTY_TEST].map((t) => `${SR_SHAPED_CODEUNIT}.${t}`),
+  shaped: 1,
+};
+
+/** Amendment 6: the first test leaves the value in a `SingleInstance` codeunit. */
+export const SR_CARRY_TABLE: SrMainPassTable = {
+  session: SR_CARRY_SESSION,
+  sourcesSha256: SR_CARRY_SOURCES_SHA256,
+  killer: "C_ValueIsRight",
+  later: ["Shaped Carry Tests.B_Unrelated", "Shaped Carry Tests.C_ValueIsRight"],
+  shaped: 0,
+};
+
 /**
- * R1431: the pre-committed table of session `SR_FIRST_SESSION` (amendments 3 and 4), each failure starting `SR-first:`. Pure. The
- * setup runs in the codeunit's first test, so the main pass itself must run `SR_KILLER` against the setup's mutants:
- *  - the generated sources' sha256 is `SR_FIRST_SOURCES_SHA256`;
- *  - exactly `SR_MUTANTS` mutants, each `killed` by `SR_KILLER`, reproduced, with no `shapedRecheck` mark and with
- *    `coveredByStart` exactly the two later tests, that one and `SR_EMPTY_TEST` (R1434: an empty test is a later test too);
+ * R1431: the pre-committed table of a session whose kills the main pass makes, each failure starting with its name. Pure. The
+ * mutants' code runs in the codeunit's first test, so the main pass itself must run the later tests against them:
+ *  - the generated sources' sha256 is the table's;
+ *  - exactly `SR_MUTANTS` mutants, each `killed` by the table's killer, reproduced, with no `shapedRecheck` mark and with
+ *    `coveredByStart` exactly the table's later tests;
  *  - they are exactly `SR_MUTANT_SITES`, each with a `mutantCode` of its own;
- *  - the recheck ran (not skipped), had 0 targets and so no nested baseline (0 tests); no caveat `shaped-recheck-kills`.
+ *  - with a shaped codeunit the recheck ran (not skipped), had 0 targets and so no nested baseline (0 tests); without one the
+ *    report has no `shapedRecheck`. No caveat `shaped-recheck-kills`.
  */
-export function judgeShapedFirst(r: SrReport, sourcesSha256: string): readonly string[] {
+export function judgeMainPassKills(
+  r: SrReport,
+  sourcesSha256: string,
+  t: SrMainPassTable,
+): readonly string[] {
   const fails: string[] = [];
-  const at = `${SR_FIRST_SESSION}:`;
-  const later = [SR_KILLER, SR_EMPTY_TEST].map((t) => `${SR_SHAPED_CODEUNIT}.${t}`);
-  if (sourcesSha256 !== SR_FIRST_SOURCES_SHA256)
+  const at = `${t.session}:`;
+  if (sourcesSha256 !== t.sourcesSha256)
     fails.push(
-      `${at} the generated sources' sha256 is ${sourcesSha256}, pre-committed ${SR_FIRST_SOURCES_SHA256} (an edit to SR_FIRST_FILES needs a new pre-commitment)`,
+      `${at} the generated sources' sha256 is ${sourcesSha256}, pre-committed ${t.sourcesSha256} (an edit to its files needs a new pre-commitment)`,
     );
   if (r.mutants.length !== SR_MUTANTS)
     fails.push(`${at} ${r.mutants.length} mutant(s), pre-committed ${SR_MUTANTS}`);
@@ -1110,16 +1230,21 @@ export function judgeShapedFirst(r: SrReport, sourcesSha256: string): readonly s
   for (const m of r.mutants)
     if (
       m.verdict !== "killed" ||
-      m.killingTest !== SR_KILLER ||
+      m.killingTest !== t.killer ||
       m.killReproduced !== true ||
       m.shapedRecheck !== undefined ||
-      JSON.stringify(m.coveredByStart) !== JSON.stringify(later)
+      JSON.stringify(m.coveredByStart) !== JSON.stringify(t.later)
     )
       fails.push(
-        `${at} ${m.mutantCode} is ${m.verdict} by ${m.killingTest ?? "no test"} (reproduced ${String(m.killReproduced)}, shapedRecheck ${JSON.stringify(m.shapedRecheck ?? null)}, coveredByStart ${JSON.stringify(m.coveredByStart ?? null)}), pre-committed killed by ${SR_KILLER} in the main pass, reproduced, no shapedRecheck, coveredByStart ${JSON.stringify(later)} (R1431, R1434)`,
+        `${at} ${m.mutantCode} is ${m.verdict} by ${m.killingTest ?? "no test"} (reproduced ${String(m.killReproduced)}, shapedRecheck ${JSON.stringify(m.shapedRecheck ?? null)}, coveredByStart ${JSON.stringify(m.coveredByStart ?? null)}), pre-committed killed by ${t.killer} in the main pass, reproduced, no shapedRecheck, coveredByStart ${JSON.stringify(t.later)} (R1431, R1434)`,
       );
   const s = r.shapedRecheck;
-  if (
+  if (t.shaped === 0) {
+    if (s !== undefined)
+      fails.push(
+        `${at} shapedRecheck is ${JSON.stringify(s)}, pre-committed none (no shaped codeunit)`,
+      );
+  } else if (
     s === undefined ||
     s.targets !== 0 ||
     s.killed !== 0 ||

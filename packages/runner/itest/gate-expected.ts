@@ -485,6 +485,8 @@ export const GATE_WARNINGS: Readonly<Record<string, readonly string[]>> = {
   "al-runner-v3/SR": ["al-runner-v3-test-data-off"],
   // R1431 (amendment 3): the same session on the pair alone, which is what SR was until then.
   "al-runner-v3/SR-first": ["al-runner-v3-test-data-off"],
+  // R1431 (amendment 6): built as SR, with a one-shot baseline. Predicted, then observed on its first live run.
+  "al-runner-v3/SR-carry": ["al-runner-v3-test-data-off"],
   // PR-347 (pre-commitment 2026-11-23-pr347-refused-cut-tail-default.md, "GATE_WARNINGS, three keys"): each starts from
   // RC's set (a plain serve session, no daemon baseline). TC-off adds the PR-250 cut line; TC-on adds that, the tail's
   // stability notice and R1067's alone-confirm; TC-alone runs --isolate-tests (ISO's notice) and has no cut at all.

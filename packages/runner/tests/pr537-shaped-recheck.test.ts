@@ -52,6 +52,7 @@ const MAIN: RecheckIdentity = {
   binarySha256: "bin1",
   sourceSha256: "src1",
   dependencySourceSha256: "dep1",
+  inputsSha256: "in1",
 };
 const SHAPED = new Map<string, TestCodeunitShape>([
   [
