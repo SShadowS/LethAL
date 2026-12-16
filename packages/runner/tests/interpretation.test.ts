@@ -53,6 +53,12 @@ test("R-236c: baseline-red names the refused, not-run case", () => {
   expect(CAVEAT_INTERPRETATIONS["baseline-red"].meaning).toContain("refused before sending");
 });
 
+test("R1450: bc-reach-prune-sampled says a stored replay is not proof of a healthy server", () => {
+  expect(CAVEAT_INTERPRETATIONS["bc-reach-prune-sampled"].meaning).toContain(
+    "can miss a server that was slow from the start",
+  );
+});
+
 test("every shipped interpretation's basis resolves", () => {
   const deps = realDeps(); // read ROADMAP.md once, not once per interpretation
   // `ADMISSIBLE_INTERPRETATIONS` (explain.ts) is the closed set the projection may emit, so it is

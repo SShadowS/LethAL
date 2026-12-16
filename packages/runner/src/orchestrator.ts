@@ -4329,7 +4329,7 @@ interface ReuseRun {
 }
 
 /**
- * PR-847 (R1400): at a batch's end, whether its tier is known not to have slowed. When it is not, and nothing else made
+ * PR-847 (R1400): at a batch's end, whether it passed the slowdown check (its limits: R1450). When not, and nothing else made
  * the batch unclean (`othersClean`), the batch's files get no qualification, the queued evidence of an `unknown` batch goes
  * to the side file, and a warning says so. The caller stores nothing unless this returns true.
  */
@@ -8692,7 +8692,7 @@ async function scoreBatch(scope: BatchScope, input: ScoreBatchInput): Promise<Sc
     !attestation.suspect &&
     store.degradedWindowOf(runId) === null &&
     scope.timeBudget?.reached === undefined;
-  // PR-847 (R1400): and only when the tier is known not to have slowed; "the monitor did not trigger" is not that.
+  // PR-847 (R1400): and only when it passed the slowdown check; "the monitor did not trigger" is not that.
   const tierOk = tierAllowsStoring(scope, prune, toExecute, batchIdx, batchClean);
   if (prune?.reuse !== undefined) reuseFlush(prune.reuse, batchClean && tierOk);
   // PR-671 §2: a seeding run qualifies files only if every batch had its lineage, reuse stayed on and the batch was clean.
