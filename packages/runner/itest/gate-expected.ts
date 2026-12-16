@@ -61,7 +61,7 @@ export const TABLES_FIGURES = {
   /** 342 killed + 83 survived scored, plus 17 warm-kill replays, plus (R582) 17 warm-kill re-runs
    *  under the mutant. PR-209: RECORDED on bc2 (tables record, `tables figures (first)` line): groupedCalls 459, warmKills
    *  17 (was 395 + 15 + 15 and 15). The kills at position 1 re-run as single calls, which are not grouped. */
-  // R1412, PREDICTED for the fixed order (its pre-commitment), not yet measured: warmKills 17 -> 25, groupedCalls 459 -> 475.
+  // R1412, the fixed order: warmKills 17 -> 25, groupedCalls 459 -> 475. Predicted, then confirmed on bc2, 2026-12-14.
   groupedCalls: 425 + 25 + 25,
   warmKills: 25,
   killPositions: [
@@ -122,7 +122,7 @@ export const HANG_FIGURES = {
   /** The per-mutant budget: far above a terminating mutant's 66-141 ms, far below a real hang. */
   budgetMs: 20_000,
   /** R206: the ON leg's warm kills, all in the `SpinUntil` arm. */
-  // R1412, PREDICTED for the fixed order, not yet measured: 4 -> 5 (line 147).
+  // R1412, the fixed order: 4 -> 5 (line 147). Predicted, then confirmed on bc2, 2026-12-14.
   warmKills: 5,
   /** R516: cold confirms of the position-1 timeouts. */
   coldConfirmsOn: 4,
@@ -429,7 +429,7 @@ export const GATE_WARNINGS: Readonly<Record<string, readonly string[]>> = {
   "tables/second": withStopOff(TABLES),
   // R746 (pre-commitment docs/superpowers/specs/2026-10-24-r746-chunked-pin-precommitment.md, master
   // d2516693): fenced-coverage-no-procedure-lines no longer fires for trigger-only coverage.
-  // R1412: both legs run with `--kill-ledger`, which warns (pre-committed; not yet run).
+  // R1412: both legs run with `--kill-ledger`, which warns (pre-committed; confirmed on bc1, 2026-12-14).
   "chunked/control": withStopOff(["kill-ledger-on", "only-narrowed-run"]),
   "chunked/chunked": withStopOff(["kill-ledger-on", "only-narrowed-run"]),
   "harden/a": withStopOff(HARDEN_DEPENDENTS),
