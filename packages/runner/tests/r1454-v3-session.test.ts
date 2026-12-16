@@ -309,19 +309,23 @@ describe("R1454: the carry walk (case 4)", () => {
 
 describe("R1454: a stop while the kill pairs are out (case 6)", () => {
   // Two lanes, so that P1 is scored and saved while P2's pair request waits; then the stop comes. With nothing saved a
-  // resume is refused (R52).
+  // resume is refused (R52). Red check: three places hold a signal (before a mutant, before each covering step, before
+  // the row is saved) and any one is enough, so the signal's test goes red only with all three removed. The memory
+  // guard has one (`mayStartGroup`).
   const script: SessionRigOpts = {
     procedures: 2,
     lanes: 2,
     mutant: (m, cu) =>
-      ["P1#1", "P2#1", "P2#2"].includes(m) && letter(cu) === "A" ? [fail("A1")] : undefined,
+      ["P1#1", "P2#2", "P2#3"].includes(m) && letter(cu) === "A" ? [fail("A1")] : undefined,
   };
   const FULL = [
     "P1#1 killed A1",
     ...[2, 3, 4, 5, 6, 7].map((n) => `P1#${n} survived`),
-    "P2#1 killed A1",
+    // First a survivor: at the stop all its rows are in hand, so a build that checks too little saves it.
+    "P2#1 survived",
     "P2#2 killed A1",
-    ...[3, 4, 5, 6, 7].map((n) => `P2#${n} survived`),
+    "P2#3 killed A1",
+    ...[4, 5, 6, 7].map((n) => `P2#${n} survived`),
   ];
   const G = 2 ** 30;
 
