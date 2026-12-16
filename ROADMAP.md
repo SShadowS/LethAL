@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**71 of 1411 records have work left (`tracked: PR-NNN` names the coord task).**
+**69 of 1411 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -423,7 +423,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1241** · The itests read the NEWEST run in a fixture's persistent store (MAX(id)) as their own, so two servers' gates running at once in one worktree check each other's half-written runs: R206's liveness invariant failed twice on PR-478's proofs this way, and the R582 repro check can pass for the wrong reason · [R1241.md](docs/roadmap/R1241.md) · done (lethal/pr-495, coord PR-495): a gate holds its fixture's shared store and reads only its own run…
 - **R1243** · CI flake: four skip-path tests in scripts/al-runner-v3-update.test.ts read "pass" where "skipped" was expected on one CI attempt (run 46139921525), then passed on the re-run; suspected shared state in the file's setup · [R1243.md](docs/roadmap/R1243.md) · done (ea1e054d9) — cause: a pid collision, not shared state. The four tests wrote a fake live holder with the…
 - **R1244** · bcdev-client: after a client op on bcwin (Windows BC 28.4), every authenticated call to the server hung (OData, the control app, the companies list) while unauthenticated endpoints answered; seen twice in a row on PR-479's forced leg 4 · [R1244.md](docs/roadmap/R1244.md) · done (d68a1e81e) — the cause is bcwin's Docker Desktop port forward stalling a chunked HTTP answer…
-- **R1246** · Four LethAL Control actions answer in ONE response that grows with the project or the call (RunMutantWithCoverage, RunMutantMany, ObjectOwners/FieldOwners, InstalledDependents); a server or proxy that caps response size would lose them · [R1246.md](docs/roadmap/R1246.md) · tracked: PR-814
+- **R1246** · Four LethAL Control actions answer in ONE response that grows with the project or the call (RunMutantWithCoverage, RunMutantMany, ObjectOwners/FieldOwners, InstalledDependents); a server or proxy that caps response size would lose them · [R1246.md](docs/roadmap/R1246.md) · closed 2026-12-16 — no LethAL Control change for this alone; the README names the error and the way out…
 - **R1249** · bcdev-client: the client-incomplete join (a declared method with no page result) is unit-tested only and has never been seen live · [R1249.md](docs/roadmap/R1249.md) · tracked: PR-816
 - **R1256** · bcdev-client coverage: a download cut short and a naming gap were never forced on a real server; check the first real client-coverage-incomplete refusal by hand · [R1256.md](docs/roadmap/R1256.md) · closed 2026-12-16 — no build: no cut was ever seen; coverage of bcdev-client stays experimental and proves…
 - **R1264** · Both DOTests bcdev servers' control apps went silent 1.7-3 min into a resumed baseline, minutes after a fresh restart (not tier age, not host memory); and a quarantined resume revokes its own new run (the claim that a plain --resume then points at a run with nothing to carry was measured false by R1265, PR-528) · [R1264.md](docs/roadmap/R1264.md) · tracked: PR-821
@@ -1458,7 +1458,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1445** · An unchanged test app with several source files can read as changed after a new build: alc writes the objects in the order in which the folder lists the files, and LethAL's test-app identity keeps that order · [R1445.md](docs/roadmap/R1445.md) · closed 2026-12-15 — a strict refusal that is sometimes needless beats an identity that could hide a real…
 - **R1446** · al-runner v3: every lane but the first hashes all its files that are not .al before each request, because the lane's copy loses the fractions of a millisecond of their times: about 1,100 lane seconds, 3 minutes, of a full DO run · [R1446.md](docs/roadmap/R1446.md) · tracked: PR-900
 - **R1447** · al-runner v3: at the end of a full DO run most lanes wait for one or two large blocks that happen to come last: 2 to 12 minutes of wall time in five finished runs, 6.8 on average; costliest-first in the last window, with small packs there, would nearly end it, in a simulation · [R1447.md](docs/roadmap/R1447.md) · tracked: PR-901
-- **R1448** · A gate server whose target was left uninstalled by a refused upgrade can be recovered without a restart: publish a higher version, uninstall it with its data, unpublish, publish the old one (measured on two scratch apps, not on the fixtures) · [R1448.md](docs/roadmap/R1448.md) · tracked: PR-902
+- **R1448** · A gate server whose target was left uninstalled by a refused upgrade can be recovered without a restart: publish a higher version, uninstall it with its data, unpublish, publish the old one (measured on two scratch apps, not on the fixtures) · [R1448.md](docs/roadmap/R1448.md) · done (47f635555)
 
 ---
 
