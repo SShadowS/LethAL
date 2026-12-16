@@ -2611,6 +2611,7 @@ async function legWR(scratch: string, serve = false): Promise<SessionReport> {
  * `WRE-O2` with `costliest-last-window`. Both must equal WRE's own report per mutant (verdict, killingTest, text). And O2 must
  * have asked for the last window's blocks in another order than O1, with the first window's order unchanged: else it
  * measured nothing. Own scratch each, so its own warning key.
+ * Packs of 64, not the usual 256: the whole leg sends about 206 entries, and at 256 lane 0 would take all of it in O1.
  */
 async function wreLastWindowOrder(scratch: string, unforced: SessionReport): Promise<void> {
   const oracle = join(scratch, "wre-unforced.report.json");
@@ -2634,7 +2635,7 @@ async function wreLastWindowOrder(scratch: string, unforced: SessionReport): Pro
         sourceProjectDir: WRAPPED_PROJECT_DIR,
         transport: "serve-entries",
         testWindowMethods: 680,
-        packEntries: 256,
+        packEntries: 64,
         unitOrder,
       }),
     );
@@ -2695,8 +2696,12 @@ async function wreLastWindowOrder(scratch: string, unforced: SessionReport): Pro
       `${leg}: not 2 windows, as pre-committed (R1447): ${lanesMessage ?? "no notice"}`,
     );
     await assertPerMutant(r, oracle, `${leg} vs unforced WRE`);
+    // The queue's own block (`procedureScopeOf`): a trigger has an empty `procedureName` and goes by its own name.
     const blockOf = new Map(
-      r.mutants.map((m) => [m.mutantCode, `${m.file}|${m.procedureName ?? ""}`]),
+      r.mutants.map((m) => [
+        m.mutantCode,
+        `${m.codeunitName}|${m.procedureName || m.triggerName || ""}`,
+      ]),
     );
     blocks.push([...new Set(asked.map((id) => blockOf.get(id) ?? `unknown ${id}`))]);
     if (unitOrder === "manifest") {
@@ -2721,6 +2726,7 @@ async function wreLastWindowOrder(scratch: string, unforced: SessionReport): Pro
   console.log(`  WRE-O1 blocks: ${manifest.join(", ")}`);
   console.log(`  WRE-O2 blocks: ${reordered.join(", ")}`);
   const head = manifest.length - tailBlocks;
+  must(head > 0, `WRE-O2: ${manifest.length} blocks in all and ${tailBlocks} in the last window`);
   must(
     JSON.stringify(reordered.slice(0, head)) === JSON.stringify(manifest.slice(0, head)),
     "WRE-O2: the first window's order moved, pre-committed unchanged",

@@ -238,11 +238,9 @@ class ParStub implements ExecutionBackend {
       measuredDurationMs: ms,
       coverage: {
         granularity: "procedure" as const,
-        entries: procs.map((procedure) => ({
-          objectType: "Codeunit",
-          objectId: 79000,
-          procedure,
-        })),
+        entries: [79000, 79001].flatMap((objectId) =>
+          procs.map((procedure) => ({ objectType: "Codeunit", objectId, procedure })),
+        ),
       },
     };
   }
@@ -482,11 +480,13 @@ describe("R1447: costliest first in a batch's last window only, through a sessio
   async function run(
     sizes: readonly number[],
     firstWindow: readonly string[] | undefined,
-    cfg: Partial<SessionConfig> = {},
+    config: Partial<SessionConfig> = {},
     o: {
       order?: V3UnitOrder;
       moreMutants?: number;
       failAt?: string;
+      /** A second file with one procedure, in a batch of its own. */
+      secondFile?: boolean;
       /** The pack cap and how many entries a mutant sends, from the mutant count of P1 (the smallest block). */
       pack?: (p1: number) => { cap: number; entries: number };
     } = {},
@@ -495,8 +495,18 @@ describe("R1447: costliest first in a batch's last window only, through a sessio
     const procs = sizes.map((_, i) => `P${i + 1}`);
     const root = await project(target);
     const one: RunEvent[] = [];
-    const first = await session(root, new ParStub({ procs }), {}, one);
-    const procOf = new Map(first.mutants.map((m) => [m.mutantCode, procAt(target, m.line)]));
+    if (o.secondFile === true) {
+      const small = targetOf([1]).replace('79000 "Sandbox Logic"', '79001 "Sandbox More"');
+      await Bun.write(join(root, "app", "SandboxMore.Codeunit.al"), small);
+    }
+    // A file is never split, so with one guard a batch each file is a batch.
+    const cfg = { ...config, ...(o.secondFile === true ? { maxGuardsPerBatch: 1 } : {}) };
+    const first = await session(root, new ParStub({ procs }), cfg, one);
+    const procOf = new Map(
+      first.mutants
+        .filter((m) => m.file.includes("SandboxLogic")) // ids start again in each batch
+        .map((m) => [m.mutantCode, procAt(target, m.line)]),
+    );
     const count = (p: string): number => [...procOf.values()].filter((v) => v === p).length;
     const stub = new ParStub({ procOf, procs });
     stub.unitOrderValue = o.order ?? "costliest-last-window";
@@ -600,14 +610,20 @@ describe("R1447: costliest first in a batch's last window only, through a sessio
     expect(none.order).toEqual(["P1", "P2"]);
   });
 
-  test("off with one window, under a user's budget and under the recheck's own, each said in its own words", async () => {
-    const manifest = ["P1", "P2", "P3", "P4"];
+  const manifest = ["P1", "P2", "P3", "P4"];
+  test("off with one window, and the line says so", async () => {
     const small = await run([1, 3, 1, 3], undefined);
     expect(small.order).toEqual(manifest);
-    expect(small.lines[0]?.text).toContain("off, this batch has one window");
+    expect(small.lines[0]?.text).toContain("batch 1: off, this batch has one window");
+  });
+
+  test("off under a user's budget, and the line says so", async () => {
     const budget = await run([1, 3, 1, 3], ["P1", "P2"], { timeBudgetSeconds: 3600 });
     expect(budget.order).toEqual(manifest);
     expect(budget.lines[0]?.text).toContain("off under --time-budget");
+  });
+
+  test("off under the recheck's own budget, which the line does not call the user's", async () => {
     const nested = await run([1, 3, 1, 3], ["P1", "P2"], {
       timeBudgetSeconds: 3600,
       rescaleTimeBudget: () => 3600,
@@ -637,6 +653,15 @@ describe("R1447: costliest first in a batch's last window only, through a sessio
     const small = await run([1, 1, 1, 1], ["P1", "P2"], {}, { pack: one });
     expect(small.packs).toEqual(["P1", "P2", "P3", "P4"]);
     expect(small.lines[0]?.text).toMatch(/in packs of at most \d entries/);
+  });
+
+  test("each batch decides and says it on its own", async () => {
+    const r = await run([1, 3, 1, 3], ["P1", "P2"], {}, { secondFile: true });
+    expect(r.lines.map((l) => /batch \d+: [a-z ]+/.exec(l.text)?.[0])).toEqual([
+      "batch 1: in force",
+      "batch 2: off",
+    ]);
+    expect(r.order.slice(0, 4)).toEqual(["P1", "P2", "P4", "P3"]);
   });
 
   test("the line is there when the queue fails", async () => {

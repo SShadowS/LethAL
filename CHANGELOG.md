@@ -14,7 +14,7 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 ### Changed
 
 - **al-runner v3: a third value of the opt-in setting `LETHAL_V3_UNIT_ORDER`** (R1447). With several lanes, a long run can end with most of them idle while one or two large blocks (one procedure's mutants each) finish.
-  `costliest-last-window` hands out the last window's blocks costliest first, in small packs. A window is a share of the batch's work that LethAL plans together. Each batch says before it starts whether the setting applies: not with one window, and not under a time budget. The default stays as it was. What it costs in CPU is not measured yet.
+  `costliest-last-window` hands out the last window's blocks costliest first, and where packing is on, in packs of at most 32 entries. A window is a share of the batch's work that LethAL plans together. With several lanes each batch says before its mutants start whether the setting applies: not with one window, and not under a time budget. The default stays as it was. What it costs in CPU is not measured yet.
 - **al-runner v3: less waiting between requests on every lane but the first** (R1446). Before each request LethAL checks that the files are still the ones that were compiled. Every lane but the first works on a
   copy, and the copy's file times were cut to whole milliseconds, so nearly all resources and packages in it were read and hashed again each time. Now each copy is compared by its bytes once, and after that with its own
   sizes and times. A file changed later is still found, also when its modification time was put back, where the file system keeps a change time. Verdicts do not change.
