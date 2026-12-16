@@ -1414,7 +1414,9 @@ RUN — cost and recovery
                              every report). Needs LethAL Control 1.0.0.32 and "webClientBaseUrl"
                              in the config's bcdev section. Refuses --stop-hung-sessions, --workers
                              above 1 and a run whose tests write the Company table (unless
-                             --keep-company-tests). Round 1 has no driver yet
+                             --keep-company-tests). Round 1 has no driver yet. Coverage is a second
+                             switch, "coverageMode": "client-fenced" in the config; experimental: a
+                             download cut between two rows is not noticed (R1256)
   --tier-slowdown-stop       bcdev only. STOP the session when the BC tier slows down: the median
                              passing test of the last 60 minutes (50 rows or more, the window full)
                              runs at 2.5x its baseline own duration or more while the host's CPU
