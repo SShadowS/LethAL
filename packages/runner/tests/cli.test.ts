@@ -3831,6 +3831,12 @@ describe("C02-07: flags are read or refused, never ignored", () => {
     ]);
   });
 
+  test("R1450: --help says what --tier-slowdown-stop can miss", () => {
+    expect(helpText("0.0.0").replace(/\s+/g, " ")).toContain(
+      "It can miss a server that was slow from the start",
+    );
+  });
+
   test("every flag's owners are where --help documents it", () => {
     // The independent spec for ownership, in both directions: the subcommands a flag appears under
     // in `--help` (its usage lines, plus the option lines of each per-subcommand section such as
