@@ -1,8 +1,8 @@
 /**
  * PR-671 §2 (spec 2026-12-05-pr671-bcdev-prune-acting.md): which target files the acting prune acts on. A COST gate,
- * never a safety gate. A seeding shadow run (double replay, not quarantined) writes one row per file whose batch ran on a
- * tier known not to have slowed (PR-847), to `bc_prune_qualification` in the PR-653 evidence store; the decision before a batch reads it. Nothing here decides a
- * verdict. Pure: this module never opens the evidence store (spec §4 test 9's guard). The store's table code is
+ * never a safety gate. A seeding shadow run (double replay, not quarantined) writes one row per file whose batch passed
+ * the slowdown check (PR-847; its limits: R1450), to `bc_prune_qualification` in the PR-653 evidence store; the decision
+ * before a batch reads it. Nothing here decides a verdict. Pure: this module never opens the evidence store (spec §4 test 9's guard). The store's table code is
  * `QualificationStore`, beside the PR-653 store itself, and the orchestrator's reuse glue feeds the record in.
  */
 

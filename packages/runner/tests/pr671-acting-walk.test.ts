@@ -2035,7 +2035,7 @@ describe("PR-671 step 4 (§9): the report's prune fields", () => {
   });
 });
 
-describe("PR-847 (R1400): a seeding run stores only from a tier known not to have slowed", () => {
+describe("PR-847 (R1400): a seeding run stores only a batch that passed the slowdown check", () => {
   const CODE = "replay-evidence-not-stored";
   const rowsIn = (path: string, table: string): Record<string, unknown>[] => {
     if (!existsSync(path)) return [];

@@ -203,7 +203,11 @@ export interface TierBatchCounts {
   readonly blockMedians: readonly number[];
 }
 
-/** PR-847 (R1400): whether a batch's tier is known not to have slowed. Only `not-slowed` may store replay evidence. */
+/**
+ * PR-847 (R1400): what the slowdown check found in a batch. Only `not-slowed` may store replay evidence. R1450: `not-slowed`
+ * means only that no block of 50 readings reached 2.5 times the run's baseline. It does not show that the tier was fast: a
+ * tier that was slow from the start, or that became several times slower, can pass.
+ */
 export type TierBatchState = TierBatchCounts &
   (
     | { readonly state: "not-slowed" }

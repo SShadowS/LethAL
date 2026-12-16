@@ -210,9 +210,9 @@ export function largeMethodWarning(large: readonly LargeMethod[]): string | unde
   if (large.length === 0) return undefined;
   return [
     `[lethal] ${large.length} file(s) emit a very large method: ${named(large)}. A method this size may stop a BC`,
-    " service tier with a stack overflow (GitHub #28). That is not proven. One size was measured once: on BC 29 for",
-    " Linux a 23.9 MB method's publish was refused (System.OutOfMemoryException) and the tier stayed up (R826). No",
-    " other size or build is measured: it is a warning only. Loops and statements holding a `#if` cause the largest",
+    " service tier with a stack overflow (GitHub #28). That is not proven: it is a warning only. On BC 29 for Linux",
+    " one 23.9 MB method was tried once: its publish was refused (System.OutOfMemoryException) and the tier stayed up",
+    " (R826). Loops and statements holding a `#if` cause the largest",
     " folds (everything inside one joins its chain). To shrink them, leave out the operators that root them, one",
     ` --exclude-operator each: ${FOLD_ROOT_OPERATORS.slice(0, -2).join(", ")}, and the opt-in`,
     ` ${FOLD_ROOT_OPERATORS.slice(-2).join(" and ")} when you named them (with --operator, drop them from its list`,

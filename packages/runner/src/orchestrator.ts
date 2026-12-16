@@ -405,11 +405,13 @@ import { nestedProjectWarning } from "./nested-project";
 import { checkObjectClashes, dependenciesOf } from "./object-clash";
 import { isRetrySafe, requiresUnsafeLatch } from "./operation-outcome";
 import {
+  LAST_WINDOW_PACK_ENTRIES,
   type LaneSink,
   type Latch,
   MAX_V3_WORKERS,
   OrderedCommit,
   ParallelStopError,
+  type V3UnitOrder,
   asParallelOwner,
   lanesNotice,
   orderUnitsCostliestFirst,
@@ -4328,7 +4330,7 @@ interface ReuseRun {
 }
 
 /**
- * PR-847 (R1400): at a batch's end, whether its tier is known not to have slowed. When it is not, and nothing else made
+ * PR-847 (R1400): at a batch's end, whether it passed the slowdown check (its limits: R1450). When not, and nothing else made
  * the batch unclean (`othersClean`), the batch's files get no qualification, the queued evidence of an `unknown` batch goes
  * to the side file, and a warning says so. The caller stores nothing unless this returns true.
  */
@@ -8695,7 +8697,7 @@ async function scoreBatch(scope: BatchScope, input: ScoreBatchInput): Promise<Sc
     !attestation.suspect &&
     store.degradedWindowOf(runId) === null &&
     scope.timeBudget?.reached === undefined;
-  // PR-847 (R1400): and only when the tier is known not to have slowed; "the monitor did not trigger" is not that.
+  // PR-847 (R1400): and only when it passed the slowdown check; "the monitor did not trigger" is not that.
   const tierOk = tierAllowsStoring(scope, prune, toExecute, batchIdx, batchClean);
   if (prune?.reuse !== undefined) reuseFlush(prune.reuse, batchClean && tierOk);
   // PR-671 §2: a seeding run qualifies files only if every batch had its lineage, reuse stayed on and the batch was clean.
@@ -20180,8 +20182,8 @@ async function runMutantsParallel(
       noteWindows?: (sizes: readonly number[]) => void;
       /** PR-241: the pack cap in entries (`LETHAL_V3_PACK_ENTRIES`), or undefined = off. */
       packEntryCap?: () => number | undefined;
-      /** PR-281: `costliest` (`LETHAL_V3_UNIT_ORDER=costliest`, opt-in) orders units costliest first under the split; absent or `manifest` keeps the manifest order. */
-      unitOrder?: () => "costliest" | "manifest";
+      /** PR-281: `LETHAL_V3_UNIT_ORDER` (opt-in): `costliest` orders units costliest first under the split, `costliest-last-window` (R1447) in the last window only; absent or `manifest` keeps the manifest order. */
+      unitOrder?: () => V3UnitOrder;
       /** PR-592: the split look-ahead in windows (`LETHAL_V3_LOOKAHEAD`; Infinity: no bound); absent: 1. */
       lookAheadWindows?: () => number;
       /** PR-644: TEST-ONLY window cap a lane, in test methods (`LETHAL_V3_TEST_WINDOW_METHODS`); undefined: production. */
@@ -20317,19 +20319,51 @@ async function runMutantsParallel(
     // PR-281: under the split, the costliest scope first inside each window (the idle tail of the last
     // scopes). Whole units only: no scope's internal order moves, so no verdict does. `manifest` keeps today's.
     let queued = [...units.values()];
-    if (split && owner.unitOrder?.() === "costliest") {
-      const model = costModelOf(owner, args.measuredDuration, args.fallbackTimeoutMs);
-      const totals = codeunitTotals(model.baselineDuration);
+    const unitOrder = split ? (owner.unitOrder?.() ?? "manifest") : "manifest";
+    const windowOf = (u: readonly MutantManifestEntry[]): number =>
+      windowOfMutant.get(u[0]?.mutantId ?? "") ?? 0;
+    const lastWindow = windows.length - 1;
+    // R1447: the last window only. A budget wants answers before the costliest scopes, and with one window the
+    // "last" is the whole run: every record would wait for it (PR-121a). Said before the queue, so a run that fails shows it too.
+    let tailOn = false;
+    if (unitOrder === "costliest-last-window") {
+      const tail = queued.filter((u) => windowOf(u) === lastWindow);
+      const why =
+        budgeted && args.timeBudget?.internal === true
+          ? "off under the recheck's own time budget"
+          : budgeted
+            ? "off under --time-budget"
+            : windows.length < 2
+              ? "off, this batch has one window"
+              : tail.length < 2
+                ? `no effect, the last of ${windows.length} windows has ${tail.length} block(s)`
+                : undefined;
+      tailOn = why === undefined;
+      const methods = windowMethodsTotal(tail.flat(), args.perMutantTests, windowCostModel);
+      console.warn(
+        `[lethal] al-runner-v3 unit order costliest-last-window, batch ${args.batchIndex + 1}: ${why ?? `in force, the ${tail.length} blocks of the last of ${windows.length} windows (${methods} test methods) go out costliest first${packCap !== undefined && packOn ? `, in packs of at most ${Math.min(LAST_WINDOW_PACK_ENTRIES, packCap)} entries` : ""}`} (R1447; opt-in)`,
+      );
+    }
+    if (unitOrder === "costliest" || tailOn) {
+      const totals = codeunitTotals(windowCostModel.baselineDuration);
       queued = orderUnitsCostliestFirst(
         queued,
-        (u) => windowOfMutant.get(u[0]?.mutantId ?? "") ?? 0,
+        windowOf,
         (u) =>
-          u.reduce((sum, m) => {
-            const refs = args.perMutantTests.get(m.mutantId);
-            return refs === undefined || refs.length === 0
-              ? sum
-              : sum + mutantCost(refs, model, totals).ms;
-          }, 0),
+          unitOrder === "costliest" || windowOf(u) === lastWindow
+            ? u.reduce((sum, m) => {
+                const refs = args.perMutantTests.get(m.mutantId);
+                return refs === undefined || refs.length === 0
+                  ? sum
+                  : sum + mutantCost(refs, windowCostModel, totals).ms;
+              }, 0)
+            : 0,
+        // R1447: a test can measure 0 ms (al-runner reports whole milliseconds, R934) but still costs its run: blocks of equal
+        // time go by their test methods.
+        (u) =>
+          tailOn && windowOf(u) === lastWindow
+            ? windowMethodsTotal(u, args.perMutantTests, windowCostModel)
+            : 0,
       );
     }
     const ran = await runScopeQueue({
@@ -20379,13 +20413,20 @@ async function runMutantsParallel(
       ...(packOn && packCap !== undefined
         ? {
             pack: {
-              fits: (batch: readonly (readonly MutantManifestEntry[])[]) =>
-                batch.length === 1 ||
-                batch.reduce(
+              fits: (batch: readonly (readonly MutantManifestEntry[])[]) => {
+                if (batch.length === 1) return true;
+                // R1447: the reordered window ends in its smallest blocks; a full pack of them would be the last big piece again.
+                const inTail = (u: readonly MutantManifestEntry[] | undefined): boolean =>
+                  tailOn && u !== undefined && windowOf(u) === lastWindow;
+                const tail = inTail(batch.at(-1));
+                if (tail !== inTail(batch[0])) return false;
+                const entries = batch.reduce(
                   (n, u) =>
                     n + (owner.prefetchEntryCount?.(prefetchPlans({ ...args, mutants: u })) ?? 0),
                   0,
-                ) <= packCap,
+                );
+                return entries <= (tail ? Math.min(LAST_WINDOW_PACK_ENTRIES, packCap) : packCap);
+              },
               prefetch: async (
                 k: number,
                 batch: readonly (readonly MutantManifestEntry[])[],

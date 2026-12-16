@@ -36,7 +36,7 @@ import type { HybridRecord } from "./hybrid-run";
 import type { Interpretation } from "./interpretation";
 import type { IsolationChoiceRow } from "./isolation-auto";
 import type { ChangedSinceSource, LineRange } from "./line-filter";
-import { notRunLine, notRunSurvivors } from "./not-run-survivors";
+import { notRunLine, notRunNoCoverageLine, notRunSurvivors } from "./not-run-survivors";
 import { type PermissionCanaryResult, permissionCanaryWarnings } from "./permission-canary";
 import {
   PLATFORM_ARTIFACT_KILL_DIAGNOSIS,
@@ -1203,8 +1203,9 @@ export const CAVEAT_INTERPRETATIONS: Record<Caveat, Interpretation> = {
       "stored one lent to it) showed those tests never reach the mutated line, so in one session they cannot see the " +
       "mutation. What the replay cannot rule out is checked only by a sample of audits (1 in N, plus at most one " +
       "batch-end audit per file and batch, when it can run): a test whose outcome or path depends on state another " +
-      "session left behind, and an `error` that would have read as `survived`. `bcReachPrune` gives the audits and " +
-      "their results (PR-671 §1, §4).",
+      "session left behind, and an `error` that would have read as `survived`. A stored replay is not proof of a " +
+      "healthy BC server: the check before storing it can miss a server that was slow from the start, or that became " +
+      "several times slower. `bcReachPrune` gives the audits and their results (PR-671 §1, §4).",
     entailedNegative:
       "Not a claim that any pruned survivor would have been killed. Not a claim about kills, or about mutants whose " +
       "walk did not stop: the prune dropped no test for those.",
@@ -5085,6 +5086,8 @@ export function renderConsole(r: SessionReport): string {
         : notRunText,
     );
   }
+  const notRunNoCoverage = notRunNoCoverageLine(r);
+  if (notRunNoCoverage !== undefined) lines.push(notRunNoCoverage);
   // R844: the `error` rows are outside the score; say how far it could move had they run.
   // N is `counts.errors`, which already holds the deadline-exceeded and unstable rows, exactly the
   // rows `mutationScore` leaves out. With nothing scored (denominator 0) the range is 0% to 100%.

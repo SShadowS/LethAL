@@ -885,8 +885,8 @@ export function reuseNote(
 }
 
 /**
- * Writes the queued entries when the batch ended clean (not degraded, lost, suspect or unattested, and on a tier known
- * not to have slowed, PR-847), mismatch or not: a run that found a mismatch still seeds from its own double replays (spec §3).
+ * Writes the queued entries when the batch ended clean (not degraded, lost, suspect or unattested, and past the
+ * slowdown check, PR-847; its limits: R1450), mismatch or not: a run that found a mismatch still seeds from its own double replays (spec §3).
  * Returns how many were new.
  */
 export function reuseFlush(b: ReuseBatch, clean: boolean): number {

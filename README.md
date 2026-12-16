@@ -509,6 +509,16 @@ only the ones those tests reach. No verdict or score changes. To narrow it, run 
 the tests can run (see the next section). Measured on one customer project: 9 of 47 such survivors
 were killed on BC by a test v3 had refused (PR-381, PR-387).
 
+The same tests can hide coverage: a mutant that only they would reach reads `no-coverage`. So another line beside the score says
+it too, also when nothing survived:
+
+```text
+The 40 no-coverage mutant(s) can include code that only the 3 test(s) without a verdict at baseline reach (5 of them name one in their failureNote). Before you write a test, look whether one of those tests (notRunAtBaseline in the run report) already covers that code.
+```
+
+LethAL does not say which of the other mutants are affected, because it cannot know what a test that stopped early would have
+reached. Two ways to name the test were measured on one customer project, and neither was good enough (R1451).
+
 Two more fields worth knowing. `operatorName` names the rule that produced a change. For example,
 `lethal.conditional-boundary` turns `>` into `>=`. `basis` values like `R29` point at a numbered
 entry under [`docs/roadmap/`](docs/roadmap/) holding the evidence for a claim, so nothing in the
@@ -743,7 +753,7 @@ read-only pre-flight in `lethal doctor --json`, a versioned JSON report, an NDJS
 flushed per event, and `lethal explain`, whose whole purpose is telling a consumer what the data
 means rather than making it guess. `lethal verify` then measures whether a test you wrote kills a
 named survivor on the build the run left installed; the reference's
-[hardening loop](docs/using-lethal-from-an-agent.md#the-hardening-loop-checked) walks the steps and
+[hardening loop](docs/using-lethal-from-an-agent.md#the-hardening-loop-guidance) walks the steps and
 its own exit codes.
 
 Under `fenced` coverage (bcdev's default), `lethal verify` sends a new or edited test only to the
@@ -1141,6 +1151,9 @@ a LethAL feature or a mode.
     `runner-refused`, never scored. Only where that is not proven (an unpinned build, or a session
     whose own probe does not read it) a covering pass that reaches a `Sleep` in the project reads
     `error`; one in a dependency is not caught.
+  - A `TestPage` finds a control that BC hides at the company's experience level, for example a Premium-only control in an
+    Essential company (#8333, [R1126](docs/roadmap/R1126.md)). A test that fails on BC then passes on v3, and its `killed` can be wrong. How to check one:
+    [What LethAL cannot measure](docs/using-lethal-from-an-agent.md#what-lethal-cannot-measure-guidance).
   - `serve-entries` is the default transport where it is proven (R761). A config with no `"transport"` key falls back to one-shot, with the warning `al-runner-v3-serve-default-fallback`, for a test name shape not yet proven under serve, a build with no serve path, or a `--resume` session under an explicit `"isolation"` of `"test"` or `"method"` (under the default `"auto"` a resume keeps serve). Multi-object and `#if`-wrapped files take serve since R918 (gate legs MOE and WRE). An explicit `"transport"` is always honoured, except that an explicit `serve-entries` with a dotted test method name is refused before any test runs (#5798, R722).
 
   `--isolate-tests` (R857, off by default) runs every test alone, so a work date, a language, a

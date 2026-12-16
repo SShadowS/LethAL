@@ -594,6 +594,11 @@ placeholder), when no other code ran just before it. A lost answer looks the sam
     test can also hide a kill on a mutant that other tests cover normally, and such a mutant is not marked. A run with
     `isolateTests` or method isolation runs every test alone, has the same risk and marks none.
 - **Before quoting a survivor as a test gap, check this caveat.**
+- **`no-coverage` has the same risk (R1451):** a mutant that only such a test would reach reads `no-coverage`. When a run has both, a
+  line beside the score says so, also when nothing survived. It has no caveat or field of its own.
+  - Some of these mutants name the test in their `failureNote`; the line counts them. The others carry no mark, because a test
+    that stopped early does not show what it would have reached.
+  - **Before you write a test for a `no-coverage` mutant,** look in `notRunAtBaseline` for one that already covers that code.
 
 ### `lethal explain report.json`: what it MEANS (checked)
 
@@ -1379,6 +1384,19 @@ Stated so a consumer does not read an absence as a finding.
   and a `Confirm` is raised to its handler. So a mutant behind `GuiAllowed` or a confirm wrapper can
   reach a different verdict on v3 than on bcdev. The console says so in its `GUI EXECUTION (al-runner
   v3)` line.
+- **A `killed` on al-runner v3 can be wrong when the killing test uses a page control that BC hides** (R1126, upstream #8333,
+  open). BC removes a control whose `ApplicationArea` the company's experience level (Essential, Premium) does not show, and
+  a `TestPage` then fails with `The field with ID = ... is not found on the page.` al-runner finds the control, so a test that
+  fails on BC is green on v3 and scores mutants. LethAL prints no warning for it.
+  - **Who is hit:** tests that open a page with controls in a Premium-only area, for example `Manufacturing`, or in your app's
+    own area that only Premium enables, while your company is Essential. In 86 projects these were 87 green tests and 5 kills,
+    nearly all in one Microsoft app. A test that sets the areas itself, through `Library - Application Area`, is not hit.
+  - **How to check a kill:** open its killing test. If it uses a `TestPage`, compare the control's `ApplicationArea` (its own,
+    else its group's or page's) with what your company shows.
+  - **The way out:** run that test on BC, without a mutant, outside LethAL (your CI or the AL Test Tool), in a company with the
+    experience level you support. If it fails with the text above, do not count its kills. Set the areas in the test, then
+    run LethAL again.
+  - **What does not help:** `--confirm-from` never re-checks a kill, and bcdev refuses a test that may open a `TestPage`.
 - `"alRunnerV3": { "noClient": true }` runs v3 without a client, as bcdev's path does (R-907). The
   report then records `executionContexts[].noClient: true` and prints the `NON-GUI EXECUTION` line, and
   `testMethods[].baselineFlagged` marks baseline passes al-runner flagged as resting on an unprobed

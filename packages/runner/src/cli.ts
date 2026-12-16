@@ -1424,7 +1424,9 @@ RUN — cost and recovery
                              the window's start are dropped as error, and --resume re-runs them after
                              you restart the tier yourself (exit code 7). Without the flag the monitor
                              only SHADOWS: a tier-slowdown-would-stop event and a report field, nothing
-                             stopped. A first cut (R1228). A resume must use the same setting
+                             stopped. A first cut (R1228). It can miss a server that was slow from
+                             the start, or that became several times slower (R1450). A resume must
+                             use the same setting
   --workers <n>              parallel workers. al-runner-v3 only, 2 to 8: N serve lanes of one
                              backend, with serve-entries and a build whose pin retires the §6
                              Sleep rule (else refused by name). The first latch or stop ends the
