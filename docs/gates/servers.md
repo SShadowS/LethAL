@@ -358,7 +358,16 @@ pair is one ordinary run of the gate there; add the pair to this table when it p
 | `bc1` | setup; `itest:bcdev`, `bcdev-names`, `bcdev-wrapped`, `tables`, `chunked`, `harden`, `lend`, `lease`, `verify`, `testapp`, `agreement`, `verify-scale`, `stale-publish` | 1.0.0.34 | `/coord/handoff/PR-590/prove/bc1/<gate>.log`, `run.log`, `setup.log`, `readback-*.log`, `doctor-*.log` beside them |
 | `bc2` | setup; the same 13, and `itest:hang` | 1.0.0.34 | `/coord/handoff/PR-590/prove/bc2/<gate>.log`, `run.log`, `setup.log`, `readback-*.log`, `doctor-*.log` beside them |
 | `bc3` | setup; the same 13, and `itest:hang` | 1.0.0.34 | `/coord/handoff/PR-590/prove/bc3/<gate>.log`, `run.log`, `setup.log`, `readback-*.log`, `doctor-*.log` beside them |
-| `bc1` | `itest:bcdev-prune` (PR-671 step 5): proven on bc1 only, 2026-12-06: recorded 06:10:10 to 07:08:43Z, confirmed (PASS) 07:09:57 to 08:09:33Z on fc1d03d7f; its fixture pair is published by hand (R1364); prove it on bc2 or bc3 before running it there | 1.0.0.34 | `/coord/handoff/PR-671/prove/bc1/bcdev-prune.record.log`, `bcdev-prune.confirm.log`, and the four stopped attempts beside them |
+| `bc1` | `itest:bcdev-prune` (PR-671 step 5): proven on bc1 only, 2026-12-06: recorded 06:10:10 to 07:08:43Z, confirmed (PASS) 07:09:57 to 08:09:33Z on fc1d03d7f; its fixture pair is published by hand (R1364) and stays on bc1, see below; prove it on bc2 or bc3 before running it there. Passed again 2026-12-15, 22:07:13 to 22:59:18Z on 4dbab3292 (PR-847) | 1.0.0.34 | `/coord/handoff/PR-671/prove/bc1/bcdev-prune.record.log`, `bcdev-prune.confirm.log`, and the four stopped attempts beside them; `/coord/handoff/PR-847/bcdev-prune.log` |
+
+**The Sandbox Prune pair stays on `bc1`** (the orchestrator's ruling, 2026-12-15): `LethAL Sandbox Prune`, at the version of LethAL's last build of it (1.0.20802.41110 that day), and `LethAL Sandbox Prune Tests` 1.0.0.0.
+- **It does not disturb the other gates measured:** `itest:lend` and `itest:tables` passed on bc1 with the pair installed (`/coord/handoff/PR-847/with-pair-lend.log`, `with-pair-tables.log`).
+- **Do not unpublish the pair without a reason.** BC remembers the highest version that was installed, so afterwards it refuses the plain target 1.0.0.0 ("a newer version ... was already installed"). Then, with no lease of your own held,
+  publish the target at a fresh version, and after it the tests app under your lease:
+  `bun scripts/bc-republish.ts republish --server bc1 --lane <lane> --token-dir <dir> --mint sandbox-prune sandbox-prune`
+- **An uninstall WITH its data also clears that record** (the bc-dev tool `bcdev_app_uninstall` with `deleteData: true`, then `bcdev_app_unpublish`; `deleteData` deletes the app's table data). Measured 2026-12-15 on bc2, BC 28.4 on Linux, over the dev endpoint, with an empty probe app that nothing depends on (R1382):
+  after an uninstall that kept the data, version 1.0.0.1 was refused because of 1.0.0.2; after one with `deleteData` it was accepted. Not tried on this pair, whose target has a dependent.
+- **A reset of the databases removes the pair and that record too.** Then publish both by hand at 1.0.0.0, target first ([bcdev-prune](bcdev-prune.md)).
 
 **The proof before it, coord PR-479's, on 2026-11-28, under LethAL Control 1.0.0.32 (R1244: the paged
 `ReadClientAttestation`; headless unchanged)**, is history (the table right below).

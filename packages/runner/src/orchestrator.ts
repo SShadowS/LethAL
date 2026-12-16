@@ -145,6 +145,7 @@ import {
   type QualificationDecision,
   type SeedingRun,
   decideQualification,
+  fileOfSiteKey,
   qualificationsOf,
   seedBatch,
   sourceSha256Of,
@@ -198,6 +199,7 @@ import {
   reuseLend,
   reuseNote,
   reuseRowOf,
+  reuseWithhold,
 } from "./bc-replay-reuse";
 import {
   type LineEvidence,
@@ -614,6 +616,7 @@ import {
   readLoad1,
   readPsiCpuAvg60,
   storeReference,
+  tierBatchState,
   tierSlowdownNote,
   tierSlowdownWarning,
   tierSlowdownWouldStopLine,
@@ -2358,6 +2361,8 @@ export interface SessionConfig {
     readonly sleep?: (startWallMs: number, endWallMs: number) => SleepVerdict | undefined;
     /** PR-589: the wall clock for the suspend log (default `Date.now`). */
     readonly wallNow?: () => number;
+    /** PR-847: the fewest readings that can call a batch's tier "not slowed" (default `TIER_SLOWDOWN_MIN_ROWS`). */
+    readonly minReadings?: number;
   };
   /** Machine-local durable-quarantine base directory (spec §9). Defaults to
    *  `~/.lethal/quarantine` via `defaultQuarantineDir()` when omitted; tests inject a scratch dir
@@ -4316,6 +4321,66 @@ async function pruneBatchOf(a: {
   };
 }
 
+/** PR-653's run-level reuse state, shared by every batch. */
+interface ReuseRun {
+  off: boolean;
+  pruneMismatch?: string;
+  readonly seeding?: SeedingRun;
+  /** PR-847 (R1400): the run's side file for withheld evidence, and the reasons already warned about. */
+  readonly withheld: { readonly path: string; readonly warned: Set<string> };
+}
+
+/**
+ * PR-847 (R1400): at a batch's end, whether its tier is known not to have slowed. When it is not, and nothing else made
+ * the batch unclean (`othersClean`), the batch's files get no qualification, the queued evidence of an `unknown` batch goes
+ * to the side file, and a warning says so. The caller stores nothing unless this returns true.
+ */
+function tierAllowsStoring(
+  scope: BatchScope,
+  prune: PruneBatch | undefined,
+  mutants: readonly MutantManifestEntry[],
+  batchIndex: number,
+  othersClean: boolean,
+): boolean {
+  const run = scope.reuseRun;
+  if (run === undefined) return false; // no reuse: nothing is stored, and nothing is judged
+  const tier = tierBatchState(scope.slowdown);
+  if (tier.state === "not-slowed") return true;
+  const files = [...new Set(mutants.map(fileKeyOf))].sort();
+  for (const f of files) run.seeding?.leftOut.add(f);
+  const reuse = prune?.reuse;
+  const pending = reuse?.pending.size ?? 0;
+  // False when the batch could not qualify anyway (no seeding, or reuse off for this batch or run): not the tier's doing.
+  const unqualified =
+    run.seeding !== undefined && !run.off && reuse !== undefined && files.length > 0;
+  if (!othersClean || (pending === 0 && !unqualified)) return false;
+  const reason = tier.state === "slowed" ? "the tier slowed" : tier.reason;
+  const { kept, dropped, skipped, blockMedians } = tier;
+  const evidence =
+    reuse === undefined || tier.state === "slowed"
+      ? `${pending} evidence entries dropped`
+      : reuseWithhold(reuse, run.withheld.path, {
+          batch: batchIndex + 1,
+          reason,
+          kept,
+          dropped,
+          skipped,
+          blockMedians,
+        });
+  // Once per reason, and again when what happened to the evidence differs: the side file's first use and any failed write
+  // are always said. The entry count is left out of the comparison.
+  const said = tier.state === "slowed" ? reason : `${reason}: ${evidence.split(", ")[0]}`;
+  if (run.withheld.warned.has(said)) return false;
+  run.withheld.warned.add(said);
+  const more = files.length > 10 ? `, and ${files.length - 10} more` : "";
+  scope.emit({
+    type: "warning",
+    code: "replay-evidence-not-stored",
+    message: `[lethal] replay-evidence-not-stored: batch ${batchIndex + 1}'s replay evidence is not stored, because the BC tier is not known to have kept its speed: ${reason} (readings: ${kept} kept, ${dropped} left out by the suspend log, ${skipped} without a usable baseline). Evidence: ${evidence}.${unqualified ? ` Not qualified for the reach prune: ${files.slice(0, 10).join(", ")}${more}.` : ""} The verdicts are not affected. A later batch with the same reason and outcome is not named (R1400).`,
+  });
+  return false;
+}
+
 /**
  * PR-653: the reuse knob's batch-level key parts, or a warning that names what is missing and leaves reuse off for this
  * batch (the store is then neither read nor written). Called only with the knob on.
@@ -5581,7 +5646,7 @@ const CARRY_UNTRUSTED_WHY =
 
 /** R247: why no verdict crosses a test-app change, said the same way on every path. */
 const TEST_APP_WHY =
-  "A verdict measured against one test app says nothing about another: a changed test is exactly what might kill a survivor or spare a kill. A different identity means different content (a changed source, entry, version or manifest field), or a prior recorded in the pre-R1234 form. A recompile that changes only the build timestamp no longer counts as a different test app (R1234)";
+  "A verdict measured against one test app says nothing about another: a changed test is exactly what might kill a survivor or spare a kill. A different identity means another build of the test app: its content changed (a source, entry, version or manifest field), or, on a BC server, the same source was built again from a folder that lists its files in another order (one file saved again can be enough, R1445); or a prior recorded in the pre-R1234 form. A recompile that changes only the build timestamp no longer counts as a different test app (R1234)";
 
 /**
  * R247: refuses to carry any verdict of `row` unless it measured against THIS session's test app.
@@ -5613,13 +5678,24 @@ function assertSameTestApp(
   const revoked = row.testAppHash?.endsWith(REVOKED_SUFFIX)
     ? " Its identity was revoked: a closed-world check after execution, its own or a later run's on its server, answered differently (R389, R601)."
     : "";
+  const oldForm = oldFormSentence(row.testAppHash, testAppHash);
+  // R1445: only where the test app's identity is the one thing in the way; nothing revives the other rows.
+  const wayBack =
+    row.testAppProven &&
+    row.testAppHash?.startsWith("package:") &&
+    testAppHash !== undefined &&
+    note === "" &&
+    revoked === "" &&
+    oldForm === ""
+      ? " To resume it, publish the test app package it was measured on again."
+      : "";
   throw new Error(
     `${flag}: run ${row.id} was measured against test app ${describeTestApp(row.testAppHash)}${recordedTestAppNote(
       row.testAppHash,
       row.testAppProven,
     )}, and this session's test app is ${describeTestApp(testAppHash)}${
       testAppHash === undefined ? ` (${TEST_APP_UNPROVEN})` : ""
-    }.${revoked}${note} ${TEST_APP_WHY}, so none of its verdicts is carried (R247, R495${note === "" ? "" : ", R601"}).${oldFormSentence(row.testAppHash, testAppHash)} Drop the resume flag to run from scratch.`,
+    }.${revoked}${note} ${TEST_APP_WHY}, so none of its verdicts is carried (R247, R495${note === "" ? "" : ", R601"}).${oldForm}${wayBack} Drop the resume flag to run from scratch.`,
   );
 }
 
@@ -6564,7 +6640,7 @@ interface BatchScope {
   /** PR-653: with the reuse knob, the run's installed-app fingerprints by closure ids (read once per run, by id). */
   readonly reuseMemo?: Map<string, Promise<string>>;
   /** PR-653 (M1): set by an audit mismatch; every later batch of the run lends and audits nothing (it may still seed). */
-  readonly reuseRun?: { off: boolean; pruneMismatch?: string; readonly seeding?: SeedingRun };
+  readonly reuseRun?: ReuseRun;
   readonly sessionReuse: { warned: boolean; stopWarned?: boolean; wordingWarned?: boolean };
   readonly groupRuns: GroupRunSettings | undefined;
   readonly minMutantBudgetMs: number;
@@ -8604,6 +8680,7 @@ async function scoreBatch(scope: BatchScope, input: ScoreBatchInput): Promise<Sc
     ...(scope.slowdown !== undefined ? { slowdown: scope.slowdown } : {}),
     ...(scope.carryWalk === true ? { carryWalk: true as const } : {}), // PR-340
   };
+  scope.slowdown?.beginBatch(); // PR-847
   if (scope.parallel !== undefined) {
     await runMutantsParallel({ ...mutantLoopArgs, ...scope.parallel });
   } else {
@@ -8616,10 +8693,12 @@ async function scoreBatch(scope: BatchScope, input: ScoreBatchInput): Promise<Sc
     attestation.clean &&
     !attestation.suspect &&
     store.degradedWindowOf(runId) === null &&
-    scope.slowdown?.triggered === undefined &&
     scope.timeBudget?.reached === undefined;
-  if (prune?.reuse !== undefined) reuseFlush(prune.reuse, batchClean);
+  // PR-847 (R1400): and only when the tier is known not to have slowed; "the monitor did not trigger" is not that.
+  const tierOk = tierAllowsStoring(scope, prune, toExecute, batchIdx, batchClean);
+  if (prune?.reuse !== undefined) reuseFlush(prune.reuse, batchClean && tierOk);
   // PR-671 §2: a seeding run qualifies files only if every batch had its lineage, reuse stayed on and the batch was clean.
+  // PR-847: a batch whose tier state was not good leaves out its own files only (`SeedingRun.leftOut`).
   const seeding = scope.reuseRun?.seeding;
   if (seeding !== undefined && prune !== undefined) {
     if (prune.reuseSetup === undefined || prune.reuse === undefined) seeding.clean = false;
@@ -10488,15 +10567,18 @@ async function runSessionBody(
       payload: { mode: cfg.bcReachPrune.mode, doubleReplay: cfg.bcReachPrune.doubleReplay },
     });
   // PR-653's run-level reuse flag; PR-671 §2: a shadow run with the double replay also SEEDS the qualification.
-  const reuseRun:
-    | { off: boolean; pruneMismatch?: string; readonly seeding?: SeedingRun }
-    | undefined =
+  const reuseRun: ReuseRun | undefined =
     cfg.bcReachPrune?.reuse === undefined
       ? undefined
       : {
           off: false,
+          // The time keeps two results stores that give the same run id apart.
+          withheld: {
+            path: `${cfg.bcReachPrune.reuse.storePath}.withheld.run-${runId}-${Date.now()}.ndjson`,
+            warned: new Set(),
+          },
           ...(cfg.bcReachPrune.mode === "shadow" && cfg.bcReachPrune.doubleReplay
-            ? { seeding: { lineage: undefined, clean: true } }
+            ? { seeding: { lineage: undefined, clean: true, leftOut: new Set<string>() } }
             : {}),
         };
   // stream-started: the header event, carrying the run's own id. Emitted HERE, immediately after
@@ -10593,6 +10675,9 @@ async function runSessionBody(
         sleep: cfg.tierSlowdownHost?.sleep ?? cachedSleepJudge(),
         ...(cfg.tierSlowdownHost?.wallNow !== undefined
           ? { wallNow: cfg.tierSlowdownHost.wallNow }
+          : {}),
+        ...(cfg.tierSlowdownHost?.minReadings !== undefined
+          ? { minReadings: cfg.tierSlowdownHost.minReadings }
           : {}),
       })
     : undefined;
@@ -13658,7 +13743,8 @@ async function runSessionBody(
       emit({ type: "warning", code: w.code, message: w.message });
   emitSuspendLog(emit, runStartWallMs, clockSuspends, freezeReading);
   // PR-671 §2: a seeding shadow run that ended clean (every batch clean, not stopped, not quarantined) writes one
-  // qualification row per file of its shadow rows, keyed by the file's source hash from the run's own snapshot.
+  // qualification row per file of its shadow rows, keyed by the file's source hash from the run's own snapshot. PR-847:
+  // files of a batch whose tier is not known to have kept its speed (`leftOut`) get none; other batches keep theirs.
   const seeded = reuseRun?.seeding;
   const storePath = cfg.bcReachPrune?.reuse?.storePath;
   if (
@@ -13674,7 +13760,8 @@ async function runSessionBody(
     const bySlash = new Map([...sourceSnapshot].map(([k, v]) => [k.replaceAll("\\", "/"), v]));
     const rows = cfg.store
       .listPruneShadow(runId)
-      .filter((r) => r.mode === "shadow" && r.mutantId !== "");
+      .filter((r) => r.mode === "shadow" && r.mutantId !== "")
+      .filter((r) => !seeded.leftOut.has(fileOfSiteKey(r.siteKey).replaceAll("\\", "/"))); // PR-847
     const quals = qualificationsOf(rows, (file) => {
       const b = bySlash.get(file);
       return b === undefined ? undefined : sourceSha256Of(b);

@@ -1146,6 +1146,11 @@ read-back, a package without source) it records none and warns `test-digests-una
 naming why, and verify refuses that run as `source-predates-verify`. On al-runner-v3 the source on
 disk is what runs, and that is what the run records.
 
+**On a BC server, keep the test app package that you published until the run is finished.** `--resume` carries verdicts only
+while the same build of the test app is on the server. A new build can count as another test app even when no source changed:
+the compiler writes the objects in the order in which the folder lists the files, and saving a file again can change that
+order (R1445). The refusal names this; publish the kept package again, or start a fresh run.
+
 An env-tool session's `--resume` finds the run to resume before the lease, against the test app the
 server held then. If the test app read back after the publish differs from it or cannot be read,
 the session refuses with `TestAppRepublishedError` (code `test-app-republished`) before the first
@@ -1392,6 +1397,9 @@ Stated so a consumer does not read an absence as a finding.
   - **What the report shows:** it lists those tests in `sessionKindSensitiveTests`, and adds the `session-kind-mismatch`
     caveat when the backend's kind differs from yours. bcdev is headless; v3 is client unless `noClient`.
   - **The limit:** a test that changes only through APP code (an unhandled Confirm) is not seen (R1169).
+- **BC on Linux says that it runs on SaaS infrastructure** (the public image `MsDyn365Bc.On.Linux`, measured on BC 28.4,
+  2026-12-15; R1444): `Environment Information.IsSaaSInfrastructure()` answers Yes. An app that asks it takes its cloud path
+  there, so a test can fail at bcdev's baseline although nothing is wrong with it. al-runner v3 answers No.
 - One-shot calls ask al-runner to skip after a timeout when the build supports it (R897): after a test
   is stopped at the limit, the rest of its codeunit is not run, so a hung mutant costs one limit.
 - A test that opens a `TestPage` cannot be scored, and on the default path one such test can hang
