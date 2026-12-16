@@ -150,7 +150,11 @@ Test numbers are those of section 8. "Checked in the code" means read, not run.
 3. compares the request log: which entries went, in which request, and the live calls;
 4. runs with the switch unset and with `2`, and compares verdict, cause, killing test, kill position, note, stored rows, and the order that the next mutant of the procedure sees.
 
-"As today" was read from the code; lethal-bugs then measured its nine cases with the switch unset on a fake runner (PR-907), and every verdict and killing test was as written. `packages/runner/tests/r1453-two-steps.test.ts` then measured the others, with the forced timing between two lanes (test 15) and the recheck's input for a withheld kill (test 6). Not measured: a deadline in a whole session, a walk that returns to an earlier codeunit, one-shot codeunits, the costs. The full sequences, written by lethal-bugs and not by the builder, are in `/coord/handoff/PR-906/test-list.md` ("case" below).
+"As today" was read from the code; lethal-bugs then measured its nine cases with the switch unset on a fake runner (PR-907), and every verdict and killing test was as written. `packages/runner/tests/r1453-two-steps.test.ts` then measured the others, with the forced timing between two lanes (test 15) and the recheck's input for a withheld kill (test 6). Four points are not measured, and each has its place:
+- a deadline (test 10): a backend test in `al-runner-v3-entries.test.ts`;
+- a walk that returns to an earlier codeunit (test 4): a backend test in `al-runner-v3-lanes.test.ts`, because the rig has no unequal member counts;
+- one-shot codeunits (test 8): a unit test of the function that picks step 1;
+- the costs (test 12): a unit test of `chargePrefetch`, and `costMs` in the rig's events. The full sequences, written by lethal-bugs and not by the builder, are in `/coord/handoff/PR-906/test-list.md` ("case" below).
 
 1. The kill is in the second of 4 codeunits and the pair confirms: codeunits 3 and 4 are not sent; same verdict and killing test. Red: always send step 2.
 2. The same with each of: refusal, error, timeout, `notRun`, missing row, pair not reproduced, unmutated test fails, pair cut, request error. Step 2 is sent every time, and the verdict is today's. **A kill in step 2 does not always count:** a plain error, a missing row and a stale-record failure end the walk as `error`, unless the kill counts put the killing codeunit first (measured). Red: drop each condition alone.
